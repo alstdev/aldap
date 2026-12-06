@@ -51,13 +51,18 @@ func (r *recorder) take() []string {
 
 type recFixture struct {
 	*fixture
-	rec *recorder
+	rec  *recorder
+	ucfg *config.Upstream
 }
 
-// newRecFixture is newFixture with the upstream behind a recorder.
-func newRecFixture(t *testing.T, kind string, mut func(p *config.Profile)) *recFixture {
+// newRecFixture is newFixture with the upstream behind a recorder; entries
+// are added to the test directory (default: noMailUser).
+func newRecFixture(t *testing.T, kind string, mut func(p *config.Profile), entries ...*testdir.Entry) *recFixture {
 	t.Helper()
-	dc := testdir.StartFixture(t, testdir.WithEntries(noMailUser()))
+	if len(entries) == 0 {
+		entries = []*testdir.Entry{noMailUser()}
+	}
+	dc := testdir.StartFixture(t, testdir.WithEntries(entries...))
 	ucfg := config.DefaultUpstream()
 	ucfg.Kind = kind
 	ucfg.Servers = []string{dc.URL()}
@@ -83,7 +88,7 @@ func newRecFixture(t *testing.T, kind string, mut func(p *config.Profile)) *recF
 	d := New(rules, rec, Options{Logger: slog.New(slog.DiscardHandler), Events: ev, Version: "test", StartTLS: true, MaxPagingStates: 2,
 		Guard: testGuard(t, ev, nil), Sleep: func(context.Context, time.Duration) {}})
 	t.Cleanup(func() { ev.check(t) })
-	return &recFixture{fixture: &fixture{dc: dc, up: up, d: d, ev: ev, cfg: p}, rec: rec}
+	return &recFixture{fixture: &fixture{dc: dc, up: up, d: d, ev: ev, cfg: p}, rec: rec, ucfg: ucfg}
 }
 
 // goldenScenarios drive every path that sends a user, group, bind or
@@ -115,6 +120,13 @@ func goldenScenarios(t *testing.T) []string {
 		{"generic", "generic", func(p *config.Profile) {
 			groups(p)
 			p.NestedGroups = true
+		}},
+		// Group bases wider than the profile bases and outside them: they
+		// select as before, wherever they lie.
+		{"ad-group-bases", "ad", func(p *config.Profile) {
+			groups(p)
+			p.Groups["wide"] = config.Group{ObjectClass: "groupOfNames", Members: config.GroupMembers{Bases: []string{"DC=test,DC=aldap"}, Filter: "(sn=*)"}}
+			p.Groups["outside"] = config.Group{ObjectClass: "groupOfNames", Members: config.GroupMembers{Bases: []string{"CN=Users,DC=test,DC=aldap"}}}
 		}},
 	}
 	var out []string
