@@ -30,8 +30,8 @@ type replicaUser struct {
 }
 
 // SyncReplica fetches a complete copy of the profile from the upstream
-// for cache.mode = replica: every base with the profile filter and every
-// attribute the profile can return, then the group membership. It
+// for cache.mode = replica: every source with its mandatory filter and
+// every attribute the profile can return, then the group membership. It
 // returns the copy (for ReplicaSource) and its user count. The cache is
 // not used; any failure discards the partial copy.
 func (d *Directory) SyncReplica(ctx context.Context) (any, int, error) {
@@ -40,13 +40,16 @@ func (d *Directory) SyncReplica(ctx context.Context) (any, int, error) {
 	}
 	sc := &searchCtx{all: true}
 	attrs := d.upstreamAttrs(sc)
-	f := d.profileFilter(nil)
+	reqs, err := d.scoped("", upstream.ScopeSub, nil)
+	if err != nil {
+		return nil, 0, fmt.Errorf("replica: %w", err)
+	}
 	var users []upstream.Entry
 	seen := map[string]bool{}
-	for _, base := range d.rules.Bases {
-		r, err := d.up.Search(ctx, upstream.SearchRequest{Base: base, Scope: upstream.ScopeSub, Filter: f, Attrs: attrs})
+	for _, rq := range reqs {
+		r, err := d.up.Search(ctx, upstream.SearchRequest{Base: rq.base, Scope: rq.scope, Filter: rq.filter, Attrs: attrs})
 		if err != nil {
-			return nil, 0, fmt.Errorf("replica: base %s: %w", base, err)
+			return nil, 0, fmt.Errorf("replica: base %s: %w", rq.base, err)
 		}
 		for _, e := range r.Entries {
 			if k := d.dedupeKey(e); !seen[k] {

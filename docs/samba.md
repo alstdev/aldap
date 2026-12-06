@@ -14,7 +14,7 @@ what the containers need.
 |---|---|---|
 | Image | `deploy/samba-dc/Dockerfile` | Ubuntu 24.04 (`ARG BASE`), Samba 4.19 AD DC packages |
 | Provisioning | `entrypoint.sh` | `samba-tool domain provision --realm=TEST.ALDAP --domain=TEST --server-role=dc --use-rfc2307` on the first start of a container, then `samba --foreground` |
-| Directory | `provision.ldif` + `provision.py` | `OU=Office` (10 users, 3 computers), `OU=Branch` (8 users, 2 computers), `CN=Users` (`svc-aldap`, `outside.user`, groups); `Staff` ⊃ `Managers` ⊃ `Directors` (nested); disabled `heidi.hill` and `olga.orlova`; computers are enabled, so only their object class excludes them |
+| Directory | `provision.ldif` + `provision.py` | `OU=Office` (10 users, 3 computers), `OU=Branch` (8 users, 2 computers), `CN=Users` (`svc-aldap`, `outside.user`, `hd.direct`, `hd.nested`, groups); `Staff` ⊃ `Managers` ⊃ `Directors` and `Helpdesk` ⊃ `HD Nested` (nested; `hd.direct` in `Helpdesk`, `hd.nested` in `HD Nested`); disabled `heidi.hill` and `olga.orlova`; computers are enabled, so only their object class excludes them |
 | Secrets | `init.sh` → `deploy/samba-dc/secrets/` (git-ignored) | random `admin_pass`, `svc_pass`, `user_pass` (all test users); CA + one LDAPS certificate for `dc1`, `dc2`, `localhost`, `127.0.0.1`; the CA certificate is exported to `testdata/samba-ca.pem` (git-ignored) |
 | Compose | `compose.yml` (project `aldap-samba`) | `dc1` on `127.0.0.1:6636`, `dc2` on `127.0.0.1:6637`, LDAPS only; network `aldap-samba_default` |
 

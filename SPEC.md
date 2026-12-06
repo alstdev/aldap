@@ -6,7 +6,7 @@
 
 Ліцензія: **MIT**. Мова: **Go**. Конфіг: **TOML**. Контейнер: **Docker Hardened Images (DHI)**.
 
-Версія ТЗ: 1.0 (2026-10-18).
+Версія ТЗ: 1.1 (2026-12-06): додано `profile.<name>.sources` — фільтр окремого піддерева (§3.3, §4.2, §4.4, §5.1).
 
 ---
 
@@ -235,6 +235,7 @@ ALDAP_API_ENABLED=true
 | `mode` | `proxy` (дефолт) / `honeypot` (будь-який запит → `honeytoken` + lock) / `mock` (відповіді з `mock.file` TOML/CSV без upstream) |
 | `virtual_base` | DN, який бачить клієнт, напр. `ou=virola,dc=aldap`. Усі DN у відповідях переписуються під нього; вхідні bases поза ним → `noSuchObject` |
 | `bases` | []string реальні DN upstream для пошуку користувачів (субдерева, scope `sub`) |
+| `sources` | масив таблиць `{ base, filter }` — піддерево upstream із власним фільтром: користувачі `base` мають пройти `filter` профілю **і** `filter` джерела (AND), а також NOT `exclude_filter`. `filter` опційний: без нього джерело еквівалентне елементу `bases`. Можна поєднувати з `bases`. Одне піддерево двічі — помилка; вкладені піддерева — помилка, якщо хоч одне з них має фільтр; `base` — під `upstream.base_dn`, якщо той заданий. З environment не задається |
 | `filter` | обов'язковий фільтр, AND-ується до будь-якого клієнтського; дефолт для `kind=ad`: `(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))` |
 | `exclude_filter` | опційний, NOT-ується |
 | `attrs.allow` | allowlist атрибутів, які віддаються. `*` заборонено. Операційні атрибути — тільки якщо перелічені |
@@ -245,7 +246,7 @@ ALDAP_API_ENABLED=true
 | `rdn_attr` | атрибут для RDN у віртуальних DN, дефолт `cn`; користувач → `cn=<rdn_attr>,ou=users,<virtual_base>` |
 | `client_bind.dn`, `client_bind.password[_file|_env]` | локальний сервісний логін застосунку. Якщо не задано — сервісний bind застосунку неможливий, лише user bind |
 | `user_bind.allow` | `true` (дефолт): прокидати bind користувачів в upstream. Форми: UPN, `DOMAIN\user`, sAMAccountName (+`user_bind.default_domain`), DN у віртуальній базі (переписується на реальний DN) |
-| `user_bind.require_membership` | опційно: лише користувачі, що проходять `filter`/є у віртуальній групі |
+| `user_bind.require_membership` | опційно: лише користувачі вибірки профілю (піддерево `bases`/`sources` і ефективний фільтр свого джерела). Без нього bind за UPN/`DOMAIN\user`/sAMAccountName доходить до upstream і для акаунта поза вибіркою — `aldap check` попереджає, якщо задано `exclude_filter`, нестандартний `filter` або фільтр джерела |
 | `anonymous_bind` | `false` (дефолт) |
 | `groups.<gname>` | віртуальні групи, див. 4.4 |
 | `nested_groups` | bool: транзитивний `memberOf` (для `ad` — через `LDAP_MATCHING_RULE_IN_CHAIN`; для `generic` — рекурсія з лімітом глибини `nested_depth=10`) |
@@ -256,7 +257,7 @@ ALDAP_API_ENABLED=true
 | `limits.max_conns_per_ip` | `32` |
 | `limits.idle_timeout` | `10m` |
 | `ratelimit.*` | перевизначення |
-| `shadow.filter`, `shadow.bases` | тіньові правила: виконуються паралельно, у лог/подію `shadow_diff` іде різниця, клієнт бачить основні |
+| `shadow.filter`, `shadow.bases` | тіньові правила: виконуються паралельно, у лог/подію `shadow_diff` іде різниця, клієнт бачить основні. `shadow.bases` замінює `bases`; `sources` із фільтрами лишаються (перекриття з фільтрованим джерелом — помилка) |
 | `record.enabled`, `record.file` | запис запитів (без паролів) у JSONL для replay |
 
 #### `[events]`
@@ -307,7 +308,7 @@ ALDAP_API_ENABLED=true
 - секрети: не більше одного джерела, файли існують і читаються, права файлів ≤ 0640 (warn);
 - TLS: сертифікати читаються, строк дії, SAN містить listen-хости (warn);
 - `account.max_failures` ≥ 5 → warn; `tls_insecure_skip_verify=true` → warn; `transport=ldap` без StartTLS → warn; inline-пароль → warn;
-- `--online`: з'єднання з кожним upstream, bind, RootDSE, тестовий пошук по кожному `bases`, аудит прав сервісного акаунта;
+- `--online`: з'єднання з кожним upstream, bind, RootDSE, тестовий пошук по кожному `bases` і `sources[].base` (читання самого об'єкта бази, без атрибутів), аудит прав сервісного акаунта;
 - `--profile <name> --as-client`: емуляція клієнтського запиту і вивід, що клієнт побачить.
 
 ### 3.6 Hot reload
@@ -332,8 +333,8 @@ Subschema не емулюється повністю: `cn=Subschema` повер�
 ### 4.2 Обробка Search
 1. **Валідація**: розмір запиту, глибина/довжина фільтра, base у межах `virtual_base`, scope.
 2. **Класифікація base**: RootDSE → локальна відповідь; `<virtual_base>` / `ou=users` / `ou=groups` → відповідні гілки; `cn=...,ou=groups` → одна група; `cn=...,ou=users` → один користувач (RDN → пошук в upstream за `rdn_attr`).
-3. **Переписування фільтра**: парсинг у AST → мапінг імен атрибутів (client→upstream за `attrs.map`, зворотний для computed/virtual-атрибутів: фільтр по computed-атрибуту обчислюється пост-фактум на стороні ALDAP, по `memberOf` віртуальної групи — через membership-набір групи); атрибут поза `attrs.allow`+`attrs.map`+computed → для `recon` подія і фільтр-терм замінюється на `FALSE` (а не помилка — щоб не підказувати схему); AND з `filter`, AND NOT з `exclude_filter`.
-4. **Виконання**: для кожного `bases` — paged search в upstream із запитом тільки тих upstream-атрибутів, що потрібні для allow/map/computed/mask + `distinguishedName`,`objectGUID`,`memberOf` (якщо потрібно). Паралельно по bases, ліміт `limits.upstream_parallel=4`.
+3. **Переписування фільтра**: парсинг у AST → мапінг імен атрибутів (client→upstream за `attrs.map`, зворотний для computed/virtual-атрибутів: фільтр по computed-атрибуту обчислюється пост-фактум на стороні ALDAP, по `memberOf` віртуальної групи — через membership-набір групи); атрибут поза `attrs.allow`+`attrs.map`+computed → для `recon` подія і фільтр-терм замінюється на `FALSE` (а не помилка — щоб не підказувати схему); AND з `filter`, AND з фільтром джерела (`sources[].filter`), AND NOT з `exclude_filter` — **ефективний фільтр** джерела, що будується в одному місці (`profile.Rules.Restrict`) на AST, ніколи конкатенацією рядків.
+4. **Виконання**: для кожного піддерева (`bases`, потім `sources`) — paged search з ефективним фільтром цього піддерева в upstream із запитом тільки тих upstream-атрибутів, що потрібні для allow/map/computed/mask + `distinguishedName`,`objectGUID`,`memberOf` (якщо потрібно). Паралельно по bases, ліміт `limits.upstream_parallel=4`.
 5. **Злиття**: дедуплікація по `objectGUID` (AD) або по upstream DN (`generic`); порядок — стабільний (за DN).
 6. **Трансформація**: map → computed → mask → objectclass.map → переписування DN у віртуальний (user DN = `cn=<rdn_attr value>,ou=users,<virtual_base>`; колізії RDN → суфікс `+objectGUID` і WARN). `memberOf` = віртуальні групи, де користувач є членом.
 7. **Пост-фільтрація** по термах, які не можна було виконати в upstream (computed, virtual memberOf).
@@ -368,6 +369,7 @@ include    = ["admin@corp.local"]    # явно додати
 exclude    = ["svc-backup@corp.local"]
 ```
 Членство = (користувачі за `bases`+`filter`) ∪ (члени `ad_groups`) ∪ `include` − `exclude`, і обов'язково ∩ (користувачі, що проходять `profile.filter`).
+З `sources`: члени `ad_groups` і `include` — лише з вибірки профілю (піддерево `bases`/`sources` + ефективний фільтр свого джерела). `members.bases` поза фільтрованими джерелами вибирає як і раніше (`profile.filter`, де б не лежала база); користувач під фільтрованим джерелом потрапляє в групу лише через фільтр цього джерела (база всередині джерела шукається з його фільтром; база, що містить джерело, відкидає записи під ним за DN і шукає джерело з його фільтром).
 Membership обчислюється ліниво і кешується за `cache` профілю (для `none` — TTL `groups.ttl=60s` мінімум, щоб `member`/`memberOf` були узгоджені в межах одного запиту). `member` — віртуальні DN; `memberOf` у користувачів — віртуальні DN груп. Пошук `(member=<dn>)` і `(memberOf=<dn>)` підтримується.
 
 ### 4.5 Honeytokens
@@ -384,8 +386,8 @@ Membership обчислюється ліниво і кешується за `cac
 | Режим | Поведінка |
 |---|---|
 | `none` | кожен запит → upstream (крім group-membership TTL) |
-| `ttl` | ключ = (profile, normalized filter, bases, attrs, scope, base); `cache.ttl=60s`; `cache.max_entries=10000`; `cache.stale_while_down=true` — якщо всі сервери upstream `down`, віддавати протухлі записи до `cache.stale_max=1h` з подією `stale_served` |
-| `replica` | фоновий повний sync профілю (усі `bases` × `filter`, усі потрібні атрибути) кожні `cache.sync_interval=5m` у пам'ять; відповіді — тільки з пам'яті; `cache.sync_jitter=20%`; при невдачі sync — остання копія лишається, подія `replica_sync_failed`; `aldapctl sync <profile>` — примусово. User bind завжди йде в upstream (паролі не кешуються). |
+| `ttl` | ключ = (profile, normalized filter, bases, attrs, scope, base), де filter — ефективний фільтр піддерева; зміна `sources` при reload скидає кеш профілю; `cache.ttl=60s`; `cache.max_entries=10000`; `cache.stale_while_down=true` — якщо всі сервери upstream `down`, віддавати протухлі записи до `cache.stale_max=1h` з подією `stale_served` |
+| `replica` | фоновий повний sync профілю (усі `bases` і `sources` × ефективний фільтр свого піддерева, усі потрібні атрибути) кожні `cache.sync_interval=5m` у пам'ять; відповіді — тільки з пам'яті; `cache.sync_jitter=20%`; при невдачі sync — остання копія лишається, подія `replica_sync_failed`; `aldapctl sync <profile>` — примусово. User bind завжди йде в upstream (паролі не кешуються). |
 
 ### 5.2 Failover
 Кожен сервер upstream має стан `up/down/unknown`, лічильники послідовних успіхів/невдач, останню помилку, p50/p95 латентність. Health-check — за `health_check`. Запит іде на перший `up` у порядку списку (`prefer_primary`) або round-robin (`strategy=roundrobin`). Невдача операції на сервері = невдача health (fail-fast), повторити на наступному `up` (лише для ідемпотентних: search, bind сервісним; user bind повторюється лише при мережевій помилці, не при `invalidCredentials`). Події `upstream_down/up` з `server`, `reason`.

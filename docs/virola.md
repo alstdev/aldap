@@ -51,6 +51,35 @@ address is refused like everyone else — all Virola logins stop until lockdown 
 Put the address into `lockdown.allow_cidrs` only if Virola must keep working during lockdown;
 account locks then remain the only brake on attacks through Virola.
 
+### Only part of a container (`sources`)
+
+When Virola needs everyone in one container but only some users of another — for example all
+of `OU=Office` and, from `CN=Users`, only the Helpdesk staff — give the second container as a
+source with its own filter instead of a `bases` entry:
+
+```toml
+[profile.virola]
+bases = ["OU=Office,DC=corp,DC=example"]
+[[profile.virola.sources]]
+base   = "CN=Users,DC=corp,DC=example"
+filter = "(memberOf:1.2.840.113556.1.4.1941:=CN=Helpdesk,CN=Users,DC=corp,DC=example)"
+[profile.virola.user_bind]
+require_membership = true
+```
+
+The users of `CN=Users` must pass the profile `filter`, this filter and NOT `exclude_filter`;
+`OU=Office` keeps the profile `filter` alone. Everyone else in `CN=Users` does not exist for
+Virola: not in searches, not readable by DN, not a member of any virtual group (`ad_groups` and
+`include` included), not in the replica or the cache, and refused at bind
+(`bind_fail{reason=not_member}`; without `require_membership` a bind by UPN or
+`DOMAIN\user` would still reach AD, and `aldap check` warns about it). The filter is in upstream
+attribute names; `1.2.840.113556.1.4.1941` (`LDAP_MATCHING_RULE_IN_CHAIN`) also takes members of
+nested groups. A filtered source must not lie inside a `bases` entry or another source (nor
+contain one): `aldap check` refuses it, because the wider subtree would select the same users
+without the filter. `POST /v1/profiles/virola/test` lists the request sent for every subtree
+(`upstream_requests`); `aldapctl profiles` marks filtered sources, the filter itself is shown
+only by `aldapctl config get`.
+
 ### Compose
 
 The relevant part (Docker Compose; with Podman use a `.network` Quadlet with `Subnet=` and

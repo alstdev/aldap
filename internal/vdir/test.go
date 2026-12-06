@@ -20,6 +20,13 @@ type TestRequest struct {
 	SizeLimit int
 }
 
+// UpstreamRequest is one directory search of a test: the subtree and the
+// filter sent for it.
+type UpstreamRequest struct {
+	Base   string `json:"base"`
+	Filter string `json:"filter"`
+}
+
 // TestResult is what the client would see plus the pipeline diagnostics.
 type TestResult struct {
 	Result  listener.Result
@@ -28,10 +35,12 @@ type TestResult struct {
 	// DeniedTerms are filter attributes that were replaced by false.
 	DeniedAttrs []string
 	DeniedTerms []string
-	// UpstreamFilter is the filter sent to the directory ("" when none);
-	// PostFilter is the part evaluated locally ("" when none).
-	UpstreamFilter string
-	PostFilter     string
+	// UpstreamFilter is the filter sent to the directory for the first
+	// source ("" when none); UpstreamRequests lists the request of every
+	// source; PostFilter is the part evaluated locally ("" when none).
+	UpstreamFilter   string
+	UpstreamRequests []UpstreamRequest
+	PostFilter       string
 	// UpstreamQueries counts the directory searches run.
 	UpstreamQueries int
 	// Honeytoken names the trap the search targeted ("" when none).
@@ -50,7 +59,12 @@ func (d *Directory) Test(ctx context.Context, req TestRequest) TestResult {
 	out := TestResult{Result: res, Entries: entries, DeniedAttrs: sc.denied, DeniedTerms: sc.terms, UpstreamQueries: sc.queries,
 		Honeytoken: sc.trap, Duration: d.now().Sub(sc.start)}
 	if sc.upstream != nil && !sc.upstream.IsFalse() {
-		out.UpstreamFilter = sc.upstream.String()
+		for _, rq := range sc.reqs {
+			out.UpstreamRequests = append(out.UpstreamRequests, UpstreamRequest{Base: rq.base, Filter: rq.filter.String()})
+		}
+		if len(out.UpstreamRequests) > 0 {
+			out.UpstreamFilter = out.UpstreamRequests[0].Filter
+		}
 	}
 	if sc.post != nil {
 		out.PostFilter = sc.post.String()
@@ -84,6 +98,11 @@ func (r TestResult) String() string {
 	s += fmt.Sprintf("# result: %d, entries: %d, upstream_queries: %d, duration: %s\n", r.Result.Code, len(r.Entries), r.UpstreamQueries, r.Duration.Round(time.Millisecond))
 	if r.UpstreamFilter != "" {
 		s += "# upstream_filter: " + r.UpstreamFilter + "\n"
+	}
+	if len(r.UpstreamRequests) > 1 {
+		for _, rq := range r.UpstreamRequests {
+			s += "# upstream_request: " + rq.Base + " " + rq.Filter + "\n"
+		}
 	}
 	if r.PostFilter != "" {
 		s += "# post_filter: " + r.PostFilter + "\n"

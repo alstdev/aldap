@@ -206,9 +206,13 @@ type searchCtx struct {
 	start  time.Time
 	filter *ldapfilter.Filter
 	// post is the part of the filter evaluated on the transformed entries
-	// (nil = none); upstream is the filter sent to the directory.
+	// (nil = none); upstream is the client part sent to the directory
+	// (attribute names mapped), reqs the requests built from it per
+	// source (scoped); reqErr refuses the search.
 	post     *ldapfilter.Filter
 	upstream *ldapfilter.Filter
+	reqs     []upReq
+	reqErr   error
 	// want are the requested client attributes (lower-case); all means "*" or none.
 	want    map[string]bool
 	all     bool
@@ -599,8 +603,9 @@ func isStaticAttr(l string) bool {
 // local post-filter (SPEC §4.2 steps 3 and 7): denied terms are recorded
 // and become false, computed attributes and memberOf are evaluated
 // locally. The upstream part is rewritten to upstream names (attrs.map,
-// objectclass.map), AND profile filter, AND NOT exclude, and for a
-// single-user lookup AND (rdn_attr=value).
+// objectclass.map); per source it is AND-ed with the mandatory filter of
+// the source (profile filter, source filter, NOT exclude) and, for a
+// single-user lookup, with (rdn_attr=value).
 func (d *Directory) splitFilter(sc *searchCtx, rdn string) {
 	for _, a := range sc.filter.Attrs() {
 		if d.rules.Classify(a) == ldapfilter.Denied {
@@ -623,11 +628,19 @@ func (d *Directory) splitFilter(sc *searchCtx, rdn string) {
 		return true
 	})
 	up = ldapfilter.MapAttrs(up, d.rules.AttrMap())
-	up = d.profileFilter(up)
-	if rdn != "" {
-		up = ldapfilter.Inject(up, &ldapfilter.Filter{Kind: ldapfilter.Equality, Attr: d.rules.RDNAttr, Value: rdn})
-	}
 	sc.upstream = up
+	var extra []*ldapfilter.Filter
+	if rdn != "" {
+		extra = append(extra, &ldapfilter.Filter{Kind: ldapfilter.Equality, Attr: d.rules.RDNAttr, Value: rdn})
+	}
+	sc.reqs, sc.reqErr = d.scoped("", upstream.ScopeSub, up, extra...)
+}
+
+// refuseScope answers a search whose source filters could not be
+// combined: the search is refused, never run without them.
+func (d *Directory) refuseScope(sc *searchCtx) listener.Result {
+	d.log.Error("search refused: source filter", "conn_id", sc.conn.ID(), "err", sc.reqErr)
+	return listener.Result{Code: ldap.LDAPResultOperationsError, Diagnostic: "search refused"}
 }
 
 // upstreamAttrs lists the upstream attributes to fetch: rdn_attr and
@@ -693,6 +706,9 @@ func (d *Directory) users(ctx context.Context, sc *searchCtx, rdn string) ([]lis
 	if sc.upstream.IsFalse() {
 		return nil, listener.Success
 	}
+	if sc.reqErr != nil {
+		return nil, d.refuseScope(sc)
+	}
 	if d.o.Replica != nil {
 		return d.replicaUsers(sc, rdn)
 	}
@@ -753,8 +769,8 @@ func (d *Directory) renderUsers(sc *searchCtx, merged []upstream.Entry, traps in
 	return out
 }
 
-// fetchUsers runs the upstream searches over the profile bases in parallel
-// and merges them with de-duplication.
+// fetchUsers runs the upstream searches of the profile sources (sc.reqs)
+// in parallel and merges them with de-duplication.
 func (d *Directory) fetchUsers(ctx context.Context, sc *searchCtx) ([]upstream.Entry, listener.Result) {
 	attrs := d.upstreamAttrs(sc)
 	limit := d.rules.Limits.MaxResultSize
@@ -770,23 +786,23 @@ func (d *Directory) fetchUsers(ctx context.Context, sc *searchCtx) ([]upstream.E
 		// a cut candidate set is answered sizeLimitExceeded.
 		fetch = limit + 1
 	}
-	results := make([]*upstream.Result, len(d.rules.Bases))
-	errs := make([]error, len(d.rules.Bases))
+	results := make([]*upstream.Result, len(sc.reqs))
+	errs := make([]error, len(sc.reqs))
 	par := d.rules.Limits.UpstreamParallel
 	if par <= 0 {
 		par = 1
 	}
 	sem := make(chan struct{}, par)
 	var wg sync.WaitGroup
-	for i, base := range d.rules.Bases {
+	for i, rq := range sc.reqs {
 		wg.Add(1)
-		go func(i int, base string) {
+		go func(i int, rq upReq) {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			results[i], errs[i] = d.src.Search(ctx, upstream.SearchRequest{Base: base, Scope: upstream.ScopeSub, Filter: sc.upstream,
+			results[i], errs[i] = d.src.Search(ctx, upstream.SearchRequest{Base: rq.base, Scope: rq.scope, Filter: rq.filter,
 				Attrs: attrs, SizeLimit: fetch, TimeLimit: sc.req.TimeLimit})
-		}(i, base)
+		}(i, rq)
 	}
 	wg.Wait()
 	var merged []upstream.Entry

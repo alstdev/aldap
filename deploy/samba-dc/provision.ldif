@@ -1,7 +1,7 @@
 # ALDAP Samba AD test bench (deploy/samba-dc): loaded by provision.py after
-# `samba-tool domain provision`. 2 OUs + CN=Users, 20 users (2 disabled), 5 computers,
-# groups Staff > Managers > Directors (nested, in CN=Users). No passwords here:
-# provision.py sets them from the generated secrets.
+# `samba-tool domain provision`. 2 OUs + CN=Users, 22 users (2 disabled), 5 computers,
+# groups Staff > Managers > Directors and Helpdesk > HD Nested (nested, in CN=Users).
+# No passwords here: provision.py sets them from the generated secrets.
 
 dn: OU=Office,DC=test,DC=aldap
 objectClass: organizationalUnit
@@ -250,6 +250,26 @@ sn: User
 displayName: Outside User
 description: bench:user
 
+dn: CN=HD Direct,CN=Users,DC=test,DC=aldap
+objectClass: user
+cn: HD Direct
+sAMAccountName: hd.direct
+userPrincipalName: hd.direct@test.aldap
+givenName: HD
+sn: Direct
+displayName: HD Direct
+description: bench:user
+
+dn: CN=HD Inner,CN=Users,DC=test,DC=aldap
+objectClass: user
+cn: HD Inner
+sAMAccountName: hd.nested
+userPrincipalName: hd.nested@test.aldap
+givenName: HD
+sn: Inner
+displayName: HD Inner
+description: bench:user
+
 dn: CN=PC-OFFICE-01,OU=Office,DC=test,DC=aldap
 objectClass: computer
 cn: PC-OFFICE-01
@@ -311,3 +331,16 @@ member: CN=Kim King,OU=Branch,DC=test,DC=aldap
 member: CN=Leo Lee,OU=Branch,DC=test,DC=aldap
 member: CN=Outside User,CN=Users,DC=test,DC=aldap
 member: CN=Managers,CN=Users,DC=test,DC=aldap
+
+dn: CN=HD Nested,CN=Users,DC=test,DC=aldap
+objectClass: group
+cn: HD Nested
+sAMAccountName: HD Nested
+member: CN=HD Inner,CN=Users,DC=test,DC=aldap
+
+dn: CN=Helpdesk,CN=Users,DC=test,DC=aldap
+objectClass: group
+cn: Helpdesk
+sAMAccountName: Helpdesk
+member: CN=HD Direct,CN=Users,DC=test,DC=aldap
+member: CN=HD Nested,CN=Users,DC=test,DC=aldap

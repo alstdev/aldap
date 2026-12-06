@@ -106,10 +106,37 @@ components:
         denied_attrs: { type: array, items: { type: string } }
         denied_terms: { type: array, items: { type: string } }
         upstream_queries: { type: integer, description: directory searches run }
-        effective_filter: { type: string, description: filter sent to the upstream }
+        effective_filter: { type: string, description: filter sent to the upstream (first source) }
+        upstream_requests:
+          type: array
+          description: the search of every profile source (absent when nothing goes to the upstream)
+          items:
+            type: object
+            properties:
+              base: { type: string }
+              filter: { type: string }
         post_filter: { type: string, description: part evaluated locally }
         honeytoken: { type: string }
         duration_ms: { type: number }
+    ProfileInfo:
+      type: object
+      properties:
+        name: { type: string }
+        mode: { type: string }
+        transport: { type: string }
+        listen: { type: array, items: { type: string } }
+        upstream: { type: string }
+        virtual_base: { type: string }
+        bases: { type: array, items: { type: string } }
+        sources:
+          type: array
+          description: profile sources; the filter text is in GET /v1/config only
+          items:
+            type: object
+            properties:
+              base: { type: string }
+              filtered: { type: boolean, description: the source has a filter of its own }
+        cache: { type: string }
     ApplyResult:
       type: object
       properties:
@@ -147,7 +174,8 @@ paths:
   /v1/profiles:
     get:
       x-scope: status:read
-      responses: { "200": { description: profiles without secrets } }
+      responses:
+        "200": { description: profiles without secrets, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ProfileInfo" } } } } }
   /v1/locks:
     get:
       x-scope: locks:read

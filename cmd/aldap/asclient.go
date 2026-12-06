@@ -17,20 +17,21 @@ import (
 
 // clientTest is the JSON shape of `aldap check --as-client`.
 type clientTest struct {
-	Profile         string           `json:"profile"`
-	Base            string           `json:"base"`
-	Scope           string           `json:"scope"`
-	Filter          string           `json:"filter"`
-	ResultCode      int              `json:"result_code"`
-	Entries         []listener.Entry `json:"entries"`
-	DeniedAttrs     []string         `json:"denied_attrs,omitempty"`
-	DeniedTerms     []string         `json:"denied_terms,omitempty"`
-	UpstreamFilter  string           `json:"upstream_filter,omitempty"`
-	PostFilter      string           `json:"post_filter,omitempty"`
-	UpstreamQueries int              `json:"upstream_queries"`
-	Honeytoken      string           `json:"honeytoken,omitempty"`
-	DurationMs      int64            `json:"duration_ms"`
-	Text            string           `json:"-"`
+	Profile          string                 `json:"profile"`
+	Base             string                 `json:"base"`
+	Scope            string                 `json:"scope"`
+	Filter           string                 `json:"filter"`
+	ResultCode       int                    `json:"result_code"`
+	Entries          []listener.Entry       `json:"entries"`
+	DeniedAttrs      []string               `json:"denied_attrs,omitempty"`
+	DeniedTerms      []string               `json:"denied_terms,omitempty"`
+	UpstreamFilter   string                 `json:"upstream_filter,omitempty"`
+	UpstreamRequests []vdir.UpstreamRequest `json:"upstream_requests,omitempty"`
+	PostFilter       string                 `json:"post_filter,omitempty"`
+	UpstreamQueries  int                    `json:"upstream_queries"`
+	Honeytoken       string                 `json:"honeytoken,omitempty"`
+	DurationMs       int64                  `json:"duration_ms"`
+	Text             string                 `json:"-"`
 }
 
 // clientTestRequest are the --as-client flags.
@@ -134,7 +135,7 @@ func runAsClient(ctx context.Context, cfg *config.Config, req clientTestRequest,
 	}
 	r := d.Test(ctx, vdir.TestRequest{Base: base, Scope: scope, Filter: filter, Attrs: attrs, SizeLimit: req.Size})
 	out := &clientTest{Profile: req.Profile, Base: base, Scope: scope.String(), Filter: filter, ResultCode: r.Result.Code, Entries: r.Entries,
-		DeniedAttrs: r.DeniedAttrs, DeniedTerms: r.DeniedTerms, UpstreamFilter: r.UpstreamFilter, PostFilter: r.PostFilter,
+		DeniedAttrs: r.DeniedAttrs, DeniedTerms: r.DeniedTerms, UpstreamFilter: r.UpstreamFilter, UpstreamRequests: r.UpstreamRequests, PostFilter: r.PostFilter,
 		UpstreamQueries: r.UpstreamQueries, Honeytoken: r.Honeytoken, DurationMs: r.Duration.Milliseconds(), Text: r.String()}
 	if out.Entries == nil {
 		out.Entries = []listener.Entry{}

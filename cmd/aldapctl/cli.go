@@ -221,9 +221,9 @@ func cmdProfiles(s *session, _ []string) error {
 		return s.printJSON(ps)
 	}
 	tw := table(s.out())
-	fmt.Fprintln(tw, "NAME\tMODE\tTRANSPORT\tLISTEN\tUPSTREAM\tCACHE\tVIRTUAL BASE")
+	fmt.Fprintln(tw, "NAME\tMODE\tTRANSPORT\tLISTEN\tUPSTREAM\tCACHE\tVIRTUAL BASE\tSOURCES")
 	for _, p := range ps {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", p.Name, p.Mode, p.Transport, strings.Join(p.Listen, ","), dash(p.Upstream), p.Cache, p.VirtualBase)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", p.Name, p.Mode, p.Transport, strings.Join(p.Listen, ","), dash(p.Upstream), p.Cache, p.VirtualBase, p.subtrees())
 	}
 	return tw.Flush()
 }

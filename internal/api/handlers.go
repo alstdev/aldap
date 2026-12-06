@@ -413,9 +413,16 @@ type testResponse struct {
 	DeniedTerms     []string    `json:"denied_terms"`
 	UpstreamQueries int         `json:"upstream_queries"`
 	EffectiveFilter string      `json:"effective_filter"`
-	PostFilter      string      `json:"post_filter,omitempty"`
-	Honeytoken      string      `json:"honeytoken,omitempty"`
-	DurationMS      float64     `json:"duration_ms"`
+	// UpstreamRequests lists the search of every source (base, filter).
+	UpstreamRequests []testUpstreamRequest `json:"upstream_requests,omitempty"`
+	PostFilter       string                `json:"post_filter,omitempty"`
+	Honeytoken       string                `json:"honeytoken,omitempty"`
+	DurationMS       float64               `json:"duration_ms"`
+}
+
+type testUpstreamRequest struct {
+	Base   string `json:"base"`
+	Filter string `json:"filter"`
 }
 
 func parseScope(s string) (listener.Scope, bool) {
@@ -447,6 +454,9 @@ func (s *Server) handleTest(w http.ResponseWriter, r *http.Request, _ *call) {
 	}
 	out := testResponse{ResultCode: res.Result.Code, Entries: []testEntry{}, DeniedAttrs: nonNil(res.DeniedAttrs), DeniedTerms: nonNil(res.DeniedTerms),
 		UpstreamQueries: res.UpstreamQueries, EffectiveFilter: res.UpstreamFilter, PostFilter: res.PostFilter, Honeytoken: res.Honeytoken, DurationMS: ms(res.Duration)}
+	for _, rq := range res.UpstreamRequests {
+		out.UpstreamRequests = append(out.UpstreamRequests, testUpstreamRequest{Base: rq.Base, Filter: rq.Filter})
+	}
 	for _, e := range res.Entries {
 		te := testEntry{DN: e.DN, Attrs: map[string][]string{}}
 		for _, a := range e.Attrs {

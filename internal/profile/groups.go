@@ -89,9 +89,9 @@ func (r *Rules) compileGroups(name string, p *config.Profile) error {
 		}
 		if len(g.Bases) == 0 && len(g.ADGroups) == 0 && len(g.Include) == 0 && g.Filter == nil {
 			// No explicit source: every user of the profile is a member.
-			g.Bases = append([]string(nil), r.Bases...)
+			g.Bases = r.Bases()
 		} else if len(g.Bases) == 0 && (g.Filter != nil) {
-			g.Bases = append([]string(nil), r.Bases...)
+			g.Bases = r.Bases()
 		}
 		r.groups = append(r.groups, g)
 		r.groupByName[strings.ToLower(gname)] = g
@@ -146,8 +146,8 @@ func (r *Rules) compileHoneytokens(name string, p *config.Profile) error {
 			cn = v[0]
 		}
 		base := "ou=honeytokens"
-		if len(r.Bases) > 0 {
-			base = r.Bases[0]
+		if len(r.sources) > 0 {
+			base = r.sources[0].Base
 		}
 		h.DN = "CN=" + ldapfilter.EscapeRDNValue(cn) + "," + base
 		h.Attrs["distinguishedName"] = []string{h.DN}

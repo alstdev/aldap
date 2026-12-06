@@ -192,7 +192,10 @@ func (d *Directory) resolveIdentity(ctx context.Context, b *bindCtx, bn profile.
 	}
 	f := &ldapfilter.Filter{Kind: ldapfilter.Or, Children: terms}
 	var found *upstream.Entry
-	for _, bs := range d.rules.Bases {
+	// The rate-limit key, not an authorization: every subtree of the
+	// profile, without its filters, so that one account keeps one failure
+	// budget across bind forms whether the profile exports it or not.
+	for _, bs := range d.rules.Bases() {
 		r, err := d.up.Search(ctx, upstream.SearchRequest{Base: bs, Scope: upstream.ScopeSub, Filter: f, Attrs: []string{id}, SizeLimit: 2})
 		if err != nil {
 			d.log.Debug("identity lookup failed", "conn_id", b.conn.ID(), "err", err)
@@ -395,23 +398,22 @@ func (d *Directory) bindError(b *bindCtx, err error) listener.Result {
 	}
 }
 
-// lookupUser finds exactly one user matching f (AND profile filter) in the
-// profile bases, or base alone when given. It returns a client result on failure.
+// lookupUser finds exactly one user of the profile selection matching f
+// (each source with its mandatory filter), in every source or at base alone
+// when given. It returns a client result on failure.
 func (d *Directory) lookupUser(ctx context.Context, b *bindCtx, f *ldapfilter.Filter, base string) (*upstream.Entry, *listener.Result) {
-	if d.rules.Filter != nil {
-		f = ldapfilter.Inject(f, d.rules.Filter)
-	}
-	if d.rules.Exclude != nil {
-		f = ldapfilter.Exclude(f, d.rules.Exclude)
-	}
-	bases := d.rules.Bases
 	scope := upstream.ScopeSub
 	if base != "" {
-		bases, scope = []string{base}, upstream.ScopeBase
+		scope = upstream.ScopeBase
+	}
+	reqs, err := d.scoped(base, scope, f)
+	if err != nil {
+		res := d.bindError(b, fmt.Errorf("lookup: %w", err))
+		return nil, &res
 	}
 	var found []upstream.Entry
-	for _, bs := range bases {
-		r, err := d.up.Search(ctx, upstream.SearchRequest{Base: bs, Scope: scope, Filter: f, Attrs: []string{d.rules.RDNAttr, attrObjectGUID, d.identityAttr()}, SizeLimit: 2})
+	for _, rq := range reqs {
+		r, err := d.up.Search(ctx, upstream.SearchRequest{Base: rq.base, Scope: rq.scope, Filter: rq.filter, Attrs: []string{d.rules.RDNAttr, attrObjectGUID, d.identityAttr()}, SizeLimit: 2})
 		if err != nil {
 			res := d.bindError(b, fmt.Errorf("lookup: %w", err))
 			return nil, &res

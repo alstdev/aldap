@@ -244,6 +244,7 @@ type Profile struct {
 	Mock               Mock              `toml:"mock" doc:"Mock mode source."`
 	VirtualBase        string            `toml:"virtual_base" doc:"DN the client sees; all DNs are rewritten under it and bases outside it get noSuchObject."`
 	Bases              []string          `toml:"bases" doc:"Real upstream subtrees searched for users."`
+	Sources            []ProfileSource   `toml:"sources" doc:"Real upstream subtrees, each with an optional filter of its own AND-ed to filter: a source narrows the selection, never widens it. A bases entry is a source without a filter; bases and sources combine. Not settable from the environment."`
 	Filter             string            `toml:"filter" doc:"Mandatory filter AND-ed to every client filter. Default for kind = ad selects enabled person accounts."`
 	ExcludeFilter      string            `toml:"exclude_filter" doc:"Optional filter NOT-ed to every client filter."`
 	Attrs              Attrs             `toml:"attrs" doc:"Attribute policy."`
@@ -263,6 +264,13 @@ type Profile struct {
 	Ratelimit          RatelimitPatch    `toml:"ratelimit" doc:"Overrides of [ratelimit] for this profile; unset keys inherit."`
 	Shadow             Shadow            `toml:"shadow" doc:"Shadow rules evaluated in parallel; differences are reported as shadow_diff."`
 	Record             Record            `toml:"record" doc:"Request recording for replay."`
+}
+
+// ProfileSource is one [[profile.<name>.sources]] table: a subtree and the
+// filter that selects users in it on top of the profile filter.
+type ProfileSource struct {
+	Base   string `toml:"base" doc:"Real upstream subtree (required); must not overlap another source or base when either has a filter."`
+	Filter string `toml:"filter" doc:"Filter of this source in upstream attribute names, AND-ed to profile filter (and exclude_filter) for this subtree only; empty = profile filter alone."`
 }
 
 // ListenSystemdPrefix marks a profile listen entry naming sockets
@@ -425,7 +433,7 @@ type LockdownPatch struct {
 // Shadow holds shadow rules ([profile.<name>.shadow]).
 type Shadow struct {
 	Filter      string   `toml:"filter" doc:"Shadow filter evaluated alongside the main one (replaces filter for the shadow search)."`
-	Bases       []string `toml:"bases" doc:"Shadow bases evaluated alongside the main ones (replace bases for the shadow search)."`
+	Bases       []string `toml:"bases" doc:"Shadow bases evaluated alongside the main ones (replace bases for the shadow search; sources and their filters stay)."`
 	MaxParallel int      `toml:"max_parallel" doc:"Shadow searches running at once; a search arriving when all are busy is not shadowed."`
 	Timeout     Duration `toml:"timeout" doc:"Upper bound of one shadow search; a shadow search that times out is not reported."`
 }

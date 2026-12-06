@@ -164,6 +164,16 @@
 - [x] Новий репозиторій: один початковий коміт без історії, автор і комітер — службова адреса проєкту, без трейлерів.
 **КП:** `make privacy` з `FORBIDDEN_TOKENS` — 0; `make test`, `make lint` зелені; `./build.sh --plain` збирає образ.
 
+## Stage 16 — Фільтр окремого піддерева (`profile.<name>.sources`)
+Читати: ТЗ етапу 2, `SPEC.md` §3.3, §4.2, §4.4, §5.1.
+- [x] Golden-запис запитів до upstream для профілів без `sources` на коді до змін (`TestUpstreamRequestsGolden`, у т. ч. бази груп ширші за бази профілю й поза ними).
+- [x] Конфіг: `sources = [{ base, filter }]`, валідація (DN, фільтр у межах лімітів профілю, без повторів і вкладень з фільтром, під `base_dn`, `shadow.bases`), попередження `require_membership`.
+- [x] Ефективний фільтр в одному місці (`profile.Rules.Restrict`, `Outside`) на AST; `ErrNoSource` → відмова.
+- [x] Застосування: пошук і читання, bind за віртуальним DN, `require_membership`, `ad_groups`, `include`, обхід generic-груп, `members.bases`, репліка, TTL-кеш, тестовий endpoint, `check --online`, API `/v1/profiles`, `aldapctl profiles`, TUI.
+- [x] Тести: валідація, `Restrict`/`Compile`, сценарій Helpdesk (AD і generic, з `bases` і без), спроби обходу, оракул, інваріант «лише звуження» на згенерованих конфігах, reload із поганими `sources`, кеш, Samba AD (`TestSamba_Sources`).
+- [x] Документація: `SPEC.md` 1.1, `docs/config.md`, `docs/virola.md`, приклади конфігів, `THREAT_MODEL`, `DECISIONS`, `TRACEABILITY`, незалежний аудит у `docs/AUDIT.md`.
+**КП:** `make ci` і `make integration-samba` зелені; golden без змін на коді з `sources`; аудит без відкритих знахідок.
+
 ---
 
 ## Позначки

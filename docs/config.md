@@ -261,6 +261,9 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `profile.<name>.mock.file` | string |  | TOML or CSV file with the entries served in mock mode. |
 | `profile.<name>.virtual_base` | string |  | DN the client sees; all DNs are rewritten under it and bases outside it get noSuchObject. |
 | `profile.<name>.bases` | []string | `[]` | Real upstream subtrees searched for users. |
+| `profile.<name>.sources[]` | array of tables |  | Real upstream subtrees, each with an optional filter of its own AND-ed to filter: a source narrows the selection, never widens it. A bases entry is a source without a filter; bases and sources combine. Not settable from the environment. |
+| `profile.<name>.sources[].base` | string |  | Real upstream subtree (required); must not overlap another source or base when either has a filter. |
+| `profile.<name>.sources[].filter` | string |  | Filter of this source in upstream attribute names, AND-ed to profile filter (and exclude_filter) for this subtree only; empty = profile filter alone. |
 | `profile.<name>.filter` | string |  | Mandatory filter AND-ed to every client filter. Default for kind = ad selects enabled person accounts. |
 | `profile.<name>.exclude_filter` | string |  | Optional filter NOT-ed to every client filter. |
 | `profile.<name>.attrs` | table |  | Attribute policy. |
@@ -345,7 +348,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `profile.<name>.ratelimit.lockdown.allow_accounts` | []string | `inherit` | See ratelimit.lockdown.allow_accounts. |
 | `profile.<name>.shadow` | table |  | Shadow rules evaluated in parallel; differences are reported as shadow_diff. |
 | `profile.<name>.shadow.filter` | string |  | Shadow filter evaluated alongside the main one (replaces filter for the shadow search). |
-| `profile.<name>.shadow.bases` | []string | `[]` | Shadow bases evaluated alongside the main ones (replace bases for the shadow search). |
+| `profile.<name>.shadow.bases` | []string | `[]` | Shadow bases evaluated alongside the main ones (replace bases for the shadow search; sources and their filters stay). |
 | `profile.<name>.shadow.max_parallel` | int | `4` | Shadow searches running at once; a search arriving when all are busy is not shadowed. |
 | `profile.<name>.shadow.timeout` | duration | `10s` | Upper bound of one shadow search; a shadow search that times out is not reported. |
 | `profile.<name>.record` | table |  | Request recording for replay. |

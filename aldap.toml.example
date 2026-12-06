@@ -162,6 +162,15 @@ anonymous_bind    = false
 nested_groups     = true
 honeytokens       = ["h.petrenko@corp.local", "backup-admin@corp.local"]
 honeytoken_in_groups = true
+# sources: subtrees with their own filter, AND-ed to filter (and NOT
+# exclude_filter) for that subtree only (SPEC §3.3). A source without a
+# filter is a bases entry. The same subtree twice, or nested subtrees when
+# either has a filter, are errors. Example: OU=Office whole and CN=Users
+# for Helpdesk members only (directly or through nested groups):
+#   bases = ["OU=Office,DC=corp,DC=local"]
+#   [[profile.virola.sources]]
+#   base   = "CN=Users,DC=corp,DC=local"
+#   filter = "(memberOf:1.2.840.113556.1.4.1941:=CN=Helpdesk,OU=Groups,DC=corp,DC=local)"
 
 [profile.virola.client_bind]
 dn            = "cn=virola,ou=services,dc=aldap"

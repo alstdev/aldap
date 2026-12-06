@@ -674,3 +674,21 @@ Kinds, що **ніколи не емітуються/не спостерігаю
 - `TestOpenAPIRoutes`: двосторонній за `method+path+scope` (мут. 2, 3); **не** звіряє response codes, схеми запитів/відповідей, параметри — їх дрейф не ловиться.
 - `events.schema.json`: enum kinds синхронізовано двосторонньо (через `config.EventKinds`, не через константи `events.*`); `data`-контракти є лише для 11 з 30 kinds, без `additionalProperties:false` → зайві/перейменовані необов'язкові поля не ловляться (мут. 5); відсутність required-поля ловиться (мут. 6). SPEC §6 і схема розходяться по 17 kinds (див. 2.2) + `api_call` відсутній у SPEC.
 - `TestTemplateFuncsInSync` ×2, `TestSystemdUnitInSync`: двосторонні. `TestPodmanQuadlet`, `TestDHITagsPinned`: односторонні перевірки артефактів (без звірки з docs).
+
+## Stage 16 — `profile.<name>.sources` (SPEC 1.1)
+
+Складено виконавцем етапу; незалежна перевірка місць застосування — `docs/AUDIT.md`, «Stage 16».
+
+| Вимога | Код | Тести |
+|---|---|---|
+| Ключ `sources = [{ base, filter }]`, поєднання з `bases`, невідомі ключі — помилка, не з environment | `internal/config/config.go` (`ProfileSource`), `env.go` | `TestSources_Accepted`, `TestSources_UnknownKey`, `TestSources_NotFromEnvironment`, `TestConfigDocsInSync` |
+| Валідація: DN, корінь, `base_dn`, повтори, вкладення з фільтром, ліміти фільтра, `shadow.bases`, `virtual_base`, попередження `require_membership` | `internal/config/validate.go` (`validateProfileSources`) | `TestSources_Rejected`, `TestSources_BaseOutsideBaseDN`, `TestSources_RequireMembershipWarning`, `TestProfileSource_Validate` |
+| Ефективний фільтр в одному місці на AST; закрита відмова | `internal/profile/sources.go` (`Restrict`, `Outside`, `compileSources`) | `TestRestrict_Sources`, `TestRestrict_NoSource`, `TestRestrict_WithoutSources`, `TestOutside`, `TestCompile_Sources` |
+| Пошук, читання за DN, scope base/one/sub, клієнтський фільтр не розширює | `internal/vdir/sources.go` (`scoped`), `directory.go` | `TestSources_Selection`, `TestSources_ClientCannotWiden`, `TestSources_Oracle`, `TestSources_NarrowOnly` |
+| Bind за віртуальним DN, `require_membership` (UPN, `DOMAIN\user`, sAMAccountName) | `internal/vdir/bind.go` (`lookupUser`, `requireMembership`) | `TestSources_Bind`, `TestSamba_Sources` |
+| Групи: `ad_groups`, `include`, generic walk, `members.bases` | `internal/vdir/groups.go` (`searchScoped`, `groupBaseMembers`) | `TestSources_Selection` (групи `ad`, `named`, `wide`, `pinpoint`), `TestSources_NarrowOnly`, `TestSamba_Sources` |
+| Репліка й TTL-кеш; зміна `sources` скидає кеш | `internal/vdir/replica.go`, `cmd/aldap/cache.go` | `TestSources_Replica`, `TestSources_TTLCache`, `TestCacheFingerprint_Sources`, `TestSources_ReloadRefusedKeepsRunning` (integration) |
+| Кожен запит під фільтрованим джерелом несе його фільтр | усі вище | `TestSources_EveryRequestFiltered` |
+| Профілі без `sources`: запити байт-у-байт як до змін | — | `TestUpstreamRequestsGolden` (еталон записано на коді до змін) |
+| Hot reload з поганими `sources` лишає робочу конфігурацію | `cmd/aldap/run.go` (`reload`) | `TestSources_ReloadRefusedKeepsRunning` (integration) |
+| `check --online`, API, `aldapctl`, TUI: `base` і `filtered`, без тексту фільтра | `cmd/aldap/check.go`, `control.go`, `internal/api`, `cmd/aldapctl` | `TestProfileBases_Sources`, `TestSources_ProfilesViewHidesFilter`, `TestCLI_Golden/profiles`, `TestTUI_Navigation`, `TestOpenAPIRoutes` |

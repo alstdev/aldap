@@ -128,7 +128,9 @@ func (d *Directory) computeMembership(ctx context.Context, users []upstream.Entr
 }
 
 // groupMembers evaluates one group: (bases+filter) ∪ ad_groups ∪ include −
-// exclude, every source intersected with the profile filter.
+// exclude. ad_groups and include are restricted to the profile selection
+// (each user lies under a profile source and matches its mandatory
+// filter); members.bases select as described at groupBaseMembers.
 func (d *Directory) groupMembers(ctx context.Context, g *profile.Group) (map[string]*member, error) {
 	set := map[string]*member{}
 	add := func(es []upstream.Entry) {
@@ -140,15 +142,12 @@ func (d *Directory) groupMembers(ctx context.Context, g *profile.Group) (map[str
 		}
 	}
 	if d.up != nil {
-		if len(g.Bases) > 0 {
-			f := d.profileFilter(g.Filter)
-			for _, base := range g.Bases {
-				es, err := d.searchAll(ctx, base, upstream.ScopeSub, f)
-				if err != nil {
-					return nil, err
-				}
-				add(es)
+		for _, base := range g.Bases {
+			es, err := d.groupBaseMembers(ctx, base, g.Filter)
+			if err != nil {
+				return nil, err
 			}
+			add(es)
 		}
 		for _, gdn := range g.ADGroups {
 			es, err := d.adGroupMembers(ctx, gdn)
@@ -180,18 +179,88 @@ func (d *Directory) groupMembers(ctx context.Context, g *profile.Group) (map[str
 	return set, nil
 }
 
-// profileFilter ANDs f (nil = none) with the profile filter and NOT exclude.
-func (d *Directory) profileFilter(f *ldapfilter.Filter) *ldapfilter.Filter {
-	if f == nil {
-		f = ldapfilter.True()
+// groupBaseMembers lists the users under one members.bases entry. Outside
+// the filtered sources a group base selects as it did before sources
+// existed (f AND profile filter AND NOT exclude_filter, wherever the base
+// lies), so profiles without filtered sources send the same requests. A
+// user under a filtered source is selected only through that source's
+// filter: a base inside a filtered source is searched with it; a base that
+// contains filtered sources drops the entries under them (by DN; an entry
+// whose DN does not parse is dropped too) and searches each such source
+// with its filter.
+func (d *Directory) groupBaseMembers(ctx context.Context, base string, f *ldapfilter.Filter) ([]upstream.Entry, error) {
+	bdn, err := ldapfilter.ParseDN(base)
+	if err != nil {
+		return nil, fmt.Errorf("group base %q: %w", base, err)
 	}
-	if d.rules.Filter != nil {
-		f = ldapfilter.Inject(f, d.rules.Filter)
+	var inner []int
+	for i, src := range d.rules.Sources() {
+		if src.Filter == nil {
+			continue
+		}
+		if bdn.IsUnder(src.DN) {
+			ff, err := d.rules.Restrict(i, f)
+			if err != nil {
+				return nil, err
+			}
+			return d.searchAll(ctx, base, upstream.ScopeSub, ff)
+		}
+		if src.DN.IsUnder(bdn) {
+			inner = append(inner, i)
+		}
 	}
-	if d.rules.Exclude != nil {
-		f = ldapfilter.Exclude(f, d.rules.Exclude)
+	es, err := d.searchAll(ctx, base, upstream.ScopeSub, d.rules.Outside(f))
+	if err != nil || len(inner) == 0 {
+		return es, err
 	}
-	return f
+	srcs := d.rules.Sources()
+	out := make([]upstream.Entry, 0, len(es))
+	for _, e := range es {
+		edn, err := ldapfilter.ParseDN(e.DN)
+		if err != nil {
+			continue
+		}
+		under := false
+		for _, i := range inner {
+			if edn.IsUnder(srcs[i].DN) {
+				under = true
+				break
+			}
+		}
+		if !under {
+			out = append(out, e)
+		}
+	}
+	for _, i := range inner {
+		ff, err := d.rules.Restrict(i, f)
+		if err != nil {
+			return nil, err
+		}
+		xs, err := d.searchAll(ctx, srcs[i].Base, upstream.ScopeSub, ff)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, xs...)
+	}
+	return out, nil
+}
+
+// searchScoped runs the requests scoped builds for (target, scope, f) and
+// returns their entries; a subtree that does not exist yields none.
+func (d *Directory) searchScoped(ctx context.Context, target string, scope upstream.Scope, f *ldapfilter.Filter) ([]upstream.Entry, error) {
+	reqs, err := d.scoped(target, scope, f)
+	if err != nil {
+		return nil, err
+	}
+	var out []upstream.Entry
+	for _, rq := range reqs {
+		es, err := d.searchAll(ctx, rq.base, rq.scope, rq.filter)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, es...)
+	}
+	return out, nil
 }
 
 // memberAttrs are fetched for membership entries.
@@ -213,25 +282,16 @@ func (d *Directory) searchAll(ctx context.Context, base string, scope upstream.S
 	return r.Entries, nil
 }
 
-// adGroupMembers lists the users of an upstream group that pass the
-// profile filter within the profile bases: AD answers memberOf (in chain
-// when nested_groups) itself; generic directories are walked by member.
+// adGroupMembers lists the users of an upstream group that belong to the
+// profile selection: AD answers memberOf (in chain when nested_groups)
+// itself; generic directories are walked by member.
 func (d *Directory) adGroupMembers(ctx context.Context, groupDN string) ([]upstream.Entry, error) {
 	if d.rules.Kind == "ad" {
 		term := &ldapfilter.Filter{Kind: ldapfilter.Equality, Attr: profile.AttrMemberOf, Value: groupDN}
 		if d.rules.NestedGroups {
 			term = &ldapfilter.Filter{Kind: ldapfilter.Extensible, Attr: profile.AttrMemberOf, MatchingRule: ruleInChain, Value: groupDN}
 		}
-		f := d.profileFilter(term)
-		var out []upstream.Entry
-		for _, base := range d.rules.Bases {
-			es, err := d.searchAll(ctx, base, upstream.ScopeSub, f)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, es...)
-		}
-		return out, nil
+		return d.searchScoped(ctx, "", upstream.ScopeSub, term)
 	}
 	var out []upstream.Entry
 	seen := map[string]bool{}
@@ -243,7 +303,7 @@ func (d *Directory) adGroupMembers(ctx context.Context, groupDN string) ([]upstr
 
 // walkGroup reads the member attribute of a generic group and resolves
 // each member: nested groups recurse up to nested_depth (when enabled),
-// users are kept when they lie in a profile base and pass the filter.
+// users are kept when they belong to the profile selection.
 func (d *Directory) walkGroup(ctx context.Context, groupDN string, depth int, seen map[string]bool, out *[]upstream.Entry) error {
 	key := canonicalDN(groupDN)
 	if seen[key] {
@@ -282,10 +342,7 @@ func (d *Directory) walkGroup(ctx context.Context, groupDN string, depth int, se
 				continue
 			}
 			seen[mkey] = true
-			if !d.inBases(mdn) {
-				continue
-			}
-			es, err := d.searchAll(ctx, mdn, upstream.ScopeBase, d.profileFilter(nil))
+			es, err := d.searchScoped(ctx, mdn, upstream.ScopeBase, nil)
 			if err != nil {
 				return err
 			}
@@ -307,22 +364,8 @@ func isGroup(e upstream.Entry) bool {
 	return false
 }
 
-// inBases reports whether an upstream DN lies under one of the profile bases.
-func (d *Directory) inBases(dn string) bool {
-	p, err := ldapfilter.ParseDN(dn)
-	if err != nil {
-		return false
-	}
-	for _, b := range d.rules.Bases {
-		if bd, err := ldapfilter.ParseDN(b); err == nil && p.IsUnder(bd) {
-			return true
-		}
-	}
-	return false
-}
-
 // findAccount resolves an include entry (UPN, mail, sAMAccountName/uid or
-// upstream DN) to the matching users that pass the profile filter.
+// upstream DN) to the matching users of the profile selection.
 func (d *Directory) findAccount(ctx context.Context, acct string) ([]upstream.Entry, error) {
 	acct = strings.TrimSpace(acct)
 	if acct == "" {
@@ -330,22 +373,10 @@ func (d *Directory) findAccount(ctx context.Context, acct string) ([]upstream.En
 	}
 	if strings.Contains(acct, "=") {
 		if _, err := ldapfilter.ParseDN(acct); err == nil {
-			if !d.inBases(acct) {
-				return nil, nil
-			}
-			return d.searchAll(ctx, acct, upstream.ScopeBase, d.profileFilter(nil))
+			return d.searchScoped(ctx, acct, upstream.ScopeBase, nil)
 		}
 	}
-	f := d.identityFilter(acct)
-	var out []upstream.Entry
-	for _, base := range d.rules.Bases {
-		es, err := d.searchAll(ctx, base, upstream.ScopeSub, d.profileFilter(f))
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, es...)
-	}
-	return out, nil
+	return d.searchScoped(ctx, "", upstream.ScopeSub, d.identityFilter(acct))
 }
 
 // identityFilter matches an include/exclude entry with '@' by

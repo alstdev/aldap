@@ -51,7 +51,8 @@ func (f *fakeTUI) Upstreams(context.Context) (map[string][]serverView, error) {
 }
 
 func (f *fakeTUI) Profiles(context.Context) ([]profileView, error) {
-	return []profileView{{Name: "virola", Mode: "proxy", Transport: "ldaps", Listen: []string{":636"}, Upstream: "ad", VirtualBase: "dc=aldap", Cache: "replica"},
+	return []profileView{{Name: "virola", Mode: "proxy", Transport: "ldaps", Listen: []string{":636"}, Upstream: "ad", VirtualBase: "dc=aldap", Cache: "replica",
+		Bases: []string{"OU=Staff,DC=corp,DC=example"}, Sources: []sourceView{{Base: "CN=Users,DC=corp,DC=example", Filtered: true}}},
 		{Name: "app", Mode: "mock", Transport: "ldap", Listen: []string{"127.0.0.1:1389"}, VirtualBase: "dc=app", Cache: "none"}}, nil
 }
 
@@ -326,6 +327,11 @@ func TestTUI_Navigation(t *testing.T) {
 	e.press("2", "down")
 	if v := e.view(); !strings.Contains(v, "last error:") || !strings.Contains(v, "very long wait") {
 		t.Errorf("no detail of the selected upstream:\n%s", e.view())
+	}
+	// The selected profile shows its subtrees, a filtered source marked.
+	e.press("3")
+	if v := e.view(); !strings.Contains(v, "sources: OU=Staff,DC=corp,DC=example; CN=Users,DC=corp,DC=example (filtered)") {
+		t.Errorf("no sources of the selected profile:\n%s", v)
 	}
 	// Config scrolls.
 	e.press("7", "down", "down")

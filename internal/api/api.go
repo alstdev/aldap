@@ -75,14 +75,23 @@ type Backend interface {
 
 // ProfileInfo describes a profile without secrets (/v1/profiles).
 type ProfileInfo struct {
-	Name        string   `json:"name"`
-	Mode        string   `json:"mode"`
-	Transport   string   `json:"transport"`
-	Listen      []string `json:"listen"`
-	Upstream    string   `json:"upstream,omitempty"`
-	VirtualBase string   `json:"virtual_base"`
-	Bases       []string `json:"bases"`
-	Cache       string   `json:"cache"`
+	Name        string       `json:"name"`
+	Mode        string       `json:"mode"`
+	Transport   string       `json:"transport"`
+	Listen      []string     `json:"listen"`
+	Upstream    string       `json:"upstream,omitempty"`
+	VirtualBase string       `json:"virtual_base"`
+	Bases       []string     `json:"bases"`
+	Sources     []SourceInfo `json:"sources,omitempty"`
+	Cache       string       `json:"cache"`
+}
+
+// SourceInfo is one profile.<name>.sources entry: its subtree and whether
+// it has a filter of its own (the filter text is in GET /v1/config only,
+// like the profile filter).
+type SourceInfo struct {
+	Base     string `json:"base"`
+	Filtered bool   `json:"filtered"`
 }
 
 // ApplyResult is the answer of PUT /v1/config.

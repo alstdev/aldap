@@ -302,6 +302,7 @@ func (m *model) profileRows() listRows {
 	lr := listRows{title: "Profiles   s sync  b baseline learn", header: "NAME\tMODE\tTRANSPORT\tLISTEN\tUPSTREAM\tCACHE\tVIRTUAL BASE", empty: "no profiles", tab: tabProfiles}
 	for _, p := range m.profiles {
 		lr.rows = append(lr.rows, fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%s\t%s", p.Name, p.Mode, p.Transport, strings.Join(p.Listen, ","), dash(p.Upstream), p.Cache, p.VirtualBase))
+		lr.detail = append(lr.detail, "sources: "+p.subtrees())
 	}
 	return lr
 }

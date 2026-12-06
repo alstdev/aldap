@@ -97,6 +97,7 @@ type sambaRun struct {
 	path    string
 	ldaps   string // profile virola
 	proxied string // profile proxied (PROXY protocol from 127.0.0.2)
+	sourced string // profile sourced (sources with a filter)
 	api     string
 	caDir   string
 	logs    *safeBuffer
@@ -226,6 +227,39 @@ proxy_protocol = { enabled = true, trusted_cidrs = ["127.0.0.2/32"] }
 default_domain = "test.aldap"
 [profile.proxied.attrs]
 allow = ["sAMAccountName", "mail", "objectClass"]
+
+[profile.sourced]
+listen = ["127.0.0.1:%[13]d"]
+transport = "ldaps"
+upstream = "ad"
+virtual_base = "ou=sourced,dc=aldap"
+filter = "(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))"
+rdn_attr = "sAMAccountName"
+nested_groups = true
+[[profile.sourced.sources]]
+base = "OU=Office,DC=test,DC=aldap"
+[[profile.sourced.sources]]
+base = "CN=Users,DC=test,DC=aldap"
+filter = "(memberOf:1.2.840.113556.1.4.1941:=CN=Helpdesk,CN=Users,DC=test,DC=aldap)"
+[profile.sourced.client_bind]
+dn = "cn=sourced,ou=services,dc=aldap"
+password_env = "ALDAP_TEST_CLIENT_PW"
+[profile.sourced.user_bind]
+default_domain = "test.aldap"
+require_membership = true
+[profile.sourced.attrs]
+allow = ["userPrincipalName", "sAMAccountName", "displayName", "mail", "memberOf", "objectClass"]
+[profile.sourced.attrs.map]
+uid = "sAMAccountName"
+[profile.sourced.groups.everyone]
+objectclass = "groupOfNames"
+[profile.sourced.groups.staff]
+objectclass = "groupOfNames"
+[profile.sourced.groups.staff.members]
+ad_groups = [%[12]q]
+include = ["outside.user", "outside.user@test.aldap", "CN=Outside User,CN=Users,DC=test,DC=aldap", "hd.direct"]
+[profile.sourced.cache]
+mode = "none"
 `
 
 func startSamba(t *testing.T, sb *sambaBench) *sambaRun {
@@ -237,19 +271,19 @@ func startSamba(t *testing.T, sb *sambaBench) *sambaRun {
 	hooks := &sambaHooks{}
 	hs := httptest.NewServer(hooks)
 	t.Cleanup(hs.Close)
-	apiPort, lp, pp := freePort(t), freePort(t), freePort(t)
+	apiPort, lp, pp, sp := freePort(t), freePort(t), freePort(t), freePort(t)
 	servers := make([]string, len(sb.servers))
 	for i, s := range sb.servers {
 		servers[i] = strconv.Quote(s)
 	}
 	caDir := filepath.Join(t.TempDir(), "ca")
 	body := fmt.Sprintf(sambaConfig, ipcPath(t), caDir, apiPort, strings.Join(servers, ", "), sb.caFile, sb.bindDN,
-		hs.URL, lp, pp, sbHoney, sbClientDN, sbStaffDN)
+		hs.URL, lp, pp, sbHoney, sbClientDN, sbStaffDN, sp)
 	path := filepath.Join(t.TempDir(), "aldap.toml")
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	r := &sambaRun{sb: sb, path: path, ldaps: fmt.Sprintf("127.0.0.1:%d", lp), proxied: fmt.Sprintf("127.0.0.1:%d", pp),
+	r := &sambaRun{sb: sb, path: path, ldaps: fmt.Sprintf("127.0.0.1:%d", lp), proxied: fmt.Sprintf("127.0.0.1:%d", pp), sourced: fmt.Sprintf("127.0.0.1:%d", sp),
 		api: fmt.Sprintf("http://127.0.0.1:%d", apiPort), caDir: caDir, logs: &safeBuffer{}, stdout: &safeBuffer{}, hooks: hooks}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan int, 1)
@@ -878,5 +912,88 @@ func TestSamba_CheckOnline(t *testing.T) {
 		if !strings.Contains(out.String(), s) {
 			t.Errorf("check output does not name %s:\n%s", s, out.String())
 		}
+	}
+}
+
+// TestSamba_Sources is ТЗ 2.6.8 against Samba AD: OU=Office whole and
+// CN=Users for Helpdesk members only (directly or through HD Nested, in
+// chain). outside.user lies in CN=Users, is a Staff member and is named in
+// every include form, and stays invisible: search, read, groups, bind.
+func TestSamba_Sources(t *testing.T) {
+	sb := sambaFromEnv(t)
+	r := startSamba(t, sb)
+	const vbase = "ou=sourced,dc=aldap"
+	users, groups := "ou=users,"+vbase, "ou=groups,"+vbase
+	c := r.dial(t, r.sourced, "")
+	if err := c.Bind("cn=sourced,ou=services,dc=aldap", clientPassword); err != nil {
+		t.Fatalf("client bind: %v", err)
+	}
+	office := []string{"alice.adams", "bob.brown", "carol.clark", "dave.davis", "eve.evans", "frank.fox", "grace.green", "ivan.ivanov", "judy.jones"}
+	want := append(slices.Clone(office), "hd.direct", "hd.nested")
+	slices.Sort(want)
+	all := sambaSearch(t, c, vbase, "(objectClass=*)", "uid", "member", "memberOf", "userPrincipalName")
+	if got := uids(all); !slices.Equal(got, want) {
+		t.Errorf("users = %v\nwant %v", got, want)
+	}
+	hidden := []string{"outside.user", "outside user", "svc-aldap", "administrator", "kim.king", "heidi.hill"}
+	leak := func(res *ldap.SearchResult) string {
+		for _, e := range res.Entries {
+			text := strings.ToLower(e.DN)
+			for _, a := range e.Attributes {
+				text += "\n" + strings.ToLower(strings.Join(a.Values, "\n"))
+			}
+			for _, h := range hidden {
+				if strings.Contains(text, h) {
+					return e.DN + " names " + h
+				}
+			}
+		}
+		return ""
+	}
+	if l := leak(all); l != "" {
+		t.Errorf("virtual tree: %s", l)
+	}
+	for _, f := range []string{"(uid=outside.user)", "(userPrincipalName=outside.user@test.aldap)", "(|(uid=*)(uid=outside.user))",
+		"(memberOf=" + sbStaffDN + ")", "(!(uid=hd.direct))"} {
+		if l := leak(sambaSearch(t, c, vbase, f, "uid", "member")); l != "" {
+			t.Errorf("%s: %s", f, l)
+		}
+	}
+	if res, err := c.Search(ldap.NewSearchRequest("cn=outside.user,"+users, ldap.ScopeBaseObject, ldap.NeverDerefAliases, 0, 0, false,
+		"(objectClass=*)", nil, nil)); err == nil && len(res.Entries) != 0 {
+		t.Errorf("read outside.user: %d entries", len(res.Entries))
+	}
+	// staff = Staff (in chain) and the include list, within the selection:
+	// the Office members of Staff, Managers, Directors and hd.direct.
+	g := sambaSearch(t, c, "cn=staff,"+groups, "(objectClass=*)", "member")
+	if len(g.Entries) != 1 {
+		t.Fatalf("staff group: %d entries", len(g.Entries))
+	}
+	values := g.Entries[0].GetAttributeValues("member")
+	members := make([]string, 0, len(values))
+	for _, m := range values {
+		members = append(members, strings.TrimPrefix(strings.SplitN(m, ",", 2)[0], "cn="))
+	}
+	slices.Sort(members)
+	if wantStaff := []string{"alice.adams", "bob.brown", "carol.clark", "dave.davis", "eve.evans", "hd.direct"}; !slices.Equal(members, wantStaff) {
+		t.Errorf("staff members = %v\nwant %v", members, wantStaff)
+	}
+	// Binds: Helpdesk staff in every form; outside.user with its right
+	// password is refused as not a member.
+	for _, name := range []string{"hd.direct@test.aldap", `TEST\hd.nested`, "cn=hd.nested," + users, "alice.adams"} {
+		if err := r.dial(t, r.sourced, "").Bind(name, sb.userPW); err != nil {
+			t.Errorf("bind %s: %v", name, err)
+		}
+	}
+	for _, name := range []string{"outside.user@test.aldap", `TEST\outside.user`, "cn=outside.user," + users} {
+		if err := r.dial(t, r.sourced, "").Bind(name, sb.userPW); !ldap.IsErrorWithCode(err, ldap.LDAPResultInvalidCredentials) {
+			t.Errorf("bind %s: %v", name, err)
+		}
+	}
+	r.wait(t, "outside.user not a member", events.BindFail, func(e events.Record) bool {
+		return e.Profile == "sourced" && e.Account == "outside.user@test.aldap" && e.Reason == "not_member"
+	})
+	if got := r.find(events.BindOK, func(e events.Record) bool { return strings.Contains(strings.ToLower(e.Account), "outside.user") }); len(got) != 0 {
+		t.Errorf("bind_ok for outside.user: %+v", got)
 	}
 }

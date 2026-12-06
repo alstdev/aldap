@@ -186,8 +186,9 @@ func checkOnline(ctx context.Context, cfg *config.Config, res *checkResult) {
 	}
 }
 
-// profileBases returns the distinct bases of the proxy profiles using the
-// upstream, in first-seen order.
+// profileBases returns the distinct bases and source bases of the proxy
+// profiles using the upstream, in first-seen order: every source is
+// checked like a base.
 func profileBases(cfg *config.Config, upstreamName string) []string {
 	names := make([]string, 0, len(cfg.Profiles))
 	for name := range cfg.Profiles {
@@ -201,7 +202,11 @@ func profileBases(cfg *config.Config, upstreamName string) []string {
 		if p.Upstream != upstreamName || p.Mode != "proxy" {
 			continue
 		}
-		for _, b := range p.Bases {
+		all := append([]string(nil), p.Bases...)
+		for _, src := range p.Sources {
+			all = append(all, src.Base)
+		}
+		for _, b := range all {
 			if !seen[b] {
 				seen[b] = true
 				bases = append(bases, b)

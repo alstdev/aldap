@@ -101,7 +101,7 @@ func pc99() *testdir.Entry {
 func TestAudit14_A4_BaseConfinement(t *testing.T) {
 	f, rec := recordingFixture(t, withVirolaGroup)
 	bases := map[string]bool{}
-	for _, b := range f.d.rules.Bases {
+	for _, b := range f.d.rules.Bases() {
 		bases[canon(b)] = true
 	}
 	cases := []struct {

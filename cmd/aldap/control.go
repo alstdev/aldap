@@ -61,8 +61,12 @@ func (c *controller) Profiles() []api.ProfileInfo {
 	out := make([]api.ProfileInfo, 0, len(d.cfg.Profiles))
 	for _, name := range sortedKeys(d.cfg.Profiles) {
 		p := d.cfg.Profiles[name]
-		out = append(out, api.ProfileInfo{Name: name, Mode: p.Mode, Transport: p.Transport, Listen: p.Listen, Upstream: p.Upstream,
-			VirtualBase: p.VirtualBase, Bases: p.Bases, Cache: p.Cache.Mode})
+		info := api.ProfileInfo{Name: name, Mode: p.Mode, Transport: p.Transport, Listen: p.Listen, Upstream: p.Upstream,
+			VirtualBase: p.VirtualBase, Bases: p.Bases, Cache: p.Cache.Mode}
+		for _, src := range p.Sources {
+			info.Sources = append(info.Sources, api.SourceInfo{Base: src.Base, Filtered: src.Filter != ""})
+		}
+		out = append(out, info)
 	}
 	return out
 }

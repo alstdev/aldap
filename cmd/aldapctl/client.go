@@ -326,14 +326,38 @@ type serverView struct {
 }
 
 type profileView struct {
-	Name        string   `json:"name"`
-	Mode        string   `json:"mode"`
-	Transport   string   `json:"transport"`
-	Listen      []string `json:"listen"`
-	Upstream    string   `json:"upstream,omitempty"`
-	VirtualBase string   `json:"virtual_base"`
-	Bases       []string `json:"bases"`
-	Cache       string   `json:"cache"`
+	Name        string       `json:"name"`
+	Mode        string       `json:"mode"`
+	Transport   string       `json:"transport"`
+	Listen      []string     `json:"listen"`
+	Upstream    string       `json:"upstream,omitempty"`
+	VirtualBase string       `json:"virtual_base"`
+	Bases       []string     `json:"bases"`
+	Sources     []sourceView `json:"sources,omitempty"`
+	Cache       string       `json:"cache"`
+}
+
+type sourceView struct {
+	Base     string `json:"base"`
+	Filtered bool   `json:"filtered"`
+}
+
+// subtrees describes bases and sources: "base" for a bases entry and a
+// source without a filter, "base (filtered)" for a source with one.
+func (p profileView) subtrees() string {
+	var parts []string
+	parts = append(parts, p.Bases...)
+	for _, s := range p.Sources {
+		if s.Filtered {
+			parts = append(parts, s.Base+" (filtered)")
+		} else {
+			parts = append(parts, s.Base)
+		}
+	}
+	if len(parts) == 0 {
+		return "-"
+	}
+	return strings.Join(parts, "; ")
 }
 
 type lockView struct {

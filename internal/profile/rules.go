@@ -33,8 +33,10 @@ type Rules struct {
 	VirtualBase *ldapfilter.DN
 	UsersBase   *ldapfilter.DN
 	GroupsBase  *ldapfilter.DN
-	// Bases are the real upstream subtrees.
-	Bases []string
+	// sources are the real upstream subtrees of the selection: the bases
+	// entries (no filter of their own) followed by the sources entries.
+	// Searches over them are built by Restrict alone.
+	sources []Source
 	// Filter is AND-ed to every client filter; Exclude is NOT-ed (nil = none).
 	Filter  *ldapfilter.Filter
 	Exclude *ldapfilter.Filter
@@ -92,7 +94,7 @@ func Compile(name string, p *config.Profile, u *config.Upstream, o Options) (*Ru
 	if p == nil {
 		return nil, errors.New("profile: nil config")
 	}
-	r := &Rules{Name: name, Bases: append([]string(nil), p.Bases...), RDNAttr: p.RDNAttr, Limits: p.Limits,
+	r := &Rules{Name: name, RDNAttr: p.RDNAttr, Limits: p.Limits,
 		UserBind: p.UserBind, AnonymousBind: p.AnonymousBind, Mode: p.Mode, NestedGroups: p.NestedGroups, NestedDepth: p.NestedDepth,
 		MembershipTTL: p.Cache.TTL.D(), HoneytokenInGroups: p.HoneytokenInGroups,
 		allow: map[string]string{}, toUp: map[string]string{}, fromUp: map[string][]string{}, byName: map[string]*Computed{},
@@ -133,6 +135,9 @@ func Compile(name string, p *config.Profile, u *config.Upstream, o Options) (*Ru
 		if r.Exclude, err = ldapfilter.Parse(p.ExcludeFilter); err != nil {
 			return nil, fmt.Errorf("profile %s: exclude_filter: %w", name, err)
 		}
+	}
+	if err := r.compileSources(name, p); err != nil {
+		return nil, err
 	}
 	if err := r.compileAttrs(name, p.Attrs); err != nil {
 		return nil, err

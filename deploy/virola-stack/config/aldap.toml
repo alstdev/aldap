@@ -27,6 +27,12 @@ virtual_base = "ou=virola,dc=aldap"
 bases        = ["CN=Users,DC=corp,DC=example"]            # EDIT: where the users are
 filter       = "(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))"
 rdn_attr     = "sAMAccountName"
+# Only part of a container, e.g. CN=Users for Helpdesk members: drop that
+# container from bases, add it as a source with a filter and set
+# user_bind.require_membership = true (docs/virola.md).
+# [[profile.virola.sources]]
+# base   = "CN=Users,DC=corp,DC=example"
+# filter = "(memberOf:1.2.840.113556.1.4.1941:=CN=Helpdesk,CN=Users,DC=corp,DC=example)"
 
 [profile.virola.client_bind]
 dn            = "cn=virola,ou=services,dc=aldap"

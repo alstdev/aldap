@@ -557,6 +557,7 @@ func (v Validator) validateProfile(path, name string, p *Profile, c *Config, rep
 	v.validateTLSOverride(path+".tls", &p.TLS, rep)
 	v.validateProfileMode(path, p, c, rep)
 	v.validateProfileDirectory(path, p, rep)
+	v.validateProfileSources(path, p, c, rep)
 	v.validateProfileBind(path, p, rep)
 	for _, g := range sortedKeys(p.Groups) {
 		v.validateGroup(path+".groups."+g, p.Groups[g], rep)
@@ -629,8 +630,8 @@ func (v Validator) validateProfileMode(path string, p *Profile, c *Config, rep *
 			if p.Upstream == "" {
 				rep.errorf(path+".upstream", "required for mode = proxy")
 			}
-			if len(p.Bases) == 0 {
-				rep.errorf(path+".bases", "at least one base is required for mode = proxy")
+			if len(p.Bases) == 0 && len(p.Sources) == 0 {
+				rep.errorf(path+".bases", "at least one base or source is required for mode = proxy")
 			}
 			if len(p.Attrs.Allow) == 0 {
 				rep.errorf(path+".attrs.allow", "at least one attribute is required for mode = proxy")
@@ -663,6 +664,11 @@ func (v Validator) validateProfileDirectory(path string, p *Profile, rep *Report
 		for i, b := range p.Bases {
 			if bk := dnKey(b); vb == bk || strings.HasSuffix(vb, ","+bk) {
 				rep.errorf(path+".virtual_base", "%q is equal to or under bases[%d] %q: a virtual DN must not be a real one", p.VirtualBase, i, b)
+			}
+		}
+		for i, src := range p.Sources {
+			if bk := dnKey(src.Base); src.Base != "" && (vb == bk || strings.HasSuffix(vb, ","+bk)) {
+				rep.errorf(path+".virtual_base", "%q is equal to or under sources[%d].base %q: a virtual DN must not be a real one", p.VirtualBase, i, src.Base)
 			}
 		}
 	}
@@ -710,8 +716,155 @@ func (v Validator) validateProfileBind(path string, p *Profile, rep *Report) {
 	// directory as is (SPEC §4.3): an account the profile hides through
 	// filter or exclude_filter still authenticates unless membership is
 	// required.
-	if p.UserBind.Allow && !p.UserBind.RequireMembership && (p.ExcludeFilter != "" || (p.Filter != "" && p.Filter != DefaultADFilter)) {
-		rep.warnf(path+".user_bind.require_membership", "accounts outside the profile (filter, exclude_filter) can still authenticate through it; set require_membership = true to refuse them")
+	if p.UserBind.Allow && !p.UserBind.RequireMembership && (p.ExcludeFilter != "" || (p.Filter != "" && p.Filter != DefaultADFilter) || hasSourceFilter(p)) {
+		rep.warnf(path+".user_bind.require_membership", "accounts outside the profile (filter, exclude_filter, sources) can still authenticate through it; set require_membership = true to refuse them")
+	}
+}
+
+func hasSourceFilter(p *Profile) bool {
+	for _, src := range p.Sources {
+		if src.Filter != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// Validate checks one source on its own (base DN, filter syntax within
+// the default filter limits).
+func (s *ProfileSource) Validate() error {
+	return sectionError(func(path string, r *Report) {
+		p := DefaultProfile()
+		p.Sources = []ProfileSource{*s}
+		Validator{}.withDefaults().validateProfileSources(path, p, nil, r)
+	}, "profile")
+}
+
+// profileSubtree is one entry of bases or sources for the overlap checks.
+type profileSubtree struct {
+	path   string
+	dn     *ldapfilter.DN
+	filter bool
+}
+
+// validateProfileSources checks profile.<name>.sources (and their relation
+// to bases): a base is a DN, an optional filter parses within the profile
+// filter limits, no subtree is named twice, no subtree lies inside another
+// when either has a filter (the wider one would select the nested users in
+// spite of that filter), every source lies under the upstream base_dn
+// when one is set, and shadow.bases keep clear of filtered sources.
+func (v Validator) validateProfileSources(path string, p *Profile, c *Config, rep *Report) {
+	baseDN, baseDNText := upstreamBaseDN(p, c)
+	trees := profileBaseTrees(path, p, baseDN, baseDNText, rep)
+	srcs := profileSourceTrees(path, p, baseDN, baseDNText, rep)
+	trees = append(trees, srcs...)
+	checkSubtreeOverlap(trees, rep)
+	var filtered []profileSubtree
+	for _, t := range srcs {
+		if t.filter {
+			filtered = append(filtered, t)
+		}
+	}
+	checkShadowBases(path, p, filtered, rep)
+}
+
+// upstreamBaseDN returns the parsed base_dn of the profile's upstream (nil
+// when unset, unknown or invalid: reported elsewhere) and its text.
+func upstreamBaseDN(p *Profile, c *Config) (*ldapfilter.DN, string) {
+	if c == nil {
+		return nil, ""
+	}
+	u, ok := c.Upstreams[p.Upstream]
+	if !ok || u == nil || u.BaseDN == "" {
+		return nil, ""
+	}
+	dn, err := ldapfilter.ParseDN(u.BaseDN)
+	if err != nil {
+		return nil, ""
+	}
+	return dn, u.BaseDN
+}
+
+// profileBaseTrees collects the bases entries; one outside base_dn is a
+// warning, not an error: configurations valid before sources existed stay
+// valid (sources outside base_dn are errors).
+func profileBaseTrees(path string, p *Profile, baseDN *ldapfilter.DN, baseDNText string, rep *Report) []profileSubtree {
+	var trees []profileSubtree
+	for i, b := range p.Bases {
+		dn, err := ldapfilter.ParseDN(b)
+		if err != nil || len(dn.RDNs) == 0 {
+			continue // reported by checkDNList
+		}
+		bp := fmt.Sprintf("%s.bases[%d]", path, i)
+		trees = append(trees, profileSubtree{path: bp, dn: dn})
+		if baseDN != nil && !dn.IsUnder(baseDN) {
+			rep.warnf(bp, "%q is not under upstream.%s.base_dn %q", b, p.Upstream, baseDNText)
+		}
+	}
+	return trees
+}
+
+// profileSourceTrees checks each source on its own and collects the valid
+// ones.
+func profileSourceTrees(path string, p *Profile, baseDN *ldapfilter.DN, baseDNText string, rep *Report) []profileSubtree {
+	lim := ldapfilter.Limits{MaxDepth: p.Limits.MaxFilterDepth, MaxLen: p.Limits.MaxFilterLen}
+	var trees []profileSubtree
+	for i, src := range p.Sources {
+		sp := fmt.Sprintf("%s.sources[%d]", path, i)
+		if src.Filter != "" {
+			if _, err := ldapfilter.ParseWithLimits(src.Filter, lim); err != nil {
+				rep.errorf(sp+".filter", "%v", err)
+			}
+		}
+		if strings.TrimSpace(src.Base) == "" {
+			rep.errorf(sp+".base", "required")
+			continue
+		}
+		dn, err := ldapfilter.ParseDN(src.Base)
+		switch {
+		case err != nil:
+			rep.errorf(sp+".base", "%v", err)
+		case len(dn.RDNs) == 0:
+			rep.errorf(sp+".base", "must not be the root DSE")
+		default:
+			if baseDN != nil && !dn.IsUnder(baseDN) {
+				rep.errorf(sp+".base", "%q is not under upstream.%s.base_dn %q", src.Base, p.Upstream, baseDNText)
+			}
+			trees = append(trees, profileSubtree{path: sp + ".base", dn: dn, filter: src.Filter != ""})
+		}
+	}
+	return trees
+}
+
+// checkSubtreeOverlap refuses a subtree named twice, and nested subtrees
+// when either has a filter.
+func checkSubtreeOverlap(trees []profileSubtree, rep *Report) {
+	for i := range trees {
+		for j := i + 1; j < len(trees); j++ {
+			a, b := trees[i], trees[j]
+			switch {
+			case a.dn.Canonical() == b.dn.Canonical():
+				rep.errorf(b.path, "names the same subtree as %s", a.path)
+			case (a.filter || b.filter) && (a.dn.IsUnder(b.dn) || b.dn.IsUnder(a.dn)):
+				rep.errorf(b.path, "overlaps %s and one of them has a filter: users of the inner subtree would be selected through the outer one regardless of that filter", a.path)
+			}
+		}
+	}
+}
+
+// checkShadowBases: shadow.bases replace bases in the shadow rules; the
+// sources stay, so the overlap rule holds for them too.
+func checkShadowBases(path string, p *Profile, filtered []profileSubtree, rep *Report) {
+	for i, b := range p.Shadow.Bases {
+		dn, err := ldapfilter.ParseDN(b)
+		if err != nil || len(dn.RDNs) == 0 {
+			continue // reported by checkDNList
+		}
+		for _, f := range filtered {
+			if dn.IsUnder(f.dn) || f.dn.IsUnder(dn) {
+				rep.errorf(fmt.Sprintf("%s.shadow.bases[%d]", path, i), "overlaps %s, which has a filter: the shadow rules would select users of that subtree regardless of its filter", f.path)
+			}
+		}
 	}
 }
 
