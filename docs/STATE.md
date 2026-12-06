@@ -2,6 +2,16 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 16 — фільтр окремого піддерева `profile.<name>.sources` (завершено 2026-12-06)
+- Зроблено: `[[profile.<name>.sources]]` (`base` + необов'язковий `filter`), ефективний фільтр в одному місці (`profile.Rules.Restrict`/`Outside`) на всіх шляхах: пошук, читання, bind, `require_membership`, групи, репліка, TTL-кеш, тестовий endpoint, `check --online`, API, aldapctl, TUI. `SPEC.md` 1.1/1.2.
+- Golden-запис запитів на коді до змін (`TestUpstreamRequestsGolden`): профілі без `sources` шлють побайтово ті самі запити.
+- Незалежний аудит (`docs/AUDIT.md`, Stage 16): F2 (Medium, старіша — підміна акаунта через UPN при bind `DOMAIN\user`/голим іменем, відтворено на Samba) і F1 (Low — написання DN) виправлені; F4 (mock) виправлено; F3, F5, F6 прийнято.
+- Поведінка змінилася: bind `DOMAIN\user` і голим ім'ям — за DN акаунта, знайденого за sAMAccountName; `user_bind.default_domain` не діє (попередження); `#hex` біля фільтрованих джерел — помилка.
+- Перевірено локально: unit (1826 тестів, покриття 91.0%), integration `-race`, Samba 10/10, `golangci-lint` 0 (усі теги), `make privacy`, `windows-ctl`, fuzz `FuzzParseDN` 60 с, образ `--plain` збирається. `govulncheck`/`licenses`/`shellcheck` — лише в CI.
+- Середовище: `TestDaemon_Ldap3` потребує `ldap3` на хості (pip у контейнері не проходить TLS-проксі сесії); Docker daemon запускається вручну.
+- Власнику: секрети Actions `FORBIDDEN_TOKENS`, `DHI_USERNAME`, `DHI_TOKEN`.
+- Далі: рев'ю людиною; за потреби — нормалізація Unicode у порівнянні DN (потрібна залежність `golang.org/x/text`).
+
 ## Stage 15 — очищення від персональних даних (завершено 2026-12-06)
 - Зроблено: шлях модуля `aldap`; образ лише локальний (`release.yml` без push, Compose з `pull_policy: never`); прибрано посилання на репозиторій, назви робочих гілок, абсолютний шлях, зазначення виконавця; тестове ім'я замінено (`Tina Tanner`).
 - Додано: `scripts/check-privacy.sh`, `make privacy` (входить у `make ci`), job `privacy` у CI, тести `TestCheckPrivacy_Tree`, `TestCheckPrivacy_Commits`.
