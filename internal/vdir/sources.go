@@ -1,18 +1,22 @@
 package vdir
 
 import (
+	"context"
 	"fmt"
 
 	"aldap/internal/ldapfilter"
 	"aldap/internal/upstream"
 )
 
-// upReq is one upstream search that stays inside the profile selection.
+// upReq is one upstream search that stays inside the profile selection:
+// it carries the mandatory filter of source src, and its entries go
+// through dropFiltered with src.
 type upReq struct {
 	base   string
 	dn     *ldapfilter.DN
 	scope  upstream.Scope
 	filter *ldapfilter.Filter
+	src    int
 }
 
 // scoped turns one logical search for users of the profile into upstream
@@ -31,6 +35,27 @@ type upReq struct {
 // an earlier one with the same filter. Any error refuses the whole search:
 // no request is ever made without the filter of its source.
 func (d *Directory) scoped(target string, scope upstream.Scope, f *ldapfilter.Filter, extra ...*ldapfilter.Filter) ([]upReq, error) {
+	return d.scopedIn(nil, target, scope, f, extra...)
+}
+
+// scopedTarget is scoped for an explicit target, which is placed by the
+// directory's spelling of the filtered source bases as well
+// (filteredSources): a target under either spelling of a filtered source
+// base is read through that source and its filter.
+func (d *Directory) scopedTarget(ctx context.Context, target string, scope upstream.Scope, f *ldapfilter.Filter) ([]upReq, error) {
+	var fds []filteredDN
+	if target != "" {
+		var err error
+		if fds, err = d.filteredSources(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return d.scopedIn(fds, target, scope, f)
+}
+
+// scopedIn is scoped with the spellings fds of the filtered source bases
+// (nil: the configured ones).
+func (d *Directory) scopedIn(fds []filteredDN, target string, scope upstream.Scope, f *ldapfilter.Filter, extra ...*ldapfilter.Filter) ([]upReq, error) {
 	var tdn *ldapfilter.DN
 	if target != "" {
 		p, ok := parseTarget(target)
@@ -45,13 +70,14 @@ func (d *Directory) scoped(target string, scope upstream.Scope, f *ldapfilter.Fi
 	var out []upReq
 	keys := map[string]bool{}
 	for i, src := range d.rules.Sources() {
-		r := upReq{scope: upstream.ScopeSub}
+		r := upReq{scope: upstream.ScopeSub, src: i}
+		sp := spellings(fds, i, src.DN)
 		switch {
 		case tdn == nil:
 			r.base, r.dn = src.Base, src.DN
-		case tdn.IsUnder(src.DN):
+		case sp.under(tdn):
 			r.base, r.dn, r.scope = target, tdn, scope
-		case scope == upstream.ScopeSub && src.DN.IsUnder(tdn):
+		case scope == upstream.ScopeSub && sp.contains(tdn):
 			r.base, r.dn = src.Base, src.DN
 		default:
 			continue
@@ -76,6 +102,17 @@ func (d *Directory) scoped(target string, scope upstream.Scope, f *ldapfilter.Fi
 		out = append(out, r)
 	}
 	return out, nil
+}
+
+// spellings returns the spellings of the base of source i: those in fds
+// for a filtered source read from the directory, else the configured one.
+func spellings(fds []filteredDN, i int, dn *ldapfilter.DN) filteredDN {
+	for _, fd := range fds {
+		if fd.src == i {
+			return fd
+		}
+	}
+	return filteredDN{src: i, dns: []*ldapfilter.DN{dn}}
 }
 
 // covered reports whether an earlier subtree request with the same filter

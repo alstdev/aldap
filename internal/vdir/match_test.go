@@ -1,9 +1,15 @@
 package vdir
 
 import (
+	"context"
+	"sort"
+	"strings"
 	"testing"
 
+	"aldap/internal/config"
 	"aldap/internal/ldapfilter"
+	"aldap/internal/profile"
+	"aldap/internal/upstream"
 )
 
 func TestEntryMatches(t *testing.T) {
@@ -85,5 +91,69 @@ func TestEntryEvaluate(t *testing.T) {
 	}
 	if e.evaluate(nil) != triTrue {
 		t.Error("nil filter")
+	}
+}
+
+// TestMock_ExcludeSpellings: the mock excludes what a directory would for
+// an exclude_filter written with :dn:, an OID or a long attribute name,
+// a rule-less extensible match or other spacing, and shows nobody for a
+// term it cannot evaluate (Stage 16 re-audit V4: such terms were False,
+// so their NOT let the entries in).
+func TestMock_ExcludeSpellings(t *testing.T) {
+	m := &Mock{base: "dc=x"}
+	for _, row := range []map[string]any{
+		{"dn": "cn=eve,ou=Contractors,dc=x", "cn": "eve", "sAMAccountName": "eve"},
+		{"dn": "cn=mal,dc=x", "cn": "mal", "ou": "Contractors", "sAMAccountName": "mal"},
+		{"dn": "cn=tim,dc=x", "cn": "tim", "employeeType": "Contractor ", "sAMAccountName": "tim"},
+		{"dn": "cn=sam,dc=x", "cn": "sam", "employeeType": "Contr  actor", "sAMAccountName": "sam"},
+		{"dn": "cn=kim,dc=x", "cn": "kim", "employeeType": "Employee", "sAMAccountName": "kim"},
+	} {
+		if err := m.add(row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct{ exclude, want string }{
+		{"(ou:dn:=Contractors)", "kim,sam,tim"},
+		{"(OU:DN:=contractors)", "kim,sam,tim"},
+		{"(organizationalUnitName=Contractors)", "eve,kim,sam,tim"},
+		{"(2.5.4.11=Contractors)", "eve,kim,sam,tim"},
+		{"(ou:=Contractors)", "eve,kim,sam,tim"},
+		{"(employeeType=Contractor)", "eve,kim,mal,sam"},
+		{"(employeeType=Contr actor)", "eve,kim,mal,tim"},
+		{"(employeeType=Contr*)", "eve,kim,mal"},
+		{"(2.16.840.1.113730.3.1.4=Employee)", "eve,mal,sam,tim"},
+		{"(1.2.3.4=x)", ""},
+		{"(ou:dn:2.5.13.2:=Contractors)", ""},
+		{"(ou:1.2.3.4:=Contractors)", ""},
+	} {
+		p := config.DefaultProfile()
+		p.Mode = "mock"
+		p.Listen = []string{":636"}
+		p.VirtualBase = vb
+		p.Bases = []string{"dc=x"}
+		p.Filter = "(objectClass=user)"
+		p.ExcludeFilter = c.exclude
+		p.RDNAttr = "sAMAccountName"
+		p.Attrs.Allow = []string{"sAMAccountName"}
+		rules, err := profile.Compile("m", p, nil, profile.Options{ClientPassword: clientPW, Argon2: fastArgon})
+		if err != nil {
+			t.Fatalf("%s: %v", c.exclude, err)
+		}
+		ff, err := rules.Restrict(0, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := m.Search(context.Background(), upstream.SearchRequest{Base: "dc=x", Scope: upstream.ScopeSub, Filter: ff})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make([]string, 0, len(r.Entries))
+		for _, e := range r.Entries {
+			got = append(got, e.First("samaccountname"))
+		}
+		sort.Strings(got)
+		if strings.Join(got, ",") != c.want {
+			t.Errorf("exclude_filter %s: mock returns %v, want %s", c.exclude, got, c.want)
+		}
 	}
 }

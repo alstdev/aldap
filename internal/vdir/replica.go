@@ -51,7 +51,11 @@ func (d *Directory) SyncReplica(ctx context.Context) (any, int, error) {
 		if err != nil {
 			return nil, 0, fmt.Errorf("replica: base %s: %w", rq.base, err)
 		}
-		for _, e := range r.Entries {
+		es, err := d.dropFiltered(ctx, rq.src, r.Entries)
+		if err != nil {
+			return nil, 0, fmt.Errorf("replica: %w", err)
+		}
+		for _, e := range es {
 			if k := d.dedupeKey(e); !seen[k] {
 				seen[k] = true
 				users = append(users, e)

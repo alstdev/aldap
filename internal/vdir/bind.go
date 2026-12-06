@@ -191,26 +191,66 @@ func (d *Directory) resolveIdentity(ctx context.Context, b *bindCtx, bn profile.
 		terms = append(terms, &ldapfilter.Filter{Kind: ldapfilter.Equality, Attr: "mail", Value: bn.Upstream})
 	}
 	f := &ldapfilter.Filter{Kind: ldapfilter.Or, Children: terms}
-	var found *upstream.Entry
 	// The rate-limit key, not an authorization: every subtree of the
 	// profile, without its filters, so that one account keeps one failure
-	// budget across bind forms whether the profile exports it or not.
-	for _, bs := range d.rules.Bases() {
+	// budget across bind forms whether the profile exports it or not; an
+	// account found in none of them is looked up where DOMAIN\user and
+	// bare names are pinned (AccountBases), so that it keeps one budget
+	// across the UPN and DOMAIN\user forms too.
+	found, ok := d.identityIn(ctx, b, d.rules.Bases(), f, id)
+	if ok && found == nil {
+		found, ok = d.identityIn(ctx, b, d.identityFallback(), f, id)
+	}
+	if !ok {
+		return nil
+	}
+	d.identityStore(ck, found)
+	return found
+}
+
+// identityIn looks f up in bases: the one entry found (nil for none) and
+// true, or false when a lookup failed or several entries match (the
+// presented key is kept).
+func (d *Directory) identityIn(ctx context.Context, b *bindCtx, bases []string, f *ldapfilter.Filter, id string) (*upstream.Entry, bool) {
+	var found *upstream.Entry
+	for _, bs := range bases {
 		r, err := d.up.Search(ctx, upstream.SearchRequest{Base: bs, Scope: upstream.ScopeSub, Filter: f, Attrs: []string{id}, SizeLimit: 2})
 		if err != nil {
 			d.log.Debug("identity lookup failed", "conn_id", b.conn.ID(), "err", err)
-			return nil
+			return nil, false
 		}
 		if len(r.Entries) > 1 || (found != nil && len(r.Entries) == 1) {
-			return nil // ambiguous: keep the presented key
+			return nil, false
 		}
 		if len(r.Entries) == 1 {
 			e := r.Entries[0]
 			found = &e
 		}
 	}
-	d.identityStore(ck, found)
-	return found
+	return found, true
+}
+
+// identityFallback lists the AccountBases that are not subtrees of the
+// profile (searched first by resolveIdentity).
+func (d *Directory) identityFallback() []string {
+	var out []string
+	for _, ab := range d.rules.AccountBases() {
+		abDN, err := ldapfilter.ParseDN(ab)
+		if err != nil {
+			continue
+		}
+		dup := false
+		for _, src := range d.rules.Sources() {
+			if abDN.Equal(src.DN) {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			out = append(out, ab)
+		}
+	}
+	return out
 }
 
 const (
@@ -464,7 +504,7 @@ func (d *Directory) lookupUser(ctx context.Context, b *bindCtx, f *ldapfilter.Fi
 	if base != "" {
 		scope = upstream.ScopeBase
 	}
-	reqs, err := d.scoped(base, scope, f)
+	reqs, err := d.scopedTarget(ctx, base, scope, f)
 	if err != nil {
 		res := d.bindError(b, fmt.Errorf("lookup: %w", err))
 		return nil, &res
@@ -477,7 +517,12 @@ func (d *Directory) lookupUser(ctx context.Context, b *bindCtx, f *ldapfilter.Fi
 			return nil, &res
 		}
 		b.server = r.Server
-		found = append(found, r.Entries...)
+		es, err := d.dropFiltered(ctx, rq.src, r.Entries)
+		if err != nil {
+			res := d.bindError(b, fmt.Errorf("lookup: %w", err))
+			return nil, &res
+		}
+		found = append(found, es...)
 		if len(found) > 1 {
 			break
 		}

@@ -185,55 +185,44 @@ func (d *Directory) groupMembers(ctx context.Context, g *profile.Group) (map[str
 // lies), so profiles without filtered sources send the same requests. A
 // user under a filtered source is selected only through that source's
 // filter: a base inside a filtered source is searched with it; any other
-// base drops the entries under every filtered source (by DN; an entry
-// whose DN does not parse is dropped too: a directory may read a subtree
-// in a spelling ALDAP does not take for it, and such a user is then
-// missing rather than unfiltered) and searches each filtered source that
-// lies under it with that source's filter.
+// base drops the entries under every filtered source (dropFiltered: by the
+// configured base and by the directory's spelling of it) and searches each
+// filtered source that lies under it with that source's filter.
 func (d *Directory) groupBaseMembers(ctx context.Context, base string, f *ldapfilter.Filter) ([]upstream.Entry, error) {
 	bdn, err := ldapfilter.ParseDN(base)
 	if err != nil {
 		return nil, fmt.Errorf("group base %q: %w", base, err)
 	}
-	var filtered, inner []int
-	for i, src := range d.rules.Sources() {
-		if src.Filter == nil {
-			continue
-		}
-		if bdn.IsUnder(src.DN) {
-			ff, err := d.rules.Restrict(i, f)
+	fds, err := d.filteredSources(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var inner []int
+	for _, fd := range fds {
+		if fd.under(bdn) {
+			ff, err := d.rules.Restrict(fd.src, f)
 			if err != nil {
 				return nil, err
 			}
-			return d.searchAll(ctx, base, upstream.ScopeSub, ff)
+			es, err := d.searchAll(ctx, base, upstream.ScopeSub, ff)
+			if err != nil {
+				return nil, err
+			}
+			return d.dropFiltered(ctx, fd.src, es)
 		}
-		filtered = append(filtered, i)
-		if src.DN.IsUnder(bdn) {
-			inner = append(inner, i)
+		if fd.contains(bdn) {
+			inner = append(inner, fd.src)
 		}
 	}
 	es, err := d.searchAll(ctx, base, upstream.ScopeSub, d.rules.Outside(f))
-	if err != nil || len(filtered) == 0 {
+	if err != nil || len(fds) == 0 {
 		return es, err
 	}
-	srcs := d.rules.Sources()
-	out := make([]upstream.Entry, 0, len(es))
-	for _, e := range es {
-		edn, err := ldapfilter.ParseDN(e.DN)
-		if err != nil {
-			continue
-		}
-		under := false
-		for _, i := range filtered {
-			if edn.IsUnder(srcs[i].DN) {
-				under = true
-				break
-			}
-		}
-		if !under {
-			out = append(out, e)
-		}
+	out, err := d.dropFiltered(ctx, -1, es)
+	if err != nil {
+		return nil, err
 	}
+	srcs := d.rules.Sources()
 	for _, i := range inner {
 		ff, err := d.rules.Restrict(i, f)
 		if err != nil {
@@ -241,6 +230,9 @@ func (d *Directory) groupBaseMembers(ctx context.Context, base string, f *ldapfi
 		}
 		xs, err := d.searchAll(ctx, srcs[i].Base, upstream.ScopeSub, ff)
 		if err != nil {
+			return nil, err
+		}
+		if xs, err = d.dropFiltered(ctx, i, xs); err != nil {
 			return nil, err
 		}
 		out = append(out, xs...)
@@ -251,7 +243,7 @@ func (d *Directory) groupBaseMembers(ctx context.Context, base string, f *ldapfi
 // searchScoped runs the requests scoped builds for (target, scope, f) and
 // returns their entries; a subtree that does not exist yields none.
 func (d *Directory) searchScoped(ctx context.Context, target string, scope upstream.Scope, f *ldapfilter.Filter) ([]upstream.Entry, error) {
-	reqs, err := d.scoped(target, scope, f)
+	reqs, err := d.scopedTarget(ctx, target, scope, f)
 	if err != nil {
 		return nil, err
 	}
@@ -259,6 +251,9 @@ func (d *Directory) searchScoped(ctx context.Context, target string, scope upstr
 	for _, rq := range reqs {
 		es, err := d.searchAll(ctx, rq.base, rq.scope, rq.filter)
 		if err != nil {
+			return nil, err
+		}
+		if es, err = d.dropFiltered(ctx, rq.src, es); err != nil {
 			return nil, err
 		}
 		out = append(out, es...)

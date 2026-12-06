@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode"
 
 	"aldap/internal/ldapfilter"
 )
@@ -153,17 +154,190 @@ func (e *entry) evaluate(f *ldapfilter.Filter) tri {
 			return triFalse
 		}
 		return triTrue
-	case ldapfilter.Extensible:
-		if f.MatchingRule != "" && f.MatchingRule != ruleBitAnd && f.MatchingRule != ruleBitOr {
+	default:
+		return e.evaluateLeaf(f)
+	}
+}
+
+// evaluateLeaf evaluates a filter leaf as a directory would: an attribute
+// named by an OID or another name of an attribute the matcher knows is that
+// attribute; an attribute named by an OID it does not know, an extensible
+// match with a matching rule it does not implement, and a dnAttributes
+// match with a matching rule are Undefined; values compare with
+// insignificant spaces (RFC 4518 section 2.6.1).
+func (e *entry) evaluateLeaf(f *ldapfilter.Filter) tri {
+	if f.Kind == ldapfilter.Extensible && f.MatchingRule != "" && (f.DNAttributes || (f.MatchingRule != ruleBitAnd && f.MatchingRule != ruleBitOr)) {
+		return triUndefined
+	}
+	if f.Attr != "" {
+		a, ok := e.schemaAttr(f.Attr)
+		if !ok {
 			return triUndefined
 		}
-	default:
-		// The other leaves are True or False.
+		if a != f.Attr {
+			g := *f
+			g.Attr = a
+			f = &g
+		}
 	}
-	if e.matches(f) {
+	var ok bool
+	switch {
+	case f.Kind == ldapfilter.Extensible && f.MatchingRule == "":
+		// (attr:=value) is equality; :dn: adds the RDNs of the entry.
+		ok = e.spacedEqual(f.Attr, f.Value) || (f.DNAttributes && e.dnHas(f.Attr, f.Value))
+	case (f.Kind == ldapfilter.Equality || f.Kind == ldapfilter.Approx) && !dnAttrs[strings.ToLower(f.Attr)] && !strings.EqualFold(f.Attr, "objectCategory"):
+		ok = e.spacedEqual(f.Attr, f.Value)
+	case f.Kind == ldapfilter.Substring:
+		ok = e.spacedSubstring(f)
+	default:
+		ok = e.matches(f)
+	}
+	if ok {
 		return triTrue
 	}
 	return triFalse
+}
+
+// attrNames groups the names and OIDs of the attributes the matcher knows
+// (RFC 4512, 4519, 4524, 2798), the usual name first.
+var attrNames = func() map[string][]string {
+	groups := [][]string{
+		{"objectclass", "2.5.4.0"},
+		{"cn", "commonname", "2.5.4.3"},
+		{"sn", "surname", "2.5.4.4"},
+		{"c", "countryname", "2.5.4.6"},
+		{"l", "localityname", "2.5.4.7"},
+		{"st", "stateorprovincename", "2.5.4.8"},
+		{"street", "streetaddress", "2.5.4.9"},
+		{"o", "organizationname", "2.5.4.10"},
+		{"ou", "organizationalunitname", "2.5.4.11"},
+		{"title", "2.5.4.12"},
+		{"description", "2.5.4.13"},
+		{"telephonenumber", "2.5.4.20"},
+		{"member", "2.5.4.31"},
+		{"givenname", "gn", "2.5.4.42"},
+		{"uid", "userid", "0.9.2342.19200300.100.1.1"},
+		{"mail", "rfc822mailbox", "0.9.2342.19200300.100.1.3"},
+		{"dc", "domaincomponent", "0.9.2342.19200300.100.1.25"},
+		{"employeenumber", "2.16.840.1.113730.3.1.3"},
+		{"employeetype", "2.16.840.1.113730.3.1.4"},
+		{"displayname", "2.16.840.1.113730.3.1.241"},
+	}
+	m := map[string][]string{}
+	for _, g := range groups {
+		var names []string
+		for _, n := range g {
+			if !isNumericOID(n) {
+				names = append(names, n)
+			}
+		}
+		for _, n := range g {
+			m[n] = names
+		}
+	}
+	return m
+}()
+
+// isNumericOID reports whether an attribute description is a numeric OID
+// (a descr starts with a letter, RFC 4512).
+func isNumericOID(a string) bool {
+	return a != "" && a[0] >= '0' && a[0] <= '9'
+}
+
+// schemaAttr returns the name under which the entry holds attribute a (one
+// of its names when the matcher knows it), or false for an OID it does not
+// know: a directory evaluates a filter on an unrecognized attribute to
+// Undefined.
+func (e *entry) schemaAttr(a string) (string, bool) {
+	l := strings.ToLower(a)
+	if names, ok := attrNames[l]; ok {
+		for _, n := range names {
+			if len(e.get(n)) > 0 {
+				return n, true
+			}
+		}
+		return names[0], true
+	}
+	return a, !isNumericOID(l)
+}
+
+// sameAttr reports whether a and b name the same attribute.
+func sameAttr(a, b string) bool {
+	la, lb := strings.ToLower(a), strings.ToLower(b)
+	if la == lb {
+		return true
+	}
+	na, oka := attrNames[la]
+	nb, okb := attrNames[lb]
+	return oka && okb && na[0] == nb[0]
+}
+
+// spaceFold drops surrounding white space and folds internal runs to one
+// space (RFC 4518 insignificant space handling).
+func spaceFold(s string) string {
+	return strings.Join(strings.Fields(s), " ")
+}
+
+// collapseSpaces folds runs of white space to one space (a substring
+// piece keeps its surrounding space).
+func collapseSpaces(s string) string {
+	var b strings.Builder
+	space := false
+	for _, r := range s {
+		if unicode.IsSpace(r) {
+			if !space {
+				b.WriteByte(' ')
+			}
+			space = true
+			continue
+		}
+		space = false
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+func (e *entry) spacedEqual(attr, value string) bool {
+	w := spaceFold(value)
+	for _, v := range e.get(attr) {
+		if strings.EqualFold(spaceFold(v), w) {
+			return true
+		}
+	}
+	return false
+}
+
+func (e *entry) spacedSubstring(f *ldapfilter.Filter) bool {
+	g := *f
+	g.Initial, g.Final = collapseSpaces(f.Initial), collapseSpaces(f.Final)
+	g.Any = make([]string, len(f.Any))
+	for i, a := range f.Any {
+		g.Any[i] = collapseSpaces(a)
+	}
+	for _, v := range e.get(f.Attr) {
+		if substringMatch(strings.ToLower(spaceFold(v)), &g) {
+			return true
+		}
+	}
+	return false
+}
+
+// dnHas reports whether an RDN of the entry's DN holds attr = value (the
+// dnAttributes part of an extensible match).
+func (e *entry) dnHas(attr, value string) bool {
+	dn, err := ldapfilter.ParseDN(e.dn)
+	if err != nil {
+		return false
+	}
+	w := spaceFold(value)
+	for _, r := range dn.RDNs {
+		for _, a := range r.AVAs {
+			if sameAttr(a.Type, attr) && !a.Hex && strings.EqualFold(spaceFold(a.Value), w) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (e *entry) ordering(f *ldapfilter.Filter, ok func(int) bool) bool {

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"unicode"
 )
 
 func mustDN(t *testing.T, s string) *DN {
@@ -114,6 +115,32 @@ func TestParseDN_Errors(t *testing.T) {
 	}
 }
 
+// TestFoldRune_WithinSimpleFold: apart from the fullwidth forms of ASCII
+// (and the ideographic space), the folding maps every rune into its own
+// Unicode simple case folding orbit, so it never takes two values for one
+// that a directory with simple case folding keeps apart.
+func TestFoldRune_WithinSimpleFold(t *testing.T) {
+	for r := rune(0); r <= unicode.MaxRune; r++ {
+		if r == '\u3000' || (r >= '\uff01' && r <= '\uff5e') || (r >= 0xd800 && r <= 0xdfff) {
+			continue
+		}
+		f := foldRune(r)
+		if f == r {
+			continue
+		}
+		in := false
+		for o := unicode.SimpleFold(r); o != r; o = unicode.SimpleFold(o) {
+			if o == f {
+				in = true
+				break
+			}
+		}
+		if !in {
+			t.Errorf("foldRune(%U) = %U, outside the simple folding orbit of %U", r, f, r)
+		}
+	}
+}
+
 func TestDN_EqualCanonical(t *testing.T) {
 	tests := []struct {
 		a, b  string
@@ -143,6 +170,13 @@ func TestDN_EqualCanonical(t *testing.T) {
 		{"cn=Users", "cn=\uff35sers", true},
 		{"cn=a b", "cn=a\u3000b", true},
 		{"cn=\u212a", "cn=k", true},
+		// Dotted capital I and dotless small i are letters of their own
+		// under simple case folding, as in the directory.
+		{"ou=Kiev", "ou=K\u0131ev", false},
+		{"ou=Kiev", "ou=K\u0130ev", false},
+		{"ou=KIEV", "ou=K\u0131EV", false},
+		{"ou=K\u0131ev", "ou=K\u0130ev", false},
+		{"ou=K\u0131ev", "ou=K\u0131EV", true},
 		// A #hex value is its BER encoding, not the string.
 		{"cn=Users", "cn=#04055573657273", false},
 	}

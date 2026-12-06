@@ -832,3 +832,35 @@ func TestBind_AccountOutsideSubtrees(t *testing.T) {
 		t.Errorf("upstream_dn = %v", got)
 	}
 }
+
+// TestBind_OneBudgetAcrossForms: an account under base_dn but outside the
+// profile subtrees, whose UPN prefix is not its sAMAccountName, has one
+// failure budget across the UPN and DOMAIN\user forms: the UPN is looked
+// up where DOMAIN\user is pinned when the profile subtrees do not hold it
+// (Stage 16 re-audit V1; it had one budget per form).
+func TestBind_OneBudgetAcrossForms(t *testing.T) {
+	f := newFixture(t, nil)
+	f.dc.Dir.Lookup("CN=Administrator,CN=Users,DC=test,DC=aldap").Set("userPrincipalName", "root@test.aldap")
+	f.rebuild(t, func(o *Options) {
+		o.Guard = testGuard(t, f.ev, func(c *config.Ratelimit) {
+			c.Account.MaxFailures = 3
+			c.IP.MaxFailures = 1000
+			c.IP.BindRPS, c.IP.BindBurst = 1000, 1000
+		})
+	})
+	userBinds := func() int64 { c := f.dc.Calls(); return c.Binds - c.ServiceBinds }
+	reached := 0
+	for i := range 6 {
+		for j, n := range []string{`TEST\administrator`, "root@test.aldap"} {
+			before := userBinds()
+			f.d.Bind(context.Background(), &listener.Conn{}, n, []byte(fmt.Sprintf("wrong-%d-%d", i, j)))
+			reached += int(userBinds() - before)
+		}
+	}
+	if reached != 3 {
+		t.Fatalf("%d failed binds reached the directory, account.max_failures = 3", reached)
+	}
+	if e := f.ev.last(events.BindBlocked); e == nil || e.Reason != "account_locked" {
+		t.Errorf("bind_blocked = %+v, want account_locked", e)
+	}
+}

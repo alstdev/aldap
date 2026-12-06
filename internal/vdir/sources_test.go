@@ -333,7 +333,7 @@ func TestSources_EveryRequestFiltered(t *testing.T) {
 		t.Fatal(err)
 	}
 	reqs := f.rec.take()
-	under, identity := 0, 0
+	under, identity, reads := 0, 0, 0
 	for _, l := range reqs {
 		parts := strings.Split(l, "|") // base|scope|filter|attrs|size; the filter may hold "|"
 		base := strings.ToLower(parts[0])
@@ -359,13 +359,19 @@ func TestSources_EveryRequestFiltered(t *testing.T) {
 			identity++
 			continue
 		}
+		// The directory's spelling of the filtered source base
+		// (filteredSources): the container itself, no attribute.
+		if base == strings.ToLower(usersCN) && parts[1] == "0" && filter == "(objectClass=*)" && attrs == "1.1" && size == "1" {
+			reads++
+			continue
+		}
 		under++
 		if !strings.Contains(filter, hdFilter) {
 			t.Errorf("request under CN=Users without the source filter: %s", l)
 		}
 	}
-	if under == 0 || identity == 0 {
-		t.Fatalf("requests under CN=Users: %d filtered, %d identity", under, identity)
+	if under == 0 || identity == 0 || reads == 0 {
+		t.Fatalf("requests under CN=Users: %d filtered, %d identity, %d base reads", under, identity, reads)
 	}
 }
 

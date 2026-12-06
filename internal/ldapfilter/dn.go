@@ -381,6 +381,11 @@ func canonType(t string) string {
 // ideographic space U+3000) taken as ASCII, as the compatibility mapping
 // of RFC 4518 and the width-insensitive comparison of Active Directory
 // do.
+//
+// The folding never joins two letters that Unicode simple case folding
+// keeps apart (TestFoldRune_WithinSimpleFold): a value ALDAP takes for a
+// configured one must be the same value to the directory, or an entry in
+// a container named, say, OU=Kıev would pass for one under OU=Kiev.
 func canonValue(v string) string {
 	return strings.Join(strings.Fields(strings.Map(foldRune, v)), " ")
 }
@@ -391,6 +396,11 @@ func foldRune(r rune) rune {
 		return ' '
 	case r >= '\uff01' && r <= '\uff5e':
 		r -= 0xfee0
+	case r == '\u0130' || r == '\u0131':
+		// Dotted capital I and dotless small i upper- and lower-case to
+		// I and i, but simple case folding (RFC 4518, Active Directory)
+		// keeps each a letter of its own.
+		return r
 	}
 	return unicode.ToLower(unicode.ToUpper(r))
 }

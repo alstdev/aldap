@@ -122,6 +122,12 @@ type Directory struct {
 	// ids caches the canonical identity of presented bind names (rekey).
 	idMu sync.Mutex
 	ids  map[string]identityEntry
+
+	// fd caches the directory's spelling of the filtered source bases
+	// until fdExp (filteredSources).
+	fdMu  sync.Mutex
+	fd    []filteredDN
+	fdExp time.Time
 }
 
 var _ listener.Handler = (*Directory)(nil)
@@ -823,7 +829,11 @@ func (d *Directory) fetchUsers(ctx context.Context, sc *searchCtx) ([]upstream.E
 		if r.Server != "" && !r.Cached {
 			sc.server = r.Server
 		}
-		for _, e := range r.Entries {
+		es, err := d.dropFiltered(ctx, sc.reqs[i].src, r.Entries)
+		if err != nil {
+			return nil, d.upstreamError(sc, err)
+		}
+		for _, e := range es {
 			key := d.dedupeKey(e)
 			if seen[key] {
 				continue
