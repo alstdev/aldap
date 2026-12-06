@@ -1,0 +1,713 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"os"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"aldap/internal/config"
+	"aldap/internal/events"
+	"aldap/internal/ids"
+	"aldap/internal/listener"
+	"aldap/internal/metrics"
+	"aldap/internal/notify"
+	"aldap/internal/profile"
+	"aldap/internal/ratelimit"
+	"aldap/internal/record"
+	"aldap/internal/secret"
+	"aldap/internal/tlsutil"
+	"aldap/internal/upstream"
+	"aldap/internal/vdir"
+)
+
+// certCheckInterval is how often server certificates are checked for
+// renewal and expiry.
+const certCheckInterval = time.Hour
+
+// sweepInterval is how often expired locks and attack timers are checked.
+const sweepInterval = time.Second
+
+// runtimeState is what survives a reload: the event bus (seq, ring buffer),
+// the rate-limit tables and the detector state. serve creates one per
+// process; tests may pass their own through daemonOptions.
+type runtimeState struct {
+	bus          *events.Bus
+	limiter      *ratelimit.Limiter
+	ids          *ids.Engine
+	metrics      *metrics.Metrics
+	notify       *notify.Notifier
+	caches       cacheSet
+	recorders    recorderSet
+	lockdownAuto atomic.Bool
+
+	// Connection limiters keep counting the open connections across
+	// reloads; a reload only changes their limits.
+	global *listener.Limiter
+	limMu  sync.Mutex
+	perIP  map[string]*listener.IPLimiter
+}
+
+// ipLimiter returns the per-IP connection limiter of a profile.
+func (r *runtimeState) ipLimiter(profile string) *listener.IPLimiter {
+	r.limMu.Lock()
+	defer r.limMu.Unlock()
+	l := r.perIP[profile]
+	if l == nil {
+		l = listener.NewIPLimiter(0)
+		r.perIP[profile] = l
+	}
+	return l
+}
+
+// notifyQueue is the bus subscription size of the notifier.
+const notifyQueue = 4096
+
+// newRuntimeState builds the process-wide state from the first configuration.
+func newRuntimeState(cfg *config.Config, log *slog.Logger, host string, secrets secret.Resolver) (*runtimeState, error) {
+	m := metrics.New(version, commit, date)
+	bus, err := events.BusFromConfig(cfg.Events, events.Options{Host: host, Logger: log, Metrics: m})
+	if err != nil {
+		return nil, err
+	}
+	rs := &runtimeState{bus: bus, metrics: m, global: listener.NewLimiter(0), perIP: map[string]*listener.IPLimiter{}}
+	rs.limiter = ratelimit.New(ratelimit.Options{Events: rs, Logger: log, Metrics: m})
+	rs.ids = ids.New(cfg.Intrusion, ids.Options{Events: rs, Logger: log, OnAttack: rs.onAttack, OnAttackEnd: rs.onAttackEnd, Metrics: m})
+	rs.notify = notify.New(notify.Options{Hostname: host, Version: version, Secrets: secrets, Logger: log, Metrics: m, UserAgent: "aldap/" + version})
+	rs.notify.Start(bus.Subscribe(notifyQueue))
+	return rs, nil
+}
+
+// close flushes the event sinks and delivers the queued notifications.
+func (r *runtimeState) close() {
+	r.recorders.closeAll()
+	r.bus.Close()
+	r.notify.Close()
+}
+
+// Emit implements events.Sink: every event reaches the bus and the
+// indicator scoring of the detectors.
+func (r *runtimeState) Emit(e events.Event) {
+	r.bus.Emit(e)
+	r.ids.Note(e)
+}
+
+// onAttack marks the sources for the tarpit and enters lockdown when
+// [ratelimit.lockdown].auto is set and the attack is high level.
+func (r *runtimeState) onAttack(a ids.Attack) {
+	for _, ip := range a.IPs {
+		r.limiter.SetAttack(ip, true)
+	}
+	if a.Level == events.LevelHigh && r.lockdownAuto.Load() {
+		r.limiter.SetLockdown(true, ratelimit.SourceIDs)
+	}
+}
+
+func (r *runtimeState) onAttackEnd(a ids.Attack) {
+	for _, ip := range a.IPs {
+		r.limiter.SetAttack(ip, false)
+	}
+}
+
+// daemonOptions tune a daemon build (tests inject writers and clocks).
+type daemonOptions struct {
+	// LogOut receives slog output and events (default stderr).
+	LogOut io.Writer
+	// Secrets resolves passwords (default secret.Default).
+	Secrets secret.Resolver
+	// Argon2 overrides the client_bind hash cost (tests).
+	Argon2 profile.Argon2Params
+	// NoPersistCerts keeps issued certificates in memory (tests).
+	NoPersistCerts bool
+	// Hostname overrides os.Hostname for certificate SANs.
+	Hostname string
+	// EventsOut receives the stdout event sink (default os.Stdout).
+	EventsOut io.Writer
+	// State is the process-wide runtime state (nil = created by buildDaemon).
+	State *runtimeState
+	// SystemLog also receives warnings and errors (Windows Event Log when
+	// running as a service; nil = none).
+	SystemLog systemLogger
+	// Ready is called once the listeners and the API serve (service start).
+	Ready func()
+	// Inherited are the sockets passed by systemd (socket activation);
+	// serve takes them over from the environment once per process.
+	Inherited *inheritedSockets
+}
+
+// daemon is one built configuration: upstreams, profiles and listeners.
+type daemon struct {
+	cfg    *config.Config
+	log    *slog.Logger
+	events events.Sink
+	opts   daemonOptions
+
+	upstreams map[string]*upstream.Upstream
+	profiles  []*servedProfile
+	state     *runtimeState
+
+	mu      sync.Mutex
+	cancel  context.CancelFunc
+	wg      sync.WaitGroup // background loops of this generation
+	started bool
+	// pool is the socket pool while this generation is the serving one;
+	// a reload hands it to the next generation.
+	pool        *socketPool
+	specs       []socketSpec
+	stopOnce    sync.Once
+	releaseOnce sync.Once
+}
+
+// servedProfile is one [profile.<name>] with its listeners.
+type servedProfile struct {
+	name   string
+	cfg    *config.Profile
+	tls    *tlsutil.Manager
+	dir    *vdir.Directory
+	cache  *profileCache
+	shadow *record.Shadow
+	rec    *profileRecorder
+	addrs  []string
+	// lcfg is the listener configuration of every address of the profile.
+	lcfg listener.Config
+}
+
+// newLogger builds the process logger from [server]; sys, when set, also
+// receives warnings and errors.
+func newLogger(s config.Server, out io.Writer, sys systemLogger) *slog.Logger {
+	lvl := slog.LevelInfo
+	switch s.LogLevel {
+	case "debug":
+		lvl = slog.LevelDebug
+	case "warn":
+		lvl = slog.LevelWarn
+	case "error":
+		lvl = slog.LevelError
+	}
+	ho := &slog.HandlerOptions{Level: lvl}
+	var h slog.Handler = slog.NewTextHandler(out, ho)
+	if s.LogFormat == "json" {
+		h = slog.NewJSONHandler(out, ho)
+	}
+	return slog.New(withSystemLog(h, sys))
+}
+
+// buildDaemon validates cfg (strict files) and constructs every component
+// without opening sockets or touching the upstreams.
+func buildDaemon(cfg *config.Config, o daemonOptions) (*daemon, error) {
+	if o.LogOut == nil {
+		o.LogOut = os.Stderr
+	}
+	rep := config.Validator{StrictFiles: true, Secrets: o.Secrets}.Validate(cfg)
+	if !rep.OK() {
+		return nil, fmt.Errorf("configuration invalid:\n%s", rep.Error())
+	}
+	log := newLogger(cfg.Server, o.LogOut, o.SystemLog)
+	for _, w := range rep.Warnings {
+		log.Warn("configuration warning", "key", w.Path, "msg", w.Msg)
+	}
+	host := o.Hostname
+	if host == "" {
+		if h, err := os.Hostname(); err == nil {
+			host = h
+		}
+	}
+	state := o.State
+	if state == nil {
+		var err error
+		if state, err = newRuntimeState(cfg, log, host, o.Secrets); err != nil {
+			return nil, err
+		}
+	} else {
+		state.ids.Reconfigure(cfg.Intrusion)
+	}
+	state.lockdownAuto.Store(cfg.Ratelimit.Lockdown.Auto)
+	if err := state.bus.Configure(cfg.Events, events.ConfigureOptions{Stdout: o.EventsOut, Secrets: o.Secrets, UserAgent: "aldap/" + version, Logger: log}); err != nil {
+		return nil, err
+	}
+	if err := state.notify.Configure(cfg.Notify); err != nil {
+		return nil, err
+	}
+	d := &daemon{cfg: cfg, log: log, events: state, opts: o, upstreams: map[string]*upstream.Upstream{}, state: state}
+	if err := d.buildUpstreams(); err != nil {
+		return nil, err
+	}
+	if err := d.buildProfiles(); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+func (d *daemon) buildUpstreams() error {
+	for _, name := range sortedKeys(d.cfg.Upstreams) {
+		ucfg := d.cfg.Upstreams[name]
+		pw, warns, err := d.opts.Secrets.Resolve(ucfg.BindPasswordSource())
+		if err != nil {
+			return fmt.Errorf("upstream.%s.bind_password: %w", name, err)
+		}
+		for _, w := range warns {
+			d.log.Warn("secret warning", "key", "upstream."+name+".bind_password", "msg", w.Msg)
+		}
+		u, err := upstream.New(name, ucfg, pw.Reveal(), upstream.Options{Logger: d.log, Events: upstream.EventFunc(d.upstreamEvent), Metrics: d.state.metrics})
+		if err != nil {
+			return err
+		}
+		d.upstreams[name] = u
+	}
+	return nil
+}
+
+// upstreamEvent adapts package-local upstream events to the event stream.
+func (d *daemon) upstreamEvent(e upstream.Event) {
+	d.events.Emit(events.Event{Event: e.Kind, Level: e.Level, Upstream: e.Upstream, UpstreamServer: e.Server, Data: e.Data})
+}
+
+func (d *daemon) buildProfiles() error {
+	for _, name := range sortedKeys(d.cfg.Profiles) {
+		sp, err := d.buildProfile(name, d.cfg.Profiles[name])
+		if err != nil {
+			return err
+		}
+		d.profiles = append(d.profiles, sp)
+	}
+	if len(d.profiles) == 0 {
+		return errors.New("no profile to serve")
+	}
+	return nil
+}
+
+// profileSearcher picks the data source of a profile: the upstream for
+// proxy, a Mock for mock, nothing for honeypot (SPEC §3.4 mode).
+func (d *daemon) profileSearcher(name string, pcfg *config.Profile) (vdir.Searcher, error) {
+	switch pcfg.Mode {
+	case "mock":
+		base := ""
+		if len(pcfg.Bases) > 0 {
+			base = pcfg.Bases[0]
+		}
+		m, err := vdir.LoadMock(pcfg.Mock.File, base)
+		if err != nil {
+			return nil, fmt.Errorf("profile.%s.mock.file: %w", name, err)
+		}
+		if len(pcfg.Bases) == 0 {
+			pcfg.Bases = []string{m.BaseDN()}
+		}
+		d.log.Info("mock profile loaded", "profile", name, "file", pcfg.Mock.File, "entries", m.Len())
+		return m, nil
+	case "honeypot":
+		d.log.Warn("honeypot profile: every bind and search is reported as a honeytoken hit", "profile", name)
+		return nil, nil
+	}
+	up, ok := d.upstreams[pcfg.Upstream]
+	if !ok {
+		return nil, fmt.Errorf("profile.%s.upstream: unknown upstream %q", name, pcfg.Upstream)
+	}
+	return up, nil
+}
+
+func (d *daemon) buildProfile(name string, pcfg *config.Profile) (*servedProfile, error) {
+	up, err := d.profileSearcher(name, pcfg)
+	if err != nil {
+		return nil, err
+	}
+	clientPW := ""
+	if pcfg.ClientBind.DN != "" && !pcfg.ClientBind.PasswordHash.IsSet() {
+		pw, warns, err := d.opts.Secrets.Resolve(pcfg.ClientBind.PasswordSource())
+		if err != nil {
+			return nil, fmt.Errorf("profile.%s.client_bind.password: %w", name, err)
+		}
+		for _, w := range warns {
+			d.log.Warn("secret warning", "key", "profile."+name+".client_bind.password", "msg", w.Msg)
+		}
+		clientPW = pw.Reveal()
+	}
+	popts := profile.Options{ClientPassword: clientPW, Argon2: d.opts.Argon2}
+	rules, err := profile.Compile(name, pcfg, d.cfg.Upstreams[pcfg.Upstream], popts)
+	if err != nil {
+		return nil, err
+	}
+	sp := &servedProfile{name: name, cfg: pcfg, addrs: pcfg.Listen}
+	offersStartTLS := pcfg.Transport == listener.TransportStartTLS || pcfg.Transport == listener.TransportLDAPStartTLS
+	guard, err := d.state.limiter.Policy(name, d.cfg.Ratelimit.With(pcfg.Ratelimit))
+	if err != nil {
+		return nil, fmt.Errorf("profile.%s: %w", name, err)
+	}
+	honeyLock := d.cfg.Intrusion.Honeytoken.LockDuration.D()
+	if !d.cfg.Intrusion.Honeytoken.Enabled {
+		honeyLock = 0
+	}
+	dopts := vdir.Options{Logger: d.log, Events: d.events, Version: version, StartTLS: offersStartTLS,
+		Guard: guard, Observer: d.state.ids, HoneytokenLock: honeyLock, Metrics: d.state.metrics}
+	if sp.cache = d.state.caches.get(name, pcfg, d.cfg.Upstreams[pcfg.Upstream], d.events, d.log); sp.cache != nil {
+		switch {
+		case sp.cache.ttl != nil:
+			dopts.Cache = sp.cache.ttl.Wrap(up)
+		case sp.cache.replica != nil:
+			dopts.Replica = sp.cache.replica
+		}
+	}
+	if sp.shadow, err = d.buildShadow(name, pcfg, up, dopts.Cache, popts); err != nil {
+		return nil, err
+	}
+	if sp.shadow != nil {
+		dopts.Taps = append(dopts.Taps, sp.shadow)
+	}
+	if sp.rec = d.state.recorders.get(name, pcfg, d.log); sp.rec != nil {
+		dopts.Taps = append(dopts.Taps, sp.rec.rec)
+	}
+	sp.dir = vdir.New(rules, up, dopts)
+	lcfg, err := d.listenerConfig(name, pcfg, sp.dir)
+	if err != nil {
+		return nil, err
+	}
+	if pcfg.Transport != listener.TransportLDAP {
+		sp.tls, err = d.buildTLS(name, pcfg)
+		if err != nil {
+			return nil, err
+		}
+		lcfg.TLS = sp.tls.Config()
+	}
+	if err := listener.Check(lcfg); err != nil {
+		return nil, fmt.Errorf("profile.%s: %w", name, err)
+	}
+	sp.lcfg = lcfg
+	return sp, nil
+}
+
+// listenerConfig is the listener configuration of a profile, without TLS.
+func (d *daemon) listenerConfig(name string, pcfg *config.Profile, h listener.Handler) (listener.Config, error) {
+	lcfg := listener.Config{
+		Profile: name, Transport: pcfg.Transport, StartTLSRequired: pcfg.StartTLSRequired, Handler: h, Fingerprints: d.state.ids, Metrics: d.state.metrics,
+		MaxRequestBytes: int64(pcfg.Limits.MaxRequestBytes), IdleTimeout: pcfg.Limits.IdleTimeout.D(),
+		PerIP: d.state.ipLimiter(name), Global: d.state.global, Logger: d.log, Events: d.events,
+	}
+	if pp := pcfg.ProxyProtocol; pp.Enabled {
+		var err error
+		if lcfg.ProxyProtocol, err = listener.ParseProxyTrusted(pp.TrustedCIDRs); err != nil {
+			return lcfg, fmt.Errorf("profile.%s.%w", name, err)
+		}
+	}
+	return lcfg, nil
+}
+
+// effectiveTLS merges [profile.<name>.tls] over [tls].
+func effectiveTLS(global config.TLS, o config.TLSOverride) config.TLS {
+	t := global
+	if o.Mode != nil {
+		t.Mode = *o.Mode
+	}
+	if o.CADir != nil {
+		t.CADir = *o.CADir
+	}
+	if o.AutoInit != nil {
+		t.AutoInit = *o.AutoInit
+	}
+	if o.Cert != nil {
+		t.Cert = *o.Cert
+	}
+	if o.Key != nil {
+		t.Key = *o.Key
+	}
+	if o.AutoRenewBefore != nil {
+		t.AutoRenewBefore = *o.AutoRenewBefore
+	}
+	if o.ExpiryAlertBefore != nil {
+		t.ExpiryAlertBefore = *o.ExpiryAlertBefore
+	}
+	if o.SAN != nil {
+		t.SAN = *o.SAN
+	}
+	if o.KeyType != nil {
+		t.KeyType = *o.KeyType
+	}
+	if o.MinVersion != nil {
+		t.MinVersion = *o.MinVersion
+	}
+	if o.ClientAuth != nil {
+		t.ClientAuth = *o.ClientAuth
+	}
+	if o.ClientCA != nil {
+		t.ClientCA = *o.ClientCA
+	}
+	return t
+}
+
+// certSANs lists the names a profile's certificate must cover: the listen
+// hosts (or the host name and loopback for wildcard addresses) plus tls.san.
+func certSANs(listen, extra []string, hostname string) tlsutil.SANs {
+	names := make([]string, 0, len(listen)+len(extra))
+	for _, addr := range listen {
+		// A socket passed by systemd may listen anywhere: treat it like a
+		// wildcard address.
+		host, _, err := net.SplitHostPort(addr)
+		if strings.HasPrefix(addr, config.ListenSystemdPrefix) {
+			host, err = "", nil
+		}
+		if err != nil {
+			continue
+		}
+		if host == "" || host == "0.0.0.0" || host == "::" {
+			names = append(names, hostname, "localhost", "127.0.0.1", "::1")
+			continue
+		}
+		names = append(names, host)
+	}
+	names = append(names, extra...)
+	return tlsutil.ParseSANs(names...)
+}
+
+func (d *daemon) buildTLS(name string, pcfg *config.Profile) (*tlsutil.Manager, error) {
+	t := effectiveTLS(d.cfg.TLS, pcfg.TLS)
+	hostname := d.opts.Hostname
+	if hostname == "" {
+		h, err := os.Hostname()
+		if err != nil {
+			d.log.Warn("hostname unavailable, certificate gets no host name SAN", "err", err)
+			h = ""
+		}
+		hostname = h
+	}
+	m, err := tlsutil.New(tlsutil.Options{
+		Profile: name, Mode: t.Mode, CADir: t.CADir, AutoInit: t.AutoInit, Cert: t.Cert, Key: t.Key, KeyType: tlsutil.KeyType(t.KeyType),
+		SANs: certSANs(pcfg.Listen, t.SAN, hostname), AutoRenewBefore: t.AutoRenewBefore.D(), ExpiryAlertBefore: t.ExpiryAlertBefore.D(),
+		MinVersion: t.MinVersion, ClientAuth: t.ClientAuth, ClientCA: t.ClientCA, NoPersist: d.opts.NoPersistCerts, Metrics: d.state.metrics,
+		Logger: d.log, Events: d.events,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("profile.%s.tls: %w", name, err)
+	}
+	return m, nil
+}
+
+// start opens every listener (failing fast when one address cannot be
+// bound), starts the upstream health loops and the certificate checks.
+func (d *daemon) start(ctx context.Context) error {
+	return d.takeOver(ctx, newSocketPool(d.opts.Inherited), nil)
+}
+
+// takeOver makes d the serving generation on pool. With old (a reload)
+// the addresses that stay keep their sockets and connections, the
+// profile rules are swapped atomically per listener, new addresses are
+// opened and removed ones drained (SPEC §3.6); old is retired in the
+// background once the requests it still serves have finished. When an
+// address cannot be bound nothing changes and old keeps serving.
+func (d *daemon) takeOver(ctx context.Context, pool *socketPool, old *daemon) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.started {
+		return errors.New("daemon already started")
+	}
+	specs := d.sockets()
+	if err := pool.open(ctx, specs); err != nil {
+		return err
+	}
+	if old != nil {
+		// The background loops (health checks, certificates, replica
+		// sync, sweeps) move to the new generation; requests in flight
+		// keep using old's upstreams until it is retired.
+		old.handOver()
+	}
+	ctx, d.cancel = context.WithCancel(ctx)
+	d.started = true
+	d.pool, d.specs = pool, specs
+	d.state.global.SetLimit(d.cfg.Server.MaxConnections)
+	for _, sp := range d.profiles {
+		d.state.ipLimiter(sp.name).SetLimit(sp.cfg.Limits.MaxConnsPerIP)
+	}
+	d.state.recorders.commit(d.profiles, d.log)
+	for _, u := range d.upstreams {
+		u.Start(ctx)
+	}
+	names := make([]string, 0, len(d.profiles))
+	for _, sp := range d.profiles {
+		names = append(names, sp.name)
+		if sp.tls != nil {
+			d.wg.Add(1)
+			go func() {
+				defer d.wg.Done()
+				d.certLoop(ctx, sp.tls)
+			}()
+		}
+		if sp.cache != nil && sp.cache.replica != nil {
+			d.wg.Add(1)
+			go func() {
+				defer d.wg.Done()
+				sp.cache.replica.Run(ctx, sp.dir.SyncReplica)
+			}()
+		}
+	}
+	d.state.caches.commit(d.profiles)
+	d.wg.Add(1)
+	go func() {
+		defer d.wg.Done()
+		d.sweepLoop(ctx)
+	}()
+	waits := pool.apply(d, specs)
+	if old == nil {
+		d.events.Emit(events.Event{Event: events.Startup, Level: events.LevelLow, Data: map[string]any{"version": version, "profiles": names}})
+		d.log.Info("aldap started", "version", version, "profiles", names)
+		return nil
+	}
+	timeout := d.cfg.Server.ShutdownTimeout.D()
+	pool.background(func() { old.retire(waits, timeout) })
+	return nil
+}
+
+// handOver stops the background loops of a replaced generation; its
+// listeners now belong to the next one.
+func (d *daemon) handOver() {
+	d.mu.Lock()
+	d.pool = nil
+	cancel := d.cancel
+	d.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	d.wg.Wait()
+}
+
+// retire waits (within timeout) for the requests that still run under a
+// replaced generation, then releases its upstreams and shadow directories.
+func (d *daemon) retire(waits []func(context.Context) error, timeout time.Duration) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	for _, wait := range waits {
+		if err := wait(ctx); err != nil {
+			d.log.Warn("previous configuration still busy at shutdown_timeout, releasing it", "err", err)
+			break
+		}
+	}
+	d.release()
+}
+
+// release closes what a generation owns besides its listeners.
+func (d *daemon) release() {
+	d.releaseOnce.Do(func() {
+		for _, sp := range d.profiles {
+			if sp.shadow != nil {
+				sp.shadow.Close()
+			}
+		}
+		for _, u := range d.upstreams {
+			u.Close()
+		}
+	})
+}
+
+func (d *daemon) certLoop(ctx context.Context, m *tlsutil.Manager) {
+	m.Check()
+	t := time.NewTicker(certCheckInterval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			m.Check()
+		}
+	}
+}
+
+// sweepLoop expires locks and drives the attack timers of the detectors.
+func (d *daemon) sweepLoop(ctx context.Context) {
+	t := time.NewTicker(sweepInterval)
+	defer t.Stop()
+	window := d.cfg.Ratelimit.IP.Window.D()
+	if w := d.cfg.Ratelimit.Account.Window.D(); w > window {
+		window = w
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-t.C:
+			d.state.limiter.Sweep(now, window)
+			d.state.ids.Tick()
+			for _, sp := range d.profiles {
+				if sp.cache != nil {
+					sp.cache.sweep(sp.name, d.state.metrics)
+				}
+			}
+		}
+	}
+}
+
+// addrs returns the bound addresses of a profile (after start).
+func (d *daemon) addrs(profileName string) []string {
+	d.mu.Lock()
+	pool := d.pool
+	var specs []socketSpec
+	for _, s := range d.specs {
+		if s.profile.name == profileName {
+			specs = append(specs, s)
+		}
+	}
+	d.mu.Unlock()
+	if pool == nil || len(specs) == 0 {
+		return nil
+	}
+	return pool.addrs(specs)
+}
+
+// stop drains the listeners within shutdown_timeout (SPEC §5.3), stops
+// the background loops, closes the upstreams and emits shutdown. A
+// generation replaced by a reload no longer owns the listeners: stop only
+// releases what it still holds.
+func (d *daemon) stop() {
+	d.stopOnce.Do(func() {
+		d.mu.Lock()
+		started, pool := d.started, d.pool
+		d.pool = nil
+		d.mu.Unlock()
+		if pool != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), d.cfg.Server.ShutdownTimeout.D())
+			pool.shutdown(ctx, d.log)
+			cancel()
+		}
+		if started {
+			d.cancel()
+			d.wg.Wait()
+		}
+		d.release()
+		if pool != nil {
+			d.events.Emit(events.Event{Event: events.Shutdown, Level: events.LevelLow, Data: map[string]any{"version": version}})
+			d.log.Info("aldap stopped")
+		}
+		d.state.bus.Flush()
+	})
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// loadDaemon reads and builds the configuration at path.
+func loadDaemon(path string, required bool, o daemonOptions) (*daemon, error) {
+	cfg, err := config.LoadFile(path, required)
+	if err != nil {
+		return nil, err
+	}
+	return buildDaemon(cfg, o)
+}
+
+// describeListen formats the listen addresses for log lines.
+func describeListen(d *daemon) string {
+	parts := make([]string, 0, len(d.profiles))
+	for _, sp := range d.profiles {
+		parts = append(parts, sp.name+"="+strings.Join(sp.addrs, ","))
+	}
+	return strings.Join(parts, " ")
+}

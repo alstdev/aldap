@@ -1,0 +1,183 @@
+name: release
+
+# A tag v* publishes: binaries (linux/amd64, linux/arm64, windows/amd64; aldap
+# and aldapctl), SHA256SUMS, CycloneDX SBOMs, a keyless cosign signature of
+# SHA256SUMS and a GitHub Release with the CHANGELOG section of the version
+# (docs/release.md). The DHI image is built and its SBOM attached, but it is not
+# pushed to any registry (docs/DECISIONS.md «Container image publication»).
+# workflow_dispatch and pull requests that touch the release files run the same
+# jobs as a dry run: everything is built, nothing is pushed, signed or released.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/release-notes.sh
+      - build.sh
+      - Dockerfile
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: auto
+  IMAGE: aldap/aldap
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      publish: ${{ steps.plan.outputs.publish }}
+      version: ${{ steps.plan.outputs.version }}
+      notes: ${{ steps.plan.outputs.notes }}
+    steps:
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          if [ "$EVENT" = push ] && [[ "$REF" == refs/tags/v* ]]; then
+            # A tag name is attacker-influenced text (git allows $, ;, backticks in refnames).
+            [[ "$REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-+.][0-9A-Za-z.-]+)?$ ]] || { echo "::error::tag $REF_NAME is not a version tag vMAJOR.MINOR.PATCH[-suffix]"; exit 1; }
+            { echo "publish=true"; echo "version=${REF_NAME}"; echo "notes=${REF_NAME}"; } >> "$GITHUB_OUTPUT"
+          else
+            { echo "publish=false"; echo "version=v0.0.0-dryrun.${SHA::12}"; echo "notes=Unreleased"; } >> "$GITHUB_OUTPUT"
+            echo "::notice::dry run (${EVENT}): nothing is pushed, signed or released"
+          fi
+
+  # A tag can point at any commit: re-run the unit tests and the Samba bench.
+  verify:
+    needs: plan
+    if: needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with: { go-version-file: go.mod, cache: true }
+      - run: go vet ./... && make test
+
+  samba:
+    needs: plan
+    if: needs.plan.outputs.publish == 'true'
+    uses: ./.github/workflows/samba.yml
+
+  binaries:
+    needs: plan
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with: { go-version-file: go.mod, cache: true }
+      - name: Release notes from CHANGELOG.md
+        env:
+          NOTES: ${{ needs.plan.outputs.notes }}
+        run: scripts/release-notes.sh "$NOTES" > release-notes.md
+      - run: mkdir -p dist
+      # Before the build, so the SBOM describes the source modules only.
+      - name: SBOM (CycloneDX, Go modules of the source)
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: dist/aldap_${{ needs.plan.outputs.version }}_sbom.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: Build
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: make build VERSION="$VERSION"
+      - name: Checksums
+        run: cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-dist
+          path: |
+            dist/
+            release-notes.md
+
+  image:
+    needs: plan
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      DHI_USERNAME: ${{ secrets.DHI_USERNAME }}
+      DHI_TOKEN: ${{ secrets.DHI_TOKEN }}
+      PUBLISH: ${{ needs.plan.outputs.publish }}
+    steps:
+      - name: DHI credentials
+        id: dhi
+        run: |
+          if [ -n "$DHI_USERNAME" ] && [ -n "$DHI_TOKEN" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          elif [ "$PUBLISH" = true ]; then
+            echo "::error::DHI_USERNAME/DHI_TOKEN secrets not set: the release image cannot be built"; exit 1
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::DHI_USERNAME/DHI_TOKEN secrets not set, DHI image skipped in the dry run"
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.dhi.outputs.ok == 'true'
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+        if: steps.dhi.outputs.ok == 'true'
+        with: { driver: docker }
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4
+        if: steps.dhi.outputs.ok == 'true'
+        with: { registry: dhi.io, username: "${{ env.DHI_USERNAME }}", password: "${{ env.DHI_TOKEN }}" }
+      - uses: anchore/sbom-action/download-syft@e22c389904149dbc22b58101806040fa8d37a610 # v0
+        if: steps.dhi.outputs.ok == 'true'
+      - name: Build (local image, not pushed)
+        if: steps.dhi.outputs.ok == 'true'
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: NO_SIGN=1 ./build.sh --dhi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.dhi.outputs.ok == 'true'
+        with: { name: image-sbom, path: "dist/sbom-*.cdx.json" }
+
+  release:
+    needs: [plan, verify, samba, binaries, image]
+    # verify and samba are skipped in a dry run.
+    if: always() && needs.binaries.result == 'success' && needs.image.result == 'success' && (needs.plan.outputs.publish != 'true' || (needs.verify.result == 'success' && needs.samba.result == 'success'))
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      PUBLISH: ${{ needs.plan.outputs.publish }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { name: release-dist }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        continue-on-error: true   # absent in a dry run without DHI secrets
+        with: { name: image-sbom, path: dist/ }
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+        if: env.PUBLISH == 'true'
+      - name: Sign checksums (keyless)
+        if: env.PUBLISH == 'true'
+        run: cosign sign-blob --yes --bundle dist/SHA256SUMS.sigstore.json dist/SHA256SUMS
+      - name: Dry run summary
+        if: env.PUBLISH != 'true'
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          {
+            echo "## Release dry run $VERSION"
+            echo; echo '```'; ls -l dist/; echo '```'
+            echo; echo "### Notes (CHANGELOG [Unreleased], first 40 lines)"; head -n 40 release-notes.md
+          } >> "$GITHUB_STEP_SUMMARY"
+          (cd dist && sha256sum -c SHA256SUMS)
+      - uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3
+        if: env.PUBLISH == 'true'
+        with:
+          files: dist/*
+          body_path: release-notes.md
+          fail_on_unmatched_files: true

@@ -1,0 +1,28 @@
+# Build and test output
+/dist/
+/artifacts/
+*.test
+*.out
+/aldap
+/aldapctl
+
+# Local runtime files (never commit)
+/aldap.toml
+/secrets/
+/tls/
+*.pem
+*.key
+!testdata/**/*.pem
+
+# Editors
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Samba test bench (deploy/samba-dc/init.sh)
+/deploy/samba-dc/secrets/
+/testdata/samba-ca.pem
+/deploy/quickstart/secrets/
+/deploy/virola-stack/secrets/
+/deploy/virola-stack/trust/
