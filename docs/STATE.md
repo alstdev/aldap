@@ -7,9 +7,10 @@
 - Golden-запис запитів на коді до змін (`TestUpstreamRequestsGolden`): профілі без `sources` шлють побайтово ті самі запити.
 - Незалежний аудит (`docs/AUDIT.md`, Stage 16): F2 (Medium, старіша — підміна акаунта через UPN при bind `DOMAIN\user`/голим іменем, відтворено на Samba) і F1 (Low — написання DN) виправлені; F4 (mock) виправлено; F3, F5, F6 прийнято.
 - Поведінка змінилася: bind `DOMAIN\user` і голим ім'ям — за DN акаунта, знайденого за sAMAccountName; `user_bind.default_domain` не діє (попередження); `#hex` біля фільтрованих джерел — помилка.
-- Перевірено локально: unit (1826 тестів, покриття 91.0%), integration `-race`, Samba 10/10, `golangci-lint` 0 (усі теги), `make privacy`, `windows-ctl`, fuzz `FuzzParseDN` 60 с, образ `--plain` збирається. `govulncheck`/`licenses`/`shellcheck` — лише в CI.
+- Перевірено локально: unit (1840 тестів, покриття 91.0%), integration `-race`, Samba 10/10, `golangci-lint` 0 (усі теги), `make privacy`, `windows-ctl`, fuzz `FuzzParseDN` 60 с, образ `--plain` збирається. `govulncheck`/`licenses`/`shellcheck` — лише в CI.
 - Середовище: `TestDaemon_Ldap3` потребує `ldap3` на хості (pip у контейнері не проходить TLS-проксі сесії); Docker daemon запускається вручну.
 - Другий незалежний прохід аудиту (`docs/AUDIT.md`): V1–V4 (Low) виправлені — розміщення записів за написанням бази фільтрованого джерела каталогом (`vdir/filtered.go`), İ/ı у порівнянні DN, один бюджет невдач для UPN поза піддеревами, mock. Samba 10/10, integration `-race`, golden без змін.
+- Третій незалежний прохід (`docs/AUDIT.md`): W1, W2 (Low) виправлені — noSuchObject, відсутній запис чи нерозібраний DN бази фільтрованого джерела відхиляють пошук (повтор через 30 с), транзитна помилка зберігає попереднє читання; mock порівнює `(attr:=v)` як рівність. Відкритих знахідок немає.
 - CI: `actions/checkout` v6.1.0 (v4 не вміє SHA-256-репозиторій); toolchain go1.26.11 і `dhi.io/golang:1.26.11-debian13-dev` — govulncheck у CI знайшов GO-2026-6859 (`net/http`).
 - Власнику: секрети Actions `FORBIDDEN_TOKENS`, `DHI_USERNAME`, `DHI_TOKEN`.
 - Далі: рев'ю людиною; за потреби — нормалізація Unicode у порівнянні DN (потрібна залежність `golang.org/x/text`).

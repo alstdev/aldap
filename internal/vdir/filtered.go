@@ -2,6 +2,7 @@ package vdir
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -19,8 +20,17 @@ type filteredDN struct {
 }
 
 // filteredTTL is how long the directory's spelling of the filtered source
-// bases is kept before it is read again.
-const filteredTTL = 5 * time.Minute
+// bases is kept before it is read again; filteredRetry is the wait before
+// the next read after a failed one.
+const (
+	filteredTTL   = 5 * time.Minute
+	filteredRetry = 30 * time.Second
+)
+
+// errFilteredBase reports a definitive answer to the base read of a
+// filtered source that leaves its entries unplaceable: no such object, no
+// entry, or a DN ALDAP cannot parse.
+var errFilteredBase = errors.New("filtered source base")
 
 // presentObjectClass matches every entry: a base read of a container.
 var presentObjectClass = &ldapfilter.Filter{Kind: ldapfilter.Present, Attr: "objectClass"}
@@ -31,10 +41,14 @@ var presentObjectClass = &ldapfilter.Filter{Kind: ldapfilter.Present, Attr: "obj
 // returns under another spelling (characters it ignores, a normalization
 // or a folding ALDAP does not make), so where an entry lies is decided by
 // the spelling of the directory itself as well as by the configured one.
-// The base is read with no attribute; a base the directory does not have
-// (noSuchObject) holds nothing. The read is repeated after filteredTTL; a
-// failed repeat keeps the previous read, a failed first read is an error
-// and refuses the search (never an entry placed without it).
+// The base is read with no attribute and the read is repeated after
+// filteredTTL. A definitive answer that leaves the entries unplaceable
+// (errFilteredBase: noSuchObject, which a directory also gives for a base
+// its ACL hides while the entries below it stay visible from a parent) is
+// an error whatever was read before; any other failed read keeps a
+// previous read and is retried after filteredRetry, and without one it is
+// an error. An error refuses the search: no entry is placed without the
+// directory's spelling.
 func (d *Directory) filteredSources(ctx context.Context) ([]filteredDN, error) {
 	var idx []int
 	for i, src := range d.rules.Sources() {
@@ -47,23 +61,34 @@ func (d *Directory) filteredSources(ctx context.Context) ([]filteredDN, error) {
 	}
 	now := d.now()
 	d.fdMu.Lock()
-	cached, exp := d.fd, d.fdExp
+	cached, exp, ferr := d.fd, d.fdExp, d.fdErr
 	d.fdMu.Unlock()
-	if cached != nil && now.Before(exp) {
-		return cached, nil
-	}
-	out, err := d.readFiltered(ctx, idx)
-	if err != nil {
+	if now.Before(exp) {
+		if ferr != nil {
+			return nil, ferr
+		}
 		if cached != nil {
-			d.log.Warn("filtered source base read failed, the previous read is kept", "err", err)
 			return cached, nil
 		}
+	}
+	out, err := d.readFiltered(ctx, idx)
+	d.fdMu.Lock()
+	defer d.fdMu.Unlock()
+	switch {
+	case err == nil:
+		d.fd, d.fdErr, d.fdExp = out, nil, now.Add(filteredTTL)
+		return out, nil
+	case errors.Is(err, errFilteredBase):
+		d.log.Error("filtered source base cannot be placed, searches are refused", "err", err)
+		d.fd, d.fdErr, d.fdExp = nil, err, now.Add(filteredRetry)
+		return nil, err
+	case cached != nil:
+		d.log.Warn("filtered source base read failed, the previous read is kept", "err", err)
+		d.fdExp = now.Add(filteredRetry)
+		return cached, nil
+	default:
 		return nil, err
 	}
-	d.fdMu.Lock()
-	d.fd, d.fdExp = out, now.Add(filteredTTL)
-	d.fdMu.Unlock()
-	return out, nil
 }
 
 // readFiltered reads the bases of the filtered sources idx. The mock and
@@ -82,15 +107,15 @@ func (d *Directory) readFiltered(ctx context.Context, idx []int) ([]filteredDN, 
 			Attrs: []string{"1.1"}, SizeLimit: 1})
 		switch {
 		case err != nil && ldap.IsErrorWithCode(err, ldap.LDAPResultNoSuchObject):
-			// Not in the directory: nothing lies under it.
+			return nil, fmt.Errorf("%w %q: no such object", errFilteredBase, srcs[i].Base)
 		case err != nil:
 			return nil, fmt.Errorf("filtered source %q: %w", srcs[i].Base, err)
 		case len(r.Entries) != 1:
-			return nil, fmt.Errorf("filtered source %q: base read returned %d entries", srcs[i].Base, len(r.Entries))
+			return nil, fmt.Errorf("%w %q: base read returned %d entries", errFilteredBase, srcs[i].Base, len(r.Entries))
 		default:
 			dn, err := ldapfilter.ParseDN(r.Entries[0].DN)
 			if err != nil {
-				return nil, fmt.Errorf("filtered source %q: directory DN: %w", srcs[i].Base, err)
+				return nil, fmt.Errorf("%w %q: directory DN: %w", errFilteredBase, srcs[i].Base, err)
 			}
 			if !dn.Equal(srcs[i].DN) {
 				d.log.Warn("filtered source base is spelled differently by the directory", "base", srcs[i].Base, "directory_dn", r.Entries[0].DN)

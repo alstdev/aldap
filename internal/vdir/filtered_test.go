@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-ldap/ldap/v3"
+
 	"aldap/internal/config"
 	"aldap/internal/listener"
 	"aldap/internal/profile"
@@ -184,4 +186,148 @@ func TestSources_NoFilteredNoRead(t *testing.T) {
 			t.Errorf("base read without a filtered source: %s", l)
 		}
 	}
+}
+
+// hiddenBase answers noSuchObject to a request based at the filtered
+// container itself, while the entries below it stay visible from a parent
+// (a directory ACL hiding the base object, or one DC missing it for a
+// while).
+type hiddenBase struct {
+	Searcher
+	mu     sync.Mutex
+	hidden bool
+	base   string
+	reads  int
+}
+
+func (s *hiddenBase) set(hidden bool) {
+	s.mu.Lock()
+	s.hidden = hidden
+	s.mu.Unlock()
+}
+
+func (s *hiddenBase) Search(ctx context.Context, req upstream.SearchRequest) (*upstream.Result, error) {
+	s.mu.Lock()
+	hidden := s.hidden
+	if slices.Equal(req.Attrs, []string{"1.1"}) {
+		s.reads++
+	}
+	s.mu.Unlock()
+	if hidden && strings.EqualFold(ignorableChars.Replace(req.Base), s.base) {
+		return nil, ldap.NewError(ldap.LDAPResultNoSuchObject, errors.New("hidden"))
+	}
+	return s.Searcher.Search(ctx, req)
+}
+
+// ignorableSuffixProfile: an unfiltered source over the whole domain and a
+// filtered one whose parent is spelled with a character the directory
+// ignores.
+func ignorableSuffixProfile() *config.Profile {
+	p := baseProfile()
+	withSources(p)
+	p.Sources = []config.ProfileSource{{Base: "DC=test,DC=aldap"}, {Base: "CN=Users,DC=te\u00adst,DC=aldap", Filter: hdFilter}}
+	return p
+}
+
+// noLeak asserts that nothing the source filter rejects shows anywhere.
+func noLeak(t *testing.T, d *fixture, label string) {
+	t.Helper()
+	for _, q := range []struct{ base, filter string }{
+		{usersDN, "(objectClass=*)"}, {usersDN, "(uid=out.side)"}, {usersDN, "(cn=Out*)"}, {groupsDN, "(objectClass=*)"},
+	} {
+		_, es := d.search(t, q.base, listener.ScopeSub, q.filter, "uid", "mail", "memberOf", "member", "cn")
+		if l := leaks(es, hiddenNames...); l != "" {
+			t.Errorf("%s %s %s: %s", label, q.base, q.filter, l)
+		}
+	}
+	for _, n := range []string{`TEST\out.side`, "out.side@test.aldap"} {
+		if res := d.d.Bind(context.Background(), testConn("192.0.2.70"), n, []byte("out.side-pass")); res.Code == 0 {
+			t.Errorf("%s: %s passed require_membership", label, n)
+		}
+	}
+}
+
+// TestSources_HiddenFilteredBase: a base read of a filtered source answered
+// with noSuchObject refuses the searches of the profile, even after an
+// earlier successful read, and never lets group paths show the subtree
+// unfiltered (Stage 16 third pass W1: it counted as an empty source).
+func TestSources_HiddenFilteredBase(t *testing.T) {
+	f := newRecFixture(t, "ad", withSources, sourcesEntries()...)
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	advance := func(d time.Duration) { mu.Lock(); now = now.Add(d); mu.Unlock() }
+	up := &hiddenBase{Searcher: ignorableUpstream{f.up}, base: usersCN}
+	up.set(true)
+	d := f.directoryOver(t, ignorableSuffixProfile(), up, clock)
+	noLeak(t, d, "hidden")
+	if res, _ := d.search(t, usersDN, listener.ScopeSub, "(objectClass=*)", "uid"); res.Code == 0 {
+		t.Errorf("user search with the base hidden = %+v", res)
+	}
+	if res, _ := d.search(t, groupsDN, listener.ScopeSub, "(objectClass=*)", "member"); res.Code == 0 {
+		t.Errorf("group search with the base hidden = %+v", res)
+	}
+	// The refusal is kept for filteredRetry, not read again per request.
+	up.mu.Lock()
+	before := up.reads
+	up.mu.Unlock()
+	d.search(t, usersDN, listener.ScopeSub, "(objectClass=*)", "uid")
+	up.mu.Lock()
+	after := up.reads
+	up.mu.Unlock()
+	if after != before {
+		t.Errorf("base reads within filteredRetry: %d", after-before)
+	}
+	// Visible again: served; hidden after a successful read: refused, the
+	// previous read is not used.
+	up.set(false)
+	advance(filteredRetry + time.Second)
+	if _, es := d.search(t, usersDN, listener.ScopeSub, "(objectClass=*)", "uid"); !slices.Contains(uids(es), "hd.direct") {
+		t.Fatalf("visible base: %v", uids(es))
+	}
+	noLeak(t, d, "visible")
+	up.set(true)
+	advance(filteredTTL + time.Second)
+	d.d.InvalidateMembership()
+	noLeak(t, d, "hidden again")
+	if res, _ := d.search(t, groupsDN, listener.ScopeSub, "(objectClass=*)", "member"); res.Code == 0 {
+		t.Errorf("group search with the base hidden again = %+v", res)
+	}
+}
+
+// TestSources_FilteredRetry: after a failed re-read the previous read is
+// used and the next read waits filteredRetry (not one per request).
+func TestSources_FilteredRetry(t *testing.T) {
+	f := newRecFixture(t, "ad", withSources, sourcesEntries()...)
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	fr := &failingReads{Searcher: f.up}
+	up := &hiddenBase{Searcher: fr, base: "-"}
+	d := f.directoryOver(t, baseProfileWithSources(), up, clock)
+	d.search(t, usersDN, listener.ScopeSub, "(objectClass=*)", "uid")
+	fr.set(true)
+	mu.Lock()
+	now = now.Add(filteredTTL + time.Second)
+	mu.Unlock()
+	up.mu.Lock()
+	before := up.reads
+	up.mu.Unlock()
+	for range 3 {
+		if _, es := d.search(t, usersDN, listener.ScopeSub, "(objectClass=*)", "uid"); !slices.Contains(uids(es), "hd.direct") {
+			t.Fatalf("search with a failed re-read: %v", uids(es))
+		}
+	}
+	up.mu.Lock()
+	after := up.reads
+	up.mu.Unlock()
+	if after-before != 1 {
+		t.Errorf("base reads after a failed re-read: %d, want 1", after-before)
+	}
+}
+
+func baseProfileWithSources() *config.Profile {
+	p := baseProfile()
+	withSources(p)
+	return p
 }

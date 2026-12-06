@@ -126,34 +126,105 @@ func TestMock_ExcludeSpellings(t *testing.T) {
 		{"(ou:dn:2.5.13.2:=Contractors)", ""},
 		{"(ou:1.2.3.4:=Contractors)", ""},
 	} {
-		p := config.DefaultProfile()
-		p.Mode = "mock"
-		p.Listen = []string{":636"}
-		p.VirtualBase = vb
-		p.Bases = []string{"dc=x"}
-		p.Filter = "(objectClass=user)"
-		p.ExcludeFilter = c.exclude
-		p.RDNAttr = "sAMAccountName"
-		p.Attrs.Allow = []string{"sAMAccountName"}
-		rules, err := profile.Compile("m", p, nil, profile.Options{ClientPassword: clientPW, Argon2: fastArgon})
-		if err != nil {
-			t.Fatalf("%s: %v", c.exclude, err)
+		if got := mockVisible(t, m, c.exclude); got != c.want {
+			t.Errorf("exclude_filter %s: mock returns %s, want %s", c.exclude, got, c.want)
 		}
-		ff, err := rules.Restrict(0, nil)
-		if err != nil {
+	}
+}
+
+// mockVisible returns the sorted sAMAccountName values the mock returns for
+// a profile with exclude_filter exclude.
+func mockVisible(t *testing.T, m *Mock, exclude string) string {
+	t.Helper()
+	p := config.DefaultProfile()
+	p.Mode = "mock"
+	p.Listen = []string{":636"}
+	p.VirtualBase = vb
+	p.Bases = []string{"dc=x"}
+	p.Filter = "(objectClass=user)"
+	p.ExcludeFilter = exclude
+	p.RDNAttr = "sAMAccountName"
+	p.Attrs.Allow = []string{"sAMAccountName"}
+	rules, err := profile.Compile("m", p, nil, profile.Options{ClientPassword: clientPW, Argon2: fastArgon})
+	if err != nil {
+		t.Fatalf("%s: %v", exclude, err)
+	}
+	ff, err := rules.Restrict(0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := m.Search(context.Background(), upstream.SearchRequest{Base: "dc=x", Scope: upstream.ScopeSub, Filter: ff})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, 0, len(r.Entries))
+	for _, e := range r.Entries {
+		got = append(got, e.First("samaccountname"))
+	}
+	sort.Strings(got)
+	return strings.Join(got, ",")
+}
+
+// TestMock_RulelessDNExclude: a rule-less extensible match on a DN-syntax
+// attribute or objectCategory compares as the equality does (as DNs, by
+// class name), the values held under every name of an attribute count,
+// and an assertion that is no DN is Undefined, so the mock excludes what a
+// directory would (Stage 16 third pass, W2: such terms compared as strings
+// were False, so their NOT let the entries in).
+func TestMock_RulelessDNExclude(t *testing.T) {
+	m := &Mock{base: "dc=x"}
+	for _, row := range []map[string]any{
+		{"dn": "cn=eve,dc=x", "cn": "eve", "commonName": "Eve Adams", "sAMAccountName": "eve",
+			"memberOf": "CN=Blocked,OU=Groups,DC=x", "manager": "CN=Boss,OU=People,DC=x",
+			"objectCategory": "CN=Person,CN=Schema,CN=Configuration,DC=x"},
+		{"dn": "cn=kim,dc=x", "cn": "kim", "sAMAccountName": "kim"},
+	} {
+		if err := m.add(row); err != nil {
 			t.Fatal(err)
 		}
-		r, err := m.Search(context.Background(), upstream.SearchRequest{Base: "dc=x", Scope: upstream.ScopeSub, Filter: ff})
+	}
+	for _, c := range []struct{ exclude, want string }{
+		{"(memberOf=CN=Blocked, OU=Groups, DC=x)", "kim"},
+		{"(memberOf=commonName=Blocked,OU=Groups,DC=x)", "kim"},
+		{"(memberOf:=CN=Blocked,OU=Groups,DC=x)", "kim"},
+		{"(memberOf:=CN=Blocked, OU=Groups, DC=x)", "kim"},
+		{"(memberOf:=commonName=Blocked,OU=Groups,DC=x)", "kim"},
+		{"(memberOf:=cn=blocked,ou=groups,dc=x )", "kim"},
+		{"(manager:=CN=Boss, OU=People, DC=x)", "kim"},
+		{"(objectCategory=person)", "kim"},
+		{"(objectCategory:=person)", "kim"},
+		{"(cn=Eve Adams)", "kim"},
+		{"(commonName=eve)", "kim"},
+		{"(2.5.4.3:=eve adams)", "kim"},
+		{"(memberOf=CN=Other,OU=Groups,DC=x)", "eve,kim"},
+		{"(memberOf:=CN=Other,OU=Groups,DC=x)", "eve,kim"},
+		{"(memberOf=not a dn)", ""},
+		{"(memberOf:=not a dn)", ""},
+		{"(manager=not a dn)", ""},
+		{"(:2.5.13.2:=eve)", ""},
+	} {
+		if got := mockVisible(t, m, c.exclude); got != c.want {
+			t.Errorf("exclude_filter %s: mock returns %s, want %s", c.exclude, got, c.want)
+		}
+	}
+	e := m.entries[0].e
+	for _, tc := range []struct {
+		filter string
+		want   tri
+	}{
+		{"(memberOf:=CN=Blocked, OU=Groups, DC=x)", triTrue},
+		{"(memberOf:=CN=Other,OU=Groups,DC=x)", triFalse},
+		{"(memberOf:=not a dn)", triUndefined},
+		{"(objectCategory:=person)", triTrue},
+		{"(commonName=EVE)", triTrue},
+		{"(:2.5.13.2:=eve)", triUndefined},
+	} {
+		f, err := ldapfilter.Parse(tc.filter)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("%s: %v", tc.filter, err)
 		}
-		got := make([]string, 0, len(r.Entries))
-		for _, e := range r.Entries {
-			got = append(got, e.First("samaccountname"))
-		}
-		sort.Strings(got)
-		if strings.Join(got, ",") != c.want {
-			t.Errorf("exclude_filter %s: mock returns %v, want %s", c.exclude, got, c.want)
+		if got := e.evaluate(f); got != tc.want {
+			t.Errorf("evaluate(%s) = %d, want %d", tc.filter, got, tc.want)
 		}
 	}
 }

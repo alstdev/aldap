@@ -161,38 +161,71 @@ func (e *entry) evaluate(f *ldapfilter.Filter) tri {
 
 // evaluateLeaf evaluates a filter leaf as a directory would: an attribute
 // named by an OID or another name of an attribute the matcher knows is that
-// attribute; an attribute named by an OID it does not know, an extensible
-// match with a matching rule it does not implement, and a dnAttributes
-// match with a matching rule are Undefined; values compare with
-// insignificant spaces (RFC 4518 section 2.6.1).
+// attribute (the values held under all its names); an attribute named by
+// an OID it does not know, an extensible match without an attribute or
+// with a matching rule it does not implement, a dnAttributes match with a
+// matching rule, and a DN assertion that does not parse are Undefined;
+// (attr:=value) is equality; values compare with insignificant spaces (RFC
+// 4518 section 2.6.1), DN-syntax values as DNs.
 func (e *entry) evaluateLeaf(f *ldapfilter.Filter) tri {
-	if f.Kind == ldapfilter.Extensible && f.MatchingRule != "" && (f.DNAttributes || (f.MatchingRule != ruleBitAnd && f.MatchingRule != ruleBitOr)) {
+	if f.Kind == ldapfilter.Extensible && (f.Attr == "" || (f.MatchingRule != "" && (f.DNAttributes || (f.MatchingRule != ruleBitAnd && f.MatchingRule != ruleBitOr)))) {
 		return triUndefined
 	}
-	if f.Attr != "" {
-		a, ok := e.schemaAttr(f.Attr)
-		if !ok {
-			return triUndefined
-		}
-		if a != f.Attr {
-			g := *f
-			g.Attr = a
-			f = &g
+	names, ok := e.schemaAttrs(f.Attr)
+	if !ok {
+		return triUndefined
+	}
+	out := triFalse
+	for _, n := range names {
+		g := *f
+		g.Attr = n
+		switch e.leafAs(&g) {
+		case triTrue:
+			return triTrue
+		case triUndefined:
+			out = triUndefined
+		case triFalse:
 		}
 	}
-	var ok bool
+	return out
+}
+
+// leafAs evaluates a leaf on the attribute it names.
+func (e *entry) leafAs(f *ldapfilter.Filter) tri {
 	switch {
 	case f.Kind == ldapfilter.Extensible && f.MatchingRule == "":
-		// (attr:=value) is equality; :dn: adds the RDNs of the entry.
-		ok = e.spacedEqual(f.Attr, f.Value) || (f.DNAttributes && e.dnHas(f.Attr, f.Value))
-	case (f.Kind == ldapfilter.Equality || f.Kind == ldapfilter.Approx) && !dnAttrs[strings.ToLower(f.Attr)] && !strings.EqualFold(f.Attr, "objectCategory"):
-		ok = e.spacedEqual(f.Attr, f.Value)
+		r := e.assertEqual(f.Attr, f.Value)
+		if r != triTrue && f.DNAttributes && e.dnHas(f.Attr, f.Value) {
+			return triTrue
+		}
+		return r
+	case f.Kind == ldapfilter.Equality || f.Kind == ldapfilter.Approx:
+		return e.assertEqual(f.Attr, f.Value)
 	case f.Kind == ldapfilter.Substring:
-		ok = e.spacedSubstring(f)
+		return triOf(e.spacedSubstring(f))
 	default:
-		ok = e.matches(f)
+		return triOf(e.matches(f))
 	}
-	if ok {
+}
+
+// assertEqual is the equality of attr and value: DN-syntax attributes as
+// DNs (Undefined for a value that is no DN), objectCategory by class name
+// as well, any other with insignificant spaces.
+func (e *entry) assertEqual(attr, value string) tri {
+	if dnAttrs[strings.ToLower(attr)] {
+		if _, ok := canonicalFilterDN(value); !ok {
+			return triUndefined
+		}
+		return triOf(e.equal(attr, value))
+	}
+	if strings.EqualFold(attr, "objectCategory") {
+		return triOf(e.equal(attr, value))
+	}
+	return triOf(e.spacedEqual(attr, value))
+}
+
+func triOf(b bool) tri {
+	if b {
 		return triTrue
 	}
 	return triFalse
@@ -244,21 +277,27 @@ func isNumericOID(a string) bool {
 	return a != "" && a[0] >= '0' && a[0] <= '9'
 }
 
-// schemaAttr returns the name under which the entry holds attribute a (one
-// of its names when the matcher knows it), or false for an OID it does not
-// know: a directory evaluates a filter on an unrecognized attribute to
-// Undefined.
-func (e *entry) schemaAttr(a string) (string, bool) {
+// schemaAttrs returns the names under which the entry holds attribute a:
+// those of its names that have values when the matcher knows it (its usual
+// name when none has), a itself otherwise, and false for an OID the
+// matcher does not know (a directory evaluates a filter on an unrecognized
+// attribute to Undefined).
+func (e *entry) schemaAttrs(a string) ([]string, bool) {
 	l := strings.ToLower(a)
-	if names, ok := attrNames[l]; ok {
-		for _, n := range names {
-			if len(e.get(n)) > 0 {
-				return n, true
-			}
-		}
-		return names[0], true
+	names, ok := attrNames[l]
+	if !ok {
+		return []string{a}, !isNumericOID(l)
 	}
-	return a, !isNumericOID(l)
+	var have []string
+	for _, n := range names {
+		if len(e.get(n)) > 0 {
+			have = append(have, n)
+		}
+	}
+	if len(have) == 0 {
+		return names[:1], true
+	}
+	return have, true
 }
 
 // sameAttr reports whether a and b name the same attribute.

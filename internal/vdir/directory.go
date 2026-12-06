@@ -123,10 +123,11 @@ type Directory struct {
 	idMu sync.Mutex
 	ids  map[string]identityEntry
 
-	// fd caches the directory's spelling of the filtered source bases
-	// until fdExp (filteredSources).
+	// fd caches the directory's spelling of the filtered source bases, or
+	// fdErr a definitive failure to read it, until fdExp (filteredSources).
 	fdMu  sync.Mutex
 	fd    []filteredDN
+	fdErr error
 	fdExp time.Time
 }
 
