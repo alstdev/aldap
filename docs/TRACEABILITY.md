@@ -483,7 +483,7 @@
 | ID | Вимога (коротко, укр.) | SPEC § | Реалізація (файл/функція) | Тест | Статус | Примітка |
 |---|---|---|---|---|---|---|
 | OQ-01 | Чи приймає Virola власний CA / перемикач перевірки | 14 | `docs/virola.md` додає `ca.crt` у довіру (власне налаштування або OS store контейнера), заборона вимикати перевірку | немає | свідомо змінено (DECISIONS 2026-10-26 «Virola: own CA») | LIMITATION: не перевірено на реальній інсталяції; `docs/limitations.md` «Not verified on real systems» |
-| OQ-02 | Точні теги DHI (`golang`, `static`) | 14 | `Dockerfile:9-10`, `build.sh:25-26`: `1.26.10-debian13-dev`, `20250419-debian13` | `TestDHITagsPinned` | виконано | DECISIONS 2026-10-26 «DHI tags» (закрито) |
+| OQ-02 | Точні теги DHI (`golang`, `static`) | 14 | `Dockerfile:9-10`, `build.sh:25-26`: `1.26.11-debian13-dev`, `20250419-debian13` | `TestDHITagsPinned` | виконано | DECISIONS 2026-10-26 «DHI tags» (закрито), 2026-12-06 «Toolchain go1.26.11» |
 | OQ-03 | Формат cookie paged results, який очікує Virola | 14 | Стандартний opaque cookie (`directory.go:873`) | `TestSearch_Paging`, `TestDaemon_Ldapsearch` | свідомо змінено (DECISIONS 2026-10-26 «Release: open items») | LIMITATION: припущення не перевірено з Virola (`docs/limitations.md`) |
 | OQ-04 | `kardianos/service` на Windows Server 2012 R2 | 14 | `cmd/aldap/service.go` | `TestServiceConfig_Platforms` (без запуску на Windows) | свідомо змінено (DECISIONS 2026-10-25 «aldap service») | LIMITATION у `docs/limitations.md` «Windows»: не тестовано |
 

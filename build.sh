@@ -22,7 +22,7 @@ GO_MINOR="$(sed -n 's/^go \([0-9]*\.[0-9]*\).*/\1/p' go.mod 2>/dev/null || echo 
 # DHI tags, pinned (docs/DECISIONS.md 2026-10-26 «DHI tags»): the golang patch release is
 # the go.mod toolchain; keep both in step with the Dockerfile ARGs (TestDHITagsPinned).
 # Catalog: https://hub.docker.com/hardened-images/catalog/ (golang, static)
-DHI_GOLANG_TAG="${DHI_GOLANG_TAG:-1.26.10-debian13-dev}"
+DHI_GOLANG_TAG="${DHI_GOLANG_TAG:-1.26.11-debian13-dev}"
 DHI_STATIC_TAG="${DHI_STATIC_TAG:-20250419-debian13}"
 
 usage() { sed -n '2,13p' "$0"; exit 1; }

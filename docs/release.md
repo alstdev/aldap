@@ -56,7 +56,7 @@ sha256sum -c SHA256SUMS --ignore-missing
 
 ## DHI base images
 
-`Dockerfile` and `build.sh` pin `dhi.io/golang:1.26.10-debian13-dev` (the patch release equals
+`Dockerfile` and `build.sh` pin `dhi.io/golang:1.26.11-debian13-dev` (the patch release equals
 the `go.mod` toolchain) and `dhi.io/static:20250419-debian13`; `TestDHITagsPinned` keeps the two
 files and `go.mod` in step. When the toolchain moves, move the golang tag with it (the catalog:
 <https://hub.docker.com/hardened-images/catalog/dhi/golang>). Pull requires `docker login dhi.io`.

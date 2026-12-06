@@ -9,6 +9,7 @@
 - Поведінка змінилася: bind `DOMAIN\user` і голим ім'ям — за DN акаунта, знайденого за sAMAccountName; `user_bind.default_domain` не діє (попередження); `#hex` біля фільтрованих джерел — помилка.
 - Перевірено локально: unit (1826 тестів, покриття 91.0%), integration `-race`, Samba 10/10, `golangci-lint` 0 (усі теги), `make privacy`, `windows-ctl`, fuzz `FuzzParseDN` 60 с, образ `--plain` збирається. `govulncheck`/`licenses`/`shellcheck` — лише в CI.
 - Середовище: `TestDaemon_Ldap3` потребує `ldap3` на хості (pip у контейнері не проходить TLS-проксі сесії); Docker daemon запускається вручну.
+- CI: `actions/checkout` v6.1.0 (v4 не вміє SHA-256-репозиторій); toolchain go1.26.11 і `dhi.io/golang:1.26.11-debian13-dev` — govulncheck у CI знайшов GO-2026-6859 (`net/http`).
 - Власнику: секрети Actions `FORBIDDEN_TOKENS`, `DHI_USERNAME`, `DHI_TOKEN`.
 - Далі: рев'ю людиною; за потреби — нормалізація Unicode у порівнянні DN (потрібна залежність `golang.org/x/text`).
 

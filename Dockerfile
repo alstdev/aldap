@@ -6,7 +6,7 @@
 
 ARG GO_MINOR=1.26
 # Pinned (docs/DECISIONS.md «DHI tags»), same defaults as build.sh (TestDHITagsPinned).
-ARG DHI_GOLANG_TAG=1.26.10-debian13-dev
+ARG DHI_GOLANG_TAG=1.26.11-debian13-dev
 ARG DHI_STATIC_TAG=20250419-debian13
 
 # ---------- build stage: DHI ----------
