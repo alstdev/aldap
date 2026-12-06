@@ -1,0 +1,207 @@
+ad-two-bases search-sub-all CN=Carol Clark,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-two-bases search-sub-all OU=Branch,DC=test,DC=aldap|2|(&(memberOf=CN=Staff,CN=Users,DC=test,DC=aldap)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-two-bases search-sub-all OU=Branch,DC=test,DC=aldap|2|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-two-bases search-sub-all OU=Branch,DC=test,DC=aldap|2|(&(objectClass=*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,displayName,givenName,sn,mail,objectClass,memberOf|5001
+ad-two-bases search-sub-all OU=Branch,DC=test,DC=aldap|2|(&(sn=*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-two-bases search-sub-all OU=Branch,DC=test,DC=aldap|2|(&(userPrincipalName=alice.adams@test.aldap)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-two-bases search-sub-all OU=Branch,DC=test,DC=aldap|2|(&(|(sAMAccountName=bob.brown)(uid=bob.brown))(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-two-bases search-sub-all OU=Office,DC=test,DC=aldap|2|(&(memberOf=CN=Staff,CN=Users,DC=test,DC=aldap)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-two-bases search-sub-all OU=Office,DC=test,DC=aldap|2|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-two-bases search-sub-all OU=Office,DC=test,DC=aldap|2|(&(objectClass=*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,displayName,givenName,sn,mail,objectClass,memberOf|5001
+ad-two-bases search-sub-all OU=Office,DC=test,DC=aldap|2|(&(userPrincipalName=alice.adams@test.aldap)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-two-bases search-sub-all OU=Office,DC=test,DC=aldap|2|(&(|(sAMAccountName=bob.brown)(uid=bob.brown))(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-two-bases search-one-attrs OU=Branch,DC=test,DC=aldap|2|(&(sn=A*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,mail,displayName|5001
+ad-two-bases search-one-attrs OU=Office,DC=test,DC=aldap|2|(&(sn=A*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,mail,displayName|5001
+ad-two-bases search-vb-sub OU=Branch,DC=test,DC=aldap|2|(&(|(sAMAccountName=alice.adams)(mail=b*))(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID|5001
+ad-two-bases search-vb-sub OU=Office,DC=test,DC=aldap|2|(&(|(sAMAccountName=alice.adams)(mail=b*))(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID|5001
+ad-two-bases read-user OU=Branch,DC=test,DC=aldap|2|(&(objectClass=*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(sAMAccountName=alice.adams))|sAMAccountName,objectGUID,mail|5001
+ad-two-bases read-user OU=Office,DC=test,DC=aldap|2|(&(objectClass=*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(sAMAccountName=alice.adams))|sAMAccountName,objectGUID,mail|5001
+ad-two-bases search-memberof OU=Branch,DC=test,DC=aldap|2|(&(objectClass=*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,memberOf|5001
+ad-two-bases search-memberof OU=Office,DC=test,DC=aldap|2|(&(objectClass=*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,memberOf|5001
+ad-two-bases bind-virtual-dn CN=Alice Adams,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,sAMAccountName|2
+ad-two-bases bind-virtual-dn OU=Branch,DC=test,DC=aldap|2|(&(sAMAccountName=alice.adams)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,sAMAccountName|2
+ad-two-bases bind-virtual-dn OU=Office,DC=test,DC=aldap|2|(&(sAMAccountName=alice.adams)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,sAMAccountName|2
+ad-two-bases bind-upn OU=Branch,DC=test,DC=aldap|2|(&(userPrincipalName=bob.brown@test.aldap)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,sAMAccountName|2
+ad-two-bases bind-upn OU=Branch,DC=test,DC=aldap|2|(|(sAMAccountName=bob.brown@test.aldap)(userPrincipalName=bob.brown@test.aldap))|sAMAccountName|2
+ad-two-bases bind-upn OU=Office,DC=test,DC=aldap|2|(&(userPrincipalName=bob.brown@test.aldap)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,sAMAccountName|2
+ad-two-bases bind-upn OU=Office,DC=test,DC=aldap|2|(|(sAMAccountName=bob.brown@test.aldap)(userPrincipalName=bob.brown@test.aldap))|sAMAccountName|2
+ad-two-bases replica CN=Carol Clark,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-two-bases replica OU=Branch,DC=test,DC=aldap|2|(&(memberOf=CN=Staff,CN=Users,DC=test,DC=aldap)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-two-bases replica OU=Branch,DC=test,DC=aldap|2|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,displayName,givenName,sn,mail,objectClass,memberOf|0
+ad-two-bases replica OU=Branch,DC=test,DC=aldap|2|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-two-bases replica OU=Branch,DC=test,DC=aldap|2|(&(sn=*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-two-bases replica OU=Branch,DC=test,DC=aldap|2|(&(userPrincipalName=alice.adams@test.aldap)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-two-bases replica OU=Branch,DC=test,DC=aldap|2|(&(|(sAMAccountName=bob.brown)(uid=bob.brown))(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-two-bases replica OU=Office,DC=test,DC=aldap|2|(&(memberOf=CN=Staff,CN=Users,DC=test,DC=aldap)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-two-bases replica OU=Office,DC=test,DC=aldap|2|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,displayName,givenName,sn,mail,objectClass,memberOf|0
+ad-two-bases replica OU=Office,DC=test,DC=aldap|2|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-two-bases replica OU=Office,DC=test,DC=aldap|2|(&(userPrincipalName=alice.adams@test.aldap)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-two-bases replica OU=Office,DC=test,DC=aldap|2|(&(|(sAMAccountName=bob.brown)(uid=bob.brown))(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-two-bases test-endpoint upstream_filter (&(displayName=A*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))
+ad-two-bases test-endpoint OU=Branch,DC=test,DC=aldap|2|(&(displayName=A*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,displayName,givenName,sn,mail,objectClass,memberOf|5001
+ad-two-bases test-endpoint OU=Office,DC=test,DC=aldap|2|(&(displayName=A*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,displayName,givenName,sn,mail,objectClass,memberOf|5001
+ad-exclude-nested search-sub-all CN=Carol Clark,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-exclude-nested search-sub-all DC=test,DC=aldap|2|(&(memberOf:1.2.840.113556.1.4.1941:=CN=Staff,CN=Users,DC=test,DC=aldap)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-exclude-nested search-sub-all DC=test,DC=aldap|2|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-exclude-nested search-sub-all DC=test,DC=aldap|2|(&(objectClass=*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,userPrincipalName,displayName,givenName,sn,mail,objectClass,memberOf|5001
+ad-exclude-nested search-sub-all DC=test,DC=aldap|2|(&(userPrincipalName=alice.adams@test.aldap)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-exclude-nested search-sub-all DC=test,DC=aldap|2|(&(|(sAMAccountName=bob.brown)(uid=bob.brown))(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-exclude-nested search-sub-all OU=Branch,DC=test,DC=aldap|2|(&(sn=*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-exclude-nested search-sub-all OU=Office,DC=test,DC=aldap|2|(&(memberOf:1.2.840.113556.1.4.1941:=CN=Staff,CN=Users,DC=test,DC=aldap)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-exclude-nested search-sub-all OU=Office,DC=test,DC=aldap|2|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-exclude-nested search-sub-all OU=Office,DC=test,DC=aldap|2|(&(objectClass=*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,userPrincipalName,displayName,givenName,sn,mail,objectClass,memberOf|5001
+ad-exclude-nested search-sub-all OU=Office,DC=test,DC=aldap|2|(&(userPrincipalName=alice.adams@test.aldap)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-exclude-nested search-sub-all OU=Office,DC=test,DC=aldap|2|(&(|(sAMAccountName=bob.brown)(uid=bob.brown))(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-exclude-nested search-one-attrs DC=test,DC=aldap|2|(&(sn=A*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,mail,displayName|5001
+ad-exclude-nested search-one-attrs OU=Office,DC=test,DC=aldap|2|(&(sn=A*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,mail,displayName|5001
+ad-exclude-nested search-vb-sub DC=test,DC=aldap|2|(&(|(sAMAccountName=alice.adams)(mail=b*))(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID|5001
+ad-exclude-nested search-vb-sub OU=Office,DC=test,DC=aldap|2|(&(|(sAMAccountName=alice.adams)(mail=b*))(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID|5001
+ad-exclude-nested read-user DC=test,DC=aldap|2|(&(objectClass=*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales))(sAMAccountName=alice.adams))|sAMAccountName,objectGUID,mail|5001
+ad-exclude-nested read-user OU=Office,DC=test,DC=aldap|2|(&(objectClass=*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales))(sAMAccountName=alice.adams))|sAMAccountName,objectGUID,mail|5001
+ad-exclude-nested search-memberof DC=test,DC=aldap|2|(&(objectClass=*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,memberOf|5001
+ad-exclude-nested search-memberof OU=Office,DC=test,DC=aldap|2|(&(objectClass=*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,memberOf|5001
+ad-exclude-nested bind-virtual-dn DC=test,DC=aldap|2|(&(sAMAccountName=alice.adams)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,sAMAccountName|2
+ad-exclude-nested bind-virtual-dn OU=Office,DC=test,DC=aldap|2|(&(sAMAccountName=alice.adams)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,sAMAccountName|2
+ad-exclude-nested bind-upn DC=test,DC=aldap|2|(&(userPrincipalName=bob.brown@test.aldap)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,sAMAccountName|2
+ad-exclude-nested bind-upn DC=test,DC=aldap|2|(|(sAMAccountName=bob.brown@test.aldap)(userPrincipalName=bob.brown@test.aldap))|sAMAccountName|2
+ad-exclude-nested bind-upn OU=Office,DC=test,DC=aldap|2|(&(userPrincipalName=bob.brown@test.aldap)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,sAMAccountName|2
+ad-exclude-nested bind-upn OU=Office,DC=test,DC=aldap|2|(|(sAMAccountName=bob.brown@test.aldap)(userPrincipalName=bob.brown@test.aldap))|sAMAccountName|2
+ad-exclude-nested replica CN=Carol Clark,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-exclude-nested replica DC=test,DC=aldap|2|(&(memberOf:1.2.840.113556.1.4.1941:=CN=Staff,CN=Users,DC=test,DC=aldap)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-exclude-nested replica DC=test,DC=aldap|2|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,userPrincipalName,displayName,givenName,sn,mail,objectClass,memberOf|0
+ad-exclude-nested replica DC=test,DC=aldap|2|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-exclude-nested replica DC=test,DC=aldap|2|(&(userPrincipalName=alice.adams@test.aldap)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-exclude-nested replica DC=test,DC=aldap|2|(&(|(sAMAccountName=bob.brown)(uid=bob.brown))(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-exclude-nested replica OU=Branch,DC=test,DC=aldap|2|(&(sn=*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-exclude-nested replica OU=Office,DC=test,DC=aldap|2|(&(memberOf:1.2.840.113556.1.4.1941:=CN=Staff,CN=Users,DC=test,DC=aldap)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-exclude-nested replica OU=Office,DC=test,DC=aldap|2|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,userPrincipalName,displayName,givenName,sn,mail,objectClass,memberOf|0
+ad-exclude-nested replica OU=Office,DC=test,DC=aldap|2|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-exclude-nested replica OU=Office,DC=test,DC=aldap|2|(&(userPrincipalName=alice.adams@test.aldap)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-exclude-nested replica OU=Office,DC=test,DC=aldap|2|(&(|(sAMAccountName=bob.brown)(uid=bob.brown))(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+ad-exclude-nested test-endpoint upstream_filter (&(displayName=A*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))
+ad-exclude-nested test-endpoint DC=test,DC=aldap|2|(&(displayName=A*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,userPrincipalName,displayName,givenName,sn,mail,objectClass,memberOf|5001
+ad-exclude-nested test-endpoint OU=Office,DC=test,DC=aldap|2|(&(displayName=A*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(department=Sales)))|sAMAccountName,objectGUID,userPrincipalName,displayName,givenName,sn,mail,objectClass,memberOf|5001
+generic search-sub-all CN=Alice Adams,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic search-sub-all CN=Alice Adams,OU=Office,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic search-sub-all CN=Bob Brown,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic search-sub-all CN=Bob Brown,OU=Office,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic search-sub-all CN=Carol Clark,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic search-sub-all CN=Carol Clark,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic search-sub-all CN=Carol Clark,OU=Office,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic search-sub-all CN=Dan Davis,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic search-sub-all CN=Dan Davis,OU=Office,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic search-sub-all CN=Directors,CN=Users,DC=test,DC=aldap|0|(&)|member,uniqueMember,objectClass|0
+generic search-sub-all CN=Directors,CN=Users,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic search-sub-all CN=Eve Evans,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic search-sub-all CN=Eve Evans,OU=Office,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic search-sub-all CN=Frank Foster,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic search-sub-all CN=Frank Foster,OU=Office,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic search-sub-all CN=Grace Green,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic search-sub-all CN=Grace Green,OU=Office,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic search-sub-all CN=Hank Hill,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic search-sub-all CN=Hank Hill,OU=Office,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic search-sub-all CN=Ivy Irwin,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic search-sub-all CN=Ivy Irwin,OU=Office,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic search-sub-all CN=Jack Jones,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic search-sub-all CN=Jack Jones,OU=Office,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic search-sub-all CN=Kate King,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic search-sub-all CN=Kate King,OU=Office,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic search-sub-all CN=Leo Lewis,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic search-sub-all CN=Leo Lewis,OU=Office,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic search-sub-all CN=Managers,CN=Users,DC=test,DC=aldap|0|(&)|member,uniqueMember,objectClass|0
+generic search-sub-all CN=Managers,CN=Users,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic search-sub-all CN=Mia Moore,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic search-sub-all CN=Mia Moore,OU=Office,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic search-sub-all CN=Nick Nelson,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic search-sub-all CN=Nick Nelson,OU=Office,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic search-sub-all CN=Olga Owens,OU=Branch,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic search-sub-all CN=Olga Owens,OU=Branch,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic search-sub-all CN=Paul Price,OU=Branch,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic search-sub-all CN=Paul Price,OU=Branch,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic search-sub-all CN=Quinn Quest,OU=Branch,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic search-sub-all CN=Quinn Quest,OU=Branch,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic search-sub-all CN=Rita Reed,OU=Branch,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic search-sub-all CN=Rita Reed,OU=Branch,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic search-sub-all CN=Sam Stone,OU=Branch,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic search-sub-all CN=Sam Stone,OU=Branch,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic search-sub-all CN=Staff,CN=Users,DC=test,DC=aldap|0|(&)|member,uniqueMember,objectClass|0
+generic search-sub-all OU=Branch,DC=test,DC=aldap|2|(&(mail=alice.adams@test.aldap)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic search-sub-all OU=Branch,DC=test,DC=aldap|2|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic search-sub-all OU=Branch,DC=test,DC=aldap|2|(&(objectClass=*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,userPrincipalName,displayName,givenName,sn,mail,objectGUID,objectClass,memberOf|5001
+generic search-sub-all OU=Branch,DC=test,DC=aldap|2|(&(sn=*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic search-sub-all OU=Branch,DC=test,DC=aldap|2|(&(|(sAMAccountName=bob.brown)(uid=bob.brown))(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic search-sub-all OU=Office,DC=test,DC=aldap|2|(&(mail=alice.adams@test.aldap)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic search-sub-all OU=Office,DC=test,DC=aldap|2|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic search-sub-all OU=Office,DC=test,DC=aldap|2|(&(objectClass=*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,userPrincipalName,displayName,givenName,sn,mail,objectGUID,objectClass,memberOf|5001
+generic search-sub-all OU=Office,DC=test,DC=aldap|2|(&(|(sAMAccountName=bob.brown)(uid=bob.brown))(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic search-one-attrs OU=Branch,DC=test,DC=aldap|2|(&(sn=A*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,mail,displayName|5001
+generic search-one-attrs OU=Office,DC=test,DC=aldap|2|(&(sn=A*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,mail,displayName|5001
+generic search-vb-sub OU=Branch,DC=test,DC=aldap|2|(&(|(sAMAccountName=alice.adams)(mail=b*))(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName|5001
+generic search-vb-sub OU=Office,DC=test,DC=aldap|2|(&(|(sAMAccountName=alice.adams)(mail=b*))(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName|5001
+generic read-user OU=Branch,DC=test,DC=aldap|2|(&(objectClass=*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(sAMAccountName=alice.adams))|sAMAccountName,mail|5001
+generic read-user OU=Office,DC=test,DC=aldap|2|(&(objectClass=*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(sAMAccountName=alice.adams))|sAMAccountName,mail|5001
+generic search-memberof OU=Branch,DC=test,DC=aldap|2|(&(objectClass=*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,memberOf|5001
+generic search-memberof OU=Office,DC=test,DC=aldap|2|(&(objectClass=*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,memberOf|5001
+generic bind-virtual-dn CN=Alice Adams,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,uid|2
+generic bind-virtual-dn OU=Branch,DC=test,DC=aldap|2|(&(sAMAccountName=alice.adams)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,uid|2
+generic bind-virtual-dn OU=Office,DC=test,DC=aldap|2|(&(sAMAccountName=alice.adams)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,uid|2
+generic bind-upn OU=Branch,DC=test,DC=aldap|2|(&(userPrincipalName=bob.brown@test.aldap)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,uid|2
+generic bind-upn OU=Branch,DC=test,DC=aldap|2|(|(uid=bob.brown@test.aldap)(mail=bob.brown@test.aldap))|uid|2
+generic bind-upn OU=Office,DC=test,DC=aldap|2|(&(userPrincipalName=bob.brown@test.aldap)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,uid|2
+generic bind-upn OU=Office,DC=test,DC=aldap|2|(|(uid=bob.brown@test.aldap)(mail=bob.brown@test.aldap))|uid|2
+generic replica CN=Alice Adams,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic replica CN=Alice Adams,OU=Office,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic replica CN=Bob Brown,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic replica CN=Bob Brown,OU=Office,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic replica CN=Carol Clark,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic replica CN=Carol Clark,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic replica CN=Carol Clark,OU=Office,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic replica CN=Dan Davis,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic replica CN=Dan Davis,OU=Office,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic replica CN=Directors,CN=Users,DC=test,DC=aldap|0|(&)|member,uniqueMember,objectClass|0
+generic replica CN=Directors,CN=Users,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic replica CN=Eve Evans,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic replica CN=Eve Evans,OU=Office,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic replica CN=Frank Foster,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic replica CN=Frank Foster,OU=Office,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic replica CN=Grace Green,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic replica CN=Grace Green,OU=Office,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic replica CN=Hank Hill,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic replica CN=Hank Hill,OU=Office,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic replica CN=Ivy Irwin,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic replica CN=Ivy Irwin,OU=Office,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic replica CN=Jack Jones,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic replica CN=Jack Jones,OU=Office,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic replica CN=Kate King,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic replica CN=Kate King,OU=Office,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic replica CN=Leo Lewis,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic replica CN=Leo Lewis,OU=Office,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic replica CN=Managers,CN=Users,DC=test,DC=aldap|0|(&)|member,uniqueMember,objectClass|0
+generic replica CN=Managers,CN=Users,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic replica CN=Mia Moore,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic replica CN=Mia Moore,OU=Office,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic replica CN=Nick Nelson,OU=Office,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic replica CN=Nick Nelson,OU=Office,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic replica CN=Olga Owens,OU=Branch,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic replica CN=Olga Owens,OU=Branch,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic replica CN=Paul Price,OU=Branch,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic replica CN=Paul Price,OU=Branch,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic replica CN=Quinn Quest,OU=Branch,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic replica CN=Quinn Quest,OU=Branch,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic replica CN=Rita Reed,OU=Branch,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic replica CN=Rita Reed,OU=Branch,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic replica CN=Sam Stone,OU=Branch,DC=test,DC=aldap|0|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic replica CN=Sam Stone,OU=Branch,DC=test,DC=aldap|0|(&)|objectClass,member|0
+generic replica CN=Staff,CN=Users,DC=test,DC=aldap|0|(&)|member,uniqueMember,objectClass|0
+generic replica OU=Branch,DC=test,DC=aldap|2|(&(mail=alice.adams@test.aldap)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic replica OU=Branch,DC=test,DC=aldap|2|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic replica OU=Branch,DC=test,DC=aldap|2|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,userPrincipalName,displayName,givenName,sn,mail,objectGUID,objectClass,memberOf|0
+generic replica OU=Branch,DC=test,DC=aldap|2|(&(sn=*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic replica OU=Branch,DC=test,DC=aldap|2|(&(|(sAMAccountName=bob.brown)(uid=bob.brown))(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic replica OU=Office,DC=test,DC=aldap|2|(&(mail=alice.adams@test.aldap)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic replica OU=Office,DC=test,DC=aldap|2|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic replica OU=Office,DC=test,DC=aldap|2|(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,userPrincipalName,displayName,givenName,sn,mail,objectGUID,objectClass,memberOf|0
+generic replica OU=Office,DC=test,DC=aldap|2|(&(|(sAMAccountName=bob.brown)(uid=bob.brown))(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,objectGUID,userPrincipalName,sAMAccountName,mail,uid|0
+generic test-endpoint upstream_filter (&(displayName=A*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))
+generic test-endpoint OU=Branch,DC=test,DC=aldap|2|(&(displayName=A*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,userPrincipalName,displayName,givenName,sn,mail,objectGUID,objectClass,memberOf|5001
+generic test-endpoint OU=Office,DC=test,DC=aldap|2|(&(displayName=A*)(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))|sAMAccountName,userPrincipalName,displayName,givenName,sn,mail,objectGUID,objectClass,memberOf|5001
