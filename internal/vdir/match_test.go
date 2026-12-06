@@ -53,3 +53,37 @@ func TestEntryMatches(t *testing.T) {
 		t.Error("set adds")
 	}
 }
+
+// TestEntryEvaluate: an extensible match with a rule the matcher does not
+// implement is Undefined (RFC 4511), so NOT of it does not match either
+// (audit Stage 16, F4: an in-chain exclude_filter in mock mode).
+func TestEntryEvaluate(t *testing.T) {
+	e := &entry{dn: "cn=x"}
+	e.add("sn", "Adams")
+	e.add("userAccountControl", "514")
+	e.add("memberOf", "CN=Blocked,CN=Users,DC=test,DC=aldap")
+	const chain = "(memberOf:1.2.840.113556.1.4.1941:=CN=Blocked,CN=Users,DC=test,DC=aldap)"
+	for _, tc := range []struct {
+		filter string
+		want   tri
+	}{
+		{"(sn=Adams)", triTrue}, {"(sn=x)", triFalse}, {"(!(sn=x))", triTrue},
+		{chain, triUndefined}, {"(!" + chain + ")", triUndefined},
+		{"(&(sn=Adams)(!" + chain + "))", triUndefined}, {"(&(sn=x)(!" + chain + "))", triFalse},
+		{"(|(sn=Adams)" + chain + ")", triTrue}, {"(|(sn=x)" + chain + ")", triUndefined},
+		{"(!(!" + chain + "))", triUndefined},
+		{"(userAccountControl:1.2.840.113556.1.4.803:=2)", triTrue}, {"(!(userAccountControl:1.2.840.113556.1.4.803:=2))", triFalse},
+		{"(sn:=adams)", triTrue}, {"(&)", triTrue}, {"(|)", triFalse}, {"(!(|))", triTrue},
+	} {
+		f, err := ldapfilter.Parse(tc.filter)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.filter, err)
+		}
+		if got := e.evaluate(f); got != tc.want {
+			t.Errorf("evaluate(%s) = %d, want %d", tc.filter, got, tc.want)
+		}
+	}
+	if e.evaluate(nil) != triTrue {
+		t.Error("nil filter")
+	}
+}

@@ -719,6 +719,9 @@ func (v Validator) validateProfileBind(path string, p *Profile, rep *Report) {
 	if p.UserBind.Allow && !p.UserBind.RequireMembership && (p.ExcludeFilter != "" || (p.Filter != "" && p.Filter != DefaultADFilter) || hasSourceFilter(p)) {
 		rep.warnf(path+".user_bind.require_membership", "accounts outside the profile (filter, exclude_filter, sources) can still authenticate through it; set require_membership = true to refuse them")
 	}
+	if p.UserBind.DefaultDomain != "" {
+		rep.warnf(path+".user_bind.default_domain", "has no effect: DOMAIN\\user and bare names are looked up by sAMAccountName and bound with the DN of that account; remove it")
+	}
 }
 
 func hasSourceFilter(p *Profile) bool {
@@ -766,6 +769,40 @@ func (v Validator) validateProfileSources(path string, p *Profile, c *Config, re
 		}
 	}
 	checkShadowBases(path, p, filtered, rep)
+	if len(filtered) > 0 {
+		checkHexSubtrees(path, p, rep)
+	}
+}
+
+// checkHexSubtrees refuses "#hex" values in the subtrees of a profile with
+// a filtered source (bases, sources, shadow.bases, members.bases): such a
+// value is kept as its BER encoding, so ALDAP could not tell that the
+// directory reads it as a subtree of the filtered source.
+func checkHexSubtrees(path string, p *Profile, rep *Report) {
+	check := func(key, b string) {
+		if dn, err := ldapfilter.ParseDN(b); err == nil && dn.HasHex() {
+			rep.errorf(key, "%q has a #hex value; write it as a string: a profile with a filtered source compares its subtrees by value", b)
+		}
+	}
+	for i, b := range p.Bases {
+		check(fmt.Sprintf("%s.bases[%d]", path, i), b)
+	}
+	for i, src := range p.Sources {
+		check(fmt.Sprintf("%s.sources[%d].base", path, i), src.Base)
+	}
+	for i, b := range p.Shadow.Bases {
+		check(fmt.Sprintf("%s.shadow.bases[%d]", path, i), b)
+	}
+	names := make([]string, 0, len(p.Groups))
+	for g := range p.Groups {
+		names = append(names, g)
+	}
+	sort.Strings(names)
+	for _, g := range names {
+		for i, b := range p.Groups[g].Members.Bases {
+			check(fmt.Sprintf("%s.groups.%s.members.bases[%d]", path, g, i), b)
+		}
+	}
 }
 
 // upstreamBaseDN returns the parsed base_dn of the profile's upstream (nil

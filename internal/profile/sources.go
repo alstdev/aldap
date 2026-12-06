@@ -26,7 +26,7 @@ type Source struct {
 
 // compileSources parses bases and sources. A DN or filter that does not
 // parse fails the profile: a source must never run without its filter.
-func (r *Rules) compileSources(name string, p *config.Profile) error {
+func (r *Rules) compileSources(name string, p *config.Profile, u *config.Upstream) error {
 	for i, b := range p.Bases {
 		dn, err := ldapfilter.ParseDN(b)
 		if err != nil {
@@ -63,7 +63,24 @@ func (r *Rules) compileSources(name string, p *config.Profile) error {
 			}
 		}
 	}
-	return nil
+	if r.hasFilteredSource() {
+		for _, s := range r.sources {
+			if s.DN.HasHex() {
+				return fmt.Errorf("profile %s: %q has a #hex value beside a filtered source", name, s.Base)
+			}
+		}
+	}
+	return r.compileAccountBases(name, u)
+}
+
+// hasFilteredSource reports whether a source of the profile has a filter.
+func (r *Rules) hasFilteredSource() bool {
+	for _, s := range r.sources {
+		if s.Filter != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // Sources returns the sources of the selection (bases first). The slice

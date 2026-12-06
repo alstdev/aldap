@@ -49,6 +49,10 @@ filter = "(memberOf:1.2.840.113556.1.4.1941:=CN=Helpdesk,CN=Users,DC=example,DC=
 [[profile.app.sources]]
 base = "OU=Office,DC=example,DC=org"
 `},
+		{"hex value without a filtered source", `bases = ["OU=#04064f6666696365,DC=example,DC=org"]`, `
+[[profile.app.sources]]
+base = "CN=Users,DC=example,DC=org"
+`},
 		{"shadow bases beside a filtered source", `bases = ["OU=Office,DC=example,DC=org"]`, `
 [profile.app.shadow]
 bases = ["OU=Office,DC=example,DC=org", "OU=Branch,DC=example,DC=org"]
@@ -147,6 +151,54 @@ base = "OU=Office,DC=other,DC=org"
 base = "dc=aldap"
 `, "profile.app.virtual_base", "sources[0].base"},
 		{"no bases nor sources", "", "", "profile.app.bases", "at least one base or source"},
+		// The same subtrees spelled with the OIDs or long names of the
+		// types, or another case or width: the directory reads them as one.
+		{"base over a filtered source, OID types", `bases = ["0.9.2342.19200300.100.1.25=example,0.9.2342.19200300.100.1.25=org"]`, `
+[[profile.app.sources]]
+base = "CN=Users,DC=example,DC=org"
+filter = "(sn=a)"
+`, "profile.app.sources[0].base", "overlaps"},
+		{"filtered source spelled with long names", `bases = ["CN=Users,DC=example,DC=org"]`, `
+[[profile.app.sources]]
+base = "commonName=Users,domainComponent=example,DC=org"
+filter = "(sn=a)"
+`, "profile.app.sources[0].base", "names the same subtree"},
+		{"filtered source spelled fullwidth", `bases = ["OU=Office,CN=Users,DC=example,DC=org"]`, `
+[[profile.app.sources]]
+base = "CN=\uff35SERS,DC=example,DC=org"
+filter = "(sn=a)"
+`, "profile.app.sources[0].base", "overlaps"},
+		{"shadow base with OID types", `bases = ["OU=Office,DC=example,DC=org"]`, `
+[profile.app.shadow]
+bases = ["2.5.4.3=Users,DC=example,DC=org"]
+[[profile.app.sources]]
+base = "CN=Users,DC=example,DC=org"
+filter = "(sn=a)"
+`, "profile.app.shadow.bases[0]", "overlaps"},
+		{"hex value in a base", `bases = ["OU=#04064f6666696365,DC=example,DC=org"]`, `
+[[profile.app.sources]]
+base = "CN=Users,DC=example,DC=org"
+filter = "(sn=a)"
+`, "profile.app.bases[0]", "#hex"},
+		{"hex value in a filtered source", "", `
+[[profile.app.sources]]
+base = "CN=#04055573657273,DC=example,DC=org"
+filter = "(sn=a)"
+`, "profile.app.sources[0].base", "#hex"},
+		{"hex value in a shadow base", `bases = ["OU=Office,DC=example,DC=org"]`, `
+[profile.app.shadow]
+bases = ["OU=#0406427261636e68,DC=example,DC=org"]
+[[profile.app.sources]]
+base = "CN=Users,DC=example,DC=org"
+filter = "(sn=a)"
+`, "profile.app.shadow.bases[0]", "#hex"},
+		{"hex value in a group base", `bases = ["OU=Office,DC=example,DC=org"]`, `
+[profile.app.groups.wide.members]
+bases = ["DC=#04076578616d706c65,DC=org"]
+[[profile.app.sources]]
+base = "CN=Users,DC=example,DC=org"
+filter = "(sn=a)"
+`, "profile.app.groups.wide.members.bases[0]", "#hex"},
 		{"shadow base over a filtered source", `bases = ["OU=Office,DC=example,DC=org"]`, `
 [profile.app.shadow]
 bases = ["DC=example,DC=org"]
@@ -259,5 +311,23 @@ filter = "(sn=a)"
 		if validate(cfg).OK() {
 			t.Errorf("%s: accepted", env)
 		}
+	}
+}
+
+// TestValidate_DefaultDomainNoEffect: default_domain is accepted (existing
+// configurations load) and reported as having no effect (audit F2).
+func TestValidate_DefaultDomainNoEffect(t *testing.T) {
+	t.Parallel()
+	cfg := mustLoad(t, sourcesConfig(`bases = ["OU=Office,DC=example,DC=org"]`, `
+[profile.app.user_bind]
+default_domain = "example.org"
+`))
+	rep := validate(cfg)
+	if !rep.OK() || !hasIssue(rep.Warnings, "profile.app.user_bind.default_domain", "no effect") {
+		t.Errorf("errors %v warnings %v", rep.Errors, rep.Warnings)
+	}
+	cfg = mustLoad(t, sourcesConfig(`bases = ["OU=Office,DC=example,DC=org"]`, ""))
+	if hasIssue(validate(cfg).Warnings, "profile.app.user_bind.default_domain", "") {
+		t.Error("warning without default_domain")
 	}
 }

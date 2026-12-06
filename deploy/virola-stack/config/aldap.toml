@@ -38,9 +38,6 @@ rdn_attr     = "sAMAccountName"
 dn            = "cn=virola,ou=services,dc=aldap"
 password_file = "/run/secrets/virola_bind"
 
-[profile.virola.user_bind]
-default_domain = "corp.example"                           # EDIT: UPN suffix
-
 [profile.virola.attrs]
 allow = ["userPrincipalName", "sAMAccountName", "displayName", "mail", "memberOf", "objectClass", "objectGUID"]
 

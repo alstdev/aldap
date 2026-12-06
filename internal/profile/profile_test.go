@@ -224,28 +224,52 @@ func TestNormalizeBindName(t *testing.T) {
 		want BindName
 	}{
 		{"alice.adams@test.aldap", BindName{Form: FormUPN, Upstream: "alice.adams@test.aldap", Account: "alice.adams@test.aldap"}},
-		{`TEST\alice.adams`, BindName{Form: FormDomain, Upstream: "alice.adams@test.aldap", Account: "alice.adams"}},
-		{"alice.adams", BindName{Form: FormAccount, Upstream: "alice.adams@test.aldap", Account: "alice.adams"}},
-		{" alice.adams ", BindName{Form: FormAccount, Upstream: "alice.adams@test.aldap", Account: "alice.adams"}},
+		{`TEST\alice.adams`, BindName{Form: FormDomain, Account: "alice.adams"}},
+		{`OTHER\alice.adams`, BindName{Form: FormDomain, Account: "alice.adams"}},
+		{"alice.adams", BindName{Form: FormAccount, Account: "alice.adams"}},
+		{" alice.adams ", BindName{Form: FormAccount, Account: "alice.adams"}},
 		{"cn=alice.adams,ou=users,ou=virola,dc=aldap", BindName{Form: FormVirtualDN, RDN: "alice.adams", Account: "alice.adams"}},
 		{"CN=Alice Adams,OU=Office,DC=test,DC=aldap", BindName{Form: FormOtherDN, Account: "CN=Alice Adams,OU=Office,DC=test,DC=aldap"}},
 		{"cn=x,ou=groups,ou=virola,dc=aldap", BindName{Form: FormOtherDN, Account: "cn=x,ou=groups,ou=virola,dc=aldap"}},
-		{"a=b,c", BindName{Form: FormAccount, Upstream: "a=b,c@test.aldap", Account: "a=b,c"}},
+		{"a=b,c", BindName{Form: FormAccount, Account: "a=b,c"}},
 	}
 	for _, tc := range cases {
 		if got := r.NormalizeBindName(tc.in); got != tc.want {
 			t.Errorf("NormalizeBindName(%q) = %+v, want %+v", tc.in, got, tc.want)
 		}
 	}
-	// Without default_domain names pass through.
+	// default_domain no longer turns a name into a UPN (audit F2).
 	p := testProfile()
 	p.UserBind.DefaultDomain = ""
 	r2 := compile(t, p, "pw")
-	if got := r2.NormalizeBindName(`TEST\bob`); got.Upstream != `TEST\bob` || got.Account != "bob" {
-		t.Errorf("domain form without default domain = %+v", got)
+	for _, in := range []string{`TEST\alice.adams`, "alice.adams", "cn=alice.adams,ou=users,ou=virola,dc=aldap"} {
+		if a, b := r.NormalizeBindName(in), r2.NormalizeBindName(in); a != b {
+			t.Errorf("%q: %+v with default_domain, %+v without", in, a, b)
+		}
 	}
-	if got := r2.NormalizeBindName("bob"); got.Upstream != "bob" {
-		t.Errorf("bare without default domain = %+v", got)
+}
+
+// TestAccountBases: base_dn first, then the subtrees of the profile outside
+// it, bases and sources alike; without base_dn the subtrees alone.
+func TestAccountBases(t *testing.T) {
+	t.Parallel()
+	p := sourcesProfile()
+	p.Bases = append(p.Bases, "OU=Elsewhere,DC=other,DC=org")
+	for _, c := range []struct{ baseDN, want string }{
+		{"DC=test,DC=aldap", "DC=test,DC=aldap;OU=Elsewhere,DC=other,DC=org"},
+		{"", "OU=Office,DC=test,DC=aldap;OU=Elsewhere,DC=other,DC=org;OU=Branch,DC=test,DC=aldap;CN=Users,DC=test,DC=aldap"},
+		{"OU=Office,DC=test,DC=aldap", "OU=Office,DC=test,DC=aldap;OU=Elsewhere,DC=other,DC=org;OU=Branch,DC=test,DC=aldap;CN=Users,DC=test,DC=aldap"},
+	} {
+		r, err := Compile("virola", p, &config.Upstream{Kind: "ad", BaseDN: c.baseDN}, Options{ClientPassword: "pw", Argon2: fastArgon})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(r.AccountBases(), ";"); got != c.want {
+			t.Errorf("base_dn %q: AccountBases = %s, want %s", c.baseDN, got, c.want)
+		}
+	}
+	if _, err := Compile("virola", p, &config.Upstream{Kind: "ad", BaseDN: "not a dn"}, Options{ClientPassword: "pw", Argon2: fastArgon}); err == nil || !strings.Contains(err.Error(), "base_dn") {
+		t.Errorf("bad base_dn: %v", err)
 	}
 }
 

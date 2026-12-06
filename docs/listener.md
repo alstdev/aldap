@@ -123,8 +123,7 @@ the honeypot/mock modes are described in `docs/vdir.md` (Stage 5).
 | name without password | treated as anonymous (RFC 4513 §5.1.2) and refused |
 | `client_bind.dn` | argon2id verification (constant time); `bind_ok{bind_kind=client}` |
 | `user@realm` | sent as is |
-| `DOMAIN\user` | `user@<default_domain>` when set, else as is |
-| bare account | `account@<default_domain>` when set, else as is |
+| `DOMAIN\user`, bare account | resolved with the service account: `(sAMAccountName=<user>)` (`uid` on generic upstreams), without the profile filters, under the upstream `base_dn` and every profile subtree outside it; exactly one account required (none or several → `unknown_account` without an upstream bind), then bind with its DN. `DOMAIN` is not used: the name could otherwise reach another account (an explicit `userPrincipalName` wins over the one implied by `sAMAccountName`, MS-ADTS 5.1.1.1.1), and `user_bind.default_domain` has no effect |
 | `cn=<rdn>,ou=users,<virtual_base>` | resolved with the service account (`filter` AND `(rdn_attr=<rdn>)` over `bases`), exactly one match required, then bind with the real DN |
 | any other DN | refused without an upstream call (`unknown_account`) |
 

@@ -185,7 +185,7 @@ func (m *Mock) Search(_ context.Context, req upstream.SearchRequest) (*upstream.
 		default:
 			in = me.dn.IsUnder(base)
 		}
-		if !in || !me.e.matches(f) {
+		if !in || me.e.evaluate(f) != triTrue {
 			continue
 		}
 		if req.SizeLimit > 0 && len(res.Entries) >= req.SizeLimit {

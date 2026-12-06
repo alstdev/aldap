@@ -97,6 +97,75 @@ func (e *entry) equal(attr, value string) bool {
 	return false
 }
 
+// tri is the three-valued result of a filter (RFC 4511 §4.5.1.7).
+type tri int8
+
+const (
+	triFalse tri = iota
+	triTrue
+	triUndefined
+)
+
+// evaluate is matches with the three-valued logic of RFC 4511: an
+// extensible match with a matching rule the matcher does not implement is
+// Undefined, and NOT Undefined stays Undefined, so a term that would rule
+// an entry out through such a rule never lets it in. The mock upstream
+// answers with it: its filter carries the mandatory filter of the profile
+// (exclude_filter as a NOT).
+func (e *entry) evaluate(f *ldapfilter.Filter) tri {
+	if f == nil {
+		return triTrue
+	}
+	switch f.Kind {
+	case ldapfilter.And:
+		out := triTrue
+		for _, c := range f.Children {
+			r := e.evaluate(c)
+			if r == triFalse {
+				return triFalse
+			}
+			if r == triUndefined {
+				out = triUndefined
+			}
+		}
+		return out
+	case ldapfilter.Or:
+		out := triFalse
+		for _, c := range f.Children {
+			r := e.evaluate(c)
+			if r == triTrue {
+				return triTrue
+			}
+			if r == triUndefined {
+				out = triUndefined
+			}
+		}
+		return out
+	case ldapfilter.Not:
+		if len(f.Children) != 1 {
+			return triUndefined
+		}
+		r := e.evaluate(f.Children[0])
+		if r == triUndefined {
+			return triUndefined
+		}
+		if r == triTrue {
+			return triFalse
+		}
+		return triTrue
+	case ldapfilter.Extensible:
+		if f.MatchingRule != "" && f.MatchingRule != ruleBitAnd && f.MatchingRule != ruleBitOr {
+			return triUndefined
+		}
+	default:
+		// The other leaves are True or False.
+	}
+	if e.matches(f) {
+		return triTrue
+	}
+	return triFalse
+}
+
 func (e *entry) ordering(f *ldapfilter.Filter, ok func(int) bool) bool {
 	for _, v := range e.get(f.Attr) {
 		if ok(compareValues(v, f.Value)) {

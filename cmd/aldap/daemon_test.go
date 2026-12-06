@@ -102,7 +102,6 @@ rdn_attr = "sAMAccountName"
 dn = %q
 password_env = "ALDAP_TEST_CLIENT_PW"
 [profile.virola.user_bind]
-default_domain = "test.aldap"
 [profile.virola.attrs]
 allow = ["userPrincipalName", "sAMAccountName", "displayName", "mail", "objectClass", "objectGUID"]
 [profile.virola.attrs.map]
@@ -120,7 +119,6 @@ virtual_base = "ou=plain,dc=aldap"
 bases = ["OU=Office,DC=test,DC=aldap"]
 rdn_attr = "sAMAccountName"
 [profile.plain.user_bind]
-default_domain = "test.aldap"
 [profile.plain.attrs]
 allow = ["sAMAccountName", "mail", "objectClass"]
 %s

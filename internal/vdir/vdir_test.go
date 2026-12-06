@@ -3,6 +3,7 @@ package vdir
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sort"
 	"strings"
@@ -695,12 +696,15 @@ func TestBind_Policies(t *testing.T) {
 	}
 }
 
+// fakeAlice is the one account the fake upstream finds for "alice".
+var fakeAlice = []upstream.Entry{{DN: "CN=alice,DC=x", Attrs: map[string][]string{"samaccountname": {"alice"}}}}
+
 func TestBind_FakeErrors(t *testing.T) {
-	d, ev := fakeDirectory(t, &fakeUp{bindErr: errors.New("weird")}, nil)
+	d, ev := fakeDirectory(t, &fakeUp{bindErr: errors.New("weird"), entries: fakeAlice}, nil)
 	if res := d.Bind(context.Background(), &listener.Conn{}, "alice", []byte("x")); res.Code != ldap.LDAPResultInvalidCredentials || ev.last(events.BindFail).Reason != "upstream_error" {
 		t.Errorf("unknown error → %v", res)
 	}
-	d, ev = fakeDirectory(t, &fakeUp{bindErr: &upstream.BindError{Reason: upstream.ReasonUpstreamError}}, nil)
+	d, ev = fakeDirectory(t, &fakeUp{bindErr: &upstream.BindError{Reason: upstream.ReasonUpstreamError}, entries: fakeAlice}, nil)
 	if res := d.Bind(context.Background(), &listener.Conn{}, "alice", []byte("x")); res.Code != ldap.LDAPResultInvalidCredentials || ev.last(events.BindFail).Reason != "upstream_error" {
 		t.Errorf("BindError upstream_error → %v", res)
 	}
@@ -719,7 +723,112 @@ func TestBind_FakeErrors(t *testing.T) {
 	// Membership lookup failure after a successful bind.
 	one := &fakeUp{searchErr: errors.New("boom")}
 	d, ev = fakeDirectory(t, one, func(p *config.Profile) { p.UserBind.RequireMembership = true })
-	if res := d.Bind(context.Background(), &listener.Conn{}, "alice", []byte("x")); res.Code != ldap.LDAPResultInvalidCredentials || ev.last(events.BindFail).Reason != "upstream_error" {
-		t.Errorf("membership lookup error → %v", res)
+	if res := d.Bind(context.Background(), &listener.Conn{}, "alice@test.aldap", []byte("x")); res.Code != ldap.LDAPResultInvalidCredentials ||
+		ev.last(events.BindFail).Reason != "upstream_error" || len(one.binds) != 1 {
+		t.Errorf("membership lookup error → %v, binds %v", res, one.binds)
+	}
+}
+
+// TestBind_PinsAccount: DOMAIN\user and bare names bind the account whose
+// sAMAccountName is the name, with its DN; none or several are refused
+// before a password reaches the upstream (audit F2).
+func TestBind_PinsAccount(t *testing.T) {
+	ctx := context.Background()
+	for _, name := range []string{`TEST\alice`, `OTHER\alice`, "alice"} {
+		up := &fakeUp{entries: fakeAlice}
+		d, ev := fakeDirectory(t, up, nil)
+		if res := d.Bind(ctx, &listener.Conn{}, name, []byte("x")); res.Code != 0 || strings.Join(up.binds, ";") != "CN=alice,DC=x" {
+			t.Errorf("%s: %v, upstream binds %v", name, res, up.binds)
+		}
+		if ok := ev.last(events.BindOK); ok == nil || ok.Data["upstream_dn"] != "CN=alice,DC=x" {
+			t.Errorf("%s: bind_ok %+v", name, ok)
+		}
+	}
+	for label, entries := range map[string][]upstream.Entry{
+		"no account":       nil,
+		"several accounts": {fakeAlice[0], {DN: "CN=alice,OU=Other,DC=x", Attrs: map[string][]string{"samaccountname": {"alice"}}}},
+		"other account":    {{DN: "CN=bob,DC=x", Attrs: map[string][]string{"samaccountname": {"bob"}}}},
+		"no DN":            {{Attrs: map[string][]string{"samaccountname": {"alice"}}}},
+	} {
+		up := &fakeUp{entries: entries}
+		d, ev := fakeDirectory(t, up, nil)
+		if res := d.Bind(ctx, &listener.Conn{}, `TEST\alice`, []byte("x")); res.Code != ldap.LDAPResultInvalidCredentials ||
+			ev.last(events.BindFail).Reason != "unknown_account" || len(up.binds) != 0 {
+			t.Errorf("%s: %v, reason %s, upstream binds %v", label, res, ev.last(events.BindFail).Reason, up.binds)
+		}
+	}
+	// One account found under two account bases is one account.
+	dup := &fakeUp{entries: []upstream.Entry{fakeAlice[0], {DN: "cn=ALICE, dc=x", Attrs: map[string][]string{"samaccountname": {"Alice"}}}}}
+	d, _ := fakeDirectory(t, dup, nil)
+	if res := d.Bind(ctx, &listener.Conn{}, "alice", []byte("x")); res.Code != 0 || len(dup.binds) != 1 {
+		t.Errorf("same account twice: %v, binds %v", res, dup.binds)
+	}
+	// An empty account part is refused without a search.
+	none := &fakeUp{searchErr: errors.New("no search expected")}
+	d, ev := fakeDirectory(t, none, nil)
+	if res := d.Bind(ctx, &listener.Conn{}, `TEST\`, []byte("x")); res.Code != ldap.LDAPResultInvalidCredentials || ev.last(events.BindFail).Reason != "unknown_account" {
+		t.Errorf("empty account: %v reason %s", res, ev.last(events.BindFail).Reason)
+	}
+}
+
+// TestBind_UPNConfusion: an account that holds the UPN implied by another
+// account's sAMAccountName cannot bind as that account through DOMAIN\user
+// or the bare name, with or without require_membership (audit F2: the
+// directory prefers the explicit userPrincipalName, MS-ADTS 5.1.1.1.1).
+func TestBind_UPNConfusion(t *testing.T) {
+	for _, member := range []bool{true, false} {
+		for _, withSrc := range []bool{false, true} {
+			f := newFixture(t, func(p *config.Profile) {
+				p.UserBind.RequireMembership = member
+				if withSrc {
+					withSources(p)
+					p.UserBind.RequireMembership = member
+				}
+			}, testdir.WithEntries(sourcesEntries()...))
+			attacker := "CN=Administrator,CN=Users,DC=test,DC=aldap"
+			if withSrc {
+				attacker = outSideDN
+			}
+			f.dc.Dir.Lookup(attacker).Set("userPrincipalName", "alice.adams@test.aldap")
+			f.dc.Dir.Lookup("CN=Alice Adams,OU=Office,DC=test,DC=aldap").Set("userPrincipalName", "a.adams@test.aldap")
+			apw := "Administrator-pass"
+			if withSrc {
+				apw = "out.side-pass"
+			}
+			label := fmt.Sprintf("require_membership=%v sources=%v", member, withSrc)
+			for _, name := range []string{`TEST\alice.adams`, "alice.adams", `OTHER\alice.adams`} {
+				f.rebuild(t, func(*Options) {})
+				if res := f.d.Bind(context.Background(), &listener.Conn{}, name, []byte(apw)); res.Code == 0 {
+					t.Errorf("%s: %s bound with the password of %s", label, name, attacker)
+				}
+				f.rebuild(t, func(*Options) {})
+				res := f.d.Bind(context.Background(), &listener.Conn{}, name, []byte("alice.adams-pass"))
+				if res.Code != 0 || f.ev.last(events.BindOK).Data["upstream_dn"] != "CN=Alice Adams,OU=Office,DC=test,DC=aldap" {
+					t.Errorf("%s: %s with her own password: %v %+v", label, name, res, f.ev.last(events.BindOK))
+				}
+			}
+			// The UPN itself names the account that holds it.
+			f.rebuild(t, func(*Options) {})
+			res := f.d.Bind(context.Background(), &listener.Conn{}, "alice.adams@test.aldap", []byte(apw))
+			if member && res.Code == 0 {
+				t.Errorf("%s: the UPN holder outside the selection passed require_membership", label)
+			}
+			if !member && (res.Code != 0 || f.ev.last(events.BindOK).Data["upstream_dn"] != nil) {
+				t.Errorf("%s: UPN bind of its holder: %v %+v", label, res, f.ev.last(events.BindOK))
+			}
+		}
+	}
+}
+
+// TestBind_AccountOutsideSubtrees: without require_membership an account
+// under base_dn but outside the profile subtrees binds by its
+// sAMAccountName (base_dn is an account base); one outside base_dn does not.
+func TestBind_AccountOutsideSubtrees(t *testing.T) {
+	f := newFixture(t, nil)
+	if res := f.d.Bind(context.Background(), &listener.Conn{}, `TEST\administrator`, []byte("Administrator-pass")); res.Code != 0 {
+		t.Errorf("account under base_dn: %v %+v", res, f.ev.last(events.BindFail))
+	}
+	if got := f.ev.last(events.BindOK).Data["upstream_dn"]; got != "CN=Administrator,CN=Users,DC=test,DC=aldap" {
+		t.Errorf("upstream_dn = %v", got)
 	}
 }

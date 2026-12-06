@@ -184,16 +184,18 @@ func (d *Directory) groupMembers(ctx context.Context, g *profile.Group) (map[str
 // existed (f AND profile filter AND NOT exclude_filter, wherever the base
 // lies), so profiles without filtered sources send the same requests. A
 // user under a filtered source is selected only through that source's
-// filter: a base inside a filtered source is searched with it; a base that
-// contains filtered sources drops the entries under them (by DN; an entry
-// whose DN does not parse is dropped too) and searches each such source
-// with its filter.
+// filter: a base inside a filtered source is searched with it; any other
+// base drops the entries under every filtered source (by DN; an entry
+// whose DN does not parse is dropped too: a directory may read a subtree
+// in a spelling ALDAP does not take for it, and such a user is then
+// missing rather than unfiltered) and searches each filtered source that
+// lies under it with that source's filter.
 func (d *Directory) groupBaseMembers(ctx context.Context, base string, f *ldapfilter.Filter) ([]upstream.Entry, error) {
 	bdn, err := ldapfilter.ParseDN(base)
 	if err != nil {
 		return nil, fmt.Errorf("group base %q: %w", base, err)
 	}
-	var inner []int
+	var filtered, inner []int
 	for i, src := range d.rules.Sources() {
 		if src.Filter == nil {
 			continue
@@ -205,12 +207,13 @@ func (d *Directory) groupBaseMembers(ctx context.Context, base string, f *ldapfi
 			}
 			return d.searchAll(ctx, base, upstream.ScopeSub, ff)
 		}
+		filtered = append(filtered, i)
 		if src.DN.IsUnder(bdn) {
 			inner = append(inner, i)
 		}
 	}
 	es, err := d.searchAll(ctx, base, upstream.ScopeSub, d.rules.Outside(f))
-	if err != nil || len(inner) == 0 {
+	if err != nil || len(filtered) == 0 {
 		return es, err
 	}
 	srcs := d.rules.Sources()
@@ -221,7 +224,7 @@ func (d *Directory) groupBaseMembers(ctx context.Context, base string, f *ldapfi
 			continue
 		}
 		under := false
-		for _, i := range inner {
+		for _, i := range filtered {
 			if edn.IsUnder(srcs[i].DN) {
 				under = true
 				break

@@ -39,7 +39,7 @@
 
 ### Bind
 11. Client bind вірний/невірний; anonymous → відмова.
-12. User bind: UPN, `DOMAIN\user`, `sAMAccountName`+default_domain, віртуальний DN — усі 4 форми → успіх; невірний пароль → `invalidCredentials`, подія `reason=invalid_password`.
+12. User bind: UPN, `DOMAIN\user`, `sAMAccountName`, віртуальний DN — усі 4 форми → успіх (`DOMAIN\user`, `sAMAccountName` і віртуальний DN — bind за DN акаунта; чужий явний UPN не підміняє акаунт); невірний пароль → `invalidCredentials`, подія `reason=invalid_password`.
 13. Disabled/locked/must_change → клієнту `invalidCredentials`, у події справжній reason; `locked_in_ad` level=medium.
 14. `require_membership`: користувач не у фільтрі → відмова.
 15. Constant-time: 100 невдалих bind'ів (неіснуючий vs невірний пароль) — різниця медіан < 10% (тест із толерансом, позначений `-short` skip).

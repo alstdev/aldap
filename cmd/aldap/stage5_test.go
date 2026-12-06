@@ -49,7 +49,6 @@ honeytokens = ["h.petrenko@test.aldap"]
 dn = %q
 password_env = "ALDAP_TEST_CLIENT_PW"
 [profile.v.user_bind]
-default_domain = "test.aldap"
 require_membership = true
 [profile.v.attrs]
 allow = ["userPrincipalName", "sAMAccountName", "displayName", "givenName", "sn", "mail", "telephoneNumber", "objectClass", "objectGUID"]
@@ -87,7 +86,6 @@ rdn_attr = "sAMAccountName"
 [profile.mock.mock]
 file = %q
 [profile.mock.user_bind]
-default_domain = "mock.local"
 [profile.mock.attrs]
 allow = ["sAMAccountName", "mail", "cn"]
 [profile.mock.groups.everyone]

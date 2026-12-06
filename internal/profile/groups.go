@@ -80,6 +80,13 @@ func (r *Rules) compileGroups(name string, p *config.Profile) error {
 		if g.ObjectClass == "" {
 			g.ObjectClass = "groupOfNames"
 		}
+		if r.hasFilteredSource() {
+			for i, b := range g.Bases {
+				if dn, err := ldapfilter.ParseDN(b); err == nil && dn.HasHex() {
+					return fmt.Errorf("profile %s: groups.%s.members.bases[%d]: %q has a #hex value beside a filtered source", name, gname, i, b)
+				}
+			}
+		}
 		if gc.Members.Filter != "" {
 			f, err := ldapfilter.Parse(gc.Members.Filter)
 			if err != nil {

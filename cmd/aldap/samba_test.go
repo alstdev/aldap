@@ -196,8 +196,10 @@ honeytokens = [%[10]q]
 dn = %[11]q
 password_env = "ALDAP_TEST_CLIENT_PW"
 [profile.virola.user_bind]
-default_domain = "test.aldap"
 require_membership = true
+# No effect (audit F2); a UPN suffix other than the realm, so that a bind
+# made through it would reach the holder of that UPN (TestSamba_UPNConfusion).
+default_domain = "corp.example"
 [profile.virola.attrs]
 allow = ["userPrincipalName", "sAMAccountName", "displayName", "mail", "department", "memberOf", "objectClass", "objectGUID"]
 [profile.virola.attrs.map]
@@ -224,7 +226,6 @@ bases = ["OU=Office,DC=test,DC=aldap"]
 rdn_attr = "sAMAccountName"
 proxy_protocol = { enabled = true, trusted_cidrs = ["127.0.0.2/32"] }
 [profile.proxied.user_bind]
-default_domain = "test.aldap"
 [profile.proxied.attrs]
 allow = ["sAMAccountName", "mail", "objectClass"]
 
@@ -245,7 +246,6 @@ filter = "(memberOf:1.2.840.113556.1.4.1941:=CN=Helpdesk,CN=Users,DC=test,DC=ald
 dn = "cn=sourced,ou=services,dc=aldap"
 password_env = "ALDAP_TEST_CLIENT_PW"
 [profile.sourced.user_bind]
-default_domain = "test.aldap"
 require_membership = true
 [profile.sourced.attrs]
 allow = ["userPrincipalName", "sAMAccountName", "displayName", "mail", "memberOf", "objectClass"]
@@ -593,6 +593,60 @@ func TestSamba_UserBind(t *testing.T) {
 	r.wait(t, "heidi.hill refused", events.BindFail, func(e events.Record) bool {
 		return e.Account == "heidi.hill@test.aldap" && e.Reason == "disabled"
 	})
+}
+
+// TestSamba_UPNConfusion is audit F2 against Samba AD: svc-aldap, outside
+// the profile, is given the UPN kim.king@corp.example, in the suffix the
+// profile names as default_domain. (Samba refuses an explicit UPN equal to
+// the one another account's sAMAccountName implies, kim.king@test.aldap;
+// Active Directory accepts it and binds the explicit holder, MS-ADTS
+// 5.1.1.1.1, TestBind_UPNConfusion.) The directory binds that UPN as
+// svc-aldap, so ALDAP must not turn TEST\kim.king or kim.king into it:
+// both bind kim.king by DN, and only with kim.king's password.
+func TestSamba_UPNConfusion(t *testing.T) {
+	sb := sambaFromEnv(t)
+	const victim, attacker = "CN=Kim King,OU=Branch,DC=test,DC=aldap", "CN=svc-aldap,CN=Users,DC=test,DC=aldap"
+	admin := sb.dc(t, sb.servers[0])
+	setUPN := func(dn, upn string) error {
+		m := ldap.NewModifyRequest(dn, nil)
+		m.Replace("userPrincipalName", []string{upn})
+		return admin.Modify(m)
+	}
+	t.Cleanup(func() {
+		if err := setUPN(attacker, "svc-aldap@test.aldap"); err != nil {
+			t.Errorf("restore %s: %v", attacker, err)
+		}
+	})
+	if err := setUPN(attacker, "kim.king@corp.example"); err != nil {
+		t.Fatalf("give %s the UPN kim.king@corp.example: %v", attacker, err)
+	}
+	// The premise: the directory binds the UPN as its holder.
+	direct := sb.dc(t, sb.servers[0])
+	if err := direct.Bind("kim.king@corp.example", sb.svcPW); err != nil {
+		t.Fatalf("Samba does not bind kim.king@corp.example as its holder: %v", err)
+	}
+	r := startSamba(t, sb)
+	for _, name := range []string{`TEST\kim.king`, "kim.king"} {
+		c := r.dial(t, r.ldaps, "")
+		if err := c.Bind(name, sb.svcPW); !ldap.IsErrorWithCode(err, ldap.LDAPResultInvalidCredentials) {
+			t.Errorf("%s with the password of svc-aldap: %v", name, err)
+		}
+		if err := c.Bind(name, sb.userPW); err != nil {
+			t.Errorf("%s with its own password: %v", name, err)
+		}
+	}
+	ok := r.wait(t, "kim.king bound", events.BindOK, func(e events.Record) bool { return e.Account == "kim.king" })
+	if ok.Data["upstream_dn"] != victim {
+		t.Errorf("bind_ok %+v", ok)
+	}
+	if got := r.find(events.BindOK, func(e events.Record) bool { return e.Data["upstream_dn"] == attacker }); len(got) != 0 {
+		t.Errorf("a bind reached svc-aldap: %+v", got)
+	}
+	// The UPN names its holder, which is outside the profile.
+	c := r.dial(t, r.ldaps, "")
+	if err := c.Bind("kim.king@corp.example", sb.svcPW); !ldap.IsErrorWithCode(err, ldap.LDAPResultInvalidCredentials) {
+		t.Errorf("UPN of the holder outside the profile: %v", err)
+	}
 }
 
 // TestSamba_AccountLock: ALDAP locks bob.brown after 3 failures, before

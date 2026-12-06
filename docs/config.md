@@ -282,7 +282,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `profile.<name>.client_bind.password_hash` | secret |  | argon2id hash ($argon2id$...) of the service password; alternative to the password forms. Rendered as *** like a secret. |
 | `profile.<name>.user_bind` | table |  | User bind policy. |
 | `profile.<name>.user_bind.allow` | bool | `true` | Forward user binds to the upstream. |
-| `profile.<name>.user_bind.default_domain` | string |  | Domain appended to bare account names. |
+| `profile.<name>.user_bind.default_domain` | string |  | Deprecated, no effect: a domain-qualified or bare name is looked up by sAMAccountName (uid) and bound with the DN of that account. |
 | `profile.<name>.user_bind.require_membership` | bool | `false` | Only users matching filter or in a virtual group may bind. |
 | `profile.<name>.anonymous_bind` | bool | `false` | Allow anonymous bind. |
 | `profile.<name>.groups.<name>` | table |  | Virtual groups, one table per group name. |

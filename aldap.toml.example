@@ -179,7 +179,6 @@ password_file = "/run/secrets/virola_bind"
 
 [profile.virola.user_bind]
 allow              = true
-default_domain     = "corp.local"
 require_membership = true
 
 [profile.virola.attrs]

@@ -365,7 +365,9 @@ func (d *Directory) bindTarget(ctx context.Context, b *bindCtx, bn *profile.Bind
 			return "", refusal()
 		}
 		return e.DN, nil
-	case profile.FormUPN, profile.FormDomain, profile.FormAccount:
+	case profile.FormDomain, profile.FormAccount:
+		return d.pinAccount(ctx, b, bn)
+	case profile.FormUPN:
 		if !d.rekey(b, d.resolveIdentity(ctx, b, *bn)) {
 			return "", refusal()
 		}
@@ -375,6 +377,62 @@ func (d *Directory) bindTarget(ctx context.Context, b *bindCtx, bn *profile.Bind
 		b.reason = upstream.ReasonUnknownAccount
 		return "", refusal()
 	}
+}
+
+// pinAccount resolves a DOMAIN\user or bare bind name to the one account
+// whose identity attribute (sAMAccountName, uid) is the name, under
+// AccountBases and without the profile filters (require_membership checks
+// the selection after the bind), and binds with that account's DN.
+// Rewritten to user@domain, or sent as DOMAIN\user, the name could reach
+// another account than the one the session, the events and
+// require_membership are about: Active Directory prefers an explicit
+// userPrincipalName over the one sAMAccountName implies (MS-ADTS
+// 5.1.1.1.1), and DOMAIN may be a trusted domain. No account or several:
+// the bind is refused before a password reaches the upstream.
+func (d *Directory) pinAccount(ctx context.Context, b *bindCtx, bn *profile.BindName) (string, *listener.Result) {
+	id := d.identityAttr()
+	if bn.Account == "" {
+		b.reason = upstream.ReasonUnknownAccount
+		return "", refusal()
+	}
+	f := &ldapfilter.Filter{Kind: ldapfilter.Equality, Attr: id, Value: bn.Account}
+	seen := map[string]bool{}
+	var found []upstream.Entry
+	for _, base := range d.rules.AccountBases() {
+		r, err := d.up.Search(ctx, upstream.SearchRequest{Base: base, Scope: upstream.ScopeSub, Filter: f, Attrs: []string{id}, SizeLimit: 2})
+		if err != nil {
+			res := d.bindError(b, fmt.Errorf("account lookup: %w", err))
+			return "", &res
+		}
+		b.server = r.Server
+		for _, e := range r.Entries {
+			key := e.DN
+			if dn, err := ldapfilter.ParseDN(e.DN); err == nil && len(dn.RDNs) > 0 {
+				key = dn.Canonical()
+			}
+			if !seen[key] {
+				seen[key] = true
+				found = append(found, e)
+			}
+		}
+	}
+	if len(found) != 1 || !strings.EqualFold(found[0].First(id), bn.Account) {
+		if len(found) > 1 {
+			d.log.Warn("bind name matches several accounts", "conn_id", b.conn.ID(), "account", b.account)
+		}
+		b.reason = upstream.ReasonUnknownAccount
+		return "", refusal()
+	}
+	e := found[0]
+	if _, err := ldapfilter.ParseDN(e.DN); err != nil || e.DN == "" {
+		b.reason = upstream.ReasonUnknownAccount
+		return "", refusal()
+	}
+	if !d.rekey(b, &e) {
+		return "", refusal()
+	}
+	bn.Upstream = e.DN
+	return e.DN, nil
 }
 
 // bindError maps an upstream bind failure (SPEC §4.3).
@@ -437,18 +495,21 @@ func (d *Directory) lookupUser(ctx context.Context, b *bindCtx, f *ldapfilter.Fi
 	return nil, &res
 }
 
-// requireMembership checks that the authenticated user passes the profile
-// filter (user_bind.require_membership).
+// requireMembership checks that the authenticated user is in the profile
+// selection (user_bind.require_membership): the DN the bind was made with
+// when the name was resolved to one, else (a UPN) the account with that
+// userPrincipalName, which Active Directory prefers for the bind.
 func (d *Directory) requireMembership(ctx context.Context, b *bindCtx, bn profile.BindName, realDN string) *listener.Result {
 	var f *ldapfilter.Filter
 	base := ""
-	switch bn.Form {
-	case profile.FormVirtualDN:
+	switch {
+	case realDN != "":
 		f, base = ldapfilter.True(), realDN
-	case profile.FormUPN:
+	case bn.Form == profile.FormUPN:
 		f = &ldapfilter.Filter{Kind: ldapfilter.Equality, Attr: "userPrincipalName", Value: bn.Upstream}
-	case profile.FormDomain, profile.FormAccount, profile.FormOtherDN:
-		f = &ldapfilter.Filter{Kind: ldapfilter.Equality, Attr: "sAMAccountName", Value: bn.Account}
+	default:
+		b.reason = "not_member"
+		return refusal()
 	}
 	e, res := d.lookupUser(ctx, b, f, base)
 	if res != nil {

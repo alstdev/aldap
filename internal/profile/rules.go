@@ -79,6 +79,8 @@ type Rules struct {
 	groups      []*Group
 	groupByName map[string]*Group
 	honeytokens []*Honeytoken
+	// accountBases: see AccountBases.
+	accountBases []string
 }
 
 // Options tune Compile.
@@ -136,7 +138,7 @@ func Compile(name string, p *config.Profile, u *config.Upstream, o Options) (*Ru
 			return nil, fmt.Errorf("profile %s: exclude_filter: %w", name, err)
 		}
 	}
-	if err := r.compileSources(name, p); err != nil {
+	if err := r.compileSources(name, p, u); err != nil {
 		return nil, err
 	}
 	if err := r.compileAttrs(name, p.Attrs); err != nil {
@@ -155,6 +157,28 @@ func Compile(name string, p *config.Profile, u *config.Upstream, o Options) (*Ru
 		return nil, err
 	}
 	return r, nil
+}
+
+// compileAccountBases sets AccountBases: the upstream base_dn, then each
+// subtree of the profile outside it.
+func (r *Rules) compileAccountBases(name string, u *config.Upstream) error {
+	var root *ldapfilter.DN
+	if u != nil && strings.TrimSpace(u.BaseDN) != "" {
+		dn, err := ldapfilter.ParseDN(u.BaseDN)
+		if err != nil {
+			return fmt.Errorf("profile %s: upstream base_dn: %w", name, err)
+		}
+		if len(dn.RDNs) > 0 {
+			root = dn
+			r.accountBases = append(r.accountBases, u.BaseDN)
+		}
+	}
+	for _, s := range r.sources {
+		if root == nil || !s.DN.IsUnder(root) {
+			r.accountBases = append(r.accountBases, s.Base)
+		}
+	}
+	return nil
 }
 
 // compileTransforms parses attrs.computed, attrs.mask and objectclass.map.
@@ -506,8 +530,10 @@ const (
 // BindName is a normalized user bind name.
 type BindName struct {
 	Form BindForm
-	// Upstream is the name sent to the upstream (UPN or DOMAIN\user); empty
-	// for FormVirtualDN, which is resolved through a search first.
+	// Upstream is the name sent to the upstream: the UPN for FormUPN. It is
+	// empty for the forms resolved to an account's DN through a search
+	// first: FormVirtualDN (by rdn_attr), FormDomain and FormAccount (by
+	// sAMAccountName or uid).
 	Upstream string
 	// Account is the bare account part (for lookups and events).
 	Account string
@@ -515,10 +541,11 @@ type BindName struct {
 	RDN string
 }
 
-// NormalizeBindName classifies and rewrites a bind name (SPEC §4.3): UPN as
-// is, DOMAIN\user → user@default_domain when set, bare account →
-// account@default_domain when set, a DN under the virtual base → RDN
-// lookup, any other DN → FormOtherDN (refused by the caller).
+// NormalizeBindName classifies a bind name (SPEC §4.3): a UPN is sent as
+// is; DOMAIN\user and a bare account name the account whose
+// sAMAccountName (uid) is user, a DN under the virtual base the user with
+// that RDN: both are resolved to the account's DN first. Any other DN is
+// FormOtherDN (refused by the caller).
 func (r *Rules) NormalizeBindName(name string) BindName {
 	name = strings.TrimSpace(name)
 	if strings.ContainsAny(name, "=,") {
@@ -533,16 +560,12 @@ func (r *Rules) NormalizeBindName(name string) BindName {
 		return BindName{Form: FormUPN, Upstream: name, Account: name}
 	}
 	if i := strings.IndexByte(name, '\\'); i >= 0 {
-		acct := name[i+1:]
-		up := name
-		if r.UserBind.DefaultDomain != "" {
-			up = acct + "@" + r.UserBind.DefaultDomain
-		}
-		return BindName{Form: FormDomain, Upstream: up, Account: acct}
+		return BindName{Form: FormDomain, Account: name[i+1:]}
 	}
-	up := name
-	if r.UserBind.DefaultDomain != "" {
-		up = name + "@" + r.UserBind.DefaultDomain
-	}
-	return BindName{Form: FormAccount, Upstream: up, Account: name}
+	return BindName{Form: FormAccount, Account: name}
 }
+
+// AccountBases are the subtrees a DOMAIN\user or bare bind name is looked
+// up in: the upstream base_dn when set, and every subtree of the profile
+// outside it.
+func (r *Rules) AccountBases() []string { return r.accountBases }

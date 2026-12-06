@@ -130,6 +130,21 @@ func TestDN_EqualCanonical(t *testing.T) {
 		{"cn=Smith\\, John", "cn=Smith\\2c John", true},
 		{"cn=Smith\\, John", "cn=Smith John", false},
 		{"cn=x", "cn=\\ x\\ ", true},
+		// Aliases of the DN types (RFC 4519) name the same attribute.
+		{"CN=Users,DC=test,DC=aldap", "2.5.4.3=Users,DC=test,DC=aldap", true},
+		{"CN=Users,DC=test,DC=aldap", "commonName=Users,domainComponent=test,0.9.2342.19200300.100.1.25=aldap", true},
+		{"OU=Office,O=Org,L=Kyiv,ST=Kyiv,C=UA,STREET=Main,UID=u1",
+			"organizationalUnitName=Office,2.5.4.10=Org,localityName=Kyiv,2.5.4.8=Kyiv,countryName=UA,streetAddress=Main,userid=u1", true},
+		{"cn=a", "2.5.4.11=a", false},
+		{"cn=a", "x-cn=a", false},
+		// Case folding beyond ASCII and fullwidth forms of ASCII.
+		{"cn=ΟΔΟΣ", "cn=οδος", true},
+		{"cn=Користувачі", "cn=КОРИСТУВАЧІ", true},
+		{"cn=Users", "cn=\uff35sers", true},
+		{"cn=a b", "cn=a\u3000b", true},
+		{"cn=\u212a", "cn=k", true},
+		// A #hex value is its BER encoding, not the string.
+		{"cn=Users", "cn=#04055573657273", false},
 	}
 	for _, tt := range tests {
 		a, b := mustDN(t, tt.a), mustDN(t, tt.b)
@@ -280,5 +295,28 @@ func TestEscapeRDNValue_Cases(t *testing.T) {
 		if v := d.RDNs[0].AVAs[0].Value; v != tt.in {
 			t.Errorf("parse back of %q = %q, want %q", got, v, tt.in)
 		}
+	}
+}
+
+// TestDN_HasHex: a value written as #hex is marked, a string is not.
+func TestDN_HasHex(t *testing.T) {
+	for s, want := range map[string]bool{
+		"cn=Users,dc=test":           false,
+		"cn=\\#Users,dc=test":        false,
+		"cn=#04055573657273,dc=test": true,
+		"cn=a+ou=#0401,dc=test":      true,
+		"":                           false,
+	} {
+		d := mustDN(t, s)
+		if got := d.HasHex(); got != want {
+			t.Errorf("HasHex(%q) = %v", s, got)
+		}
+		if got := d.Clone().HasHex(); got != want {
+			t.Errorf("Clone().HasHex(%q) = %v", s, got)
+		}
+	}
+	var nilDN *DN
+	if nilDN.HasHex() {
+		t.Error("nil DN has hex")
 	}
 }

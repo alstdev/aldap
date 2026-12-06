@@ -563,3 +563,108 @@ func TestSources_NarrowOnly(t *testing.T) {
 		}
 	}
 }
+
+// spellingUpstream reads a search base the way a directory does: the OIDs
+// and long names of the DN types, and x-dc (an alias ALDAP does not know),
+// name the short types.
+type spellingUpstream struct{ Searcher }
+
+var spellingTypes = map[string]string{
+	"2.5.4.3": "cn", "commonname": "cn", "2.5.4.11": "ou",
+	"0.9.2342.19200300.100.1.25": "dc", "domaincomponent": "dc", "x-dc": "dc",
+}
+
+func (s spellingUpstream) Search(ctx context.Context, req upstream.SearchRequest) (*upstream.Result, error) {
+	if dn, err := ldapfilter.ParseDN(req.Base); err == nil {
+		for i := range dn.RDNs {
+			for j, a := range dn.RDNs[i].AVAs {
+				if short, ok := spellingTypes[strings.ToLower(a.Type)]; ok {
+					dn.RDNs[i].AVAs[j].Type = short
+				}
+			}
+		}
+		req.Base = dn.String()
+	}
+	return s.Searcher.Search(ctx, req)
+}
+
+// TestSources_DNSpellings: a filtered source or a group base written in
+// another spelling of the same subtree (OID or long attribute types, other
+// case) selects what the usual spelling does; a group base whose spelling
+// ALDAP cannot relate to a filtered source never shows users that source
+// rejects (audit F1).
+func TestSources_DNSpellings(t *testing.T) {
+	f := newRecFixture(t, "ad", withSources, sourcesEntries()...)
+	build := func(t *testing.T, p *config.Profile) *fixture {
+		t.Helper()
+		rules, err := profile.Compile("virola", p, f.ucfg, profile.Options{ClientPassword: clientPW, Argon2: fastArgon})
+		if err != nil {
+			t.Fatalf("compile: %v", err)
+		}
+		ev := &sink{}
+		d := New(rules, spellingUpstream{f.up}, Options{Logger: slog.New(slog.DiscardHandler), Events: ev, Version: "test", StartTLS: true, MaxPagingStates: 2,
+			Guard: testGuard(t, ev, nil), Sleep: func(context.Context, time.Duration) {}})
+		return &fixture{dc: f.dc, up: f.up, d: d, ev: ev, cfg: p}
+	}
+	ref := baseProfile()
+	withSources(ref)
+	want := build(t, ref)
+	wantUsers, wantGroups := uidsOf(t, want), groupMembers(t, want)
+	pass := oracleSubtree(t, f.up, ref, usersCN, hdFilter)
+	var rejected []string
+	for _, u := range oracleSubtree(t, f.up, ref, usersCN, "") {
+		if !slices.Contains(pass, u) {
+			rejected = append(rejected, u)
+		}
+	}
+	if !slices.Contains(rejected, "out.side") {
+		t.Fatalf("fixture: rejected = %v", rejected)
+	}
+	same := map[string]func(p *config.Profile){
+		"source with an OID type": func(p *config.Profile) { p.Sources[1].Base = "2.5.4.3=Users,DC=test,DC=aldap" },
+		"source with long names":  func(p *config.Profile) { p.Sources[1].Base = "commonName=USERS,domainComponent=Test,DC=aldap" },
+		"group base with OID types": func(p *config.Profile) {
+			setGroupBases(p, "wide", "0.9.2342.19200300.100.1.25=test,0.9.2342.19200300.100.1.25=aldap")
+		},
+	}
+	for name, mut := range same {
+		t.Run(name, func(t *testing.T) {
+			p := baseProfile()
+			withSources(p)
+			mut(p)
+			d := build(t, p)
+			if got := uidsOf(t, d); strings.Join(got, ",") != strings.Join(wantUsers, ",") {
+				t.Errorf("users %v, want %v", got, wantUsers)
+			}
+			if got := groupMembers(t, d); fmt.Sprint(got) != fmt.Sprint(wantGroups) {
+				t.Errorf("groups %v, want %v", got, wantGroups)
+			}
+		})
+	}
+	// x-dc is unknown to ALDAP: the group base is not seen to contain the
+	// filtered source, so its members there are missing, never unfiltered.
+	p := baseProfile()
+	withSources(p)
+	setGroupBases(p, "wide", "x-dc=test,x-dc=aldap")
+	got := groupMembers(t, build(t, p))["wide"]
+	if len(got) == 0 {
+		t.Fatal("wide group is empty: the base was not searched")
+	}
+	for _, u := range rejected {
+		if slices.Contains(got, u) {
+			t.Errorf("wide group has %s, rejected by the source filter: %v", u, got)
+		}
+	}
+	for _, u := range got {
+		if !slices.Contains(wantGroups["wide"], u) {
+			t.Errorf("wide group has %s, not a member with the usual spelling", u)
+		}
+	}
+}
+
+// setGroupBases replaces members.bases of group g.
+func setGroupBases(p *config.Profile, g string, bases ...string) {
+	gc := p.Groups[g]
+	gc.Members.Bases = bases
+	p.Groups[g] = gc
+}

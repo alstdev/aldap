@@ -6,7 +6,7 @@
 
 Ліцензія: **MIT**. Мова: **Go**. Конфіг: **TOML**. Контейнер: **Docker Hardened Images (DHI)**.
 
-Версія ТЗ: 1.1 (2026-12-06): додано `profile.<name>.sources` — фільтр окремого піддерева (§3.3, §4.2, §4.4, §5.1).
+Версія ТЗ: 1.2 (2026-12-06): `DOMAIN\user` і sAMAccountName без домену прив'язуються за DN акаунта, знайденого за sAMAccountName; `user_bind.default_domain` не діє (§4.3). 1.1 (2026-12-06): додано `profile.<name>.sources` — фільтр окремого піддерева (§3.3, §4.2, §4.4, §5.1).
 
 ---
 
@@ -245,7 +245,7 @@ ALDAP_API_ENABLED=true
 | `objectclass.map` | `user = "inetOrgPerson"` тощо |
 | `rdn_attr` | атрибут для RDN у віртуальних DN, дефолт `cn`; користувач → `cn=<rdn_attr>,ou=users,<virtual_base>` |
 | `client_bind.dn`, `client_bind.password[_file|_env]` | локальний сервісний логін застосунку. Якщо не задано — сервісний bind застосунку неможливий, лише user bind |
-| `user_bind.allow` | `true` (дефолт): прокидати bind користувачів в upstream. Форми: UPN, `DOMAIN\user`, sAMAccountName (+`user_bind.default_domain`), DN у віртуальній базі (переписується на реальний DN) |
+| `user_bind.allow` | `true` (дефолт): прокидати bind користувачів в upstream. Форми: UPN, `DOMAIN\user`, sAMAccountName, DN у віртуальній базі; усі, крім UPN, прив'язуються за реальним DN акаунта (§4.3). `user_bind.default_domain` приймається для сумісності й не діє (`aldap check` попереджає) |
 | `user_bind.require_membership` | опційно: лише користувачі вибірки профілю (піддерево `bases`/`sources` і ефективний фільтр свого джерела). Без нього bind за UPN/`DOMAIN\user`/sAMAccountName доходить до upstream і для акаунта поза вибіркою — `aldap check` попереджає, якщо задано `exclude_filter`, нестандартний `filter` або фільтр джерела |
 | `anonymous_bind` | `false` (дефолт) |
 | `groups.<gname>` | віртуальні групи, див. 4.4 |
@@ -346,12 +346,11 @@ Subschema не емулюється повністю: `cn=Subschema` повер�
 - **Client bind** (DN == `client_bind.dn`): перевірка пароля constant-time (bcrypt/argon2id хеш у пам'яті з конфіг-значення). Успіх → сесія з правами «пошук по профілю».
 - **User bind**: нормалізація ідентифікатора:
   - UPN `user@realm` → в upstream як є;
-  - `DOMAIN\user` → `user@<user_bind.default_domain>` або як є (`kind=ad` приймає обидва);
-  - `sAMAccountName` без домену → UPN з `default_domain`;
+  - `DOMAIN\user` і `sAMAccountName` без домену → пошук сервісним акаунтом `(sAMAccountName=user)` (`uid` для `kind=generic`) без фільтрів профілю під `base_dn` upstream і під кожним піддеревом профілю поза ним; рівно один акаунт → bind його DN; жодного або кілька → `invalidCredentials`, `bind_fail{reason=unknown_account}` без bind в upstream. `DOMAIN` не використовується. Ім'я не переписується в `user@<домен>`: AD прив'язує такий UPN до власника явного `userPrincipalName`, а не до акаунта з цим sAMAccountName (MS-ADTS 5.1.1.1.1), тож сесія, події й `require_membership` стосувалися б іншого акаунта;
   - віртуальний DN `cn=...,ou=users,<virtual_base>` → пошук сервісним акаунтом користувача за `rdn_attr`, узяти реальний DN → bind цим DN.
   - Перед походом в upstream: rate limit (IP/акаунт), negative cache, lockdown, honeytoken.
   - Bind в upstream — окремим з'єднанням з пулу «bind-only» (не змішувати із сервісним), після відповіді з'єднання повертається в пул (re-bind сервісним) або закривається.
-  - Опційно `user_bind.require_membership`: після успіху — пошук користувача з `filter`; не пройшов → `invalidCredentials`, подія `bind_fail{reason=not_member}`.
+  - Опційно `user_bind.require_membership`: після успіху — перевірка, що акаунт, DN якого використано для bind (для UPN — власник цього `userPrincipalName`), входить у вибірку профілю; не пройшов → `invalidCredentials`, подія `bind_fail{reason=not_member}`.
 - Коди помилок upstream (`invalidCredentials`, `AcceptSecurityContext error, data 52e/533/775/701/773`) мапляться: 52e → невірний пароль; 533 (disabled), 775 (locked), 701 (expired), 773 (must change) → клієнту `invalidCredentials`, в подію — справжня причина `reason=disabled|locked_in_ad|expired|must_change`. **Важливо:** `locked_in_ad` → подія рівня `medium` (перебір дійшов до AD).
 - `constant_time_bind_fail`: невдалі відповіді віддаються не раніше, ніж через ковзний p95 тривалості успішних bind'ів.
 

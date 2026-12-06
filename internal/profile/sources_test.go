@@ -127,6 +127,21 @@ func TestCompile_Sources(t *testing.T) {
 		{"bad filter", func(p *config.Profile) {
 			p.Sources[1].Filter = "(sn=a"
 		}, "sources[1].filter"},
+		{"base over a filtered source, OID types", func(p *config.Profile) {
+			p.Bases = []string{"0.9.2342.19200300.100.1.25=test,0.9.2342.19200300.100.1.25=aldap"}
+		}, "overlap"},
+		{"filtered source spelled with long names", func(p *config.Profile) {
+			p.Bases = []string{"OU=Helpdesk,commonName=USERS,domainComponent=test,DC=aldap"}
+		}, "overlap"},
+		{"hex value in a base", func(p *config.Profile) {
+			p.Bases = []string{"OU=#04064f6666696365,DC=test,DC=aldap"}
+		}, "#hex"},
+		{"hex value in a filtered source", func(p *config.Profile) {
+			p.Sources[1].Base = "CN=#04055573657273,DC=test,DC=aldap"
+		}, "#hex"},
+		{"hex value in a group base", func(p *config.Profile) {
+			p.Groups = map[string]config.Group{"wide": {Members: config.GroupMembers{Bases: []string{"DC=#040474657374,DC=aldap"}}}}
+		}, "groups.wide.members.bases[0]"},
 		{"filter over the limits", func(p *config.Profile) {
 			p.Limits.MaxFilterDepth = 2
 			p.Sources[1].Filter = "(&(!(!(sn=a)))(cn=b))"

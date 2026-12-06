@@ -172,6 +172,7 @@
 - [x] Застосування: пошук і читання, bind за віртуальним DN, `require_membership`, `ad_groups`, `include`, обхід generic-груп, `members.bases`, репліка, TTL-кеш, тестовий endpoint, `check --online`, API `/v1/profiles`, `aldapctl profiles`, TUI.
 - [x] Тести: валідація, `Restrict`/`Compile`, сценарій Helpdesk (AD і generic, з `bases` і без), спроби обходу, оракул, інваріант «лише звуження» на згенерованих конфігах, reload із поганими `sources`, кеш, Samba AD (`TestSamba_Sources`).
 - [x] Документація: `SPEC.md` 1.1, `docs/config.md`, `docs/virola.md`, приклади конфігів, `THREAT_MODEL`, `DECISIONS`, `TRACEABILITY`, незалежний аудит у `docs/AUDIT.md`.
+- [x] Знахідки аудиту: F2 (bind `DOMAIN\user`/sAMAccountName за DN акаунта, `SPEC.md` 1.2), F1 (порівняння DN, `#hex`, групові бази) — з тестами, у т. ч. Samba (`TestSamba_UPNConfusion`).
 **КП:** `make ci` і `make integration-samba` зелені; golden без змін на коді з `sources`; аудит без відкритих знахідок.
 
 ---

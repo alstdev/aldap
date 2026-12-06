@@ -190,8 +190,14 @@ func TestStage6_IPLockAndLockdown(t *testing.T) {
 	if _, err := c.Search(ldap.NewSearchRequest(tUsersDN, ldap.ScopeWholeSubtree, 0, 0, 0, false, "(uid=alice*)", []string{"uid"}, nil)); !ldap.IsErrorWithCode(err, ldap.LDAPResultUnwillingToPerform) {
 		t.Errorf("lockdown search: %v", err)
 	}
-	if err := c.Bind("svc-monitor", "x"); ldap.IsErrorWithCode(err, ldap.LDAPResultInvalidCredentials) && r.dc.Calls().UserBinds() == before {
-		t.Error("lockdown allow_accounts did not reach the upstream")
+	// svc-monitor passes the gate; the directory has no such account, so
+	// the bind ends at the account lookup, before any upstream bind.
+	_ = c.Bind("svc-monitor", "x")
+	waitEvents(t, r, "lockdown allow_accounts", events.BindFail, func(e events.Record) bool {
+		return e.Account == "svc-monitor" && e.Reason == "unknown_account"
+	})
+	if n := len(findEvents(r, events.BindBlocked, func(e events.Record) bool { return e.Account == "svc-monitor" })); n != 0 {
+		t.Error("lockdown blocked allow_accounts")
 	}
 	c2 := bindFrom(t, r, "127.0.0.2")
 	if err := c2.Bind("alice.adams@test.aldap", "alice.adams-pass"); err != nil {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode"
 )
 
 // ErrNotUnder reports a DN that is not within the requested base.
@@ -30,6 +31,10 @@ type RDN struct {
 type AVA struct {
 	Type  string
 	Value string
+	// Hex is set when the value was written as "#hex": Value then holds
+	// the BER encoding of the value (RFC 4514 §2.4), which does not
+	// compare equal to the same value written as a string.
+	Hex bool
 }
 
 // ParseDN parses an RFC 4514 string with DefaultMaxDNLen.
@@ -127,7 +132,7 @@ func (p *dnParser) ava() (AVA, error) {
 	p.skipSpaces()
 	if p.pos < len(p.s) && p.s[p.pos] == '#' {
 		v, err := p.hexValue()
-		return AVA{Type: typ, Value: v}, err
+		return AVA{Type: typ, Value: v, Hex: true}, err
 	}
 	v, err := p.stringValue()
 	return AVA{Type: typ, Value: v}, err
@@ -304,10 +309,12 @@ func (d *DN) Child(rdn RDN) *DN {
 	return c
 }
 
-// Equal compares two DNs RDN by RDN. Types compare case-insensitively;
-// values compare case-insensitively with surrounding white space ignored
-// and internal runs of spaces folded (caseIgnoreMatch, RFC 4518), which is
-// what the attribute types used in DNs (cn, ou, dc, o, uid, ...) use.
+// Equal compares two DNs RDN by RDN. Types compare case-insensitively,
+// with the OIDs and long names of the RFC 4519 types written in DNs taken
+// as their short names (2.5.4.3 and commonName as cn); values compare
+// case-insensitively with surrounding white space ignored and internal
+// runs of spaces folded (caseIgnoreMatch, RFC 4518), which is what the
+// attribute types used in DNs (cn, ou, dc, o, uid, ...) use.
 func (d *DN) Equal(o *DN) bool {
 	if d == nil || o == nil {
 		return d.Depth() == 0 && o.Depth() == 0
@@ -334,15 +341,70 @@ func (r RDN) Equal(o RDN) bool {
 func (r RDN) canon() string {
 	keys := make([]string, len(r.AVAs))
 	for i, a := range r.AVAs {
-		keys[i] = strings.ToLower(a.Type) + "=" + canonValue(a.Value)
+		keys[i] = canonType(a.Type) + "=" + canonValue(a.Value)
 	}
 	sort.Strings(keys)
 	return strings.Join(keys, "+")
 }
 
-// canonValue folds a value for caseIgnoreMatch comparison.
+// typeAliases maps the numeric OIDs and long names of the attribute types
+// RFC 4514 §3 lists for DNs to their short names (RFC 4519): a directory
+// takes "2.5.4.3=Users" or "commonName=Users" for "CN=Users", so must a
+// comparison of subtrees.
+var typeAliases = map[string]string{
+	"2.5.4.3": "cn", "commonname": "cn",
+	"2.5.4.7": "l", "localityname": "l",
+	"2.5.4.8": "st", "stateorprovincename": "st",
+	"2.5.4.10": "o", "organizationname": "o",
+	"2.5.4.11": "ou", "organizationalunitname": "ou",
+	"2.5.4.6": "c", "countryname": "c",
+	"2.5.4.9": "street", "streetaddress": "street",
+	"0.9.2342.19200300.100.1.25": "dc", "domaincomponent": "dc",
+	"0.9.2342.19200300.100.1.1": "uid", "userid": "uid",
+}
+
+// canonType lower-cases an attribute type and maps the aliases of the DN
+// types to their short names.
+func canonType(t string) string {
+	t = strings.ToLower(t)
+	if short, ok := typeAliases[t]; ok {
+		return short
+	}
+	return t
+}
+
+// canonValue folds a value for caseIgnoreMatch comparison: surrounding
+// white space dropped and internal runs folded to one space (RFC 4518
+// insignificant space handling), letters case-folded through upper and
+// then lower case (final sigma, the Kelvin sign and the like compare as
+// their letters), and the fullwidth forms of ASCII (U+FF01–U+FF5E, the
+// ideographic space U+3000) taken as ASCII, as the compatibility mapping
+// of RFC 4518 and the width-insensitive comparison of Active Directory
+// do.
 func canonValue(v string) string {
-	return strings.ToLower(strings.Join(strings.Fields(v), " "))
+	return strings.Join(strings.Fields(strings.Map(foldRune, v)), " ")
+}
+
+func foldRune(r rune) rune {
+	switch {
+	case r == '\u3000':
+		return ' '
+	case r >= '\uff01' && r <= '\uff5e':
+		r -= 0xfee0
+	}
+	return unicode.ToLower(unicode.ToUpper(r))
+}
+
+// HasHex reports whether a value of d was written as "#hex" (AVA.Hex).
+func (d *DN) HasHex() bool {
+	for _, r := range d.rdns() {
+		for _, a := range r.AVAs {
+			if a.Hex {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Canonical returns a lower-cased, space-folded key suitable for map

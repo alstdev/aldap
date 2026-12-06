@@ -644,6 +644,19 @@ userPassword = "S3CR3T-bmock"
 	if ev := f.ev.last(events.Search); ev.Upstream != "mock" || ev.UpstreamServer != "mock" {
 		t.Errorf("mock search event = %+v", ev)
 	}
+	// The mock cannot evaluate an in-chain rule: an exclude_filter with one
+	// is Undefined for every entry and shows nobody, not everybody (RFC 4511
+	// three-valued logic; audit Stage 16, F4).
+	px := *p
+	px.ExcludeFilter = "(memberOf:1.2.840.113556.1.4.1941:=cn=blocked,dc=mock)"
+	rx, err := profile.Compile("mock", &px, nil, profile.Options{ClientPassword: clientPW, Argon2: fastArgon})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fx := &fixture{d: New(rx, m, Options{Events: &sink{}}), ev: &sink{}}
+	if _, es := fx.search(t, usersDN, listener.ScopeSub, "(objectClass=*)", "uid"); len(es) != 0 {
+		t.Errorf("mock with an in-chain exclude_filter shows %v", dns(es))
+	}
 	// Mock binds compare userPassword in every bind form.
 	for _, tc := range []struct {
 		name, pw string

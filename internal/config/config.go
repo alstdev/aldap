@@ -334,7 +334,7 @@ func (c *ClientBind) PasswordSource() secret.Source {
 // UserBind holds the user bind policy ([profile.<name>.user_bind]).
 type UserBind struct {
 	Allow             bool   `toml:"allow" doc:"Forward user binds to the upstream."`
-	DefaultDomain     string `toml:"default_domain" doc:"Domain appended to bare account names."`
+	DefaultDomain     string `toml:"default_domain" doc:"Deprecated, no effect: a domain-qualified or bare name is looked up by sAMAccountName (uid) and bound with the DN of that account."`
 	RequireMembership bool   `toml:"require_membership" doc:"Only users matching filter or in a virtual group may bind."`
 }
 
