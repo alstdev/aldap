@@ -1,6 +1,7 @@
 # Changelog
 
 ## [Unreleased]
+- Stage 17 (specification 2.0, documentation only): `SPEC.md` §15–§24 describe the `proxy` and `vault` modes, own passwords, the on-disk directory copy, ALDAP blocks, 2FA codes, the admin panel and the user page; `TASKS.md` gains stages 18–26 and `TESTING.md` scenarios 50–97; web mockups live in `docs/ui/mockups/`; shared rules live in `.claude/rules/`. No code changes.
 - Toolchain raised to go1.26.11 and `dhi.io/golang:1.26.11-debian13-dev` (GO-2026-6859 in `net/http`, reported by govulncheck).
 - CI: `actions/checkout` pinned to v6.1.0 in every workflow: v4 cannot check out a SHA-256 repository (every job failed at checkout).
 - **Security (Stage 16 third pass)**: a filtered source base the directory does not find (noSuchObject, also returned for a container its ACL hides while the entries below stay visible), returns no entry for, or returns under a DN ALDAP cannot parse refuses searches until a read succeeds (retried after 30 seconds); it was taken as an empty source, so a group base around it returned users the source filter rejects. Other read failures keep the previous read. The mock evaluates `(attr:=v)` on DN-syntax attributes and `objectCategory` as the equality does, a DN assertion that does not parse as Undefined, and the values under every name of an attribute.

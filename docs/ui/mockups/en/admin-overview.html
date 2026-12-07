@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>ALDAP mockup: admin-overview (en)</title>
+<!-- Mockup with sample data. The look and the texts are the reference; the markup, the inline styles and the open state of the menu are not: see docs/ui/README.md. Add data-theme="light" or "dark" to <html> to pin a theme. -->
+<style>
+html{color-scheme:light dark}
+html[data-theme="light"]{color-scheme:light}
+html[data-theme="dark"]{color-scheme:dark}
+body{margin:0}
+.ui{container-type:inline-size;--bg:#f4f5f7;--surface:#ffffff;--fill:#eef0f3;--line:#c9ced6;--field:#7a8594;--text:#15181d;--muted:#57606c;--accent:#1d4ed8;--on-accent:#ffffff;--ok:#0b6b3a;--ok-bg:#e3f4ea;--warn:#8a4b00;--warn-bg:#fff1dc;--bad:#a3211a;--bad-bg:#fde8e6}
+@media (prefers-color-scheme:dark){html:not([data-theme="light"]) .ui{--bg:#0e1116;--surface:#171b22;--fill:#1f242d;--line:#343c49;--field:#6b7686;--text:#e8ebf0;--muted:#a3adba;--accent:#8ab4ff;--on-accent:#0b1220;--ok:#6fd3a0;--ok-bg:#12301f;--warn:#f5b55c;--warn-bg:#33260f;--bad:#ff9d94;--bad-bg:#3a1614}}
+html[data-theme="dark"] .ui{--bg:#0e1116;--surface:#171b22;--fill:#1f242d;--line:#343c49;--field:#6b7686;--text:#e8ebf0;--muted:#a3adba;--accent:#8ab4ff;--on-accent:#0b1220;--ok:#6fd3a0;--ok-bg:#12301f;--warn:#f5b55c;--warn-bg:#33260f;--bad:#ff9d94;--bad-bg:#3a1614}
+th,td{padding:12px 16px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
+@container (min-width:640px){.card{padding:28px;background:var(--surface);border:1px solid var(--line);border-radius:16px}}
+</style>
+</head>
+<body>
+<div id="top" class="ui" lang="en" style="min-height: 100vh; box-sizing: border-box; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; display: flex; flex-direction: column">
+<header style="padding: 10px 24px; box-sizing: border-box; background: var(--surface); border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px">
+<span style="font-size: 20px; font-weight: 700; letter-spacing: 0.02em">ALDAP</span>
+<span style="padding: 2px 10px; border-radius: 999px; font-size: 14px; background: var(--fill)">Mode: <code style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-weight: 600">vault</code></span>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px">
+<span style="font-size: 14px"><span style="font-weight: 600">j.smith</span> <span style="color: var(--muted)">· Administrator</span></span>
+<a href="#top" style="display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; color: var(--accent)">Sign out</a>
+<div style="position: relative">
+<button type="button" aria-label="Language and theme" title="Language and theme" aria-expanded="false" style="display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; color: var(--text); background: transparent; border: 1px solid var(--field); border-radius: 8px; cursor: pointer">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="currentColor"><circle cx="10" cy="4" r="1.7"/><circle cx="10" cy="10" r="1.7"/><circle cx="10" cy="16" r="1.7"/></svg>
+</button>
+
+</div>
+</div>
+</header>
+<div style="flex: 1; display: flex; flex-wrap: wrap; align-items: flex-start">
+<nav aria-label="Main menu" style="flex: 1 1 200px; max-width: 260px; box-sizing: border-box; padding: 20px 16px; display: flex; flex-direction: column; gap: 2px">
+
+<a href="#top" aria-current="page" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; text-decoration: none; color: var(--text); font-weight: 700; background: var(--fill)">Overview</a>
+
+<a href="#top" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; text-decoration: none; color: var(--text); font-weight: 400; background: transparent">Users</a>
+
+<a href="#top" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; text-decoration: none; color: var(--text); font-weight: 400; background: transparent">Locks</a>
+
+<a href="#top" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; text-decoration: none; color: var(--text); font-weight: 400; background: transparent">Events</a>
+
+<a href="#top" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; text-decoration: none; color: var(--text); font-weight: 400; background: transparent">Applications</a>
+
+<a href="#top" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; text-decoration: none; color: var(--text); font-weight: 400; background: transparent">Administrators</a>
+
+<a href="#top" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; text-decoration: none; color: var(--text); font-weight: 400; background: transparent">Settings</a>
+
+</nav>
+
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 28px 32px 48px; display: flex; flex-direction: column; gap: 24px">
+
+<div style="display: flex; flex-direction: column; gap: 4px">
+<h1 style="margin: 0; font-size: 28px; line-height: 1.2">Overview</h1>
+<span style="color: var(--muted)">The state of the service, the directory and the password storage.</span>
+</div>
+
+<section aria-labelledby="hold-h" style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding: 16px 20px; background: var(--warn-bg); border: 1px solid var(--warn); border-radius: 12px">
+<div style="flex: 1 1 420px; min-width: 0; display: flex; gap: 12px">
+<svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none; margin-top: 2px; color: var(--warn)"><path d="M11 3l9 16H2z"/><path d="M11 9v4.5M11 16v.5"/></svg>
+<div style="display: flex; flex-direction: column; gap: 2px">
+<h2 id="hold-h" style="margin: 0; font-size: 17px">A directory update is on hold</h2>
+<span>312 of 1,248 users would lose access (25%); the limit is 20%. Nothing has changed: access stays as it was until an administrator decides.</span>
+</div>
+</div>
+<a href="#top" style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 8px; text-decoration: none; font-weight: 600; color: var(--on-accent); background: var(--accent)">Review the changes</a>
+</section>
+
+<div style="display: flex; flex-wrap: wrap; gap: 16px">
+
+<section aria-labelledby="ds-h" style="flex: 1 1 250px; min-width: 0; box-sizing: border-box; padding: 16px 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px">
+<h2 id="ds-h" style="margin: 0; font-size: 16px">Directory servers</h2>
+<div style="display: flex; flex-direction: column; align-items: flex-start; gap: 4px">
+<span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 14px">dc1.example.org</span>
+<span style="display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--ok-bg); color: var(--ok)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 5"/></svg>Available · 12 ms</span>
+</div>
+<div style="display: flex; flex-direction: column; align-items: flex-start; gap: 4px">
+<span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 14px">dc2.example.org</span>
+<span style="display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--warn-bg); color: var(--warn)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 3.5v5.5M8 12v.5"/></svg>No connection since 09:41</span>
+</div>
+</section>
+
+<section aria-labelledby="cp-h" style="flex: 1 1 250px; min-width: 0; box-sizing: border-box; padding: 16px 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; gap: 6px">
+<h2 id="cp-h" style="margin: 0; font-size: 16px">Directory copy</h2>
+<span style="font-size: 20px; font-weight: 700">1,248 users</span>
+<span>Updated 4 minutes ago</span>
+<span style="font-size: 14px; color: var(--muted)">Sign-in keeps working from this copy while the directory is unavailable.</span>
+</section>
+
+<section aria-labelledby="st-h" style="flex: 1 1 250px; min-width: 0; box-sizing: border-box; padding: 16px 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px">
+<h2 id="st-h" style="margin: 0; font-size: 16px">Password storage</h2>
+<span style="display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--ok-bg); color: var(--ok)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 5"/></svg>Open</span>
+<span>1,102 of 1,248 users have a password</span>
+<span style="font-size: 14px; color: var(--muted)">Key: the first half from a secret file, the second from Keyholder.</span>
+</section>
+
+<section aria-labelledby="bl-h" style="flex: 1 1 250px; min-width: 0; box-sizing: border-box; padding: 16px 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px">
+<h2 id="bl-h" style="margin: 0; font-size: 16px">Blocks</h2>
+<span><span style="font-size: 20px; font-weight: 700">7</span> blocked here</span>
+<span>Temporary locks: 3 accounts, 5 addresses</span>
+<a href="#top" style="display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; color: var(--accent)">All blocks</a>
+</section>
+
+</div>
+
+<section aria-labelledby="ap-h" style="display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; flex-direction: column">
+<h2 id="ap-h" style="margin: 0; font-size: 20px">Applications</h2>
+<span style="font-size: 14px; color: var(--muted)">Applications are set in the configuration file.</span>
+</div>
+<div style="overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px">
+<table style="width: 100%; min-width: 640px; border-collapse: collapse">
+<thead><tr><th scope="col">Application</th><th scope="col">Port</th><th scope="col">Passwords</th><th scope="col">2FA code after the password</th><th scope="col" style="text-align: right">Sign-ins today</th></tr></thead>
+<tbody>
+<tr><td style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace">chat</td><td>6636</td><td>Stored here</td><td>Off</td><td style="text-align: right">412</td></tr>
+<tr><td style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace">wiki</td><td>6637</td><td>Stored here</td><td style="font-weight: 600">On</td><td style="text-align: right">87</td></tr>
+<tr><td style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; border-bottom: 0">crm</td><td style="border-bottom: 0">6638</td><td style="border-bottom: 0">Checked by the directory</td><td style="border-bottom: 0">Off</td><td style="text-align: right; border-bottom: 0">53</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+
+<section aria-labelledby="ev-h" style="display: flex; flex-direction: column; gap: 8px">
+<h2 id="ev-h" style="margin: 0; font-size: 20px">Recent events</h2>
+<div style="overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px">
+<table style="width: 100%; min-width: 720px; border-collapse: collapse">
+<thead><tr><th scope="col">Time</th><th scope="col">Event</th><th scope="col">Account</th><th scope="col">Address</th></tr></thead>
+<tbody>
+<tr><td>10:42</td><td><span style="font-weight: 600; color: var(--warn)">Password spraying suspected: 14 accounts from one address</span></td><td>—</td><td style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace">203.0.113.24</td></tr>
+<tr><td>10:31</td><td>Temporary lock after 10 failed sign-ins</td><td style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace">o.koval</td><td style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace">198.51.100.7</td></tr>
+<tr><td>10:05</td><td>Password link created by j.smith</td><td style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace">m.bondar</td><td style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace">192.0.2.15</td></tr>
+<tr><td style="border-bottom: 0">09:41</td><td style="border-bottom: 0">Directory server dc2.example.org is not available</td><td style="border-bottom: 0">—</td><td style="border-bottom: 0">—</td></tr>
+</tbody>
+</table>
+</div>
+<a href="#top" style="display: inline-flex; align-items: center; min-height: 44px; align-self: flex-start; font-weight: 600; color: var(--accent)">All events</a>
+</section>
+
+</main>
+</div>
+</div>
+</body>
+</html>

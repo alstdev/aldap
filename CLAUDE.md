@@ -8,13 +8,16 @@
 - Конфіг **TOML**. YAML у коді/конфігу проєкту — заборонено (виняток: `.golangci.yml`, GitHub Actions, `docker-compose.yml`, `openapi.yaml` — це формат інструментів, не наш конфіг).
 - Логи — `log/slog`. Помилки — `fmt.Errorf("...: %w", err)`, сентинели через `errors.Is`.
 - Жодного `panic` у runtime-шляхах; `recover` на межі з'єднання з редагуванням секретів.
+- Веб (`aldap-web`): `net/http`, `html/template`, ресурси через `embed`; одна таблиця стилів і один файл скрипта; без фреймворків, CDN і збірки фронтенду. Браузери й заборонені можливості — `SPEC.md` §20.6.
+- Спільні правила — `.claude/rules/` (у проєкті не редагуються). Цей файл уточнює їх для ALDAP: API ядра лишається під `/v1`.
 
 ## Структура репозиторію
 ```
-cmd/aldap, cmd/aldapctl
-internal/{config,secret,listener,profile,vdir,ldapfilter,upstream,cache,ratelimit,ids,events,notify,api,tlsutil,record,metrics,testdir}
-docs/            SPEC-похідна документація, openapi.yaml, events.schema.json
-deploy/          aldap.service, seccomp.json, docker-compose.yml, samba-dc/ (тестовий DC)
+cmd/aldap, cmd/aldapctl, cmd/aldap-web
+internal/{config,secret,listener,profile,vdir,ldapfilter,upstream,cache,ratelimit,ids,events,notify,api,tlsutil,record,metrics,testdir,
+          store,keyholder,dirstate,vault,totp,webapi,web}
+docs/            SPEC-похідна документація, openapi.yaml, events.schema.json, ui/ (макети вебу)
+deploy/          aldap.service, seccomp.json, docker-compose.yml, samba-dc/ (тестовий DC), compose/ (три приклади)
 testdata/        LDIF, конфіги, записи replay
 scripts/         допоміжні bash (shellcheck-чисті)
 ```
@@ -26,12 +29,17 @@ scripts/         допоміжні bash (shellcheck-чисті)
 3. **Немає `*` в allowlist атрибутів.** Валідатор відхиляє.
 4. **`tls_insecure_skip_verify` за замовчуванням `false`** і ніколи не вмикається «для тестів» у продакшн-коді; тести використовують тестовий CA.
 5. **Не «спрощувати» rate limit/IDS** заради проходження тестів — замість цього виправляти тест або логіку.
-6. **Не додавати веб-UI, SCIM, Kerberos, запис паролів** — поза scope.
+6. **Не додавати SCIM, Kerberos, зовнішню БД, зміну паролів каталогу, вебінтерфейс поза панеллю адміністратора і сторінкою користувача** (`SPEC.md` §20–§22) — поза scope.
 7. **Невідомі ключі конфігу — помилка**, не попередження.
+8. **Режим `proxy` не змінюється.** `TestUpstreamRequestsGolden` і `TestProxyModeNoStore` обов'язкові; без `[store]` сховище не відкривається.
+9. **Пароль каталогу не зберігається** — ні відкрито, ні хешем, ні в перехідний період.
+10. **2FA панелі адміністратора не вимикається** жодним налаштуванням.
+11. **Вебконтейнер не має доступу до сховища і ключів**: усе через API ядра; сесії й перевірки — в ядрі.
+12. **У вебі жодного видимого рядка поза каталогами перекладів** і жодних вбудованих (inline) скриптів чи стилів.
 
 ## Стиль
 - `gofmt`, `goimports`, `golangci-lint` за `.golangci.yml` — нуль попереджень.
-- Коментарі до експортованих ідентифікаторів англійською. Повідомлення користувачу (CLI/TUI) — англійською; локалізацію не робимо.
+- Коментарі до експортованих ідентифікаторів англійською. Повідомлення CLI/TUI — англійською, без локалізації. Вебінтерфейс — лише через каталоги перекладів `en` і `uk` (`SPEC.md` §20.4).
 - Тести `table-driven`, назви `TestXxx_Case`. Інтеграційні — під build tag `integration`, Samba — `integration_samba`.
 - Контексти (`context.Context`) — перший аргумент усюди, де є I/O.
 - Конфіг-структури: теги `toml:"snake_case"`, `Validate() error` на кожній.
@@ -53,6 +61,7 @@ scripts/         допоміжні bash (shellcheck-чисті)
 - [ ] Документація ключів конфігу у `docs/config.md` синхронізована з кодом (тест `TestConfigDocsInSync` генерує список ключів з структур і порівнює з docs).
 - [ ] OpenAPI (`docs/openapi.yaml`) синхронізовано з роутами (тест `TestOpenAPIRoutes`).
 - [ ] Події валідні за `docs/events.schema.json` (тест).
+- [ ] Веб: каталоги `en` і `uk` повні (тест); `scripts/check-web-compat.sh` — 0; сторінка збігається з макетом у `docs/ui/mockups/` за виглядом і текстами.
 
 ## Команди
 ```
