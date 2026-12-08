@@ -24,7 +24,7 @@ ALDAP is licensed under MIT. The following dependencies are distributed with the
 | github.com/erikgeiser/coninput | MIT | https://github.com/erikgeiser/coninput/blob/1c3628e74d0f/LICENSE |
 | github.com/fatih/color | MIT | https://github.com/fatih/color/blob/v1.17.0/LICENSE.md |
 | github.com/go-asn1-ber/asn1-ber | MIT | https://github.com/go-asn1-ber/asn1-ber/blob/v1.5.8/LICENSE |
-| github.com/go-ldap/ldap/v3 | MIT | https://github.com/go-ldap/ldap/blob/v3.4.15/LICENSE |
+| github.com/go-ldap/ldap/v3 | MIT | https://github.com/go-ldap/ldap/blob/v3.4.15/v3/LICENSE |
 | github.com/google/uuid | BSD-3-Clause | https://github.com/google/uuid/blob/v1.6.0/LICENSE |
 | github.com/hashicorp/go-hclog | MIT | https://github.com/hashicorp/go-hclog/blob/v1.6.3/LICENSE |
 | github.com/jimlambrt/gldap | MIT | https://github.com/jimlambrt/gldap/blob/v0.1.14/LICENSE |
