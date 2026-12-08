@@ -416,55 +416,50 @@ func (n *Notifier) build(c config.Channel) (*channel, error) {
 		}
 		return v, err
 	}
+	if ch.snd, err = n.buildSender(c, resolve); err != nil {
+		return nil, err
+	}
+	return ch, nil
+}
+
+// buildSender resolves the secrets of a channel and creates its sender.
+func (n *Notifier) buildSender(c config.Channel, resolve func(secret.Source) (secret.Value, error)) (sender, error) {
 	switch c.Type {
 	case "telegram":
 		tok, err := resolve(c.BotTokenSource())
 		if err != nil {
 			return nil, fmt.Errorf("bot_token: %w", err)
 		}
-		ch.snd, err = newTelegram(c, tok, n.o)
-		if err != nil {
-			return nil, err
-		}
+		return newTelegram(c, tok, n.o)
 	case "virola":
 		tok, err := resolve(c.TokenSource())
 		if err != nil {
 			return nil, fmt.Errorf("token: %w", err)
 		}
-		ch.snd, err = newVirola(c, tok, n.o)
-		if err != nil {
-			return nil, err
-		}
+		return newVirola(c, tok, n.o)
 	case "ntfy":
 		var tok secret.Value
 		if c.TokenSource().IsSet() {
+			var err error
 			if tok, err = resolve(c.TokenSource()); err != nil {
 				return nil, fmt.Errorf("token: %w", err)
 			}
 		}
-		ch.snd, err = newNtfy(c, tok, n.o)
-		if err != nil {
-			return nil, err
-		}
+		return newNtfy(c, tok, n.o)
 	case "email":
 		var pw secret.Value
 		if c.Username != "" {
+			var err error
 			if pw, err = resolve(c.PasswordSource()); err != nil {
 				return nil, fmt.Errorf("password: %w", err)
 			}
 		}
-		ch.snd, err = newEmail(c, pw, n.o)
-		if err != nil {
-			return nil, err
-		}
+		return newEmail(c, pw, n.o)
 	case "webhook":
-		if ch.snd, err = n.buildWebhook(c, resolve); err != nil {
-			return nil, err
-		}
+		return n.buildWebhook(c, resolve)
 	default:
 		return nil, fmt.Errorf("unknown type %q", c.Type)
 	}
-	return ch, nil
 }
 
 // buildWebhook resolves the HMAC key and the headers (inline and

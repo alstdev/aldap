@@ -94,7 +94,7 @@ func TestNtfy_Publish(t *testing.T) {
 	}
 }
 
-// 429 and 5xx are retried (Retry-After honoured through the shared
+// 429 and 5xx are retried (Retry-After honored through the shared
 // policy); other 4xx are permanent.
 func TestNtfy_RetryAndPermanent(t *testing.T) {
 	ok := newMockHTTP(t, `{}`, false)
