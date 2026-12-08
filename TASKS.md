@@ -19,7 +19,7 @@
 - [x] `internal/config`: модель усіх секцій зі `SPEC.md §3`, `UnmarshalText` для duration, `include`, strict (невідомі ключі → помилка).
 - [x] `internal/secret`: `X`/`X_file`/`X_env`, взаємовиключність, обрізання `\n`, перевірка прав файлу (warn).
 - [x] Env-overlay `ALDAP_*` за схемою §3.3; мінімальний конфіг повністю з env.
-- [x] `Validate()`: усі правила §3.5 (офлайн-частина). Повідомлення з шляхом до ключа (`profile.virola.attrs.allow: '*' is not allowed`).
+- [x] `Validate()`: усі правила §3.5 (офлайн-частина). Повідомлення з шляхом до ключа (`profile.app.attrs.allow: '*' is not allowed`).
 - [x] `aldap check` (офлайн), `--json` вивід.
 - [x] `docs/config.md` генерується/перевіряється тестом `TestConfigDocsInSync`.
 - [x] (закрито у Stage 2) синтаксис фільтрів/DN перевіряється парсерами RFC 4515/4514 з `internal/ldapfilter` через `Validator.ParseFilter/ParseDN`.
@@ -68,7 +68,7 @@
 - [x] `aldap check --profile X --as-client`, `POST /v1/profiles/{x}/test` (API пізніше, зараз — внутрішня функція `vdir.Directory.Test`).
 - [x] Python `ldap3`-тест (перенесений зі Stage 4): `TestDaemon_Ldap3` — локальний `python3`+`ldap3` (CI), інакше Docker `python:3-slim`, інакше skip.
 - OPEN: lock IP за honeytoken зберігається в `vdir.MemoryLocks` до появи rate limiter (Stage 6); пошуки з заблокованого IP не блокуються (DECISIONS).
-**КП:** інтеграційні тести: Virola-сценарій (два bases, computer виключено, група `virola-users` зі всіма, user bind UPN, `memberOf` у користувача); колізія RDN; computed mail; mask телефону; honeytoken bind → lock; покриття `vdir` ≥ 85%.
+**КП:** інтеграційні тести: сценарій застосунку (два bases, computer виключено, група `app-users` зі всіма, user bind UPN, `memberOf` у користувача); колізія RDN; computed mail; mask телефону; honeytoken bind → lock; покриття `vdir` ≥ 85%.
 
 ## Stage 6 — Події, rate limit, IDS
 Читати: SPEC §3.4 `[ratelimit]`, `[ids]`, `[events]`, §6, §9, §11; TESTING «Rate limit / IDS», «Події, API, notify», «Безпека».
@@ -117,23 +117,23 @@
 - [x] Rootless Podman (доручення власника): `build.sh --podman`, Quadlet `deploy/podman/aldap.container`, `docs/podman.md`, детектор `[ids.client_ip_masked]`. BLOCKED: перевірка на реальному хості з podman (у середовищі немає podman).
 **КП:** тест: reload зі зміною `attrs.allow` під час активного paged search — поточний пошук завершується за старими правилами, наступний — за новими; тест drain з активним запитом.
 
-## Stage 12b — Socket activation, PROXY protocol, Virola-сценарій
+## Stage 12b — Socket activation, PROXY protocol, сценарій застосунку
 Читати: SPEC §3.4 `[profile.<name>]`, `[ratelimit]`, `[ids]`, §9; `docs/podman.md`; TESTING «Транспорт», «Rate limit / IDS».
-- [x] systemd socket activation (доручення власника): успадковані сокети через `LISTEN_FDS`/`LISTEN_PID`/`LISTEN_FDNAMES` без нових залежностей; профіль прив'язується до сокета за іменем (`listen = ["systemd:virola"]`); hot reload не закриває успадковані сокети. `deploy/podman/aldap-virola.socket` + Quadlet з socket activation; у `docs/podman.md` — system-сервіс з `User=` для портів < 1024 з попередженням, що Podman позначає його як непідтримуваний.
+- [x] systemd socket activation (доручення власника): успадковані сокети через `LISTEN_FDS`/`LISTEN_PID`/`LISTEN_FDNAMES` без нових залежностей; профіль прив'язується до сокета за іменем (`listen = ["systemd:app"]`); hot reload не закриває успадковані сокети. `deploy/podman/aldap-app.socket` + Quadlet з socket activation; у `docs/podman.md` — system-сервіс з `User=` для портів < 1024 з попередженням, що Podman позначає його як непідтримуваний.
 - [x] PROXY protocol v1/v2 на вході, вимкнений за замовчуванням: `proxy_protocol = { enabled = true, trusted_cidrs = [...] }` на профілі; заголовок приймається лише від `trusted_cidrs`, від решти — розрив з'єднання і `insecure_config`; без `trusted_cidrs` конфіг невалідний; без нових залежностей. Документація з прикладом Traefik ≥ 3.5.2 (окремий entrypoint, TCP-роутер ``HostSNI(`*`)`` з TLS passthrough, `serversTransport` з `proxyProtocol` version 2 у file provider, посилання `@file`).
 - [x] `client_ip_masked` не спрацьовує при socket activation і при довіреному PROXY protocol.
 - [x] `ratelimit.allow_cidrs` звільняє лише від IP-лімітів (`ip.*`, tarpit, IP-lock), але не від `account.*` і не від IDS-детекторів по акаунтах; виправлення — у DECISIONS. (Було не так: `PreBind` пропускав заблокований акаунт з `allow_cidrs` — виправлено.)
 - [x] `client_ip_masked` ігнорує адреси з `ratelimit.allow_cidrs` профілю (на додачу до `ids.client_ip_masked.ignore_cidrs`).
-- [x] `docs/virola.md`: «Virola і ALDAP в одному стеку» — `ldaps://aldap:636` по внутрішній мережі, порт назовні не публікується, фіксована IP контейнера Virola в `allow_cidrs`, `aldap` у `tls.san`, CA ALDAP у довірених Virola.
+- [x] `docs/app-stack.md`: «Застосунок і ALDAP в одному стеку» — `ldaps://aldap:636` по внутрішній мережі, порт назовні не публікується, фіксована IP контейнера застосунку в `allow_cidrs`, `aldap` у `tls.san`, CA ALDAP у довірених застосунку.
 - BLOCKED: перевірка socket activation і system-сервісу з `User=` на реальному хості з Podman/systemd (у середовищі їх немає; OPEN у DECISIONS).
-**КП:** тести: профіль на успадкованому сокеті з `LISTEN_FDNAMES` обслуговує запити, reload (зміна правил і прибирання/повернення `systemd:<name>`) не закриває успадкований сокет; відсутній `systemd:<name>` → помилка старту/reload без змін; PROXY v1 і v2 від довіреної адреси — rate limit/IDS/події бачать IP із заголовка; підроблений заголовок від недовіреної адреси → розрив + `insecure_config`; `proxy_protocol.enabled` без `trusted_cidrs` → помилка валідації; Virola-сценарій: усі bind'и з однієї IP у `allow_cidrs`, перебір одного акаунта → lock акаунта (наступний bind не йде в upstream), інші акаунти працюють, IP не блокується, spray з цієї IP → `attack_start`; `client_ip_masked` мовчить для `allow_cidrs`, socket activation і довіреного PROXY, але спрацьовує для решти.
+**КП:** тести: профіль на успадкованому сокеті з `LISTEN_FDNAMES` обслуговує запити, reload (зміна правил і прибирання/повернення `systemd:<name>`) не закриває успадкований сокет; відсутній `systemd:<name>` → помилка старту/reload без змін; PROXY v1 і v2 від довіреної адреси — rate limit/IDS/події бачать IP із заголовка; підроблений заголовок від недовіреної адреси → розрив + `insecure_config`; `proxy_protocol.enabled` без `trusted_cidrs` → помилка валідації; сценарій застосунку: усі bind'и з однієї IP у `allow_cidrs`, перебір одного акаунта → lock акаунта (наступний bind не йде в upstream), інші акаунти працюють, IP не блокується, spray з цієї IP → `attack_start`; `client_ip_masked` мовчить для `allow_cidrs`, socket activation і довіреного PROXY, але спрацьовує для решти.
 
 ## Stage 13 — Samba AD інтеграція, DHI, реліз
 Читати: SPEC §10, §13, §14; TESTING «Samba AD стенд», «CI», «Артефакти тестів».
 - [x] `deploy/samba-dc/`: compose з Samba AD DC, LDIF-провізія (2 OU, CN=Users, 20 користувачів, 5 комп'ютерів, 3 групи з вкладеністю, 2 вимкнені акаунти), `make integration-samba` (`integration_samba` tag), другий DC для failover (`dc2` — незалежний DC з тим самим LDIF, не join: LIMITATION у DECISIONS, `docs/samba.md`). Паролі генерує `init.sh` у `deploy/samba-dc/secrets/` (git-ignored), LDAPS з власним CA, експорт у `testdata/samba-ca.pem`.
-- [x] Повний прогін КП §13 SPEC проти Samba (`cmd/aldap/samba_test.go`): Virola-сценарій, bind UPN/sAMAccountName/DOMAIN\user/віртуальний DN, lock після 3 невдач без lockout в AD (`badPwdCount` = 3), негативний кеш, honeytoken, recon, PROXY protocol, failover dc1 → dc2 → dc1, webhook HMAC, SSE, `check --online`. CI: `.github/workflows/samba.yml` (nightly, ≤ 15 хв).
+- [x] Повний прогін КП §13 SPEC проти Samba (`cmd/aldap/samba_test.go`): сценарій застосунку, bind UPN/sAMAccountName/DOMAIN\user/віртуальний DN, lock після 3 невдач без lockout в AD (`badPwdCount` = 3), негативний кеш, honeytoken, recon, PROXY protocol, failover dc1 → dc2 → dc1, webhook HMAC, SSE, `check --online`. CI: `.github/workflows/samba.yml` (nightly, ≤ 15 хв).
 - [x] `build.sh --dhi` з перевіркою логіну, SBOM (syft), cosign-підпис (ключ або keyless після push, локально — `NO_SIGN=1`), DHI-теги закріплено (`TestDHITagsPinned`), GitHub Release workflow `.github/workflows/release.yml` з артефактами linux/windows + образ DHI у GHCR. BLOCKED: pull DHI-образів у середовищі агента (`dhi.io` недоступний) — перевіряє CI з `DHI_USERNAME`/`DHI_TOKEN`.
-- [x] `docs/`: README (швидкий старт: Docker Compose, rootless Podman Quadlet, Virola в одному стеку), virola.md, windows.md, security.md, api.md, events.md, samba.md, release.md, limitations.md. Перевірено з нуля: Compose (образ `plain` з цього Dockerfile, Samba-стенд), Virola-стек зі стенд-ін клієнтом, Quadlet — `quadlet -dryrun` (Podman 4.9.3). BLOCKED: образ Virola Server (virola.io недоступний), Podman під systemd (немає systemd).
+- [x] `docs/`: README (швидкий старт: Docker Compose, rootless Podman Quadlet, застосунок в одному стеку), app-stack.md, windows.md, security.md, api.md, events.md, samba.md, release.md, limitations.md. Перевірено з нуля: Compose (образ `plain` з цього Dockerfile, Samba-стенд), стек застосунку зі стенд-ін клієнтом, Quadlet — `quadlet -dryrun` (Podman 4.9.3). BLOCKED: реальний застосунок у стеку, Podman під systemd (немає systemd).
 - [x] Усі OPEN у `docs/DECISIONS.md` закрито (CLOSED/DECIDED) або переведено в LIMITATION (`docs/limitations.md`).
 **КП:** `make integration-samba` зелений; release workflow проходить у dry-run; README-сценарій відтворюється з нуля на чистій машині з Docker.
 
@@ -151,7 +151,7 @@
 - [x] А.9 Ланцюг постачання і CI: govulncheck чистий, ліцензії за allowlist; GitHub Actions закріплені за повним SHA, `permissions:` мінімальні на кожному job, секрети недоступні з pull_request з форків; Dockerfile non-root/read-only/без shell, DHI за digest; seccomp достатній і не надмірний (тест запуску); reproducible build (-trimpath, без VCS), SBOM, підпис.
 - [x] А.10 Конфіг і валідація: невідомі ключі → помилка; небезпечні комбінації → помилка/WARN за SPEC; include-glob не виходить за теку конфігу без явного дозволу.
 - [x] Б. Відповідність ТЗ: `docs/TRACEABILITY.md` (кожна вимога SPEC → файл/функція → тест → статус); 49 сценаріїв TESTING.md → назва тесту або «немає»; `docs/config.md`, `docs/openapi.yaml`, `docs/events.schema.json` звірено з кодом в обох напрямках; КП §13 SPEC пункт за пунктом.
-- [x] В. `docs/THREAT_MODEL.md` (активи, межі довіри, нападники, STRIDE по компонентах); `docs/AUDIT.md` (ID, серйозність, компонент, опис, відтворення — тест, виправлення — коміт або прийнятий ризик; розділ «Залишкові ризики» з ручним чеклістом для AD/Podman/Windows/Virola); Critical/High виправлені окремими комітами `sec: <опис>` з регресійним тестом; Medium виправлені або прийняті; Low/Info перелічені.
+- [x] В. `docs/THREAT_MODEL.md` (активи, межі довіри, нападники, STRIDE по компонентах); `docs/AUDIT.md` (ID, серйозність, компонент, опис, відтворення — тест, виправлення — коміт або прийнятий ризик; розділ «Залишкові ризики» з ручним чеклістом для AD/Podman/Windows/застосунку); Critical/High виправлені окремими комітами `sec: <опис>` з регресійним тестом; Medium виправлені або прийняті; Low/Info перелічені.
 - [x] Фінальний незалежний прохід: субагент зі свіжим контекстом отримав лише код і SPEC.md (без AUDIT.md); знайдено й виправлено FP-1 (Critical), FP-2, FP-6 (High), FP-7b (Medium); FP-8 прийнято з WARN; FP-9, FP-10 не підтверджено (`docs/AUDIT.md`, «Фінальний незалежний прохід»).
 **КП:** CI зелений (локально; govulncheck/licenses/shellcheck — у GitHub CI на PR); BLOCKED: прогони fuzz і samba через `workflow_dispatch` потрібно запустити вручну (у сесії немає доступу до запуску workflow); коміт `stage-14: security audit`; PR у main з підсумком знахідок за серйозністю; PR не зливається агентом.
 
@@ -171,7 +171,7 @@
 - [x] Ефективний фільтр в одному місці (`profile.Rules.Restrict`, `Outside`) на AST; `ErrNoSource` → відмова.
 - [x] Застосування: пошук і читання, bind за віртуальним DN, `require_membership`, `ad_groups`, `include`, обхід generic-груп, `members.bases`, репліка, TTL-кеш, тестовий endpoint, `check --online`, API `/v1/profiles`, `aldapctl profiles`, TUI.
 - [x] Тести: валідація, `Restrict`/`Compile`, сценарій Helpdesk (AD і generic, з `bases` і без), спроби обходу, оракул, інваріант «лише звуження» на згенерованих конфігах, reload із поганими `sources`, кеш, Samba AD (`TestSamba_Sources`).
-- [x] Документація: `SPEC.md` 1.1, `docs/config.md`, `docs/virola.md`, приклади конфігів, `THREAT_MODEL`, `DECISIONS`, `TRACEABILITY`, незалежний аудит у `docs/AUDIT.md`.
+- [x] Документація: `SPEC.md` 1.1, `docs/config.md`, `docs/app-stack.md`, приклади конфігів, `THREAT_MODEL`, `DECISIONS`, `TRACEABILITY`, незалежний аудит у `docs/AUDIT.md`.
 - [x] Знахідки аудиту: F2 (bind `DOMAIN\user`/sAMAccountName за DN акаунта, `SPEC.md` 1.2), F1 (порівняння DN, `#hex`, групові бази) — з тестами, у т. ч. Samba (`TestSamba_UPNConfusion`).
 - [x] Другий незалежний прохід: V1 (один бюджет невдач для UPN поза піддеревами), V2 (İ/ı у порівнянні DN), V3 (розміщення записів за написанням бази каталогом), V4 (mock: `:dn:`, OID, пробіли) — з регресійними тестами й мутаційною перевіркою.
 - [x] Третій незалежний прохід: W1 (база фільтрованого джерела, якої каталог не знаходить чи не показує, — відмова пошуку), W2 (mock: `(attr:=v)` на DN-атрибутах і `objectCategory`, значення під усіма іменами атрибута) — з регресійними тестами й мутаційною перевіркою.
@@ -198,11 +198,11 @@
 
 ## Stage 19 — Нейтральні приклади і шаблони сповіщень
 Читати: `SPEC.md` §12, §23.4; `docs/DECISIONS.md` «Neutral examples», «Notify templates».
-- [ ] Профіль-приклад `app` замість назви конкретного продукту: `SPEC.md`, `aldap.toml.example`, `docs/`, `deploy/`, `testdata/`, тести. `deploy/virola-stack` → `deploy/app-stack`, `docs/virola.md` → `docs/app-stack.md`, podman-юніти.
-- [ ] Назва продукту лишається лише як значення `channel.type` і в описі цього шаблону сповіщень.
-- [ ] `channel.type = "ntfy"` за офіційною документацією сервісу (формат запиту перевірити, не вигадувати); тести з підставним сервером.
-- [ ] Документація: `telegram`, `virola`, `ntfy` — шаблони вебхука; чинні конфігурації працюють без змін (тест).
-- [ ] Версія і `CHANGELOG.md`.
+- [x] Профіль-приклад `app` замість назви конкретного продукту: `SPEC.md`, `aldap.toml.example`, `docs/`, `deploy/`, `testdata/`, тести. Приклад стеку — `deploy/app-stack` і `docs/app-stack.md`, podman-юніти `aldap-app.*`.
+- [x] Назва продукту лишається лише як значення `channel.type` і в описі цього шаблону сповіщень.
+- [x] `channel.type = "ntfy"` за офіційною документацією сервісу (формат запиту перевірити, не вигадувати); тести з підставним сервером.
+- [x] Документація: `telegram`, `virola`, `ntfy` — шаблони вебхука; чинні конфігурації працюють без змін (тест).
+- [x] Версія і `CHANGELOG.md`.
 **КП:** `make ci` зелений; golden без змін; пошук назви продукту в репозиторії знаходить лише шаблон сповіщень, його тести й опис.
 
 ## Stage 20 — Сховище, ключ, режими, блокування ALDAP

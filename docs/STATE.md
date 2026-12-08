@@ -2,6 +2,14 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 19 — нейтральні приклади і шаблони сповіщень, версія 0.3.0 (2026-12-08)
+- Зроблено: профіль-приклад `app` у `SPEC.md`, `aldap.toml.example`, `docs/`, `deploy/`, тестах; приклад стеку — `deploy/app-stack`, `docs/app-stack.md`, podman-юніти `aldap-app.*`; образ застосунку задається обов'язковою змінною `APP_IMAGE`.
+- Новий тип каналу `ntfy` (`internal/notify/channels.go`, валідація в `internal/config/validate.go`), тести з підставним сервером (`internal/notify/ntfy_test.go`), рядки валідації в `TestValidate_Rules`.
+- `docs/notify.md`: `telegram`, `virola`, `ntfy` — шаблони вебхука; конфігурації попередніх версій — `TestValidate_ChannelsUnchanged`, `TestStage8_NotifyAttack`.
+- Назва продукту лишилася лише як тип каналу, у його тестах і описі (`git grep -i`).
+- Перед етапом: PR із перенесеними оновленнями Dependabot (0.2.1).
+- Далі: Stage 20 — сховище, ключ, режими, блокування ALDAP.
+
 ## Stage 18 — відповідність спільним правилам, версія 0.2.0 (завершено 2026-12-08)
 - Зроблено: версія у файлі `VERSION` (0.2.0; `CHANGELOG.md` без `[Unreleased]`, попереднє — 0.1.0); digest базових образів на кожну збірку (`build.sh` → build-аргументи `*_DIGEST`, `dist/base-images.txt`, мітки); Dependabot; сканування секретів gitleaks з модуля `tools/` (`make secrets`, самоперевірка на підкладеному токені); `scripts/changes.sh` і легкий шлях для змін лише в документації; `timeout-minutes`, `concurrency`, `persist-credentials: false`; ліміти в усіх compose, LDAPS на хості 1636, `restart: always`; `docs/podman.md` (перезавантаження, `podman unshare chown`, cgroup); `make docs-check`.
 - Тести: `cmd/aldap/stage18_test.go` (workflow, Dependabot, версія, класифікатор і пошук документів, які читає код, compose, digest у `Dockerfile`, `build.sh` з підставним `docker`, `check-secrets.sh`); мутації перевірено вручну.
@@ -49,21 +57,21 @@
 - Зупинився: PR відкрито. Далі — рев'ю людиною, запуск fuzz/samba вручну, ручний чекліст із `docs/AUDIT.md`; digest-піни DHI, `image`-job на PR, SOURCE_DATE_EPOCH — відкриті Low/Medium (прийнято).
 
 ## Stage 13 — Samba AD, DHI, реліз (завершено 2026-10-26)
-- Зроблено: `deploy/samba-dc/` (2 незалежні DC, LDIF + `provision.py`, паролі й CA генерує `init.sh` у git-ignored `secrets/`, CA → `testdata/samba-ca.pem`), `make integration-samba`, `cmd/aldap/samba_test.go` (8 тестів: Virola, bind-форми, lock + `badPwdCount`=3, негативний кеш, recon, honeytoken, PROXY, failover, webhook HMAC, SSE, `check --online`) — локально зелено за ~15 с; `.github/workflows/samba.yml` (≤ 15 хв).
+- Зроблено: `deploy/samba-dc/` (2 незалежні DC, LDIF + `provision.py`, паролі й CA генерує `init.sh` у git-ignored `secrets/`, CA → `testdata/samba-ca.pem`), `make integration-samba`, `cmd/aldap/samba_test.go` (8 тестів: застосунок, bind-форми, lock + `badPwdCount`=3, негативний кеш, recon, honeytoken, PROXY, failover, webhook HMAC, SSE, `check --online`) — локально зелено за ~15 с; `.github/workflows/samba.yml` (≤ 15 хв).
 - Реліз: `.github/workflows/release.yml` (бінарники 3 платформ, SHA256SUMS + keyless cosign, SBOM, DHI-образ у GHCR, notes з CHANGELOG; dry run на PR/dispatch), `scripts/release-notes.sh`, `docs/release.md`. DHI-теги закріплено за публічним build-log DHI (`TestDHITagsPinned`).
 - Виправлено: власник `/var/lib/aldap`, `/run/aldap` в образах (65532); `build.sh` підписує digest після push; Quadlet `StopTimeout=` → `PodmanArgs=--stop-timeout=40` (знайдено `quadlet -dryrun` Podman 4.9.3).
-- Quick start: `deploy/quickstart/`, `deploy/virola-stack/`, README з 3 варіантами; Compose і Virola-стек (зі стенд-ін клієнтом) перевірено з чистої копії проти Samba-стенду; `docs/limitations.md`; у DECISIONS 0 OPEN.
-- BLOCKED: образ Virola Server (virola.io недоступний), Podman під systemd, pull з dhi.io, локальні `make vuln`/`make licenses` (працюють у CI).
+- Quick start: `deploy/quickstart/`, `deploy/app-stack/`, README з 3 варіантами; Compose і стек застосунку (зі стенд-ін клієнтом) перевірено з чистої копії проти Samba-стенду; `docs/limitations.md`; у DECISIONS 0 OPEN.
+- BLOCKED: реальний застосунок у стеку, Podman під systemd, pull з dhi.io, локальні `make vuln`/`make licenses` (працюють у CI).
 - Середовище: Docker daemon запускається вручну (`dockerd`), Docker Hub дає 429 → образи з `mirror.gcr.io`; apt лише через `archive.ubuntu.com` по HTTPS з CA проксі (build secret `apt_ca`).
 - Зупинився: після коміту `stage-13: Samba AD, DHI, release`, PR у main.
-- Далі: власник — секрети `DHI_USERNAME`/`DHI_TOKEN`, перейменувати `[Unreleased]` → `[X.Y.Z]`, тег `vX.Y.Z`; ручні чеклісти Virola/Podman/Windows (`docs/limitations.md`).
+- Далі: власник — секрети `DHI_USERNAME`/`DHI_TOKEN`, перейменувати `[Unreleased]` → `[X.Y.Z]`, тег `vX.Y.Z`; ручні чеклісти застосунку/Podman/Windows (`docs/limitations.md`).
 
-## Stage 12b — Socket activation, PROXY protocol, Virola (завершено 2026-10-26)
+## Stage 12b — Socket activation, PROXY protocol, застосунок (завершено 2026-10-26)
 - Зроблено: `cmd/aldap/activation.go` — успадковані сокети systemd (`LISTEN_PID/FDS/FDNAMES`, лише TCP, змінні прибираються з env), належать процесу: accept-горутина на сокет + «лізинг» для `listener.Server`; reload їх не закриває, навіть коли прибирає `systemd:<name>`. `socketPool` — запис = кілька сокетів (`lns`), `DirectSource` для успадкованих. `internal/listener/proxyproto.go` — PROXY v1/v2 (власний парсер), читання заголовка поза accept-циклом у межах first-packet timeout, per-IP ліміт за IP із заголовка, `insecure_config{proxy_protocol_untrusted}`. Конфіг: `profile.<name>.proxy_protocol`, `systemd:<name>` у `listen` (валідація імені, унікальність, `trusted_cidrs` обов'язковий, /0 заборонено).
 - Виправлено баг: `ratelimit.Policy.PreBind` для `allow_cidrs` пропускав lock акаунта і негативний кеш; тепер звільняє лише від IP-лімітів. `ids` — `KnownSource` (успадкований сокет, довірений PROXY, `allow_cidrs` профілю) не рахується детектором `client_ip_masked`.
-- Deploy/docs: `deploy/podman/aldap-virola.socket` + `aldap-virola.container`; `docs/podman.md` (socket activation, system-сервіс з `User=` з попередженням), `docs/proxy-protocol.md` (Traefik ≥ 3.5.2, `serversTransport` + `@file`), `docs/virola.md`, `docs/security.md`, `docs/listener.md`.
-- Тести: `internal/listener/proxyproto_test.go`, `cmd/aldap/activation_test.go` (дескриптори через dup3), `cmd/aldap/stage12b_test.go` (integration: socket activation + reload, PROXY + rate limit/IDS/masked, Virola `allow_cidrs` — падає на старому коді), `TestPolicy_AllowCIDRsKeepAccountLimits`, `TestKnownSource_AllowCIDRs`, `TestPodmanSocketActivation`, кейси masked.
-- Рішення (DECISIONS 2026-10-26): socket activation, PROXY protocol (недовірений пір без заголовка обслуговується під своєю IP), фікс `allow_cidrs`, known sources. OPEN: перевірка на хості з Podman/systemd (BLOCKED), власний CA у Virola.
+- Deploy/docs: `deploy/podman/aldap-app.socket` + `aldap-app.container`; `docs/podman.md` (socket activation, system-сервіс з `User=` з попередженням), `docs/proxy-protocol.md` (Traefik ≥ 3.5.2, `serversTransport` + `@file`), `docs/app-stack.md`, `docs/security.md`, `docs/listener.md`.
+- Тести: `internal/listener/proxyproto_test.go`, `cmd/aldap/activation_test.go` (дескриптори через dup3), `cmd/aldap/stage12b_test.go` (integration: socket activation + reload, PROXY + rate limit/IDS/masked, `allow_cidrs` застосунку — падає на старому коді), `TestPolicy_AllowCIDRsKeepAccountLimits`, `TestKnownSource_AllowCIDRs`, `TestPodmanSocketActivation`, кейси masked.
+- Рішення (DECISIONS 2026-10-26): socket activation, PROXY protocol (недовірений пір без заголовка обслуговується під своєю IP), фікс `allow_cidrs`, known sources. OPEN: перевірка на хості з Podman/systemd (BLOCKED), власний CA у застосунку.
 - Окремим комітом `chore: remove committed binary` прибрано `aldap` з кореня, `/aldap` і `/aldapctl` у `.gitignore`.
 - Зупинився: після коміту `stage-12b: socket activation, PROXY protocol`, PR у main.
 - Далі: Stage 13 — Samba AD, DHI, реліз.
@@ -133,7 +141,7 @@
 
 ## Stage 5 — Віртуальний каталог (завершено 2026-10-19)
 - Зроблено: `internal/vdir` — віртуальні групи (`groups.go`: bases+filter ∪ ad_groups (AD in-chain / generic обхід `member` з `nested_depth`) ∪ include − exclude, ∩ profile.filter; кеш membership на `cache.ttl`; `member`/`memberOf` завжди віртуальні; `(member=)`/`(memberOf=)`), `attrs.computed`/`attrs.mask`/`objectclass.map` (`internal/profile/attrs.go`), локальний матчер `match.go` і пост-фільтрація до маскування, honeytokens (`honeytoken.go`: entry-пастки у пошуку/групах, події `honeytoken`+`lock`, `MemoryLocks`, `bind_blocked{ip_locked}`), `mode=honeypot` (без upstream), `mode=mock` (`mock.go`, TOML/CSV), `Directory.Test` + `aldap check --as-client` (`cmd/aldap/asclient.go`), `listener.NewConn`. Опис — `docs/vdir.md`.
-- Покриття: `vdir` ≈95%, `profile` ≈96%. Тести: `internal/vdir/stage5_test.go` (Virola, джерела груп, generic nested, computed/mask/objectclass, honeytokens, honeypot, mock, Test/locks), `cmd/aldap/stage5_test.go` (`integration`: Virola e2e через ldaps/go-ldap, honeypot+mock, `check --as-client`, `TestDaemon_Ldap3` з `testdata/ldap3_test.py`; CI ставить `ldap3` через pip).
+- Покриття: `vdir` ≈95%, `profile` ≈96%. Тести: `internal/vdir/stage5_test.go` (сценарій застосунку, джерела груп, generic nested, computed/mask/objectclass, honeytokens, honeypot, mock, Test/locks), `cmd/aldap/stage5_test.go` (`integration`: сценарій застосунку e2e через ldaps/go-ldap, honeypot+mock, `check --as-client`, `TestDaemon_Ldap3` з `testdata/ldap3_test.py`; CI ставить `ldap3` через pip).
 - Рішення (DECISIONS 2026-10-19): memberOf завжди віртуальний; TTL membership = `cache.ttl`; computed читають upstream-імена; post-filter до mask; honeypot-семантика; формат mock; `--as-client`.
 - Спостережено: `TestIntegration_FailoverAndReturnToPrimary` (`internal/upstream`, Stage 3) один раз упав у повному `make integration` під `-race`, 4 повтори пройшли — ймовірний flake за часом, код Stage 3 не змінювався.
 - Відкрите: IP-lock за honeytoken живе в `vdir.MemoryLocks` до Stage 6 (пошуки з заблокованого IP не блокуються); суфікс колізії RDN визначається в межах result set / membership set (Stage 9); `require_membership` перевіряє лише `filter` (членство в групі ⊂ filter).
