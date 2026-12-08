@@ -2,6 +2,14 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 18 — відповідність спільним правилам, версія 0.2.0 (завершено 2026-12-08)
+- Зроблено: версія у файлі `VERSION` (0.2.0; `CHANGELOG.md` без `[Unreleased]`, попереднє — 0.1.0); digest базових образів на кожну збірку (`build.sh` → build-аргументи `*_DIGEST`, `dist/base-images.txt`, мітки); Dependabot; сканування секретів gitleaks з модуля `tools/` (`make secrets`, самоперевірка на підкладеному токені); `scripts/changes.sh` і легкий шлях для змін лише в документації; `timeout-minutes`, `concurrency`, `persist-credentials: false`; ліміти в усіх compose, LDAPS на хості 1636, `restart: always`; `docs/podman.md` (перезавантаження, `podman unshare chown`, cgroup); `make docs-check`.
+- Тести: `cmd/aldap/stage18_test.go` (workflow, Dependabot, версія, класифікатор і пошук документів, які читає код, compose, digest у `Dockerfile`, `build.sh` з підставним `docker`, `check-secrets.sh`); мутації перевірено вручну.
+- Перевірено в сесії: Samba 10/10 з лімітами; quick start з лімітами проти стенду (healthy, LDAPS 1636, `check --online`); образ `--plain` з digest. DHI-збірка — BLOCKED (`dhi.io`).
+- Середовище: локальна копія мала стару SHA-1-історію — репозиторій тепер SHA-256, потрібен новий клон; github.com releases недоступні (gitleaks — через Go module proxy); `docs.podman.io` недоступний.
+- OPEN (DECISIONS 2026-12-08): `ldap3` без хешів у CI, коментарі `# v6` біля дій, `golangci-lint@latest`, `MPL-2.0` в `ALLOWED_LICENSES`.
+- Далі: Stage 19 — нейтральні приклади і шаблони сповіщень (версія 0.3.0).
+
 ## Stage 17 — ТЗ 2.0 (завершено 2026-12-07)
 - Зроблено: `SPEC.md` 2.0 (§15–§24) — режими `proxy` і `vault`, сховище з ключем із двох половин (друга — файл або Keyholder), копія каталогу на диску, блокування ALDAP, власні паролі з перехідним періодом, посилання для встановлення пароля, код 2FA, вебконтейнер `aldap-web` (панель адміністратора і сторінка користувача).
 - Лише документація: коду не змінено. Макети — `docs/ui/mockups/` (18 сторінок двома мовами), опис — `docs/ui/README.md`. Спільні правила — `.claude/rules/`.

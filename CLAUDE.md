@@ -81,6 +81,11 @@ make fuzz           # 2 хв fuzz на ldapfilter/dn/ber
 - Виводи команд обрізай до помилок: `2>&1 | grep -E 'FAIL|ERROR|error' -A5 | head -100`.
 - Шумні задачі (fuzz, govulncheck, великі логи) віддавай субагенту і повертай лише висновок.
 
+## Уроки
+- Репозиторій у форматі SHA-256: якщо `git fetch` пише `mismatched algorithms`, локальна копія застаріла — зробити новий клон (`git rev-parse --show-object-format` → `sha256`).
+- Завантаження з github.com (releases) і `docs.podman.io` із сесії недоступні: Go-інструменти брати через Go module proxy (модуль `tools/`), факти про Podman — із сирцевих файлів його репозиторію.
+- `docker build` у сесії: `go mod download` у контейнері потребує `--network host`, `HTTPS_PROXY` і CA проксі як build secret; у `Dockerfile` проєкту цього не додавати.
+
 # Compact instructions
 При стисненні контексту зберігати:
 - номер поточного етапу (`Stage N`) і які його пункти вже виконані;

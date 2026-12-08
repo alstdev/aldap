@@ -7,7 +7,7 @@ services:
     #   context: .
     #   target: dhi
     container_name: aldap
-    restart: unless-stopped
+    restart: always
     read_only: true
     cap_drop: [ALL]
     security_opt:
@@ -16,8 +16,22 @@ services:
     tmpfs:
       - /tmp:size=64m,mode=1777
       - /run/aldap:size=8m,uid=65532,gid=65532,mode=0700
+    # Resource limits (raise for large replica caches) and no core dumps:
+    # a core dump of ALDAP would hold passwords and keys.
+    mem_limit: 512m
+    cpus: 2
+    pids_limit: 256
+    ulimits:
+      core: 0
+    # ALDAP listens on the profile ports (636) inside the container without
+    # capabilities; this lowers the limit in the container's own network
+    # namespace only (rootless podman keeps 1024 otherwise, docs/podman.md).
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 0
+    # Host ports are 1024 or higher (rootless podman, docs/podman.md); the
+    # host port of the LDAPS profile is set by ALDAP_LDAPS_PORT.
     ports:
-      - "636:636"      # profile.virola (ldaps)
+      - "${ALDAP_LDAPS_PORT:-1636}:636"  # profile.virola (ldaps)
       - "1389:1389"    # profile.honeypot
       - "127.0.0.1:8636:8636"  # API, loopback only
     volumes:

@@ -23,17 +23,18 @@ cp /path/to/your-ad-ca.pem config/ad-ca.pem
 mkdir -p secrets
 printf '%s' 'the AD service account password' > secrets/ad_pass
 openssl rand -hex 24 | tr -d '\n' > secrets/virola_bind   # the password your application binds with
-# Compose mounts secret files as they are on the host: make them readable by the image user only.
+# Compose mounts secret files as they are on the host: make them readable by the image user only
+# (rootless podman: `podman unshare chown 65532:65532 secrets/*`, docs/podman.md).
 sudo chown 65532:65532 secrets/* && sudo chmod 0400 secrets/*
 docker compose up -d --wait
 docker compose exec aldap aldap check --online             # every DC, service bind, bases, audit
 ```
 
-Point the application at `ldaps://<host>:636`, base `ou=users,ou=virola,dc=aldap`, bind DN `cn=virola,ou=services,dc=aldap` with the password from `secrets/virola_bind`, login attribute `userPrincipalName`. The application must trust ALDAP's built-in CA:
+Point the application at `ldaps://<host>:1636` (host port `ALDAP_LDAPS_PORT`, default 1636; ALDAP listens on 636 inside the container), base `ou=users,ou=virola,dc=aldap`, bind DN `cn=virola,ou=services,dc=aldap` with the password from `secrets/virola_bind`, login attribute `userPrincipalName`. The application must trust ALDAP's built-in CA:
 
 ```sh
 docker compose cp aldap:/var/lib/aldap/ca/ca.crt ./aldap-ca.crt
-LDAPTLS_CACERT=./aldap-ca.crt ldapsearch -LLL -H ldaps://127.0.0.1:636 -x \
+LDAPTLS_CACERT=./aldap-ca.crt ldapsearch -LLL -H ldaps://127.0.0.1:1636 -x \
   -D cn=virola,ou=services,dc=aldap -y <(sudo cat secrets/virola_bind) \
   -b ou=users,ou=virola,dc=aldap '(uid=*)' uid mail memberOf
 ```

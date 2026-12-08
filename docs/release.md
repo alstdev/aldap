@@ -20,11 +20,20 @@ Before anything is published the workflow re-runs `go vet`, `make test` and the 
 (`samba.yml`) on the tagged commit. The GitHub Release is created only when the binaries, the
 image build, the tests and the Samba bench all succeeded.
 
+## Version
+
+The project version is the file `VERSION` (`MAJOR.MINOR.PATCH`); `make build`, `build.sh` and
+the image label `org.opencontainers.image.version` use `v<VERSION>`. Every pull request that
+changes what users get raises it and adds its `## [X.Y.Z]` section on top of `CHANGELOG.md`:
+a stage raises the minor version (`0.2.0`, `0.3.0`, …), every further pull request of the same
+stage the patch version (`0.2.1`, …). Documentation-only pull requests do not raise it.
+`TestVersionInSync` keeps `VERSION` and the newest `CHANGELOG.md` section equal.
+
 ## Cutting a release (owner)
 
-1. Rename `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD` (and start a new
-   empty `[Unreleased]`); merge to `main` with green CI. A tag without its section fails the
-   workflow (`no CHANGELOG section for X.Y.Z`).
+1. The commit to release has green CI on `main`; its `VERSION` is the version to tag and its
+   `CHANGELOG.md` has the `## [X.Y.Z]` section. A tag that differs from `VERSION` or has no
+   section fails the workflow.
 2. Make sure the repository secrets `DHI_USERNAME` and `DHI_TOKEN` exist (a Docker account with
    access to `dhi.io`): on a tag the image job **fails** without them — no release without the
    image SBOM.
@@ -37,7 +46,7 @@ only in the release job; everything else runs with `contents: read`.
 
 `workflow_dispatch` (Actions → release → Run workflow) and pull requests that change
 `release.yml`, `scripts/release-notes.sh`, `build.sh` or `Dockerfile` run the same jobs as a dry
-run: version `v0.0.0-dryrun.<sha>`, notes from `[Unreleased]`, binaries, SBOM and checksums built
+run: version `v<VERSION>-dryrun.<sha>`, notes from the `VERSION` section, binaries, SBOM and checksums built
 and verified, the DHI image built but not pushed. Nothing is signed (a keyless signature is
 itself a public Rekor entry), pushed or released; the job summary lists the files. Without DHI
 secrets the dry run skips the image with a warning. `workflow_dispatch` needs the workflow on the
@@ -60,3 +69,23 @@ sha256sum -c SHA256SUMS --ignore-missing
 the `go.mod` toolchain) and `dhi.io/static:20250419-debian13`; `TestDHITagsPinned` keeps the two
 files and `go.mod` in step. When the toolchain moves, move the golang tag with it (the catalog:
 <https://hub.docker.com/hardened-images/catalog/dhi/golang>). Pull requires `docker login dhi.io`.
+
+## Base images
+
+Every image build is pinned by digest. A digest (`sha256:…`) identifies the exact content of an
+image; a tag can be moved to other content by the registry, a digest cannot. `build.sh` pulls
+each base image by its tag, reads the digest of what it pulled and passes it as a build
+argument (`DHI_GOLANG_DIGEST`, `DHI_STATIC_DIGEST`, `GOLANG_DIGEST`), so `FROM` uses
+`<image>:<tag>@<digest>` and every stage of one build uses the same image. The pinned
+references are written to `dist/base-images.txt` (a release attaches it), and the runtime base
+is in the image labels `org.opencontainers.image.base.name` and
+`org.opencontainers.image.base.digest`:
+
+```sh
+docker image inspect --format '{{json .Config.Labels}}' aldap/aldap:latest
+```
+
+A build therefore always starts from the current image of a pinned tag, with its security
+fixes, and records exactly which image that was. To rebuild from the same base images, pass the
+recorded digests: `DHI_GOLANG_DIGEST=sha256:… DHI_STATIC_DIGEST=sha256:… ./build.sh --dhi`; a
+malformed digest or one the registry does not have stops the build before it starts.

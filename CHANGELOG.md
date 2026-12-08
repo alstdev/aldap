@@ -1,6 +1,14 @@
 # Changelog
 
-## [Unreleased]
+## [0.2.0]
+- Stage 18 (shared rules): the project version is the file `VERSION` (this is 0.2.0; `make build`, `build.sh`, the image label `org.opencontainers.image.version` and the release workflow use it, a tag that differs from it fails the release); the earlier changes are listed under 0.1.0.
+- Images: every build is pinned by digest — `build.sh` pulls each base image by tag, builds `FROM <image>:<tag>@<digest>` (build arguments `DHI_GOLANG_DIGEST`, `DHI_STATIC_DIGEST`, `GOLANG_DIGEST`, which also accept a recorded digest) and writes the references to `dist/base-images.txt` and the image labels `org.opencontainers.image.base.name`/`base.digest`; a malformed or unknown digest stops the build.
+- Compose: every service has `mem_limit`, `cpus`, `pids_limit` and `ulimits: core: 0`; the LDAPS profile is published on host port **1636** (`ALDAP_LDAPS_PORT`, was 636) in `docker-compose.yml` and the quick start, ALDAP still listens on 636 inside the container (`sysctls: net.ipv4.ip_unprivileged_port_start: 0` for rootless podman).
+- CI: secret scan of the full history on every pull request, documentation-only ones included (gitleaks pinned with module hashes in `tools/go.mod`, `.gitleaks.toml`, `make secrets`, a planted-token self-test on every run); documentation-only pull requests run only the light job (privacy, secret scan, `make docs-check` for relative Markdown links), the other jobs are skipped by a condition and report success; `timeout-minutes` on every job, one concurrency group per pull request with `cancel-in-progress`, `persist-credentials: false` on every checkout; Dependabot weekly for Go modules, the tools module, GitHub Actions and the Dockerfiles, minor and patch updates grouped, security updates never.
+- `make privacy` no longer reports the `.git` file of a git worktree (it holds the absolute path of the main repository), so the check passes in the fresh worktree the shared rules require.
+- Docs: `docs/podman.md` — start after a reboot (`loginctl enable-linger`, `podman-restart.service`), ownership of bind-mounted folders (`podman unshare chown`), cgroup delegation for the limits; `docs/release.md` — version and base images.
+
+## [0.1.0]
 - Stage 17 (specification 2.0, documentation only): `SPEC.md` §15–§24 describe the `proxy` and `vault` modes, own passwords, the on-disk directory copy, ALDAP blocks, 2FA codes, the admin panel and the user page; `TASKS.md` gains stages 18–26 and `TESTING.md` scenarios 50–97; web mockups live in `docs/ui/mockups/`; shared rules live in `.claude/rules/`. No code changes.
 - Toolchain raised to go1.26.11 and `dhi.io/golang:1.26.11-debian13-dev` (GO-2026-6859 in `net/http`, reported by govulncheck).
 - CI: `actions/checkout` pinned to v6.1.0 in every workflow: v4 cannot check out a SHA-256 repository (every job failed at checkout).

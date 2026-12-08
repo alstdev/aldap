@@ -11,7 +11,8 @@
 #                   separated); default: the project commit identity and the
 #                   GitHub service address.
 #
-# Built-in checks (case-insensitive, every file except .git, binary files skipped):
+# Built-in checks (case-insensitive, every file except the .git directory or the
+# .git file of a worktree, binary files skipped):
 # commit trailers that attribute or link a session, session links, session
 # branch names, e-mail addresses outside reserved domains, home directories
 # other than generic examples.
@@ -33,7 +34,7 @@ findings="$work/findings"
 
 # grep_tree PATTERN_ARGS... — prints path:line of matching lines only.
 grep_tree() {
-  grep -rnIi --exclude-dir=.git "$@" . 2>/dev/null | cut -d: -f1,2 | sed 's#^\./##' || true
+  grep -rnIi --exclude-dir=.git --exclude=.git "$@" . 2>/dev/null | cut -d: -f1,2 | sed 's#^\./##' || true
 }
 
 report() { # report CHECK < path:line lines
@@ -69,7 +70,7 @@ grep_tree -E "$branch_re" | report "session branch name"
 #    (x@v1.2.3) and systemd instance units (user@1001.service) are not addresses.
 allowed="$work/allowed"
 printf '%s\n' "$allowed_emails" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | tr '[:upper:]' '[:lower:]' | grep -v '^$' > "$allowed" || true
-{ grep -rnIoiE --exclude-dir=.git '[[:alnum:]._%+-]+@[[:alnum:].-]+\.[[:alpha:]]{2,}' . 2>/dev/null || true; } |
+{ grep -rnIoiE --exclude-dir=.git --exclude=.git '[[:alnum:]._%+-]+@[[:alnum:].-]+\.[[:alpha:]]{2,}' . 2>/dev/null || true; } |
   awk -F: -v allowed_file="$allowed" '
   BEGIN { while ((getline a < allowed_file) > 0) ok[a] = 1 }
   {
@@ -85,7 +86,7 @@ printf '%s\n' "$allowed_emails" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:spa
 
 # 5. Home directories other than generic examples (case-sensitive: /users/ in
 #    URL paths is not a home directory).
-{ grep -rnIoE --exclude-dir=.git '(/home/|/Users/|[A-Za-z]:\\Users\\)[[:alnum:]._-]+' . 2>/dev/null || true; } |
+{ grep -rnIoE --exclude-dir=.git --exclude=.git '(/home/|/Users/|[A-Za-z]:\\Users\\)[[:alnum:]._-]+' . 2>/dev/null || true; } |
   awk -F: '{
     n = $0; sub(/^[^:]*:[^:]*:/, "", n); sub(/^.*(\/home\/|\/Users\/|\\Users\\)/, "", n); n = tolower(n)
     if (n ~ /^(aldap|jsmith|example|alice)$/) next

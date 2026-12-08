@@ -1,0 +1,13 @@
+# Secret scan configuration (scripts/check-secrets.sh, make secrets): the
+# default rules of gitleaks plus the exceptions below, each limited to the
+# files it is needed for.
+title = "aldap"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fake credentials of Go tests: the S3CR3T- marker that TestNoSecretsInOutput looks for in every output"
+condition = "AND"
+paths = ['''_test\.go$''']
+regexes = ['''^S3CR3T-''']

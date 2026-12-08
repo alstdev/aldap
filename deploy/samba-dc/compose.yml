@@ -18,6 +18,11 @@ x-dc: &dc
   # samba (as root in the container) needs these to drop privileges and bind ports.
   cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, NET_BIND_SERVICE, KILL]
   security_opt: ["no-new-privileges:true"]
+  mem_limit: 1g
+  cpus: 1
+  pids_limit: 1024
+  ulimits:
+    core: 0
 
 services:
   dc1:

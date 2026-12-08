@@ -25,18 +25,22 @@ env:
   GOTOOLCHAIN: auto
   IMAGE: aldap/aldap
 
+# A pull request's dry run is cancelled by its next push; tag runs never are.
 concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
+  group: release-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   plan:
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     outputs:
       publish: ${{ steps.plan.outputs.publish }}
       version: ${{ steps.plan.outputs.version }}
       notes: ${{ steps.plan.outputs.notes }}
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (SHA-256 repositories)
+        with: { persist-credentials: false }
       - id: plan
         env:
           EVENT: ${{ github.event_name }}
@@ -44,12 +48,16 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           SHA: ${{ github.sha }}
         run: |
+          # The project version (docs/release.md «Version»).
+          file_version="$(tr -d '[:space:]' < VERSION)"
+          [[ "$file_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::VERSION is not MAJOR.MINOR.PATCH"; exit 1; }
           if [ "$EVENT" = push ] && [[ "$REF" == refs/tags/v* ]]; then
             # A tag name is attacker-influenced text (git allows $, ;, backticks in refnames).
             [[ "$REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-+.][0-9A-Za-z.-]+)?$ ]] || { echo "::error::tag $REF_NAME is not a version tag vMAJOR.MINOR.PATCH[-suffix]"; exit 1; }
+            [ "${REF_NAME%%[-+]*}" = "v${file_version}" ] || { echo "::error::tag $REF_NAME does not match VERSION ${file_version}"; exit 1; }
             { echo "publish=true"; echo "version=${REF_NAME}"; echo "notes=${REF_NAME}"; } >> "$GITHUB_OUTPUT"
           else
-            { echo "publish=false"; echo "version=v0.0.0-dryrun.${SHA::12}"; echo "notes=Unreleased"; } >> "$GITHUB_OUTPUT"
+            { echo "publish=false"; echo "version=v${file_version}-dryrun.${SHA::12}"; echo "notes=${file_version}"; } >> "$GITHUB_OUTPUT"
             echo "::notice::dry run (${EVENT}): nothing is pushed, signed or released"
           fi
 
@@ -58,8 +66,10 @@ jobs:
     needs: plan
     if: needs.plan.outputs.publish == 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (SHA-256 repositories)
+        with: { persist-credentials: false }
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with: { go-version-file: go.mod, cache: true }
       - run: go vet ./... && make test
@@ -72,8 +82,10 @@ jobs:
   binaries:
     needs: plan
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (SHA-256 repositories)
+        with: { persist-credentials: false }
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with: { go-version-file: go.mod, cache: true }
       - name: Release notes from CHANGELOG.md
@@ -106,6 +118,7 @@ jobs:
   image:
     needs: plan
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     permissions:
       contents: read
     env:
@@ -126,6 +139,7 @@ jobs:
           fi
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (SHA-256 repositories)
         if: steps.dhi.outputs.ok == 'true'
+        with: { persist-credentials: false }
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
         if: steps.dhi.outputs.ok == 'true'
         with: { driver: docker }
@@ -142,12 +156,17 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: steps.dhi.outputs.ok == 'true'
         with: { name: image-sbom, path: "dist/sbom-*.cdx.json" }
+      # The base images the release image was built from, by digest (build.sh).
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.dhi.outputs.ok == 'true'
+        with: { name: base-images, path: dist/base-images.txt }
 
   release:
     needs: [plan, verify, samba, binaries, image]
     # verify and samba are skipped in a dry run.
     if: always() && needs.binaries.result == 'success' && needs.image.result == 'success' && (needs.plan.outputs.publish != 'true' || (needs.verify.result == 'success' && needs.samba.result == 'success'))
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: write
       id-token: write
@@ -159,6 +178,9 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         continue-on-error: true   # absent in a dry run without DHI secrets
         with: { name: image-sbom, path: dist/ }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        continue-on-error: true   # absent in a dry run without DHI secrets
+        with: { name: base-images, path: dist/ }
       - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
         if: env.PUBLISH == 'true'
       - name: Sign checksums (keyless)
@@ -172,7 +194,7 @@ jobs:
           {
             echo "## Release dry run $VERSION"
             echo; echo '```'; ls -l dist/; echo '```'
-            echo; echo "### Notes (CHANGELOG [Unreleased], first 40 lines)"; head -n 40 release-notes.md
+            echo; echo "### Notes (first 40 lines)"; head -n 40 release-notes.md
           } >> "$GITHUB_STEP_SUMMARY"
           (cd dist && sha256sum -c SHA256SUMS)
       - uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3

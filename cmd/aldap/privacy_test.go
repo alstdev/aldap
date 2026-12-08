@@ -112,6 +112,16 @@ func TestCheckPrivacy_Tree(t *testing.T) {
 	}
 }
 
+// TestCheckPrivacy_WorktreeGitFile: in a git worktree .git is a file holding
+// the absolute path of the main repository; like the .git directory it is not
+// part of the tree and is not reported.
+func TestCheckPrivacy_WorktreeGitFile(t *testing.T) {
+	dir := writeTree(t, map[string]string{"a.md": "clean\n", ".git": "gitdir: " + plantedHome + "/repo/.git/worktrees/wt\n"})
+	if r := runPrivacy(t, dir); r.code != 0 {
+		t.Fatalf("exit %d: %s", r.code, r.out)
+	}
+}
+
 // TestCheckPrivacy_Commits: author/committer addresses outside the allowed
 // identities, trailers and tokens in commit metadata are reported by hash only.
 func TestCheckPrivacy_Commits(t *testing.T) {

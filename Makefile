@@ -2,7 +2,8 @@ SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
 MODULE      ?= aldap
-VERSION     ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+# The project version (docs/release.md «Version»); a release passes its tag.
+VERSION     ?= v$(strip $(file < VERSION))
 COMMIT      ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 DATE        ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS     := -s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT) -X main.date=$(DATE)
@@ -123,8 +124,16 @@ shellcheck: ## shellcheck all scripts
 privacy: ## Personal and session data check of the tree and commits (FORBIDDEN_TOKENS from the environment)
 	scripts/check-privacy.sh
 
+.PHONY: secrets
+secrets: ## Secret scan of the full history (gitleaks pinned in tools/go.mod), with a planted-secret self-test
+	scripts/check-secrets.sh
+
+.PHONY: docs-check
+docs-check: ## Documentation checks: relative links in Markdown files
+	scripts/check-docs.sh
+
 .PHONY: ci
-ci: lint vet vuln licenses windows-ctl test integration shellcheck privacy ## Everything except Samba
+ci: lint vet vuln licenses windows-ctl test integration shellcheck privacy secrets docs-check ## Everything except Samba
 
 .PHONY: docker-plain
 docker-plain: ## Build container with public golang/scratch images (local testing)

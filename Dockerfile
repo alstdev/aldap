@@ -8,9 +8,15 @@ ARG GO_MINOR=1.26
 # Pinned (docs/DECISIONS.md «DHI tags»), same defaults as build.sh (TestDHITagsPinned).
 ARG DHI_GOLANG_TAG=1.26.11-debian13-dev
 ARG DHI_STATIC_TAG=20250419-debian13
+# Base image digests (sha256:<64 hex>). build.sh resolves the digest of every
+# base image tag it pulls and passes it here, so the build uses exactly that
+# image (docs/release.md «Base images»); empty = the tag alone.
+ARG DHI_GOLANG_DIGEST=
+ARG DHI_STATIC_DIGEST=
+ARG GOLANG_DIGEST=
 
 # ---------- build stage: DHI ----------
-FROM dhi.io/golang:${DHI_GOLANG_TAG} AS build-dhi
+FROM dhi.io/golang:${DHI_GOLANG_TAG}${DHI_GOLANG_DIGEST:+@${DHI_GOLANG_DIGEST}} AS build-dhi
 ARG VERSION=dev
 ARG COMMIT=none
 ARG DATE=unknown
@@ -25,7 +31,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     mkdir -p /out/empty
 
 # ---------- build stage: plain ----------
-FROM golang:${GO_MINOR}-alpine AS build-plain
+FROM golang:${GO_MINOR}-alpine${GOLANG_DIGEST:+@${GOLANG_DIGEST}} AS build-plain
 ARG VERSION=dev
 ARG COMMIT=none
 ARG DATE=unknown
@@ -40,8 +46,14 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     mkdir -p /out/empty
 
 # ---------- runtime: DHI static ----------
-FROM dhi.io/static:${DHI_STATIC_TAG} AS dhi
+FROM dhi.io/static:${DHI_STATIC_TAG}${DHI_STATIC_DIGEST:+@${DHI_STATIC_DIGEST}} AS dhi
+ARG DHI_STATIC_TAG
+ARG DHI_STATIC_DIGEST
+ARG VERSION=dev
 LABEL org.opencontainers.image.title="ALDAP" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.base.name="dhi.io/static:${DHI_STATIC_TAG}" \
+      org.opencontainers.image.base.digest="${DHI_STATIC_DIGEST}" \
       org.opencontainers.image.description="LDAP proxy with virtual directory, brute-force protection and IDS telemetry" \
       org.opencontainers.image.licenses="MIT"
 COPY --from=build-dhi --chown=65532:65532 /out/aldap /usr/local/bin/aldap
@@ -62,6 +74,8 @@ CMD ["run"]
 
 # ---------- runtime: scratch ----------
 FROM scratch AS plain
+ARG VERSION=dev
+LABEL org.opencontainers.image.version="${VERSION}"
 COPY --from=build-plain /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build-plain /out/aldap /usr/local/bin/aldap
 COPY --from=build-plain /out/aldapctl /usr/local/bin/aldapctl

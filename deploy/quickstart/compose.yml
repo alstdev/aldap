@@ -8,15 +8,28 @@ services:
     # public registry is not used by mistake.
     image: ${ALDAP_IMAGE:-aldap/aldap:latest}
     pull_policy: never
-    restart: unless-stopped
+    restart: always
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     tmpfs:
       - /tmp:size=16m,mode=1777
       - /run/aldap:size=8m,uid=65532,gid=65532,mode=0700
+    # Resource limits (raise for large replica caches) and no core dumps:
+    # a core dump of ALDAP would hold passwords and keys.
+    mem_limit: 512m
+    cpus: 2
+    pids_limit: 256
+    ulimits:
+      core: 0
+    # ALDAP listens on the profile ports (636) inside the container without
+    # capabilities; this lowers the limit in the container's own network
+    # namespace only (rootless podman keeps 1024 otherwise, docs/podman.md).
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 0
+    # Host port 1024 or higher (rootless podman); set by ALDAP_LDAPS_PORT.
     ports:
-      - "636:636"
+      - "${ALDAP_LDAPS_PORT:-1636}:636"
     volumes:
       # The directory, read-only: editors that save by rename keep working.
       - ./config:/etc/aldap:ro

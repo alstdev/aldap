@@ -281,6 +281,79 @@ guarantee — protect the account and the host disk accordingly. Never put passw
   Making the mount writable to allow API edits weakens the container hardening; keep `:ro` unless
   you need remote edits.
 
+## Start after a reboot
+
+Rootless Podman has no daemon: a restart policy (`restart:` in Compose, `Restart=` in a unit)
+acts only while the user's systemd manager runs, and without a login it does not run.
+
+```sh
+loginctl enable-linger "$USER"                    # the user manager starts at boot
+loginctl show-user "$USER" --property=Linger     # Linger=yes
+```
+
+- **Quadlet units** (`deploy/podman/*.container`) start at boot through `WantedBy=default.target`
+  in their `[Install]` section; nothing else is needed.
+- **Compose** (`podman compose up -d`) and `podman run --restart …`: the containers are started
+  at boot by the user unit `podman-restart.service`:
+
+  ```sh
+  systemctl --user enable podman-restart.service
+  systemctl --user is-enabled podman-restart.service   # enabled
+  ```
+
+  Older Podman releases start only containers with the restart policy `always` from this unit
+  (newer ones also `unless-stopped`); the Compose files of the repository therefore use
+  `restart: always`. A container stopped with `podman stop` starts again at the next boot; to
+  keep it stopped, remove it (`podman compose down`).
+
+## Bind-mounted folders: ownership
+
+ALDAP runs as UID/GID 65532 inside the container. Rootless Podman maps container users to the
+user's subordinate IDs, so a host folder owned by the host user is not owned by 65532 inside.
+Give a bind-mounted folder (or file) to the container user inside the user namespace:
+
+```sh
+podman unshare chown 65532:65532 secrets/*          # Compose secrets of the quick start
+podman unshare chmod 0400 secrets/*
+podman unshare ls -ln secrets/                      # 65532 65532 as the container sees them
+```
+
+The host user then no longer owns these files; edit or replace them with `podman unshare` too.
+The Quadlet units do not need this: `UserNS=keep-id:uid=65532,gid=65532` maps the host user to
+65532, and the state volume uses `:U`.
+
+## Resource limits: cgroup delegation
+
+The Compose files limit memory, CPU and the number of processes (`mem_limit`, `cpus`,
+`pids_limit`). Rootless Podman can apply them only with cgroup v2 and the controllers delegated
+to the user's systemd manager; otherwise it ignores the limits with a warning. Check:
+
+```sh
+podman info --format '{{.Host.CgroupsVersion}}'                                       # v2
+cat "/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/cgroup.controllers"
+```
+
+The second line must list `cpu`, `memory` and `pids`. If `cpu` (or another one) is missing,
+delegate it (Podman troubleshooting, «rootless resource limits»), as root:
+
+```sh
+sudo mkdir -p /etc/systemd/system/user@.service.d
+printf '[Service]\nDelegate=memory pids cpu cpuset\n' | sudo tee /etc/systemd/system/user@.service.d/delegate.conf
+sudo systemctl daemon-reload
+```
+
+then log out and in again (or reboot) and repeat the check. Core dumps stay off without any
+delegation (`ulimits: core: 0`): a core dump of ALDAP would hold passwords and keys.
+
+## Compose files and host ports
+
+`docker-compose.yml`, `deploy/quickstart/compose.yml` and the other Compose files run unchanged
+with `podman compose` and `docker compose`. They publish host ports of 1024 or higher (the LDAPS
+profile on `${ALDAP_LDAPS_PORT:-1636}`), and ALDAP keeps listening on 636 inside the container:
+`sysctls: net.ipv4.ip_unprivileged_port_start: 0` applies to the container's own network
+namespace only. The client address caveat of [Network](#network-keep-the-client-ip) applies to
+Compose: a Compose project uses its own network.
+
 ## Checks after start
 
 ```sh

@@ -7,14 +7,18 @@
 #   ./build.sh --all       everything above
 #   ./build.sh --podman [--dhi|--plain]  build the image with (rootless) podman instead of docker;
 #                          --dhi when no image target is given (requires: podman login dhi.io)
-# Env overrides: DHI_GOLANG_TAG, DHI_STATIC_TAG, IMAGE, VERSION, NO_SIGN=1, PUSH=1,
+# Every base image is pulled by tag and built by digest: the digest of the pulled
+# tag is passed as a build argument and written to dist/base-images.txt.
+# Env overrides: DHI_GOLANG_TAG, DHI_STATIC_TAG, DHI_GOLANG_DIGEST, DHI_STATIC_DIGEST,
+#   GOLANG_DIGEST (sha256:<64 hex>, used instead of the resolved digest), IMAGE, VERSION, NO_SIGN=1, PUSH=1,
 #   COSIGN_KEY (key-based signature) or COSIGN_KEYLESS=1 (Sigstore OIDC, CI), both after PUSH=1,
 #   ATTEST=1 (BuildKit provenance/SBOM attestations; needs a docker-container
 #   builder or the containerd image store, so it is off by default; docker only)
 set -euo pipefail
 
 IMAGE="${IMAGE:-aldap/aldap}"
-VERSION="${VERSION:-$(git describe --tags --always --dirty 2>/dev/null || echo dev)}"
+# The project version is the VERSION file (docs/release.md «Version»).
+VERSION="${VERSION:-v$(tr -d '[:space:]' < VERSION)}"
 COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo none)"
 DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 GO_MINOR="$(sed -n 's/^go \([0-9]*\.[0-9]*\).*/\1/p' go.mod 2>/dev/null || echo 1.26)"
@@ -25,7 +29,7 @@ GO_MINOR="$(sed -n 's/^go \([0-9]*\.[0-9]*\).*/\1/p' go.mod 2>/dev/null || echo 
 DHI_GOLANG_TAG="${DHI_GOLANG_TAG:-1.26.11-debian13-dev}"
 DHI_STATIC_TAG="${DHI_STATIC_TAG:-20250419-debian13}"
 
-usage() { sed -n '2,13p' "$0"; exit 1; }
+usage() { sed -n '2,17p' "$0"; exit 1; }
 
 log() { printf '\033[1;34m[build]\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31m[build] ERROR:\033[0m %s\n' "$*" >&2; exit 1; }
@@ -87,19 +91,50 @@ sign() {
 # ENGINE builds the images: docker, or podman with --podman.
 ENGINE=docker
 
+DIGEST_RE='^sha256:[0-9a-f]{64}$'
+
+# base_digest IMAGE:TAG [DIGEST] pulls the base image and prints the digest the
+# build pins it to: DIGEST when given (pulled by that digest, so a wrong one
+# fails), otherwise the digest of what the tag points to now. The pinned
+# reference is appended to dist/base-images.txt; messages go to stderr.
+base_digest() {
+  local ref="$1" want="${2:-}" repo="${1%:*}" got
+  if [ -n "$want" ]; then
+    [[ "$want" =~ $DIGEST_RE ]] || { printf 'digest for %s is not sha256:<64 hex>\n' "$ref" >&2; return 1; }
+    "$ENGINE" pull "${ref}@${want}" >/dev/null 2>&1 || return 1
+    got="$want"
+  else
+    "$ENGINE" pull "$ref" >/dev/null 2>&1 || return 1
+    if [ "$ENGINE" = "podman" ]; then
+      got="$(podman image inspect --format '{{.Digest}}' "$ref")"
+    else
+      got="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$ref" |
+        sed -n "s#^${repo}@\\(sha256:[0-9a-f]*\\)\$#\\1#p" | head -n 1)"
+    fi
+  fi
+  [[ "$got" =~ $DIGEST_RE ]] || { printf 'no registry digest for %s\n' "$ref" >&2; return 1; }
+  log "base image ${ref}@${got}" >&2
+  printf '%s@%s\n' "$ref" "$got" >> dist/base-images.txt
+  printf '%s\n' "$got"
+}
+
 docker_build() {
   local target="$1"
   need "$ENGINE"
   local tag="${IMAGE}:${VERSION}"
   [ "$target" = "plain" ] && tag="${tag}-plain"
   log "${ENGINE} build target=${target} tag=${tag}"
+  local golang_digest="" dhi_golang_digest="" dhi_static_digest=""
+  mkdir -p dist
+  : > dist/base-images.txt
   if [ "$target" = "dhi" ]; then
-    if ! "$ENGINE" pull "dhi.io/golang:${DHI_GOLANG_TAG}" >/dev/null 2>&1; then
+    dhi_golang_digest="$(base_digest "dhi.io/golang:${DHI_GOLANG_TAG}" "${DHI_GOLANG_DIGEST:-}")" ||
       die "cannot pull dhi.io/golang:${DHI_GOLANG_TAG}. Run '${ENGINE} login dhi.io' and/or set DHI_GOLANG_TAG to a tag listed at https://hub.docker.com/hardened-images/catalog/"
-    fi
-    if ! "$ENGINE" pull "dhi.io/static:${DHI_STATIC_TAG}" >/dev/null 2>&1; then
+    dhi_static_digest="$(base_digest "dhi.io/static:${DHI_STATIC_TAG}" "${DHI_STATIC_DIGEST:-}")" ||
       die "cannot pull dhi.io/static:${DHI_STATIC_TAG}. Set DHI_STATIC_TAG to a tag listed in the DHI catalog"
-    fi
+  else
+    golang_digest="$(base_digest "golang:${GO_MINOR}-alpine" "${GOLANG_DIGEST:-}")" ||
+      die "cannot pull golang:${GO_MINOR}-alpine"
   fi
   local extra=()
   if [ "$ENGINE" = "podman" ]; then
@@ -114,6 +149,9 @@ docker_build() {
     --target "$target" \
     --build-arg "DHI_GOLANG_TAG=${DHI_GOLANG_TAG}" \
     --build-arg "DHI_STATIC_TAG=${DHI_STATIC_TAG}" \
+    --build-arg "DHI_GOLANG_DIGEST=${dhi_golang_digest}" \
+    --build-arg "DHI_STATIC_DIGEST=${dhi_static_digest}" \
+    --build-arg "GOLANG_DIGEST=${golang_digest}" \
     --build-arg "GO_MINOR=${GO_MINOR}" \
     --build-arg "VERSION=${VERSION}" \
     --build-arg "COMMIT=${COMMIT}" \

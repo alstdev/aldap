@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Prints the CHANGELOG.md section of a release for the GitHub Release body.
 #   scripts/release-notes.sh v1.2.0 [CHANGELOG.md]   → section "## [1.2.0]" (or "## [v1.2.0]")
-#   scripts/release-notes.sh Unreleased              → section "## [Unreleased]" (dry run)
-# Fails when the section is missing or empty: rename [Unreleased] before tagging.
+# Fails when the section is missing or empty: the release workflow tags the
+# version of the VERSION file, whose section TestVersionInSync requires.
 set -euo pipefail
 
 [ $# -ge 1 ] || { echo "usage: $0 VERSION [CHANGELOG]" >&2; exit 2; }

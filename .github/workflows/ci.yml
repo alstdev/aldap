@@ -17,32 +17,77 @@ on:
 permissions:
   contents: read
 
+# One run per pull request or branch: a new push to a pull request cancels the
+# run of the previous one; runs on main, schedules and tags are never cancelled.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   GOTOOLCHAIN: auto
 
 jobs:
-  # Personal and session data (scripts/check-privacy.sh): the tree and the
-  # metadata of every commit of the tested head. The forbidden strings come
-  # from the FORBIDDEN_TOKENS secret only; without it the built-in checks run.
-  privacy:
+  # Documentation-only pull requests (scripts/changes.sh, docs/DECISIONS.md
+  # «Documentation-only changes») run the light job only: the other jobs are
+  # skipped by their `if:`, and a job skipped by a condition reports success,
+  # so required status checks do not stay pending.
+  changes:
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.changes.outputs.docs_only }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (SHA-256 repositories)
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            git diff --name-only --no-renames "${BASE}...${HEAD_SHA}" | scripts/changes.sh | tee -a "$GITHUB_OUTPUT"
+          else
+            echo "docs_only=false" | tee -a "$GITHUB_OUTPUT"
+          fi
+
+  # Every change, documentation-only ones included: personal and session data
+  # (scripts/check-privacy.sh; the forbidden strings come from the
+  # FORBIDDEN_TOKENS secret only, without it the built-in checks run), the
+  # secret scan of the full history (scripts/check-secrets.sh) and the
+  # documentation checks (scripts/check-docs.sh).
+  light:
+    name: privacy, secrets, docs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (SHA-256 repositories)
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with: { go-version-file: go.mod, cache: true, cache-dependency-path: tools/go.sum }
       - name: make privacy
         env:
           FORBIDDEN_TOKENS: ${{ secrets.FORBIDDEN_TOKENS }}
         run: |
           [ -n "$FORBIDDEN_TOKENS" ] || echo "::warning::FORBIDDEN_TOKENS secret is not set: only the built-in privacy checks run"
           make privacy
+      - run: make secrets
+      - run: make docs-check
 
   lint:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (SHA-256 repositories)
+        with: { persist-credentials: false }
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with: { go-version-file: go.mod, cache: true }
       - uses: golangci/golangci-lint-action@4afd733a84b1f43292c63897423277bb7f4313a9 # v8
@@ -56,9 +101,13 @@ jobs:
       - run: sudo apt-get install -y shellcheck && make shellcheck
 
   test:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (SHA-256 repositories)
+        with: { persist-credentials: false }
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with: { go-version-file: go.mod, cache: true }
       - run: sudo apt-get update && sudo apt-get install -y ldap-utils
@@ -72,9 +121,11 @@ jobs:
 
   build:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     needs: [lint, test]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (SHA-256 repositories)
+        with: { persist-credentials: false }
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with: { go-version-file: go.mod, cache: true }
       - run: make build
@@ -83,17 +134,21 @@ jobs:
 
   docker-plain:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     needs: [lint, test]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (SHA-256 repositories)
+        with: { persist-credentials: false }
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - run: NO_SIGN=1 ./build.sh --plain
 
   fuzz:
     if: github.event_name == 'schedule'
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (SHA-256 repositories)
+        with: { persist-credentials: false }
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with: { go-version-file: go.mod, cache: true }
       # 2 minutes per target daily, 10 minutes on Sundays (UTC).
@@ -108,11 +163,13 @@ jobs:
   docker-dhi:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     needs: [lint, test]
     env:
       DHI_USERNAME: ${{ secrets.DHI_USERNAME }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (SHA-256 repositories)
+        with: { persist-credentials: false }
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - name: Login to dhi.io
         if: env.DHI_USERNAME != ''

@@ -1,0 +1,48 @@
+# Dependency updates (docs/DECISIONS.md «Dependabot»): weekly for every
+# ecosystem of the repository. Minor and patch version updates come grouped,
+# one pull request per ecosystem and directory; every major update comes on its
+# own; security updates are never grouped (the groups apply to version updates
+# only). Every update is checked for a licence change (make licenses in CI).
+version: 2
+updates:
+  # The product: go.mod and go.sum of the root module.
+  - package-ecosystem: gomod
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      gomod-minor-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+
+  # Build tools: the secret scanner (tools/go.mod).
+  - package-ecosystem: gomod
+    directory: /tools
+    schedule: { interval: weekly }
+    groups:
+      tools-minor-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+
+  # Actions in .github/workflows: the commit SHA and its version comment.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      actions-minor-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+
+  # Base images of the Dockerfiles (the product image and the Samba test
+  # bench). Their tags come from build arguments; build.sh pins every build
+  # to the digest of the pulled tag (docs/release.md «Base images»).
+  - package-ecosystem: docker
+    directories: [/, /deploy/samba-dc]
+    schedule: { interval: weekly }
+    groups:
+      docker-minor-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+
+  # Compose files are not listed: their images are built locally by build.sh
+  # (pull_policy: never) or named by a variable, so they carry no version for
+  # Dependabot to update.
