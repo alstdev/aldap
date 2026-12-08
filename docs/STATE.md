@@ -8,6 +8,7 @@
 - Перевірено в сесії: Samba 10/10 з лімітами; quick start з лімітами проти стенду (healthy, LDAPS 1636, `check --online`); образ `--plain` з digest. DHI-збірка — BLOCKED (`dhi.io`).
 - Середовище: локальна копія мала стару SHA-1-історію — репозиторій тепер SHA-256, потрібен новий клон; github.com releases недоступні (gitleaks — через Go module proxy); `docs.podman.io` недоступний.
 - OPEN (DECISIONS 2026-12-08): `ldap3` без хешів у CI, коментарі `# v6` біля дій, `golangci-lint@latest`, `MPL-2.0` в `ALLOWED_LICENSES`.
+- Злито: PR alstdev/aldap#3 (fast-forward у `main`), CI зелений: ci, samba, release (dry run). Легкий шлях перевірено pull request лише з цим записом: виконуються `changes` і `privacy, secrets, docs`, решта job пропущена умовою.
 - Далі: Stage 19 — нейтральні приклади і шаблони сповіщень (версія 0.3.0).
 
 ## Stage 17 — ТЗ 2.0 (завершено 2026-12-07)
