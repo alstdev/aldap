@@ -5,7 +5,6 @@
       "Read(./artifacts/**)",
       "Read(./go.sum)",
       "Read(./testdata/fuzz/**)",
-      "Read(./THIRD_PARTY_LICENSES.md)",
       "Read(./secrets/**)"
     ]
   }

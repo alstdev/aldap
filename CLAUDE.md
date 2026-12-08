@@ -76,7 +76,7 @@ make fuzz           # 2 хв fuzz на ldapfilter/dn/ber
 ```
 
 ## Економія контексту
-- Не читай `dist/`, `artifacts/`, `go.sum`, `testdata/fuzz/`, `THIRD_PARTY_LICENSES.md`, `secrets/` (заборонено в `.claude/settings.json`).
+- Не читай `dist/`, `artifacts/`, `go.sum`, `testdata/fuzz/`, `secrets/` (заборонено в `.claude/settings.json`). `THIRD_PARTY_LICENSES.md` генерує `make licenses`; вручну — лише рядок, який у сесії не збігається з CI (лог job `lint`).
 - Тести й лінтер у процесі запускай лише для пакета, з яким працюєш (`go test ./internal/<pkg>/`, `golangci-lint run ./internal/<pkg>/...`). Повний `make ci` — тільки наприкінці етапу.
 - Виводи команд обрізай до помилок: `2>&1 | grep -E 'FAIL|ERROR|error' -A5 | head -100`.
 - Шумні задачі (fuzz, govulncheck, великі логи) віддавай субагенту і повертай лише висновок.
