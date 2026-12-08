@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.2.1]
+- Dependencies (Dependabot): `charmbracelet/bubbles` v1.0.1, `bubbletea` v1.3.11, `lipgloss` v1.1.1, `go-ldap/ldap/v3` v3.4.15, `golang.org/x/crypto` v0.60.0, `x/sys` v0.50.0, `x/text` v0.44.0; licences unchanged (MIT, BSD-3-Clause).
+- CI: `actions/checkout` v7.0.1, `actions/upload-artifact` v7.0.2, `docker/setup-buildx-action` v4.4.1, `golangci/golangci-lint-action` v9.3.0, `anchore/sbom-action` v0.24.4, `sigstore/cosign-installer` v4.1.4, `softprops/action-gh-release` v3 (new commit of the tag); every pin is the commit of the release tag with a `# vX.Y.Z` comment.
+
 ## [0.2.0]
 - Stage 18 (shared rules): the project version is the file `VERSION` (this is 0.2.0; `make build`, `build.sh`, the image label `org.opencontainers.image.version` and the release workflow use it, a tag that differs from it fails the release); the earlier changes are listed under 0.1.0.
 - Images: every build is pinned by digest — `build.sh` pulls each base image by tag, builds `FROM <image>:<tag>@<digest>` (build arguments `DHI_GOLANG_DIGEST`, `DHI_STATIC_DIGEST`, `GOLANG_DIGEST`, which also accept a recorded digest) and writes the references to `dist/base-images.txt` and the image labels `org.opencontainers.image.base.name`/`base.digest`; a malformed or unknown digest stops the build.

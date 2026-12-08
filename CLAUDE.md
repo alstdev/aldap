@@ -84,6 +84,7 @@ make fuzz           # 2 хв fuzz на ldapfilter/dn/ber
 ## Уроки
 - Репозиторій у форматі SHA-256: якщо `git fetch` пише `mismatched algorithms`, локальна копія застаріла — зробити новий клон (`git rev-parse --show-object-format` → `sha256`).
 - Завантаження з github.com (releases) і `docs.podman.io` із сесії недоступні: Go-інструменти брати через Go module proxy (модуль `tools/`), факти про Podman — із сирцевих файлів його репозиторію.
+- `make licenses` у сесії: потрібні хости `go.yaml.in` і `google.golang.org` (середовище `aldap`) і `GOROOT`/`PATH` завантаженого toolchain з `GOTOOLCHAIN=local`, інакше файл ліцензій відрізняється від CI. Оновлення Dependabot переносити власним комітом: автор-бот не проходить `make privacy`.
 - `docker build` у сесії: `go mod download` у контейнері потребує `--network host`, `HTTPS_PROXY` і CA проксі як build secret; у `Dockerfile` проєкту цього не додавати.
 
 # Compact instructions
