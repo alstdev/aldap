@@ -78,9 +78,9 @@ func replayAll(t *testing.T, ctl *controller, recs []record.Search) int {
 // filter change; the shadow bases report shadow_diff while the client
 // answer is the one of the main rules.
 func TestStage11_RecordReplayShadow(t *testing.T) {
-	recFile := filepath.Join(t.TempDir(), "virola.jsonl")
-	virolaExtra := fmt.Sprintf("[profile.virola.record]\nenabled = true\nfile = %q\n[profile.virola.shadow]\nbases = [\"OU=Office,DC=test,DC=aldap\"]\n", recFile)
-	r := startDaemonVirola(t, "", virolaExtra)
+	recFile := filepath.Join(t.TempDir(), "app.jsonl")
+	appExtra := fmt.Sprintf("[profile.app.record]\nenabled = true\nfile = %q\n[profile.app.shadow]\nbases = [\"OU=Office,DC=test,DC=aldap\"]\n", recFile)
+	r := startDaemonApp(t, "", appExtra)
 	c := r.ldaps(t)
 	if err := c.Bind(tClientDN, clientPassword); err != nil {
 		t.Fatal(err)
@@ -94,7 +94,7 @@ func TestStage11_RecordReplayShadow(t *testing.T) {
 	_ = c.Bind("alice.adams@test.aldap", recUserPW)
 	_ = c.Bind(tClientDN, clientPassword)
 	ctl := newController(r.path, true, daemonOptions{}, r.d)
-	if err := ctl.Record(context.Background(), "virola", false); err != nil { // flushes
+	if err := ctl.Record(context.Background(), "app", false); err != nil { // flushes
 		t.Fatal(err)
 	}
 	if err := ctl.Record(context.Background(), "plain", true); !errors.Is(err, api.ErrNoRecordFile) {
@@ -126,7 +126,7 @@ func TestStage11_RecordReplayShadow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(recs) != 3 || len(recs[2].DNList) != len(paged) || recs[0].Profile != "virola" || !strings.Contains(recs[1].Filter, `userPassword=\2a\2a\2a`) {
+	if len(recs) != 3 || len(recs[2].DNList) != len(paged) || recs[0].Profile != "app" || !strings.Contains(recs[1].Filter, `userPassword=\2a\2a\2a`) {
 		t.Fatalf("records (want 3, the paged search once with %d DNs):\n%s", len(paged), text)
 	}
 
@@ -171,7 +171,7 @@ func TestStage11_RecordReplayShadow(t *testing.T) {
 	}
 	// The record section did not change: the recorder (stopped) is kept
 	// and starts again on request.
-	if err := ctl2.Record(context.Background(), "virola", true); err != nil {
+	if err := ctl2.Record(context.Background(), "app", true); err != nil {
 		t.Fatal(err)
 	}
 	r.d.state.recorders.closeAll()

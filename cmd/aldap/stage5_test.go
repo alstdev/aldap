@@ -22,7 +22,7 @@ import (
 
 const (
 	vUsers = "ou=users,ou=v,dc=aldap"
-	vGroup = "cn=virola-users,ou=groups,ou=v,dc=aldap"
+	vGroup = "cn=app-users,ou=groups,ou=v,dc=aldap"
 )
 
 // stage5Config adds the Stage 5 profiles to the daemon configuration: "v"
@@ -61,8 +61,8 @@ mail = "{{ or .mail (printf \"%%s@corp.local\" .sAMAccountName) }}"
 telephoneNumber = "***{last4}"
 [profile.v.objectclass.map]
 user = "inetOrgPerson"
-[profile.v.groups.virola-users]
-description = "All Virola users"
+[profile.v.groups.app-users]
+description = "All app users"
 objectclass = "groupOfNames"
 [profile.v.groups.staff]
 objectclass = "group"
@@ -93,10 +93,10 @@ allow = ["sAMAccountName", "mail", "cn"]
 	return extra, vPort, honeyPort, mockPort
 }
 
-// TestDaemon_Virola is the mandatory Stage 5 end-to-end scenario over the
+// TestDaemon_App is the mandatory Stage 5 end-to-end scenario over the
 // real listener: two bases, computers excluded, a group with everyone,
 // user bind by UPN, memberOf on the user (TESTING.md 1, 6, 7, 12, 14).
-func TestDaemon_Virola(t *testing.T) {
+func TestDaemon_App(t *testing.T) {
 	extra, vPort, _, _ := stage5Config(t)
 	r := startDaemon(t, extra)
 	dial := func() *ldap.Conn {
@@ -134,7 +134,7 @@ func TestDaemon_Virola(t *testing.T) {
 	}
 	// 7. The group lists everyone from both bases; memberOf and (memberOf=) agree; nested Staff.
 	g := search(t, c, vGroup, "(objectClass=groupOfNames)", "member", "description")
-	if len(g.Entries) != 1 || len(g.Entries[0].GetAttributeValues("member")) != 20 || g.Entries[0].GetAttributeValue("description") != "All Virola users" {
+	if len(g.Entries) != 1 || len(g.Entries[0].GetAttributeValues("member")) != 20 || g.Entries[0].GetAttributeValue("description") != "All app users" {
 		t.Fatalf("group = %+v", g.Entries)
 	}
 	members := g.Entries[0].GetAttributeValues("member")

@@ -152,7 +152,7 @@ func TestCompile_Sources(t *testing.T) {
 			t.Parallel()
 			p := sourcesProfile()
 			c.mut(p)
-			_, err := Compile("virola", p, &config.Upstream{Kind: "ad"}, Options{ClientPassword: "pw", Argon2: fastArgon})
+			_, err := Compile("app", p, &config.Upstream{Kind: "ad"}, Options{ClientPassword: "pw", Argon2: fastArgon})
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("err = %v, want %q", err, c.want)
 			}
@@ -161,7 +161,7 @@ func TestCompile_Sources(t *testing.T) {
 	// Nested subtrees without filters stay allowed (as bases always were).
 	p := sourcesProfile()
 	p.Sources = []config.ProfileSource{{Base: "DC=test,DC=aldap"}}
-	if _, err := Compile("virola", p, &config.Upstream{Kind: "ad"}, Options{ClientPassword: "pw", Argon2: fastArgon}); err != nil {
+	if _, err := Compile("app", p, &config.Upstream{Kind: "ad"}, Options{ClientPassword: "pw", Argon2: fastArgon}); err != nil {
 		t.Fatalf("nested unfiltered: %v", err)
 	}
 }

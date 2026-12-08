@@ -17,21 +17,21 @@ var fastArgon = Argon2Params{Time: 1, Memory: 8192, Threads: 1, KeyLen: 16, Salt
 func testProfile() *config.Profile {
 	p := config.DefaultProfile()
 	p.Listen = []string{":636"}
-	p.VirtualBase = "ou=virola,dc=aldap"
+	p.VirtualBase = "ou=app,dc=aldap"
 	p.Bases = []string{"OU=Office,DC=test,DC=aldap", "OU=Branch,DC=test,DC=aldap"}
 	p.Filter = "(&(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))"
 	p.ExcludeFilter = "(sAMAccountName=svc-*)"
 	p.RDNAttr = "sAMAccountName"
 	p.Attrs.Allow = []string{"userPrincipalName", "sAMAccountName", "displayName", "mail", "objectGUID", "objectClass"}
 	p.Attrs.Map = map[string]string{"uid": "sAMAccountName", "cn": "displayName"}
-	p.ClientBind.DN = "cn=virola,ou=services,dc=aldap"
+	p.ClientBind.DN = "cn=app,ou=services,dc=aldap"
 	p.UserBind.DefaultDomain = "test.aldap"
 	return p
 }
 
 func compile(t *testing.T, p *config.Profile, pw string) *Rules {
 	t.Helper()
-	r, err := Compile("virola", p, &config.Upstream{Kind: "ad"}, Options{ClientPassword: pw, Argon2: fastArgon})
+	r, err := Compile("app", p, &config.Upstream{Kind: "ad"}, Options{ClientPassword: pw, Argon2: fastArgon})
 	if err != nil {
 		t.Fatalf("Compile: %v", err)
 	}
@@ -77,7 +77,7 @@ func TestCompile_Errors(t *testing.T) {
 
 func TestClientBind(t *testing.T) {
 	r := compile(t, testProfile(), "S3CR3T-client")
-	dn, _ := ldapfilter.ParseDN("CN=virola, OU=services, DC=aldap")
+	dn, _ := ldapfilter.ParseDN("CN=app, OU=services, DC=aldap")
 	if !r.HasClientBind() || !r.IsClientBindDN(dn) || r.IsClientBindDN(nil) {
 		t.Error("client bind dn")
 	}
@@ -187,16 +187,16 @@ func TestClassifyBase(t *testing.T) {
 		{"  ", BaseRootDSE, "", false},
 		{"cn=Subschema", BaseSubschema, "", false},
 		{"CN=SUBSCHEMA", BaseSubschema, "", false},
-		{"ou=virola,dc=aldap", BaseVirtual, "", false},
-		{"OU=Virola, DC=Aldap", BaseVirtual, "", false},
-		{"ou=users,ou=virola,dc=aldap", BaseUsers, "", false},
-		{"ou=groups,ou=virola,dc=aldap", BaseGroups, "", false},
-		{"cn=alice.adams,ou=users,ou=virola,dc=aldap", BaseUser, "alice.adams", false},
-		{"cn=Adams\\, Alice,ou=users,ou=virola,dc=aldap", BaseUser, "Adams, Alice", false},
-		{"cn=staff,ou=groups,ou=virola,dc=aldap", BaseGroup, "staff", false},
-		{"uid=x,ou=users,ou=virola,dc=aldap", BaseOutside, "", false},
-		{"cn=x,cn=y,ou=users,ou=virola,dc=aldap", BaseOutside, "", false},
-		{"ou=other,ou=virola,dc=aldap", BaseOutside, "", false},
+		{"ou=app,dc=aldap", BaseVirtual, "", false},
+		{"OU=App, DC=Aldap", BaseVirtual, "", false},
+		{"ou=users,ou=app,dc=aldap", BaseUsers, "", false},
+		{"ou=groups,ou=app,dc=aldap", BaseGroups, "", false},
+		{"cn=alice.adams,ou=users,ou=app,dc=aldap", BaseUser, "alice.adams", false},
+		{"cn=Adams\\, Alice,ou=users,ou=app,dc=aldap", BaseUser, "Adams, Alice", false},
+		{"cn=staff,ou=groups,ou=app,dc=aldap", BaseGroup, "staff", false},
+		{"uid=x,ou=users,ou=app,dc=aldap", BaseOutside, "", false},
+		{"cn=x,cn=y,ou=users,ou=app,dc=aldap", BaseOutside, "", false},
+		{"ou=other,ou=app,dc=aldap", BaseOutside, "", false},
 		{"dc=aldap", BaseOutside, "", false},
 		{"DC=test,DC=aldap", BaseOutside, "", false},
 		{"not a dn", BaseOutside, "", true},
@@ -207,7 +207,7 @@ func TestClassifyBase(t *testing.T) {
 			t.Errorf("ClassifyBase(%q) = %v %q %v, want %v %q err=%v", tc.base, kind, rdn, err, tc.kind, tc.rdn, tc.err)
 		}
 	}
-	if r.UserDN("a,b") != "cn=a\\,b,ou=users,ou=virola,dc=aldap" || r.GroupDN("g") != "cn=g,ou=groups,ou=virola,dc=aldap" {
+	if r.UserDN("a,b") != "cn=a\\,b,ou=users,ou=app,dc=aldap" || r.GroupDN("g") != "cn=g,ou=groups,ou=app,dc=aldap" {
 		t.Errorf("UserDN=%s GroupDN=%s", r.UserDN("a,b"), r.GroupDN("g"))
 	}
 	for k := BaseOutside; k <= BaseGroup; k++ {
@@ -228,9 +228,9 @@ func TestNormalizeBindName(t *testing.T) {
 		{`OTHER\alice.adams`, BindName{Form: FormDomain, Account: "alice.adams"}},
 		{"alice.adams", BindName{Form: FormAccount, Account: "alice.adams"}},
 		{" alice.adams ", BindName{Form: FormAccount, Account: "alice.adams"}},
-		{"cn=alice.adams,ou=users,ou=virola,dc=aldap", BindName{Form: FormVirtualDN, RDN: "alice.adams", Account: "alice.adams"}},
+		{"cn=alice.adams,ou=users,ou=app,dc=aldap", BindName{Form: FormVirtualDN, RDN: "alice.adams", Account: "alice.adams"}},
 		{"CN=Alice Adams,OU=Office,DC=test,DC=aldap", BindName{Form: FormOtherDN, Account: "CN=Alice Adams,OU=Office,DC=test,DC=aldap"}},
-		{"cn=x,ou=groups,ou=virola,dc=aldap", BindName{Form: FormOtherDN, Account: "cn=x,ou=groups,ou=virola,dc=aldap"}},
+		{"cn=x,ou=groups,ou=app,dc=aldap", BindName{Form: FormOtherDN, Account: "cn=x,ou=groups,ou=app,dc=aldap"}},
 		{"a=b,c", BindName{Form: FormAccount, Account: "a=b,c"}},
 	}
 	for _, tc := range cases {
@@ -242,7 +242,7 @@ func TestNormalizeBindName(t *testing.T) {
 	p := testProfile()
 	p.UserBind.DefaultDomain = ""
 	r2 := compile(t, p, "pw")
-	for _, in := range []string{`TEST\alice.adams`, "alice.adams", "cn=alice.adams,ou=users,ou=virola,dc=aldap"} {
+	for _, in := range []string{`TEST\alice.adams`, "alice.adams", "cn=alice.adams,ou=users,ou=app,dc=aldap"} {
 		if a, b := r.NormalizeBindName(in), r2.NormalizeBindName(in); a != b {
 			t.Errorf("%q: %+v with default_domain, %+v without", in, a, b)
 		}
@@ -260,7 +260,7 @@ func TestAccountBases(t *testing.T) {
 		{"", "OU=Office,DC=test,DC=aldap;OU=Elsewhere,DC=other,DC=org;OU=Branch,DC=test,DC=aldap;CN=Users,DC=test,DC=aldap"},
 		{"OU=Office,DC=test,DC=aldap", "OU=Office,DC=test,DC=aldap;OU=Elsewhere,DC=other,DC=org;OU=Branch,DC=test,DC=aldap;CN=Users,DC=test,DC=aldap"},
 	} {
-		r, err := Compile("virola", p, &config.Upstream{Kind: "ad", BaseDN: c.baseDN}, Options{ClientPassword: "pw", Argon2: fastArgon})
+		r, err := Compile("app", p, &config.Upstream{Kind: "ad", BaseDN: c.baseDN}, Options{ClientPassword: "pw", Argon2: fastArgon})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -268,7 +268,7 @@ func TestAccountBases(t *testing.T) {
 			t.Errorf("base_dn %q: AccountBases = %s, want %s", c.baseDN, got, c.want)
 		}
 	}
-	if _, err := Compile("virola", p, &config.Upstream{Kind: "ad", BaseDN: "not a dn"}, Options{ClientPassword: "pw", Argon2: fastArgon}); err == nil || !strings.Contains(err.Error(), "base_dn") {
+	if _, err := Compile("app", p, &config.Upstream{Kind: "ad", BaseDN: "not a dn"}, Options{ClientPassword: "pw", Argon2: fastArgon}); err == nil || !strings.Contains(err.Error(), "base_dn") {
 		t.Errorf("bad base_dn: %v", err)
 	}
 }

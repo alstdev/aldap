@@ -137,7 +137,7 @@ func TestAudit14_A8_Bind_SigningRequired_Diagnostics(t *testing.T) {
 	ldapErr := ldap.NewError(ldap.LDAPResultStrongAuthRequired, errors.New(`00002028: LdapErr: DSID-0C090259, comment: The server requires binds to turn on integrity checking if SSL\TLS are not already active on the connection, data 0, v4563`))
 	up := &fakeUp{bindErr: &upstream.BindError{Reason: upstream.ReasonUpstreamError, Err: ldapErr}}
 	p := baseProfile()
-	rules, err := profile.Compile("virola", p, &config.Upstream{Kind: "ad"}, profile.Options{ClientPassword: clientPW, Argon2: fastArgon})
+	rules, err := profile.Compile("app", p, &config.Upstream{Kind: "ad"}, profile.Options{ClientPassword: clientPW, Argon2: fastArgon})
 	if err != nil {
 		t.Fatal(err)
 	}

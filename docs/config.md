@@ -141,7 +141,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `notify.digest_interval` | duration | `15m0s` | During an attack send a digest at this interval instead of single messages. |
 | `notify.channel[]` | array of tables |  | Channels ([[notify.channel]]). |
 | `notify.channel[].name` | string |  | Unique channel name. |
-| `notify.channel[].type` | string |  | telegram, virola, email or webhook. |
+| `notify.channel[].type` | string |  | telegram, virola or ntfy (webhook templates), email or webhook. |
 | `notify.channel[].events` | []string | `["attack_start", "attack_summary", "attack_end", "lock_account", "upstream_down", "upstream_up", "cert_expiring", "honeytoken", "lockdown"]` | Event types delivered; lock_account and lock_ip select lock events by target. |
 | `notify.channel[].min_level` | string | `"low"` | Minimum event level delivered: low, medium or high. |
 | `notify.channel[].template_dir` | string |  | Directory overriding the built-in message templates. |
@@ -152,14 +152,17 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `notify.channel[].parse_mode` | string | `"MarkdownV2"` | telegram: MarkdownV2, HTML or none. |
 | `notify.channel[].api_base` | string | `"https://api.telegram.org"` | telegram: API base URL. |
 | `notify.channel[].base_url` | string |  | virola: server base URL. |
-| `notify.channel[].token` | secret |  | virola: Web API access token, inline (warned). |
-| `notify.channel[].token_file` | string |  | virola: file holding the access token. |
-| `notify.channel[].token_env` | string |  | virola: environment variable holding the access token. |
+| `notify.channel[].token` | secret |  | virola, ntfy: access token sent as Authorization: Bearer, inline (warned); required for virola, optional for ntfy. |
+| `notify.channel[].token_file` | string |  | virola, ntfy: file holding the access token. |
+| `notify.channel[].token_env` | string |  | virola, ntfy: environment variable holding the access token. |
 | `notify.channel[].room_id` | int | `0` | virola: destination room id. |
 | `notify.channel[].user_id` | int | `0` | virola: destination user id. |
 | `notify.channel[].path_template` | string |  | virola: request path under base_url; {room_id} or {user_id} is substituted. Empty: /api/v1/rooms/{room_id}/messages or /api/v1/users/{user_id}/messages (Virola Web API). |
 | `notify.channel[].tls_ca_file` | string |  | virola: CA bundle used to verify the server. |
 | `notify.channel[].tls_insecure_skip_verify` | bool | `false` | virola: disable certificate verification (warned). |
+| `notify.channel[].server` | string |  | ntfy: server URL; messages are published as JSON to its root. |
+| `notify.channel[].topic` | string |  | ntfy: topic name (letters, digits, - and _, up to 64). |
+| `notify.channel[].priority` | int | `0` | ntfy: message priority 1 (min) to 5 (max); 0: the server default. |
 | `notify.channel[].smtp_host` | string |  | email: SMTP host. |
 | `notify.channel[].smtp_port` | int | `587` | email: SMTP port. |
 | `notify.channel[].tls` | string | `"starttls"` | email: starttls, tls or none. |

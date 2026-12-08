@@ -157,15 +157,15 @@ virtual tree or an unreachable upstream).
 
 ## Tests
 
-- `internal/vdir/stage5_test.go`: Virola scenario (two bases, no computers,
-  `virola-users` with everyone, `memberOf`/`(memberOf=)`/`(member=)`),
+- `internal/vdir/stage5_test.go`: application scenario (two bases, no computers,
+  `app-users` with everyone, `memberOf`/`(memberOf=)`/`(member=)`),
   group sources (ad_groups nested/flat, include/exclude forms, posixGroup,
   group, TTL and invalidation, upstream failure), generic `member` walk
   with depth limits and loops, computed/mask/objectclass with
   post-filtering, honeytokens (listing, every targeting form, locks,
   `bind_blocked`, `honeytoken_in_groups`), honeypot, mock (TOML/CSV, binds,
   errors), `Test()` and the guard defaults; `match_test.go` for the local matcher.
-- `cmd/aldap/stage5_test.go` (`-tags integration`): the Virola scenario
+- `cmd/aldap/stage5_test.go` (`-tags integration`): the application scenario
   end to end over ldaps with go-ldap (user bind UPN with
   `require_membership`, memberOf, nested `staff`, computed mail filter,
   object class map, honeytoken lock, paging), honeypot and mock profiles,

@@ -93,7 +93,7 @@ func TestBind_TurkishIOutsideBase(t *testing.T) {
 		p := baseProfile()
 		p.Bases = []string{"OU=Kiev,DC=test,DC=aldap"}
 		p.UserBind.RequireMembership = true
-		rules, err := profile.Compile("virola", p, &config.Upstream{Kind: "ad", BaseDN: "DC=test,DC=aldap"}, profile.Options{ClientPassword: clientPW, Argon2: fastArgon})
+		rules, err := profile.Compile("app", p, &config.Upstream{Kind: "ad", BaseDN: "DC=test,DC=aldap"}, profile.Options{ClientPassword: clientPW, Argon2: fastArgon})
 		if err != nil {
 			t.Fatal(err)
 		}

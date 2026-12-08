@@ -61,7 +61,7 @@ Volume=aldap-state:/var/lib/aldap:U,Z
 # Secrets: podman secret create ad_pass ./ad_pass (see docs/podman.md);
 # mounted at /run/secrets/<name>, readable by the ALDAP user only.
 Secret=ad_pass,type=mount,uid=65532,gid=65532,mode=0400
-Secret=virola_bind,type=mount,uid=65532,gid=65532,mode=0400
+Secret=app_bind,type=mount,uid=65532,gid=65532,mode=0400
 # Secret=api_admin,type=mount,uid=65532,gid=65532,mode=0400
 
 Environment=ALDAP_CONFIG=/etc/aldap/aldap.toml

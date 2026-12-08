@@ -237,7 +237,7 @@ func TestDN_Rewrite(t *testing.T) {
 		want                 string
 		err                  error
 	}{
-		{"CN=John Smith,OU=Office,DC=corp,DC=local", "ou=office,dc=corp,dc=local", "ou=users,ou=virola,dc=aldap", "cn=John Smith,ou=users,ou=virola,dc=aldap", nil},
+		{"CN=John Smith,OU=Office,DC=corp,DC=local", "ou=office,dc=corp,dc=local", "ou=users,ou=app,dc=aldap", "cn=John Smith,ou=users,ou=app,dc=aldap", nil},
 		{"ou=office,dc=corp,dc=local", "ou=office,dc=corp,dc=local", "dc=aldap", "dc=aldap", nil},
 		{"cn=a,dc=x", "", "dc=new", "cn=a,dc=x,dc=new", nil},
 		{"cn=a,dc=x", "dc=x", "", "cn=a", nil},

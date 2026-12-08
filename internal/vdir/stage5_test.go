@@ -21,8 +21,8 @@ import (
 )
 
 const (
-	groupsDN   = "ou=groups,ou=virola,dc=aldap"
-	virolaGrp  = "cn=virola-users," + groupsDN
+	groupsDN   = "ou=groups,ou=app,dc=aldap"
+	appGrp     = "cn=app-users," + groupsDN
 	honeyAcct  = "h.petrenko@test.aldap"
 	noMailDN   = "CN=No Mail,OU=Office,DC=test,DC=aldap"
 	staffGroup = "CN=Staff,CN=Users,DC=test,DC=aldap"
@@ -43,7 +43,7 @@ func noMailUser() *testdir.Entry {
 }
 
 func testConn(ip string) *listener.Conn {
-	return listener.NewConn("c-t", "virola", &net.TCPAddr{IP: net.ParseIP(ip), Port: 4000})
+	return listener.NewConn("c-t", "app", &net.TCPAddr{IP: net.ParseIP(ip), Port: 4000})
 }
 
 // boundZeroConn is boundConn without an address (no per-IP limits apply).
@@ -61,8 +61,8 @@ func boundConn(ip string) *listener.Conn {
 	return c
 }
 
-func withVirolaGroup(p *config.Profile) {
-	p.Groups = map[string]config.Group{"virola-users": {Description: "All Virola users", ObjectClass: "groupOfNames"}}
+func withAppGroup(p *config.Profile) {
+	p.Groups = map[string]config.Group{"app-users": {Description: "All app users", ObjectClass: "groupOfNames"}}
 }
 
 func (f *fixture) searchFrom(t *testing.T, c *listener.Conn, base string, scope listener.Scope, filter string, attrs ...string) (listener.Result, []listener.Entry) {
@@ -80,10 +80,10 @@ func (f *fixture) bind(t *testing.T, c *listener.Conn, name, pw string) listener
 	return f.d.Bind(context.Background(), c, name, []byte(pw))
 }
 
-// TestGroups_Virola is the mandatory Stage 5 scenario: two bases, computers
+// TestGroups_App is the mandatory Stage 5 scenario: two bases, computers
 // excluded, a group with everyone, memberOf on users (TESTING.md 1, 7).
-func TestGroups_Virola(t *testing.T) {
-	f := newFixture(t, withVirolaGroup)
+func TestGroups_App(t *testing.T) {
+	f := newFixture(t, withAppGroup)
 	// Whole tree: containers, 19 users from both bases, the group, no computer.
 	res, es := f.search(t, vb, listener.ScopeSub, "(objectClass=*)")
 	if res.Code != 0 || len(es) != 3+19+1 {
@@ -96,12 +96,12 @@ func TestGroups_Virola(t *testing.T) {
 	}
 	// The group under ou=groups with every enabled user as member.
 	_, es = f.search(t, groupsDN, listener.ScopeOne, "(objectClass=groupOfNames)")
-	if len(es) != 1 || es[0].DN != virolaGrp {
+	if len(es) != 1 || es[0].DN != appGrp {
 		t.Fatalf("groups = %v", dns(es))
 	}
 	g := es[0]
 	members := attr(g, "member")
-	if len(members) != 19 || attr(g, "cn")[0] != "virola-users" || attr(g, "description")[0] != "All Virola users" || attr(g, "objectClass")[1] != "groupOfNames" {
+	if len(members) != 19 || attr(g, "cn")[0] != "app-users" || attr(g, "description")[0] != "All app users" || attr(g, "objectClass")[1] != "groupOfNames" {
 		t.Errorf("group = %+v", g.Attrs)
 	}
 	for _, m := range members {
@@ -117,11 +117,11 @@ func TestGroups_Virola(t *testing.T) {
 	}
 	// memberOf on users is the virtual group DN; (memberOf=) lists the same users.
 	_, es = f.search(t, usersDN, listener.ScopeSub, "(uid=alice.adams)", "memberOf")
-	if len(es) != 1 || len(attr(es[0], "memberOf")) != 1 || attr(es[0], "memberOf")[0] != virolaGrp {
+	if len(es) != 1 || len(attr(es[0], "memberOf")) != 1 || attr(es[0], "memberOf")[0] != appGrp {
 		t.Errorf("alice memberOf = %+v", es)
 	}
 	before := f.dc.Calls().Searches
-	_, es = f.search(t, usersDN, listener.ScopeSub, "(memberOf="+virolaGrp+")", "uid")
+	_, es = f.search(t, usersDN, listener.ScopeSub, "(memberOf="+appGrp+")", "uid")
 	if len(es) != 19 {
 		t.Errorf("(memberOf=) = %d", len(es))
 	}
@@ -131,7 +131,7 @@ func TestGroups_Virola(t *testing.T) {
 	if _, es = f.search(t, usersDN, listener.ScopeSub, "(memberOf=cn=other,"+groupsDN+")"); len(es) != 0 {
 		t.Errorf("unknown group memberOf = %v", dns(es))
 	}
-	if _, es = f.search(t, usersDN, listener.ScopeSub, "(&(uid=bob*)(!(memberOf="+virolaGrp+")))"); len(es) != 0 {
+	if _, es = f.search(t, usersDN, listener.ScopeSub, "(&(uid=bob*)(!(memberOf="+appGrp+")))"); len(es) != 0 {
 		t.Errorf("negated memberOf = %v", dns(es))
 	}
 	// (member=<dn>) on groups, DN-compared.
@@ -143,16 +143,16 @@ func TestGroups_Virola(t *testing.T) {
 		t.Errorf("disabled member matched: %v", dns(es))
 	}
 	// One group by DN; unknown group; scope one of a group.
-	if _, es = f.search(t, virolaGrp, listener.ScopeBase, "(objectClass=*)"); len(es) != 1 {
+	if _, es = f.search(t, appGrp, listener.ScopeBase, "(objectClass=*)"); len(es) != 1 {
 		t.Errorf("group base = %v", dns(es))
 	}
-	if _, es = f.search(t, "cn=VIROLA-USERS,"+groupsDN, listener.ScopeSub, "(cn=virola-users)"); len(es) != 1 {
+	if _, es = f.search(t, "cn=APP-USERS,"+groupsDN, listener.ScopeSub, "(cn=app-users)"); len(es) != 1 {
 		t.Errorf("group case-insensitive = %v", dns(es))
 	}
 	if res, es = f.search(t, "cn=nope,"+groupsDN, listener.ScopeBase, "(objectClass=*)"); res.Code != 0 || len(es) != 0 {
 		t.Errorf("unknown group = %v %v", res, dns(es))
 	}
-	if _, es = f.search(t, virolaGrp, listener.ScopeOne, "(objectClass=*)"); len(es) != 0 {
+	if _, es = f.search(t, appGrp, listener.ScopeOne, "(objectClass=*)"); len(es) != 0 {
 		t.Errorf("group one level = %v", dns(es))
 	}
 	// Groups container listing: base and one level.
@@ -385,7 +385,7 @@ func TestTransform_ComputedMaskObjectClass(t *testing.T) {
 
 func TestHoneytokens(t *testing.T) {
 	f := newFixture(t, func(p *config.Profile) {
-		withVirolaGroup(p)
+		withAppGroup(p)
 		p.Honeytokens = []string{honeyAcct, "backup-admin"}
 		p.HoneytokenTemplate = map[string]string{"title": "{{ .domain }} admin", "department": "Finance"}
 	})
@@ -405,7 +405,7 @@ func TestHoneytokens(t *testing.T) {
 			trap = e
 		}
 	}
-	if trap.DN == "" || attr(trap, "uid")[0] != "h.petrenko" || attr(trap, "memberOf")[0] != virolaGrp || attr(trap, "title") != nil {
+	if trap.DN == "" || attr(trap, "uid")[0] != "h.petrenko" || attr(trap, "memberOf")[0] != appGrp || attr(trap, "title") != nil {
 		t.Errorf("trap entry = %+v", trap)
 	}
 	if f.ev.last(events.Honeytoken) != nil {
@@ -421,7 +421,7 @@ func TestHoneytokens(t *testing.T) {
 	if _, es := f.search(t, usersDN, listener.ScopeSub, "(|(sn=Petrenko)(uid=bob.brown))", "uid"); len(es) != 2 {
 		t.Errorf("or over trap and user: %v", dns(es))
 	}
-	_, es = f.search(t, virolaGrp, listener.ScopeBase, "(objectClass=*)", "member")
+	_, es = f.search(t, appGrp, listener.ScopeBase, "(objectClass=*)", "member")
 	if !contains(attr(es[0], "member"), "cn=h.petrenko,"+usersDN) || !contains(attr(es[0], "member"), "cn=backup-admin,"+usersDN) {
 		t.Errorf("traps missing from the group: %v", attr(es[0], "member"))
 	}
@@ -493,11 +493,11 @@ func TestHoneytokens(t *testing.T) {
 	}
 	// honeytoken_in_groups = false keeps traps out of groups but in searches.
 	f2 := newFixture(t, func(p *config.Profile) {
-		withVirolaGroup(p)
+		withAppGroup(p)
 		p.Honeytokens = []string{honeyAcct}
 		p.HoneytokenInGroups = false
 	})
-	_, es = f2.search(t, virolaGrp, listener.ScopeBase, "(objectClass=*)", "member")
+	_, es = f2.search(t, appGrp, listener.ScopeBase, "(objectClass=*)", "member")
 	if contains(attr(es[0], "member"), "cn=h.petrenko,"+usersDN) {
 		t.Error("trap in group despite honeytoken_in_groups = false")
 	}
@@ -509,7 +509,7 @@ func TestHoneytokens(t *testing.T) {
 func TestHoneypot(t *testing.T) {
 	f := newFixture(t, func(p *config.Profile) {
 		p.Mode = "honeypot"
-		withVirolaGroup(p)
+		withAppGroup(p)
 		p.Honeytokens = []string{honeyAcct}
 	})
 	c := testConn("192.0.2.1")
@@ -695,7 +695,7 @@ userPassword = "S3CR3T-bmock"
 
 func TestTestAndLocks(t *testing.T) {
 	f := newFixture(t, func(p *config.Profile) {
-		withVirolaGroup(p)
+		withAppGroup(p)
 		p.Attrs.Computed = map[string]string{"tag": "{{ .department }}"}
 	})
 	r := f.d.Test(context.Background(), TestRequest{Base: usersDN, Scope: listener.ScopeSub, Filter: "(&(uid=alice*)(tag=IT)(telephoneNumber=1))", Attrs: []string{"uid", "tag", "memberOf", "secret"}})
@@ -707,7 +707,7 @@ func TestTestAndLocks(t *testing.T) {
 		t.Errorf("test = %+v", r)
 	}
 	s := r.String()
-	if !strings.Contains(s, "dn: cn=alice.adams,"+usersDN) || !strings.Contains(s, "memberOf: "+virolaGrp) || !strings.Contains(s, "# upstream_filter:") || !strings.Contains(s, "# post_filter: (tag=IT)") {
+	if !strings.Contains(s, "dn: cn=alice.adams,"+usersDN) || !strings.Contains(s, "memberOf: "+appGrp) || !strings.Contains(s, "# upstream_filter:") || !strings.Contains(s, "# post_filter: (tag=IT)") {
 		t.Errorf("test output:\n%s", s)
 	}
 	r = f.d.Test(context.Background(), TestRequest{Base: "dc=other", Scope: listener.ScopeSub, Filter: "(sAMAccountName=h.p)"})

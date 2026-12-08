@@ -26,7 +26,7 @@ func fp1Search(f *fixture, c *listener.Conn, base string, scope listener.Scope, 
 func TestAudit14_FP1_UnboundSearchRefused(t *testing.T) {
 	f := newFixture(t, nil) // anonymous_bind = false
 	for _, base := range []string{vb, usersDN, groupsDN, "cn=h.petrenko," + usersDN} {
-		res, es := fp1Search(f, listener.NewConn("c-x", "virola", nil), base, listener.ScopeSub, "(objectClass=*)")
+		res, es := fp1Search(f, listener.NewConn("c-x", "app", nil), base, listener.ScopeSub, "(objectClass=*)")
 		if res.Code != ldap.LDAPResultStrongAuthRequired || len(es) != 0 {
 			t.Errorf("base %q: unbound search = %+v, %d entries; want strongAuthRequired and nothing", base, res, len(es))
 		}
@@ -39,7 +39,7 @@ func TestAudit14_FP1_UnboundSearchRefused(t *testing.T) {
 
 func TestAudit14_FP1_FailedBindThenSearch(t *testing.T) {
 	f := newFixture(t, nil)
-	conn := listener.NewConn("c-y", "virola", nil)
+	conn := listener.NewConn("c-y", "app", nil)
 	if r := f.d.Bind(context.Background(), conn, "alice.adams", []byte("wrong")); r.Code == ldap.LDAPResultSuccess {
 		t.Fatal("bind unexpectedly succeeded")
 	}
@@ -52,7 +52,7 @@ func TestAudit14_FP1_FailedBindThenSearch(t *testing.T) {
 
 func TestAudit14_FP1_UnboundSearchOverTCP(t *testing.T) {
 	f := newFixture(t, nil)
-	srv, err := listener.New(listener.Config{Profile: "virola", Transport: listener.TransportLDAP, Handler: f.d})
+	srv, err := listener.New(listener.Config{Profile: "app", Transport: listener.TransportLDAP, Handler: f.d})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,19 +87,19 @@ func TestAudit14_FP1_UnboundSearchOverTCP(t *testing.T) {
 func TestAudit14_FP1_StillAllowed(t *testing.T) {
 	f := newFixture(t, nil)
 	for _, base := range []string{"", "cn=Subschema"} {
-		if res, es := fp1Search(f, listener.NewConn("c-r", "virola", nil), base, listener.ScopeBase, "(objectClass=*)"); res.Code != ldap.LDAPResultSuccess || len(es) != 1 {
+		if res, es := fp1Search(f, listener.NewConn("c-r", "app", nil), base, listener.ScopeBase, "(objectClass=*)"); res.Code != ldap.LDAPResultSuccess || len(es) != 1 {
 			t.Errorf("unbound base-scope search of %q = %+v, %d entries", base, res, len(es))
 		}
 	}
 	for _, kind := range []listener.BindKind{listener.BindClient, listener.BindUser} {
-		c := listener.NewConn("c-b", "virola", nil)
+		c := listener.NewConn("c-b", "app", nil)
 		c.SetBound(listener.Bound{Kind: kind, Name: "app"})
 		if res, es := fp1Search(f, c, usersDN, listener.ScopeSub, "(objectClass=*)"); res.Code != ldap.LDAPResultSuccess || len(es) == 0 {
 			t.Errorf("%s-bound search = %+v, %d entries", kind, res, len(es))
 		}
 	}
 	anon := newFixture(t, func(p *config.Profile) { p.AnonymousBind = true })
-	if res, es := fp1Search(anon, listener.NewConn("c-a", "virola", nil), usersDN, listener.ScopeSub, "(objectClass=*)"); res.Code != ldap.LDAPResultSuccess || len(es) == 0 {
+	if res, es := fp1Search(anon, listener.NewConn("c-a", "app", nil), usersDN, listener.ScopeSub, "(objectClass=*)"); res.Code != ldap.LDAPResultSuccess || len(es) == 0 {
 		t.Errorf("anonymous_bind = true: unbound search = %+v, %d entries", res, len(es))
 	}
 	// The operator's test search simulates the application's session.

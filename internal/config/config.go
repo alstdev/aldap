@@ -527,7 +527,7 @@ type Notify struct {
 // Channel holds one notification channel ([[notify.channel]]).
 type Channel struct {
 	Name        string   `toml:"name" doc:"Unique channel name."`
-	Type        string   `toml:"type" doc:"telegram, virola, email or webhook."`
+	Type        string   `toml:"type" doc:"telegram, virola or ntfy (webhook templates), email or webhook."`
 	Events      []string `toml:"events" doc:"Event types delivered; lock_account and lock_ip select lock events by target."`
 	MinLevel    string   `toml:"min_level" doc:"Minimum event level delivered: low, medium or high."`
 	TemplateDir string   `toml:"template_dir" doc:"Directory overriding the built-in message templates."`
@@ -542,14 +542,19 @@ type Channel struct {
 
 	// virola
 	BaseURL               string        `toml:"base_url" doc:"virola: server base URL."`
-	Token                 secret.Inline `toml:"token" doc:"virola: Web API access token, inline (warned)."`
-	TokenFile             string        `toml:"token_file" doc:"virola: file holding the access token."`
-	TokenEnv              string        `toml:"token_env" doc:"virola: environment variable holding the access token."`
+	Token                 secret.Inline `toml:"token" doc:"virola, ntfy: access token sent as Authorization: Bearer, inline (warned); required for virola, optional for ntfy."`
+	TokenFile             string        `toml:"token_file" doc:"virola, ntfy: file holding the access token."`
+	TokenEnv              string        `toml:"token_env" doc:"virola, ntfy: environment variable holding the access token."`
 	RoomID                int64         `toml:"room_id" doc:"virola: destination room id."`
 	UserID                int64         `toml:"user_id" doc:"virola: destination user id."`
 	PathTemplate          string        `toml:"path_template" doc:"virola: request path under base_url; {room_id} or {user_id} is substituted. Empty: /api/v1/rooms/{room_id}/messages or /api/v1/users/{user_id}/messages (Virola Web API)."`
 	TLSCAFile             string        `toml:"tls_ca_file" doc:"virola: CA bundle used to verify the server."`
 	TLSInsecureSkipVerify bool          `toml:"tls_insecure_skip_verify" doc:"virola: disable certificate verification (warned)."`
+
+	// ntfy
+	Server   string `toml:"server" doc:"ntfy: server URL; messages are published as JSON to its root."`
+	Topic    string `toml:"topic" doc:"ntfy: topic name (letters, digits, - and _, up to 64)."`
+	Priority int    `toml:"priority" doc:"ntfy: message priority 1 (min) to 5 (max); 0: the server default."`
 
 	// email
 	SMTPHost        string        `toml:"smtp_host" doc:"email: SMTP host."`
@@ -581,7 +586,7 @@ func (c *Channel) BotTokenSource() secret.Source {
 	return secret.Source{Inline: c.BotToken, File: c.BotTokenFile, Env: c.BotTokenEnv}
 }
 
-// TokenSource returns the virola token source.
+// TokenSource returns the virola or ntfy token source.
 func (c *Channel) TokenSource() secret.Source {
 	return secret.Source{Inline: c.Token, File: c.TokenFile, Env: c.TokenEnv}
 }

@@ -8,7 +8,7 @@ in a short header before the client's own bytes. ALDAP reads it per profile; it 
 default**.
 
 ```toml
-[profile.virola]
+[profile.app]
 listen = [":636"]
 transport = "ldaps"
 proxy_protocol = { enabled = true, trusted_cidrs = ["10.89.0.2/32"] }   # the proxy's address
@@ -56,7 +56,7 @@ every connection, with or without SNI.
 Static configuration (`traefik.toml`):
 
 ```toml
-[entryPoints.ldaps-virola]
+[entryPoints.ldaps-app]
   address = ":636"
 
 [providers.file]
@@ -87,12 +87,12 @@ services:
         ipv4_address: 10.89.0.10
     labels:
       - "traefik.enable=true"
-      - "traefik.tcp.routers.aldap-virola.entryPoints=ldaps-virola"
-      - "traefik.tcp.routers.aldap-virola.rule=HostSNI(`*`)"
-      - "traefik.tcp.routers.aldap-virola.tls.passthrough=true"
-      - "traefik.tcp.routers.aldap-virola.service=aldap-virola"
-      - "traefik.tcp.services.aldap-virola.loadBalancer.server.port=636"
-      - "traefik.tcp.services.aldap-virola.loadBalancer.serversTransport=aldap-pp2@file"
+      - "traefik.tcp.routers.aldap-app.entryPoints=ldaps-app"
+      - "traefik.tcp.routers.aldap-app.rule=HostSNI(`*`)"
+      - "traefik.tcp.routers.aldap-app.tls.passthrough=true"
+      - "traefik.tcp.routers.aldap-app.service=aldap-app"
+      - "traefik.tcp.services.aldap-app.loadBalancer.server.port=636"
+      - "traefik.tcp.services.aldap-app.loadBalancer.serversTransport=aldap-pp2@file"
   traefik:
     networks:
       stack:
@@ -102,27 +102,27 @@ services:
 The same router and service entirely in the file provider:
 
 ```toml
-[tcp.routers.aldap-virola]
-  entryPoints = ["ldaps-virola"]
+[tcp.routers.aldap-app]
+  entryPoints = ["ldaps-app"]
   rule = "HostSNI(`*`)"
-  service = "aldap-virola"
-  [tcp.routers.aldap-virola.tls]
+  service = "aldap-app"
+  [tcp.routers.aldap-app.tls]
     passthrough = true
 
-[tcp.services.aldap-virola.loadBalancer]
+[tcp.services.aldap-app.loadBalancer]
   serversTransport = "aldap-pp2@file"
-  [[tcp.services.aldap-virola.loadBalancer.servers]]
+  [[tcp.services.aldap-app.loadBalancer.servers]]
     address = "10.89.0.10:636"
 ```
 
 ALDAP side:
 
 ```toml
-[profile.virola]
+[profile.app]
 listen = [":636"]
 transport = "ldaps"
 proxy_protocol = { enabled = true, trusted_cidrs = ["10.89.0.2/32"] }
-[profile.virola.tls]
+[profile.app.tls]
 san = ["ldap.example.org"]      # the name clients use through Traefik
 ```
 

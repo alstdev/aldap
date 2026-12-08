@@ -1,4 +1,4 @@
-# ALDAP quick start (README.md). One profile "virola" over one AD upstream.
+# ALDAP quick start (README.md). One profile "app" over one AD upstream.
 # Edit the lines marked EDIT for your directory (bench/aldap.toml is the same
 # file for the Samba test bench, compose.bench.yml).
 # Every key: docs/config.md; a full example: aldap.toml.example.
@@ -19,26 +19,26 @@ bind_dn            = "CN=svc-aldap,CN=Users,DC=corp,DC=example"   # EDIT: read-o
 bind_password_file = "/run/secrets/ad_pass"
 base_dn            = "DC=corp,DC=example"                 # EDIT
 
-[profile.virola]
+[profile.app]
 listen       = [":636"]
 transport    = "ldaps"
 upstream     = "ad"
-virtual_base = "ou=virola,dc=aldap"
+virtual_base = "ou=app,dc=aldap"
 bases        = ["CN=Users,DC=corp,DC=example"]            # EDIT: where the users are
 filter       = "(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))"
 rdn_attr     = "sAMAccountName"
 
-[profile.virola.client_bind]
-dn            = "cn=virola,ou=services,dc=aldap"
-password_file = "/run/secrets/virola_bind"
+[profile.app.client_bind]
+dn            = "cn=app,ou=services,dc=aldap"
+password_file = "/run/secrets/app_bind"
 
-[profile.virola.attrs]
+[profile.app.attrs]
 allow = ["userPrincipalName", "sAMAccountName", "displayName", "mail", "memberOf", "objectClass", "objectGUID"]
 
-[profile.virola.attrs.map]
+[profile.app.attrs.map]
 uid = "sAMAccountName"
 cn  = "displayName"
 
-[profile.virola.groups.virola-users]
+[profile.app.groups.app-users]
 description = "Everyone the profile exports"
 objectclass = "groupOfNames"

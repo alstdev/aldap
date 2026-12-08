@@ -305,7 +305,7 @@ func (r *recordingSysLog) Warning(v ...any) error {
 func TestSystemLog_WarningsAndErrors(t *testing.T) {
 	sys := &recordingSysLog{}
 	var out bytes.Buffer
-	log := newLogger(config.Server{LogLevel: "debug", LogFormat: "json"}, &out, sys).With("profile", "virola").WithGroup("g")
+	log := newLogger(config.Server{LogLevel: "debug", LogFormat: "json"}, &out, sys).With("profile", "app").WithGroup("g")
 	log.Debug("debug line")
 	log.Info("info line")
 	log.Warn("warn line", "k", "v")
@@ -313,7 +313,7 @@ func TestSystemLog_WarningsAndErrors(t *testing.T) {
 	if strings.Count(out.String(), "\n") != 4 {
 		t.Errorf("main log:\n%s", out.String())
 	}
-	if len(sys.warn) != 1 || !strings.Contains(sys.warn[0], "warn line") || !strings.Contains(sys.warn[0], "profile=virola") || !strings.Contains(sys.warn[0], "g.k=v") {
+	if len(sys.warn) != 1 || !strings.Contains(sys.warn[0], "warn line") || !strings.Contains(sys.warn[0], "profile=app") || !strings.Contains(sys.warn[0], "g.k=v") {
 		t.Errorf("system log warnings = %q", sys.warn)
 	}
 	if len(sys.errs) != 1 || !strings.Contains(sys.errs[0], "error line") {
@@ -344,26 +344,26 @@ func TestPodmanQuadlet(t *testing.T) {
 }
 
 // TestPodmanSocketActivation keeps the socket-activated pair: the socket
-// names its descriptors "virola" (listen = ["systemd:virola"]), the
+// names its descriptors "app" (listen = ["systemd:app"]), the
 // container is started by it, publishes no port for it and runs ALDAP as
 // PID 1 (Podman sets LISTEN_PID=1).
 func TestPodmanSocketActivation(t *testing.T) {
-	sock := unitKeys(t, "aldap-virola.socket")
-	if got := sock["[Socket]FileDescriptorName"]; len(got) != 1 || got[0] != "virola" {
+	sock := unitKeys(t, "aldap-app.socket")
+	if got := sock["[Socket]FileDescriptorName"]; len(got) != 1 || got[0] != "app" {
 		t.Errorf("FileDescriptorName = %q", got)
 	}
 	if len(sock["[Socket]ListenStream"]) == 0 || len(sock["[Socket]Accept"]) != 1 || sock["[Socket]Accept"][0] != "no" {
 		t.Errorf("ListenStream %q, Accept %q", sock["[Socket]ListenStream"], sock["[Socket]Accept"])
 	}
-	keys := unitKeys(t, "aldap-virola.container")
+	keys := unitKeys(t, "aldap-app.container")
 	checkQuadletHardening(t, keys)
-	if got := keys["[Unit]Requires"]; len(got) != 1 || got[0] != "aldap-virola.socket" {
+	if got := keys["[Unit]Requires"]; len(got) != 1 || got[0] != "aldap-app.socket" {
 		t.Errorf("Requires = %q", got)
 	}
 	if len(keys["[Container]PublishPort"]) != 0 || len(keys["[Container]RunInit"]) != 0 {
 		t.Errorf("PublishPort %q, RunInit %q", keys["[Container]PublishPort"], keys["[Container]RunInit"])
 	}
-	if got := keys["[Service]ExecReload"]; len(got) != 1 || !strings.HasSuffix(got[0], " aldap-virola") {
+	if got := keys["[Service]ExecReload"]; len(got) != 1 || !strings.HasSuffix(got[0], " aldap-app") {
 		t.Errorf("ExecReload = %q", got)
 	}
 }

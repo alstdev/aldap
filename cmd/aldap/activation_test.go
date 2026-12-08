@@ -50,16 +50,16 @@ func TestInheritFDs_Names(t *testing.T) {
 	base := passFDs(t, f1, f2)
 	pid := os.Getpid()
 	set, err := inheritFDs(envOf(map[string]string{
-		"LISTEN_PID": strconv.Itoa(pid), "LISTEN_FDS": "2", "LISTEN_FDNAMES": "virola:virola",
+		"LISTEN_PID": strconv.Itoa(pid), "LISTEN_FDS": "2", "LISTEN_FDNAMES": "app:app",
 	}), pid, base)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(set.close)
-	if got := set.names(); len(got) != 1 || got[0] != "virola" {
+	if got := set.names(); len(got) != 1 || got[0] != "app" {
 		t.Fatalf("names = %v", got)
 	}
-	lns, err := set.lease("virola")
+	lns, err := set.lease("app")
 	if err != nil || len(lns) != 2 {
 		t.Fatalf("lease: %v %v", lns, err)
 	}
@@ -67,7 +67,7 @@ func TestInheritFDs_Names(t *testing.T) {
 	if got[0] != a1 || got[1] != a2 {
 		t.Errorf("addrs = %v, want %s %s", got, a1, a2)
 	}
-	if _, err := set.lease("other"); err == nil || !strings.Contains(err.Error(), "passed: virola") {
+	if _, err := set.lease("other"); err == nil || !strings.Contains(err.Error(), "passed: app") {
 		t.Errorf("unknown name: %v", err)
 	}
 	// The original descriptors are released; the duplicates stay.

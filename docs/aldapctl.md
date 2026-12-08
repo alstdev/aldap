@@ -109,14 +109,14 @@ command exits with 1 when there is any. The file is what the recorder writes
 and blank lines skipped, one line at most 1 MiB:
 
 ```json
-{"ts":"2026-10-25T09:00:00.123Z","profile":"virola","base":"ou=users,dc=aldap","scope":"sub","filter":"(uid=jdoe)","attrs":["mail"],"size_limit":10,"result_code":0,"entries":1,"dns":["uid=jdoe,ou=users,dc=aldap"]}
+{"ts":"2026-10-25T09:00:00.123Z","profile":"app","base":"ou=users,dc=aldap","scope":"sub","filter":"(uid=jdoe)","attrs":["mail"],"size_limit":10,"result_code":0,"entries":1,"dns":["uid=jdoe,ou=users,dc=aldap"]}
 ```
 
 Only `filter` is required; `ts` is informational, `size_limit` (client size limit, omitted when 0) is
 sent with the test request; without `dns` only the count is compared, without `entries`/`dns` only the
 result code. Reader and comparison are `internal/record` (`Read`, `Compare`), shared with the recorder,
 so both sides keep one format. `replay` searches go to the upstream like client searches, so replaying a
-large file loads the directory. Rotated files (`virola.jsonl.1` …) are replayed one by one.
+large file loads the directory. Rotated files (`app.jsonl.1` …) are replayed one by one.
 
 ## TUI
 

@@ -145,11 +145,11 @@ func attack(kind, id string, ev, level string) events.Event {
 }
 
 func bindFail(ip, account string) events.Event {
-	return events.Event{Event: events.BindFail, Level: events.LevelLow, Profile: "virola", ClientIP: ip, Account: account, Reason: "invalid_password", Data: map[string]any{"reason": "invalid_password"}}
+	return events.Event{Event: events.BindFail, Level: events.LevelLow, Profile: "app", ClientIP: ip, Account: account, Reason: "invalid_password", Data: map[string]any{"reason": "invalid_password"}}
 }
 
 func lockAccount(account string) events.Event {
-	return events.Event{Event: events.Lock, Level: events.LevelMedium, Profile: "virola",
+	return events.Event{Event: events.Lock, Level: events.LevelMedium, Profile: "app",
 		Data: map[string]any{"target": "account", "key": account, "until": "2026-10-23T10:15:00Z", "source": "ratelimit", "failures": 3}}
 }
 
@@ -332,7 +332,7 @@ func TestMatches_LevelsAndAliases(t *testing.T) {
 // templates, without "<no value>" artifacts.
 func TestTemplates_EveryEventType(t *testing.T) {
 	e := newEnv(t, nil)
-	chans := []config.Channel{tgChannel("https://127.0.0.1:1"), virolaChannel("https://127.0.0.1:1"), emailChannel(25, "tls"), webhookChannel("https://127.0.0.1:1")}
+	chans := []config.Channel{tgChannel("https://127.0.0.1:1"), virolaChannel("https://127.0.0.1:1"), ntfyChannel("https://127.0.0.1:1"), emailChannel(25, "tls"), webhookChannel("https://127.0.0.1:1")}
 	for _, c := range chans {
 		ch, err := e.n.build(c)
 		if err != nil {
@@ -643,10 +643,12 @@ func TestNoSecretsInOutput_Notify(t *testing.T) {
 	tg1.Name, tg2.Name = "tg-dead", "tg-401"
 	v1, v2 := virolaChannel(dead), virolaChannel(fail.srv.URL)
 	v1.Name, v2.Name = "virola-dead", "virola-401"
+	n1, n2 := ntfyChannel(dead), ntfyChannel(fail.srv.URL)
+	n1.Name, n2.Name = "ntfy-dead", "ntfy-401"
 	w1 := webhookChannel(dead)
 	m1, m2 := emailChannel(1, "starttls"), emailChannel(smtp.port(), "starttls")
 	m1.Name, m2.Name = "mail-dead", "mail-550"
-	chans := []config.Channel{tg1, tg2, v1, v2, w1, m1, m2}
+	chans := []config.Channel{tg1, tg2, v1, v2, n1, n2, w1, m1, m2}
 	for i := range chans {
 		chans[i].Retry = config.Retry{Max: 1, Backoff: config.Duration(time.Millisecond), MaxBackoff: config.Duration(time.Millisecond)}
 	}
@@ -662,7 +664,7 @@ func TestNoSecretsInOutput_Notify(t *testing.T) {
 	if !strings.Contains(out.String(), "notify: delivery failed") {
 		t.Fatalf("no delivery failure logged:\n%s", out.String())
 	}
-	for _, secretValue := range []string{tgToken, virToken, smtpPW, hookKey, "S3CR3T"} {
+	for _, secretValue := range []string{tgToken, virToken, ntfyToken, smtpPW, hookKey, "S3CR3T"} {
 		if strings.Contains(out.String(), secretValue) {
 			t.Fatalf("secret %q in output:\n%s", secretValue, out.String())
 		}

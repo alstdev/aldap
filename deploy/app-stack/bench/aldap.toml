@@ -1,4 +1,4 @@
-# Virola stack against the Samba AD test bench (compose.bench.yml):
+# The application stack against the Samba AD test bench (compose.bench.yml):
 # config/aldap.toml with the bench directory (deploy/samba-dc/provision.ldif).
 
 [server]
@@ -8,7 +8,7 @@ log_format = "json"
 mode      = "builtin-ca"
 ca_dir    = "/var/lib/aldap/ca"
 auto_init = true
-san       = ["aldap"]                                    # the service name Virola connects to
+san       = ["aldap"]                                    # the service name the application connects to
 
 [upstream.ad]
 servers            = ["ldaps://dc1:636", "ldaps://dc2:636"]
@@ -17,31 +17,31 @@ bind_dn            = "CN=svc-aldap,CN=Users,DC=test,DC=aldap"
 bind_password_file = "/run/secrets/ad_pass"
 base_dn            = "DC=test,DC=aldap"
 
-[profile.virola]
+[profile.app]
 listen       = [":636"]
 transport    = "ldaps"
 upstream     = "ad"
-virtual_base = "ou=virola,dc=aldap"
+virtual_base = "ou=app,dc=aldap"
 bases        = ["OU=Office,DC=test,DC=aldap", "OU=Branch,DC=test,DC=aldap"]
 filter       = "(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))"
 rdn_attr     = "sAMAccountName"
 
-[profile.virola.client_bind]
-dn            = "cn=virola,ou=services,dc=aldap"
-password_file = "/run/secrets/virola_bind"
+[profile.app.client_bind]
+dn            = "cn=app,ou=services,dc=aldap"
+password_file = "/run/secrets/app_bind"
 
-[profile.virola.attrs]
+[profile.app.attrs]
 allow = ["userPrincipalName", "sAMAccountName", "displayName", "mail", "memberOf", "objectClass", "objectGUID"]
 
-[profile.virola.attrs.map]
+[profile.app.attrs.map]
 uid = "sAMAccountName"
 cn  = "displayName"
 
-[profile.virola.groups.virola-users]
+[profile.app.groups.app-users]
 description = "Everyone the profile exports"
 objectclass = "groupOfNames"
 
-# Every bind comes from Virola's one address: per-IP limits are lifted for it,
-# account locks, the negative cache and the detectors still apply (docs/virola.md).
-[profile.virola.ratelimit]
-allow_cidrs = ["10.89.10.20/32"]                          # Virola only, never the subnet
+# Every bind comes from the application's one address: per-IP limits are lifted for it,
+# account locks, the negative cache and the detectors still apply (docs/app-stack.md).
+[profile.app.ratelimit]
+allow_cidrs = ["10.89.10.20/32"]                          # the application only, never the subnet

@@ -99,7 +99,7 @@ func pc99() *testdir.Entry {
 // TestAudit14_A4_BaseConfinement: every upstream search must have one of the
 // configured bases as its base; local answers must not reach the upstream.
 func TestAudit14_A4_BaseConfinement(t *testing.T) {
-	f, rec := recordingFixture(t, withVirolaGroup)
+	f, rec := recordingFixture(t, withAppGroup)
 	bases := map[string]bool{}
 	for _, b := range f.d.rules.Bases() {
 		bases[canon(b)] = true
@@ -121,25 +121,25 @@ func TestAudit14_A4_BaseConfinement(t *testing.T) {
 		{"OU=Office,DC=test,DC=aldap", listener.ScopeSub, "(objectClass=*)", ldap.LDAPResultNoSuchObject, true},
 		{"CN=Alice Adams,OU=Office,DC=test,DC=aldap", listener.ScopeBase, "(objectClass=*)", ldap.LDAPResultNoSuchObject, true},
 		{"dc=aldap", listener.ScopeSub, "(objectClass=*)", ldap.LDAPResultNoSuchObject, true},
-		{"ou=virola2,dc=aldap", listener.ScopeSub, "(objectClass=*)", ldap.LDAPResultNoSuchObject, true},
-		{"ou=virola,dc=aldap,dc=x", listener.ScopeSub, "(objectClass=*)", ldap.LDAPResultNoSuchObject, true},
-		{"ou=users,ou=virola,dc=aldap,", listener.ScopeSub, "(objectClass=*)", ldap.LDAPResultNoSuchObject, true},
-		{"ou=users;ou=virola;dc=aldap", listener.ScopeSub, "(objectClass=*)", ldap.LDAPResultNoSuchObject, true},
-		{"ou=other,ou=virola,dc=aldap", listener.ScopeSub, "(objectClass=*)", ldap.LDAPResultNoSuchObject, true},
-		{"uid=alice.adams,ou=users,ou=virola,dc=aldap", listener.ScopeBase, "(objectClass=*)", ldap.LDAPResultNoSuchObject, true},
-		{"objectGUID=x+cn=alice.adams,ou=users,ou=virola,dc=aldap", listener.ScopeBase, "(objectClass=*)", ldap.LDAPResultNoSuchObject, true},
-		{"cn=x,cn=alice.adams,ou=users,ou=virola,dc=aldap", listener.ScopeBase, "(objectClass=*)", ldap.LDAPResultNoSuchObject, true},
-		{"cn=alice.adams,ou=users,ou=virola,dc=aldap", listener.ScopeOne, "(objectClass=*)", 0, true},
-		{"cn=virola-users,ou=groups,ou=virola,dc=aldap", listener.ScopeOne, "(objectClass=*)", 0, true},
+		{"ou=app2,dc=aldap", listener.ScopeSub, "(objectClass=*)", ldap.LDAPResultNoSuchObject, true},
+		{"ou=app,dc=aldap,dc=x", listener.ScopeSub, "(objectClass=*)", ldap.LDAPResultNoSuchObject, true},
+		{"ou=users,ou=app,dc=aldap,", listener.ScopeSub, "(objectClass=*)", ldap.LDAPResultNoSuchObject, true},
+		{"ou=users;ou=app;dc=aldap", listener.ScopeSub, "(objectClass=*)", ldap.LDAPResultNoSuchObject, true},
+		{"ou=other,ou=app,dc=aldap", listener.ScopeSub, "(objectClass=*)", ldap.LDAPResultNoSuchObject, true},
+		{"uid=alice.adams,ou=users,ou=app,dc=aldap", listener.ScopeBase, "(objectClass=*)", ldap.LDAPResultNoSuchObject, true},
+		{"objectGUID=x+cn=alice.adams,ou=users,ou=app,dc=aldap", listener.ScopeBase, "(objectClass=*)", ldap.LDAPResultNoSuchObject, true},
+		{"cn=x,cn=alice.adams,ou=users,ou=app,dc=aldap", listener.ScopeBase, "(objectClass=*)", ldap.LDAPResultNoSuchObject, true},
+		{"cn=alice.adams,ou=users,ou=app,dc=aldap", listener.ScopeOne, "(objectClass=*)", 0, true},
+		{"cn=app-users,ou=groups,ou=app,dc=aldap", listener.ScopeOne, "(objectClass=*)", 0, true},
 		// Variants that legitimately go upstream: the base must still be a profile base.
 		{vb, listener.ScopeSub, "(objectClass=*)", 0, false},
-		{" OU=Users , OU=Virola , DC=Aldap ", listener.ScopeSub, "(objectClass=*)", 0, false},
-		{"ou=users,ou=virola,dc=aldap", listener.ScopeOne, "(objectClass=*)", 0, false},
-		{"cn=alice.adams+sn=Adams,ou=users,ou=virola,dc=aldap", listener.ScopeBase, "(objectClass=*)", 0, false},
-		{`cn=ou\3dusers\2cou\3dvirola\2cdc\3daldap,ou=users,ou=virola,dc=aldap`, listener.ScopeBase, "(objectClass=*)", 0, false},
-		{`cn=ou\=users\,ou\=virola\,dc\=aldap,ou=users,ou=virola,dc=aldap`, listener.ScopeSub, "(objectClass=*)", 0, false},
-		{"cn=#616c696365,ou=users,ou=virola,dc=aldap", listener.ScopeBase, "(objectClass=*)", 0, false},
-		{"cn=alice.adams,ou=users,ou=virola,dc=aldap", listener.ScopeBase, "(&)", 0, false},
+		{" OU=Users , OU=App , DC=Aldap ", listener.ScopeSub, "(objectClass=*)", 0, false},
+		{"ou=users,ou=app,dc=aldap", listener.ScopeOne, "(objectClass=*)", 0, false},
+		{"cn=alice.adams+sn=Adams,ou=users,ou=app,dc=aldap", listener.ScopeBase, "(objectClass=*)", 0, false},
+		{`cn=ou\3dusers\2cou\3dapp\2cdc\3daldap,ou=users,ou=app,dc=aldap`, listener.ScopeBase, "(objectClass=*)", 0, false},
+		{`cn=ou\=users\,ou\=app\,dc\=aldap,ou=users,ou=app,dc=aldap`, listener.ScopeSub, "(objectClass=*)", 0, false},
+		{"cn=#616c696365,ou=users,ou=app,dc=aldap", listener.ScopeBase, "(objectClass=*)", 0, false},
+		{"cn=alice.adams,ou=users,ou=app,dc=aldap", listener.ScopeBase, "(&)", 0, false},
 	}
 	for _, tc := range cases {
 		rec.take()
@@ -182,7 +182,7 @@ func TestAudit14_A4_BaseConfinement(t *testing.T) {
 // TestAudit14_A4_AttrAllowlist: whatever is requested, only allowed client
 // attributes come back and no value names the real directory.
 func TestAudit14_A4_AttrAllowlist(t *testing.T) {
-	f, rec := recordingFixture(t, withVirolaGroup)
+	f, rec := recordingFixture(t, withAppGroup)
 	allowed := map[string]bool{}
 	for _, a := range f.d.rules.AllowedAttrs() {
 		allowed[strings.ToLower(a)] = true
@@ -276,7 +276,7 @@ func TestAudit14_A4_MappedNameOnly(t *testing.T) {
 // never widen beyond (objectClass=*) and must never reach the upstream.
 func TestAudit14_A4_DeniedFilterNoOracle(t *testing.T) {
 	f, rec := recordingFixture(t, func(p *config.Profile) {
-		withVirolaGroup(p)
+		withAppGroup(p)
 		p.Honeytokens = []string{honeyAcct}
 	})
 	f.d.o.HoneytokenLock = time.Hour
@@ -598,7 +598,7 @@ func TestAudit14_A4_Finding_HoneytokenRDNAttrCasePanic(t *testing.T) {
 // TestAudit14_A4_RootDSENoLeak: root DSE, subschema and error results
 // never name the upstream.
 func TestAudit14_A4_RootDSENoLeak(t *testing.T) {
-	f := newFixture(t, withVirolaGroup)
+	f := newFixture(t, withAppGroup)
 	for _, base := range []string{"", "cn=Subschema"} {
 		_, es := f.search(t, base, listener.ScopeBase, "(objectClass=*)", "*", "+")
 		if len(es) != 1 {

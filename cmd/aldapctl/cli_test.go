@@ -53,24 +53,24 @@ func (f *fakeAPI) calls(prefix string) []recorded {
 }
 
 const fixtureEvents = `[
-{"schema":"aldap.event.v1","ts":"2026-10-23T11:58:00.000Z","id":"01J0000000000000000000001","seq":41,"event":"bind_fail","level":"medium","host":"dc-proxy","profile":"virola","client_ip":"192.0.2.10","account":"jdoe","reason":"invalid_credentials","data":{"attempt":3}},
-{"schema":"aldap.event.v1","ts":"2026-10-23T11:59:00.000Z","id":"01J0000000000000000000002","seq":42,"event":"lock","level":"high","host":"dc-proxy","profile":"virola","client_ip":"192.0.2.10","data":{"target":"ip","key":"192.0.2.10","until":"2026-10-23T12:15:00Z"}}
+{"schema":"aldap.event.v1","ts":"2026-10-23T11:58:00.000Z","id":"01J0000000000000000000001","seq":41,"event":"bind_fail","level":"medium","host":"dc-proxy","profile":"app","client_ip":"192.0.2.10","account":"jdoe","reason":"invalid_credentials","data":{"attempt":3}},
+{"schema":"aldap.event.v1","ts":"2026-10-23T11:59:00.000Z","id":"01J0000000000000000000002","seq":42,"event":"lock","level":"high","host":"dc-proxy","profile":"app","client_ip":"192.0.2.10","data":{"target":"ip","key":"192.0.2.10","until":"2026-10-23T12:15:00Z"}}
 ]`
 
 func newFakeAPI(t *testing.T) *fakeAPI {
 	t.Helper()
 	f := &fakeAPI{t: t, status: map[string]int{}}
 	answers := map[string]string{
-		"GET /v1/status": `{"version":"1.4.0","go_version":"go1.26.10","uptime_s":3725,"lockdown":false,"learning":true,"profiles":["virola","app"],
+		"GET /v1/status": `{"version":"1.4.0","go_version":"go1.26.10","uptime_s":3725,"lockdown":false,"learning":true,"profiles":["app","lab"],
 			"upstreams":{"ad":[{"url":"ldaps://dc1.corp.example:636","state":"up","consecutive_failures":0,"latency_p50_ms":2.1,"latency_p95_ms":5.4},
 			{"url":"ldaps://dc2.corp.example:636","state":"down","consecutive_failures":4,"last_error":"dial tcp: i/o timeout","latency_p50_ms":0,"latency_p95_ms":0}]},
 			"locks_active":2,"attacks_active":1,"events_seq":42}`,
 		"GET /v1/upstreams": `{"ad":[{"url":"ldaps://dc1.corp.example:636","state":"up","consecutive_ok":120,"consecutive_fail":0,"last_check":"2026-10-23T11:59:58Z","p50":2100000,"p95":5400000,"idle_conns":2,"active_conns":1},
 			{"url":"ldaps://dc2.corp.example:636","state":"down","consecutive_ok":0,"consecutive_fail":4,"last_error":"dial tcp: i/o timeout","last_check":"2026-10-23T11:59:50Z","p50":0,"p95":0,"idle_conns":0,"active_conns":0}]}`,
-		"GET /v1/profiles": `[{"name":"virola","mode":"proxy","transport":"ldaps","listen":[":636"],"upstream":"ad","virtual_base":"dc=aldap","bases":["OU=Staff,DC=corp,DC=example"],
+		"GET /v1/profiles": `[{"name":"app","mode":"proxy","transport":"ldaps","listen":[":636"],"upstream":"ad","virtual_base":"dc=aldap","bases":["OU=Staff,DC=corp,DC=example"],
 			"sources":[{"base":"CN=Users,DC=corp,DC=example","filtered":true},{"base":"OU=Lab,DC=corp,DC=example","filtered":false}],"cache":"ttl"},
-			{"name":"app","mode":"mock","transport":"ldap+starttls","listen":["127.0.0.1:1389"],"virtual_base":"dc=app","bases":[],"cache":"none"}]`,
-		"GET /v1/locks": `[{"target":"ip","key":"192.0.2.10","until":"2026-10-23T12:15:00Z","failures":5,"source":"ratelimit","profile":"virola"},
+			{"name":"lab","mode":"mock","transport":"ldap+starttls","listen":["127.0.0.1:1389"],"virtual_base":"dc=lab","bases":[],"cache":"none"}]`,
+		"GET /v1/locks": `[{"target":"ip","key":"192.0.2.10","until":"2026-10-23T12:15:00Z","failures":5,"source":"ratelimit","profile":"app"},
 			{"target":"account","key":"jdoe","until":"2026-10-23T13:00:00Z","failures":0,"source":"api","reason":"helpdesk ticket 42"}]`,
 		"POST /v1/locks":     `{"target":"ip","key":"198.51.100.7","until":"2026-10-23T13:00:00Z","failures":0,"source":"api","reason":"scan"}`,
 		"DELETE /v1/locks/":  ``,
@@ -194,7 +194,7 @@ func TestCLI_Golden(t *testing.T) {
 	f := newFakeAPI(t)
 	replay := filepath.Join(t.TempDir(), "rec.jsonl")
 	if err := os.WriteFile(replay, []byte(`# recorded 2026-10-23
-{"profile":"virola","base":"ou=users,dc=aldap","scope":"sub","filter":"(uid=jdoe)","attrs":["mail"],"result_code":0,"entries":1,"dns":["UID=jdoe,ou=users,dc=aldap"]}
+{"profile":"app","base":"ou=users,dc=aldap","scope":"sub","filter":"(uid=jdoe)","attrs":["mail"],"result_code":0,"entries":1,"dns":["UID=jdoe,ou=users,dc=aldap"]}
 {"filter":"(uid=*)","result_code":0,"dns":["uid=jdoe,ou=users,dc=aldap","uid=asmith,ou=users,dc=aldap"]}
 {"filter":"(cn=x)","entries":1}
 `), 0o600); err != nil {
@@ -212,9 +212,9 @@ func TestCLI_Golden(t *testing.T) {
 		{"events", []string{"events"}, 0},
 		{"events_json", []string{"events", "--json", "--types", "lock"}, 0},
 		{"indicators", []string{"indicators"}, 0},
-		{"test", []string{"test", "virola", "--filter", "(uid=jdoe)", "--attrs", "mail,cn"}, 0},
+		{"test", []string{"test", "app", "--filter", "(uid=jdoe)", "--attrs", "mail,cn"}, 0},
 		{"config_get", []string{"config", "get"}, 0},
-		{"replay", []string{"replay", replay, "--profile", "virola"}, 1},
+		{"replay", []string{"replay", replay, "--profile", "app"}, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := f.run(t, "", false, tc.args...)
@@ -227,7 +227,7 @@ func TestCLI_Golden(t *testing.T) {
 	if q := f.calls("GET /v1/events"); len(q) < 2 || q[1].query != "since=0&types=lock" {
 		t.Errorf("events query: %+v", q)
 	}
-	if b := f.calls("POST /v1/profiles/virola/test"); len(b) == 0 || !strings.Contains(b[0].body, `"attrs":["mail","cn"]`) {
+	if b := f.calls("POST /v1/profiles/app/test"); len(b) == 0 || !strings.Contains(b[0].body, `"attrs":["mail","cn"]`) {
 		t.Errorf("test body: %+v", b)
 	}
 }
@@ -292,9 +292,9 @@ func TestCLI_Mutating(t *testing.T) {
 		{"lockdown", []string{"lockdown", "on"}, "POST /v1/lockdown", `{"state":"on"}`, "lockdown on"},
 		{"reload", []string{"reload"}, "POST /v1/reload", "", "reloaded"},
 		{"config_set", []string{"config", "set", cfg}, "PUT /v1/config", "[server]\nlog_level = \"warn\"\n", "previous file saved as /etc/aldap/aldap.toml.bak.20261023T120000Z"},
-		{"sync", []string{"sync", "virola"}, "POST /v1/profiles/virola/sync", "", "sync of virola started"},
-		{"learn", []string{"baseline", "learn", "virola", "--for", "2h"}, "POST /v1/baseline/virola/learn", `{"duration":"2h0m0s"}`, "learning until 2026-10-24T12:00:00Z"},
-		{"record", []string{"record", "start", "virola"}, "POST /v1/profiles/virola/record", `{"state":"on"}`, "recording of virola: on"},
+		{"sync", []string{"sync", "app"}, "POST /v1/profiles/app/sync", "", "sync of app started"},
+		{"learn", []string{"baseline", "learn", "app", "--for", "2h"}, "POST /v1/baseline/app/learn", `{"duration":"2h0m0s"}`, "learning until 2026-10-24T12:00:00Z"},
+		{"record", []string{"record", "start", "app"}, "POST /v1/profiles/app/record", `{"state":"on"}`, "recording of app: on"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFakeAPI(t)
@@ -331,7 +331,7 @@ func TestCLI_Mutating(t *testing.T) {
 
 func TestCLI_ErrorsAndUsage(t *testing.T) {
 	f := newFakeAPI(t)
-	f.status["POST /v1/profiles/virola/record"] = http.StatusNotImplemented
+	f.status["POST /v1/profiles/app/record"] = http.StatusNotImplemented
 	for _, tc := range []struct {
 		name   string
 		args   []string
@@ -346,11 +346,11 @@ func TestCLI_ErrorsAndUsage(t *testing.T) {
 		{"extra_arg", []string{"status", "x"}, exitUsage, "usage: aldapctl status"},
 		{"lock_no_for", []string{"lock", "192.0.2.1", "--yes"}, exitUsage, "--for DURATION is required"},
 		{"lockdown_bad", []string{"lockdown", "maybe", "--yes"}, exitUsage, "want on or off"},
-		{"test_no_filter", []string{"test", "virola"}, exitUsage, "--filter is required"},
+		{"test_no_filter", []string{"test", "app"}, exitUsage, "--filter is required"},
 		{"replay_no_profile", []string{"replay", "x.jsonl"}, exitUsage, "--profile is required"},
 		{"bad_flag", []string{"status", "--nope"}, exitUsage, "flag provided but not defined"},
 		{"indicators_conflict", []string{"indicators", "--json", "--format", "plain"}, exitUsage, "conflict"},
-		{"not_implemented", []string{"record", "stop", "virola", "--yes"}, exitError, "not implemented (not_implemented, HTTP 501)"},
+		{"not_implemented", []string{"record", "stop", "app", "--yes"}, exitError, "not implemented (not_implemented, HTTP 501)"},
 		{"tui_needs_terminal", []string{"tui"}, exitUsage, "needs a terminal"},
 		{"no_command_no_terminal", nil, exitUsage, "needs a terminal"},
 	} {
@@ -404,7 +404,7 @@ func TestCLI_ConfigGetOut(t *testing.T) {
 func TestCLI_JSONOutput(t *testing.T) {
 	f := newFakeAPI(t)
 	for _, args := range [][]string{{"status", "--json"}, {"upstreams", "--json"}, {"profiles", "--json"}, {"locks", "--json"},
-		{"indicators", "--json"}, {"test", "virola", "--filter", "(uid=a)", "--json"}} {
+		{"indicators", "--json"}, {"test", "app", "--filter", "(uid=a)", "--json"}} {
 		r := f.run(t, "", false, args...)
 		if r.code != 0 || !json.Valid([]byte(r.stdout)) {
 			t.Errorf("%v: %d %q", args, r.code, r.stdout)

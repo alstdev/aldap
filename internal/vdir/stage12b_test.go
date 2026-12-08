@@ -35,18 +35,18 @@ func (o *obsLog) Search(s ids.SearchObs) {
 func TestKnownSource_AllowCIDRs(t *testing.T) {
 	rl := config.Default().Ratelimit
 	rl.AllowCIDRs = []string{"10.89.0.10/32"}
-	guard, err := ratelimit.New(ratelimit.Options{Logger: slog.New(slog.DiscardHandler)}).Policy("virola", rl)
+	guard, err := ratelimit.New(ratelimit.Options{Logger: slog.New(slog.DiscardHandler)}).Policy("app", rl)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rules, err := profile.Compile("virola", baseProfile(), &config.Upstream{Kind: "ad"}, profile.Options{ClientPassword: clientPW, Argon2: fastArgon})
+	rules, err := profile.Compile("app", baseProfile(), &config.Upstream{Kind: "ad"}, profile.Options{ClientPassword: clientPW, Argon2: fastArgon})
 	if err != nil {
 		t.Fatal(err)
 	}
 	obs := &obsLog{}
 	d := New(rules, &fakeUp{entries: []upstream.Entry{{DN: "CN=alice.adams,OU=Office,DC=test,DC=aldap", Attrs: map[string][]string{"sAMAccountName": {"alice.adams"}}}}}, Options{Logger: slog.New(slog.DiscardHandler), Events: &sink{}, Guard: guard, Observer: obs})
 	for ip, want := range map[string]bool{"10.89.0.10": true, "10.89.0.11": false} {
-		c := listener.NewConn("c-1", "virola", &net.TCPAddr{IP: net.ParseIP(ip), Port: 4000})
+		c := listener.NewConn("c-1", "app", &net.TCPAddr{IP: net.ParseIP(ip), Port: 4000})
 		d.Bind(context.Background(), c, "alice.adams", []byte("alice.adams-pass"))
 		d.Search(context.Background(), c, &listener.SearchRequest{Base: usersDN, Scope: listener.ScopeSub, Filter: "(uid=alice.adams)"}, &collector{})
 		obs.mu.Lock()

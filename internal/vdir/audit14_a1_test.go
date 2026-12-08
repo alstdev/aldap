@@ -206,7 +206,7 @@ func TestAudit14_A1_FormsShareLockKey_RDNAttrSAM(t *testing.T) {
 		t.Fatalf("lock keys after 3 forms = %v, want [alice.adams]", keys)
 	}
 	before := f.dc.Calls()
-	res := f.d.Bind(context.Background(), c, "CN=alice.adams,OU=Users,OU=Virola,DC=aldap", []byte("alice.adams-pass"))
+	res := f.d.Bind(context.Background(), c, "CN=alice.adams,OU=Users,OU=App,DC=aldap", []byte("alice.adams-pass"))
 	if res.Code != ldap.LDAPResultInvalidCredentials {
 		t.Errorf("4th form on a locked account = %+v", res)
 	}
@@ -296,10 +296,10 @@ func TestAudit14_A1_ClientBindLockKeyCanonical(t *testing.T) {
 		t.Fatalf("lock keys after 3 client bind failures = %v", keys)
 	}
 	for _, alt := range []string{
-		"CN=Virola, OU=Services, DC=Aldap",
-		"cn=virola,ou=services, dc=aldap",
-		`cn=\76irola,ou=services,dc=aldap`,
-		"cn=virola,ou=services,dc=aldap ",
+		"CN=App, OU=Services, DC=Aldap",
+		"cn=app,ou=services, dc=aldap",
+		`cn=\61pp,ou=services,dc=aldap`,
+		"cn=app,ou=services,dc=aldap ",
 	} {
 		blockedBefore := f.countEvents(events.BindBlocked, ratelimit.ReasonAccountLocked)
 		failBefore := f.countEvents(events.BindFail, "invalid_password")
@@ -383,7 +383,7 @@ func TestAudit14_A1_ClientBindTimingOracle(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(up.Close)
-	rules, err := profile.Compile("virola", baseProfile(), ucfg, profile.Options{ClientPassword: clientPW, Argon2: profile.DefaultArgon2})
+	rules, err := profile.Compile("app", baseProfile(), ucfg, profile.Options{ClientPassword: clientPW, Argon2: profile.DefaultArgon2})
 	if err != nil {
 		t.Fatal(err)
 	}

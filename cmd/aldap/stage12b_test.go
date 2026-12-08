@@ -27,11 +27,11 @@ import (
 
 // startDaemonWith renders the test configuration, applies edit and starts
 // a daemon with the given inherited sockets.
-func startDaemonWith(t *testing.T, extra, virolaExtra string, edit func(body string, ldapsPort int) string, inherited *inheritedSockets) (*running, error) {
+func startDaemonWith(t *testing.T, extra, appExtra string, edit func(body string, ldapsPort int) string, inherited *inheritedSockets) (*running, error) {
 	t.Helper()
 	dc := testdir.StartFixture(t)
 	caDir := filepath.Join(t.TempDir(), "ca")
-	path, lp, pp := daemonConfigVirola(t, dc, caDir, extra, virolaExtra)
+	path, lp, pp := daemonConfigApp(t, dc, caDir, extra, appExtra)
 	if edit != nil {
 		b, err := os.ReadFile(path)
 		if err != nil {
@@ -55,7 +55,7 @@ func startDaemonWith(t *testing.T, extra, virolaExtra string, edit func(body str
 	return r, nil
 }
 
-// systemdListen replaces the listen address of [profile.virola].
+// systemdListen replaces the listen address of [profile.app].
 func systemdListen(listen string) func(string, int) string {
 	return func(body string, lp int) string {
 		return strings.Replace(body, fmt.Sprintf(`listen = ["127.0.0.1:%d"]`, lp), `listen = [`+listen+`]`, 1)
@@ -103,14 +103,14 @@ func stillOpen(ln net.Listener) bool {
 func TestStage12b_SocketActivation(t *testing.T) {
 	ln1, ln2, spare := loopbackListener(t), loopbackListener(t), loopbackListener(t)
 	set := &inheritedSockets{}
-	set.add("virola", ln1)
-	set.add("virola", ln2)
+	set.add("app", ln1)
+	set.add("app", ln2)
 	set.add("spare", spare)
-	r, err := startDaemonWith(t, "", "", systemdListen(`"systemd:virola"`), set)
+	r, err := startDaemonWith(t, "", "", systemdListen(`"systemd:app"`), set)
 	if err != nil {
 		t.Fatalf("start: %v\n%s", err, r.logs.String())
 	}
-	addrs := r.d.addrs("virola")
+	addrs := r.d.addrs("app")
 	if len(addrs) != 2 || addrs[0] != ln1.Addr().String() || addrs[1] != ln2.Addr().String() {
 		t.Fatalf("addrs = %v", addrs)
 	}
@@ -132,16 +132,16 @@ func TestStage12b_SocketActivation(t *testing.T) {
 	// Dropping the name stops serving it but keeps the sockets open ...
 	port := freePort(t)
 	r.reloadWith(t, func(s string) string {
-		return strings.Replace(s, `listen = ["systemd:virola"]`, fmt.Sprintf(`listen = ["127.0.0.1:%d"]`, port), 1)
+		return strings.Replace(s, `listen = ["systemd:app"]`, fmt.Sprintf(`listen = ["127.0.0.1:%d"]`, port), 1)
 	})
 	if !stillOpen(ln1) || !stillOpen(ln2) {
 		t.Fatal("reload closed an inherited socket")
 	}
-	waitFor(t, func() bool { return strings.Contains(r.logs.String(), `"socket":"systemd:virola"`) })
+	waitFor(t, func() bool { return strings.Contains(r.logs.String(), `"socket":"systemd:app"`) })
 	r.ldapsTo(t, fmt.Sprintf("127.0.0.1:%d", port))
 	// ... so listing it again serves it again.
 	r.reloadWith(t, func(s string) string {
-		return strings.Replace(s, fmt.Sprintf(`listen = ["127.0.0.1:%d"]`, port), `listen = ["systemd:virola"]`, 1)
+		return strings.Replace(s, fmt.Sprintf(`listen = ["127.0.0.1:%d"]`, port), `listen = ["systemd:app"]`, 1)
 	})
 	c3 := r.ldapsTo(t, ln1.Addr().String())
 	if res := search(t, c3, tUsersDN, "(uid=bob.brown)"); len(res.Entries) != 1 {
@@ -149,7 +149,7 @@ func TestStage12b_SocketActivation(t *testing.T) {
 	}
 	// An unknown name fails the reload; the running configuration stays.
 	b, _ := os.ReadFile(r.path)
-	if err := os.WriteFile(r.path, []byte(strings.Replace(string(b), `"systemd:virola"`, `"systemd:virola", "systemd:nope"`, 1)), 0o600); err != nil {
+	if err := os.WriteFile(r.path, []byte(strings.Replace(string(b), `"systemd:app"`, `"systemd:app", "systemd:nope"`, 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	o := r.d.opts
@@ -170,7 +170,7 @@ func TestStage12b_SocketActivation(t *testing.T) {
 func TestStage12b_SocketActivationUnknownName(t *testing.T) {
 	set := &inheritedSockets{}
 	set.add("other", loopbackListener(t))
-	r, err := startDaemonWith(t, "", "", systemdListen(`"systemd:virola"`), set)
+	r, err := startDaemonWith(t, "", "", systemdListen(`"systemd:app"`), set)
 	if err == nil || !strings.Contains(err.Error(), "passed: other") {
 		t.Fatalf("start with a missing socket name: %v\n%s", err, r.logs.String())
 	}
@@ -178,7 +178,7 @@ func TestStage12b_SocketActivationUnknownName(t *testing.T) {
 
 // proxyConfig accepts PROXY headers from 127.0.0.2 only and makes the
 // masked-address detector as eager as in internal/ids tests.
-const proxyVirola = `proxy_protocol = { enabled = true, trusted_cidrs = ["127.0.0.2/32"] }
+const proxyApp = `proxy_protocol = { enabled = true, trusted_cidrs = ["127.0.0.2/32"] }
 `
 
 const proxyExtra = `
@@ -242,7 +242,7 @@ func (r *running) viaProxy(t *testing.T, local string, header []byte) (*ldap.Con
 // header from elsewhere is cut and reported; the masked-address detector
 // stays silent although every connection comes from one proxy address.
 func TestStage12b_ProxyProtocol(t *testing.T) {
-	r := startDaemonVirola(t, proxyExtra, proxyVirola)
+	r := startDaemonApp(t, proxyExtra, proxyApp)
 	c, err := r.viaProxy(t, "127.0.0.2", proxyHeaderV2("10.89.0.1", 40001))
 	if err != nil {
 		t.Fatalf("via the trusted proxy: %v", err)
@@ -286,7 +286,7 @@ func TestStage12b_ProxyProtocol(t *testing.T) {
 	ev := waitEvents(t, r, "insecure_config for the spoofed header", events.InsecureConfig, func(e events.Record) bool {
 		return e.Data["what"] == listener.WhatProxyUntrusted
 	})
-	if ev.ClientIP != "127.0.0.1" || ev.Profile != "virola" {
+	if ev.ClientIP != "127.0.0.1" || ev.Profile != "app" {
 		t.Errorf("insecure_config %+v", ev)
 	}
 	if n := len(findEvents(r, events.BindOK, func(e events.Record) bool { return e.ClientIP == "192.0.2.66" })); n != 0 {
@@ -301,19 +301,19 @@ func TestStage12b_ProxyProtocol(t *testing.T) {
 	}
 }
 
-// virolaAllow is the Virola scenario: every bind comes from one
+// appAllow is the application scenario: every bind comes from one
 // application server address in the profile's allow_cidrs.
-const virolaAllow = `[profile.virola.ratelimit]
+const appAllow = `[profile.app.ratelimit]
 allow_cidrs = ["127.0.0.1/32"]
 `
 
-// TestStage12b_VirolaAllowCIDRs: allow_cidrs lifts only the IP limits. A
+// TestStage12b_AppAllowCIDRs: allow_cidrs lifts only the IP limits. A
 // brute force on one account through the application server locks that
 // account (the next bind does not reach the upstream), other accounts keep
 // working, the server's address is never locked, and a spray through it
 // still starts an attack.
-func TestStage12b_VirolaAllowCIDRs(t *testing.T) {
-	r := startDaemonVirola(t, stage6Config, virolaAllow)
+func TestStage12b_AppAllowCIDRs(t *testing.T) {
+	r := startDaemonApp(t, stage6Config, appAllow)
 	c := bindFrom(t, r, "127.0.0.1")
 	for i := 0; i < 3; i++ {
 		_ = c.Bind("bob.brown@test.aldap", fmt.Sprintf("guess-%d", i))

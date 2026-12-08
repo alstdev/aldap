@@ -60,7 +60,7 @@ func (s *failingReads) Search(ctx context.Context, req upstream.SearchRequest) (
 // fixture's upstream) with the clock now.
 func (f *recFixture) directoryOver(t *testing.T, p *config.Profile, up Searcher, now func() time.Time) *fixture {
 	t.Helper()
-	rules, err := profile.Compile("virola", p, f.ucfg, profile.Options{ClientPassword: clientPW, Argon2: fastArgon})
+	rules, err := profile.Compile("app", p, f.ucfg, profile.Options{ClientPassword: clientPW, Argon2: fastArgon})
 	if err != nil {
 		t.Fatalf("compile: %v", err)
 	}

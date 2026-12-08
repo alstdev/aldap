@@ -89,8 +89,8 @@ func withSources(p *config.Profile) {
 	p.NestedGroups = true
 	p.UserBind.RequireMembership = true
 	p.Groups = map[string]config.Group{
-		"virola-users": {Description: "All", ObjectClass: "groupOfNames"},
-		"ad":           {ObjectClass: "groupOfNames", Members: config.GroupMembers{ADGroups: []string{outsidersDN, helpdeskDN}}},
+		"app-users": {Description: "All", ObjectClass: "groupOfNames"},
+		"ad":        {ObjectClass: "groupOfNames", Members: config.GroupMembers{ADGroups: []string{outsidersDN, helpdeskDN}}},
 		"named": {ObjectClass: "groupOfNames", Members: config.GroupMembers{Include: []string{
 			"out.side", "out.side@test.aldap", outSideDN, "hd.direct", "alice.adams"}}},
 		"wide": {ObjectClass: "groupOfNames", Members: config.GroupMembers{Bases: []string{"DC=test,DC=aldap"}, Filter: "(sn=*)"}},
@@ -206,8 +206,8 @@ func checkSelection(t *testing.T, f *fixture, label string) {
 	// filtered source as before sources existed (OU=Branch included) and
 	// inside CN=Users through the Helpdesk filter only.
 	sel := uidsOf(t, f)
-	if got := strings.Join(members["virola-users"], ","); got != strings.Join(sel, ",") {
-		t.Errorf("%s: group virola-users = %s, want %v", label, got, sel)
+	if got := strings.Join(members["app-users"], ","); got != strings.Join(sel, ",") {
+		t.Errorf("%s: group app-users = %s, want %v", label, got, sel)
 	}
 	for _, u := range append(slices.Clone(sel), "olga.owens", "vera.vance") {
 		if !slices.Contains(members["wide"], u) {
@@ -379,7 +379,7 @@ func TestSources_EveryRequestFiltered(t *testing.T) {
 // (ТЗ 2.6.1, replica).
 func TestSources_Replica(t *testing.T) {
 	f := newRecFixture(t, "ad", withSources, sourcesEntries()...)
-	rep := cache.NewReplica(cache.ReplicaOptions{Profile: "virola", Upstream: "ad-test", Interval: time.Hour, Events: f.ev, Logger: slog.New(slog.DiscardHandler)})
+	rep := cache.NewReplica(cache.ReplicaOptions{Profile: "app", Upstream: "ad-test", Interval: time.Hour, Events: f.ev, Logger: slog.New(slog.DiscardHandler)})
 	f.rebuild(t, func(o *Options) { o.Replica = rep })
 	if err := rep.Sync(context.Background(), f.d.SyncReplica); err != nil {
 		t.Fatal(err)
@@ -471,7 +471,7 @@ func groupMembers(t *testing.T, f *fixture) map[string][]string {
 // directory builds a directory of profile p over the fixture's upstream.
 func (f *recFixture) directory(t *testing.T, p *config.Profile) *fixture {
 	t.Helper()
-	rules, err := profile.Compile("virola", p, f.ucfg, profile.Options{ClientPassword: clientPW, Argon2: fastArgon})
+	rules, err := profile.Compile("app", p, f.ucfg, profile.Options{ClientPassword: clientPW, Argon2: fastArgon})
 	if err != nil {
 		t.Fatalf("compile %+v: %v", p.Sources, err)
 	}
@@ -603,7 +603,7 @@ func TestSources_DNSpellings(t *testing.T) {
 	f := newRecFixture(t, "ad", withSources, sourcesEntries()...)
 	build := func(t *testing.T, p *config.Profile) *fixture {
 		t.Helper()
-		rules, err := profile.Compile("virola", p, f.ucfg, profile.Options{ClientPassword: clientPW, Argon2: fastArgon})
+		rules, err := profile.Compile("app", p, f.ucfg, profile.Options{ClientPassword: clientPW, Argon2: fastArgon})
 		if err != nil {
 			t.Fatalf("compile: %v", err)
 		}

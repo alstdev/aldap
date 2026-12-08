@@ -16,7 +16,7 @@
 |---|---|
 | **Upstream** | Реальний каталог: AD DC або інший LDAP-сервер. Може складатись із кількох серверів (failover). |
 | **Profile** | Опис одного застосунку-клієнта: порт, TLS, upstream, правила віртуальної бази, ліміти. |
-| **Virtual base** | Дерево DN, яке бачить клієнт (напр. `ou=virola,dc=aldap`). В AD його не існує. |
+| **Virtual base** | Дерево DN, яке бачить клієнт (напр. `ou=app,dc=aldap`). В AD його не існує. |
 | **Virtual group** | Група, яку ALDAP збирає сам за фільтром/з груп AD і віддає клієнту як звичайний `groupOfNames`/`group`. |
 | **Client bind** | Локальний логін/пароль застосунку для сервісного bind'у до ALDAP. До AD не має стосунку. |
 | **User bind** | Bind кінцевого користувача (UPN/sAMAccountName/DN + пароль), який ALDAP прокидає в upstream. |
@@ -36,7 +36,7 @@
 ## 1. Цілі та не-цілі
 
 ### 1.1 Цілі
-1. Дати застосунку (першочергово — Virola Messenger) вибірку користувачів з кількох OU/CN, відфільтровану канонічними LDAP-фільтрами, без зміни структури AD.
+1. Дати застосунку (у прикладах — профіль `app`) вибірку користувачів з кількох OU/CN, відфільтровану канонічними LDAP-фільтрами, без зміни структури AD.
 2. Працювати в усіх комбінаціях транспорту:
    - клієнт → ALDAP: `ldap://` (389), `ldap://`+StartTLS, `ldaps://` (636);
    - ALDAP → upstream: `ldap://`, `ldap://`+StartTLS, `ldaps://`.
@@ -66,7 +66,7 @@
 
 ```
                          ┌──────────────────────────────────────────────────┐
-  Virola  ──ldaps:636──▶ │ listener(profile.virola) ─┐                      │
+  app     ──ldaps:636──▶ │ listener(profile.app)    ─┐                      │
   Zabbix  ──ldap:3389──▶ │ listener(profile.zabbix) ─┤                      │
   honeypot ─ldap:1389──▶ │ listener(profile.honey)  ─┤                      │
                          │                           ▼                      │
@@ -100,7 +100,7 @@
 | `internal/ratelimit` | Token bucket по IP/акаунту, негативний кеш, затримки, tarpit, lockdown, honeypot. |
 | `internal/ids` | Детектори: spray, stuffing, slow brute, enumeration, recon-сигнатури, baseline/anomaly, fingerprint. |
 | `internal/events` | Шина подій, схема `aldap.event.v1`, кільцевий буфер, sinks: stdout/jsonl/syslog/webhook-push. |
-| `internal/notify` | Людські сповіщення: telegram, virola, email, custom webhook; cooldown/дайджест. |
+| `internal/notify` | Людські сповіщення: шаблони вебхука telegram, virola, ntfy; email, custom webhook; cooldown/дайджест. |
 | `internal/api` | HTTP/JSON API + SSE + `/metrics`; токени з правами; OpenAPI. |
 | `internal/tlsutil` | Вбудований CA, випуск/перевипуск серверного сертифіката, імпорт зовнішнього, перевірка строку. |
 | `internal/record` | Запис/відтворення запитів (record/replay), shadow-режим правил. |
@@ -154,7 +154,7 @@
 ```
 ALDAP_UPSTREAM_AD_MAIN_SERVERS=ldaps://dc1.corp.local:636,ldaps://dc2.corp.local:636
 ALDAP_UPSTREAM_AD_MAIN_BIND_PASSWORD_FILE=/run/secrets/ad_pass
-ALDAP_PROFILE_VIROLA_LISTEN=:636
+ALDAP_PROFILE_APP_LISTEN=:636
 ALDAP_API_ENABLED=true
 ```
 Мінімальна конфігурація повністю через env (без toml) має бути можливою для одного upstream і одного профілю.
@@ -252,7 +252,7 @@ ALDAP_API_ENABLED=true
 | `tls.*` | перевизначення `[tls]` |
 | `upstream` | ім'я upstream |
 | `mode` | `proxy` (дефолт) / `honeypot` (будь-який запит → `honeytoken` + lock) / `mock` (відповіді з `mock.file` TOML/CSV без upstream) |
-| `virtual_base` | DN, який бачить клієнт, напр. `ou=virola,dc=aldap`. Усі DN у відповідях переписуються під нього; вхідні bases поза ним → `noSuchObject` |
+| `virtual_base` | DN, який бачить клієнт, напр. `ou=app,dc=aldap`. Усі DN у відповідях переписуються під нього; вхідні bases поза ним → `noSuchObject` |
 | `bases` | []string реальні DN upstream для пошуку користувачів (субдерева, scope `sub`) |
 | `sources` | масив таблиць `{ base, filter }` — піддерево upstream із власним фільтром: користувачі `base` мають пройти `filter` профілю **і** `filter` джерела (AND), а також NOT `exclude_filter`. `filter` опційний: без нього джерело еквівалентне елементу `bases`. Можна поєднувати з `bases`. Одне піддерево двічі — помилка; вкладені піддерева — помилка, якщо хоч одне з них має фільтр; `base` — під `upstream.base_dn`, якщо той заданий. З environment не задається |
 | `filter` | обов'язковий фільтр, AND-ується до будь-якого клієнтського; дефолт для `kind=ad`: `(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))` |
@@ -296,12 +296,13 @@ ALDAP_API_ENABLED=true
 |---|---|
 | `cooldown` | дефолт `10m` на (канал, тип події, ключ) |
 | `digest_interval` | `15m`: під час атаки — зведення замість окремих повідомлень |
-| `channel.name`, `channel.type` | `telegram` / `virola` / `email` / `webhook` |
+| `channel.name`, `channel.type` | `telegram` / `virola` / `ntfy` / `email` / `webhook` |
 | `channel.events` | список подій; дефолт `["attack_start","attack_summary","attack_end","lock_account","upstream_down","upstream_up","cert_expiring","honeytoken","lockdown"]` |
 | `channel.min_level` | `low/medium/high` |
 | `channel.template_dir` | перевизначення вбудованих шаблонів |
 | **telegram** | `bot_token[_file]`, `chat_id`, `parse_mode=MarkdownV2`, `api_base` (дефолт `https://api.telegram.org`) |
 | **virola** | `base_url` (`https://host:port`), `token[_file]` (Web API Access Token; заголовок `Authorization: Bearer <token>`), `room_id` або `user_id`; запит `POST /api/v1/rooms/{room_id}/messages` або `POST /api/v1/users/{user_id}/messages` з тілом `{"content": "..."}`; `path_template` — опційне перевизначення шляху з `{room_id}`/`{user_id}`; `tls_ca_file`, `tls_insecure_skip_verify` |
+| **ntfy** | `server` (`https://host[:port][/path]`), `topic`, `token[_file]` (необов'язковий; заголовок `Authorization: Bearer <token>`), `priority` (1–5, без значення — пріоритет сервера); запит `POST {server}/` з тілом `{"topic", "title", "message", "priority"}` (публікація JSON за документацією ntfy) |
 | **email** | `smtp_host`, `smtp_port`, `tls=starttls/tls/none`, `username`, `password[_file]`, `from`, `to=[...]`, `subject_template` |
 | **webhook** | `url`, `method=POST`, `headers`, `body_template` (Go text/template → будь-який JSON), `hmac_secret[_file]`, `timeout`, `retry.*` |
 
@@ -375,11 +376,11 @@ Subschema не емулюється повністю: `cn=Subschema` повер�
 
 ### 4.4 Віртуальні групи
 ```toml
-[profile.virola.groups.virola-users]
-description = "All Virola users"
+[profile.app.groups.app-users]
+description = "All app users"
 objectclass = "groupOfNames"        # або "group" (AD-подібно), "posixGroup"
 gid_number  = 10001                  # для posixGroup
-[profile.virola.groups.virola-users.members]
+[profile.app.groups.app-users.members]
 bases      = ["OU=Office,DC=corp,DC=local", "CN=Users,DC=corp,DC=local"]   # дефолт: profile.bases
 filter     = "(&(objectCategory=person)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))"  # дефолт: profile.filter
 ad_groups  = ["CN=Staff,OU=Groups,DC=corp,DC=local"]   # члени реальних груп (з nested за profile.nested_groups)
@@ -428,7 +429,7 @@ SIGTERM/`aldapctl stop`: закрити listener'и, дочекатись акт
   "event": "bind_fail",
   "level": "low",
   "host": "aldap-01",
-  "profile": "virola",
+  "profile": "app",
   "conn_id": "c-7f3a",
   "client_ip": "10.0.5.12",
   "client_port": 51234,
@@ -569,7 +570,7 @@ Prometheus-метрики (префікс `aldap_`): `connections_active{profile
 - `ldapsearch` (OpenLDAP) з `-x`, `-ZZ`, `ldaps://`, `-E pr=100/noprompt`;
 - Python `ldap3` (simple bind, paged search, `memberOf`);
 - Go `go-ldap` (як клієнт);
-- Virola Messenger — ручний чекліст `docs/virola.md`: Base DN = `ou=users,<virtual_base>` або `<virtual_base>`, атрибут автентифікації `userPrincipalName`, сервісний акаунт = `client_bind.dn`, порт 636 + свій CA.
+- Застосунок у спільному стеку (профіль `app`) — ручний чекліст `docs/app-stack.md`: Base DN = `ou=users,<virtual_base>` або `<virtual_base>`, атрибут автентифікації `userPrincipalName`, сервісний акаунт = `client_bind.dn`, порт 636 + свій CA.
 Поведінка з `objectClass=*` по `virtual_base` scope `sub`: повернути `ou=users`, `ou=groups`, усіх користувачів, усі групи (у межах лімітів).
 
 ---
@@ -582,16 +583,16 @@ Prometheus-метрики (префікс `aldap_`): `connections_active{profile
 4. `docker build` з DHI-образами проходить (у CI — з секретом логіну або `--plain` fallback з явним повідомленням).
 5. `aldapctl` TUI запускається, показує статус/locks/events, unlock працює.
 6. Покриття unit-тестами ≥ 80% для `ldapfilter`, `vdir`, `ratelimit`, `ids`, `config`, `events`.
-7. `docs/`: README (швидкий старт compose за 5 хвилин), `config.md` (усі ключі), `events.md`, `api.md` (з OpenAPI), `virola.md`, `windows.md`, `security.md`, `THIRD_PARTY_LICENSES.md`.
+7. `docs/`: README (швидкий старт compose за 5 хвилин), `config.md` (усі ключі), `events.md`, `api.md` (з OpenAPI), `app-stack.md`, `windows.md`, `security.md`, `THIRD_PARTY_LICENSES.md`.
 8. Жоден тест/лог/подія не містить паролів (grep-тест по артефактах CI).
 
 ---
 
 ## 14. Відкриті питання (позначені для верифікації під час реалізації)
 
-- ⁉️ Чи приймає Virola власний CA / чи є перемикач перевірки сертифіката — перевірити на реальній інсталяції; інакше CA додається в довірені ОС хоста Virola.
+- ⁉️ Чи має застосунок власне налаштування CA — перевіряється для кожного застосунку; інакше CA ALDAP додається в довірені ОС його хоста чи контейнера.
 - ⁉️ Точні теги DHI (`golang`, `static`) на момент збірки.
-- ⁉️ Формат cookie paged results, який Virola очікує між викликами (стандартний opaque — припущення).
+- ⁉️ Формат cookie paged results, який застосунок очікує між викликами (стандартний opaque — припущення).
 - ⁉️ Поведінка `kardianos/service` на Windows Server 2012 R2 — не перевірено.
 
 ---

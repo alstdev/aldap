@@ -1,82 +1,86 @@
-# Virola Messenger and ALDAP
+# An application and ALDAP in one stack
 
-Virola reads its users from ALDAP's profile `virola` over LDAPS: a service bind (`client_bind`),
-searches below the virtual base, and one bind per user login. This page covers the setup where
-**Virola and ALDAP run in one container stack** (Stage 12b) and the client checklist of SPEC §12.
+An application (in the examples: profile `app`) reads its users from ALDAP over LDAPS: a service
+bind (`client_bind`), searches below the virtual base, and one bind per user login. This page
+covers the setup where **the application and ALDAP run in one container stack** and the client
+checklist of SPEC §12.
 
-## Virola and ALDAP in one stack
+## The stack
 
-Ready to use: `deploy/virola-stack/` (`compose.yml`, `config/aldap.toml`, and
-`compose.bench.yml` for the Samba test bench), steps in README «Virola and ALDAP in one stack».
-Checked in Stage 13 with a stand-in LDAP client at Virola's address `10.89.10.20` against the
+Ready to use: `deploy/app-stack/` (`compose.yml`, `config/aldap.toml`, and
+`compose.bench.yml` for the Samba test bench), steps in README «An application and ALDAP in one
+stack». `APP_IMAGE` names the image of the application and is required; `APP_PORT` and
+`APP_CONTAINER_PORT` publish its own port (default 8443).
+Checked with a stand-in LDAP client at the application's address `10.89.10.20` against the
 Samba bench: service bind and search over `ldaps://aldap:636` with the ALDAP CA, user binds,
 `bind_ok.client_ip = 10.89.10.20`, 25 failed binds from that address lock no IP, three wrong
 passwords lock that one account, spray/enumeration are detected, the LDAP port is not
-published. The Virola server itself (`providesupport/virola-server`, loaded from the tarball of
-Virola's Docker guide) was not run: virola.io is not reachable from the build environment
-(`docs/limitations.md`).
+published.
 
 ```
                     internal network "stack" (10.89.10.0/24), no published LDAP port
   ┌──────────────────────┐   ldaps://aldap:636   ┌──────────────────────┐   ldaps   ┌────┐
-  │ virola  10.89.10.20  │ ────────────────────▶ │ aldap  10.89.10.10   │ ────────▶ │ AD │
+  │ app    10.89.10.20   │ ────────────────────▶ │ aldap  10.89.10.10   │ ────────▶ │ AD │
   └──────────────────────┘                       └──────────────────────┘           └────┘
 ```
 
-- Virola connects to `ldaps://aldap:636` — the service name on the internal network. The LDAP
-  port of the profile is **not published** on the host: nothing outside the stack reaches it.
-- Container-to-container traffic on one network is not translated: ALDAP sees Virola's own
-  address. (The masking described in `docs/podman.md` concerns *published* ports of custom
+- The application connects to `ldaps://aldap:636` — the service name on the internal network.
+  The LDAP port of the profile is **not published** on the host: nothing outside the stack
+  reaches it.
+- Container-to-container traffic on one network is not translated: ALDAP sees the application's
+  own address. (The masking described in `docs/podman.md` concerns *published* ports of custom
   networks; it does not apply here.)
-- Virola gets a **fixed address**, and that address is the profile's `ratelimit.allow_cidrs`.
-- The ALDAP certificate carries `aldap` (`tls.san`), and Virola trusts the ALDAP CA.
+- The application gets a **fixed address**, and that address is the profile's
+  `ratelimit.allow_cidrs`.
+- The ALDAP certificate carries `aldap` (`tls.san`), and the application trusts the ALDAP CA.
 
 ### Why `allow_cidrs`, and what it does not lift
 
-Every bind comes from Virola's one address: users log in to Virola, Virola binds to ALDAP on
-their behalf. Per-IP limits would lock all users at once after a few typos of different people.
-`allow_cidrs` lifts exactly the limits keyed by the address and nothing else (Stage 12b,
-`docs/DECISIONS.md`):
+Every bind comes from the application's one address: users log in to the application, and the
+application binds to ALDAP on their behalf. Per-IP limits would lock all users at once after a
+few typos of different people. `allow_cidrs` lifts exactly the limits keyed by the address and
+nothing else (`docs/DECISIONS.md`):
 
 | Mechanism | For the `allow_cidrs` address |
 |---|---|
 | IP lock (`ip.max_failures`, manual, honeytoken), `ip.*` token buckets, progressive delay, tarpit | **lifted** |
-| account lock (`account.max_failures`), negative cache | **applies**: guessing one user's password through Virola locks that account; the next bind with the right password does not reach AD until `account.lock_duration` ends; other users keep working |
-| detectors (spray, stuffing, slow brute force, enumeration, recon, anomaly), honeytoken events | **apply**: a spray through the Virola login page starts `attack_start{kind=spray}` |
+| account lock (`account.max_failures`), negative cache | **applies**: guessing one user's password through the application locks that account; the next bind with the right password does not reach AD until `account.lock_duration` ends; other users keep working |
+| detectors (spray, stuffing, slow brute force, enumeration, recon, anomaly), honeytoken events | **apply**: a spray through the application's login page starts `attack_start{kind=spray}` |
 | lockdown | **applies** unless the address is also in `ratelimit.lockdown.allow_cidrs` (see below) |
 | `[ids.client_ip_masked]` | the address is **not counted**: one private address carrying many accounts is expected here |
 
-Lockdown: with `lockdown.auto = true` a high-level attack switches lockdown on, and Virola's
-address is refused like everyone else — all Virola logins stop until lockdown is switched off.
-Put the address into `lockdown.allow_cidrs` only if Virola must keep working during lockdown;
-account locks then remain the only brake on attacks through Virola.
+Lockdown: with `lockdown.auto = true` a high-level attack switches lockdown on, and the
+application's address is refused like everyone else — all logins through the application stop
+until lockdown is switched off. Put the address into `lockdown.allow_cidrs` only if the
+application must keep working during lockdown; account locks then remain the only brake on
+attacks through it.
 
 ### Only part of a container (`sources`)
 
-When Virola needs everyone in one container but only some users of another — for example all
-of `OU=Office` and, from `CN=Users`, only the Helpdesk staff — give the second container as a
-source with its own filter instead of a `bases` entry:
+When the application needs everyone in one container but only some users of another — for
+example all of `OU=Office` and, from `CN=Users`, only the Helpdesk staff — give the second
+container as a source with its own filter instead of a `bases` entry:
 
 ```toml
-[profile.virola]
+[profile.app]
 bases = ["OU=Office,DC=corp,DC=example"]
-[[profile.virola.sources]]
+[[profile.app.sources]]
 base   = "CN=Users,DC=corp,DC=example"
 filter = "(memberOf:1.2.840.113556.1.4.1941:=CN=Helpdesk,CN=Users,DC=corp,DC=example)"
-[profile.virola.user_bind]
+[profile.app.user_bind]
 require_membership = true
 ```
 
 The users of `CN=Users` must pass the profile `filter`, this filter and NOT `exclude_filter`;
 `OU=Office` keeps the profile `filter` alone. Everyone else in `CN=Users` does not exist for
-Virola: not in searches, not readable by DN, not a member of any virtual group (`ad_groups` and
-`include` included), not in the replica or the cache, and refused at bind
+the application: not in searches, not readable by DN, not a member of any virtual group
+(`ad_groups` and `include` included), not in the replica or the cache, and refused at bind
 (`bind_fail{reason=not_member}`; without `require_membership` a bind by UPN or
 `DOMAIN\user` would still reach AD, and `aldap check` warns about it). The filter is in upstream
 attribute names; `1.2.840.113556.1.4.1941` (`LDAP_MATCHING_RULE_IN_CHAIN`) also takes members of
 nested groups. A filtered source must not lie inside a `bases` entry or another source (nor
 contain one): `aldap check` refuses it, because the wider subtree would select the same users
-without the filter. `POST /v1/profiles/virola/test` lists the request sent for every subtree
+without the filter. `POST /v1/profiles/app/test` lists the request sent for every subtree
 (`upstream_requests`); `aldapctl profiles` marks filtered sources, the filter itself is shown
 only by `aldapctl config get`.
 
@@ -92,17 +96,17 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    # no "ports:" for the virola profile: reachable only inside the stack
+    # no "ports:" for the app profile: reachable only inside the stack
     networks:
       stack:
         ipv4_address: 10.89.10.10
     volumes:
       - ./config:/etc/aldap:ro          # the directory, not the file (docs/podman.md)
       - aldap-state:/var/lib/aldap      # tls.ca_dir = /var/lib/aldap/ca
-    secrets: [ad_pass, virola_bind]
+    secrets: [ad_pass, app_bind]
 
-  virola:
-    image: <the Virola server image you run>
+  app:
+    image: ${APP_IMAGE}                 # the application that reads its users over LDAP
     networks:
       stack:
         ipv4_address: 10.89.10.20       # = allow_cidrs below
@@ -121,21 +125,21 @@ networks:
 [tls]
 mode = "builtin-ca"
 auto_init = true
-san = ["aldap"]                      # the name Virola connects to
+san = ["aldap"]                      # the name the application connects to
 
-[profile.virola]
+[profile.app]
 listen = [":636"]
 transport = "ldaps"
 upstream = "ad-main"
-virtual_base = "ou=virola,dc=aldap"
+virtual_base = "ou=app,dc=aldap"
 # … bases, filter, attrs as in aldap.toml.example …
 
-[profile.virola.client_bind]
-dn = "cn=virola,ou=services,dc=aldap"
-password_file = "/run/secrets/virola_bind"
+[profile.app.client_bind]
+dn = "cn=app,ou=services,dc=aldap"
+password_file = "/run/secrets/app_bind"
 
-[profile.virola.ratelimit]
-allow_cidrs = ["10.89.10.20/32"]     # Virola only, never the whole subnet
+[profile.app.ratelimit]
+allow_cidrs = ["10.89.10.20/32"]     # the application only, never the whole subnet
 ```
 
 Use a single address (`/32`), not the stack subnet: every other container of the stack would
@@ -145,17 +149,16 @@ otherwise escape the IP limits too.
 
 With `tls.mode = "builtin-ca"` the CA certificate is `tls.ca_dir/ca.crt` (default
 `/var/lib/aldap/ca/ca.crt`, the key stays `0600` next to it and must not leave ALDAP's volume).
-Give Virola **only `ca.crt`**: copy it out once, or after a CA rotation, e.g.
+Give the application **only `ca.crt`**: copy it out once, or after a CA rotation, e.g.
 
 ```sh
-docker compose cp aldap:/var/lib/aldap/ca/ca.crt ./virola-trust/aldap-ca.crt
+docker compose cp aldap:/var/lib/aldap/ca/ca.crt ./trust/aldap-ca.crt
 ```
 
-and add it to the trust store Virola uses for LDAPS — its own CA setting if it has one,
-otherwise the operating system trust store of the Virola container (for example
+and add it to the trust store the application uses for LDAPS — its own CA setting if it has
+one, otherwise the operating system trust store of its container (for example
 `/usr/local/share/ca-certificates/` + `update-ca-certificates` on Debian-based images).
-⁉️ Whether Virola has its own CA setting is not verified (SPEC §14); see `docs/DECISIONS.md`.
-Never disable certificate verification in Virola instead.
+Never disable certificate verification in the application instead.
 
 ### Checks
 
@@ -167,9 +170,9 @@ aldapctl events --types insecure_config --limit 5     # no client_ip_masked for 
 A wrong password typed three times for one user locks that user (`lock{target=account}`) and
 nobody else; `aldapctl unlock <name>` releases it early.
 
-## Virola client checklist (SPEC §12)
+## Client checklist (SPEC §12)
 
-Manual, on a real Virola installation:
+Manual, on the real application:
 
 - [ ] Server `aldap` (in the stack) or the ALDAP host name, port 636, LDAPS; the ALDAP CA trusted.
 - [ ] Base DN `ou=users,<virtual_base>` (users only) or `<virtual_base>` (users and groups).
@@ -177,5 +180,4 @@ Manual, on a real Virola installation:
 - [ ] Service account = `client_bind.dn` with its password.
 - [ ] A user login works; a wrong password is refused; three wrong passwords lock only that user.
 - [ ] `memberOf` / the virtual groups appear as expected.
-- ⁉️ Paged results: the cookie format Virola expects between pages is assumed to be the standard
-  opaque cookie (SPEC §14).
+- [ ] Paged results: the application accepts the standard opaque cookie between pages.

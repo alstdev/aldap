@@ -80,7 +80,7 @@ func fakeDir(t *testing.T, n int, mut func(*config.Profile), o Options) (*Direct
 	if mut != nil {
 		mut(p)
 	}
-	rules, err := profile.Compile("virola", p, config.DefaultUpstream(), profile.Options{ClientPassword: clientPW, Argon2: fastArgon})
+	rules, err := profile.Compile("app", p, config.DefaultUpstream(), profile.Options{ClientPassword: clientPW, Argon2: fastArgon})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -354,7 +354,7 @@ func TestAudit14_A3_DNEqualityORCost(t *testing.T) {
 	t.Logf("%d memberOf OR terms × 20 values × %d entries: %v (%d ParseDN calls; ×5 for max_result_size ≈ %v per search)",
 		len(terms), entries, el, len(terms)*21*entries, el*5)
 	// One group entry with 5000 members under the same filter on member.
-	g := &entry{dn: virolaGrp}
+	g := &entry{dn: appGrp}
 	for i := 0; i < 5000; i++ {
 		g.add("member", fmt.Sprintf("cn=user%06d,%s", i, usersDN))
 	}

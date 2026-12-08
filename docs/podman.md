@@ -10,7 +10,7 @@ important part is the **network mode**: ALDAP must see the real client IP addres
 mkdir -p ~/.config/aldap ~/.config/containers/systemd
 cp aldap.toml.example ~/.config/aldap/aldap.toml   # edit: listen ports, upstream, secrets as /run/secrets/<name>
 podman secret create ad_pass ./ad_pass
-podman secret create virola_bind ./virola_bind
+podman secret create app_bind ./app_bind
 cp deploy/podman/aldap.container ~/.config/containers/systemd/
 systemctl --user daemon-reload
 systemctl --user start aldap.service
@@ -81,7 +81,7 @@ on behalf of its users — looks the same: put it in `ignore_cidrs` or raise the
 (`docs/config.md`). The detector does not count addresses that cannot be masking (Stage 12b):
 connections on sockets inherited from systemd, client addresses from a trusted PROXY protocol
 header (`docs/proxy-protocol.md`) and the profile's `ratelimit.allow_cidrs` (the application
-server of `docs/virola.md`).
+server of `docs/app-stack.md`).
 
 ## Ports below 1024
 
@@ -106,7 +106,7 @@ unprivileged ALDAP user can bind them with every capability dropped.
 
 ## Socket activation
 
-`deploy/podman/aldap-virola.socket` + `deploy/podman/aldap-virola.container` (Quadlet) — use the
+`deploy/podman/aldap-app.socket` + `deploy/podman/aldap-app.container` (Quadlet) — use the
 pair **instead of** `aldap.container`. systemd binds the LDAPS port on the host and starts the
 container on the first connection (or at boot with `enable`); Podman hands the socket down
 through conmon and the OCI runtime to ALDAP ([socket activation tutorial][sa]). Clients keep their
@@ -115,18 +115,18 @@ socket-activated socket does not pass through pasta so it has the same performan
 characteristics as the normal network on the host"* ([tutorial][sa]).
 
 ```sh
-cp deploy/podman/aldap-virola.socket ~/.config/systemd/user/
-cp deploy/podman/aldap-virola.container ~/.config/containers/systemd/
+cp deploy/podman/aldap-app.socket ~/.config/systemd/user/
+cp deploy/podman/aldap-app.container ~/.config/containers/systemd/
 systemctl --user daemon-reload
-systemctl --user enable --now aldap-virola.socket
+systemctl --user enable --now aldap-app.socket
 loginctl enable-linger "$USER"
 ```
 
 ```toml
-[profile.virola]
-listen = ["systemd:virola"]      # FileDescriptorName=virola of the socket unit
+[profile.app]
+listen = ["systemd:app"]      # FileDescriptorName=app of the socket unit
 transport = "ldaps"
-[profile.virola.tls]
+[profile.app.tls]
 san = ["ldap.example.org"]       # the name clients use
 ```
 
@@ -141,7 +141,7 @@ san = ["ldap.example.org"]       # the name clients use
   [libpod/container_internal_common.go][lpid]). ALDAP is the image entrypoint and PID 1; do not add
   `RunInit=` (an init process would be PID 1 instead).
 - **Reload.** The sockets belong to the process, not to a configuration: `systemctl --user reload
-  aldap-virola` keeps them and their connections; a reload that removes `systemd:virola` stops
+  aldap-app` keeps them and their connections; a reload that removes `systemd:app` stops
   serving it but keeps the socket, a later reload that lists it again serves it again.
 - **Certificates.** An inherited socket counts as a wildcard address for the built-in
   certificate (host name, `localhost`, loopback); add the names clients use to `tls.san`.
@@ -168,29 +168,29 @@ Podman with the inherited socket ([eriksjolund/podman-networking-docs][erik] "So
 > Prefer the user units above with a high port, or a host-wide
 > `net.ipv4.ip_unprivileged_port_start`, unless 636 on the host is a hard requirement.
 
-`/etc/systemd/system/aldap-virola.socket`:
+`/etc/systemd/system/aldap-app.socket`:
 
 ```ini
 [Unit]
-Description=ALDAP LDAPS socket, profile virola
+Description=ALDAP LDAPS socket, profile app
 
 [Socket]
 ListenStream=636
-FileDescriptorName=virola
+FileDescriptorName=app
 Accept=no
 
 [Install]
 WantedBy=sockets.target
 ```
 
-`/etc/systemd/system/aldap-virola.service` (user `aldap` with UID 1001 — replace both, create
+`/etc/systemd/system/aldap-app.service` (user `aldap` with UID 1001 — replace both, create
 the user, its Podman secrets and the image in its storage first):
 
 ```ini
 [Unit]
 Description=ALDAP (rootless Podman as user aldap, socket activation)
-Requires=aldap-virola.socket user@1001.service
-After=aldap-virola.socket user@1001.service network-online.target
+Requires=aldap-app.socket user@1001.service
+After=aldap-app.socket user@1001.service network-online.target
 Wants=network-online.target
 RequiresMountsFor=/run/user/1001/containers
 
@@ -203,18 +203,18 @@ Type=notify
 NotifyAccess=all
 SyslogIdentifier=%N
 ExecStart=/usr/bin/podman run --cidfile=/run/user/1001/%N.cid --cgroups=split --rm --replace -d \
-    --name aldap-virola --sdnotify=conmon --network=pasta \
+    --name aldap-app --sdnotify=conmon --network=pasta \
     --read-only --cap-drop=all --security-opt=no-new-privileges \
     --userns=keep-id:uid=65532,gid=65532 \
     --tmpfs /run/aldap:rw,size=8m,mode=0700,uid=65532,gid=65532 \
     -v /home/aldap/.config/aldap:/etc/aldap:ro,Z -v aldap-state:/var/lib/aldap:U,Z \
     --secret ad_pass,type=mount,uid=65532,gid=65532,mode=0400 \
-    --secret virola_bind,type=mount,uid=65532,gid=65532,mode=0400 \
+    --secret app_bind,type=mount,uid=65532,gid=65532,mode=0400 \
     -e ALDAP_CONFIG=/etc/aldap/aldap.toml --stop-timeout 40 \
     localhost/aldap/aldap:latest
 ExecStop=/usr/bin/podman rm -f -i --cidfile=/run/user/1001/%N.cid
 ExecStopPost=-/usr/bin/podman rm -f -i --cidfile=/run/user/1001/%N.cid
-ExecReload=/usr/bin/podman kill --signal HUP aldap-virola
+ExecReload=/usr/bin/podman kill --signal HUP aldap-app
 TimeoutStopSec=45
 
 [Install]
@@ -223,7 +223,7 @@ WantedBy=multi-user.target
 
 ```sh
 sudo systemctl daemon-reload
-sudo systemctl enable --now aldap-virola.socket
+sudo systemctl enable --now aldap-app.socket
 ```
 
 ## The Quadlet unit (`deploy/podman/aldap.container`)

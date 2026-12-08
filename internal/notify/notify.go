@@ -435,6 +435,17 @@ func (n *Notifier) build(c config.Channel) (*channel, error) {
 		if err != nil {
 			return nil, err
 		}
+	case "ntfy":
+		var tok secret.Value
+		if c.TokenSource().IsSet() {
+			if tok, err = resolve(c.TokenSource()); err != nil {
+				return nil, fmt.Errorf("token: %w", err)
+			}
+		}
+		ch.snd, err = newNtfy(c, tok, n.o)
+		if err != nil {
+			return nil, err
+		}
 	case "email":
 		var pw secret.Value
 		if c.Username != "" {
@@ -502,7 +513,7 @@ func (ch *channel) render(d Data) (message, error) {
 		}
 		m.body = b
 		return m, nil
-	case "email":
+	case "email", "ntfy":
 		s, err := ch.tpl.renderSubject(d)
 		if err != nil {
 			return m, err
@@ -518,6 +529,9 @@ func (ch *channel) render(d Data) (message, error) {
 		text = s.format(text, custom)
 	case *virola:
 		text = truncate(text, maxChatRunes)
+	case *ntfy:
+		text = truncateBytes(text, maxNtfyBytes)
+		m.subject = truncateBytes(m.subject, maxNtfyTitleBytes)
 	}
 	m.text = text
 	return m, nil

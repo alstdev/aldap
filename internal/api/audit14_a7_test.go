@@ -468,7 +468,7 @@ func a7BigEnv(t *testing.T, ringSize int) (*Server, *events.Bus) {
 	}
 	t.Cleanup(func() { s.Shutdown(context.Background()) })
 	for i := 0; i < ringSize; i++ {
-		bus.Emit(events.Event{Event: events.BindFail, Profile: "virola", Reason: "invalid_password", ClientIP: "192.0.2.1", Account: "jdoe@test.aldap", Data: map[string]any{"attempt": i}})
+		bus.Emit(events.Event{Event: events.BindFail, Profile: "app", Reason: "invalid_password", ClientIP: "192.0.2.1", Account: "jdoe@test.aldap", Data: map[string]any{"attempt": i}})
 	}
 	return s, bus
 }

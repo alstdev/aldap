@@ -44,7 +44,7 @@ func entries(dns ...string) []listener.Entry {
 
 func tap(t *testing.T, filter string, dns ...string) vdir.TapSearch {
 	t.Helper()
-	c := listener.NewConn("c-1", "virola", &net.TCPAddr{IP: net.IPv4(10, 0, 0, 7), Port: 4000})
+	c := listener.NewConn("c-1", "app", &net.TCPAddr{IP: net.IPv4(10, 0, 0, 7), Port: 4000})
 	return vdir.TapSearch{Conn: c, Base: "ou=users,dc=aldap", Scope: listener.ScopeSub, RawFilter: filter, Filter: mustFilter(t, filter),
 		Attrs: []string{"mail"}, Result: listener.Result{Code: ldap.LDAPResultSuccess}, Entries: entries(dns...)}
 }
@@ -95,19 +95,19 @@ func TestLineAndRead_RoundTrip(t *testing.T) {
 	ts := time.Date(2026, 10, 25, 9, 0, 0, 0, time.UTC)
 	tp := tap(t, "(&(uid=jdoe)(userPassword=S3cret))", "cn=jdoe,ou=users,dc=aldap", "cn=jane,ou=users,dc=aldap")
 	tp.SizeLimit = 5
-	line := Line("virola", ts, tp)
+	line := Line("app", ts, tp)
 	if bytes.Contains(line, []byte("S3cret")) || !bytes.HasSuffix(line, []byte("\n")) {
 		t.Fatalf("line: %s", line)
 	}
 	empty := tap(t, "(uid=nobody)")
 	empty.Attrs = nil
-	in := "# a comment\n\n" + string(line) + string(Line("virola", ts, empty))
+	in := "# a comment\n\n" + string(line) + string(Line("app", ts, empty))
 	recs, lines, err := Read(strings.NewReader(in))
 	if err != nil || len(recs) != 2 || lines[0] != 3 || lines[1] != 4 {
 		t.Fatalf("read: %v %v %v", recs, lines, err)
 	}
 	r := recs[0]
-	if r.Profile != "virola" || r.Base != "ou=users,dc=aldap" || r.Scope != "sub" || r.SizeLimit != 5 || *r.ResultCode != 0 || *r.Entries != 2 ||
+	if r.Profile != "app" || r.Base != "ou=users,dc=aldap" || r.Scope != "sub" || r.SizeLimit != 5 || *r.ResultCode != 0 || *r.Entries != 2 ||
 		len(r.DNList) != 2 || r.TS != "2026-10-25T09:00:00Z" || len(r.Attrs) != 1 {
 		t.Errorf("record: %+v", r)
 	}
@@ -181,7 +181,7 @@ func TestRecorder_StartStopAndMode(t *testing.T) {
 	if err := os.WriteFile(p, []byte("# old\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	r := newRecorder(t, RecorderOptions{Profile: "virola", Path: p})
+	r := newRecorder(t, RecorderOptions{Profile: "app", Path: p})
 	r.Search(tap(t, "(uid=before-start)"))
 	if r.On() {
 		t.Fatal("on before Start")
@@ -377,7 +377,7 @@ func TestShadow_Diff(t *testing.T) {
 	}
 	e := es[0]
 	d := e.Data
-	if e.Event != events.ShadowDiff || e.Level != events.LevelLow || e.ConnID != "c-1" || e.ClientIP != "10.0.0.7" || e.Profile != "virola" {
+	if e.Event != events.ShadowDiff || e.Level != events.LevelLow || e.ConnID != "c-1" || e.ClientIP != "10.0.0.7" || e.Profile != "app" {
 		t.Errorf("event: %+v", e)
 	}
 	if d["added_count"] != 1 || d["removed_count"] != 1 || d["added"].([]string)[0] != "cn=new,ou=users,dc=aldap" || d["removed"].([]string)[0] != "cn=gone,ou=users,dc=aldap" {
@@ -499,8 +499,8 @@ func waitFor(t *testing.T, cond func() bool) {
 func TestSearchJSON(t *testing.T) {
 	// The format keys of docs/aldapctl.md.
 	code, n := 0, 1
-	b, err := json.Marshal(Search{Profile: "virola", Base: "b", Scope: "sub", Filter: "(uid=jdoe)", Attrs: []string{"mail"}, ResultCode: &code, Entries: &n, DNList: []string{"d"}})
-	if err != nil || string(b) != `{"profile":"virola","base":"b","scope":"sub","filter":"(uid=jdoe)","attrs":["mail"],"result_code":0,"entries":1,"dns":["d"]}` {
+	b, err := json.Marshal(Search{Profile: "app", Base: "b", Scope: "sub", Filter: "(uid=jdoe)", Attrs: []string{"mail"}, ResultCode: &code, Entries: &n, DNList: []string{"d"}})
+	if err != nil || string(b) != `{"profile":"app","base":"b","scope":"sub","filter":"(uid=jdoe)","attrs":["mail"],"result_code":0,"entries":1,"dns":["d"]}` {
 		t.Errorf("%s %v", b, err)
 	}
 }

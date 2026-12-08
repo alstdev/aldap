@@ -62,7 +62,7 @@ enabled                 = true
 negative_cache_ttl      = "60s"
 constant_time_bind_fail = true
 lock_response           = "invalidCredentials"   # invalidCredentials | busy
-allow_cidrs             = ["10.0.5.12/32"]       # e.g. Virola server
+allow_cidrs             = ["10.0.5.12/32"]       # e.g. the application server
 allow_accounts          = []
 
 [ratelimit.ip]
@@ -145,15 +145,15 @@ min_accounts      = 3
 ignore_cidrs      = []        # e.g. an application server binding for its users
 
 # ------------------------------------------------------------------ profiles
-[profile.virola]
+[profile.app]
 listen            = [":636"]
-# listen          = ["systemd:virola"]   # socket activation: FileDescriptorName=virola (docs/podman.md)
+# listen          = ["systemd:app"]   # socket activation: FileDescriptorName=app (docs/podman.md)
 # proxy_protocol  = { enabled = true, trusted_cidrs = ["10.89.0.2/32"] }   # behind a TCP proxy (docs/proxy-protocol.md)
 transport         = "ldaps"        # ldaps | ldap | starttls | ldap+starttls
 starttls_required = false
 upstream          = "ad-main"
 mode              = "proxy"        # proxy | honeypot | mock
-virtual_base      = "ou=virola,dc=aldap"
+virtual_base      = "ou=app,dc=aldap"
 bases             = ["OU=Office,DC=corp,DC=local", "CN=Users,DC=corp,DC=local"]
 filter            = "(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))"
 exclude_filter    = "(sAMAccountName=svc-*)"
@@ -168,50 +168,50 @@ honeytoken_in_groups = true
 # either has a filter, are errors. Example: OU=Office whole and CN=Users
 # for Helpdesk members only (directly or through nested groups):
 #   bases = ["OU=Office,DC=corp,DC=local"]
-#   [[profile.virola.sources]]
+#   [[profile.app.sources]]
 #   base   = "CN=Users,DC=corp,DC=local"
 #   filter = "(memberOf:1.2.840.113556.1.4.1941:=CN=Helpdesk,OU=Groups,DC=corp,DC=local)"
 
-[profile.virola.client_bind]
-dn            = "cn=virola,ou=services,dc=aldap"
-password_file = "/run/secrets/virola_bind"
+[profile.app.client_bind]
+dn            = "cn=app,ou=services,dc=aldap"
+password_file = "/run/secrets/app_bind"
 # password_hash = "$argon2id$v=19$m=65536,t=3,p=4$..."   # alternative to password*
 
-[profile.virola.user_bind]
+[profile.app.user_bind]
 allow              = true
 require_membership = true
 
-[profile.virola.attrs]
+[profile.app.attrs]
 allow = ["userPrincipalName", "sAMAccountName", "displayName", "givenName", "sn", "mail", "title", "department", "telephoneNumber", "memberOf", "objectClass", "objectGUID"]
 
-[profile.virola.attrs.map]
+[profile.app.attrs.map]
 uid  = "sAMAccountName"
 cn   = "displayName"
 
-[profile.virola.attrs.computed]
+[profile.app.attrs.computed]
 mail = "{{ or .mail (printf \"%s@corp.local\" .sAMAccountName) }}"
 
-[profile.virola.attrs.mask]
+[profile.app.attrs.mask]
 telephoneNumber = "***{last4}"
 
-[profile.virola.objectclass.map]
+[profile.app.objectclass.map]
 user = "inetOrgPerson"
 
-[profile.virola.groups.virola-users]
-description = "All Virola users"
+[profile.app.groups.app-users]
+description = "All app users"
 objectclass = "groupOfNames"
-[profile.virola.groups.virola-users.members]
+[profile.app.groups.app-users.members]
 # bases/filter default to profile.bases/profile.filter
 ad_groups = ["CN=Staff,OU=Groups,DC=corp,DC=local"]
 include   = []
 exclude   = ["svc-backup@corp.local"]
 
-[profile.virola.groups.virola-admins]
+[profile.app.groups.app-admins]
 objectclass = "groupOfNames"
-[profile.virola.groups.virola-admins.members]
+[profile.app.groups.app-admins.members]
 ad_groups = ["CN=IT,OU=Groups,DC=corp,DC=local"]
 
-[profile.virola.cache]
+[profile.app.cache]
 mode             = "ttl"           # none | ttl | replica
 ttl              = "60s"
 max_entries      = 10000
@@ -220,7 +220,7 @@ stale_max        = "1h"
 # sync_interval  = "5m"            # replica
 # sync_jitter    = "20%"
 
-[profile.virola.limits]
+[profile.app.limits]
 max_result_size   = 5000
 max_filter_depth  = 20
 max_filter_len    = 4096
@@ -229,19 +229,19 @@ max_conns_per_ip  = 32
 idle_timeout      = "10m"
 upstream_parallel = 4
 
-# [profile.virola.ratelimit.account]   # per-profile override
+# [profile.app.ratelimit.account]   # per-profile override
 # max_failures = 2
 
-# [profile.virola.shadow]          # evaluated in the background, reported as shadow_diff
+# [profile.app.shadow]          # evaluated in the background, reported as shadow_diff
 # filter       = "(&(objectCategory=person)(department=Sales))"
 # bases        = ["OU=Office,DC=corp,DC=local"]
 # max_parallel = 4                   # busy -> the search is not shadowed
 # timeout      = "10s"               # timed out -> not reported
 
-# [profile.virola.record]           # client searches in the aldapctl replay format
+# [profile.app.record]           # client searches in the aldapctl replay format
 # enabled     = false                # state at start; aldapctl record start|stop at run time
-# file        = "/var/lib/aldap/record/virola.jsonl"   # mode 0600
-# max_size_mb = 100                  # then virola.jsonl.1 ... .<max_files>
+# file        = "/var/lib/aldap/record/app.jsonl"   # mode 0600
+# max_size_mb = 100                  # then app.jsonl.1 ... .<max_files>
 # max_files   = 5
 
 [profile.honeypot]
@@ -308,10 +308,10 @@ bot_token_file = "/run/secrets/tg_token"
 chat_id    = "-1001234567890"
 
 [[notify.channel]]
-name       = "virola-ops"
+name       = "chat-ops"
 type       = "virola"
 events     = ["attack_start", "attack_end", "upstream_down", "upstream_up"]
-base_url   = "https://virola.corp.local:7777"
+base_url   = "https://chat.example.org:7777"
 token_file = "/run/secrets/virola_api_token"
 room_id    = 42
 tls_ca_file = "/etc/aldap/tls/corp-ca.pem"
@@ -343,6 +343,15 @@ hmac_secret_file = "/run/secrets/itsm_hmac"
 headers_file  = "/run/secrets/itsm_headers.toml"
 [notify.channel.headers]
 X-Source = "aldap"
+
+[[notify.channel]]
+name       = "push"
+type       = "ntfy"
+events     = ["attack_start", "honeytoken", "lockdown"]
+server     = "https://ntfy.example.org"
+topic      = "aldap-alerts"
+token_file = "/run/secrets/ntfy_token"   # optional
+priority   = 4                           # 1 (min) to 5 (max); 0: server default
 
 # ------------------------------------------------------------------ management API
 [api]

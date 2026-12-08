@@ -226,7 +226,7 @@ func TestAudit14_A5_AllowCIDRsKeepAccountLocks(t *testing.T) {
 }
 
 // Check 8: lockdown.allow_cidrs is a separate list; a deployment that lists
-// the application server only in ratelimit.allow_cidrs (deploy/virola-stack)
+// the application server only in ratelimit.allow_cidrs (deploy/app-stack)
 // loses every user in a lockdown, which an attacker triggers with 15 binds
 // when lockdown.auto is on.
 func TestAudit14_A5_LockdownIgnoresRatelimitAllowCIDRs(t *testing.T) {

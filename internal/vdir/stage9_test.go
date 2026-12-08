@@ -55,7 +55,7 @@ func (f *fixture) clientSearches() int64 {
 // TESTING.md 21: the second identical search does not reach the
 // upstream; after the ttl it does. cache_hit and the metric follow.
 func TestTTL_SecondSearchFromCache(t *testing.T) {
-	f := newFixture(t, withVirolaGroup)
+	f := newFixture(t, withAppGroup)
 	clk := &testClock{t: time.Now()}
 	ttl := cache.NewTTL(cache.TTLOptions{TTL: time.Minute, MaxEntries: 1000, Now: clk.now})
 	m := metrics.New("t", "", "")
@@ -117,7 +117,7 @@ func TestTTL_StaleWhileDown(t *testing.T) {
 			t.Fatalf("stale search: %v %d", res, len(es))
 		}
 		st := f.ev.last(events.StaleServed)
-		if st == nil || st.Data["age_s"] != 300 || st.Data["entries"] != len(es) || st.ClientIP != "10.0.0.9" || st.Profile != "virola" || st.Level != events.LevelMedium {
+		if st == nil || st.Data["age_s"] != 300 || st.Data["entries"] != len(es) || st.ClientIP != "10.0.0.9" || st.Profile != "app" || st.Level != events.LevelMedium {
 			t.Fatalf("stale_served = %+v", st)
 		}
 		if e := f.ev.last(events.Search); e.Data["cache_hit"] != true {
@@ -158,7 +158,7 @@ func TestCache_BindAlwaysUpstream(t *testing.T) {
 func replicaFixture(t *testing.T, mut func(p *config.Profile)) (*fixture, *cache.Replica) {
 	t.Helper()
 	f := newFixture(t, mut)
-	rep := cache.NewReplica(cache.ReplicaOptions{Profile: "virola", Upstream: "ad-test", Interval: time.Hour, Events: f.ev, Logger: slog.New(slog.DiscardHandler)})
+	rep := cache.NewReplica(cache.ReplicaOptions{Profile: "app", Upstream: "ad-test", Interval: time.Hour, Events: f.ev, Logger: slog.New(slog.DiscardHandler)})
 	ttl := cache.NewTTL(cache.TTLOptions{TTL: time.Hour})
 	// A ttl cache passed along is ignored: the replica answers.
 	f.rebuild(t, func(o *Options) { o.Replica = rep; o.Cache = ttl.Wrap(f.up) })
@@ -168,7 +168,7 @@ func replicaFixture(t *testing.T, mut func(p *config.Profile)) (*fixture, *cache
 // TESTING.md 23: after a sync the replica answers with the upstream gone;
 // a user bind goes to the upstream and is unavailable.
 func TestReplica_ServesWithoutUpstream(t *testing.T) {
-	f, rep := replicaFixture(t, withVirolaGroup)
+	f, rep := replicaFixture(t, withAppGroup)
 	// Before the first sync there is nothing to serve.
 	if res, _ := f.search(t, usersDN, listener.ScopeSub, "(objectClass=*)"); res.Code != ldap.LDAPResultUnavailable {
 		t.Fatalf("before sync: %v", res)
@@ -183,7 +183,7 @@ func TestReplica_ServesWithoutUpstream(t *testing.T) {
 		t.Fatalf("replica_synced = %+v", e)
 	}
 	// The same answers as a proxy profile over the live upstream.
-	live := newFixture(t, withVirolaGroup)
+	live := newFixture(t, withAppGroup)
 	for _, q := range []struct {
 		base   string
 		scope  listener.Scope
@@ -193,7 +193,7 @@ func TestReplica_ServesWithoutUpstream(t *testing.T) {
 		{usersDN, listener.ScopeSub, "(|(mail=alice*)(cn=Bob*))"},
 		{usersDN, listener.ScopeSub, "(&(objectClass=user)(!(sAMAccountName=alice.adams)))"},
 		{"cn=bob.brown," + usersDN, listener.ScopeBase, "(objectClass=*)"},
-		{usersDN, listener.ScopeSub, "(memberOf=cn=virola-users,ou=groups,ou=virola,dc=aldap)"},
+		{usersDN, listener.ScopeSub, "(memberOf=cn=app-users,ou=groups,ou=app,dc=aldap)"},
 		{groupsDN, listener.ScopeSub, "(objectClass=groupOfNames)"},
 	} {
 		want, wes := live.search(t, q.base, q.scope, q.filter)
@@ -259,7 +259,7 @@ func TestReplica_BindGoesUpstream(t *testing.T) {
 // (closes DECISIONS «RDN collision suffix scope» for replica).
 func TestReplica_RDNCollisionStable(t *testing.T) {
 	collide := func(p *config.Profile) {
-		withVirolaGroup(p)
+		withAppGroup(p)
 		p.RDNAttr = "department"
 		p.Attrs.Allow = append(p.Attrs.Allow, "department")
 	}
@@ -283,7 +283,7 @@ func TestReplica_RDNCollisionStable(t *testing.T) {
 	if !contains(dns(wide), alice) {
 		t.Errorf("wide search lacks %s: %v", alice, dns(wide))
 	}
-	_, gs := f.search(t, groupsDN, listener.ScopeOne, "(cn=virola-users)", "member")
+	_, gs := f.search(t, groupsDN, listener.ScopeOne, "(cn=app-users)", "member")
 	if len(gs) != 1 || !contains(attr(gs[0], "member"), alice) {
 		t.Errorf("group members lack %s", alice)
 	}
@@ -296,7 +296,7 @@ func TestReplica_RDNCollisionStable(t *testing.T) {
 // Honeytokens are served by a replica profile like by a proxy profile.
 func TestReplica_Honeytokens(t *testing.T) {
 	f, rep := replicaFixture(t, func(p *config.Profile) {
-		withVirolaGroup(p)
+		withAppGroup(p)
 		p.Honeytokens = []string{"backup.admin"}
 		p.HoneytokenInGroups = true
 	})
@@ -317,7 +317,7 @@ func TestReplica_Honeytokens(t *testing.T) {
 
 // Group membership in mode none is reused for the group ttl.
 func TestNone_MembershipTTL(t *testing.T) {
-	f := newFixture(t, func(p *config.Profile) { withVirolaGroup(p); p.Cache.TTL = config.Duration(time.Minute) })
+	f := newFixture(t, func(p *config.Profile) { withAppGroup(p); p.Cache.TTL = config.Duration(time.Minute) })
 	clk := &testClock{t: time.Now()}
 	f.rebuild(t, func(o *Options) { o.Now = clk.now })
 	f.search(t, groupsDN, listener.ScopeOne, "(objectClass=*)")
@@ -338,7 +338,7 @@ func TestReplica_Errors(t *testing.T) {
 	// cache options are dropped.
 	p := baseProfile()
 	p.Mode = "honeypot"
-	rules, err := profile.Compile("virola", p, &config.Upstream{Kind: "ad"}, profile.Options{ClientPassword: clientPW, Argon2: fastArgon})
+	rules, err := profile.Compile("app", p, &config.Upstream{Kind: "ad"}, profile.Options{ClientPassword: clientPW, Argon2: fastArgon})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -351,7 +351,7 @@ func TestReplica_Errors(t *testing.T) {
 		t.Error("cache options kept without an upstream")
 	}
 	// A failing upstream fails the sync.
-	d2, _ := fakeDirectory(t, &fakeUp{searchErr: context.DeadlineExceeded}, withVirolaGroup)
+	d2, _ := fakeDirectory(t, &fakeUp{searchErr: context.DeadlineExceeded}, withAppGroup)
 	if _, _, err := d2.SyncReplica(context.Background()); err == nil {
 		t.Error("sync with a failing upstream succeeded")
 	}

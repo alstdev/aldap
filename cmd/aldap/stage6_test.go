@@ -238,14 +238,14 @@ func TestStage6_SprayAndEnumeration(t *testing.T) {
 // TESTING.md 29, 30, 31: recon signature, honeytoken bind and search with a
 // 24 h source lock, baseline anomalies after learning.
 func TestStage6_ReconHoneytokenAnomaly(t *testing.T) {
-	r := startDaemonVirola(t, stage6Config, `honeytokens = ["h.petrenko@test.aldap"]`)
+	r := startDaemonApp(t, stage6Config, `honeytokens = ["h.petrenko@test.aldap"]`)
 	c := r.ldaps(t)
 	if err := c.Bind(tClientDN, clientPassword); err != nil {
 		t.Fatal(err)
 	}
-	_, _ = c.Search(ldap.NewSearchRequest("ou=virola,dc=aldap", ldap.ScopeWholeSubtree, 0, 0, 0, false, "(objectClass=*)", []string{"nTSecurityDescriptor"}, nil))
+	_, _ = c.Search(ldap.NewSearchRequest("ou=app,dc=aldap", ldap.ScopeWholeSubtree, 0, 0, 0, false, "(objectClass=*)", []string{"nTSecurityDescriptor"}, nil))
 	rec := waitEvents(t, r, "sd_dump", events.Recon, func(e events.Record) bool { return e.Data["signature"] == "sd_dump" })
-	if rec.Data["base"] != "ou=virola,dc=aldap" || rec.ClientIP != "127.0.0.1" {
+	if rec.Data["base"] != "ou=app,dc=aldap" || rec.ClientIP != "127.0.0.1" {
 		t.Errorf("recon %+v", rec)
 	}
 	waitEvents(t, r, "root_dump", events.Recon, func(e events.Record) bool { return e.Data["signature"] == "root_dump" })

@@ -22,15 +22,15 @@ import (
 	"aldap/internal/testdir"
 )
 
-// startServedVirola runs serve() with the API and extra keys in
-// [profile.virola]; it returns the served daemon and an ldaps client.
-func startServedVirola(t *testing.T, virolaExtra string) (*served, *ldap.Conn) {
+// startServedApp runs serve() with the API and extra keys in
+// [profile.app]; it returns the served daemon and an ldaps client.
+func startServedApp(t *testing.T, appExtra string) (*served, *ldap.Conn) {
 	t.Helper()
 	t.Setenv("ALDAP_TEST_API_EVENTS", tEventsToken)
 	dc := testdir.StartFixture(t)
 	caDir := filepath.Join(t.TempDir(), "ca")
 	port := freePort(t)
-	path, lp, _ := daemonConfigVirola(t, dc, caDir, apiTOML(port, ""), virolaExtra)
+	path, lp, _ := daemonConfigApp(t, dc, caDir, apiTOML(port, ""), appExtra)
 	s := &served{path: path, base: fmt.Sprintf("http://127.0.0.1:%d", port), ca: caDir, logs: &safeBuffer{}, stdout: &safeBuffer{}, done: make(chan int, 1), client: &http.Client{Timeout: 10 * time.Second}}
 	body, err := os.ReadFile(path)
 	if err != nil {
@@ -71,8 +71,8 @@ func startServedVirola(t *testing.T, virolaExtra string) (*served, *ldap.Conn) {
 // difference, then after a filter change (config set) with differences
 // (exit 1).
 func TestStage11_AldapctlRecordReplay(t *testing.T) {
-	recFile := filepath.Join(t.TempDir(), "virola.jsonl")
-	s, c := startServedVirola(t, fmt.Sprintf("[profile.virola.record]\nfile = %q\nmax_size_mb = 1\nmax_files = 2\n", recFile))
+	recFile := filepath.Join(t.TempDir(), "app.jsonl")
+	s, c := startServedApp(t, fmt.Sprintf("[profile.app.record]\nfile = %q\nmax_size_mb = 1\nmax_files = 2\n", recFile))
 	bin := buildAldapctl(t)
 	tok := filepath.Join(t.TempDir(), "token")
 	if err := os.WriteFile(tok, []byte(tAdminToken+"\n"), 0o600); err != nil {
@@ -94,13 +94,13 @@ func TestStage11_AldapctlRecordReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	search(t, c, tUsersDN, "(sAMAccountName=before.start)")
-	if r := run(0, "record", "start", "virola", "--yes"); !strings.Contains(r.stdout, "recording of virola: on") {
+	if r := run(0, "record", "start", "app", "--yes"); !strings.Contains(r.stdout, "recording of app: on") {
 		t.Fatalf("record start: %s", r.stdout)
 	}
 	for _, f := range []string{"(sAMAccountName=alice.adams)", "(objectClass=*)", "(mail=*)", "(userPassword=S3CR3T-int-6666)"} {
 		search(t, c, tUsersDN, f, "mail")
 	}
-	run(0, "record", "stop", "virola", "--yes")
+	run(0, "record", "stop", "app", "--yes")
 	search(t, c, tUsersDN, "(sAMAccountName=after.stop)")
 	raw, err := os.ReadFile(recFile)
 	if err != nil {
@@ -110,7 +110,7 @@ func TestStage11_AldapctlRecordReplay(t *testing.T) {
 		strings.Contains(string(raw), "S3CR3T") || strings.Contains(string(raw), clientPassword) {
 		t.Fatalf("recording:\n%s", raw)
 	}
-	if r := run(0, "replay", recFile, "--profile", "virola"); !strings.Contains(r.stdout, "replayed 4 searches against virola: 4 same, 0 different") {
+	if r := run(0, "replay", recFile, "--profile", "app"); !strings.Contains(r.stdout, "replayed 4 searches against app: 4 same, 0 different") {
 		t.Errorf("replay before the change:\n%s", r.stdout)
 	}
 	// Change the filter through the API (config set reloads).
@@ -124,11 +124,11 @@ func TestStage11_AldapctlRecordReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	run(0, "config", "set", changed, "--yes")
-	r := run(1, "replay", recFile, "--profile", "virola")
-	if !strings.Contains(r.stdout, "replayed 4 searches against virola: 1 same, 3 different") || !strings.Contains(r.stdout, "missing: cn=alice.adams,") {
+	r := run(1, "replay", recFile, "--profile", "app")
+	if !strings.Contains(r.stdout, "replayed 4 searches against app: 1 same, 3 different") || !strings.Contains(r.stdout, "missing: cn=alice.adams,") {
 		t.Errorf("replay after the filter change:\n%s", r.stdout)
 	}
-	if r := run(1, "replay", recFile, "--profile", "virola", "--json"); !strings.Contains(r.stdout, `"missing"`) {
+	if r := run(1, "replay", recFile, "--profile", "app", "--json"); !strings.Contains(r.stdout, `"missing"`) {
 		t.Errorf("replay --json:\n%s", r.stdout)
 	}
 }

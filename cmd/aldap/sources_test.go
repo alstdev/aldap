@@ -17,7 +17,7 @@ import (
 const (
 	srcAdminsFilter = "(memberOf=CN=Enterprise Admins,CN=Users,DC=test,DC=aldap)"
 	srcSources      = `
-[[profile.virola.sources]]
+[[profile.app.sources]]
 base = "CN=Users,DC=test,DC=aldap"
 filter = "` + srcAdminsFilter + `"
 `
@@ -70,7 +70,7 @@ func TestCacheFingerprint_Sources(t *testing.T) {
 // TestSources_ProfilesViewHidesFilter: /v1/profiles (and aldapctl, the TUI)
 // show a source's subtree and that it is filtered, never the filter text.
 func TestSources_ProfilesViewHidesFilter(t *testing.T) {
-	r := startDaemonVirola(t, "", srcSources)
+	r := startDaemonApp(t, "", srcSources)
 	ctl := newController(r.path, true, daemonOptions{Secrets: secret.Default}, r.d)
 	b, err := json.Marshal(ctl.Profiles())
 	if err != nil {
@@ -88,9 +88,9 @@ func TestSources_ProfilesViewHidesFilter(t *testing.T) {
 	}
 	for _, v := range views {
 		switch v.Name {
-		case "virola":
+		case "app":
 			if len(v.Sources) != 1 || v.Sources[0].Base != "CN=Users,DC=test,DC=aldap" || !v.Sources[0].Filtered {
-				t.Errorf("virola sources = %+v", v.Sources)
+				t.Errorf("app sources = %+v", v.Sources)
 			}
 		case "plain":
 			if v.Sources != nil {

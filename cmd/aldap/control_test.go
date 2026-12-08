@@ -59,14 +59,14 @@ func testController(t *testing.T, reloadErr func() error) (*controller, *running
 func TestController_Views(t *testing.T) {
 	ctl, r, _ := testController(t, func() error { return nil })
 	ps := ctl.Profiles()
-	if len(ps) != 2 || ps[0].Name != "plain" || ps[1].Name != "virola" || ps[1].Transport != "ldaps" || ps[1].Cache != "none" {
+	if len(ps) != 2 || ps[0].Name != "app" || ps[1].Name != "plain" || ps[0].Transport != "ldaps" || ps[0].Cache != "none" {
 		t.Errorf("profiles = %+v", ps)
 	}
 	if us := ctl.Upstreams(); len(us["ad"]) != 1 {
 		t.Errorf("upstreams = %+v", us)
 	}
 	waitFor(t, ctl.Ready)
-	res, err := ctl.Test(context.Background(), "virola", vdir.TestRequest{Base: tUsersDN, Scope: listener.ScopeSub, Filter: "(sAMAccountName=alice.adams)"})
+	res, err := ctl.Test(context.Background(), "app", vdir.TestRequest{Base: tUsersDN, Scope: listener.ScopeSub, Filter: "(sAMAccountName=alice.adams)"})
 	if err != nil || len(res.Entries) != 1 {
 		t.Errorf("test: %v %+v", err, res)
 	}
@@ -76,13 +76,13 @@ func TestController_Views(t *testing.T) {
 	if err := ctl.Sync(context.Background(), "nope"); !errors.Is(err, api.ErrNotFound) {
 		t.Errorf("sync unknown: %v", err)
 	}
-	if err := ctl.Sync(context.Background(), "virola"); !errors.Is(err, api.ErrNotReplica) {
+	if err := ctl.Sync(context.Background(), "app"); !errors.Is(err, api.ErrNotReplica) {
 		t.Errorf("sync non-replica: %v", err)
 	}
 	// A replica profile is synced on request: cmd/aldap/stage9_test.go.
 	b, err := ctl.ConfigTOML()
-	if err != nil || !strings.Contains(string(b), "[profile.virola]") || strings.Contains(string(b), clientPassword) {
-		t.Errorf("config toml: %v %v %v", err, strings.Contains(string(b), "[profile.virola]"), strings.Contains(string(b), clientPassword))
+	if err != nil || !strings.Contains(string(b), "[profile.app]") || strings.Contains(string(b), clientPassword) {
+		t.Errorf("config toml: %v %v %v", err, strings.Contains(string(b), "[profile.app]"), strings.Contains(string(b), clientPassword))
 	}
 	// The rendering loads back (secrets aside, it is the same configuration).
 	back := filepath.Join(t.TempDir(), "back.toml")
@@ -351,7 +351,7 @@ func TestController_ValidateConfigAndRecord(t *testing.T) {
 	if err := ctl.Record(ctx, "nope", true); !errors.Is(err, api.ErrNotFound) {
 		t.Errorf("record unknown: %v", err)
 	}
-	if err := ctl.Record(ctx, "virola", true); !errors.Is(err, api.ErrNoRecordFile) {
+	if err := ctl.Record(ctx, "app", true); !errors.Is(err, api.ErrNoRecordFile) {
 		t.Errorf("record: %v", err)
 	}
 	ctl.path = ""

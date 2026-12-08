@@ -17,7 +17,7 @@ DynamicUser=yes
 # Each secret becomes ${CREDENTIALS_DIRECTORY}/<name>; reference it in aldap.toml as
 #   bind_password_file = "${CREDENTIALS_DIRECTORY}/ad_pass"
 LoadCredential=ad_pass:/etc/aldap/secrets/ad_pass
-LoadCredential=virola_bind:/etc/aldap/secrets/virola_bind
+LoadCredential=app_bind:/etc/aldap/secrets/app_bind
 LoadCredential=api_admin:/etc/aldap/secrets/api_admin
 Environment=ALDAP_CONFIG=/etc/aldap/aldap.toml
 

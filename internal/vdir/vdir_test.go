@@ -27,10 +27,10 @@ import (
 const (
 	svcDN    = "CN=svc-aldap,CN=Users,DC=test,DC=aldap"
 	svcPW    = "svc-aldap-pass"
-	clientDN = "cn=virola,ou=services,dc=aldap"
+	clientDN = "cn=app,ou=services,dc=aldap"
 	clientPW = "S3CR3T-client"
-	vb       = "ou=virola,dc=aldap"
-	usersDN  = "ou=users,ou=virola,dc=aldap"
+	vb       = "ou=app,dc=aldap"
+	usersDN  = "ou=users,ou=app,dc=aldap"
 )
 
 var fastArgon = profile.Argon2Params{Time: 1, Memory: 1024, Threads: 1, KeyLen: 16, SaltLen: 8}
@@ -119,7 +119,7 @@ func newFixture(t *testing.T, mut func(p *config.Profile), dcOpts ...testdir.Opt
 	if mut != nil {
 		mut(p)
 	}
-	rules, err := profile.Compile("virola", p, ucfg, profile.Options{ClientPassword: clientPW, Argon2: fastArgon})
+	rules, err := profile.Compile("app", p, ucfg, profile.Options{ClientPassword: clientPW, Argon2: fastArgon})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func testGuard(t *testing.T, ev events.Sink, mod func(*config.Ratelimit)) *ratel
 		mod(&cfg)
 	}
 	l := ratelimit.New(ratelimit.Options{Events: ev, Logger: slog.New(slog.DiscardHandler)})
-	p, err := l.Policy("virola", cfg)
+	p, err := l.Policy("app", cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,18 +208,18 @@ func TestSearch_Static(t *testing.T) {
 	}
 	// Containers.
 	_, es = f.search(t, vb, listener.ScopeBase, "(objectClass=*)")
-	if len(es) != 1 || es[0].DN != vb || attr(es[0], "objectClass")[1] != "organizationalUnit" || attr(es[0], "ou")[0] != "virola" {
+	if len(es) != 1 || es[0].DN != vb || attr(es[0], "objectClass")[1] != "organizationalUnit" || attr(es[0], "ou")[0] != "app" {
 		t.Errorf("virtual base = %+v", es)
 	}
 	_, es = f.search(t, vb, listener.ScopeOne, "(ou=*)")
-	if got := strings.Join(dns(es), ";"); got != usersDN+";ou=groups,ou=virola,dc=aldap" {
+	if got := strings.Join(dns(es), ";"); got != usersDN+";ou=groups,ou=app,dc=aldap" {
 		t.Errorf("one level = %s", got)
 	}
-	_, es = f.search(t, "ou=groups,ou=virola,dc=aldap", listener.ScopeBase, "(objectClass=organizationalUnit)")
+	_, es = f.search(t, "ou=groups,ou=app,dc=aldap", listener.ScopeBase, "(objectClass=organizationalUnit)")
 	if len(es) != 1 {
 		t.Errorf("groups container = %v", dns(es))
 	}
-	_, es = f.search(t, "ou=groups,ou=virola,dc=aldap", listener.ScopeSub, "(objectClass=*)")
+	_, es = f.search(t, "ou=groups,ou=app,dc=aldap", listener.ScopeSub, "(objectClass=*)")
 	if len(es) != 1 {
 		t.Errorf("groups subtree (Stage 4: container only) = %v", dns(es))
 	}
@@ -275,7 +275,7 @@ func TestSearch_Users(t *testing.T) {
 		t.Errorf("uid filter = %v %+v", dns(es), es)
 	}
 	// Mixed-case base and attribute options.
-	_, es = f.search(t, "OU=Users, OU=Virola, DC=Aldap", listener.ScopeSub, "(CN=Bob Brown)", "mail;lang-en")
+	_, es = f.search(t, "OU=Users, OU=App, DC=Aldap", listener.ScopeSub, "(CN=Bob Brown)", "mail;lang-en")
 	if len(es) != 1 || attr(es[0], "mail") == nil {
 		t.Errorf("mixed case = %v", es)
 	}
@@ -518,7 +518,7 @@ func fakeDirectory(t *testing.T, up *fakeUp, mut func(p *config.Profile)) (*Dire
 	if mut != nil {
 		mut(p)
 	}
-	rules, err := profile.Compile("virola", p, &config.Upstream{Kind: "ad"}, profile.Options{ClientPassword: clientPW, Argon2: fastArgon})
+	rules, err := profile.Compile("app", p, &config.Upstream{Kind: "ad"}, profile.Options{ClientPassword: clientPW, Argon2: fastArgon})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -595,7 +595,7 @@ func TestBind_Fixture(t *testing.T) {
 		{"alice.adams", "", ldap.LDAPResultInvalidCredentials, "anonymous", "low", "anonymous"},
 		{"", "pw", ldap.LDAPResultInvalidCredentials, "anonymous", "low", "anonymous"},
 		{clientDN, clientPW, 0, "", "low", "client"},
-		{"CN=Virola, OU=Services, DC=Aldap", clientPW, 0, "", "low", "client"},
+		{"CN=App, OU=Services, DC=Aldap", clientPW, 0, "", "low", "client"},
 		{clientDN, "wrong", ldap.LDAPResultInvalidCredentials, "invalid_password", "low", "client"},
 		{"alice.adams@test.aldap", "alice.adams-pass", 0, "", "low", "user"},
 		{`TEST\alice.adams`, "alice.adams-pass", 0, "", "low", "user"},

@@ -87,7 +87,7 @@ func newA2Fixture(t *testing.T, mut func(p *config.Profile), dcOpts ...testdir.O
 	if mut != nil {
 		mut(p)
 	}
-	rules, err := profile.Compile("virola", p, ucfg, profile.Options{ClientPassword: clientPW, Argon2: fastArgon})
+	rules, err := profile.Compile("app", p, ucfg, profile.Options{ClientPassword: clientPW, Argon2: fastArgon})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,10 +200,10 @@ func TestAudit14_A2_ClientFilterValueLiteral(t *testing.T) {
 // TestAudit14_A2_MemberOfNeverUpstream: a client memberOf term with a
 // wildcard virtual group DN must be evaluated locally only.
 func TestAudit14_A2_MemberOfNeverUpstream(t *testing.T) {
-	d, rec := newA2Fixture(t, withVirolaGroup)
+	d, rec := newA2Fixture(t, withAppGroup)
 	a2Search(t, d, usersDN, listener.ScopeSub, "(memberOf=cn=*,"+groupsDN+")")
 	a2Search(t, d, usersDN, listener.ScopeSub, "(memberOf=cn=\\2a)(objectClass=\\2a,"+groupsDN+")")
-	if got := rec.joined(); strings.Contains(strings.ToLower(got), "ou=groups,ou=virola") {
+	if got := rec.joined(); strings.Contains(strings.ToLower(got), "ou=groups,ou=app") {
 		t.Errorf("virtual group DN reached the upstream: %q", got)
 	}
 }
@@ -224,13 +224,13 @@ func a2User(i int, sam string) *testdir.Entry {
 // ou=users (RFC 4514 escaping) and round-trips as a base.
 func TestAudit14_A2_ReverseVirtualDN(t *testing.T) {
 	hostile := []string{
-		"evil,ou=groups,ou=virola,dc=aldap",
+		"evil,ou=groups,ou=app,dc=aldap",
 		"x+objectguid=deadbeef",
 		"#hash",
 		" lead",
 		"trail ",
 		`q"u<o>t;e\s`,
-		"cn=admin,ou=users,ou=virola,dc=aldap",
+		"cn=admin,ou=users,ou=app,dc=aldap",
 		"nl\nline",
 	}
 	opts := make([]testdir.Option, 0, len(hostile))

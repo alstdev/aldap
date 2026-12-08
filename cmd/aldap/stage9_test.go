@@ -16,8 +16,8 @@ import (
 )
 
 const (
-	stage9TTL     = "[profile.virola.cache]\nmode = \"ttl\"\nttl = \"%s\"\nstale_while_down = %s\n"
-	stage9Replica = "[profile.virola.cache]\nmode = \"replica\"\nsync_interval = \"1h\"\n"
+	stage9TTL     = "[profile.app.cache]\nmode = \"ttl\"\nttl = \"%s\"\nstale_while_down = %s\n"
+	stage9Replica = "[profile.app.cache]\nmode = \"replica\"\nsync_interval = \"1h\"\n"
 	aliceFilter   = "(sAMAccountName=alice.adams)"
 )
 
@@ -68,7 +68,7 @@ func (r *running) reloadWith(t *testing.T, edit func(string) string) {
 // TESTING.md 21: ttl — the second identical search does not go to the
 // upstream (counter); after the ttl it does.
 func TestStage9_TTL(t *testing.T) {
-	r := startDaemonVirola(t, "", ttlConfig("3s", false))
+	r := startDaemonApp(t, "", ttlConfig("3s", false))
 	c := r.clientConn(t)
 	n0 := r.clientSearches()
 	if res := search(t, c, tUsersDN, aliceFilter, "mail"); len(res.Entries) != 1 {
@@ -105,7 +105,7 @@ func TestStage9_TTL(t *testing.T) {
 // stale_served; without it → unavailable.
 func TestStage9_StaleWhileDown(t *testing.T) {
 	for _, swd := range []bool{true, false} {
-		r := startDaemonVirola(t, "", ttlConfig("200ms", swd))
+		r := startDaemonApp(t, "", ttlConfig("200ms", swd))
 		c := r.clientConn(t)
 		if res := search(t, c, tUsersDN, aliceFilter, "mail"); len(res.Entries) != 1 {
 			t.Fatalf("warm-up: %d", len(res.Entries))
@@ -126,7 +126,7 @@ func TestStage9_StaleWhileDown(t *testing.T) {
 			t.Fatalf("stale answer: %v %v", res, err)
 		}
 		st := waitEvents(t, r, "stale", events.StaleServed, nil)
-		if st.Profile != "virola" || st.Data["entries"] != float64(1) || st.Level != events.LevelMedium {
+		if st.Profile != "app" || st.Data["entries"] != float64(1) || st.Level != events.LevelMedium {
 			t.Errorf("stale_served = %+v", st)
 		}
 		schematest.Check(t, eventsOf(r)...)
@@ -137,7 +137,7 @@ func TestStage9_StaleWhileDown(t *testing.T) {
 // works and a user bind is unavailable; a forced sync fails, keeps the
 // copy and reports replica_sync_failed; an unchanged reload keeps the copy.
 func TestStage9_Replica(t *testing.T) {
-	r := startDaemonVirola(t, "", stage9Replica)
+	r := startDaemonApp(t, "", stage9Replica)
 	synced := waitEvents(t, r, "first sync", events.ReplicaSynced, nil)
 	if synced.Data["entries"] != float64(19) {
 		t.Fatalf("replica_synced = %+v", synced)
@@ -167,7 +167,7 @@ func TestStage9_Replica(t *testing.T) {
 	}
 
 	ctl := newController(r.path, true, r.d.opts, r.d)
-	if err := ctl.Sync(context.Background(), "virola"); err != nil {
+	if err := ctl.Sync(context.Background(), "app"); err != nil {
 		t.Fatalf("forced sync: %v", err)
 	}
 	failed := waitEvents(t, r, "forced sync", events.ReplicaSyncFailed, nil)
@@ -200,7 +200,7 @@ func TestStage9_Replica(t *testing.T) {
 // Reload of a changed profile invalidates the ttl cache; an unchanged
 // reload keeps it.
 func TestStage9_ReloadInvalidatesCache(t *testing.T) {
-	r := startDaemonVirola(t, "", ttlConfig("1h", true))
+	r := startDaemonApp(t, "", ttlConfig("1h", true))
 	c := r.clientConn(t)
 	search(t, c, tUsersDN, aliceFilter, "mail")
 	n1 := r.clientSearches()

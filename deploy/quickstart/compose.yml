@@ -36,7 +36,7 @@ services:
       - aldap-state:/var/lib/aldap          # built-in CA and certificates
     environment:
       ALDAP_CONFIG: /etc/aldap/aldap.toml
-    secrets: [ad_pass, virola_bind]
+    secrets: [ad_pass, app_bind]
     healthcheck:
       test: ["CMD", "/usr/local/bin/aldap", "check", "--quick"]
       interval: 30s
@@ -49,4 +49,4 @@ volumes:
 
 secrets:
   ad_pass:     { file: ./secrets/ad_pass }
-  virola_bind: { file: ./secrets/virola_bind }
+  app_bind: { file: ./secrets/app_bind }

@@ -1,3 +1,3 @@
-NAME    MODE   TRANSPORT      LISTEN          UPSTREAM  CACHE  VIRTUAL BASE  SOURCES
-virola  proxy  ldaps          :636            ad        ttl    dc=aldap      OU=Staff,DC=corp,DC=example; CN=Users,DC=corp,DC=example (filtered); OU=Lab,DC=corp,DC=example
-app     mock   ldap+starttls  127.0.0.1:1389  -         none   dc=app        -
+NAME  MODE   TRANSPORT      LISTEN          UPSTREAM  CACHE  VIRTUAL BASE  SOURCES
+app   proxy  ldaps          :636            ad        ttl    dc=aldap      OU=Staff,DC=corp,DC=example; CN=Users,DC=corp,DC=example (filtered); OU=Lab,DC=corp,DC=example
+lab   mock   ldap+starttls  127.0.0.1:1389  -         none   dc=lab        -

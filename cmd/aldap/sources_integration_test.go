@@ -37,13 +37,13 @@ func checkAdminsOnly(t *testing.T, r *running, label string) {
 // fails and the running selection stays in force (ТЗ 2.6.7); a valid one
 // applies the new filter and drops the TTL cache of the profile.
 func TestSources_ReloadRefusedKeepsRunning(t *testing.T) {
-	r := startDaemonVirola(t, "", ttlConfig("1h", false)+srcSources)
+	r := startDaemonApp(t, "", ttlConfig("1h", false)+srcSources)
 	checkAdminsOnly(t, r, "start")
 	running := r.d
 	for _, bad := range []struct{ name, from, to, key string }{
-		{"filter does not parse", srcAdminsFilter, "(memberOf=", "profile.virola.sources[0].filter"},
-		{"filtered source under a base", `base = "CN=Users,DC=test,DC=aldap"`, `base = "CN=Svc,OU=Office,DC=test,DC=aldap"`, "profile.virola.sources[0].base"},
-		{"source without base", `base = "CN=Users,DC=test,DC=aldap"`, ``, "profile.virola.sources[0].base"},
+		{"filter does not parse", srcAdminsFilter, "(memberOf=", "profile.app.sources[0].filter"},
+		{"filtered source under a base", `base = "CN=Users,DC=test,DC=aldap"`, `base = "CN=Svc,OU=Office,DC=test,DC=aldap"`, "profile.app.sources[0].base"},
+		{"source without base", `base = "CN=Users,DC=test,DC=aldap"`, ``, "profile.app.sources[0].base"},
 		{"unknown key", `filter = "`, `filtr = "`, "filtr"},
 	} {
 		b, err := os.ReadFile(r.path)

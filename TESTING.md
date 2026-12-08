@@ -32,7 +32,7 @@
 4. Disabled користувач не повертається; `(userAccountControl:1.2.840.113556.1.4.803:=2)` від клієнта → 0.
 5. Колізія RDN між bases → обидва повертаються з суфіксом, WARN.
 6. Computed `mail` для користувача без `mail`; mask телефону; фільтр по computed атрибуту (`(mail=x@corp.local)`) працює через пост-фільтрацію.
-7. Група `virola-users`: `member` містить усіх, хто пройшов фільтр, з обох bases; `(memberOf=cn=virola-users,...)` → ті самі; nested: член `Directors` є членом `Staff`.
+7. Група `app-users`: `member` містить усіх, хто пройшов фільтр, з обох bases; `(memberOf=cn=app-users,...)` → ті самі; nested: член `Directors` є членом `Staff`.
 8. Paged: клієнт просить 10 → 3 сторінки, cookie працює, після завершення cookie порожній; відкидання cookie іншого з'єднання → `unwillingToPerform`.
 9. sizeLimit клієнта < результат → `sizeLimitExceeded` з частковими даними.
 10. Будь-який Add/Modify/Delete/ModDN/Compare/Extended(passwd) → відмова + `op_denied`.
@@ -85,10 +85,10 @@
 45. `aldap check` на конфігу з `attrs.allow=["*"]` → помилка; з inline-паролем → warn; `account.max_failures=5` → warn.
 
 ### Сумісність
-46. `ldapsearch -x -H ldaps://... -D cn=virola,ou=... -w ... -b ou=users,... '(uid=*)' uid mail` — очікуваний вивід (golden).
+46. `ldapsearch -x -H ldaps://... -D cn=app,ou=... -w ... -b ou=users,... '(uid=*)' uid mail` — очікуваний вивід (golden).
 47. `ldapsearch -x -ZZ -H ldap://...` — StartTLS.
 48. Python `ldap3` (Docker `python:3-slim`): simple bind UPN, paged search 50, читання `memberOf`.
-49. Virola — ручний чекліст у `docs/virola.md` (не автоматизується).
+49. Застосунок у стеку — ручний чекліст у `docs/app-stack.md` (не автоматизується).
 
 ## Обов'язкові сценарії версії 2.0 (`SPEC.md` §15–§24)
 

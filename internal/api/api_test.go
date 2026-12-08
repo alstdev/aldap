@@ -56,7 +56,7 @@ type fakeBackend struct {
 }
 
 func (f *fakeBackend) Profiles() []ProfileInfo {
-	return []ProfileInfo{{Name: "virola", Mode: "proxy", Transport: "ldaps", Listen: []string{":636"}, Upstream: "ad", VirtualBase: "dc=aldap", Bases: []string{"DC=x"}, Cache: "none"}}
+	return []ProfileInfo{{Name: "app", Mode: "proxy", Transport: "ldaps", Listen: []string{":636"}, Upstream: "ad", VirtualBase: "dc=aldap", Bases: []string{"DC=x"}, Cache: "none"}}
 }
 
 func (f *fakeBackend) Upstreams() map[string][]upstream.ServerStatus {
@@ -73,7 +73,7 @@ func (f *fakeBackend) Test(_ context.Context, profile string, req vdir.TestReque
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.testReq = req
-	if profile != "virola" {
+	if profile != "app" {
 		return vdir.TestResult{}, fmt.Errorf("profile %q: %w", profile, ErrNotFound)
 	}
 	if f.testErr != nil {
@@ -108,7 +108,7 @@ func (f *fakeBackend) ValidateConfig(_ context.Context, body []byte) error {
 func (f *fakeBackend) Record(_ context.Context, profile string, on bool) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if profile != "virola" {
+	if profile != "app" {
 		return fmt.Errorf("profile %q: %w", profile, ErrNotFound)
 	}
 	if f.recordErr != nil {
@@ -126,7 +126,7 @@ func (f *fakeBackend) Reload(context.Context) error {
 }
 
 func (f *fakeBackend) Sync(_ context.Context, profile string) error {
-	if profile != "virola" {
+	if profile != "app" {
 		return ErrNotFound
 	}
 	return f.syncErr
@@ -238,7 +238,7 @@ func (e *env) records(kind string) []events.Record {
 
 // routeCall is a request that satisfies the validation of each route.
 func routeCall(rt Route) (path, body string) {
-	path = strings.NewReplacer("{target}", "ip", "{key}", "192.0.2.99", "{name}", "virola", "{profile}", "virola").Replace(rt.Path)
+	path = strings.NewReplacer("{target}", "ip", "{key}", "192.0.2.99", "{name}", "app", "{profile}", "app").Replace(rt.Path)
 	switch rt.Path {
 	case "/v1/locks":
 		body = `{"target":"ip","key":"192.0.2.99"}`
@@ -443,7 +443,7 @@ func TestEndpoints_StatusProfilesUpstreamsHealth(t *testing.T) {
 		st.Upstreams["ad"][0].LatencyP95MS != 5 || st.EventsSeq == 0 || !st.Learning {
 		t.Errorf("status = %+v", st)
 	}
-	if ps := decode[[]ProfileInfo](t, e.do("GET", "/v1/profiles", tokStatus, "")); len(ps) != 1 || ps[0].Name != "virola" {
+	if ps := decode[[]ProfileInfo](t, e.do("GET", "/v1/profiles", tokStatus, "")); len(ps) != 1 || ps[0].Name != "app" {
 		t.Errorf("profiles = %+v", ps)
 	}
 	if us := decode[map[string][]map[string]any](t, e.do("GET", "/v1/upstreams", tokStatus, "")); us["ad"][0]["url"] != "ldaps://dc1:636" || us["ad"][0]["state"] != "up" {
@@ -700,8 +700,8 @@ func TestAdmin_ConfigReloadSyncTestLearn(t *testing.T) {
 		path string
 		want int
 	}{
-		"ok": {nil, "virola", http.StatusAccepted}, "unknown": {nil, "nope", http.StatusNotFound},
-		"not_replica": {ErrNotReplica, "virola", http.StatusConflict}, "not_implemented": {ErrNotImplemented, "virola", http.StatusNotImplemented},
+		"ok": {nil, "app", http.StatusAccepted}, "unknown": {nil, "nope", http.StatusNotFound},
+		"not_replica": {ErrNotReplica, "app", http.StatusConflict}, "not_implemented": {ErrNotImplemented, "app", http.StatusNotImplemented},
 	} {
 		e.be.syncErr = tc.err
 		if w := e.do("POST", "/v1/profiles/"+tc.path+"/sync", tokAdmin, ""); w.Code != tc.want {
@@ -715,26 +715,26 @@ func TestAdmin_ConfigReloadSyncTestLearn(t *testing.T) {
 		body string
 		want int
 	}{
-		"on": {nil, "virola", `{"state":"on"}`, http.StatusOK}, "unknown": {nil, "nope", `{"state":"on"}`, http.StatusNotFound},
-		"bad_state": {nil, "virola", `{"state":"maybe"}`, http.StatusBadRequest}, "no_record_file": {ErrNoRecordFile, "virola", `{"state":"off"}`, http.StatusConflict},
+		"on": {nil, "app", `{"state":"on"}`, http.StatusOK}, "unknown": {nil, "nope", `{"state":"on"}`, http.StatusNotFound},
+		"bad_state": {nil, "app", `{"state":"maybe"}`, http.StatusBadRequest}, "no_record_file": {ErrNoRecordFile, "app", `{"state":"off"}`, http.StatusConflict},
 	} {
 		e.be.recordErr = tc.err
 		if w := e.do("POST", "/v1/profiles/"+tc.path+"/record", tokAdmin, tc.body); w.Code != tc.want {
 			t.Errorf("record %s: %d", name, w.Code)
 		}
 	}
-	if len(e.be.records) != 1 || e.be.records[0] != "virola:true" {
+	if len(e.be.records) != 1 || e.be.records[0] != "app:true" {
 		t.Errorf("records: %v", e.be.records)
 	}
 	// Profile test.
-	w = e.do("POST", "/v1/profiles/virola/test", tokAdmin, `{"base":"ou=users,dc=aldap","scope":"one","filter":"(uid=a)","attrs":["mail"],"size_limit":3}`)
+	w = e.do("POST", "/v1/profiles/app/test", tokAdmin, `{"base":"ou=users,dc=aldap","scope":"one","filter":"(uid=a)","attrs":["mail"],"size_limit":3}`)
 	tr := decode[testResponse](t, w)
 	if w.Code != http.StatusOK || len(tr.Entries) != 1 || tr.Entries[0].Attrs["mail"][0] != "a@x" || tr.DeniedTerms[0] != "telephoneNumber" || tr.EffectiveFilter != "(sAMAccountName=a)" ||
 		tr.UpstreamQueries != 1 || tr.DeniedAttrs == nil || e.be.testReq.Scope != listener.ScopeOne || e.be.testReq.SizeLimit != 3 {
 		t.Errorf("test: %d %+v %+v", w.Code, tr, e.be.testReq)
 	}
 	for _, body := range []string{`{"base":"x"}`, `{"filter":"(a=b)","scope":"deep"}`, `{"filter":"(a=b)","size_limit":-1}`} {
-		if w := e.do("POST", "/v1/profiles/virola/test", tokAdmin, body); w.Code != http.StatusBadRequest {
+		if w := e.do("POST", "/v1/profiles/app/test", tokAdmin, body); w.Code != http.StatusBadRequest {
 			t.Errorf("test %s: %d", body, w.Code)
 		}
 	}
@@ -742,11 +742,11 @@ func TestAdmin_ConfigReloadSyncTestLearn(t *testing.T) {
 		t.Errorf("test unknown profile: %d", w.Code)
 	}
 	e.be.testErr = errors.New("upstream down")
-	if w := e.do("POST", "/v1/profiles/virola/test", tokAdmin, `{"filter":"(a=b)","scope":"base"}`); w.Code != http.StatusInternalServerError {
+	if w := e.do("POST", "/v1/profiles/app/test", tokAdmin, `{"filter":"(a=b)","scope":"base"}`); w.Code != http.StatusInternalServerError {
 		t.Errorf("test error: %d", w.Code)
 	}
 	// Baseline learning.
-	w = e.do("POST", "/v1/baseline/virola/learn", tokAdmin, `{"duration":"2h"}`)
+	w = e.do("POST", "/v1/baseline/app/learn", tokAdmin, `{"duration":"2h"}`)
 	if got := decode[map[string]any](t, w); w.Code != http.StatusAccepted || got["until"] != "2026-10-23T14:00:00Z" {
 		t.Errorf("learn: %d %v", w.Code, got)
 	}
@@ -754,15 +754,15 @@ func TestAdmin_ConfigReloadSyncTestLearn(t *testing.T) {
 	if !e.ids.Learning() {
 		t.Error("learning not started")
 	}
-	if w := e.do("POST", "/v1/baseline/virola/learn", tokAdmin, ""); w.Code != http.StatusAccepted {
+	if w := e.do("POST", "/v1/baseline/app/learn", tokAdmin, ""); w.Code != http.StatusAccepted {
 		t.Errorf("learn default: %d", w.Code)
 	}
-	for path, body := range map[string]string{"/v1/baseline/nope/learn": "", "/v1/baseline/virola/learn": `{"duration":"1000h"}`} {
+	for path, body := range map[string]string{"/v1/baseline/nope/learn": "", "/v1/baseline/app/learn": `{"duration":"1000h"}`} {
 		if w := e.do("POST", path, tokAdmin, body); w.Code < 400 {
 			t.Errorf("learn %s %s: %d", path, body, w.Code)
 		}
 	}
-	if w := e.do("POST", "/v1/baseline/virola/learn", tokAdmin, `{"duration":"x"}`); w.Code != http.StatusBadRequest {
+	if w := e.do("POST", "/v1/baseline/app/learn", tokAdmin, `{"duration":"x"}`); w.Code != http.StatusBadRequest {
 		t.Errorf("learn bad duration: %d", w.Code)
 	}
 }

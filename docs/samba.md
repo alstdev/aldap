@@ -3,7 +3,7 @@
 `deploy/samba-dc/` runs two Samba AD domain controllers of the domain `TEST.ALDAP` in Docker.
 `make integration-samba` starts them, runs the `integration_samba` tests of `cmd/aldap`
 (`cmd/aldap/samba_test.go`) against them and removes them again. The quick starts
-(`deploy/quickstart`, `deploy/virola-stack`) can use the same bench instead of a real AD.
+(`deploy/quickstart`, `deploy/app-stack`) can use the same bench instead of a real AD.
 
 Test bench only: generated passwords, a 30-day self-signed CA, no backups, no hardening beyond
 what the containers need.
@@ -79,7 +79,7 @@ Behind a TLS-intercepting proxy the image build can use a CA bundle for apt:
 
 | Test | Checks |
 |---|---|
-| `TestSamba_VirolaDirectory` | docs/virola.md: two bases merged; computers, disabled accounts and `CN=Users` not exported (also for client filters on `userAccountControl`); DN rewrite, allowlist, map, computed `mail`; virtual group `virola-users` from nested `Staff` with `member`/`memberOf`/`(memberOf=)`; paged results 17 users / 4 pages; the primary DC serves |
+| `TestSamba_AppDirectory` | docs/app-stack.md: two bases merged; computers, disabled accounts and `CN=Users` not exported (also for client filters on `userAccountControl`); DN rewrite, allowlist, map, computed `mail`; virtual group `app-users` from nested `Staff` with `member`/`memberOf`/`(memberOf=)`; paged results 17 users / 4 pages; the primary DC serves |
 | `TestSamba_UserBind` | UPN, `sAMAccountName`, `TEST\user` (both bound by the account DN), virtual DN; wrong password → `invalid_password`; disabled account with its right password → `invalidCredentials`, event reason `disabled` (AD data 533); account outside the profile refused |
 | `TestSamba_UPNConfusion` | `svc-aldap` (outside the profile) gets the UPN `kim.king@corp.example`, the suffix of the profile `default_domain`; the DC binds that UPN as `svc-aldap`; through ALDAP `TEST\kim.king` and `kim.king` with the password of `svc-aldap` are refused, with the password of `kim.king` bound by its DN; the UPN itself is refused by `require_membership`. Samba refuses an explicit UPN equal to the one another account's `sAMAccountName` implies (`kim.king@test.aldap`); AD accepts it (audit Stage 16, F2) |
 | `TestSamba_AccountLock` | 3 failures → `lock{account}`; 6 more attempts (right password included) → `bind_blocked{account_locked}`; **Samba `badPwdCount` stays 3, no `lockoutTime`**; other accounts work; negative cache (same wrong pair twice → `badPwdCount` +1); after `lock_duration` the right password works and Samba resets the counter |

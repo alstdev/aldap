@@ -29,8 +29,8 @@ import (
 const (
 	tSvcDN    = "CN=svc-aldap,CN=Users,DC=test,DC=aldap"
 	tSvcPW    = "svc-aldap-pass"
-	tClientDN = "cn=virola,ou=services,dc=aldap"
-	tUsersDN  = "ou=users,ou=virola,dc=aldap"
+	tClientDN = "cn=app,ou=services,dc=aldap"
+	tUsersDN  = "ou=users,ou=app,dc=aldap"
 )
 
 var fastArgon = profile.Argon2Params{Time: 1, Memory: 1024, Threads: 1, KeyLen: 16, SaltLen: 8}
@@ -54,15 +54,15 @@ func (s *safeBuffer) String() string {
 }
 
 // freePort reserves a loopback port and releases it for the daemon.
-// daemonConfig renders a configuration with an ldaps profile "virola" and
+// daemonConfig renders a configuration with an ldaps profile "app" and
 // a ldap+starttls (required) profile "plain" over one plain testdir upstream.
 func daemonConfig(t *testing.T, dc *testdir.Server, caDir string, extra string) (path string, ldapsPort, plainPort int) {
 	t.Helper()
-	return daemonConfigVirola(t, dc, caDir, extra, "")
+	return daemonConfigApp(t, dc, caDir, extra, "")
 }
 
-// daemonConfigVirola also inserts virolaExtra into the [profile.virola] table.
-func daemonConfigVirola(t *testing.T, dc *testdir.Server, caDir string, extra, virolaExtra string) (path string, ldapsPort, plainPort int) {
+// daemonConfigApp also inserts appExtra into the [profile.app] table.
+func daemonConfigApp(t *testing.T, dc *testdir.Server, caDir string, extra, appExtra string) (path string, ldapsPort, plainPort int) {
 	t.Helper()
 	ldapsPort, plainPort = freePort(t), freePort(t)
 	t.Setenv("ALDAP_TEST_SVC_PW", tSvcPW)
@@ -90,24 +90,24 @@ connect = "2s"
 bind = "2s"
 search = "5s"
 
-[profile.virola]
+[profile.app]
 listen = ["127.0.0.1:%d"]
 transport = "ldaps"
 upstream = "ad"
-virtual_base = "ou=virola,dc=aldap"
+virtual_base = "ou=app,dc=aldap"
 bases = ["OU=Office,DC=test,DC=aldap", "OU=Branch,DC=test,DC=aldap"]
 rdn_attr = "sAMAccountName"
 %s
-[profile.virola.client_bind]
+[profile.app.client_bind]
 dn = %q
 password_env = "ALDAP_TEST_CLIENT_PW"
-[profile.virola.user_bind]
-[profile.virola.attrs]
+[profile.app.user_bind]
+[profile.app.attrs]
 allow = ["userPrincipalName", "sAMAccountName", "displayName", "mail", "objectClass", "objectGUID"]
-[profile.virola.attrs.map]
+[profile.app.attrs.map]
 uid = "sAMAccountName"
 cn = "displayName"
-[profile.virola.limits]
+[profile.app.limits]
 max_conns_per_ip = 16
 
 [profile.plain]
@@ -122,7 +122,7 @@ rdn_attr = "sAMAccountName"
 [profile.plain.attrs]
 allow = ["sAMAccountName", "mail", "objectClass"]
 %s
-`, ipcPath(t), caDir, dc.URL(), tSvcDN, ldapsPort, virolaExtra, tClientDN, plainPort, extra)
+`, ipcPath(t), caDir, dc.URL(), tSvcDN, ldapsPort, appExtra, tClientDN, plainPort, extra)
 	path = filepath.Join(t.TempDir(), "aldap.toml")
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
@@ -144,15 +144,15 @@ type running struct {
 
 func startDaemon(t *testing.T, extra string) *running {
 	t.Helper()
-	return startDaemonVirola(t, extra, "")
+	return startDaemonApp(t, extra, "")
 }
 
-// startDaemonVirola starts a daemon with extra keys in [profile.virola].
-func startDaemonVirola(t *testing.T, extra, virolaExtra string) *running {
+// startDaemonApp starts a daemon with extra keys in [profile.app].
+func startDaemonApp(t *testing.T, extra, appExtra string) *running {
 	t.Helper()
 	dc := testdir.StartFixture(t)
 	caDir := filepath.Join(t.TempDir(), "ca")
-	path, lp, pp := daemonConfigVirola(t, dc, caDir, extra, virolaExtra)
+	path, lp, pp := daemonConfigApp(t, dc, caDir, extra, appExtra)
 	logs := &safeBuffer{}
 	d, err := loadDaemon(path, true, daemonOptions{LogOut: logs, EventsOut: logs, Secrets: secret.Default, Argon2: fastArgon, Hostname: "aldap-test"})
 	if err != nil {
@@ -290,7 +290,7 @@ func TestDaemon_TLSTermination(t *testing.T) {
 	if res := search(t, p, "ou=users,ou=plain,dc=aldap", "(sAMAccountName=bob.brown)"); len(res.Entries) != 1 || res.Entries[0].DN != "cn=bob.brown,ou=users,ou=plain,dc=aldap" {
 		t.Errorf("plain profile search = %+v", res.Entries)
 	}
-	if got := r.d.addrs("virola"); len(got) != 1 || got[0] != r.ldapsAddr {
+	if got := r.d.addrs("app"); len(got) != 1 || got[0] != r.ldapsAddr {
 		t.Errorf("addrs = %v", got)
 	}
 	if r.d.addrs("none") != nil {
@@ -350,7 +350,7 @@ func TestDaemon_Ldapsearch(t *testing.T) {
 	// Root DSE with the client bind; the anonymous bind ldapsearch performs
 	// without -D is refused (anonymous_bind = false).
 	out, err = run("-x", "-H", "ldaps://"+r.ldapsAddr, "-D", tClientDN, "-w", clientPassword, "-b", "", "-s", "base", "(objectClass=*)", "namingContexts", "supportedControl")
-	if err != nil || !strings.Contains(out, "namingContexts: ou=virola,dc=aldap") || !strings.Contains(out, "supportedControl: 1.2.840.113556.1.4.319") {
+	if err != nil || !strings.Contains(out, "namingContexts: ou=app,dc=aldap") || !strings.Contains(out, "supportedControl: 1.2.840.113556.1.4.319") {
 		t.Errorf("root DSE: %v\n%s", err, out)
 	}
 	if out, err = run("-x", "-H", "ldaps://"+r.ldapsAddr, "-b", "", "-s", "base", "(objectClass=*)"); err == nil || !strings.Contains(out, "Invalid credentials") {
@@ -417,18 +417,18 @@ func TestDaemon_BuildErrors(t *testing.T) {
 	}
 	d.stop()
 	// External TLS without files.
-	path, _, _ = daemonConfig(t, dc, caDir, "[profile.virola.tls]\nmode = \"external\"\ncert = \"/nonexistent/a.crt\"\nkey = \"/nonexistent/a.key\"\n")
+	path, _, _ = daemonConfig(t, dc, caDir, "[profile.app.tls]\nmode = \"external\"\ncert = \"/nonexistent/a.crt\"\nkey = \"/nonexistent/a.key\"\n")
 	if _, err := loadDaemon(path, true, opts); err == nil {
 		t.Error("external tls without files")
 	}
 	// Bad TLS override is caught.
-	path, _, _ = daemonConfig(t, dc, caDir, "[profile.virola.tls]\nmin_version = \"1.3\"\nkey_type = \"rsa-2048\"\n")
+	path, _, _ = daemonConfig(t, dc, caDir, "[profile.app.tls]\nmin_version = \"1.3\"\nkey_type = \"rsa-2048\"\n")
 	d, err = loadDaemon(path, true, daemonOptions{LogOut: logs, EventsOut: logs, Secrets: secret.Default, Argon2: fastArgon, NoPersistCerts: true})
 	if err != nil {
 		t.Fatalf("tls override: %v", err)
 	}
 	for _, sp := range d.profiles {
-		if sp.name == "virola" && sp.tls.Config().MinVersion != tls.VersionTLS13 {
+		if sp.name == "app" && sp.tls.Config().MinVersion != tls.VersionTLS13 {
 			t.Error("min_version override ignored")
 		}
 	}

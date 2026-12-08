@@ -55,13 +55,13 @@ func TestStage12_ReloadDuringPagedSearch(t *testing.T) {
 		t.Fatalf("first page: %d entries, mail=%v, cookie=%q", len(res.Entries), hasMail(res), cookie)
 	}
 	pages := 1
-	addrs := r.d.addrs("virola")
+	addrs := r.d.addrs("app")
 
 	r.reloadWith(t, func(s string) string {
 		return strings.Replace(s, `allow = ["userPrincipalName", "sAMAccountName", "displayName", "mail", "objectClass", "objectGUID"]`,
 			`allow = ["userPrincipalName", "sAMAccountName", "displayName", "objectClass", "objectGUID"]`, 1)
 	})
-	if got := r.d.addrs("virola"); len(got) != 1 || got[0] != addrs[0] {
+	if got := r.d.addrs("app"); len(got) != 1 || got[0] != addrs[0] {
 		t.Errorf("listener changed on reload: %v → %v", addrs, got)
 	}
 	// The running paged search continues on the same connection under the
@@ -134,7 +134,7 @@ func TestStage12_ListenAddRemove(t *testing.T) {
 		t.Error("connection on the removed listener still served")
 	}
 	if res := search(t, keep, tUsersDN, aliceFilter, "mail"); len(res.Entries) != 1 {
-		t.Errorf("virola connection after two reloads: %d entries", len(res.Entries))
+		t.Errorf("app connection after two reloads: %d entries", len(res.Entries))
 	}
 	if _, err := added.Search(ldap.NewSearchRequest("", ldap.ScopeBaseObject, ldap.NeverDerefAliases, 0, 0, false, "(objectClass=*)", nil, nil)); err != nil {
 		t.Errorf("added listener after the second reload: %v", err)

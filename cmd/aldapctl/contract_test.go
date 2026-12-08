@@ -49,7 +49,7 @@ type realBackend struct {
 }
 
 func (b *realBackend) Profiles() []api.ProfileInfo {
-	return []api.ProfileInfo{{Name: "virola", Mode: "proxy", Transport: "ldaps", Listen: []string{":636"}, Upstream: "ad", VirtualBase: "dc=aldap", Bases: []string{"DC=corp"}, Cache: "replica"}}
+	return []api.ProfileInfo{{Name: "app", Mode: "proxy", Transport: "ldaps", Listen: []string{":636"}, Upstream: "ad", VirtualBase: "dc=aldap", Bases: []string{"DC=corp"}, Cache: "replica"}}
 }
 
 func (b *realBackend) Upstreams() map[string][]upstream.ServerStatus {
@@ -59,7 +59,7 @@ func (b *realBackend) Upstreams() map[string][]upstream.ServerStatus {
 func (b *realBackend) Ready() bool { return true }
 
 func (b *realBackend) Test(_ context.Context, profile string, req vdir.TestRequest) (vdir.TestResult, error) {
-	if profile != "virola" {
+	if profile != "app" {
 		return vdir.TestResult{}, fmt.Errorf("profile %q: %w", profile, api.ErrNotFound)
 	}
 	return vdir.TestResult{Entries: []listener.Entry{{DN: "uid=jdoe,dc=aldap"}}, UpstreamFilter: req.Filter, UpstreamQueries: 1}, nil
@@ -101,7 +101,7 @@ func (b *realBackend) Sync(_ context.Context, profile string) error {
 }
 
 func (b *realBackend) Record(_ context.Context, profile string, _ bool) error {
-	if profile != "virola" {
+	if profile != "app" {
 		return fmt.Errorf("profile %q: %w", profile, api.ErrNoRecordFile)
 	}
 	return nil
@@ -124,7 +124,7 @@ func newRealAPI(t *testing.T) *realAPI {
 	lim := ratelimit.New(ratelimit.Options{Events: bus, Logger: log, Salt: []byte("s")})
 	eng := ids.New(config.Default().Intrusion, ids.Options{Events: bus, Logger: log})
 	be := &realBackend{config: "[server]\nlog_level = \"info\"\n\n[upstream.ad]\nservers = [\"ldaps://dc1:636\"]\nbind_password = \"" + leakBindPW + "\"\n\n" +
-		"[profile.virola.client_bind]\ndn = \"cn=app\"\npassword_hash = \"" + leakHash + "\"\n\n" +
+		"[profile.app.client_bind]\ndn = \"cn=app\"\npassword_hash = \"" + leakHash + "\"\n\n" +
 		"[[notify.channel]]\nname = \"hook\"\ntype = \"webhook\"\nhmac_secret = \"" + leakWebhookKey + "\"\nhmac_secret_file = \"/etc/aldap/hmac\"\n" +
 		"[notify.channel.headers]\nAuthorization = \"Bearer " + leakHeader + "\"\n"}
 	srv := api.New(api.Options{Backend: be, Bus: bus, Limiter: lim, IDs: eng, Metrics: metrics.New("v1.4.0", "c", "d"), Logger: log, Version: "v1.4.0", Heartbeat: 50 * time.Millisecond})
@@ -168,8 +168,8 @@ func newRealAPI(t *testing.T) *realAPI {
 }
 
 func (r *realAPI) emitSample() {
-	r.bus.Emit(events.Event{Event: events.BindFail, Level: events.LevelMedium, Profile: "virola", ClientIP: "192.0.2.10", Account: "jdoe", Reason: "invalid_credentials"})
-	r.bus.Emit(events.Event{Event: events.Search, Level: events.LevelLow, Profile: "virola", ClientIP: "192.0.2.10",
+	r.bus.Emit(events.Event{Event: events.BindFail, Level: events.LevelMedium, Profile: "app", ClientIP: "192.0.2.10", Account: "jdoe", Reason: "invalid_credentials"})
+	r.bus.Emit(events.Event{Event: events.Search, Level: events.LevelLow, Profile: "app", ClientIP: "192.0.2.10",
 		Data: map[string]any{"filter": "(&(uid=jdoe)(userPassword=" + leakFilterPW + "))", "entries": 0}})
 	r.bus.Flush()
 }
@@ -207,7 +207,7 @@ func TestContract_RealAPI(t *testing.T) {
 				}
 				return res.stdout + res.stderr
 			}
-			for _, want := range []string{"aldap v1.4.0 (go1.", "profiles: virola", "ldaps://dc1:636"} {
+			for _, want := range []string{"aldap v1.4.0 (go1.", "profiles: app", "ldaps://dc1:636"} {
 				if out := run(0, "status"); !strings.Contains(out, want) {
 					t.Errorf("status lacks %q:\n%s", want, out)
 				}
@@ -245,15 +245,15 @@ func TestContract_RealAPI(t *testing.T) {
 			}
 			run(0, "config", "set", cfg, "--yes")
 			run(0, "reload", "--yes")
-			run(0, "sync", "virola", "--yes")
-			run(0, "baseline", "learn", "virola", "--for", "1h", "--yes")
-			if out := run(0, "test", "virola", "--filter", "(uid=jdoe)"); !strings.Contains(out, "uid=jdoe,dc=aldap") {
+			run(0, "sync", "app", "--yes")
+			run(0, "baseline", "learn", "app", "--for", "1h", "--yes")
+			if out := run(0, "test", "app", "--filter", "(uid=jdoe)"); !strings.Contains(out, "uid=jdoe,dc=aldap") {
 				t.Errorf("test: %s", out)
 			}
 			if out := run(exitError, "test", "nope", "--filter", "(uid=jdoe)"); !strings.Contains(out, "not_found") {
 				t.Errorf("test unknown profile: %s", out)
 			}
-			if out := run(0, "record", "start", "virola", "--yes"); !strings.Contains(out, "recording of virola: on") {
+			if out := run(0, "record", "start", "app", "--yes"); !strings.Contains(out, "recording of app: on") {
 				t.Errorf("record: %s", out)
 			}
 			if out := run(exitError, "record", "stop", "plain", "--yes"); !strings.Contains(out, "no_record_file") || !strings.Contains(out, "HTTP 409") {

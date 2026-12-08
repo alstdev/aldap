@@ -284,7 +284,7 @@ func (s *evSink) last() events.Event {
 
 func TestReplica_SyncKeepsLastCopy(t *testing.T) {
 	clk, ev := newClock(), &evSink{}
-	r := NewReplica(ReplicaOptions{Profile: "virola", Upstream: "ad", Interval: 5 * time.Minute, Jitter: 0.2, Events: ev,
+	r := NewReplica(ReplicaOptions{Profile: "app", Upstream: "ad", Interval: 5 * time.Minute, Jitter: 0.2, Events: ev,
 		Logger: slog.New(slog.DiscardHandler), Now: clk.now, Rand: func() float64 { return 0.5 }})
 	if _, _, ok := r.Current(); ok {
 		t.Fatal("copy before the first sync")
@@ -303,7 +303,7 @@ func TestReplica_SyncKeepsLastCopy(t *testing.T) {
 	if !ok || data != "v1" || !at.Equal(clk.now()) {
 		t.Fatalf("current = %v %v %v", data, at, ok)
 	}
-	if e := ev.last(); e.Event != events.ReplicaSynced || e.Data["entries"] != 7 || e.Data["age_s"] != 0 || e.Profile != "virola" || e.Upstream != "ad" {
+	if e := ev.last(); e.Event != events.ReplicaSynced || e.Data["entries"] != 7 || e.Data["age_s"] != 0 || e.Profile != "app" || e.Upstream != "ad" {
 		t.Errorf("synced event %+v", e)
 	}
 	if d := r.delay(); d != 5*time.Minute {

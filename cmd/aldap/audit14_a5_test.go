@@ -92,16 +92,16 @@ func TestAudit14_A5_ParallelBindsReachUpstream(t *testing.T) {
 	waitEvents(t, r, "account lock", events.Lock, func(e events.Record) bool { return e.Data["target"] == "account" && e.Data["key"] == "bob.brown" })
 }
 
-// Check 8: weaponized auto-lockdown. The application server (Virola) is in
-// ratelimit.allow_cidrs only, as in deploy/virola-stack. An attacker from
+// Check 8: weaponized auto-lockdown. The application server is in
+// ratelimit.allow_cidrs only, as in deploy/app-stack. An attacker from
 // one other address sprays one password over 15 account names: 8 reach the
 // upstream, the IP is locked, the 7 refused binds still feed the detectors,
 // the spray reaches level high (accounts >= 3 x min_accounts) and
-// lockdown.auto switches lockdown on. Every Virola user is now refused.
+// lockdown.auto switches lockdown on. Every application user is now refused.
 func TestAudit14_A5_AutoLockdownCutsOffAllowCIDRsApp(t *testing.T) {
-	r := startDaemonVirola(t, audit14Config, virolaAllow)
-	virola := bindFrom(t, r, "127.0.0.1")
-	if err := virola.Bind("alice.adams@test.aldap", "alice.adams-pass"); err != nil {
+	r := startDaemonApp(t, audit14Config, appAllow)
+	app := bindFrom(t, r, "127.0.0.1")
+	if err := app.Bind("alice.adams@test.aldap", "alice.adams-pass"); err != nil {
 		t.Fatalf("baseline bind through the application server: %v", err)
 	}
 	attacker := bindFrom(t, r, "127.0.0.3")
@@ -121,7 +121,7 @@ func TestAudit14_A5_AutoLockdownCutsOffAllowCIDRsApp(t *testing.T) {
 	ld := waitEvents(t, r, "lockdown", events.Lockdown, func(e events.Record) bool { return e.Data["state"] == "on" })
 	t.Logf("lockdown entered by %v after %d upstream binds from one address", ld.Data["source"], cost)
 	before = r.dc.Calls().UserBinds()
-	err := virola.Bind("alice.adams@test.aldap", "alice.adams-pass")
+	err := app.Bind("alice.adams@test.aldap", "alice.adams-pass")
 	if err != nil {
 		t.Errorf("FINDING: application server (ratelimit.allow_cidrs) refused during auto lockdown: %v (upstream binds: %d)", err, r.dc.Calls().UserBinds()-before)
 	}
@@ -179,7 +179,7 @@ func TestAudit14_A5_ReloadKeepsLimiterState(t *testing.T) {
 	waitEvents(t, r, "window kept", events.Lock, func(e events.Record) bool { return e.Data["target"] == "account" && e.Data["key"] == "mia.moore" })
 }
 
-// Check 3: two profiles (ldaps "virola", starttls "plain") on one process
+// Check 3: two profiles (ldaps "app", starttls "plain") on one process
 // share the account and IP counters; alternating ports gives no extra
 // guesses. Expected to pass.
 func TestAudit14_A5_ProfilesShareCounters(t *testing.T) {
@@ -212,7 +212,7 @@ func TestAudit14_A5_ProfilesShareCounters(t *testing.T) {
 // address for honeytoken.lock_duration, but allow_cidrs lifts IP locks, so
 // the other users of the application keep working. Expected to pass.
 func TestAudit14_A5_HoneytokenLockExemptForAllowCIDRs(t *testing.T) {
-	r := startDaemonVirola(t, strings.Replace(audit14Config, "auto = true", "auto = false", 1), "honeytokens = [\"h.petrenko@test.aldap\"]\n"+virolaAllow)
+	r := startDaemonApp(t, strings.Replace(audit14Config, "auto = true", "auto = false", 1), "honeytokens = [\"h.petrenko@test.aldap\"]\n"+appAllow)
 	c := bindFrom(t, r, "127.0.0.1")
 	_ = c.Bind("h.petrenko@test.aldap", "anything")
 	waitEvents(t, r, "honeytoken lock", events.Lock, func(e events.Record) bool { return e.Data["source"] == "honeytoken" && e.Data["key"] == "127.0.0.1" })

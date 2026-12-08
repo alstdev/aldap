@@ -98,12 +98,12 @@ func TestLoad_Example(t *testing.T) {
 	if u == nil || len(u.Servers) != 2 || u.Kind != "ad" || !u.Failover.PreferPrimary || u.Pool.Size != 4 || u.BindPasswordFile != "/run/secrets/ad_pass" {
 		t.Errorf("upstream ad-main decoded wrongly: %+v", u)
 	}
-	p := cfg.Profiles["virola"]
+	p := cfg.Profiles["app"]
 	if p == nil || p.Mode != "proxy" || p.RDNAttr != "sAMAccountName" || !p.UserBind.RequireMembership || p.Cache.Mode != "ttl" || p.Limits.MaxRequestBytes != 1<<20 {
-		t.Errorf("profile virola decoded wrongly: %+v", p)
+		t.Errorf("profile app decoded wrongly: %+v", p)
 	}
-	if g, ok := p.Groups["virola-users"]; !ok || g.ObjectClass != "groupOfNames" || len(g.Members.ADGroups) != 1 {
-		t.Errorf("group virola-users decoded wrongly: %+v", g)
+	if g, ok := p.Groups["app-users"]; !ok || g.ObjectClass != "groupOfNames" || len(g.Members.ADGroups) != 1 {
+		t.Errorf("group app-users decoded wrongly: %+v", g)
 	}
 	if hp := cfg.Profiles["honeypot"]; hp == nil || hp.Mode != "honeypot" || hp.Transport != "ldap+starttls" || hp.Filter != DefaultADFilter {
 		t.Errorf("profile honeypot decoded wrongly: %+v", hp)
@@ -111,7 +111,7 @@ func TestLoad_Example(t *testing.T) {
 	if len(cfg.Events.Webhooks) != 1 || cfg.Events.Webhooks[0].Retry.MaxBackoff != Duration(60*time.Second) || cfg.Events.Webhooks[0].Headers["X-Source"] != "aldap" {
 		t.Errorf("events.webhook decoded wrongly: %+v", cfg.Events.Webhooks)
 	}
-	if len(cfg.Notify.Channels) != 4 || cfg.Notify.Channels[0].Type != "telegram" || cfg.Notify.Channels[1].RoomID != 42 || cfg.Notify.Channels[2].SMTPPort != 587 {
+	if len(cfg.Notify.Channels) != 5 || cfg.Notify.Channels[0].Type != "telegram" || cfg.Notify.Channels[1].RoomID != 42 || cfg.Notify.Channels[2].SMTPPort != 587 || cfg.Notify.Channels[4].Topic != "aldap-alerts" || cfg.Notify.Channels[4].Priority != 4 {
 		t.Errorf("notify.channel decoded wrongly: %+v", cfg.Notify.Channels)
 	}
 	if !cfg.API.Enabled || len(cfg.API.Tokens) != 2 || !cfg.API.TLS.Builtin {
@@ -303,11 +303,11 @@ func TestEnv_MinimalWithoutFile(t *testing.T) {
 		"ALDAP_UPSTREAM_AD_MAIN_SERVERS=ldaps://dc1.example.org:636, ldaps://dc2.example.org:636",
 		"ALDAP_UPSTREAM_AD_MAIN_BIND_DN=CN=svc,DC=example,DC=org",
 		"ALDAP_UPSTREAM_AD_MAIN_BIND_PASSWORD_FILE=/run/secrets/ad_pass",
-		"ALDAP_PROFILE_VIROLA_LISTEN=:636",
-		"ALDAP_PROFILE_VIROLA_UPSTREAM=ad-main",
-		"ALDAP_PROFILE_VIROLA_VIRTUAL_BASE=ou=virola,dc=aldap",
-		"ALDAP_PROFILE_VIROLA_BASES=OU=People,DC=example,DC=org",
-		"ALDAP_PROFILE_VIROLA_ATTRS_ALLOW=sAMAccountName,mail",
+		"ALDAP_PROFILE_APP_LISTEN=:636",
+		"ALDAP_PROFILE_APP_UPSTREAM=ad-main",
+		"ALDAP_PROFILE_APP_VIRTUAL_BASE=ou=app,dc=aldap",
+		"ALDAP_PROFILE_APP_BASES=OU=People,DC=example,DC=org",
+		"ALDAP_PROFILE_APP_ATTRS_ALLOW=sAMAccountName,mail",
 		"ALDAP_API_ENABLED=true",
 		"ALDAP_CONFIG=/ignored",
 		"ALDAP_TEST_SAMBA_URL=ignored",
@@ -321,7 +321,7 @@ func TestEnv_MinimalWithoutFile(t *testing.T) {
 	if u == nil || len(u.Servers) != 2 || u.Servers[1] != "ldaps://dc2.example.org:636" || u.BindPasswordFile != "/run/secrets/ad_pass" || u.PageSize != 500 {
 		t.Fatalf("upstream from env: %+v", u)
 	}
-	p := cfg.Profiles["virola"]
+	p := cfg.Profiles["app"]
 	if p == nil || p.Listen[0] != ":636" || p.Upstream != "ad-main" || len(p.Attrs.Allow) != 2 || p.Filter != DefaultADFilter {
 		t.Fatalf("profile from env: %+v", p)
 	}
@@ -449,6 +449,72 @@ func TestEnv_Leaves(t *testing.T) {
 	}
 }
 
+// TestValidate_ChannelsUnchanged: notify channels written for earlier
+// releases (telegram and virola templates, email, webhook) still load and
+// validate without errors or warnings after ntfy was added.
+func TestValidate_ChannelsUnchanged(t *testing.T) {
+	t.Parallel()
+	body := `
+[notify]
+cooldown = "10m"
+digest_interval = "15m"
+
+[[notify.channel]]
+name = "tg"
+type = "telegram"
+events = ["attack_start", "attack_end"]
+min_level = "medium"
+bot_token_env = "TG"
+chat_id = "-1001234567890"
+parse_mode = "HTML"
+
+[[notify.channel]]
+name = "chat"
+type = "virola"
+base_url = "https://chat.example.org:7777"
+token_env = "VT"
+room_id = 42
+
+[[notify.channel]]
+name = "chat-user"
+type = "virola"
+base_url = "https://chat.example.org:7777"
+token_env = "VT"
+user_id = 7
+
+[[notify.channel]]
+name = "mail"
+type = "email"
+smtp_host = "smtp.example.org"
+password_env = "SP"
+username = "aldap"
+from = "aldap@example.org"
+to = ["sec@example.org"]
+
+[[notify.channel]]
+name = "hook"
+type = "webhook"
+url = "https://itsm.example.org/api"
+hmac_secret_env = "HS"
+`
+	cfg := mustLoad(t, body)
+	rep := validate(cfg)
+	if len(rep.Errors) != 0 {
+		t.Fatalf("errors: %v", rep.Errors)
+	}
+	for _, w := range rep.Warnings {
+		if strings.HasPrefix(w.Path, "notify.") {
+			t.Errorf("warning: %v", w)
+		}
+	}
+	if got := len(cfg.Notify.Channels); got != 5 {
+		t.Fatalf("channels: %d", got)
+	}
+	if c := cfg.Notify.Channels[1]; c.Type != "virola" || c.RoomID != 42 || c.TokenEnv != "VT" {
+		t.Errorf("virola channel: %+v", c)
+	}
+}
+
 func TestValidate_Rules(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -546,6 +612,20 @@ func TestValidate_Rules(t *testing.T) {
 		{"notify_virola_path_other", "[[notify.channel]]\nname = \"c\"\ntype = \"virola\"\nbase_url = \"https://v\"\ntoken_env = \"T\"\nroom_id = 1\npath_template = \"/api/v1/users/{user_id}/rooms/{room_id}\"\n", "notify.channel[0].path_template", "other id", false},
 		{"notify_virola_path_query", "[[notify.channel]]\nname = \"c\"\ntype = \"virola\"\nbase_url = \"https://v\"\ntoken_env = \"T\"\nuser_id = 1\npath_template = \"/api/v1/users/{user_id}/messages?x=1\"\n", "notify.channel[0].path_template", "only path characters", false},
 		{"notify_virola_path_dotdot", "[[notify.channel]]\nname = \"c\"\ntype = \"virola\"\nbase_url = \"https://v\"\ntoken_env = \"T\"\nroom_id = 1\npath_template = \"/api/../{room_id}\"\n", "notify.channel[0].path_template", "only path characters", false},
+		{"notify_ntfy_server", "[[notify.channel]]\nname = \"c\"\ntype = \"ntfy\"\ntopic = \"t\"\n", "notify.channel[0].server", "required", false},
+		{"notify_ntfy_server_scheme", "[[notify.channel]]\nname = \"c\"\ntype = \"ntfy\"\nserver = \"ftp://ntfy.example.org\"\ntopic = \"t\"\n", "notify.channel[0].server", "http(s) URL", false},
+		{"notify_ntfy_server_userinfo", "[[notify.channel]]\nname = \"c\"\ntype = \"ntfy\"\nserver = \"https://u:p@ntfy.example.org\"\ntopic = \"t\"\n", "notify.channel[0].server", "credentials", false},
+		{"notify_ntfy_server_query", "[[notify.channel]]\nname = \"c\"\ntype = \"ntfy\"\nserver = \"https://ntfy.example.org/?auth=x\"\ntopic = \"t\"\n", "notify.channel[0].server", "query and fragment", false},
+		{"notify_ntfy_server_http_warn", "[[notify.channel]]\nname = \"c\"\ntype = \"ntfy\"\nserver = \"http://ntfy.example.org\"\ntopic = \"t\"\n", "notify.channel[0].server", "plain http", true},
+		{"notify_ntfy_topic", "[[notify.channel]]\nname = \"c\"\ntype = \"ntfy\"\nserver = \"https://ntfy.example.org\"\n", "notify.channel[0].topic", "1 to 64", false},
+		{"notify_ntfy_topic_slash", "[[notify.channel]]\nname = \"c\"\ntype = \"ntfy\"\nserver = \"https://ntfy.example.org\"\ntopic = \"a/b\"\n", "notify.channel[0].topic", "1 to 64", false},
+		{"notify_ntfy_topic_long", "[[notify.channel]]\nname = \"c\"\ntype = \"ntfy\"\nserver = \"https://ntfy.example.org\"\ntopic = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\n", "notify.channel[0].topic", "1 to 64", false},
+		{"notify_ntfy_priority", "[[notify.channel]]\nname = \"c\"\ntype = \"ntfy\"\nserver = \"https://ntfy.example.org\"\ntopic = \"t\"\npriority = 6\n", "notify.channel[0].priority", "1 (min) to 5", false},
+		{"notify_ntfy_priority_neg", "[[notify.channel]]\nname = \"c\"\ntype = \"ntfy\"\nserver = \"https://ntfy.example.org\"\ntopic = \"t\"\npriority = -1\n", "notify.channel[0].priority", "1 (min) to 5", false},
+		{"notify_ntfy_foreign_room", "[[notify.channel]]\nname = \"c\"\ntype = \"ntfy\"\nserver = \"https://ntfy.example.org\"\ntopic = \"t\"\nroom_id = 1\n", "notify.channel[0].room_id", "not a key of a ntfy channel", false},
+		{"notify_ntfy_foreign_insecure", "[[notify.channel]]\nname = \"c\"\ntype = \"ntfy\"\nserver = \"https://ntfy.example.org\"\ntopic = \"t\"\ntls_insecure_skip_verify = true\n", "notify.channel[0].tls_insecure_skip_verify", "not a key of a ntfy channel", false},
+		{"notify_ntfy_token_inline_warn", "[[notify.channel]]\nname = \"c\"\ntype = \"ntfy\"\nserver = \"https://ntfy.example.org\"\ntopic = \"t\"\ntoken = \"tk_x\"\n", "notify.channel[0].token", "inline", true},
+		{"notify_webhook_foreign_topic", "[[notify.channel]]\nname = \"c\"\ntype = \"webhook\"\nurl = \"https://x\"\ntopic = \"t\"\n", "notify.channel[0].topic", "used by ntfy", false},
 		{"notify_email", "[[notify.channel]]\nname = \"c\"\ntype = \"email\"\n", "notify.channel[0].smtp_host", "required", false},
 		{"notify_email_to", "[[notify.channel]]\nname = \"c\"\ntype = \"email\"\nsmtp_host = \"m\"\nfrom = \"a@b\"\n", "notify.channel[0].to", "recipient", false},
 		{"notify_email_tls_warn", "[[notify.channel]]\nname = \"c\"\ntype = \"email\"\nsmtp_host = \"m\"\nfrom = \"a@b\"\nto = [\"c@d\"]\ntls = \"none\"\n", "notify.channel[0].tls", "without TLS", true},
@@ -779,11 +859,11 @@ func TestValidate_ProfileTemplateFuncs(t *testing.T) {
 func TestLoad_SocketActivationAndProxyProtocol(t *testing.T) {
 	t.Parallel()
 	body := strings.Replace(minimalTOML, `listen = [":636"]`,
-		`listen = ["systemd:virola", ":1636"]
+		`listen = ["systemd:app", ":1636"]
 proxy_protocol = { enabled = true, trusted_cidrs = ["10.89.0.2/32", "fd00::2"] }`, 1)
 	cfg := mustLoad(t, body)
 	p := cfg.Profiles["app"]
-	if got := p.Listen; len(got) != 2 || got[0] != "systemd:virola" {
+	if got := p.Listen; len(got) != 2 || got[0] != "systemd:app" {
 		t.Fatalf("listen = %v", got)
 	}
 	if !p.ProxyProtocol.Enabled || len(p.ProxyProtocol.TrustedCIDRs) != 2 {

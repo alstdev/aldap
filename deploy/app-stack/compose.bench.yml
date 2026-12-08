@@ -1,4 +1,4 @@
-# The Virola stack against the Samba AD test bench (deploy/samba-dc). Start the
+# The application stack against the Samba AD test bench (deploy/samba-dc). Start the
 # bench first, then
 #   docker compose -f compose.yml -f compose.bench.yml up -d --wait
 services:

@@ -39,7 +39,7 @@ the process exits or the record section changes on reload (a changed section rep
 ## Format (shared with `aldapctl replay`)
 
 ```json
-{"ts":"2026-10-25T09:00:00.123Z","profile":"virola","base":"ou=users,dc=aldap","scope":"sub","filter":"(uid=jdoe)","attrs":["mail"],"size_limit":10,"result_code":0,"entries":1,"dns":["cn=jdoe,ou=users,dc=aldap"]}
+{"ts":"2026-10-25T09:00:00.123Z","profile":"app","base":"ou=users,dc=aldap","scope":"sub","filter":"(uid=jdoe)","attrs":["mail"],"size_limit":10,"result_code":0,"entries":1,"dns":["cn=jdoe,ou=users,dc=aldap"]}
 ```
 
 `record.Search` (writer and reader), `record.Read` (`#` comments and blank lines skipped, `filter`

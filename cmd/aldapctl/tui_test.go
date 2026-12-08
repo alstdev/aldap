@@ -39,7 +39,7 @@ func (f *fakeTUI) callList() []string {
 }
 
 func (f *fakeTUI) Status(context.Context) (statusView, error) {
-	return statusView{Version: "1.4.0", GoVersion: "go1.26.10", UptimeS: 3600, Lockdown: f.lockdown, Profiles: []string{"virola", "app"}, EventsSeq: 900,
+	return statusView{Version: "1.4.0", GoVersion: "go1.26.10", UptimeS: 3600, Lockdown: f.lockdown, Profiles: []string{"app", "lab"}, EventsSeq: 900,
 		LocksActive: 2, Upstreams: map[string][]upstreamBrief{"ad": {{URL: "ldaps://dc1.corp.example:636", State: "up", LatencyP50MS: 2}}}}, nil
 }
 
@@ -51,14 +51,14 @@ func (f *fakeTUI) Upstreams(context.Context) (map[string][]serverView, error) {
 }
 
 func (f *fakeTUI) Profiles(context.Context) ([]profileView, error) {
-	return []profileView{{Name: "virola", Mode: "proxy", Transport: "ldaps", Listen: []string{":636"}, Upstream: "ad", VirtualBase: "dc=aldap", Cache: "replica",
+	return []profileView{{Name: "app", Mode: "proxy", Transport: "ldaps", Listen: []string{":636"}, Upstream: "ad", VirtualBase: "dc=aldap", Cache: "replica",
 		Bases: []string{"OU=Staff,DC=corp,DC=example"}, Sources: []sourceView{{Base: "CN=Users,DC=corp,DC=example", Filtered: true}}},
-		{Name: "app", Mode: "mock", Transport: "ldap", Listen: []string{"127.0.0.1:1389"}, VirtualBase: "dc=app", Cache: "none"}}, nil
+		{Name: "lab", Mode: "mock", Transport: "ldap", Listen: []string{"127.0.0.1:1389"}, VirtualBase: "dc=lab", Cache: "none"}}, nil
 }
 
 func (f *fakeTUI) Locks(context.Context) ([]lockView, error) {
 	return []lockView{
-		{Target: "ip", Key: "192.0.2.10", Until: fixedNow.Add(15 * time.Minute), Failures: 5, Source: "ratelimit", Profile: "virola"},
+		{Target: "ip", Key: "192.0.2.10", Until: fixedNow.Add(15 * time.Minute), Failures: 5, Source: "ratelimit", Profile: "app"},
 		{Target: "account", Key: "jdoe", Until: fixedNow.Add(time.Hour), Source: "api", Reason: "ticket 42 with a reason long enough to need cutting at eighty columns"},
 	}, nil
 }
@@ -236,7 +236,7 @@ func TestTUI_Fits80x24(t *testing.T) {
 	e := newTUI(t, 80, 24)
 	e.api.stream = nil
 	for i := range 50 {
-		e.send(streamEventMsg{events.Record{Seq: uint64(i + 1), TS: "2026-10-23T11:00:00Z", Event: "bind_fail", Level: "medium", Profile: "virola",
+		e.send(streamEventMsg{events.Record{Seq: uint64(i + 1), TS: "2026-10-23T11:00:00Z", Event: "bind_fail", Level: "medium", Profile: "app",
 			ClientIP: "192.0.2.10", Account: strings.Repeat("a", 60), Data: map[string]any{"note": strings.Repeat("y", 100)}}})
 	}
 	for t2 := range numTabs {
@@ -403,7 +403,7 @@ func TestTUI_LockInputAndActions(t *testing.T) {
 	// Profiles: s sync and b learn the selected profile.
 	e.press("3", "down", "s", "y", "b")
 	e.press("enter", "y")
-	want := []string{`lock ip 198.51.100.7 2h0m0s "port scan"`, `lock ip 203.0.113.5 1h0m0s "aldapctl: indicator"`, "lockdown true", "reload", "sync app", "learn app 24h0m0s"}
+	want := []string{`lock ip 198.51.100.7 2h0m0s "port scan"`, `lock ip 203.0.113.5 1h0m0s "aldapctl: indicator"`, "lockdown true", "reload", "sync lab", "learn lab 24h0m0s"}
 	calls := e.api.callList()
 	got := []string{}
 	for _, c := range calls {
@@ -445,16 +445,16 @@ func TestTUI_EventsFilterPauseSearch(t *testing.T) {
 	add := func(seq uint64, kind, profile, ip string) {
 		e.send(streamEventMsg{events.Record{Seq: seq, TS: "2026-10-23T11:00:00Z", Event: kind, Level: "low", Profile: profile, ClientIP: ip}})
 	}
-	add(1, "bind_ok", "virola", "192.0.2.1")
-	add(2, "bind_fail", "virola", "192.0.2.2")
+	add(1, "bind_ok", "app", "192.0.2.1")
+	add(2, "bind_fail", "app", "192.0.2.2")
 	add(3, "search", "app", "192.0.2.3")
-	add(2, "bind_fail", "virola", "192.0.2.2") // repeated after a reconnect
+	add(2, "bind_fail", "app", "192.0.2.2") // repeated after a reconnect
 	e.press("5")
 	if !strings.Contains(e.view(), "Events 3/3  live") {
 		t.Fatalf("view:\n%s", e.view())
 	}
 	e.press("f")
-	e.typeText("type=bind_fail,bind_ok profile=virola")
+	e.typeText("type=bind_fail,bind_ok profile=app")
 	e.press("enter")
 	if v := e.view(); !strings.Contains(v, "Events 2/3") || strings.Contains(v, " search ") {
 		t.Errorf("filter:\n%s", v)
@@ -467,7 +467,7 @@ func TestTUI_EventsFilterPauseSearch(t *testing.T) {
 	}
 	e.press("c")
 	e.press("space")
-	add(4, "lock", "virola", "192.0.2.2")
+	add(4, "lock", "app", "192.0.2.2")
 	if v := e.view(); !strings.Contains(v, "PAUSED (+1 new)") || strings.Contains(v, " lock ") {
 		t.Errorf("pause:\n%s", v)
 	}
@@ -486,7 +486,7 @@ func TestTUI_EventsFilterPauseSearch(t *testing.T) {
 	if !strings.Contains(e.view(), "disconnected: connection reset") {
 		t.Error("stream state not shown")
 	}
-	add(5, "bind_ok", "virola", "192.0.2.1")
+	add(5, "bind_ok", "app", "192.0.2.1")
 	if strings.Contains(e.view(), "disconnected") {
 		t.Error("stream state not cleared")
 	}

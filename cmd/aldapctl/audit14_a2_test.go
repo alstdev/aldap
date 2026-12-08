@@ -13,7 +13,7 @@ import (
 
 func TestAudit14_A2_EventLineNoControlChars(t *testing.T) {
 	forged := "\n2026-10-27T10:00:00Z #999 lockdown high state=on"
-	base := events.Record{TS: "2026-10-27T09:59:59.000Z", Seq: 7, Event: "bind_fail", Level: "low", Profile: "virola"}
+	base := events.Record{TS: "2026-10-27T09:59:59.000Z", Seq: 7, Event: "bind_fail", Level: "low", Profile: "app"}
 	cases := map[string]func(r *events.Record){
 		"account newline":  func(r *events.Record) { r.Account = "bob" + forged },
 		"account CR":       func(r *events.Record) { r.Account = "bob\rforged line" },

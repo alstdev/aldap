@@ -31,7 +31,7 @@ services:
     # Host ports are 1024 or higher (rootless podman, docs/podman.md); the
     # host port of the LDAPS profile is set by ALDAP_LDAPS_PORT.
     ports:
-      - "${ALDAP_LDAPS_PORT:-1636}:636"  # profile.virola (ldaps)
+      - "${ALDAP_LDAPS_PORT:-1636}:636"  # profile.app (ldaps)
       - "1389:1389"    # profile.honeypot
       - "127.0.0.1:8636:8636"  # API, loopback only
     volumes:
@@ -48,7 +48,7 @@ services:
       # ALDAP_SERVER_LOG_LEVEL: debug
     secrets:
       - ad_pass
-      - virola_bind
+      - app_bind
       - api_admin
       - api_ips
       - ips_hmac
@@ -71,7 +71,7 @@ volumes:
 
 secrets:
   ad_pass:            { file: ./secrets/ad_pass }
-  virola_bind:        { file: ./secrets/virola_bind }
+  app_bind:        { file: ./secrets/app_bind }
   api_admin:          { file: ./secrets/api_admin }
   api_ips:            { file: ./secrets/api_ips }
   ips_hmac:           { file: ./secrets/ips_hmac }

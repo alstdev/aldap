@@ -113,7 +113,7 @@ func TestStage10_Aldapctl(t *testing.T) {
 				t.Errorf("status:\n%s", r.stdout)
 			}
 			run(0, "upstreams")
-			if r := run(0, "profiles"); !strings.Contains(r.stdout, "virola") {
+			if r := run(0, "profiles"); !strings.Contains(r.stdout, "app") {
 				t.Errorf("profiles:\n%s", r.stdout)
 			}
 			// A change without --yes and without a terminal is refused.
@@ -136,11 +136,11 @@ func TestStage10_Aldapctl(t *testing.T) {
 			if r := run(0, "events", "--types", "lock,unlock,lockdown"); !strings.Contains(r.stdout, " unlock ") || !strings.Contains(r.stdout, " lockdown ") {
 				t.Errorf("events:\n%s", r.stdout)
 			}
-			if r := run(0, "test", "virola", "--filter", "(uid=jdoe)"); !strings.Contains(r.stdout, "result: Success (0)") {
+			if r := run(0, "test", "app", "--filter", "(uid=jdoe)"); !strings.Contains(r.stdout, "result: Success (0)") {
 				t.Errorf("test:\n%s", r.stdout)
 			}
 			conf := run(0, "config", "get")
-			if !strings.Contains(conf.stdout, "[profile.virola]") || strings.Contains(conf.stdout, tAdminToken) {
+			if !strings.Contains(conf.stdout, "[profile.app]") || strings.Contains(conf.stdout, tAdminToken) {
 				t.Errorf("config get leaks or misses:\n%s", conf.stdout)
 			}
 			// The file of the daemon validates; the rendering with the
@@ -153,7 +153,7 @@ func TestStage10_Aldapctl(t *testing.T) {
 			if r := run(1, "config", "validate", rendered); !strings.Contains(r.stderr, "masked placeholder") {
 				t.Errorf("masked rendering: %s", r.stderr)
 			}
-			if r := run(1, "record", "start", "virola", "--yes"); !strings.Contains(r.stderr, "no_record_file") {
+			if r := run(1, "record", "start", "app", "--yes"); !strings.Contains(r.stderr, "no_record_file") {
 				t.Errorf("record: %s", r.stderr)
 			}
 			out := filepath.Join(t.TempDir(), "aldap-bundle.tgz")

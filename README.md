@@ -22,7 +22,7 @@ $EDITOR config/aldap.toml                 # the lines marked EDIT: DCs, service 
 cp /path/to/your-ad-ca.pem config/ad-ca.pem
 mkdir -p secrets
 printf '%s' 'the AD service account password' > secrets/ad_pass
-openssl rand -hex 24 | tr -d '\n' > secrets/virola_bind   # the password your application binds with
+openssl rand -hex 24 | tr -d '\n' > secrets/app_bind   # the password your application binds with
 # Compose mounts secret files as they are on the host: make them readable by the image user only
 # (rootless podman: `podman unshare chown 65532:65532 secrets/*`, docs/podman.md).
 sudo chown 65532:65532 secrets/* && sudo chmod 0400 secrets/*
@@ -30,13 +30,13 @@ docker compose up -d --wait
 docker compose exec aldap aldap check --online             # every DC, service bind, bases, audit
 ```
 
-Point the application at `ldaps://<host>:1636` (host port `ALDAP_LDAPS_PORT`, default 1636; ALDAP listens on 636 inside the container), base `ou=users,ou=virola,dc=aldap`, bind DN `cn=virola,ou=services,dc=aldap` with the password from `secrets/virola_bind`, login attribute `userPrincipalName`. The application must trust ALDAP's built-in CA:
+Point the application at `ldaps://<host>:1636` (host port `ALDAP_LDAPS_PORT`, default 1636; ALDAP listens on 636 inside the container), base `ou=users,ou=app,dc=aldap`, bind DN `cn=app,ou=services,dc=aldap` with the password from `secrets/app_bind`, login attribute `userPrincipalName`. The application must trust ALDAP's built-in CA:
 
 ```sh
 docker compose cp aldap:/var/lib/aldap/ca/ca.crt ./aldap-ca.crt
 LDAPTLS_CACERT=./aldap-ca.crt ldapsearch -LLL -H ldaps://127.0.0.1:1636 -x \
-  -D cn=virola,ou=services,dc=aldap -y <(sudo cat secrets/virola_bind) \
-  -b ou=users,ou=virola,dc=aldap '(uid=*)' uid mail memberOf
+  -D cn=app,ou=services,dc=aldap -y <(sudo cat secrets/app_bind) \
+  -b ou=users,ou=app,dc=aldap '(uid=*)' uid mail memberOf
 ```
 
 Add the names clients use to `tls.san` (the certificate already has `localhost` and `127.0.0.1`).
@@ -48,7 +48,7 @@ deploy/samba-dc/init.sh                                    # from the repository
 docker compose -f deploy/samba-dc/compose.yml up -d --wait
 cd deploy/quickstart && mkdir -p secrets
 sudo cp ../samba-dc/secrets/svc_pass secrets/ad_pass
-openssl rand -hex 24 | tr -d '\n' > secrets/virola_bind
+openssl rand -hex 24 | tr -d '\n' > secrets/app_bind
 sudo chown 65532:65532 secrets/* && sudo chmod 0400 secrets/*
 docker compose -f compose.yml -f compose.bench.yml up -d --wait
 ```
@@ -65,34 +65,35 @@ mkdir -p ~/.config/aldap ~/.config/containers/systemd
 cp deploy/quickstart/config/aldap.toml ~/.config/aldap/ && $EDITOR ~/.config/aldap/aldap.toml
 cp /path/to/your-ad-ca.pem ~/.config/aldap/ad-ca.pem
 printf '%s' 'the AD service account password' | podman secret create ad_pass -
-openssl rand -hex 24 | tr -d '\n' | podman secret create virola_bind -
+openssl rand -hex 24 | tr -d '\n' | podman secret create app_bind -
 cp deploy/podman/aldap.container ~/.config/containers/systemd/
 systemctl --user daemon-reload && systemctl --user start aldap.service
 loginctl enable-linger "$USER"         # keep running after logout
 podman exec aldap aldap check --online
 ```
 
-The unit publishes host port `6360` → container `636` (ports below 1024 rootless: `docs/podman.md`). `systemctl --user reload aldap` reloads without dropping connections. Socket activation (`aldap-virola.socket`) is in `docs/podman.md`.
+The unit publishes host port `6360` → container `636` (ports below 1024 rootless: `docs/podman.md`). `systemctl --user reload aldap` reloads without dropping connections. Socket activation (`aldap-app.socket`) is in `docs/podman.md`.
 
-### 3. Virola and ALDAP in one stack
+### 3. An application and ALDAP in one stack
 
-Virola reaches `ldaps://aldap:636` over an internal network; the LDAP port is not published; Virola's fixed address is exempt from per-IP limits but not from account locks and detectors (`docs/virola.md`).
+The application reaches `ldaps://aldap:636` over an internal network; the LDAP port is not published; the application's fixed address is exempt from per-IP limits but not from account locks and detectors (`docs/app-stack.md`).
 
 ```sh
-cd deploy/virola-stack
+cd deploy/app-stack
+export APP_IMAGE=<image of your application>                    # required by compose.yml
 $EDITOR config/aldap.toml && cp /path/to/your-ad-ca.pem config/ad-ca.pem
 #   with the Samba bench instead: skip this, use "-f compose.yml -f compose.bench.yml" below
 #   and ../samba-dc/secrets/svc_pass as secrets/ad_pass
 mkdir -p secrets trust
 printf '%s' 'the AD service account password' > secrets/ad_pass
-openssl rand -hex 24 | tr -d '\n' > secrets/virola_bind
+openssl rand -hex 24 | tr -d '\n' > secrets/app_bind
 sudo chown 65532:65532 secrets/* && sudo chmod 0400 secrets/*
 docker compose up -d --wait aldap                               # first ALDAP alone: it creates its CA
-docker compose cp aldap:/var/lib/aldap/ca/ca.crt trust/aldap-ca.crt   # before Virola starts (bind mount)
-docker compose up -d                                             # Virola image: VIROLA_IMAGE, see compose.yml
+docker compose cp aldap:/var/lib/aldap/ca/ca.crt trust/aldap-ca.crt   # before the application starts (bind mount)
+docker compose up -d
 ```
 
-In Virola: LDAP server `aldap`, port 636, LDAPS, base `ou=users,ou=virola,dc=aldap`, authentication attribute `userPrincipalName`, service account `cn=virola,ou=services,dc=aldap` with the password from `secrets/virola_bind`; then the checklist in `docs/virola.md`.
+In the application: LDAP server `aldap`, port 636, LDAPS, base `ou=users,ou=app,dc=aldap`, authentication attribute `userPrincipalName`, service account `cn=app,ou=services,dc=aldap` with the password from `secrets/app_bind`; then the checklist in `docs/app-stack.md`.
 
 ## Releases
 
@@ -102,7 +103,7 @@ Tags `v*` publish linux/amd64, linux/arm64 and windows/amd64 binaries of `aldap`
 - `SPEC.md` — technical specification (normative); `TASKS.md` — implementation stages; `TESTING.md` — test strategy; `CLAUDE.md` — rules for the implementing agent
 - `docs/config.md` — every configuration key; `aldap.toml.example` — a full example
 - `docs/api.md` (+ `openapi.yaml`), `docs/events.md` (+ `events.schema.json`), `docs/aldapctl.md`
-- `docs/security.md`, `docs/virola.md`, `docs/podman.md`, `docs/service.md`, `docs/windows.md`, `docs/proxy-protocol.md`
+- `docs/security.md`, `docs/app-stack.md`, `docs/podman.md`, `docs/service.md`, `docs/windows.md`, `docs/proxy-protocol.md`
 - `docs/samba.md` — Samba AD test bench; `docs/release.md` — releases; `docs/limitations.md` — known limitations; `docs/DECISIONS.md` — decisions log
 - `THIRD_PARTY_LICENSES.md`
 

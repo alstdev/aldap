@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"aldap/internal/config"
 	"aldap/internal/events"
@@ -272,6 +273,82 @@ func (v *virola) send(ctx context.Context, m message) error {
 func (v *virola) close() {
 	v.client.CloseIdleConnections()
 	v.token.Wipe()
+}
+
+// maxNtfyBytes bounds the message of an ntfy channel: the server takes up
+// to 4096 bytes and turns a longer message into an attachment.
+const maxNtfyBytes = 4000
+
+// maxNtfyTitleBytes bounds the title (the server refuses more than 1 KB).
+const maxNtfyTitleBytes = 250
+
+// ntfy publishes to an ntfy server as JSON: POST {server}/ with
+// {"topic","title","message","priority"} (docs.ntfy.sh «Publish as JSON»),
+// Authorization: Bearer when a token is set.
+type ntfy struct {
+	client   *http.Client
+	url      string
+	topic    string
+	priority int
+	token    secret.Value
+	ua       string
+}
+
+func newNtfy(c config.Channel, tok secret.Value, o Options) (*ntfy, error) {
+	cl, err := httpClient(c.Timeout.D(), "", false, o.RootCAs)
+	if err != nil {
+		return nil, err
+	}
+	return &ntfy{client: cl, url: strings.TrimRight(c.Server, "/") + "/", topic: c.Topic, priority: c.Priority, token: tok, ua: o.UserAgent}, nil
+}
+
+func (n *ntfy) send(ctx context.Context, m message) error {
+	payload := map[string]any{"topic": n.topic, "message": m.text}
+	if m.subject != "" {
+		payload["title"] = m.subject
+	}
+	if n.priority != 0 {
+		payload["priority"] = n.priority
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("ntfy: %w", err)
+	}
+	hdr := http.Header{"Content-Type": {"application/json"}}
+	if n.ua != "" {
+		hdr.Set("User-Agent", n.ua)
+	}
+	if tok := n.token.Reveal(); tok != "" {
+		hdr.Set("Authorization", "Bearer "+tok)
+	}
+	const what = "ntfy publish"
+	status, raw, rh, err := post(ctx, n.client, http.MethodPost, n.url, what, hdr, body)
+	if err != nil {
+		return err
+	}
+	if status/100 == 2 {
+		return nil
+	}
+	return statusError(what, status, shortText(raw), retryAfter(rh))
+}
+
+func (n *ntfy) close() {
+	n.client.CloseIdleConnections()
+	n.token.Wipe()
+}
+
+// truncateBytes cuts s to at most n bytes on a rune boundary, marking the
+// cut with an ellipsis.
+func truncateBytes(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	const mark = "…"
+	cut := n - len(mark)
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + mark
 }
 
 // webhook sends the rendered body with optional HMAC signature

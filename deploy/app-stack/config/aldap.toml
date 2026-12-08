@@ -1,4 +1,4 @@
-# Virola and ALDAP in one stack (README.md, docs/virola.md): Virola reaches
+# An application and ALDAP in one stack (README.md, docs/app-stack.md): it reaches
 # ldaps://aldap:636 on the internal network; the LDAP port is not published.
 # Edit the lines marked EDIT for your directory (bench/aldap.toml: the same
 # file for the Samba test bench, compose.bench.yml).
@@ -10,7 +10,7 @@ log_format = "json"
 mode      = "builtin-ca"
 ca_dir    = "/var/lib/aldap/ca"
 auto_init = true
-san       = ["aldap"]                                    # the service name Virola connects to
+san       = ["aldap"]                                    # the service name the application connects to
 
 [upstream.ad]
 servers            = ["ldaps://dc1.corp.example:636"]     # EDIT
@@ -19,37 +19,37 @@ bind_dn            = "CN=svc-aldap,CN=Users,DC=corp,DC=example"   # EDIT: read-o
 bind_password_file = "/run/secrets/ad_pass"
 base_dn            = "DC=corp,DC=example"                 # EDIT
 
-[profile.virola]
+[profile.app]
 listen       = [":636"]
 transport    = "ldaps"
 upstream     = "ad"
-virtual_base = "ou=virola,dc=aldap"
+virtual_base = "ou=app,dc=aldap"
 bases        = ["CN=Users,DC=corp,DC=example"]            # EDIT: where the users are
 filter       = "(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))"
 rdn_attr     = "sAMAccountName"
 # Only part of a container, e.g. CN=Users for Helpdesk members: drop that
 # container from bases, add it as a source with a filter and set
-# user_bind.require_membership = true (docs/virola.md).
-# [[profile.virola.sources]]
+# user_bind.require_membership = true (docs/app-stack.md).
+# [[profile.app.sources]]
 # base   = "CN=Users,DC=corp,DC=example"
 # filter = "(memberOf:1.2.840.113556.1.4.1941:=CN=Helpdesk,CN=Users,DC=corp,DC=example)"
 
-[profile.virola.client_bind]
-dn            = "cn=virola,ou=services,dc=aldap"
-password_file = "/run/secrets/virola_bind"
+[profile.app.client_bind]
+dn            = "cn=app,ou=services,dc=aldap"
+password_file = "/run/secrets/app_bind"
 
-[profile.virola.attrs]
+[profile.app.attrs]
 allow = ["userPrincipalName", "sAMAccountName", "displayName", "mail", "memberOf", "objectClass", "objectGUID"]
 
-[profile.virola.attrs.map]
+[profile.app.attrs.map]
 uid = "sAMAccountName"
 cn  = "displayName"
 
-[profile.virola.groups.virola-users]
+[profile.app.groups.app-users]
 description = "Everyone the profile exports"
 objectclass = "groupOfNames"
 
-# Every bind comes from Virola's one address: per-IP limits are lifted for it,
-# account locks, the negative cache and the detectors still apply (docs/virola.md).
-[profile.virola.ratelimit]
-allow_cidrs = ["10.89.10.20/32"]                          # Virola only, never the subnet
+# Every bind comes from the application's one address: per-IP limits are lifted for it,
+# account locks, the negative cache and the detectors still apply (docs/app-stack.md).
+[profile.app.ratelimit]
+allow_cidrs = ["10.89.10.20/32"]                          # the application only, never the subnet

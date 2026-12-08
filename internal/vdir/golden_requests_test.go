@@ -79,7 +79,7 @@ func newRecFixture(t *testing.T, kind string, mut func(p *config.Profile), entri
 	if mut != nil {
 		mut(p)
 	}
-	rules, err := profile.Compile("virola", p, ucfg, profile.Options{ClientPassword: clientPW, Argon2: fastArgon})
+	rules, err := profile.Compile("app", p, ucfg, profile.Options{ClientPassword: clientPW, Argon2: fastArgon})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,8 +97,8 @@ func goldenScenarios(t *testing.T) []string {
 	t.Helper()
 	groups := func(p *config.Profile) {
 		p.Groups = map[string]config.Group{
-			"virola-users": {Description: "All", ObjectClass: "groupOfNames"},
-			"staff":        {ObjectClass: "groupOfNames", Members: config.GroupMembers{ADGroups: []string{staffGroup}}},
+			"app-users": {Description: "All", ObjectClass: "groupOfNames"},
+			"staff":     {ObjectClass: "groupOfNames", Members: config.GroupMembers{ADGroups: []string{staffGroup}}},
 			"named": {ObjectClass: "groupOfNames", Members: config.GroupMembers{Include: []string{"alice.adams@test.aldap", "bob.brown",
 				"CN=Carol Clark,OU=Office,DC=test,DC=aldap"}}},
 			"branch": {ObjectClass: "groupOfNames", Members: config.GroupMembers{Bases: []string{"OU=Branch,DC=test,DC=aldap"}, Filter: "(sn=*)"}},

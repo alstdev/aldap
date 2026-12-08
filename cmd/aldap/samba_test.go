@@ -41,10 +41,10 @@ import (
 // integration-samba` starts it and sets these variables; without
 // ALDAP_TEST_SAMBA_URL every test is skipped.
 const (
-	sbVBase    = "ou=virola,dc=aldap"
+	sbVBase    = "ou=app,dc=aldap"
 	sbUsers    = "ou=users," + sbVBase
 	sbGroups   = "ou=groups," + sbVBase
-	sbClientDN = "cn=virola,ou=services,dc=aldap"
+	sbClientDN = "cn=app,ou=services,dc=aldap"
 	sbAdminTok = "S3CR3T-samba-admin-0123456789abcdef0123"
 	sbHMAC     = "S3CR3T-samba-hmac-5d1e"
 	sbHoney    = "h.petrenko@test.aldap"
@@ -95,7 +95,7 @@ func sambaFromEnv(t *testing.T) *sambaBench {
 type sambaRun struct {
 	sb      *sambaBench
 	path    string
-	ldaps   string // profile virola
+	ldaps   string // profile app
 	proxied string // profile proxied (PROXY protocol from 127.0.0.2)
 	sourced string // profile sourced (sources with a filter)
 	api     string
@@ -182,39 +182,39 @@ hmac_secret_env = "ALDAP_TEST_SAMBA_HMAC"
 [events.webhook.retry]
 backoff = "100ms"
 
-[profile.virola]
+[profile.app]
 listen = ["127.0.0.1:%[8]d"]
 transport = "ldaps"
 upstream = "ad"
-virtual_base = "ou=virola,dc=aldap"
+virtual_base = "ou=app,dc=aldap"
 bases = ["OU=Office,DC=test,DC=aldap", "OU=Branch,DC=test,DC=aldap"]
 filter = "(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))"
 rdn_attr = "sAMAccountName"
 nested_groups = true
 honeytokens = [%[10]q]
-[profile.virola.client_bind]
+[profile.app.client_bind]
 dn = %[11]q
 password_env = "ALDAP_TEST_CLIENT_PW"
-[profile.virola.user_bind]
+[profile.app.user_bind]
 require_membership = true
 # No effect (audit F2); a UPN suffix other than the realm, so that a bind
 # made through it would reach the holder of that UPN (TestSamba_UPNConfusion).
 default_domain = "corp.example"
-[profile.virola.attrs]
+[profile.app.attrs]
 allow = ["userPrincipalName", "sAMAccountName", "displayName", "mail", "department", "memberOf", "objectClass", "objectGUID"]
-[profile.virola.attrs.map]
+[profile.app.attrs.map]
 uid = "sAMAccountName"
 cn = "displayName"
-[profile.virola.attrs.computed]
+[profile.app.attrs.computed]
 mail = "{{ or .mail (printf \"%%s@test.aldap\" .sAMAccountName) }}"
-[profile.virola.groups.virola-users]
-description = "All Virola users"
+[profile.app.groups.app-users]
+description = "All app users"
 objectclass = "groupOfNames"
-[profile.virola.groups.virola-users.members]
+[profile.app.groups.app-users.members]
 ad_groups = [%[12]q]
-[profile.virola.cache]
+[profile.app.cache]
 mode = "none"
-[profile.virola.limits]
+[profile.app.limits]
 max_conns_per_ip = 64
 
 [profile.proxied]
@@ -342,7 +342,7 @@ func (r *sambaRun) dial(t *testing.T, addr, local string) *ldap.Conn {
 	return c
 }
 
-// client is a connection to profile virola bound as Virola's service account.
+// client is a connection to profile app bound as the application's service account.
 func (r *sambaRun) client(t *testing.T) *ldap.Conn {
 	t.Helper()
 	c := r.dial(t, r.ldaps, "")
@@ -453,10 +453,10 @@ var sbExported = []string{
 	"kim.king", "leo.lee", "mia.moore", "ned.nash", "pete.price", "quinn.quill", "rosa.reed",
 }
 
-// TestSamba_VirolaDirectory is the docs/virola.md scenario against Samba AD
+// TestSamba_AppDirectory is the docs/app-stack.md scenario against Samba AD
 // (SPEC §13.2): two bases merged, computers and disabled accounts excluded,
 // the virtual group from nested AD groups with member/memberOf, paging.
-func TestSamba_VirolaDirectory(t *testing.T) {
+func TestSamba_AppDirectory(t *testing.T) {
 	sb := sambaFromEnv(t)
 	r := startSamba(t, sb)
 	c := r.client(t)
@@ -466,7 +466,7 @@ func TestSamba_VirolaDirectory(t *testing.T) {
 	for _, e := range all.Entries {
 		dns[strings.ToLower(e.DN)] = true
 	}
-	for _, dn := range []string{sbVBase, sbUsers, sbGroups, "cn=virola-users," + sbGroups} {
+	for _, dn := range []string{sbVBase, sbUsers, sbGroups, "cn=app-users," + sbGroups} {
 		if !dns[dn] {
 			t.Errorf("%s missing from the virtual base", dn)
 		}
@@ -502,11 +502,11 @@ func TestSamba_VirolaDirectory(t *testing.T) {
 		t.Errorf("computed mail: %+v", m)
 	}
 
-	// virola-users = members of Staff, nested Managers and Directors, within
+	// app-users = members of Staff, nested Managers and Directors, within
 	// the profile (not heidi.hill, not outside.user), plus the honeytoken
 	// (honeytoken_in_groups defaults to true).
 	wantMembers := []string{"alice.adams", "bob.brown", "carol.clark", "dave.davis", "eve.evans", "h.petrenko", "kim.king", "leo.lee", "mia.moore"}
-	g := sambaSearch(t, c, "cn=virola-users,"+sbGroups, "(objectClass=*)", "member")
+	g := sambaSearch(t, c, "cn=app-users,"+sbGroups, "(objectClass=*)", "member")
 	if len(g.Entries) != 1 {
 		t.Fatalf("group: %d entries", len(g.Entries))
 	}
@@ -518,11 +518,11 @@ func TestSamba_VirolaDirectory(t *testing.T) {
 	if !slices.Equal(members, wantMembers) {
 		t.Errorf("member = %v\nwant %v", members, wantMembers)
 	}
-	if got := uids(sambaSearch(t, c, sbUsers, "(memberOf=cn=virola-users,"+sbGroups+")", "uid")); !slices.Equal(got, wantMembers) {
-		t.Errorf("(memberOf=virola-users) = %v", got)
+	if got := uids(sambaSearch(t, c, sbUsers, "(memberOf=cn=app-users,"+sbGroups+")", "uid")); !slices.Equal(got, wantMembers) {
+		t.Errorf("(memberOf=app-users) = %v", got)
 	}
 	// eve.evans is in Directors ⊂ Managers ⊂ Staff.
-	if e := sambaSearch(t, c, sbUsers, "(uid=eve.evans)", "memberOf").Entries; len(e) != 1 || e[0].GetAttributeValue("memberOf") != "cn=virola-users,"+sbGroups {
+	if e := sambaSearch(t, c, sbUsers, "(uid=eve.evans)", "memberOf").Entries; len(e) != 1 || e[0].GetAttributeValue("memberOf") != "cn=app-users,"+sbGroups {
 		t.Errorf("eve memberOf: %+v", e)
 	}
 

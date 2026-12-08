@@ -1,12 +1,12 @@
-# Virola and ALDAP in one stack (README.md, docs/virola.md).
-#  - Virola connects to ldaps://aldap:636 on the network "stack"; that port is
-#    not published on the host.
-#  - Virola has a fixed address, the profile's ratelimit.allow_cidrs.
-#  - The ALDAP certificate carries "aldap" (tls.san); Virola trusts the ALDAP CA
-#    (./trust/aldap-ca.crt, copied out after the first start of aldap).
+# An application and ALDAP in one stack (README.md, docs/app-stack.md).
+#  - The application connects to ldaps://aldap:636 on the network "stack"; that
+#    port is not published on the host.
+#  - The application has a fixed address, the profile's ratelimit.allow_cidrs.
+#  - The ALDAP certificate carries "aldap" (tls.san); the application trusts the
+#    ALDAP CA (./trust/aldap-ca.crt, copied out after the first start of aldap).
 # Secrets: files in ./secrets owned by uid 65532 (Compose ignores uid/mode
 # outside Swarm).
-name: aldap-virola
+name: aldap-app
 services:
   aldap:
     # Built locally by build.sh; never pulled, so a same-named image from a
@@ -32,7 +32,7 @@ services:
     # namespace only (rootless podman keeps 1024 otherwise, docs/podman.md).
     sysctls:
       net.ipv4.ip_unprivileged_port_start: 0
-    # no "ports:": the virola profile is reachable inside the stack only
+    # no "ports:": the app profile is reachable inside the stack only
     networks:
       stack:
         ipv4_address: 10.89.10.10
@@ -41,7 +41,7 @@ services:
       - aldap-state:/var/lib/aldap
     environment:
       ALDAP_CONFIG: /etc/aldap/aldap.toml
-    secrets: [ad_pass, virola_bind]
+    secrets: [ad_pass, app_bind]
     healthcheck:
       test: ["CMD", "/usr/local/bin/aldap", "check", "--quick"]
       interval: 30s
@@ -49,11 +49,11 @@ services:
       retries: 3
       start_period: 10s
 
-  virola:
-    # The Virola server image, loaded as Virola's Docker guide describes
-    # (https://virola.io/how-to/setup/server/docker/linux). Its LDAP settings
-    # are made in Virola itself: docs/virola.md, "Virola client checklist".
-    image: ${VIROLA_IMAGE:-providesupport/virola-server:latest}
+  app:
+    # The image of the application that reads its users over LDAP (required).
+    # Its LDAP settings are made in the application itself: docs/app-stack.md,
+    # "Client checklist".
+    image: ${APP_IMAGE:?set APP_IMAGE to the image of the application}
     restart: always
     depends_on:
       aldap: { condition: service_healthy }
@@ -65,12 +65,13 @@ services:
     networks:
       stack:
         ipv4_address: 10.89.10.20       # = ratelimit.allow_cidrs in config/aldap.toml
+    # The application's own ports (1024 or higher on the host).
     ports:
-      - "8888:7777/tcp"
-      - "8888:7777/udp"
+      - "${APP_PORT:-8443}:${APP_CONTAINER_PORT:-8443}/tcp"
     volumes:
-      # The ALDAP CA for Virola's LDAPS trust; whether Virola reads the OS
-      # store or its own setting is not verified (docs/virola.md).
+      # The ALDAP CA for the application's LDAPS trust, in the operating system
+      # store of a Debian-based image; an application with its own CA setting
+      # takes the same file there (docs/app-stack.md).
       - ./trust/aldap-ca.crt:/usr/local/share/ca-certificates/aldap-ca.crt:ro
 
 networks:
@@ -84,4 +85,4 @@ volumes:
 
 secrets:
   ad_pass:     { file: ./secrets/ad_pass }
-  virola_bind: { file: ./secrets/virola_bind }
+  app_bind:    { file: ./secrets/app_bind }

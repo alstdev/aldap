@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	dirVB    = "ou=virola,dc=aldap"
+	dirVB    = "ou=app,dc=aldap"
 	dirUsers = "ou=users," + dirVB
 )
 
@@ -61,7 +61,7 @@ func mockProfile(filter string) *config.Profile {
 
 func mockDir(t *testing.T, filter string, src vdir.Searcher, o vdir.Options) *vdir.Directory {
 	t.Helper()
-	rules, err := profile.Compile("virola", mockProfile(filter), nil, profile.Options{})
+	rules, err := profile.Compile("app", mockProfile(filter), nil, profile.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,8 +99,8 @@ func (c *collect) Entry(e listener.Entry) error { c.es = append(c.es, e); return
 
 func clientSearch(t *testing.T, d *vdir.Directory, filter string, attrs ...string) (listener.Result, []listener.Entry, time.Duration) {
 	t.Helper()
-	c := listener.NewConn("c-9", "virola", &net.TCPAddr{IP: net.IPv4(10, 0, 0, 9), Port: 5000})
-	c.SetBound(listener.Bound{Kind: listener.BindClient, Name: "cn=virola,ou=services,dc=aldap"})
+	c := listener.NewConn("c-9", "app", &net.TCPAddr{IP: net.IPv4(10, 0, 0, 9), Port: 5000})
+	c.SetBound(listener.Bound{Kind: listener.BindClient, Name: "cn=app,ou=services,dc=aldap"})
 	w := &collect{}
 	start := time.Now()
 	res := d.Search(context.Background(), c, &listener.SearchRequest{Base: dirUsers, Scope: listener.ScopeSub, Filter: filter, Attrs: attrs}, w)
@@ -127,7 +127,7 @@ func TestShadow_DirectoryAnswerUnchanged(t *testing.T) {
 	ev := &sink{}
 	shadow := NewShadow(mockDir(t, "(department=IT)", g, vdir.Options{Events: events.Discard}), ShadowOptions{Events: ev, MaxParallel: 2, Timeout: time.Minute})
 	recPath := filepath.Join(t.TempDir(), "rec.jsonl")
-	rec := NewRecorder(RecorderOptions{Profile: "virola", Path: recPath, Logger: slog.New(slog.DiscardHandler)})
+	rec := NewRecorder(RecorderOptions{Profile: "app", Path: recPath, Logger: slog.New(slog.DiscardHandler)})
 	if err := rec.Start(); err != nil {
 		t.Fatal(err)
 	}

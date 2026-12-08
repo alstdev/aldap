@@ -241,11 +241,11 @@ func TestStage7_ScopesAndAudit(t *testing.T) {
 	if code != http.StatusOK || !strings.Contains(string(b), `token = "***"`) || strings.Contains(string(b), "S3CR3T") {
 		t.Errorf("config get: %d\n%s", code, b)
 	}
-	code, b = s.do(t, http.MethodPost, "/v1/profiles/virola/test", tAdminToken, `{"base":"ou=users,ou=virola,dc=aldap","filter":"(sAMAccountName=alice.adams)","attrs":["mail"]}`)
-	if code != http.StatusOK || !strings.Contains(string(b), "cn=alice.adams,ou=users,ou=virola,dc=aldap") {
+	code, b = s.do(t, http.MethodPost, "/v1/profiles/app/test", tAdminToken, `{"base":"ou=users,ou=app,dc=aldap","filter":"(sAMAccountName=alice.adams)","attrs":["mail"]}`)
+	if code != http.StatusOK || !strings.Contains(string(b), "cn=alice.adams,ou=users,ou=app,dc=aldap") {
 		t.Errorf("profile test: %d %s", code, b)
 	}
-	if code, _ := s.do(t, http.MethodPost, "/v1/profiles/virola/sync", tAdminToken, ""); code != http.StatusConflict {
+	if code, _ := s.do(t, http.MethodPost, "/v1/profiles/app/sync", tAdminToken, ""); code != http.StatusConflict {
 		t.Errorf("sync of a non-replica: %d", code)
 	}
 	if code, _ := s.do(t, http.MethodPost, "/v1/baseline/plain/learn", tAdminToken, `{"duration":"1s"}`); code != http.StatusAccepted {

@@ -217,7 +217,7 @@ func filter(t *testing.T, s string) *ldapfilter.Filter {
 
 func TestEngine_Recon(t *testing.T) {
 	e, ev, cl, _ := newTest(t, nil)
-	obs := SearchObs{Profile: "p", IP: "10.0.2.1", ConnID: "c-2", Account: "cn=app", Base: "ou=virola,dc=aldap", BaseKind: "virtual", Scope: "sub",
+	obs := SearchObs{Profile: "p", IP: "10.0.2.1", ConnID: "c-2", Account: "cn=app", Base: "ou=app,dc=aldap", BaseKind: "virtual", Scope: "sub",
 		FilterNorm: "(objectClass=*)", Filter: filter(t, "(objectClass=*)"), Attrs: []string{"nTSecurityDescriptor", "cn"}}
 	e.Search(obs)
 	sigs := map[string]bool{}

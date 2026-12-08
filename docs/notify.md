@@ -1,7 +1,18 @@
 # Notifications (`internal/notify`)
 
-`[notify]` turns events of the bus into messages for people: Telegram, Virola, email and a custom webhook
-(SPEC §3.4). Machine consumers (SIEM) use `[events]` sinks instead.
+`[notify]` turns events of the bus into messages for people (SPEC §12). Machine consumers (SIEM) use
+`[events]` sinks instead.
+
+Channel types:
+
+- `webhook`: an HTTP request to any URL with a body from a template;
+- webhook templates, ready-made requests for one service each: `telegram` (Telegram Bot API), `virola`
+  (Virola Web API) and `ntfy` (ntfy publishing API); they need only the address, the destination and a
+  token;
+- `email`: SMTP.
+
+Configurations written for earlier releases keep working without changes
+(`TestValidate_ChannelsUnchanged`, `TestStage8_NotifyAttack`).
 
 ## Flow
 
@@ -59,7 +70,7 @@ A message with the same (channel, event type, key) as one delivered less than `c
 
 Built-in templates (`internal/notify/templates/*.tmpl`, Go `text/template`) exist for `attack_start`,
 `attack_summary`, `attack_end`, `lock`, `unlock`, `honeytoken`, `lockdown`, `upstream_down`, `upstream_up`,
-`cert_expiring`, `digest`, `subject` (email) and `default` (every other event).
+`cert_expiring`, `digest`, `subject` (email subject, ntfy title) and `default` (every other event).
 
 `template_dir` overrides them per file name (`<event>.tmpl`, `digest.tmpl`, `default.tmpl`,
 `subject.tmpl`). A template receives the event record (SPEC §6: `.Event`, `.Level`, `.TS`, `.Profile`,
@@ -73,6 +84,8 @@ escape), `html v`, `upper`, `lower`, `default "-" v`.
   3000 characters before escaping; text of a `template_dir` file is sent as rendered (escape with `md` /
   `html` yourself), cut to 4000 characters.
 - **Virola:** plain text, cut to 4000 characters.
+- **ntfy:** plain text, cut to 4000 bytes (ntfy turns a longer message into an attachment); the title is
+  `subject.tmpl` (the email subject), cut to 250 bytes. Cuts fall on character boundaries.
 - **Email:** `subject_template` (default `[ALDAP] <level> <event> on <host>`, folded to one line, RFC 2047),
   body as UTF-8 quoted-printable.
 - **Webhook:** `body_template` must render valid JSON (otherwise the message fails); without it the body is
@@ -84,13 +97,14 @@ escape), `html v`, `upper`, `lower`, `default "-" v`.
 |---|---|
 | telegram | `POST {api_base}/bot<token>/sendMessage` `{"chat_id","text","parse_mode"}`; `retry_after` of a 429 is honoured |
 | virola | `POST {base_url}/api/v1/rooms/{room_id}/messages` or `/api/v1/users/{user_id}/messages` (`path_template` overrides the path, e.g. `/api/v1/rooms/{room_id}/text-messages`; the id placeholder is required), `Authorization: Bearer <token>`, `{"content": "…"}`; `tls_ca_file`, `tls_insecure_skip_verify` (warned) |
+| ntfy | `POST {server}/` `{"topic","message","title","priority"}` (JSON publishing; `priority` only when 1–5 is set); `Authorization: Bearer <token>` when `token`, `token_file` or `token_env` is set (access tokens `tk_…` of the ntfy server); `topic` is 1–64 letters, digits, `-` or `_`; `server` without credentials, query or fragment; the system CA store verifies the server |
 | email | `tls = "tls"` (implicit TLS), `"starttls"` (STARTTLS mandatory, refused when not offered), `"none"` (warned; AUTH PLAIN is then refused unless the server is loopback) |
 | webhook | `method` (`POST`/`PUT`/`PATCH`), `headers` (values render `***`), `headers_file` (TOML table of headers for credentials, merged with `headers`), `X-ALDAP-Signature: sha256=<hmac>` with `hmac_secret` (as `[[events.webhook]]`) |
 
 - `timeout` and `retry` apply to every channel (`timeout` per SMTP command for email). `retry.max` counts the
   attempts after the first; the backoff doubles from `retry.backoff` up to `retry.max_backoff`; a delay
   requested by the server wins but is capped by `max_backoff`.
-- Transient: network errors, HTTP 429/5xx, SMTP 4xx. Permanent (no retry): other HTTP 4xx, SMTP 5xx,
+- Transient: network errors, HTTP 429/5xx (a `Retry-After` is honoured), SMTP 4xx. Permanent (no retry): other HTTP 4xx, SMTP 5xx,
   Telegram `ok=false`.
 - HTTP channels do not follow redirects and use TLS ≥ 1.2.
 

@@ -1204,7 +1204,7 @@ func (v Validator) validateNotify(path string, n *Notify, rep *Report) {
 		}
 		positive(rep, p+".timeout", c.Timeout)
 		validateRetry(rep, p+".retry", c.Retry)
-		if !oneOf(rep, p+".type", c.Type, "telegram", "virola", "email", "webhook") {
+		if !oneOf(rep, p+".type", c.Type, "telegram", "virola", "ntfy", "email", "webhook") {
 			continue
 		}
 		checkForeignChannelKeys(rep, p, c)
@@ -1218,6 +1218,8 @@ func (v Validator) validateNotify(path string, n *Notify, rep *Report) {
 			oneOf(rep, p+".parse_mode", c.ParseMode, "MarkdownV2", "HTML", "none")
 		case "virola":
 			v.validateVirolaChannel(p, c, rep)
+		case "ntfy":
+			v.validateNtfyChannel(p, c, rep)
 		case "email":
 			v.validateEmailChannel(p, c, rep)
 		case "webhook":
@@ -1236,6 +1238,41 @@ func (v Validator) validateVirolaChannel(p string, c *Channel, rep *Report) {
 	}
 	if c.TLSInsecureSkipVerify {
 		rep.warnf(p+".tls_insecure_skip_verify", "certificate verification is disabled")
+	}
+}
+
+// ntfyTopic is the topic name the ntfy server accepts (its topicRegex).
+var ntfyTopic = regexp.MustCompile(`^[-_A-Za-z0-9]{1,64}$`)
+
+// validateNtfyChannel checks a channel that publishes to an ntfy server
+// (JSON to the server root, docs.ntfy.sh «Publish as JSON»).
+func (v Validator) validateNtfyChannel(p string, c *Channel, rep *Report) {
+	checkNtfyServer(rep, p+".server", c.Server)
+	if !ntfyTopic.MatchString(c.Topic) {
+		rep.errorf(p+".topic", "%q: 1 to 64 letters, digits, - or _ are required for type = ntfy", c.Topic)
+	}
+	if c.Priority < 0 || c.Priority > 5 {
+		rep.errorf(p+".priority", "%d: must be 1 (min) to 5 (max), or 0 for the server default", c.Priority)
+	}
+	if c.TokenSource().IsSet() {
+		v.checkSecret(rep, p+".token", c.TokenSource(), false)
+	}
+}
+
+// checkNtfyServer accepts an http(s) URL without query, fragment or
+// credentials: the message is posted to its root, and a token belongs in
+// token_file, not in the URL.
+func checkNtfyServer(rep *Report, path, raw string) {
+	checkHTTPURL(rep, path, raw)
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return
+	}
+	switch {
+	case u.User != nil:
+		rep.errorf(path, "credentials in the URL are not allowed: use token_file")
+	case u.RawQuery != "" || u.Fragment != "" || strings.HasSuffix(raw, "?") || strings.HasSuffix(raw, "#"):
+		rep.errorf(path, "query and fragment are not allowed")
 	}
 }
 
@@ -1579,12 +1616,15 @@ func checkForeignChannelKeys(rep *Report, p string, c *Channel) {
 	set("parse_mode", c.ParseMode != def.ParseMode, "telegram")
 	set("api_base", c.APIBase != def.APIBase, "telegram")
 	set("base_url", c.BaseURL != "", "virola")
-	set("token", c.Token.IsSet() || c.TokenFile != "" || c.TokenEnv != "", "virola")
+	set("token", c.Token.IsSet() || c.TokenFile != "" || c.TokenEnv != "", "virola", "ntfy")
 	set("room_id", c.RoomID != 0, "virola")
 	set("user_id", c.UserID != 0, "virola")
 	set("path_template", c.PathTemplate != "", "virola")
 	set("tls_ca_file", c.TLSCAFile != "", "virola")
 	set("tls_insecure_skip_verify", c.TLSInsecureSkipVerify, "virola")
+	set("server", c.Server != "", "ntfy")
+	set("topic", c.Topic != "", "ntfy")
+	set("priority", c.Priority != 0, "ntfy")
 	set("smtp_host", c.SMTPHost != "", "email")
 	set("smtp_port", c.SMTPPort != def.SMTPPort, "email")
 	set("tls", c.TLSMode != def.TLSMode, "email")
