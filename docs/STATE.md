@@ -2,6 +2,15 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 23d — вкладка `Users` у TUI, версія 0.10.0 (2026-12-09). Stage 23 завершено
+- Зроблено: вкладка `Users` (восьма, клавіша `8`) — список як у `user list`; `enter` показує обліковий запис (`user show`), `b` блокує (причина обов'язкова, необов'язкова тривалість), `u` розблоковує, `l` створює посилання, `t` відключає 2FA; кожна зміна питає `[y/n]`.
+- Код посилання показується один раз на окремому екрані й ніде не лишається після його закриття.
+- Код: `cmd/aldapctl/tui.go` (`usersKey`, `overlay`, `parseBlockInput`), `tui_view.go` (`userRows`, `overlayView`, довідка без порожніх рядків), `tui_keys.go`; `userRows` у `users.go` спільний для `user show` і TUI.
+- Тести: `TestTUI_Users`, `TestTUI_UsersNotAvailable`, `TestTUI_UsersMatchCLI` (дії вкладки = команди `aldapctl user`), `TestParseBlockInput`; `TestTUI_Fits80x24` і `TestTUI_HelpListsEveryKey` охоплюють нову вкладку.
+- Stage 23 закрито: 23a–23d злито, сценарії 83–90 виконано (`TESTING.md`).
+- OPEN: стан доступу для `kind = "generic"` (без змін).
+- Далі: Stage 24 — вебконтейнер і панель адміністратора (`cmd/aldap-web`, `internal/web`).
+
 ## Stage 23c — виклики сторінки користувача, версія 0.9.0 (2026-12-09)
 - Зроблено: `/v1/web/portal/` — `info`, `login`, `login/code`, `session`, `logout`, `link/check`, `link/password`, `account`, `password/set`, `password/change`, `totp/start`, `totp/confirm` (лише режим `vault`, облікові записи профілів `auth = "local"`, токен ролі `portal`); сесії з кроком (`totp`, `set_password`; `403 wrong_step`), нова сесія після коду; `[web.portal]` `session_idle`, `session_max`.
 - Вхід: власний пароль і код 2FA другим кроком; у перехідний період обліковий запис без власного пароля входить паролем каталогу (один bind поруч з одним обчисленням хешу) і може лише задати власний пароль (подія `self_enrolled`).

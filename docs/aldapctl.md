@@ -149,13 +149,13 @@ large file loads the directory. Rotated files (`app.jsonl.1` …) are replayed o
 ## TUI
 
 `aldapctl` without a command (on a terminal) opens the TUI: tabs
-`Status | Upstreams | Profiles | Locks | Events | Indicators | Config`, a tab bar on the first line, a
+`Status | Upstreams | Profiles | Locks | Events | Indicators | Config | Users`, a tab bar on the first line, a
 status line on the last. `?` lists every key.
 
 | Keys | Action |
 |---|---|
 | `q`, `Ctrl+C` | quit |
-| `tab`/`→`, `shift+tab`/`←`, `1`–`7` | switch tabs |
+| `tab`/`→`, `shift+tab`/`←`, `1`–`8` | switch tabs |
 | `↑`/`k`, `↓`/`j`, `pgup`, `pgdn`, `g`/`home`, `G`/`end` | move the selection / scroll |
 | `r` | refresh now (the visible tab also refreshes every 3 s) |
 | `R` | reload the configuration * |
@@ -165,6 +165,7 @@ status line on the last. `?` lists every key.
 | Events `space`/`p`, `f`, `/`, `c` | pause/resume (new events are held and counted), filter `type=a,b profile=x ip=y account=z`, search text, clear |
 | Indicators `l` | lock the selected key (duration prompt, default 1h) * |
 | Config `e`, `v`, `a`, `x` | edit a draft in `$VISUAL`/`$EDITOR` (vi; Notepad on Windows), validate it on the daemon (dry run), apply it *, discard it |
+| Users `enter`, `b`, `u`, `l`, `t` | show the selected account, block it here (prompt `[duration] reason`) *, unblock it *, create the link for setting the password *, disconnect its 2FA * |
 
 \* asks `[y/n]` on the status line; `y` runs it, `n`/`esc` cancels, other keys keep the prompt. Input
 prompts take `enter`/`esc`.
@@ -178,6 +179,13 @@ prompts take `enter`/`esc`.
 - **Events:** the tab starts with the last 500 buffered events and follows `/v1/events/stream`; it keeps
   2000 events in memory; a lost stream is shown (`disconnected: …`) and resumed from the last sequence
   number without duplicates.
+- **Users:** the accounts of the directory copies with the columns of `user list` (vault mode); the
+  actions are those of `aldapctl user` on the selected account. `enter` shows the account as
+  `user show` prints it. `b` asks for the reason, which is required; a first word that is a duration
+  (`24h left the company`) ends the block after it. `l` shows the code of the new link on a screen of
+  its own, once: `esc` closes the screen, and the code is kept nowhere after that. An action that has
+  nothing to do (unblocking an account that is not blocked, disconnecting 2FA that is not connected)
+  says so and sends nothing. Without a store the tab says that the accounts are not available.
 - **Config drafts:** `e` writes the running configuration (or the current draft) to a temporary file
   (`0600`), opens the editor and removes the file afterwards. Inline secrets appear as `***`; the daemon
   refuses a draft that still contains the placeholder, so give the secret or use `*_file`/`*_env`.

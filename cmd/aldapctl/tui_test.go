@@ -24,6 +24,64 @@ type fakeTUI struct {
 	lockdown bool
 	putErr   error
 	stream   []events.Record
+	// usersErr makes the list of accounts fail (no store).
+	usersErr error
+}
+
+// The accounts of the fake: kate has an own password and 2FA, leo is
+// blocked and has neither.
+func tuiUsers() []userView {
+	exp := fixedNow.Add(30 * 24 * time.Hour)
+	return []userView{
+		{Account: "kate.king", Key: "000000000000000000000000000000aa", DN: "CN=Kate King,OU=Office,OU=Departments and Branches,DC=corp,DC=example", UPN: "kate.king@corp.example",
+			Profiles: []string{"app", "mail"}, Access: "ok", OwnPassword: true, TOTP: true, Expires: &exp,
+			Link: &userLinkInfo{Purpose: "password", By: "ipc", Created: fixedNow, Expires: fixedNow.Add(30 * time.Minute)}},
+		{Account: "leo.lane", Key: "000000000000000000000000000000bb", DN: "CN=Leo Lane,OU=Office,DC=corp,DC=example", Profiles: []string{"app"}, Access: "disabled", Blocked: true},
+	}
+}
+
+func (f *fakeTUI) Users(context.Context) ([]userView, error) {
+	if f.usersErr != nil {
+		return nil, f.usersErr
+	}
+	return tuiUsers(), nil
+}
+
+func (f *fakeTUI) User(_ context.Context, account string) (userView, error) {
+	f.record("user " + account)
+	for _, u := range tuiUsers() {
+		if u.Key == account {
+			return u, nil
+		}
+	}
+	return userView{}, errors.New("not found")
+}
+
+func (f *fakeTUI) Block(_ context.Context, account, reason string, until *time.Time) (blockView, error) {
+	at := "-"
+	if until != nil {
+		at = until.Format(time.RFC3339)
+	}
+	f.record(fmt.Sprintf("block %s %q %s", account, reason, at))
+	return blockView{Account: "kate.king", Key: account, Reason: reason, Until: until}, nil
+}
+
+func (f *fakeTUI) Unblock(_ context.Context, account string) error {
+	f.record("unblock " + account)
+	return nil
+}
+
+// tuiLinkCode is the code of the link the fake creates.
+const tuiLinkCode = "S3CR3T-LINK-0000-1111"
+
+func (f *fakeTUI) UserLink(_ context.Context, account string) (userLink, error) {
+	f.record("link " + account)
+	return userLink{Account: "kate.king", Code: tuiLinkCode, Purpose: "password", Expires: fixedNow.Add(30 * time.Minute)}, nil
+}
+
+func (f *fakeTUI) UserTOTPReset(_ context.Context, account string) error {
+	f.record("totp-reset " + account)
+	return nil
 }
 
 func (f *fakeTUI) record(s string) {
@@ -251,6 +309,11 @@ func TestTUI_Fits80x24(t *testing.T) {
 	}
 	e.press("?")
 	e.checkFits(80, 24, "help")
+	e.press("esc", "8", "enter")
+	e.checkFits(80, 24, "account")
+	if lines := strings.Split(e.view(), "\n"); len(lines) != 24 || e.m.over == nil {
+		t.Errorf("account screen: %d lines", len(lines))
+	}
 	e.press("esc", "4", "u")
 	e.checkFits(80, 24, "confirm")
 	e.press("n", "l")
@@ -301,7 +364,7 @@ func TestTUI_Navigation(t *testing.T) {
 		want tab
 	}{
 		{"tab", tabUpstreams}, {"right", tabProfiles}, {"shift+tab", tabUpstreams}, {"left", tabStatus},
-		{"left", tabConfig}, {"tab", tabStatus}, {"5", tabEvents}, {"7", tabConfig}, {"9", tabConfig}, {"1", tabStatus},
+		{"left", tabUsers}, {"left", tabConfig}, {"tab", tabUsers}, {"tab", tabStatus}, {"5", tabEvents}, {"7", tabConfig}, {"8", tabUsers}, {"9", tabUsers}, {"1", tabStatus},
 	}
 	for _, s := range steps {
 		e.press(s.key)
@@ -625,5 +688,198 @@ func TestRunTUI_Interactive(t *testing.T) {
 		runTUI: func(_ context.Context, api tuiAPI, _ io.Writer) error { got = api; return nil }}
 	if code := a.run(context.Background(), []string{"--url", f.srv.URL, "--token-file", tokenFile(t)}); code != 0 || got == nil {
 		t.Errorf("tui: %d %s", code, out.String())
+	}
+}
+
+// userCalls returns the recorded calls of the Users tab.
+func (e *tuiEnv) userCalls() []string {
+	var out []string
+	for _, c := range e.api.callList() {
+		for _, p := range []string{"user ", "block ", "unblock ", "link ", "totp-reset "} {
+			if strings.HasPrefix(c, p) {
+				out = append(out, c)
+			}
+		}
+	}
+	return out
+}
+
+// TestTUI_Users: the tab lists the accounts like `user list` and runs the
+// actions of `aldapctl user` on the selected one, each after a y/n.
+func TestTUI_Users(t *testing.T) {
+	e := newTUI(t, 100, 30)
+	e.press("8")
+	v := e.view()
+	for _, want := range []string{"[Users]", "ACCOUNT", "OWN PASSWORD", "LINK UNTIL", "> kate.king", "leo.lane", "disabled", "app,mail", "kate.king@corp.example"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("list lacks %q:\n%s", want, v)
+		}
+	}
+	const kate, leo = "000000000000000000000000000000aa", "000000000000000000000000000000bb"
+
+	// enter: the account as `user show` prints it, in full.
+	e.press("enter")
+	v = e.view()
+	for _, want := range []string{"Account kate.king", "CN=Kate King,OU=Office,OU=Departments and Branches,DC=corp,DC=example", kate, "own password  yes", "2FA           yes", "blocked here  no", "valid until", "created by ipc", "esc closes"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("account screen lacks %q:\n%s", want, v)
+		}
+	}
+	e.press("2", "down") // other keys do nothing while the screen is shown
+	if e.m.over == nil || e.m.tab != tabUsers || e.m.cursor[tabUsers] != 0 {
+		t.Fatal("the account screen was left by an unrelated key")
+	}
+	e.press("esc")
+	if e.m.over != nil {
+		t.Fatal("esc does not close the account screen")
+	}
+
+	// b: reason with an optional duration, then y/n.
+	e.press("b")
+	if e.m.inKind != inputBlock {
+		t.Fatal("no input for the block")
+	}
+	e.press("enter")
+	if e.m.confirm != nil || !strings.Contains(e.view(), "! a reason is required") {
+		t.Fatalf("a block without a reason:\n%s", e.view())
+	}
+	e.press("b")
+	e.typeText("24h left the company")
+	e.press("enter")
+	if e.m.confirm == nil || e.m.confirm.prompt != "Block kate.king in every profile until "+fmtTime(fixedNow.Add(24*time.Hour))+"?" {
+		t.Fatalf("prompt %+v", e.m.confirm)
+	}
+	e.press("n")
+	if len(e.userCalls()) != 1 { // only the user show above
+		t.Fatalf("n sent a call: %v", e.userCalls())
+	}
+	e.press("b")
+	e.typeText("left the company")
+	e.press("enter", "y")
+	if !strings.Contains(e.view(), "blocked kate.king") {
+		t.Errorf("no result line:\n%s", e.view())
+	}
+	// u, t on an account that is not blocked / has no 2FA: nothing to do.
+	e.press("u")
+	if e.m.confirm != nil || !strings.Contains(e.view(), "! kate.king is not blocked here") {
+		t.Errorf("unblock of an account that is not blocked:\n%s", e.view())
+	}
+	e.press("t", "y")
+	if !strings.Contains(e.view(), "2FA of kate.king disconnected") {
+		t.Errorf("no result line:\n%s", e.view())
+	}
+
+	// l: the code is on the screen once and nowhere after it is closed.
+	e.press("l")
+	if e.m.confirm == nil || !strings.Contains(e.m.confirm.prompt, "A link the account already has stops working.") {
+		t.Fatalf("prompt %+v", e.m.confirm)
+	}
+	e.press("y")
+	v = e.view()
+	for _, want := range []string{"Link for setting the password of kate.king", tuiLinkCode, "for one use", "the code is not shown again"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("link screen lacks %q:\n%s", want, v)
+		}
+	}
+	e.checkFits(100, 30, "link")
+	e.press("esc")
+	if strings.Contains(e.view(), tuiLinkCode) || strings.Contains(e.m.msg, tuiLinkCode) || e.m.over != nil {
+		t.Fatalf("the code of the link stays after the screen is closed:\n%s", e.view())
+	}
+
+	// The second account: blocked, without 2FA.
+	e.press("down", "b")
+	if e.m.inKind != inputNone || !strings.Contains(e.view(), "! leo.lane is blocked here already") {
+		t.Errorf("block of a blocked account:\n%s", e.view())
+	}
+	e.press("t")
+	if e.m.confirm != nil || !strings.Contains(e.view(), "! leo.lane has no 2FA connected") {
+		t.Errorf("2FA of an account without it:\n%s", e.view())
+	}
+	e.press("u")
+	if e.m.confirm == nil || e.m.confirm.prompt != "Unblock leo.lane?" {
+		t.Fatalf("prompt %+v", e.m.confirm)
+	}
+	e.press("y")
+
+	want := []string{"user " + kate, `block ` + kate + ` "left the company" -`, "totp-reset " + kate, "link " + kate, "unblock " + leo}
+	if got := e.userCalls(); strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("calls\n%v\nwant\n%v", got, want)
+	}
+}
+
+// TestTUI_UsersNotAvailable: without a store the tab says so.
+func TestTUI_UsersNotAvailable(t *testing.T) {
+	e := newTUI(t, 80, 24)
+	e.api.usersErr = errors.New("aldapctl: not_vault: the daemon runs without own passwords")
+	e.press("8")
+	if v := e.view(); !strings.Contains(v, "accounts are not available: aldapctl: not_vault") || strings.Contains(v, "loading") {
+		t.Fatalf("view:\n%s", v)
+	}
+	for _, k := range []string{"enter", "b", "u", "l", "t"} {
+		e.press(k)
+		if e.m.confirm != nil || e.m.inKind != inputNone || e.m.over != nil || !strings.Contains(e.view(), "! no account selected") {
+			t.Fatalf("%s without accounts:\n%s", k, e.view())
+		}
+	}
+	e.checkFits(80, 24, "no accounts")
+	// The list comes back with the store.
+	e.api.usersErr = nil
+	e.press("r")
+	if !strings.Contains(e.view(), "> kate.king") {
+		t.Fatalf("view after the list is back:\n%s", e.view())
+	}
+}
+
+// TestTUI_UsersMatchCLI: the Users tab has every action of `aldapctl
+// user`, and nothing else.
+func TestTUI_UsersMatchCLI(t *testing.T) {
+	// The list is the tab itself.
+	keys := map[string]string{"user show": "enter", "user block": "b", "user unblock": "u", "user link": "l", "user totp-reset": "t"}
+	seen := map[string]bool{}
+	for _, c := range commands {
+		if !strings.HasPrefix(c.name, "user ") || c.name == "user list" {
+			continue
+		}
+		k, ok := keys[c.name]
+		if !ok {
+			t.Errorf("the Users tab has no action for `aldapctl %s`", c.name)
+		}
+		seen[k] = true
+	}
+	for _, b := range tabKeys[tabUsers] {
+		if !seen[b.Help().Key] {
+			t.Errorf("the Users tab has the key %q without a command of `aldapctl user`", b.Help().Key)
+		}
+	}
+	if len(tabKeys[tabUsers]) != len(keys) {
+		t.Errorf("%d keys for %d commands", len(tabKeys[tabUsers]), len(keys))
+	}
+}
+
+func TestParseBlockInput(t *testing.T) {
+	day := fixedNow.Add(24 * time.Hour)
+	cases := []struct {
+		in, reason string
+		until      *time.Time
+		bad        bool
+	}{
+		{in: "left the company", reason: "left the company"},
+		{in: "24h left the company", reason: "left the company", until: &day},
+		{in: "  ticket 42  ", reason: "ticket 42"},
+		{in: "", bad: true},
+		{in: "24h", bad: true},
+		{in: "-1h reason", bad: true},
+		{in: "0s reason", bad: true},
+	}
+	for _, c := range cases {
+		reason, until, err := parseBlockInput(c.in, fixedNow)
+		switch {
+		case c.bad != (err != nil):
+			t.Errorf("%q: err %v", c.in, err)
+		case c.bad:
+		case reason != c.reason || (until == nil) != (c.until == nil) || until != nil && !until.Equal(*c.until):
+			t.Errorf("%q: %q %v", c.in, reason, until)
+		}
 	}
 }

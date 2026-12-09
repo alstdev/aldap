@@ -36,6 +36,12 @@ type tuiAPI interface {
 	Sync(ctx context.Context, profile string) error
 	Learn(ctx context.Context, profile string, d time.Duration) (learnResult, error)
 	Stream(ctx context.Context, since uint64, types []string, fn func(events.Record) error, onState func(error)) error
+	Users(ctx context.Context) ([]userView, error)
+	User(ctx context.Context, account string) (userView, error)
+	Block(ctx context.Context, account, reason string, until *time.Time) (blockView, error)
+	Unblock(ctx context.Context, account string) error
+	UserLink(ctx context.Context, account string) (userLink, error)
+	UserTOTPReset(ctx context.Context, account string) error
 }
 
 const (
@@ -85,7 +91,17 @@ const (
 	inputLearn
 	inputFilter
 	inputSearch
+	inputBlock
 )
+
+// overlay is a screen shown over the visible tab until it is closed: the
+// details of an account, or the code of a link, which is shown once.
+type overlay struct {
+	title string
+	// rows are names and their values.
+	rows [][2]string
+	hint string
+}
 
 // pending is an action waiting for y/n.
 type pending struct {
@@ -173,6 +189,9 @@ type model struct {
 	profiles   []profileView
 	locks      []lockView
 	indicators []indicatorView
+	users      []userView
+	usersErr   string
+	over       *overlay
 	configText string
 	configErr  string
 	loaded     map[tab]bool
@@ -341,6 +360,8 @@ func (m *model) fetch(t tab) tea.Cmd {
 				v, err = api.Indicators(ctx)
 			case tabConfig:
 				v, err = api.ConfigGet(ctx)
+			case tabUsers:
+				v, err = api.Users(ctx)
 			case tabStatus, tabEvents, numTabs:
 			}
 			return err
@@ -464,8 +485,15 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *model) applyFetched(msg fetchedMsg) {
 	if msg.err != nil {
-		if msg.tab == tabConfig {
+		switch msg.tab {
+		case tabConfig:
 			m.configErr = msg.err.Error()
+		case tabUsers:
+			// The list is not available (no store, or it is locked): the
+			// tab says so instead of waiting.
+			m.users, m.usersErr, m.loaded[tabUsers] = nil, firstLine(msg.err.Error()), true
+			m.clampCursor(tabUsers)
+		default:
 		}
 		m.setErr(msg.err)
 		return
@@ -480,6 +508,8 @@ func (m *model) applyFetched(msg fetchedMsg) {
 		m.locks = v
 	case []indicatorView:
 		m.indicators = v
+	case []userView:
+		m.users, m.usersErr = v, ""
 	case string:
 		m.configText = v
 	}
@@ -525,6 +555,13 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 	case m.help:
 		if key.Matches(k, keyHelp, keyQuit, keyCancel) {
 			m.help = false
+		}
+		return nil
+	case m.over != nil:
+		// Closing forgets the text: the code of a link is not kept.
+		if key.Matches(k, keyCancel, keySubmit, keyQuit) {
+			m.over = nil
+			m.msg = ""
 		}
 		return nil
 	}
@@ -663,9 +700,103 @@ func (m *model) tabKey(k tea.KeyMsg) tea.Cmd {
 		}
 	case tabConfig:
 		return m.configKey(k)
+	case tabUsers:
+		return m.usersKey(k)
 	case tabUpstreams, numTabs:
 	}
 	return nil
+}
+
+// usersKey handles the Users tab: the actions of `aldapctl user` on the
+// selected account. The account is named to the API by its key, so two
+// accounts with one name are never confused.
+func (m *model) usersKey(k tea.KeyMsg) tea.Cmd {
+	if !key.Matches(k, keyUserShow, keyUserBlock, keyUserUnblock, keyUserLink, keyUserTOTP) {
+		return nil
+	}
+	if len(m.users) == 0 {
+		m.msg, m.errMsg = "", "no account selected"
+		return nil
+	}
+	u := m.users[m.cursor[tabUsers]]
+	api := m.api
+	switch {
+	case key.Matches(k, keyUserShow):
+		return func() tea.Msg {
+			var v userView
+			err := m.call(func(ctx context.Context) error {
+				var err error
+				v, err = api.User(ctx, u.Key)
+				return err
+			})
+			return actionMsg{err: err, after: func(m *model) { m.over = userOverlay(v) }}
+		}
+	case key.Matches(k, keyUserBlock):
+		if u.Blocked {
+			m.msg, m.errMsg = "", u.Account+" is blocked here already"
+			return nil
+		}
+		return m.startInput(inputBlock, "block "+u.Account+" - [duration] reason: ", "")
+	case key.Matches(k, keyUserUnblock):
+		if !u.Blocked {
+			m.msg, m.errMsg = "", u.Account+" is not blocked here"
+			return nil
+		}
+		m.ask("Unblock "+u.Account+"?", m.action(func(ctx context.Context) (string, error) {
+			return "unblocked " + u.Account, api.Unblock(ctx, u.Key)
+		}))
+	case key.Matches(k, keyUserLink):
+		m.ask("Create a link for setting the password of "+u.Account+"? A link the account already has stops working.", func() tea.Msg {
+			var l userLink
+			err := m.call(func(ctx context.Context) error {
+				var err error
+				l, err = api.UserLink(ctx, u.Key)
+				return err
+			})
+			return actionMsg{text: "link created; the code is not shown again", err: err, refresh: true, after: func(m *model) { m.over = linkOverlay(l) }}
+		})
+	default:
+		if !u.TOTP {
+			m.msg, m.errMsg = "", u.Account+" has no 2FA connected"
+			return nil
+		}
+		m.ask("Disconnect the 2FA of "+u.Account+"?", m.action(func(ctx context.Context) (string, error) {
+			return "2FA of " + u.Account + " disconnected", api.UserTOTPReset(ctx, u.Key)
+		}))
+	}
+	return nil
+}
+
+// userOverlay shows an account as `aldapctl user show` prints it.
+func userOverlay(u userView) *overlay {
+	return &overlay{title: "Account " + u.Account, rows: userRows(u), hint: "esc closes"}
+}
+
+// linkOverlay shows the code of a new link. It is kept nowhere else: not
+// in the status line, not in a file; closing the screen forgets it.
+func linkOverlay(l userLink) *overlay {
+	return &overlay{title: "Link for setting the password of " + l.Account, hint: "esc closes; the code is not shown again",
+		rows: [][2]string{{"code", l.Code}, {"valid until", fmtTime(l.Expires) + ", for one use"}}}
+}
+
+// parseBlockInput reads "[duration] reason…": a first word that is a
+// duration ends the block after it; the reason is required, as with
+// `aldapctl user block --reason`.
+func parseBlockInput(v string, now time.Time) (reason string, until *time.Time, err error) {
+	words := strings.Fields(v)
+	if len(words) > 0 {
+		if d, perr := time.ParseDuration(words[0]); perr == nil {
+			if d <= 0 {
+				return "", nil, fmt.Errorf("duration %q: want a positive duration such as 24h", words[0])
+			}
+			u := now.Add(d).UTC()
+			until, words = &u, words[1:]
+		}
+	}
+	if len(words) == 0 {
+		return "", nil, errors.New("a reason is required")
+	}
+	return strings.Join(words, " "), until, nil
 }
 
 func (m *model) profilesKey(k tea.KeyMsg) tea.Cmd {
@@ -775,6 +906,27 @@ func (m *model) submit(kind inputKind, val string) tea.Cmd {
 	case inputSearch:
 		m.search = val
 		m.offset[tabEvents] = 0
+	case inputBlock:
+		reason, until, err := parseBlockInput(val, m.now())
+		if err != nil {
+			m.setErr(err)
+			return nil
+		}
+		if len(m.users) == 0 {
+			return nil
+		}
+		u := m.users[m.cursor[tabUsers]]
+		what := "Block " + u.Account + " in every profile"
+		if until != nil {
+			what += " until " + fmtTime(*until)
+		}
+		m.ask(what+"?", m.action(func(ctx context.Context) (string, error) {
+			b, err := m.api.Block(ctx, u.Key, reason, until)
+			if err != nil || b.Until == nil {
+				return "blocked " + u.Account, err
+			}
+			return "blocked " + u.Account + " until " + fmtTime(*b.Until), nil
+		}))
 	case inputNone:
 	}
 	return nil
@@ -932,6 +1084,8 @@ func (m *model) rowsOf(t tab) int {
 		return len(m.locks)
 	case tabIndicators:
 		return len(m.indicators)
+	case tabUsers:
+		return len(m.users)
 	case tabStatus, tabEvents, tabConfig, numTabs:
 	}
 	return 0

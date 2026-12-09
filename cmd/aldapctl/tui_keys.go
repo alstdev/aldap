@@ -13,10 +13,11 @@ const (
 	tabEvents
 	tabIndicators
 	tabConfig
+	tabUsers
 	numTabs
 )
 
-var tabNames = [numTabs]string{"Status", "Upstreams", "Profiles", "Locks", "Events", "Indicators", "Config"}
+var tabNames = [numTabs]string{"Status", "Upstreams", "Profiles", "Locks", "Events", "Indicators", "Config", "Users"}
 
 func (t tab) String() string { return tabNames[t] }
 
@@ -30,7 +31,7 @@ var (
 	keyHelp     = bind([]string{"?"}, "?", "show / hide this help")
 	keyNext     = bind([]string{"tab", "right"}, "tab →", "next tab")
 	keyPrev     = bind([]string{"shift+tab", "left"}, "S-tab ←", "previous tab")
-	keyJump     = bind([]string{"1", "2", "3", "4", "5", "6", "7"}, "1-7", "go to a tab")
+	keyJump     = bind([]string{"1", "2", "3", "4", "5", "6", "7", "8"}, "1-8", "go to a tab")
 	keyUp       = bind([]string{"up", "k"}, "↑ k", "move / scroll up")
 	keyDown     = bind([]string{"down", "j"}, "↓ j", "move / scroll down")
 	keyPgUp     = bind([]string{"pgup", "ctrl+b"}, "pgup", "page up")
@@ -57,6 +58,19 @@ var (
 	keyNo       = bind([]string{"n", "N", "esc"}, "n esc", "cancel the action")
 	keySubmit   = bind([]string{"enter"}, "enter", "submit the input")
 	keyCancel   = bind([]string{"esc"}, "esc", "cancel the input")
+
+	// The Users tab: the actions of `aldapctl user`.
+	keyUserShow    = bind([]string{"enter"}, "enter", "show the account")
+	keyUserBlock   = bind([]string{"b"}, "b", "block here (confirm)")
+	keyUserUnblock = bind([]string{"u"}, "u", "unblock (confirm)")
+	keyUserLink    = bind([]string{"l"}, "l", "password link (confirm)")
+	keyUserTOTP    = bind([]string{"t"}, "t", "disconnect 2FA (confirm)")
+
+	// Lines of the help that stand for two keys each, so that the help
+	// fits 80×24.
+	helpMove = bind(nil, "↑↓ k j", "move / scroll")
+	helpPage = bind(nil, "pgup/dn", "page up / down")
+	helpEnds = bind(nil, "home end", "first / last line (g G)")
 )
 
 // helpSection is one block of the help screen.
@@ -65,7 +79,7 @@ type helpSection struct {
 	keys  []key.Binding
 }
 
-var globalKeys = []key.Binding{keyQuit, keyHelp, keyNext, keyPrev, keyJump, keyUp, keyDown, keyPgUp, keyPgDown, keyTop, keyBottom, keyRefresh, keyReload}
+var globalKeys = []key.Binding{keyQuit, keyHelp, keyNext, keyPrev, keyJump, helpMove, helpPage, helpEnds, keyRefresh, keyReload}
 
 // tabKeys are the keys of each tab beyond the global ones.
 var tabKeys = map[tab][]key.Binding{
@@ -75,14 +89,20 @@ var tabKeys = map[tab][]key.Binding{
 	tabEvents:     {keyPause, keyFilter, keySearch, keyClear},
 	tabIndicators: {keyLockInd},
 	tabConfig:     {keyEdit, keyValidate, keyApply, keyDiscard},
+	tabUsers:      {keyUserShow, keyUserBlock, keyUserUnblock, keyUserLink, keyUserTOTP},
 }
 
-// helpLayout is the help screen: global keys and prompts on the left,
-// the tab keys on the right, so it fits 80×24.
+// helpLayout is the help screen: global keys, prompts and the first tabs
+// on the left, the other tabs on the right, so it fits 80×24.
 func helpLayout() (left, right []helpSection) {
 	left = []helpSection{{"Global", globalKeys}, {"Prompts", []key.Binding{keyYes, keyNo, keySubmit, keyCancel}}}
 	for t := range numTabs {
-		if ks := tabKeys[t]; len(ks) > 0 {
+		ks := tabKeys[t]
+		switch {
+		case len(ks) == 0:
+		case t <= tabProfiles:
+			left = append(left, helpSection{t.String(), ks})
+		default:
 			right = append(right, helpSection{t.String(), ks})
 		}
 	}

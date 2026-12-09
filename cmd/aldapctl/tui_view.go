@@ -74,9 +74,12 @@ func (m *model) View() string {
 	}
 	w, h := max(m.width, 20), m.bodyHeight()
 	var body []string
-	if m.help {
+	switch {
+	case m.help:
 		body = m.helpView(w, h)
-	} else {
+	case m.over != nil:
+		body = m.overlayView(w, h)
+	default:
 		body = m.tabView(w, h)
 	}
 	if len(body) > h {
@@ -133,34 +136,40 @@ func (m *model) statusLine(w int) string {
 // helpView lists every key in two columns.
 func (m *model) helpView(w, h int) []string {
 	left, right := helpLayout()
-	col := func(secs []helpSection, blank bool) []string {
-		var out []string
-		for i, s := range secs {
-			if blank && i > 0 {
-				out = append(out, "")
-			}
-			out = append(out, s.title)
+	// A title line is marked, so the sections need no blank lines between
+	// them: with those the help would not fit 24 lines.
+	type line struct {
+		text  string
+		title bool
+	}
+	col := func(secs []helpSection) []line {
+		var out []line
+		for _, s := range secs {
+			out = append(out, line{s.title + ":", true})
 			for _, k := range s.keys {
 				hl := k.Help()
-				out = append(out, fmt.Sprintf("  %-8s %s", hl.Key, hl.Desc))
+				out = append(out, line{fmt.Sprintf("  %-8s %s", hl.Key, hl.Desc), false})
 			}
 		}
 		return out
 	}
-	l, r := col(left, true), col(right, false)
+	cell := func(ls []line, i, width int) (string, int) {
+		if i >= len(ls) {
+			return "", 0
+		}
+		text := fit(ls[i].text, width)
+		if ls[i].title {
+			return m.st.header.Render(text), lipgloss.Width(text)
+		}
+		return text, lipgloss.Width(text)
+	}
+	l, r := col(left), col(right)
 	half := w / 2
 	out := []string{m.st.header.Render(fit("Keys (? or esc closes the help)", w))}
 	for i := 0; i < max(len(l), len(r)); i++ {
-		var a, b string
-		if i < len(l) {
-			a = l[i]
-		}
-		if i < len(r) {
-			b = r[i]
-		}
-		a = fit(a, half-1)
-		line := a + strings.Repeat(" ", max(half-lipgloss.Width(a), 1)) + fit(b, w-half)
-		out = append(out, line)
+		a, aw := cell(l, i, half-1)
+		b, _ := cell(r, i, w-half)
+		out = append(out, a+strings.Repeat(" ", max(half-aw, 1))+b)
 	}
 	if len(out) > h {
 		out = out[:h]
@@ -192,9 +201,39 @@ func (m *model) tabView(w, h int) []string {
 		return m.listView(w, h, m.indicatorRows())
 	case tabEvents:
 		return m.eventsView(w, h)
+	case tabUsers:
+		return m.listView(w, h, m.userRows())
 	case numTabs:
 	}
 	return nil
+}
+
+// overlayView draws the overlay: the names in a column, every value in
+// full, wrapped under itself.
+func (m *model) overlayView(w, h int) []string {
+	out := []string{m.st.header.Render(fit(m.over.title, w)), ""}
+	name := 0
+	for _, r := range m.over.rows {
+		name = max(name, lipgloss.Width(r[0]))
+	}
+	for _, r := range m.over.rows {
+		label := fmt.Sprintf("  %-*s  ", name, r[0])
+		parts := wrap(r[1], max(w-lipgloss.Width(label), 8), 3)
+		if len(parts) == 0 {
+			parts = []string{"-"}
+		}
+		for i, part := range parts {
+			if i > 0 {
+				label = strings.Repeat(" ", lipgloss.Width(label))
+			}
+			out = append(out, fit(label+part, w))
+		}
+	}
+	out = append(out, "", m.st.dim.Render(fit("  "+m.over.hint, w)))
+	if len(out) > h {
+		out = out[:h]
+	}
+	return out
 }
 
 // columns aligns a header and rows like the CLI tables.
@@ -312,6 +351,26 @@ func (m *model) lockRows() listRows {
 	for _, l := range m.locks {
 		lr.rows = append(lr.rows, fmt.Sprintf("%s\t%s\t%s\t%d\t%s\t%s\t%s", l.Target, l.Key, fmtDur(l.Until.Sub(m.now())), l.Failures, l.Source, dash(l.Profile), dash(l.Reason)))
 		lr.detail = append(lr.detail, fmt.Sprintf("%s %s locked until %s by %s; reason: %s", l.Target, l.Key, fmtTime(l.Until), l.Source, dash(l.Reason)))
+	}
+	return lr
+}
+
+func (m *model) userRows() listRows {
+	lr := listRows{title: "Accounts   enter show  b block  u unblock  l link  t 2FA off", header: "ACCOUNT\tACCESS\tBLOCKED\tOWN PASSWORD\t2FA\tLINK UNTIL\tPROFILES",
+		empty: "no accounts: no profile has a copy of the directory yet", tab: tabUsers}
+	if m.usersErr != "" {
+		lr.empty = "accounts are not available: " + m.usersErr
+	}
+	for _, u := range m.users {
+		link := "-"
+		if u.Link != nil {
+			// The short form keeps the row within 80 columns; enter shows
+			// the full time.
+			link = u.Link.Expires.UTC().Format("01-02 15:04")
+		}
+		lr.rows = append(lr.rows, fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%s\t%s", u.Account, u.Access, mark(u.Blocked), mark(u.OwnPassword), mark(u.TOTP), link, strings.Join(u.Profiles, ",")))
+		lr.alert = append(lr.alert, u.Blocked || u.Access != "ok")
+		lr.detail = append(lr.detail, fmt.Sprintf("%s: %s, access %s, profiles %s", u.Account, dash(u.UPN), u.Access, dash(strings.Join(u.Profiles, ", "))))
 	}
 	return lr
 }

@@ -106,25 +106,31 @@ func cmdUserShow(s *session, args []string) error {
 		return s.printJSON(u)
 	}
 	tw := table(s.out())
-	row := func(k, v string) { fmt.Fprintf(tw, "%s\t%s\n", k, v) }
-	row("account", u.Account)
-	row("upn", dash(u.UPN))
-	row("dn", u.DN)
-	row("key", u.Key)
-	row("profiles", dash(strings.Join(u.Profiles, ", ")))
-	row("access", u.Access)
-	if u.Expires != nil {
-		row("expires", fmtTime(*u.Expires))
-	}
-	row("blocked here", mark(u.Blocked))
-	row("own password", mark(u.OwnPassword))
-	row("2FA", mark(u.TOTP))
-	if u.Link != nil {
-		row("link", fmt.Sprintf("valid until %s, created by %s", fmtTime(u.Link.Expires), dash(u.Link.By)))
-	} else {
-		row("link", "-")
+	for _, r := range userRows(u) {
+		fmt.Fprintf(tw, "%s\t%s\n", r[0], r[1])
 	}
 	return tw.Flush()
+}
+
+// userRows are the lines of `user show` and of the account screen of the
+// TUI: a name and its value.
+func userRows(u userView) [][2]string {
+	rows := [][2]string{
+		{"account", u.Account},
+		{"upn", dash(u.UPN)},
+		{"dn", u.DN},
+		{"key", u.Key},
+		{"profiles", dash(strings.Join(u.Profiles, ", "))},
+		{"access", u.Access},
+	}
+	if u.Expires != nil {
+		rows = append(rows, [2]string{"expires", fmtTime(*u.Expires)})
+	}
+	rows = append(rows, [2]string{"blocked here", mark(u.Blocked)}, [2]string{"own password", mark(u.OwnPassword)}, [2]string{"2FA", mark(u.TOTP)})
+	if u.Link != nil {
+		return append(rows, [2]string{"link", fmt.Sprintf("valid until %s, created by %s", fmtTime(u.Link.Expires), dash(u.Link.By))})
+	}
+	return append(rows, [2]string{"link", "-"})
 }
 
 func cmdUserLink(s *session, args []string) error {

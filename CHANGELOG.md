@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.10.0]
+- Stage 23d (docs/aldapctl.md, «TUI»): the TUI has the tab `Users` (key `8`) with the accounts of the directory copies and the actions of `aldapctl user` on the selected account: `enter` shows it, `b` blocks it here (reason required, optional duration), `u` unblocks it, `l` creates the link for setting the password, `t` disconnects its 2FA. Every change asks `[y/n]`. The code of a link is shown once, on a screen of its own, and kept nowhere after the screen is closed.
+- The help of the TUI lists the movement keys on three lines instead of six, so that it still fits 80×24.
+
 ## [0.9.0]
 - Stage 23c (calls of the user page; docs/web-api.md, «User page»): `/v1/web/portal/` — `info`, `login`, `login/code`, `session`, `logout`, `link/check`, `link/password`, `account`, `password/set`, `password/change`, `totp/start`, `totp/confirm`. Only in `server.mode = "vault"`, for the accounts of the profiles with `auth = "local"`, with a client token of the role `portal`. A token of the role `portal` opens no call of the panel and the other way round.
 - Sign-in with the own password and, for an account with 2FA, the code as a second step; the answer to a refused sign-in is the same for an unknown account, a wrong password and an account without access. While a transition period runs, an account without an own password signs in with the password of the directory once and can only set an own password; the password of the directory is not stored.

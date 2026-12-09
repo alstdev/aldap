@@ -379,7 +379,7 @@
 | CT-14 | `bundle --out aldap-bundle.tgz`: конфіг без секретів, останні 10k подій, версії, health, `go version`, метрики | 8 | `bundle.go:27` (10000), `:116` `redactTOML`, `:180-219` (health, config, events, metrics), версії+`go_version` зі `/v1/status` | `TestNoSecretsInOutput_Bundle`, `TestBundle_Redact`, `TestStage10_Aldapctl` | виконано | DECISIONS 2026-10-23 «Support bundle» |
 | CT-15 | `version` | 8 | `main.go:179` | `TestVersionLine_UsesLdflags` (aldapctl) | виконано | |
 | CT-16 | `stop` (згаданий у §5.3) | 5.3/8 | відсутній у `commands` | немає | свідомо змінено (DECISIONS 2026-10-25 «`aldapctl stop`») | §8 команду не перелічує; зупинка через сигнал/service manager |
-| TU-01 | TUI без аргументів; вкладки Status, Upstreams, Profiles, Locks, Events, Indicators, Config | 8 | `tui_keys.go:9-16` (7 вкладок); `main.go:178` `tui` | `TestTUI_Navigation` (`tui_test.go:303`), `TestRunTUI_Interactive` | виконано | |
+| TU-01 | TUI без аргументів; вкладки Status, Upstreams, Profiles, Locks, Events, Indicators, Config | 8 | `tui_keys.go:9-17` (7 вкладок §8 і `Users` із §23); `main.go:178` `tui` | `TestTUI_Navigation` (`tui_test.go:303`), `TestRunTUI_Interactive` | виконано | |
 | TU-02 | Events — live-стрім з фільтром за типом/профілем/IP, пошук, пауза | 8 | `tui.go:263` `runStream`; фільтр/пошук/пауза у `tui.go` | `TestTUI_EventsFilterPauseSearch`, `TestTUI_StreamStartsFromBacklog` | виконано | |
 | TU-03 | Locks — список, `u` unlock, `l` lock | 8 | `tui_keys.go:45-46` | `TestTUI_UnlockConfirm`, `TestTUI_LockInputAndActions` | виконано | |
 | TU-04 | Config — перегляд, `$EDITOR`, валідувати, застосувати | 8 | `tui.go:238` `editorCmd`; `tui_keys.go:52-54` (`e`, `v`, `a`) | `TestTUI_ConfigEditValidateApply` | виконано | |
