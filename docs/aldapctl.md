@@ -51,6 +51,10 @@ usage error.
 | `blocks [--json]` | `GET /v1/blocks` |
 | `user block <account> --reason TEXT [--for 24h]` * | `POST /v1/blocks` |
 | `user unblock <account>` * | `DELETE /v1/blocks/{account}` |
+| `user list [--json]` | `GET /v1/users` |
+| `user show <account> [--json]` | `GET /v1/users/{account}` |
+| `user link <account>` * | `POST /v1/users/{account}/link`; prints the code once |
+| `user totp-reset <account>` * | `DELETE /v1/users/{account}/totp` |
 | `store status [--json]` | `GET /v1/store` |
 | `store unlock` * | `POST /v1/store/unlock` (one Keyholder release) |
 | `store backup --out FILE [--force]` | `GET /v1/store/backup` |

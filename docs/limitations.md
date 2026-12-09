@@ -52,6 +52,18 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 13
 - **A held snapshot is lost on restart:** the next sync is checked again.
 - **A profile named `review`, `approve` or `reject`** cannot use the short form `aldapctl sync
   <profile>`; use the API (`POST /v1/profiles/{name}/sync`) or the TUI.
+- **Own passwords are set through the web interface**, which is not part of this release: a link
+  can be created (`aldapctl user link`), the page that takes its code comes with the user page.
+  Until then the transition period keeps directory passwords working.
+- **The transition period shows which accounts have no own password yet:** for them the answer time
+  is that of the directory instead of the hash. Keep the period short.
+- **No Unicode normalization with `ascii_only = false`:** a password typed in another normalization
+  form is a different password.
+- **`totp_reuse_window` is kept in memory:** after a restart every application needs a fresh code.
+- **The list of breached passwords is held in memory** (20 bytes per entry, at most 256 MiB of
+  file) and compared offline; no service is asked.
+- **`kind = "generic"` copies made before own passwords carry no account names:** sign-ins to an
+  `auth = "local"` profile work after the next sync.
 - **Store backups follow the key in force when they were taken:** after `aldapctl store rekey` an
   older backup needs the previous halves.
 

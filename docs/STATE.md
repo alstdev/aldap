@@ -2,6 +2,16 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 22 — власні паролі, версія 0.6.0 (2026-12-09)
+- Зроблено: `internal/vault` (argon2id у форматі PHC, черга `max_parallel` з тайм-аутом 5 с → `busy`, хеш-заглушка, перерахунок параметрів, історія, політика з перекриттям у сховищі, перелік витоків, посилання, записи 2FA, вікно повтору) і `internal/totp` (RFC 6238, розбір рядка «пароль і код»); bind у профілі `auth = "local"` (`internal/vdir/local.go`): пошук імені в копії без upstream, перехідний період `transition_until`, `second_factor = "totp"`.
+- Сховище: схема 3 (кошики `passwords`, `links`, `totp`, `settings`), `Store.MAC`. Конфігурація: `[vault.hash|policy|link]`, ключі профілю `second_factor`, `totp_reuse_window`, `transition_until`; у режимі vault обов'язковий `breached_file` або `breached_check = "off"`.
+- API й CLI: `/v1/users`, `/v1/users/{account}`, `/v1/users/{account}/link`, `/v1/users/{account}/totp`; `aldapctl user list|show|link|totp-reset`; події `password_*`, `totp_*`, причини `totp_not_enrolled`, `totp_invalid`, `busy`, `store_error`, `bind_ok.data.via`.
+- Тести: сценарії 71–82 і власний пароль у 63 та 66 (`internal/vault/*_test.go`, `internal/totp/totp_test.go`, `internal/vdir/local_test.go`, `cmd/aldap/own_passwords_test.go`: `TestDirectoryPasswordNeverStored`, `TestNoSecretsInOutput_OwnPasswords`); fuzz `FuzzSplitPassword`, `FuzzParseCode` (у `make fuzz` і нічному CI); покриття vault 95%, totp 97%.
+- Обмеження: сторінка, де користувач уводить код посилання, з'явиться з вебінтерфейсом (Stage 23+); до того діє перехідний період (`docs/limitations.md`).
+- Нова версія лінтера позначає `G402` у двох давніх місцях `tls_insecure_skip_verify`: додано локальні винятки з причиною (`docs/DECISIONS.md`).
+- OPEN: стан доступу для `kind = "generic"` (без змін).
+- Далі: Stage 23 — API ядра для вебу, адміністратори.
+
 ## Stage 21 — копія каталогу на диску, стан доступу, запобіжник, версія 0.5.0 (2026-12-09)
 - Зроблено: `replica.db` (копія профілю в режимі vault, прив'язана до відбитка конфігурації; старт без upstream — `source=disk`), службові поля AD у копії, стан доступу bind (`unknown_account`, `disabled`, `expired`, `locked_in_ad` лише з `respect_lockout`), запобіжник (утримання, `/v1/sync/{profile}/held`, `aldapctl sync review|approve|reject`, події `sync_held|approved|rejected`), вибірка адміністраторів `[web.admin]` у сховищі (схема 2).
 - Код: `internal/dirstate/{access,guard,replica,admins}.go`, `internal/vdir/access.go`, `internal/cache/replica.go` (Guard, Restore, Held), `internal/store` (`replica.db`, `ReplaceBucket`), `cmd/aldap/{replicadisk,admins}.go`, `internal/api/sync.go`.

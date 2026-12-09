@@ -1,31 +1,32 @@
-# Store, key, directory copy and ALDAP blocks
+# Store, key, directory copy, ALDAP blocks and own passwords
 
-SPEC §15, §16, §17, §23. Packages: `internal/store` (encrypted files), `internal/keyholder`
+SPEC §15–§19, §23. Packages: `internal/store` (encrypted files), `internal/keyholder`
 (second key half from a Keyholder service), `internal/dirstate` (ALDAP blocks, access state, sync
-guard, administrator selection); the daemon side is `cmd/aldap/vault.go`, `cmd/aldap/blocks.go`,
-`cmd/aldap/replicadisk.go` and `cmd/aldap/admins.go`.
+guard, administrator selection), `internal/vault` (own passwords, policy, links, 2FA records),
+`internal/totp` (codes); the daemon side is `cmd/aldap/vault.go`, `cmd/aldap/blocks.go`,
+`cmd/aldap/replicadisk.go`, `cmd/aldap/admins.go` and `cmd/aldap/users.go`.
 
 ## Modes
 
 | `server.mode` | Store | What changes |
 |---|---|---|
 | `proxy` (default) | only with `[store]` | Nothing without `[store]`: no file is created or opened, upstream requests are byte for byte those of earlier versions (`TestProxyModeNoStore`, `TestUpstreamRequestsGolden`). With `[store]` the ALDAP blocks work. |
-| `vault` | required (`store.dir`) | Profiles may set `auth = "local"`. The replica copy is kept on disk and decides the access state of user binds (below). |
+| `vault` | required (`store.dir`) | Profiles may set `auth = "local"` (own passwords, below). The replica copy is kept on disk and decides the access state of user binds. A list of breached passwords is required (`vault.policy.breached_file`) or refused explicitly (`breached_check = "off"`). |
 
 `ALDAP_SERVER_MODE` overrides the file like every other key. `server.mode` and `store.dir` change
 only with a restart: a reload that changes them, adds `[store]` or removes it is refused and the
 running configuration stays in force.
 
-`profile.<name>.auth`: `upstream` (default) checks the password with the directory; `local` is for
-ALDAP's own passwords. Own passwords come with a later stage: until then a bind to an
-`auth = "local"` profile is refused with `invalidCredentials` (`bind_fail{reason=no_local_password}`),
-and with `unavailable` (`bind_fail{reason=store_locked}`) while the store is locked. `auth = "local"`
-needs `server.mode = "vault"`, `mode = "proxy"` and `cache.mode = "replica"`.
+`profile.<name>.auth`: `upstream` (default) checks the password with the directory; `local` checks
+ALDAP's own password of the account and never sends a password to the directory outside the
+transition period ([Own passwords](#own-passwords)). `auth = "local"` needs `server.mode = "vault"`,
+`mode = "proxy"` and `cache.mode = "replica"`.
 
 ## Store
 
 `store.dir` holds two bbolt files owned by one process: `vault.db` (blocks, administrator
-selection) and `replica.db` (the directory copies, created on the first start). A second process (or
+selection, own passwords, links, 2FA records, settings) and `replica.db` (the directory copies,
+created on the first start). A second process (or
 `aldapctl store rekey` while aldap runs) fails with "store is in use by another process". Start
 checks:
 
@@ -33,7 +34,8 @@ checks:
   file systems are refused: their locks are not reliable);
 - `vault.db` and `replica.db` are regular files with mode `0600` (a symbolic link is refused);
 - the schema version is not newer than the binary knows (no downgrade); an older schema is
-  migrated on open (schema 2 adds the administrator selection).
+  migrated on open (schema 2 adds the administrator selection, schema 3 the buckets of own
+  passwords); a migration only adds.
 
 A damaged `replica.db` is never replaced: aldap does not start and names the file. Move it aside;
 the copies are rebuilt from the directory by the next syncs.
@@ -156,6 +158,7 @@ from the directory.
 | `auth = "local"` profiles | normal | bind → `unavailable`, before any directory lookup (`bind_fail{reason=store_locked}`, not counted by the rate limiter) |
 | ALDAP blocks in force | yes | yes: every blocked account stays blocked, also one whose block has passed its end (removed once the store opens) |
 | Block list, block, unblock | yes | `503 store_locked` |
+| Users, links, 2FA reset (`/v1/users`) | yes | `503 store_locked` |
 | Directory copy on disk | written after every applied sync, read at start | not read; a copy applied meanwhile is written once the store opens |
 | `/readyz` | — | unchanged (proxy profiles serve) |
 
@@ -273,3 +276,167 @@ stored selection and is retried after 30 seconds. Nested groups count (AD: the i
 rule; other directories: `member`/`uniqueMember` up to 10 levels). An account in several groups has
 the highest role. Each account is stored with its service fields (the access state above). Without
 role groups the stored selection is emptied. `aldapctl store status` shows the number of selected accounts.
+
+## Own passwords
+
+A profile with `auth = "local"` checks the password a user set in ALDAP. The directory is the
+source of accounts and of their state, not of passwords: **the password of the directory is never
+stored, neither in the clear nor as a hash, also not in the transition period**
+(`TestDirectoryPasswordNeverStored`).
+
+```toml
+[server]
+mode = "vault"
+
+[vault.policy]
+breached_file = "/etc/aldap/breached.txt"
+
+[profile.app]
+auth = "local"
+transition_until = "2027-03-01T00:00:00Z"
+[profile.app.cache]
+mode = "replica"
+```
+
+### Bind
+
+The name is looked up in the directory copy of the profile, without a request to the upstream. All
+forms denote the same account and share one failure budget of the rate limiter: the virtual DN,
+`user@domain` (the stored `userPrincipalName`, or `sAMAccountName@<domain of the base DN>` on AD),
+`DOMAIN\user` and the bare account name. In a `kind = "generic"` directory the names are `uid` and
+`mail`.
+
+Checks run in this order; the client sees `invalidCredentials` for every refusal, the event names
+the reason:
+
+| Step | `bind_fail` reason | Counted by the rate limiter |
+|---|---|---|
+| limits and locks of the address and the account | as before | — |
+| the store is locked → `unavailable` | `store_locked` | no |
+| the profile has no copy yet → `unavailable` | `upstream_error` | no |
+| the name denotes no account of the copy | `unknown_account` | address and account |
+| ALDAP block | `blocked_local` | address |
+| access state (disabled, expired, locked out with `respect_lockout`) | `disabled`, `expired`, `locked_in_ad` | address and account |
+| `second_factor = "totp"`: no 2FA connected | `totp_not_enrolled` | address |
+| `second_factor = "totp"`: the password does not end with six digits | `totp_invalid` | address and account |
+| no own password (outside the transition period) | `no_local_password` | address |
+| wrong password | `invalid_password` | address and account |
+| `second_factor = "totp"`: wrong or used code | `totp_invalid` | address and account |
+| no free hash slot within 5 s → `busy` | `busy` | no |
+| a record of the store cannot be read → `unavailable` | `store_error` | no |
+
+Every refusal after the lookup costs one hash computation, also for an unknown, blocked or
+disabled account and for one without a password: a placeholder hash with the costs in force is
+computed, so the answer time does not tell these cases from a wrong password. The password is
+checked before the code, so a wrong password does not use up a code. A successful bind is
+`bind_ok` with `data.via = "local"`; the directory was not asked.
+
+A stopped upstream does not stop sign-ins with own passwords: the copy is read from disk at start
+(above), and the hash is in the store.
+
+### Hash
+
+`[vault.hash]`: argon2id with a 16-byte random salt and a 32-byte key, stored in PHC form
+(`$argon2id$v=19$m=…,t=…,p=…$salt$hash`) together with the hashes of the password history.
+
+| Key | Default | Range |
+|---|---|---|
+| `memory` | `64MiB` | `19MiB`–`1GiB`, whole KiB |
+| `time` | 3 | 2–16 |
+| `threads` | 1 | 1–16 |
+| `max_parallel` | 4 | 1–64 |
+
+At most `max_parallel` computations run at once, so the memory in use stays below
+`max_parallel × memory`; the others wait in a queue for at most 5 s and are then refused with LDAP
+`busy` (51), which counts against nobody. After a change of the costs a hash is recomputed on the
+next successful sign-in of its account. A reload applies the section; computations in progress
+finish with the costs they started with.
+
+### Transition period
+
+`profile.<name>.transition_until` (RFC 3339) lets a deployment move from directory passwords to own
+passwords. Until that time an account **without** an own password is checked in the directory, as
+in an `auth = "upstream"` profile (`bind_ok` with `data.via = "directory"`); the password goes to
+the directory and nowhere else. An account **with** an own password signs in with it only: its
+directory password is refused without asking the directory. After the time, and without the key,
+an account without an own password is refused (`no_local_password`).
+
+A value kept in the store wins over the configuration (`internal/vault`: `SetTransition`,
+`ResetTransition`; the panel sets it). While the settings of the store cannot be read there is no
+transition period. With `second_factor = "totp"` the transition period does not apply: a bind
+without a code is never accepted (`aldap check` warns).
+
+### Password policy
+
+`[vault.policy]` applies to every new own password; all rules are checked and the refusal lists
+every broken one.
+
+| Key | Default | Rule name |
+|---|---|---|
+| `min_length` | 15 (8–128; below 15 is warned in vault mode) | `min_length` |
+| `max_length` | 128 (`min_length`–1024) | `max_length` |
+| `require_upper`, `require_lower`, `require_digit`, `require_symbol` | `true` | same as the key |
+| `ascii_only` | `true`: printable ASCII only. `false`: any valid UTF-8 (`encoding` for invalid bytes) | `ascii_only` |
+| `deny_username` | `true`: the password must not contain the account name or the part of the UPN (mail) before `@`, ignoring case; names shorter than three characters are not looked for | `deny_username` |
+| `history` | 5 (0–24): the new password differs from the last `history` passwords, the one in force included | `history` |
+| `breached_file` | — : a file with one password or one SHA-1 (40 hex digits, optionally `:count`) per line, at most 256 MiB, kept in memory as sorted digests | `breached` |
+| `breached_check` | `""`; `"off"` refuses the list explicitly (warned) | — |
+
+Lengths count characters. Symbols are the ASCII punctuation characters; a space is none. In vault
+mode exactly one of `breached_file` and `breached_check = "off"` is set; the file must exist at
+start (the offline check warns), and it is read again by a reload only when its size or time
+changed.
+
+Each value can be overridden in the store (`internal/vault`: `SetPolicyOverride`, `ResetPolicy`; the
+panel sets it): a stored value wins over the configuration, the others follow the file, and a reset
+returns to the configuration. An override that would make the policy invalid is refused.
+
+### Links for setting a password
+
+An administrator creates a link for an account; the user sets the own password with the account
+name and the code of the link. `[vault.link]`: `ttl` (30 minutes; 5 minutes–72 hours) and
+`max_attempts` (5; 1–20).
+
+- The code has 60 random bits, shown once as `XXXX-XXXX-XXXX` (Crockford Base32; case, hyphens
+  and spaces do not count, `O` reads as `0`, `I` and `L` as `1`). Only an HMAC-SHA256 of the code
+  is stored, under a key derived from the data key of the store and bound to the account and the
+  purpose: the code cannot be read back, also not with the store open.
+- A link works once. A password the policy refuses does not use it up.
+- A new link for the account revokes the previous one. `max_attempts` wrong codes revoke the link.
+  Expired links are removed.
+- A wrong account name, a wrong code, an expired, used or revoked link and a link of another
+  purpose give the same answer; a wrong name costs the same work as a wrong code.
+- A link has a purpose: `password` (set an own password) or `admin_2fa` (connect the 2FA of an
+  administrator); a link of one purpose does not work for the other.
+- A link is created only for an account that a profile with `auth = "local"` serves.
+
+### 2FA for applications
+
+`profile.<name>.second_factor = "totp"` (needs `auth = "local"`): the client sends the password
+followed by the six digits of the code as the bind password. Codes follow RFC 6238 (HMAC-SHA1, six
+digits, 30-second steps); the steps before and after the current one are accepted, and a step is
+accepted once (the last used step is kept in the store, so a restart does not bring a code back).
+
+`totp_reuse_window` (default `0s`, at most 24 hours) is for applications that reconnect with the
+string the user typed: the same string of password and code, sent again from the same client
+address to the same profile within the window after it was accepted, is accepted without a fresh
+code. Only an HMAC of the string is kept, in memory; a restart, a 2FA reset or another address ask
+for a fresh code. With `0s` a repeated string is refused.
+
+A 2FA secret is 20 random bytes, sealed in the store like every record. It is connected once a code
+confirms it and removed by a reset (`DELETE /v1/users/{account}/totp`,
+`aldapctl user totp-reset`).
+
+### Users
+
+`GET /v1/users` and `GET /v1/users/{account}` list the accounts of the directory copies with their
+profiles, access state (`ok`, `disabled`, `expired`, `locked_in_ad`), ALDAP block, whether an own
+password and 2FA exist, and the valid link without its code. `{account}` is the account name, the
+UPN, the upstream DN or the account key. `POST /v1/users/{account}/link` creates a link and returns
+its code once (`Cache-Control: no-store`). The calls need the scope `admin`, vault mode
+(`404 not_vault` otherwise) and the open store (`503 store_locked`); they read the copies, so they
+work without the upstream. `aldapctl user list|show|link|totp-reset` call them (docs/aldapctl.md).
+
+Password Modify and every other write operation over LDAP stay refused with `unwillingToPerform`
+in vault mode too.
+

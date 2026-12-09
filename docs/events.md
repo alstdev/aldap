@@ -113,3 +113,27 @@ from the copy when the event has no `ad_data`.
 
 `store_locked`, `local_block_set` and `sync_held` are in the default `events` of
 `[[notify.channel]]`.
+
+## Own-password events
+
+SPEC §18, §19 (docs/vault.md). None of them carries a password, a hash, a code or a secret; the
+account is the envelope field `account`.
+
+| `event` | level | `data` |
+|---|---|---|
+| `password_set` | low | `via`: `link`, `self_enroll` |
+| `password_changed` | low | `via`: `change` |
+| `password_link_created` | medium | `purpose` (`password`, `admin_2fa`), `by`, `expires` (RFC 3339) |
+| `password_link_used` | low | `purpose`, `by` (who created the link), `expires` |
+| `password_link_revoked` | low; medium for `attempts` | `purpose`, `by`, `expires`, `reason`: `replaced`, `attempts`, `expired`, `revoked` |
+| `totp_enrolled` | low | `by` |
+| `totp_reset` | medium | `by` |
+
+`bind_ok` of an `auth = "local"` profile has `data.via`: `local` (own password) or `directory`
+(transition period).
+
+`bind_fail` reasons of `auth = "local"` profiles: `totp_not_enrolled`, `totp_invalid`, `busy` (no
+free hash slot in time; the client sees LDAP `busy`) and `store_error` (a record cannot be read;
+`unavailable`). `busy` and `store_error` are service failures and count against nobody;
+`totp_invalid` counts like a wrong password; `totp_not_enrolled` and `no_local_password` follow
+docs/vault.md.
