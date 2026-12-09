@@ -66,6 +66,9 @@ type Validator struct {
 	Secrets secret.Resolver
 	// ReadFile reads certificate files; defaults to os.ReadFile.
 	ReadFile func(string) ([]byte, error)
+	// Stat describes a file that is checked without being read (the list
+	// of breached passwords); defaults to os.Stat.
+	Stat func(string) (os.FileInfo, error)
 	// Now defaults to time.Now.
 	Now func() time.Time
 	// globalClientCA is [tls].client_ca while profiles are validated.
@@ -113,6 +116,7 @@ func (v Validator) Validate(c *Config) *Report {
 	v.validateNotify("notify", &c.Notify, rep)
 	v.validateAPI("api", &c.API, rep)
 	c.Directory.validate("directory", rep)
+	v.validateVault("vault", c, rep)
 	v.validateWebAdmin("web.admin", c, true, rep)
 	validatePathCollisions(c, rep)
 	return rep
@@ -121,6 +125,9 @@ func (v Validator) Validate(c *Config) *Report {
 func (v Validator) withDefaults() Validator {
 	if v.ReadFile == nil {
 		v.ReadFile = os.ReadFile
+	}
+	if v.Stat == nil {
+		v.Stat = os.Stat
 	}
 	if v.Now == nil {
 		v.Now = time.Now
@@ -562,6 +569,7 @@ func (v Validator) validateProfile(path, name string, p *Profile, c *Config, rep
 	v.validateTLSOverride(path+".tls", &p.TLS, rep)
 	v.validateProfileMode(path, p, c, rep)
 	validateProfileAuth(path, p, c, rep)
+	validateProfileSecondFactor(path, p, rep)
 	v.validateProfileDirectory(path, p, rep)
 	v.validateProfileSources(path, p, c, rep)
 	v.validateProfileBind(path, p, rep)
@@ -1746,6 +1754,164 @@ func validateProfileAuth(path string, p *Profile, c *Config, rep *Report) {
 	}
 	if p.Mode != "proxy" {
 		rep.errorf(path+".auth", "local needs mode = proxy")
+	}
+}
+
+// MaxTOTPReuseWindow bounds profile.<name>.totp_reuse_window.
+const MaxTOTPReuseWindow = 24 * time.Hour
+
+// validateProfileSecondFactor checks second_factor, totp_reuse_window and
+// transition_until (SPEC §18.2, §19.3): each needs auth = local.
+func validateProfileSecondFactor(path string, p *Profile, rep *Report) {
+	if oneOf(rep, path+".second_factor", p.SecondFactor, "none", "totp") && p.SecondFactor == "totp" && p.Auth != "local" {
+		rep.errorf(path+".second_factor", "totp needs auth = local")
+	}
+	switch w := p.TOTPReuseWindow.D(); {
+	case w < 0 || w > MaxTOTPReuseWindow:
+		rep.errorf(path+".totp_reuse_window", "must be between 0s and %s", MaxTOTPReuseWindow)
+	case w > 0 && p.SecondFactor != "totp":
+		rep.errorf(path+".totp_reuse_window", "needs second_factor = totp")
+	}
+	if p.TransitionUntil == "" {
+		return
+	}
+	if _, err := time.Parse(time.RFC3339, p.TransitionUntil); err != nil {
+		rep.errorf(path+".transition_until", "must be an RFC 3339 time, e.g. 2027-03-01T00:00:00Z")
+	}
+	if p.Auth != "local" {
+		rep.errorf(path+".transition_until", "needs auth = local")
+	}
+	if p.SecondFactor == "totp" {
+		rep.warnf(path+".transition_until", "with second_factor = totp an account without an own password is refused in the transition period too: a bind without a 2FA code is never accepted")
+	}
+}
+
+// Transition returns the configured end of the transition period (the
+// zero time: none). The value was checked by the validator.
+func (p *Profile) Transition() time.Time {
+	t, err := time.Parse(time.RFC3339, p.TransitionUntil)
+	if err != nil {
+		return time.Time{}
+	}
+	return t
+}
+
+// Bounds of [vault] (SPEC §18.3-§18.5); internal/vault enforces the same.
+const (
+	VaultMinMemory      = 19 << 20
+	VaultMaxMemory      = 1 << 30
+	VaultMaxBreached    = 256 << 20
+	VaultMinLinkTTL     = 5 * time.Minute
+	VaultMaxLinkTTL     = 72 * time.Hour
+	vaultRecommendedMin = 15
+)
+
+// Validate checks the section on its own (the requirement of a breached
+// list in vault mode is checked with the whole configuration).
+func (v *Vault) Validate() error {
+	return sectionError(func(p string, r *Report) {
+		Validator{}.withDefaults().validateVault(p, &Config{Server: Server{Mode: "proxy"}, Vault: *v}, r)
+	}, "vault")
+}
+
+// Validate checks the section on its own.
+func (h *VaultHash) Validate() error { return sectionError(h.validate, "vault.hash") }
+
+func (h *VaultHash) validate(path string, rep *Report) {
+	if h.Memory < VaultMinMemory || h.Memory > VaultMaxMemory {
+		rep.errorf(path+".memory", "must be between 19MiB and 1GiB")
+	} else if h.Memory%1024 != 0 {
+		rep.errorf(path+".memory", "must be a whole number of KiB")
+	}
+	if h.Time < 2 || h.Time > 16 {
+		rep.errorf(path+".time", "must be between 2 and 16")
+	}
+	if h.Threads < 1 || h.Threads > 16 {
+		rep.errorf(path+".threads", "must be between 1 and 16")
+	}
+	if h.MaxParallel < 1 || h.MaxParallel > 64 {
+		rep.errorf(path+".max_parallel", "must be between 1 and 64")
+	}
+}
+
+// Validate checks the section on its own.
+func (l *VaultLink) Validate() error { return sectionError(l.validate, "vault.link") }
+
+func (l *VaultLink) validate(path string, rep *Report) {
+	if t := l.TTL.D(); t < VaultMinLinkTTL || t > VaultMaxLinkTTL {
+		rep.errorf(path+".ttl", "must be between %s and %s", VaultMinLinkTTL, VaultMaxLinkTTL)
+	}
+	if l.MaxAttempts < 1 || l.MaxAttempts > 20 {
+		rep.errorf(path+".max_attempts", "must be between 1 and 20")
+	}
+}
+
+// Validate checks the section on its own (see Vault.Validate).
+func (p *VaultPolicy) Validate() error {
+	return sectionError(func(path string, r *Report) {
+		Validator{}.withDefaults().validateVaultPolicy(path, p, false, r)
+	}, "vault.policy")
+}
+
+// validateVault checks [vault] (SPEC §18.3-§18.5).
+func (v Validator) validateVault(path string, c *Config, rep *Report) {
+	c.Vault.Hash.validate(path+".hash", rep)
+	v.validateVaultPolicy(path+".policy", &c.Vault.Policy, c.Server.Mode == "vault", rep)
+	c.Vault.Link.validate(path+".link", rep)
+}
+
+// validateVaultPolicy checks [vault.policy]; in vault mode either a
+// breached list or its explicit refusal is required.
+func (v Validator) validateVaultPolicy(path string, p *VaultPolicy, vault bool, rep *Report) {
+	switch {
+	case p.MinLength < 8 || p.MinLength > 128:
+		rep.errorf(path+".min_length", "must be between 8 and 128")
+	case p.MinLength < vaultRecommendedMin && vault:
+		rep.warnf(path+".min_length", "%d is below the recommended %d", p.MinLength, vaultRecommendedMin)
+	}
+	if p.MaxLength < p.MinLength || p.MaxLength > 1024 {
+		rep.errorf(path+".max_length", "must be between min_length and 1024")
+	}
+	if p.History < 0 || p.History > 24 {
+		rep.errorf(path+".history", "must be between 0 and 24")
+	}
+	oneOf(rep, path+".breached_check", p.BreachedCheck, "", "off")
+	switch {
+	case p.BreachedFile != "" && p.BreachedCheck == "off":
+		rep.errorf(path+".breached_check", "set either breached_file or breached_check = \"off\", not both")
+	case p.BreachedFile == "" && p.BreachedCheck != "off" && vault:
+		rep.errorf(path+".breached_file", "required for server.mode = vault: set a list of breached passwords or breached_check = \"off\"")
+	case p.BreachedCheck == "off" && vault:
+		rep.warnf(path+".breached_check", "off: new passwords are not compared with a list of breached ones")
+	}
+	if p.BreachedFile != "" {
+		v.validateBreachedFile(path+".breached_file", p.BreachedFile, rep)
+	}
+}
+
+// validateBreachedFile checks the list of breached passwords. The file
+// may be mounted only at run time: the offline check warns, the start
+// refuses (the list is read again there).
+func (v Validator) validateBreachedFile(path, file string, rep *Report) {
+	if !filepath.IsAbs(file) {
+		rep.errorf(path, "must be an absolute path")
+		return
+	}
+	problem := ""
+	switch st, err := v.Stat(file); {
+	case err != nil:
+		problem = err.Error()
+	case !st.Mode().IsRegular():
+		problem = "is not a regular file"
+	case st.Size() > VaultMaxBreached:
+		rep.errorf(path, "is larger than 256MiB")
+	}
+	switch {
+	case problem == "":
+	case v.StrictFiles:
+		rep.errorf(path, "%s", problem)
+	default:
+		rep.warnf(path, "%s (verified again at start)", problem)
 	}
 }
 

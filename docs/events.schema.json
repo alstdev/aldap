@@ -21,7 +21,10 @@
         "cert_expiring", "cert_renewed", "config_reload", "insecure_config", "shadow_diff",
         "api_call", "startup", "shutdown",
         "store_locked", "store_unlocked", "local_block_set", "local_block_removed",
-        "sync_held", "sync_approved", "sync_rejected"
+        "sync_held", "sync_approved", "sync_rejected",
+        "password_set", "password_changed",
+        "password_link_created", "password_link_used", "password_link_revoked",
+        "totp_enrolled", "totp_reset"
       ]
     },
     "level": { "type": "string", "enum": ["low", "medium", "high"] },
@@ -97,10 +100,68 @@
       "then": {
         "properties": {
           "reason": {
-            "enum": ["invalid_password", "unknown_account", "disabled", "locked_in_ad", "expired", "must_change", "anonymous", "not_member", "upstream_error", "blocked_local", "store_locked", "no_local_password"]
+            "enum": ["invalid_password", "unknown_account", "disabled", "locked_in_ad", "expired", "must_change", "anonymous", "not_member", "upstream_error", "blocked_local", "store_locked", "no_local_password", "totp_not_enrolled", "totp_invalid", "busy", "store_error"]
           }
         },
         "required": ["reason"]
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "bind_ok" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": { "via": { "enum": ["local", "directory"] } }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event": { "enum": ["password_set", "password_changed"] } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["via"],
+            "additionalProperties": false,
+            "properties": { "via": { "enum": ["link", "self_enroll", "change"] } }
+          }
+        },
+        "required": ["account"]
+      }
+    },
+    {
+      "if": { "properties": { "event": { "enum": ["password_link_created", "password_link_used", "password_link_revoked"] } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["purpose", "by", "expires"],
+            "additionalProperties": false,
+            "properties": {
+              "purpose": { "enum": ["password", "admin_2fa"] },
+              "by": { "type": "string" },
+              "expires": { "type": "string", "format": "date-time" },
+              "reason": { "enum": ["replaced", "attempts", "expired", "revoked"] }
+            }
+          }
+        },
+        "required": ["account"]
+      }
+    },
+    {
+      "if": { "properties": { "event": { "enum": ["totp_enrolled", "totp_reset"] } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["by"],
+            "additionalProperties": false,
+            "properties": { "by": { "type": "string" } }
+          }
+        },
+        "required": ["account"]
       }
     },
     {

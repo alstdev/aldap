@@ -943,15 +943,17 @@ func (p *Policy) take(key string, now time.Time, rps, burst int) bool {
 // reached the directory (or the mock) with a password. An unauthenticated
 // bind (reason anonymous) never leaves ALDAP and an upstream outage
 // (upstream_error) is not the account's fault, so neither locks it.
-var cacheableReasons = map[string]bool{"invalid_password": true, "unknown_account": true, "disabled": true, "locked_in_ad": true, "expired": true, "must_change": true, "not_member": true}
+//
+// A wrong 2FA code after the right password (totp_invalid, SPEC §19.1)
+// counts like a wrong password.
+var cacheableReasons = map[string]bool{"invalid_password": true, "unknown_account": true, "disabled": true, "locked_in_ad": true, "expired": true, "must_change": true, "not_member": true,
+	"totp_invalid": true}
 
 // Bind failures that are the service's, not the client's: a directory
-// outage and an auth = "local" profile while the store is locked. They
-// count against neither the address nor the account.
-const (
-	reasonUpstreamError = "upstream_error"
-	reasonStoreLocked   = "store_locked"
-)
+// outage, an auth = "local" profile while the store is locked or its
+// record unreadable, and a bind that found no free hash slot in time.
+// They count against neither the address nor the account.
+var serviceReasons = map[string]bool{"upstream_error": true, "store_locked": true, "store_error": true, "busy": true}
 
 // PostBind records the outcome of a bind and returns how long the answer
 // must be delayed (progressive delay and constant-time failure); elapsed is
@@ -1024,7 +1026,7 @@ func (p *Policy) recordFailure(ip, acct, pwHash, reason string, now time.Time) (
 	l := p.l
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if ip != "" && !p.Exempt(ip) && reason != reasonUpstreamError && reason != reasonStoreLocked {
+	if ip != "" && !p.Exempt(ip) && !serviceReasons[reason] {
 		ipCount = addFailure(l.ipFails, ip, now, p.cfg.IP.Window.D(), l.o.MaxEntries)
 		if len(l.delays) >= l.o.MaxEntries {
 			if _, ok := l.delays[ip]; !ok {

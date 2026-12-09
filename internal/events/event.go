@@ -50,6 +50,14 @@ const (
 	SyncHeld          = "sync_held"
 	SyncApproved      = "sync_approved"
 	SyncRejected      = "sync_rejected"
+
+	PasswordSet         = "password_set"
+	PasswordChanged     = "password_changed"
+	PasswordLinkCreated = "password_link_created"
+	PasswordLinkUsed    = "password_link_used"
+	PasswordLinkRevoked = "password_link_revoked"
+	TOTPEnrolled        = "totp_enrolled"
+	TOTPReset           = "totp_reset"
 )
 
 // Levels.

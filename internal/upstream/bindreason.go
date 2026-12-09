@@ -29,6 +29,18 @@ const (
 	ReasonStoreLocked Reason = "store_locked"
 	// ReasonNoLocalPassword: an auth = "local" profile and no own password.
 	ReasonNoLocalPassword Reason = "no_local_password"
+	// ReasonTOTPNotEnrolled: a second_factor = "totp" profile and an
+	// account without 2FA (SPEC §19.3).
+	ReasonTOTPNotEnrolled Reason = "totp_not_enrolled"
+	// ReasonTOTPInvalid: the 2FA code after the password is wrong, used
+	// or missing.
+	ReasonTOTPInvalid Reason = "totp_invalid"
+	// ReasonBusy: no hash slot became free in time (vault.hash.max_parallel);
+	// the password was not checked.
+	ReasonBusy Reason = "busy"
+	// ReasonStoreError: the record of the account could not be read from
+	// the store; the password was not checked.
+	ReasonStoreError Reason = "store_error"
 )
 
 // adDataRe extracts the data code of an AcceptSecurityContext diagnostic.

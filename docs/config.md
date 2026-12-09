@@ -227,6 +227,27 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `directory.guard_percent` | int | `20` | A sync that removes or disables more than this percentage of the accounts of the current copy is held for review (0-100; 100 never holds). |
 | `directory.guard_min_users` | int | `20` | The guard applies only when the current copy has at least this many accounts. |
 | `directory.respect_lockout` | bool | `false` | Refuse accounts that the directory has temporarily locked out (lockoutTime set at the last sync). Off: password guessing against the directory does not block own passwords. |
+| `vault` | table |  | Own passwords (server.mode = vault): hash costs, password policy, links for setting a password. |
+| `vault.hash` | table |  | Costs of the argon2id hash of an own password. |
+| `vault.hash.memory` | size | `64MiB` | Memory of one hash computation (19MiB-1GiB). A hash stored with other costs is recomputed after the next sign-in. |
+| `vault.hash.time` | int | `3` | Passes over the memory (2-16). |
+| `vault.hash.threads` | int | `1` | Threads of one hash computation (1-16). |
+| `vault.hash.max_parallel` | int | `4` | Hash computations at the same time (1-64): the memory in use is at most memory x max_parallel. Further binds wait up to 5 s and are then answered busy. |
+| `vault.policy` | table |  | Password policy: the starting values; values changed in the administrator panel are kept in the store and take precedence. |
+| `vault.policy.min_length` | int | `15` | Least number of characters (8-128); below 15 the configuration check warns. |
+| `vault.policy.max_length` | int | `128` | Largest number of characters (min_length-1024). |
+| `vault.policy.require_upper` | bool | `true` | At least one upper-case letter. |
+| `vault.policy.require_lower` | bool | `true` | At least one lower-case letter. |
+| `vault.policy.require_digit` | bool | `true` | At least one digit. |
+| `vault.policy.require_symbol` | bool | `true` | At least one of the 32 ASCII punctuation characters. |
+| `vault.policy.ascii_only` | bool | `true` | Only printable ASCII characters (0x20-0x7E). Off: any UTF-8 text, compared byte for byte as the client sends it. |
+| `vault.policy.deny_username` | bool | `true` | The password must not contain the user's name (account name, the part of the UPN or mail before @; names shorter than 3 characters are not looked for), ignoring case. |
+| `vault.policy.history` | int | `5` | A new password must differ from this many last ones (0-24; 0 = no check). |
+| `vault.policy.breached_file` | string |  | List of breached passwords a new password must not be in: one password or one SHA-1 (40 hex digits, optionally followed by :count) per line, at most 256MiB; held in memory. In vault mode either this or breached_check = "off" is required. |
+| `vault.policy.breached_check` | string |  | "off" states that new passwords are not compared with a list of breached ones; empty with breached_file. |
+| `vault.link` | table |  | Links for setting a password. |
+| `vault.link.ttl` | duration | `30m0s` | How long a link for setting a password is valid (5m-72h). |
+| `vault.link.max_attempts` | int | `5` | Wrong codes after which a link is revoked (1-20). |
 | `web` | table |  | Administrator panel and user page. |
 | `web.admin` | table |  | Administrator panel: administrators from the directory. |
 | `web.admin.upstream` | string |  | Upstream whose groups select the administrators; may be omitted when only one upstream is configured. |
@@ -285,6 +306,9 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `profile.<name>.upstream` | string |  | Name of the upstream to use. |
 | `profile.<name>.mode` | string | `"proxy"` | proxy, honeypot (every request is a honeytoken hit) or mock (answers from mock.file, no upstream). |
 | `profile.<name>.auth` | string | `"upstream"` | Who checks user passwords: upstream (the directory) or local (own passwords; needs server.mode = vault, cache.mode = replica and mode = proxy). |
+| `profile.<name>.second_factor` | string | `"none"` | none or totp: with totp the bind password is the own password followed by the six digits of the 2FA code, and an account without 2FA is refused (needs auth = local). |
+| `profile.<name>.totp_reuse_window` | duration | `0s` | With second_factor = totp: how long the same password and code is accepted again from the same client address, for applications that repeat the bind with stored credentials (0s-24h). 0s: every bind needs a fresh code. |
+| `profile.<name>.transition_until` | string |  | End of the transition period (RFC 3339, e.g. 2027-03-01T00:00:00Z; needs auth = local): until then an account without an own password is checked by the directory. Empty: no transition period. A date set in the administrator panel takes precedence. |
 | `profile.<name>.mock` | table |  | Mock mode source. |
 | `profile.<name>.mock.file` | string |  | TOML or CSV file with the entries served in mock mode. |
 | `profile.<name>.virtual_base` | string |  | DN the client sees; all DNs are rewritten under it and bases outside it get noSuchObject. |

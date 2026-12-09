@@ -24,6 +24,7 @@ type Config struct {
 	Notify    Notify    `toml:"notify" doc:"Human notifications."`
 	API       API       `toml:"api" doc:"Management HTTP API."`
 	Directory Directory `toml:"directory" doc:"Directory copy on disk, access state and the sync guard (server.mode = vault)."`
+	Vault     Vault     `toml:"vault" doc:"Own passwords (server.mode = vault): hash costs, password policy, links for setting a password."`
 	Web       Web       `toml:"web" doc:"Administrator panel and user page."`
 
 	// Upstreams and Profiles are keyed by name ([upstream.<name>], [profile.<name>]).
@@ -75,6 +76,42 @@ type Directory struct {
 	GuardPercent   int  `toml:"guard_percent" doc:"A sync that removes or disables more than this percentage of the accounts of the current copy is held for review (0-100; 100 never holds)."`
 	GuardMinUsers  int  `toml:"guard_min_users" doc:"The guard applies only when the current copy has at least this many accounts."`
 	RespectLockout bool `toml:"respect_lockout" doc:"Refuse accounts that the directory has temporarily locked out (lockoutTime set at the last sync). Off: password guessing against the directory does not block own passwords."`
+}
+
+// Vault holds [vault]: the own passwords of server.mode = vault (SPEC §18).
+type Vault struct {
+	Hash   VaultHash   `toml:"hash" doc:"Costs of the argon2id hash of an own password."`
+	Policy VaultPolicy `toml:"policy" doc:"Password policy: the starting values; values changed in the administrator panel are kept in the store and take precedence."`
+	Link   VaultLink   `toml:"link" doc:"Links for setting a password."`
+}
+
+// VaultHash holds [vault.hash] (SPEC §18.3).
+type VaultHash struct {
+	Memory      ByteSize `toml:"memory" doc:"Memory of one hash computation (19MiB-1GiB). A hash stored with other costs is recomputed after the next sign-in."`
+	Time        int      `toml:"time" doc:"Passes over the memory (2-16)."`
+	Threads     int      `toml:"threads" doc:"Threads of one hash computation (1-16)."`
+	MaxParallel int      `toml:"max_parallel" doc:"Hash computations at the same time (1-64): the memory in use is at most memory x max_parallel. Further binds wait up to 5 s and are then answered busy."`
+}
+
+// VaultPolicy holds [vault.policy] (SPEC §18.4).
+type VaultPolicy struct {
+	MinLength     int    `toml:"min_length" doc:"Least number of characters (8-128); below 15 the configuration check warns."`
+	MaxLength     int    `toml:"max_length" doc:"Largest number of characters (min_length-1024)."`
+	RequireUpper  bool   `toml:"require_upper" doc:"At least one upper-case letter."`
+	RequireLower  bool   `toml:"require_lower" doc:"At least one lower-case letter."`
+	RequireDigit  bool   `toml:"require_digit" doc:"At least one digit."`
+	RequireSymbol bool   `toml:"require_symbol" doc:"At least one of the 32 ASCII punctuation characters."`
+	ASCIIOnly     bool   `toml:"ascii_only" doc:"Only printable ASCII characters (0x20-0x7E). Off: any UTF-8 text, compared byte for byte as the client sends it."`
+	DenyUsername  bool   `toml:"deny_username" doc:"The password must not contain the user's name (account name, the part of the UPN or mail before @; names shorter than 3 characters are not looked for), ignoring case."`
+	History       int    `toml:"history" doc:"A new password must differ from this many last ones (0-24; 0 = no check)."`
+	BreachedFile  string `toml:"breached_file" doc:"List of breached passwords a new password must not be in: one password or one SHA-1 (40 hex digits, optionally followed by :count) per line, at most 256MiB; held in memory. In vault mode either this or breached_check = \"off\" is required."`
+	BreachedCheck string `toml:"breached_check" doc:"\"off\" states that new passwords are not compared with a list of breached ones; empty with breached_file."`
+}
+
+// VaultLink holds [vault.link] (SPEC §18.5).
+type VaultLink struct {
+	TTL         Duration `toml:"ttl" doc:"How long a link for setting a password is valid (5m-72h)."`
+	MaxAttempts int      `toml:"max_attempts" doc:"Wrong codes after which a link is revoked (1-20)."`
 }
 
 // Web holds [web]: the administrator panel and the user page (SPEC §20).
@@ -355,6 +392,9 @@ type Profile struct {
 	Upstream           string            `toml:"upstream" doc:"Name of the upstream to use."`
 	Mode               string            `toml:"mode" doc:"proxy, honeypot (every request is a honeytoken hit) or mock (answers from mock.file, no upstream)."`
 	Auth               string            `toml:"auth" doc:"Who checks user passwords: upstream (the directory) or local (own passwords; needs server.mode = vault, cache.mode = replica and mode = proxy)."`
+	SecondFactor       string            `toml:"second_factor" doc:"none or totp: with totp the bind password is the own password followed by the six digits of the 2FA code, and an account without 2FA is refused (needs auth = local)."`
+	TOTPReuseWindow    Duration          `toml:"totp_reuse_window" doc:"With second_factor = totp: how long the same password and code is accepted again from the same client address, for applications that repeat the bind with stored credentials (0s-24h). 0s: every bind needs a fresh code."`
+	TransitionUntil    string            `toml:"transition_until" doc:"End of the transition period (RFC 3339, e.g. 2027-03-01T00:00:00Z; needs auth = local): until then an account without an own password is checked by the directory. Empty: no transition period. A date set in the administrator panel takes precedence."`
 	Mock               Mock              `toml:"mock" doc:"Mock mode source."`
 	VirtualBase        string            `toml:"virtual_base" doc:"DN the client sees; all DNs are rewritten under it and bases outside it get noSuchObject."`
 	Bases              []string          `toml:"bases" doc:"Real upstream subtrees searched for users."`

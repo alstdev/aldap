@@ -18,6 +18,8 @@ var EventKinds = []string{
 	"cert_expiring", "cert_renewed", "config_reload", "insecure_config", "shadow_diff", "api_call",
 	"startup", "shutdown", "store_locked", "store_unlocked", "local_block_set", "local_block_removed",
 	"sync_held", "sync_approved", "sync_rejected",
+	"password_set", "password_changed", "password_link_created", "password_link_used", "password_link_revoked",
+	"totp_enrolled", "totp_reset",
 }
 
 // NotifyLockAliases are the [[notify.channel]].events names that select
@@ -79,6 +81,12 @@ func Default() *Config {
 		},
 		Store:     Store{Key: StoreKey{Keyholder: Keyholder{Timeout: d(5 * time.Second)}}},
 		Directory: Directory{GuardPercent: 20, GuardMinUsers: 20},
+		Vault: Vault{
+			Hash: VaultHash{Memory: 64 << 20, Time: 3, Threads: 1, MaxParallel: 4},
+			Policy: VaultPolicy{MinLength: 15, MaxLength: 128, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSymbol: true,
+				ASCIIOnly: true, DenyUsername: true, History: 5},
+			Link: VaultLink{TTL: d(30 * time.Minute), MaxAttempts: 5},
+		},
 		Ratelimit: Ratelimit{
 			Enabled:              true,
 			NegativeCacheTTL:     d(60 * time.Second),
@@ -152,6 +160,7 @@ func DefaultProfile() *Profile {
 		Transport:          "ldaps",
 		Mode:               "proxy",
 		Auth:               "upstream",
+		SecondFactor:       "none",
 		RDNAttr:            "cn",
 		UserBind:           UserBind{Allow: true},
 		NestedDepth:        10,
