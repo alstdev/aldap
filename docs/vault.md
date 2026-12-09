@@ -1,15 +1,16 @@
-# Store, key and ALDAP blocks
+# Store, key, directory copy and ALDAP blocks
 
-SPEC §15, §16, §17.4, §23. Packages: `internal/store` (encrypted files), `internal/keyholder`
-(second key half from a Keyholder service), `internal/dirstate` (ALDAP blocks); the daemon side is
-`cmd/aldap/vault.go` and `cmd/aldap/blocks.go`.
+SPEC §15, §16, §17, §23. Packages: `internal/store` (encrypted files), `internal/keyholder`
+(second key half from a Keyholder service), `internal/dirstate` (ALDAP blocks, access state, sync
+guard, administrator selection); the daemon side is `cmd/aldap/vault.go`, `cmd/aldap/blocks.go`,
+`cmd/aldap/replicadisk.go` and `cmd/aldap/admins.go`.
 
 ## Modes
 
 | `server.mode` | Store | What changes |
 |---|---|---|
 | `proxy` (default) | only with `[store]` | Nothing without `[store]`: no file is created or opened, upstream requests are byte for byte those of earlier versions (`TestProxyModeNoStore`, `TestUpstreamRequestsGolden`). With `[store]` the ALDAP blocks work. |
-| `vault` | required (`store.dir`) | Profiles may set `auth = "local"`. |
+| `vault` | required (`store.dir`) | Profiles may set `auth = "local"`. The replica copy is kept on disk and decides the access state of user binds (below). |
 
 `ALDAP_SERVER_MODE` overrides the file like every other key. `server.mode` and `store.dir` change
 only with a restart: a reload that changes them, adds `[store]` or removes it is refused and the
@@ -23,18 +24,24 @@ needs `server.mode = "vault"`, `mode = "proxy"` and `cache.mode = "replica"`.
 
 ## Store
 
-`store.dir` holds `vault.db`, a bbolt file owned by one process: a second process (or `aldapctl
-store rekey` while aldap runs) fails with "store is in use by another process". Start checks:
+`store.dir` holds two bbolt files owned by one process: `vault.db` (blocks, administrator
+selection) and `replica.db` (the directory copies, created on the first start). A second process (or
+`aldapctl store rekey` while aldap runs) fails with "store is in use by another process". Start
+checks:
 
 - the directory exists, has mode `0700` and lies on a local disk (NFS, SMB/CIFS and other network
   file systems are refused: their locks are not reliable);
-- `vault.db` is a regular file with mode `0600` (a symbolic link is refused);
-- the schema version is not newer than the binary knows (no downgrade).
+- `vault.db` and `replica.db` are regular files with mode `0600` (a symbolic link is refused);
+- the schema version is not newer than the binary knows (no downgrade); an older schema is
+  migrated on open (schema 2 adds the administrator selection).
+
+A damaged `replica.db` is never replaced: aldap does not start and names the file. Move it aside;
+the copies are rebuilt from the directory by the next syncs.
 
 The open header of `vault.db` holds the store identifier, the schema version, the data key wrapped by
 the key-encryption key and a key check value. Every record is sealed with AES-256-GCM under the data
-key; the additional data binds it to its bucket and record key, so a record moved to another place
-does not open. Record keys stay readable: the set of blocked accounts is known while the store is
+key (also in `replica.db`, which has no header of its own); the additional data binds it to its
+bucket and record key, so a record moved to another place does not open. Record keys stay readable: the set of blocked accounts is known while the store is
 locked (below).
 
 ## Key
@@ -130,15 +137,16 @@ The data is not re-encrypted: only the wrapping of the data key changes.
 ### Backup and restore
 
 `aldapctl store backup --out /var/backups/aldap-store.tar` (an `admin` token or the IPC socket)
-copies `vault.db` in one consistent read while aldap runs (`GET /v1/store/backup`). The file is
-written as `<out>.partial` (`0600`), checked to be a complete archive with `vault.db`, then renamed;
-an existing file is replaced only with `--force`.
+copies `vault.db` and `replica.db`, each in one consistent read, while aldap runs
+(`GET /v1/store/backup`). The file is written as `<out>.partial` (`0600`), checked to be a complete
+archive with `vault.db`, then renamed; an existing file is replaced only with `--force`.
 
 A backup is useless without both halves of the key **in force when it was taken**: a backup taken
 before a re-key needs the previous halves. Keep the halves of each period as long as its backups.
 
-Restore: stop aldap, extract `vault.db` into `store.dir` (owner the aldap user, mode `0600`), start
-aldap with the halves of the backup.
+Restore: stop aldap, extract `vault.db` and `replica.db` into `store.dir` (owner the aldap user,
+mode `0600`), start aldap with the halves of the backup. Without `replica.db` the copies are rebuilt
+from the directory.
 
 ## Locked store
 
@@ -148,6 +156,7 @@ aldap with the halves of the backup.
 | `auth = "local"` profiles | normal | bind → `unavailable`, before any directory lookup (`bind_fail{reason=store_locked}`, not counted by the rate limiter) |
 | ALDAP blocks in force | yes | yes: every blocked account stays blocked, also one whose block has passed its end (removed once the store opens) |
 | Block list, block, unblock | yes | `503 store_locked` |
+| Directory copy on disk | written after every applied sync, read at start | not read; a copy applied meanwhile is written once the store opens |
 | `/readyz` | — | unchanged (proxy profiles serve) |
 
 The state and its reason are in `aldapctl store status`, `GET /v1/store` and `store` in
@@ -190,3 +199,77 @@ one entry under the subtrees of the profiles of an upstream (`404` none, `409` s
 required (at most 500 characters). Events: `local_block_set`, `local_block_removed` (`by`, `reason`,
 `until`, `source` = `api`, `cli`, `expiry`; the account in the envelope, hashed with
 `events.hash_accounts`).
+
+## Directory copy on disk
+
+In `server.mode = "vault"` every profile with `cache.mode = "replica"` keeps its copy in
+`replica.db` (SPEC §17.1):
+
+- every applied copy is written (one record per profile); a failed write is logged, the copy in
+  memory keeps serving;
+- at start, or once the store is unlocked, a replica without a copy takes the one on disk and serves
+  it at once, also without the upstream; the next sync replaces it as usual;
+- a copy is tied to the profile and upstream sections it was built with (the cache fingerprint of
+  docs/cache.md): after a change of either, or a binary that encodes the copy differently, it is not
+  read and the profile waits for its first sync.
+
+`GET /v1/status` (`replicas`) and `aldapctl status` show for each replica profile whether it has a
+copy, its number of accounts, its age and its source (`upstream`, or `disk` until the first sync
+after start). `aldap_replica_age_seconds{profile}` counts the age of a copy read from disk from the
+time it was synced.
+
+In `proxy` mode nothing is written, also with `[store]`.
+
+## Access state
+
+The copy keeps service fields of each AD account that clients never see unless the profile returns
+them by its own rules: `objectGUID`, `sAMAccountName`, `userPrincipalName`, `userAccountControl`,
+`accountExpires` and, with `directory.respect_lockout = true`, `lockoutTime`.
+
+In vault mode, once a profile has a copy, a user bind is checked against it before the password
+leaves ALDAP (SPEC §17.2); the client sees `invalidCredentials`, the event says why:
+
+| State in the copy | `bind_fail` reason |
+|---|---|
+| not in the copy (removed from the selection, or the bind name does not resolve to one account) | `unknown_account` |
+| disabled (`userAccountControl` bit `0x2`) | `disabled` |
+| `accountExpires` passed on ALDAP's clock (also between two syncs) | `expired` |
+| `lockoutTime` set, only with `directory.respect_lockout = true` | `locked_in_ad` |
+
+A temporary lockout in the directory is not taken over by default. Before the first sync (or the
+first copy read from disk) the state is unknown and the directory decides. A UPN bind is pinned to
+the account its lookup found, as with ALDAP blocks. `kind = "generic"` directories have no standard
+attributes for a disabled or expired account: only the selection is checked. Proxy mode is
+unchanged.
+
+## Sync guard
+
+A sync that removes or disables more than `directory.guard_percent` (default 20) of the accounts of
+the copy in force is held when that copy has at least `directory.guard_min_users` (default 20)
+accounts (SPEC §17.3). The copy in force keeps serving; the first sync of a profile is never held.
+`guard_percent = 0` holds any loss.
+
+| | API (scope `admin`) | CLI |
+|---|---|---|
+| Review | `GET /v1/sync/{profile}/held` | `aldapctl sync review <profile> [--json]` |
+| Approve | `POST /v1/sync/{profile}/held {"decision": "approve", "id"}` | `aldapctl sync approve <profile>` |
+| Reject | `POST /v1/sync/{profile}/held {"decision": "reject", "id"}` | `aldapctl sync reject <profile>` |
+
+The review lists the accounts the snapshot removes or disables (`before`, `after`, `lost`,
+`percent`, `changes`). A held snapshot has an `id`; a decision that carries it applies only to that
+snapshot (`409 held_changed` when a newer one replaced it), and aldapctl always sends the one it
+showed. Approve applies the snapshot; reject drops it and the copy stays. A held snapshot lives in
+memory only: a newer held sync replaces it, a sync within the limit applies and clears it, a
+restart drops it.
+
+Events: `sync_held` (high, once per held change), `sync_approved`, `sync_rejected` (medium, `by`).
+
+## Administrator selection
+
+The members of the `[web.admin]` groups (`admin_group`, `operator_group`, `viewer_group`) are read
+from the upstream (`web.admin.upstream`, required with more than one upstream) at start, every
+5 minutes and right after the store is unlocked, and kept in the store; a failed read keeps the
+stored selection and is retried after 30 seconds. Nested groups count (AD: the in-chain matching
+rule; other directories: `member`/`uniqueMember` up to 10 levels). An account in several groups has
+the highest role. Each account is stored with its service fields (the access state above). Without
+role groups the stored selection is emptied. `aldapctl store status` shows the number of selected accounts.

@@ -96,6 +96,8 @@ SPEC §23.4 (docs/vault.md).
 | `store_locked` | high | `reason`: `keyholder_connect`, `keyholder_tls`, `keyholder_fingerprint`, `keyholder_refused`, `keyholder_clock_skew`, `keyholder_response`, `keyholder_url`, `invalid_half`, `half1_unreadable`, `wrong_key`; emitted once per reason |
 | `store_unlocked` | low | `reason`: `unlocked` |
 | `local_block_set`, `local_block_removed` | medium | `by`, `reason`, `until` (RFC 3339 or `null`), `source` (`api`, `cli`, `expiry`, later `panel`) |
+| `sync_held` | high | `profile`, `before`, `lost`, `percent`: a sync was held by the sync guard (docs/vault.md); emitted when a hold starts or its numbers change |
+| `sync_approved`, `sync_rejected` | medium | `profile`, `before`, `lost`, `percent`, `by` |
 
 The blocked account is the envelope field `account` (hashed to `account_hash` with
 `hash_accounts = true`), not a `data` field: the bus hashes only the envelope field.
@@ -105,4 +107,9 @@ The blocked account is the envelope field `account` (hashed to `account_hash` wi
 profile, the account has no own password). `blocked_local` and `no_local_password` count against the
 client address, not against the account; `store_locked` is not counted, like `upstream_error`.
 
-`store_locked` and `local_block_set` are in the default `events` of `[[notify.channel]]`.
+`bind_fail` reasons of the access state in vault mode (docs/vault.md): `unknown_account`,
+`disabled`, `expired`, `locked_in_ad`, the same reasons a directory refusal gives; the refusal comes
+from the copy when the event has no `ad_data`.
+
+`store_locked`, `local_block_set` and `sync_held` are in the default `events` of
+`[[notify.channel]]`.

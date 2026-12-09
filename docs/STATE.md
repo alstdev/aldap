@@ -2,6 +2,14 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 21 — копія каталогу на диску, стан доступу, запобіжник, версія 0.5.0 (2026-12-09)
+- Зроблено: `replica.db` (копія профілю в режимі vault, прив'язана до відбитка конфігурації; старт без upstream — `source=disk`), службові поля AD у копії, стан доступу bind (`unknown_account`, `disabled`, `expired`, `locked_in_ad` лише з `respect_lockout`), запобіжник (утримання, `/v1/sync/{profile}/held`, `aldapctl sync review|approve|reject`, події `sync_held|approved|rejected`), вибірка адміністраторів `[web.admin]` у сховищі (схема 2).
+- Код: `internal/dirstate/{access,guard,replica,admins}.go`, `internal/vdir/access.go`, `internal/cache/replica.go` (Guard, Restore, Held), `internal/store` (`replica.db`, `ReplaceBucket`), `cmd/aldap/{replicadisk,admins}.go`, `internal/api/sync.go`.
+- Тести: сценарії 63–70 (`internal/vdir/access_test.go`, `internal/cache/guard_test.go`, `internal/dirstate/*_test.go`, `cmd/aldap/stage21_test.go`), Samba — `TestSamba_AccessState`; `make integration-samba` у сесії зелений (11 тестів; dockerd з дзеркалом `mirror.gcr.io` через ліміт Docker Hub).
+- Перенесено в Stage 22: bind із власним паролем у сценаріях 63 і 66 (КП Stage 22).
+- OPEN: стан доступу для `kind = "generic"` (лише вибірка) — `docs/DECISIONS.md`.
+- Далі: Stage 22 — власні паролі.
+
 ## Stage 20 — сховище, ключ, режими, блокування ALDAP, версія 0.4.0 (2026-12-09)
 - Зроблено: `server.mode`, `profile.<name>.auth`; `internal/store` (bbolt, AES-256-GCM, ключ із двох половин, перевірка ключа, схема, один процес, перевірки прав і локального диска, резервна копія, зміна ключа); `internal/keyholder` (клієнт з відбитком сертифіката, повтори лише на транспортних помилках) і підставний сервер `khtest`; `internal/dirstate` (блокування ALDAP).
 - Демон: `cmd/aldap/vault.go` (відкриття, закритий стан, запит половини у фоні, перемикання джерела другої половини через reload з перевіркою), `cmd/aldap/blocks.go`; vdir: bind, пошук, групи, репліка; API `/v1/blocks`, `/v1/store*`; `aldapctl blocks`, `user block|unblock`, `store init|status|unlock|backup|rekey|keyholder-slot`.

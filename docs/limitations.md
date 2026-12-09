@@ -40,6 +40,18 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 13
   reload that moves the second key half to the Keyholder uses one release.
 - **Store checks on Windows:** the `0700`/`0600` modes and the network file system check apply on
   Linux (the mode check on every Unix); on Windows the store directory is protected with its ACL.
+- **No copy without the directory and the store:** a restart while the store is locked and the
+  upstream is down leaves replica profiles without a copy (`unavailable`) until either returns.
+- **A copy on disk is tied to its configuration:** after a change of the profile or upstream section,
+  or an upgrade that encodes the copy differently, it is not read and the profile waits for a sync.
+- **`kind = "generic"` has no disabled or expired state:** only the selection is checked (OPEN in
+  docs/DECISIONS.md).
+- **`lockoutTime` stays set in AD after a lockout ends** until the next successful logon or an
+  administrator clears it; with `directory.respect_lockout = true` such an account is refused until
+  the next sync that sees it cleared.
+- **A held snapshot is lost on restart:** the next sync is checked again.
+- **A profile named `review`, `approve` or `reject`** cannot use the short form `aldapctl sync
+  <profile>`; use the API (`POST /v1/profiles/{name}/sync`) or the TUI.
 - **Store backups follow the key in force when they were taken:** after `aldapctl store rekey` an
   older backup needs the previous halves.
 

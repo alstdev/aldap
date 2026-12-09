@@ -43,6 +43,8 @@ usage error.
 | `config validate <file>` | `PUT /v1/config?dry_run=true` |
 | `test <profile> --filter F [--base DN] [--scope base\|one\|sub] [--attrs a,b] [--size-limit N]` | `POST /v1/profiles/{name}/test` |
 | `sync <profile>` * | `POST /v1/profiles/{name}/sync` |
+| `sync review <profile> [--json]` | `GET /v1/sync/{profile}/held` |
+| `sync approve <profile>` *, `sync reject <profile>` * | shows the held snapshot, asks, then `POST /v1/sync/{profile}/held` with its `id` |
 | `baseline learn <profile> [--for 24h]` * | `POST /v1/baseline/{profile}/learn` |
 | `record start\|stop <profile>` * | `POST /v1/profiles/{name}/record` (`409 no_record_file` without `record.file`; docs/record.md) |
 | `replay <file> --profile P [--json]` | `POST /v1/profiles/{name}/test` per recorded search |

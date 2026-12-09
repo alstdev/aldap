@@ -62,9 +62,10 @@ All answers are JSON except `GET /v1/config` (`application/toml`), `/metrics` (P
 | `POST /v1/profiles/{name}/record` | `{"state": "on"\|"off"}` starts or stops the recorder of the profile (`internal/record`, docs/record.md); `404` unknown profile, `409 no_record_file` without `record.file`, `500` when the file cannot be opened (symbolic link, not a regular file, no permission) |
 | `POST /v1/baseline/{profile}/learn` | `ids.Engine.Learn` (the baseline window is process-wide) |
 | `GET /v1/blocks`, `POST /v1/blocks`, `DELETE /v1/blocks/{account}` | ALDAP blocks (`internal/dirstate`, docs/vault.md): `404 no_store` without `[store]`, `503 store_locked` while the store is locked, `409 exists` (already blocked), `409 ambiguous` (the name matches several entries), `404 not_found`, `503 unavailable` (the directory cannot be asked) |
-| `GET /v1/store` | state of the store (`mode`, `configured`, `state` = `none`/`locked`/`unlocked`, `reason`, `half2` = `file`/`keyholder`, `schema`, `blocks`); never a key |
+| `GET /v1/sync/{profile}/held`, `POST /v1/sync/{profile}/held` (`admin`) | the snapshot held by the sync guard and the decision on it (`{"decision": "approve"\|"reject", "id"}`, docs/vault.md): `404 not_held`, `409 held_changed` (a newer snapshot replaced the reviewed one), `404` unknown profile, `409 not_replica` |
+| `GET /v1/store` | state of the store (`mode`, `configured`, `state` = `none`/`locked`/`unlocked`, `reason`, `half2` = `file`/`keyholder`, `schema`, `blocks`, `admins`); never a key |
 | `POST /v1/store/unlock` (`admin`) | one more request for the second key half (`503 unavailable` with the reason when it fails) |
-| `GET /v1/store/backup` (`admin`) | `application/x-tar` with a consistent copy of `vault.db` (`Cache-Control: no-store`) |
+| `GET /v1/store/backup` (`admin`) | `application/x-tar` with a consistent copy of `vault.db` and `replica.db` (`Cache-Control: no-store`) |
 | `GET /metrics` | `metrics.Handler` |
 | `GET /healthz`, `/readyz` | process alive; every `proxy` profile has an upstream server `up` |
 
