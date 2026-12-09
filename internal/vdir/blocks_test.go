@@ -190,7 +190,7 @@ func TestBlocks_Replica(t *testing.T) {
 func TestBlocks_LocalAuth(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t, func(p *config.Profile) { p.Auth = "local" })
-	before, binds := f.dc.Calls(), f.userBinds()
+	before := f.dc.Calls()
 	for _, name := range []string{"alice.adams@test.aldap", "nobody@test.aldap", "cn=alice.adams," + usersDN} {
 		res := f.d.Bind(ctx, &listener.Conn{}, name, []byte("alice.adams-pass"))
 		if res.Code != ldap.LDAPResultUnavailable || f.ev.last(events.BindFail).Reason != string(upstream.ReasonStoreLocked) {
@@ -204,7 +204,15 @@ func TestBlocks_LocalAuth(t *testing.T) {
 	if after := f.dc.Calls(); after.Binds != before.Binds || after.Searches != before.Searches {
 		t.Fatal("a locked local profile reached the upstream")
 	}
+	// An open store without a copy of the directory: still no verdict.
 	f.d.o.Store = storeState(false)
+	f.d.o.Local = &LocalOptions{Passwords: &fakeLocal{}}
+	f.d.o.Access = &AccessOptions{}
+	if res := f.d.Bind(ctx, &listener.Conn{}, "alice.adams@test.aldap", []byte("alice.adams-pass")); res.Code != ldap.LDAPResultUnavailable {
+		t.Fatalf("no copy: %v", res)
+	}
+	f.resync(t)
+	binds := f.userBinds()
 	res := f.d.Bind(ctx, &listener.Conn{}, "alice.adams@test.aldap", []byte("alice.adams-pass"))
 	if res.Code != ldap.LDAPResultInvalidCredentials || f.ev.last(events.BindFail).Reason != string(upstream.ReasonNoLocalPassword) {
 		t.Fatalf("unlocked: %v", res)

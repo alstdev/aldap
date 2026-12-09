@@ -16,11 +16,23 @@ import (
 	"aldap/internal/upstream"
 )
 
-// serviceAttrList lists the service attributes of an AD account the copy
-// keeps (SPEC §17.1); lockoutTime only with directory.respect_lockout.
+// Attributes of a kind = generic account the copy keeps for the binds of
+// an auth = "local" profile: its name and its user@domain form.
+const (
+	attrUID  = "uid"
+	attrMail = "mail"
+)
+
+// serviceAttrList lists the service attributes of an account the copy
+// keeps (SPEC §17.1): for Active Directory the names and the access
+// state, lockoutTime only with directory.respect_lockout; for kind =
+// generic the names alone.
 func (d *Directory) serviceAttrList() []string {
-	if d.o.Access == nil || d.rules.Kind != "ad" {
+	if d.o.Access == nil {
 		return nil
+	}
+	if d.rules.Kind != "ad" {
+		return []string{attrUID, attrMail}
 	}
 	out := []string{attrObjectGUID, dirstate.AttrSAMAccountName, dirstate.AttrUserPrincipalName,
 		dirstate.AttrUserAccountControl, dirstate.AttrAccountExpires}
@@ -52,11 +64,16 @@ func (d *Directory) withServiceAttrs(attrs []string) []string {
 }
 
 // serviceFields reads the service fields of an upstream entry. kind =
-// generic keeps the DN only: its directory has no standard attributes for
-// a disabled or expired account.
+// generic keeps the DN and the names (uid as the account name, mail as
+// its user@domain form): its directory has no standard attributes for a
+// disabled or expired account.
 func (d *Directory) serviceFields(e upstream.Entry) dirstate.Account {
 	a := dirstate.Account{GUID: d.entryGUID(e), DN: e.DN}
-	if d.o.Access == nil || d.rules.Kind != "ad" {
+	if d.o.Access == nil {
+		return a
+	}
+	if d.rules.Kind != "ad" {
+		a.SAM, a.UPN = e.First(attrUID), e.First(attrMail)
 		return a
 	}
 	a.SAM = e.First(dirstate.AttrSAMAccountName)
@@ -127,6 +144,10 @@ func replicaAccounts(data any) []dirstate.Account {
 	}
 	return out
 }
+
+// ReplicaAccounts lists the service fields of every user of a copy of the
+// profile (a value SyncReplica or DecodeReplica returned).
+func ReplicaAccounts(data any) []dirstate.Account { return replicaAccounts(data) }
 
 // GuardDiff compares a new copy of the profile with the current one
 // (SPEC §17.3): both are values SyncReplica or DecodeReplica returned.

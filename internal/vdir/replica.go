@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"aldap/internal/dirstate"
+	"aldap/internal/ldapfilter"
 	"aldap/internal/listener"
 	"aldap/internal/upstream"
 )
@@ -25,6 +26,11 @@ type replicaData struct {
 	mem   *membership
 	// byKey indexes users by account key (dirstate.AccountKey).
 	byKey map[string]int
+	// byName, byAlias and byDN index users for the binds of an auth =
+	// "local" profile: by the lower-cased account name (sAMAccountName,
+	// uid), the lower-cased userPrincipalName (mail) and the canonical
+	// virtual DN. A name several users share lists them all.
+	byName, byAlias, byDN map[string][]int
 }
 
 type replicaUser struct {
@@ -37,11 +43,22 @@ type replicaUser struct {
 	acct dirstate.Account
 }
 
-// index builds byKey.
+// index builds the indexes.
 func (rd *replicaData) index() {
 	rd.byKey = make(map[string]int, len(rd.users))
+	rd.byName, rd.byAlias, rd.byDN = map[string][]int{}, map[string][]int{}, map[string][]int{}
 	for i := range rd.users {
-		rd.byKey[rd.users[i].acct.Key()] = i
+		u := &rd.users[i]
+		rd.byKey[u.acct.Key()] = i
+		if n := strings.ToLower(u.acct.SAM); n != "" {
+			rd.byName[n] = append(rd.byName[n], i)
+		}
+		if a := strings.ToLower(u.acct.UPN); a != "" {
+			rd.byAlias[a] = append(rd.byAlias[a], i)
+		}
+		if dn, err := ldapfilter.ParseDN(u.full.dn); err == nil {
+			rd.byDN[dn.Canonical()] = append(rd.byDN[dn.Canonical()], i)
+		}
 	}
 }
 

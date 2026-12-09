@@ -83,6 +83,9 @@ type Options struct {
 	// keeps the service fields with the copy (SPEC §17.1, §17.2);
 	// server.mode = vault only, nil otherwise.
 	Access *AccessOptions
+	// Local checks the own passwords of an auth = "local" profile (SPEC
+	// §18); nil otherwise.
+	Local *LocalOptions
 }
 
 // AccessOptions tune the access state (server.mode = vault).

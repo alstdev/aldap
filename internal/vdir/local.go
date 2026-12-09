@@ -1,0 +1,265 @@
+package vdir
+
+// This file: the user bind of an auth = "local" profile (SPEC §18.1): the
+// account is looked up in the directory copy, the password is ALDAP's
+// own. The upstream is asked only in the transition period, for an
+// account that has no own password yet (SPEC §18.2).
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/go-ldap/ldap/v3"
+
+	"aldap/internal/ldapfilter"
+	"aldap/internal/listener"
+	"aldap/internal/profile"
+	"aldap/internal/ratelimit"
+	"aldap/internal/store"
+	"aldap/internal/totp"
+	"aldap/internal/upstream"
+	"aldap/internal/vault"
+)
+
+// OwnPasswords checks ALDAP's own passwords and the 2FA codes of
+// applications (internal/vault).
+type OwnPasswords interface {
+	// Check compares the password with the hash of the account.
+	Check(ctx context.Context, key string, password []byte) (vault.Outcome, error)
+	// Dummy spends one hash computation: what a refusal without a hash
+	// costs.
+	Dummy(ctx context.Context, password []byte) error
+	TOTPEnrolled(key string) (bool, error)
+	CheckTOTPReuse(key, scope string, bound []byte, code string, window time.Duration) (bool, error)
+}
+
+// LocalOptions serve the binds of an auth = "local" profile.
+type LocalOptions struct {
+	Passwords OwnPasswords
+	// Transition returns the end of the transition period of the profile
+	// (the zero time: none); nil = none.
+	Transition func() time.Time
+}
+
+// Where a user bind was checked (bind_ok data.via).
+const (
+	viaLocal     = "local"
+	viaDirectory = "directory"
+)
+
+// Values of profile.<name>.second_factor.
+const secondFactorTOTP = "totp"
+
+// unavailable is the answer while the own passwords cannot be checked.
+func unavailable() listener.Result {
+	return listener.Result{Code: ldap.LDAPResultUnavailable, Diagnostic: "temporarily unavailable"}
+}
+
+// localBind checks a user bind of an auth = "local" profile. Every
+// refusal after the account lookup costs one hash computation, so the
+// answer time tells neither whether the account exists nor its state.
+func (d *Directory) localBind(ctx context.Context, b *bindCtx, bn profile.BindName, password []byte) listener.Result {
+	if d.o.Local == nil || d.o.Store == nil || d.o.Store.Locked() {
+		// Own passwords cannot be read until the second key half arrives
+		// (SPEC §16.3): every account gets the same answer, known or not.
+		b.reason = upstream.ReasonStoreLocked
+		return unavailable()
+	}
+	var rd *replicaData
+	if d.o.Replica != nil {
+		rd, _ = d.replicaData() //nolint:errcheck // no copy is handled below
+	}
+	if rd == nil {
+		// No copy of the directory yet (first start, no sync): nobody can
+		// be told from an unknown account.
+		b.reason = upstream.ReasonUpstreamError
+		return unavailable()
+	}
+	u := rd.find(strings.TrimSpace(b.name), bn, d.rules.Kind == "ad")
+	if u == nil {
+		return d.localRefuse(ctx, b, password, upstream.ReasonUnknownAccount)
+	}
+	if !d.rekeyTo(b, ratelimit.AccountKey(u.acct.SAM)) {
+		return *refusal()
+	}
+	b.guid, b.target, b.resolved = u.acct.GUID, u.up, true
+	if d.blockedAccount(u.guid, u.up) {
+		return d.localRefuse(ctx, b, password, upstream.ReasonBlockedLocal)
+	}
+	if d.o.Access != nil {
+		if r := u.acct.Refusal(d.now(), d.o.Access.RespectLockout); r != "" {
+			return d.localRefuse(ctx, b, password, accessReasons[r])
+		}
+	}
+	return d.localPassword(ctx, b, u, password)
+}
+
+// localPassword checks the own password of a resolved account and, with
+// second_factor = "totp", the code after it (SPEC §19.3). The password is
+// checked before the code: a wrong password does not spend a code.
+func (d *Directory) localPassword(ctx context.Context, b *bindCtx, u *replicaUser, password []byte) listener.Result {
+	lp := d.o.Local.Passwords
+	key := u.acct.Key()
+	pw, code := password, ""
+	withTOTP := d.rules.SecondFactor == secondFactorTOTP
+	if withTOTP {
+		enrolled, err := lp.TOTPEnrolled(key)
+		if err != nil {
+			return d.localError(b, err)
+		}
+		if !enrolled {
+			// Also in the transition period: a profile with 2FA never
+			// accepts a bind without a code.
+			return d.localRefuse(ctx, b, password, upstream.ReasonTOTPNotEnrolled)
+		}
+		p, c, ok := totp.SplitPassword(password)
+		if !ok {
+			return d.localRefuse(ctx, b, password, upstream.ReasonTOTPInvalid)
+		}
+		pw, code = p, c
+	}
+	out, err := lp.Check(ctx, key, pw)
+	switch {
+	case err != nil:
+		return d.localError(b, err)
+	case out == vault.NoPassword && !withTOTP && d.inTransition():
+		return d.transitionBind(ctx, b, u, password)
+	case out == vault.NoPassword:
+		return d.localRefuse(ctx, b, password, upstream.ReasonNoLocalPassword)
+	case out != vault.OK:
+		b.reason = upstream.ReasonInvalidPassword
+		return invalidCredentials
+	}
+	if withTOTP {
+		ok, err := lp.CheckTOTPReuse(key, d.rules.Name+"\x00"+b.ip, password, code, d.rules.TOTPReuseWindow)
+		switch {
+		case errors.Is(err, vault.ErrNotFound):
+			b.reason = upstream.ReasonTOTPNotEnrolled // reset meanwhile
+			return invalidCredentials
+		case err != nil:
+			return d.localError(b, err)
+		case !ok:
+			b.reason = upstream.ReasonTOTPInvalid
+			return invalidCredentials
+		}
+	}
+	b.upstreamDN, b.via = u.up, viaLocal
+	return listener.Success
+}
+
+// inTransition reports whether the transition period of the profile is
+// running (SPEC §18.2).
+func (d *Directory) inTransition() bool {
+	if d.o.Local.Transition == nil {
+		return false
+	}
+	t := d.o.Local.Transition()
+	return !t.IsZero() && d.now().Before(t)
+}
+
+// transitionBind checks an account without an own password in the
+// upstream, as in proxy mode (SPEC §18.2). The password goes to the
+// directory and nowhere else: nothing of it is kept.
+func (d *Directory) transitionBind(ctx context.Context, b *bindCtx, u *replicaUser, password []byte) listener.Result {
+	if d.up == nil {
+		b.reason = upstream.ReasonNoLocalPassword
+		return invalidCredentials
+	}
+	if err := d.up.UserBind(ctx, u.up, string(password)); err != nil {
+		return d.bindError(b, err)
+	}
+	b.upstreamDN, b.via = u.up, viaDirectory
+	return listener.Success
+}
+
+// localRefuse refuses a bind of a local profile after one hash
+// computation.
+func (d *Directory) localRefuse(ctx context.Context, b *bindCtx, password []byte, reason upstream.Reason) listener.Result {
+	if err := d.o.Local.Passwords.Dummy(ctx, password); err != nil {
+		return d.localError(b, err)
+	}
+	b.reason = reason
+	return invalidCredentials
+}
+
+// localError answers a bind whose password could not be checked: no free
+// hash slot in time (busy: the client may retry), a store locked
+// meanwhile, or an unreadable record. None of them is a failed attempt of
+// the account.
+func (d *Directory) localError(b *bindCtx, err error) listener.Result {
+	switch {
+	case errors.Is(err, vault.ErrBusy):
+		b.reason = upstream.ReasonBusy
+		return listener.Result{Code: ldap.LDAPResultBusy, Diagnostic: "busy, try again"}
+	case errors.Is(err, store.ErrLocked):
+		b.reason = upstream.ReasonStoreLocked
+	default:
+		b.reason = upstream.ReasonStoreError
+		d.log.Error("own password not checked", "conn_id", b.conn.ID(), "err", err)
+	}
+	return unavailable()
+}
+
+// find returns the one user of the copy a bind name denotes (SPEC §18.1),
+// nil for none or several: a virtual DN names the user with that DN;
+// DOMAIN\user and a bare name the account with that sAMAccountName (uid);
+// user@domain the account with that userPrincipalName (mail), else, in
+// Active Directory, the account whose sAMAccountName is user in the
+// domain the DC components of its DN spell (the implicit UPN; an explicit
+// userPrincipalName is preferred, MS-ADTS 5.1.1.1.1).
+func (rd *replicaData) find(name string, bn profile.BindName, ad bool) *replicaUser {
+	one := func(idx []int) *replicaUser {
+		if len(idx) != 1 {
+			return nil
+		}
+		return &rd.users[idx[0]]
+	}
+	switch bn.Form {
+	case profile.FormVirtualDN:
+		dn, err := ldapfilter.ParseDN(name)
+		if err != nil {
+			return nil
+		}
+		return one(rd.byDN[dn.Canonical()])
+	case profile.FormDomain, profile.FormAccount:
+		return one(rd.byName[strings.ToLower(bn.Account)])
+	case profile.FormUPN:
+		upn := strings.ToLower(bn.Upstream)
+		if idx := rd.byAlias[upn]; len(idx) > 0 {
+			return one(idx)
+		}
+		at := strings.LastIndexByte(upn, '@')
+		if !ad || at <= 0 {
+			return nil
+		}
+		var match []int
+		for _, i := range rd.byName[upn[:at]] {
+			if dnsDomain(rd.users[i].up) == upn[at+1:] {
+				match = append(match, i)
+			}
+		}
+		return one(match)
+	default:
+		// Real directory DNs are never accepted: only the virtual tree
+		// exists.
+		return nil
+	}
+}
+
+// dnsDomain spells the DNS name of the domain a DN lies in from its DC
+// components, lower-cased ("" when it has none).
+func dnsDomain(dn string) string {
+	p, err := ldapfilter.ParseDN(dn)
+	if err != nil {
+		return ""
+	}
+	var parts []string
+	for _, r := range p.RDNs {
+		if len(r.AVAs) == 1 && strings.EqualFold(r.AVAs[0].Type, "dc") && !r.AVAs[0].Hex {
+			parts = append(parts, strings.ToLower(r.AVAs[0].Value))
+		}
+	}
+	return strings.Join(parts, ".")
+}

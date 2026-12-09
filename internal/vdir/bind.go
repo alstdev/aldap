@@ -84,6 +84,9 @@ func (d *Directory) Bind(ctx context.Context, c *listener.Conn, name string, pas
 		ev.Upstream, ev.UpstreamServer = d.upstreamName(), b.server
 		ev.Duration = d.now().Sub(start)
 		ev.Data = map[string]any{"bind_kind": string(b.kind)}
+		if b.via != "" {
+			ev.Data["via"] = b.via
+		}
 		if b.upstreamDN != "" {
 			ev.Data["upstream_dn"] = b.upstreamDN
 		}
@@ -159,7 +162,11 @@ func (d *Directory) rekey(b *bindCtx, e *upstream.Entry) bool {
 	if e == nil {
 		return true
 	}
-	key := ratelimit.AccountKey(e.First(d.identityAttr()))
+	return d.rekeyTo(b, ratelimit.AccountKey(e.First(d.identityAttr())))
+}
+
+// rekeyTo switches the guard to a canonical account key (see rekey).
+func (d *Directory) rekeyTo(b *bindCtx, key string) bool {
 	if key == "" || key == b.key {
 		return true
 	}
@@ -308,6 +315,9 @@ type bindCtx struct {
 	data         string
 	upstreamDN   string
 	server       string
+	// via is where a user bind of an auth = "local" profile was checked
+	// (local, directory); empty otherwise.
+	via string
 }
 
 // anonymousBind handles empty names or passwords: an anonymous bind is
@@ -359,11 +369,8 @@ func (d *Directory) bind(ctx context.Context, b *bindCtx, password []byte) liste
 		d.honeytokenHit(b.conn, "bind", h.Account)
 		return invalidCredentials
 	}
-	if d.rules.Auth == "local" && (d.o.Store == nil || d.o.Store.Locked()) {
-		// Own passwords cannot be read until the second key half arrives
-		// (SPEC §16.3): every account gets the same answer, known or not.
-		b.reason = upstream.ReasonStoreLocked
-		return listener.Result{Code: ldap.LDAPResultUnavailable, Diagnostic: "temporarily unavailable"}
+	if d.rules.Auth == "local" {
+		return d.localBind(ctx, b, bn, password)
 	}
 	if d.up == nil {
 		b.reason = upstream.ReasonUnknownAccount
@@ -555,10 +562,9 @@ func (d *Directory) blockedEntry(e upstream.Entry) bool {
 	return d.blockedAccount(e.First(attrObjectGUID), e.DN)
 }
 
-// localChecks applies what ALDAP decides itself before the password is
-// checked: an ALDAP block (SPEC §17.4), the access state of the directory
-// copy (SPEC §17.2) and an auth = "local" profile, whose own passwords are
-// not available yet (SPEC §18).
+// localChecks applies what ALDAP decides itself before the password goes
+// to the upstream: an ALDAP block (SPEC §17.4) and the access state of the
+// directory copy (SPEC §17.2).
 func (d *Directory) localChecks(b *bindCtx) *listener.Result {
 	if d.blocksActive() {
 		if !b.resolved {
@@ -571,14 +577,7 @@ func (d *Directory) localChecks(b *bindCtx) *listener.Result {
 			return refusal()
 		}
 	}
-	if res := d.accessCheck(b); res != nil {
-		return res
-	}
-	if d.rules.Auth == "local" {
-		b.reason = upstream.ReasonNoLocalPassword
-		return refusal()
-	}
-	return nil
+	return d.accessCheck(b)
 }
 
 // bindError maps an upstream bind failure (SPEC §4.3).
