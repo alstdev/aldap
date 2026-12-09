@@ -1,0 +1,202 @@
+// Package vault keeps ALDAP's own passwords (SPEC §18) and the 2FA
+// secrets of accounts (SPEC §19) in the store: argon2id hashes with a
+// bound on concurrent computations, the password policy with its values
+// from the store, the links for setting a password and the codes of
+// applications. The password of the directory is never given to this
+// package: nothing here can store it.
+//
+// Records are keyed by the account key (objectGUID, else the canonical
+// DN), like the ALDAP blocks: an account has one password in every
+// profile.
+package vault
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"aldap/internal/events"
+	"aldap/internal/store"
+)
+
+// Store is what the vault needs from internal/store.
+type Store interface {
+	Get(bucket, key string) ([]byte, error)
+	Put(bucket, key string, value []byte) error
+	Delete(bucket, key string) error
+	ForEach(bucket string, fn func(key string, value []byte) error) error
+	Keys(bucket string) ([]string, error)
+	MAC(label string, parts ...[]byte) ([]byte, error)
+}
+
+// Account names a directory account for the vault.
+type Account struct {
+	// Key is the account key (dirstate.AccountKey).
+	Key string
+	// Name is the name for events and people (sAMAccountName, uid).
+	Name string
+	// Names are the user's names a password must not contain
+	// (deny_username): the account name and the UPN or mail.
+	Names []string
+}
+
+// Config is the configuration of the vault ([vault.*]).
+type Config struct {
+	Hash        Params
+	MaxParallel int
+	// Policy holds the values of [vault.policy]; the store may override
+	// each of them.
+	Policy Policy
+	// Breached is the list of breached passwords (nil = breached_check =
+	// "off").
+	Breached *Breached
+	// LinkTTL and LinkMaxAttempts are [vault.link].
+	LinkTTL         time.Duration
+	LinkMaxAttempts int
+}
+
+// Bounds of [vault.link] (SPEC §18.5).
+const (
+	MinLinkTTL         = 5 * time.Minute
+	MaxLinkTTL         = 72 * time.Hour
+	MaxLinkMaxAttempts = 20
+)
+
+// Validate checks the configuration.
+func (c Config) Validate() error {
+	if err := c.Hash.Validate(); err != nil {
+		return fmt.Errorf("hash: %w", err)
+	}
+	if c.MaxParallel < 1 || c.MaxParallel > MaxParallel {
+		return fmt.Errorf("hash: max_parallel must be 1-%d", MaxParallel)
+	}
+	if err := c.Policy.Validate(); err != nil {
+		return fmt.Errorf("policy: %w", err)
+	}
+	if c.LinkTTL < MinLinkTTL || c.LinkTTL > MaxLinkTTL {
+		return fmt.Errorf("link: ttl must be %s-%s", MinLinkTTL, MaxLinkTTL)
+	}
+	if c.LinkMaxAttempts < 1 || c.LinkMaxAttempts > MaxLinkMaxAttempts {
+		return fmt.Errorf("link: max_attempts must be 1-%d", MaxLinkMaxAttempts)
+	}
+	return nil
+}
+
+// Options configure a Vault.
+type Options struct {
+	Store  Store
+	Events events.Sink
+	Logger *slog.Logger
+	Now    func() time.Time
+}
+
+// Sentinel errors, matched with errors.Is.
+var (
+	// ErrNotFound reports a record that does not exist (no password, no
+	// link, no 2FA).
+	ErrNotFound = errors.New("vault: not found")
+	// ErrLink is the one answer to every wrong pair of name and code
+	// (SPEC §18.5): unknown account, no link, wrong code, wrong purpose,
+	// expired or revoked.
+	ErrLink = errors.New("vault: the name or the code is not valid")
+	// ErrCode reports a 2FA code that does not confirm a secret.
+	ErrCode = errors.New("vault: the code is not valid")
+)
+
+// Vault is the own-password service. It is safe for concurrent use.
+type Vault struct {
+	st  Store
+	ev  events.Sink
+	log *slog.Logger
+	now func() time.Time
+	h   *hasher
+
+	cfg atomic.Pointer[Config]
+
+	// pwMu serializes the changes of password records, linkMu those of
+	// links (one redemption at a time), totpMu the read-check-write of a
+	// 2FA step.
+	pwMu   sync.Mutex
+	linkMu sync.Mutex
+	totpMu sync.Mutex
+
+	// setMu guards the cached settings of the store (policy override,
+	// transition dates); loaded on first use after the store opens.
+	setMu    sync.Mutex
+	settings *settings
+
+	reuse reuseCache
+}
+
+// New returns a vault over the store with the given configuration.
+func New(o Options, c Config) (*Vault, error) {
+	if err := c.Validate(); err != nil {
+		return nil, err
+	}
+	h, err := newHasher(c.Hash, c.MaxParallel)
+	if err != nil {
+		return nil, err
+	}
+	v := &Vault{st: o.Store, ev: o.Events, log: o.Logger, now: o.Now, h: h}
+	if v.ev == nil {
+		v.ev = events.Discard
+	}
+	if v.log == nil {
+		v.log = slog.Default()
+	}
+	if v.now == nil {
+		v.now = time.Now
+	}
+	if err := v.reuse.init(); err != nil {
+		return nil, err
+	}
+	v.cfg.Store(&c)
+	return v, nil
+}
+
+// Configure applies a reloaded configuration. Hashes in progress finish
+// with the costs they started with.
+func (v *Vault) Configure(c Config) error {
+	if err := c.Validate(); err != nil {
+		return err
+	}
+	if err := v.h.configure(c.Hash, c.MaxParallel); err != nil {
+		return err
+	}
+	v.cfg.Store(&c)
+	return nil
+}
+
+func (v *Vault) config() *Config { return v.cfg.Load() }
+
+// storeErr maps the errors of the store.
+func storeErr(err error) error {
+	if errors.Is(err, store.ErrNotFound) {
+		return ErrNotFound
+	}
+	return err
+}
+
+// Outcome is the result of a password check.
+type Outcome int
+
+// Outcomes of Check.
+const (
+	// Wrong: the account has a password and this is not it.
+	Wrong Outcome = iota
+	// OK: the password is the account's.
+	OK
+	// NoPassword: the account has no own password; nothing was computed.
+	NoPassword
+)
+
+// Dummy spends one hash computation on password (SPEC §18.1): what a
+// refusal without a hash to compare costs, so that it takes as long as a
+// wrong password.
+func (v *Vault) Dummy(ctx context.Context, password []byte) error {
+	return v.h.dummy(ctx, password)
+}

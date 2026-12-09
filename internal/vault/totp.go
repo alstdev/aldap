@@ -1,0 +1,239 @@
+package vault
+
+// This file: the 2FA secrets of accounts (SPEC §19.1) and the codes of
+// applications with their reuse window (SPEC §19.3).
+
+import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"aldap/internal/events"
+	"aldap/internal/store"
+	"aldap/internal/totp"
+)
+
+// totpRecord is the value of one account in the totp bucket.
+type totpRecord struct {
+	Secret []byte `json:"secret"`
+	// Last is the last step a code was accepted for (0 = none): a step is
+	// used once.
+	Last     uint64    `json:"last,omitempty"`
+	Enrolled time.Time `json:"enrolled"`
+}
+
+func (v *Vault) totpRecord(key string) (*totpRecord, error) {
+	raw, err := v.st.Get(store.BucketTOTP, key)
+	if err != nil {
+		return nil, storeErr(err)
+	}
+	var r totpRecord
+	if err := json.Unmarshal(raw, &r); err != nil || len(r.Secret) == 0 {
+		return nil, fmt.Errorf("vault: 2FA record: %w", store.ErrCorrupted)
+	}
+	return &r, nil
+}
+
+func (v *Vault) putTOTP(key string, r *totpRecord) error {
+	raw, err := json.Marshal(r) //nolint:gosec // G117: the secret must be kept to check codes; the store seals the record before it is written
+	if err != nil {
+		return err
+	}
+	return v.st.Put(store.BucketTOTP, key, raw)
+}
+
+// TOTPEnrolled reports whether the account has 2FA connected.
+func (v *Vault) TOTPEnrolled(key string) (bool, error) {
+	_, err := v.totpRecord(key)
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, ErrNotFound):
+		return false, nil
+	}
+	return false, err
+}
+
+// TOTPKeys lists the keys of the accounts with 2FA connected; it works
+// while the store is locked.
+func (v *Vault) TOTPKeys() (map[string]bool, error) {
+	return v.keySet(store.BucketTOTP)
+}
+
+// EnrollTOTP connects 2FA: the secret is kept once code confirms it
+// (ErrCode otherwise). by names who did it: the account itself or an
+// administrator. A secret the account already has is replaced.
+func (v *Vault) EnrollTOTP(a Account, secret []byte, code, by string) error {
+	if a.Key == "" {
+		return errors.New("vault: account key is required")
+	}
+	if len(secret) != totp.SecretBytes {
+		return fmt.Errorf("vault: a 2FA secret is %d bytes", totp.SecretBytes)
+	}
+	v.totpMu.Lock()
+	defer v.totpMu.Unlock()
+	step, ok := totp.Verify(secret, code, v.now(), 0)
+	if !ok {
+		return ErrCode
+	}
+	rec := &totpRecord{Secret: append([]byte(nil), secret...), Last: step, Enrolled: v.now().UTC()}
+	if err := v.putTOTP(a.Key, rec); err != nil {
+		return err
+	}
+	v.ev.Emit(events.Event{Event: events.TOTPEnrolled, Level: events.LevelLow, Account: a.Name, Data: map[string]any{"by": by}})
+	return nil
+}
+
+// ResetTOTP disconnects the 2FA of an account; ErrNotFound when it has
+// none.
+func (v *Vault) ResetTOTP(a Account, by string) error {
+	v.totpMu.Lock()
+	defer v.totpMu.Unlock()
+	if err := v.st.Delete(store.BucketTOTP, a.Key); err != nil {
+		return storeErr(err)
+	}
+	v.reuse.drop(a.Key)
+	v.ev.Emit(events.Event{Event: events.TOTPReset, Level: events.LevelMedium, Account: a.Name, Data: map[string]any{"by": by}})
+	return nil
+}
+
+// CheckTOTP checks a code of the account and marks its step as used
+// (SPEC §19.1). An account without 2FA is ErrNotFound.
+func (v *Vault) CheckTOTP(key, code string) (bool, error) {
+	return v.CheckTOTPReuse(key, "", nil, code, 0)
+}
+
+// CheckTOTPReuse checks the code an application sent with the password
+// (SPEC §19.3). With a window above zero the same string of password and
+// code (bound), sent again from the same scope (the profile and the
+// client address) within the window after it was accepted, is accepted
+// again without a fresh code; only an HMAC of the string is kept, in
+// memory. An account without 2FA is ErrNotFound.
+func (v *Vault) CheckTOTPReuse(key, scope string, bound []byte, code string, window time.Duration) (bool, error) {
+	v.totpMu.Lock()
+	defer v.totpMu.Unlock()
+	rec, err := v.totpRecord(key)
+	if err != nil {
+		return false, err
+	}
+	now := v.now()
+	if window > 0 && v.reuse.seen(key, scope, rec.Secret, bound, now) {
+		return true, nil
+	}
+	step, ok := totp.Verify(rec.Secret, code, now, rec.Last)
+	if !ok {
+		return false, nil
+	}
+	rec.Last = step
+	if err := v.putTOTP(key, rec); err != nil {
+		return false, err
+	}
+	if window > 0 {
+		v.reuse.remember(key, scope, rec.Secret, bound, now, now.Add(window))
+	}
+	return true, nil
+}
+
+// reuseCache remembers, per account and scope, the last accepted string
+// of password and code as an HMAC under a key of this process.
+type reuseCache struct {
+	key []byte
+
+	mu sync.Mutex
+	m  map[string]map[string]reuseEntry // account key → scope → entry
+	n  int
+}
+
+type reuseEntry struct {
+	mac []byte
+	exp time.Time
+}
+
+// reuseMaxEntries bounds the cache; beyond it the expired entries are
+// dropped, then everything.
+const reuseMaxEntries = 100000
+
+func (c *reuseCache) init() error {
+	c.key = make([]byte, 32)
+	c.m = map[string]map[string]reuseEntry{}
+	_, err := rand.Read(c.key)
+	return err
+}
+
+// mac binds the string to the secret in force: a reset 2FA forgets it.
+func (c *reuseCache) mac(secret, bound []byte) []byte {
+	m := hmac.New(sha256.New, c.key)
+	m.Write(secret)
+	m.Write(bound)
+	return m.Sum(nil)
+}
+
+func (c *reuseCache) seen(key, scope string, secret, bound []byte, now time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, ok := c.m[key][scope]
+	if !ok {
+		return false
+	}
+	if !now.Before(e.exp) {
+		c.remove(key, scope)
+		return false
+	}
+	return hmac.Equal(e.mac, c.mac(secret, bound))
+}
+
+func (c *reuseCache) remember(key, scope string, secret, bound []byte, now, exp time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.n >= reuseMaxEntries {
+		c.sweep(now)
+	}
+	if c.m[key] == nil {
+		c.m[key] = map[string]reuseEntry{}
+	}
+	if _, ok := c.m[key][scope]; !ok {
+		c.n++
+	}
+	c.m[key][scope] = reuseEntry{mac: c.mac(secret, bound), exp: exp}
+}
+
+func (c *reuseCache) remove(key, scope string) {
+	if _, ok := c.m[key][scope]; ok {
+		delete(c.m[key], scope)
+		c.n--
+		if len(c.m[key]) == 0 {
+			delete(c.m, key)
+		}
+	}
+}
+
+func (c *reuseCache) drop(key string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.n -= len(c.m[key])
+	delete(c.m, key)
+}
+
+// sweep drops what expired before now; a cache still full is emptied
+// (the cost is one fresh code per application).
+func (c *reuseCache) sweep(now time.Time) {
+	for k, scopes := range c.m {
+		for s, e := range scopes {
+			if !now.Before(e.exp) {
+				delete(scopes, s)
+				c.n--
+			}
+		}
+		if len(scopes) == 0 {
+			delete(c.m, k)
+		}
+	}
+	if c.n >= reuseMaxEntries {
+		c.m, c.n = map[string]map[string]reuseEntry{}, 0
+	}
+}

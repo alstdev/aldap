@@ -1,0 +1,254 @@
+package vault
+
+// This file: argon2id hashes in the PHC string format and the bound on
+// concurrent computations (SPEC §18.1, §18.3).
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/crypto/argon2"
+)
+
+// Params are the argon2id costs ([vault.hash]).
+type Params struct {
+	// Memory is the memory cost in KiB.
+	Memory uint32
+	// Time is the number of passes.
+	Time uint32
+	// Threads is the degree of parallelism.
+	Threads uint8
+}
+
+// Floors and ceilings of the costs. The floors are those of SPEC §18.3;
+// the ceilings bound what one stored hash can make the process spend.
+const (
+	MinMemoryKiB = 19 * 1024
+	MinTime      = 2
+	MinThreads   = 1
+	MaxMemoryKiB = 1024 * 1024
+	MaxTime      = 16
+	MaxThreads   = 16
+	// MaxParallel is the ceiling of vault.hash.max_parallel.
+	MaxParallel = 64
+)
+
+// Sizes of a new hash.
+const (
+	saltBytes = 16
+	keyBytes  = 32
+)
+
+// QueueTimeout is how long a hash computation waits for a free slot
+// before the request is answered as busy.
+const QueueTimeout = 5 * time.Second
+
+// ErrBusy reports that no hash slot became free in time: the request was
+// not checked. It is not a failed attempt of the account.
+var ErrBusy = errors.New("vault: too many password checks in progress")
+
+// errHashFormat reports a stored hash that is not a PHC string this
+// package wrote; the text never carries the hash.
+var errHashFormat = errors.New("vault: stored hash is not an argon2id PHC string")
+
+// Validate checks the costs against the floors and ceilings.
+func (p Params) Validate() error {
+	switch {
+	case p.Memory < MinMemoryKiB || p.Memory > MaxMemoryKiB:
+		return fmt.Errorf("memory must be %d-%d KiB", MinMemoryKiB, MaxMemoryKiB)
+	case p.Time < MinTime || p.Time > MaxTime:
+		return fmt.Errorf("time must be %d-%d", MinTime, MaxTime)
+	case p.Threads < MinThreads || p.Threads > MaxThreads:
+		return fmt.Errorf("threads must be %d-%d", MinThreads, MaxThreads)
+	}
+	return nil
+}
+
+// hasher computes argon2id hashes, at most max at a time.
+type hasher struct {
+	wait time.Duration
+	// dummySalt is the salt of the placeholder hash computed for accounts
+	// without a hash (SPEC §18.1).
+	dummySalt []byte
+
+	mu  sync.RWMutex
+	p   Params
+	sem chan struct{}
+}
+
+func newHasher(p Params, maxParallel int) (*hasher, error) {
+	h := &hasher{wait: QueueTimeout, dummySalt: make([]byte, saltBytes)}
+	if _, err := rand.Read(h.dummySalt); err != nil {
+		return nil, err
+	}
+	if err := h.configure(p, maxParallel); err != nil {
+		return nil, err
+	}
+	return h, nil
+}
+
+// configure sets the costs of new hashes and the number of slots.
+// Computations in progress finish on the slots they took.
+func (h *hasher) configure(p Params, maxParallel int) error {
+	if err := p.Validate(); err != nil {
+		return err
+	}
+	if maxParallel < 1 || maxParallel > MaxParallel {
+		return fmt.Errorf("max_parallel must be 1-%d", MaxParallel)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.p = p
+	if cap(h.sem) != maxParallel {
+		h.sem = make(chan struct{}, maxParallel)
+	}
+	return nil
+}
+
+func (h *hasher) params() Params {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.p
+}
+
+// acquire takes a slot or fails with ErrBusy after the queue timeout or
+// when ctx ends. The returned function gives the slot back.
+func (h *hasher) acquire(ctx context.Context) (func(), error) {
+	h.mu.RLock()
+	sem := h.sem
+	h.mu.RUnlock()
+	release := func() { <-sem }
+	select {
+	case sem <- struct{}{}:
+		return release, nil
+	default:
+	}
+	t := time.NewTimer(h.wait)
+	defer t.Stop()
+	select {
+	case sem <- struct{}{}:
+		return release, nil
+	case <-t.C:
+		return nil, ErrBusy
+	case <-ctx.Done():
+		return nil, fmt.Errorf("%w: %w", ErrBusy, ctx.Err())
+	}
+}
+
+// derive runs argon2id in a slot.
+func (h *hasher) derive(ctx context.Context, password, salt []byte, p Params, n uint32) ([]byte, error) {
+	release, err := h.acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	return argon2.IDKey(password, salt, p.Time, p.Memory, p.Threads, n), nil
+}
+
+// hash returns the PHC string of password with a fresh salt and the
+// current costs.
+func (h *hasher) hash(ctx context.Context, password []byte) (string, error) {
+	salt := make([]byte, saltBytes)
+	if _, err := rand.Read(salt); err != nil {
+		return "", err
+	}
+	p := h.params()
+	key, err := h.derive(ctx, password, salt, p, keyBytes)
+	if err != nil {
+		return "", err
+	}
+	return encodePHC(p, salt, key), nil
+}
+
+// verify compares password with a PHC string in constant time. stale
+// reports a hash whose costs or sizes are not the current ones (SPEC
+// §18.3: it is recomputed after a successful sign-in).
+func (h *hasher) verify(ctx context.Context, phc string, password []byte) (ok, stale bool, err error) {
+	p, salt, want, err := decodePHC(phc)
+	if err != nil {
+		return false, false, err
+	}
+	got, err := h.derive(ctx, password, salt, p, uint32(len(want))) //nolint:gosec // decodePHC bounds the length
+	if err != nil {
+		return false, false, err
+	}
+	ok = subtle.ConstantTimeCompare(got, want) == 1
+	stale = p != h.params() || len(salt) != saltBytes || len(want) != keyBytes
+	return ok, stale, nil
+}
+
+// dummy spends one hash computation with the current costs on password
+// and discards the result (SPEC §18.1: an unknown account costs as much
+// as a wrong password).
+func (h *hasher) dummy(ctx context.Context, password []byte) error {
+	_, err := h.derive(ctx, password, h.dummySalt, h.params(), keyBytes)
+	return err
+}
+
+var b64 = base64.RawStdEncoding
+
+// encodePHC renders $argon2id$v=19$m=…,t=…,p=…$salt$hash.
+func encodePHC(p Params, salt, key []byte) string {
+	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s", argon2.Version, p.Memory, p.Time, p.Threads, b64.EncodeToString(salt), b64.EncodeToString(key))
+}
+
+// decodePHC parses a string of encodePHC. Costs outside the ceilings are
+// refused: a damaged record must not make one bind exhaust the memory.
+func decodePHC(s string) (Params, []byte, []byte, error) {
+	f := strings.Split(s, "$")
+	if len(f) != 6 || f[0] != "" || f[1] != "argon2id" || f[2] != "v="+strconv.Itoa(argon2.Version) {
+		return Params{}, nil, nil, errHashFormat
+	}
+	p, ok := decodeCosts(f[3])
+	if !ok {
+		return p, nil, nil, errHashFormat
+	}
+	salt, err := b64.DecodeString(f[4])
+	if err != nil || len(salt) < 8 || len(salt) > 64 {
+		return p, nil, nil, errHashFormat
+	}
+	key, err := b64.DecodeString(f[5])
+	if err != nil || len(key) < 16 || len(key) > 64 {
+		return p, nil, nil, errHashFormat
+	}
+	return p, salt, key, nil
+}
+
+// decodeCosts parses "m=…,t=…,p=…". A hash stored under weaker costs than
+// today's floor is still verified (and recomputed after the sign-in); the
+// ceilings hold.
+func decodeCosts(s string) (Params, bool) {
+	costs := strings.Split(s, ",")
+	if len(costs) != 3 {
+		return Params{}, false
+	}
+	m, okM := decodeCost(costs[0], "m=", MaxMemoryKiB)
+	t, okT := decodeCost(costs[1], "t=", MaxTime)
+	par, okP := decodeCost(costs[2], "p=", MaxThreads)
+	if !okM || !okT || !okP || par > math.MaxUint8 || m < 8*par {
+		return Params{}, false
+	}
+	return Params{Memory: m, Time: t, Threads: uint8(par)}, true
+}
+
+// decodeCost parses one "<prefix><number>" with a number from 1 to limit.
+func decodeCost(s, prefix string, limit uint32) (uint32, bool) {
+	v, ok := strings.CutPrefix(s, prefix)
+	if !ok {
+		return 0, false
+	}
+	x, err := strconv.ParseUint(v, 10, 32)
+	if err != nil || x == 0 || x > uint64(limit) {
+		return 0, false
+	}
+	return uint32(x), true
+}

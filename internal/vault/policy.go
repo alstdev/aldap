@@ -1,0 +1,334 @@
+package vault
+
+// This file: the password policy (SPEC §18.4) and the list of breached
+// passwords.
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/sha1" //nolint:gosec // the format of breached-password lists is SHA-1 per line (SPEC §18.4); it is a lookup key, not a protection
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"sort"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// Policy is the password policy in force.
+type Policy struct {
+	MinLength     int  `json:"min_length"`
+	MaxLength     int  `json:"max_length"`
+	RequireUpper  bool `json:"require_upper"`
+	RequireLower  bool `json:"require_lower"`
+	RequireDigit  bool `json:"require_digit"`
+	RequireSymbol bool `json:"require_symbol"`
+	ASCIIOnly     bool `json:"ascii_only"`
+	DenyUsername  bool `json:"deny_username"`
+	History       int  `json:"history"`
+}
+
+// Bounds of the policy values.
+const (
+	// MinPolicyLength and MaxPolicyLength bound min_length (SPEC §18.4).
+	MinPolicyLength = 8
+	MaxPolicyLength = 128
+	// RecommendedMinLength is the min_length below which the
+	// configuration check and the panel warn.
+	RecommendedMinLength = 15
+	// MaxPasswordLength bounds max_length: what one request may make the
+	// hash read.
+	MaxPasswordLength = 1024
+	// MaxHistory bounds history: every remembered hash costs one
+	// computation when a password is set.
+	MaxHistory = 24
+	// minUsernameLength is the shortest name deny_username looks for: a
+	// shorter one would forbid most passwords.
+	minUsernameLength = 3
+)
+
+// DefaultPolicy returns the defaults of SPEC §18.4.
+func DefaultPolicy() Policy {
+	return Policy{MinLength: RecommendedMinLength, MaxLength: 128, RequireUpper: true, RequireLower: true, RequireDigit: true,
+		RequireSymbol: true, ASCIIOnly: true, DenyUsername: true, History: 5}
+}
+
+// Validate checks the bounds.
+func (p Policy) Validate() error {
+	switch {
+	case p.MinLength < MinPolicyLength || p.MinLength > MaxPolicyLength:
+		return fmt.Errorf("min_length must be %d-%d", MinPolicyLength, MaxPolicyLength)
+	case p.MaxLength < p.MinLength || p.MaxLength > MaxPasswordLength:
+		return fmt.Errorf("max_length must be min_length-%d", MaxPasswordLength)
+	case p.History < 0 || p.History > MaxHistory:
+		return fmt.Errorf("history must be 0-%d", MaxHistory)
+	}
+	return nil
+}
+
+// Symbols lists the characters require_symbol accepts: the 32 ASCII
+// punctuation characters.
+const Symbols = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
+
+// Rule names a policy rule a password breaks.
+type Rule string
+
+// Rules of the policy.
+const (
+	RuleMinLength Rule = "min_length"
+	RuleMaxLength Rule = "max_length"
+	RuleUpper     Rule = "require_upper"
+	RuleLower     Rule = "require_lower"
+	RuleDigit     Rule = "require_digit"
+	RuleSymbol    Rule = "require_symbol"
+	RuleASCII     Rule = "ascii_only"
+	RuleEncoding  Rule = "encoding"
+	RuleUsername  Rule = "deny_username"
+	RuleBreached  Rule = "breached"
+	RuleHistory   Rule = "history"
+)
+
+// PolicyError lists the rules a password breaks. It never carries the
+// password.
+type PolicyError struct {
+	Rules []Rule
+}
+
+func (e *PolicyError) Error() string {
+	s := make([]string, len(e.Rules))
+	for i, r := range e.Rules {
+		s[i] = string(r)
+	}
+	return "password does not meet the policy: " + strings.Join(s, ", ")
+}
+
+// Check returns the rules password breaks, each rule on its own, in the
+// order of the constants. names are the user's names for deny_username.
+// The history and the breached list are checked by the vault.
+func (p Policy) Check(password []byte, names []string) []Rule {
+	var out []Rule
+	valid := utf8.Valid(password)
+	n := utf8.RuneCount(password)
+	if n < p.MinLength {
+		out = append(out, RuleMinLength)
+	}
+	if n > p.MaxLength {
+		out = append(out, RuleMaxLength)
+	}
+	upper, lower, digit, symbol, ascii := classes(password)
+	if p.RequireUpper && !upper {
+		out = append(out, RuleUpper)
+	}
+	if p.RequireLower && !lower {
+		out = append(out, RuleLower)
+	}
+	if p.RequireDigit && !digit {
+		out = append(out, RuleDigit)
+	}
+	if p.RequireSymbol && !symbol {
+		out = append(out, RuleSymbol)
+	}
+	switch {
+	case p.ASCIIOnly && !ascii:
+		out = append(out, RuleASCII)
+	case !p.ASCIIOnly && !valid:
+		out = append(out, RuleEncoding)
+	}
+	if p.DenyUsername && containsName(password, names) {
+		out = append(out, RuleUsername)
+	}
+	return out
+}
+
+// classes reports which kinds of characters the password has and whether
+// all of it is printable ASCII.
+func classes(password []byte) (upper, lower, digit, symbol, ascii bool) {
+	ascii = true
+	for _, r := range string(password) {
+		switch {
+		case unicode.IsUpper(r):
+			upper = true
+		case unicode.IsLower(r):
+			lower = true
+		case unicode.IsDigit(r):
+			digit = true
+		case r < utf8.RuneSelf && strings.ContainsRune(Symbols, r):
+			symbol = true
+		}
+		if r < 0x20 || r > 0x7e {
+			ascii = false
+		}
+	}
+	return upper, lower, digit, symbol, ascii
+}
+
+// containsName reports whether the password contains one of the names,
+// ignoring case. Of user@domain the part before @ is looked for as well.
+func containsName(password []byte, names []string) bool {
+	low := strings.ToLower(string(password))
+	for _, n := range names {
+		n = strings.ToLower(strings.TrimSpace(n))
+		for _, part := range []string{n, strings.SplitN(n, "@", 2)[0]} {
+			if utf8.RuneCountInString(part) >= minUsernameLength && strings.Contains(low, part) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// PolicyOverride holds the policy values kept in the store; a nil field
+// leaves the value of the configuration (SPEC §18.4).
+type PolicyOverride struct {
+	MinLength     *int  `json:"min_length,omitempty"`
+	MaxLength     *int  `json:"max_length,omitempty"`
+	RequireUpper  *bool `json:"require_upper,omitempty"`
+	RequireLower  *bool `json:"require_lower,omitempty"`
+	RequireDigit  *bool `json:"require_digit,omitempty"`
+	RequireSymbol *bool `json:"require_symbol,omitempty"`
+	ASCIIOnly     *bool `json:"ascii_only,omitempty"`
+	DenyUsername  *bool `json:"deny_username,omitempty"`
+	History       *int  `json:"history,omitempty"`
+}
+
+// Apply returns base with the set values of o.
+func (o PolicyOverride) Apply(base Policy) Policy {
+	set := func(dst *int, v *int) {
+		if v != nil {
+			*dst = *v
+		}
+	}
+	flag := func(dst *bool, v *bool) {
+		if v != nil {
+			*dst = *v
+		}
+	}
+	set(&base.MinLength, o.MinLength)
+	set(&base.MaxLength, o.MaxLength)
+	flag(&base.RequireUpper, o.RequireUpper)
+	flag(&base.RequireLower, o.RequireLower)
+	flag(&base.RequireDigit, o.RequireDigit)
+	flag(&base.RequireSymbol, o.RequireSymbol)
+	flag(&base.ASCIIOnly, o.ASCIIOnly)
+	flag(&base.DenyUsername, o.DenyUsername)
+	set(&base.History, o.History)
+	return base
+}
+
+// Empty reports an override that changes nothing.
+func (o PolicyOverride) Empty() bool { return o == PolicyOverride{} }
+
+// MaxBreachedFile is the largest breached_file that is read: the list is
+// held in memory, 20 bytes per line.
+const MaxBreachedFile = 256 << 20
+
+// maxBreachedLine bounds one line of the list.
+const maxBreachedLine = 4096
+
+// Breached is a list of breached passwords: SHA-1 digests, sorted.
+type Breached struct {
+	sums []byte // sha1.Size bytes per entry
+}
+
+// errBreachedSize reports a list that is too large to hold in memory.
+var errBreachedSize = errors.New("breached_file is larger than 256 MiB")
+
+// LoadBreached reads a list with one password or one SHA-1 (40 hex
+// digits, optionally followed by ":count") per line. A line of exactly 40
+// hex digits is always taken as a digest.
+func LoadBreached(path string) (*Breached, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close() //nolint:errcheck // read-only
+	if st, err := f.Stat(); err == nil && st.Size() > MaxBreachedFile {
+		return nil, errBreachedSize
+	}
+	return readBreached(io.LimitReader(f, MaxBreachedFile+1))
+}
+
+func readBreached(r io.Reader) (*Breached, error) {
+	b := &Breached{}
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 0, maxBreachedLine), maxBreachedLine)
+	var read int64
+	for sc.Scan() {
+		line := sc.Bytes()
+		read += int64(len(line)) + 1
+		if read > MaxBreachedFile+1 {
+			return nil, errBreachedSize
+		}
+		line = bytes.TrimRight(line, "\r")
+		if len(line) == 0 {
+			continue
+		}
+		if sum, ok := parseSHA1(line); ok {
+			b.sums = append(b.sums, sum...)
+			continue
+		}
+		sum := sha1.Sum(line) //nolint:gosec // see the import
+		b.sums = append(b.sums, sum[:]...)
+	}
+	if err := sc.Err(); err != nil {
+		if errors.Is(err, bufio.ErrTooLong) {
+			return nil, fmt.Errorf("breached_file: a line is longer than %d bytes", maxBreachedLine)
+		}
+		return nil, err
+	}
+	sort.Sort(b)
+	return b, nil
+}
+
+// parseSHA1 reads "<40 hex>" or "<40 hex>:<digits>".
+func parseSHA1(line []byte) ([]byte, bool) {
+	const hexLen = 2 * sha1.Size
+	if len(line) < hexLen {
+		return nil, false
+	}
+	if rest := line[hexLen:]; len(rest) > 0 {
+		if rest[0] != ':' || len(rest) == 1 {
+			return nil, false
+		}
+		for _, c := range rest[1:] {
+			if c < '0' || c > '9' {
+				return nil, false
+			}
+		}
+	}
+	sum := make([]byte, sha1.Size)
+	if _, err := hex.Decode(sum, line[:hexLen]); err != nil {
+		return nil, false
+	}
+	return sum, true
+}
+
+// Len, Less and Swap sort the digests.
+func (b *Breached) Len() int { return len(b.sums) / sha1.Size }
+
+// Less orders two digests.
+func (b *Breached) Less(i, j int) bool { return bytes.Compare(b.at(i), b.at(j)) < 0 }
+
+// Swap exchanges two digests.
+func (b *Breached) Swap(i, j int) {
+	var tmp [sha1.Size]byte
+	copy(tmp[:], b.at(i))
+	copy(b.at(i), b.at(j))
+	copy(b.at(j), tmp[:])
+}
+
+func (b *Breached) at(i int) []byte { return b.sums[i*sha1.Size : (i+1)*sha1.Size] }
+
+// Contains reports whether the password is in the list.
+func (b *Breached) Contains(password []byte) bool {
+	if b == nil {
+		return false
+	}
+	sum := sha1.Sum(password) //nolint:gosec // see the import
+	n := b.Len()
+	i := sort.Search(n, func(i int) bool { return bytes.Compare(b.at(i), sum[:]) >= 0 })
+	return i < n && bytes.Equal(b.at(i), sum[:])
+}

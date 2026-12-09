@@ -1,0 +1,379 @@
+package vault
+
+// This file: the links for setting a password (SPEC §18.5).
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"aldap/internal/events"
+	"aldap/internal/store"
+)
+
+// Purposes of a link.
+const (
+	// PurposePassword sets an own password (a new user or a forgotten
+	// password).
+	PurposePassword = "password"
+	// PurposeAdmin2FA connects the 2FA of an administrator from the
+	// directory (SPEC §19.2).
+	PurposeAdmin2FA = "admin_2fa"
+)
+
+// Reasons a link is revoked (event data.reason).
+const (
+	RevokedReplaced = "replaced"
+	RevokedAttempts = "attempts"
+	RevokedExpired  = "expired"
+	RevokedByAdmin  = "revoked"
+)
+
+// Code of a link: 60 random bits as twelve Crockford Base32 symbols,
+// written XXXX-XXXX-XXXX.
+const (
+	codeSymbols  = 12
+	codeAlphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+	// maxCodeInput bounds what ParseCode reads.
+	maxCodeInput = 64
+	macLabelLink = "link"
+)
+
+// errCodeFormat reports a string that is not a code; the text never
+// carries the string.
+var errCodeFormat = errors.New("vault: not a link code")
+
+// newCode returns a random code in its canonical form (twelve symbols).
+func newCode() (string, error) {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	v := binary.BigEndian.Uint64(b[:]) >> 4 // 60 bits
+	out := make([]byte, codeSymbols)
+	for i := codeSymbols - 1; i >= 0; i-- {
+		out[i] = codeAlphabet[v&31]
+		v >>= 5
+	}
+	return string(out), nil
+}
+
+// FormatCode writes a canonical code as XXXX-XXXX-XXXX.
+func FormatCode(canonical string) string {
+	if len(canonical) != codeSymbols {
+		return canonical
+	}
+	return canonical[:4] + "-" + canonical[4:8] + "-" + canonical[8:]
+}
+
+// ParseCode reads a code as people type it and returns its canonical
+// form: case and hyphens do not count, spaces are dropped, and the
+// letters Crockford Base32 reads as digits are accepted (O as 0, I and L
+// as 1).
+func ParseCode(s string) (string, error) {
+	if len(s) > maxCodeInput {
+		return "", errCodeFormat
+	}
+	out := make([]byte, 0, codeSymbols)
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == '-' || c == ' ':
+			continue
+		case c >= 'a' && c <= 'z':
+			c -= 'a' - 'A'
+		}
+		switch c {
+		case 'O':
+			c = '0'
+		case 'I', 'L':
+			c = '1'
+		}
+		if strings.IndexByte(codeAlphabet, c) < 0 || len(out) == codeSymbols {
+			return "", errCodeFormat
+		}
+		out = append(out, c)
+	}
+	if len(out) != codeSymbols {
+		return "", errCodeFormat
+	}
+	return string(out), nil
+}
+
+// linkRecord is the value of one account in the links bucket. The code is
+// not in it: only its HMAC under a key of the store.
+type linkRecord struct {
+	MAC      []byte    `json:"mac"`
+	Purpose  string    `json:"purpose"`
+	Account  string    `json:"account"`
+	By       string    `json:"by"`
+	Created  time.Time `json:"created"`
+	Expires  time.Time `json:"expires"`
+	Attempts int       `json:"attempts,omitempty"`
+}
+
+// Link is a created link. Code is shown once and kept nowhere.
+type Link struct {
+	Code    string
+	Purpose string
+	Expires time.Time
+}
+
+// LinkInfo describes the link of an account without its code.
+type LinkInfo struct {
+	Purpose string
+	By      string
+	Created time.Time
+	Expires time.Time
+}
+
+func validPurpose(p string) bool { return p == PurposePassword || p == PurposeAdmin2FA }
+
+// linkMAC is what the store keeps of a code: bound to the account and the
+// purpose, so a code moved to another record does not match.
+func (v *Vault) linkMAC(key, purpose, code string) ([]byte, error) {
+	return v.st.MAC(macLabelLink, []byte(key), []byte(purpose), []byte(code))
+}
+
+func (v *Vault) link(key string) (*linkRecord, error) {
+	raw, err := v.st.Get(store.BucketLinks, key)
+	if err != nil {
+		return nil, storeErr(err)
+	}
+	var r linkRecord
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return nil, fmt.Errorf("vault: link record: %w", store.ErrCorrupted)
+	}
+	return &r, nil
+}
+
+func (v *Vault) putLink(key string, r *linkRecord) error {
+	raw, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	return v.st.Put(store.BucketLinks, key, raw)
+}
+
+func (v *Vault) linkEvent(kind, level string, r *linkRecord, by, reason string) {
+	data := map[string]any{"purpose": r.Purpose, "by": by, "expires": r.Expires.UTC().Format(time.RFC3339)}
+	if reason != "" {
+		data["reason"] = reason
+	}
+	v.ev.Emit(events.Event{Event: kind, Level: level, Account: r.Account, Data: data})
+}
+
+// revoke removes a link and reports it. A guessed code is worth a look:
+// that reason is reported one level higher.
+func (v *Vault) revoke(key string, r *linkRecord, by, reason string) error {
+	if err := v.st.Delete(store.BucketLinks, key); err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	level := events.LevelLow
+	if reason == RevokedAttempts {
+		level = events.LevelMedium
+	}
+	v.linkEvent(events.PasswordLinkRevoked, level, r, by, reason)
+	return nil
+}
+
+// CreateLink creates the link of an account for a purpose; a link the
+// account already has is revoked (SPEC §18.5). by names the
+// administrator. The code is returned once.
+func (v *Vault) CreateLink(a Account, purpose, by string) (Link, error) {
+	if a.Key == "" {
+		return Link{}, errors.New("vault: account key is required")
+	}
+	if !validPurpose(purpose) {
+		return Link{}, fmt.Errorf("vault: unknown link purpose %q", purpose)
+	}
+	code, err := newCode()
+	if err != nil {
+		return Link{}, err
+	}
+	mac, err := v.linkMAC(a.Key, purpose, code)
+	if err != nil {
+		return Link{}, err
+	}
+	now := v.now().UTC()
+	rec := &linkRecord{MAC: mac, Purpose: purpose, Account: a.Name, By: by, Created: now, Expires: now.Add(v.config().LinkTTL)}
+	v.linkMu.Lock()
+	defer v.linkMu.Unlock()
+	old, err := v.link(a.Key)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return Link{}, err
+	}
+	if err := v.putLink(a.Key, rec); err != nil {
+		return Link{}, err
+	}
+	if old != nil {
+		v.linkEvent(events.PasswordLinkRevoked, events.LevelLow, old, by, RevokedReplaced)
+	}
+	v.linkEvent(events.PasswordLinkCreated, events.LevelMedium, rec, by, "")
+	return Link{Code: FormatCode(code), Purpose: purpose, Expires: rec.Expires}, nil
+}
+
+// LinkOf describes the link of an account that is still valid.
+func (v *Vault) LinkOf(key string) (LinkInfo, bool, error) {
+	r, err := v.link(key)
+	if errors.Is(err, ErrNotFound) {
+		return LinkInfo{}, false, nil
+	}
+	if err != nil {
+		return LinkInfo{}, false, err
+	}
+	if !v.now().Before(r.Expires) {
+		return LinkInfo{}, false, nil
+	}
+	return LinkInfo{Purpose: r.Purpose, By: r.By, Created: r.Created, Expires: r.Expires}, true, nil
+}
+
+// Links describes every link that is still valid, by account key.
+func (v *Vault) Links() (map[string]LinkInfo, error) {
+	now := v.now()
+	out := map[string]LinkInfo{}
+	err := v.st.ForEach(store.BucketLinks, func(k string, raw []byte) error {
+		var r linkRecord
+		if err := json.Unmarshal(raw, &r); err != nil {
+			return fmt.Errorf("vault: link record: %w", store.ErrCorrupted)
+		}
+		if now.Before(r.Expires) {
+			out[k] = LinkInfo{Purpose: r.Purpose, By: r.By, Created: r.Created, Expires: r.Expires}
+		}
+		return nil
+	})
+	return out, err
+}
+
+// RevokeLink removes the link of an account; ErrNotFound when it has none.
+func (v *Vault) RevokeLink(a Account, by string) error {
+	v.linkMu.Lock()
+	defer v.linkMu.Unlock()
+	r, err := v.link(a.Key)
+	if err != nil {
+		return err
+	}
+	return v.revoke(a.Key, r, by, RevokedByAdmin)
+}
+
+// SweepLinks removes the links whose time has passed at now.
+func (v *Vault) SweepLinks(now time.Time) int {
+	v.linkMu.Lock()
+	defer v.linkMu.Unlock()
+	expired := map[string]*linkRecord{}
+	err := v.st.ForEach(store.BucketLinks, func(k string, raw []byte) error {
+		var r linkRecord
+		if json.Unmarshal(raw, &r) == nil && !now.Before(r.Expires) {
+			expired[k] = &r
+		}
+		return nil
+	})
+	if err != nil {
+		return 0 // locked or unreadable: the next sweep tries again
+	}
+	n := 0
+	for k, r := range expired {
+		if err := v.revoke(k, r, "", RevokedExpired); err != nil {
+			v.log.Warn("expired link not removed", "err", err)
+			continue
+		}
+		n++
+	}
+	return n
+}
+
+// verifyLink checks the pair of account and code for a purpose. Every
+// failure is ErrLink, and every failure costs the same work: a nil
+// account (unknown name) and a malformed code are compared against a
+// record that cannot match. A wrong code counts against the link; after
+// max_attempts of them the link is revoked. linkMu is held.
+func (v *Vault) verifyLink(a *Account, code, purpose string) error {
+	canonical, perr := ParseCode(code)
+	key := ""
+	if a != nil {
+		key = a.Key
+	}
+	got, err := v.linkMAC(key, purpose, canonical)
+	if err != nil {
+		return err
+	}
+	var rec *linkRecord
+	if a != nil {
+		rec, err = v.link(key)
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			return err
+		}
+	}
+	want := make([]byte, len(got))
+	if rec != nil {
+		want = rec.MAC
+	}
+	match := hmac.Equal(got, want) && perr == nil && rec != nil && rec.Purpose == purpose
+	if rec == nil {
+		return ErrLink
+	}
+	if !v.now().Before(rec.Expires) {
+		if err := v.revoke(key, rec, "", RevokedExpired); err != nil {
+			return err
+		}
+		return ErrLink
+	}
+	if match {
+		return nil
+	}
+	rec.Attempts++
+	if rec.Attempts >= v.config().LinkMaxAttempts {
+		if err := v.revoke(key, rec, "", RevokedAttempts); err != nil {
+			return err
+		}
+		return ErrLink
+	}
+	if err := v.putLink(key, rec); err != nil {
+		return err
+	}
+	return ErrLink
+}
+
+// RedeemLink uses the link of an account once: the pair of account and
+// code is checked for the purpose, then action runs, and when it
+// succeeds the link is removed. a is nil for a name that denotes no
+// account: the answer and the work are the same as for a wrong code.
+// When action fails its error is returned and the link stays valid, so a
+// refused new password does not cost the link.
+func (v *Vault) RedeemLink(a *Account, code, purpose string, action func() error) error {
+	if !validPurpose(purpose) {
+		return fmt.Errorf("vault: unknown link purpose %q", purpose)
+	}
+	v.linkMu.Lock()
+	defer v.linkMu.Unlock()
+	if err := v.verifyLink(a, code, purpose); err != nil {
+		return err
+	}
+	if err := action(); err != nil {
+		return err
+	}
+	rec, err := v.link(a.Key)
+	if err != nil {
+		return err
+	}
+	if err := v.st.Delete(store.BucketLinks, a.Key); err != nil {
+		return storeErr(err)
+	}
+	v.linkEvent(events.PasswordLinkUsed, events.LevelLow, rec, rec.By, "")
+	return nil
+}
+
+// SetPasswordByLink sets the own password of an account with its link
+// (SPEC §18.5): ErrLink for every wrong pair of name and code, a
+// PolicyError for a password the policy refuses (the link stays valid).
+func (v *Vault) SetPasswordByLink(ctx context.Context, a *Account, code string, password []byte) error {
+	return v.RedeemLink(a, code, PurposePassword, func() error {
+		return v.SetPassword(ctx, *a, password, ViaLink)
+	})
+}
