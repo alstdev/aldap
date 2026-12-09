@@ -142,6 +142,46 @@ func (r *running) plainBind(t *testing.T, name, pw string) error {
 	return c.Bind(name, pw)
 }
 
+// vaultMode runs the daemon of the test in server.mode = vault, without
+// a list of breached passwords and with the lowest hash costs.
+func vaultMode(t *testing.T) {
+	t.Helper()
+	t.Setenv("ALDAP_SERVER_MODE", "vault")
+	t.Setenv("ALDAP_VAULT_POLICY_BREACHED_CHECK", "off")
+	t.Setenv("ALDAP_VAULT_HASH_MEMORY", "19MiB")
+	t.Setenv("ALDAP_VAULT_HASH_TIME", "2")
+}
+
+// copySynced reports whether the directory copy of a profile is in force.
+func copySynced(ctl *controller, profile string) bool {
+	for _, s := range ctl.Replicas() {
+		if s.Profile == profile {
+			return s.Synced
+		}
+	}
+	return false
+}
+
+// reloadWith rewrites the configuration file with edit and reloads.
+func (r *running) reloadWith(t *testing.T, edit func(string) string) {
+	t.Helper()
+	b, err := os.ReadFile(r.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(r.path, []byte(edit(string(b))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	o := r.d.opts
+	o.State = r.d.state
+	next, err := reload(context.Background(), r.d, r.path, true, o)
+	if err != nil {
+		t.Fatalf("reload: %v\n%s", err, r.logs.String())
+	}
+	r.d = next
+	t.Cleanup(next.stop)
+}
+
 func ldapCode(err error) uint16 {
 	var le *ldap.Error
 	if errors.As(err, &le) {
@@ -363,7 +403,7 @@ func TestStore_KeyholderUnavailable(t *testing.T) {
 	k.block(t, dirstate.Block{Key: dirstate.AccountKey("", bob), Account: "bob.brown", DN: bob, Upstream: "ad", Reason: "on leave"})
 	srv := k.keyholder(t)
 	srv.SetMode(khtest.Refuse)
-	t.Setenv("ALDAP_SERVER_MODE", "vault")
+	vaultMode(t)
 	r := startDaemonApp(t, k.keyholderTOML(srv, "2s"), "auth = \"local\"\ncache.mode = \"replica\"\n")
 	ctl := r.controller()
 	waitFor(t, func() bool { return ctl.StoreStatus().Reason == "keyholder_refused" })
@@ -395,6 +435,9 @@ func TestStore_KeyholderUnavailable(t *testing.T) {
 	if err != nil || st.State != api.StoreUnlocked || st.Reason != "" {
 		t.Fatalf("unlock: %+v, %v", st, err)
 	}
+	// An auth = "local" profile looks the name up in the directory copy
+	// and never asks the upstream: the directory password is refused.
+	waitFor(t, func() bool { return copySynced(ctl, "app") })
 	if err := r.userBind(t, "alice.adams@test.aldap", "alice.adams-pass"); ldapCode(err) != ldap.LDAPResultInvalidCredentials {
 		t.Fatalf("local profile without own password: %v", err)
 	}

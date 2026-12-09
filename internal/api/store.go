@@ -38,6 +38,16 @@ type Vault interface {
 	Blocks() ([]Block, error)
 	BlockSet(ctx context.Context, req BlockRequest, by, source string) (Block, error)
 	BlockRemove(ctx context.Context, account, by, source string) error
+	// Users lists the accounts of the directory copies (server.mode =
+	// vault) with their access state, never a hash or a secret.
+	Users(ctx context.Context) ([]User, error)
+	// User finds one account by its name, UPN, DN or key.
+	User(ctx context.Context, account string) (User, error)
+	// UserLink creates the link for setting a password of an account;
+	// the code is returned once.
+	UserLink(ctx context.Context, account, by string) (UserLink, error)
+	// UserTOTPReset disconnects the 2FA of an account.
+	UserTOTPReset(ctx context.Context, account, by string) error
 }
 
 // StoreStatus is GET /v1/store: the state of the store, never a key.
@@ -96,6 +106,8 @@ func vaultError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, ErrNoStore):
 		writeError(w, http.StatusNotFound, "no_store", err.Error())
+	case errors.Is(err, ErrNotVault):
+		writeError(w, http.StatusNotFound, "not_vault", err.Error())
 	case errors.Is(err, ErrStoreLocked):
 		writeError(w, http.StatusServiceUnavailable, "store_locked", err.Error())
 	case errors.Is(err, ErrExists):

@@ -12,6 +12,10 @@ Commands:
   unlock <ip|account>            remove a lock *
   lock <ip|account>              lock an IP address or an account *
   blocks                         ALDAP blocks (accounts blocked here in every profile)
+  user list                      accounts of the directory copies: access state, own password, 2FA (vault mode)
+  user show <account>            one account of the directory copies
+  user link <account>            create the link code for setting an own password; shown once *
+  user totp-reset <account>      disconnect the 2FA of an account *
   user block <account>           block an account in every profile until removed or --for has passed *
   user unblock <account>         remove the ALDAP block of an account *
   lockdown on|off                switch the global lockdown *

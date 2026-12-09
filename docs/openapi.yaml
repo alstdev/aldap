@@ -144,6 +144,38 @@ components:
         source: { type: string, enum: [panel, api, cli] }
         created: { type: string, format: date-time }
         until: { type: [string, "null"], format: date-time, description: "null: until removed" }
+    User:
+      type: object
+      required: [account, key, dn, profiles, access, blocked, own_password, totp]
+      description: An account of the directory copies; never a hash, a 2FA secret or a link code.
+      properties:
+        account: { type: string, description: "sAMAccountName or uid" }
+        key: { type: string, description: "objectGUID (hex) or SHA-256 of the upstream DN (hex)" }
+        dn: { type: string, description: "upstream DN" }
+        upn: { type: string, description: "userPrincipalName or mail" }
+        profiles: { type: array, items: { type: string }, description: "profiles whose copy holds the account" }
+        access: { type: string, enum: [ok, disabled, expired, locked_in_ad], description: "access state of the copy" }
+        expires: { type: string, format: date-time, description: "end of the account in the directory" }
+        blocked: { type: boolean, description: "has an ALDAP block" }
+        own_password: { type: boolean }
+        totp: { type: boolean, description: "2FA is connected" }
+        link:
+          type: object
+          required: [purpose, by, created, expires]
+          description: the valid link for setting a password
+          properties:
+            purpose: { type: string, enum: [password, admin_2fa] }
+            by: { type: string }
+            created: { type: string, format: date-time }
+            expires: { type: string, format: date-time }
+    UserLink:
+      type: object
+      required: [account, code, purpose, expires]
+      properties:
+        account: { type: string }
+        code: { type: string, pattern: "^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){2}$", description: "returned once; kept nowhere" }
+        purpose: { type: string, enum: [password] }
+        expires: { type: string, format: date-time }
     BlockRequest:
       type: object
       required: [account, reason]
@@ -291,6 +323,55 @@ paths:
       parameters:
         - { name: account, in: path, required: true, schema: { type: string }, description: "account name, block key or upstream DN" }
       responses: { "204": { description: removed }, "404": { $ref: "#/components/responses/Err" }, "503": { $ref: "#/components/responses/Err" } }
+  /v1/users:
+    get:
+      x-scope: admin
+      description: |
+        Accounts of the directory copies (server.mode = vault) with their access state, sorted by
+        name. 404 not_vault in proxy mode, 503 store_locked while the store is locked.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/User" } } } } }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/users/{account}:
+    get:
+      x-scope: admin
+      parameters:
+        - { name: account, in: path, required: true, schema: { type: string }, description: "account name, UPN (mail), upstream DN or account key" }
+      description: One account of the directory copies; 404 not_found, 409 ambiguous when several accounts match.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/users/{account}/link:
+    post:
+      x-scope: admin
+      parameters:
+        - { name: account, in: path, required: true, schema: { type: string }, description: "account name, UPN (mail), upstream DN or account key" }
+      description: |
+        Creates the link for setting an own password (SPEC §18.5). A link the account already has
+        is revoked. The code is in this answer only (Cache-Control: no-store). 400 when no profile
+        with auth = "local" serves the account.
+      responses:
+        "201": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/UserLink" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/users/{account}/totp:
+    delete:
+      x-scope: admin
+      parameters:
+        - { name: account, in: path, required: true, schema: { type: string }, description: "account name, UPN (mail), upstream DN or account key" }
+      description: Disconnects the 2FA of an account; 404 when it has none.
+      responses:
+        "204": { description: reset }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/indicators:
     get:
       x-scope: locks:read

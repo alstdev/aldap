@@ -1,0 +1,104 @@
+package api
+
+import (
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+)
+
+func TestUsers_ListShow(t *testing.T) {
+	e, v := newVaultEnv(t)
+	if w := e.do("GET", "/v1/users", tokAdmin, ""); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != "[]" {
+		t.Fatalf("empty list: %d %s", w.Code, w.Body.String())
+	}
+	v.users = []User{{Account: "alice", Key: "k1", DN: "CN=Alice,DC=example,DC=org", Profiles: []string{"app"}, Access: AccessOK, OwnPassword: true}}
+	w := e.do("GET", "/v1/users", tokAdmin, "")
+	if us := decode[[]User](t, w); w.Code != http.StatusOK || len(us) != 1 || us[0].Account != "alice" || !us[0].OwnPassword {
+		t.Fatalf("list: %d %s", w.Code, w.Body.String())
+	}
+	if w := e.do("GET", "/v1/users/alice", tokAdmin, ""); w.Code != http.StatusOK || decode[User](t, w).Key != "k1" {
+		t.Fatalf("show: %d %s", w.Code, w.Body.String())
+	}
+	if w := e.do("GET", "/v1/users/nobody", tokAdmin, ""); w.Code != http.StatusNotFound {
+		t.Fatalf("unknown: %d", w.Code)
+	}
+	if w := e.do("GET", "/v1/users/"+strings.Repeat("a", 513), tokAdmin, ""); w.Code != http.StatusBadRequest {
+		t.Fatalf("long account: %d", w.Code)
+	}
+	if w := e.do("GET", "/v1/users/%20", tokAdmin, ""); w.Code != http.StatusBadRequest {
+		t.Fatalf("blank account: %d", w.Code)
+	}
+}
+
+func TestUsers_LinkAndTOTPReset(t *testing.T) {
+	e, v := newVaultEnv(t)
+	v.users = []User{{Account: "alice", Key: "k1"}}
+	w := e.do("POST", "/v1/users/alice/link", tokAdmin, "")
+	l := decode[UserLink](t, w)
+	if w.Code != http.StatusCreated || l.Code != "0123-4567-89AB" || l.Account != "alice" || v.lastBy != "t-"+ScopeAdmin {
+		t.Fatalf("link: %d %s by %q", w.Code, w.Body.String(), v.lastBy)
+	}
+	if cc := w.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Fatalf("Cache-Control = %q", cc)
+	}
+	if w := e.do("POST", "/v1/users/nobody/link", tokAdmin, ""); w.Code != http.StatusNotFound {
+		t.Fatalf("link of an unknown account: %d", w.Code)
+	}
+	if w := e.do("POST", "/v1/users/%20/link", tokAdmin, ""); w.Code != http.StatusBadRequest {
+		t.Fatalf("link of a blank account: %d", w.Code)
+	}
+	if w := e.do("DELETE", "/v1/users/alice/totp", tokAdmin, ""); w.Code != http.StatusNoContent || len(v.reset) != 1 {
+		t.Fatalf("reset: %d %v", w.Code, v.reset)
+	}
+	if w := e.do("DELETE", "/v1/users/nobody/totp", tokAdmin, ""); w.Code != http.StatusNotFound {
+		t.Fatalf("reset of an unknown account: %d", w.Code)
+	}
+	if w := e.do("DELETE", "/v1/users/%20/totp", tokAdmin, ""); w.Code != http.StatusBadRequest {
+		t.Fatalf("reset of a blank account: %d", w.Code)
+	}
+}
+
+// TestUsers_Refusals: every call needs the admin scope, a store and the
+// vault mode.
+func TestUsers_Refusals(t *testing.T) {
+	calls := []struct{ method, path string }{
+		{"GET", "/v1/users"}, {"GET", "/v1/users/alice"}, {"POST", "/v1/users/alice/link"}, {"DELETE", "/v1/users/alice/totp"},
+	}
+	e, v := newVaultEnv(t)
+	v.users = []User{{Account: "alice"}}
+	for _, c := range calls {
+		for _, tok := range []string{tokLocksW, tokLocksR, tokStatus} {
+			if w := e.do(c.method, c.path, tok, ""); w.Code != http.StatusForbidden {
+				t.Errorf("%s %s with %s: %d", c.method, c.path, tok, w.Code)
+			}
+		}
+		if w := e.do(c.method, c.path, "", ""); w.Code != http.StatusUnauthorized {
+			t.Errorf("%s %s without a token: %d", c.method, c.path, w.Code)
+		}
+	}
+	for name, tc := range map[string]struct {
+		err  error
+		code int
+		body string
+	}{
+		"proxy mode":   {ErrNotVault, http.StatusNotFound, "not_vault"},
+		"store locked": {ErrStoreLocked, http.StatusServiceUnavailable, "store_locked"},
+		"ambiguous":    {fmt.Errorf("account: %w", ErrAmbiguous), http.StatusConflict, "ambiguous"},
+		"bad request":  {fmt.Errorf("%w: no local profile", ErrBadRequest), http.StatusBadRequest, "bad_request"},
+	} {
+		v.userErr = tc.err
+		for _, c := range calls {
+			if w := e.do(c.method, c.path, tokAdmin, ""); w.Code != tc.code || !strings.Contains(w.Body.String(), tc.body) {
+				t.Errorf("%s: %s %s: %d %s", name, c.method, c.path, w.Code, w.Body.String())
+			}
+		}
+	}
+	// Without [store] there is nothing to ask.
+	e.s.o.Vault = nil
+	for _, c := range calls {
+		if w := e.do(c.method, c.path, tokAdmin, ""); w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "no_store") {
+			t.Errorf("no store: %s %s: %d %s", c.method, c.path, w.Code, w.Body.String())
+		}
+	}
+}

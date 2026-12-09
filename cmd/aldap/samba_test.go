@@ -1087,7 +1087,7 @@ func TestSamba_AccessState(t *testing.T) {
 		t.Fatalf("set accountExpires: %v", err)
 	}
 
-	t.Setenv("ALDAP_SERVER_MODE", "vault")
+	vaultMode(t)
 	k := newStoreKeys(t)
 	r := startSambaWith(t, sb, func(body string) string {
 		body = strings.Replace(body, "[profile.app.cache]\nmode = \"none\"", "[profile.app.cache]\nmode = \"replica\"\nsync_interval = \"1h\"", 1)

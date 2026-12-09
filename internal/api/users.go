@@ -1,0 +1,145 @@
+package api
+
+// This file: the accounts of the directory copies and their own passwords
+// (SPEC §23.2): GET /v1/users, GET /v1/users/{account},
+// POST /v1/users/{account}/link, DELETE /v1/users/{account}/totp.
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// ErrNotVault reports a request that needs server.mode = vault.
+var ErrNotVault = errors.New("own passwords need server.mode = vault")
+
+// Access states of an account (User.Access).
+const (
+	AccessOK       = "ok"
+	AccessDisabled = "disabled"
+	AccessExpired  = "expired"
+	AccessLockedAD = "locked_in_ad"
+)
+
+// User is one account of the directory copies (docs/openapi.yaml User).
+// It carries no hash, no secret and no code.
+type User struct {
+	Account string `json:"account"`
+	Key     string `json:"key"`
+	DN      string `json:"dn"`
+	UPN     string `json:"upn,omitempty"`
+	// Profiles are the profiles whose copy holds the account.
+	Profiles []string `json:"profiles"`
+	// Access is the access state of SPEC §17.2: ok, disabled, expired or
+	// locked_in_ad (the last only with directory.respect_lockout).
+	Access string `json:"access"`
+	// Expires is the end of the account in the directory, when it has one.
+	Expires *time.Time `json:"expires,omitempty"`
+	// Blocked reports an ALDAP block.
+	Blocked bool `json:"blocked"`
+	// OwnPassword and TOTP report whether an own password is set and 2FA
+	// connected.
+	OwnPassword bool `json:"own_password"`
+	TOTP        bool `json:"totp"`
+	// Link describes the valid link for setting a password, if any.
+	Link *UserLinkInfo `json:"link,omitempty"`
+}
+
+// UserLinkInfo describes a link without its code.
+type UserLinkInfo struct {
+	Purpose string    `json:"purpose"`
+	By      string    `json:"by"`
+	Created time.Time `json:"created"`
+	Expires time.Time `json:"expires"`
+}
+
+// UserLink is the answer of POST /v1/users/{account}/link. Code is shown
+// once and kept nowhere.
+type UserLink struct {
+	Account string    `json:"account"`
+	Code    string    `json:"code"`
+	Purpose string    `json:"purpose"`
+	Expires time.Time `json:"expires"`
+}
+
+// maxAccountLen bounds the {account} path value.
+const maxAccountLen = 512
+
+// accountParam reads the {account} path value.
+func accountParam(w http.ResponseWriter, r *http.Request) (string, bool) {
+	a := strings.TrimSpace(r.PathValue("account"))
+	if a == "" || len(a) > maxAccountLen {
+		writeError(w, http.StatusBadRequest, "bad_request", "account is required (at most 512 bytes)")
+		return "", false
+	}
+	return a, true
+}
+
+func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request, _ *call) {
+	v, ok := s.vault(w)
+	if !ok {
+		return
+	}
+	out, err := v.Users(r.Context())
+	if err != nil {
+		vaultError(w, err)
+		return
+	}
+	if out == nil {
+		out = []User{}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleUser(w http.ResponseWriter, r *http.Request, _ *call) {
+	v, ok := s.vault(w)
+	if !ok {
+		return
+	}
+	account, ok := accountParam(w, r)
+	if !ok {
+		return
+	}
+	u, err := v.User(r.Context(), account)
+	if err != nil {
+		vaultError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, u)
+}
+
+func (s *Server) handleUserLink(w http.ResponseWriter, r *http.Request, c *call) {
+	v, ok := s.vault(w)
+	if !ok {
+		return
+	}
+	account, ok := accountParam(w, r)
+	if !ok {
+		return
+	}
+	l, err := v.UserLink(r.Context(), account, c.token)
+	if err != nil {
+		vaultError(w, err)
+		return
+	}
+	// The code is in this answer and nowhere else.
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusCreated, l)
+}
+
+func (s *Server) handleUserTOTPReset(w http.ResponseWriter, r *http.Request, c *call) {
+	v, ok := s.vault(w)
+	if !ok {
+		return
+	}
+	account, ok := accountParam(w, r)
+	if !ok {
+		return
+	}
+	if err := v.UserTOTPReset(r.Context(), account, c.token); err != nil {
+		vaultError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

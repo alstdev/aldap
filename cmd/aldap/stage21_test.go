@@ -52,7 +52,7 @@ func replicaStatus(t *testing.T, ctl *controller, profile string) api.ReplicaSta
 // restart without the upstream serves it, with its age in /v1/status and
 // in the metric.
 func TestStage21_CopyFromDisk(t *testing.T) {
-	t.Setenv("ALDAP_SERVER_MODE", "vault")
+	vaultMode(t)
 	k := newStoreKeys(t)
 	r := startDaemonApp(t, k.fileTOML(), stage9Replica)
 	synced := waitEvents(t, r, "first sync", events.ReplicaSynced, nil)
@@ -115,7 +115,7 @@ func TestStage21_CopyProxyMode(t *testing.T) {
 // force keeps serving; reject keeps it, a smaller loss is applied, approve
 // applies the held snapshot. Every event is valid against the schema.
 func TestStage21_Guard(t *testing.T) {
-	t.Setenv("ALDAP_SERVER_MODE", "vault")
+	vaultMode(t)
 	k := newStoreKeys(t)
 	r := startDaemonApp(t, k.fileTOML()+"\n[directory]\nguard_min_users = 5\n", stage9Replica)
 	ctx := context.Background()
@@ -206,7 +206,7 @@ func TestStage21_Guard(t *testing.T) {
 // (nested ones included) are kept in the store, the highest role wins; a
 // configuration without role groups empties the stored selection.
 func TestStage21_AdminSelection(t *testing.T) {
-	t.Setenv("ALDAP_SERVER_MODE", "vault")
+	vaultMode(t)
 	k := newStoreKeys(t)
 	admin := "\n[web.admin]\nadmin_group = \"CN=Directors,CN=Users,DC=test,DC=aldap\"\noperator_group = \"CN=Managers,CN=Users,DC=test,DC=aldap\"\n"
 	r := startDaemon(t, k.fileTOML()+admin)

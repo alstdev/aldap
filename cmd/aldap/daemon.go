@@ -358,7 +358,7 @@ func (d *daemon) buildProfile(name string, pcfg *config.Profile) (*servedProfile
 	if !d.cfg.Intrusion.Honeytoken.Enabled {
 		honeyLock = 0
 	}
-	dopts := d.withStore(vdir.Options{Logger: d.log, Events: d.events, Version: version, StartTLS: offersStartTLS,
+	dopts := d.withStore(name, pcfg, vdir.Options{Logger: d.log, Events: d.events, Version: version, StartTLS: offersStartTLS,
 		Guard: guard, Observer: d.state.ids, HoneytokenLock: honeyLock, Metrics: d.state.metrics})
 	if sp.cache = d.state.caches.get(name, pcfg, d.cfg.Upstreams[pcfg.Upstream], d.state.vault, d.events, d.log); sp.cache != nil {
 		switch {

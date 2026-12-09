@@ -25,6 +25,46 @@ type fakeVault struct {
 	lastReq  BlockRequest
 	removed  []string
 	backupOK bool
+	users    []User
+	userErr  error
+	reset    []string
+}
+
+func (f *fakeVault) Users(context.Context) ([]User, error) { return f.users, f.userErr }
+
+func (f *fakeVault) User(_ context.Context, account string) (User, error) {
+	if f.userErr != nil {
+		return User{}, f.userErr
+	}
+	for _, u := range f.users {
+		if u.Account == account {
+			return u, nil
+		}
+	}
+	return User{}, fmt.Errorf("account %q: %w", account, ErrNotFound)
+}
+
+func (f *fakeVault) UserLink(ctx context.Context, account, by string) (UserLink, error) {
+	u, err := f.User(ctx, account)
+	if err != nil {
+		return UserLink{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastBy = by
+	return UserLink{Account: u.Account, Code: "0123-4567-89AB", Purpose: "password", Expires: time.Date(2026, 10, 23, 12, 30, 0, 0, time.UTC)}, nil
+}
+
+func (f *fakeVault) UserTOTPReset(ctx context.Context, account, by string) error {
+	u, err := f.User(ctx, account)
+	if err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastBy = by
+	f.reset = append(f.reset, u.Account)
+	return nil
 }
 
 func (f *fakeVault) StoreStatus() StoreStatus { return f.status }

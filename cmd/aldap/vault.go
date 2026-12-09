@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
+	"os"
 	"reflect"
 	"sync"
 	"sync/atomic"
@@ -18,6 +20,7 @@ import (
 	"aldap/internal/keyholder"
 	"aldap/internal/secret"
 	"aldap/internal/store"
+	"aldap/internal/vault"
 	"aldap/internal/vdir"
 )
 
@@ -50,6 +53,8 @@ type vaultState struct {
 	now     func() time.Time
 	st      *store.Store
 	blocks  *dirstate.Blocks
+	// pw holds the own passwords (server.mode = vault; nil otherwise).
+	pw *vault.Vault
 
 	mu     sync.Mutex
 	log    *slog.Logger
@@ -71,6 +76,12 @@ type vaultState struct {
 	replicas []*replicaDisk
 	// adminKick wakes the administrator selection loop after an unlock.
 	adminKick chan struct{}
+
+	// pwMu guards the [vault] settings of a reload between prepare and
+	// commit, and the breached list in memory.
+	pwMu      sync.Mutex
+	pendingPW *vault.Config
+	breached  breachedList
 }
 
 // openVault opens the store of cfg and, with a second half in a file,
@@ -112,6 +123,15 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 			return fail(err)
 		}
 		v.reason = reasonPending
+	}
+	if cfg.Server.Mode == "vault" {
+		vc, err := v.vaultConfig(cfg)
+		if err != nil {
+			return fail(err)
+		}
+		if v.pw, err = vault.New(vault.Options{Store: st, Events: ev, Logger: log}, vc); err != nil {
+			return fail(err)
+		}
 	}
 	if err := v.blocks.Load(); err != nil {
 		log.Error("ALDAP blocks unreadable: their accounts stay blocked", "err", err)
@@ -338,7 +358,17 @@ func (v *vaultState) prepare(ctx context.Context, cfg *config.Config) error {
 		return errors.New("store.dir: a change needs a restart")
 	case cfg.Server.Mode != mode:
 		return errors.New("server.mode: a change needs a restart")
-	case reflect.DeepEqual(cfg.Store.Key, cur.Key):
+	}
+	if v.pw != nil {
+		vc, err := v.vaultConfig(cfg)
+		if err != nil {
+			return err
+		}
+		v.pwMu.Lock()
+		v.pendingPW = &vc
+		v.pwMu.Unlock()
+	}
+	if reflect.DeepEqual(cfg.Store.Key, cur.Key) {
 		return nil
 	}
 	v.fetchMu.Lock()
@@ -370,6 +400,15 @@ func (v *vaultState) prepare(ctx context.Context, cfg *config.Config) error {
 
 // commit makes the key sources of cfg the ones in force.
 func (v *vaultState) commit(cfg *config.Config, log *slog.Logger) {
+	v.pwMu.Lock()
+	pending := v.pendingPW
+	v.pendingPW = nil
+	v.pwMu.Unlock()
+	if pending != nil && v.pw != nil {
+		if err := v.pw.Configure(*pending); err != nil {
+			log.Error("[vault] settings not applied", "err", err) // validated by prepare
+		}
+	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if !reflect.DeepEqual(v.cfg.Key, cfg.Store.Key) {
@@ -388,6 +427,9 @@ func (v *vaultState) sweep(now time.Time) {
 	v.mu.Unlock()
 	if due {
 		v.blocks.Sweep()
+		if v.pw != nil && !v.st.Locked() {
+			v.pw.SweepLinks(now)
+		}
 	}
 }
 
@@ -435,15 +477,92 @@ func wipe(bs ...[]byte) {
 
 // withStore gives a profile the ALDAP blocks and the store state (none
 // without [store]) and, in vault mode, the access state of the directory
-// copy (SPEC §17.2).
-func (d *daemon) withStore(o vdir.Options) vdir.Options {
+// copy (SPEC §17.2) and, for an auth = "local" profile, the own passwords
+// (SPEC §18).
+func (d *daemon) withStore(name string, p *config.Profile, o vdir.Options) vdir.Options {
 	if v := d.state.vault; v != nil {
 		o.Blocks, o.Store = v.blocks, v
 		if v.vaultMode() {
 			o.Access = &vdir.AccessOptions{RespectLockout: d.cfg.Directory.RespectLockout}
 		}
+		if v.pw != nil && p.Auth == "local" {
+			pw, configured := v.pw, p.Transition()
+			o.Local = &vdir.LocalOptions{Passwords: pw, Transition: func() time.Time { return pw.Transition(name, configured) }}
+		}
 	}
 	return o
+}
+
+// breachedList is the list of breached passwords in memory with what
+// identifies its file, so that a reload reads an unchanged file once.
+type breachedList struct {
+	path string
+	size int64
+	mod  time.Time
+	list *vault.Breached
+}
+
+// loadBreached returns the list of path, read again only when the file
+// changed.
+func (v *vaultState) loadBreached(path string) (*vault.Breached, error) {
+	if path == "" {
+		return nil, nil
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	v.pwMu.Lock()
+	defer v.pwMu.Unlock()
+	if b := v.breached; b.list != nil && b.path == path && b.size == st.Size() && b.mod.Equal(st.ModTime()) {
+		return b.list, nil
+	}
+	list, err := vault.LoadBreached(path)
+	if err != nil {
+		return nil, err
+	}
+	v.breached = breachedList{path: path, size: st.Size(), mod: st.ModTime(), list: list}
+	v.logger().Info("list of breached passwords read", "entries", list.Len())
+	return list, nil
+}
+
+// vaultConfig maps [vault] to the settings of internal/vault and reads the
+// list of breached passwords.
+func (v *vaultState) vaultConfig(cfg *config.Config) (vault.Config, error) {
+	vc := vaultSettings(cfg.Vault)
+	list, err := v.loadBreached(cfg.Vault.Policy.BreachedFile)
+	if err != nil {
+		return vc, fmt.Errorf("vault.policy.breached_file: %w", err)
+	}
+	vc.Breached = list
+	if err := vc.Validate(); err != nil {
+		return vc, fmt.Errorf("vault: %w", err)
+	}
+	return vc, nil
+}
+
+// vaultSettings maps [vault] without the breached list. Values outside
+// the range of their type become zero, which Validate refuses.
+func vaultSettings(c config.Vault) vault.Config {
+	u32 := func(n int64) uint32 {
+		if n < 0 || n > math.MaxUint32 {
+			return 0
+		}
+		return uint32(n)
+	}
+	threads := uint8(0)
+	if c.Hash.Threads > 0 && c.Hash.Threads <= math.MaxUint8 {
+		threads = uint8(c.Hash.Threads)
+	}
+	p := c.Policy
+	return vault.Config{
+		Hash:        vault.Params{Memory: u32(int64(c.Hash.Memory) / 1024), Time: u32(int64(c.Hash.Time)), Threads: threads},
+		MaxParallel: c.Hash.MaxParallel,
+		Policy: vault.Policy{MinLength: p.MinLength, MaxLength: p.MaxLength, RequireUpper: p.RequireUpper, RequireLower: p.RequireLower,
+			RequireDigit: p.RequireDigit, RequireSymbol: p.RequireSymbol, ASCIIOnly: p.ASCIIOnly, DenyUsername: p.DenyUsername, History: p.History},
+		LinkTTL:         c.Link.TTL.D(),
+		LinkMaxAttempts: c.Link.MaxAttempts,
+	}
 }
 
 // reloadTimeout bounds the check of new key sources on a reload.

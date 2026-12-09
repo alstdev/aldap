@@ -1,0 +1,162 @@
+package main
+
+// This file: the accounts of the directory copies (server.mode = vault):
+// user list, user show, user link and user totp-reset (docs/aldapctl.md).
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// userView mirrors api.User.
+type userView struct {
+	Account     string        `json:"account"`
+	Key         string        `json:"key"`
+	DN          string        `json:"dn"`
+	UPN         string        `json:"upn,omitempty"`
+	Profiles    []string      `json:"profiles"`
+	Access      string        `json:"access"`
+	Expires     *time.Time    `json:"expires,omitempty"`
+	Blocked     bool          `json:"blocked"`
+	OwnPassword bool          `json:"own_password"`
+	TOTP        bool          `json:"totp"`
+	Link        *userLinkInfo `json:"link,omitempty"`
+}
+
+// userLinkInfo mirrors api.UserLinkInfo.
+type userLinkInfo struct {
+	Purpose string    `json:"purpose"`
+	By      string    `json:"by"`
+	Created time.Time `json:"created"`
+	Expires time.Time `json:"expires"`
+}
+
+// userLink mirrors api.UserLink.
+type userLink struct {
+	Account string    `json:"account"`
+	Code    string    `json:"code"`
+	Purpose string    `json:"purpose"`
+	Expires time.Time `json:"expires"`
+}
+
+func (c *client) Users(ctx context.Context) ([]userView, error) {
+	var v []userView
+	return v, c.getJSON(ctx, "/v1/users", &v)
+}
+
+func (c *client) User(ctx context.Context, account string) (userView, error) {
+	var v userView
+	return v, c.getJSON(ctx, "/v1/users/"+url.PathEscape(account), &v)
+}
+
+func (c *client) UserLink(ctx context.Context, account string) (userLink, error) {
+	var v userLink
+	return v, c.sendJSON(ctx, http.MethodPost, "/v1/users/"+url.PathEscape(account)+"/link", nil, &v)
+}
+
+func (c *client) UserTOTPReset(ctx context.Context, account string) error {
+	return c.sendJSON(ctx, http.MethodDelete, "/v1/users/"+url.PathEscape(account)+"/totp", nil, nil)
+}
+
+// mark renders a boolean column.
+func mark(b bool) string { return yesNo(b, "yes", "no") }
+
+func cmdUserList(s *session, _ []string) error {
+	c, err := s.client()
+	if err != nil {
+		return err
+	}
+	users, err := c.Users(s.ctx())
+	if err != nil {
+		return err
+	}
+	if s.o.json {
+		return s.printJSON(users)
+	}
+	if len(users) == 0 {
+		fmt.Fprintln(s.out(), "no accounts: no profile has a copy of the directory yet")
+		return nil
+	}
+	tw := table(s.out())
+	fmt.Fprintln(tw, "ACCOUNT\tACCESS\tBLOCKED\tOWN PASSWORD\t2FA\tLINK UNTIL\tPROFILES")
+	for _, u := range users {
+		link := "-"
+		if u.Link != nil {
+			link = fmtTime(u.Link.Expires)
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", u.Account, u.Access, mark(u.Blocked), mark(u.OwnPassword), mark(u.TOTP), link, strings.Join(u.Profiles, ","))
+	}
+	return tw.Flush()
+}
+
+func cmdUserShow(s *session, args []string) error {
+	c, err := s.client()
+	if err != nil {
+		return err
+	}
+	u, err := c.User(s.ctx(), args[0])
+	if err != nil {
+		return err
+	}
+	if s.o.json {
+		return s.printJSON(u)
+	}
+	tw := table(s.out())
+	row := func(k, v string) { fmt.Fprintf(tw, "%s\t%s\n", k, v) }
+	row("account", u.Account)
+	row("upn", dash(u.UPN))
+	row("dn", u.DN)
+	row("key", u.Key)
+	row("profiles", dash(strings.Join(u.Profiles, ", ")))
+	row("access", u.Access)
+	if u.Expires != nil {
+		row("expires", fmtTime(*u.Expires))
+	}
+	row("blocked here", mark(u.Blocked))
+	row("own password", mark(u.OwnPassword))
+	row("2FA", mark(u.TOTP))
+	if u.Link != nil {
+		row("link", fmt.Sprintf("valid until %s, created by %s", fmtTime(u.Link.Expires), dash(u.Link.By)))
+	} else {
+		row("link", "-")
+	}
+	return tw.Flush()
+}
+
+func cmdUserLink(s *session, args []string) error {
+	c, err := s.client()
+	if err != nil {
+		return err
+	}
+	if err := s.confirm("create a link for setting the password of " + args[0] + " (a link the account already has stops working)"); err != nil {
+		return err
+	}
+	l, err := c.UserLink(s.ctx(), args[0])
+	if err != nil {
+		return err
+	}
+	// The code is printed once and kept nowhere: not in the store, not in
+	// the events, not in the logs.
+	fmt.Fprintf(s.out(), "code for %s: %s\n", l.Account, l.Code)
+	fmt.Fprintf(s.out(), "valid until %s, for one use; it is not shown again\n", fmtTime(l.Expires))
+	return nil
+}
+
+func cmdUserTOTPReset(s *session, args []string) error {
+	c, err := s.client()
+	if err != nil {
+		return err
+	}
+	if err := s.confirm("disconnect the 2FA of " + args[0]); err != nil {
+		return err
+	}
+	if err := c.UserTOTPReset(s.ctx(), args[0]); err != nil {
+		return err
+	}
+	fmt.Fprintf(s.out(), "2FA of %s disconnected\n", args[0])
+	return nil
+}

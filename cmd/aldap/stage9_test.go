@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -43,26 +42,6 @@ func (r *running) clientConn(t *testing.T) *ldap.Conn {
 		t.Fatalf("client bind: %v", err)
 	}
 	return c
-}
-
-// reloadWith rewrites the configuration file with edit and reloads.
-func (r *running) reloadWith(t *testing.T, edit func(string) string) {
-	t.Helper()
-	b, err := os.ReadFile(r.path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(r.path, []byte(edit(string(b))), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	o := r.d.opts
-	o.State = r.d.state
-	next, err := reload(context.Background(), r.d, r.path, true, o)
-	if err != nil {
-		t.Fatalf("reload: %v\n%s", err, r.logs.String())
-	}
-	r.d = next
-	t.Cleanup(next.stop)
 }
 
 // TESTING.md 21: ttl — the second identical search does not go to the

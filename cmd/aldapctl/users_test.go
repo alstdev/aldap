@@ -1,0 +1,149 @@
+package main
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// userAPI is a stand-in for the /v1/users endpoints.
+type userAPI struct {
+	srv   *httptest.Server
+	mu    sync.Mutex
+	reqs  []recorded
+	empty bool
+}
+
+const (
+	userAlice = `{"account":"alice.adams","key":"0000000000000000000000000000000a","dn":"CN=Alice Adams,OU=Office,DC=example,DC=org","upn":"alice.adams@example.org","profiles":["app","mail"],"access":"ok","blocked":false,"own_password":true,"totp":true,"link":{"purpose":"password","by":"ipc","created":"2026-10-23T11:45:00Z","expires":"2026-10-23T12:15:00Z"}}`
+	userCarol = `{"account":"carol.clark","key":"0000000000000000000000000000000c","dn":"CN=Carol Clark,OU=Office,DC=example,DC=org","profiles":["app"],"access":"disabled","expires":"2026-12-31T00:00:00Z","blocked":true,"own_password":false,"totp":false}`
+)
+
+func newUserAPI(t *testing.T) *userAPI {
+	t.Helper()
+	a := &userAPI{}
+	a.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		a.mu.Lock()
+		a.reqs = append(a.reqs, recorded{r.Method, r.URL.EscapedPath(), r.URL.RawQuery, r.Header.Get("Authorization"), string(body)})
+		empty := a.empty
+		a.mu.Unlock()
+		if strings.Contains(r.URL.Path, "nobody") {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"error":"account \"nobody\": not found","code":"not_found"}`)
+			return
+		}
+		switch r.Method + " " + r.URL.Path {
+		case "GET /v1/users":
+			if empty {
+				_, _ = io.WriteString(w, `[]`)
+				return
+			}
+			_, _ = io.WriteString(w, "["+userAlice+","+userCarol+"]")
+		case "GET /v1/users/alice.adams":
+			_, _ = io.WriteString(w, userAlice)
+		case "GET /v1/users/carol.clark":
+			_, _ = io.WriteString(w, userCarol)
+		case `POST /v1/users/TEST\alice.adams/link`:
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, `{"account":"alice.adams","code":"0123-4567-89AB","purpose":"password","expires":"2026-10-23T12:30:00Z"}`)
+		case "DELETE /v1/users/alice.adams/totp":
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(a.srv.Close)
+	return a
+}
+
+func (a *userAPI) run(t *testing.T, args ...string) cliResult {
+	t.Helper()
+	return runApp(t, "", false, append([]string{"--url", a.srv.URL, "--token-file", tokenFile(t)}, args...)...)
+}
+
+func TestUserCommands_ListShow(t *testing.T) {
+	a := newUserAPI(t)
+	r := a.run(t, "user", "list")
+	if r.code != 0 {
+		t.Fatalf("list: %+v", r)
+	}
+	lines := strings.Split(strings.TrimSpace(r.stdout), "\n")
+	if len(lines) != 3 || !strings.HasPrefix(lines[0], "ACCOUNT") {
+		t.Fatalf("list: %q", r.stdout)
+	}
+	if f := strings.Fields(lines[1]); len(f) != 7 || f[0] != "alice.adams" || f[1] != "ok" || f[2] != "no" || f[3] != "yes" || f[4] != "yes" || !strings.HasPrefix(f[5], "2026-10-23") || f[6] != "app,mail" {
+		t.Fatalf("alice: %q", lines[1])
+	}
+	if f := strings.Fields(lines[2]); len(f) != 7 || f[0] != "carol.clark" || f[1] != "disabled" || f[2] != "yes" || f[3] != "no" || f[5] != "-" {
+		t.Fatalf("carol: %q", lines[2])
+	}
+	if r := a.run(t, "user", "list", "--json"); r.code != 0 || !strings.Contains(r.stdout, `"own_password": true`) {
+		t.Fatalf("list --json: %+v", r)
+	}
+	r = a.run(t, "user", "show", "alice.adams")
+	for _, want := range []string{"alice.adams@example.org", "CN=Alice Adams,OU=Office,DC=example,DC=org", "app, mail", "valid until", "created by ipc"} {
+		if !strings.Contains(r.stdout, want) {
+			t.Errorf("show: %q is missing in %q", want, r.stdout)
+		}
+	}
+	r = a.run(t, "user", "show", "carol.clark")
+	if r.code != 0 || !strings.Contains(r.stdout, "disabled") || !strings.Contains(r.stdout, "expires") || !strings.Contains(r.stdout, "2026-12-31") {
+		t.Fatalf("show carol: %+v", r)
+	}
+	if r := a.run(t, "user", "show", "carol.clark", "--json"); r.code != 0 || !strings.Contains(r.stdout, `"access": "disabled"`) {
+		t.Fatalf("show --json: %+v", r)
+	}
+	if r := a.run(t, "user", "show", "nobody"); r.code != 1 || !strings.Contains(r.stderr, "not found") {
+		t.Fatalf("show of an unknown account: %+v", r)
+	}
+	if r := a.run(t, "user", "show"); r.code != 2 {
+		t.Fatalf("show without an account: %+v", r)
+	}
+	a.mu.Lock()
+	a.empty = true
+	a.mu.Unlock()
+	if r := a.run(t, "user", "list"); r.code != 0 || !strings.HasPrefix(r.stdout, "no accounts") {
+		t.Fatalf("empty list: %+v", r)
+	}
+}
+
+// TestUserCommands_LinkAndReset: both change something, so both ask; the
+// code is printed once, on standard output only.
+func TestUserCommands_LinkAndReset(t *testing.T) {
+	a := newUserAPI(t)
+	if r := a.run(t, "user", "link", `TEST\alice.adams`); r.code != 3 || strings.Contains(r.stdout+r.stderr, "0123-4567-89AB") {
+		t.Fatalf("link without --yes: %+v", r)
+	}
+	r := a.run(t, "user", "link", `TEST\alice.adams`, "--yes")
+	if r.code != 0 || !strings.Contains(r.stdout, "code for alice.adams: 0123-4567-89AB\n") || !strings.Contains(r.stdout, "valid until") || strings.Contains(r.stderr, "0123") {
+		t.Fatalf("link: %+v", r)
+	}
+	if r := a.run(t, "user", "link", "nobody", "--yes"); r.code != 1 {
+		t.Fatalf("link of an unknown account: %+v", r)
+	}
+	if r := a.run(t, "user", "totp-reset", "alice.adams"); r.code != 3 {
+		t.Fatalf("reset without --yes: %+v", r)
+	}
+	if r := a.run(t, "user", "totp-reset", "alice.adams", "--yes"); r.code != 0 || r.stdout != "2FA of alice.adams disconnected\n" {
+		t.Fatalf("reset: %+v", r)
+	}
+	if r := a.run(t, "user", "totp-reset", "nobody", "--yes"); r.code != 1 {
+		t.Fatalf("reset of an unknown account: %+v", r)
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var changed []string
+	for _, q := range a.reqs {
+		if q.method != http.MethodGet {
+			changed = append(changed, q.method+" "+q.path)
+		}
+	}
+	want := []string{`POST /v1/users/TEST%5Calice.adams/link`, "POST /v1/users/nobody/link", "DELETE /v1/users/alice.adams/totp", "DELETE /v1/users/nobody/totp"}
+	if strings.Join(changed, "|") != strings.Join(want, "|") {
+		t.Fatalf("requests: %v", changed)
+	}
+}
