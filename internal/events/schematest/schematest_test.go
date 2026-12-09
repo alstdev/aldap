@@ -35,6 +35,9 @@ func TestSchema_EveryKindValidates(t *testing.T) {
 		events.StoreUnlocked:     {"reason": "unlocked"},
 		events.LocalBlockSet:     {"by": "admin", "reason": "left the company", "until": nil, "source": "cli"},
 		events.LocalBlockRemoved: {"by": "", "reason": "left the company", "until": "2026-10-19T10:00:00Z", "source": "expiry"},
+		events.SyncHeld:          {"profile": "p", "before": 40, "lost": 10, "percent": 25.0},
+		events.SyncApproved:      {"profile": "p", "before": 40, "lost": 10, "percent": 25.0, "by": "admin"},
+		events.SyncRejected:      {"profile": "p", "before": 40, "lost": 10, "percent": 25.0, "by": "admin"},
 		events.ShadowDiff: {"base": "ou=users,dc=x", "scope": "sub", "filter_norm": "(uid=a)", "added": []string{"cn=b,ou=users,dc=x"}, "removed": []string{},
 			"added_count": 1, "removed_count": 0, "results": 1, "shadow_results": 2, "result_code": 0, "shadow_result_code": 0},
 	}
@@ -77,6 +80,7 @@ func TestSchema_RejectsInvalid(t *testing.T) {
 		"store_locked reason": `{"schema":"aldap.event.v1","ts":"2026-10-19T10:00:00.000Z","id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","seq":1,"event":"store_locked","level":"high","host":"h","data":{"reason":"bored"}}`,
 		"local_block source":  `{"schema":"aldap.event.v1","ts":"2026-10-19T10:00:00.000Z","id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","seq":1,"event":"local_block_set","level":"medium","host":"h","account":"a","data":{"by":"x","reason":"r","until":null,"source":"web"}}`,
 		"local_block account": `{"schema":"aldap.event.v1","ts":"2026-10-19T10:00:00.000Z","id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","seq":1,"event":"local_block_set","level":"medium","host":"h","data":{"by":"x","reason":"r","until":null,"source":"cli"}}`,
+		"sync_held lost":      `{"schema":"aldap.event.v1","ts":"2026-10-19T10:00:00.000Z","id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","seq":1,"event":"sync_held","level":"high","host":"h","profile":"p","data":{"profile":"p","before":40,"percent":25}}`,
 		"data not object":     `{"schema":"aldap.event.v1","ts":"2026-10-19T10:00:00.000Z","id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","seq":1,"event":"startup","level":"low","host":"h","data":[]}`,
 	}
 	for name, raw := range cases {
