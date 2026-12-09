@@ -43,6 +43,10 @@ const (
 	APICall           = "api_call"
 	Startup           = "startup"
 	Shutdown          = "shutdown"
+	StoreLocked       = "store_locked"
+	StoreUnlocked     = "store_unlocked"
+	LocalBlockSet     = "local_block_set"
+	LocalBlockRemoved = "local_block_removed"
 )
 
 // Levels.

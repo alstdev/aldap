@@ -92,6 +92,9 @@ type status struct {
 	LocksActive   int                         `json:"locks_active"`
 	AttacksActive int                         `json:"attacks_active"`
 	EventsSeq     uint64                      `json:"events_seq"`
+	// Mode is server.mode and Store the state of the store (SPEC §23.2).
+	Mode  string `json:"mode,omitempty"`
+	Store string `json:"store,omitempty"`
 }
 
 func ms(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
@@ -119,6 +122,10 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request, _ *call) {
 	}
 	if s.o.Bus != nil {
 		st.EventsSeq = s.o.Bus.Seq()
+	}
+	if s.o.Vault != nil {
+		vs := s.o.Vault.StoreStatus()
+		st.Mode, st.Store = vs.Mode, vs.State
 	}
 	writeJSON(w, http.StatusOK, st)
 }

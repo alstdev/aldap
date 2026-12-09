@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"aldap/internal/config"
+	"aldap/internal/keyholder"
 	"aldap/internal/secret"
 	"aldap/internal/upstream"
 )
@@ -184,6 +185,43 @@ func checkOnline(ctx context.Context, cfg *config.Config, res *checkResult) {
 			}
 		}
 	}
+	checkKeyholder(ctx, cfg, res)
+}
+
+// skewWarn is the clock difference --online warns about: the Keyholder
+// refuses requests beyond keyholder.MaxSkew.
+const skewWarn = keyholder.MaxSkew / 2
+
+// checkKeyholder probes the Keyholder of [store.key.keyholder] without
+// asking for the secret: the certificate fingerprint and the clock
+// difference (a GET the service does not count).
+func checkKeyholder(ctx context.Context, cfg *config.Config, res *checkResult) {
+	k := cfg.Store.Key.Keyholder
+	if !cfg.Store.Enabled() || !k.Enabled() {
+		return
+	}
+	const path = "store.key.keyholder"
+	v := &vaultState{secrets: secret.Default, log: slog.New(slog.DiscardHandler)}
+	c, err := v.keyholderClient(k)
+	if err != nil {
+		res.Errors = append(res.Errors, config.Issue{Path: path, Msg: err.Error()})
+		return
+	}
+	skew, err := c.Probe(ctx)
+	oc := onlineCheck{Upstream: path, Server: k.URL, Check: "keyholder"}
+	switch {
+	case err != nil:
+		oc.Msg = err.Error()
+		res.Errors = append(res.Errors, config.Issue{Path: path, Msg: err.Error()})
+	case skew > skewWarn || skew < -skewWarn:
+		oc.OK, oc.Warn = true, true
+		oc.Msg = fmt.Sprintf("clocks differ by %s; the Keyholder refuses requests beyond %s", skew, keyholder.MaxSkew)
+		res.Warnings = append(res.Warnings, config.Issue{Path: path, Msg: oc.Msg})
+	default:
+		oc.OK = true
+		oc.Msg = fmt.Sprintf("certificate matches the fingerprint, clocks differ by %s", skew)
+	}
+	res.Online = append(res.Online, oc)
 }
 
 // profileBases returns the distinct bases and source bases of the proxy

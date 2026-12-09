@@ -16,6 +16,7 @@ import (
 // Field tags: `toml` is the key name, `doc` the human description used for docs/config.md.
 type Config struct {
 	Server    Server    `toml:"server" doc:"Process-wide settings."`
+	Store     Store     `toml:"store" doc:"Encrypted store of ALDAP's own data (blocks; own passwords in vault mode). Without store.dir nothing is created or opened."`
 	TLS       TLS       `toml:"tls" doc:"Global TLS defaults for listeners; a profile may override any key."`
 	Ratelimit Ratelimit `toml:"ratelimit" doc:"Global rate limiting and locking; a profile may override any key."`
 	Intrusion Intrusion `toml:"ids" doc:"Intrusion detection: detectors and their thresholds."`
@@ -30,6 +31,7 @@ type Config struct {
 
 // Server holds process-wide settings ([server]).
 type Server struct {
+	Mode            string   `toml:"mode" doc:"proxy (passwords are checked by the upstream only) or vault (own passwords, needs [store]); vault only when set explicitly. Changing it needs a restart."`
 	LogLevel        string   `toml:"log_level" doc:"Log verbosity: debug, info, warn, error."`
 	LogFormat       string   `toml:"log_format" doc:"Log output format: text or json."`
 	IPCSocket       string   `toml:"ipc_socket" doc:"Local control channel for aldapctl without a token (unix socket 0600, named pipe on Windows)."`
@@ -52,6 +54,55 @@ type TLS struct {
 	MinVersion        string   `toml:"min_version" doc:"Minimum TLS version: 1.2 or 1.3."`
 	ClientAuth        string   `toml:"client_auth" doc:"Client certificates: none, request or require (mTLS)."`
 	ClientCA          string   `toml:"client_ca" doc:"CA bundle used to verify client certificates."`
+}
+
+// Store holds [store]: the directory of the encrypted store and its key
+// (SPEC §16).
+type Store struct {
+	Dir string   `toml:"dir" doc:"Store directory on a local disk (not a network share), mode 0700, files 0600; created by aldapctl store init. Required in vault mode; empty = no store. Changing it needs a restart."`
+	Key StoreKey `toml:"key" doc:"The two halves of the store key."`
+}
+
+// Enabled reports whether a store is configured.
+func (s *Store) Enabled() bool { return s.Dir != "" }
+
+// StoreKey holds [store.key]: where the two key halves come from.
+type StoreKey struct {
+	Half1File string    `toml:"half1_file" doc:"Secret file with the first key half (base64, at least 32 bytes)."`
+	Half2File string    `toml:"half2_file" doc:"Secret file with the second key half; exactly one of half2_file and [store.key.keyholder]. Switching between them takes a reload; the half must be the same."`
+	Keyholder Keyholder `toml:"keyholder" doc:"The second key half from a Keyholder service on another host."`
+}
+
+// Half2 reports the source of the second half: "file", "keyholder" or "".
+func (k *StoreKey) Half2() string {
+	switch {
+	case k.Half2File != "":
+		return "file"
+	case k.Keyholder.Enabled():
+		return "keyholder"
+	}
+	return ""
+}
+
+// Keyholder holds [store.key.keyholder] (SPEC §16.3).
+type Keyholder struct {
+	URL         string        `toml:"url" doc:"https://host:port/path of the Keyholder service; the path is part of the signed request."`
+	ID          string        `toml:"id" doc:"Slot identifier given to Keyholder (4-64 letters, digits, - or _)."`
+	Key         secret.Inline `toml:"key" doc:"Slot key (hex or base64, at least 32 bytes), inline (warned); it is never sent."`
+	KeyFile     string        `toml:"key_file" doc:"File holding the slot key."`
+	KeyEnv      string        `toml:"key_env" doc:"Environment variable holding the slot key."`
+	Fingerprint string        `toml:"fingerprint" doc:"SHA-256 fingerprint of the Keyholder certificate (64 hex digits, colons allowed); no CA is used."`
+	Timeout     Duration      `toml:"timeout" doc:"Timeout of one request to Keyholder."`
+}
+
+// Enabled reports whether any Keyholder key is set.
+func (k *Keyholder) Enabled() bool {
+	return k.URL != "" || k.ID != "" || k.Key.IsSet() || k.KeyFile != "" || k.KeyEnv != "" || k.Fingerprint != ""
+}
+
+// KeySource returns the slot key source.
+func (k *Keyholder) KeySource() secret.Source {
+	return secret.Source{Inline: k.Key, File: k.KeyFile, Env: k.KeyEnv}
 }
 
 // Upstream describes one upstream directory ([upstream.<name>]).
@@ -241,6 +292,7 @@ type Profile struct {
 	TLS                TLSOverride       `toml:"tls" doc:"Overrides of [tls] for this profile."`
 	Upstream           string            `toml:"upstream" doc:"Name of the upstream to use."`
 	Mode               string            `toml:"mode" doc:"proxy, honeypot (every request is a honeytoken hit) or mock (answers from mock.file, no upstream)."`
+	Auth               string            `toml:"auth" doc:"Who checks user passwords: upstream (the directory) or local (own passwords; needs server.mode = vault, cache.mode = replica and mode = proxy)."`
 	Mock               Mock              `toml:"mock" doc:"Mock mode source."`
 	VirtualBase        string            `toml:"virtual_base" doc:"DN the client sees; all DNs are rewritten under it and bases outside it get noSuchObject."`
 	Bases              []string          `toml:"bases" doc:"Real upstream subtrees searched for users."`

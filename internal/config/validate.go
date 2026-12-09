@@ -2,6 +2,7 @@ package config
 
 import (
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -97,6 +98,7 @@ func (v Validator) Validate(c *Config) *Report {
 	v.globalClientCA = c.TLS.ClientCA
 	rep := &Report{}
 	c.Server.validate("server", rep)
+	v.validateStore("store", c, rep)
 	v.validateTLS("tls", &c.TLS, c.listenHosts(), rep)
 	c.Ratelimit.validate("ratelimit", rep)
 	c.Intrusion.validate("ids", rep)
@@ -288,6 +290,7 @@ func dnSyntax(s string) error {
 func (s *Server) Validate() error { return sectionError(s.validate, "server") }
 
 func (s *Server) validate(path string, rep *Report) {
+	oneOf(rep, path+".mode", s.Mode, "proxy", "vault")
 	oneOf(rep, path+".log_level", s.LogLevel, "debug", "info", "warn", "error")
 	oneOf(rep, path+".log_format", s.LogFormat, "text", "json")
 	positive(rep, path+".shutdown_timeout", s.ShutdownTimeout)
@@ -556,6 +559,7 @@ func (v Validator) validateProfile(path, name string, p *Profile, c *Config, rep
 	v.validateProfileListen(path, p, rep)
 	v.validateTLSOverride(path+".tls", &p.TLS, rep)
 	v.validateProfileMode(path, p, c, rep)
+	validateProfileAuth(path, p, c, rep)
 	v.validateProfileDirectory(path, p, rep)
 	v.validateProfileSources(path, p, c, rep)
 	v.validateProfileBind(path, p, rep)
@@ -1724,4 +1728,135 @@ func validatePathCollisions(c *Config, rep *Report) {
 			}
 		}
 	}
+}
+
+// validateProfileAuth checks profile.<name>.auth (SPEC §15.1): local needs
+// the vault mode, a replica cache and an upstream behind the profile.
+func validateProfileAuth(path string, p *Profile, c *Config, rep *Report) {
+	if !oneOf(rep, path+".auth", p.Auth, "upstream", "local") || p.Auth != "local" {
+		return
+	}
+	if c != nil && c.Server.Mode != "vault" {
+		rep.errorf(path+".auth", "local needs server.mode = vault")
+	}
+	if p.Cache.Mode != "replica" {
+		rep.errorf(path+".auth", "local needs cache.mode = replica")
+	}
+	if p.Mode != "proxy" {
+		rep.errorf(path+".auth", "local needs mode = proxy")
+	}
+}
+
+// Validate checks the section on its own.
+func (s *Store) Validate() error {
+	return sectionError(func(p string, r *Report) {
+		Validator{}.withDefaults().validateStore(p, &Config{Server: Server{Mode: "proxy"}, Store: *s}, r)
+	}, "store")
+}
+
+// validateStore checks [store] (SPEC §15.1, §16): vault needs a store; a
+// store needs half1_file and exactly one source of the second half.
+func (v Validator) validateStore(path string, c *Config, rep *Report) {
+	s := &c.Store
+	k := &s.Key
+	if !s.Enabled() {
+		if c.Server.Mode == "vault" {
+			rep.errorf(path+".dir", "required for server.mode = vault")
+		} else if k.Half1File != "" || k.Half2File != "" || k.Keyholder.Enabled() {
+			rep.errorf(path+".dir", "required when [store.key] is set")
+		}
+		return
+	}
+	if !filepath.IsAbs(s.Dir) {
+		rep.errorf(path+".dir", "must be an absolute path")
+	}
+	kp := path + ".key"
+	if k.Half1File == "" {
+		rep.errorf(kp+".half1_file", "required: the first key half is a secret file")
+	} else {
+		v.checkSecret(rep, kp+".half1", secret.Source{File: k.Half1File}, true)
+	}
+	switch {
+	case k.Half2File != "" && k.Keyholder.Enabled():
+		rep.errorf(kp+".half2_file", "set either half2_file or [store.key.keyholder], not both")
+	case k.Half2File == "" && !k.Keyholder.Enabled():
+		rep.errorf(kp+".half2_file", "required: set half2_file or [store.key.keyholder]")
+	case k.Half2File != "":
+		v.checkSecret(rep, kp+".half2", secret.Source{File: k.Half2File}, true)
+		if k.Half2File == k.Half1File {
+			rep.errorf(kp+".half2_file", "must differ from half1_file")
+		}
+	default:
+		v.validateKeyholder(kp+".keyholder", &k.Keyholder, rep)
+	}
+}
+
+// keyholderIDPattern is the slot identifier accepted by Keyholder.
+var keyholderIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{4,64}$`)
+
+// keyholderPathPattern is the request path accepted by Keyholder.
+var keyholderPathPattern = regexp.MustCompile(`^/[A-Za-z0-9_.~-]{0,127}(/[A-Za-z0-9_.~-]{1,127}){0,7}$`)
+
+// keyholderMaxTimeout bounds one Keyholder request.
+const keyholderMaxTimeout = Duration(time.Minute)
+
+func (v Validator) validateKeyholder(path string, k *Keyholder, rep *Report) {
+	if err := CheckKeyholderURL(k.URL); err != nil {
+		rep.errorf(path+".url", "%v", err)
+	}
+	if !keyholderIDPattern.MatchString(k.ID) {
+		rep.errorf(path+".id", "4-64 letters, digits, - or _ required")
+	}
+	v.checkSecret(rep, path+".key", k.KeySource(), true)
+	if _, err := ParseFingerprint(k.Fingerprint); err != nil {
+		rep.errorf(path+".fingerprint", "%v", err)
+	}
+	positive(rep, path+".timeout", k.Timeout)
+	if k.Timeout > keyholderMaxTimeout {
+		rep.errorf(path+".timeout", "must not exceed %s", keyholderMaxTimeout)
+	}
+}
+
+// CheckKeyholderURL checks a Keyholder address: https, a host, a path of
+// letters, digits and - _ . ~ /, no user, query or fragment.
+func CheckKeyholderURL(raw string) error {
+	if raw == "" {
+		return errors.New("required")
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" || u.ForceQuery {
+		return errors.New("must be https://host[:port]/path without user, query or fragment")
+	}
+	if p := u.Port(); p != "" {
+		if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 {
+			return errors.New("port must be 1-65535")
+		}
+	}
+	path := u.EscapedPath()
+	if path == "" {
+		path = "/"
+	}
+	if !keyholderPathPattern.MatchString(path) {
+		return errors.New("path must start with / and use letters, digits and - _ . ~ /")
+	}
+	return nil
+}
+
+// ParseFingerprint reads a SHA-256 certificate fingerprint: 64 hex digits,
+// colons and blanks ignored, any case.
+func ParseFingerprint(s string) ([32]byte, error) {
+	var out [32]byte
+	clean := strings.Map(func(r rune) rune {
+		if r == ':' || r == ' ' || r == '\t' {
+			return -1
+		}
+		return r
+	}, s)
+	if len(clean) != 64 {
+		return out, errors.New("must be 64 hex digits (SHA-256), colons allowed")
+	}
+	if _, err := hex.Decode(out[:], []byte(clean)); err != nil {
+		return out, errors.New("must be 64 hex digits (SHA-256), colons allowed")
+	}
+	return out, nil
 }

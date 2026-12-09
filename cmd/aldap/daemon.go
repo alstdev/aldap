@@ -48,6 +48,8 @@ type runtimeState struct {
 	caches       cacheSet
 	recorders    recorderSet
 	lockdownAuto atomic.Bool
+	// vault is the store of a configuration with [store] (nil without).
+	vault *vaultState
 
 	// Connection limiters keep counting the open connections across
 	// reloads; a reload only changes their limits.
@@ -83,11 +85,22 @@ func newRuntimeState(cfg *config.Config, log *slog.Logger, host string, secrets 
 	rs.ids = ids.New(cfg.Intrusion, ids.Options{Events: rs, Logger: log, OnAttack: rs.onAttack, OnAttackEnd: rs.onAttackEnd, Metrics: m})
 	rs.notify = notify.New(notify.Options{Hostname: host, Version: version, Secrets: secrets, Logger: log, Metrics: m, UserAgent: "aldap/" + version})
 	rs.notify.Start(bus.Subscribe(notifyQueue))
+	// Without [store] the store is neither created nor opened (SPEC §15.1).
+	if cfg.Store.Enabled() {
+		if rs.vault, err = openVault(cfg, log, rs, secrets); err != nil {
+			rs.close()
+			return nil, err
+		}
+	}
 	return rs, nil
 }
 
-// close flushes the event sinks and delivers the queued notifications.
+// close closes the store, flushes the event sinks and delivers the queued
+// notifications.
 func (r *runtimeState) close() {
+	if r.vault != nil {
+		r.vault.close()
+	}
 	r.recorders.closeAll()
 	r.bus.Close()
 	r.notify.Close()
@@ -201,8 +214,9 @@ func newLogger(s config.Server, out io.Writer, sys systemLogger) *slog.Logger {
 }
 
 // buildDaemon validates cfg (strict files) and constructs every component
-// without opening sockets or touching the upstreams.
-func buildDaemon(cfg *config.Config, o daemonOptions) (*daemon, error) {
+// without opening sockets or touching the upstreams. The first build opens
+// the store of [store]; a reload checks its new key sources against it.
+func buildDaemon(cfg *config.Config, o daemonOptions) (d *daemon, err error) {
 	if o.LogOut == nil {
 		o.LogOut = os.Stderr
 	}
@@ -222,11 +236,18 @@ func buildDaemon(cfg *config.Config, o daemonOptions) (*daemon, error) {
 	}
 	state := o.State
 	if state == nil {
-		var err error
 		if state, err = newRuntimeState(cfg, log, host, o.Secrets); err != nil {
 			return nil, err
 		}
+		defer func() {
+			if err != nil {
+				state.close()
+			}
+		}()
 	} else {
+		if err := reloadVault(state, cfg); err != nil {
+			return nil, err
+		}
 		state.ids.Reconfigure(cfg.Intrusion)
 	}
 	state.lockdownAuto.Store(cfg.Ratelimit.Lockdown.Auto)
@@ -236,7 +257,7 @@ func buildDaemon(cfg *config.Config, o daemonOptions) (*daemon, error) {
 	if err := state.notify.Configure(cfg.Notify); err != nil {
 		return nil, err
 	}
-	d := &daemon{cfg: cfg, log: log, events: state, opts: o, upstreams: map[string]*upstream.Upstream{}, state: state}
+	d = &daemon{cfg: cfg, log: log, events: state, opts: o, upstreams: map[string]*upstream.Upstream{}, state: state}
 	if err := d.buildUpstreams(); err != nil {
 		return nil, err
 	}
@@ -344,8 +365,8 @@ func (d *daemon) buildProfile(name string, pcfg *config.Profile) (*servedProfile
 	if !d.cfg.Intrusion.Honeytoken.Enabled {
 		honeyLock = 0
 	}
-	dopts := vdir.Options{Logger: d.log, Events: d.events, Version: version, StartTLS: offersStartTLS,
-		Guard: guard, Observer: d.state.ids, HoneytokenLock: honeyLock, Metrics: d.state.metrics}
+	dopts := d.withStore(vdir.Options{Logger: d.log, Events: d.events, Version: version, StartTLS: offersStartTLS,
+		Guard: guard, Observer: d.state.ids, HoneytokenLock: honeyLock, Metrics: d.state.metrics})
 	if sp.cache = d.state.caches.get(name, pcfg, d.cfg.Upstreams[pcfg.Upstream], d.events, d.log); sp.cache != nil {
 		switch {
 		case sp.cache.ttl != nil:
@@ -523,6 +544,12 @@ func (d *daemon) takeOver(ctx context.Context, pool *socketPool, old *daemon) er
 		d.state.ipLimiter(sp.name).SetLimit(sp.cfg.Limits.MaxConnsPerIP)
 	}
 	d.state.recorders.commit(d.profiles, d.log)
+	if v := d.state.vault; v != nil {
+		v.commit(d.cfg, d.log)
+		if old == nil {
+			v.start()
+		}
+	}
 	for _, u := range d.upstreams {
 		u.Start(ctx)
 	}
@@ -631,6 +658,9 @@ func (d *daemon) sweepLoop(ctx context.Context) {
 		case now := <-t.C:
 			d.state.limiter.Sweep(now, window)
 			d.state.ids.Tick()
+			if v := d.state.vault; v != nil {
+				v.sweep(now)
+			}
 			for _, sp := range d.profiles {
 				if sp.cache != nil {
 					sp.cache.sweep(sp.name, d.state.metrics)

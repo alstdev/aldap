@@ -494,9 +494,8 @@ func TestServe_Signals(t *testing.T) {
 	}
 	sigs <- syscall.SIGHUP
 	waitFor(t, func() bool { return strings.Contains(logs.String(), "reload failed") })
-	if !strings.Contains(logs.String(), `"ok":false`) {
-		t.Error("config_reload{ok=false} missing")
-	}
+	// The event goes through the bus after the log line.
+	waitFor(t, func() bool { return strings.Contains(logs.String(), `"ok":false`) })
 	sigs <- syscall.SIGTERM
 	select {
 	case code := <-done:

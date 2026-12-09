@@ -61,6 +61,10 @@ All answers are JSON except `GET /v1/config` (`application/toml`), `/metrics` (P
 | `POST /v1/profiles/{name}/sync` | asks the replica of the profile for a sync now: `202`; `404` unknown profile, `409 not_replica` without `cache.mode = replica`; the outcome is `replica_synced` / `replica_sync_failed` (`docs/cache.md`) |
 | `POST /v1/profiles/{name}/record` | `{"state": "on"\|"off"}` starts or stops the recorder of the profile (`internal/record`, docs/record.md); `404` unknown profile, `409 no_record_file` without `record.file`, `500` when the file cannot be opened (symbolic link, not a regular file, no permission) |
 | `POST /v1/baseline/{profile}/learn` | `ids.Engine.Learn` (the baseline window is process-wide) |
+| `GET /v1/blocks`, `POST /v1/blocks`, `DELETE /v1/blocks/{account}` | ALDAP blocks (`internal/dirstate`, docs/vault.md): `404 no_store` without `[store]`, `503 store_locked` while the store is locked, `409 exists` (already blocked), `409 ambiguous` (the name matches several entries), `404 not_found`, `503 unavailable` (the directory cannot be asked) |
+| `GET /v1/store` | state of the store (`mode`, `configured`, `state` = `none`/`locked`/`unlocked`, `reason`, `half2` = `file`/`keyholder`, `schema`, `blocks`); never a key |
+| `POST /v1/store/unlock` (`admin`) | one more request for the second key half (`503 unavailable` with the reason when it fails) |
+| `GET /v1/store/backup` (`admin`) | `application/x-tar` with a consistent copy of `vault.db` (`Cache-Control: no-store`) |
 | `GET /metrics` | `metrics.Handler` |
 | `GET /healthz`, `/readyz` | process alive; every `proxy` profile has an upstream server `up` |
 
@@ -69,6 +73,15 @@ All answers are JSON except `GET /v1/config` (`application/toml`), `/metrics` (P
 `POST /v1/locks {"target": "ip"|"account", "key": "...", "duration": "1h", "reason": "..."}` → `201` with the
 lock. IP keys are stored canonically (`::ffff:192.0.2.7` → `192.0.2.7`), accounts under the key binds are counted under (`ratelimit.AccountKey`: lower-case, realm of a UPN and domain of `DOMAIN\user` removed — `Alice@corp.local`, `CORP\alice` and `alice` are one lock, for `POST` and `DELETE` alike); `duration`
 defaults to `15m`, at most `8760h`. An existing lock that lasts longer is kept. `DELETE` → `204` or `404`.
+
+### Blocks
+
+`POST /v1/blocks {"account": "...", "reason": "...", "until": "2026-12-31T00:00:00Z"}` → `201` with the
+block; `until` is optional (`null` = until removed) and must lie in the future; `reason` is required,
+at most 500 characters. The block names the account that the directory finds for `account`
+(`sAMAccountName`/`uid`, UPN/`mail`, `DOMAIN\user` or a DN under the profile subtrees of an upstream).
+`DELETE /v1/blocks/{account}` takes the account name, the DN or the block key → `204`. `by` is the
+token name (`ipc` over the IPC socket), `source` is `api` (`cli` over IPC).
 
 ### Events and SSE
 

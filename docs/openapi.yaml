@@ -83,6 +83,40 @@ components:
             items: { $ref: "#/components/schemas/UpstreamServer" }
         locks_active: { type: integer }
         attacks_active: { type: integer }
+        mode: { type: string, enum: [proxy, vault], description: "server.mode" }
+        store: { type: string, enum: [none, locked, unlocked], description: "state of the store" }
+    StoreStatus:
+      type: object
+      required: [mode, configured, state, blocks]
+      description: The state of the store; never a key or a key half.
+      properties:
+        mode: { type: string, enum: [proxy, vault] }
+        configured: { type: boolean, description: "the configuration has [store]" }
+        state: { type: string, enum: [none, locked, unlocked] }
+        reason: { type: string, description: "why the store is locked (store_locked event reason)" }
+        half2: { type: string, enum: [file, keyholder], description: "where the second key half comes from" }
+        schema: { type: integer }
+        blocks: { type: integer, description: "number of ALDAP blocks" }
+    Block:
+      type: object
+      required: [account, key, reason, by, source, created, until]
+      properties:
+        account: { type: string, description: "sAMAccountName or uid" }
+        key: { type: string, description: "objectGUID (hex) or SHA-256 of the upstream DN (hex)" }
+        dn: { type: string, description: "upstream DN" }
+        upstream: { type: string }
+        reason: { type: string }
+        by: { type: string, description: "API token name, or ipc" }
+        source: { type: string, enum: [panel, api, cli] }
+        created: { type: string, format: date-time }
+        until: { type: [string, "null"], format: date-time, description: "null: until removed" }
+    BlockRequest:
+      type: object
+      required: [account, reason]
+      properties:
+        account: { type: string, maxLength: 512, description: "sAMAccountName, userPrincipalName, uid, mail, DOMAIN\\user or the upstream DN" }
+        reason: { type: string, maxLength: 500, description: "required, characters" }
+        until: { type: [string, "null"], format: date-time, description: "in the future; null or absent: until removed" }
     TestRequest:
       type: object
       required: [base, filter]
@@ -195,6 +229,34 @@ paths:
         - { name: target, in: path, required: true, schema: { type: string, enum: [ip, account] } }
         - { name: key, in: path, required: true, schema: { type: string } }
       responses: { "204": { description: unlocked }, "400": { $ref: "#/components/responses/Err" }, "404": { $ref: "#/components/responses/Err" } }
+  /v1/blocks:
+    get:
+      x-scope: locks:read
+      description: ALDAP blocks (SPEC §17.4). 503 store_locked while the records cannot be read.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Block" } } } } }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    post:
+      x-scope: locks:write
+      description: |
+        Blocks an account in every profile. The name is looked up in every upstream; it must
+        match exactly one account (404 not_found, 409 ambiguous). 409 exists when the account is
+        already blocked; 503 store_locked while the store is locked, 503 unavailable when the
+        directory cannot be reached.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/BlockRequest" } } } }
+      responses:
+        "201": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/Block" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/blocks/{account}:
+    delete:
+      x-scope: locks:write
+      parameters:
+        - { name: account, in: path, required: true, schema: { type: string }, description: "account name, block key or upstream DN" }
+      responses: { "204": { description: removed }, "404": { $ref: "#/components/responses/Err" }, "503": { $ref: "#/components/responses/Err" } }
   /v1/indicators:
     get:
       x-scope: locks:read
@@ -307,3 +369,28 @@ paths:
       description: Restarts baseline learning; the baseline window is process-wide (all profiles).
       requestBody: { content: { application/json: { schema: { type: object, properties: { duration: { type: string, description: "default 24h, at most 720h" } } } } } }
       responses: { "202": { description: learning }, "400": { $ref: "#/components/responses/Err" }, "404": { $ref: "#/components/responses/Err" } }
+  /v1/store:
+    get:
+      x-scope: status:read
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/StoreStatus" } } } }
+  /v1/store/unlock:
+    post:
+      x-scope: admin
+      description: |
+        Asks for the second key half once more (one Keyholder request; each successful one
+        counts against the daily limit of the slot). 200 with the state when the store is
+        unlocked; 503 unavailable with the reason otherwise.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/StoreStatus" } } } }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/store/backup:
+    get:
+      x-scope: admin
+      description: |
+        A consistent copy of the store taken without stopping (tar with vault.db), encrypted
+        with the same key: useless without both key halves.
+      responses:
+        "200": { description: tar archive, content: { application/x-tar: {} } }
+        "404": { $ref: "#/components/responses/Err" }

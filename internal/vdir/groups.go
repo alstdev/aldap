@@ -456,17 +456,27 @@ func (d *Directory) groupEntry(gd *groupData) *entry {
 	if g.Description != "" {
 		e.add("description", g.Description)
 	}
+	// An ALDAP block removes the account from every group (SPEC §17.4).
+	members := gd.members
+	if d.blocksActive() {
+		members = make([]member, 0, len(gd.members))
+		for _, mb := range gd.members {
+			if !d.blockedAccount(mb.guid, mb.up) {
+				members = append(members, mb)
+			}
+		}
+	}
 	switch g.ObjectClass {
 	case "group":
 		e.add("sAMAccountName", g.Name)
 		e.add("groupType", "-2147483646")
 	case "posixGroup":
 		e.add("gidNumber", strconv.Itoa(g.GIDNumber))
-		for _, mb := range gd.members {
+		for _, mb := range members {
 			e.add(profile.AttrMemberUID, mb.rdn)
 		}
 	}
-	for _, mb := range gd.members {
+	for _, mb := range members {
 		e.add(profile.AttrMember, mb.dn)
 	}
 	return e

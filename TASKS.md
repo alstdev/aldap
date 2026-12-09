@@ -207,14 +207,14 @@
 
 ## Stage 20 — Сховище, ключ, режими, блокування ALDAP
 Читати: `SPEC.md` §15, §16, §17.4, §23; `TESTING.md` 50–62; `.claude/rules/security.md`, `architecture.md`, `licensing.md`.
-- [ ] `server.mode`, `ALDAP_SERVER_MODE`, `profile.<name>.auth` (локальний bind — у Stage 22), валідація.
-- [ ] `internal/store`: файли, шифрування записів, заголовок, контрольне значення ключа, версія схеми, заборона другого процесу.
-- [ ] Ключ із двох половин; `aldapctl store init|status|backup|rekey`.
-- [ ] `internal/keyholder`: клієнт (§16.3) з підставним сервером у тестах; `aldapctl store unlock`; стан «сховище закрите».
-- [ ] Блокування ALDAP: сховище, bind, пошук, віртуальні групи; `/v1/blocks`; `aldapctl user block|unblock`; події.
-- [ ] `TestProxyModeNoStore`; golden без змін; `TestNoSecretsInOutput` розширено на половини ключа.
-- [ ] Залежність `go.etcd.io/bbolt`: ліцензія, `THIRD_PARTY_LICENSES.md`, `docs/DECISIONS.md`.
-- [ ] Документація: `docs/vault.md` (початок), `docs/config.md`, `docs/events.md`, `docs/api.md`, OpenAPI, схема подій.
+- [x] `server.mode`, `ALDAP_SERVER_MODE`, `profile.<name>.auth` (локальний bind — у Stage 22), валідація.
+- [x] `internal/store`: файли, шифрування записів, заголовок, контрольне значення ключа, версія схеми, заборона другого процесу.
+- [x] Ключ із двох половин; `aldapctl store init|status|backup|rekey`.
+- [x] `internal/keyholder`: клієнт (§16.3) з підставним сервером у тестах; `aldapctl store unlock`; стан «сховище закрите».
+- [x] Блокування ALDAP: сховище, bind, пошук, віртуальні групи; `/v1/blocks`; `aldapctl user block|unblock`; події.
+- [x] `TestProxyModeNoStore`; golden без змін; `TestNoSecretsInOutput` розширено на половини ключа.
+- [x] Залежність `go.etcd.io/bbolt`: ліцензія, `THIRD_PARTY_LICENSES.md`, `docs/DECISIONS.md`.
+- [x] Документація: `docs/vault.md` (початок), `docs/config.md`, `docs/events.md`, `docs/api.md`, OpenAPI, схема подій.
 **КП:** `make ci` зелений; покриття `internal/store` і `internal/keyholder` ≥ 85%; сценарії 50–62.
 
 ## Stage 21 — Копія каталогу на диску, стан доступу, запобіжник

@@ -356,7 +356,7 @@ func apiListenOf(cfg *config.Config) apiListen {
 func startAPI(ctx context.Context, d *daemon, ctl *controller) (*apiRuntime, error) {
 	st := d.state
 	rt := &apiRuntime{listen: apiListenOf(d.cfg)}
-	rt.srv = api.New(api.Options{Backend: ctl, Bus: st.bus, Limiter: st.limiter, IDs: st.ids, Metrics: st.metrics, Events: st, Logger: d.log, Version: version})
+	rt.srv = api.New(api.Options{Backend: ctl, Vault: ctl, Bus: st.bus, Limiter: st.limiter, IDs: st.ids, Metrics: st.metrics, Events: st, Logger: d.log, Version: version})
 	if err := rt.srv.Configure(d.cfg.API, d.opts.Secrets); err != nil {
 		return nil, err
 	}

@@ -214,9 +214,10 @@ func (d *Directory) resolveIdentity(ctx context.Context, b *bindCtx, bn profile.
 func (d *Directory) identityIn(ctx context.Context, b *bindCtx, bases []string, f *ldapfilter.Filter, id string) (*upstream.Entry, bool) {
 	var found *upstream.Entry
 	for _, bs := range bases {
-		r, err := d.up.Search(ctx, upstream.SearchRequest{Base: bs, Scope: upstream.ScopeSub, Filter: f, Attrs: []string{id}, SizeLimit: 2})
+		r, err := d.up.Search(ctx, upstream.SearchRequest{Base: bs, Scope: upstream.ScopeSub, Filter: f, Attrs: d.accountAttrs(id), SizeLimit: 2})
 		if err != nil {
 			d.log.Debug("identity lookup failed", "conn_id", b.conn.ID(), "err", err)
+			b.lookupErr = err
 			return nil, false
 		}
 		if len(r.Entries) > 1 || (found != nil && len(r.Entries) == 1) {
@@ -292,14 +293,21 @@ type bindCtx struct {
 	// by the canonical account once the user is resolved.
 	ip, key, pwHash string
 	// blocked is set when the guard refused the resolved account.
-	blocked    *ratelimit.Verdict
-	kind       listener.BindKind
-	form       profile.BindForm
-	account    string
-	reason     upstream.Reason
-	data       string
-	upstreamDN string
-	server     string
+	blocked *ratelimit.Verdict
+	// guid and target are the resolved account (raw objectGUID, upstream
+	// DN) the ALDAP blocks are checked on; resolved is false when the
+	// bind name was not pinned to one entry. lookupErr keeps the error of
+	// a failed identity lookup.
+	guid, target string
+	resolved     bool
+	lookupErr    error
+	kind         listener.BindKind
+	form         profile.BindForm
+	account      string
+	reason       upstream.Reason
+	data         string
+	upstreamDN   string
+	server       string
 }
 
 // anonymousBind handles empty names or passwords: an anonymous bind is
@@ -351,12 +359,21 @@ func (d *Directory) bind(ctx context.Context, b *bindCtx, password []byte) liste
 		d.honeytokenHit(b.conn, "bind", h.Account)
 		return invalidCredentials
 	}
+	if d.rules.Auth == "local" && (d.o.Store == nil || d.o.Store.Locked()) {
+		// Own passwords cannot be read until the second key half arrives
+		// (SPEC §16.3): every account gets the same answer, known or not.
+		b.reason = upstream.ReasonStoreLocked
+		return listener.Result{Code: ldap.LDAPResultUnavailable, Diagnostic: "temporarily unavailable"}
+	}
 	if d.up == nil {
 		b.reason = upstream.ReasonUnknownAccount
 		return invalidCredentials
 	}
 	realDN, res := d.bindTarget(ctx, b, &bn)
 	if res != nil {
+		return *res
+	}
+	if res := d.localChecks(b); res != nil {
 		return *res
 	}
 	err := d.up.UserBind(ctx, bn.Upstream, string(password))
@@ -404,14 +421,32 @@ func (d *Directory) bindTarget(ctx context.Context, b *bindCtx, bn *profile.Bind
 		if !d.rekey(b, e) {
 			return "", refusal()
 		}
+		d.setTarget(b, e)
 		return e.DN, nil
 	case profile.FormDomain, profile.FormAccount:
 		return d.pinAccount(ctx, b, bn)
 	case profile.FormUPN:
-		if !d.rekey(b, d.resolveIdentity(ctx, b, *bn)) {
+		e := d.resolveIdentity(ctx, b, *bn)
+		if !d.rekey(b, e) {
 			return "", refusal()
 		}
-		return "", nil
+		if !d.blocksActive() {
+			return "", nil
+		}
+		// With ALDAP blocks in force the bind goes to the one account the
+		// blocks were checked on, like DOMAIN\user and bare names: a UPN
+		// that resolves to none or several is refused.
+		if e == nil {
+			if b.lookupErr != nil {
+				res := d.bindError(b, fmt.Errorf("account lookup: %w", b.lookupErr))
+				return "", &res
+			}
+			b.reason = upstream.ReasonUnknownAccount
+			return "", refusal()
+		}
+		d.setTarget(b, e)
+		bn.Upstream = e.DN
+		return e.DN, nil
 	default:
 		// Real directory DNs are never accepted: only the virtual tree exists.
 		b.reason = upstream.ReasonUnknownAccount
@@ -439,7 +474,7 @@ func (d *Directory) pinAccount(ctx context.Context, b *bindCtx, bn *profile.Bind
 	seen := map[string]bool{}
 	var found []upstream.Entry
 	for _, base := range d.rules.AccountBases() {
-		r, err := d.up.Search(ctx, upstream.SearchRequest{Base: base, Scope: upstream.ScopeSub, Filter: f, Attrs: []string{id}, SizeLimit: 2})
+		r, err := d.up.Search(ctx, upstream.SearchRequest{Base: base, Scope: upstream.ScopeSub, Filter: f, Attrs: d.accountAttrs(id), SizeLimit: 2})
 		if err != nil {
 			res := d.bindError(b, fmt.Errorf("account lookup: %w", err))
 			return "", &res
@@ -471,8 +506,75 @@ func (d *Directory) pinAccount(ctx context.Context, b *bindCtx, bn *profile.Bind
 	if !d.rekey(b, &e) {
 		return "", refusal()
 	}
+	d.setTarget(b, &e)
 	bn.Upstream = e.DN
 	return e.DN, nil
+}
+
+// accountAttrs lists the attributes of an account lookup: the identity
+// attribute, and objectGUID when ALDAP blocks may apply (AD only; other
+// directories key blocks by DN).
+func (d *Directory) accountAttrs(id string) []string {
+	if d.o.Blocks != nil && d.rules.Kind == "ad" {
+		return []string{id, attrObjectGUID}
+	}
+	return []string{id}
+}
+
+// setTarget records the account a user bind resolved to.
+func (d *Directory) setTarget(b *bindCtx, e *upstream.Entry) {
+	b.guid, b.target, b.resolved = d.entryGUID(*e), e.DN, true
+}
+
+// entryGUID is the objectGUID blocks are keyed by: AD only.
+func (d *Directory) entryGUID(e upstream.Entry) string {
+	if d.rules.Kind != "ad" {
+		return ""
+	}
+	return e.First(attrObjectGUID)
+}
+
+// blocksActive reports whether at least one ALDAP block exists.
+func (d *Directory) blocksActive() bool {
+	return d.o.Blocks != nil && d.o.Blocks.Any()
+}
+
+// blockedAccount reports whether an upstream account has an ALDAP block.
+func (d *Directory) blockedAccount(guid, dn string) bool {
+	if !d.blocksActive() {
+		return false
+	}
+	if d.rules.Kind != "ad" {
+		guid = ""
+	}
+	return d.o.Blocks.Blocked(guid, dn)
+}
+
+// blockedEntry reports whether an upstream user entry has an ALDAP block.
+func (d *Directory) blockedEntry(e upstream.Entry) bool {
+	return d.blockedAccount(e.First(attrObjectGUID), e.DN)
+}
+
+// localChecks applies what ALDAP decides itself before the password is
+// checked: an ALDAP block (SPEC §17.4) and an auth = "local" profile,
+// whose own passwords are not available yet (SPEC §18).
+func (d *Directory) localChecks(b *bindCtx) *listener.Result {
+	if d.blocksActive() {
+		if !b.resolved {
+			// Not pinned to one account: the blocks cannot be checked.
+			b.reason = upstream.ReasonUnknownAccount
+			return refusal()
+		}
+		if d.o.Blocks.Blocked(b.guid, b.target) {
+			b.reason = upstream.ReasonBlockedLocal
+			return refusal()
+		}
+	}
+	if d.rules.Auth == "local" {
+		b.reason = upstream.ReasonNoLocalPassword
+		return refusal()
+	}
+	return nil
 }
 
 // bindError maps an upstream bind failure (SPEC §4.3).

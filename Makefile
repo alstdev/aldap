@@ -13,6 +13,10 @@ GOFLAGS     := -trimpath -buildvcs=false
 DIST        := dist
 PLATFORMS   := linux/amd64 linux/arm64 windows/amd64
 COVER_MIN   ?= 80
+# Per-package minimums of TESTING.md «Пороги покриття» (scripts/cover-packages.sh).
+COVER_PKGS  ?= internal/ldapfilter=90 internal/vdir=85 internal/config=85 internal/ratelimit=85 internal/ids=85 \
+	internal/events=85 internal/upstream=80 internal/api=80 internal/cache=80 internal/notify=75 internal/listener=70 \
+	internal/store=85 internal/keyholder=85 internal/dirstate=85
 
 GOLANGCI    := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
 # govulncheck is pinned (docs/DECISIONS.md); v1.8.0+ requires Go >= 1.26.
@@ -63,6 +67,7 @@ test: ## Unit tests with race detector and coverage gate
 	@mkdir -p artifacts
 	CGO_ENABLED=1 $(GOTESTSUM) $(GOTESTSUM_FLAGS) --junitfile artifacts/junit.xml --jsonfile artifacts/test.json -- -race -coverprofile=artifacts/coverage.out -covermode=atomic ./...
 	@go tool cover -func=artifacts/coverage.out | tail -1 | awk -v min=$(COVER_MIN) '{gsub("%","",$$3); if ($$3+0 < min) {printf "coverage %s%% < %s%%\n",$$3,min; exit 1} else printf "coverage %s%%\n",$$3}'
+	@scripts/cover-packages.sh artifacts/coverage.out $(COVER_PKGS)
 	@go tool cover -html=artifacts/coverage.out -o artifacts/coverage.html
 
 .PHONY: integration

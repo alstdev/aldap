@@ -86,3 +86,23 @@ the client got: `data.base`, `scope`, `filter_norm` (password-like values `***`)
 (at most 20 DNs each: only the shadow answer has them / only the client answer has them),
 `added_count`, `removed_count`, `results`, `shadow_results`, `result_code`, `shadow_result_code`;
 `duration_ms` is the shadow search time; the connection fields are those of the client search.
+
+## Store and ALDAP block events
+
+SPEC §23.4 (docs/vault.md).
+
+| `event` | level | `data` |
+|---|---|---|
+| `store_locked` | high | `reason`: `keyholder_connect`, `keyholder_tls`, `keyholder_fingerprint`, `keyholder_refused`, `keyholder_clock_skew`, `keyholder_response`, `keyholder_url`, `invalid_half`, `half1_unreadable`, `wrong_key`; emitted once per reason |
+| `store_unlocked` | low | `reason`: `unlocked` |
+| `local_block_set`, `local_block_removed` | medium | `by`, `reason`, `until` (RFC 3339 or `null`), `source` (`api`, `cli`, `expiry`, later `panel`) |
+
+The blocked account is the envelope field `account` (hashed to `account_hash` with
+`hash_accounts = true`), not a `data` field: the bus hashes only the envelope field.
+
+`bind_fail` reasons added with the store: `blocked_local` (an ALDAP block), `store_locked` (an
+`auth = "local"` profile while the store is locked), `no_local_password` (an `auth = "local"`
+profile, the account has no own password). `blocked_local` and `no_local_password` count against the
+client address, not against the account; `store_locked` is not counted, like `upstream_error`.
+
+`store_locked` and `local_block_set` are in the default `events` of `[[notify.channel]]`.

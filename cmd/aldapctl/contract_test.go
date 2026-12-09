@@ -397,6 +397,11 @@ func TestBundle_Redact(t *testing.T) {
 	if _, err := redactTOML("[server"); err == nil {
 		t.Error("broken TOML accepted")
 	}
+	// The Keyholder slot key is secret in its table; a lock key is not.
+	kh, err := redactTOML("[store.key.keyholder]\nkey = \"slot-key-material\"\n[x]\nkey = \"192.0.2.1\"\n")
+	if err != nil || strings.Contains(string(kh), "slot-key-material") || !strings.Contains(string(kh), "192.0.2.1") {
+		t.Errorf("keyholder key: %s %v", kh, err)
+	}
 	got, err := redactJSON([]byte(`{"data":{"password":"x","list":[{"token":"y"}],"n":1}}`))
 	if err != nil || strings.Contains(string(got), `"x"`) || strings.Contains(string(got), `"y"`) {
 		t.Errorf("%s %v", got, err)

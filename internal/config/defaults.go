@@ -16,7 +16,7 @@ var EventKinds = []string{
 	"recon", "anomaly", "honeytoken", "search", "op_denied", "session_summary", "rate_limited", "tarpit",
 	"lockdown", "upstream_down", "upstream_up", "stale_served", "replica_sync_failed", "replica_synced",
 	"cert_expiring", "cert_renewed", "config_reload", "insecure_config", "shadow_diff", "api_call",
-	"startup", "shutdown",
+	"startup", "shutdown", "store_locked", "store_unlocked", "local_block_set", "local_block_removed",
 }
 
 // NotifyLockAliases are the [[notify.channel]].events names that select
@@ -40,6 +40,7 @@ var ProfileTemplateFuncs = []string{"lower", "upper", "trim", "default", "first"
 var DefaultChannelEvents = []string{
 	"attack_start", "attack_summary", "attack_end", "lock_account",
 	"upstream_down", "upstream_up", "cert_expiring", "honeytoken", "lockdown",
+	"store_locked", "local_block_set",
 }
 
 func d(v time.Duration) Duration { return Duration(v) }
@@ -58,6 +59,7 @@ func DefaultIPCSocket() string {
 func Default() *Config {
 	return &Config{
 		Server: Server{
+			Mode:            "proxy",
 			LogLevel:        "info",
 			LogFormat:       "text",
 			IPCSocket:       DefaultIPCSocket(),
@@ -74,6 +76,7 @@ func Default() *Config {
 			MinVersion:        "1.2",
 			ClientAuth:        "none",
 		},
+		Store: Store{Key: StoreKey{Keyholder: Keyholder{Timeout: d(5 * time.Second)}}},
 		Ratelimit: Ratelimit{
 			Enabled:              true,
 			NegativeCacheTTL:     d(60 * time.Second),
@@ -146,6 +149,7 @@ func DefaultProfile() *Profile {
 	return &Profile{
 		Transport:          "ldaps",
 		Mode:               "proxy",
+		Auth:               "upstream",
 		RDNAttr:            "cn",
 		UserBind:           UserBind{Allow: true},
 		NestedDepth:        10,

@@ -10,12 +10,26 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `server` | table |  | Process-wide settings. |
+| `server.mode` | string | `"proxy"` | proxy (passwords are checked by the upstream only) or vault (own passwords, needs [store]); vault only when set explicitly. Changing it needs a restart. |
 | `server.log_level` | string | `"info"` | Log verbosity: debug, info, warn, error. |
 | `server.log_format` | string | `"text"` | Log output format: text or json. |
 | `server.ipc_socket` | string | `"/run/aldap/aldap.sock"` | Local control channel for aldapctl without a token (unix socket 0600, named pipe on Windows). |
 | `server.shutdown_timeout` | duration | `30s` | Graceful drain timeout on stop or reload. |
 | `server.max_connections` | int | `1024` | Global limit of concurrent client connections. |
 | `server.include` | []string | `[]` | Glob patterns of additional TOML files (profiles, upstreams). Duplicate names are an error. |
+| `store` | table |  | Encrypted store of ALDAP's own data (blocks; own passwords in vault mode). Without store.dir nothing is created or opened. |
+| `store.dir` | string |  | Store directory on a local disk (not a network share), mode 0700, files 0600; created by aldapctl store init. Required in vault mode; empty = no store. Changing it needs a restart. |
+| `store.key` | table |  | The two halves of the store key. |
+| `store.key.half1_file` | string |  | Secret file with the first key half (base64, at least 32 bytes). |
+| `store.key.half2_file` | string |  | Secret file with the second key half; exactly one of half2_file and [store.key.keyholder]. Switching between them takes a reload; the half must be the same. |
+| `store.key.keyholder` | table |  | The second key half from a Keyholder service on another host. |
+| `store.key.keyholder.url` | string |  | https://host:port/path of the Keyholder service; the path is part of the signed request. |
+| `store.key.keyholder.id` | string |  | Slot identifier given to Keyholder (4-64 letters, digits, - or _). |
+| `store.key.keyholder.key` | secret |  | Slot key (hex or base64, at least 32 bytes), inline (warned); it is never sent. |
+| `store.key.keyholder.key_file` | string |  | File holding the slot key. |
+| `store.key.keyholder.key_env` | string |  | Environment variable holding the slot key. |
+| `store.key.keyholder.fingerprint` | string |  | SHA-256 fingerprint of the Keyholder certificate (64 hex digits, colons allowed); no CA is used. |
+| `store.key.keyholder.timeout` | duration | `5s` | Timeout of one request to Keyholder. |
 | `tls` | table |  | Global TLS defaults for listeners; a profile may override any key. |
 | `tls.mode` | string | `"builtin-ca"` | builtin-ca (certificates issued by the built-in CA) or external (cert and key given). |
 | `tls.ca_dir` | string | `"/var/lib/aldap/ca"` | Directory of the built-in CA (ca.crt, ca.key 0600). |
@@ -142,7 +156,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `notify.channel[]` | array of tables |  | Channels ([[notify.channel]]). |
 | `notify.channel[].name` | string |  | Unique channel name. |
 | `notify.channel[].type` | string |  | telegram, virola or ntfy (webhook templates), email or webhook. |
-| `notify.channel[].events` | []string | `["attack_start", "attack_summary", "attack_end", "lock_account", "upstream_down", "upstream_up", "cert_expiring", "honeytoken", "lockdown"]` | Event types delivered; lock_account and lock_ip select lock events by target. |
+| `notify.channel[].events` | []string | `["attack_start", "attack_summary", "attack_end", "lock_account", "upstream_down", "upstream_up", "cert_expiring", "honeytoken", "lockdown", "store_locked", "local_block_set"]` | Event types delivered; lock_account and lock_ip select lock events by target. |
 | `notify.channel[].min_level` | string | `"low"` | Minimum event level delivered: low, medium or high. |
 | `notify.channel[].template_dir` | string |  | Directory overriding the built-in message templates. |
 | `notify.channel[].bot_token` | secret |  | telegram: bot token, inline (warned). |
@@ -260,6 +274,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `profile.<name>.tls.client_ca` | string | `inherit` | See tls.client_ca. |
 | `profile.<name>.upstream` | string |  | Name of the upstream to use. |
 | `profile.<name>.mode` | string | `"proxy"` | proxy, honeypot (every request is a honeytoken hit) or mock (answers from mock.file, no upstream). |
+| `profile.<name>.auth` | string | `"upstream"` | Who checks user passwords: upstream (the directory) or local (own passwords; needs server.mode = vault, cache.mode = replica and mode = proxy). |
 | `profile.<name>.mock` | table |  | Mock mode source. |
 | `profile.<name>.mock.file` | string |  | TOML or CSV file with the entries served in mock mode. |
 | `profile.<name>.virtual_base` | string |  | DN the client sees; all DNs are rewritten under it and bases outside it get noSuchObject. |

@@ -31,6 +31,18 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 13
   host itself) arrive as the bridge gateway; external clients keep their address. Behind proxies
   use PROXY protocol (`docs/proxy-protocol.md`); for Podman see `docs/podman.md`.
 
+- **An ALDAP block applies to the next bind.** A connection that bound before the block keeps its
+  bind until it binds again or closes; applications that keep user connections open should be
+  restarted or wait for their connections to end (docs/vault.md).
+- **A locked store keeps every block,** also one whose end has passed: it is removed once the store
+  opens. Blocks cannot be listed, set or removed while the store is locked.
+- **A Keyholder slot has a daily release limit.** Every start, `aldapctl store unlock` and every
+  reload that moves the second key half to the Keyholder uses one release.
+- **Store checks on Windows:** the `0700`/`0600` modes and the network file system check apply on
+  Linux (the mode check on every Unix); on Windows the store directory is protected with its ACL.
+- **Store backups follow the key in force when they were taken:** after `aldapctl store rekey` an
+  older backup needs the previous halves.
+
 ## Agent build environment only
 
 `make vuln` (the proxy denies `vuln.go.dev`) and `make licenses` (licence URLs not resolvable

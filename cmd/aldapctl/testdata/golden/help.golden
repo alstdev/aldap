@@ -11,6 +11,9 @@ Commands:
   locks                          active IP and account locks
   unlock <ip|account>            remove a lock *
   lock <ip|account>              lock an IP address or an account *
+  blocks                         ALDAP blocks (accounts blocked here in every profile)
+  user block <account>           block an account in every profile until removed or --for has passed *
+  user unblock <account>         remove the ALDAP block of an account *
   lockdown on|off                switch the global lockdown *
   events                         buffered events; --follow streams new ones
   indicators                     suspicious IPs and accounts with scores
@@ -24,6 +27,12 @@ Commands:
   record start <profile>         start recording requests of a profile *
   record stop <profile>          stop recording requests of a profile *
   replay <file>                  replay recorded searches against a profile and compare
+  store init                     create the store of [store] dir and the two key half files in --dir (offline) *
+  store status                   state of the store, never a key
+  store unlock                   request the second key half once more *
+  store backup                   consistent copy of the store while aldap runs (useless without both key halves)
+  store rekey                    new key halves in --dir for a stopped store; the data stays as it is (offline) *
+  store keyholder-slot           slot key file in --dir and the settings that move the second half to a Keyholder
   bundle                         support bundle: config without secrets, events, versions, health, metrics
   tui                            interactive terminal UI (also: aldapctl without a command)
   version                        print build information
@@ -42,6 +51,8 @@ Command flags:
   --account              treat the key as an account even if it looks like an IP address
   --attrs LIST           attributes, comma separated
   --base DN              search base (default: the profile's virtual base)
+  --config FILE          configuration file (default $ALDAP_CONFIG or /etc/aldap/aldap.toml)
+  --dir DIR              directory for the key files (created 0700); existing files are never overwritten
   --events N             number of recent events in the bundle (default 10000)
   --filter FILTER        LDAP filter (required), e.g. (uid=jdoe)
   --follow               keep streaming new events (Ctrl+C stops); -f for short
@@ -53,7 +64,7 @@ Command flags:
   --min-score N          only indicators with at least this score
   --out FILE             output file
   --profile NAME         profile to replay against (required)
-  --reason TEXT          reason stored with the lock
+  --reason TEXT          reason stored with the lock or the block
   --scope SCOPE          base, one or sub (default sub)
   --since SEQ            events after this sequence number
   --size-limit N         size limit of the test search

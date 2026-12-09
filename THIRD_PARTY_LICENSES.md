@@ -48,6 +48,7 @@ ALDAP is licensed under MIT. The following dependencies are distributed with the
 | github.com/stretchr/testify/internal/difflib | BSD-3-Clause | https://github.com/stretchr/testify/blob/v1.12.1/internal/difflib/LICENSE |
 | github.com/stretchr/testify/internal/spew | ISC | https://github.com/stretchr/testify/blob/v1.12.1/internal/spew/LICENSE |
 | github.com/xo/terminfo | MIT | https://github.com/xo/terminfo/blob/abceb7e1c41e/LICENSE |
+| go.etcd.io/bbolt | MIT | https://github.com/etcd-io/bbolt/blob/v1.5.1/LICENSE |
 | go.yaml.in/yaml/v3 | MIT | https://github.com/yaml/go-yaml/blob/v3.0.5/LICENSE |
 | golang.org/x/crypto | BSD-3-Clause | https://cs.opensource.google/go/x/crypto/+/v0.60.0:LICENSE |
 | golang.org/x/sys | BSD-3-Clause | https://cs.opensource.google/go/x/sys/+/v0.50.0:LICENSE |

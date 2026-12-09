@@ -26,15 +26,21 @@ const bundleFormat = "aldap-bundle.v1"
 // maxBundleEvents bounds --events (GET /v1/events serves at most 10000).
 const maxBundleEvents = 10000
 
+// genericKeys are names of inline secrets that other data uses for
+// non-secret values (the key of a lock event): they are secret only in
+// the table that declares them (keyholder.key).
+var genericKeys = map[string]bool{"key": true}
+
 // secretKeys are the TOML keys of inline secrets in the configuration
 // (fields of type secret.Inline), collected from the config types so a new
-// secret key is redacted without a list to keep in sync.
+// secret key is redacted without a list to keep in sync. A generic name
+// is recorded with its table: "keyholder.key".
 var secretKeys = sync.OnceValue(func() map[string]bool {
 	keys := map[string]bool{}
 	seen := map[reflect.Type]bool{}
 	inline := reflect.TypeFor[secret.Inline]()
-	var walk func(t reflect.Type)
-	walk = func(t reflect.Type) {
+	var walk func(t reflect.Type, table string)
+	walk = func(t reflect.Type, table string) {
 		for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Map || t.Kind() == reflect.Array {
 			t = t.Elem()
 		}
@@ -44,18 +50,23 @@ var secretKeys = sync.OnceValue(func() map[string]bool {
 		seen[t] = true
 		for i := range t.NumField() {
 			f := t.Field(i)
+			name, _, _ := strings.Cut(f.Tag.Get("toml"), ",")
 			if f.Type == inline {
-				if name, _, _ := strings.Cut(f.Tag.Get("toml"), ","); name != "" && name != "-" {
+				switch {
+				case name == "" || name == "-":
+				case genericKeys[name]:
+					keys[table+"."+name] = true
+				default:
 					keys[name] = true
 				}
 				continue
 			}
-			walk(f.Type)
+			walk(f.Type, name)
 		}
 	}
-	walk(reflect.TypeFor[config.Config]())
-	walk(reflect.TypeFor[config.Upstream]())
-	walk(reflect.TypeFor[config.Profile]())
+	walk(reflect.TypeFor[config.Config](), "")
+	walk(reflect.TypeFor[config.Upstream](), "upstream")
+	walk(reflect.TypeFor[config.Profile](), "profile")
 	return keys
 })
 
@@ -82,7 +93,10 @@ func maskAll(m map[string]any) {
 
 // redactValue masks secret keys in a decoded TOML/JSON tree. Values that
 // are already empty or masked stay as they are.
-func redactValue(v any) any {
+func redactValue(v any) any { return redactIn(v, "") }
+
+// redactIn masks the secret keys of v, the value of the table named table.
+func redactIn(v any, table string) any {
 	switch x := v.(type) {
 	case map[string]any:
 		for k, val := range x {
@@ -90,21 +104,21 @@ func redactValue(v any) any {
 				maskAll(h)
 				continue
 			}
-			if s, ok := val.(string); ok && isSecretKey(k) {
+			if s, ok := val.(string); ok && (isSecretKey(k) || secretKeys()[strings.ToLower(table+"."+k)]) {
 				if s != "" && s != secret.Redacted {
 					x[k] = secret.Redacted
 				}
 				continue
 			}
-			x[k] = redactValue(val)
+			x[k] = redactIn(val, k)
 		}
 	case []map[string]any:
 		for _, m := range x {
-			redactValue(m)
+			redactIn(m, table)
 		}
 	case []any:
 		for i := range x {
-			x[i] = redactValue(x[i])
+			x[i] = redactIn(x[i], table)
 		}
 	}
 	return v

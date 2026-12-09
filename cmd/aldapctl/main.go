@@ -102,6 +102,8 @@ type opts struct {
 	out      string
 	force    bool
 	nEvents  int
+	dir      string
+	config   string
 }
 
 // flagDoc describes one flag for the help text.
@@ -123,7 +125,7 @@ var optFlagDocs = map[string]flagDoc{
 	"yes":        {"yes", "", "confirm without a prompt (scripts); -y for short"},
 	"json":       {"json", "", "print the API answer as JSON"},
 	"for":        {"for", "DURATION", "duration, e.g. 30m, 1h, 24h"},
-	"reason":     {"reason", "TEXT", "reason stored with the lock"},
+	"reason":     {"reason", "TEXT", "reason stored with the lock or the block"},
 	"account":    {"account", "", "treat the key as an account even if it looks like an IP address"},
 	"follow":     {"follow", "", "keep streaming new events (Ctrl+C stops); -f for short"},
 	"types":      {"types", "LIST", "event types, comma separated (default: all)"},
@@ -140,6 +142,8 @@ var optFlagDocs = map[string]flagDoc{
 	"out":        {"out", "FILE", "output file"},
 	"force":      {"force", "", "overwrite an existing output file"},
 	"events":     {"events", "N", "number of recent events in the bundle (default 10000)"},
+	"dir":        {"dir", "DIR", "directory for the key files (created 0700); existing files are never overwritten"},
+	"config":     {"config", "FILE", "configuration file (default $" + config.EnvConfigPath + " or " + config.DefaultConfigPath + ")"},
 }
 
 // command is one CLI command (SPEC §8).
@@ -161,6 +165,9 @@ var commands = []command{
 	{name: "locks", summary: "active IP and account locks", flags: []string{"json"}, run: cmdLocks},
 	{name: "unlock", args: "<ip|account>", summary: "remove a lock", mutating: true, flags: []string{"account"}, min: 1, max: 1, run: cmdUnlock},
 	{name: "lock", args: "<ip|account>", summary: "lock an IP address or an account", mutating: true, flags: []string{"for", "reason", "account"}, min: 1, max: 1, run: cmdLock},
+	{name: "blocks", summary: "ALDAP blocks (accounts blocked here in every profile)", flags: []string{"json"}, run: cmdBlocks},
+	{name: "user block", args: "<account>", summary: "block an account in every profile until removed or --for has passed", mutating: true, flags: []string{"reason", "for"}, min: 1, max: 1, run: cmdUserBlock},
+	{name: "user unblock", args: "<account>", summary: "remove the ALDAP block of an account", mutating: true, min: 1, max: 1, run: cmdUserUnblock},
 	{name: "lockdown", args: "on|off", summary: "switch the global lockdown", mutating: true, min: 1, max: 1, run: cmdLockdown},
 	{name: "events", summary: "buffered events; --follow streams new ones", flags: []string{"follow", "types", "since", "limit", "json"}, run: cmdEvents},
 	{name: "indicators", summary: "suspicious IPs and accounts with scores", flags: []string{"format", "min-score", "json"}, run: cmdIndicators},
@@ -174,6 +181,12 @@ var commands = []command{
 	{name: "record start", args: "<profile>", summary: "start recording requests of a profile", mutating: true, min: 1, max: 1, run: cmdRecordStart},
 	{name: "record stop", args: "<profile>", summary: "stop recording requests of a profile", mutating: true, min: 1, max: 1, run: cmdRecordStop},
 	{name: "replay", args: "<file>", summary: "replay recorded searches against a profile and compare", flags: []string{"profile", "json"}, min: 1, max: 1, run: cmdReplay},
+	{name: "store init", summary: "create the store of [store] dir and the two key half files in --dir (offline)", mutating: true, flags: []string{"dir", "config"}, run: cmdStoreInit},
+	{name: "store status", summary: "state of the store, never a key", flags: []string{"json"}, run: cmdStoreStatus},
+	{name: "store unlock", summary: "request the second key half once more", mutating: true, run: cmdStoreUnlock},
+	{name: "store backup", summary: "consistent copy of the store while aldap runs (useless without both key halves)", flags: []string{"out", "force"}, run: cmdStoreBackup},
+	{name: "store rekey", summary: "new key halves in --dir for a stopped store; the data stays as it is (offline)", mutating: true, flags: []string{"dir", "config"}, run: cmdStoreRekey},
+	{name: "store keyholder-slot", summary: "slot key file in --dir and the settings that move the second half to a Keyholder", flags: []string{"dir", "config"}, run: cmdStoreKeyholderSlot},
 	{name: "bundle", summary: "support bundle: config without secrets, events, versions, health, metrics", flags: []string{"out", "force", "events"}, run: cmdBundle},
 	{name: "tui", summary: "interactive terminal UI (also: aldapctl without a command)", run: cmdTUI},
 	{name: "version", summary: "print build information", run: cmdVersion},
@@ -245,6 +258,8 @@ func newFlagSet(o *opts) *flag.FlagSet {
 	fs.StringVar(&o.out, "out", "", "")
 	fs.BoolVar(&o.force, "force", false, "")
 	fs.IntVar(&o.nEvents, "events", 10000, "")
+	fs.StringVar(&o.dir, "dir", "", "")
+	fs.StringVar(&o.config, "config", "", "")
 	return fs
 }
 

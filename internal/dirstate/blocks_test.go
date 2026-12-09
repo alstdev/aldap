@@ -1,0 +1,295 @@
+package dirstate
+
+import (
+	"errors"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"aldap/internal/events"
+	"aldap/internal/store"
+)
+
+type recorder struct {
+	mu  sync.Mutex
+	evs []events.Event
+}
+
+func (r *recorder) Emit(e events.Event) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.evs = append(r.evs, e)
+}
+
+func (r *recorder) kinds() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]string, 0, len(r.evs))
+	for _, e := range r.evs {
+		out = append(out, e.Event)
+	}
+	return out
+}
+
+func (r *recorder) last() events.Event {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.evs[len(r.evs)-1]
+}
+
+type fixture struct {
+	dir          string
+	half1, half2 []byte
+	st           *store.Store
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	f := &fixture{dir: filepath.Join(t.TempDir(), "store")}
+	f.half1, f.half2 = make([]byte, 32), make([]byte, 32)
+	for i := range f.half1 {
+		f.half1[i], f.half2[i] = byte(i), byte(100+i)
+	}
+	if err := store.Init(f.dir, f.half1, f.half2); err != nil {
+		t.Fatal(err)
+	}
+	f.open(t, true)
+	return f
+}
+
+func (f *fixture) open(t *testing.T, unlock bool) {
+	t.Helper()
+	if f.st != nil {
+		_ = f.st.Close()
+	}
+	st, err := store.Open(f.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if unlock {
+		if err := st.Unlock(f.half1, f.half2); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.st = st
+}
+
+type clock struct{ t time.Time }
+
+func (c *clock) now() time.Time { return c.t }
+
+const (
+	aliceDN   = "CN=Alice,OU=Users,DC=example,DC=org"
+	aliceGUID = "\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10"
+	bobDN     = "uid=bob,ou=people,dc=example,dc=org"
+)
+
+func TestAccountKey(t *testing.T) {
+	if got := AccountKey(aliceGUID, aliceDN); got != "0102030405060708090a0b0c0d0e0f10" {
+		t.Fatalf("guid key = %s", got)
+	}
+	a := AccountKey("", "uid=Bob, OU=People,DC=Example,DC=org")
+	b := AccountKey("", bobDN)
+	if a != b || len(a) != 64 {
+		t.Fatalf("dn keys differ: %s %s", a, b)
+	}
+	if AccountKey("", "not a dn") == AccountKey("", bobDN) {
+		t.Fatal("unparsable DN collides")
+	}
+}
+
+func TestBlocks_SetBlockedRemove(t *testing.T) {
+	f := newFixture(t)
+	rec := &recorder{}
+	clk := &clock{t: time.Date(2026, 10, 19, 10, 0, 0, 0, time.UTC)}
+	b := New(f.st, Options{Events: rec, Now: clk.now})
+	if err := b.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if b.Any() || b.Blocked(aliceGUID, aliceDN) {
+		t.Fatal("empty set blocks")
+	}
+	blk := Block{Key: AccountKey(aliceGUID, aliceDN), Account: "alice", DN: aliceDN, Upstream: "ad", Reason: "  left the company ", By: "admin", Source: SourceCLI}
+	if err := b.Set(blk); err != nil {
+		t.Fatal(err)
+	}
+	if !b.Any() || !b.Blocked(aliceGUID, aliceDN) || !b.Blocked(aliceGUID, "") {
+		t.Fatal("block not effective")
+	}
+	if !b.Blocked("", "cn=alice,ou=users,dc=example,dc=org") {
+		t.Fatal("block not found by DN")
+	}
+	if b.Blocked("", bobDN) {
+		t.Fatal("bob blocked")
+	}
+	if err := b.Set(blk); !errors.Is(err, ErrBlocked) {
+		t.Fatalf("second set = %v", err)
+	}
+	e := rec.last()
+	if e.Event != events.LocalBlockSet || e.Level != events.LevelMedium || e.Account != "alice" {
+		t.Fatalf("event = %+v", e)
+	}
+	if e.Data["reason"] != "left the company" || e.Data["by"] != "admin" || e.Data["source"] != SourceCLI || e.Data["until"] != nil {
+		t.Fatalf("data = %v", e.Data)
+	}
+
+	// The record survives a restart.
+	f.open(t, true)
+	b = New(f.st, Options{Events: rec, Now: clk.now})
+	if err := b.Load(); err != nil {
+		t.Fatal(err)
+	}
+	list, err := b.List()
+	if err != nil || len(list) != 1 {
+		t.Fatalf("list = %v, %v", list, err)
+	}
+	got := list[0]
+	if got.Account != "alice" || got.Reason != "left the company" || got.Created.IsZero() || got.Pending {
+		t.Fatalf("stored = %+v", got)
+	}
+	for _, id := range []string{"ALICE", got.Key, strings.ToLower(aliceDN)} {
+		if _, ok := b.Find(id); !ok {
+			t.Fatalf("Find(%q) failed", id)
+		}
+	}
+	if _, ok := b.Find("bob"); ok {
+		t.Fatal("found bob")
+	}
+
+	if err := b.Remove(got.Key, "operator", SourceAPI); err != nil {
+		t.Fatal(err)
+	}
+	if b.Blocked(aliceGUID, aliceDN) || b.Any() {
+		t.Fatal("still blocked")
+	}
+	if err := b.Remove(got.Key, "operator", SourceAPI); !errors.Is(err, ErrNotBlocked) {
+		t.Fatalf("second remove = %v", err)
+	}
+	if e := rec.last(); e.Event != events.LocalBlockRemoved || e.Data["by"] != "operator" || e.Data["source"] != SourceAPI {
+		t.Fatalf("event = %+v", e)
+	}
+	keys, err := f.st.Keys(store.BucketBlocks)
+	if err != nil || len(keys) != 0 {
+		t.Fatalf("keys after remove = %v, %v", keys, err)
+	}
+}
+
+func TestBlocks_SetValidation(t *testing.T) {
+	f := newFixture(t)
+	clk := &clock{t: time.Date(2026, 10, 19, 10, 0, 0, 0, time.UTC)}
+	b := New(f.st, Options{Now: clk.now})
+	if err := b.Load(); err != nil {
+		t.Fatal(err)
+	}
+	key := AccountKey("", bobDN)
+	cases := []struct {
+		name string
+		blk  Block
+		want error
+	}{
+		{"no reason", Block{Key: key, Reason: "  "}, ErrReason},
+		{"long reason", Block{Key: key, Reason: strings.Repeat("я", MaxReasonLen+1)}, ErrReason},
+		{"bad utf8", Block{Key: key, Reason: "\xff"}, ErrReason},
+		{"past until", Block{Key: key, Reason: "r", Until: clk.t}, ErrUntil},
+		{"no key", Block{Reason: "r"}, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			err := b.Set(c.blk)
+			if err == nil || (c.want != nil && !errors.Is(err, c.want)) {
+				t.Fatalf("err = %v, want %v", err, c.want)
+			}
+		})
+	}
+	if b.Any() {
+		t.Fatal("invalid block stored")
+	}
+	if err := b.Set(Block{Key: key, Reason: strings.Repeat("я", MaxReasonLen)}); err != nil {
+		t.Fatalf("max reason: %v", err)
+	}
+}
+
+func TestBlocks_LockedStore(t *testing.T) {
+	f := newFixture(t)
+	clk := &clock{t: time.Date(2026, 10, 19, 10, 0, 0, 0, time.UTC)}
+	b := New(f.st, Options{Now: clk.now})
+	if err := b.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Set(Block{Key: AccountKey(aliceGUID, aliceDN), Account: "alice", DN: aliceDN, Reason: "r", Until: clk.t.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Set(Block{Key: AccountKey("", bobDN), Account: "bob", DN: bobDN, Reason: "r"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Restart without the second half: the keys still block, even past
+	// the end of a block, until the records can be read.
+	f.open(t, false)
+	rec := &recorder{}
+	b = New(f.st, Options{Events: rec, Now: clk.now})
+	if err := b.Load(); err != nil {
+		t.Fatal(err)
+	}
+	clk.t = clk.t.Add(2 * time.Hour)
+	if !b.Blocked(aliceGUID, aliceDN) || !b.Blocked("", bobDN) || !b.Any() {
+		t.Fatal("locked store does not block")
+	}
+	if b.Blocked("", "uid=carol,ou=people,dc=example,dc=org") {
+		t.Fatal("carol blocked")
+	}
+	if n := b.Sweep(); n != 0 {
+		t.Fatalf("sweep while locked removed %d", n)
+	}
+	if _, err := b.List(); !errors.Is(err, ErrLocked) {
+		t.Fatalf("list = %v", err)
+	}
+	if err := b.Set(Block{Key: "k", Reason: "r"}); !errors.Is(err, ErrLocked) {
+		t.Fatalf("set = %v", err)
+	}
+	if err := b.Remove(AccountKey("", bobDN), "x", SourceCLI); !errors.Is(err, ErrLocked) {
+		t.Fatalf("remove = %v", err)
+	}
+
+	// Unlocked: the expired block goes, with an expiry event.
+	if err := f.st.Unlock(f.half1, f.half2); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if b.Blocked(aliceGUID, aliceDN) {
+		t.Fatal("expired block holds after unlock")
+	}
+	if n := b.Sweep(); n != 1 {
+		t.Fatalf("sweep removed %d", n)
+	}
+	e := rec.last()
+	if e.Event != events.LocalBlockRemoved || e.Data["source"] != SourceExpiry || e.Account != "alice" || e.Data["until"] == nil {
+		t.Fatalf("expiry event = %+v", e)
+	}
+	if !b.Blocked("", bobDN) {
+		t.Fatal("bob unblocked")
+	}
+	if got := rec.kinds(); len(got) != 1 {
+		t.Fatalf("events = %v", got)
+	}
+}
+
+func TestBlocks_DamagedRecord(t *testing.T) {
+	f := newFixture(t)
+	if err := f.st.Put(store.BucketBlocks, "k", []byte("{not json")); err != nil {
+		t.Fatal(err)
+	}
+	b := New(f.st, Options{})
+	if err := b.Load(); !errors.Is(err, store.ErrCorrupted) {
+		t.Fatalf("load = %v", err)
+	}
+	// Fail closed: the unreadable record still blocks its key.
+	if _, ok := b.Find("k"); !ok || !b.Any() {
+		t.Fatal("damaged record dropped")
+	}
+}

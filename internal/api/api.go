@@ -109,6 +109,8 @@ type Options struct {
 	IDs     *ids.Engine
 	// Metrics serves /metrics (nil = 404).
 	Metrics *metrics.Metrics
+	// Vault serves the store and the ALDAP blocks (nil = no [store]).
+	Vault Vault
 	// Events receives api_call (default Bus).
 	Events  events.Sink
 	Logger  *slog.Logger
@@ -152,6 +154,9 @@ var routeTable = []route{
 	{Route{"GET", "/v1/locks", ScopeLocksRead}, (*Server).handleLocks},
 	{Route{"POST", "/v1/locks", ScopeLocksWrite}, (*Server).handleLockCreate},
 	{Route{"DELETE", "/v1/locks/{target}/{key}", ScopeLocksWrite}, (*Server).handleLockDelete},
+	{Route{"GET", "/v1/blocks", ScopeLocksRead}, (*Server).handleBlocks},
+	{Route{"POST", "/v1/blocks", ScopeLocksWrite}, (*Server).handleBlockCreate},
+	{Route{"DELETE", "/v1/blocks/{account}", ScopeLocksWrite}, (*Server).handleBlockDelete},
 	{Route{"GET", "/v1/indicators", ScopeLocksRead}, (*Server).handleIndicators},
 	{Route{"GET", "/v1/events", ScopeEventsRead}, (*Server).handleEvents},
 	{Route{"GET", "/v1/events/stream", ScopeEventsRead}, (*Server).handleStream},
@@ -163,6 +168,9 @@ var routeTable = []route{
 	{Route{"POST", "/v1/profiles/{name}/test", ScopeAdmin}, (*Server).handleTest},
 	{Route{"POST", "/v1/profiles/{name}/record", ScopeAdmin}, (*Server).handleRecord},
 	{Route{"POST", "/v1/baseline/{profile}/learn", ScopeAdmin}, (*Server).handleLearn},
+	{Route{"GET", "/v1/store", ScopeStatusRead}, (*Server).handleStore},
+	{Route{"POST", "/v1/store/unlock", ScopeAdmin}, (*Server).handleStoreUnlock},
+	{Route{"GET", "/v1/store/backup", ScopeAdmin}, (*Server).handleStoreBackup},
 }
 
 // Routes lists every endpoint with its scope.

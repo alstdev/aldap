@@ -23,6 +23,12 @@ const (
 	ReasonMustChange      Reason = "must_change"
 	ReasonAnonymous       Reason = "anonymous"
 	ReasonUpstreamError   Reason = "upstream_error"
+	// ReasonBlockedLocal: the account has an ALDAP block (SPEC §17.4).
+	ReasonBlockedLocal Reason = "blocked_local"
+	// ReasonStoreLocked: an auth = "local" profile while the store is locked.
+	ReasonStoreLocked Reason = "store_locked"
+	// ReasonNoLocalPassword: an auth = "local" profile and no own password.
+	ReasonNoLocalPassword Reason = "no_local_password"
 )
 
 // adDataRe extracts the data code of an AcceptSecurityContext diagnostic.

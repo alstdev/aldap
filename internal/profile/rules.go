@@ -58,6 +58,9 @@ type Rules struct {
 	clientVerifyCap int64
 	// Mode is proxy, honeypot or mock.
 	Mode string
+	// Auth is who checks user passwords: "local" for ALDAP's own
+	// passwords (SPEC §15.1); anything else means the upstream.
+	Auth string
 	// NestedGroups enables transitive membership; NestedDepth bounds the
 	// recursion on generic upstreams.
 	NestedGroups bool
@@ -97,7 +100,7 @@ func Compile(name string, p *config.Profile, u *config.Upstream, o Options) (*Ru
 		return nil, errors.New("profile: nil config")
 	}
 	r := &Rules{Name: name, RDNAttr: p.RDNAttr, Limits: p.Limits,
-		UserBind: p.UserBind, AnonymousBind: p.AnonymousBind, Mode: p.Mode, NestedGroups: p.NestedGroups, NestedDepth: p.NestedDepth,
+		UserBind: p.UserBind, AnonymousBind: p.AnonymousBind, Mode: p.Mode, Auth: p.Auth, NestedGroups: p.NestedGroups, NestedDepth: p.NestedDepth,
 		MembershipTTL: p.Cache.TTL.D(), HoneytokenInGroups: p.HoneytokenInGroups,
 		allow: map[string]string{}, toUp: map[string]string{}, fromUp: map[string][]string{}, byName: map[string]*Computed{},
 		ocMap: map[string]string{}, ocBack: map[string]string{}, groupByName: map[string]*Group{}}

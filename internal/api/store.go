@@ -1,0 +1,220 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// Errors of a Vault; they select the HTTP status.
+var (
+	// ErrNoStore: the configuration has no [store].
+	ErrNoStore = errors.New("the store is not configured")
+	// ErrStoreLocked: the second key half has not been obtained yet.
+	ErrStoreLocked = errors.New("the store is locked: the second key half has not been obtained")
+	// ErrExists: the account is already blocked.
+	ErrExists = errors.New("already exists")
+	// ErrAmbiguous: the name matches several directory accounts.
+	ErrAmbiguous = errors.New("the name matches several accounts")
+	// ErrUnavailable: the directory or the Keyholder could not be reached
+	// or refused.
+	ErrUnavailable = errors.New("unavailable")
+	// ErrBadRequest: a field of the request is invalid.
+	ErrBadRequest = errors.New("invalid request")
+)
+
+// Vault is the store and the ALDAP blocks (SPEC §16, §17.4). It follows
+// the running configuration; without [store] its methods return
+// ErrNoStore (StoreStatus reports configured = false).
+type Vault interface {
+	StoreStatus() StoreStatus
+	// StoreUnlock asks for the second key half once more.
+	StoreUnlock(ctx context.Context) (StoreStatus, error)
+	// StoreBackup writes a consistent copy of the store (tar).
+	StoreBackup(ctx context.Context, w io.Writer) error
+	Blocks() ([]Block, error)
+	BlockSet(ctx context.Context, req BlockRequest, by, source string) (Block, error)
+	BlockRemove(ctx context.Context, account, by, source string) error
+}
+
+// StoreStatus is GET /v1/store: the state of the store, never a key.
+type StoreStatus struct {
+	// Mode is server.mode (proxy or vault).
+	Mode       string `json:"mode"`
+	Configured bool   `json:"configured"`
+	// State is none, locked or unlocked.
+	State string `json:"state"`
+	// Reason says why the store is locked (store_locked event reason).
+	Reason string `json:"reason,omitempty"`
+	// Half2 is where the second key half comes from: file or keyholder.
+	Half2  string `json:"half2,omitempty"`
+	Schema int    `json:"schema,omitempty"`
+	// Blocks counts the ALDAP blocks (readable while locked).
+	Blocks int `json:"blocks"`
+}
+
+// Store states.
+const (
+	StoreNone     = "none"
+	StoreLocked   = "locked"
+	StoreUnlocked = "unlocked"
+)
+
+// Block is one ALDAP block (docs/openapi.yaml Block).
+type Block struct {
+	Account  string     `json:"account"`
+	Key      string     `json:"key"`
+	DN       string     `json:"dn,omitempty"`
+	Upstream string     `json:"upstream,omitempty"`
+	Reason   string     `json:"reason"`
+	By       string     `json:"by"`
+	Source   string     `json:"source"`
+	Created  time.Time  `json:"created"`
+	Until    *time.Time `json:"until"`
+}
+
+// BlockRequest is the body of POST /v1/blocks.
+type BlockRequest struct {
+	Account string     `json:"account"`
+	Reason  string     `json:"reason"`
+	Until   *time.Time `json:"until"`
+}
+
+// Block sources (event data.source).
+const (
+	BlockSourceAPI = "api"
+	BlockSourceCLI = "cli"
+)
+
+// vaultError maps the Vault sentinels to HTTP answers.
+func vaultError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, ErrNoStore):
+		writeError(w, http.StatusNotFound, "no_store", err.Error())
+	case errors.Is(err, ErrStoreLocked):
+		writeError(w, http.StatusServiceUnavailable, "store_locked", err.Error())
+	case errors.Is(err, ErrExists):
+		writeError(w, http.StatusConflict, "exists", err.Error())
+	case errors.Is(err, ErrAmbiguous):
+		writeError(w, http.StatusConflict, "ambiguous", err.Error())
+	case errors.Is(err, ErrUnavailable):
+		writeError(w, http.StatusServiceUnavailable, "unavailable", err.Error())
+	case errors.Is(err, ErrBadRequest):
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+	default:
+		backendError(w, err)
+	}
+}
+
+func (s *Server) vault(w http.ResponseWriter) (Vault, bool) {
+	if s.o.Vault == nil {
+		vaultError(w, ErrNoStore)
+		return nil, false
+	}
+	return s.o.Vault, true
+}
+
+// blockSource names who changed a block: the IPC socket is aldapctl on
+// the host, a token is an API client.
+func blockSource(c *call) (by, source string) {
+	if c.kind == kindIPC {
+		return c.token, BlockSourceCLI
+	}
+	return c.token, BlockSourceAPI
+}
+
+func (s *Server) handleStore(w http.ResponseWriter, _ *http.Request, _ *call) {
+	if s.o.Vault == nil {
+		writeJSON(w, http.StatusOK, StoreStatus{State: StoreNone})
+		return
+	}
+	writeJSON(w, http.StatusOK, s.o.Vault.StoreStatus())
+}
+
+func (s *Server) handleStoreUnlock(w http.ResponseWriter, r *http.Request, _ *call) {
+	v, ok := s.vault(w)
+	if !ok {
+		return
+	}
+	st, err := v.StoreUnlock(r.Context())
+	if err != nil {
+		vaultError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
+func (s *Server) handleStoreBackup(w http.ResponseWriter, r *http.Request, _ *call) {
+	v, ok := s.vault(w)
+	if !ok {
+		return
+	}
+	if st := v.StoreStatus(); !st.Configured {
+		vaultError(w, ErrNoStore)
+		return
+	}
+	name := "aldap-store-" + s.o.Now().UTC().Format("20060102T150405Z") + ".tar"
+	w.Header().Set("Content-Type", "application/x-tar")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	w.Header().Set("Cache-Control", "no-store")
+	if err := v.StoreBackup(r.Context(), w); err != nil {
+		// The status line may be out already: the client sees a short
+		// archive, the log says why.
+		s.log.Error("store backup failed", "err", err)
+	}
+}
+
+func (s *Server) handleBlocks(w http.ResponseWriter, _ *http.Request, _ *call) {
+	v, ok := s.vault(w)
+	if !ok {
+		return
+	}
+	out, err := v.Blocks()
+	if err != nil {
+		vaultError(w, err)
+		return
+	}
+	if out == nil {
+		out = []Block{}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleBlockCreate(w http.ResponseWriter, r *http.Request, c *call) {
+	v, ok := s.vault(w)
+	if !ok {
+		return
+	}
+	var req BlockRequest
+	if !decodeJSON(w, r, &req, false) {
+		return
+	}
+	req.Account = strings.TrimSpace(req.Account)
+	if req.Account == "" || len(req.Account) > 512 {
+		writeError(w, http.StatusBadRequest, "bad_request", "account is required (at most 512 bytes)")
+		return
+	}
+	by, source := blockSource(c)
+	b, err := v.BlockSet(r.Context(), req, by, source)
+	if err != nil {
+		vaultError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, b)
+}
+
+func (s *Server) handleBlockDelete(w http.ResponseWriter, r *http.Request, c *call) {
+	v, ok := s.vault(w)
+	if !ok {
+		return
+	}
+	by, source := blockSource(c)
+	if err := v.BlockRemove(r.Context(), r.PathValue("account"), by, source); err != nil {
+		vaultError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

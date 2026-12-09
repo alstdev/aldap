@@ -1,0 +1,475 @@
+// Package store keeps ALDAP's own data in encrypted files (SPEC §16).
+//
+// The store is a directory with vault.db, a bbolt file owned by one
+// process. Its open header holds the store identifier, the schema version,
+// the data key (DEK) wrapped by the key-encryption key (KEK) and a key
+// check value. The KEK is derived from two halves that live only in
+// memory: KEK = HKDF-SHA256(half1 ‖ half2, salt = store id,
+// info = "aldap-kek-v1"). Every value is sealed with AES-256-GCM under the
+// DEK and a fresh nonce; the additional data is the bucket name and the
+// record key, so a value moved to another place does not open.
+//
+// Record keys stay readable without the key (SPEC §16.1: the key of an
+// account record is its objectGUID), so the set of keys of a bucket is
+// known while the store is locked.
+package store
+
+import (
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"sync"
+	"time"
+
+	bolt "go.etcd.io/bbolt"
+	bolterr "go.etcd.io/bbolt/errors"
+)
+
+// File names inside the store directory.
+const (
+	VaultFile = "vault.db"
+)
+
+// SchemaVersion is the newest schema this binary reads and writes.
+// Migrations only add; a newer schema is refused.
+const SchemaVersion = 1
+
+// Buckets of vault.db known to this schema.
+const (
+	// BucketBlocks holds ALDAP blocks (SPEC §17.4), keyed by account key.
+	BucketBlocks = "blocks"
+)
+
+// dataBuckets are created by Init and by the migrations.
+var dataBuckets = []string{BucketBlocks}
+
+// Sentinel errors, matched with errors.Is. None of them carries a value
+// of a record or a key.
+var (
+	ErrNotInitialized = errors.New("store is not initialized: run aldapctl store init")
+	ErrExists         = errors.New("store already exists")
+	ErrInUse          = errors.New("store is in use by another process")
+	ErrWrongKey       = errors.New("the key halves do not open this store (wrong key half)")
+	ErrCorrupted      = errors.New("store file is damaged")
+	ErrNewerSchema    = errors.New("store was written by a newer version of ALDAP")
+	ErrLocked         = errors.New("store is locked: the second key half is not available")
+	ErrNotFound       = errors.New("record not found")
+	ErrPermissions    = errors.New("store permissions are too open")
+	ErrNetworkFS      = errors.New("store directory is on a network file system")
+	ErrClosed         = errors.New("store is closed")
+)
+
+// lockTimeout is how long Open waits for the file lock of another process.
+const lockTimeout = 200 * time.Millisecond
+
+// Store is an open store. It is safe for concurrent use.
+type Store struct {
+	dir string
+	db  *bolt.DB
+	hdr header
+
+	mu   sync.RWMutex
+	aead cipher.AEAD // nil while locked
+}
+
+// Init creates the store directory (0700) and an empty vault.db (0600)
+// whose key is derived from half1 and half2. An existing vault.db is never
+// overwritten.
+func Init(dir string, half1, half2 []byte) error {
+	if err := checkHalf(half1); err != nil {
+		return fmt.Errorf("half1: %w", err)
+	}
+	if err := checkHalf(half2); err != nil {
+		return fmt.Errorf("half2: %w", err)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("store directory: %w", err)
+	}
+	if err := checkDir(dir); err != nil {
+		return err
+	}
+	path := filepath.Join(dir, VaultFile)
+	if _, err := os.Lstat(path); err == nil {
+		return fmt.Errorf("%s: %w", path, ErrExists)
+	}
+	db, err := bolt.Open(path, 0o600, &bolt.Options{Timeout: lockTimeout, OpenFile: openExclusive})
+	if err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return fmt.Errorf("%s: %w", path, ErrExists)
+		}
+		return fmt.Errorf("create %s: %w", path, err)
+	}
+	hdr, err := newHeader(half1, half2)
+	if err == nil {
+		err = db.Update(func(tx *bolt.Tx) error {
+			if err := hdr.write(tx); err != nil {
+				return err
+			}
+			for _, b := range dataBuckets {
+				if _, err := tx.CreateBucket([]byte(b)); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}
+	cerr := db.Close()
+	if err == nil {
+		err = cerr
+	}
+	if err != nil {
+		// The file was created by this call a moment ago; a partial store
+		// must not be mistaken for an initialized one.
+		_ = os.Remove(path) //nolint:errcheck // best effort rollback of the file this call created
+		return fmt.Errorf("initialize store: %w", err)
+	}
+	return nil
+}
+
+// Open opens an initialized store locked: record keys are readable,
+// values are not until Unlock. A second process on the same files gets
+// ErrInUse.
+func Open(dir string) (*Store, error) {
+	if err := checkDir(dir); err != nil {
+		return nil, err
+	}
+	path := filepath.Join(dir, VaultFile)
+	fi, err := os.Lstat(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return nil, fmt.Errorf("%s: %w", path, ErrNotInitialized)
+	case err != nil:
+		return nil, fmt.Errorf("%s: %w", path, err)
+	case !fi.Mode().IsRegular():
+		return nil, fmt.Errorf("%s: not a regular file: %w", path, ErrCorrupted)
+	}
+	if err := checkFileMode(path, fi); err != nil {
+		return nil, err
+	}
+	db, err := openBolt(path)
+	if err != nil {
+		return nil, err
+	}
+	s := &Store{dir: dir, db: db}
+	err = s.view(func(tx *bolt.Tx) error {
+		h, err := readHeader(tx)
+		s.hdr = h
+		return err
+	})
+	if err == nil && s.hdr.schema > SchemaVersion {
+		err = fmt.Errorf("schema %d, this binary reads up to %d: %w", s.hdr.schema, SchemaVersion, ErrNewerSchema)
+	}
+	if err == nil && s.hdr.schema < SchemaVersion {
+		err = s.migrate()
+	}
+	if err != nil {
+		_ = db.Close() //nolint:errcheck // the open error is the one to report
+		return nil, err
+	}
+	return s, nil
+}
+
+// openBolt opens vault.db without creating it and maps bbolt's errors.
+func openBolt(path string) (*bolt.DB, error) {
+	db, err := safeOpen(path)
+	switch {
+	case err == nil:
+		return db, nil
+	case errors.Is(err, bolterr.ErrTimeout):
+		return nil, fmt.Errorf("%s: %w", path, ErrInUse)
+	case errors.Is(err, os.ErrNotExist):
+		return nil, fmt.Errorf("%s: %w", path, ErrNotInitialized)
+	case errors.Is(err, bolterr.ErrInvalid), errors.Is(err, bolterr.ErrChecksum), errors.Is(err, bolterr.ErrVersionMismatch), errors.Is(err, ErrCorrupted):
+		return nil, fmt.Errorf("%s: %w", path, ErrCorrupted)
+	default:
+		return nil, fmt.Errorf("open %s: %w", path, err)
+	}
+}
+
+// safeOpen turns a panic of bbolt on a damaged file into ErrCorrupted.
+func safeOpen(path string) (db *bolt.DB, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			db, err = nil, ErrCorrupted
+		}
+	}()
+	return bolt.Open(path, 0o600, &bolt.Options{Timeout: lockTimeout, OpenFile: openNoCreate})
+}
+
+func openNoCreate(name string, flag int, perm os.FileMode) (*os.File, error) {
+	return os.OpenFile(name, flag&^os.O_CREATE, perm)
+}
+
+func openExclusive(name string, flag int, perm os.FileMode) (*os.File, error) {
+	return os.OpenFile(name, flag|os.O_CREATE|os.O_EXCL, perm)
+}
+
+// migrate brings an older schema up to SchemaVersion; steps only add.
+func (s *Store) migrate() error {
+	return s.update(func(tx *bolt.Tx) error {
+		for _, b := range dataBuckets {
+			if _, err := tx.CreateBucketIfNotExists([]byte(b)); err != nil {
+				return err
+			}
+		}
+		s.hdr.schema = SchemaVersion
+		return s.hdr.write(tx)
+	})
+}
+
+// Close closes the files and forgets the data key.
+func (s *Store) Close() error {
+	s.mu.Lock()
+	s.aead = nil
+	s.mu.Unlock()
+	return s.db.Close()
+}
+
+// Dir is the store directory.
+func (s *Store) Dir() string { return s.dir }
+
+// ID is the store identifier (hex), not a secret.
+func (s *Store) ID() string { return s.hdr.idHex() }
+
+// Schema is the schema version of the open store.
+func (s *Store) Schema() int { return int(s.hdr.schema) }
+
+// Locked reports whether values cannot be read or written yet.
+func (s *Store) Locked() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.aead == nil
+}
+
+// Unlock derives the KEK from the halves, checks it against the header and
+// unwraps the data key. On an unlocked store it only checks that the
+// halves are the same key. ErrWrongKey and ErrCorrupted tell a wrong half
+// from a damaged file.
+func (s *Store) Unlock(half1, half2 []byte) error {
+	dek, err := s.hdr.open(half1, half2)
+	if err != nil {
+		return err
+	}
+	defer clear(dek)
+	aead, err := newAEAD(dek)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	if s.aead == nil {
+		s.aead = aead
+	}
+	s.mu.Unlock()
+	return nil
+}
+
+// Rekey wraps the data key under the KEK of new halves (SPEC §16.2); the
+// records are not re-encrypted. The old halves must open the store.
+func (s *Store) Rekey(oldHalf1, oldHalf2, newHalf1, newHalf2 []byte) error {
+	if err := checkHalf(newHalf1); err != nil {
+		return fmt.Errorf("new half1: %w", err)
+	}
+	if err := checkHalf(newHalf2); err != nil {
+		return fmt.Errorf("new half2: %w", err)
+	}
+	dek, err := s.hdr.open(oldHalf1, oldHalf2)
+	if err != nil {
+		return err
+	}
+	defer clear(dek)
+	next, err := s.hdr.rewrap(dek, newHalf1, newHalf2)
+	if err != nil {
+		return err
+	}
+	if err := s.update(next.write); err != nil {
+		return fmt.Errorf("rekey: %w", err)
+	}
+	s.hdr = next
+	return nil
+}
+
+// Get returns the value of key in bucket.
+func (s *Store) Get(bucket, key string) ([]byte, error) {
+	aead, err := s.key()
+	if err != nil {
+		return nil, err
+	}
+	var out []byte
+	err = s.view(func(tx *bolt.Tx) error {
+		b := tx.Bucket([]byte(bucket))
+		if b == nil {
+			return ErrNotFound
+		}
+		v := b.Get([]byte(key))
+		if v == nil {
+			return ErrNotFound
+		}
+		pt, err := unseal(aead, bucket, key, v)
+		out = pt
+		return err
+	})
+	return out, err
+}
+
+// Put seals value and stores it under key in bucket.
+func (s *Store) Put(bucket, key string, value []byte) error {
+	aead, err := s.key()
+	if err != nil {
+		return err
+	}
+	if key == "" {
+		return errors.New("empty record key")
+	}
+	sealed, err := seal(aead, bucket, key, value)
+	if err != nil {
+		return err
+	}
+	return s.update(func(tx *bolt.Tx) error {
+		b, err := tx.CreateBucketIfNotExists([]byte(bucket))
+		if err != nil {
+			return err
+		}
+		return b.Put([]byte(key), sealed)
+	})
+}
+
+// Delete removes key from bucket; a missing key is ErrNotFound.
+func (s *Store) Delete(bucket, key string) error {
+	if _, err := s.key(); err != nil {
+		return err
+	}
+	return s.update(func(tx *bolt.Tx) error {
+		b := tx.Bucket([]byte(bucket))
+		if b == nil || b.Get([]byte(key)) == nil {
+			return ErrNotFound
+		}
+		return b.Delete([]byte(key))
+	})
+}
+
+// ForEach calls fn with every record of bucket in key order. A record that
+// does not open stops the walk with ErrCorrupted.
+func (s *Store) ForEach(bucket string, fn func(key string, value []byte) error) error {
+	aead, err := s.key()
+	if err != nil {
+		return err
+	}
+	return s.view(func(tx *bolt.Tx) error {
+		b := tx.Bucket([]byte(bucket))
+		if b == nil {
+			return nil
+		}
+		return b.ForEach(func(k, v []byte) error {
+			if v == nil {
+				return nil // nested bucket
+			}
+			pt, err := unseal(aead, bucket, string(k), v)
+			if err != nil {
+				return err
+			}
+			return fn(string(k), pt)
+		})
+	})
+}
+
+// Keys lists the record keys of bucket; it works while the store is locked.
+func (s *Store) Keys(bucket string) ([]string, error) {
+	var out []string
+	err := s.view(func(tx *bolt.Tx) error {
+		b := tx.Bucket([]byte(bucket))
+		if b == nil {
+			return nil
+		}
+		return b.ForEach(func(k, v []byte) error {
+			if v != nil {
+				out = append(out, string(k))
+			}
+			return nil
+		})
+	})
+	sort.Strings(out)
+	return out, err
+}
+
+func (s *Store) key() (cipher.AEAD, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.aead == nil {
+		return nil, ErrLocked
+	}
+	return s.aead, nil
+}
+
+// view and update run a bbolt transaction and turn a panic of bbolt on a
+// damaged page into ErrCorrupted.
+func (s *Store) view(fn func(*bolt.Tx) error) (err error) {
+	defer recoverCorrupted(&err)
+	return s.db.View(fn)
+}
+
+func (s *Store) update(fn func(*bolt.Tx) error) (err error) {
+	defer recoverCorrupted(&err)
+	return s.db.Update(fn)
+}
+
+func recoverCorrupted(err *error) {
+	if r := recover(); r != nil {
+		*err = ErrCorrupted
+	}
+}
+
+// Value sealing: version byte, 12-byte nonce, AES-256-GCM ciphertext.
+const sealVersion = 1
+
+func newAEAD(k []byte) (cipher.AEAD, error) {
+	block, err := aes.NewCipher(k)
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewGCM(block)
+}
+
+// recordAAD binds a value to its bucket and key: bucket ‖ 0x00 ‖ key
+// (bucket names never contain 0x00).
+func recordAAD(bucket, key string) []byte {
+	aad := make([]byte, 0, len(bucket)+1+len(key))
+	aad = append(aad, bucket...)
+	aad = append(aad, 0)
+	return append(aad, key...)
+}
+
+func seal(aead cipher.AEAD, bucket, key string, value []byte) ([]byte, error) {
+	nonce := make([]byte, aead.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, err
+	}
+	out := make([]byte, 0, 1+len(nonce)+len(value)+aead.Overhead())
+	out = append(append(out, sealVersion), nonce...)
+	return aead.Seal(out, nonce, value, recordAAD(bucket, key)), nil
+}
+
+func unseal(aead cipher.AEAD, bucket, key string, v []byte) ([]byte, error) {
+	n := aead.NonceSize()
+	if len(v) < 1+n+aead.Overhead() || v[0] != sealVersion {
+		return nil, ErrCorrupted
+	}
+	pt, err := aead.Open(nil, v[1:1+n], v[1+n:], recordAAD(bucket, key))
+	if err != nil {
+		return nil, ErrCorrupted
+	}
+	return pt, nil
+}
+
+// ctxErr returns the context error, if any (long operations check it).
+func ctxErr(ctx context.Context) error {
+	if ctx == nil {
+		return nil
+	}
+	return ctx.Err()
+}

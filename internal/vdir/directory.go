@@ -74,6 +74,24 @@ type Options struct {
 	// Taps observe every client search that ran the pipeline (record,
 	// shadow); they are called after the entries were written.
 	Taps []Tap
+	// Blocks holds the ALDAP blocks (SPEC §17.4); nil without [store].
+	Blocks Blocks
+	// Store reports the state of the store for auth = "local" profiles;
+	// nil without [store].
+	Store StoreState
+}
+
+// Blocks reports ALDAP blocks (internal/dirstate). guid is the raw
+// objectGUID ("" when the directory has none), dn the upstream DN.
+type Blocks interface {
+	Blocked(guid, dn string) bool
+	Any() bool
+}
+
+// StoreState reports whether the store is locked (second key half not
+// obtained yet).
+type StoreState interface {
+	Locked() bool
 }
 
 // Tap observes client searches (the recorder and the shadow rules,
@@ -759,6 +777,9 @@ func (d *Directory) renderUsers(sc *searchCtx, merged []upstream.Entry, traps in
 	}
 	out := make([]listener.Entry, 0, len(merged))
 	for i, e := range merged {
+		if i < traps && d.blockedEntry(e) {
+			continue // an ALDAP block hides the account (SPEC §17.4)
+		}
 		collision := rdns[strings.ToLower(d.virtualRDN(e))] > 1
 		if collision {
 			d.log.Warn("virtual RDN collision", "rdn", d.virtualRDN(e), "upstream_dn", e.DN)

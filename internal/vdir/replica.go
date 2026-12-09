@@ -27,6 +27,8 @@ type replicaData struct {
 type replicaUser struct {
 	rdn  string
 	full *entry // transformed, unmasked
+	// guid and up identify the account for the ALDAP blocks.
+	guid, up string
 }
 
 // SyncReplica fetches a complete copy of the profile from the upstream
@@ -79,7 +81,7 @@ func (d *Directory) SyncReplica(ctx context.Context) (any, int, error) {
 	rd := &replicaData{mem: mem, users: make([]replicaUser, 0, len(users))}
 	for _, e := range users {
 		rdn := d.virtualRDN(e)
-		rd.users = append(rd.users, replicaUser{rdn: rdn, full: d.transform(e, memberOf, mem.collides(rdn, e.DN))})
+		rd.users = append(rd.users, replicaUser{rdn: rdn, full: d.transform(e, memberOf, mem.collides(rdn, e.DN)), guid: e.First(attrObjectGUID), up: e.DN})
 	}
 	sort.Slice(rd.users, func(i, j int) bool { return rd.users[i].full.dn < rd.users[j].full.dn })
 	return rd, len(rd.users), nil
@@ -123,7 +125,7 @@ func (d *Directory) replicaUsers(sc *searchCtx, rdn string) ([]listener.Entry, l
 		out = append(out, e.project(sc.want, sc.all))
 	}
 	for _, u := range rd.users {
-		if rdn == "" || strings.EqualFold(u.rdn, rdn) {
+		if (rdn == "" || strings.EqualFold(u.rdn, rdn)) && !d.blockedAccount(u.guid, u.up) {
 			keep(u.full)
 		}
 	}

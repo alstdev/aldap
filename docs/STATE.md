@@ -2,6 +2,14 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 20 — сховище, ключ, режими, блокування ALDAP, версія 0.4.0 (2026-12-09)
+- Зроблено: `server.mode`, `profile.<name>.auth`; `internal/store` (bbolt, AES-256-GCM, ключ із двох половин, перевірка ключа, схема, один процес, перевірки прав і локального диска, резервна копія, зміна ключа); `internal/keyholder` (клієнт з відбитком сертифіката, повтори лише на транспортних помилках) і підставний сервер `khtest`; `internal/dirstate` (блокування ALDAP).
+- Демон: `cmd/aldap/vault.go` (відкриття, закритий стан, запит половини у фоні, перемикання джерела другої половини через reload з перевіркою), `cmd/aldap/blocks.go`; vdir: bind, пошук, групи, репліка; API `/v1/blocks`, `/v1/store*`; `aldapctl blocks`, `user block|unblock`, `store init|status|unlock|backup|rekey|keyholder-slot`.
+- Тести: сценарії 50–62 (`cmd/aldap/store_test.go`, `cmd/aldapctl/store_test.go`, `internal/{store,keyholder,dirstate,api,vdir,config,ratelimit}`); golden без змін; покриття store 87.9%, keyholder 92.2%, dirstate 92.7%; пороги пакетів — `scripts/cover-packages.sh` у `make test`.
+- Документація: `docs/vault.md`, `docs/events.md`, `docs/api.md`, `docs/aldapctl.md`, `docs/limitations.md`, OpenAPI, схема подій, `docs/config.md`; рішення — `docs/DECISIONS.md` (2026-12-09).
+- Ліцензії: `go.etcd.io/bbolt` (MIT) — рядок у `THIRD_PARTY_LICENSES.md` записано вручну (хости `go.etcd.io`, `go.yaml.in`, `google.golang.org` недоступні з сесії); звірити з job `lint`.
+- Далі: Stage 21 — копія каталогу на диску, стан доступу, запобіжник.
+
 ## Stage 19 — нейтральні приклади і шаблони сповіщень, версія 0.3.0 (2026-12-08)
 - Зроблено: профіль-приклад `app` у `SPEC.md`, `aldap.toml.example`, `docs/`, `deploy/`, тестах; приклад стеку — `deploy/app-stack`, `docs/app-stack.md`, podman-юніти `aldap-app.*`; образ застосунку задається обов'язковою змінною `APP_IMAGE`.
 - Новий тип каналу `ntfy` (`internal/notify/channels.go`, валідація в `internal/config/validate.go`), тести з підставним сервером (`internal/notify/ntfy_test.go`), рядки валідації в `TestValidate_Rules`.

@@ -46,12 +46,25 @@ usage error.
 | `baseline learn <profile> [--for 24h]` * | `POST /v1/baseline/{profile}/learn` |
 | `record start\|stop <profile>` * | `POST /v1/profiles/{name}/record` (`409 no_record_file` without `record.file`; docs/record.md) |
 | `replay <file> --profile P [--json]` | `POST /v1/profiles/{name}/test` per recorded search |
+| `blocks [--json]` | `GET /v1/blocks` |
+| `user block <account> --reason TEXT [--for 24h]` * | `POST /v1/blocks` |
+| `user unblock <account>` * | `DELETE /v1/blocks/{account}` |
+| `store status [--json]` | `GET /v1/store` |
+| `store unlock` * | `POST /v1/store/unlock` (one Keyholder release) |
+| `store backup --out FILE [--force]` | `GET /v1/store/backup` |
+| `store init --dir DIR [--config FILE]` * | offline: creates the store and the two key half files |
+| `store rekey --dir DIR [--config FILE]` * | offline, aldap stopped: new key half files |
+| `store keyholder-slot --dir DIR [--config FILE]` | offline: slot key file and Keyholder settings |
 | `bundle [--out aldap-bundle.tgz] [--force] [--events N]` | read-only endpoints, see below |
 | `tui` (or no command) | all of the above |
 | `version` | — |
 
 `unlock`/`lock` decide the target from the key: an IP address (v4/v6) is `ip`, anything else an
 `account`; `--account` forces `account`.
+
+The offline `store` commands read the configuration (`--config`, `$ALDAP_CONFIG` or the default
+path) and the files themselves; they never overwrite a file and print the paths to put into
+`[store.key]`. Steps and warnings: docs/vault.md.
 
 ### Confirmation
 

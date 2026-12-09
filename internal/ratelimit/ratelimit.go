@@ -945,8 +945,13 @@ func (p *Policy) take(key string, now time.Time, rps, burst int) bool {
 // (upstream_error) is not the account's fault, so neither locks it.
 var cacheableReasons = map[string]bool{"invalid_password": true, "unknown_account": true, "disabled": true, "locked_in_ad": true, "expired": true, "must_change": true, "not_member": true}
 
-// ReasonUpstreamError is the bind_fail reason of a directory failure.
-const reasonUpstreamError = "upstream_error"
+// Bind failures that are the service's, not the client's: a directory
+// outage and an auth = "local" profile while the store is locked. They
+// count against neither the address nor the account.
+const (
+	reasonUpstreamError = "upstream_error"
+	reasonStoreLocked   = "store_locked"
+)
 
 // PostBind records the outcome of a bind and returns how long the answer
 // must be delayed (progressive delay and constant-time failure); elapsed is
@@ -1019,7 +1024,7 @@ func (p *Policy) recordFailure(ip, acct, pwHash, reason string, now time.Time) (
 	l := p.l
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if ip != "" && !p.Exempt(ip) && reason != reasonUpstreamError {
+	if ip != "" && !p.Exempt(ip) && reason != reasonUpstreamError && reason != reasonStoreLocked {
 		ipCount = addFailure(l.ipFails, ip, now, p.cfg.IP.Window.D(), l.o.MaxEntries)
 		if len(l.delays) >= l.o.MaxEntries {
 			if _, ok := l.delays[ip]; !ok {

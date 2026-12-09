@@ -19,7 +19,8 @@
         "rate_limited", "tarpit", "lockdown",
         "upstream_down", "upstream_up", "stale_served", "replica_sync_failed", "replica_synced",
         "cert_expiring", "cert_renewed", "config_reload", "insecure_config", "shadow_diff",
-        "api_call", "startup", "shutdown"
+        "api_call", "startup", "shutdown",
+        "store_locked", "store_unlocked", "local_block_set", "local_block_removed"
       ]
     },
     "level": { "type": "string", "enum": ["low", "medium", "high"] },
@@ -40,11 +41,43 @@
   },
   "allOf": [
     {
+      "if": { "properties": { "event": { "enum": ["store_locked", "store_unlocked"] } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["reason"],
+            "properties": {
+              "reason": { "enum": ["keyholder_url", "keyholder_connect", "keyholder_tls", "keyholder_fingerprint", "keyholder_refused", "keyholder_clock_skew", "keyholder_response", "invalid_half", "half1_unreadable", "wrong_key", "unlocked"] }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event": { "enum": ["local_block_set", "local_block_removed"] } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["by", "reason", "until", "source"],
+            "properties": {
+              "by": { "type": "string" },
+              "reason": { "type": "string" },
+              "until": { "type": ["string", "null"], "format": "date-time" },
+              "source": { "enum": ["panel", "api", "cli", "expiry"] }
+            }
+          }
+        },
+        "required": ["account"]
+      }
+    },
+    {
       "if": { "properties": { "event": { "const": "bind_fail" } } },
       "then": {
         "properties": {
           "reason": {
-            "enum": ["invalid_password", "unknown_account", "disabled", "locked_in_ad", "expired", "must_change", "anonymous", "not_member", "upstream_error"]
+            "enum": ["invalid_password", "unknown_account", "disabled", "locked_in_ad", "expired", "must_change", "anonymous", "not_member", "upstream_error", "blocked_local", "store_locked", "no_local_password"]
           }
         },
         "required": ["reason"]

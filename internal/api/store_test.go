@@ -1,0 +1,211 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// fakeVault records the block calls.
+type fakeVault struct {
+	mu       sync.Mutex
+	status   StoreStatus
+	blocks   []Block
+	setErr   error
+	unlock   error
+	lastBy   string
+	lastSrc  string
+	lastReq  BlockRequest
+	removed  []string
+	backupOK bool
+}
+
+func (f *fakeVault) StoreStatus() StoreStatus { return f.status }
+
+func (f *fakeVault) StoreUnlock(context.Context) (StoreStatus, error) {
+	if f.unlock != nil {
+		return f.status, f.unlock
+	}
+	f.status.State, f.status.Reason = StoreUnlocked, ""
+	return f.status, nil
+}
+
+func (f *fakeVault) StoreBackup(_ context.Context, w io.Writer) error {
+	if !f.backupOK {
+		return errors.New("disk gone")
+	}
+	_, err := io.WriteString(w, "tar-bytes")
+	return err
+}
+
+func (f *fakeVault) Blocks() ([]Block, error) {
+	if f.status.State == StoreLocked {
+		return nil, ErrStoreLocked
+	}
+	return f.blocks, nil
+}
+
+func (f *fakeVault) BlockSet(_ context.Context, req BlockRequest, by, source string) (Block, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastReq, f.lastBy, f.lastSrc = req, by, source
+	if f.setErr != nil {
+		return Block{}, f.setErr
+	}
+	b := Block{Account: req.Account, Key: "k1", Reason: req.Reason, By: by, Source: source, Created: time.Date(2026, 10, 23, 12, 0, 0, 0, time.UTC), Until: req.Until}
+	f.blocks = append(f.blocks, b)
+	return b, nil
+}
+
+func (f *fakeVault) BlockRemove(_ context.Context, account, by, source string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastBy, f.lastSrc = by, source
+	for i, b := range f.blocks {
+		if b.Account == account {
+			f.blocks = append(f.blocks[:i], f.blocks[i+1:]...)
+			f.removed = append(f.removed, account)
+			return nil
+		}
+	}
+	return fmt.Errorf("block %q: %w", account, ErrNotFound)
+}
+
+func newVaultEnv(t *testing.T) (*env, *fakeVault) {
+	t.Helper()
+	e := newEnv(t, nil)
+	v := &fakeVault{status: StoreStatus{Mode: "vault", Configured: true, State: StoreUnlocked, Half2: "file", Schema: 1}, backupOK: true}
+	e.s.o.Vault = v
+	return e, v
+}
+
+func TestBlocks_CreateListDelete(t *testing.T) {
+	e, v := newVaultEnv(t)
+	w := e.do("POST", "/v1/blocks", tokLocksW, `{"account":" alice ","reason":"left","until":"2026-11-01T00:00:00Z"}`)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", w.Code, w.Body.String())
+	}
+	b := decode[Block](t, w)
+	if b.Account != "alice" || b.Until == nil || v.lastBy != "t-"+ScopeLocksWrite || v.lastSrc != BlockSourceAPI {
+		t.Fatalf("block %+v by %s source %s", b, v.lastBy, v.lastSrc)
+	}
+	if w := e.do("GET", "/v1/blocks", tokLocksR, ""); w.Code != http.StatusOK || len(decode[[]Block](t, w)) != 1 {
+		t.Fatalf("list: %d %s", w.Code, w.Body.String())
+	}
+	// IPC is aldapctl on the host.
+	r := httptest.NewRequestWithContext(context.Background(), "DELETE", "/v1/blocks/alice", nil)
+	rec := httptest.NewRecorder()
+	e.ipc.ServeHTTP(rec, r)
+	if rec.Code != http.StatusNoContent || v.lastSrc != BlockSourceCLI || v.lastBy != "ipc" {
+		t.Fatalf("delete over IPC: %d by %s source %s", rec.Code, v.lastBy, v.lastSrc)
+	}
+	if w := e.do("DELETE", "/v1/blocks/alice", tokLocksW, ""); w.Code != http.StatusNotFound {
+		t.Fatalf("second delete: %d", w.Code)
+	}
+	if got := e.records("api_call"); len(got) < 3 {
+		t.Fatalf("api_call events: %d", len(got))
+	}
+}
+
+// TestBlocks_Scope is TESTING.md 62: changing blocks needs locks:write.
+func TestBlocks_Scope(t *testing.T) {
+	e, v := newVaultEnv(t)
+	for _, c := range []struct{ method, path, body string }{
+		{"POST", "/v1/blocks", `{"account":"alice","reason":"r"}`},
+		{"DELETE", "/v1/blocks/alice", ""},
+	} {
+		if w := e.do(c.method, c.path, tokLocksR, c.body); w.Code != http.StatusForbidden {
+			t.Errorf("%s %s with locks:read: %d", c.method, c.path, w.Code)
+		}
+	}
+	if v.lastBy != "" {
+		t.Fatalf("a refused request reached the store (by %q)", v.lastBy)
+	}
+	for _, path := range []string{"/v1/store/unlock", "/v1/store/backup"} {
+		method := "POST"
+		if path == "/v1/store/backup" {
+			method = "GET"
+		}
+		if w := e.do(method, path, tokLocksW, ""); w.Code != http.StatusForbidden {
+			t.Errorf("%s %s without admin: %d", method, path, w.Code)
+		}
+	}
+}
+
+func TestBlocks_Errors(t *testing.T) {
+	e, v := newVaultEnv(t)
+	for _, c := range []struct {
+		body string
+		err  error
+		code int
+		want string
+	}{
+		{`{"account":"","reason":"r"}`, nil, http.StatusBadRequest, "bad_request"},
+		{`{"account":"` + strings.Repeat("a", 513) + `","reason":"r"}`, nil, http.StatusBadRequest, "bad_request"},
+		{`{"account":"a","reason":"r","extra":1}`, nil, http.StatusBadRequest, "bad_request"},
+		{`{"account":"a","reason":"r"}`, ErrExists, http.StatusConflict, "exists"},
+		{`{"account":"a","reason":"r"}`, ErrAmbiguous, http.StatusConflict, "ambiguous"},
+		{`{"account":"a","reason":"r"}`, ErrNotFound, http.StatusNotFound, "not_found"},
+		{`{"account":"a","reason":"r"}`, ErrUnavailable, http.StatusServiceUnavailable, "unavailable"},
+		{`{"account":"a","reason":"r"}`, ErrStoreLocked, http.StatusServiceUnavailable, "store_locked"},
+		{`{"account":"a","reason":""}`, fmt.Errorf("%w: a reason is required", ErrBadRequest), http.StatusBadRequest, "bad_request"},
+	} {
+		v.setErr = c.err
+		w := e.do("POST", "/v1/blocks", tokAdmin, c.body)
+		if w.Code != c.code || decode[apiError](t, w).Code != c.want {
+			t.Errorf("%s / %v: %d %s", c.body, c.err, w.Code, w.Body.String())
+		}
+	}
+	v.status.State = StoreLocked
+	if w := e.do("GET", "/v1/blocks", tokLocksR, ""); w.Code != http.StatusServiceUnavailable {
+		t.Errorf("list while locked: %d", w.Code)
+	}
+}
+
+func TestStore_StatusUnlockBackup(t *testing.T) {
+	// Without a Vault: GET /v1/store answers "none", the others 404.
+	plain := newEnv(t, nil)
+	if w := plain.do("GET", "/v1/store", tokStatus, ""); w.Code != http.StatusOK || decode[StoreStatus](t, w).State != StoreNone {
+		t.Fatalf("no vault: %d %s", w.Code, w.Body.String())
+	}
+	for _, rt := range []struct{ method, path string }{{"POST", "/v1/store/unlock"}, {"GET", "/v1/store/backup"}, {"GET", "/v1/blocks"}, {"DELETE", "/v1/blocks/a"}} {
+		if w := plain.do(rt.method, rt.path, tokAdmin, ""); w.Code != http.StatusNotFound || decode[apiError](t, w).Code != "no_store" {
+			t.Errorf("%s %s without store: %d", rt.method, rt.path, w.Code)
+		}
+	}
+
+	e, v := newVaultEnv(t)
+	v.status.State, v.status.Reason = StoreLocked, "keyholder_refused"
+	st := decode[status](t, e.do("GET", "/v1/status", tokStatus, ""))
+	if st.Mode != "vault" || st.Store != StoreLocked {
+		t.Fatalf("status = %+v", st)
+	}
+	v.unlock = fmt.Errorf("%w: keyholder_refused", ErrUnavailable)
+	if w := e.do("POST", "/v1/store/unlock", tokAdmin, ""); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("unlock refused: %d", w.Code)
+	}
+	v.unlock = nil
+	if w := e.do("POST", "/v1/store/unlock", tokAdmin, ""); w.Code != http.StatusOK || decode[StoreStatus](t, w).State != StoreUnlocked {
+		t.Fatalf("unlock: %d %s", w.Code, w.Body.String())
+	}
+	w := e.do("GET", "/v1/store/backup", tokAdmin, "")
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "application/x-tar" || w.Body.String() != "tar-bytes" ||
+		!strings.HasPrefix(w.Header().Get("Content-Disposition"), `attachment; filename="aldap-store-`) {
+		t.Fatalf("backup: %d %v %q", w.Code, w.Header(), w.Body.String())
+	}
+	v.backupOK = false
+	if w := e.do("GET", "/v1/store/backup", tokAdmin, ""); w.Code != http.StatusOK || w.Body.Len() != 0 {
+		t.Fatalf("failed backup: %d %q", w.Code, w.Body.String())
+	}
+	v.status.Configured = false
+	if w := e.do("GET", "/v1/store/backup", tokAdmin, ""); w.Code != http.StatusNotFound {
+		t.Fatalf("backup without store: %d", w.Code)
+	}
+}
