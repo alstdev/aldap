@@ -204,3 +204,50 @@ func TestMigrate_AddsAdmins(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestStore_ReplaceBucket: the new set replaces the old one completely,
+// in both files; an empty key and a locked store change nothing.
+func TestStore_ReplaceBucket(t *testing.T) {
+	t.Parallel()
+	s, dir, h1, h2 := newStore(t)
+	for _, bucket := range []string{BucketAdmins, BucketReplica} {
+		if err := s.ReplaceBucket(bucket, map[string][]byte{"a": []byte("1"), "b": []byte("2")}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.ReplaceBucket(bucket, map[string][]byte{"b": []byte("3"), "c": []byte("4")}); err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		if err := s.ForEach(bucket, func(k string, v []byte) error { got[k] = string(v); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 2 || got["b"] != "3" || got["c"] != "4" {
+			t.Fatalf("%s after replace = %v", bucket, got)
+		}
+		if err := s.ReplaceBucket(bucket, map[string][]byte{"": []byte("x"), "d": []byte("5")}); err == nil {
+			t.Fatalf("%s: empty key accepted", bucket)
+		}
+		if keys, err := s.Keys(bucket); err != nil || len(keys) != 2 {
+			t.Fatalf("%s after a refused replace: %v %v", bucket, keys, err)
+		}
+		if err := s.ReplaceBucket(bucket, nil); err != nil {
+			t.Fatal(err)
+		}
+		if keys, err := s.Keys(bucket); err != nil || len(keys) != 0 {
+			t.Fatalf("%s emptied: %v %v", bucket, keys, err)
+		}
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	locked := mustOpen(t, dir)
+	if err := locked.ReplaceBucket(BucketAdmins, map[string][]byte{"a": []byte("1")}); !errors.Is(err, ErrLocked) {
+		t.Fatalf("locked store = %v", err)
+	}
+	if err := locked.Unlock(h1, h2); err != nil {
+		t.Fatal(err)
+	}
+	if keys, err := locked.Keys(BucketAdmins); err != nil || len(keys) != 0 {
+		t.Fatalf("after the locked replace: %v %v", keys, err)
+	}
+}
