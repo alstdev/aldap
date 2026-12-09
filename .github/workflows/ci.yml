@@ -158,6 +158,8 @@ jobs:
           go test -run=^$ -fuzz=FuzzParseFilter -fuzztime=$t ./internal/ldapfilter/
           go test -run=^$ -fuzz=FuzzParseDN -fuzztime=$t ./internal/ldapfilter/
           go test -run=^$ -fuzz=FuzzParseMessage -fuzztime=$t ./internal/listener/
+          go test -run=^$ -fuzz=FuzzSplitPassword -fuzztime=$t ./internal/totp/
+          go test -run=^$ -fuzz=FuzzParseCode -fuzztime=$t ./internal/vault/
 
   # Release images are built by release.yml (same build.sh --dhi).
   docker-dhi:

@@ -5,7 +5,7 @@
 | Рівень | Tag | Що | Де запускається |
 |---|---|---|---|
 | Unit | — | чиста логіка: парсери, AST, rate limit, IDS, config, events, cache | `make test`, CI на кожен push |
-| Fuzz | — | `ldapfilter`, DN, BER-вхід listener'а | `make fuzz` (2 хв), CI nightly 10 хв |
+| Fuzz | — | `ldapfilter`, DN, BER-вхід listener'а, рядок «пароль і код», код посилання | `make fuzz` (2 хв), CI nightly 10 хв |
 | Integration (in-memory) | `integration` | ALDAP ↔ `internal/testdir` (gldap testdirectory з AD-подібною схемою), 1–2 upstream-сервери в процесі | `make integration`, CI на кожен push |
 | E2E clients | `integration` | `ldapsearch` (OpenLDAP utils у CI-образі), Python `ldap3` (у Docker), go-ldap як клієнт | `make integration` |
 | Samba AD | `integration_samba` | ALDAP ↔ реальний Samba AD DC (Docker), 2 DC для failover | `make integration-samba`, CI nightly + перед релізом |
@@ -13,7 +13,7 @@
 | TUI | — | Bubble Tea model tests, golden-вивід CLI | `make test` |
 
 Пороги покриття (`go test -coverprofile`, перевірка у `make ci`):
-`ldapfilter` 90, `vdir` 85, `config` 85, `ratelimit` 85, `ids` 85, `events` 85, `store` 85, `keyholder` 85, `dirstate` 85, `upstream` 80, `api` 80, `cache` 80, `notify` 75, `listener` 70, загальне ≥ 80. Пороги пакетів перевіряє `scripts/cover-packages.sh` у `make test`.
+`ldapfilter` 90, `vdir` 85, `config` 85, `ratelimit` 85, `ids` 85, `events` 85, `store` 85, `keyholder` 85, `dirstate` 85, `vault` 85, `totp` 85, `upstream` 80, `api` 80, `cache` 80, `notify` 75, `listener` 70, загальне ≥ 80. Пороги пакетів перевіряє `scripts/cover-packages.sh` у `make test`.
 
 ## In-memory тестовий каталог (`internal/testdir`)
 На базі `gldap/testdirectory` з доповненнями:
