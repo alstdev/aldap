@@ -1,0 +1,124 @@
+package config
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/BurntSushi/toml"
+)
+
+// A token of 32 bytes, a hash and a 2FA secret that pass the checks.
+const (
+	webToken  = "S3CR3T-web-0123456789abcdef012345"
+	webHash   = "$argon2id$v=19$m=65536,t=3,p=1$c29tZXNhbHRzb21lc2FsdA$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGhhc2g"
+	webSecret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+)
+
+func webClient(role string) string {
+	return "[[web.client]]\nname = \"" + role + "\"\nrole = \"" + role + "\"\ntoken = \"" + webToken + "\"\n"
+}
+
+const webListen = "[web]\nlisten = \"127.0.0.1:8644\"\n[web.tls]\nbuiltin = true\n"
+
+const webEmergency = "[web.admin]\nemergency_user = \"rescue\"\nemergency_password_hash = \"" + webHash + "\"\nemergency_totp_secret = \"" + webSecret + "\"\n"
+
+// TestValidate_WebRules covers [web], [[web.client]] and the emergency
+// administrator of [web.admin] (SPEC §19.2, §20.2).
+func TestValidate_WebRules(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		body string
+		path string
+		msg  string
+	}{
+		{"client_without_listen", webClient("admin"), "web.listen", "required with [[web.client]]"},
+		{"listen_without_tls", "[web]\nlisten = \"127.0.0.1:8644\"\n" + webClient("admin"), "web.tls", "TLS is mandatory"},
+		{"listen_bad", "[web]\nlisten = \"nowhere\"\n[web.tls]\nbuiltin = true\n", "web.listen", "not host:port"},
+		{"tls_cert_without_key", "[web]\nlisten = \"127.0.0.1:8644\"\n[web.tls]\ncert = \"/etc/aldap/web.crt\"\n", "web.tls.cert", "set together"},
+		{"tls_both", "[web]\nlisten = \"127.0.0.1:8644\"\n[web.tls]\nbuiltin = true\ncert = \"/etc/aldap/web.crt\"\nkey = \"/etc/aldap/web.key\"\n", "web.tls.builtin", "cannot be combined"},
+		{"client_no_name", webListen + "[[web.client]]\nrole = \"admin\"\ntoken = \"" + webToken + "\"\n", "web.client[0].name", "required"},
+		{"client_name_space", webListen + "[[web.client]]\nname = \"a b\"\nrole = \"admin\"\ntoken = \"" + webToken + "\"\n", "web.client[0].name", "without spaces"},
+		{"client_name_twice", webListen + webClient("admin") + webClient("admin"), "web.client[1].name", "already used"},
+		{"client_role_unknown", webListen + "[[web.client]]\nname = \"x\"\nrole = \"root\"\ntoken = \"" + webToken + "\"\n", "web.client[0].role", "not one of"},
+		{"client_no_token", webListen + "[[web.client]]\nname = \"x\"\nrole = \"admin\"\n", "web.client[0].token", "required"},
+		{"client_short_token", webListen + "[[web.client]]\nname = \"x\"\nrole = \"admin\"\ntoken = \"short\"\n", "web.client[0].token", "at least 32 bytes"},
+		{"client_bad_cidr", webListen + "[[web.client]]\nname = \"x\"\nrole = \"admin\"\ntoken = \"" + webToken + "\"\nallow_cidrs = [\"10.0.0.0/33\"]\n", "web.client[0].allow_cidrs[0]", ""},
+		{"portal_in_proxy", webListen + webClient("portal"), "web.client[0].role", "server.mode = \"vault\" only"},
+		{"emergency_user_only", "[web.admin]\nemergency_user = \"rescue\"\n", "web.admin.emergency_password_hash", "required"},
+		{"emergency_no_code", "[web.admin]\nemergency_user = \"rescue\"\nemergency_password_hash = \"" + webHash + "\"\n", "web.admin.emergency_totp_secret", "required"},
+		{"emergency_no_user", "[web.admin]\nemergency_password_hash = \"" + webHash + "\"\nemergency_totp_secret = \"" + webSecret + "\"\n", "web.admin.emergency_user", "required"},
+		{"emergency_bad_hash", "[web.admin]\nemergency_user = \"rescue\"\nemergency_password_hash = \"plain\"\nemergency_totp_secret = \"" + webSecret + "\"\n", "web.admin.emergency_password_hash", "argon2id PHC"},
+		{"emergency_short_secret", "[web.admin]\nemergency_user = \"rescue\"\nemergency_password_hash = \"" + webHash + "\"\nemergency_totp_secret = \"JBSWY3DP\"\n", "web.admin.emergency_totp_secret", "at least 160 bits"},
+		{"emergency_user_space", strings.Replace(webEmergency, "rescue", "res cue", 1), "web.admin.emergency_user", "without spaces"},
+		{"idle_short", "[web.admin]\nsession_idle = \"59s\"\n", "web.admin.session_idle", "between 1m0s and 1h0m0s"},
+		{"idle_long", "[web.admin]\nsession_idle = \"61m\"\n", "web.admin.session_idle", "between 1m0s and 1h0m0s"},
+		{"max_below_idle", "[web.admin]\nsession_idle = \"30m\"\nsession_max = \"29m\"\n", "web.admin.session_max", "between session_idle and 24h0m0s"},
+		{"max_long", "[web.admin]\nsession_max = \"25h\"\n", "web.admin.session_max", "between session_idle and 24h0m0s"},
+		{"step_up_short", "[web.admin]\nstep_up_after = \"30s\"\n", "web.admin.step_up_after", "between 1m0s and 1h0m0s"},
+		{"step_up_long", "[web.admin]\nstep_up_after = \"2h\"\n", "web.admin.step_up_after", "between 1m0s and 1h0m0s"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			rep := validate(mustLoad(t, tt.body))
+			if !hasIssue(rep.Errors, tt.path, tt.msg) {
+				t.Errorf("no error at %s containing %q; errors: %v", tt.path, tt.msg, rep.Errors)
+			}
+		})
+	}
+}
+
+// TestValidate_WebAccepted covers the configurations that load: the
+// defaults, a panel with the emergency administrator and a user page in
+// vault mode. A [web] section never changes the mode (SPEC §15.1).
+func TestValidate_WebAccepted(t *testing.T) {
+	t.Parallel()
+	def := mustLoad(t, "")
+	if a := def.Web.Admin; a.SessionIdle.D() != 15*time.Minute || a.SessionMax.D() != 8*time.Hour || a.StepUpAfter.D() != 10*time.Minute {
+		t.Errorf("defaults = %v/%v/%v, want 15m/8h/10m (SPEC §15.4)", a.SessionIdle, a.SessionMax, a.StepUpAfter)
+	}
+	if rep := validate(def); hasIssuePrefix(rep.Errors, "web") || hasIssuePrefix(rep.Warnings, "web") {
+		t.Errorf("an empty [web] reports issues: %v %v", rep.Errors, rep.Warnings)
+	}
+	panel := mustLoad(t, webListen+webClient("admin")+webEmergency)
+	rep := validate(panel)
+	if hasIssuePrefix(rep.Errors, "web") {
+		t.Errorf("panel with the emergency administrator: %v", rep.Errors)
+	}
+	if panel.Server.Mode != "proxy" {
+		t.Errorf("mode = %q: [web] must not change it", panel.Server.Mode)
+	}
+	for _, p := range []string{"web.client[0].token", "web.admin.emergency_password_hash", "web.admin.emergency_totp_secret"} {
+		if !hasIssue(rep.Warnings, p, "inline secret") {
+			t.Errorf("no inline-secret warning at %s: %v", p, rep.Warnings)
+		}
+	}
+	if rep := validate(mustLoad(t, webListen+webClient("admin"))); !hasIssue(rep.Warnings, "web.admin", "no administrator can sign in") {
+		t.Errorf("a panel nobody can sign in to is not reported: %v", rep.Warnings)
+	}
+	if rep := validate(mustLoad(t, webListen)); !hasIssue(rep.Warnings, "web.client", "nothing can call") {
+		t.Errorf("a listener without clients is not reported: %v", rep.Warnings)
+	}
+	portal := validate(mustLoad(t, testVaultMode+"[vault.policy]\nbreached_check = \"off\"\n"+webListen+webClient("portal")))
+	if hasIssuePrefix(portal.Errors, "web") {
+		t.Errorf("user page in vault mode: %v", portal.Errors)
+	}
+}
+
+// TestWeb_SecretsMasked checks that the rendered configuration shows no
+// token, hash or 2FA secret.
+func TestWeb_SecretsMasked(t *testing.T) {
+	t.Parallel()
+	cfg := mustLoad(t, webListen+webClient("admin")+webEmergency)
+	var out strings.Builder
+	if err := toml.NewEncoder(&out).Encode(cfg); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{webToken, webHash, webSecret} {
+		if strings.Contains(out.String(), s) {
+			t.Errorf("rendered configuration contains a secret (%d bytes)", len(s))
+		}
+	}
+}

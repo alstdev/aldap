@@ -20,6 +20,7 @@ var EventKinds = []string{
 	"sync_held", "sync_approved", "sync_rejected",
 	"password_set", "password_changed", "password_link_created", "password_link_used", "password_link_revoked",
 	"totp_enrolled", "totp_reset",
+	"web_login_ok", "web_login_fail", "web_blocked",
 }
 
 // NotifyLockAliases are the [[notify.channel]].events names that select
@@ -121,6 +122,7 @@ func Default() *Config {
 			File:       FileSink{Enabled: false, MaxSizeMB: 100, MaxFiles: 10, Compress: true},
 			Syslog:     SyslogSink{Enabled: false, Network: "udp", Facility: "auth"},
 		},
+		Web: Web{Admin: WebAdmin{SessionIdle: d(15 * time.Minute), SessionMax: d(8 * time.Hour), StepUpAfter: d(10 * time.Minute)}},
 		Notify: Notify{
 			Cooldown:       d(10 * time.Minute),
 			DigestInterval: d(15 * time.Minute),

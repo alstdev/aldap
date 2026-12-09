@@ -85,7 +85,9 @@ func TestWebAdmin_Groups(t *testing.T) {
 	if err := (&WebAdmin{AdminGroup: "bad"}).Validate(); err == nil {
 		t.Error("WebAdmin.Validate accepted an invalid DN")
 	}
-	if err := (&Web{Admin: WebAdmin{AdminGroup: "CN=A,DC=example,DC=org"}}).Validate(); err != nil {
+	web := Default().Web
+	web.Admin.AdminGroup = "CN=A,DC=example,DC=org"
+	if err := web.Validate(); err != nil {
 		t.Errorf("Web.Validate: %v", err)
 	}
 	if err := (&Directory{GuardPercent: 50}).Validate(); err != nil {

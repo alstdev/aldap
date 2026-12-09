@@ -46,6 +46,9 @@ func TestSchema_EveryKindValidates(t *testing.T) {
 		events.PasswordLinkRevoked: {"purpose": "password", "by": "", "expires": "2026-10-19T10:30:00Z", "reason": "attempts"},
 		events.TOTPEnrolled:        {"by": "alice"},
 		events.TOTPReset:           {"by": "admin"},
+		events.WebLoginOK:          {"app": "admin", "kind": "emergency"},
+		events.WebLoginFail:        {"app": "portal", "kind": "user"},
+		events.WebBlocked:          {"app": "admin", "target": "account", "key": "alice", "until": "2026-10-19T10:15:00Z"},
 		events.ShadowDiff: {"base": "ou=users,dc=x", "scope": "sub", "filter_norm": "(uid=a)", "added": []string{"cn=b,ou=users,dc=x"}, "removed": []string{},
 			"added_count": 1, "removed_count": 0, "results": 1, "shadow_results": 2, "result_code": 0, "shadow_result_code": 0},
 	}
@@ -58,6 +61,9 @@ func TestSchema_EveryKindValidates(t *testing.T) {
 		}
 		if kind == events.BindBlocked {
 			e.Reason = "lockdown"
+		}
+		if kind == events.WebLoginFail {
+			e.Reason = "invalid_credentials"
 		}
 		CheckEvents(t, e)
 	}

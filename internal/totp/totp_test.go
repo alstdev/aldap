@@ -2,6 +2,9 @@ package totp
 
 import (
 	"bytes"
+	"errors"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 )
@@ -176,4 +179,73 @@ func FuzzSplitPassword(f *testing.F) {
 			t.Fatalf("split %q into %q and %q", b, p, c)
 		}
 	})
+}
+
+// TestSecretText covers the text form of a secret: what EncodeSecret
+// writes DecodeSecret reads, in the spellings authenticator applications
+// and people produce.
+func TestSecretText(t *testing.T) {
+	sec := []byte("12345678901234567890") // RFC 6238 appendix B
+	const text = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+	if got := EncodeSecret(sec); got != text {
+		t.Fatalf("EncodeSecret = %q", got)
+	}
+	accepted := []string{
+		text,
+		strings.ToLower(text),
+		text + "\n",
+		" GEZD GNBV GY3T QOJQ GEZD GNBV GY3T QOJQ \r\n",
+		"GEZD-GNBV-GY3T-QOJQ-GEZD-GNBV-GY3T-QOJQ",
+		text + "======",
+	}
+	for _, in := range accepted {
+		got, err := DecodeSecret(in)
+		if err != nil || !bytes.Equal(got, sec) {
+			t.Errorf("DecodeSecret(%q) = %v", in, err)
+		}
+	}
+	long := make([]byte, MaxSecretBytes)
+	if got, err := DecodeSecret(EncodeSecret(long)); err != nil || len(got) != MaxSecretBytes {
+		t.Errorf("a secret of MaxSecretBytes: %v", err)
+	}
+	refused := map[string]string{
+		"empty":     "",
+		"short":     EncodeSecret(sec[:SecretBytes-1]),
+		"not_b32":   "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJ1",
+		"too_long":  EncodeSecret(make([]byte, MaxSecretBytes+1)),
+		"huge":      strings.Repeat("A", 1<<16),
+		"non_ascii": "ГЕЗДГНБВГЫ3ТQOJQGEZDGNBVGY3TQOJQ",
+	}
+	for name, in := range refused {
+		if got, err := DecodeSecret(in); !errors.Is(err, ErrSecretFormat) || got != nil {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+	if strings.Contains(ErrSecretFormat.Error(), text) {
+		t.Error("the error carries a secret")
+	}
+	fresh, err := NewSecret()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back, err := DecodeSecret(EncodeSecret(fresh)); err != nil || !bytes.Equal(back, fresh) {
+		t.Errorf("round trip of a new secret: %v", err)
+	}
+}
+
+func TestKeyURI(t *testing.T) {
+	const text = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+	got := KeyURI("ALDAP", "rescue", text)
+	if want := "otpauth://totp/ALDAP:rescue?algorithm=SHA1&digits=6&issuer=ALDAP&period=30&secret=" + text; got != want {
+		t.Errorf("KeyURI = %q, want %q", got, want)
+	}
+	// Characters of a name cannot change the structure of the URI.
+	u, err := url.Parse(KeyURI("ALDAP", "a b/c?d&secret=x#e", text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Scheme != "otpauth" || u.Host != "totp" || u.Path != "/ALDAP:a b/c?d&secret=x#e" || u.Fragment != "" ||
+		len(u.Query()["secret"]) != 1 || u.Query().Get("secret") != text {
+		t.Errorf("escaped URI = %q", u.String())
+	}
 }

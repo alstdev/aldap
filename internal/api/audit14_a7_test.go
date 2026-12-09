@@ -73,6 +73,9 @@ func a7Expect(sc, p string) string {
 	if sc == ScopeMetrics {
 		sc = ScopeStatusRead
 	}
+	if sc == ScopeIPC {
+		return "403" // no token opens an IPC-only call, admin included
+	}
 	if p == ScopeAdmin || p == sc {
 		return "ok" // anything but 401/403
 	}

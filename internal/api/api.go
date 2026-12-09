@@ -33,6 +33,9 @@ const (
 	ScopePublic = ""
 	// ScopeMetrics is status:read, or public with [api.metrics].public.
 	ScopeMetrics = "metrics"
+	// ScopeIPC marks routes served on the IPC socket only: no token opens
+	// them over TCP.
+	ScopeIPC = "ipc"
 )
 
 // Sentinel errors a Backend wraps; they select the HTTP status.
@@ -119,6 +122,9 @@ type Options struct {
 	Metrics *metrics.Metrics
 	// Vault serves the store and the ALDAP blocks (nil = no [store]).
 	Vault Vault
+	// Emergency gives the 2FA secret of the emergency administrator for
+	// aldapctl admin totp-show (nil = no web API).
+	Emergency EmergencyAdmin
 	// Events receives api_call (default Bus).
 	Events  events.Sink
 	Logger  *slog.Logger
@@ -185,6 +191,7 @@ var routeTable = []route{
 	{Route{"GET", "/v1/store", ScopeStatusRead}, (*Server).handleStore},
 	{Route{"POST", "/v1/store/unlock", ScopeAdmin}, (*Server).handleStoreUnlock},
 	{Route{"GET", "/v1/store/backup", ScopeAdmin}, (*Server).handleStoreBackup},
+	{Route{"GET", "/v1/admin/totp", ScopeIPC}, (*Server).handleAdminTOTP},
 }
 
 // Routes lists every endpoint with its scope.
@@ -329,7 +336,7 @@ type call struct {
 
 // wrap applies the rate limit, authentication, scope and audit to a route.
 func (s *Server) wrap(k kind, rt route) http.Handler {
-	audited := rt.Scope == ScopeLocksWrite || rt.Scope == ScopeAdmin
+	audited := rt.Scope == ScopeLocksWrite || rt.Scope == ScopeAdmin || rt.Scope == ScopeIPC
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c := &call{kind: k, ip: remoteIP(r)}
 		rec := &recorder{ResponseWriter: w, status: http.StatusOK}
@@ -380,6 +387,11 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, c *call, scop
 	c.token = t.name
 	if !t.allowedFrom(c.ip) {
 		writeError(w, http.StatusForbidden, "forbidden_source", "the token is not allowed from this address")
+		return false
+	}
+	if scope == ScopeIPC {
+		// No scope opens the call over TCP, admin included.
+		writeError(w, http.StatusForbidden, "ipc_only", "this call is served on the IPC socket only")
 		return false
 	}
 	if !t.has(scope) {

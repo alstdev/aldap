@@ -10,6 +10,11 @@ info:
     api_call{method, path, token_name, client_ip, status}. Errors are {error, code}.
     401 (no or unknown token), 403 (insufficient_scope, forbidden_source) and
     429 (rate_limit_rps per client address) apply to every non-public operation.
+    Operations with x-scope ipc are served on the IPC socket only: no token opens them
+    over TCP (403 ipc_only), and every call emits api_call.
+    Paths under /v1/web/ are served by the [web] listener, not by [api]: the bearer token
+    is the one of a [[web.client]], and x-scope names its role as web:<role>. The rules of
+    these calls (headers, sessions, refusals) are in docs/web-api.md.
 servers:
   - url: https://127.0.0.1:8636
 security:
@@ -243,6 +248,51 @@ components:
         ok: { type: boolean }
         dry_run: { type: boolean, description: "true when the body was only validated" }
         backup: { type: string, description: "path of aldap.toml.bak.<ts>" }
+    AdminTOTP:
+      type: object
+      required: [user, secret, uri]
+      description: What an authenticator application needs for the emergency administrator.
+      properties:
+        user: { type: string }
+        secret: { type: string, description: base32 }
+        uri: { type: string, description: otpauth key URI of the same secret }
+    WebAdminInfo:
+      type: object
+      required: [mode, kinds]
+      properties:
+        mode: { type: string, enum: [proxy, vault] }
+        kinds: { type: array, items: { type: string, enum: [emergency, directory] }, description: account kinds that can sign in }
+    WebLoginRequest:
+      type: object
+      required: [kind, username, password, code]
+      properties:
+        kind: { type: string, enum: [emergency, directory] }
+        username: { type: string }
+        password: { type: string }
+        code: { type: string, description: 2FA code, six digits }
+    WebSession:
+      type: object
+      required: [account, kind, role, expires, step_up_required]
+      properties:
+        account: { type: string }
+        kind: { type: string, enum: [emergency, directory] }
+        role: { type: string, enum: [viewer, operator, admin] }
+        expires: { type: string, format: date-time, description: when the session ends if no further call is made }
+        step_up_required: { type: boolean, description: a sensitive action would ask for a 2FA code now }
+    WebLogin:
+      description: The only answer that carries the session identifier and its CSRF token.
+      allOf:
+        - $ref: "#/components/schemas/WebSession"
+        - type: object
+          required: [session, csrf]
+          properties:
+            session: { type: string }
+            csrf: { type: string }
+    WebStepUpRequest:
+      type: object
+      required: [code]
+      properties:
+        code: { type: string }
   responses:
     Err:
       description: Error
@@ -543,3 +593,60 @@ paths:
       responses:
         "200": { description: tar archive, content: { application/x-tar: {} } }
         "404": { $ref: "#/components/responses/Err" }
+  /v1/admin/totp:
+    get:
+      x-scope: ipc
+      description: |
+        The 2FA secret of the emergency administrator of the panel, for aldapctl admin
+        totp-show. IPC socket only. 404 when no emergency administrator is configured.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AdminTOTP" } } } }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/info:
+    get:
+      x-scope: web:admin
+      description: What the sign-in page of the panel needs; no session.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebAdminInfo" } } } }
+  /v1/web/admin/login:
+    post:
+      x-scope: web:admin
+      description: |
+        Signs an administrator in: name, password and 2FA code at once. Every refusal is the
+        same 401 invalid_credentials after the same delay; 503 busy when too many sign-ins
+        are being checked.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebLoginRequest" } } } }
+      responses:
+        "200": { description: signed in, content: { application/json: { schema: { $ref: "#/components/schemas/WebLogin" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/session:
+    get:
+      x-scope: web:admin
+      description: The session of the caller; the call counts as activity.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebSession" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/logout:
+    post:
+      x-scope: web:admin
+      description: Ends the session of the caller.
+      responses:
+        "204": { description: ended }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/step-up:
+    post:
+      x-scope: web:admin
+      description: |
+        Confirms the session with a fresh 2FA code before a sensitive action. A wrong code is
+        403 invalid_code and counts as a failed sign-in; once the account is locked its
+        sessions end.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebStepUpRequest" } } } }
+      responses:
+        "200": { description: confirmed, content: { application/json: { schema: { $ref: "#/components/schemas/WebSession" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }

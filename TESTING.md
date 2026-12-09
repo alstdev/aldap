@@ -13,7 +13,7 @@
 | TUI | — | Bubble Tea model tests, golden-вивід CLI | `make test` |
 
 Пороги покриття (`go test -coverprofile`, перевірка у `make ci`):
-`ldapfilter` 90, `vdir` 85, `config` 85, `ratelimit` 85, `ids` 85, `events` 85, `store` 85, `keyholder` 85, `dirstate` 85, `vault` 85, `totp` 85, `upstream` 80, `api` 80, `cache` 80, `notify` 75, `listener` 70, загальне ≥ 80. Пороги пакетів перевіряє `scripts/cover-packages.sh` у `make test`.
+`ldapfilter` 90, `vdir` 85, `config` 85, `ratelimit` 85, `ids` 85, `events` 85, `store` 85, `keyholder` 85, `dirstate` 85, `vault` 85, `totp` 85, `webapi` 85, `upstream` 80, `api` 80, `cache` 80, `notify` 75, `listener` 70, загальне ≥ 80. Пороги пакетів перевіряє `scripts/cover-packages.sh` у `make test`.
 
 ## In-memory тестовий каталог (`internal/testdir`)
 На базі `gldap/testdirectory` з доповненнями:

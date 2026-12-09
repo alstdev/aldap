@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.0]
+- Stage 23a (API of the core for the web containers, first part; docs/web-api.md): listener `[web]` (`listen`, `[web.tls]`: built-in CA or an external pair; TLS only) and `[[web.client]]` (`name`, `role` = `admin` or `portal`, `token` / `token_file` / `token_env` of at least 32 bytes, `allow_cidrs`). A token opens only the calls of its role; a client with `role = "portal"` needs `server.mode = "vault"`.
+- Sessions are created and kept by the core, in memory: identifier and CSRF token of 256 random bits each, `[web.admin]` `session_idle` (15 m), `session_max` (8 h), `step_up_after` (10 m). Calls: `GET /v1/web/admin/info`, `POST /v1/web/admin/login`, `GET /v1/web/admin/session`, `POST /v1/web/admin/logout`, `POST /v1/web/admin/step-up`.
+- Emergency administrator of the panel: `[web.admin]` `emergency_user`, `emergency_password_hash[_file]`, `emergency_totp_secret[_file]`; signs in with name, password and 2FA code, in both modes, without `[store]` and without an upstream. `aldapctl admin init --dir DIR` creates the two secret files; `aldapctl admin totp-show` prints the 2FA secret over the IPC socket only (`GET /v1/admin/totp`, refused to every token over TCP).
+- Web sign-ins are limited per browser address and per name with the thresholds of `[ratelimit.ip]` and `[ratelimit.account]`, counted apart from LDAP: they create no LDAP lock. With `[store]` the counters survive a restart (store schema 4, migrated on open; a store opened by this version is not opened by an earlier one). Every refusal of a sign-in is the same answer after the same time.
+- Events `web_login_ok`, `web_login_fail`, `web_blocked`.
+- Tests: the cost tests of the matcher (`TestAudit14_A3_*`) count operations instead of comparing wall-clock time, so they no longer depend on the speed of the machine.
+
 ## [0.6.0]
 - Stage 22 (own passwords; docs/vault.md): a profile with `auth = "local"` checks the password a user set in ALDAP. The name (virtual DN, UPN, `DOMAIN\user`, account name) is looked up in the directory copy and the directory is not asked, so sign-ins keep working while the upstream is down. Passwords are stored as argon2id hashes (`[vault.hash]`: `memory`, `time`, `threads`, `max_parallel`); at most `max_parallel` computations run at once, a request that waits longer than 5 s is refused with LDAP `busy`; every refusal costs one hash computation, so the answer time does not tell an unknown account from a wrong password. The password of the directory is never stored.
 - Transition period: `profile.<name>.transition_until` — until that time an account without an own password is checked in the directory; an account with an own password signs in with it only.

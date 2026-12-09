@@ -151,6 +151,12 @@ type daemonOptions struct {
 	SystemLog systemLogger
 	// Ready is called once the listeners and the API serve (service start).
 	Ready func()
+	// WebReady is called with the bound address of the web listener ("" =
+	// no [web] listen); tests use it with listen port 0.
+	WebReady func(addr string)
+	// WebNow is the clock of the web API: sessions, sign-in counters and
+	// 2FA codes (tests; default the system clock).
+	WebNow func() time.Time
 	// Inherited are the sockets passed by systemd (socket activation);
 	// serve takes them over from the environment once per process.
 	Inherited *inheritedSockets

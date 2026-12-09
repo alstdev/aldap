@@ -19,8 +19,10 @@ import (
 	"text/template"
 	"text/template/parse"
 	"time"
+	"unicode"
 
 	"aldap/internal/secret"
+	"aldap/internal/totp"
 
 	"aldap/internal/ldapfilter"
 )
@@ -117,7 +119,7 @@ func (v Validator) Validate(c *Config) *Report {
 	v.validateAPI("api", &c.API, rep)
 	c.Directory.validate("directory", rep)
 	v.validateVault("vault", c, rep)
-	v.validateWebAdmin("web.admin", c, true, rep)
+	v.validateWeb("web", c, true, rep)
 	validatePathCollisions(c, rep)
 	return rep
 }
@@ -1679,6 +1681,13 @@ func validatePathCollisions(c *Config, rep *Report) {
 	add(&keys, c.API.TLS.Key, "api.tls.key")
 	add(&inputs, c.API.TLS.Cert, "api.tls.cert")
 	add(&inputs, c.API.ClientCA, "api.client_ca")
+	add(&keys, c.Web.TLS.Key, "web.tls.key")
+	add(&inputs, c.Web.TLS.Cert, "web.tls.cert")
+	add(&keys, c.Web.Admin.EmergencyPasswordHashFile, "web.admin.emergency_password_hash_file")
+	add(&keys, c.Web.Admin.EmergencyTOTPSecretFile, "web.admin.emergency_totp_secret_file")
+	for i := range c.Web.Clients {
+		add(&keys, c.Web.Clients[i].TokenFile, fmt.Sprintf("web.client[%d].token_file", i))
+	}
 	add(&keys, c.Events.SaltFile, "events.salt_file")
 	for i := range c.API.Tokens {
 		add(&keys, c.API.Tokens[i].TokenFile, fmt.Sprintf("api.token[%d].token_file", i))
@@ -2042,12 +2051,33 @@ func (d *Directory) validate(path string, rep *Report) {
 	}
 }
 
-// Validate checks the section on its own (the store and the upstreams are
-// checked with the whole configuration).
+// Validate checks the section on its own (the store, the mode and the
+// upstreams are checked with the whole configuration).
 func (w *Web) Validate() error {
 	return sectionError(func(p string, r *Report) {
-		Validator{}.withDefaults().validateWebAdmin(p+".admin", &Config{Web: *w}, false, r)
+		Validator{}.withDefaults().validateWeb(p, &Config{Web: *w}, false, r)
 	}, "web")
+}
+
+// Validate checks the section on its own.
+func (t *WebTLS) Validate() error {
+	return sectionError(func(p string, r *Report) { t.validate(p, r) }, "web.tls")
+}
+
+func (t *WebTLS) validate(path string, rep *Report) {
+	if t.Cert != "" || t.Key != "" {
+		if t.Cert == "" || t.Key == "" {
+			rep.errorf(path+".cert", "cert and key must be set together")
+		}
+		if t.Builtin {
+			rep.errorf(path+".builtin", "cannot be combined with tls.cert and tls.key")
+		}
+	}
+}
+
+// Validate checks the client on its own.
+func (c *WebClient) Validate() error {
+	return sectionError(func(p string, r *Report) { Validator{}.withDefaults().validateWebClient(p, c, r) }, "web.client")
 }
 
 // Validate checks the section on its own.
@@ -2057,12 +2087,141 @@ func (a *WebAdmin) Validate() error {
 	}, "web.admin")
 }
 
+// Bounds of the panel sessions (SPEC §20.2, §21): a longer idle time or a
+// later 2FA check would leave an unattended browser signed in.
+const (
+	WebMinSessionIdle = time.Minute
+	WebMaxSessionIdle = time.Hour
+	WebMaxSessionMax  = 24 * time.Hour
+	WebMinStepUpAfter = time.Minute
+	WebMaxStepUpAfter = time.Hour
+	// WebMinTokenBytes is the shortest token of a web client.
+	WebMinTokenBytes = 32
+	// WebMaxNameLen bounds the names of web clients and of the emergency
+	// administrator.
+	WebMaxNameLen = 64
+)
+
+// validateWeb checks [web] (SPEC §20.2): the listener with its TLS, the
+// web clients and [web.admin]. whole is false for a check of the section
+// alone, without the mode, the store and the upstreams.
+func (v Validator) validateWeb(path string, c *Config, whole bool, rep *Report) {
+	w := &c.Web
+	w.TLS.validate(path+".tls", rep)
+	if w.Listen == "" {
+		if len(w.Clients) > 0 {
+			rep.errorf(path+".listen", "required with [[web.client]]: the web containers call the core on this address")
+		}
+	} else {
+		checkListen(rep, path+".listen", w.Listen)
+		if !w.TLS.Builtin && w.TLS.Cert == "" {
+			rep.errorf(path+".tls", "TLS is mandatory for the web listener: set tls.builtin = true or tls.cert and tls.key")
+		}
+		if len(w.Clients) == 0 {
+			rep.warnf(path+".client", "no [[web.client]]: nothing can call the web listener")
+		}
+	}
+	names := map[string]bool{}
+	admins := 0
+	for i := range w.Clients {
+		cl := &w.Clients[i]
+		p := fmt.Sprintf("%s.client[%d]", path, i)
+		if cl.Name != "" && names[cl.Name] {
+			rep.errorf(p+".name", "%q is already used", cl.Name)
+		}
+		names[cl.Name] = true
+		v.validateWebClient(p, cl, rep)
+		switch {
+		case cl.Role == WebRoleAdmin:
+			admins++
+		case cl.Role == WebRolePortal && whole && c.Server.Mode != "vault":
+			rep.errorf(p+".role", "the user page works in server.mode = \"vault\" only")
+		}
+	}
+	v.validateWebAdmin(path+".admin", c, whole, rep)
+	if admins > 0 && !w.Admin.EmergencySet() && len(w.Admin.Groups()) == 0 {
+		rep.warnf(path+".admin", "no administrator can sign in: set the emergency administrator (aldapctl admin init) or the administrator groups")
+	}
+}
+
+func (v Validator) validateWebClient(p string, cl *WebClient, rep *Report) {
+	switch {
+	case cl.Name == "":
+		rep.errorf(p+".name", "required")
+	case !validWebName(cl.Name):
+		rep.errorf(p+".name", "at most %d printable characters without spaces", WebMaxNameLen)
+	}
+	oneOf(rep, p+".role", cl.Role, WebRoleAdmin, WebRolePortal)
+	src := cl.TokenSource()
+	v.checkSecret(rep, p+".token", src, true)
+	if src.Kind() == "inline" && len(cl.Token.Reveal()) < WebMinTokenBytes {
+		rep.errorf(p+".token", "must be at least %d bytes", WebMinTokenBytes)
+	}
+	checkCIDRs(rep, p+".allow_cidrs", cl.AllowCIDRs)
+}
+
+// validWebName accepts a short name of printable characters without spaces.
+func validWebName(s string) bool {
+	if s == "" || len(s) > WebMaxNameLen {
+		return false
+	}
+	for _, r := range s {
+		if r <= ' ' || r == 0x7f || !unicode.IsPrint(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// validateWebEmergency checks the emergency administrator (SPEC §19.2):
+// the name, the hash and the 2FA secret come together, so the code can
+// never be left out.
+func (v Validator) validateWebEmergency(path string, a *WebAdmin, rep *Report) {
+	if !a.EmergencySet() {
+		return
+	}
+	hash, code := a.EmergencyHashSource(), a.EmergencyTOTPSource()
+	switch {
+	case a.EmergencyUser == "":
+		rep.errorf(path+".emergency_user", "required with the password hash and the 2FA secret of the emergency administrator")
+	case !validWebName(a.EmergencyUser):
+		rep.errorf(path+".emergency_user", "at most %d printable characters without spaces", WebMaxNameLen)
+	}
+	v.checkSecret(rep, path+".emergency_password_hash", hash, true)
+	if hash.Kind() == "inline" && hash.Inline.Reveal() != secret.Redacted {
+		if err := ValidateArgon2PHC(hash.Inline.Reveal()); err != nil {
+			rep.errorf(path+".emergency_password_hash", "%v", err)
+		}
+	}
+	v.checkSecret(rep, path+".emergency_totp_secret", code, true)
+	if code.Kind() == "inline" && code.Inline.Reveal() != secret.Redacted {
+		if _, err := totp.DecodeSecret(code.Inline.Reveal()); err != nil {
+			rep.errorf(path+".emergency_totp_secret", "must be base32 of at least 160 bits")
+		}
+	}
+}
+
+func (a *WebAdmin) validateSessions(path string, rep *Report) {
+	idle, full, step := a.SessionIdle.D(), a.SessionMax.D(), a.StepUpAfter.D()
+	if idle < WebMinSessionIdle || idle > WebMaxSessionIdle {
+		rep.errorf(path+".session_idle", "must be between %s and %s", WebMinSessionIdle, WebMaxSessionIdle)
+	}
+	if full < idle || full > WebMaxSessionMax {
+		rep.errorf(path+".session_max", "must be between session_idle and %s", WebMaxSessionMax)
+	}
+	if step < WebMinStepUpAfter || step > WebMaxStepUpAfter {
+		rep.errorf(path+".step_up_after", "must be between %s and %s", WebMinStepUpAfter, WebMaxStepUpAfter)
+	}
+}
+
 // validateWebAdmin checks the administrator groups of [web.admin] (SPEC
 // §17.1, §19.2): DNs, a store to keep the selection in and one upstream
 // to read the groups from. whole is false for a check of the section
 // alone, without the store and the upstreams.
 func (v Validator) validateWebAdmin(path string, c *Config, whole bool, rep *Report) {
 	a := &c.Web.Admin
+	v.validateWebEmergency(path, a, rep)
+	a.validateSessions(path, rep)
 	groups := a.Groups()
 	for _, g := range groups {
 		if err := v.ParseDN(g.DN); err != nil {

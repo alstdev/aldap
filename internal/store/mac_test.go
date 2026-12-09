@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"testing"
 
 	bolt "go.etcd.io/bbolt"
@@ -71,48 +72,59 @@ func TestStore_MAC(t *testing.T) {
 	}
 }
 
-// TestMigrate_AddsOwnPasswordBuckets: a schema 2 store gains the buckets
-// of own passwords and keeps its records.
-func TestMigrate_AddsOwnPasswordBuckets(t *testing.T) {
+// TestMigrate_AddsBuckets: a store of an older schema gains the buckets
+// added since (own passwords in schema 3, the web sign-in counters in
+// schema 4) and keeps its records.
+func TestMigrate_AddsBuckets(t *testing.T) {
 	t.Parallel()
-	added := []string{BucketPasswords, BucketLinks, BucketTOTP, BucketSettings}
-	s, dir, h1, h2 := newStore(t)
-	if err := s.Put(BucketBlocks, "k", []byte("v")); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.update(func(tx *bolt.Tx) error {
-		for _, b := range added {
-			if err := tx.DeleteBucket([]byte(b)); err != nil {
-				return err
+	for _, tt := range []struct {
+		schema uint32
+		added  []string
+	}{
+		{2, []string{BucketPasswords, BucketLinks, BucketTOTP, BucketSettings, BucketWebCounters}},
+		{3, []string{BucketWebCounters}},
+	} {
+		t.Run(fmt.Sprintf("from_%d", tt.schema), func(t *testing.T) {
+			t.Parallel()
+			s, dir, h1, h2 := newStore(t)
+			if err := s.Put(BucketBlocks, "k", []byte("v")); err != nil {
+				t.Fatal(err)
 			}
-		}
-		s.hdr.schema = 2
-		return s.hdr.write(tx)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	s2 := mustOpen(t, dir)
-	if s2.Schema() != SchemaVersion || SchemaVersion != 3 {
-		t.Fatalf("schema = %d", s2.Schema())
-	}
-	if err := s2.Unlock(h1, h2); err != nil {
-		t.Fatal(err)
-	}
-	if v, err := s2.Get(BucketBlocks, "k"); err != nil || string(v) != "v" {
-		t.Fatalf("record after migration = %q, %v", v, err)
-	}
-	for _, b := range added {
-		if err := s2.Put(b, "k", []byte("v")); err != nil {
-			t.Fatalf("%s: %v", b, err)
-		}
-		if v, err := s2.Get(b, "k"); err != nil || string(v) != "v" {
-			t.Fatalf("%s: %q, %v", b, v, err)
-		}
-		if keys, err := s2.Keys(b); err != nil || len(keys) != 1 {
-			t.Fatalf("%s: keys %v, %v", b, keys, err)
-		}
+			if err := s.update(func(tx *bolt.Tx) error {
+				for _, b := range tt.added {
+					if err := tx.DeleteBucket([]byte(b)); err != nil {
+						return err
+					}
+				}
+				s.hdr.schema = tt.schema
+				return s.hdr.write(tx)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			s2 := mustOpen(t, dir)
+			if s2.Schema() != SchemaVersion || SchemaVersion != 4 {
+				t.Fatalf("schema = %d", s2.Schema())
+			}
+			if err := s2.Unlock(h1, h2); err != nil {
+				t.Fatal(err)
+			}
+			if v, err := s2.Get(BucketBlocks, "k"); err != nil || string(v) != "v" {
+				t.Fatalf("record after migration = %q, %v", v, err)
+			}
+			for _, b := range tt.added {
+				if err := s2.Put(b, "k", []byte("v")); err != nil {
+					t.Fatalf("%s: %v", b, err)
+				}
+				if v, err := s2.Get(b, "k"); err != nil || string(v) != "v" {
+					t.Fatalf("%s: %q, %v", b, v, err)
+				}
+				if keys, err := s2.Keys(b); err != nil || len(keys) != 1 {
+					t.Fatalf("%s: keys %v, %v", b, keys, err)
+				}
+			}
+		})
 	}
 }

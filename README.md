@@ -102,7 +102,7 @@ Tags `v*` publish linux/amd64, linux/arm64 and windows/amd64 binaries of `aldap`
 ## Documents
 - `SPEC.md` — technical specification (normative); `TASKS.md` — implementation stages; `TESTING.md` — test strategy; `CLAUDE.md` — rules for the implementing agent
 - `docs/config.md` — every configuration key; `aldap.toml.example` — a full example
-- `docs/api.md` (+ `openapi.yaml`), `docs/events.md` (+ `events.schema.json`), `docs/aldapctl.md`
+- `docs/api.md` (+ `openapi.yaml`), `docs/web-api.md`, `docs/events.md` (+ `events.schema.json`), `docs/aldapctl.md`
 - `docs/security.md`, `docs/app-stack.md`, `docs/podman.md`, `docs/service.md`, `docs/windows.md`, `docs/proxy-protocol.md`
 - `docs/samba.md` — Samba AD test bench; `docs/release.md` — releases; `docs/limitations.md` — known limitations; `docs/DECISIONS.md` — decisions log
 - `THIRD_PARTY_LICENSES.md`

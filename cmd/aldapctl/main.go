@@ -61,6 +61,8 @@ type app struct {
 	interactive bool
 	now         func() time.Time
 	runTUI      func(ctx context.Context, api tuiAPI, out io.Writer) error
+	// askSecret reads a line without echo (default: a terminal prompt).
+	askSecret func(ctx context.Context, prompt string, out io.Writer) (string, error)
 
 	in *bufio.Reader
 }
@@ -142,7 +144,7 @@ var optFlagDocs = map[string]flagDoc{
 	"out":        {"out", "FILE", "output file"},
 	"force":      {"force", "", "overwrite an existing output file"},
 	"events":     {"events", "N", "number of recent events in the bundle (default 10000)"},
-	"dir":        {"dir", "DIR", "directory for the key files (created 0700); existing files are never overwritten"},
+	"dir":        {"dir", "DIR", "directory for the secret files (created 0700); existing files are never overwritten"},
 	"config":     {"config", "FILE", "configuration file (default $" + config.EnvConfigPath + " or " + config.DefaultConfigPath + ")"},
 }
 
@@ -194,6 +196,8 @@ var commands = []command{
 	{name: "store backup", summary: "consistent copy of the store while aldap runs (useless without both key halves)", flags: []string{"out", "force"}, run: cmdStoreBackup},
 	{name: "store rekey", summary: "new key halves in --dir for a stopped store; the data stays as it is (offline)", mutating: true, flags: []string{"dir", "config"}, run: cmdStoreRekey},
 	{name: "store keyholder-slot", summary: "slot key file in --dir and the settings that move the second half to a Keyholder", flags: []string{"dir", "config"}, run: cmdStoreKeyholderSlot},
+	{name: "admin init", summary: "create the password hash and 2FA secret files of the emergency administrator of the panel in --dir (offline)", flags: []string{"dir"}, run: cmdAdminInit},
+	{name: "admin totp-show", summary: "show the 2FA secret of the emergency administrator (IPC socket only)", run: cmdAdminTOTPShow},
 	{name: "bundle", summary: "support bundle: config without secrets, events, versions, health, metrics", flags: []string{"out", "force", "events"}, run: cmdBundle},
 	{name: "tui", summary: "interactive terminal UI (also: aldapctl without a command)", run: cmdTUI},
 	{name: "version", summary: "print build information", run: cmdVersion},

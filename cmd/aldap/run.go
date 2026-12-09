@@ -69,11 +69,21 @@ func serve(ctx context.Context, path string, required bool, o daemonOptions, sig
 		return 1
 	}
 	ctl := newController(path, required, o, d)
-	rt, err := startAPI(ctx, d, ctl)
+	web, err := startWeb(ctx, d)
 	if err != nil {
 		fmt.Fprintf(o.LogOut, "aldap run: %v\n", err)
 		d.stop()
 		return 1
+	}
+	rt, err := startAPI(ctx, d, ctl, web)
+	if err != nil {
+		fmt.Fprintf(o.LogOut, "aldap run: %v\n", err)
+		web.stop()
+		d.stop()
+		return 1
+	}
+	if o.WebReady != nil {
+		o.WebReady(web.addr)
 	}
 	fmt.Fprintf(stdout, "aldap %s listening: %s\n", version, describeListen(d))
 	notifyManager(d.log, "READY=1\nSTATUS=serving "+describeListen(d))
@@ -83,6 +93,7 @@ func serve(ctx context.Context, path string, required bool, o daemonOptions, sig
 	stop := func() {
 		notifyManager(ctl.cur.Load().log, "STOPPING=1")
 		rt.stop()
+		web.stop()
 		ctl.cur.Load().stop()
 	}
 	doReload := func() error {
@@ -91,6 +102,7 @@ func serve(ctx context.Context, path string, required bool, o daemonOptions, sig
 		ctl.cur.Store(next)
 		if err == nil {
 			rt.reconfigure(next)
+			web.reconfigure(next)
 		}
 		notifyManager(next.log, "READY=1\nSTATUS=serving "+describeListen(next))
 		return err

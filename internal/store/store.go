@@ -45,7 +45,7 @@ const (
 
 // SchemaVersion is the newest schema this binary reads and writes.
 // Migrations only add; a newer schema is refused.
-const SchemaVersion = 3
+const SchemaVersion = 4
 
 // Buckets of vault.db known to this schema.
 const (
@@ -66,13 +66,17 @@ const (
 	// BucketSettings holds the settings that override the configuration
 	// (SPEC §18.2, §18.4), keyed by setting name (schema 3).
 	BucketSettings = "settings"
+	// BucketWebCounters holds the counters of failed sign-ins of the web
+	// containers (SPEC §20.2), keyed by application and address or
+	// account (schema 4).
+	BucketWebCounters = "web_counters"
 	// BucketReplica holds the directory copy of each profile, keyed by
 	// profile name. It lives in replica.db.
 	BucketReplica = "replica"
 )
 
 // dataBuckets are created by Init and by the migrations.
-var dataBuckets = []string{BucketBlocks, BucketAdmins, BucketPasswords, BucketLinks, BucketTOTP, BucketSettings}
+var dataBuckets = []string{BucketBlocks, BucketAdmins, BucketPasswords, BucketLinks, BucketTOTP, BucketSettings, BucketWebCounters}
 
 // Sentinel errors, matched with errors.Is. None of them carries a value
 // of a record or a key.

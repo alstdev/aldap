@@ -40,6 +40,8 @@ wiring in `cmd/aldap/control.go`.
 - Every call to a `locks:write` or `admin` endpoint, refused ones included, emits
   `api_call{method, path, token_name, client_ip, status}` (level `medium` for status ≥ 400). IPC calls
   carry `token_name = "ipc"`, `client_ip = "local"`.
+- Calls with the scope `ipc` in `docs/openapi.yaml` are served on the IPC socket only: over TCP
+  every token, `admin` included, gets `403 ipc_only`. Each call emits `api_call`.
 - Tokens, scopes, CIDRs, the rate limit and the metrics settings follow a reload; `listen`, `tls`,
   `client_auth`, `metrics.listen` and `ipc_socket` take effect after a restart (a warning is logged).
 
@@ -69,6 +71,7 @@ All answers are JSON except `GET /v1/config` (`application/toml`), `/metrics` (P
 | `GET /v1/store` | state of the store (`mode`, `configured`, `state` = `none`/`locked`/`unlocked`, `reason`, `half2` = `file`/`keyholder`, `schema`, `blocks`, `admins`); never a key |
 | `POST /v1/store/unlock` (`admin`) | one more request for the second key half (`503 unavailable` with the reason when it fails) |
 | `GET /v1/store/backup` (`admin`) | `application/x-tar` with a consistent copy of `vault.db` and `replica.db` (`Cache-Control: no-store`) |
+| `GET /v1/admin/totp` (IPC socket only) | name, 2FA secret and `otpauth` URI of the emergency administrator of the panel for `aldapctl admin totp-show` (`Cache-Control: no-store`); `404` when none is configured (docs/web-api.md) |
 | `GET /metrics` | `metrics.Handler` |
 | `GET /healthz`, `/readyz` | process alive; every `proxy` profile has an upstream server `up` |
 

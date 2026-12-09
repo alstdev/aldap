@@ -329,7 +329,7 @@ func (s *session) loadConfig(withoutKey bool) (*config.Config, error) {
 // secretsDir checks --dir and creates it (0700) when missing.
 func (s *session) secretsDir(cmd string) (string, error) {
 	if s.o.dir == "" {
-		return "", usagef("%s: --dir DIR is required (where the key files are written)", cmd)
+		return "", usagef("%s: --dir DIR is required (where the secret files are written)", cmd)
 	}
 	dir, err := filepath.Abs(s.o.dir)
 	if err != nil {

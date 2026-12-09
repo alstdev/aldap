@@ -1,0 +1,258 @@
+package webapi
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"net/http"
+	"time"
+
+	"aldap/internal/config"
+	"aldap/internal/events"
+	"aldap/internal/profile"
+	"aldap/internal/totp"
+)
+
+// Reasons of web_login_fail. The answer to the browser is the same for
+// all of them (SPEC §21.2); the reason is for the audit only.
+const (
+	ReasonInvalid       = "invalid_credentials"
+	ReasonTOTPInvalid   = "totp_invalid"
+	ReasonBlocked       = "blocked"
+	ReasonUnavailable   = "unavailable"
+	ReasonStepUpInvalid = "step_up_invalid"
+)
+
+// AdminInfo is what the sign-in form of the panel shows before a session
+// exists (SPEC §21.2).
+type AdminInfo struct {
+	// Mode is server.mode: proxy or vault.
+	Mode string `json:"mode"`
+	// Kinds lists the account kinds that can sign in: emergency, directory.
+	Kinds []string `json:"kinds"`
+}
+
+// LoginRequest is the sign-in form of the panel: everything is sent at once.
+type LoginRequest struct {
+	Kind     string `json:"kind"`
+	Username string `json:"username"`
+	Password string `json:"password"`
+	Code     string `json:"code"`
+}
+
+// SessionInfo describes a session without its secrets.
+type SessionInfo struct {
+	Account string `json:"account"`
+	Kind    string `json:"kind"`
+	Role    string `json:"role"`
+	// Expires is when the session ends if no further call is made.
+	Expires time.Time `json:"expires"`
+	// StepUpRequired tells that a sensitive action would ask for a 2FA
+	// code now.
+	StepUpRequired bool `json:"step_up_required"`
+}
+
+// Login is the answer to a sign-in: the only place the session identifier
+// and its CSRF token appear.
+type Login struct {
+	Session string `json:"session"`
+	CSRF    string `json:"csrf"`
+	SessionInfo
+}
+
+// StepUpRequest carries a fresh 2FA code.
+type StepUpRequest struct {
+	Code string `json:"code"`
+}
+
+func (s *Server) handleAdminInfo(w http.ResponseWriter, _ *http.Request, c *call) {
+	info := AdminInfo{Mode: s.o.Mode, Kinds: []string{}}
+	if c.st.emergency != nil {
+		info.Kinds = append(info.Kinds, KindEmergency)
+	}
+	writeJSON(w, info)
+}
+
+func (s *Server) info(c *call, sess *session, now time.Time) SessionInfo {
+	return SessionInfo{Account: sess.account, Kind: sess.kind, Role: sess.role,
+		Expires: s.sessions.expiry(sess).UTC(), StepUpRequired: now.Sub(sess.verified) > c.st.stepUp}
+}
+
+// refuseLogin writes the one answer every failed sign-in gets.
+func refuseLogin(w http.ResponseWriter) {
+	writeError(w, http.StatusUnauthorized, ReasonInvalid, "sign-in failed")
+}
+
+func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request, c *call) {
+	var req LoginRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	if req.Kind != KindEmergency && req.Kind != KindDirectory {
+		writeError(w, http.StatusBadRequest, "bad_request", "kind must be emergency or directory")
+		return
+	}
+	started := time.Now()
+	now := s.o.Now()
+	name := normalizeName(req.Username)
+	fail := func(reason string, counted bool) {
+		if counted {
+			s.countFailure(c, name, now)
+		}
+		s.o.Events.Emit(events.Event{Event: events.WebLoginFail, Level: events.LevelMedium, ClientIP: c.ip, Account: cleanName(req.Username), Reason: reason,
+			Data: map[string]any{"app": c.app, "kind": req.Kind}})
+		s.pad(r.Context(), started)
+		refuseLogin(w)
+	}
+	if s.counters.blocked(c.app, c.ip, name, c.st.lim, now) {
+		fail(ReasonBlocked, false)
+		return
+	}
+	if req.Kind != KindEmergency || c.st.emergency == nil {
+		fail(ReasonUnavailable, true)
+		return
+	}
+	reason, err := s.checkEmergency(r.Context(), c.st.emergency, name, req.Password, req.Code, now)
+	if err != nil {
+		w.Header().Set("Retry-After", "1")
+		writeError(w, http.StatusServiceUnavailable, "busy", "too many sign-ins in progress, try again")
+		return
+	}
+	if reason != "" {
+		fail(reason, true)
+		return
+	}
+	em := c.st.emergency
+	sess := &session{app: c.app, kind: KindEmergency, account: em.display, key: KindEmergency, role: config.RoleAdmin, ip: c.ip}
+	id, csrf, err := s.sessions.create(sess, now)
+	if err != nil {
+		s.log.Error("web session not created", "err", err)
+		w.Header().Set("Retry-After", "1")
+		writeError(w, http.StatusServiceUnavailable, "busy", "too many sessions, try again")
+		return
+	}
+	s.counters.succeed(c.app, name)
+	s.o.Events.Emit(events.Event{Event: events.WebLoginOK, Level: events.LevelLow, ClientIP: c.ip, Account: em.display,
+		Data: map[string]any{"app": c.app, "kind": KindEmergency}})
+	writeJSON(w, Login{Session: id, CSRF: csrf, SessionInfo: s.info(c, sess, now)})
+}
+
+// countFailure counts a failed sign-in and reports the locks it caused.
+func (s *Server) countFailure(c *call, name string, now time.Time) []Block {
+	blocks := s.counters.fail(c.app, c.ip, name, c.st.lim, now)
+	for _, b := range blocks {
+		s.o.Events.Emit(events.Event{Event: events.WebBlocked, Level: events.LevelMedium, ClientIP: c.ip,
+			Data: map[string]any{"app": b.App, "target": b.Target, "key": cleanName(b.Key), "until": b.Until.UTC().Format(time.RFC3339)}})
+	}
+	return blocks
+}
+
+// checkEmergency checks the name, the password and the code of the
+// emergency administrator. The password hash is always computed, so a
+// wrong name costs the same as a wrong password; the code is looked at
+// only after both, so a guess never uses up a code. It returns the reason
+// of a refusal ("" = accepted) or ErrBusy.
+func (s *Server) checkEmergency(ctx context.Context, em *emergency, name, password, code string, now time.Time) (string, error) {
+	if len(password) > maxPasswordBytes {
+		password = ""
+	}
+	passOK, err := s.verifyPassword(ctx, em.hash, []byte(password))
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256([]byte(name))
+	nameOK := subtle.ConstantTimeCompare(sum[:], em.userSum[:]) == 1
+	if !nameOK || !passOK || password == "" {
+		return ReasonInvalid, nil
+	}
+	if !s.checkEmergencyCode(em, code, now) {
+		return ReasonTOTPInvalid, nil
+	}
+	return "", nil
+}
+
+// checkEmergencyCode accepts a code once (SPEC §19.1).
+func (s *Server) checkEmergencyCode(em *emergency, code string, now time.Time) bool {
+	s.emu.Lock()
+	defer s.emu.Unlock()
+	step, ok := totp.Verify(em.secret, code, now, s.lastStep)
+	if ok {
+		s.lastStep = step
+	}
+	return ok
+}
+
+// verifyPassword runs one argon2id check in a bounded number of slots and
+// feeds its duration into the floor of failed sign-ins.
+func (s *Server) verifyPassword(ctx context.Context, h *profile.PasswordHash, password []byte) (bool, error) {
+	wait, cancel := context.WithTimeout(ctx, hashWait)
+	defer cancel()
+	select {
+	case s.slots <- struct{}{}:
+	case <-wait.Done():
+		return false, ErrBusy
+	}
+	t0 := time.Now()
+	ok := h.Verify(password)
+	<-s.slots
+	d := int64(time.Since(t0))
+	for {
+		old := s.floor.Load()
+		next := d
+		if old != 0 {
+			next = old + (d-old)/4
+		}
+		if s.floor.CompareAndSwap(old, next) {
+			break
+		}
+	}
+	return ok, nil
+}
+
+// pad makes a refusal take at least as long as one password check, so the
+// time does not tell a locked target or an unknown kind from a wrong
+// password.
+func (s *Server) pad(ctx context.Context, started time.Time) {
+	if rest := time.Duration(s.floor.Load()) - time.Since(started); rest > 0 {
+		s.o.Sleep(ctx, rest)
+	}
+}
+
+func (s *Server) handleSession(w http.ResponseWriter, _ *http.Request, c *call) {
+	writeJSON(w, s.info(c, c.sess, s.o.Now()))
+}
+
+func (s *Server) handleLogout(w http.ResponseWriter, _ *http.Request, c *call) {
+	s.sessions.end(c.sid)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleStepUp takes a fresh 2FA code for the session. A wrong code counts
+// like a failed sign-in; once the account is locked its sessions end, so
+// a stolen session cannot try codes for long.
+func (s *Server) handleStepUp(w http.ResponseWriter, r *http.Request, c *call) {
+	var req StepUpRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	now := s.o.Now()
+	name := normalizeName(c.sess.account)
+	ok := false
+	if !s.counters.blocked(c.app, c.ip, name, c.st.lim, now) && c.sess.kind == KindEmergency && c.st.emergency != nil {
+		ok = s.checkEmergencyCode(c.st.emergency, req.Code, now)
+	}
+	if !ok {
+		s.o.Events.Emit(events.Event{Event: events.WebLoginFail, Level: events.LevelMedium, ClientIP: c.ip, Account: c.sess.account, Reason: ReasonStepUpInvalid,
+			Data: map[string]any{"app": c.app, "kind": c.sess.kind}})
+		for _, b := range s.countFailure(c, name, now) {
+			if b.Target == TargetAccount {
+				s.EndSessions(c.app, c.sess.key)
+			}
+		}
+		writeError(w, http.StatusForbidden, "invalid_code", "the code was not accepted")
+		return
+	}
+	s.sessions.markVerified(c.sid, now)
+	c.sess.verified = now
+	writeJSON(w, s.info(c, c.sess, now))
+}

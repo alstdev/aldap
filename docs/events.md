@@ -137,3 +137,19 @@ free hash slot in time; the client sees LDAP `busy`) and `store_error` (a record
 `unavailable`). `busy` and `store_error` are service failures and count against nobody;
 `totp_invalid` counts like a wrong password; `totp_not_enrolled` and `no_local_password` follow
 docs/vault.md.
+
+## Web sign-in events
+
+SPEC §20.2, §23.1 (docs/web-api.md). The address is the one of the person's browser as the web
+container reports it (envelope field `client_ip`); the account is the envelope field `account`. No
+password, 2FA code, session identifier or token is ever part of an event.
+
+| `event` | level | `data` |
+|---|---|---|
+| `web_login_ok` | low | `app` (`admin`, `portal`), `kind` (`emergency`, `directory`, `user`) |
+| `web_login_fail` | medium | `app`, `kind`; envelope `reason`: `invalid_credentials`, `totp_invalid`, `blocked`, `unavailable` (this kind of account cannot sign in here), `step_up_invalid` (a wrong code for a sensitive action) |
+| `web_blocked` | medium | `app`, `target` (`ip`, `account`), `key`, `until` (RFC 3339) |
+
+`account` of `web_login_fail` is the name as typed into the form. Failed sign-ins of the web
+applications are counted apart from the LDAP limits: `web_blocked` never comes with a `lock` event
+and does not stop a bind.

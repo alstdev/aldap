@@ -40,6 +40,8 @@ Commands:
   store backup                   consistent copy of the store while aldap runs (useless without both key halves)
   store rekey                    new key halves in --dir for a stopped store; the data stays as it is (offline) *
   store keyholder-slot           slot key file in --dir and the settings that move the second half to a Keyholder
+  admin init                     create the password hash and 2FA secret files of the emergency administrator of the panel in --dir (offline)
+  admin totp-show                show the 2FA secret of the emergency administrator (IPC socket only)
   bundle                         support bundle: config without secrets, events, versions, health, metrics
   tui                            interactive terminal UI (also: aldapctl without a command)
   version                        print build information
@@ -59,7 +61,7 @@ Command flags:
   --attrs LIST           attributes, comma separated
   --base DN              search base (default: the profile's virtual base)
   --config FILE          configuration file (default $ALDAP_CONFIG or /etc/aldap/aldap.toml)
-  --dir DIR              directory for the key files (created 0700); existing files are never overwritten
+  --dir DIR              directory for the secret files (created 0700); existing files are never overwritten
   --events N             number of recent events in the bundle (default 10000)
   --filter FILTER        LDAP filter (required), e.g. (uid=jdoe)
   --follow               keep streaming new events (Ctrl+C stops); -f for short

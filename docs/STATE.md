@@ -2,6 +2,16 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 23a — listener вебу, сесії, аварійний адміністратор, версія 0.7.0 (2026-12-09)
+- Stage 23 поділено на 23a–23d (`TASKS.md`, `docs/DECISIONS.md`); зроблено 23a.
+- Зроблено: `internal/webapi` (клієнти з ролями, порядок перевірок, сесії та CSRF у пам'яті, підвищення довіри, лічильники входів із записом у сховище, аварійний адміністратор, однакова відмова з вирівнюванням часу); `cmd/aldap/web.go` (listener `[web]`, лише TLS, reload); конфігурація `[web]`, `[[web.client]]`, `[web.admin]` `emergency_*`, `session_*`, `step_up_after`; сховище — схема 4 (`web_counters`); події `web_login_ok|fail`, `web_blocked`.
+- API й CLI: `/v1/web/admin/{info,login,session,logout,step-up}`; `GET /v1/admin/totp` (область `ipc`: лише IPC-сокет); `aldapctl admin init|totp-show`.
+- Тести: 83, 85, 88, 84 (строки, ідентифікатор), 86 (аварійний) — `internal/webapi/*_test.go`, `cmd/aldap/stage23a_test.go`, `cmd/aldapctl/admin_test.go`, `internal/api/admin_test.go`; покриття webapi 94%.
+- Перед етапом: тести вартості зіставлення (`TestAudit14_A3_*`) рахують операції, а не час (нічне падіння на `main`).
+- Рішення власника: пороги входів вебу — значення `[ratelimit]` з окремими лічильниками; без `[store]` лічильники в пам'яті; клієнт `portal` у `proxy` — помилка конфігурації.
+- OPEN: стан доступу для `kind = "generic"` (без змін).
+- Далі: Stage 23b — вхід адміністратора з каталогу (групи, ролі, 2FA за посиланням), виклики панелі §21, налаштування у сховищі, події `settings_changed`, `admin_action` (сценарії 86 каталог, 87, 89, 90).
+
 ## Stage 22 — власні паролі, версія 0.6.0 (2026-12-09)
 - Зроблено: `internal/vault` (argon2id у форматі PHC, черга `max_parallel` з тайм-аутом 5 с → `busy`, хеш-заглушка, перерахунок параметрів, історія, політика з перекриттям у сховищі, перелік витоків, посилання, записи 2FA, вікно повтору) і `internal/totp` (RFC 6238, розбір рядка «пароль і код»); bind у профілі `auth = "local"` (`internal/vdir/local.go`): пошук імені в копії без upstream, перехідний період `transition_until`, `second_factor = "totp"`.
 - Сховище: схема 3 (кошики `passwords`, `links`, `totp`, `settings`), `Store.MAC`. Конфігурація: `[vault.hash|policy|link]`, ключі профілю `second_factor`, `totp_reuse_window`, `transition_until`; у режимі vault обов'язковий `breached_file` або `breached_check = "off"`.

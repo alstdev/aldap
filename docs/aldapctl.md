@@ -61,6 +61,8 @@ usage error.
 | `store init --dir DIR [--config FILE]` * | offline: creates the store and the two key half files |
 | `store rekey --dir DIR [--config FILE]` * | offline, aldap stopped: new key half files |
 | `store keyholder-slot --dir DIR [--config FILE]` | offline: slot key file and Keyholder settings |
+| `admin init --dir DIR` | offline: creates the password hash and 2FA secret files of the emergency administrator of the panel |
+| `admin totp-show` | `GET /v1/admin/totp`, IPC socket only; prints the 2FA secret after a warning |
 | `bundle [--out aldap-bundle.tgz] [--force] [--events N]` | read-only endpoints, see below |
 | `tui` (or no command) | all of the above |
 | `version` | — |
@@ -71,6 +73,13 @@ usage error.
 The offline `store` commands read the configuration (`--config`, `$ALDAP_CONFIG` or the default
 path) and the files themselves; they never overwrite a file and print the paths to put into
 `[store.key]`. Steps and warnings: docs/vault.md.
+
+`admin init` asks for the new password twice without echo on a terminal; without a terminal it
+reads one line from standard input. The password has at least 12 characters. The command writes
+`web_admin_password_hash` and `web_admin_totp_secret` into `--dir` (`0600`, never overwritten) and
+prints their paths and the `[web.admin]` keys, never the password, the hash or the secret.
+`admin totp-show` is refused with `--url`: the secret leaves aldap only over the IPC socket of
+its host (docs/web-api.md).
 
 ### Confirmation
 

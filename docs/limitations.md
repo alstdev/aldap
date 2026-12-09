@@ -64,6 +64,16 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 13
   file) and compared offline; no service is asked.
 - **`kind = "generic"` copies made before own passwords carry no account names:** sign-ins to an
   `auth = "local"` profile work after the next sync.
+- **Sessions of the web API live in memory:** a restart of aldap signs every administrator out.
+- **The emergency administrator can be locked by failed sign-ins** like any other name (for
+  `ratelimit.account.lock_duration`); the lock ends by itself, and with `[store]` it survives a
+  restart.
+- **The last used 2FA code of the emergency administrator is kept in memory:** after a restart a
+  code of the current 30 seconds is accepted once more.
+- **Without `[store]`, or while the store is locked, the web sign-in counters are kept in
+  memory** and start from zero after a restart.
+- **`aldapctl admin totp-show` prints the 2FA secret on the terminal:** it stays in the scrollback
+  until the screen is cleared.
 - **Store backups follow the key in force when they were taken:** after `aldapctl store rekey` an
   older backup needs the previous halves.
 

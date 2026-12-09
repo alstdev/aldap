@@ -11,8 +11,14 @@ import (
 	"crypto/rand"
 	"crypto/sha1" //nolint:gosec // RFC 6238 with HMAC-SHA-1 is what authenticator applications implement (SPEC §19.1); HMAC does not rely on collision resistance
 	"crypto/subtle"
+	"encoding/base32"
 	"encoding/binary"
+	"errors"
+	"net/url"
+	"strconv"
+	"strings"
 	"time"
+	"unicode"
 )
 
 // Parameters of SPEC §19.1.
@@ -34,6 +40,59 @@ func NewSecret() ([]byte, error) {
 		return nil, err
 	}
 	return s, nil
+}
+
+// secretEncoding is the text form of a secret: base32 without padding,
+// the form authenticator applications take (otpauth key URI).
+var secretEncoding = base32.StdEncoding.WithPadding(base32.NoPadding)
+
+// MaxSecretBytes bounds a secret given as text.
+const MaxSecretBytes = 64
+
+// ErrSecretFormat reports a secret text that is not base32 or is shorter
+// than SecretBytes. It never carries the text.
+var ErrSecretFormat = errors.New("totp: the secret must be base32 of at least 160 bits")
+
+// EncodeSecret returns the text form of a secret.
+func EncodeSecret(secret []byte) string { return secretEncoding.EncodeToString(secret) }
+
+// DecodeSecret parses the text form of a secret: base32, upper or lower
+// case, with or without padding, spaces and line ends ignored.
+func DecodeSecret(text string) ([]byte, error) {
+	clean := strings.Map(func(r rune) rune {
+		switch r {
+		case ' ', '\t', '\r', '\n', '-', '=':
+			return -1
+		}
+		return unicode.ToUpper(r)
+	}, text)
+	if len(clean) > secretEncoding.EncodedLen(MaxSecretBytes) {
+		return nil, ErrSecretFormat
+	}
+	b, err := secretEncoding.DecodeString(clean)
+	if err != nil || len(b) < SecretBytes {
+		return nil, ErrSecretFormat
+	}
+	return b, nil
+}
+
+// KeyURI returns the otpauth key URI of a secret given in its text form:
+// what an authenticator application reads from a QR code. The parameters
+// state the defaults this package uses (SHA-1, 6 digits, 30 seconds).
+func KeyURI(issuer, account, secretText string) string {
+	q := url.Values{}
+	q.Set("secret", secretText)
+	q.Set("issuer", issuer)
+	q.Set("algorithm", "SHA1")
+	q.Set("digits", strconv.Itoa(Digits))
+	q.Set("period", strconv.Itoa(int(Period/time.Second)))
+	u := url.URL{
+		Scheme:   "otpauth",
+		Host:     "totp",
+		Path:     "/" + issuer + ":" + account,
+		RawQuery: q.Encode(),
+	}
+	return u.String()
 }
 
 // Step is the number of the time step t falls in (RFC 6238 §4.2, T0 = 0).

@@ -114,19 +114,76 @@ type VaultLink struct {
 	MaxAttempts int      `toml:"max_attempts" doc:"Wrong codes after which a link is revoked (1-20)."`
 }
 
-// Web holds [web]: the administrator panel and the user page (SPEC §20).
+// Web holds [web]: the API of the core for the web containers (SPEC
+// §20.2) and the administrators of the panel.
 type Web struct {
-	Admin WebAdmin `toml:"admin" doc:"Administrator panel: administrators from the directory."`
+	Listen  string      `toml:"listen" doc:"Listen address of the API for the web containers (administrator panel, user page); empty: off. Served over TLS only."`
+	TLS     WebTLS      `toml:"tls" doc:"TLS of the listener; mandatory with listen."`
+	Clients []WebClient `toml:"client" doc:"Web containers allowed to call the API ([[web.client]])."`
+	Admin   WebAdmin    `toml:"admin" doc:"Administrator panel: administrators and their sessions."`
+}
+
+// WebTLS holds [web.tls].
+type WebTLS struct {
+	Builtin bool   `toml:"builtin" doc:"Issue the certificate from the built-in CA; the web container trusts that CA."`
+	Cert    string `toml:"cert" doc:"Certificate path."`
+	Key     string `toml:"key" doc:"Private key path."`
+}
+
+// Roles of a web client (SPEC §20.2).
+const (
+	WebRoleAdmin  = "admin"
+	WebRolePortal = "portal"
+)
+
+// WebClient holds one web container ([[web.client]]).
+type WebClient struct {
+	Name       string        `toml:"name" doc:"Unique client name."`
+	Role       string        `toml:"role" doc:"admin (administrator panel) or portal (user page, vault mode only); a token opens the calls of its role only."`
+	Token      secret.Inline `toml:"token" doc:"Token value (at least 32 bytes), inline (warned)."`
+	TokenFile  string        `toml:"token_file" doc:"File holding the token."`
+	AllowCIDRs []string      `toml:"allow_cidrs" doc:"Source networks the web container calls from."`
+}
+
+// TokenSource returns the token source.
+func (c *WebClient) TokenSource() secret.Source {
+	return secret.Source{Inline: c.Token, File: c.TokenFile}
 }
 
 // WebAdmin holds [web.admin]. The groups select the administrators from
 // the directory (SPEC §17.1, §19.2); their members, nested ones included,
-// are synced into the store.
+// are synced into the store. The emergency administrator comes from
+// secret files and works without the store and the directory.
 type WebAdmin struct {
 	Upstream      string `toml:"upstream" doc:"Upstream whose groups select the administrators; may be omitted when only one upstream is configured."`
 	AdminGroup    string `toml:"admin_group" doc:"DN of the directory group whose members (nested included) have the admin role; needs [store]."`
 	OperatorGroup string `toml:"operator_group" doc:"DN of the group of the operator role; needs [store]."`
 	ViewerGroup   string `toml:"viewer_group" doc:"DN of the group of the viewer role; needs [store]."`
+
+	EmergencyUser             string        `toml:"emergency_user" doc:"Name of the emergency administrator (role admin); works without [store] and without the directory. Set together with the password hash and the 2FA secret."`
+	EmergencyPasswordHash     secret.Inline `toml:"emergency_password_hash" doc:"argon2id hash ($argon2id$...) of the emergency administrator's password, inline (warned). Rendered as *** like a secret."`
+	EmergencyPasswordHashFile string        `toml:"emergency_password_hash_file" doc:"File holding the hash (aldapctl admin init creates it)."`
+	EmergencyTOTPSecret       secret.Inline `toml:"emergency_totp_secret" doc:"2FA secret of the emergency administrator (base32, at least 160 bits), inline (warned). The code is required at every sign-in."`
+	EmergencyTOTPSecretFile   string        `toml:"emergency_totp_secret_file" doc:"File holding the 2FA secret (aldapctl admin init creates it)."`
+
+	SessionIdle Duration `toml:"session_idle" doc:"A panel session ends after this time without a call (1m-1h)."`
+	SessionMax  Duration `toml:"session_max" doc:"A panel session ends this long after the sign-in, whatever the activity (up to 24h)."`
+	StepUpAfter Duration `toml:"step_up_after" doc:"A sensitive action asks for a fresh 2FA code when the last check is older than this (1m-1h)."`
+}
+
+// EmergencyHashSource returns the source of the password hash.
+func (a *WebAdmin) EmergencyHashSource() secret.Source {
+	return secret.Source{Inline: a.EmergencyPasswordHash, File: a.EmergencyPasswordHashFile}
+}
+
+// EmergencyTOTPSource returns the source of the 2FA secret.
+func (a *WebAdmin) EmergencyTOTPSource() secret.Source {
+	return secret.Source{Inline: a.EmergencyTOTPSecret, File: a.EmergencyTOTPSecretFile}
+}
+
+// EmergencySet reports whether any key of the emergency administrator is set.
+func (a *WebAdmin) EmergencySet() bool {
+	return a.EmergencyUser != "" || a.EmergencyHashSource().IsSet() || a.EmergencyTOTPSource().IsSet()
 }
 
 // Groups returns the configured role groups, highest role first.

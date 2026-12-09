@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"aldap/internal/webapi"
 )
 
 var (
@@ -87,6 +89,11 @@ func TestOpenAPIRoutes(t *testing.T) {
 			scope = "status:read"
 		}
 		code = append(code, r.Method+" "+r.Path+" "+scope)
+	}
+	// The calls of the [web] listener live in the same document; their
+	// scope is the role of the [[web.client]].
+	for _, r := range webapi.Routes() {
+		code = append(code, r.Method+" "+r.Path+" web:"+r.App)
 	}
 	sort.Strings(code)
 	inSpec := map[string]bool{}

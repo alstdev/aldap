@@ -16,7 +16,7 @@ COVER_MIN   ?= 80
 # Per-package minimums of TESTING.md «Пороги покриття» (scripts/cover-packages.sh).
 COVER_PKGS  ?= internal/ldapfilter=90 internal/vdir=85 internal/config=85 internal/ratelimit=85 internal/ids=85 \
 	internal/events=85 internal/upstream=80 internal/api=80 internal/cache=80 internal/notify=75 internal/listener=70 \
-	internal/store=85 internal/keyholder=85 internal/dirstate=85 internal/vault=85 internal/totp=85
+	internal/store=85 internal/keyholder=85 internal/dirstate=85 internal/vault=85 internal/totp=85 internal/webapi=85
 
 GOLANGCI    := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
 # govulncheck is pinned (docs/DECISIONS.md); v1.8.0+ requires Go >= 1.26.

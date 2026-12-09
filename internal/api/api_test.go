@@ -320,6 +320,13 @@ func TestScopes_EveryRoute(t *testing.T) {
 			for sc, tok := range tokenOf {
 				w := e.do(rt.Method, path, tok, body)
 				allowed := sc == want || sc == ScopeAdmin
+				if rt.Scope == ScopeIPC {
+					// No token opens an IPC-only call, admin included.
+					if er := decode[apiError](t, w); w.Code != http.StatusForbidden || er.Code != "ipc_only" {
+						t.Errorf("scope %s on an IPC-only call: %d %+v", sc, w.Code, er)
+					}
+					continue
+				}
 				if allowed && (w.Code == http.StatusUnauthorized || w.Code == http.StatusForbidden) {
 					t.Errorf("scope %s refused: %d %s", sc, w.Code, w.Body.String())
 				}

@@ -249,11 +249,30 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `vault.link.ttl` | duration | `30m0s` | How long a link for setting a password is valid (5m-72h). |
 | `vault.link.max_attempts` | int | `5` | Wrong codes after which a link is revoked (1-20). |
 | `web` | table |  | Administrator panel and user page. |
-| `web.admin` | table |  | Administrator panel: administrators from the directory. |
+| `web.listen` | string |  | Listen address of the API for the web containers (administrator panel, user page); empty: off. Served over TLS only. |
+| `web.tls` | table |  | TLS of the listener; mandatory with listen. |
+| `web.tls.builtin` | bool | `false` | Issue the certificate from the built-in CA; the web container trusts that CA. |
+| `web.tls.cert` | string |  | Certificate path. |
+| `web.tls.key` | string |  | Private key path. |
+| `web.client[]` | array of tables |  | Web containers allowed to call the API ([[web.client]]). |
+| `web.client[].name` | string |  | Unique client name. |
+| `web.client[].role` | string |  | admin (administrator panel) or portal (user page, vault mode only); a token opens the calls of its role only. |
+| `web.client[].token` | secret |  | Token value (at least 32 bytes), inline (warned). |
+| `web.client[].token_file` | string |  | File holding the token. |
+| `web.client[].allow_cidrs` | []string | `[]` | Source networks the web container calls from. |
+| `web.admin` | table |  | Administrator panel: administrators and their sessions. |
 | `web.admin.upstream` | string |  | Upstream whose groups select the administrators; may be omitted when only one upstream is configured. |
 | `web.admin.admin_group` | string |  | DN of the directory group whose members (nested included) have the admin role; needs [store]. |
 | `web.admin.operator_group` | string |  | DN of the group of the operator role; needs [store]. |
 | `web.admin.viewer_group` | string |  | DN of the group of the viewer role; needs [store]. |
+| `web.admin.emergency_user` | string |  | Name of the emergency administrator (role admin); works without [store] and without the directory. Set together with the password hash and the 2FA secret. |
+| `web.admin.emergency_password_hash` | secret |  | argon2id hash ($argon2id$...) of the emergency administrator's password, inline (warned). Rendered as *** like a secret. |
+| `web.admin.emergency_password_hash_file` | string |  | File holding the hash (aldapctl admin init creates it). |
+| `web.admin.emergency_totp_secret` | secret |  | 2FA secret of the emergency administrator (base32, at least 160 bits), inline (warned). The code is required at every sign-in. |
+| `web.admin.emergency_totp_secret_file` | string |  | File holding the 2FA secret (aldapctl admin init creates it). |
+| `web.admin.session_idle` | duration | `15m0s` | A panel session ends after this time without a call (1m-1h). |
+| `web.admin.session_max` | duration | `8h0m0s` | A panel session ends this long after the sign-in, whatever the activity (up to 24h). |
+| `web.admin.step_up_after` | duration | `10m0s` | A sensitive action asks for a fresh 2FA code when the last check is older than this (1m-1h). |
 | `upstream.<name>` | table |  | Upstream LDAP directories, one table per name. |
 | `upstream.<name>.servers` | []string | `[]` | Server URLs in priority order: ldap://host:389 or ldaps://host:636. |
 | `upstream.<name>.kind` | string | `"ad"` | ad (Active Directory specifics enabled) or generic. |

@@ -349,10 +349,10 @@ func apiListenOf(cfg *config.Config) apiListen {
 
 // startAPI opens the IPC socket, the API listener ([api].enabled) and the
 // separate metrics listener ([api.metrics].listen).
-func startAPI(ctx context.Context, d *daemon, ctl *controller) (*apiRuntime, error) {
+func startAPI(ctx context.Context, d *daemon, ctl *controller, web *webRuntime) (*apiRuntime, error) {
 	st := d.state
 	rt := &apiRuntime{listen: apiListenOf(d.cfg)}
-	rt.srv = api.New(api.Options{Backend: ctl, Vault: ctl, Bus: st.bus, Limiter: st.limiter, IDs: st.ids, Metrics: st.metrics, Events: st, Logger: d.log, Version: version})
+	rt.srv = api.New(api.Options{Backend: ctl, Vault: ctl, Emergency: web.srv, Bus: st.bus, Limiter: st.limiter, IDs: st.ids, Metrics: st.metrics, Events: st, Logger: d.log, Version: version})
 	if err := rt.srv.Configure(d.cfg.API, d.opts.Secrets); err != nil {
 		return nil, err
 	}
