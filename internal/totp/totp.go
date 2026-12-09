@@ -1,0 +1,116 @@
+// Package totp implements the 2FA codes of SPEC §19.1: time-based one-time
+// passwords of RFC 6238 with HMAC-SHA-1, six digits and a 30 s step, a
+// tolerance of one step either way and the rule that a step is accepted
+// once. It also splits the "password and code" string of applications
+// (SPEC §19.3). The package keeps no state: the secret and the last used
+// step live in the store (internal/vault).
+package totp
+
+import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha1" //nolint:gosec // RFC 6238 with HMAC-SHA-1 is what authenticator applications implement (SPEC §19.1); HMAC does not rely on collision resistance
+	"crypto/subtle"
+	"encoding/binary"
+	"time"
+)
+
+// Parameters of SPEC §19.1.
+const (
+	// Digits is the length of a code.
+	Digits = 6
+	// Period is the time step.
+	Period = 30 * time.Second
+	// SecretBytes is the size of a secret (160 bits).
+	SecretBytes = 20
+	// Skew is how many steps before and after the current one are accepted.
+	Skew = 1
+)
+
+// NewSecret returns a random secret.
+func NewSecret() ([]byte, error) {
+	s := make([]byte, SecretBytes)
+	if _, err := rand.Read(s); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// Step is the number of the time step t falls in (RFC 6238 §4.2, T0 = 0).
+// A time before 1970 is step 0.
+func Step(t time.Time) uint64 {
+	u := t.Unix()
+	if u < 0 {
+		return 0
+	}
+	return uint64(u) / uint64(Period/time.Second)
+}
+
+// Code returns the code of a step (RFC 4226 §5.3 over RFC 6238 §4.2).
+func Code(secret []byte, step uint64) string {
+	var msg [8]byte
+	binary.BigEndian.PutUint64(msg[:], step)
+	m := hmac.New(sha1.New, secret)
+	m.Write(msg[:])
+	sum := m.Sum(nil)
+	off := sum[len(sum)-1] & 0x0f
+	v := binary.BigEndian.Uint32(sum[off:off+4]) & 0x7fffffff
+	v %= 1_000_000
+	var out [Digits]byte
+	for i := Digits - 1; i >= 0; i-- {
+		out[i] = byte('0' + v%10)
+		v /= 10
+	}
+	return string(out[:])
+}
+
+// ValidCode reports whether s has the form of a code: six ASCII digits.
+func ValidCode(s string) bool {
+	if len(s) != Digits {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// Verify checks code against the steps around now. It returns the step
+// the code belongs to; ok is false when the code matches no accepted step.
+// A step not later than last (the last step used for this secret; 0 =
+// none) is not accepted: a code works once. Every candidate step is
+// compared, so the time does not tell which one matched.
+func Verify(secret []byte, code string, now time.Time, last uint64) (step uint64, ok bool) {
+	if !ValidCode(code) || len(secret) == 0 {
+		return 0, false
+	}
+	cur := Step(now)
+	for d := -Skew; d <= Skew; d++ {
+		if d < 0 && cur < uint64(-d) {
+			continue
+		}
+		s := cur + uint64(d) // d is within ±Skew and cur >= -d was checked
+		match := subtle.ConstantTimeCompare([]byte(Code(secret, s)), []byte(code)) == 1
+		if match && s > last && !ok {
+			step, ok = s, true
+		}
+	}
+	return step, ok
+}
+
+// SplitPassword splits the bind password of a profile with second_factor =
+// "totp" (SPEC §19.3): the own password followed by the six digits of the
+// code, without a separator. ok is false when the string does not end in
+// six digits or leaves no password. password aliases b.
+func SplitPassword(b []byte) (password []byte, code string, ok bool) {
+	if len(b) <= Digits {
+		return nil, "", false
+	}
+	tail := string(b[len(b)-Digits:])
+	if !ValidCode(tail) {
+		return nil, "", false
+	}
+	return b[:len(b)-Digits], tail, true
+}

@@ -1,0 +1,179 @@
+package totp
+
+import (
+	"bytes"
+	"testing"
+	"time"
+)
+
+// rfcSecret is the SHA-1 test secret of RFC 6238 Appendix B.
+var rfcSecret = []byte("12345678901234567890")
+
+// TestCode_RFC6238 checks the SHA-1 vectors of RFC 6238 Appendix B (the
+// last six digits of the eight-digit values).
+func TestCode_RFC6238(t *testing.T) {
+	tests := []struct {
+		unix int64
+		want string
+	}{
+		{59, "287082"},
+		{1111111109, "081804"},
+		{1111111111, "050471"},
+		{1234567890, "005924"},
+		{2000000000, "279037"},
+		{20000000000, "353130"},
+	}
+	for _, tc := range tests {
+		if got := Code(rfcSecret, Step(time.Unix(tc.unix, 0))); got != tc.want {
+			t.Errorf("Code at %d = %s, want %s", tc.unix, got, tc.want)
+		}
+	}
+}
+
+func TestStep_Boundaries(t *testing.T) {
+	tests := []struct {
+		unix int64
+		want uint64
+	}{{-5, 0}, {0, 0}, {29, 0}, {30, 1}, {59, 1}, {60, 2}}
+	for _, tc := range tests {
+		if got := Step(time.Unix(tc.unix, 0)); got != tc.want {
+			t.Errorf("Step(%d) = %d, want %d", tc.unix, got, tc.want)
+		}
+	}
+}
+
+func TestVerify_Window(t *testing.T) {
+	now := time.Unix(1111111111, 0)
+	cur := Step(now)
+	tests := []struct {
+		name string
+		step uint64
+		last uint64
+		ok   bool
+	}{
+		{"current", cur, 0, true},
+		{"previous", cur - 1, 0, true},
+		{"next", cur + 1, 0, true},
+		{"two back", cur - 2, 0, false},
+		{"two ahead", cur + 2, 0, false},
+		{"used step", cur, cur, false},
+		{"older than used", cur - 1, cur, false},
+		{"newer than used", cur + 1, cur, true},
+		{"after an older used step", cur, cur - 1, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			step, ok := Verify(rfcSecret, Code(rfcSecret, tc.step), now, tc.last)
+			if ok != tc.ok {
+				t.Fatalf("ok = %v, want %v", ok, tc.ok)
+			}
+			if ok && step != tc.step {
+				t.Fatalf("step = %d, want %d", step, tc.step)
+			}
+		})
+	}
+}
+
+func TestVerify_Refusals(t *testing.T) {
+	now := time.Unix(1111111111, 0)
+	good := Code(rfcSecret, Step(now))
+	tests := []struct {
+		name   string
+		secret []byte
+		code   string
+	}{
+		{"wrong code", rfcSecret, wrongCode(good)},
+		{"short", rfcSecret, good[:5]},
+		{"long", rfcSecret, good + "0"},
+		{"letters", rfcSecret, "12a456"},
+		{"empty", rfcSecret, ""},
+		{"no secret", nil, good},
+		{"other secret", []byte("09876543210987654321"), good},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, ok := Verify(tc.secret, tc.code, now, 0); ok {
+				t.Fatal("accepted")
+			}
+		})
+	}
+}
+
+// TestVerify_NearEpoch covers the steps that have no predecessor.
+func TestVerify_NearEpoch(t *testing.T) {
+	now := time.Unix(10, 0)
+	if step, ok := Verify(rfcSecret, Code(rfcSecret, 1), now, 0); !ok || step != 1 {
+		t.Fatalf("next step at the epoch: step %d ok %v", step, ok)
+	}
+	// Step 0 can never be newer than "no step used yet".
+	if _, ok := Verify(rfcSecret, Code(rfcSecret, 0), now, 0); ok {
+		t.Fatal("step 0 accepted")
+	}
+}
+
+func wrongCode(c string) string {
+	b := []byte(c)
+	b[0] = '0' + (b[0]-'0'+1)%10
+	return string(b)
+}
+
+func TestNewSecret(t *testing.T) {
+	a, err := NewSecret()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := NewSecret()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(a) != SecretBytes || bytes.Equal(a, b) {
+		t.Fatalf("secrets: %d bytes, equal %v", len(a), bytes.Equal(a, b))
+	}
+}
+
+func TestSplitPassword(t *testing.T) {
+	tests := []struct {
+		in       string
+		password string
+		code     string
+		ok       bool
+	}{
+		{"secret123456", "secret", "123456", true},
+		{"pass 12 000000", "pass 12 ", "000000", true},
+		{"1234567", "1", "234567", true},
+		{"123456", "", "", false},
+		{"", "", "", false},
+		{"secret12345", "", "", false},
+		{"secret12345a", "", "", false},
+		{"secret１２３４５６", "", "", false},
+		{"secret-123456", "secret-", "123456", true},
+	}
+	for _, tc := range tests {
+		p, c, ok := SplitPassword([]byte(tc.in))
+		if ok != tc.ok || string(p) != tc.password || c != tc.code {
+			t.Errorf("SplitPassword(%q) = %q, %q, %v; want %q, %q, %v", tc.in, p, c, ok, tc.password, tc.code, tc.ok)
+		}
+	}
+}
+
+func FuzzSplitPassword(f *testing.F) {
+	for _, s := range []string{"secret123456", "123456", "", "a000000", "\x00\xff123456", "secret12345"} {
+		f.Add([]byte(s))
+	}
+	f.Fuzz(func(t *testing.T, b []byte) {
+		in := append([]byte(nil), b...)
+		p, c, ok := SplitPassword(b)
+		if !bytes.Equal(in, b) {
+			t.Fatal("input changed")
+		}
+		if !ok {
+			if p != nil || c != "" {
+				t.Fatalf("refused with a result: %q %q", p, c)
+			}
+			return
+		}
+		if len(p) == 0 || !ValidCode(c) || string(p)+c != string(b) {
+			t.Fatalf("split %q into %q and %q", b, p, c)
+		}
+	})
+}
