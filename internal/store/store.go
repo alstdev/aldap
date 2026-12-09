@@ -20,7 +20,11 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hkdf"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
@@ -41,7 +45,7 @@ const (
 
 // SchemaVersion is the newest schema this binary reads and writes.
 // Migrations only add; a newer schema is refused.
-const SchemaVersion = 2
+const SchemaVersion = 3
 
 // Buckets of vault.db known to this schema.
 const (
@@ -50,13 +54,25 @@ const (
 	// BucketAdmins holds the administrator selection (SPEC §17.1), keyed
 	// by account key (schema 2).
 	BucketAdmins = "admins"
+	// BucketPasswords holds the own passwords (SPEC §18.3): the argon2id
+	// hash and the history of an account, keyed by account key (schema 3).
+	BucketPasswords = "passwords"
+	// BucketLinks holds the links for setting a password (SPEC §18.5),
+	// keyed by account key (schema 3).
+	BucketLinks = "links"
+	// BucketTOTP holds the 2FA secrets (SPEC §19.1), keyed by account key
+	// (schema 3).
+	BucketTOTP = "totp"
+	// BucketSettings holds the settings that override the configuration
+	// (SPEC §18.2, §18.4), keyed by setting name (schema 3).
+	BucketSettings = "settings"
 	// BucketReplica holds the directory copy of each profile, keyed by
 	// profile name. It lives in replica.db.
 	BucketReplica = "replica"
 )
 
 // dataBuckets are created by Init and by the migrations.
-var dataBuckets = []string{BucketBlocks, BucketAdmins}
+var dataBuckets = []string{BucketBlocks, BucketAdmins, BucketPasswords, BucketLinks, BucketTOTP, BucketSettings}
 
 // Sentinel errors, matched with errors.Is. None of them carries a value
 // of a record or a key.
@@ -86,6 +102,7 @@ type Store struct {
 
 	mu   sync.RWMutex
 	aead cipher.AEAD // nil while locked
+	mac  []byte      // key of MAC, derived from the data key; nil while locked
 }
 
 // Init creates the store directory (0700) and an empty vault.db (0600)
@@ -274,6 +291,8 @@ func (s *Store) migrate() error {
 func (s *Store) Close() error {
 	s.mu.Lock()
 	s.aead = nil
+	clear(s.mac)
+	s.mac = nil
 	s.mu.Unlock()
 	err := s.db.Close()
 	if s.rdb != nil {
@@ -312,12 +331,47 @@ func (s *Store) Unlock(half1, half2 []byte) error {
 	if err != nil {
 		return err
 	}
+	mac, err := hkdf.Key(sha256.New, dek, s.hdr.id[:], macInfo, 32)
+	if err != nil {
+		return err
+	}
 	s.mu.Lock()
 	if s.aead == nil {
-		s.aead = aead
+		s.aead, s.mac = aead, mac
+	} else {
+		clear(mac)
 	}
 	s.mu.Unlock()
 	return nil
+}
+
+// macInfo labels the key of MAC in its derivation from the data key.
+const macInfo = "aldap-mac-v1"
+
+// MAC returns HMAC-SHA256 of the parts under a key derived from the data
+// key (HKDF-SHA256, info "aldap-mac-v1"): what the store keeps in place of
+// a value that must not be readable even with the store open (the code of
+// a password link, SPEC §18.5). label separates the uses; every part is
+// length-prefixed, so two different lists of parts never collide. Rekey
+// keeps the data key, so the values stay valid.
+func (s *Store) MAC(label string, parts ...[]byte) ([]byte, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.mac == nil {
+		return nil, ErrLocked
+	}
+	m := hmac.New(sha256.New, s.mac)
+	var n [8]byte
+	write := func(b []byte) {
+		binary.BigEndian.PutUint64(n[:], uint64(len(b)))
+		m.Write(n[:])
+		m.Write(b)
+	}
+	write([]byte(label))
+	for _, p := range parts {
+		write(p)
+	}
+	return m.Sum(nil), nil
 }
 
 // Rekey wraps the data key under the KEK of new halves (SPEC §16.2); the
