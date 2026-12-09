@@ -83,7 +83,7 @@ func httpClient(timeout time.Duration, caFile string, insecure bool, roots *x509
 	}
 	// Only virola exposes tls_insecure_skip_verify (SPEC §3.4, warned by
 	// the validator); it is false by default.
-	tc.InsecureSkipVerify = insecure
+	tc.InsecureSkipVerify = insecure //nolint:gosec // G402: the documented tls_insecure_skip_verify of one channel type, false by default
 	tr.TLSClientConfig = tc
 	return &http.Client{
 		Transport:     tr,

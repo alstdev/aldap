@@ -50,7 +50,7 @@ func buildTLSConfig(cfg *config.Upstream) (*tls.Config, error) {
 	if cfg.TLSInsecureSkipVerify {
 		// Explicit operator choice; config validation warns and the daemon
 		// emits insecure_config on every start.
-		tc.InsecureSkipVerify = true
+		tc.InsecureSkipVerify = true //nolint:gosec // G402: only with tls_insecure_skip_verify set by the operator, false by default
 	}
 	return tc, nil
 }
