@@ -143,6 +143,45 @@ func hasBind(evs []map[string]any, account, via string) bool {
 	return false
 }
 
+// eventually polls cond for up to ten seconds and reports what is missing:
+// an event reaches the log through the bus, after the LDAP answer.
+func eventually(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Errorf("no %s", what)
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// wantEvent waits for an event of a kind with a reason.
+func (r *running) wantEvent(t *testing.T, kind, reason string) {
+	t.Helper()
+	eventually(t, kind+" "+reason+" event", func() bool { return hasEvent(bindEvents(t, r.logs.String()), kind, reason) })
+}
+
+// wantBind waits for a bind_ok event of an account with data.via.
+func (r *running) wantBind(t *testing.T, account, via string) {
+	t.Helper()
+	eventually(t, "bind_ok event of "+account+" with via = "+via, func() bool { return hasBind(bindEvents(t, r.logs.String()), account, via) })
+}
+
+// wantKind waits for an event of a kind about an account.
+func (r *running) wantKind(t *testing.T, kind, account string) {
+	t.Helper()
+	eventually(t, kind+" event of "+account, func() bool {
+		for _, e := range bindEvents(t, r.logs.String()) {
+			if e["event"] == kind && e["account"] == account {
+				return true
+			}
+		}
+		return false
+	})
+}
+
 // TestOwnPassword_BindForms is TESTING.md 71 and the code side of 72:
 // every form of the name signs in with the own password, the upstream is
 // not asked, and a wrong password answers like an unknown account.
@@ -196,14 +235,9 @@ func TestOwnPassword_BindForms(t *testing.T) {
 	if res := search(t, u, tUsersDN, "(sAMAccountName=alice.adams)", "mail"); len(res.Entries) != 1 {
 		t.Errorf("search after the bind: %d entries", len(res.Entries))
 	}
-	evs := bindEvents(t, r.logs.String())
-	if !hasBind(evs, "alice.adams", "local") {
-		t.Error("no bind_ok event with via = local")
-	}
+	r.wantBind(t, "alice.adams", "local")
 	for _, reason := range []string{"invalid_password", "unknown_account", "no_local_password"} {
-		if !hasEvent(evs, "bind_fail", reason) {
-			t.Errorf("no bind_fail %s event", reason)
-		}
+		r.wantEvent(t, "bind_fail", reason)
 	}
 }
 
@@ -259,9 +293,7 @@ func TestOwnPassword_AccessState(t *testing.T) {
 	if err := r.userBind(t, "dan.davis@test.aldap", danOwn); ldapCode(err) != ldap.LDAPResultInvalidCredentials {
 		t.Fatalf("disabled in the directory, own password: %v", err)
 	}
-	if !hasEvent(bindEvents(t, r.logs.String()), "bind_fail", "expired") {
-		t.Error("no bind_fail expired event")
-	}
+	r.wantEvent(t, "bind_fail", "expired")
 	u, err := r.controller().User(context.Background(), "bob.brown")
 	if err != nil || u.Access != api.AccessExpired || !u.OwnPassword || u.Expires == nil {
 		t.Fatalf("user view of an expired account: %+v, %v", u, err)
@@ -273,9 +305,7 @@ func TestOwnPassword_AccessState(t *testing.T) {
 	if err := r.userBind(t, "alice.adams@test.aldap", aliceOwn); ldapCode(err) != ldap.LDAPResultInvalidCredentials {
 		t.Fatalf("respect_lockout: %v", err)
 	}
-	if !hasEvent(bindEvents(t, r.logs.String()), "bind_fail", "locked_in_ad") {
-		t.Error("no bind_fail locked_in_ad event")
-	}
+	r.wantEvent(t, "bind_fail", "locked_in_ad")
 }
 
 // storeKeysOf lists every key of the buckets own passwords use.
@@ -343,10 +373,8 @@ func TestDirectoryPasswordNeverStored(t *testing.T) {
 	if recordAfter, _ := st.Get(store.BucketPasswords, r.ownAccount(t, "alice.adams").Key); !bytes.Equal(recordAfter, recordBefore) {
 		t.Fatal("the password record of alice changed")
 	}
-	evs := bindEvents(t, r.logs.String())
-	if !hasBind(evs, "bob.brown", "directory") || !hasBind(evs, "alice.adams", "local") {
-		t.Error("no bind_ok events with via = directory and via = local")
-	}
+	r.wantBind(t, "bob.brown", "directory")
+	r.wantBind(t, "alice.adams", "local")
 
 	// After the date (here: an end kept in the store, which wins over the
 	// configuration) the directory password is refused without asking the
@@ -361,9 +389,7 @@ func TestDirectoryPasswordNeverStored(t *testing.T) {
 	if got := r.dc.Calls().UserBinds(); got != binds {
 		t.Fatalf("the upstream was asked after the transition period: %d binds", got-binds)
 	}
-	if !hasEvent(bindEvents(t, r.logs.String()), "bind_fail", "no_local_password") {
-		t.Error("no bind_fail no_local_password event")
-	}
+	r.wantEvent(t, "bind_fail", "no_local_password")
 	if err := r.d.state.vault.pw.ResetTransition("app"); err != nil {
 		t.Fatal(err)
 	}
@@ -434,11 +460,8 @@ func TestOwnPassword_TOTP(t *testing.T) {
 	if err := r.userBind(t, "alice.adams@test.aldap", good); err != nil {
 		t.Fatalf("the same string within the window: %v", err)
 	}
-	evs := bindEvents(t, r.logs.String())
 	for _, reason := range []string{"totp_invalid", "totp_not_enrolled"} {
-		if !hasEvent(evs, "bind_fail", reason) {
-			t.Errorf("no bind_fail %s event", reason)
-		}
+		r.wantEvent(t, "bind_fail", reason)
 	}
 	u, err := ctl.User(ctx, "alice.adams")
 	if err != nil || !u.TOTP || !u.OwnPassword {
@@ -458,13 +481,8 @@ func TestOwnPassword_TOTP(t *testing.T) {
 	if u, _ := ctl.User(ctx, "alice.adams"); u.TOTP {
 		t.Fatal("2FA still shown after the reset")
 	}
-	evs = bindEvents(t, r.logs.String())
-	if !hasEvent(evs, "totp_enrolled", "") && !strings.Contains(r.logs.String(), `"event":"totp_enrolled"`) {
-		t.Error("no totp_enrolled event")
-	}
-	if !strings.Contains(r.logs.String(), `"event":"totp_reset"`) {
-		t.Error("no totp_reset event")
-	}
+	r.wantKind(t, "totp_enrolled", "alice.adams")
+	r.wantKind(t, "totp_reset", "alice.adams")
 }
 
 // TestOwnPassword_PasswordModifyRefused is TESTING.md 82: the Password
@@ -558,15 +576,8 @@ func TestOwnPassword_Users(t *testing.T) {
 	if u, _ := ctl.User(ctx, "alice.adams"); !u.OwnPassword || u.Link != nil {
 		t.Fatalf("user after the link was used: %+v", u)
 	}
-	evs := bindEvents(t, r.logs.String())
 	for _, kind := range []string{"password_link_created", "password_link_revoked", "password_link_used", "password_set"} {
-		found := false
-		for _, e := range evs {
-			found = found || (e["event"] == kind && e["account"] == "alice.adams")
-		}
-		if !found {
-			t.Errorf("no %s event", kind)
-		}
+		r.wantKind(t, kind, "alice.adams")
 	}
 
 	// A reload applies [vault]: the policy and the lifetime of a link.

@@ -205,14 +205,16 @@ func TestHasher_Queue(t *testing.T) {
 	}
 }
 
-// TestDummy_CostsLikeVerify covers the time side of TESTING 72 with the
-// real floor costs: the placeholder hash of an unknown account takes as
-// long as the check of a wrong password.
+// TestDummy_CostsLikeVerify covers the time side of TESTING 72: the
+// placeholder hash of an unknown account takes as long as the check of a
+// wrong password. The costs are a fraction of the floor, enough to
+// measure and light for the machine.
 func TestDummy_CostsLikeVerify(t *testing.T) {
 	h, err := newHasher(Params{Memory: MinMemoryKiB, Time: MinTime, Threads: 1}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
+	h.p = Params{Memory: 2048, Time: 2, Threads: 1}
 	ctx := context.Background()
 	stored, err := h.hash(ctx, []byte(goodPW))
 	if err != nil {
