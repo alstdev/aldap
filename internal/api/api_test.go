@@ -53,6 +53,9 @@ type fakeBackend struct {
 	records   []string
 	testErr   error
 	testReq   vdir.TestRequest
+	replicas  []ReplicaStatus
+	held      *HeldSnapshot
+	decisions []string
 }
 
 func (f *fakeBackend) Profiles() []ProfileInfo {
@@ -123,6 +126,41 @@ func (f *fakeBackend) Reload(context.Context) error {
 	defer f.mu.Unlock()
 	f.reloads++
 	return f.reloadErr
+}
+
+func (f *fakeBackend) Replicas() []ReplicaStatus {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.replicas
+}
+
+func (f *fakeBackend) Held(profile string) (HeldSnapshot, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch {
+	case profile == "plain":
+		return HeldSnapshot{}, ErrNotReplica
+	case profile != "app":
+		return HeldSnapshot{}, ErrNotFound
+	case f.held == nil:
+		return HeldSnapshot{}, ErrNotHeld
+	}
+	return *f.held, nil
+}
+
+func (f *fakeBackend) DecideHeld(profile string, approve bool, id, by string) (HeldSnapshot, error) {
+	h, err := f.Held(profile)
+	if err != nil {
+		return h, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if id != "" && id != h.ID {
+		return HeldSnapshot{}, ErrHeldChanged
+	}
+	f.held = nil
+	f.decisions = append(f.decisions, fmt.Sprintf("%v:%s", approve, by))
+	return h, nil
 }
 
 func (f *fakeBackend) Sync(_ context.Context, profile string) error {

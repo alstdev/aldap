@@ -54,6 +54,8 @@ type StoreStatus struct {
 	Schema int    `json:"schema,omitempty"`
 	// Blocks counts the ALDAP blocks (readable while locked).
 	Blocks int `json:"blocks"`
+	// Admins counts the administrator selection ([web.admin] groups).
+	Admins int `json:"admins"`
 }
 
 // Store states.

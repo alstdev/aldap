@@ -46,6 +46,43 @@ type realBackend struct {
 	applied []string
 	dry     []string
 	synced  []string
+	// decided lists the held-snapshot decisions: "approve:<id>:<by>".
+	decided []string
+}
+
+// heldSample is the snapshot held for profile app until a decision.
+func heldSample() api.HeldSnapshot {
+	return api.HeldSnapshot{Profile: "app", ID: "5eed", SyncedAt: time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC), Before: 40, After: 30, Lost: 10, Percent: 25,
+		Changes: []api.HeldChange{{Account: "jdoe", DN: "CN=jdoe,OU=People,DC=example,DC=org", Change: "removed"}, {Account: "asmith", DN: "CN=asmith,OU=People,DC=example,DC=org", Change: "disabled"}}}
+}
+
+func (b *realBackend) Replicas() []api.ReplicaStatus {
+	return []api.ReplicaStatus{{Profile: "app", Synced: true, AgeS: 75, Entries: 40, Source: "disk", Held: true}}
+}
+
+func (b *realBackend) Held(profile string) (api.HeldSnapshot, error) {
+	if profile != "app" {
+		return api.HeldSnapshot{}, fmt.Errorf("profile %q: %w", profile, api.ErrNotHeld)
+	}
+	return heldSample(), nil
+}
+
+func (b *realBackend) DecideHeld(profile string, approve bool, id, by string) (api.HeldSnapshot, error) {
+	h, err := b.Held(profile)
+	if err != nil {
+		return h, err
+	}
+	if id != h.ID {
+		return api.HeldSnapshot{}, api.ErrHeldChanged
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	d := "reject"
+	if approve {
+		d = "approve"
+	}
+	b.decided = append(b.decided, d+":"+id+":"+by)
+	return h, nil
 }
 
 func (b *realBackend) Profiles() []api.ProfileInfo {
@@ -246,6 +283,29 @@ func TestContract_RealAPI(t *testing.T) {
 			run(0, "config", "set", cfg, "--yes")
 			run(0, "reload", "--yes")
 			run(0, "sync", "app", "--yes")
+			if out := run(0, "status"); !strings.Contains(out, "copy of app: 40 accounts, age 1m15s (read from disk at start); a snapshot waits for review") {
+				t.Errorf("status lacks the copy:\n%s", out)
+			}
+			for _, want := range []string{"removed or disabled: 10 (25.0%)", "removed   jdoe", "disabled  asmith", "CN=jdoe,OU=People,DC=example,DC=org"} {
+				if out := run(0, "sync", "review", "app"); !strings.Contains(out, want) {
+					t.Errorf("sync review lacks %q:\n%s", want, out)
+				}
+			}
+			if out := run(0, "sync", "review", "app", "--json"); !strings.Contains(out, `"lost": 10`) {
+				t.Errorf("sync review --json: %s", out)
+			}
+			if out := run(exitError, "sync", "review", "other"); !strings.Contains(out, "not_held") {
+				t.Errorf("sync review without a held snapshot: %s", out)
+			}
+			if out := run(0, "sync", "approve", "app", "--yes"); !strings.Contains(out, "snapshot 5eed applied to app") {
+				t.Errorf("sync approve: %s", out)
+			}
+			if out := run(0, "sync", "reject", "app", "--yes"); !strings.Contains(out, "snapshot 5eed rejected; app keeps its current copy") {
+				t.Errorf("sync reject: %s", out)
+			}
+			if out := run(exitAborted, "sync", "approve", "app"); !strings.Contains(out, "not confirmed") {
+				t.Errorf("sync approve without --yes: %s", out)
+			}
 			run(0, "baseline", "learn", "app", "--for", "1h", "--yes")
 			if out := run(0, "test", "app", "--filter", "(uid=jdoe)"); !strings.Contains(out, "uid=jdoe,dc=aldap") {
 				t.Errorf("test: %s", out)
@@ -263,6 +323,10 @@ func TestContract_RealAPI(t *testing.T) {
 	}
 	if len(r.be.applied) != len(r.conns(t)) || len(r.be.synced) != len(r.conns(t)) {
 		t.Errorf("applied %d synced %d", len(r.be.applied), len(r.be.synced))
+	}
+	// Every decision names the reviewed snapshot; none without --yes.
+	if len(r.be.decided) != 2*len(r.conns(t)) || !strings.HasPrefix(r.be.decided[0], "approve:5eed:") || !strings.HasPrefix(r.be.decided[1], "reject:5eed:") {
+		t.Errorf("decisions = %v", r.be.decided)
 	}
 	// api_call audits name the IPC caller "ipc" and the TCP token "ops".
 	var names []string

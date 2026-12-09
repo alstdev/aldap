@@ -1,0 +1,234 @@
+package vdir
+
+// This file: the service fields kept with the directory copy, the access
+// state of binds (SPEC §17.1, §17.2), the guard comparison of two copies
+// (SPEC §17.3) and the encoding of a copy for replica.db.
+
+import (
+	"bytes"
+	"encoding/gob"
+	"errors"
+	"fmt"
+	"strings"
+
+	"aldap/internal/dirstate"
+	"aldap/internal/listener"
+	"aldap/internal/upstream"
+)
+
+// serviceAttrList lists the service attributes of an AD account the copy
+// keeps (SPEC §17.1); lockoutTime only with directory.respect_lockout.
+func (d *Directory) serviceAttrList() []string {
+	if d.o.Access == nil || d.rules.Kind != "ad" {
+		return nil
+	}
+	out := []string{attrObjectGUID, dirstate.AttrSAMAccountName, dirstate.AttrUserPrincipalName,
+		dirstate.AttrUserAccountControl, dirstate.AttrAccountExpires}
+	if d.o.Access.RespectLockout {
+		out = append(out, dirstate.AttrLockoutTime)
+	}
+	return out
+}
+
+// withServiceAttrs adds the service attributes to an attribute list
+// (case-insensitively, without duplicates).
+func (d *Directory) withServiceAttrs(attrs []string) []string {
+	extra := d.serviceAttrList()
+	if len(extra) == 0 {
+		return attrs
+	}
+	seen := make(map[string]bool, len(attrs))
+	for _, a := range attrs {
+		seen[strings.ToLower(a)] = true
+	}
+	out := append([]string(nil), attrs...)
+	for _, a := range extra {
+		if !seen[strings.ToLower(a)] {
+			seen[strings.ToLower(a)] = true
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// serviceFields reads the service fields of an upstream entry. kind =
+// generic keeps the DN only: its directory has no standard attributes for
+// a disabled or expired account.
+func (d *Directory) serviceFields(e upstream.Entry) dirstate.Account {
+	a := dirstate.Account{GUID: d.entryGUID(e), DN: e.DN}
+	if d.o.Access == nil || d.rules.Kind != "ad" {
+		return a
+	}
+	a.SAM = e.First(dirstate.AttrSAMAccountName)
+	a.UPN = e.First(dirstate.AttrUserPrincipalName)
+	a.UAC = dirstate.ParseInt(e.First(dirstate.AttrUserAccountControl))
+	a.Expires = dirstate.ParseInt(e.First(dirstate.AttrAccountExpires))
+	if d.o.Access.RespectLockout {
+		a.Lockout = dirstate.ParseInt(e.First(dirstate.AttrLockoutTime))
+	}
+	return a
+}
+
+// accessReasons maps the access state to bind_fail reasons.
+var accessReasons = map[string]upstream.Reason{
+	dirstate.ReasonDisabled: upstream.ReasonDisabled,
+	dirstate.ReasonExpired:  upstream.ReasonExpired,
+	dirstate.ReasonLockout:  upstream.ReasonLockedInAD,
+}
+
+// accessActive reports whether the access state of a copy applies to
+// user binds: vault mode with a directory copy. Before the first sync the
+// state is unknown and blocks nobody: the directory decides.
+func (d *Directory) accessActive() bool {
+	if d.o.Access == nil || d.o.Replica == nil {
+		return false
+	}
+	_, err := d.replicaData()
+	return err == nil
+}
+
+// accessCheck applies the access state of the copy to a user bind (SPEC
+// §17.2): an account outside the copy is unknown, a disabled one and one
+// whose end has passed on ALDAP's clock are refused. Without a copy (no
+// sync yet) the state is unknown and blocks nobody: the directory decides.
+func (d *Directory) accessCheck(b *bindCtx) *listener.Result {
+	if !d.accessActive() {
+		return nil
+	}
+	rd, err := d.replicaData()
+	if err != nil {
+		return nil
+	}
+	if !b.resolved {
+		b.reason = upstream.ReasonUnknownAccount
+		return refusal()
+	}
+	u := rd.lookup(dirstate.AccountKey(b.guid, b.target))
+	if u == nil {
+		b.reason = upstream.ReasonUnknownAccount
+		return refusal()
+	}
+	if r := u.acct.Refusal(d.now(), d.o.Access.RespectLockout); r != "" {
+		b.reason = accessReasons[r]
+		return refusal()
+	}
+	return nil
+}
+
+// replicaAccounts lists the service fields of every user of a copy.
+func replicaAccounts(data any) []dirstate.Account {
+	rd, ok := data.(*replicaData)
+	if !ok || rd == nil {
+		return nil
+	}
+	out := make([]dirstate.Account, len(rd.users))
+	for i := range rd.users {
+		out[i] = rd.users[i].acct
+	}
+	return out
+}
+
+// GuardDiff compares a new copy of the profile with the current one
+// (SPEC §17.3): both are values SyncReplica or DecodeReplica returned.
+func GuardDiff(cur, next any) dirstate.Diff {
+	return dirstate.Compare(replicaAccounts(cur), replicaAccounts(next))
+}
+
+// replicaFormat is the version of the encoded copy.
+const replicaFormat = 1
+
+// replicaFile is the encoded copy. gob keeps attribute values byte for
+// byte (binary values such as objectGUID included).
+type replicaFile struct {
+	Format     int
+	Users      []fileUser
+	Groups     []fileGroup
+	UserGroups map[string][]string
+	RDNs       map[string]int
+}
+
+type fileUser struct {
+	RDN, DN  string
+	Attrs    []listener.Attribute
+	GUID, Up string
+	Acct     dirstate.Account
+}
+
+type fileGroup struct {
+	Name    string
+	Members []fileMember
+}
+
+type fileMember struct {
+	Key, RDN, DN string
+	IDs          []string
+	GUID, Up     string
+}
+
+// EncodeReplica encodes a copy of the profile for replica.db.
+func (d *Directory) EncodeReplica(data any) ([]byte, error) {
+	rd, ok := data.(*replicaData)
+	if !ok || rd == nil {
+		return nil, errNoReplica
+	}
+	f := replicaFile{Format: replicaFormat, Users: make([]fileUser, len(rd.users))}
+	for i, u := range rd.users {
+		f.Users[i] = fileUser{RDN: u.rdn, DN: u.full.dn, Attrs: u.full.attrs, GUID: u.guid, Up: u.up, Acct: u.acct}
+	}
+	if rd.mem != nil {
+		f.UserGroups, f.RDNs = rd.mem.userGroups, rd.mem.rdns
+		for _, g := range rd.mem.groups {
+			fg := fileGroup{Name: g.g.Name, Members: make([]fileMember, len(g.members))}
+			for i, m := range g.members {
+				fg.Members[i] = fileMember{Key: m.key, RDN: m.rdn, DN: m.dn, IDs: m.ids, GUID: m.guid, Up: m.up}
+			}
+			f.Groups = append(f.Groups, fg)
+		}
+	}
+	var buf bytes.Buffer
+	if err := gob.NewEncoder(&buf).Encode(&f); err != nil {
+		return nil, fmt.Errorf("encode replica: %w", err)
+	}
+	return buf.Bytes(), nil
+}
+
+// DecodeReplica decodes a copy written by EncodeReplica for the same
+// profile configuration; the groups are matched to the profile by name.
+func (d *Directory) DecodeReplica(b []byte) (any, int, error) {
+	var f replicaFile
+	if err := gob.NewDecoder(bytes.NewReader(b)).Decode(&f); err != nil {
+		return nil, 0, fmt.Errorf("decode replica: %w", err)
+	}
+	if f.Format != replicaFormat {
+		return nil, 0, fmt.Errorf("decode replica: format %d, want %d", f.Format, replicaFormat)
+	}
+	mem := &membership{userGroups: f.UserGroups, rdns: f.RDNs, byName: map[string]*groupData{}}
+	if mem.userGroups == nil {
+		mem.userGroups = map[string][]string{}
+	}
+	if mem.rdns == nil {
+		mem.rdns = map[string]int{}
+	}
+	groups := d.rules.Groups()
+	if len(f.Groups) != len(groups) {
+		return nil, 0, errors.New("decode replica: the groups of the profile changed")
+	}
+	for i, fg := range f.Groups {
+		g := groups[i]
+		if !strings.EqualFold(g.Name, fg.Name) {
+			return nil, 0, fmt.Errorf("decode replica: group %q is not %q of the profile", fg.Name, g.Name)
+		}
+		gd := &groupData{g: g, members: make([]member, len(fg.Members))}
+		for j, m := range fg.Members {
+			gd.members[j] = member{key: m.Key, rdn: m.RDN, dn: m.DN, ids: m.IDs, guid: m.GUID, up: m.Up}
+		}
+		mem.groups = append(mem.groups, gd)
+		mem.byName[strings.ToLower(g.Name)] = gd
+	}
+	rd := &replicaData{mem: mem, users: make([]replicaUser, len(f.Users))}
+	for i, u := range f.Users {
+		rd.users[i] = replicaUser{rdn: u.RDN, full: &entry{dn: u.DN, attrs: u.Attrs}, guid: u.GUID, up: u.Up, acct: u.Acct}
+	}
+	rd.index()
+	return rd, len(rd.users), nil
+}

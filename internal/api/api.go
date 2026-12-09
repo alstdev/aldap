@@ -71,6 +71,14 @@ type Backend interface {
 	Sync(ctx context.Context, profile string) error
 	// Record starts or stops request recording of a profile.
 	Record(ctx context.Context, profile string, on bool) error
+	// Replicas reports the copy of every replica profile (/v1/status).
+	Replicas() []ReplicaStatus
+	// Held returns the snapshot of a profile held by the sync guard
+	// (ErrNotHeld when none).
+	Held(profile string) (HeldSnapshot, error)
+	// DecideHeld approves or rejects it; a non-empty id must name the
+	// snapshot held now (ErrHeldChanged otherwise). by names the caller.
+	DecideHeld(profile string, approve bool, id, by string) (HeldSnapshot, error)
 }
 
 // ProfileInfo describes a profile without secrets (/v1/profiles).
@@ -165,6 +173,8 @@ var routeTable = []route{
 	{Route{"PUT", "/v1/config", ScopeAdmin}, (*Server).handleConfigPut},
 	{Route{"POST", "/v1/reload", ScopeAdmin}, (*Server).handleReload},
 	{Route{"POST", "/v1/profiles/{name}/sync", ScopeAdmin}, (*Server).handleSync},
+	{Route{"GET", "/v1/sync/{profile}/held", ScopeAdmin}, (*Server).handleHeld},
+	{Route{"POST", "/v1/sync/{profile}/held", ScopeAdmin}, (*Server).handleHeldDecide},
 	{Route{"POST", "/v1/profiles/{name}/test", ScopeAdmin}, (*Server).handleTest},
 	{Route{"POST", "/v1/profiles/{name}/record", ScopeAdmin}, (*Server).handleRecord},
 	{Route{"POST", "/v1/baseline/{profile}/learn", ScopeAdmin}, (*Server).handleLearn},

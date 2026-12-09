@@ -1,0 +1,100 @@
+package main
+
+import (
+	"context"
+	"time"
+
+	"aldap/internal/dirstate"
+	"aldap/internal/store"
+)
+
+// Intervals of the administrator selection sync (SPEC §17.1): the default
+// cache.sync_interval, and the pause after a failed read.
+const (
+	adminSyncInterval = 5 * time.Minute
+	adminRetry        = 30 * time.Second
+)
+
+// adminLoop keeps the administrator selection of [web.admin] in the store
+// while this generation runs: at once, then every adminSyncInterval, and
+// right after the store is unlocked. Without role groups the stored
+// selection is emptied once, so removed groups grant nothing.
+func (d *daemon) adminLoop(ctx context.Context) {
+	v := d.state.vault
+	a := d.cfg.Web.Admin
+	groups := a.Groups()
+	if len(groups) == 0 {
+		v.clearAdmins(ctx)
+		return
+	}
+	name := a.UpstreamName(d.cfg)
+	up, ucfg := d.upstreams[name], d.cfg.Upstreams[name]
+	if up == nil || ucfg == nil {
+		d.log.Error("administrator selection: upstream not found", "upstream", name)
+		return
+	}
+	rg := make([]dirstate.RoleGroup, len(groups))
+	for i, g := range groups {
+		rg[i] = dirstate.RoleGroup{Role: g.Role, DN: g.DN}
+	}
+	src := dirstate.AdminSource{Up: up, Kind: ucfg.Kind, BaseDN: ucfg.BaseDN, RespectLockout: d.cfg.Directory.RespectLockout}
+	for {
+		wait := adminSyncInterval
+		if !v.syncAdmins(ctx, src, rg) {
+			wait = adminRetry
+		}
+		t := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return
+		case <-t.C:
+		case <-v.adminKick:
+			t.Stop()
+		}
+	}
+}
+
+// syncAdmins reads the selection and stores it; false when it should be
+// retried soon. A locked store waits for the unlock (adminKick).
+func (v *vaultState) syncAdmins(ctx context.Context, src dirstate.AdminSource, groups []dirstate.RoleGroup) bool {
+	if v.st.Locked() {
+		return true
+	}
+	log := v.logger()
+	admins, err := src.Members(ctx, groups)
+	if err != nil {
+		if ctx.Err() == nil {
+			log.Warn("administrator selection not read: the stored one stays", "err", err)
+		}
+		return false
+	}
+	if err := dirstate.SaveAdmins(v.st, admins); err != nil {
+		log.Warn("administrator selection not written", "err", err)
+		return false
+	}
+	log.Info("administrator selection synced", "accounts", len(admins))
+	return true
+}
+
+// clearAdmins empties the stored selection when no role group is
+// configured (store unlocked; otherwise after the unlock).
+func (v *vaultState) clearAdmins(ctx context.Context) {
+	for {
+		if !v.st.Locked() {
+			if keys, err := v.st.Keys(store.BucketAdmins); err == nil && len(keys) > 0 {
+				if err := dirstate.SaveAdmins(v.st, nil); err != nil {
+					v.logger().Warn("administrator selection not cleared", "err", err)
+				} else {
+					v.logger().Info("administrator selection cleared: [web.admin] has no role group")
+				}
+			}
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-v.adminKick:
+		}
+	}
+}

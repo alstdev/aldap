@@ -17,6 +17,7 @@ var EventKinds = []string{
 	"lockdown", "upstream_down", "upstream_up", "stale_served", "replica_sync_failed", "replica_synced",
 	"cert_expiring", "cert_renewed", "config_reload", "insecure_config", "shadow_diff", "api_call",
 	"startup", "shutdown", "store_locked", "store_unlocked", "local_block_set", "local_block_removed",
+	"sync_held", "sync_approved", "sync_rejected",
 }
 
 // NotifyLockAliases are the [[notify.channel]].events names that select
@@ -40,7 +41,7 @@ var ProfileTemplateFuncs = []string{"lower", "upper", "trim", "default", "first"
 var DefaultChannelEvents = []string{
 	"attack_start", "attack_summary", "attack_end", "lock_account",
 	"upstream_down", "upstream_up", "cert_expiring", "honeytoken", "lockdown",
-	"store_locked", "local_block_set",
+	"store_locked", "local_block_set", "sync_held",
 }
 
 func d(v time.Duration) Duration { return Duration(v) }
@@ -76,7 +77,8 @@ func Default() *Config {
 			MinVersion:        "1.2",
 			ClientAuth:        "none",
 		},
-		Store: Store{Key: StoreKey{Keyholder: Keyholder{Timeout: d(5 * time.Second)}}},
+		Store:     Store{Key: StoreKey{Keyholder: Keyholder{Timeout: d(5 * time.Second)}}},
+		Directory: Directory{GuardPercent: 20, GuardMinUsers: 20},
 		Ratelimit: Ratelimit{
 			Enabled:              true,
 			NegativeCacheTTL:     d(60 * time.Second),

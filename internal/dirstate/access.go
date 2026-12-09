@@ -1,0 +1,117 @@
+package dirstate
+
+// This file: the access state of a directory account (SPEC §17.2), read
+// from the service fields kept with the directory copy (SPEC §17.1).
+
+import (
+	"math"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Service attributes of an Active Directory account (SPEC §17.1). The
+// copy keeps them besides the attributes of the profile; clients receive
+// them only through the profile rules.
+const (
+	AttrSAMAccountName     = "sAMAccountName"
+	AttrUserPrincipalName  = "userPrincipalName"
+	AttrUserAccountControl = "userAccountControl"
+	AttrAccountExpires     = "accountExpires"
+	AttrLockoutTime        = "lockoutTime"
+)
+
+// uacAccountDisable is the ACCOUNTDISABLE flag of userAccountControl
+// (MS-ADTS 2.2.16).
+const uacAccountDisable = 0x2
+
+// Refusal reasons of the access state (bind_fail.reason).
+const (
+	ReasonDisabled = "disabled"
+	ReasonExpired  = "expired"
+	ReasonLockout  = "locked_in_ad"
+)
+
+// Account holds the service fields of one directory account. GUID is the
+// raw objectGUID (empty for kind = generic), DN the upstream DN. UAC,
+// Expires and Lockout are the raw AD values (accountExpires and
+// lockoutTime in 100 ns intervals since 1601-01-01 UTC); zero means not
+// set.
+type Account struct {
+	GUID    string `json:"guid,omitempty"`
+	DN      string `json:"dn"`
+	SAM     string `json:"sam,omitempty"`
+	UPN     string `json:"upn,omitempty"`
+	UAC     int64  `json:"uac,omitempty"`
+	Expires int64  `json:"expires,omitempty"`
+	Lockout int64  `json:"lockout,omitempty"`
+}
+
+// Key is the account key (AccountKey).
+func (a *Account) Key() string { return AccountKey(a.GUID, a.DN) }
+
+// Name is the account name for people: sAMAccountName, else the UPN,
+// else the DN.
+func (a *Account) Name() string {
+	switch {
+	case a.SAM != "":
+		return a.SAM
+	case a.UPN != "":
+		return a.UPN
+	}
+	return a.DN
+}
+
+// Disabled reports the ACCOUNTDISABLE flag.
+func (a *Account) Disabled() bool { return a.UAC&uacAccountDisable != 0 }
+
+// ExpiresAt returns the end of the account (ok = false: never expires).
+func (a *Account) ExpiresAt() (time.Time, bool) { return FileTime(a.Expires) }
+
+// Refusal returns why the account has no access at now ("" = it has):
+// disabled, expired, or — with respectLockout — locked out by the
+// directory at the last sync.
+func (a *Account) Refusal(now time.Time, respectLockout bool) string {
+	switch {
+	case a.Disabled():
+		return ReasonDisabled
+	case a.expiredAt(now):
+		return ReasonExpired
+	case respectLockout && a.Lockout > 0:
+		return ReasonLockout
+	}
+	return ""
+}
+
+func (a *Account) expiredAt(now time.Time) bool {
+	t, ok := a.ExpiresAt()
+	return ok && !now.Before(t)
+}
+
+// ParseInt reads an integer attribute value; anything else is 0.
+func ParseInt(v string) int64 {
+	n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+// fileTimeEpoch is 1601-01-01 UTC in Unix seconds.
+const fileTimeEpoch = -11644473600
+
+// FileTime converts an AD timestamp (100 ns intervals since 1601-01-01
+// UTC) to a time. 0 and the largest value mean "never" (ok = false).
+func FileTime(v int64) (time.Time, bool) {
+	if v <= 0 || v == math.MaxInt64 {
+		return time.Time{}, false
+	}
+	sec := v / 10_000_000
+	nsec := (v % 10_000_000) * 100
+	return time.Unix(fileTimeEpoch+sec, nsec).UTC(), true
+}
+
+// ToFileTime converts a time to an AD timestamp (tests and fixtures).
+func ToFileTime(t time.Time) int64 {
+	return (t.Unix()-fileTimeEpoch)*10_000_000 + int64(t.Nanosecond()/100)
+}

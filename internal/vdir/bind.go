@@ -430,12 +430,12 @@ func (d *Directory) bindTarget(ctx context.Context, b *bindCtx, bn *profile.Bind
 		if !d.rekey(b, e) {
 			return "", refusal()
 		}
-		if !d.blocksActive() {
+		if !d.blocksActive() && !d.accessActive() {
 			return "", nil
 		}
-		// With ALDAP blocks in force the bind goes to the one account the
-		// blocks were checked on, like DOMAIN\user and bare names: a UPN
-		// that resolves to none or several is refused.
+		// With ALDAP blocks or the access state in force the bind goes to
+		// the one account they were checked on, like DOMAIN\user and bare
+		// names: a UPN that resolves to none or several is refused.
 		if e == nil {
 			if b.lookupErr != nil {
 				res := d.bindError(b, fmt.Errorf("account lookup: %w", b.lookupErr))
@@ -515,7 +515,7 @@ func (d *Directory) pinAccount(ctx context.Context, b *bindCtx, bn *profile.Bind
 // attribute, and objectGUID when ALDAP blocks may apply (AD only; other
 // directories key blocks by DN).
 func (d *Directory) accountAttrs(id string) []string {
-	if d.o.Blocks != nil && d.rules.Kind == "ad" {
+	if (d.o.Blocks != nil || d.o.Access != nil) && d.rules.Kind == "ad" {
 		return []string{id, attrObjectGUID}
 	}
 	return []string{id}
@@ -556,8 +556,9 @@ func (d *Directory) blockedEntry(e upstream.Entry) bool {
 }
 
 // localChecks applies what ALDAP decides itself before the password is
-// checked: an ALDAP block (SPEC §17.4) and an auth = "local" profile,
-// whose own passwords are not available yet (SPEC §18).
+// checked: an ALDAP block (SPEC §17.4), the access state of the directory
+// copy (SPEC §17.2) and an auth = "local" profile, whose own passwords are
+// not available yet (SPEC §18).
 func (d *Directory) localChecks(b *bindCtx) *listener.Result {
 	if d.blocksActive() {
 		if !b.resolved {
@@ -569,6 +570,9 @@ func (d *Directory) localChecks(b *bindCtx) *listener.Result {
 			b.reason = upstream.ReasonBlockedLocal
 			return refusal()
 		}
+	}
+	if res := d.accessCheck(b); res != nil {
+		return res
 	}
 	if d.rules.Auth == "local" {
 		b.reason = upstream.ReasonNoLocalPassword

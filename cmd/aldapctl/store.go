@@ -42,6 +42,7 @@ type storeView struct {
 	Half2      string `json:"half2,omitempty"`
 	Schema     int    `json:"schema,omitempty"`
 	Blocks     int    `json:"blocks"`
+	Admins     int    `json:"admins"`
 }
 
 type blockView struct {
@@ -129,7 +130,7 @@ func writeStore(w io.Writer, st storeView) {
 	if st.Reason != "" {
 		state += " (" + st.Reason + ")"
 	}
-	fmt.Fprintf(w, "mode %s  store: %s  second half: %s  schema %d  blocks %d\n", dash(st.Mode), state, dash(st.Half2), st.Schema, st.Blocks)
+	fmt.Fprintf(w, "mode %s  store: %s  second half: %s  schema %d  blocks %d  administrators %d\n", dash(st.Mode), state, dash(st.Half2), st.Schema, st.Blocks, st.Admins)
 }
 
 func cmdStoreUnlock(s *session, _ []string) error {

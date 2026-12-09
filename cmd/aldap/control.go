@@ -18,6 +18,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"aldap/internal/api"
+	"aldap/internal/cache"
 	"aldap/internal/config"
 	"aldap/internal/tlsutil"
 	"aldap/internal/upstream"
@@ -110,17 +111,12 @@ func (c *controller) Test(ctx context.Context, profile string, req vdir.TestRequ
 // Sync implements api.Backend: it asks the replica loop of the profile
 // for a sync now (202; the outcome is replica_synced/replica_sync_failed).
 func (c *controller) Sync(_ context.Context, profile string) error {
-	d := c.daemon()
-	if _, ok := d.cfg.Profiles[profile]; !ok {
-		return fmt.Errorf("profile %q: %w", profile, api.ErrNotFound)
+	r, err := c.replicaOf(profile)
+	if err != nil {
+		return err
 	}
-	for _, sp := range d.profiles {
-		if sp.name == profile && sp.cache != nil && sp.cache.replica != nil {
-			sp.cache.replica.Trigger()
-			return nil
-		}
-	}
-	return fmt.Errorf("profile %q: %w", profile, api.ErrNotReplica)
+	r.Trigger()
+	return nil
 }
 
 // ConfigTOML implements api.Backend: the effective configuration (file,
@@ -475,4 +471,81 @@ func (d *daemon) hostname() string {
 		return ""
 	}
 	return h
+}
+
+// replicaOf returns the replica of a profile: ErrNotFound for an unknown
+// profile, ErrNotReplica for one without cache.mode = replica.
+func (c *controller) replicaOf(profile string) (*cache.Replica, error) {
+	d := c.daemon()
+	if _, ok := d.cfg.Profiles[profile]; !ok {
+		return nil, fmt.Errorf("profile %q: %w", profile, api.ErrNotFound)
+	}
+	for _, sp := range d.profiles {
+		if sp.name == profile && sp.cache != nil && sp.cache.replica != nil {
+			return sp.cache.replica, nil
+		}
+	}
+	return nil, fmt.Errorf("profile %q: %w", profile, api.ErrNotReplica)
+}
+
+// Replicas implements api.Backend.
+func (c *controller) Replicas() []api.ReplicaStatus {
+	out := []api.ReplicaStatus{}
+	for _, sp := range c.daemon().profiles {
+		if sp.cache == nil || sp.cache.replica == nil {
+			continue
+		}
+		r := sp.cache.replica
+		st := api.ReplicaStatus{Profile: sp.name}
+		if age, n, ok := r.Stats(); ok {
+			st.Synced, st.AgeS, st.Entries = true, int64(max(age, 0)/time.Second), n
+			if s := r.Snapshot(); s != nil {
+				st.Source = s.Source
+			}
+		}
+		_, st.Held = r.HeldSnapshot()
+		out = append(out, st)
+	}
+	return out
+}
+
+// heldView renders a held snapshot.
+func heldView(profile string, h *cache.Held) api.HeldSnapshot {
+	out := api.HeldSnapshot{Profile: profile, ID: h.ID, SyncedAt: h.Snap.At.UTC(), Before: h.Diff.Before, After: h.Diff.After,
+		Lost: h.Diff.Lost, Percent: h.Diff.Percent, Changes: make([]api.HeldChange, 0, len(h.Diff.Changes))}
+	for _, ch := range h.Diff.Changes {
+		out.Changes = append(out.Changes, api.HeldChange{Account: ch.Account, DN: ch.DN, Change: ch.Change})
+	}
+	return out
+}
+
+// Held implements api.Backend.
+func (c *controller) Held(profile string) (api.HeldSnapshot, error) {
+	r, err := c.replicaOf(profile)
+	if err != nil {
+		return api.HeldSnapshot{}, err
+	}
+	h, ok := r.HeldSnapshot()
+	if !ok {
+		return api.HeldSnapshot{}, fmt.Errorf("profile %q: %w", profile, api.ErrNotHeld)
+	}
+	return heldView(profile, h), nil
+}
+
+// DecideHeld implements api.Backend.
+func (c *controller) DecideHeld(profile string, approve bool, id, by string) (api.HeldSnapshot, error) {
+	r, err := c.replicaOf(profile)
+	if err != nil {
+		return api.HeldSnapshot{}, err
+	}
+	h, err := r.Decide(id, approve, by)
+	switch {
+	case errors.Is(err, cache.ErrNoHeld):
+		return api.HeldSnapshot{}, fmt.Errorf("profile %q: %w", profile, api.ErrNotHeld)
+	case errors.Is(err, cache.ErrHeldChanged):
+		return api.HeldSnapshot{}, fmt.Errorf("profile %q: %w", profile, api.ErrHeldChanged)
+	case err != nil:
+		return api.HeldSnapshot{}, err
+	}
+	return heldView(profile, h), nil
 }

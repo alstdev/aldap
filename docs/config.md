@@ -156,7 +156,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `notify.channel[]` | array of tables |  | Channels ([[notify.channel]]). |
 | `notify.channel[].name` | string |  | Unique channel name. |
 | `notify.channel[].type` | string |  | telegram, virola or ntfy (webhook templates), email or webhook. |
-| `notify.channel[].events` | []string | `["attack_start", "attack_summary", "attack_end", "lock_account", "upstream_down", "upstream_up", "cert_expiring", "honeytoken", "lockdown", "store_locked", "local_block_set"]` | Event types delivered; lock_account and lock_ip select lock events by target. |
+| `notify.channel[].events` | []string | `["attack_start", "attack_summary", "attack_end", "lock_account", "upstream_down", "upstream_up", "cert_expiring", "honeytoken", "lockdown", "store_locked", "local_block_set", "sync_held"]` | Event types delivered; lock_account and lock_ip select lock events by target. |
 | `notify.channel[].min_level` | string | `"low"` | Minimum event level delivered: low, medium or high. |
 | `notify.channel[].template_dir` | string |  | Directory overriding the built-in message templates. |
 | `notify.channel[].bot_token` | secret |  | telegram: bot token, inline (warned). |
@@ -223,6 +223,16 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `api.token[].token_env` | string |  | Environment variable holding the token. |
 | `api.token[].scopes` | []string | `[]` | Granted scopes: events:read, locks:read, locks:write, status:read, admin. |
 | `api.token[].allow_cidrs` | []string | `[]` | Source networks allowed to use the token. |
+| `directory` | table |  | Directory copy on disk, access state and the sync guard (server.mode = vault). |
+| `directory.guard_percent` | int | `20` | A sync that removes or disables more than this percentage of the accounts of the current copy is held for review (0-100; 100 never holds). |
+| `directory.guard_min_users` | int | `20` | The guard applies only when the current copy has at least this many accounts. |
+| `directory.respect_lockout` | bool | `false` | Refuse accounts that the directory has temporarily locked out (lockoutTime set at the last sync). Off: password guessing against the directory does not block own passwords. |
+| `web` | table |  | Administrator panel and user page. |
+| `web.admin` | table |  | Administrator panel: administrators from the directory. |
+| `web.admin.upstream` | string |  | Upstream whose groups select the administrators; may be omitted when only one upstream is configured. |
+| `web.admin.admin_group` | string |  | DN of the directory group whose members (nested included) have the admin role; needs [store]. |
+| `web.admin.operator_group` | string |  | DN of the group of the operator role; needs [store]. |
+| `web.admin.viewer_group` | string |  | DN of the group of the viewer role; needs [store]. |
 | `upstream.<name>` | table |  | Upstream LDAP directories, one table per name. |
 | `upstream.<name>.servers` | []string | `[]` | Server URLs in priority order: ldap://host:389 or ldaps://host:636. |
 | `upstream.<name>.kind` | string | `"ad"` | ad (Active Directory specifics enabled) or generic. |

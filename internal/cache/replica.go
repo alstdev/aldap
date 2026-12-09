@@ -2,13 +2,16 @@ package cache
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"log/slog"
-	"math/rand/v2"
+	mrand "math/rand/v2"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"aldap/internal/dirstate"
 	"aldap/internal/events"
 	"aldap/internal/upstream"
 )
@@ -29,7 +32,20 @@ type ReplicaOptions struct {
 	// Now and Rand ([0,1)) are the clock and the jitter source (tests).
 	Now  func() time.Time
 	Rand func() float64
+	// Guard compares a new copy with the current one (SPEC §17.3); hold
+	// keeps the new copy for review instead of applying it. Nil: every
+	// complete sync is applied (proxy mode).
+	Guard func(cur, next any) (diff dirstate.Diff, hold bool)
+	// OnApply is called with every copy that becomes the current one by a
+	// sync or an approval (the copy on disk, SPEC §17.1); not for Restore.
+	OnApply func(s *Snapshot)
 }
+
+// Sources of the current copy.
+const (
+	SourceUpstream = "upstream"
+	SourceDisk     = "disk"
+)
 
 // Snapshot is one synced copy of a profile. Data belongs to the caller
 // (the directory); Entries counts its users.
@@ -37,7 +53,23 @@ type Snapshot struct {
 	Data    any
 	Entries int
 	At      time.Time
+	// Source is SourceUpstream, or SourceDisk for a copy read at start.
+	Source string
 }
+
+// Held is a synced copy the guard keeps for review (SPEC §17.3).
+type Held struct {
+	// ID names this snapshot: a decision for another one is refused.
+	ID   string
+	Snap Snapshot
+	Diff dirstate.Diff
+}
+
+// Errors of Decide.
+var (
+	ErrNoHeld      = errors.New("no snapshot is held for review")
+	ErrHeldChanged = errors.New("a newer snapshot is held: review it again")
+)
 
 // SyncFunc fetches a complete copy of the profile from the upstream.
 type SyncFunc func(ctx context.Context) (data any, entries int, err error)
@@ -55,6 +87,11 @@ type Replica struct {
 	mu          sync.Mutex
 	lastAttempt time.Time
 	lastFailed  bool
+	restored    bool // the copy came from disk: sync at once
+
+	// stateMu orders the changes of snap and held (sync, decisions).
+	stateMu sync.Mutex
+	held    atomic.Pointer[Held]
 }
 
 // NewReplica builds an empty replica.
@@ -63,7 +100,7 @@ func NewReplica(o ReplicaOptions) *Replica {
 		o.Now = time.Now
 	}
 	if o.Rand == nil {
-		o.Rand = rand.Float64
+		o.Rand = mrand.Float64
 	}
 	if o.Events == nil {
 		o.Events = events.Discard
@@ -93,6 +130,73 @@ func (r *Replica) Stats() (age time.Duration, entries int, ok bool) {
 		return 0, 0, false
 	}
 	return r.o.Now().Sub(s.At), s.Entries, true
+}
+
+// Snapshot returns the current copy (nil before the first sync).
+func (r *Replica) Snapshot() *Snapshot { return r.snap.Load() }
+
+// Restore makes a copy read from disk the current one when the replica has
+// none yet (SPEC §17.1); a replica that has not tried a sync yet starts
+// one at once, and the guard compares the new copy with this one. It reports whether the copy was taken.
+func (r *Replica) Restore(s Snapshot) bool {
+	r.stateMu.Lock()
+	defer r.stateMu.Unlock()
+	s.Source = SourceDisk
+	if !r.snap.CompareAndSwap(nil, &s) {
+		return false
+	}
+	r.mu.Lock()
+	r.restored = true
+	r.mu.Unlock()
+	r.o.Logger.Info("replica loaded from disk", "profile", r.o.Profile, "entries", s.Entries, "age_s", int(r.o.Now().Sub(s.At)/time.Second))
+	return true
+}
+
+// HeldSnapshot returns the snapshot held for review, if any.
+func (r *Replica) HeldSnapshot() (*Held, bool) {
+	h := r.held.Load()
+	return h, h != nil
+}
+
+// Decide approves or rejects the held snapshot named id (SPEC §17.3): an
+// approved one becomes the current copy, a rejected one is dropped; the
+// current copy stays and the next sync is compared with it. by names the
+// administrator (event data.by).
+func (r *Replica) Decide(id string, approve bool, by string) (*Held, error) {
+	r.stateMu.Lock()
+	h := r.held.Load()
+	switch {
+	case h == nil:
+		r.stateMu.Unlock()
+		return nil, ErrNoHeld
+	case id != "" && id != h.ID:
+		r.stateMu.Unlock()
+		return nil, ErrHeldChanged
+	}
+	r.held.Store(nil)
+	kind, level := events.SyncRejected, events.LevelMedium
+	if approve {
+		s := h.Snap
+		r.snap.Store(&s)
+		kind = events.SyncApproved
+	}
+	r.stateMu.Unlock()
+	if approve && r.o.OnApply != nil {
+		s := h.Snap
+		r.o.OnApply(&s)
+	}
+	r.o.Events.Emit(r.guardEvent(kind, level, h.Diff, by))
+	r.o.Logger.Info("held replica snapshot decided", "profile", r.o.Profile, "decision", kind, "by", by, "lost", h.Diff.Lost)
+	return h, nil
+}
+
+// guardEvent builds sync_held / sync_approved / sync_rejected.
+func (r *Replica) guardEvent(kind, level string, d dirstate.Diff, by string) events.Event {
+	data := map[string]any{"profile": r.o.Profile, "before": d.Before, "lost": d.Lost, "percent": d.Percent}
+	if by != "" {
+		data["by"] = by
+	}
+	return events.Event{Event: kind, Level: level, Profile: r.o.Profile, Upstream: r.o.Upstream, Data: data}
 }
 
 // Trigger asks the running loop for a sync now (aldapctl sync,
@@ -131,12 +235,49 @@ func (r *Replica) Sync(ctx context.Context, fn SyncFunc) error {
 		r.o.Logger.Warn("replica sync failed, keeping the last copy", "profile", r.o.Profile, "age_s", ageS, "entries", kept, "err", err)
 		return err
 	}
-	r.snap.Store(&Snapshot{Data: data, Entries: n, At: r.o.Now()})
+	next := &Snapshot{Data: data, Entries: n, At: r.o.Now(), Source: SourceUpstream}
+	r.stateMu.Lock()
+	cur := r.snap.Load()
+	if cur != nil && r.o.Guard != nil {
+		if d, hold := r.o.Guard(cur.Data, data); hold {
+			r.hold(next, d)
+			r.stateMu.Unlock()
+			return nil
+		}
+	}
+	r.snap.Store(next)
+	superseded := r.held.Swap(nil)
+	r.stateMu.Unlock()
+	if superseded != nil {
+		r.o.Logger.Info("held replica snapshot superseded by a sync within the guard", "profile", r.o.Profile, "entries", n)
+	}
+	if r.o.OnApply != nil {
+		r.o.OnApply(next)
+	}
 	ev.Event, ev.Level = events.ReplicaSynced, events.LevelLow
 	ev.Data = map[string]any{"age_s": ageS, "entries": n}
 	r.o.Events.Emit(ev)
 	r.o.Logger.Info("replica synced", "profile", r.o.Profile, "entries", n)
 	return nil
+}
+
+// hold keeps a new copy for review (stateMu held). sync_held is emitted
+// when a hold starts and when a newer snapshot changes what is lost.
+func (r *Replica) hold(next *Snapshot, d dirstate.Diff) {
+	h := &Held{ID: newHeldID(), Snap: *next, Diff: d}
+	prev := r.held.Swap(h)
+	if prev == nil || prev.Diff.Lost != d.Lost || prev.Diff.Before != d.Before {
+		r.o.Events.Emit(r.guardEvent(events.SyncHeld, events.LevelHigh, d, ""))
+	}
+	r.o.Logger.Warn("replica sync held for review: the current copy stays", "profile", r.o.Profile,
+		"before", d.Before, "lost", d.Lost, "percent", d.Percent)
+}
+
+// newHeldID returns a random identifier of a held snapshot.
+func newHeldID() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b) // crypto/rand.Read never fails (Go 1.24+)
+	return hex.EncodeToString(b)
 }
 
 func syncReason(err error) string {
@@ -154,8 +295,11 @@ func syncReason(err error) string {
 // retryAfterFailure after a failure.
 func (r *Replica) delay() time.Duration {
 	r.mu.Lock()
-	last, failed := r.lastAttempt, r.lastFailed
+	last, failed, restored := r.lastAttempt, r.lastFailed, r.restored
 	r.mu.Unlock()
+	if restored && last.IsZero() {
+		return 0 // a copy from disk is renewed at once
+	}
 	s := r.snap.Load()
 	if last.IsZero() && s != nil {
 		last = s.At // a copy kept across a reload

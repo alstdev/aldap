@@ -47,6 +47,9 @@ const (
 	StoreUnlocked     = "store_unlocked"
 	LocalBlockSet     = "local_block_set"
 	LocalBlockRemoved = "local_block_removed"
+	SyncHeld          = "sync_held"
+	SyncApproved      = "sync_approved"
+	SyncRejected      = "sync_rejected"
 )
 
 // Levels.

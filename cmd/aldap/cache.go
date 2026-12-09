@@ -21,6 +21,8 @@ type profileCache struct {
 	mode    string
 	ttl     *cache.TTL
 	replica *cache.Replica
+	// disk keeps the replica in replica.db (vault mode; nil otherwise).
+	disk *replicaDisk
 }
 
 // cacheSet holds the caches of the running daemon generation.
@@ -47,7 +49,7 @@ func cacheFingerprint(p *config.Profile, u *config.Upstream) string {
 // fingerprint matches, a new empty one otherwise (nil for cache.mode =
 // none and for profiles without an upstream). Nothing is stored until
 // commit, so a failed reload leaves the running caches in place.
-func (s *cacheSet) get(name string, p *config.Profile, u *config.Upstream, ev events.Sink, log *slog.Logger) *profileCache {
+func (s *cacheSet) get(name string, p *config.Profile, u *config.Upstream, v *vaultState, ev events.Sink, log *slog.Logger) *profileCache {
 	if p.Mode != "proxy" || (p.Cache.Mode != "ttl" && p.Cache.Mode != "replica") {
 		return nil
 	}
@@ -64,8 +66,13 @@ func (s *cacheSet) get(name string, p *config.Profile, u *config.Upstream, ev ev
 	case "ttl":
 		pc.ttl = cache.NewTTL(cache.TTLOptions{TTL: c.TTL.D(), MaxEntries: c.MaxEntries, StaleWhileDown: c.StaleWhileDown, StaleMax: c.StaleMax.D()})
 	case "replica":
-		pc.replica = cache.NewReplica(cache.ReplicaOptions{Profile: name, Upstream: p.Upstream, Interval: c.SyncInterval.D(),
-			Jitter: float64(c.SyncJitter), Events: ev, Logger: log})
+		ro := cache.ReplicaOptions{Profile: name, Upstream: p.Upstream, Interval: c.SyncInterval.D(),
+			Jitter: float64(c.SyncJitter), Events: ev, Logger: log}
+		pc.disk = v.replicaOptions(name, fp, &ro)
+		pc.replica = cache.NewReplica(ro)
+		if pc.disk != nil {
+			pc.disk.rep = pc.replica
+		}
 	}
 	if cur != nil {
 		log.Info("profile changed, cache invalidated", "profile", name, "cache", c.Mode)

@@ -264,6 +264,13 @@ mode = "none"
 
 func startSamba(t *testing.T, sb *sambaBench) *sambaRun {
 	t.Helper()
+	return startSambaWith(t, sb, nil)
+}
+
+// startSambaWith starts the daemon with the bench configuration changed by
+// edit (nil: unchanged).
+func startSambaWith(t *testing.T, sb *sambaBench, edit func(string) string) *sambaRun {
+	t.Helper()
 	t.Setenv("ALDAP_TEST_SAMBA_SVC_PW", sb.svcPW)
 	t.Setenv("ALDAP_TEST_CLIENT_PW", clientPassword)
 	t.Setenv("ALDAP_TEST_SAMBA_API", sbAdminTok)
@@ -279,6 +286,9 @@ func startSamba(t *testing.T, sb *sambaBench) *sambaRun {
 	caDir := filepath.Join(t.TempDir(), "ca")
 	body := fmt.Sprintf(sambaConfig, ipcPath(t), caDir, apiPort, strings.Join(servers, ", "), sb.caFile, sb.bindDN,
 		hs.URL, lp, pp, sbHoney, sbClientDN, sbStaffDN, sp)
+	if edit != nil {
+		body = edit(body)
+	}
 	path := filepath.Join(t.TempDir(), "aldap.toml")
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
@@ -1050,4 +1060,85 @@ func TestSamba_Sources(t *testing.T) {
 	if got := r.find(events.BindOK, func(e events.Record) bool { return strings.Contains(strings.ToLower(e.Account), "outside.user") }); len(got) != 0 {
 		t.Errorf("bind_ok for outside.user: %+v", got)
 	}
+}
+
+// TestSamba_AccessState is TESTING.md 64 and 65 against Samba AD: in
+// vault mode the copy keeps the service fields of each account; a
+// disabled account is refused by the copy, and an account whose
+// accountExpires passes between two syncs is refused on ALDAP's clock.
+// Neither refusal reaches the DC (no AD data in the event).
+func TestSamba_AccessState(t *testing.T) {
+	sb := sambaFromEnv(t)
+	const carol = "CN=Carol Clark,OU=Office,DC=test,DC=aldap"
+	admin := sb.dc(t, sb.servers[0])
+	setExpires := func(v string) error {
+		m := ldap.NewModifyRequest(carol, nil)
+		m.Replace("accountExpires", []string{v})
+		return admin.Modify(m)
+	}
+	t.Cleanup(func() {
+		if err := setExpires("0"); err != nil {
+			t.Errorf("restore accountExpires of %s: %v", carol, err)
+		}
+	})
+	// The end of carol.clark: a few seconds after the first sync.
+	end := time.Now().Add(6 * time.Second)
+	if err := setExpires(strconv.FormatInt(end.Unix()*10_000_000+116444736000000000, 10)); err != nil {
+		t.Fatalf("set accountExpires: %v", err)
+	}
+
+	t.Setenv("ALDAP_SERVER_MODE", "vault")
+	k := newStoreKeys(t)
+	r := startSambaWith(t, sb, func(body string) string {
+		body = strings.Replace(body, "[profile.app.cache]\nmode = \"none\"", "[profile.app.cache]\nmode = \"replica\"\nsync_interval = \"1h\"", 1)
+		// The selection keeps disabled accounts, so the copy knows them as
+		// disabled; the default AD filter would drop them.
+		body = strings.Replace(body, `filter = "(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))"
+rdn_attr = "sAMAccountName"
+nested_groups = true
+honeytokens`, `filter = "(&(objectCategory=person)(objectClass=user))"
+rdn_attr = "sAMAccountName"
+nested_groups = true
+honeytokens`, 1)
+		return body + k.fileTOML()
+	})
+	r.wait(t, "first sync", events.ReplicaSynced, func(e events.Record) bool { return e.Profile == "app" })
+
+	c := r.dial(t, r.ldaps, "")
+	if err := c.Bind("heidi.hill@test.aldap", sb.userPW); !ldap.IsErrorWithCode(err, ldap.LDAPResultInvalidCredentials) {
+		t.Fatalf("disabled: %v", err)
+	}
+	dis := r.wait(t, "heidi.hill refused by the copy", events.BindFail, func(e events.Record) bool { return e.Account == "heidi.hill@test.aldap" })
+	if dis.Reason != "disabled" || dis.Data["ad_data"] != nil {
+		t.Errorf("disabled: %+v", dis)
+	}
+	if time.Now().After(end.Add(-time.Second)) {
+		t.Skip("the bench was too slow to bind before the end of the account")
+	}
+	if err := c.Bind("carol.clark@test.aldap", sb.userPW); err != nil {
+		t.Fatalf("before the end: %v", err)
+	}
+	time.Sleep(time.Until(end) + 500*time.Millisecond)
+	if err := c.Bind("carol.clark@test.aldap", sb.userPW); !ldap.IsErrorWithCode(err, ldap.LDAPResultInvalidCredentials) {
+		t.Fatalf("after the end: %v", err)
+	}
+	exp := r.wait(t, "carol.clark refused by the copy", events.BindFail, func(e events.Record) bool { return e.Account == "carol.clark@test.aldap" })
+	if exp.Reason != "expired" || exp.Data["ad_data"] != nil {
+		t.Errorf("expired: %+v", exp)
+	}
+	// The service fields stay with the copy: a client sees none of them.
+	cl := r.client(t)
+	res, err := cl.Search(ldap.NewSearchRequest(sbUsers, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 0, 0, false,
+		"(objectClass=*)", []string{"*", "userAccountControl", "accountExpires", "lockoutTime"}, nil))
+	if err != nil || len(res.Entries) == 0 {
+		t.Fatalf("search: %v", err)
+	}
+	for _, e := range res.Entries {
+		for _, a := range []string{"userAccountControl", "accountExpires", "lockoutTime"} {
+			if e.GetAttributeValue(a) != "" {
+				t.Errorf("%s returned %s", e.DN, a)
+			}
+		}
+	}
+	schematest.Check(t, r.events()...)
 }

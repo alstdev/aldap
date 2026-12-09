@@ -25,36 +25,36 @@ func TestCacheSet_Fingerprint(t *testing.T) {
 	u := config.DefaultUpstream()
 	u.Servers = []string{"ldaps://dc1"}
 	var s cacheSet
-	if pc := s.get("p", prof("none"), u, events.Discard, log); pc != nil {
+	if pc := s.get("p", prof("none"), u, nil, events.Discard, log); pc != nil {
 		t.Error("cache for mode none")
 	}
 	mock := prof("ttl")
 	mock.Mode = "mock"
-	if pc := s.get("p", mock, u, events.Discard, log); pc != nil {
+	if pc := s.get("p", mock, u, nil, events.Discard, log); pc != nil {
 		t.Error("cache for mode mock")
 	}
-	ttl := s.get("p", prof("ttl"), u, events.Discard, log)
-	rep := s.get("r", prof("replica"), u, events.Discard, log)
+	ttl := s.get("p", prof("ttl"), u, nil, events.Discard, log)
+	rep := s.get("r", prof("replica"), u, nil, events.Discard, log)
 	if ttl == nil || ttl.ttl == nil || rep == nil || rep.replica == nil || ttl.fp == "" {
 		t.Fatalf("caches = %+v %+v", ttl, rep)
 	}
 	// Nothing is reused before commit (a reload that fails to start).
-	if again := s.get("p", prof("ttl"), u, events.Discard, log); again == ttl {
+	if again := s.get("p", prof("ttl"), u, nil, events.Discard, log); again == ttl {
 		t.Error("uncommitted cache reused")
 	}
 	s.commit([]*servedProfile{{name: "p", cache: ttl}, {name: "r", cache: rep}, {name: "n"}})
-	if again := s.get("p", prof("ttl"), u, events.Discard, log); again != ttl {
+	if again := s.get("p", prof("ttl"), u, nil, events.Discard, log); again != ttl {
 		t.Error("unchanged profile got a new cache")
 	}
 	changed := prof("ttl")
 	changed.Cache.TTL = config.Duration(2 * time.Minute)
-	if again := s.get("p", changed, u, events.Discard, log); again == ttl || again.ttl == nil {
+	if again := s.get("p", changed, u, nil, events.Discard, log); again == ttl || again.ttl == nil {
 		t.Error("changed profile kept its cache")
 	}
 	u2 := *u
 	u2.Servers = []string{"ldaps://dc2"}
 	pu2 := &u2
-	if again := s.get("r", prof("replica"), pu2, events.Discard, log); again == rep {
+	if again := s.get("r", prof("replica"), pu2, nil, events.Discard, log); again == rep {
 		t.Error("changed upstream kept the replica")
 	}
 	if cacheFingerprint(prof("ttl"), u) == cacheFingerprint(prof("ttl"), pu2) {

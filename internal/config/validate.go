@@ -112,6 +112,8 @@ func (v Validator) Validate(c *Config) *Report {
 	v.validateEvents("events", &c.Events, rep)
 	v.validateNotify("notify", &c.Notify, rep)
 	v.validateAPI("api", &c.API, rep)
+	c.Directory.validate("directory", rep)
+	v.validateWebAdmin("web.admin", c, true, rep)
 	validatePathCollisions(c, rep)
 	return rep
 }
@@ -1859,4 +1861,73 @@ func ParseFingerprint(s string) ([32]byte, error) {
 		return out, errors.New("must be 64 hex digits (SHA-256), colons allowed")
 	}
 	return out, nil
+}
+
+// Validate checks the section on its own.
+func (d *Directory) Validate() error { return sectionError(d.validate, "directory") }
+
+// validate checks [directory] (SPEC §17.3).
+func (d *Directory) validate(path string, rep *Report) {
+	if d.GuardPercent < 0 || d.GuardPercent > 100 {
+		rep.errorf(path+".guard_percent", "must be between 0 and 100")
+	}
+	if d.GuardMinUsers < 0 {
+		rep.errorf(path+".guard_min_users", "must not be negative")
+	}
+}
+
+// Validate checks the section on its own (the store and the upstreams are
+// checked with the whole configuration).
+func (w *Web) Validate() error {
+	return sectionError(func(p string, r *Report) {
+		Validator{}.withDefaults().validateWebAdmin(p+".admin", &Config{Web: *w}, false, r)
+	}, "web")
+}
+
+// Validate checks the section on its own.
+func (a *WebAdmin) Validate() error {
+	return sectionError(func(p string, r *Report) {
+		Validator{}.withDefaults().validateWebAdmin(p, &Config{Web: Web{Admin: *a}}, false, r)
+	}, "web.admin")
+}
+
+// validateWebAdmin checks the administrator groups of [web.admin] (SPEC
+// §17.1, §19.2): DNs, a store to keep the selection in and one upstream
+// to read the groups from. whole is false for a check of the section
+// alone, without the store and the upstreams.
+func (v Validator) validateWebAdmin(path string, c *Config, whole bool, rep *Report) {
+	a := &c.Web.Admin
+	groups := a.Groups()
+	for _, g := range groups {
+		if err := v.ParseDN(g.DN); err != nil {
+			rep.errorf(path+"."+g.Role+"_group", "invalid DN: %v", err)
+		}
+	}
+	seen := map[string]string{}
+	for _, g := range groups {
+		k := strings.ToLower(strings.TrimSpace(g.DN))
+		if prev, dup := seen[k]; dup {
+			rep.errorf(path+"."+g.Role+"_group", "the same group as %s_group: one group gives one role", prev)
+		}
+		seen[k] = g.Role
+	}
+	if len(groups) == 0 {
+		if a.Upstream != "" {
+			rep.errorf(path+".upstream", "set only together with admin_group, operator_group or viewer_group")
+		}
+		return
+	}
+	if !whole {
+		return
+	}
+	if !c.Store.Enabled() {
+		rep.errorf(path+"."+groups[0].Role+"_group", "the administrator selection is kept in the store: [store] is required")
+	}
+	name := a.UpstreamName(c)
+	switch {
+	case name == "":
+		rep.errorf(path+".upstream", "required when more than one upstream is configured")
+	case c.Upstreams[name] == nil:
+		rep.errorf(path+".upstream", "unknown upstream %q", name)
+	}
 }

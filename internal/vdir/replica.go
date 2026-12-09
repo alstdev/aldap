@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"aldap/internal/dirstate"
 	"aldap/internal/listener"
 	"aldap/internal/upstream"
 )
@@ -22,6 +23,8 @@ var errNoReplica = errors.New("replica not synced")
 type replicaData struct {
 	users []replicaUser // sorted by virtual DN
 	mem   *membership
+	// byKey indexes users by account key (dirstate.AccountKey).
+	byKey map[string]int
 }
 
 type replicaUser struct {
@@ -29,6 +32,25 @@ type replicaUser struct {
 	full *entry // transformed, unmasked
 	// guid and up identify the account for the ALDAP blocks.
 	guid, up string
+	// acct holds the service fields (SPEC §17.1): with Options.Access
+	// only; clients never see them unless the profile returns them.
+	acct dirstate.Account
+}
+
+// index builds byKey.
+func (rd *replicaData) index() {
+	rd.byKey = make(map[string]int, len(rd.users))
+	for i := range rd.users {
+		rd.byKey[rd.users[i].acct.Key()] = i
+	}
+}
+
+// lookup returns the user with this account key.
+func (rd *replicaData) lookup(key string) *replicaUser {
+	if i, ok := rd.byKey[key]; ok {
+		return &rd.users[i]
+	}
+	return nil
 }
 
 // SyncReplica fetches a complete copy of the profile from the upstream
@@ -41,7 +63,7 @@ func (d *Directory) SyncReplica(ctx context.Context) (any, int, error) {
 		return nil, 0, errors.New("replica: profile has no upstream")
 	}
 	sc := &searchCtx{all: true}
-	attrs := d.upstreamAttrs(sc)
+	attrs := d.withServiceAttrs(d.upstreamAttrs(sc))
 	reqs, err := d.scoped("", upstream.ScopeSub, nil)
 	if err != nil {
 		return nil, 0, fmt.Errorf("replica: %w", err)
@@ -81,9 +103,11 @@ func (d *Directory) SyncReplica(ctx context.Context) (any, int, error) {
 	rd := &replicaData{mem: mem, users: make([]replicaUser, 0, len(users))}
 	for _, e := range users {
 		rdn := d.virtualRDN(e)
-		rd.users = append(rd.users, replicaUser{rdn: rdn, full: d.transform(e, memberOf, mem.collides(rdn, e.DN)), guid: e.First(attrObjectGUID), up: e.DN})
+		rd.users = append(rd.users, replicaUser{rdn: rdn, full: d.transform(e, memberOf, mem.collides(rdn, e.DN)), guid: e.First(attrObjectGUID), up: e.DN,
+			acct: d.serviceFields(e)})
 	}
 	sort.Slice(rd.users, func(i, j int) bool { return rd.users[i].full.dn < rd.users[j].full.dn })
+	rd.index()
 	return rd, len(rd.users), nil
 }
 

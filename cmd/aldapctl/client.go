@@ -308,6 +308,34 @@ type statusView struct {
 	LocksActive   int                        `json:"locks_active"`
 	AttacksActive int                        `json:"attacks_active"`
 	EventsSeq     uint64                     `json:"events_seq"`
+	Replicas      []replicaView              `json:"replicas,omitempty"`
+}
+
+// replicaView is the copy of one replica profile in /v1/status.
+type replicaView struct {
+	Profile string `json:"profile"`
+	Synced  bool   `json:"synced"`
+	AgeS    int64  `json:"age_s"`
+	Entries int    `json:"entries"`
+	Source  string `json:"source,omitempty"`
+	Held    bool   `json:"held"`
+}
+
+// heldView is GET /v1/sync/{profile}/held.
+type heldView struct {
+	Profile  string    `json:"profile"`
+	ID       string    `json:"id"`
+	SyncedAt time.Time `json:"synced_at"`
+	Before   int       `json:"before"`
+	After    int       `json:"after"`
+	Lost     int       `json:"lost"`
+	Percent  float64   `json:"percent"`
+	Changes  []struct {
+		Account string `json:"account"`
+		DN      string `json:"dn"`
+		Change  string `json:"change"`
+	} `json:"changes"`
+	Decision string `json:"decision,omitempty"`
 }
 
 type serverView struct {
@@ -540,6 +568,18 @@ func (c *client) Test(ctx context.Context, profile string, req testRequest) (tes
 
 func (c *client) Sync(ctx context.Context, profile string) error {
 	return c.sendJSON(ctx, http.MethodPost, "/v1/profiles/"+url.PathEscape(profile)+"/sync", nil, nil)
+}
+
+// Held returns the snapshot of a profile held by the sync guard.
+func (c *client) Held(ctx context.Context, profile string) (heldView, error) {
+	var v heldView
+	return v, c.sendJSON(ctx, http.MethodGet, "/v1/sync/"+url.PathEscape(profile)+"/held", nil, &v)
+}
+
+// DecideHeld approves or rejects the held snapshot named id.
+func (c *client) DecideHeld(ctx context.Context, profile, decision, id string) (heldView, error) {
+	var v heldView
+	return v, c.sendJSON(ctx, http.MethodPost, "/v1/sync/"+url.PathEscape(profile)+"/held", map[string]string{"decision": decision, "id": id}, &v)
 }
 
 func (c *client) Record(ctx context.Context, profile string, on bool) error {

@@ -20,7 +20,8 @@
         "upstream_down", "upstream_up", "stale_served", "replica_sync_failed", "replica_synced",
         "cert_expiring", "cert_renewed", "config_reload", "insecure_config", "shadow_diff",
         "api_call", "startup", "shutdown",
-        "store_locked", "store_unlocked", "local_block_set", "local_block_removed"
+        "store_locked", "store_unlocked", "local_block_set", "local_block_removed",
+        "sync_held", "sync_approved", "sync_rejected"
       ]
     },
     "level": { "type": "string", "enum": ["low", "medium", "high"] },
@@ -70,6 +71,25 @@
           }
         },
         "required": ["account"]
+      }
+    },
+    {
+      "if": { "properties": { "event": { "enum": ["sync_held", "sync_approved", "sync_rejected"] } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["profile", "before", "lost", "percent"],
+            "properties": {
+              "profile": { "type": "string" },
+              "before": { "type": "integer", "minimum": 0 },
+              "lost": { "type": "integer", "minimum": 0 },
+              "percent": { "type": "number", "minimum": 0, "maximum": 100 },
+              "by": { "type": "string" }
+            }
+          }
+        },
+        "required": ["profile"]
       }
     },
     {

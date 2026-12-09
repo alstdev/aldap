@@ -57,12 +57,12 @@ func TestCacheFingerprint_Sources(t *testing.T) {
 	}
 	var s cacheSet
 	log := slog.New(slog.DiscardHandler)
-	first := s.get("p", prof(users), u, events.Discard, log)
+	first := s.get("p", prof(users), u, nil, events.Discard, log)
 	s.commit([]*servedProfile{{name: "p", cache: first}})
-	if again := s.get("p", prof(users), u, events.Discard, log); again != first {
+	if again := s.get("p", prof(users), u, nil, events.Discard, log); again != first {
 		t.Error("unchanged sources got a new cache")
 	}
-	if again := s.get("p", prof(config.ProfileSource{Base: users.Base}), u, events.Discard, log); again == first {
+	if again := s.get("p", prof(config.ProfileSource{Base: users.Base}), u, nil, events.Discard, log); again == first {
 		t.Error("sources change kept the cache")
 	}
 }

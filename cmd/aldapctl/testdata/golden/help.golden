@@ -23,6 +23,9 @@ Commands:
   config validate <file>         validate a configuration file on the daemon without applying it
   test <profile>                 what a client would see for a search, with diagnostics
   sync <profile>                 force a replica sync *
+  sync review <profile>          accounts a snapshot held by the sync guard removes or disables
+  sync approve <profile>         apply the held snapshot (shows it first) *
+  sync reject <profile>          drop the held snapshot; the current copy stays *
   baseline learn <profile>       restart IDS baseline learning *
   record start <profile>         start recording requests of a profile *
   record stop <profile>          stop recording requests of a profile *

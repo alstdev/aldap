@@ -79,6 +79,16 @@ type Options struct {
 	// Store reports the state of the store for auth = "local" profiles;
 	// nil without [store].
 	Store StoreState
+	// Access applies the access state of the directory copy to binds and
+	// keeps the service fields with the copy (SPEC §17.1, §17.2);
+	// server.mode = vault only, nil otherwise.
+	Access *AccessOptions
+}
+
+// AccessOptions tune the access state (server.mode = vault).
+type AccessOptions struct {
+	// RespectLockout is directory.respect_lockout.
+	RespectLockout bool
 }
 
 // Blocks reports ALDAP blocks (internal/dirstate). guid is the raw

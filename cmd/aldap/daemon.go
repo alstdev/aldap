@@ -339,16 +339,9 @@ func (d *daemon) buildProfile(name string, pcfg *config.Profile) (*servedProfile
 	if err != nil {
 		return nil, err
 	}
-	clientPW := ""
-	if pcfg.ClientBind.DN != "" && !pcfg.ClientBind.PasswordHash.IsSet() {
-		pw, warns, err := d.opts.Secrets.Resolve(pcfg.ClientBind.PasswordSource())
-		if err != nil {
-			return nil, fmt.Errorf("profile.%s.client_bind.password: %w", name, err)
-		}
-		for _, w := range warns {
-			d.log.Warn("secret warning", "key", "profile."+name+".client_bind.password", "msg", w.Msg)
-		}
-		clientPW = pw.Reveal()
+	clientPW, err := d.clientPassword(name, pcfg)
+	if err != nil {
+		return nil, err
 	}
 	popts := profile.Options{ClientPassword: clientPW, Argon2: d.opts.Argon2}
 	rules, err := profile.Compile(name, pcfg, d.cfg.Upstreams[pcfg.Upstream], popts)
@@ -367,7 +360,7 @@ func (d *daemon) buildProfile(name string, pcfg *config.Profile) (*servedProfile
 	}
 	dopts := d.withStore(vdir.Options{Logger: d.log, Events: d.events, Version: version, StartTLS: offersStartTLS,
 		Guard: guard, Observer: d.state.ids, HoneytokenLock: honeyLock, Metrics: d.state.metrics})
-	if sp.cache = d.state.caches.get(name, pcfg, d.cfg.Upstreams[pcfg.Upstream], d.events, d.log); sp.cache != nil {
+	if sp.cache = d.state.caches.get(name, pcfg, d.cfg.Upstreams[pcfg.Upstream], d.state.vault, d.events, d.log); sp.cache != nil {
 		switch {
 		case sp.cache.ttl != nil:
 			dopts.Cache = sp.cache.ttl.Wrap(up)
@@ -385,6 +378,9 @@ func (d *daemon) buildProfile(name string, pcfg *config.Profile) (*servedProfile
 		dopts.Taps = append(dopts.Taps, sp.rec.rec)
 	}
 	sp.dir = vdir.New(rules, up, dopts)
+	if sp.cache != nil && sp.cache.disk != nil {
+		sp.cache.disk.dir.Store(sp.dir)
+	}
 	lcfg, err := d.listenerConfig(name, pcfg, sp.dir)
 	if err != nil {
 		return nil, err
@@ -401,6 +397,22 @@ func (d *daemon) buildProfile(name string, pcfg *config.Profile) (*servedProfile
 	}
 	sp.lcfg = lcfg
 	return sp, nil
+}
+
+// clientPassword resolves the client_bind password of a profile ("" when
+// the profile has no client_bind or keeps only a hash).
+func (d *daemon) clientPassword(name string, pcfg *config.Profile) (string, error) {
+	if pcfg.ClientBind.DN == "" || pcfg.ClientBind.PasswordHash.IsSet() {
+		return "", nil
+	}
+	pw, warns, err := d.opts.Secrets.Resolve(pcfg.ClientBind.PasswordSource())
+	if err != nil {
+		return "", fmt.Errorf("profile.%s.client_bind.password: %w", name, err)
+	}
+	for _, w := range warns {
+		d.log.Warn("secret warning", "key", "profile."+name+".client_bind.password", "msg", w.Msg)
+	}
+	return pw.Reveal(), nil
 }
 
 // listenerConfig is the listener configuration of a profile, without TLS.
@@ -546,6 +558,14 @@ func (d *daemon) takeOver(ctx context.Context, pool *socketPool, old *daemon) er
 	d.state.recorders.commit(d.profiles, d.log)
 	if v := d.state.vault; v != nil {
 		v.commit(d.cfg, d.log)
+		v.setDirectory(d.cfg.Directory)
+		var disks []*replicaDisk
+		for _, sp := range d.profiles {
+			if sp.cache != nil && sp.cache.disk != nil {
+				disks = append(disks, sp.cache.disk)
+			}
+		}
+		v.registerReplicas(disks)
 		if old == nil {
 			v.start()
 		}
@@ -572,6 +592,13 @@ func (d *daemon) takeOver(ctx context.Context, pool *socketPool, old *daemon) er
 		}
 	}
 	d.state.caches.commit(d.profiles)
+	if d.state.vault != nil {
+		d.wg.Add(1)
+		go func() {
+			defer d.wg.Done()
+			d.adminLoop(ctx)
+		}()
+	}
 	d.wg.Add(1)
 	go func() {
 		defer d.wg.Done()

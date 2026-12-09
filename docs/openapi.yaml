@@ -85,6 +85,39 @@ components:
         attacks_active: { type: integer }
         mode: { type: string, enum: [proxy, vault], description: "server.mode" }
         store: { type: string, enum: [none, locked, unlocked], description: "state of the store" }
+        replicas: { type: array, items: { $ref: "#/components/schemas/ReplicaStatus" }, description: "the copies of the profiles with cache.mode = replica" }
+    ReplicaStatus:
+      type: object
+      required: [profile, synced, age_s, entries, held]
+      properties:
+        profile: { type: string }
+        synced: { type: boolean, description: "the profile has a copy" }
+        age_s: { type: integer, description: "seconds since the copy was synced (0 without a copy)" }
+        entries: { type: integer, description: "accounts in the copy" }
+        source: { type: string, enum: [upstream, disk], description: "disk: the copy was read from the store at start and is not renewed yet" }
+        held: { type: boolean, description: "a synced snapshot waits for review (/v1/sync/{profile}/held)" }
+    HeldSnapshot:
+      type: object
+      required: [profile, id, synced_at, before, after, lost, percent, changes]
+      description: A synced snapshot the sync guard keeps instead of the current copy.
+      properties:
+        profile: { type: string }
+        id: { type: string, description: "names this snapshot; a decision with an id applies only to it" }
+        synced_at: { type: string, format: date-time }
+        before: { type: integer, description: "accounts in the current copy" }
+        after: { type: integer, description: "accounts in the held snapshot" }
+        lost: { type: integer, description: "accounts of the current copy the snapshot removes or disables" }
+        percent: { type: number, description: "lost as a percentage of before (one decimal)" }
+        changes:
+          type: array
+          items:
+            type: object
+            required: [account, dn, change]
+            properties:
+              account: { type: string }
+              dn: { type: string }
+              change: { type: string, enum: [removed, disabled] }
+        decision: { type: string, enum: [approve, reject], description: "set in the answer of a decision" }
     StoreStatus:
       type: object
       required: [mode, configured, state, blocks]
@@ -97,6 +130,7 @@ components:
         half2: { type: string, enum: [file, keyholder], description: "where the second key half comes from" }
         schema: { type: integer }
         blocks: { type: integer, description: "number of ALDAP blocks" }
+        admins: { type: integer, description: "accounts of the administrator selection ([web.admin] groups)" }
     Block:
       type: object
       required: [account, key, reason, by, source, created, until]
@@ -337,6 +371,40 @@ paths:
       parameters: [{ name: name, in: path, required: true, schema: { type: string } }]
       description: Asks the replica for a sync now (the outcome is the replica_synced or replica_sync_failed event); 409 for a profile without cache.mode = replica.
       responses: { "202": { description: sync started }, "404": { $ref: "#/components/responses/Err" }, "409": { $ref: "#/components/responses/Err" } }
+  /v1/sync/{profile}/held:
+    get:
+      x-scope: admin
+      parameters: [{ name: profile, in: path, required: true, schema: { type: string } }]
+      description: |
+        The snapshot held by the sync guard ([directory] guard_percent, guard_min_users;
+        server.mode = vault): the accounts it removes or disables. 404 not_held when none,
+        404 not_found for an unknown profile, 409 not_replica without cache.mode = replica.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/HeldSnapshot" } } } }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+    post:
+      x-scope: admin
+      parameters: [{ name: profile, in: path, required: true, schema: { type: string } }]
+      description: |
+        Approves (the snapshot becomes the copy, event sync_approved) or rejects (the copy stays,
+        event sync_rejected) the held snapshot. With id the decision applies only to that
+        snapshot: 409 held_changed when a newer sync replaced it. 404 not_held when none.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [approve, reject] }
+                id: { type: string, maxLength: 64 }
+      responses:
+        "200": { description: the decided snapshot, content: { application/json: { schema: { $ref: "#/components/schemas/HeldSnapshot" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
   /v1/profiles/{name}/record:
     post:
       x-scope: admin
@@ -389,7 +457,7 @@ paths:
     get:
       x-scope: admin
       description: |
-        A consistent copy of the store taken without stopping (tar with vault.db), encrypted
+        A consistent copy of the store taken without stopping (tar with vault.db and replica.db), encrypted
         with the same key: useless without both key halves.
       responses:
         "200": { description: tar archive, content: { application/x-tar: {} } }

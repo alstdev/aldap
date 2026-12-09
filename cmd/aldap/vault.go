@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"reflect"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"aldap/internal/api"
@@ -62,6 +63,14 @@ type vaultState struct {
 	cancel    context.CancelFunc
 	wg        sync.WaitGroup
 	lastSweep time.Time
+
+	// guardCfg is the [directory] guard in force (vault mode).
+	guardCfg atomic.Pointer[dirstate.Guard]
+	// replicas keep the directory copies of the running generation.
+	repMu    sync.Mutex
+	replicas []*replicaDisk
+	// adminKick wakes the administrator selection loop after an unlock.
+	adminKick chan struct{}
 }
 
 // openVault opens the store of cfg and, with a second half in a file,
@@ -72,7 +81,7 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 	if err != nil {
 		return nil, fmt.Errorf("store: %w", err)
 	}
-	v := &vaultState{ev: ev, secrets: secrets, now: time.Now, st: st, log: log, cfg: cfg.Store, mode: cfg.Server.Mode}
+	v := &vaultState{ev: ev, secrets: secrets, now: time.Now, st: st, log: log, cfg: cfg.Store, mode: cfg.Server.Mode, adminKick: make(chan struct{}, 1)}
 	v.ctx, v.cancel = context.WithCancel(context.Background())
 	v.blocks = dirstate.New(st, dirstate.Options{Events: ev, Logger: log})
 	fail := func(err error) (*vaultState, error) {
@@ -293,6 +302,11 @@ func (v *vaultState) unlocked() {
 	}
 	v.ev.Emit(events.Event{Event: events.StoreUnlocked, Level: events.LevelLow, Data: map[string]any{"reason": reasonUnlocked}})
 	log.Info("store unlocked")
+	v.loadReplicas()
+	select {
+	case v.adminKick <- struct{}{}:
+	default:
+	}
 }
 
 // unlockNow is aldapctl store unlock: one more request for the second
@@ -392,6 +406,9 @@ func (v *vaultState) status() api.StoreStatus {
 	if keys, err := v.st.Keys(store.BucketBlocks); err == nil {
 		st.Blocks = len(keys)
 	}
+	if keys, err := v.st.Keys(store.BucketAdmins); err == nil {
+		st.Admins = len(keys)
+	}
 	return st
 }
 
@@ -417,10 +434,14 @@ func wipe(bs ...[]byte) {
 }
 
 // withStore gives a profile the ALDAP blocks and the store state (none
-// without [store]).
+// without [store]) and, in vault mode, the access state of the directory
+// copy (SPEC §17.2).
 func (d *daemon) withStore(o vdir.Options) vdir.Options {
 	if v := d.state.vault; v != nil {
 		o.Blocks, o.Store = v.blocks, v
+		if v.vaultMode() {
+			o.Access = &vdir.AccessOptions{RespectLockout: d.cfg.Directory.RespectLockout}
+		}
 	}
 	return o
 }

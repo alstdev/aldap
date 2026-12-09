@@ -23,6 +23,8 @@ type Config struct {
 	Events    Events    `toml:"events" doc:"Audit event stream and sinks."`
 	Notify    Notify    `toml:"notify" doc:"Human notifications."`
 	API       API       `toml:"api" doc:"Management HTTP API."`
+	Directory Directory `toml:"directory" doc:"Directory copy on disk, access state and the sync guard (server.mode = vault)."`
+	Web       Web       `toml:"web" doc:"Administrator panel and user page."`
 
 	// Upstreams and Profiles are keyed by name ([upstream.<name>], [profile.<name>]).
 	Upstreams map[string]*Upstream `toml:"-" env:"upstream" doc:"Upstream LDAP directories, one table per name."`
@@ -65,6 +67,66 @@ type Store struct {
 
 // Enabled reports whether a store is configured.
 func (s *Store) Enabled() bool { return s.Dir != "" }
+
+// Directory holds [directory]: the access state of directory accounts and
+// the guard of replica syncs (SPEC §17.2, §17.3). It applies in
+// server.mode = vault; proxy mode keeps its behavior.
+type Directory struct {
+	GuardPercent   int  `toml:"guard_percent" doc:"A sync that removes or disables more than this percentage of the accounts of the current copy is held for review (0-100; 100 never holds)."`
+	GuardMinUsers  int  `toml:"guard_min_users" doc:"The guard applies only when the current copy has at least this many accounts."`
+	RespectLockout bool `toml:"respect_lockout" doc:"Refuse accounts that the directory has temporarily locked out (lockoutTime set at the last sync). Off: password guessing against the directory does not block own passwords."`
+}
+
+// Web holds [web]: the administrator panel and the user page (SPEC §20).
+type Web struct {
+	Admin WebAdmin `toml:"admin" doc:"Administrator panel: administrators from the directory."`
+}
+
+// WebAdmin holds [web.admin]. The groups select the administrators from
+// the directory (SPEC §17.1, §19.2); their members, nested ones included,
+// are synced into the store.
+type WebAdmin struct {
+	Upstream      string `toml:"upstream" doc:"Upstream whose groups select the administrators; may be omitted when only one upstream is configured."`
+	AdminGroup    string `toml:"admin_group" doc:"DN of the directory group whose members (nested included) have the admin role; needs [store]."`
+	OperatorGroup string `toml:"operator_group" doc:"DN of the group of the operator role; needs [store]."`
+	ViewerGroup   string `toml:"viewer_group" doc:"DN of the group of the viewer role; needs [store]."`
+}
+
+// Groups returns the configured role groups, highest role first.
+func (a *WebAdmin) Groups() []RoleGroup {
+	var out []RoleGroup
+	for _, g := range []RoleGroup{{RoleAdmin, a.AdminGroup}, {RoleOperator, a.OperatorGroup}, {RoleViewer, a.ViewerGroup}} {
+		if g.DN != "" {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+// Administrator roles, highest first (SPEC §21).
+const (
+	RoleAdmin    = "admin"
+	RoleOperator = "operator"
+	RoleViewer   = "viewer"
+)
+
+// RoleGroup is one role with the DN of its group.
+type RoleGroup struct {
+	Role string
+	DN   string
+}
+
+// UpstreamName returns the upstream of the administrator groups: the one
+// configured, or the only upstream of cfg.
+func (a *WebAdmin) UpstreamName(cfg *Config) string {
+	if a.Upstream != "" || len(cfg.Upstreams) != 1 {
+		return a.Upstream
+	}
+	for name := range cfg.Upstreams {
+		return name
+	}
+	return ""
+}
 
 // StoreKey holds [store.key]: where the two key halves come from.
 type StoreKey struct {

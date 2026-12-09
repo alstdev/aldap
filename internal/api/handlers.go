@@ -95,6 +95,8 @@ type status struct {
 	// Mode is server.mode and Store the state of the store (SPEC §23.2).
 	Mode  string `json:"mode,omitempty"`
 	Store string `json:"store,omitempty"`
+	// Replicas lists the copies of the replica profiles (SPEC §23.2).
+	Replicas []ReplicaStatus `json:"replicas"`
 }
 
 func ms(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
@@ -126,6 +128,9 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request, _ *call) {
 	if s.o.Vault != nil {
 		vs := s.o.Vault.StoreStatus()
 		st.Mode, st.Store = vs.Mode, vs.State
+	}
+	if st.Replicas = s.o.Backend.Replicas(); st.Replicas == nil {
+		st.Replicas = []ReplicaStatus{}
 	}
 	writeJSON(w, http.StatusOK, st)
 }

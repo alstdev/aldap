@@ -162,6 +162,21 @@ func writeStatus(w io.Writer, st statusView) {
 	profiles := slices.Clone(st.Profiles)
 	sort.Strings(profiles)
 	fmt.Fprintf(w, "profiles: %s\n", dash(strings.Join(profiles, ", ")))
+	for _, r := range st.Replicas {
+		switch {
+		case !r.Synced:
+			fmt.Fprintf(w, "copy of %s: not synced yet", r.Profile)
+		default:
+			fmt.Fprintf(w, "copy of %s: %d accounts, age %s", r.Profile, r.Entries, fmtDur(time.Duration(r.AgeS)*time.Second))
+			if r.Source == "disk" {
+				fmt.Fprint(w, " (read from disk at start)")
+			}
+		}
+		if r.Held {
+			fmt.Fprintf(w, "; a snapshot waits for review: aldapctl sync review %s", r.Profile)
+		}
+		fmt.Fprintln(w)
+	}
 	if len(st.Upstreams) == 0 {
 		return
 	}
@@ -645,6 +660,73 @@ func cmdSync(s *session, args []string) error {
 		return err
 	}
 	fmt.Fprintf(s.out(), "sync of %s started (outcome: replica_synced or replica_sync_failed event)\n", args[0])
+	return nil
+}
+
+func cmdSyncReview(s *session, args []string) error {
+	c, err := s.client()
+	if err != nil {
+		return err
+	}
+	h, err := c.Held(s.ctx(), args[0])
+	if err != nil {
+		return err
+	}
+	if s.o.json {
+		return s.printJSON(h)
+	}
+	writeHeld(s.out(), h)
+	return nil
+}
+
+// writeHeld prints what a held snapshot changes.
+func writeHeld(w io.Writer, h heldView) {
+	fmt.Fprintf(w, "profile %s  snapshot %s  synced %s\n", h.Profile, h.ID, h.SyncedAt.UTC().Format(time.RFC3339))
+	fmt.Fprintf(w, "current copy %d accounts, snapshot %d; removed or disabled: %d (%.1f%%)\n", h.Before, h.After, h.Lost, h.Percent)
+	if len(h.Changes) == 0 {
+		return
+	}
+	fmt.Fprintln(w)
+	tw := table(w)
+	fmt.Fprintln(tw, "CHANGE\tACCOUNT\tDN")
+	for _, ch := range h.Changes {
+		fmt.Fprintf(tw, "%s\t%s\t%s\n", ch.Change, ch.Account, ch.DN)
+	}
+	_ = tw.Flush() //nolint:errcheck // stdout
+}
+
+func cmdSyncApprove(s *session, args []string) error { return syncDecide(s, args[0], "approve") }
+
+func cmdSyncReject(s *session, args []string) error { return syncDecide(s, args[0], "reject") }
+
+// syncDecide shows the held snapshot, asks for confirmation and decides
+// on exactly that snapshot: a newer one held meanwhile is refused by the
+// daemon (held_changed) and must be reviewed again.
+func syncDecide(s *session, profile, decision string) error {
+	c, err := s.client()
+	if err != nil {
+		return err
+	}
+	h, err := c.Held(s.ctx(), profile)
+	if err != nil {
+		return err
+	}
+	writeHeld(s.out(), h)
+	action := "apply this snapshot to profile " + profile + " (" + strconv.Itoa(h.Lost) + " accounts lose access)"
+	if decision == "reject" {
+		action = "reject this snapshot of profile " + profile + " (the current copy stays)"
+	}
+	if err := s.confirm(action); err != nil {
+		return err
+	}
+	if _, err := c.DecideHeld(s.ctx(), profile, decision, h.ID); err != nil {
+		return err
+	}
+	if decision == "approve" {
+		fmt.Fprintf(s.out(), "snapshot %s applied to %s\n", h.ID, profile)
+	} else {
+		fmt.Fprintf(s.out(), "snapshot %s rejected; %s keeps its current copy\n", h.ID, profile)
+	}
 	return nil
 }
 

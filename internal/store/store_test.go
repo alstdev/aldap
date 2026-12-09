@@ -495,6 +495,9 @@ func TestBackup_UnderLoad(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := s.Put(BucketReplica, "app", []byte("copy")); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
 	wg.Add(1)
@@ -538,6 +541,9 @@ func TestBackup_UnderLoad(t *testing.T) {
 	if n != 50 {
 		t.Fatalf("backup has %d of 50 records", n)
 	}
+	if v, err := r.Get(BucketReplica, "app"); err != nil || string(v) != "copy" {
+		t.Fatalf("backup replica record = %q, %v", v, err)
+	}
 	if err := s.Backup(ctx, io.Discard); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Backup with canceled context = %v", err)
 	}
@@ -554,7 +560,7 @@ func extract(t *testing.T, r io.Reader, dir string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if h.Name != VaultFile || h.Mode != 0o600 {
+		if (h.Name != VaultFile && h.Name != ReplicaFile) || h.Mode != 0o600 {
 			t.Fatalf("unexpected entry %s %o", h.Name, h.Mode)
 		}
 		data, err := io.ReadAll(tr)

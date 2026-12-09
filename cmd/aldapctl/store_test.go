@@ -400,7 +400,7 @@ func TestStoreBackup(t *testing.T) {
 func TestStoreAndBlockCommands(t *testing.T) {
 	a := newStoreAPI(t)
 	r := a.run(t, "store", "status")
-	if r.code != 0 || r.stdout != "mode vault  store: locked (keyholder_refused)  second half: keyholder  schema 1  blocks 2\n" {
+	if r.code != 0 || r.stdout != "mode vault  store: locked (keyholder_refused)  second half: keyholder  schema 1  blocks 2  administrators 0\n" {
 		t.Fatalf("status: %+v", r)
 	}
 	if r := a.run(t, "store", "unlock"); r.code != 3 || !strings.Contains(r.stderr, "daily limit") {

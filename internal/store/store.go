@@ -1,7 +1,9 @@
 // Package store keeps ALDAP's own data in encrypted files (SPEC §16).
 //
-// The store is a directory with vault.db, a bbolt file owned by one
-// process. Its open header holds the store identifier, the schema version,
+// The store is a directory with vault.db and replica.db, bbolt files
+// owned by one process. replica.db holds the directory copies (SPEC
+// §17.1) and is sealed with the same data key; it is created on the first
+// Open. Its open header holds the store identifier, the schema version,
 // the data key (DEK) wrapped by the key-encryption key (KEK) and a key
 // check value. The KEK is derived from two halves that live only in
 // memory: KEK = HKDF-SHA256(half1 ‖ half2, salt = store id,
@@ -33,21 +35,28 @@ import (
 
 // File names inside the store directory.
 const (
-	VaultFile = "vault.db"
+	VaultFile   = "vault.db"
+	ReplicaFile = "replica.db"
 )
 
 // SchemaVersion is the newest schema this binary reads and writes.
 // Migrations only add; a newer schema is refused.
-const SchemaVersion = 1
+const SchemaVersion = 2
 
 // Buckets of vault.db known to this schema.
 const (
 	// BucketBlocks holds ALDAP blocks (SPEC §17.4), keyed by account key.
 	BucketBlocks = "blocks"
+	// BucketAdmins holds the administrator selection (SPEC §17.1), keyed
+	// by account key (schema 2).
+	BucketAdmins = "admins"
+	// BucketReplica holds the directory copy of each profile, keyed by
+	// profile name. It lives in replica.db.
+	BucketReplica = "replica"
 )
 
 // dataBuckets are created by Init and by the migrations.
-var dataBuckets = []string{BucketBlocks}
+var dataBuckets = []string{BucketBlocks, BucketAdmins}
 
 // Sentinel errors, matched with errors.Is. None of them carries a value
 // of a record or a key.
@@ -72,6 +81,7 @@ const lockTimeout = 200 * time.Millisecond
 type Store struct {
 	dir string
 	db  *bolt.DB
+	rdb *bolt.DB // replica.db
 	hdr header
 
 	mu   sync.RWMutex
@@ -168,11 +178,48 @@ func Open(dir string) (*Store, error) {
 	if err == nil && s.hdr.schema < SchemaVersion {
 		err = s.migrate()
 	}
+	if err == nil {
+		s.rdb, err = openReplica(filepath.Join(dir, ReplicaFile))
+	}
 	if err != nil {
 		_ = db.Close() //nolint:errcheck // the open error is the one to report
 		return nil, err
 	}
 	return s, nil
+}
+
+// openReplica opens replica.db, creating it (0600) on the first open. A
+// damaged file is not replaced: the error names it, and the operator moves
+// it aside (the copies are rebuilt from the directory).
+func openReplica(path string) (*bolt.DB, error) {
+	fi, err := os.Lstat(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		db, err := bolt.Open(path, 0o600, &bolt.Options{Timeout: lockTimeout, OpenFile: openExclusive})
+		if err != nil {
+			return nil, fmt.Errorf("create %s: %w", path, err)
+		}
+		if err := db.Update(func(tx *bolt.Tx) error {
+			_, err := tx.CreateBucketIfNotExists([]byte(BucketReplica))
+			return err
+		}); err != nil {
+			_ = db.Close() //nolint:errcheck // the create error is the one to report
+			return nil, fmt.Errorf("create %s: %w", path, err)
+		}
+		return db, nil
+	case err != nil:
+		return nil, fmt.Errorf("%s: %w", path, err)
+	case !fi.Mode().IsRegular():
+		return nil, fmt.Errorf("%s: not a regular file: %w", path, ErrCorrupted)
+	}
+	if err := checkFileMode(path, fi); err != nil {
+		return nil, err
+	}
+	db, err := openBolt(path)
+	if err != nil {
+		return nil, fmt.Errorf("%w (move %s aside: the directory copies are rebuilt by the next sync)", err, ReplicaFile)
+	}
+	return db, nil
 }
 
 // openBolt opens vault.db without creating it and maps bbolt's errors.
@@ -228,7 +275,11 @@ func (s *Store) Close() error {
 	s.mu.Lock()
 	s.aead = nil
 	s.mu.Unlock()
-	return s.db.Close()
+	err := s.db.Close()
+	if s.rdb != nil {
+		err = errors.Join(err, s.rdb.Close())
+	}
+	return err
 }
 
 // Dir is the store directory.
@@ -301,7 +352,7 @@ func (s *Store) Get(bucket, key string) ([]byte, error) {
 		return nil, err
 	}
 	var out []byte
-	err = s.view(func(tx *bolt.Tx) error {
+	err = s.viewIn(bucket, func(tx *bolt.Tx) error {
 		b := tx.Bucket([]byte(bucket))
 		if b == nil {
 			return ErrNotFound
@@ -330,7 +381,7 @@ func (s *Store) Put(bucket, key string, value []byte) error {
 	if err != nil {
 		return err
 	}
-	return s.update(func(tx *bolt.Tx) error {
+	return s.updateIn(bucket, func(tx *bolt.Tx) error {
 		b, err := tx.CreateBucketIfNotExists([]byte(bucket))
 		if err != nil {
 			return err
@@ -339,12 +390,47 @@ func (s *Store) Put(bucket, key string, value []byte) error {
 	})
 }
 
+// ReplaceBucket replaces every record of bucket with records in one
+// transaction: a reader sees the old set or the new one, never a mix.
+func (s *Store) ReplaceBucket(bucket string, records map[string][]byte) error {
+	aead, err := s.key()
+	if err != nil {
+		return err
+	}
+	sealed := make(map[string][]byte, len(records))
+	for k, v := range records {
+		if k == "" {
+			return errors.New("empty record key")
+		}
+		if sealed[k], err = seal(aead, bucket, k, v); err != nil {
+			return err
+		}
+	}
+	return s.updateIn(bucket, func(tx *bolt.Tx) error {
+		if tx.Bucket([]byte(bucket)) != nil {
+			if err := tx.DeleteBucket([]byte(bucket)); err != nil {
+				return err
+			}
+		}
+		b, err := tx.CreateBucket([]byte(bucket))
+		if err != nil {
+			return err
+		}
+		for k, v := range sealed {
+			if err := b.Put([]byte(k), v); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // Delete removes key from bucket; a missing key is ErrNotFound.
 func (s *Store) Delete(bucket, key string) error {
 	if _, err := s.key(); err != nil {
 		return err
 	}
-	return s.update(func(tx *bolt.Tx) error {
+	return s.updateIn(bucket, func(tx *bolt.Tx) error {
 		b := tx.Bucket([]byte(bucket))
 		if b == nil || b.Get([]byte(key)) == nil {
 			return ErrNotFound
@@ -360,7 +446,7 @@ func (s *Store) ForEach(bucket string, fn func(key string, value []byte) error) 
 	if err != nil {
 		return err
 	}
-	return s.view(func(tx *bolt.Tx) error {
+	return s.viewIn(bucket, func(tx *bolt.Tx) error {
 		b := tx.Bucket([]byte(bucket))
 		if b == nil {
 			return nil
@@ -381,7 +467,7 @@ func (s *Store) ForEach(bucket string, fn func(key string, value []byte) error) 
 // Keys lists the record keys of bucket; it works while the store is locked.
 func (s *Store) Keys(bucket string) ([]string, error) {
 	var out []string
-	err := s.view(func(tx *bolt.Tx) error {
+	err := s.viewIn(bucket, func(tx *bolt.Tx) error {
 		b := tx.Bucket([]byte(bucket))
 		if b == nil {
 			return nil
@@ -416,6 +502,24 @@ func (s *Store) view(fn func(*bolt.Tx) error) (err error) {
 func (s *Store) update(fn func(*bolt.Tx) error) (err error) {
 	defer recoverCorrupted(&err)
 	return s.db.Update(fn)
+}
+
+// fileOf returns the file a bucket lives in.
+func (s *Store) fileOf(bucket string) *bolt.DB {
+	if bucket == BucketReplica {
+		return s.rdb
+	}
+	return s.db
+}
+
+func (s *Store) viewIn(bucket string, fn func(*bolt.Tx) error) (err error) {
+	defer recoverCorrupted(&err)
+	return s.fileOf(bucket).View(fn)
+}
+
+func (s *Store) updateIn(bucket string, fn func(*bolt.Tx) error) (err error) {
+	defer recoverCorrupted(&err)
+	return s.fileOf(bucket).Update(fn)
 }
 
 func recoverCorrupted(err *error) {
