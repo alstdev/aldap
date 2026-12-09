@@ -83,6 +83,9 @@ type Vault struct {
 	Hash   VaultHash   `toml:"hash" doc:"Costs of the argon2id hash of an own password."`
 	Policy VaultPolicy `toml:"policy" doc:"Password policy: the starting values; values changed in the administrator panel are kept in the store and take precedence."`
 	Link   VaultLink   `toml:"link" doc:"Links for setting a password."`
+	// Generator holds the starting values of the password generator of
+	// the user page.
+	Generator VaultGenerator `toml:"generator" doc:"Password generator of the user page: the starting values; values changed in the administrator panel are kept in the store and take precedence."`
 }
 
 // VaultHash holds [vault.hash] (SPEC §18.3).
@@ -114,6 +117,14 @@ type VaultLink struct {
 	MaxAttempts int      `toml:"max_attempts" doc:"Wrong codes after which a link is revoked (1-20)."`
 }
 
+// VaultGenerator holds [vault.generator] (SPEC §18.6). The generator runs
+// in the browser; the core only tells the page what to offer first.
+type VaultGenerator struct {
+	Kind   string `toml:"kind" doc:"Kind offered first: words (words of a list, a separator, two digits) or chars (random characters)."`
+	Words  int    `toml:"words" doc:"Number of words of a words password (3-8)."`
+	Length int    `toml:"length" doc:"Number of characters of a chars password (8-128); the page uses at least the min_length in force."`
+}
+
 // Web holds [web]: the API of the core for the web containers (SPEC
 // §20.2) and the administrators of the panel.
 type Web struct {
@@ -121,6 +132,17 @@ type Web struct {
 	TLS     WebTLS      `toml:"tls" doc:"TLS of the listener; mandatory with listen."`
 	Clients []WebClient `toml:"client" doc:"Web containers allowed to call the API ([[web.client]])."`
 	Admin   WebAdmin    `toml:"admin" doc:"Administrator panel: administrators and their sessions."`
+	Portal  WebPortal   `toml:"portal" doc:"User page (vault mode): sessions and the texts shown to users."`
+}
+
+// WebPortal holds [web.portal] (SPEC §22). The two texts are the starting
+// values: values changed in the administrator panel are kept in the
+// store and take precedence.
+type WebPortal struct {
+	SessionIdle     Duration `toml:"session_idle" doc:"A session of the user page ends after this time without a call (1m-1h)."`
+	SessionMax      Duration `toml:"session_max" doc:"A session of the user page ends this long after the sign-in, whatever the activity (up to 24h)."`
+	OrgName         string   `toml:"org_name" doc:"Name of the organization shown on the user page (at most 128 characters)."`
+	SupportContacts string   `toml:"support_contacts" doc:"Whom a user asks for help, shown on the user page (at most 512 characters; line breaks allowed)."`
 }
 
 // WebTLS holds [web.tls].

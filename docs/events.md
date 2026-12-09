@@ -128,6 +128,7 @@ account is the envelope field `account`.
 | `password_link_revoked` | low; medium for `attempts` | `purpose`, `by`, `expires`, `reason`: `replaced`, `attempts`, `expired`, `revoked` |
 | `totp_enrolled` | low | `by` |
 | `totp_reset` | medium | `by` |
+| `self_enrolled` | medium | `profile`: the profile whose transition period let the account sign in to the user page with the password of the directory and set its own |
 
 `bind_ok` of an `auth = "local"` profile has `data.via`: `local` (own password) or `directory`
 (transition period).
@@ -147,8 +148,12 @@ password, 2FA code, session identifier or token is ever part of an event.
 | `event` | level | `data` |
 |---|---|---|
 | `web_login_ok` | low | `app` (`admin`, `portal`), `kind` (`emergency`, `directory`, `user`) |
-| `web_login_fail` | medium | `app`, `kind`; envelope `reason`: `invalid_credentials`, `totp_invalid`, `blocked`, `unavailable` (this kind of account cannot sign in here, or the directory or the store could not be asked), `step_up_invalid` (a wrong code for a sensitive action), `totp_not_enrolled` (an administrator from the directory without the 2FA of the panel), `no_access` (disabled or expired in the directory, or blocked here), `link_invalid` (a wrong name or code of the link for connecting the 2FA of the panel) |
+| `web_login_fail` | medium | `app`, `kind`; envelope `reason`: `invalid_credentials`, `totp_invalid`, `blocked`, `unavailable` (this kind of account cannot sign in here, or the directory or the store could not be asked), `step_up_invalid` (a wrong code for a sensitive action), `totp_not_enrolled` (an administrator from the directory without the 2FA of the panel), `no_access` (disabled or expired in the directory, or blocked here), `link_invalid` (a wrong name or code of a link: for connecting the 2FA of the panel, or for setting a password on the user page), `no_local_password` (user page: the account has no own password and no transition period runs) |
 | `web_blocked` | medium | `app`, `target` (`ip`, `account`), `key`, `until` (RFC 3339) |
+
+A sign-in to the user page with 2FA emits `web_login_ok` after the code, not after the password.
+Checks inside a session of the page (the current password, a 2FA code) that fail emit
+`web_login_fail` too.
 
 `account` of `web_login_fail` is the name as typed into the form. Failed sign-ins of the web
 applications are counted apart from the LDAP limits: `web_blocked` never comes with a `lock` event

@@ -1,0 +1,512 @@
+package main
+
+// This file: the user page for the web API (SPEC §22): the sign-in with
+// the own password or, in the transition period, with the password of the
+// directory, the first own password, its change and the connection of
+// 2FA. Accounts are read from the copies of the profiles with own
+// passwords, so the page works without the upstream; only the sign-in of
+// an account without an own password asks the directory.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"aldap/internal/api"
+	"aldap/internal/config"
+	"aldap/internal/dirstate"
+	"aldap/internal/events"
+	"aldap/internal/store"
+	"aldap/internal/totp"
+	"aldap/internal/upstream"
+	"aldap/internal/vault"
+	"aldap/internal/vdir"
+	"aldap/internal/webapi"
+)
+
+// authLocal is profile.<name>.auth of a profile with own passwords.
+const authLocal = "local"
+
+// portalUser is an account of the copies of the profiles with own
+// passwords.
+type portalUser struct {
+	acct dirstate.Account
+	// profiles are the auth = "local" profiles that hold it, in the order
+	// of the configuration.
+	profiles []*servedProfile
+}
+
+// portalUsers returns the accounts match accepts from the copies of the
+// auth = "local" profiles, merged by account key. Every copy is read to
+// the end, so the time does not tell where an account stands.
+func (d *daemon) portalUsers(match func(*dirstate.Account) bool) []portalUser {
+	var out []portalUser
+	index := map[string]int{}
+	for _, sp := range d.profiles {
+		if sp.cfg.Auth != authLocal || sp.cache == nil || sp.cache.replica == nil {
+			continue
+		}
+		data, _, ok := sp.cache.replica.Current()
+		if !ok {
+			continue
+		}
+		accounts := vdir.ReplicaAccounts(data)
+		for i := range accounts {
+			a := &accounts[i]
+			if !match(a) {
+				continue
+			}
+			at, seen := index[a.Key()]
+			if !seen {
+				at = len(out)
+				index[a.Key()] = at
+				out = append(out, portalUser{acct: *a})
+			}
+			out[at].profiles = append(out[at].profiles, sp)
+		}
+	}
+	return out
+}
+
+// portalMatcher returns the test "the person typed the name of this
+// account": the account name, DOMAIN\name or the UPN. A DN or an account
+// key is not a name of the sign-in form.
+func portalMatcher(name string) func(*dirstate.Account) bool {
+	name = strings.TrimSpace(name)
+	bare := name
+	if i := strings.LastIndex(bare, `\`); i >= 0 {
+		bare = bare[i+1:]
+	}
+	return func(a *dirstate.Account) bool {
+		switch {
+		case name == "":
+			return false
+		case bare != "" && strings.EqualFold(a.SAM, bare):
+			return true
+		}
+		return a.UPN != "" && strings.EqualFold(a.UPN, name)
+	}
+}
+
+// portalByName finds the one account a typed name denotes; two accounts
+// under one name denote none.
+func (d *daemon) portalByName(name string) *portalUser {
+	found := d.portalUsers(portalMatcher(name))
+	if len(found) != 1 {
+		return nil
+	}
+	return &found[0]
+}
+
+// portalByKey finds an account by its key.
+func (d *daemon) portalByKey(key string) *portalUser {
+	found := d.portalUsers(func(a *dirstate.Account) bool { return a.Key() == key })
+	if len(found) != 1 {
+		return nil
+	}
+	return &found[0]
+}
+
+// portalAllowed reports whether the directory and the blocks here let
+// the account use the page (SPEC §17.2, §22.2).
+func (d *daemon) portalAllowed(v *vaultState, a *dirstate.Account) bool {
+	return a.Refusal(v.now(), d.cfg.Directory.RespectLockout) == "" && !v.blocks.Blocked(a.GUID, a.DN)
+}
+
+// transitionOf returns the first profile of the account whose transition
+// period is running (SPEC §18.2); nil when none is.
+func (u *portalUser) transitionOf(v *vaultState) *servedProfile {
+	now := v.now()
+	for _, sp := range u.profiles {
+		if t := v.pw.Transition(sp.name, sp.cfg.Transition()); !t.IsZero() && now.Before(t) {
+			return sp
+		}
+	}
+	return nil
+}
+
+// portalError maps the errors of internal/vault and the store for the
+// page: the busy hash queue and a locked store are service failures.
+func portalError(err error) error {
+	switch {
+	case errors.Is(err, vault.ErrBusy):
+		return fmt.Errorf("%w: too many password checks in progress", api.ErrUnavailable)
+	case errors.Is(err, store.ErrLocked):
+		return api.ErrStoreLocked
+	}
+	return err
+}
+
+// pageSettings maps [vault.generator] and the texts of [web.portal].
+func pageSettings(cfg *config.Config) vault.Page {
+	g := cfg.Vault.Generator
+	return vault.Page{Generator: vault.Generator{Kind: g.Kind, Words: g.Words, Length: g.Length},
+		OrgName: cfg.Web.Portal.OrgName, SupportContacts: cfg.Web.Portal.SupportContacts}
+}
+
+// PortalInfo implements webapi.Portal.
+func (c *controller) PortalInfo() (webapi.PortalInfo, error) {
+	v, err := c.ownPasswords()
+	if err != nil {
+		return webapi.PortalInfo{}, err
+	}
+	d := c.daemon()
+	pol, err := v.pw.Policy()
+	if err != nil {
+		return webapi.PortalInfo{}, vaultAPIError(err)
+	}
+	page, err := v.pw.Page()
+	if err != nil {
+		return webapi.PortalInfo{}, vaultAPIError(err)
+	}
+	// A password of random characters is never shorter or longer than
+	// the policy allows, whatever the generator is set to.
+	page.Generator.Length = min(max(page.Generator.Length, pol.MinLength), pol.MaxLength)
+	info := webapi.PortalInfo{OrgName: page.OrgName, SupportContacts: page.SupportContacts, Policy: pol, Symbols: vault.Symbols,
+		BreachedCheck: d.cfg.Vault.Policy.BreachedCheck != "off", Generator: page.Generator}
+	now := v.now()
+	for _, sp := range d.profiles {
+		if sp.cfg.Auth != authLocal {
+			continue
+		}
+		if t := v.pw.Transition(sp.name, sp.cfg.Transition()); !t.IsZero() && now.Before(t) {
+			info.Transition = true
+		}
+	}
+	return info, nil
+}
+
+// PortalName implements webapi.Portal.
+func (c *controller) PortalName(name string) string {
+	if u := c.daemon().portalByName(name); u != nil {
+		return u.acct.Name()
+	}
+	return ""
+}
+
+// PortalSignIn implements webapi.Portal. The order is that of SPEC
+// §18.1: the account in the copy, its access state, the own password;
+// an account without one is checked in the directory while a transition
+// period of one of its profiles runs (SPEC §18.2). Every answer after
+// the lookup costs one hash computation.
+func (c *controller) PortalSignIn(ctx context.Context, name, password string) (webapi.UserSignIn, error) {
+	v, err := c.ownPasswords()
+	if err != nil {
+		return webapi.UserSignIn{}, err
+	}
+	d := c.daemon()
+	refuse := func(reason string) (webapi.UserSignIn, error) {
+		if err := v.pw.Dummy(ctx, []byte(password)); err != nil {
+			return webapi.UserSignIn{}, portalError(err)
+		}
+		return webapi.UserSignIn{Reason: reason, Checked: true}, nil
+	}
+	u := d.portalByName(name)
+	switch {
+	case u == nil, password == "":
+		return refuse(webapi.ReasonInvalid)
+	case !d.portalAllowed(v, &u.acct):
+		return refuse(webapi.ReasonNoAccess)
+	}
+	user := webapi.PortalUser{Key: u.acct.Key(), Name: u.acct.Name()}
+	out, err := v.pw.Check(ctx, user.Key, []byte(password))
+	switch {
+	case err != nil:
+		return webapi.UserSignIn{}, portalError(err)
+	case out == vault.Wrong:
+		return webapi.UserSignIn{Reason: webapi.ReasonInvalid, Checked: true}, nil
+	case out == vault.NoPassword:
+		return c.portalDirectorySignIn(ctx, d, v, u, user, password)
+	}
+	enrolled, err := v.pw.TOTPEnrolled(user.Key)
+	if err != nil {
+		return webapi.UserSignIn{}, vaultAPIError(err)
+	}
+	res := webapi.UserSignIn{User: user, Checked: true}
+	if enrolled {
+		res.Step = webapi.StepTOTP
+	}
+	return res, nil
+}
+
+// portalDirectorySignIn checks an account without an own password in the
+// directory while a transition period runs: the session it opens only
+// sets the own password. The password of the directory is used for this
+// one bind and kept nowhere. The bind runs beside one hash computation,
+// so the answer takes as long as that of an account with a password
+// whenever the directory answers faster than a hash is computed.
+func (c *controller) portalDirectorySignIn(ctx context.Context, d *daemon, v *vaultState, u *portalUser, user webapi.PortalUser, password string) (webapi.UserSignIn, error) {
+	sp := u.transitionOf(v)
+	var up *upstream.Upstream
+	if sp != nil {
+		up = d.upstreams[sp.cfg.Upstream]
+	}
+	if up == nil {
+		if err := v.pw.Dummy(ctx, []byte(password)); err != nil {
+			return webapi.UserSignIn{}, portalError(err)
+		}
+		return webapi.UserSignIn{Reason: webapi.ReasonNoPassword, Checked: true}, nil
+	}
+	bound := make(chan error, 1)
+	go func() { bound <- up.UserBind(ctx, u.acct.DN, password) }()
+	dummyErr := v.pw.Dummy(ctx, []byte(password))
+	bindErr := <-bound
+	if dummyErr != nil {
+		return webapi.UserSignIn{}, portalError(dummyErr)
+	}
+	var be *upstream.BindError
+	switch {
+	case bindErr == nil:
+		return webapi.UserSignIn{User: user, Checked: true, Step: webapi.StepSetPassword}, nil
+	case errors.As(bindErr, &be) && be.Reason != upstream.ReasonUpstreamError:
+		return webapi.UserSignIn{Reason: webapi.ReasonInvalid, Checked: true}, nil
+	}
+	return webapi.UserSignIn{Checked: true}, fmt.Errorf("%w: %v", api.ErrUnavailable, bindErr) //nolint:errorlint // one sentinel, the cause as text
+}
+
+// PortalCode implements webapi.Portal.
+func (c *controller) PortalCode(key, code string) (bool, error) {
+	v, err := c.ownPasswords()
+	if err != nil {
+		return false, err
+	}
+	ok, err := v.pw.CheckTOTP(key, code)
+	if errors.Is(err, vault.ErrNotFound) {
+		return false, nil // reset meanwhile: the person signs in again
+	}
+	return ok, vaultAPIError(err)
+}
+
+// PortalAccess implements webapi.Portal.
+func (c *controller) PortalAccess(key string) bool {
+	v, err := c.ownPasswords()
+	if err != nil {
+		return false
+	}
+	d := c.daemon()
+	u := d.portalByKey(key)
+	return u != nil && d.portalAllowed(v, &u.acct)
+}
+
+// portalSelf returns the account of a signed-in user with access.
+func (c *controller) portalSelf(key string) (*vaultState, *portalUser, error) {
+	v, err := c.ownPasswords()
+	if err != nil {
+		return nil, nil, err
+	}
+	d := c.daemon()
+	u := d.portalByKey(key)
+	if u == nil || !d.portalAllowed(v, &u.acct) {
+		return nil, nil, fmt.Errorf("account: %w", api.ErrNotFound)
+	}
+	return v, u, nil
+}
+
+// PortalAccount implements webapi.Portal.
+func (c *controller) PortalAccount(key string) (webapi.PortalAccount, error) {
+	v, u, err := c.portalSelf(key)
+	if err != nil {
+		return webapi.PortalAccount{}, err
+	}
+	out := webapi.PortalAccount{Account: u.acct.Name(), Access: api.AccessOK}
+	if t, ok := u.acct.ExpiresAt(); ok {
+		out.Expires = &t
+	}
+	set, has, err := v.pw.PasswordSetAt(key)
+	if err != nil {
+		return webapi.PortalAccount{}, vaultAPIError(err)
+	}
+	if has {
+		out.PasswordSet = &set
+	}
+	if out.TOTP, err = v.pw.TOTPEnrolled(key); err != nil {
+		return webapi.PortalAccount{}, vaultAPIError(err)
+	}
+	return out, nil
+}
+
+// portalLinkAccount resolves the account of a password link: nil for a
+// name that denotes no account with access, which the vault answers
+// like a wrong code (SPEC §18.5, §22.2).
+func (c *controller) portalLinkAccount(name string) (*vaultState, *vault.Account, error) {
+	v, err := c.ownPasswords()
+	if err != nil {
+		return nil, nil, err
+	}
+	d := c.daemon()
+	u := d.portalByName(name)
+	if u == nil || !d.portalAllowed(v, &u.acct) {
+		return v, nil, nil
+	}
+	a := vaultAccount(u.acct)
+	return v, &a, nil
+}
+
+// portalLinkError maps the errors of a password link to those of the web
+// API; a refused password passes as it is.
+func portalLinkError(err error) error {
+	if errors.Is(err, vault.ErrLink) || errors.Is(err, vault.ErrNotFound) {
+		return webapi.ErrRefused
+	}
+	return portalError(err)
+}
+
+// PortalLinkCheck implements webapi.Portal: the pair is checked and the
+// link stays valid.
+func (c *controller) PortalLinkCheck(_ context.Context, name, link string) error {
+	v, acct, err := c.portalLinkAccount(name)
+	if err != nil {
+		return err
+	}
+	err = v.pw.RedeemLink(acct, link, vault.PurposePassword, func() error { return errProbe })
+	if errors.Is(err, errProbe) {
+		return nil
+	}
+	if err == nil {
+		return webapi.ErrRefused // never: the probe always stops the redemption
+	}
+	return portalLinkError(err)
+}
+
+// PortalLinkPassword implements webapi.Portal.
+func (c *controller) PortalLinkPassword(ctx context.Context, name, link, password string) (string, error) {
+	v, acct, err := c.portalLinkAccount(name)
+	if err != nil {
+		return "", err
+	}
+	if err := v.pw.SetPasswordByLink(ctx, acct, link, []byte(password)); err != nil {
+		return "", portalLinkError(err)
+	}
+	return acct.Key, nil
+}
+
+// PortalSetPassword implements webapi.Portal: the first own password of
+// an account that signed in with the password of the directory. The
+// step is open only while the account has no own password and a
+// transition period of one of its profiles runs.
+func (c *controller) PortalSetPassword(ctx context.Context, key, password string) error {
+	v, u, err := c.portalSelf(key)
+	if err != nil {
+		return webapi.ErrRefused
+	}
+	has, err := v.pw.Has(key)
+	if err != nil {
+		return vaultAPIError(err)
+	}
+	sp := u.transitionOf(v)
+	if has || sp == nil {
+		return webapi.ErrRefused
+	}
+	if err := v.pw.SetPassword(ctx, vaultAccount(u.acct), []byte(password), vault.ViaSelfEnroll); err != nil {
+		return portalError(err)
+	}
+	c.daemon().state.Emit(events.Event{Event: events.SelfEnrolled, Level: events.LevelMedium, Account: u.acct.Name(), Data: map[string]any{"profile": sp.name}})
+	return nil
+}
+
+// PortalChangePassword implements webapi.Portal. The current password is
+// checked first, then the 2FA code, so the answer about the new password
+// comes only to someone who has both. The code is used up last, after the
+// new password passed every rule: a refused new password does not cost a
+// code.
+func (c *controller) PortalChangePassword(ctx context.Context, key, current, code, password string) error {
+	v, u, err := c.portalSelf(key)
+	if err != nil {
+		return err
+	}
+	out, err := v.pw.Check(ctx, key, []byte(current))
+	if err != nil {
+		return portalError(err)
+	}
+	if out != vault.OK || current == "" {
+		return webapi.ErrPassword
+	}
+	enrolled, err := v.pw.TOTPEnrolled(key)
+	if err != nil {
+		return vaultAPIError(err)
+	}
+	var confirm func() error
+	if enrolled {
+		ok, err := v.pw.TOTPValid(key, code)
+		if err != nil && !errors.Is(err, vault.ErrNotFound) {
+			return vaultAPIError(err)
+		}
+		if !ok {
+			return webapi.ErrCode
+		}
+		confirm = func() error {
+			ok, err := v.pw.CheckTOTP(key, code)
+			switch {
+			case err != nil && !errors.Is(err, vault.ErrNotFound):
+				return err
+			case !ok:
+				return webapi.ErrCode
+			}
+			return nil
+		}
+	}
+	return portalError(v.pw.SetPasswordAfter(ctx, vaultAccount(u.acct), []byte(password), vault.ViaChange, confirm))
+}
+
+// PortalTOTPStart implements webapi.Portal: a new secret waits in memory
+// for its confirmation. An account with 2FA gets none: a connected
+// secret is replaced only after an administrator resets it (SPEC §19.4),
+// so a stolen session cannot move the 2FA to another device.
+func (c *controller) PortalTOTPStart(key string) (webapi.Enrolment, error) {
+	v, u, err := c.portalSelf(key)
+	if err != nil {
+		return webapi.Enrolment{}, err
+	}
+	enrolled, err := v.pw.TOTPEnrolled(key)
+	if err != nil {
+		return webapi.Enrolment{}, vaultAPIError(err)
+	}
+	if enrolled {
+		return webapi.Enrolment{}, fmt.Errorf("%w: 2FA is connected; an administrator resets it", api.ErrExists)
+	}
+	secret, err := totp.NewSecret()
+	if err != nil {
+		return webapi.Enrolment{}, err
+	}
+	text := totp.EncodeSecret(secret)
+	c.pending.put(key, secret, v.now())
+	return webapi.Enrolment{Account: u.acct.Name(), Secret: text, URI: totp.KeyURI(totpIssuer, u.acct.Name(), text)}, nil
+}
+
+// PortalTOTPConfirm implements webapi.Portal: the current password and a
+// code of the new secret connect it (SPEC §19.4).
+func (c *controller) PortalTOTPConfirm(ctx context.Context, key, password, code string) error {
+	v, u, err := c.portalSelf(key)
+	if err != nil {
+		return err
+	}
+	out, err := v.pw.Check(ctx, key, []byte(password))
+	if err != nil {
+		return portalError(err)
+	}
+	if out != vault.OK || password == "" {
+		return webapi.ErrPassword
+	}
+	enrolled, err := v.pw.TOTPEnrolled(key)
+	if err != nil {
+		return vaultAPIError(err)
+	}
+	if enrolled {
+		return fmt.Errorf("%w: 2FA is connected; an administrator resets it", api.ErrExists)
+	}
+	secret, ok := c.pending.get(key, v.now())
+	if !ok {
+		return fmt.Errorf("%w: no 2FA secret waits for a confirmation; start again", api.ErrNotFound)
+	}
+	defer wipe(secret)
+	acct := vaultAccount(u.acct)
+	if err := v.pw.EnrollTOTP(acct, secret, code, acct.Name); err != nil {
+		if errors.Is(err, vault.ErrCode) {
+			return webapi.ErrCode
+		}
+		return vaultAPIError(err)
+	}
+	c.pending.drop(key)
+	return nil
+}

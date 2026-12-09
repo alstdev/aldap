@@ -58,6 +58,14 @@ func TestValidate_WebRules(t *testing.T) {
 		{"max_long", "[web.admin]\nsession_max = \"25h\"\n", "web.admin.session_max", "between session_idle and 24h0m0s"},
 		{"step_up_short", "[web.admin]\nstep_up_after = \"30s\"\n", "web.admin.step_up_after", "between 1m0s and 1h0m0s"},
 		{"step_up_long", "[web.admin]\nstep_up_after = \"2h\"\n", "web.admin.step_up_after", "between 1m0s and 1h0m0s"},
+		{"portal_idle_short", "[web.portal]\nsession_idle = \"59s\"\n", "web.portal.session_idle", "between 1m0s and 1h0m0s"},
+		{"portal_idle_long", "[web.portal]\nsession_idle = \"61m\"\nsession_max = \"2h\"\n", "web.portal.session_idle", "between 1m0s and 1h0m0s"},
+		{"portal_max_below_idle", "[web.portal]\nsession_idle = \"30m\"\nsession_max = \"29m\"\n", "web.portal.session_max", "between session_idle and 24h0m0s"},
+		{"portal_max_long", "[web.portal]\nsession_max = \"25h\"\n", "web.portal.session_max", "between session_idle and 24h0m0s"},
+		{"portal_org_long", "[web.portal]\norg_name = \"" + strings.Repeat("x", 129) + "\"\n", "web.portal.org_name", "at most 128 characters"},
+		{"portal_org_newline", "[web.portal]\norg_name = \"Example\\nOrg\"\n", "web.portal.org_name", "control characters"},
+		{"portal_contacts_long", "[web.portal]\nsupport_contacts = \"" + strings.Repeat("x", 513) + "\"\n", "web.portal.support_contacts", "at most 512 characters"},
+		{"portal_contacts_control", "[web.portal]\nsupport_contacts = \"a\\u0007b\"\n", "web.portal.support_contacts", "control characters"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -81,6 +89,21 @@ func TestValidate_WebAccepted(t *testing.T) {
 	}
 	if rep := validate(def); hasIssuePrefix(rep.Errors, "web") || hasIssuePrefix(rep.Warnings, "web") {
 		t.Errorf("an empty [web] reports issues: %v %v", rep.Errors, rep.Warnings)
+	}
+	page := mustLoad(t, "[web.portal]\nsession_idle = \"5m\"\nsession_max = \"30m\"\norg_name = \"Example Org\"\nsupport_contacts = \"Help desk\\nroom 12\"\n[vault.generator]\nkind = \"chars\"\nwords = 8\nlength = 128\n")
+	if rep := validate(page); hasIssuePrefix(rep.Errors, "web") || hasIssuePrefix(rep.Errors, "vault.generator") {
+		t.Errorf("[web.portal] and [vault.generator]: %v", rep.Errors)
+	}
+	if p := page.Web.Portal; p.SessionIdle.D() != 5*time.Minute || p.OrgName != "Example Org" || p.SupportContacts != "Help desk\nroom 12" || page.Vault.Generator.Kind != "chars" {
+		t.Errorf("[web.portal] = %+v, generator = %+v", p, page.Vault.Generator)
+	}
+	for _, s := range []interface{ Validate() error }{&page.Web.Portal, &page.Vault.Generator} {
+		if err := s.Validate(); err != nil {
+			t.Errorf("section check: %v", err)
+		}
+	}
+	if err := (&WebPortal{}).Validate(); err == nil {
+		t.Error("an empty [web.portal] passed the check of the section")
 	}
 	panel := mustLoad(t, webListen+webClient("admin")+webEmergency)
 	rep := validate(panel)

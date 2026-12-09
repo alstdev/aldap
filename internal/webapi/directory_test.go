@@ -330,3 +330,31 @@ func TestEnroll(t *testing.T) {
 		t.Fatalf("without role groups: %d", r.status)
 	}
 }
+
+// TestDirectoryLogin_NameForms: failed sign-ins to the panel are counted
+// per account, not per spelling of its name, and a sign-in of one
+// administrator never clears the failures of another.
+func TestDirectoryLogin_NameForms(t *testing.T) {
+	e, dir := dirEnv(t)
+	dir.add(&fakeAdmin{key: "k-dave", name: "dave", role: config.RoleViewer, password: "S3CR3T-dir-dave", secret: aliceSecret, enrolled: true})
+	limit := e.rl.Account.MaxFailures
+	for i := 0; i < limit-1; i++ {
+		e.dirLogin("alice", "S3CR3T-wrong", "000000")
+	}
+	// A name that reads like alice and denotes dave is a sign-in of dave.
+	if r := e.dirLogin(`alice@x\dave`, "S3CR3T-dir-dave", e.codeOf(aliceSecret)); r.status != http.StatusOK {
+		t.Fatalf("sign-in under a prefixed name: %d %s", r.status, r.body)
+	}
+	e.dirLogin(`one=\alice`, "S3CR3T-wrong", "000000")
+	checks := dir.passwordChecks
+	e.clk.add(totp.Period)
+	for _, name := range []string{"alice", `two=\alice`, "ALICE@example.org"} {
+		if r := e.dirLogin(name, alicePass, e.codeOf(aliceSecret)); r.status != http.StatusUnauthorized {
+			t.Fatalf("locked administrator as %s: %d %s", name, r.status, r.body)
+		}
+	}
+	if dir.passwordChecks != checks || e.ev.count(events.WebLoginFail, ReasonBlocked) != 3 || e.ev.count(events.WebBlocked, "") != 1 {
+		t.Fatalf("a spelling of a locked name reached the password check: %d checks, %d refusals, %d locks",
+			dir.passwordChecks-checks, e.ev.count(events.WebLoginFail, ReasonBlocked), e.ev.count(events.WebBlocked, ""))
+	}
+}

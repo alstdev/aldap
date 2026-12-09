@@ -499,8 +499,11 @@ func (c *controller) AdminLink(_ context.Context, account, by string) (api.UserL
 
 // Keys of settings_changed.
 const (
-	keyPolicyPrefix = "vault.policy."
-	keyLinkTTL      = "vault.link.ttl"
+	keyPolicyPrefix    = "vault.policy."
+	keyLinkTTL         = "vault.link.ttl"
+	keyGeneratorPrefix = "vault.generator."
+	keyOrgName         = "web.portal.org_name"
+	keySupportContacts = "web.portal.support_contacts"
 )
 
 // Settings implements webapi.Panel.
@@ -541,6 +544,12 @@ func (c *controller) Settings() (webapi.Settings, error) {
 		ps.Warnings = append(ps.Warnings, "breached_check")
 	}
 	out.Policy = ps
+	page := &webapi.PageSettings{Configured: pageSettings(d.cfg)}
+	if page.Stored, err = v.pw.PageOverride(); err != nil {
+		return webapi.Settings{}, vaultAPIError(err)
+	}
+	page.Effective = page.Stored.Apply(page.Configured)
+	out.Page = page
 	return out, nil
 }
 
@@ -571,6 +580,50 @@ func policyDiff(a, b vault.PolicyOverride) []string {
 	return out
 }
 
+// pageDiff names the keys whose stored value differs between a and b.
+func pageDiff(a, b vault.PageOverride) []string {
+	var out []string
+	differ := func(key string, changed bool) {
+		if changed {
+			out = append(out, key)
+		}
+	}
+	text := func(x, y *string) bool { return (x == nil) != (y == nil) || (x != nil && *x != *y) }
+	num := func(x, y *int) bool { return (x == nil) != (y == nil) || (x != nil && *x != *y) }
+	differ(keyGeneratorPrefix+"kind", text(a.Generator.Kind, b.Generator.Kind))
+	differ(keyGeneratorPrefix+"words", num(a.Generator.Words, b.Generator.Words))
+	differ(keyGeneratorPrefix+"length", num(a.Generator.Length, b.Generator.Length))
+	differ(keyOrgName, text(a.OrgName, b.OrgName))
+	differ(keySupportContacts, text(a.SupportContacts, b.SupportContacts))
+	return out
+}
+
+// checkVaultSettings checks the values only vault mode has and names the
+// ones that differ from the stored ones: of the policy and of the page.
+func (c *controller) checkVaultSettings(v *vaultState, want vault.PolicyOverride, wantPage vault.PageOverride) (keys, pageKeys []string, err error) {
+	if v.pw == nil {
+		if !want.Empty() || !wantPage.Empty() {
+			return nil, nil, api.ErrNotVault
+		}
+		return nil, nil, nil
+	}
+	curPage, err := v.pw.PageOverride()
+	if err != nil {
+		return nil, nil, vaultAPIError(err)
+	}
+	if err := wantPage.Validate(); err != nil {
+		return nil, nil, fmt.Errorf("%w: page: %v", api.ErrBadRequest, err) //nolint:errorlint // one sentinel, the cause as text
+	}
+	cur, err := v.pw.PolicyOverride()
+	if err != nil {
+		return nil, nil, vaultAPIError(err)
+	}
+	if err := want.Apply(vaultSettings(c.daemon().cfg.Vault).Policy).Validate(); err != nil {
+		return nil, nil, fmt.Errorf("%w: policy: %v", api.ErrBadRequest, err) //nolint:errorlint // one sentinel, the cause as text
+	}
+	return policyDiff(cur, want), pageDiff(curPage, wantPage), nil
+}
+
 // SetSettings implements webapi.Panel: the request is the full set of
 // stored values. Everything is checked before anything is written.
 func (c *controller) SetSettings(req webapi.SettingsRequest) (webapi.Settings, []string, error) {
@@ -585,20 +638,13 @@ func (c *controller) SetSettings(req webapi.SettingsRequest) (webapi.Settings, [
 	if req.Policy != nil {
 		want = *req.Policy
 	}
-	var keys []string
-	if v.pw == nil {
-		if !want.Empty() {
-			return webapi.Settings{}, nil, api.ErrNotVault
-		}
-	} else {
-		cur, err := v.pw.PolicyOverride()
-		if err != nil {
-			return webapi.Settings{}, nil, vaultAPIError(err)
-		}
-		keys = policyDiff(cur, want)
-		if err := want.Apply(vaultSettings(c.daemon().cfg.Vault).Policy).Validate(); err != nil {
-			return webapi.Settings{}, nil, fmt.Errorf("%w: policy: %v", api.ErrBadRequest, err) //nolint:errorlint // one sentinel, the cause as text
-		}
+	var wantPage vault.PageOverride
+	if req.Page != nil {
+		wantPage = *req.Page
+	}
+	keys, pageKeys, err := c.checkVaultSettings(v, want, wantPage)
+	if err != nil {
+		return webapi.Settings{}, nil, err
 	}
 	curTTL, hasTTL, err := v.twofa.LinkTTLOverride()
 	if err != nil {
@@ -627,6 +673,12 @@ func (c *controller) SetSettings(req webapi.SettingsRequest) (webapi.Settings, [
 			return webapi.Settings{}, nil, vaultAPIError(err)
 		}
 		keys = append(keys, keyLinkTTL)
+	}
+	if len(pageKeys) > 0 {
+		if err := v.pw.SetPageOverride(wantPage); err != nil {
+			return webapi.Settings{}, nil, vaultAPIError(err)
+		}
+		keys = append(keys, pageKeys...)
 	}
 	out, err := c.Settings()
 	return out, keys, err

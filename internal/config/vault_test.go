@@ -26,6 +26,11 @@ func TestValidate_VaultRules(t *testing.T) {
 		path string
 		msg  string
 	}{
+		{"generator_kind", "[vault.generator]\nkind = \"dice\"\n", "vault.generator.kind", "not one of"},
+		{"generator_words_low", "[vault.generator]\nwords = 2\n", "vault.generator.words", "between 3 and 8"},
+		{"generator_words_high", "[vault.generator]\nwords = 9\n", "vault.generator.words", "between 3 and 8"},
+		{"generator_length_low", "[vault.generator]\nlength = 7\n", "vault.generator.length", "between 8 and 128"},
+		{"generator_length_high", "[vault.generator]\nlength = 129\n", "vault.generator.length", "between 8 and 128"},
 		{"memory_low", "[vault.hash]\nmemory = \"18MiB\"\n", "vault.hash.memory", "between 19MiB and 1GiB"},
 		{"memory_high", "[vault.hash]\nmemory = \"2GiB\"\n", "vault.hash.memory", "between 19MiB and 1GiB"},
 		{"memory_not_kib", "[vault.hash]\nmemory = \"19922945B\"\n", "vault.hash.memory", "whole number of KiB"},
@@ -126,9 +131,14 @@ func TestValidate_VaultValid(t *testing.T) {
 		Hash:   VaultHash{Memory: 64 << 20, Time: 3, Threads: 1, MaxParallel: 4},
 		Policy: VaultPolicy{MinLength: 15, MaxLength: 128, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSymbol: true, ASCIIOnly: true, DenyUsername: true, History: 5},
 		Link:   VaultLink{TTL: Duration(30 * time.Minute), MaxAttempts: 5},
+		// SPEC §18.6.
+		Generator: VaultGenerator{Kind: "words", Words: 4, Length: 20},
 	}
 	if c.Vault != want {
-		t.Errorf("defaults = %+v, want %+v (SPEC §18.3-§18.5)", c.Vault, want)
+		t.Errorf("defaults = %+v, want %+v (SPEC §18.3-§18.6)", c.Vault, want)
+	}
+	if got, want := c.Web.Portal, (WebPortal{SessionIdle: Duration(10 * time.Minute), SessionMax: Duration(time.Hour)}); got != want {
+		t.Errorf("[web.portal] defaults = %+v, want %+v (SPEC §22)", got, want)
 	}
 	if p := c.Profiles["app"]; p.SecondFactor != "none" || p.TOTPReuseWindow != 0 || p.TransitionUntil != "" || !p.Transition().IsZero() {
 		t.Errorf("profile defaults: %q %s %q", p.SecondFactor, p.TOTPReuseWindow.D(), p.TransitionUntil)

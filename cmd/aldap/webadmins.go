@@ -141,6 +141,19 @@ func (c *controller) AdminsEnabled() bool {
 	return d.state.vault != nil && len(d.cfg.Web.Admin.Groups()) > 0
 }
 
+// AdminName implements webapi.Directory.
+func (c *controller) AdminName(name string) string {
+	_, v, err := c.adminStore()
+	if err != nil {
+		return ""
+	}
+	adm, ok, err := v.findAdmin(name)
+	if err != nil || !ok {
+		return ""
+	}
+	return adm.Account.Name()
+}
+
 // AdminSignIn implements webapi.Directory. The order is that of SPEC
 // §19.2: the role, the access state, connected 2FA, the password, the
 // code. Without connected 2FA the password is not looked at, so

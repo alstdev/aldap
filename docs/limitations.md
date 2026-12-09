@@ -52,9 +52,9 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 13
 - **A held snapshot is lost on restart:** the next sync is checked again.
 - **A profile named `review`, `approve` or `reject`** cannot use the short form `aldapctl sync
   <profile>`; use the API (`POST /v1/profiles/{name}/sync`) or the TUI.
-- **Own passwords are set through the web interface**, which is not part of this release: a link
-  can be created (`aldapctl user link`), the page that takes its code comes with the user page.
-  Until then the transition period keeps directory passwords working.
+- **Own passwords are set through the user page**, whose calls are part of the core
+  (docs/web-api.md); the web container that shows the page is not part of this release. Until
+  then the transition period keeps directory passwords working.
 - **The transition period shows which accounts have no own password yet:** for them the answer time
   is that of the directory instead of the hash. Keep the period short.
 - **No Unicode normalization with `ascii_only = false`:** a password typed in another normalization
@@ -86,6 +86,20 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 13
   the directory answers.
 - **Web sign-in locks are not listed in the panel and cannot be lifted there:** they end after
   `ratelimit.*.lock_duration`.
+- **The user page is an API of the core so far:** the calls under `/v1/web/portal/` work; the
+  web container that shows the page comes with the web interface.
+- **The answer time of the user page in the transition period depends on the directory:** an
+  account without an own password is checked by a bind to the directory beside one hash
+  computation. When the directory answers slower than a hash is computed, the answer takes
+  longer than that of an unknown name.
+- **A name of the sign-in form of the user page is the account name, `DOMAIN\name` or the UPN:**
+  a DN is not accepted. Two accounts under one name cannot sign in.
+- **A user cannot replace connected 2FA on the page:** an administrator resets it, then the user
+  connects it again.
+- **A lock of the web sign-in of an account also refuses the change of its password and the
+  connection of 2FA in a session that exists,** until the lock ends.
+- **The session of the user page is checked against the directory copy:** an account disabled in
+  the directory keeps its session until the next sync of the copy.
 - **Store backups follow the key in force when they were taken:** after `aldapctl store rekey` an
   older backup needs the previous halves.
 

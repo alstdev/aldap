@@ -402,17 +402,20 @@ func TestSettingsChanged(t *testing.T) {
 	e, dir := dirEnv(t, withPanel(p))
 	l := e.sessionOf(dir.admins["k-alice"])
 	ttl, minLen := int64(43210), 23
-	body := SettingsRequest{LinkTTLS: &ttl, Policy: &vault.PolicyOverride{MinLength: &minLen}}
+	org, contacts := "Example Org 43210", "Help desk, room 23"
+	body := SettingsRequest{LinkTTLS: &ttl, Policy: &vault.PolicyOverride{MinLength: &minLen},
+		Page: &vault.PageOverride{OrgName: &org, SupportContacts: &contacts}}
 	if r := e.as(l, "PUT", "settings", body); r.status != http.StatusOK {
 		t.Fatalf("settings: %d %s", r.status, r.body)
 	}
-	if p.lastSet.LinkTTLS == nil || *p.lastSet.LinkTTLS != ttl || p.lastSet.Policy == nil || *p.lastSet.Policy.MinLength != minLen {
+	if p.lastSet.LinkTTLS == nil || *p.lastSet.LinkTTLS != ttl || p.lastSet.Policy == nil || *p.lastSet.Policy.MinLength != minLen ||
+		p.lastSet.Page == nil || *p.lastSet.Page.OrgName != org || *p.lastSet.Page.SupportContacts != contacts {
 		t.Fatalf("request not passed on: %+v", p.lastSet)
 	}
 	if n := e.ev.count(events.SettingsChanged, "") + e.ev.count(events.AdminAction, ""); n != 0 {
 		t.Fatalf("nothing changed but %d events", n)
 	}
-	p.keys = []string{"vault.policy.min_length", "vault.link.ttl"}
+	p.keys = []string{"vault.policy.min_length", "vault.link.ttl", "web.portal.org_name", "web.portal.support_contacts"}
 	if r := e.as(l, "PUT", "settings", body); r.status != http.StatusOK {
 		t.Fatalf("settings: %d %s", r.status, r.body)
 	}
@@ -433,7 +436,7 @@ func TestSettingsChanged(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(b), "43210") || strings.Contains(string(b), "23") {
+		if strings.Contains(string(b), "43210") || strings.Contains(string(b), "23") || strings.Contains(string(b), "Example Org") || strings.Contains(string(b), "Help desk") {
 			t.Errorf("%s carries a value: %s", ev.Event, b)
 		}
 	}

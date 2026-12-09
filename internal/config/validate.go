@@ -20,6 +20,7 @@ import (
 	"text/template/parse"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"aldap/internal/secret"
 	"aldap/internal/totp"
@@ -1855,6 +1856,29 @@ func (l *VaultLink) validate(path string, rep *Report) {
 	}
 }
 
+// Bounds of [vault.generator] (SPEC §18.6).
+const (
+	GeneratorWords    = "words"
+	GeneratorChars    = "chars"
+	GeneratorMinWords = 3
+	GeneratorMaxWords = 8
+	GeneratorMinChars = 8
+	GeneratorMaxChars = 128
+)
+
+// Validate checks the section on its own.
+func (g *VaultGenerator) Validate() error { return sectionError(g.validate, "vault.generator") }
+
+func (g *VaultGenerator) validate(path string, rep *Report) {
+	oneOf(rep, path+".kind", g.Kind, GeneratorWords, GeneratorChars)
+	if g.Words < GeneratorMinWords || g.Words > GeneratorMaxWords {
+		rep.errorf(path+".words", "must be between %d and %d", GeneratorMinWords, GeneratorMaxWords)
+	}
+	if g.Length < GeneratorMinChars || g.Length > GeneratorMaxChars {
+		rep.errorf(path+".length", "must be between %d and %d", GeneratorMinChars, GeneratorMaxChars)
+	}
+}
+
 // Validate checks the section on its own (see Vault.Validate).
 func (p *VaultPolicy) Validate() error {
 	return sectionError(func(path string, r *Report) {
@@ -1867,6 +1891,7 @@ func (v Validator) validateVault(path string, c *Config, rep *Report) {
 	c.Vault.Hash.validate(path+".hash", rep)
 	v.validateVaultPolicy(path+".policy", &c.Vault.Policy, c.Server.Mode == "vault", rep)
 	c.Vault.Link.validate(path+".link", rep)
+	c.Vault.Generator.validate(path+".generator", rep)
 }
 
 // validateVaultPolicy checks [vault.policy]; in vault mode either a
@@ -2087,6 +2112,49 @@ func (a *WebAdmin) Validate() error {
 	}, "web.admin")
 }
 
+// Validate checks the section on its own.
+func (p *WebPortal) Validate() error { return sectionError(p.validate, "web.portal") }
+
+// Bounds of the texts of the user page.
+const (
+	WebMaxOrgName         = 128
+	WebMaxSupportContacts = 512
+)
+
+// PageText reports why s cannot be shown on the user page ("" = it can):
+// at most limit characters, no control characters; line breaks only when
+// multiline.
+func PageText(s string, limit int, multiline bool) string {
+	if utf8.RuneCountInString(s) > limit {
+		return fmt.Sprintf("must be at most %d characters", limit)
+	}
+	if !utf8.ValidString(s) {
+		return "must be valid UTF-8"
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) && (!multiline || r != '\n') {
+			return "must not contain control characters"
+		}
+	}
+	return ""
+}
+
+func (p *WebPortal) validate(path string, rep *Report) {
+	idle, full := p.SessionIdle.D(), p.SessionMax.D()
+	if idle < WebMinSessionIdle || idle > WebMaxSessionIdle {
+		rep.errorf(path+".session_idle", "must be between %s and %s", WebMinSessionIdle, WebMaxSessionIdle)
+	}
+	if full < idle || full > WebMaxSessionMax {
+		rep.errorf(path+".session_max", "must be between session_idle and %s", WebMaxSessionMax)
+	}
+	if msg := PageText(p.OrgName, WebMaxOrgName, false); msg != "" {
+		rep.errorf(path+".org_name", "%s", msg)
+	}
+	if msg := PageText(p.SupportContacts, WebMaxSupportContacts, true); msg != "" {
+		rep.errorf(path+".support_contacts", "%s", msg)
+	}
+}
+
 // Bounds of the panel sessions (SPEC §20.2, §21): a longer idle time or a
 // later 2FA check would leave an unattended browser signed in.
 const (
@@ -2139,6 +2207,7 @@ func (v Validator) validateWeb(path string, c *Config, whole bool, rep *Report) 
 		}
 	}
 	v.validateWebAdmin(path+".admin", c, whole, rep)
+	w.Portal.validate(path+".portal", rep)
 	if admins > 0 && !w.Admin.EmergencySet() && len(w.Admin.Groups()) == 0 {
 		rep.warnf(path+".admin", "no administrator can sign in: set the emergency administrator (aldapctl admin init) or the administrator groups")
 	}

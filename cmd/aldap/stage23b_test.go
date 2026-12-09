@@ -52,6 +52,12 @@ type panelRun struct {
 // drives the web API and the store, so every 2FA code is of a new step.
 func startPanel(t *testing.T, mode, extra string) *panelRun {
 	t.Helper()
+	return startPanelApp(t, mode, extra, "")
+}
+
+// startPanelApp is startPanel with further keys of [profile.app].
+func startPanelApp(t *testing.T, mode, extra, appExtra string) *panelRun {
+	t.Helper()
 	clk := &webClock{t: time.Now().UTC().Truncate(time.Second)}
 	orig := vaultClock
 	vaultClock = clk.now
@@ -63,7 +69,7 @@ func startPanel(t *testing.T, mode, extra string) *panelRun {
 		vaultMode(t)
 		app = localApp
 	}
-	r := startDaemonApp(t, text+roleGroups+extra+k.fileTOML(), app)
+	r := startDaemonApp(t, text+roleGroups+extra+k.fileTOML(), app+appExtra)
 	p := &panelRun{r: r, secrets: map[string][]byte{}}
 	p.webRun = &webRun{b: &webBench{dc: r.dc, path: r.path, caDir: r.caDir, tokenFile: tokenFile, secret: sec, clk: clk, logs: r.logs}}
 	p.serveWeb(t)

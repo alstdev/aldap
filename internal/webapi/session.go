@@ -33,6 +33,14 @@ const (
 // errSessionsFull refuses a new session when the table is full of live ones.
 var errSessionsFull = errors.New("webapi: too many sessions")
 
+// errStale refuses a session whose sign-in was overtaken: the sessions of
+// the account were ended while it was being checked, or the session it
+// continues has ended.
+var errStale = errors.New("webapi: the sign-in is out of date")
+
+// maxEnded bounds the record of ended accounts (sessions.ended).
+const maxEnded = 100000
+
 // session is one signed-in browser. The identifier and the CSRF token are
 // kept as hashes: a copy of the table does not open a session.
 type session struct {
@@ -44,6 +52,8 @@ type session struct {
 	key  string
 	role string
 	ip   string
+	// step is what a session of the user page waits for ("" = signed in).
+	step string
 
 	created  time.Time
 	seen     time.Time
@@ -59,10 +69,15 @@ type sessions struct {
 
 	mu sync.Mutex
 	m  map[[sha256.Size]byte]*session
+	// seq counts the calls of endAccount; ended holds its value at the
+	// last one of each account, and floor the value below which a mark
+	// is too old to compare.
+	seq, floor uint64
+	ended      map[string]uint64
 }
 
 func newSessions(r io.Reader, timeouts func(app string) (idle, full time.Duration)) *sessions {
-	return &sessions{rand: r, timeouts: timeouts, m: map[[sha256.Size]byte]*session{}}
+	return &sessions{rand: r, timeouts: timeouts, m: map[[sha256.Size]byte]*session{}, ended: map[string]uint64{}}
 }
 
 // token returns n random bytes in the URL-safe text form.
@@ -75,8 +90,58 @@ func (t *sessions) token(n int) (string, error) {
 }
 
 // create stores s and returns its identifier and CSRF token. The oldest
-// sessions of the account beyond maxSessionsPerAccount end.
+// sessions of the account beyond maxSessionsPerAccount end; the sessions
+// of an unfinished sign-in (with a step) are counted apart, so they never
+// push a signed-in session out.
 func (t *sessions) create(s *session, now time.Time) (id, csrf string, err error) {
+	return t.open(s, now, nil)
+}
+
+// mark returns the point in the order of endAccount calls a sign-in
+// starts at (createSince).
+func (t *sessions) mark() uint64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.seq
+}
+
+// createSince is create for a sign-in that started at mark: when the
+// sessions of the account were ended since (its password changed while
+// the old one was being checked) nothing is created and the error is
+// errStale.
+func (t *sessions) createSince(s *session, now time.Time, mark uint64) (id, csrf string, err error) {
+	return t.open(s, now, func() bool { return mark >= t.floor && t.ended[s.key] <= mark })
+}
+
+// replace is create for the next step of a sign-in: the session old ends.
+// When it has ended already nothing is created and the error is errStale.
+func (t *sessions) replace(old [sha256.Size]byte, s *session, now time.Time) (id, csrf string, err error) {
+	return t.open(s, now, func() bool {
+		_, ok := t.m[old]
+		delete(t.m, old)
+		return ok
+	})
+}
+
+// endAccount ends every session of a directory account, in every
+// application, and records it for createSince.
+func (t *sessions) endAccount(key string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.seq++
+	if len(t.ended) >= maxEnded {
+		t.ended, t.floor = map[string]uint64{}, t.seq
+	}
+	t.ended[key] = t.seq
+	for k, s := range t.m {
+		if s.kind != KindEmergency && s.key == key {
+			delete(t.m, k)
+		}
+	}
+}
+
+// open stores s unless current, called with the lock held, refuses.
+func (t *sessions) open(s *session, now time.Time, current func() bool) (id, csrf string, err error) {
 	if id, err = t.token(sessionIDBytes); err != nil {
 		return "", "", err
 	}
@@ -87,35 +152,39 @@ func (t *sessions) create(s *session, now time.Time) (id, csrf string, err error
 	s.csrf = sha256.Sum256([]byte(csrf))
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if current != nil && !current() {
+		return "", "", errStale
+	}
 	if len(t.m) >= maxSessions {
 		t.sweepLocked(now)
 		if len(t.m) >= maxSessions {
 			return "", "", errSessionsFull
 		}
 	}
-	for t.countLocked(s.app, s.key) >= maxSessionsPerAccount {
-		t.dropOldestLocked(s.app, s.key)
+	staged := s.step != ""
+	for t.countLocked(s.app, s.key, staged) >= maxSessionsPerAccount {
+		t.dropOldestLocked(s.app, s.key, staged)
 	}
 	t.m[sha256.Sum256([]byte(id))] = s
 	return id, csrf, nil
 }
 
-func (t *sessions) countLocked(app, key string) int {
+func (t *sessions) countLocked(app, key string, staged bool) int {
 	n := 0
 	for _, s := range t.m {
-		if s.app == app && s.key == key {
+		if s.app == app && s.key == key && (s.step != "") == staged {
 			n++
 		}
 	}
 	return n
 }
 
-func (t *sessions) dropOldestLocked(app, key string) {
+func (t *sessions) dropOldestLocked(app, key string, staged bool) {
 	var oldest [sha256.Size]byte
 	var at time.Time
 	found := false
 	for k, s := range t.m {
-		if s.app == app && s.key == key && (!found || s.created.Before(at)) {
+		if s.app == app && s.key == key && (s.step != "") == staged && (!found || s.created.Before(at)) {
 			oldest, at, found = k, s.created, true
 		}
 	}

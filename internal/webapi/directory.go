@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"aldap/internal/events"
+	"aldap/internal/vault"
 )
 
 // Further reasons of web_login_fail for accounts of the directory.
@@ -69,6 +70,9 @@ type Directory interface {
 	// AdminsEnabled reports whether accounts of the directory can sign in:
 	// role groups are configured and there is a store.
 	AdminsEnabled() bool
+	// AdminName returns the account name of the one administrator a typed
+	// name denotes, whatever its spelling; "" when it denotes none.
+	AdminName(name string) string
 	// AdminSignIn checks the name, the password and the 2FA code. The
 	// order is fixed: the role, the access state, connected 2FA, the
 	// password, the code (SPEC §19.2). An error means the check could not
@@ -100,20 +104,26 @@ type EnrollConfirmRequest struct {
 	Code     string `json:"code"`
 }
 
-// directoryName folds an account name of the directory for counting:
-// user, user@realm and DOMAIN\user share one counter.
-func directoryName(name string) string {
-	a := normalizeName(name)
-	if strings.ContainsRune(a, '=') {
-		return a
+// countName returns the name the failed sign-ins of a typed name are
+// counted under: the account name when the typed name denotes one account
+// of the directory (resolve), whatever its spelling, otherwise the typed
+// name itself. So no spelling of a name has a counter of its own, and a
+// sign-in clears only the failures of the account that signed in.
+func countName(resolve func(string) string, typed string) string {
+	if resolve != nil {
+		if name := resolve(strings.TrimSpace(typed)); name != "" {
+			return normalizeName(name)
+		}
 	}
-	if i := strings.IndexByte(a, '@'); i > 0 {
-		a = a[:i]
+	return normalizeName(typed)
+}
+
+// adminName is countName for a name typed in the panel.
+func (s *Server) adminName(typed string) string {
+	if !s.directoryEnabled() {
+		return normalizeName(typed)
 	}
-	if i := strings.LastIndexByte(a, '\\'); i >= 0 {
-		a = a[i+1:]
-	}
-	return a
+	return countName(s.o.Directory.AdminName, typed)
 }
 
 // feed moves the average duration of a check towards d.
@@ -158,27 +168,39 @@ func refuseLink(w http.ResponseWriter) {
 // enroll runs one step of the connection of 2FA behind the sign-in
 // limits; it writes every refusal and reports whether the step passed.
 func (s *Server) enroll(w http.ResponseWriter, c *call, username string, step func() error) bool {
+	return s.linkStep(w, c, KindDirectory, s.directoryEnabled(), username, s.adminName(username), step)
+}
+
+// linkStep runs one step that checks a name and the code of a link,
+// behind the sign-in limits; it writes every refusal and reports whether
+// the step passed. kind is the kind of account in the events; enabled
+// tells whether this kind of account can use a link here at all; name is
+// the name the failures of username are counted under (countName).
+func (s *Server) linkStep(w http.ResponseWriter, c *call, kind string, enabled bool, username, name string, step func() error) bool {
 	now := s.o.Now()
-	name := directoryName(username)
 	event := func(reason string) {
 		s.o.Events.Emit(events.Event{Event: events.WebLoginFail, Level: events.LevelMedium, ClientIP: c.ip, Account: cleanName(username), Reason: reason,
-			Data: map[string]any{"app": c.app, "kind": KindDirectory}})
+			Data: map[string]any{"app": c.app, "kind": kind}})
 	}
 	if s.counters.blocked(c.app, c.ip, name, c.st.lim, now) {
 		event(ReasonBlocked)
 		refuseLink(w)
 		return false
 	}
-	if !s.directoryEnabled() {
+	if !enabled {
 		event(ReasonUnavailable)
 		s.countFailure(c, name, now)
 		refuseLink(w)
 		return false
 	}
 	err := step()
+	var pe *vault.PolicyError
 	switch {
 	case err == nil:
 		return true
+	case errors.As(err, &pe):
+		// The pair was right and the link stays valid: nothing is counted.
+		writePolicy(w, pe)
 	case errors.Is(err, ErrCode):
 		event(ReasonTOTPInvalid)
 		s.countFailure(c, name, now)
@@ -190,7 +212,7 @@ func (s *Server) enroll(w http.ResponseWriter, c *call, username string, step fu
 	default:
 		// The store or the selection could not be read: not the person's
 		// failure, so it is not counted; the answer stays the same.
-		s.log.Warn("connection of 2FA not checked", "err", err)
+		s.log.Warn("link not checked", "err", err)
 		event(ReasonUnavailable)
 		refuseLink(w)
 	}
@@ -221,7 +243,7 @@ func (s *Server) handleEnrollConfirm(w http.ResponseWriter, r *http.Request, c *
 		return s.o.Directory.EnrollConfirm(r.Context(), strings.TrimSpace(req.Username), req.Link, req.Code)
 	})
 	if ok {
-		s.counters.succeed(c.app, directoryName(req.Username))
+		s.counters.succeed(c.app, s.adminName(req.Username))
 		w.WriteHeader(http.StatusNoContent)
 	}
 }

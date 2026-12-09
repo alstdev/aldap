@@ -542,6 +542,7 @@ func (v *vaultState) loadBreached(path string) (*vault.Breached, error) {
 // is ever set, so the list is not read).
 func (v *vaultState) vaultConfig(cfg *config.Config) (vault.Config, error) {
 	vc := vaultSettings(cfg.Vault)
+	vc.Page = pageSettings(cfg)
 	if cfg.Server.Mode == "vault" {
 		list, err := v.loadBreached(cfg.Vault.Policy.BreachedFile)
 		if err != nil {

@@ -1,8 +1,9 @@
 package vault
 
 // This file: the settings kept in the store that override the
-// configuration: the password policy (SPEC §18.4) and the end of the
-// transition period of a profile (SPEC §18.2).
+// configuration: the password policy (SPEC §18.4), the end of the
+// transition period of a profile (SPEC §18.2), the lifetime of links and
+// the settings of the user page (page.go).
 
 import (
 	"encoding/json"
@@ -18,6 +19,7 @@ import (
 const (
 	settingPolicy           = "policy"
 	settingLink             = "link"
+	settingPage             = "page"
 	settingTransitionPrefix = "transition/"
 )
 
@@ -25,6 +27,7 @@ const (
 type settings struct {
 	policy     PolicyOverride
 	link       linkSetting
+	page       PageOverride
 	transition map[string]transitionRecord
 }
 
@@ -59,6 +62,12 @@ func (v *Vault) loaded() (*settings, error) {
 			if err := json.Unmarshal(raw, &s.link); err != nil {
 				return fmt.Errorf("vault: setting %s: %w", k, store.ErrCorrupted)
 			}
+		case k == settingPage:
+			if err := json.Unmarshal(raw, &s.page); err != nil {
+				return fmt.Errorf("vault: setting %s: %w", k, store.ErrCorrupted)
+			}
+			// A stored value outside the bounds is ignored, like a missing one.
+			s.page = s.page.valid()
 		case strings.HasPrefix(k, settingTransitionPrefix):
 			var t transitionRecord
 			if err := json.Unmarshal(raw, &t); err != nil {

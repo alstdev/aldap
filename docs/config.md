@@ -248,6 +248,10 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `vault.link` | table |  | Links for setting a password. |
 | `vault.link.ttl` | duration | `30m0s` | How long a link for setting a password is valid (5m-72h). |
 | `vault.link.max_attempts` | int | `5` | Wrong codes after which a link is revoked (1-20). |
+| `vault.generator` | table |  | Password generator of the user page: the starting values; values changed in the administrator panel are kept in the store and take precedence. |
+| `vault.generator.kind` | string | `"words"` | Kind offered first: words (words of a list, a separator, two digits) or chars (random characters). |
+| `vault.generator.words` | int | `4` | Number of words of a words password (3-8). |
+| `vault.generator.length` | int | `20` | Number of characters of a chars password (8-128); the page uses at least the min_length in force. |
 | `web` | table |  | Administrator panel and user page. |
 | `web.listen` | string |  | Listen address of the API for the web containers (administrator panel, user page); empty: off. Served over TLS only. |
 | `web.tls` | table |  | TLS of the listener; mandatory with listen. |
@@ -273,6 +277,11 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `web.admin.session_idle` | duration | `15m0s` | A panel session ends after this time without a call (1m-1h). |
 | `web.admin.session_max` | duration | `8h0m0s` | A panel session ends this long after the sign-in, whatever the activity (up to 24h). |
 | `web.admin.step_up_after` | duration | `10m0s` | A sensitive action asks for a fresh 2FA code when the last check is older than this (1m-1h). |
+| `web.portal` | table |  | User page (vault mode): sessions and the texts shown to users. |
+| `web.portal.session_idle` | duration | `10m0s` | A session of the user page ends after this time without a call (1m-1h). |
+| `web.portal.session_max` | duration | `1h0m0s` | A session of the user page ends this long after the sign-in, whatever the activity (up to 24h). |
+| `web.portal.org_name` | string |  | Name of the organization shown on the user page (at most 128 characters). |
+| `web.portal.support_contacts` | string |  | Whom a user asks for help, shown on the user page (at most 512 characters; line breaks allowed). |
 | `upstream.<name>` | table |  | Upstream LDAP directories, one table per name. |
 | `upstream.<name>.servers` | []string | `[]` | Server URLs in priority order: ldap://host:389 or ldaps://host:636. |
 | `upstream.<name>.kind` | string | `"ad"` | ad (Active Directory specifics enabled) or generic. |

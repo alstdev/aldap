@@ -70,13 +70,34 @@ func (d *fakeDir) add(a *fakeAdmin) {
 	d.admins[a.key] = a
 }
 
+// fakeNamed reports whether typed denotes the account name the way the
+// directory lookups do: the name itself, anything before a backslash
+// dropped, or the name with the realm of the fixture.
+func fakeNamed(typed, name string) bool {
+	typed = strings.TrimSpace(typed)
+	bare := typed
+	if i := strings.LastIndex(bare, `\`); i >= 0 {
+		bare = bare[i+1:]
+	}
+	return strings.EqualFold(bare, name) || strings.EqualFold(typed, name+"@example.org")
+}
+
 func (d *fakeDir) byName(name string) *fakeAdmin {
 	for _, a := range d.admins {
-		if strings.EqualFold(a.name, name) {
+		if fakeNamed(name, a.name) {
 			return a
 		}
 	}
 	return nil
+}
+
+func (d *fakeDir) AdminName(name string) string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if a := d.byName(name); a != nil {
+		return a.name
+	}
+	return ""
 }
 
 func (d *fakeDir) AdminsEnabled() bool {
@@ -305,6 +326,285 @@ func (e *env) sessionOf(a *fakeAdmin) Login {
 func (e *env) as(l Login, method, path string, body any) resp {
 	e.t.Helper()
 	q := req{method: method, path: adminPrefix + path, token: adminToken, session: l.Session, csrf: l.CSRF, body: body}
+	if method != http.MethodGet && body == nil {
+		q.body = map[string]string{}
+	}
+	return e.do(q)
+}
+
+// fakeUser is one account of the fake user page.
+type fakeUser struct {
+	key, name string
+	// password is the own password ("" = none); dirPassword is accepted
+	// while the account has none and transition is set.
+	password    string
+	dirPassword string
+	transition  bool
+	noAccess    bool
+	secret      []byte
+	enrolled    bool
+	last        uint64
+	link        string
+	pending     []byte
+}
+
+// fakeMinLength is the one rule of the fake policy.
+const fakeMinLength = 12
+
+// fakePortal is a Portal over a map of accounts. The clock of its 2FA
+// codes is the one of the test.
+type fakePortal struct {
+	mu  sync.Mutex
+	now func() time.Time
+	// down makes every check fail like a locked store.
+	down  bool
+	users map[string]*fakeUser
+	// checks counts the password checks that ran.
+	checks int
+	// onSignIn and onCode run when a password or a code was accepted,
+	// before the answer: something that happens during the check.
+	onSignIn, onCode func(key string)
+}
+
+func newFakePortal(now func() time.Time) *fakePortal {
+	return &fakePortal{now: now, users: map[string]*fakeUser{}}
+}
+
+func (p *fakePortal) add(u *fakeUser) *fakeUser {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.users[u.key] = u
+	return u
+}
+
+func (p *fakePortal) byName(name string) *fakeUser {
+	for _, u := range p.users {
+		if fakeNamed(name, u.name) {
+			return u
+		}
+	}
+	return nil
+}
+
+func (p *fakePortal) PortalName(name string) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if u := p.byName(name); u != nil {
+		return u.name
+	}
+	return ""
+}
+
+func (p *fakePortal) PortalInfo() (PortalInfo, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.down {
+		return PortalInfo{}, api.ErrStoreLocked
+	}
+	return PortalInfo{OrgName: "Example Org", SupportContacts: "Help desk", Policy: vault.DefaultPolicy(), Symbols: vault.Symbols,
+		Generator: vault.Generator{Kind: vault.GeneratorWords, Words: 4, Length: 20}, Transition: true}, nil
+}
+
+func (p *fakePortal) PortalSignIn(_ context.Context, name, password string) (UserSignIn, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.down {
+		return UserSignIn{}, api.ErrStoreLocked
+	}
+	p.checks++
+	u := p.byName(name)
+	switch {
+	case u == nil, password == "":
+		return UserSignIn{Reason: ReasonInvalid, Checked: true}, nil
+	case u.noAccess:
+		return UserSignIn{Reason: ReasonNoAccess, Checked: true}, nil
+	}
+	user := PortalUser{Key: u.key, Name: u.name}
+	switch {
+	case u.password == "" && !u.transition:
+		return UserSignIn{Reason: ReasonNoPassword, Checked: true}, nil
+	case u.password == "" && password == u.dirPassword:
+		return UserSignIn{User: user, Checked: true, Step: StepSetPassword}, nil
+	case u.password == "" || password != u.password:
+		return UserSignIn{Reason: ReasonInvalid, Checked: true}, nil
+	case u.enrolled:
+		return UserSignIn{User: user, Checked: true, Step: StepTOTP}, nil
+	}
+	if p.onSignIn != nil {
+		p.onSignIn(u.key)
+	}
+	return UserSignIn{User: user, Checked: true}, nil
+}
+
+func (p *fakePortal) code(u *fakeUser, code string) bool {
+	step, ok := totp.Verify(u.secret, code, p.now(), u.last)
+	if ok {
+		u.last = step
+	}
+	return ok
+}
+
+func (p *fakePortal) PortalCode(key, code string) (bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.down {
+		return false, api.ErrStoreLocked
+	}
+	u := p.users[key]
+	ok := u != nil && u.enrolled && p.code(u, code)
+	if ok && p.onCode != nil {
+		p.onCode(key)
+	}
+	return ok, nil
+}
+
+func (p *fakePortal) PortalAccess(key string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	u := p.users[key]
+	return u != nil && !u.noAccess && !p.down
+}
+
+func (p *fakePortal) PortalAccount(key string) (PortalAccount, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	u := p.users[key]
+	if u == nil {
+		return PortalAccount{}, api.ErrNotFound
+	}
+	return PortalAccount{Account: u.name, Access: api.AccessOK, TOTP: u.enrolled}, nil
+}
+
+func (p *fakePortal) linked(name, link string) (*fakeUser, error) {
+	if p.down {
+		return nil, api.ErrStoreLocked
+	}
+	u := p.byName(name)
+	if u == nil || u.noAccess || u.link == "" || u.link != link {
+		return nil, ErrRefused
+	}
+	return u, nil
+}
+
+func (p *fakePortal) PortalLinkCheck(_ context.Context, name, link string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	_, err := p.linked(name, link)
+	return err
+}
+
+func fakePolicy(password string) error {
+	if len(password) < fakeMinLength {
+		return &vault.PolicyError{Rules: []vault.Rule{vault.RuleMinLength}}
+	}
+	return nil
+}
+
+func (p *fakePortal) PortalLinkPassword(_ context.Context, name, link, password string) (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	u, err := p.linked(name, link)
+	if err != nil {
+		return "", err
+	}
+	if err := fakePolicy(password); err != nil {
+		return "", err
+	}
+	u.password, u.link = password, ""
+	return u.key, nil
+}
+
+func (p *fakePortal) PortalSetPassword(_ context.Context, key, password string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	u := p.users[key]
+	if u == nil || u.password != "" || !u.transition {
+		return ErrRefused
+	}
+	if err := fakePolicy(password); err != nil {
+		return err
+	}
+	u.password = password
+	return nil
+}
+
+func (p *fakePortal) PortalChangePassword(_ context.Context, key, current, code, password string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	u := p.users[key]
+	switch {
+	case p.down:
+		return api.ErrStoreLocked
+	case u == nil:
+		return api.ErrNotFound
+	case current == "" || current != u.password:
+		return ErrPassword
+	}
+	// The code is checked before the new password and used up after it.
+	if _, ok := totp.Verify(u.secret, code, p.now(), u.last); u.enrolled && !ok {
+		return ErrCode
+	}
+	if err := fakePolicy(password); err != nil {
+		return err
+	}
+	if u.enrolled && !p.code(u, code) {
+		return ErrCode
+	}
+	u.password = password
+	return nil
+}
+
+func (p *fakePortal) PortalTOTPStart(key string) (Enrolment, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	u := p.users[key]
+	switch {
+	case u == nil:
+		return Enrolment{}, api.ErrNotFound
+	case u.enrolled:
+		return Enrolment{}, api.ErrExists
+	}
+	u.pending = []byte("KLMNOPQRST0123456789")
+	text := totp.EncodeSecret(u.pending)
+	return Enrolment{Account: u.name, Secret: text, URI: totp.KeyURI("ALDAP", u.name, text)}, nil
+}
+
+func (p *fakePortal) PortalTOTPConfirm(_ context.Context, key, password, code string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	u := p.users[key]
+	switch {
+	case u == nil:
+		return api.ErrNotFound
+	case password == "" || password != u.password:
+		return ErrPassword
+	case u.enrolled:
+		return api.ErrExists
+	case u.pending == nil:
+		return api.ErrNotFound
+	}
+	step, ok := totp.Verify(u.pending, code, p.now(), 0)
+	if !ok {
+		return ErrCode
+	}
+	u.secret, u.pending, u.enrolled, u.last = u.pending, nil, true, step
+	return nil
+}
+
+// userSession creates a session of a user of the page without a sign-in.
+func (e *env) userSession(u *fakeUser, step string) PortalLogin {
+	e.t.Helper()
+	id, csrf, err := e.s.sessions.create(&session{app: AppPortal, kind: KindUser, account: u.name, key: u.key, ip: browserIP, step: step}, e.clk.now())
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return PortalLogin{Session: id, CSRF: csrf}
+}
+
+// page calls a route of the user page, with a session when l has one.
+func (e *env) page(l PortalLogin, method, path string, body any) resp {
+	e.t.Helper()
+	q := req{method: method, path: portalPrefix + path, token: portalToken, session: l.Session, csrf: l.CSRF, body: body}
 	if method != http.MethodGet && body == nil {
 		q.body = map[string]string{}
 	}

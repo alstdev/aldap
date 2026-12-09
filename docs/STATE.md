@@ -2,6 +2,17 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 23c — виклики сторінки користувача, версія 0.9.0 (2026-12-09)
+- Зроблено: `/v1/web/portal/` — `info`, `login`, `login/code`, `session`, `logout`, `link/check`, `link/password`, `account`, `password/set`, `password/change`, `totp/start`, `totp/confirm` (лише режим `vault`, облікові записи профілів `auth = "local"`, токен ролі `portal`); сесії з кроком (`totp`, `set_password`; `403 wrong_step`), нова сесія після коду; `[web.portal]` `session_idle`, `session_max`.
+- Вхід: власний пароль і код 2FA другим кроком; у перехідний період обліковий запис без власного пароля входить паролем каталогу (один bind поруч з одним обчисленням хешу) і може лише задати власний пароль (подія `self_enrolled`).
+- Завершення сесій: після задання чи зміни пароля — усі вебсесії облікового запису (сторінка й панель); доступ перевіряється на кожному виклику (блокування, вимкнення, строк дії, вихід із копії).
+- Налаштування сторінки у сховищі (`internal/vault/page.go`): генератор `[vault.generator]`, `org_name`, `support_contacts` у `[web.portal]`; поле `page` у `PUT /v1/web/admin/settings`; `settings_changed` з назвами ключів.
+- Код: `internal/webapi/portal.go` (інтерфейс `Portal`, поле `Route.Step`), `cmd/aldap/webportal.go` (реалізація на контролері), `vault.SetPasswordAfter` (код 2FA витрачається лише для прийнятого пароля).
+- Огляд безпеки перед злиттям: лічильники невдалих входів ведуться за обліковим записом, на який указує ім'я (`AdminName`, `PortalName`; виправлено й для панелі з 23b), код 2FA перевіряється до нового пароля, сесії незавершеного входу рахуються окремо, вхід, що збігся зі зміною пароля, сесії не відкриває.
+- Тести: 83 (усі маршрути, обидві ролі, на демоні), 84 і 90 повністю — `cmd/aldap/stage23c_test.go`, `internal/webapi/portal_test.go`, `internal/vault/page_test.go`; `TestCSRF` охоплює виклики сторінки; покриття webapi 94%, vault 95%.
+- OPEN: стан доступу для `kind = "generic"` (без змін).
+- Далі: Stage 23d — вкладка `Users` у TUI (дії як в `aldapctl user`), закриття Stage 23.
+
 ## Stage 23b — адміністратори з каталогу, виклики панелі, версія 0.8.0 (2026-12-09)
 - Зроблено: вхід `kind = "directory"` (вибірка адміністраторів зі сховища, порядок: роль → стан доступу й блокування → 2FA панелі → пароль → код; у `proxy` — один bind до каталогу, у `vault` — власний пароль); підключення 2FA панелі за посиланням `admin_2fa` (`enroll/start`, `enroll/confirm`); сесія перевіряє роль і доступ на кожному виклику.
 - Виклики панелі `/v1/web/admin/`: `overview`, `users`, `users/{account}` (`block`, `link`, `totp`), `locks`, `blocks`, `events`, `apps` (`transition`), `admins` (`link`), `settings`, `sync/{profile}/held`; ролі й чутливі дії — у таблиці маршрутів `internal/webapi/server.go`.

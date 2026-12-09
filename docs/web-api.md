@@ -4,8 +4,9 @@ SPEC §19.2, §19.4, §20.2, §21.1, §23. The administrator panel and the user 
 web containers that hold no key, no store and no directory connection: everything they do is a call
 to this API. Sessions, sign-in limits and every permission check live in the core.
 
-This document covers the listener, the client tokens, sessions, the sign-in of administrators and
-the calls of the panel. Every call with its fields is in `docs/openapi.yaml` under `/v1/web/`.
+This document covers the listener, the client tokens, sessions, the sign-in of administrators, the
+calls of the panel and the calls of the user page. Every call with its fields is in
+`docs/openapi.yaml` under `/v1/web/`.
 
 ## Listener
 
@@ -58,6 +59,7 @@ A request is decided in this order; the first rule that fails answers:
 | `X-Aldap-Client-Addr` is an IP address | `400 bad_request` |
 | a live session of the same application | `401 session_required` |
 | CSRF token of that session | `403 csrf_failed` |
+| the step of the session (user page) | `403 wrong_step` |
 | role of the administrator | `403 forbidden` |
 | a sensitive action within `step_up_after` of the last 2FA check | `403 step_up_required` |
 
@@ -69,6 +71,9 @@ A token of one role opens no call of the other: the role is checked before the c
   cryptographic source. This answer is the only place they appear; the core keeps their SHA-256.
 - `[web.admin] session_idle` (15 m; 1 m–1 h) ends a session without calls; `session_max` (8 h; up
   to 24 h) ends it regardless of activity. Every call with the session counts as activity.
+- The sessions of the user page have their own lifetimes: `[web.portal] session_idle` (10 m) and
+  `session_max` (1 h), within the same bounds. A reload applies new lifetimes to the sessions
+  that exist.
 - `step_up_after` (10 m; 1 m–1 h): a sensitive action later than this after the last 2FA check
   needs `POST /v1/web/admin/step-up` with a fresh code. A wrong code counts as a failed sign-in.
 - Sessions live in memory: a restart of aldap ends all of them. At most 8 sessions per account
@@ -128,8 +133,8 @@ viewer_group = "CN=ALDAP Viewers,OU=Groups,DC=example,DC=org"
   mode the sign-in needs no directory.
 - The 2FA of the panel is separate from the 2FA an account connects for the applications: neither
   secret is accepted in place of the other, and a link for a password connects no 2FA.
-- The name is taken as `user`, `user@realm`, `DOMAIN\user` or the DN; all forms share one counter
-  of failed sign-ins.
+- The name is taken as `user`, `user@realm`, `DOMAIN\user` or the DN. Failed sign-ins are counted
+  for the account the name denotes, whatever its spelling.
 - An unreachable directory (in `proxy` mode) or a locked store refuses the sign-in like any other
   refusal and is not counted against the account (`web_login_fail` with reason `unavailable`).
 - The role and the access are read again on every call: an account that lost its role, was
@@ -211,23 +216,119 @@ back to the configuration. Everything is checked before anything is written.
 | password policy (`min_length`, `max_length`, `require_upper`, `require_lower`, `require_digit`, `require_symbol`, `ascii_only`, `deny_username`, `history`) | `policy` | `vault` |
 | lifetime of new links, seconds (5 minutes to 72 hours) | `link_ttl_s` | both, with `[store]` |
 | end of the transition period of a profile | `PUT`/`DELETE apps/{profile}/transition` | `vault` |
+| user page: password generator (`kind`, `words`, `length`), name of the organization (`org_name`), support contacts (`support_contacts`) | `page` | `vault` |
 
 - Stored values are kept in the store, survive a restart and take precedence over the
   configuration file.
 - A change emits `settings_changed` with the names of the changed values (`vault.policy.<name>`,
-  `vault.link.ttl`) and the administrator; the values themselves are not in the event.
+  `vault.link.ttl`, `vault.generator.<name>`, `web.portal.org_name`,
+  `web.portal.support_contacts`) and the administrator; the values themselves are not in the
+  event.
+- The texts of the page are plain text: `org_name` at most 128 characters on one line,
+  `support_contacts` at most 512 characters, line breaks allowed. An empty stored text hides the
+  text of the configuration.
 - `policy.warnings` names the values in force that are weaker than recommended (`min_length`
   below 15, `breached_check = "off"`).
 
+## User page
+
+SPEC §18.2, §18.5, §18.6, §19.4, §22. The page exists in `server.mode = "vault"` only; its calls
+are under `/v1/web/portal/` and need the token of a `[[web.client]]` with `role = "portal"`.
+
+```toml
+[web.portal]
+session_idle = "10m"
+session_max = "1h"
+org_name = "Example Org"
+support_contacts = "Help desk: room 12"
+
+[vault.generator]
+kind = "words"            # words or chars: the kind offered first
+words = 4                 # 3-8
+length = 20               # 8-128
+```
+
+The users of the page are the accounts of the copies of the profiles with `auth = "local"`. A
+name of the sign-in form is the account name, `DOMAIN\name` or the UPN.
+
+| Call | Session | Purpose |
+|---|---|---|
+| `GET info` | none | texts, password policy in force, generator, whether a transition period runs |
+| `POST login` | none | first step: name and password |
+| `POST login/code` | step `totp` | second step: the 2FA code |
+| `GET session`, `POST logout` | any step | the session of the caller |
+| `POST link/check` | none | checks the name and the code of a link, without using it up |
+| `POST link/password` | none | sets the own password with a link |
+| `POST password/set` | step `set_password` | the first own password in the transition period |
+| `GET account` | signed in | access state, password, 2FA |
+| `POST password/change` | signed in | current password, 2FA code when connected, new password |
+| `POST totp/start`, `POST totp/confirm` | signed in | connects 2FA |
+
+Sign-in:
+
+- `POST login` answers with a session and its `step`: empty (signed in), `totp` (the password was
+  right and 2FA is connected: the session opens only `login/code`) or `set_password` (below).
+- `POST login/code` ends the session of the first step and answers with a new one, so an
+  identifier issued before the code never opens the account. A code works once. Sessions that
+  wait for the code are bounded per account apart from the signed-in ones: starting sign-ins
+  does not end a signed-in session.
+- Every refused sign-in is the same `401 invalid_credentials` after the time of one password
+  check: an unknown name, a wrong password, a disabled, expired or blocked account, an account
+  without an own password, a locked name or address, a locked store. The reason is in
+  `web_login_fail` only.
+- A wrong code counts like a wrong password; once the account is locked its sessions of the page
+  end.
+
+First own password:
+
+- With a link an administrator created (`POST users/{account}/link` of the panel, `aldapctl user
+  link`): `link/check`, then `link/password`. Every wrong pair of name and code is the same
+  `403 invalid_link`, counts as a failed sign-in and against the link.
+- In the transition period of one of its profiles an account without an own password signs in
+  with the password of the directory (one bind there; the password is kept nowhere). Its session
+  has the step `set_password` and opens only `password/set`. Event `self_enrolled`. When the
+  step is not open any more (the account got a password, the period ended) `password/set` ends
+  the session with `401 session_required`.
+- A password the policy refuses is `400 policy` with `rules`: the names of the broken rules
+  (`min_length`, `max_length`, `require_upper`, `require_lower`, `require_digit`,
+  `require_symbol`, `ascii_only`, `encoding`, `deny_username`, `breached`, `history`). The link
+  and the step stay open.
+
+Signed-in user:
+
+- `password/change`: a wrong current password or 2FA code is `403 invalid_credentials` (one
+  answer for both) and counts as a failed sign-in. The new password is looked at only when both
+  are right, so its refusal tells nothing to someone without the code. The code is used up only
+  for a new password that is accepted.
+- `totp/start` answers with a new secret (text and `otpauth://` URI); it waits in memory for 15
+  minutes. `totp/confirm` connects it with the current password and a code of the secret. An
+  account with 2FA gets `409 exists`: a connected secret is replaced only after an administrator
+  resets it.
+
+End of sessions:
+
+- After the own password is set or changed every web session of the account ends, in the page and
+  in the panel: the person signs in again. A sign-in with the previous password that was being
+  checked at that moment opens no session.
+- The access of the account is checked on every call: once it is disabled or expired in the
+  directory copy, leaves the copy or is blocked here, its sessions end and no link or password
+  of it is accepted.
+
 ## Sign-in limits
 
-- Failed sign-ins are counted per browser address and per name, apart from the LDAP limits: they
-  never create an LDAP lock, and LDAP failures do not count here.
+- Failed sign-ins are counted per browser address and per account, apart from the LDAP limits:
+  they never create an LDAP lock, and LDAP failures do not count here.
+- A name that denotes an account of the directory is counted under that account, whatever its
+  spelling (`user`, `user@realm`, `DOMAIN\user`): no spelling has a counter of its own, and a
+  sign-in clears only the failures of the account that signed in. A name that denotes no
+  account is counted as it was typed.
 - The thresholds are the values of `[ratelimit.ip]` and `[ratelimit.account]` (`max_failures`,
   `window`, `lock_duration`). They always apply: `ratelimit.enabled = false` and the
   `allow_cidrs` / `allow_accounts` exemptions of `[ratelimit]` do not turn them off.
 - A successful sign-in clears the failures of the name, not of the address.
-- The two calls that connect the 2FA of the panel are counted the same way.
+- The two calls that connect the 2FA of the panel are counted the same way, and so are the calls
+  of the user page that check a password, a 2FA code or the code of a link. The page and the
+  panel count apart: a lock in one does not lock the other.
 - With `[store]` the counters and locks are kept in the store and survive a restart. Without it,
   or while the store is locked, they are kept in memory.
 - Events: `web_login_ok`, `web_login_fail`, `web_blocked` (docs/events.md).

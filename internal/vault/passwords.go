@@ -62,6 +62,18 @@ func (v *Vault) Has(key string) (bool, error) {
 	return false, err
 }
 
+// PasswordSetAt returns when the own password of the account was set.
+func (v *Vault) PasswordSetAt(key string) (time.Time, bool, error) {
+	r, err := v.password(key)
+	if errors.Is(err, ErrNotFound) {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	return r.Set, true, nil
+}
+
 // PasswordKeys lists the keys of the accounts with an own password; it
 // works while the store is locked.
 func (v *Vault) PasswordKeys() (map[string]bool, error) {
@@ -131,6 +143,14 @@ func (v *Vault) rehash(ctx context.Context, key, old string, password []byte) {
 // broken rules). via is ViaLink, ViaSelfEnroll or ViaChange. The event
 // carries neither the password nor the hash.
 func (v *Vault) SetPassword(ctx context.Context, a Account, password []byte, via string) error {
+	return v.SetPasswordAfter(ctx, a, password, via, nil)
+}
+
+// SetPasswordAfter is SetPassword with a last check: confirm (when not
+// nil) runs once the new password has passed every rule and before it is
+// kept. When confirm fails its error is returned and nothing changes, so
+// a 2FA code is used up only for a password that is accepted.
+func (v *Vault) SetPasswordAfter(ctx context.Context, a Account, password []byte, via string, confirm func() error) error {
 	if a.Key == "" {
 		return errors.New("vault: account key is required")
 	}
@@ -176,6 +196,11 @@ func (v *Vault) SetPassword(ctx context.Context, a Account, password []byte, via
 	hash, err := v.h.hash(ctx, password)
 	if err != nil {
 		return err
+	}
+	if confirm != nil {
+		if err := confirm(); err != nil {
+			return err
+		}
 	}
 	// The record keeps the hash in force and history-1 hashes before it:
 	// together the last `history` passwords.

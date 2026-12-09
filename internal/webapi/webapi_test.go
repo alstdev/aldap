@@ -532,18 +532,45 @@ func TestSession_Bounds(t *testing.T) {
 // TestCSRF is scenario 85: a call that changes state without the CSRF
 // token of its session, or with the token of another session, is refused.
 func TestCSRF(t *testing.T) {
-	e := newEnv(t)
+	var page *fakePortal
+	e := newEnv(t, func(_ *config.Web, _ *config.Ratelimit, o *Options) {
+		page = newFakePortal(o.Now)
+		o.Portal = page
+	})
 	a, b := e.login(), e.login()
+	user := page.add(&fakeUser{key: "k-uma", name: "uma", password: "Own-Password-of-Uma-1"})
+	checked := map[string]int{}
 	for _, rt := range Routes() {
 		if !rt.Session || rt.Method == http.MethodGet {
 			continue
 		}
-		for name, tok := range map[string]string{"no token": "", "token of another session": b.CSRF, "the session identifier": a.Session, "garbage": "x"} {
-			r := e.do(req{method: rt.Method, path: rt.Path, token: adminToken, session: a.Session, csrf: tok, body: map[string]string{}})
+		// A session of the application and of the step the call belongs
+		// to: only the token is missing.
+		token, session, other := adminToken, a.Session, b.CSRF
+		if rt.App == AppPortal {
+			step := rt.Step
+			if step == stepAny {
+				step = ""
+			}
+			pa, pb := e.userSession(user, step), e.userSession(user, step)
+			token, session, other = portalToken, pa.Session, pb.CSRF
+		}
+		checked[rt.App]++
+		for name, tok := range map[string]string{"no token": "", "token of another session": other, "the session identifier": session, "garbage": "x"} {
+			r := e.do(req{method: rt.Method, path: rt.Path, token: token, session: session, csrf: tok, body: map[string]string{}})
 			if r.status != http.StatusForbidden || r.code() != "csrf_failed" {
 				t.Errorf("%s %s, %s: %d %s", rt.Method, rt.Path, name, r.status, r.code())
 			}
 		}
+		// The number of sessions of one account is bounded: the ones of
+		// this call make room for those of the next.
+		e.s.EndSessions(AppPortal, user.key)
+	}
+	if checked[AppAdmin] == 0 || checked[AppPortal] == 0 {
+		t.Fatalf("calls of both applications must be covered: %v", checked)
+	}
+	if user.password != "Own-Password-of-Uma-1" || page.checks != 0 {
+		t.Error("a call without the CSRF token reached the user page")
 	}
 	if r := e.do(req{method: "GET", path: adminPrefix + "session", token: adminToken, session: a.Session}); r.status != http.StatusOK {
 		t.Fatalf("a refused call ended the session: %d", r.status)

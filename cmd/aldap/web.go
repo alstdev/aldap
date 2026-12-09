@@ -42,7 +42,7 @@ func webListenOf(cfg *config.Config) webListen {
 // an upstream; the sign-in counters go to the store when there is one.
 func startWeb(ctx context.Context, d *daemon, ctl *controller) (*webRuntime, error) {
 	st := d.state
-	o := webapi.Options{Mode: d.cfg.Server.Mode, Directory: ctl, Panel: ctl, Events: st, Logger: d.log, Now: d.opts.WebNow}
+	o := webapi.Options{Mode: d.cfg.Server.Mode, Directory: ctl, Panel: ctl, Portal: ctl, Events: st, Logger: d.log, Now: d.opts.WebNow}
 	if st.vault != nil {
 		o.Counters = st.vault.st
 	}

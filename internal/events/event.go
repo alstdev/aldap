@@ -58,6 +58,7 @@ const (
 	PasswordLinkRevoked = "password_link_revoked"
 	TOTPEnrolled        = "totp_enrolled"
 	TOTPReset           = "totp_reset"
+	SelfEnrolled        = "self_enrolled"
 
 	WebLoginOK   = "web_login_ok"
 	WebLoginFail = "web_login_fail"

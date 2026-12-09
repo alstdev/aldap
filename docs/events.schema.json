@@ -24,7 +24,7 @@
         "sync_held", "sync_approved", "sync_rejected",
         "password_set", "password_changed",
         "password_link_created", "password_link_used", "password_link_revoked",
-        "totp_enrolled", "totp_reset",
+        "totp_enrolled", "totp_reset", "self_enrolled",
         "web_login_ok", "web_login_fail", "web_blocked",
         "admin_action", "settings_changed"
       ]
@@ -167,6 +167,20 @@
       }
     },
     {
+      "if": { "properties": { "event": { "const": "self_enrolled" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["profile"],
+            "additionalProperties": false,
+            "properties": { "profile": { "type": "string" } }
+          }
+        },
+        "required": ["account"]
+      }
+    },
+    {
       "if": { "properties": { "event": { "enum": ["web_login_ok", "web_login_fail"] } } },
       "then": {
         "properties": {
@@ -186,7 +200,7 @@
     {
       "if": { "properties": { "event": { "const": "web_login_fail" } } },
       "then": {
-        "properties": { "reason": { "enum": ["invalid_credentials", "totp_invalid", "blocked", "unavailable", "step_up_invalid", "totp_not_enrolled", "no_access", "link_invalid"] } },
+        "properties": { "reason": { "enum": ["invalid_credentials", "totp_invalid", "blocked", "unavailable", "step_up_invalid", "totp_not_enrolled", "no_access", "link_invalid", "no_local_password"] } },
         "required": ["reason"]
       }
     },

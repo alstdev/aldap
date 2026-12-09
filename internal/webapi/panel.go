@@ -235,6 +235,17 @@ type Settings struct {
 	// Policy is the password policy (vault only).
 	Policy *PolicySettings `json:"policy,omitempty"`
 	Link   LinkSettings    `json:"link"`
+	// Page holds the settings of the user page (vault only).
+	Page *PageSettings `json:"page,omitempty"`
+}
+
+// PageSettings are the settings of the user page with where each value
+// comes from: the password generator, the name of the organization and
+// the support contacts.
+type PageSettings struct {
+	Configured vault.Page         `json:"configured"`
+	Stored     vault.PageOverride `json:"stored"`
+	Effective  vault.Page         `json:"effective"`
 }
 
 // PolicySettings is the password policy with where each value comes from.
@@ -260,6 +271,7 @@ type LinkSettings struct {
 type SettingsRequest struct {
 	Policy   *vault.PolicyOverride `json:"policy"`
 	LinkTTLS *int64                `json:"link_ttl_s"`
+	Page     *vault.PageOverride   `json:"page"`
 }
 
 // HeldDecision approves or rejects a held snapshot.

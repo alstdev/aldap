@@ -315,3 +315,33 @@ func TestTOTP_StoreFailures(t *testing.T) {
 		t.Fatalf("TOTPKeys, locked: %v %v", keys, err)
 	}
 }
+
+// TestTOTP_Valid: TOTPValid tells whether a code would be accepted and
+// leaves it usable.
+func TestTOTP_Valid(t *testing.T) {
+	f := newFixture(t)
+	if _, err := f.v.TOTPValid(alice.Key, "000000"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("an account without 2FA: %v", err)
+	}
+	secret := f.enroll(t, alice)
+	f.clk.add(totp.Period)
+	code := f.code(secret)
+	wrong := "000000"
+	if code == wrong {
+		wrong = "000001"
+	}
+	if ok, err := f.v.TOTPValid(alice.Key, wrong); ok || err != nil {
+		t.Fatalf("a wrong code: %v %v", ok, err)
+	}
+	for i := 0; i < 2; i++ {
+		if ok, err := f.v.TOTPValid(alice.Key, code); !ok || err != nil {
+			t.Fatalf("a right code, look %d: %v %v", i, ok, err)
+		}
+	}
+	if ok, err := f.v.CheckTOTP(alice.Key, code); !ok || err != nil {
+		t.Fatalf("the code after TOTPValid: %v %v", ok, err)
+	}
+	if ok, err := f.v.TOTPValid(alice.Key, code); ok || err != nil {
+		t.Fatalf("a used code: %v %v", ok, err)
+	}
+}

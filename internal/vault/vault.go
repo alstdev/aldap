@@ -57,6 +57,9 @@ type Config struct {
 	// LinkTTL and LinkMaxAttempts are [vault.link].
 	LinkTTL         time.Duration
 	LinkMaxAttempts int
+	// Page holds the settings of the user page from the configuration
+	// ([vault.generator], [web.portal]); the store may override each.
+	Page Page
 }
 
 // Bounds of [vault.link] (SPEC §18.5).

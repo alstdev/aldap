@@ -108,6 +108,19 @@ func (v *Vault) CheckTOTP(key, code string) (bool, error) {
 	return v.CheckTOTPReuse(key, "", nil, code, 0)
 }
 
+// TOTPValid reports whether CheckTOTP would accept the code now, without
+// marking its step as used. An account without 2FA is ErrNotFound.
+func (v *Vault) TOTPValid(key, code string) (bool, error) {
+	v.totpMu.Lock()
+	defer v.totpMu.Unlock()
+	rec, err := v.totpRecord(key)
+	if err != nil {
+		return false, err
+	}
+	_, ok := totp.Verify(rec.Secret, code, v.now(), rec.Last)
+	return ok, nil
+}
+
 // CheckTOTPReuse checks the code an application sent with the password
 // (SPEC §19.3). With a window above zero the same string of password and
 // code (bound), sent again from the same scope (the profile and the

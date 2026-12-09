@@ -441,12 +441,138 @@ components:
             effective_s: { type: integer }
             min_s: { type: integer }
             max_s: { type: integer }
+        page:
+          type: object
+          required: [configured, stored, effective]
+          description: settings of the user page; vault mode only
+          properties:
+            configured: { $ref: "#/components/schemas/WebPage" }
+            stored: { $ref: "#/components/schemas/WebPageStored" }
+            effective: { $ref: "#/components/schemas/WebPage" }
     WebSettingsRequest:
       type: object
       description: The full set of stored values; an absent value goes back to the configuration.
       properties:
         policy: { $ref: "#/components/schemas/WebPolicy" }
         link_ttl_s: { type: [integer, "null"] }
+        page: { $ref: "#/components/schemas/WebPageStored" }
+    WebGenerator:
+      type: object
+      required: [kind, words, length]
+      description: Starting values of the password generator of the user page; the generator runs in the browser.
+      properties:
+        kind: { type: string, enum: [words, chars], description: the kind offered first }
+        words: { type: integer, minimum: 3, maximum: 8, description: words of a words password }
+        length: { type: integer, minimum: 8, maximum: 128, description: characters of a chars password }
+    WebPage:
+      type: object
+      required: [generator, org_name, support_contacts]
+      description: Settings of the user page.
+      properties:
+        generator: { $ref: "#/components/schemas/WebGenerator" }
+        org_name: { type: string, maxLength: 128 }
+        support_contacts: { type: string, maxLength: 512, description: line breaks allowed }
+    WebPageStored:
+      type: object
+      description: Settings of the user page kept in the store; an absent value is the one of the configuration.
+      properties:
+        generator:
+          type: object
+          properties:
+            kind: { type: string, enum: [words, chars] }
+            words: { type: integer, minimum: 3, maximum: 8 }
+            length: { type: integer, minimum: 8, maximum: 128 }
+        org_name: { type: string, maxLength: 128 }
+        support_contacts: { type: string, maxLength: 512 }
+    PortalInfo:
+      type: object
+      required: [org_name, support_contacts, policy, symbols, breached_check, generator, transition]
+      description: What the user page shows before a session exists.
+      properties:
+        org_name: { type: string }
+        support_contacts: { type: string }
+        policy: { $ref: "#/components/schemas/WebPolicy" }
+        symbols: { type: string, description: the characters require_symbol accepts }
+        breached_check: { type: boolean, description: new passwords are compared with a list of breached ones }
+        generator: { $ref: "#/components/schemas/WebGenerator" }
+        transition: { type: boolean, description: an account without an own password signs in with the password of the directory }
+    PortalLoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username: { type: string, description: "the account name, DOMAIN\\name or the UPN" }
+        password: { type: string }
+    PortalSession:
+      type: object
+      required: [account, step, expires]
+      properties:
+        account: { type: string }
+        step: { type: string, enum: ["", totp, set_password], description: "what the session waits for; empty when it is signed in" }
+        expires: { type: string, format: date-time, description: when the session ends if no further call is made }
+    PortalLogin:
+      description: The only answers that carry the session identifier and its CSRF token.
+      allOf:
+        - $ref: "#/components/schemas/PortalSession"
+        - type: object
+          required: [session, csrf]
+          properties:
+            session: { type: string }
+            csrf: { type: string }
+    PortalCodeRequest:
+      type: object
+      required: [code]
+      properties:
+        code: { type: string, description: 2FA code, six digits }
+    PortalLinkCheckRequest:
+      type: object
+      required: [username, link]
+      properties:
+        username: { type: string }
+        link: { type: string, description: the code of the link for setting a password }
+    PortalLinkPasswordRequest:
+      type: object
+      required: [username, link, password]
+      properties:
+        username: { type: string }
+        link: { type: string }
+        password: { type: string, description: the new own password }
+    PortalSetPasswordRequest:
+      type: object
+      required: [password]
+      properties:
+        password: { type: string, description: the new own password }
+    PortalChangePasswordRequest:
+      type: object
+      required: [current, password]
+      properties:
+        current: { type: string }
+        code: { type: string, description: 2FA code; needed when 2FA is connected }
+        password: { type: string, description: the new own password }
+    PortalTOTPConfirmRequest:
+      type: object
+      required: [password, code]
+      properties:
+        password: { type: string, description: the current own password }
+        code: { type: string, description: 2FA code of the secret the start call returned }
+    PortalAccount:
+      type: object
+      required: [account, access, totp]
+      properties:
+        account: { type: string }
+        access: { type: string, enum: [ok] }
+        expires: { type: string, format: date-time, description: when the account expires in the directory }
+        password_set: { type: string, format: date-time, description: when the own password was set }
+        totp: { type: boolean, description: 2FA is connected }
+    PolicyRefusal:
+      type: object
+      required: [error, code, rules]
+      description: The answer to a new password the policy refuses.
+      properties:
+        error: { type: string }
+        code: { type: string, enum: [policy] }
+        rules:
+          type: array
+          items: { type: string, enum: [min_length, max_length, require_upper, require_lower, require_digit, require_symbol, ascii_only, encoding, deny_username, breached, history] }
     WebOverview:
       type: object
       required: [mode, version, upstreams, replicas, store, blocks, locks, apps, events, warnings]
@@ -493,6 +619,9 @@ components:
     Err:
       description: Error
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Policy:
+      description: The new password does not meet the policy
+      content: { application/json: { schema: { $ref: "#/components/schemas/PolicyRefusal" } } }
 
 paths:
   /healthz:
@@ -1120,3 +1249,147 @@ paths:
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/info:
+    get:
+      x-scope: web:portal
+      description: |
+        What the user page shows before a session exists: the texts, the password policy in
+        force, the starting values of the generator and whether a transition period runs.
+        Vault mode only (409 not_vault otherwise).
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PortalInfo" } } } }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/login:
+    post:
+      x-scope: web:portal
+      description: |
+        First step of the sign-in: the name and the password. Every refusal is the same 401
+        invalid_credentials and takes as long as a password check. The session of the answer
+        is signed in (step empty), waits for the 2FA code (step totp) or, for an account that
+        signed in with the password of the directory in the transition period, only sets the
+        own password (step set_password).
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalLoginRequest" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PortalLogin" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/login/code:
+    post:
+      x-scope: web:portal
+      description: |
+        Second step of the sign-in (step totp): the 2FA code. The session of the first step
+        ends and the answer carries a new one. A wrong code is 403 invalid_code and counts as
+        a failed sign-in; once the account is locked its sessions end.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalCodeRequest" } } } }
+      responses:
+        "200": { description: signed in, content: { application/json: { schema: { $ref: "#/components/schemas/PortalLogin" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/session:
+    get:
+      x-scope: web:portal
+      description: The session of the caller, at any step; the call counts as activity.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PortalSession" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/logout:
+    post:
+      x-scope: web:portal
+      description: Ends the session of the caller, at any step.
+      responses:
+        "204": { description: ended }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/link/check:
+    post:
+      x-scope: web:portal
+      description: |
+        First screen of setting a password with a link; no session. Checks the name and the
+        code of the link without using it up. A wrong pair is 403 invalid_link, the same for
+        every reason, and counts as a failed sign-in and against the link.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalLinkCheckRequest" } } } }
+      responses:
+        "204": { description: the pair is valid }
+        "400": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/link/password:
+    post:
+      x-scope: web:portal
+      description: |
+        Sets the own password with a link; no session. The link is used up and every web
+        session of the account ends. A password the policy refuses is 400 policy with the
+        broken rules; the link stays valid.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalLinkPasswordRequest" } } } }
+      responses:
+        "204": { description: set }
+        "400": { $ref: "#/components/responses/Policy" }
+        "403": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/account:
+    get:
+      x-scope: web:portal
+      description: The account screen of a signed-in user.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PortalAccount" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/password/set:
+    post:
+      x-scope: web:portal
+      description: |
+        Sets the first own password (step set_password). Every web session of the account
+        ends: the person signs in again. When the step is not open any more (a password
+        exists, the transition period ended) the session ends with 401 session_required.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalSetPasswordRequest" } } } }
+      responses:
+        "204": { description: set }
+        "400": { $ref: "#/components/responses/Policy" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/password/change:
+    post:
+      x-scope: web:portal
+      description: |
+        Changes the own password of a signed-in user: the current password and, with 2FA
+        connected, a code. A wrong current password or code is 403 invalid_credentials and
+        counts as a failed sign-in. Every web session of the account ends.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalChangePasswordRequest" } } } }
+      responses:
+        "204": { description: changed }
+        "400": { $ref: "#/components/responses/Policy" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/totp/start:
+    post:
+      x-scope: web:portal
+      description: |
+        First step of connecting 2FA by a signed-in user: a new secret that is kept until the
+        confirmation. 409 exists when 2FA is connected: an administrator resets it.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebEnrolment" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/totp/confirm:
+    post:
+      x-scope: web:portal
+      description: |
+        Second step: the current password and a code of the new secret connect 2FA. A wrong
+        password is 403 invalid_credentials, a wrong code 403 invalid_code; both count as a
+        failed sign-in. 404 when no secret waits for a confirmation.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalTOTPConfirmRequest" } } } }
+      responses:
+        "204": { description: connected }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }

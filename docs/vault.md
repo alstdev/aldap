@@ -443,6 +443,16 @@ its code once (`Cache-Control: no-store`). The calls need the scope `admin`, vau
 (`404 not_vault` otherwise) and the open store (`503 store_locked`); they read the copies, so they
 work without the upstream. `aldapctl user list|show|link|totp-reset` call them (docs/aldapctl.md).
 
+### User page
+
+The calls a user sets and changes the own password with, and connects 2FA with, are under
+`/v1/web/portal/` (docs/web-api.md, «User page»). The starting values of the password generator
+(`[vault.generator]`: `kind`, `words`, `length`) and the texts of the page (`[web.portal]`:
+`org_name`, `support_contacts`) can be changed in the panel; the stored values take precedence
+over the configuration. The generator itself runs in the browser. The length of a password of
+random characters the page offers is never outside `min_length`–`max_length` of the policy in
+force.
+
 Password Modify and every other write operation over LDAP stay refused with `unwillingToPerform`
 in vault mode too.
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"errors"
 	"net/http"
 	"sync/atomic"
 	"time"
@@ -100,8 +101,9 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request, c *cal
 	now := s.o.Now()
 	name, floor := normalizeName(req.Username), &s.floor
 	if req.Kind == KindDirectory {
-		name, floor = directoryName(req.Username), &s.dirFloor
+		name, floor = s.adminName(req.Username), &s.dirFloor
 	}
+	mark := s.sessions.mark()
 	fail := func(reason string, counted bool) {
 		if counted {
 			s.countFailure(c, name, now)
@@ -150,7 +152,12 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request, c *cal
 		fail(ReasonUnavailable, true)
 		return
 	}
-	id, csrf, err := s.sessions.create(sess, now)
+	id, csrf, err := s.sessions.createSince(sess, now, mark)
+	if errors.Is(err, errStale) {
+		// The password changed while this one was being checked.
+		fail(ReasonInvalid, false)
+		return
+	}
 	if err != nil {
 		s.log.Error("web session not created", "err", err)
 		w.Header().Set("Retry-After", "1")
@@ -253,9 +260,6 @@ func (s *Server) handleStepUp(w http.ResponseWriter, r *http.Request, c *call) {
 	}
 	now := s.o.Now()
 	name := normalizeName(c.sess.account)
-	if c.sess.kind == KindDirectory {
-		name = directoryName(c.sess.account)
-	}
 	ok := false
 	switch {
 	case s.counters.blocked(c.app, c.ip, name, c.st.lim, now):

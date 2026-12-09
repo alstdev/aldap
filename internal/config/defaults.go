@@ -19,7 +19,7 @@ var EventKinds = []string{
 	"startup", "shutdown", "store_locked", "store_unlocked", "local_block_set", "local_block_removed",
 	"sync_held", "sync_approved", "sync_rejected",
 	"password_set", "password_changed", "password_link_created", "password_link_used", "password_link_revoked",
-	"totp_enrolled", "totp_reset",
+	"totp_enrolled", "totp_reset", "self_enrolled",
 	"web_login_ok", "web_login_fail", "web_blocked", "admin_action", "settings_changed",
 }
 
@@ -86,7 +86,8 @@ func Default() *Config {
 			Hash: VaultHash{Memory: 64 << 20, Time: 3, Threads: 1, MaxParallel: 4},
 			Policy: VaultPolicy{MinLength: 15, MaxLength: 128, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSymbol: true,
 				ASCIIOnly: true, DenyUsername: true, History: 5},
-			Link: VaultLink{TTL: d(30 * time.Minute), MaxAttempts: 5},
+			Link:      VaultLink{TTL: d(30 * time.Minute), MaxAttempts: 5},
+			Generator: VaultGenerator{Kind: "words", Words: 4, Length: 20},
 		},
 		Ratelimit: Ratelimit{
 			Enabled:              true,
@@ -122,7 +123,10 @@ func Default() *Config {
 			File:       FileSink{Enabled: false, MaxSizeMB: 100, MaxFiles: 10, Compress: true},
 			Syslog:     SyslogSink{Enabled: false, Network: "udp", Facility: "auth"},
 		},
-		Web: Web{Admin: WebAdmin{SessionIdle: d(15 * time.Minute), SessionMax: d(8 * time.Hour), StepUpAfter: d(10 * time.Minute)}},
+		Web: Web{
+			Admin:  WebAdmin{SessionIdle: d(15 * time.Minute), SessionMax: d(8 * time.Hour), StepUpAfter: d(10 * time.Minute)},
+			Portal: WebPortal{SessionIdle: d(10 * time.Minute), SessionMax: d(time.Hour)},
+		},
 		Notify: Notify{
 			Cooldown:       d(10 * time.Minute),
 			DigestInterval: d(15 * time.Minute),

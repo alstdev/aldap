@@ -1,0 +1,567 @@
+package webapi
+
+// This file: the calls of the user page (SPEC §22): the sign-in in two
+// steps, the first own password with a link or with the password of the
+// directory in the transition period, the change of the password and the
+// connection of 2FA. The page exists in vault mode only.
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"aldap/internal/events"
+	"aldap/internal/vault"
+)
+
+// Steps of a session of the user page. A session that is not signed in
+// to the end opens only the calls of its step (SPEC §22.2).
+const (
+	// StepTOTP: the password was right and 2FA is connected; the session
+	// waits for the code.
+	StepTOTP = "totp"
+	// StepSetPassword: the account signed in with the password of the
+	// directory in the transition period; the session only sets the own
+	// password.
+	StepSetPassword = "set_password"
+	// stepAny marks a call that every step may make.
+	stepAny = "*"
+)
+
+// ReasonNoPassword is the web_login_fail reason of an account without an
+// own password outside a transition period.
+const ReasonNoPassword = "no_local_password"
+
+// ErrPassword reports a wrong current password of a signed-in user.
+var ErrPassword = errors.New("webapi: the current password is not valid")
+
+// PortalInfo is what the user page shows before a session exists.
+type PortalInfo struct {
+	OrgName         string `json:"org_name"`
+	SupportContacts string `json:"support_contacts"`
+	// Policy is the password policy in force; Symbols lists the
+	// characters require_symbol accepts.
+	Policy  vault.Policy `json:"policy"`
+	Symbols string       `json:"symbols"`
+	// BreachedCheck reports that new passwords are compared with a list
+	// of breached ones.
+	BreachedCheck bool `json:"breached_check"`
+	// Generator holds the starting values of the password generator; its
+	// length lies within the lengths of the policy.
+	Generator vault.Generator `json:"generator"`
+	// Transition reports a running transition period: an account without
+	// an own password signs in with the password of the directory.
+	Transition bool `json:"transition"`
+}
+
+// PortalUser is a user of the page.
+type PortalUser struct {
+	// Key identifies the account across its names.
+	Key string
+	// Name is the account name for the page and the audit.
+	Name string
+}
+
+// UserSignIn is the outcome of the first step of a sign-in.
+type UserSignIn struct {
+	User PortalUser
+	// Reason is the web_login_fail reason of a refusal ("" = accepted).
+	Reason string
+	// Checked reports that a password check ran; its duration becomes the
+	// least time a refusal takes.
+	Checked bool
+	// Step is what the session waits for: "" (signed in), StepTOTP or
+	// StepSetPassword.
+	Step string
+}
+
+// PortalAccount is what the account screen shows.
+type PortalAccount struct {
+	Account string `json:"account"`
+	// Access is the access state in the directory (api.User.Access).
+	Access string `json:"access"`
+	// Expires is when the account expires in the directory, if it does.
+	Expires *time.Time `json:"expires,omitempty"`
+	// PasswordSet is when the own password was set.
+	PasswordSet *time.Time `json:"password_set,omitempty"`
+	// TOTP reports connected 2FA.
+	TOTP bool `json:"totp"`
+}
+
+// Portal is what the daemon provides for the user page. It follows the
+// running configuration. Besides ErrRefused, ErrPassword, ErrCode and a
+// *vault.PolicyError its errors wrap the sentinels of internal/api.
+type Portal interface {
+	PortalInfo() (PortalInfo, error)
+	// PortalName returns the account name of the one user a typed name
+	// denotes, whatever its spelling; "" when it denotes none.
+	PortalName(name string) string
+	// PortalSignIn checks the name and the password. Every refusal after
+	// the lookup costs one password check, so the time tells neither
+	// whether the account exists nor its state (SPEC §22.2). An error
+	// means the check could not be made.
+	PortalSignIn(ctx context.Context, name, password string) (UserSignIn, error)
+	// PortalCode checks a 2FA code of the account.
+	PortalCode(key, code string) (bool, error)
+	// PortalAccess reports whether the account may use the page now: it
+	// is in a profile with own passwords, has access in the directory and
+	// is not blocked here.
+	PortalAccess(key string) bool
+	PortalAccount(key string) (PortalAccount, error)
+	// PortalLinkCheck checks the name and the code of a password link
+	// without using it up; ErrRefused for every wrong pair.
+	PortalLinkCheck(ctx context.Context, name, link string) error
+	// PortalLinkPassword sets the own password with a link and returns
+	// the key of the account; ErrRefused or a *vault.PolicyError
+	// otherwise (the link stays valid after a refused password).
+	PortalLinkPassword(ctx context.Context, name, link, password string) (string, error)
+	// PortalSetPassword sets the first own password of an account that
+	// signed in with the password of the directory; ErrRefused when the
+	// step is not open any more (a password exists, the period ended).
+	PortalSetPassword(ctx context.Context, key, password string) error
+	// PortalChangePassword changes the own password: ErrPassword for a
+	// wrong current one, ErrCode for a wrong 2FA code of an account with
+	// 2FA. The code is used up only for a password that is accepted.
+	PortalChangePassword(ctx context.Context, key, current, code, password string) error
+	// PortalTOTPStart returns a new 2FA secret to confirm; api.ErrExists
+	// when 2FA is connected already.
+	PortalTOTPStart(key string) (Enrolment, error)
+	// PortalTOTPConfirm connects the secret of PortalTOTPStart once the
+	// current password and a code confirm it.
+	PortalTOTPConfirm(ctx context.Context, key, password, code string) error
+}
+
+// PortalLoginRequest is the first step of the sign-in form.
+type PortalLoginRequest struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+// PortalSession describes a session of the page without its secrets.
+type PortalSession struct {
+	Account string `json:"account"`
+	// Step is what the session waits for: "" (signed in), totp or
+	// set_password.
+	Step string `json:"step"`
+	// Expires is when the session ends if no further call is made.
+	Expires time.Time `json:"expires"`
+}
+
+// PortalLogin is the answer to a step of the sign-in: the only place the
+// session identifier and its CSRF token appear.
+type PortalLogin struct {
+	Session string `json:"session"`
+	CSRF    string `json:"csrf"`
+	PortalSession
+}
+
+// CodeRequest carries a 2FA code.
+type CodeRequest struct {
+	Code string `json:"code"`
+}
+
+// LinkCheckRequest is the first screen of setting a password with a link.
+type LinkCheckRequest struct {
+	Username string `json:"username"`
+	Link     string `json:"link"`
+}
+
+// LinkPasswordRequest sets the own password with a link.
+type LinkPasswordRequest struct {
+	Username string `json:"username"`
+	Link     string `json:"link"`
+	Password string `json:"password"`
+}
+
+// SetPasswordRequest sets the first own password.
+type SetPasswordRequest struct {
+	Password string `json:"password"`
+}
+
+// ChangePasswordRequest changes the own password; Code is needed when
+// 2FA is connected.
+type ChangePasswordRequest struct {
+	Current  string `json:"current"`
+	Code     string `json:"code"`
+	Password string `json:"password"`
+}
+
+// TOTPConfirmRequest confirms a new 2FA secret.
+type TOTPConfirmRequest struct {
+	Password string `json:"password"`
+	Code     string `json:"code"`
+}
+
+// PolicyRefusal is the answer to a new password the policy refuses: the
+// error body with the rules that are broken.
+type PolicyRefusal struct {
+	Error string       `json:"error"`
+	Code  string       `json:"code"`
+	Rules []vault.Rule `json:"rules"`
+}
+
+// portal returns the Portal or writes the refusal.
+func (s *Server) portal(w http.ResponseWriter) (Portal, bool) {
+	if s.o.Portal == nil {
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "the user page is not available")
+		return nil, false
+	}
+	return s.o.Portal, true
+}
+
+// writePolicy answers a new password the policy refuses. The rules are
+// names of the policy; the password is never repeated.
+func writePolicy(w http.ResponseWriter, pe *vault.PolicyError) {
+	writeJSONStatus(w, http.StatusBadRequest, PolicyRefusal{Error: "the password does not meet the policy", Code: "policy", Rules: pe.Rules})
+}
+
+// bounded returns a password of an accepted size; a longer one becomes
+// empty, which no check accepts.
+func bounded(password string) string {
+	if len(password) > maxPasswordBytes {
+		return ""
+	}
+	return password
+}
+
+func (s *Server) portalSession(sess *session) PortalSession {
+	return PortalSession{Account: sess.account, Step: sess.step, Expires: s.sessions.expiry(sess).UTC()}
+}
+
+// endAccount ends every web session of a directory account, in the page
+// and in the panel: after its password was set or changed (SPEC §18.6).
+func (s *Server) endAccount(key string) {
+	s.sessions.endAccount(key)
+}
+
+// userName is countName for a name typed in the user page.
+func (s *Server) userName(typed string) string {
+	if s.o.Portal == nil {
+		return normalizeName(typed)
+	}
+	return countName(s.o.Portal.PortalName, typed)
+}
+
+// userEvent reports a refused check of a user of the page.
+func (s *Server) userEvent(c *call, account, reason string) {
+	s.o.Events.Emit(events.Event{Event: events.WebLoginFail, Level: events.LevelMedium, ClientIP: c.ip, Account: cleanName(account), Reason: reason,
+		Data: map[string]any{"app": c.app, "kind": KindUser}})
+}
+
+func (s *Server) handlePortalInfo(w http.ResponseWriter, _ *http.Request, _ *call) {
+	p, ok := s.portal(w)
+	if !ok {
+		return
+	}
+	info, err := p.PortalInfo()
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	writeJSON(w, info)
+}
+
+// handlePortalLogin is the first step of the sign-in: the name and the
+// password. The answer to every refusal is the same and takes as long as
+// a password check (SPEC §22.2).
+func (s *Server) handlePortalLogin(w http.ResponseWriter, r *http.Request, c *call) {
+	var req PortalLoginRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	started := time.Now()
+	now := s.o.Now()
+	name := s.userName(req.Username)
+	fail := func(reason string, counted bool) {
+		if counted {
+			s.countFailure(c, name, now)
+		}
+		s.userEvent(c, req.Username, reason)
+		s.pad(r.Context(), started, &s.userFloor)
+		refuseLogin(w)
+	}
+	if s.counters.blocked(c.app, c.ip, name, c.st.lim, now) {
+		fail(ReasonBlocked, false)
+		return
+	}
+	if s.o.Portal == nil {
+		fail(ReasonUnavailable, true)
+		return
+	}
+	mark := s.sessions.mark()
+	t0 := time.Now()
+	res, err := s.o.Portal.PortalSignIn(r.Context(), strings.TrimSpace(req.Username), bounded(req.Password))
+	if res.Checked {
+		feed(&s.userFloor, time.Since(t0))
+	}
+	if err != nil {
+		// The store or the directory is not available: not counted against
+		// the account, answered like any refusal.
+		s.log.Warn("sign-in of a user not checked", "err", err)
+		fail(ReasonUnavailable, false)
+		return
+	}
+	if res.Reason != "" || res.User.Key == "" {
+		if res.Reason == "" {
+			res.Reason = ReasonInvalid
+		}
+		fail(res.Reason, true)
+		return
+	}
+	sess := &session{app: c.app, kind: KindUser, account: res.User.Name, key: res.User.Key, ip: c.ip, step: res.Step}
+	id, csrf, err := s.sessions.createSince(sess, now, mark)
+	if errors.Is(err, errStale) {
+		// The password changed while this one was being checked.
+		fail(ReasonInvalid, false)
+		return
+	}
+	if err != nil {
+		s.log.Error("web session not created", "err", err)
+		w.Header().Set("Retry-After", "1")
+		writeError(w, http.StatusServiceUnavailable, "busy", "too many sessions, try again")
+		return
+	}
+	if sess.step != StepTOTP {
+		// With 2FA the sign-in is complete only after the code.
+		s.signedIn(c, sess, name)
+	}
+	writeJSON(w, PortalLogin{Session: id, CSRF: csrf, PortalSession: s.portalSession(sess)})
+}
+
+// signedIn records a complete sign-in of a user.
+func (s *Server) signedIn(c *call, sess *session, name string) {
+	s.counters.succeed(c.app, name)
+	s.o.Events.Emit(events.Event{Event: events.WebLoginOK, Level: events.LevelLow, ClientIP: c.ip, Account: sess.account,
+		Data: map[string]any{"app": c.app, "kind": KindUser}})
+}
+
+// handlePortalCode is the second step of the sign-in: the 2FA code. The
+// session of the first step ends and a new one is issued, so an
+// identifier seen before the code never opens the account. A wrong code
+// counts like a wrong password; once the account is locked its sessions
+// end.
+func (s *Server) handlePortalCode(w http.ResponseWriter, r *http.Request, c *call) {
+	var req CodeRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	now := s.o.Now()
+	name := normalizeName(c.sess.account)
+	ok := false
+	if !s.counters.blocked(c.app, c.ip, name, c.st.lim, now) && s.o.Portal != nil {
+		var err error
+		if ok, err = s.o.Portal.PortalCode(c.sess.key, req.Code); err != nil {
+			s.log.Warn("2FA code of a user not checked", "err", err)
+			ok = false
+		}
+	}
+	if !ok {
+		s.userEvent(c, c.sess.account, ReasonTOTPInvalid)
+		s.countUser(c, name, now)
+		writeError(w, http.StatusForbidden, "invalid_code", "the code was not accepted")
+		return
+	}
+	next := &session{app: c.app, kind: KindUser, account: c.sess.account, key: c.sess.key, ip: c.ip}
+	id, csrf, err := s.sessions.replace(c.sid, next, now)
+	if errors.Is(err, errStale) {
+		// The first step ended meanwhile: the password changed.
+		writeError(w, http.StatusUnauthorized, "session_required", "sign in again")
+		return
+	}
+	if err != nil {
+		s.log.Error("web session not created", "err", err)
+		w.Header().Set("Retry-After", "1")
+		writeError(w, http.StatusServiceUnavailable, "busy", "too many sessions, try again")
+		return
+	}
+	s.signedIn(c, next, name)
+	writeJSON(w, PortalLogin{Session: id, CSRF: csrf, PortalSession: s.portalSession(next)})
+}
+
+// countUser counts a failed check inside a session; a lock of the
+// account ends its sessions of the page, so a stolen session cannot keep
+// guessing.
+func (s *Server) countUser(c *call, name string, now time.Time) {
+	for _, b := range s.countFailure(c, name, now) {
+		if b.Target == TargetAccount {
+			s.EndSessions(c.app, c.sess.key)
+		}
+	}
+}
+
+func (s *Server) handlePortalSession(w http.ResponseWriter, _ *http.Request, c *call) {
+	writeJSON(w, s.portalSession(c.sess))
+}
+
+func (s *Server) handlePortalAccount(w http.ResponseWriter, _ *http.Request, c *call) {
+	p, ok := s.portal(w)
+	if !ok {
+		return
+	}
+	out, err := p.PortalAccount(c.sess.key)
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	writeJSON(w, out)
+}
+
+func (s *Server) handlePortalLinkCheck(w http.ResponseWriter, r *http.Request, c *call) {
+	var req LinkCheckRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	ok := s.linkStep(w, c, KindUser, s.o.Portal != nil, req.Username, s.userName(req.Username), func() error {
+		return s.o.Portal.PortalLinkCheck(r.Context(), strings.TrimSpace(req.Username), req.Link)
+	})
+	if ok {
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// handlePortalLinkPassword sets the own password with a link. Every web
+// session of the account ends: the next sign-in uses the new password.
+func (s *Server) handlePortalLinkPassword(w http.ResponseWriter, r *http.Request, c *call) {
+	var req LinkPasswordRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	key, name := "", s.userName(req.Username)
+	ok := s.linkStep(w, c, KindUser, s.o.Portal != nil, req.Username, name, func() (err error) {
+		key, err = s.o.Portal.PortalLinkPassword(r.Context(), strings.TrimSpace(req.Username), req.Link, req.Password)
+		return err
+	})
+	if ok {
+		s.counters.succeed(c.app, name)
+		s.endAccount(key)
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// handlePortalSetPassword sets the first own password of an account that
+// signed in with the password of the directory. The session ends either
+// way the step closes: the person signs in again (SPEC §22.2).
+func (s *Server) handlePortalSetPassword(w http.ResponseWriter, r *http.Request, c *call) {
+	var req SetPasswordRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	p, ok := s.portal(w)
+	if !ok {
+		return
+	}
+	err := p.PortalSetPassword(r.Context(), c.sess.key, req.Password)
+	var pe *vault.PolicyError
+	switch {
+	case err == nil:
+		s.endAccount(c.sess.key)
+		w.WriteHeader(http.StatusNoContent)
+	case errors.As(err, &pe):
+		writePolicy(w, pe)
+	case errors.Is(err, ErrRefused):
+		s.sessions.end(c.sid)
+		writeError(w, http.StatusUnauthorized, "session_required", "sign in again")
+	default:
+		s.panelError(w, err)
+	}
+}
+
+// userStep runs a step of a signed-in user that checks the current
+// password or a code, behind the sign-in limits; it writes every refusal
+// and reports whether the step passed. With uniform the answer to a
+// wrong password and to a wrong code is the same.
+func (s *Server) userStep(w http.ResponseWriter, c *call, uniform bool, step func(Portal) error) bool {
+	p, ok := s.portal(w)
+	if !ok {
+		return false
+	}
+	now := s.o.Now()
+	name := normalizeName(c.sess.account)
+	refuse := func() {
+		writeError(w, http.StatusForbidden, ReasonInvalid, "the password or the code was not accepted")
+	}
+	if s.counters.blocked(c.app, c.ip, name, c.st.lim, now) {
+		s.userEvent(c, c.sess.account, ReasonBlocked)
+		refuse()
+		return false
+	}
+	err := step(p)
+	var pe *vault.PolicyError
+	switch {
+	case err == nil:
+		return true
+	case errors.As(err, &pe):
+		writePolicy(w, pe)
+	case errors.Is(err, ErrPassword):
+		s.userEvent(c, c.sess.account, ReasonInvalid)
+		s.countUser(c, name, now)
+		refuse()
+	case errors.Is(err, ErrCode):
+		s.userEvent(c, c.sess.account, ReasonTOTPInvalid)
+		s.countUser(c, name, now)
+		if uniform {
+			refuse()
+		} else {
+			writeError(w, http.StatusForbidden, "invalid_code", "the code was not accepted")
+		}
+	default:
+		s.panelError(w, err)
+	}
+	return false
+}
+
+// handlePortalChangePassword changes the own password. Every web session
+// of the account ends (SPEC §18.6).
+func (s *Server) handlePortalChangePassword(w http.ResponseWriter, r *http.Request, c *call) {
+	var req ChangePasswordRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	ok := s.userStep(w, c, true, func(p Portal) error {
+		return p.PortalChangePassword(r.Context(), c.sess.key, bounded(req.Current), req.Code, req.Password)
+	})
+	if ok {
+		s.endAccount(c.sess.key)
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func (s *Server) handlePortalTOTPStart(w http.ResponseWriter, _ *http.Request, c *call) {
+	p, ok := s.portal(w)
+	if !ok {
+		return
+	}
+	out, err := p.PortalTOTPStart(c.sess.key)
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	writeJSON(w, out)
+}
+
+func (s *Server) handlePortalTOTPConfirm(w http.ResponseWriter, r *http.Request, c *call) {
+	var req TOTPConfirmRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	ok := s.userStep(w, c, false, func(p Portal) error {
+		return p.PortalTOTPConfirm(r.Context(), c.sess.key, bounded(req.Password), req.Code)
+	})
+	if ok {
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// stillUser checks a user of the page on every call: the session ends
+// once the account loses its access in the directory or is blocked here.
+func (s *Server) stillUser(c *call) bool {
+	if s.o.Portal != nil && s.o.Portal.PortalAccess(c.sess.key) {
+		return true
+	}
+	if n := s.EndSessions(c.app, c.sess.key); n > 0 {
+		s.log.Info("user lost the access, its sessions ended", "account", c.sess.account, "sessions", n)
+	}
+	return false
+}

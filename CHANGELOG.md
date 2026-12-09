@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.9.0]
+- Stage 23c (calls of the user page; docs/web-api.md, «User page»): `/v1/web/portal/` — `info`, `login`, `login/code`, `session`, `logout`, `link/check`, `link/password`, `account`, `password/set`, `password/change`, `totp/start`, `totp/confirm`. Only in `server.mode = "vault"`, for the accounts of the profiles with `auth = "local"`, with a client token of the role `portal`. A token of the role `portal` opens no call of the panel and the other way round.
+- Sign-in with the own password and, for an account with 2FA, the code as a second step; the answer to a refused sign-in is the same for an unknown account, a wrong password and an account without access. While a transition period runs, an account without an own password signs in with the password of the directory once and can only set an own password; the password of the directory is not stored.
+- A user sets the first password with a one-time link, changes the password with the current one (and the 2FA code), and connects 2FA with the current password and a code. A refused new password is answered with the names of the broken rules.
+- Sessions of the user page: `[web.portal]` `session_idle` (10 m), `session_max` (1 h). After the own password is set or changed every web session of the account ends; a blocked, disabled or expired account loses its sessions with the next call.
+- Settings of the user page, changed in the panel (`PUT /v1/web/admin/settings`, field `page`) and kept in the store: the starting values of the password generator (`[vault.generator]`: `kind`, `words`, `length`), the name of the organization and the support contacts (`[web.portal]`: `org_name`, `support_contacts`).
+- Event `self_enrolled`; `web_login_fail` reason `no_local_password`.
+- Fixed (panel, since 0.8.0): failed web sign-ins are counted for the account a name denotes, whatever its spelling. Before, a name with a prefix before `\` had a counter of its own, so a locked account could still be tried, and a sign-in of one administrator could clear the failures of another.
+
 ## [0.8.0]
 - Stage 23b (administrators from the directory and the calls of the panel; docs/web-api.md): accounts of the `[web.admin]` role groups sign in to the panel (`kind = "directory"`) with their password and the 2FA of the panel. In `proxy` mode the password is checked by one bind to the directory and kept nowhere; in `vault` mode it is the own password and the sign-in needs no directory. Needs `[store]`. Without connected 2FA an account is refused whatever its groups.
 - The 2FA of the panel is connected with a one-time link an administrator creates (`POST /v1/web/admin/admins/{account}/link`, then `POST /v1/web/admin/enroll/start` and `/enroll/confirm`); it is separate from the 2FA an account uses for the applications.

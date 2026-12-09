@@ -85,7 +85,10 @@ type Options struct {
 	Directory Directory
 	// Panel serves the calls of the administrator panel (nil = they answer
 	// 503 unavailable).
-	Panel  Panel
+	Panel Panel
+	// Portal serves the calls of the user page (nil = sign-ins are refused
+	// and the other calls answer 503 unavailable).
+	Portal Portal
 	Events events.Sink
 	Logger *slog.Logger
 	Now    func() time.Time
@@ -111,6 +114,10 @@ type Route struct {
 	MinRole string
 	// Sensitive marks an action that asks for a fresh 2FA code (SPEC §21.1).
 	Sensitive bool
+	// Step is the step of a sign-in the call belongs to (SPEC §22.2): ""
+	// for a session that is signed in, StepTOTP or StepSetPassword for one
+	// that waits for that step, "*" for any session.
+	Step string
 }
 
 type handlerFunc func(s *Server, w http.ResponseWriter, r *http.Request, c *call)
@@ -161,6 +168,19 @@ var routeTable = []route{
 	{Route: Route{Method: "PUT", Path: adminPrefix + "settings", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleSettingsPut},
 	{Route: Route{Method: "GET", Path: adminPrefix + "sync/{profile}/held", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleHeld},
 	{Route: Route{Method: "POST", Path: adminPrefix + "sync/{profile}/held", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleHeldDecide},
+
+	{Route: Route{Method: "GET", Path: portalPrefix + "info", App: AppPortal}, h: (*Server).handlePortalInfo},
+	{Route: Route{Method: "POST", Path: portalPrefix + "login", App: AppPortal}, h: (*Server).handlePortalLogin},
+	{Route: Route{Method: "POST", Path: portalPrefix + "login/code", App: AppPortal, Session: true, Step: StepTOTP}, h: (*Server).handlePortalCode},
+	{Route: Route{Method: "GET", Path: portalPrefix + "session", App: AppPortal, Session: true, Step: stepAny}, h: (*Server).handlePortalSession},
+	{Route: Route{Method: "POST", Path: portalPrefix + "logout", App: AppPortal, Session: true, Step: stepAny}, h: (*Server).handleLogout},
+	{Route: Route{Method: "POST", Path: portalPrefix + "link/check", App: AppPortal}, h: (*Server).handlePortalLinkCheck},
+	{Route: Route{Method: "POST", Path: portalPrefix + "link/password", App: AppPortal}, h: (*Server).handlePortalLinkPassword},
+	{Route: Route{Method: "GET", Path: portalPrefix + "account", App: AppPortal, Session: true}, h: (*Server).handlePortalAccount},
+	{Route: Route{Method: "POST", Path: portalPrefix + "password/set", App: AppPortal, Session: true, Step: StepSetPassword}, h: (*Server).handlePortalSetPassword},
+	{Route: Route{Method: "POST", Path: portalPrefix + "password/change", App: AppPortal, Session: true}, h: (*Server).handlePortalChangePassword},
+	{Route: Route{Method: "POST", Path: portalPrefix + "totp/start", App: AppPortal, Session: true}, h: (*Server).handlePortalTOTPStart},
+	{Route: Route{Method: "POST", Path: portalPrefix + "totp/confirm", App: AppPortal, Session: true}, h: (*Server).handlePortalTOTPConfirm},
 }
 
 func init() {
@@ -190,12 +210,16 @@ type emergency struct {
 
 // state is the configuration-dependent part; Configure swaps it.
 type state struct {
-	clients   []client
-	lim       limits
-	idle      time.Duration
-	full      time.Duration
-	stepUp    time.Duration
-	emergency *emergency
+	clients []client
+	lim     limits
+	// idle and full are the lifetimes of the panel sessions, portalIdle
+	// and portalFull those of the user page.
+	idle       time.Duration
+	full       time.Duration
+	portalIdle time.Duration
+	portalFull time.Duration
+	stepUp     time.Duration
+	emergency  *emergency
 }
 
 // Server serves the web API.
@@ -212,8 +236,10 @@ type Server struct {
 	// average of their duration, the least time a failed sign-in takes.
 	slots chan struct{}
 	floor atomic.Int64
-	// dirFloor is the same for the checks of directory accounts.
-	dirFloor atomic.Int64
+	// dirFloor is the same for the checks of directory accounts, userFloor
+	// for the sign-ins of the user page.
+	dirFloor  atomic.Int64
+	userFloor atomic.Int64
 
 	// emu guards the last accepted 2FA step of the emergency administrator.
 	emu      sync.Mutex
@@ -250,9 +276,13 @@ func New(o Options) *Server {
 	}
 	s := &Server{o: o, log: o.Logger, routes: routeTable, slots: make(chan struct{}, hashSlots)}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
-	s.state.Store(&state{idle: config.WebMinSessionIdle, full: config.WebMinSessionIdle, stepUp: config.WebMinStepUpAfter})
-	s.sessions = newSessions(o.Rand, func(string) (time.Duration, time.Duration) {
+	s.state.Store(&state{idle: config.WebMinSessionIdle, full: config.WebMinSessionIdle, stepUp: config.WebMinStepUpAfter,
+		portalIdle: config.WebMinSessionIdle, portalFull: config.WebMinSessionIdle})
+	s.sessions = newSessions(o.Rand, func(app string) (time.Duration, time.Duration) {
 		st := s.state.Load()
+		if app == AppPortal {
+			return st.portalIdle, st.portalFull
+		}
 		return st.idle, st.full
 	})
 	s.counters = newCounters(store.BucketWebCounters, o.Counters, o.Logger)
@@ -268,14 +298,15 @@ func sleep(ctx context.Context, d time.Duration) {
 	}
 }
 
-// Configure installs the web clients, the session lifetimes, the
-// emergency administrator of [web] and the sign-in limits, which are the
+// Configure installs the web clients, the session lifetimes of both
+// applications, the emergency administrator of [web] and the sign-in limits, which are the
 // values of [ratelimit] counted apart from the LDAP limits. The previous
 // state stays on error. Sessions of the emergency administrator end when
 // its name, hash or secret changes.
 func (s *Server) Configure(w config.Web, rl config.Ratelimit, res SecretResolver) error {
 	st := &state{
 		idle: w.Admin.SessionIdle.D(), full: w.Admin.SessionMax.D(), stepUp: w.Admin.StepUpAfter.D(),
+		portalIdle: w.Portal.SessionIdle.D(), portalFull: w.Portal.SessionMax.D(),
 		lim: limits{
 			ip:      limit{max: rl.IP.MaxFailures, window: rl.IP.Window.D(), lock: rl.IP.LockDuration.D()},
 			account: limit{max: rl.Account.MaxFailures, window: rl.Account.Window.D(), lock: rl.Account.LockDuration.D()},
@@ -420,7 +451,8 @@ type call struct {
 
 // serve decides a request: the web client by token and source, its role
 // against the application of the path, then the route, the session, the
-// CSRF token, the administrator role and the age of the 2FA check.
+// CSRF token, the step of the session, the administrator role and the age
+// of the 2FA check.
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	st := s.state.Load()
 	source := remoteIP(r)
@@ -478,12 +510,16 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, c *call, rt *
 		return false
 	}
 	c.sess, c.sid = &sess, sid
-	if sess.kind == KindDirectory && !s.stillAdmin(c) {
+	if (sess.kind == KindDirectory && !s.stillAdmin(c)) || (sess.kind == KindUser && !s.stillUser(c)) {
 		writeError(w, http.StatusUnauthorized, "session_required", "sign in again")
 		return false
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead && !sess.csrfOK(r.Header.Get(HeaderCSRF)) {
 		writeError(w, http.StatusForbidden, "csrf_failed", "the request does not carry the token of the session")
+		return false
+	}
+	if rt.Step != stepAny && rt.Step != sess.step {
+		writeError(w, http.StatusForbidden, "wrong_step", "the session does not open this call")
 		return false
 	}
 	if rt.MinRole != "" && roleRank[sess.role] < roleRank[rt.MinRole] {
@@ -609,14 +645,16 @@ type apiError struct {
 	Code  string `json:"code"`
 }
 
-func writeJSON(w http.ResponseWriter, v any) {
+func writeJSON(w http.ResponseWriter, v any) { writeJSONStatus(w, http.StatusOK, v) }
+
+func writeJSONStatus(w http.ResponseWriter, status int, v any) {
 	b, err := json.Marshal(v)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal", "response encoding failed")
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
+	w.WriteHeader(status)
 	_, _ = w.Write(append(b, '\n')) //nolint:errcheck // the client may be gone
 }
 
