@@ -73,6 +73,7 @@ func (v *vaultState) syncAdmins(ctx context.Context, src dirstate.AdminSource, g
 		log.Warn("administrator selection not written", "err", err)
 		return false
 	}
+	v.setSelection(admins)
 	log.Info("administrator selection synced", "accounts", len(admins))
 	return true
 }
@@ -86,6 +87,7 @@ func (v *vaultState) clearAdmins(ctx context.Context) {
 				if err := dirstate.SaveAdmins(v.st, nil); err != nil {
 					v.logger().Warn("administrator selection not cleared", "err", err)
 				} else {
+					v.setSelection(nil)
 					v.logger().Info("administrator selection cleared: [web.admin] has no role group")
 				}
 			}
@@ -97,4 +99,28 @@ func (v *vaultState) clearAdmins(ctx context.Context) {
 		case <-v.adminKick:
 		}
 	}
+}
+
+// setSelection replaces the cached selection after a sync.
+func (v *vaultState) setSelection(admins []dirstate.Admin) {
+	v.adminMu.Lock()
+	v.admins, v.adminsLoaded = admins, true
+	v.adminMu.Unlock()
+}
+
+// selection returns the administrator selection: the one of the last
+// sync, or the stored one until the first sync of this process ends. The
+// slice is shared: it is read, never changed.
+func (v *vaultState) selection() ([]dirstate.Admin, error) {
+	v.adminMu.Lock()
+	defer v.adminMu.Unlock()
+	if v.adminsLoaded {
+		return v.admins, nil
+	}
+	admins, err := dirstate.LoadAdmins(v.st)
+	if err != nil {
+		return nil, err
+	}
+	v.admins, v.adminsLoaded = admins, true
+	return admins, nil
 }

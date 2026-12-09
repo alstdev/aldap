@@ -2,6 +2,16 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 23b — адміністратори з каталогу, виклики панелі, версія 0.8.0 (2026-12-09)
+- Зроблено: вхід `kind = "directory"` (вибірка адміністраторів зі сховища, порядок: роль → стан доступу й блокування → 2FA панелі → пароль → код; у `proxy` — один bind до каталогу, у `vault` — власний пароль); підключення 2FA панелі за посиланням `admin_2fa` (`enroll/start`, `enroll/confirm`); сесія перевіряє роль і доступ на кожному виклику.
+- Виклики панелі `/v1/web/admin/`: `overview`, `users`, `users/{account}` (`block`, `link`, `totp`), `locks`, `blocks`, `events`, `apps` (`transition`), `admins` (`link`), `settings`, `sync/{profile}/held`; ролі й чутливі дії — у таблиці маршрутів `internal/webapi/server.go`.
+- Код: `internal/webapi/{directory,panel}.go` (інтерфейси `Directory`, `Panel`), `cmd/aldap/{webadmins,webpanel}.go` (реалізація на контролері); `vaultState.twofa` — записи 2FA й посилання є завжди, коли є `[store]`; строк дії посилань у сховищі (`internal/vault/settings.go`).
+- Події `admin_action`, `settings_changed`; причини `web_login_fail`: `totp_not_enrolled`, `no_access`, `link_invalid`.
+- Тести: 86 (каталог, обидва режими), 87, 89, 90 для панелі — `cmd/aldap/stage23b_test.go` (стенд `startPanel` зі спільним годинником вебу і сховища), `internal/webapi/{directory,panel}_test.go`; покриття webapi 95%.
+- Налаштування сторінки користувача (генератор, назва організації, контакти) перенесено до 23c разом із `[web.portal]`.
+- OPEN: стан доступу для `kind = "generic"` (без змін).
+- Далі: Stage 23c — `[web.portal]`, виклики `/v1/web/portal/*`, завершення сесій після зміни пароля і блокування; сценарії 83, 84, 90 повністю; тест «токен `portal` не відкриває жодного виклику панелі».
+
 ## Stage 23a — listener вебу, сесії, аварійний адміністратор, версія 0.7.0 (2026-12-09)
 - Stage 23 поділено на 23a–23d (`TASKS.md`, `docs/DECISIONS.md`); зроблено 23a.
 - Зроблено: `internal/webapi` (клієнти з ролями, порядок перевірок, сесії та CSRF у пам'яті, підвищення довіри, лічильники входів із записом у сховище, аварійний адміністратор, однакова відмова з вирівнюванням часу); `cmd/aldap/web.go` (listener `[web]`, лише TLS, reload); конфігурація `[web]`, `[[web.client]]`, `[web.admin]` `emergency_*`, `session_*`, `step_up_after`; сховище — схема 4 (`web_counters`); події `web_login_ok|fail`, `web_blocked`.

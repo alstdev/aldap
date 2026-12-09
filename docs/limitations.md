@@ -74,6 +74,18 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 13
   memory** and start from zero after a restart.
 - **`aldapctl admin totp-show` prints the 2FA secret on the terminal:** it stays in the scrollback
   until the screen is cleared.
+- **Administrators from the directory need `[store]`** in both modes: the members of the role
+  groups and the 2FA of the panel are kept there. Without it only the emergency administrator
+  signs in.
+- **A 2FA secret shown for connecting the 2FA of the panel waits in memory for 15 minutes:** after
+  a restart the page is opened again with the same link.
+- **`last_login` and the history of an account in the panel come from the event buffer**
+  (`events.buffer_size`): older events are not shown, and a restart empties them.
+- **The list of users of the panel holds the accounts of the directory copies** (`cache.mode =
+  "replica"`): an account outside every copy is not listed and can be blocked by name only while
+  the directory answers.
+- **Web sign-in locks are not listed in the panel and cannot be lifted there:** they end after
+  `ratelimit.*.lock_duration`.
 - **Store backups follow the key in force when they were taken:** after `aldapctl store rekey` an
   older backup needs the previous halves.
 

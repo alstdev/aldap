@@ -1,0 +1,633 @@
+package main
+
+// This file: the data and the actions of the administrator panel for the
+// web API (SPEC §21). The accounts come from the directory copies, so the
+// pages work without the upstream; what needs own passwords answers
+// api.ErrNotVault in proxy mode.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/netip"
+	"sort"
+	"strings"
+	"time"
+
+	"aldap/internal/api"
+	"aldap/internal/dirstate"
+	"aldap/internal/events"
+	"aldap/internal/ratelimit"
+	"aldap/internal/vault"
+	"aldap/internal/vdir"
+	"aldap/internal/webapi"
+)
+
+// Sizes of the lists the panel shows from the event buffer.
+const (
+	overviewEvents = 20
+	historyEvents  = 50
+)
+
+// Overview implements webapi.Panel.
+func (c *controller) Overview(context.Context) (webapi.Overview, error) {
+	d := c.daemon()
+	out := webapi.Overview{Mode: d.cfg.Server.Mode, Version: version, Store: c.StoreStatus(), Replicas: c.Replicas(), Apps: c.Apps(),
+		Upstreams: []webapi.OverviewUpstream{}, Warnings: []webapi.Warning{}}
+	for _, name := range sortedKeys(d.upstreams) {
+		u := webapi.OverviewUpstream{Name: name, Servers: []webapi.UpstreamServer{}}
+		for _, s := range d.upstreams[name].Status() {
+			u.Servers = append(u.Servers, webapi.UpstreamServer{URL: s.URL, State: s.State.String()})
+		}
+		out.Upstreams = append(out.Upstreams, u)
+	}
+	out.Blocks = out.Store.Blocks
+	out.Locks = len(d.state.limiter.Locks())
+	out.Events = d.state.bus.Last(overviewEvents)
+	for _, w := range d.warnings {
+		out.Warnings = append(out.Warnings, webapi.Warning{Key: w.Path, Message: w.Msg})
+	}
+	return out, nil
+}
+
+// accountNames lists the keys the limiter and the events may know an
+// account under: its account name, its UPN and its DN.
+func accountNames(a *dirstate.Account) []string {
+	var out []string
+	for _, n := range []string{a.SAM, a.UPN, a.DN} {
+		if k := ratelimit.AccountKey(n); k != "" {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// panelState is what the store, the limiter and the event buffer know
+// about the accounts at one moment.
+type panelState struct {
+	passwords, totps map[string]bool
+	links            map[string]vault.LinkInfo
+	locks            map[string]bool
+	logins           map[string]time.Time
+}
+
+// panelState reads the state for the list of users. Without own
+// passwords (proxy mode, no store) those columns stay empty.
+func (c *controller) panelState(d *daemon) (*panelState, error) {
+	st := &panelState{passwords: map[string]bool{}, totps: map[string]bool{}, links: map[string]vault.LinkInfo{}, locks: map[string]bool{}, logins: map[string]time.Time{}}
+	if v := d.state.vault; v != nil && v.pw != nil {
+		if v.Locked() {
+			return nil, api.ErrStoreLocked
+		}
+		var err error
+		if st.passwords, st.totps, st.links, err = userState(v); err != nil {
+			return nil, err
+		}
+	}
+	for _, l := range d.state.limiter.Locks() {
+		if l.Target == ratelimit.TargetAccount {
+			st.locks[l.Key] = true
+		}
+	}
+	d.state.bus.Each(0, func(r events.Record) bool {
+		if r.Event == events.BindOK && r.Account != "" {
+			if t, err := time.Parse(time.RFC3339Nano, r.TS); err == nil {
+				st.logins[ratelimit.AccountKey(r.Account)] = t
+			}
+		}
+		return true
+	})
+	return st, nil
+}
+
+// userRow renders an account for the panel.
+func (d *daemon) userRow(ca *copyAccount, st *panelState) webapi.UserRow {
+	a := &ca.acct
+	now := time.Now()
+	u := api.User{Account: a.Name(), Key: a.Key(), DN: a.DN, UPN: a.UPN, Profiles: ca.profiles, Access: api.AccessOK,
+		OwnPassword: st.passwords[a.Key()], TOTP: st.totps[a.Key()]}
+	if v := d.state.vault; v != nil {
+		now = v.now()
+		u.Blocked = v.blocks.Blocked(a.GUID, a.DN)
+	}
+	if r := a.Refusal(now, d.cfg.Directory.RespectLockout); r != "" {
+		u.Access = r
+	}
+	if t, ok := a.ExpiresAt(); ok {
+		u.Expires = &t
+	}
+	if l, ok := st.links[a.Key()]; ok {
+		u.Link = &api.UserLinkInfo{Purpose: l.Purpose, By: l.By, Created: l.Created, Expires: l.Expires}
+	}
+	row := webapi.UserRow{User: u}
+	for _, n := range accountNames(a) {
+		row.Locked = row.Locked || st.locks[n]
+		if t, ok := st.logins[n]; ok && (row.LastLogin == nil || t.After(*row.LastLogin)) {
+			row.LastLogin = &t
+		}
+	}
+	return row
+}
+
+// keepUser applies the search text and the filter of the list.
+func keepUser(row *webapi.UserRow, ca *copyAccount, q webapi.UserQuery) bool {
+	if q.Q != "" {
+		needle := strings.ToLower(q.Q)
+		if !strings.Contains(strings.ToLower(row.Account), needle) && !strings.Contains(strings.ToLower(row.UPN), needle) &&
+			!strings.Contains(strings.ToLower(row.DN), needle) {
+			return false
+		}
+	}
+	switch q.Filter {
+	case webapi.FilterBlocked:
+		return row.Blocked
+	case webapi.FilterDisabled:
+		return row.Access != api.AccessOK
+	case webapi.FilterNoPassword:
+		return ca.local && !row.OwnPassword
+	case webapi.FilterLocked:
+		return row.Locked
+	}
+	return true
+}
+
+// UserList implements webapi.Panel.
+func (c *controller) UserList(_ context.Context, q webapi.UserQuery) (webapi.UserPage, error) {
+	d := c.daemon()
+	if q.Filter == webapi.FilterNoPassword && (d.state.vault == nil || d.state.vault.pw == nil) {
+		return webapi.UserPage{}, api.ErrNotVault
+	}
+	st, err := c.panelState(d)
+	if err != nil {
+		return webapi.UserPage{}, err
+	}
+	accts := d.copyAccounts()
+	rows := make([]webapi.UserRow, 0, len(accts))
+	for i := range accts {
+		row := d.userRow(&accts[i], st)
+		if keepUser(&row, &accts[i], q) {
+			rows = append(rows, row)
+		}
+	}
+	out := webapi.UserPage{Total: len(rows), Page: q.Page, PerPage: q.PerPage, Users: []webapi.UserRow{}}
+	if from := (q.Page - 1) * q.PerPage; from >= 0 && from < len(rows) {
+		out.Users = rows[from:min(from+q.PerPage, len(rows))]
+	}
+	return out, nil
+}
+
+// lockView renders a temporary lock.
+func lockView(l ratelimit.LockInfo) webapi.Lock {
+	return webapi.Lock{Target: l.Target, Key: l.Key, Until: l.Until.UTC(), Failures: l.Failures, Source: l.Source, Reason: l.Reason, Profile: l.Profile}
+}
+
+// UserCard implements webapi.Panel.
+func (c *controller) UserCard(_ context.Context, account string) (webapi.UserCard, error) {
+	d := c.daemon()
+	ca, err := d.findCopyAccount(account)
+	if err != nil {
+		return webapi.UserCard{}, err
+	}
+	st, err := c.panelState(d)
+	if err != nil {
+		return webapi.UserCard{}, err
+	}
+	out := webapi.UserCard{UserRow: d.userRow(&ca, st), Locks: []webapi.Lock{}, History: []events.Record{}}
+	if v := d.state.vault; v != nil {
+		if b, ok := v.blocks.Find(ca.acct.Key()); ok {
+			view := blockView(b)
+			out.Block = &view
+		}
+	}
+	names := map[string]bool{}
+	for _, n := range accountNames(&ca.acct) {
+		names[n] = true
+	}
+	for _, l := range d.state.limiter.Locks() {
+		if l.Target == ratelimit.TargetAccount && names[l.Key] {
+			out.Locks = append(out.Locks, lockView(l))
+		}
+	}
+	d.state.bus.Each(0, func(r events.Record) bool {
+		target, _ := r.Data["target"].(string) //nolint:errcheck // absent in most events
+		if (r.Account != "" && names[ratelimit.AccountKey(r.Account)]) || (r.Event == events.AdminAction && names[ratelimit.AccountKey(target)]) {
+			out.History = append(out.History, r)
+		}
+		return true
+	})
+	if n := len(out.History); n > historyEvents {
+		out.History = out.History[n-historyEvents:]
+	}
+	return out, nil
+}
+
+// UserBlock implements webapi.Panel. An account of the copies is blocked
+// without the upstream; another name is looked up in the directory, like
+// POST /v1/blocks does.
+func (c *controller) UserBlock(ctx context.Context, account string, req webapi.BlockRequest, by string) (api.Block, error) {
+	v, err := c.vault()
+	if err != nil {
+		return api.Block{}, err
+	}
+	if v.Locked() {
+		return api.Block{}, api.ErrStoreLocked
+	}
+	ca, err := c.daemon().findCopyAccount(account)
+	if errors.Is(err, api.ErrNotFound) {
+		return c.BlockSet(ctx, api.BlockRequest{Account: account, Reason: req.Reason, Until: req.Until}, by, dirstate.SourcePanel)
+	}
+	if err != nil {
+		return api.Block{}, err
+	}
+	b := dirstate.Block{Key: ca.acct.Key(), Account: ca.acct.Name(), DN: ca.acct.DN, Upstream: ca.upstream, Reason: req.Reason, By: by, Source: dirstate.SourcePanel}
+	if req.Until != nil {
+		b.Until = *req.Until
+	}
+	if err := v.blocks.Set(b); err != nil {
+		return api.Block{}, blockError(err)
+	}
+	stored, _ := v.blocks.Find(b.Key)
+	return blockView(stored), nil
+}
+
+// UserUnblock implements webapi.Panel.
+func (c *controller) UserUnblock(ctx context.Context, account, by string) error {
+	if ca, err := c.daemon().findCopyAccount(account); err == nil {
+		account = ca.acct.Key()
+	}
+	return c.BlockRemove(ctx, account, by, dirstate.SourcePanel)
+}
+
+// UserLinkRevoke implements webapi.Panel.
+func (c *controller) UserLinkRevoke(_ context.Context, account, by string) error {
+	v, err := c.ownPasswords()
+	if err != nil {
+		return err
+	}
+	ca, err := c.daemon().findCopyAccount(account)
+	if err != nil {
+		return err
+	}
+	if err := v.pw.RevokeLink(vaultAccount(ca.acct), by); err != nil {
+		if errors.Is(err, vault.ErrNotFound) {
+			return fmt.Errorf("link of %q: %w", ca.acct.Name(), api.ErrNotFound)
+		}
+		return vaultAPIError(err)
+	}
+	return nil
+}
+
+// Locks implements webapi.Panel.
+func (c *controller) Locks() []webapi.Lock {
+	locks := c.daemon().state.limiter.Locks()
+	out := make([]webapi.Lock, 0, len(locks))
+	for _, l := range locks {
+		out = append(out, lockView(l))
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Target != out[j].Target {
+			return out[i].Target < out[j].Target
+		}
+		return out[i].Key < out[j].Key
+	})
+	return out
+}
+
+// Unlock implements webapi.Panel: the key is taken in any form of the
+// name, like DELETE /v1/locks/{target}/{key}.
+func (c *controller) Unlock(target, key string) error {
+	key = strings.TrimSpace(key)
+	switch target {
+	case ratelimit.TargetIP:
+		a, err := netip.ParseAddr(key)
+		if err != nil {
+			return fmt.Errorf("%w: key is not an IP address", api.ErrBadRequest)
+		}
+		key = a.Unmap().String()
+	case ratelimit.TargetAccount:
+		if key = ratelimit.AccountKey(key); key == "" {
+			return fmt.Errorf("%w: key does not name an account", api.ErrBadRequest)
+		}
+	default:
+		return fmt.Errorf("%w: target must be ip or account", api.ErrBadRequest)
+	}
+	if !c.daemon().state.limiter.Unlock(target, key, ratelimit.SourcePanel) {
+		return fmt.Errorf("lock of %s %s: %w", target, key, api.ErrNotFound)
+	}
+	return nil
+}
+
+// Events implements webapi.Panel.
+func (c *controller) Events(q webapi.EventQuery) []events.Record {
+	var types map[string]bool
+	if len(q.Types) > 0 {
+		types = map[string]bool{}
+		for _, t := range q.Types {
+			types[t] = true
+		}
+	}
+	out := []events.Record{}
+	c.daemon().state.bus.Each(q.Since, func(r events.Record) bool {
+		if types == nil || types[r.Event] {
+			out = append(out, r)
+		}
+		return q.Tail || len(out) < q.Limit
+	})
+	if n := len(out); q.Tail && n > q.Limit {
+		out = out[n-q.Limit:]
+	}
+	return out
+}
+
+// Apps implements webapi.Panel.
+func (c *controller) Apps() []webapi.App {
+	d := c.daemon()
+	var passwords map[string]bool
+	v := d.state.vault
+	if v != nil && v.pw != nil && !v.Locked() {
+		passwords, _ = v.pw.PasswordKeys() //nolint:errcheck // without them the count is left out
+	}
+	infos := c.Profiles()
+	out := make([]webapi.App, 0, len(infos))
+	for _, info := range infos {
+		out = append(out, d.appView(v, info, passwords))
+	}
+	return out
+}
+
+// appView renders a profile for the panel.
+func (d *daemon) appView(v *vaultState, info api.ProfileInfo, passwords map[string]bool) webapi.App {
+	p := d.cfg.Profiles[info.Name]
+	app := webapi.App{ProfileInfo: info, Auth: p.Auth, SecondFactor: p.SecondFactor}
+	if p.Auth != "local" || v == nil || v.pw == nil {
+		return app
+	}
+	tr := &webapi.Transition{}
+	ptr := func(t time.Time) *time.Time {
+		if t.IsZero() {
+			return nil
+		}
+		t = t.UTC()
+		return &t
+	}
+	configured := p.Transition()
+	tr.Configured = ptr(configured)
+	if stored, ok, err := v.pw.TransitionOverride(info.Name); err == nil && ok {
+		tr.Overridden, tr.Stored = true, ptr(stored)
+	}
+	until := v.pw.Transition(info.Name, configured)
+	tr.Until, tr.Active = ptr(until), v.now().Before(until)
+	app.Transition = tr
+	if passwords == nil {
+		return app
+	}
+	for _, sp := range d.profiles {
+		if sp.name != info.Name || sp.cache == nil || sp.cache.replica == nil {
+			continue
+		}
+		if data, _, ok := sp.cache.replica.Current(); ok {
+			n := 0
+			for _, a := range vdir.ReplicaAccounts(data) {
+				if !passwords[a.Key()] {
+					n++
+				}
+			}
+			app.NoPassword = &n
+		}
+	}
+	return app
+}
+
+// SetTransition implements webapi.Panel.
+func (c *controller) SetTransition(profile string, until *time.Time) (webapi.App, error) {
+	v, err := c.ownPasswords()
+	if err != nil {
+		return webapi.App{}, err
+	}
+	d := c.daemon()
+	p, ok := d.cfg.Profiles[profile]
+	if !ok {
+		return webapi.App{}, fmt.Errorf("profile %q: %w", profile, api.ErrNotFound)
+	}
+	if p.Auth != "local" {
+		return webapi.App{}, fmt.Errorf("%w: profile %q does not use own passwords (auth = \"local\")", api.ErrBadRequest, profile)
+	}
+	if until == nil {
+		err = v.pw.ResetTransition(profile)
+	} else {
+		err = v.pw.SetTransition(profile, *until)
+	}
+	if err != nil {
+		return webapi.App{}, vaultAPIError(err)
+	}
+	for _, info := range c.Profiles() {
+		if info.Name == profile {
+			passwords, _ := v.pw.PasswordKeys() //nolint:errcheck // without them the count is left out
+			return d.appView(v, info, passwords), nil
+		}
+	}
+	return webapi.App{}, fmt.Errorf("profile %q: %w", profile, api.ErrNotFound)
+}
+
+// Admins implements webapi.Panel.
+func (c *controller) Admins() ([]webapi.Admin, error) {
+	if !c.AdminsEnabled() {
+		return []webapi.Admin{}, nil
+	}
+	d, v, err := c.adminStore()
+	if err != nil {
+		return nil, err
+	}
+	admins, err := v.selection()
+	if err != nil {
+		return nil, vaultAPIError(err)
+	}
+	totps, err := v.twofa.TOTPKeys()
+	if err != nil {
+		return nil, vaultAPIError(err)
+	}
+	links, err := v.twofa.Links()
+	if err != nil {
+		return nil, vaultAPIError(err)
+	}
+	out := make([]webapi.Admin, 0, len(admins))
+	for i := range admins {
+		a := &admins[i].Account
+		key := adminKeyPrefix + a.Key()
+		adm := webapi.Admin{Account: a.Name(), Key: a.Key(), Role: admins[i].Role, Access: api.AccessOK, Blocked: v.blocks.Blocked(a.GUID, a.DN), TOTP: totps[key]}
+		if r := a.Refusal(v.now(), d.cfg.Directory.RespectLockout); r != "" {
+			adm.Access = r
+		}
+		if l, ok := links[key]; ok {
+			adm.Link = &api.UserLinkInfo{Purpose: l.Purpose, By: l.By, Created: l.Created, Expires: l.Expires}
+		}
+		out = append(out, adm)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := strings.ToLower(out[i].Account), strings.ToLower(out[j].Account)
+		if a != b {
+			return a < b
+		}
+		return out[i].Key < out[j].Key
+	})
+	return out, nil
+}
+
+// AdminLink implements webapi.Panel: the link an administrator from the
+// directory connects the 2FA of the panel with (SPEC §19.2).
+func (c *controller) AdminLink(_ context.Context, account, by string) (api.UserLink, error) {
+	d, v, err := c.adminStore()
+	if err != nil {
+		return api.UserLink{}, err
+	}
+	adm, ok, err := v.findAdmin(account)
+	if err != nil {
+		return api.UserLink{}, vaultAPIError(err)
+	}
+	if !ok {
+		return api.UserLink{}, fmt.Errorf("administrator %q: %w", account, api.ErrNotFound)
+	}
+	if !d.adminAllowed(v, &adm.Account) {
+		return api.UserLink{}, fmt.Errorf("%w: account %q has no access", api.ErrBadRequest, adm.Account.Name())
+	}
+	l, err := v.twofa.CreateLink(adminVaultAccount(&adm.Account), vault.PurposeAdmin2FA, by)
+	if err != nil {
+		return api.UserLink{}, vaultAPIError(err)
+	}
+	return api.UserLink{Account: adm.Account.Name(), Code: l.Code, Purpose: l.Purpose, Expires: l.Expires}, nil
+}
+
+// Keys of settings_changed.
+const (
+	keyPolicyPrefix = "vault.policy."
+	keyLinkTTL      = "vault.link.ttl"
+)
+
+// Settings implements webapi.Panel.
+func (c *controller) Settings() (webapi.Settings, error) {
+	d := c.daemon()
+	v := d.state.vault
+	configured := vaultSettings(d.cfg.Vault)
+	out := webapi.Settings{Mode: d.cfg.Server.Mode, Link: webapi.LinkSettings{ConfiguredS: seconds(configured.LinkTTL), EffectiveS: seconds(configured.LinkTTL),
+		MinS: seconds(vault.MinLinkTTL), MaxS: seconds(vault.MaxLinkTTL)}}
+	if v == nil {
+		return out, nil
+	}
+	if v.Locked() {
+		return webapi.Settings{}, api.ErrStoreLocked
+	}
+	stored, ok, err := v.twofa.LinkTTLOverride()
+	if err != nil {
+		return webapi.Settings{}, vaultAPIError(err)
+	}
+	if ok {
+		s := seconds(stored)
+		out.Link.StoredS, out.Link.EffectiveS = &s, s
+	}
+	if v.pw == nil {
+		return out, nil
+	}
+	ps := &webapi.PolicySettings{Configured: configured.Policy, Warnings: []string{}}
+	if ps.Stored, err = v.pw.PolicyOverride(); err != nil {
+		return webapi.Settings{}, vaultAPIError(err)
+	}
+	if ps.Effective, err = v.pw.Policy(); err != nil {
+		return webapi.Settings{}, vaultAPIError(err)
+	}
+	if ps.Effective.MinLength < vault.RecommendedMinLength {
+		ps.Warnings = append(ps.Warnings, "min_length")
+	}
+	if d.cfg.Vault.Policy.BreachedCheck == "off" {
+		ps.Warnings = append(ps.Warnings, "breached_check")
+	}
+	out.Policy = ps
+	return out, nil
+}
+
+func seconds(d time.Duration) int64 { return int64(d / time.Second) }
+
+// policyDiff names the keys whose stored value differs between a and b.
+func policyDiff(a, b vault.PolicyOverride) []string {
+	var out []string
+	num := func(key string, x, y *int) {
+		if (x == nil) != (y == nil) || (x != nil && *x != *y) {
+			out = append(out, keyPolicyPrefix+key)
+		}
+	}
+	flag := func(key string, x, y *bool) {
+		if (x == nil) != (y == nil) || (x != nil && *x != *y) {
+			out = append(out, keyPolicyPrefix+key)
+		}
+	}
+	num("min_length", a.MinLength, b.MinLength)
+	num("max_length", a.MaxLength, b.MaxLength)
+	flag("require_upper", a.RequireUpper, b.RequireUpper)
+	flag("require_lower", a.RequireLower, b.RequireLower)
+	flag("require_digit", a.RequireDigit, b.RequireDigit)
+	flag("require_symbol", a.RequireSymbol, b.RequireSymbol)
+	flag("ascii_only", a.ASCIIOnly, b.ASCIIOnly)
+	flag("deny_username", a.DenyUsername, b.DenyUsername)
+	num("history", a.History, b.History)
+	return out
+}
+
+// SetSettings implements webapi.Panel: the request is the full set of
+// stored values. Everything is checked before anything is written.
+func (c *controller) SetSettings(req webapi.SettingsRequest) (webapi.Settings, []string, error) {
+	v, err := c.vault()
+	if err != nil {
+		return webapi.Settings{}, nil, err
+	}
+	if v.Locked() {
+		return webapi.Settings{}, nil, api.ErrStoreLocked
+	}
+	var want vault.PolicyOverride
+	if req.Policy != nil {
+		want = *req.Policy
+	}
+	var keys []string
+	if v.pw == nil {
+		if !want.Empty() {
+			return webapi.Settings{}, nil, api.ErrNotVault
+		}
+	} else {
+		cur, err := v.pw.PolicyOverride()
+		if err != nil {
+			return webapi.Settings{}, nil, vaultAPIError(err)
+		}
+		keys = policyDiff(cur, want)
+		if err := want.Apply(vaultSettings(c.daemon().cfg.Vault).Policy).Validate(); err != nil {
+			return webapi.Settings{}, nil, fmt.Errorf("%w: policy: %v", api.ErrBadRequest, err) //nolint:errorlint // one sentinel, the cause as text
+		}
+	}
+	curTTL, hasTTL, err := v.twofa.LinkTTLOverride()
+	if err != nil {
+		return webapi.Settings{}, nil, vaultAPIError(err)
+	}
+	var wantTTL time.Duration
+	if req.LinkTTLS != nil {
+		wantTTL = time.Duration(*req.LinkTTLS) * time.Second
+		if *req.LinkTTLS < seconds(vault.MinLinkTTL) || *req.LinkTTLS > seconds(vault.MaxLinkTTL) {
+			return webapi.Settings{}, nil, fmt.Errorf("%w: link_ttl_s must be %d-%d", api.ErrBadRequest, seconds(vault.MinLinkTTL), seconds(vault.MaxLinkTTL))
+		}
+	}
+	linkChanged := hasTTL != (req.LinkTTLS != nil) || (hasTTL && curTTL != wantTTL)
+	if len(keys) > 0 {
+		if err := v.pw.SetPolicyOverride(want); err != nil {
+			return webapi.Settings{}, nil, vaultAPIError(err)
+		}
+	}
+	if linkChanged {
+		if req.LinkTTLS == nil {
+			err = v.twofa.ResetLinkTTL()
+		} else {
+			err = v.twofa.SetLinkTTL(wantTTL)
+		}
+		if err != nil {
+			return webapi.Settings{}, nil, vaultAPIError(err)
+		}
+		keys = append(keys, keyLinkTTL)
+	}
+	out, err := c.Settings()
+	return out, keys, err
+}

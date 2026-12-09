@@ -49,6 +49,8 @@ func TestSchema_EveryKindValidates(t *testing.T) {
 		events.WebLoginOK:          {"app": "admin", "kind": "emergency"},
 		events.WebLoginFail:        {"app": "portal", "kind": "user"},
 		events.WebBlocked:          {"app": "admin", "target": "account", "key": "alice", "until": "2026-10-19T10:15:00Z"},
+		events.AdminAction:         {"action": "block", "target": "dan", "by": "alice", "role": "operator"},
+		events.SettingsChanged:     {"keys": []string{"vault.link.ttl"}, "by": "alice"},
 		events.ShadowDiff: {"base": "ou=users,dc=x", "scope": "sub", "filter_norm": "(uid=a)", "added": []string{"cn=b,ou=users,dc=x"}, "removed": []string{},
 			"added_count": 1, "removed_count": 0, "results": 1, "shadow_results": 2, "result_code": 0, "shadow_result_code": 0},
 	}

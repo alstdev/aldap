@@ -4,8 +4,8 @@ SPEC §19.2, §19.4, §20.2, §21.1, §23. The administrator panel and the user 
 web containers that hold no key, no store and no directory connection: everything they do is a call
 to this API. Sessions, sign-in limits and every permission check live in the core.
 
-This document covers the listener, the client tokens, sessions and the sign-in of the emergency
-administrator. Calls are listed in `docs/openapi.yaml` under `/v1/web/`.
+This document covers the listener, the client tokens, sessions, the sign-in of administrators and
+the calls of the panel. Every call with its fields is in `docs/openapi.yaml` under `/v1/web/`.
 
 ## Listener
 
@@ -107,6 +107,118 @@ emergency_totp_secret_file = "/run/secrets/web_admin_totp_secret"
 - A code is accepted once. Changing the name, the hash or the secret ends the sessions of the
   emergency administrator at the next reload.
 
+### Administrators from the directory
+
+```toml
+[web.admin]
+upstream = "ad"           # may be omitted with one upstream
+admin_group = "CN=ALDAP Admins,OU=Groups,DC=example,DC=org"
+operator_group = "CN=ALDAP Operators,OU=Groups,DC=example,DC=org"
+viewer_group = "CN=ALDAP Viewers,OU=Groups,DC=example,DC=org"
+```
+
+- Needs `[store]`: the members of the groups (nested ones included) are kept there, so the list
+  survives a restart and an unreachable directory. The highest role of an account wins.
+- A sign-in (`kind = "directory"`) is checked in this order: the account has a role; the directory
+  has not disabled or expired it and it is not blocked here; the 2FA of the panel is connected; the
+  password; the code. Without connected 2FA the password is not looked at: membership in a group
+  alone opens nothing.
+- The password: in `proxy` mode one bind to the directory of `[web.admin]` (the password is used
+  for this bind and kept nowhere); in `vault` mode the own password of the account. In `vault`
+  mode the sign-in needs no directory.
+- The 2FA of the panel is separate from the 2FA an account connects for the applications: neither
+  secret is accepted in place of the other, and a link for a password connects no 2FA.
+- The name is taken as `user`, `user@realm`, `DOMAIN\user` or the DN; all forms share one counter
+  of failed sign-ins.
+- An unreachable directory (in `proxy` mode) or a locked store refuses the sign-in like any other
+  refusal and is not counted against the account (`web_login_fail` with reason `unavailable`).
+- The role and the access are read again on every call: an account that lost its role, was
+  disabled or expired in the directory, or was blocked here loses its sessions with the next call;
+  a changed role applies from the next call.
+
+Connecting the 2FA of the panel:
+
+1. An administrator with the `admin` role (the emergency one, the first time) creates a link:
+   `POST /v1/web/admin/admins/{account}/link`. The code is in this answer only; a new link
+   replaces the previous one. The lifetime is that of every link (`[vault] link_ttl`, or the value
+   stored in the panel).
+2. `POST /v1/web/admin/enroll/start` with `username` and `link` answers with a new secret and its
+   `otpauth` URI. The secret waits in memory for 15 minutes; the link stays valid.
+3. `POST /v1/web/admin/enroll/confirm` with `username`, `link` and a `code` of that secret
+   connects the 2FA and uses the link up. A wrong code is `403 invalid_code` and keeps the link.
+
+Both calls need no session. Every wrong pair of name and link is the same `403 invalid_link`, and
+every refusal counts as a failed sign-in of that name and address.
+
+## Calls of the panel
+
+All paths are under `/v1/web/admin/`. `{account}` is the account name, the UPN, `DOMAIN\user` or
+the DN, percent-encoded. A sensitive action needs a 2FA check not older than `step_up_after`.
+
+| Call | Role | Sensitive |
+|---|---|---|
+| `GET overview` | viewer | |
+| `GET users` (`q`, `filter`, `page`, `per_page`), `GET users/{account}` | viewer | |
+| `POST users/{account}/block`, `DELETE users/{account}/block` | operator | yes |
+| `POST users/{account}/link`, `DELETE users/{account}/link` | operator | yes |
+| `DELETE users/{account}/totp` | operator | yes |
+| `GET locks` | viewer | |
+| `DELETE locks/{target}/{key}` | operator | |
+| `GET blocks` | viewer | |
+| `GET events` (`since`, `limit`, `types`, `tail`) | viewer | |
+| `GET apps` | viewer | |
+| `PUT apps/{profile}/transition`, `DELETE apps/{profile}/transition` | admin | yes |
+| `GET admins` | viewer | |
+| `POST admins/{account}/link` | admin | yes |
+| `GET settings` | viewer | |
+| `PUT settings` | admin | yes |
+| `GET sync/{profile}/held` | viewer | |
+| `POST sync/{profile}/held` | admin | yes |
+
+- The accounts come from the directory copies (`cache.mode = "replica"`), so the list and the card
+  work without the directory. `filter` is `all`, `blocked`, `disabled` (the access state of the
+  copy is not `ok`), `no_password` (profiles with own passwords) or `locked` (a temporary lock).
+  A page holds 50 accounts unless `per_page` (at most 200) says otherwise.
+- `last_login` of an account and the history of its card are read from the event buffer
+  (`[events] buffer_size`): they reach as far back as the buffer does.
+- `GET locks` and `DELETE locks/{target}/{key}` are the temporary locks of LDAP. The locks of the
+  web sign-in are not listed and end by themselves.
+- `GET events` returns records oldest first; `tail=true` returns the newest `limit` records.
+- No answer carries a password hash or a 2FA secret. The code of a link is only in the answer of
+  the call that creates it.
+- Every change of state emits `admin_action` with the action, its target, the account and the
+  role of the administrator and the address of the browser.
+
+Refusals of these calls:
+
+| Code | Status | Meaning |
+|---|---|---|
+| `not_found`, `not_held` | 404 | no such account, profile, lock, link or held snapshot |
+| `no_store` | 409 | the action needs `[store]` |
+| `not_vault` | 409 | the action needs `server.mode = "vault"` |
+| `exists`, `ambiguous`, `held_changed`, `not_replica` | 409 | the state does not allow the action |
+| `bad_request` | 400 | a value is missing or out of bounds |
+| `store_locked`, `unavailable` | 503 | the store is locked or the directory does not answer |
+
+### Settings
+
+`GET settings` shows, for each value, what the configuration says, what is stored and what is in
+force. `PUT settings` replaces the whole stored set: a value that is absent from the request goes
+back to the configuration. Everything is checked before anything is written.
+
+| Value | Request field | Mode |
+|---|---|---|
+| password policy (`min_length`, `max_length`, `require_upper`, `require_lower`, `require_digit`, `require_symbol`, `ascii_only`, `deny_username`, `history`) | `policy` | `vault` |
+| lifetime of new links, seconds (5 minutes to 72 hours) | `link_ttl_s` | both, with `[store]` |
+| end of the transition period of a profile | `PUT`/`DELETE apps/{profile}/transition` | `vault` |
+
+- Stored values are kept in the store, survive a restart and take precedence over the
+  configuration file.
+- A change emits `settings_changed` with the names of the changed values (`vault.policy.<name>`,
+  `vault.link.ttl`) and the administrator; the values themselves are not in the event.
+- `policy.warnings` names the values in force that are weaker than recommended (`min_length`
+  below 15, `breached_check = "off"`).
+
 ## Sign-in limits
 
 - Failed sign-ins are counted per browser address and per name, apart from the LDAP limits: they
@@ -115,6 +227,7 @@ emergency_totp_secret_file = "/run/secrets/web_admin_totp_secret"
   `window`, `lock_duration`). They always apply: `ratelimit.enabled = false` and the
   `allow_cidrs` / `allow_accounts` exemptions of `[ratelimit]` do not turn them off.
 - A successful sign-in clears the failures of the name, not of the address.
+- The two calls that connect the 2FA of the panel are counted the same way.
 - With `[store]` the counters and locks are kept in the store and survive a restart. Without it,
   or while the store is locked, they are kept in memory.
 - Events: `web_login_ok`, `web_login_fail`, `web_blocked` (docs/events.md).

@@ -1,4 +1,4 @@
-package api
+package api_test
 
 import (
 	"bufio"
@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"aldap/internal/api"
 	"aldap/internal/webapi"
 )
 
@@ -78,14 +79,14 @@ func openAPIOps(t *testing.T) []string {
 // docs/openapi.yaml match in both directions, scopes included.
 func TestOpenAPIRoutes(t *testing.T) {
 	spec := openAPIOps(t)
-	routes := Routes()
+	routes := api.Routes()
 	code := make([]string, 0, len(routes))
 	for _, r := range routes {
 		scope := r.Scope
 		switch scope {
-		case ScopePublic:
+		case api.ScopePublic:
 			scope = "public"
-		case ScopeMetrics:
+		case api.ScopeMetrics:
 			scope = "status:read"
 		}
 		code = append(code, r.Method+" "+r.Path+" "+scope)

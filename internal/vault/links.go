@@ -202,7 +202,7 @@ func (v *Vault) CreateLink(a Account, purpose, by string) (Link, error) {
 		return Link{}, err
 	}
 	now := v.now().UTC()
-	rec := &linkRecord{MAC: mac, Purpose: purpose, Account: a.Name, By: by, Created: now, Expires: now.Add(v.config().LinkTTL)}
+	rec := &linkRecord{MAC: mac, Purpose: purpose, Account: a.Name, By: by, Created: now, Expires: now.Add(v.LinkTTL())}
 	v.linkMu.Lock()
 	defer v.linkMu.Unlock()
 	old, err := v.link(a.Key)

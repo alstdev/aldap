@@ -196,3 +196,67 @@ func TestSettings_StoreFailures(t *testing.T) {
 		t.Fatalf("unknown setting: %v", err)
 	}
 }
+
+func TestLinkTTL_Settings(t *testing.T) {
+	f := newFixture(t)
+	configured := f.defaultsConfig.LinkTTL
+	if got := f.v.LinkTTL(); got != configured {
+		t.Fatalf("no stored value: %s", got)
+	}
+	if _, ok, err := f.v.LinkTTLOverride(); ok || err != nil {
+		t.Fatalf("no stored value: %v %v", ok, err)
+	}
+	for _, bad := range []time.Duration{0, MinLinkTTL - time.Second, MaxLinkTTL + time.Second, MinLinkTTL + time.Millisecond} {
+		if err := f.v.SetLinkTTL(bad); err == nil {
+			t.Errorf("lifetime %s accepted", bad)
+		}
+	}
+	if err := f.v.SetLinkTTL(2 * time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok, err := f.v.LinkTTLOverride(); !ok || err != nil || got != 2*time.Hour {
+		t.Fatalf("stored value: %s %v %v", got, ok, err)
+	}
+	// A new link lives as long as the store says; it survives a restart.
+	l, err := f.open(t, f.st).CreateLink(alice, PurposePassword, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := f.clk.now().Add(2 * time.Hour); !l.Expires.Equal(want) {
+		t.Fatalf("link expires %s, want %s", l.Expires, want)
+	}
+	if err := f.v.ResetLinkTTL(); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.v.LinkTTL(); got != configured {
+		t.Fatalf("after the reset: %s", got)
+	}
+	// A stored value outside the bounds is ignored.
+	if err := f.st.Put(store.BucketSettings, settingLink, []byte(`{"ttl_s":1}`)); err != nil {
+		t.Fatal(err)
+	}
+	f.v.forget()
+	if got := f.v.LinkTTL(); got != configured {
+		t.Fatalf("stored value out of bounds: %s", got)
+	}
+	// Unreadable: the configuration applies to links, the error is reported.
+	if err := f.st.Put(store.BucketSettings, settingLink, []byte("{")); err != nil {
+		t.Fatal(err)
+	}
+	f.v.forget()
+	if _, _, err := f.v.LinkTTLOverride(); !errors.Is(err, store.ErrCorrupted) {
+		t.Fatalf("unreadable setting: %v", err)
+	}
+	if got := f.v.LinkTTL(); got != configured {
+		t.Fatalf("unreadable setting: %s", got)
+	}
+	// A locked store.
+	st, _, _, _ := newStore(t)
+	v := f.open(t, st)
+	if err := v.SetLinkTTL(time.Hour); !errors.Is(err, store.ErrLocked) {
+		t.Fatalf("SetLinkTTL, locked: %v", err)
+	}
+	if err := v.ResetLinkTTL(); !errors.Is(err, store.ErrLocked) {
+		t.Fatalf("ResetLinkTTL, locked: %v", err)
+	}
+}

@@ -40,9 +40,9 @@ func webListenOf(cfg *config.Config) webListen {
 // startWeb configures the web API and opens its listener when [web]
 // listen is set. The emergency administrator needs neither the store nor
 // an upstream; the sign-in counters go to the store when there is one.
-func startWeb(ctx context.Context, d *daemon) (*webRuntime, error) {
+func startWeb(ctx context.Context, d *daemon, ctl *controller) (*webRuntime, error) {
 	st := d.state
-	o := webapi.Options{Mode: d.cfg.Server.Mode, Events: st, Logger: d.log, Now: d.opts.WebNow}
+	o := webapi.Options{Mode: d.cfg.Server.Mode, Directory: ctl, Panel: ctl, Events: st, Logger: d.log, Now: d.opts.WebNow}
 	if st.vault != nil {
 		o.Counters = st.vault.st
 	}

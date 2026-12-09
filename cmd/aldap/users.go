@@ -24,6 +24,8 @@ import (
 type copyAccount struct {
 	acct     dirstate.Account
 	profiles []string
+	// upstream is the directory of the first profile that holds it.
+	upstream string
 	// local reports a profile with auth = "local" among them.
 	local bool
 }
@@ -59,7 +61,7 @@ func (d *daemon) copyAccounts() []copyAccount {
 		for _, a := range vdir.ReplicaAccounts(data) {
 			ca := byKey[a.Key()]
 			if ca == nil {
-				ca = &copyAccount{acct: a}
+				ca = &copyAccount{acct: a, upstream: sp.cfg.Upstream}
 				byKey[a.Key()] = ca
 			}
 			ca.profiles = append(ca.profiles, sp.name)
@@ -81,10 +83,10 @@ func (d *daemon) copyAccounts() []copyAccount {
 	return out
 }
 
-// findCopyAccount finds the one account a name denotes in the copies: its
+// accountMatcher returns the test "name denotes this account": its
 // account key, account name, UPN (mail) or upstream DN; DOMAIN\user is
 // taken as user.
-func (d *daemon) findCopyAccount(name string) (copyAccount, error) {
+func accountMatcher(name string) func(a *dirstate.Account) bool {
 	name = strings.TrimSpace(name)
 	var dn *ldapfilter.DN
 	if strings.Contains(name, "=") {
@@ -94,16 +96,29 @@ func (d *daemon) findCopyAccount(name string) (copyAccount, error) {
 	if i := strings.LastIndex(bare, `\`); i >= 0 && dn == nil {
 		bare = bare[i+1:]
 	}
+	return func(a *dirstate.Account) bool {
+		switch {
+		case name == "":
+			return false
+		case a.Key() == name, strings.EqualFold(a.SAM, bare) && bare != "", strings.EqualFold(a.UPN, name):
+			return true
+		case dn != nil:
+			p, err := ldapfilter.ParseDN(a.DN)
+			return err == nil && p.Equal(dn)
+		}
+		return false
+	}
+}
+
+// findCopyAccount finds the one account a name denotes in the copies
+// (accountMatcher).
+func (d *daemon) findCopyAccount(name string) (copyAccount, error) {
+	name = strings.TrimSpace(name)
+	match := accountMatcher(name)
 	var found []copyAccount
 	for _, ca := range d.copyAccounts() {
-		a := ca.acct
-		switch {
-		case a.Key() == name, strings.EqualFold(a.SAM, bare) && bare != "", strings.EqualFold(a.UPN, name) && name != "":
+		if match(&ca.acct) {
 			found = append(found, ca)
-		case dn != nil:
-			if p, err := ldapfilter.ParseDN(a.DN); err == nil && p.Equal(dn) {
-				found = append(found, ca)
-			}
 		}
 	}
 	switch len(found) {

@@ -1,0 +1,227 @@
+package webapi
+
+// This file: the administrators from the directory (SPEC §19.2): their
+// sign-in and the connection of their 2FA with a link from an
+// administrator of the role admin.
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"aldap/internal/events"
+)
+
+// Further reasons of web_login_fail for accounts of the directory.
+const (
+	// ReasonNotEnrolled: the account is in a role group but its 2FA is not
+	// connected yet, so nothing else was checked.
+	ReasonNotEnrolled = "totp_not_enrolled"
+	// ReasonNoAccess: the directory or a block here refuses the account.
+	ReasonNoAccess = "no_access"
+	// ReasonLinkInvalid: the name and the code of a link do not match.
+	ReasonLinkInvalid = "link_invalid"
+)
+
+// Errors of the connection of 2FA.
+var (
+	// ErrRefused is the one answer to every wrong pair of name and link
+	// code: unknown account, no role, no link, wrong or expired code.
+	ErrRefused = errors.New("webapi: the name or the code of the link is not valid")
+	// ErrCode reports a 2FA code that does not confirm the secret.
+	ErrCode = errors.New("webapi: the 2FA code is not valid")
+)
+
+// DirAdmin is an administrator from the directory.
+type DirAdmin struct {
+	// Key identifies the account across its names.
+	Key string
+	// Name is the account name for the panel and the audit.
+	Name string
+	// Role is viewer, operator or admin.
+	Role string
+}
+
+// SignIn is the outcome of a sign-in check.
+type SignIn struct {
+	Admin DirAdmin
+	// Reason is the web_login_fail reason of a refusal ("" = accepted).
+	Reason string
+	// Checked reports that a password check ran; its duration becomes the
+	// least time a refusal takes.
+	Checked bool
+}
+
+// Enrolment is what the page for connecting 2FA shows once: the secret as
+// text and as an otpauth URI.
+type Enrolment struct {
+	Account string `json:"account"`
+	Secret  string `json:"secret"`
+	URI     string `json:"uri"`
+}
+
+// Directory checks the administrators from the directory. It follows the
+// running configuration.
+type Directory interface {
+	// AdminsEnabled reports whether accounts of the directory can sign in:
+	// role groups are configured and there is a store.
+	AdminsEnabled() bool
+	// AdminSignIn checks the name, the password and the 2FA code. The
+	// order is fixed: the role, the access state, connected 2FA, the
+	// password, the code (SPEC §19.2). An error means the check could not
+	// be made (the directory or the store is not available).
+	AdminSignIn(ctx context.Context, name, password, code string) (SignIn, error)
+	// AdminCode checks a fresh 2FA code of a signed-in administrator.
+	AdminCode(key, code string) bool
+	// AdminRole returns the role the account has now; "" when it may not
+	// use the panel any more.
+	AdminRole(key string) string
+	// EnrollStart checks the name and the code of an admin_2fa link and
+	// returns a new 2FA secret to confirm; ErrRefused for every wrong pair.
+	EnrollStart(ctx context.Context, name, link string) (Enrolment, error)
+	// EnrollConfirm connects the secret of EnrollStart once code confirms
+	// it and uses the link up; ErrRefused or ErrCode otherwise.
+	EnrollConfirm(ctx context.Context, name, link, code string) error
+}
+
+// EnrollStartRequest opens the connection of 2FA with a link.
+type EnrollStartRequest struct {
+	Username string `json:"username"`
+	Link     string `json:"link"`
+}
+
+// EnrollConfirmRequest confirms the secret with a code of the application.
+type EnrollConfirmRequest struct {
+	Username string `json:"username"`
+	Link     string `json:"link"`
+	Code     string `json:"code"`
+}
+
+// directoryName folds an account name of the directory for counting:
+// user, user@realm and DOMAIN\user share one counter.
+func directoryName(name string) string {
+	a := normalizeName(name)
+	if strings.ContainsRune(a, '=') {
+		return a
+	}
+	if i := strings.IndexByte(a, '@'); i > 0 {
+		a = a[:i]
+	}
+	if i := strings.LastIndexByte(a, '\\'); i >= 0 {
+		a = a[i+1:]
+	}
+	return a
+}
+
+// feed moves the average duration of a check towards d.
+func feed(floor *atomic.Int64, d time.Duration) {
+	for {
+		old := floor.Load()
+		next := int64(d)
+		if old != 0 {
+			next = old + (int64(d)-old)/4
+		}
+		if floor.CompareAndSwap(old, next) {
+			return
+		}
+	}
+}
+
+// directoryEnabled reports whether accounts of the directory can sign in.
+func (s *Server) directoryEnabled() bool {
+	return s.o.Directory != nil && s.o.Directory.AdminsEnabled()
+}
+
+// signInDirectory runs the check of an account of the directory and
+// feeds the floor of refusals.
+func (s *Server) signInDirectory(ctx context.Context, req *LoginRequest) (SignIn, error) {
+	password := req.Password
+	if len(password) > maxPasswordBytes {
+		password = ""
+	}
+	t0 := time.Now()
+	res, err := s.o.Directory.AdminSignIn(ctx, strings.TrimSpace(req.Username), password, req.Code)
+	if res.Checked {
+		feed(&s.dirFloor, time.Since(t0))
+	}
+	return res, err
+}
+
+// refuseLink writes the one answer every wrong pair of name and link gets.
+func refuseLink(w http.ResponseWriter) {
+	writeError(w, http.StatusForbidden, "invalid_link", "the name or the code of the link is not valid")
+}
+
+// enroll runs one step of the connection of 2FA behind the sign-in
+// limits; it writes every refusal and reports whether the step passed.
+func (s *Server) enroll(w http.ResponseWriter, c *call, username string, step func() error) bool {
+	now := s.o.Now()
+	name := directoryName(username)
+	event := func(reason string) {
+		s.o.Events.Emit(events.Event{Event: events.WebLoginFail, Level: events.LevelMedium, ClientIP: c.ip, Account: cleanName(username), Reason: reason,
+			Data: map[string]any{"app": c.app, "kind": KindDirectory}})
+	}
+	if s.counters.blocked(c.app, c.ip, name, c.st.lim, now) {
+		event(ReasonBlocked)
+		refuseLink(w)
+		return false
+	}
+	if !s.directoryEnabled() {
+		event(ReasonUnavailable)
+		s.countFailure(c, name, now)
+		refuseLink(w)
+		return false
+	}
+	err := step()
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, ErrCode):
+		event(ReasonTOTPInvalid)
+		s.countFailure(c, name, now)
+		writeError(w, http.StatusForbidden, "invalid_code", "the code was not accepted")
+	case errors.Is(err, ErrRefused):
+		event(ReasonLinkInvalid)
+		s.countFailure(c, name, now)
+		refuseLink(w)
+	default:
+		// The store or the selection could not be read: not the person's
+		// failure, so it is not counted; the answer stays the same.
+		s.log.Warn("connection of 2FA not checked", "err", err)
+		event(ReasonUnavailable)
+		refuseLink(w)
+	}
+	return false
+}
+
+func (s *Server) handleEnrollStart(w http.ResponseWriter, r *http.Request, c *call) {
+	var req EnrollStartRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	var out Enrolment
+	ok := s.enroll(w, c, req.Username, func() (err error) {
+		out, err = s.o.Directory.EnrollStart(r.Context(), strings.TrimSpace(req.Username), req.Link)
+		return err
+	})
+	if ok {
+		writeJSON(w, out)
+	}
+}
+
+func (s *Server) handleEnrollConfirm(w http.ResponseWriter, r *http.Request, c *call) {
+	var req EnrollConfirmRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	ok := s.enroll(w, c, req.Username, func() error {
+		return s.o.Directory.EnrollConfirm(r.Context(), strings.TrimSpace(req.Username), req.Link, req.Code)
+	})
+	if ok {
+		s.counters.succeed(c.app, directoryName(req.Username))
+		w.WriteHeader(http.StatusNoContent)
+	}
+}

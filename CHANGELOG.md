@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.0]
+- Stage 23b (administrators from the directory and the calls of the panel; docs/web-api.md): accounts of the `[web.admin]` role groups sign in to the panel (`kind = "directory"`) with their password and the 2FA of the panel. In `proxy` mode the password is checked by one bind to the directory and kept nowhere; in `vault` mode it is the own password and the sign-in needs no directory. Needs `[store]`. Without connected 2FA an account is refused whatever its groups.
+- The 2FA of the panel is connected with a one-time link an administrator creates (`POST /v1/web/admin/admins/{account}/link`, then `POST /v1/web/admin/enroll/start` and `/enroll/confirm`); it is separate from the 2FA an account uses for the applications.
+- An administrator who loses the role, is disabled or expired in the directory or is blocked here loses the sessions with the next call.
+- Calls of the panel under `/v1/web/admin/`: `overview`, `users` (search, filters, pages), `users/{account}` with `block`, `link` and `totp`, `locks`, `blocks`, `events`, `apps` with `transition`, `admins`, `settings`, `sync/{profile}/held`. Roles `viewer`, `operator`, `admin`; sensitive actions ask for a fresh 2FA code after `step_up_after`.
+- Settings kept in the store and changed in the panel: the password policy (`vault` mode) and the lifetime of new links; they survive a restart and take precedence over the configuration file.
+- Events `admin_action` (every change made in the panel: action, target, administrator, role, browser address) and `settings_changed` (names of the changed values, never the values); `web_login_fail` reasons `totp_not_enrolled`, `no_access`, `link_invalid`; `local_block_set` source `panel`.
+
 ## [0.7.0]
 - Stage 23a (API of the core for the web containers, first part; docs/web-api.md): listener `[web]` (`listen`, `[web.tls]`: built-in CA or an external pair; TLS only) and `[[web.client]]` (`name`, `role` = `admin` or `portal`, `token` / `token_file` / `token_env` of at least 32 bytes, `allow_cidrs`). A token opens only the calls of its role; a client with `role = "portal"` needs `server.mode = "vault"`.
 - Sessions are created and kept by the core, in memory: identifier and CSRF token of 256 random bits each, `[web.admin]` `session_idle` (15 m), `session_max` (8 h), `step_up_after` (10 m). Calls: `GET /v1/web/admin/info`, `POST /v1/web/admin/login`, `GET /v1/web/admin/session`, `POST /v1/web/admin/logout`, `POST /v1/web/admin/step-up`.

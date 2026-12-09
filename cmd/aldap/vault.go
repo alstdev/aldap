@@ -55,6 +55,10 @@ type vaultState struct {
 	blocks  *dirstate.Blocks
 	// pw holds the own passwords (server.mode = vault; nil otherwise).
 	pw *vault.Vault
+	// twofa keeps the links and the 2FA of the administrators from the
+	// directory (SPEC §19.2). In vault mode it is pw; in proxy mode it is
+	// a vault of its own that never holds a password.
+	twofa *vault.Vault
 
 	mu     sync.Mutex
 	log    *slog.Logger
@@ -76,6 +80,10 @@ type vaultState struct {
 	replicas []*replicaDisk
 	// adminKick wakes the administrator selection loop after an unlock.
 	adminKick chan struct{}
+	// admins caches the administrator selection of the store.
+	adminMu      sync.Mutex
+	admins       []dirstate.Admin
+	adminsLoaded bool
 
 	// pwMu guards the [vault] settings of a reload between prepare and
 	// commit, and the breached list in memory.
@@ -83,6 +91,10 @@ type vaultState struct {
 	pendingPW *vault.Config
 	breached  breachedList
 }
+
+// vaultClock is the clock of what the store checks by time: links and
+// 2FA codes. Tests replace it before the daemon starts.
+var vaultClock = time.Now
 
 // openVault opens the store of cfg and, with a second half in a file,
 // unlocks it; a Keyholder half is requested by start in the background.
@@ -92,7 +104,7 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 	if err != nil {
 		return nil, fmt.Errorf("store: %w", err)
 	}
-	v := &vaultState{ev: ev, secrets: secrets, now: time.Now, st: st, log: log, cfg: cfg.Store, mode: cfg.Server.Mode, adminKick: make(chan struct{}, 1)}
+	v := &vaultState{ev: ev, secrets: secrets, now: vaultClock, st: st, log: log, cfg: cfg.Store, mode: cfg.Server.Mode, adminKick: make(chan struct{}, 1)}
 	v.ctx, v.cancel = context.WithCancel(context.Background())
 	v.blocks = dirstate.New(st, dirstate.Options{Events: ev, Logger: log})
 	fail := func(err error) (*vaultState, error) {
@@ -124,14 +136,15 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 		}
 		v.reason = reasonPending
 	}
+	vc, err := v.vaultConfig(cfg)
+	if err != nil {
+		return fail(err)
+	}
+	if v.twofa, err = vault.New(vault.Options{Store: st, Events: ev, Logger: log, Now: vaultClock}, vc); err != nil {
+		return fail(err)
+	}
 	if cfg.Server.Mode == "vault" {
-		vc, err := v.vaultConfig(cfg)
-		if err != nil {
-			return fail(err)
-		}
-		if v.pw, err = vault.New(vault.Options{Store: st, Events: ev, Logger: log}, vc); err != nil {
-			return fail(err)
-		}
+		v.pw = v.twofa
 	}
 	if err := v.blocks.Load(); err != nil {
 		log.Error("ALDAP blocks unreadable: their accounts stay blocked", "err", err)
@@ -359,15 +372,13 @@ func (v *vaultState) prepare(ctx context.Context, cfg *config.Config) error {
 	case cfg.Server.Mode != mode:
 		return errors.New("server.mode: a change needs a restart")
 	}
-	if v.pw != nil {
-		vc, err := v.vaultConfig(cfg)
-		if err != nil {
-			return err
-		}
-		v.pwMu.Lock()
-		v.pendingPW = &vc
-		v.pwMu.Unlock()
+	vc, err := v.vaultConfig(cfg)
+	if err != nil {
+		return err
 	}
+	v.pwMu.Lock()
+	v.pendingPW = &vc
+	v.pwMu.Unlock()
 	if reflect.DeepEqual(cfg.Store.Key, cur.Key) {
 		return nil
 	}
@@ -404,8 +415,8 @@ func (v *vaultState) commit(cfg *config.Config, log *slog.Logger) {
 	pending := v.pendingPW
 	v.pendingPW = nil
 	v.pwMu.Unlock()
-	if pending != nil && v.pw != nil {
-		if err := v.pw.Configure(*pending); err != nil {
+	if pending != nil {
+		if err := v.twofa.Configure(*pending); err != nil {
 			log.Error("[vault] settings not applied", "err", err) // validated by prepare
 		}
 	}
@@ -427,8 +438,8 @@ func (v *vaultState) sweep(now time.Time) {
 	v.mu.Unlock()
 	if due {
 		v.blocks.Sweep()
-		if v.pw != nil && !v.st.Locked() {
-			v.pw.SweepLinks(now)
+		if !v.st.Locked() {
+			v.twofa.SweepLinks(now)
 		}
 	}
 }
@@ -526,15 +537,18 @@ func (v *vaultState) loadBreached(path string) (*vault.Breached, error) {
 	return list, nil
 }
 
-// vaultConfig maps [vault] to the settings of internal/vault and reads the
-// list of breached passwords.
+// vaultConfig maps [vault] to the settings of internal/vault and, in vault
+// mode, reads the list of breached passwords (in proxy mode no password
+// is ever set, so the list is not read).
 func (v *vaultState) vaultConfig(cfg *config.Config) (vault.Config, error) {
 	vc := vaultSettings(cfg.Vault)
-	list, err := v.loadBreached(cfg.Vault.Policy.BreachedFile)
-	if err != nil {
-		return vc, fmt.Errorf("vault.policy.breached_file: %w", err)
+	if cfg.Server.Mode == "vault" {
+		list, err := v.loadBreached(cfg.Vault.Policy.BreachedFile)
+		if err != nil {
+			return vc, fmt.Errorf("vault.policy.breached_file: %w", err)
+		}
+		vc.Breached = list
 	}
-	vc.Breached = list
 	if err := vc.Validate(); err != nil {
 		return vc, fmt.Errorf("vault: %w", err)
 	}

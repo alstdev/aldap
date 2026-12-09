@@ -277,6 +277,10 @@ rule; other directories: `member`/`uniqueMember` up to 10 levels). An account in
 the highest role. Each account is stored with its service fields (the access state above). Without
 role groups the stored selection is emptied. `aldapctl store status` shows the number of selected accounts.
 
+The selection decides who signs in to the administrator panel and with which role; the sign-in,
+the 2FA of the panel and its link are described in `docs/web-api.md`. The 2FA record of the panel
+is kept apart from the 2FA an account connects for the applications, in both modes.
+
 ## Own passwords
 
 A profile with `auth = "local"` checks the password a user set in ALDAP. The directory is the
@@ -408,6 +412,8 @@ name and the code of the link. `[vault.link]`: `ttl` (30 minutes; 5 minutes–72
   purpose give the same answer; a wrong name costs the same work as a wrong code.
 - A link has a purpose: `password` (set an own password) or `admin_2fa` (connect the 2FA of an
   administrator); a link of one purpose does not work for the other.
+- The lifetime of new links can be changed in the panel; the stored value takes precedence over
+  `[vault.link] ttl`, and links that exist keep their time.
 - A link is created only for an account that a profile with `auth = "local"` serves.
 
 ### 2FA for applications

@@ -1,0 +1,691 @@
+package webapi
+
+// This file: the calls of the administrator panel (SPEC §21). The roles
+// and the sensitive actions are in the route table; here are the data of
+// the pages and the actions, each of which is audited with admin_action.
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"aldap/internal/api"
+	"aldap/internal/events"
+	"aldap/internal/vault"
+)
+
+// Actions of admin_action (SPEC §21.1).
+const (
+	ActionBlock           = "block"
+	ActionUnblock         = "unblock"
+	ActionLinkCreate      = "link_create"
+	ActionLinkRevoke      = "link_revoke"
+	ActionTOTPReset       = "totp_reset"
+	ActionUnlock          = "unlock"
+	ActionTransitionSet   = "transition_set"
+	ActionTransitionReset = "transition_reset"
+	ActionAdminLink       = "admin_link_create"
+	ActionSettings        = "settings_change"
+	ActionSyncApprove     = "sync_approve"
+	ActionSyncReject      = "sync_reject"
+)
+
+// Filters of the list of users (SPEC §21.3).
+const (
+	FilterAll        = "all"
+	FilterBlocked    = "blocked"
+	FilterDisabled   = "disabled"
+	FilterNoPassword = "no_password"
+	FilterLocked     = "locked"
+)
+
+// Bounds of the lists.
+const (
+	DefaultPerPage    = 50
+	MaxPerPage        = 200
+	DefaultEventLimit = 200
+	MaxEventLimit     = 1000
+	maxQueryLen       = 256
+	maxReasonLen      = 512
+	maxEventTypes     = 64
+)
+
+// Panel is what the daemon provides for the pages of the panel. It
+// follows the running configuration. Its errors wrap the sentinels of
+// internal/api, which select the answer.
+type Panel interface {
+	Overview(ctx context.Context) (Overview, error)
+	UserList(ctx context.Context, q UserQuery) (UserPage, error)
+	UserCard(ctx context.Context, account string) (UserCard, error)
+	UserBlock(ctx context.Context, account string, req BlockRequest, by string) (api.Block, error)
+	UserUnblock(ctx context.Context, account, by string) error
+	// UserLink creates the link for setting a password (vault only).
+	UserLink(ctx context.Context, account, by string) (api.UserLink, error)
+	UserLinkRevoke(ctx context.Context, account, by string) error
+	UserTOTPReset(ctx context.Context, account, by string) error
+	Locks() []Lock
+	Unlock(target, key string) error
+	Blocks() ([]api.Block, error)
+	Events(q EventQuery) []events.Record
+	Apps() []App
+	// SetTransition keeps the end of the transition period of a profile
+	// in the store; nil removes it, so the configuration applies again.
+	SetTransition(profile string, until *time.Time) (App, error)
+	Admins() ([]Admin, error)
+	// AdminLink creates the link an administrator from the directory
+	// connects 2FA with.
+	AdminLink(ctx context.Context, account, by string) (api.UserLink, error)
+	Settings() (Settings, error)
+	// SetSettings replaces the values kept in the store and returns the
+	// keys whose stored value changed.
+	SetSettings(req SettingsRequest) (Settings, []string, error)
+	Held(profile string) (api.HeldSnapshot, error)
+	DecideHeld(profile string, approve bool, id, by string) (api.HeldSnapshot, error)
+}
+
+// Overview is the first page of the panel.
+type Overview struct {
+	Mode      string              `json:"mode"`
+	Version   string              `json:"version"`
+	Upstreams []OverviewUpstream  `json:"upstreams"`
+	Replicas  []api.ReplicaStatus `json:"replicas"`
+	Store     api.StoreStatus     `json:"store"`
+	// Blocks counts the blocks set here, Locks the temporary ones.
+	Blocks int   `json:"blocks"`
+	Locks  int   `json:"locks"`
+	Apps   []App `json:"apps"`
+	// Events are the latest events, oldest first.
+	Events []events.Record `json:"events"`
+	// Warnings name the settings that are weaker than recommended.
+	Warnings []Warning `json:"warnings"`
+}
+
+// OverviewUpstream is one directory with the state of its servers.
+type OverviewUpstream struct {
+	Name    string           `json:"name"`
+	Servers []UpstreamServer `json:"servers"`
+}
+
+// UpstreamServer is one server of a directory.
+type UpstreamServer struct {
+	URL   string `json:"url"`
+	State string `json:"state"`
+}
+
+// Warning names a configuration key and what is weak about it.
+type Warning struct {
+	Key     string `json:"key"`
+	Message string `json:"message"`
+}
+
+// UserQuery selects a page of the list of users.
+type UserQuery struct {
+	// Q is a part of the account name, the UPN or the DN.
+	Q       string
+	Filter  string
+	Page    int
+	PerPage int
+}
+
+// UserRow is one account in the list.
+type UserRow struct {
+	api.User
+	// Locked reports a temporary lock of the account (SPEC §5).
+	Locked bool `json:"locked"`
+	// LastLogin is the last successful bind found in the event buffer.
+	LastLogin *time.Time `json:"last_login,omitempty"`
+}
+
+// UserPage is one page of the list of users.
+type UserPage struct {
+	Users   []UserRow `json:"users"`
+	Total   int       `json:"total"`
+	Page    int       `json:"page"`
+	PerPage int       `json:"per_page"`
+}
+
+// UserCard is one account with everything the card shows.
+type UserCard struct {
+	UserRow
+	// Block is the block set here, if any.
+	Block *api.Block `json:"block,omitempty"`
+	// Locks are the temporary locks of the account.
+	Locks []Lock `json:"locks"`
+	// History holds the events of the account in the event buffer.
+	History []events.Record `json:"history"`
+}
+
+// BlockRequest is the form for blocking an account here.
+type BlockRequest struct {
+	Reason string     `json:"reason"`
+	Until  *time.Time `json:"until"`
+}
+
+// Lock is one temporary lock of an address or an account.
+type Lock struct {
+	Target   string    `json:"target"`
+	Key      string    `json:"key"`
+	Until    time.Time `json:"until"`
+	Failures int       `json:"failures"`
+	Source   string    `json:"source"`
+	Reason   string    `json:"reason,omitempty"`
+	Profile  string    `json:"profile,omitempty"`
+}
+
+// EventQuery selects records of the event buffer.
+type EventQuery struct {
+	Since uint64
+	Limit int
+	Types []string
+	// Tail returns the newest Limit records instead of the oldest.
+	Tail bool
+}
+
+// App is one profile as the panel shows it: no secret, no filter text.
+type App struct {
+	api.ProfileInfo
+	// Auth is who checks the passwords: upstream or local.
+	Auth         string `json:"auth"`
+	SecondFactor string `json:"second_factor"`
+	// Transition describes the transition period (auth = local only).
+	Transition *Transition `json:"transition,omitempty"`
+	// NoPassword counts the accounts of the copy without an own password
+	// (auth = local only).
+	NoPassword *int `json:"no_password,omitempty"`
+}
+
+// Transition is the end of the transition period of a profile.
+type Transition struct {
+	// Configured is the value of the configuration, Stored the one set in
+	// the panel, Until the one in force; nil = none.
+	Configured *time.Time `json:"configured"`
+	Stored     *time.Time `json:"stored"`
+	Until      *time.Time `json:"until"`
+	// Overridden reports a value set in the panel.
+	Overridden bool `json:"overridden"`
+	Active     bool `json:"active"`
+}
+
+// TransitionRequest sets the end of the transition period of a profile.
+type TransitionRequest struct {
+	Until *time.Time `json:"until"`
+}
+
+// Admin is one account that has a role by the groups of the directory.
+type Admin struct {
+	Account string `json:"account"`
+	Key     string `json:"key"`
+	Role    string `json:"role"`
+	// Access is the access state in the directory (api.User.Access).
+	Access  string `json:"access"`
+	Blocked bool   `json:"blocked"`
+	// TOTP reports connected 2FA of the panel.
+	TOTP bool `json:"totp"`
+	// Link describes the valid link for connecting 2FA, if any.
+	Link *api.UserLinkInfo `json:"link,omitempty"`
+}
+
+// Settings are the values the panel may change; they are kept in the
+// store and take precedence over the configuration.
+type Settings struct {
+	Mode string `json:"mode"`
+	// Policy is the password policy (vault only).
+	Policy *PolicySettings `json:"policy,omitempty"`
+	Link   LinkSettings    `json:"link"`
+}
+
+// PolicySettings is the password policy with where each value comes from.
+type PolicySettings struct {
+	Configured vault.Policy         `json:"configured"`
+	Stored     vault.PolicyOverride `json:"stored"`
+	Effective  vault.Policy         `json:"effective"`
+	// Warnings name the values in force outside the recommended bounds.
+	Warnings []string `json:"warnings"`
+}
+
+// LinkSettings is the lifetime of new links, in seconds.
+type LinkSettings struct {
+	ConfiguredS int64  `json:"configured_s"`
+	StoredS     *int64 `json:"stored_s"`
+	EffectiveS  int64  `json:"effective_s"`
+	MinS        int64  `json:"min_s"`
+	MaxS        int64  `json:"max_s"`
+}
+
+// SettingsRequest is the full set of values kept in the store: a value
+// that is absent goes back to the configuration.
+type SettingsRequest struct {
+	Policy   *vault.PolicyOverride `json:"policy"`
+	LinkTTLS *int64                `json:"link_ttl_s"`
+}
+
+// HeldDecision approves or rejects a held snapshot.
+type HeldDecision struct {
+	Decision string `json:"decision"`
+	ID       string `json:"id,omitempty"`
+}
+
+// panel returns the Panel or writes the refusal.
+func (s *Server) panel(w http.ResponseWriter) (Panel, bool) {
+	if s.o.Panel == nil {
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "the panel is not available")
+		return nil, false
+	}
+	return s.o.Panel, true
+}
+
+// panelError maps the errors of a Panel to answers, like the API does.
+func (s *Server) panelError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, api.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", err.Error())
+	case errors.Is(err, api.ErrNotHeld):
+		writeError(w, http.StatusNotFound, "not_held", err.Error())
+	case errors.Is(err, api.ErrHeldChanged):
+		writeError(w, http.StatusConflict, "held_changed", err.Error())
+	case errors.Is(err, api.ErrNotReplica):
+		writeError(w, http.StatusConflict, "not_replica", err.Error())
+	case errors.Is(err, api.ErrNoStore):
+		writeError(w, http.StatusConflict, "no_store", err.Error())
+	case errors.Is(err, api.ErrNotVault):
+		writeError(w, http.StatusConflict, "not_vault", err.Error())
+	case errors.Is(err, api.ErrStoreLocked):
+		writeError(w, http.StatusServiceUnavailable, "store_locked", err.Error())
+	case errors.Is(err, api.ErrExists):
+		writeError(w, http.StatusConflict, "exists", err.Error())
+	case errors.Is(err, api.ErrAmbiguous):
+		writeError(w, http.StatusConflict, "ambiguous", err.Error())
+	case errors.Is(err, api.ErrUnavailable):
+		writeError(w, http.StatusServiceUnavailable, "unavailable", err.Error())
+	case errors.Is(err, api.ErrBadRequest):
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+	default:
+		s.log.Error("panel call failed", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+	}
+}
+
+// action reports a change of state made in the panel (SPEC §21.1).
+func (s *Server) action(c *call, action, target string) {
+	s.o.Events.Emit(events.Event{Event: events.AdminAction, Level: events.LevelMedium, ClientIP: c.ip,
+		Data: map[string]any{"action": action, "target": cleanName(target), "by": c.sess.account, "role": c.sess.role}})
+}
+
+func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, _ *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	out, err := p.Overview(r.Context())
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	writeJSON(w, out)
+}
+
+// intParam reads a whole number of the query within bounds.
+func intParam(w http.ResponseWriter, r *http.Request, name string, def, lo, hi int) (int, bool) {
+	v := r.URL.Query().Get(name)
+	if v == "" {
+		return def, true
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < lo || n > hi {
+		writeError(w, http.StatusBadRequest, "bad_request", name+" must be "+strconv.Itoa(lo)+"-"+strconv.Itoa(hi))
+		return 0, false
+	}
+	return n, true
+}
+
+func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request, _ *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	q := UserQuery{Q: strings.TrimSpace(r.URL.Query().Get("q")), Filter: r.URL.Query().Get("filter")}
+	if q.Filter == "" {
+		q.Filter = FilterAll
+	}
+	switch q.Filter {
+	case FilterAll, FilterBlocked, FilterDisabled, FilterNoPassword, FilterLocked:
+	default:
+		writeError(w, http.StatusBadRequest, "bad_request", "filter must be all, blocked, disabled, no_password or locked")
+		return
+	}
+	if len(q.Q) > maxQueryLen {
+		writeError(w, http.StatusBadRequest, "bad_request", "q is too long")
+		return
+	}
+	if q.Page, ok = intParam(w, r, "page", 1, 1, 1<<20); !ok {
+		return
+	}
+	if q.PerPage, ok = intParam(w, r, "per_page", DefaultPerPage, 1, MaxPerPage); !ok {
+		return
+	}
+	out, err := p.UserList(r.Context(), q)
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	writeJSON(w, out)
+}
+
+func (s *Server) handleUser(w http.ResponseWriter, r *http.Request, c *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	out, err := p.UserCard(r.Context(), c.params["account"])
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	writeJSON(w, out)
+}
+
+func (s *Server) handleUserBlock(w http.ResponseWriter, r *http.Request, c *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	var req BlockRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	req.Reason = strings.TrimSpace(req.Reason)
+	if req.Reason == "" || len(req.Reason) > maxReasonLen {
+		writeError(w, http.StatusBadRequest, "bad_request", "reason is required (at most 512 bytes)")
+		return
+	}
+	if req.Until != nil && !req.Until.After(s.o.Now()) {
+		writeError(w, http.StatusBadRequest, "bad_request", "until must be in the future")
+		return
+	}
+	b, err := p.UserBlock(r.Context(), c.params["account"], req, c.sess.account)
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	s.action(c, ActionBlock, b.Account)
+	writeJSON(w, b)
+}
+
+// change runs an action without an answer body and audits it.
+func (s *Server) change(w http.ResponseWriter, c *call, action, target string, do func(Panel) error) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	if err := do(p); err != nil {
+		s.panelError(w, err)
+		return
+	}
+	s.action(c, action, target)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleUserUnblock(w http.ResponseWriter, r *http.Request, c *call) {
+	acct := c.params["account"]
+	s.change(w, c, ActionUnblock, acct, func(p Panel) error { return p.UserUnblock(r.Context(), acct, c.sess.account) })
+}
+
+func (s *Server) handleUserLink(w http.ResponseWriter, r *http.Request, c *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	l, err := p.UserLink(r.Context(), c.params["account"], c.sess.account)
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	s.action(c, ActionLinkCreate, l.Account)
+	writeJSON(w, l)
+}
+
+func (s *Server) handleUserLinkRevoke(w http.ResponseWriter, r *http.Request, c *call) {
+	acct := c.params["account"]
+	s.change(w, c, ActionLinkRevoke, acct, func(p Panel) error { return p.UserLinkRevoke(r.Context(), acct, c.sess.account) })
+}
+
+func (s *Server) handleUserTOTPReset(w http.ResponseWriter, r *http.Request, c *call) {
+	acct := c.params["account"]
+	s.change(w, c, ActionTOTPReset, acct, func(p Panel) error { return p.UserTOTPReset(r.Context(), acct, c.sess.account) })
+}
+
+func (s *Server) handleLocks(w http.ResponseWriter, _ *http.Request, _ *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	out := p.Locks()
+	if out == nil {
+		out = []Lock{}
+	}
+	writeJSON(w, out)
+}
+
+func (s *Server) handleUnlock(w http.ResponseWriter, _ *http.Request, c *call) {
+	target, key := c.params["target"], c.params["key"]
+	if target != TargetIP && target != TargetAccount {
+		writeError(w, http.StatusBadRequest, "bad_request", "target must be ip or account")
+		return
+	}
+	s.change(w, c, ActionUnlock, target+":"+key, func(p Panel) error { return p.Unlock(target, key) })
+}
+
+func (s *Server) handleBlocks(w http.ResponseWriter, _ *http.Request, _ *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	out, err := p.Blocks()
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	if out == nil {
+		out = []api.Block{}
+	}
+	writeJSON(w, out)
+}
+
+func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, _ *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	eq := EventQuery{Tail: q.Get("tail") == "true"}
+	if v := q.Get("tail"); v != "" && v != "true" && v != "false" {
+		writeError(w, http.StatusBadRequest, "bad_request", "tail must be true or false")
+		return
+	}
+	if v := q.Get("since"); v != "" {
+		n, err := strconv.ParseUint(v, 10, 64)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "bad_request", "since must be a sequence number")
+			return
+		}
+		eq.Since = n
+	}
+	if eq.Limit, ok = intParam(w, r, "limit", DefaultEventLimit, 1, MaxEventLimit); !ok {
+		return
+	}
+	for _, t := range strings.Split(q.Get("types"), ",") {
+		if t = strings.TrimSpace(t); t != "" {
+			eq.Types = append(eq.Types, t)
+		}
+	}
+	if len(eq.Types) > maxEventTypes {
+		writeError(w, http.StatusBadRequest, "bad_request", "too many types")
+		return
+	}
+	out := p.Events(eq)
+	if out == nil {
+		out = []events.Record{}
+	}
+	writeJSON(w, out)
+}
+
+func (s *Server) handleApps(w http.ResponseWriter, _ *http.Request, _ *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	out := p.Apps()
+	if out == nil {
+		out = []App{}
+	}
+	writeJSON(w, out)
+}
+
+func (s *Server) handleTransitionSet(w http.ResponseWriter, r *http.Request, c *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	var req TransitionRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	if req.Until == nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "until is required")
+		return
+	}
+	app, err := p.SetTransition(c.params["profile"], req.Until)
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	s.action(c, ActionTransitionSet, app.Name)
+	writeJSON(w, app)
+}
+
+func (s *Server) handleTransitionReset(w http.ResponseWriter, _ *http.Request, c *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	app, err := p.SetTransition(c.params["profile"], nil)
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	s.action(c, ActionTransitionReset, app.Name)
+	writeJSON(w, app)
+}
+
+func (s *Server) handleAdmins(w http.ResponseWriter, _ *http.Request, _ *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	out, err := p.Admins()
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	if out == nil {
+		out = []Admin{}
+	}
+	writeJSON(w, out)
+}
+
+func (s *Server) handleAdminLink(w http.ResponseWriter, r *http.Request, c *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	l, err := p.AdminLink(r.Context(), c.params["account"], c.sess.account)
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	s.action(c, ActionAdminLink, l.Account)
+	writeJSON(w, l)
+}
+
+func (s *Server) handleSettings(w http.ResponseWriter, _ *http.Request, _ *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	out, err := p.Settings()
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	writeJSON(w, out)
+}
+
+func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request, c *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	var req SettingsRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	out, keys, err := p.SetSettings(req)
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	if len(keys) > 0 {
+		// The names of the changed keys only: values stay in the store.
+		s.o.Events.Emit(events.Event{Event: events.SettingsChanged, Level: events.LevelMedium, ClientIP: c.ip,
+			Data: map[string]any{"keys": keys, "by": c.sess.account}})
+		s.action(c, ActionSettings, strings.Join(keys, ","))
+	}
+	writeJSON(w, out)
+}
+
+func (s *Server) handleHeld(w http.ResponseWriter, _ *http.Request, c *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	out, err := p.Held(c.params["profile"])
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	writeJSON(w, out)
+}
+
+func (s *Server) handleHeldDecide(w http.ResponseWriter, r *http.Request, c *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	var req HeldDecision
+	if !decode(w, r, &req) {
+		return
+	}
+	if req.Decision != api.DecisionApprove && req.Decision != api.DecisionReject {
+		writeError(w, http.StatusBadRequest, "bad_request", "decision must be approve or reject")
+		return
+	}
+	if len(req.ID) > 64 {
+		writeError(w, http.StatusBadRequest, "bad_request", "id is too long")
+		return
+	}
+	out, err := p.DecideHeld(c.params["profile"], req.Decision == api.DecisionApprove, req.ID, c.sess.account)
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	out.Decision = req.Decision
+	action := ActionSyncApprove
+	if req.Decision == api.DecisionReject {
+		action = ActionSyncReject
+	}
+	s.action(c, action, out.Profile)
+	writeJSON(w, out)
+}

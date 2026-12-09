@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -79,9 +80,15 @@ type Options struct {
 	Mode string
 	// Counters keeps the sign-in counters across restarts (nil = memory).
 	Counters CounterStore
-	Events   events.Sink
-	Logger   *slog.Logger
-	Now      func() time.Time
+	// Directory checks the administrators from the directory (nil = only
+	// the emergency administrator signs in).
+	Directory Directory
+	// Panel serves the calls of the administrator panel (nil = they answer
+	// 503 unavailable).
+	Panel  Panel
+	Events events.Sink
+	Logger *slog.Logger
+	Now    func() time.Time
 	// Rand is the source of session identifiers and CSRF tokens (default
 	// crypto/rand).
 	Rand io.Reader
@@ -93,7 +100,8 @@ type Options struct {
 // Route is one call of the web API (docs/openapi.yaml).
 type Route struct {
 	Method string
-	Path   string
+	// Path may hold {name} segments; a value is one path segment.
+	Path string
 	// App is the role a web client needs: admin or portal.
 	App string
 	// Session marks a call that needs a signed-in session; with a method
@@ -110,14 +118,55 @@ type handlerFunc func(s *Server, w http.ResponseWriter, r *http.Request, c *call
 type route struct {
 	Route
 	h handlerFunc
+	// segs are the segments of Path.
+	segs []string
 }
 
+// Shorthands of the route table.
+const (
+	viewer   = config.RoleViewer
+	operator = config.RoleOperator
+	admin    = config.RoleAdmin
+)
+
+// routeTable lists the calls. The roles and the sensitive actions are
+// those of SPEC §21.1.
 var routeTable = []route{
-	{Route{Method: "GET", Path: adminPrefix + "info", App: AppAdmin}, (*Server).handleAdminInfo},
-	{Route{Method: "POST", Path: adminPrefix + "login", App: AppAdmin}, (*Server).handleAdminLogin},
-	{Route{Method: "GET", Path: adminPrefix + "session", App: AppAdmin, Session: true}, (*Server).handleSession},
-	{Route{Method: "POST", Path: adminPrefix + "logout", App: AppAdmin, Session: true}, (*Server).handleLogout},
-	{Route{Method: "POST", Path: adminPrefix + "step-up", App: AppAdmin, Session: true}, (*Server).handleStepUp},
+	{Route: Route{Method: "GET", Path: adminPrefix + "info", App: AppAdmin}, h: (*Server).handleAdminInfo},
+	{Route: Route{Method: "POST", Path: adminPrefix + "login", App: AppAdmin}, h: (*Server).handleAdminLogin},
+	{Route: Route{Method: "POST", Path: adminPrefix + "enroll/start", App: AppAdmin}, h: (*Server).handleEnrollStart},
+	{Route: Route{Method: "POST", Path: adminPrefix + "enroll/confirm", App: AppAdmin}, h: (*Server).handleEnrollConfirm},
+	{Route: Route{Method: "GET", Path: adminPrefix + "session", App: AppAdmin, Session: true}, h: (*Server).handleSession},
+	{Route: Route{Method: "POST", Path: adminPrefix + "logout", App: AppAdmin, Session: true}, h: (*Server).handleLogout},
+	{Route: Route{Method: "POST", Path: adminPrefix + "step-up", App: AppAdmin, Session: true}, h: (*Server).handleStepUp},
+
+	{Route: Route{Method: "GET", Path: adminPrefix + "overview", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleOverview},
+	{Route: Route{Method: "GET", Path: adminPrefix + "users", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleUsers},
+	{Route: Route{Method: "GET", Path: adminPrefix + "users/{account}", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleUser},
+	{Route: Route{Method: "POST", Path: adminPrefix + "users/{account}/block", App: AppAdmin, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleUserBlock},
+	{Route: Route{Method: "DELETE", Path: adminPrefix + "users/{account}/block", App: AppAdmin, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleUserUnblock},
+	{Route: Route{Method: "POST", Path: adminPrefix + "users/{account}/link", App: AppAdmin, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleUserLink},
+	{Route: Route{Method: "DELETE", Path: adminPrefix + "users/{account}/link", App: AppAdmin, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleUserLinkRevoke},
+	{Route: Route{Method: "DELETE", Path: adminPrefix + "users/{account}/totp", App: AppAdmin, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleUserTOTPReset},
+	{Route: Route{Method: "GET", Path: adminPrefix + "locks", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleLocks},
+	{Route: Route{Method: "DELETE", Path: adminPrefix + "locks/{target}/{key}", App: AppAdmin, Session: true, MinRole: operator}, h: (*Server).handleUnlock},
+	{Route: Route{Method: "GET", Path: adminPrefix + "blocks", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleBlocks},
+	{Route: Route{Method: "GET", Path: adminPrefix + "events", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleEvents},
+	{Route: Route{Method: "GET", Path: adminPrefix + "apps", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleApps},
+	{Route: Route{Method: "PUT", Path: adminPrefix + "apps/{profile}/transition", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleTransitionSet},
+	{Route: Route{Method: "DELETE", Path: adminPrefix + "apps/{profile}/transition", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleTransitionReset},
+	{Route: Route{Method: "GET", Path: adminPrefix + "admins", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleAdmins},
+	{Route: Route{Method: "POST", Path: adminPrefix + "admins/{account}/link", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleAdminLink},
+	{Route: Route{Method: "GET", Path: adminPrefix + "settings", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleSettings},
+	{Route: Route{Method: "PUT", Path: adminPrefix + "settings", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleSettingsPut},
+	{Route: Route{Method: "GET", Path: adminPrefix + "sync/{profile}/held", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleHeld},
+	{Route: Route{Method: "POST", Path: adminPrefix + "sync/{profile}/held", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleHeldDecide},
+}
+
+func init() {
+	for i := range routeTable {
+		routeTable[i].segs = strings.Split(routeTable[i].Path, "/")
+	}
 }
 
 // Routes lists every call with the role and the session rules it needs.
@@ -163,6 +212,8 @@ type Server struct {
 	// average of their duration, the least time a failed sign-in takes.
 	slots chan struct{}
 	floor atomic.Int64
+	// dirFloor is the same for the checks of directory accounts.
+	dirFloor atomic.Int64
 
 	// emu guards the last accepted 2FA step of the emergency administrator.
 	emu      sync.Mutex
@@ -363,6 +414,8 @@ type call struct {
 	sess *session
 	sid  [sha256.Size]byte
 	st   *state
+	// params are the {name} values of the path.
+	params map[string]string
 }
 
 // serve decides a request: the web client by token and source, its role
@@ -393,7 +446,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "wrong_role", "the token does not open the calls of this application")
 		return
 	}
-	rt, allow := s.lookup(r.Method, r.URL.Path)
+	rt, params, allow := s.lookup(r.Method, r.URL.EscapedPath())
 	if rt == nil {
 		if len(allow) > 0 {
 			w.Header().Set("Allow", strings.Join(allow, ", "))
@@ -403,7 +456,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "no such call")
 		return
 	}
-	c := &call{client: cl.name, app: app, st: st, agent: cleanAgent(r.Header.Get(HeaderClientAgent))}
+	c := &call{client: cl.name, app: app, st: st, params: params, agent: cleanAgent(r.Header.Get(HeaderClientAgent))}
 	addr, err := netip.ParseAddr(strings.TrimSpace(r.Header.Get(HeaderClientAddr)))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", HeaderClientAddr+" must be the address of the person's browser")
@@ -425,6 +478,10 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, c *call, rt *
 		return false
 	}
 	c.sess, c.sid = &sess, sid
+	if sess.kind == KindDirectory && !s.stillAdmin(c) {
+		writeError(w, http.StatusUnauthorized, "session_required", "sign in again")
+		return false
+	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead && !sess.csrfOK(r.Header.Get(HeaderCSRF)) {
 		writeError(w, http.StatusForbidden, "csrf_failed", "the request does not carry the token of the session")
 		return false
@@ -440,21 +497,73 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, c *call, rt *
 	return true
 }
 
-// lookup finds the route of a method and a path; allow lists the methods
-// of the path when only the method differs.
-func (s *Server) lookup(method, path string) (*route, []string) {
+// stillAdmin checks an administrator from the directory on every call:
+// the session ends once the account leaves the role groups, loses its
+// access or is blocked here, and it follows a change of the role.
+func (s *Server) stillAdmin(c *call) bool {
+	role := ""
+	if s.o.Directory != nil {
+		role = s.o.Directory.AdminRole(c.sess.key)
+	}
+	if roleRank[role] == 0 {
+		if n := s.EndSessions(c.app, c.sess.key); n > 0 {
+			s.log.Info("administrator lost the role, its sessions ended", "account", c.sess.account, "sessions", n)
+		}
+		return false
+	}
+	if role != c.sess.role {
+		s.sessions.setRole(c.sid, role)
+		c.sess.role = role
+	}
+	return true
+}
+
+// maxParamLen bounds one {name} value of a path.
+const maxParamLen = 512
+
+// lookup finds the route of a method and an escaped path with the values
+// of its {name} segments; allow lists the methods of the path when only
+// the method differs.
+func (s *Server) lookup(method, escaped string) (*route, map[string]string, []string) {
+	segs := strings.Split(escaped, "/")
 	var allow []string
 	for i := range s.routes {
 		rt := &s.routes[i]
-		if rt.Path != path {
+		params, ok := matchSegments(rt.segs, segs)
+		if !ok {
 			continue
 		}
 		if rt.Method == method {
-			return rt, nil
+			return rt, params, nil
 		}
 		allow = append(allow, rt.Method)
 	}
-	return nil, allow
+	return nil, nil, allow
+}
+
+// matchSegments compares the segments of a route with those of a request.
+func matchSegments(pattern, segs []string) (map[string]string, bool) {
+	if len(pattern) != len(segs) {
+		return nil, false
+	}
+	var params map[string]string
+	for i, p := range pattern {
+		if len(p) < 2 || p[0] != '{' || p[len(p)-1] != '}' {
+			if p != segs[i] {
+				return nil, false
+			}
+			continue
+		}
+		v, err := url.PathUnescape(segs[i])
+		if err != nil || v == "" || len(v) > maxParamLen {
+			return nil, false
+		}
+		if params == nil {
+			params = map[string]string{}
+		}
+		params[p[1:len(p)-1]] = v
+	}
+	return params, true
 }
 
 func remoteIP(r *http.Request) string {

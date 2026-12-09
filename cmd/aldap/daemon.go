@@ -172,6 +172,8 @@ type daemon struct {
 	upstreams map[string]*upstream.Upstream
 	profiles  []*servedProfile
 	state     *runtimeState
+	// warnings are the settings the validator finds weaker than recommended.
+	warnings []config.Issue
 
 	mu      sync.Mutex
 	cancel  context.CancelFunc
@@ -263,7 +265,7 @@ func buildDaemon(cfg *config.Config, o daemonOptions) (d *daemon, err error) {
 	if err := state.notify.Configure(cfg.Notify); err != nil {
 		return nil, err
 	}
-	d = &daemon{cfg: cfg, log: log, events: state, opts: o, upstreams: map[string]*upstream.Upstream{}, state: state}
+	d = &daemon{cfg: cfg, log: log, events: state, opts: o, upstreams: map[string]*upstream.Upstream{}, state: state, warnings: rep.Warnings}
 	if err := d.buildUpstreams(); err != nil {
 		return nil, err
 	}

@@ -46,6 +46,7 @@ const (
 	SourceIDs        = "ids"
 	SourceAPI        = "api"
 	SourceTUI        = "tui"
+	SourcePanel      = "panel"
 	SourceHoneytoken = "honeytoken"
 	SourceExpiry     = "expiry"
 )

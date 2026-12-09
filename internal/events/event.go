@@ -62,6 +62,9 @@ const (
 	WebLoginOK   = "web_login_ok"
 	WebLoginFail = "web_login_fail"
 	WebBlocked   = "web_blocked"
+
+	AdminAction     = "admin_action"
+	SettingsChanged = "settings_changed"
 )
 
 // Levels.

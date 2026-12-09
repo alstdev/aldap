@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"aldap/internal/config"
@@ -70,6 +71,9 @@ func (s *Server) handleAdminInfo(w http.ResponseWriter, _ *http.Request, c *call
 	if c.st.emergency != nil {
 		info.Kinds = append(info.Kinds, KindEmergency)
 	}
+	if s.directoryEnabled() {
+		info.Kinds = append(info.Kinds, KindDirectory)
+	}
 	writeJSON(w, info)
 }
 
@@ -94,36 +98,58 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request, c *cal
 	}
 	started := time.Now()
 	now := s.o.Now()
-	name := normalizeName(req.Username)
+	name, floor := normalizeName(req.Username), &s.floor
+	if req.Kind == KindDirectory {
+		name, floor = directoryName(req.Username), &s.dirFloor
+	}
 	fail := func(reason string, counted bool) {
 		if counted {
 			s.countFailure(c, name, now)
 		}
 		s.o.Events.Emit(events.Event{Event: events.WebLoginFail, Level: events.LevelMedium, ClientIP: c.ip, Account: cleanName(req.Username), Reason: reason,
 			Data: map[string]any{"app": c.app, "kind": req.Kind}})
-		s.pad(r.Context(), started)
+		s.pad(r.Context(), started, floor)
 		refuseLogin(w)
 	}
 	if s.counters.blocked(c.app, c.ip, name, c.st.lim, now) {
 		fail(ReasonBlocked, false)
 		return
 	}
-	if req.Kind != KindEmergency || c.st.emergency == nil {
+	var sess *session
+	switch {
+	case req.Kind == KindEmergency && c.st.emergency != nil:
+		reason, err := s.checkEmergency(r.Context(), c.st.emergency, name, req.Password, req.Code, now)
+		if err != nil {
+			w.Header().Set("Retry-After", "1")
+			writeError(w, http.StatusServiceUnavailable, "busy", "too many sign-ins in progress, try again")
+			return
+		}
+		if reason != "" {
+			fail(reason, true)
+			return
+		}
+		sess = &session{app: c.app, kind: KindEmergency, account: c.st.emergency.display, key: KindEmergency, role: config.RoleAdmin, ip: c.ip}
+	case req.Kind == KindDirectory && s.directoryEnabled():
+		res, err := s.signInDirectory(r.Context(), &req)
+		if err != nil {
+			// The directory or the store is not available: not counted
+			// against the account, answered like any refusal.
+			s.log.Warn("sign-in of a directory account not checked", "err", err)
+			fail(ReasonUnavailable, false)
+			return
+		}
+		if res.Reason != "" || roleRank[res.Admin.Role] == 0 {
+			if res.Reason == "" {
+				res.Reason = ReasonInvalid
+			}
+			fail(res.Reason, true)
+			return
+		}
+		sess = &session{app: c.app, kind: KindDirectory, account: res.Admin.Name, key: res.Admin.Key, role: res.Admin.Role, ip: c.ip}
+	default:
 		fail(ReasonUnavailable, true)
 		return
 	}
-	reason, err := s.checkEmergency(r.Context(), c.st.emergency, name, req.Password, req.Code, now)
-	if err != nil {
-		w.Header().Set("Retry-After", "1")
-		writeError(w, http.StatusServiceUnavailable, "busy", "too many sign-ins in progress, try again")
-		return
-	}
-	if reason != "" {
-		fail(reason, true)
-		return
-	}
-	em := c.st.emergency
-	sess := &session{app: c.app, kind: KindEmergency, account: em.display, key: KindEmergency, role: config.RoleAdmin, ip: c.ip}
 	id, csrf, err := s.sessions.create(sess, now)
 	if err != nil {
 		s.log.Error("web session not created", "err", err)
@@ -132,8 +158,8 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request, c *cal
 		return
 	}
 	s.counters.succeed(c.app, name)
-	s.o.Events.Emit(events.Event{Event: events.WebLoginOK, Level: events.LevelLow, ClientIP: c.ip, Account: em.display,
-		Data: map[string]any{"app": c.app, "kind": KindEmergency}})
+	s.o.Events.Emit(events.Event{Event: events.WebLoginOK, Level: events.LevelLow, ClientIP: c.ip, Account: sess.account,
+		Data: map[string]any{"app": c.app, "kind": sess.kind}})
 	writeJSON(w, Login{Session: id, CSRF: csrf, SessionInfo: s.info(c, sess, now)})
 }
 
@@ -195,25 +221,15 @@ func (s *Server) verifyPassword(ctx context.Context, h *profile.PasswordHash, pa
 	t0 := time.Now()
 	ok := h.Verify(password)
 	<-s.slots
-	d := int64(time.Since(t0))
-	for {
-		old := s.floor.Load()
-		next := d
-		if old != 0 {
-			next = old + (d-old)/4
-		}
-		if s.floor.CompareAndSwap(old, next) {
-			break
-		}
-	}
+	feed(&s.floor, time.Since(t0))
 	return ok, nil
 }
 
 // pad makes a refusal take at least as long as one password check, so the
 // time does not tell a locked target or an unknown kind from a wrong
 // password.
-func (s *Server) pad(ctx context.Context, started time.Time) {
-	if rest := time.Duration(s.floor.Load()) - time.Since(started); rest > 0 {
+func (s *Server) pad(ctx context.Context, started time.Time, floor *atomic.Int64) {
+	if rest := time.Duration(floor.Load()) - time.Since(started); rest > 0 {
 		s.o.Sleep(ctx, rest)
 	}
 }
@@ -237,9 +253,16 @@ func (s *Server) handleStepUp(w http.ResponseWriter, r *http.Request, c *call) {
 	}
 	now := s.o.Now()
 	name := normalizeName(c.sess.account)
+	if c.sess.kind == KindDirectory {
+		name = directoryName(c.sess.account)
+	}
 	ok := false
-	if !s.counters.blocked(c.app, c.ip, name, c.st.lim, now) && c.sess.kind == KindEmergency && c.st.emergency != nil {
+	switch {
+	case s.counters.blocked(c.app, c.ip, name, c.st.lim, now):
+	case c.sess.kind == KindEmergency && c.st.emergency != nil:
 		ok = s.checkEmergencyCode(c.st.emergency, req.Code, now)
+	case c.sess.kind == KindDirectory && s.o.Directory != nil:
+		ok = s.o.Directory.AdminCode(c.sess.key, req.Code)
 	}
 	if !ok {
 		s.o.Events.Emit(events.Event{Event: events.WebLoginFail, Level: events.LevelMedium, ClientIP: c.ip, Account: c.sess.account, Reason: ReasonStepUpInvalid,

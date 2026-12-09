@@ -17,13 +17,21 @@ import (
 // Keys of the settings bucket.
 const (
 	settingPolicy           = "policy"
+	settingLink             = "link"
 	settingTransitionPrefix = "transition/"
 )
 
 // settings is the cached content of the settings bucket.
 type settings struct {
 	policy     PolicyOverride
+	link       linkSetting
 	transition map[string]transitionRecord
+}
+
+// linkSetting is the stored lifetime of new links, in seconds (0 = the
+// value of the configuration).
+type linkSetting struct {
+	TTL int64 `json:"ttl_s,omitempty"`
 }
 
 // transitionRecord is the stored end of the transition period of a
@@ -45,6 +53,10 @@ func (v *Vault) loaded() (*settings, error) {
 		switch {
 		case k == settingPolicy:
 			if err := json.Unmarshal(raw, &s.policy); err != nil {
+				return fmt.Errorf("vault: setting %s: %w", k, store.ErrCorrupted)
+			}
+		case k == settingLink:
+			if err := json.Unmarshal(raw, &s.link); err != nil {
 				return fmt.Errorf("vault: setting %s: %w", k, store.ErrCorrupted)
 			}
 		case strings.HasPrefix(k, settingTransitionPrefix):
@@ -170,4 +182,51 @@ func (v *Vault) SetTransition(profile string, until time.Time) error {
 // applies again.
 func (v *Vault) ResetTransition(profile string) error {
 	return v.resetSetting(settingTransitionPrefix + profile)
+}
+
+// LinkTTL returns the lifetime of a new link: the value of the store when
+// one is set, else [vault.link] ttl. While the settings cannot be read
+// the configuration applies.
+func (v *Vault) LinkTTL() time.Duration {
+	if d, ok, err := v.LinkTTLOverride(); err == nil && ok {
+		return d
+	}
+	return v.config().LinkTTL
+}
+
+// LinkTTLOverride returns the lifetime kept in the store.
+func (v *Vault) LinkTTLOverride() (time.Duration, bool, error) {
+	s, err := v.loaded()
+	if err != nil {
+		return 0, false, err
+	}
+	d := time.Duration(s.link.TTL) * time.Second
+	// A stored value outside the bounds is ignored, like a missing one.
+	if d < MinLinkTTL || d > MaxLinkTTL {
+		return 0, false, nil
+	}
+	return d, true, nil
+}
+
+// SetLinkTTL keeps the lifetime of new links in the store (whole
+// seconds, MinLinkTTL to MaxLinkTTL). Links that exist keep their time.
+func (v *Vault) SetLinkTTL(d time.Duration) error {
+	if d < MinLinkTTL || d > MaxLinkTTL || d%time.Second != 0 {
+		return fmt.Errorf("link: ttl must be %s-%s in whole seconds", MinLinkTTL, MaxLinkTTL)
+	}
+	raw, err := json.Marshal(linkSetting{TTL: int64(d / time.Second)})
+	if err != nil {
+		return err
+	}
+	if err := v.st.Put(store.BucketSettings, settingLink, raw); err != nil {
+		return err
+	}
+	v.forget()
+	return nil
+}
+
+// ResetLinkTTL removes the lifetime kept in the store: the configuration
+// applies again.
+func (v *Vault) ResetLinkTTL() error {
+	return v.resetSetting(settingLink)
 }

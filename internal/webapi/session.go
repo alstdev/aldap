@@ -177,6 +177,15 @@ func (t *sessions) markVerified(k [sha256.Size]byte, now time.Time) {
 	t.mu.Unlock()
 }
 
+// setRole records the role an administrator has now.
+func (t *sessions) setRole(k [sha256.Size]byte, role string) {
+	t.mu.Lock()
+	if s, ok := t.m[k]; ok {
+		s.role = role
+	}
+	t.mu.Unlock()
+}
+
 func (t *sessions) end(k [sha256.Size]byte) {
 	t.mu.Lock()
 	delete(t.m, k)

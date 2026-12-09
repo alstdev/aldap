@@ -68,37 +68,27 @@ type webBench struct {
 	logs      *safeBuffer
 }
 
-func newWebBench(t *testing.T, extra string) *webBench {
+// webTOML writes the files of [web] with an admin client and an emergency
+// administrator and returns the tables; [web.admin] is the last one, so
+// its role groups can follow.
+func webTOML(t *testing.T, webPort int) (text, tokenFile string, sec []byte) {
 	t.Helper()
 	dir := t.TempDir()
 	h, err := profile.HashPassword([]byte(tRescuePass), profile.Argon2Params{Time: 1, Memory: config.Argon2MinMemoryKiB, Threads: 1, KeyLen: 32, SaltLen: 16})
 	if err != nil {
 		t.Fatal(err)
 	}
-	sec, err := totp.NewSecret()
-	if err != nil {
+	if sec, err = totp.NewSecret(); err != nil {
 		t.Fatal(err)
 	}
-	hashFile, secFile, tokenFile := filepath.Join(dir, "hash"), filepath.Join(dir, "totp"), filepath.Join(dir, "token")
+	hashFile, secFile := filepath.Join(dir, "hash"), filepath.Join(dir, "totp")
+	tokenFile = filepath.Join(dir, "token")
 	for p, v := range map[string]string{hashFile: h.String(), secFile: totp.EncodeSecret(sec), tokenFile: tWebToken} {
 		if err := os.WriteFile(p, []byte(v+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	b := &webBench{dc: testdir.StartFixture(t), caDir: filepath.Join(t.TempDir(), "ca"), tokenFile: tokenFile, secret: sec,
-		clk: &webClock{t: time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)}, logs: &safeBuffer{}}
-	webPort, apiPort := freePort(t), freePort(t)
-	b.web, b.api = fmt.Sprintf("https://127.0.0.1:%d", webPort), fmt.Sprintf("http://127.0.0.1:%d", apiPort)
-	b.path, _, _ = daemonConfig(t, b.dc, b.caDir, fmt.Sprintf(`
-[api]
-enabled = true
-listen = "127.0.0.1:%d"
-rate_limit_rps = 0
-[[api.token]]
-name = "ops"
-token = %q
-scopes = ["locks:read"]
-
+	return fmt.Sprintf(`
 [web]
 listen = "127.0.0.1:%d"
 [web.tls]
@@ -111,7 +101,26 @@ token_file = %q
 emergency_user = %q
 emergency_password_hash_file = %q
 emergency_totp_secret_file = %q
-`, apiPort, tWebAPIToken, webPort, tokenFile, tRescueUser, hashFile, secFile)+extra)
+`, webPort, tokenFile, tRescueUser, hashFile, secFile), tokenFile, sec
+}
+
+func newWebBench(t *testing.T, extra string) *webBench {
+	t.Helper()
+	webPort, apiPort := freePort(t), freePort(t)
+	text, tokenFile, sec := webTOML(t, webPort)
+	b := &webBench{dc: testdir.StartFixture(t), caDir: filepath.Join(t.TempDir(), "ca"), tokenFile: tokenFile, secret: sec,
+		clk: &webClock{t: time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)}, logs: &safeBuffer{}}
+	b.web, b.api = fmt.Sprintf("https://127.0.0.1:%d", webPort), fmt.Sprintf("http://127.0.0.1:%d", apiPort)
+	b.path, _, _ = daemonConfig(t, b.dc, b.caDir, fmt.Sprintf(`
+[api]
+enabled = true
+listen = "127.0.0.1:%d"
+rate_limit_rps = 0
+[[api.token]]
+name = "ops"
+token = %q
+scopes = ["locks:read"]
+`, apiPort, tWebAPIToken)+text+extra)
 	return b
 }
 

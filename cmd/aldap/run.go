@@ -69,7 +69,7 @@ func serve(ctx context.Context, path string, required bool, o daemonOptions, sig
 		return 1
 	}
 	ctl := newController(path, required, o, d)
-	web, err := startWeb(ctx, d)
+	web, err := startWeb(ctx, d, ctl)
 	if err != nil {
 		fmt.Fprintf(o.LogOut, "aldap run: %v\n", err)
 		d.stop()

@@ -46,6 +46,8 @@ type controller struct {
 	reqs chan reloadRequest
 	// cfgMu serializes PUT /v1/config (validate, write, reload, rollback).
 	cfgMu sync.Mutex
+	// pending holds the 2FA secrets administrators are confirming.
+	pending enrolments
 }
 
 func newController(path string, required bool, o daemonOptions, d *daemon) *controller {

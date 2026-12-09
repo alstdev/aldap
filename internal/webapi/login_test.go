@@ -338,24 +338,26 @@ func TestCounters_Full(t *testing.T) {
 // TestRolesAndStepUp covers the mechanism behind scenario 87: the lowest
 // role of a route and the fresh 2FA code of a sensitive action.
 func TestRolesAndStepUp(t *testing.T) {
-	e := newEnv(t)
+	dir := newFakeDir()
+	e := newEnv(t, withDirectory(dir))
 	hit := 0
 	h := func(_ *Server, w http.ResponseWriter, _ *http.Request, _ *call) {
 		hit++
 		w.WriteHeader(http.StatusNoContent)
 	}
 	e.s.routes = append(append([]route(nil), routeTable...),
-		route{Route{Method: "GET", Path: adminPrefix + "t/view", App: AppAdmin, Session: true, MinRole: config.RoleViewer}, h},
-		route{Route{Method: "POST", Path: adminPrefix + "t/unlock", App: AppAdmin, Session: true, MinRole: config.RoleOperator}, h},
-		route{Route{Method: "POST", Path: adminPrefix + "t/block", App: AppAdmin, Session: true, MinRole: config.RoleOperator, Sensitive: true}, h},
-		route{Route{Method: "POST", Path: adminPrefix + "t/settings", App: AppAdmin, Session: true, MinRole: config.RoleAdmin, Sensitive: true}, h},
+		testRoute(Route{Method: "GET", Path: adminPrefix + "t/view", App: AppAdmin, Session: true, MinRole: config.RoleViewer}, h),
+		testRoute(Route{Method: "POST", Path: adminPrefix + "t/unlock", App: AppAdmin, Session: true, MinRole: config.RoleOperator}, h),
+		testRoute(Route{Method: "POST", Path: adminPrefix + "t/block", App: AppAdmin, Session: true, MinRole: config.RoleOperator, Sensitive: true}, h),
+		testRoute(Route{Method: "POST", Path: adminPrefix + "t/settings", App: AppAdmin, Session: true, MinRole: config.RoleAdmin, Sensitive: true}, h),
 	)
 	call := func(method, path string, l Login) resp {
 		return e.do(req{method: method, path: adminPrefix + path, token: adminToken, session: l.Session, csrf: l.CSRF, body: map[string]string{}})
 	}
-	// Sessions of each role (directory administrators sign in from the next stage on).
+	// Sessions of each role.
 	byRole := map[string]Login{}
 	for _, role := range []string{config.RoleViewer, config.RoleOperator, config.RoleAdmin} {
+		dir.add(&fakeAdmin{key: "k-" + role, name: role, role: role, enrolled: true})
 		id, csrf, err := e.s.sessions.create(&session{app: AppAdmin, kind: KindDirectory, account: role, key: "k-" + role, role: role}, e.clk.now())
 		if err != nil {
 			t.Fatal(err)
@@ -384,10 +386,16 @@ func TestRolesAndStepUp(t *testing.T) {
 			}
 		}
 	}
-	// A session with an unknown role opens nothing that names a role.
-	id, csrf, _ := e.s.sessions.create(&session{app: AppAdmin, kind: KindDirectory, account: "x", key: "k-x", role: "root"}, e.clk.now())
-	if r := call("GET", "t/view", Login{Session: id, CSRF: csrf}); r.status != http.StatusForbidden {
-		t.Errorf("unknown role: %d", r.status)
+	// An account with an unknown role, or with none any more, has no session.
+	for _, role := range []string{"root", ""} {
+		dir.add(&fakeAdmin{key: "k-x", name: "x", role: role, enrolled: true})
+		id, csrf, _ := e.s.sessions.create(&session{app: AppAdmin, kind: KindDirectory, account: "x", key: "k-x", role: config.RoleAdmin}, e.clk.now())
+		if r := call("GET", "t/view", Login{Session: id, CSRF: csrf}); r.status != http.StatusUnauthorized || r.code() != "session_required" {
+			t.Errorf("role %q: %d %s", role, r.status, r.code())
+		}
+		if r := call("GET", "session", Login{Session: id, CSRF: csrf}); r.status != http.StatusUnauthorized {
+			t.Errorf("role %q: the session lives on: %d", role, r.status)
+		}
 	}
 
 	// Fresh code: right after the sign-in a sensitive action passes, after
@@ -451,11 +459,9 @@ func TestRolesAndStepUp(t *testing.T) {
 			t.Errorf("a session of the locked account lives on: %d", r.status)
 		}
 	}
-	// A session of a directory account has no code to check here yet.
-	d := byRole[config.RoleAdmin]
-	e.clk.add(e.rl.Account.LockDuration.D())
-	if r := e.do(req{method: "POST", path: adminPrefix + "step-up", token: adminToken, session: d.Session, csrf: d.CSRF, body: StepUpRequest{Code: e.code()}}); r.status != http.StatusUnauthorized && r.status != http.StatusForbidden {
-		t.Errorf("step-up of a directory session: %d", r.status)
+	// The lock of the emergency administrator does not touch other accounts.
+	if r := call("GET", "t/view", byRole[config.RoleAdmin]); r.status != http.StatusNoContent {
+		t.Errorf("a session of another account ended: %d", r.status)
 	}
 }
 
@@ -619,8 +625,8 @@ func TestNoSecretsInOutput_Web(t *testing.T) {
 		add(e.tryLogin(LoginRequest{KindEmergency, rescueUser, typed, "246802"}, ""))
 	}
 	add(e.do(req{method: "POST", path: adminPrefix + "logout", token: adminToken, session: l.Session, csrf: l.CSRF}))
-	e.s.routes = append(append([]route(nil), routeTable...), route{Route{Method: "GET", Path: adminPrefix + "t/panic", App: AppAdmin},
-		func(*Server, http.ResponseWriter, *http.Request, *call) { panic("panic with " + typed) }})
+	e.s.routes = append(append([]route(nil), routeTable...), testRoute(Route{Method: "GET", Path: adminPrefix + "t/panic", App: AppAdmin},
+		func(*Server, http.ResponseWriter, *http.Request, *call) { panic("panic with " + typed) }))
 	if r := e.do(req{method: "GET", path: adminPrefix + "t/panic", token: adminToken}); r.status != http.StatusInternalServerError {
 		t.Errorf("panic: %d", r.status)
 	} else {

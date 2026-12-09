@@ -95,7 +95,7 @@ SPEC §23.4 (docs/vault.md).
 |---|---|---|
 | `store_locked` | high | `reason`: `keyholder_connect`, `keyholder_tls`, `keyholder_fingerprint`, `keyholder_refused`, `keyholder_clock_skew`, `keyholder_response`, `keyholder_url`, `invalid_half`, `half1_unreadable`, `wrong_key`; emitted once per reason |
 | `store_unlocked` | low | `reason`: `unlocked` |
-| `local_block_set`, `local_block_removed` | medium | `by`, `reason`, `until` (RFC 3339 or `null`), `source` (`api`, `cli`, `expiry`, later `panel`) |
+| `local_block_set`, `local_block_removed` | medium | `by`, `reason`, `until` (RFC 3339 or `null`), `source` (`api`, `cli`, `expiry`, `panel`) |
 | `sync_held` | high | `profile`, `before`, `lost`, `percent`: a sync was held by the sync guard (docs/vault.md); emitted when a hold starts or its numbers change |
 | `sync_approved`, `sync_rejected` | medium | `profile`, `before`, `lost`, `percent`, `by` |
 
@@ -147,9 +147,27 @@ password, 2FA code, session identifier or token is ever part of an event.
 | `event` | level | `data` |
 |---|---|---|
 | `web_login_ok` | low | `app` (`admin`, `portal`), `kind` (`emergency`, `directory`, `user`) |
-| `web_login_fail` | medium | `app`, `kind`; envelope `reason`: `invalid_credentials`, `totp_invalid`, `blocked`, `unavailable` (this kind of account cannot sign in here), `step_up_invalid` (a wrong code for a sensitive action) |
+| `web_login_fail` | medium | `app`, `kind`; envelope `reason`: `invalid_credentials`, `totp_invalid`, `blocked`, `unavailable` (this kind of account cannot sign in here, or the directory or the store could not be asked), `step_up_invalid` (a wrong code for a sensitive action), `totp_not_enrolled` (an administrator from the directory without the 2FA of the panel), `no_access` (disabled or expired in the directory, or blocked here), `link_invalid` (a wrong name or code of the link for connecting the 2FA of the panel) |
 | `web_blocked` | medium | `app`, `target` (`ip`, `account`), `key`, `until` (RFC 3339) |
 
 `account` of `web_login_fail` is the name as typed into the form. Failed sign-ins of the web
 applications are counted apart from the LDAP limits: `web_blocked` never comes with a `lock` event
 and does not stop a bind.
+
+## Panel events
+
+SPEC §21.1, §21.7 (docs/web-api.md). The address is the one of the administrator's browser
+(envelope field `client_ip`).
+
+| `event` | level | `data` |
+|---|---|---|
+| `admin_action` | medium | `action`, `target`, `by` (the administrator), `role` (`viewer`, `operator`, `admin`) |
+| `settings_changed` | medium | `keys` (names of the changed values), `by` |
+
+`action` is one of `block`, `unblock`, `link_create`, `link_revoke`, `totp_reset`, `unlock`,
+`transition_set`, `transition_reset`, `admin_link_create`, `settings_change`, `sync_approve`,
+`sync_reject`. `target` is the account, `ip:<address>` or `account:<name>` of a lock, the profile,
+or the changed keys. `admin_action` follows every change made in the panel, next to the event of
+the change itself (`local_block_set`, `password_link_created`, `sync_approved` and others).
+`settings_changed` carries names such as `vault.policy.min_length` and `vault.link.ttl`, never a
+value.

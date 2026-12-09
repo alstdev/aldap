@@ -179,7 +179,7 @@ components:
       properties:
         account: { type: string }
         code: { type: string, pattern: "^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){2}$", description: "returned once; kept nowhere" }
-        purpose: { type: string, enum: [password] }
+        purpose: { type: string, enum: [password, admin_2fa] }
         expires: { type: string, format: date-time }
     BlockRequest:
       type: object
@@ -293,6 +293,202 @@ components:
       required: [code]
       properties:
         code: { type: string }
+    WebEnrollStartRequest:
+      type: object
+      required: [username, link]
+      properties:
+        username: { type: string }
+        link: { type: string, description: the code of the link for connecting 2FA }
+    WebEnrollConfirmRequest:
+      type: object
+      required: [username, link, code]
+      properties:
+        username: { type: string }
+        link: { type: string }
+        code: { type: string, description: 2FA code of the secret the start call returned }
+    WebEnrolment:
+      type: object
+      required: [account, secret, uri]
+      description: What an authenticator application needs; returned by the start call only.
+      properties:
+        account: { type: string }
+        secret: { type: string, description: base32 }
+        uri: { type: string, description: otpauth key URI of the same secret }
+    WebLock:
+      type: object
+      required: [target, key, until, failures, source]
+      properties:
+        target: { type: string, enum: [ip, account] }
+        key: { type: string }
+        until: { type: string, format: date-time }
+        failures: { type: integer }
+        source: { type: string }
+        reason: { type: string }
+        profile: { type: string }
+    WebUser:
+      description: An account of the list; never a hash, a 2FA secret or a link code.
+      allOf:
+        - $ref: "#/components/schemas/User"
+        - type: object
+          required: [locked]
+          properties:
+            locked: { type: boolean, description: the account has a temporary lock }
+            last_login: { type: string, format: date-time, description: the last successful bind found in the event buffer }
+    WebUserPage:
+      type: object
+      required: [users, total, page, per_page]
+      properties:
+        users: { type: array, items: { $ref: "#/components/schemas/WebUser" } }
+        total: { type: integer }
+        page: { type: integer }
+        per_page: { type: integer }
+    WebUserCard:
+      allOf:
+        - $ref: "#/components/schemas/WebUser"
+        - type: object
+          required: [locks, history]
+          properties:
+            block: { $ref: "#/components/schemas/Block" }
+            locks: { type: array, items: { $ref: "#/components/schemas/WebLock" } }
+            history: { type: array, items: { $ref: "#/components/schemas/Event" }, description: events of the account in the event buffer }
+    WebBlockRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, maxLength: 512 }
+        until: { type: [string, "null"], format: date-time, description: "in the future; null or absent: until removed" }
+    WebTransition:
+      type: object
+      required: [configured, stored, until, overridden, active]
+      description: The end of the transition period of a profile.
+      properties:
+        configured: { type: [string, "null"], format: date-time, description: the value of the configuration }
+        stored: { type: [string, "null"], format: date-time, description: the value set in the panel }
+        until: { type: [string, "null"], format: date-time, description: the value in force }
+        overridden: { type: boolean }
+        active: { type: boolean }
+    WebApp:
+      description: A profile as the panel shows it; no secret and no filter text.
+      allOf:
+        - $ref: "#/components/schemas/ProfileInfo"
+        - type: object
+          required: [auth, second_factor]
+          properties:
+            auth: { type: string, enum: [upstream, local] }
+            second_factor: { type: string }
+            transition: { $ref: "#/components/schemas/WebTransition" }
+            no_password: { type: integer, description: accounts of the copy without an own password }
+    WebTransitionRequest:
+      type: object
+      required: [until]
+      properties:
+        until: { type: string, format: date-time, description: in the future }
+    WebAdmin:
+      type: object
+      required: [account, key, role, access, blocked, totp]
+      description: An account that has a role by the groups of the directory.
+      properties:
+        account: { type: string }
+        key: { type: string }
+        role: { type: string, enum: [viewer, operator, admin] }
+        access: { type: string, enum: [ok, disabled, expired, locked_in_ad] }
+        blocked: { type: boolean }
+        totp: { type: boolean, description: 2FA of the panel is connected }
+        link:
+          type: object
+          required: [purpose, by, created, expires]
+          description: the valid link for connecting 2FA
+          properties:
+            purpose: { type: string, enum: [admin_2fa] }
+            by: { type: string }
+            created: { type: string, format: date-time }
+            expires: { type: string, format: date-time }
+    WebPolicy:
+      type: object
+      description: Values of the password policy; in a request an absent value goes back to the configuration.
+      properties:
+        min_length: { type: integer }
+        max_length: { type: integer }
+        require_upper: { type: boolean }
+        require_lower: { type: boolean }
+        require_digit: { type: boolean }
+        require_symbol: { type: boolean }
+        ascii_only: { type: boolean }
+        deny_username: { type: boolean }
+        history: { type: integer }
+    WebSettings:
+      type: object
+      required: [mode, link]
+      description: The values the panel may change; they are kept in the store and take precedence over the configuration.
+      properties:
+        mode: { type: string, enum: [proxy, vault] }
+        policy:
+          type: object
+          required: [configured, stored, effective, warnings]
+          description: vault mode only
+          properties:
+            configured: { $ref: "#/components/schemas/WebPolicy" }
+            stored: { $ref: "#/components/schemas/WebPolicy" }
+            effective: { $ref: "#/components/schemas/WebPolicy" }
+            warnings: { type: array, items: { type: string }, description: values in force outside the recommended bounds }
+        link:
+          type: object
+          required: [configured_s, stored_s, effective_s, min_s, max_s]
+          description: lifetime of new links, seconds
+          properties:
+            configured_s: { type: integer }
+            stored_s: { type: [integer, "null"] }
+            effective_s: { type: integer }
+            min_s: { type: integer }
+            max_s: { type: integer }
+    WebSettingsRequest:
+      type: object
+      description: The full set of stored values; an absent value goes back to the configuration.
+      properties:
+        policy: { $ref: "#/components/schemas/WebPolicy" }
+        link_ttl_s: { type: [integer, "null"] }
+    WebOverview:
+      type: object
+      required: [mode, version, upstreams, replicas, store, blocks, locks, apps, events, warnings]
+      properties:
+        mode: { type: string, enum: [proxy, vault] }
+        version: { type: string }
+        upstreams:
+          type: array
+          items:
+            type: object
+            required: [name, servers]
+            properties:
+              name: { type: string }
+              servers:
+                type: array
+                items:
+                  type: object
+                  required: [url, state]
+                  properties:
+                    url: { type: string }
+                    state: { type: string }
+        replicas: { type: array, items: { $ref: "#/components/schemas/ReplicaStatus" } }
+        store: { $ref: "#/components/schemas/StoreStatus" }
+        blocks: { type: integer }
+        locks: { type: integer }
+        apps: { type: array, items: { $ref: "#/components/schemas/WebApp" } }
+        events: { type: array, items: { $ref: "#/components/schemas/Event" }, description: the latest events, oldest first }
+        warnings:
+          type: array
+          description: settings weaker than recommended
+          items:
+            type: object
+            required: [key, message]
+            properties:
+              key: { type: string }
+              message: { type: string }
+    WebHeldDecision:
+      type: object
+      required: [decision]
+      properties:
+        decision: { type: string, enum: [approve, reject] }
+        id: { type: string, description: the decision applies only to the snapshot with this id }
   responses:
     Err:
       description: Error
@@ -650,3 +846,277 @@ paths:
         "400": { $ref: "#/components/responses/Err" }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/enroll/start:
+    post:
+      x-scope: web:admin
+      description: |
+        First step of connecting 2FA of the panel by a link an administrator created; no
+        session. Answers with a new secret that is kept until the confirmation. A wrong
+        name or link is 403 invalid_link and counts as a failed sign-in.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebEnrollStartRequest" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebEnrolment" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/enroll/confirm:
+    post:
+      x-scope: web:admin
+      description: |
+        Second step: a code of the new secret connects 2FA and uses the link up. A wrong
+        code is 403 invalid_code; the link stays valid.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebEnrollConfirmRequest" } } } }
+      responses:
+        "204": { description: connected }
+        "400": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/overview:
+    get:
+      x-scope: web:admin
+      description: The first page of the panel. Role viewer.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebOverview" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/users:
+    get:
+      x-scope: web:admin
+      description: A page of the accounts of the directory copies. Role viewer.
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 256 }, description: "a part of the account name, the UPN or the DN" }
+        - { name: filter, in: query, schema: { type: string, enum: [all, blocked, disabled, no_password, locked], default: all } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebUserPage" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/users/{account}:
+    get:
+      x-scope: web:admin
+      parameters: [{ name: account, in: path, required: true, schema: { type: string, maxLength: 512 }, description: "sAMAccountName, userPrincipalName, uid, mail or the upstream DN, percent-encoded" }]
+      description: The card of one account. Role viewer.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebUserCard" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/users/{account}/block:
+    post:
+      x-scope: web:admin
+      parameters: [{ name: account, in: path, required: true, schema: { type: string, maxLength: 512 }, description: "sAMAccountName, userPrincipalName, uid, mail or the upstream DN, percent-encoded" }]
+      description: Blocks the account here. Role operator; sensitive action (403 step_up_required without a fresh 2FA code).
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebBlockRequest" } } } }
+      responses:
+        "200": { description: blocked, content: { application/json: { schema: { $ref: "#/components/schemas/Block" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    delete:
+      x-scope: web:admin
+      parameters: [{ name: account, in: path, required: true, schema: { type: string, maxLength: 512 }, description: "sAMAccountName, userPrincipalName, uid, mail or the upstream DN, percent-encoded" }]
+      description: Removes the block. Role operator; sensitive action.
+      responses:
+        "204": { description: removed }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/users/{account}/link:
+    post:
+      x-scope: web:admin
+      parameters: [{ name: account, in: path, required: true, schema: { type: string, maxLength: 512 }, description: "sAMAccountName, userPrincipalName, uid, mail or the upstream DN, percent-encoded" }]
+      description: |
+        Creates the one-time link for setting a password (vault mode). The code is in this
+        answer only. Role operator; sensitive action.
+      responses:
+        "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/UserLink" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    delete:
+      x-scope: web:admin
+      parameters: [{ name: account, in: path, required: true, schema: { type: string, maxLength: 512 }, description: "sAMAccountName, userPrincipalName, uid, mail or the upstream DN, percent-encoded" }]
+      description: Revokes the link of the account. Role operator; sensitive action.
+      responses:
+        "204": { description: revoked }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/users/{account}/totp:
+    delete:
+      x-scope: web:admin
+      parameters: [{ name: account, in: path, required: true, schema: { type: string, maxLength: 512 }, description: "sAMAccountName, userPrincipalName, uid, mail or the upstream DN, percent-encoded" }]
+      description: Disconnects 2FA of the account. Role operator; sensitive action.
+      responses:
+        "204": { description: disconnected }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/locks:
+    get:
+      x-scope: web:admin
+      description: Temporary locks of addresses and accounts. Role viewer.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/WebLock" } } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/locks/{target}/{key}:
+    delete:
+      x-scope: web:admin
+      parameters:
+        - { name: target, in: path, required: true, schema: { type: string, enum: [ip, account] } }
+        - { name: key, in: path, required: true, schema: { type: string }, description: percent-encoded }
+      description: Lifts a temporary lock. Role operator.
+      responses:
+        "204": { description: lifted }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/blocks:
+    get:
+      x-scope: web:admin
+      description: The blocks set here. Role viewer.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Block" } } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/events:
+    get:
+      x-scope: web:admin
+      description: Records of the event buffer, oldest first. Role viewer.
+      parameters:
+        - { name: since, in: query, schema: { type: integer, minimum: 0 }, description: only records with a greater sequence number }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 1000, default: 200 } }
+        - { name: types, in: query, schema: { type: string }, description: "event names, comma-separated" }
+        - { name: tail, in: query, schema: { type: boolean }, description: the newest records instead of the oldest }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Event" } } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/apps:
+    get:
+      x-scope: web:admin
+      description: The profiles. Role viewer.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/WebApp" } } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/apps/{profile}/transition:
+    put:
+      x-scope: web:admin
+      parameters: [{ name: profile, in: path, required: true, schema: { type: string } }]
+      description: |
+        Sets the end of the transition period of a profile with own passwords; the value is
+        kept in the store and takes precedence over the configuration. Role admin;
+        sensitive action.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebTransitionRequest" } } } }
+      responses:
+        "200": { description: set, content: { application/json: { schema: { $ref: "#/components/schemas/WebApp" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    delete:
+      x-scope: web:admin
+      parameters: [{ name: profile, in: path, required: true, schema: { type: string } }]
+      description: Goes back to the value of the configuration. Role admin; sensitive action.
+      responses:
+        "200": { description: reset, content: { application/json: { schema: { $ref: "#/components/schemas/WebApp" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/admins:
+    get:
+      x-scope: web:admin
+      description: The accounts that have a role by the groups of the directory. Role viewer.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/WebAdmin" } } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/admins/{account}/link:
+    post:
+      x-scope: web:admin
+      parameters: [{ name: account, in: path, required: true, schema: { type: string, maxLength: 512 }, description: "sAMAccountName, userPrincipalName, uid, mail or the upstream DN, percent-encoded" }]
+      description: |
+        Creates the one-time link with which the administrator connects 2FA of the panel.
+        The code is in this answer only. Role admin; sensitive action.
+      responses:
+        "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/UserLink" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/settings:
+    get:
+      x-scope: web:admin
+      description: The settings the panel may change. Role viewer.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebSettings" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    put:
+      x-scope: web:admin
+      description: |
+        Replaces the stored values. Emits settings_changed with the names of the changed
+        values, never the values. Role admin; sensitive action.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebSettingsRequest" } } } }
+      responses:
+        "200": { description: stored, content: { application/json: { schema: { $ref: "#/components/schemas/WebSettings" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/sync/{profile}/held:
+    get:
+      x-scope: web:admin
+      parameters: [{ name: profile, in: path, required: true, schema: { type: string } }]
+      description: The snapshot the sync guard keeps for review. Role viewer.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/HeldSnapshot" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+    post:
+      x-scope: web:admin
+      parameters: [{ name: profile, in: path, required: true, schema: { type: string } }]
+      description: Approves or rejects the held snapshot. Role admin; sensitive action.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebHeldDecision" } } } }
+      responses:
+        "200": { description: decided, content: { application/json: { schema: { $ref: "#/components/schemas/HeldSnapshot" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
