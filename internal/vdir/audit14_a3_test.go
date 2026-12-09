@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -302,8 +303,36 @@ func TestAudit14_A3_PagingStateRetention(t *testing.T) {
 
 // ---------------------------------------------------------------- 7. matcher cost
 
+// countMatcherCalls counts the calls of the matcher primitives (match.go
+// parseDN, indexOf) until the test ends. The number of calls is the cost
+// of the matcher in units that do not depend on the machine.
+func countMatcherCalls(t *testing.T) (parses, searches *atomic.Int64) {
+	t.Helper()
+	parses, searches = new(atomic.Int64), new(atomic.Int64)
+	origParse, origIndex := parseDN, indexOf
+	parseDN = func(s string) (*ldapfilter.DN, error) {
+		parses.Add(1)
+		return origParse(s)
+	}
+	indexOf = func(s, substr string) int {
+		searches.Add(1)
+		return origIndex(s, substr)
+	}
+	t.Cleanup(func() { parseDN, indexOf = origParse, origIndex })
+	return parses, searches
+}
+
+// resetFilterDNCache empties the cache of DN assertion values, so a test
+// that counts parses does not depend on the tests that ran before it.
+func resetFilterDNCache() {
+	filterDNCache.Lock()
+	filterDNCache.m = map[string]string{}
+	filterDNCache.Unlock()
+}
+
 // Substring matching with many '*' is greedy left-to-right (strings.Index),
-// so the worst case is linear per '*', not exponential.
+// so the worst case is linear per '*', not exponential: one search per '*'
+// part and value, never a second attempt.
 func TestAudit14_A3_SubstringManyStarsLinear(t *testing.T) {
 	value := strings.Repeat("a", 4000) + "c" // never ends with b
 	stars := strings.Repeat("*a", 1500)      // 3000 chars + envelope < 4096
@@ -313,22 +342,25 @@ func TestAudit14_A3_SubstringManyStarsLinear(t *testing.T) {
 	}
 	e := &entry{dn: "cn=x"}
 	e.add("cn", value)
+	_, searches := countMatcherCalls(t)
+	const entries = 5000 // one max_result_size worth of entries
 	start := time.Now()
-	for i := 0; i < 5000; i++ { // one max_result_size worth of entries
+	for i := 0; i < entries; i++ {
 		if e.matches(f) {
 			t.Fatal("unexpected match")
 		}
 	}
-	el := time.Since(start)
-	t.Logf("(cn=*a×1500*b) against a 4 KB value × 5000 entries: %v", el)
-	if el > 3*time.Second {
-		t.Errorf("substring matching too slow: %v", el)
+	n := searches.Load()
+	t.Logf("(cn=*a×%d*b) against a 4 KB value × %d entries: %d substring searches, %v", len(f.Any), entries, n, time.Since(start))
+	if limit := int64(entries * len(f.Any)); n > limit {
+		t.Errorf("substring matching backtracks: %d searches, at most %d (one per '*' part and value)", n, limit)
 	}
 }
 
-// Equality on DN-syntax attributes parses the assertion and every entry
-// value per term: an OR of memberOf terms over max_result_size entries
-// costs terms × values × ParseDN. Measured, reported.
+// Equality on DN-syntax attributes compares canonical forms: an OR of
+// memberOf terms over max_result_size entries must parse every assertion
+// value and every entry value once, not terms × values times per entry
+// (FINDING A3-4: every term re-parsed every DN value).
 func TestAudit14_A3_DNEqualityORCost(t *testing.T) {
 	var terms []string
 	for i := 0; len(strings.Join(terms, "")) < 3900; i++ {
@@ -339,70 +371,133 @@ func TestAudit14_A3_DNEqualityORCost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	const values = 20
 	e := &entry{dn: "cn=x"}
-	for i := 0; i < 20; i++ {
+	for i := 0; i < values; i++ {
 		e.add("memberOf", fmt.Sprintf("cn=other-%03d,%s", i, groupsDN))
 	}
-	const entries = 1000 // one fifth of max_result_size; the log extrapolates
+	resetFilterDNCache()
+	parses, _ := countMatcherCalls(t)
+	const entries = 1000 // one fifth of max_result_size
 	start := time.Now()
 	for i := 0; i < entries; i++ {
 		if e.matches(f) {
 			t.Fatal("unexpected match")
 		}
 	}
-	el := time.Since(start)
-	t.Logf("%d memberOf OR terms × 20 values × %d entries: %v (%d ParseDN calls; ×5 for max_result_size ≈ %v per search)",
-		len(terms), entries, el, len(terms)*21*entries, el*5)
+	n := parses.Load()
+	t.Logf("%d memberOf OR terms × %d values × %d evaluations: %d DN parses (%d without memoization), %v",
+		len(terms), values, entries, n, len(terms)*(values+1)*entries, time.Since(start))
+	if limit := int64(len(terms) + values); n > limit {
+		t.Errorf("DN equality post-filter: %d DN parses, at most %d (one per assertion value and one per entry value)", n, limit)
+	}
 	// One group entry with 5000 members under the same filter on member.
+	const members = 5000
 	g := &entry{dn: appGrp}
-	for i := 0; i < 5000; i++ {
+	for i := 0; i < members; i++ {
 		g.add("member", fmt.Sprintf("cn=user%06d,%s", i, usersDN))
 	}
 	gf, err := ldapfilter.ParseWithLimits("(|"+strings.ReplaceAll(strings.Join(terms, ""), "memberOf=", "member=")+")", ldapfilter.Limits{})
 	if err != nil {
 		t.Fatal(err)
 	}
+	resetFilterDNCache()
+	parses.Store(0)
 	start = time.Now()
 	if g.matches(gf) {
 		t.Fatal("unexpected match")
 	}
-	gel := time.Since(start)
-	t.Logf("%d member OR terms against one group of 5000 members: %v", len(terms), gel)
-	// More than 1 ms per entry for a 4 KB filter is quadratic territory:
-	// FINDING A3-4 (every term re-parses every DN value).
-	if el > time.Second || gel > time.Second {
-		t.Errorf("DN equality post-filter: %v per %d entries, %v per 5000-member group", el, entries, gel)
+	n = parses.Load()
+	t.Logf("%d member OR terms against one group of %d members: %d DN parses (%d without memoization), %v",
+		len(terms), members, n, len(terms)*(members+1), time.Since(start))
+	if limit := int64(len(terms) + members); n > limit {
+		t.Errorf("DN equality on a large group: %d DN parses, at most %d (one per assertion value and one per member)", n, limit)
 	}
 }
 
-// Deeply nested NOT/AND with wildcards at the depth limit: Normalize,
-// Simplify, Split and matching stay linear in the filter size.
-func TestAudit14_A3_DeepFilterOpsCost(t *testing.T) {
-	d, _, _ := fakeDir(t, 100, nil, Options{})
+// deepFilter nests NOT/AND with wildcard terms: levels wrappers around one
+// OR of four substring terms (levels 19 = depth 20 = max_filter_depth).
+func deepFilter(levels int) string {
 	inner := "(|(uid=*a*)(mail=*b*)(cn=*c*)(sn=*d*))"
 	f := inner
-	for i := 0; i < 19; i++ { // depth 20 = max_filter_depth
+	for i := 0; i < levels; i++ {
 		if i%2 == 0 {
 			f = "(!" + f + ")"
 		} else {
 			f = "(&" + f + inner + ")"
 		}
 	}
-	if len(f) > 4096 {
-		t.Fatalf("filter %d bytes", len(f))
+	return f
+}
+
+// Deeply nested NOT/AND with wildcards at the depth limit: Normalize,
+// Simplify, Split and matching stay linear in the filter size. The cost is
+// counted, not timed: allocations of a whole search and the size of the
+// upstream filter per filter node, substring searches per term.
+func TestAudit14_A3_DeepFilterOpsCost(t *testing.T) {
+	d, s, _ := fakeDir(t, 100, nil, Options{})
+	type sample struct {
+		nodes, terms, inLen, upLen int
+		allocs                     float64
 	}
-	start := time.Now()
-	for i := 0; i < 20; i++ {
-		col := &collector{}
-		res := d.Search(context.Background(), boundConn("10.0.0.9"), &listener.SearchRequest{Base: usersDN, Scope: listener.ScopeSub, Filter: f, Attrs: []string{"uid"}}, col)
-		if res.Code != 0 {
-			t.Fatalf("code %d", res.Code)
+	measure := func(levels int) sample {
+		f := deepFilter(levels)
+		if len(f) > 4096 {
+			t.Fatalf("filter %d bytes", len(f))
 		}
+		pf, err := ldapfilter.Parse(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := sample{inLen: len(f)}
+		ldapfilter.Walk(pf, func(n *ldapfilter.Filter) bool {
+			out.nodes++
+			if n.Kind == ldapfilter.Substring {
+				out.terms++
+			}
+			return true
+		})
+		search := func() {
+			col := &collector{}
+			res := d.Search(context.Background(), boundConn("10.0.0.9"), &listener.SearchRequest{Base: usersDN, Scope: listener.ScopeSub, Filter: f, Attrs: []string{"uid"}}, col)
+			if res.Code != 0 {
+				t.Fatalf("code %d", res.Code)
+			}
+		}
+		out.allocs = testing.AllocsPerRun(5, search)
+		out.upLen = len(s.last(t).Filter.String())
+		return out
 	}
-	el := time.Since(start)
-	t.Logf("depth-20 NOT/AND wildcard filter (%d bytes) × 20 searches over 100 users: %v", len(f), el)
-	if el > 5*time.Second {
-		t.Errorf("deep filter pipeline too slow: %v", el)
+	// Depth 4, 10 and 20: with a linear pipeline the cost of one more
+	// filter node is the same in both halves of the range; a quadratic or
+	// exponential step makes the deep half more expensive per node.
+	shallow, middle, deep := measure(3), measure(9), measure(19)
+	perNodeLow := (middle.allocs - shallow.allocs) / float64(middle.nodes-shallow.nodes)
+	perNodeHigh := (deep.allocs - middle.allocs) / float64(deep.nodes-middle.nodes)
+	t.Logf("depth-20 NOT/AND wildcard filter (%d bytes, %d nodes): %.0f allocations per search, %.1f per node at depth 4-10, %.1f at depth 10-20; upstream filter %d bytes",
+		deep.inLen, deep.nodes, deep.allocs, perNodeLow, perNodeHigh, deep.upLen)
+	if perNodeLow <= 0 || perNodeHigh > 2*perNodeLow {
+		t.Errorf("deep filter pipeline is not linear: %.1f allocations per node at depth 4-10, %.1f at depth 10-20", perNodeLow, perNodeHigh)
+	}
+	if grown, limit := deep.upLen-middle.upLen, 2*(deep.inLen-middle.inLen); grown > limit {
+		t.Errorf("upstream filter grows faster than the client filter: +%d bytes for +%d bytes, at most +%d", grown, deep.inLen-middle.inLen, limit)
+	}
+	// Matching: every term is searched at most once per value.
+	pf, err := ldapfilter.Parse(deepFilter(19))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &entry{dn: "cn=x"}
+	for _, a := range []string{"uid", "mail", "cn", "sn"} {
+		e.add(a, "xyz") // matches no term: nothing is cut short
+	}
+	_, searches := countMatcherCalls(t)
+	const entries = 100
+	for i := 0; i < entries; i++ {
+		e.matches(pf)
+	}
+	if n, limit := searches.Load(), int64(entries*deep.terms); n == 0 || n > limit {
+		t.Errorf("deep filter matching: %d substring searches for %d entries, 1..%d expected (one per term and value)", n, entries, limit)
 	}
 }
 

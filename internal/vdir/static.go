@@ -41,7 +41,7 @@ func (e *entry) canonValues(attr string) []string {
 	vals := e.get(attr)
 	out := make([]string, 0, len(vals))
 	for _, v := range vals {
-		if dn, err := ldapfilter.ParseDN(v); err == nil {
+		if dn, err := parseDN(v); err == nil {
 			out = append(out, dn.Canonical())
 		}
 	}

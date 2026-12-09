@@ -435,7 +435,7 @@ func substringMatch(v string, f *ldapfilter.Filter) bool {
 	}
 	for _, mid := range f.Any {
 		a := strings.ToLower(mid)
-		i := strings.Index(v, a)
+		i := indexOf(v, a)
 		if i < 0 {
 			return false
 		}
@@ -446,6 +446,14 @@ func substringMatch(v string, f *ldapfilter.Filter) bool {
 	}
 	return true
 }
+
+// parseDN and indexOf are the primitives whose number of calls bounds the
+// cost of the matcher: one DN parse per value, one substring search per
+// '*' part. Tests count the calls through these variables.
+var (
+	parseDN = ldapfilter.ParseDN
+	indexOf = strings.Index
+)
 
 // filterDNCache memoizes the canonical form of DN assertion values: a
 // filter with many member/memberOf terms is evaluated against every entry
@@ -466,7 +474,7 @@ const (
 // ok is false when the value is not a valid DN.
 func canonicalFilterDN(value string) (string, bool) {
 	if len(value) > filterDNCacheMaxLen {
-		dn, err := ldapfilter.ParseDN(value)
+		dn, err := parseDN(value)
 		if err != nil {
 			return "", false
 		}
@@ -478,7 +486,7 @@ func canonicalFilterDN(value string) (string, bool) {
 	if hit {
 		return w, w != ""
 	}
-	dn, err := ldapfilter.ParseDN(value)
+	dn, err := parseDN(value)
 	if err == nil {
 		w = dn.Canonical()
 	}
