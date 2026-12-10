@@ -17,6 +17,9 @@ import (
 const (
 	// MaxConns bounds the open connections.
 	MaxConns = 256
+	// maxConnsPerPeer bounds the open connections of one peer outside
+	// trusted_proxies, so that one browser cannot take them all.
+	maxConnsPerPeer = MaxConns / 4
 	// MaxBodyBytes bounds the body of a request.
 	MaxBodyBytes = 64 << 10
 	// MaxHeaderBytes bounds the request line and the headers.
@@ -90,7 +93,7 @@ func (s *Server) Listen(ctx context.Context) (net.Listener, error) {
 }
 
 func (s *Server) wrap(ln net.Listener) net.Listener {
-	ln = &limitListener{Listener: ln, slots: make(chan struct{}, MaxConns)}
+	ln = &limitListener{Listener: ln, slots: make(chan struct{}, MaxConns), trusted: s.trusted}
 	if s.cfg.ProxyProtocol {
 		ln = &proxyListener{Listener: ln, trusted: s.trusted}
 	}
@@ -156,19 +159,76 @@ func connContext(ctx context.Context, c net.Conn) context.Context {
 }
 
 // limitListener bounds the open connections: Accept waits for a free slot.
+// A peer outside trusted_proxies holds at most maxConnsPerPeer of them; a
+// connection over that is closed at once. A trusted proxy is bounded by
+// the slots alone: it limits its own clients.
 type limitListener struct {
 	net.Listener
-	slots chan struct{}
+	slots   chan struct{}
+	trusted []netip.Prefix
+
+	mu    sync.Mutex
+	peers map[netip.Prefix]int
 }
 
 func (l *limitListener) Accept() (net.Conn, error) {
-	l.slots <- struct{}{}
-	c, err := l.Listener.Accept()
-	if err != nil {
+	for {
+		l.slots <- struct{}{}
+		c, err := l.Listener.Accept()
+		if err != nil {
+			<-l.slots
+			return nil, err
+		}
+		if release, ok := l.acquire(c.RemoteAddr()); ok {
+			return &limitConn{Conn: c, release: release}, nil
+		}
+		_ = c.Close() //nolint:errcheck // the peer holds its share; nothing was read or written
 		<-l.slots
-		return nil, err
 	}
-	return &limitConn{Conn: c, release: func() { <-l.slots }}, nil
+}
+
+// acquire counts a connection against its peer and returns the function
+// that frees what it holds, the slot included; false when the peer already
+// holds maxConnsPerPeer connections.
+func (l *limitListener) acquire(remote net.Addr) (release func(), ok bool) {
+	addr := addrOf(remote)
+	if trustedAddr(l.trusted, addr) {
+		return func() { <-l.slots }, true
+	}
+	key := peerKey(addr)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.peers[key] >= maxConnsPerPeer {
+		return nil, false
+	}
+	if l.peers == nil {
+		l.peers = map[netip.Prefix]int{}
+	}
+	l.peers[key]++
+	return func() {
+		l.mu.Lock()
+		if l.peers[key] <= 1 {
+			delete(l.peers, key)
+		} else {
+			l.peers[key]--
+		}
+		l.mu.Unlock()
+		<-l.slots
+	}, true
+}
+
+// peerKey is what a peer is counted under: an IPv6 address counts for its
+// /64, the smallest network an end site is given (RFC 6177), so a peer
+// cannot get more by changing the rest of its address; an IPv4 address
+// counts as itself.
+func peerKey(a netip.Addr) netip.Prefix {
+	a = a.Unmap()
+	if a.Is6() {
+		if p, err := a.WithZone("").Prefix(64); err == nil {
+			return p
+		}
+	}
+	return netip.PrefixFrom(a, a.BitLen())
 }
 
 type limitConn struct {

@@ -151,12 +151,17 @@ matching `Origin` cannot submit forms (`docs/DECISIONS.md`, row «Origin of a fo
 | Limit | Value |
 |---|---|
 | open connections | 256 |
+| open connections of one address outside `trusted_proxies` | 64 |
 | request line and headers | 16 KiB |
 | body of a request | 64 KiB |
 | reading the headers | 5 s |
 | reading a request | 10 s |
 | writing an answer | 30 s |
 | idle connection | 60 s |
+
+An IPv6 address counts for its /64 network. A connection over the limit of its address is closed at
+once; the connections of a reverse proxy in `trusted_proxies` count only against the total, the
+proxy limits its own clients.
 
 The limits are fixed. Sign-in limits and lockouts are those of the core (`docs/web-api.md`); the web
 container adds none and removes none.
