@@ -358,8 +358,13 @@ func (v *vaultState) unlockNow(ctx context.Context) error {
 		return nil
 	}
 	_, err := v.fetchAndUnlock(ctx)
-	if err == nil || errors.Is(err, errUnlocked) {
+	switch {
+	case err == nil, errors.Is(err, errUnlocked):
 		return nil
+	case ctx.Err() != nil:
+		// The request ended first (aldapctl stopped or timed out, the
+		// core shuts down): nothing was learned, the reason stays.
+		return fmt.Errorf("%w: %w", api.ErrUnavailable, ctx.Err())
 	}
 	v.setLocked(lockReason(err))
 	return fmt.Errorf("%w: %s", api.ErrUnavailable, lockReason(err))

@@ -3,7 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"sync"
 	"testing"
 	"time"
@@ -98,4 +103,43 @@ func TestAudit25e_SlotKey_WipedAfterUse(t *testing.T) {
 		}
 		wiped(t)
 	})
+}
+
+// TestAudit25e_UnlockCancelled_KeepsReason: an aldapctl store unlock that
+// ends before the Keyholder answers (aldapctl stopped or timed out, the
+// core shuts down) leaves the reason of the lock as it was and emits no
+// store_locked: the exchange ends with the request, so nothing was
+// learned about the Keyholder (follow-up of finding E-15).
+func TestAudit25e_UnlockCancelled_KeepsReason(t *testing.T) {
+	k := newStoreKeys(t)
+	hold := make(chan struct{})
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-hold }))
+	t.Cleanup(func() { close(hold); srv.Close() })
+	fp := sha256.Sum256(srv.Certificate().Raw)
+	cfg := config.Default()
+	cfg.Store = config.Store{Dir: k.dir, Key: config.StoreKey{Half1File: k.half1, Keyholder: config.Keyholder{
+		URL: srv.URL + "/k", ID: "slot-01", KeyFile: k.khKey, Fingerprint: hex.EncodeToString(fp[:]), Timeout: config.Duration(10 * time.Second),
+	}}}
+	st, err := store.Open(k.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	var mu sync.Mutex
+	var seen []events.Event
+	sink := events.SinkFunc(func(e events.Event) { mu.Lock(); seen = append(seen, e); mu.Unlock() })
+	v := &vaultState{secrets: secret.Default, now: time.Now, st: st, log: slog.New(slog.DiscardHandler), ev: sink, cfg: cfg.Store}
+	v.blocks = dirstate.New(st, dirstate.Options{})
+	v.reason = reasonKeyholderPref + keyholder.CodeRefused
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	err = v.unlockNow(ctx)
+	if err == nil || !errors.Is(err, context.DeadlineExceeded) || !st.Locked() {
+		t.Fatalf("unlock = %v, locked %v; want the context error and a locked store", err, st.Locked())
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if v.reason != reasonKeyholderPref+keyholder.CodeRefused || len(seen) != 0 {
+		t.Fatalf("reason %q, events %v; want the reason kept and no event", v.reason, seen)
+	}
 }
