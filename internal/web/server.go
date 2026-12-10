@@ -112,6 +112,8 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 		MaxHeaderBytes:    MaxHeaderBytes,
 		ErrorLog:          slog.NewLogLogger(s.log.Handler(), slog.LevelDebug),
 		ConnContext:       connContext,
+		// "OPTIONS *" goes through the checks of every request too.
+		DisableGeneralOptionsHandler: true,
 	}
 	if s.cfg.OwnTLS() {
 		cert, err := tls.LoadX509KeyPair(s.cfg.TLS.Cert, s.cfg.TLS.Key)

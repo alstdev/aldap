@@ -267,3 +267,42 @@ func TestAudit25e_Redirect_Location(t *testing.T) {
 		t.Fatalf("%d requests reached the pages", ts.app.hits)
 	}
 }
+
+// TestAudit25e_OptionsAsterisk_GoesThroughChecks: "OPTIONS *" goes
+// through the checks of every request: a Host outside allowed_hosts gets
+// 400, a method the pages do not serve gets 405, and the answer carries
+// the security headers. net/http answers this request itself unless the
+// server turns that off (finding E-40).
+func TestAudit25e_OptionsAsterisk_GoesThroughChecks(t *testing.T) {
+	t.Parallel()
+	l := startLive(t, nil)
+	for _, tc := range []struct {
+		host string
+		want int
+	}{
+		{"evil.example.org", http.StatusBadRequest},
+		{"admin.example.org", http.StatusMethodNotAllowed},
+	} {
+		raw, err := (&net.Dialer{}).DialContext(context.Background(), "tcp", l.addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = raw.SetDeadline(time.Now().Add(5 * time.Second))
+		tc2 := tls.Client(raw, l.client.Transport.(*http.Transport).TLSClientConfig)
+		fmt.Fprintf(tc2, "OPTIONS * HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n", tc.host)
+		resp, err := http.ReadResponse(bufio.NewReader(tc2), nil)
+		if err != nil {
+			_ = raw.Close()
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		_ = raw.Close()
+		if resp.StatusCode != tc.want {
+			t.Errorf("OPTIONS * with Host %s: %d, want %d", tc.host, resp.StatusCode, tc.want)
+		}
+		checkHeaders(t, resp.Header)
+	}
+	if l.app.hits != 0 {
+		t.Fatalf("%d requests reached the pages", l.app.hits)
+	}
+}
