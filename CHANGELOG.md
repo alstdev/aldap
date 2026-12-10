@@ -8,6 +8,7 @@
 - Not in this version: the 2FA code at sign-in (an account with a connected authenticator app cannot sign in on the user page yet), the change of the password, connecting an authenticator app, the password generator, the live check of the rules and the button that shows a password.
 - Changed: every answer of the web container carries `Referrer-Policy: same-origin` instead of `no-referrer`, so a browser names the site in `Origin` with a form of the site itself; browsers without `Sec-Fetch-Site` (Safari 16.0–16.3) can submit forms. The check of a form is the same.
 - The generator of passwords will use a word list written in the project instead of the EFF list (SPEC §2.2, §18.6); the list comes with the generator.
+- Fixed: after a reload the event `config_reload` could be emitted a moment before the API and the web API took the new tokens and administrators. The event now follows them: whoever reads it already talks to the new configuration.
 
 ## [0.14.0]
 - Stage 24d (web container in containers; docs/web.md, «Running in containers»): the image `aldap/aldap-web` from the same `Dockerfile` as the core (targets `dhi-web` and `plain-web`). It holds `aldap-web` alone, runs as user 65532, has no volume and no default command; its health check is `aldap-web healthcheck`.

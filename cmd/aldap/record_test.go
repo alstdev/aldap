@@ -151,7 +151,7 @@ func TestStage11_RecordReplayShadow(t *testing.T) {
 		t.Fatal(err)
 	}
 	opts := daemonOptions{LogOut: r.logs, EventsOut: r.logs, Secrets: secret.Default, Argon2: fastArgon, Hostname: "aldap-test", State: r.d.state}
-	next, err := reload(context.Background(), r.d, r.path, true, opts)
+	next, err := reload(context.Background(), r.d, r.path, true, opts, nil)
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}

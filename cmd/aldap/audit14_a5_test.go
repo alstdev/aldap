@@ -154,7 +154,7 @@ func TestAudit14_A5_ReloadKeepsLimiterState(t *testing.T) {
 	}
 	o := r.d.opts
 	o.State = r.d.state
-	next, err := reload(context.Background(), r.d, r.path, true, o)
+	next, err := reload(context.Background(), r.d, r.path, true, o, nil)
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}

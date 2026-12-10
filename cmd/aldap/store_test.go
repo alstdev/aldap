@@ -174,7 +174,7 @@ func (r *running) reloadWith(t *testing.T, edit func(string) string) {
 	}
 	o := r.d.opts
 	o.State = r.d.state
-	next, err := reload(context.Background(), r.d, r.path, true, o)
+	next, err := reload(context.Background(), r.d, r.path, true, o, nil)
 	if err != nil {
 		t.Fatalf("reload: %v\n%s", err, r.logs.String())
 	}
@@ -258,7 +258,7 @@ func TestProxyModeNoStore(t *testing.T) {
 		t.Fatalf("blocks = %v", err)
 	}
 	o := daemonOptions{LogOut: r.logs, EventsOut: r.logs, Secrets: secret.Default, Argon2: fastArgon, Hostname: "aldap-test", State: r.d.state}
-	next, err := reload(context.Background(), r.d, r.path, true, o)
+	next, err := reload(context.Background(), r.d, r.path, true, o, nil)
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}
@@ -269,7 +269,7 @@ func TestProxyModeNoStore(t *testing.T) {
 	if err := os.WriteFile(r.path, append(body, k.fileTOML()...), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := reload(context.Background(), next, r.path, true, o); err == nil || !strings.Contains(err.Error(), "needs a restart") {
+	if _, err := reload(context.Background(), next, r.path, true, o, nil); err == nil || !strings.Contains(err.Error(), "needs a restart") {
 		t.Fatalf("reload adding [store]: %v", err)
 	}
 	if calls != 0 || next.state.vault != nil {
@@ -506,7 +506,7 @@ func TestStore_ReloadSwitchesSecondHalf(t *testing.T) {
 		if err := os.WriteFile(r.path, body, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		next, err := reload(context.Background(), cur, r.path, true, o)
+		next, err := reload(context.Background(), cur, r.path, true, o, nil)
 		if (err == nil) != ok {
 			t.Fatalf("%s: reload err = %v", name, err)
 		}

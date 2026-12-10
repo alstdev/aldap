@@ -154,7 +154,7 @@ func TestStage12b_SocketActivation(t *testing.T) {
 	}
 	o := r.d.opts
 	o.State = r.d.state
-	next, err := reload(context.Background(), r.d, r.path, true, o)
+	next, err := reload(context.Background(), r.d, r.path, true, o, nil)
 	if err == nil || next != r.d || !strings.Contains(err.Error(), "systemd:nope") {
 		t.Fatalf("reload with an unknown socket name: %v", err)
 	}

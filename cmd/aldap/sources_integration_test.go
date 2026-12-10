@@ -59,7 +59,7 @@ func TestSources_ReloadRefusedKeepsRunning(t *testing.T) {
 		}
 		o := r.d.opts
 		o.State = r.d.state
-		next, err := reload(context.Background(), r.d, r.path, true, o)
+		next, err := reload(context.Background(), r.d, r.path, true, o, nil)
 		if err == nil {
 			next.stop()
 			t.Fatalf("%s: reload accepted", bad.name)

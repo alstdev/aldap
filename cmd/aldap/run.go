@@ -98,12 +98,15 @@ func serve(ctx context.Context, path string, required bool, o daemonOptions, sig
 	}
 	doReload := func() error {
 		notifyManager(ctl.cur.Load().log, "RELOADING=1")
-		next, err := reload(ctx, ctl.cur.Load(), path, required, o)
-		ctl.cur.Store(next)
-		if err == nil {
+		// The API and the web API take the new configuration before
+		// config_reload is emitted: whoever reads the event already
+		// talks to the new tokens and administrators.
+		next, err := reload(ctx, ctl.cur.Load(), path, required, o, func(next *daemon) {
+			ctl.cur.Store(next)
 			rt.reconfigure(next)
 			web.reconfigure(next)
-		}
+		})
+		ctl.cur.Store(next)
 		notifyManager(next.log, "READY=1\nSTATUS=serving "+describeListen(next))
 		return err
 	}
@@ -135,7 +138,11 @@ func serve(ctx context.Context, path string, required bool, o daemonOptions, sig
 // ones drained. It returns the daemon now serving and the error of a
 // failed reload (api.ErrInvalidConfig when the new configuration does not
 // load or validate).
-func reload(ctx context.Context, old *daemon, path string, required bool, o daemonOptions) (*daemon, error) {
+//
+// apply, when set, is the step of the caller: it runs once the new
+// generation serves and before config_reload{ok=true} is emitted, so the
+// event never precedes what it announces. A failed reload does not call it.
+func reload(ctx context.Context, old *daemon, path string, required bool, o daemonOptions, apply func(*daemon)) (*daemon, error) {
 	old.log.Info("reload requested")
 	next, err := loadDaemon(path, required, o)
 	if err != nil {
@@ -155,6 +162,9 @@ func reload(ctx context.Context, old *daemon, path string, required bool, o daem
 		next.release()
 		old.events.Emit(events.Event{Event: events.ConfigReload, Level: events.LevelHigh, Data: map[string]any{"ok": false, "errors": []string{err.Error()}}})
 		return old, fmt.Errorf("start: %w", err)
+	}
+	if apply != nil {
+		apply(next)
 	}
 	next.events.Emit(events.Event{Event: events.ConfigReload, Level: events.LevelLow, Data: map[string]any{"ok": true, "errors": []string{}}})
 	next.log.Info("configuration reloaded", "listen", describeListen(next))
