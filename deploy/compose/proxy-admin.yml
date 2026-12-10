@@ -37,7 +37,7 @@ services:
     networks:
       apps: {}
       web:
-        ipv4_address: 10.89.20.10
+        ipv4_address: 10.89.20.10          # = web.listen in proxy-admin/aldap/aldap.toml
     # Host port 1024 or higher (rootless podman); set by ALDAP_LDAPS_PORT.
     # The API for the panel (8637) is not published: network "web" only.
     ports:

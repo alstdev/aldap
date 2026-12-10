@@ -12,7 +12,7 @@ calls of the panel and the calls of the user page. Every call with its fields is
 
 ```toml
 [web]
-listen = "0.0.0.0:8637"
+listen = "192.0.2.5:8637" # the address the web containers call, not every address of the host
 
 [web.tls]
 builtin = true            # certificate from the built-in CA of [tls]; or cert + key

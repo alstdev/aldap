@@ -58,9 +58,11 @@ objectclass = "groupOfNames"
 [profile.app.cache]
 mode = "replica"
 
-# API of the core for the panel: network "web" of the Compose file only.
+# API of the core for the panel: network "web" of the Compose file only, on
+# the address of the core there (ipv4_address of the service aldap in
+# proxy-admin.yml); the network "apps" does not reach it.
 [web]
-listen = ":8637"
+listen = "10.89.20.10:8637"
 
 [web.tls]
 builtin = true

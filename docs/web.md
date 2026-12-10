@@ -413,8 +413,10 @@ panel.
 | `aldapctl` | core | none | nothing of its own: one-time commands that create the store and the files of the emergency administrator; started by `compose run` only |
 
 - The network `web` joins the panel and the core and has no route outside. The API of the core
-  for the panel is not published on the host, and the core accepts the token of the panel from the
-  address of the panel alone (`allow_cidrs`).
+  for the panel listens on the address of the core in this network alone (`web.listen`, the
+  `ipv4_address` of the service `aldap`): the network `apps` does not reach it, and it is not
+  published on the host. The core accepts the token of the panel from the address of the panel
+  alone (`allow_cidrs`).
 - The panel is published on `127.0.0.1:8443`: this host only. `ALDAP_ADMIN_ADDR` and
   `ALDAP_ADMIN_PORT` change the address and the port; give it an address of the internal network,
   never a public one. `base_url` and `allowed_hosts` in `proxy-admin/admin/web.toml` name the
@@ -481,6 +483,7 @@ changes nothing.
 |---|---|
 | `compose up` stops with «bind source path does not exist» | a file of `proxy-admin/secrets` is missing |
 | `aldap` does not become healthy, its log says «permission denied» | the secret files are not owned by user 65532 |
+| `aldap` does not become healthy, its log says «web.listen» and «cannot assign requested address» | `web.listen` is not the `ipv4_address` of the service `aldap`; both change with the subnet of `web` |
 | `admin` restarts, its log says «core_ca_file not read» | `aldap-ca.crt` was not copied out of the core; after the copy the panel starts by itself |
 | the browser shows «400» | the address typed is not in `allowed_hosts` |
 | the panel shows «The service is not available right now» | the core is stopped, or the token or the address of the panel differs from `[[web.client]]` |
@@ -499,7 +502,8 @@ link from the panel.
 | `aldapctl` | core | none | one-time commands, started by `compose run` only |
 
 - The panel and the user page share no secret and no network of browsers; the core accepts each
-  token from the address of its own container alone. The API of the core is not published.
+  token from the address of its own container alone. The API of the core listens on the address
+  of the core in the network `web` alone (`web.listen`) and is not published.
 - The user page is published on `127.0.0.1:8444`. `ALDAP_PORTAL_ADDR` and `ALDAP_PORTAL_PORT`
   change the address and the port. The address people type names three settings that must agree:
   `base_url` and `allowed_hosts` in `vault/portal/web.toml`, and `web.portal.base_url` in

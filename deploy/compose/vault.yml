@@ -43,7 +43,7 @@ services:
     networks:
       apps: {}
       web:
-        ipv4_address: 10.89.30.10
+        ipv4_address: 10.89.30.10          # = web.listen in vault/aldap/aldap.toml
     # Host port 1024 or higher (rootless podman); set by ALDAP_LDAPS_PORT.
     # The API for the web containers (8637) is not published: network "web"
     # only.

@@ -2,6 +2,7 @@ package main
 
 import (
 	"io/fs"
+	"net"
 	"os"
 	"path"
 	"path/filepath"
@@ -205,4 +206,28 @@ func dockerignoreRegexp(p string) *regexp.Regexp {
 	}
 	b.WriteString("$")
 	return regexp.MustCompile(b.String())
+}
+
+// TestAudit25e_WebAPI_ListensOnWebNetworkOnly: in the examples with web
+// containers the API of the core for them listens on the address of the
+// core in the internal network "web" alone, not on every network of the
+// core container such as "apps" (finding E-36).
+func TestAudit25e_WebAPI_ListensOnWebNetworkOnly(t *testing.T) {
+	for _, ex := range []string{"proxy-admin", "vault"} {
+		var core composeService
+		for _, svc := range composeServices(t, repoPath(t, "deploy", "compose", ex+".yml")) {
+			if svc.name == "aldap" {
+				core = svc
+			}
+		}
+		addr := match1(t, `(?m)^      web:\s*\n\s+ipv4_address: ([0-9.]+)`, core.key("networks"), ex+": address of the core in the network web")
+		cfg, _ := exampleConfig(t, ex)
+		host, _, err := net.SplitHostPort(cfg.Web.Listen)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if host != addr {
+			t.Errorf("%s: web.listen %q binds every network of the core; want %s:<port> (network web only)", ex, cfg.Web.Listen, addr)
+		}
+	}
 }
