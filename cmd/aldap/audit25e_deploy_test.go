@@ -231,3 +231,52 @@ func TestAudit25e_WebAPI_ListensOnWebNetworkOnly(t *testing.T) {
 		}
 	}
 }
+
+// TestAudit25e_SecretFiles_CreatedPrivate: the first-start commands of
+// docs/web.md create every secret file and its directory readable by the
+// owner alone (finding E-37): umask 077, set in a subshell so that the shell
+// of the operator keeps its own, comes before each command that writes
+// into a secrets directory or creates one.
+func TestAudit25e_SecretFiles_CreatedPrivate(t *testing.T) {
+	doc := repoFile(t, filepath.Join("docs", "web.md"))
+	start := strings.Index(doc, "\n## Running in containers")
+	if start < 0 {
+		t.Fatal("docs/web.md: no section Running in containers")
+	}
+	section := doc[start+1:]
+	if end := strings.Index(section[3:], "\n## "); end >= 0 {
+		section = section[:end+3]
+	}
+	write := regexp.MustCompile(`>\s*\S*secrets/\S+|\bcp\s+\S+\s+\S*secrets/|-(?:key)?out\s+\S*secrets/|\bmkdir\b.*\bsecrets\b`)
+	umask := regexp.MustCompile(`(^|[\s;(])umask 0?077\b`)
+	writes := 0
+	for _, block := range strings.Split(section, "```sh")[1:] {
+		block, _, _ = strings.Cut(block, "```")
+		depth, private := 0, false
+		for line := range strings.Lines(block) {
+			if strings.HasPrefix(strings.TrimSpace(line), "#") {
+				continue
+			}
+			code, _, _ := strings.Cut(line, " #")
+			opens := strings.Count(code, "(")
+			if umask.MatchString(code) {
+				if depth+opens == 0 {
+					t.Errorf("docs/web.md sets umask 077 outside a subshell: %s", strings.TrimSpace(line))
+				}
+				private = true
+			}
+			if write.MatchString(code) {
+				writes++
+				if !private {
+					t.Errorf("docs/web.md writes a secret readable by every user (no umask 077 before it): %s", strings.TrimSpace(line))
+				}
+			}
+			if depth += opens - strings.Count(code, ")"); depth <= 0 {
+				depth, private = 0, false
+			}
+		}
+	}
+	if writes == 0 {
+		t.Fatal("docs/web.md: no command writes a secret file")
+	}
+}

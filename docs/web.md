@@ -381,8 +381,8 @@ Three examples in `deploy/compose` work with `docker compose` and `podman compos
 
 Each example is a separate Compose project with its own volume and networks; files marked `EDIT`
 hold the addresses of the directory and of the pages. Secrets are files in the directory of the
-example (`proxy/secrets`, `proxy-admin/secrets`, `vault/secrets`), owned by user 65532 and never
-committed.
+example (`proxy/secrets`, `proxy-admin/secrets`, `vault/secrets`), owned by user 65532, readable
+by it alone and never committed.
 
 ### Proxy
 
@@ -393,10 +393,14 @@ committed.
 cd deploy/compose
 $EDITOR proxy/aldap/aldap.toml
 cp /path/to/your-ad-ca.pem proxy/aldap/ad-ca.pem
-mkdir -p proxy/secrets
-printf '%s' 'the AD service account password' > proxy/secrets/ad_pass
-openssl rand -hex 24 | tr -d '\n' > proxy/secrets/app_bind
-sudo chown -R 65532:65532 proxy/secrets && sudo chmod 0400 proxy/secrets/*
+(
+  umask 077                                     # secret files and their directory: owner only
+  mkdir -m 0700 -p proxy/secrets
+  printf '%s' 'the AD service account password' > proxy/secrets/ad_pass
+  openssl rand -hex 24 | tr -d '\n' > proxy/secrets/app_bind
+  chmod 0400 proxy/secrets/*
+)
+sudo chown -R 65532:65532 proxy/secrets
 docker compose -f proxy.yml up -d --wait
 docker compose -f proxy.yml cp aldap:/var/lib/aldap/ca/ca.crt ./aldap-ca.crt   # for the applications
 ```
@@ -437,21 +441,25 @@ cd deploy/compose
 $EDITOR proxy-admin/aldap/aldap.toml proxy-admin/admin/web.toml
 cp /path/to/your-ad-ca.pem proxy-admin/aldap/ad-ca.pem
 
-# Secrets made by hand. The certificate of the panel comes from the CA of the
-# organisation: the chain in admin_cert, the key in admin_key.
-mkdir -p proxy-admin/secrets
-printf '%s' 'the AD service account password' > proxy-admin/secrets/ad_pass
-openssl rand -hex 24 | tr -d '\n' > proxy-admin/secrets/app_bind
-openssl rand -hex 32 | tr -d '\n' > proxy-admin/secrets/web_admin_token
-cp /path/to/panel-chain.pem proxy-admin/secrets/admin_cert
-cp /path/to/panel-key.pem proxy-admin/secrets/admin_key
+# Secrets made by hand, readable by their owner only. The certificate of the
+# panel comes from the CA of the organisation: the chain in admin_cert, the
+# key in admin_key.
+(
+  umask 077
+  mkdir -m 0700 -p proxy-admin/secrets
+  printf '%s' 'the AD service account password' > proxy-admin/secrets/ad_pass
+  openssl rand -hex 24 | tr -d '\n' > proxy-admin/secrets/app_bind
+  openssl rand -hex 32 | tr -d '\n' > proxy-admin/secrets/web_admin_token
+  cp /path/to/panel-chain.pem proxy-admin/secrets/admin_cert
+  cp /path/to/panel-key.pem proxy-admin/secrets/admin_key
+)
 sudo chown -R 65532:65532 proxy-admin/secrets          # rootless podman: podman unshare chown -R 65532:65532 proxy-admin/secrets
 
 # The store with its two key halves, then the password and the 2FA secret of
 # the emergency administrator (the password is asked twice).
 docker compose -f proxy-admin.yml --profile tools run --rm aldapctl store init --dir /run/secrets
 docker compose -f proxy-admin.yml --profile tools run --rm aldapctl admin init --dir /run/secrets
-sudo chmod 0400 proxy-admin/secrets/*                  # rootless podman: podman unshare chmod 0400 proxy-admin/secrets/*
+sudo find proxy-admin/secrets -type f -exec chmod 0400 {} +   # rootless podman: podman unshare find proxy-admin/secrets -type f -exec chmod 0400 {} +
 
 # The core alone first: it creates its CA. The panel trusts that CA only.
 docker compose -f proxy-admin.yml up -d --wait aldap
@@ -471,9 +479,9 @@ For a trial without a CA of the organisation, a certificate signed by itself tak
 the two `cp` lines; the browser then shows a warning that has to be accepted:
 
 ```sh
-openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30 \
+(umask 077 && openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30 \
   -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" \
-  -keyout proxy-admin/secrets/admin_key -out proxy-admin/secrets/admin_cert
+  -keyout proxy-admin/secrets/admin_key -out proxy-admin/secrets/admin_cert)
 ```
 
 The tools never overwrite a file: a second `store init` or `admin init` ends with an error and
@@ -523,20 +531,23 @@ cd deploy/compose
 $EDITOR vault/aldap/aldap.toml vault/admin/web.toml vault/portal/web.toml
 cp /path/to/your-ad-ca.pem vault/aldap/ad-ca.pem
 
-mkdir -p vault/secrets
-printf '%s' 'the AD service account password' > vault/secrets/ad_pass
-openssl rand -hex 24 | tr -d '\n' > vault/secrets/app_bind
-openssl rand -hex 32 | tr -d '\n' > vault/secrets/web_admin_token
-openssl rand -hex 32 | tr -d '\n' > vault/secrets/web_portal_token
-cp /path/to/panel-chain.pem vault/secrets/admin_cert
-cp /path/to/panel-key.pem vault/secrets/admin_key
-cp /path/to/page-chain.pem vault/secrets/portal_cert
-cp /path/to/page-key.pem vault/secrets/portal_key
+(
+  umask 077                                            # secret files and their directory: owner only
+  mkdir -m 0700 -p vault/secrets
+  printf '%s' 'the AD service account password' > vault/secrets/ad_pass
+  openssl rand -hex 24 | tr -d '\n' > vault/secrets/app_bind
+  openssl rand -hex 32 | tr -d '\n' > vault/secrets/web_admin_token
+  openssl rand -hex 32 | tr -d '\n' > vault/secrets/web_portal_token
+  cp /path/to/panel-chain.pem vault/secrets/admin_cert
+  cp /path/to/panel-key.pem vault/secrets/admin_key
+  cp /path/to/page-chain.pem vault/secrets/portal_cert
+  cp /path/to/page-key.pem vault/secrets/portal_key
+)
 sudo chown -R 65532:65532 vault/secrets                # rootless podman: podman unshare chown -R 65532:65532 vault/secrets
 
 docker compose -f vault.yml --profile tools run --rm aldapctl store init --dir /run/secrets
 docker compose -f vault.yml --profile tools run --rm aldapctl admin init --dir /run/secrets
-sudo chmod 0400 vault/secrets/*                        # rootless podman: podman unshare chmod 0400 vault/secrets/*
+sudo find vault/secrets -type f -exec chmod 0400 {} +   # rootless podman: podman unshare find vault/secrets -type f -exec chmod 0400 {} +
 
 docker compose -f vault.yml up -d --wait aldap
 docker compose -f vault.yml cp aldap:/var/lib/aldap/ca/ca.crt vault/admin/aldap-ca.crt

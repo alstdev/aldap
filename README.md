@@ -20,9 +20,12 @@ IMAGE=aldap/aldap VERSION=local ./build.sh --plain # public golang + scratch →
 cd deploy/quickstart                      # from the repository root
 $EDITOR config/aldap.toml                 # the lines marked EDIT: DCs, service account, bases, UPN suffix
 cp /path/to/your-ad-ca.pem config/ad-ca.pem
-mkdir -p secrets
-printf '%s' 'the AD service account password' > secrets/ad_pass
-openssl rand -hex 24 | tr -d '\n' > secrets/app_bind   # the password your application binds with
+(
+  umask 077                               # secret files and their directory: owner only
+  mkdir -m 0700 -p secrets
+  printf '%s' 'the AD service account password' > secrets/ad_pass
+  openssl rand -hex 24 | tr -d '\n' > secrets/app_bind   # the password your application binds with
+)
 # Compose mounts secret files as they are on the host: make them readable by the image user only
 # (rootless podman: `podman unshare chown 65532:65532 secrets/*`, docs/podman.md).
 sudo chown 65532:65532 secrets/* && sudo chmod 0400 secrets/*
@@ -46,9 +49,13 @@ Add the names clients use to `tls.san` (the certificate already has `localhost` 
 ```sh
 deploy/samba-dc/init.sh                                    # from the repository root: passwords + CA, git-ignored
 docker compose -f deploy/samba-dc/compose.yml up -d --wait
-cd deploy/quickstart && mkdir -p secrets
-sudo cp ../samba-dc/secrets/svc_pass secrets/ad_pass
-openssl rand -hex 24 | tr -d '\n' > secrets/app_bind
+cd deploy/quickstart
+(
+  umask 077
+  mkdir -m 0700 -p secrets
+  sudo cp ../samba-dc/secrets/svc_pass secrets/ad_pass
+  openssl rand -hex 24 | tr -d '\n' > secrets/app_bind
+)
 sudo chown 65532:65532 secrets/* && sudo chmod 0400 secrets/*
 docker compose -f compose.yml -f compose.bench.yml up -d --wait
 ```
@@ -84,9 +91,13 @@ export APP_IMAGE=<image of your application>                    # required by co
 $EDITOR config/aldap.toml && cp /path/to/your-ad-ca.pem config/ad-ca.pem
 #   with the Samba bench instead: skip this, use "-f compose.yml -f compose.bench.yml" below
 #   and ../samba-dc/secrets/svc_pass as secrets/ad_pass
-mkdir -p secrets trust
-printf '%s' 'the AD service account password' > secrets/ad_pass
-openssl rand -hex 24 | tr -d '\n' > secrets/app_bind
+mkdir -p trust
+(
+  umask 077
+  mkdir -m 0700 -p secrets
+  printf '%s' 'the AD service account password' > secrets/ad_pass
+  openssl rand -hex 24 | tr -d '\n' > secrets/app_bind
+)
 sudo chown 65532:65532 secrets/* && sudo chmod 0400 secrets/*
 docker compose up -d --wait aldap                               # first ALDAP alone: it creates its CA
 docker compose cp aldap:/var/lib/aldap/ca/ca.crt trust/aldap-ca.crt   # before the application starts (bind mount)
