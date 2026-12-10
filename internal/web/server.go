@@ -141,16 +141,18 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 type connKey struct{}
 
 // connContext keeps the peer of the TCP connection: behind the PROXY
-// protocol the address of the request is the one the header gives.
+// protocol the address of the request is the one the header gives. It
+// runs in the accept loop, so it never reads: RemoteAddr of a proxyConn
+// would wait there for the header, which the goroutine of the connection
+// reads instead.
 func connContext(ctx context.Context, c net.Conn) context.Context {
 	if tc, ok := c.(*tls.Conn); ok {
 		c = tc.NetConn()
 	}
-	direct := c.RemoteAddr()
 	if pc, ok := c.(*proxyConn); ok {
-		direct = pc.Conn.RemoteAddr()
+		c = pc.Conn
 	}
-	return context.WithValue(ctx, connKey{}, addrOf(direct))
+	return context.WithValue(ctx, connKey{}, addrOf(c.RemoteAddr()))
 }
 
 // limitListener bounds the open connections: Accept waits for a free slot.
