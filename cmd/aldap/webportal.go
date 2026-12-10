@@ -252,14 +252,22 @@ func (c *controller) portalDirectorySignIn(ctx context.Context, d *daemon, v *va
 	go func() { bound <- up.UserBind(ctx, u.acct.DN, password) }()
 	dummyErr := v.pw.Dummy(ctx, []byte(password))
 	bindErr := <-bound
+	var be *upstream.BindError
+	refused := errors.As(bindErr, &be) && be.Reason != upstream.ReasonUpstreamError
 	if dummyErr != nil {
+		if refused {
+			// The directory refused the password: it counts as a failed
+			// sign-in although the hash beside the bind did not run, or a
+			// client that keeps the queue busy would try passwords on the
+			// directory uncounted.
+			return webapi.UserSignIn{Reason: webapi.ReasonInvalid}, nil
+		}
 		return webapi.UserSignIn{}, portalError(dummyErr)
 	}
-	var be *upstream.BindError
 	switch {
 	case bindErr == nil:
 		return webapi.UserSignIn{User: user, Checked: true, Step: webapi.StepSetPassword}, nil
-	case errors.As(bindErr, &be) && be.Reason != upstream.ReasonUpstreamError:
+	case refused:
 		return webapi.UserSignIn{Reason: webapi.ReasonInvalid, Checked: true}, nil
 	}
 	return webapi.UserSignIn{Checked: true}, fmt.Errorf("%w: %v", api.ErrUnavailable, bindErr) //nolint:errorlint // one sentinel, the cause as text

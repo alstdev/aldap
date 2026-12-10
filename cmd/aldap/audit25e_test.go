@@ -1,0 +1,100 @@
+package main
+
+// Stage 25e audit: regression tests of the findings over a running daemon
+// in vault mode (docs/AUDIT.md, «Stage 25e»).
+
+import (
+	"context"
+	"net/http"
+	"sync"
+	"testing"
+	"time"
+
+	"aldap/internal/webapi"
+)
+
+// TestAudit25e_TransitionBurst_KeepsAccountLimit: in the transition
+// period a burst of sign-ins of an account without an own password, all
+// with a wrong password, sends at most ratelimit.account.max_failures
+// binds to the directory (finding E-4). The configuration keeps that limit
+// below the lockout threshold of the directory, so the page cannot be
+// used to lock an account there.
+func TestAudit25e_TransitionBurst_KeepsAccountLimit(t *testing.T) {
+	until := time.Now().Add(24 * time.Hour).UTC().Format(time.RFC3339)
+	p := startPage(t, "transition_until = \""+until+"\"\n")
+	const n, limit = 16, 3
+	binds := p.r.dc.Calls().UserBinds()
+	var wg sync.WaitGroup
+	statuses := make([]int, n)
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			statuses[i], _ = p.page(t, http.MethodPost, "login", webapi.PortalLogin{}, webapi.PortalLoginRequest{Username: "bob.brown", Password: "Wrong-Directory-Password-1"}, nil)
+		}()
+	}
+	wg.Wait()
+	for i, s := range statuses {
+		if s != http.StatusUnauthorized {
+			t.Fatalf("request %d: status %d, want 401", i, s)
+		}
+	}
+	if got := p.r.dc.Calls().UserBinds() - binds; got > limit {
+		t.Fatalf("%d binds with a wrong password reached the directory for one account in one burst; ratelimit.account.max_failures is %d", got, limit)
+	}
+}
+
+// TestAudit25e_TransitionBind_CountedWhenHashBusy: a bind of the
+// transition period that the directory refused counts as a failed
+// sign-in even when the hash computed beside it did not run (finding
+// E-6). Before the fix a busy queue or a browser that went away made the
+// sign-in answer an error, and the web API counts no error: a client that
+// kept the queue busy tried passwords on the directory uncounted.
+func TestAudit25e_TransitionBind_CountedWhenHashBusy(t *testing.T) {
+	until := time.Now().Add(24 * time.Hour).UTC().Format(time.RFC3339)
+	p := startPage(t, "transition_until = \""+until+"\"\n")
+	pw := p.r.d.state.vault.pw
+	// Sign-ins of other names keep every hash slot busy.
+	stop := make(chan struct{})
+	var hogs sync.WaitGroup
+	for range 8 {
+		hogs.Add(1)
+		go func() {
+			defer hogs.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				_ = pw.Dummy(context.Background(), []byte("placeholder"))
+			}
+		}()
+	}
+	defer func() { close(stop); hogs.Wait() }()
+	time.Sleep(50 * time.Millisecond)
+
+	binds := p.r.dc.Calls().UserBinds()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	type outcome struct {
+		res webapi.UserSignIn
+		err error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		res, err := p.ctl.PortalSignIn(ctx, "bob.brown", "Wrong-Directory-Password-1")
+		done <- outcome{res, err}
+	}()
+	// The browser goes away once the bind reached the directory.
+	deadline := time.Now().Add(10 * time.Second)
+	for p.r.dc.Calls().UserBinds() == binds && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	got := <-done
+	sent := p.r.dc.Calls().UserBinds() - binds
+	if sent > 0 && (got.err != nil || got.res.Reason != webapi.ReasonInvalid) {
+		t.Fatalf("%d bind with a wrong password reached the directory, yet the sign-in answered err=%v reason=%q: the web API counts no error against the account", sent, got.err, got.res.Reason)
+	}
+}
