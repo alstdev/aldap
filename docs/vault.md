@@ -40,6 +40,10 @@ checks:
 A damaged `replica.db` is never replaced: aldap does not start and names the file. Move it aside;
 the copies are rebuilt from the directory by the next syncs.
 
+A file shorter than its own pages say (an interrupted copy or restore, a full disk) is damaged the
+same way: aldap does not start and names the file. Restore `vault.db` from a backup; move
+`replica.db` aside.
+
 The open header of `vault.db` holds the store identifier, the schema version, the data key wrapped by
 the key-encryption key and a key check value. Every record is sealed with AES-256-GCM under the data
 key (also in `replica.db`, which has no header of its own); the additional data binds it to its

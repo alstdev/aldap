@@ -183,7 +183,10 @@ func Open(dir string) (*Store, error) {
 	if err := checkFileMode(path, fi); err != nil {
 		return nil, err
 	}
-	db, err := openBolt(path)
+	db, err := openBolt(path, fi.Size())
+	if errors.Is(err, ErrCorrupted) {
+		return nil, fmt.Errorf("%w (restore %s from a backup)", err, VaultFile)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -236,16 +239,24 @@ func openReplica(path string) (*bolt.DB, error) {
 	if err := checkFileMode(path, fi); err != nil {
 		return nil, err
 	}
-	db, err := openBolt(path)
+	db, err := openBolt(path, fi.Size())
 	if err != nil {
 		return nil, fmt.Errorf("%w (move %s aside: the directory copies are rebuilt by the next sync)", err, ReplicaFile)
 	}
 	return db, nil
 }
 
-// openBolt opens vault.db without creating it and maps bbolt's errors.
-func openBolt(path string) (*bolt.DB, error) {
-	db, err := safeOpen(path)
+// openBolt opens a store file of size bytes without creating it and maps
+// bbolt's errors.
+func openBolt(path string, size int64) (*bolt.DB, error) {
+	var err error
+	if size > 0 { // an empty file is left to bbolt, which initializes it
+		err = checkLength(path)
+	}
+	var db *bolt.DB
+	if err == nil {
+		db, err = safeOpen(path)
+	}
 	switch {
 	case err == nil:
 		return db, nil
@@ -253,11 +264,43 @@ func openBolt(path string) (*bolt.DB, error) {
 		return nil, fmt.Errorf("%s: %w", path, ErrInUse)
 	case errors.Is(err, os.ErrNotExist):
 		return nil, fmt.Errorf("%s: %w", path, ErrNotInitialized)
-	case errors.Is(err, bolterr.ErrInvalid), errors.Is(err, bolterr.ErrChecksum), errors.Is(err, bolterr.ErrVersionMismatch), errors.Is(err, ErrCorrupted):
+	case errors.Is(err, ErrCorrupted):
+		return nil, fmt.Errorf("%s: %w", path, err)
+	case errors.Is(err, bolterr.ErrInvalid), errors.Is(err, bolterr.ErrChecksum), errors.Is(err, bolterr.ErrVersionMismatch):
 		return nil, fmt.Errorf("%s: %w", path, ErrCorrupted)
 	default:
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
+}
+
+// checkLength refuses a file shorter than its meta page says it is: an
+// interrupted copy or restore. bbolt maps the file and trusts its page
+// ids, and a page past the end of the file faults, which the runtime
+// turns into the end of the whole process, not into a panic. A read-only
+// open reads the two meta pages only; the length is taken from the file
+// bbolt locked.
+func checkLength(path string) (err error) {
+	defer recoverCorrupted(&err)
+	var f *os.File
+	db, err := bolt.Open(path, 0o600, &bolt.Options{ReadOnly: true, Timeout: lockTimeout, OpenFile: func(name string, flag int, perm os.FileMode) (*os.File, error) {
+		var err error
+		f, err = openNoCreate(name, flag, perm)
+		return f, err
+	}})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }() //nolint:errcheck // read-only; the length is the result
+	fi, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	return db.View(func(tx *bolt.Tx) error {
+		if fi.Size() < tx.Size() {
+			return fmt.Errorf("%w: it is cut short at %d of %d bytes", ErrCorrupted, fi.Size(), tx.Size())
+		}
+		return nil
+	})
 }
 
 // safeOpen turns a panic of bbolt on a damaged file into ErrCorrupted.
