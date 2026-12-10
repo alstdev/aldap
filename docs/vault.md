@@ -30,8 +30,9 @@ created on the first start). A second process (or
 `aldapctl store rekey` while aldap runs) fails with "store is in use by another process". Start
 checks:
 
-- the directory exists, has mode `0700` and lies on a local disk (NFS, SMB/CIFS and other network
-  file systems are refused: their locks are not reliable);
+- the directory exists, has mode `0700` and lies on a local disk (NFS, SMB/CIFS, 9P, FUSE such as
+  sshfs, AFS, Coda, Ceph, Lustre, GPFS, BeeGFS and other network or cluster file systems are
+  refused: their locks are not reliable; so is a directory whose file system cannot be read);
 - `vault.db` and `replica.db` are regular files with mode `0600` (a symbolic link is refused);
 - the schema version is not newer than the binary knows (no downgrade); an older schema is
   migrated on open (schema 2 adds the administrator selection, schema 3 the buckets of own

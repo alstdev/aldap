@@ -20,7 +20,11 @@ func checkDir(dir string) error {
 	if runtime.GOOS != "windows" && fi.Mode().Perm()&0o077 != 0 {
 		return fmt.Errorf("store directory %s has mode %04o, want 0700 (chmod 700): %w", dir, fi.Mode().Perm(), ErrPermissions)
 	}
-	if name, remote := networkFS(dir); remote {
+	name, remote, err := networkFS(dir)
+	if err != nil {
+		return fmt.Errorf("store directory %s: its file system cannot be read, so a network file system cannot be ruled out: %w", dir, err)
+	}
+	if remote {
 		return fmt.Errorf("store directory %s is on %s; use a local disk: %w", dir, name, ErrNetworkFS)
 	}
 	return nil
