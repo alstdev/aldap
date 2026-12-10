@@ -1,0 +1,57 @@
+{{define "content"}}{{template "top" .}}
+<main class="column column-card">
+<div class="head">
+{{if .Link}}<span class="small muted">{{.T "portal.step.of" "n" 2 "total" 2}}</span>{{end}}
+<h1>{{.T "portal.new.title"}}</h1>
+</div>
+{{if .Error}}{{template "alert" .Error}}{{end}}
+<div class="rules-box">
+<span class="strong" id="rules-title">{{.T "portal.new.rules"}}</span>
+<ul class="rules" aria-labelledby="rules-title" data-rules="n" data-todo="{{.T "portal.new.state.todo"}}" data-ok="{{.T "portal.new.state.ok"}}" data-count="{{.T "portal.new.count"}}">
+{{range .Rules}}<li class="rule" data-rule="{{.Name}}"{{if .Limit}} data-limit="{{.Limit}}"{{end}}{{if .State}} data-state="{{.State}}"{{end}}>
+{{template "icon-rule" .StateText}}
+<span>{{.Text}}{{if .Limit}}<span class="rule-count" hidden></span>{{end}}{{if .Detail}}<span class="rule-detail mono">{{.Detail}}</span>{{end}}</span>
+</li>
+{{end}}</ul>
+{{range .Notes}}<span class="hint">{{.}}</span>
+{{end}}</div>
+<div class="gen" data-generator="{{.Kind}}" data-words="{{.Words}}" data-length="{{.Length}}" hidden>
+<fieldset class="gen-set">
+<legend>{{.T "portal.new.generator.title"}}</legend>
+<div class="gen-kinds">
+<button class="gen-kind" type="button" data-kind="words" aria-pressed="{{if eq .Kind "words"}}true{{else}}false{{end}}">{{.T "portal.new.generator.words"}}</button>
+<button class="gen-kind" type="button" data-kind="chars" aria-pressed="{{if eq .Kind "chars"}}true{{else}}false{{end}}">{{.T "portal.new.generator.chars"}}</button>
+</div>
+</fieldset>
+<button class="btn-plain btn-icon" type="button" data-generate="{{.T "portal.new.generator.again"}}">{{template "icon-refresh"}}<span>{{.T "portal.new.generator.generate"}}</span></button>
+<div class="generated" role="status" hidden>
+<span class="hint">{{.T "portal.new.generator.result"}}</span>
+<span class="generated-value" id="generated"></span>
+<span class="small">{{.T "portal.new.generator.filled"}}</span>
+<button class="btn-plain" type="button" data-copy="generated" data-copied="{{.T "link.copied"}}" hidden>{{.T "portal.new.generator.copy"}}</button>
+</div>
+</div>
+<form class="single-form" method="post" action="{{.Action}}" data-once>
+{{if .Link}}<input type="hidden" name="csrf" value="{{.FormToken}}">
+<input type="hidden" name="username" value="{{.Username}}">
+<input type="hidden" name="code" value="{{.Code}}">
+{{else}}<input type="hidden" name="csrf" value="{{.CSRF}}">
+{{end}}<div class="field">
+<label for="n">{{.T "portal.new.title"}}</label>
+<div class="pw">
+<input class="input" id="n" name="new-password" type="password" autocomplete="new-password" enterkeyhint="next" aria-describedby="rules-title"{{if .Error}} aria-invalid="true"{{end}} required>
+{{template "eye" (.Eye "n")}}
+</div>
+</div>
+<div class="field">
+<label for="r">{{.T "portal.new.repeat"}}</label>
+<input class="input" id="r" name="repeat-password" type="password" autocomplete="new-password" enterkeyhint="done" required>
+</div>
+<span class="hint">{{.T "portal.new.hint"}}</span>
+<button class="btn btn-wide" type="submit">{{.T "portal.new.submit"}}</button>
+</form>
+{{if not .Link}}<form class="top-form" method="post" action="/sign-out">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<button class="link" type="submit">{{.T "top.signout"}}</button>
+</form>{{end}}
+</main>{{end}}

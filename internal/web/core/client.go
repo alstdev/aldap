@@ -65,6 +65,9 @@ var (
 	ErrConflict = errors.New("core: conflict")
 	// ErrStoreLocked: the password storage is locked.
 	ErrStoreLocked = errors.New("core: password storage locked")
+	// ErrPolicy: the password policy refuses a new password; Error.Rules
+	// names the rules.
+	ErrPolicy = errors.New("core: password refused by the policy")
 )
 
 // Error is a refusal of the core.
@@ -75,6 +78,9 @@ type Error struct {
 	// Message is the text of the core for logs; it is never shown to a
 	// person.
 	Message string
+	// Rules names the rules of the password policy a new password breaks
+	// (ErrPolicy).
+	Rules []string
 }
 
 func (e *Error) Error() string {
@@ -85,7 +91,7 @@ func (e *Error) Error() string {
 var codeErrors = map[string]error{
 	"session_required": ErrSession, "invalid_credentials": ErrCredentials, "busy": ErrBusy,
 	"step_up_required": ErrStepUp, "invalid_code": ErrCode, "invalid_link": ErrLink,
-	"csrf_failed": ErrCSRF, "store_locked": ErrStoreLocked,
+	"csrf_failed": ErrCSRF, "store_locked": ErrStoreLocked, "policy": ErrPolicy,
 	// A refused token or source is a fault of the deployment, not of the
 	// person: the page says the service is not available.
 	"unauthorized": ErrUnavailable, "forbidden_source": ErrUnavailable, "wrong_role": ErrUnavailable,
@@ -238,13 +244,14 @@ func (c *Client) do(ctx context.Context, who Caller, method, path string, in, ou
 	}
 	if resp.StatusCode >= 300 {
 		var e struct {
-			Error string `json:"error"`
-			Code  string `json:"code"`
+			Error string   `json:"error"`
+			Code  string   `json:"code"`
+			Rules []string `json:"rules"`
 		}
 		if json.Unmarshal(data, &e) != nil || e.Code == "" {
 			return fmt.Errorf("%w: %s %s: status %d", ErrUnavailable, method, path, resp.StatusCode)
 		}
-		return &Error{Status: resp.StatusCode, Code: e.Code, Message: e.Error}
+		return &Error{Status: resp.StatusCode, Code: e.Code, Message: e.Error, Rules: e.Rules}
 	}
 	if out == nil || resp.StatusCode == http.StatusNoContent {
 		return nil

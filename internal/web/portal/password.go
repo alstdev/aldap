@@ -1,0 +1,324 @@
+package portal
+
+import (
+	"errors"
+	"net/http"
+
+	"aldap/internal/web"
+	"aldap/internal/web/core"
+)
+
+// linkPage is the data of the first step of setting a password with a
+// password link: the user name and the code of the link.
+type linkPage struct {
+	*page
+	Username string
+	Code     string
+}
+
+// ruleView is one rule of the password policy on the «New password» page.
+type ruleView struct {
+	// Name is the name of the rule in the policy; the script looks it up.
+	Name string
+	Text string
+	// Detail is shown under the text in a monospace font: the list of
+	// symbols.
+	Detail string
+	// Limit is the number of the rule (the least length).
+	Limit int
+	// State is "" before a password was sent, "ok" or "bad" after the
+	// core refused one; StateText says the same in words.
+	State     string
+	StateText string
+}
+
+// newPage is the data of the «New password» page. It serves the second
+// step of a password link and the first own password after a sign-in with
+// the current work password.
+type newPage struct {
+	*page
+	// Action is where the form goes.
+	Action string
+	// Link is true for the page of a password link: the form carries the
+	// user name and the code, and the page is «Step 2 of 2».
+	Link     bool
+	Username string
+	Code     string
+	Rules    []ruleView
+	// Notes are the rules the browser cannot check, as plain lines.
+	Notes []string
+	// Kind, Words and Length are the starting values of the generator.
+	Kind   string
+	Words  int
+	Length int
+}
+
+func (h *Handler) newLinkPage(w http.ResponseWriter, r *http.Request) linkPage {
+	p := linkPage{page: h.start(w, r, "portal.link.title")}
+	p.Back = pathLink
+	if !p.ready {
+		p.Error = p.T("portal.down")
+	}
+	return p
+}
+
+func (h *Handler) linkPage(w http.ResponseWriter, r *http.Request) {
+	h.render.Render(w, http.StatusOK, "link", h.newLinkPage(w, r))
+}
+
+// linkForm reads the name and the code of a password link from a form
+// and checks the form token. ok is false when the answer is written.
+func (h *Handler) linkForm(w http.ResponseWriter, r *http.Request) (p linkPage, ok bool) {
+	if !h.form(w, r) {
+		return p, false
+	}
+	p = h.newLinkPage(w, r)
+	p.Username, p.Code = field(r, "username", maxName), field(r, "code", maxLinkCode)
+	switch {
+	case !p.ready:
+		h.render.Render(w, http.StatusServiceUnavailable, "link", p)
+	case !h.cookies.CheckFormToken(r, r.PostForm.Get("csrf")):
+		p.Error = p.T("error.form")
+		h.render.Render(w, http.StatusForbidden, "link", p)
+	case p.Username == "" || p.Code == "":
+		p.Error = p.T("portal.link.invalid")
+		h.render.Render(w, http.StatusUnauthorized, "link", p)
+	default:
+		return p, true
+	}
+	return p, false
+}
+
+// linkRefused answers a refusal of a link step. Every wrong pair reads
+// the same: the page does not tell whether the account exists (SPEC
+// §22.2).
+func (h *Handler) linkRefused(w http.ResponseWriter, p linkPage, err error, textKey string) {
+	switch {
+	case errors.Is(err, core.ErrLink), errors.Is(err, core.ErrInvalid):
+		p.Error = p.T(textKey)
+		h.render.Render(w, http.StatusUnauthorized, "link", p)
+	case errors.Is(err, core.ErrBusy):
+		p.Error = p.T("signin.busy")
+		h.render.Render(w, http.StatusServiceUnavailable, "link", p)
+	default:
+		h.log.Warn("password link not checked", "err", err)
+		p.Error = p.T("portal.down")
+		h.render.Render(w, http.StatusServiceUnavailable, "link", p)
+	}
+}
+
+// linkCheck is the first step: a right pair of name and code opens the
+// «New password» page, whose form carries the pair on.
+func (h *Handler) linkCheck(w http.ResponseWriter, r *http.Request) {
+	p, ok := h.linkForm(w, r)
+	if !ok {
+		return
+	}
+	if err := h.core.PortalLinkCheck(r.Context(), h.anonymous(r), p.Username, p.Code); err != nil {
+		h.linkRefused(w, p, err, "portal.link.invalid")
+		return
+	}
+	h.render.Render(w, http.StatusOK, "new", h.buildNew(p.page, pathLinkNew, p.Username, p.Code))
+}
+
+// linkPassword is the second step: the new password with the pair of the
+// first step.
+func (h *Handler) linkPassword(w http.ResponseWriter, r *http.Request) {
+	p, ok := h.linkForm(w, r)
+	if !ok {
+		return
+	}
+	np := h.buildNew(p.page, pathLinkNew, p.Username, p.Code)
+	password, ok := h.typedPassword(w, r, &np)
+	if !ok {
+		return
+	}
+	err := h.core.PortalLinkPassword(r.Context(), h.anonymous(r), p.Username, p.Code, password)
+	switch {
+	case err == nil:
+		// Every session of the account ended in the core; the browser
+		// forgets its own.
+		h.cookies.ClearSession(w)
+		web.Redirect(w, pathSignIn+"?notice=saved")
+	case errors.Is(err, core.ErrPolicy):
+		h.policyRefused(w, &np, err)
+	default:
+		// The link was used up or expired between the two steps: a second
+		// click on «Save the password» lands here too.
+		h.linkRefused(w, p, err, "portal.link.used")
+	}
+}
+
+// buildNew builds the «New password» page from the policy in force.
+func (h *Handler) buildNew(base *page, action, username, code string) newPage {
+	p := newPage{page: base, Action: action, Link: action == pathLinkNew, Username: username, Code: code}
+	p.Back = pathSignIn
+	if p.Link {
+		p.Back = pathLink
+	}
+	p.setTitle(p.T("portal.new.title"))
+	pol := p.info.Policy
+	todo := p.T("portal.new.state.todo")
+	add := func(on bool, name, text, detail string, limit int) {
+		if on {
+			p.Rules = append(p.Rules, ruleView{Name: name, Text: text, Detail: detail, Limit: limit, StateText: todo})
+		}
+	}
+	add(true, core.RuleMinLength, p.N("portal.new.rule.min_length", pol.MinLength), "", pol.MinLength)
+	add(pol.RequireUpper, core.RuleUpper, p.T("portal.new.rule.upper"), "", 0)
+	add(pol.RequireLower, core.RuleLower, p.T("portal.new.rule.lower"), "", 0)
+	add(pol.RequireDigit, core.RuleDigit, p.T("portal.new.rule.digit"), "", 0)
+	add(pol.RequireSymbol, core.RuleSymbol, p.T("portal.new.rule.symbol"), spaced(p.info.Symbols), 0)
+	add(pol.ASCIIOnly, core.RuleASCII, p.T("portal.new.rule.ascii"), "", 0)
+	if p.info.BreachedCheck {
+		p.Notes = append(p.Notes, p.T("portal.new.note.breached"))
+	}
+	if pol.DenyUsername {
+		p.Notes = append(p.Notes, p.T("portal.new.note.username"))
+	}
+	if pol.History > 0 {
+		p.Notes = append(p.Notes, p.N("portal.new.note.history", pol.History))
+	}
+	g := p.info.Generator
+	p.Kind, p.Words, p.Length = g.Kind, g.Words, g.Length
+	if p.Kind != core.GeneratorChars {
+		p.Kind = core.GeneratorWords
+	}
+	return p
+}
+
+// spaced writes the characters of s with a space between them.
+func spaced(s string) string {
+	out := make([]rune, 0, 2*len(s))
+	for i, r := range s {
+		if i > 0 {
+			out = append(out, ' ')
+		}
+		out = append(out, r)
+	}
+	return string(out)
+}
+
+// typedPassword reads the new password and its repeat. It writes the
+// page again and returns false when they are missing or differ. The
+// password is never written back into a page.
+func (h *Handler) typedPassword(w http.ResponseWriter, r *http.Request, p *newPage) (string, bool) {
+	password, repeat := r.PostForm.Get("new-password"), r.PostForm.Get("repeat-password")
+	switch {
+	case password == "" || repeat == "":
+		p.Error = p.T("portal.new.error.empty")
+	case password != repeat:
+		p.Error = p.T("portal.new.error.mismatch")
+	case len(password) > maxPassword:
+		p.Error = p.N("portal.new.error.max_length", p.info.Policy.MaxLength)
+	default:
+		return password, true
+	}
+	h.render.Render(w, http.StatusUnprocessableEntity, "new", *p)
+	return "", false
+}
+
+// refusalKeys are the messages for the rules the page does not list as
+// items.
+var refusalKeys = map[string]string{
+	core.RuleEncoding: "portal.new.error.encoding", core.RuleUsername: "portal.new.error.username",
+	core.RuleBreached: "portal.new.error.breached", core.RuleHistory: "portal.new.error.history",
+}
+
+// policyRefused shows the «New password» page again after the core
+// refused the password: the rules it broke are marked, and the message
+// names what the list does not show.
+func (h *Handler) policyRefused(w http.ResponseWriter, p *newPage, err error) {
+	var ce *core.Error
+	broken := map[string]bool{}
+	if errors.As(err, &ce) {
+		for _, name := range ce.Rules {
+			broken[name] = true
+		}
+	}
+	listed := false
+	for i := range p.Rules {
+		rule := &p.Rules[i]
+		if broken[rule.Name] {
+			rule.State, rule.StateText, listed = "bad", p.T("portal.new.state.bad"), true
+		} else {
+			rule.State, rule.StateText = "ok", p.T("portal.new.state.ok")
+		}
+	}
+	switch {
+	case listed:
+		p.Error = p.T("portal.new.error.rules")
+	case broken[core.RuleMaxLength]:
+		p.Error = p.N("portal.new.error.max_length", p.info.Policy.MaxLength)
+	default:
+		p.Error = p.T("portal.new.error.refused")
+		for _, name := range []string{core.RuleEncoding, core.RuleUsername, core.RuleBreached, core.RuleHistory} {
+			if broken[name] {
+				p.Error = p.T(refusalKeys[name])
+				break
+			}
+		}
+	}
+	h.render.Render(w, http.StatusUnprocessableEntity, "new", *p)
+}
+
+// newPasswordPage is the «New password» page of an account that signed
+// in with its current work password during the transition period: until
+// the own password is set the session opens nothing else (SPEC §22.2).
+func (h *Handler) newPasswordPage(w http.ResponseWriter, r *http.Request) {
+	who, ok := h.session(w, r, core.StepSetPassword)
+	if !ok {
+		return
+	}
+	p, ok := h.firstPassword(w, r, who)
+	if !ok {
+		return
+	}
+	h.render.Render(w, http.StatusOK, "new", p)
+}
+
+// firstPassword builds the page of the first own password; without the
+// password rules of the core there is nothing to show.
+func (h *Handler) firstPassword(w http.ResponseWriter, r *http.Request, who core.Caller) (newPage, bool) {
+	base := h.start(w, r, "portal.new.title")
+	if !base.ready {
+		h.Fail(w, r, http.StatusServiceUnavailable)
+		return newPage{}, false
+	}
+	base.CSRF = who.CSRF
+	return h.buildNew(base, pathNew, "", ""), true
+}
+
+func (h *Handler) newPassword(w http.ResponseWriter, r *http.Request) {
+	if !h.form(w, r) {
+		return
+	}
+	if h.caller(r).Session != "" && !h.cookies.CheckSessionToken(r, r.PostForm.Get("csrf")) {
+		h.Fail(w, r, http.StatusForbidden)
+		return
+	}
+	who, ok := h.session(w, r, core.StepSetPassword)
+	if !ok {
+		return
+	}
+	p, ok := h.firstPassword(w, r, who)
+	if !ok {
+		return
+	}
+	password, ok := h.typedPassword(w, r, &p)
+	if !ok {
+		return
+	}
+	err := h.core.PortalSetPassword(r.Context(), who, password)
+	switch {
+	case err == nil:
+		// The session ended with the step: the person signs in again with
+		// the new password.
+		h.cookies.ClearSession(w)
+		web.Redirect(w, pathSignIn+"?notice=saved")
+	case errors.Is(err, core.ErrPolicy):
+		h.policyRefused(w, &p, err)
+	default:
+		h.refused(w, r, err)
+	}
+}

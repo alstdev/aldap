@@ -738,9 +738,9 @@ func (e *env) do(method, target string, form url.Values) resp {
 	}
 	if form != nil {
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		// A browser sends "Origin: null" with a form of a page that has
-		// Referrer-Policy: no-referrer, and says where the form comes from.
-		r.Header.Set("Origin", "null")
+		// A browser sends the origin of the page with its form and says
+		// where the form comes from.
+		r.Header.Set("Origin", testOrigin)
 		r.Header.Set("Sec-Fetch-Site", "same-origin")
 	}
 	for name, value := range e.cookies {

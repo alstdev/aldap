@@ -62,7 +62,8 @@ func TestRun_Commands(t *testing.T) {
 		{"--help", []string{"--help"}, 0, "healthcheck", ""},
 		{"version", []string{"version"}, 0, "aldap-web dev (commit none", ""},
 		{"unknown", []string{"serve"}, 2, "", `unknown command "serve"`},
-		{"portal", []string{"portal"}, 2, "", "the user page is not part of this version"},
+		{"portal without a configuration", []string{"portal"}, 2, "", "core_url: is required"},
+		{"portal, extra argument", []string{"portal", "now"}, 2, "", `unexpected argument "now"`},
 		{"admin without a configuration", []string{"admin"}, 2, "", "core_url: is required"},
 		{"admin, unknown flag", []string{"admin", "--debug"}, 2, "", "flag provided but not defined"},
 		{"admin, extra argument", []string{"admin", "now"}, 2, "", `unexpected argument "now"`},
@@ -80,8 +81,8 @@ func TestRun_Commands(t *testing.T) {
 	}
 }
 
-// fakeCore answers the calls the panel makes at start and on the sign-in
-// page, and records the tokens it was sent.
+// fakeCore answers the calls the panel and the user page make at start
+// and on the sign-in page, and records the tokens it was sent.
 func fakeCore(t *testing.T) (url string, ca string, tokens func() []string) {
 	t.Helper()
 	var mu sync.Mutex
@@ -90,12 +91,15 @@ func fakeCore(t *testing.T) (url string, ca string, tokens func() []string) {
 		mu.Lock()
 		seen = append(seen, r.Header.Get("Authorization"))
 		mu.Unlock()
-		if r.URL.Path != "/v1/web/admin/info" {
+		switch r.URL.Path {
+		case "/v1/web/admin/info":
+			_, _ = io.WriteString(w, `{"mode":"vault","kinds":["emergency","directory"]}`)
+		case "/v1/web/portal/info":
+			_, _ = io.WriteString(w, `{"org_name":"Example Org","policy":{"min_length":15,"max_length":128},"generator":{"kind":"words","words":4,"length":20}}`)
+		default:
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = io.WriteString(w, `{"error":"no such route","code":"not_found"}`)
-			return
 		}
-		_, _ = io.WriteString(w, `{"mode":"vault","kinds":["emergency","directory"]}`)
 	}))
 	t.Cleanup(srv.Close)
 	ca = filepath.Join(t.TempDir(), "core-ca.pem")
@@ -120,7 +124,7 @@ func freePort(t *testing.T) string {
 	return port
 }
 
-// instance is a running `aldap-web admin`.
+// instance is a running `aldap-web admin` or `aldap-web portal`.
 type instance struct {
 	config string
 	port   string
@@ -132,6 +136,12 @@ type instance struct {
 // start writes a configuration and runs the admin command until the
 // health check passes.
 func start(t *testing.T, extra string, ownTLS bool) *instance {
+	t.Helper()
+	return startRole(t, "admin", extra, ownTLS)
+}
+
+// startRole does the same for one of the two roles.
+func startRole(t *testing.T, role, extra string, ownTLS bool) *instance {
 	t.Helper()
 	coreURL, ca, _ := fakeCore(t)
 	dir := t.TempDir()
@@ -151,7 +161,7 @@ func start(t *testing.T, extra string, ownTLS bool) *instance {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	in.stop = cancel
-	go func() { in.done <- run(ctx, []string{"admin", "--config", in.config}, nil, io.Discard, in.stderr) }()
+	go func() { in.done <- run(ctx, []string{role, "--config", in.config}, nil, io.Discard, in.stderr) }()
 	t.Cleanup(func() {
 		cancel()
 		select {
@@ -235,6 +245,62 @@ func TestAdmin_ServesAndStops(t *testing.T) {
 	}
 	if strings.Contains(logs, testToken) {
 		t.Fatalf("the log holds the token:\n%s", logs)
+	}
+}
+
+// TestPortal_ServesAndStops: the same binary serves the user page.
+func TestPortal_ServesAndStops(t *testing.T) {
+	t.Parallel()
+	in := startRole(t, "portal", "", true)
+	cert, err := os.ReadFile(strings.Trim(configValue(t, in.config, "cert"), `"`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := x509.NewCertPool()
+	pool.AppendCertsFromPEM(cert)
+	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{Proxy: nil, TLSClientConfig: &tls.Config{RootCAs: pool, ServerName: "admin.example.org", MinVersion: tls.VersionTLS12}}}
+	for target, want := range map[string]string{"/sign-in": `name="password"`, "/set-password": `name="code"`} {
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "https://127.0.0.1:"+in.port+target, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Host = "admin.example.org"
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), want) || !strings.Contains(string(body), "Example Org") {
+			t.Fatalf("%s: %d\n%.300s", target, resp.StatusCode, body)
+		}
+		if resp.Header.Get("Content-Security-Policy") == "" || resp.Header.Get("Strict-Transport-Security") == "" {
+			t.Fatalf("headers: %v", resp.Header)
+		}
+		for _, ck := range resp.Cookies() {
+			if !strings.HasPrefix(ck.Name, "__Host-aldap-portal-") {
+				t.Errorf("cookie %s", ck.Name)
+			}
+		}
+	}
+	in.stop()
+	select {
+	case code := <-in.done:
+		in.done <- code
+		if code != 0 {
+			t.Fatalf("exit code %d:\n%s", code, in.stderr)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("the server did not stop")
+	}
+	logs := in.stderr.String()
+	for _, want := range []string{"user page started", "user page stopped", `"tls":true`} {
+		if !strings.Contains(logs, want) {
+			t.Errorf("the log lacks %q:\n%s", want, logs)
+		}
+	}
+	if strings.Contains(logs, testToken) || strings.Contains(logs, "does not answer") {
+		t.Fatalf("the log holds the token, or the core was not reached:\n%s", logs)
 	}
 }
 
@@ -383,7 +449,8 @@ func TestWebBinary_NoCorePackages(t *testing.T) {
 	}
 	allowed := map[string]bool{
 		"aldap/cmd/aldap-web": true, "aldap/internal/secret": true, "aldap/internal/web": true,
-		"aldap/internal/web/admin": true, "aldap/internal/web/core": true, "aldap/internal/web/ui": true,
+		"aldap/internal/web/admin": true, "aldap/internal/web/core": true, "aldap/internal/web/portal": true,
+		"aldap/internal/web/ui": true,
 	}
 	n := 0
 	for _, pkg := range strings.Fields(string(out)) {

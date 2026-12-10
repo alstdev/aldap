@@ -1,0 +1,470 @@
+package portal
+
+import (
+	"context"
+	"html/template"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"aldap/internal/web"
+	"aldap/internal/web/core"
+	"aldap/internal/web/ui"
+)
+
+// Example values of the tests (never real credentials).
+const (
+	testOrigin   = "https://password.example.org"
+	testHost     = "password.example.org"
+	testSession  = "c2Vzc2lvbi1pZC1mb3ItdGVzdHMtMDEyMzQ1Njc4OWFiY2RlZg"
+	testCSRF     = "Y3NyZi10b2tlbi1mb3ItdGVzdHMtMDEyMzQ1Njc4OWFiY2RlZg"
+	testUser     = "j.smith"
+	testPassword = "S3CR3T-Horse-Battery-41"
+	newPassword  = "S3CR3T-Maple-Tiger-River-47"
+	testLink     = "7KQ4-M2XD-9TPA"
+	testSymbols  = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
+)
+
+// testNow is the clock of the pages in the tests.
+var testNow = time.Date(2026, 12, 10, 10, 45, 0, 0, time.UTC)
+
+// fakeCore is the core of the tests: one account, one password link and
+// one session, with the settings of the mockups.
+type fakeCore struct {
+	mu   sync.Mutex
+	info core.PortalInfo
+	// err, when set, is returned by every call (the core is down).
+	err error
+	// fail holds the error of one call by its name ("login", "account").
+	fail map[string]error
+	// password is the own password of the account; step is what a new
+	// session waits for.
+	password string
+	step     string
+	// signedIn is true while the session exists.
+	signedIn bool
+	account  core.PortalAccount
+	// linkUsed is true once the password link set a password.
+	linkUsed bool
+	// broken names the rules the next new password breaks.
+	broken []string
+	// calls lists the calls in order: "name arg"; callers their callers.
+	calls   []string
+	callers []core.Caller
+}
+
+func newFakeCore() *fakeCore {
+	set := testNow.Add(-12 * 24 * time.Hour)
+	return &fakeCore{
+		info: core.PortalInfo{
+			OrgName: "Example Org", SupportContacts: "[contacts from settings]",
+			Policy: core.Policy{MinLength: 15, MaxLength: 128, RequireUpper: true, RequireLower: true,
+				RequireDigit: true, RequireSymbol: true, ASCIIOnly: true},
+			Symbols: testSymbols, BreachedCheck: true,
+			Generator: core.Generator{Kind: core.GeneratorWords, Words: 4, Length: 20},
+		},
+		password: testPassword,
+		account:  core.PortalAccount{Account: testUser, Access: "active", PasswordSet: &set},
+	}
+}
+
+func (f *fakeCore) note(who core.Caller, call string) error {
+	f.calls = append(f.calls, call)
+	f.callers = append(f.callers, who)
+	if f.err != nil {
+		return f.err
+	}
+	name, _, _ := strings.Cut(call, " ")
+	return f.fail[name]
+}
+
+// failWith makes one call fail; a nil error removes the failure.
+func (f *fakeCore) failWith(call string, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.fail == nil {
+		f.fail = map[string]error{}
+	}
+	f.fail[call] = err
+}
+
+// set changes the state of the fake under its lock.
+func (f *fakeCore) set(change func(f *fakeCore)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	change(f)
+}
+
+// called counts the calls of a name.
+func (f *fakeCore) called(name string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, c := range f.calls {
+		if c == name || strings.HasPrefix(c, name+" ") {
+			n++
+		}
+	}
+	return n
+}
+
+// lastCall returns the latest call and its caller.
+func (f *fakeCore) lastCall() (string, core.Caller) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.calls) == 0 {
+		return "", core.Caller{}
+	}
+	return f.calls[len(f.calls)-1], f.callers[len(f.callers)-1]
+}
+
+func coreError(status int, code string) error {
+	return &core.Error{Status: status, Code: code, Message: "text of the core, never shown"}
+}
+
+// held checks the session of a call.
+func (f *fakeCore) held(who core.Caller) error {
+	if !f.signedIn || who.Session != testSession {
+		return core.ErrSession
+	}
+	return nil
+}
+
+// accept applies the password policy of the fake.
+func (f *fakeCore) accept(password string) error {
+	if len(f.broken) != 0 {
+		return &core.Error{Status: http.StatusBadRequest, Code: "policy", Message: "text of the core, never shown", Rules: f.broken}
+	}
+	f.password, f.signedIn, f.step = password, false, ""
+	return nil
+}
+
+func (f *fakeCore) PortalInfo(_ context.Context, who core.Caller) (core.PortalInfo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.note(who, "info"); err != nil {
+		return core.PortalInfo{}, err
+	}
+	return f.info, nil
+}
+
+func (f *fakeCore) PortalLogin(_ context.Context, who core.Caller, username, password string) (core.PortalLogin, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.note(who, "login "+username); err != nil {
+		return core.PortalLogin{}, err
+	}
+	if username != testUser || password != f.password {
+		return core.PortalLogin{}, coreError(http.StatusUnauthorized, "invalid_credentials")
+	}
+	f.signedIn = true
+	return core.PortalLogin{Session: testSession, CSRF: testCSRF,
+		PortalSession: core.PortalSession{Account: testUser, Step: f.step, Expires: testNow.Add(15 * time.Minute)}}, nil
+}
+
+func (f *fakeCore) PortalSession(_ context.Context, who core.Caller) (core.PortalSession, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.note(who, "session"); err != nil {
+		return core.PortalSession{}, err
+	}
+	if err := f.held(who); err != nil {
+		return core.PortalSession{}, err
+	}
+	return core.PortalSession{Account: testUser, Step: f.step, Expires: testNow.Add(15 * time.Minute)}, nil
+}
+
+func (f *fakeCore) PortalLogout(_ context.Context, who core.Caller) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.note(who, "logout"); err != nil {
+		return err
+	}
+	if err := f.held(who); err != nil {
+		return err
+	}
+	f.signedIn = false
+	return nil
+}
+
+func (f *fakeCore) PortalAccount(_ context.Context, who core.Caller) (core.PortalAccount, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.note(who, "account"); err != nil {
+		return core.PortalAccount{}, err
+	}
+	if err := f.held(who); err != nil {
+		return core.PortalAccount{}, err
+	}
+	return f.account, nil
+}
+
+// link checks a pair of a name and a code of a password link.
+func (f *fakeCore) link(username, code string) error {
+	if username != testUser || code != testLink || f.linkUsed {
+		return coreError(http.StatusForbidden, "invalid_link")
+	}
+	return nil
+}
+
+func (f *fakeCore) PortalLinkCheck(_ context.Context, who core.Caller, username, link string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.note(who, "link-check "+username); err != nil {
+		return err
+	}
+	return f.link(username, link)
+}
+
+func (f *fakeCore) PortalLinkPassword(_ context.Context, who core.Caller, username, link, password string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.note(who, "link-password "+username); err != nil {
+		return err
+	}
+	if err := f.link(username, link); err != nil {
+		return err
+	}
+	if err := f.accept(password); err != nil {
+		return err
+	}
+	f.linkUsed = true
+	return nil
+}
+
+func (f *fakeCore) PortalSetPassword(_ context.Context, who core.Caller, password string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.note(who, "set-password"); err != nil {
+		return err
+	}
+	if err := f.held(who); err != nil {
+		return err
+	}
+	if f.step != core.StepSetPassword {
+		return coreError(http.StatusForbidden, "wrong_step")
+	}
+	return f.accept(password)
+}
+
+// env is a user page behind the checks of web.Server, as in production.
+type env struct {
+	t    *testing.T
+	core *fakeCore
+	h    *Handler
+	srv  http.Handler
+	logs *strings.Builder
+	// cookies is the cookie jar of the browser of the test.
+	cookies map[string]string
+	lang    string
+	// now is the clock of the pages.
+	now time.Time
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	e := &env{t: t, core: newFakeCore(), logs: &strings.Builder{}, cookies: map[string]string{}, now: testNow}
+	log := slog.New(slog.NewTextHandler(&syncWriter{w: e.logs}, nil))
+	h, err := New(Options{Core: e.core, Logger: log, Now: func() time.Time {
+		e.core.mu.Lock()
+		defer e.core.mu.Unlock()
+		return e.now
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.h = h
+	srv, err := web.NewServer(web.Options{Config: testConfig(), App: h, Fail: h.Fail, Logger: log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.srv = srv.Handler()
+	t.Cleanup(func() {
+		if n := h.Renderer().Bundle().Missing(); n != 0 {
+			t.Errorf("%d lookups of texts that no catalog has:\n%s", n, e.logs.String())
+		}
+	})
+	return e
+}
+
+func testConfig() web.Config {
+	cfg := web.Default()
+	cfg.CoreURL, cfg.CoreCAFile, cfg.TokenFile = "https://core.example.org:8444", "/run/secrets/core-ca.pem", "/run/secrets/web-token"
+	cfg.TLS = web.TLS{Cert: "/run/secrets/tls.crt", Key: "/run/secrets/tls.key"}
+	cfg.AllowedHosts, cfg.BaseURL = []string{testHost}, testOrigin
+	return cfg
+}
+
+type syncWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (s *syncWriter) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.w.Write(p)
+}
+
+// resp is an answer of the user page.
+type resp struct {
+	*httptest.ResponseRecorder
+	body string
+}
+
+// do sends a request as the browser of the test and keeps its cookies.
+func (e *env) do(method, target string, form url.Values) resp {
+	e.t.Helper()
+	var body io.Reader
+	if form != nil {
+		body = strings.NewReader(form.Encode())
+	}
+	r := httptest.NewRequestWithContext(context.Background(), method, testOrigin+target, body)
+	r.RemoteAddr = "203.0.113.7:40000"
+	r.Header.Set("User-Agent", "test-browser")
+	if e.lang != "" {
+		r.Header.Set("Accept-Language", e.lang)
+	}
+	if form != nil {
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		// A browser sends the origin of the page with its form and says
+		// where the form comes from.
+		r.Header.Set("Origin", testOrigin)
+		r.Header.Set("Sec-Fetch-Site", "same-origin")
+	}
+	for name, value := range e.cookies {
+		r.AddCookie(&http.Cookie{Name: name, Value: value})
+	}
+	w := httptest.NewRecorder()
+	e.srv.ServeHTTP(w, r)
+	for _, ck := range w.Result().Cookies() {
+		if ck.MaxAge < 0 {
+			delete(e.cookies, ck.Name)
+		} else {
+			e.cookies[ck.Name] = ck.Value
+		}
+	}
+	return resp{ResponseRecorder: w, body: w.Body.String()}
+}
+
+// set changes the state of the test browser under the lock of the clock.
+func (e *env) set(change func()) {
+	e.core.mu.Lock()
+	defer e.core.mu.Unlock()
+	change()
+}
+
+func (e *env) get(target string) resp { return e.do(http.MethodGet, target, nil) }
+
+// post sends a form with the form token of the browser.
+func (e *env) post(target string, form url.Values) resp {
+	e.t.Helper()
+	if form == nil {
+		form = url.Values{}
+	}
+	if _, ok := form["csrf"]; !ok {
+		if e.cookies[cookieForm] == "" {
+			e.get(pathSignIn)
+		}
+		form.Set("csrf", e.cookies[cookieForm])
+	}
+	return e.do(http.MethodPost, target, form)
+}
+
+// act sends a form of a signed-in person: its hidden field carries the
+// token of the session.
+func (e *env) act(target string, form url.Values) resp {
+	e.t.Helper()
+	if form == nil {
+		form = url.Values{}
+	}
+	if _, ok := form["csrf"]; !ok {
+		form.Set("csrf", e.cookies[cookieCSRF])
+	}
+	return e.do(http.MethodPost, target, form)
+}
+
+func signInForm(username, password string) url.Values {
+	return url.Values{"username": {username}, "password": {password}}
+}
+
+func linkForm(username, code string) url.Values {
+	return url.Values{"username": {username}, "code": {code}}
+}
+
+func passwordForm(password, repeat string) url.Values {
+	return url.Values{"new-password": {password}, "repeat-password": {repeat}}
+}
+
+// linkPasswordForm is the form of the second step of a password link.
+func linkPasswordForm(username, code, password string) url.Values {
+	f := passwordForm(password, password)
+	f.Set("username", username)
+	f.Set("code", code)
+	return f
+}
+
+// signIn signs the browser of the test in and returns where it was sent.
+func (e *env) signIn() string {
+	e.t.Helper()
+	r := e.post(pathSignIn, signInForm(testUser, testPassword))
+	if r.Code != http.StatusSeeOther {
+		e.t.Fatalf("sign-in: %d\n%s", r.Code, r.body)
+	}
+	return r.Header().Get("Location")
+}
+
+// text returns a text of the catalog in the language of the test
+// browser.
+func (e *env) text(key string, args ...any) string {
+	e.t.Helper()
+	return e.h.Renderer().Bundle().Catalog(ui.PickLang("", e.lang)).T(key, args...)
+}
+
+// has fails the test unless the page shows the text of every key.
+func (e *env) has(r resp, keys ...string) {
+	e.t.Helper()
+	for _, key := range keys {
+		if !strings.Contains(r.body, template.HTMLEscapeString(e.text(key))) {
+			e.t.Errorf("the page lacks %s (%q)", key, e.text(key))
+		}
+	}
+}
+
+// hiddenFields matches the hidden fields of the forms: their values are
+// random tokens and values sent back, never a text of the page.
+var hiddenFields = regexp.MustCompile(`<input type="hidden"[^>]*>`)
+
+// hasNot fails the test when the page shows the text of a key.
+func (e *env) hasNot(r resp, keys ...string) {
+	e.t.Helper()
+	shown := hiddenFields.ReplaceAllString(r.body, "")
+	for _, key := range keys {
+		if strings.Contains(shown, template.HTMLEscapeString(e.text(key))) {
+			e.t.Errorf("the page shows %s (%q)", key, e.text(key))
+		}
+	}
+}
+
+// alert returns the message above the form of a page.
+func alert(body string) string {
+	m := regexp.MustCompile(`(?s)<div class="alert" id="alert" role="alert">.*?<span>(.*?)</span></div>`).FindStringSubmatch(body)
+	if m == nil {
+		return ""
+	}
+	return m[1]
+}
+
+// Names of the cookies of the user page.
+const (
+	cookieSession = "__Host-aldap-portal-session"
+	cookieCSRF    = "__Host-aldap-portal-csrf"
+	cookieForm    = "__Host-aldap-portal-form"
+)

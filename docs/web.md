@@ -1,8 +1,8 @@
 # Web container
 
 SPEC §20, §21. `aldap-web` is a separate program and a separate image. One process serves one role:
-the administrator panel (`aldap-web admin`) or the user page (`aldap-web portal`; not part of this
-version, the command ends with an error). The process holds no store, no key and no connection to
+the administrator panel (`aldap-web admin`) or the user page (`aldap-web portal`). The process
+holds no store, no key and no connection to
 the directory: every page is built from calls to the web API of the core (`docs/web-api.md`).
 Sessions, sign-in limits, roles and every permission check stay in the core.
 
@@ -106,7 +106,7 @@ The core limits sign-ins per address of the browser, so the web container must k
 |---|---|
 | `Strict-Transport-Security` | `max-age=31536000` |
 | `Content-Security-Policy` | `default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'` |
-| `Referrer-Policy` | `no-referrer` |
+| `Referrer-Policy` | `same-origin` |
 | `X-Content-Type-Options` | `nosniff` |
 | `Cross-Origin-Opener-Policy` | `same-origin` |
 | `Cache-Control` | `no-store`; the stylesheet and the script: `public, max-age=31536000, immutable` |
@@ -124,8 +124,12 @@ The pages have one stylesheet and one script, both served by the container itsel
 | `__Host-aldap-lang` | chosen language | `Secure`, `HttpOnly`, `SameSite=Lax`, one year |
 | `__Host-aldap-theme` | chosen theme | the same |
 
+The user page has the same three cookies under its own names: `__Host-aldap-portal-session`,
+`__Host-aldap-portal-csrf` and `__Host-aldap-portal-form`.
+
 The web container keeps nothing between requests: the session lives in the core and ends there by
-its own clock (`[web.admin]` `session_idle`, `session_max`), whatever the browser holds.
+its own clock (`session_idle` and `session_max` of `[web.admin]` or `[web.portal]`), whatever the
+browser holds.
 
 ## Forms
 
@@ -134,12 +138,13 @@ Only `GET`, `HEAD` and `POST` are accepted. A form is accepted when all of this 
 1. the browser shows that the form comes from a page of the same site: `Sec-Fetch-Site: same-origin`,
    or an `Origin` equal to `base_url`; an `Origin` that names another site always refuses the form;
 2. the hidden token of the form equals the token of the session (checked by the core) or, without a
-   session, the token of the `__Host-aldap-admin-form` cookie;
+   session, the token of the form cookie (`__Host-aldap-admin-form`, `__Host-aldap-portal-form`);
 3. the cookies of the session are present: with `SameSite=Strict` a browser does not send them with
    a form of another site.
 
-A browser that sends neither `Sec-Fetch-Site` nor a matching `Origin` cannot submit forms
-(`docs/DECISIONS.md`, row «Origin of a form»).
+The pages carry `Referrer-Policy: same-origin`, so a browser sends the origin of the site in
+`Origin` with a form of the site itself. A browser that sends neither `Sec-Fetch-Site` nor a
+matching `Origin` cannot submit forms (`docs/DECISIONS.md`, row «Origin of a form»).
 
 ## Limits
 
@@ -252,6 +257,39 @@ role again with every call.
   lifetime of links alone.
 - In `server.mode = "proxy"` the forms about own passwords do not exist: their addresses answer
   «not found».
+
+## User page
+
+SPEC §22. The user page works in `server.mode = "vault"`; the calls behind it are in
+`docs/web-api.md`. The pages show the name of the organisation and the contacts of the IT support
+from the settings of the panel, and never the name of the product.
+
+| Page | Address | Shows |
+|---|---|---|
+| Sign-in | `/sign-in` | name and password; during a transition period, the hint about the current work password |
+| Setting a password | `/set-password` | step 1: the name and the code of a password link; a password link leads here with its code after `#` |
+| New password | `/set-password/new`, `/new-password` | the rules of the password policy in force with the full list of symbols, the new password and its repeat. The first address is step 2 of a password link; the second one is for an account that signed in with its current work password during a transition period |
+| Account | `/` | access to the work applications, when the password was changed, whether an authenticator app is connected, sign-out |
+
+- A refused sign-in reads the same whatever its cause: a wrong name or password, a lock, a block, a
+  disabled account. A refused password link reads the same for a wrong code, another account, a
+  used or expired link and an account without access. Neither page tells whether an account exists.
+- A password is never written back into a page: after a refusal both password fields are empty.
+  The user name stays in its field.
+- A password the policy refuses returns the «New password» page with every broken rule marked;
+  the link stays valid.
+- After a password is set the person signs in again with it; every earlier session of the account
+  has ended.
+- An account that signed in with its current work password during a transition period sees the
+  «New password» page alone until the password is set.
+- While the core does not answer, or runs in `server.mode = "proxy"`, the pages say that the
+  service is not available and show no form.
+- Every step works without the script. The button that shows a password, the code taken from the
+  address of a password link and the password generator need the script.
+
+Not part of this version: the 2FA code as the second step of the sign-in, the change of the
+password, the connection of an authenticator app, the password generator and the live check of
+the rules. An account with a connected authenticator app cannot sign in on the user page yet.
 
 ## Running in containers
 
@@ -392,6 +430,7 @@ State of the checks:
 | Browser | How | Result |
 |---|---|---|
 | current Chromium | every step by a script, both languages, widths 1280, 360 and 320 | passed |
+| current Chromium, user page | sign-in, a refused sign-in, a password link, a refused and an accepted password, the account page, the menu, sign-out; both languages, both themes, widths 1280, 360 and 320 | passed |
 | Chrome 109 | by hand | not checked: this version is not available where the project is built |
 | Firefox 115 | by hand | not checked: this version is not available where the project is built |
 | Safari 16 | by hand | not checked |

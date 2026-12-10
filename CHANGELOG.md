@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.15.0]
+- Stage 25a (user page, first part; docs/web.md, «User page»): `aldap-web portal` serves the user page in `server.mode = "vault"`: sign-in with the name and the password, setting a password with a password link (the name and the code of the link, then the new password), the first own password after a sign-in with the current work password during a transition period, the account page (access, when the password was changed, authenticator app) and sign-out.
+- The «New password» page lists the rules of the password policy in force with the full list of symbols; a password the policy refuses returns the page with every broken rule marked, and the link stays valid. A password is never written back into a page.
+- A refused sign-in and a refused password link read the same whatever the cause; the pages do not tell whether an account exists. A form sent twice changes nothing.
+- The pages show the name of the organisation and the contacts of the IT support from the settings, and never the name of the product. Every step works without the script.
+- Not in this version: the 2FA code at sign-in (an account with a connected authenticator app cannot sign in on the user page yet), the change of the password, connecting an authenticator app, the password generator, the live check of the rules and the button that shows a password.
+- Changed: every answer of the web container carries `Referrer-Policy: same-origin` instead of `no-referrer`, so a browser names the site in `Origin` with a form of the site itself; browsers without `Sec-Fetch-Site` (Safari 16.0–16.3) can submit forms. The check of a form is the same.
+- The generator of passwords will use a word list written in the project instead of the EFF list (SPEC §2.2, §18.6); the list comes with the generator.
+
 ## [0.14.0]
 - Stage 24d (web container in containers; docs/web.md, «Running in containers»): the image `aldap/aldap-web` from the same `Dockerfile` as the core (targets `dhi-web` and `plain-web`). It holds `aldap-web` alone, runs as user 65532, has no volume and no default command; its health check is `aldap-web healthcheck`.
 - `build.sh --dhi`, `--plain` and `--podman` build both images; `WEB_IMAGE` names the second one (default `aldap/aldap-web`). A release carries an SBOM of each image.

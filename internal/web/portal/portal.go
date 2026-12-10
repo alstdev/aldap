@@ -1,0 +1,366 @@
+// Package portal is the user page (SPEC §22): sign-in, setting the own
+// password with a password link or after a sign-in with the current work
+// password, and the account screen. Every page is built from the answers
+// of the core; the page decides nothing itself. Sessions, the limits of
+// sign-in, the access of an account and the password policy are checked
+// by the core on every call.
+package portal
+
+import (
+	"context"
+	"embed"
+	"errors"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"path"
+	"strings"
+	"sync"
+	"time"
+
+	"aldap/internal/web"
+	"aldap/internal/web/core"
+	"aldap/internal/web/ui"
+)
+
+//go:embed templates/*.html
+var templates embed.FS
+
+// Core is what the user page needs from the core (core.Client implements
+// it).
+type Core interface {
+	PortalInfo(ctx context.Context, who core.Caller) (core.PortalInfo, error)
+	PortalLogin(ctx context.Context, who core.Caller, username, password string) (core.PortalLogin, error)
+	PortalSession(ctx context.Context, who core.Caller) (core.PortalSession, error)
+	PortalLogout(ctx context.Context, who core.Caller) error
+	PortalAccount(ctx context.Context, who core.Caller) (core.PortalAccount, error)
+	PortalLinkCheck(ctx context.Context, who core.Caller, username, link string) error
+	PortalLinkPassword(ctx context.Context, who core.Caller, username, link, password string) error
+	PortalSetPassword(ctx context.Context, who core.Caller, password string) error
+}
+
+// Paths of the user page.
+const (
+	pathHome    = "/"
+	pathSignIn  = "/sign-in"
+	pathSignOut = "/sign-out"
+	// pathLink is the address a password link leads to; the code of the
+	// link follows "#" and never reaches the server with the address.
+	pathLink    = "/set-password"
+	pathLinkNew = "/set-password/new"
+	pathNew     = "/new-password"
+)
+
+// Bounds of the form values.
+const (
+	maxName     = 256
+	maxLinkCode = 64
+	// maxPassword is the longest password that is passed on to the core,
+	// in bytes; the policy of the core sets the real limit.
+	maxPassword = 1024
+)
+
+// infoTTL is how long the texts and the password rules of the core are
+// kept between requests.
+const infoTTL = 30 * time.Second
+
+// Options wire a Handler.
+type Options struct {
+	Core   Core
+	Logger *slog.Logger
+	// Now is the clock of the pages (default time.Now).
+	Now func() time.Time
+}
+
+// Handler serves the user page.
+type Handler struct {
+	core    Core
+	log     *slog.Logger
+	now     func() time.Time
+	render  *ui.Renderer
+	cookies web.Cookies
+	mux     *http.ServeMux
+
+	mu     sync.Mutex
+	info   core.PortalInfo
+	infoAt time.Time
+}
+
+// New builds the user page.
+func New(o Options) (*Handler, error) {
+	if o.Logger == nil {
+		o.Logger = slog.Default()
+	}
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	h := &Handler{core: o.Core, log: o.Logger, now: o.Now, cookies: web.NewCookies("portal")}
+	bundle, err := ui.LoadBundle(func(lang, key string) {
+		h.log.Error("text missing in the catalog", "lang", lang, "key", key)
+	})
+	if err != nil {
+		return nil, err
+	}
+	pages, err := fs.Sub(templates, "templates")
+	if err != nil {
+		return nil, err
+	}
+	if h.render, err = ui.NewRenderer(bundle, pages, o.Logger); err != nil {
+		return nil, err
+	}
+	h.render.SetClock(o.Now)
+	h.mux = http.NewServeMux()
+	h.mux.Handle("GET "+ui.AssetsPrefix, h.render.Assets())
+	h.mux.HandleFunc("POST "+ui.PrefsPath, h.prefs)
+	h.mux.HandleFunc("GET "+pathSignIn, h.signInPage)
+	h.mux.HandleFunc("POST "+pathSignIn, h.signIn)
+	h.mux.HandleFunc("POST "+pathSignOut, h.signOut)
+	h.mux.HandleFunc("GET "+pathLink, h.linkPage)
+	h.mux.HandleFunc("POST "+pathLink, h.linkCheck)
+	h.mux.HandleFunc("POST "+pathLinkNew, h.linkPassword)
+	h.mux.HandleFunc("GET "+pathNew, h.newPasswordPage)
+	h.mux.HandleFunc("POST "+pathNew, h.newPassword)
+	h.mux.HandleFunc("GET "+pathHome+"{$}", h.account)
+	return h, nil
+}
+
+// Renderer returns the renderer of the pages (tests).
+func (h *Handler) Renderer() *ui.Renderer { return h.render }
+
+// ServeHTTP serves a request that passed the checks of web.Server.
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// An address that is not in its plain form is not redirected: the
+	// redirect of net/http would carry a text of its own.
+	if _, pattern := h.mux.Handler(r); pattern == "" || path.Clean(r.URL.Path) != r.URL.Path {
+		// An unknown address, or a known one with another method.
+		h.Fail(w, r, http.StatusNotFound)
+		return
+	}
+	h.mux.ServeHTTP(w, r)
+}
+
+// caller describes the browser of a request for the core.
+func (h *Handler) caller(r *http.Request) core.Caller {
+	who := core.Caller{Addr: web.ClientAddr(r), Agent: r.UserAgent()}
+	who.Session, who.CSRF = h.cookies.Session(r)
+	return who
+}
+
+// anonymous is the caller without its session, for the calls before
+// sign-in.
+func (h *Handler) anonymous(r *http.Request) core.Caller {
+	return core.Caller{Addr: web.ClientAddr(r), Agent: r.UserAgent()}
+}
+
+// coreInfo returns the texts and the password rules, a little stale at
+// most.
+func (h *Handler) coreInfo(r *http.Request) (core.PortalInfo, error) {
+	h.mu.Lock()
+	info, fresh := h.info, h.now().Sub(h.infoAt) < infoTTL && h.infoAt != (time.Time{})
+	h.mu.Unlock()
+	if fresh {
+		return info, nil
+	}
+	info, err := h.core.PortalInfo(r.Context(), h.anonymous(r))
+	if err != nil {
+		return core.PortalInfo{}, err
+	}
+	h.mu.Lock()
+	h.info, h.infoAt = info, h.now()
+	h.mu.Unlock()
+	return info, nil
+}
+
+// page is the data every page of the user page has.
+type page struct {
+	*ui.Page
+	// Org is the name of the organization from the settings; empty when
+	// none is set or the core did not say.
+	Org string
+	// Support is the line about the IT support.
+	Support string
+	// CSRF is the hidden field of the forms of a session.
+	CSRF string
+	// Error is a message above the form; Notice says what the action that
+	// led to the page did.
+	Error  string
+	Notice string
+
+	// info is the answer of the core; ready is false when it did not
+	// answer.
+	info  core.PortalInfo
+	ready bool
+}
+
+// Ready reports that the core described the user page: without it no
+// form can work.
+func (p *page) Ready() bool { return p.ready }
+
+// eyeView is the button that shows a password while it is typed.
+type eyeView struct {
+	// Target is the id of the password field.
+	Target string
+	Show   string
+	Hide   string
+}
+
+// Eye returns the button of the password field target.
+func (p *page) Eye(target string) eyeView {
+	return eyeView{Target: target, Show: p.T("portal.password.show"), Hide: p.T("portal.password.hide")}
+}
+
+// start begins a page: the language, the theme, the name of the
+// organization and the support line.
+func (h *Handler) start(w http.ResponseWriter, r *http.Request, titleKey string) *page {
+	p := &page{Page: h.render.NewPage(r, h.cookies.FormToken(w, r))}
+	p.Body = "centered"
+	p.Support = p.T("portal.support.none")
+	info, err := h.coreInfo(r)
+	if err != nil {
+		h.log.Warn("the core did not describe the user page", "err", err)
+	} else {
+		p.info, p.ready = info, true
+		p.Org = info.OrgName
+		if info.SupportContacts != "" {
+			p.Support = p.T("portal.support.contacts", "contacts", info.SupportContacts)
+		}
+	}
+	p.setTitle(p.T(titleKey))
+	return p
+}
+
+// setTitle names the document: the page and the organization. The user
+// page names no product (SPEC §20.4).
+func (p *page) setTitle(title string) {
+	p.Title = title
+	if p.Org != "" {
+		p.Title += " · " + p.Org
+	}
+}
+
+// stepPath is where a session that waits for a step belongs.
+func stepPath(step string) string {
+	if step == core.StepSetPassword {
+		return pathNew
+	}
+	return pathHome
+}
+
+// session returns the caller of a browser whose session waits for step.
+// Without a session it sends the browser to the sign-in page; with one
+// that waits for another step, to the page of that step. ok is false
+// when the answer is written.
+func (h *Handler) session(w http.ResponseWriter, r *http.Request, step string) (who core.Caller, ok bool) {
+	who = h.caller(r)
+	if who.Session == "" {
+		web.Redirect(w, pathSignIn)
+		return who, false
+	}
+	sess, err := h.core.PortalSession(r.Context(), who)
+	if err != nil {
+		h.refused(w, r, err)
+		return who, false
+	}
+	if sess.Step != step {
+		web.Redirect(w, stepPath(sess.Step))
+		return who, false
+	}
+	return who, true
+}
+
+// refused answers a call the core refused or could not serve: an ended
+// session leads to the sign-in page, anything else to the page of the
+// failure.
+func (h *Handler) refused(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, core.ErrSession):
+		h.cookies.ClearSession(w)
+		web.Redirect(w, pathSignIn+"?notice=ended")
+	case errors.Is(err, core.ErrCSRF):
+		h.Fail(w, r, http.StatusForbidden)
+	case errors.Is(err, core.ErrForbidden):
+		// The session waits for another step than the call belongs to.
+		web.Redirect(w, pathHome)
+	case errors.Is(err, core.ErrNotFound):
+		h.Fail(w, r, http.StatusNotFound)
+	case errors.Is(err, core.ErrUnavailable), errors.Is(err, core.ErrBusy), errors.Is(err, core.ErrStoreLocked):
+		h.log.Warn("the core did not serve a call", "path", r.URL.Path, "err", err)
+		h.Fail(w, r, http.StatusServiceUnavailable)
+	default:
+		h.log.Error("call of the core failed", "path", r.URL.Path, "err", err)
+		h.Fail(w, r, http.StatusInternalServerError)
+	}
+}
+
+// errorPage is the data of the page of a failure.
+type errorPage struct {
+	*page
+	Heading  string
+	Text     string
+	Href     string
+	LinkText string
+}
+
+// Fail writes the page of a refusal or a failure; web.Server calls it
+// for the refusals of its own checks.
+func (h *Handler) Fail(w http.ResponseWriter, r *http.Request, status int) {
+	p := errorPage{page: h.start(w, r, "error.failed.title")}
+	p.Back = pathHome
+	title, text := "error.failed.title", "error.failed.text"
+	switch status {
+	case http.StatusNotFound:
+		title, text = "error.notfound.title", "error.notfound.text"
+	case http.StatusForbidden, http.StatusMethodNotAllowed, http.StatusBadRequest:
+		title, text = "error.refused.title", "error.refused.text"
+	case http.StatusRequestEntityTooLarge:
+		title, text = "error.toolarge.title", "error.toolarge.text"
+	case http.StatusServiceUnavailable, http.StatusBadGateway, http.StatusGatewayTimeout:
+		title, text = "error.down.title", "portal.down"
+	}
+	p.Heading, p.Text = p.T(title), p.T(text)
+	p.setTitle(p.Heading)
+	p.Href, p.LinkText = pathHome, p.T("portal.error.account")
+	if id, _ := h.cookies.Session(r); id == "" {
+		p.Href, p.LinkText = pathSignIn, p.T("error.signin")
+	}
+	h.render.Render(w, status, "error", p)
+}
+
+// form parses the form of a request. It writes the refusal and returns
+// false when the body is too large or not a form.
+func (h *Handler) form(w http.ResponseWriter, r *http.Request) bool {
+	if err := r.ParseForm(); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			h.Fail(w, r, http.StatusRequestEntityTooLarge)
+		} else {
+			h.Fail(w, r, http.StatusBadRequest)
+		}
+		return false
+	}
+	return true
+}
+
+// field returns a form value without the spaces around it; a value
+// longer than limit bytes counts as absent.
+func field(r *http.Request, name string, limit int) string {
+	v := strings.TrimSpace(r.PostForm.Get(name))
+	if len(v) > limit {
+		return ""
+	}
+	return v
+}
+
+// prefs stores the language and the theme the menu chose and returns to
+// the page the menu was opened on.
+func (h *Handler) prefs(w http.ResponseWriter, r *http.Request) {
+	if !h.form(w, r) {
+		return
+	}
+	if !h.cookies.CheckFormToken(r, r.PostForm.Get("csrf")) {
+		h.Fail(w, r, http.StatusForbidden)
+		return
+	}
+	ui.ApplyPrefs(w, r.PostForm.Get("lang"), r.PostForm.Get("theme"))
+	web.Redirect(w, ui.SafeBack(r.PostForm.Get("back")))
+}

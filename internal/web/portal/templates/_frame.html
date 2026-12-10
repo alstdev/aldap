@@ -1,0 +1,20 @@
+{{define "top"}}<header class="top top-portal">
+<div class="top-org">
+{{if .Org}}<span class="org">{{.Org}}</span>{{end}}
+<span class="top-sub">{{.T "portal.sub"}}</span>
+</div>
+<div class="top-tools">
+{{template "menu" .}}
+</div>
+</header>{{end}}
+
+{{define "alert"}}<div class="alert" id="alert" role="alert">{{template "icon-alert"}}<span>{{.}}</span></div>{{end}}
+{{define "notice"}}<div class="alert alert-ok" role="status">{{template "icon-ok"}}<span>{{.}}</span></div>{{end}}
+
+{{define "eye"}}<button class="eye" type="button" data-eye="{{.Target}}" data-show="{{.Show}}" data-hide="{{.Hide}}" aria-label="{{.Show}}" title="{{.Show}}" aria-pressed="false" hidden>{{template "icon-eye"}}</button>{{end}}
+
+{{define "username"}}<div class="field">
+<label for="u">{{.T "signin.username.label"}}</label>
+<span class="hint" id="u-hint">{{.T "portal.username.hint"}}</span>
+<input class="input" id="u" name="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" aria-describedby="u-hint" maxlength="256" required value="{{.Username}}">
+</div>{{end}}

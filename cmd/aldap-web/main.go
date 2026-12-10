@@ -30,6 +30,7 @@ import (
 	"aldap/internal/web"
 	"aldap/internal/web/admin"
 	"aldap/internal/web/core"
+	"aldap/internal/web/portal"
 )
 
 // Build metadata, injected with -ldflags "-X main.version=... -X main.commit=... -X main.date=...".
@@ -70,10 +71,9 @@ func run(ctx context.Context, args, environ []string, stdout, stderr io.Writer) 
 	}
 	switch args[0] {
 	case "admin":
-		return runAdmin(ctx, args[1:], environ, stderr)
+		return serve(ctx, adminRole, args[1:], environ, stderr)
 	case "portal":
-		fmt.Fprintln(stderr, "aldap-web: the user page is not part of this version")
-		return 2
+		return serve(ctx, portalRole, args[1:], environ, stderr)
 	case "healthcheck":
 		return runHealthcheck(ctx, args[1:], environ, stderr)
 	case "version":
@@ -116,8 +116,53 @@ func loadConfig(name string, args, environ []string, stderr io.Writer) (web.Conf
 	return cfg, true
 }
 
-func runAdmin(ctx context.Context, args, environ []string, stderr io.Writer) int {
-	cfg, ok := loadConfig("admin", args, environ, stderr)
+// role is one of the two applications of the web container.
+type role struct {
+	// command is the word of the command line; title names the role in
+	// the log.
+	command string
+	title   string
+	// build returns the pages of the role and the page of a refusal.
+	build func(client *core.Client, log *slog.Logger) (http.Handler, func(http.ResponseWriter, *http.Request, int), error)
+	// probe asks the core for what the first page of the role needs.
+	probe func(ctx context.Context, client *core.Client, c core.Caller) error
+}
+
+var adminRole = role{
+	command: "admin",
+	title:   "administrator panel",
+	build: func(client *core.Client, log *slog.Logger) (http.Handler, func(http.ResponseWriter, *http.Request, int), error) {
+		panel, err := admin.New(admin.Options{Core: client, Logger: log})
+		if err != nil {
+			return nil, nil, err
+		}
+		return panel, panel.Fail, nil
+	},
+	probe: func(ctx context.Context, client *core.Client, c core.Caller) error {
+		_, err := client.AdminInfo(ctx, c)
+		return err
+	},
+}
+
+var portalRole = role{
+	command: "portal",
+	title:   "user page",
+	build: func(client *core.Client, log *slog.Logger) (http.Handler, func(http.ResponseWriter, *http.Request, int), error) {
+		page, err := portal.New(portal.Options{Core: client, Logger: log})
+		if err != nil {
+			return nil, nil, err
+		}
+		return page, page.Fail, nil
+	},
+	probe: func(ctx context.Context, client *core.Client, c core.Caller) error {
+		_, err := client.PortalInfo(ctx, c)
+		return err
+	},
+}
+
+// serve runs one role until the context ends.
+func serve(ctx context.Context, role role, args, environ []string, stderr io.Writer) int {
+	cfg, ok := loadConfig(role.command, args, environ, stderr)
 	if !ok {
 		return 2
 	}
@@ -144,12 +189,12 @@ func runAdmin(ctx context.Context, args, environ []string, stderr io.Writer) int
 		log.Error("client of the core not created", "err", err)
 		return 1
 	}
-	panel, err := admin.New(admin.Options{Core: client, Logger: log})
+	app, fail, err := role.build(client, log)
 	if err != nil {
-		log.Error("panel not built", "err", err)
+		log.Error(role.title+" not built", "err", err)
 		return 1
 	}
-	srv, err := web.NewServer(web.Options{Config: cfg, App: panel, Fail: panel.Fail, Logger: log})
+	srv, err := web.NewServer(web.Options{Config: cfg, App: app, Fail: fail, Logger: log})
 	if err != nil {
 		log.Error("server not built", "err", err)
 		return 1
@@ -159,19 +204,19 @@ func runAdmin(ctx context.Context, args, environ []string, stderr io.Writer) int
 		log.Error("listener not opened", "err", err)
 		return 1
 	}
-	// The panel starts without the core and says so on its pages; the log
+	// The role starts without the core and says so on its pages; the log
 	// tells the operator at once.
 	probe, cancel := context.WithTimeout(ctx, 5*time.Second)
-	if _, err := client.AdminInfo(probe, core.Caller{Addr: netip.AddrFrom4([4]byte{127, 0, 0, 1})}); err != nil {
+	if err := role.probe(probe, client, core.Caller{Addr: netip.AddrFrom4([4]byte{127, 0, 0, 1})}); err != nil {
 		log.Warn("the core does not answer yet", "core_url", cfg.CoreURL, "err", err)
 	}
 	cancel()
-	log.Info("administrator panel started", "version", version, "listen", ln.Addr().String(), "tls", cfg.OwnTLS(), "base_url", cfg.BaseURL)
+	log.Info(role.title+" started", "version", version, "listen", ln.Addr().String(), "tls", cfg.OwnTLS(), "base_url", cfg.BaseURL)
 	if err := srv.Serve(ctx, ln); err != nil {
 		log.Error("server stopped", "err", err)
 		return 1
 	}
-	log.Info("administrator panel stopped")
+	log.Info(role.title + " stopped")
 	return 0
 }
 

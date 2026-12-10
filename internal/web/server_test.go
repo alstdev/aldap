@@ -118,7 +118,7 @@ func checkHeaders(t *testing.T, h http.Header) {
 	want := map[string]string{
 		"Strict-Transport-Security":  "max-age=31536000",
 		"Content-Security-Policy":    "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
-		"Referrer-Policy":            "no-referrer",
+		"Referrer-Policy":            "same-origin",
 		"X-Content-Type-Options":     "nosniff",
 		"Cross-Origin-Opener-Policy": "same-origin",
 		"Cache-Control":              "no-store",
@@ -218,7 +218,7 @@ func TestHandler_FormOrigin(t *testing.T) {
 		origin, site string
 		ok           bool
 	}{
-		{"own page under no-referrer", "null", "same-origin", true},
+		{"own page that hides the referrer", "null", "same-origin", true},
 		{"own page with Origin", baseOrigin, "same-origin", true},
 		{"Origin alone", baseOrigin, "", true},
 		{"Sec-Fetch-Site alone", "", "same-origin", true},

@@ -627,3 +627,98 @@ disabled = "Disabled in the directory"
 [sync.more]
 one = "{n} more user is not shown."
 other = "{n} more users are not shown."
+
+[portal]
+sub = "Work account password"
+down = "This page cannot reach the service right now. Try again in a minute."
+[portal.username]
+hint = "The same one you use at work, for example j.smith"
+[portal.password]
+label = "Password"
+show = "Show the password"
+hide = "Hide the password"
+[portal.step]
+of = "Step {n} of {total}"
+[portal.support]
+contacts = "IT support: {contacts}"
+none = "Contact IT support."
+[portal.error]
+account = "Go to your account"
+[portal.signin]
+failed = "The user name or password is not correct, or access is paused. Check both and try again. If that does not help, contact IT support."
+saved = "The password is saved. Sign in with the new password."
+transition = "First time here: sign in with your current work password, then set a new one."
+[portal.signin.password]
+hint = "The password you set on this page. It is separate from your computer password."
+[portal.signin.first]
+question = "First time here or forgot the password?"
+link = "Set a password with the link from IT support"
+[portal.link]
+title = "Set a password"
+lead = "Open the link from IT support. It works once and for a limited time."
+submit = "Continue"
+none = "No link?"
+invalid = "The user name or the code from the link is not correct, or the link has expired. Check both and try again, or ask IT support for a new link."
+used = "The password was not saved: the link has already been used or has expired. If you have just set a password, sign in with it. Otherwise ask IT support for a new link."
+[portal.link.code]
+hint = "Filled in when you open the link. You can also type the part after #."
+filled = "Code received from the link"
+[portal.new]
+title = "New password"
+rules = "The password must have"
+count = "(now {n})"
+repeat = "Repeat the password"
+hint = "Several unrelated words are easy to remember and hard to guess. Do not use a quote, a song line or a well-known phrase."
+submit = "Save the password"
+[portal.new.rule]
+upper = "An uppercase Latin letter (A–Z)"
+lower = "A lowercase Latin letter (a–z)"
+digit = "A digit (0–9)"
+symbol = "A symbol from this list"
+ascii = "Only Latin letters, digits, spaces and the symbols from the list"
+[portal.new.rule.min_length]
+one = "At least {n} character"
+other = "At least {n} characters"
+[portal.new.state]
+todo = "Not met yet"
+ok = "Met"
+bad = "Not met"
+[portal.new.note]
+breached = "Passwords found in known leaks are not accepted."
+username = "The password must not contain your user name."
+[portal.new.note.history]
+one = "The new password must differ from your {n} previous password."
+other = "The new password must differ from your {n} previous passwords."
+[portal.new.generator]
+title = "Password generator"
+words = "Words"
+chars = "Random characters"
+generate = "Generate"
+again = "Generate another one"
+result = "Generated password"
+filled = "It is already entered in both fields below. Save it in a password manager or remember it."
+copy = "Copy"
+[portal.new.error]
+empty = "Enter the new password in both fields."
+mismatch = "The two passwords are different. Enter the same password in both fields."
+rules = "The password does not meet the rules marked below. Change it and try again."
+refused = "The password was not accepted. Choose another one."
+encoding = "The password has characters that cannot be used. Use letters, digits and the symbols from the list."
+username = "The password contains your user name. Choose another one."
+breached = "This password was found in known leaks. Choose another one."
+history = "This password was used before. Choose a new one."
+[portal.new.error.max_length]
+one = "The password is too long: at most {n} character."
+other = "The password is too long: at most {n} characters."
+[portal.account]
+title = "Your account"
+[portal.account.access]
+title = "Access to work applications"
+active = "Active"
+until = "Access ends on {day}"
+[portal.account.password]
+changed = "Changed {ago}"
+[portal.account.app]
+title = "Authenticator app"
+none = "Not connected. Some applications ask for a 2FA code from it after the password."
+on = "Connected"

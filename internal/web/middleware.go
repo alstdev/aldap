@@ -20,7 +20,7 @@ const ContentSecurityPolicy = "default-src 'none'; style-src 'self'; script-src 
 func SecurityHeaders(h http.Header) {
 	h.Set("Strict-Transport-Security", "max-age=31536000")
 	h.Set("Content-Security-Policy", ContentSecurityPolicy)
-	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("Referrer-Policy", "same-origin")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Cross-Origin-Opener-Policy", "same-origin")
 	h.Set("Cache-Control", "no-store")
@@ -156,13 +156,14 @@ func (s *Server) redirectOrRefuse(w http.ResponseWriter, r *http.Request) {
 }
 
 // sameOrigin checks that a form was sent by a page of this site. The
-// pages carry Referrer-Policy: no-referrer, and with it a browser sends
-// "Origin: null" with its own forms, so Origin alone proves nothing. The
-// proof is Sec-Fetch-Site: same-origin, which a page cannot forge, or an
-// Origin equal to the origin of base_url. An Origin that names another
-// site refuses the form whatever else is sent. A browser that sends
-// neither proof is refused: the form token and the SameSite cookies stay
-// a second barrier, not the only one (docs/DECISIONS.md).
+// pages carry Referrer-Policy: same-origin, so a browser sends the origin
+// of base_url with its own forms. A browser that hides the referrer sends
+// "Origin: null" instead, which alone proves nothing. The proof is
+// Sec-Fetch-Site: same-origin, which a page cannot forge, or an Origin
+// equal to the origin of base_url. An Origin that names another site
+// refuses the form whatever else is sent. A browser that sends neither
+// proof is refused: the form token and the SameSite cookies stay a
+// second barrier, not the only one (docs/DECISIONS.md).
 func (s *Server) sameOrigin(r *http.Request) bool {
 	origin, site := r.Header.Get("Origin"), r.Header.Get("Sec-Fetch-Site")
 	if origin != "" && origin != "null" && origin != s.origin {

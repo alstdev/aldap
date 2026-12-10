@@ -1,0 +1,190 @@
+package core
+
+import (
+	"context"
+	"net/http"
+	"time"
+)
+
+const portalPrefix = "/v1/web/portal/"
+
+// Steps a session of the user page can wait for (SPEC §22.2).
+const (
+	// StepTOTP: the password was right, the 2FA code is still due.
+	StepTOTP = "totp"
+	// StepSetPassword: the account signed in with the password of the
+	// directory and may only set its own password.
+	StepSetPassword = "set_password"
+)
+
+// Rules of the password policy a refusal names.
+const (
+	RuleMinLength = "min_length"
+	RuleMaxLength = "max_length"
+	RuleUpper     = "require_upper"
+	RuleLower     = "require_lower"
+	RuleDigit     = "require_digit"
+	RuleSymbol    = "require_symbol"
+	RuleASCII     = "ascii_only"
+	RuleEncoding  = "encoding"
+	RuleUsername  = "deny_username"
+	RuleBreached  = "breached"
+	RuleHistory   = "history"
+)
+
+// PortalInfo is what the user page shows before a session exists.
+type PortalInfo struct {
+	OrgName         string `json:"org_name"`
+	SupportContacts string `json:"support_contacts"`
+	// Policy is the password policy in force; Symbols lists the
+	// characters that count as a symbol.
+	Policy  Policy `json:"policy"`
+	Symbols string `json:"symbols"`
+	// BreachedCheck reports that new passwords are compared with a list
+	// of breached ones.
+	BreachedCheck bool `json:"breached_check"`
+	// Generator holds the starting values of the password generator.
+	Generator Generator `json:"generator"`
+	// Transition reports a running transition period: an account without
+	// an own password signs in with its current work password.
+	Transition bool `json:"transition"`
+}
+
+// PortalSession describes a session of the user page.
+type PortalSession struct {
+	Account string `json:"account"`
+	// Step is what the session waits for: "" (signed in), StepTOTP or
+	// StepSetPassword.
+	Step    string    `json:"step"`
+	Expires time.Time `json:"expires"`
+}
+
+// PortalLogin is a new session of the user page; Session and CSRF are
+// returned once.
+type PortalLogin struct {
+	Session string `json:"session"`
+	CSRF    string `json:"csrf"`
+	PortalSession
+}
+
+// PortalAccount is what the account screen shows.
+type PortalAccount struct {
+	Account string `json:"account"`
+	// Access is the access state: active, disabled, expired, locked or
+	// blocked.
+	Access string `json:"access"`
+	// Expires is when the account expires, if it does.
+	Expires *time.Time `json:"expires,omitempty"`
+	// PasswordSet is when the own password was set.
+	PasswordSet *time.Time `json:"password_set,omitempty"`
+	// TOTP reports a connected authenticator application.
+	TOTP bool `json:"totp"`
+}
+
+// PortalInfo returns the texts and the password rules of the user page.
+func (c *Client) PortalInfo(ctx context.Context, who Caller) (PortalInfo, error) {
+	var out PortalInfo
+	return out, c.do(ctx, who, http.MethodGet, portalPrefix+"info", nil, &out)
+}
+
+// PortalLogin is the first step of a sign-in: the name and the password.
+// Every refusal is ErrCredentials. The session of the answer may wait for
+// a step (PortalSession.Step).
+func (c *Client) PortalLogin(ctx context.Context, who Caller, username, password string) (PortalLogin, error) {
+	in := struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}{username, password}
+	var out PortalLogin
+	return out, c.do(ctx, who, http.MethodPost, portalPrefix+"login", in, &out)
+}
+
+// PortalCode is the second step of a sign-in: the 2FA code. The answer
+// is a new session; the one of the first step ends. ErrCode: the code was
+// not accepted.
+func (c *Client) PortalCode(ctx context.Context, who Caller, code string) (PortalLogin, error) {
+	in := struct {
+		Code string `json:"code"`
+	}{code}
+	var out PortalLogin
+	return out, c.do(ctx, who, http.MethodPost, portalPrefix+"login/code", in, &out)
+}
+
+// PortalSession returns the session of the caller; the call counts as
+// activity.
+func (c *Client) PortalSession(ctx context.Context, who Caller) (PortalSession, error) {
+	var out PortalSession
+	return out, c.do(ctx, who, http.MethodGet, portalPrefix+"session", nil, &out)
+}
+
+// PortalLogout ends the session of the caller.
+func (c *Client) PortalLogout(ctx context.Context, who Caller) error {
+	return c.do(ctx, who, http.MethodPost, portalPrefix+"logout", struct{}{}, nil)
+}
+
+// PortalAccount returns the account of the signed-in user.
+func (c *Client) PortalAccount(ctx context.Context, who Caller) (PortalAccount, error) {
+	var out PortalAccount
+	return out, c.do(ctx, who, http.MethodGet, portalPrefix+"account", nil, &out)
+}
+
+// PortalLinkCheck checks the name and the code of a password link
+// without using the link up. ErrLink for every wrong pair.
+func (c *Client) PortalLinkCheck(ctx context.Context, who Caller, username, link string) error {
+	in := struct {
+		Username string `json:"username"`
+		Link     string `json:"link"`
+	}{username, link}
+	return c.do(ctx, who, http.MethodPost, portalPrefix+"link/check", in, nil)
+}
+
+// PortalLinkPassword sets the own password with a password link. ErrLink
+// for a wrong pair; ErrPolicy for a password the policy refuses (the link
+// stays valid).
+func (c *Client) PortalLinkPassword(ctx context.Context, who Caller, username, link, password string) error {
+	in := struct {
+		Username string `json:"username"`
+		Link     string `json:"link"`
+		Password string `json:"password"`
+	}{username, link, password}
+	return c.do(ctx, who, http.MethodPost, portalPrefix+"link/password", in, nil)
+}
+
+// PortalSetPassword sets the first own password of a session that waits
+// for StepSetPassword. ErrPolicy for a password the policy refuses;
+// ErrSession when the step is not open any more.
+func (c *Client) PortalSetPassword(ctx context.Context, who Caller, password string) error {
+	in := struct {
+		Password string `json:"password"`
+	}{password}
+	return c.do(ctx, who, http.MethodPost, portalPrefix+"password/set", in, nil)
+}
+
+// PortalChangePassword changes the own password. ErrCredentials: the
+// current password or the 2FA code was not accepted; ErrPolicy: the
+// policy refuses the new password.
+func (c *Client) PortalChangePassword(ctx context.Context, who Caller, current, code, password string) error {
+	in := struct {
+		Current  string `json:"current"`
+		Code     string `json:"code"`
+		Password string `json:"password"`
+	}{current, code, password}
+	return c.do(ctx, who, http.MethodPost, portalPrefix+"password/change", in, nil)
+}
+
+// PortalTOTPStart returns a new 2FA secret to confirm. ErrConflict: an
+// authenticator application is connected already.
+func (c *Client) PortalTOTPStart(ctx context.Context, who Caller) (Enrolment, error) {
+	var out Enrolment
+	return out, c.do(ctx, who, http.MethodPost, portalPrefix+"totp/start", struct{}{}, &out)
+}
+
+// PortalTOTPConfirm connects the secret of PortalTOTPStart. ErrCredentials:
+// the current password was not accepted; ErrCode: the 2FA code was not.
+func (c *Client) PortalTOTPConfirm(ctx context.Context, who Caller, password, code string) error {
+	in := struct {
+		Password string `json:"password"`
+		Code     string `json:"code"`
+	}{password, code}
+	return c.do(ctx, who, http.MethodPost, portalPrefix+"totp/confirm", in, nil)
+}

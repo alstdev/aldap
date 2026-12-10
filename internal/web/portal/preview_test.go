@@ -1,0 +1,58 @@
+package portal
+
+import (
+	"context"
+	"net"
+	"os"
+	"testing"
+	"time"
+
+	"aldap/internal/web"
+	"aldap/internal/web/core"
+	"aldap/internal/web/webtest"
+)
+
+// TestPreview serves the user page with the sample data of the mockups,
+// for looking at the pages in a browser and for the checklist of
+// docs/web.md:
+//
+//	ALDAP_WEB_PREVIEW=127.0.0.1:8444 go test ./internal/web/portal -run TestPreview -timeout 0
+//
+// The pages are served over HTTPS with a certificate made for the run,
+// on a loopback address only; the browser has to accept it. Sign in as
+// j.smith with the password of fake_test.go; the code of a password link
+// is there too. ALDAP_WEB_PREVIEW_STATE=transition shows the transition
+// period: the sign-in leads to the «New password» page.
+func TestPreview(t *testing.T) {
+	addr := os.Getenv("ALDAP_WEB_PREVIEW")
+	if addr == "" {
+		t.Skip("set ALDAP_WEB_PREVIEW=127.0.0.1:PORT to serve the preview")
+	}
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil || !net.ParseIP(host).IsLoopback() {
+		t.Fatalf("ALDAP_WEB_PREVIEW must be a loopback address with a port, got %q", addr)
+	}
+	fc := newFakeCore()
+	if os.Getenv("ALDAP_WEB_PREVIEW_STATE") == "transition" {
+		fc.info.Transition, fc.step = true, core.StepSetPassword
+	}
+	h, err := New(Options{Core: fc, Now: func() time.Time { return testNow }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := testConfig()
+	cfg.TLS.Cert, cfg.TLS.Key = webtest.Certificate(t, host)
+	cfg.Listen, cfg.AllowedHosts, cfg.BaseURL = addr, []string{addr}, "https://"+addr
+	srv, err := web.NewServer(web.Options{Config: cfg, App: h, Fail: h.Fail})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := srv.Listen(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("preview on https://%s", addr)
+	if err := srv.Serve(context.Background(), ln); err != nil {
+		t.Fatal(err)
+	}
+}

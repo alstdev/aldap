@@ -29,6 +29,10 @@ The mockups use only features that work in the supported browsers (`SPEC.md` §2
 | `portal-new-password-chars.html` | Generator result, kind «random characters» |
 | `portal-account.html` | Account page after sign-in |
 | `portal-account-menu.html` | The language and theme menu, open |
+| `portal-sign-in-code.html` | Sign-in, second step: the 2FA code of an account with a connected authenticator app |
+| `portal-change-password.html` | Change of the password: the current password, the 2FA code, the new password |
+| `portal-connect-app.html` | Connecting an authenticator app: QR code, key, confirmation with the password and a 2FA code |
+| `portal-licenses.html` | Licences of the program and of its third-party components |
 | `admin-sign-in-vault.html` | Admin panel sign-in, mode `vault`, directory account |
 | `admin-sign-in-proxy.html` | Admin panel sign-in, mode `proxy`, directory account |
 | `admin-sign-in-emergency.html` | Admin panel sign-in, emergency administrator |

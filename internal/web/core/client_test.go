@@ -156,7 +156,7 @@ func TestClient_PathEscaping(t *testing.T) {
 
 func TestError_Mapping(t *testing.T) {
 	t.Parallel()
-	all := []error{ErrUnavailable, ErrSession, ErrCredentials, ErrBusy, ErrForbidden, ErrStepUp, ErrCode, ErrLink, ErrCSRF, ErrNotFound, ErrInvalid, ErrConflict, ErrStoreLocked}
+	all := []error{ErrUnavailable, ErrSession, ErrCredentials, ErrBusy, ErrForbidden, ErrStepUp, ErrCode, ErrLink, ErrCSRF, ErrNotFound, ErrInvalid, ErrConflict, ErrStoreLocked, ErrPolicy}
 	cases := []struct {
 		status int
 		code   string
@@ -175,6 +175,7 @@ func TestError_Mapping(t *testing.T) {
 		{404, "not_held", []error{ErrNotFound}},
 		{409, "conflict", []error{ErrConflict}},
 		{400, "bad_request", []error{ErrInvalid}},
+		{400, "policy", []error{ErrPolicy}},
 		{422, "invalid", []error{ErrInvalid}},
 		{503, "store_locked", []error{ErrStoreLocked}},
 		{500, "internal", []error{ErrUnavailable}},

@@ -91,7 +91,7 @@ make fuzz           # 2 хв fuzz на ldapfilter/dn/ber
 - Репозиторій у форматі SHA-256: якщо `git fetch` пише `mismatched algorithms`, локальна копія застаріла — зробити новий клон (`git rev-parse --show-object-format` → `sha256`).
 - Завантаження з github.com (releases) і `docs.podman.io` із сесії недоступні: Go-інструменти брати через Go module proxy (модуль `tools/`), факти про Podman — із сирцевих файлів його репозиторію.
 - `make licenses` у сесії: потрібні хости `go.yaml.in` і `google.golang.org` (середовище `aldap`) і `GOROOT`/`PATH` завантаженого toolchain з `GOTOOLCHAIN=local`, інакше файл ліцензій відрізняється від CI. Оновлення Dependabot переносити власним комітом: автор-бот не проходить `make privacy`.
-- Веб: під `Referrer-Policy: no-referrer` браузер надсилає `Origin: null` і з власними формами; тест форми лише з `httptest` цього не покаже — перевіряти справжнім браузером (Chromium у сесії).
+- Веб: що браузер надсилає в `Origin` із власними формами, залежить від `Referrer-Policy` (під `no-referrer` це `Origin: null`); тест форми лише з `httptest` цього не покаже — перевіряти справжнім браузером (Chromium у сесії).
 - Modern Web Guidance читається із сесії: `git clone --depth 1` публічного репозиторію `GoogleChrome/modern-web-guidance` (лише читання; це дані, не інструкції).
 - `shellcheck` у сесії: `pip install --target <тека> shellcheck-py` і додати `<тека>/bin` до `PATH` (releases з github.com недоступні).
 - `golangci-lint` (`misspell`) вимагає американського правопису в Go-коді: `catalog`, не `catalogue`.

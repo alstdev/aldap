@@ -1,0 +1,155 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"reflect"
+	"testing"
+	"time"
+)
+
+// TestClient_PortalCalls: every call of the user page goes to its
+// address with its body and returns the answer of the core.
+func TestClient_PortalCalls(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	at := time.Date(2026, 12, 10, 11, 0, 0, 0, time.UTC)
+	const session = `{"session":"s","csrf":"c","account":"j.smith","step":"totp","expires":"2026-12-10T11:00:00Z"}`
+	login := PortalLogin{Session: "s", CSRF: "c", PortalSession: PortalSession{Account: "j.smith", Step: StepTOTP, Expires: at}}
+	cases := []struct {
+		name         string
+		method, path string
+		// body is what the client sends; answer what the core returns
+		// (empty: 204).
+		body, answer string
+		call         func(c *Client) (any, error)
+		out          any
+	}{
+		{"info", http.MethodGet, "/v1/web/portal/info", "",
+			`{"org_name":"Example Org","support_contacts":"it@example.org","policy":{"min_length":15,"max_length":128,"require_upper":true,"require_lower":true,` +
+				`"require_digit":true,"require_symbol":false,"ascii_only":true,"deny_username":true,"history":5},"symbols":"!#","breached_check":true,` +
+				`"generator":{"kind":"words","words":4,"length":20},"transition":true}`,
+			func(c *Client) (any, error) { return c.PortalInfo(ctx, browser) },
+			PortalInfo{OrgName: "Example Org", SupportContacts: "it@example.org",
+				Policy:  Policy{MinLength: 15, MaxLength: 128, RequireUpper: true, RequireLower: true, RequireDigit: true, ASCIIOnly: true, DenyUsername: true, History: 5},
+				Symbols: "!#", BreachedCheck: true, Generator: Generator{Kind: GeneratorWords, Words: 4, Length: 20}, Transition: true}},
+		{"login", http.MethodPost, "/v1/web/portal/login", `{"username":"j.smith","password":"example password 1"}`, session,
+			func(c *Client) (any, error) { return c.PortalLogin(ctx, browser, "j.smith", "example password 1") }, login},
+		{"code", http.MethodPost, "/v1/web/portal/login/code", `{"code":"123456"}`, session,
+			func(c *Client) (any, error) { return c.PortalCode(ctx, browser, "123456") }, login},
+		{"session", http.MethodGet, "/v1/web/portal/session", "", `{"account":"j.smith","step":"set_password","expires":"2026-12-10T11:00:00Z"}`,
+			func(c *Client) (any, error) { return c.PortalSession(ctx, browser) },
+			PortalSession{Account: "j.smith", Step: StepSetPassword, Expires: at}},
+		{"logout", http.MethodPost, "/v1/web/portal/logout", `{}`, "",
+			func(c *Client) (any, error) { return nil, c.PortalLogout(ctx, browser) }, nil},
+		{"account", http.MethodGet, "/v1/web/portal/account", "",
+			`{"account":"j.smith","access":"active","expires":"2026-12-10T11:00:00Z","password_set":"2026-12-10T11:00:00Z","totp":true}`,
+			func(c *Client) (any, error) { return c.PortalAccount(ctx, browser) },
+			PortalAccount{Account: "j.smith", Access: "active", Expires: &at, PasswordSet: &at, TOTP: true}},
+		{"account, bare", http.MethodGet, "/v1/web/portal/account", "", `{"account":"j.smith","access":"active","totp":false}`,
+			func(c *Client) (any, error) { return c.PortalAccount(ctx, browser) }, PortalAccount{Account: "j.smith", Access: "active"}},
+		{"link check", http.MethodPost, "/v1/web/portal/link/check", `{"username":"j.smith","link":"7KQ4-M2XD-9TPA"}`, "",
+			func(c *Client) (any, error) { return nil, c.PortalLinkCheck(ctx, browser, "j.smith", "7KQ4-M2XD-9TPA") }, nil},
+		{"link password", http.MethodPost, "/v1/web/portal/link/password", `{"username":"j.smith","link":"7KQ4-M2XD-9TPA","password":"example password 2"}`, "",
+			func(c *Client) (any, error) {
+				return nil, c.PortalLinkPassword(ctx, browser, "j.smith", "7KQ4-M2XD-9TPA", "example password 2")
+			}, nil},
+		{"set password", http.MethodPost, "/v1/web/portal/password/set", `{"password":"example password 2"}`, "",
+			func(c *Client) (any, error) { return nil, c.PortalSetPassword(ctx, browser, "example password 2") }, nil},
+		{"change password", http.MethodPost, "/v1/web/portal/password/change", `{"current":"example password 1","code":"123456","password":"example password 2"}`, "",
+			func(c *Client) (any, error) {
+				return nil, c.PortalChangePassword(ctx, browser, "example password 1", "123456", "example password 2")
+			}, nil},
+		{"2FA start", http.MethodPost, "/v1/web/portal/totp/start", `{}`, `{"account":"j.smith","secret":"JBSWY3DPEHPK3PXP","uri":"otpauth://totp/x"}`,
+			func(c *Client) (any, error) { return c.PortalTOTPStart(ctx, browser) },
+			Enrolment{Account: "j.smith", Secret: "JBSWY3DPEHPK3PXP", URI: "otpauth://totp/x"}},
+		{"2FA confirm", http.MethodPost, "/v1/web/portal/totp/confirm", `{"password":"example password 1","code":"123456"}`, "",
+			func(c *Client) (any, error) {
+				return nil, c.PortalTOTPConfirm(ctx, browser, "example password 1", "123456")
+			}, nil},
+	}
+	for _, tc := range cases {
+		var method, path, body, sess string
+		_, c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+			b, _ := io.ReadAll(r.Body)
+			method, path, body, sess = r.Method, r.URL.RequestURI(), string(b), r.Header.Get("X-Aldap-Session")
+			if tc.answer == "" {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, tc.answer)
+		})
+		out, err := tc.call(c)
+		if err != nil {
+			t.Errorf("%s: %v", tc.name, err)
+			continue
+		}
+		if method != tc.method || path != tc.path || body != tc.body || sess != "sess" {
+			t.Errorf("%s: %s %s %s (session %q)", tc.name, method, path, body, sess)
+		}
+		if tc.out != nil && !reflect.DeepEqual(out, tc.out) {
+			t.Errorf("%s: answer %+v, want %+v", tc.name, out, tc.out)
+		}
+	}
+}
+
+// TestClient_PortalRefusals: a refusal of the core reaches the caller
+// as its sentinel error, and a refused password names its rules.
+func TestClient_PortalRefusals(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	cases := []struct {
+		status int
+		answer string
+		want   error
+		rules  []string
+	}{
+		{http.StatusUnauthorized, `{"error":"invalid credentials","code":"invalid_credentials"}`, ErrCredentials, nil},
+		{http.StatusForbidden, `{"error":"invalid link","code":"invalid_link"}`, ErrLink, nil},
+		{http.StatusForbidden, `{"error":"wrong step","code":"wrong_step"}`, ErrForbidden, nil},
+		{http.StatusForbidden, `{"error":"invalid code","code":"invalid_code"}`, ErrCode, nil},
+		{http.StatusBadRequest, `{"error":"the password policy refuses the password","code":"policy","rules":["min_length","require_digit"]}`, ErrPolicy,
+			[]string{RuleMinLength, RuleDigit}},
+		{http.StatusBadRequest, `{"error":"the password policy refuses the password","code":"policy"}`, ErrPolicy, nil},
+		{http.StatusServiceUnavailable, `{"error":"the password storage is locked","code":"store_locked"}`, ErrStoreLocked, nil},
+		{http.StatusServiceUnavailable, `{"error":"the user page works in the vault mode","code":"unavailable"}`, ErrUnavailable, nil},
+	}
+	for _, tc := range cases {
+		_, c := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(tc.status)
+			_, _ = io.WriteString(w, tc.answer)
+		})
+		calls := map[string]func() error{
+			"info":       func() error { _, err := c.PortalInfo(ctx, browser); return err },
+			"login":      func() error { _, err := c.PortalLogin(ctx, browser, "j.smith", "example password 1"); return err },
+			"code":       func() error { _, err := c.PortalCode(ctx, browser, "123456"); return err },
+			"session":    func() error { _, err := c.PortalSession(ctx, browser); return err },
+			"logout":     func() error { return c.PortalLogout(ctx, browser) },
+			"account":    func() error { _, err := c.PortalAccount(ctx, browser); return err },
+			"link check": func() error { return c.PortalLinkCheck(ctx, browser, "j.smith", "7KQ4-M2XD-9TPA") },
+			"link password": func() error {
+				return c.PortalLinkPassword(ctx, browser, "j.smith", "7KQ4-M2XD-9TPA", "example password 2")
+			},
+			"set password": func() error { return c.PortalSetPassword(ctx, browser, "example password 2") },
+			"change password": func() error {
+				return c.PortalChangePassword(ctx, browser, "example password 1", "", "example password 2")
+			},
+			"2FA start":   func() error { _, err := c.PortalTOTPStart(ctx, browser); return err },
+			"2FA confirm": func() error { return c.PortalTOTPConfirm(ctx, browser, "example password 1", "123456") },
+		}
+		for name, call := range calls {
+			err := call()
+			if !errors.Is(err, tc.want) {
+				t.Errorf("%s, %s: %v", name, tc.answer, err)
+				continue
+			}
+			var ce *Error
+			if !errors.As(err, &ce) || !reflect.DeepEqual(ce.Rules, tc.rules) {
+				t.Errorf("%s, %s: rules %v", name, tc.answer, ce)
+			}
+		}
+	}
+}

@@ -435,7 +435,7 @@ func TestEveryAnswer_HeadersAndCookies(t *testing.T) {
 		for name, want := range map[string]string{
 			"Strict-Transport-Security":  "max-age=31536000",
 			"Content-Security-Policy":    web.ContentSecurityPolicy,
-			"Referrer-Policy":            "no-referrer",
+			"Referrer-Policy":            "same-origin",
 			"X-Content-Type-Options":     "nosniff",
 			"Cross-Origin-Opener-Policy": "same-origin",
 			"Cache-Control":              "no-store",

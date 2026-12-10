@@ -76,7 +76,7 @@ func TestPages_Shown(t *testing.T) {
 			h := r.Header()
 			for header, want := range map[string]string{
 				"Content-Security-Policy": web.ContentSecurityPolicy,
-				"Referrer-Policy":         "no-referrer",
+				"Referrer-Policy":         "same-origin",
 				"X-Content-Type-Options":  "nosniff",
 				"Cache-Control":           "no-store",
 				"Content-Type":            "text/html; charset=utf-8",

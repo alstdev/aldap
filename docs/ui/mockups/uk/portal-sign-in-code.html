@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>ALDAP mockup: portal-sign-in-code (uk)</title>
+<!-- Mockup with sample data. The look and the texts are the reference; the markup, the inline styles and the open state of the menu are not: see docs/ui/README.md. Add data-theme="light" or "dark" to <html> to pin a theme. -->
+<style>
+html{color-scheme:light dark}
+html[data-theme="light"]{color-scheme:light}
+html[data-theme="dark"]{color-scheme:dark}
+body{margin:0}
+.ui{container-type:inline-size;--bg:#f4f5f7;--surface:#ffffff;--fill:#eef0f3;--line:#c9ced6;--field:#7a8594;--text:#15181d;--muted:#57606c;--accent:#1d4ed8;--on-accent:#ffffff;--ok:#0b6b3a;--ok-bg:#e3f4ea;--warn:#8a4b00;--warn-bg:#fff1dc;--bad:#a3211a;--bad-bg:#fde8e6}
+@media (prefers-color-scheme:dark){html:not([data-theme="light"]) .ui{--bg:#0e1116;--surface:#171b22;--fill:#1f242d;--line:#343c49;--field:#6b7686;--text:#e8ebf0;--muted:#a3adba;--accent:#8ab4ff;--on-accent:#0b1220;--ok:#6fd3a0;--ok-bg:#12301f;--warn:#f5b55c;--warn-bg:#33260f;--bad:#ff9d94;--bad-bg:#3a1614}}
+html[data-theme="dark"] .ui{--bg:#0e1116;--surface:#171b22;--fill:#1f242d;--line:#343c49;--field:#6b7686;--text:#e8ebf0;--muted:#a3adba;--accent:#8ab4ff;--on-accent:#0b1220;--ok:#6fd3a0;--ok-bg:#12301f;--warn:#f5b55c;--warn-bg:#33260f;--bad:#ff9d94;--bad-bg:#3a1614}
+@container (min-width:640px){.card{padding:28px;background:var(--surface);border:1px solid var(--line);border-radius:16px}}
+</style>
+</head>
+<body>
+<div id="top" class="ui" lang="uk" style="min-height: 100vh; box-sizing: border-box; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; display: flex; flex-direction: column">
+<header style="padding: 10px 20px; box-sizing: border-box; background: var(--surface); border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px">
+<div style="display: flex; flex-direction: column">
+<span style="font-weight: 700">Example Org</span>
+<span style="font-size: 14px; color: var(--muted)">Пароль робочого облікового запису</span>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<div style="position: relative">
+<button type="button" aria-label="Мова й тема" title="Мова й тема" aria-expanded="false" style="display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; color: var(--text); background: transparent; border: 1px solid var(--field); border-radius: 8px; cursor: pointer">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="currentColor"><circle cx="10" cy="4" r="1.7"/><circle cx="10" cy="10" r="1.7"/><circle cx="10" cy="16" r="1.7"/></svg>
+</button>
+
+</div>
+</div>
+</header>
+<main style="flex: 1; box-sizing: border-box; padding: 24px 20px 40px; display: flex; flex-direction: column; align-items: center">
+<div class="card" style="width: 100%; max-width: 440px; box-sizing: border-box; display: flex; flex-direction: column; gap: 20px">
+
+<h1 style="margin: 0; font-size: 28px; line-height: 1.2">Вхід</h1>
+
+<div style="display: flex; gap: 10px; padding: 12px 14px; background: var(--fill); border-radius: 8px">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="flex: none; margin-top: 1px; color: var(--accent)"><circle cx="10" cy="10" r="8"/><path d="M10 9v5M10 6v.5"/></svg>
+<span style="font-size: 15px">До цього облікового запису підключено застосунок-автентифікатор.</span>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="c" style="font-weight: 600">Код 2FA</label>
+<span id="c-hint" style="font-size: 14px; color: var(--muted)">6 цифр із застосунку-автентифікатора</span>
+<input id="c" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-describedby="c-hint" style="box-sizing: border-box; width: 160px; min-height: 48px; padding: 0 12px; font: 20px/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; letter-spacing: 0.3em; color: var(--text); background: var(--surface); border: 1px solid var(--field); border-radius: 8px">
+</div>
+
+<button type="button" style="min-height: 48px; border: 0; border-radius: 8px; font: inherit; font-weight: 600; color: var(--on-accent); background: var(--accent); cursor: pointer">Увійти</button>
+
+<button type="button" style="display: inline-flex; align-items: center; min-height: 44px; align-self: flex-start; font-weight: 600; color: var(--accent); padding: 0; font: inherit; font-weight: 600; text-decoration: underline; background: transparent; border: 0; cursor: pointer">Увійти з іншим обліковим записом</button>
+
+<div style="padding: 14px 16px; background: var(--fill); border-radius: 12px; display: flex; flex-direction: column; gap: 2px">
+<span style="font-weight: 600">Немає доступу до застосунку?</span>
+<span style="font-size: 15px">ІТ-підтримка: [контакти з налаштувань]</span>
+</div>
+
+</div>
+<footer style="margin-top: 24px; font-size: 14px"><a href="#top" style="display: inline-flex; align-items: center; min-height: 44px; color: var(--muted)">Ліцензії</a></footer>
+</main>
+</div>
+</body>
+</html>
