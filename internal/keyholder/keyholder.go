@@ -289,7 +289,9 @@ func (c *Client) Fetch(ctx context.Context) ([]byte, error) {
 }
 
 // exchange writes one request and returns the status, the header and at
-// most MaxResponseSize+1 bytes of the body of the answer.
+// most MaxResponseSize+1 bytes of the body of the answer. The body of an
+// answer other than a release may be incomplete: once its status and
+// header have arrived, such an answer is final (SPEC §16.3).
 func (c *Client) exchange(conn net.Conn, method string, body []byte) (int, http.Header, []byte, error) {
 	req, err := http.NewRequest(method, "https://"+c.host+c.path, bytes.NewReader(body)) //nolint:noctx // the deadline is set on the connection
 	if err != nil {
@@ -311,7 +313,7 @@ func (c *Client) exchange(conn net.Conn, method string, body []byte) (int, http.
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, MaxResponseSize+1))
 	_ = resp.Body.Close() //nolint:errcheck // read-only
-	if err != nil {
+	if err != nil && resp.StatusCode == http.StatusOK {
 		return 0, nil, nil, &Error{Code: CodeConnect, Sent: true}
 	}
 	return resp.StatusCode, resp.Header, data, nil
