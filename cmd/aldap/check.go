@@ -202,12 +202,13 @@ func checkKeyholder(ctx context.Context, cfg *config.Config, res *checkResult) {
 	}
 	const path = "store.key.keyholder"
 	v := &vaultState{secrets: secret.Default, log: slog.New(slog.DiscardHandler)}
-	c, err := v.keyholderClient(k)
+	c, key, err := v.keyholderClient(k)
 	if err != nil {
 		res.Errors = append(res.Errors, config.Issue{Path: path, Msg: err.Error()})
 		return
 	}
 	skew, err := c.Probe(ctx)
+	wipe(key)
 	oc := onlineCheck{Upstream: path, Server: k.URL, Check: "keyholder"}
 	switch {
 	case err != nil:

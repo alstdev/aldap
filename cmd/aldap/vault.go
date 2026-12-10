@@ -28,6 +28,11 @@ import (
 // to prove that a configuration without [store] never calls it.
 var openStore = store.Open
 
+// newKeyholder builds the client of a Keyholder slot;
+// TestAudit25e_SlotKey_WipedAfterUse replaces it to see the slot key the
+// core hands over.
+var newKeyholder = keyholder.New
+
 // blockSweepInterval is how often expired ALDAP blocks are lifted.
 const blockSweepInterval = 30 * time.Second
 
@@ -131,9 +136,11 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 	default:
 		wipe(half1)
 		// The client is built now so that a bad slot key fails the start.
-		if _, err := v.keyholderClient(cfg.Store.Key.Keyholder); err != nil {
+		_, key, err := v.keyholderClient(cfg.Store.Key.Keyholder)
+		if err != nil {
 			return fail(err)
 		}
+		wipe(key)
 		v.reason = reasonPending
 	}
 	vc, err := v.vaultConfig(cfg)
@@ -172,11 +179,12 @@ func (v *vaultState) readHalf(key, path string) ([]byte, error) {
 	return h, nil
 }
 
-// keyholderClient builds the client of a slot.
-func (v *vaultState) keyholderClient(k config.Keyholder) (*keyholder.Client, error) {
+// keyholderClient builds the client of a slot. The client uses the
+// returned slot key, which the caller wipes once the client is done.
+func (v *vaultState) keyholderClient(k config.Keyholder) (*keyholder.Client, []byte, error) {
 	val, warns, err := v.secrets.Resolve(k.KeySource())
 	if err != nil {
-		return nil, fmt.Errorf("store.key.keyholder.key: %w", err)
+		return nil, nil, fmt.Errorf("store.key.keyholder.key: %w", err)
 	}
 	for _, w := range warns {
 		v.logger().Warn("secret warning", "key", "store.key.keyholder.key", "msg", w.Msg)
@@ -186,19 +194,19 @@ func (v *vaultState) keyholderClient(k config.Keyholder) (*keyholder.Client, err
 	key, err := keyholder.ParseKey(raw)
 	wipe(raw)
 	if err != nil {
-		return nil, fmt.Errorf("store.key.keyholder.key: %w", err)
+		return nil, nil, fmt.Errorf("store.key.keyholder.key: %w", err)
 	}
 	fp, err := config.ParseFingerprint(k.Fingerprint)
 	if err != nil {
 		wipe(key)
-		return nil, fmt.Errorf("store.key.keyholder.fingerprint: %w", err)
+		return nil, nil, fmt.Errorf("store.key.keyholder.fingerprint: %w", err)
 	}
-	c, err := keyholder.New(keyholder.Config{URL: k.URL, ID: k.ID, Key: key, Fingerprint: fp, Timeout: k.Timeout.D()})
+	c, err := newKeyholder(keyholder.Config{URL: k.URL, ID: k.ID, Key: key, Fingerprint: fp, Timeout: k.Timeout.D()})
 	if err != nil {
 		wipe(key)
-		return nil, fmt.Errorf("store.key.keyholder: %w", err)
+		return nil, nil, fmt.Errorf("store.key.keyholder: %w", err)
 	}
-	return c, nil
+	return c, key, nil
 }
 
 func (v *vaultState) logger() *slog.Logger {
@@ -271,10 +279,11 @@ func (v *vaultState) fetchAndUnlock(ctx context.Context) ([]byte, error) {
 
 // fetchHalf makes one Keyholder request and decodes the released half.
 func (v *vaultState) fetchHalf(ctx context.Context, k config.Keyholder) ([]byte, error) {
-	c, err := v.keyholderClient(k)
+	c, key, err := v.keyholderClient(k)
 	if err != nil {
 		return nil, err
 	}
+	defer wipe(key)
 	raw, err := c.Fetch(ctx)
 	if err != nil {
 		return nil, err

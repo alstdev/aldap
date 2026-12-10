@@ -58,7 +58,11 @@ half alone opens the store, and the key check value tells a wrong half from a da
 
 A half file holds base64 of at least 32 random bytes. The halves, the slot key and the secret a
 Keyholder releases are never written to a log, an event, an API answer, the support bundle or a
-backup (`TestNoSecretsInOutput_Store`); they are wiped from memory after use.
+backup (`TestNoSecretsInOutput_Store`). aldap and aldapctl zero the buffers that hold them after
+each use: the halves after each attempt to open, create or re-key the store, the slot key after
+each Keyholder request or probe, the released secret once the half is decoded from it. Copies made
+while a secret is read and decoded, or inside the Go runtime and the standard library (for example
+TLS, HMAC and cipher state), are not zeroed and cannot be ruled out.
 
 ### Creating the store
 
