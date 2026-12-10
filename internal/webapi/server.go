@@ -28,6 +28,7 @@ import (
 	"aldap/internal/secret"
 	"aldap/internal/store"
 	"aldap/internal/totp"
+	"aldap/internal/vault"
 )
 
 // Request fields of the web containers. The session and the CSRF token
@@ -498,7 +499,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	if rt.Session && !s.authorize(w, r, c, rt) {
 		return
 	}
-	rt.h(s, w, r, c)
+	// Password hashing for a page keeps to the web share of the queue, so
+	// the binds of applications always have room (vault.WebCall).
+	rt.h(s, w, r.WithContext(vault.WebCall(r.Context())), c)
 }
 
 // authorize checks the session rules of a route; it writes the refusal.

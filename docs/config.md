@@ -232,7 +232,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `vault.hash.memory` | size | `64MiB` | Memory of one hash computation (19MiB-1GiB). A hash stored with other costs is recomputed after the next sign-in. |
 | `vault.hash.time` | int | `3` | Passes over the memory (2-16). |
 | `vault.hash.threads` | int | `1` | Threads of one hash computation (1-16). |
-| `vault.hash.max_parallel` | int | `4` | Hash computations at the same time (1-64): the memory in use is at most memory x max_parallel. Further binds wait up to 5 s and are then answered busy. |
+| `vault.hash.max_parallel` | int | `4` | Hash computations at the same time (1-64): the memory in use is at most memory x max_parallel; the user page takes at most half of them (at least one). Further binds wait up to 5 s and are then answered busy. |
 | `vault.policy` | table |  | Password policy: the starting values; values changed in the administrator panel are kept in the store and take precedence. |
 | `vault.policy.min_length` | int | `15` | Least number of characters (8-128); below 15 the configuration check warns. |
 | `vault.policy.max_length` | int | `128` | Largest number of characters (min_length-1024). |

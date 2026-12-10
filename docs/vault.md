@@ -352,7 +352,9 @@ A stopped upstream does not stop sign-ins with own passwords: the copy is read f
 
 At most `max_parallel` computations run at once, so the memory in use stays below
 `max_parallel × memory`; the others wait in a queue for at most 5 s and are then refused with LDAP
-`busy` (51), which counts against nobody. After a change of the costs a hash is recomputed on the
+`busy` (51), which counts against nobody. The checks of the user page take at most half of the
+computations (at least one), so a flood of sign-ins on the page leaves room for the binds of
+applications. After a change of the costs a hash is recomputed on the
 next successful sign-in of its account. A reload applies the section; computations in progress
 finish with the costs they started with.
 

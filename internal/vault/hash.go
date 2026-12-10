@@ -83,6 +83,31 @@ type hasher struct {
 	mu  sync.RWMutex
 	p   Params
 	sem chan struct{}
+	// web bounds the computations of web calls (WebCall) to half of sem,
+	// at least one, so that the binds of applications always keep the
+	// rest (SPEC §20.2: sign-ins on the pages do not lock the sign-in to
+	// applications).
+	web chan struct{}
+}
+
+// webCallKey marks the context of a call of a web page.
+type webCallKey struct{}
+
+// WebCall marks ctx as a call of the API for web containers: its password
+// hashing takes at most half of the parallel computations.
+func WebCall(ctx context.Context) context.Context {
+	return context.WithValue(ctx, webCallKey{}, true)
+}
+
+// FromWeb reports whether ctx is marked by WebCall.
+func FromWeb(ctx context.Context) bool {
+	v, _ := ctx.Value(webCallKey{}).(bool)
+	return v
+}
+
+// webShare is the number of computations web calls may run at once.
+func webShare(maxParallel int) int {
+	return max(1, maxParallel/2)
 }
 
 func newHasher(p Params, maxParallel int) (*hasher, error) {
@@ -110,6 +135,7 @@ func (h *hasher) configure(p Params, maxParallel int) error {
 	h.p = p
 	if cap(h.sem) != maxParallel {
 		h.sem = make(chan struct{}, maxParallel)
+		h.web = make(chan struct{}, webShare(maxParallel))
 	}
 	return nil
 }
@@ -121,26 +147,46 @@ func (h *hasher) params() Params {
 }
 
 // acquire takes a slot or fails with ErrBusy after the queue timeout or
-// when ctx ends. The returned function gives the slot back.
+// when ctx ends. A web call first takes a place in the web share, so it
+// never holds more than that share of the slots. The returned function
+// gives the slot back.
 func (h *hasher) acquire(ctx context.Context) (func(), error) {
 	h.mu.RLock()
-	sem := h.sem
+	sem, web := h.sem, h.web
 	h.mu.RUnlock()
-	release := func() { <-sem }
+	deadline := time.Now().Add(h.wait)
+	if !FromWeb(ctx) {
+		if err := take(ctx, sem, deadline); err != nil {
+			return nil, err
+		}
+		return func() { <-sem }, nil
+	}
+	if err := take(ctx, web, deadline); err != nil {
+		return nil, err
+	}
+	if err := take(ctx, sem, deadline); err != nil {
+		<-web
+		return nil, err
+	}
+	return func() { <-sem; <-web }, nil
+}
+
+// take puts a token into ch, waiting until deadline or the end of ctx.
+func take(ctx context.Context, ch chan struct{}, deadline time.Time) error {
 	select {
-	case sem <- struct{}{}:
-		return release, nil
+	case ch <- struct{}{}:
+		return nil
 	default:
 	}
-	t := time.NewTimer(h.wait)
+	t := time.NewTimer(time.Until(deadline))
 	defer t.Stop()
 	select {
-	case sem <- struct{}{}:
-		return release, nil
+	case ch <- struct{}{}:
+		return nil
 	case <-t.C:
-		return nil, ErrBusy
+		return ErrBusy
 	case <-ctx.Done():
-		return nil, fmt.Errorf("%w: %w", ErrBusy, ctx.Err())
+		return fmt.Errorf("%w: %w", ErrBusy, ctx.Err())
 	}
 }
 

@@ -122,3 +122,15 @@ func TestAudit25e_IPv6Rotation_SameNetworkCounts(t *testing.T) {
 		t.Error("IPv4 addresses are not counted one by one")
 	}
 }
+
+// TestAudit25e_PageChecksAreWebCalls: the password checks of the API for
+// web containers run as web calls, so the hashing of the pages keeps to
+// its share and the binds of applications keep the rest (finding E-3).
+func TestAudit25e_PageChecksAreWebCalls(t *testing.T) {
+	e, page := pageEnv(t)
+	e.pageLogin("uma", "Not-the-Password-0")
+	e.pageLogin("nobody", umaPass)
+	if page.checks == 0 || page.notWeb != 0 {
+		t.Fatalf("%d of %d password checks of the page were not web calls", page.notWeb, page.checks)
+	}
+}

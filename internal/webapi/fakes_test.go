@@ -361,6 +361,8 @@ type fakePortal struct {
 	users map[string]*fakeUser
 	// checks counts the password checks that ran.
 	checks int
+	// notWeb counts the checks whose context was not marked as a web call.
+	notWeb int
 	// onSignIn and onCode run when a password or a code was accepted,
 	// before the answer: something that happens during the check.
 	onSignIn, onCode func(key string)
@@ -405,13 +407,16 @@ func (p *fakePortal) PortalInfo() (PortalInfo, error) {
 		Generator: vault.Generator{Kind: vault.GeneratorWords, Words: 4, Length: 20}, Transition: true}, nil
 }
 
-func (p *fakePortal) PortalSignIn(_ context.Context, name, password string) (UserSignIn, error) {
+func (p *fakePortal) PortalSignIn(ctx context.Context, name, password string) (UserSignIn, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.down {
 		return UserSignIn{}, api.ErrStoreLocked
 	}
 	p.checks++
+	if !vault.FromWeb(ctx) {
+		p.notWeb++
+	}
 	u := p.byName(name)
 	switch {
 	case u == nil, password == "":

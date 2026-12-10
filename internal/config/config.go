@@ -93,7 +93,7 @@ type VaultHash struct {
 	Memory      ByteSize `toml:"memory" doc:"Memory of one hash computation (19MiB-1GiB). A hash stored with other costs is recomputed after the next sign-in."`
 	Time        int      `toml:"time" doc:"Passes over the memory (2-16)."`
 	Threads     int      `toml:"threads" doc:"Threads of one hash computation (1-16)."`
-	MaxParallel int      `toml:"max_parallel" doc:"Hash computations at the same time (1-64): the memory in use is at most memory x max_parallel. Further binds wait up to 5 s and are then answered busy."`
+	MaxParallel int      `toml:"max_parallel" doc:"Hash computations at the same time (1-64): the memory in use is at most memory x max_parallel; the user page takes at most half of them (at least one). Further binds wait up to 5 s and are then answered busy."`
 }
 
 // VaultPolicy holds [vault.policy] (SPEC §18.4).
