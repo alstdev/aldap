@@ -469,6 +469,10 @@ work without the upstream. `aldapctl user list|show|link|totp-reset` call them (
 
 ### User page
 
+Until the security audit of the vault mode (`TASKS.md`, Stage 25e) is closed, keep the user page
+reachable from the internal network only. `docs/AUDIT.md` records the result and the conditions
+for exposing the page to the internet.
+
 The calls a user sets and changes the own password with, and connects 2FA with, are under
 `/v1/web/portal/` (docs/web-api.md, «User page»). The starting values of the password generator
 (`[vault.generator]`: `kind`, `words`, `length`) and the texts of the page (`[web.portal]`:
