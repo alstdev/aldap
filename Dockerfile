@@ -1,7 +1,9 @@
 # syntax=docker/dockerfile:1.7
-# ALDAP container. Two runtime targets:
-#   dhi   — Docker Hardened Images (production):  docker build --target dhi .
-#   plain — public golang + scratch (local tests): docker build --target plain .
+# ALDAP containers. Two images, each with two runtime targets:
+#   dhi,   dhi-web   — Docker Hardened Images (production):  docker build --target dhi .
+#   plain, plain-web — public golang + scratch (local tests): docker build --target plain .
+# dhi and plain hold the core (aldap, aldapctl); dhi-web and plain-web hold the
+# web container (aldap-web: administrator panel, user page) and nothing of the core.
 # Verify DHI tags in https://hub.docker.com/hardened-images/catalog/ ; `docker login dhi.io` is required.
 
 ARG GO_MINOR=1.26
@@ -28,6 +30,7 @@ COPY . .
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     go build -buildvcs=false -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${DATE}" -o /out/aldap ./cmd/aldap && \
     go build -buildvcs=false -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${DATE}" -o /out/aldapctl ./cmd/aldapctl && \
+    go build -buildvcs=false -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${DATE}" -o /out/aldap-web ./cmd/aldap-web && \
     mkdir -p /out/empty
 
 # ---------- build stage: plain ----------
@@ -43,6 +46,7 @@ COPY . .
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     go build -buildvcs=false -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${DATE}" -o /out/aldap ./cmd/aldap && \
     go build -buildvcs=false -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${DATE}" -o /out/aldapctl ./cmd/aldapctl && \
+    go build -buildvcs=false -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${DATE}" -o /out/aldap-web ./cmd/aldap-web && \
     mkdir -p /out/empty
 
 # ---------- runtime: DHI static ----------
@@ -72,6 +76,24 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/us
 ENTRYPOINT ["/usr/local/bin/aldap"]
 CMD ["run"]
 
+# ---------- runtime: DHI static, web container ----------
+# No volume, no state directory and no default command: the role (admin or
+# portal) is named by whoever starts the container.
+FROM dhi.io/static:${DHI_STATIC_TAG}${DHI_STATIC_DIGEST:+@${DHI_STATIC_DIGEST}} AS dhi-web
+ARG DHI_STATIC_TAG
+ARG DHI_STATIC_DIGEST
+ARG VERSION=dev
+LABEL org.opencontainers.image.title="ALDAP web" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.base.name="dhi.io/static:${DHI_STATIC_TAG}" \
+      org.opencontainers.image.base.digest="${DHI_STATIC_DIGEST}" \
+      org.opencontainers.image.description="Administrator panel and user page of ALDAP" \
+      org.opencontainers.image.licenses="MIT"
+COPY --from=build-dhi --chown=65532:65532 /out/aldap-web /usr/local/bin/aldap-web
+USER 65532:65532
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/usr/local/bin/aldap-web", "healthcheck"]
+ENTRYPOINT ["/usr/local/bin/aldap-web"]
+
 # ---------- runtime: scratch ----------
 FROM scratch AS plain
 ARG VERSION=dev
@@ -89,3 +111,13 @@ ENV ALDAP_CONFIG=/etc/aldap/aldap.toml
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/usr/local/bin/aldap", "check", "--quick"]
 ENTRYPOINT ["/usr/local/bin/aldap"]
 CMD ["run"]
+
+# ---------- runtime: scratch, web container ----------
+# No CA list of the system: the web container trusts the CA of core_ca_file only.
+FROM scratch AS plain-web
+ARG VERSION=dev
+LABEL org.opencontainers.image.version="${VERSION}"
+COPY --from=build-plain /out/aldap-web /usr/local/bin/aldap-web
+USER 65532:65532
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/usr/local/bin/aldap-web", "healthcheck"]
+ENTRYPOINT ["/usr/local/bin/aldap-web"]

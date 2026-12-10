@@ -453,6 +453,9 @@ func composeFiles(t *testing.T) (base, overlays []string) {
 		switch n := d.Name(); {
 		case n == "compose.yml" || n == "docker-compose.yml":
 			base = append(base, p)
+		case filepath.Base(filepath.Dir(p)) == "compose" && strings.HasSuffix(n, ".yml"):
+			// The examples of deploy/compose are whole files, not overlays.
+			base = append(base, p)
 		case strings.HasPrefix(n, "compose.") && strings.HasSuffix(n, ".yml"):
 			overlays = append(overlays, p)
 		}
@@ -461,7 +464,7 @@ func composeFiles(t *testing.T) (base, overlays []string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(base) < 4 {
+	if len(base) < 5 {
 		t.Fatalf("compose files: %v", base)
 	}
 	return base, overlays
@@ -470,7 +473,7 @@ func composeFiles(t *testing.T) (base, overlays []string) {
 // composeHostPorts returns the host ports of the port mappings in a Compose
 // file; a variable with a default counts with its default.
 func composeHostPorts(s string) []int {
-	re := regexp.MustCompile(`"(?:[0-9.]+:)?(?:\$\{[A-Z0-9_]+:-(\d+)\}|(\d+)):\d+(?:/(?:tcp|udp))?"`)
+	re := regexp.MustCompile(`"(?:[0-9.]+:|\$\{[A-Z0-9_]+:-[0-9.]+\}:)?(?:\$\{[A-Z0-9_]+:-(\d+)\}|(\d+)):\d+(?:/(?:tcp|udp))?"`)
 	var ports []int
 	for _, m := range re.FindAllStringSubmatch(s, -1) {
 		p := m[1] + m[2]
@@ -531,8 +534,10 @@ func TestComposeHostPorts_Parse(t *testing.T) {
   - "127.0.0.1:8636:8636"
   - "636:636"
   - "8888:7777/udp"
+  - "${ALDAP_ADMIN_ADDR:-127.0.0.1}:${ALDAP_ADMIN_PORT:-8443}:8443"
+  - "${ALDAP_ADMIN_ADDR:-127.0.0.1}:443:8443"
 ports: ["127.0.0.1:6636:636"]`
-	if got, want := composeHostPorts(s), []int{1636, 8636, 636, 8888, 6636}; !slices.Equal(got, want) {
+	if got, want := composeHostPorts(s), []int{1636, 8636, 636, 8888, 8443, 443, 6636}; !slices.Equal(got, want) {
 		t.Errorf("ports %v, want %v", got, want)
 	}
 }
@@ -560,8 +565,8 @@ func TestDockerfileBaseDigests(t *testing.T) {
 			t.Errorf("build.sh does not pass %s", d[1])
 		}
 	}
-	if n != 3 {
-		t.Errorf("%d base images with a digest argument, want 3", n)
+	if n != 4 {
+		t.Errorf("%d base images with a digest argument, want 4", n)
 	}
 }
 
@@ -633,13 +638,15 @@ func TestBuildScript_PinsBaseDigests(t *testing.T) {
 		{
 			name: "plain resolves the tag", inspect: "other/golang@" + other + "\ngolang@" + fakeDigest + "\n",
 			args: []string{"--plain"},
-			want: []string{"pull golang:1.26-alpine", "--build-arg GOLANG_DIGEST=" + fakeDigest, "--build-arg VERSION=v" + v, "-t aldap/aldap:v" + v + "-plain"},
+			want: []string{"pull golang:1.26-alpine", "--build-arg GOLANG_DIGEST=" + fakeDigest, "--build-arg VERSION=v" + v,
+				"--target plain ", "-t aldap/aldap:v" + v + "-plain", "--target plain-web ", "-t aldap/aldap-web:v" + v + "-plain"},
 			base: []string{"golang:1.26-alpine@" + fakeDigest},
 		},
 		{
 			name: "dhi resolves both tags", inspect: "dhi.io/golang@" + fakeDigest + "\ndhi.io/static@" + fakeDigest + "\n",
 			args: []string{"--dhi"},
-			want: []string{"--build-arg DHI_GOLANG_DIGEST=" + fakeDigest, "--build-arg DHI_STATIC_DIGEST=" + fakeDigest, "--build-arg GOLANG_DIGEST= "},
+			want: []string{"--build-arg DHI_GOLANG_DIGEST=" + fakeDigest, "--build-arg DHI_STATIC_DIGEST=" + fakeDigest, "--build-arg GOLANG_DIGEST= ",
+				"--target dhi ", "tag aldap/aldap:v" + v + " aldap/aldap:latest", "--target dhi-web ", "tag aldap/aldap-web:v" + v + " aldap/aldap-web:latest"},
 			base: []string{"dhi.io/golang:", "dhi.io/static:"},
 		},
 		{
@@ -647,6 +654,10 @@ func TestBuildScript_PinsBaseDigests(t *testing.T) {
 			args: []string{"--plain"}, env: []string{"GOLANG_DIGEST=" + other},
 			want: []string{"pull golang:1.26-alpine@" + other, "--build-arg GOLANG_DIGEST=" + other},
 			base: []string{"golang:1.26-alpine@" + other},
+		},
+		{
+			name: "one name for both images", inspect: "golang@" + fakeDigest + "\n",
+			args: []string{"--plain"}, env: []string{"WEB_IMAGE=aldap/aldap"}, code: 1,
 		},
 		{
 			name: "malformed digest", inspect: "golang@" + fakeDigest + "\n",

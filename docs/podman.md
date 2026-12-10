@@ -22,9 +22,10 @@ Reload after editing the configuration on the host: `systemctl --user reload ald
 
 ## Build: `./build.sh --podman`
 
-- `./build.sh --podman` builds the DHI image (`--dhi`) with podman; `./build.sh --podman --plain`
-  builds the public `golang` + `scratch` image. Images land in the user's storage as
-  `localhost/aldap/aldap:<version>` (and `:latest` for DHI).
+- `./build.sh --podman` builds the DHI images (`--dhi`) with podman; `./build.sh --podman --plain`
+  builds the public `golang` + `scratch` images. Images land in the user's storage as
+  `localhost/aldap/aldap:<version>` and `localhost/aldap/aldap-web:<version>` (and `:latest` for
+  DHI).
 - DHI needs a login first: `podman login dhi.io` (credentials go to
   `${XDG_RUNTIME_DIR}/containers/auth.json`, podman-login(1)).
 - The script passes `--format docker`. `podman build` writes OCI images by default

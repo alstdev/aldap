@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -797,11 +798,17 @@ func (e *env) has(r resp, keys ...string) {
 	}
 }
 
+// hiddenFields matches the hidden fields of the forms. Their values are
+// random tokens and values sent back, never a text of the page: a short text
+// such as "On" can occur in a token by chance.
+var hiddenFields = regexp.MustCompile(`<input type="hidden"[^>]*>`)
+
 // hasNot fails the test when the page shows the text of a key.
 func (e *env) hasNot(r resp, keys ...string) {
 	e.t.Helper()
+	shown := hiddenFields.ReplaceAllString(r.body, "")
 	for _, key := range keys {
-		if strings.Contains(r.body, template.HTMLEscapeString(e.text(key))) {
+		if strings.Contains(shown, template.HTMLEscapeString(e.text(key))) {
 			e.t.Errorf("the page shows %s (%q)", key, e.text(key))
 		}
 	}

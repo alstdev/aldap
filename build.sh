@@ -1,22 +1,25 @@
 #!/usr/bin/env bash
 # ALDAP build script.
-#   ./build.sh --dhi       build container from Docker Hardened Images (requires: docker login dhi.io)
-#   ./build.sh --plain     build container from public golang/scratch (local testing only)
+#   ./build.sh --dhi       build the images from Docker Hardened Images (requires: docker login dhi.io)
+#   ./build.sh --plain     build the images from public golang/scratch (local testing only)
 #   ./build.sh --linux     static linux binaries (amd64, arm64) into dist/
 #   ./build.sh --windows   windows/amd64 binaries into dist/
 #   ./build.sh --all       everything above
-#   ./build.sh --podman [--dhi|--plain]  build the image with (rootless) podman instead of docker;
+#   ./build.sh --podman [--dhi|--plain]  build the images with (rootless) podman instead of docker;
 #                          --dhi when no image target is given (requires: podman login dhi.io)
+# An image target builds two images: the core (IMAGE: aldap, aldapctl) and the
+# web container (WEB_IMAGE: aldap-web).
 # Every base image is pulled by tag and built by digest: the digest of the pulled
 # tag is passed as a build argument and written to dist/base-images.txt.
 # Env overrides: DHI_GOLANG_TAG, DHI_STATIC_TAG, DHI_GOLANG_DIGEST, DHI_STATIC_DIGEST,
-#   GOLANG_DIGEST (sha256:<64 hex>, used instead of the resolved digest), IMAGE, VERSION, NO_SIGN=1, PUSH=1,
+#   GOLANG_DIGEST (sha256:<64 hex>, used instead of the resolved digest), IMAGE, WEB_IMAGE, VERSION, NO_SIGN=1, PUSH=1,
 #   COSIGN_KEY (key-based signature) or COSIGN_KEYLESS=1 (Sigstore OIDC, CI), both after PUSH=1,
 #   ATTEST=1 (BuildKit provenance/SBOM attestations; needs a docker-container
 #   builder or the containerd image store, so it is off by default; docker only)
 set -euo pipefail
 
 IMAGE="${IMAGE:-aldap/aldap}"
+WEB_IMAGE="${WEB_IMAGE:-aldap/aldap-web}"
 # The project version is the VERSION file (docs/release.md «Version»).
 VERSION="${VERSION:-v$(tr -d '[:space:]' < VERSION)}"
 COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo none)"
@@ -29,7 +32,7 @@ GO_MINOR="$(sed -n 's/^go \([0-9]*\.[0-9]*\).*/\1/p' go.mod 2>/dev/null || echo 
 DHI_GOLANG_TAG="${DHI_GOLANG_TAG:-1.26.11-debian13-dev}"
 DHI_STATIC_TAG="${DHI_STATIC_TAG:-20250419-debian13}"
 
-usage() { sed -n '2,17p' "$0"; exit 1; }
+usage() { sed -n '2,19p' "$0"; exit 1; }
 
 log() { printf '\033[1;34m[build]\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31m[build] ERROR:\033[0m %s\n' "$*" >&2; exit 1; }
@@ -121,9 +124,7 @@ base_digest() {
 docker_build() {
   local target="$1"
   need "$ENGINE"
-  local tag="${IMAGE}:${VERSION}"
-  [ "$target" = "plain" ] && tag="${tag}-plain"
-  log "${ENGINE} build target=${target} tag=${tag}"
+  [ "$IMAGE" != "$WEB_IMAGE" ] || die "IMAGE and WEB_IMAGE name the same image"
   local golang_digest="" dhi_golang_digest="" dhi_static_digest=""
   mkdir -p dist
   : > dist/base-images.txt
@@ -145,33 +146,42 @@ docker_build() {
   elif [ "${ATTEST:-0}" = "1" ]; then
     extra=(--provenance=true --sbom=true)
   fi
-  "$ENGINE" build \
-    --target "$target" \
-    --build-arg "DHI_GOLANG_TAG=${DHI_GOLANG_TAG}" \
-    --build-arg "DHI_STATIC_TAG=${DHI_STATIC_TAG}" \
-    --build-arg "DHI_GOLANG_DIGEST=${dhi_golang_digest}" \
-    --build-arg "DHI_STATIC_DIGEST=${dhi_static_digest}" \
-    --build-arg "GOLANG_DIGEST=${golang_digest}" \
-    --build-arg "GO_MINOR=${GO_MINOR}" \
-    --build-arg "VERSION=${VERSION}" \
-    --build-arg "COMMIT=${COMMIT}" \
-    --build-arg "DATE=${DATE}" \
-    "${extra[@]}" \
-    -t "$tag" .
-  if [ "$target" = "dhi" ]; then
-    "$ENGINE" tag "$tag" "${IMAGE}:latest"
-  fi
-  sbom "$tag"
-  if [ "${PUSH:-0}" = "1" ]; then
-    log "${ENGINE} push ${tag}"
-    "$ENGINE" push "$tag"
+  # The core image first, then the web container from the same build stage.
+  local name stage tag
+  for name in "$IMAGE" "$WEB_IMAGE"; do
+    stage="$target"
+    [ "$name" = "$WEB_IMAGE" ] && stage="${target}-web"
+    tag="${name}:${VERSION}"
+    [ "$target" = "plain" ] && tag="${tag}-plain"
+    log "${ENGINE} build target=${stage} tag=${tag}"
+    "$ENGINE" build \
+      --target "$stage" \
+      --build-arg "DHI_GOLANG_TAG=${DHI_GOLANG_TAG}" \
+      --build-arg "DHI_STATIC_TAG=${DHI_STATIC_TAG}" \
+      --build-arg "DHI_GOLANG_DIGEST=${dhi_golang_digest}" \
+      --build-arg "DHI_STATIC_DIGEST=${dhi_static_digest}" \
+      --build-arg "GOLANG_DIGEST=${golang_digest}" \
+      --build-arg "GO_MINOR=${GO_MINOR}" \
+      --build-arg "VERSION=${VERSION}" \
+      --build-arg "COMMIT=${COMMIT}" \
+      --build-arg "DATE=${DATE}" \
+      "${extra[@]}" \
+      -t "$tag" .
     if [ "$target" = "dhi" ]; then
-      "$ENGINE" push "${IMAGE}:latest"
+      "$ENGINE" tag "$tag" "${name}:latest"
     fi
-    sign "$tag"
-  else
-    log "not pushed (PUSH=1 pushes and signs)"
-  fi
+    sbom "$tag"
+    if [ "${PUSH:-0}" = "1" ]; then
+      log "${ENGINE} push ${tag}"
+      "$ENGINE" push "$tag"
+      if [ "$target" = "dhi" ]; then
+        "$ENGINE" push "${name}:latest"
+      fi
+      sign "$tag"
+    else
+      log "not pushed (PUSH=1 pushes and signs)"
+    fi
+  done
 }
 
 [ $# -eq 0 ] && usage

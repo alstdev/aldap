@@ -253,6 +253,108 @@ role again with every call.
 - In `server.mode = "proxy"` the forms about own passwords do not exist: their addresses answer
   «not found».
 
+## Running in containers
+
+`build.sh --dhi` builds two images from one `Dockerfile` (`--plain` builds them from public
+images, for local tests only):
+
+| Image | Holds | Starts |
+|---|---|---|
+| `aldap/aldap` | the core: `aldap`, `aldapctl` | `aldap run` |
+| `aldap/aldap-web` | the web container: `aldap-web` and nothing of the core | nothing by default: the role is named, `command: ["admin"]` |
+
+The image of the web container has no shell, no volume and no state; it runs as user 65532 and
+its health check is `aldap-web healthcheck`. Started without a role it prints the list of commands
+and ends with an error.
+
+`deploy/compose/proxy-admin.yml` runs the core in `proxy` mode with a store and the administrator
+panel. It works with `docker compose` and `podman compose`.
+
+| Service | Image | Networks | Holds |
+|---|---|---|---|
+| `aldap` | core | `apps`, `web` | the store (named volume), the key halves, the password of the directory account, the files of the emergency administrator, the token of the panel |
+| `admin` | web container | `panel`, `web` | the token of the panel, its certificate and key, the CA certificate of the core |
+| `aldapctl` | core | none | nothing of its own: one-time commands that create the store and the files of the emergency administrator; started by `compose run` only |
+
+- The network `web` joins the panel and the core and has no route outside. The API of the core
+  for the panel is not published on the host, and the core accepts the token of the panel from the
+  address of the panel alone (`allow_cidrs`).
+- The panel is published on `127.0.0.1:8443`: this host only. `ALDAP_ADMIN_ADDR` and
+  `ALDAP_ADMIN_PORT` change the address and the port; give it an address of the internal network,
+  never a public one. `base_url` and `allowed_hosts` in `proxy-admin/admin/web.toml` name the
+  address people type in the browser: a request with another host is answered 400.
+- LDAPS for the applications is published on port 1636 (`ALDAP_LDAPS_PORT`).
+- Every service has a read-only root file system, no capabilities, no new privileges, limits of
+  memory, processors and processes, and no core dumps. Secrets are files given by `secrets:`, each
+  only to the service that needs it; none is passed in a variable.
+- `TZ` sets the time zone of the times on the pages (UTC without it).
+
+### First start
+
+The commands run in `deploy/compose`. Files marked `EDIT` hold the addresses of the directory and
+of the panel.
+
+```sh
+cd deploy/compose
+$EDITOR proxy-admin/aldap/aldap.toml proxy-admin/admin/web.toml
+cp /path/to/your-ad-ca.pem proxy-admin/aldap/ad-ca.pem
+
+# Secrets made by hand. The certificate of the panel comes from the CA of the
+# organisation: the chain in admin_cert, the key in admin_key.
+mkdir -p proxy-admin/secrets
+printf '%s' 'the AD service account password' > proxy-admin/secrets/ad_pass
+openssl rand -hex 24 | tr -d '\n' > proxy-admin/secrets/app_bind
+openssl rand -hex 32 | tr -d '\n' > proxy-admin/secrets/web_admin_token
+cp /path/to/panel-chain.pem proxy-admin/secrets/admin_cert
+cp /path/to/panel-key.pem proxy-admin/secrets/admin_key
+sudo chown -R 65532:65532 proxy-admin/secrets          # rootless podman: podman unshare chown -R 65532:65532 proxy-admin/secrets
+
+# The store with its two key halves, then the password and the 2FA secret of
+# the emergency administrator (the password is asked twice).
+docker compose -f proxy-admin.yml --profile tools run --rm aldapctl store init --dir /run/secrets
+docker compose -f proxy-admin.yml --profile tools run --rm aldapctl admin init --dir /run/secrets
+sudo chmod 0400 proxy-admin/secrets/*                  # rootless podman: podman unshare chmod 0400 proxy-admin/secrets/*
+
+# The core alone first: it creates its CA. The panel trusts that CA only.
+docker compose -f proxy-admin.yml up -d --wait aldap
+docker compose -f proxy-admin.yml cp aldap:/var/lib/aldap/ca/ca.crt proxy-admin/admin/aldap-ca.crt
+docker compose -f proxy-admin.yml up -d --wait
+
+# The 2FA secret of the emergency administrator, for an authenticator
+# application. The output is a secret: clear the screen afterwards.
+docker compose -f proxy-admin.yml exec aldap /usr/local/bin/aldapctl admin totp-show
+```
+
+Then open the address of `base_url` and sign in with the name of `emergency_user`, the password
+given to `admin init` and a 2FA code. Keep a copy of `store_half1` and `store_half2` in two
+separate safe places: without both the store cannot be opened (`docs/vault.md`).
+
+For a trial without a CA of the organisation, a certificate signed by itself takes the place of
+the two `cp` lines; the browser then shows a warning that has to be accepted:
+
+```sh
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30 \
+  -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" \
+  -keyout proxy-admin/secrets/admin_key -out proxy-admin/secrets/admin_cert
+```
+
+The tools never overwrite a file: a second `store init` or `admin init` ends with an error and
+changes nothing.
+
+| What is seen | Cause |
+|---|---|
+| `compose up` stops with «bind source path does not exist» | a file of `proxy-admin/secrets` is missing |
+| `aldap` does not become healthy, its log says «permission denied» | the secret files are not owned by user 65532 |
+| `admin` restarts, its log says «core_ca_file not read» | `aldap-ca.crt` was not copied out of the core; after the copy the panel starts by itself |
+| the browser shows «400» | the address typed is not in `allowed_hosts` |
+| the panel shows «The service is not available right now» | the core is stopped, or the token or the address of the panel differs from `[[web.client]]` |
+
+Rootless Podman: a published port of a Compose network does not keep the address of the browser
+(`docs/podman.md`, «Network: keep the client IP»), so every sign-in arrives from one address and the limits by
+address count all browsers together. A reverse proxy in front of the panel that gives the address
+(`trusted_proxies`, PROXY protocol) restores it. Start after a reboot and the ownership of files:
+`docs/podman.md`.
+
 ## Browsers
 
 Supported browsers and the features the pages must not use are in SPEC §20.6.
@@ -260,3 +362,36 @@ Supported browsers and the features the pages must not use are in SPEC §20.6.
 script or a template uses a forbidden feature, an inline script or style, a resource of another
 site, or when there is more than one stylesheet or script. `scripts/check-web-compat.sh --self-test`
 checks the script itself against a sample of every forbidden feature.
+
+### Checklist
+
+The oldest supported versions, Chrome 109 and Firefox 115, are checked by hand before a release
+that changes the stylesheet, the script or a template. The panel runs from
+`deploy/compose/proxy-admin.yml` with a directory behind it; the person signs in as an
+administrator. Every step is done in English and in Ukrainian, at a window width of 1280 and of
+360; step 11 at 1280 only.
+
+| № | Step | Expected |
+|---|---|---|
+| 1 | Open the address of the panel. | The sign-in page; the address bar shows HTTPS. |
+| 2 | Sign in with a wrong 2FA code, then with the right one. | First a message above the form, and the name stays in its field; then «Overview». |
+| 3 | Open the menu «Language and theme» (three dots). Switch the language. Switch the theme to dark and to light. | The menu opens by a click and by Enter, closes by Esc and by a click outside. Every text changes its language. The colours change. Both choices are kept after a reload. |
+| 4 | Open every page of the side menu. | No horizontal scrolling of the page; a wide table scrolls inside its own block. At 360 the side menu is above the content. |
+| 5 | Press Tab from the top of a page. | The first stop is «Skip to content», and Enter on it leads to the content. Then every link, button and field in order; the focus is always visible. |
+| 6 | On a user card press «Block here», give the reason and confirm. Then unblock. | The form opens under the button. A 2FA code is asked when the last check is older than `step_up_after`. The card shows the block, then its removal, each with a message. |
+| 7 | On «Administrators» create a link for connecting 2FA and press «Copy the code». | The link code is shown; the button says «Copied» and the clipboard holds the code. After the page is opened again the code is gone. |
+| 8 | On «Settings» change a number and save. Then enter a number outside the bounds. | First the message that the settings are saved; then a message under that field, and the other fields keep what was typed. |
+| 9 | After step 6 or 8 press Back, then reload. | Nothing is done twice; the browser does not ask to send the form again. |
+| 10 | Switch scripts off in the browser and repeat steps 2, 3, 4, 6 and 8. | Everything works. Only «Copy the code» is absent, and the menu closes by a click on the three dots. |
+| 11 | Set the text size of the browser to 200 %. Open every page. | No text is cut or covered; no horizontal scrolling of the page. |
+| 12 | Open the developer console and repeat step 4. | No errors and no blocked resources. |
+| 13 | Sign out, then press Back. | The sign-in page; no page of the panel is shown. |
+
+State of the checks:
+
+| Browser | How | Result |
+|---|---|---|
+| current Chromium | every step by a script, both languages, widths 1280, 360 and 320 | passed |
+| Chrome 109 | by hand | not checked: this version is not available where the project is built |
+| Firefox 115 | by hand | not checked: this version is not available where the project is built |
+| Safari 16 | by hand | not checked |

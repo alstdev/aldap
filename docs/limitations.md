@@ -91,6 +91,15 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 13
 - **The list of users of the panel holds the accounts of the directory copies** (`cache.mode =
   "replica"`): an account outside every copy is not listed and can be blocked by name only while
   the directory answers.
+- **The pages are checked in a current Chromium only:** the checklist of `docs/web.md` has not been
+  walked through in Chrome 109, Firefox 115 and Safari 16; `scripts/check-web-compat.sh` keeps the
+  features these versions lack out of the stylesheet and the script.
+- **Text enlarged to 200 % is checked at a window width of 1280:** in a window of 360 with such
+  text some pages of the panel scroll sideways.
+- **Under rootless Podman with a Compose network the panel sees one address for every browser**
+  (`docs/podman.md`, «Network: keep the client IP»): the sign-in limits by address then count all
+  browsers together; a reverse proxy of `trusted_proxies` in front of the panel gives the address
+  back.
 - **Web sign-in locks are not listed in the panel and cannot be lifted there:** they end after
   `ratelimit.*.lock_duration`.
 - **The user page is an API of the core so far:** the calls under `/v1/web/portal/` work; the

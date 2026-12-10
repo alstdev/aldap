@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.14.0]
+- Stage 24d (web container in containers; docs/web.md, «Running in containers»): the image `aldap/aldap-web` from the same `Dockerfile` as the core (targets `dhi-web` and `plain-web`). It holds `aldap-web` alone, runs as user 65532, has no volume and no default command; its health check is `aldap-web healthcheck`.
+- `build.sh --dhi`, `--plain` and `--podman` build both images; `WEB_IMAGE` names the second one (default `aldap/aldap-web`). A release carries an SBOM of each image.
+- `deploy/compose/proxy-admin.yml`: the core in `proxy` mode with a store and a directory copy, and the administrator panel. The panel reaches the core over a network without a route outside, the API of the core for the panel is not published, and the panel is published on this host only unless `ALDAP_ADMIN_ADDR` is set. A service `aldapctl` (profile `tools`) creates the store and the files of the emergency administrator before the first start.
+- `docs/web.md`: the steps of the first start with what is seen when one is skipped, and a checklist of thirteen steps for the oldest supported browsers.
+
 ## [0.13.0]
 - Stage 24c (administrator panel, actions; docs/web.md, «Actions»): on the card of a user — block here with a reason and an optional last day, remove the block, remove a temporary lock, create and cancel a password link, disconnect the authenticator app; on the page of locks — remove a temporary lock; a page of an update of a directory copy that is on hold, with the accounts that would lose access and the buttons to approve or reject it; on the page of applications — the end of the transition period; on the page of administrators — the link that connects the 2FA of an administrator; the settings page is a form.
 - A page offers only what the role of the administrator allows. A sensitive action whose 2FA check is too old asks for a 2FA code and then runs with the values already entered.

@@ -6,12 +6,12 @@ LDAP proxy with a virtual directory, brute-force protection and IDS telemetry. S
 
 ## Quick start
 
-Three ways to run it. Each needs: an AD (or the Samba test bench below), a read-only service account, and the CA certificate of your DCs. The image is not published to a registry: build it yourself (the Compose files use `aldap/aldap:latest`; pass another tag as `ALDAP_IMAGE`):
+Four ways to run it. Each needs: an AD (or the Samba test bench below), a read-only service account, and the CA certificate of your DCs. The images are not published to a registry: build them yourself (the Compose files use `aldap/aldap:latest`; pass another tag as `ALDAP_IMAGE`):
 
 ```sh
 ./build.sh --dhi                                   # Docker Hardened Images, needs: docker login dhi.io
-#   → aldap/aldap:<version> and aldap/aldap:latest
-IMAGE=aldap/aldap VERSION=local ./build.sh --plain # public golang + scratch → aldap/aldap:local-plain
+#   → aldap/aldap:<version> and aldap/aldap:latest; the web container: aldap/aldap-web:<version> and aldap/aldap-web:latest
+IMAGE=aldap/aldap VERSION=local ./build.sh --plain # public golang + scratch → aldap/aldap:local-plain, aldap/aldap-web:local-plain
 ```
 
 ### 1. Docker Compose (about 5 minutes)
@@ -95,9 +95,13 @@ docker compose up -d
 
 In the application: LDAP server `aldap`, port 636, LDAPS, base `ou=users,ou=app,dc=aldap`, authentication attribute `userPrincipalName`, service account `cn=app,ou=services,dc=aldap` with the password from `secrets/app_bind`; then the checklist in `docs/app-stack.md`.
 
+### 4. With the administrator panel
+
+`deploy/compose/proxy-admin.yml`: the core in `proxy` mode with a store, and the administrator panel in a container of its own (`aldap/aldap-web`) that reaches the core over an internal network. The panel is published on this host only (`https://localhost:8443`). Steps of the first start: `docs/web.md`, «Running in containers».
+
 ## Releases
 
-Tags `v*` publish linux/amd64, linux/arm64 and windows/amd64 binaries of `aldap` and `aldapctl`, linux binaries of `aldap-web`, `SHA256SUMS` with a keyless cosign signature, and CycloneDX SBOMs. The container image is built from source with `build.sh`, it is not published. Verification: `docs/release.md`.
+Tags `v*` publish linux/amd64, linux/arm64 and windows/amd64 binaries of `aldap` and `aldapctl`, linux binaries of `aldap-web`, `SHA256SUMS` with a keyless cosign signature, and CycloneDX SBOMs. The container images are built from source with `build.sh`; they are not published. Verification: `docs/release.md`.
 
 ## Documents
 - `SPEC.md` — technical specification (normative); `TASKS.md` — implementation stages; `TESTING.md` — test strategy; `CLAUDE.md` — rules for the implementing agent

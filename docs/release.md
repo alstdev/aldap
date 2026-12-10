@@ -11,7 +11,7 @@ and described by an SBOM, but it is not pushed to any registry (`docs/DECISIONS.
 |---|---|
 | `aldap_linux_amd64`, `aldap_linux_arm64`, `aldap_windows_amd64.exe`, `aldapctl_*` (same platforms), `aldap-web_linux_amd64`, `aldap-web_linux_arm64` | `make build VERSION=<tag>`: static, `-trimpath`, version/commit/date in `aldap version` |
 | `aldap_<tag>_sbom.cdx.json` | CycloneDX SBOM of the Go modules (syft via `anchore/sbom-action`) |
-| `sbom-aldap_aldap_<tag>.cdx.json` | CycloneDX SBOM of the container image (syft in `build.sh`) |
+| `sbom-aldap_aldap_<tag>.cdx.json`, `sbom-aldap_aldap-web_<tag>.cdx.json` | CycloneDX SBOM of each container image: the core and the web container (syft in `build.sh`) |
 | `SHA256SUMS` | SHA-256 of the binaries and the source SBOM |
 | `SHA256SUMS.sigstore.json` | keyless cosign signature bundle of `SHA256SUMS` (GitHub OIDC, Rekor) |
 | Release notes | the `## [<version>]` section of `CHANGELOG.md` (`scripts/release-notes.sh`) |

@@ -26,3 +26,5 @@
 /deploy/quickstart/secrets/
 /deploy/app-stack/secrets/
 /deploy/app-stack/trust/
+/deploy/compose/*/secrets/
+/deploy/compose/*/admin/aldap-ca.crt

@@ -1,0 +1,83 @@
+# ALDAP in proxy mode with a store and the administrator panel
+# (deploy/compose/proxy-admin.yml, docs/web.md "Running in containers").
+# Edit the lines marked EDIT for your directory.
+# Every key: docs/config.md; a full example: aldap.toml.example.
+
+[server]
+log_format = "json"
+
+[tls]
+mode      = "builtin-ca"
+ca_dir    = "/var/lib/aldap/ca"
+auto_init = true
+# "aldap" is the name the panel calls the core by; keep it.
+san       = ["aldap", "localhost", "127.0.0.1"]           # EDIT: add the names/addresses applications connect to
+
+# Blocks, the selection of administrators and the 2FA of the panel are kept
+# here. Passwords are still checked by the directory only (proxy mode).
+[store]
+dir = "/var/lib/aldap/store"
+
+[store.key]
+half1_file = "/run/secrets/store_half1"
+half2_file = "/run/secrets/store_half2"
+
+[upstream.ad]
+servers            = ["ldaps://dc1.corp.example:636"]     # EDIT
+tls_ca_file        = "/etc/aldap/ad-ca.pem"               # the CA of your DCs (proxy-admin/aldap/ad-ca.pem)
+bind_dn            = "CN=svc-aldap,CN=Users,DC=corp,DC=example"   # EDIT: read-only service account
+bind_password_file = "/run/secrets/ad_pass"
+base_dn            = "DC=corp,DC=example"                 # EDIT
+
+[profile.app]
+listen       = [":636"]
+transport    = "ldaps"
+upstream     = "ad"
+virtual_base = "ou=app,dc=aldap"
+bases        = ["CN=Users,DC=corp,DC=example"]            # EDIT: where the users are
+filter       = "(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))"
+rdn_attr     = "sAMAccountName"
+
+[profile.app.client_bind]
+dn            = "cn=app,ou=services,dc=aldap"
+password_file = "/run/secrets/app_bind"
+
+[profile.app.attrs]
+allow = ["userPrincipalName", "sAMAccountName", "displayName", "mail", "memberOf", "objectClass", "objectGUID"]
+
+[profile.app.attrs.map]
+uid = "sAMAccountName"
+cn  = "displayName"
+
+[profile.app.groups.app-users]
+description = "Everyone the profile exports"
+objectclass = "groupOfNames"
+
+# A copy of the directory, kept in the store: the panel lists the accounts of
+# this copy, and the searches of the application are answered from it.
+[profile.app.cache]
+mode = "replica"
+
+# API of the core for the panel: network "web" of the Compose file only.
+[web]
+listen = ":8637"
+
+[web.tls]
+builtin = true
+
+[[web.client]]
+name        = "admin-panel"
+role        = "admin"
+token_file  = "/run/secrets/web_admin_token"
+allow_cidrs = ["10.89.20.20/32"]                          # the panel only, never the subnet
+
+[web.admin]
+# The emergency administrator signs in without the directory. Its password
+# hash and 2FA secret are created by "aldapctl admin init".
+emergency_user                    = "rescue"              # EDIT: the sign-in name
+emergency_password_hash_file      = "/run/secrets/web_admin_password_hash"
+emergency_totp_secret_file        = "/run/secrets/web_admin_totp_secret"
+# Administrators from the directory: members of these groups, nested included.
+# admin_group    = "CN=ALDAP Admins,CN=Users,DC=corp,DC=example"      # EDIT
+# operator_group = "CN=ALDAP Operators,CN=Users,DC=corp,DC=example"   # EDIT
+# viewer_group   = "CN=ALDAP Viewers,CN=Users,DC=corp,DC=example"     # EDIT
