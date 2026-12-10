@@ -1,0 +1,14 @@
+# Administrator panel (deploy/compose/vault.yml). Every key: docs/web.md.
+
+core_url     = "https://aldap:8637"
+core_ca_file = "/etc/aldap-web/aldap-ca.crt"              # copied out of the core after its first start
+token_file   = "/run/secrets/web_admin_token"
+listen       = ":8443"
+
+# The address people type in the browser, and the hosts the panel answers to.
+base_url      = "https://localhost:8443"                  # EDIT
+allowed_hosts = ["localhost:8443"]                        # EDIT
+
+[tls]
+cert = "/run/secrets/admin_cert"
+key  = "/run/secrets/admin_key"

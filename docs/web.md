@@ -366,8 +366,40 @@ The image of the web container has no shell, no volume and no state; it runs as 
 its health check is `aldap-web healthcheck`. Started without a role it prints the list of commands
 and ends with an error.
 
+Three examples in `deploy/compose` work with `docker compose` and `podman compose`:
+
+| File | Mode | Services | For |
+|---|---|---|---|
+| `proxy.yml` | `proxy`, no store | the core | applications that read the directory through ALDAP; nothing is kept but the CA of the core |
+| `proxy-admin.yml` | `proxy` with a store | the core, the administrator panel | the same, with ALDAP blocks and the panel |
+| `vault.yml` | `vault` | the core, the administrator panel, the user page | applications that check own passwords of the users, set on the user page |
+
+Each example is a separate Compose project with its own volume and networks; files marked `EDIT`
+hold the addresses of the directory and of the pages. Secrets are files in the directory of the
+example (`proxy/secrets`, `proxy-admin/secrets`, `vault/secrets`), owned by user 65532 and never
+committed.
+
+### Proxy
+
+`deploy/compose/proxy.yml` runs the core alone: LDAPS for the applications on port 1636
+(`ALDAP_LDAPS_PORT`), the built-in CA in the volume `aldap-state`, two secrets.
+
+```sh
+cd deploy/compose
+$EDITOR proxy/aldap/aldap.toml
+cp /path/to/your-ad-ca.pem proxy/aldap/ad-ca.pem
+mkdir -p proxy/secrets
+printf '%s' 'the AD service account password' > proxy/secrets/ad_pass
+openssl rand -hex 24 | tr -d '\n' > proxy/secrets/app_bind
+sudo chown -R 65532:65532 proxy/secrets && sudo chmod 0400 proxy/secrets/*
+docker compose -f proxy.yml up -d --wait
+docker compose -f proxy.yml cp aldap:/var/lib/aldap/ca/ca.crt ./aldap-ca.crt   # for the applications
+```
+
+### Proxy with the administrator panel
+
 `deploy/compose/proxy-admin.yml` runs the core in `proxy` mode with a store and the administrator
-panel. It works with `docker compose` and `podman compose`.
+panel.
 
 | Service | Image | Networks | Holds |
 |---|---|---|---|
@@ -388,7 +420,7 @@ panel. It works with `docker compose` and `podman compose`.
   only to the service that needs it; none is passed in a variable.
 - `TZ` sets the time zone of the times on the pages (UTC without it).
 
-### First start
+#### First start
 
 The commands run in `deploy/compose`. Files marked `EDIT` hold the addresses of the directory and
 of the panel.
@@ -448,11 +480,90 @@ changes nothing.
 | the browser shows «400» | the address typed is not in `allowed_hosts` |
 | the panel shows «The service is not available right now» | the core is stopped, or the token or the address of the panel differs from `[[web.client]]` |
 
-Rootless Podman: a published port of a Compose network does not keep the address of the browser
+### Vault with the user page
+
+`deploy/compose/vault.yml` runs the core in `vault` mode, the administrator panel and the user page.
+The applications check the own passwords of the users; the users set them on the user page with a
+link from the panel.
+
+| Service | Image | Networks | Holds |
+|---|---|---|---|
+| `aldap` | core | `apps`, `web` | the store with the own passwords (named volume), the key halves, the password of the directory account, the files of the emergency administrator, the tokens of both web containers |
+| `admin` | web container | `panel`, `web` | the token of the panel, its certificate and key, the CA certificate of the core |
+| `portal` | web container | `users`, `web` | the token of the user page, its certificate and key, the CA certificate of the core |
+| `aldapctl` | core | none | one-time commands, started by `compose run` only |
+
+- The panel and the user page share no secret and no network of browsers; the core accepts each
+  token from the address of its own container alone. The API of the core is not published.
+- The user page is published on `127.0.0.1:8444`. `ALDAP_PORTAL_ADDR` and `ALDAP_PORTAL_PORT`
+  change the address and the port. The address people type names three settings that must agree:
+  `base_url` and `allowed_hosts` in `vault/portal/web.toml`, and `web.portal.base_url` in
+  `vault/aldap/aldap.toml`, from which the links of the panel are made.
+- The profile `app` has `auth = "local"`: a user without an own password cannot bind until a link
+  sets one. A transition period (`transition_until`, `docs/vault.md`) lets the directory password
+  through meanwhile; it is commented out.
+- The list of breached passwords is off (`breached_check = "off"`): the example ships no list.
+  `docs/vault.md`, «List of breached passwords», gives the format; mount the file read-only in
+  `vault/aldap` and replace `breached_check` with `breached_file`.
+- The core has a memory limit of 1 GiB: every password check takes `vault.hash.memory`.
+
+#### First start
+
+```sh
+cd deploy/compose
+$EDITOR vault/aldap/aldap.toml vault/admin/web.toml vault/portal/web.toml
+cp /path/to/your-ad-ca.pem vault/aldap/ad-ca.pem
+
+mkdir -p vault/secrets
+printf '%s' 'the AD service account password' > vault/secrets/ad_pass
+openssl rand -hex 24 | tr -d '\n' > vault/secrets/app_bind
+openssl rand -hex 32 | tr -d '\n' > vault/secrets/web_admin_token
+openssl rand -hex 32 | tr -d '\n' > vault/secrets/web_portal_token
+cp /path/to/panel-chain.pem vault/secrets/admin_cert
+cp /path/to/panel-key.pem vault/secrets/admin_key
+cp /path/to/page-chain.pem vault/secrets/portal_cert
+cp /path/to/page-key.pem vault/secrets/portal_key
+sudo chown -R 65532:65532 vault/secrets                # rootless podman: podman unshare chown -R 65532:65532 vault/secrets
+
+docker compose -f vault.yml --profile tools run --rm aldapctl store init --dir /run/secrets
+docker compose -f vault.yml --profile tools run --rm aldapctl admin init --dir /run/secrets
+sudo chmod 0400 vault/secrets/*                        # rootless podman: podman unshare chmod 0400 vault/secrets/*
+
+docker compose -f vault.yml up -d --wait aldap
+docker compose -f vault.yml cp aldap:/var/lib/aldap/ca/ca.crt vault/admin/aldap-ca.crt
+cp vault/admin/aldap-ca.crt vault/portal/aldap-ca.crt
+docker compose -f vault.yml up -d --wait
+
+docker compose -f vault.yml exec aldap /usr/local/bin/aldapctl admin totp-show
+```
+
+The panel opens at the `base_url` of `vault/admin/web.toml`, the user page at that of
+`vault/portal/web.toml`. A certificate signed by itself, made as for the panel above with the files
+`portal_key` and `portal_cert`, serves a trial of the user page.
+
+#### Second key half from a Keyholder
+
+The example keeps the second half of the store key in the file `store_half2`. To keep it on a
+Keyholder of another host (`docs/vault.md`, «Moving the second half between a file and a
+Keyholder»):
+
+1. `docker compose -f vault.yml --profile tools run --rm aldapctl store keyholder-slot --dir /run/secrets --config /etc/aldap/aldap.toml`
+   writes `vault/secrets/keyholder_key` and prints the settings of the slot.
+2. In `vault/aldap/aldap.toml` replace `half2_file` with the commented `[store.key.keyholder]`
+   block and fill in `url`, `id` and `fingerprint`.
+3. In `vault.yml` give the service `aldap` the secret `keyholder_key` in place of `store_half2`
+   (both places are commented), then `docker compose -f vault.yml up -d --wait`.
+
+The Keyholder is reached over the network `apps`. Keep `store_half2` in a separate safe place, away
+from this host.
+
+### Rootless Podman
+
+A published port of a Compose network does not keep the address of the browser
 (`docs/podman.md`, «Network: keep the client IP»), so every sign-in arrives from one address and the limits by
-address count all browsers together. A reverse proxy in front of the panel that gives the address
-(`trusted_proxies`, PROXY protocol) restores it. Start after a reboot and the ownership of files:
-`docs/podman.md`.
+address count all browsers together. A reverse proxy in front of the panel or the user page that
+gives the address (`trusted_proxies`, PROXY protocol) restores it. Start after a reboot and the
+ownership of files: `docs/podman.md`.
 
 ## Browsers
 

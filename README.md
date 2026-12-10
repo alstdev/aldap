@@ -95,9 +95,15 @@ docker compose up -d
 
 In the application: LDAP server `aldap`, port 636, LDAPS, base `ou=users,ou=app,dc=aldap`, authentication attribute `userPrincipalName`, service account `cn=app,ou=services,dc=aldap` with the password from `secrets/app_bind`; then the checklist in `docs/app-stack.md`.
 
-### 4. With the administrator panel
+### 4. Examples in `deploy/compose`
 
-`deploy/compose/proxy-admin.yml`: the core in `proxy` mode with a store, and the administrator panel in a container of its own (`aldap/aldap-web`) that reaches the core over an internal network. The panel is published on this host only (`https://localhost:8443`). Steps of the first start: `docs/web.md`, «Running in containers».
+Three Compose examples, each a separate project; the web containers (`aldap/aldap-web`) reach the core over an internal network only. Steps of the first start: `docs/web.md`, «Running in containers».
+
+| File | What runs |
+|---|---|
+| `proxy.yml` | the core alone, `proxy` mode without a store |
+| `proxy-admin.yml` | the core in `proxy` mode with a store, and the administrator panel on `https://localhost:8443` |
+| `vault.yml` | the core in `vault` mode, the administrator panel on `https://localhost:8443` and the user page on `https://localhost:8444`, where users set their own passwords from a link; the second key half in a file or from a Keyholder (`docs/vault.md`) |
 
 ## Releases
 
@@ -106,7 +112,7 @@ Tags `v*` publish linux/amd64, linux/arm64 and windows/amd64 binaries of `aldap`
 ## Documents
 - `SPEC.md` — technical specification (normative); `TASKS.md` — implementation stages; `TESTING.md` — test strategy; `CLAUDE.md` — rules for the implementing agent
 - `docs/config.md` — every configuration key; `aldap.toml.example` — a full example
-- `docs/api.md` (+ `openapi.yaml`), `docs/web-api.md`, `docs/web.md`, `docs/events.md` (+ `events.schema.json`), `docs/aldapctl.md`
+- `docs/api.md` (+ `openapi.yaml`), `docs/web-api.md`, `docs/web.md`, `docs/vault.md`, `docs/events.md` (+ `events.schema.json`), `docs/aldapctl.md`
 - `docs/security.md`, `docs/app-stack.md`, `docs/podman.md`, `docs/service.md`, `docs/windows.md`, `docs/proxy-protocol.md`
 - `docs/samba.md` — Samba AD test bench; `docs/release.md` — releases; `docs/limitations.md` — known limitations; `docs/DECISIONS.md` — decisions log
 - `THIRD_PARTY_LICENSES.md`

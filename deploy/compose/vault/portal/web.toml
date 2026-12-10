@@ -1,0 +1,15 @@
+# User page (deploy/compose/vault.yml). Every key: docs/web.md.
+
+core_url     = "https://aldap:8637"
+core_ca_file = "/etc/aldap-web/aldap-ca.crt"              # copied out of the core after its first start
+token_file   = "/run/secrets/web_portal_token"
+listen       = ":8444"
+
+# The address people type in the browser, and the hosts the page answers to;
+# the same address as web.portal.base_url of the core.
+base_url      = "https://localhost:8444"                  # EDIT
+allowed_hosts = ["localhost:8444"]                        # EDIT
+
+[tls]
+cert = "/run/secrets/portal_cert"
+key  = "/run/secrets/portal_key"

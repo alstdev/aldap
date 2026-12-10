@@ -1,0 +1,63 @@
+# ALDAP in proxy mode: the core alone (docs/web.md, "Running in containers").
+#  - aldap: the core. LDAPS for the applications on host port ALDAP_LDAPS_PORT.
+#    Passwords are checked by the directory; nothing is stored but the built-in
+#    CA with its certificates.
+# Secrets: files in ./proxy/secrets owned by uid 65532 (the image user):
+# Compose mounts them as they are on the host (uid/mode apply in Swarm only).
+name: aldap-proxy
+services:
+  aldap:
+    # Built locally by build.sh; never pulled, so a same-named image from a
+    # public registry is not used by mistake.
+    image: ${ALDAP_IMAGE:-aldap/aldap:latest}
+    pull_policy: never
+    restart: always
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+      - /run/aldap:size=8m,uid=65532,gid=65532,mode=0700
+    # Resource limits (raise for large replica caches) and no core dumps:
+    # a core dump of ALDAP would hold passwords and keys.
+    mem_limit: 512m
+    cpus: 2
+    pids_limit: 256
+    ulimits:
+      core: 0
+    # ALDAP listens on the profile ports (636) inside the container without
+    # capabilities; this lowers the limit in the container's own network
+    # namespace only (rootless podman keeps 1024 otherwise, docs/podman.md).
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 0
+    networks:
+      apps: {}
+    # Host port 1024 or higher (rootless podman); set by ALDAP_LDAPS_PORT.
+    ports:
+      - "${ALDAP_LDAPS_PORT:-1636}:636"
+    volumes:
+      # The directory, read-only: editors that save by rename keep working.
+      - ./proxy/aldap:/etc/aldap:ro
+      - aldap-state:/var/lib/aldap          # built-in CA and certificates
+    environment:
+      ALDAP_CONFIG: /etc/aldap/aldap.toml
+    secrets:
+      - ad_pass
+      - app_bind
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/aldap", "check", "--quick"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+networks:
+  # Applications and the directory.
+  apps: {}
+
+volumes:
+  aldap-state:
+
+secrets:
+  ad_pass:  { file: ./proxy/secrets/ad_pass }
+  app_bind: { file: ./proxy/secrets/app_bind }

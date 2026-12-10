@@ -2,6 +2,15 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 25d — розгортання: приклади `proxy` і `vault`, документи, версія 0.18.0 (2026-12-10); Stage 25 завершено
+- 25c злито в `main` (PR 27). Зроблено 25d: `deploy/compose/proxy.yml` (ядро саме, `proxy` без сховища) і `deploy/compose/vault.yml` (ядро `vault`, панель, сторінка користувача; мережа `web` 10.89.30.0/24; кожен вебконтейнер має лише свій токен і допускається ядром лише зі своєї адреси); конфігурації в `deploy/compose/proxy/`, `deploy/compose/vault/{aldap,admin,portal}/`.
+- `vault`: `auth = "local"`, без перехідного періоду, `breached_check = "off"`; варіант Keyholder закоментовано в `aldap.toml` і `vault.yml` (секрет `keyholder_key`).
+- Документи: `docs/web.md` «Running in containers» (три приклади, перший запуск `vault.yml`, перехід на Keyholder), `docs/vault.md` «List of breached passwords», `README`.
+- Тести: `cmd/aldap/stage25d_test.go` (три приклади, `TestComposeExample_Proxy`, `TestComposeExample_Vault`), `cmd/aldap-web/example_test.go` (вебконфігурації всіх прикладів); загальні тести захисту compose діють на нові файли.
+- Перевірено в сесії з Docker проти Samba-стенду: `docker compose config` трьох файлів; `proxy.yml` — bind застосунку й користувача; `vault.yml` — усі сервіси здорові, Chromium: вхід аварійного адміністратора з 2FA → посилання з повною адресою → сторінка користувача → новий пароль → bind застосунку новим паролем проходить, паролем каталогу — ні.
+- BLOCKED: `podman compose` і справжній Keyholder (немає в сесії); OPEN: чекліст у Chrome 109, Firefox 115 і Safari 16; `kind = "generic"`.
+- Далі: Stage 26 — `standalone`: власний каталог.
+
 ## Stage 25c — сторінка користувача: код 2FA, зміна пароля, підключення застосунку, адреса в посиланні, версія 0.17.0 (2026-12-10)
 - 25b злито в `main` (PR 26). Зроблено 25c: сторінки `/sign-in/code` (другий крок входу), `/password` (зміна пароля: чинний пароль, код 2FA за наявності застосунку, правила, генератор), `/app` і `/app/confirm` (секрет показується один раз: QR-код, адреса `otpauth://`, ключ; підключення паролем і першим кодом) у `internal/web/portal` (`signin.go`, `password.go`, `app.go`); кнопки на сторінці облікового запису.
 - QR: `rsc.io/qr` (BSD-3-Clause), `internal/web/ui/qr.go` — PNG як `data:`-зображення; також на сторінці підключення 2FA адміністратора в панелі. Ліцензію додано на сторінку ліцензій і в `THIRD_PARTY_LICENSES.md`; SPEC §2.2 називає обрану бібліотеку.

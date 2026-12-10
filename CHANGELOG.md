@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.18.0]
+- Stage 25d (deployment; docs/web.md, «Running in containers»): `deploy/compose/proxy.yml` runs the core alone in `proxy` mode without a store.
+- `deploy/compose/vault.yml` runs the core in `vault` mode with the administrator panel and the user page. Each web container reaches the core over an internal network and holds only its own token; both pages are published on this host only unless an address is set. The second key half is kept in a file; the lines for a Keyholder are in the example, commented out.
+- docs/vault.md, «List of breached passwords»: the format of `breached_file`, its limits and how it is read again. The `vault` example starts with the check switched off and ships no list.
+- README: the three Compose examples.
+
 ## [0.17.0]
 - Stage 25c (user page, signed-in person; docs/web.md, «User page»): an account with an authenticator app signs in on the user page in two steps, the password and then the 2FA code.
 - A signed-in person changes the own password: the current password, the 2FA code where an app is connected, the new password with the rules, the generator and the live check. After the change the person signs in again.

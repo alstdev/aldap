@@ -391,6 +391,29 @@ mode exactly one of `breached_file` and `breached_check = "off"` is set; the fil
 start (the offline check warns), and it is read again by a reload only when its size or time
 changed.
 
+#### List of breached passwords
+
+`breached_file` names a list of passwords known from leaks; a new own password found in it is
+refused with the rule `breached`. ALDAP ships no such list and the repository holds none: the
+organisation supplies it, from its own records or from a published list whose terms of use it
+accepts, and keeps it up to date.
+
+- Text, one entry per line: a password as it is, or its SHA-1 as 40 hexadecimal digits in either
+  case, optionally followed by `:` and a count. A line of exactly 40 hexadecimal digits is always
+  read as a digest. Empty lines are skipped; there are no comments: every other line is a password.
+- A line is at most 4096 bytes, the file at most 256 MiB. A longer line, a larger file or a missing
+  file stops the start; a reload with it is refused and the settings in force stay.
+- The list is kept in memory as sorted digests, 20 bytes per line; the memory limit of the
+  container has to allow for it.
+- Reading the list is part of the start and of every reload; a reload reads it again only when its
+  size or modification time changed.
+- The file is mounted read-only next to the configuration, for example `/etc/aldap/breached.txt`
+  in `deploy/compose/vault.yml`.
+
+Without a list the check is refused explicitly with `breached_check = "off"`; the start and every
+offline check then warn. `deploy/compose/vault.yml` starts that way, so that the example runs
+without third-party data.
+
 Each value can be overridden in the store (`internal/vault`: `SetPolicyOverride`, `ResetPolicy`; the
 panel sets it): a stored value wins over the configuration, the others follow the file, and a reset
 returns to the configuration. An override that would make the policy invalid is refused.

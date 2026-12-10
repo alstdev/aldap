@@ -1,0 +1,43 @@
+# ALDAP in proxy mode, the core alone (deploy/compose/proxy.yml, docs/web.md
+# "Running in containers"). Edit the lines marked EDIT for your directory.
+# Every key: docs/config.md; a full example: aldap.toml.example.
+
+[server]
+log_format = "json"
+
+[tls]
+mode      = "builtin-ca"
+ca_dir    = "/var/lib/aldap/ca"
+auto_init = true
+san       = ["localhost", "127.0.0.1"]                    # EDIT: names/addresses applications connect to
+
+[upstream.ad]
+servers            = ["ldaps://dc1.corp.example:636"]     # EDIT
+tls_ca_file        = "/etc/aldap/ad-ca.pem"               # the CA of your DCs (proxy/aldap/ad-ca.pem)
+bind_dn            = "CN=svc-aldap,CN=Users,DC=corp,DC=example"   # EDIT: read-only service account
+bind_password_file = "/run/secrets/ad_pass"
+base_dn            = "DC=corp,DC=example"                 # EDIT
+
+[profile.app]
+listen       = [":636"]
+transport    = "ldaps"
+upstream     = "ad"
+virtual_base = "ou=app,dc=aldap"
+bases        = ["CN=Users,DC=corp,DC=example"]            # EDIT: where the users are
+filter       = "(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))"
+rdn_attr     = "sAMAccountName"
+
+[profile.app.client_bind]
+dn            = "cn=app,ou=services,dc=aldap"
+password_file = "/run/secrets/app_bind"
+
+[profile.app.attrs]
+allow = ["userPrincipalName", "sAMAccountName", "displayName", "mail", "memberOf", "objectClass", "objectGUID"]
+
+[profile.app.attrs.map]
+uid = "sAMAccountName"
+cn  = "displayName"
+
+[profile.app.groups.app-users]
+description = "Everyone the profile exports"
+objectclass = "groupOfNames"

@@ -28,3 +28,4 @@
 /deploy/app-stack/trust/
 /deploy/compose/*/secrets/
 /deploy/compose/*/admin/aldap-ca.crt
+/deploy/compose/*/portal/aldap-ca.crt

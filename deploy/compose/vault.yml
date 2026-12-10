@@ -1,0 +1,226 @@
+# ALDAP in vault mode with the administrator panel and the user page
+# (docs/web.md, "Running in containers"; docs/vault.md).
+#  - aldap: the core. LDAPS for the applications on host port ALDAP_LDAPS_PORT.
+#    It checks the own passwords of the users; the store with them is a named
+#    volume of this container only.
+#  - admin: the administrator panel. Published on ALDAP_ADMIN_ADDR (this host
+#    only by default).
+#  - portal: the user page, where people set and change their passwords.
+#    Published on ALDAP_PORTAL_ADDR (this host only by default).
+#    Both web containers reach the core over the internal network "web" only
+#    and hold no store, no key and no directory password.
+#  - aldapctl: one-time offline tools (profile "tools"), not a running service.
+# Secrets: files in ./vault/secrets owned by uid 65532 (the image user):
+# Compose mounts them as they are on the host (uid/mode apply in Swarm only).
+name: aldap-vault
+services:
+  aldap:
+    # Built locally by build.sh; never pulled, so a same-named image from a
+    # public registry is not used by mistake.
+    image: ${ALDAP_IMAGE:-aldap/aldap:latest}
+    pull_policy: never
+    restart: always
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+      - /run/aldap:size=8m,uid=65532,gid=65532,mode=0700
+    # Resource limits and no core dumps: a core dump of ALDAP would hold
+    # passwords and keys. A password check takes vault.hash.memory (64 MiB),
+    # and vault.hash.max_parallel (4) of them run at once: keep the limit
+    # above their product plus the directory copy.
+    mem_limit: 1g
+    cpus: 2
+    pids_limit: 256
+    ulimits:
+      core: 0
+    # ALDAP listens on the profile ports (636) inside the container without
+    # capabilities; this lowers the limit in the container's own network
+    # namespace only (rootless podman keeps 1024 otherwise, docs/podman.md).
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 0
+    networks:
+      apps: {}
+      web:
+        ipv4_address: 10.89.30.10
+    # Host port 1024 or higher (rootless podman); set by ALDAP_LDAPS_PORT.
+    # The API for the web containers (8637) is not published: network "web"
+    # only.
+    ports:
+      - "${ALDAP_LDAPS_PORT:-1636}:636"
+    volumes:
+      # The directory, read-only: editors that save by rename keep working.
+      - ./vault/aldap:/etc/aldap:ro
+      - aldap-state:/var/lib/aldap          # built-in CA, certificates, store
+    environment:
+      ALDAP_CONFIG: /etc/aldap/aldap.toml
+    secrets:
+      - ad_pass
+      - app_bind
+      - store_half1
+      - store_half2
+      # Second key half from a Keyholder (docs/vault.md): the line above goes
+      # away, this one comes in.
+      # - keyholder_key
+      - web_admin_token
+      - web_portal_token
+      - web_admin_password_hash
+      - web_admin_totp_secret
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/aldap", "check", "--quick"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  admin:
+    # Built locally by build.sh together with the core image; never pulled.
+    image: ${ALDAP_WEB_IMAGE:-aldap/aldap-web:latest}
+    pull_policy: never
+    command: ["admin"]
+    restart: always
+    depends_on:
+      aldap: { condition: service_healthy }
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:size=8m,mode=1777
+    mem_limit: 128m
+    cpus: 1
+    pids_limit: 128
+    ulimits:
+      core: 0
+    networks:
+      panel: {}
+      web:
+        ipv4_address: 10.89.30.20          # = allow_cidrs of the client "admin-panel" in vault/aldap/aldap.toml
+    # This host only by default. For an address of the internal network set
+    # ALDAP_ADMIN_ADDR; the panel is not meant for the internet.
+    ports:
+      - "${ALDAP_ADMIN_ADDR:-127.0.0.1}:${ALDAP_ADMIN_PORT:-8443}:8443"
+    volumes:
+      # web.toml and aldap-ca.crt, the CA of the core copied out after its
+      # first start.
+      - ./vault/admin:/etc/aldap-web:ro
+    environment:
+      ALDAP_WEB_CONFIG: /etc/aldap-web/web.toml
+      TZ: ${TZ:-UTC}                        # time zone of the times on the pages
+    secrets:
+      - web_admin_token
+      - admin_cert
+      - admin_key
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/aldap-web", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  portal:
+    # The same image as the panel, started in its other role.
+    image: ${ALDAP_WEB_IMAGE:-aldap/aldap-web:latest}
+    pull_policy: never
+    command: ["portal"]
+    restart: always
+    depends_on:
+      aldap: { condition: service_healthy }
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:size=8m,mode=1777
+    mem_limit: 128m
+    cpus: 1
+    pids_limit: 128
+    ulimits:
+      core: 0
+    networks:
+      users: {}
+      web:
+        ipv4_address: 10.89.30.30          # = allow_cidrs of the client "user-page" in vault/aldap/aldap.toml
+    # This host only by default. Set ALDAP_PORTAL_ADDR to the address the
+    # users reach; web.portal.base_url of the core and base_url of
+    # vault/portal/web.toml name it.
+    ports:
+      - "${ALDAP_PORTAL_ADDR:-127.0.0.1}:${ALDAP_PORTAL_PORT:-8444}:8444"
+    volumes:
+      # web.toml and aldap-ca.crt, the CA of the core copied out after its
+      # first start.
+      - ./vault/portal:/etc/aldap-web:ro
+    environment:
+      ALDAP_WEB_CONFIG: /etc/aldap-web/web.toml
+      TZ: ${TZ:-UTC}                        # time zone of the times on the pages
+    secrets:
+      - web_portal_token
+      - portal_cert
+      - portal_key
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/aldap-web", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  # One-time offline tools of the core: creating the store and the files of
+  # the emergency administrator (docs/web.md). Started by "compose run" only,
+  # never by "compose up"; no network.
+  aldapctl:
+    profiles: ["tools"]
+    image: ${ALDAP_IMAGE:-aldap/aldap:latest}
+    pull_policy: never
+    entrypoint: ["/usr/local/bin/aldapctl"]
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:size=8m,mode=1777
+    mem_limit: 256m
+    cpus: 1
+    pids_limit: 64
+    ulimits:
+      core: 0
+    volumes:
+      - ./vault/aldap:/etc/aldap:ro
+      - aldap-state:/var/lib/aldap
+      # The directory itself, writable: the tools create secret files in it.
+      - ./vault/secrets:/run/secrets
+    environment:
+      ALDAP_CONFIG: /etc/aldap/aldap.toml
+    healthcheck:
+      disable: true                         # a command that ends, not a server
+
+networks:
+  # Applications, the directory and, with a Keyholder, its host.
+  apps: {}
+  # Browsers of the administrators.
+  panel: {}
+  # Browsers of the users.
+  users: {}
+  # The web containers and the core, nothing else; no route outside.
+  web:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.89.30.0/24
+
+volumes:
+  aldap-state:
+
+secrets:
+  ad_pass:                 { file: ./vault/secrets/ad_pass }
+  app_bind:                { file: ./vault/secrets/app_bind }
+  store_half1:             { file: ./vault/secrets/store_half1 }
+  store_half2:             { file: ./vault/secrets/store_half2 }
+  # Second key half from a Keyholder: instead of store_half2.
+  # keyholder_key:         { file: ./vault/secrets/keyholder_key }
+  web_admin_token:         { file: ./vault/secrets/web_admin_token }
+  web_portal_token:        { file: ./vault/secrets/web_portal_token }
+  web_admin_password_hash: { file: ./vault/secrets/web_admin_password_hash }
+  web_admin_totp_secret:   { file: ./vault/secrets/web_admin_totp_secret }
+  admin_cert:              { file: ./vault/secrets/admin_cert }
+  admin_key:               { file: ./vault/secrets/admin_key }
+  portal_cert:             { file: ./vault/secrets/portal_cert }
+  portal_key:              { file: ./vault/secrets/portal_key }
