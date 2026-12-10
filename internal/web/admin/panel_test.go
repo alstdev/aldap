@@ -104,6 +104,24 @@ func TestOverview_CoreFailures(t *testing.T) {
 	}
 }
 
+// TestOverview_SkipLink: the first link of a panel page leads past the
+// header and the menu to the content.
+func TestOverview_SkipLink(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.signIn()
+	r := e.get(pathHome)
+	e.has(r, "top.skip")
+	skip, top := strings.Index(r.body, `<a class="skip" href="#main">`), strings.Index(r.body, "<header")
+	if skip < 0 || top < skip || !strings.Contains(r.body, `<main class="main" id="main">`) {
+		t.Errorf("no link to the content before the header: %d %d", skip, top)
+	}
+	// The pages without a menu have nothing to skip.
+	if r = newEnv(t).get(pathSignIn); strings.Contains(r.body, `class="skip"`) {
+		t.Error("the sign-in page has a link past a menu it does not have")
+	}
+}
+
 // TestOverview_Proxy: in proxy mode nothing about own passwords is shown
 // (SPEC §21.3, scenario 97).
 func TestOverview_Proxy(t *testing.T) {
@@ -329,6 +347,9 @@ func TestPreferences(t *testing.T) {
 	r = e.get(pathSignIn)
 	if !strings.Contains(r.body, `<html lang="uk" data-theme="dark">`) || !strings.Contains(r.body, "Вхід") {
 		t.Fatalf("the chosen language and theme are not used: %.120q", r.body)
+	}
+	if !strings.Contains(r.body, `<meta name="color-scheme" content="dark">`) {
+		t.Error("the color scheme of the page does not follow the chosen theme")
 	}
 	// The cookie wins over the language of the browser.
 	e.lang = "en-US"

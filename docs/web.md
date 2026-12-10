@@ -175,6 +175,7 @@ the panel starts, writes a warning to the log and shows «The service is not ava
   them, is not used by any page or when a template holds a text of its own.
 - Themes: as in the system, light, dark. Without a choice the page follows the system setting.
 - The pages work without the script; it only closes the menu with `Esc` and a click outside.
+- Text sizes are set in `rem`: the pages follow the text size chosen in the browser.
 - Times are shown in the time zone of the process: the variable `TZ` (for example
   `TZ=Europe/Kyiv`), UTC without it. The time zone database is built into the program.
 

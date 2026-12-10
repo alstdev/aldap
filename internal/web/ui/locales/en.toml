@@ -20,6 +20,7 @@ dark = "Dark"
 [top]
 mode = "Mode:"
 signout = "Sign out"
+skip = "Skip to content"
 
 [role]
 admin = "Administrator"

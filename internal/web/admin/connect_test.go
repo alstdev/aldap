@@ -46,6 +46,9 @@ func TestConnect_Flow(t *testing.T) {
 		t.Error("the page with the key may be stored")
 	}
 	webtest.CheckNoInline(t, "key", r.body)
+	if strings.Contains(r.body, "aria-invalid") {
+		t.Error("a field is marked as wrong before anything was refused")
+	}
 	if call, who := e.core.lastCall(); call != "enroll-start "+testUser || who.Session != "" || who.Addr.String() != "203.0.113.7" {
 		t.Fatalf("call %q %+v", call, who)
 	}
@@ -61,6 +64,10 @@ func TestConnect_Flow(t *testing.T) {
 	e.hasNot(r, "connect.key.once")
 	if strings.Contains(r.body, "JBSW") || !strings.Contains(r.body, `name="link" value="`+testLink+`"`) {
 		t.Error("the key is shown again, or the link is lost")
+	}
+	// The refused code is tied to its field for a screen reader.
+	if !strings.Contains(r.body, `aria-invalid="true" aria-describedby="c-hint alert" autofocus`) || !strings.Contains(r.body, `id="alert" role="alert"`) {
+		t.Error("the refused code is not tied to its field")
 	}
 
 	form.Set("otp", " "+testCode+" ")

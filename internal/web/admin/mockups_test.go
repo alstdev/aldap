@@ -110,7 +110,7 @@ var overviewDiff = map[string]struct{ notBuilt, added []string }{
 			"Review the changes", "All blocks", "All events",
 			"Password spraying suspected: 14 accounts from one address",
 		},
-		added: []string{"Transition period", "No password", "Until 9 Jan 2027", "146", "Ended", "0", "—", "—", "Attack suspected"},
+		added: []string{"Skip to content", "Transition period", "No password", "Until 9 Jan 2027", "146", "Ended", "0", "—", "—", "Attack suspected"},
 	},
 	"uk": {
 		notBuilt: []string{
@@ -118,7 +118,7 @@ var overviewDiff = map[string]struct{ notBuilt, added []string }{
 			"Переглянути зміни", "Усі блокування", "Усі події",
 			"Підозра на перебір паролів: 14 облікових записів з однієї адреси",
 		},
-		added: []string{"Перехідний період", "Без пароля", "До 9 січ. 2027", "146", "Завершено", "0", "—", "—", "Підозра на атаку"},
+		added: []string{"Перейти до вмісту", "Перехідний період", "Без пароля", "До 9 січ. 2027", "146", "Завершено", "0", "—", "—", "Підозра на атаку"},
 	},
 }
 

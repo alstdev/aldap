@@ -9,7 +9,8 @@
 </div>
 </header>{{end}}
 
-{{define "top-panel"}}<header class="top">
+{{define "top-panel"}}<a class="skip" href="#main">{{.T "top.skip"}}</a>
+<header class="top">
 <div class="top-id">
 <span class="brand">{{.T "brand.name"}}</span>
 {{if .Mode}}<span class="pill">{{.T "top.mode"}} <code>{{.Mode}}</code></span>{{end}}
@@ -28,5 +29,5 @@
 {{range .Nav}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a>
 {{end}}</nav>{{end}}
 
-{{define "alert"}}<div class="alert" role="alert">{{template "icon-alert"}}<span>{{.}}</span></div>{{end}}
+{{define "alert"}}<div class="alert" id="alert" role="alert">{{template "icon-alert"}}<span>{{.}}</span></div>{{end}}
 {{define "notice"}}<div class="alert alert-ok" role="status">{{template "icon-ok"}}<span>{{.}}</span></div>{{end}}

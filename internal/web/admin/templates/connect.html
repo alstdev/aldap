@@ -8,12 +8,12 @@
 <div class="field">
 <label for="u">{{.T "signin.username.label"}}</label>
 <span class="hint" id="u-hint">{{.T "signin.username.hint.directory"}}</span>
-<input class="input" id="u" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="u-hint" maxlength="256" required value="{{.Username}}">
+<input class="input" id="u" name="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" aria-describedby="u-hint" maxlength="256" required value="{{.Username}}">
 </div>
 <div class="field">
 <label for="l">{{.T "connect.link.label"}}</label>
 <span class="hint" id="l-hint">{{.T "connect.link.hint"}}</span>
-<input class="input mono" id="l" name="link" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="l-hint" maxlength="128" required>
+<input class="input mono" id="l" name="link" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-describedby="l-hint" maxlength="128" required>
 </div>
 <button class="btn btn-wide" type="submit">{{.T "connect.submit"}}</button>
 </form>
