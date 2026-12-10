@@ -248,6 +248,7 @@ func Open(key []byte, id string, ts int64, nonce string, body []byte) ([]byte, e
 
 // Fetch asks Keyholder once for the slot secret. The secret is returned
 // as Keyholder holds it (for the store: the base64 text of the half).
+// When ctx ends during the exchange, Fetch returns the context error.
 func (c *Client) Fetch(ctx context.Context) ([]byte, error) {
 	conn, err := c.connect(ctx)
 	if err != nil {
@@ -266,7 +267,7 @@ func (c *Client) Fetch(ctx context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	status, header, data, err := c.exchange(conn, http.MethodPost, body)
+	status, header, data, err := c.exchange(ctx, conn, http.MethodPost, body)
 	if err != nil {
 		return nil, err
 	}
@@ -291,8 +292,13 @@ func (c *Client) Fetch(ctx context.Context) ([]byte, error) {
 // exchange writes one request and returns the status, the header and at
 // most MaxResponseSize+1 bytes of the body of the answer. The body of an
 // answer other than a release may be incomplete: once its status and
-// header have arrived, such an answer is final (SPEC §16.3).
-func (c *Client) exchange(conn net.Conn, method string, body []byte) (int, http.Header, []byte, error) {
+// header have arrived, such an answer is final (SPEC §16.3). When ctx
+// ends first, the exchange ends at once with the context error.
+func (c *Client) exchange(ctx context.Context, conn net.Conn, method string, body []byte) (int, http.Header, []byte, error) {
+	stop := context.AfterFunc(ctx, func() {
+		_ = conn.SetDeadline(time.Now()) //nolint:errcheck // a closed connection has ended the exchange already
+	})
+	defer stop()
 	req, err := http.NewRequest(method, "https://"+c.host+c.path, bytes.NewReader(body)) //nolint:noctx // the deadline is set on the connection
 	if err != nil {
 		return 0, nil, nil, &Error{Code: CodeURL}
@@ -305,23 +311,33 @@ func (c *Client) exchange(conn net.Conn, method string, body []byte) (int, http.
 	req.Close = true
 	req.Header.Set("User-Agent", "aldap")
 	if err := req.Write(conn); err != nil {
-		return 0, nil, nil, &Error{Code: CodeConnect, Sent: true}
+		return 0, nil, nil, lost(ctx)
 	}
 	resp, err := http.ReadResponse(bufio.NewReader(io.LimitReader(conn, 64<<10)), req)
 	if err != nil {
-		return 0, nil, nil, &Error{Code: CodeConnect, Sent: true}
+		return 0, nil, nil, lost(ctx)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, MaxResponseSize+1))
 	_ = resp.Body.Close() //nolint:errcheck // read-only
 	if err != nil && resp.StatusCode == http.StatusOK {
-		return 0, nil, nil, &Error{Code: CodeConnect, Sent: true}
+		return 0, nil, nil, lost(ctx)
 	}
 	return resp.StatusCode, resp.Header, data, nil
+}
+
+// lost is the error of an exchange that broke off after the request may
+// have been sent: the context error when ctx ended it.
+func lost(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("keyholder: %w", err)
+	}
+	return &Error{Code: CodeConnect, Sent: true}
 }
 
 // Probe makes the TLS handshake with the pin and sends a GET, which
 // Keyholder refuses without counting a release; it returns how far the
 // Keyholder clock is ahead of this one (SPEC §16.3: aldap check --online).
+// When ctx ends during the exchange, Probe returns the context error.
 func (c *Client) Probe(ctx context.Context) (time.Duration, error) {
 	conn, err := c.connect(ctx)
 	if err != nil {
@@ -330,7 +346,7 @@ func (c *Client) Probe(ctx context.Context) (time.Duration, error) {
 	defer conn.Close()                                  //nolint:errcheck // one request per connection
 	_ = conn.SetDeadline(time.Now().Add(c.cfg.Timeout)) //nolint:errcheck // a failed deadline shows up as an I/O error
 	now := c.Now()
-	_, header, _, err := c.exchange(conn, http.MethodGet, nil)
+	_, header, _, err := c.exchange(ctx, conn, http.MethodGet, nil)
 	if err != nil {
 		return 0, err
 	}

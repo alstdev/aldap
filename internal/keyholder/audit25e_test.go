@@ -146,3 +146,56 @@ func TestAudit25e_Refusal_CutBodyIsFinal(t *testing.T) {
 		})
 	}
 }
+
+// TestAudit25e_Context_EndsExchange: a context that ends after the request
+// was sent ends the exchange of Fetch and Probe at once with the context
+// error, while the Keyholder (or a host on the path) keeps the connection
+// open; the slot timeout is not waited for, so shutdown and reload are not
+// held up by it (finding E-15).
+func TestAudit25e_Context_EndsExchange(t *testing.T) {
+	t.Parallel()
+	const slotTimeout = 10 * time.Second
+	for _, tc := range []struct {
+		name     string
+		probe    bool
+		deadline time.Duration // 0: canceled once the request has arrived
+		want     error
+	}{
+		{name: "fetch_cancel", want: context.Canceled},
+		{name: "probe_cancel", probe: true, want: context.Canceled},
+		{name: "fetch_deadline", deadline: 2 * time.Second, want: context.DeadlineExceeded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			hold := make(chan struct{})
+			t.Cleanup(func() { close(hold) })
+			srv := audit25eStart(t, func(net.Conn) { <-hold })
+			c := srv.client(t, slotTimeout)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if tc.deadline > 0 {
+				var stop context.CancelFunc
+				ctx, stop = context.WithTimeout(ctx, tc.deadline)
+				defer stop()
+			} else {
+				go func() {
+					for srv.reqs.Load() == 0 && ctx.Err() == nil {
+						time.Sleep(5 * time.Millisecond)
+					}
+					cancel()
+				}()
+			}
+			start := time.Now()
+			var err error
+			if tc.probe {
+				_, err = c.Probe(ctx)
+			} else {
+				_, err = c.Fetch(ctx)
+			}
+			if el := time.Since(start); el > slotTimeout/2 || !errors.Is(err, tc.want) || srv.reqs.Load() != 1 {
+				t.Fatalf("returned after %v with %v (%d requests at the server); want %v before the slot timeout of %v",
+					el.Round(100*time.Millisecond), err, srv.reqs.Load(), tc.want, slotTimeout)
+			}
+		})
+	}
+}
