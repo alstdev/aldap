@@ -2,6 +2,7 @@ package webapi
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"sync"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"aldap/internal/config"
+	"aldap/internal/secret"
 	"aldap/internal/totp"
 )
 
@@ -333,5 +335,46 @@ func TestCounters_BeginHoldsAttempts(t *testing.T) {
 	}
 	if _, ok := c.begin(AppPortal, "192.0.2.4", "bob", lim, now); ok {
 		t.Fatal("a locked account allowed an attempt")
+	}
+}
+
+// TestAudit25e_EmergencyRotation_DuringSignIn: the secrets of the
+// emergency administrator are replaced by a reload (a leaked password or
+// 2FA secret). A sign-in with the old secrets still waiting for its
+// password check when the reload happens opens no session that outlives
+// the rotation (finding E-33).
+func TestAudit25e_EmergencyRotation_DuringSignIn(t *testing.T) {
+	e := newEnv(t)
+	e.login() // the start-up probe and one check are done
+	// The password checks are busy (other sign-ins in progress).
+	for i := 0; i < cap(e.s.slots); i++ {
+		e.s.slots <- struct{}{}
+	}
+	e.clk.add(totp.Period)
+	old := LoginRequest{Kind: KindEmergency, Username: rescueUser, Password: rescuePass, Code: e.code()}
+	done := make(chan resp, 1)
+	go func() {
+		done <- e.do(req{method: "POST", path: adminPrefix + "login", token: adminToken, body: old})
+	}()
+	time.Sleep(300 * time.Millisecond) // the sign-in waits for a password check
+	w := testWeb()
+	w.Admin.EmergencyTOTPSecret = secret.Inline(totp.EncodeSecret([]byte("another-secret-of-20")))
+	if err := e.s.Configure(w, e.rl, secret.Resolver{}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < cap(e.s.slots); i++ {
+		<-e.s.slots
+	}
+	r := <-done
+	if r.status != http.StatusOK {
+		return // refused: the rotation holds
+	}
+	var l Login
+	if err := json.Unmarshal(r.body, &l); err != nil {
+		t.Fatal(err)
+	}
+	alive := e.do(req{method: "GET", path: adminPrefix + "session", token: adminToken, session: l.Session})
+	if alive.status == http.StatusOK {
+		t.Fatalf("a sign-in with the replaced 2FA secret opened a session after the reload (role %s): %s", config.RoleAdmin, alive.body)
 	}
 }

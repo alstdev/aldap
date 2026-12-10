@@ -171,19 +171,19 @@ func (d *fakeDir) EnrollStart(_ context.Context, name, link string) (Enrolment, 
 	return Enrolment{Account: a.name, Secret: text, URI: totp.KeyURI("ALDAP", a.name, text)}, nil
 }
 
-func (d *fakeDir) EnrollConfirm(_ context.Context, name, link, code string) error {
+func (d *fakeDir) EnrollConfirm(_ context.Context, name, link, code string) (string, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	a := d.byName(name)
 	if a == nil || a.link == "" || a.link != link || a.pending == nil {
-		return ErrRefused
+		return "", ErrRefused
 	}
 	step, ok := totp.Verify(a.pending, code, d.now(), 0)
 	if !ok {
-		return ErrCode
+		return "", ErrCode
 	}
 	a.secret, a.pending, a.link, a.enrolled, a.last = a.pending, nil, "", true, step
-	return nil
+	return a.key, nil
 }
 
 // fakePanel is a Panel that records the actions and answers with fixed

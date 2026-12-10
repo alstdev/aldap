@@ -110,7 +110,8 @@ emergency_totp_secret_file = "/run/secrets/web_admin_totp_secret"
   application. It works on the host of aldap over the IPC socket only (`GET /v1/admin/totp`
   answers `403 ipc_only` to every token), prints a warning first, and every call emits `api_call`.
 - A code is accepted once. Changing the name, the hash or the secret ends the sessions of the
-  emergency administrator at the next reload.
+  emergency administrator at the next reload; a sign-in checked against the old values while
+  the reload happens is refused.
 
 ### Administrators from the directory
 
@@ -151,6 +152,8 @@ Connecting the 2FA of the panel:
    `otpauth` URI. The secret waits in memory for 15 minutes; the link stays valid.
 3. `POST /v1/web/admin/enroll/confirm` with `username`, `link` and a `code` of that secret
    connects the 2FA and uses the link up. A wrong code is `403 invalid_code` and keeps the link.
+   Every web session of the account ends, in the panel and in the user page: a session opened
+   with the replaced 2FA opens nothing more.
 
 Both calls need no session. Every wrong pair of name and link is the same `403 invalid_link`, and
 every refusal counts as a failed sign-in of that name and address.

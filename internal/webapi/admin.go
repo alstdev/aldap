@@ -123,17 +123,18 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request, c *cal
 	var sess *session
 	switch {
 	case req.Kind == KindEmergency && c.st.emergency != nil:
-		reason, err := s.checkEmergency(r.Context(), c.st.emergency, name, req.Password, req.Code, now)
-		if err != nil {
+		var reason string
+		var counted bool
+		var err error
+		if sess, reason, counted, err = s.emergencySession(r.Context(), c, name, &req, now); err != nil {
 			w.Header().Set("Retry-After", "1")
 			writeError(w, http.StatusServiceUnavailable, "busy", "too many sign-ins in progress, try again")
 			return
 		}
 		if reason != "" {
-			fail(reason, true)
+			fail(reason, counted)
 			return
 		}
-		sess = &session{app: c.app, kind: KindEmergency, account: c.st.emergency.display, key: KindEmergency, role: config.RoleAdmin, ip: c.ip}
 	case req.Kind == KindDirectory && s.directoryEnabled():
 		res, err := s.signInDirectory(r.Context(), &req)
 		if err != nil {
@@ -171,6 +172,26 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request, c *cal
 	s.o.Events.Emit(events.Event{Event: events.WebLoginOK, Level: events.LevelLow, ClientIP: c.ip, Account: sess.account,
 		Data: map[string]any{"app": c.app, "kind": sess.kind}})
 	writeJSON(w, Login{Session: id, CSRF: csrf, SessionInfo: s.info(c, sess, now)})
+}
+
+// emergencySession checks a sign-in of the emergency administrator and
+// returns its session, or the reason of the refusal and whether it counts
+// as a failure; err means the password checks are busy. Secrets replaced
+// by a reload while these were being checked open nothing (not counted:
+// the person may have typed the old secrets right).
+func (s *Server) emergencySession(ctx context.Context, c *call, name string, req *LoginRequest, now time.Time) (sess *session, reason string, counted bool, err error) {
+	em := c.st.emergency
+	reason, err = s.checkEmergency(ctx, em, name, req.Password, req.Code, now)
+	switch {
+	case err != nil:
+		return nil, "", false, err
+	case reason != "":
+		return nil, reason, true, nil
+	}
+	if cur := s.state.Load().emergency; cur == nil || cur.print != em.print {
+		return nil, ReasonInvalid, false, nil
+	}
+	return &session{app: c.app, kind: KindEmergency, account: em.display, key: KindEmergency, role: config.RoleAdmin, ip: c.ip}, "", false, nil
 }
 
 // countFailure counts a failed sign-in and reports the locks it caused.

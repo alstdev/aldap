@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -332,10 +333,10 @@ func (c *controller) EnrollStart(_ context.Context, name, link string) (webapi.E
 
 // EnrollConfirm implements webapi.Directory: the code confirms the
 // secret of EnrollStart, the secret is kept and the link is used up.
-func (c *controller) EnrollConfirm(_ context.Context, name, link, code string) error {
+func (c *controller) EnrollConfirm(_ context.Context, name, link, code string) (string, error) {
 	v, acct, err := c.enrolAccount(name)
 	if err != nil {
-		return err
+		return "", err
 	}
 	var secret []byte
 	if acct != nil {
@@ -349,8 +350,10 @@ func (c *controller) EnrollConfirm(_ context.Context, name, link, code string) e
 		return v.twofa.EnrollTOTP(*acct, secret, code, acct.Name)
 	})
 	if err != nil {
-		return enrolError(err)
+		return "", enrolError(err)
 	}
 	c.pending.drop(acct.Key)
-	return nil
+	// The sessions know the account by its key without the prefix of
+	// adminVaultAccount.
+	return strings.TrimPrefix(acct.Key, adminKeyPrefix), nil
 }

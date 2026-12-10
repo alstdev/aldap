@@ -87,8 +87,9 @@ type Directory interface {
 	// returns a new 2FA secret to confirm; ErrRefused for every wrong pair.
 	EnrollStart(ctx context.Context, name, link string) (Enrolment, error)
 	// EnrollConfirm connects the secret of EnrollStart once code confirms
-	// it and uses the link up; ErrRefused or ErrCode otherwise.
-	EnrollConfirm(ctx context.Context, name, link, code string) error
+	// it and uses the link up, and returns the key of the account;
+	// ErrRefused or ErrCode otherwise.
+	EnrollConfirm(ctx context.Context, name, link, code string) (string, error)
 }
 
 // EnrollStartRequest opens the connection of 2FA with a link.
@@ -250,11 +251,16 @@ func (s *Server) handleEnrollConfirm(w http.ResponseWriter, r *http.Request, c *
 	if !decode(w, r, &req) {
 		return
 	}
-	ok := s.enroll(w, c, req.Username, func() error {
-		return s.o.Directory.EnrollConfirm(r.Context(), strings.TrimSpace(req.Username), req.Link, req.Code)
+	key := ""
+	ok := s.enroll(w, c, req.Username, func() (err error) {
+		key, err = s.o.Directory.EnrollConfirm(r.Context(), strings.TrimSpace(req.Username), req.Link, req.Code)
+		return err
 	})
 	if ok {
 		s.counters.succeed(c.app, s.adminName(req.Username))
+		// The replaced 2FA opens nothing more: every web session of the
+		// account ends, as after a new password.
+		s.endAccount(key)
 		w.WriteHeader(http.StatusNoContent)
 	}
 }

@@ -1009,8 +1009,8 @@ paths:
     post:
       x-scope: web:admin
       description: |
-        Second step: a code of the new secret connects 2FA and uses the link up. A wrong
-        code is 403 invalid_code; the link stays valid.
+        Second step: a code of the new secret connects 2FA and uses the link up; every web
+        session of the account ends. A wrong code is 403 invalid_code; the link stays valid.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebEnrollConfirmRequest" } } } }
       responses:
         "204": { description: connected }

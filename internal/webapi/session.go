@@ -128,16 +128,38 @@ func (t *sessions) replace(old [sha256.Size]byte, s *session, now time.Time) (id
 func (t *sessions) endAccount(key string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.seq++
-	if len(t.ended) >= maxEnded {
-		t.ended, t.floor = map[string]uint64{}, t.seq
-	}
-	t.ended[key] = t.seq
+	t.recordEndLocked(key)
 	for k, s := range t.m {
 		if s.kind != KindEmergency && s.key == key {
 			delete(t.m, k)
 		}
 	}
+}
+
+// endEmergency ends every session of the emergency administrator and
+// records it for createSince, so a sign-in checked against replaced
+// secrets opens nothing. It returns the number of sessions ended.
+func (t *sessions) endEmergency() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.recordEndLocked(KindEmergency)
+	n := 0
+	for k, s := range t.m {
+		if s.kind == KindEmergency {
+			delete(t.m, k)
+			n++
+		}
+	}
+	return n
+}
+
+// recordEndLocked records an end of the sessions of key for createSince.
+func (t *sessions) recordEndLocked(key string) {
+	t.seq++
+	if len(t.ended) >= maxEnded {
+		t.ended, t.floor = map[string]uint64{}, t.seq
+	}
+	t.ended[key] = t.seq
 }
 
 // open stores s unless current, called with the lock held, refuses.

@@ -351,7 +351,7 @@ func (s *Server) Configure(w config.Web, rl config.Ratelimit, res SecretResolver
 		s.emu.Lock()
 		s.lastStep = 0
 		s.emu.Unlock()
-		if n := s.sessions.endWhere(func(x *session) bool { return x.kind == KindEmergency }); n > 0 {
+		if n := s.sessions.endEmergency(); n > 0 {
 			s.log.Info("emergency administrator changed, its sessions ended", "sessions", n)
 		}
 	}

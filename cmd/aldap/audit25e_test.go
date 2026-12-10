@@ -98,3 +98,23 @@ func TestAudit25e_TransitionBind_CountedWhenHashBusy(t *testing.T) {
 		t.Fatalf("%d bind with a wrong password reached the directory, yet the sign-in answered err=%v reason=%q: the web API counts no error against the account", sent, got.err, got.res.Reason)
 	}
 }
+
+// TestAudit25e_Panel2FAReconnect_EndsSessions: an administrator whose
+// authenticator was lost or stolen gets a new link for the 2FA of the
+// panel and connects a new authenticator; a session opened with the
+// replaced 2FA ends, as after a new password (finding E-32).
+func TestAudit25e_Panel2FAReconnect_EndsSessions(t *testing.T) {
+	p := startPanel(t, "proxy", "")
+	p.connect2FA(t, "alice.adams")
+	status, stolen := p.signIn(t, "alice.adams", "alice.adams-pass")
+	if status != http.StatusOK {
+		t.Fatalf("sign-in of alice.adams: %d", status)
+	}
+	// The 2FA of the panel is connected again through a new link: the old
+	// secret no longer opens anything.
+	p.connect2FA(t, "alice.adams")
+	status, body := p.do(t, http.MethodGet, "session", stolen, nil, nil)
+	if status != http.StatusUnauthorized {
+		t.Fatalf("a session opened with the replaced 2FA still works after the 2FA was connected again: %d %s", status, body)
+	}
+}
