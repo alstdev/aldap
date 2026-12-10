@@ -562,14 +562,19 @@ func NewLimiter(n int) *Limiter {
 // are never cut by a lower limit.
 func (l *Limiter) SetLimit(n int) { l.limit.Store(int64(n)) }
 
-// Acquire takes a slot; false when the limit is reached.
+// Acquire takes a slot; false when the limit is reached. A refused call
+// leaves the count untouched, so Count never reads above the limit because
+// of connections that were turned away.
 func (l *Limiter) Acquire() bool {
-	n := l.n.Add(1)
-	if lim := l.limit.Load(); lim > 0 && n > lim {
-		l.n.Add(-1)
-		return false
+	for {
+		n := l.n.Load()
+		if lim := l.limit.Load(); lim > 0 && n >= lim {
+			return false
+		}
+		if l.n.CompareAndSwap(n, n+1) {
+			return true
+		}
 	}
-	return true
 }
 
 // Release frees a slot.

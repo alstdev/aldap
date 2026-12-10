@@ -749,3 +749,49 @@ func TestAudit14_A3_HelpersRoundTrip(t *testing.T) {
 	_ = io.EOF
 	_ = fmt.Sprint
 }
+
+// TestLimiter_CountNeverAboveLimit: refused connections never push the count
+// above the limit, not even for a moment. While the only slot is held, many
+// goroutines ask for one and are refused; the count read all the while stays
+// at the limit (the global flood test reads it the same way).
+func TestLimiter_CountNeverAboveLimit(t *testing.T) {
+	l := NewLimiter(1)
+	if !l.Acquire() {
+		t.Fatal("the first slot was refused")
+	}
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	var granted atomic.Int64
+	for range 16 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				if l.Acquire() {
+					granted.Add(1)
+					l.Release()
+				}
+			}
+		}()
+	}
+	peak := 0
+	for range 2_000_000 {
+		if n := l.Count(); n > peak {
+			peak = n
+		}
+	}
+	close(stop)
+	wg.Wait()
+	if peak != 1 || granted.Load() != 0 {
+		t.Errorf("count peaked at %d (limit 1), %d slots granted while the only one was held", peak, granted.Load())
+	}
+	l.Release()
+	if l.Count() != 0 || !l.Acquire() {
+		t.Errorf("after the release: count %d, a new slot must be granted", l.Count())
+	}
+}
