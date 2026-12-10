@@ -1,0 +1,5 @@
+# Build context of the Samba test bench image (compose.yml): the Dockerfile
+# copies entrypoint.sh, provision.py and provision.ldif. The passwords and
+# keys init.sh writes into ./secrets never reach the builder; the build
+# secret apt_ca is read from its file apart from the context.
+secrets

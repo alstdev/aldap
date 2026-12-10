@@ -1,0 +1,18 @@
+# Build context of the images (Dockerfile, build.sh). The build stages compile
+# cmd/ and internal/ with go.mod and go.sum and need no other file, no test
+# fixture either. Secrets, keys and the local files of a working copy never
+# reach the builder, its cache or a build stage.
+.git
+.claude
+dist
+artifacts
+# Local runtime files, as in .gitignore: the configuration, secrets and keys.
+aldap.toml
+secrets
+**/secrets
+tls
+**/tls
+*.key
+**/*.key
+*.pem
+**/*.pem
