@@ -326,6 +326,8 @@ End of sessions:
 
 - Failed sign-ins are counted per browser address and per account, apart from the LDAP limits:
   they never create an LDAP lock, and LDAP failures do not count here.
+- An IPv4 address is counted as itself; an IPv6 address is counted for its `/64` network, so a
+  client that changes the rest of its address stays one target.
 - A name that denotes an account of the directory is counted under that account, whatever its
   spelling (`user`, `user@realm`, `DOMAIN\user`): no spelling has a counter of its own, and a
   sign-in clears only the failures of the account that signed in. A name that denotes no
@@ -339,4 +341,8 @@ End of sessions:
   panel count apart: a lock in one does not lock the other.
 - With `[store]` the counters and locks are kept in the store and survive a restart. Without it,
   or while the store is locked, they are kept in memory.
+- The counters of the panel and of the page share one table of 100 000 entries. A full table
+  never stops counting: it first drops the counters that can no longer lock, then about one
+  percent of the rest — counts before locks, fewer failures and older first, locks that end
+  first — and counts the new address or name.
 - Events: `web_login_ok`, `web_login_fail`, `web_blocked` (docs/events.md).

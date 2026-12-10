@@ -94,3 +94,31 @@ func TestAudit25e_CountersFull_OfLocksStillCounts(t *testing.T) {
 		t.Error("the lock that lasts longest was dropped")
 	}
 }
+
+// TestAudit25e_IPv6Rotation_SameNetworkCounts: the addresses of one IPv6
+// /64 are one target of the address limit (finding E-2). Before the fix
+// every address of the network had its own budget, so one client with a
+// /64 never reached the limit.
+func TestAudit25e_IPv6Rotation_SameNetworkCounts(t *testing.T) {
+	c := newCounters("b", nil, New(Options{}).log)
+	now := time.Unix(1_800_000_000, 0)
+	for i := 0; i < auditLimits.ip.max; i++ {
+		c.fail(AppPortal, fmt.Sprintf("2001:db8:1:2::%x", i+1), fmt.Sprintf("name%d", i), auditLimits, now)
+	}
+	if !c.blocked(AppPortal, "2001:db8:1:2:ffff:ffff:ffff:fffe", "fresh", auditLimits, now) {
+		t.Error("another address of the same /64 is not locked")
+	}
+	if !c.blocked(AppPortal, "2001:db8:1:2::1%eth0", "fresh", auditLimits, now) {
+		t.Error("a zone changed the counted address")
+	}
+	if c.blocked(AppPortal, "2001:db8:1:3::1", "fresh", auditLimits, now) {
+		t.Error("the next /64 is locked too")
+	}
+	// IPv4 addresses stay separate.
+	for i := 0; i < auditLimits.ip.max; i++ {
+		c.fail(AppPortal, "198.51.100.1", fmt.Sprintf("v4name%d", i), auditLimits, now)
+	}
+	if !c.blocked(AppPortal, "198.51.100.1", "fresh", auditLimits, now) || c.blocked(AppPortal, "198.51.100.2", "fresh", auditLimits, now) {
+		t.Error("IPv4 addresses are not counted one by one")
+	}
+}

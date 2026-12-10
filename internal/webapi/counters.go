@@ -3,6 +3,7 @@ package webapi
 import (
 	"encoding/json"
 	"log/slog"
+	"net/netip"
 	"sort"
 	"strings"
 	"sync"
@@ -169,12 +170,28 @@ func expired(r *counter, l limit, now time.Time) bool {
 	return !r.Until.IsZero() || now.Sub(r.First) >= l.window
 }
 
+// ipKey is the counted form of a client address. An IPv6 address counts
+// for its /64, the smallest network an end site is given (RFC 6177): a
+// client that changes the rest of its address stays one target. An IPv4
+// address counts as itself.
+func ipKey(ip string) string {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil || !addr.Is6() || addr.Is4In6() {
+		return ip
+	}
+	p, err := addr.WithZone("").Prefix(64)
+	if err != nil {
+		return ip
+	}
+	return p.String()
+}
+
 // blocked reports whether the address or the account is locked now.
 func (c *counters) blocked(app, ip, account string, lim limits, now time.Time) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.loadLocked()
-	if r := c.liveLocked(counterID(app, TargetIP, ip), lim.ip, now); r != nil && now.Before(r.Until) {
+	if r := c.liveLocked(counterID(app, TargetIP, ipKey(ip)), lim.ip, now); r != nil && now.Before(r.Until) {
 		return true
 	}
 	if account == "" {
@@ -191,7 +208,7 @@ func (c *counters) fail(app, ip, account string, lim limits, now time.Time) []Bl
 	defer c.mu.Unlock()
 	c.loadLocked()
 	var out []Block
-	if b, ok := c.failLocked(app, TargetIP, ip, lim, now); ok {
+	if b, ok := c.failLocked(app, TargetIP, ipKey(ip), lim, now); ok {
 		out = append(out, b)
 	}
 	if account != "" {
