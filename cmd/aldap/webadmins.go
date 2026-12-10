@@ -143,16 +143,16 @@ func (c *controller) AdminsEnabled() bool {
 }
 
 // AdminName implements webapi.Directory.
-func (c *controller) AdminName(name string) string {
+func (c *controller) AdminName(name string) (string, string) {
 	_, v, err := c.adminStore()
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	adm, ok, err := v.findAdmin(name)
 	if err != nil || !ok {
-		return ""
+		return "", ""
 	}
-	return adm.Account.Name()
+	return adm.Account.Name(), adm.Account.Key()
 }
 
 // AdminSignIn implements webapi.Directory. The order is that of SPEC

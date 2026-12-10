@@ -165,7 +165,7 @@ type WebClient struct {
 	Role       string        `toml:"role" doc:"admin (administrator panel) or portal (user page, vault mode only); a token opens the calls of its role only."`
 	Token      secret.Inline `toml:"token" doc:"Token value (at least 32 bytes), inline (warned)."`
 	TokenFile  string        `toml:"token_file" doc:"File holding the token."`
-	AllowCIDRs []string      `toml:"allow_cidrs" doc:"Source networks the web container calls from."`
+	AllowCIDRs []string      `toml:"allow_cidrs" doc:"Source networks the web container calls from; empty: any source with the token."`
 }
 
 // TokenSource returns the token source.

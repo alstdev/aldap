@@ -333,8 +333,9 @@ End of sessions:
   client that changes the rest of its address stays one target.
 - A name that denotes an account of the directory is counted under that account, whatever its
   spelling (`user`, `user@realm`, `DOMAIN\user`): no spelling has a counter of its own, and a
-  sign-in clears only the failures of the account that signed in. A name that denotes no
-  account is counted as it was typed.
+  sign-in clears only the failures of the account that signed in. Two accounts with the same
+  name in two directories are counted apart. A name that denotes no account is counted as it
+  was typed.
 - The thresholds are the values of `[ratelimit.ip]` and `[ratelimit.account]` (`max_failures`,
   `window`, `lock_duration`). They always apply: `ratelimit.enabled = false` and the
   `allow_cidrs` / `allow_accounts` exemptions of `[ratelimit]` do not turn them off.

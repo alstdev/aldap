@@ -283,7 +283,7 @@ func (s *Server) handleStepUp(w http.ResponseWriter, r *http.Request, c *call) {
 		return
 	}
 	now := s.o.Now()
-	name := normalizeName(c.sess.account)
+	name := sessionCounter(c.sess)
 	ok := false
 	end, allowed := s.counters.begin(c.app, c.ip, name, c.st.lim, now)
 	defer end()

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -167,7 +168,7 @@ func (a *gatedPortal) wait() {
 	}
 }
 
-func (a *gatedPortal) PortalName(name string) string {
+func (a *gatedPortal) PortalName(name string) (string, string) {
 	a.lookups.Add(1)
 	return a.fakePortal.PortalName(name)
 }
@@ -376,5 +377,77 @@ func TestAudit25e_EmergencyRotation_DuringSignIn(t *testing.T) {
 	alive := e.do(req{method: "GET", path: adminPrefix + "session", token: adminToken, session: l.Session})
 	if alive.status == http.StatusOK {
 		t.Fatalf("a sign-in with the replaced 2FA secret opened a session after the reload (role %s): %s", config.RoleAdmin, alive.body)
+	}
+}
+
+// twinPortal is the user page of two directories that both have an
+// account uma: each is found by its UPN, both have the account name
+// (sAMAccountName) uma, and their keys differ.
+type twinPortal struct{ *fakePortal }
+
+const (
+	twinA, twinB         = "uma@a.example.org", "uma@b.example.org"
+	twinPassA, twinPassB = "Own-Password-of-Uma-A-1", "Own-Password-of-Uma-B-2"
+)
+
+func (p twinPortal) PortalName(name string) (string, string) {
+	switch name {
+	case twinA:
+		return "uma", "guid-a"
+	case twinB:
+		return "uma", "guid-b"
+	}
+	return "", ""
+}
+
+func (p twinPortal) PortalSignIn(_ context.Context, name, password string) (UserSignIn, error) {
+	switch {
+	case name == twinA && password == twinPassA:
+		return UserSignIn{User: PortalUser{Key: "guid-a", Name: "uma"}, Checked: true}, nil
+	case name == twinB && password == twinPassB:
+		return UserSignIn{User: PortalUser{Key: "guid-b", Name: "uma"}, Checked: true}, nil
+	}
+	return UserSignIn{Reason: ReasonInvalid, Checked: true}, nil
+}
+
+func (p twinPortal) PortalAccess(key string) bool { return key == "guid-a" || key == "guid-b" }
+
+// TestAudit25e_TwinAccounts_CountedApart: failed sign-ins are counted per
+// account, not per account name (finding E-27). Before the fix two
+// accounts of two directories with the same sAMAccountName shared one
+// counter and a sign-in of either cleared it: the owner of one guessed
+// the password of the other without the account limit by signing in to
+// the own account after every two guesses.
+func TestAudit25e_TwinAccounts_CountedApart(t *testing.T) {
+	e := newEnv(t, func(_ *config.Web, _ *config.Ratelimit, o *Options) {
+		o.Portal, o.Mode = twinPortal{newFakePortal(o.Now)}, "vault"
+	})
+	guesses := 0
+	for round := 0; round < 6; round++ {
+		for i := 0; i < e.rl.Account.MaxFailures-1; i++ {
+			if r := e.pageLogin(twinB, fmt.Sprintf("Guess-%d-%d", round, i)); r.status != http.StatusUnauthorized {
+				t.Fatalf("guess answered %d", r.status)
+			}
+			guesses++
+		}
+		e.signIn(twinA, twinPassA) // the attacker's own account
+	}
+	if r := e.pageLogin(twinB, twinPassB); r.status != http.StatusUnauthorized {
+		t.Errorf("after %d wrong passwords for %s (limit %d per account) its right password still opened a session (%d): "+
+			"the sign-ins of %s, another account with the same account name, cleared its failures", guesses, twinB,
+			e.rl.Account.MaxFailures, r.status, twinA)
+	}
+}
+
+// TestAccountCounter_Bounded: the counted name of an account keeps its key
+// whole however long the name is.
+func TestAccountCounter_Bounded(t *testing.T) {
+	key := strings.Repeat("ab", 32)
+	got := accountCounter(strings.Repeat("N", 400), key)
+	if len(got) > maxNameLen || !strings.HasSuffix(got, "/"+key) {
+		t.Fatalf("accountCounter: %d bytes, %q", len(got), got[len(got)-70:])
+	}
+	if accountCounter("Uma", "k1") == accountCounter("uma", "k2") {
+		t.Fatal("two keys share one counter")
 	}
 }

@@ -178,11 +178,11 @@ func (c *controller) PortalInfo() (webapi.PortalInfo, error) {
 }
 
 // PortalName implements webapi.Portal.
-func (c *controller) PortalName(name string) string {
+func (c *controller) PortalName(name string) (string, string) {
 	if u := c.daemon().portalByName(name); u != nil {
-		return u.acct.Name()
+		return u.acct.Name(), u.acct.Key()
 	}
-	return ""
+	return "", ""
 }
 
 // PortalSignIn implements webapi.Portal. The order is that of SPEC

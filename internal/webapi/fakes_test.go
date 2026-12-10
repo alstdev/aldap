@@ -91,13 +91,13 @@ func (d *fakeDir) byName(name string) *fakeAdmin {
 	return nil
 }
 
-func (d *fakeDir) AdminName(name string) string {
+func (d *fakeDir) AdminName(name string) (string, string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if a := d.byName(name); a != nil {
-		return a.name
+		return a.name, a.key
 	}
-	return ""
+	return "", ""
 }
 
 func (d *fakeDir) AdminsEnabled() bool {
@@ -388,13 +388,13 @@ func (p *fakePortal) byName(name string) *fakeUser {
 	return nil
 }
 
-func (p *fakePortal) PortalName(name string) string {
+func (p *fakePortal) PortalName(name string) (string, string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if u := p.byName(name); u != nil {
-		return u.name
+		return u.name, u.key
 	}
-	return ""
+	return "", ""
 }
 
 func (p *fakePortal) PortalInfo() (PortalInfo, error) {

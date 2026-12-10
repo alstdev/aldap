@@ -70,9 +70,10 @@ type Directory interface {
 	// AdminsEnabled reports whether accounts of the directory can sign in:
 	// role groups are configured and there is a store.
 	AdminsEnabled() bool
-	// AdminName returns the account name of the one administrator a typed
-	// name denotes, whatever its spelling; "" when it denotes none.
-	AdminName(name string) string
+	// AdminName returns the account name and the account key of the one
+	// administrator a typed name denotes, whatever its spelling; "" when
+	// it denotes none.
+	AdminName(name string) (account, key string)
 	// AdminSignIn checks the name, the password and the 2FA code. The
 	// order is fixed: the role, the access state, connected 2FA, the
 	// password, the code (SPEC §19.2). An error means the check could not
@@ -106,17 +107,39 @@ type EnrollConfirmRequest struct {
 }
 
 // countName returns the name the failed sign-ins of a typed name are
-// counted under: the account name when the typed name denotes one account
-// of the directory (resolve), whatever its spelling, otherwise the typed
-// name itself. So no spelling of a name has a counter of its own, and a
-// sign-in clears only the failures of the account that signed in.
-func countName(resolve func(string) string, typed string) string {
+// counted under: that of the account (accountCounter) when the typed name
+// denotes one account of the directory (resolve), whatever its spelling,
+// otherwise the typed name itself. So no spelling of a name has a counter
+// of its own, and a sign-in clears only the failures of the account that
+// signed in.
+func countName(resolve func(string) (string, string), typed string) string {
 	if resolve != nil {
-		if name := resolve(strings.TrimSpace(typed)); name != "" {
-			return normalizeName(name)
+		if name, key := resolve(strings.TrimSpace(typed)); name != "" {
+			return accountCounter(name, key)
 		}
 	}
 	return normalizeName(typed)
+}
+
+// accountCounter is the name the failures of an account of the directory
+// are counted under: its account name, for people, and its key, which
+// tells apart two accounts with one name (two directories may hold the
+// same sAMAccountName).
+func accountCounter(name, key string) string {
+	n := normalizeName(name)
+	if room := max(maxNameLen-len(key)-1, 0); len(n) > room {
+		n = strings.ToValidUTF8(n[:room], "")
+	}
+	return n + "/" + key
+}
+
+// sessionCounter is the name the failures of a signed-in account are
+// counted under: the one its sign-in was counted under.
+func sessionCounter(sess *session) string {
+	if sess.kind == KindEmergency {
+		return normalizeName(sess.account)
+	}
+	return accountCounter(sess.account, sess.key)
 }
 
 // adminName is countName for a name typed in the panel.

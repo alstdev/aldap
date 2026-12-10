@@ -180,7 +180,7 @@ func TestPortal_Limits(t *testing.T) {
 	for _, ev := range e.ev.all() {
 		if ev.Event == events.WebBlocked {
 			blocked++
-			if ev.Data["app"] != AppPortal || ev.Data["target"] != TargetAccount || ev.Data["key"] != "uma" {
+			if ev.Data["app"] != AppPortal || ev.Data["target"] != TargetAccount || ev.Data["key"] != "uma/k-uma" {
 				t.Errorf("web_blocked: %v", ev.Data)
 			}
 		}

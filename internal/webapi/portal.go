@@ -95,9 +95,10 @@ type PortalAccount struct {
 // *vault.PolicyError its errors wrap the sentinels of internal/api.
 type Portal interface {
 	PortalInfo() (PortalInfo, error)
-	// PortalName returns the account name of the one user a typed name
-	// denotes, whatever its spelling; "" when it denotes none.
-	PortalName(name string) string
+	// PortalName returns the account name and the account key of the one
+	// user a typed name denotes, whatever its spelling; "" when it denotes
+	// none.
+	PortalName(name string) (account, key string)
 	// PortalSignIn checks the name and the password. Every refusal after
 	// the lookup costs one password check, so the time tells neither
 	// whether the account exists nor its state (SPEC §22.2). An error
@@ -359,7 +360,7 @@ func (s *Server) handlePortalCode(w http.ResponseWriter, r *http.Request, c *cal
 		return
 	}
 	now := s.o.Now()
-	name := normalizeName(c.sess.account)
+	name := sessionCounter(c.sess)
 	ok := false
 	end, allowed := s.counters.begin(c.app, c.ip, name, c.st.lim, now)
 	defer end()
@@ -491,7 +492,7 @@ func (s *Server) userStep(w http.ResponseWriter, c *call, uniform bool, step fun
 		return false
 	}
 	now := s.o.Now()
-	name := normalizeName(c.sess.account)
+	name := sessionCounter(c.sess)
 	refuse := func() {
 		writeError(w, http.StatusForbidden, ReasonInvalid, "the password or the code was not accepted")
 	}

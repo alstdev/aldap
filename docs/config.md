@@ -263,7 +263,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `web.client[].role` | string |  | admin (administrator panel) or portal (user page, vault mode only); a token opens the calls of its role only. |
 | `web.client[].token` | secret |  | Token value (at least 32 bytes), inline (warned). |
 | `web.client[].token_file` | string |  | File holding the token. |
-| `web.client[].allow_cidrs` | []string | `[]` | Source networks the web container calls from. |
+| `web.client[].allow_cidrs` | []string | `[]` | Source networks the web container calls from; empty: any source with the token. |
 | `web.admin` | table |  | Administrator panel: administrators and their sessions. |
 | `web.admin.upstream` | string |  | Upstream whose groups select the administrators; may be omitted when only one upstream is configured. |
 | `web.admin.admin_group` | string |  | DN of the directory group whose members (nested included) have the admin role; needs [store]. |
