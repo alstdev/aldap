@@ -16,6 +16,10 @@ import (
 // errNoReplica reports a replica profile that has not synced yet.
 var errNoReplica = errors.New("replica not synced")
 
+// errTruncated reports a search of a replica sync that the directory cut
+// at its size limit: a copy is complete or it is not taken.
+var errTruncated = errors.New("the directory cut the result at its size limit")
+
 // replicaData is one synced copy of a replica profile (SPEC §5.1): every
 // user of the profile bases × filter with its virtual entry, and the group
 // membership computed at the same time. Virtual DNs (RDN collision
@@ -74,7 +78,8 @@ func (rd *replicaData) lookup(key string) *replicaUser {
 // for cache.mode = replica: every source with its mandatory filter and
 // every attribute the profile can return, then the group membership. It
 // returns the copy (for ReplicaSource) and its user count. The cache is
-// not used; any failure discards the partial copy.
+// not used; any failure discards the partial copy, and so does a result
+// the directory cut at its size limit (errTruncated).
 func (d *Directory) SyncReplica(ctx context.Context) (any, int, error) {
 	if d.up == nil {
 		return nil, 0, errors.New("replica: profile has no upstream")
@@ -91,6 +96,9 @@ func (d *Directory) SyncReplica(ctx context.Context) (any, int, error) {
 		r, err := d.up.Search(ctx, upstream.SearchRequest{Base: rq.base, Scope: rq.scope, Filter: rq.filter, Attrs: attrs})
 		if err != nil {
 			return nil, 0, fmt.Errorf("replica: base %s: %w", rq.base, err)
+		}
+		if r.Truncated {
+			return nil, 0, fmt.Errorf("replica: base %s: %w", rq.base, errTruncated)
 		}
 		es, err := d.dropFiltered(ctx, rq.src, r.Entries)
 		if err != nil {

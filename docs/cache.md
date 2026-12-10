@@ -39,8 +39,10 @@ in every mode. Passwords are never stored (the negative cache of the rate limite
   (allowlist, map, computed dependencies, `objectGUID` for AD), then evaluates the virtual groups against the
   upstream, and builds the virtual entries. The copy is replaced only by a complete successful sync; a failed
   one keeps the last copy and emits `replica_sync_failed{age_s, entries}` (medium, `reason` =
-  `upstream_unavailable`, `upstream_error` or `canceled`); a successful one emits
-  `replica_synced{age_s, entries}` (low; `age_s` is the age of the copy it replaced, 0 for the first).
+  `upstream_unavailable`, `upstream_error` or `canceled`). A search of the sync that the directory cut at its
+  size limit fails it (`upstream_error`; the log names the base): raise that limit for the service account. A
+  successful sync emits `replica_synced{age_s, entries}` (low; `age_s` is the age of the copy it replaced, 0
+  for the first).
 - Schedule: at once when there is no copy, then every `sync_interval` ± `sync_jitter` (default 5 min ± 20 %);
   after a failure the next attempt comes after at most 30 s. `aldapctl sync <profile>` /
   `POST /v1/profiles/{name}/sync` asks for a sync now (202; the outcome is the event).

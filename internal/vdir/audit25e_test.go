@@ -1,0 +1,122 @@
+package vdir
+
+// Stage 25e audit: regression tests of the findings in the sync of the
+// directory copy and its guard (docs/AUDIT.md, «Stage 25e»).
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"aldap/internal/config"
+	"aldap/internal/upstream"
+)
+
+// cutAt returns what upstream.searchOn returns when the size limit of the
+// directory cuts a search sent without a client size limit: the first
+// keep entries, Result.Truncated and no error.
+func cutAt(r *upstream.Result, err error, req upstream.SearchRequest, keep int) (*upstream.Result, error) {
+	if err != nil || r == nil || req.SizeLimit != 0 || len(r.Entries) <= keep {
+		return r, err
+	}
+	out := *r
+	out.Entries = append([]upstream.Entry(nil), r.Entries[:keep]...)
+	out.Truncated = true
+	return &out, nil
+}
+
+// cutSearcher is an upstream whose size limit is keep entries.
+type cutSearcher struct {
+	Searcher
+	keep int
+}
+
+func (s cutSearcher) Search(ctx context.Context, req upstream.SearchRequest) (*upstream.Result, error) {
+	r, err := s.Searcher.Search(ctx, req)
+	return cutAt(r, err, req, s.keep)
+}
+
+// cutSource is the same for the searches of the group membership.
+type cutSource struct {
+	SearchSource
+	keep int
+}
+
+func (s cutSource) Search(ctx context.Context, req upstream.SearchRequest) (*upstream.Result, error) {
+	r, err := s.SearchSource.Search(ctx, req)
+	return cutAt(r, err, req, s.keep)
+}
+
+// TestAudit25e_ReplicaSync_TruncatedUsers: a sync whose user search the
+// directory cut at its size limit fails, so the copy in force stays and
+// replica_sync_failed reports it (finding E-17). Before the fix the cut
+// result became the copy: in vault mode every account past the cut was an
+// unknown account for own and directory passwords alike, and the cut copy
+// was written to replica.db.
+func TestAudit25e_ReplicaSync_TruncatedUsers(t *testing.T) {
+	f := accessFixture(t, false)
+	before := ReplicaAccounts(f.d.o.Replica.(staticReplica).data)
+	if len(before) < 5 {
+		t.Fatalf("fixture copy has %d accounts", len(before))
+	}
+	f.d.up = cutSearcher{Searcher: f.d.up, keep: 3}
+	data, n, err := f.d.SyncReplica(context.Background())
+	if errors.Is(err, errTruncated) {
+		// The same holds for a replica without the access state
+		// (server.mode = proxy): a copy is replaced only by a complete
+		// sync (docs/cache.md).
+		p := newFixture(t, nil)
+		p.d.up = cutSearcher{Searcher: p.d.up, keep: 3}
+		if _, _, err := p.d.SyncReplica(context.Background()); !errors.Is(err, errTruncated) {
+			t.Fatalf("without the access state a cut sync gave err=%v", err)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The effect of the cut copy on a valid account past the cut (test
+	// directory passwords are "<sAMAccountName>-pass").
+	inCut := map[string]bool{}
+	for _, a := range ReplicaAccounts(data) {
+		inCut[strings.ToLower(a.DN)] = true
+	}
+	who, reason := "", ""
+	for _, a := range before {
+		if !inCut[strings.ToLower(a.DN)] && a.Refusal(time.Now(), false) == "" && a.SAM != "" {
+			f.d.up = f.d.up.(cutSearcher).Searcher
+			f.d.o.Replica = staticReplica{data: data}
+			who = a.SAM
+			_, reason, _ = f.bindAs(t, a.SAM, a.SAM+"-pass")
+			break
+		}
+	}
+	t.Fatalf("a sync cut at the size limit of the directory became the copy: %d of %d accounts; bind of the valid account %s past the cut: reason %q",
+		n, len(before), who, reason)
+}
+
+// TestAudit25e_ReplicaSync_TruncatedMembership: the group membership the
+// sync reads is complete too (finding E-17): a member search cut at the
+// size limit fails the sync instead of leaving the members past the cut
+// out of the groups of the copy.
+func TestAudit25e_ReplicaSync_TruncatedMembership(t *testing.T) {
+	f := accessFixture(t, false, func(p *config.Profile) {
+		p.Groups = map[string]config.Group{"staff": {ObjectClass: "groupOfNames", Members: config.GroupMembers{ADGroups: []string{staffGroup}}}}
+	})
+	full := len(f.d.o.Replica.(staticReplica).data.(*replicaData).mem.byName["staff"].members)
+	if full < 5 {
+		t.Fatalf("fixture group has %d members", full)
+	}
+	f.d.src = cutSource{SearchSource: f.d.src, keep: 3}
+	data, _, err := f.d.SyncReplica(context.Background())
+	if errors.Is(err, errTruncated) {
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Fatalf("a member search cut at the size limit of the directory became the copy: the group has %d of %d members",
+		len(data.(*replicaData).mem.byName["staff"].members), full)
+}
