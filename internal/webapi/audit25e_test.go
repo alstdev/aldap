@@ -1,9 +1,16 @@
 package webapi
 
 import (
+	"context"
 	"fmt"
+	"net/http"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"aldap/internal/config"
+	"aldap/internal/totp"
 )
 
 // Stage 25e audit: regression tests of the findings in the web API of the
@@ -132,5 +139,199 @@ func TestAudit25e_PageChecksAreWebCalls(t *testing.T) {
 	e.pageLogin("nobody", umaPass)
 	if page.checks == 0 || page.notWeb != 0 {
 		t.Fatalf("%d of %d password checks of the page were not web calls", page.notWeb, page.checks)
+	}
+}
+
+// gatedPortal wraps the fake portal of the page: the checks of a password
+// or a 2FA code wait at a gate until gate of them run at once (or a second
+// passed), the way the requests of a burst sent in parallel reach the
+// check together; name lookups are counted.
+type gatedPortal struct {
+	*fakePortal
+	gate    int32
+	entered atomic.Int32
+	all     chan struct{}
+	once    sync.Once
+	lookups atomic.Int32
+}
+
+func (a *gatedPortal) wait() {
+	if a.entered.Add(1) >= a.gate {
+		a.once.Do(func() { close(a.all) })
+	}
+	select {
+	case <-a.all:
+	case <-time.After(time.Second):
+	}
+}
+
+func (a *gatedPortal) PortalName(name string) string {
+	a.lookups.Add(1)
+	return a.fakePortal.PortalName(name)
+}
+
+func (a *gatedPortal) PortalSignIn(ctx context.Context, name, password string) (UserSignIn, error) {
+	a.wait()
+	return a.fakePortal.PortalSignIn(ctx, name, password)
+}
+
+func (a *gatedPortal) PortalCode(key, code string) (bool, error) {
+	a.wait()
+	return a.fakePortal.PortalCode(key, code)
+}
+
+// gatedEnv is pageEnv with the gated portal, the given limits and no
+// padding of refusals (the padding sleeps on the test clock otherwise).
+func gatedEnv(t *testing.T, gate, account, ip int) (*env, *gatedPortal) {
+	t.Helper()
+	a := &gatedPortal{gate: int32(gate), all: make(chan struct{})}
+	e, _ := pageEnv(t, withLimits(account, ip), func(_ *config.Web, _ *config.Ratelimit, o *Options) {
+		a.fakePortal = o.Portal.(*fakePortal)
+		o.Portal = a
+		o.Sleep = func(context.Context, time.Duration) {}
+	})
+	return e, a
+}
+
+// burst sends n copies of one call of the page at once and returns the
+// statuses.
+func burst(e *env, n int, l PortalLogin, path string, body any) []int {
+	var wg sync.WaitGroup
+	out := make([]int, n)
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			out[i] = e.page(l, http.MethodPost, path, body).status
+		}()
+	}
+	wg.Wait()
+	return out
+}
+
+// TestAudit25e_SignInBurst_KeepsAccountLimit: a burst of sign-ins of one
+// account sent at once runs at most the account limit of password checks
+// (finding E-4). Before the fix the limit was checked before the password
+// and counted after it, so every request of a burst passed the check; in
+// the transition period each check of an account without an own password
+// is a bind to the directory, past ratelimit.account.max_failures, which
+// the configuration keeps below the lockout threshold of the directory.
+func TestAudit25e_SignInBurst_KeepsAccountLimit(t *testing.T) {
+	const n, limit = 20, 3
+	e, a := gatedEnv(t, n, limit, 1000)
+	for i, status := range burst(e, n, PortalLogin{}, "login", PortalLoginRequest{Username: "wendy", Password: "Wrong-Directory-Password-1"}) {
+		if status != http.StatusUnauthorized {
+			t.Fatalf("request %d: status %d, want 401", i, status)
+		}
+	}
+	if got := a.entered.Load(); got > limit {
+		t.Fatalf("one burst ran %d password checks of one account; ratelimit.account.max_failures is %d", got, limit)
+	}
+}
+
+// TestAudit25e_CodeBurst_KeepsAccountLimit: the same on the 2FA step
+// (finding E-4). Someone who knows the password holds a session at step
+// totp and sends a burst of codes: at most the account limit of them is
+// checked, and the lock of the account ends the session.
+func TestAudit25e_CodeBurst_KeepsAccountLimit(t *testing.T) {
+	const n, limit = 20, 3
+	e, a := gatedEnv(t, n, limit, 1000)
+	victor := a.users["k-victor"]
+	now := totp.Step(e.clk.now())
+	wrong := ""
+	for c := 0; wrong == ""; c++ {
+		code := string(rune('0'+c%10)) + "00000"
+		if code != totp.Code(victorSecret, now-1) && code != totp.Code(victorSecret, now) && code != totp.Code(victorSecret, now+1) {
+			wrong = code
+		}
+	}
+	l := e.userSession(victor, StepTOTP)
+	for i, status := range burst(e, n, l, "login/code", CodeRequest{Code: wrong}) {
+		if status != http.StatusForbidden && status != http.StatusUnauthorized {
+			t.Fatalf("request %d: status %d", i, status)
+		}
+	}
+	if got := a.entered.Load(); got > limit {
+		t.Fatalf("one burst ran %d checks of a 2FA code of one account; ratelimit.account.max_failures is %d", got, limit)
+	}
+}
+
+// TestAudit25e_LockedAddress_NoLookup: a sign-in and a link check from a
+// locked address are refused before the typed name is looked up in the
+// directory copies (finding E-5), so the requests of a locked address
+// stay cheap.
+func TestAudit25e_LockedAddress_NoLookup(t *testing.T) {
+	e, a := gatedEnv(t, 1, 1000, 2)
+	for _, name := range []string{"nobody-1", "nobody-2"} {
+		if r := e.pageLogin(name, "Wrong-Password-of-Nobody-1"); r.status != http.StatusUnauthorized {
+			t.Fatalf("sign-in of %s: %d", name, r.status)
+		}
+	}
+	a.lookups.Store(0)
+	if r := e.pageLogin("uma", "Wrong-Password-of-Uma-1"); r.status != http.StatusUnauthorized {
+		t.Fatalf("sign-in from the locked address: %d", r.status)
+	}
+	if r := e.page(PortalLogin{}, http.MethodPost, "link/check", LinkCheckRequest{Username: "uma", Link: "AAAA-BBBB-CCCC"}); r.status != http.StatusForbidden {
+		t.Fatalf("link check from the locked address: %d", r.status)
+	}
+	if got := a.lookups.Load(); got != 0 {
+		t.Fatalf("%d lookups of a typed name ran for requests the lock of the address refuses", got)
+	}
+}
+
+// TestCounters_BeginHoldsAttempts checks the reservation of attempts:
+// failures and attempts in progress together reach the limit; an ended
+// attempt frees its place; a success keeps the attempts in progress; an
+// attempt in progress is never dropped to make room.
+func TestCounters_BeginHoldsAttempts(t *testing.T) {
+	c := newCounters("b", nil, New(Options{}).log)
+	now := time.Unix(1_800_000_000, 0)
+	lim := auditLimits
+	var ends []func()
+	for i := 0; i < lim.account.max; i++ {
+		end, ok := c.begin(AppPortal, "192.0.2.1", "ann", lim, now)
+		if !ok {
+			t.Fatalf("attempt %d refused below the limit", i)
+		}
+		ends = append(ends, end)
+	}
+	if _, ok := c.begin(AppPortal, "192.0.2.2", "ann", lim, now); ok {
+		t.Fatal("an attempt past the limit of attempts in progress was allowed")
+	}
+	// One attempt fails: counted, then ended. Its place stays taken by the
+	// failure.
+	c.fail(AppPortal, "192.0.2.1", "ann", lim, now)
+	ends[0]()
+	ends[0]() // a second call changes nothing
+	if _, ok := c.begin(AppPortal, "192.0.2.2", "ann", lim, now); ok {
+		t.Fatal("1 failure and 2 attempts in progress let a fourth attempt in")
+	}
+	// One attempt ends without a failure: its place is free again.
+	ends[1]()
+	end, ok := c.begin(AppPortal, "192.0.2.2", "ann", lim, now)
+	if !ok {
+		t.Fatal("an ended attempt did not free its place")
+	}
+	// A success forgets the failure, not the attempts in progress.
+	c.succeed(AppPortal, "ann")
+	if r := c.m[counterID(AppPortal, TargetAccount, "ann")]; r == nil || r.Failures != 0 || r.pending != 2 {
+		t.Fatalf("after a success: %+v, want no failures and 2 attempts in progress", r)
+	}
+	// A full table makes room without dropping attempts in progress.
+	floodCounters(c, AppPortal, maxCounters, now)
+	if r := c.m[counterID(AppPortal, TargetAccount, "ann")]; r == nil || r.pending != 2 {
+		t.Fatalf("a full table dropped an attempt in progress: %+v", r)
+	}
+	end()
+	ends[2]()
+	if r := c.m[counterID(AppPortal, TargetAccount, "ann")]; r != nil && r.pending != 0 {
+		t.Fatalf("attempts in progress after all ended: %d", r.pending)
+	}
+	// A locked target refuses at once.
+	for i := 0; i < lim.account.max; i++ {
+		c.fail(AppPortal, "192.0.2.3", "bob", lim, now)
+	}
+	if _, ok := c.begin(AppPortal, "192.0.2.4", "bob", lim, now); ok {
+		t.Fatal("a locked account allowed an attempt")
 	}
 }

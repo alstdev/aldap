@@ -273,16 +273,27 @@ func (s *Server) handlePortalLogin(w http.ResponseWriter, r *http.Request, c *ca
 	}
 	started := time.Now()
 	now := s.o.Now()
-	name := s.userName(req.Username)
+	name, end := "", func() {}
 	fail := func(reason string, counted bool) {
 		if counted {
 			s.countFailure(c, name, now)
 		}
+		end() // counted: the padding below no longer holds the attempt
 		s.userEvent(c, req.Username, reason)
 		s.pad(r.Context(), started, &s.userFloor)
 		refuseLogin(w)
 	}
-	if s.counters.blocked(c.app, c.ip, name, c.st.lim, now) {
+	// A locked address is refused before the name is looked up, so its
+	// requests stay cheap.
+	if s.counters.blocked(c.app, c.ip, "", c.st.lim, now) {
+		fail(ReasonBlocked, false)
+		return
+	}
+	name = s.userName(req.Username)
+	var allowed bool
+	end, allowed = s.counters.begin(c.app, c.ip, name, c.st.lim, now)
+	defer end()
+	if !allowed {
 		fail(ReasonBlocked, false)
 		return
 	}
@@ -350,7 +361,9 @@ func (s *Server) handlePortalCode(w http.ResponseWriter, r *http.Request, c *cal
 	now := s.o.Now()
 	name := normalizeName(c.sess.account)
 	ok := false
-	if !s.counters.blocked(c.app, c.ip, name, c.st.lim, now) && s.o.Portal != nil {
+	end, allowed := s.counters.begin(c.app, c.ip, name, c.st.lim, now)
+	defer end()
+	if allowed && s.o.Portal != nil {
 		var err error
 		if ok, err = s.o.Portal.PortalCode(c.sess.key, req.Code); err != nil {
 			s.log.Warn("2FA code of a user not checked", "err", err)
@@ -413,7 +426,7 @@ func (s *Server) handlePortalLinkCheck(w http.ResponseWriter, r *http.Request, c
 	if !decode(w, r, &req) {
 		return
 	}
-	ok := s.linkStep(w, c, KindUser, s.o.Portal != nil, req.Username, s.userName(req.Username), func() error {
+	_, ok := s.linkStep(w, c, KindUser, s.o.Portal != nil, req.Username, s.userName, func() error {
 		return s.o.Portal.PortalLinkCheck(r.Context(), strings.TrimSpace(req.Username), req.Link)
 	})
 	if ok {
@@ -428,8 +441,8 @@ func (s *Server) handlePortalLinkPassword(w http.ResponseWriter, r *http.Request
 	if !decode(w, r, &req) {
 		return
 	}
-	key, name := "", s.userName(req.Username)
-	ok := s.linkStep(w, c, KindUser, s.o.Portal != nil, req.Username, name, func() (err error) {
+	key := ""
+	name, ok := s.linkStep(w, c, KindUser, s.o.Portal != nil, req.Username, s.userName, func() (err error) {
 		key, err = s.o.Portal.PortalLinkPassword(r.Context(), strings.TrimSpace(req.Username), req.Link, req.Password)
 		return err
 	})
@@ -482,7 +495,9 @@ func (s *Server) userStep(w http.ResponseWriter, c *call, uniform bool, step fun
 	refuse := func() {
 		writeError(w, http.StatusForbidden, ReasonInvalid, "the password or the code was not accepted")
 	}
-	if s.counters.blocked(c.app, c.ip, name, c.st.lim, now) {
+	end, allowed := s.counters.begin(c.app, c.ip, name, c.st.lim, now)
+	defer end()
+	if !allowed {
 		s.userEvent(c, c.sess.account, ReasonBlocked)
 		refuse()
 		return false

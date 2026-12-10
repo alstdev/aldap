@@ -104,16 +104,19 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request, c *cal
 		name, floor = s.adminName(req.Username), &s.dirFloor
 	}
 	mark := s.sessions.mark()
+	end, allowed := s.counters.begin(c.app, c.ip, name, c.st.lim, now)
+	defer end()
 	fail := func(reason string, counted bool) {
 		if counted {
 			s.countFailure(c, name, now)
 		}
+		end() // counted: the padding below no longer holds the attempt
 		s.o.Events.Emit(events.Event{Event: events.WebLoginFail, Level: events.LevelMedium, ClientIP: c.ip, Account: cleanName(req.Username), Reason: reason,
 			Data: map[string]any{"app": c.app, "kind": req.Kind}})
 		s.pad(r.Context(), started, floor)
 		refuseLogin(w)
 	}
-	if s.counters.blocked(c.app, c.ip, name, c.st.lim, now) {
+	if !allowed {
 		fail(ReasonBlocked, false)
 		return
 	}
@@ -261,8 +264,10 @@ func (s *Server) handleStepUp(w http.ResponseWriter, r *http.Request, c *call) {
 	now := s.o.Now()
 	name := normalizeName(c.sess.account)
 	ok := false
+	end, allowed := s.counters.begin(c.app, c.ip, name, c.st.lim, now)
+	defer end()
 	switch {
-	case s.counters.blocked(c.app, c.ip, name, c.st.lim, now):
+	case !allowed:
 	case c.sess.kind == KindEmergency && c.st.emergency != nil:
 		ok = s.checkEmergencyCode(c.st.emergency, req.Code, now)
 	case c.sess.kind == KindDirectory && s.o.Directory != nil:

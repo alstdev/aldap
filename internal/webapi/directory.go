@@ -168,36 +168,47 @@ func refuseLink(w http.ResponseWriter) {
 // enroll runs one step of the connection of 2FA behind the sign-in
 // limits; it writes every refusal and reports whether the step passed.
 func (s *Server) enroll(w http.ResponseWriter, c *call, username string, step func() error) bool {
-	return s.linkStep(w, c, KindDirectory, s.directoryEnabled(), username, s.adminName(username), step)
+	_, ok := s.linkStep(w, c, KindDirectory, s.directoryEnabled(), username, s.adminName, step)
+	return ok
 }
 
 // linkStep runs one step that checks a name and the code of a link,
 // behind the sign-in limits; it writes every refusal and reports whether
-// the step passed. kind is the kind of account in the events; enabled
-// tells whether this kind of account can use a link here at all; name is
-// the name the failures of username are counted under (countName).
-func (s *Server) linkStep(w http.ResponseWriter, c *call, kind string, enabled bool, username, name string, step func() error) bool {
+// the step passed and the name the failures of username are counted
+// under (nameOf, see countName). kind is the kind of account in the
+// events; enabled tells whether this kind of account can use a link here
+// at all. A locked address is refused before the name is looked up, so
+// its requests stay cheap.
+func (s *Server) linkStep(w http.ResponseWriter, c *call, kind string, enabled bool, username string, nameOf func(string) string, step func() error) (string, bool) {
 	now := s.o.Now()
 	event := func(reason string) {
 		s.o.Events.Emit(events.Event{Event: events.WebLoginFail, Level: events.LevelMedium, ClientIP: c.ip, Account: cleanName(username), Reason: reason,
 			Data: map[string]any{"app": c.app, "kind": kind}})
 	}
-	if s.counters.blocked(c.app, c.ip, name, c.st.lim, now) {
+	if s.counters.blocked(c.app, c.ip, "", c.st.lim, now) {
 		event(ReasonBlocked)
 		refuseLink(w)
-		return false
+		return "", false
+	}
+	name := nameOf(username)
+	end, allowed := s.counters.begin(c.app, c.ip, name, c.st.lim, now)
+	defer end()
+	if !allowed {
+		event(ReasonBlocked)
+		refuseLink(w)
+		return name, false
 	}
 	if !enabled {
 		event(ReasonUnavailable)
 		s.countFailure(c, name, now)
 		refuseLink(w)
-		return false
+		return name, false
 	}
 	err := step()
 	var pe *vault.PolicyError
 	switch {
 	case err == nil:
-		return true
+		return name, true
 	case errors.As(err, &pe):
 		// The pair was right and the link stays valid: nothing is counted.
 		writePolicy(w, pe)
@@ -216,7 +227,7 @@ func (s *Server) linkStep(w http.ResponseWriter, c *call, kind string, enabled b
 		event(ReasonUnavailable)
 		refuseLink(w)
 	}
-	return false
+	return name, false
 }
 
 func (s *Server) handleEnrollStart(w http.ResponseWriter, r *http.Request, c *call) {

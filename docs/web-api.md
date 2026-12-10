@@ -336,6 +336,9 @@ End of sessions:
   `window`, `lock_duration`). They always apply: `ratelimit.enabled = false` and the
   `allow_cidrs` / `allow_accounts` exemptions of `[ratelimit]` do not turn them off.
 - A successful sign-in clears the failures of the name, not of the address.
+- A check in progress counts against the limits until its outcome is known: requests sent at
+  once get at most as many checks as the remaining failures allow, the rest are refused like
+  a locked sign-in. A request from a locked address is refused before the name is looked up.
 - The two calls that connect the 2FA of the panel are counted the same way, and so are the calls
   of the user page that check a password, a 2FA code or the code of a link. The page and the
   panel count apart: a lock in one does not lock the other.

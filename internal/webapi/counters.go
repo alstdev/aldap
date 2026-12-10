@@ -52,6 +52,9 @@ type counter struct {
 	Failures int       `json:"failures"`
 	First    time.Time `json:"first"`
 	Until    time.Time `json:"until,omitzero"`
+	// pending counts the attempts that passed begin and have not ended:
+	// they count against the limit until their outcome is known.
+	pending int
 }
 
 // Block describes a target that a failed sign-in has just locked.
@@ -164,7 +167,7 @@ func (c *counters) liveLocked(id string, l limit, now time.Time) *counter {
 // expired reports whether a counter can no longer lock: its lock ended, or
 // its window passed without a lock.
 func expired(r *counter, l limit, now time.Time) bool {
-	if now.Before(r.Until) {
+	if now.Before(r.Until) || r.pending > 0 {
 		return false
 	}
 	return !r.Until.IsZero() || now.Sub(r.First) >= l.window
@@ -184,6 +187,58 @@ func ipKey(ip string) string {
 		return ip
 	}
 	return p.String()
+}
+
+// attemptTarget is one target an attempt counts against.
+type attemptTarget struct {
+	id, target, key string
+	l               limit
+}
+
+// begin starts a checked attempt of the address and the account. It
+// refuses (false) when either is locked, or when its failures and the
+// attempts already in progress reach the limit: a burst sent at once is
+// held to the limit like attempts sent one by one (Stage 25e E-4, the
+// class of Stage 14 A5-1). The returned function ends the attempt; call it
+// once the failure, if any, was counted. It is safe to call more than
+// once.
+func (c *counters) begin(app, ip, account string, lim limits, now time.Time) (end func(), ok bool) {
+	ipk := ipKey(ip)
+	targets := []attemptTarget{{counterID(app, TargetIP, ipk), TargetIP, ipk, lim.ip}}
+	if account != "" {
+		targets = append(targets, attemptTarget{counterID(app, TargetAccount, account), TargetAccount, account, lim.account})
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.loadLocked()
+	for _, t := range targets {
+		if r := c.liveLocked(t.id, t.l, now); r != nil && (now.Before(r.Until) || r.Failures+r.pending >= t.l.max) {
+			return func() {}, false
+		}
+	}
+	for _, t := range targets {
+		r := c.liveLocked(t.id, t.l, now)
+		if r == nil {
+			if len(c.m) >= maxCounters {
+				c.makeRoomLocked(lim, now)
+			}
+			r = &counter{Key: t.key, Target: t.target, App: app, First: now}
+			c.m[t.id] = r
+		}
+		r.pending++
+	}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			for _, t := range targets {
+				if r := c.m[t.id]; r != nil && r.pending > 0 {
+					r.pending--
+				}
+			}
+		})
+	}, true
 }
 
 // blocked reports whether the address or the account is locked now.
@@ -247,11 +302,18 @@ func (c *counters) failLocked(app, target, key string, lim limits, now time.Time
 
 // succeed forgets the failures of an account after a sign-in. The address
 // keeps its count: one good sign-in must not reset a scan of other names.
+// Attempts of the account still in progress keep counting until they end.
 func (c *counters) succeed(app, account string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if id := counterID(app, TargetAccount, account); c.m[id] != nil {
-		c.deleteLocked(id)
+	id := counterID(app, TargetAccount, account)
+	r := c.m[id]
+	if r == nil {
+		return
+	}
+	c.deleteLocked(id)
+	if r.pending > 0 {
+		c.m[id] = &counter{Key: r.Key, Target: r.Target, App: r.App, First: r.First, pending: r.pending}
 	}
 }
 
@@ -301,7 +363,9 @@ func (c *counters) evictLocked() []string {
 	}
 	all := make([]entry, 0, len(c.m))
 	for id, r := range c.m {
-		all = append(all, entry{id, r})
+		if r.pending == 0 { // an attempt in progress keeps its counter
+			all = append(all, entry{id, r})
+		}
 	}
 	sort.Slice(all, func(i, j int) bool { return lessWorth(all[i].r, all[j].r) })
 	if n > len(all) {
