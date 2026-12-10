@@ -1,0 +1,122 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"reflect"
+	"testing"
+	"time"
+)
+
+// TestClient_PanelCalls: every reading call of the panel asks its own
+// address of the core and decodes the answer.
+func TestClient_PanelCalls(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	until := time.Date(2026, 12, 10, 10, 46, 0, 0, time.UTC)
+	cases := []struct {
+		name string
+		// want is the address of the call with its query.
+		want   string
+		answer string
+		call   func(c *Client) (any, error)
+		// out is what the call returns.
+		out any
+	}{
+		{"users, defaults", "/v1/web/admin/users", `{"users":[],"counts":{"all":0},"total":0,"page":1,"per_page":50}`,
+			func(c *Client) (any, error) { return c.AdminUsers(ctx, browser, UserQuery{}) },
+			UserPage{Users: []User{}, Counts: map[string]int{FilterAll: 0}, Page: 1, PerPage: 50}},
+		{"users, a query", "/v1/web/admin/users?filter=locked&page=3&per_page=25&q=o%27k%26x%3D1",
+			`{"users":[{"account":"o.koval","key":"k1","dn":"CN=Olena Koval,DC=example,DC=org","profiles":["chat"],"access":"ok","blocked":false,` +
+				`"own_password":true,"totp":false,"locked":true,"locked_until":"2026-12-10T10:46:00Z"}],"counts":{"all":9,"locked":1},"total":1,"page":3,"per_page":25}`,
+			func(c *Client) (any, error) {
+				return c.AdminUsers(ctx, browser, UserQuery{Q: "o'k&x=1", Filter: FilterLocked, Page: 3, PerPage: 25})
+			},
+			UserPage{Users: []User{{Account: "o.koval", Key: "k1", DN: "CN=Olena Koval,DC=example,DC=org", Profiles: []string{"chat"}, Access: AccessOK,
+				OwnPassword: true, Locked: true, LockedUntil: &until}}, Counts: map[string]int{FilterAll: 9, FilterLocked: 1}, Total: 1, Page: 3, PerPage: 25}},
+		{"card", "/v1/web/admin/users/CN=Olena%20Koval%2CDC=example%2CDC=org",
+			`{"account":"o.koval","key":"k1","dn":"CN=Olena Koval,DC=example,DC=org","profiles":[],"access":"disabled","blocked":true,"own_password":false,` +
+				`"totp":true,"locked":false,"block":{"account":"o.koval","key":"k1","reason":"r","by":"j.smith","source":"panel","created":"2026-12-10T10:46:00Z","until":null},` +
+				`"locks":[],"history":[{"ts":"2026-12-10T10:46:00Z","event":"lock","failures":10}]}`,
+			func(c *Client) (any, error) { return c.AdminUser(ctx, browser, "CN=Olena Koval,DC=example,DC=org") },
+			UserCard{User: User{Account: "o.koval", Key: "k1", DN: "CN=Olena Koval,DC=example,DC=org", Profiles: []string{}, Access: AccessDisabled, Blocked: true, TOTP: true},
+				Block: &Block{Account: "o.koval", Key: "k1", Reason: "r", By: "j.smith", Source: "panel", Created: until},
+				Locks: []Lock{}, History: []Event{{TS: "2026-12-10T10:46:00Z", Event: "lock", Failures: ptrTo(10)}}}},
+		{"locks", "/v1/web/admin/locks", `[{"target":"ip","key":"203.0.113.24","until":"2026-12-10T10:46:00Z","failures":0,"source":"ids","reason":"spray"}]`,
+			func(c *Client) (any, error) { return c.AdminLocks(ctx, browser) },
+			[]Lock{{Target: TargetIP, Key: "203.0.113.24", Until: until, Source: "ids", Reason: "spray"}}},
+		{"blocks", "/v1/web/admin/blocks", `[]`,
+			func(c *Client) (any, error) { return c.AdminBlocks(ctx, browser) }, []Block{}},
+		{"events, defaults", "/v1/web/admin/events?tail=true", `[]`,
+			func(c *Client) (any, error) { return c.AdminEvents(ctx, browser, EventQuery{}) }, []Event{}},
+		{"events, a query", "/v1/web/admin/events?limit=200&tail=true&types=lock%2Cunlock", `[{"ts":"2026-12-10T10:46:00Z","event":"unlock","account":"o.koval"}]`,
+			func(c *Client) (any, error) {
+				return c.AdminEvents(ctx, browser, EventQuery{Limit: 200, Types: []string{"lock", "unlock"}})
+			},
+			[]Event{{TS: "2026-12-10T10:46:00Z", Event: "unlock", Account: "o.koval"}}},
+		{"apps", "/v1/web/admin/apps",
+			`[{"name":"chat","mode":"vault","transport":"ldaps","listen":[":6636"],"virtual_base":"dc=chat","bases":[],"cache":"replica","auth":"local","second_factor":"none","logins_today":3}]`,
+			func(c *Client) (any, error) { return c.AdminApps(ctx, browser) },
+			[]App{{Name: "chat", Mode: ModeVault, Transport: "ldaps", Listen: []string{":6636"}, VirtualBase: "dc=chat", Bases: []string{}, Cache: "replica",
+				Auth: "local", SecondFactor: "none", LoginsToday: 3}}},
+		{"admins", "/v1/web/admin/admins",
+			`[{"account":"m.bondar","key":"k2","role":"operator","access":"ok","blocked":false,"totp":false,` +
+				`"link":{"purpose":"admin_2fa","by":"j.smith","created":"2026-12-10T10:46:00Z","expires":"2026-12-10T10:46:00Z"}}]`,
+			func(c *Client) (any, error) { return c.AdminAdmins(ctx, browser) },
+			[]Admin{{Account: "m.bondar", Key: "k2", Role: RoleOperator, Access: AccessOK, Link: &LinkInfo{Purpose: "admin_2fa", By: "j.smith", Created: until, Expires: until}}}},
+		{"settings", "/v1/web/admin/settings",
+			`{"mode":"proxy","link":{"configured_s":1800,"stored_s":3600,"effective_s":3600,"min_s":300,"max_s":86400}}`,
+			func(c *Client) (any, error) { return c.AdminSettings(ctx, browser) },
+			Settings{Mode: ModeProxy, Link: LinkSettings{ConfiguredS: 1800, StoredS: ptrTo(int64(3600)), EffectiveS: 3600, MinS: 300, MaxS: 86400}}},
+	}
+	for _, tc := range cases {
+		var method, got, session string
+		_, c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+			method, got, session = r.Method, r.URL.EscapedPath(), r.Header.Get("X-Aldap-Session")
+			if r.URL.RawQuery != "" {
+				got += "?" + r.URL.RawQuery
+			}
+			_, _ = w.Write([]byte(tc.answer))
+		})
+		out, err := tc.call(c)
+		if err != nil {
+			t.Errorf("%s: %v", tc.name, err)
+			continue
+		}
+		if method != http.MethodGet || got != tc.want || session != browser.Session {
+			t.Errorf("%s: %s %s (session %q), want GET %s", tc.name, method, got, session, tc.want)
+		}
+		if !reflect.DeepEqual(out, tc.out) {
+			t.Errorf("%s:\n got %+v\nwant %+v", tc.name, out, tc.out)
+		}
+	}
+}
+
+// TestClient_PanelRefusals: a refusal of the core is an error of every
+// reading call, and nothing of the answer is returned as data.
+func TestClient_PanelRefusals(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	_, c := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"error":"no store is configured","code":"no_store"}`))
+	})
+	calls := map[string]func() error{
+		"users":    func() error { _, err := c.AdminUsers(ctx, browser, UserQuery{}); return err },
+		"user":     func() error { _, err := c.AdminUser(ctx, browser, "x"); return err },
+		"locks":    func() error { _, err := c.AdminLocks(ctx, browser); return err },
+		"blocks":   func() error { _, err := c.AdminBlocks(ctx, browser); return err },
+		"events":   func() error { _, err := c.AdminEvents(ctx, browser, EventQuery{}); return err },
+		"apps":     func() error { _, err := c.AdminApps(ctx, browser); return err },
+		"admins":   func() error { _, err := c.AdminAdmins(ctx, browser); return err },
+		"settings": func() error { _, err := c.AdminSettings(ctx, browser); return err },
+	}
+	for name, call := range calls {
+		if err := call(); !errors.Is(err, ErrConflict) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func ptrTo[T any](v T) *T { return &v }

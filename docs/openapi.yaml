@@ -333,12 +333,19 @@ components:
           required: [locked]
           properties:
             locked: { type: boolean, description: the account has a temporary lock }
+            locked_until: { type: string, format: date-time, description: the end of the temporary lock }
             last_login: { type: string, format: date-time, description: the last successful bind found in the event buffer }
+            last_failure: { type: string, format: date-time, description: the last refused bind found in the event buffer }
+            password_set: { type: string, format: date-time, description: "when the own password was set; in the list only for the accounts of the returned page" }
     WebUserPage:
       type: object
-      required: [users, total, page, per_page]
+      required: [users, counts, total, page, per_page]
       properties:
         users: { type: array, items: { $ref: "#/components/schemas/WebUser" } }
+        counts:
+          type: object
+          description: "per filter (all, blocked, disabled, locked; no_password only with own passwords), how many accounts match the search text"
+          additionalProperties: { type: integer }
         total: { type: integer }
         page: { type: integer }
         per_page: { type: integer }
@@ -348,6 +355,7 @@ components:
         - type: object
           required: [locks, history]
           properties:
+            checked: { type: string, format: date-time, description: when the newest directory copy that holds the account was synced }
             block: { $ref: "#/components/schemas/Block" }
             locks: { type: array, items: { $ref: "#/components/schemas/WebLock" } }
             history: { type: array, items: { $ref: "#/components/schemas/Event" }, description: events of the account in the event buffer }

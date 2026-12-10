@@ -30,6 +30,12 @@ viewer = "Viewer"
 [nav]
 label = "Main menu"
 overview = "Overview"
+users = "Users"
+locks = "Locks"
+events = "Events"
+apps = "Applications"
+admins = "Administrators"
+settings = "Settings"
 
 [time]
 today = "Today, {time}"
@@ -187,6 +193,7 @@ one = "{with} of {n} user has a password"
 other = "{with} of {n} users have a password"
 [overview.blocks]
 title = "Blocks"
+all = "All blocks"
 here = "blocked here"
 locks = "Temporary locks: {accounts}, {addresses}"
 [overview.apps]
@@ -208,6 +215,7 @@ ended = "Ended"
 none = "No application is configured."
 [overview.events]
 title = "Recent events"
+all = "All events"
 time = "Time"
 event = "Event"
 account = "Account"
@@ -274,3 +282,240 @@ settings_changed = "Settings changed"
 [event.lock_failures]
 one = "Temporary lock after {n} failed sign-in"
 other = "Temporary lock after {n} failed sign-ins"
+
+[time.span.minutes]
+one = "{n} minute"
+other = "{n} minutes"
+[time.span.hours]
+one = "{n} hour"
+other = "{n} hours"
+[time.span.days]
+one = "{n} day"
+other = "{n} days"
+
+[users]
+title = "Users"
+lead = "People from the directory who can sign in to applications through this service."
+search = "Search by name or user name"
+show = "Show"
+open = "Open"
+open_label = "Open: {name}"
+blocked_by = "by {by}, {date}"
+range = "{from}–{to} of {total}"
+prev = "Previous"
+next = "Next"
+none = "No user matches."
+[users.filter]
+all = "All"
+blocked = "Blocked here"
+disabled = "Disabled in the directory"
+no_password = "No password"
+locked = "Locked now"
+count = "{name} · {n}"
+[users.col]
+user = "User"
+access = "Access"
+password = "Password"
+app = "Authenticator app"
+last = "Last sign-in"
+actions = "Actions"
+[users.access]
+active = "Active"
+blocked = "Blocked here"
+disabled = "Disabled in the directory"
+expired = "Expired in the directory"
+locked_ad = "Locked in the directory"
+locked = "Temporary lock"
+locked_until = "Temporary lock until {time}"
+[users.password]
+set = "Set"
+set_ago = "Set {ago}"
+none = "Not set"
+link = "Password link created, valid until {time}"
+[users.app]
+connected = "Connected"
+[users.last]
+never = "Never"
+failed = "{when}, failed"
+
+[user]
+path = "Path"
+checked = "· checked {ago}"
+[user.access]
+title = "Access"
+[user.directory]
+label = "In the directory:"
+enabled = "Enabled"
+[user.here]
+label = "Here:"
+free = "Not blocked"
+blocked = "Blocked"
+[user.block]
+text = "A block here is stronger than the directory. The user cannot sign in to any application and is hidden from applications until an administrator removes the block. Sessions that are already open in applications are not ended."
+note = "Blocked by {by}, {date}. Reason: {reason}. {until}"
+forever = "Stays until an administrator removes it."
+until = "Ends {date}."
+[user.locks]
+title = "Temporary locks"
+none = "No temporary lock."
+note = "A temporary lock ends by itself."
+[user.lock]
+until = "Until {time}."
+[user.lock.failures]
+one = "Until {time}, after {n} failed sign-in."
+other = "Until {time}, after {n} failed sign-ins."
+[user.password]
+title = "Password"
+[user.app]
+title = "Authenticator app"
+none = "Not connected"
+note = "The user connects the app on the password page after signing in."
+[user.history]
+title = "History"
+when = "When"
+who = "Who"
+action = "Action"
+system = "System"
+none = "The service keeps no events of this user right now."
+
+[locks]
+title = "Locks"
+lead = "Temporary locks end by themselves. A block set here stays until an administrator removes it."
+[locks.temp]
+title = "Temporary locks"
+none = "Nothing is locked right now."
+[locks.col]
+kind = "What"
+key = "Account or address"
+until = "Until"
+failures = "Cause"
+[locks.kind]
+account = "Account"
+address = "Address"
+[locks.failures]
+one = "{n} failed sign-in"
+other = "{n} failed sign-ins"
+[locks.blocks]
+title = "Blocked here"
+reason = "Reason"
+by = "Blocked by"
+since = "Since"
+forever = "Until removed"
+none = "No user is blocked here."
+
+[events]
+title = "Events"
+lead = "The newest events the service keeps in memory."
+[events.col]
+app = "Application"
+[events.show]
+all = "All"
+signins = "Sign-ins"
+blocks = "Locks and blocks"
+attacks = "Attacks"
+passwords = "Passwords and 2FA"
+admins = "Administrators"
+service = "Service"
+[events.newest]
+one = "Only the newest event is shown."
+other = "Only the newest {n} events are shown."
+
+[apps]
+title = "Applications"
+[apps.col]
+protocol = "Protocol"
+directory = "Directory"
+base = "Base"
+copy = "Directory copy"
+[apps.copy]
+replica = "Kept and updated"
+ttl = "Answers kept for a while"
+none = "Not kept"
+
+[admins]
+title = "Administrators"
+lead = "People who have a role in this panel through their groups in the directory."
+none = "No account of the directory has a role in the panel. Administrators from the directory need role groups and the storage in the configuration file."
+note = "Roles are set by directory groups in the configuration file. The emergency administrator is not listed."
+[admins.col]
+user = "Administrator"
+role = "Role"
+app = "Authenticator app for the panel"
+[admins.app]
+none = "Not connected"
+link = "Link created, valid until {time}"
+
+[settings]
+title = "Settings"
+lead = "These values are kept by the service and take precedence over the configuration file."
+yes = "Yes"
+no = "No"
+[settings.characters]
+one = "{n} character"
+other = "{n} characters"
+[settings.policy]
+title = "Password policy"
+[settings.links]
+title = "One-time links"
+[settings.page]
+title = "Password page"
+[settings.breached]
+warning = "New passwords are not compared with the list of leaked passwords. This is set in the configuration file."
+[settings.min_length]
+label = "Shortest password"
+hint = "A new password must have at least this many characters."
+warning = "Shorter than the recommended 15 characters."
+[settings.max_length]
+label = "Longest password"
+hint = "A longer password is refused."
+[settings.require_upper]
+label = "Upper-case letter required"
+hint = "A new password must have at least one upper-case letter."
+[settings.require_lower]
+label = "Lower-case letter required"
+hint = "A new password must have at least one lower-case letter."
+[settings.require_digit]
+label = "Digit required"
+hint = "A new password must have at least one digit."
+[settings.require_symbol]
+label = "Symbol required"
+hint = "A new password must have at least one character that is not a letter or a digit."
+[settings.ascii_only]
+label = "Latin letters, digits and common symbols only"
+hint = "Such a password can be typed on any keyboard."
+[settings.deny_username]
+label = "User name not allowed in the password"
+hint = "A password that contains the user name is refused."
+[settings.history]
+label = "Previous passwords that cannot be used again"
+hint = "A new password must differ from this many previous ones."
+off = "Not checked"
+[settings.history.count]
+one = "{n} previous password"
+other = "{n} previous passwords"
+[settings.link]
+label = "How long a new link works"
+hint = "For links that set a password and links that connect the authenticator app of an administrator."
+[settings.generator]
+title = "Password generator"
+[settings.generator.kind]
+label = "Kind offered first"
+hint = "The user can switch to the other kind."
+words = "Words"
+chars = "Characters"
+[settings.generator.words]
+label = "Number of words"
+hint = "For a password made of words."
+[settings.generator.length]
+label = "Length"
+hint = "For a password made of characters."
+[settings.org_name]
+label = "Name of the organization"
+hint = "Shown on the password page."
+[settings.support]
+label = "Support contacts"
+hint = "Shown on the password page to people who cannot sign in."
+
+[event.lock_failures_from]
+one = "Temporary lock after {n} failed sign-in from {address}"
+other = "Temporary lock after {n} failed sign-ins from {address}"

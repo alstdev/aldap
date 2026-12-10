@@ -31,3 +31,10 @@
 
 {{define "alert"}}<div class="alert" id="alert" role="alert">{{template "icon-alert"}}<span>{{.}}</span></div>{{end}}
 {{define "notice"}}<div class="alert alert-ok" role="status">{{template "icon-ok"}}<span>{{.}}</span></div>{{end}}
+
+{{define "pills"}}<div class="group">
+<span class="group-label" id="f-label">{{.Label}}</span>
+<div class="pills" role="group" aria-labelledby="f-label">
+{{range .Items}}<a class="pill-link" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}}>{{.Label}}</a>
+{{end}}</div>
+</div>{{end}}

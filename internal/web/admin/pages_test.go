@@ -1,0 +1,787 @@
+package admin
+
+import (
+	"html/template"
+	"net/http"
+	"net/url"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"aldap/internal/web"
+	"aldap/internal/web/core"
+	"aldap/internal/web/webtest"
+)
+
+// panelPages lists the pages of the panel with the call of the core that
+// brings the data of each and the text of its item of the menu.
+var panelPages = []struct {
+	path, call, nav string
+}{
+	{pathUsers, "users", "nav.users"},
+	{cardHref(dnKoval), "user", "nav.users"},
+	{pathLocks, "locks", "nav.locks"},
+	{pathEvents, "events", "nav.events"},
+	{pathApps, "apps", "nav.apps"},
+	{pathAdmins, "admins", "nav.admins"},
+	{pathSettings, "settings", "nav.settings"},
+}
+
+// TestPages_RequireSession: no page of the panel is shown and no data is
+// read without a session.
+func TestPages_RequireSession(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	for _, pg := range panelPages {
+		r := e.get(pg.path)
+		if r.Code != http.StatusSeeOther || r.Header().Get("Location") != pathSignIn {
+			t.Errorf("GET %s: %d %q", pg.path, r.Code, r.Header().Get("Location"))
+		}
+		if r.body != "" {
+			t.Errorf("GET %s: the answer has a body", pg.path)
+		}
+	}
+	if n := e.core.called(""); n != 0 {
+		t.Errorf("%d calls of the core without a session", n)
+	}
+	// A cookie of a session the core does not know leads to the sign-in
+	// page as well, and the cookie is removed.
+	e.cookies[cookieSession], e.cookies[cookieCSRF] = "c29tZW9uZS1lbHNlLXNlc3Npb24taWQtMDEyMzQ1Njc4OWFiY2RlZg", testCSRF
+	r := e.get(pathUsers)
+	if r.Code != http.StatusSeeOther || r.Header().Get("Location") != "/sign-in?notice=ended" || e.cookies[cookieSession] != "" {
+		t.Errorf("unknown session: %d %q", r.Code, r.Header().Get("Location"))
+	}
+	if n := e.core.called("users"); n != 0 {
+		t.Errorf("the list was read %d times with an unknown session", n)
+	}
+}
+
+// TestPages_Shown: every page is served in both languages with the
+// headers of SPEC §20.3, without inline scripts or styles, and marks its
+// item of the menu (scenarios 91, 92).
+func TestPages_Shown(t *testing.T) {
+	t.Parallel()
+	for _, lang := range []string{"en", "uk"} {
+		e := newEnv(t)
+		e.lang = langHeader[lang]
+		e.signIn()
+		for _, pg := range panelPages {
+			name := lang + " " + pg.path
+			r := e.get(pg.path)
+			if r.Code != http.StatusOK {
+				t.Errorf("%s: %d", name, r.Code)
+				continue
+			}
+			h := r.Header()
+			for header, want := range map[string]string{
+				"Content-Security-Policy": web.ContentSecurityPolicy,
+				"Referrer-Policy":         "no-referrer",
+				"X-Content-Type-Options":  "nosniff",
+				"Cache-Control":           "no-store",
+				"Content-Type":            "text/html; charset=utf-8",
+			} {
+				if h.Get(header) != want {
+					t.Errorf("%s: %s = %q", name, header, h.Get(header))
+				}
+			}
+			webtest.CheckNoInline(t, name, r.body)
+			if !strings.Contains(r.body, `<html lang="`+lang+`"`) {
+				t.Errorf("%s: the page does not name its language", name)
+			}
+			if n := strings.Count(r.body, `aria-current="page"`); n != 1 {
+				t.Errorf("%s: %d current items of the menu", name, n)
+			}
+			if !strings.Contains(r.body, `aria-current="page">`+template.HTMLEscapeString(e.text(pg.nav))+`</a>`) {
+				t.Errorf("%s: the current item of the menu is not %s", name, pg.nav)
+			}
+			e.has(r, "top.skip", "top.signout")
+			if call, who := e.core.lastCall(); who.Session != testSession || who.Addr.String() != "203.0.113.7" {
+				t.Errorf("%s: call %q of %+v", name, call, who)
+			}
+		}
+	}
+}
+
+// TestPages_CoreFailures: a page whose data the core does not give shows
+// the page of the failure, never a part of the data or the text of the
+// core.
+func TestPages_CoreFailures(t *testing.T) {
+	t.Parallel()
+	failures := []struct {
+		name string
+		err  error
+		want int
+		key  string
+	}{
+		{"down", core.ErrUnavailable, http.StatusServiceUnavailable, "error.down.title"},
+		{"busy", coreError(503, "busy"), http.StatusServiceUnavailable, "error.down.title"},
+		{"locked", coreError(503, "store_locked"), http.StatusInternalServerError, "error.failed.title"},
+		{"forbidden", coreError(403, "forbidden"), http.StatusInternalServerError, "error.failed.title"},
+	}
+	pages := append([]struct{ path, call, nav string }{}, panelPages...)
+	// Blocks are read for the list of users and for the page of locks.
+	pages = append(pages, struct{ path, call, nav string }{pathUsers, "blocks", ""}, struct{ path, call, nav string }{pathLocks, "blocks", ""})
+	for _, pg := range pages {
+		for _, f := range failures {
+			name := pg.path + " " + pg.call + " " + f.name
+			e := newEnv(t)
+			e.signIn()
+			e.core.failWith(pg.call, f.err)
+			r := e.get(pg.path)
+			if r.Code != f.want {
+				t.Errorf("%s: %d, want %d", name, r.Code, f.want)
+			}
+			e.has(r, f.key, "error.home")
+			if strings.Contains(r.body, "text of the core") || strings.Contains(r.body, "<table") {
+				t.Errorf("%s: the page shows data or the text of the core", name)
+			}
+			if e.cookies[cookieSession] == "" {
+				t.Errorf("%s: the session was dropped", name)
+			}
+			webtest.CheckNoInline(t, name, r.body)
+		}
+		// The session ends between the check and the reading of the data.
+		e := newEnv(t)
+		e.signIn()
+		e.core.failWith(pg.call, coreError(401, "session_required"))
+		r := e.get(pg.path)
+		if r.Code != http.StatusSeeOther || r.Header().Get("Location") != "/sign-in?notice=ended" || e.cookies[cookieSession] != "" {
+			t.Errorf("%s %s: ended session: %d %q", pg.path, pg.call, r.Code, r.Header().Get("Location"))
+		}
+	}
+}
+
+// TestPages_ReadOnly: the pages take no form.
+func TestPages_ReadOnly(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.signIn()
+	calls := e.core.called("")
+	for _, pg := range panelPages {
+		if r := e.post(pg.path, url.Values{"account": {dnKoval}}); r.Code != http.StatusNotFound && r.Code != http.StatusMethodNotAllowed {
+			t.Errorf("POST %s: %d", pg.path, r.Code)
+		}
+	}
+	if n := e.core.called("users") + e.core.called("user ") + e.core.called("settings"); n != 0 {
+		t.Errorf("a form reached the data of the core (%d calls, %d before)", n, calls)
+	}
+}
+
+func TestUsers_Query(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.signIn()
+	r := e.get(pathUsers)
+	if want := (core.UserQuery{Filter: core.FilterAll, Page: 1, PerPage: usersPerPage}); e.core.userQuery != want {
+		t.Fatalf("query %+v, want %+v", e.core.userQuery, want)
+	}
+	// The first page of six accounts out of 1248: no way back, a way on.
+	for _, want := range []string{
+		`<a class="pill-link" href="/users" aria-current="true">All · 1,248</a>`,
+		`<a class="pill-link" href="/users?filter=blocked">Blocked here · 7</a>`,
+		`<a class="pill-link" href="/users?filter=no_password">No password · 146</a>`,
+		`<span class="btn-plain" aria-disabled="true">Previous</span>`,
+		`<a class="btn-plain" href="/users?page=2">Next</a>`,
+		`1–6 of 1,248`,
+		`href="/users/card?account=CN%3DOlena&#43;Koval%2COU%3DOffice%2CDC%3Dexample%2CDC%3Dorg" aria-label="Open: o.koval"`,
+	} {
+		if !strings.Contains(r.body, want) {
+			t.Errorf("the first page lacks %s", want)
+		}
+	}
+	if strings.Contains(r.body, `name="filter"`) {
+		t.Error("the search form carries the default filter")
+	}
+
+	// A search, a filter and a page are passed on and kept in every link.
+	r = e.get("/users?q=+koval+&filter=locked&page=3")
+	if want := (core.UserQuery{Q: "koval", Filter: core.FilterLocked, Page: 3, PerPage: usersPerPage}); e.core.userQuery != want {
+		t.Fatalf("query %+v, want %+v", e.core.userQuery, want)
+	}
+	for _, want := range []string{
+		`name="q" type="search"`, `value="koval">`,
+		`<input type="hidden" name="filter" value="locked">`,
+		`<a class="pill-link" href="/users?q=koval">All · 1,248</a>`,
+		`<a class="pill-link" href="/users?filter=locked&amp;q=koval" aria-current="true">Locked now · 3</a>`,
+		`<a class="btn-plain" href="/users?filter=locked&amp;page=2&amp;q=koval">Previous</a>`,
+		`<a class="btn-plain" href="/users?filter=locked&amp;page=4&amp;q=koval">Next</a>`,
+		`51–56 of 1,248`,
+	} {
+		if !strings.Contains(r.body, want) {
+			t.Errorf("the third page lacks %s", want)
+		}
+	}
+
+	// The last page has no way on.
+	e.core.set(func(f *fakeCore) { f.users.Total = 31 })
+	r = e.get("/users?page=2")
+	for _, want := range []string{`<a class="btn-plain" href="/users">Previous</a>`, `<span class="btn-plain" aria-disabled="true">Next</span>`, `26–31 of 31`} {
+		if !strings.Contains(r.body, want) {
+			t.Errorf("the last page lacks %s", want)
+		}
+	}
+}
+
+// TestUsers_BadInput: an address nobody can reach by the links of the
+// page is not found, and the core is not asked.
+func TestUsers_BadInput(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.signIn()
+	for _, target := range []string{
+		"/users?filter=nothing", "/users?filter=ALL", "/users?page=0", "/users?page=-1", "/users?page=x", "/users?page=1.5",
+		"/users?page=99999999999999999999", "/users?page=1048577", "/users?q=" + strings.Repeat("a", maxSearchLen+1),
+	} {
+		r := e.get(target)
+		if r.Code != http.StatusNotFound {
+			t.Errorf("GET %.40s: %d", target, r.Code)
+		}
+		e.has(r, "error.notfound.title")
+	}
+	if n := e.core.called("users"); n != 0 {
+		t.Errorf("the core was asked %d times", n)
+	}
+	// The longest search text is served.
+	if r := e.get("/users?q=" + strings.Repeat("a", maxSearchLen)); r.Code != http.StatusOK {
+		t.Errorf("the longest search: %d", r.Code)
+	}
+}
+
+// TestUsers_Escaping: the search text and the values of the directory are
+// data, never markup.
+func TestUsers_Escaping(t *testing.T) {
+	t.Parallel()
+	const evil = `"><script>alert(1)</script><img src=x>`
+	e := newEnv(t)
+	e.signIn()
+	e.core.set(func(f *fakeCore) {
+		f.users.Users[0].Account, f.users.Users[0].UPN, f.users.Users[0].DN = evil, evil+"@example.org", "CN="+evil
+		f.blocks[0].By = evil
+	})
+	r := e.get("/users?q=" + url.QueryEscape(evil))
+	if r.Code != http.StatusOK {
+		t.Fatalf("%d", r.Code)
+	}
+	if e.core.userQuery.Q != evil {
+		t.Errorf("the search text was changed: %q", e.core.userQuery.Q)
+	}
+	for _, bad := range []string{"<script>alert", "<img src=x", `value=""><`} {
+		if strings.Contains(r.body, bad) {
+			t.Errorf("the page has %q", bad)
+		}
+	}
+	if !strings.Contains(r.body, template.HTMLEscapeString(evil)) {
+		t.Error("the page does not show the escaped text")
+	}
+	webtest.CheckNoInline(t, "users", r.body)
+}
+
+func TestUsers_States(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.signIn()
+	r := e.get(pathUsers)
+	for _, want := range []string{
+		// Who blocked the account and when comes from the block.
+		`<span class="chip chip-bad">`, `<span class="cell-sub">by j.smith, 2 Dec</span>`,
+		`Temporary lock until 10:46`, `Password link created, valid until 10:35`, `Set 12 days ago`, `Set 3 months ago`,
+		`<time datetime="2026-12-10T09:12:00Z">Today, 09:12</time>`, `<time datetime="2026-12-10T10:31:00Z">Today, 10:31, failed</time>`,
+		`<time datetime="2026-11-14T11:02:00Z">14 Nov</time>`, `<td>Never</td>`, `<td>Not set</td>`, `<td>Connected</td>`,
+	} {
+		if !strings.Contains(r.body, want) {
+			t.Errorf("the list lacks %s", want)
+		}
+	}
+	if e.core.called("blocks") != 1 {
+		t.Errorf("blocks were read %d times", e.core.called("blocks"))
+	}
+
+	// Other states of an account.
+	e.core.set(func(f *fakeCore) {
+		u := f.users.Users
+		u[0].PasswordSet, u[0].Access = nil, core.AccessExpired
+		u[1].LockedUntil, u[1].LastFailure = nil, nil
+		u[2].Access = core.AccessLockedAD
+		u[4].Access = "something new"
+		u[5].UPN, u[5].DN = "", u[5].Account
+		f.users.Counts[core.FilterBlocked] = 0
+	})
+	r = e.get(pathUsers)
+	e.has(r, "users.access.expired", "users.access.locked_ad", "users.access.locked", "users.password.set", "users.access.disabled")
+	if strings.Contains(r.body, "something new") {
+		t.Error("an unknown state of the directory is shown as it came")
+	}
+	if e.core.called("blocks") != 1 || strings.Contains(r.body, "by j.smith") {
+		t.Error("blocks are read although no account is blocked")
+	}
+	if strings.Count(r.body, `<span class="cell-sub mono">`) != 5 {
+		t.Errorf("an account without another name has a second line")
+	}
+
+	// Without a storage nothing says who blocked an account.
+	e.core.set(func(f *fakeCore) { f.noStore, f.users.Counts[core.FilterBlocked] = true, 7 })
+	if r = e.get(pathUsers); r.Code != http.StatusOK || strings.Contains(r.body, "by j.smith") {
+		t.Errorf("without a storage: %d", r.Code)
+	}
+
+	// Nothing matches.
+	e.core.set(func(f *fakeCore) { f.users.Users, f.users.Total = nil, 0 })
+	r = e.get("/users?q=nobody")
+	e.has(r, "users.none")
+	if strings.Contains(r.body, `class="pager"`) || strings.Contains(r.body, "<table") {
+		t.Error("an empty list has a table or pages")
+	}
+}
+
+// TestUsers_Proxy: in proxy mode nothing about own passwords is shown
+// (scenario 97).
+func TestUsers_Proxy(t *testing.T) {
+	t.Parallel()
+	for _, lang := range []string{"en", "uk"} {
+		e := newEnv(t)
+		e.core.mode, e.lang = core.ModeProxy, langHeader[lang]
+		e.signIn()
+		r := e.get(pathUsers)
+		if r.Code != http.StatusOK {
+			t.Fatalf("%s: %d", lang, r.Code)
+		}
+		for _, key := range []string{"users.col.password", "users.col.app"} {
+			if strings.Contains(r.body, `<th scope="col">`+e.text(key)+`</th>`) {
+				t.Errorf("%s: the list has the column %s", lang, key)
+			}
+		}
+		e.hasNot(r, "users.filter.no_password", "users.password.none", "users.app.connected")
+		if strings.Contains(r.body, "no_password") {
+			t.Errorf("%s: the page links the filter of own passwords", lang)
+		}
+		e.has(r, "users.col.user", "users.col.access", "users.col.last", "users.filter.locked")
+		if r := e.get("/users?filter=no_password"); r.Code != http.StatusNotFound {
+			t.Errorf("%s: the filter of own passwords: %d", lang, r.Code)
+		}
+		if e.core.called("users") != 1 {
+			t.Errorf("%s: the core was asked for the filter of own passwords", lang)
+		}
+
+		r = e.get(cardHref(dnKoval))
+		if r.Code != http.StatusOK {
+			t.Fatalf("%s: card %d", lang, r.Code)
+		}
+		e.hasNot(r, "user.app.title", "user.app.note", "users.password.none", "user.app.none")
+		if strings.Contains(r.body, `id="pw-h"`) || strings.Contains(r.body, `id="au-h"`) {
+			t.Errorf("%s: the card has the sections of own passwords", lang)
+		}
+		e.has(r, "user.access.title", "user.locks.title", "user.history.title")
+	}
+}
+
+func TestUser_BadAddress(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.signIn()
+	for _, target := range []string{pathUser, pathUser + "?account=", pathUser + "?account=" + strings.Repeat("a", 513), pathUser + "?dn=" + url.QueryEscape(dnKoval)} {
+		if r := e.get(target); r.Code != http.StatusNotFound {
+			t.Errorf("GET %.50s: %d", target, r.Code)
+		}
+	}
+	if n := e.core.called("user "); n != 0 {
+		t.Errorf("the core was asked %d times", n)
+	}
+	// An account the core does not know.
+	r := e.get(cardHref("CN=Nobody,DC=example,DC=org"))
+	if r.Code != http.StatusNotFound {
+		t.Errorf("unknown account: %d", r.Code)
+	}
+	e.has(r, "error.notfound.title", "error.home")
+	if call, _ := e.core.lastCall(); call != "user CN=Nobody,DC=example,DC=org" {
+		t.Errorf("call %q", call)
+	}
+}
+
+func TestUser_States(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.signIn()
+	// The card of the mockup: a temporary lock, a history of three rows.
+	r := e.get(cardHref(dnKoval))
+	for _, want := range []string{
+		`<title>o.koval · ALDAP</title>`, `<a href="/users">Users</a>`,
+		`<span class="mono small">o.koval@example.org</span>`, `Temporary lock until 10:46`,
+		`<span class="strong">Enabled</span> <span class="fine muted">· checked 4 minutes ago</span>`, `<span class="strong">Not blocked</span>`,
+		`<span class="strong">Until 10:46, after 10 failed sign-ins.</span>`,
+		`<span class="strong">Set 3 months ago</span>`, `<span class="strong">Not connected</span>`,
+		// The newest row first; who acted: the address of the failures, the
+		// user, the administrator.
+		`<td><time datetime="2026-12-10T10:31:00Z">Today, 10:31</time></td><td>System</td><td>Temporary lock after 10 failed sign-ins from 198.51.100.7</td>`,
+		`<td><time datetime="2026-09-12T09:40:00Z">12 Sep, 09:40</time></td><td class="mono">o.koval</td>`,
+		`<td><time datetime="2026-09-12T09:31:00Z">12 Sep, 09:31</time></td><td class="mono">j.smith</td>`,
+	} {
+		if !strings.Contains(r.body, want) {
+			t.Errorf("the card lacks %s", want)
+		}
+	}
+	if i, j := strings.Index(r.body, "2026-12-10T10:31"), strings.Index(r.body, "2026-09-12T09:31"); i < 0 || j < i {
+		t.Error("the history is not newest first")
+	}
+
+	// A blocked account: who, when, why and until when.
+	blocked := sampleUsers().Users[3]
+	card := core.UserCard{User: blocked, Block: &sampleBlocks()[0], History: []core.Event{
+		{TS: "not a time", Event: "local_block_set", Account: "a.marchenko", Data: map[string]any{"by": ""}},
+	}}
+	e.core.set(func(f *fakeCore) { f.cards[dnBlocked] = card })
+	r = e.get(cardHref(dnBlocked))
+	for _, want := range []string{
+		`<span class="chip chip-bad">`, `<span class="strong">Blocked</span>`,
+		`Blocked by j.smith, 2 Dec, 14:00. Reason: Left the company. Stays until an administrator removes it.`,
+		`<span>No temporary lock.</span>`, `<span class="strong">Set</span>`, `<span class="strong">Connected</span>`,
+		`<td>—</td><td>System</td>`,
+	} {
+		if !strings.Contains(r.body, want) {
+			t.Errorf("the card of a blocked account lacks %s", want)
+		}
+	}
+	e.hasNot(r, "user.checked")
+
+	// A block with an end, an account the directory refuses, a lock
+	// without a count, no history.
+	until := day(12, 24, 9, 0)
+	card.Block = &core.Block{Account: "a.marchenko", By: "api", Reason: "Vacation", Created: day(12, 9, 8, 0), Until: &until}
+	card.Access, card.History = core.AccessDisabled, nil
+	card.Locks = []core.Lock{{Target: core.TargetAccount, Key: "a.marchenko", Until: day(12, 11, 7, 30), Source: "manual"}}
+	e.core.set(func(f *fakeCore) { f.cards[dnBlocked] = card })
+	r = e.get(cardHref(dnBlocked))
+	for _, want := range []string{
+		`Blocked by api, 9 Dec, 08:00. Reason: Vacation. Ends 24 Dec, 09:00.`, `<span class="strong">Disabled in the directory</span>`,
+		`<span class="strong">Until 11 Dec, 07:30.</span>`, `The service keeps no events of this user right now.`,
+	} {
+		if !strings.Contains(r.body, want) {
+			t.Errorf("the second card lacks %s", want)
+		}
+	}
+
+	// An active account has no chip next to its name; one that is only
+	// disabled in the directory has a neutral chip.
+	card = core.UserCard{User: sampleUsers().Users[0]}
+	e.core.set(func(f *fakeCore) { f.cards[dnBlocked] = card })
+	if r = e.get(cardHref(dnBlocked)); strings.Contains(r.body, `class="chip`) {
+		t.Error("an active account has a chip")
+	}
+	card.Access = core.AccessDisabled
+	e.core.set(func(f *fakeCore) { f.cards[dnBlocked] = card })
+	if r = e.get(cardHref(dnBlocked)); !strings.Contains(r.body, `<span class="chip">`) {
+		t.Error("a disabled account has no neutral chip")
+	}
+
+	// Values of the directory are data, never markup.
+	const evil = `<script>alert(1)</script>`
+	card.Account, card.UPN = evil, evil
+	card.Block, card.Blocked = &core.Block{By: evil, Reason: evil, Created: day(12, 9, 8, 0)}, true
+	card.History = []core.Event{{TS: day(12, 9, 8, 0).Format(time.RFC3339), Event: evil, Data: map[string]any{"by": evil}}}
+	e.core.set(func(f *fakeCore) { f.cards[dnBlocked] = card })
+	r = e.get(cardHref(dnBlocked))
+	if r.Code != http.StatusOK || strings.Contains(r.body, evil) || !strings.Contains(r.body, template.HTMLEscapeString(evil)) {
+		t.Errorf("escaping: %d", r.Code)
+	}
+	webtest.CheckNoInline(t, "card", r.body)
+}
+
+func TestLocks_States(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.signIn()
+	r := e.get(pathLocks)
+	for _, want := range []string{
+		`<td>Account</td><td class="mono">o.koval</td><td><time datetime="2026-12-10T10:46:00Z">10:46</time></td><td>10 failed sign-ins</td><td class="mono">chat</td>`,
+		`<td>Address</td><td class="mono">203.0.113.24</td><td><time datetime="2026-12-10T11:15:00Z">11:15</time></td><td>—</td><td>—</td>`,
+		`<a class="strong" href="/users/card?account=CN%3DAlex&#43;Marchenko%2COU%3DOffice%2CDC%3Dexample%2CDC%3Dorg">a.marchenko</a>`,
+		`<td>Left the company</td><td>j.smith</td><td><time datetime="2026-12-02T14:00:00Z">2 Dec, 14:00</time></td><td>Until removed</td>`,
+	} {
+		if !strings.Contains(r.body, want) {
+			t.Errorf("the page lacks %s", want)
+		}
+	}
+
+	// A block with an end and without a known entry of the directory.
+	until := day(12, 24, 9, 0)
+	e.core.set(func(f *fakeCore) {
+		f.blocks = []core.Block{{Account: "old.account", Key: "key-old", Reason: "<b>x</b>", By: "api", Created: day(12, 9, 8, 0), Until: &until}}
+	})
+	r = e.get(pathLocks)
+	for _, want := range []string{`<span class="strong">old.account</span>`, `<td>24 Dec, 09:00</td>`, `&lt;b&gt;x&lt;/b&gt;`} {
+		if !strings.Contains(r.body, want) {
+			t.Errorf("the page lacks %s", want)
+		}
+	}
+
+	// Nothing is locked and nobody is blocked.
+	e.core.set(func(f *fakeCore) { f.locks, f.blocks = nil, nil })
+	r = e.get(pathLocks)
+	e.has(r, "locks.temp.none", "locks.blocks.none", "locks.blocks.title")
+	if strings.Contains(r.body, "<table") {
+		t.Error("an empty page has a table")
+	}
+
+	// Without a storage there are no blocks to show.
+	e.core.set(func(f *fakeCore) { f.noStore = true })
+	r = e.get(pathLocks)
+	if r.Code != http.StatusOK {
+		t.Fatalf("without a storage: %d", r.Code)
+	}
+	e.has(r, "locks.temp.title", "locks.temp.none")
+	e.hasNot(r, "locks.blocks.title", "locks.blocks.none")
+}
+
+func TestEvents_States(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.signIn()
+	e.core.set(func(f *fakeCore) { f.events[2].Profile = "chat" })
+	r := e.get(pathEvents)
+	if q := e.core.eventQuery; q.Limit != eventsShown || q.Types != nil {
+		t.Fatalf("query %+v", q)
+	}
+	for _, want := range []string{
+		`<a class="pill-link" href="/events" aria-current="true">All</a>`, `<a class="pill-link" href="/events?show=sign-ins">Sign-ins</a>`,
+		`<td><time datetime="2026-12-10T10:42:00Z">10:42</time></td><td><span class="event-warn">`,
+		`<td class="mono">o.koval</td><td class="mono">198.51.100.7</td><td class="mono">chat</td>`,
+		`<td>—</td><td>—</td><td>—</td>`,
+	} {
+		if !strings.Contains(r.body, want) {
+			t.Errorf("the page lacks %s", want)
+		}
+	}
+	if i, j := strings.Index(r.body, "2026-12-10T10:42"), strings.Index(r.body, "2026-12-10T09:41"); i < 0 || j < i {
+		t.Error("the events are not newest first")
+	}
+	e.hasNot(r, "overview.events.none")
+	if strings.Contains(r.body, "Only the newest") {
+		t.Error("a short list says that it is cut")
+	}
+
+	// Every filter asks the core for its own types and marks itself.
+	seen := map[string]bool{}
+	for _, g := range eventGroups[1:] {
+		r = e.get(pathEvents + "?show=" + g.value)
+		if r.Code != http.StatusOK || !reflect.DeepEqual(e.core.eventQuery.Types, g.types) || e.core.eventQuery.Limit != eventsShown {
+			t.Errorf("show=%s: %d %+v", g.value, r.Code, e.core.eventQuery)
+		}
+		if !strings.Contains(r.body, `<a class="pill-link" href="/events?show=`+g.value+`" aria-current="true">`+e.text(g.key)+`</a>`) ||
+			strings.Count(r.body, `aria-current="true"`) != 1 {
+			t.Errorf("show=%s: the filter is not marked", g.value)
+		}
+		for _, typ := range g.types {
+			if seen[typ] {
+				t.Errorf("the type %s is in two filters", typ)
+			}
+			seen[typ] = true
+		}
+	}
+
+	// A filter the page does not offer.
+	calls := e.core.called("events")
+	for _, target := range []string{"/events?show=nothing", "/events?show=Sign-ins", "/events?show=bind_ok"} {
+		if r := e.get(target); r.Code != http.StatusNotFound {
+			t.Errorf("GET %s: %d", target, r.Code)
+		}
+	}
+	if e.core.called("events") != calls {
+		t.Error("the core was asked for an unknown filter")
+	}
+
+	// A full page says that older events are not shown.
+	e.core.set(func(f *fakeCore) {
+		f.events = make([]core.Event, eventsShown)
+		for i := range f.events {
+			f.events[i] = core.Event{TS: day(12, 10, 9, 0).Add(time.Duration(i) * time.Second).Format(time.RFC3339Nano), Event: "bind_ok", Account: "j.smith"}
+		}
+	})
+	r = e.get(pathEvents)
+	if !strings.Contains(r.body, "Only the newest 200 events are shown.") || strings.Count(r.body, "<tr><td><time") != eventsShown {
+		t.Error("a full page does not say that it is cut")
+	}
+
+	// Nothing to show; an event without a time keeps its row.
+	e.core.set(func(f *fakeCore) { f.events = nil })
+	e.has(e.get(pathEvents+"?show=attacks"), "overview.events.none")
+}
+
+func TestApps_States(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.signIn()
+	e.core.set(func(f *fakeCore) {
+		f.apps[0].Transport, f.apps[0].Upstream, f.apps[0].VirtualBase, f.apps[0].Cache = "ldaps", "ad", "dc=chat,dc=example,dc=org", "replica"
+		f.apps[1].Transport, f.apps[1].VirtualBase, f.apps[1].Cache = "starttls", "dc=wiki,dc=example,dc=org", "ttl"
+		f.apps[2].Transport, f.apps[2].VirtualBase, f.apps[2].Cache = "ldaps", "dc=crm,dc=example,dc=org", "none"
+	})
+	r := e.get(pathApps)
+	for _, want := range []string{
+		`<td class="mono">chat</td><td>6636</td><td class="mono">ldaps</td><td class="mono">ad</td><td class="mono">dc=chat,dc=example,dc=org</td><td>Kept and updated</td>`,
+		`<td class="mono">starttls</td><td>—</td><td class="mono">dc=wiki,dc=example,dc=org</td><td>Answers kept for a while</td>`,
+		`<td>Not kept</td>`,
+	} {
+		if !strings.Contains(r.body, want) {
+			t.Errorf("the page lacks %s", want)
+		}
+	}
+	e.has(r, "overview.apps.passwords", "overview.apps.second", "overview.apps.transition", "overview.apps.nopassword", "overview.apps.logins")
+
+	// A kind of copy the page does not know is shown as it came, escaped.
+	e.core.set(func(f *fakeCore) { f.apps[0].Cache = "<new>" })
+	if r = e.get(pathApps); !strings.Contains(r.body, "<td>&lt;new&gt;</td>") {
+		t.Error("an unknown kind of copy is not shown")
+	}
+
+	e.core.set(func(f *fakeCore) { f.apps = nil })
+	r = e.get(pathApps)
+	e.has(r, "overview.apps.none")
+	if strings.Contains(r.body, "<table") {
+		t.Error("an empty page has a table")
+	}
+}
+
+// TestApps_Proxy: in proxy mode the page of applications says nothing
+// about own passwords (scenario 97).
+func TestApps_Proxy(t *testing.T) {
+	t.Parallel()
+	for _, lang := range []string{"en", "uk"} {
+		e := newEnv(t)
+		e.core.mode, e.lang = core.ModeProxy, langHeader[lang]
+		e.signIn()
+		r := e.get(pathApps)
+		if r.Code != http.StatusOK {
+			t.Fatalf("%s: %d", lang, r.Code)
+		}
+		e.hasNot(r, "overview.apps.passwords", "overview.apps.second", "overview.apps.transition", "overview.apps.nopassword")
+		e.has(r, "overview.apps.name", "overview.apps.port", "apps.col.protocol", "apps.col.copy", "overview.apps.logins")
+	}
+}
+
+func TestAdmins_States(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.signIn()
+	r := e.get(pathAdmins)
+	for _, want := range []string{
+		`<td class="strong">j.smith</td><td>Administrator</td><td><span class="chip chip-ok">`, `<td>Connected</td>`,
+		`<td class="strong">m.bondar</td><td>Operator</td>`, `<td>Link created, valid until 11:00</td>`,
+		`<td class="strong">s.lee</td><td>Viewer</td><td><span class="chip">`, `<td>Not connected</td>`,
+	} {
+		if !strings.Contains(r.body, want) {
+			t.Errorf("the page lacks %s", want)
+		}
+	}
+	e.has(r, "admins.note", "admins.lead")
+	if strings.Contains(r.body, "key-j.smith") {
+		t.Error("the page shows the key of an account")
+	}
+
+	// A blocked administrator, a role the page does not know.
+	e.core.set(func(f *fakeCore) {
+		f.admins = []core.Admin{{Account: "x.new", Role: "<auditor>", Access: core.AccessOK, Blocked: true}}
+	})
+	r = e.get(pathAdmins)
+	if !strings.Contains(r.body, `<td>&lt;auditor&gt;</td><td><span class="chip chip-bad">`) {
+		t.Error("a blocked administrator with an unknown role is not shown")
+	}
+
+	// Nobody has a role, or nothing is configured for it: the page says
+	// what administrators from the directory need.
+	e.core.set(func(f *fakeCore) { f.noStore = true })
+	r = e.get(pathAdmins)
+	if r.Code != http.StatusOK || strings.Contains(r.body, "<table") {
+		t.Fatalf("without a storage: %d", r.Code)
+	}
+	e.has(r, "admins.none", "admins.note")
+}
+
+func TestSettings_States(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.signIn()
+	r := e.get(pathSettings)
+	for _, want := range []string{
+		`<dt><span class="strong">Shortest password</span><span class="small muted">A new password must have at least this many characters.</span></dt>`,
+		`<dd>15 characters</dd>`, `<dd>128 characters</dd>`, `<dd>5 previous passwords</dd>`, `<dd>30 minutes</dd>`,
+		`<dd>Words</dd>`, `<dd>5</dd>`, `<dd>20 characters</dd>`, `<dd>Example Org</dd>`, `<dd>help@example.org</dd>`,
+	} {
+		if !strings.Contains(r.body, want) {
+			t.Errorf("the page lacks %s", want)
+		}
+	}
+	if yes, no := strings.Count(r.body, "<dd>Yes</dd>"), strings.Count(r.body, "<dd>No</dd>"); yes != 1 || no != 5 {
+		t.Errorf("%d switches on and %d off", yes, no)
+	}
+	e.has(r, "settings.policy.title", "settings.links.title", "settings.generator.title", "settings.page.title")
+	e.hasNot(r, "settings.min_length.warning", "settings.breached.warning")
+	if strings.Contains(r.body, "<form class=\"field") || strings.Contains(r.body, "<input class") {
+		t.Error("the page has a field")
+	}
+
+	// Values weaker than recommended carry their warnings; the effective
+	// values are shown, not the configured ones.
+	e.core.set(func(f *fakeCore) {
+		p := f.settings.Policy
+		p.Effective = core.Policy{MinLength: 8, MaxLength: 64, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSymbol: true, ASCIIOnly: true}
+		p.Warnings = []string{"min_length", "breached_check", "something new"}
+		f.settings.Link.EffectiveS = 7200
+		f.settings.Page.Effective = core.UserPageSettings{Generator: core.Generator{Kind: "chars", Words: 4, Length: 24}}
+	})
+	r = e.get(pathSettings)
+	for _, want := range []string{
+		`<dd>8 characters<span class="setting-warn">`, `Shorter than the recommended 15 characters.`,
+		`New passwords are not compared with the list of leaked passwords.`,
+		`<dd>64 characters</dd>`, `<dd>Not checked</dd>`, `<dd>2 hours</dd>`, `<dd>Characters</dd>`, `<dd>24 characters</dd>`, `<dd>—</dd>`,
+	} {
+		if !strings.Contains(r.body, want) {
+			t.Errorf("the page lacks %s", want)
+		}
+	}
+	if yes, no := strings.Count(r.body, "<dd>Yes</dd>"), strings.Count(r.body, "<dd>No</dd>"); yes != 5 || no != 1 {
+		t.Errorf("%d switches on and %d off", yes, no)
+	}
+	if strings.Contains(r.body, "something new") || strings.Contains(r.body, "15 characters<") {
+		t.Error("the page shows an unknown warning or a configured value")
+	}
+
+	// Without a storage the lifetime of links is all the core answers.
+	e.core.set(func(f *fakeCore) { f.noStore = true })
+	r = e.get(pathSettings)
+	if r.Code != http.StatusOK {
+		t.Fatalf("without a storage: %d", r.Code)
+	}
+	e.has(r, "settings.links.title")
+	e.hasNot(r, "settings.policy.title", "settings.generator.title", "settings.page.title")
+}
+
+// TestSettings_Proxy: in proxy mode the page has only the lifetime of
+// links (scenario 97).
+func TestSettings_Proxy(t *testing.T) {
+	t.Parallel()
+	for _, lang := range []string{"en", "uk"} {
+		e := newEnv(t)
+		e.core.mode, e.lang = core.ModeProxy, langHeader[lang]
+		e.signIn()
+		r := e.get(pathSettings)
+		if r.Code != http.StatusOK {
+			t.Fatalf("%s: %d", lang, r.Code)
+		}
+		e.has(r, "settings.links.title", "settings.link.label")
+		e.hasNot(r, "settings.policy.title", "settings.generator.title", "settings.page.title", "settings.min_length.label")
+	}
+}
+
+// TestOverview_LinksToPages: the overview leads to the full lists.
+func TestOverview_LinksToPages(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.signIn()
+	r := e.get(pathHome)
+	for _, want := range []string{`href="/locks"`, `href="/events"`, `href="/users"`, `href="/apps"`, `href="/admins"`, `href="/settings"`} {
+		if !strings.Contains(r.body, want) {
+			t.Errorf("the overview lacks %s", want)
+		}
+	}
+	e.has(r, "overview.blocks.all", "overview.events.all")
+}

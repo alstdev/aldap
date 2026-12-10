@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.12.0]
+- Stage 24b (administrator panel, pages that show; docs/web.md): a menu and the pages «Users» (search by name, filters with the number of accounts behind each, 25 accounts on a page), the card of a user (access in the directory and here, who blocked the account and why, temporary locks, own password, authenticator app, history), «Locks» (temporary locks and the blocks set here), «Events» (the 200 newest, by group), «Applications», «Administrators» and «Settings» (the values in force). The pages change nothing; the actions come with the next part.
+- In `server.mode = "proxy"` the pages have no column, filter, section or value about own passwords.
+- `GET /v1/web/admin/users` also answers `counts` (accounts per filter for the search text) and, per account, `locked_until`, `last_failure` and `password_set`; `GET /v1/web/admin/users/{account}` also answers `checked` (when the directory copy with the account was synced).
+
 ## [0.11.0]
 - Stage 24a (web container, first part; docs/web.md): the program `aldap-web` with the commands `admin`, `portal`, `healthcheck`, `version`. `aldap-web admin` serves the administrator panel: sign-in (name, password and 2FA code in one form), connecting the 2FA of the panel with a one-time link, and the overview (directory servers, directory copy and a held update, password storage, blocks, applications, the ten latest events, settings weaker than recommended). `aldap-web portal` ends with an error: the user page is not part of this version.
 - Configuration of `aldap-web`: a TOML file and `ALDAP_WEB_*` variables (`core_url`, `core_ca_file`, `token` / `token_file`, `listen`, `[tls]` `cert` and `key`, `trusted_proxies`, `allowed_hosts`, `base_url`, `proxy_protocol`). Unknown keys and unknown variables are errors; a token is never read from a variable.

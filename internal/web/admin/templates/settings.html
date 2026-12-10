@@ -1,0 +1,34 @@
+{{define "settings-list"}}<dl class="settings table-box">
+{{range .}}<div class="setting">
+<dt><span class="strong">{{.Label}}</span><span class="small muted">{{.Hint}}</span></dt>
+<dd>{{.Value}}{{if .Warning}}<span class="setting-warn">{{template "icon-warning"}}<span>{{.Warning}}</span></span>{{end}}</dd>
+</div>
+{{end}}</dl>{{end}}
+
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+<div class="head">
+<h1>{{.T "settings.title"}}</h1>
+<span class="muted">{{.T "settings.lead"}}</span>
+</div>
+{{if .Policy}}<section class="section" aria-labelledby="pp-h">
+<h2 id="pp-h">{{.T "settings.policy.title"}}</h2>
+{{if .Breached}}<ul class="warnings"><li>{{template "icon-warning"}}<span>{{.Breached}}</span></li></ul>{{end}}
+{{template "settings-list" .Policy}}
+</section>{{end}}
+<section class="section" aria-labelledby="ln-h">
+<h2 id="ln-h">{{.T "settings.links.title"}}</h2>
+{{template "settings-list" .Links}}
+</section>
+{{if .Generator}}<section class="section" aria-labelledby="gn-h">
+<h2 id="gn-h">{{.T "settings.generator.title"}}</h2>
+{{template "settings-list" .Generator}}
+</section>{{end}}
+{{if .Page}}<section class="section" aria-labelledby="up-h">
+<h2 id="up-h">{{.T "settings.page.title"}}</h2>
+{{template "settings-list" .Page}}
+</section>{{end}}
+</main>
+</div>{{end}}

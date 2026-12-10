@@ -1,0 +1,18 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+<div class="head">
+<h1>{{.T "apps.title"}}</h1>
+<span class="muted">{{.T "overview.apps.lead"}}</span>
+</div>
+<div class="table-box">
+{{if .Apps}}<table class="table-wide">
+<thead><tr><th scope="col">{{.T "overview.apps.name"}}</th><th scope="col">{{.T "overview.apps.port"}}</th><th scope="col">{{.T "apps.col.protocol"}}</th><th scope="col">{{.T "apps.col.directory"}}</th><th scope="col">{{.T "apps.col.base"}}</th><th scope="col">{{.T "apps.col.copy"}}</th>{{if .Vault}}<th scope="col">{{.T "overview.apps.passwords"}}</th><th scope="col">{{.T "overview.apps.second"}}</th><th scope="col">{{.T "overview.apps.transition"}}</th><th scope="col" class="right">{{.T "overview.apps.nopassword"}}</th>{{end}}<th scope="col" class="right">{{.T "overview.apps.logins"}}</th></tr></thead>
+<tbody>
+{{range .Apps}}<tr><td class="mono">{{.Name}}</td><td>{{.Port}}</td><td class="mono">{{.Protocol}}</td><td{{if .Directory}} class="mono"{{end}}>{{or .Directory "—"}}</td><td class="mono">{{.Base}}</td><td>{{.Copy}}</td>{{if $.Vault}}<td>{{.Passwords}}</td><td{{if .SecondOn}} class="strong"{{end}}>{{.Second}}</td><td>{{.Transition}}</td><td class="right">{{.NoPassword}}</td>{{end}}<td class="right">{{.Logins}}</td></tr>
+{{end}}</tbody>
+</table>{{else}}<div class="empty">{{.T "overview.apps.none"}}</div>{{end}}
+</div>
+</main>
+</div>{{end}}

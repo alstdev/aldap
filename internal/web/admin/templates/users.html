@@ -1,0 +1,39 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+<div class="head">
+<h1>{{.T "users.title"}}</h1>
+<span class="muted">{{.T "users.lead"}}</span>
+</div>
+<div class="tools">
+<form class="field search" method="get" action="/users" role="search">
+<label for="q">{{.T "users.search"}}</label>
+<input class="input" id="q" name="q" type="search" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="128" value="{{.Query}}">
+{{if ne .Filter "all"}}<input type="hidden" name="filter" value="{{.Filter}}">{{end}}
+</form>
+{{template "pills" (.Pills (.T "users.show") .Filters)}}
+</div>
+<div class="table-box">
+{{if .Users}}<table class="table-wide">
+<thead><tr><th scope="col">{{.T "users.col.user"}}</th><th scope="col">{{.T "users.col.access"}}</th>{{if .Vault}}<th scope="col">{{.T "users.col.password"}}</th><th scope="col">{{.T "users.col.app"}}</th>{{end}}<th scope="col">{{.T "users.col.last"}}</th><th scope="col">{{.T "users.col.actions"}}</th></tr></thead>
+<tbody>
+{{range .Users}}<tr>
+<td><span class="cell-name">{{.Name}}</span>{{if .Sub}}<span class="cell-sub mono">{{.Sub}}</span>{{end}}</td>
+<td>{{template "chip" .Access}}{{if .AccessNote}}<span class="cell-sub">{{.AccessNote}}</span>{{end}}</td>
+{{if $.Vault}}<td>{{.Password}}</td><td>{{.App}}</td>{{end}}
+<td>{{if .LastISO}}<time datetime="{{.LastISO}}">{{.LastSignIn}}</time>{{else}}{{.LastSignIn}}{{end}}</td>
+<td><a class="strong" href="{{.Href}}" aria-label="{{.OpenLabel}}">{{$.T "users.open"}}</a></td>
+</tr>
+{{end}}</tbody>
+</table>{{else}}<div class="empty">{{.T "users.none"}}</div>{{end}}
+</div>
+{{if .Range}}<div class="pager">
+<span class="muted">{{.Range}}</span>
+<div class="pager-links">
+{{if .Prev}}<a class="btn-plain" href="{{.Prev}}">{{.T "users.prev"}}</a>{{else}}<span class="btn-plain" aria-disabled="true">{{.T "users.prev"}}</span>{{end}}
+{{if .Next}}<a class="btn-plain" href="{{.Next}}">{{.T "users.next"}}</a>{{else}}<span class="btn-plain" aria-disabled="true">{{.T "users.next"}}</span>{{end}}
+</div>
+</div>{{end}}
+</main>
+</div>{{end}}

@@ -1,0 +1,20 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+<div class="head">
+<h1>{{.T "events.title"}}</h1>
+<span class="muted">{{.T "events.lead"}}</span>
+</div>
+{{template "pills" (.Pills (.T "users.show") .Filters)}}
+<div class="table-box">
+{{if .Events}}<table class="table-wide">
+<thead><tr><th scope="col">{{.T "overview.events.time"}}</th><th scope="col">{{.T "overview.events.event"}}</th><th scope="col">{{.T "overview.events.account"}}</th><th scope="col">{{.T "overview.events.address"}}</th><th scope="col">{{.T "events.col.app"}}</th></tr></thead>
+<tbody>
+{{range .Events}}<tr><td><time datetime="{{.ISO}}">{{.Time}}</time></td><td>{{if .Class}}<span class="{{.Class}}">{{.Text}}</span>{{else}}{{.Text}}{{end}}</td><td{{if .Account}} class="mono"{{end}}>{{or .Account "—"}}</td><td{{if .Address}} class="mono"{{end}}>{{or .Address "—"}}</td><td{{if .App}} class="mono"{{end}}>{{or .App "—"}}</td></tr>
+{{end}}</tbody>
+</table>{{else}}<div class="empty">{{.T "overview.events.none"}}</div>{{end}}
+</div>
+{{if .Note}}<span class="small muted">{{.Note}}</span>{{end}}
+</main>
+</div>{{end}}

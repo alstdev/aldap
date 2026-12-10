@@ -370,6 +370,14 @@ func TestCatalog_Times(t *testing.T) {
 		{en.Ago(49 * time.Hour), "2 days ago"},
 		{uk.Ago(24 * time.Hour), "1 день тому"},
 		{ISO(at), "2026-12-10T07:41:00Z"},
+		{en.Span(30 * time.Minute), "30 minutes"},
+		{uk.Span(30 * time.Minute), "30 хвилин"},
+		{en.Span(time.Hour), "1 hour"},
+		{uk.Span(2 * time.Hour), "2 години"},
+		{en.Span(90 * time.Minute), "90 minutes"},
+		{en.Span(24 * time.Hour), "1 day"},
+		{uk.Span(5 * 24 * time.Hour), "5 днів"},
+		{en.Span(36 * time.Hour), "36 hours"},
 	}
 	for i, c := range checks {
 		if c.got != c.want {

@@ -1,0 +1,19 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+<div class="head">
+<h1>{{.T "admins.title"}}</h1>
+<span class="muted">{{.T "admins.lead"}}</span>
+</div>
+<div class="table-box">
+{{if .Admins}}<table>
+<thead><tr><th scope="col">{{.T "admins.col.user"}}</th><th scope="col">{{.T "admins.col.role"}}</th><th scope="col">{{.T "users.col.access"}}</th><th scope="col">{{.T "admins.col.app"}}</th></tr></thead>
+<tbody>
+{{range .Admins}}<tr><td class="strong">{{.Name}}</td><td>{{.Role}}</td><td>{{template "chip" .Access}}</td><td>{{.App}}</td></tr>
+{{end}}</tbody>
+</table>{{else}}<div class="empty">{{.T "admins.none"}}</div>{{end}}
+</div>
+<span class="small muted">{{.T "admins.note"}}</span>
+</main>
+</div>{{end}}

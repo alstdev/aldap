@@ -658,6 +658,11 @@ func TestStage23b_PanelCalls(t *testing.T) {
 	if page.Total != total || len(page.Users) != 5 || page.Page != 1 || page.PerPage != 5 || len(page2.Users) != 5 || page2.Users[0].Key == page.Users[0].Key {
 		t.Fatalf("pages: %+v / %+v (total %d)", page, page2, total)
 	}
+	// The counts of the filters do not depend on the chosen filter or page.
+	if c := page.Counts; c[webapi.FilterAll] != total || c[webapi.FilterLocked] != 1 || c[webapi.FilterBlocked] != 0 ||
+		c[webapi.FilterNoPassword] == 0 || c[webapi.FilterNoPassword] >= total || c[webapi.FilterDisabled] == 0 || len(c) != 5 {
+		t.Fatalf("counts: %+v (total %d)", c, total)
+	}
 	get("users?page=1000", &page)
 	if page.Total != total || len(page.Users) != 0 {
 		t.Fatalf("a page past the end: %+v", page)
@@ -665,6 +670,9 @@ func TestStage23b_PanelCalls(t *testing.T) {
 	get("users?q=ALICE", &page)
 	if page.Total != 1 || page.Users[0].Account != "alice.adams" || !page.Users[0].OwnPassword || page.Users[0].LastLogin == nil || page.Users[0].Locked {
 		t.Fatalf("search: %+v", page)
+	}
+	if page.Users[0].PasswordSet == nil || page.Counts[webapi.FilterAll] != 1 || page.Counts[webapi.FilterLocked] != 0 {
+		t.Fatalf("search: password_set %v, counts %+v", page.Users[0].PasswordSet, page.Counts)
 	}
 	get("users?filter=no_password&per_page=200", &page)
 	if page.Total == 0 || page.Total >= total {
@@ -687,7 +695,7 @@ func TestStage23b_PanelCalls(t *testing.T) {
 		t.Fatalf("disabled lacks the expired mia.moore: %+v", page)
 	}
 	get("users?filter=locked", &page)
-	if page.Total != 1 || page.Users[0].Account != "kate.king" || !page.Users[0].Locked {
+	if page.Total != 1 || page.Users[0].Account != "kate.king" || !page.Users[0].Locked || page.Users[0].LockedUntil == nil {
 		t.Fatalf("locked: %+v", page)
 	}
 	get("users?filter=blocked", &page)
@@ -703,9 +711,15 @@ func TestStage23b_PanelCalls(t *testing.T) {
 	if card.Account != "kate.king" || !card.Locked || len(card.Locks) != 1 || len(card.History) == 0 || card.Block != nil {
 		t.Fatalf("card: %+v", card)
 	}
+	if card.Checked == nil || card.LastFailure == nil || card.PasswordSet != nil {
+		t.Fatalf("card: checked %v, last failure %v, password set %v", card.Checked, card.LastFailure, card.PasswordSet)
+	}
 	get("users/"+url.PathEscape("CN=Bob Brown,OU=Office,DC=test,DC=aldap"), &card)
 	if card.Account != "bob.brown" || !card.TOTP || !card.OwnPassword {
 		t.Fatalf("card by DN: %+v", card.UserRow)
+	}
+	if card.PasswordSet == nil || card.PasswordSet.After(p.b.clk.now()) {
+		t.Fatalf("card by DN: password set %v", card.PasswordSet)
 	}
 	refuse(http.MethodGet, "users/nobody", nil, http.StatusNotFound, "not_found")
 	refuse(http.MethodPost, "users/bob.brown/block", webapi.BlockRequest{}, http.StatusBadRequest, "bad_request")
@@ -868,6 +882,9 @@ func TestStage23b_PanelCalls_Proxy(t *testing.T) {
 	want(t, "users", status, body, http.StatusOK, "")
 	if page.Total == 0 {
 		t.Fatal("no accounts of the directory copy")
+	}
+	if _, ok := page.Counts[webapi.FilterNoPassword]; ok || page.Counts[webapi.FilterAll] != page.Total {
+		t.Fatalf("counts in proxy mode: %+v", page.Counts)
 	}
 	for _, u := range page.Users {
 		if u.OwnPassword || u.TOTP || u.Link != nil {

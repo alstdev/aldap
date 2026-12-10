@@ -190,6 +190,21 @@ from the pages, not merely disabled.
 | Sign-in | `/sign-in` | name, password and 2FA code in one form; the answer to a refused sign-in is the same whatever the cause |
 | Connecting 2FA | `/connect` | the one-time link of an administrator, then the key for the authenticator application and the check of the first code |
 | Overview | `/` | directory servers, directory copy and an update on hold, password storage, blocks, applications, the ten latest events, settings weaker than recommended |
+| Users | `/users` | the accounts of the directory copies, 25 on a page: access, own password, authenticator app, last sign-in; search by name (`q`), filters (`filter`: `blocked`, `disabled`, `no_password`, `locked`) with the number of accounts behind each, pages (`page`) |
+| Card of a user | `/users/card?account=<DN>` | access in the directory and here, who blocked the account and why, temporary locks, own password, authenticator app, the history the event buffer still holds |
+| Locks | `/locks` | temporary locks of accounts and addresses; blocks set here with the reason, the author and the end |
+| Events | `/events` | the 200 newest events of the buffer; `show` selects a group: `sign-ins`, `blocks`, `attacks`, `passwords`, `administrators`, `service` |
+| Applications | `/apps` | name, port, protocol, directory, base, directory copy, sign-ins today; in `vault` also where passwords are checked, the 2FA code, the transition period and the accounts without a password |
+| Administrators | `/admins` | the accounts with a role in the panel: role, access, whether the 2FA of the panel is connected or a link for it is valid |
+| Settings | `/settings` | the values in force: lifetime of one-time links; in `vault` also the password policy, the password generator and the texts of the password page |
+
+These pages only show: they have no forms besides the search of the list. An address the pages do
+not link (an unknown filter, a page number that is not a number, an account the copies do not hold)
+answers «not found». Names and other values of the directory are shown as text, never as markup.
+An account is shown by its account name and its UPN: the directory copies hold no display names.
+Without `[store]` the page of locks has no blocks, the page of administrators is empty and says
+what administrators from the directory need, and the settings page shows the lifetime of links
+from the configuration file.
 
 An administrator without connected 2FA cannot sign in; the 2FA of the panel cannot be switched off.
 

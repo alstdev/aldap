@@ -44,6 +44,7 @@
 <h2 id="bl-h">{{.T "overview.blocks.title"}}</h2>
 <span><span class="big">{{.Blocks}}</span> {{.T "overview.blocks.here"}}</span>
 <span>{{.Locks}}</span>
+<a class="link" href="/locks">{{.T "overview.blocks.all"}}</a>
 </section>
 </div>
 <section class="section" aria-labelledby="ap-h">
@@ -70,6 +71,7 @@
 {{end}}</tbody>
 </table>{{else}}<div class="empty">{{.T "overview.events.none"}}</div>{{end}}
 </div>
+<a class="link link-start" href="/events">{{.T "overview.events.all"}}</a>
 </section>
 {{if .Warnings}}<section class="section" aria-labelledby="wr-h">
 <div class="section-head">

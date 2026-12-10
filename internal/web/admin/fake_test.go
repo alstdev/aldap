@@ -52,6 +52,21 @@ type fakeCore struct {
 	// overview is the answer of AdminOverview.
 	overview core.Overview
 	held     map[string]core.HeldSnapshot
+	users    core.UserPage
+	cards    map[string]core.UserCard
+	locks    []core.Lock
+	blocks   []core.Block
+	events   []core.Event
+	apps     []core.App
+	admins   []core.Admin
+	settings core.Settings
+	// noStore makes the calls answer as the core does without a storage:
+	// blocks are refused, nobody of the directory is an administrator, the
+	// settings hold the lifetime of links alone.
+	noStore bool
+	// userQuery and eventQuery are the last queries of the lists.
+	userQuery  core.UserQuery
+	eventQuery core.EventQuery
 	// calls lists the calls in order: "name arg ...".
 	calls []string
 	// callers lists the caller of every call.
@@ -62,7 +77,19 @@ type fakeCore struct {
 
 func newFakeCore() *fakeCore {
 	return &fakeCore{mode: core.ModeVault, kinds: []string{core.KindEmergency, core.KindDirectory}, role: core.RoleAdmin,
-		overview: sampleOverview(), held: map[string]core.HeldSnapshot{}}
+		overview: sampleOverview(), held: map[string]core.HeldSnapshot{},
+		users: sampleUsers(), cards: map[string]core.UserCard{dnKoval: sampleCard()}, blocks: sampleBlocks(),
+		locks: []core.Lock{
+			{Target: core.TargetAccount, Key: "o.koval", Until: day(12, 10, 10, 46), Failures: 10, Source: "auto", Profile: "chat"},
+			{Target: core.TargetIP, Key: "203.0.113.24", Until: day(12, 10, 11, 15), Source: "ids", Reason: "spray"},
+		},
+		events: sampleOverview().Events, apps: sampleOverview().Apps, settings: sampleSettings(),
+		admins: []core.Admin{
+			{Account: "j.smith", Key: "key-j.smith", Role: core.RoleAdmin, Access: core.AccessOK, TOTP: true},
+			{Account: "m.bondar", Key: "key-m.bondar", Role: core.RoleOperator, Access: core.AccessOK,
+				Link: &core.LinkInfo{Purpose: "admin_2fa", By: "j.smith", Created: day(12, 10, 10, 30), Expires: day(12, 10, 11, 0)}},
+			{Account: "s.lee", Key: "key-s.lee", Role: core.RoleViewer, Access: core.AccessDisabled},
+		}}
 }
 
 func (f *fakeCore) note(who core.Caller, call string) error {
@@ -228,7 +255,162 @@ func (f *fakeCore) AdminHeld(_ context.Context, who core.Caller, profile string)
 	return h, nil
 }
 
+// read notes a reading call of a signed-in administrator.
+func (f *fakeCore) read(who core.Caller, call string) error {
+	if err := f.note(who, call); err != nil {
+		return err
+	}
+	return f.session(who, false)
+}
+
+var errNoStore = &core.Error{Status: http.StatusConflict, Code: "no_store", Message: "no store is configured"}
+
+func (f *fakeCore) AdminUsers(_ context.Context, who core.Caller, q core.UserQuery) (core.UserPage, error) {
+	if err := f.read(who, "users"); err != nil {
+		return core.UserPage{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.userQuery = q
+	out := f.users
+	out.Page, out.PerPage = q.Page, q.PerPage
+	if f.mode != core.ModeVault {
+		counts := map[string]int{}
+		for k, v := range out.Counts {
+			if k != core.FilterNoPassword {
+				counts[k] = v
+			}
+		}
+		out.Counts = counts
+	}
+	return out, nil
+}
+
+func (f *fakeCore) AdminUser(_ context.Context, who core.Caller, account string) (core.UserCard, error) {
+	if err := f.read(who, "user "+account); err != nil {
+		return core.UserCard{}, err
+	}
+	c, ok := f.cards[account]
+	if !ok {
+		return core.UserCard{}, &core.Error{Status: http.StatusNotFound, Code: "not_found", Message: "no such account"}
+	}
+	return c, nil
+}
+
+func (f *fakeCore) AdminLocks(_ context.Context, who core.Caller) ([]core.Lock, error) {
+	return f.locks, f.read(who, "locks")
+}
+
+func (f *fakeCore) AdminBlocks(_ context.Context, who core.Caller) ([]core.Block, error) {
+	if err := f.read(who, "blocks"); err != nil {
+		return nil, err
+	}
+	if f.noStore {
+		return nil, errNoStore
+	}
+	return f.blocks, nil
+}
+
+func (f *fakeCore) AdminEvents(_ context.Context, who core.Caller, q core.EventQuery) ([]core.Event, error) {
+	if err := f.read(who, "events"); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.eventQuery = q
+	return f.events, nil
+}
+
+func (f *fakeCore) AdminApps(_ context.Context, who core.Caller) ([]core.App, error) {
+	return f.apps, f.read(who, "apps")
+}
+
+func (f *fakeCore) AdminAdmins(_ context.Context, who core.Caller) ([]core.Admin, error) {
+	if err := f.read(who, "admins"); err != nil {
+		return nil, err
+	}
+	if f.noStore {
+		return []core.Admin{}, nil
+	}
+	return f.admins, nil
+}
+
+func (f *fakeCore) AdminSettings(_ context.Context, who core.Caller) (core.Settings, error) {
+	if err := f.read(who, "settings"); err != nil {
+		return core.Settings{}, err
+	}
+	s := f.settings
+	s.Mode = f.mode
+	if f.mode != core.ModeVault || f.noStore {
+		s.Policy, s.Page = nil, nil
+	}
+	return s, nil
+}
+
 func ptr[T any](v T) *T { return &v }
+
+// Names of the sample accounts.
+const (
+	dnKoval   = "CN=Olena Koval,OU=Office,DC=example,DC=org"
+	dnBlocked = "CN=Alex Marchenko,OU=Office,DC=example,DC=org"
+)
+
+func day(month time.Month, d, h, m int) time.Time {
+	return time.Date(2026, month, d, h, m, 0, 0, time.UTC)
+}
+
+// sampleUsers is the list of docs/ui/mockups/*/admin-users.html. The
+// directory copy holds no display names, so an account has its name and
+// its UPN.
+func sampleUsers() core.UserPage {
+	user := func(name string) core.User {
+		return core.User{Account: name, Key: "key-" + name, DN: "CN=" + name + ",OU=Office,DC=example,DC=org", UPN: name + "@example.org",
+			Profiles: []string{"chat"}, Access: core.AccessOK}
+	}
+	smith := user("j.smith")
+	smith.OwnPassword, smith.PasswordSet, smith.TOTP, smith.LastLogin = true, ptr(testNow.Add(-12*24*time.Hour)), true, ptr(day(12, 10, 9, 12))
+	koval := user("o.koval")
+	koval.DN = dnKoval
+	koval.OwnPassword, koval.PasswordSet = true, ptr(testNow.Add(-92*24*time.Hour))
+	koval.Locked, koval.LockedUntil, koval.LastLogin, koval.LastFailure = true, ptr(day(12, 10, 10, 46)), ptr(day(12, 9, 8, 0)), ptr(day(12, 10, 10, 31))
+	bondar := user("m.bondar")
+	bondar.Link = &core.LinkInfo{Purpose: "password", By: "j.smith", Created: day(12, 10, 10, 5), Expires: day(12, 10, 10, 35)}
+	marchenko := user("a.marchenko")
+	marchenko.DN = dnBlocked
+	marchenko.Blocked, marchenko.OwnPassword, marchenko.TOTP, marchenko.LastLogin = true, true, true, ptr(day(12, 1, 16, 20))
+	lee := user("s.lee")
+	lee.Access, lee.OwnPassword, lee.LastLogin = core.AccessDisabled, true, ptr(day(11, 14, 11, 2))
+	shevchenko := user("i.shevchenko")
+	return core.UserPage{Users: []core.User{smith, koval, bondar, marchenko, lee, shevchenko}, Total: 1248,
+		Counts: map[string]int{core.FilterAll: 1248, core.FilterBlocked: 7, core.FilterDisabled: 31, core.FilterNoPassword: 146, core.FilterLocked: 3}}
+}
+
+// sampleCard is the card of docs/ui/mockups/*/admin-user.html.
+func sampleCard() core.UserCard {
+	u := sampleUsers().Users[1]
+	return core.UserCard{User: u, Checked: ptr(testNow.Add(-4 * time.Minute)),
+		Locks: []core.Lock{{Target: core.TargetAccount, Key: "o.koval", Until: day(12, 10, 10, 46), Failures: 10, Source: "auto", Profile: "chat"}},
+		History: []core.Event{
+			{TS: day(9, 12, 9, 31).Format(time.RFC3339Nano), Event: "password_link_created", Account: "o.koval", Data: map[string]any{"by": "j.smith"}},
+			{TS: day(9, 12, 9, 40).Format(time.RFC3339Nano), Event: "password_changed", Account: "o.koval"},
+			{TS: day(12, 10, 10, 31).Format(time.RFC3339Nano), Event: "lock", Account: "o.koval", ClientIP: "198.51.100.7", Failures: ptr(10)},
+		}}
+}
+
+// sampleBlocks holds the block of the blocked sample account.
+func sampleBlocks() []core.Block {
+	return []core.Block{{Account: "a.marchenko", Key: "key-a.marchenko", DN: dnBlocked, Reason: "Left the company", By: "j.smith",
+		Source: "panel", Created: day(12, 2, 14, 0)}}
+}
+
+// sampleSettings is a storage with the default values.
+func sampleSettings() core.Settings {
+	pol := core.Policy{MinLength: 15, MaxLength: 128, DenyUsername: true, History: 5}
+	page := core.UserPageSettings{Generator: core.Generator{Kind: "words", Words: 5, Length: 20}, OrgName: "Example Org", SupportContacts: "help@example.org"}
+	return core.Settings{Mode: core.ModeVault, Policy: &core.PolicySettings{Configured: pol, Effective: pol, Warnings: []string{}},
+		Link: core.LinkSettings{ConfiguredS: 1800, EffectiveS: 1800, MinS: 300, MaxS: 86400},
+		Page: &core.PageSettings{Configured: page, Effective: page}}
+}
 
 // sampleOverview is the overview of docs/ui/mockups/*/admin-overview.html.
 func sampleOverview() core.Overview {

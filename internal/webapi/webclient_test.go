@@ -13,6 +13,7 @@ import (
 
 	"aldap/internal/api"
 	"aldap/internal/config"
+	"aldap/internal/events"
 	"aldap/internal/web/core"
 )
 
@@ -50,6 +51,9 @@ func fill(v reflect.Value, n *int) {
 		if v.Type().Key().Kind() == reflect.String && v.Type().Elem().Kind() == reflect.Interface {
 			v.SetMapIndex(reflect.ValueOf("k"), reflect.ValueOf("v"))
 		}
+		if v.Type().Key().Kind() == reflect.String && v.Type().Elem().Kind() == reflect.Int {
+			v.SetMapIndex(reflect.ValueOf("k"), reflect.ValueOf(*n))
+		}
 	case reflect.Struct:
 		if v.Type() == reflect.TypeOf(time.Time{}) {
 			v.Set(reflect.ValueOf(time.Date(2026, 12, 9, 10, 0, *n%60, 0, time.UTC)))
@@ -86,6 +90,38 @@ type richPanel struct {
 	*fakePanel
 	overview Overview
 	held     api.HeldSnapshot
+	users    UserPage
+	card     UserCard
+	locks    []Lock
+	blocks   []api.Block
+	events   []events.Record
+	apps     []App
+	admins   []Admin
+	settings Settings
+	query    UserQuery
+	eventQ   EventQuery
+}
+
+func (p *richPanel) UserList(_ context.Context, q UserQuery) (UserPage, error) {
+	p.query = q
+	return p.users, nil
+}
+
+func (p *richPanel) UserCard(_ context.Context, account string) (UserCard, error) {
+	if account != p.card.Account {
+		return UserCard{}, api.ErrNotFound
+	}
+	return p.card, nil
+}
+
+func (p *richPanel) Locks() []Lock                { return p.locks }
+func (p *richPanel) Blocks() ([]api.Block, error) { return p.blocks, nil }
+func (p *richPanel) Apps() []App                  { return p.apps }
+func (p *richPanel) Admins() ([]Admin, error)     { return p.admins, nil }
+func (p *richPanel) Settings() (Settings, error)  { return p.settings, nil }
+func (p *richPanel) Events(q EventQuery) []events.Record {
+	p.eventQ = q
+	return p.events
 }
 
 func (p *richPanel) Overview(context.Context) (Overview, error) { return p.overview, nil }
@@ -123,6 +159,10 @@ func TestWebClient_AdminContract(t *testing.T) {
 	fill(reflect.ValueOf(&panel.overview).Elem(), &n)
 	fill(reflect.ValueOf(&panel.held).Elem(), &n)
 	panel.held.Profile = "chat"
+	for _, v := range []any{&panel.users, &panel.card, &panel.locks, &panel.blocks, &panel.events, &panel.apps, &panel.admins, &panel.settings} {
+		fill(reflect.ValueOf(v).Elem(), &n)
+	}
+	panel.card.Account = "j.smith/../x"
 	if ov := panel.overview; ov.Users == 0 || ov.WithPassword == nil || len(ov.Apps) != 1 || ov.Apps[0].Transition == nil || len(ov.Events) != 1 || ov.Upstreams[0].Servers[0].Since == nil {
 		t.Fatalf("the sample overview has empty fields: %+v", ov)
 	}
@@ -185,6 +225,54 @@ func TestWebClient_AdminContract(t *testing.T) {
 	}
 	if _, err := c.AdminHeld(ctx, who, "wiki/../x"); !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("nothing held: %v", err)
+	}
+
+	// The reading pages: every field of every answer arrives.
+	same := func(name string, got, want any, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if g, w := generic(t, got), generic(t, want); !reflect.DeepEqual(g, w) {
+			t.Fatalf("%s differs:\n got %v\nwant %v", name, g, w)
+		}
+	}
+	page, err := c.AdminUsers(ctx, who, core.UserQuery{Q: "smith & co", Filter: core.FilterLocked, Page: 3, PerPage: 7})
+	same("users", page, panel.users, err)
+	if q := panel.query; q.Q != "smith & co" || q.Filter != FilterLocked || q.Page != 3 || q.PerPage != 7 {
+		t.Fatalf("query of the list: %+v", q)
+	}
+	if u := panel.users.Users[0]; u.PasswordSet == nil || u.LastFailure == nil || u.Link == nil || len(panel.users.Counts) != 1 {
+		t.Fatalf("the sample list has empty fields: %+v", panel.users)
+	}
+	card, err := c.AdminUser(ctx, who, panel.card.Account)
+	same("card", card, panel.card, err)
+	if panel.card.Checked == nil || panel.card.Block == nil || len(panel.card.Locks) != 1 || len(panel.card.History) != 1 {
+		t.Fatalf("the sample card has empty fields: %+v", panel.card)
+	}
+	if _, err := c.AdminUser(ctx, who, "nobody"); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("an unknown account: %v", err)
+	}
+	locks, err := c.AdminLocks(ctx, who)
+	same("locks", locks, panel.locks, err)
+	blocks, err := c.AdminBlocks(ctx, who)
+	same("blocks", blocks, panel.blocks, err)
+	evs, err := c.AdminEvents(ctx, who, core.EventQuery{Limit: 25, Types: []string{"lock", "unlock"}})
+	same("events", evs, panel.events, err)
+	if q := panel.eventQ; !q.Tail || q.Limit != 25 || len(q.Types) != 2 || q.Types[1] != "unlock" {
+		t.Fatalf("query of the events: %+v", q)
+	}
+	apps, err := c.AdminApps(ctx, who)
+	same("apps", apps, panel.apps, err)
+	admins, err := c.AdminAdmins(ctx, who)
+	same("admins", admins, panel.admins, err)
+	if panel.admins[0].Link == nil {
+		t.Fatalf("the sample administrators have empty fields: %+v", panel.admins)
+	}
+	settings, err := c.AdminSettings(ctx, who)
+	same("settings", settings, panel.settings, err)
+	if s := panel.settings; s.Policy == nil || s.Page == nil || s.Link.StoredS == nil || s.Policy.Stored.MinLength == nil || s.Page.Stored.Generator.Kind == nil {
+		t.Fatalf("the sample settings have empty fields: %+v", s)
 	}
 
 	// A write without the token of the session is refused.

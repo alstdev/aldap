@@ -151,21 +151,34 @@ type UserRow struct {
 	api.User
 	// Locked reports a temporary lock of the account (SPEC §5).
 	Locked bool `json:"locked"`
+	// LockedUntil is the end of the temporary lock.
+	LockedUntil *time.Time `json:"locked_until,omitempty"`
 	// LastLogin is the last successful bind found in the event buffer.
 	LastLogin *time.Time `json:"last_login,omitempty"`
+	// LastFailure is the last refused bind found in the event buffer.
+	LastFailure *time.Time `json:"last_failure,omitempty"`
+	// PasswordSet is when the own password was set. The list answers it
+	// for the accounts of the returned page only.
+	PasswordSet *time.Time `json:"password_set,omitempty"`
 }
 
 // UserPage is one page of the list of users.
 type UserPage struct {
-	Users   []UserRow `json:"users"`
-	Total   int       `json:"total"`
-	Page    int       `json:"page"`
-	PerPage int       `json:"per_page"`
+	Users []UserRow `json:"users"`
+	// Counts holds, per filter, how many accounts match the search text.
+	// The filter no_password is counted only with own passwords.
+	Counts  map[string]int `json:"counts"`
+	Total   int            `json:"total"`
+	Page    int            `json:"page"`
+	PerPage int            `json:"per_page"`
 }
 
 // UserCard is one account with everything the card shows.
 type UserCard struct {
 	UserRow
+	// Checked is when the newest directory copy that holds the account
+	// was synced.
+	Checked *time.Time `json:"checked,omitempty"`
 	// Block is the block set here, if any.
 	Block *api.Block `json:"block,omitempty"`
 	// Locks are the temporary locks of the account.

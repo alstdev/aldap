@@ -1,0 +1,32 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+<div class="head">
+<h1>{{.T "locks.title"}}</h1>
+<span class="muted">{{.T "locks.lead"}}</span>
+</div>
+<section class="section" aria-labelledby="tl-h">
+<h2 id="tl-h">{{.T "locks.temp.title"}}</h2>
+<div class="table-box">
+{{if .Locks}}<table class="table-wide">
+<thead><tr><th scope="col">{{.T "locks.col.kind"}}</th><th scope="col">{{.T "locks.col.key"}}</th><th scope="col">{{.T "locks.col.until"}}</th><th scope="col">{{.T "locks.col.failures"}}</th><th scope="col">{{.T "events.col.app"}}</th></tr></thead>
+<tbody>
+{{range .Locks}}<tr><td>{{.Kind}}</td><td class="mono">{{.Key}}</td><td><time datetime="{{.ISO}}">{{.Until}}</time></td><td>{{.Summary}}</td><td{{if .App}} class="mono"{{end}}>{{or .App "—"}}</td></tr>
+{{end}}</tbody>
+</table>{{else}}<div class="empty">{{.T "locks.temp.none"}}</div>{{end}}
+</div>
+</section>
+{{if .ShowBlocks}}<section class="section" aria-labelledby="bh-h">
+<h2 id="bh-h">{{.T "locks.blocks.title"}}</h2>
+<div class="table-box">
+{{if .Blocks}}<table class="table-wide">
+<thead><tr><th scope="col">{{.T "users.col.user"}}</th><th scope="col">{{.T "locks.blocks.reason"}}</th><th scope="col">{{.T "locks.blocks.by"}}</th><th scope="col">{{.T "locks.blocks.since"}}</th><th scope="col">{{.T "locks.col.until"}}</th></tr></thead>
+<tbody>
+{{range .Blocks}}<tr><td>{{if .Href}}<a class="strong" href="{{.Href}}">{{.Name}}</a>{{else}}<span class="strong">{{.Name}}</span>{{end}}</td><td>{{.Reason}}</td><td>{{.By}}</td><td><time datetime="{{.ISO}}">{{.Since}}</time></td><td>{{.Until}}</td></tr>
+{{end}}</tbody>
+</table>{{else}}<div class="empty">{{.T "locks.blocks.none"}}</div>{{end}}
+</div>
+</section>{{end}}
+</main>
+</div>{{end}}

@@ -184,8 +184,12 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
   work without the directory. `filter` is `all`, `blocked`, `disabled` (the access state of the
   copy is not `ok`), `no_password` (profiles with own passwords) or `locked` (a temporary lock).
   A page holds 50 accounts unless `per_page` (at most 200) says otherwise.
-- `last_login` of an account and the history of its card are read from the event buffer
-  (`[events] buffer_size`): they reach as far back as the buffer does.
+- The answer of `GET users` has `counts`: for every filter, how many accounts match the search
+  text (`no_password` only with own passwords). An account has `locked_until` while a temporary
+  lock holds and, on the returned page and in the card, `password_set` — when its own password was
+  set. The card has `checked`: when the newest directory copy with the account was synced.
+- `last_login` and `last_failure` of an account and the history of its card are read from the
+  event buffer (`[events] buffer_size`): they reach as far back as the buffer does.
 - `GET locks` and `DELETE locks/{target}/{key}` are the temporary locks of LDAP. The locks of the
   web sign-in are not listed and end by themselves.
 - `GET events` returns records oldest first; `tail=true` returns the newest `limit` records.

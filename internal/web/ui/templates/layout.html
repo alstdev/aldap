@@ -28,4 +28,4 @@
 {{end}}</form>
 </details>{{end}}
 
-{{define "chip"}}<span class="chip chip-{{.Kind}}">{{if eq .Kind "ok"}}{{template "icon-check"}}{{else if eq .Kind "warn"}}{{template "icon-mark"}}{{else if eq .Kind "bad"}}{{template "icon-lock"}}{{else}}{{template "icon-dot"}}{{end}}{{.Text}}</span>{{end}}
+{{define "chip"}}<span class="chip{{if .Kind}} chip-{{.Kind}}{{end}}">{{if eq .Icon "clock"}}{{template "icon-clock"}}{{else if eq .Kind "ok"}}{{template "icon-check"}}{{else if eq .Kind "warn"}}{{template "icon-mark"}}{{else if eq .Kind "bad"}}{{template "icon-lock"}}{{else}}{{template "icon-off"}}{{end}}{{.Text}}</span>{{end}}

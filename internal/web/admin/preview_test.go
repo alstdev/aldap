@@ -36,6 +36,9 @@ func TestPreview(t *testing.T) {
 		fc.mode = m
 		fc.overview.WithPassword = nil
 	}
+	for i, base := range []string{"dc=chat,dc=example,dc=org", "dc=wiki,dc=example,dc=org", "dc=crm,dc=example,dc=org"} {
+		fc.apps[i].Transport, fc.apps[i].Upstream, fc.apps[i].VirtualBase, fc.apps[i].Cache = "ldaps", "ad", base, "replica"
+	}
 	fc.overview.Replicas[0].Held = true
 	fc.held["chat"] = core.HeldSnapshot{Profile: "chat", ID: "example", Before: 1248, After: 936, Lost: 312, Percent: 25}
 	h, err := New(Options{Core: fc, Now: func() time.Time { return testNow }})

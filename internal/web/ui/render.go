@@ -242,4 +242,7 @@ type Chip struct {
 	// Kind is ok, warn, bad or empty for a neutral chip.
 	Kind string
 	Text string
+	// Icon replaces the icon of the kind: "clock" for a state that ends
+	// by itself.
+	Icon string
 }

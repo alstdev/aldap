@@ -1,0 +1,305 @@
+package core
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Filters of the list of users.
+const (
+	FilterAll        = "all"
+	FilterBlocked    = "blocked"
+	FilterDisabled   = "disabled"
+	FilterNoPassword = "no_password"
+	FilterLocked     = "locked"
+)
+
+// Access states of an account in the directory.
+const (
+	AccessOK       = "ok"
+	AccessDisabled = "disabled"
+	AccessExpired  = "expired"
+	AccessLockedAD = "locked_in_ad"
+)
+
+// Targets of a temporary lock.
+const (
+	TargetAccount = "account"
+	TargetIP      = "ip"
+)
+
+// LinkInfo describes a valid one-time link without its code.
+type LinkInfo struct {
+	Purpose string    `json:"purpose"`
+	By      string    `json:"by"`
+	Created time.Time `json:"created"`
+	Expires time.Time `json:"expires"`
+}
+
+// User is one account of the directory copies.
+type User struct {
+	Account  string   `json:"account"`
+	Key      string   `json:"key"`
+	DN       string   `json:"dn"`
+	UPN      string   `json:"upn,omitempty"`
+	Profiles []string `json:"profiles"`
+	// Access is the state in the directory: ok, disabled, expired or
+	// locked_in_ad.
+	Access  string     `json:"access"`
+	Expires *time.Time `json:"expires,omitempty"`
+	// Blocked reports a block set here.
+	Blocked     bool      `json:"blocked"`
+	OwnPassword bool      `json:"own_password"`
+	TOTP        bool      `json:"totp"`
+	Link        *LinkInfo `json:"link,omitempty"`
+	// Locked reports a temporary lock.
+	Locked      bool       `json:"locked"`
+	LockedUntil *time.Time `json:"locked_until,omitempty"`
+	LastLogin   *time.Time `json:"last_login,omitempty"`
+	LastFailure *time.Time `json:"last_failure,omitempty"`
+	PasswordSet *time.Time `json:"password_set,omitempty"`
+}
+
+// UserQuery selects a page of the list of users.
+type UserQuery struct {
+	Q       string
+	Filter  string
+	Page    int
+	PerPage int
+}
+
+// UserPage is one page of the list of users.
+type UserPage struct {
+	Users []User `json:"users"`
+	// Counts holds, per filter, how many accounts match the search text.
+	Counts  map[string]int `json:"counts"`
+	Total   int            `json:"total"`
+	Page    int            `json:"page"`
+	PerPage int            `json:"per_page"`
+}
+
+// Block is a block of an account set here.
+type Block struct {
+	Account  string     `json:"account"`
+	Key      string     `json:"key"`
+	DN       string     `json:"dn,omitempty"`
+	Upstream string     `json:"upstream,omitempty"`
+	Reason   string     `json:"reason"`
+	By       string     `json:"by"`
+	Source   string     `json:"source"`
+	Created  time.Time  `json:"created"`
+	Until    *time.Time `json:"until"`
+}
+
+// Lock is one temporary lock of an address or an account.
+type Lock struct {
+	Target   string    `json:"target"`
+	Key      string    `json:"key"`
+	Until    time.Time `json:"until"`
+	Failures int       `json:"failures"`
+	Source   string    `json:"source"`
+	Reason   string    `json:"reason,omitempty"`
+	Profile  string    `json:"profile,omitempty"`
+}
+
+// UserCard is one account with everything its page shows.
+type UserCard struct {
+	User
+	// Checked is when the directory copy with the account was synced.
+	Checked *time.Time `json:"checked,omitempty"`
+	Block   *Block     `json:"block,omitempty"`
+	Locks   []Lock     `json:"locks"`
+	History []Event    `json:"history"`
+}
+
+// EventQuery selects records of the event buffer.
+type EventQuery struct {
+	Limit int
+	Types []string
+}
+
+// Admin is one account with a role in the panel.
+type Admin struct {
+	Account string `json:"account"`
+	Key     string `json:"key"`
+	Role    string `json:"role"`
+	// Access is the state in the directory.
+	Access  string `json:"access"`
+	Blocked bool   `json:"blocked"`
+	// TOTP reports the connected 2FA of the panel.
+	TOTP bool      `json:"totp"`
+	Link *LinkInfo `json:"link,omitempty"`
+}
+
+// Policy is the password policy.
+type Policy struct {
+	MinLength     int  `json:"min_length"`
+	MaxLength     int  `json:"max_length"`
+	RequireUpper  bool `json:"require_upper"`
+	RequireLower  bool `json:"require_lower"`
+	RequireDigit  bool `json:"require_digit"`
+	RequireSymbol bool `json:"require_symbol"`
+	ASCIIOnly     bool `json:"ascii_only"`
+	DenyUsername  bool `json:"deny_username"`
+	History       int  `json:"history"`
+}
+
+// PolicyOverride holds the policy values kept in the storage.
+type PolicyOverride struct {
+	MinLength     *int  `json:"min_length,omitempty"`
+	MaxLength     *int  `json:"max_length,omitempty"`
+	RequireUpper  *bool `json:"require_upper,omitempty"`
+	RequireLower  *bool `json:"require_lower,omitempty"`
+	RequireDigit  *bool `json:"require_digit,omitempty"`
+	RequireSymbol *bool `json:"require_symbol,omitempty"`
+	ASCIIOnly     *bool `json:"ascii_only,omitempty"`
+	DenyUsername  *bool `json:"deny_username,omitempty"`
+	History       *int  `json:"history,omitempty"`
+}
+
+// PolicySettings is the password policy: the configuration, the values
+// kept in the storage and what applies.
+type PolicySettings struct {
+	Configured Policy         `json:"configured"`
+	Stored     PolicyOverride `json:"stored"`
+	Effective  Policy         `json:"effective"`
+	// Warnings names the values weaker than recommended.
+	Warnings []string `json:"warnings"`
+}
+
+// LinkSettings is the lifetime of new links, in seconds.
+type LinkSettings struct {
+	ConfiguredS int64  `json:"configured_s"`
+	StoredS     *int64 `json:"stored_s"`
+	EffectiveS  int64  `json:"effective_s"`
+	MinS        int64  `json:"min_s"`
+	MaxS        int64  `json:"max_s"`
+}
+
+// Generator holds the starting values of the password generator.
+type Generator struct {
+	Kind   string `json:"kind"`
+	Words  int    `json:"words"`
+	Length int    `json:"length"`
+}
+
+// GeneratorOverride holds the generator values kept in the storage.
+type GeneratorOverride struct {
+	Kind   *string `json:"kind,omitempty"`
+	Words  *int    `json:"words,omitempty"`
+	Length *int    `json:"length,omitempty"`
+}
+
+// UserPageSettings are the settings of the user page.
+type UserPageSettings struct {
+	Generator       Generator `json:"generator"`
+	OrgName         string    `json:"org_name"`
+	SupportContacts string    `json:"support_contacts"`
+}
+
+// UserPageOverride holds the settings of the user page kept in the
+// storage.
+type UserPageOverride struct {
+	Generator       GeneratorOverride `json:"generator"`
+	OrgName         *string           `json:"org_name,omitempty"`
+	SupportContacts *string           `json:"support_contacts,omitempty"`
+}
+
+// PageSettings is the settings of the user page: the configuration, the
+// values kept in the storage and what applies.
+type PageSettings struct {
+	Configured UserPageSettings `json:"configured"`
+	Stored     UserPageOverride `json:"stored"`
+	Effective  UserPageSettings `json:"effective"`
+}
+
+// Settings is what the settings page shows. Policy and Page are nil
+// without own passwords.
+type Settings struct {
+	Mode   string          `json:"mode"`
+	Policy *PolicySettings `json:"policy,omitempty"`
+	Link   LinkSettings    `json:"link"`
+	Page   *PageSettings   `json:"page,omitempty"`
+}
+
+// AdminUsers returns a page of the list of users.
+func (c *Client) AdminUsers(ctx context.Context, who Caller, q UserQuery) (UserPage, error) {
+	v := url.Values{}
+	if q.Q != "" {
+		v.Set("q", q.Q)
+	}
+	if q.Filter != "" {
+		v.Set("filter", q.Filter)
+	}
+	if q.Page > 0 {
+		v.Set("page", strconv.Itoa(q.Page))
+	}
+	if q.PerPage > 0 {
+		v.Set("per_page", strconv.Itoa(q.PerPage))
+	}
+	var out UserPage
+	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"users"+query(v), nil, &out)
+}
+
+// AdminUser returns the card of an account; ErrNotFound when the
+// directory copies hold no such account.
+func (c *Client) AdminUser(ctx context.Context, who Caller, account string) (UserCard, error) {
+	var out UserCard
+	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"users/"+seg(account), nil, &out)
+}
+
+// AdminLocks returns the temporary locks.
+func (c *Client) AdminLocks(ctx context.Context, who Caller) ([]Lock, error) {
+	var out []Lock
+	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"locks", nil, &out)
+}
+
+// AdminBlocks returns the blocks set here.
+func (c *Client) AdminBlocks(ctx context.Context, who Caller) ([]Block, error) {
+	var out []Block
+	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"blocks", nil, &out)
+}
+
+// AdminEvents returns the newest records of the event buffer, the oldest
+// of them first.
+func (c *Client) AdminEvents(ctx context.Context, who Caller, q EventQuery) ([]Event, error) {
+	v := url.Values{"tail": {"true"}}
+	if q.Limit > 0 {
+		v.Set("limit", strconv.Itoa(q.Limit))
+	}
+	if len(q.Types) > 0 {
+		v.Set("types", strings.Join(q.Types, ","))
+	}
+	var out []Event
+	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"events"+query(v), nil, &out)
+}
+
+// AdminApps returns the applications without secrets.
+func (c *Client) AdminApps(ctx context.Context, who Caller) ([]App, error) {
+	var out []App
+	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"apps", nil, &out)
+}
+
+// AdminAdmins returns the accounts with a role in the panel.
+func (c *Client) AdminAdmins(ctx context.Context, who Caller) ([]Admin, error) {
+	var out []Admin
+	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"admins", nil, &out)
+}
+
+// AdminSettings returns the settings kept in the storage.
+func (c *Client) AdminSettings(ctx context.Context, who Caller) (Settings, error) {
+	var out Settings
+	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"settings", nil, &out)
+}
+
+// query writes the query of a call; empty without values.
+func query(v url.Values) string {
+	if len(v) == 0 {
+		return ""
+	}
+	return "?" + v.Encode()
+}

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -96,18 +97,22 @@ func accountNames(a *dirstate.Account) []string {
 type panelState struct {
 	passwords, totps map[string]bool
 	links            map[string]vault.LinkInfo
-	locks            map[string]bool
+	locks            map[string]time.Time
 	logins           map[string]time.Time
+	failures         map[string]time.Time
+	// ownPasswords reports a configuration with own passwords.
+	ownPasswords bool
 }
 
 // panelState reads the state for the list of users. Without own
 // passwords (proxy mode, no store) those columns stay empty.
 func (c *controller) panelState(d *daemon) (*panelState, error) {
-	st := &panelState{passwords: map[string]bool{}, totps: map[string]bool{}, links: map[string]vault.LinkInfo{}, locks: map[string]bool{}, logins: map[string]time.Time{}}
+	st := &panelState{passwords: map[string]bool{}, totps: map[string]bool{}, links: map[string]vault.LinkInfo{}, locks: map[string]time.Time{}, logins: map[string]time.Time{}, failures: map[string]time.Time{}}
 	if v := d.state.vault; v != nil && v.pw != nil {
 		if v.Locked() {
 			return nil, api.ErrStoreLocked
 		}
+		st.ownPasswords = true
 		var err error
 		if st.passwords, st.totps, st.links, err = userState(v); err != nil {
 			return nil, err
@@ -115,13 +120,18 @@ func (c *controller) panelState(d *daemon) (*panelState, error) {
 	}
 	for _, l := range d.state.limiter.Locks() {
 		if l.Target == ratelimit.TargetAccount {
-			st.locks[l.Key] = true
+			st.locks[l.Key] = l.Until.UTC()
 		}
 	}
 	d.state.bus.Each(0, func(r events.Record) bool {
-		if r.Event == events.BindOK && r.Account != "" {
-			if t, err := time.Parse(time.RFC3339Nano, r.TS); err == nil {
+		if (r.Event != events.BindOK && r.Event != events.BindFail) || r.Account == "" {
+			return true
+		}
+		if t, err := time.Parse(time.RFC3339Nano, r.TS); err == nil {
+			if r.Event == events.BindOK {
 				st.logins[ratelimit.AccountKey(r.Account)] = t
+			} else {
+				st.failures[ratelimit.AccountKey(r.Account)] = t
 			}
 		}
 		return true
@@ -150,24 +160,53 @@ func (d *daemon) userRow(ca *copyAccount, st *panelState) webapi.UserRow {
 	}
 	row := webapi.UserRow{User: u}
 	for _, n := range accountNames(a) {
-		row.Locked = row.Locked || st.locks[n]
+		if t, ok := st.locks[n]; ok {
+			row.Locked = true
+			if row.LockedUntil == nil || t.After(*row.LockedUntil) {
+				row.LockedUntil = &t
+			}
+		}
 		if t, ok := st.logins[n]; ok && (row.LastLogin == nil || t.After(*row.LastLogin)) {
 			row.LastLogin = &t
+		}
+		if t, ok := st.failures[n]; ok && (row.LastFailure == nil || t.After(*row.LastFailure)) {
+			row.LastFailure = &t
 		}
 	}
 	return row
 }
 
-// keepUser applies the search text and the filter of the list.
-func keepUser(row *webapi.UserRow, ca *copyAccount, q webapi.UserQuery) bool {
-	if q.Q != "" {
-		needle := strings.ToLower(q.Q)
-		if !strings.Contains(strings.ToLower(row.Account), needle) && !strings.Contains(strings.ToLower(row.UPN), needle) &&
-			!strings.Contains(strings.ToLower(row.DN), needle) {
-			return false
-		}
+// passwordSet fills when the own password of a row was set. It reads the
+// record of the account, so the list asks it for one page only.
+func (d *daemon) passwordSet(row *webapi.UserRow) error {
+	v := d.state.vault
+	if v == nil || v.pw == nil || !row.OwnPassword {
+		return nil
 	}
-	switch q.Filter {
+	t, ok, err := v.pw.PasswordSetAt(row.Key)
+	if err != nil {
+		return vaultAPIError(err)
+	}
+	if ok {
+		t = t.UTC()
+		row.PasswordSet = &t
+	}
+	return nil
+}
+
+// matchesText applies the search text of the list.
+func matchesText(row *webapi.UserRow, text string) bool {
+	if text == "" {
+		return true
+	}
+	needle := strings.ToLower(text)
+	return strings.Contains(strings.ToLower(row.Account), needle) || strings.Contains(strings.ToLower(row.UPN), needle) ||
+		strings.Contains(strings.ToLower(row.DN), needle)
+}
+
+// inFilter applies a filter of the list.
+func inFilter(row *webapi.UserRow, ca *copyAccount, filter string) bool {
+	switch filter {
 	case webapi.FilterBlocked:
 		return row.Blocked
 	case webapi.FilterDisabled:
@@ -190,17 +229,38 @@ func (c *controller) UserList(_ context.Context, q webapi.UserQuery) (webapi.Use
 	if err != nil {
 		return webapi.UserPage{}, err
 	}
+	filters := []string{webapi.FilterAll, webapi.FilterBlocked, webapi.FilterDisabled, webapi.FilterLocked}
+	if st.ownPasswords {
+		filters = append(filters, webapi.FilterNoPassword)
+	}
+	counts := make(map[string]int, len(filters))
+	for _, f := range filters {
+		counts[f] = 0
+	}
 	accts := d.copyAccounts()
 	rows := make([]webapi.UserRow, 0, len(accts))
 	for i := range accts {
 		row := d.userRow(&accts[i], st)
-		if keepUser(&row, &accts[i], q) {
+		if !matchesText(&row, q.Q) {
+			continue
+		}
+		for _, f := range filters {
+			if inFilter(&row, &accts[i], f) {
+				counts[f]++
+			}
+		}
+		if inFilter(&row, &accts[i], q.Filter) {
 			rows = append(rows, row)
 		}
 	}
-	out := webapi.UserPage{Total: len(rows), Page: q.Page, PerPage: q.PerPage, Users: []webapi.UserRow{}}
+	out := webapi.UserPage{Total: len(rows), Counts: counts, Page: q.Page, PerPage: q.PerPage, Users: []webapi.UserRow{}}
 	if from := (q.Page - 1) * q.PerPage; from >= 0 && from < len(rows) {
 		out.Users = rows[from:min(from+q.PerPage, len(rows))]
+	}
+	for i := range out.Users {
+		if err := d.passwordSet(&out.Users[i]); err != nil {
+			return webapi.UserPage{}, err
+		}
 	}
 	return out, nil
 }
@@ -208,6 +268,22 @@ func (c *controller) UserList(_ context.Context, q webapi.UserQuery) (webapi.Use
 // lockView renders a temporary lock.
 func lockView(l ratelimit.LockInfo) webapi.Lock {
 	return webapi.Lock{Target: l.Target, Key: l.Key, Until: l.Until.UTC(), Failures: l.Failures, Source: l.Source, Reason: l.Reason, Profile: l.Profile}
+}
+
+// copyChecked returns when the newest directory copy of the given
+// profiles was synced; nil when none of them keeps a copy.
+func (d *daemon) copyChecked(profiles []string) *time.Time {
+	var newest *time.Time
+	for _, sp := range d.profiles {
+		if sp.cache == nil || sp.cache.replica == nil || !slices.Contains(profiles, sp.name) {
+			continue
+		}
+		if _, at, ok := sp.cache.replica.Current(); ok && (newest == nil || at.After(*newest)) {
+			at = at.UTC()
+			newest = &at
+		}
+	}
+	return newest
 }
 
 // UserCard implements webapi.Panel.
@@ -222,6 +298,10 @@ func (c *controller) UserCard(_ context.Context, account string) (webapi.UserCar
 		return webapi.UserCard{}, err
 	}
 	out := webapi.UserCard{UserRow: d.userRow(&ca, st), Locks: []webapi.Lock{}, History: []events.Record{}}
+	if err := d.passwordSet(&out.UserRow); err != nil {
+		return webapi.UserCard{}, err
+	}
+	out.Checked = d.copyChecked(ca.profiles)
 	if v := d.state.vault; v != nil {
 		if b, ok := v.blocks.Find(ca.acct.Key()); ok {
 			view := blockView(b)

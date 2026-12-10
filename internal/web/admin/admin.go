@@ -34,6 +34,14 @@ type Core interface {
 	AdminEnrollConfirm(ctx context.Context, who core.Caller, username, link, code string) error
 	AdminOverview(ctx context.Context, who core.Caller) (core.Overview, error)
 	AdminHeld(ctx context.Context, who core.Caller, profile string) (core.HeldSnapshot, error)
+	AdminUsers(ctx context.Context, who core.Caller, q core.UserQuery) (core.UserPage, error)
+	AdminUser(ctx context.Context, who core.Caller, account string) (core.UserCard, error)
+	AdminLocks(ctx context.Context, who core.Caller) ([]core.Lock, error)
+	AdminBlocks(ctx context.Context, who core.Caller) ([]core.Block, error)
+	AdminEvents(ctx context.Context, who core.Caller, q core.EventQuery) ([]core.Event, error)
+	AdminApps(ctx context.Context, who core.Caller) ([]core.App, error)
+	AdminAdmins(ctx context.Context, who core.Caller) ([]core.Admin, error)
+	AdminSettings(ctx context.Context, who core.Caller) (core.Settings, error)
 }
 
 // Paths of the panel.
@@ -43,6 +51,14 @@ const (
 	pathSignOut = "/sign-out"
 	pathConnect = "/connect"
 	pathConfirm = "/connect/confirm"
+
+	pathUsers    = "/users"
+	pathUser     = "/users/card"
+	pathLocks    = "/locks"
+	pathEvents   = "/events"
+	pathApps     = "/apps"
+	pathAdmins   = "/admins"
+	pathSettings = "/settings"
 )
 
 // infoTTL is how long the mode and the account kinds of the core are
@@ -104,6 +120,13 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("POST "+pathConnect, h.connectStart)
 	h.mux.HandleFunc("POST "+pathConfirm, h.connectConfirm)
 	h.mux.HandleFunc("GET "+pathHome+"{$}", h.overview)
+	h.mux.HandleFunc("GET "+pathUsers, h.users)
+	h.mux.HandleFunc("GET "+pathUser, h.user)
+	h.mux.HandleFunc("GET "+pathLocks, h.locks)
+	h.mux.HandleFunc("GET "+pathEvents, h.events)
+	h.mux.HandleFunc("GET "+pathApps, h.apps)
+	h.mux.HandleFunc("GET "+pathAdmins, h.admins)
+	h.mux.HandleFunc("GET "+pathSettings, h.settings)
 	return h, nil
 }
 
@@ -194,9 +217,26 @@ type panelPage struct {
 	sess core.SessionInfo
 }
 
+// pillsView is a row of filters with its label.
+type pillsView struct {
+	Label string
+	Items []filterView
+}
+
+// Pills joins the filters of a page with their label for the template.
+func (p *panelPage) Pills(label string, items []filterView) pillsView {
+	return pillsView{Label: label, Items: items}
+}
+
 // Vault reports the mode with own passwords: in proxy mode everything
 // about them is hidden (SPEC §21.3).
 func (p *panelPage) Vault() bool { return p.Mode == core.ModeVault }
+
+// navKeys is the main menu in its order.
+var navKeys = []struct{ href, key string }{
+	{pathHome, "nav.overview"}, {pathUsers, "nav.users"}, {pathLocks, "nav.locks"}, {pathEvents, "nav.events"},
+	{pathApps, "nav.apps"}, {pathAdmins, "nav.admins"}, {pathSettings, "nav.settings"},
+}
 
 var roleKeys = map[string]string{core.RoleAdmin: "role.admin", core.RoleOperator: "role.operator", core.RoleViewer: "role.viewer"}
 
@@ -221,7 +261,10 @@ func (h *Handler) panel(w http.ResponseWriter, r *http.Request, titleKey string)
 	if info, err := h.coreInfo(r); err == nil {
 		p.Mode = info.Mode
 	}
-	p.Nav = []navItem{{Href: pathHome, Label: p.T("nav.overview"), Current: r.URL.Path == pathHome}}
+	for _, n := range navKeys {
+		current := r.URL.Path == n.href || (n.href != pathHome && strings.HasPrefix(r.URL.Path, n.href+"/"))
+		p.Nav = append(p.Nav, navItem{Href: n.href, Label: p.T(n.key), Current: current})
+	}
 	return p, true
 }
 

@@ -176,7 +176,10 @@ func TestOverview_States(t *testing.T) {
 	r := e.get(pathHome)
 	e.has(r, "role.viewer", "overview.servers.none", "overview.copy.unused", "overview.store.locked", "overview.store.locked_note",
 		"overview.apps.none", "overview.events.none", "overview.warnings.title")
-	e.hasNot(r, "overview.held.title", "role.admin")
+	e.hasNot(r, "overview.held.title")
+	if strings.Contains(r.body, "· "+e.text("role.admin")+"<") || !strings.Contains(r.body, "· "+e.text("role.viewer")+"<") {
+		t.Error("the role of the administrator is not the one of the session")
+	}
 	if !strings.Contains(r.body, "<code>vault.policy.min_length</code>") || !strings.Contains(r.body, "&lt;b&gt;shorter&lt;/b&gt; than 15") {
 		t.Error("the warning of a setting is not shown, or not escaped")
 	}
@@ -378,7 +381,7 @@ func TestPreferences(t *testing.T) {
 func TestUnknownAddresses(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	for _, target := range []string{"/nothing", "/sign-in/", "/users", "/.env", "/sign-in/../sign-in", "//sign-in", "/connect/confirm"} {
+	for _, target := range []string{"/nothing", "/sign-in/", "/users/", "/users/nothing", "/users/card/x", "/user", "/.env", "/sign-in/../sign-in", "//sign-in", "/connect/confirm"} {
 		r := e.get(target)
 		if r.Code != http.StatusNotFound || !strings.Contains(r.body, e.text("error.notfound.title")) || !strings.Contains(r.body, e.text("error.signin")) {
 			t.Errorf("GET %s: %d %.200q", target, r.Code, r.body)

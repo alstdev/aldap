@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"net/http"
 	"os"
 	"regexp"
 	"strings"
@@ -106,16 +107,14 @@ func TestSignIn_MatchesMockups(t *testing.T) {
 var overviewDiff = map[string]struct{ notBuilt, added []string }{
 	"en": {
 		notBuilt: []string{
-			"Users", "Locks", "Events", "Applications", "Administrators", "Settings", // main menu
-			"Review the changes", "All blocks", "All events",
+			"Review the changes",
 			"Password spraying suspected: 14 accounts from one address",
 		},
 		added: []string{"Skip to content", "Transition period", "No password", "Until 9 Jan 2027", "146", "Ended", "0", "—", "—", "Attack suspected"},
 	},
 	"uk": {
 		notBuilt: []string{
-			"Користувачі", "Блокування", "Події", "Застосунки", "Адміністратори", "Налаштування",
-			"Переглянути зміни", "Усі блокування", "Усі події",
+			"Переглянути зміни",
 			"Підозра на перебір паролів: 14 облікових записів з однієї адреси",
 		},
 		added: []string{"Перейти до вмісту", "Перехідний період", "Без пароля", "До 9 січ. 2027", "146", "Завершено", "0", "—", "—", "Підозра на атаку"},
@@ -148,5 +147,82 @@ func TestOverview_MatchesMockup(t *testing.T) {
 		d := overviewDiff[lang]
 		sameText(t, lang+"/admin-overview.html", pageText(r.body, false), mockupText(t, lang, "admin-overview.html"), d.notBuilt, d.added)
 		sameText(t, lang+"/admin-overview-menu.html", pageText(r.body, true), mockupText(t, lang, "admin-overview-menu.html"), d.notBuilt, d.added)
+	}
+}
+
+// usersDiff lists how the list of users differs from its mockup. The
+// directory copy holds no display names (docs/DECISIONS.md), so a row
+// has the account name and the UPN where the mockup has a display name
+// and the account name.
+var usersDiff = map[string]struct{ mockup, page []string }{
+	"en": {
+		mockup: []string{"Jane Smithj.smith", "Olena Kovalo.koval", "Maria Bondarm.bondar", "Alex Marchenkoa.marchenko", "Sam Lees.lee", "Iryna Shevchenkoi.shevchenko",
+			"@Open: Jane Smith", "@Open: Olena Koval", "@Open: Maria Bondar", "@Open: Alex Marchenko", "@Open: Sam Lee", "@Open: Iryna Shevchenko"},
+		page: []string{"j.smithj.smith@example.org", "o.kovalo.koval@example.org", "m.bondarm.bondar@example.org", "a.marchenkoa.marchenko@example.org", "s.lees.lee@example.org", "i.shevchenkoi.shevchenko@example.org",
+			"@Open: j.smith", "@Open: o.koval", "@Open: m.bondar", "@Open: a.marchenko", "@Open: s.lee", "@Open: i.shevchenko", "Skip to content"},
+	},
+	"uk": {
+		mockup: []string{"Jane Smithj.smith", "Olena Kovalo.koval", "Maria Bondarm.bondar", "Alex Marchenkoa.marchenko", "Sam Lees.lee", "Iryna Shevchenkoi.shevchenko",
+			"@Відкрити: Jane Smith", "@Відкрити: Olena Koval", "@Відкрити: Maria Bondar", "@Відкрити: Alex Marchenko", "@Відкрити: Sam Lee", "@Відкрити: Iryna Shevchenko"},
+		page: []string{"j.smithj.smith@example.org", "o.kovalo.koval@example.org", "m.bondarm.bondar@example.org", "a.marchenkoa.marchenko@example.org", "s.lees.lee@example.org", "i.shevchenkoi.shevchenko@example.org",
+			"@Відкрити: j.smith", "@Відкрити: o.koval", "@Відкрити: m.bondar", "@Відкрити: a.marchenko", "@Відкрити: s.lee", "@Відкрити: i.shevchenko", "Перейти до вмісту"},
+	},
+}
+
+// TestUsers_MatchesMockup compares the list of users with its mockup in
+// both languages (SPEC §21.3).
+func TestUsers_MatchesMockup(t *testing.T) {
+	t.Parallel()
+	for _, lang := range []string{"en", "uk"} {
+		e := newEnv(t)
+		e.lang = langHeader[lang]
+		e.signIn()
+		r := e.get(pathUsers)
+		if r.Code != http.StatusOK {
+			t.Fatalf("%s: %d", lang, r.Code)
+		}
+		webtest.CheckNoInline(t, lang+"/users", r.body)
+		d := usersDiff[lang]
+		sameText(t, lang+"/admin-users.html", pageText(r.body, false), mockupText(t, lang, "admin-users.html"), d.mockup, d.page)
+	}
+}
+
+// userDiff lists how the card of a user differs from its mockup: no
+// display name, the actions are not built yet, and a lock does not name
+// the last address.
+var userDiff = map[string]struct{ mockup, page []string }{
+	"en": {
+		mockup: []string{"/ Olena Koval", "Olena Koval", "Olena Koval", "o.koval Temporary lock until 10:46",
+			"Block here", "Unlock now", "Create a password link",
+			"Until 10:46, after 10 failed sign-ins. Last address: 198.51.100.7 A temporary lock ends by itself.",
+			"Set 3 months ago With a password link the user sets a new password on the password page. The current password works until then."},
+		page: []string{"/ o.koval", "o.koval", "o.koval", "o.koval@example.org Temporary lock until 10:46",
+			"Until 10:46, after 10 failed sign-ins. A temporary lock ends by itself.", "Set 3 months ago", "Skip to content"},
+	},
+	"uk": {
+		mockup: []string{"/ Olena Koval", "Olena Koval", "Olena Koval", "o.koval Тимчасове блокування до 10:46",
+			"Заблокувати тут", "Розблокувати зараз", "Створити посилання для пароля",
+			"До 10:46, після 10 невдалих входів. Остання адреса: 198.51.100.7 Тимчасове блокування минає саме.",
+			"Встановлено 3 місяці тому За посиланням користувач встановлює новий пароль на сторінці паролів. Чинний пароль діє, доки не встановлено новий."},
+		page: []string{"/ o.koval", "o.koval", "o.koval", "o.koval@example.org Тимчасове блокування до 10:46",
+			"До 10:46, після 10 невдалих входів. Тимчасове блокування минає саме.", "Встановлено 3 місяці тому", "Перейти до вмісту"},
+	},
+}
+
+// TestUser_MatchesMockup compares the card of a user with its mockup in
+// both languages (SPEC §21.3).
+func TestUser_MatchesMockup(t *testing.T) {
+	t.Parallel()
+	for _, lang := range []string{"en", "uk"} {
+		e := newEnv(t)
+		e.lang = langHeader[lang]
+		e.signIn()
+		r := e.get(cardHref(dnKoval))
+		if r.Code != http.StatusOK {
+			t.Fatalf("%s: %d", lang, r.Code)
+		}
+		webtest.CheckNoInline(t, lang+"/user", r.body)
+		d := userDiff[lang]
+		sameText(t, lang+"/admin-user.html", pageText(r.body, false), mockupText(t, lang, "admin-user.html"), d.mockup, d.page)
 	}
 }

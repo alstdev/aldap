@@ -24,6 +24,7 @@ a{color:var(--accent)}
 .icon{flex:none}
 .muted{color:var(--muted)}
 .small{font-size:.875rem}
+.fine{font-size:.8125rem}
 .strong{font-weight:600}
 .big{font-size:1.25rem;font-weight:700}
 .right{text-align:right}
@@ -131,3 +132,34 @@ th.right,td.right{text-align:right}
 .warnings{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
 .warnings li{display:flex;gap:10px;padding:10px 12px;background:var(--warn-bg);border:1px solid var(--warn);border-radius:8px}
 .warnings .icon{margin-top:2px;color:var(--warn)}
+
+/* Lists: search, filters, pages */
+.tools{display:flex;flex-wrap:wrap;align-items:flex-end;gap:16px 24px}
+.search{flex:1 1 280px;max-width:420px}
+.pills{display:flex;flex-wrap:wrap;gap:8px}
+.pill-link{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;font-size:.875rem;text-decoration:none;color:var(--text);border:1px solid var(--field);border-radius:999px}
+.pill-link[aria-current="true"]{background:var(--accent);color:var(--on-accent)}
+@media (forced-colors:active){.pill-link[aria-current="true"]{outline:2px solid CanvasText;outline-offset:-4px}}
+.pager{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.pager-links{display:flex;gap:8px}
+.btn-plain{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;font-weight:600;text-decoration:none;color:var(--text);background:var(--surface);border:1px solid var(--field);border-radius:8px}
+.btn-plain[aria-disabled="true"]{font-weight:400;color:var(--muted);background:transparent;border-color:var(--line)}
+.cell-name{display:block;font-weight:600}
+.cell-sub{display:block;font-size:.8125rem;color:var(--muted);overflow-wrap:anywhere}
+
+/* Card of a user */
+.head-start{align-items:flex-start;gap:6px}
+.crumbs{font-size:.875rem}
+.title-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.cards-wide{align-items:flex-start}
+.cards-wide .card{flex-basis:420px;padding:20px;gap:10px}
+.cards-wide .card h2{font-size:1.125rem}
+
+/* Settings */
+.settings{margin:0}
+.setting{display:flex;flex-wrap:wrap;gap:4px 24px;padding:12px 20px;border-bottom:1px solid var(--line)}
+.setting:last-child{border-bottom:0}
+.setting dt{flex:1 1 320px;min-width:0;display:flex;flex-direction:column;gap:2px}
+.setting dd{flex:0 1 260px;margin:0;display:flex;flex-direction:column;gap:4px;font-weight:600}
+.setting-warn{display:flex;gap:8px;font-size:.875rem;font-weight:400;color:var(--warn)}
+.setting-warn .icon{flex:none;margin-top:2px}

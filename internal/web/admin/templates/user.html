@@ -1,0 +1,49 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+<div class="head head-start">
+<nav class="crumbs" aria-label="{{.T "user.path"}}"><a href="/users">{{.T "users.title"}}</a> <span class="muted" aria-hidden="true">/</span> {{.Name}}</nav>
+<h1>{{.Name}}</h1>
+{{if or .Sub .State}}<div class="title-row">
+{{if .Sub}}<span class="mono small">{{.Sub}}</span>{{end}}
+{{if .State}}{{template "chip" .State}}{{end}}
+</div>{{end}}
+</div>
+<div class="cards cards-wide">
+<section class="card" aria-labelledby="ac-h">
+<h2 id="ac-h">{{.T "user.access.title"}}</h2>
+<span><span class="muted">{{.T "user.directory.label"}}</span> <span class="strong">{{.Directory}}</span>{{if .Checked}} <span class="fine muted">{{.Checked}}</span>{{end}}</span>
+<span><span class="muted">{{.T "user.here.label"}}</span> <span class="strong">{{.Here}}</span></span>
+{{if .BlockNote}}<span>{{.BlockNote}}</span>{{end}}
+<span class="small muted">{{.T "user.block.text"}}</span>
+</section>
+<section class="card" aria-labelledby="lk-h">
+<h2 id="lk-h">{{.T "user.locks.title"}}</h2>
+{{range .Locks}}<span class="strong">{{.Summary}}</span>
+{{else}}<span>{{.T "user.locks.none"}}</span>
+{{end}}<span class="small muted">{{.T "user.locks.note"}}</span>
+</section>
+{{if .Vault}}<section class="card" aria-labelledby="pw-h">
+<h2 id="pw-h">{{.T "user.password.title"}}</h2>
+<span class="strong">{{.Password}}</span>
+</section>
+<section class="card" aria-labelledby="au-h">
+<h2 id="au-h">{{.T "user.app.title"}}</h2>
+<span class="strong">{{.App}}</span>
+<span class="small muted">{{.T "user.app.note"}}</span>
+</section>{{end}}
+</div>
+<section class="section" aria-labelledby="hs-h">
+<h2 id="hs-h">{{.T "user.history.title"}}</h2>
+<div class="table-box">
+{{if .History}}<table>
+<thead><tr><th scope="col">{{.T "user.history.when"}}</th><th scope="col">{{.T "user.history.who"}}</th><th scope="col">{{.T "user.history.action"}}</th></tr></thead>
+<tbody>
+{{range .History}}<tr><td>{{if .ISO}}<time datetime="{{.ISO}}">{{.Time}}</time>{{else}}—{{end}}</td><td{{if .Account}} class="mono"{{end}}>{{.Who}}</td><td>{{.Text}}</td></tr>
+{{end}}</tbody>
+</table>{{else}}<div class="empty">{{.T "user.history.none"}}</div>{{end}}
+</div>
+</section>
+</main>
+</div>{{end}}

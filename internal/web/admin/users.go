@@ -1,0 +1,403 @@
+package admin
+
+import (
+	"errors"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"aldap/internal/web/core"
+	"aldap/internal/web/ui"
+)
+
+const (
+	// usersPerPage is the size of a page of the list of users.
+	usersPerPage = 25
+	// maxSearchLen bounds the search text of the list.
+	maxSearchLen = 128
+	// purposePassword marks the link for setting a password.
+	purposePassword = "password"
+)
+
+// filterKeys are the filters of the list in the order of the page.
+var filterKeys = []struct{ value, key string }{
+	{core.FilterAll, "users.filter.all"},
+	{core.FilterBlocked, "users.filter.blocked"},
+	{core.FilterDisabled, "users.filter.disabled"},
+	{core.FilterNoPassword, "users.filter.no_password"},
+	{core.FilterLocked, "users.filter.locked"},
+}
+
+// filterView is one filter of the list with its count.
+type filterView struct {
+	Href    string
+	Label   string
+	Current bool
+}
+
+// userView is one row of the list of users.
+type userView struct {
+	Name string
+	// Sub is the second line under the name, when it says more.
+	Sub    string
+	Href   string
+	Access ui.Chip
+	// AccessNote says who blocked the account and when.
+	AccessNote string
+	Password   string
+	App        string
+	LastSignIn string
+	LastISO    string
+	OpenLabel  string
+}
+
+// usersPage is the data of the list of users (SPEC §21.3).
+type usersPage struct {
+	*panelPage
+	Query   string
+	Filter  string
+	Filters []filterView
+	Users   []userView
+	Range   string
+	Prev    string
+	Next    string
+}
+
+// usersHref writes the address of the list with a search, a filter and
+// a page; the defaults are left out.
+func usersHref(q, filter string, page int) string {
+	v := url.Values{}
+	if q != "" {
+		v.Set("q", q)
+	}
+	if filter != "" && filter != core.FilterAll {
+		v.Set("filter", filter)
+	}
+	if page > 1 {
+		v.Set("page", strconv.Itoa(page))
+	}
+	if len(v) == 0 {
+		return pathUsers
+	}
+	return pathUsers + "?" + v.Encode()
+}
+
+// cardHref writes the address of the card of an account. The account is
+// named by its DN: an account name may exist in two directories.
+func cardHref(dn string) string {
+	return pathUser + "?" + url.Values{"account": {dn}}.Encode()
+}
+
+// userQuery reads the search, the filter and the page of the list from
+// its address; false for an address the page never links.
+func userQuery(in url.Values, vault bool) (core.UserQuery, bool) {
+	q := core.UserQuery{Q: strings.TrimSpace(in.Get("q")), Filter: in.Get("filter"), Page: 1, PerPage: usersPerPage}
+	if len(q.Q) > maxSearchLen {
+		return q, false
+	}
+	known := q.Filter == ""
+	for _, f := range filterKeys {
+		known = known || f.value == q.Filter
+	}
+	// Without own passwords nothing tells who has none.
+	if !known || (q.Filter == core.FilterNoPassword && !vault) {
+		return q, false
+	}
+	if q.Filter == "" {
+		q.Filter = core.FilterAll
+	}
+	if v := in.Get("page"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 1<<20 {
+			return q, false
+		}
+		q.Page = n
+	}
+	return q, true
+}
+
+func (h *Handler) users(w http.ResponseWriter, r *http.Request) {
+	base, ok := h.panel(w, r, "users.title")
+	if !ok {
+		return
+	}
+	q, ok := userQuery(r.URL.Query(), base.Vault())
+	if !ok {
+		h.Fail(w, r, http.StatusNotFound)
+		return
+	}
+	list, err := h.core.AdminUsers(r.Context(), base.who, q)
+	if err != nil {
+		h.refused(w, r, err)
+		return
+	}
+	// Who blocked an account is on the block, not on the account.
+	blocks := map[string]core.Block{}
+	if list.Counts[core.FilterBlocked] > 0 {
+		all, err := h.core.AdminBlocks(r.Context(), base.who)
+		if err != nil && !errors.Is(err, core.ErrConflict) {
+			h.refused(w, r, err)
+			return
+		}
+		for _, b := range all {
+			blocks[b.Key] = b
+		}
+	}
+	p := usersPage{panelPage: base, Query: q.Q, Filter: q.Filter}
+	for _, f := range filterKeys {
+		n, counted := list.Counts[f.value]
+		if !counted {
+			continue
+		}
+		p.Filters = append(p.Filters, filterView{Href: usersHref(q.Q, f.value, 1),
+			Label: p.T("users.filter.count", "name", p.T(f.key), "n", p.Num(n)), Current: f.value == q.Filter})
+	}
+	for i := range list.Users {
+		u := &list.Users[i]
+		v := p.row(u)
+		if b, ok := blocks[u.Key]; ok && u.Blocked {
+			v.AccessNote = p.T("users.blocked_by", "by", b.By, "date", p.Catalog().Day(b.Created, p.Now))
+		}
+		p.Users = append(p.Users, v)
+	}
+	if n := len(list.Users); n > 0 {
+		from := (list.Page-1)*list.PerPage + 1
+		p.Range = p.T("users.range", "from", p.Num(from), "to", p.Num(from+n-1), "total", p.Num(list.Total))
+		if list.Page > 1 {
+			p.Prev = usersHref(q.Q, q.Filter, list.Page-1)
+		}
+		if from+n-1 < list.Total {
+			p.Next = usersHref(q.Q, q.Filter, list.Page+1)
+		}
+	}
+	h.render.Render(w, http.StatusOK, "users", p)
+}
+
+// row renders one account of the list.
+func (p *usersPage) row(u *core.User) userView {
+	cat := p.Catalog()
+	v := userView{Name: u.Account, Sub: userSub(u), Href: cardHref(u.DN), OpenLabel: p.T("users.open_label", "name", u.Account)}
+	v.Access = accessChip(cat, u, p.Now)
+	v.Password, v.App = passwordText(cat, u, p.Now), "—"
+	if u.TOTP {
+		v.App = p.T("users.app.connected")
+	}
+	v.LastSignIn, v.LastISO = lastSignIn(cat, u, p.Now)
+	return v
+}
+
+// userSub is the second line of an account: the UPN, or the DN when the
+// account has no other name.
+func userSub(u *core.User) string {
+	switch {
+	case u.UPN != "" && u.UPN != u.Account:
+		return u.UPN
+	case u.DN != u.Account:
+		return u.DN
+	}
+	return ""
+}
+
+// accessKeys are the texts of the access states of the directory.
+var accessKeys = map[string]string{
+	core.AccessDisabled: "users.access.disabled",
+	core.AccessExpired:  "users.access.expired",
+	core.AccessLockedAD: "users.access.locked_ad",
+}
+
+// accessChip says whether an account can sign in: a block here first,
+// then the state in the directory, then a temporary lock.
+func accessChip(cat *ui.Catalog, u *core.User, now time.Time) ui.Chip {
+	switch {
+	case u.Blocked:
+		return ui.Chip{Kind: "bad", Text: cat.T("users.access.blocked")}
+	case u.Access != core.AccessOK:
+		key, ok := accessKeys[u.Access]
+		if !ok {
+			key = "users.access.disabled"
+		}
+		return ui.Chip{Text: cat.T(key)}
+	case u.Locked && u.LockedUntil != nil:
+		return ui.Chip{Kind: "warn", Icon: "clock", Text: cat.T("users.access.locked_until", "time", cat.ClockOrDay(*u.LockedUntil, now))}
+	case u.Locked:
+		return ui.Chip{Kind: "warn", Icon: "clock", Text: cat.T("users.access.locked")}
+	}
+	return ui.Chip{Kind: "ok", Text: cat.T("users.access.active")}
+}
+
+// passwordText describes the own password of an account.
+func passwordText(cat *ui.Catalog, u *core.User, now time.Time) string {
+	switch {
+	case u.Link != nil && u.Link.Purpose == purposePassword:
+		return cat.T("users.password.link", "time", cat.ClockOrDay(u.Link.Expires, now))
+	case u.OwnPassword && u.PasswordSet != nil:
+		return cat.T("users.password.set_ago", "ago", cat.Ago(now.Sub(*u.PasswordSet)))
+	case u.OwnPassword:
+		return cat.T("users.password.set")
+	}
+	return cat.T("users.password.none")
+}
+
+// lastSignIn describes the last sign-in the event buffer still holds.
+func lastSignIn(cat *ui.Catalog, u *core.User, now time.Time) (text, iso string) {
+	last, failed := u.LastLogin, false
+	if u.LastFailure != nil && (last == nil || u.LastFailure.After(*last)) {
+		last, failed = u.LastFailure, true
+	}
+	if last == nil {
+		return cat.T("users.last.never"), ""
+	}
+	when := cat.Day(*last, now)
+	if sameDay(*last, now) {
+		when = cat.DayTime(*last, now)
+	}
+	if failed {
+		when = cat.T("users.last.failed", "when", when)
+	}
+	return when, ui.ISO(*last)
+}
+
+func sameDay(a, b time.Time) bool {
+	ay, am, ad := a.Local().Date()
+	by, bm, bd := b.Local().Date()
+	return ay == by && am == bm && ad == bd
+}
+
+// lockView is one temporary lock.
+type lockView struct {
+	Kind    string
+	Key     string
+	Href    string
+	Until   string
+	ISO     string
+	Reason  string
+	App     string
+	Summary string
+}
+
+// historyView is one row of the history of an account.
+type historyView struct {
+	Time string
+	ISO  string
+	Who  string
+	// Account is true when Who is the name of an account.
+	Account bool
+	Text    string
+}
+
+// userPage is the data of the card of an account (SPEC §21.3).
+type userPage struct {
+	*panelPage
+	Name      string
+	Sub       string
+	State     *ui.Chip
+	Directory string
+	// DirectoryOK is false for an account the directory refuses.
+	DirectoryOK bool
+	Checked     string
+	Here        string
+	BlockNote   string
+	Blocked     bool
+	Locks       []lockView
+	Password    string
+	App         string
+	History     []historyView
+}
+
+// userEvents are the events an account causes itself.
+var userEvents = map[string]bool{
+	"bind_ok": true, "bind_fail": true, "bind_blocked": true, "password_set": true, "password_changed": true,
+	"password_link_used": true, "totp_enrolled": true, "self_enrolled": true,
+	"web_login_ok": true, "web_login_fail": true, "web_blocked": true,
+}
+
+func (h *Handler) user(w http.ResponseWriter, r *http.Request) {
+	base, ok := h.panel(w, r, "users.title")
+	if !ok {
+		return
+	}
+	account := r.URL.Query().Get("account")
+	if account == "" || len(account) > 512 {
+		h.Fail(w, r, http.StatusNotFound)
+		return
+	}
+	card, err := h.core.AdminUser(r.Context(), base.who, account)
+	if err != nil {
+		h.refused(w, r, err)
+		return
+	}
+	u := &card.User
+	p := userPage{panelPage: base, Name: u.Account, Sub: userSub(u), Blocked: u.Blocked, DirectoryOK: u.Access == core.AccessOK}
+	p.Title = u.Account + " · " + p.T("brand.name")
+	cat := p.Catalog()
+	if chip := accessChip(cat, u, p.Now); chip.Kind != "ok" {
+		p.State = &chip
+	}
+	p.Directory = p.T("user.directory.enabled")
+	if key, ok := accessKeys[u.Access]; ok {
+		p.Directory = p.T(key)
+	}
+	if card.Checked != nil {
+		p.Checked = p.T("user.checked", "ago", cat.Ago(p.Now.Sub(*card.Checked)))
+	}
+	p.Here = p.T("user.here.free")
+	if u.Blocked {
+		p.Here = p.T("user.here.blocked")
+		if b := card.Block; b != nil {
+			until := p.T("user.block.forever")
+			if b.Until != nil {
+				until = p.T("user.block.until", "date", cat.DayTime(*b.Until, p.Now))
+			}
+			p.BlockNote = p.T("user.block.note", "by", b.By, "date", cat.DayTime(b.Created, p.Now), "reason", b.Reason, "until", until)
+		}
+	}
+	for _, l := range card.Locks {
+		p.Locks = append(p.Locks, lockOf(cat, l, p.Now))
+	}
+	p.Password, p.App = passwordText(cat, u, p.Now), p.T("user.app.none")
+	if u.TOTP {
+		p.App = p.T("users.app.connected")
+	}
+	for i := len(card.History) - 1; i >= 0; i-- {
+		e := card.History[i]
+		v := historyView{Text: historyText(cat, e), Who: p.T("user.history.system")}
+		if by, ok := e.Data["by"].(string); ok && by != "" {
+			v.Who, v.Account = by, true
+		} else if userEvents[e.Event] && e.Account != "" {
+			v.Who, v.Account = e.Account, true
+		}
+		if t := e.Time(); !t.IsZero() {
+			v.ISO, v.Time = ui.ISO(t), cat.DayTime(t, p.Now)
+		}
+		p.History = append(p.History, v)
+	}
+	h.render.Render(w, http.StatusOK, "user", p)
+}
+
+// historyText describes an event in the history of an account; a lock
+// names the address the failed sign-ins came from.
+func historyText(cat *ui.Catalog, e core.Event) string {
+	if e.Event == "lock" && e.Failures != nil && *e.Failures > 0 && e.ClientIP != "" {
+		return cat.N("event.lock_failures_from", *e.Failures, "address", e.ClientIP)
+	}
+	// Who created a link is in the column of its own.
+	if e.Event == "password_link_created" {
+		return cat.T("event.password_link_created")
+	}
+	return eventText(cat, e)
+}
+
+// lockOf renders a temporary lock.
+func lockOf(cat *ui.Catalog, l core.Lock, now time.Time) lockView {
+	v := lockView{Kind: cat.T("locks.kind.address"), Key: l.Key, ISO: ui.ISO(l.Until), Until: cat.ClockOrDay(l.Until, now), App: l.Profile, Reason: l.Reason}
+	if l.Target == core.TargetAccount {
+		v.Kind = cat.T("locks.kind.account")
+	}
+	v.Summary = cat.T("user.lock.until", "time", v.Until)
+	if l.Failures > 0 {
+		v.Summary = cat.N("user.lock.failures", l.Failures, "time", v.Until)
+	}
+	return v
+}

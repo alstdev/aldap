@@ -68,3 +68,15 @@ func (c *Catalog) Ago(d time.Duration) string {
 
 // ISO writes a moment for the datetime attribute of a time element.
 func ISO(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+
+// Span writes a length of time in the largest unit that holds it
+// exactly: "30 minutes", "2 hours", "1 day".
+func (c *Catalog) Span(d time.Duration) string {
+	switch {
+	case d >= 24*time.Hour && d%(24*time.Hour) == 0:
+		return c.N("time.span.days", int(d/(24*time.Hour)))
+	case d >= time.Hour && d%time.Hour == 0:
+		return c.N("time.span.hours", int(d/time.Hour))
+	}
+	return c.N("time.span.minutes", int(d.Round(time.Minute)/time.Minute))
+}
