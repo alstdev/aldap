@@ -20,6 +20,7 @@ read_by_code=(
   'docs/openapi.yaml'        # TestOpenAPIRoutes
   'docs/events.schema.json'  # event schema tests (internal/events)
   'docs/ui/*'                # web pages are compared with the mockups
+  'docs/web.md'              # TestWebConfigDocsInSync
 )
 
 paths=()

@@ -12,11 +12,14 @@ GOFLAGS     := -trimpath -buildvcs=false
 
 DIST        := dist
 PLATFORMS   := linux/amd64 linux/arm64 windows/amd64
+# The web container runs only as a Linux container.
+WEB_PLATFORMS := linux/amd64 linux/arm64
 COVER_MIN   ?= 80
 # Per-package minimums of TESTING.md «Пороги покриття» (scripts/cover-packages.sh).
 COVER_PKGS  ?= internal/ldapfilter=90 internal/vdir=85 internal/config=85 internal/ratelimit=85 internal/ids=85 \
 	internal/events=85 internal/upstream=80 internal/api=80 internal/cache=80 internal/notify=75 internal/listener=70 \
-	internal/store=85 internal/keyholder=85 internal/dirstate=85 internal/vault=85 internal/totp=85 internal/webapi=85
+	internal/store=85 internal/keyholder=85 internal/dirstate=85 internal/vault=85 internal/totp=85 internal/webapi=85 \
+	internal/web=85 internal/web/core=85 internal/web/ui=85 internal/web/admin=85
 
 GOLANGCI    := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
 # govulncheck is pinned (docs/DECISIONS.md); v1.8.0+ requires Go >= 1.26.
@@ -49,6 +52,11 @@ build: ## Build binaries for all platforms into dist/
 	  CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build $(GOFLAGS) -ldflags '$(LDFLAGS)' -o $(DIST)/aldap_$${os}_$${arch}$$ext ./cmd/aldap || exit 1; \
 	  CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build $(GOFLAGS) -ldflags '$(LDFLAGS)' -o $(DIST)/aldapctl_$${os}_$${arch}$$ext ./cmd/aldapctl || exit 1; \
 	done
+	@for p in $(WEB_PLATFORMS); do \
+	  os=$${p%/*}; arch=$${p#*/}; \
+	  echo "building aldap-web $$os/$$arch"; \
+	  CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build $(GOFLAGS) -ldflags '$(LDFLAGS)' -o $(DIST)/aldap-web_$${os}_$${arch} ./cmd/aldap-web || exit 1; \
+	done
 
 .PHONY: windows-ctl
 windows-ctl: ## Cross-compile and vet aldapctl for windows/amd64 (tests compiled too)
@@ -61,6 +69,7 @@ build-local: ## Build for current platform into dist/
 	@mkdir -p $(DIST)
 	CGO_ENABLED=0 go build $(GOFLAGS) -ldflags '$(LDFLAGS)' -o $(DIST)/aldap ./cmd/aldap
 	CGO_ENABLED=0 go build $(GOFLAGS) -ldflags '$(LDFLAGS)' -o $(DIST)/aldapctl ./cmd/aldapctl
+	CGO_ENABLED=0 go build $(GOFLAGS) -ldflags '$(LDFLAGS)' -o $(DIST)/aldap-web ./cmd/aldap-web
 
 .PHONY: test
 test: ## Unit tests with race detector and coverage gate
@@ -127,6 +136,11 @@ licenses: ## Check dependency licenses and regenerate THIRD_PARTY_LICENSES.md
 shellcheck: ## shellcheck all scripts
 	shellcheck -x build.sh $(wildcard scripts/*.sh) $(wildcard deploy/samba-dc/*.sh)
 
+.PHONY: web-compat
+web-compat: ## Browser compatibility of the web interface (SPEC §20.6), with a planted-sample self-test
+	scripts/check-web-compat.sh --self-test
+	scripts/check-web-compat.sh internal/web
+
 .PHONY: privacy
 privacy: ## Personal and session data check of the tree and commits (FORBIDDEN_TOKENS from the environment)
 	scripts/check-privacy.sh
@@ -140,7 +154,7 @@ docs-check: ## Documentation checks: relative links in Markdown files
 	scripts/check-docs.sh
 
 .PHONY: ci
-ci: lint vet vuln licenses windows-ctl test integration shellcheck privacy secrets docs-check ## Everything except Samba
+ci: lint vet vuln licenses windows-ctl test integration shellcheck web-compat privacy secrets docs-check ## Everything except Samba
 
 .PHONY: docker-plain
 docker-plain: ## Build container with public golang/scratch images (local testing)

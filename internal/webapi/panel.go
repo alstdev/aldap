@@ -93,10 +93,21 @@ type Overview struct {
 	Upstreams []OverviewUpstream  `json:"upstreams"`
 	Replicas  []api.ReplicaStatus `json:"replicas"`
 	Store     api.StoreStatus     `json:"store"`
-	// Blocks counts the blocks set here, Locks the temporary ones.
-	Blocks int   `json:"blocks"`
-	Locks  int   `json:"locks"`
-	Apps   []App `json:"apps"`
+	// Blocks counts the blocks set here, Locks the temporary ones;
+	// LockAccounts and LockAddresses split the temporary ones by target.
+	Blocks        int `json:"blocks"`
+	Locks         int `json:"locks"`
+	LockAccounts  int `json:"lock_accounts"`
+	LockAddresses int `json:"lock_addresses"`
+	// Users counts the accounts of the directory copy; WithPassword those
+	// of them with an own password (nil when the store cannot tell: no
+	// own passwords, or the store is locked).
+	Users        int  `json:"users"`
+	WithPassword *int `json:"with_password,omitempty"`
+	// GuardPercent is directory.guard_percent: the share of lost accounts
+	// above which an update of the copy is held.
+	GuardPercent int   `json:"guard_percent"`
+	Apps         []App `json:"apps"`
 	// Events are the latest events, oldest first.
 	Events []events.Record `json:"events"`
 	// Warnings name the settings that are weaker than recommended.
@@ -113,6 +124,11 @@ type OverviewUpstream struct {
 type UpstreamServer struct {
 	URL   string `json:"url"`
 	State string `json:"state"`
+	// LatencyMS is the median answer time of the latest requests; absent
+	// before the first one.
+	LatencyMS *float64 `json:"latency_ms,omitempty"`
+	// Since is when the state last changed; absent before the first check.
+	Since *time.Time `json:"since,omitempty"`
 }
 
 // Warning names a configuration key and what is weak about it.
@@ -195,6 +211,9 @@ type App struct {
 	// NoPassword counts the accounts of the copy without an own password
 	// (auth = local only).
 	NoPassword *int `json:"no_password,omitempty"`
+	// LoginsToday counts the successful sign-ins of the current day that
+	// are still in the event buffer.
+	LoginsToday int `json:"logins_today"`
 }
 
 // Transition is the end of the transition period of a profile.

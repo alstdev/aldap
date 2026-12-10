@@ -1,0 +1,245 @@
+package web
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"net/http"
+	"net/netip"
+	"runtime"
+	"runtime/debug"
+	"strings"
+)
+
+// ContentSecurityPolicy is the policy of every answer (SPEC §20.3): no
+// inline scripts or styles and no third-party resources.
+const ContentSecurityPolicy = "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+
+// SecurityHeaders sets the headers of every answer. Pages are never
+// stored; the handler of the static files replaces Cache-Control.
+func SecurityHeaders(h http.Header) {
+	h.Set("Strict-Transport-Security", "max-age=31536000")
+	h.Set("Content-Security-Policy", ContentSecurityPolicy)
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Cross-Origin-Opener-Policy", "same-origin")
+	h.Set("Cache-Control", "no-store")
+}
+
+type clientKey struct{}
+
+// ClientAddr is the address of the browser of a request: the peer, or
+// the address a trusted proxy gives.
+func ClientAddr(r *http.Request) netip.Addr {
+	if a, ok := r.Context().Value(clientKey{}).(netip.Addr); ok {
+		return a
+	}
+	return addrOfHostPort(r.RemoteAddr)
+}
+
+// WithClientAddr returns the request with the address of the browser
+// set, as the server does; handler tests use it.
+func WithClientAddr(r *http.Request, a netip.Addr) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), clientKey{}, a))
+}
+
+func addrOfHostPort(hostport string) netip.Addr {
+	ap, err := netip.ParseAddrPort(hostport)
+	if err != nil {
+		return netip.Addr{}
+	}
+	return ap.Addr().Unmap()
+}
+
+// Handler applies the checks of SPEC §20.3 and passes the request to the
+// pages: the health check, the trust in proxies, HTTPS, Host, the
+// methods, Origin of a form and the size of the body.
+func (s *Server) Handler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tw := &trackWriter{ResponseWriter: w}
+		defer s.recover(tw, r)
+		SecurityHeaders(tw.Header())
+		s.serve(tw, r)
+	})
+}
+
+func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
+	peer := addrOfHostPort(r.RemoteAddr)
+	direct, ok := r.Context().Value(connKey{}).(netip.Addr)
+	if !ok {
+		direct = peer
+	}
+	if r.URL.Path == HealthPath {
+		// Only the health check of the container itself: nothing outside
+		// learns more than that the port is open.
+		if s.ownConn(r, direct) && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	// The connection is the one of a proxy when its TCP peer is trusted;
+	// behind the PROXY protocol the address of the request is already the
+	// one the proxy gave, and X-Forwarded-For is read only when that
+	// address is a trusted proxy too.
+	client, viaProxy := peer, trustedAddr(s.trusted, direct)
+	if trustedAddr(s.trusted, peer) {
+		client = s.forwardedFor(r, peer)
+	}
+	if !client.IsValid() {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	host := normalizeHost(r.Host)
+	if !s.cfg.hostAllowed(host) {
+		s.log.Warn("request with a Host outside allowed_hosts", "client", client.String())
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if !s.cfg.OwnTLS() {
+		// Without an own certificate only a reverse proxy that speaks
+		// HTTPS to the browser is served.
+		if !viaProxy {
+			s.log.Warn("request without TLS from an address outside trusted_proxies", "peer", peer.String())
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		if !strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https") {
+			s.redirectOrRefuse(w, r)
+			return
+		}
+	}
+	if host != s.host {
+		s.redirectOrRefuse(w, r)
+		return
+	}
+	r = WithClientAddr(r, client)
+	switch r.Method {
+	case http.MethodGet, http.MethodHead:
+	case http.MethodPost:
+		if !s.sameOrigin(r) {
+			s.log.Warn("form from another origin refused", "client", client.String(), "path", r.URL.Path)
+			s.fail(w, r, http.StatusForbidden)
+			return
+		}
+	default:
+		w.Header().Set("Allow", "GET, HEAD, POST")
+		s.fail(w, r, http.StatusMethodNotAllowed)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, MaxBodyBytes)
+	s.app.ServeHTTP(w, r)
+}
+
+// ownConn reports whether a connection comes from the machine (the
+// container) itself: its peer is a loopback address, or the address the
+// listener is bound to when that is not every address.
+func (s *Server) ownConn(r *http.Request, direct netip.Addr) bool {
+	if direct.IsLoopback() {
+		return true
+	}
+	local, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
+	return ok && direct.IsValid() && addrOf(local) == direct
+}
+
+// redirectOrRefuse sends a page request to the address of base_url; a
+// form is refused, because a redirect would repeat its body elsewhere.
+func (s *Server) redirectOrRefuse(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		// No body: http.Redirect would write a text of its own.
+		w.Header().Set("Location", s.origin+r.URL.RequestURI())
+		w.WriteHeader(http.StatusPermanentRedirect)
+		return
+	}
+	w.WriteHeader(http.StatusBadRequest)
+}
+
+// sameOrigin checks that a form was sent by a page of this site. The
+// pages carry Referrer-Policy: no-referrer, and with it a browser sends
+// "Origin: null" with its own forms, so Origin alone proves nothing. The
+// proof is Sec-Fetch-Site: same-origin, which a page cannot forge, or an
+// Origin equal to the origin of base_url. An Origin that names another
+// site refuses the form whatever else is sent. A browser that sends
+// neither proof is refused: the form token and the SameSite cookies stay
+// a second barrier, not the only one (docs/DECISIONS.md).
+func (s *Server) sameOrigin(r *http.Request) bool {
+	origin, site := r.Header.Get("Origin"), r.Header.Get("Sec-Fetch-Site")
+	if origin != "" && origin != "null" && origin != s.origin {
+		return false
+	}
+	if site != "" {
+		return site == "same-origin"
+	}
+	return origin == s.origin
+}
+
+// forwardedFor returns the address of the browser from X-Forwarded-For:
+// the rightmost address that is not a trusted proxy. Without a usable
+// header the peer itself is the client.
+func (s *Server) forwardedFor(r *http.Request, peer netip.Addr) netip.Addr {
+	hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+	if len(hops) == 1 && strings.TrimSpace(hops[0]) == "" {
+		return peer
+	}
+	for i := len(hops) - 1; i >= 0; i-- {
+		a, err := netip.ParseAddr(strings.TrimSpace(hops[i]))
+		if err != nil {
+			// An entry that is not an address ends the trusted part of
+			// the chain: everything left of it is unverified.
+			return netip.Addr{}
+		}
+		a = a.Unmap()
+		if !trustedAddr(s.trusted, a) {
+			return a
+		}
+	}
+	return peer
+}
+
+// recover turns a panic of a handler into an answer without details. The
+// log gets the kind of the failure and the stack, which holds no values
+// of the request.
+func (s *Server) recover(w *trackWriter, r *http.Request) {
+	v := recover()
+	if v == nil {
+		return
+	}
+	if v == http.ErrAbortHandler { //nolint:errorlint // the sentinel is compared by identity, as net/http does
+		panic(v)
+	}
+	what := fmt.Sprintf("%T", v)
+	if re, ok := v.(runtime.Error); ok {
+		what = re.Error()
+	}
+	s.log.Error("request handler failed", "panic", what, "path", r.URL.Path, "stack", string(debug.Stack()))
+	if !w.wrote {
+		s.fail(w, r, http.StatusInternalServerError)
+	}
+}
+
+// trackWriter remembers whether an answer was started.
+type trackWriter struct {
+	http.ResponseWriter
+	wrote bool
+}
+
+func (w *trackWriter) WriteHeader(code int) {
+	w.wrote = true
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *trackWriter) Write(b []byte) (int, error) {
+	w.wrote = true
+	return w.ResponseWriter.Write(b)
+}
+
+// Unwrap lets http.ResponseController reach the connection.
+func (w *trackWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// Redirect sends the browser to another page of this site after a form
+// (303, so the next request is a GET) without a body.
+func Redirect(w http.ResponseWriter, location string) {
+	w.Header().Set("Location", location)
+	w.WriteHeader(http.StatusSeeOther)
+}

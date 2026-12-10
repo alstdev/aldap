@@ -372,12 +372,13 @@ components:
       allOf:
         - $ref: "#/components/schemas/ProfileInfo"
         - type: object
-          required: [auth, second_factor]
+          required: [auth, second_factor, logins_today]
           properties:
             auth: { type: string, enum: [upstream, local] }
             second_factor: { type: string }
             transition: { $ref: "#/components/schemas/WebTransition" }
             no_password: { type: integer, description: accounts of the copy without an own password }
+            logins_today: { type: integer, description: successful sign-ins of the current day still in the event buffer }
     WebTransitionRequest:
       type: object
       required: [until]
@@ -575,7 +576,7 @@ components:
           items: { type: string, enum: [min_length, max_length, require_upper, require_lower, require_digit, require_symbol, ascii_only, encoding, deny_username, breached, history] }
     WebOverview:
       type: object
-      required: [mode, version, upstreams, replicas, store, blocks, locks, apps, events, warnings]
+      required: [mode, version, upstreams, replicas, store, blocks, locks, lock_accounts, lock_addresses, users, guard_percent, apps, events, warnings]
       properties:
         mode: { type: string, enum: [proxy, vault] }
         version: { type: string }
@@ -594,10 +595,17 @@ components:
                   properties:
                     url: { type: string }
                     state: { type: string }
+                    latency_ms: { type: number, description: median answer time of the latest requests }
+                    since: { type: string, format: date-time, description: when the state last changed }
         replicas: { type: array, items: { $ref: "#/components/schemas/ReplicaStatus" } }
         store: { $ref: "#/components/schemas/StoreStatus" }
         blocks: { type: integer }
         locks: { type: integer }
+        lock_accounts: { type: integer, description: temporary locks of accounts }
+        lock_addresses: { type: integer, description: temporary locks of addresses }
+        users: { type: integer, description: accounts of the directory copy }
+        with_password: { type: integer, description: accounts with an own password; absent when the store cannot tell }
+        guard_percent: { type: integer, description: directory.guard_percent }
         apps: { type: array, items: { $ref: "#/components/schemas/WebApp" } }
         events: { type: array, items: { $ref: "#/components/schemas/Event" }, description: the latest events, oldest first }
         warnings:

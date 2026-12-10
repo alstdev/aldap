@@ -1,0 +1,38 @@
+{{define "content"}}{{template "top-plain" .}}
+<main class="single">
+<h1>{{.T "signin.title"}}</h1>
+{{if .Notice}}{{template "notice" .Notice}}{{end}}
+{{if .Error}}{{template "alert" .Error}}{{end}}
+{{if .Kind}}
+{{if .Kinds}}<div class="group">
+<span class="group-label" id="k-label">{{.T "signin.account"}}</span>
+<div class="seg" role="group" aria-labelledby="k-label">
+{{range .Kinds}}<a class="seg-item" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}}>{{.Label}}</a>
+{{end}}</div>
+</div>{{end}}
+<form class="single-form" method="post" action="/sign-in">
+<input type="hidden" name="csrf" value="{{.FormToken}}">
+<input type="hidden" name="account" value="{{.Kind}}">
+<div class="field">
+<label for="u">{{.T "signin.username.label"}}</label>
+<span class="hint" id="u-hint">{{.UsernameHint}}</span>
+<input class="input" id="u" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="u-hint" maxlength="256" required value="{{.Username}}">
+</div>
+<div class="field">
+<label for="p">{{.PasswordLabel}}</label>
+<div class="info" id="p-hint">{{template "icon-info"}}<span>{{.PasswordHint}}</span></div>
+<input class="input" id="p" name="password" type="password" autocomplete="current-password" aria-describedby="p-hint" maxlength="1024" required>
+</div>
+<div class="field">
+<label for="c">{{.T "signin.otp.label"}}</label>
+<span class="hint" id="c-hint">{{.T "signin.otp.hint"}}</span>
+<input class="input input-code" id="c" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" aria-describedby="c-hint" required>
+</div>
+<button class="btn btn-wide" type="submit">{{.T "signin.submit"}}</button>
+</form>
+{{if .Connect}}<div class="note">
+<span class="hint">{{.T "signin.first.question"}}</span>
+<a class="link" href="/connect">{{.T "signin.first.link"}}</a>
+</div>{{end}}
+{{end}}
+</main>{{end}}

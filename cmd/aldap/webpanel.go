@@ -37,12 +37,41 @@ func (c *controller) Overview(context.Context) (webapi.Overview, error) {
 	for _, name := range sortedKeys(d.upstreams) {
 		u := webapi.OverviewUpstream{Name: name, Servers: []webapi.UpstreamServer{}}
 		for _, s := range d.upstreams[name].Status() {
-			u.Servers = append(u.Servers, webapi.UpstreamServer{URL: s.URL, State: s.State.String()})
+			srv := webapi.UpstreamServer{URL: s.URL, State: s.State.String()}
+			if s.P50 > 0 {
+				ms := float64(s.P50) / float64(time.Millisecond)
+				srv.LatencyMS = &ms
+			}
+			if !s.LastChange.IsZero() {
+				since := s.LastChange.UTC()
+				srv.Since = &since
+			}
+			u.Servers = append(u.Servers, srv)
 		}
 		out.Upstreams = append(out.Upstreams, u)
 	}
-	out.Blocks = out.Store.Blocks
-	out.Locks = len(d.state.limiter.Locks())
+	out.Blocks, out.GuardPercent = out.Store.Blocks, d.cfg.Directory.GuardPercent
+	for _, l := range d.state.limiter.Locks() {
+		out.Locks++
+		if l.Target == ratelimit.TargetAccount {
+			out.LockAccounts++
+		} else {
+			out.LockAddresses++
+		}
+	}
+	accts := d.copyAccounts()
+	out.Users = len(accts)
+	if v := d.state.vault; v != nil && v.pw != nil && !v.Locked() {
+		if passwords, err := v.pw.PasswordKeys(); err == nil {
+			n := 0
+			for i := range accts {
+				if passwords[accts[i].acct.Key()] {
+					n++
+				}
+			}
+			out.WithPassword = &n
+		}
+	}
 	out.Events = d.state.bus.Last(overviewEvents)
 	for _, w := range d.warnings {
 		out.Warnings = append(out.Warnings, webapi.Warning{Key: w.Path, Message: w.Msg})
@@ -348,10 +377,30 @@ func (c *controller) Apps() []webapi.App {
 		passwords, _ = v.pw.PasswordKeys() //nolint:errcheck // without them the count is left out
 	}
 	infos := c.Profiles()
+	logins := loginsToday(d.state.bus, time.Now())
 	out := make([]webapi.App, 0, len(infos))
 	for _, info := range infos {
-		out = append(out, d.appView(v, info, passwords))
+		app := d.appView(v, info, passwords)
+		app.LoginsToday = logins[info.Name]
+		out = append(out, app)
 	}
+	return out
+}
+
+// loginsToday counts the successful sign-ins per profile since the start
+// of the day of now, as far back as the event buffer reaches.
+func loginsToday(bus *events.Bus, now time.Time) map[string]int {
+	y, m, day := now.Date()
+	start := time.Date(y, m, day, 0, 0, 0, 0, now.Location())
+	out := map[string]int{}
+	bus.Each(0, func(r events.Record) bool {
+		if r.Event == events.BindOK && r.Profile != "" {
+			if t, err := time.Parse(time.RFC3339Nano, r.TS); err == nil && !t.Before(start) {
+				out[r.Profile]++
+			}
+		}
+		return true
+	})
 	return out
 }
 

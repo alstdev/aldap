@@ -1,0 +1,32 @@
+{{define "top-plain"}}<header class="top">
+<div class="top-id">
+<span class="brand">{{.T "brand.name"}}</span>
+<span class="top-sub">{{.T "brand.admin"}}</span>
+{{if .Mode}}<span class="pill">{{.T "top.mode"}} <code>{{.Mode}}</code></span>{{end}}
+</div>
+<div class="top-tools">
+{{template "menu" .}}
+</div>
+</header>{{end}}
+
+{{define "top-panel"}}<header class="top">
+<div class="top-id">
+<span class="brand">{{.T "brand.name"}}</span>
+{{if .Mode}}<span class="pill">{{.T "top.mode"}} <code>{{.Mode}}</code></span>{{end}}
+</div>
+<div class="top-tools">
+<span class="who"><span class="who-name">{{.Account}}</span> <span class="who-role">· {{.Role}}</span></span>
+<form class="top-form" method="post" action="/sign-out">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<button class="link" type="submit">{{.T "top.signout"}}</button>
+</form>
+{{template "menu" .}}
+</div>
+</header>{{end}}
+
+{{define "nav"}}<nav class="nav" aria-label="{{.T "nav.label"}}">
+{{range .Nav}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a>
+{{end}}</nav>{{end}}
+
+{{define "alert"}}<div class="alert" role="alert">{{template "icon-alert"}}<span>{{.}}</span></div>{{end}}
+{{define "notice"}}<div class="alert alert-ok" role="status">{{template "icon-ok"}}<span>{{.}}</span></div>{{end}}

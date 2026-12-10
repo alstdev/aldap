@@ -1,0 +1,296 @@
+package admin
+
+import (
+	"math"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"aldap/internal/web/core"
+	"aldap/internal/web/ui"
+)
+
+// overviewEvents is how many of the latest events the overview shows.
+const overviewEvents = 10
+
+type heldView struct {
+	Index int
+	Text  string
+	App   string
+}
+
+type serverView struct {
+	Host  string
+	State ui.Chip
+}
+
+type copyView struct {
+	// Count is empty when there is no copy; Empty then says why.
+	Count   string
+	Updated string
+	Empty   string
+}
+
+type storeView struct {
+	State     ui.Chip
+	Passwords string
+	Note      string
+}
+
+type appView struct {
+	Name       string
+	Port       string
+	Passwords  string
+	Second     string
+	SecondOn   bool
+	Transition string
+	NoPassword string
+	Logins     string
+}
+
+type eventView struct {
+	ISO     string
+	Time    string
+	Text    string
+	Class   string
+	Account string
+	Address string
+}
+
+// overviewPage is the data of the first page of the panel (SPEC §21.3).
+type overviewPage struct {
+	*panelPage
+	Loaded  bool
+	Held    []heldView
+	Servers []serverView
+	Copy    copyView
+	Store   storeView
+	// ShowStore is false in proxy mode without a storage: there is
+	// nothing to say about it.
+	ShowStore bool
+	Blocks    string
+	Locks     string
+	Apps      []appView
+	Events    []eventView
+	Warnings  []core.SettingWarning
+}
+
+func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
+	base, ok := h.panel(w, r, "overview.title")
+	if !ok {
+		return
+	}
+	ov, err := h.core.AdminOverview(r.Context(), base.who)
+	if err != nil {
+		h.refused(w, r, err)
+		return
+	}
+	base.Mode = ov.Mode
+	p := overviewPage{panelPage: base, Loaded: true, Warnings: ov.Warnings}
+	cat := p.Catalog()
+
+	for _, rep := range ov.Replicas {
+		if !rep.Held {
+			continue
+		}
+		v := heldView{Index: len(p.Held)}
+		if len(ov.Replicas) > 1 {
+			v.App = p.T("overview.held.app", "app", rep.Profile)
+		}
+		if held, err := h.core.AdminHeld(r.Context(), base.who, rep.Profile); err == nil {
+			v.Text = p.T("overview.held.text", "lost", held.Lost, "before", held.Before,
+				"percent", int(math.Round(held.Percent)), "limit", ov.GuardPercent)
+		} else {
+			h.log.Warn("held update not read", "app", rep.Profile, "err", err)
+		}
+		p.Held = append(p.Held, v)
+	}
+
+	for _, up := range ov.Upstreams {
+		for _, s := range up.Servers {
+			p.Servers = append(p.Servers, serverView{Host: serverHost(s.URL), State: serverChip(cat, s, p.Now)})
+		}
+	}
+
+	p.Copy = copyOf(cat, ov)
+	p.Store, p.ShowStore = storeOf(cat, ov), p.Vault() || ov.Store.Configured
+	p.Blocks = p.Num(ov.Blocks)
+	p.Locks = p.T("overview.blocks.locks", "accounts", p.N("count.accounts", ov.LockAccounts), "addresses", p.N("count.addresses", ov.LockAddresses))
+
+	for _, a := range ov.Apps {
+		p.Apps = append(p.Apps, appOf(cat, a, p.Now))
+	}
+	for i := len(ov.Events) - 1; i >= 0 && len(p.Events) < overviewEvents; i-- {
+		p.Events = append(p.Events, eventOf(cat, ov.Events[i], p.Now))
+	}
+	h.render.Render(w, http.StatusOK, "overview", p)
+}
+
+// serverHost is the host of a directory server address.
+func serverHost(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" {
+		return raw
+	}
+	return u.Hostname()
+}
+
+func serverChip(cat *ui.Catalog, s core.UpstreamServer, now time.Time) ui.Chip {
+	switch s.State {
+	case "up":
+		if s.LatencyMS != nil {
+			return ui.Chip{Kind: "ok", Text: cat.T("overview.servers.up_ms", "ms", int(math.Ceil(*s.LatencyMS)))}
+		}
+		return ui.Chip{Kind: "ok", Text: cat.T("overview.servers.up")}
+	case "down":
+		if s.Since != nil {
+			return ui.Chip{Kind: "warn", Text: cat.T("overview.servers.down_since", "time", cat.ClockOrDay(*s.Since, now))}
+		}
+		return ui.Chip{Kind: "warn", Text: cat.T("overview.servers.down")}
+	}
+	return ui.Chip{Text: cat.T("overview.servers.unknown")}
+}
+
+func copyOf(cat *ui.Catalog, ov core.Overview) copyView {
+	if len(ov.Replicas) == 0 {
+		return copyView{Empty: cat.T("overview.copy.unused")}
+	}
+	var age int64 = -1
+	for _, rep := range ov.Replicas {
+		if rep.Synced && rep.AgeS > age {
+			age = rep.AgeS
+		}
+	}
+	if age < 0 {
+		return copyView{Empty: cat.T("overview.copy.none")}
+	}
+	return copyView{
+		Count:   cat.N("overview.copy.users", ov.Users),
+		Updated: cat.T("overview.copy.updated", "ago", cat.Ago(time.Duration(age)*time.Second)),
+	}
+}
+
+func storeOf(cat *ui.Catalog, ov core.Overview) storeView {
+	switch ov.Store.State {
+	case "unlocked":
+		v := storeView{State: ui.Chip{Kind: "ok", Text: cat.T("overview.store.open")}}
+		if ov.WithPassword != nil && ov.Mode == core.ModeVault {
+			v.Passwords = cat.N("overview.store.passwords", ov.Users, "with", *ov.WithPassword)
+		}
+		switch ov.Store.Half2 {
+		case "keyholder":
+			v.Note = cat.T("overview.store.key_keyholder")
+		case "file":
+			v.Note = cat.T("overview.store.key_file")
+		}
+		return v
+	case "locked":
+		return storeView{State: ui.Chip{Kind: "bad", Text: cat.T("overview.store.locked")}, Note: cat.T("overview.store.locked_note")}
+	}
+	return storeView{State: ui.Chip{Text: cat.T("overview.store.none")}}
+}
+
+func appOf(cat *ui.Catalog, a core.App, now time.Time) appView {
+	v := appView{Name: a.Name, Port: ports(a.Listen), Passwords: cat.T("overview.apps.directory"), Second: cat.T("overview.apps.off"),
+		Transition: "—", NoPassword: "—", Logins: cat.Num(a.LoginsToday)}
+	if a.Auth == "local" {
+		v.Passwords = cat.T("overview.apps.stored")
+	}
+	if a.SecondFactor == "totp" {
+		v.Second, v.SecondOn = cat.T("overview.apps.on"), true
+	}
+	if t := a.Transition; t != nil && t.Until != nil {
+		v.Transition = cat.T("overview.apps.ended")
+		if t.Active {
+			v.Transition = cat.T("overview.apps.until", "date", cat.Day(*t.Until, now))
+		}
+	}
+	if a.NoPassword != nil {
+		v.NoPassword = cat.Num(*a.NoPassword)
+	}
+	return v
+}
+
+// ports lists the ports of listen addresses: "6636" or "6636, 6637".
+func ports(listen []string) string {
+	var out []string
+	seen := map[string]bool{}
+	for _, l := range listen {
+		_, port, err := net.SplitHostPort(l)
+		if err != nil {
+			port = l
+		}
+		if port != "" && !seen[port] {
+			seen[port] = true
+			out = append(out, port)
+		}
+	}
+	if len(out) == 0 {
+		return "—"
+	}
+	return strings.Join(out, ", ")
+}
+
+// eventKeys are the texts of the event types.
+var eventKeys = map[string]string{
+	"bind_ok": "event.bind_ok", "bind_fail": "event.bind_fail", "bind_blocked": "event.bind_blocked",
+	"lock": "event.lock", "unlock": "event.unlock",
+	"attack_start": "event.attack_start", "attack_summary": "event.attack_summary", "attack_end": "event.attack_end",
+	"recon": "event.recon", "anomaly": "event.anomaly", "honeytoken": "event.honeytoken", "search": "event.search",
+	"op_denied": "event.op_denied", "session_summary": "event.session_summary", "rate_limited": "event.rate_limited",
+	"tarpit": "event.tarpit", "lockdown": "event.lockdown",
+	"upstream_down": "event.upstream_down", "upstream_up": "event.upstream_up", "stale_served": "event.stale_served",
+	"replica_sync_failed": "event.replica_sync_failed", "replica_synced": "event.replica_synced",
+	"cert_expiring": "event.cert_expiring", "cert_renewed": "event.cert_renewed",
+	"config_reload": "event.config_reload", "insecure_config": "event.insecure_config", "shadow_diff": "event.shadow_diff",
+	"api_call": "event.api_call", "startup": "event.startup", "shutdown": "event.shutdown",
+	"store_locked": "event.store_locked", "store_unlocked": "event.store_unlocked",
+	"local_block_set": "event.local_block_set", "local_block_removed": "event.local_block_removed",
+	"sync_held": "event.sync_held", "sync_approved": "event.sync_approved", "sync_rejected": "event.sync_rejected",
+	"password_set": "event.password_set", "password_changed": "event.password_changed",
+	"password_link_created": "event.password_link_created", "password_link_used": "event.password_link_used",
+	"password_link_revoked": "event.password_link_revoked",
+	"totp_enrolled":         "event.totp_enrolled", "totp_reset": "event.totp_reset", "self_enrolled": "event.self_enrolled",
+	"web_login_ok": "event.web_login_ok", "web_login_fail": "event.web_login_fail", "web_blocked": "event.web_blocked",
+	"admin_action": "event.admin_action", "settings_changed": "event.settings_changed",
+}
+
+// eventText describes an event in the language of the page. A type the
+// panel does not know is shown by its name.
+func eventText(cat *ui.Catalog, e core.Event) string {
+	switch e.Event {
+	case "lock":
+		if e.Failures != nil && *e.Failures > 0 {
+			return cat.N("event.lock_failures", *e.Failures)
+		}
+	case "upstream_down":
+		if e.UpstreamServer != "" {
+			return cat.T("event.upstream_down_server", "server", serverHost(e.UpstreamServer))
+		}
+	case "upstream_up":
+		if e.UpstreamServer != "" {
+			return cat.T("event.upstream_up_server", "server", serverHost(e.UpstreamServer))
+		}
+	case "password_link_created":
+		if by, ok := e.Data["by"].(string); ok && by != "" {
+			return cat.T("event.password_link_created_by", "by", by)
+		}
+	}
+	if key, ok := eventKeys[e.Event]; ok {
+		return cat.T(key)
+	}
+	return e.Event
+}
+
+func eventOf(cat *ui.Catalog, e core.Event, now time.Time) eventView {
+	v := eventView{Text: eventText(cat, e), Account: e.Account, Address: e.ClientIP}
+	if t := e.Time(); !t.IsZero() {
+		v.ISO, v.Time = ui.ISO(t), cat.ClockOrDay(t, now)
+	}
+	if e.Level == "high" {
+		v.Class = "event-warn"
+	}
+	return v
+}

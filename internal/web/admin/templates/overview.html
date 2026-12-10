@@ -1,0 +1,85 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main">
+<div class="head">
+<h1>{{.T "overview.title"}}</h1>
+<span class="muted">{{.T "overview.lead"}}</span>
+</div>
+{{if .Error}}{{template "alert" .Error}}{{end}}
+{{range .Held}}<section class="banner" aria-labelledby="hold-{{.Index}}">
+<div class="banner-body">
+{{template "icon-warning"}}
+<div class="banner-text">
+<h2 id="hold-{{.Index}}">{{$.T "overview.held.title"}}</h2>
+<span>{{.Text}}</span>
+{{if .App}}<span class="small muted">{{.App}}</span>{{end}}
+</div>
+</div>
+</section>
+{{end}}
+{{if .Loaded}}<div class="cards">
+<section class="card card-gap" aria-labelledby="ds-h">
+<h2 id="ds-h">{{.T "overview.servers.title"}}</h2>
+{{range .Servers}}<div class="card-item">
+<span class="mono">{{.Host}}</span>
+{{template "chip" .State}}
+</div>
+{{else}}<span class="muted">{{.T "overview.servers.none"}}</span>
+{{end}}</section>
+<section class="card" aria-labelledby="cp-h">
+<h2 id="cp-h">{{.T "overview.copy.title"}}</h2>
+{{if .Copy.Count}}<span class="big">{{.Copy.Count}}</span>
+<span>{{.Copy.Updated}}</span>
+<span class="small muted">{{.T "overview.copy.note"}}</span>
+{{else}}<span class="muted">{{.Copy.Empty}}</span>
+{{end}}</section>
+{{if .ShowStore}}<section class="card" aria-labelledby="st-h">
+<h2 id="st-h">{{.T "overview.store.title"}}</h2>
+{{template "chip" .Store.State}}
+{{if .Store.Passwords}}<span>{{.Store.Passwords}}</span>{{end}}
+{{if .Store.Note}}<span class="small muted">{{.Store.Note}}</span>{{end}}
+</section>{{end}}
+<section class="card" aria-labelledby="bl-h">
+<h2 id="bl-h">{{.T "overview.blocks.title"}}</h2>
+<span><span class="big">{{.Blocks}}</span> {{.T "overview.blocks.here"}}</span>
+<span>{{.Locks}}</span>
+</section>
+</div>
+<section class="section" aria-labelledby="ap-h">
+<div class="section-head">
+<h2 id="ap-h">{{.T "overview.apps.title"}}</h2>
+<span class="small muted">{{.T "overview.apps.lead"}}</span>
+</div>
+<div class="table-box">
+{{if .Apps}}<table{{if .Vault}} class="table-wide"{{end}}>
+<thead><tr><th scope="col">{{.T "overview.apps.name"}}</th><th scope="col">{{.T "overview.apps.port"}}</th>{{if .Vault}}<th scope="col">{{.T "overview.apps.passwords"}}</th><th scope="col">{{.T "overview.apps.second"}}</th><th scope="col">{{.T "overview.apps.transition"}}</th><th scope="col" class="right">{{.T "overview.apps.nopassword"}}</th>{{end}}<th scope="col" class="right">{{.T "overview.apps.logins"}}</th></tr></thead>
+<tbody>
+{{range .Apps}}<tr><td class="mono">{{.Name}}</td><td>{{.Port}}</td>{{if $.Vault}}<td>{{.Passwords}}</td><td{{if .SecondOn}} class="strong"{{end}}>{{.Second}}</td><td>{{.Transition}}</td><td class="right">{{.NoPassword}}</td>{{end}}<td class="right">{{.Logins}}</td></tr>
+{{end}}</tbody>
+</table>{{else}}<div class="empty">{{.T "overview.apps.none"}}</div>{{end}}
+</div>
+</section>
+<section class="section" aria-labelledby="ev-h">
+<h2 id="ev-h">{{.T "overview.events.title"}}</h2>
+<div class="table-box">
+{{if .Events}}<table class="table-wide">
+<thead><tr><th scope="col">{{.T "overview.events.time"}}</th><th scope="col">{{.T "overview.events.event"}}</th><th scope="col">{{.T "overview.events.account"}}</th><th scope="col">{{.T "overview.events.address"}}</th></tr></thead>
+<tbody>
+{{range .Events}}<tr><td><time datetime="{{.ISO}}">{{.Time}}</time></td><td>{{if .Class}}<span class="{{.Class}}">{{.Text}}</span>{{else}}{{.Text}}{{end}}</td><td{{if .Account}} class="mono"{{end}}>{{or .Account "—"}}</td><td{{if .Address}} class="mono"{{end}}>{{or .Address "—"}}</td></tr>
+{{end}}</tbody>
+</table>{{else}}<div class="empty">{{.T "overview.events.none"}}</div>{{end}}
+</div>
+</section>
+{{if .Warnings}}<section class="section" aria-labelledby="wr-h">
+<div class="section-head">
+<h2 id="wr-h">{{.T "overview.warnings.title"}}</h2>
+<span class="small muted">{{.T "overview.warnings.lead"}}</span>
+</div>
+<ul class="warnings">
+{{range .Warnings}}<li>{{template "icon-warning"}}<span><code>{{.Key}}</code> <span lang="en">{{.Message}}</span></span></li>
+{{end}}</ul>
+</section>{{end}}
+{{end}}
+</main>
+</div>{{end}}

@@ -1,0 +1,276 @@
+// Command aldap-web is the web container of ALDAP (SPEC §20): the
+// administrator panel or the user page, one role per process. It holds no
+// store and no keys; everything goes through the web API of the core.
+package main
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"os/signal"
+	"runtime"
+	"strings"
+	"syscall"
+	"time"
+
+	// The time zone database is built in: the image has no zoneinfo, and
+	// the pages show times in the zone of the TZ variable.
+	_ "time/tzdata"
+
+	"aldap/internal/secret"
+	"aldap/internal/web"
+	"aldap/internal/web/admin"
+	"aldap/internal/web/core"
+)
+
+// Build metadata, injected with -ldflags "-X main.version=... -X main.commit=... -X main.date=...".
+var (
+	version = "dev"
+	commit  = "none"
+	date    = "unknown"
+)
+
+const usageText = `Usage: aldap-web <command> [--config FILE]
+
+Commands:
+  admin        serve the administrator panel
+  portal       serve the user page
+  healthcheck  check that the server in this container answers
+  version      print build information
+  help         print this help
+
+The configuration is a TOML file (--config or ALDAP_WEB_CONFIG) and
+ALDAP_WEB_* variables, which win over the file.
+`
+
+// healthTimeout bounds the health check.
+const healthTimeout = 3 * time.Second
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	code := run(ctx, os.Args[1:], os.Environ(), os.Stdout, os.Stderr)
+	stop()
+	os.Exit(code)
+}
+
+// run dispatches the command line and returns the process exit code.
+func run(ctx context.Context, args, environ []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprint(stderr, usageText)
+		return 2
+	}
+	switch args[0] {
+	case "admin":
+		return runAdmin(ctx, args[1:], environ, stderr)
+	case "portal":
+		fmt.Fprintln(stderr, "aldap-web: the user page is not part of this version")
+		return 2
+	case "healthcheck":
+		return runHealthcheck(ctx, args[1:], environ, stderr)
+	case "version":
+		fmt.Fprintf(stdout, "aldap-web %s (commit %s, built %s, %s %s/%s)\n", version, commit, date, runtime.Version(), runtime.GOOS, runtime.GOARCH)
+		return 0
+	case "help", "-h", "--help":
+		fmt.Fprint(stdout, usageText)
+		return 0
+	default:
+		fmt.Fprintf(stderr, "aldap-web: unknown command %q\n\n", args[0])
+		fmt.Fprint(stderr, usageText)
+		return 2
+	}
+}
+
+// loadConfig reads the flags of a command and the configuration.
+func loadConfig(name string, args, environ []string, stderr io.Writer) (web.Config, bool) {
+	fs := flag.NewFlagSet("aldap-web "+name, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	path := fs.String("config", "", "configuration file (default: the ALDAP_WEB_CONFIG variable)")
+	if err := fs.Parse(args); err != nil {
+		return web.Config{}, false
+	}
+	if fs.NArg() > 0 {
+		fmt.Fprintf(stderr, "aldap-web %s: unexpected argument %q\n", name, fs.Arg(0))
+		return web.Config{}, false
+	}
+	if *path == "" {
+		for _, kv := range environ {
+			if v, ok := strings.CutPrefix(kv, web.EnvConfig+"="); ok {
+				*path = v
+			}
+		}
+	}
+	cfg, err := web.Load(*path, environ)
+	if err != nil {
+		fmt.Fprintf(stderr, "aldap-web %s: configuration:\n%v\n", name, err)
+		return web.Config{}, false
+	}
+	return cfg, true
+}
+
+func runAdmin(ctx context.Context, args, environ []string, stderr io.Writer) int {
+	cfg, ok := loadConfig("admin", args, environ, stderr)
+	if !ok {
+		return 2
+	}
+	log := slog.New(slog.NewJSONHandler(stderr, nil))
+	token, warns, err := secret.Default.Resolve(cfg.TokenSource())
+	for _, w := range warns {
+		log.Warn("token of the web client", "warning", w.Msg)
+	}
+	if err != nil {
+		log.Error("token of the web client not read", "err", err)
+		return 1
+	}
+	if len(token.Reveal()) < web.MinTokenBytes {
+		log.Error("token of the web client is too short", "min_bytes", web.MinTokenBytes)
+		return 1
+	}
+	ca, err := os.ReadFile(cfg.CoreCAFile)
+	if err != nil {
+		log.Error("core_ca_file not read", "err", err)
+		return 1
+	}
+	client, err := core.New(core.Options{URL: cfg.CoreURL, CA: ca, Token: token.Reveal()})
+	if err != nil {
+		log.Error("client of the core not created", "err", err)
+		return 1
+	}
+	panel, err := admin.New(admin.Options{Core: client, Logger: log})
+	if err != nil {
+		log.Error("panel not built", "err", err)
+		return 1
+	}
+	srv, err := web.NewServer(web.Options{Config: cfg, App: panel, Fail: panel.Fail, Logger: log})
+	if err != nil {
+		log.Error("server not built", "err", err)
+		return 1
+	}
+	ln, err := srv.Listen(ctx)
+	if err != nil {
+		log.Error("listener not opened", "err", err)
+		return 1
+	}
+	// The panel starts without the core and says so on its pages; the log
+	// tells the operator at once.
+	probe, cancel := context.WithTimeout(ctx, 5*time.Second)
+	if _, err := client.AdminInfo(probe, core.Caller{Addr: netip.AddrFrom4([4]byte{127, 0, 0, 1})}); err != nil {
+		log.Warn("the core does not answer yet", "core_url", cfg.CoreURL, "err", err)
+	}
+	cancel()
+	log.Info("administrator panel started", "version", version, "listen", ln.Addr().String(), "tls", cfg.OwnTLS(), "base_url", cfg.BaseURL)
+	if err := srv.Serve(ctx, ln); err != nil {
+		log.Error("server stopped", "err", err)
+		return 1
+	}
+	log.Info("administrator panel stopped")
+	return 0
+}
+
+// runHealthcheck asks the server of this container for web.HealthPath
+// over the loopback address. It needs no shell and no other tool, so it
+// is the HEALTHCHECK of the image.
+func runHealthcheck(ctx context.Context, args, environ []string, stderr io.Writer) int {
+	cfg, ok := loadConfig("healthcheck", args, environ, stderr)
+	if !ok {
+		return 2
+	}
+	if err := healthcheck(ctx, cfg); err != nil {
+		fmt.Fprintf(stderr, "aldap-web healthcheck: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func healthcheck(ctx context.Context, cfg web.Config) error {
+	host, port, err := net.SplitHostPort(cfg.Listen)
+	if err != nil {
+		return fmt.Errorf("listen: %w", err)
+	}
+	// The server answers the health check only to the machine itself: over
+	// the loopback address, or over the one address it is bound to.
+	self := netip.AddrFrom4([4]byte{127, 0, 0, 1})
+	if a, err := netip.ParseAddr(host); err == nil {
+		switch {
+		case !a.IsUnspecified():
+			self = a.Unmap()
+		case a.Is6() && !a.Is4In6():
+			self = netip.IPv6Loopback()
+		}
+	}
+	target := net.JoinHostPort(self.String(), port)
+	trusted, err := web.ParsePrefixes(cfg.TrustedProxies)
+	if err != nil {
+		return fmt.Errorf("trusted_proxies: %w", err)
+	}
+	// A peer that is a trusted proxy must start with a PROXY protocol
+	// header; UNKNOWN keeps the address of the connection.
+	preface := ""
+	if cfg.ProxyProtocol {
+		for _, p := range trusted {
+			if p.Contains(self) {
+				preface = "PROXY UNKNOWN\r\n"
+			}
+		}
+	}
+	dialer := &net.Dialer{Timeout: healthTimeout}
+	tr := &http.Transport{
+		Proxy: nil,
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			c, err := dialer.DialContext(ctx, network, target)
+			if err != nil {
+				return nil, err
+			}
+			if preface != "" {
+				if _, err := io.WriteString(c, preface); err != nil {
+					_ = c.Close() //nolint:errcheck // the dial failed already
+					return nil, err
+				}
+			}
+			return c, nil
+		},
+	}
+	scheme := "http"
+	u := cfg.Origin()
+	name := strings.TrimPrefix(u, "https://")
+	if h, _, err := net.SplitHostPort(name); err == nil {
+		name = h
+	}
+	if cfg.OwnTLS() {
+		// The certificate of the listener itself is the only trusted one.
+		pem, err := os.ReadFile(cfg.TLS.Cert)
+		if err != nil {
+			return fmt.Errorf("tls.cert: %w", err)
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(pem) {
+			return errors.New("tls.cert holds no certificate")
+		}
+		scheme = "https"
+		tr.TLSClientConfig = &tls.Config{RootCAs: pool, ServerName: name, MinVersion: tls.VersionTLS12}
+	}
+	ctx, cancel := context.WithTimeout(ctx, healthTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, scheme+"://"+target+web.HealthPath, nil)
+	if err != nil {
+		return err
+	}
+	hc := &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return err
+	}
+	_ = resp.Body.Close() //nolint:errcheck // nothing is read
+	if resp.StatusCode != http.StatusNoContent {
+		return fmt.Errorf("status %d", resp.StatusCode)
+	}
+	return nil
+}

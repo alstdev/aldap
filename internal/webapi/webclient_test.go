@@ -1,0 +1,270 @@
+package webapi
+
+import (
+	"context"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"net/http/httptest"
+	"net/netip"
+	"reflect"
+	"testing"
+	"time"
+
+	"aldap/internal/api"
+	"aldap/internal/config"
+	"aldap/internal/web/core"
+)
+
+// The tests of this file run the client of the web containers
+// (internal/web/core) against this server over TLS: the two sides share
+// no types, so the contract is checked here.
+
+// fill sets every field of v to a value that is not zero, so a field one
+// side lacks or names differently shows in the comparison.
+func fill(v reflect.Value, n *int) {
+	*n++
+	switch v.Kind() {
+	case reflect.String:
+		v.SetString("s" + string(rune('a'+*n%26)))
+	case reflect.Bool:
+		v.SetBool(true)
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		v.SetInt(int64(*n))
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		v.SetUint(uint64(*n))
+	case reflect.Float32, reflect.Float64:
+		v.SetFloat(float64(*n) + 0.5)
+	case reflect.Pointer:
+		v.Set(reflect.New(v.Type().Elem()))
+		fill(v.Elem(), n)
+	case reflect.Slice:
+		if v.Type() == reflect.TypeOf(json.RawMessage(nil)) {
+			v.SetBytes([]byte(`{"k":"v"}`))
+			return
+		}
+		v.Set(reflect.MakeSlice(v.Type(), 1, 1))
+		fill(v.Index(0), n)
+	case reflect.Map:
+		v.Set(reflect.MakeMap(v.Type()))
+		if v.Type().Key().Kind() == reflect.String && v.Type().Elem().Kind() == reflect.Interface {
+			v.SetMapIndex(reflect.ValueOf("k"), reflect.ValueOf("v"))
+		}
+	case reflect.Struct:
+		if v.Type() == reflect.TypeOf(time.Time{}) {
+			v.Set(reflect.ValueOf(time.Date(2026, 12, 9, 10, 0, *n%60, 0, time.UTC)))
+			return
+		}
+		for i := 0; i < v.NumField(); i++ {
+			if f := v.Field(i); f.CanSet() && v.Type().Field(i).Tag.Get("json") != "-" {
+				fill(f, n)
+			}
+		}
+	case reflect.Interface:
+		v.Set(reflect.ValueOf(json.RawMessage(`{"k":"v"}`)))
+	default:
+		panic("fill: a field of kind " + v.Kind().String())
+	}
+}
+
+// generic turns a value into the form of its JSON.
+func generic(t *testing.T, v any) any {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out any
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// richPanel answers with every field set.
+type richPanel struct {
+	*fakePanel
+	overview Overview
+	held     api.HeldSnapshot
+}
+
+func (p *richPanel) Overview(context.Context) (Overview, error) { return p.overview, nil }
+
+func (p *richPanel) Held(profile string) (api.HeldSnapshot, error) {
+	if profile != p.held.Profile {
+		return api.HeldSnapshot{}, api.ErrNotHeld
+	}
+	return p.held, nil
+}
+
+func fromLoopback(w *config.Web, _ *config.Ratelimit, _ *Options) {
+	for i := range w.Clients {
+		w.Clients[i].AllowCIDRs = []string{"127.0.0.0/8"}
+	}
+}
+
+// liveClient serves the environment over TLS and returns a strict client.
+func liveClient(t *testing.T, e *env, token string) *core.Client {
+	t.Helper()
+	srv := httptest.NewTLSServer(e.s.Handler())
+	t.Cleanup(srv.Close)
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
+	c, err := core.New(core.Options{URL: srv.URL, CA: ca, Token: token, Strict: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestWebClient_AdminContract(t *testing.T) {
+	t.Parallel()
+	panel := &richPanel{fakePanel: &fakePanel{}}
+	n := 0
+	fill(reflect.ValueOf(&panel.overview).Elem(), &n)
+	fill(reflect.ValueOf(&panel.held).Elem(), &n)
+	panel.held.Profile = "chat"
+	if ov := panel.overview; ov.Users == 0 || ov.WithPassword == nil || len(ov.Apps) != 1 || ov.Apps[0].Transition == nil || len(ov.Events) != 1 || ov.Upstreams[0].Servers[0].Since == nil {
+		t.Fatalf("the sample overview has empty fields: %+v", ov)
+	}
+	e, dir := dirEnv(t, withPanel(panel), fromLoopback)
+	c := liveClient(t, e, adminToken)
+	ctx := context.Background()
+	who := core.Caller{Addr: netip.MustParseAddr(browserIP), Agent: "Mozilla/5.0 (test)\x00é"}
+
+	info, err := c.AdminInfo(ctx, who)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode != "proxy" || !reflect.DeepEqual(info.Kinds, []string{core.KindEmergency, core.KindDirectory}) {
+		t.Fatalf("info: %+v", info)
+	}
+
+	// Every refusal of a sign-in is the same error.
+	for name, try := range map[string][3]string{
+		"wrong password": {rescueUser, "wrong password 1", e.code()},
+		"wrong code":     {rescueUser, rescuePass, "000000"},
+		"unknown name":   {"nobody", rescuePass, e.code()},
+	} {
+		if _, err := c.AdminLogin(ctx, who, core.KindEmergency, try[0], try[1], try[2]); !errors.Is(err, core.ErrCredentials) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	e.clk.add(31 * time.Second) // the code of the refused attempts is spent
+
+	login, err := c.AdminLogin(ctx, who, core.KindEmergency, rescueUser, rescuePass, e.code())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if login.Session == "" || login.CSRF == "" || login.Account != rescueUser || login.Kind != core.KindEmergency || login.Role != core.RoleAdmin {
+		t.Fatalf("login: account %q kind %q role %q", login.Account, login.Kind, login.Role)
+	}
+	who.Session, who.CSRF = login.Session, login.CSRF
+
+	sess, err := c.AdminSession(ctx, who)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sess.Account != rescueUser || sess.Role != core.RoleAdmin || !sess.Expires.After(e.clk.now()) {
+		t.Fatalf("session: %+v", sess)
+	}
+
+	ov, err := c.AdminOverview(ctx, who)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := generic(t, ov), generic(t, panel.overview); !reflect.DeepEqual(got, want) {
+		t.Fatalf("overview differs:\n got %v\nwant %v", got, want)
+	}
+
+	held, err := c.AdminHeld(ctx, who, "chat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := generic(t, held), generic(t, panel.held); !reflect.DeepEqual(got, want) {
+		t.Fatalf("held differs:\n got %v\nwant %v", got, want)
+	}
+	if _, err := c.AdminHeld(ctx, who, "wiki/../x"); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("nothing held: %v", err)
+	}
+
+	// A write without the token of the session is refused.
+	noToken := who
+	noToken.CSRF = ""
+	if err := c.AdminLogout(ctx, noToken); !errors.Is(err, core.ErrCSRF) {
+		t.Fatalf("logout without the token: %v", err)
+	}
+	if err := c.AdminLogout(ctx, who); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.AdminSession(ctx, who); !errors.Is(err, core.ErrSession) {
+		t.Fatalf("after sign-out: %v", err)
+	}
+	if _, err := c.AdminOverview(ctx, who); !errors.Is(err, core.ErrSession) {
+		t.Fatalf("overview after sign-out: %v", err)
+	}
+
+	// Connecting 2FA by a link.
+	a := dir.byName("bob")
+	anon := core.Caller{Addr: who.Addr}
+	if _, err := c.AdminEnrollStart(ctx, anon, "bob", "0000-0000-0000"); !errors.Is(err, core.ErrLink) {
+		t.Fatalf("wrong link: %v", err)
+	}
+	enr, err := c.AdminEnrollStart(ctx, anon, "bob", a.link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if enr.Account != "bob" || enr.Secret == "" || enr.URI == "" {
+		t.Fatalf("enrolment without a secret")
+	}
+	if err := c.AdminEnrollConfirm(ctx, anon, "bob", a.link, "000000"); !errors.Is(err, core.ErrCode) {
+		t.Fatalf("wrong code: %v", err)
+	}
+	dir.mu.Lock()
+	pending := append([]byte(nil), a.pending...)
+	dir.mu.Unlock()
+	if err := c.AdminEnrollConfirm(ctx, anon, "bob", a.link, e.codeOf(pending)); err != nil {
+		t.Fatal(err)
+	}
+
+	// The address and the browser of the person reach the events.
+	var seen bool
+	for _, ev := range e.ev.all() {
+		if ev.ClientIP != "" && ev.ClientIP != browserIP {
+			t.Errorf("event %s carries address %s", ev.Event, ev.ClientIP)
+		}
+		seen = seen || ev.ClientIP == browserIP
+	}
+	if !seen {
+		t.Error("no event carries the address of the browser")
+	}
+}
+
+func TestWebClient_Refusals(t *testing.T) {
+	t.Parallel()
+	e, _ := dirEnv(t, withPanel(&fakePanel{}), fromLoopback)
+	ctx := context.Background()
+	who := core.Caller{Addr: netip.MustParseAddr(browserIP)}
+	// A wrong token, the token of the other role and a call without the
+	// address of the browser are faults of the deployment.
+	for name, c := range map[string]*core.Client{
+		"unknown token": liveClient(t, e, "unknown-token-0123456789abcdef-0123456789"),
+		"other role":    liveClient(t, e, portalToken),
+	} {
+		_, err := c.AdminInfo(ctx, who)
+		if !errors.Is(err, core.ErrUnavailable) || errors.Is(err, core.ErrSession) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	c := liveClient(t, e, adminToken)
+	if _, err := c.AdminInfo(ctx, core.Caller{}); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("no address: %v", err)
+	}
+	if _, err := c.AdminSession(ctx, who); !errors.Is(err, core.ErrSession) {
+		t.Errorf("no session: %v", err)
+	}
+	bad := who
+	bad.Session, bad.CSRF = "not-a-session", "x"
+	if _, err := c.AdminOverview(ctx, bad); !errors.Is(err, core.ErrSession) {
+		t.Errorf("unknown session: %v", err)
+	}
+}

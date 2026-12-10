@@ -1,0 +1,424 @@
+package admin
+
+import (
+	"context"
+	"html/template"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"aldap/internal/web"
+	"aldap/internal/web/core"
+	"aldap/internal/web/ui"
+)
+
+// Example values of the tests (never real credentials).
+const (
+	testOrigin   = "https://admin.example.org"
+	testHost     = "admin.example.org"
+	testSession  = "c2Vzc2lvbi1pZC1mb3ItdGVzdHMtMDEyMzQ1Njc4OWFiY2RlZg"
+	testCSRF     = "Y3NyZi10b2tlbi1mb3ItdGVzdHMtMDEyMzQ1Njc4OWFiY2RlZg"
+	testUser     = "j.smith"
+	testPassword = "correct horse battery staple 1"
+	testCode     = "123456"
+	testLink     = "3F8Z-QW2N-K7VB"
+	testSecret   = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+)
+
+// testNow is the clock of the pages in the tests.
+var testNow = time.Date(2026, 12, 10, 10, 45, 0, 0, time.UTC)
+
+// fakeCore is the core of the tests: it keeps one session and answers
+// with the data of the mockups.
+type fakeCore struct {
+	mu sync.Mutex
+	// mode and kinds are the answer of AdminInfo.
+	mode  string
+	kinds []string
+	// role is the role of the signed-in administrator.
+	role string
+	// signedIn is true while the session exists.
+	signedIn bool
+	// err, when set, is returned by every call (the core is down).
+	err error
+	// fail holds the error of one call by its name ("login", "overview").
+	fail map[string]error
+	// overview is the answer of AdminOverview.
+	overview core.Overview
+	held     map[string]core.HeldSnapshot
+	// calls lists the calls in order: "name arg ...".
+	calls []string
+	// callers lists the caller of every call.
+	callers []core.Caller
+	// enrolled is true after a confirmed 2FA connection.
+	enrolled bool
+}
+
+func newFakeCore() *fakeCore {
+	return &fakeCore{mode: core.ModeVault, kinds: []string{core.KindEmergency, core.KindDirectory}, role: core.RoleAdmin,
+		overview: sampleOverview(), held: map[string]core.HeldSnapshot{}}
+}
+
+func (f *fakeCore) note(who core.Caller, call string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, call)
+	f.callers = append(f.callers, who)
+	if f.err != nil {
+		return f.err
+	}
+	name, _, _ := strings.Cut(call, " ")
+	return f.fail[name]
+}
+
+// failWith makes one call fail; a nil error removes the failure.
+func (f *fakeCore) failWith(call string, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.fail == nil {
+		f.fail = map[string]error{}
+	}
+	f.fail[call] = err
+}
+
+// set changes the state of the fake under its lock.
+func (f *fakeCore) set(change func(f *fakeCore)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	change(f)
+}
+
+// lastCall returns the latest call and its caller.
+func (f *fakeCore) lastCall() (string, core.Caller) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.calls) == 0 {
+		return "", core.Caller{}
+	}
+	return f.calls[len(f.calls)-1], f.callers[len(f.callers)-1]
+}
+
+func (f *fakeCore) called(prefix string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, c := range f.calls {
+		if strings.HasPrefix(c, prefix) {
+			n++
+		}
+	}
+	return n
+}
+
+// session checks the session of a caller as the core does.
+func (f *fakeCore) session(who core.Caller, write bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.signedIn || who.Session != testSession {
+		return &core.Error{Status: http.StatusUnauthorized, Code: "session_required", Message: "sign in again"}
+	}
+	if write && who.CSRF != testCSRF {
+		return &core.Error{Status: http.StatusForbidden, Code: "csrf_failed", Message: "the request does not carry the token of the session"}
+	}
+	return nil
+}
+
+func (f *fakeCore) AdminInfo(_ context.Context, who core.Caller) (core.Info, error) {
+	if err := f.note(who, "info"); err != nil {
+		return core.Info{}, err
+	}
+	return core.Info{Mode: f.mode, Kinds: f.kinds}, nil
+}
+
+func (f *fakeCore) AdminLogin(_ context.Context, who core.Caller, kind, username, password, code string) (core.Login, error) {
+	if err := f.note(who, "login "+kind+" "+username); err != nil {
+		return core.Login{}, err
+	}
+	if username != testUser || password != testPassword || code != testCode {
+		return core.Login{}, &core.Error{Status: http.StatusUnauthorized, Code: "invalid_credentials", Message: "sign-in failed"}
+	}
+	f.mu.Lock()
+	f.signedIn = true
+	f.mu.Unlock()
+	return core.Login{Session: testSession, CSRF: testCSRF, SessionInfo: f.sessionInfo(kind)}, nil
+}
+
+func (f *fakeCore) sessionInfo(kind string) core.SessionInfo {
+	return core.SessionInfo{Account: testUser, Kind: kind, Role: f.role, Expires: testNow.Add(time.Hour)}
+}
+
+func (f *fakeCore) AdminSession(_ context.Context, who core.Caller) (core.SessionInfo, error) {
+	if err := f.note(who, "session"); err != nil {
+		return core.SessionInfo{}, err
+	}
+	if err := f.session(who, false); err != nil {
+		return core.SessionInfo{}, err
+	}
+	return f.sessionInfo(core.KindDirectory), nil
+}
+
+func (f *fakeCore) AdminLogout(_ context.Context, who core.Caller) error {
+	if err := f.note(who, "logout"); err != nil {
+		return err
+	}
+	if err := f.session(who, true); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	f.signedIn = false
+	f.mu.Unlock()
+	return nil
+}
+
+func (f *fakeCore) AdminEnrollStart(_ context.Context, who core.Caller, username, link string) (core.Enrolment, error) {
+	if err := f.note(who, "enroll-start "+username); err != nil {
+		return core.Enrolment{}, err
+	}
+	if username != testUser || link != testLink {
+		return core.Enrolment{}, &core.Error{Status: http.StatusForbidden, Code: "invalid_link", Message: "the name or the code of the link is not valid"}
+	}
+	return core.Enrolment{Account: testUser, Secret: testSecret, URI: "otpauth://totp/ALDAP:" + testUser + "?secret=" + testSecret}, nil
+}
+
+func (f *fakeCore) AdminEnrollConfirm(_ context.Context, who core.Caller, username, link, code string) error {
+	if err := f.note(who, "enroll-confirm "+username); err != nil {
+		return err
+	}
+	if username != testUser || link != testLink {
+		return &core.Error{Status: http.StatusForbidden, Code: "invalid_link", Message: "the name or the code of the link is not valid"}
+	}
+	if code != testCode {
+		return &core.Error{Status: http.StatusForbidden, Code: "invalid_code", Message: "the code was not accepted"}
+	}
+	f.mu.Lock()
+	f.enrolled = true
+	f.mu.Unlock()
+	return nil
+}
+
+func (f *fakeCore) AdminOverview(_ context.Context, who core.Caller) (core.Overview, error) {
+	if err := f.note(who, "overview"); err != nil {
+		return core.Overview{}, err
+	}
+	if err := f.session(who, false); err != nil {
+		return core.Overview{}, err
+	}
+	ov := f.overview
+	ov.Mode = f.mode
+	return ov, nil
+}
+
+func (f *fakeCore) AdminHeld(_ context.Context, who core.Caller, profile string) (core.HeldSnapshot, error) {
+	if err := f.note(who, "held "+profile); err != nil {
+		return core.HeldSnapshot{}, err
+	}
+	if err := f.session(who, false); err != nil {
+		return core.HeldSnapshot{}, err
+	}
+	h, ok := f.held[profile]
+	if !ok {
+		return core.HeldSnapshot{}, &core.Error{Status: http.StatusNotFound, Code: "not_held", Message: "nothing is held"}
+	}
+	return h, nil
+}
+
+func ptr[T any](v T) *T { return &v }
+
+// sampleOverview is the overview of docs/ui/mockups/*/admin-overview.html.
+func sampleOverview() core.Overview {
+	at := func(h, m int) string {
+		return time.Date(2026, 12, 10, h, m, 0, 0, time.UTC).Format(time.RFC3339Nano)
+	}
+	return core.Overview{
+		Mode: core.ModeVault, Version: "v0.0.0",
+		Upstreams: []core.Upstream{{Name: "ad", Servers: []core.UpstreamServer{
+			{URL: "ldaps://dc1.example.org:636", State: "up", LatencyMS: ptr(11.4), Since: ptr(testNow.Add(-48 * time.Hour))},
+			{URL: "ldaps://dc2.example.org:636", State: "down", Since: ptr(time.Date(2026, 12, 10, 9, 41, 0, 0, time.UTC))},
+		}}},
+		Replicas: []core.Replica{{Profile: "chat", Synced: true, AgeS: 240, Entries: 1300, Source: "upstream"}},
+		Store:    core.Store{Mode: core.ModeVault, Configured: true, State: "unlocked", Half2: "keyholder", Blocks: 7, Admins: 3},
+		Blocks:   7, Locks: 8, LockAccounts: 3, LockAddresses: 5,
+		Users: 1248, WithPassword: ptr(1102), GuardPercent: 20,
+		Apps: []core.App{
+			{Name: "chat", Listen: []string{":6636"}, Auth: "local", SecondFactor: "none", Transition: &core.Transition{Until: ptr(testNow.Add(30 * 24 * time.Hour)), Active: true}, NoPassword: ptr(146), LoginsToday: 412},
+			{Name: "wiki", Listen: []string{"0.0.0.0:6637"}, Auth: "local", SecondFactor: "totp", Transition: &core.Transition{Until: ptr(testNow.Add(-24 * time.Hour))}, NoPassword: ptr(0), LoginsToday: 87},
+			{Name: "crm", Listen: []string{"[::]:6638"}, Auth: "upstream", SecondFactor: "none", LoginsToday: 53},
+		},
+		Events: []core.Event{
+			{TS: at(9, 41), Event: "upstream_down", Level: "medium", UpstreamServer: "ldaps://dc2.example.org:636"},
+			{TS: at(10, 5), Event: "password_link_created", Level: "low", Account: "m.bondar", ClientIP: "192.0.2.15", Data: map[string]any{"by": "j.smith"}},
+			{TS: at(10, 31), Event: "lock", Level: "medium", Account: "o.koval", ClientIP: "198.51.100.7", Failures: ptr(10)},
+			{TS: at(10, 42), Event: "attack_start", Level: "high", ClientIP: "203.0.113.24"},
+		},
+		Warnings: []core.SettingWarning{},
+	}
+}
+
+// env is a panel behind the checks of web.Server, as in production.
+type env struct {
+	t    *testing.T
+	core *fakeCore
+	h    *Handler
+	srv  http.Handler
+	logs *strings.Builder
+	// cookies is the cookie jar of the browser of the test.
+	cookies map[string]string
+	lang    string
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	e := &env{t: t, core: newFakeCore(), logs: &strings.Builder{}, cookies: map[string]string{}}
+	log := slog.New(slog.NewTextHandler(&syncWriter{w: e.logs}, nil))
+	h, err := New(Options{Core: e.core, Logger: log, Now: func() time.Time { return testNow }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.h = h
+	srv, err := web.NewServer(web.Options{Config: testConfig(), App: h, Fail: h.Fail, Logger: log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.srv = srv.Handler()
+	t.Cleanup(func() {
+		if n := h.Renderer().Bundle().Missing(); n != 0 {
+			t.Errorf("%d lookups of texts that no catalog has:\n%s", n, e.logs.String())
+		}
+	})
+	return e
+}
+
+func testConfig() web.Config {
+	cfg := web.Default()
+	cfg.CoreURL, cfg.CoreCAFile, cfg.TokenFile = "https://core.example.org:8444", "/run/secrets/core-ca.pem", "/run/secrets/web-token"
+	cfg.TLS = web.TLS{Cert: "/run/secrets/tls.crt", Key: "/run/secrets/tls.key"}
+	cfg.AllowedHosts, cfg.BaseURL = []string{testHost}, testOrigin
+	return cfg
+}
+
+type syncWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (s *syncWriter) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.w.Write(p)
+}
+
+// resp is an answer of the panel.
+type resp struct {
+	*httptest.ResponseRecorder
+	body string
+}
+
+// do sends a request as the browser of the test and keeps its cookies.
+func (e *env) do(method, target string, form url.Values) resp {
+	e.t.Helper()
+	var body io.Reader
+	if form != nil {
+		body = strings.NewReader(form.Encode())
+	}
+	r := httptest.NewRequestWithContext(context.Background(), method, testOrigin+target, body)
+	r.RemoteAddr = "203.0.113.7:40000"
+	r.Header.Set("User-Agent", "test-browser")
+	if e.lang != "" {
+		r.Header.Set("Accept-Language", e.lang)
+	}
+	if form != nil {
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		// A browser sends "Origin: null" with a form of a page that has
+		// Referrer-Policy: no-referrer, and says where the form comes from.
+		r.Header.Set("Origin", "null")
+		r.Header.Set("Sec-Fetch-Site", "same-origin")
+	}
+	for name, value := range e.cookies {
+		r.AddCookie(&http.Cookie{Name: name, Value: value})
+	}
+	w := httptest.NewRecorder()
+	e.srv.ServeHTTP(w, r)
+	for _, ck := range w.Result().Cookies() {
+		if ck.MaxAge < 0 {
+			delete(e.cookies, ck.Name)
+		} else {
+			e.cookies[ck.Name] = ck.Value
+		}
+	}
+	return resp{ResponseRecorder: w, body: w.Body.String()}
+}
+
+func (e *env) get(target string) resp { return e.do(http.MethodGet, target, nil) }
+
+// formToken loads a page and returns the hidden field of its forms.
+func (e *env) formToken() string {
+	e.t.Helper()
+	e.get(pathSignIn)
+	tok := e.cookies[cookieForm]
+	if tok == "" {
+		e.t.Fatal("the page set no form token")
+	}
+	return tok
+}
+
+// signIn signs the browser of the test in.
+func (e *env) signIn() {
+	e.t.Helper()
+	r := e.do(http.MethodPost, pathSignIn, url.Values{"csrf": {e.formToken()}, "account": {core.KindDirectory},
+		"username": {testUser}, "password": {testPassword}, "otp": {testCode}})
+	if r.Code != http.StatusSeeOther || r.Header().Get("Location") != pathHome {
+		e.t.Fatalf("sign-in: %d %q\n%s", r.Code, r.Header().Get("Location"), r.body)
+	}
+}
+
+// text returns a text of the catalog in the language of the test
+// browser.
+func (e *env) text(key string, args ...any) string {
+	e.t.Helper()
+	return e.h.Renderer().Bundle().Catalog(ui.PickLang("", e.lang)).T(key, args...)
+}
+
+// has fails the test unless the page shows the text of every key.
+func (e *env) has(r resp, keys ...string) {
+	e.t.Helper()
+	for _, key := range keys {
+		if !strings.Contains(r.body, template.HTMLEscapeString(e.text(key))) {
+			e.t.Errorf("the page lacks %s (%q)", key, e.text(key))
+		}
+	}
+}
+
+// hasNot fails the test when the page shows the text of a key.
+func (e *env) hasNot(r resp, keys ...string) {
+	e.t.Helper()
+	for _, key := range keys {
+		if strings.Contains(r.body, template.HTMLEscapeString(e.text(key))) {
+			e.t.Errorf("the page shows %s (%q)", key, e.text(key))
+		}
+	}
+}
+
+// post sends a form with the form token of the browser.
+func (e *env) post(target string, form url.Values) resp {
+	e.t.Helper()
+	if form == nil {
+		form = url.Values{}
+	}
+	if _, ok := form["csrf"]; !ok {
+		form.Set("csrf", e.cookies[cookieForm])
+	}
+	return e.do(http.MethodPost, target, form)
+}
+
+// Names of the cookies of the panel.
+const (
+	cookieSession = "__Host-aldap-admin-session"
+	cookieCSRF    = "__Host-aldap-admin-csrf"
+	cookieForm    = "__Host-aldap-admin-form"
+)

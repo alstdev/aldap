@@ -99,6 +99,8 @@ jobs:
       - run: make licenses
       - run: git diff --exit-code THIRD_PARTY_LICENSES.md
       - run: sudo apt-get install -y shellcheck && make shellcheck
+      # Browser compatibility of the web interface (SPEC §20.6).
+      - run: make web-compat
 
   test:
     needs: changes

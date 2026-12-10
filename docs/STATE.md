@@ -2,6 +2,16 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 24a — вебконтейнер: каркас, вхід, огляд, версія 0.11.0 (2026-12-10)
+- Stage 24 поділено на 24a–24d (`docs/DECISIONS.md`). Зроблено 24a: програма `aldap-web` (`admin`, `healthcheck`, `version`; `portal` відмовляє до Stage 25), конфігурація TOML + `ALDAP_WEB_*`, заголовки, cookie `__Host-`, `allowed_hosts`, `base_url`, `trusted_proxies`, `proxy_protocol`, ліміти.
+- Пакети: `internal/web` (слухач, перевірки кожного запиту), `web/core` (клієнт вебAPI ядра з власними типами), `web/ui` (каталоги `en`/`uk`, шаблони, одна таблиця стилів, один скрипт), `web/admin` (панель), `web/webtest`. Бінарник не містить пакетів ядра (`TestWebBinary_NoCorePackages`).
+- Сторінки панелі: вхід, підключення 2FA за посиланням (ключ текстом, без QR), огляд; сторінки помилок. У `proxy` приховано все про власні паролі.
+- Ядро: додаткові поля в `GET /v1/web/admin/overview` і `logins_today` в `apps` (`internal/webapi/panel.go`, `cmd/aldap/webpanel.go`, `docs/openapi.yaml`).
+- `scripts/check-web-compat.sh` (`make web-compat`, крок job `lint`); `docs/web.md`.
+- Тести: `TestSignIn_MatchesMockups`, `TestOverview_MatchesMockup` (тексти сторінок проти макетів, відмінності — явним списком `overviewDiff`), `TestCatalogs_Complete`, `TestCatalogs_KeysInUse`, `TestTemplates_NoVisibleStrings`, `TestEveryAnswer_HeadersAndCookies`, `TestWebClient_AdminContract` (клієнт проти справжнього сервера ядра), `TestNoSecretsInOutput` для вебу.
+- OPEN: «Origin of a form» (Safari 16.0–16.3 не надсилає форми); «Address of the user page in a password link» (рішення потрібне у 24c); стан доступу для `kind = "generic"` (без змін).
+- Далі: 24b — сторінки перегляду (користувачі, картка, блокування, події, застосунки, адміністратори, налаштування), навігація; скоротити `overviewDiff`.
+
 ## Stage 23d — вкладка `Users` у TUI, версія 0.10.0 (2026-12-09). Stage 23 завершено
 - Зроблено: вкладка `Users` (восьма, клавіша `8`) — список як у `user list`; `enter` показує обліковий запис (`user show`), `b` блокує (причина обов'язкова, необов'язкова тривалість), `u` розблоковує, `l` створює посилання, `t` відключає 2FA; кожна зміна питає `[y/n]`.
 - Код посилання показується один раз на окремому екрані й ніде не лишається після його закриття.

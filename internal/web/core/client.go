@@ -1,0 +1,287 @@
+// Package core is the client of the web containers for the API of the
+// core (SPEC §20.2). It is the only way the administrator panel and the
+// user page reach the service: the web containers hold no store, no keys
+// and no directory secrets, only the token of their role.
+package core
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// Request headers of the web API (docs/openapi.yaml).
+const (
+	headerSession     = "X-Aldap-Session"
+	headerCSRF        = "X-Aldap-Csrf"
+	headerClientAddr  = "X-Aldap-Client-Addr"
+	headerClientAgent = "X-Aldap-Client-Agent"
+)
+
+// Bounds of a call.
+const (
+	// DefaultTimeout covers a sign-in that waits for a free password check.
+	DefaultTimeout = 15 * time.Second
+	maxResponse    = 4 << 20
+	maxAgentBytes  = 256
+)
+
+// Sentinel errors of a call; test them with errors.Is.
+var (
+	// ErrUnavailable: the core did not answer, or answered that it cannot
+	// serve the call now.
+	ErrUnavailable = errors.New("core: not available")
+	// ErrSession: there is no valid session; the person signs in again.
+	ErrSession = errors.New("core: session required")
+	// ErrCredentials: the sign-in was refused.
+	ErrCredentials = errors.New("core: sign-in refused")
+	// ErrBusy: too many sign-ins are being checked; the person retries.
+	ErrBusy = errors.New("core: busy")
+	// ErrForbidden: the role does not allow the action.
+	ErrForbidden = errors.New("core: forbidden")
+	// ErrStepUp: the action needs a fresh 2FA code.
+	ErrStepUp = errors.New("core: fresh 2FA code required")
+	// ErrCode: the 2FA code was not accepted.
+	ErrCode = errors.New("core: 2FA code not accepted")
+	// ErrLink: the name or the code of a link is not valid.
+	ErrLink = errors.New("core: link not valid")
+	// ErrCSRF: the call did not carry the token of the session.
+	ErrCSRF = errors.New("core: session token mismatch")
+	// ErrNotFound: the object of the call does not exist.
+	ErrNotFound = errors.New("core: not found")
+	// ErrInvalid: the core refused the values of the call.
+	ErrInvalid = errors.New("core: invalid request")
+	// ErrConflict: the state of the object does not allow the action.
+	ErrConflict = errors.New("core: conflict")
+	// ErrStoreLocked: the password storage is locked.
+	ErrStoreLocked = errors.New("core: password storage locked")
+)
+
+// Error is a refusal of the core.
+type Error struct {
+	Status int
+	// Code is the machine-readable code of the refusal.
+	Code string
+	// Message is the text of the core for logs; it is never shown to a
+	// person.
+	Message string
+}
+
+func (e *Error) Error() string {
+	return fmt.Sprintf("core: %d %s: %s", e.Status, e.Code, e.Message)
+}
+
+// codeErrors maps the codes of the core to the sentinel errors.
+var codeErrors = map[string]error{
+	"session_required": ErrSession, "invalid_credentials": ErrCredentials, "busy": ErrBusy,
+	"step_up_required": ErrStepUp, "invalid_code": ErrCode, "invalid_link": ErrLink,
+	"csrf_failed": ErrCSRF, "store_locked": ErrStoreLocked,
+	// A refused token or source is a fault of the deployment, not of the
+	// person: the page says the service is not available.
+	"unauthorized": ErrUnavailable, "forbidden_source": ErrUnavailable, "wrong_role": ErrUnavailable,
+}
+
+// Is maps the refusal to the sentinel errors: by its code, else by its
+// status.
+func (e *Error) Is(target error) bool {
+	if byCode, ok := codeErrors[e.Code]; ok {
+		return target == byCode
+	}
+	switch target {
+	case ErrForbidden:
+		return e.Status == http.StatusForbidden && (e.Code == "forbidden" || e.Code == "wrong_step")
+	case ErrNotFound:
+		return e.Status == http.StatusNotFound
+	case ErrConflict:
+		return e.Status == http.StatusConflict
+	case ErrInvalid:
+		return e.Status == http.StatusBadRequest || e.Status == http.StatusUnprocessableEntity
+	case ErrUnavailable:
+		return e.Status >= 500
+	}
+	return false
+}
+
+// Caller is the browser a call is made for.
+type Caller struct {
+	// Addr is the address of the person's browser.
+	Addr netip.Addr
+	// Agent is the User-Agent of the browser.
+	Agent string
+	// Session and CSRF are the session of the person and its token; empty
+	// for a call without a session.
+	Session string
+	CSRF    string
+}
+
+// Options configure a Client.
+type Options struct {
+	// URL is the address of the web API of the core; https only.
+	URL string
+	// CA is the PEM bundle the certificate of the core is checked against;
+	// no other authority is trusted.
+	CA []byte
+	// Token is the token of the web client.
+	Token string
+	// Timeout bounds one call (default DefaultTimeout).
+	Timeout time.Duration
+	// Strict refuses unknown fields in the answers (contract tests).
+	Strict bool
+}
+
+// Client calls the web API of the core.
+type Client struct {
+	base   string
+	token  string
+	strict bool
+	hc     *http.Client
+}
+
+// New checks the options and returns a client. It does not connect.
+func New(o Options) (*Client, error) {
+	u, err := url.Parse(o.URL)
+	if err != nil || u.Host == "" {
+		return nil, errors.New("core: the address of the core is not a URL")
+	}
+	if u.Scheme != "https" {
+		return nil, errors.New("core: the address of the core must start with https://")
+	}
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Trim(u.Path, "/") != "" {
+		return nil, errors.New("core: the address of the core must be https://host:port without a path")
+	}
+	if o.Token == "" {
+		return nil, errors.New("core: the token of the web client is empty")
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(o.CA) {
+		return nil, errors.New("core: the CA file holds no certificate")
+	}
+	timeout := o.Timeout
+	if timeout <= 0 {
+		timeout = DefaultTimeout
+	}
+	tr := &http.Transport{
+		// The token never travels through a proxy of the environment.
+		Proxy:                 nil,
+		TLSClientConfig:       &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS13},
+		TLSHandshakeTimeout:   5 * time.Second,
+		ResponseHeaderTimeout: timeout,
+		MaxIdleConns:          32,
+		MaxIdleConnsPerHost:   32,
+		IdleConnTimeout:       90 * time.Second,
+		ForceAttemptHTTP2:     true,
+	}
+	return &Client{
+		base: "https://" + u.Host, token: o.Token, strict: o.Strict,
+		hc: &http.Client{
+			Transport: tr, Timeout: timeout,
+			// The core never redirects; a redirect would carry the token away.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+	}, nil
+}
+
+// do sends one call. in is encoded as the JSON body when not nil; out
+// receives the JSON answer when not nil.
+func (c *Client) do(ctx context.Context, who Caller, method, path string, in, out any) error {
+	var body io.Reader
+	if in != nil {
+		b, err := json.Marshal(in)
+		if err != nil {
+			return fmt.Errorf("core: encode the request: %w", err)
+		}
+		body = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
+	if err != nil {
+		return fmt.Errorf("core: build the request: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Accept", "application/json")
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if who.Addr.IsValid() {
+		req.Header.Set(headerClientAddr, who.Addr.Unmap().String())
+	}
+	if agent := cleanAgent(who.Agent); agent != "" {
+		req.Header.Set(headerClientAgent, agent)
+	}
+	if who.Session != "" {
+		req.Header.Set(headerSession, who.Session)
+	}
+	if who.CSRF != "" {
+		req.Header.Set(headerCSRF, who.CSRF)
+	}
+	resp, err := c.hc.Do(req)
+	if err != nil {
+		// The error of net/http names the URL, never the token.
+		return fmt.Errorf("%w: %s %s: %w", ErrUnavailable, method, path, unwrapURL(err))
+	}
+	defer resp.Body.Close() //nolint:errcheck // nothing to do with a close error of a read body
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
+	if err != nil {
+		return fmt.Errorf("%w: %s %s: read the answer: %w", ErrUnavailable, method, path, err)
+	}
+	if len(data) > maxResponse {
+		return fmt.Errorf("%w: %s %s: the answer is too large", ErrUnavailable, method, path)
+	}
+	if resp.StatusCode >= 300 {
+		var e struct {
+			Error string `json:"error"`
+			Code  string `json:"code"`
+		}
+		if json.Unmarshal(data, &e) != nil || e.Code == "" {
+			return fmt.Errorf("%w: %s %s: status %d", ErrUnavailable, method, path, resp.StatusCode)
+		}
+		return &Error{Status: resp.StatusCode, Code: e.Code, Message: e.Error}
+	}
+	if out == nil || resp.StatusCode == http.StatusNoContent {
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if c.strict {
+		dec.DisallowUnknownFields()
+	}
+	if err := dec.Decode(out); err != nil {
+		return fmt.Errorf("%w: %s %s: decode the answer: %w", ErrUnavailable, method, path, err)
+	}
+	return nil
+}
+
+// unwrapURL drops the *url.Error wrapper, which repeats the method and
+// the address.
+func unwrapURL(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return ue.Err
+	}
+	return err
+}
+
+// cleanAgent keeps the printable ASCII of a User-Agent, bounded.
+func cleanAgent(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if b.Len() >= maxAgentBytes {
+			break
+		}
+		if r >= 0x20 && r < 0x7f {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// seg escapes one path segment.
+func seg(s string) string { return url.PathEscape(s) }

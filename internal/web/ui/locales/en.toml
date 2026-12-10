@@ -1,0 +1,275 @@
+# English catalogue (the default language). Texts follow docs/ui/mockups/en.
+# A table with the keys one/other is a plural text; {n} is the number.
+
+[brand]
+name = "ALDAP"
+admin = "Administration"
+
+[menu]
+title = "Language and theme"
+language = "Language"
+theme = "Theme"
+[menu.lang]
+en = "English"
+uk = "Українська"
+[menu.themes]
+system = "System"
+light = "Light"
+dark = "Dark"
+
+[top]
+mode = "Mode:"
+signout = "Sign out"
+
+[role]
+admin = "Administrator"
+operator = "Operator"
+viewer = "Viewer"
+
+[nav]
+label = "Main menu"
+overview = "Overview"
+
+[time]
+today = "Today, {time}"
+day = "{day} {month}"
+day_year = "{day} {month} {year}"
+day_time = "{day}, {time}"
+[time.month]
+1 = "Jan"
+2 = "Feb"
+3 = "Mar"
+4 = "Apr"
+5 = "May"
+6 = "Jun"
+7 = "Jul"
+8 = "Aug"
+9 = "Sep"
+10 = "Oct"
+11 = "Nov"
+12 = "Dec"
+[time.ago]
+now = "just now"
+[time.ago.minutes]
+one = "{n} minute ago"
+other = "{n} minutes ago"
+[time.ago.hours]
+one = "{n} hour ago"
+other = "{n} hours ago"
+[time.ago.days]
+one = "{n} day ago"
+other = "{n} days ago"
+[time.ago.months]
+one = "{n} month ago"
+other = "{n} months ago"
+[time.ago.years]
+one = "{n} year ago"
+other = "{n} years ago"
+
+[count.accounts]
+one = "{n} account"
+other = "{n} accounts"
+[count.addresses]
+one = "{n} address"
+other = "{n} addresses"
+
+[signin]
+title = "Sign in"
+account = "Account"
+submit = "Sign in"
+failed = "The user name, the password or the 2FA code is not correct, or access is not allowed. Check them and try again."
+busy = "Too many people are signing in right now. Wait a few seconds and try again."
+none = "Sign-in is not set up: no administrator is configured on the server."
+[signin.kind]
+directory = "Directory account"
+emergency = "Emergency administrator"
+[signin.username]
+label = "User name"
+[signin.username.hint]
+directory = "Your directory user name, for example j.smith"
+emergency = "The emergency administrator name from the server configuration"
+[signin.password.label]
+vault = "Password: ALDAP Vault"
+proxy = "Password: directory (LDAP/AD)"
+emergency = "Password: emergency administrator"
+[signin.password.hint]
+vault = "Enter your ALDAP Vault password: the one you set on the password page. The directory (LDAP/AD) password is not accepted here."
+proxy = "Enter your directory (LDAP/AD) password: the same one as for your work account."
+emergency = "Enter the emergency administrator password from the server configuration."
+[signin.otp]
+label = "2FA code"
+hint = "6 digits from the authenticator app"
+[signin.first]
+question = "First sign-in with a directory account?"
+link = "Connect the authenticator app with a link from an administrator"
+[signin.notice]
+out = "You have signed out."
+ended = "Your session has ended. Sign in again."
+connected = "The authenticator app is connected. Sign in with your user name, password and 2FA code."
+
+[connect]
+title = "Connect the authenticator app"
+lead = "Use the link an administrator created for you. It works once."
+submit = "Continue"
+back = "Back to sign-in"
+invalid = "The user name or the code from the link is not correct, or the link has expired. Check both and try again, or ask an administrator for a new link."
+restart = "Start again"
+code_invalid = "The 2FA code is not correct. Enter the next 2FA code the app shows. If it is refused again, start again with the same link."
+[connect.link]
+label = "Code from the link"
+hint = "The part of the link after #, for example 7KQ4-M2XD-9TPA"
+[connect.key]
+title = "Add the key to the authenticator app"
+step1 = "Open the authenticator app on your phone and add an account by entering a key."
+step2 = "Enter the account name and the key shown below."
+step3 = "Enter the 6 digits the app shows for this account."
+account = "Account name"
+secret = "Key"
+once = "The key is shown only once. If you leave this page, start again with the same link."
+submit = "Connect"
+
+[error]
+form = "The page was open for too long. Check the fields and send the form again."
+unavailable = "The service is not available right now. Try again in a minute."
+home = "Go to the overview"
+signin = "Go to sign-in"
+[error.notfound]
+title = "Page not found"
+text = "The address may be wrong, or the page has been moved."
+[error.refused]
+title = "The request was not accepted"
+text = "The page may have been open for too long. Go back, reload the page and try again."
+[error.toolarge]
+title = "The form is too large"
+text = "Go back, shorten what you entered and send the form again."
+[error.failed]
+title = "Something went wrong"
+text = "Try again. If it happens again, tell the person who runs the service."
+[error.down]
+title = "The service is not available"
+text = "The panel cannot reach the service right now. Try again in a minute."
+
+[overview]
+title = "Overview"
+lead = "The state of the service, the directory and the password storage."
+[overview.held]
+title = "A directory update is on hold"
+text = "{lost} of {before} users would lose access ({percent}%); the limit is {limit}%. Nothing has changed: access stays as it was until an administrator decides."
+app = "Application: {app}"
+[overview.servers]
+title = "Directory servers"
+up = "Available"
+up_ms = "Available · {ms} ms"
+down = "No connection"
+down_since = "No connection since {time}"
+unknown = "Not checked yet"
+none = "No directory server is configured."
+[overview.copy]
+title = "Directory copy"
+updated = "Updated {ago}"
+note = "Sign-in keeps working from this copy while the directory is unavailable."
+none = "There is no copy yet."
+unused = "Applications ask the directory directly; no copy is kept."
+[overview.copy.users]
+one = "{n} user"
+other = "{n} users"
+[overview.store]
+title = "Password storage"
+open = "Open"
+locked = "Locked"
+none = "Not configured"
+locked_note = "Own passwords, blocks and settings are not available until the storage is opened."
+key_keyholder = "Key: the first half from a secret file, the second from Keyholder."
+key_file = "Key: both halves from secret files."
+[overview.store.passwords]
+one = "{with} of {n} user has a password"
+other = "{with} of {n} users have a password"
+[overview.blocks]
+title = "Blocks"
+here = "blocked here"
+locks = "Temporary locks: {accounts}, {addresses}"
+[overview.apps]
+title = "Applications"
+lead = "Applications are set in the configuration file."
+name = "Application"
+port = "Port"
+passwords = "Passwords"
+second = "2FA code after the password"
+transition = "Transition period"
+nopassword = "No password"
+logins = "Sign-ins today"
+stored = "Stored here"
+directory = "Checked by the directory"
+on = "On"
+off = "Off"
+until = "Until {date}"
+ended = "Ended"
+none = "No application is configured."
+[overview.events]
+title = "Recent events"
+time = "Time"
+event = "Event"
+account = "Account"
+address = "Address"
+none = "No events yet."
+[overview.warnings]
+title = "Weaker settings"
+lead = "These settings in the configuration file are weaker than recommended."
+
+[event]
+bind_ok = "Sign-in to an application"
+bind_fail = "Failed sign-in to an application"
+bind_blocked = "Sign-in refused: the account or the address is locked"
+lock = "Temporary lock"
+unlock = "Temporary lock removed"
+attack_start = "Attack suspected"
+attack_summary = "Attack continues"
+attack_end = "Attack ended"
+recon = "Directory reconnaissance suspected"
+anomaly = "Unusual activity"
+honeytoken = "Decoy account used"
+search = "Directory search"
+op_denied = "Change of the directory refused"
+session_summary = "Connection closed"
+rate_limited = "Request refused: too many requests"
+tarpit = "Answer delayed on purpose"
+lockdown = "Protection mode switched"
+upstream_down = "Directory server is not available"
+upstream_down_server = "Directory server {server} is not available"
+upstream_up = "Directory server is available again"
+upstream_up_server = "Directory server {server} is available again"
+stale_served = "Answer given from the cache while the directory is unavailable"
+replica_sync_failed = "Directory copy not updated"
+replica_synced = "Directory copy updated"
+cert_expiring = "Certificate expires soon"
+cert_renewed = "Certificate renewed"
+config_reload = "Configuration reloaded"
+insecure_config = "Weaker setting in the configuration"
+shadow_diff = "Shadow comparison found a difference"
+api_call = "API call"
+startup = "Service started"
+shutdown = "Service stopped"
+store_locked = "Password storage locked"
+store_unlocked = "Password storage opened"
+local_block_set = "Blocked here"
+local_block_removed = "Block here removed"
+sync_held = "A directory update is on hold"
+sync_approved = "Directory update approved"
+sync_rejected = "Directory update rejected"
+password_set = "Password set"
+password_changed = "Password changed"
+password_link_created = "Password link created"
+password_link_created_by = "Password link created by {by}"
+password_link_used = "Password link used"
+password_link_revoked = "Password link cancelled"
+totp_enrolled = "Authenticator app connected"
+totp_reset = "Authenticator app disconnected by an administrator"
+self_enrolled = "Password set during the transition period"
+web_login_ok = "Sign-in to the web interface"
+web_login_fail = "Failed sign-in to the web interface"
+web_blocked = "Sign-in to the web interface temporarily locked"
+admin_action = "Administrator action"
+settings_changed = "Settings changed"
+[event.lock_failures]
+one = "Temporary lock after {n} failed sign-in"
+other = "Temporary lock after {n} failed sign-ins"

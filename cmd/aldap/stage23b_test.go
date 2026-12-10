@@ -636,6 +636,20 @@ func TestStage23b_PanelCalls(t *testing.T) {
 		ov.Store.State != api.StoreUnlocked || len(ov.Apps) != 2 || ov.Locks != 2 || ov.Blocks != 0 || len(ov.Events) == 0 || len(ov.Warnings) == 0 {
 		t.Fatalf("overview: %+v", ov)
 	}
+	if ov.LockAccounts != 1 || ov.LockAddresses != 1 || ov.Users != total || ov.WithPassword == nil || *ov.WithPassword == 0 || *ov.WithPassword >= total ||
+		ov.GuardPercent != r.d.cfg.Directory.GuardPercent {
+		t.Fatalf("overview counts: %+v", ov)
+	}
+	if srv := ov.Upstreams[0].Servers[0]; srv.State != "up" || srv.Since == nil || srv.LatencyMS == nil {
+		t.Fatalf("overview server: %+v", srv)
+	}
+	logins := 0
+	for _, a := range ov.Apps {
+		logins += a.LoginsToday
+	}
+	if logins == 0 {
+		t.Fatalf("overview: no sign-in of today counted: %+v", ov.Apps)
+	}
 
 	// The list of users: pages, the search and the filters.
 	var page, page2 webapi.UserPage

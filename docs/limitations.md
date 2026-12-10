@@ -52,6 +52,8 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 13
 - **A held snapshot is lost on restart:** the next sync is checked again.
 - **A profile named `review`, `approve` or `reject`** cannot use the short form `aldapctl sync
   <profile>`; use the API (`POST /v1/profiles/{name}/sync`) or the TUI.
+- **The administrator panel has three pages so far:** sign-in, connecting 2FA and the overview
+  (docs/web.md). Every other action of an administrator is in `aldapctl` and the API.
 - **Own passwords are set through the user page**, whose calls are part of the core
   (docs/web-api.md); the web container that shows the page is not part of this release. Until
   then the transition period keeps directory passwords working.

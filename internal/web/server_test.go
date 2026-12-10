@@ -1,0 +1,738 @@
+package web
+
+import (
+	"bufio"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/binary"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"aldap/internal/web/webtest"
+)
+
+const (
+	baseOrigin = "https://admin.example.org"
+	browser    = "203.0.113.7:40000"
+	proxyPeer  = "192.0.2.10:55000"
+)
+
+// seen is what the application behind the server saw.
+type seen struct {
+	mu     sync.Mutex
+	client netip.Addr
+	body   string
+	err    error
+	hits   int
+}
+
+func (s *seen) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.hits++
+	s.client = ClientAddr(r)
+	b, err := io.ReadAll(r.Body)
+	s.body, s.err = string(b), err
+	if r.URL.Path == "/panic" {
+		empty := make([]int, 0, 1)
+		s.hits += empty[len(r.URL.Path)] // a runtime error, as a bug would cause
+	}
+	if r.URL.Path == "/panic-value" {
+		panic("secret-value-in-panic")
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
+type testServer struct {
+	*Server
+	app  *seen
+	logs *strings.Builder
+}
+
+func newTestServer(t *testing.T, edit func(c *Config)) *testServer {
+	t.Helper()
+	cfg := validConfig()
+	if edit != nil {
+		edit(&cfg)
+	}
+	ts := &testServer{app: &seen{}, logs: &strings.Builder{}}
+	srv, err := NewServer(Options{Config: cfg, App: ts.app, Logger: slog.New(slog.NewTextHandler(ts.logs, nil))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.Server = srv
+	return ts
+}
+
+func behindProxy(c *Config) {
+	c.TLS = TLS{}
+	c.TrustedProxies = []string{"192.0.2.10", "198.51.100.0/24"}
+}
+
+type request struct {
+	method, target, remote, host string
+	header                       map[string]string
+	body                         string
+}
+
+func (ts *testServer) do(q request) *httptest.ResponseRecorder {
+	if q.method == "" {
+		q.method = http.MethodGet
+	}
+	if q.target == "" {
+		q.target = "/"
+	}
+	if q.remote == "" {
+		q.remote = browser
+	}
+	var body io.Reader
+	if q.body != "" {
+		body = strings.NewReader(q.body)
+	}
+	r := httptest.NewRequestWithContext(context.Background(), q.method, baseOrigin+q.target, body)
+	r.RemoteAddr = q.remote
+	if q.host != "" {
+		r.Host = q.host
+	}
+	for k, v := range q.header {
+		r.Header.Set(k, v)
+	}
+	w := httptest.NewRecorder()
+	ts.Handler().ServeHTTP(w, r)
+	return w
+}
+
+func checkHeaders(t *testing.T, h http.Header) {
+	t.Helper()
+	want := map[string]string{
+		"Strict-Transport-Security":  "max-age=31536000",
+		"Content-Security-Policy":    "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+		"Referrer-Policy":            "no-referrer",
+		"X-Content-Type-Options":     "nosniff",
+		"Cross-Origin-Opener-Policy": "same-origin",
+		"Cache-Control":              "no-store",
+	}
+	for name, value := range want {
+		if got := h.Get(name); got != value {
+			t.Errorf("%s = %q, want %q", name, got, value)
+		}
+	}
+}
+
+// TestHandler_HeadersOnEveryAnswer checks the headers of SPEC §20.3 on
+// served pages and on every kind of refusal.
+func TestHandler_HeadersOnEveryAnswer(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, nil)
+	cases := []struct {
+		name string
+		q    request
+		want int
+	}{
+		{"page", request{}, http.StatusOK},
+		{"wrong host", request{host: "evil.example.org"}, http.StatusBadRequest},
+		{"method", request{method: http.MethodPut}, http.StatusMethodNotAllowed},
+		{"foreign form", request{method: http.MethodPost, header: map[string]string{"Origin": "https://evil.example.org"}}, http.StatusForbidden},
+		{"health from outside", request{target: HealthPath}, http.StatusNotFound},
+		{"panic", request{target: "/panic"}, http.StatusInternalServerError},
+	}
+	for _, tc := range cases {
+		w := ts.do(tc.q)
+		if w.Code != tc.want {
+			t.Errorf("%s: status %d, want %d", tc.name, w.Code, tc.want)
+		}
+		checkHeaders(t, w.Header())
+		if w.Body.Len() != 0 {
+			t.Errorf("%s: the server wrote a text of its own: %q", tc.name, w.Body.String())
+		}
+	}
+}
+
+func TestHandler_Host(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, func(c *Config) {
+		c.AllowedHosts = []string{"admin.example.org", "panel.example.org", "192.0.2.4:8443"}
+	})
+	cases := []struct {
+		host     string
+		method   string
+		want     int
+		location string
+	}{
+		{"admin.example.org", http.MethodGet, http.StatusOK, ""},
+		{"ADMIN.example.org", http.MethodGet, http.StatusOK, ""},
+		{"admin.example.org:443", http.MethodGet, http.StatusOK, ""},
+		{"panel.example.org", http.MethodGet, http.StatusPermanentRedirect, baseOrigin + "/users?q=a"},
+		{"192.0.2.4:8443", http.MethodHead, http.StatusPermanentRedirect, baseOrigin + "/users?q=a"},
+		{"panel.example.org", http.MethodPost, http.StatusBadRequest, ""},
+		{"evil.example.org", http.MethodGet, http.StatusBadRequest, ""},
+		{"admin.example.org:8443", http.MethodGet, http.StatusBadRequest, ""},
+		{"admin.example.org.", http.MethodGet, http.StatusBadRequest, ""},
+	}
+	for _, tc := range cases {
+		before := ts.app.hits
+		w := ts.do(request{method: tc.method, target: "/users?q=a", host: tc.host, header: map[string]string{"Sec-Fetch-Site": "same-origin"}})
+		if w.Code != tc.want || w.Header().Get("Location") != tc.location {
+			t.Errorf("%s %s: %d %q, want %d %q", tc.method, tc.host, w.Code, w.Header().Get("Location"), tc.want, tc.location)
+		}
+		if served := ts.app.hits > before; served != (tc.want == http.StatusOK) {
+			t.Errorf("%s %s: reached the pages = %v", tc.method, tc.host, served)
+		}
+	}
+	if !strings.Contains(ts.logs.String(), "Host outside allowed_hosts") {
+		t.Error("a refused Host is not logged")
+	}
+}
+
+func TestHandler_Methods(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, nil)
+	for _, m := range []string{http.MethodPut, http.MethodDelete, http.MethodPatch, http.MethodOptions, http.MethodTrace} {
+		w := ts.do(request{method: m, header: map[string]string{"Sec-Fetch-Site": "same-origin", "Origin": baseOrigin}})
+		if w.Code != http.StatusMethodNotAllowed || w.Header().Get("Allow") != "GET, HEAD, POST" {
+			t.Errorf("%s: %d Allow=%q", m, w.Code, w.Header().Get("Allow"))
+		}
+	}
+	if ts.app.hits != 0 {
+		t.Fatalf("%d requests reached the pages", ts.app.hits)
+	}
+}
+
+// TestHandler_FormOrigin is the check that a form comes from a page of
+// this site (SPEC §20.3).
+func TestHandler_FormOrigin(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name         string
+		origin, site string
+		ok           bool
+	}{
+		{"own page under no-referrer", "null", "same-origin", true},
+		{"own page with Origin", baseOrigin, "same-origin", true},
+		{"Origin alone", baseOrigin, "", true},
+		{"Sec-Fetch-Site alone", "", "same-origin", true},
+		{"no proof", "", "", false},
+		{"null Origin alone", "null", "", false},
+		{"another site", "https://evil.example.org", "cross-site", false},
+		{"another site, forged Sec-Fetch-Site", "https://evil.example.org", "same-origin", false},
+		{"sibling host", "null", "same-site", false},
+		{"cross-site with null Origin", "null", "cross-site", false},
+		{"typed address", "", "none", false},
+		{"own Origin from another site", baseOrigin, "cross-site", false},
+		{"http origin of the same host", "http://admin.example.org", "", false},
+		{"origin with another port", baseOrigin + ":8443", "", false},
+	}
+	for _, tc := range cases {
+		ts := newTestServer(t, nil)
+		h := map[string]string{"Content-Type": "application/x-www-form-urlencoded"}
+		if tc.origin != "" {
+			h["Origin"] = tc.origin
+		}
+		if tc.site != "" {
+			h["Sec-Fetch-Site"] = tc.site
+		}
+		w := ts.do(request{method: http.MethodPost, target: "/sign-in", header: h, body: "a=1"})
+		if ok := w.Code == http.StatusOK; ok != tc.ok {
+			t.Errorf("%s: status %d, accepted=%v, want %v", tc.name, w.Code, ok, tc.ok)
+		}
+		if (ts.app.hits == 1) != tc.ok {
+			t.Errorf("%s: the form reached the pages = %v", tc.name, ts.app.hits == 1)
+		}
+	}
+}
+
+func TestHandler_BodyLimit(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, nil)
+	form := map[string]string{"Sec-Fetch-Site": "same-origin"}
+	ts.do(request{method: http.MethodPost, header: form, body: strings.Repeat("a", MaxBodyBytes)})
+	if ts.app.err != nil || len(ts.app.body) != MaxBodyBytes {
+		t.Fatalf("a body of the limit: %d bytes, %v", len(ts.app.body), ts.app.err)
+	}
+	ts.do(request{method: http.MethodPost, header: form, body: strings.Repeat("a", MaxBodyBytes+1)})
+	if ts.app.err == nil {
+		t.Fatal("a body over the limit was read whole")
+	}
+}
+
+// TestHandler_ClientAddress checks who may name the address of the
+// browser: only trusted_proxies.
+func TestHandler_ClientAddress(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		remote string
+		xff    string
+		want   string // empty: 400
+	}{
+		{"direct", browser, "", "203.0.113.7"},
+		{"direct with a forged header", browser, "198.51.100.200", "203.0.113.7"},
+		{"proxy", proxyPeer, "203.0.113.50", "203.0.113.50"},
+		{"proxy without a header", proxyPeer, "", "192.0.2.10"},
+		{"client-supplied prefix", proxyPeer, "10.1.1.1, 203.0.113.50", "203.0.113.50"},
+		{"two proxies", proxyPeer, "203.0.113.50, 198.51.100.9", "203.0.113.50"},
+		{"only proxies", proxyPeer, "198.51.100.9", "192.0.2.10"},
+		{"mapped address", proxyPeer, "::ffff:203.0.113.50", "203.0.113.50"},
+		{"IPv6", proxyPeer, "2001:db8::5", "2001:db8::5"},
+		{"garbage", proxyPeer, "203.0.113.50, unknown", ""},
+		{"address with a port", proxyPeer, "203.0.113.50:1234", ""},
+	}
+	for _, tc := range cases {
+		ts := newTestServer(t, func(c *Config) { c.TrustedProxies = []string{"192.0.2.10", "198.51.100.0/24"} })
+		h := map[string]string{}
+		if tc.xff != "" {
+			h["X-Forwarded-For"] = tc.xff
+		}
+		w := ts.do(request{remote: tc.remote, header: h})
+		if tc.want == "" {
+			if w.Code != http.StatusBadRequest || ts.app.hits != 0 {
+				t.Errorf("%s: %d, hits %d", tc.name, w.Code, ts.app.hits)
+			}
+			continue
+		}
+		if w.Code != http.StatusOK || ts.app.client.String() != tc.want {
+			t.Errorf("%s: %d client %s, want %s", tc.name, w.Code, ts.app.client, tc.want)
+		}
+	}
+}
+
+// TestHandler_WithoutOwnTLS: without a certificate only a trusted proxy
+// that speaks HTTPS to the browser is served.
+func TestHandler_WithoutOwnTLS(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name     string
+		q        request
+		want     int
+		location string
+	}{
+		{"proxy over https", request{remote: proxyPeer, header: map[string]string{"X-Forwarded-Proto": "https", "X-Forwarded-For": "203.0.113.50"}}, http.StatusOK, ""},
+		{"proxy, HTTPS in upper case", request{remote: proxyPeer, header: map[string]string{"X-Forwarded-Proto": "HTTPS"}}, http.StatusOK, ""},
+		{"direct browser", request{remote: browser, header: map[string]string{"X-Forwarded-Proto": "https"}}, http.StatusForbidden, ""},
+		{"proxy over http", request{remote: proxyPeer, target: "/sign-in", header: map[string]string{"X-Forwarded-Proto": "http"}}, http.StatusPermanentRedirect, baseOrigin + "/sign-in"},
+		{"proxy without the header", request{remote: proxyPeer}, http.StatusPermanentRedirect, baseOrigin + "/"},
+		{"form over http", request{remote: proxyPeer, method: http.MethodPost, header: map[string]string{"Sec-Fetch-Site": "same-origin"}, body: "a=1"}, http.StatusBadRequest, ""},
+	}
+	for _, tc := range cases {
+		ts := newTestServer(t, behindProxy)
+		w := ts.do(tc.q)
+		if w.Code != tc.want || w.Header().Get("Location") != tc.location {
+			t.Errorf("%s: %d %q, want %d %q", tc.name, w.Code, w.Header().Get("Location"), tc.want, tc.location)
+		}
+		if (ts.app.hits == 1) != (tc.want == http.StatusOK) {
+			t.Errorf("%s: hits %d", tc.name, ts.app.hits)
+		}
+		checkHeaders(t, w.Header())
+	}
+}
+
+func TestHandler_Health(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, func(c *Config) { c.TrustedProxies = []string{"127.0.0.1"} })
+	cases := []struct {
+		name string
+		q    request
+		want int
+	}{
+		{"loopback", request{target: HealthPath, remote: "127.0.0.1:5000"}, http.StatusNoContent},
+		{"loopback IPv6", request{target: HealthPath, remote: "[::1]:5000"}, http.StatusNoContent},
+		{"loopback, any Host", request{target: HealthPath, remote: "127.0.0.1:5000", host: "127.0.0.1:8443"}, http.StatusNoContent},
+		{"loopback HEAD", request{method: http.MethodHead, target: HealthPath, remote: "127.0.0.1:5000"}, http.StatusNoContent},
+		{"loopback POST", request{method: http.MethodPost, target: HealthPath, remote: "127.0.0.1:5000"}, http.StatusNotFound},
+		{"outside", request{target: HealthPath}, http.StatusNotFound},
+		{"outside, forged header", request{target: HealthPath, header: map[string]string{"X-Forwarded-For": "127.0.0.1"}}, http.StatusNotFound},
+	}
+	for _, tc := range cases {
+		if w := ts.do(tc.q); w.Code != tc.want {
+			t.Errorf("%s: %d, want %d", tc.name, w.Code, tc.want)
+		}
+	}
+	if ts.app.hits != 0 {
+		t.Fatalf("the health check reached the pages %d times", ts.app.hits)
+	}
+}
+
+// TestHandler_HealthOnBoundAddress: a listener bound to one address
+// answers the health check to that address only.
+func TestHandler_HealthOnBoundAddress(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, nil)
+	ask := func(remote, local string) int {
+		r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, baseOrigin+HealthPath, nil)
+		r.RemoteAddr = remote
+		if local != "" {
+			r = r.WithContext(context.WithValue(r.Context(), http.LocalAddrContextKey, net.Addr(net.TCPAddrFromAddrPort(netip.MustParseAddrPort(local)))))
+		}
+		w := httptest.NewRecorder()
+		ts.Handler().ServeHTTP(w, r)
+		return w.Code
+	}
+	if got := ask("192.0.2.5:40000", "192.0.2.5:8443"); got != http.StatusNoContent {
+		t.Errorf("the machine itself: %d", got)
+	}
+	if got := ask("192.0.2.6:40000", "192.0.2.5:8443"); got != http.StatusNotFound {
+		t.Errorf("a neighbor: %d", got)
+	}
+	if got := ask("192.0.2.5:40000", ""); got != http.StatusNotFound {
+		t.Errorf("no local address: %d", got)
+	}
+}
+
+// TestHandler_PanicHidden: a failure of a page gives an answer without
+// details, and the log carries no value of the panic.
+func TestHandler_PanicHidden(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, nil)
+	for _, target := range []string{"/panic", "/panic-value"} {
+		w := ts.do(request{target: target})
+		if w.Code != http.StatusInternalServerError || w.Body.Len() != 0 {
+			t.Fatalf("%s: %d %q", target, w.Code, w.Body.String())
+		}
+	}
+	logs := ts.logs.String()
+	if !strings.Contains(logs, "request handler failed") || !strings.Contains(logs, "index out of range") {
+		t.Fatalf("the failure is not logged:\n%s", logs)
+	}
+	if strings.Contains(logs, "secret-value-in-panic") {
+		t.Fatalf("the log repeats the value of a panic:\n%s", logs)
+	}
+}
+
+func TestRedirect_NoBody(t *testing.T) {
+	t.Parallel()
+	w := httptest.NewRecorder()
+	Redirect(w, "/sign-in")
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/sign-in" || w.Body.Len() != 0 {
+		t.Fatalf("%d %q %q", w.Code, w.Header().Get("Location"), w.Body.String())
+	}
+}
+
+func TestNewServer_InvalidConfig(t *testing.T) {
+	t.Parallel()
+	cfg := validConfig()
+	cfg.BaseURL = "https://other.example.org"
+	if _, err := NewServer(Options{Config: cfg}); err == nil {
+		t.Fatal("an invalid configuration was accepted")
+	}
+}
+
+// --- a real listener ---
+
+type live struct {
+	addr   string
+	client *http.Client
+	stop   func()
+	app    *seen
+}
+
+// startLive serves a configuration on a loopback port.
+func startLive(t *testing.T, edit func(c *Config)) *live {
+	t.Helper()
+	cert, key := webtest.Certificate(t, "admin.example.org")
+	cfg := validConfig()
+	cfg.Listen = "127.0.0.1:0"
+	cfg.TLS = TLS{Cert: cert, Key: key}
+	if edit != nil {
+		edit(&cfg)
+	}
+	app := &seen{}
+	srv, err := NewServer(Options{Config: cfg, App: app, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	ln, err := srv.Listen(ctx)
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- srv.Serve(ctx, ln) }()
+	l := &live{addr: ln.Addr().String(), app: app}
+	l.stop = func() {
+		cancel()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Errorf("Serve: %v", err)
+			}
+		case <-time.After(15 * time.Second):
+			t.Error("the server did not stop")
+		}
+	}
+	t.Cleanup(l.stop)
+	pool := x509.NewCertPool()
+	pem, err := os.ReadFile(cert)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.AppendCertsFromPEM(pem)
+	l.client = &http.Client{
+		Timeout: 10 * time.Second,
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{RootCAs: pool, ServerName: "admin.example.org", MinVersion: tls.VersionTLS12},
+			Proxy:           nil,
+		},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	return l
+}
+
+func (l *live) get(t *testing.T, target string) (int, http.Header) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "https://"+l.addr+target, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Host = "admin.example.org"
+	resp, err := l.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode, resp.Header
+}
+
+func TestServe_TLS(t *testing.T) {
+	t.Parallel()
+	l := startLive(t, nil)
+	status, header := l.get(t, "/")
+	if status != http.StatusOK {
+		t.Fatalf("status %d", status)
+	}
+	checkHeaders(t, header)
+	if l.app.client.String() != "127.0.0.1" {
+		t.Fatalf("client %s", l.app.client)
+	}
+	if status, _ := l.get(t, HealthPath); status != http.StatusNoContent {
+		t.Fatalf("health: %d", status)
+	}
+	// Plain HTTP on the TLS port gets no page.
+	c, err := (&net.Dialer{}).DialContext(context.Background(), "tcp", l.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	fmt.Fprintf(c, "GET / HTTP/1.1\r\nHost: admin.example.org\r\n\r\n")
+	line, _ := bufio.NewReader(c).ReadString('\n')
+	if strings.Contains(line, "200") {
+		t.Fatalf("a request without TLS was served: %q", line)
+	}
+}
+
+func TestServe_HeaderLimit(t *testing.T) {
+	t.Parallel()
+	l := startLive(t, nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "https://"+l.addr+"/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Host = "admin.example.org"
+	// net/http reads 4096 bytes over MaxHeaderBytes before it refuses.
+	req.Header.Set("X-Filler", strings.Repeat("a", MaxHeaderBytes+8192))
+	resp, err := l.client.Do(req)
+	if err == nil {
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusRequestHeaderFieldsTooLarge {
+			t.Fatalf("status %d", resp.StatusCode)
+		}
+	}
+	if l.app.hits != 0 {
+		t.Fatal("a request with oversized headers reached the pages")
+	}
+}
+
+func TestServe_BadCertificate(t *testing.T) {
+	t.Parallel()
+	cfg := validConfig()
+	cfg.Listen = "127.0.0.1:0"
+	cfg.TLS = TLS{Cert: "/nonexistent/tls.crt", Key: "/nonexistent/tls.key"}
+	srv, err := NewServer(Options{Config: cfg, App: &seen{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := srv.Listen(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.Serve(context.Background(), ln); err == nil || !strings.Contains(err.Error(), "tls:") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// proxyDial opens a TLS connection that starts with a PROXY header.
+func proxyDial(t *testing.T, l *live, header []byte) (int, error) {
+	t.Helper()
+	raw, err := (&net.Dialer{}).DialContext(context.Background(), "tcp", l.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = raw.Close() })
+	_ = raw.SetDeadline(time.Now().Add(10 * time.Second))
+	if _, err := raw.Write(header); err != nil {
+		return 0, err
+	}
+	tc := tls.Client(raw, l.client.Transport.(*http.Transport).TLSClientConfig)
+	if err := tc.HandshakeContext(context.Background()); err != nil {
+		return 0, err
+	}
+	fmt.Fprintf(tc, "GET / HTTP/1.1\r\nHost: admin.example.org\r\nConnection: close\r\n\r\n")
+	resp, err := http.ReadResponse(bufio.NewReader(tc), nil)
+	if err != nil {
+		return 0, err
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode, nil
+}
+
+func proxyV2(cmd byte, fam byte, body []byte) []byte {
+	h := append([]byte{}, proxyV2Sig...)
+	h = append(h, 0x20|cmd, fam)
+	h = binary.BigEndian.AppendUint16(h, uint16(len(body)))
+	return append(h, body...)
+}
+
+func TestServe_ProxyProtocol(t *testing.T) {
+	t.Parallel()
+	v4 := append(netip.MustParseAddr("203.0.113.9").AsSlice(), netip.MustParseAddr("192.0.2.1").AsSlice()...)
+	v4 = append(v4, 0x9c, 0x40, 0x20, 0xfb)
+	a6, b6 := netip.MustParseAddr("2001:db8::9").As16(), netip.MustParseAddr("2001:db8::1").As16()
+	v6 := append(append(a6[:], b6[:]...), 0x9c, 0x40, 0x20, 0xfb)
+	cases := []struct {
+		name   string
+		header []byte
+		want   string // empty: the connection is refused
+	}{
+		{"v1 TCP4", []byte("PROXY TCP4 203.0.113.9 192.0.2.1 40000 8443\r\n"), "203.0.113.9"},
+		{"v1 TCP6", []byte("PROXY TCP6 2001:db8::9 2001:db8::1 40000 8443\r\n"), "2001:db8::9"},
+		{"v1 UNKNOWN", []byte("PROXY UNKNOWN\r\n"), "127.0.0.1"},
+		{"v2 TCP4", proxyV2(1, 0x11, v4), "203.0.113.9"},
+		{"v2 TCP6", proxyV2(1, 0x21, v6), "2001:db8::9"},
+		{"v2 LOCAL", proxyV2(0, 0x00, nil), "127.0.0.1"},
+		{"v2 with TLVs", proxyV2(1, 0x11, append(append([]byte{}, v4...), 0x04, 0x00, 0x01, 0x00)), "203.0.113.9"},
+		{"no header", nil, ""},
+		{"v1 wrong family", []byte("PROXY TCP4 2001:db8::9 192.0.2.1 40000 8443\r\n"), ""},
+		{"v1 without CR", []byte("PROXY TCP4 203.0.113.9 192.0.2.1 40000 8443\n"), ""},
+		{"v1 too long", []byte("PROXY TCP4 " + strings.Repeat("1", 120) + "\r\n"), ""},
+		{"v2 short address", proxyV2(1, 0x11, v4[:8]), ""},
+		{"v2 unknown command", proxyV2(3, 0x11, v4), ""},
+		{"v2 unix socket", proxyV2(1, 0x31, make([]byte, 216)), ""},
+		{"v2 oversized", append(append([]byte{}, proxyV2Sig...), 0x21, 0x11, 0xff, 0xff), ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			l := startLive(t, func(c *Config) { c.ProxyProtocol, c.TrustedProxies = true, []string{"127.0.0.1"} })
+			status, err := proxyDial(t, l, tc.header)
+			if tc.want == "" {
+				if err == nil {
+					t.Fatalf("a connection without a valid header was served: %d", status)
+				}
+				if l.app.hits != 0 {
+					t.Fatal("the request reached the pages")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if status != http.StatusOK || l.app.client.String() != tc.want {
+				t.Fatalf("%d client %s, want %s", status, l.app.client, tc.want)
+			}
+		})
+	}
+}
+
+// TestServe_ProxyProtocolUntrustedPeer: a peer outside trusted_proxies is
+// served without a header and cannot name another address.
+func TestServe_ProxyProtocolUntrustedPeer(t *testing.T) {
+	t.Parallel()
+	l := startLive(t, func(c *Config) { c.ProxyProtocol, c.TrustedProxies = true, []string{"192.0.2.10"} })
+	if status, _ := l.get(t, "/"); status != http.StatusOK || l.app.client.String() != "127.0.0.1" {
+		t.Fatalf("%d client %s", status, l.app.client)
+	}
+	if _, err := proxyDial(t, l, []byte("PROXY TCP4 203.0.113.9 192.0.2.1 40000 8443\r\n")); err == nil {
+		t.Fatal("a header of an untrusted peer was accepted")
+	}
+}
+
+// TestHandler_ProxyProtocolWithoutOwnTLS: behind the PROXY protocol the
+// trust belongs to the TCP peer, not to the address the header gives.
+func TestHandler_ProxyProtocolWithoutOwnTLS(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, func(c *Config) { behindProxy(c); c.ProxyProtocol = true })
+	serve := func(direct, remote string, h map[string]string) (*httptest.ResponseRecorder, netip.Addr) {
+		r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, baseOrigin+"/", nil)
+		r.RemoteAddr = remote
+		for k, v := range h {
+			r.Header.Set(k, v)
+		}
+		r = r.WithContext(context.WithValue(r.Context(), connKey{}, netip.MustParseAddr(direct)))
+		w := httptest.NewRecorder()
+		ts.Handler().ServeHTTP(w, r)
+		return w, ts.app.client
+	}
+	https := map[string]string{"X-Forwarded-Proto": "https", "X-Forwarded-For": "198.18.0.1"}
+	if w, client := serve("192.0.2.10", browser, https); w.Code != http.StatusOK || client.String() != "203.0.113.7" {
+		t.Fatalf("trusted proxy: %d client %s", w.Code, client)
+	}
+	if w, _ := serve("203.0.113.99", browser, https); w.Code != http.StatusForbidden {
+		t.Fatalf("untrusted peer: %d", w.Code)
+	}
+}
+
+func TestListen_ConnectionLimit(t *testing.T) {
+	t.Parallel()
+	inner, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln := &limitListener{Listener: inner, slots: make(chan struct{}, 2)}
+	defer ln.Close()
+	accepted := make(chan net.Conn, 3)
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			accepted <- c
+		}
+	}()
+	var held []net.Conn
+	for i := 0; i < 3; i++ {
+		c, err := (&net.Dialer{}).DialContext(context.Background(), "tcp", inner.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+	}
+	for i := 0; i < 2; i++ {
+		held = append(held, <-accepted)
+	}
+	select {
+	case <-accepted:
+		t.Fatal("a third connection was accepted over the limit")
+	case <-time.After(200 * time.Millisecond):
+	}
+	_ = held[0].Close()
+	_ = held[0].Close()
+	select {
+	case c := <-accepted:
+		_ = c.Close()
+	case <-time.After(5 * time.Second):
+		t.Fatal("a freed slot was not reused")
+	}
+	_ = held[1].Close()
+}

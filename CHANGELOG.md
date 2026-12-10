@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.11.0]
+- Stage 24a (web container, first part; docs/web.md): the program `aldap-web` with the commands `admin`, `portal`, `healthcheck`, `version`. `aldap-web admin` serves the administrator panel: sign-in (name, password and 2FA code in one form), connecting the 2FA of the panel with a one-time link, and the overview (directory servers, directory copy and a held update, password storage, blocks, applications, the ten latest events, settings weaker than recommended). `aldap-web portal` ends with an error: the user page is not part of this version.
+- Configuration of `aldap-web`: a TOML file and `ALDAP_WEB_*` variables (`core_url`, `core_ca_file`, `token` / `token_file`, `listen`, `[tls]` `cert` and `key`, `trusted_proxies`, `allowed_hosts`, `base_url`, `proxy_protocol`). Unknown keys and unknown variables are errors; a token is never read from a variable.
+- The web container holds no store, no key and no directory connection: every page is built from calls to the web API of the core. Its binary links none of the packages of the core (`TestWebBinary_NoCorePackages`).
+- HTTPS only: an own certificate, or a reverse proxy of `trusted_proxies` that sends `X-Forwarded-Proto: https`. Every answer carries HSTS, a Content-Security-Policy without inline scripts and styles, `Referrer-Policy: no-referrer`, `X-Content-Type-Options`, `Cross-Origin-Opener-Policy` and `Cache-Control: no-store`. Cookies have the `__Host-` prefix, `Secure` and `HttpOnly`; those of the session are `SameSite=Strict`. A form is accepted only from a page of the same site and with its token.
+- The address of the browser comes from `X-Forwarded-For` or the PROXY protocol only when the connection comes from `trusted_proxies`. Fixed limits: 256 connections, 16 KiB of headers, 64 KiB of body, 10 s to read a request, 30 s to write an answer.
+- Pages in English and Ukrainian (catalogues `internal/web/ui/locales/`), themes «as in the system», light and dark, one stylesheet and one script; the pages work without the script.
+- `scripts/check-web-compat.sh` (`make web-compat`, part of `make ci` and of the `lint` job): fails on a feature the supported browsers lack, on an inline script or style, on a resource of another site and on a second stylesheet or script.
+- `GET /v1/web/admin/overview` also answers `lock_accounts`, `lock_addresses`, `users`, `with_password` (only in `vault`), `guard_percent`, per directory server `latency_ms` and `since`; `GET /v1/web/admin/apps` answers `logins_today` per application.
+- `make build` also builds `aldap-web` for linux/amd64 and linux/arm64.
+
 ## [0.10.0]
 - Stage 23d (docs/aldapctl.md, «TUI»): the TUI has the tab `Users` (key `8`) with the accounts of the directory copies and the actions of `aldapctl user` on the selected account: `enter` shows it, `b` blocks it here (reason required, optional duration), `u` unblocks it, `l` creates the link for setting the password, `t` disconnects its 2FA. Every change asks `[y/n]`. The code of a link is shown once, on a screen of its own, and kept nowhere after the screen is closed.
 - The help of the TUI lists the movement keys on three lines instead of six, so that it still fits 80×24.

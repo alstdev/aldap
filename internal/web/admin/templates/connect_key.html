@@ -1,0 +1,31 @@
+{{define "content"}}{{template "top-plain" .}}
+<main class="single">
+<h1>{{.T "connect.key.title"}}</h1>
+{{if .Error}}{{template "alert" .Error}}{{end}}
+{{if .Secret}}<ol class="steps">
+<li>{{.T "connect.key.step1"}}</li>
+<li>{{.T "connect.key.step2"}}</li>
+<li>{{.T "connect.key.step3"}}</li>
+</ol>
+<div class="field">
+<span class="strong">{{.T "connect.key.account"}}</span>
+<span class="secret mono">{{.KeyAccount}}</span>
+</div>
+<div class="field">
+<span class="strong">{{.T "connect.key.secret"}}</span>
+<span class="secret mono">{{.Secret}}</span>
+<span class="hint">{{.T "connect.key.once"}}</span>
+</div>{{end}}
+<form class="single-form" method="post" action="/connect/confirm">
+<input type="hidden" name="csrf" value="{{.FormToken}}">
+<input type="hidden" name="username" value="{{.Username}}">
+<input type="hidden" name="link" value="{{.Link}}">
+<div class="field">
+<label for="c">{{.T "signin.otp.label"}}</label>
+<span class="hint" id="c-hint">{{.T "signin.otp.hint"}}</span>
+<input class="input input-code" id="c" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" aria-describedby="c-hint" required>
+</div>
+<button class="btn btn-wide" type="submit">{{.T "connect.key.submit"}}</button>
+</form>
+<a class="link link-start" href="/connect">{{.T "connect.restart"}}</a>
+</main>{{end}}

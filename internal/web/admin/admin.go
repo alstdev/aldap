@@ -1,0 +1,315 @@
+// Package admin is the administrator panel (SPEC §21): its routes, pages
+// and forms. Every page is built from the answers of the core; the panel
+// decides nothing itself. Roles, sessions, the 2FA code and the limits of
+// sign-in are checked by the core on every call.
+package admin
+
+import (
+	"context"
+	"embed"
+	"errors"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"path"
+	"strings"
+	"sync"
+	"time"
+
+	"aldap/internal/web"
+	"aldap/internal/web/core"
+	"aldap/internal/web/ui"
+)
+
+//go:embed templates/*.html
+var templates embed.FS
+
+// Core is what the panel needs from the core (core.Client implements it).
+type Core interface {
+	AdminInfo(ctx context.Context, who core.Caller) (core.Info, error)
+	AdminLogin(ctx context.Context, who core.Caller, kind, username, password, code string) (core.Login, error)
+	AdminSession(ctx context.Context, who core.Caller) (core.SessionInfo, error)
+	AdminLogout(ctx context.Context, who core.Caller) error
+	AdminEnrollStart(ctx context.Context, who core.Caller, username, link string) (core.Enrolment, error)
+	AdminEnrollConfirm(ctx context.Context, who core.Caller, username, link, code string) error
+	AdminOverview(ctx context.Context, who core.Caller) (core.Overview, error)
+	AdminHeld(ctx context.Context, who core.Caller, profile string) (core.HeldSnapshot, error)
+}
+
+// Paths of the panel.
+const (
+	pathHome    = "/"
+	pathSignIn  = "/sign-in"
+	pathSignOut = "/sign-out"
+	pathConnect = "/connect"
+	pathConfirm = "/connect/confirm"
+)
+
+// infoTTL is how long the mode and the account kinds of the core are
+// kept between requests.
+const infoTTL = 30 * time.Second
+
+// Options wire a Handler.
+type Options struct {
+	Core   Core
+	Logger *slog.Logger
+	// Now is the clock of the pages (default time.Now).
+	Now func() time.Time
+}
+
+// Handler serves the administrator panel.
+type Handler struct {
+	core    Core
+	log     *slog.Logger
+	now     func() time.Time
+	render  *ui.Renderer
+	cookies web.Cookies
+	mux     *http.ServeMux
+
+	mu     sync.Mutex
+	info   core.Info
+	infoAt time.Time
+}
+
+// New builds the panel.
+func New(o Options) (*Handler, error) {
+	if o.Logger == nil {
+		o.Logger = slog.Default()
+	}
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	h := &Handler{core: o.Core, log: o.Logger, now: o.Now, cookies: web.NewCookies("admin")}
+	bundle, err := ui.LoadBundle(func(lang, key string) {
+		h.log.Error("text missing in the catalog", "lang", lang, "key", key)
+	})
+	if err != nil {
+		return nil, err
+	}
+	pages, err := fs.Sub(templates, "templates")
+	if err != nil {
+		return nil, err
+	}
+	if h.render, err = ui.NewRenderer(bundle, pages, o.Logger); err != nil {
+		return nil, err
+	}
+	h.render.SetClock(o.Now)
+	h.mux = http.NewServeMux()
+	h.mux.Handle("GET "+ui.AssetsPrefix, h.render.Assets())
+	h.mux.HandleFunc("POST "+ui.PrefsPath, h.prefs)
+	h.mux.HandleFunc("GET "+pathSignIn, h.signInPage)
+	h.mux.HandleFunc("POST "+pathSignIn, h.signIn)
+	h.mux.HandleFunc("POST "+pathSignOut, h.signOut)
+	h.mux.HandleFunc("GET "+pathConnect, h.connectPage)
+	h.mux.HandleFunc("POST "+pathConnect, h.connectStart)
+	h.mux.HandleFunc("POST "+pathConfirm, h.connectConfirm)
+	h.mux.HandleFunc("GET "+pathHome+"{$}", h.overview)
+	return h, nil
+}
+
+// Renderer returns the renderer of the pages (tests).
+func (h *Handler) Renderer() *ui.Renderer { return h.render }
+
+// ServeHTTP serves a request that passed the checks of web.Server.
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// An address that is not in its plain form is not redirected: the
+	// redirect of net/http would carry a text of its own.
+	if _, pattern := h.mux.Handler(r); pattern == "" || path.Clean(r.URL.Path) != r.URL.Path {
+		// An unknown address, or a known one with another method.
+		h.Fail(w, r, http.StatusNotFound)
+		return
+	}
+	h.mux.ServeHTTP(w, r)
+}
+
+// caller describes the browser of a request for the core.
+func (h *Handler) caller(r *http.Request) core.Caller {
+	who := core.Caller{Addr: web.ClientAddr(r), Agent: r.UserAgent()}
+	who.Session, who.CSRF = h.cookies.Session(r)
+	return who
+}
+
+// anonymous is the caller without its session, for the calls before
+// sign-in.
+func (h *Handler) anonymous(r *http.Request) core.Caller {
+	return core.Caller{Addr: web.ClientAddr(r), Agent: r.UserAgent()}
+}
+
+// coreInfo returns the mode and the account kinds, a little stale at most.
+func (h *Handler) coreInfo(r *http.Request) (core.Info, error) {
+	h.mu.Lock()
+	info, fresh := h.info, h.now().Sub(h.infoAt) < infoTTL && h.infoAt != (time.Time{})
+	h.mu.Unlock()
+	if fresh {
+		return info, nil
+	}
+	info, err := h.core.AdminInfo(r.Context(), h.anonymous(r))
+	if err != nil {
+		return core.Info{}, err
+	}
+	h.mu.Lock()
+	h.info, h.infoAt = info, h.now()
+	h.mu.Unlock()
+	return info, nil
+}
+
+// plainPage is the data of a page before sign-in.
+type plainPage struct {
+	*ui.Page
+	// Mode is the mode of the service; empty when the core did not say.
+	Mode string
+}
+
+func (h *Handler) plain(w http.ResponseWriter, r *http.Request, titleKey string) plainPage {
+	p := plainPage{Page: h.render.NewPage(r, h.cookies.FormToken(w, r))}
+	p.Body = "centered"
+	p.Title = p.T(titleKey) + " · " + p.T("brand.name")
+	if info, err := h.coreInfo(r); err == nil {
+		p.Mode = info.Mode
+	}
+	return p
+}
+
+// navItem is one entry of the main menu.
+type navItem struct {
+	Href    string
+	Label   string
+	Current bool
+}
+
+// panelPage is the data of a page after sign-in.
+type panelPage struct {
+	*ui.Page
+	Mode    string
+	Account string
+	// Role is the name of the role in the language of the page.
+	Role string
+	// CSRF is the hidden field of the forms of the session.
+	CSRF string
+	Nav  []navItem
+	// Error is a message above the content.
+	Error string
+
+	who  core.Caller
+	sess core.SessionInfo
+}
+
+// Vault reports the mode with own passwords: in proxy mode everything
+// about them is hidden (SPEC §21.3).
+func (p *panelPage) Vault() bool { return p.Mode == core.ModeVault }
+
+var roleKeys = map[string]string{core.RoleAdmin: "role.admin", core.RoleOperator: "role.operator", core.RoleViewer: "role.viewer"}
+
+// panel starts a page of a signed-in administrator. Without a valid
+// session it sends the browser to the sign-in page and returns false.
+func (h *Handler) panel(w http.ResponseWriter, r *http.Request, titleKey string) (*panelPage, bool) {
+	who := h.caller(r)
+	if who.Session == "" {
+		web.Redirect(w, pathSignIn)
+		return nil, false
+	}
+	sess, err := h.core.AdminSession(r.Context(), who)
+	if err != nil {
+		h.refused(w, r, err)
+		return nil, false
+	}
+	p := &panelPage{Page: h.render.NewPage(r, h.cookies.FormToken(w, r)), Account: sess.Account, CSRF: who.CSRF, who: who, sess: sess}
+	p.Title = p.T(titleKey) + " · " + p.T("brand.name")
+	if key, ok := roleKeys[sess.Role]; ok {
+		p.Role = p.T(key)
+	}
+	if info, err := h.coreInfo(r); err == nil {
+		p.Mode = info.Mode
+	}
+	p.Nav = []navItem{{Href: pathHome, Label: p.T("nav.overview"), Current: r.URL.Path == pathHome}}
+	return p, true
+}
+
+// refused answers a call the core refused or could not serve: an ended
+// session leads to the sign-in page, anything else to the page of the
+// failure.
+func (h *Handler) refused(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, core.ErrSession):
+		h.cookies.ClearSession(w)
+		web.Redirect(w, pathSignIn+"?notice=ended")
+	case errors.Is(err, core.ErrCSRF):
+		h.Fail(w, r, http.StatusForbidden)
+	case errors.Is(err, core.ErrNotFound):
+		h.Fail(w, r, http.StatusNotFound)
+	case errors.Is(err, core.ErrUnavailable), errors.Is(err, core.ErrBusy):
+		h.log.Warn("the core did not serve a call", "path", r.URL.Path, "err", err)
+		h.Fail(w, r, http.StatusServiceUnavailable)
+	default:
+		h.log.Error("call of the core failed", "path", r.URL.Path, "err", err)
+		h.Fail(w, r, http.StatusInternalServerError)
+	}
+}
+
+// errorPage is the data of the page of a failure.
+type errorPage struct {
+	plainPage
+	Heading  string
+	Text     string
+	Href     string
+	LinkText string
+}
+
+// Fail writes the page of a refusal or a failure; web.Server calls it
+// for the refusals of its own checks.
+func (h *Handler) Fail(w http.ResponseWriter, r *http.Request, status int) {
+	p := errorPage{plainPage: plainPage{Page: h.render.NewPage(r, h.cookies.FormToken(w, r))}}
+	p.Body, p.Back = "centered", pathHome
+	title, text := "error.failed.title", "error.failed.text"
+	switch status {
+	case http.StatusNotFound:
+		title, text = "error.notfound.title", "error.notfound.text"
+	case http.StatusForbidden, http.StatusMethodNotAllowed, http.StatusBadRequest:
+		title, text = "error.refused.title", "error.refused.text"
+	case http.StatusRequestEntityTooLarge:
+		title, text = "error.toolarge.title", "error.toolarge.text"
+	case http.StatusServiceUnavailable, http.StatusBadGateway, http.StatusGatewayTimeout:
+		title, text = "error.down.title", "error.down.text"
+	}
+	p.Heading, p.Text = p.T(title), p.T(text)
+	p.Title = p.Heading + " · " + p.T("brand.name")
+	p.Href, p.LinkText = pathHome, p.T("error.home")
+	if id, _ := h.cookies.Session(r); id == "" {
+		p.Href, p.LinkText = pathSignIn, p.T("error.signin")
+	}
+	h.render.Render(w, status, "error", p)
+}
+
+// form parses the form of a request. It writes the refusal and returns
+// false when the body is too large or not a form.
+func (h *Handler) form(w http.ResponseWriter, r *http.Request) bool {
+	if err := r.ParseForm(); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			h.Fail(w, r, http.StatusRequestEntityTooLarge)
+		} else {
+			h.Fail(w, r, http.StatusBadRequest)
+		}
+		return false
+	}
+	return true
+}
+
+// field returns a form value without the spaces around it.
+func field(r *http.Request, name string) string {
+	return strings.TrimSpace(r.PostForm.Get(name))
+}
+
+// prefs stores the language and the theme the menu chose and returns to
+// the page the menu was opened on.
+func (h *Handler) prefs(w http.ResponseWriter, r *http.Request) {
+	if !h.form(w, r) {
+		return
+	}
+	if !h.cookies.CheckFormToken(r, r.PostForm.Get("csrf")) {
+		h.Fail(w, r, http.StatusForbidden)
+		return
+	}
+	ui.ApplyPrefs(w, r.PostForm.Get("lang"), r.PostForm.Get("theme"))
+	web.Redirect(w, ui.SafeBack(r.PostForm.Get("back")))
+}

@@ -1,0 +1,31 @@
+{{define "layout"}}<!doctype html>
+<html lang="{{.Lang}}"{{if .Theme}} data-theme="{{.Theme}}"{{end}}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{{.Title}}</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="{{.CSS}}">
+<script src="{{.JS}}" defer></script>
+</head>
+<body class="{{.Body}}">
+{{template "content" .}}
+</body>
+</html>
+{{end}}
+
+{{define "menu"}}<details class="menu">
+<summary aria-label="{{.T "menu.title"}}" title="{{.T "menu.title"}}">{{template "icon-dots"}}</summary>
+<form class="menu-panel" method="post" action="{{.PrefsPath}}">
+<input type="hidden" name="csrf" value="{{.FormToken}}">
+<input type="hidden" name="back" value="{{.Back}}">
+<span class="menu-label">{{template "icon-globe"}}{{.T "menu.language"}}</span>
+{{range .LangItems}}<button class="menu-item" type="submit" name="lang" value="{{.Value}}" lang="{{.Value}}" aria-pressed="{{.Current}}">{{.Label}}{{template "icon-check"}}</button>
+{{end}}<span class="menu-sep" aria-hidden="true"></span>
+<span class="menu-label">{{template "icon-theme"}}{{.T "menu.theme"}}</span>
+{{range .ThemeItems}}<button class="menu-item" type="submit" name="theme" value="{{.Value}}" aria-pressed="{{.Current}}">{{.Label}}{{template "icon-check"}}</button>
+{{end}}</form>
+</details>{{end}}
+
+{{define "chip"}}<span class="chip chip-{{.Kind}}">{{if eq .Kind "ok"}}{{template "icon-check"}}{{else if eq .Kind "warn"}}{{template "icon-mark"}}{{else if eq .Kind "bad"}}{{template "icon-lock"}}{{else}}{{template "icon-dot"}}{{end}}{{.Text}}</span>{{end}}

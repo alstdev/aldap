@@ -9,7 +9,7 @@ and described by an SBOM, but it is not pushed to any registry (`docs/DECISIONS.
 
 | Artifact | How |
 |---|---|
-| `aldap_linux_amd64`, `aldap_linux_arm64`, `aldap_windows_amd64.exe`, `aldapctl_*` (same platforms) | `make build VERSION=<tag>`: static, `-trimpath`, version/commit/date in `aldap version` |
+| `aldap_linux_amd64`, `aldap_linux_arm64`, `aldap_windows_amd64.exe`, `aldapctl_*` (same platforms), `aldap-web_linux_amd64`, `aldap-web_linux_arm64` | `make build VERSION=<tag>`: static, `-trimpath`, version/commit/date in `aldap version` |
 | `aldap_<tag>_sbom.cdx.json` | CycloneDX SBOM of the Go modules (syft via `anchore/sbom-action`) |
 | `sbom-aldap_aldap_<tag>.cdx.json` | CycloneDX SBOM of the container image (syft in `build.sh`) |
 | `SHA256SUMS` | SHA-256 of the binaries and the source SBOM |
