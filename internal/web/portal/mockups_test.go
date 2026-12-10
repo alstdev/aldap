@@ -21,15 +21,18 @@ func mockupText(t *testing.T, lang, name string) []string {
 }
 
 var (
-	reMenuPanel = regexp.MustCompile(`(?s)<form class="menu-panel".*?</form>`)
-	reTitle     = regexp.MustCompile(`(?s)<title>.*?</title>`)
+	reMenuPanel   = regexp.MustCompile(`(?s)<form class="menu-panel".*?</form>`)
+	reTitle       = regexp.MustCompile(`(?s)<title>.*?</title>`)
+	reLicenseText = regexp.MustCompile(`(?s)<pre class="license-text">.*?</pre>`)
 )
 
 // pageText is the visible text of a page as a mockup draws it: without
 // the title of the document (a mockup has its own) and, unless the
-// mockup shows the menu open, without the choices of the menu.
+// mockup shows the menu open, without the choices of the menu. A license
+// text is not read either: the mockup draws it closed.
 func pageText(page string, menuOpen bool) []string {
 	page = reTitle.ReplaceAllString(page, "")
+	page = reLicenseText.ReplaceAllString(page, "")
 	if !menuOpen {
 		page = reMenuPanel.ReplaceAllString(page, "")
 	}
@@ -96,6 +99,12 @@ var (
 		"uk": {"Jane Smith · j.smith", "Змінити пароль", "Підключити застосунок"},
 	}
 	accountOnly = texts{"en": {"j.smith"}, "uk": {"j.smith"}}
+	// The component that draws the QR code is not linked yet; the lines
+	// of its entry are the ones the mockup has more of.
+	licensesMockup = texts{
+		"en": {"rsc.io/qr Licence: BSD-3-Clause", "Licence text"}, //nolint:misspell // the texts of the page, in British English
+		"uk": {"rsc.io/qr Ліцензія: BSD-3-Clause", "Текст ліцензії"},
+	}
 )
 
 // TestPages_MatchMockups compares the pages with their mockups, text by
@@ -130,6 +139,7 @@ func TestPages_MatchMockups(t *testing.T) {
 			e.signIn()
 			return e.get(pathHome)
 		}, menuOpen: true, onlyMockup: accountMockup, onlyPage: accountOnly},
+		{mockup: "portal-licenses.html", open: func(e *env) resp { return e.get(pathLicenses) }, onlyMockup: licensesMockup},
 	}
 	for _, lang := range []string{"en", "uk"} {
 		for _, tc := range cases {
@@ -145,6 +155,39 @@ func TestPages_MatchMockups(t *testing.T) {
 			}
 			webtest.CheckNoInline(t, name, r.body)
 			sameText(t, name, pageText(r.body, tc.menuOpen), mockupText(t, lang, tc.mockup), tc.onlyMockup[lang], tc.onlyPage[lang])
+		}
+	}
+}
+
+// TestScript_GeneratedMatchesMockups compares the «New password» page
+// after the generator ran with the mockups of both kinds: the password
+// and its length are the only texts that differ.
+func TestScript_GeneratedMatchesMockups(t *testing.T) {
+	t.Parallel()
+	cases := []struct{ mockup, kind, sample string }{
+		{"portal-new-password-words.html", "words", "Maple-Tiger-Cloud-River-47"},
+		{"portal-new-password-chars.html", "chars", "t7#Kq9@vRx2+Wm4=Hc8?"},
+	}
+	for _, lang := range []string{"en", "uk"} {
+		for _, tc := range cases {
+			e := newEnv(t)
+			e.lang = langHeader[lang]
+			if lang == "uk" {
+				e.core.info.SupportContacts = "[контакти з налаштувань]"
+			}
+			got := e.run(webtest.ScriptCase{HTML: e.newPasswordPage(), Steps: []webtest.Step{
+				{"click", `[data-kind="` + tc.kind + `"]`}, {"click", "[data-generate]"}, {"get", "#generated", "text"}, {"html"},
+			}})
+			password, page := got[0].(string), got[1].(string)
+			mock := mockupText(t, lang, tc.mockup)
+			swap := strings.NewReplacer(tc.sample, password,
+				e.text("portal.new.count", "n", len(tc.sample)), e.text("portal.new.count", "n", len(password)))
+			for i := range mock {
+				mock[i] = swap.Replace(mock[i])
+			}
+			name := lang + "/" + tc.mockup
+			webtest.CheckNoInline(t, name, page)
+			sameText(t, name, pageText(page, false), mock, nil, nil)
 		}
 	}
 }

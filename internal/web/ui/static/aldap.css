@@ -239,6 +239,15 @@ th.right,td.right{text-align:right}
 .panel{padding:16px;background:var(--surface);border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;align-items:flex-start;gap:6px}
 .panel h2{font-size:1rem}
 .panel .chip{font-size:.875rem}
+.panel-stretch{align-items:stretch}
+.parts{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.parts li{display:flex;flex-direction:column;gap:2px}
+.parts .mono{font-size:.9375rem;overflow-wrap:anywhere}
+.license>summary{display:flex;align-items:center;min-height:44px;color:var(--accent);cursor:pointer;list-style:none}
+.license>summary::-webkit-details-marker{display:none}
+.license-text{margin:0 0 8px;padding:12px;font:.8125rem/1.5 ui-monospace,'SF Mono',Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--fill);border-radius:8px}
+.foot{margin:-16px 20px 40px;font-size:.875rem}
+.foot a{display:inline-flex;align-items:center;min-height:44px;color:var(--muted)}
 .btn-outline{min-height:48px;font:inherit;font-weight:600;color:var(--text);background:transparent;border:1px solid var(--field);border-radius:8px;cursor:pointer}
 @media (forced-colors:active){
 .gen-kind[aria-pressed="true"]{outline:2px solid CanvasText;outline-offset:-4px}

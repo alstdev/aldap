@@ -1,0 +1,24 @@
+{{define "content"}}{{template "top" .}}
+<main class="column">
+<div class="head">
+<h1>{{.T "portal.licenses.title"}}</h1>
+<span class="lead">{{.T "portal.licenses.lead"}}</span>
+</div>
+<section class="panel" aria-labelledby="own-h">
+<h2 id="own-h">{{.T "portal.licenses.own"}}</h2>
+<span>{{.Own.Name}}</span>
+<span class="small muted">{{.Own.Terms}}</span>
+<details class="license"><summary>{{.T "portal.licenses.text"}}</summary><pre class="license-text">{{.Own.Text}}</pre></details>
+</section>
+<section class="panel panel-stretch" aria-labelledby="third-h">
+<h2 id="third-h">{{.T "portal.licenses.third"}}</h2>
+<ul class="parts">
+{{range .Parts}}<li>
+<span{{if .Code}} class="mono"{{end}}>{{.Name}}</span>
+<span class="small muted">{{.Terms}}</span>
+<details class="license"><summary>{{$.T "portal.licenses.text"}}</summary><pre class="license-text">{{.Text}}</pre></details>
+</li>
+{{end}}</ul>
+</section>
+<a class="link link-start" href="/">{{.T "portal.licenses.back"}}</a>
+</main>{{end}}

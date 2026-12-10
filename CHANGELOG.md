@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.16.0]
+- Stage 25b (user page, script; docs/web.md, «What the script adds»): a password generator on the «New password» page with two kinds, words and random characters. A generated password meets the password policy in force, is entered in both fields, shown and can be copied. It is made in the browser and reaches the server only with the form.
+- The rules of the password are marked as met while the password is typed, with its current length.
+- A button in every password field of the user page shows what is typed.
+- A password link fills in its code: the code after `#` in the address is put into the field and removed from the address.
+- A form of the user page is sent once, however many times its button is pressed.
+- A page of licences (`/licenses`), linked at the bottom of every page of the user page: the licence of the program and of the components built into the web container, with their texts.
+- The word list of the generator: 7 776 English words written for the project, under its licence.
+- Everything above needs the script; without it the pages work as before.
+- Tests of the page script need `node` on the machine that runs `make test`.
+
 ## [0.15.0]
 - Stage 25a (user page, first part; docs/web.md, «User page»): `aldap-web portal` serves the user page in `server.mode = "vault"`: sign-in with the name and the password, setting a password with a password link (the name and the code of the link, then the new password), the first own password after a sign-in with the current work password during a transition period, the account page (access, when the password was changed, authenticator app) and sign-out.
 - The «New password» page lists the rules of the password policy in force with the full list of symbols; a password the policy refuses returns the page with every broken rule marked, and the link stays valid. A password is never written back into a page.

@@ -21,4 +21,4 @@
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <button class="btn-outline" type="submit">{{.T "top.signout"}}</button>
 </form>
-</main>{{end}}
+</main>{{template "foot" .}}{{end}}

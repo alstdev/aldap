@@ -49,4 +49,313 @@
       copies[j].addEventListener('click', copy);
     }
   }
+
+  // A form marked data-once is sent once: a second press while the
+  // answer is on its way does nothing.
+  function once(event) {
+    var form = event.currentTarget;
+    if (form.hasAttribute('data-sent')) {
+      event.preventDefault();
+      return;
+    }
+    form.setAttribute('data-sent', '');
+  }
+  var onceForms = document.querySelectorAll('form[data-once]');
+  for (var k = 0; k < onceForms.length; k++) {
+    onceForms[k].addEventListener('submit', once);
+  }
+  // A page taken from the history of the browser can be sent again.
+  window.addEventListener('pageshow', function () {
+    for (var i = 0; i < onceForms.length; i++) {
+      onceForms[i].removeAttribute('data-sent');
+    }
+  });
+
+  // The code of a password link comes after # in the address. It is put
+  // into the field and taken out of the address; it is never sent before
+  // the person sends the form.
+  var linkField = document.querySelector('[data-link-code]');
+  if (linkField) {
+    var linkMark = document.getElementById(linkField.getAttribute('data-link-code'));
+    var linkCode = window.location.hash.slice(1);
+    if (/^[A-Za-z0-9-]{1,64}$/.test(linkCode)) {
+      if (linkField.value === '') {
+        linkField.value = linkCode;
+        if (linkMark) {
+          linkMark.hidden = false;
+        }
+      }
+      if (window.history && window.history.replaceState) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+    }
+    linkField.addEventListener('input', function () {
+      if (linkMark) {
+        linkMark.hidden = true;
+      }
+    });
+  }
+
+  // The button with an eye shows and hides what is typed in a password
+  // field. A shown password is hidden again before its form is sent, so
+  // the browser does not keep it as ordinary text.
+  function showPassword(button, shown) {
+    var field = document.getElementById(button.getAttribute('data-eye'));
+    var label = button.getAttribute(shown ? 'data-hide' : 'data-show');
+    if (!field) {
+      return;
+    }
+    field.type = shown ? 'text' : 'password';
+    button.setAttribute('aria-pressed', shown ? 'true' : 'false');
+    button.setAttribute('aria-label', label);
+    button.setAttribute('title', label);
+  }
+  var eyes = document.querySelectorAll('[data-eye]');
+  function hideAll() {
+    for (var i = 0; i < eyes.length; i++) {
+      showPassword(eyes[i], false);
+    }
+  }
+  for (var e = 0; e < eyes.length; e++) {
+    eyes[e].hidden = false;
+    eyes[e].addEventListener('click', function (event) {
+      var button = event.currentTarget;
+      showPassword(button, button.getAttribute('aria-pressed') !== 'true');
+    });
+    var eyeField = document.getElementById(eyes[e].getAttribute('data-eye'));
+    if (eyeField && eyeField.form) {
+      eyeField.form.addEventListener('submit', hideAll);
+    }
+  }
+
+  // The rules of a new password are checked while it is typed. The check
+  // repeats the one of the server, which has the last word.
+  var ruleChecks = {
+    'min_length': function (chars, limit) { return chars.length >= limit; },
+    'require_upper': function (chars, limit, text) { return /\p{Lu}/u.test(text); },
+    'require_lower': function (chars, limit, text) { return /\p{Ll}/u.test(text); },
+    'require_digit': function (chars, limit, text) { return /\p{Nd}/u.test(text); },
+    'require_symbol': function (chars) {
+      var symbols = rules.getAttribute('data-symbols') || '';
+      for (var i = 0; i < chars.length; i++) {
+        if (symbols.indexOf(chars[i]) >= 0) {
+          return true;
+        }
+      }
+      return false;
+    },
+    'ascii_only': function (chars) {
+      for (var i = 0; i < chars.length; i++) {
+        var code = chars[i].codePointAt(0);
+        if (code < 0x20 || code > 0x7e) {
+          return false;
+        }
+      }
+      return true;
+    }
+  };
+  var rules = document.querySelector('[data-rules]');
+  var ruleField = rules ? document.getElementById(rules.getAttribute('data-rules')) : null;
+  function checkRules() {
+    var text = ruleField.value;
+    var chars = Array.from(text);
+    var items = rules.querySelectorAll('[data-rule]');
+    for (var i = 0; i < items.length; i++) {
+      var check = ruleChecks[items[i].getAttribute('data-rule')];
+      if (!check) {
+        continue;
+      }
+      var limit = parseInt(items[i].getAttribute('data-limit'), 10) || 0;
+      var ok = text !== '' && check(chars, limit, text);
+      if (ok) {
+        items[i].setAttribute('data-state', 'ok');
+      } else {
+        items[i].removeAttribute('data-state');
+      }
+      var icon = items[i].querySelector('svg');
+      if (icon) {
+        icon.setAttribute('aria-label', rules.getAttribute(ok ? 'data-ok' : 'data-todo'));
+      }
+      var count = items[i].querySelector('.rule-count');
+      if (count) {
+        count.hidden = text === '';
+        count.textContent = ' ' + rules.getAttribute('data-count').replace('{n}', String(chars.length));
+      }
+    }
+  }
+  if (rules && ruleField) {
+    ruleField.addEventListener('input', checkRules);
+    if (ruleField.value !== '') {
+      checkRules();
+    }
+  }
+
+  // The generator of passwords (SPEC 18.6). It works in the browser only:
+  // a generated password reaches the server with the form and no earlier.
+  var gen = document.querySelector('[data-generator]');
+  var random = window.crypto && window.crypto.getRandomValues ? window.crypto : null;
+  // below returns a whole number from 0 to n-1, each equally likely:
+  // values of the last, incomplete run of n are thrown away.
+  function below(n) {
+    var buffer = new Uint16Array(1);
+    var limit = 65536 - (65536 % n);
+    do {
+      random.getRandomValues(buffer);
+    } while (buffer[0] >= limit);
+    return buffer[0] % n;
+  }
+  function pick(text) {
+    return text.charAt(below(text.length));
+  }
+  // The characters of a chars password: no l, I, O, 0 and 1, which look
+  // alike.
+  var genUpper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  var genLower = 'abcdefghijkmnopqrstuvwxyz';
+  var genDigits = '23456789';
+  var genSymbols = '!#$%&*+-.=?@_';
+  var genSeparators = '-._+=';
+  function hasOneOf(text, set) {
+    for (var i = 0; i < text.length; i++) {
+      if (set.indexOf(text.charAt(i)) >= 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+  // chars returns length characters with every class among them. A draw
+  // that lacks a class is thrown away as a whole, so no position is
+  // more predictable than another.
+  function generateChars(length) {
+    var all = genUpper + genLower + genDigits + genSymbols;
+    for (;;) {
+      var out = '';
+      for (var i = 0; i < length; i++) {
+        out += pick(all);
+      }
+      if (hasOneOf(out, genUpper) && hasOneOf(out, genLower) && hasOneOf(out, genDigits) && hasOneOf(out, genSymbols)) {
+        return out;
+      }
+    }
+  }
+  // words returns count words of the list, each with a capital first
+  // letter, one separator chosen for the whole password between them and
+  // two digits at the end. Words are added until the password is as long
+  // as min; a password longer than max is drawn again.
+  function generateWords(list, count, min, max) {
+    for (var attempt = 0; attempt < 200; attempt++) {
+      var separator = pick(genSeparators);
+      var digits = String(below(10)) + String(below(10));
+      var out = '';
+      var used = 0;
+      while (used < count || (out.length + digits.length < min && used < 64)) {
+        var word = list[below(list.length)];
+        out += word.charAt(0).toUpperCase() + word.slice(1) + separator;
+        used++;
+      }
+      out += digits;
+      if (out.length >= min && out.length <= max) {
+        return out;
+      }
+    }
+    return '';
+  }
+  // hasName repeats the rule «no user name in the password» for the name
+  // the page knows.
+  function hasName(password, name) {
+    var low = password.toLowerCase();
+    var parts = [name.toLowerCase().trim()];
+    parts.push(parts[0].split('@')[0]);
+    for (var i = 0; i < parts.length; i++) {
+      if (Array.from(parts[i]).length >= 3 && low.indexOf(parts[i]) >= 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+  function setUpGenerator() {
+    var listHolder = document.getElementById(gen.getAttribute('data-list'));
+    var list = listHolder ? listHolder.getAttribute('data-words').split(' ') : [];
+    var field = document.getElementById(gen.getAttribute('data-field'));
+    var repeat = document.getElementById(gen.getAttribute('data-repeat'));
+    var kinds = gen.querySelectorAll('[data-kind]');
+    var button = gen.querySelector('[data-generate]');
+    var result = gen.querySelector('.generated');
+    var value = document.getElementById('generated');
+    var min = parseInt(gen.getAttribute('data-min'), 10) || 0;
+    var max = parseInt(gen.getAttribute('data-max'), 10) || 0;
+    var count = parseInt(gen.getAttribute('data-count'), 10) || 0;
+    var length = Math.min(Math.max(parseInt(gen.getAttribute('data-length'), 10) || 0, min), max);
+    var name = gen.getAttribute('data-name') || '';
+    if (!field || !repeat || !button || !result || !value || min < 1 || max < min || length < 4) {
+      return;
+    }
+    // Words are offered where a words password fits the bounds of the
+    // length: one is drawn to find out.
+    var wordsFit = list.length > 1 && count > 0 && generateWords(list, count, min, max) !== '';
+    var kind = gen.getAttribute('data-generator');
+    if (!wordsFit) {
+      kind = 'chars';
+    }
+    function showKind() {
+      for (var i = 0; i < kinds.length; i++) {
+        var own = kinds[i].getAttribute('data-kind');
+        kinds[i].setAttribute('aria-pressed', own === kind ? 'true' : 'false');
+        if (own === 'words' && !wordsFit) {
+          kinds[i].hidden = true;
+        }
+      }
+    }
+    function draw() {
+      for (var attempt = 0; attempt < 200; attempt++) {
+        var password = kind === 'words' ? generateWords(list, count, min, max) : generateChars(length);
+        if (password !== '' && !hasName(password, name)) {
+          return password;
+        }
+      }
+      return '';
+    }
+    function generate() {
+      var password = draw();
+      if (password === '' && kind === 'words') {
+        // No words password came out within the bounds: characters do.
+        kind = 'chars';
+        showKind();
+        password = draw();
+      }
+      if (password === '') {
+        return;
+      }
+      value.textContent = password;
+      result.hidden = false;
+      field.value = password;
+      repeat.value = password;
+      for (var i = 0; i < eyes.length; i++) {
+        if (eyes[i].getAttribute('data-eye') === field.id) {
+          showPassword(eyes[i], true);
+        }
+      }
+      var label = button.querySelector('span');
+      if (label) {
+        label.textContent = button.getAttribute('data-generate');
+      }
+      if (rules && ruleField === field) {
+        checkRules();
+      }
+    }
+    for (var i = 0; i < kinds.length; i++) {
+      kinds[i].addEventListener('click', function (event) {
+        kind = event.currentTarget.getAttribute('data-kind');
+        showKind();
+        if (!result.hidden) {
+          generate();
+        }
+      });
+    }
+    button.addEventListener('click', generate);
+    showKind();
+    gen.hidden = false;
+  }
+  if (gen && random) {
+    setUpGenerator();
+  }
 })();

@@ -120,6 +120,7 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("POST "+pathLinkNew, h.linkPassword)
 	h.mux.HandleFunc("GET "+pathNew, h.newPasswordPage)
 	h.mux.HandleFunc("POST "+pathNew, h.newPassword)
+	h.mux.HandleFunc("GET "+pathLicenses, h.licenses)
 	h.mux.HandleFunc("GET "+pathHome+"{$}", h.account)
 	return h, nil
 }
@@ -250,22 +251,22 @@ func stepPath(step string) string {
 // Without a session it sends the browser to the sign-in page; with one
 // that waits for another step, to the page of that step. ok is false
 // when the answer is written.
-func (h *Handler) session(w http.ResponseWriter, r *http.Request, step string) (who core.Caller, ok bool) {
+func (h *Handler) session(w http.ResponseWriter, r *http.Request, step string) (who core.Caller, account string, ok bool) {
 	who = h.caller(r)
 	if who.Session == "" {
 		web.Redirect(w, pathSignIn)
-		return who, false
+		return who, "", false
 	}
 	sess, err := h.core.PortalSession(r.Context(), who)
 	if err != nil {
 		h.refused(w, r, err)
-		return who, false
+		return who, "", false
 	}
 	if sess.Step != step {
 		web.Redirect(w, stepPath(sess.Step))
-		return who, false
+		return who, "", false
 	}
-	return who, true
+	return who, sess.Account, true
 }
 
 // refused answers a call the core refused or could not serve: an ended

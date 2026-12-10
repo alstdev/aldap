@@ -51,8 +51,10 @@ type fakeCore struct {
 	// signedIn is true while the session exists.
 	signedIn bool
 	account  core.PortalAccount
-	// linkUsed is true once the password link set a password.
+	// linkUsed is true once the password link set a password; linkUser
+	// is the account the link is for.
 	linkUsed bool
+	linkUser string
 	// broken names the rules the next new password breaks.
 	broken []string
 	// calls lists the calls in order: "name arg"; callers their callers.
@@ -71,6 +73,7 @@ func newFakeCore() *fakeCore {
 			Generator: core.Generator{Kind: core.GeneratorWords, Words: 4, Length: 20},
 		},
 		password: testPassword,
+		linkUser: testUser,
 		account:  core.PortalAccount{Account: testUser, Access: "active", PasswordSet: &set},
 	}
 }
@@ -208,7 +211,7 @@ func (f *fakeCore) PortalAccount(_ context.Context, who core.Caller) (core.Porta
 
 // link checks a pair of a name and a code of a password link.
 func (f *fakeCore) link(username, code string) error {
-	if username != testUser || code != testLink || f.linkUsed {
+	if username != f.linkUser || code != testLink || f.linkUsed {
 		return coreError(http.StatusForbidden, "invalid_link")
 	}
 	return nil

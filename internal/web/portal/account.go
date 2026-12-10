@@ -21,7 +21,7 @@ type accountPage struct {
 
 // account is the page after sign-in.
 func (h *Handler) account(w http.ResponseWriter, r *http.Request) {
-	who, ok := h.session(w, r, "")
+	who, _, ok := h.session(w, r, "")
 	if !ok {
 		return
 	}

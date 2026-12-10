@@ -47,10 +47,17 @@ type newPage struct {
 	Rules    []ruleView
 	// Notes are the rules the browser cannot check, as plain lines.
 	Notes []string
-	// Kind, Words and Length are the starting values of the generator.
+	// Kind, Words and Length are the starting values of the generator;
+	// Min and Max are the bounds of the length of a password.
 	Kind   string
 	Words  int
 	Length int
+	Min    int
+	Max    int
+	// Symbols are the characters that count as a symbol and WordList the
+	// words of the generator, for the script.
+	Symbols  string
+	WordList string
 }
 
 func (h *Handler) newLinkPage(w http.ResponseWriter, r *http.Request) linkPage {
@@ -181,6 +188,7 @@ func (h *Handler) buildNew(base *page, action, username, code string) newPage {
 	}
 	g := p.info.Generator
 	p.Kind, p.Words, p.Length = g.Kind, g.Words, g.Length
+	p.Min, p.Max, p.Symbols, p.WordList = pol.MinLength, pol.MaxLength, p.info.Symbols, wordList
 	if p.Kind != core.GeneratorChars {
 		p.Kind = core.GeneratorWords
 	}
@@ -266,11 +274,11 @@ func (h *Handler) policyRefused(w http.ResponseWriter, p *newPage, err error) {
 // in with its current work password during the transition period: until
 // the own password is set the session opens nothing else (SPEC §22.2).
 func (h *Handler) newPasswordPage(w http.ResponseWriter, r *http.Request) {
-	who, ok := h.session(w, r, core.StepSetPassword)
+	who, account, ok := h.session(w, r, core.StepSetPassword)
 	if !ok {
 		return
 	}
-	p, ok := h.firstPassword(w, r, who)
+	p, ok := h.firstPassword(w, r, who, account)
 	if !ok {
 		return
 	}
@@ -279,14 +287,14 @@ func (h *Handler) newPasswordPage(w http.ResponseWriter, r *http.Request) {
 
 // firstPassword builds the page of the first own password; without the
 // password rules of the core there is nothing to show.
-func (h *Handler) firstPassword(w http.ResponseWriter, r *http.Request, who core.Caller) (newPage, bool) {
+func (h *Handler) firstPassword(w http.ResponseWriter, r *http.Request, who core.Caller, account string) (newPage, bool) {
 	base := h.start(w, r, "portal.new.title")
 	if !base.ready {
 		h.Fail(w, r, http.StatusServiceUnavailable)
 		return newPage{}, false
 	}
 	base.CSRF = who.CSRF
-	return h.buildNew(base, pathNew, "", ""), true
+	return h.buildNew(base, pathNew, account, ""), true
 }
 
 func (h *Handler) newPassword(w http.ResponseWriter, r *http.Request) {
@@ -297,11 +305,11 @@ func (h *Handler) newPassword(w http.ResponseWriter, r *http.Request) {
 		h.Fail(w, r, http.StatusForbidden)
 		return
 	}
-	who, ok := h.session(w, r, core.StepSetPassword)
+	who, account, ok := h.session(w, r, core.StepSetPassword)
 	if !ok {
 		return
 	}
-	p, ok := h.firstPassword(w, r, who)
+	p, ok := h.firstPassword(w, r, who, account)
 	if !ok {
 		return
 	}

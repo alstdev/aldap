@@ -179,7 +179,8 @@ the panel starts, writes a warning to the log and shows «The service is not ava
   `internal/web/ui/locales/en.toml` and `uk.toml`; a test fails when a key is missing in one of
   them, is not used by any page or when a template holds a text of its own.
 - Themes: as in the system, light, dark. Without a choice the page follows the system setting.
-- The pages work without the script; it only closes the menu with `Esc` and a click outside.
+- The pages work without the script. The script closes the menu with `Esc` and a click outside and
+  copies a shown code or password; what it adds on the user page is listed in «User page».
 - Text sizes are set in `rem`: the pages follow the text size chosen in the browser.
 - Times are shown in the time zone of the process: the variable `TZ` (for example
   `TZ=Europe/Kyiv`), UTC without it. The time zone database is built into the program.
@@ -270,6 +271,7 @@ from the settings of the panel, and never the name of the product.
 | Setting a password | `/set-password` | step 1: the name and the code of a password link; a password link leads here with its code after `#` |
 | New password | `/set-password/new`, `/new-password` | the rules of the password policy in force with the full list of symbols, the new password and its repeat. The first address is step 2 of a password link; the second one is for an account that signed in with its current work password during a transition period |
 | Account | `/` | access to the work applications, when the password was changed, whether an authenticator app is connected, sign-out |
+| Licences | `/licenses` | the licence of the program and of every third-party component built into the container, each with its full text. The page needs no sign-in and works while the core does not answer; every other page links to it at the bottom |
 
 - A refused sign-in reads the same whatever its cause: a wrong name or password, a lock, a block, a
   disabled account. A refused password link reads the same for a wrong code, another account, a
@@ -284,12 +286,54 @@ from the settings of the panel, and never the name of the product.
   «New password» page alone until the password is set.
 - While the core does not answer, or runs in `server.mode = "proxy"`, the pages say that the
   service is not available and show no form.
-- Every step works without the script. The button that shows a password, the code taken from the
-  address of a password link and the password generator need the script.
+- Every step works without the script: the code of a link can be typed by hand, and the core
+  checks every password whatever the page showed.
 
 Not part of this version: the 2FA code as the second step of the sign-in, the change of the
-password, the connection of an authenticator app, the password generator and the live check of
-the rules. An account with a connected authenticator app cannot sign in on the user page yet.
+password and the connection of an authenticator app. An account with a connected authenticator
+app cannot sign in on the user page yet.
+
+### What the script adds
+
+Each of these is in the page hidden and appears only when the script runs, so a page without the
+script offers nothing that cannot work.
+
+- **Code of a password link.** The code after `#` in the address is put into its field, unless
+  the person has typed one, and removed from the address and from the history of the browser. The
+  page says «Code received from the link» until the field is changed. The part after `#` is never
+  sent to the server with the address.
+- **Showing a password.** A button in a password field shows what is typed and hides it again.
+  Every shown password is hidden before its form is sent.
+- **A form is sent once.** A second press while the answer is on its way does nothing.
+- **Live check of the rules.** While the person types, the rules about the length, an uppercase
+  and a lowercase letter, a digit, a symbol and the allowed characters are marked as met, and the
+  current length is shown. The check uses the same classes of characters as the core. It is a
+  hint: the core decides when the form is sent, and the rules a browser cannot check (known leaks,
+  earlier passwords, the user name) are checked by the core only.
+- **Password generator** (SPEC §18.6). It needs the random number source of the browser
+  (`crypto.getRandomValues`, without modulo bias) and is not offered without it. A generated
+  password is entered in both fields, shown, and can be copied; it reaches the server only with
+  the form. Two kinds, the one from the settings first:
+  - words: the number of words from the settings, each with a capital first letter, one separator
+    out of `- . _ + =` for the whole password, two digits at the end. Words are added while the
+    password is shorter than the minimum length. The kind is not offered when such a password
+    cannot fit the maximum length;
+  - random characters: the length from the settings, within the bounds of the policy, without
+    `l I O 0 1`, always with an uppercase and a lowercase letter, a digit and a symbol out of
+    `!#$%&*+-.=?@_`.
+
+  A generated password meets the policy in force and does not contain the user name the page
+  knows.
+
+The words come from `internal/web/portal/words.txt`: 7 776 English words of three to nine
+letters, written for the project and covered by its licence. `TestWordList_Properties` checks the
+number, the alphabet, the length and that no word repeats. The list is part of the «New
+password» page; the browser makes no extra request for it.
+
+The script is tested as the pages use it: the tests load the HTML the server wrote into a
+stand-in for a browser (`internal/web/webtest/dom.js`) and run the script in `node`, which
+`make test` therefore needs. `TestStage25b_GeneratorMeetsPolicy` generates passwords of both
+kinds for every combination of the rules and checks each with the policy code of the core.
 
 ## Running in containers
 
@@ -431,6 +475,7 @@ State of the checks:
 |---|---|---|
 | current Chromium | every step by a script, both languages, widths 1280, 360 and 320 | passed |
 | current Chromium, user page | sign-in, a refused sign-in, a password link, a refused and an accepted password, the account page, the menu, sign-out; both languages, both themes, widths 1280, 360 and 320 | passed |
+| current Chromium, script of the user page | showing a password, the code of a link taken from the address, the live check of the rules, both kinds of generated password and the copy button, a double click on «Save the password», the page of the licences with its texts open; both languages, both themes, widths 1280, 360 and 320 | passed |
 | Chrome 109 | by hand | not checked: this version is not available where the project is built |
 | Firefox 115 | by hand | not checked: this version is not available where the project is built |
 | Safari 16 | by hand | not checked |

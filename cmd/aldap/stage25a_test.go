@@ -47,6 +47,12 @@ func openUserPage(t *testing.T, r *running, coreURL, token string) *userPage {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return userPageOf(t, client, coreURL)
+}
+
+// userPageOf builds the user page over a core.
+func userPageOf(t *testing.T, client portal.Core, coreURL string) *userPage {
+	t.Helper()
 	u := &userPage{t: t, logs: &strings.Builder{}, cookies: map[string]string{}}
 	log := slog.New(slog.NewTextHandler(u.logs, nil))
 	h, err := portal.New(portal.Options{Core: client, Logger: log})

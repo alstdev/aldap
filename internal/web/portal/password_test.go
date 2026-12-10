@@ -270,7 +270,7 @@ func TestNewPage_Rules(t *testing.T) {
 		t.Errorf("%d rules are listed", n)
 	}
 	for _, want := range []string{"At least 1 character<", `data-rule="min_length" data-limit="1"`, "The new password must differ from your 5 previous passwords.",
-		`data-generator="chars" data-words="5" data-length="24"`, `data-kind="chars" aria-pressed="true"`, `data-kind="words" aria-pressed="false"`} {
+		`data-generator="chars" data-count="5" data-length="24" data-min="1" data-max="`, `data-kind="chars" aria-pressed="true"`, `data-kind="words" aria-pressed="false"`} {
 		if !strings.Contains(r.body, want) {
 			t.Errorf("the page lacks %q", want)
 		}
