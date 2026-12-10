@@ -449,14 +449,31 @@ func TestStore_LockedAndMissing(t *testing.T) {
 	if err := s.Delete("newbucket", "k"); err != nil {
 		t.Fatal(err)
 	}
+	// DeleteMany removes the listed keys in one write and skips the
+	// missing ones and a missing bucket.
+	for _, k := range []string{"a", "b", "c"} {
+		if err := s.Put("many", k, []byte("v")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.DeleteMany("many", []string{"a", "c", "none"}); err != nil {
+		t.Fatal(err)
+	}
+	if keys, err := s.Keys("many"); err != nil || len(keys) != 1 || keys[0] != "b" {
+		t.Fatalf("Keys after DeleteMany = %v, %v", keys, err)
+	}
+	if err := s.DeleteMany("nobucket", []string{"a"}); err != nil {
+		t.Fatalf("DeleteMany of a missing bucket = %v", err)
+	}
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
 	locked := mustOpen(t, dir)
 	for name, err := range map[string]error{
-		"put":     locked.Put(BucketBlocks, "k", nil),
-		"delete":  locked.Delete(BucketBlocks, "k"),
-		"foreach": locked.ForEach(BucketBlocks, func(string, []byte) error { return nil }),
+		"put":        locked.Put(BucketBlocks, "k", nil),
+		"delete":     locked.Delete(BucketBlocks, "k"),
+		"deletemany": locked.DeleteMany(BucketBlocks, []string{"k"}),
+		"foreach":    locked.ForEach(BucketBlocks, func(string, []byte) error { return nil }),
 	} {
 		if !errors.Is(err, ErrLocked) {
 			t.Errorf("%s while locked = %v", name, err)

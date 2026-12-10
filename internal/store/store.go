@@ -497,6 +497,29 @@ func (s *Store) Delete(bucket, key string) error {
 	})
 }
 
+// DeleteMany removes keys from bucket in one transaction; keys that are
+// not there are skipped.
+func (s *Store) DeleteMany(bucket string, keys []string) error {
+	if _, err := s.key(); err != nil {
+		return err
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	return s.updateIn(bucket, func(tx *bolt.Tx) error {
+		b := tx.Bucket([]byte(bucket))
+		if b == nil {
+			return nil
+		}
+		for _, k := range keys {
+			if err := b.Delete([]byte(k)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // ForEach calls fn with every record of bucket in key order. A record that
 // does not open stops the walk with ErrCorrupted.
 func (s *Store) ForEach(bucket string, fn func(key string, value []byte) error) error {

@@ -216,6 +216,8 @@ type memStore struct {
 	m      map[string][]byte
 	locked bool
 	puts   int
+	// writes counts every write call: Put, Delete and DeleteMany.
+	writes int
 }
 
 var errLocked = errors.New("locked")
@@ -225,6 +227,7 @@ func (m *memStore) Put(_, key string, value []byte) error {
 		return errLocked
 	}
 	m.puts++
+	m.writes++
 	m.m[key] = append([]byte(nil), value...)
 	return nil
 }
@@ -233,7 +236,19 @@ func (m *memStore) Delete(_, key string) error {
 	if m.locked {
 		return errLocked
 	}
+	m.writes++
 	delete(m.m, key)
+	return nil
+}
+
+func (m *memStore) DeleteMany(_ string, keys []string) error {
+	if m.locked {
+		return errLocked
+	}
+	m.writes++
+	for _, k := range keys {
+		delete(m.m, k)
+	}
 	return nil
 }
 
@@ -319,19 +334,51 @@ func TestCounters_Full(t *testing.T) {
 	for i := 0; i < maxCounters; i++ {
 		c.m[counterID(AppAdmin, TargetAccount, "n"+string(rune('a'+i%26))+strings.Repeat("x", i%7)+time.Duration(i).String())] = &counter{First: now}
 	}
-	if b := c.fail(AppAdmin, "192.0.2.1", "new", lim, now); len(b) != 0 || len(c.m) != maxCounters {
+	// A full table neither grows nor stops counting: room is made and the
+	// new targets are counted (Stage 25e E-1).
+	if b := c.fail(AppAdmin, "192.0.2.1", "new", lim, now); len(b) != 0 || len(c.m) > maxCounters {
 		t.Fatalf("a full table grew: %d", len(c.m))
 	}
-	if !c.full {
+	if c.m[counterID(AppAdmin, TargetAccount, "new")] == nil || c.m[counterID(AppAdmin, TargetIP, "192.0.2.1")] == nil {
+		t.Fatal("a full table did not count the new targets")
+	}
+	if c.fullLogged.IsZero() {
 		t.Error("the full table is not reported")
 	}
-	// Expired locks make room again.
+	// Expired locks make room first.
 	for _, r := range c.m {
 		r.Until = now.Add(-time.Second)
 	}
-	c.fail(AppAdmin, "192.0.2.1", "new", lim, now)
-	if len(c.m) != 2 || c.full {
-		t.Errorf("after the prune: %d records, full %v", len(c.m), c.full)
+	for i := len(c.m); i < maxCounters; i++ {
+		c.m[counterID(AppAdmin, TargetAccount, "old"+time.Duration(i).String())] = &counter{First: now, Until: now.Add(-time.Second)}
+	}
+	c.fail(AppAdmin, "192.0.2.2", "other", lim, now)
+	if len(c.m) != 2 {
+		t.Errorf("after the prune: %d records", len(c.m))
+	}
+}
+
+// TestCounters_SweepIsOneWrite: the counters a flood left behind leave the
+// store in one write; one write per counter held the table for minutes
+// while every web sign-in waited (Stage 25e E-1).
+func TestCounters_SweepIsOneWrite(t *testing.T) {
+	st := &memStore{m: map[string][]byte{}}
+	c := newCounters("b", st, New(Options{}).log)
+	lim := limits{ip: limit{max: 20, window: time.Minute, lock: time.Minute}, account: limit{max: 3, window: time.Minute, lock: time.Minute}}
+	now := time.Unix(1_800_000_000, 0)
+	for i := 0; i < 1000; i++ {
+		c.fail(AppPortal, "192.0.2.1", "n"+time.Duration(i).String(), lim, now)
+	}
+	if len(st.m) != 1001 {
+		t.Fatalf("stored counters: %d", len(st.m))
+	}
+	writes := st.writes
+	c.sweep(lim, now.Add(time.Hour))
+	if len(c.m) != 0 || len(st.m) != 0 {
+		t.Fatalf("after the sweep: %d in memory, %d stored", len(c.m), len(st.m))
+	}
+	if n := st.writes - writes; n != 1 {
+		t.Errorf("the sweep wrote the store %d times, want 1", n)
 	}
 }
 

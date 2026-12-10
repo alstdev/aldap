@@ -3,6 +3,7 @@ package webapi
 import (
 	"encoding/json"
 	"log/slog"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +15,9 @@ import (
 type CounterStore interface {
 	Put(bucket, key string, value []byte) error
 	Delete(bucket, key string) error
+	// DeleteMany removes keys in one write; missing keys are skipped. The
+	// sweep after a flood of names is one write, not one per counter.
+	DeleteMany(bucket string, keys []string) error
 	ForEach(bucket string, fn func(key string, value []byte) error) error
 }
 
@@ -67,7 +71,8 @@ type counters struct {
 	m      map[string]*counter
 	store  CounterStore
 	loaded bool
-	full   bool
+	// fullLogged is when the full table was last reported.
+	fullLogged time.Time
 }
 
 func newCounters(bucket string, st CounterStore, log *slog.Logger) *counters {
@@ -148,14 +153,20 @@ func (c *counters) liveLocked(id string, l limit, now time.Time) *counter {
 	if !ok {
 		return nil
 	}
-	if now.Before(r.Until) {
-		return r
-	}
-	if !r.Until.IsZero() || now.Sub(r.First) >= l.window {
+	if expired(r, l, now) {
 		c.deleteLocked(id)
 		return nil
 	}
 	return r
+}
+
+// expired reports whether a counter can no longer lock: its lock ended, or
+// its window passed without a lock.
+func expired(r *counter, l limit, now time.Time) bool {
+	if now.Before(r.Until) {
+		return false
+	}
+	return !r.Until.IsZero() || now.Sub(r.First) >= l.window
 }
 
 // blocked reports whether the address or the account is locked now.
@@ -180,32 +191,25 @@ func (c *counters) fail(app, ip, account string, lim limits, now time.Time) []Bl
 	defer c.mu.Unlock()
 	c.loadLocked()
 	var out []Block
-	if b, ok := c.failLocked(app, TargetIP, ip, lim.ip, now); ok {
+	if b, ok := c.failLocked(app, TargetIP, ip, lim, now); ok {
 		out = append(out, b)
 	}
 	if account != "" {
-		if b, ok := c.failLocked(app, TargetAccount, account, lim.account, now); ok {
+		if b, ok := c.failLocked(app, TargetAccount, account, lim, now); ok {
 			out = append(out, b)
 		}
 	}
 	return out
 }
 
-func (c *counters) failLocked(app, target, key string, l limit, now time.Time) (Block, bool) {
+func (c *counters) failLocked(app, target, key string, lim limits, now time.Time) (Block, bool) {
+	l := lim.of(target)
 	id := counterID(app, target, key)
 	r := c.liveLocked(id, l, now)
 	if r == nil {
 		if len(c.m) >= maxCounters {
-			c.pruneLocked(now)
+			c.makeRoomLocked(lim, now)
 		}
-		if len(c.m) >= maxCounters {
-			if !c.full {
-				c.full = true
-				c.log.Warn("web sign-in counters are full, new targets are not counted until old ones expire", "max", maxCounters)
-			}
-			return Block{}, false
-		}
-		c.full = false
 		r = &counter{Key: key, Target: target, App: app, First: now}
 		c.m[id] = r
 	}
@@ -234,14 +238,89 @@ func (c *counters) succeed(app, account string) {
 	}
 }
 
-// pruneLocked drops the counters that can no longer lock: an expired lock
-// or a window that passed. The windows of both targets are bounded by the
-// longest one known to the record itself, so the check uses its own lock.
-func (c *counters) pruneLocked(now time.Time) {
-	for id, r := range c.m {
-		if !r.Until.IsZero() && !now.Before(r.Until) {
-			c.deleteLocked(id)
+// makeRoomLocked frees room in a full table: first the counters that can
+// no longer lock, then about one percent of the rest, those least worth
+// keeping first. A full table never stops counting: that would switch the
+// limits off for every new address and account, and a flood of invented
+// names from the internet would fill it (Stage 14 A5-4, Stage 25e E-1).
+func (c *counters) makeRoomLocked(lim limits, now time.Time) {
+	gone := c.dropExpiredLocked(lim, now)
+	if len(c.m) >= maxCounters {
+		if now.Sub(c.fullLogged) >= time.Minute {
+			c.fullLogged = now
+			c.log.Warn("web sign-in counters are full, the ones least worth keeping are dropped", "max", maxCounters)
 		}
+		gone = append(gone, c.evictLocked()...)
+	}
+	c.forgetLocked(gone)
+}
+
+// dropExpiredLocked removes the counters that can no longer lock from
+// memory and returns their ids.
+func (c *counters) dropExpiredLocked(lim limits, now time.Time) []string {
+	var gone []string
+	for id, r := range c.m {
+		if expired(r, lim.of(r.Target), now) {
+			delete(c.m, id)
+			gone = append(gone, id)
+		}
+	}
+	return gone
+}
+
+// evictLocked removes the counters least worth keeping until the table is
+// one percent below its bound and returns their ids. A count goes before a
+// lock; among counts, fewer failures first and then the oldest, so that a
+// flood of new names, one failure each, cannot push out the failures
+// already counted for an account; among locks, the one that ends first.
+func (c *counters) evictLocked() []string {
+	n := len(c.m) - maxCounters + maxCounters/100
+	if n < 1 {
+		n = 1
+	}
+	type entry struct {
+		id string
+		r  *counter
+	}
+	all := make([]entry, 0, len(c.m))
+	for id, r := range c.m {
+		all = append(all, entry{id, r})
+	}
+	sort.Slice(all, func(i, j int) bool { return lessWorth(all[i].r, all[j].r) })
+	if n > len(all) {
+		n = len(all)
+	}
+	gone := make([]string, 0, n)
+	for _, e := range all[:n] {
+		delete(c.m, e.id)
+		gone = append(gone, e.id)
+	}
+	return gone
+}
+
+// lessWorth reports whether a is less worth keeping than b. Expired
+// counters are gone before this is asked, so a set Until is a lock.
+func lessWorth(a, b *counter) bool {
+	al, bl := !a.Until.IsZero(), !b.Until.IsZero()
+	switch {
+	case al != bl:
+		return !al
+	case al:
+		return a.Until.Before(b.Until)
+	case a.Failures != b.Failures:
+		return a.Failures < b.Failures
+	default:
+		return a.First.Before(b.First)
+	}
+}
+
+// forgetLocked removes the stored records of ids in one write.
+func (c *counters) forgetLocked(ids []string) {
+	if len(ids) == 0 || c.store == nil || !c.loaded {
+		return
+	}
+	if err := c.store.DeleteMany(c.bucket, ids); err != nil {
+		c.loaded = false // the store went away: memory goes on, the load repeats
 	}
 }
 
@@ -250,17 +329,19 @@ func (c *counters) sweep(lim limits, now time.Time) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.loadLocked()
-	for id, r := range c.m {
-		l := lim.account
-		if r.Target == TargetIP {
-			l = lim.ip
-		}
-		c.liveLocked(id, l, now)
-	}
+	c.forgetLocked(c.dropExpiredLocked(lim, now))
 }
 
 // limits are the sign-in limits of the web applications.
 type limits struct {
 	ip      limit
 	account limit
+}
+
+// of returns the limit of a target.
+func (lim limits) of(target string) limit {
+	if target == TargetIP {
+		return lim.ip
+	}
+	return lim.account
 }
