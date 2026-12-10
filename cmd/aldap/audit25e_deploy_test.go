@@ -280,3 +280,31 @@ func TestAudit25e_SecretFiles_CreatedPrivate(t *testing.T) {
 		t.Fatal("docs/web.md: no command writes a secret file")
 	}
 }
+
+// TestAudit25e_ContainerLogs_Bounded: every service of the examples keeps
+// its log within the size limit of docker-compose.yml (finding E-38):
+// without it the requests to the published ports fill the disk that also
+// holds the store volume.
+func TestAudit25e_ContainerLogs_Bounded(t *testing.T) {
+	keyLines := func(s string) string {
+		var b strings.Builder
+		for line := range strings.Lines(s) {
+			if l := strings.TrimSpace(line); l != "" && !strings.HasPrefix(l, "#") {
+				b.WriteString(line)
+			}
+		}
+		return strings.TrimSpace(b.String())
+	}
+	root := composeServices(t, repoPath(t, "docker-compose.yml"))
+	if len(root) != 1 || !strings.Contains(root[0].key("logging"), "max-size") {
+		t.Fatalf("docker-compose.yml: no service with a log size limit")
+	}
+	want := keyLines(root[0].key("logging"))
+	for _, f := range composeExamples(t) {
+		for _, svc := range composeServices(t, f) {
+			if got := keyLines(svc.key("logging")); got != want {
+				t.Errorf("%s: %s: logging %q, want the limits of docker-compose.yml %q", svc.file, svc.name, got, want)
+			}
+		}
+	}
+}

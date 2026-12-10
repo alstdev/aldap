@@ -62,6 +62,9 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
+    logging:
+      driver: json-file
+      options: { max-size: "50m", max-file: "5" }
 
   admin:
     # Built locally by build.sh together with the core image; never pulled.
@@ -106,6 +109,9 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
+    logging:
+      driver: json-file
+      options: { max-size: "50m", max-file: "5" }
 
   # One-time offline tools of the core: creating the store and the files of
   # the emergency administrator (docs/web.md). Started by "compose run" only,
@@ -135,6 +141,9 @@ services:
       ALDAP_CONFIG: /etc/aldap/aldap.toml
     healthcheck:
       disable: true                         # a command that ends, not a server
+    logging:
+      driver: json-file
+      options: { max-size: "50m", max-file: "5" }
 
 networks:
   # Applications and the directory.

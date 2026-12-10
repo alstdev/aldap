@@ -427,8 +427,8 @@ panel.
   address people type in the browser: a request with another host is answered 400.
 - LDAPS for the applications is published on port 1636 (`ALDAP_LDAPS_PORT`).
 - Every service has a read-only root file system, no capabilities, no new privileges, limits of
-  memory, processors and processes, and no core dumps. Secrets are files given by `secrets:`, each
-  only to the service that needs it; none is passed in a variable.
+  memory, processors, processes and the size of its log, and no core dumps. Secrets are files
+  given by `secrets:`, each only to the service that needs it; none is passed in a variable.
 - `TZ` sets the time zone of the times on the pages (UTC without it).
 
 #### First start
