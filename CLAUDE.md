@@ -15,9 +15,9 @@
 ```
 cmd/aldap, cmd/aldapctl, cmd/aldap-web
 internal/{config,secret,listener,profile,vdir,ldapfilter,upstream,cache,ratelimit,ids,events,notify,api,tlsutil,record,metrics,testdir,
-          store,keyholder,dirstate,vault,totp,webapi,web}
+          store,keyholder,dirstate,vault,totp,webapi,web,directory,migrate,privacy}
 docs/            SPEC-похідна документація, openapi.yaml, events.schema.json, ui/ (макети вебу)
-deploy/          aldap.service, seccomp.json, docker-compose.yml, samba-dc/ (тестовий DC), compose/ (три приклади)
+deploy/          aldap.service, seccomp.json, docker-compose.yml, samba-dc/ (тестовий DC), compose/ (приклади за режимами)
 testdata/        LDIF, конфіги, записи replay
 scripts/         допоміжні bash (shellcheck-чисті)
 ```
@@ -29,13 +29,17 @@ scripts/         допоміжні bash (shellcheck-чисті)
 3. **Немає `*` в allowlist атрибутів.** Валідатор відхиляє.
 4. **`tls_insecure_skip_verify` за замовчуванням `false`** і ніколи не вмикається «для тестів» у продакшн-коді; тести використовують тестовий CA.
 5. **Не «спрощувати» rate limit/IDS** заради проходження тестів — замість цього виправляти тест або логіку.
-6. **Не додавати SCIM, Kerberos, зовнішню БД, зміну паролів каталогу, вебінтерфейс поза панеллю адміністратора і сторінкою користувача** (`SPEC.md` §20–§22) — поза scope.
+6. **Не додавати Kerberos, зовнішню БД, зміну паролів каталогу, вебінтерфейс поза панеллю адміністратора і сторінкою користувача** (`SPEC.md` §20–§22, §25, §27) — поза scope. **Модулі з `SPEC.md` §28** (RADIUS, постачальник входу, SCIM та інші) не починати без окремого рішення власника.
 7. **Невідомі ключі конфігу — помилка**, не попередження.
-8. **Режим `proxy` не змінюється.** `TestUpstreamRequestsGolden` і `TestProxyModeNoStore` обов'язкові; без `[store]` сховище не відкривається.
-9. **Пароль каталогу не зберігається** — ні відкрито, ні хешем, ні в перехідний період.
+8. **Режим `proxy` не змінюється.** `TestUpstreamRequestsGolden` і `TestProxyModeNoStore` обов'язкові; без `[store]` сховище не відкривається. `standalone` не змінює `proxy` і `vault`: `directory.db` поза ним не відкривається (`TestNoDirectoryOutsideStandalone`).
+9. **Пароль каталогу не зберігається** — ні відкрито, ні хешем, ні в перехідний період. Єдиний виняток — збереження пароля під час перенесення в `standalone` (`SPEC.md` §26.3); у `vault` винятків немає.
 10. **2FA панелі адміністратора не вимикається** жодним налаштуванням.
 11. **Вебконтейнер не має доступу до сховища і ключів**: усе через API ядра; сесії й перевірки — в ядрі.
 12. **У вебі жодного видимого рядка поза каталогами перекладів** і жодних вбудованих (inline) скриптів чи стилів.
+13. **Запис через LDAP відхиляється.** Єдиний виняток — зміна власного пароля в `standalone` за налаштуванням (`SPEC.md` §26.4).
+14. **Дані людей не видаляються мовчки й одразу.** Кожне видалення чи знеособлення має подію, строк на помилку і підтвердження масових дій (`SPEC.md` §25.9, §27.5).
+15. **Хеші паролів, секрети 2FA і NT-хеші не виходять із ядра**: їх немає в API, подіях, копії даних людини й журналах.
+16. **Нову сторінку вебу не кодувати без макета**, показаного власникові (`TASKS.md`, етапи 27, 28, 30).
 
 ## Стиль
 - `gofmt`, `goimports`, `golangci-lint` за `.golangci.yml` — нуль попереджень.
