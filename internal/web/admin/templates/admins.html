@@ -6,14 +6,16 @@
 <h1>{{.T "admins.title"}}</h1>
 <span class="muted">{{.T "admins.lead"}}</span>
 </div>
+{{if .Created}}{{template "created" .Created}}{{end}}
 <div class="table-box">
 {{if .Admins}}<table>
-<thead><tr><th scope="col">{{.T "admins.col.user"}}</th><th scope="col">{{.T "admins.col.role"}}</th><th scope="col">{{.T "users.col.access"}}</th><th scope="col">{{.T "admins.col.app"}}</th></tr></thead>
+<thead><tr><th scope="col">{{.T "admins.col.user"}}</th><th scope="col">{{.T "admins.col.role"}}</th><th scope="col">{{.T "users.col.access"}}</th><th scope="col">{{.T "admins.col.app"}}</th>{{if .Admin}}<th scope="col">{{.T "users.col.actions"}}</th>{{end}}</tr></thead>
 <tbody>
-{{range .Admins}}<tr><td class="strong">{{.Name}}</td><td>{{.Role}}</td><td>{{template "chip" .Access}}</td><td>{{.App}}</td></tr>
+{{range .Admins}}<tr><td class="strong">{{.Name}}</td><td>{{.Role}}</td><td>{{template "chip" .Access}}</td><td>{{.App}}</td>{{if $.Admin}}<td><form method="post" action="/admins/link">{{template "csrf" $}}<input type="hidden" name="account" value="{{.Name}}"><button class="btn-plain btn-small" type="submit" aria-label="{{.Label}}">{{$.T "admins.link.create"}}</button></form></td>{{end}}</tr>
 {{end}}</tbody>
 </table>{{else}}<div class="empty">{{.T "admins.none"}}</div>{{end}}
 </div>
 <span class="small muted">{{.T "admins.note"}}</span>
+{{if .Admin}}<span class="small muted">{{.T "admins.link.note"}}</span>{{end}}
 </main>
 </div>{{end}}

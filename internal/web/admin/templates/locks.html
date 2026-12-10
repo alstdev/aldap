@@ -6,13 +6,14 @@
 <h1>{{.T "locks.title"}}</h1>
 <span class="muted">{{.T "locks.lead"}}</span>
 </div>
+{{if .Notice}}{{template "notice" .Notice}}{{end}}
 <section class="section" aria-labelledby="tl-h">
 <h2 id="tl-h">{{.T "locks.temp.title"}}</h2>
 <div class="table-box">
 {{if .Locks}}<table class="table-wide">
-<thead><tr><th scope="col">{{.T "locks.col.kind"}}</th><th scope="col">{{.T "locks.col.key"}}</th><th scope="col">{{.T "locks.col.until"}}</th><th scope="col">{{.T "locks.col.failures"}}</th><th scope="col">{{.T "events.col.app"}}</th></tr></thead>
+<thead><tr><th scope="col">{{.T "locks.col.kind"}}</th><th scope="col">{{.T "locks.col.key"}}</th><th scope="col">{{.T "locks.col.until"}}</th><th scope="col">{{.T "locks.col.failures"}}</th><th scope="col">{{.T "events.col.app"}}</th>{{if .Operator}}<th scope="col">{{.T "users.col.actions"}}</th>{{end}}</tr></thead>
 <tbody>
-{{range .Locks}}<tr><td>{{.Kind}}</td><td class="mono">{{.Key}}</td><td><time datetime="{{.ISO}}">{{.Until}}</time></td><td>{{.Summary}}</td><td{{if .App}} class="mono"{{end}}>{{or .App "—"}}</td></tr>
+{{range .Locks}}<tr><td>{{.Kind}}</td><td class="mono">{{.Key}}</td><td><time datetime="{{.ISO}}">{{.Until}}</time></td><td>{{.Summary}}</td><td{{if .App}} class="mono"{{end}}>{{or .App "—"}}</td>{{if $.Operator}}<td><form method="post" action="/locks/remove">{{template "csrf" $}}<input type="hidden" name="target" value="{{.Target}}"><input type="hidden" name="key" value="{{.Key}}"><button class="btn-plain btn-small" type="submit" aria-label="{{.Label}}">{{$.T "locks.remove"}}</button></form></td>{{end}}</tr>
 {{end}}</tbody>
 </table>{{else}}<div class="empty">{{.T "locks.temp.none"}}</div>{{end}}
 </div>

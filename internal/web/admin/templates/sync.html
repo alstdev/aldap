@@ -1,0 +1,43 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+<div class="head head-start">
+<nav class="crumbs" aria-label="{{.T "user.path"}}"><a href="/">{{.T "nav.overview"}}</a> <span class="muted" aria-hidden="true">/</span> {{.T "sync.title"}}</nav>
+<h1>{{.T "sync.title"}}</h1>
+<span class="muted">{{.Text}}</span>
+</div>
+{{if .Notice}}{{template "notice" .Notice}}{{end}}
+<div class="cards cards-wide">
+<section class="card" aria-labelledby="sn-h">
+<h2 id="sn-h">{{.T "sync.numbers.title"}}</h2>
+<span><span class="muted">{{.T "sync.numbers.before"}}</span> <span class="strong">{{.Before}}</span></span>
+<span><span class="muted">{{.T "sync.numbers.after"}}</span> <span class="strong">{{.After}}</span></span>
+<span class="small muted">{{.T "sync.numbers.note"}}</span>
+</section>
+{{if .Admin}}<section class="card" aria-labelledby="sd-h">
+<h2 id="sd-h">{{.T "sync.decide.title"}}</h2>
+<span class="small muted">{{.T "sync.decide.text"}}</span>
+<form class="actions" method="post" action="/sync">
+{{template "csrf" .}}
+<input type="hidden" name="app" value="{{.App}}">
+<input type="hidden" name="id" value="{{.ID}}">
+<button class="btn-plain btn-danger" type="submit" name="decision" value="approve">{{.T "sync.approve"}}</button>
+<button class="btn-plain" type="submit" name="decision" value="reject">{{.T "sync.reject"}}</button>
+</form>
+</section>{{end}}
+</div>
+<section class="section" aria-labelledby="sc-h">
+<h2 id="sc-h">{{.T "sync.changes.title"}}</h2>
+<div class="table-box">
+{{if .Changes}}<table>
+<thead><tr><th scope="col">{{.T "users.col.user"}}</th><th scope="col">{{.T "sync.changes.what"}}</th></tr></thead>
+<tbody>
+{{range .Changes}}<tr><td><span class="cell-name">{{.Name}}</span>{{if .Sub}}<span class="cell-sub mono">{{.Sub}}</span>{{end}}</td><td>{{.What}}</td></tr>
+{{end}}</tbody>
+</table>{{else}}<div class="empty">{{.T "sync.changes.none"}}</div>{{end}}
+</div>
+{{if .More}}<span class="small muted">{{.More}}</span>{{end}}
+</section>
+</main>
+</div>{{end}}

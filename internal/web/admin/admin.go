@@ -42,6 +42,17 @@ type Core interface {
 	AdminApps(ctx context.Context, who core.Caller) ([]core.App, error)
 	AdminAdmins(ctx context.Context, who core.Caller) ([]core.Admin, error)
 	AdminSettings(ctx context.Context, who core.Caller) (core.Settings, error)
+	AdminStepUp(ctx context.Context, who core.Caller, code string) error
+	AdminBlock(ctx context.Context, who core.Caller, account, reason string, until *time.Time) error
+	AdminUnblock(ctx context.Context, who core.Caller, account string) error
+	AdminUserLink(ctx context.Context, who core.Caller, account string) (core.Link, error)
+	AdminUserLinkRevoke(ctx context.Context, who core.Caller, account string) error
+	AdminTOTPReset(ctx context.Context, who core.Caller, account string) error
+	AdminUnlock(ctx context.Context, who core.Caller, target, key string) error
+	AdminTransition(ctx context.Context, who core.Caller, profile string, until *time.Time) error
+	AdminAdminLink(ctx context.Context, who core.Caller, account string) (core.Link, error)
+	AdminSettingsPut(ctx context.Context, who core.Caller, in core.SettingsUpdate) (core.Settings, error)
+	AdminHeldDecide(ctx context.Context, who core.Caller, profile, decision, id string) error
 }
 
 // Paths of the panel.
@@ -127,6 +138,23 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("GET "+pathApps, h.apps)
 	h.mux.HandleFunc("GET "+pathAdmins, h.admins)
 	h.mux.HandleFunc("GET "+pathSettings, h.settings)
+	h.mux.HandleFunc("POST "+pathSettings, h.settingsSave)
+	h.mux.HandleFunc("POST "+pathBlock, h.block)
+	h.mux.HandleFunc("POST "+pathUnblock, h.simple("unblocked", false, func(r *http.Request, who core.Caller, account string) error {
+		return h.core.AdminUnblock(r.Context(), who, account)
+	}))
+	h.mux.HandleFunc("POST "+pathUserLink, h.userLink)
+	h.mux.HandleFunc("POST "+pathLinkRevoke, h.simple("link-canceled", true, func(r *http.Request, who core.Caller, account string) error {
+		return h.core.AdminUserLinkRevoke(r.Context(), who, account)
+	}))
+	h.mux.HandleFunc("POST "+pathTOTPReset, h.simple("app-disconnected", true, func(r *http.Request, who core.Caller, account string) error {
+		return h.core.AdminTOTPReset(r.Context(), who, account)
+	}))
+	h.mux.HandleFunc("POST "+pathUnlock, h.unlock)
+	h.mux.HandleFunc("GET "+pathSync, h.syncReview)
+	h.mux.HandleFunc("POST "+pathSync, h.syncDecide)
+	h.mux.HandleFunc("POST "+pathTransition, h.transition)
+	h.mux.HandleFunc("POST "+pathAdminLink, h.adminLink)
 	return h, nil
 }
 
@@ -212,6 +240,8 @@ type panelPage struct {
 	Nav  []navItem
 	// Error is a message above the content.
 	Error string
+	// Notice says what the action that led to the page did.
+	Notice string
 
 	who  core.Caller
 	sess core.SessionInfo
@@ -260,6 +290,9 @@ func (h *Handler) panel(w http.ResponseWriter, r *http.Request, titleKey string)
 	}
 	if info, err := h.coreInfo(r); err == nil {
 		p.Mode = info.Mode
+	}
+	if key, ok := doneKeys[r.URL.Query().Get("notice")]; ok && r.Method == http.MethodGet {
+		p.Notice = p.T(key)
 	}
 	for _, n := range navKeys {
 		current := r.URL.Path == n.href || (n.href != pathHome && strings.HasPrefix(r.URL.Path, n.href+"/"))

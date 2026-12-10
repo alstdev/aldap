@@ -163,6 +163,7 @@ lead = "The state of the service, the directory and the password storage."
 title = "A directory update is on hold"
 text = "{lost} of {before} users would lose access ({percent}%); the limit is {limit}%. Nothing has changed: access stays as it was until an administrator decides."
 app = "Application: {app}"
+review = "Review the changes"
 [overview.servers]
 title = "Directory servers"
 up = "Available"
@@ -341,6 +342,8 @@ failed = "{when}, failed"
 [user]
 path = "Path"
 checked = "· checked {ago}"
+unblock = "Remove the block"
+unlock = "Unlock now"
 [user.access]
 title = "Access"
 [user.directory]
@@ -355,6 +358,14 @@ text = "A block here is stronger than the directory. The user cannot sign in to 
 note = "Blocked by {by}, {date}. Reason: {reason}. {until}"
 forever = "Stays until an administrator removes it."
 until = "Ends {date}."
+open = "Block here"
+reason = "Reason"
+reason_hint = "Recorded in the history and sent with the event"
+until_label = "Until (optional)"
+until_hint = "Empty: until an administrator removes the block"
+submit = "Block"
+reason_error = "Enter the reason, up to 512 characters."
+until_error = "Choose a day that has not passed, or leave the field empty."
 [user.locks]
 title = "Temporary locks"
 none = "No temporary lock."
@@ -370,6 +381,10 @@ title = "Password"
 title = "Authenticator app"
 none = "Not connected"
 note = "The user connects the app on the password page after signing in."
+confirm = "Disconnect the authenticator app?"
+warning = "The 2FA codes of the connected app stop working. The user connects the app again on the password page after signing in."
+disconnect = "Disconnect the app"
+submit = "Disconnect"
 [user.history]
 title = "History"
 when = "When"
@@ -377,10 +392,18 @@ who = "Who"
 action = "Action"
 system = "System"
 none = "The service keeps no events of this user right now."
+[user.link]
+text = "With a password link the user sets a new password on the password page. The current password works until then."
+create = "Create a password link"
+cancel = "Cancel the current link"
+title = "Password link for {name}"
+hint = "Send the code to the user or dictate it. The user enters their user name and this code on the password page."
 
 [locks]
 title = "Locks"
 lead = "Temporary locks end by themselves. A block set here stays until an administrator removes it."
+remove = "Unlock"
+remove_label = "Unlock: {name}"
 [locks.temp]
 title = "Temporary locks"
 none = "Nothing is locked right now."
@@ -431,6 +454,15 @@ copy = "Directory copy"
 replica = "Kept and updated"
 ttl = "Answers kept for a while"
 none = "Not kept"
+[apps.date]
+title = "End of the transition period"
+lead = "The day the transition period of an application ends. A date set here is kept by the service and takes precedence over the configuration file."
+label = "{app}: last day"
+stored = "Set here."
+configured = "From the configuration file."
+save = "Save the date"
+reset = "Return to the configuration file"
+error = "Choose a day."
 
 [admins]
 title = "Administrators"
@@ -444,12 +476,23 @@ app = "Authenticator app for the panel"
 [admins.app]
 none = "Not connected"
 link = "Link created, valid until {time}"
+[admins.link]
+create = "Create a link"
+label = "Create a link: {name}"
+title = "Link for the authenticator app: {name}"
+hint = "Give the code to the administrator. On the sign-in page the administrator chooses «Connect the authenticator app with a link from an administrator» and enters the user name and this code."
+note = "With a link an administrator connects the authenticator app for the panel. A new link replaces the previous one."
 
 [settings]
 title = "Settings"
 lead = "These values are kept by the service and take precedence over the configuration file."
 yes = "Yes"
 no = "No"
+bounds = "{hint} From {min} to {max}."
+number_error = "Enter a whole number from {min} to {max}."
+save = "Save"
+discard = "Discard the changes"
+error = "The settings are not saved: a value was not accepted. Check the values and save again."
 [settings.characters]
 one = "{n} character"
 other = "{n} characters"
@@ -468,6 +511,7 @@ warning = "Shorter than the recommended 15 characters."
 [settings.max_length]
 label = "Longest password"
 hint = "A longer password is refused."
+error = "The longest password cannot be shorter than the shortest one."
 [settings.require_upper]
 label = "Upper-case letter required"
 hint = "A new password must have at least one upper-case letter."
@@ -515,7 +559,71 @@ hint = "Shown on the password page."
 [settings.support]
 label = "Support contacts"
 hint = "Shown on the password page to people who cannot sign in."
+[settings.text_error]
+one = "Enter at most {n} character."
+other = "Enter at most {n} characters."
+[settings.unit]
+minutes = "minutes"
+characters = "characters"
 
 [event.lock_failures_from]
 one = "Temporary lock after {n} failed sign-in from {address}"
 other = "Temporary lock after {n} failed sign-ins from {address}"
+[event.spray]
+one = "Password spraying suspected: {n} account"
+other = "Password spraying suspected: {n} accounts"
+[event.spray_one]
+one = "Password spraying suspected: {n} account from one address"
+other = "Password spraying suspected: {n} accounts from one address"
+
+[action]
+cancel = "Cancel"
+
+[done]
+blocked = "The user is blocked here."
+unblocked = "The block is removed."
+unlocked = "The temporary lock is removed."
+link_canceled = "The password link is cancelled."
+app_disconnected = "The authenticator app is disconnected. The user connects it again on the password page."
+approved = "The directory update is approved and applied."
+rejected = "The directory update is rejected. Access stays as it was."
+transition = "The end of the transition period is changed."
+saved = "The settings are saved."
+changed = "Nothing was done: the state had already changed. The page shows what is true now."
+no_storage = "Nothing was done: this action needs the storage, and the configuration file has none."
+
+[link]
+valid = "Shown only once. Works once, valid for {span}, until {time}."
+copy = "Copy the code"
+copied = "Copied"
+done = "Done"
+
+[stepup]
+title = "Confirm with a 2FA code"
+lead = "This action needs a recent 2FA check. Enter a code from the authenticator app to continue."
+confirm = "Confirm"
+refused = "The 2FA code is not correct. Enter the next 2FA code the app shows."
+
+[sync]
+title = "Directory update on hold"
+text = "Application {app}: {lost} of {before} users would lose access."
+approve = "Approve the update"
+reject = "Reject the update"
+[sync.numbers]
+title = "Users in the directory copy"
+before = "Now:"
+after = "After the update:"
+note = "Nothing has changed: access stays as it was until an administrator decides."
+[sync.decide]
+title = "Decision"
+text = "Approve: the update is applied and the users listed below lose access. Reject: the update is dropped and the copy stays as it is; the next update from the directory is checked again."
+[sync.changes]
+title = "Users who would lose access"
+what = "Change"
+none = "The service has no list of the changes."
+[sync.change]
+removed = "Leaves the directory copy"
+disabled = "Disabled in the directory"
+[sync.more]
+one = "{n} more user is not shown."
+other = "{n} more users are not shown."

@@ -106,18 +106,12 @@ func TestSignIn_MatchesMockups(t *testing.T) {
 // columns SPEC §21.3 asks for in the table of applications.
 var overviewDiff = map[string]struct{ notBuilt, added []string }{
 	"en": {
-		notBuilt: []string{
-			"Review the changes",
-			"Password spraying suspected: 14 accounts from one address",
-		},
-		added: []string{"Skip to content", "Transition period", "No password", "Until 9 Jan 2027", "146", "Ended", "0", "—", "—", "Attack suspected"},
+		notBuilt: nil,
+		added:    []string{"Skip to content", "Transition period", "No password", "Until 9 Jan 2027", "146", "Ended", "0", "—", "—"},
 	},
 	"uk": {
-		notBuilt: []string{
-			"Переглянути зміни",
-			"Підозра на перебір паролів: 14 облікових записів з однієї адреси",
-		},
-		added: []string{"Перейти до вмісту", "Перехідний період", "Без пароля", "До 9 січ. 2027", "146", "Завершено", "0", "—", "—", "Підозра на атаку"},
+		notBuilt: nil,
+		added:    []string{"Перейти до вмісту", "Перехідний період", "Без пароля", "До 9 січ. 2027", "146", "Завершено", "0", "—", "—"},
 	},
 }
 
@@ -188,24 +182,19 @@ func TestUsers_MatchesMockup(t *testing.T) {
 }
 
 // userDiff lists how the card of a user differs from its mockup: no
-// display name, the actions are not built yet, and a lock does not name
-// the last address.
+// display name, and a lock does not name the last address.
 var userDiff = map[string]struct{ mockup, page []string }{
 	"en": {
 		mockup: []string{"/ Olena Koval", "Olena Koval", "Olena Koval", "o.koval Temporary lock until 10:46",
-			"Block here", "Unlock now", "Create a password link",
-			"Until 10:46, after 10 failed sign-ins. Last address: 198.51.100.7 A temporary lock ends by itself.",
-			"Set 3 months ago With a password link the user sets a new password on the password page. The current password works until then."},
+			"Until 10:46, after 10 failed sign-ins. Last address: 198.51.100.7 A temporary lock ends by itself."},
 		page: []string{"/ o.koval", "o.koval", "o.koval", "o.koval@example.org Temporary lock until 10:46",
-			"Until 10:46, after 10 failed sign-ins. A temporary lock ends by itself.", "Set 3 months ago", "Skip to content"},
+			"Until 10:46, after 10 failed sign-ins. A temporary lock ends by itself.", "Skip to content"},
 	},
 	"uk": {
 		mockup: []string{"/ Olena Koval", "Olena Koval", "Olena Koval", "o.koval Тимчасове блокування до 10:46",
-			"Заблокувати тут", "Розблокувати зараз", "Створити посилання для пароля",
-			"До 10:46, після 10 невдалих входів. Остання адреса: 198.51.100.7 Тимчасове блокування минає саме.",
-			"Встановлено 3 місяці тому За посиланням користувач встановлює новий пароль на сторінці паролів. Чинний пароль діє, доки не встановлено новий."},
+			"До 10:46, після 10 невдалих входів. Остання адреса: 198.51.100.7 Тимчасове блокування минає саме."},
 		page: []string{"/ o.koval", "o.koval", "o.koval", "o.koval@example.org Тимчасове блокування до 10:46",
-			"До 10:46, після 10 невдалих входів. Тимчасове блокування минає саме.", "Встановлено 3 місяці тому", "Перейти до вмісту"},
+			"До 10:46, після 10 невдалих входів. Тимчасове блокування минає саме.", "Перейти до вмісту"},
 	},
 }
 

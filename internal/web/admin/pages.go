@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"time"
 
 	"aldap/internal/web/core"
 	"aldap/internal/web/ui"
@@ -151,12 +150,25 @@ type appRow struct {
 	Directory string
 	Base      string
 	Copy      string
+	// Local reports own passwords: only such an application has a
+	// transition period.
+	Local bool
+	// Date is the end of the transition period as the value of a date
+	// field; Stored reports a date set here, not in the configuration.
+	Date   string
+	Stored bool
+	// DateError marks a date that was refused.
+	DateError string
+	Label     string
 }
 
 // appsPage is the data of the page of applications (SPEC §21.3).
 type appsPage struct {
 	*panelPage
 	Apps []appRow
+	// Dates is true when some application has a transition period the
+	// administrator may change.
+	Dates bool
 }
 
 var cacheKeys = map[string]string{"replica": "apps.copy.replica", "ttl": "apps.copy.ttl", "none": "apps.copy.none"}
@@ -166,6 +178,12 @@ func (h *Handler) apps(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	h.appsPage(w, r, base, "", http.StatusOK)
+}
+
+// appsPage writes the page of applications; refused names the
+// application whose date was not accepted.
+func (h *Handler) appsPage(w http.ResponseWriter, r *http.Request, base *panelPage, refused string, status int) {
 	list, err := h.core.AdminApps(r.Context(), base.who)
 	if err != nil {
 		h.refused(w, r, err)
@@ -174,13 +192,27 @@ func (h *Handler) apps(w http.ResponseWriter, r *http.Request) {
 	p := appsPage{panelPage: base}
 	cat := p.Catalog()
 	for _, a := range list {
-		row := appRow{appView: appOf(cat, a, p.Now), Protocol: a.Transport, Directory: a.Upstream, Base: a.VirtualBase, Copy: a.Cache}
+		row := appRow{appView: appOf(cat, a, p.Now), Protocol: a.Transport, Directory: a.Upstream, Base: a.VirtualBase, Copy: a.Cache,
+			Label: p.T("apps.date.label", "app", a.Name)}
 		if key, ok := cacheKeys[a.Cache]; ok {
 			row.Copy = p.T(key)
 		}
+		if t := a.Transition; t != nil && a.Auth == "local" {
+			row.Local, row.Stored = true, t.Overridden
+			if t.Until != nil {
+				row.Date = dateValue(*t.Until)
+			}
+			p.Dates = p.Dates || (p.Vault() && p.Admin())
+		}
+		if a.Name == refused {
+			row.DateError = p.T("apps.date.error")
+			if v := r.PostForm.Get("until"); len(v) <= len(dateLayout) {
+				row.Date = v
+			}
+		}
 		p.Apps = append(p.Apps, row)
 	}
-	h.render.Render(w, http.StatusOK, "apps", p)
+	h.render.Render(w, status, "apps", p)
 }
 
 // adminView is one administrator from the directory.
@@ -189,12 +221,16 @@ type adminView struct {
 	Role   string
 	Access ui.Chip
 	App    string
+	// Label names the administrator for the button that creates a link.
+	Label string
 }
 
 // adminsPage is the data of the page of administrators (SPEC §21.3).
 type adminsPage struct {
 	*panelPage
 	Admins []adminView
+	// Created is the link this request created, shown once.
+	Created *linkView
 }
 
 func (h *Handler) admins(w http.ResponseWriter, r *http.Request) {
@@ -202,6 +238,12 @@ func (h *Handler) admins(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	h.adminsPage(w, r, base, nil)
+}
+
+// adminsPage writes the page of administrators, with a link this
+// request created.
+func (h *Handler) adminsPage(w http.ResponseWriter, r *http.Request, base *panelPage, link *core.Link) {
 	// Without a storage or role groups the core answers an empty list.
 	list, err := h.core.AdminAdmins(r.Context(), base.who)
 	if err != nil {
@@ -209,9 +251,12 @@ func (h *Handler) admins(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := adminsPage{panelPage: base}
+	if link != nil {
+		p.Created = linkOf(base, "admins.link.title", "admins.link.hint", link, pathAdmins)
+	}
 	cat := p.Catalog()
 	for _, a := range list {
-		v := adminView{Name: a.Account, Role: a.Role, App: p.T("admins.app.none")}
+		v := adminView{Name: a.Account, Role: a.Role, App: p.T("admins.app.none"), Label: p.T("admins.link.label", "name", a.Account)}
 		if key, ok := roleKeys[a.Role]; ok {
 			v.Role = p.T(key)
 		}
@@ -225,87 +270,4 @@ func (h *Handler) admins(w http.ResponseWriter, r *http.Request) {
 		p.Admins = append(p.Admins, v)
 	}
 	h.render.Render(w, http.StatusOK, "admins", p)
-}
-
-// settingView is one value of the settings page.
-type settingView struct {
-	Label string
-	Value string
-	Hint  string
-	// Warning says why the value is weaker than recommended.
-	Warning string
-}
-
-// settingsPage is the data of the settings page (SPEC §21.3).
-type settingsPage struct {
-	*panelPage
-	Policy    []settingView
-	Links     []settingView
-	Generator []settingView
-	Page      []settingView
-	// Breached warns that new passwords are not compared with the list
-	// of leaked ones.
-	Breached string
-}
-
-func (h *Handler) settings(w http.ResponseWriter, r *http.Request) {
-	base, ok := h.panel(w, r, "settings.title")
-	if !ok {
-		return
-	}
-	s, err := h.core.AdminSettings(r.Context(), base.who)
-	if err != nil {
-		h.refused(w, r, err)
-		return
-	}
-	p := settingsPage{panelPage: base}
-	// item takes the prefix of the texts of a value: its label and hint.
-	item := func(prefix, value string) settingView {
-		return settingView{Label: p.T(prefix + "label"), Hint: p.T(prefix + "hint"), Value: value}
-	}
-	yes := func(b bool) string {
-		if b {
-			return p.T("settings.yes")
-		}
-		return p.T("settings.no")
-	}
-	p.Links = []settingView{item("settings.link.", p.Catalog().Span(time.Duration(s.Link.EffectiveS)*time.Second))}
-	if pol := s.Policy; pol != nil && p.Vault() {
-		e := pol.Effective
-		minLength := item("settings.min_length.", p.N("settings.characters", e.MinLength))
-		for _, w := range pol.Warnings {
-			switch w {
-			case "min_length":
-				minLength.Warning = p.T("settings.min_length.warning")
-			case "breached_check":
-				p.Breached = p.T("settings.breached.warning")
-			}
-		}
-		history := p.T("settings.history.off")
-		if e.History > 0 {
-			history = p.N("settings.history.count", e.History)
-		}
-		p.Policy = []settingView{minLength, item("settings.max_length.", p.N("settings.characters", e.MaxLength)),
-			item("settings.require_upper.", yes(e.RequireUpper)), item("settings.require_lower.", yes(e.RequireLower)),
-			item("settings.require_digit.", yes(e.RequireDigit)), item("settings.require_symbol.", yes(e.RequireSymbol)),
-			item("settings.ascii_only.", yes(e.ASCIIOnly)), item("settings.deny_username.", yes(e.DenyUsername)), item("settings.history.", history)}
-	}
-	if pg := s.Page; pg != nil && p.Vault() {
-		e := pg.Effective
-		kind := p.T("settings.generator.kind.chars")
-		if e.Generator.Kind == "words" {
-			kind = p.T("settings.generator.kind.words")
-		}
-		p.Generator = []settingView{item("settings.generator.kind.", kind), item("settings.generator.words.", p.Num(e.Generator.Words)),
-			item("settings.generator.length.", p.N("settings.characters", e.Generator.Length))}
-		p.Page = []settingView{item("settings.org_name.", orDash(e.OrgName)), item("settings.support.", orDash(e.SupportContacts))}
-	}
-	h.render.Render(w, http.StatusOK, "settings", p)
-}
-
-func orDash(s string) string {
-	if s == "" {
-		return "—"
-	}
-	return s
 }

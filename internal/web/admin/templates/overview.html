@@ -7,6 +7,7 @@
 <span class="muted">{{.T "overview.lead"}}</span>
 </div>
 {{if .Error}}{{template "alert" .Error}}{{end}}
+{{if .Notice}}{{template "notice" .Notice}}{{end}}
 {{range .Held}}<section class="banner" aria-labelledby="hold-{{.Index}}">
 <div class="banner-body">
 {{template "icon-warning"}}
@@ -16,6 +17,7 @@
 {{if .App}}<span class="small muted">{{.App}}</span>{{end}}
 </div>
 </div>
+<a class="btn" href="{{.Href}}">{{$.T "overview.held.review"}}</a>
 </section>
 {{end}}
 {{if .Loaded}}<div class="cards">

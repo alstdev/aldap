@@ -32,6 +32,19 @@
 {{define "alert"}}<div class="alert" id="alert" role="alert">{{template "icon-alert"}}<span>{{.}}</span></div>{{end}}
 {{define "notice"}}<div class="alert alert-ok" role="status">{{template "icon-ok"}}<span>{{.}}</span></div>{{end}}
 
+{{define "created"}}<div class="created" role="status">
+<span class="strong">{{.Title}}</span>
+<span class="created-code" id="created-code">{{.Code}}</span>
+<span>{{.Valid}}</span>
+<span class="small muted">{{.Hint}}</span>
+<div class="actions">
+<button class="btn-plain" type="button" data-copy="created-code" data-copied="{{.Copied}}" hidden>{{.Copy}}</button>
+<a class="btn-plain btn-quiet" href="{{.Back}}">{{.Done}}</a>
+</div>
+</div>{{end}}
+
+{{define "csrf"}}<input type="hidden" name="csrf" value="{{.CSRF}}">{{end}}
+
 {{define "pills"}}<div class="group">
 <span class="group-label" id="f-label">{{.Label}}</span>
 <div class="pills" role="group" aria-labelledby="f-label">

@@ -152,14 +152,19 @@ func TestPages_CoreFailures(t *testing.T) {
 	}
 }
 
-// TestPages_ReadOnly: the pages take no form.
+// TestPages_ReadOnly: the pages that show take no form, and the form of
+// the settings is refused without the token of the session.
 func TestPages_ReadOnly(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.signIn()
 	calls := e.core.called("")
 	for _, pg := range panelPages {
-		if r := e.post(pg.path, url.Values{"account": {dnKoval}}); r.Code != http.StatusNotFound && r.Code != http.StatusMethodNotAllowed {
+		want := http.StatusMethodNotAllowed
+		if pg.path == pathSettings {
+			want = http.StatusForbidden
+		}
+		if r := e.post(pg.path, url.Values{"account": {dnKoval}}); r.Code != want && r.Code != http.StatusNotFound {
 			t.Errorf("POST %s: %d", pg.path, r.Code)
 		}
 	}
@@ -696,9 +701,12 @@ func TestAdmins_States(t *testing.T) {
 	e.has(r, "admins.none", "admins.note")
 }
 
+// TestSettings_States: an administrator who may not change the settings
+// sees the values in force, without a field.
 func TestSettings_States(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
+	e.core.role = core.RoleOperator
 	e.signIn()
 	r := e.get(pathSettings)
 	for _, want := range []string{

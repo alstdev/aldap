@@ -192,21 +192,66 @@ from the pages, not merely disabled.
 | Overview | `/` | directory servers, directory copy and an update on hold, password storage, blocks, applications, the ten latest events, settings weaker than recommended |
 | Users | `/users` | the accounts of the directory copies, 25 on a page: access, own password, authenticator app, last sign-in; search by name (`q`), filters (`filter`: `blocked`, `disabled`, `no_password`, `locked`) with the number of accounts behind each, pages (`page`) |
 | Card of a user | `/users/card?account=<DN>` | access in the directory and here, who blocked the account and why, temporary locks, own password, authenticator app, the history the event buffer still holds |
+| Held update | `/sync?app=<profile>` | an update of a directory copy that is on hold: the number of users now and after it, the accounts that would lose access (the first 200) |
 | Locks | `/locks` | temporary locks of accounts and addresses; blocks set here with the reason, the author and the end |
 | Events | `/events` | the 200 newest events of the buffer; `show` selects a group: `sign-ins`, `blocks`, `attacks`, `passwords`, `administrators`, `service` |
 | Applications | `/apps` | name, port, protocol, directory, base, directory copy, sign-ins today; in `vault` also where passwords are checked, the 2FA code, the transition period and the accounts without a password |
 | Administrators | `/admins` | the accounts with a role in the panel: role, access, whether the 2FA of the panel is connected or a link for it is valid |
-| Settings | `/settings` | the values in force: lifetime of one-time links; in `vault` also the password policy, the password generator and the texts of the password page |
+| Settings | `/settings` | the values in force, for the role `admin` as a form: lifetime of one-time links; in `vault` also the password policy, the password generator and the texts of the password page |
 
-These pages only show: they have no forms besides the search of the list. An address the pages do
-not link (an unknown filter, a page number that is not a number, an account the copies do not hold)
-answers «not found». Names and other values of the directory are shown as text, never as markup.
+An address the pages do not link (an unknown filter, a page number that is not a number, an account
+the copies do not hold) answers «not found». Names and other values of the directory are shown as
+text, never as markup.
 An account is shown by its account name and its UPN: the directory copies hold no display names.
 Without `[store]` the page of locks has no blocks, the page of administrators is empty and says
 what administrators from the directory need, and the settings page shows the lifetime of links
 from the configuration file.
 
 An administrator without connected 2FA cannot sign in; the 2FA of the panel cannot be switched off.
+
+### Actions
+
+A page offers only the forms the role of the administrator allows (SPEC §21.1); the core checks the
+role again with every call.
+
+| Action | Where | Form | Role |
+|---|---|---|---|
+| Block here, with a reason and an optional last day | card of a user | `POST /users/block` | operator |
+| Remove the block | card of a user | `POST /users/unblock` | operator |
+| Remove a temporary lock | card of a user, page of locks | `POST /locks/remove` | operator |
+| Create a password link | card of a user (`vault`) | `POST /users/link` | operator |
+| Cancel the valid password link | card of a user (`vault`) | `POST /users/link/revoke` | operator |
+| Disconnect the authenticator app of a user | card of a user (`vault`) | `POST /users/app/disconnect` | operator |
+| Approve or reject a held update | page of the held update | `POST /sync` | admin |
+| Set the end of the transition period, or return it to the configuration file | page of applications (`vault`) | `POST /apps/transition` | admin |
+| Create the link that connects the 2FA of an administrator | page of administrators | `POST /admins/link` | admin |
+| Change the settings | settings page | `POST /settings` | admin |
+
+- Every form carries the token of the session in a hidden field; a form without it, with another
+  token or without a session changes nothing (section «Forms»).
+- A sensitive action (`docs/web-api.md`) whose last 2FA check is older than `[web.admin]`
+  `step_up_after` leads to a page that asks for a 2FA code. The form of that page carries the
+  values of the action; the code is checked first, then the action runs. A value that is not six
+  digits is not sent to the core. A refused code shows the page again with the same values.
+- The block form and the confirmation of disconnecting an authenticator app are opened by a link
+  of the card (`open=block`, `open=app`); nothing is changed before the form is sent.
+- The values of a form are checked before the core is asked: a reason of 1–512 characters, a day
+  that has not passed, numbers within the bounds the field shows. A refused form is shown again
+  with its values and a message next to the field. The core checks every value again.
+- A day chosen in a form means the end of that day in the time zone of the pages.
+- After an action the browser is sent back to the page (`303`), which says what was done. A form
+  sent twice, or an action somebody else has done already, changes nothing: the page says that the
+  state had changed and shows what is true now. An action that needs `[store]` says so when the
+  configuration has none.
+- The code of a created link is in the answer of the form only: no address shows it again, and it
+  is not written to the log. The page shows the code, how long it works and a button that copies
+  it (shown when the browser can copy). The panel does not know the address of the user page, so it
+  shows the code and not an address (`docs/DECISIONS.md`).
+- The settings form stores only what differs: a value left as it was keeps what the storage
+  holds, a value equal to the configuration file is not stored. In `proxy` the form has the
+  lifetime of links alone.
+- In `server.mode = "proxy"` the forms about own passwords do not exist: their addresses answer
+  «not found».
 
 ## Browsers
 

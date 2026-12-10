@@ -1,0 +1,134 @@
+package core
+
+import (
+	"context"
+	"net/http"
+	"time"
+)
+
+// Decisions about a held update of a directory copy.
+const (
+	DecisionApprove = "approve"
+	DecisionReject  = "reject"
+)
+
+// Link is a created one-time link. Code is in this answer only.
+type Link struct {
+	Account string    `json:"account"`
+	Code    string    `json:"code"`
+	Purpose string    `json:"purpose"`
+	Expires time.Time `json:"expires"`
+}
+
+// SettingsUpdate is the full set of values kept in the storage: a value
+// that is absent goes back to the configuration.
+type SettingsUpdate struct {
+	Policy   *PolicyOverride   `json:"policy,omitempty"`
+	LinkTTLS *int64            `json:"link_ttl_s,omitempty"`
+	Page     *UserPageOverride `json:"page,omitempty"`
+}
+
+// AdminStepUp checks a fresh 2FA code of the signed-in administrator; a
+// sensitive action needs it when the last check is too old. ErrCode: the
+// code was not accepted (it counts as a failed sign-in).
+func (c *Client) AdminStepUp(ctx context.Context, who Caller, code string) error {
+	in := struct {
+		Code string `json:"code"`
+	}{code}
+	return c.do(ctx, who, http.MethodPost, adminPrefix+"step-up", in, nil)
+}
+
+// AdminBlock blocks an account here; a nil until blocks it until an
+// administrator removes the block. ErrConflict: it is blocked already.
+func (c *Client) AdminBlock(ctx context.Context, who Caller, account, reason string, until *time.Time) error {
+	in := struct {
+		Reason string     `json:"reason"`
+		Until  *time.Time `json:"until"`
+	}{reason, until}
+	return c.do(ctx, who, http.MethodPost, adminPrefix+"users/"+seg(account)+"/block", in, nil)
+}
+
+// AdminUnblock removes the block of an account.
+func (c *Client) AdminUnblock(ctx context.Context, who Caller, account string) error {
+	return c.do(ctx, who, http.MethodDelete, adminPrefix+"users/"+seg(account)+"/block", nil, nil)
+}
+
+// AdminUserLink creates the link for setting the password of an account;
+// a new link replaces the previous one.
+func (c *Client) AdminUserLink(ctx context.Context, who Caller, account string) (Link, error) {
+	var out Link
+	return out, c.do(ctx, who, http.MethodPost, adminPrefix+"users/"+seg(account)+"/link", nil, &out)
+}
+
+// AdminUserLinkRevoke cancels the link of an account.
+func (c *Client) AdminUserLinkRevoke(ctx context.Context, who Caller, account string) error {
+	return c.do(ctx, who, http.MethodDelete, adminPrefix+"users/"+seg(account)+"/link", nil, nil)
+}
+
+// AdminTOTPReset disconnects the 2FA an account uses for applications.
+func (c *Client) AdminTOTPReset(ctx context.Context, who Caller, account string) error {
+	return c.do(ctx, who, http.MethodDelete, adminPrefix+"users/"+seg(account)+"/totp", nil, nil)
+}
+
+// AdminUnlock removes a temporary lock of an account or an address.
+func (c *Client) AdminUnlock(ctx context.Context, who Caller, target, key string) error {
+	return c.do(ctx, who, http.MethodDelete, adminPrefix+"locks/"+seg(target)+"/"+seg(key), nil, nil)
+}
+
+// AdminTransition sets the end of the transition period of an
+// application; a nil until returns it to the configuration.
+func (c *Client) AdminTransition(ctx context.Context, who Caller, profile string, until *time.Time) error {
+	path := adminPrefix + "apps/" + seg(profile) + "/transition"
+	if until == nil {
+		return c.do(ctx, who, http.MethodDelete, path, nil, nil)
+	}
+	in := struct {
+		Until *time.Time `json:"until"`
+	}{until}
+	return c.do(ctx, who, http.MethodPut, path, in, nil)
+}
+
+// AdminAdminLink creates the link with which an administrator from the
+// directory connects the 2FA of the panel.
+func (c *Client) AdminAdminLink(ctx context.Context, who Caller, account string) (Link, error) {
+	var out Link
+	return out, c.do(ctx, who, http.MethodPost, adminPrefix+"admins/"+seg(account)+"/link", nil, &out)
+}
+
+// AdminSettingsPut replaces the values kept in the storage and returns
+// the settings in force. ErrInvalid: a value is out of bounds and nothing
+// was written.
+func (c *Client) AdminSettingsPut(ctx context.Context, who Caller, in SettingsUpdate) (Settings, error) {
+	var out Settings
+	return out, c.do(ctx, who, http.MethodPut, adminPrefix+"settings", in, &out)
+}
+
+// AdminHeldDecide approves or rejects the held update of a directory
+// copy. id names the update the administrator looked at: ErrConflict
+// when another one is held by now.
+func (c *Client) AdminHeldDecide(ctx context.Context, who Caller, profile, decision, id string) error {
+	in := struct {
+		Decision string `json:"decision"`
+		ID       string `json:"id,omitempty"`
+	}{decision, id}
+	return c.do(ctx, who, http.MethodPost, adminPrefix+"sync/"+seg(profile)+"/held", in, nil)
+}
+
+// Bounds of the settings, as the core checks them. The forms of the
+// panel show them next to the fields and refuse other values before the
+// core is asked; the core checks every value again.
+const (
+	PolicyMinLength    = 8
+	PolicyMaxMinLength = 128
+	PolicyMaxLength    = 1024
+	PolicyMaxHistory   = 24
+	GeneratorMinWords  = 3
+	GeneratorMaxWords  = 8
+	GeneratorMinLength = 8
+	GeneratorMaxLength = 128
+	OrgNameMaxLen      = 128
+	SupportMaxLen      = 512
+	// Kinds of the password generator.
+	GeneratorWords = "words"
+	GeneratorChars = "chars"
+)

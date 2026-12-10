@@ -5,6 +5,30 @@
 </div>
 {{end}}</dl>{{end}}
 
+{{define "settings-fields"}}<div class="settings table-box">
+{{range .}}<div class="setting setting-field">
+{{if eq .Kind "check"}}<div class="setting-text"><label class="strong" for="s-{{.Name}}">{{.Label}}</label><span class="small muted" id="s-{{.Name}}-hint">{{.Hint}}</span></div>
+<div class="setting-input"><input class="check" id="s-{{.Name}}" name="{{.Name}}" type="checkbox" value="1"{{if .Checked}} checked{{end}} aria-describedby="s-{{.Name}}-hint"></div>
+{{else if eq .Kind "choice"}}<fieldset class="setting-set">
+<legend class="strong">{{.Label}}</legend>
+<span class="small muted">{{.Hint}}</span>
+<div class="choices">{{$name := .Name}}
+{{range .Options}}<label class="choice"><input type="radio" name="{{$name}}" value="{{.Value}}"{{if .Checked}} checked{{end}}> {{.Label}}</label>
+{{end}}</div>
+</fieldset>
+{{else}}<div class="setting-text"><label class="strong" for="s-{{.Name}}">{{.Label}}</label><span class="small muted" id="s-{{.Name}}-hint">{{.Hint}}</span></div>
+<div class="setting-input">
+{{if eq .Kind "number"}}<span class="with-unit"><input class="input input-number" id="s-{{.Name}}" name="{{.Name}}" type="number" inputmode="numeric" min="{{.Min}}" max="{{.Max}}" step="1" required value="{{.Input}}" aria-describedby="s-{{.Name}}-hint{{if .Error}} s-{{.Name}}-error{{end}}"{{if .Error}} aria-invalid="true"{{end}}>{{if .Unit}} <span class="muted">{{.Unit}}</span>{{end}}</span>
+{{else if eq .Kind "area"}}<textarea class="input input-area" id="s-{{.Name}}" name="{{.Name}}" rows="4" maxlength="{{.Max}}" aria-describedby="s-{{.Name}}-hint{{if .Error}} s-{{.Name}}-error{{end}}"{{if .Error}} aria-invalid="true"{{end}}>{{.Input}}</textarea>
+{{else}}<input class="input" id="s-{{.Name}}" name="{{.Name}}" type="text" autocomplete="off" maxlength="{{.Max}}" value="{{.Input}}" aria-describedby="s-{{.Name}}-hint{{if .Error}} s-{{.Name}}-error{{end}}"{{if .Error}} aria-invalid="true"{{end}}>
+{{end}}{{if .Error}}<span class="field-error" id="s-{{.Name}}-error">{{.Error}}</span>{{end}}
+{{if .Warning}}<span class="setting-warn">{{template "icon-warning"}}<span>{{.Warning}}</span></span>{{end}}
+</div>
+{{end}}</div>
+{{end}}</div>{{end}}
+
+{{define "settings-part"}}{{if .Form}}{{template "settings-fields" .Items}}{{else}}{{template "settings-list" .Items}}{{end}}{{end}}
+
 {{define "content"}}{{template "top-panel" .}}
 <div class="frame">
 {{template "nav" .}}
@@ -13,22 +37,31 @@
 <h1>{{.T "settings.title"}}</h1>
 <span class="muted">{{.T "settings.lead"}}</span>
 </div>
+{{if .Error}}{{template "alert" .Error}}{{end}}
+{{if .Notice}}{{template "notice" .Notice}}{{end}}
+{{if .Form}}<form class="settings-form" method="post" action="/settings">
+{{template "csrf" .}}{{end}}
 {{if .Policy}}<section class="section" aria-labelledby="pp-h">
 <h2 id="pp-h">{{.T "settings.policy.title"}}</h2>
 {{if .Breached}}<ul class="warnings"><li>{{template "icon-warning"}}<span>{{.Breached}}</span></li></ul>{{end}}
-{{template "settings-list" .Policy}}
+{{template "settings-part" (.Part .Policy)}}
 </section>{{end}}
 <section class="section" aria-labelledby="ln-h">
 <h2 id="ln-h">{{.T "settings.links.title"}}</h2>
-{{template "settings-list" .Links}}
+{{template "settings-part" (.Part .Links)}}
 </section>
 {{if .Generator}}<section class="section" aria-labelledby="gn-h">
 <h2 id="gn-h">{{.T "settings.generator.title"}}</h2>
-{{template "settings-list" .Generator}}
+{{template "settings-part" (.Part .Generator)}}
 </section>{{end}}
 {{if .Page}}<section class="section" aria-labelledby="up-h">
 <h2 id="up-h">{{.T "settings.page.title"}}</h2>
-{{template "settings-list" .Page}}
+{{template "settings-part" (.Part .Page)}}
 </section>{{end}}
+{{if .Form}}<div class="actions">
+<button class="btn" type="submit">{{.T "settings.save"}}</button>
+<a class="btn-plain btn-quiet" href="/settings">{{.T "settings.discard"}}</a>
+</div>
+</form>{{end}}
 </main>
 </div>{{end}}

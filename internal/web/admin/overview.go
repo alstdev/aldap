@@ -19,6 +19,8 @@ type heldView struct {
 	Index int
 	Text  string
 	App   string
+	// Href leads to the page that shows the held update.
+	Href string
 }
 
 type serverView struct {
@@ -95,7 +97,7 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
 		if !rep.Held {
 			continue
 		}
-		v := heldView{Index: len(p.Held)}
+		v := heldView{Index: len(p.Held), Href: pathSync + "?" + url.Values{"app": {rep.Profile}}.Encode()}
 		if len(ov.Replicas) > 1 {
 			v.App = p.T("overview.held.app", "app", rep.Profile)
 		}
@@ -277,6 +279,10 @@ func eventText(cat *ui.Catalog, e core.Event) string {
 		if by, ok := e.Data["by"].(string); ok && by != "" {
 			return cat.T("event.password_link_created_by", "by", by)
 		}
+	case "attack_start":
+		if text := sprayText(cat, e); text != "" {
+			return text
+		}
 	}
 	if key, ok := eventKeys[e.Event]; ok {
 		return cat.T(key)
@@ -284,8 +290,43 @@ func eventText(cat *ui.Catalog, e core.Event) string {
 	return e.Event
 }
 
+// attackAddresses returns the addresses an attack comes from.
+func attackAddresses(e core.Event) []string {
+	list, ok := e.Data["ips"].([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]string, 0, len(list))
+	for _, v := range list {
+		if s, ok := v.(string); ok && s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// sprayText describes the start of password spraying: how many accounts
+// were tried. It is empty for another kind of attack.
+func sprayText(cat *ui.Catalog, e core.Event) string {
+	if kind, ok := e.Data["kind"].(string); !ok || kind != "spray" {
+		return ""
+	}
+	// A number of a JSON document is a float64.
+	n, ok := e.Data["accounts_count"].(float64)
+	if !ok || n < 1 {
+		return ""
+	}
+	if len(attackAddresses(e)) == 1 {
+		return cat.N("event.spray_one", int(n))
+	}
+	return cat.N("event.spray", int(n))
+}
+
 func eventOf(cat *ui.Catalog, e core.Event, now time.Time) eventView {
 	v := eventView{Text: eventText(cat, e), Account: e.Account, Address: e.ClientIP}
+	if ips := attackAddresses(e); v.Address == "" && len(ips) == 1 {
+		v.Address = ips[0]
+	}
 	if t := e.Time(); !t.IsZero() {
 		v.ISO, v.Time = ui.ISO(t), cat.ClockOrDay(t, now)
 	}

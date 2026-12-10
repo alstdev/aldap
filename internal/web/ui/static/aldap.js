@@ -30,4 +30,23 @@
       }
     }
   });
+
+  // A created code is copied with one click where the browser allows it.
+  var copies = document.querySelectorAll('[data-copy]');
+  function copy(event) {
+    var button = event.currentTarget;
+    var source = document.getElementById(button.getAttribute('data-copy'));
+    if (!source) {
+      return;
+    }
+    navigator.clipboard.writeText(source.textContent).then(function () {
+      button.textContent = button.getAttribute('data-copied');
+    });
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    for (var j = 0; j < copies.length; j++) {
+      copies[j].hidden = false;
+      copies[j].addEventListener('click', copy);
+    }
+  }
 })();

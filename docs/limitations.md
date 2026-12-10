@@ -52,9 +52,13 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 13
 - **A held snapshot is lost on restart:** the next sync is checked again.
 - **A profile named `review`, `approve` or `reject`** cannot use the short form `aldapctl sync
   <profile>`; use the API (`POST /v1/profiles/{name}/sync`) or the TUI.
-- **The administrator panel only shows so far:** besides sign-in and connecting 2FA its pages
-  (overview, users and the card of a user, locks, events, applications, administrators, settings)
-  change nothing (docs/web.md). Every action of an administrator is in `aldapctl` and the API.
+- **A link created in the panel is shown as its code alone:** the panel does not know the
+  address of the user page, so the administrator passes the code on and the user types it
+  (docs/web.md, «Actions»).
+- **A day chosen in a form of the panel ends in the time zone of the web container** (`TZ`, UTC
+  without it), whatever the time zone of the browser.
+- **Without `[store]` the card of a user still offers «Block here»:** the action is refused and
+  the page says that the storage is missing.
 - **Own passwords are set through the user page**, whose calls are part of the core
   (docs/web-api.md); the web container that shows the page is not part of this release. Until
   then the transition period keeps directory passwords working.

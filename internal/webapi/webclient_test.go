@@ -14,6 +14,7 @@ import (
 	"aldap/internal/api"
 	"aldap/internal/config"
 	"aldap/internal/events"
+	"aldap/internal/vault"
 	"aldap/internal/web/core"
 )
 
@@ -275,6 +276,70 @@ func TestWebClient_AdminContract(t *testing.T) {
 		t.Fatalf("the sample settings have empty fields: %+v", s)
 	}
 
+	// The actions of the panel: every call reaches its handler with its
+	// values, and a sensitive one asks for a fresh code first.
+	e.clk.add(e.web.Admin.StepUpAfter.D() + time.Second)
+	if err := c.AdminUnblock(ctx, who, "alice"); !errors.Is(err, core.ErrStepUp) {
+		t.Fatalf("a sensitive action with an old 2FA check: %v", err)
+	}
+	if err := c.AdminStepUp(ctx, who, "000000"); !errors.Is(err, core.ErrCode) {
+		t.Fatalf("step-up with a wrong code: %v", err)
+	}
+	if err := c.AdminStepUp(ctx, who, e.code()); err != nil {
+		t.Fatalf("step-up: %v", err)
+	}
+	panel.reset()
+	until := e.clk.now().Add(48 * time.Hour).UTC().Truncate(time.Second)
+	var sent core.SettingsUpdate
+	fill(reflect.ValueOf(&sent).Elem(), &n)
+	var userLink, adminLink core.Link
+	for name, call := range map[string]func() error{
+		"block":            func() error { return c.AdminBlock(ctx, who, "j.smith/../x", "left & gone", &until) },
+		"block for good":   func() error { return c.AdminBlock(ctx, who, "alice", "left", nil) },
+		"unblock":          func() error { return c.AdminUnblock(ctx, who, "alice") },
+		"link":             func() (err error) { userLink, err = c.AdminUserLink(ctx, who, "alice"); return err },
+		"link revoke":      func() error { return c.AdminUserLinkRevoke(ctx, who, "alice") },
+		"totp reset":       func() error { return c.AdminTOTPReset(ctx, who, "alice") },
+		"unlock":           func() error { return c.AdminUnlock(ctx, who, core.TargetIP, "203.0.113.24") },
+		"transition":       func() error { return c.AdminTransition(ctx, who, "chat", &until) },
+		"transition reset": func() error { return c.AdminTransition(ctx, who, "chat", nil) },
+		"admin link":       func() (err error) { adminLink, err = c.AdminAdminLink(ctx, who, "bob"); return err },
+		"settings":         func() error { _, err := c.AdminSettingsPut(ctx, who, sent); return err },
+		"approve":          func() error { return c.AdminHeldDecide(ctx, who, "chat", core.DecisionApprove, "h1") },
+		"reject":           func() error { return c.AdminHeldDecide(ctx, who, "chat", core.DecisionReject, "h1") },
+	} {
+		if err := call(); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	noted := map[string]bool{}
+	for _, call := range panel.noted() {
+		noted[call] = true
+	}
+	for _, want := range []string{
+		"block j.smith/../x by " + rescueUser, "block alice by " + rescueUser, "unblock alice by " + rescueUser, "link alice by " + rescueUser,
+		"link-revoke alice by " + rescueUser, "totp-reset alice by " + rescueUser, "unlock ip 203.0.113.24",
+		"transition chat " + until.Format(time.RFC3339), "transition chat reset", "admin-link bob by " + rescueUser, "set-settings",
+		"decide chat true by " + rescueUser, "decide chat false by " + rescueUser,
+	} {
+		if !noted[want] {
+			t.Errorf("the core was not asked %q; calls: %v", want, panel.noted())
+		}
+	}
+	if len(noted) != 13 {
+		t.Errorf("%d calls of the panel for 13 actions: %v", len(noted), panel.noted())
+	}
+	if userLink.Account != "alice" || userLink.Code != "AAAA-BBBB-CCCC" || userLink.Purpose != vault.PurposePassword ||
+		adminLink.Account != "bob" || adminLink.Code != "DDDD-EEEE-FFFF" || adminLink.Purpose != vault.PurposeAdmin2FA {
+		t.Errorf("links: %+v %+v", userLink, adminLink)
+	}
+	if got, want := generic(t, panel.lastSet), generic(t, sent); !reflect.DeepEqual(got, want) {
+		t.Errorf("the settings the core received differ:\n got %v\nwant %v", got, want)
+	}
+	if sent.Policy == nil || sent.Policy.History == nil || sent.LinkTTLS == nil || sent.Page == nil || sent.Page.Generator.Kind == nil || sent.Page.SupportContacts == nil {
+		t.Fatalf("the sample settings have empty fields: %+v", sent)
+	}
+
 	// A write without the token of the session is refused.
 	noToken := who
 	noToken.CSRF = ""
@@ -354,5 +419,28 @@ func TestWebClient_Refusals(t *testing.T) {
 	bad.Session, bad.CSRF = "not-a-session", "x"
 	if _, err := c.AdminOverview(ctx, bad); !errors.Is(err, core.ErrSession) {
 		t.Errorf("unknown session: %v", err)
+	}
+}
+
+// TestWebClient_Bounds: the bounds the forms of the panel show are the
+// ones the core checks.
+func TestWebClient_Bounds(t *testing.T) {
+	t.Parallel()
+	for name, pair := range map[string][2]int{
+		"min_length, least": {core.PolicyMinLength, vault.MinPolicyLength}, "min_length, most": {core.PolicyMaxMinLength, vault.MaxPolicyLength},
+		"max_length": {core.PolicyMaxLength, vault.MaxPasswordLength}, "history": {core.PolicyMaxHistory, vault.MaxHistory},
+		"words, least": {core.GeneratorMinWords, vault.MinGeneratorWords}, "words, most": {core.GeneratorMaxWords, vault.MaxGeneratorWords},
+		"length, least": {core.GeneratorMinLength, vault.MinGeneratorLength}, "length, most": {core.GeneratorMaxLength, vault.MaxGeneratorLength},
+		"org_name": {core.OrgNameMaxLen, vault.MaxOrgName}, "support_contacts": {core.SupportMaxLen, vault.MaxSupportContacts},
+	} {
+		if pair[0] != pair[1] {
+			t.Errorf("%s: the panel has %d, the core %d", name, pair[0], pair[1])
+		}
+	}
+	if core.GeneratorWords != vault.GeneratorWords || core.GeneratorChars != vault.GeneratorChars {
+		t.Error("the kinds of the generator differ")
+	}
+	if core.DecisionApprove != "approve" || core.DecisionReject != "reject" {
+		t.Error("the decisions differ")
 	}
 }

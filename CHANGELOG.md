@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.13.0]
+- Stage 24c (administrator panel, actions; docs/web.md, «Actions»): on the card of a user — block here with a reason and an optional last day, remove the block, remove a temporary lock, create and cancel a password link, disconnect the authenticator app; on the page of locks — remove a temporary lock; a page of an update of a directory copy that is on hold, with the accounts that would lose access and the buttons to approve or reject it; on the page of applications — the end of the transition period; on the page of administrators — the link that connects the 2FA of an administrator; the settings page is a form.
+- A page offers only what the role of the administrator allows. A sensitive action whose 2FA check is too old asks for a 2FA code and then runs with the values already entered.
+- The code of a created link is shown once, in the answer of the form, with a button that copies it.
+- A form sent twice, or an action another administrator has done already, changes nothing: the page says that the state had changed.
+- In `server.mode = "proxy"` the forms about own passwords do not exist.
+- The event of password spraying is shown with the number of accounts and the address.
+
 ## [0.12.0]
 - Stage 24b (administrator panel, pages that show; docs/web.md): a menu and the pages «Users» (search by name, filters with the number of accounts behind each, 25 accounts on a page), the card of a user (access in the directory and here, who blocked the account and why, temporary locks, own password, authenticator app, history), «Locks» (temporary locks and the blocks set here), «Events» (the 200 newest, by group), «Applications», «Administrators» and «Settings» (the values in force). The pages change nothing; the actions come with the next part.
 - In `server.mode = "proxy"` the pages have no column, filter, section or value about own passwords.

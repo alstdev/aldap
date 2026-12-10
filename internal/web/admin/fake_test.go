@@ -73,6 +73,11 @@ type fakeCore struct {
 	callers []core.Caller
 	// enrolled is true after a confirmed 2FA connection.
 	enrolled bool
+	// stale is true while the last 2FA check of the session is too old
+	// for a sensitive action.
+	stale bool
+	// put is the last set of settings the panel sent.
+	put core.SettingsUpdate
 }
 
 func newFakeCore() *fakeCore {
@@ -347,6 +352,222 @@ func (f *fakeCore) AdminSettings(_ context.Context, who core.Caller) (core.Setti
 	return s, nil
 }
 
+// roleRank orders the roles (SPEC §21.1).
+var roleRank = map[string]int{core.RoleViewer: 1, core.RoleOperator: 2, core.RoleAdmin: 3}
+
+// act notes a call that changes something and checks what the core
+// checks first: the session with its token, the role, and for a
+// sensitive action a recent 2FA check.
+func (f *fakeCore) act(who core.Caller, call, role string, sensitive bool) error {
+	if err := f.session(who, true); err != nil {
+		_ = f.note(who, "refused "+call)
+		return err
+	}
+	f.mu.Lock()
+	lacksRole, stale := roleRank[f.role] < roleRank[role], sensitive && f.stale
+	f.mu.Unlock()
+	switch {
+	case lacksRole:
+		_ = f.note(who, "refused "+call)
+		return coreError(http.StatusForbidden, "forbidden")
+	case stale:
+		_ = f.note(who, "stale "+call)
+		return coreError(http.StatusForbidden, "step_up_required")
+	}
+	return f.note(who, call)
+}
+
+func (f *fakeCore) AdminStepUp(_ context.Context, who core.Caller, code string) error {
+	if err := f.session(who, true); err != nil {
+		return err
+	}
+	if err := f.note(who, "step-up"); err != nil {
+		return err
+	}
+	if code != testCode {
+		return coreError(http.StatusForbidden, "invalid_code")
+	}
+	f.set(func(f *fakeCore) { f.stale = false })
+	return nil
+}
+
+func untilText(until *time.Time) string {
+	if until == nil {
+		return "-"
+	}
+	return until.UTC().Format(time.RFC3339)
+}
+
+func (f *fakeCore) AdminBlock(_ context.Context, who core.Caller, account, reason string, until *time.Time) error {
+	if err := f.act(who, "block "+account+" | "+reason+" | "+untilText(until), core.RoleOperator, true); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.noStore {
+		return coreError(http.StatusConflict, "no_store")
+	}
+	c, ok := f.cards[account]
+	switch {
+	case !ok:
+		return coreError(http.StatusNotFound, "not_found")
+	case c.Blocked:
+		return coreError(http.StatusConflict, "exists")
+	}
+	c.Blocked, c.Block = true, &core.Block{Account: c.Account, DN: c.DN, Reason: reason, By: testUser, Source: "panel", Created: testNow, Until: until}
+	f.cards[account] = c
+	return nil
+}
+
+func (f *fakeCore) AdminUnblock(_ context.Context, who core.Caller, account string) error {
+	if err := f.act(who, "unblock "+account, core.RoleOperator, true); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, ok := f.cards[account]
+	if !ok || !c.Blocked {
+		return coreError(http.StatusNotFound, "not_found")
+	}
+	c.Blocked, c.Block = false, nil
+	f.cards[account] = c
+	return nil
+}
+
+// testLinkCode is the code of every link the fake creates.
+const testLinkCode = "7KQ4-M2XD-9TPA"
+
+func (f *fakeCore) link(account, purpose string) (core.Link, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch {
+	case f.noStore:
+		return core.Link{}, coreError(http.StatusConflict, "no_store")
+	case f.mode != core.ModeVault && purpose == purposePassword:
+		return core.Link{}, coreError(http.StatusConflict, "not_vault")
+	}
+	l := core.Link{Account: account, Code: testLinkCode, Purpose: purpose, Expires: testNow.Add(30 * time.Minute)}
+	if purpose == purposePassword {
+		c, ok := f.cards[account]
+		if !ok {
+			return core.Link{}, coreError(http.StatusNotFound, "not_found")
+		}
+		l.Account = c.Account
+		c.Link = &core.LinkInfo{Purpose: purpose, By: testUser, Created: testNow, Expires: l.Expires}
+		f.cards[account] = c
+	}
+	return l, nil
+}
+
+func (f *fakeCore) AdminUserLink(_ context.Context, who core.Caller, account string) (core.Link, error) {
+	if err := f.act(who, "link "+account, core.RoleOperator, true); err != nil {
+		return core.Link{}, err
+	}
+	return f.link(account, purposePassword)
+}
+
+func (f *fakeCore) AdminUserLinkRevoke(_ context.Context, who core.Caller, account string) error {
+	if err := f.act(who, "link-revoke "+account, core.RoleOperator, true); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, ok := f.cards[account]
+	if !ok || c.Link == nil {
+		return coreError(http.StatusNotFound, "not_found")
+	}
+	c.Link = nil
+	f.cards[account] = c
+	return nil
+}
+
+func (f *fakeCore) AdminTOTPReset(_ context.Context, who core.Caller, account string) error {
+	if err := f.act(who, "totp-reset "+account, core.RoleOperator, true); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, ok := f.cards[account]
+	if !ok || !c.TOTP {
+		return coreError(http.StatusNotFound, "not_found")
+	}
+	c.TOTP = false
+	f.cards[account] = c
+	return nil
+}
+
+func (f *fakeCore) AdminUnlock(_ context.Context, who core.Caller, target, key string) error {
+	if err := f.act(who, "unlock "+target+" "+key, core.RoleOperator, false); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i, l := range f.locks {
+		if l.Target == target && l.Key == key {
+			f.locks = append(f.locks[:i:i], f.locks[i+1:]...)
+			return nil
+		}
+	}
+	return coreError(http.StatusNotFound, "not_found")
+}
+
+func (f *fakeCore) AdminTransition(_ context.Context, who core.Caller, profile string, until *time.Time) error {
+	if err := f.act(who, "transition "+profile+" "+untilText(until), core.RoleAdmin, true); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.mode != core.ModeVault {
+		return coreError(http.StatusConflict, "not_vault")
+	}
+	for i, a := range f.apps {
+		if a.Name == profile && a.Transition != nil {
+			t := *a.Transition
+			t.Overridden = until != nil
+			if until != nil {
+				t.Until = until
+			}
+			f.apps[i].Transition = &t
+			return nil
+		}
+	}
+	return coreError(http.StatusNotFound, "not_found")
+}
+
+func (f *fakeCore) AdminAdminLink(_ context.Context, who core.Caller, account string) (core.Link, error) {
+	if err := f.act(who, "admin-link "+account, core.RoleAdmin, true); err != nil {
+		return core.Link{}, err
+	}
+	return f.link(account, "admin_totp")
+}
+
+func (f *fakeCore) AdminSettingsPut(_ context.Context, who core.Caller, in core.SettingsUpdate) (core.Settings, error) {
+	if err := f.act(who, "settings-put", core.RoleAdmin, true); err != nil {
+		return core.Settings{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.put = in
+	return f.settings, nil
+}
+
+func (f *fakeCore) AdminHeldDecide(_ context.Context, who core.Caller, profile, decision, id string) error {
+	if err := f.act(who, "decide "+profile+" "+decision+" "+id, core.RoleAdmin, true); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	h, ok := f.held[profile]
+	switch {
+	case !ok:
+		return coreError(http.StatusNotFound, "not_held")
+	case h.ID != id:
+		return coreError(http.StatusConflict, "held_changed")
+	}
+	delete(f.held, profile)
+	return nil
+}
+
 func ptr[T any](v T) *T { return &v }
 
 // Names of the sample accounts.
@@ -436,7 +657,7 @@ func sampleOverview() core.Overview {
 			{TS: at(9, 41), Event: "upstream_down", Level: "medium", UpstreamServer: "ldaps://dc2.example.org:636"},
 			{TS: at(10, 5), Event: "password_link_created", Level: "low", Account: "m.bondar", ClientIP: "192.0.2.15", Data: map[string]any{"by": "j.smith"}},
 			{TS: at(10, 31), Event: "lock", Level: "medium", Account: "o.koval", ClientIP: "198.51.100.7", Failures: ptr(10)},
-			{TS: at(10, 42), Event: "attack_start", Level: "high", ClientIP: "203.0.113.24"},
+			{TS: at(10, 42), Event: "attack_start", Level: "high", Data: map[string]any{"kind": "spray", "ips": []any{"203.0.113.24"}, "accounts_count": float64(14)}},
 		},
 		Warnings: []core.SettingWarning{},
 	}
@@ -584,6 +805,19 @@ func (e *env) hasNot(r resp, keys ...string) {
 			e.t.Errorf("the page shows %s (%q)", key, e.text(key))
 		}
 	}
+}
+
+// act sends a form of a signed-in administrator: its hidden field
+// carries the token of the session.
+func (e *env) act(target string, form url.Values) resp {
+	e.t.Helper()
+	if form == nil {
+		form = url.Values{}
+	}
+	if _, ok := form["csrf"]; !ok {
+		form.Set("csrf", e.cookies[cookieCSRF])
+	}
+	return e.do(http.MethodPost, target, form)
 }
 
 // post sends a form with the form token of the browser.

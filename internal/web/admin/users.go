@@ -268,6 +268,7 @@ func sameDay(a, b time.Time) bool {
 // lockView is one temporary lock.
 type lockView struct {
 	Kind    string
+	Target  string
 	Key     string
 	Href    string
 	Until   string
@@ -275,6 +276,8 @@ type lockView struct {
 	Reason  string
 	App     string
 	Summary string
+	// Label names the lock for the button that removes it.
+	Label string
 }
 
 // historyView is one row of the history of an account.
@@ -287,11 +290,33 @@ type historyView struct {
 	Text    string
 }
 
+// Forms of the card that are shown open.
+const (
+	openBlock = "block"
+	openApp   = "app"
+)
+
+// cardState is what an action adds to the card of an account.
+type cardState struct {
+	// Open names the form shown open: openBlock or openApp.
+	Open string
+	// Link is a link created by this very request.
+	Link *core.Link
+	// Reason and Until are the values of the block form, with the
+	// messages of the values that were refused.
+	Reason, Until           string
+	ReasonError, UntilError string
+}
+
 // userPage is the data of the card of an account (SPEC §21.3).
 type userPage struct {
 	*panelPage
-	Name      string
-	Sub       string
+	cardState
+	Name string
+	Sub  string
+	// DN names the account in the forms of the card.
+	DN        string
+	Href      string
 	State     *ui.Chip
 	Directory string
 	// DirectoryOK is false for an account the directory refuses.
@@ -302,8 +327,16 @@ type userPage struct {
 	Blocked     bool
 	Locks       []lockView
 	Password    string
-	App         string
-	History     []historyView
+	// HasLink reports a valid link for setting the password.
+	HasLink bool
+	App     string
+	// Connected reports a connected authenticator app.
+	Connected bool
+	History   []historyView
+	// Created is the link this request created, shown once.
+	Created *linkView
+	// Today is the earliest day the block form takes.
+	Today string
 }
 
 // userEvents are the events an account causes itself.
@@ -318,18 +351,25 @@ func (h *Handler) user(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	account := r.URL.Query().Get("account")
-	if account == "" || len(account) > 512 {
+	in := r.URL.Query()
+	account, open := in.Get("account"), in.Get("open")
+	if account == "" || len(account) > maxAccountLen || (open != "" && open != openBlock && open != openApp) {
 		h.Fail(w, r, http.StatusNotFound)
 		return
 	}
+	h.card(w, r, base, account, cardState{Open: open}, http.StatusOK)
+}
+
+// card writes the card of an account.
+func (h *Handler) card(w http.ResponseWriter, r *http.Request, base *panelPage, account string, st cardState, status int) {
 	card, err := h.core.AdminUser(r.Context(), base.who, account)
 	if err != nil {
 		h.refused(w, r, err)
 		return
 	}
 	u := &card.User
-	p := userPage{panelPage: base, Name: u.Account, Sub: userSub(u), Blocked: u.Blocked, DirectoryOK: u.Access == core.AccessOK}
+	p := userPage{panelPage: base, cardState: st, Name: u.Account, Sub: userSub(u), DN: u.DN, Href: cardHref(u.DN),
+		Blocked: u.Blocked, DirectoryOK: u.Access == core.AccessOK, Connected: u.TOTP, Today: dateValue(base.Now)}
 	p.Title = u.Account + " · " + p.T("brand.name")
 	cat := p.Catalog()
 	if chip := accessChip(cat, u, p.Now); chip.Kind != "ok" {
@@ -357,8 +397,12 @@ func (h *Handler) user(w http.ResponseWriter, r *http.Request) {
 		p.Locks = append(p.Locks, lockOf(cat, l, p.Now))
 	}
 	p.Password, p.App = passwordText(cat, u, p.Now), p.T("user.app.none")
+	p.HasLink = u.Link != nil && u.Link.Purpose == purposePassword
 	if u.TOTP {
 		p.App = p.T("users.app.connected")
+	}
+	if st.Link != nil {
+		p.Created = linkOf(base, "user.link.title", "user.link.hint", st.Link, p.Href)
 	}
 	for i := len(card.History) - 1; i >= 0; i-- {
 		e := card.History[i]
@@ -373,8 +417,11 @@ func (h *Handler) user(w http.ResponseWriter, r *http.Request) {
 		}
 		p.History = append(p.History, v)
 	}
-	h.render.Render(w, http.StatusOK, "user", p)
+	h.render.Render(w, status, "user", p)
 }
+
+// dateValue writes a day as the value of a date field.
+func dateValue(t time.Time) string { return t.Local().Format(dateLayout) }
 
 // historyText describes an event in the history of an account; a lock
 // names the address the failed sign-ins came from.
@@ -391,7 +438,8 @@ func historyText(cat *ui.Catalog, e core.Event) string {
 
 // lockOf renders a temporary lock.
 func lockOf(cat *ui.Catalog, l core.Lock, now time.Time) lockView {
-	v := lockView{Kind: cat.T("locks.kind.address"), Key: l.Key, ISO: ui.ISO(l.Until), Until: cat.ClockOrDay(l.Until, now), App: l.Profile, Reason: l.Reason}
+	v := lockView{Kind: cat.T("locks.kind.address"), Target: l.Target, Key: l.Key, ISO: ui.ISO(l.Until), Until: cat.ClockOrDay(l.Until, now), App: l.Profile, Reason: l.Reason,
+		Label: cat.T("locks.remove_label", "name", l.Key)}
 	if l.Target == core.TargetAccount {
 		v.Kind = cat.T("locks.kind.account")
 	}

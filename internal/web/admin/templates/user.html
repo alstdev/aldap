@@ -10,6 +10,7 @@
 {{if .State}}{{template "chip" .State}}{{end}}
 </div>{{end}}
 </div>
+{{if .Notice}}{{template "notice" .Notice}}{{end}}
 <div class="cards cards-wide">
 <section class="card" aria-labelledby="ac-h">
 <h2 id="ac-h">{{.T "user.access.title"}}</h2>
@@ -17,21 +18,78 @@
 <span><span class="muted">{{.T "user.here.label"}}</span> <span class="strong">{{.Here}}</span></span>
 {{if .BlockNote}}<span>{{.BlockNote}}</span>{{end}}
 <span class="small muted">{{.T "user.block.text"}}</span>
+{{if .Operator}}{{if .Blocked}}<form method="post" action="/users/unblock">
+{{template "csrf" .}}
+<input type="hidden" name="account" value="{{.DN}}">
+<button class="btn-plain" type="submit">{{.T "user.unblock"}}</button>
+</form>{{else if eq .Open "block"}}<a class="btn-plain btn-danger" id="bf-h" href="{{.Href}}" aria-expanded="true">{{.T "user.block.open"}}</a>
+<form class="card-form" method="post" action="/users/block" aria-labelledby="bf-h">
+{{template "csrf" .}}
+<input type="hidden" name="account" value="{{.DN}}">
+<div class="field">
+<label for="rs">{{.T "user.block.reason"}}</label>
+<span class="hint" id="rs-hint">{{.T "user.block.reason_hint"}}</span>
+<input class="input" id="rs" name="reason" type="text" autocomplete="off" maxlength="512" required value="{{.Reason}}" aria-describedby="rs-hint{{if .ReasonError}} rs-error{{end}}"{{if .ReasonError}} aria-invalid="true" autofocus{{else if not .UntilError}} autofocus{{end}}>
+{{if .ReasonError}}<span class="field-error" id="rs-error">{{.ReasonError}}</span>{{end}}
+</div>
+<div class="field field-start">
+<label for="un">{{.T "user.block.until_label"}}</label>
+<span class="hint" id="un-hint">{{.T "user.block.until_hint"}}</span>
+<input class="input input-date" id="un" name="until" type="date" min="{{.Today}}" value="{{.Until}}" aria-describedby="un-hint{{if .UntilError}} un-error{{end}}"{{if .UntilError}} aria-invalid="true"{{if not .ReasonError}} autofocus{{end}}{{end}}>
+{{if .UntilError}}<span class="field-error" id="un-error">{{.UntilError}}</span>{{end}}
+</div>
+<div class="actions">
+<button class="btn btn-bad" type="submit">{{.T "user.block.submit"}}</button>
+<a class="btn-plain btn-quiet" href="{{.Href}}">{{.T "action.cancel"}}</a>
+</div>
+</form>{{else}}<a class="btn-plain btn-danger" href="{{.Href}}&amp;open=block" aria-expanded="false">{{.T "user.block.open"}}</a>{{end}}{{end}}
 </section>
 <section class="card" aria-labelledby="lk-h">
 <h2 id="lk-h">{{.T "user.locks.title"}}</h2>
 {{range .Locks}}<span class="strong">{{.Summary}}</span>
 {{else}}<span>{{.T "user.locks.none"}}</span>
 {{end}}<span class="small muted">{{.T "user.locks.note"}}</span>
+{{if .Operator}}{{range .Locks}}<form method="post" action="/locks/remove">
+{{template "csrf" $}}
+<input type="hidden" name="account" value="{{$.DN}}">
+<input type="hidden" name="target" value="{{.Target}}">
+<input type="hidden" name="key" value="{{.Key}}">
+<button class="btn-plain" type="submit">{{$.T "user.unlock"}}</button>
+</form>
+{{end}}{{end}}
 </section>
 {{if .Vault}}<section class="card" aria-labelledby="pw-h">
 <h2 id="pw-h">{{.T "user.password.title"}}</h2>
 <span class="strong">{{.Password}}</span>
+{{if .Operator}}<span class="small muted">{{.T "user.link.text"}}</span>
+{{if .Created}}{{template "created" .Created}}{{else}}<div class="actions">
+<form method="post" action="/users/link">
+{{template "csrf" .}}
+<input type="hidden" name="account" value="{{.DN}}">
+<button class="btn" type="submit">{{.T "user.link.create"}}</button>
+</form>
+{{if .HasLink}}<form method="post" action="/users/link/revoke">
+{{template "csrf" .}}
+<input type="hidden" name="account" value="{{.DN}}">
+<button class="btn-plain" type="submit">{{.T "user.link.cancel"}}</button>
+</form>{{end}}
+</div>{{end}}{{end}}
 </section>
 <section class="card" aria-labelledby="au-h">
 <h2 id="au-h">{{.T "user.app.title"}}</h2>
 <span class="strong">{{.App}}</span>
 <span class="small muted">{{.T "user.app.note"}}</span>
+{{if and .Operator .Connected}}{{if eq .Open "app"}}<a class="btn-plain btn-danger" href="{{.Href}}" aria-expanded="true">{{.T "user.app.disconnect"}}</a>
+<form class="card-form" method="post" action="/users/app/disconnect" aria-labelledby="af-h">
+<span class="strong" id="af-h">{{.T "user.app.confirm"}}</span>
+{{template "csrf" .}}
+<input type="hidden" name="account" value="{{.DN}}">
+<span class="small">{{.T "user.app.warning"}}</span>
+<div class="actions">
+<button class="btn btn-bad" type="submit">{{.T "user.app.submit"}}</button>
+<a class="btn-plain btn-quiet" href="{{.Href}}">{{.T "action.cancel"}}</a>
+</div>
+</form>{{else}}<a class="btn-plain btn-danger" href="{{.Href}}&amp;open=app" aria-expanded="false">{{.T "user.app.disconnect"}}</a>{{end}}{{end}}
 </section>{{end}}
 </div>
 <section class="section" aria-labelledby="hs-h">

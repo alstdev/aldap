@@ -6,6 +6,7 @@
 <h1>{{.T "apps.title"}}</h1>
 <span class="muted">{{.T "overview.apps.lead"}}</span>
 </div>
+{{if .Notice}}{{template "notice" .Notice}}{{end}}
 <div class="table-box">
 {{if .Apps}}<table class="table-wide">
 <thead><tr><th scope="col">{{.T "overview.apps.name"}}</th><th scope="col">{{.T "overview.apps.port"}}</th><th scope="col">{{.T "apps.col.protocol"}}</th><th scope="col">{{.T "apps.col.directory"}}</th><th scope="col">{{.T "apps.col.base"}}</th><th scope="col">{{.T "apps.col.copy"}}</th>{{if .Vault}}<th scope="col">{{.T "overview.apps.passwords"}}</th><th scope="col">{{.T "overview.apps.second"}}</th><th scope="col">{{.T "overview.apps.transition"}}</th><th scope="col" class="right">{{.T "overview.apps.nopassword"}}</th>{{end}}<th scope="col" class="right">{{.T "overview.apps.logins"}}</th></tr></thead>
@@ -14,5 +15,23 @@
 {{end}}</tbody>
 </table>{{else}}<div class="empty">{{.T "overview.apps.none"}}</div>{{end}}
 </div>
+{{if .Dates}}<section class="section" aria-labelledby="tp-h">
+<h2 id="tp-h">{{.T "apps.date.title"}}</h2>
+<span class="muted">{{.T "apps.date.lead"}}</span>
+{{range $i, $a := .Apps}}{{if .Local}}<form class="card-form form-narrow" method="post" action="/apps/transition">
+{{template "csrf" $}}
+<input type="hidden" name="app" value="{{.Name}}">
+<div class="field field-start">
+<label for="td-{{$i}}">{{.Label}}</label>
+<span class="hint" id="td-{{$i}}-hint">{{if .Stored}}{{$.T "apps.date.stored"}}{{else}}{{$.T "apps.date.configured"}}{{end}}</span>
+<input class="input input-date" id="td-{{$i}}" name="until" type="date" value="{{.Date}}" aria-describedby="td-{{$i}}-hint{{if .DateError}} td-{{$i}}-error{{end}}"{{if .DateError}} aria-invalid="true" autofocus{{end}}>
+{{if .DateError}}<span class="field-error" id="td-{{$i}}-error">{{.DateError}}</span>{{end}}
+</div>
+<div class="actions">
+<button class="btn" type="submit">{{$.T "apps.date.save"}}</button>
+{{if .Stored}}<button class="btn-plain" type="submit" name="reset" value="1">{{$.T "apps.date.reset"}}</button>{{end}}
+</div>
+</form>
+{{end}}{{end}}</section>{{end}}
 </main>
 </div>{{end}}

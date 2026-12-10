@@ -40,7 +40,21 @@ func TestPreview(t *testing.T) {
 		fc.apps[i].Transport, fc.apps[i].Upstream, fc.apps[i].VirtualBase, fc.apps[i].Cache = "ldaps", "ad", base, "replica"
 	}
 	fc.overview.Replicas[0].Held = true
-	fc.held["chat"] = core.HeldSnapshot{Profile: "chat", ID: "example", Before: 1248, After: 936, Lost: 312, Percent: 25}
+	fc.held["chat"] = core.HeldSnapshot{Profile: "chat", ID: "example", Before: 1248, After: 936, Lost: 312, Percent: 25,
+		Changes: []core.HeldChange{{Account: "s.lee", DN: "CN=s.lee,OU=Office,DC=example,DC=org", Change: "disabled"},
+			{Account: "i.shevchenko", DN: "CN=i.shevchenko,OU=Office,DC=example,DC=org", Change: "removed"}}}
+	// Every account of the list has a card, and the first sensitive
+	// action asks for a 2FA code.
+	for _, u := range fc.users.Users {
+		if _, ok := fc.cards[u.DN]; !ok {
+			fc.cards[u.DN] = core.UserCard{User: u}
+		}
+	}
+	if b := fc.cards[dnBlocked]; len(fc.blocks) > 0 {
+		b.Block = &fc.blocks[0]
+		fc.cards[dnBlocked] = b
+	}
+	fc.stale = true
 	h, err := New(Options{Core: fc, Now: func() time.Time { return testNow }})
 	if err != nil {
 		t.Fatal(err)
