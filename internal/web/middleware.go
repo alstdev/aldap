@@ -64,6 +64,12 @@ func (s *Server) Handler() http.Handler {
 }
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
+	// The target of a request is a path: an opaque one ("http:@host/")
+	// names no page.
+	if r.URL.Opaque != "" {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
 	peer := addrOfHostPort(r.RemoteAddr)
 	direct, ok := r.Context().Value(connKey{}).(netip.Addr)
 	if !ok {
@@ -145,10 +151,20 @@ func (s *Server) ownConn(r *http.Request, direct netip.Addr) bool {
 
 // redirectOrRefuse sends a page request to the address of base_url; a
 // form is refused, because a redirect would repeat its body elsewhere.
+// The Location is the origin of base_url followed by the path and the
+// query of the request, so nothing of the request names another host.
 func (s *Server) redirectOrRefuse(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		path := r.URL.EscapedPath()
+		if !strings.HasPrefix(path, "/") {
+			path = "/"
+		}
+		loc := s.origin + path
+		if r.URL.RawQuery != "" {
+			loc += "?" + r.URL.RawQuery
+		}
 		// No body: http.Redirect would write a text of its own.
-		w.Header().Set("Location", s.origin+r.URL.RequestURI())
+		w.Header().Set("Location", loc)
 		w.WriteHeader(http.StatusPermanentRedirect)
 		return
 	}

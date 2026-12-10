@@ -1,12 +1,18 @@
 package web
 
 import (
+	"bufio"
 	"context"
+	"crypto/tls"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -183,5 +189,81 @@ func TestAudit25e_ConnectionLimit_PeerKey(t *testing.T) {
 		if (a == b) != tc.same {
 			t.Errorf("%s and %s: keys %s and %s, the same = %v, want %v", tc.a, tc.b, a, b, a == b, tc.same)
 		}
+	}
+}
+
+// TestAudit25e_Redirect_OpaqueTarget: the redirect to base_url never
+// leaves its host. An opaque request target ("http:@host/") would turn
+// the origin of base_url into the user part of another host. Checked
+// over a real connection, so net/http itself parses the request line
+// (finding E-30).
+func TestAudit25e_Redirect_OpaqueTarget(t *testing.T) {
+	t.Parallel()
+	l := startLive(t, func(c *Config) { c.AllowedHosts = append(c.AllowedHosts, "www.admin.example.org") })
+	raw, err := (&net.Dialer{}).DialContext(context.Background(), "tcp", l.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	_ = raw.SetDeadline(time.Now().Add(5 * time.Second))
+	tc := tls.Client(raw, l.client.Transport.(*http.Transport).TLSClientConfig)
+	fmt.Fprintf(tc, "GET http:@evil.example.org/ HTTP/1.1\r\nHost: www.admin.example.org\r\nConnection: close\r\n\r\n")
+	resp, err := http.ReadResponse(bufio.NewReader(tc), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	loc := resp.Header.Get("Location")
+	u, err := url.Parse(loc)
+	if err != nil || (loc != "" && u.Hostname() != "admin.example.org") {
+		t.Fatalf("%d redirect to %q leaves the host of base_url", resp.StatusCode, loc)
+	}
+	if resp.StatusCode != http.StatusBadRequest || loc != "" || l.app.hits != 0 {
+		t.Fatalf("an opaque target: %d %q, reached the pages %d times; want 400 without a redirect", resp.StatusCode, loc, l.app.hits)
+	}
+}
+
+// TestAudit25e_Redirect_Location: the Location of the redirect to
+// base_url is its origin followed by the escaped path and the query of
+// the request; a target that is not a path gets the start page, and an
+// opaque target is refused on every host (finding E-30).
+func TestAudit25e_Redirect_Location(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, func(c *Config) { c.AllowedHosts = append(c.AllowedHosts, "www.admin.example.org") })
+	cases := []struct {
+		target, host string
+		want         int
+		location     string
+	}{
+		{"/users?q=a", "www.admin.example.org", http.StatusPermanentRedirect, baseOrigin + "/users?q=a"},
+		{"/a%2Fb/%C3%A9?x=%41&y", "www.admin.example.org", http.StatusPermanentRedirect, baseOrigin + "/a%2Fb/%C3%A9?x=%41&y"},
+		{"/a\\b", "www.admin.example.org", http.StatusPermanentRedirect, baseOrigin + "/a%5Cb"},
+		{"//evil.example.org/x", "www.admin.example.org", http.StatusPermanentRedirect, baseOrigin + "//evil.example.org/x"},
+		{"*", "www.admin.example.org", http.StatusPermanentRedirect, baseOrigin + "/"},
+		{"http://www.admin.example.org", "", http.StatusPermanentRedirect, baseOrigin + "/"},
+		{"http:@evil.example.org/", "www.admin.example.org", http.StatusBadRequest, ""},
+		{"https:@evil.example.org/?q=a", "www.admin.example.org", http.StatusBadRequest, ""},
+		{"http:@evil.example.org/", "admin.example.org", http.StatusBadRequest, ""},
+		{"mailto:a@evil.example.org", "admin.example.org", http.StatusBadRequest, ""},
+	}
+	for _, tc := range cases {
+		line := "GET " + tc.target + " HTTP/1.1\r\n"
+		if tc.host != "" {
+			line += "Host: " + tc.host + "\r\n"
+		}
+		r, err := http.ReadRequest(bufio.NewReader(strings.NewReader(line + "\r\n")))
+		if err != nil {
+			t.Fatalf("%s: %v", tc.target, err)
+		}
+		r.RemoteAddr = browser
+		w := httptest.NewRecorder()
+		ts.Handler().ServeHTTP(w, r)
+		if w.Code != tc.want || w.Header().Get("Location") != tc.location {
+			t.Errorf("%s (Host %s): %d %q, want %d %q", tc.target, tc.host, w.Code, w.Header().Get("Location"), tc.want, tc.location)
+		}
+		checkHeaders(t, w.Header())
+	}
+	if ts.app.hits != 0 {
+		t.Fatalf("%d requests reached the pages", ts.app.hits)
 	}
 }
