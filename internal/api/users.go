@@ -55,12 +55,15 @@ type UserLinkInfo struct {
 }
 
 // UserLink is the answer of POST /v1/users/{account}/link. Code is shown
-// once and kept nowhere.
+// once and kept nowhere. URL is the address of the user page with the
+// code after "#"; it is set for a password link when web.portal.base_url
+// is configured.
 type UserLink struct {
 	Account string    `json:"account"`
 	Code    string    `json:"code"`
 	Purpose string    `json:"purpose"`
 	Expires time.Time `json:"expires"`
+	URL     string    `json:"url,omitempty"`
 }
 
 // maxAccountLen bounds the {account} path value.

@@ -61,7 +61,7 @@ All answers are JSON except `GET /v1/config` (`application/toml`), `/metrics` (P
 | `GET/PUT /v1/config`, `POST /v1/reload` | the configuration file and the serve loop |
 | `POST /v1/profiles/{name}/test` | `vdir.Directory.Test` (same pipeline as `aldap check --as-client`) |
 | `GET /v1/users`, `GET /v1/users/{account}` | accounts of the directory copies with access state, block, own password, 2FA and link (no hash, secret or code); `admin`; `404 not_vault`, `503 store_locked` (docs/vault.md) |
-| `POST /v1/users/{account}/link` | `vault.CreateLink`: `201` with the code, shown once (`Cache-Control: no-store`); `400` for an account no `auth = "local"` profile serves |
+| `POST /v1/users/{account}/link` | `vault.CreateLink`: `201` with the code and, with `[web.portal] base_url`, the link as a full address (`url`), shown once (`Cache-Control: no-store`); `400` for an account no `auth = "local"` profile serves |
 | `DELETE /v1/users/{account}/totp` | `vault.ResetTOTP`: `204`; `404` when the account has no 2FA |
 | `POST /v1/profiles/{name}/sync` | asks the replica of the profile for a sync now: `202`; `404` unknown profile, `409 not_replica` without `cache.mode = replica`; the outcome is `replica_synced` / `replica_sync_failed` (`docs/cache.md`) |
 | `POST /v1/profiles/{name}/record` | `{"state": "on"\|"off"}` starts or stops the recorder of the profile (`internal/record`, docs/record.md); `404` unknown profile, `409 no_record_file` without `record.file`, `500` when the file cannot be opened (symbolic link, not a regular file, no permission) |

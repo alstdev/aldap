@@ -240,6 +240,12 @@ th.right,td.right{text-align:right}
 .panel h2{font-size:1rem}
 .panel .chip{font-size:.875rem}
 .panel-stretch{align-items:stretch}
+.panel-action{margin-top:8px}
+.qr{align-self:center;max-width:100%;height:auto;background:#fff;border-radius:8px}
+.link-center{align-self:center}
+.note-key{gap:8px}
+.key-account{font-size:.9375rem;overflow-wrap:anywhere}
+.key-secret{font-size:1.0625rem;letter-spacing:.08em;overflow-wrap:anywhere}
 .parts{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
 .parts li{display:flex;flex-direction:column;gap:2px}
 .parts .mono{font-size:.9375rem;overflow-wrap:anywhere}

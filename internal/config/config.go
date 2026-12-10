@@ -137,12 +137,13 @@ type Web struct {
 
 // WebPortal holds [web.portal] (SPEC §22). The two texts are the starting
 // values: values changed in the administrator panel are kept in the
-// store and take precedence.
+// store and take precedence. BaseURL is read from the file only.
 type WebPortal struct {
 	SessionIdle     Duration `toml:"session_idle" doc:"A session of the user page ends after this time without a call (1m-1h)."`
 	SessionMax      Duration `toml:"session_max" doc:"A session of the user page ends this long after the sign-in, whatever the activity (up to 24h)."`
 	OrgName         string   `toml:"org_name" doc:"Name of the organization shown on the user page (at most 128 characters)."`
 	SupportContacts string   `toml:"support_contacts" doc:"Whom a user asks for help, shown on the user page (at most 512 characters; line breaks allowed)."`
+	BaseURL         string   `toml:"base_url" doc:"Address of the user page as people open it: https://host or https://host:port. When set, a created password link is given as a full address; without it, as its code alone."`
 }
 
 // WebTLS holds [web.tls].

@@ -75,17 +75,9 @@ func (h *Handler) signIn(w http.ResponseWriter, r *http.Request) {
 	}
 	login, err := h.core.PortalLogin(r.Context(), h.anonymous(r), p.Username, password)
 	switch {
-	case err == nil && login.Step == core.StepTOTP:
-		// The step of the 2FA code has no page yet: the half-open session
-		// ends and the person is told that sign-in is not possible now.
-		who := h.anonymous(r)
-		who.Session, who.CSRF = login.Session, login.CSRF
-		if err := h.core.PortalLogout(r.Context(), who); err != nil {
-			h.log.Warn("half-open session not ended", "err", err)
-		}
-		p.Error = p.T("portal.down")
-		h.render.Render(w, http.StatusServiceUnavailable, "signin", p)
 	case err == nil:
+		// A session that waits for the 2FA code or for the first own
+		// password opens the page of that step only.
 		h.cookies.SetSession(w, login.Session, login.CSRF)
 		web.Redirect(w, stepPath(login.Step))
 	case errors.Is(err, core.ErrCredentials), errors.Is(err, core.ErrInvalid):
@@ -121,5 +113,66 @@ func (h *Handler) signOut(w http.ResponseWriter, r *http.Request) {
 		h.log.Warn("sign-out not confirmed by the core", "err", err)
 	}
 	h.cookies.ClearSession(w)
+	if r.PostForm.Get("then") == "sign-in" {
+		// «Sign in with another account»: nobody was signed in yet.
+		web.Redirect(w, pathSignIn)
+		return
+	}
 	web.Redirect(w, pathSignIn+"?notice=out")
+}
+
+// codePage is the data of the second step of a sign-in.
+type codePage struct {
+	*page
+}
+
+func (h *Handler) newCode(w http.ResponseWriter, r *http.Request, who core.Caller) codePage {
+	p := codePage{page: h.start(w, r, "signin.title")}
+	p.Back = pathCode
+	p.CSRF = who.CSRF
+	return p
+}
+
+// codePage asks for the 2FA code of an account with a connected
+// authenticator application. The session of the first step opens this
+// page only.
+func (h *Handler) codePage(w http.ResponseWriter, r *http.Request) {
+	who, _, ok := h.session(w, r, core.StepTOTP)
+	if !ok {
+		return
+	}
+	h.render.Render(w, http.StatusOK, "code", h.newCode(w, r, who))
+}
+
+// code sends the 2FA code to the core. A right code replaces the session
+// of the first step with a new one, so an identifier issued before the
+// code never opens the account.
+func (h *Handler) code(w http.ResponseWriter, r *http.Request) {
+	who, _, ok := h.sessionForm(w, r, core.StepTOTP)
+	if !ok {
+		return
+	}
+	p := h.newCode(w, r, who)
+	otp := otpField(r)
+	if otp == "" {
+		p.Error = p.T("portal.code.invalid")
+		h.render.Render(w, http.StatusUnauthorized, "code", p)
+		return
+	}
+	login, err := h.core.PortalCode(r.Context(), who, otp)
+	switch {
+	case err == nil:
+		h.cookies.SetSession(w, login.Session, login.CSRF)
+		web.Redirect(w, stepPath(login.Step))
+	case errors.Is(err, core.ErrCode), errors.Is(err, core.ErrCredentials), errors.Is(err, core.ErrInvalid):
+		p.Error = p.T("portal.code.invalid")
+		h.render.Render(w, http.StatusUnauthorized, "code", p)
+	case errors.Is(err, core.ErrBusy):
+		p.Error = p.T("signin.busy")
+		h.render.Render(w, http.StatusServiceUnavailable, "code", p)
+	default:
+		// The session of the first step ended: the account was locked
+		// after wrong codes, or its password changed meanwhile.
+		h.refused(w, r, err)
+	}
 }

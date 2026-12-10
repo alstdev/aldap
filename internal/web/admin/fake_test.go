@@ -39,6 +39,11 @@ var testNow = time.Date(2026, 12, 10, 10, 45, 0, 0, time.UTC)
 // with the data of the mockups.
 type fakeCore struct {
 	mu sync.Mutex
+	// linkURL is the address the core gives with a password link; empty
+	// for a core that does not know the address of the user page.
+	linkURL string
+	// enrollURI replaces the address of a new 2FA secret.
+	enrollURI string
 	// mode and kinds are the answer of AdminInfo.
 	mode  string
 	kinds []string
@@ -216,7 +221,11 @@ func (f *fakeCore) AdminEnrollStart(_ context.Context, who core.Caller, username
 	if username != testUser || link != testLink {
 		return core.Enrolment{}, &core.Error{Status: http.StatusForbidden, Code: "invalid_link", Message: "the name or the code of the link is not valid"}
 	}
-	return core.Enrolment{Account: testUser, Secret: testSecret, URI: "otpauth://totp/ALDAP:" + testUser + "?secret=" + testSecret}, nil
+	uri := "otpauth://totp/ALDAP:" + testUser + "?secret=" + testSecret
+	if f.enrollURI != "" {
+		uri = f.enrollURI
+	}
+	return core.Enrolment{Account: testUser, Secret: testSecret, URI: uri}, nil
 }
 
 func (f *fakeCore) AdminEnrollConfirm(_ context.Context, who core.Caller, username, link, code string) error {
@@ -435,8 +444,13 @@ func (f *fakeCore) AdminUnblock(_ context.Context, who core.Caller, account stri
 	return nil
 }
 
-// testLinkCode is the code of every link the fake creates.
-const testLinkCode = "7KQ4-M2XD-9TPA"
+// testLinkCode is the code of every link the fake creates; testLinkURL
+// is the address of a password link of a core that knows the address of
+// the user page.
+const (
+	testLinkCode = "7KQ4-M2XD-9TPA"
+	testLinkURL  = "https://password.example.org/set-password#" + testLinkCode
+)
 
 func (f *fakeCore) link(account, purpose string) (core.Link, error) {
 	f.mu.Lock()
@@ -449,6 +463,7 @@ func (f *fakeCore) link(account, purpose string) (core.Link, error) {
 	}
 	l := core.Link{Account: account, Code: testLinkCode, Purpose: purpose, Expires: testNow.Add(30 * time.Minute)}
 	if purpose == purposePassword {
+		l.URL = f.linkURL
 		c, ok := f.cards[account]
 		if !ok {
 			return core.Link{}, coreError(http.StatusNotFound, "not_found")

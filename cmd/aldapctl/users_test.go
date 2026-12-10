@@ -50,6 +50,9 @@ func newUserAPI(t *testing.T) *userAPI {
 		case `POST /v1/users/TEST\alice.adams/link`:
 			w.WriteHeader(http.StatusCreated)
 			_, _ = io.WriteString(w, `{"account":"alice.adams","code":"0123-4567-89AB","purpose":"password","expires":"2026-10-23T12:30:00Z"}`)
+		case "POST /v1/users/carol.clark/link":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, `{"account":"carol.clark","code":"0123-4567-89AB","purpose":"password","expires":"2026-10-23T12:30:00Z","url":"https://password.example.org/set-password#0123-4567-89AB"}`)
 		case "DELETE /v1/users/alice.adams/totp":
 			w.WriteHeader(http.StatusNoContent)
 		default:
@@ -122,6 +125,15 @@ func TestUserCommands_LinkAndReset(t *testing.T) {
 	if r.code != 0 || !strings.Contains(r.stdout, "code for alice.adams: 0123-4567-89AB\n") || !strings.Contains(r.stdout, "valid until") || strings.Contains(r.stderr, "0123") {
 		t.Fatalf("link: %+v", r)
 	}
+	if strings.Contains(r.stdout, "link:") {
+		t.Fatalf("a link without an address prints one: %+v", r)
+	}
+	// A daemon that knows the address of the user page gives the link
+	// as a full address too.
+	r = a.run(t, "user", "link", "carol.clark", "--yes")
+	if r.code != 0 || !strings.Contains(r.stdout, "code for carol.clark: 0123-4567-89AB\nlink: https://password.example.org/set-password#0123-4567-89AB\n") || strings.Contains(r.stderr, "0123") {
+		t.Fatalf("link with an address: %+v", r)
+	}
 	if r := a.run(t, "user", "link", "nobody", "--yes"); r.code != 1 {
 		t.Fatalf("link of an unknown account: %+v", r)
 	}
@@ -142,7 +154,7 @@ func TestUserCommands_LinkAndReset(t *testing.T) {
 			changed = append(changed, q.method+" "+q.path)
 		}
 	}
-	want := []string{`POST /v1/users/TEST%5Calice.adams/link`, "POST /v1/users/nobody/link", "DELETE /v1/users/alice.adams/totp", "DELETE /v1/users/nobody/totp"}
+	want := []string{`POST /v1/users/TEST%5Calice.adams/link`, "POST /v1/users/carol.clark/link", "POST /v1/users/nobody/link", "DELETE /v1/users/alice.adams/totp", "DELETE /v1/users/nobody/totp"}
 	if strings.Join(changed, "|") != strings.Join(want, "|") {
 		t.Fatalf("requests: %v", changed)
 	}

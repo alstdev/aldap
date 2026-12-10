@@ -287,7 +287,10 @@ First own password:
 
 - With a link an administrator created (`POST users/{account}/link` of the panel, `aldapctl user
   link`): `link/check`, then `link/password`. Every wrong pair of name and code is the same
-  `403 invalid_link`, counts as a failed sign-in and against the link.
+  `403 invalid_link`, counts as a failed sign-in and against the link. With `[web.portal]
+  base_url` in the configuration the answer that creates a password link has `url` as well: that
+  address, `/set-password`, `#` and the code. A browser does not send the part after `#` to a
+  server; the address is a secret like the code. Without the key the answer has no `url`.
 - In the transition period of one of its profiles an account without an own password signs in
   with the password of the directory (one bind there; the password is kept nowhere). Its session
   has the step `set_password` and opens only `password/set`. Event `self_enrolled`. When the
@@ -305,7 +308,8 @@ Signed-in user:
   are right, so its refusal tells nothing to someone without the code. The code is used up only
   for a new password that is accepted.
 - `totp/start` answers with a new secret (text and `otpauth://` URI); it waits in memory for 15
-  minutes. `totp/confirm` connects it with the current password and a code of the secret. An
+  minutes. The URI names the entry by the organisation of the user page (`org_name`) and the
+  account name; without that name, by the account name alone. `totp/confirm` connects it with the current password and a code of the secret. An
   account with 2FA gets `409 exists`: a connected secret is replaced only after an administrator
   resets it.
 

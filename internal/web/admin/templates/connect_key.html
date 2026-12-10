@@ -7,7 +7,8 @@
 <li>{{.T "connect.key.step2"}}</li>
 <li>{{.T "connect.key.step3"}}</li>
 </ol>
-<div class="field">
+{{if .QR}}<img class="qr" src="{{.QR}}" alt="{{.T "connect.key.qr"}}" width="{{.QRSize}}" height="{{.QRSize}}">
+{{end}}<div class="field">
 <span class="strong">{{.T "connect.key.account"}}</span>
 <span class="secret mono">{{.KeyAccount}}</span>
 </div>

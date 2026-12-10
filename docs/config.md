@@ -282,6 +282,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `web.portal.session_max` | duration | `1h0m0s` | A session of the user page ends this long after the sign-in, whatever the activity (up to 24h). |
 | `web.portal.org_name` | string |  | Name of the organization shown on the user page (at most 128 characters). |
 | `web.portal.support_contacts` | string |  | Whom a user asks for help, shown on the user page (at most 512 characters; line breaks allowed). |
+| `web.portal.base_url` | string |  | Address of the user page as people open it: https://host or https://host:port. When set, a created password link is given as a full address; without it, as its code alone. |
 | `upstream.<name>` | table |  | Upstream LDAP directories, one table per name. |
 | `upstream.<name>.servers` | []string | `[]` | Server URLs in priority order: ldap://host:389 or ldaps://host:636. |
 | `upstream.<name>.kind` | string | `"ad"` | ad (Active Directory specifics enabled) or generic. |

@@ -79,17 +79,24 @@ func DecodeSecret(text string) ([]byte, error) {
 // KeyURI returns the otpauth key URI of a secret given in its text form:
 // what an authenticator application reads from a QR code. The parameters
 // state the defaults this package uses (SHA-1, 6 digits, 30 seconds).
+// Without an issuer the entry is named by the account alone. A colon
+// separates the issuer from the account, so the issuer must not hold
+// one.
 func KeyURI(issuer, account, secretText string) string {
 	q := url.Values{}
 	q.Set("secret", secretText)
-	q.Set("issuer", issuer)
+	label := account
+	if issuer != "" {
+		q.Set("issuer", issuer)
+		label = issuer + ":" + account
+	}
 	q.Set("algorithm", "SHA1")
 	q.Set("digits", strconv.Itoa(Digits))
 	q.Set("period", strconv.Itoa(int(Period/time.Second)))
 	u := url.URL{
 		Scheme:   "otpauth",
 		Host:     "totp",
-		Path:     "/" + issuer + ":" + account,
+		Path:     "/" + label,
 		RawQuery: q.Encode(),
 	}
 	return u.String()

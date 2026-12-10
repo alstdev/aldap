@@ -220,23 +220,6 @@ func TestSignIn_SignedInGoesOn(t *testing.T) {
 
 // TestSignIn_CodeStep: an account with a connected authenticator app
 // gets no session from the first step alone.
-func TestSignIn_CodeStep(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t)
-	e.core.set(func(f *fakeCore) { f.step = core.StepTOTP })
-	r := e.post(pathSignIn, signInForm(testUser, testPassword))
-	if r.Code != http.StatusServiceUnavailable || e.cookies[cookieSession] != "" {
-		t.Fatalf("status %d, cookie %q", r.Code, e.cookies[cookieSession])
-	}
-	call, who := e.core.lastCall()
-	if call != "logout" || who.Session != testSession {
-		t.Errorf("the half-open session was not ended: %q", call)
-	}
-	if e.core.signedIn {
-		t.Error("the session lives on in the core")
-	}
-}
-
 func TestSignOut(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

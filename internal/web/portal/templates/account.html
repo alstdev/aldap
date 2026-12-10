@@ -4,6 +4,7 @@
 <h1>{{.T "portal.account.title"}}</h1>
 <span class="mono">{{.Account}}</span>
 </div>
+{{if .Notice}}{{template "notice" .Notice}}{{end}}
 <section class="panel" aria-labelledby="acc-h">
 <h2 id="acc-h">{{.T "portal.account.access.title"}}</h2>
 {{template "chip" .Access}}
@@ -12,10 +13,15 @@
 <section class="panel" aria-labelledby="pw-h">
 <h2 id="pw-h">{{.T "portal.password.label"}}</h2>
 {{if .Password}}<span class="lead muted">{{.Password}}</span>{{end}}
+<a class="btn-plain panel-action" href="/password">{{.T "portal.account.password.change"}}</a>
 </section>
 <section class="panel" aria-labelledby="au-h">
 <h2 id="au-h">{{.T "portal.account.app.title"}}</h2>
-{{if .App.Text}}{{template "chip" .App}}{{else}}<span class="lead muted">{{.T "portal.account.app.none"}}</span>{{end}}
+{{if .App.Text}}{{template "chip" .App}}{{else}}<span class="lead muted">{{.T "portal.account.app.none"}}</span>
+<form class="top-form" method="post" action="/app">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<button class="btn panel-action" type="submit">{{.T "portal.account.app.connect"}}</button>
+</form>{{end}}
 </section>
 <form class="single-form" method="post" action="/sign-out">
 <input type="hidden" name="csrf" value="{{.CSRF}}">

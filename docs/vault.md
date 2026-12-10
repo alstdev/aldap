@@ -439,7 +439,8 @@ confirms it and removed by a reset (`DELETE /v1/users/{account}/totp`,
 profiles, access state (`ok`, `disabled`, `expired`, `locked_in_ad`), ALDAP block, whether an own
 password and 2FA exist, and the valid link without its code. `{account}` is the account name, the
 UPN, the upstream DN or the account key. `POST /v1/users/{account}/link` creates a link and returns
-its code once (`Cache-Control: no-store`). The calls need the scope `admin`, vault mode
+its code once (`Cache-Control: no-store`); with `[web.portal] base_url` the answer also has the
+link as a full address of the user page (`url`), which `aldapctl user link` prints. The calls need the scope `admin`, vault mode
 (`404 not_vault` otherwise) and the open store (`503 store_locked`); they read the copies, so they
 work without the upstream. `aldapctl user list|show|link|totp-reset` call them (docs/aldapctl.md).
 

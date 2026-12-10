@@ -2,11 +2,13 @@ package admin
 
 import (
 	"errors"
+	"html/template"
 	"net/http"
 	"strings"
 
 	"aldap/internal/web"
 	"aldap/internal/web/core"
+	"aldap/internal/web/ui"
 )
 
 // connectPage is the data of the two pages that connect 2FA of an
@@ -21,7 +23,11 @@ type connectPage struct {
 	// authenticator application; shown once.
 	KeyAccount string
 	Secret     string
-	Error      string
+	// QR is the address of the secret as a QR code, an image inside the
+	// page; QRSize is its side in pixels.
+	QR     template.URL
+	QRSize int
+	Error  string
 }
 
 func (h *Handler) newConnect(w http.ResponseWriter, r *http.Request) connectPage {
@@ -58,7 +64,11 @@ func (h *Handler) connectForm(w http.ResponseWriter, r *http.Request) (connectPa
 	return p, true
 }
 
-// connectStart asks the core for a new secret and shows it once.
+// keyAddress is the scheme of the address of a 2FA secret.
+const keyAddress = "otpauth://"
+
+// connectStart asks the core for a new secret and shows it once: as a QR
+// code and as a key to type.
 func (h *Handler) connectStart(w http.ResponseWriter, r *http.Request) {
 	p, ok := h.connectForm(w, r)
 	if !ok {
@@ -70,6 +80,14 @@ func (h *Handler) connectStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.KeyAccount, p.Secret = en.Account, groupKey(en.Secret)
+	if strings.HasPrefix(en.URI, keyAddress) {
+		p.QR, p.QRSize, err = ui.QR(en.URI)
+	}
+	if err != nil || p.QR == "" {
+		// The key as text is enough to connect the application.
+		h.log.Error("QR code of a 2FA secret not drawn")
+		p.QR, p.QRSize = "", 0
+	}
 	h.render.Render(w, http.StatusOK, "connect_key", p)
 }
 

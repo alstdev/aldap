@@ -127,12 +127,13 @@ label = "Code from the link"
 hint = "The part of the link after #, for example 7KQ4-M2XD-9TPA"
 [connect.key]
 title = "Add the key to the authenticator app"
-step1 = "Open the authenticator app on your phone and add an account by entering a key."
-step2 = "Enter the account name and the key shown below."
+step1 = "Open the authenticator app on your phone and start adding an account."
+step2 = "Scan the QR code. Without a camera, enter the account name and the key by hand."
 step3 = "Enter the 6 digits the app shows for this account."
 account = "Account name"
 secret = "Key"
-once = "The key is shown only once. If you leave this page, start again with the same link."
+once = "The QR code and the key are shown only once. If you leave this page, start again with the same link."
+qr = "QR code for the authenticator app"
 submit = "Connect"
 
 [error]
@@ -597,6 +598,9 @@ valid = "Shown only once. Works once, valid for {span}, until {time}."
 copy = "Copy the code"
 copied = "Copied"
 done = "Done"
+[link.url]
+hint = "Send it to the user, or dictate the part after #. The user enters their user name themselves."
+copy = "Copy the link"
 
 [stepup]
 title = "Confirm with a 2FA code"
@@ -631,10 +635,12 @@ other = "{n} more users are not shown."
 [portal]
 sub = "Work account password"
 down = "This page cannot reach the service right now. Try again in a minute."
+back = "Back to your account"
 [portal.username]
 hint = "The same one you use at work, for example j.smith"
 [portal.password]
 label = "Password"
+yours = "The password you signed in to this page with."
 show = "Show the password"
 hide = "Hide the password"
 [portal.step]
@@ -718,10 +724,39 @@ active = "Active"
 until = "Access ends on {day}"
 [portal.account.password]
 changed = "Changed {ago}"
+change = "Change the password"
 [portal.account.app]
 title = "Authenticator app"
 none = "Not connected. Some applications ask for a 2FA code from it after the password."
 on = "Connected"
+connect = "Connect the app"
+connected = "The authenticator app is connected. Applications that ask for a 2FA code now accept the codes from it."
+[portal.code]
+info = "An authenticator app is connected to this account."
+another = "Sign in with another account"
+lost = "No access to the app?"
+invalid = "The 2FA code is not correct. Enter the next code the app shows."
+[portal.change]
+title = "Change the password"
+current = "Current password"
+after = "After saving you are signed out on every device. Sign in again with the new password."
+[portal.change.failed]
+password = "The current password is not correct. Check it and try again."
+code = "The current password or the 2FA code is not correct. Check them and try again."
+[portal.app]
+title = "Connect the authenticator app"
+step1 = "Open the authenticator app on your phone and start adding an account."
+step2 = "Scan the QR code. Without a camera, enter the account name and the key by hand."
+step3 = "Enter your password and the 6 digits the app shows below."
+qr = "QR code for the authenticator app"
+open = "Open in the app on this device"
+manual = "Enter by hand"
+once = "The QR code and the key are shown only once. If you leave this page, start connecting again."
+again = "The QR code and the key are not shown again. If the app has no entry for this account yet, start connecting again."
+[portal.app.failed]
+password = "The password is not correct. Check it and try again."
+code = "The 2FA code is not correct. Enter the next code the app shows."
+expired = "The time for connecting has run out. Start connecting again."
 [portal.licenses]
 title = "Licences"
 lead = "The programs and data this page is made of, and the terms of their use."

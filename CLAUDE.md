@@ -96,6 +96,8 @@ make fuzz           # 2 хв fuzz на ldapfilter/dn/ber
 - `shellcheck` у сесії: `pip install --target <тека> shellcheck-py` і додати `<тека>/bin` до `PATH` (releases з github.com недоступні).
 - `golangci-lint` (`misspell`) вимагає американського правопису в Go-коді: `catalog`, не `catalogue`.
 - Docker у сесії: демон запускається вручну (`dockerd --registry-mirror=https://mirror.gcr.io`). Том, створений `docker run` до `compose up`, Compose вважає чужим і попереджає: одноразові команди прикладу запускати через `compose run`.
+- Наскрізні тести вебу на справжньому ядрі: кожна відмовлена форма (пароль, код 2FA) рахується як невдалий вхід; п'ята блокує акаунт на якийсь час. Сценарій одного акаунта тримати до чотирьох відмов, ліміт не послаблювати.
+- `html/template` у значенні атрибута записує `+` як `&#43;`: тести шукають адресу (`data:`, `otpauth://`) за початком або з урахуванням цього запису.
 - `docker build` у сесії: `go mod download` у контейнері потребує `--network host`, `HTTPS_PROXY` і CA проксі як build secret; у `Dockerfile` проєкту цього не додавати.
 
 # Compact instructions

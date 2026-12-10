@@ -33,6 +33,15 @@ func everyAnswer(e *env) []resp {
 	e.core.set(func(f *fakeCore) { f.step = core.StepSetPassword })
 	out = append(out, e.post(pathSignIn, signInForm(testUser, testPassword)), e.get(pathNew),
 		e.act(pathNew, passwordForm("short", "other")), e.act(pathNew, passwordForm(newPassword, newPassword)))
+	// The pages of a signed-in person: an authenticator app, the code of
+	// the next sign-in and a change of the password.
+	out = append(out, e.post(pathSignIn, signInForm(testUser, newPassword)), e.get(pathApp), e.act(pathApp, nil),
+		e.act(pathAppConfirm, confirmForm(newPassword, "654321")), e.act(pathAppConfirm, confirmForm(newPassword, testCode)),
+		e.get(pathHome+"?notice=connected"), e.act(pathSignOut, url.Values{"then": {"sign-in"}}),
+		e.post(pathSignIn, signInForm(testUser, newPassword)), e.get(pathCode), e.act(pathCode, otpForm("654321")),
+		e.act(pathCode, otpForm(testCode)), e.get(pathChange),
+		e.act(pathChange, changeForm(newPassword, "654321", testPassword)),
+		e.act(pathChange, changeForm(newPassword, testCode, testPassword)))
 	return out
 }
 
@@ -40,7 +49,7 @@ func TestEveryAnswer_HeadersAndCookies(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	answers := everyAnswer(e)
-	if len(answers) != 21 {
+	if len(answers) != 35 {
 		t.Fatalf("%d answers", len(answers))
 	}
 	for i, r := range answers {
@@ -81,7 +90,7 @@ func TestEveryAnswer_HeadersAndCookies(t *testing.T) {
 func TestUnknownAddresses(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	for _, target := range []string{"/nothing", "/sign-in/", "/sign-in/code", "/users", "//sign-in", "/set-password/new", "/sign-out"} {
+	for _, target := range []string{"/nothing", "/sign-in/", "/sign-in/code/", "/password/", "/app/start", "/users", "//sign-in", "/set-password/new", "/sign-out"} {
 		r := e.get(target)
 		if r.Code != http.StatusNotFound {
 			t.Errorf("%s: status %d", target, r.Code)

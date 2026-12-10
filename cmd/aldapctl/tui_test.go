@@ -76,7 +76,8 @@ const tuiLinkCode = "S3CR3T-LINK-0000-1111"
 
 func (f *fakeTUI) UserLink(_ context.Context, account string) (userLink, error) {
 	f.record("link " + account)
-	return userLink{Account: "kate.king", Code: tuiLinkCode, Purpose: "password", Expires: fixedNow.Add(30 * time.Minute)}, nil
+	return userLink{Account: "kate.king", Code: tuiLinkCode, Purpose: "password", Expires: fixedNow.Add(30 * time.Minute),
+		URL: "https://password.example.org/set-password#" + tuiLinkCode}, nil
 }
 
 func (f *fakeTUI) UserTOTPReset(_ context.Context, account string) error {
@@ -776,7 +777,8 @@ func TestTUI_Users(t *testing.T) {
 	}
 	e.press("y")
 	v = e.view()
-	for _, want := range []string{"Link for setting the password of kate.king", tuiLinkCode, "for one use", "the code is not shown again"} {
+	for _, want := range []string{"Link for setting the password of kate.king", tuiLinkCode, "for one use", "the code is not shown again",
+		"https://password.example.org/set-password#" + tuiLinkCode} {
 		if !strings.Contains(v, want) {
 			t.Errorf("link screen lacks %q:\n%s", want, v)
 		}

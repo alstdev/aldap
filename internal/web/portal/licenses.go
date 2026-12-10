@@ -41,6 +41,7 @@ var own = component{license: "MIT", file: "aldap.txt"}
 // A test compares the list with the modules of cmd/aldap-web.
 var components = []component{
 	{module: "github.com/BurntSushi/toml", license: "MIT", file: "toml.txt"},
+	{module: "rsc.io/qr", license: "BSD-3-Clause", file: "qr.txt"},
 	{nameKey: "portal.licenses.go", license: "BSD-3-Clause", file: "go.txt"},
 }
 

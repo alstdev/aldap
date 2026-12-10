@@ -63,6 +63,17 @@ func TestValidate_WebRules(t *testing.T) {
 		{"portal_max_below_idle", "[web.portal]\nsession_idle = \"30m\"\nsession_max = \"29m\"\n", "web.portal.session_max", "between session_idle and 24h0m0s"},
 		{"portal_max_long", "[web.portal]\nsession_max = \"25h\"\n", "web.portal.session_max", "between session_idle and 24h0m0s"},
 		{"portal_org_long", "[web.portal]\norg_name = \"" + strings.Repeat("x", 129) + "\"\n", "web.portal.org_name", "at most 128 characters"},
+		{"portal_url_http", "[web.portal]\nbase_url = \"http://password.example.org\"\n", "web.portal.base_url", "https://host"},
+		{"portal_url_path", "[web.portal]\nbase_url = \"https://password.example.org/\"\n", "web.portal.base_url", "without a path"},
+		{"portal_url_page", "[web.portal]\nbase_url = \"https://password.example.org/set-password\"\n", "web.portal.base_url", "without a path"},
+		{"portal_url_query", "[web.portal]\nbase_url = \"https://password.example.org?x=1\"\n", "web.portal.base_url", "without a path"},
+		{"portal_url_fragment", "[web.portal]\nbase_url = \"https://password.example.org#x\"\n", "web.portal.base_url", "without a path"},
+		{"portal_url_user", "[web.portal]\nbase_url = \"https://user@password.example.org\"\n", "web.portal.base_url", "without a path"},
+		{"portal_url_no_host", "[web.portal]\nbase_url = \"https://:8443\"\n", "web.portal.base_url", "https://host"},
+		{"portal_url_port", "[web.portal]\nbase_url = \"https://password.example.org:70000\"\n", "web.portal.base_url", "port must be 1-65535"},
+		{"portal_url_empty_port", "[web.portal]\nbase_url = \"https://password.example.org:\"\n", "web.portal.base_url", "https://host"},
+		{"portal_url_space", "[web.portal]\nbase_url = \"https://password.example.org \"\n", "web.portal.base_url", "https://host"},
+		{"portal_url_long", "[web.portal]\nbase_url = \"https://" + strings.Repeat("a", 250) + ".example.org\"\n", "web.portal.base_url", "at most 255 characters"},
 		{"portal_org_newline", "[web.portal]\norg_name = \"Example\\nOrg\"\n", "web.portal.org_name", "control characters"},
 		{"portal_contacts_long", "[web.portal]\nsupport_contacts = \"" + strings.Repeat("x", 513) + "\"\n", "web.portal.support_contacts", "at most 512 characters"},
 		{"portal_contacts_control", "[web.portal]\nsupport_contacts = \"a\\u0007b\"\n", "web.portal.support_contacts", "control characters"},
@@ -93,6 +104,12 @@ func TestValidate_WebAccepted(t *testing.T) {
 	page := mustLoad(t, "[web.portal]\nsession_idle = \"5m\"\nsession_max = \"30m\"\norg_name = \"Example Org\"\nsupport_contacts = \"Help desk\\nroom 12\"\n[vault.generator]\nkind = \"chars\"\nwords = 8\nlength = 128\n")
 	if rep := validate(page); hasIssuePrefix(rep.Errors, "web") || hasIssuePrefix(rep.Errors, "vault.generator") {
 		t.Errorf("[web.portal] and [vault.generator]: %v", rep.Errors)
+	}
+	for _, addr := range []string{"https://password.example.org", "https://password.example.org:8443", "https://[2001:db8::1]:8443", "https://192.0.2.10"} {
+		c := mustLoad(t, "[web.portal]\nbase_url = \""+addr+"\"\n")
+		if rep := validate(c); hasIssuePrefix(rep.Errors, "web") || c.Web.Portal.BaseURL != addr {
+			t.Errorf("base_url %s: %v", addr, rep.Errors)
+		}
 	}
 	if p := page.Web.Portal; p.SessionIdle.D() != 5*time.Minute || p.OrgName != "Example Org" || p.SupportContacts != "Help desk\nroom 12" || page.Vault.Generator.Kind != "chars" {
 		t.Errorf("[web.portal] = %+v, generator = %+v", p, page.Vault.Generator)

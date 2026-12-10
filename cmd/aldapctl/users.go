@@ -41,6 +41,9 @@ type userLink struct {
 	Code    string    `json:"code"`
 	Purpose string    `json:"purpose"`
 	Expires time.Time `json:"expires"`
+	// URL is the link as a full address, when the daemon knows the
+	// address of the user page.
+	URL string `json:"url"`
 }
 
 func (c *client) Users(ctx context.Context) ([]userView, error) {
@@ -148,6 +151,9 @@ func cmdUserLink(s *session, args []string) error {
 	// The code is printed once and kept nowhere: not in the store, not in
 	// the events, not in the logs.
 	fmt.Fprintf(s.out(), "code for %s: %s\n", l.Account, l.Code)
+	if l.URL != "" {
+		fmt.Fprintf(s.out(), "link: %s\n", l.URL)
+	}
 	fmt.Fprintf(s.out(), "valid until %s, for one use; it is not shown again\n", fmtTime(l.Expires))
 	return nil
 }

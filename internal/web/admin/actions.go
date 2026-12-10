@@ -465,6 +465,8 @@ func (h *Handler) adminLink(w http.ResponseWriter, r *http.Request) {
 // linkView is a created link, shown once.
 type linkView struct {
 	Title string
+	// Code is the code of the link or, when the core knows the address
+	// of the user page, the full address that ends with the code.
 	Code  string
 	Valid string
 	Hint  string
@@ -473,14 +475,30 @@ type linkView struct {
 	Copy, Copied, Done string
 }
 
-// linkOf renders a created link: its code and how long it works.
+// linkOf renders a created link: its code, or its full address when the
+// core gives one, and how long it works.
 func linkOf(p *panelPage, titleKey, hintKey string, l *core.Link, back string) *linkView {
 	left := l.Expires.Sub(p.Now).Round(time.Minute)
 	if left < time.Minute {
 		left = time.Minute
 	}
 	cat := p.Catalog()
-	return &linkView{Title: p.T(titleKey, "name", l.Account), Code: l.Code, Back: back, Hint: p.T(hintKey),
+	v := &linkView{Title: p.T(titleKey, "name", l.Account), Code: l.Code, Back: back, Hint: p.T(hintKey),
 		Copy: p.T("link.copy"), Copied: p.T("link.copied"), Done: p.T("link.done"),
 		Valid: p.T("link.valid", "span", cat.Span(left), "time", cat.ClockOrDay(l.Expires, p.Now))}
+	if fullLink(l) {
+		v.Code, v.Hint, v.Copy = l.URL, p.T("link.url.hint"), p.T("link.url.copy")
+	}
+	return v
+}
+
+// maxLinkURL bounds the address of a link the panel shows.
+const maxLinkURL = 512
+
+// fullLink reports whether the core gave a usable address of the link:
+// an https address that ends with the code of this link. Anything else
+// is not shown, and the code alone is.
+func fullLink(l *core.Link) bool {
+	return l.Code != "" && len(l.URL) <= maxLinkURL && strings.HasPrefix(l.URL, "https://") &&
+		strings.HasSuffix(l.URL, "#"+l.Code) && !strings.ContainsAny(l.URL, " \t\r\n")
 }

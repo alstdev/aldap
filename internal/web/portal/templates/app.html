@@ -1,0 +1,41 @@
+{{define "content"}}{{template "top" .}}
+<main class="column column-card">
+<h1>{{.T "portal.app.title"}}</h1>
+{{if .Error}}{{template "alert" .Error}}{{end}}
+{{if .Secret}}<ol class="steps">
+<li>{{.T "portal.app.step1"}}</li>
+<li>{{.T "portal.app.step2"}}</li>
+<li>{{.T "portal.app.step3"}}</li>
+</ol>
+<img class="qr" src="{{.QR}}" alt="{{.T "portal.app.qr"}}" width="{{.QRSize}}" height="{{.QRSize}}">
+<a class="link link-center" href="{{.URI}}">{{.T "portal.app.open"}}</a>
+<div class="note note-key">
+<span class="strong">{{.T "portal.app.manual"}}</span>
+<span class="hint">{{.T "connect.key.account"}}</span>
+<span class="mono key-account">{{.Label}}</span>
+<span class="hint">{{.T "connect.key.secret"}}</span>
+<span class="mono key-secret">{{.Secret}}</span>
+</div>
+<span class="hint">{{.T "portal.app.once"}}</span>
+{{else}}<div class="note note-gap">
+<span class="lead">{{.T "portal.app.again"}}</span>
+<form class="top-form" method="post" action="/app">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<button class="link" type="submit">{{.T "connect.restart"}}</button>
+</form>
+</div>
+{{end}}<form class="single-form" method="post" action="/app/confirm" data-once>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<div class="field">
+<label for="p">{{.T "portal.password.label"}}</label>
+<span class="hint" id="p-hint">{{.T "portal.password.yours"}}</span>
+<div class="pw">
+<input class="input" id="p" name="password" type="password" autocomplete="current-password" enterkeyhint="next" aria-describedby="p-hint" required>
+{{template "eye" (.Eye "p")}}
+</div>
+</div>
+{{template "otp" .}}
+<button class="btn btn-wide" type="submit">{{.T "connect.key.submit"}}</button>
+</form>
+<a class="link link-start" href="/">{{.T "portal.back"}}</a>
+</main>{{template "foot" .}}{{end}}

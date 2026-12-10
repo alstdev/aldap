@@ -58,6 +58,11 @@ type newPage struct {
 	// words of the generator, for the script.
 	Symbols  string
 	WordList string
+	// TOTP is true on the page of a change of the password when the
+	// account has an authenticator application: the form asks for a code.
+	TOTP bool
+	// view is the template of the page: the new password or its change.
+	view string
 }
 
 func (h *Handler) newLinkPage(w http.ResponseWriter, r *http.Request) linkPage {
@@ -158,7 +163,7 @@ func (h *Handler) linkPassword(w http.ResponseWriter, r *http.Request) {
 
 // buildNew builds the «New password» page from the policy in force.
 func (h *Handler) buildNew(base *page, action, username, code string) newPage {
-	p := newPage{page: base, Action: action, Link: action == pathLinkNew, Username: username, Code: code}
+	p := newPage{page: base, Action: action, Link: action == pathLinkNew, Username: username, Code: code, view: "new"}
 	p.Back = pathSignIn
 	if p.Link {
 		p.Back = pathLink
@@ -222,7 +227,7 @@ func (h *Handler) typedPassword(w http.ResponseWriter, r *http.Request, p *newPa
 	default:
 		return password, true
 	}
-	h.render.Render(w, http.StatusUnprocessableEntity, "new", *p)
+	h.render.Render(w, http.StatusUnprocessableEntity, p.view, *p)
 	return "", false
 }
 
@@ -267,7 +272,7 @@ func (h *Handler) policyRefused(w http.ResponseWriter, p *newPage, err error) {
 			}
 		}
 	}
-	h.render.Render(w, http.StatusUnprocessableEntity, "new", *p)
+	h.render.Render(w, http.StatusUnprocessableEntity, p.view, *p)
 }
 
 // newPasswordPage is the «New password» page of an account that signed
@@ -298,14 +303,7 @@ func (h *Handler) firstPassword(w http.ResponseWriter, r *http.Request, who core
 }
 
 func (h *Handler) newPassword(w http.ResponseWriter, r *http.Request) {
-	if !h.form(w, r) {
-		return
-	}
-	if h.caller(r).Session != "" && !h.cookies.CheckSessionToken(r, r.PostForm.Get("csrf")) {
-		h.Fail(w, r, http.StatusForbidden)
-		return
-	}
-	who, account, ok := h.session(w, r, core.StepSetPassword)
+	who, account, ok := h.sessionForm(w, r, core.StepSetPassword)
 	if !ok {
 		return
 	}
@@ -326,6 +324,82 @@ func (h *Handler) newPassword(w http.ResponseWriter, r *http.Request) {
 		web.Redirect(w, pathSignIn+"?notice=saved")
 	case errors.Is(err, core.ErrPolicy):
 		h.policyRefused(w, &p, err)
+	default:
+		h.refused(w, r, err)
+	}
+}
+
+// changeOf builds the page of a change of the password for a signed-in
+// account. ok is false when the answer is written.
+func (h *Handler) changeOf(w http.ResponseWriter, r *http.Request, who core.Caller) (newPage, bool) {
+	acc, err := h.core.PortalAccount(r.Context(), who)
+	if err != nil {
+		h.refused(w, r, err)
+		return newPage{}, false
+	}
+	base := h.start(w, r, "portal.change.title")
+	if !base.ready {
+		h.Fail(w, r, http.StatusServiceUnavailable)
+		return newPage{}, false
+	}
+	base.CSRF = who.CSRF
+	p := h.buildNew(base, pathChange, acc.Account, "")
+	p.setTitle(p.T("portal.change.title"))
+	p.Back, p.TOTP, p.view = pathChange, acc.TOTP, "change"
+	return p, true
+}
+
+// changePage is the page where a signed-in person changes the own
+// password (SPEC §22.1).
+func (h *Handler) changePage(w http.ResponseWriter, r *http.Request) {
+	who, _, ok := h.session(w, r, "")
+	if !ok {
+		return
+	}
+	if p, ok := h.changeOf(w, r, who); ok {
+		h.render.Render(w, http.StatusOK, "change", p)
+	}
+}
+
+// change sends the current password, the 2FA code of an account that has
+// an authenticator application and the new password to the core. A wrong
+// current password and a wrong code read the same; the core looks at the
+// new password only when both are right.
+func (h *Handler) change(w http.ResponseWriter, r *http.Request) {
+	who, _, ok := h.sessionForm(w, r, "")
+	if !ok {
+		return
+	}
+	p, ok := h.changeOf(w, r, who)
+	if !ok {
+		return
+	}
+	password, ok := h.typedPassword(w, r, &p)
+	if !ok {
+		return
+	}
+	failed := "portal.change.failed.password"
+	if p.TOTP {
+		failed = "portal.change.failed.code"
+	}
+	current, otp := r.PostForm.Get("current"), otpField(r)
+	if current == "" || len(current) > maxPassword || (p.TOTP && otp == "") {
+		p.Error = p.T(failed)
+		h.render.Render(w, http.StatusUnauthorized, "change", p)
+		return
+	}
+	err := h.core.PortalChangePassword(r.Context(), who, current, otp, password)
+	switch {
+	case err == nil:
+		// Every session of the account ended in the core: the person signs
+		// in again with the new password.
+		h.cookies.ClearSession(w)
+		web.Redirect(w, pathSignIn+"?notice=saved")
+	case errors.Is(err, core.ErrPolicy):
+		h.policyRefused(w, &p, err)
+	case errors.Is(err, core.ErrCredentials), errors.Is(err, core.ErrCode), errors.Is(err, core.ErrInvalid):
+		p.Error = p.T(failed)
+		h.render.Render(w, http.StatusUnauthorized, "change", p)
 	default:
 		h.refused(w, r, err)
 	}

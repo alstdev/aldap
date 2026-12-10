@@ -1026,12 +1026,71 @@ func TestSettings_ProxyForm(t *testing.T) {
 	}
 }
 
+// TestLink_FullAddress: a core that knows the address of the user page
+// gives the link as a full address; the panel shows it instead of the
+// code, once, and nothing that is not such an address.
+func TestLink_FullAddress(t *testing.T) {
+	t.Parallel()
+	for _, lang := range []string{"en", "uk"} {
+		e := actionEnv(t, core.RoleOperator)
+		e.lang = langHeader[lang]
+		e.core.linkURL = testLinkURL
+		r := e.act(pathUserLink, url.Values{"account": {dnKoval}})
+		if r.Code != http.StatusOK {
+			t.Fatalf("%s: %d", lang, r.Code)
+		}
+		webtest.CheckNoInline(t, lang+" link", r.body)
+		if strings.Count(r.body, testLinkCode) != 1 || !strings.Contains(r.body, `<span class="created-code" id="created-code">`+testLinkURL+`</span>`) {
+			t.Errorf("%s: the address is not shown once", lang)
+		}
+		for _, want := range []string{e.text("link.url.hint"), ` hidden>` + e.text("link.url.copy") + `</button>`} {
+			if !strings.Contains(r.body, want) {
+				t.Errorf("%s: the answer lacks %q", lang, want)
+			}
+		}
+		for _, not := range []string{e.text("user.link.hint"), e.text("link.copy") + `</button>`, `href="` + testLinkURL} {
+			if strings.Contains(r.body, not) {
+				t.Errorf("%s: the answer has %q", lang, not)
+			}
+		}
+		if strings.Contains(e.logs.String(), testLinkCode) {
+			t.Errorf("%s: the log has the code of the link", lang)
+		}
+	}
+	// An address that is not an https address ending with this code is
+	// not shown: the code alone is.
+	for _, bad := range []string{
+		"http://password.example.org/set-password#" + testLinkCode,
+		"javascript:alert(1)#" + testLinkCode,
+		"https://password.example.org/set-password#0000-0000-0000",
+		"https://password.example.org/set-password",
+		"https://password.example.org/set password#" + testLinkCode,
+		"https://password.example.org/" + strings.Repeat("a", maxLinkURL) + "#" + testLinkCode,
+	} {
+		e := actionEnv(t, core.RoleOperator)
+		e.core.linkURL = bad
+		r := e.act(pathUserLink, url.Values{"account": {dnKoval}})
+		if r.Code != http.StatusOK || !strings.Contains(r.body, `id="created-code">`+testLinkCode+`</span>`) {
+			t.Errorf("%.60q: status %d, the code is not shown alone", bad, r.Code)
+		}
+		e.has(r, "user.link.hint", "link.copy")
+		e.hasNot(r, "link.url.hint", "link.url.copy")
+	}
+	// A link for an administrator has no address: it is used in the panel.
+	e := actionEnv(t, core.RoleAdmin)
+	e.core.linkURL = testLinkURL
+	r := e.act(pathAdminLink, url.Values{"account": {"m.bondar"}})
+	if r.Code != http.StatusOK || !strings.Contains(r.body, `id="created-code">`+testLinkCode+`</span>`) {
+		t.Errorf("administrator link: %d", r.Code)
+	}
+}
+
 // actionsDiff lists how the card with its forms differs from the mockup
 // admin-user-actions.html. The mockup draws the block form and a created
 // link at once; the panel shows each in the answer of its own request.
-// A link is shown as its code alone: the panel does not know the address
-// of the password page (docs/DECISIONS.md). names and noName are the
-// differences of the card itself (userDiff).
+// The core of the test knows the address of the user page, so the link
+// is shown as its full address, as in the mockup. names and noName are
+// the differences of the card itself (userDiff).
 var actionsDiff = map[string]struct {
 	names, noName []string
 	// form is the block form; link the created link of the mockup and
@@ -1045,10 +1104,10 @@ var actionsDiff = map[string]struct {
 		names:  []string{"/ Olena Koval", "Olena Koval", "Olena Koval", "o.koval Temporary lock until 10:46", "Until 10:46, after 10 failed sign-ins. Last address: 198.51.100.7 A temporary lock ends by itself."},
 		noName: []string{"/ o.koval", "o.koval", "o.koval", "o.koval@example.org Temporary lock until 10:46", "Until 10:46, after 10 failed sign-ins. A temporary lock ends by itself.", "Skip to content"},
 		form:   []string{"Reason", "Recorded in the history and sent with the event", "Until (optional)", "Empty: until an administrator removes the block", "Block", "Cancel"},
-		link: []string{"Password link for Olena Koval https://id.example.org/set#7KQ4-M2XD-9TPA Shown only once. Works once, valid for 30 minutes, until 11:12. " +
-			"Send it to the user, or dictate the part after #. The user enters their user name themselves.", "Copy the link"},
-		created: []string{"Password link for o.koval 7KQ4-M2XD-9TPA Shown only once. Works once, valid for 30 minutes, until 11:15. " +
-			"Send the code to the user or dictate it. The user enters their user name and this code on the password page.", "Copy the code"},
+		link: []string{"Password link for Olena Koval https://password.example.org/set-password#7KQ4-M2XD-9TPA Shown only once. Works once, valid for 30 minutes, until 11:12. " +
+			"Send it to the user, or dictate the part after #. The user enters their user name themselves."},
+		created: []string{"Password link for o.koval https://password.example.org/set-password#7KQ4-M2XD-9TPA Shown only once. Works once, valid for 30 minutes, until 11:15. " +
+			"Send it to the user, or dictate the part after #. The user enters their user name themselves."},
 		set:    "Set 3 months ago With a password link the user sets a new password on the password page. The current password works until then.",
 		linked: "Password link created, valid until 11:15 With a password link the user sets a new password on the password page. The current password works until then.",
 	},
@@ -1056,10 +1115,10 @@ var actionsDiff = map[string]struct {
 		names:  []string{"/ Olena Koval", "Olena Koval", "Olena Koval", "o.koval Тимчасове блокування до 10:46", "До 10:46, після 10 невдалих входів. Остання адреса: 198.51.100.7 Тимчасове блокування минає саме."},
 		noName: []string{"/ o.koval", "o.koval", "o.koval", "o.koval@example.org Тимчасове блокування до 10:46", "До 10:46, після 10 невдалих входів. Тимчасове блокування минає саме.", "Перейти до вмісту"},
 		form:   []string{"Причина", "Записується в історію і надсилається разом із подією", "До (необовʼязково)", "Порожньо: доки адміністратор не зніме блокування", "Заблокувати", "Скасувати"},
-		link: []string{"Посилання для встановлення пароля: Olena Koval https://id.example.org/set#7KQ4-M2XD-9TPA Показується лише один раз. Діє один раз, 30 хвилин, до 11:12. " +
-			"Надішліть його користувачеві або продиктуйте частину після #. Імʼя користувача людина вводить сама.", "Копіювати посилання"},
-		created: []string{"Посилання для встановлення пароля: o.koval 7KQ4-M2XD-9TPA Показується лише один раз. Діє один раз, 30 хвилин, до 11:15. " +
-			"Надішліть код користувачеві або продиктуйте його. Імʼя користувача й цей код людина вводить на сторінці паролів.", "Копіювати код"},
+		link: []string{"Посилання для встановлення пароля: Olena Koval https://password.example.org/set-password#7KQ4-M2XD-9TPA Показується лише один раз. Діє один раз, 30 хвилин, до 11:12. " +
+			"Надішліть його користувачеві або продиктуйте частину після #. Імʼя користувача людина вводить сама."},
+		created: []string{"Посилання для встановлення пароля: o.koval https://password.example.org/set-password#7KQ4-M2XD-9TPA Показується лише один раз. Діє один раз, 30 хвилин, до 11:15. " +
+			"Надішліть його користувачеві або продиктуйте частину після #. Імʼя користувача людина вводить сама."},
 		set:    "Встановлено 3 місяці тому За посиланням користувач встановлює новий пароль на сторінці паролів. Чинний пароль діє, доки не встановлено новий.",
 		linked: "Створено посилання для пароля, діє до 11:15 За посиланням користувач встановлює новий пароль на сторінці паролів. Чинний пароль діє, доки не встановлено новий.",
 	},
@@ -1080,6 +1139,7 @@ func TestUserActions_MatchMockup(t *testing.T) {
 	for _, lang := range []string{"en", "uk"} {
 		e := newEnv(t)
 		e.lang = langHeader[lang]
+		e.core.linkURL = testLinkURL
 		e.signIn()
 		d := actionsDiff[lang]
 		mock := mockupText(t, lang, "admin-user-actions.html")
@@ -1089,7 +1149,8 @@ func TestUserActions_MatchMockup(t *testing.T) {
 		if r.Code != http.StatusOK {
 			t.Fatalf("%s: %d", lang, r.Code)
 		}
-		sameText(t, lang+"/admin-user-actions.html (block form)", pageText(r.body, false), mock, join(d.names, d.link, []string{e.text("link.done")}), d.noName)
+		sameText(t, lang+"/admin-user-actions.html (block form)", pageText(r.body, false), mock,
+			join(d.names, d.link, []string{e.text("link.url.copy"), e.text("link.done")}), d.noName)
 
 		// A created link: the block form is closed, and the card offers no
 		// second link while this one is shown.

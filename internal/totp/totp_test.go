@@ -248,4 +248,18 @@ func TestKeyURI(t *testing.T) {
 		len(u.Query()["secret"]) != 1 || u.Query().Get("secret") != text {
 		t.Errorf("escaped URI = %q", u.String())
 	}
+	// Without an issuer the entry is named by the account alone.
+	got = KeyURI("", "j.smith", text)
+	if want := "otpauth://totp/j.smith?algorithm=SHA1&digits=6&period=30&secret=" + text; got != want {
+		t.Errorf("KeyURI without an issuer = %q, want %q", got, want)
+	}
+	// An issuer of several words is escaped in the label and in the
+	// parameter.
+	u, err = url.Parse(KeyURI("Example Org", "j.smith", text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Path != "/Example Org:j.smith" || u.Query().Get("issuer") != "Example Org" || strings.Contains(u.String(), " ") {
+		t.Errorf("issuer of two words = %q", u.String())
+	}
 }

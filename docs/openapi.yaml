@@ -181,6 +181,7 @@ components:
         code: { type: string, pattern: "^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){2}$", description: "returned once; kept nowhere" }
         purpose: { type: string, enum: [password, admin_2fa] }
         expires: { type: string, format: date-time }
+        url: { type: string, format: uri, description: "the address of the user page with the code after #; present for a password link when web.portal.base_url is set" }
     BlockRequest:
       type: object
       required: [account, reason]

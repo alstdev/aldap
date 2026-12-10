@@ -44,6 +44,9 @@ func (h *Handler) account(w http.ResponseWriter, r *http.Request) {
 	}
 	if acc.TOTP {
 		p.App = ui.Chip{Kind: "ok", Text: p.T("portal.account.app.on")}
+		if r.URL.Query().Get("notice") == "connected" {
+			p.Notice = p.T("portal.account.app.connected")
+		}
 	}
 	h.render.Render(w, http.StatusOK, "account", p)
 }

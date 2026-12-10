@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.17.0]
+- Stage 25c (user page, signed-in person; docs/web.md, «User page»): an account with an authenticator app signs in on the user page in two steps, the password and then the 2FA code.
+- A signed-in person changes the own password: the current password, the 2FA code where an app is connected, the new password with the rules, the generator and the live check. After the change the person signs in again.
+- A signed-in person connects an authenticator app: the secret is shown once as a QR code, as an address for an app on the same device and as a key to type, and is connected with the password and the first code. The entry in the app is named by the organisation from the settings.
+- New key `[web.portal] base_url` of the core (docs/config.md): the address of the user page. With it a created password link is given as a full address that ends with `#` and the code: in the panel (with «Copy the link»), in `aldapctl user link`, in the TUI and in the API answers (`url`). Without the key nothing changes: the code alone.
+- The page of the panel that connects the authenticator app of an administrator shows a QR code next to the key.
+- New dependency `rsc.io/qr` (BSD-3-Clause), listed on the licences page of the user page.
+
 ## [0.16.0]
 - Stage 25b (user page, script; docs/web.md, «What the script adds»): a password generator on the «New password» page with two kinds, words and random characters. A generated password meets the password policy in force, is entered in both fields, shown and can be copied. It is made in the browser and reaches the server only with the form.
 - The rules of the password are marked as met while the password is typed, with its current length.

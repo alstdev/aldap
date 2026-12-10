@@ -21,3 +21,50 @@
 
 {{define "foot"}}
 <footer class="foot"><a href="/licenses">{{.T "portal.licenses.title"}}</a></footer>{{end}}
+
+{{define "password-rules"}}<div class="rules-box">
+<span class="strong" id="rules-title">{{.T "portal.new.rules"}}</span>
+<ul class="rules" aria-labelledby="rules-title" data-rules="n" data-symbols="{{.Symbols}}" data-todo="{{.T "portal.new.state.todo"}}" data-ok="{{.T "portal.new.state.ok"}}" data-count="{{.T "portal.new.count"}}">
+{{range .Rules}}<li class="rule" data-rule="{{.Name}}"{{if .Limit}} data-limit="{{.Limit}}"{{end}}{{if .State}} data-state="{{.State}}"{{end}}>
+{{template "icon-rule" .StateText}}
+<span>{{.Text}}{{if .Limit}}<span class="rule-count" hidden></span>{{end}}{{if .Detail}}<span class="rule-detail mono">{{.Detail}}</span>{{end}}</span>
+</li>
+{{end}}</ul>
+{{range .Notes}}<span class="hint">{{.}}</span>
+{{end}}</div>
+<div id="words" data-words="{{.WordList}}" hidden></div>
+<div class="gen" data-generator="{{.Kind}}" data-count="{{.Words}}" data-length="{{.Length}}" data-min="{{.Min}}" data-max="{{.Max}}" data-name="{{.Username}}" data-list="words" data-field="n" data-repeat="r" hidden>
+<fieldset class="gen-set">
+<legend>{{.T "portal.new.generator.title"}}</legend>
+<div class="gen-kinds">
+<button class="gen-kind" type="button" data-kind="words" aria-pressed="{{if eq .Kind "words"}}true{{else}}false{{end}}">{{.T "portal.new.generator.words"}}</button>
+<button class="gen-kind" type="button" data-kind="chars" aria-pressed="{{if eq .Kind "chars"}}true{{else}}false{{end}}">{{.T "portal.new.generator.chars"}}</button>
+</div>
+</fieldset>
+<button class="btn-plain btn-icon" type="button" data-generate="{{.T "portal.new.generator.again"}}">{{template "icon-refresh"}}<span>{{.T "portal.new.generator.generate"}}</span></button>
+<div class="generated" role="status" hidden>
+<span class="hint">{{.T "portal.new.generator.result"}}</span>
+<span class="generated-value" id="generated"></span>
+<span class="small">{{.T "portal.new.generator.filled"}}</span>
+<button class="btn-plain" type="button" data-copy="generated" data-copied="{{.T "link.copied"}}" hidden>{{.T "portal.new.generator.copy"}}</button>
+</div>
+</div>{{end}}
+
+{{define "password-fields"}}<div class="field">
+<label for="n">{{.T "portal.new.title"}}</label>
+<div class="pw">
+<input class="input" id="n" name="new-password" type="password" autocomplete="new-password" enterkeyhint="next" aria-describedby="rules-title"{{if .Error}} aria-invalid="true"{{end}} required>
+{{template "eye" (.Eye "n")}}
+</div>
+</div>
+<div class="field">
+<label for="r">{{.T "portal.new.repeat"}}</label>
+<input class="input" id="r" name="repeat-password" type="password" autocomplete="new-password" enterkeyhint="done" required>
+</div>
+<span class="hint">{{.T "portal.new.hint"}}</span>{{end}}
+
+{{define "otp"}}<div class="field">
+<label for="c">{{.T "signin.otp.label"}}</label>
+<span class="hint" id="c-hint">{{.T "signin.otp.hint"}}</span>
+<input class="input input-code" id="c" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-describedby="c-hint" required>
+</div>{{end}}

@@ -30,6 +30,14 @@ const (
 	newPassword  = "S3CR3T-Maple-Tiger-River-47"
 	testLink     = "7KQ4-M2XD-9TPA"
 	testSymbols  = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
+	// testSession2 and testCSRF2 are the session a right 2FA code opens.
+	testSession2 = "c2Vzc2lvbi1hZnRlci10aGUtY29kZS0wMTIzNDU2Nzg5YWJjZGVm"
+	testCSRF2    = "Y3NyZi1hZnRlci10aGUtY29kZS0wMTIzNDU2Nzg5YWJjZGVmZ2hp"
+	// testCode is the 2FA code the fake accepts; testKey is the key of
+	// the mockups and testKeyURI its address.
+	testCode   = "123456"
+	testKey    = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+	testKeyURI = "otpauth://totp/Example%20Org:j.smith?algorithm=SHA1&digits=6&issuer=Example+Org&period=30&secret=" + testKey
 )
 
 // testNow is the clock of the pages in the tests.
@@ -57,6 +65,14 @@ type fakeCore struct {
 	linkUser string
 	// broken names the rules the next new password breaks.
 	broken []string
+	// session is the identifier of the open session: the one of the
+	// sign-in, or the one a right 2FA code replaced it with.
+	session string
+	// pending is true while a new 2FA secret waits for its first code.
+	pending bool
+	// enrolment, when set, is what the core answers instead of the secret
+	// of the mockups.
+	enrolment *core.Enrolment
 	// calls lists the calls in order: "name arg"; callers their callers.
 	calls   []string
 	callers []core.Caller
@@ -134,8 +150,19 @@ func coreError(status int, code string) error {
 
 // held checks the session of a call.
 func (f *fakeCore) held(who core.Caller) error {
-	if !f.signedIn || who.Session != testSession {
+	if !f.signedIn || who.Session != f.session {
 		return core.ErrSession
+	}
+	return nil
+}
+
+// signedInStep checks the session of a call of a signed-in person.
+func (f *fakeCore) signedInStep(who core.Caller) error {
+	if err := f.held(who); err != nil {
+		return err
+	}
+	if f.step != "" {
+		return coreError(http.StatusForbidden, "wrong_step")
 	}
 	return nil
 }
@@ -167,9 +194,33 @@ func (f *fakeCore) PortalLogin(_ context.Context, who core.Caller, username, pas
 	if username != testUser || password != f.password {
 		return core.PortalLogin{}, coreError(http.StatusUnauthorized, "invalid_credentials")
 	}
-	f.signedIn = true
+	f.signedIn, f.session = true, testSession
+	if f.account.TOTP && f.step == "" {
+		f.step = core.StepTOTP
+	}
 	return core.PortalLogin{Session: testSession, CSRF: testCSRF,
 		PortalSession: core.PortalSession{Account: testUser, Step: f.step, Expires: testNow.Add(15 * time.Minute)}}, nil
+}
+
+func (f *fakeCore) PortalCode(_ context.Context, who core.Caller, code string) (core.PortalLogin, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.note(who, "code"); err != nil {
+		return core.PortalLogin{}, err
+	}
+	if err := f.held(who); err != nil {
+		return core.PortalLogin{}, err
+	}
+	if f.step != core.StepTOTP {
+		return core.PortalLogin{}, coreError(http.StatusForbidden, "wrong_step")
+	}
+	if code != testCode {
+		return core.PortalLogin{}, coreError(http.StatusForbidden, "invalid_code")
+	}
+	// The session of the first step ends; a new one opens the account.
+	f.step, f.session = "", testSession2
+	return core.PortalLogin{Session: testSession2, CSRF: testCSRF2,
+		PortalSession: core.PortalSession{Account: testUser, Expires: testNow.Add(15 * time.Minute)}}, nil
 }
 
 func (f *fakeCore) PortalSession(_ context.Context, who core.Caller) (core.PortalSession, error) {
@@ -255,6 +306,64 @@ func (f *fakeCore) PortalSetPassword(_ context.Context, who core.Caller, passwor
 		return coreError(http.StatusForbidden, "wrong_step")
 	}
 	return f.accept(password)
+}
+
+func (f *fakeCore) PortalChangePassword(_ context.Context, who core.Caller, current, code, password string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.note(who, "change-password"); err != nil {
+		return err
+	}
+	if err := f.signedInStep(who); err != nil {
+		return err
+	}
+	// One answer for a wrong password and a wrong code, as the core gives.
+	if current != f.password || (f.account.TOTP && code != testCode) {
+		return coreError(http.StatusForbidden, "invalid_credentials")
+	}
+	return f.accept(password)
+}
+
+func (f *fakeCore) PortalTOTPStart(_ context.Context, who core.Caller) (core.Enrolment, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.note(who, "totp-start"); err != nil {
+		return core.Enrolment{}, err
+	}
+	if err := f.signedInStep(who); err != nil {
+		return core.Enrolment{}, err
+	}
+	if f.account.TOTP {
+		return core.Enrolment{}, coreError(http.StatusConflict, "exists")
+	}
+	f.pending = true
+	if f.enrolment != nil {
+		return *f.enrolment, nil
+	}
+	return core.Enrolment{Account: testUser, Secret: testKey, URI: testKeyURI}, nil
+}
+
+func (f *fakeCore) PortalTOTPConfirm(_ context.Context, who core.Caller, password, code string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.note(who, "totp-confirm"); err != nil {
+		return err
+	}
+	if err := f.signedInStep(who); err != nil {
+		return err
+	}
+	switch {
+	case password != f.password:
+		return coreError(http.StatusForbidden, "invalid_credentials")
+	case f.account.TOTP:
+		return coreError(http.StatusConflict, "exists")
+	case !f.pending:
+		return coreError(http.StatusNotFound, "not_found")
+	case code != testCode:
+		return coreError(http.StatusForbidden, "invalid_code")
+	}
+	f.account.TOTP, f.pending = true, false
+	return nil
 }
 
 // env is a user page behind the checks of web.Server, as in production.
@@ -420,6 +529,14 @@ func (e *env) signIn() string {
 	r := e.post(pathSignIn, signInForm(testUser, testPassword))
 	if r.Code != http.StatusSeeOther {
 		e.t.Fatalf("sign-in: %d\n%s", r.Code, r.body)
+	}
+	if r.Header().Get("Location") != pathCode {
+		return r.Header().Get("Location")
+	}
+	// An account with an authenticator application: the second step.
+	r = e.act(pathCode, url.Values{"otp": {testCode}})
+	if r.Code != http.StatusSeeOther {
+		e.t.Fatalf("sign-in code: %d\n%s", r.Code, r.body)
 	}
 	return r.Header().Get("Location")
 }

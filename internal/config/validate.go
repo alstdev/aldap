@@ -2153,6 +2153,38 @@ func (p *WebPortal) validate(path string, rep *Report) {
 	if msg := PageText(p.SupportContacts, WebMaxSupportContacts, true); msg != "" {
 		rep.errorf(path+".support_contacts", "%s", msg)
 	}
+	if p.BaseURL != "" {
+		if err := CheckSiteURL(p.BaseURL); err != nil {
+			rep.errorf(path+".base_url", "%v", err)
+		}
+	}
+}
+
+// webMaxSiteURL bounds the address of a site.
+const webMaxSiteURL = 255
+
+// CheckSiteURL checks the address of a site as people open it: https, a
+// host, an optional port and nothing more. A link built from it must
+// lead where the administrator wrote, so no user, path, query or
+// fragment is accepted.
+func CheckSiteURL(raw string) error {
+	const form = "must be https://host or https://host:port without a path"
+	if len(raw) > webMaxSiteURL {
+		return fmt.Errorf("must be at most %d characters", webMaxSiteURL)
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
+		u.Opaque != "" || u.ForceQuery || u.Path != "" || strings.ContainsAny(raw, " \t\r\n#?\\") {
+		return errors.New(form)
+	}
+	if p := u.Port(); p != "" {
+		if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 {
+			return errors.New("port must be 1-65535")
+		}
+	} else if strings.HasSuffix(u.Host, ":") {
+		return errors.New(form)
+	}
+	return nil
 }
 
 // Bounds of the panel sessions (SPEC §20.2, §21): a longer idle time or a

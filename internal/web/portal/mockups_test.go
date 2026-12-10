@@ -92,19 +92,12 @@ var (
 		"uk": {"Згенерований пароль Його вже введено в обидва поля нижче. Збережіть його в менеджері паролів або запамʼятайте.", "Копіювати"},
 	}
 	// The copy of the directory holds no display names: the page shows
-	// the account name alone. The change of the password and the
-	// connection of an authenticator app are not built yet.
-	accountMockup = texts{
-		"en": {"Jane Smith · j.smith", "Change the password", "Connect the app"},
-		"uk": {"Jane Smith · j.smith", "Змінити пароль", "Підключити застосунок"},
-	}
-	accountOnly = texts{"en": {"j.smith"}, "uk": {"j.smith"}}
-	// The component that draws the QR code is not linked yet; the lines
-	// of its entry are the ones the mockup has more of.
-	licensesMockup = texts{
-		"en": {"rsc.io/qr Licence: BSD-3-Clause", "Licence text"}, //nolint:misspell // the texts of the page, in British English
-		"uk": {"rsc.io/qr Ліцензія: BSD-3-Clause", "Текст ліцензії"},
-	}
+	// the account name alone.
+	accountMockup = texts{"en": {"Jane Smith · j.smith"}, "uk": {"Jane Smith · j.smith"}}
+	accountOnly   = texts{"en": {"j.smith"}, "uk": {"j.smith"}}
+	// The mockup draws the QR code as a drawing, and drawings are not
+	// read; the page shows an image, whose text is.
+	qrText = texts{"en": {"@QR code for the authenticator app"}, "uk": {"@QR-код для застосунку-автентифікатора"}}
 )
 
 // TestPages_MatchMockups compares the pages with their mockups, text by
@@ -139,7 +132,21 @@ func TestPages_MatchMockups(t *testing.T) {
 			e.signIn()
 			return e.get(pathHome)
 		}, menuOpen: true, onlyMockup: accountMockup, onlyPage: accountOnly},
-		{mockup: "portal-licenses.html", open: func(e *env) resp { return e.get(pathLicenses) }, onlyMockup: licensesMockup},
+		{mockup: "portal-licenses.html", open: func(e *env) resp { return e.get(pathLicenses) }},
+		{mockup: "portal-sign-in-code.html", open: func(e *env) resp {
+			e.core.account.TOTP = true
+			e.post(pathSignIn, signInForm(testUser, testPassword))
+			return e.get(pathCode)
+		}},
+		{mockup: "portal-change-password.html", open: func(e *env) resp {
+			e.core.account.TOTP = true
+			e.signIn()
+			return e.get(pathChange)
+		}, onlyPage: generated},
+		{mockup: "portal-connect-app.html", open: func(e *env) resp {
+			e.signIn()
+			return e.act(pathApp, nil)
+		}, onlyPage: qrText},
 	}
 	for _, lang := range []string{"en", "uk"} {
 		for _, tc := range cases {

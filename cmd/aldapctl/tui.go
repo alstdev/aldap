@@ -775,8 +775,12 @@ func userOverlay(u userView) *overlay {
 // linkOverlay shows the code of a new link. It is kept nowhere else: not
 // in the status line, not in a file; closing the screen forgets it.
 func linkOverlay(l userLink) *overlay {
-	return &overlay{title: "Link for setting the password of " + l.Account, hint: "esc closes; the code is not shown again",
+	o := &overlay{title: "Link for setting the password of " + l.Account, hint: "esc closes; the code is not shown again",
 		rows: [][2]string{{"code", l.Code}, {"valid until", fmtTime(l.Expires) + ", for one use"}}}
+	if l.URL != "" {
+		o.rows = append(o.rows, [2]string{"link", l.URL})
+	}
+	return o
 }
 
 // parseBlockInput reads "[duration] reason…": a first word that is a

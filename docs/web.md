@@ -194,7 +194,7 @@ from the pages, not merely disabled.
 | Page | Address | Shows |
 |---|---|---|
 | Sign-in | `/sign-in` | name, password and 2FA code in one form; the answer to a refused sign-in is the same whatever the cause |
-| Connecting 2FA | `/connect` | the one-time link of an administrator, then the key for the authenticator application and the check of the first code |
+| Connecting 2FA | `/connect` | the one-time link of an administrator, then the QR code and the key for the authenticator application and the check of the first code |
 | Overview | `/` | directory servers, directory copy and an update on hold, password storage, blocks, applications, the ten latest events, settings weaker than recommended |
 | Users | `/users` | the accounts of the directory copies, 25 on a page: access, own password, authenticator app, last sign-in; search by name (`q`), filters (`filter`: `blocked`, `disabled`, `no_password`, `locked`) with the number of accounts behind each, pages (`page`) |
 | Card of a user | `/users/card?account=<DN>` | access in the directory and here, who blocked the account and why, temporary locks, own password, authenticator app, the history the event buffer still holds |
@@ -251,8 +251,10 @@ role again with every call.
   configuration has none.
 - The code of a created link is in the answer of the form only: no address shows it again, and it
   is not written to the log. The page shows the code, how long it works and a button that copies
-  it (shown when the browser can copy). The panel does not know the address of the user page, so it
-  shows the code and not an address (`docs/DECISIONS.md`).
+  it (shown when the browser can copy). When the core knows the address of the user page
+  (`[web.portal] base_url` of the core, `docs/config.md`), a password link is shown and copied as
+  a full address that ends with `#` and the code; without that key, as the code alone. A link for
+  an administrator is always a code: it is entered in the panel itself.
 - The settings form stores only what differs: a value left as it was keeps what the storage
   holds, a value equal to the configuration file is not stored. In `proxy` the form has the
   lifetime of links alone.
@@ -268,9 +270,12 @@ from the settings of the panel, and never the name of the product.
 | Page | Address | Shows |
 |---|---|---|
 | Sign-in | `/sign-in` | name and password; during a transition period, the hint about the current work password |
+| 2FA code | `/sign-in/code` | the second step of the sign-in of an account with an authenticator app: the code, «Sign in with another account», the contacts of the IT support |
 | Setting a password | `/set-password` | step 1: the name and the code of a password link; a password link leads here with its code after `#` |
 | New password | `/set-password/new`, `/new-password` | the rules of the password policy in force with the full list of symbols, the new password and its repeat. The first address is step 2 of a password link; the second one is for an account that signed in with its current work password during a transition period |
-| Account | `/` | access to the work applications, when the password was changed, whether an authenticator app is connected, sign-out |
+| Account | `/` | access to the work applications, when the password was changed, whether an authenticator app is connected, the ways to the two pages below, sign-out |
+| Changing the password | `/password` | the current password, the 2FA code of an account with an authenticator app, the rules, the new password and its repeat |
+| Connecting an authenticator app | `/app` | the QR code, the address for an application on the same device, the account name and the key to type; then the password and the first code of the application |
 | Licences | `/licenses` | the licence of the program and of every third-party component built into the container, each with its full text. The page needs no sign-in and works while the core does not answer; every other page links to it at the bottom |
 
 - A refused sign-in reads the same whatever its cause: a wrong name or password, a lock, a block, a
@@ -289,9 +294,21 @@ from the settings of the panel, and never the name of the product.
 - Every step works without the script: the code of a link can be typed by hand, and the core
   checks every password whatever the page showed.
 
-Not part of this version: the 2FA code as the second step of the sign-in, the change of the
-password and the connection of an authenticator app. An account with a connected authenticator
-app cannot sign in on the user page yet.
+- An account with an authenticator app signs in in two steps. The session of the first step
+  opens nothing but the page of the code; a right code replaces it with a new session. «Sign in
+  with another account» ends it.
+- A change of the password asks for the current password and, with an authenticator app, for its
+  code. A wrong current password and a wrong code read the same. After the change every session
+  of the account has ended, this one included: the person signs in again.
+- The secret of an authenticator app is shown once, in the answer of the form that created it:
+  as a QR code (an image inside the page), as an `otpauth://` address and as a key in groups of
+  four characters. The address `/app` itself shows nothing and leads to the account page. After a
+  refused password or code the secret is not shown again; the person enters the next code of the
+  application or starts again, which makes a new secret. The application is connected by the
+  password and the first code together. An entry in the application is named by the organisation
+  from the settings and the account name; without that name, by the account name alone.
+- An account with a connected authenticator app is not offered a second one; the app is
+  disconnected by an administrator in the panel.
 
 ### What the script adds
 
@@ -476,6 +493,7 @@ State of the checks:
 | current Chromium | every step by a script, both languages, widths 1280, 360 and 320 | passed |
 | current Chromium, user page | sign-in, a refused sign-in, a password link, a refused and an accepted password, the account page, the menu, sign-out; both languages, both themes, widths 1280, 360 and 320 | passed |
 | current Chromium, script of the user page | showing a password, the code of a link taken from the address, the live check of the rules, both kinds of generated password and the copy button, a double click on «Save the password», the page of the licences with its texts open; both languages, both themes, widths 1280, 360 and 320 | passed |
+| current Chromium, pages of a signed-in person | connecting an authenticator app (the QR code is read back by a decoder and holds the address of the key), a refused code, «Start again», a double click on «Connect», Back after connecting, the sign-in with the 2FA code and a refused code, the change of the password with a refused code and a generated password, «Sign in with another account»; the QR code on the page of the panel; both languages, both themes, widths 1280, 360 and 320 | passed |
 | Chrome 109 | by hand | not checked: this version is not available where the project is built |
 | Firefox 115 | by hand | not checked: this version is not available where the project is built |
 | Safari 16 | by hand | not checked |

@@ -53,7 +53,7 @@ usage error.
 | `user unblock <account>` * | `DELETE /v1/blocks/{account}` |
 | `user list [--json]` | `GET /v1/users` |
 | `user show <account> [--json]` | `GET /v1/users/{account}` |
-| `user link <account>` * | `POST /v1/users/{account}/link`; prints the code once |
+| `user link <account>` * | `POST /v1/users/{account}/link`; prints the code once, and the link as a full address when the daemon knows the address of the user page (`[web.portal] base_url`) |
 | `user totp-reset <account>` * | `DELETE /v1/users/{account}/totp` |
 | `store status [--json]` | `GET /v1/store` |
 | `store unlock` * | `POST /v1/store/unlock` (one Keyholder release) |

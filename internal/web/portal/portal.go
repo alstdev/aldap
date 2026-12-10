@@ -1,6 +1,7 @@
 // Package portal is the user page (SPEC §22): sign-in, setting the own
 // password with a password link or after a sign-in with the current work
-// password, and the account screen. Every page is built from the answers
+// password, the account screen, the change of the password and the
+// connection of an authenticator application. Every page is built from the answers
 // of the core; the page decides nothing itself. Sessions, the limits of
 // sign-in, the access of an account and the password policy are checked
 // by the core on every call.
@@ -31,24 +32,35 @@ var templates embed.FS
 type Core interface {
 	PortalInfo(ctx context.Context, who core.Caller) (core.PortalInfo, error)
 	PortalLogin(ctx context.Context, who core.Caller, username, password string) (core.PortalLogin, error)
+	PortalCode(ctx context.Context, who core.Caller, code string) (core.PortalLogin, error)
 	PortalSession(ctx context.Context, who core.Caller) (core.PortalSession, error)
 	PortalLogout(ctx context.Context, who core.Caller) error
 	PortalAccount(ctx context.Context, who core.Caller) (core.PortalAccount, error)
 	PortalLinkCheck(ctx context.Context, who core.Caller, username, link string) error
 	PortalLinkPassword(ctx context.Context, who core.Caller, username, link, password string) error
 	PortalSetPassword(ctx context.Context, who core.Caller, password string) error
+	PortalChangePassword(ctx context.Context, who core.Caller, current, code, password string) error
+	PortalTOTPStart(ctx context.Context, who core.Caller) (core.Enrolment, error)
+	PortalTOTPConfirm(ctx context.Context, who core.Caller, password, code string) error
 }
 
 // Paths of the user page.
 const (
-	pathHome    = "/"
-	pathSignIn  = "/sign-in"
+	pathHome   = "/"
+	pathSignIn = "/sign-in"
+	// pathCode is the second step of a sign-in: the 2FA code.
+	pathCode    = "/sign-in/code"
 	pathSignOut = "/sign-out"
 	// pathLink is the address a password link leads to; the code of the
 	// link follows "#" and never reaches the server with the address.
 	pathLink    = "/set-password"
 	pathLinkNew = "/set-password/new"
 	pathNew     = "/new-password"
+	pathChange  = "/password"
+	// pathApp starts the connection of an authenticator application and
+	// shows its secret once; pathAppConfirm takes the first code.
+	pathApp        = "/app"
+	pathAppConfirm = "/app/confirm"
 )
 
 // Bounds of the form values.
@@ -58,6 +70,8 @@ const (
 	// maxPassword is the longest password that is passed on to the core,
 	// in bytes; the policy of the core sets the real limit.
 	maxPassword = 1024
+	// codeDigits is the length of a 2FA code.
+	codeDigits = 6
 )
 
 // infoTTL is how long the texts and the password rules of the core are
@@ -114,12 +128,19 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("POST "+ui.PrefsPath, h.prefs)
 	h.mux.HandleFunc("GET "+pathSignIn, h.signInPage)
 	h.mux.HandleFunc("POST "+pathSignIn, h.signIn)
+	h.mux.HandleFunc("GET "+pathCode, h.codePage)
+	h.mux.HandleFunc("POST "+pathCode, h.code)
 	h.mux.HandleFunc("POST "+pathSignOut, h.signOut)
 	h.mux.HandleFunc("GET "+pathLink, h.linkPage)
 	h.mux.HandleFunc("POST "+pathLink, h.linkCheck)
 	h.mux.HandleFunc("POST "+pathLinkNew, h.linkPassword)
 	h.mux.HandleFunc("GET "+pathNew, h.newPasswordPage)
 	h.mux.HandleFunc("POST "+pathNew, h.newPassword)
+	h.mux.HandleFunc("GET "+pathChange, h.changePage)
+	h.mux.HandleFunc("POST "+pathChange, h.change)
+	h.mux.HandleFunc("GET "+pathApp, h.appPage)
+	h.mux.HandleFunc("POST "+pathApp, h.appStart)
+	h.mux.HandleFunc("POST "+pathAppConfirm, h.appConfirm)
 	h.mux.HandleFunc("GET "+pathLicenses, h.licenses)
 	h.mux.HandleFunc("GET "+pathHome+"{$}", h.account)
 	return h, nil
@@ -241,8 +262,11 @@ func (p *page) setTitle(title string) {
 
 // stepPath is where a session that waits for a step belongs.
 func stepPath(step string) string {
-	if step == core.StepSetPassword {
+	switch step {
+	case core.StepSetPassword:
 		return pathNew
+	case core.StepTOTP:
+		return pathCode
 	}
 	return pathHome
 }
@@ -340,6 +364,34 @@ func (h *Handler) form(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	return true
+}
+
+// sessionForm parses the form of a page behind a session, checks its
+// token and returns the caller whose session waits for step. ok is
+// false when the answer is written.
+func (h *Handler) sessionForm(w http.ResponseWriter, r *http.Request, step string) (who core.Caller, account string, ok bool) {
+	if !h.form(w, r) {
+		return who, "", false
+	}
+	if h.caller(r).Session != "" && !h.cookies.CheckSessionToken(r, r.PostForm.Get("csrf")) {
+		h.Fail(w, r, http.StatusForbidden)
+		return who, "", false
+	}
+	return h.session(w, r, step)
+}
+
+// otpField returns the 2FA code of a form: six digits, or nothing.
+func otpField(r *http.Request) string {
+	code := field(r, "otp", codeDigits)
+	if len(code) != codeDigits {
+		return ""
+	}
+	for _, c := range code {
+		if c < '0' || c > '9' {
+			return ""
+		}
+	}
+	return code
 }
 
 // field returns a form value without the spaces around it; a value

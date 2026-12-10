@@ -328,3 +328,55 @@ func TestScript_GeneratorBounds(t *testing.T) {
 		})
 	}
 }
+
+// TestScript_SecondPages: the script serves the pages of a signed-in
+// person as it serves the «New password» page: forms are sent once, each
+// password field has its own button, the generator fills the two fields
+// of the new password and leaves the current one alone.
+func TestScript_SecondPages(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.signIn()
+	change, app := e.get(pathChange).body, e.act(pathApp, nil).body
+	e.core.set(func(f *fakeCore) { f.account.TOTP = true })
+	e.act(pathSignOut, nil)
+	e.post(pathSignIn, signInForm(testUser, testPassword))
+	code := e.get(pathCode).body
+	// The pages are run in a browser of their own: this one waits for a
+	// code and is not shown the sign-in page the script is read from.
+	e = newEnv(t)
+	form := "form[data-once]"
+	for name, page := range map[string]string{"code": code, "change": change, "app": app} {
+		if strings.Count(page, "data-once") != 1 {
+			t.Fatalf("%s: %d forms that are sent once", name, strings.Count(page, "data-once"))
+		}
+		got := e.run(webtest.ScriptCase{HTML: page, Steps: []webtest.Step{{"submit", form}, {"submit", form}, {"pageshow"}, {"submit", form}}})
+		if !reflect.DeepEqual(got, []any{true, false, true}) {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+	// Two password fields, two buttons: each shows its own field.
+	got := e.run(webtest.ScriptCase{HTML: change, Steps: []webtest.Step{
+		{"all", "[data-eye]", "shown"}, {"click", `[data-eye="current"]`}, {"get", "#current", "type"}, {"get", "#n", "type"},
+		{"click", `[data-eye="n"]`}, {"get", "#current", "type"}, {"get", "#n", "type"}, {"get", "#r", "type"},
+	}})
+	same(t, got, []any{[]any{true, true}, "text", "password", "text", "text", "password"})
+	got = e.run(webtest.ScriptCase{HTML: app, Steps: []webtest.Step{{"click", `[data-eye="p"]`}, {"get", "#p", "type"}}})
+	same(t, got, []any{"text"})
+	// The generator and the rules work on the new password.
+	got = e.run(webtest.ScriptCase{HTML: change, Steps: []webtest.Step{
+		{"type", "#current", testPassword}, {"get", "[data-generator]", "shown"}, {"click", "[data-generate]"},
+		{"get", "#generated", "text"}, {"get", "#n", "value"}, {"get", "#r", "value"}, {"get", "#current", "value"},
+		{"all", "[data-rule]", "@data-state"},
+	}})
+	password, _ := got[1].(string)
+	if got[0] != true || len(password) < 15 || got[2] != password || got[3] != password || got[4] != testPassword {
+		t.Fatalf("the generator on the change page: %v", got)
+	}
+	for _, state := range got[5].([]any) {
+		if state != "ok" {
+			t.Errorf("a generated password breaks a rule: %v", got[5])
+			break
+		}
+	}
+}

@@ -469,9 +469,21 @@ func (c *controller) PortalTOTPStart(key string) (webapi.Enrolment, error) {
 	if err != nil {
 		return webapi.Enrolment{}, err
 	}
+	page, err := v.pw.Page()
+	if err != nil {
+		return webapi.Enrolment{}, vaultAPIError(err)
+	}
 	text := totp.EncodeSecret(secret)
 	c.pending.put(key, secret, v.now())
-	return webapi.Enrolment{Account: u.acct.Name(), Secret: text, URI: totp.KeyURI(totpIssuer, u.acct.Name(), text)}, nil
+	return webapi.Enrolment{Account: u.acct.Name(), Secret: text, URI: totp.KeyURI(userIssuer(page.OrgName), u.acct.Name(), text)}, nil
+}
+
+// userIssuer names the entry of a user in the authenticator application:
+// the organization from the settings. The user page names no product
+// (SPEC §22.2), so without that name the entry has the account alone. A
+// colon would end the name in the label of the entry.
+func userIssuer(org string) string {
+	return strings.Join(strings.Fields(strings.ReplaceAll(org, ":", " ")), " ")
 }
 
 // PortalTOTPConfirm implements webapi.Portal: the current password and a

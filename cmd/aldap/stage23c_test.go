@@ -42,6 +42,12 @@ type pageRun struct {
 // continues [profile.app] (the transition period).
 func startPage(t *testing.T, appExtra string) *pageRun {
 	t.Helper()
+	return startPageWith(t, appExtra, "")
+}
+
+// startPageWith is startPage with further keys of [web.portal].
+func startPageWith(t *testing.T, appExtra, portalExtra string) *pageRun {
+	t.Helper()
 	tokenFile := filepath.Join(t.TempDir(), "page-token")
 	if err := os.WriteFile(tokenFile, []byte(tPageToken+"\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -55,7 +61,7 @@ session_idle = "5m"
 session_max = "30m"
 org_name = "Example Org"
 support_contacts = "Help desk\nroom 12"
-`, tokenFile)
+`, tokenFile) + portalExtra
 	return &pageRun{panelRun: startPanelApp(t, "vault", extra, appExtra)}
 }
 

@@ -12,12 +12,15 @@ const (
 	DecisionReject  = "reject"
 )
 
-// Link is a created one-time link. Code is in this answer only.
+// Link is a created one-time link. Code is in this answer only. URL is
+// the address that opens the user page with the code; empty when the
+// core does not know the address of the user page.
 type Link struct {
 	Account string    `json:"account"`
 	Code    string    `json:"code"`
 	Purpose string    `json:"purpose"`
 	Expires time.Time `json:"expires"`
+	URL     string    `json:"url"`
 }
 
 // SettingsUpdate is the full set of values kept in the storage: a value

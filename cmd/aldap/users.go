@@ -235,7 +235,22 @@ func (c *controller) UserLink(_ context.Context, account, by string) (api.UserLi
 	if err != nil {
 		return api.UserLink{}, vaultAPIError(err)
 	}
-	return api.UserLink{Account: ca.acct.Name(), Code: l.Code, Purpose: l.Purpose, Expires: l.Expires}, nil
+	return api.UserLink{Account: ca.acct.Name(), Code: l.Code, Purpose: l.Purpose, Expires: l.Expires,
+		URL: portalLinkURL(c.daemon().cfg.Web.Portal.BaseURL, l.Code)}, nil
+}
+
+// portalLinkPath is the page of the user page a password link opens
+// (aldap-web portal). The code follows "#": a browser never sends that
+// part of an address to a server.
+const portalLinkPath = "/set-password"
+
+// portalLinkURL returns a password link as a full address, or nothing
+// when the address of the user page is not configured.
+func portalLinkURL(base, code string) string {
+	if base == "" {
+		return ""
+	}
+	return base + portalLinkPath + "#" + code
 }
 
 // UserTOTPReset implements api.Vault.

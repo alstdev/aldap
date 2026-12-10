@@ -3,6 +3,7 @@ package admin
 import (
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -30,9 +31,14 @@ func TestConnect_Flow(t *testing.T) {
 	if r.Code != http.StatusOK {
 		t.Fatalf("start: %d", r.Code)
 	}
-	e.has(r, "connect.key.title", "connect.key.step1", "connect.key.once", "connect.key.submit")
+	e.has(r, "connect.key.title", "connect.key.step1", "connect.key.step2", "connect.key.once", "connect.key.qr", "connect.key.submit")
+	// The QR code is an image inside the page, with its size.
+	qr := regexp.MustCompile(`<img class="qr" src="data:image/png;base64,[A-Za-z0-9/=&#;]+" alt="[^"]+" width="(\d+)" height="(\d+)">`).FindStringSubmatch(r.body)
+	if qr == nil || qr[1] != qr[2] || qr[1] == "0" {
+		t.Fatalf("the QR code: %v", qr)
+	}
 	// The key is shown in groups of four, with the account name, and
-	// nowhere else on the page (no address for a QR image, no copy).
+	// nowhere else on the page (no address of the key, no copy).
 	if !strings.Contains(r.body, "JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP") || !strings.Contains(r.body, `<span class="secret mono">`+testUser+`</span>`) {
 		t.Fatal("the key or the account name is not shown")
 	}
@@ -61,8 +67,8 @@ func TestConnect_Flow(t *testing.T) {
 		t.Fatalf("wrong code: %d", r.Code)
 	}
 	e.has(r, "connect.code_invalid", "connect.restart")
-	e.hasNot(r, "connect.key.once")
-	if strings.Contains(r.body, "JBSW") || !strings.Contains(r.body, `name="link" value="`+testLink+`"`) {
+	e.hasNot(r, "connect.key.once", "connect.key.qr")
+	if strings.Contains(r.body, "JBSW") || strings.Contains(r.body, "data:image") || !strings.Contains(r.body, `name="link" value="`+testLink+`"`) {
 		t.Error("the key is shown again, or the link is lost")
 	}
 	// The refused code is tied to its field for a screen reader.
@@ -82,6 +88,27 @@ func TestConnect_Flow(t *testing.T) {
 
 // TestConnect_RefusalsLookTheSame: an unknown name, a wrong code of the
 // link and a used link read the same (SPEC §18.5).
+// TestConnect_WithoutQR: an address of the key that cannot be drawn does
+// not stop the connection: the key as text is shown, the code is not.
+func TestConnect_WithoutQR(t *testing.T) {
+	t.Parallel()
+	for _, uri := range []string{"-", "https://example.org/?secret=" + testSecret, "otpauth://totp/" + strings.Repeat("a", 600)} {
+		e := newEnv(t)
+		e.core.enrollURI = uri
+		e.get(pathConnect)
+		r := e.post(pathConnect, connectForm(testUser, testLink))
+		if r.Code != http.StatusOK || !strings.Contains(r.body, "JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP") {
+			t.Fatalf("%.30q: status %d, no key", uri, r.Code)
+		}
+		if strings.Contains(r.body, "<img") || strings.Contains(r.body, "example.org/?secret") {
+			t.Errorf("%.30q: the page shows an image or the address", uri)
+		}
+		if logs := e.logs.String(); !strings.Contains(logs, "QR code of a 2FA secret not drawn") || strings.Contains(logs, testSecret) {
+			t.Errorf("%.30q: the log: %s", uri, logs)
+		}
+	}
+}
+
 func TestConnect_RefusalsLookTheSame(t *testing.T) {
 	t.Parallel()
 	var first string

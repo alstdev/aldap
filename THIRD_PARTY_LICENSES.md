@@ -54,4 +54,5 @@ ALDAP is licensed under MIT. The following dependencies are distributed with the
 | golang.org/x/sys | BSD-3-Clause | https://cs.opensource.google/go/x/sys/+/v0.50.0:LICENSE |
 | golang.org/x/text/transform | BSD-3-Clause | https://cs.opensource.google/go/x/text/+/v0.44.0:LICENSE |
 | google.golang.org/protobuf | BSD-3-Clause | https://github.com/protocolbuffers/protobuf-go/blob/v1.36.12/LICENSE |
+| rsc.io/qr | BSD-3-Clause | https://github.com/rsc/qr/blob/v0.2.0/LICENSE |
 

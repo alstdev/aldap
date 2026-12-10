@@ -1,0 +1,20 @@
+{{define "content"}}{{template "top" .}}
+<main class="column column-card">
+<h1>{{.T "signin.title"}}</h1>
+{{if .Error}}{{template "alert" .Error}}{{end}}
+<div class="tip">{{template "icon-info"}}<span>{{.T "portal.code.info"}}</span></div>
+<form class="single-form" method="post" action="/sign-in/code" data-once>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+{{template "otp" .}}
+<button class="btn btn-wide" type="submit">{{.T "signin.submit"}}</button>
+</form>
+<form class="top-form" method="post" action="/sign-out">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="then" value="sign-in">
+<button class="link" type="submit">{{.T "portal.code.another"}}</button>
+</form>
+<div class="note note-gap">
+<span class="strong">{{.T "portal.code.lost"}}</span>
+<span class="lead">{{.Support}}</span>
+</div>
+</main>{{template "foot" .}}{{end}}
