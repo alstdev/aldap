@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -134,16 +135,32 @@ type webRun struct {
 
 func (b *webBench) start(t *testing.T) *webRun {
 	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan int, 1)
-	stdout := &safeBuffer{}
 	r := &webRun{b: b, sigs: make(chan os.Signal)}
 	opts := daemonOptions{LogOut: b.logs, EventsOut: b.logs, Secrets: secret.Default, Argon2: fastArgon, Hostname: "aldap-test", WebNow: b.clk.now}
-	go func() { done <- serve(ctx, b.path, true, opts, r.sigs, stdout) }()
-	waitFor(t, func() bool { return strings.Contains(stdout.String(), "listening") || len(done) > 0 })
-	if len(done) > 0 {
-		cancel()
-		t.Fatalf("serve exited early:\n%s", b.logs.String())
+	var (
+		cancel context.CancelFunc
+		done   chan int
+	)
+	// The ports of a bench are fixed, so a restart binds them again. While
+	// the daemon is down the kernel may lend one of them to a connection
+	// of another test process for a moment: the start is repeated until
+	// the port is free again. Any other early exit fails the test at once.
+	for attempt := 0; ; attempt++ {
+		ctx, stop := context.WithCancel(context.Background())
+		exit := make(chan int, 1)
+		stdout := &safeBuffer{}
+		seen := len(b.logs.String())
+		go func() { exit <- serve(ctx, b.path, true, opts, r.sigs, stdout) }()
+		waitFor(t, func() bool { return strings.Contains(stdout.String(), "listening") || len(exit) > 0 })
+		if len(exit) == 0 {
+			cancel, done = stop, exit
+			break
+		}
+		stop()
+		if attempt >= 40 || !strings.Contains(b.logs.String()[seen:], "address already in use") {
+			t.Fatalf("serve exited early:\n%s", b.logs.String())
+		}
+		time.Sleep(250 * time.Millisecond)
 	}
 	var once sync.Once
 	r.stop = func() {
@@ -396,6 +413,34 @@ func ldapsAddrOf(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return cfg.Profiles["app"].Listen[0]
+}
+
+// TestWebBench_RestartWhilePortBusy: a restart of the bench waits for a
+// port that something else holds for a moment, instead of failing the
+// test that restarts the daemon.
+func TestWebBench_RestartWhilePortBusy(t *testing.T) {
+	b := newWebBench(t, "")
+	r := b.start(t)
+	r.stop()
+	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", ldapsAddrOf(t, b.path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	released := make(chan struct{})
+	go func() {
+		time.Sleep(600 * time.Millisecond)
+		_ = ln.Close()
+		close(released)
+	}()
+	r = b.start(t)
+	select {
+	case <-released:
+	default:
+		t.Fatal("the daemon started while its port was held")
+	}
+	if status, _ := r.login(t, tRescuePass, ""); status != http.StatusOK {
+		t.Fatalf("sign-in after the restart: %d", status)
+	}
 }
 
 // TestWeb_Reload: a reload replaces the client token and keeps the

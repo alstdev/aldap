@@ -377,12 +377,25 @@ func TestStore_FileHalvesAndBlocks(t *testing.T) {
 func restart(t *testing.T, r *running) *running {
 	t.Helper()
 	logs := &safeBuffer{}
-	d, err := loadDaemon(r.path, true, daemonOptions{LogOut: logs, EventsOut: logs, Secrets: secret.Default, Argon2: fastArgon, Hostname: "aldap-test"})
-	if err != nil {
-		t.Fatalf("restart: %v", err)
-	}
-	if err := d.start(context.Background()); err != nil {
-		t.Fatalf("start: %v", err)
+	// The ports are those of the first run. While the daemon is down the
+	// kernel may lend one of them to a connection of another test process
+	// for a moment: the start is repeated until the port is free again.
+	var d *daemon
+	for attempt := 0; ; attempt++ {
+		var err error
+		d, err = loadDaemon(r.path, true, daemonOptions{LogOut: logs, EventsOut: logs, Secrets: secret.Default, Argon2: fastArgon, Hostname: "aldap-test"})
+		if err != nil {
+			t.Fatalf("restart: %v", err)
+		}
+		if err = d.start(context.Background()); err == nil {
+			break
+		}
+		d.stop()
+		d.state.close()
+		if attempt >= 40 || !strings.Contains(err.Error(), "address already in use") {
+			t.Fatalf("start: %v", err)
+		}
+		time.Sleep(250 * time.Millisecond)
 	}
 	t.Cleanup(func() {
 		d.stop()
