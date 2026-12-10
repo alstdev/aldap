@@ -149,6 +149,47 @@ func replicaAccounts(data any) []dirstate.Account {
 // profile (a value SyncReplica or DecodeReplica returned).
 func ReplicaAccounts(data any) []dirstate.Account { return replicaAccounts(data) }
 
+// ReplicaAccountsNamed returns, from the indexes of a copy of the profile,
+// the service fields of the users whose account name (sAMAccountName,
+// uid) is name or whose userPrincipalName is upn, compared without case;
+// each user once. Its cost does not grow with the size of the copy.
+func ReplicaAccountsNamed(data any, name, upn string) []dirstate.Account {
+	rd, ok := data.(*replicaData)
+	if !ok || rd == nil {
+		return nil
+	}
+	var out []dirstate.Account
+	seen := map[int]bool{}
+	add := func(idx []int) {
+		for _, i := range idx {
+			if !seen[i] {
+				seen[i] = true
+				out = append(out, rd.users[i].acct)
+			}
+		}
+	}
+	if name != "" {
+		add(rd.byName[strings.ToLower(name)])
+	}
+	if upn != "" {
+		add(rd.byAlias[strings.ToLower(upn)])
+	}
+	return out
+}
+
+// ReplicaAccount returns the service fields of the user of a copy of the
+// profile with this account key, from the index of the copy.
+func ReplicaAccount(data any, key string) (dirstate.Account, bool) {
+	rd, ok := data.(*replicaData)
+	if !ok || rd == nil {
+		return dirstate.Account{}, false
+	}
+	if u := rd.lookup(key); u != nil {
+		return u.acct, true
+	}
+	return dirstate.Account{}, false
+}
+
 // GuardDiff compares a new copy of the profile with the current one
 // (SPEC §17.3): both are values SyncReplica or DecodeReplica returned.
 func GuardDiff(cur, next any) dirstate.Diff {

@@ -37,10 +37,11 @@ type portalUser struct {
 	profiles []*servedProfile
 }
 
-// portalUsers returns the accounts match accepts from the copies of the
-// auth = "local" profiles, merged by account key. Every copy is read to
-// the end, so the time does not tell where an account stands.
-func (d *daemon) portalUsers(match func(*dirstate.Account) bool) []portalUser {
+// portalUsers returns the accounts find returns from the copies of the
+// auth = "local" profiles, merged by account key. find looks in the
+// indexes of a copy, so a request of the page costs the same whatever the
+// size of the copies (every copy is asked).
+func (d *daemon) portalUsers(find func(data any) []dirstate.Account) []portalUser {
 	var out []portalUser
 	index := map[string]int{}
 	for _, sp := range d.profiles {
@@ -51,17 +52,12 @@ func (d *daemon) portalUsers(match func(*dirstate.Account) bool) []portalUser {
 		if !ok {
 			continue
 		}
-		accounts := vdir.ReplicaAccounts(data)
-		for i := range accounts {
-			a := &accounts[i]
-			if !match(a) {
-				continue
-			}
+		for _, a := range find(data) {
 			at, seen := index[a.Key()]
 			if !seen {
 				at = len(out)
 				index[a.Key()] = at
-				out = append(out, portalUser{acct: *a})
+				out = append(out, portalUser{acct: a})
 			}
 			out[at].profiles = append(out[at].profiles, sp)
 		}
@@ -69,30 +65,27 @@ func (d *daemon) portalUsers(match func(*dirstate.Account) bool) []portalUser {
 	return out
 }
 
-// portalMatcher returns the test "the person typed the name of this
+// portalFinder returns the lookup of "the person typed the name of this
 // account": the account name, DOMAIN\name or the UPN. A DN or an account
 // key is not a name of the sign-in form.
-func portalMatcher(name string) func(*dirstate.Account) bool {
+func portalFinder(name string) func(data any) []dirstate.Account {
 	name = strings.TrimSpace(name)
 	bare := name
 	if i := strings.LastIndex(bare, `\`); i >= 0 {
 		bare = bare[i+1:]
 	}
-	return func(a *dirstate.Account) bool {
-		switch {
-		case name == "":
-			return false
-		case bare != "" && strings.EqualFold(a.SAM, bare):
-			return true
+	return func(data any) []dirstate.Account {
+		if name == "" {
+			return nil
 		}
-		return a.UPN != "" && strings.EqualFold(a.UPN, name)
+		return vdir.ReplicaAccountsNamed(data, bare, name)
 	}
 }
 
 // portalByName finds the one account a typed name denotes; two accounts
 // under one name denote none.
 func (d *daemon) portalByName(name string) *portalUser {
-	found := d.portalUsers(portalMatcher(name))
+	found := d.portalUsers(portalFinder(name))
 	if len(found) != 1 {
 		return nil
 	}
@@ -101,7 +94,12 @@ func (d *daemon) portalByName(name string) *portalUser {
 
 // portalByKey finds an account by its key.
 func (d *daemon) portalByKey(key string) *portalUser {
-	found := d.portalUsers(func(a *dirstate.Account) bool { return a.Key() == key })
+	found := d.portalUsers(func(data any) []dirstate.Account {
+		if a, ok := vdir.ReplicaAccount(data, key); ok {
+			return []dirstate.Account{a}
+		}
+		return nil
+	})
 	if len(found) != 1 {
 		return nil
 	}
