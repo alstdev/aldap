@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"aldap/internal/dirstate"
 	"aldap/internal/listener"
@@ -192,8 +193,10 @@ func ReplicaAccount(data any, key string) (dirstate.Account, bool) {
 
 // GuardDiff compares a new copy of the profile with the current one
 // (SPEC §17.3): both are values SyncReplica or DecodeReplica returned.
-func GuardDiff(cur, next any) dirstate.Diff {
-	return dirstate.Compare(replicaAccounts(cur), replicaAccounts(next))
+// The access state is read at now; respectLockout is
+// directory.respect_lockout (dirstate.Compare).
+func GuardDiff(cur, next any, now time.Time, respectLockout bool) dirstate.Diff {
+	return dirstate.Compare(replicaAccounts(cur), replicaAccounts(next), now, respectLockout)
 }
 
 // replicaFormat is the version of the encoded copy.

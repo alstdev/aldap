@@ -111,7 +111,7 @@ components:
         synced_at: { type: string, format: date-time }
         before: { type: integer, description: "accounts in the current copy" }
         after: { type: integer, description: "accounts in the held snapshot" }
-        lost: { type: integer, description: "accounts of the current copy the snapshot removes or disables" }
+        lost: { type: integer, description: "accounts of the current copy the snapshot removes, or disables, expires or locks out (refused at sign-in)" }
         percent: { type: number, description: "lost as a percentage of before (one decimal)" }
         changes:
           type: array
@@ -121,7 +121,7 @@ components:
             properties:
               account: { type: string }
               dn: { type: string }
-              change: { type: string, enum: [removed, disabled] }
+              change: { type: string, enum: [removed, disabled, expired, locked_in_ad], description: "removed from the copy, or the reason a sign-in is refused (locked_in_ad only with directory.respect_lockout)" }
         decision: { type: string, enum: [approve, reject], description: "set in the answer of a decision" }
     StoreStatus:
       type: object
@@ -850,7 +850,7 @@ paths:
       parameters: [{ name: profile, in: path, required: true, schema: { type: string } }]
       description: |
         The snapshot held by the sync guard ([directory] guard_percent, guard_min_users;
-        server.mode = vault): the accounts it removes or disables. 404 not_held when none,
+        server.mode = vault): the accounts it removes, disables, expires or locks out. 404 not_held when none,
         404 not_found for an unknown profile, 409 not_replica without cache.mode = replica.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/HeldSnapshot" } } } }

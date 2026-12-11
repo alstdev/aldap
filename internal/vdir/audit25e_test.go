@@ -6,11 +6,13 @@ package vdir
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"aldap/internal/config"
+	"aldap/internal/dirstate"
 	"aldap/internal/upstream"
 )
 
@@ -119,4 +121,37 @@ func TestAudit25e_ReplicaSync_TruncatedMembership(t *testing.T) {
 	}
 	t.Fatalf("a member search cut at the size limit of the directory became the copy: the group has %d of %d members",
 		len(data.(*replicaData).mem.byName["staff"].members), full)
+}
+
+// TestAudit25e_Guard_CountsExpiredAccounts: the sync guard counts an
+// account that the new snapshot makes expired like one it disables
+// (finding E-18): the sign-in refuses both the same way (SPEC §17.2).
+// Before the fix a directory that set accountExpires in the past on every
+// account locked everyone out of the own passwords without sync_held.
+func TestAudit25e_Guard_CountsExpiredAccounts(t *testing.T) {
+	f := accessFixture(t, false)
+	cur := f.d.o.Replica.(staticReplica).data
+	now := time.Now()
+	past := strconv.FormatInt(dirstate.ToFileTime(time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)), 10)
+	expired := 0
+	for _, a := range ReplicaAccounts(cur) {
+		if a.Refusal(now, false) != "" {
+			continue
+		}
+		f.setAttr(t, a.DN, "accountExpires", past)
+		expired++
+	}
+	next, _, err := f.d.SyncReplica(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := GuardDiff(cur, next, now, false)
+	if g := (dirstate.Guard{Percent: 20, MinUsers: 1}); !g.Holds(d) || d.Lost != expired {
+		t.Fatalf("the guard applies a snapshot that expires %d of %d accounts: lost=%d percent=%v", expired, d.Before, d.Lost, d.Percent)
+	}
+	for _, c := range d.Changes {
+		if c.Change != dirstate.ChangeExpired {
+			t.Errorf("change %+v, want %q", c, dirstate.ChangeExpired)
+		}
+	}
 }

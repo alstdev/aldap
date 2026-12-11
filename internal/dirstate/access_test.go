@@ -136,7 +136,7 @@ func TestGuard(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			d := Compare(tt.before, tt.after())
+			d := Compare(tt.before, tt.after(), time.Now(), false)
 			if d.Lost != tt.lost || d.Percent != tt.percent || d.Before != len(tt.before) {
 				t.Fatalf("diff = before %d lost %d percent %v, want lost %d percent %v", d.Before, d.Lost, d.Percent, tt.lost, tt.percent)
 			}
@@ -158,13 +158,13 @@ func TestGuard(t *testing.T) {
 		})
 	}
 	// A first sync has no current copy: nothing is lost, nothing held.
-	if d := Compare(nil, before); d.Lost != 0 || g.Holds(d) {
+	if d := Compare(nil, before, time.Now(), false); d.Lost != 0 || g.Holds(d) {
 		t.Fatalf("first sync = %+v", d)
 	}
 	// An account disabled already before is not lost again.
 	dis := accounts(1, "d")
 	dis[0].UAC |= uacAccountDisable
-	if d := Compare(dis, dis); d.Lost != 0 {
+	if d := Compare(dis, dis, time.Now(), false); d.Lost != 0 {
 		t.Fatalf("already disabled counted: %+v", d)
 	}
 }

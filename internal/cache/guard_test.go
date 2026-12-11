@@ -37,7 +37,7 @@ func guarded(clk *clock, ev events.Sink, applied *[]*Snapshot) *Replica {
 	g := dirstate.Guard{Percent: 20, MinUsers: 20}
 	return NewReplica(ReplicaOptions{Profile: "app", Upstream: "ad", Interval: time.Minute, Events: ev, Logger: slog.New(slog.DiscardHandler), Now: clk.now,
 		Guard: func(cur, next any) (dirstate.Diff, bool) {
-			d := dirstate.Compare(asAccounts(cur), asAccounts(next))
+			d := dirstate.Compare(asAccounts(cur), asAccounts(next), clk.now(), false)
 			return d, g.Holds(d)
 		},
 		OnApply: func(s *Snapshot) { *applied = append(*applied, s) }})

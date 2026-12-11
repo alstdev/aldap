@@ -254,7 +254,9 @@ unchanged.
 A sync that removes or disables more than `directory.guard_percent` (default 20) of the accounts of
 the copy in force is held when that copy has at least `directory.guard_min_users` (default 20)
 accounts (SPEC §17.3). The copy in force keeps serving; the first sync of a profile is never held.
-`guard_percent = 0` holds any loss.
+`guard_percent = 0` holds any loss. An account counts as disabled for every reason of the access
+state above: the new copy refuses it (disabled, `accountExpires` passed, or `lockoutTime` set with
+`directory.respect_lockout = true`) and the copy in force did not.
 
 | | API (scope `admin`) | CLI |
 |---|---|---|
@@ -263,11 +265,11 @@ accounts (SPEC §17.3). The copy in force keeps serving; the first sync of a pro
 | Reject | `POST /v1/sync/{profile}/held {"decision": "reject", "id"}` | `aldapctl sync reject <profile>` |
 
 The review lists the accounts the snapshot removes or disables (`before`, `after`, `lost`,
-`percent`, `changes`). A held snapshot has an `id`; a decision that carries it applies only to that
-snapshot (`409 held_changed` when a newer one replaced it), and aldapctl always sends the one it
-showed. Approve applies the snapshot; reject drops it and the copy stays. A held snapshot lives in
-memory only: a newer held sync replaces it, a sync within the limit applies and clears it, a
-restart drops it.
+`percent`, `changes` with `change` = `removed`, `disabled`, `expired` or `locked_in_ad`). A held
+snapshot has an `id`; a decision that carries it applies only to that snapshot (`409 held_changed`
+when a newer one replaced it), and aldapctl always sends the one it showed. Approve applies the
+snapshot; reject drops it and the copy stays. A held snapshot lives in memory only: a newer held
+sync replaces it, a sync within the limit applies and clears it, a restart drops it.
 
 Events: `sync_held` (high, once per held change), `sync_approved`, `sync_rejected` (medium, `by`).
 

@@ -99,17 +99,17 @@ func (p *replicaDisk) load() {
 
 // guard is cache.ReplicaOptions.Guard: the [directory] settings in force.
 func (v *vaultState) guard(cur, next any) (dirstate.Diff, bool) {
-	d := vdir.GuardDiff(cur, next)
 	g := v.guardCfg.Load()
 	if g == nil {
-		return d, false
+		return vdir.GuardDiff(cur, next, v.now(), false), false
 	}
+	d := vdir.GuardDiff(cur, next, v.now(), g.RespectLockout)
 	return d, g.Holds(d)
 }
 
 // setDirectory takes the [directory] settings of a started configuration.
 func (v *vaultState) setDirectory(c config.Directory) {
-	v.guardCfg.Store(&dirstate.Guard{Percent: c.GuardPercent, MinUsers: c.GuardMinUsers})
+	v.guardCfg.Store(&dirstate.Guard{Percent: c.GuardPercent, MinUsers: c.GuardMinUsers, RespectLockout: c.RespectLockout})
 }
 
 // registerReplicas makes the copies of a started generation the ones the

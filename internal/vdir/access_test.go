@@ -286,7 +286,7 @@ func TestReplica_EncodeDecode(t *testing.T) {
 	if _, _, err := other.d.DecodeReplica(b); err == nil {
 		t.Fatal("decoded a copy of other groups")
 	}
-	if d := GuardDiff(data, back); d.Lost != 0 || d.Before != n {
+	if d := GuardDiff(data, back, time.Now(), false); d.Lost != 0 || d.Before != n {
 		t.Fatalf("GuardDiff(same) = %+v", d)
 	}
 }

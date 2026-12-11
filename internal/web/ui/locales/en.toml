@@ -628,6 +628,8 @@ none = "The service has no list of the changes."
 [sync.change]
 removed = "Leaves the directory copy"
 disabled = "Disabled in the directory"
+expired = "Expired in the directory"
+locked_ad = "Locked in the directory"
 [sync.more]
 one = "{n} more user is not shown."
 other = "{n} more users are not shown."

@@ -328,6 +328,14 @@ type changeView struct {
 	What string
 }
 
+// changeKeys are the texts of the kinds of change of a held update; any
+// other kind reads as leaving the copy.
+var changeKeys = map[string]string{
+	"disabled":     "sync.change.disabled",
+	"expired":      "sync.change.expired",
+	"locked_in_ad": "sync.change.locked_ad",
+}
+
 // syncPage shows a held update of a directory copy (SPEC §17.3).
 type syncPage struct {
 	*panelPage
@@ -375,8 +383,8 @@ func (h *Handler) syncReview(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		v := changeView{Name: c.Account, Sub: c.DN, What: p.T("sync.change.removed")}
-		if c.Change == "disabled" {
-			v.What = p.T("sync.change.disabled")
+		if key, ok := changeKeys[c.Change]; ok {
+			v.What = p.T(key)
 		}
 		p.Changes = append(p.Changes, v)
 	}

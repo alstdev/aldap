@@ -25,7 +25,7 @@ const (
 type HeldChange struct {
 	Account string `json:"account"`
 	DN      string `json:"dn"`
-	// Change is removed or disabled.
+	// Change is removed, disabled, expired or locked_in_ad.
 	Change string `json:"change"`
 }
 
