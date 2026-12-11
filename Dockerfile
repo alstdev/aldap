@@ -8,7 +8,7 @@
 
 ARG GO_MINOR=1.26
 # Pinned (docs/DECISIONS.md «DHI tags»), same defaults as build.sh (TestDHITagsPinned).
-ARG DHI_GOLANG_TAG=1.26.11-debian13-dev
+ARG DHI_GOLANG_TAG=1.26.12-debian13-dev
 ARG DHI_STATIC_TAG=20250419-debian13
 # Base image digests (sha256:<64 hex>). build.sh resolves the digest of every
 # base image tag it pulls and passes it here, so the build uses exactly that

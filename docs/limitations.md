@@ -220,6 +220,7 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
 
 ## Agent build environment only
 
-`make vuln` (the proxy denies `vuln.go.dev`) and `make licenses` (licence URLs not resolvable
-offline; with an auto-downloaded toolchain `go-licenses` also needs `GOROOT` set to it) do not run
-in the environment that implemented the project; both run in CI on every push.
+`make licenses` (licence URLs not resolvable offline; with an auto-downloaded toolchain
+`go-licenses` also needs `GOROOT` set to it) does not run unchanged in the environment that
+implemented the project, and `make vuln` runs there only with another database address (the proxy
+denies `vuln.go.dev`); both run unchanged in CI on every push.

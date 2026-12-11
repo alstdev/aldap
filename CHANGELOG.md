@@ -13,6 +13,7 @@
 - Panel: connecting the 2FA of an administrator again ends the sessions of that account; a sign-in that began before the emergency administrator was replaced is refused.
 - Web containers: a silent connection with the PROXY protocol no longer delays the others; one address holds at most 64 connections; a request target that is not a path gets 400; `OPTIONS *` passes the checks of every request.
 - Deployment: `.dockerignore` keeps secrets and local files out of image builds. In `deploy/compose/` the API of the core for the web containers listens on the network `web` only, and every service limits its logs. The first-start commands create the secret files readable by their owner only.
+- Toolchain raised to go1.26.12 and `dhi.io/golang:1.26.12-debian13-dev` (GO-2026-7037, GO-2026-7049, GO-2026-7051 and GO-2026-7052 in `net/http`, reported by govulncheck).
 - docs: `THREAT_MODEL.md`, `AUDIT.md`, `TRACEABILITY.md` (SPEC §15–§24), `security.md`, `limitations.md`.
 
 ## [0.18.0]
