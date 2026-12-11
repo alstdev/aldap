@@ -83,6 +83,9 @@ type hasher struct {
 	mu  sync.RWMutex
 	p   Params
 	sem chan struct{}
+	// stored holds the costs of the slowest stored hash learned since the
+	// costs were last set (Vault.Dummy reads them from the store).
+	stored Params
 	// web bounds the computations of web calls (WebCall) to half of sem,
 	// at least one, so that the binds of applications always keep the
 	// rest (SPEC §20.2: sign-ins on the pages do not lock the sign-in to
@@ -132,7 +135,7 @@ func (h *hasher) configure(p Params, maxParallel int) error {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.p = p
+	h.p, h.stored = p, Params{}
 	if cap(h.sem) != maxParallel {
 		h.sem = make(chan struct{}, maxParallel)
 		h.web = make(chan struct{}, webShare(maxParallel))
@@ -232,12 +235,36 @@ func (h *hasher) verify(ctx context.Context, phc string, password []byte) (ok, s
 	return ok, stale, nil
 }
 
-// dummy spends one hash computation with the current costs on password
-// and discards the result (SPEC §18.1: an unknown account costs as much
-// as a wrong password).
+// dummy spends one hash computation on password and discards the result
+// (SPEC §18.1: an unknown account costs as much as a wrong password). It
+// uses the current costs, or those of the slowest stored hash when they
+// take longer: a hash keeps its costs until its owner signs in, so after
+// the costs are lowered a wrong password for it costs more than the
+// current costs.
 func (h *hasher) dummy(ctx context.Context, password []byte) error {
-	_, err := h.derive(ctx, password, h.dummySalt, h.params(), keyBytes)
+	h.mu.RLock()
+	p := h.p
+	if h.stored.work() > p.work() {
+		p = h.stored
+	}
+	h.mu.RUnlock()
+	_, err := h.derive(ctx, password, h.dummySalt, p, keyBytes)
 	return err
+}
+
+// learn notes the costs of a stored hash for dummy.
+func (h *hasher) learn(p Params) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if p.work() > h.stored.work() {
+		h.stored = p
+	}
+}
+
+// work estimates the time of a computation with p: memory times passes,
+// shared by the lanes.
+func (p Params) work() uint64 {
+	return uint64(p.Memory) * uint64(p.Time) / uint64(max(p.Threads, 1))
 }
 
 var b64 = base64.RawStdEncoding

@@ -241,3 +241,65 @@ func TestAudit25e_ReuseWindow_Shortened(t *testing.T) {
 		t.Fatal("a string accepted 10m ago is accepted again with totp_reuse_window = 1m")
 	}
 }
+
+// TestAudit25e_LoweredCosts_PlaceholderNotFaster: a stored hash keeps the
+// costs it was computed with until its owner signs in. After [vault.hash]
+// is lowered (64 MiB and 3 passes to the floor), the placeholder of an
+// unknown name is computed with the highest costs of the stored hashes,
+// so a wrong password of an account with an own password does not take
+// longer than an unknown name (finding E-7; SPEC §18.1: the same costs,
+// §22.2). After every hash was recomputed, a reload brings the
+// placeholder back to the costs in force. Fastest of several runs and a
+// generous ratio keep the test stable on a loaded machine.
+func TestAudit25e_LoweredCosts_PlaceholderNotFaster(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	c := testConfig()
+	c.Hash = Params{Memory: 64 * 1024, Time: 3, Threads: 1}
+	if err := f.v.Configure(c); err != nil {
+		t.Fatal(err)
+	}
+	const own = "S3CR3T-own-Passw0rd-a17"
+	if err := f.v.SetPassword(ctx, alice, []byte(own), ViaLink); err != nil {
+		t.Fatal(err)
+	}
+	c.Hash = Params{Memory: MinMemoryKiB, Time: MinTime, Threads: 1}
+	if err := f.v.Configure(c); err != nil { // the administrator lowers the costs
+		t.Fatal(err)
+	}
+	fastest := func(run func()) time.Duration {
+		best := time.Duration(1 << 62)
+		for range 3 {
+			t0 := time.Now()
+			run()
+			best = min(best, time.Since(t0))
+		}
+		return best
+	}
+	wrong := []byte("Wrong-Passw0rd-of-someone-1")
+	checkWrong := func() {
+		if out, err := f.v.Check(ctx, alice.Key, wrong); err != nil || out != Wrong {
+			t.Fatalf("check: %v %v", out, err)
+		}
+	}
+	dummy := func() {
+		if err := f.v.Dummy(ctx, wrong); err != nil {
+			t.Fatal(err)
+		}
+	}
+	known, unknown := fastest(checkWrong), fastest(dummy)
+	if known > unknown*3/2 {
+		t.Fatalf("a wrong password of an account takes %v, the placeholder of an unknown name %v", known, unknown)
+	}
+	// The owner signs in: the hash is recomputed with the costs in force.
+	if out, err := f.v.Check(ctx, alice.Key, []byte(own)); err != nil || out != OK {
+		t.Fatalf("sign-in: %v %v", out, err)
+	}
+	if err := f.v.Configure(c); err != nil { // a reload
+		t.Fatal(err)
+	}
+	known, unknown = fastest(checkWrong), fastest(dummy)
+	if unknown > known*3/2 {
+		t.Fatalf("after the reload: a wrong password of an account takes %v, the placeholder %v", known, unknown)
+	}
+}

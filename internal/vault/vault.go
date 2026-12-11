@@ -12,6 +12,7 @@ package vault
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -133,6 +134,11 @@ type Vault struct {
 	settings *settings
 
 	reuse reuseCache
+
+	// scanMu guards scanned: whether the costs of the stored hashes were
+	// read since the start or the last Configure (learnCosts).
+	scanMu  sync.Mutex
+	scanned bool
 }
 
 // New returns a vault over the store with the given configuration.
@@ -167,7 +173,13 @@ func (v *Vault) Configure(c Config) error {
 	if err := c.Validate(); err != nil {
 		return err
 	}
-	if err := v.h.configure(c.Hash, c.MaxParallel); err != nil {
+	v.scanMu.Lock()
+	err := v.h.configure(c.Hash, c.MaxParallel)
+	if err == nil {
+		v.scanned = false
+	}
+	v.scanMu.Unlock()
+	if err != nil {
 		return err
 	}
 	v.cfg.Store(&c)
@@ -201,5 +213,34 @@ const (
 // refusal without a hash to compare costs, so that it takes as long as a
 // wrong password.
 func (v *Vault) Dummy(ctx context.Context, password []byte) error {
+	v.learnCosts()
 	return v.h.dummy(ctx, password)
+}
+
+// learnCosts reads the costs of the stored hashes once after the start
+// and after every Configure, so that Dummy costs as much as a wrong
+// password for the slowest of them. A locked store is read at a later
+// call; nothing else is retried until the next Configure.
+func (v *Vault) learnCosts() {
+	v.scanMu.Lock()
+	defer v.scanMu.Unlock()
+	if v.scanned {
+		return
+	}
+	err := v.st.ForEach(store.BucketPasswords, func(_ string, raw []byte) error {
+		var r passwordRecord
+		if json.Unmarshal(raw, &r) == nil {
+			if p, _, _, err := decodePHC(r.Hash); err == nil {
+				v.h.learn(p)
+			}
+		}
+		return nil
+	})
+	if errors.Is(err, store.ErrLocked) {
+		return
+	}
+	if err != nil {
+		v.log.Warn("costs of the stored password hashes not read", "err", err)
+	}
+	v.scanned = true
 }
