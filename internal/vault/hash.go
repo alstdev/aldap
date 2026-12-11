@@ -104,8 +104,8 @@ func WebCall(ctx context.Context) context.Context {
 
 // FromWeb reports whether ctx is marked by WebCall.
 func FromWeb(ctx context.Context) bool {
-	v, _ := ctx.Value(webCallKey{}).(bool)
-	return v
+	v, ok := ctx.Value(webCallKey{}).(bool)
+	return ok && v
 }
 
 // webShare is the number of computations web calls may run at once.
