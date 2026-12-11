@@ -39,8 +39,10 @@ in every mode. Passwords are never stored (the negative cache of the rate limite
   (allowlist, map, computed dependencies, `objectGUID` for AD), then evaluates the virtual groups against the
   upstream, and builds the virtual entries. The copy is replaced only by a complete successful sync; a failed
   one keeps the last copy and emits `replica_sync_failed{age_s, entries}` (medium, `reason` =
-  `upstream_unavailable`, `upstream_error` or `canceled`). A search of the sync that the directory cut at its
-  size limit fails it (`upstream_error`; the log names the base): raise that limit for the service account. A
+  `upstream_unavailable`, `upstream_error` or `canceled`). With `server.mode = "vault"` a search of the sync
+  that the directory cut at its size limit fails it (`upstream_error`; the log names the base): raise that
+  limit for the service account. With `server.mode = "proxy"` such a sync still becomes the copy (OPEN in
+  `docs/DECISIONS.md`). A
   successful sync emits `replica_synced{age_s, entries}` (low; `age_s` is the age of the copy it replaced, 0
   for the first).
 - Schedule: at once when there is no copy, then every `sync_interval` ± `sync_jitter` (default 5 min ± 20 %);

@@ -78,8 +78,8 @@ func (rd *replicaData) lookup(key string) *replicaUser {
 // for cache.mode = replica: every source with its mandatory filter and
 // every attribute the profile can return, then the group membership. It
 // returns the copy (for ReplicaSource) and its user count. The cache is
-// not used; any failure discards the partial copy, and so does a result
-// the directory cut at its size limit (errTruncated).
+// not used; any failure discards the partial copy, and in the vault mode
+// so does a result the directory cut at its size limit (errTruncated).
 func (d *Directory) SyncReplica(ctx context.Context) (any, int, error) {
 	if d.up == nil {
 		return nil, 0, errors.New("replica: profile has no upstream")
@@ -97,7 +97,10 @@ func (d *Directory) SyncReplica(ctx context.Context) (any, int, error) {
 		if err != nil {
 			return nil, 0, fmt.Errorf("replica: base %s: %w", rq.base, err)
 		}
-		if r.Truncated {
+		// In the vault mode (Access) a copy that the directory cut is not
+		// taken; the proxy mode keeps its behavior (OPEN in
+		// docs/DECISIONS.md, «Cut replica sync in the proxy mode»).
+		if r.Truncated && d.o.Access != nil {
 			return nil, 0, fmt.Errorf("replica: base %s: %w", rq.base, errTruncated)
 		}
 		es, err := d.dropFiltered(ctx, rq.src, r.Entries)

@@ -269,8 +269,8 @@ func (d *Directory) memberAttrs() []string {
 
 // searchAll runs one upstream search and returns its entries; a base that
 // does not exist (noSuchObject) yields none. With a replica only its sync
-// reads the membership, so a result the directory cut at its size limit
-// fails the sync (errTruncated).
+// reads the membership, so in the vault mode a result the directory cut
+// at its size limit fails the sync (errTruncated).
 func (d *Directory) searchAll(ctx context.Context, base string, scope upstream.Scope, f *ldapfilter.Filter) ([]upstream.Entry, error) {
 	r, err := d.src.Search(ctx, upstream.SearchRequest{Base: base, Scope: scope, Filter: f, Attrs: d.memberAttrs()})
 	if err != nil {
@@ -279,7 +279,7 @@ func (d *Directory) searchAll(ctx context.Context, base string, scope upstream.S
 		}
 		return nil, err
 	}
-	if r.Truncated && d.o.Replica != nil {
+	if r.Truncated && d.o.Replica != nil && d.o.Access != nil {
 		return nil, fmt.Errorf("base %s: %w", base, errTruncated)
 	}
 	return r.Entries, nil

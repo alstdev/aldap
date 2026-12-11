@@ -66,13 +66,14 @@ func TestAudit25e_ReplicaSync_TruncatedUsers(t *testing.T) {
 	f.d.up = cutSearcher{Searcher: f.d.up, keep: 3}
 	data, n, err := f.d.SyncReplica(context.Background())
 	if errors.Is(err, errTruncated) {
-		// The same holds for a replica without the access state
-		// (server.mode = proxy): a copy is replaced only by a complete
-		// sync (docs/cache.md).
+		// A replica without the access state (server.mode = proxy) keeps
+		// its behavior: the proxy mode does not change (CLAUDE.md, rule
+		// 8; OPEN in docs/DECISIONS.md, «Cut replica sync in the proxy
+		// mode»).
 		p := newFixture(t, nil)
 		p.d.up = cutSearcher{Searcher: p.d.up, keep: 3}
-		if _, _, err := p.d.SyncReplica(context.Background()); !errors.Is(err, errTruncated) {
-			t.Fatalf("without the access state a cut sync gave err=%v", err)
+		if _, _, err := p.d.SyncReplica(context.Background()); err != nil {
+			t.Fatalf("without the access state a cut sync gave err=%v; the proxy mode must not change", err)
 		}
 		return
 	}
