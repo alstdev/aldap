@@ -261,26 +261,26 @@ func TestReuseCache_Bounded(t *testing.T) {
 	if c.n != 3 {
 		t.Fatalf("%d entries", c.n)
 	}
-	if !c.seen("a", "s1", secret, bound, now) || c.seen("a", "s1", []byte("other"), bound, now) || c.seen("c", "s1", secret, bound, now) {
+	if !c.seen("a", "s1", secret, bound, now, time.Hour) || c.seen("a", "s1", []byte("other"), bound, now, time.Hour) || c.seen("c", "s1", secret, bound, now, time.Hour) {
 		t.Fatal("seen")
 	}
 	// An expired entry is dropped when it is looked at.
-	if c.seen("a", "s1", secret, bound, now.Add(time.Minute)) || c.n != 2 {
+	if c.seen("a", "s1", secret, bound, now.Add(time.Minute), time.Hour) || c.n != 2 {
 		t.Fatalf("expired entry: %d entries", c.n)
 	}
 	c.drop("a")
-	if c.n != 1 || c.seen("a", "s2", secret, bound, now) {
+	if c.n != 1 || c.seen("a", "s2", secret, bound, now, time.Hour) {
 		t.Fatalf("after drop: %d entries", c.n)
 	}
 	// Full: the expired entries go first, then everything.
 	c.n = reuseMaxEntries
 	c.remember("d", "s1", secret, bound, now.Add(2*time.Hour), now.Add(3*time.Hour))
-	if len(c.m) != 1 || !c.seen("d", "s1", secret, bound, now.Add(2*time.Hour)) {
+	if len(c.m) != 1 || !c.seen("d", "s1", secret, bound, now.Add(2*time.Hour), time.Hour) {
 		t.Fatalf("after a sweep of a full cache: %d accounts", len(c.m))
 	}
 	c.n = reuseMaxEntries
 	c.remember("e", "s1", secret, bound, now.Add(2*time.Hour), now.Add(3*time.Hour))
-	if len(c.m) != 1 || c.n != 1 || !c.seen("e", "s1", secret, bound, now.Add(2*time.Hour)) {
+	if len(c.m) != 1 || c.n != 1 || !c.seen("e", "s1", secret, bound, now.Add(2*time.Hour), time.Hour) {
 		t.Fatalf("a cache still full is emptied: %d accounts, n=%d", len(c.m), c.n)
 	}
 }

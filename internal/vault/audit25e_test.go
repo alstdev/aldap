@@ -211,3 +211,33 @@ func TestAudit25e_Reload_KeepsPolicyValid(t *testing.T) {
 		t.Fatal("an invalid configuration accepted")
 	}
 }
+
+// TestAudit25e_ReuseWindow_Shortened: the same string of password and code
+// is accepted again only within totp_reuse_window (SPEC §19.3), judged by
+// the window in force at the call: after the window is shortened (a
+// reload, 24h to 1m), a string accepted ten minutes earlier needs a fresh
+// code, while a string within the new window is still accepted
+// (finding E-26).
+func TestAudit25e_ReuseWindow_Shortened(t *testing.T) {
+	f := newFixture(t)
+	secret := f.enroll(t, alice)
+	f.clk.add(5 * time.Minute)
+	code := f.code(secret)
+	bound := []byte(goodPW + code)
+	scope := "apps\x00192.0.2.10"
+	if ok, err := f.v.CheckTOTPReuse(alice.Key, scope, bound, code, 24*time.Hour); !ok || err != nil {
+		t.Fatalf("first bind: %v %v", ok, err)
+	}
+	f.clk.add(30 * time.Second)
+	if ok, err := f.v.CheckTOTPReuse(alice.Key, scope, bound, code, time.Minute); !ok || err != nil {
+		t.Fatalf("the same string within the shortened window: %v %v", ok, err)
+	}
+	f.clk.add(10 * time.Minute)
+	ok, err := f.v.CheckTOTPReuse(alice.Key, scope, bound, code, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok {
+		t.Fatal("a string accepted 10m ago is accepted again with totp_reuse_window = 1m")
+	}
+}

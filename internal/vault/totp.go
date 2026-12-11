@@ -135,7 +135,7 @@ func (v *Vault) CheckTOTPReuse(key, scope string, bound []byte, code string, win
 		return false, err
 	}
 	now := v.now()
-	if window > 0 && v.reuse.seen(key, scope, rec.Secret, bound, now) {
+	if window > 0 && v.reuse.seen(key, scope, rec.Secret, bound, now, window) {
 		return true, nil
 	}
 	step, ok := totp.Verify(rec.Secret, code, now, rec.Last)
@@ -164,6 +164,7 @@ type reuseCache struct {
 
 type reuseEntry struct {
 	mac []byte
+	at  time.Time // accepted
 	exp time.Time
 }
 
@@ -186,14 +187,17 @@ func (c *reuseCache) mac(secret, bound []byte) []byte {
 	return m.Sum(nil)
 }
 
-func (c *reuseCache) seen(key, scope string, secret, bound []byte, now time.Time) bool {
+// seen reports whether the string was accepted within the window: the
+// shorter of the one of that acceptance and window, the one in force now,
+// so that a shortened window applies at once.
+func (c *reuseCache) seen(key, scope string, secret, bound []byte, now time.Time, window time.Duration) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	e, ok := c.m[key][scope]
 	if !ok {
 		return false
 	}
-	if !now.Before(e.exp) {
+	if !now.Before(e.exp) || !now.Before(e.at.Add(window)) {
 		c.remove(key, scope)
 		return false
 	}
@@ -212,7 +216,7 @@ func (c *reuseCache) remember(key, scope string, secret, bound []byte, now, exp 
 	if _, ok := c.m[key][scope]; !ok {
 		c.n++
 	}
-	c.m[key][scope] = reuseEntry{mac: c.mac(secret, bound), exp: exp}
+	c.m[key][scope] = reuseEntry{mac: c.mac(secret, bound), at: now, exp: exp}
 }
 
 func (c *reuseCache) remove(key, scope string) {
