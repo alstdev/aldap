@@ -161,6 +161,17 @@ func (v *Vault) putLink(key string, r *linkRecord) error {
 	return v.st.Put(store.BucketLinks, key, raw)
 }
 
+// putLinkCheck writes r, a record that no code matches, under its own key
+// of the settings bucket: the same sealing and the same write to disk as
+// a counted attempt of a live link.
+func (v *Vault) putLinkCheck(r *linkRecord) error {
+	raw, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	return v.st.Put(store.BucketSettings, settingLinkCheck, raw)
+}
+
 func (v *Vault) linkEvent(kind, level string, r *linkRecord, by, reason string) {
 	data := map[string]any{"purpose": r.Purpose, "by": by, "expires": r.Expires.UTC().Format(time.RFC3339)}
 	if reason != "" {
@@ -292,7 +303,9 @@ func (v *Vault) SweepLinks(now time.Time) int {
 // failure is ErrLink, and every failure costs the same work: a nil
 // account (unknown name) and a malformed code are compared against a
 // record that cannot match. A wrong code counts against the link; after
-// max_attempts of them the link is revoked. linkMu is held.
+// max_attempts of them the link is revoked. A refusal without a link
+// writes a record that no code matches in place of that count, so that
+// the answer time does not tell which names have a link. linkMu is held.
 func (v *Vault) verifyLink(a *Account, code, purpose string) error {
 	canonical, perr := ParseCode(code)
 	key := ""
@@ -316,6 +329,11 @@ func (v *Vault) verifyLink(a *Account, code, purpose string) error {
 	}
 	match := hmac.Equal(got, want) && perr == nil && rec != nil && rec.Purpose == purpose
 	if rec == nil {
+		now := v.now()
+		check := linkRecord{MAC: want, Purpose: purpose, Created: now, Expires: now, Attempts: 1}
+		if err := v.putLinkCheck(&check); err != nil {
+			return err
+		}
 		return ErrLink
 	}
 	if !v.now().Before(rec.Expires) {

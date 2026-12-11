@@ -21,6 +21,9 @@ const (
 	settingLink             = "link"
 	settingPage             = "page"
 	settingTransitionPrefix = "transition/"
+	// settingLinkCheck holds the record that a link refusal without a
+	// link writes in place of the counted attempt; nothing reads it.
+	settingLinkCheck = "link_check"
 )
 
 // settings is the cached content of the settings bucket.
