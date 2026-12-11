@@ -504,9 +504,14 @@ work without the upstream. `aldapctl user list|show|link|totp-reset` call them (
 
 ### User page
 
-Until the security audit of the vault mode (`TASKS.md`, Stage 25e) is closed, keep the user page
-reachable from the internal network only. `docs/AUDIT.md` records the result and the conditions
-for exposing the page to the internet.
+The user page faces the internet only under the conditions of `docs/AUDIT.md`, «Stage 25e»,
+«Висновок»: no transition period while it is exposed; the real address of each browser (the page
+with its own certificate, or behind a reverse proxy of `trusted_proxies`); the container of the
+page apart from the network of LDAP clients, with outbound connections closed by the host firewall;
+the breached list connected, the password policy and the hash costs not below the defaults; the
+sign-in limits not raised; the events `web_blocked`, `web_login_fail` and `store_locked` watched;
+password links sent apart from the account name, with a short `[vault.link] ttl`; and the manual
+checklist of that section done on the host.
 
 The calls a user sets and changes the own password with, and connects 2FA with, are under
 `/v1/web/portal/` (docs/web-api.md, «User page»). The starting values of the password generator

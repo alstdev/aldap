@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.18.1]
+- Stage 25e (security audit of the `vault` mode; docs/AUDIT.md, «Stage 25e»): the findings are fixed, each with a test, or recorded in docs/limitations.md.
+- Sign-in on the panel and the user page: every check of a password, a 2FA code or a link code takes its place in the limits before it runs, so parallel requests cannot pass them. A full table of counters keeps counting new names and addresses. An IPv6 address counts for its `/64`; the account limit counts the account name together with its key. The counters are kept in the store under a MAC, without the names and addresses.
+- A sign-in of the transition period that the directory refused always counts as a failure. The checks of the web pages take at most half of `vault.hash.max_parallel`, and a locked address is refused before the name is looked up.
+- A wrong code of a password link takes as long whether or not the name has a live link; a shorter `totp_reuse_window` applies at once; an unknown name costs as much as a wrong password also after the hash costs are lowered.
+- `breached_file`: a list that cannot serve the check (no entries, a zero byte, digests with counts in another form, mostly other digests) stops the start and is refused on reload. A reload whose `[vault.policy]` cannot work with the values set in the panel is refused.
+- A first own password on the user page does not replace a password set in the meantime.
+- Copy of the directory (`vault`): a sync cut by the size limit of the directory fails and the copy in force stays. The sync guard also counts accounts that become expired or locked in the directory; the panel and the API show such changes. A copy synced while the store was locked is compared with the copy on disk once the store opens. A cut search of administrators keeps the stored selection.
+- Store: `aldapctl store rekey` writes `vault.db` anew without the former wrapping of the data key and keeps the new halves when a late step fails. A store file cut short is refused as damaged instead of stopping the process. More network file systems are refused, every FUSE one included, and so is a failed file system check. `aldapctl store backup` refuses a cut archive, and a backup may take longer than the write timeout of the API.
+- Keyholder: a refusal with a cut body is not retried; a cancelled request ends the exchange; the slot key is wiped after each use; a cancelled `store unlock` keeps the reason of the lock.
+- Panel: connecting the 2FA of an administrator again ends the sessions of that account; a sign-in that began before the emergency administrator was replaced is refused.
+- Web containers: a silent connection with the PROXY protocol no longer delays the others; one address holds at most 64 connections; a request target that is not a path gets 400; `OPTIONS *` passes the checks of every request.
+- Deployment: `.dockerignore` keeps secrets and local files out of image builds. In `deploy/compose/` the API of the core for the web containers listens on the network `web` only, and every service limits its logs. The first-start commands create the secret files readable by their owner only.
+- docs: `THREAT_MODEL.md`, `AUDIT.md`, `TRACEABILITY.md` (SPEC §15–§24), `security.md`, `limitations.md`.
+
 ## [0.18.0]
 - Stage 25d (deployment; docs/web.md, «Running in containers»): `deploy/compose/proxy.yml` runs the core alone in `proxy` mode without a store.
 - `deploy/compose/vault.yml` runs the core in `vault` mode with the administrator panel and the user page. Each web container reaches the core over an internal network and holds only its own token; both pages are published on this host only unless an address is set. The second key half is kept in a file; the lines for a Keyholder are in the example, commented out.
