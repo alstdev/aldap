@@ -843,6 +843,33 @@ func TestSamba_Failover(t *testing.T) {
 		}
 		return got[len(got)-1].UpstreamServer
 	}
+	// A request goes to the first up server in list order (SPEC §5.2):
+	// while dc1 is still unknown after the start, a search may go to dc2.
+	allUp := func() bool {
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, r.api+"/v1/upstreams", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+sbAdminTok)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return false
+		}
+		defer func() { _ = resp.Body.Close() }()
+		var out map[string][]struct {
+			State string `json:"state"`
+		}
+		if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&out) != nil || len(out["ad"]) != len(sb.servers) {
+			return false
+		}
+		for _, s := range out["ad"] {
+			if s.State != "up" {
+				return false
+			}
+		}
+		return true
+	}
+	waitFor(t, allUp)
 	if s := served(); s != sb.servers[0] {
 		t.Fatalf("before: served by %q", s)
 	}
