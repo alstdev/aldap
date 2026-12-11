@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -174,11 +175,44 @@ func (s *Server) handleStoreBackup(w http.ResponseWriter, r *http.Request, _ *ca
 	w.Header().Set("Content-Type", "application/x-tar")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	w.Header().Set("Cache-Control", "no-store")
-	if err := v.StoreBackup(r.Context(), w); err != nil {
+	if err := v.StoreBackup(r.Context(), backupWriter(w, r)); err != nil {
 		// The status line may be out already: the client sees a short
 		// archive, the log says why.
 		s.log.Error("store backup failed", "err", err)
 	}
+}
+
+// backupWriter applies the server's write timeout to each write of a backup
+// rather than to the whole response: a large store takes longer to copy
+// than the timeout, while a client that stops reading is still cut off.
+// Without a server timeout, or with a writer that keeps no deadline, w is
+// used as it is.
+func backupWriter(w http.ResponseWriter, r *http.Request) io.Writer {
+	hs, ok := r.Context().Value(http.ServerContextKey).(*http.Server)
+	if !ok || hs.WriteTimeout <= 0 {
+		return w
+	}
+	rc := http.NewResponseController(w)
+	if err := rc.SetWriteDeadline(time.Now().Add(hs.WriteTimeout)); err != nil {
+		// http.ErrNotSupported: the server's deadline stays; a closed
+		// connection fails on the first write.
+		return w
+	}
+	return &deadlineWriter{w: w, rc: rc, timeout: hs.WriteTimeout}
+}
+
+// deadlineWriter gives every write the whole write timeout anew.
+type deadlineWriter struct {
+	w       io.Writer
+	rc      *http.ResponseController
+	timeout time.Duration
+}
+
+func (d *deadlineWriter) Write(p []byte) (int, error) {
+	if err := d.rc.SetWriteDeadline(time.Now().Add(d.timeout)); err != nil {
+		return 0, fmt.Errorf("write deadline: %w", err)
+	}
+	return d.w.Write(p)
 }
 
 func (s *Server) handleBlocks(w http.ResponseWriter, _ *http.Request, _ *call) {
