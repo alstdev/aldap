@@ -6,10 +6,12 @@ package main
 import (
 	"context"
 	"net/http"
+	"os"
 	"sync"
 	"testing"
 	"time"
 
+	"aldap/internal/vault"
 	"aldap/internal/webapi"
 )
 
@@ -116,5 +118,37 @@ func TestAudit25e_Panel2FAReconnect_EndsSessions(t *testing.T) {
 	status, body := p.do(t, http.MethodGet, "session", stolen, nil, nil)
 	if status != http.StatusUnauthorized {
 		t.Fatalf("a session opened with the replaced 2FA still works after the 2FA was connected again: %d %s", status, body)
+	}
+}
+
+// TestAudit25e_Reload_KeepsStoredPolicyValid: the policy values kept in
+// the store override the configuration value by value (SPEC §18.4). A
+// reload whose [vault.policy] is valid on its own but invalid together
+// with them (min_length above a stored max_length) is refused, and the
+// policy in force stays; otherwise no password could be set until an
+// administrator found the conflict (finding E-24).
+func TestAudit25e_Reload_KeepsStoredPolicyValid(t *testing.T) {
+	r, _ := startLocal(t, "", "")
+	pw := r.d.state.vault.pw
+	maxLen := 20
+	if err := pw.SetPolicyOverride(vault.PolicyOverride{MaxLength: &maxLen}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(r.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(r.path, append(b, "\n[vault.policy]\nmin_length = 30\n"...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	o := r.d.opts
+	o.State = r.d.state
+	next, err := reload(context.Background(), r.d, r.path, true, o, nil)
+	if err == nil {
+		t.Cleanup(next.stop)
+	}
+	pol, perr := pw.Policy()
+	if err == nil || perr != nil || pol.Validate() != nil {
+		t.Fatalf("reload: %v; policy in force: min_length %d, max_length %d, %v", err, pol.MinLength, pol.MaxLength, pol.Validate())
 	}
 }

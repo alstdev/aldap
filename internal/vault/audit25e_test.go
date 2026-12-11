@@ -182,3 +182,32 @@ func TestAudit25e_BreachedList_FailsClosed(t *testing.T) {
 		t.Fatalf("%d entries", b.Len())
 	}
 }
+
+// TestAudit25e_Reload_KeepsPolicyValid: CheckConfig refuses a configuration
+// whose policy is valid on its own but invalid together with the values
+// kept in the store (min_length above a stored max_length), and accepts
+// one that fits them; the reload checks it before anything is switched
+// (finding E-24; SPEC §18.4).
+func TestAudit25e_Reload_KeepsPolicyValid(t *testing.T) {
+	f := newFixture(t)
+	c := testConfig()
+	c.Policy.MinLength = 30
+	if err := f.v.CheckConfig(c); err != nil {
+		t.Fatalf("nothing kept in the store: %v", err)
+	}
+	maxLen := 20
+	if err := f.v.SetPolicyOverride(PolicyOverride{MaxLength: &maxLen}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.v.CheckConfig(c); err == nil {
+		t.Fatal("min_length 30 accepted with max_length 20 kept in the store")
+	}
+	c.Policy.MinLength = 16
+	if err := f.v.CheckConfig(c); err != nil {
+		t.Fatalf("a fitting configuration: %v", err)
+	}
+	c.Policy.MinLength = 0
+	if err := f.v.CheckConfig(c); err == nil {
+		t.Fatal("an invalid configuration accepted")
+	}
+}

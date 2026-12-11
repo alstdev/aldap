@@ -390,6 +390,11 @@ func (v *vaultState) prepare(ctx context.Context, cfg *config.Config) error {
 	if err != nil {
 		return err
 	}
+	if v.pw != nil {
+		if err := v.pw.CheckConfig(vc); err != nil {
+			return fmt.Errorf("vault: %w", err)
+		}
+	}
 	v.pwMu.Lock()
 	v.pendingPW = &vc
 	v.pwMu.Unlock()

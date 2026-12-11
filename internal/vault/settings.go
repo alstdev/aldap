@@ -104,6 +104,21 @@ func (v *Vault) Policy() (Policy, error) {
 	return s.policy.Apply(v.config().Policy), nil
 }
 
+// CheckConfig reports whether a reloaded configuration can be applied: c
+// is valid, and the policy values kept in the store make a valid policy
+// with it. A store that cannot be read now (locked) is not consulted.
+func (v *Vault) CheckConfig(c Config) error {
+	if err := c.Validate(); err != nil {
+		return err
+	}
+	if s, err := v.loaded(); err == nil {
+		if err := s.policy.Apply(c.Policy).Validate(); err != nil {
+			return fmt.Errorf("policy together with the values kept in the store: %w", err)
+		}
+	}
+	return nil
+}
+
 // PolicyOverride returns the values kept in the store.
 func (v *Vault) PolicyOverride() (PolicyOverride, error) {
 	s, err := v.loaded()
