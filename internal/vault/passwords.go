@@ -140,10 +140,35 @@ func (v *Vault) rehash(ctx context.Context, key, old string, password []byte) {
 
 // SetPassword gives the account a new own password: the policy, the
 // breached list and the history are checked first (PolicyError names the
-// broken rules). via is ViaLink, ViaSelfEnroll or ViaChange. The event
-// carries neither the password nor the hash.
+// broken rules). via is ViaLink, ViaSelfEnroll or ViaChange; ViaSelfEnroll
+// is refused with ErrHasPassword when the account already has an own
+// password. The event carries neither the password nor the hash.
 func (v *Vault) SetPassword(ctx context.Context, a Account, password []byte, via string) error {
 	return v.SetPasswordAfter(ctx, a, password, via, nil)
+}
+
+// pastHashes returns the hashes a new password of key must differ from:
+// the one in force and the ones before it, at most history of them. A
+// first own password (ViaSelfEnroll) for an account that has one is
+// ErrHasPassword: checked under pwMu, so a self-enrolment whose caller saw
+// no password does not replace one kept since (by a link, or by another
+// self-enrolment). pwMu is held.
+func (v *Vault) pastHashes(key, via string, history int) ([]string, error) {
+	cur, err := v.password(key)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return nil, err
+	}
+	if via == ViaSelfEnroll && cur != nil {
+		return nil, ErrHasPassword
+	}
+	var past []string
+	if cur != nil {
+		past = append([]string{cur.Hash}, cur.History...)
+	}
+	if len(past) > history {
+		past = past[:history]
+	}
+	return past, nil
 }
 
 // SetPasswordAfter is SetPassword with a last check: confirm (when not
@@ -173,16 +198,9 @@ func (v *Vault) SetPasswordAfter(ctx context.Context, a Account, password []byte
 	}
 	v.pwMu.Lock()
 	defer v.pwMu.Unlock()
-	cur, err := v.password(a.Key)
-	if err != nil && !errors.Is(err, ErrNotFound) {
+	past, err := v.pastHashes(a.Key, via, pol.History)
+	if err != nil {
 		return err
-	}
-	var past []string
-	if cur != nil {
-		past = append([]string{cur.Hash}, cur.History...)
-	}
-	if len(past) > pol.History {
-		past = past[:pol.History]
 	}
 	for _, h := range past {
 		same, _, err := v.h.verify(ctx, h, password)

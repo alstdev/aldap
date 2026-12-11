@@ -109,6 +109,9 @@ var (
 	ErrLink = errors.New("vault: the name or the code is not valid")
 	// ErrCode reports a 2FA code that does not confirm a secret.
 	ErrCode = errors.New("vault: the code is not valid")
+	// ErrHasPassword reports a first own password (ViaSelfEnroll) for an
+	// account that already has one.
+	ErrHasPassword = errors.New("vault: the account already has an own password")
 )
 
 // Vault is the own-password service. It is safe for concurrent use.

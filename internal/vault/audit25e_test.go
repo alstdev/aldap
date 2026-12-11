@@ -303,3 +303,31 @@ func TestAudit25e_LoweredCosts_PlaceholderNotFaster(t *testing.T) {
 		t.Fatalf("after the reload: a wrong password of an account takes %v, the placeholder %v", known, unknown)
 	}
 }
+
+// TestAudit25e_SelfEnroll_DoesNotReplacePassword: a first own password
+// (ViaSelfEnroll) is kept only while the account has none, and that is
+// checked under the lock that keeps passwords. The page checks earlier
+// too, but outside the lock: a self-enrolment that passed that check
+// while a link set a password must not replace the password of the link
+// (finding E-42).
+func TestAudit25e_SelfEnroll_DoesNotReplacePassword(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	if err := f.v.SetPassword(ctx, alice, []byte(goodPW), ViaLink); err != nil {
+		t.Fatal(err)
+	}
+	f.ev.take()
+	err := f.v.SetPassword(ctx, alice, []byte(goodPW2), ViaSelfEnroll)
+	if !errors.Is(err, ErrHasPassword) {
+		t.Fatalf("a first own password over a kept one: %v", err)
+	}
+	if out, err := f.v.Check(ctx, alice.Key, []byte(goodPW)); out != OK || err != nil {
+		t.Fatalf("the password set by the link: %v %v", out, err)
+	}
+	if evs := f.ev.take(); len(evs) != 0 {
+		t.Fatalf("events of a refused self-enrolment: %+v", evs)
+	}
+	if err := f.v.SetPassword(ctx, bob, []byte(goodPW), ViaSelfEnroll); err != nil {
+		t.Fatalf("a first own password of an account without one: %v", err)
+	}
+}

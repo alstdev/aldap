@@ -405,6 +405,9 @@ func (c *controller) PortalSetPassword(ctx context.Context, key, password string
 		return webapi.ErrRefused
 	}
 	if err := v.pw.SetPassword(ctx, vaultAccount(u.acct), []byte(password), vault.ViaSelfEnroll); err != nil {
+		if errors.Is(err, vault.ErrHasPassword) {
+			return webapi.ErrRefused
+		}
 		return portalError(err)
 	}
 	c.daemon().state.Emit(events.Event{Event: events.SelfEnrolled, Level: events.LevelMedium, Account: u.acct.Name(), Data: map[string]any{"profile": sp.name}})
