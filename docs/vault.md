@@ -352,7 +352,10 @@ the reason:
 
 Every refusal after the lookup costs one hash computation, also for an unknown, blocked or
 disabled account and for one without a password: a placeholder hash with the costs in force is
-computed, so the answer time does not tell these cases from a wrong password. The password is
+computed, so the answer time does not tell these cases from a wrong password. When a stored hash
+still has higher costs than those in force (the costs were lowered and its owner has not signed
+in since), the placeholder uses the costs of the slowest stored hash; the stored hashes are read
+once after the start and after every reload. The password is
 checked before the code, so a wrong password does not use up a code. A successful bind is
 `bind_ok` with `data.via = "local"`; the directory was not asked.
 
@@ -446,7 +449,9 @@ without third-party data.
 
 Each value can be overridden in the store (`internal/vault`: `SetPolicyOverride`, `ResetPolicy`; the
 panel sets it): a stored value wins over the configuration, the others follow the file, and a reset
-returns to the configuration. An override that would make the policy invalid is refused.
+returns to the configuration. An override that would make the policy invalid is refused, and so
+is a reload whose `[vault.policy]` would make it invalid together with the stored values; the
+settings in force stay.
 
 ### Links for setting a password
 
@@ -479,7 +484,7 @@ accepted once (the last used step is kept in the store, so a restart does not br
 `totp_reuse_window` (default `0s`, at most 24 hours) is for applications that reconnect with the
 string the user typed: the same string of password and code, sent again from the same client
 address to the same profile within the window after it was accepted, is accepted without a fresh
-code. Only an HMAC of the string is kept, in memory; a restart, a 2FA reset or another address ask
+code. A shortened window applies at once, also to strings accepted before. Only an HMAC of the string is kept, in memory; a restart, a 2FA reset or another address ask
 for a fresh code. With `0s` a repeated string is refused.
 
 A 2FA secret is 20 random bytes, sealed in the store like every record. It is connected once a code
