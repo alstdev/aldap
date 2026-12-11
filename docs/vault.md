@@ -277,8 +277,9 @@ Events: `sync_held` (high, once per held change), `sync_approved`, `sync_rejecte
 
 The members of the `[web.admin]` groups (`admin_group`, `operator_group`, `viewer_group`) are read
 from the upstream (`web.admin.upstream`, required with more than one upstream) at start, every
-5 minutes and right after the store is unlocked, and kept in the store; a failed read keeps the
-stored selection and is retried after 30 seconds. Nested groups count (AD: the in-chain matching
+5 minutes and right after the store is unlocked, and kept in the store; a failed read (also a
+member search the directory cut at its size limit) keeps the stored selection and is retried after
+30 seconds. Nested groups count (AD: the in-chain matching
 rule; other directories: `member`/`uniqueMember` up to 10 levels). An account in several groups has
 the highest role. Each account is stored with its service fields (the access state above). Without
 role groups the stored selection is emptied. `aldapctl store status` shows the number of selected accounts.

@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -44,6 +45,10 @@ const ruleInChain = "1.2.840.113556.1.4.1941"
 // maxGroupDepth bounds the walk of nested groups of a generic directory.
 const maxGroupDepth = 10
 
+// errTruncated reports a member search that the directory cut at its size
+// limit: the selection it gives is not complete.
+var errTruncated = errors.New("the directory cut the result at its size limit")
+
 // AdminSource reads the administrator groups from one upstream.
 type AdminSource struct {
 	Up Searcher
@@ -56,8 +61,9 @@ type AdminSource struct {
 
 // Members returns the selection for groups (highest role first): every
 // account that is a member of a group, nested ones included, with the
-// highest role it has. Any failed search fails the whole read, so a
-// partial selection never replaces a complete one.
+// highest role it has. Any failed search, or one the directory cut at its
+// size limit, fails the whole read, so a partial selection never replaces
+// a complete one.
 func (s AdminSource) Members(ctx context.Context, groups []RoleGroup) ([]Admin, error) {
 	byKey := map[string]Admin{}
 	for _, g := range groups {
@@ -113,6 +119,9 @@ func (s AdminSource) groupMembers(ctx context.Context, groupDN string) ([]Accoun
 		r, err := s.Up.Search(ctx, upstream.SearchRequest{Base: s.BaseDN, Scope: upstream.ScopeSub, Filter: f, Attrs: s.attrs()})
 		if err != nil {
 			return nil, err
+		}
+		if r.Truncated {
+			return nil, errTruncated
 		}
 		out := make([]Account, 0, len(r.Entries))
 		for _, e := range r.Entries {
