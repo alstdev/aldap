@@ -3,7 +3,10 @@ package vault
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 )
@@ -125,5 +128,57 @@ func TestAudit25e_LinkRefusal_SameWork(t *testing.T) {
 	base := max(mu, mn)
 	if ml > 3*base+50*time.Microsecond || base > 3*ml+50*time.Microsecond {
 		t.Fatalf("median refusal: account with a live link %v, unknown name %v, account without a link %v", ml, mu, mn)
+	}
+}
+
+// TestAudit25e_BreachedList_FailsClosed: in vault mode the list of
+// breached passwords is required, so a file that cannot serve the check
+// is refused, not read as passwords nobody types: an empty file, blank
+// lines, digests with a count in another form (NTLM "<32 hex>:<count>",
+// SHA-1 with the count after a space), mostly digests of another kind
+// and text with zero bytes (UTF-16) (finding E-23; SPEC §18.4, DECIDED
+// «Breached-password list»: an explicit refusal instead of a silent
+// skip). The refusal names the line, never its content; a list of
+// passwords with a few hex lines among them is still read.
+func TestAudit25e_BreachedList_FailsClosed(t *testing.T) {
+	dir := t.TempDir()
+	// Digests of the word "password" (public test vectors, not credentials).
+	const ntlm = "8846F7EAEE8FB117AD06BDD830B7586C"
+	const sha1Hex = "5BAA61E4C9B93F3F0682250B6CF8331B7EE68FD8"
+	const sha256Hex = "5E884898DA28047151D0E56F8DC6292773603D0D6AABBDD62A11EF721D1542D8"
+	utf16 := string([]byte{'p', 0, 'a', 0, 's', 0, 's', 0, 'w', 0, 'o', 0, 'r', 0, 'd', 0, '\n', 0})
+	for _, tc := range []struct{ name, content string }{
+		{"empty", ""},
+		{"blank lines", "\n\r\n\n"},
+		{"ntlm with counts", ntlm + ":10437277\r\n" + "32ED87BDB5FDC5E9CBA88547376818D4:3645804\r\n"},
+		{"sha1 with a space before the count", sha1Hex + " 10437277\n"},
+		{"sha256 digests", sha256Hex + "\n" + strings.Repeat("A", 64) + "\n"},
+		{"ntlm digests under a header", "NTLM digests\n" + ntlm + "\n" + strings.Repeat("B", 32) + "\n"},
+		{"utf-16 text", utf16},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(dir, strings.ReplaceAll(tc.name, " ", "-")+".txt")
+			if err := os.WriteFile(path, []byte(tc.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			b, err := LoadBreached(path)
+			if err == nil {
+				t.Fatalf("list accepted with %d entries; \"password\" found: %v", b.Len(), b.Contains([]byte("password")))
+			}
+			if strings.Contains(err.Error(), ntlm) || strings.Contains(err.Error(), sha1Hex) || strings.Contains(err.Error(), "10437277") {
+				t.Fatalf("the refusal shows the line: %v", err)
+			}
+		})
+	}
+	path := filepath.Join(dir, "passwords.txt")
+	if err := os.WriteFile(path, []byte("Password-from-a-leak-1\n"+ntlm+"\nPassword-from-a-leak-2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b, err := LoadBreached(path)
+	if err != nil {
+		t.Fatalf("a list of passwords with a hex line: %v", err)
+	}
+	if b.Len() != 3 || !b.Contains([]byte(ntlm)) || !b.Contains([]byte("Password-from-a-leak-2")) {
+		t.Fatalf("%d entries", b.Len())
 	}
 }

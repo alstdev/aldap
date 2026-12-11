@@ -238,7 +238,9 @@ var errBreachedSize = errors.New("breached_file is larger than 256 MiB")
 
 // LoadBreached reads a list with one password or one SHA-1 (40 hex
 // digits, optionally followed by ":count") per line. A line of exactly 40
-// hex digits is always taken as a digest.
+// hex digits is always taken as a digest. A list that cannot serve the
+// check is refused: no entries, a zero byte (not plain text), a digest
+// with a count in another form, or mostly digests of another kind.
 func LoadBreached(path string) (*Breached, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -256,8 +258,10 @@ func readBreached(r io.Reader) (*Breached, error) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, maxBreachedLine), maxBreachedLine)
 	var read int64
+	var n, foreign int
 	for sc.Scan() {
 		line := sc.Bytes()
+		n++
 		read += int64(len(line)) + 1
 		if read > MaxBreachedFile+1 {
 			return nil, errBreachedSize
@@ -266,9 +270,18 @@ func readBreached(r io.Reader) (*Breached, error) {
 		if len(line) == 0 {
 			continue
 		}
+		if bytes.IndexByte(line, 0) >= 0 {
+			return nil, fmt.Errorf("breached_file: line %d holds a zero byte: the list must be plain text", n)
+		}
 		if sum, ok := parseSHA1(line); ok {
 			b.sums = append(b.sums, sum...)
 			continue
+		}
+		switch bare, counted := otherDigest(line); {
+		case counted:
+			return nil, fmt.Errorf("breached_file: line %d is a digest with a count in another form than <40 hex digits of SHA-1>:<count>", n)
+		case bare:
+			foreign++
 		}
 		sum := sha1.Sum(line) //nolint:gosec // see the import
 		b.sums = append(b.sums, sum[:]...)
@@ -279,8 +292,52 @@ func readBreached(r io.Reader) (*Breached, error) {
 		}
 		return nil, err
 	}
+	switch {
+	case b.Len() == 0:
+		return nil, errors.New("breached_file: the list has no entries")
+	case 2*foreign > b.Len():
+		return nil, errors.New("breached_file: most lines are hex digests other than SHA-1; the list holds passwords or SHA-1 digests")
+	}
 	sort.Sort(b)
 	return b, nil
+}
+
+// otherDigest tells the lines of digest lists in another form than the
+// SHA-1 one: bare is a line of hex digits alone as long as a digest of
+// another kind (MD5 and the MD4 of NTLM, SHA-224, SHA-256, SHA-384,
+// SHA-512); counted is hex digits as long as a digest, SHA-1 included,
+// followed by a separator and a count.
+func otherDigest(line []byte) (bare, counted bool) {
+	h := 0
+	for h < len(line) && isHexDigit(line[h]) {
+		h++
+	}
+	switch h {
+	case 2 * sha1.Size, 32, 56, 64, 96, 128:
+	default:
+		return false, false
+	}
+	rest := line[h:]
+	if len(rest) == 0 {
+		return h != 2*sha1.Size, false
+	}
+	if bytes.IndexByte([]byte(": \t,;"), rest[0]) < 0 {
+		return false, false
+	}
+	count := bytes.TrimSpace(rest[1:])
+	if len(count) == 0 {
+		return false, false
+	}
+	for _, c := range count {
+		if c < '0' || c > '9' {
+			return false, false
+		}
+	}
+	return false, true
+}
+
+func isHexDigit(c byte) bool {
+	return '0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F'
 }
 
 // parseSHA1 reads "<40 hex>" or "<40 hex>:<digits>".

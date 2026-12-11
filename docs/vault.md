@@ -424,8 +424,15 @@ accepts, and keeps it up to date.
 - Text, one entry per line: a password as it is, or its SHA-1 as 40 hexadecimal digits in either
   case, optionally followed by `:` and a count. A line of exactly 40 hexadecimal digits is always
   read as a digest. Empty lines are skipped; there are no comments: every other line is a password.
-- A line is at most 4096 bytes, the file at most 256 MiB. A longer line, a larger file or a missing
-  file stops the start; a reload with it is refused and the settings in force stay.
+- A list that cannot serve the check is refused: a file without entries, a line with a zero byte
+  (not plain text, for example UTF-16 or a compressed file), a line of hexadecimal digits as long
+  as a digest followed by a separator and a count in another form than `<SHA-1>:<count>` (for
+  example NTLM digests with counts, or a space before the count), or a list whose lines are mostly
+  hexadecimal digits as long as digests of another kind (MD5, NTLM, SHA-2). The message names the
+  line by its number, never its content.
+- A line is at most 4096 bytes, the file at most 256 MiB. A longer line, a larger file, a refused
+  list or a missing file stops the start; a reload with it is refused and the settings in force
+  stay.
 - The list is kept in memory as sorted digests, 20 bytes per line; the memory limit of the
   container has to allow for it.
 - Reading the list is part of the start and of every reload; a reload reads it again only when its
