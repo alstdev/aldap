@@ -159,3 +159,33 @@ TLS mandatory beyond loopback (validated in the configuration and on the bound a
 socket `0600`, never reachable with wider permissions; `api_call` for every `locks:write`/`admin` call,
 refused ones included; `GET /v1/config` masks inline secrets; `PUT /v1/config` never leaves a half-written
 file (atomic rename) and keeps a backup of the previous one.
+
+## The `vault` mode and the web containers (Stages 18–25, audited in Stage 25e)
+
+The threat model is in [`THREAT_MODEL.md`](THREAT_MODEL.md), «Режим `vault` і вебконтейнери»; the
+findings of the audit and their tests are in [`AUDIT.md`](AUDIT.md), «Stage 25e»; what stays open is in
+[`limitations.md`](limitations.md).
+
+- **Local binds (`auth = "local"`)** pass the same `Guard.PreBind` as upstream binds. An unknown name,
+  and a refusal before the password check, costs one placeholder argon2id computation, with the costs
+  of the slowest stored hash while they exceed the costs in force, so that it takes as long as a wrong
+  password; the exceptions are in `limitations.md`. Wrong own passwords enter the negative cache.
+- **The hash queue** runs at most `vault.hash.max_parallel` computations at once; the calls of the API
+  for web containers take at most half of them (at least one), so a flood of sign-ins on the pages
+  leaves room for the binds of applications.
+- **Sign-ins of the panel and the user page** are limited by the core, not by the web containers: per
+  address (IPv4 as itself, IPv6 by its `/64`; 20 failures in 5 minutes by default) and per account
+  (name and account key; 3 failures in 10 minutes), with a 15-minute lock. Every check of a password,
+  a 2FA code or a link code reserves its place in both counters before it runs, so parallel requests
+  cannot pass the limit. A full table of counters drops the counters that can no longer lock first and
+  keeps counting new targets. The counters are kept in the store under a MAC of their id, so a copy of
+  `vault.db` shows neither the names nor the addresses. Details: [`web-api.md`](web-api.md).
+- **Password links** give one answer to every wrong pair of name and code, and every refusal costs the
+  same work, a write to the store, whether or not the name has a live link.
+- **Sessions** of the panel and the user page share one table of 10 000 in the core. One account holds
+  at most 8 sessions of an app, and 8 more that wait for the second step of the sign-in; a new session
+  ends the oldest.
+- **The web container** accepts at most 256 connections, 64 from one address outside `trusted_proxies`
+  (IPv6: one `/64`); a PROXY protocol header is read on the goroutine of its own connection; every
+  request, `OPTIONS *` included, passes the Host check and gets the security headers of
+  [`web.md`](web.md).

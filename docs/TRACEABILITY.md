@@ -693,3 +693,357 @@ Kinds, що **ніколи не емітуються/не спостерігаю
 | Профілі без `sources`: запити байт-у-байт як до змін | — | `TestUpstreamRequestsGolden` (еталон записано на коді до змін) |
 | Hot reload з поганими `sources` лишає робочу конфігурацію | `cmd/aldap/run.go` (`reload`) | `TestSources_ReloadRefusedKeepsRunning` (integration) |
 | `check --online`, API, `aldapctl`, TUI: `base` і `filtered`, без тексту фільтра | `cmd/aldap/check.go`, `control.go`, `internal/api`, `cmd/aldapctl` | `TestProfileBases_Sources`, `TestSources_ProfilesViewHidesFilter`, `TestCLI_Golden/profiles`, `TestTUI_Navigation`, `TestOpenAPIRoutes` |
+
+## Stage 25e — SPEC 2.0 §15–§24 (режим vault, вебконтейнери)
+
+Складено субагентом зі свіжим контекстом за станом коду на коміті `269caef` (незакомічені зміни робочого дерева в `docs/THREAT_MODEL.md` і `docs/limitations.md` не враховано). Розділи §15–§19 перевірено на коміті `d35f436`; коміти `d35f436..269caef` змінили лише розгортання, лічильники входів вебу й документацію, тож у цих розділах повторно звірено тільки назви тестів. Після `269caef` рядки 16.1-1, 24.3-5 і 24.4-6 оновлено за комітами виправлень аудиту; регресійні тести знахідок E-1…E-42 перелічено в `docs/AUDIT.md`, «Stage 25e».
+
+Метод: кожен розділ SPEC 2.0 §15–§24 розбито на вимоги, що перевіряються (ID — номер підрозділу й порядковий номер); для кожної знайдено код (файл, функція) і тести, тіло яких справді перевіряє вимогу. Усі 363 названих тестів звірено з функціями `Test*`/`Fuzz*` у файлах `*_test.go` — знайдено всі. Статуси: «виконано» — код є і тест його перевіряє; «частково · GAP» — код є, але тест не перевіряє вимогу або перевіряє лише її частину; «не виконано · GAP» — вимогу не виконано; «поза етапом» — вимога пізнішого етапу; «документація» — вимогу виконує названий документ. Рядки з позначкою GAP зібрано в «Прогалини».
+
+### §15 Режими роботи і модулі
+
+| ID | Вимога (коротко) | Код | Тест(и) | Статус |
+|---|---|---|---|---|
+| 15.1-1 | `server.mode`: `proxy` (дефолт) або `vault`; невідоме значення — помилка | `internal/config/validate.go` (`(*Server).validate`), `defaults.go` | `TestValidate_StoreRules/mode_unknown`; `TestProxyModeNoStore` (дефолт `proxy`) | виконано |
+| 15.1-2 | `proxy` без `[store]`: сховище не створюється й не відкривається, також після reload; додати `[store]` — лише перезапуском | `cmd/aldap/vault.go` (`openVault`, `openStore`), `run.go` (`reload`) | `TestProxyModeNoStore`, `TestStage23b_Panel_NoStore` | виконано |
+| 15.1-3 | `vault` вимагає `[store]` | `internal/config/validate.go` (`validateStore`) | `TestValidate_StoreRules/vault_without_store` | виконано |
+| 15.1-4 | `standalone`: власний каталог, вимагає `[store]` і `[directory.local]` | — (валідатор приймає лише `proxy`, `vault`) | — | поза етапом (Stage 26) |
+| 15.1-5 | `ALDAP_SERVER_MODE`; невідоме значення — помилка | `internal/config/env.go` (`applyEnv`) | `TestValidate_StoreEnv`, `TestValidate_StoreRules/mode_unknown` | виконано |
+| 15.1-6 | `vault` вмикається лише явно: `[web]`, `[store]`, файли сховища режиму не змінюють | `defaults.go` (`Mode: "proxy"`); режим береться лише з `server.mode` | `TestValidate_WebAccepted` (з `[web]` лишається `proxy`), `TestStage21_CopyProxyMode` | виконано |
+| 15.1-7 | `profile.<name>.auth`: `upstream` (дефолт) або `local`; `local` лише з `vault` і `cache.mode = "replica"` | `validate.go` (`validateProfileAuth`), `defaults.go` | `TestValidate_StoreRules/auth_*`, `TestValidate_StoreValid/vault_local` | виконано |
+| 15.1-8 | Сумісність: конфігурація до 2.0 працює без змін; запити до upstream — golden без змін | — (еталон `internal/vdir/testdata/upstream_requests.golden` не змінювався після Stage 16) | `TestUpstreamRequestsGolden`, `TestProxyModeNoStore` | виконано |
+| 15.2-1 | Проксі, віртуальний каталог, ліміти, IDS, події — у всіх складах | без змін ядра проксі | `TestProxyModeNoStore` (bind у `proxy`), `TestStage23b_PanelCalls_Proxy` (bind зі `[store]`), `TestOwnPassword_BindForms` | виконано |
+| 15.2-2 | Панель з аварійним адміністратором — і в `proxy` без `[store]` (за наявності `[web]`) | `cmd/aldap/web.go` (`startWeb`), `internal/webapi/server.go` | `TestWeb_EmergencyLogin_NoStoreNoUpstream`, `TestStage23b_Panel_NoStore` | виконано |
+| 15.2-3 | Адміністратори з каталогу й блокування ALDAP — лише зі `[store]` | `validate.go` (групи `[web.admin]` потребують `[store]`), `internal/webapi/panel.go` (`no_store`) | `TestValidate_DirectoryRules/admin_without_store`, `TestStage23b_Panel_NoStore`, `TestStage23b_DirectoryAdmins_Proxy` | виконано |
+| 15.2-4 | Власні паролі, посилання, сторінка користувача, 2FA застосунків — лише у `vault` | `validate.go` (`validateProfileAuth`, роль `portal` лише у `vault`), `webapi/panel.go` (`not_vault`) | `TestStage23b_PanelCalls_Proxy`, `TestStage23c_Proxy`, `TestStage25a_Proxy`, `TestValidate_WebRules/portal_in_proxy` | виконано |
+| 15.2-5 | `standalone` має все з `vault` і власний каталог; персональні дані за режимами (§27.1) | — | — | поза етапом (Stage 26, 30) |
+| 15.3-1 | Нові частини — окремі пакети з власними даними (розділи `blocks`, `admins`, `passwords`, `links`, `totp`, `settings`, `web_counters`; `replica.db`) | `internal/{store,keyholder,dirstate,vault,totp,webapi,web}`; `internal/store/store.go` (`Bucket*`) | `TestMigrate_AddsBuckets`, `TestReplicaFile_CreatedAndSealed` | виконано |
+| 15.3-2 | Ядро отримує частини через інтерфейси на стороні споживача | `internal/vdir/directory.go` (`Blocks`, `StoreState`), `vdir/local.go` (`OwnPasswords`), `webapi` (`Directory`, `Panel`, `Portal`, `CounterStore`), `api/store.go` (`Vault`) | — (архітектурна вимога; фейки в `internal/webapi/fakes_test.go`) | виконано |
+| 15.3-3 | Вимкнена частина не відкриває портів, не реєструє маршрутів і фонових задач | `cmd/aldap/web.go` (`startWeb`: без `web.listen` немає listener), `vault.go` (`openVault` лише зі `[store]`) | `TestProxyModeNoStore`, `TestStage21_CopyProxyMode`, `TestStage23c_Proxy`, `TestStage25a_Proxy` | частково · GAP |
+| 15.3-4 | Вебконтейнер (`cmd/aldap-web`, `internal/web/*`) не має доступу до сховища | `cmd/aldap-web/main.go` (лише `internal/web/*`, `internal/secret`) | `TestWebBinary_NoCorePackages` | виконано |
+| 15.4-1 | `[store]` `dir`; `[store.key]` `half1_file`, `half2_file`; `[store.key.keyholder]` `url`, `id`, `key[_file]`, `fingerprint`, `timeout = "5s"` | `internal/config/config.go` (`Store`, `StoreKey`, `Keyholder`), `defaults.go` | `TestValidate_StoreRules`, `TestValidate_StoreValid`, `TestConfigDocsInSync` | частково · GAP |
+| 15.4-2 | `[directory]`: `guard_percent = 20`, `guard_min_users = 20`, `respect_lockout = false` | `config.go` (`Directory`), `defaults.go` | `TestValidate_DirectoryValid` (дефолти 20/20/false), `TestValidate_DirectoryRules` | виконано |
+| 15.4-3 | `[vault.hash]`, `[vault.policy]`, `[vault.link]`, `[vault.generator]` з дефолтами SPEC | `config.go` (`Vault*`), `defaults.go` | `TestValidate_VaultValid` (дефолти), `TestValidate_VaultRules` | виконано |
+| 15.4-4 | `profile.<name>`: `auth`, `second_factor`, `totp_reuse_window`, `transition_until` | `config.go` (`Profile`), `validate.go` (`validateProfileSecondFactor`) | `TestValidate_VaultRules`, `TestValidate_VaultValid` (дефолти профілю) | виконано |
+| 15.4-5 | `[web]` `listen`, `tls.*`; `[[web.client]]` `name`, `role`, `token[_file]`, `allow_cidrs` | `config.go` (`Web`, `WebClient`), `validate.go` (`validateWeb`) | `TestValidate_WebRules`, `TestValidate_WebAccepted` | виконано |
+| 15.4-6 | `[web.admin]`: аварійний адміністратор, групи ролей, `session_idle = "15m"`, `session_max = "8h"`, `step_up_after = "10m"` | `config.go` (`WebAdmin`), `defaults.go` | `TestValidate_WebAccepted` (дефолти), `TestValidate_DirectoryRules`, `TestWebAdmin_Groups` | виконано |
+| 15.4-7 | `[web.portal]`: `session_idle = "10m"`, `session_max = "1h"`, `org_name`, `support_contacts` | `config.go` (`WebPortal`), `defaults.go` | `TestValidate_VaultValid` (дефолти `[web.portal]`), `TestValidate_WebAccepted` | виконано |
+| 15.4-8 | Нові чутливі ключі маскуються; вміст файлів половин ключа — секрет | `config.go` (`secret.Inline` для `key`, `token`, `emergency_*`) | `TestWeb_SecretsMasked`, `TestNoSecretsInOutput_Store`, `TestValidate_WebAccepted` (попередження inline) | виконано |
+| 15.4-9 | `aldap-web`: власний TOML і `ALDAP_WEB_*` (`core_url`, `core_ca_file`, `token[_file]`, `listen`, `tls.*`, `trusted_proxies`, `allowed_hosts`, `base_url`); невідомі ключі — помилка | `internal/web/config.go` (`Config`, `Load`) | `TestLoad_File`, `TestLoad_EnvironmentOnly`, `TestLoad_Refused`, `TestWebConfigDocsInSync` | виконано |
+
+### §16 Сховище і ключ
+
+| ID | Вимога (коротко) | Код | Тест(и) | Статус |
+|---|---|---|---|---|
+| 16.1-1 | `store.dir` на локальному (не мережевому) диску; каталог 0700, файли 0600 | `internal/store/fs.go` (`checkDir`, `checkFileMode`, `networkFS`) | `TestOpen_Errors` (0644/0750 → `ErrPermissions`), `TestInit_Errors`, `TestReplicaFile_CreatedAndSealed`, `TestAudit25e_NetworkFS_Magics`, `TestAudit25e_NetworkFS_StatfsError` | виконано |
+| 16.1-2 | Сховище монтується лише в контейнер ядра | `deploy/compose/proxy-admin.yml`, `vault.yml` | `TestComposeExamples_WebContainerHoldsNoCoreData` | виконано |
+| 16.1-3 | `vault.db` і `replica.db` у bbolt; один процес-власник; другий запуск — помилка старту | `internal/store/store.go` (`Open`, `openExclusive`, `ErrInUse`) | `TestStore_SecondProcess`, `TestStore_FileHalvesAndBlocks` | виконано |
+| 16.1-4 | Кожне значення — AES-256-GCM під DEK з унікальним nonce; AAD = розділ ‖ ключ; перенесений запис не відкривається | `store.go` (`seal`, `unseal`, `recordAAD`) | `TestStore_MovedRecord`, `TestStore_AnotherStoreKey`, `TestReplicaFile_MovedRecordDoesNotOpen` | виконано |
+| 16.1-5 | Ключ запису акаунта — `objectGUID`; для `generic` — SHA-256 від DN у нижньому регістрі | `internal/dirstate/blocks.go` (`AccountKey`) | `TestAccountKey` | виконано |
+| 16.1-6 | Версія схеми; міграції лише додають; новіша схема старішим бінарником — помилка | `store.go` (`SchemaVersion`, `migrate`, `ErrNewerSchema`) | `TestOpen_Schema`, `TestMigrate_AddsBuckets`, `TestMigrate_AddsAdmins` | виконано |
+| 16.1-7 | `aldapctl store backup --out`: узгоджена копія обох файлів без зупинки, тим самим ключем; відновлення — заміна файлів | `internal/store/backup.go` (`Backup`), `cmd/aldapctl/store.go` (`cmdStoreBackup`) | `TestBackup_UnderLoad`, `TestStoreBackup` | виконано |
+| 16.1-8 | Пояснення: копія без обох половин марна; втрата половини — втрата сховища | `docs/vault.md` («Creating the store», «Backup and restore») | — | документація |
+| 16.2-1 | KEK = HKDF-SHA256(half1 ‖ half2, salt = ідентифікатор сховища, info `aldap-kek-v1`); KEK розгортає DEK; контрольне значення відрізняє «не той ключ» від «пошкоджено» | `internal/store/key.go` (`kek`, `keyCheck`, `rewrap`, `open`) | `TestStore_WrongKeyVersusDamage`, `TestStore_ReadAfterRestart` | частково · GAP |
+| 16.2-2 | Половина ≥ 32 випадкові байти (base64); `half1` — файл, `half2` — файл або Keyholder; обидва чи жоден — помилка | `store/key.go` (`ParseHalf`), `config/validate.go` (`validateStore`) | `TestParseHalf`, `TestInit_Errors`, `TestValidate_StoreRules/no_half2`, `TestValidate_StoreRules/both_half2` | виконано |
+| 16.2-3 | `aldapctl store init --dir`: сховище й файли половин; наявне не перезаписує; виводить лише імена | `cmd/aldapctl/store.go` (`cmdStoreInit`), `store.Init` | `TestStoreInit_Rekey`, `TestInit_NoOverwrite` | виконано |
+| 16.2-4 | Половини й DEK лише в пам'яті ядра; не потрапляють у логи, події, API, `bundle` | `cmd/aldap/vault.go` (`openVault`, `wipe`), `store.Close` | `TestNoSecretsInOutput_Store`, `TestNoSecretsInOutput_Bundle`, `TestAudit25e_SlotKey_WipedAfterUse` | виконано |
+| 16.2-5 | `aldapctl store rekey`: DEK перегортається новим KEK, дані не перешифровуються | `store.go` (`Rekey`), `cmd/aldapctl/store.go` (`cmdStoreRekey`) | `TestRekey_KeepsData`, `TestStoreInit_Rekey`, `TestStoreRekey_KeyholderHalf` | виконано |
+| 16.3-1 | Запит `POST <url>` з `{id, ts, nonce, sig}`; nonce — 16 байтів; `sig` = HMAC-SHA256 від `id\nts\nnonce\npath` | `internal/keyholder/keyholder.go` (`Sign`, `Fetch`) | `TestProtocolVectors`, `TestFetch_Release` | виконано |
+| 16.3-2 | Відповідь `{ct, iv}`: ключ HKDF(key, nonce, `kh-resp-v1`), AES-256-GCM з aad `id\nts\nnonce` | `keyholder.go` (`Open`) | `TestProtocolVectors` (кожне пов'язане поле змінює результат) | виконано |
+| 16.3-3 | Сертифікат звіряється за відбитком SHA-256 до запиту; сховище довіри ОС не використовується; розбіжність — відмова без запиту | `keyholder.go` (`connect`, `VerifyConnection`) | `TestFetch_WrongFingerprint`, `TestFetch_TLSFailure` | виконано |
+| 16.3-4 | Розбіжність годинників понад 60 с сервер відхиляє; `aldap check --online` попереджає | `keyholder.go` (`MaxSkew`, `Probe`), `cmd/aldap/check.go` (`checkKeyholder`) | `TestFetch_ClockSkew` (лише `Probe`) | частково · GAP |
+| 16.3-5 | Запит при старті й за `aldapctl store unlock`; повтор лише без відповіді, з наростаючою паузою; інша відповідь — без повторів, `store_locked{reason}` | `keyholder.go` (`Obtain`, `DefaultPolicy`), `cmd/aldap/vault.go` (`fetchAndUnlock`) | `TestFetch_Transport`, `TestFetch_Refused`, `TestObtain_PauseCapAndCancel`, `TestStore_KeyholderUnavailable`, `TestStore_KeyholderTransportRetry`, `TestAudit25e_Refusal_CutBodyIsFinal`, `TestAudit25e_UnlockCancelled_KeepsReason` | виконано |
+| 16.3-6 | Поки половини немає: `auth = "local"` → bind `unavailable`; сторінка користувача — «недоступно»; профілі `upstream` і аварійний адміністратор працюють | `internal/vdir/local.go`, `internal/webapi/portal.go` (`store_locked`), `internal/web/portal/signin.go` | `TestStore_KeyholderUnavailable`, `TestLocal_Unavailable`, `TestPortal_SignIn`, `TestSignIn_CoreStates`, `TestCounters_Persist` | виконано |
+| 16.3-7 | Отримана половина на диск не записується | `cmd/aldap/vault.go` (`fetchAndUnlock`) | `TestNoSecretsInOutput_Store` (немає ні в журналі, ні в копії файлів сховища) | виконано |
+
+### §17 Копія каталогу, стан доступу, блокування
+
+| ID | Вимога (коротко) | Код | Тест(и) | Статус |
+|---|---|---|---|---|
+| 17.1-1 | У `vault` копія профілю (`replica`) після кожної успішної синхронізації пишеться в `replica.db`; старт без upstream — копія з диска | `cmd/aldap/replicadisk.go` (`save`, `write`, `load`), `internal/dirstate/replica.go` (`SaveReplica`, `LoadReplica`) | `TestStage21_CopyFromDisk`, `TestReplicaRecord`, `TestReplica_Restore`, `TestOwnPassword_WithoutUpstream` | виконано |
+| 17.1-2 | Вік копії — у `/v1/status`, панелі й метриці `aldap_replica_age_seconds{profile}` | `internal/api/handlers.go` (`handleStatus`), `internal/webapi/panel.go` (огляд), `internal/cache` | `TestStatus_Replicas`, `TestStage21_CopyFromDisk` (метрика), `TestStage23b_PanelCalls`, `TestOverview_States` | виконано |
+| 17.1-3 | Копія зберігає службові поля (`objectGUID`, DN, `sAMAccountName`, UPN, `userAccountControl`, `accountExpires`); клієнтам — лише за правилами профілю | `internal/vdir/access.go` (`serviceFields`, `withServiceAttrs`), `dirstate/access.go` (`Account`) | `TestReplica_ServiceFieldsHidden`, `TestReplica_EncodeDecode` | виконано |
+| 17.1-4 | Для `kind = "generic"` — відповідники службових полів (вимкнення, строк дії) з конфігурації upstream | `vdir/access.go` (`serviceFields`: лише `uid`, `mail`) | `TestLocal_GenericDirectory` | частково · GAP |
+| 17.1-5 | Адміністративна вибірка (члени груп `[web.admin]` з вкладеними) синхронізується й зберігається у сховищі | `internal/dirstate/admins.go` (`Members`, `walk`, `SaveAdmins`), `cmd/aldap/admins.go` | `TestStage21_AdminSelection`, `TestAdmins_AD`, `TestAdmins_Generic`, `TestValidate_DirectoryRules/admin_without_store` | виконано |
+| 17.2-1 | Доступ є, якщо акаунт у вибірці профілю, не вимкнений, строк не минув і немає блокування ALDAP | `internal/dirstate/access.go` (`Refusal`), `internal/vdir/access.go` (`accessCheck`) | `TestAccount_Refusal`, `TestLocal_AccessState`, `TestOwnPassword_AccessState` | виконано |
+| 17.2-2 | Вимкнено (`ACCOUNTDISABLE`) → bind відхиляється (`reason=disabled`) після найближчої синхронізації | `dirstate/access.go` (`Disabled`) | `TestAccess_Disabled`, `TestOwnPassword_AccessState`, `TestSamba_AccessState` | виконано |
+| 17.2-3 | Строк дії минув → `reason=expired`; між синхронізаціями — за годинником ALDAP | `dirstate/access.go` (`expiredAt`, `FileTime`) | `TestAccess_ExpiresBetweenSyncs`, `TestFileTime`, `TestSamba_AccessState` | виконано |
+| 17.2-4 | Прибрано з вибірки профілю — як невідомий акаунт | `vdir/access.go` (`accessCheck`), `vdir/local.go` (`find`) | `TestAccess_OutsideCopy` | виконано |
+| 17.2-5 | Тимчасове блокування каталогу не враховується (`respect_lockout = false`, дефолт) | `dirstate/access.go` (`Refusal`) | `TestAccess_Lockout`, `TestOwnPassword_AccessState`, `TestValidate_DirectoryValid` | виконано |
+| 17.2-6 | Каталог недоступний — діє останній відомий стан, нікого не блокує | `vdir/access.go` (`accessActive`) | `TestLocal_UpstreamDown`, `TestOwnPassword_WithoutUpstream`, `TestAccess_OutsideCopy` (без копії) | виконано |
+| 17.3-1 | Синхронізація, що прибирає чи вимикає понад `guard_percent` акаунтів при копії ≥ `guard_min_users`, утримується; копія лишається; `sync_held{profile, before, lost, percent}` | `internal/dirstate/guard.go` (`Compare`, `Holds`), `internal/cache/replica.go`, `cmd/aldap/replicadisk.go` (`guard`) | `TestGuard`, `TestReplica_Guard`, `TestStage21_Guard` | виконано |
+| 17.3-2 | Роль `admin` у панелі чи `aldapctl sync review` бачить зміни, затверджує чи відхиляє; до рішення наступні синхронізації порівнюються з чинною копією | `cache/replica.go` (`HeldSnapshot`, `Decide`), `internal/api/sync.go`, `cmd/aldapctl`, `internal/web/admin/actions.go` | `TestReplica_Guard`, `TestReplica_HeldSupersededByGoodSync`, `TestHeld_Routes`, `TestContract_RealAPI` (`sync review`), `TestSync_Page`, `TestRoles_EveryAction` | виконано |
+| 17.3-3 | Перша синхронізація (копії ще немає) запобіжником не обмежується | `dirstate/guard.go` (`Compare`) | `TestGuard`, `TestReplica_Guard`, `TestStage21_Guard` | виконано |
+| 17.4-1 | Блокування ALDAP у сховищі: акаунт, причина (обов'язкова), хто, коли, необов'язковий строк | `internal/dirstate/blocks.go` (`Blocks.Set`, `Block`) | `TestBlocks_SetBlockedRemove`, `TestBlocks_SetValidation`, `TestBlocks_DamagedRecord` | виконано |
+| 17.4-2 | Діє на всі профілі й сторінку користувача; сильніше за каталог; знімає лише `operator`/`admin` або настання строку | `dirstate/blocks.go` (`Blocked`, прибирання за строком), `internal/webapi/server.go` (`stillUser`) | `TestStore_FileHalvesAndBlocks`, `TestRoles_EveryAction`, `TestStage23c_UserPage` | виконано |
+| 17.4-3 | Наслідок: bind → `invalidCredentials`, `bind_fail{reason=blocked_local}` | `internal/vdir/bind.go`, `vdir/local.go` | `TestBlocks_Bind`, `TestBlocks_LocalAuth`, `TestStore_KeyholderUnavailable` | виконано |
+| 17.4-4 | Акаунт зникає з результатів пошуку і з `member` віртуальних груп | `internal/vdir/directory.go` (`Blocks`), `vdir/groups.go` | `TestBlocks_Search`, `TestBlocks_Replica`, `TestStore_FileHalvesAndBlocks` | виконано |
+| 17.4-5 | Вебсесії заблокованого акаунта завершуються | `webapi/server.go` (`stillAdmin`, `stillUser`) | `TestPortal_Session`, `TestStage23b_DirectoryAdmins_Proxy`, `TestStage23c_UserPage` | виконано |
+| 17.4-6 | Відкритий сеанс у застосунку ALDAP не завершує — описано | `docs/limitations.md` («An ALDAP block applies to the next bind») | — | документація |
+| 17.4-7 | Працює в `proxy` і `vault` за наявності `[store]`; події `local_block_set`, `local_block_removed` | `dirstate/blocks.go`, `cmd/aldap/blocks.go` | `TestStage23b_PanelCalls_Proxy`, `TestBlocks_SetBlockedRemove` (події, `source`), `TestStore_FileHalvesAndBlocks` | виконано |
+| 17.4-8 | Відмінність від Lock: Lock тимчасовий і в пам'яті, блокування ALDAP — рішення адміністратора у сховищі | `internal/ratelimit` (Lock), `internal/dirstate/blocks.go` | `TestStore_FileHalvesAndBlocks` (блокування переживає перезапуск) | виконано |
+
+### §18 Власні паролі (`vault`)
+
+| ID | Вимога (коротко) | Код | Тест(и) | Статус |
+|---|---|---|---|---|
+| 18.1-1 | Ідентифікатор нормалізується як у §4.3, акаунт шукається в копії каталогу; upstream не запитується | `internal/vdir/local.go` (`localBind`, `replicaData.find`) | `TestLocal_BindForms`, `TestLocal_ImplicitUPN`, `TestOwnPassword_BindForms`, `TestReplicaLookup_Names` | виконано |
+| 18.1-2 | Перед перевіркою діють ліміти, negative cache, lockdown, honeytoken і стан доступу | `internal/vdir/bind.go` (`Bind`: `Guard.PreBind`, honeytoken до `localBind`) | `TestLocal_OneBudgetAcrossForms`, `TestLocal_AccessState`, `TestAudit25e_TransitionBurst_KeepsAccountLimit` | частково · GAP |
+| 18.1-3 | Пароль звіряється з argon2id-хешем за сталий час; для невідомого акаунта — хеш-заглушка з тими самими параметрами | `internal/vault/hash.go` (`verify`, `dummy`), `vdir/local.go` (`localRefuse`) | `TestLocal_RefusalsCostOneHash`, `TestDummy_CostsLikeVerify`, `TestHasher_HashVerify`, `TestAudit25e_ReplicaLookup_CostIndependentOfSize` | виконано |
+| 18.1-4 | `second_factor = "totp"` — перевірка за §19.3 | `vdir/local.go` (`localPassword`) | `TestLocal_TOTP`, `TestOwnPassword_TOTP` | виконано |
+| 18.1-5 | Акаунт без власного пароля поза перехідним періодом — `invalidCredentials`, `bind_fail{reason=no_local_password}` | `vdir/local.go` (`localPassword`) | `TestLocal_Transition`, `TestStore_KeyholderUnavailable` (подія) | виконано |
+| 18.1-6 | Одночасних обчислень хеша не більше `max_parallel`; решта — у черзі з обмеженням часу | `vault/hash.go` (`acquire`, `take`, `webShare`) | `TestHasher_Queue`, `TestAudit25e_WebShareOfHashing`, `TestAudit25e_WebShareOfOneSlot`, `TestAudit25e_TransitionBind_CountedWhenHashBusy` | виконано |
+| 18.1-7 | Password Modify і будь-яка зміна пароля через LDAP — `unwillingToPerform`, `op_denied` | `internal/listener/conn.go` (`deny`) | `TestOwnPassword_PasswordModifyRefused`, `TestDenied_Operations` | виконано |
+| 18.1-8 | Client bind не змінюється | `vdir/bind.go` (`IsClientBindDN` до `localBind`) | `TestOwnPassword_BindForms` (client bind у профілі `local`) | виконано |
+| 18.2-1 | `transition_until` (RFC 3339) з конфігурації, далі змінює адміністратор у панелі; порожнє — періоду немає | `config/validate.go` (`validateProfileSecondFactor`), `vault/settings.go` (`SetTransition`, `ResetTransition`), `webapi/panel.go` (`handleTransitionReset`) | `TestValidate_VaultRules/transition_format`, `TestTransition_Settings`, `TestTransition_Form`, `TestStage23b_SettingsSurviveRestart` | виконано |
+| 18.2-2 | До дати акаунт без пароля перевіряється в upstream (`bind_ok`, `via = directory`); з паролем — лише власним; після дати — лише власні | `vdir/local.go` (`inTransition`, `transitionBind`) | `TestLocal_Transition`, `TestDirectoryPasswordNeverStored` | виконано |
+| 18.2-3 | У перехідний період вхід на сторінку паролем каталогу веде до встановлення власного; подія `self_enrolled` | `internal/webapi/portal.go`, `internal/web/portal/password.go` | `TestNewPassword_Transition`, `TestPortal_SetPassword`, `TestStage23c_UserPage` (`self_enrolled`) | виконано |
+| 18.2-4 | Пароль каталогу ніде не зберігається | `vdir/local.go` (`transitionBind`) | `TestDirectoryPasswordNeverStored`, `TestStage23c_UserPage` | виконано |
+| 18.2-5 | Панель показує для профілю дату й кількість акаунтів без власного пароля | `webapi/panel.go` (застосунки, огляд), `internal/web/admin/pages.go` | `TestApps_States`, `TestOverview_States`, `TestStage23b_SettingsSurviveRestart` | виконано |
+| 18.2-6 | Upstream недоступний: без власного пароля увійти не можна, з власним — можна | `vdir/local.go` (`transitionBind`) | `TestLocal_UpstreamDown`, `TestOwnPassword_WithoutUpstream` | виконано |
+| 18.3-1 | argon2id з `[vault.hash]` (64MiB/3/1); валідатор не приймає менше 19MiB/2/1; сіль 16 байтів; PHC | `vault/hash.go` (`hash`, `encodePHC`, `decodePHC`), `config/validate.go` | `TestHasher_HashVerify`, `TestDecodePHC_Refusals`, `TestValidate_VaultRules/memory_low`, `TestValidate_VaultValid`, `TestVaultSettings_AgreeWithVault` | виконано |
+| 18.3-2 | Після успішного входу хеш зі старішими параметрами перераховується | `vault/passwords.go` (`rehash`) | `TestPassword_Rehash` | виконано |
+| 18.3-3 | Історія останніх `history` хешів (дефолт 5); новий пароль не збігається з жодним | `vault/passwords.go` (`SetPassword`), `vault/policy.go` | `TestSetPassword_Policy` (`RuleHistory`), `TestValidate_VaultValid` (дефолт) | виконано |
+| 18.3-4 | API ядра не має виклику, що повертає хеш | `internal/api/users.go`, `internal/webapi` | `TestNoSecretsInOutput_OwnPasswords`, `TestPortal_Answers`, `TestLinkCode_OnlyInCreation` | виконано |
+| 18.4-1 | Політика з `[vault.policy]`, далі — з панелі у сховищі (пріоритет сховища); панель показує відмінність від конфігурації і дає скинути | `vault/settings.go` (`SetPolicyOverride`, `ResetPolicy`), `internal/web/admin/settings.go` | `TestPolicy_StoreOverride`, `TestPolicyOverride`, `TestSettings_Form`, `TestStage23b_SettingsSurviveRestart` | частково · GAP |
+| 18.4-2 | `min_length` 15 (8–128; менше 15 — попередження в панелі й `aldap check`), `max_length` 128 | `vault/policy.go` (`Validate`), `config/validate.go` | `TestValidate_VaultRules/min_length_7`, `TestValidate_VaultValid/vault_short_min_length`, `TestSettings_States`, `TestSettings_Refused` | виконано |
+| 18.4-3 | `require_upper/lower/digit/symbol` (символ — 32 знаки пунктуації ASCII; сторінка показує перелік), `ascii_only`, `deny_username` | `vault/policy.go` (`Check`, `classes`, `containsName`) | `TestPolicy_Rules`, `TestNewPage_Rules` (перелік символів) | виконано |
+| 18.4-4 | `breached_file` або `breached_check = "off"`: у `vault` одне обов'язкове; `off` — попередження в панелі; файл — пароль або SHA-1 у рядку | `vault/policy.go` (`LoadBreached`, `Contains`), `config/validate.go` | `TestBreached`, `TestValidate_VaultRules/breached_required`, `TestValidate_VaultBreachedFile`, `TestSettings_States` | виконано |
+| 18.4-5 | Примусової зміни за строком немає; політику перевіряє ядро, браузер лише підказує | `vault/policy.go` (`Check`), `internal/web/ui/static/aldap.js` | `TestSetPassword_Policy`, `TestLink_PolicyRefusal`, `TestStage25b_LiveRulesAgreeWithCore` | виконано |
+| 18.5-1 | Посилання створюють `operator`, `admin`; чинний пароль діє, доки не встановлено новий | `vault/links.go` (`CreateLink`), `webapi/panel.go`, `api/users.go` | `TestRoles_EveryAction`, `TestUsers_LinkAndTOTPReset`, `TestUserCommands_LinkAndReset`, `TestLink_OneUse` | виконано |
+| 18.5-2 | Код — 60 випадкових бітів, `XXXX-XXXX-XXXX` (Crockford Base32, регістр і дефіси не враховуються); у сховищі лише HMAC-SHA256 ключем сховища; показ один раз | `vault/links.go` (`newCode`, `FormatCode`, `ParseCode`, `linkMAC`), `store.MAC` | `TestCode_FormatParse`, `FuzzParseCode`, `TestLink_BoundToStore`, `TestStore_MAC`, `TestLinkCode_OnlyInCreation`, `TestLink_ShownOnce` | виконано |
+| 18.5-3 | Вигляд `<base_url>/set#<код>`; скрипт переносить код у поле й прибирає з адреси (`history.replaceState`); без скриптів — вручну | `cmd/aldap/users.go` (`portalLinkURL`: `/set-password#`), `internal/web/ui/static/aldap.js` | `TestScript_LinkCode`, `TestStage25c_LinkAddress`, `TestPortalLinkURL`, `TestStage25a_LinkToAppSignIn` | частково · GAP |
+| 18.5-4 | Строк `vault.link.ttl` (30m, 5m–72h); одноразове; нове скасовує попереднє; після `max_attempts` (5) хибних кодів — скасовується | `vault/links.go` (`RedeemLink`, `revoke`, `SweepLinks`) | `TestLink_Lifetime`, `TestLink_OneUse`, `TestLink_Replace`, `TestLink_Attempts`, `TestLinkTTL_Settings`, `TestValidate_VaultRules/ttl_short` | виконано |
+| 18.5-5 | Ім'я вводить людина; відповідь на хибну пару «ім'я, код» однакова для всіх причин | `vault/links.go` (`verifyLink`), `webapi/portal.go`, `web/portal/password.go` | `TestLink_RefusalsLookTheSame`, `TestPortal_Link`, `TestStage25a_SameAnswers` | виконано |
+| 18.5-6 | Той самий механізм для 2FA адміністратора; призначення в посиланні; чуже призначення не діє | `vault/links.go` (`validPurpose`), `webapi/directory.go` (`enroll`) | `TestLink_Purpose`, `TestEnroll` | виконано |
+| 18.5-7 | Події `password_link_created`, `password_link_used`, `password_link_revoked` | `vault/links.go` (`linkEvent`) | `TestLink_OneUse`, `TestLink_Lifetime`, `TestLink_Replace`, `TestSchema_EveryKindValidates` | виконано |
+| 18.6-1 | Зміна пароля на сторінці: чинний пароль (і код 2FA) та новий; після встановлення чи зміни вебсесії завершуються; `password_set`, `password_changed` без пароля й хеша | `webapi/portal.go`, `internal/web/portal/password.go`, `vault/passwords.go` | `TestChange_Flow`, `TestChange_WithApp`, `TestPortal_ChangePassword`, `TestNewPassword_Sessions`, `TestNoSecretsInOutput_OwnPasswords` | виконано |
+| 18.6-2 | Генератор лише в браузері (`crypto.getRandomValues`, відбір без зміщення); на сервер — лише з формою; вид і розміри — `[vault.generator]` або панель | `internal/web/ui/static/aldap.js` (`below`, `pick`), `vault/page.go` | `TestScript_Generator`, `TestStage23c_PageSettings`, `TestPage_Settings` | частково · GAP |
+| 18.6-3 | `words`: 3–8 слів (дефолт 4) зі списку 7 776 слів (3–9 літер), велика перша літера, роздільник `- . _ + =`, дві цифри | `aldap.js`, `internal/web/portal/words.txt` | `TestWordList_Properties`, `TestScript_Generator`, `TestScript_GeneratedMatchesMockups` | виконано |
+| 18.6-4 | `chars`: `length` (дефолт 20, ≥ `min_length`) без `l I O 0 1`, з кожним обов'язковим класом | `aldap.js` (`chars`) | `TestScript_Generator`, `TestScript_GeneratorBounds` | виконано |
+| 18.6-5 | Згенерований пароль завжди проходить чинну політику; тест перебирає комбінації | `aldap.js`, `vault/policy.go` | `TestStage25b_GeneratorMeetsPolicy` (224 політики), `TestStage25b_GeneratedPasswordSignsIn` | виконано |
+
+### §19 Код 2FA (TOTP)
+
+| ID | Вимога (коротко) | Код | Тест(и) | Статус |
+|---|---|---|---|---|
+| 19.1-1 | RFC 6238: SHA-1, 6 цифр, крок 30 с, поточний крок ±1 | `internal/totp/totp.go` (`Code`, `Verify`) | `TestCode_RFC6238`, `TestVerify_Window`, `TestStep_Boundaries`, `TestVerify_NearEpoch` | виконано |
+| 19.1-2 | Секрет — 160 бітів, у сховищі зашифрований | `totp.go` (`NewSecret`), `internal/vault/totp.go` (`EnrollTOTP`, `putTOTP`) | `TestNewSecret`, `TestTOTP_Enroll`, `TestNoSecretsInOutput_OwnPasswords` | виконано |
+| 19.1-3 | Використаний крок для того самого акаунта вдруге не приймається (крім §19.3) | `vault/totp.go` (`CheckTOTP`) | `TestTOTP_StepUsedOnce`, `TestVerify_Refusals` | виконано |
+| 19.1-4 | Хибні коди рахують ті самі лічильники, що й хибні паролі | `internal/webapi/counters.go`, `internal/vdir/bind.go` (`PostBind`) | `TestPortal_TwoSteps`, `TestAudit25e_CodeBurst_KeepsAccountLimit` | виконано |
+| 19.2-1 | Код 2FA обов'язковий для кожного входу в панель; налаштування, що це вимикає, немає | `internal/webapi/admin.go` (`handleAdminLogin`), `webapi/directory.go` (`signInDirectory`) | `TestEmergencyLogin`, `TestDirectoryLogin`, `TestSignIn_RefusalsLookTheSame` | виконано |
+| 19.2-2 | Аварійний адміністратор із файлів секретів `[web.admin]`; працює без `[store]` і без upstream | `webapi/admin.go` (`handleAdminLogin`), `cmd/aldap/web.go` (`startWeb`) | `TestEmergencyLogin`, `TestWeb_EmergencyLogin_NoStoreNoUpstream`, `TestCounters_Persist` | виконано |
+| 19.2-3 | `aldapctl admin init --dir` створює файли (не перезаписує, виводить лише імена); `admin totp-show` — лише через IPC-сокет і з попередженням | `cmd/aldapctl/admin.go`, `internal/api/admin.go` | `TestAdminInit`, `TestAdminInit_Refusals`, `TestAdminInit_TOTPShow_Login`, `TestAdminTOTP_IPCOnly`, `TestAdminTOTPShow_NotConfigured` | виконано |
+| 19.2-4 | Адміністратор із каталогу: роль за групами `admin/operator/viewer_group` (з вкладеними, найвища); пароль у `proxy` — каталогу, у `vault` — власний | `internal/dirstate/admins.go`, `webapi/directory.go` (`signInDirectory`) | `TestStage21_AdminSelection`, `TestWebAdmin_Groups`, `TestStage23b_DirectoryAdmins_Proxy`, `TestStage23b_DirectoryAdmins_Vault`, `TestDirectoryLogin` | виконано |
+| 19.2-5 | Членства недостатньо: перший вхід — лише після підключення 2FA за посиланням від адміністратора ролі `admin` | `webapi/directory.go` (`enroll`, `handleEnrollStart`, `handleEnrollConfirm`) | `TestStage23b_DirectoryAdmins_Proxy`, `TestEnroll`, `TestConnect_Flow`, `TestRoles_EveryAction` | виконано |
+| 19.3-1 | Пароль у bind = власний пароль + 6 цифр; без підключеного 2FA — `invalidCredentials`, `bind_fail{reason=totp_not_enrolled}` | `internal/vdir/local.go` (`localPassword`), `totp.SplitPassword` | `TestLocal_TOTP`, `TestOwnPassword_TOTP`, `TestSplitPassword`, `FuzzSplitPassword` | виконано |
+| 19.3-2 | `totp_reuse_window` (дефолт `0s`): той самий рядок з тієї самої адреси приймається повторно у вікні; у пам'яті лише HMAC рядка | `vault/totp.go` (`CheckTOTPReuse`, `reuseCache`) | `TestTOTP_ReuseWindow`, `TestReuseCache_Bounded`, `TestLocal_TOTP` | виконано |
+| 19.3-3 | Дефолт `second_factor = "none"` | `internal/config/defaults.go` | `TestValidate_VaultValid` (дефолти профілю) | виконано |
+| 19.4-1 | Підключення 2FA користувачем після входу: QR і текст, посилання `otpauth://`, підтвердження паролем і чинним кодом | `internal/web/portal/app.go`, `internal/web/ui/qr.go`, `totp.KeyURI` | `TestApp_Start`, `TestApp_Confirm`, `TestApp_Refusals`, `TestQR_Image`, `TestKeyURI`, `TestPortal_TOTP`, `TestStage25c_AppCodeAndPassword` | виконано |
+| 19.4-2 | Якщо 2FA підключено, вхід на сторінку вимагає код | `web/portal/signin.go` (`/sign-in/code`), `webapi/portal.go` | `TestCode_Flow`, `TestPortal_TwoSteps`, `TestStage25c_AppCodeAndPassword` | виконано |
+| 19.4-3 | Скидає `operator` або `admin`; події `totp_enrolled`, `totp_reset` | `vault/totp.go` (`ResetTOTP`), `webapi/panel.go` (`handleUserTOTPReset`), `api/users.go` | `TestTOTP_Enroll` (обидві події), `TestRoles_EveryAction`, `TestUsers_LinkAndTOTPReset`, `TestUserCommands_LinkAndReset` | виконано |
+
+### §20 Вебконтейнери: спільні вимоги
+
+| ID | Вимога (коротко) | Код | Тест(и) | Статус |
+|---|---|---|---|---|
+| 20.1-1 | Бінарник і образ `aldap-web`; підкоманди `admin`, `portal`; без підкоманди — помилка; один процес — одна роль | `cmd/aldap-web/main.go`, `Dockerfile` (ціль вебконтейнера) | `TestRun_Commands`, `TestAdmin_ServesAndStops`, `TestPortal_ServesAndStops` | виконано |
+| 20.1-2 | Вебконтейнер без файлів сховища, ключів і секретів каталогу; єдиний секрет — токен API ядра | `cmd/aldap-web`, `internal/web/core/client.go`, `deploy/compose/*.yml` | `TestWebBinary_NoCorePackages`, `TestAdmin_TokenOnlyToCore`, `TestComposeExamples_WebContainerHoldsNoCoreData` | виконано |
+| 20.1-3 | Панель — для внутрішньої мережі; сторінка користувача може бути в інтернеті | `docs/web.md`, `deploy/compose/proxy-admin.yml`, `vault.yml` | `TestComposeExample_ProxyAdmin` (панель за замовчуванням на `127.0.0.1`) | документація (`docs/web.md`) |
+| 20.2-1 | Окремий listener `[web] listen`, лише TLS (вбудований CA або зовнішній сертифікат) | `cmd/aldap/web.go` (`startWeb`), `internal/webapi/server.go` | `TestServe_TLSOnly`, `TestWeb_PlainHTTPRefused` | виконано |
+| 20.2-2 | `aldap-web` довіряє лише вказаному CA | `internal/web/core/client.go` (`RootCAs`, TLS 1.3) | `TestNew_Options`, `TestClient_TokenStaysWithTheCore` | виконано |
+| 20.2-3 | `[[web.client]]`: `name`, `role`, `token[_file]` ≥ 32 байти, `allow_cidrs` | `internal/config/validate.go` (`WebMinTokenBytes`) | `TestValidate_WebRules`, `TestValidate_WebAccepted` | виконано |
+| 20.2-4 | Токен `portal` не відкриває викликів панелі і навпаки; адреса поза `allow_cidrs` — відмова | `internal/webapi/server.go`, `clients.go` | `TestClientAuth_EveryRoute`, `TestStage23c_TokenRoles` | виконано |
+| 20.2-5 | Шляхи `/v1/web/admin/*`, `/v1/web/portal/*` описано в `docs/openapi.yaml` | `internal/webapi` (`Routes`), `docs/openapi.yaml` | `TestOpenAPIRoutes`, `TestRouteTable` | виконано |
+| 20.2-6 | Адресу й User-Agent браузера передає вебконтейнер; ядро бере їх лише від автентифікованого клієнта | `internal/webapi/server.go` (`HeaderClientAddr`, `HeaderClientAgent`) | `TestRequestShape`, `TestClientAuth_EveryRoute`, `TestHandler_ClientAddress` | виконано |
+| 20.2-7 | Сесії в ядрі (у пам'яті): 256 випадкових бітів, строк бездіяльності й повний строк з `[web.admin]`/`[web.portal]` | `internal/webapi/session.go` (`sessions`) | `TestSession_Identifier`, `TestSession_Lifetime`, `TestSession_Bounds`, `TestPortal_Session` | виконано |
+| 20.2-8 | CSRF-токен видається із сесією й перевіряється на кожному виклику, що змінює стан | `internal/webapi/server.go`, `session.go` | `TestCSRF`, `TestActions_RequireSessionAndToken` | виконано |
+| 20.2-9 | Лічильники невдалих входів вебу — у сховищі, окремо від LDAP; невдалий вхід на сторінку не блокує застосунки | `internal/webapi/counters.go` | `TestCounters_Persist`, `TestWeb_CountersSurviveRestart`, `TestAudit25e_StoredCounters_NoPlainNames` | виконано |
+| 20.2-10 | Обмеження за акаунтом і за адресою; відповідь не розкриває, яке спрацювало | `internal/webapi/counters.go`, `admin.go`, `portal.go` | `TestLoginLimits`, `TestPortal_Limits`, `TestSignIn_RefusalsLookTheSame` | виконано |
+| 20.2-11 | Чутливі дії — свіжий код 2FA після `step_up_after` (дефолт `10m`) | `internal/webapi/server.go`, `panel.go`; `internal/config/defaults.go` | `TestRolesAndStepUp`, `TestDirectoryStepUp`, `TestStepUp_EveryAction`, `TestValidate_WebAccepted` (дефолт) | виконано |
+| 20.3-1 | Лише HTTPS: власний TLS або зворотний проксі | `internal/web/config.go`, `middleware.go` | `TestHandler_WithoutOwnTLS`, `TestValidate_Cases` | виконано |
+| 20.3-2 | `trusted_proxies` — єдине джерело довіри до заголовків з адресою клієнта | `internal/web/middleware.go` (`ClientAddr`) | `TestHandler_ClientAddress` | виконано |
+| 20.3-3 | PROXY protocol | `internal/web/proxyproto.go` | `TestServe_ProxyProtocol`, `TestServe_ProxyProtocolUntrustedPeer`, `TestAudit25e_ProxyProtocol_SilentPeerDoesNotHoldAccept` | виконано |
+| 20.3-4 | `allowed_hosts` обов'язковий; інший `Host` — 400 | `internal/web/config.go`, `middleware.go` | `TestValidate_Cases`, `TestHandler_Host` | виконано |
+| 20.3-5 | Заголовки: HSTS, CSP (точний рядок), `Referrer-Policy`, `nosniff`, COOP, `Cache-Control: no-store` | `internal/web/middleware.go` (`SecurityHeaders`) | `TestHandler_HeadersOnEveryAnswer`, `TestEveryAnswer_HeadersAndCookies` (панель і сторінка) | виконано |
+| 20.3-6 | Cookie сесії: `__Host-`, `Secure`, `HttpOnly`, `SameSite=Strict` | `internal/web/cookies.go` | `TestCookies_Attributes`, `TestCookies_SessionAndTokens`, `TestEveryAnswer_HeadersAndCookies` | виконано |
+| 20.3-7 | Нічого чутливого в `localStorage` і `sessionStorage` | `internal/web/ui/static/aldap.js` (не використовує) | — | частково · GAP |
+| 20.3-8 | Форми — `POST` з CSRF-токеном і перевіркою `Origin` | `internal/web/middleware.go`, `cookies.go` (`CheckFormToken`) | `TestHandler_FormOrigin`, `TestActions_RequireSessionAndToken`, `TestSignIn_FormToken` | виконано |
+| 20.3-9 | Немає вбудованих (inline) скриптів і стилів | шаблони `internal/web/*/templates`, `scripts/check-web-compat.sh` | `TestCheckNoInline_Cases`, `webtest.CheckNoInline` у тестах сторінок, `make web-compat` (CI) | виконано |
+| 20.3-10 | Основні дії працюють без скриптів | форми `internal/web/admin`, `internal/web/portal` | `TestLink_Flow`, `TestChange_Flow`, `TestActions_Done` (HTTP-форми без скрипта) | виконано |
+| 20.3-11 | Один файл скрипта лише покращує: код із посилання, генератор, показ пароля, жива перевірка, копіювання | `internal/web/ui/static/aldap.js` | `TestScript_LinkCode`, `TestScript_Generator`, `TestScript_Eye`, `TestScript_LiveRules`, `TestLink_ShownOnce` (кнопка копіювання) | виконано |
+| 20.3-12 | `html/template`, ресурси через `embed`, без сторонніх ресурсів і CDN | `internal/web/ui/catalog.go` (`//go:embed`), `scripts/check-web-compat.sh` | `TestAssets_Served`, `TestRenderer_Assets`, `make web-compat` | виконано |
+| 20.3-13 | Обмеження розміру тіла запиту (і заголовків) | `internal/web/middleware.go` (`http.MaxBytesReader`), `server.go` (`MaxHeaderBytes`) | `TestHandler_BodyLimit`, `TestServe_HeaderLimit` | виконано |
+| 20.3-14 | Тайм-аути читання й запису | `internal/web/server.go` (`ReadHeaderTimeout`, `ReadTimeout`, `WriteTimeout`, `IdleTimeout`) | — | частково · GAP |
+| 20.3-15 | Ліміт з'єднань | `internal/web/server.go` (`limitListener`, `peerKey`) | `TestListen_ConnectionLimit`, `TestAudit25e_ConnectionLimit_PerPeer`, `TestAudit25e_ConnectionLimit_OnePeerCannotTakeAll` | виконано |
+| 20.4-1 | Каталоги `en` і `uk` у файлах; жодного видимого рядка в коді й шаблонах | `internal/web/ui/locales/*.toml` | `TestTemplates_NoVisibleStrings`, `TestCatalogs_Ukrainian` | виконано |
+| 20.4-2 | Тест: однаковий набір ключів у каталогах і жодного невикористаного | `internal/web/ui/catalog.go` (`LoadBundle`) | `TestCatalogs_Complete`, `TestCatalogs_KeysInUse` | виконано |
+| 20.4-3 | Нова мова — новий файл каталогу | `internal/web/ui/catalog.go` (`Langs`) | — | частково · GAP |
+| 20.4-4 | Вибір мови: cookie → `Accept-Language` (`uk`, `ru` → `uk`; інакше `en`); перемикач у меню | `internal/web/ui/lang.go` (`PickLang`) | `TestPickLang_Cases`, `TestPreferences`, `TestPrefs` | виконано |
+| 20.4-5 | Тексти з макетів `docs/ui/mockups/` обома мовами | каталоги, шаблони | `TestPages_MatchMockups`, `TestSignIn_MatchesMockups`, `TestOverview_MatchesMockup`, `TestUsers_MatchesMockup`, `TestUser_MatchesMockup`, `TestUserActions_MatchMockup` | виконано |
+| 20.4-6 | Терміни глосарію; слово «код» без уточнення не вживається | `internal/web/ui/locales/uk.toml` | лише збіг із макетами (20.4-5) | частково · GAP |
+| 20.4-7 | Сторінка користувача не називає систем і продуктів; назва організації й контакти — з налаштувань | ключі `portal.*` у каталогах | `TestEveryAnswer_HeadersAndCookies` (лише «ALDAP»), `TestAccount_Page`, `TestPages_MatchMockups` | частково · GAP |
+| 20.4-8 | Повідомлення про помилку: що сталося і що робити; без кодів і внутрішніх назв | `internal/web/admin`, `internal/web/portal` (сторінки помилок) | `TestError_Mapping`, `TestSignIn_CoreStates`, `TestPages_CoreFailures` | виконано |
+| 20.5-1 | Еталон — макети; у продукті одна таблиця стилів із класами | `internal/web/ui/static/aldap.css` | `scripts/check-web-compat.sh` (один файл стилів і скрипта), mockup-тести 20.4-5 | виконано |
+| 20.5-2 | Теми: системна (дефолт), світла, темна; cookie; атрибут теми на `<html>`; змінні CSS і `prefers-color-scheme` | `internal/web/ui/render.go`, `aldap.css` | `TestApplyPrefs_KnownValuesOnly`, `TestPreferences`, `TestPrefs`, `TestRenderer_Page` | виконано |
+| 20.5-3 | Мова й тема — в одному меню «три крапки» (`<details>`), без скриптів, на кожній сторінці | `internal/web/admin/templates/_frame.html`, шаблони сторінки | `TestOverview_MatchesMockup` (меню закрите й відкрите), `TestPreferences`, `TestPrefs` | виконано |
+| 20.5-4 | Адаптивність від 320 px | `aldap.css` (медіазапити) | — (скрипт у Chromium сесії, DECISIONS 2026-12-10) | частково · GAP |
+| 20.5-5 | Доступність: `label`, видимий фокус, контраст ≥ 4.5:1, цілі ≥ 44 px, клавіатура | `aldap.css` (`:focus-visible`, `min-height: 44px`), шаблони | `TestOverview_SkipLink` (лише посилання пропуску) | частково · GAP |
+| 20.6-1 | Підтримка Chrome/Edge 109+, Firefox 115+, Safari 16+ | `aldap.css`, `aldap.js` | — (BLOCKED; DECISIONS 2026-12-10 OPEN) | частково · GAP |
+| 20.6-2 | Заборонені можливості CSS/JS; `scripts/check-web-compat.sh` у CI | `scripts/check-web-compat.sh` (`--self-test`), `.github/workflows/ci.yml` | `make web-compat`, `TestCheckNoInline_Cases` | виконано |
+| 20.6-3 | Ручний чекліст для Chrome 109 і Firefox 115 | `docs/web.md` («Checklist») | — | документація (`docs/web.md`) |
+
+### §21 Панель адміністратора (`aldap-web admin`)
+
+| ID | Вимога (коротко) | Код | Тест(и) | Статус |
+|---|---|---|---|---|
+| 21.1-1 | `viewer` — перегляд усіх сторінок; змін не робить | `internal/webapi/server.go` (таблиця маршрутів, `MinRole`) | `TestRouteTable_SPEC211`, `TestRoles_EveryAction`, `TestPages_ReadOnly` | виконано |
+| 21.1-2 | `operator`: зняти тимчасове блокування; блокування тут, посилання, скидання 2FA (чутливі) | `internal/webapi/server.go`, `panel.go` | `TestRouteTable_SPEC211`, `TestRoles_EveryAction`, `TestActions_Roles` | виконано |
+| 21.1-3 | `admin`: знімок каталогу, налаштування, дата перехідного періоду, посилання 2FA адміністратора (чутливі) | `internal/webapi/server.go`, `panel.go`, `directory.go` | `TestRouteTable_SPEC211`, `TestRoles_EveryAction`, `TestEnroll` | виконано |
+| 21.1-4 | Чутливі дії вимагають свіжого коду 2FA | `internal/webapi/server.go` (`Sensitive`) | `TestStepUp_EveryAction`, `TestStepUp_Flow`, `TestRolesAndStepUp` | виконано |
+| 21.1-5 | Аварійний адміністратор має роль `admin` | `internal/webapi/admin.go` (`handleAdminLogin`) | `TestRoles_EveryAction` (роль `admin` у події), `TestEmergencyLogin` | виконано |
+| 21.1-6 | Кожна дія, що змінює стан, — `admin_action{action, target, by, role, client_ip}` | `internal/webapi/panel.go` | `TestRoles_EveryAction`, `TestPanel_Requests` (`target`) | виконано |
+| 21.2-1 | Одна форма: тип облікового запису, ім'я, пароль, код 2FA — усе разом | `internal/web/admin/signin.go`, `templates/signin.html` | `TestSignIn_Kinds`, `TestSignIn_Success`, `TestSignIn_MatchesMockups` | виконано |
+| 21.2-2 | Відповідь на будь-яку помилку однакова | `internal/webapi/admin.go`, `directory.go`; `internal/web/admin/signin.go` | `TestSignIn_RefusalsLookTheSame`, `TestEmergencyLogin`, `TestDirectoryLogin` | виконано |
+| 21.2-3 | Угорі показано чинний режим | `internal/web/admin/templates/_frame.html` (`top.mode`) | `TestSignIn_MatchesMockups` (макети `admin-sign-in-*`) | виконано |
+| 21.2-4 | Над полем пароля — який пароль очікується (`vault`, `proxy`, аварійний) | `internal/web/admin/signin.go`, ключі `signin.password.*` | `TestSignIn_Kinds`, `TestSignIn_MatchesMockups` | виконано |
+| 21.2-5 | У `vault` пароль каталогу для облікового запису каталогу не приймається | `internal/webapi/directory.go` (`signInDirectory`) | `TestStage23b_DirectoryAdmins_Vault` | виконано |
+| 21.3-1 | Огляд: режим, сервери, копія, сховище, блокування, застосунки, події, банер утриманого знімка, попередження | `internal/web/admin/overview.go`, `internal/webapi/panel.go` (`handleOverview`) | `TestOverview_States`, `TestOverview_HeldBanner`, `TestOverview_Events`, `TestOverview_MatchesMockup` | виконано |
+| 21.3-2 | Користувачі: пошук, фільтри, сторінкування на сервері, колонки | `internal/web/admin/users.go`, `internal/webapi/panel.go` (`handleUsers`) | `TestUsers_Query`, `TestUsers_States`, `TestUsers_BadInput`, `TestUsers_MatchesMockup` | виконано |
+| 21.3-3 | Картка: доступ, блокування (причина обов'язкова), тимчасові блокування, посилання (один раз, строк, копіювання), 2FA, історія | `internal/web/admin/users.go`, `actions.go` | `TestUser_States`, `TestBlock_Form`, `TestLink_ShownOnce`, `TestUser_MatchesMockup`, `TestUserActions_MatchMockup` | виконано |
+| 21.3-4 | Блокування: тимчасові (акаунти, адреси) і блокування тут | `internal/web/admin/pages.go`, `internal/webapi/panel.go` (`handleLocks`) | `TestLocks_States` | виконано |
+| 21.3-5 | Події: буфер із фільтрами | `internal/web/admin/pages.go`, `internal/webapi/panel.go` (`handleEvents`) | `TestEvents_States`, `TestEventTexts_CoverSchema` | виконано |
+| 21.3-6 | Застосунки: профілі без секретів, лише перегляд, крім дати перехідного періоду | `internal/web/admin/pages.go`, `actions.go` | `TestApps_States`, `TestTransition_Form` | виконано |
+| 21.3-7 | Адміністратори: ролі за групами, стан 2FA, посилання для підключення 2FA | `internal/web/admin/pages.go`, `connect.go` | `TestAdmins_States`, `TestConnect_Flow`, `TestEnroll` | виконано |
+| 21.3-8 | Налаштування: поля з поясненням; значення поза рекомендованими межами — з попередженням | `internal/web/admin/settings.go`, `templates/settings.html` | `TestSettings_States`, `TestSettings_Form`, `TestWebClient_Bounds` | виконано |
+| 21.3-9 | У `proxy` сторінки, колонки й дії власних паролів не показуються | `internal/web/admin/*.go` (перевірка режиму) | `TestOverview_Proxy`, `TestUsers_Proxy`, `TestApps_Proxy`, `TestSettings_Proxy`, `TestActions_Proxy` | виконано |
+| 21.3-10 | `standalone`: ролі, дії й сторінки власного каталогу, імпорту, персональних даних (останні й у `vault`) | — | — | поза етапом (Stage 26, 27, 30) |
+
+### §22 Сторінка користувача (`aldap-web portal`)
+
+| ID | Вимога (коротко) | Код | Тест(и) | Статус |
+|---|---|---|---|---|
+| 22.0-1 | Сторінка лише у `vault` (і `standalone`); у `proxy` її немає | `internal/webapi/portal.go` | `TestPortal_NotAvailable`, `TestStage25a_Proxy` | виконано |
+| 22.1-1 | Вхід: ім'я, пароль із кнопкою показу; код 2FA — другим кроком і лише якщо 2FA підключено | `internal/web/portal/signin.go` | `TestSignIn_Page`, `TestScript_Eye`, `TestPortal_TwoSteps`, `TestCode_Flow` | виконано |
+| 22.1-2 | Встановлення пароля: ім'я і код із посилання (підставлений або вручну), далі «Новий пароль» | `internal/web/portal/password.go` | `TestLink_Page`, `TestLink_Flow`, `TestScript_LinkCode`, `TestPortal_Link` | виконано |
+| 22.1-3 | Новий пароль: правила з живою перевіркою, повний перелік символів, генератор двох видів, повтор | `internal/web/portal/password.go`, `aldap.js` | `TestNewPage_Rules`, `TestScript_LiveRules`, `TestScript_Generator`, `TestLink_TypedPassword` | виконано |
+| 22.1-4 | Обліковий запис: стан доступу, пароль і зміна, 2FA і підключення, вихід | `internal/web/portal/account.go` | `TestAccount_Page`, `TestAccount_States`, `TestSignOut` | виконано |
+| 22.1-5 | Підключення 2FA і зміна пароля — окремі кроки з підтвердженням чинним паролем | `internal/web/portal/app.go`, `password.go` | `TestApp_Start`, `TestApp_Confirm`, `TestChange_Flow`, `TestPortal_TOTP`, `TestPortal_ChangePassword` | виконано |
+| 22.1-6 | Екрани персональних даних («Мої дані», повідомлення, запити) | — | — | поза етапом (§27, Stage 30) |
+| 22.2-1 | Одне повідомлення про невдалий вхід для всіх причин, одна дія | `internal/webapi/portal.go`, `internal/web/portal/signin.go` | `TestPortal_SignIn`, `TestSignIn_RefusalsLookTheSame`, `TestStage25a_SameAnswers` | виконано |
+| 22.2-2 | У перехідний період екран входу має підказку | `internal/web/portal/signin.go` | `TestSignIn_Transition` | виконано |
+| 22.2-3 | Пароль каталогу без власного пароля → одразу «Новий пароль»; сесія дозволяє лише цю дію | `internal/webapi/portal.go`, `internal/web/portal/password.go` | `TestPortal_SetPassword`, `TestNewPassword_Transition`, `TestNewPassword_Sessions` | виконано |
+| 22.2-4 | Після встановлення чи зміни пароля — повторний вхід | `internal/webapi/portal.go` (`EndSessions`) | `TestPortal_SetPassword`, `TestPortal_ChangePassword` | виконано |
+| 22.2-5 | Акаунт без доступу не входить, не встановлює й не змінює пароль | `internal/webapi/portal.go` | `TestPortal_SignIn` (`no access`), `TestPortal_Link`, `TestPortal_Session` | виконано |
+| 22.2-6 | Не видно, чи існує акаунт: ні з відповіді, ні з часу | `internal/webapi/portal.go` (вирівнювання часу) | `TestPortal_SignIn` (час відмови), `TestLink_RefusalsLookTheSame`, `TestStage25a_SameAnswers` | виконано |
+
+### §23 Події, API, `aldapctl`, сповіщення
+
+| ID | Вимога (коротко) | Код | Тест(и) | Статус |
+|---|---|---|---|---|
+| 23.1-1 | `store_locked` / `store_unlocked` `{reason}` | `cmd/aldap/vault.go` | `TestStore_KeyholderUnavailable` | виконано |
+| 23.1-2 | `sync_held` / `sync_approved` / `sync_rejected` `{profile, before, lost, percent, by}` | `internal/cache/replica.go` | `TestReplica_Guard` | виконано |
+| 23.1-3 | `local_block_set` / `local_block_removed` `{account, by, reason, until, source}` | `internal/dirstate/blocks.go` | `TestBlocks_SetBlockedRemove`, `TestBlocks_LockedStore` | виконано |
+| 23.1-4 | `password_set` / `password_changed` `{account, via}` | `internal/vault/passwords.go` | `TestPassword_SetCheck`, `TestLink_OneUse` | виконано |
+| 23.1-5 | `self_enrolled` `{account, profile}` | `cmd/aldap/webportal.go` | `TestStage23c_UserPage` | виконано |
+| 23.1-6 | `password_link_created` / `_used` / `_revoked` `{account, purpose, by, expires, reason}` | `internal/vault/links.go` | `TestLink_OneUse`, `TestLink_Lifetime`, `TestLink_Replace` | виконано |
+| 23.1-7 | `totp_enrolled` / `totp_reset` `{account, by}` | `internal/vault/totp.go` | `TestTOTP_Enroll` | виконано |
+| 23.1-8 | `web_login_ok` / `web_login_fail` `{app, account, kind, reason}` | `internal/webapi/admin.go`, `portal.go` | `TestEmergencyLogin`, `TestPortal_SignIn`, `TestDirectoryLogin` | виконано |
+| 23.1-9 | `web_blocked` `{app, target, key}` | `internal/webapi/admin.go`, `counters.go` | `TestLoginLimits`, `TestPortal_Limits`, `TestWeb_CountersSurviveRestart` | виконано |
+| 23.1-10 | `admin_action` `{action, target, by, role}` | `internal/webapi/panel.go` | `TestRoles_EveryAction`, `TestPanel_Requests` | виконано |
+| 23.1-11 | `settings_changed` `{keys[], by}` | `internal/webapi/panel.go` | `TestSettingsChanged`, `TestRoles_EveryAction` | виконано |
+| 23.1-12 | Рівні подій за таблицею §23.1 | місця виклику `Emit` | рівень перевіряють лише `TestReplica_Guard`, `TestBlocks_SetBlockedRemove`, `TestLink_OneUse`, `TestTOTP_Enroll`, `TestStage23c_UserPage`, `TestSettingsChanged` | частково · GAP |
+| 23.1-13 | Схема подій: нові види й поля в `docs/events.schema.json` | `internal/events/event.go`, `docs/events.schema.json` | `TestSchema_EveryKindValidates`, `TestSchema_RejectsInvalid`, `TestEventKinds_InSchema`, `TestEventKindsInSync` | виконано |
+| 23.1-14 | `bind_fail.reason`: `blocked_local`, `no_local_password`, `store_locked` | `internal/upstream/bindreason.go`, `internal/vdir` | `TestStore_KeyholderUnavailable` | виконано |
+| 23.1-15 | `bind_fail.reason`: `totp_not_enrolled`, `totp_invalid` | `internal/upstream/bindreason.go`, `internal/vdir` | `TestLocal_TOTP`, `TestOwnPassword_TOTP` | виконано |
+| 23.1-16 | `bind_ok.data.via = local \| directory` | `internal/vdir/bind.go` | `TestLocal_BindForms`, `TestLocal_Transition` | виконано |
+| 23.1-17 | Паролі, коди 2FA, коди посилань, секрети TOTP у події не потрапляють | `internal/events`, `internal/vault`, `internal/webapi` | `TestNoSecretsInOutput_OwnPasswords`, `TestNoSecretsInOutput_Web`, `TestSecondStep_NoSecretsInLogs` | виконано |
+| 23.2-1 | `GET/POST /v1/blocks`, `DELETE /v1/blocks/{account}`; scopes `locks:read` / `locks:write` | `internal/api/api.go` | `TestBlocks_CreateListDelete`, `TestBlocks_Scope`, `TestBlocks_Errors` | виконано |
+| 23.2-2 | `GET /v1/users`, `/v1/users/{account}` (admin) — без хешів і секретів | `internal/api/users.go` | `TestUsers_ListShow`, `TestUsers_Refusals`, `TestNoSecretsInOutput_OwnPasswords` | виконано |
+| 23.2-3 | `POST /v1/users/{account}/link`, `DELETE /v1/users/{account}/totp` (admin) | `internal/api/users.go` | `TestUsers_LinkAndTOTPReset`, `TestUsers_Refusals` | виконано |
+| 23.2-4 | `GET/POST /v1/sync/{profile}/held` (admin), `{decision: approve\|reject}` | `internal/api/api.go` | `TestHeld_Routes`, `TestHeld_IPCDecisionNamesCLI` | виконано |
+| 23.2-5 | `GET /v1/store` (`status:read`, без ключів), `POST /v1/store/unlock` (admin) | `internal/api/api.go` | `TestStore_StatusUnlockBackup`, `TestNoSecretsInOutput_Store` | виконано |
+| 23.2-6 | Scopes нових маршрутів; маршрути в `docs/openapi.yaml` | `internal/api/api.go`, `docs/openapi.yaml` | `TestScopes_EveryRoute`, `TestOpenAPIRoutes` | виконано |
+| 23.2-7 | `/v1/status`: режим, стан сховища, вік копій | `internal/api` (`status`) | `TestStore_StatusUnlockBackup`, `TestStatus_Replicas` | виконано |
+| 23.3-1 | `aldapctl store init\|status\|unlock\|backup\|rekey` | `cmd/aldapctl/store.go` | `TestStoreInit_Rekey`, `TestStoreBackup`, `TestStoreAndBlockCommands` | виконано |
+| 23.3-2 | `aldapctl admin init\|totp-show` | `cmd/aldapctl/admin.go` | `TestAdminInit`, `TestAdminInit_TOTPShow_Login`, `TestAdminTOTPShow_NotConfigured` | виконано |
+| 23.3-3 | `aldapctl user list\|show\|block\|unblock\|link\|totp-reset` | `cmd/aldapctl/users.go` | `TestUserCommands_ListShow`, `TestUserCommands_LinkAndReset`, `TestStoreAndBlockCommands` | виконано |
+| 23.3-4 | `aldapctl sync review\|approve\|reject <profile>` | `cmd/aldapctl/cli.go` (`cmdSyncApprove`, `cmdSyncReject`) | `TestContract_RealAPI`, `TestHeld_IPCDecisionNamesCLI` | виконано |
+| 23.3-5 | TUI: вкладка `Users` з тими самими діями | `cmd/aldapctl/tui.go` | `TestTUI_Users`, `TestTUI_UsersMatchCLI`, `TestTUI_UsersNotAvailable` | виконано |
+| 23.3-6 | Посилання для встановлення пароля виводиться один раз | `cmd/aldapctl/users.go`, `tui.go` | `TestUserCommands_LinkAndReset`, `TestTUI_Users` | виконано |
+| 23.4-1 | `channel.type = "ntfy"`: `server`, `topic`, `token[_file]`, `priority`; запит за документацією сервісу | `internal/notify/channels.go`, `internal/config/validate.go` | `TestNtfy_Publish`, `TestNtfy_RetryAndPermanent`, `TestNtfy_Limits`, `TestNtfy_NoRedirect`, `TestValidate_Rules` | виконано |
+| 23.4-2 | `telegram`, `virola`, `ntfy` описано як шаблони вебхука | `docs/notify.md` | — | документація (`docs/notify.md`) |
+| 23.4-3 | Чинні конфігурації каналів працюють без змін | `internal/config` | `TestValidate_ChannelsUnchanged` | виконано |
+| 23.4-4 | Дефолтні події каналу + `store_locked`, `sync_held`, `local_block_set` | `internal/config/defaults.go` | `TestAudit14_A10_DefaultsMatchSpec` | виконано |
+
+### §24 Розгортання
+
+| ID | Вимога (коротко) | Код | Тест(и) | Статус |
+|---|---|---|---|---|
+| 24.1-1 | `aldap` (з `aldapctl`) і `aldap-web` — з одного `Dockerfile`; DHI: збірка у `-dev`, виконання у `static` | `Dockerfile`, `build.sh` | `TestBuildScript_PinsBaseDigests`, `TestDHITagsPinned`, `TestComposeExamples_Hardening` (два образи збірки) | виконано |
+| 24.1-2 | Користувач 65532; оболонки в образі немає | `Dockerfile` (`USER 65532:65532`, база `static`) | — | частково · GAP |
+| 24.1-3 | Базові образи релізної збірки закріплені за digest | `Dockerfile` (`*_DIGEST`), `build.sh` | `TestDockerfileBaseDigests`, `TestBuildScript_PinsBaseDigests` | виконано |
+| 24.1-4 | Перевірка стану без оболонки: `aldap check --quick`, `aldap-web healthcheck` | `cmd/aldap/check.go`, `cmd/aldap-web/main.go` | `TestRunCheck_Cases` (`valid_quick`), `TestHealthcheck_Modes`, `TestComposeExamples_Hardening` | виконано |
+| 24.2-1 | Три приклади: `proxy.yml`, `proxy-admin.yml`, `vault.yml` зі складом за таблицею | `deploy/compose/*.yml` | `TestComposeExamples_Three`, `TestComposeExample_Proxy`, `TestComposeExample_ProxyAdmin`, `TestComposeExample_Vault`, `TestComposeExample_WebConfig` | виконано |
+| 24.2-2 | Кожен сервіс: `read_only`, `tmpfs`, `cap_drop: [ALL]`, `no-new-privileges`, `mem_limit`, `cpus`, `pids_limit`, `ulimits: core: 0`, `healthcheck` | `deploy/compose/*.yml` | `TestComposeExamples_Hardening`, `TestComposeHardening`, `TestAudit25e_ContainerLogs_Bounded` | виконано |
+| 24.2-3 | Мережі: застосунки ↔ ядро; вебконтейнери ↔ ядро (окрема внутрішня) | `deploy/compose/*.yml` | `TestComposeExamples_WebContainerHoldsNoCoreData`, `TestAudit25e_WebAPI_ListensOnWebNetworkOnly`, `TestComposeExamples_Three` | виконано |
+| 24.2-4 | Сховище — іменований том лише в ядрі | `deploy/compose/proxy-admin.yml`, `vault.yml` | `TestComposeExamples_WebContainerHoldsNoCoreData` | виконано |
+| 24.2-5 | Панель публікується на внутрішній адресі | `deploy/compose/proxy-admin.yml`, `vault.yml` (`ALDAP_ADMIN_ADDR`, дефолт `127.0.0.1`) | `TestComposeExample_ProxyAdmin` | виконано |
+| 24.2-6 | Секрети через `secrets:`, кожен лише потрібному контейнеру; у `environment:` секретів немає | `deploy/compose/*.yml` | `TestComposeHardening`, `TestComposeExample_Proxy`, `TestComposeExample_Vault`, `TestComposeExamples_WebContainerHoldsNoCoreData`, `TestAudit25e_SecretFiles_CreatedPrivate` | виконано |
+| 24.2-7 | Опубліковані порти — 1024 і вище | `deploy/compose/*.yml` | `TestComposeHardening`, `TestComposeHostPorts_Parse` | виконано |
+| 24.2-8 | Файли працюють без змін із `docker compose` і `podman compose` (rootless) | `deploy/compose/*.yml`; CI: `docker compose config -q` | — (Docker — вручну, TASKS 25d) | частково · GAP |
+| 24.2-9 | `docs/podman.md`: запуск після перезавантаження, права на томи | `docs/podman.md` («Start after a reboot») | — | документація (`docs/podman.md`) |
+| 24.2-10 | Keyholder: закоментований варіант у `vault.yml`; `docs/vault.md` пояснює заміну `half2_file` і секрет `key_file` | `deploy/compose/vault.yml`, `docs/vault.md` | `TestComposeExample_Vault` | виконано |
+| 24.3-1 | `docs/vault.md`: режими, сховище, ключ, резервна копія, перехідний період | `docs/vault.md` | — | документація (`docs/vault.md`) |
+| 24.3-2 | `docs/web.md`: вебконтейнери, заголовки, браузери, чекліст | `docs/web.md`, `docs/web-api.md` | — | документація (`docs/web.md`) |
+| 24.3-3 | Оновлені `docs/config.md`, `docs/api.md`, `docs/events.md` | `docs/config.md`, `docs/api.md`, `docs/events.md`, `docs/openapi.yaml` | `TestConfigDocsInSync`, `TestOpenAPIRoutes` | документація (`docs/config.md`, `docs/api.md`, `docs/events.md`) |
+| 24.3-4 | Оновлений `docs/limitations.md` | `docs/limitations.md` | — | документація (`docs/limitations.md`) |
+| 24.3-5 | Оновлені `docs/security.md` і `docs/THREAT_MODEL.md` | `docs/security.md` («The `vault` mode and the web containers»), `docs/THREAT_MODEL.md` («Режим `vault` і вебконтейнери») | — | документація |
+| 24.4-1 | `proxy` без `[store]` поводиться як до 2.0 | `internal/vdir`, `cmd/aldap` | `TestUpstreamRequestsGolden`, `TestProxyModeNoStore` | виконано |
+| 24.4-2 | Зупинка upstream не заважає входу з власним паролем, також після перезапуску ядра | `internal/vdir/local.go`, `internal/dirstate` | `TestOwnPassword_WithoutUpstream`, `TestLocal_UpstreamDown` | виконано |
+| 24.4-3 | Вебконтейнер без сесії адміністратора не виконує дій панелі; токен `portal` не відкриває викликів панелі | `internal/webapi/server.go` | `TestClientAuth_EveryRoute`, `TestRoles_EveryAction`, `TestStage23c_TokenRoles`, `TestActions_RequireSessionAndToken` | виконано |
+| 24.4-4 | Лог, подія, відповідь API, артефакт CI — без паролів, кодів 2FA і посилань, секретів TOTP, половин ключа | усі пакети | `TestNoSecretsInOutput_OwnPasswords`, `TestNoSecretsInOutput_Store`, `TestNoSecretsInOutput_Web`, `TestNoSecretsInOutput_API`, `TestNoSecretsInOutput_Bundle` | частково · GAP |
+| 24.4-5 | Обидві мови повні; макети й сторінки збігаються; перевірка сумісності зелена | `internal/web/ui/locales`, `scripts/check-web-compat.sh` | `TestCatalogs_Complete`, `TestPages_MatchMockups`, `TestOverview_MatchesMockup`, `make web-compat` | виконано |
+| 24.4-6 | Незалежний аудит `vault` (Stage 25e) без відкритих знахідок High і вище | `docs/AUDIT.md` («Stage 25e»: High 2 і Medium 11 виправлено) | регресійні тести `TestAudit25e_*` | документація |
+| 24.4-7 | Повний аудит версії 2.1 | — | — | поза етапом (Stage 31) |
+| 24.5-1 | Відкрите питання: автоматичні браузерні тести на Chrome 109 і Firefox 115 | `docs/DECISIONS.md` (2026-12-07 OPEN «Browser test automation») | — | документація (`docs/DECISIONS.md`) |
+
+### Підсумок
+
+| Розділ | виконано | частково · GAP | не виконано · GAP | поза етапом | документація | Усього |
+|---|---|---|---|---|---|---|
+| §15 | 22 | 2 | 0 | 2 | 0 | 26 |
+| §16 | 17 | 2 | 0 | 0 | 1 | 20 |
+| §17 | 20 | 1 | 0 | 0 | 1 | 22 |
+| §18 | 31 | 4 | 0 | 0 | 0 | 35 |
+| §19 | 15 | 0 | 0 | 0 | 0 | 15 |
+| §20 | 35 | 8 | 0 | 0 | 2 | 45 |
+| §21 | 20 | 0 | 0 | 1 | 0 | 21 |
+| §22 | 12 | 0 | 0 | 1 | 0 | 13 |
+| §23 | 32 | 1 | 0 | 0 | 1 | 34 |
+| §24 | 15 | 3 | 0 | 1 | 8 | 27 |
+| **Усього** | **219** | **21** | **0** | **5** | **13** | **258** |
+
+### Прогалини
+
+- GAP 15.3-3 — немає тесту, що без `[web] listen` ядро не відкриває порту для вебу.
+- GAP 15.4-1 — дефолт `store.key.keyholder.timeout = "5s"` тест не перевіряє.
+- GAP 16.2-1 — формулу KEK (HKDF, salt, info) не перевіряє тест-вектор; перевіряється лише поведінка.
+- GAP 16.3-4 — попередження `aldap check --online` про розбіжність годинників тест не покриває (є лише `TestFetch_ClockSkew` для `Probe`).
+- GAP 17.1-4 — для `kind = "generic"` немає ознак вимкнення й строку дії (OPEN, `docs/DECISIONS.md` 2026-12-09).
+- GAP 18.1-2 — honeytoken, lockdown і negative cache для профілю `auth = "local"` окремо не тестуються.
+- GAP 18.4-1 — панель не показує значення конфігурації поруч із чинним і не має кнопки скидання до нього.
+- GAP 18.5-3 — SPEC §18.5 задає `<base_url>/set#<код>`, код і `docs/DECISIONS.md` 2026-12-10 — `/set-password#`; SPEC не оновлено.
+- GAP 18.6-2 — відбір без зміщення (`below()` в `aldap.js`) тест не перевіряє.
+- GAP 20.3-7 — відсутність `localStorage`/`sessionStorage` автоматично не перевіряється (у `aldap.js` їх немає).
+- GAP 20.3-14 — тайм-аути `ReadHeaderTimeout`, `ReadTimeout`, `WriteTimeout`, `IdleTimeout` задано, але тест їх не перевіряє.
+- GAP 20.4-3 — мови перелічено в `ui.Langs`: новий файл каталогу без зміни коду не підхоплюється.
+- GAP 20.4-6 — терміни глосарію й правило «код» з уточненням окремо не перевіряються, лише збіг із макетами.
+- GAP 20.4-7 — тест шукає на сторінці користувача лише «ALDAP»; «LDAP», «каталог» та інші назви не перевіряються.
+- GAP 20.5-4 — ширину 320 px перевіряє лише скрипт у Chromium сесії; автоматичного тесту немає.
+- GAP 20.5-5 — `label`, контраст 4.5:1, цілі 44 px і роботу з клавіатури жоден тест не перевіряє.
+- GAP 20.6-1 — Chrome 109, Firefox 115 і Safari 16 не перевірено: BLOCKED (`docs/DECISIONS.md` 2026-12-10, OPEN).
+- GAP 23.1-12 — рівні `store_*`, `password_set`/`password_changed`, `totp_enrolled`, `web_*`, `admin_action` та інших подій тести не перевіряють.
+- GAP 24.1-2 — користувача 65532 і відсутність оболонки в образах тест не перевіряє.
+- GAP 24.2-8 — запуск через `podman compose` (rootless) не перевірено: BLOCKED у сесії (`docs/STATE.md`).
+- GAP 24.4-4 — артефакти CI (`test-artifacts`) на секрети не перевіряються; решту покривають тести `TestNoSecretsInOutput*`.

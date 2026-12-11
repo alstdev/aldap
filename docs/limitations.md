@@ -2,7 +2,7 @@
 
 Every point here is a decision (`LIMITATION` in `docs/DECISIONS.md`), not an open question:
 the behaviour is defined and documented, what is missing is a verification that the build
-environment cannot do, or a feature deliberately left out. Status as of Stage 13 (2026-10-26).
+environment cannot do, or a feature deliberately left out. Status as of Stage 25e (2026-12-11).
 
 ## Not verified on real systems
 
@@ -12,6 +12,7 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 13
 | **Rootless Podman / Quadlet** | `deploy/podman/*.container` generate units with `quadlet -dryrun` of Podman 4.9.3 (Ubuntu 24.04); `build.sh --podman` checked by a stub. Not run under systemd: no systemd user manager in the build environment | `docs/podman.md`: `systemctl --user start aldap`, health, source IP in events, `Notify=true` |
 | **systemd socket activation on a host** | descriptor handling tested with descriptors duplicated by the tests | `systemctl --user enable --now aldap-app.socket` (`docs/podman.md`) |
 | **Windows** (SPEC §10.5) | cross-compiled and vetted in CI; named pipe ACL and service code reviewed, not run (no Windows runner). Windows Server 2012 R2 with `kardianos/service` not tested | `docs/windows.md` checklist |
+| **`vault` mode under Podman Compose with a real Keyholder** (SPEC §16, §20) | `deploy/compose/vault.yml` checked by tests of its files and by `docker compose config`; the Keyholder is a stand-in in the tests. Not started under Podman | The manual checklist in `docs/AUDIT.md`, «Stage 25e» |
 | **DHI image build** | tags pinned from the public DHI build log (`docs/DECISIONS.md` «DHI tags»); the agent environment cannot reach `dhi.io`. CI builds it nightly and in the release dry run when `DHI_USERNAME`/`DHI_TOKEN` exist | `make docker-dhi` after `docker login dhi.io` |
 
 ## By design
@@ -59,9 +60,6 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 13
   without it), whatever the time zone of the browser.
 - **Without `[store]` the card of a user still offers «Block here»:** the action is refused and
   the page says that the storage is missing.
-- **Own passwords are set through the user page**, whose calls are part of the core
-  (docs/web-api.md); the web container that shows the page is not part of this release. Until
-  then the transition period keeps directory passwords working.
 - **The transition period shows which accounts have no own password yet:** for them the answer time
   is that of the directory instead of the hash. Keep the period short.
 - **No Unicode normalization with `ascii_only = false`:** a password typed in another normalization
@@ -102,8 +100,6 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 13
   back.
 - **Web sign-in locks are not listed in the panel and cannot be lifted there:** they end after
   `ratelimit.*.lock_duration`.
-- **The user page is an API of the core so far:** the calls under `/v1/web/portal/` work; the
-  web container that shows the page comes with the web interface.
 - **The answer time of the user page in the transition period depends on the directory:** an
   account without an own password is checked by a bind to the directory beside one hash
   computation. When the directory answers slower than a hash is computed, the answer takes
@@ -118,6 +114,109 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 13
   the directory keeps its session until the next sync of the copy.
 - **Store backups follow the key in force when they were taken:** after `aldapctl store rekey` an
   older backup needs the previous halves.
+
+### Found by the audit of Stage 25e
+
+The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
+
+- **A form already open in another tab may have to be sent twice.** The forms that work without a
+  session (sign-in, connecting 2FA, the page of a one-time link) carry a token that the browser
+  also keeps in a `SameSite=Strict` cookie. A browser leaves that cookie out when a page of the
+  site is opened from another site, such as a link in a mail or a chat; that page gets a new token,
+  which replaces the cookie. A form opened earlier in another tab is then refused once with «The
+  page was open for too long» and works when sent again. Nothing is changed by the refused form.
+  `SameSite=Lax` would avoid this but weakens the protection of these forms against other sites.
+- **Secrets in the memory of the core are zeroed only where aldap holds them:** aldap and aldapctl
+  zero their buffers of the key halves, the Keyholder slot key and the released secret after use;
+  the data key stays in memory while the store is open. Copies made while a secret file or
+  variable is read and decoded, a key given inline in the configuration, and the state of HMAC,
+  AES and TLS inside the Go runtime and standard library are not zeroed. Whoever can read the
+  memory of the core process (root on the host, a core dump, swap) can find them.
+- **Browsers behind one address share 64 connections of a web container:** without a reverse proxy
+  of `trusted_proxies`, the connections of one address (IPv6: of one /64) count against one cap of
+  64. About ten browsers behind one NAT address that open pages at the same moment can wait for a
+  free connection. A reverse proxy in front of the container counts against the total of 256 only.
+- **The panel and the user page share a network in `deploy/compose/vault.yml`:** the API of the
+  core for the web containers listens on one address (`web.listen`), so both web containers reach
+  the core over the one internal network `web`, and the container of the user page also reaches
+  the sign-in of the panel over it. Such a request still needs the password, the 2FA code and the
+  sign-in limits of the panel, and the core accepts each token only from the address of its own
+  container. Separate networks need a core that listens on several addresses.
+- **The web containers can open outbound connections:** the networks `panel` and `users` publish the
+  pages and so route outside; a taken-over web container can reach the network and the internet.
+  A host firewall rule for the subnets of these networks closes it.
+- **All containers run as user 65532:** after an escape from a container, its process has the host
+  user (or the mapped user of rootless Podman) that owns the secret files and the store of the core.
+- **In the transition period the directory sees the failed passwords of the user page and of LDAP
+  clients together:** each has its own limits, and the password of an account without an own
+  password is checked by the directory in both. The lockout policy of the directory can then lock
+  the account before either limit does. Keep the period short, and closed while the user page faces
+  the internet.
+- **An operator can create a password link for an account with a role in the panel** (SPEC §18.5,
+  §21.1): the link sets the own password of that account, which is also its panel password, and
+  ends its sessions. Signing in to the panel still needs the 2FA of that administrator. Whether
+  such links need the role `admin` is OPEN in docs/DECISIONS.md.
+- **The sessions of the panel and of the user page share one table of 10 000:** when it is full,
+  new sign-ins of both are refused until sessions end. Filling it takes the passwords of hundreds of
+  accounts: one account holds at most 16 sessions of an app.
+- **LDAP bind limits count an IPv6 client per address, the web limits per /64:** in the `vault` mode
+  every bind to an unknown name costs one hash, so a host with a /64 can keep the hash queue full;
+  local binds then wait and are answered `busy`. Counting LDAP binds per /64 would change the
+  limits of the `proxy` mode (SPEC §9); a firewall or a proxy that limits by prefix closes it.
+- **Two identical binds tell an account without an own password from an unknown name** (E-21, OPEN
+  in docs/DECISIONS.md): a repeated identical bind of an unknown name, or with a wrong own password,
+  is answered from the negative cache without a hash. For an existing account without an own
+  password or without a connected 2FA, or blocked in ALDAP, the same repeat costs a hash each time,
+  and such an account is not locked after `account.max_failures`. These refusals stay out of the
+  negative cache because `blocked_local` also occurs in the `proxy` mode, and a cached refusal would
+  keep refusing a valid pair after an unblock, a reset of the transition period or a first own
+  password. The progressive delay and the limit of the address bound the tries.
+- **The answer for a locked account under another of its names shows that the account exists**
+  (E-22, OPEN): when an account is locked under its account name, a bind with another of its names
+  (UPN or DN) is refused right after the lookup, without a placeholder hash, a delay or padding,
+  while an unknown name of the same form costs one hash. A hash on that path would be work that no
+  limit counts.
+- **Accounts of a directory without objectGUID are known by their DN** (V4-8, OPEN): for an LDAP
+  directory other than AD, the own password with its history, the 2FA, the password link and the
+  ALDAP block of an account are kept under the SHA-256 of its canonical DN. An account created
+  again with the same DN inherits them: the former holder signs in to it with the former own
+  password and 2FA. Before a DN is given to another person, remove the 2FA of the account in the
+  panel and give the new holder a password link: the new password replaces the former one, which
+  works until then. Or do not reuse DNs.
+- **After the hash costs are raised, older hashes answer faster than unknown names** (E-7): a stored
+  hash keeps its costs until its owner signs in, so a wrong password for an account with an older
+  hash takes less time than an unknown name until then. After the costs are lowered, the
+  placeholder keeps the costs of the slowest stored hash until the next reload or restart after
+  every such hash was computed anew.
+- **A re-key does not change the data key:** `aldapctl store rekey` writes `vault.db` anew with
+  the data key wrapped by the new halves, so the live file keeps no older wrapping. A copy of
+  `vault.db` or a backup taken before the re-key, together with the retired halves, still gives the
+  data key, which also opens later copies; file system snapshots and freed disk blocks are not
+  touched. Keep the retired halves as secret as the current ones, or destroy those copies.
+- **Only a store file cut short is detected at start:** a page reference that points past the end of
+  a file of the right length (a bad copy, damaged media) can still stop the process. Restore
+  `vault.db` from a backup.
+- **A backup that fails after its answer started ends as a cut archive:** `aldapctl store backup`
+  refuses an archive without its end marker; another client of `GET /v1/store/backup` has to check
+  for the two zero blocks of 512 bytes at its end.
+- **Network file systems are recognized on Linux only,** by the list in docs/vault.md; every FUSE
+  file system is refused, a local one too. GFS2, OCFS2 and some other cluster file systems are not
+  on the list.
+- **The sync guard compares each sync with the copy in force only:** a directory that removes or
+  disables accounts over several syncs, each under `directory.guard_percent`, is never held,
+  because every applied sync becomes the base of the next. Watch the size of the copy
+  (`aldap_cache_entries{profile}`, `replica_synced.entries`) or lower `guard_percent`.
+- **The copy has no maximum age:** while the directory cannot be reached, the last copy keeps
+  deciding access (SPEC §17.2), however old, also after a restart from `replica.db`. An account
+  disabled or removed in the directory meanwhile keeps signing in with its own password until a
+  sync succeeds; `aldap_replica_age_seconds{profile}` and `replica_sync_failed` show the age. Block
+  such an account here (SPEC §17.4) to take its access away at once.
+- **With `server.mode = "proxy"` a replica sync cut by the size limit of the directory becomes the
+  copy,** as before Stage 17: the proxy mode does not change without the owner (OPEN in
+  docs/DECISIONS.md). With `server.mode = "vault"` such a sync fails and the copy in force stays.
+- **The store has no protection against a rollback:** whoever can write the store files can put back
+  an older copy (an older password, a lifted block). The copy needs the same key halves, and only
+  the core can write the store directory (`0700`).
 
 ## Agent build environment only
 
