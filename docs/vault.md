@@ -154,7 +154,8 @@ The data is not re-encrypted: only the wrapping of the data key changes. `vault.
 `aldapctl store backup --out /var/backups/aldap-store.tar` (an `admin` token or the IPC socket)
 copies `vault.db` and `replica.db`, each in one consistent read, while aldap runs
 (`GET /v1/store/backup`). The file is written as `<out>.partial` (`0600`), checked to be a complete
-archive with `vault.db`, then renamed; an existing file is replaced only with `--force`.
+archive with `vault.db` and the end of the archive (aldap writes it only once every file is in),
+then renamed; an existing file is replaced only with `--force`. A copy cut short is refused.
 
 A backup is useless without both halves of the key **in force when it was taken**: a backup taken
 before a re-key needs the previous halves, and with them it still opens. Keep the halves of each

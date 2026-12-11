@@ -4,6 +4,7 @@ package main
 // of the store commands.
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
 	"errors"
@@ -89,6 +90,51 @@ func TestAudit25e_StoreRekey_FailureKeepsHalves(t *testing.T) {
 	for _, want := range []string{"created " + n1, "created " + n2, fmt.Sprintf("half1_file = %q", n1), fmt.Sprintf("half2_file = %q", n2), "keep the previous halves too"} {
 		if !strings.Contains(r.stdout, want) {
 			t.Errorf("output lacks %q:\n%s", want, r.stdout)
+		}
+	}
+}
+
+// TestAudit25e_BackupCheck_CutArchive: a backup is accepted only complete
+// (finding E-11). The core writes vault.db, then replica.db, then the
+// end-of-archive marker; when it fails between the files (replica.db closed
+// at shutdown, the request context canceled), the response ends cleanly at
+// an entry boundary, and archive/tar reads a clean end of input as the end
+// of the archive. Such a copy must not be renamed to --out.
+func TestAudit25e_BackupCheck_CutArchive(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	content := bytes.Repeat([]byte{0x42}, 8192) // bbolt files are whole pages
+	if err := tw.WriteHeader(&tar.Header{Name: store.VaultFile, Mode: 0o600, Size: int64(len(content)), Typeflag: tar.TypeReg, Format: tar.FormatPAX}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write(content); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Flush(); err != nil { // no replica.db entry, no Close: the stream stops here
+		t.Fatal(err)
+	}
+	cut := buf.Len()
+	path := filepath.Join(t.TempDir(), "backup.tar.partial")
+	if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkBackup(path); err == nil {
+		t.Fatal("checkBackup accepted an archive cut after vault.db: no replica.db, no end-of-archive marker")
+	}
+	// Half of the marker is still a cut copy; the whole marker completes it.
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		n  int
+		ok bool
+	}{{cut + 512, false}, {buf.Len(), true}} {
+		if err := os.WriteFile(path, buf.Bytes()[:c.n], 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := checkBackup(path); (err == nil) != c.ok {
+			t.Errorf("checkBackup of %d of %d bytes = %v, want accepted %v", c.n, buf.Len(), err, c.ok)
 		}
 	}
 }

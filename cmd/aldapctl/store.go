@@ -191,15 +191,23 @@ func (s *session) place(tmp string) error {
 	return os.Rename(tmp, s.o.out)
 }
 
-// checkBackup reads the archive through: one complete vault.db entry.
+// tarBlock is the block size of a tar archive; its end is two zero blocks.
+const tarBlock = 512
+
+// checkBackup reads the archive through: one complete vault.db entry and
+// the end-of-archive marker, which the core writes once every file is in.
+// archive/tar reads a clean end of input as the end of the archive too, so
+// the marker is counted: a copy cut between two files lacks it.
 func checkBackup(path string) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = f.Close() }() //nolint:errcheck // read-only
-	tr := tar.NewReader(f)
+	cr := &countingReader{r: f}
+	tr := tar.NewReader(cr)
 	found := false
+	var end int64 // the end of the last entry and its padding
 	for {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
@@ -212,12 +220,28 @@ func checkBackup(path string) error {
 		if err != nil || n != h.Size {
 			return errors.New("the copy is incomplete")
 		}
+		end = cr.n + (tarBlock-h.Size%tarBlock)%tarBlock
 		found = found || h.Name == store.VaultFile
+	}
+	if cr.n-end != 2*tarBlock {
+		return errors.New("the copy is incomplete: the archive has no end")
 	}
 	if !found {
 		return errors.New("the copy holds no " + store.VaultFile)
 	}
 	return nil
+}
+
+// countingReader counts the bytes read through it.
+type countingReader struct {
+	r io.Reader
+	n int64
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
 }
 
 func cmdBlocks(s *session, _ []string) error {
