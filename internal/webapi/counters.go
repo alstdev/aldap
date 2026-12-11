@@ -1,6 +1,7 @@
 package webapi
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"log/slog"
 	"net/netip"
@@ -20,7 +21,13 @@ type CounterStore interface {
 	// sweep after a flood of names is one write, not one per counter.
 	DeleteMany(bucket string, keys []string) error
 	ForEach(bucket string, fn func(key string, value []byte) error) error
+	// MAC names a record: the store shows no typed name or address, they
+	// are only in the sealed value.
+	MAC(label string, parts ...[]byte) ([]byte, error)
 }
+
+// macLabelCounter labels the record names of the counters in the store.
+const macLabelCounter = "web-counter"
 
 // Targets of a sign-in limit (the target of web_blocked).
 const (
@@ -101,23 +108,53 @@ func (c *counters) loadLocked() {
 	if c.loaded || c.store == nil {
 		return
 	}
+	type stored struct {
+		key string
+		r   *counter
+	}
+	var read []stored
 	err := c.store.ForEach(c.bucket, func(key string, value []byte) error {
-		r, ok := parseCounter(value)
-		if !ok {
-			return nil // a record of another shape is skipped, not trusted
+		if r, ok := parseCounter(value); ok {
+			read = append(read, stored{key, r})
 		}
-		if cur, known := c.m[key]; !known || r.Until.After(cur.Until) || r.Failures > cur.Failures {
-			c.m[key] = r
-		}
-		return nil
+		return nil // a record of another shape is skipped, not trusted
 	})
 	if err != nil {
 		return // locked or unreadable: counted in memory, tried again later
 	}
-	c.loaded = true
-	for key, r := range c.m {
-		c.saveLocked(key, r)
+	var plain []string
+	for _, rec := range read {
+		id := counterID(rec.r.App, rec.r.Target, rec.r.Key)
+		rk, ok := c.recordKey(id)
+		if !ok {
+			return
+		}
+		if rec.key != rk {
+			// Kept under its plain id by an older version: it moves to
+			// the name of its MAC.
+			plain = append(plain, rec.key)
+		}
+		if cur, known := c.m[id]; !known || rec.r.Until.After(cur.Until) || rec.r.Failures > cur.Failures {
+			c.m[id] = rec.r
+		}
 	}
+	if len(plain) > 0 && c.store.DeleteMany(c.bucket, plain) != nil {
+		return
+	}
+	c.loaded = true
+	for id, r := range c.m {
+		c.saveLocked(id, r)
+	}
+}
+
+// recordKey is the name of the stored record of a counter: a MAC of its
+// id, so a copy of the store shows no name or address.
+func (c *counters) recordKey(id string) (string, bool) {
+	m, err := c.store.MAC(macLabelCounter, []byte(id))
+	if err != nil {
+		return "", false
+	}
+	return hex.EncodeToString(m), true
 }
 
 func parseCounter(value []byte) (*counter, bool) {
@@ -136,7 +173,8 @@ func (c *counters) saveLocked(id string, r *counter) {
 	if err != nil {
 		return
 	}
-	if err := c.store.Put(c.bucket, id, b); err != nil {
+	rk, ok := c.recordKey(id)
+	if !ok || c.store.Put(c.bucket, rk, b) != nil {
 		c.loaded = false // the store went away: memory goes on, the load repeats
 	}
 }
@@ -144,7 +182,7 @@ func (c *counters) saveLocked(id string, r *counter) {
 func (c *counters) deleteLocked(id string) {
 	delete(c.m, id)
 	if c.store != nil && c.loaded {
-		if err := c.store.Delete(c.bucket, id); err != nil {
+		if rk, ok := c.recordKey(id); !ok || c.store.Delete(c.bucket, rk) != nil {
 			c.loaded = false
 		}
 	}
@@ -400,7 +438,16 @@ func (c *counters) forgetLocked(ids []string) {
 	if len(ids) == 0 || c.store == nil || !c.loaded {
 		return
 	}
-	if err := c.store.DeleteMany(c.bucket, ids); err != nil {
+	keys := make([]string, 0, len(ids))
+	for _, id := range ids {
+		rk, ok := c.recordKey(id)
+		if !ok {
+			c.loaded = false
+			return
+		}
+		keys = append(keys, rk)
+	}
+	if err := c.store.DeleteMany(c.bucket, keys); err != nil {
 		c.loaded = false // the store went away: memory goes on, the load repeats
 	}
 }

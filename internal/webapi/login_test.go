@@ -3,6 +3,8 @@ package webapi
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
@@ -252,6 +254,21 @@ func (m *memStore) DeleteMany(_ string, keys []string) error {
 	return nil
 }
 
+// MAC is an HMAC under a fixed test key; like the store it needs the
+// store open.
+func (m *memStore) MAC(label string, parts ...[]byte) ([]byte, error) {
+	if m.locked {
+		return nil, errLocked
+	}
+	h := hmac.New(sha256.New, []byte("memStore test key"))
+	h.Write([]byte(label))
+	for _, p := range parts {
+		h.Write([]byte{0})
+		h.Write(p)
+	}
+	return h.Sum(nil), nil
+}
+
 func (m *memStore) ForEach(_ string, fn func(string, []byte) error) error {
 	if m.locked {
 		return errLocked
@@ -279,7 +296,10 @@ func TestCounters_Persist(t *testing.T) {
 		t.Fatalf("stored counters: %d, want the address and the account", len(st.m))
 	}
 	for k, v := range st.m {
-		if bytes.Contains(v, []byte("wrong")) || !strings.HasPrefix(k, AppAdmin+"/") {
+		// The record is named by a MAC of its id (64 hex digits); the name
+		// and the address are only in the value.
+		r, ok := parseCounter(v)
+		if bytes.Contains(v, []byte("wrong")) || !ok || r.App != AppAdmin || len(k) != 64 || strings.ContainsAny(k, "/.:") || strings.Contains(k, rescueUser) {
 			t.Errorf("record %s = %s", k, v)
 		}
 	}

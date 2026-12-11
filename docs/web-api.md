@@ -346,8 +346,10 @@ End of sessions:
 - The two calls that connect the 2FA of the panel are counted the same way, and so are the calls
   of the user page that check a password, a 2FA code or the code of a link. The page and the
   panel count apart: a lock in one does not lock the other.
-- With `[store]` the counters and locks are kept in the store and survive a restart. Without it,
-  or while the store is locked, they are kept in memory.
+- With `[store]` the counters and locks are kept in the store and survive a restart. A stored
+  counter is named by a keyed MAC of the app, the target and the name or address; the name and
+  the address are only in its encrypted value. Without `[store]`, or while the store is locked,
+  they are kept in memory.
 - The counters of the panel and of the page share one table of 100 000 entries. A full table
   never stops counting: it first drops the counters that can no longer lock, then about one
   percent of the rest — counts before locks, fewer failures and older first, locks that end

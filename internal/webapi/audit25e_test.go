@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"aldap/internal/config"
+	"aldap/internal/events"
 	"aldap/internal/secret"
 	"aldap/internal/totp"
 )
@@ -449,5 +450,45 @@ func TestAccountCounter_Bounded(t *testing.T) {
 	}
 	if accountCounter("Uma", "k1") == accountCounter("uma", "k2") {
 		t.Fatal("two keys share one counter")
+	}
+}
+
+// TestAudit25e_StoredCounters_NoPlainNames: the store keeps a sign-in
+// counter under a MAC of its id. The typed name and the address are only
+// in the sealed value, so a copy of the file shows neither, while the
+// count still survives a restart. A record that an older version kept
+// under its plain id moves to its MAC when the counters are read
+// (finding E-41).
+func TestAudit25e_StoredCounters_NoPlainNames(t *testing.T) {
+	const typed = "Correct-Horse-Typed-As-Name"
+	const addr = "203.0.113.77"
+	st := &memStore{m: map[string][]byte{}}
+	e := newEnv(t, withCounters(st))
+	e.tryLogin(LoginRequest{KindEmergency, typed, "wrong", "000000"}, addr)
+	if len(st.m) != 2 {
+		t.Fatalf("stored counters: %d, want the address and the name", len(st.m))
+	}
+	for k := range st.m {
+		if strings.Contains(strings.ToLower(k), strings.ToLower(typed)) || strings.Contains(k, addr) || strings.Contains(k, "/") {
+			t.Errorf("record key %q shows the typed name, the address or the id", k)
+		}
+	}
+	// An older version kept the counter under its plain id.
+	old := counter{Key: "legacy", Target: TargetAccount, App: AppAdmin, Failures: e.rl.Account.MaxFailures - 1, First: e.clk.now()}
+	b, err := json.Marshal(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.m[counterID(AppAdmin, TargetAccount, "legacy")] = b
+	e2 := newEnv(t, withCounters(st))
+	e2.clk.t = e.clk.now().Add(time.Second)
+	e2.tryLogin(LoginRequest{KindEmergency, "legacy", "wrong", "000000"}, "203.0.113.78")
+	if e2.ev.count(events.WebBlocked, "") != 1 {
+		t.Fatal("the count kept under the plain id was lost")
+	}
+	for k := range st.m {
+		if strings.Contains(k, "legacy") {
+			t.Errorf("the record under the plain id %q stays in the store", k)
+		}
 	}
 }
