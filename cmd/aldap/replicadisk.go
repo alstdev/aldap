@@ -15,7 +15,9 @@ import (
 // replicaDisk keeps the copy of one replica profile in replica.db
 // (server.mode = vault, SPEC §17.1): every applied copy is written, and a
 // replica without a copy takes the one on disk at start or once the
-// store is unlocked. It lives as long as its profileCache.
+// store is unlocked. A copy applied before the one on disk was read is
+// compared with it by the guard before it replaces it. It lives as long
+// as its profileCache.
 type replicaDisk struct {
 	v       *vaultState
 	profile string
@@ -26,15 +28,22 @@ type replicaDisk struct {
 	dir atomic.Pointer[vdir.Directory]
 
 	mu      sync.Mutex
-	pending *cache.Snapshot // applied while the store was locked
+	pending *cache.Snapshot // applied before the copy on disk was read
+	// read is set once load read the copy on disk or found none usable.
+	read bool
 }
 
-// save is cache.ReplicaOptions.OnApply.
+// save is cache.ReplicaOptions.OnApply. A copy applied before the copy on
+// disk was read waits for load; a copy that load held for review against
+// the copy from disk is not written.
 func (p *replicaDisk) save(s *cache.Snapshot) {
-	if p.v.st.Locked() {
-		p.mu.Lock()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.read {
 		p.pending = s
-		p.mu.Unlock()
+		return
+	}
+	if cur := p.rep.Snapshot(); cur != nil && cur.Source == cache.SourceDisk {
 		return
 	}
 	p.write(s)
@@ -59,42 +68,53 @@ func (p *replicaDisk) write(s *cache.Snapshot) {
 	log.Debug("directory copy written to the store", "profile", p.profile, "entries", s.Entries)
 }
 
-// load gives the replica the copy on disk when it has none (store
-// unlocked); a pending copy is written first.
+// load reads the copy on disk once the store is unlocked: a replica
+// without a copy takes it; a copy applied before (the store was locked at
+// start) was compared with no copy, so the guard compares it with the one
+// on disk first (cache.Replica.Recheck), and it is written unless held.
 func (p *replicaDisk) load() {
 	if p.v.st.Locked() {
-		return
-	}
-	p.mu.Lock()
-	pending := p.pending
-	p.pending = nil
-	p.mu.Unlock()
-	if pending != nil {
-		p.write(pending)
-	}
-	if p.rep.Snapshot() != nil {
 		return
 	}
 	d := p.dir.Load()
 	if d == nil {
 		return
 	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.read {
+		return
+	}
+	p.read = true
+	pending := p.pending
+	p.pending = nil
+	if disk := p.readDisk(d); disk != nil && (p.rep.Restore(*disk) || p.rep.Recheck(*disk)) {
+		return
+	}
+	if pending != nil {
+		p.write(pending)
+	}
+}
+
+// readDisk decodes the copy on disk (nil: none for this configuration, or
+// not readable).
+func (p *replicaDisk) readDisk(d *vdir.Directory) *cache.Snapshot {
 	log := p.v.logger()
 	rec, err := dirstate.LoadReplica(p.v.st, p.profile, p.fp)
 	switch {
 	case errors.Is(err, dirstate.ErrNoCopy):
 		log.Info("no directory copy on disk for this profile configuration", "profile", p.profile)
-		return
+		return nil
 	case err != nil:
 		log.Warn("directory copy on disk not read", "profile", p.profile, "err", err)
-		return
+		return nil
 	}
 	data, n, err := d.DecodeReplica(rec.Data)
 	if err != nil {
 		log.Warn("directory copy on disk not read", "profile", p.profile, "err", err)
-		return
+		return nil
 	}
-	p.rep.Restore(cache.Snapshot{Data: data, Entries: n, At: rec.At})
+	return &cache.Snapshot{Data: data, Entries: n, At: rec.At}
 }
 
 // guard is cache.ReplicaOptions.Guard: the [directory] settings in force.

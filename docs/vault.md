@@ -216,6 +216,9 @@ In `server.mode = "vault"` every profile with `cache.mode = "replica"` keeps its
   memory keeps serving;
 - at start, or once the store is unlocked, a replica without a copy takes the one on disk and serves
   it at once, also without the upstream; the next sync replaces it as usual;
+- after a start with the store locked, a copy synced before the unlock replaces the one on disk only
+  through the sync guard: a change over its limit keeps the copy from disk in force and is held for
+  review (`sync_held`);
 - a copy is tied to the profile and upstream sections it was built with (the cache fingerprint of
   docs/cache.md): after a change of either, or a binary that encodes the copy differently, it is not
   read and the profile waits for its first sync.

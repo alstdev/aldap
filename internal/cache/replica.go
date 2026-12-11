@@ -152,6 +152,29 @@ func (r *Replica) Restore(s Snapshot) bool {
 	return true
 }
 
+// Recheck compares the current copy, applied before the copy on disk
+// could be read (the store was locked at start), with that copy as a
+// sync is compared with the copy in force (SPEC §17.3: only a sync
+// without any copy is not guarded). When the guard holds the change, the
+// copy from disk becomes the current one and the other is held for
+// review (sync_held). It reports whether it held.
+func (r *Replica) Recheck(disk Snapshot) bool {
+	r.stateMu.Lock()
+	defer r.stateMu.Unlock()
+	cur := r.snap.Load()
+	if cur == nil || r.o.Guard == nil {
+		return false
+	}
+	d, hold := r.o.Guard(disk.Data, cur.Data)
+	if !hold {
+		return false
+	}
+	disk.Source = SourceDisk
+	r.snap.Store(&disk)
+	r.hold(cur, d)
+	return true
+}
+
 // HeldSnapshot returns the snapshot held for review, if any.
 func (r *Replica) HeldSnapshot() (*Held, bool) {
 	h := r.held.Load()
