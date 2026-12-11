@@ -558,19 +558,37 @@ func cmdStoreRekey(s *session, _ []string) error {
 		}
 		created = append(created, p2)
 	}
-	if err := st.Rekey(oldH1, oldH2, newH1, newH2); err != nil {
+	rekey := s.app.rekey
+	if rekey == nil {
+		rekey = (*store.Store).Rekey
+	}
+	rerr := rekey(st, oldH1, oldH2, newH1, newH2)
+	if errors.Is(rerr, store.ErrKeyUnchanged) {
 		for _, p := range created {
 			_ = os.Remove(p) //nolint:errcheck // files this command created
 		}
-		return fmt.Errorf("store rekey: %w", err)
+		return fmt.Errorf("store rekey: %w", rerr)
 	}
-	out := s.out()
+	// From here on the new halves may be the only ones that open the store.
+	return printRekeyed(s.out(), created, p1, p2, keyholderHalf, rerr)
+}
+
+// printRekeyed names the new half files and the [store.key] lines; rerr is
+// the error of a re-key that may have changed the store.
+func printRekeyed(out io.Writer, created []string, p1, p2 string, keyholderHalf bool, rerr error) error {
 	for _, p := range created {
 		fmt.Fprintf(out, "created %s\n", p)
 	}
-	fmt.Fprintf(out, "store re-keyed\n\n[store.key]\nhalf1_file = %q\n", p1)
+	if rerr == nil {
+		fmt.Fprint(out, "store re-keyed\n")
+	}
+	fmt.Fprintf(out, "\n[store.key]\nhalf1_file = %q\n", p1)
 	if !keyholderHalf {
 		fmt.Fprintf(out, "half2_file = %q\n", p2)
+	}
+	if rerr != nil {
+		fmt.Fprintln(out, "\nThe re-key did not finish: set these paths before starting aldap and keep the previous halves too\nuntil aldap starts; if the new halves are refused, start with the previous ones.")
+		return fmt.Errorf("store rekey: %w", rerr)
 	}
 	fmt.Fprintln(out, "\nSet these paths before starting aldap: the previous halves no longer open the store.")
 	return nil

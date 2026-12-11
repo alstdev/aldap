@@ -5,6 +5,7 @@ package store
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -13,7 +14,113 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	bolt "go.etcd.io/bbolt"
 )
+
+// audit25eScanDEK looks through raw for a data key wrapped under the KEK of
+// h1 and h2 for the store id: what someone holding those halves and a copy
+// of the bytes can do without any other knowledge (the store id and the
+// additional data are in the open header).
+func audit25eScanDEK(t *testing.T, raw []byte, id [idBytes]byte, h1, h2 []byte) (dek []byte, offset int) {
+	t.Helper()
+	h := header{id: id}
+	kek, err := h.kek(h1, h2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clear(kek)
+	aead, err := newAEAD(kek)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, size := aead.NonceSize(), aead.NonceSize()+dekBytes+aead.Overhead()
+	for i := 0; i+size <= len(raw); i++ {
+		pt, err := aead.Open(nil, raw[i:i+n], raw[i+n:i+size], h.dekAAD())
+		if err == nil && len(pt) == dekBytes {
+			return pt, i
+		}
+	}
+	return nil, -1
+}
+
+// TestAudit25e_Rekey_NoOldWrappedKeyLeft: after Rekey the previous halves
+// open nothing in vault.db, neither in the file nor in a backup taken
+// later (finding E-8). A bbolt update is copy-on-write: the page with the
+// previous wrapped data key is only freed, and a backup (tx.WriteTo)
+// copies free pages too. Rekey keeps the data key, so the previous halves
+// and such a copy would open every record, also those written after the
+// re-key; Rekey rewrites the file without its free pages.
+func TestAudit25e_Rekey_NoOldWrappedKeyLeft(t *testing.T) {
+	t.Parallel()
+	s, dir, h1, h2 := newStore(t)
+	secretValue := []byte("totp-secret-record-for-audit")
+	if err := s.Put(BucketTOTP, "acct", secretValue); err != nil {
+		t.Fatal(err)
+	}
+	id := s.hdr.id
+	n1, n2 := testHalves(t)
+	// aldapctl store rekey: open the stopped store, rewrap, close.
+	if err := s.Rekey(h1, h2, n1, n2); err != nil {
+		t.Fatalf("Rekey: %v", err)
+	}
+	if v, err := s.Get(BucketTOTP, "acct"); err != nil || !bytes.Equal(v, secretValue) {
+		t.Fatalf("record after Rekey = %q, %v", v, err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	afterRekey, err := os.ReadFile(filepath.Join(dir, VaultFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// aldap starts with the new halves; the operator takes a backup.
+	r := mustOpen(t, dir)
+	if err := r.Unlock(h1, h2); !errors.Is(err, ErrWrongKey) {
+		t.Fatalf("the store API itself accepts the previous halves: %v", err)
+	}
+	if err := r.Unlock(n1, n2); err != nil {
+		t.Fatalf("new halves: %v", err)
+	}
+	var backup bytes.Buffer
+	if err := r.Backup(context.Background(), &backup); err != nil {
+		t.Fatalf("Backup: %v", err)
+	}
+	var sealed []byte
+	if err := r.view(func(tx *bolt.Tx) error {
+		sealed = bytes.Clone(tx.Bucket([]byte(BucketTOTP)).Get([]byte("acct")))
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name string
+		raw  []byte
+	}{
+		{"vault.db after the re-key", afterRekey},
+		{"backup taken with the new halves", backup.Bytes()},
+	} {
+		if dek, _ := audit25eScanDEK(t, c.raw, id, n1, n2); dek == nil {
+			t.Fatalf("%s: the scan does not find the data key wrapped under the new halves", c.name)
+		} else {
+			clear(dek)
+		}
+		dek, off := audit25eScanDEK(t, c.raw, id, h1, h2)
+		if dek == nil {
+			continue
+		}
+		aead, err := newAEAD(dek)
+		clear(dek)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pt, err := unseal(aead, BucketTOTP, "acct", sealed); err == nil && bytes.Equal(pt, secretValue) {
+			t.Errorf("%s: the previous halves unwrap the data key left in a freed page at byte %d and open the current TOTP record", c.name, off)
+		} else {
+			t.Errorf("%s: the previous halves unwrap a data key left at byte %d", c.name, off)
+		}
+	}
+}
 
 // audit25eChildEnv makes the test binary run the open of a truncated store
 // in a child process (a fatal runtime fault cannot be recovered in-process);

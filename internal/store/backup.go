@@ -15,6 +15,8 @@ import (
 // each file is read in one bbolt read transaction. The copy is sealed with the same key; it works
 // locked too. Restoring is replacing the files while the core is stopped.
 func (s *Store) Backup(ctx context.Context, w io.Writer) error {
+	s.fmu.RLock()
+	defer s.fmu.RUnlock()
 	tw := tar.NewWriter(w)
 	for _, f := range []struct {
 		name string

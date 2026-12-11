@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"aldap/internal/config"
+	"aldap/internal/store"
 )
 
 // Build metadata, injected with -ldflags "-X main.version=... -X main.commit=... -X main.date=...".
@@ -63,6 +64,8 @@ type app struct {
 	runTUI      func(ctx context.Context, api tuiAPI, out io.Writer) error
 	// askSecret reads a line without echo (default: a terminal prompt).
 	askSecret func(ctx context.Context, prompt string, out io.Writer) (string, error)
+	// rekey re-keys the store (default: (*store.Store).Rekey).
+	rekey func(st *store.Store, oldHalf1, oldHalf2, newHalf1, newHalf2 []byte) error
 
 	in *bufio.Reader
 }

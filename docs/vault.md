@@ -139,11 +139,15 @@ Back to a file: put the second half into a file (`0600`), replace `[store.key.ke
 2. Run the command: it reads the current halves (a Keyholder half costs one release), writes a new
    first half `store_half1-<UTC time>` and, when the second half is a file, a new second half
    `store_half2-<UTC time>`, then wraps the data key under the new halves. Existing files are never
-   overwritten; on failure the new files are removed and the store keeps its key.
+   overwritten; on a failure before `vault.db` is replaced the new files are removed and the store
+   keeps its key. A failure after that keeps them and says so: keep the previous halves as well
+   until aldap starts with the new ones.
 3. Put the printed paths into `[store.key]` and start aldap. A second half in a Keyholder stays the
    same.
 
-The data is not re-encrypted: only the wrapping of the data key changes.
+The data is not re-encrypted: only the wrapping of the data key changes. `vault.db` is written anew
+(as `vault.db.rekey`, then renamed), so it keeps no copy of the previous wrapping. A
+`vault.db.rekey` left by an interrupted re-key stops the next one: remove it.
 
 ### Backup and restore
 
@@ -153,7 +157,8 @@ copies `vault.db` and `replica.db`, each in one consistent read, while aldap run
 archive with `vault.db`, then renamed; an existing file is replaced only with `--force`.
 
 A backup is useless without both halves of the key **in force when it was taken**: a backup taken
-before a re-key needs the previous halves. Keep the halves of each period as long as its backups.
+before a re-key needs the previous halves, and with them it still opens. Keep the halves of each
+period as long as its backups.
 
 Restore: stop aldap, extract `vault.db` and `replica.db` into `store.dir` (owner the aldap user,
 mode `0600`), start aldap with the halves of the backup. Without `replica.db` the copies are rebuilt

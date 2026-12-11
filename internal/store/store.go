@@ -92,6 +92,9 @@ var (
 	ErrPermissions    = errors.New("store permissions are too open")
 	ErrNetworkFS      = errors.New("store directory is on a network file system")
 	ErrClosed         = errors.New("store is closed")
+	// ErrKeyUnchanged: Rekey failed before it replaced vault.db, so the
+	// previous halves still open the store.
+	ErrKeyUnchanged = errors.New("the store keeps its previous key")
 )
 
 // lockTimeout is how long Open waits for the file lock of another process.
@@ -103,6 +106,10 @@ type Store struct {
 	db  *bolt.DB
 	rdb *bolt.DB // replica.db
 	hdr header
+
+	// fmu is held for reading by every use of db and for writing by Rekey,
+	// which puts a new vault.db in its place, and by Close.
+	fmu sync.RWMutex
 
 	mu   sync.RWMutex
 	aead cipher.AEAD // nil while locked
@@ -262,6 +269,8 @@ func openBolt(path string, size int64) (*bolt.DB, error) {
 		return db, nil
 	case errors.Is(err, bolterr.ErrTimeout):
 		return nil, fmt.Errorf("%s: %w", path, ErrInUse)
+	case errors.Is(err, ErrInUse):
+		return nil, fmt.Errorf("%s: %w", path, err)
 	case errors.Is(err, os.ErrNotExist):
 		return nil, fmt.Errorf("%s: %w", path, ErrNotInitialized)
 	case errors.Is(err, ErrCorrupted):
@@ -303,14 +312,32 @@ func checkLength(path string) (err error) {
 	})
 }
 
-// safeOpen turns a panic of bbolt on a damaged file into ErrCorrupted.
+// safeOpen turns a panic of bbolt on a damaged file into ErrCorrupted. A
+// file that was replaced while this process waited for its lock (Rekey
+// renames a new vault.db over the locked one) is in use: the lock is only
+// good for the file the path names now.
 func safeOpen(path string) (db *bolt.DB, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			db, err = nil, ErrCorrupted
 		}
 	}()
-	return bolt.Open(path, 0o600, &bolt.Options{Timeout: lockTimeout, OpenFile: openNoCreate})
+	var f *os.File
+	db, err = bolt.Open(path, 0o600, &bolt.Options{Timeout: lockTimeout, OpenFile: func(name string, flag int, perm os.FileMode) (*os.File, error) {
+		var err error
+		f, err = openNoCreate(name, flag, perm)
+		return f, err
+	}})
+	if err != nil {
+		return nil, err
+	}
+	locked, ferr := f.Stat()
+	named, perr := os.Stat(path)
+	if ferr != nil || perr != nil || !os.SameFile(locked, named) {
+		_ = db.Close() //nolint:errcheck // the file is not the one to use
+		return nil, fmt.Errorf("%w: the file was replaced while waiting for its lock", ErrInUse)
+	}
+	return db, nil
 }
 
 func openNoCreate(name string, flag int, perm os.FileMode) (*os.File, error) {
@@ -341,6 +368,8 @@ func (s *Store) Close() error {
 	clear(s.mac)
 	s.mac = nil
 	s.mu.Unlock()
+	s.fmu.Lock()
+	defer s.fmu.Unlock()
 	err := s.db.Close()
 	if s.rdb != nil {
 		err = errors.Join(err, s.rdb.Close())
@@ -423,27 +452,31 @@ func (s *Store) MAC(label string, parts ...[]byte) ([]byte, error) {
 
 // Rekey wraps the data key under the KEK of new halves (SPEC §16.2); the
 // records are not re-encrypted. The old halves must open the store.
+//
+// vault.db is written anew (replaceVault): an update in place would only
+// free the page with the previous wrapped data key, and the file and its
+// later copies would keep it. An error that wraps ErrKeyUnchanged left
+// vault.db as it was; after any other error the new halves may be the ones
+// that open it.
 func (s *Store) Rekey(oldHalf1, oldHalf2, newHalf1, newHalf2 []byte) error {
 	if err := checkHalf(newHalf1); err != nil {
-		return fmt.Errorf("new half1: %w", err)
+		return fmt.Errorf("%w: new half1: %w", ErrKeyUnchanged, err)
 	}
 	if err := checkHalf(newHalf2); err != nil {
-		return fmt.Errorf("new half2: %w", err)
+		return fmt.Errorf("%w: new half2: %w", ErrKeyUnchanged, err)
 	}
 	dek, err := s.hdr.open(oldHalf1, oldHalf2)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", ErrKeyUnchanged, err)
 	}
 	defer clear(dek)
 	next, err := s.hdr.rewrap(dek, newHalf1, newHalf2)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", ErrKeyUnchanged, err)
 	}
-	if err := s.update(next.write); err != nil {
-		return fmt.Errorf("rekey: %w", err)
-	}
-	s.hdr = next
-	return nil
+	s.fmu.Lock()
+	defer s.fmu.Unlock()
+	return s.replaceVault(next)
 }
 
 // Get returns the value of key in bucket.
@@ -620,11 +653,15 @@ func (s *Store) key() (cipher.AEAD, error) {
 // damaged page into ErrCorrupted.
 func (s *Store) view(fn func(*bolt.Tx) error) (err error) {
 	defer recoverCorrupted(&err)
+	s.fmu.RLock()
+	defer s.fmu.RUnlock()
 	return s.db.View(fn)
 }
 
 func (s *Store) update(fn func(*bolt.Tx) error) (err error) {
 	defer recoverCorrupted(&err)
+	s.fmu.RLock()
+	defer s.fmu.RUnlock()
 	return s.db.Update(fn)
 }
 
@@ -638,11 +675,15 @@ func (s *Store) fileOf(bucket string) *bolt.DB {
 
 func (s *Store) viewIn(bucket string, fn func(*bolt.Tx) error) (err error) {
 	defer recoverCorrupted(&err)
+	s.fmu.RLock()
+	defer s.fmu.RUnlock()
 	return s.fileOf(bucket).View(fn)
 }
 
 func (s *Store) updateIn(bucket string, fn func(*bolt.Tx) error) (err error) {
 	defer recoverCorrupted(&err)
+	s.fmu.RLock()
+	defer s.fmu.RUnlock()
 	return s.fileOf(bucket).Update(fn)
 }
 
