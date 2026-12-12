@@ -152,18 +152,20 @@ The data is not re-encrypted: only the wrapping of the data key changes. `vault.
 ### Backup and restore
 
 `aldapctl store backup --out /var/backups/aldap-store.tar` (an `admin` token or the IPC socket)
-copies `vault.db` and `replica.db`, each in one consistent read, while aldap runs
-(`GET /v1/store/backup`). The file is written as `<out>.partial` (`0600`), checked to be a complete
-archive with `vault.db` and the end of the archive (aldap writes it only once every file is in),
-then renamed; an existing file is replaced only with `--force`. A copy cut short is refused.
+copies `vault.db`, `replica.db` and, in `standalone`, `directory.db` (docs/standalone.md) while
+aldap runs (`GET /v1/store/backup`); the copies of all files are taken at one moment, between two
+writes. The file is written as `<out>.partial` (`0600`), checked to be a complete
+archive with `vault.db` (in `standalone` also `directory.db`) and the end of the archive (aldap
+writes it only once every file is in), then renamed; an existing file is replaced only with `--force`. A copy cut short is refused.
 
 A backup is useless without both halves of the key **in force when it was taken**: a backup taken
 before a re-key needs the previous halves, and with them it still opens. Keep the halves of each
 period as long as its backups.
 
-Restore: stop aldap, extract `vault.db` and `replica.db` into `store.dir` (owner the aldap user,
-mode `0600`), start aldap with the halves of the backup. Without `replica.db` the copies are rebuilt
-from the directory.
+Restore: stop aldap, extract `vault.db` and `replica.db` (in `standalone` also `directory.db`) into
+`store.dir` (owner the aldap user, mode `0600`), start aldap with the halves of the backup. Without
+`replica.db` the copies are rebuilt from the directory. `directory.db` is the own directory itself:
+nothing rebuilds it.
 
 ## Locked store
 

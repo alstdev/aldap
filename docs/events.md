@@ -117,6 +117,17 @@ the address, and ends with `store_keys_migrated`.
 `disabled`, `expired`, `locked_in_ad`, the same reasons a directory refusal gives; the refusal comes
 from the copy when the event has no `ad_data`.
 
+## Own directory events
+
+SPEC §25.8, §29.1 (docs/standalone.md).
+
+| `event` | level | `data` |
+|---|---|---|
+| `dir_changed` | low | `kind` (`ou`, `user`, `group`), `action` (`create`, `update`, `move`, `rename`, `enable`, `disable`, `delete`), `target` (the DN after the change; the DN before it for `delete`), `fields` (the names of the changed fields, never their values), `by` (the token name, `ipc`, or `aldap` for the default tree of the first start) |
+
+A change that changes nothing sends no event. The schema also lists `field` for `kind` and
+`restore` for `action`, which the own directory does not send yet.
+
 `store_locked`, `local_block_set`, `sync_held` and `sync_expiry_warning` are in the default `events` of
 `[[notify.channel]]`.
 

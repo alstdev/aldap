@@ -57,10 +57,19 @@ usage error.
 | `user totp-reset <account>` * | `DELETE /v1/users/{account}/totp` |
 | `store status [--json]` | `GET /v1/store` |
 | `store unlock` * | `POST /v1/store/unlock` (one Keyholder release) |
-| `store backup --out FILE [--force]` | `GET /v1/store/backup` |
+| `store backup --out FILE [--force]` | `GET /v1/store/backup`; in `standalone` the archive must hold `directory.db` |
 | `store init --dir DIR [--config FILE]` * | offline: creates the store and the two key half files |
 | `store rekey --dir DIR [--config FILE]` * | offline, aldap stopped: new key half files |
 | `store keyholder-slot --dir DIR [--config FILE]` | offline: slot key file and Keyholder settings |
+| `dir ou list [--json]`, `dir ou show <unit> [--json]` | `GET /v1/dir/ous`, `GET /v1/dir/ous/{id}` |
+| `dir ou add <name> --parent UNIT` *, `dir ou set <unit> --attr ou=NAME` *, `dir ou move <unit> --parent UNIT` * | `POST /v1/dir/ous`, `PATCH /v1/dir/ous/{id}` |
+| `dir ou delete <unit>` * | `DELETE /v1/dir/ous/{id}?version=` (an empty unit only) |
+| `dir user list [--search TEXT] [--parent UNIT] [--json]`, `dir user show <user> [--json]` | `GET /v1/dir/users`, `GET /v1/dir/users/{id}` |
+| `dir user add <uid> --parent UNIT --attr sn=SURNAME [--attr NAME=VALUE …]` * | `POST /v1/dir/users` (no password) |
+| `dir user set <user> --attr NAME=VALUE …` *, `dir user move <user> --parent UNIT` * | `PATCH /v1/dir/users/{id}` |
+| `dir group list [--search TEXT] [--parent UNIT] [--json]`, `dir group show <group> [--json]` | `GET /v1/dir/groups`, `GET /v1/dir/groups/{id}` |
+| `dir group add <cn> --parent UNIT [--attr description=TEXT] [--member M …]` * | `POST /v1/dir/groups` |
+| `dir group set <group> [--attr NAME=VALUE …] [--member M …] [--remove-member M …]` *, `dir group move <group> --parent UNIT` * | `PATCH /v1/dir/groups/{id}` |
 | `admin init --dir DIR` | offline: creates the password hash and 2FA secret files of the emergency administrator of the panel |
 | `admin totp-show` | `GET /v1/admin/totp`, IPC socket only; prints the 2FA secret after a warning |
 | `bundle [--out aldap-bundle.tgz] [--force] [--events N]` | read-only endpoints, see below |
@@ -73,6 +82,16 @@ usage error.
 The offline `store` commands read the configuration (`--config`, `$ALDAP_CONFIG` or the default
 path) and the files themselves; they never overwrite a file and print the paths to put into
 `[store.key]`. Steps and warnings: docs/vault.md.
+
+The `dir` commands manage the own directory of `server.mode = standalone` (docs/standalone.md); in
+other modes the API answers `404 not_standalone`. A unit is named by its `entryUUID`, its DN or its
+name when only one unit has it; `--parent ""` is the root. The `add` and `move` commands require
+`--parent`. A user is
+named by its `entryUUID`, DN or `uid`, a group by its `entryUUID`, DN or `cn`; a member of a group
+may be either. A name that matches several entries is refused with their DNs. `--attr NAME=VALUE`
+repeats: an empty value clears the field, `telephoneNumber` and `mobile` take several values,
+`disabled` takes `true` or `false`, and `uid=`/`cn=`/`ou=` rename the entry. `dir ou delete` sends the
+version it read, so a unit changed in between is not deleted.
 
 `admin init` asks for the new password twice without echo on a terminal; without a terminal it
 reads one line from standard input. The password has at least 12 characters. The command writes

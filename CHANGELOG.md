@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.20.0]
+- Stage 26a: first part of the own directory (`server.mode = "standalone"`, docs/standalone.md). ALDAP keeps organizational units, users and groups itself; there is no upstream. Profiles (applications reading the directory over LDAP), own passwords and the panel pages come in later versions; until then a configuration with `[profile.*]` is refused in this mode.
+- New keys `[directory.local] base_dn` and `unique_mail` (docs/config.md). `standalone` requires `[store]` and `base_dn` and refuses `[upstream.*]`. A reload with another `base_dn` moves the whole tree; a reload that turns `unique_mail` on while addresses are shared is refused.
+- New store file `directory.db`, created and opened only in `standalone`: the format and the encryption of the other store files, every value sealed under the data key, mode `0600`, no readable value of a person in the file. `proxy` and `vault` refuse to start when it exists; `standalone` refuses a store that holds the accounts of another directory.
+- `aldapctl store backup` copies `directory.db` together with `vault.db` and `replica.db`; the copies of all files are taken at one moment. In `standalone` a backup without `directory.db` is refused.
+- API `/v1/dir/ous`, `/v1/dir/users`, `/v1/dir/groups` (docs/api.md, docs/openapi.yaml) with the new scopes `dir:read` and `dir:write`; every call, reads included, is audited. Outside `standalone` the routes answer `404 not_standalone`.
+- `aldapctl dir ou|user|group list|show|add|set|move` and `dir ou delete` (docs/aldapctl.md).
+- New event `dir_changed` (low): kind, action, DN, names of the changed fields and who changed them, never values. Every entry keeps the history of its changes.
+
 ## [0.19.0]
 - Stage 25f (decisions on the `vault` audit; docs/AUDIT.md, «Stage 25e»): the six findings left open are closed.
 - Copy of the directory: a sync cut by the size limit of the directory fails in both modes, `proxy` included, and the copy in force stays. The requests sent to the directory are unchanged.

@@ -30,14 +30,16 @@ wiring in `cmd/aldap/control.go`.
 
 `[[api.token]]`: `name`, `token` / `token_file` / `token_env` (≥ 32 bytes), `scopes`, `allow_cidrs`.
 
-- Scopes: `events:read`, `locks:read`, `locks:write`, `status:read`, `admin`; **`admin` implies every scope**.
+- Scopes: `events:read`, `locks:read`, `locks:write`, `status:read`, `dir:read`, `dir:write`, `admin`;
+  **`admin` implies every scope**. `dir:write` does not include `dir:read`: a token that changes the own
+  directory and reads it back has both.
 - Comparison is constant-time: the presented token is hashed (SHA-256) and compared with every
   configured token hash with `crypto/subtle`, without an early exit. Token values are not kept in memory.
 - Answers: no or unknown token → `401` + `WWW-Authenticate: Bearer`; source outside `allow_cidrs` →
   `403 forbidden_source`; missing scope → `403 insufficient_scope`.
 - `rate_limit_rps` is a token bucket per client address (`429` + `Retry-After: 1`); `0` disables it.
   The IPC socket is not limited.
-- Every call to a `locks:write` or `admin` endpoint, refused ones included, emits
+- Every call to a `locks:write`, `admin`, `dir:read` or `dir:write` endpoint, refused ones included, emits
   `api_call{method, path, token_name, client_ip, status}` (level `medium` for status ≥ 400). IPC calls
   carry `token_name = "ipc"`, `client_ip = "local"`.
 - Calls with the scope `ipc` in `docs/openapi.yaml` are served on the IPC socket only: over TCP
@@ -70,7 +72,8 @@ All answers are JSON except `GET /v1/config` (`application/toml`), `/metrics` (P
 | `GET /v1/sync/{profile}/held`, `POST /v1/sync/{profile}/held` (`admin`) | the snapshot held by the sync guard and the decision on it (`{"decision": "approve"\|"reject", "id"}`, docs/vault.md): `404 not_held`, `409 held_changed` (a newer snapshot replaced the reviewed one), `404` unknown profile, `409 not_replica` |
 | `GET /v1/store` | state of the store (`mode`, `configured`, `state` = `none`/`locked`/`unlocked`, `reason`, `half2` = `file`/`keyholder`, `schema`, `blocks`, `admins`); never a key |
 | `POST /v1/store/unlock` (`admin`) | one more request for the second key half (`503 unavailable` with the reason when it fails) |
-| `GET /v1/store/backup` (`admin`) | `application/x-tar` with a consistent copy of `vault.db` and `replica.db` (`Cache-Control: no-store`) |
+| `GET /v1/store/backup` (`admin`) | `application/x-tar` with a copy of `vault.db`, `replica.db` and, in `standalone`, `directory.db`, all taken at one moment (`Cache-Control: no-store`) |
+| `GET/POST /v1/dir/ous`, `GET/PATCH/DELETE /v1/dir/ous/{id}`, `GET/POST /v1/dir/users`, `GET/PATCH /v1/dir/users/{id}`, `GET/POST /v1/dir/groups`, `GET/PATCH /v1/dir/groups/{id}` (`dir:read` / `dir:write`) | the own directory of `server.mode = standalone` (`internal/directory`, [below](#own-directory)); `404 not_standalone` in other modes |
 | `GET /v1/admin/totp` (IPC socket only) | name, 2FA secret and `otpauth` URI of the emergency administrator of the panel for `aldapctl admin totp-show` (`Cache-Control: no-store`); `404` when none is configured (docs/web-api.md) |
 | `GET /metrics` | `metrics.Handler` |
 | `GET /healthz`, `/readyz` | process alive; every `proxy` profile has an upstream server `up` |
@@ -89,6 +92,24 @@ at most 500 characters. The block names the account that the directory finds for
 (`sAMAccountName`/`uid`, UPN/`mail`, `DOMAIN\user` or a DN under the profile subtrees of an upstream).
 `DELETE /v1/blocks/{account}` takes the account name, the DN or the block key → `204`. `by` is the
 token name (`ipc` over the IPC socket), `source` is `api` (`cli` over IPC).
+
+### Own directory
+
+SPEC §25, §29.2; docs/standalone.md. `{id}` is the `entryUUID` of the entry.
+
+- `GET /v1/dir/ous` returns every unit, sorted by DN. The lists of users and groups take `?q=`
+  (part of the login, the names or the mail of a user; of the name or the description of a group;
+  case ignored; at most 256 characters), `?uid=` / `?cn=` (exact, case ignored), `?parent=` (the
+  `entryUUID` of a unit; present and empty = the root), `?limit=` (default and at most 1000) and
+  `?offset=`. Every list answers `{"items": […], "total": N}`.
+- `POST` creates (`201`, the entry); `PATCH` sends only the fields it changes, an empty value
+  clears an optional field; `"version"` in the body, or `?version=` for `DELETE`, refuses the call
+  with `409 changed` when the entry was changed in between. A unit is deleted only when empty
+  (`409 not_empty`); a move into its own subtree or a group cycle is `409 cycle`.
+- A refusal of a value names it: `400 invalid` or `409 exists` with `"field"`. The texts never
+  repeat a value of an entry.
+- While the store is locked or the file could not be read: `503 unavailable`.
+- `by` in the history and in `dir_changed` is the token name, `ipc` over the IPC socket.
 
 ### Events and SSE
 
