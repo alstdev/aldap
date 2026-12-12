@@ -40,6 +40,22 @@ Commands:
   store backup                   consistent copy of the store while aldap runs (useless without both key halves)
   store rekey                    new key halves in --dir for a stopped store; the data stays as it is (offline) *
   store keyholder-slot           slot key file in --dir and the settings that move the second half to a Keyholder
+  dir ou list                    units of the own directory (standalone mode)
+  dir ou show <unit>             one unit with its history
+  dir ou add <name>              create a unit under --parent *
+  dir ou set <unit>              rename a unit (--attr ou=NAME) *
+  dir ou move <unit>             move a unit with everything under it to --parent *
+  dir ou delete <unit>           delete an empty unit with its history *
+  dir user list                  users of the own directory
+  dir user show <user>           one user with its groups and history
+  dir user add <uid>             create a user without a password under --parent; --attr sn=SURNAME is required *
+  dir user set <user>            change a user: --attr NAME=VALUE, uid=NEW renames, disabled=true or false *
+  dir user move <user>           move a user to --parent *
+  dir group list                 groups of the own directory
+  dir group show <group>         one group with its members and history
+  dir group add <cn>             create a group under --parent, empty or with --member *
+  dir group set <group>          rename or describe a group (--attr), add or remove members *
+  dir group move <group>         move a group to --parent *
   admin init                     create the password hash and 2FA secret files of the emergency administrator of the panel in --dir (offline)
   admin totp-show                show the 2FA secret of the emergency administrator (IPC socket only)
   bundle                         support bundle: config without secrets, events, versions, health, metrics
@@ -58,6 +74,7 @@ Connection flags (default: the local IPC socket, no token):
 
 Command flags:
   --account              treat the key as an account even if it looks like an IP address
+  --attr NAME=VALUE      set an attribute of the entry; repeat for more; an empty value clears it
   --attrs LIST           attributes, comma separated
   --base DN              search base (default: the profile's virtual base)
   --config FILE          configuration file (default $ALDAP_CONFIG or /etc/aldap/aldap.toml)
@@ -70,11 +87,15 @@ Command flags:
   --format FMT           table (default), json, stix-lite or plain
   --json                 print the API answer as JSON
   --limit N              at most N events (1–10000)
+  --member ENTRY         add a member: a user (uid) or a group (cn), its DN or entryUUID; repeat for more
   --min-score N          only indicators with at least this score
   --out FILE             output file
+  --parent UNIT          unit by name, DN or entryUUID; an empty value is the root of the directory
   --profile NAME         profile to replay against (required)
   --reason TEXT          reason stored with the lock or the block
+  --remove-member ENTRY  remove a member, named like --member; repeat for more
   --scope SCOPE          base, one or sub (default sub)
+  --search TEXT          only entries whose names or mail address contain TEXT
   --since SEQ            events after this sequence number
   --size-limit N         size limit of the test search
   --types LIST           event types, comma separated (default: all)

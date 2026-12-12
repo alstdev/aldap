@@ -280,6 +280,8 @@ type storeAPI struct {
 	mu     sync.Mutex
 	reqs   []recorded
 	backup []byte
+	// mode is server.mode of GET /v1/store (default vault).
+	mode string
 }
 
 func newStoreAPI(t *testing.T) *storeAPI {
@@ -289,15 +291,18 @@ func newStoreAPI(t *testing.T) *storeAPI {
 		body, _ := io.ReadAll(r.Body)
 		a.mu.Lock()
 		a.reqs = append(a.reqs, recorded{r.Method, r.URL.EscapedPath(), r.URL.RawQuery, r.Header.Get("Authorization"), string(body)})
-		backup := a.backup
+		backup, mode := a.backup, a.mode
 		a.mu.Unlock()
+		if mode == "" {
+			mode = "vault"
+		}
 		if r.Header.Get("Authorization") != "Bearer "+testToken {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
 		switch r.Method + " " + r.URL.Path {
 		case "GET /v1/store":
-			_, _ = io.WriteString(w, `{"mode":"vault","configured":true,"state":"locked","reason":"keyholder_refused","half2":"keyholder","schema":1,"blocks":2}`)
+			_, _ = io.WriteString(w, `{"mode":"`+mode+`","configured":true,"state":"locked","reason":"keyholder_refused","half2":"keyholder","schema":1,"blocks":2}`)
 		case "POST /v1/store/unlock":
 			_, _ = io.WriteString(w, `{"mode":"vault","configured":true,"state":"unlocked","half2":"keyholder","schema":1,"blocks":2}`)
 		case "GET /v1/store/backup":
@@ -392,6 +397,27 @@ func TestStoreBackup(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(out); !bytes.Equal(got, good) {
 		t.Fatal("backup content differs")
+	}
+}
+
+// TestStoreBackup_Standalone: in standalone mode a copy without
+// directory.db is refused: it would not bring the own directory back.
+func TestStoreBackup_Standalone(t *testing.T) {
+	a := newStoreAPI(t)
+	a.mode = "standalone"
+	out := filepath.Join(t.TempDir(), "store.tar")
+	a.backup = tarOf(t, map[string]string{store.VaultFile: "v", store.ReplicaFile: "r"})
+	if r := a.run(t, "store", "backup", "--out", out); r.code != 1 || !strings.Contains(r.stderr, "holds no "+store.DirectoryFile) {
+		t.Fatalf("without directory.db: %+v", r)
+	}
+	if _, err := os.Stat(out); !os.IsNotExist(err) {
+		t.Fatal("a copy without directory.db was kept")
+	}
+	a.mu.Lock()
+	a.backup = tarOf(t, map[string]string{store.VaultFile: "v", store.DirectoryFile: "d"})
+	a.mu.Unlock()
+	if r := a.run(t, "store", "backup", "--out", out); r.code != 0 {
+		t.Fatalf("with directory.db: %+v", r)
 	}
 }
 

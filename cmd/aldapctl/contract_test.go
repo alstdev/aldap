@@ -156,6 +156,12 @@ type realAPI struct {
 
 func newRealAPI(t *testing.T) *realAPI {
 	t.Helper()
+	return newRealAPIWith(t, nil)
+}
+
+// newRealAPIWith is newRealAPI with options changed by mod.
+func newRealAPIWith(t *testing.T, mod func(*api.Options)) *realAPI {
+	t.Helper()
 	log := slog.New(slog.DiscardHandler)
 	bus := events.NewBus(events.Options{Host: "h", BufferSize: 20000, Logger: log})
 	lim := ratelimit.New(ratelimit.Options{Events: bus, Logger: log, Salt: []byte("s")})
@@ -164,7 +170,11 @@ func newRealAPI(t *testing.T) *realAPI {
 		"[profile.app.client_bind]\ndn = \"cn=app\"\npassword_hash = \"" + leakHash + "\"\n\n" +
 		"[[notify.channel]]\nname = \"hook\"\ntype = \"webhook\"\nhmac_secret = \"" + leakWebhookKey + "\"\nhmac_secret_file = \"/etc/aldap/hmac\"\n" +
 		"[notify.channel.headers]\nAuthorization = \"Bearer " + leakHeader + "\"\n"}
-	srv := api.New(api.Options{Backend: be, Bus: bus, Limiter: lim, IDs: eng, Metrics: metrics.New("v1.4.0", "c", "d"), Logger: log, Version: "v1.4.0", Heartbeat: 50 * time.Millisecond})
+	o := api.Options{Backend: be, Bus: bus, Limiter: lim, IDs: eng, Metrics: metrics.New("v1.4.0", "c", "d"), Logger: log, Version: "v1.4.0", Heartbeat: 50 * time.Millisecond}
+	if mod != nil {
+		mod(&o)
+	}
+	srv := api.New(o)
 	a := config.Default().API
 	a.Enabled, a.RateLimitRPS = true, 0
 	a.Metrics.Enabled = true

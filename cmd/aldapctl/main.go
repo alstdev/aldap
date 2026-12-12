@@ -109,6 +109,22 @@ type opts struct {
 	nEvents  int
 	dir      string
 	config   string
+	// The own directory (dir commands).
+	attrList   stringList
+	memberList stringList
+	removeList stringList
+	search     string
+	parent     string
+}
+
+// stringList is a flag that may be given several times.
+type stringList []string
+
+func (l *stringList) String() string { return strings.Join(*l, ",") }
+
+func (l *stringList) Set(v string) error {
+	*l = append(*l, v)
+	return nil
 }
 
 // flagDoc describes one flag for the help text.
@@ -127,28 +143,33 @@ var connFlagDocs = []flagDoc{
 }
 
 var optFlagDocs = map[string]flagDoc{
-	"yes":        {"yes", "", "confirm without a prompt (scripts); -y for short"},
-	"json":       {"json", "", "print the API answer as JSON"},
-	"for":        {"for", "DURATION", "duration, e.g. 30m, 1h, 24h"},
-	"reason":     {"reason", "TEXT", "reason stored with the lock or the block"},
-	"account":    {"account", "", "treat the key as an account even if it looks like an IP address"},
-	"follow":     {"follow", "", "keep streaming new events (Ctrl+C stops); -f for short"},
-	"types":      {"types", "LIST", "event types, comma separated (default: all)"},
-	"since":      {"since", "SEQ", "events after this sequence number"},
-	"limit":      {"limit", "N", "at most N events (1–10000)"},
-	"format":     {"format", "FMT", "table (default), json, stix-lite or plain"},
-	"min-score":  {"min-score", "N", "only indicators with at least this score"},
-	"base":       {"base", "DN", "search base (default: the profile's virtual base)"},
-	"filter":     {"filter", "FILTER", "LDAP filter (required), e.g. (uid=jdoe)"},
-	"attrs":      {"attrs", "LIST", "attributes, comma separated"},
-	"scope":      {"scope", "SCOPE", "base, one or sub (default sub)"},
-	"size-limit": {"size-limit", "N", "size limit of the test search"},
-	"profile":    {"profile", "NAME", "profile to replay against (required)"},
-	"out":        {"out", "FILE", "output file"},
-	"force":      {"force", "", "overwrite an existing output file"},
-	"events":     {"events", "N", "number of recent events in the bundle (default 10000)"},
-	"dir":        {"dir", "DIR", "directory for the secret files (created 0700); existing files are never overwritten"},
-	"config":     {"config", "FILE", "configuration file (default $" + config.EnvConfigPath + " or " + config.DefaultConfigPath + ")"},
+	"yes":           {"yes", "", "confirm without a prompt (scripts); -y for short"},
+	"json":          {"json", "", "print the API answer as JSON"},
+	"for":           {"for", "DURATION", "duration, e.g. 30m, 1h, 24h"},
+	"reason":        {"reason", "TEXT", "reason stored with the lock or the block"},
+	"account":       {"account", "", "treat the key as an account even if it looks like an IP address"},
+	"follow":        {"follow", "", "keep streaming new events (Ctrl+C stops); -f for short"},
+	"types":         {"types", "LIST", "event types, comma separated (default: all)"},
+	"since":         {"since", "SEQ", "events after this sequence number"},
+	"limit":         {"limit", "N", "at most N events (1–10000)"},
+	"format":        {"format", "FMT", "table (default), json, stix-lite or plain"},
+	"min-score":     {"min-score", "N", "only indicators with at least this score"},
+	"base":          {"base", "DN", "search base (default: the profile's virtual base)"},
+	"filter":        {"filter", "FILTER", "LDAP filter (required), e.g. (uid=jdoe)"},
+	"attrs":         {"attrs", "LIST", "attributes, comma separated"},
+	"scope":         {"scope", "SCOPE", "base, one or sub (default sub)"},
+	"size-limit":    {"size-limit", "N", "size limit of the test search"},
+	"profile":       {"profile", "NAME", "profile to replay against (required)"},
+	"out":           {"out", "FILE", "output file"},
+	"force":         {"force", "", "overwrite an existing output file"},
+	"events":        {"events", "N", "number of recent events in the bundle (default 10000)"},
+	"dir":           {"dir", "DIR", "directory for the secret files (created 0700); existing files are never overwritten"},
+	"config":        {"config", "FILE", "configuration file (default $" + config.EnvConfigPath + " or " + config.DefaultConfigPath + ")"},
+	"attr":          {"attr", "NAME=VALUE", "set an attribute of the entry; repeat for more; an empty value clears it"},
+	"parent":        {"parent", "UNIT", "unit by name, DN or entryUUID; an empty value is the root of the directory"},
+	"member":        {"member", "ENTRY", "add a member: a user (uid) or a group (cn), its DN or entryUUID; repeat for more"},
+	"remove-member": {"remove-member", "ENTRY", "remove a member, named like --member; repeat for more"},
+	"search":        {"search", "TEXT", "only entries whose names or mail address contain TEXT"},
 }
 
 // command is one CLI command (SPEC §8).
@@ -199,6 +220,22 @@ var commands = []command{
 	{name: "store backup", summary: "consistent copy of the store while aldap runs (useless without both key halves)", flags: []string{"out", "force"}, run: cmdStoreBackup},
 	{name: "store rekey", summary: "new key halves in --dir for a stopped store; the data stays as it is (offline)", mutating: true, flags: []string{"dir", "config"}, run: cmdStoreRekey},
 	{name: "store keyholder-slot", summary: "slot key file in --dir and the settings that move the second half to a Keyholder", flags: []string{"dir", "config"}, run: cmdStoreKeyholderSlot},
+	{name: "dir ou list", summary: "units of the own directory (standalone mode)", flags: []string{"json"}, run: cmdDirOUList},
+	{name: "dir ou show", args: "<unit>", summary: "one unit with its history", flags: []string{"json"}, min: 1, max: 1, run: cmdDirOUShow},
+	{name: "dir ou add", args: "<name>", summary: "create a unit under --parent", mutating: true, flags: []string{"parent"}, min: 1, max: 1, run: cmdDirOUAdd},
+	{name: "dir ou set", args: "<unit>", summary: "rename a unit (--attr ou=NAME)", mutating: true, flags: []string{"attr"}, min: 1, max: 1, run: cmdDirOUSet},
+	{name: "dir ou move", args: "<unit>", summary: "move a unit with everything under it to --parent", mutating: true, flags: []string{"parent"}, min: 1, max: 1, run: cmdDirOUMove},
+	{name: "dir ou delete", args: "<unit>", summary: "delete an empty unit with its history", mutating: true, min: 1, max: 1, run: cmdDirOUDelete},
+	{name: "dir user list", summary: "users of the own directory", flags: []string{"search", "parent", "json"}, run: cmdDirUserList},
+	{name: "dir user show", args: "<user>", summary: "one user with its groups and history", flags: []string{"json"}, min: 1, max: 1, run: cmdDirUserShow},
+	{name: "dir user add", args: "<uid>", summary: "create a user without a password under --parent; --attr sn=SURNAME is required", mutating: true, flags: []string{"attr", "parent"}, min: 1, max: 1, run: cmdDirUserAdd},
+	{name: "dir user set", args: "<user>", summary: "change a user: --attr NAME=VALUE, uid=NEW renames, disabled=true or false", mutating: true, flags: []string{"attr"}, min: 1, max: 1, run: cmdDirUserSet},
+	{name: "dir user move", args: "<user>", summary: "move a user to --parent", mutating: true, flags: []string{"parent"}, min: 1, max: 1, run: cmdDirUserMove},
+	{name: "dir group list", summary: "groups of the own directory", flags: []string{"search", "parent", "json"}, run: cmdDirGroupList},
+	{name: "dir group show", args: "<group>", summary: "one group with its members and history", flags: []string{"json"}, min: 1, max: 1, run: cmdDirGroupShow},
+	{name: "dir group add", args: "<cn>", summary: "create a group under --parent, empty or with --member", mutating: true, flags: []string{"attr", "parent", "member"}, min: 1, max: 1, run: cmdDirGroupAdd},
+	{name: "dir group set", args: "<group>", summary: "rename or describe a group (--attr), add or remove members", mutating: true, flags: []string{"attr", "member", "remove-member"}, min: 1, max: 1, run: cmdDirGroupSet},
+	{name: "dir group move", args: "<group>", summary: "move a group to --parent", mutating: true, flags: []string{"parent"}, min: 1, max: 1, run: cmdDirGroupMove},
 	{name: "admin init", summary: "create the password hash and 2FA secret files of the emergency administrator of the panel in --dir (offline)", flags: []string{"dir"}, run: cmdAdminInit},
 	{name: "admin totp-show", summary: "show the 2FA secret of the emergency administrator (IPC socket only)", run: cmdAdminTOTPShow},
 	{name: "bundle", summary: "support bundle: config without secrets, events, versions, health, metrics", flags: []string{"out", "force", "events"}, run: cmdBundle},
@@ -207,8 +244,15 @@ var commands = []command{
 	{name: "help", args: "[command]", summary: "print this help or the help of a command", max: 2, run: nil},
 }
 
-// lookup finds a command by its first one or two words.
+// lookup finds a command by its first one, two or three words.
 func lookup(words []string) (*command, int) {
+	if len(words) >= 3 {
+		for i := range commands {
+			if commands[i].name == strings.Join(words[:3], " ") {
+				return &commands[i], 3
+			}
+		}
+	}
 	if len(words) >= 2 {
 		for i := range commands {
 			if commands[i].name == words[0]+" "+words[1] {
@@ -226,15 +270,26 @@ func lookup(words []string) (*command, int) {
 	return nil, 0
 }
 
-// group names a two-word command family ("config", "baseline", "record").
-func group(word string) []string {
+// group lists the rest of the names of a command family ("config",
+// "baseline", "dir", "dir ou").
+func group(prefix string) []string {
 	var subs []string
 	for _, c := range commands {
-		if g, sub, ok := strings.Cut(c.name, " "); ok && g == word {
+		if sub, ok := strings.CutPrefix(c.name, prefix+" "); ok {
 			subs = append(subs, sub)
 		}
 	}
 	return subs
+}
+
+// familyOf is the longest command family the words name, if any.
+func familyOf(words []string) string {
+	for n := min(len(words), 2); n > 0; n-- {
+		if p := strings.Join(words[:n], " "); group(p) != nil {
+			return p
+		}
+	}
+	return ""
 }
 
 // newFlagSet registers every flag; parse checks which ones a command accepts.
@@ -274,6 +329,11 @@ func newFlagSet(o *opts) *flag.FlagSet {
 	fs.IntVar(&o.nEvents, "events", 10000, "")
 	fs.StringVar(&o.dir, "dir", "", "")
 	fs.StringVar(&o.config, "config", "", "")
+	fs.Var(&o.attrList, "attr", "")
+	fs.Var(&o.memberList, "member", "")
+	fs.Var(&o.removeList, "remove-member", "")
+	fs.StringVar(&o.search, "search", "", "")
+	fs.StringVar(&o.parent, "parent", "", "")
 	return fs
 }
 
@@ -347,8 +407,8 @@ func (a *app) run(ctx context.Context, args []string) int {
 	}
 	cmd, n := lookup(words)
 	if cmd == nil {
-		if subs := group(words[0]); subs != nil {
-			return a.fail(usagef("%s: want one of: %s", words[0], strings.Join(subs, ", ")))
+		if f := familyOf(words); f != "" {
+			return a.fail(usagef("%s: want one of: %s", f, strings.Join(group(f), ", ")))
 		}
 		return a.fail(usagef("unknown command %q (aldapctl help lists the commands)", words[0]))
 	}
@@ -401,9 +461,9 @@ func (a *app) help(words []string) int {
 	}
 	cmd, n := lookup(words)
 	if cmd == nil || n != len(words) {
-		if len(words) == 1 && group(words[0]) != nil {
-			for _, sub := range group(words[0]) {
-				c, _ := lookup([]string{words[0], sub})
+		if f := strings.Join(words, " "); len(words) <= 2 && group(f) != nil {
+			for _, sub := range group(f) {
+				c, _ := lookup(strings.Fields(f + " " + sub))
 				fmt.Fprint(a.stdout, commandHelp(c))
 				fmt.Fprintln(a.stdout)
 			}

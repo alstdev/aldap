@@ -307,7 +307,9 @@ func (d *daemon) buildProfiles() error {
 		}
 		d.profiles = append(d.profiles, sp)
 	}
-	if len(d.profiles) == 0 {
+	// The own directory of server.mode = standalone is managed through the
+	// API even before a profile serves it.
+	if len(d.profiles) == 0 && d.cfg.Server.Mode != "standalone" {
 		return errors.New("no profile to serve")
 	}
 	return nil

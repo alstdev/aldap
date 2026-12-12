@@ -15,6 +15,7 @@ import (
 
 	"aldap/internal/api"
 	"aldap/internal/config"
+	"aldap/internal/directory"
 	"aldap/internal/dirstate"
 	"aldap/internal/events"
 	"aldap/internal/keyholder"
@@ -64,6 +65,9 @@ type vaultState struct {
 	// directory (SPEC §19.2). In vault mode it is pw; in proxy mode it is
 	// a vault of its own that never holds a password.
 	twofa *vault.Vault
+	// dir is the own directory (server.mode = standalone; nil otherwise),
+	// read from directory.db once the store is unlocked.
+	dir *directory.Directory
 
 	mu     sync.Mutex
 	log    *slog.Logger
@@ -124,6 +128,9 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 		_ = st.Close() //nolint:errcheck // the open error is the one to report
 		return nil, fmt.Errorf("store: %w", err)
 	}
+	if err := v.openDirectory(cfg); err != nil {
+		return fail(err)
+	}
 	half1, err := v.readHalf("store.key.half1_file", cfg.Store.Key.Half1File)
 	if err != nil {
 		return fail(err)
@@ -163,8 +170,50 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 	if err := v.blocks.Load(); err != nil {
 		log.Error("ALDAP blocks unreadable: their accounts stay blocked", "err", err)
 	}
+	if !st.Locked() {
+		v.loadDirectory()
+	}
 	log.Info("store opened", "dir", cfg.Store.Dir, "schema", st.Schema(), "locked", st.Locked())
 	return v, nil
+}
+
+// openDirectory opens directory.db in server.mode = standalone (SPEC
+// §16.1, §25.1). In the other modes none is created or opened, and a store
+// that has one is refused: it holds the own directory of a standalone
+// installation.
+func (v *vaultState) openDirectory(cfg *config.Config) error {
+	if cfg.Server.Mode != "standalone" {
+		exists, err := store.DirectoryExists(cfg.Store.Dir)
+		if err != nil {
+			return err
+		}
+		if exists {
+			return fmt.Errorf("%s exists: this store holds the own directory of server.mode = standalone", store.DirectoryFile)
+		}
+		return nil
+	}
+	if err := v.st.OpenDirectory(); err != nil {
+		return err
+	}
+	l := cfg.Directory.Local
+	v.dir = directory.New(v.st, directory.Options{BaseDN: l.BaseDN, UniqueMail: l.UniqueMail, Events: v.ev, Logger: v.log, Now: vaultClock})
+	return nil
+}
+
+// loadDirectory reads the own directory once the store is unlocked. A
+// directory that cannot be read stays unavailable: its calls answer 503.
+func (v *vaultState) loadDirectory() {
+	if v.dir == nil || v.dir.Loaded() {
+		return
+	}
+	log := v.logger()
+	if err := v.dir.Load(); err != nil {
+		log.Error("own directory unreadable: it stays unavailable", "err", err)
+		return
+	}
+	if n := v.dir.SharedMails(); n > 0 && v.dir.UniqueMail() {
+		log.Warn("directory.local.unique_mail is on, but some mail addresses are shared by several users: sign-in by mail is refused for them", "addresses", n)
+	}
 }
 
 // readHalf reads and decodes a key half file.
@@ -351,6 +400,7 @@ func (v *vaultState) unlocked() {
 	}
 	v.ev.Emit(events.Event{Event: events.StoreUnlocked, Level: events.LevelLow, Data: map[string]any{"reason": reasonUnlocked}})
 	log.Info("store unlocked")
+	v.loadDirectory()
 	v.keys.load()
 	v.loadReplicas()
 	select {
@@ -393,6 +443,11 @@ func (v *vaultState) prepare(ctx context.Context, cfg *config.Config) error {
 		return errors.New("store.dir: a change needs a restart")
 	case cfg.Server.Mode != mode:
 		return errors.New("server.mode: a change needs a restart")
+	}
+	if v.dir != nil && cfg.Directory.Local.UniqueMail && !v.dir.UniqueMail() {
+		if n := v.dir.SharedMails(); n > 0 {
+			return fmt.Errorf("directory.local.unique_mail: %d mail addresses are shared by several users; give them distinct addresses first", n)
+		}
 	}
 	vc, err := v.vaultConfig(cfg)
 	if err != nil {
@@ -446,6 +501,9 @@ func (v *vaultState) commit(cfg *config.Config, log *slog.Logger) {
 		if err := v.twofa.Configure(*pending); err != nil {
 			log.Error("[vault] settings not applied", "err", err) // validated by prepare
 		}
+	}
+	if v.dir != nil {
+		v.dir.Configure(cfg.Directory.Local.BaseDN, cfg.Directory.Local.UniqueMail)
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()

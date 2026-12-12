@@ -157,6 +157,16 @@ func cmdStoreBackup(s *session, _ []string) error {
 	if err != nil {
 		return err
 	}
+	// In standalone mode the own directory is in the copy too: a copy
+	// without it would not bring the directory back.
+	need := []string{store.VaultFile}
+	st, err := c.Store(s.ctx())
+	if err != nil {
+		return fmt.Errorf("backup: %w", err)
+	}
+	if st.Mode == "standalone" {
+		need = append(need, store.DirectoryFile)
+	}
 	tmp := s.o.out + ".partial"
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
@@ -167,7 +177,7 @@ func cmdStoreBackup(s *session, _ []string) error {
 		err = cerr
 	}
 	if err == nil {
-		err = checkBackup(tmp)
+		err = checkBackup(tmp, need...)
 	}
 	if err == nil {
 		err = s.place(tmp)
@@ -194,11 +204,15 @@ func (s *session) place(tmp string) error {
 // tarBlock is the block size of a tar archive; its end is two zero blocks.
 const tarBlock = 512
 
-// checkBackup reads the archive through: one complete vault.db entry and
-// the end-of-archive marker, which the core writes once every file is in.
-// archive/tar reads a clean end of input as the end of the archive too, so
-// the marker is counted: a copy cut between two files lacks it.
-func checkBackup(path string) error {
+// checkBackup reads the archive through: one complete entry of each file
+// of need (vault.db when none is given) and the end-of-archive marker,
+// which the core writes once every file is in. archive/tar reads a clean
+// end of input as the end of the archive too, so the marker is counted: a
+// copy cut between two files lacks it.
+func checkBackup(path string, need ...string) error {
+	if len(need) == 0 {
+		need = []string{store.VaultFile}
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -206,7 +220,7 @@ func checkBackup(path string) error {
 	defer func() { _ = f.Close() }() //nolint:errcheck // read-only
 	cr := &countingReader{r: f}
 	tr := tar.NewReader(cr)
-	found := false
+	found := map[string]bool{}
 	var end int64 // the end of the last entry and its padding
 	for {
 		h, err := tr.Next()
@@ -221,13 +235,15 @@ func checkBackup(path string) error {
 			return errors.New("the copy is incomplete")
 		}
 		end = cr.n + (tarBlock-h.Size%tarBlock)%tarBlock
-		found = found || h.Name == store.VaultFile
+		found[h.Name] = true
 	}
 	if cr.n-end != 2*tarBlock {
 		return errors.New("the copy is incomplete: the archive has no end")
 	}
-	if !found {
-		return errors.New("the copy holds no " + store.VaultFile)
+	for _, n := range need {
+		if !found[n] {
+			return errors.New("the copy holds no " + n)
+		}
 	}
 	return nil
 }

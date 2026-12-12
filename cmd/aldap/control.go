@@ -354,7 +354,13 @@ func apiListenOf(cfg *config.Config) apiListen {
 func startAPI(ctx context.Context, d *daemon, ctl *controller, web *webRuntime) (*apiRuntime, error) {
 	st := d.state
 	rt := &apiRuntime{listen: apiListenOf(d.cfg)}
-	rt.srv = api.New(api.Options{Backend: ctl, Vault: ctl, Emergency: web.srv, Bus: st.bus, Limiter: st.limiter, IDs: st.ids, Metrics: st.metrics, Events: st, Logger: d.log, Version: version})
+	o := api.Options{Backend: ctl, Vault: ctl, Emergency: web.srv, Bus: st.bus, Limiter: st.limiter, IDs: st.ids, Metrics: st.metrics, Events: st, Logger: d.log, Version: version}
+	if st.vault != nil && st.vault.dir != nil {
+		// Only server.mode = standalone has the own directory: elsewhere
+		// /v1/dir answers 404 not_standalone.
+		o.Directory = st.vault.dir
+	}
+	rt.srv = api.New(o)
 	if err := rt.srv.Configure(d.cfg.API, d.opts.Secrets); err != nil {
 		return nil, err
 	}
