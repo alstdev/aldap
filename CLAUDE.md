@@ -5,7 +5,7 @@
 ## Стек (фіксований)
 - Go ≥ 1.25, модуль `aldap` (шлях без ідентифікатора облікового запису, `docs/DECISIONS.md`).
 - Залежності тільки з `SPEC.md §2.2`. Нова залежність → спочатку перевір ліцензію (`go-licenses report`), додай у `THIRD_PARTY_LICENSES.md`, запиши причину в `docs/DECISIONS.md`. Copyleft (GPL/LGPL/AGPL/SSPL) — заборонено.
-- Конфіг **TOML**. YAML у коді/конфігу проєкту — заборонено (виняток: `.golangci.yml`, GitHub Actions, `docker-compose.yml`, `openapi.yaml` — це формат інструментів, не наш конфіг).
+- Конфіг **TOML** (виняток: `aldap-keyholder` — змінні `KH_*` заради сумісності протоколу, `SPEC.md` §16.4). YAML у коді/конфігу проєкту — заборонено (виняток: `.golangci.yml`, GitHub Actions, `docker-compose.yml`, `openapi.yaml` — це формат інструментів, не наш конфіг).
 - Логи — `log/slog`. Помилки — `fmt.Errorf("...: %w", err)`, сентинели через `errors.Is`.
 - Жодного `panic` у runtime-шляхах; `recover` на межі з'єднання з редагуванням секретів.
 - Веб (`aldap-web`): `net/http`, `html/template`, ресурси через `embed`; одна таблиця стилів і один файл скрипта; без фреймворків, CDN і збірки фронтенду. Браузери й заборонені можливості — `SPEC.md` §20.6.
@@ -13,9 +13,9 @@
 
 ## Структура репозиторію
 ```
-cmd/aldap, cmd/aldapctl, cmd/aldap-web
+cmd/aldap, cmd/aldapctl, cmd/aldap-web, cmd/aldap-keyholder
 internal/{config,secret,listener,profile,vdir,ldapfilter,upstream,cache,ratelimit,ids,events,notify,api,tlsutil,record,metrics,testdir,
-          store,keyholder,dirstate,vault,totp,webapi,web,directory,migrate,privacy}
+          store,keyholder,khproto,khserver,dirstate,vault,totp,webapi,web,directory,migrate,privacy}
 docs/            SPEC-похідна документація, openapi.yaml, events.schema.json, ui/ (макети вебу)
 deploy/          aldap.service, seccomp.json, docker-compose.yml, samba-dc/ (тестовий DC), compose/ (приклади за режимами)
 testdata/        LDIF, конфіги, записи replay
@@ -56,7 +56,7 @@ scripts/         допоміжні bash (shellcheck-чисті)
 4. Після кожного етапу — оновити `TASKS.md` (позначка `[x]`) і `CHANGELOG.md`. Наприкінці кожного етапу записати в `docs/STATE.md` 5–10 рядків: що зроблено, де зупинився, що далі.
 5. Не переходь до наступного етапу з червоним CI.
 6. Якщо для етапу потрібне щось, чого немає (Docker, доступ до dhi.io, Windows) — реалізуй, що можна, помічай `BLOCKED: <що потрібно>` у `TASKS.md`, продовжуй наступне.
-7. Злиття: агент зливає pull request етапу сам, коли CI на голові PR зелений і `make ci` у свіжому worktree того самого коміту зелений. Спосіб — fast-forward `main` до голови PR (`git push origin <sha>:main`), без merge-коміту (`docs/DECISIONS.md` «Commit identity»). Залежні PR — по черзі, від нижнього. Червоний або застарілий PR не зливається.
+7. Злиття: агент зливає pull request етапу сам, коли CI на голові PR зелений і `make ci` у свіжому worktree того самого коміту зелений. Етапи 26–31 (зокрема 30a) — у гілку `develop`: PR з базою `develop`, fast-forward (`git push origin <sha>:develop`); `main` не змінюється (`SPEC.md` §24.7). Виправлення `proxy` чи `vault` — PR у `main` fast-forward (`git push origin <sha>:main`), потім `main` зливається в `develop`; це єдиний дозволений merge-коміт (`docs/DECISIONS.md` «Commit identity», «Branches»). Залежні PR — по черзі, від нижнього. Червоний або застарілий PR не зливається.
 8. Звіт наприкінці етапу: якщо все зелене й злите — «сесію можна архівувати»; інакше — чому не можна (що червоне, що не злито, що чекає власника). Футер, який сервіс дописує до описів PR, у звіті не згадувати.
 
 ## Definition of Done (для будь-якої задачі)
