@@ -68,6 +68,11 @@ const (
 
 	AdminAction     = "admin_action"
 	SettingsChanged = "settings_changed"
+
+	// DirChanged reports a change of the own directory (SPEC §25.8,
+	// §29.1): what changed and the names of the fields, never their
+	// values.
+	DirChanged = "dir_changed"
 )
 
 // Levels.

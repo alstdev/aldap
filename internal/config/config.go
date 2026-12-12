@@ -23,7 +23,7 @@ type Config struct {
 	Events    Events    `toml:"events" doc:"Audit event stream and sinks."`
 	Notify    Notify    `toml:"notify" doc:"Human notifications."`
 	API       API       `toml:"api" doc:"Management HTTP API."`
-	Directory Directory `toml:"directory" doc:"Directory copy on disk, access state and the sync guard (server.mode = vault)."`
+	Directory Directory `toml:"directory" doc:"Directory copy on disk, access state and the sync guard (server.mode = vault); the own directory (server.mode = standalone)."`
 	Vault     Vault     `toml:"vault" doc:"Own passwords (server.mode = vault): hash costs, password policy, links for setting a password."`
 	Web       Web       `toml:"web" doc:"Administrator panel and user page."`
 
@@ -34,7 +34,7 @@ type Config struct {
 
 // Server holds process-wide settings ([server]).
 type Server struct {
-	Mode            string   `toml:"mode" doc:"proxy (passwords are checked by the upstream only) or vault (own passwords, needs [store]); vault only when set explicitly. Changing it needs a restart."`
+	Mode            string   `toml:"mode" doc:"proxy (passwords are checked by the upstream only), vault (own passwords, needs [store]) or standalone (ALDAP is the directory: users and groups live in the store, no upstream; needs [store] and [directory.local]); vault and standalone only when set explicitly. Changing it needs a restart."`
 	LogLevel        string   `toml:"log_level" doc:"Log verbosity: debug, info, warn, error."`
 	LogFormat       string   `toml:"log_format" doc:"Log output format: text or json."`
 	IPCSocket       string   `toml:"ipc_socket" doc:"Local control channel for aldapctl without a token (unix socket 0600, named pipe on Windows)."`
@@ -62,7 +62,7 @@ type TLS struct {
 // Store holds [store]: the directory of the encrypted store and its key
 // (SPEC §16).
 type Store struct {
-	Dir string   `toml:"dir" doc:"Store directory on a local disk (not a network share), mode 0700, files 0600; created by aldapctl store init. Required in vault mode; empty = no store. Changing it needs a restart."`
+	Dir string   `toml:"dir" doc:"Store directory on a local disk (not a network share), mode 0700, files 0600; created by aldapctl store init. Required in vault and standalone modes; empty = no store. Changing it needs a restart."`
 	Key StoreKey `toml:"key" doc:"The two halves of the store key."`
 }
 
@@ -76,6 +76,14 @@ type Directory struct {
 	GuardPercent   int  `toml:"guard_percent" doc:"A sync that removes or disables more than this percentage of the accounts of the current copy is held for review (0-100; 100 never holds)."`
 	GuardMinUsers  int  `toml:"guard_min_users" doc:"The guard applies only when the current copy has at least this many accounts."`
 	RespectLockout bool `toml:"respect_lockout" doc:"Refuse accounts that the directory has temporarily locked out (lockoutTime set at the last sync). Off: password guessing against the directory does not block own passwords."`
+	// Local is the own directory of server.mode = standalone (SPEC §25).
+	Local DirectoryLocal `toml:"local" doc:"Own directory (server.mode = standalone): organizational units, users and groups kept in the store."`
+}
+
+// DirectoryLocal holds [directory.local] (SPEC §25, §29.4).
+type DirectoryLocal struct {
+	BaseDN     string `toml:"base_dn" doc:"Root of the own directory, e.g. dc=example,dc=org; required in server.mode = standalone. Entries are kept relative to it, so changing it moves the whole tree."`
+	UniqueMail bool   `toml:"unique_mail" doc:"Two users cannot have the same mail address (case is ignored)."`
 }
 
 // Vault holds [vault]: the own passwords of server.mode = vault (SPEC §18).
@@ -890,7 +898,7 @@ type APIToken struct {
 	Token      secret.Inline `toml:"token" doc:"Token value (at least 32 bytes), inline (warned)."`
 	TokenFile  string        `toml:"token_file" doc:"File holding the token."`
 	TokenEnv   string        `toml:"token_env" doc:"Environment variable holding the token."`
-	Scopes     []string      `toml:"scopes" doc:"Granted scopes: events:read, locks:read, locks:write, status:read, admin."`
+	Scopes     []string      `toml:"scopes" doc:"Granted scopes: events:read, locks:read, locks:write, status:read, dir:read, dir:write (the own directory of server.mode = standalone), admin."`
 	AllowCIDRs []string      `toml:"allow_cidrs" doc:"Source networks allowed to use the token."`
 }
 

@@ -10,7 +10,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `server` | table |  | Process-wide settings. |
-| `server.mode` | string | `"proxy"` | proxy (passwords are checked by the upstream only) or vault (own passwords, needs [store]); vault only when set explicitly. Changing it needs a restart. |
+| `server.mode` | string | `"proxy"` | proxy (passwords are checked by the upstream only), vault (own passwords, needs [store]) or standalone (ALDAP is the directory: users and groups live in the store, no upstream; needs [store] and [directory.local]); vault and standalone only when set explicitly. Changing it needs a restart. |
 | `server.log_level` | string | `"info"` | Log verbosity: debug, info, warn, error. |
 | `server.log_format` | string | `"text"` | Log output format: text or json. |
 | `server.ipc_socket` | string | `"/run/aldap/aldap.sock"` | Local control channel for aldapctl without a token (unix socket 0600, named pipe on Windows). |
@@ -18,7 +18,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `server.max_connections` | int | `1024` | Global limit of concurrent client connections. |
 | `server.include` | []string | `[]` | Glob patterns of additional TOML files (profiles, upstreams). Duplicate names are an error. |
 | `store` | table |  | Encrypted store of ALDAP's own data (blocks; own passwords in vault mode). Without store.dir nothing is created or opened. |
-| `store.dir` | string |  | Store directory on a local disk (not a network share), mode 0700, files 0600; created by aldapctl store init. Required in vault mode; empty = no store. Changing it needs a restart. |
+| `store.dir` | string |  | Store directory on a local disk (not a network share), mode 0700, files 0600; created by aldapctl store init. Required in vault and standalone modes; empty = no store. Changing it needs a restart. |
 | `store.key` | table |  | The two halves of the store key. |
 | `store.key.half1_file` | string |  | Secret file with the first key half (base64, at least 32 bytes). |
 | `store.key.half2_file` | string |  | Secret file with the second key half; exactly one of half2_file and [store.key.keyholder]. Switching between them takes a reload; the half must be the same. |
@@ -221,12 +221,15 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `api.token[].token` | secret |  | Token value (at least 32 bytes), inline (warned). |
 | `api.token[].token_file` | string |  | File holding the token. |
 | `api.token[].token_env` | string |  | Environment variable holding the token. |
-| `api.token[].scopes` | []string | `[]` | Granted scopes: events:read, locks:read, locks:write, status:read, admin. |
+| `api.token[].scopes` | []string | `[]` | Granted scopes: events:read, locks:read, locks:write, status:read, dir:read, dir:write (the own directory of server.mode = standalone), admin. |
 | `api.token[].allow_cidrs` | []string | `[]` | Source networks allowed to use the token. |
-| `directory` | table |  | Directory copy on disk, access state and the sync guard (server.mode = vault). |
+| `directory` | table |  | Directory copy on disk, access state and the sync guard (server.mode = vault); the own directory (server.mode = standalone). |
 | `directory.guard_percent` | int | `20` | A sync that removes or disables more than this percentage of the accounts of the current copy is held for review (0-100; 100 never holds). |
 | `directory.guard_min_users` | int | `20` | The guard applies only when the current copy has at least this many accounts. |
 | `directory.respect_lockout` | bool | `false` | Refuse accounts that the directory has temporarily locked out (lockoutTime set at the last sync). Off: password guessing against the directory does not block own passwords. |
+| `directory.local` | table |  | Own directory (server.mode = standalone): organizational units, users and groups kept in the store. |
+| `directory.local.base_dn` | string |  | Root of the own directory, e.g. dc=example,dc=org; required in server.mode = standalone. Entries are kept relative to it, so changing it moves the whole tree. |
+| `directory.local.unique_mail` | bool | `true` | Two users cannot have the same mail address (case is ignored). |
 | `vault` | table |  | Own passwords (server.mode = vault): hash costs, password policy, links for setting a password. |
 | `vault.hash` | table |  | Costs of the argon2id hash of an own password. |
 | `vault.hash.memory` | size | `64MiB` | Memory of one hash computation (19MiB-1GiB). A hash stored with other costs is recomputed after the next sign-in. |

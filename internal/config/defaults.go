@@ -21,6 +21,7 @@ var EventKinds = []string{
 	"password_set", "password_changed", "password_link_created", "password_link_used", "password_link_revoked",
 	"totp_enrolled", "totp_reset", "self_enrolled",
 	"web_login_ok", "web_login_fail", "web_blocked", "admin_action", "settings_changed",
+	"dir_changed",
 }
 
 // NotifyLockAliases are the [[notify.channel]].events names that select
@@ -81,7 +82,7 @@ func Default() *Config {
 			ClientAuth:        "none",
 		},
 		Store:     Store{Key: StoreKey{Keyholder: Keyholder{Timeout: d(5 * time.Second)}}},
-		Directory: Directory{GuardPercent: 20, GuardMinUsers: 20},
+		Directory: Directory{GuardPercent: 20, GuardMinUsers: 20, Local: DirectoryLocal{UniqueMail: true}},
 		Vault: Vault{
 			Hash: VaultHash{Memory: 64 << 20, Time: 3, Threads: 1, MaxParallel: 4},
 			Policy: VaultPolicy{MinLength: 15, MaxLength: 128, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSymbol: true,

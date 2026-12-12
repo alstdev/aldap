@@ -112,10 +112,13 @@ func (v Validator) Validate(c *Config) *Report {
 		v.validateUpstream("upstream."+name, name, c.Upstreams[name], rep)
 	}
 	validateIDAttributes(c, rep)
-	for _, name := range sortedKeys(c.Profiles) {
-		v.validateProfile("profile."+name, name, c.Profiles[name], c, rep)
+	if c.Server.Mode != "standalone" {
+		for _, name := range sortedKeys(c.Profiles) {
+			v.validateProfile("profile."+name, name, c.Profiles[name], c, rep)
+		}
+		v.validateProfilesCross(c, rep)
 	}
-	v.validateProfilesCross(c, rep)
+	validateStandalone(c, rep)
 	v.validateEvents("events", &c.Events, rep)
 	v.validateNotify("notify", &c.Notify, rep)
 	v.validateAPI("api", &c.API, rep)
@@ -303,7 +306,7 @@ func dnSyntax(s string) error {
 func (s *Server) Validate() error { return sectionError(s.validate, "server") }
 
 func (s *Server) validate(path string, rep *Report) {
-	oneOf(rep, path+".mode", s.Mode, "proxy", "vault")
+	oneOf(rep, path+".mode", s.Mode, "proxy", "vault", "standalone")
 	oneOf(rep, path+".log_level", s.LogLevel, "debug", "info", "warn", "error")
 	oneOf(rep, path+".log_format", s.LogFormat, "text", "json")
 	positive(rep, path+".shutdown_timeout", s.ShutdownTimeout)
@@ -1575,7 +1578,7 @@ func (v Validator) validateAPIToken(p string, t *APIToken, rep *Report) {
 		rep.errorf(p+".scopes", "at least one scope is required")
 	}
 	for j, s := range t.Scopes {
-		oneOf(rep, fmt.Sprintf("%s.scopes[%d]", p, j), s, "events:read", "locks:read", "locks:write", "status:read", "admin")
+		oneOf(rep, fmt.Sprintf("%s.scopes[%d]", p, j), s, "events:read", "locks:read", "locks:write", "status:read", "dir:read", "dir:write", "admin")
 	}
 	checkCIDRs(rep, p+".allow_cidrs", t.AllowCIDRs)
 }
@@ -2003,8 +2006,8 @@ func (v Validator) validateStore(path string, c *Config, rep *Report) {
 	s := &c.Store
 	k := &s.Key
 	if !s.Enabled() {
-		if c.Server.Mode == "vault" {
-			rep.errorf(path+".dir", "required for server.mode = vault")
+		if c.Server.Mode == "vault" || c.Server.Mode == "standalone" {
+			rep.errorf(path+".dir", "required for server.mode = %s", c.Server.Mode)
 		} else if k.Half1File != "" || k.Half2File != "" || k.Keyholder.Enabled() {
 			rep.errorf(path+".dir", "required when [store.key] is set")
 		}
@@ -2114,6 +2117,42 @@ func (d *Directory) validate(path string, rep *Report) {
 	}
 	if d.GuardMinUsers < 0 {
 		rep.errorf(path+".guard_min_users", "must not be negative")
+	}
+	d.Local.validate(path+".local", rep)
+}
+
+// Validate checks the section on its own (the mode is checked with the
+// whole configuration).
+func (l *DirectoryLocal) Validate() error { return sectionError(l.validate, "directory.local") }
+
+func (l *DirectoryLocal) validate(path string, rep *Report) {
+	if l.BaseDN == "" {
+		return
+	}
+	if err := dnSyntax(l.BaseDN); err != nil {
+		rep.errorf(path+".base_dn", "invalid DN: %v", err)
+	}
+}
+
+// validateStandalone checks what server.mode = standalone needs and
+// forbids (SPEC §25.1): the root of the own directory, and no upstream.
+// The own directory exists in this mode only.
+func validateStandalone(c *Config, rep *Report) {
+	const path = "directory.local.base_dn"
+	if c.Server.Mode != "standalone" {
+		if c.Directory.Local.BaseDN != "" {
+			rep.errorf(path, "needs server.mode = standalone")
+		}
+		return
+	}
+	if c.Directory.Local.BaseDN == "" {
+		rep.errorf(path, "required for server.mode = standalone")
+	}
+	for _, name := range sortedKeys(c.Upstreams) {
+		rep.errorf("upstream."+name, "not allowed with server.mode = standalone: the own directory has no upstream")
+	}
+	for _, name := range sortedKeys(c.Profiles) {
+		rep.errorf("profile."+name, "profiles are not part of this version with server.mode = standalone: the own directory is managed through the API and aldapctl dir")
 	}
 }
 

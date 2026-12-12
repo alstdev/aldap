@@ -26,7 +26,8 @@
         "password_link_created", "password_link_used", "password_link_revoked",
         "totp_enrolled", "totp_reset", "self_enrolled",
         "web_login_ok", "web_login_fail", "web_blocked",
-        "admin_action", "settings_changed"
+        "admin_action", "settings_changed",
+        "dir_changed"
       ]
     },
     "level": { "type": "string", "enum": ["low", "medium", "high"] },
@@ -96,6 +97,25 @@
           }
         },
         "required": ["profile"]
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "dir_changed" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["kind", "action", "target", "fields", "by"],
+            "additionalProperties": false,
+            "properties": {
+              "kind": { "enum": ["ou", "user", "group", "field"] },
+              "action": { "enum": ["create", "update", "move", "rename", "enable", "disable", "delete", "restore"] },
+              "target": { "type": "string" },
+              "fields": { "type": "array", "items": { "type": "string" } },
+              "by": { "type": "string" }
+            }
+          }
+        }
       }
     },
     {
