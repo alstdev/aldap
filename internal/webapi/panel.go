@@ -62,8 +62,10 @@ type Panel interface {
 	UserCard(ctx context.Context, account string) (UserCard, error)
 	UserBlock(ctx context.Context, account string, req BlockRequest, by string) (api.Block, error)
 	UserUnblock(ctx context.Context, account, by string) error
-	// UserLink creates the link for setting a password (vault only).
-	UserLink(ctx context.Context, account, by string) (api.UserLink, error)
+	// UserLinkAs creates the link for setting a password (vault only) for
+	// an administrator of the panel with the given role: for an account
+	// with a role in the panel only the role admin may (SPEC §18.5).
+	UserLinkAs(ctx context.Context, account, by, role string) (api.UserLink, error)
 	UserLinkRevoke(ctx context.Context, account, by string) error
 	UserTOTPReset(ctx context.Context, account, by string) error
 	Locks() []Lock
@@ -185,6 +187,10 @@ type UserCard struct {
 	Locks []Lock `json:"locks"`
 	// History holds the events of the account in the event buffer.
 	History []events.Record `json:"history"`
+	// PanelRole is the role the account has in the panel by the groups of
+	// the directory ("" without one): a password link for it needs the
+	// role admin (SPEC §18.5).
+	PanelRole string `json:"panel_role,omitempty"`
 }
 
 // BlockRequest is the form for blocking an account here.
@@ -346,6 +352,8 @@ func (s *Server) panelError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusServiceUnavailable, "unavailable", err.Error())
 	case errors.Is(err, api.ErrBadRequest):
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+	case errors.Is(err, api.ErrForbidden):
+		writeError(w, http.StatusForbidden, "forbidden", err.Error())
 	default:
 		s.log.Error("panel call failed", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
@@ -482,7 +490,7 @@ func (s *Server) handleUserLink(w http.ResponseWriter, r *http.Request, c *call)
 	if !ok {
 		return
 	}
-	l, err := p.UserLink(r.Context(), c.params["account"], c.sess.account)
+	l, err := p.UserLinkAs(r.Context(), c.params["account"], c.sess.account, c.sess.role)
 	if err != nil {
 		s.panelError(w, err)
 		return

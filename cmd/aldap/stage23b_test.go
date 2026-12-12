@@ -426,7 +426,7 @@ func TestStage23b_DirectoryAdmins_Vault(t *testing.T) {
 	p.refused(t, "the 2FA of a user at the panel", "dan.davis", status, webapi.ReasonNotEnrolled)
 	// A link for a password does not connect the 2FA of the panel, and a
 	// link for the 2FA of the panel sets no password.
-	ul, err := p.ctl.UserLink(ctx, "dan.davis", "test")
+	ul, err := p.ctl.UserLinkAs(ctx, "dan.davis", "test", config.RoleAdmin)
 	if err != nil {
 		t.Fatal(err)
 	}

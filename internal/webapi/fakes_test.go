@@ -199,6 +199,8 @@ type fakePanel struct {
 	lastEvents EventQuery
 	lastBlock  BlockRequest
 	lastSet    SettingsRequest
+	// linkRole is the role of the last UserLinkAs call.
+	linkRole string
 }
 
 func (p *fakePanel) note(format string, args ...any) error {
@@ -246,7 +248,10 @@ func (p *fakePanel) UserUnblock(_ context.Context, account, by string) error {
 	return p.note("unblock %s by %s", account, by)
 }
 
-func (p *fakePanel) UserLink(_ context.Context, account, by string) (api.UserLink, error) {
+func (p *fakePanel) UserLinkAs(_ context.Context, account, by, role string) (api.UserLink, error) {
+	p.mu.Lock()
+	p.linkRole = role
+	p.mu.Unlock()
 	return api.UserLink{Account: account, Code: "AAAA-BBBB-CCCC", Purpose: vault.PurposePassword}, p.note("link %s by %s", account, by)
 }
 

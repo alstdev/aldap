@@ -10,6 +10,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"aldap/internal/config"
 	"aldap/internal/vault"
 	webcore "aldap/internal/web/core"
 	"aldap/internal/web/portal"
@@ -219,7 +220,7 @@ func TestStage25b_LiveRulesAgreeWithCore(t *testing.T) {
 // the web container over the running core.
 func TestStage25b_GeneratedPasswordSignsIn(t *testing.T) {
 	p := startPage(t, "")
-	link, err := p.ctl.UserLink(context.Background(), "grace.green", "test")
+	link, err := p.ctl.UserLinkAs(context.Background(), "grace.green", "test", config.RoleAdmin)
 	if err != nil {
 		t.Fatal(err)
 	}

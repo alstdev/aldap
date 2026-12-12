@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"aldap/internal/api"
+	"aldap/internal/config"
 	"aldap/internal/totp"
 	"aldap/internal/web/webtest"
 )
@@ -214,7 +215,7 @@ func TestStage25c_LinkAddress(t *testing.T) {
 		t.Fatalf("the address of the link: %q", link.URL)
 	}
 	// The address is given by the management API too.
-	second, err := p.ctl.UserLink(context.Background(), "kate.king", "test")
+	second, err := p.ctl.UserLinkAs(context.Background(), "kate.king", "test", config.RoleAdmin)
 	if err != nil || second.URL != tPageOrigin+"/set-password#"+second.Code {
 		t.Fatalf("the management API: %q, %v", second.URL, err)
 	}
@@ -247,7 +248,7 @@ func TestStage25c_LinkAddress(t *testing.T) {
 
 	// Without the key: the code alone.
 	plain := startPage(t, "")
-	l, err := plain.ctl.UserLink(context.Background(), "grace.green", "test")
+	l, err := plain.ctl.UserLinkAs(context.Background(), "grace.green", "test", config.RoleAdmin)
 	if err != nil || l.Code == "" || l.URL != "" {
 		t.Fatalf("a link without the address of the page: %+v, %v", l.URL, err)
 	}

@@ -25,6 +25,10 @@ var (
 	ErrUnavailable = errors.New("unavailable")
 	// ErrBadRequest: a field of the request is invalid.
 	ErrBadRequest = errors.New("invalid request")
+	// ErrForbidden: the caller may not do this to this account, e.g. a
+	// password link for an account with a role in the panel without the
+	// role admin (SPEC §18.5).
+	ErrForbidden = errors.New("forbidden")
 )
 
 // Vault is the store and the ALDAP blocks (SPEC §16, §17.4). It follows
@@ -119,6 +123,8 @@ func vaultError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusServiceUnavailable, "unavailable", err.Error())
 	case errors.Is(err, ErrBadRequest):
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+	case errors.Is(err, ErrForbidden):
+		writeError(w, http.StatusForbidden, "forbidden", err.Error())
 	default:
 		backendError(w, err)
 	}

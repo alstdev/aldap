@@ -397,6 +397,7 @@ system = "System"
 none = "The service keeps no events of this user right now."
 [user.link]
 text = "With a password link the user sets a new password on the password page. The current password works until then."
+admin_only = "This account has a role in the panel: only an administrator with the role Administrator creates its password link."
 create = "Create a password link"
 cancel = "Cancel the current link"
 title = "Password link for {name}"

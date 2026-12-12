@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"aldap/internal/api"
+	"aldap/internal/config"
 	"aldap/internal/dirstate"
 	"aldap/internal/ldapfilter"
 	"aldap/internal/store"
@@ -216,27 +217,46 @@ func (c *controller) User(_ context.Context, account string) (api.User, error) {
 	return d.userView(v, ca, passwords, totps, links), nil
 }
 
-// UserLink implements api.Vault: a link for setting a password is made
-// only for an account some auth = "local" profile serves — elsewhere an
-// own password would open nothing.
-func (c *controller) UserLink(_ context.Context, account, by string) (api.UserLink, error) {
+// UserLink implements api.Vault. A client of the API (aldapctl, a
+// token) has no role in the panel, so it gets no link for an account
+// that has one (SPEC §18.5).
+func (c *controller) UserLink(ctx context.Context, account, by string) (api.UserLink, error) {
+	return c.UserLinkAs(ctx, account, by, "")
+}
+
+// UserLinkAs implements webapi.Panel: a link for setting a password is
+// made only for an account some auth = "local" profile serves — elsewhere
+// an own password would open nothing — and, for an account with a role in
+// the panel, only by the role admin (SPEC §18.5, §21.1): the link sets the
+// password the account signs in to the panel with.
+func (c *controller) UserLinkAs(_ context.Context, account, by, role string) (api.UserLink, error) {
 	v, err := c.ownPasswords()
 	if err != nil {
 		return api.UserLink{}, err
 	}
-	ca, err := c.daemon().findCopyAccount(account)
+	d := c.daemon()
+	ca, err := d.findCopyAccount(account)
 	if err != nil {
 		return api.UserLink{}, err
 	}
 	if !ca.local {
 		return api.UserLink{}, fmt.Errorf("%w: account %q is in no profile with auth = \"local\"", api.ErrBadRequest, ca.acct.Name())
 	}
+	if role != config.RoleAdmin {
+		held, err := d.panelRole(&ca.acct)
+		if err != nil {
+			return api.UserLink{}, err
+		}
+		if held != "" {
+			return api.UserLink{}, fmt.Errorf("%w: account %q has a role in the panel; only an administrator with the role admin creates its password link in the panel", api.ErrForbidden, ca.acct.Name())
+		}
+	}
 	l, err := v.pw.CreateLink(vaultAccount(ca.acct), vault.PurposePassword, by)
 	if err != nil {
 		return api.UserLink{}, vaultAPIError(err)
 	}
 	return api.UserLink{Account: ca.acct.Name(), Code: l.Code, Purpose: l.Purpose, Expires: l.Expires,
-		URL: portalLinkURL(c.daemon().cfg.Web.Portal.BaseURL, l.Code)}, nil
+		URL: portalLinkURL(d.cfg.Web.Portal.BaseURL, l.Code)}, nil
 }
 
 // portalLinkPath is the page of the user page a password link opens

@@ -27,7 +27,9 @@ type fakeVault struct {
 	backupOK bool
 	users    []User
 	userErr  error
-	reset    []string
+	// panelRoles names the accounts with a role in the panel.
+	panelRoles map[string]bool
+	reset      []string
 }
 
 func (f *fakeVault) Users(context.Context) ([]User, error) { return f.users, f.userErr }
@@ -48,6 +50,9 @@ func (f *fakeVault) UserLink(ctx context.Context, account, by string) (UserLink,
 	u, err := f.User(ctx, account)
 	if err != nil {
 		return UserLink{}, err
+	}
+	if f.panelRoles[u.Account] {
+		return UserLink{}, fmt.Errorf("%w: account %q has a role in the panel", ErrForbidden, account)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()

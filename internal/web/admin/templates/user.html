@@ -61,13 +61,13 @@
 {{if .Vault}}<section class="card" aria-labelledby="pw-h">
 <h2 id="pw-h">{{.T "user.password.title"}}</h2>
 <span class="strong">{{.Password}}</span>
-{{if .Operator}}<span class="small muted">{{.T "user.link.text"}}</span>
+{{if .Operator}}<span class="small muted">{{if .LinkAdminOnly}}{{.T "user.link.admin_only"}}{{else}}{{.T "user.link.text"}}{{end}}</span>
 {{if .Created}}{{template "created" .Created}}{{else}}<div class="actions">
-<form method="post" action="/users/link">
+{{if not .LinkAdminOnly}}<form method="post" action="/users/link">
 {{template "csrf" .}}
 <input type="hidden" name="account" value="{{.DN}}">
 <button class="btn" type="submit">{{.T "user.link.create"}}</button>
-</form>
+</form>{{end}}
 {{if .HasLink}}<form method="post" action="/users/link/revoke">
 {{template "csrf" .}}
 <input type="hidden" name="account" value="{{.DN}}">

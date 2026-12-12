@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"aldap/internal/api"
+	"aldap/internal/config"
 	"aldap/internal/events"
 	"aldap/internal/events/schematest"
 	"aldap/internal/store"
@@ -365,7 +366,7 @@ func TestStage23c_UserPage(t *testing.T) {
 
 	// A link of an administrator: the pair of name and code is checked on
 	// the first screen and sets the password on the second.
-	link, err := p.ctl.UserLink(ctx, "grace.green", "test")
+	link, err := p.ctl.UserLinkAs(ctx, "grace.green", "test", config.RoleAdmin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -398,7 +399,7 @@ func TestStage23c_UserPage(t *testing.T) {
 	if body != refusedBody {
 		t.Fatalf("the refusal of a blocked account differs: %s", body)
 	}
-	blockedLink, err := p.ctl.UserLink(ctx, "grace.green", "test")
+	blockedLink, err := p.ctl.UserLinkAs(ctx, "grace.green", "test", config.RoleAdmin)
 	if err == nil {
 		status, body = page(http.MethodPost, "link/password", webapi.PortalLogin{}, webapi.LinkPasswordRequest{Username: "grace.green", Link: blockedLink.Code, Password: kateNew}, nil)
 		want(t, "a link of a blocked account", status, body, http.StatusForbidden, "invalid_link")

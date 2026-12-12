@@ -102,3 +102,19 @@ func TestUsers_Refusals(t *testing.T) {
 		}
 	}
 }
+
+// TestStage25f_LinkForPanelRole_Forbidden: a client of the API (aldapctl,
+// a token of the scope admin) has no role in the panel, so the link for an
+// account with one is refused with 403 (SPEC §18.5, scenario 153).
+func TestStage25f_LinkForPanelRole_Forbidden(t *testing.T) {
+	e, v := newVaultEnv(t)
+	v.users = []User{{Account: "alice", Key: "k1"}, {Account: "olga", Key: "k2"}}
+	v.panelRoles = map[string]bool{"olga": true}
+	w := e.do("POST", "/v1/users/olga/link", tokAdmin, "")
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"forbidden"`) || strings.Contains(w.Body.String(), "0123-4567-89AB") {
+		t.Fatalf("link for an account with a panel role: %d %s", w.Code, w.Body.String())
+	}
+	if w := e.do("POST", "/v1/users/alice/link", tokAdmin, ""); w.Code != http.StatusCreated {
+		t.Fatalf("link for an account without a panel role: %d %s", w.Code, w.Body.String())
+	}
+}

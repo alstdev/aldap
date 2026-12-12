@@ -64,7 +64,7 @@ func (r *running) ownAccount(t *testing.T, name string) vault.Account {
 func (r *running) setOwnPassword(t *testing.T, name, password string) {
 	t.Helper()
 	ctx := context.Background()
-	l, err := r.controller().UserLink(ctx, name, "admin")
+	l, err := r.controller().UserLinkAs(ctx, name, "admin", config.RoleAdmin)
 	if err != nil {
 		t.Fatalf("link for %s: %v", name, err)
 	}

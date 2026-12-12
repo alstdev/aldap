@@ -114,6 +114,8 @@ type UserCard struct {
 	Block   *Block     `json:"block,omitempty"`
 	Locks   []Lock     `json:"locks"`
 	History []Event    `json:"history"`
+	// PanelRole is the role of the account in the panel ("" for none).
+	PanelRole string `json:"panel_role,omitempty"`
 }
 
 // EventQuery selects records of the event buffer.

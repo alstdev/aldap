@@ -17,6 +17,7 @@ import (
 	"strings"
 	"testing"
 
+	"aldap/internal/config"
 	"aldap/internal/web"
 	webcore "aldap/internal/web/core"
 	"aldap/internal/web/portal"
@@ -147,7 +148,7 @@ func (u *userPage) plain(body string) string {
 func TestStage25a_LinkToAppSignIn(t *testing.T) {
 	p := startPage(t, "")
 	ctx := context.Background()
-	link, err := p.ctl.UserLink(ctx, "grace.green", "test")
+	link, err := p.ctl.UserLinkAs(ctx, "grace.green", "test", config.RoleAdmin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +232,7 @@ func TestStage25a_SameAnswers(t *testing.T) {
 	ctx := context.Background()
 	p.r.setOwnPassword(t, "kate.king", kateOwn)
 	p.r.setOwnPassword(t, "grace.green", graceOwn)
-	link, err := p.ctl.UserLink(ctx, "grace.green", "test")
+	link, err := p.ctl.UserLinkAs(ctx, "grace.green", "test", config.RoleAdmin)
 	if err != nil {
 		t.Fatal(err)
 	}

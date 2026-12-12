@@ -276,6 +276,32 @@ func (c *controller) AdminRole(key string) string {
 	return ""
 }
 
+// panelRole returns the role an account of the directory copy has in the
+// panel by the groups of the directory ("" for none), whatever its access
+// state: a blocked or disabled administrator gets the role back with its
+// access. Without [web.admin] role groups no account has one. A selection
+// that cannot be read is an error, never "no role".
+func (d *daemon) panelRole(a *dirstate.Account) (string, error) {
+	v := d.state.vault
+	if v == nil || len(d.cfg.Web.Admin.Groups()) == 0 {
+		return "", nil
+	}
+	if v.Locked() {
+		return "", api.ErrStoreLocked
+	}
+	admins, err := v.selection()
+	if err != nil {
+		return "", vaultAPIError(err)
+	}
+	key := a.Key()
+	for i := range admins {
+		if admins[i].Account.Key() == key {
+			return admins[i].Role, nil
+		}
+	}
+	return "", nil
+}
+
 // enrolAccount resolves the administrator of a link: nil for a name that
 // denotes no administrator with access, which RedeemLink answers like a
 // wrong code.

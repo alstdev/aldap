@@ -329,7 +329,11 @@ type userPage struct {
 	Password    string
 	// HasLink reports a valid link for setting the password.
 	HasLink bool
-	App     string
+	// LinkAdminOnly reports an account with a role in the panel seen by
+	// an operator: only the role admin creates its password link (SPEC
+	// §18.5), so the page offers none.
+	LinkAdminOnly bool
+	App           string
 	// Connected reports a connected authenticator app.
 	Connected bool
 	History   []historyView
@@ -398,6 +402,7 @@ func (h *Handler) card(w http.ResponseWriter, r *http.Request, base *panelPage, 
 	}
 	p.Password, p.App = passwordText(cat, u, p.Now), p.T("user.app.none")
 	p.HasLink = u.Link != nil && u.Link.Purpose == purposePassword
+	p.LinkAdminOnly = card.PanelRole != "" && !p.Admin()
 	if u.TOTP {
 		p.App = p.T("users.app.connected")
 	}

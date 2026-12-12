@@ -302,6 +302,9 @@ func (c *controller) UserCard(_ context.Context, account string) (webapi.UserCar
 		return webapi.UserCard{}, err
 	}
 	out.Checked = d.copyChecked(ca.profiles)
+	if role, err := d.panelRole(&ca.acct); err == nil {
+		out.PanelRole = role
+	}
 	if v := d.state.vault; v != nil {
 		if b, ok := v.blocks.Find(ca.acct.Key()); ok {
 			view := blockView(b)
