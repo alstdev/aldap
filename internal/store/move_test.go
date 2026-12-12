@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"testing"
+
+	bolt "go.etcd.io/bbolt"
 )
 
 // TestMoveKeys_Cases: records move to new keys with their values, a taken
@@ -77,5 +79,56 @@ func TestMoveKeys_FailsWhole(t *testing.T) {
 	}
 	if _, _, err := s.MoveKeys([]Move{{Bucket: BucketReplica, From: "a", To: "b"}}, nil); err == nil {
 		t.Fatal("a move in replica.db was accepted")
+	}
+}
+
+// TestMoveKeys_Refusals: a locked store, empty keys, records of replica.db
+// and a record that does not open under its own key move nothing; a move
+// onto the same key is neither done nor left.
+func TestMoveKeys_Refusals(t *testing.T) {
+	s, dir, _, _ := newStore(t)
+	if err := s.Put(BucketPasswords, "a", []byte("pw-a")); err != nil {
+		t.Fatal(err)
+	}
+	// The value sealed for "a" copied under "b": its AAD names "a".
+	if err := s.update(func(tx *bolt.Tx) error {
+		b := tx.Bucket([]byte(BucketPasswords))
+		return b.Put([]byte("b"), bytes.Clone(b.Get([]byte("a"))))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name  string
+		moves []Move
+		puts  []Record
+	}{
+		{"empty from", []Move{{Bucket: BucketPasswords, From: "", To: "x"}}, nil},
+		{"empty to", []Move{{Bucket: BucketPasswords, From: "a", To: ""}}, nil},
+		{"put to replica", nil, []Record{{BucketReplica, "k", []byte("v")}}},
+		{"put without key", nil, []Record{{BucketSettings, "", []byte("v")}}},
+		{"record of another key", []Move{{Bucket: BucketPasswords, From: "a", To: "c"}, {Bucket: BucketPasswords, From: "b", To: "d"}}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if done, left, err := s.MoveKeys(c.moves, c.puts); err == nil || done != nil || left != nil {
+				t.Fatalf("accepted: done %v, left %v, err %v", done, left, err)
+			}
+			if v, err := s.Get(BucketPasswords, "a"); err != nil || string(v) != "pw-a" {
+				t.Fatalf("record a = %q %v", v, err)
+			}
+			if _, err := s.Get(BucketPasswords, "c"); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("record c: %v", err)
+			}
+		})
+	}
+	done, left, err := s.MoveKeys([]Move{{Bucket: BucketPasswords, From: "a", To: "a"}}, nil)
+	if err != nil || len(done) != 0 || len(left) != 0 {
+		t.Fatalf("same key: done %v, left %v, err %v", done, left, err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	locked := mustOpen(t, dir)
+	if _, _, err := locked.MoveKeys([]Move{{Bucket: BucketPasswords, From: "a", To: "c"}}, nil); !errors.Is(err, ErrLocked) {
+		t.Fatalf("locked store: %v", err)
 	}
 }
