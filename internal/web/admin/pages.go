@@ -86,9 +86,9 @@ var eventGroups = []struct {
 	{"attacks", "events.show.attacks", []string{"attack_start", "attack_summary", "attack_end", "recon", "anomaly", "honeytoken"}},
 	{"passwords", "events.show.passwords", []string{"password_set", "password_changed", "password_link_created", "password_link_used",
 		"password_link_revoked", "totp_enrolled", "totp_reset", "self_enrolled"}},
-	{"administrators", "events.show.admins", []string{"admin_action", "settings_changed", "api_call", "sync_held", "sync_approved", "sync_rejected"}},
+	{"administrators", "events.show.admins", []string{"admin_action", "settings_changed", "api_call", "sync_held", "sync_approved", "sync_rejected", "sync_expiry_warning"}},
 	{"service", "events.show.service", []string{"startup", "shutdown", "config_reload", "insecure_config", "upstream_down", "upstream_up",
-		"stale_served", "replica_synced", "replica_sync_failed", "cert_expiring", "cert_renewed", "store_locked", "store_unlocked"}},
+		"stale_served", "replica_synced", "replica_sync_failed", "cert_expiring", "cert_renewed", "store_locked", "store_unlocked", "store_keys_migrated"}},
 }
 
 // eventRow is one row of the page of events.

@@ -251,6 +251,7 @@ var eventKeys = map[string]string{
 	"store_locked": "event.store_locked", "store_unlocked": "event.store_unlocked",
 	"local_block_set": "event.local_block_set", "local_block_removed": "event.local_block_removed",
 	"sync_held": "event.sync_held", "sync_approved": "event.sync_approved", "sync_rejected": "event.sync_rejected",
+	"sync_expiry_warning": "event.sync_expiry_warning", "store_keys_migrated": "event.store_keys_migrated",
 	"password_set": "event.password_set", "password_changed": "event.password_changed",
 	"password_link_created": "event.password_link_created", "password_link_used": "event.password_link_used",
 	"password_link_revoked": "event.password_link_revoked",
