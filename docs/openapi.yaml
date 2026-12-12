@@ -764,10 +764,12 @@ paths:
       description: |
         Creates the link for setting an own password (SPEC §18.5). A link the account already has
         is revoked. The code is in this answer only (Cache-Control: no-store). 400 when no profile
-        with auth = "local" serves the account.
+        with auth = "local" serves the account; 403 (forbidden) for an account with a role in the
+        panel: only an administrator with the role admin creates its link, in the panel.
       responses:
         "201": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/UserLink" } } } }
         "400": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
@@ -1103,7 +1105,8 @@ paths:
       parameters: [{ name: account, in: path, required: true, schema: { type: string, maxLength: 512 }, description: "sAMAccountName, userPrincipalName, uid, mail or the upstream DN, percent-encoded" }]
       description: |
         Creates the one-time link for setting a password (vault mode). The code is in this
-        answer only. Role operator; sensitive action.
+        answer only. Role operator; for an account with a role in the panel, role admin (403
+        otherwise); sensitive action.
       responses:
         "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/UserLink" } } } }
         "401": { $ref: "#/components/responses/Err" }

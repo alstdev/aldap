@@ -208,7 +208,8 @@ from the pages, not merely disabled.
 | Events | `/events` | the 200 newest events of the buffer; `show` selects a group: `sign-ins`, `blocks`, `attacks`, `passwords`, `administrators`, `service` |
 | Applications | `/apps` | name, port, protocol, directory, base, directory copy, sign-ins today; in `vault` also where passwords are checked, the 2FA code, the transition period and the accounts without a password |
 | Administrators | `/admins` | the accounts with a role in the panel: role, access, whether the 2FA of the panel is connected or a link for it is valid |
-| Settings | `/settings` | the values in force, for the role `admin` as a form: lifetime of one-time links; in `vault` also the password policy, the password generator and the texts of the password page |
+| Settings | `/settings` | the values in force, for the role `admin` as a form: lifetime of one-time links; in `vault` also the password policy, the password generator, the texts of the password page and the address of its terms of use (`https://` only) |
+| Licences | `/licenses` | the licence of the program and of every third-party component built into the container, each with its full text: the list of the user page. Any role; no menu item, the bottom line leads here |
 
 An address the pages do not link (an unknown filter, a page number that is not a number, an account
 the copies do not hold) answers «not found». Names and other values of the directory are shown as
@@ -219,6 +220,12 @@ what administrators from the directory need, and the settings page shows the lif
 from the configuration file.
 
 An administrator without connected 2FA cannot sign in; the 2FA of the panel cannot be switched off.
+
+Every page after sign-in ends with a bottom line: `ALDAP <version>` of the core and the link to
+the licences. When `aldap-web` has another version, the bottom line shows it too («Panel
+<version>») and the overview warns: build both images from the same source archive
+(`docs/install.md`). The core tells its version to a signed-in administrator only; the sign-in
+pages have no bottom line.
 
 ### Actions
 
@@ -282,6 +289,11 @@ from the settings of the panel, and never the name of the product.
 | Changing the password | `/password` | the current password, the 2FA code of an account with an authenticator app, the rules, the new password and its repeat |
 | Connecting an authenticator app | `/app` | the QR code, the address for an application on the same device, the account name and the key to type; then the password and the first code of the application |
 | Licences | `/licenses` | the licence of the program and of every third-party component built into the container, each with its full text. The page needs no sign-in and works while the core does not answer; every other page links to it at the bottom |
+
+The bottom line of every page but the licences holds «Terms of use» when `[web.portal] terms_url`
+(or its value in the settings of the panel) is set, and «Licences». The terms link leaves the site
+with `rel="noopener noreferrer"`; only an `https://` address is accepted, by the configuration and
+by the form of the panel. The user page shows no version.
 
 - A refused sign-in reads the same whatever its cause: a wrong name or password, a lock, a block, a
   disabled account. A refused password link reads the same for a wrong code, another account, a

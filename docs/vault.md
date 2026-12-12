@@ -287,6 +287,48 @@ sync replaces it, a sync within the limit applies and clears it, a restart drops
 
 Events: `sync_held` (high, once per held change), `sync_approved`, `sync_rejected` (medium, `by`).
 
+End dates are watched apart from the guard: a sync that sets an end date (`accountExpires`), or
+moves one earlier, for more than `guard_percent` of at least `guard_min_users` accounts of the
+copy in force is applied, not held, and emits `sync_expiry_warning` (high; `before`, `changed`,
+`percent`, `earliest`, the nearest new date), which the default notification channels send. The
+accounts are refused by the clock of ALDAP when their dates come; until then nothing changes. Dates
+moved later are not counted.
+
+## Record keys
+
+The records of an account in the store (own password with its history, 2FA, password link, ALDAP
+block) are kept under a key of the account, never under its name:
+
+| Directory | Key |
+|---|---|
+| `kind = "ad"` | `objectGUID` |
+| `kind = "generic"` with `[[upstream]] id_attribute` (`entryUUID`, `nsUniqueId`, `ipaUniqueID` or another attribute with one stable unique value per account) | SHA-256 of the value |
+| `kind = "generic"` without `id_attribute` | SHA-256 of the canonical DN |
+
+Without `id_attribute`, an account created again with the DN of a former one takes its records:
+`aldap check` and the overview warn. `id_attribute` for `kind = "ad"` is a configuration error. An
+account of a generic directory with no value of `id_attribute`, or with several, gets no records:
+its binds of an `auth = "local"` profile are refused, and the overview counts such accounts.
+
+Setting, changing or removing `id_attribute` moves the records:
+
+1. After the change (a restart or a reload), the binds of the `auth = "local"` profiles of that
+   upstream, the user page and the sign-in of its panel administrators answer `unavailable`
+   (`bind_fail` reason `keys_moving`) until the move is done. The emergency administrator signs in
+   as usual.
+2. The move waits for the first complete sync of every copy of that upstream with the new
+   attribute. Then the records of every account of the copy move to the new key in one
+   transaction, and `store_keys_migrated` (`upstream`, `moved`, `left`) is emitted. A restart in
+   the middle loses nothing: the move starts again from the stored state.
+3. When more than `directory.guard_percent` of at least `directory.guard_min_users` accounts have no
+   value of the attribute (a misspelt name, for example), nothing moves: the records stay where
+   they are, the binds keep answering `unavailable`, and the overview names the attribute and the
+   count. Correct `id_attribute` and reload.
+4. Records whose account the copy no longer has keep the old key and are not used; the overview
+   counts them per upstream.
+
+Changing `id_attribute` back moves the records back the same way.
+
 ## Administrator selection
 
 The members of the `[web.admin]` groups (`admin_group`, `operator_group`, `viewer_group`) are read
@@ -473,6 +515,10 @@ name and the code of the link. `[vault.link]`: `ttl` (30 minutes; 5 minutes–72
 - The lifetime of new links can be changed in the panel; the stored value takes precedence over
   `[vault.link] ttl`, and links that exist keep their time.
 - A link is created only for an account that a profile with `auth = "local"` serves.
+- A link for an account that holds a role in the panel is created only by an administrator with the
+  role `admin`: the panel offers an operator no link for it, and `POST /v1/users/{account}/link`
+  (an API token, `aldapctl user link`, the TUI) answers `403` for it. The link sets the password the
+  account also signs in to the panel with.
 
 ### 2FA for applications
 
@@ -516,7 +562,7 @@ checklist of that section done on the host.
 The calls a user sets and changes the own password with, and connects 2FA with, are under
 `/v1/web/portal/` (docs/web-api.md, «User page»). The starting values of the password generator
 (`[vault.generator]`: `kind`, `words`, `length`) and the texts of the page (`[web.portal]`:
-`org_name`, `support_contacts`) can be changed in the panel; the stored values take precedence
+`org_name`, `support_contacts`, `terms_url`) can be changed in the panel; the stored values take precedence
 over the configuration. The generator itself runs in the browser. The length of a password of
 random characters the page offers is never outside `min_length`–`max_length` of the policy in
 force.

@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.19.0]
+- Stage 25f (decisions on the `vault` audit; docs/AUDIT.md, «Stage 25e»): the six findings left open are closed.
+- Copy of the directory: a sync cut by the size limit of the directory fails in both modes, `proxy` included, and the copy in force stays. The requests sent to the directory are unchanged.
+- A sync that sets or brings forward the end date of more than `directory.guard_percent` accounts of the copy is applied and raises `sync_expiry_warning` (high), sent to the notification channels by default.
+- A password link for an account with a role in the panel is created only by the role `admin`: the panel shows no button to an operator, and the API, `aldapctl user link` and the TUI get `403`.
+- Sign-in with an own password: a refusal for an account without a password, without 2FA or blocked here looks like an unknown name; a bind with another name of a blocked account counts against the name and address given and takes as long as an unknown name.
+- New key `[[upstream]] id_attribute` (docs/config.md): the attribute that keys the records of an account in a directory without `objectGUID`. Setting, changing or removing it moves the records to the new keys after the first full sync (`store_keys_migrated`); an account without the attribute has no access. A value that most accounts lack moves nothing and is shown on the Overview. `aldap check` and the Overview warn when a `generic` directory has no `id_attribute`.
+- Panel: every page after sign-in ends with the version of the service and a link to the new page of licences; a panel of another version is shown next to it and warned about on the Overview.
+- User page: new key `[web.portal] terms_url` (also in the panel settings): a link to the terms of use at the bottom of every page, `https://` only.
+- Installation from a source archive of `main` (docs/install.md); there are no releases on GitHub, and `release.yml` runs only by hand. CI builds the binaries and the plain image from an unpacked `git archive`.
+
 ## [0.18.1]
 - Stage 25e (security audit of the `vault` mode; docs/AUDIT.md, «Stage 25e»): the findings are fixed, each with a test, or recorded in docs/limitations.md.
 - Sign-in on the panel and the user page: every check of a password, a 2FA code or a link code takes its place in the limits before it runs, so parallel requests cannot pass them. A full table of counters keeps counting new names and addresses. An IPv6 address counts for its `/64`; the account limit counts the account name together with its key. The counters are kept in the store under a MAC, without the names and addresses.

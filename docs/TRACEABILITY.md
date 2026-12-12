@@ -739,7 +739,7 @@ Kinds, що **ніколи не емітуються/не спостерігаю
 | 16.1-2 | Сховище монтується лише в контейнер ядра | `deploy/compose/proxy-admin.yml`, `vault.yml` | `TestComposeExamples_WebContainerHoldsNoCoreData` | виконано |
 | 16.1-3 | `vault.db` і `replica.db` у bbolt; один процес-власник; другий запуск — помилка старту | `internal/store/store.go` (`Open`, `openExclusive`, `ErrInUse`) | `TestStore_SecondProcess`, `TestStore_FileHalvesAndBlocks` | виконано |
 | 16.1-4 | Кожне значення — AES-256-GCM під DEK з унікальним nonce; AAD = розділ ‖ ключ; перенесений запис не відкривається | `store.go` (`seal`, `unseal`, `recordAAD`) | `TestStore_MovedRecord`, `TestStore_AnotherStoreKey`, `TestReplicaFile_MovedRecordDoesNotOpen` | виконано |
-| 16.1-5 | Ключ запису акаунта — `objectGUID`; для `generic` — SHA-256 від DN у нижньому регістрі | `internal/dirstate/blocks.go` (`AccountKey`) | `TestAccountKey` | виконано |
+| 16.1-5 | Ключ запису акаунта — `objectGUID`; для `generic` — SHA-256 значення `id_attribute`, без нього — SHA-256 від DN у нижньому регістрі; зміна атрибута переносить записи (`store_keys_migrated`) | `internal/dirstate/blocks.go` (`AccountKey`, `IDKey`, `KeyScheme`), `cmd/aldap/keymove.go`, `internal/store/move.go` | `TestAccountKey`, `TestKeyScheme_Apply`, `TestMoveKeys_Cases`, `TestStage25f_IDAttributeMove`, `TestStage25f_IDAttributeLocal`, `TestValidate_IDAttribute` | виконано |
 | 16.1-6 | Версія схеми; міграції лише додають; новіша схема старішим бінарником — помилка | `store.go` (`SchemaVersion`, `migrate`, `ErrNewerSchema`) | `TestOpen_Schema`, `TestMigrate_AddsBuckets`, `TestMigrate_AddsAdmins` | виконано |
 | 16.1-7 | `aldapctl store backup --out`: узгоджена копія обох файлів без зупинки, тим самим ключем; відновлення — заміна файлів | `internal/store/backup.go` (`Backup`), `cmd/aldapctl/store.go` (`cmdStoreBackup`) | `TestBackup_UnderLoad`, `TestStoreBackup` | виконано |
 | 16.1-8 | Пояснення: копія без обох половин марна; втрата половини — втрата сховища | `docs/vault.md` («Creating the store», «Backup and restore») | — | документація |
@@ -774,6 +774,7 @@ Kinds, що **ніколи не емітуються/не спостерігаю
 | 17.3-1 | Синхронізація, що прибирає чи вимикає понад `guard_percent` акаунтів при копії ≥ `guard_min_users`, утримується; копія лишається; `sync_held{profile, before, lost, percent}` | `internal/dirstate/guard.go` (`Compare`, `Holds`), `internal/cache/replica.go`, `cmd/aldap/replicadisk.go` (`guard`) | `TestGuard`, `TestReplica_Guard`, `TestStage21_Guard` | виконано |
 | 17.3-2 | Роль `admin` у панелі чи `aldapctl sync review` бачить зміни, затверджує чи відхиляє; до рішення наступні синхронізації порівнюються з чинною копією | `cache/replica.go` (`HeldSnapshot`, `Decide`), `internal/api/sync.go`, `cmd/aldapctl`, `internal/web/admin/actions.go` | `TestReplica_Guard`, `TestReplica_HeldSupersededByGoodSync`, `TestHeld_Routes`, `TestContract_RealAPI` (`sync review`), `TestSync_Page`, `TestRoles_EveryAction` | виконано |
 | 17.3-3 | Перша синхронізація (копії ще немає) запобіжником не обмежується | `dirstate/guard.go` (`Compare`) | `TestGuard`, `TestReplica_Guard`, `TestStage21_Guard` | виконано |
+| 17.3-4 | Кінцеві дати: встановлення чи перенесення на раніше понад `guard_percent` акаунтів (за `guard_min_users`) — знімок застосовується, подія `sync_expiry_warning` (high, дефолтний канал); перенесення на пізніше не рахується | `dirstate/guard.go` (`CompareExpiry`, `Warns`), `cache/replica.go` (`expiryCheck`), `config/defaults.go` | `TestCompareExpiry_Cases`, `TestGuardWarns_Threshold`, `TestStage25f_Replica_ExpiryWarning`, `TestStage25f_ExpiryWarning`, `TestStage25f_DefaultChannel_SyncExpiryWarning` | виконано |
 | 17.4-1 | Блокування ALDAP у сховищі: акаунт, причина (обов'язкова), хто, коли, необов'язковий строк | `internal/dirstate/blocks.go` (`Blocks.Set`, `Block`) | `TestBlocks_SetBlockedRemove`, `TestBlocks_SetValidation`, `TestBlocks_DamagedRecord` | виконано |
 | 17.4-2 | Діє на всі профілі й сторінку користувача; сильніше за каталог; знімає лише `operator`/`admin` або настання строку | `dirstate/blocks.go` (`Blocked`, прибирання за строком), `internal/webapi/server.go` (`stillUser`) | `TestStore_FileHalvesAndBlocks`, `TestRoles_EveryAction`, `TestStage23c_UserPage` | виконано |
 | 17.4-3 | Наслідок: bind → `invalidCredentials`, `bind_fail{reason=blocked_local}` | `internal/vdir/bind.go`, `vdir/local.go` | `TestBlocks_Bind`, `TestBlocks_LocalAuth`, `TestStore_KeyholderUnavailable` | виконано |
@@ -810,7 +811,7 @@ Kinds, що **ніколи не емітуються/не спостерігаю
 | 18.4-3 | `require_upper/lower/digit/symbol` (символ — 32 знаки пунктуації ASCII; сторінка показує перелік), `ascii_only`, `deny_username` | `vault/policy.go` (`Check`, `classes`, `containsName`) | `TestPolicy_Rules`, `TestNewPage_Rules` (перелік символів) | виконано |
 | 18.4-4 | `breached_file` або `breached_check = "off"`: у `vault` одне обов'язкове; `off` — попередження в панелі; файл — пароль або SHA-1 у рядку | `vault/policy.go` (`LoadBreached`, `Contains`), `config/validate.go` | `TestBreached`, `TestValidate_VaultRules/breached_required`, `TestValidate_VaultBreachedFile`, `TestSettings_States` | виконано |
 | 18.4-5 | Примусової зміни за строком немає; політику перевіряє ядро, браузер лише підказує | `vault/policy.go` (`Check`), `internal/web/ui/static/aldap.js` | `TestSetPassword_Policy`, `TestLink_PolicyRefusal`, `TestStage25b_LiveRulesAgreeWithCore` | виконано |
-| 18.5-1 | Посилання створюють `operator`, `admin`; чинний пароль діє, доки не встановлено новий | `vault/links.go` (`CreateLink`), `webapi/panel.go`, `api/users.go` | `TestRoles_EveryAction`, `TestUsers_LinkAndTOTPReset`, `TestUserCommands_LinkAndReset`, `TestLink_OneUse` | виконано |
+| 18.5-1 | Посилання створюють `operator`, `admin`; для акаунта з роллю в панелі — лише `admin` (API-токен — `403`); чинний пароль діє, доки не встановлено новий | `vault/links.go` (`CreateLink`), `webapi/panel.go`, `api/users.go`, `cmd/aldap/users.go` | `TestRoles_EveryAction`, `TestUsers_LinkAndTOTPReset`, `TestUserCommands_LinkAndReset`, `TestLink_OneUse`, `TestStage25f_LinkForPanelRole`, `TestStage25f_LinkForPanelRole_Forbidden`, `TestStage25f_LinkButton_PanelRole` | виконано |
 | 18.5-2 | Код — 60 випадкових бітів, `XXXX-XXXX-XXXX` (Crockford Base32, регістр і дефіси не враховуються); у сховищі лише HMAC-SHA256 ключем сховища; показ один раз | `vault/links.go` (`newCode`, `FormatCode`, `ParseCode`, `linkMAC`), `store.MAC` | `TestCode_FormatParse`, `FuzzParseCode`, `TestLink_BoundToStore`, `TestStore_MAC`, `TestLinkCode_OnlyInCreation`, `TestLink_ShownOnce` | виконано |
 | 18.5-3 | Вигляд `<base_url>/set#<код>`; скрипт переносить код у поле й прибирає з адреси (`history.replaceState`); без скриптів — вручну | `cmd/aldap/users.go` (`portalLinkURL`: `/set-password#`), `internal/web/ui/static/aldap.js` | `TestScript_LinkCode`, `TestStage25c_LinkAddress`, `TestPortalLinkURL`, `TestStage25a_LinkToAppSignIn` | частково · GAP |
 | 18.5-4 | Строк `vault.link.ttl` (30m, 5m–72h); одноразове; нове скасовує попереднє; після `max_attempts` (5) хибних кодів — скасовується | `vault/links.go` (`RedeemLink`, `revoke`, `SweepLinks`) | `TestLink_Lifetime`, `TestLink_OneUse`, `TestLink_Replace`, `TestLink_Attempts`, `TestLinkTTL_Settings`, `TestValidate_VaultRules/ttl_short` | виконано |
@@ -918,6 +919,8 @@ Kinds, що **ніколи не емітуються/не спостерігаю
 | 21.3-8 | Налаштування: поля з поясненням; значення поза рекомендованими межами — з попередженням | `internal/web/admin/settings.go`, `templates/settings.html` | `TestSettings_States`, `TestSettings_Form`, `TestWebClient_Bounds` | виконано |
 | 21.3-9 | У `proxy` сторінки, колонки й дії власних паролів не показуються | `internal/web/admin/*.go` (перевірка режиму) | `TestOverview_Proxy`, `TestUsers_Proxy`, `TestApps_Proxy`, `TestSettings_Proxy`, `TestActions_Proxy` | виконано |
 | 21.3-10 | `standalone`: ролі, дії й сторінки власного каталогу, імпорту, персональних даних (останні й у `vault`) | — | — | поза етапом (Stage 26, 27, 30) |
+| 21.3-11 | Нижній рядок після входу: `ALDAP <версія ядра>` і «Ліцензії»; інша версія `aldap-web` — поруч і попередження на «Огляді»; на сторінці входу рядка немає | `internal/web/admin/templates/_frame.html` (`foot`), `internal/web/admin/admin.go` (`panel`), `internal/webapi/admin.go` (`SessionInfo.Version`) | `TestFooter_Panel`, `TestFooter_EveryPanelTemplate`, `TestStage25f_TermsURL` (версія лише після входу) | виконано |
+| 21.3-12 | Сторінка «Ліцензії»: сесія, будь-яка роль, перелік сторінки користувача, макет `admin-licenses.html` | `internal/web/admin/licenses.go`, `internal/web/ui/licenses.go`, `internal/web/ui/templates/licenses.html` | `TestLicenses_PanelPage`, `TestLicenses_MatchesMockup`, `TestLicenses_CoverWebBinary` | виконано |
 
 ### §22 Сторінка користувача (`aldap-web portal`)
 
@@ -930,6 +933,7 @@ Kinds, що **ніколи не емітуються/не спостерігаю
 | 22.1-4 | Обліковий запис: стан доступу, пароль і зміна, 2FA і підключення, вихід | `internal/web/portal/account.go` | `TestAccount_Page`, `TestAccount_States`, `TestSignOut` | виконано |
 | 22.1-5 | Підключення 2FA і зміна пароля — окремі кроки з підтвердженням чинним паролем | `internal/web/portal/app.go`, `password.go` | `TestApp_Start`, `TestApp_Confirm`, `TestChange_Flow`, `TestPortal_TOTP`, `TestPortal_ChangePassword` | виконано |
 | 22.1-6 | Екрани персональних даних («Мої дані», повідомлення, запити) | — | — | поза етапом (§27, Stage 30) |
+| 22.1-7 | Нижній рядок: «Умови користування» за `web.portal.terms_url` (лише `https://`; TOML, `ALDAP_*`, «Налаштування» панелі; `rel="noopener noreferrer"`; без адреси посилання немає) і «Ліцензії»; версії немає | `internal/config/validate.go` (`CheckTermsURL`), `internal/vault/page.go`, `internal/web/portal/templates/_frame.html`, `internal/web/admin/settings.go` | `TestFooter_Terms`, `TestStage25f_TermsURL`, `TestStage25f_TermsURLConfig`, `TestSettings_TermsURL`, `TestPage_TermsURL`, `TestPages_MatchMockups` | виконано |
 | 22.2-1 | Одне повідомлення про невдалий вхід для всіх причин, одна дія | `internal/webapi/portal.go`, `internal/web/portal/signin.go` | `TestPortal_SignIn`, `TestSignIn_RefusalsLookTheSame`, `TestStage25a_SameAnswers` | виконано |
 | 22.2-2 | У перехідний період екран входу має підказку | `internal/web/portal/signin.go` | `TestSignIn_Transition` | виконано |
 | 22.2-3 | Пароль каталогу без власного пароля → одразу «Новий пароль»; сесія дозволяє лише цю дію | `internal/webapi/portal.go`, `internal/web/portal/password.go` | `TestPortal_SetPassword`, `TestNewPassword_Transition`, `TestNewPassword_Sessions` | виконано |
@@ -1018,15 +1022,15 @@ Kinds, що **ніколи не емітуються/не спостерігаю
 |---|---|---|---|---|---|---|
 | §15 | 22 | 2 | 0 | 2 | 0 | 26 |
 | §16 | 17 | 2 | 0 | 0 | 1 | 20 |
-| §17 | 20 | 1 | 0 | 0 | 1 | 22 |
+| §17 | 21 | 1 | 0 | 0 | 1 | 23 |
 | §18 | 31 | 4 | 0 | 0 | 0 | 35 |
 | §19 | 15 | 0 | 0 | 0 | 0 | 15 |
 | §20 | 35 | 8 | 0 | 0 | 2 | 45 |
-| §21 | 20 | 0 | 0 | 1 | 0 | 21 |
-| §22 | 12 | 0 | 0 | 1 | 0 | 13 |
+| §21 | 22 | 0 | 0 | 1 | 0 | 23 |
+| §22 | 13 | 0 | 0 | 1 | 0 | 14 |
 | §23 | 32 | 1 | 0 | 0 | 1 | 34 |
 | §24 | 18 | 3 | 0 | 1 | 9 | 31 |
-| **Усього** | **222** | **21** | **0** | **5** | **14** | **262** |
+| **Усього** | **226** | **21** | **0** | **5** | **14** | **266** |
 
 ### Прогалини
 

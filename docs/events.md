@@ -98,6 +98,8 @@ SPEC §23.4 (docs/vault.md).
 | `local_block_set`, `local_block_removed` | medium | `by`, `reason`, `until` (RFC 3339 or `null`), `source` (`api`, `cli`, `expiry`, `panel`) |
 | `sync_held` | high | `profile`, `before`, `lost`, `percent`: a sync was held by the sync guard (docs/vault.md); emitted when a hold starts or its numbers change |
 | `sync_approved`, `sync_rejected` | medium | `profile`, `before`, `lost`, `percent`, `by` |
+| `sync_expiry_warning` | high | `profile`, `before`, `changed`, `percent`, `earliest` (RFC 3339): an applied sync set an end date, or moved one earlier, for more than `directory.guard_percent` of at least `directory.guard_min_users` accounts; the sync is not held, `earliest` is the nearest new date |
+| `store_keys_migrated` | medium | `upstream`, `moved`, `left`: the records of the accounts of a `kind = "generic"` upstream moved to the keys of its `id_attribute` in one transaction; `left` counts the records whose account the copy no longer has (they keep the old key and are shown on the overview) |
 
 The blocked account is the envelope field `account` (hashed to `account_hash` with
 `hash_accounts = true`), not a `data` field: the bus hashes only the envelope field.
@@ -107,11 +109,15 @@ The blocked account is the envelope field `account` (hashed to `account_hash` wi
 profile, the account has no own password). `blocked_local` and `no_local_password` count against the
 client address, not against the account; `store_locked` is not counted, like `upstream_error`.
 
+`keys_moving` refuses a bind of an `auth = "local"` profile whose upstream moves its records to the
+keys of a new `id_attribute`; it is answered `unavailable`, is not counted against the account or
+the address, and ends with `store_keys_migrated`.
+
 `bind_fail` reasons of the access state in vault mode (docs/vault.md): `unknown_account`,
 `disabled`, `expired`, `locked_in_ad`, the same reasons a directory refusal gives; the refusal comes
 from the copy when the event has no `ad_data`.
 
-`store_locked`, `local_block_set` and `sync_held` are in the default `events` of
+`store_locked`, `local_block_set`, `sync_held` and `sync_expiry_warning` are in the default `events` of
 `[[notify.channel]]`.
 
 ## Own-password events

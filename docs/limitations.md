@@ -2,7 +2,7 @@
 
 Every point here is a decision (`LIMITATION` in `docs/DECISIONS.md`), not an open question:
 the behaviour is defined and documented, what is missing is a verification that the build
-environment cannot do, or a feature deliberately left out. Status as of Stage 25e (2026-12-11).
+environment cannot do, or a feature deliberately left out. Status as of Stage 25f (2026-12-12).
 
 ## Not verified on real systems
 
@@ -152,10 +152,6 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
   password is checked by the directory in both. The lockout policy of the directory can then lock
   the account before either limit does. Keep the period short, and closed while the user page faces
   the internet.
-- **An operator can create a password link for an account with a role in the panel** (SPEC §18.5,
-  §21.1): the link sets the own password of that account, which is also its panel password, and
-  ends its sessions. Signing in to the panel still needs the 2FA of that administrator. Whether
-  such links need the role `admin` is OPEN in docs/DECISIONS.md.
 - **The sessions of the panel and of the user page share one table of 10 000:** when it is full,
   new sign-ins of both are refused until sessions end. Filling it takes the passwords of hundreds of
   accounts: one account holds at most 16 sessions of an app.
@@ -163,26 +159,11 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
   every bind to an unknown name costs one hash, so a host with a /64 can keep the hash queue full;
   local binds then wait and are answered `busy`. Counting LDAP binds per /64 would change the
   limits of the `proxy` mode (SPEC §9); a firewall or a proxy that limits by prefix closes it.
-- **Two identical binds tell an account without an own password from an unknown name** (E-21, OPEN
-  in docs/DECISIONS.md): a repeated identical bind of an unknown name, or with a wrong own password,
-  is answered from the negative cache without a hash. For an existing account without an own
-  password or without a connected 2FA, or blocked in ALDAP, the same repeat costs a hash each time,
-  and such an account is not locked after `account.max_failures`. These refusals stay out of the
-  negative cache because `blocked_local` also occurs in the `proxy` mode, and a cached refusal would
-  keep refusing a valid pair after an unblock, a reset of the transition period or a first own
-  password. The progressive delay and the limit of the address bound the tries.
-- **The answer for a locked account under another of its names shows that the account exists**
-  (E-22, OPEN): when an account is locked under its account name, a bind with another of its names
-  (UPN or DN) is refused right after the lookup, without a placeholder hash, a delay or padding,
-  while an unknown name of the same form costs one hash. A hash on that path would be work that no
-  limit counts.
-- **Accounts of a directory without objectGUID are known by their DN** (V4-8, OPEN): for an LDAP
-  directory other than AD, the own password with its history, the 2FA, the password link and the
-  ALDAP block of an account are kept under the SHA-256 of its canonical DN. An account created
-  again with the same DN inherits them: the former holder signs in to it with the former own
-  password and 2FA. Before a DN is given to another person, remove the 2FA of the account in the
-  panel and give the new holder a password link: the new password replaces the former one, which
-  works until then. Or do not reuse DNs.
+- **Without `id_attribute`, accounts of a directory without objectGUID are known by their DN:** for
+  an LDAP directory other than AD, with `[[upstream]] id_attribute` empty, the own password, the
+  2FA, the password link and the ALDAP block of an account are kept under the SHA-256 of its
+  canonical DN, and an account created again with the same DN inherits them. `aldap check` and the
+  overview warn; set `id_attribute` (`docs/vault.md`).
 - **After the hash costs are raised, older hashes answer faster than unknown names** (E-7): a stored
   hash keeps its costs until its owner signs in, so a wrong password for an account with an older
   hash takes less time than an unknown name until then. After the costs are lowered, the
@@ -211,9 +192,6 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
   disabled or removed in the directory meanwhile keeps signing in with its own password until a
   sync succeeds; `aldap_replica_age_seconds{profile}` and `replica_sync_failed` show the age. Block
   such an account here (SPEC §17.4) to take its access away at once.
-- **With `server.mode = "proxy"` a replica sync cut by the size limit of the directory becomes the
-  copy,** as before Stage 17: the proxy mode does not change without the owner (OPEN in
-  docs/DECISIONS.md). With `server.mode = "vault"` such a sync fails and the copy in force stays.
 - **The store has no protection against a rollback:** whoever can write the store files can put back
   an older copy (an older password, a lifted block). The copy needs the same key halves, and only
   the core can write the store directory (`0700`).

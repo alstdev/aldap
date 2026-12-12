@@ -223,17 +223,19 @@ back to the configuration. Everything is checked before anything is written.
 | password policy (`min_length`, `max_length`, `require_upper`, `require_lower`, `require_digit`, `require_symbol`, `ascii_only`, `deny_username`, `history`) | `policy` | `vault` |
 | lifetime of new links, seconds (5 minutes to 72 hours) | `link_ttl_s` | both, with `[store]` |
 | end of the transition period of a profile | `PUT`/`DELETE apps/{profile}/transition` | `vault` |
-| user page: password generator (`kind`, `words`, `length`), name of the organization (`org_name`), support contacts (`support_contacts`) | `page` | `vault` |
+| user page: password generator (`kind`, `words`, `length`), name of the organization (`org_name`), support contacts (`support_contacts`), address of the terms of use (`terms_url`) | `page` | `vault` |
 
 - Stored values are kept in the store, survive a restart and take precedence over the
   configuration file.
 - A change emits `settings_changed` with the names of the changed values (`vault.policy.<name>`,
   `vault.link.ttl`, `vault.generator.<name>`, `web.portal.org_name`,
-  `web.portal.support_contacts`) and the administrator; the values themselves are not in the
+  `web.portal.support_contacts`, `web.portal.terms_url`) and the administrator; the values themselves are not in the
   event.
 - The texts of the page are plain text: `org_name` at most 128 characters on one line,
   `support_contacts` at most 512 characters, line breaks allowed. An empty stored text hides the
-  text of the configuration.
+  text of the configuration. `terms_url` is an `https://` address with a host and no user name, at
+  most 2048 characters, without spaces; anything else answers `400`. An empty stored address removes
+  the link of the configuration.
 - `policy.warnings` names the values in force that are weaker than recommended (`min_length`
   below 15, `breached_check = "off"`).
 
