@@ -307,6 +307,7 @@ web_login_fail = "Failed sign-in to the web interface"
 web_blocked = "Sign-in to the web interface temporarily locked"
 admin_action = "Administrator action"
 settings_changed = "Settings changed"
+dir_changed = "Directory entry changed"
 [event.lock_failures]
 one = "Temporary lock after {n} failed sign-in"
 other = "Temporary lock after {n} failed sign-ins"

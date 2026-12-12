@@ -297,6 +297,7 @@ var eventKeys = map[string]string{
 	"totp_enrolled":         "event.totp_enrolled", "totp_reset": "event.totp_reset", "self_enrolled": "event.self_enrolled",
 	"web_login_ok": "event.web_login_ok", "web_login_fail": "event.web_login_fail", "web_blocked": "event.web_blocked",
 	"admin_action": "event.admin_action", "settings_changed": "event.settings_changed",
+	"dir_changed": "event.dir_changed",
 }
 
 // eventText describes an event in the language of the page. A type the
