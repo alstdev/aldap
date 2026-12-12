@@ -30,6 +30,16 @@
 </div>
 </section>
 {{end}}
+{{if .Versions}}<section class="banner" aria-labelledby="versions-h">
+<div class="banner-body">
+{{template "icon-warning"}}
+<div class="banner-text">
+<h2 id="versions-h">{{.T "overview.versions.title"}}</h2>
+<span>{{.Versions}}</span>
+</div>
+</div>
+</section>
+{{end}}
 {{if .Loaded}}<div class="cards">
 <section class="card card-gap" aria-labelledby="ds-h">
 <h2 id="ds-h">{{.T "overview.servers.title"}}</h2>
@@ -96,4 +106,5 @@
 </section>{{end}}
 {{end}}
 </main>
-</div>{{end}}
+</div>
+{{template "foot" .}}{{end}}

@@ -636,6 +636,7 @@ const (
 	keyGeneratorPrefix = "vault.generator."
 	keyOrgName         = "web.portal.org_name"
 	keySupportContacts = "web.portal.support_contacts"
+	keyTermsURL        = "web.portal.terms_url"
 )
 
 // Settings implements webapi.Panel.
@@ -727,6 +728,7 @@ func pageDiff(a, b vault.PageOverride) []string {
 	differ(keyGeneratorPrefix+"length", num(a.Generator.Length, b.Generator.Length))
 	differ(keyOrgName, text(a.OrgName, b.OrgName))
 	differ(keySupportContacts, text(a.SupportContacts, b.SupportContacts))
+	differ(keyTermsURL, text(a.TermsURL, b.TermsURL))
 	return out
 }
 

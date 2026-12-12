@@ -1,0 +1,16 @@
+{{define "licenses"}}{{$l := .Licenses}}<section class="panel" aria-labelledby="own-h">
+<h2 id="own-h">{{.T "licenses.own"}}</h2>
+<span>{{$l.Own.Name}}</span>
+<span class="small muted">{{$l.Own.Terms}}</span>
+<details class="license"><summary>{{.T "licenses.text"}}</summary><pre class="license-text">{{$l.Own.Text}}</pre></details>
+</section>
+<section class="panel panel-stretch" aria-labelledby="third-h">
+<h2 id="third-h">{{.T "licenses.third"}}</h2>
+<ul class="parts">
+{{range $l.Parts}}<li>
+<span{{if .Code}} class="mono"{{end}}>{{.Name}}</span>
+<span class="small muted">{{.Terms}}</span>
+<details class="license"><summary>{{$.T "licenses.text"}}</summary><pre class="license-text">{{.Text}}</pre></details>
+</li>
+{{end}}</ul>
+</section>{{end}}

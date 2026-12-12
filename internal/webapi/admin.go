@@ -52,6 +52,9 @@ type SessionInfo struct {
 	// StepUpRequired tells that a sensitive action would ask for a 2FA
 	// code now.
 	StepUpRequired bool `json:"step_up_required"`
+	// Version is the version of the core, for the bottom line of the
+	// panel (SPEC §21.3).
+	Version string `json:"version"`
 }
 
 // Login is the answer to a sign-in: the only place the session identifier
@@ -80,7 +83,7 @@ func (s *Server) handleAdminInfo(w http.ResponseWriter, _ *http.Request, c *call
 
 func (s *Server) info(c *call, sess *session, now time.Time) SessionInfo {
 	return SessionInfo{Account: sess.account, Kind: sess.kind, Role: sess.role,
-		Expires: s.sessions.expiry(sess).UTC(), StepUpRequired: now.Sub(sess.verified) > c.st.stepUp}
+		Expires: s.sessions.expiry(sess).UTC(), StepUpRequired: now.Sub(sess.verified) > c.st.stepUp, Version: s.o.Version}
 }
 
 // refuseLogin writes the one answer every failed sign-in gets.

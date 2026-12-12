@@ -36,6 +36,8 @@ const (
 type PortalInfo struct {
 	OrgName         string `json:"org_name"`
 	SupportContacts string `json:"support_contacts"`
+	// TermsURL is the address of the terms of use; empty = no link.
+	TermsURL string `json:"terms_url"`
 	// Policy is the password policy in force; Symbols lists the
 	// characters that count as a symbol.
 	Policy  Policy `json:"policy"`

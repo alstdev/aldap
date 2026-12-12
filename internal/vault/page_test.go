@@ -70,6 +70,9 @@ func TestPage_Bounds(t *testing.T) {
 		"org_name utf8":        {OrgName: ptr("Example\xff")},
 		"contacts long":        {SupportContacts: ptr(strings.Repeat("x", MaxSupportContacts+1))},
 		"contacts control":     {SupportContacts: ptr("Help\x1bdesk")},
+		"terms http":           {TermsURL: ptr("http://example.org/terms")},
+		"terms script":         {TermsURL: ptr("javascript:alert(1)")},
+		"terms user":           {TermsURL: ptr("https://user@example.org/")},
 	}
 	for name, o := range cases {
 		if err := f.v.SetPageOverride(o); err == nil {
@@ -81,12 +84,12 @@ func TestPage_Bounds(t *testing.T) {
 	}
 	// The bounds themselves pass; the limit of a text counts characters.
 	edge := PageOverride{Generator: GeneratorOverride{Kind: ptr(GeneratorWords), Words: ptr(MaxGeneratorWords), Length: ptr(MaxGeneratorLength)},
-		OrgName: ptr(strings.Repeat("я", MaxOrgName)), SupportContacts: ptr("a\nb")}
+		OrgName: ptr(strings.Repeat("я", MaxOrgName)), SupportContacts: ptr("a\nb"), TermsURL: ptr("https://example.org/terms?v=2#use")}
 	if err := f.v.SetPageOverride(edge); err != nil {
 		t.Fatalf("values at the bounds: %v", err)
 	}
 	// A stored value outside the bounds is ignored, the others stay.
-	if err := f.st.Put(store.BucketSettings, settingPage, []byte(`{"generator":{"kind":"dice","words":99,"length":1},"org_name":"a\nb","support_contacts":"ok"}`)); err != nil {
+	if err := f.st.Put(store.BucketSettings, settingPage, []byte(`{"generator":{"kind":"dice","words":99,"length":1},"org_name":"a\nb","support_contacts":"ok","terms_url":"http://example.org/"}`)); err != nil {
 		t.Fatal(err)
 	}
 	f.v.forget()
@@ -94,7 +97,7 @@ func TestPage_Bounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Generator != f.defaultsConfig.Page.Generator || got.OrgName != "" || got.SupportContacts != "ok" {
+	if got.Generator != f.defaultsConfig.Page.Generator || got.OrgName != "" || got.SupportContacts != "ok" || got.TermsURL != "" {
 		t.Fatalf("stored values out of bounds: %+v", got)
 	}
 	// Unreadable: reported, never guessed.
@@ -162,5 +165,27 @@ func TestPassword_SetAfter(t *testing.T) {
 	}
 	if out, _ := f.v.Check(ctx, alice.Key, []byte(goodPW2)); out != OK {
 		t.Fatal("the new password is not in force")
+	}
+}
+
+// TestPage_TermsURL: an empty stored address removes the link of the
+// configuration; a stored https address replaces it.
+func TestPage_TermsURL(t *testing.T) {
+	f := newFixture(t, func(c *Config) {
+		c.Page = Page{Generator: Generator{Kind: GeneratorWords, Words: 4, Length: 20}, TermsURL: "https://example.org/terms"}
+	})
+	for _, tc := range []struct{ stored, want string }{{"", ""}, {"https://example.org/legal", "https://example.org/legal"}} {
+		if err := f.v.SetPageOverride(PageOverride{TermsURL: ptr(tc.stored)}); err != nil {
+			t.Fatalf("%q: %v", tc.stored, err)
+		}
+		if got, err := f.v.Page(); err != nil || got.TermsURL != tc.want {
+			t.Fatalf("stored %q: %q, %v; want %q", tc.stored, got.TermsURL, err, tc.want)
+		}
+	}
+	if err := f.v.ResetPage(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.v.Page(); err != nil || got.TermsURL != "https://example.org/terms" {
+		t.Fatalf("after reset: %q, %v", got.TermsURL, err)
 	}
 }

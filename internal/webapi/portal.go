@@ -41,6 +41,8 @@ var ErrPassword = errors.New("webapi: the current password is not valid")
 type PortalInfo struct {
 	OrgName         string `json:"org_name"`
 	SupportContacts string `json:"support_contacts"`
+	// TermsURL is the address of the terms of use; empty = no link.
+	TermsURL string `json:"terms_url"`
 	// Policy is the password policy in force; Symbols lists the
 	// characters require_symbol accepts.
 	Policy  vault.Policy `json:"policy"`

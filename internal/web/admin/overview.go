@@ -71,12 +71,15 @@ type eventView struct {
 // overviewPage is the data of the first page of the panel (SPEC §21.3).
 type overviewPage struct {
 	*panelPage
-	Loaded  bool
-	Held    []heldView
-	Keys    []keyView
-	Servers []serverView
-	Copy    copyView
-	Store   storeView
+	Loaded bool
+	Held   []heldView
+	Keys   []keyView
+	// Versions names the versions of the service and the panel when they
+	// differ (SPEC §21.3).
+	Versions string
+	Servers  []serverView
+	Copy     copyView
+	Store    storeView
 	// ShowStore is false in proxy mode without a storage: there is
 	// nothing to say about it.
 	ShowStore bool
@@ -100,6 +103,10 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
 	base.Mode = ov.Mode
 	p := overviewPage{panelPage: base, Loaded: true, Warnings: ov.Warnings}
 	cat := p.Catalog()
+	if base.otherVersion {
+		unknown := p.T("overview.versions.unknown")
+		p.Versions = p.T("overview.versions.text", "core", orText(base.Version, unknown), "web", orText(h.version, unknown))
+	}
 
 	for _, rep := range ov.Replicas {
 		if !rep.Held {

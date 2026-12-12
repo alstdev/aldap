@@ -252,8 +252,11 @@ th.right,td.right{text-align:right}
 .license>summary{display:flex;align-items:center;min-height:44px;color:var(--accent);cursor:pointer;list-style:none}
 .license>summary::-webkit-details-marker{display:none}
 .license-text{margin:0 0 8px;padding:12px;font:.8125rem/1.5 ui-monospace,'SF Mono',Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--fill);border-radius:8px}
-.foot{margin:-16px 20px 40px;font-size:.875rem}
+.foot{margin:-16px 20px 40px;font-size:.875rem;display:flex;flex-wrap:wrap;justify-content:center;gap:0 16px}
 .foot a{display:inline-flex;align-items:center;min-height:44px;color:var(--muted)}
+.panel-foot{padding:0 24px;border-top:1px solid var(--line);font-size:.875rem;color:var(--muted);display:flex;flex-wrap:wrap;align-items:center;gap:0 16px}
+.panel-foot a{display:inline-flex;align-items:center;min-height:44px;color:var(--muted)}
+.licenses-box{width:100%;max-width:640px;display:flex;flex-direction:column;gap:20px}
 .btn-outline{min-height:48px;font:inherit;font-weight:600;color:var(--text);background:transparent;border:1px solid var(--field);border-radius:8px;cursor:pointer}
 @media (forced-colors:active){
 .gen-kind[aria-pressed="true"]{outline:2px solid CanvasText;outline-offset:-4px}

@@ -201,6 +201,7 @@ type UserPageSettings struct {
 	Generator       Generator `json:"generator"`
 	OrgName         string    `json:"org_name"`
 	SupportContacts string    `json:"support_contacts"`
+	TermsURL        string    `json:"terms_url"`
 }
 
 // UserPageOverride holds the settings of the user page kept in the
@@ -209,6 +210,7 @@ type UserPageOverride struct {
 	Generator       GeneratorOverride `json:"generator"`
 	OrgName         *string           `json:"org_name,omitempty"`
 	SupportContacts *string           `json:"support_contacts,omitempty"`
+	TermsURL        *string           `json:"terms_url,omitempty"`
 }
 
 // PageSettings is the settings of the user page: the configuration, the

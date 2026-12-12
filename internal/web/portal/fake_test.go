@@ -29,6 +29,7 @@ const (
 	testPassword = "S3CR3T-Horse-Battery-41"
 	newPassword  = "S3CR3T-Maple-Tiger-River-47"
 	testLink     = "7KQ4-M2XD-9TPA"
+	testTerms    = "https://example.org/terms"
 	testSymbols  = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
 	// testSession2 and testCSRF2 are the session a right 2FA code opens.
 	testSession2 = "c2Vzc2lvbi1hZnRlci10aGUtY29kZS0wMTIzNDU2Nzg5YWJjZGVm"
@@ -82,7 +83,7 @@ func newFakeCore() *fakeCore {
 	set := testNow.Add(-12 * 24 * time.Hour)
 	return &fakeCore{
 		info: core.PortalInfo{
-			OrgName: "Example Org", SupportContacts: "[contacts from settings]",
+			OrgName: "Example Org", SupportContacts: "[contacts from settings]", TermsURL: testTerms,
 			Policy: core.Policy{MinLength: 15, MaxLength: 128, RequireUpper: true, RequireLower: true,
 				RequireDigit: true, RequireSymbol: true, ASCIIOnly: true},
 			Symbols: testSymbols, BreachedCheck: true,

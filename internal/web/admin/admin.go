@@ -70,6 +70,7 @@ const (
 	pathApps     = "/apps"
 	pathAdmins   = "/admins"
 	pathSettings = "/settings"
+	pathLicenses = "/licenses"
 )
 
 // infoTTL is how long the mode and the account kinds of the core are
@@ -82,6 +83,9 @@ type Options struct {
 	Logger *slog.Logger
 	// Now is the clock of the pages (default time.Now).
 	Now func() time.Time
+	// Version is the version of aldap-web; the bottom line shows it when
+	// it differs from the version of the core (SPEC §21.3).
+	Version string
 }
 
 // Handler serves the administrator panel.
@@ -89,6 +93,7 @@ type Handler struct {
 	core    Core
 	log     *slog.Logger
 	now     func() time.Time
+	version string
 	render  *ui.Renderer
 	cookies web.Cookies
 	mux     *http.ServeMux
@@ -106,7 +111,7 @@ func New(o Options) (*Handler, error) {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	h := &Handler{core: o.Core, log: o.Logger, now: o.Now, cookies: web.NewCookies("admin")}
+	h := &Handler{core: o.Core, log: o.Logger, now: o.Now, version: shownVersion(o.Version), cookies: web.NewCookies("admin")}
 	bundle, err := ui.LoadBundle(func(lang, key string) {
 		h.log.Error("text missing in the catalog", "lang", lang, "key", key)
 	})
@@ -138,6 +143,7 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("GET "+pathApps, h.apps)
 	h.mux.HandleFunc("GET "+pathAdmins, h.admins)
 	h.mux.HandleFunc("GET "+pathSettings, h.settings)
+	h.mux.HandleFunc("GET "+pathLicenses, h.licenses)
 	h.mux.HandleFunc("POST "+pathSettings, h.settingsSave)
 	h.mux.HandleFunc("POST "+pathBlock, h.block)
 	h.mux.HandleFunc("POST "+pathUnblock, h.simple("unblocked", false, func(r *http.Request, who core.Caller, account string) error {
@@ -242,10 +248,23 @@ type panelPage struct {
 	Error string
 	// Notice says what the action that led to the page did.
 	Notice string
+	// Version is the version of the core; WebVersion that of the panel
+	// when it differs (SPEC §21.3). OnLicenses marks the page of the
+	// licenses, which the bottom line leads to.
+	Version    string
+	WebVersion string
+	OnLicenses bool
+	// otherVersion reports versions of the core and the panel that
+	// differ: the overview warns.
+	otherVersion bool
 
 	who  core.Caller
 	sess core.SessionInfo
 }
+
+// shownVersion is a version as the bottom line writes it: 0.19.0, not
+// v0.19.0.
+func shownVersion(v string) string { return strings.TrimPrefix(strings.TrimSpace(v), "v") }
 
 // pillsView is a row of filters with its label.
 type pillsView struct {
@@ -283,7 +302,11 @@ func (h *Handler) panel(w http.ResponseWriter, r *http.Request, titleKey string)
 		h.refused(w, r, err)
 		return nil, false
 	}
-	p := &panelPage{Page: h.render.NewPage(r, h.cookies.FormToken(w, r)), Account: sess.Account, CSRF: who.CSRF, who: who, sess: sess}
+	p := &panelPage{Page: h.render.NewPage(r, h.cookies.FormToken(w, r)), Account: sess.Account, CSRF: who.CSRF, who: who, sess: sess,
+		Version: shownVersion(sess.Version)}
+	if p.Version != h.version {
+		p.WebVersion, p.otherVersion = h.version, true
+	}
 	p.Title = p.T(titleKey) + " · " + p.T("brand.name")
 	if key, ok := roleKeys[sess.Role]; ok {
 		p.Role = p.T(key)

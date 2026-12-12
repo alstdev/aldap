@@ -201,6 +201,8 @@ type page struct {
 	Org string
 	// Support is the line about the IT support.
 	Support string
+	// Terms is the address of the terms of use; empty = no link.
+	Terms string
 	// CSRF is the hidden field of the forms of a session.
 	CSRF string
 	// Error is a message above the form; Notice says what the action that
@@ -245,6 +247,11 @@ func (h *Handler) start(w http.ResponseWriter, r *http.Request, titleKey string)
 		p.Org = info.OrgName
 		if info.SupportContacts != "" {
 			p.Support = p.T("portal.support.contacts", "contacts", info.SupportContacts)
+		}
+		// The core checks the address; an address of another kind is not
+		// linked all the same.
+		if strings.HasPrefix(info.TermsURL, "https://") {
+			p.Terms = info.TermsURL
 		}
 	}
 	p.setTitle(p.T(titleKey))

@@ -2,16 +2,21 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-ldap/ldap/v3"
 
 	"aldap/internal/api"
 	"aldap/internal/config"
+	"aldap/internal/events"
+	"aldap/internal/vault"
 	"aldap/internal/webapi"
 )
 
@@ -136,6 +141,102 @@ func TestReleaseWorkflowManual_Detects(t *testing.T) {
 	for _, want := range []string{"trigger push", "contents: write", "softprops/action-gh-release"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("not reported: %s (got %s)", want, got)
+		}
+	}
+}
+
+// TestStage25f_TermsURL: the address of the terms of use comes from
+// [web.portal] terms_url, the panel replaces or removes it, an address
+// other than https is refused by the core, and settings_changed names the
+// key (SPEC §22.1, TESTING 161).
+func TestStage25f_TermsURL(t *testing.T) {
+	p := startPageWith(t, "", "terms_url = \"https://example.org/terms\"\n")
+	em := p.rescue(t)
+	var info webapi.PortalInfo
+	status, body := p.page(t, http.MethodGet, "info", webapi.PortalLogin{}, nil, &info)
+	want(t, "info", status, body, http.StatusOK, "")
+	if info.TermsURL != "https://example.org/terms" {
+		t.Fatalf("terms_url of the configuration: %q", info.TermsURL)
+	}
+	set := func(terms string) (int, string) {
+		return p.do(t, http.MethodPut, "settings", em, webapi.SettingsRequest{Page: &vault.PageOverride{TermsURL: &terms}}, nil)
+	}
+	for _, bad := range []string{"http://example.org/terms", "javascript:alert(1)", "https://user@example.org/", "https://example.org/a b", "https:///terms", "//example.org/terms"} {
+		status, body := set(bad)
+		want(t, "terms_url "+bad, status, body, http.StatusBadRequest, "bad_request")
+	}
+	status, body = set("https://example.org/legal?v=2#terms")
+	want(t, "terms_url changed", status, body, http.StatusOK, "")
+	status, body = p.page(t, http.MethodGet, "info", webapi.PortalLogin{}, nil, &info)
+	want(t, "info", status, body, http.StatusOK, "")
+	if info.TermsURL != "https://example.org/legal?v=2#terms" {
+		t.Fatalf("terms_url after the change: %q", info.TermsURL)
+	}
+	var changed events.Record
+	waitFor(t, func() bool {
+		for _, ev := range p.events(events.SettingsChanged, nil) {
+			if strings.Contains(fmt.Sprint(ev.Data["keys"]), "web.portal.terms_url") {
+				changed = ev
+				return true
+			}
+		}
+		return false
+	})
+	if raw, _ := json.Marshal(changed); strings.Contains(string(raw), "legal") {
+		t.Fatalf("settings_changed carries the address: %s", raw)
+	}
+	// An empty address removes the link of the configuration.
+	status, body = set("")
+	want(t, "terms_url removed", status, body, http.StatusOK, "")
+	status, body = p.page(t, http.MethodGet, "info", webapi.PortalLogin{}, nil, &info)
+	want(t, "info", status, body, http.StatusOK, "")
+	if info.TermsURL != "" {
+		t.Fatalf("terms_url after removal: %q", info.TermsURL)
+	}
+	// The version of the core is told to a signed-in administrator only.
+	var sess webapi.SessionInfo
+	status, body = p.do(t, http.MethodGet, "session", em, nil, &sess)
+	want(t, "session", status, body, http.StatusOK, "")
+	if sess.Version != version || em.Version != version {
+		t.Fatalf("session version %q, sign-in %q, want %q", sess.Version, em.Version, version)
+	}
+	status, body = p.do(t, http.MethodGet, "info", webapi.Login{}, nil, nil)
+	if strings.Contains(body, `"version"`) {
+		t.Fatalf("info before sign-in names the version: %d %s", status, body)
+	}
+}
+
+// TestStage25f_TermsURLConfig: a terms_url other than https is an error
+// of the configuration.
+func TestStage25f_TermsURLConfig(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		url string
+		ok  bool
+	}{
+		{"https://example.org/terms", true},
+		{"https://example.org:8443/legal/terms?lang=uk#use", true},
+		{"https://example.org", true},
+		{"http://example.org/terms", false},
+		{"HTTPS://example.org/terms", false},
+		{"ftp://example.org/terms", false},
+		{"javascript:alert(1)", false},
+		{"https://user:pass@example.org/", false},
+		{"https://example.org/a b", false},
+		{"https://example.org/\tx", false},
+		{"https:///terms", false},
+		{"https://example.org:0/", false},
+		{"https://example.org:/", false},
+		{"https://example.org/\\x", false},
+		{"https://example.org/" + strings.Repeat("a", config.WebMaxTermsURL), false},
+	} {
+		err := config.CheckTermsURL(tc.url)
+		if (err == nil) != tc.ok {
+			t.Errorf("%q: %v, want ok %v", tc.url, err, tc.ok)
+		}
+		p := config.WebPortal{SessionIdle: config.Duration(10 * time.Minute), SessionMax: config.Duration(time.Hour), TermsURL: tc.url}
+		if err := p.Validate(); (err == nil) != tc.ok || (err != nil && !strings.Contains(err.Error(), "web.portal.terms_url")) {
+			t.Errorf("[web.portal] terms_url = %q: %v, want ok %v", tc.url, err, tc.ok)
 		}
 	}
 }

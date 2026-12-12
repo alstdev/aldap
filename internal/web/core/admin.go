@@ -44,6 +44,8 @@ type SessionInfo struct {
 	// StepUpRequired says that a sensitive action would ask for a fresh
 	// 2FA code now.
 	StepUpRequired bool `json:"step_up_required"`
+	// Version is the version of the core.
+	Version string `json:"version"`
 }
 
 // Login is a new session; Session and CSRF are returned once.

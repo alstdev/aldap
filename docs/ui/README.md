@@ -41,6 +41,7 @@ The mockups use only features that work in the supported browsers (`SPEC.md` §2
 | `admin-users.html` | Users list |
 | `admin-user.html` | User card |
 | `admin-user-actions.html` | User card with the block form open and a created password link |
+| `admin-licenses.html` | Licences of the panel: the same list as on the user page, opened from the bottom line; no menu item is current |
 
 ## Colours
 
@@ -69,6 +70,8 @@ One set of CSS variables; the dark values apply when the system theme is dark or
 - Top bar on every page: the name on the left (the organisation on the user page, the product and the mode in the admin panel), one menu button with three dots on the right. The menu holds the language and the theme and nothing else.
 - User page: one column, at most 440 px wide; from 640 px of page width the column sits in a card.
 - Admin panel: navigation on the left, content on the right; on a narrow screen the navigation moves above the content; wide tables scroll inside their own block.
+- Bottom line of the admin panel on every page after sign-in: the version of the service and the «Licences» link, across the whole width under the navigation and the content, 14 px, colour `--muted`, a `--line` border on top. When the panel has another version, it is shown too. The sign-in pages have no bottom line.
+- Bottom line of the user page: «Terms of use» when an address is set, and «Licences». No version.
 - A field has a label, an optional hint above the field and a height of 48 px (44 px in the admin panel). Buttons and links are at least 44 px high.
 - A state is never shown by colour alone: every chip has an icon and a text.
 - The password field has an eye button inside it; the eye is crossed out while the password is visible.
@@ -87,5 +90,7 @@ One set of CSS variables; the dark values apply when the system theme is dark or
 | temporary lock | тимчасове блокування |
 | directory copy | копія каталогу |
 | password storage | сховище паролів |
+| licences | ліцензії |
+| terms of use | умови користування |
 
 The bare word «code» is not used: it is always a 2FA code or the code from a password link.

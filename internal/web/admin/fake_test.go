@@ -21,11 +21,14 @@ import (
 
 // Example values of the tests (never real credentials).
 const (
-	testOrigin   = "https://admin.example.org"
-	testHost     = "admin.example.org"
-	testSession  = "c2Vzc2lvbi1pZC1mb3ItdGVzdHMtMDEyMzQ1Njc4OWFiY2RlZg"
-	testCSRF     = "Y3NyZi10b2tlbi1mb3ItdGVzdHMtMDEyMzQ1Njc4OWFiY2RlZg"
-	testUser     = "j.smith"
+	testOrigin  = "https://admin.example.org"
+	testHost    = "admin.example.org"
+	testSession = "c2Vzc2lvbi1pZC1mb3ItdGVzdHMtMDEyMzQ1Njc4OWFiY2RlZg"
+	testCSRF    = "Y3NyZi10b2tlbi1mb3ItdGVzdHMtMDEyMzQ1Njc4OWFiY2RlZg"
+	testUser    = "j.smith"
+	// testVersion is the version of the core and of the panel in the
+	// mockups.
+	testVersion  = "v0.19.0"
 	testPassword = "correct horse battery staple 1"
 	testCode     = "123456"
 	testLink     = "3F8Z-QW2N-K7VB"
@@ -49,6 +52,8 @@ type fakeCore struct {
 	kinds []string
 	// role is the role of the signed-in administrator.
 	role string
+	// version is the version of the core.
+	version string
 	// signedIn is true while the session exists.
 	signedIn bool
 	// err, when set, is returned by every call (the core is down).
@@ -87,7 +92,7 @@ type fakeCore struct {
 }
 
 func newFakeCore() *fakeCore {
-	return &fakeCore{mode: core.ModeVault, kinds: []string{core.KindEmergency, core.KindDirectory}, role: core.RoleAdmin,
+	return &fakeCore{mode: core.ModeVault, kinds: []string{core.KindEmergency, core.KindDirectory}, role: core.RoleAdmin, version: testVersion,
 		overview: sampleOverview(), held: map[string]core.HeldSnapshot{},
 		users: sampleUsers(), cards: map[string]core.UserCard{dnKoval: sampleCard()}, blocks: sampleBlocks(),
 		locks: []core.Lock{
@@ -188,7 +193,9 @@ func (f *fakeCore) AdminLogin(_ context.Context, who core.Caller, kind, username
 }
 
 func (f *fakeCore) sessionInfo(kind string) core.SessionInfo {
-	return core.SessionInfo{Account: testUser, Kind: kind, Role: f.role, Expires: testNow.Add(time.Hour)}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return core.SessionInfo{Account: testUser, Kind: kind, Role: f.role, Expires: testNow.Add(time.Hour), Version: f.version}
 }
 
 func (f *fakeCore) AdminSession(_ context.Context, who core.Caller) (core.SessionInfo, error) {
@@ -695,7 +702,7 @@ func newEnv(t *testing.T) *env {
 	t.Helper()
 	e := &env{t: t, core: newFakeCore(), logs: &strings.Builder{}, cookies: map[string]string{}}
 	log := slog.New(slog.NewTextHandler(&syncWriter{w: e.logs}, nil))
-	h, err := New(Options{Core: e.core, Logger: log, Now: func() time.Time { return testNow }})
+	h, err := New(Options{Core: e.core, Logger: log, Now: func() time.Time { return testNow }, Version: testVersion})
 	if err != nil {
 		t.Fatal(err)
 	}

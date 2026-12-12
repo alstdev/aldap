@@ -34,6 +34,13 @@ func TestCheckNoInline_Cases(t *testing.T) {
 		{"font of another site", `<link rel="stylesheet" href="https://fonts.example.org/a.css">`, "resource of another site"},
 		{"protocol-relative script", `<script src="//cdn.example.org/a.js"></script>`, "resource of another site"},
 		{"form to another site", `<form action="https://evil.example.org/">`, "resource of another site"},
+		{"link that leaves the site", `<a href="https://example.org/terms" rel="noopener noreferrer">Terms</a>`, ""},
+		{"link to another site without rel", `<a href="https://example.org/terms">Terms</a>`, "resource of another site"},
+		{"link to another site with noopener only", `<a href="https://example.org/terms" rel="noopener">Terms</a>`, "resource of another site"},
+		{"plain http link to another site", `<a href="http://example.org/terms" rel="noopener noreferrer">Terms</a>`, "resource of another site"},
+		{"link with a style", `<a href="https://example.org/terms" rel="noopener noreferrer" style="x">Terms</a>`, "resource of another site"},
+		{"stylesheet in the shape of a link", `<link href="https://example.org/a.css" rel="noopener noreferrer">`, "resource of another site"},
+		{"image in an anchor tag", `<a href="https://example.org/" rel="noopener noreferrer" ping="https://example.org/p">x</a>`, "resource of another site"},
 	}
 	for _, tc := range cases {
 		r := &recorder{}

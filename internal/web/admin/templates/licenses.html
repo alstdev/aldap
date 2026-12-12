@@ -1,0 +1,14 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+<div class="licenses-box">
+<div class="head">
+<h1>{{.T "licenses.title"}}</h1>
+<span class="lead">{{.T "licenses.lead.panel"}}</span>
+</div>
+{{template "licenses" .}}
+</div>
+</main>
+</div>
+{{template "foot" .}}{{end}}

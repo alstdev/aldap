@@ -22,6 +22,10 @@ mode = "Mode:"
 signout = "Sign out"
 skip = "Skip to content"
 
+[foot]
+version = "ALDAP {version}"
+web = "Panel {version}"
+
 [role]
 admin = "Administrator"
 operator = "Operator"
@@ -181,6 +185,10 @@ title = "Accounts without an identifier"
 [overview.keys.nokey.text]
 one = "Directory {upstream}: {n} account has no value of the attribute {attribute} or several. It cannot sign in with a password stored here or use the password page."
 other = "Directory {upstream}: {n} accounts have no value of the attribute {attribute} or several. They cannot sign in with passwords stored here or use the password page."
+[overview.versions]
+title = "The panel and the service have different versions"
+text = "Service: {core}. Panel: {web}. Build both images from the same source archive and restart them."
+unknown = "unknown"
 [overview.servers]
 title = "Directory servers"
 up = "Available"
@@ -579,6 +587,10 @@ hint = "Shown on the password page."
 [settings.support]
 label = "Support contacts"
 hint = "Shown on the password page to people who cannot sign in."
+[settings.terms]
+label = "Address of the terms of use"
+hint = "The «Terms of use» link at the bottom of the password page leads here. Leave the field empty for no link."
+error = "Enter an address that starts with https://, or leave the field empty."
 [settings.text_error]
 one = "Enter at most {n} character."
 other = "Enter at most {n} characters."
@@ -657,6 +669,7 @@ other = "{n} more users are not shown."
 sub = "Work account password"
 down = "This page cannot reach the service right now. Try again in a minute."
 back = "Back to your account"
+terms = "Terms of use"
 [portal.username]
 hint = "The same one you use at work, for example j.smith"
 [portal.password]
@@ -779,13 +792,17 @@ password = "The password is not correct. Check it and try again."
 code = "The 2FA code is not correct. Enter the next code the app shows."
 expired = "The time for connecting has run out. Start connecting again."
 [portal.licenses]
+back = "Back"
+
+[licenses]
 title = "Licences"
-lead = "The programs and data this page is made of, and the terms of their use."
 own = "This program"
 third = "Third-party components"
 text = "Licence text"
 go = "Go standard library"
-back = "Back"
-[portal.licenses.terms]
+[licenses.lead]
+page = "The programs and data this page is made of, and the terms of their use."
+panel = "The programs and data this panel is made of, and the terms of their use."
+[licenses.terms]
 own = "Licence: {license} · {copyright}"
 part = "Licence: {license}"

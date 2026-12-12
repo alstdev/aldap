@@ -13,13 +13,17 @@ var (
 	reAttr    = regexp.MustCompile(`(?s)\b(aria-label|title|placeholder|alt)="([^"]*)"`)
 	reSpace   = regexp.MustCompile(`[\s\x{00a0}\x{202f}]+`)
 
-	reScript     = regexp.MustCompile(`(?is)<script\b([^>]*)>(.*?)</script>`)
-	reStyleTag   = regexp.MustCompile(`(?i)<style\b`)
-	reStyleAttr  = regexp.MustCompile(`(?i)\sstyle\s*=`)
-	reHandler    = regexp.MustCompile(`(?i)\son[a-z]+\s*=`)
-	reJSURL      = regexp.MustCompile(`(?i)(href|src|action)\s*=\s*["']?\s*javascript:`)
-	reExternal   = regexp.MustCompile(`(?i)\b(src|href|action)\s*=\s*["']?\s*(https?:)?//`)
-	reSrcAttr    = regexp.MustCompile(`(?i)\bsrc\s*=`)
+	reScript    = regexp.MustCompile(`(?is)<script\b([^>]*)>(.*?)</script>`)
+	reStyleTag  = regexp.MustCompile(`(?i)<style\b`)
+	reStyleAttr = regexp.MustCompile(`(?i)\sstyle\s*=`)
+	reHandler   = regexp.MustCompile(`(?i)\son[a-z]+\s*=`)
+	reJSURL     = regexp.MustCompile(`(?i)(href|src|action)\s*=\s*["']?\s*javascript:`)
+	reExternal  = regexp.MustCompile(`(?i)\b(src|href|action)\s*=\s*["']?\s*(https?:)?//`)
+	reSrcAttr   = regexp.MustCompile(`(?i)\bsrc\s*=`)
+	// reOutLink is a link that leaves for another site: an anchor with an
+	// https address only, that gives the new page neither a handle to
+	// this one nor its address (SPEC §22.1). It loads nothing.
+	reOutLink    = regexp.MustCompile(`(?is)^<a\s+href="https://[^"\s]+"\s+rel="noopener noreferrer">$`)
 	inlineTags   = map[string]bool{"b": true, "strong": true, "code": true, "span": true, "em": true, "small": true, "i": true, "u": true, "abbr": true, "time": true, "kbd": true, "bdi": true}
 	norm         = strings.NewReplacer(" ", " ", " ", " ")
 	_            = norm
@@ -87,6 +91,9 @@ func CheckNoInline(t Reporter, name, page string) {
 			"style attribute": reStyleAttr, "event handler attribute": reHandler,
 			"javascript: address": reJSURL, "resource of another site": reExternal,
 		} {
+			if re == reExternal && reOutLink.MatchString(tag) {
+				continue
+			}
 			if re.MatchString(tag) {
 				t.Errorf("%s: %s: %.120q", name, what, tag)
 			}

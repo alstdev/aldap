@@ -131,6 +131,8 @@ const (
 	GeneratorMaxLength = 128
 	OrgNameMaxLen      = 128
 	SupportMaxLen      = 512
+	// TermsMaxLen bounds the address of the terms of use, in bytes.
+	TermsMaxLen = 2048
 	// Kinds of the password generator.
 	GeneratorWords = "words"
 	GeneratorChars = "chars"

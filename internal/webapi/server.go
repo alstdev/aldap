@@ -79,6 +79,9 @@ type SecretResolver interface {
 type Options struct {
 	// Mode is server.mode: proxy or vault.
 	Mode string
+	// Version is the version of the core, told to a signed-in
+	// administrator only (SPEC §21.3).
+	Version string
 	// Counters keeps the sign-in counters across restarts (nil = memory).
 	Counters CounterStore
 	// Directory checks the administrators from the directory (nil = only

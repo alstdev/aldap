@@ -2199,6 +2199,48 @@ func (p *WebPortal) validate(path string, rep *Report) {
 			rep.errorf(path+".base_url", "%v", err)
 		}
 	}
+	if p.TermsURL != "" {
+		if err := CheckTermsURL(p.TermsURL); err != nil {
+			rep.errorf(path+".terms_url", "%v", err)
+		}
+	}
+}
+
+// WebMaxTermsURL bounds the address of the terms of use.
+const WebMaxTermsURL = 2048
+
+// CheckTermsURL checks the address of the terms of use of the user page
+// (SPEC §22.1): an https address with a host and no user, at most
+// WebMaxTermsURL bytes, without spaces or control characters. A path, a
+// query and a fragment are allowed.
+func CheckTermsURL(raw string) error {
+	const form = "must be an https:// address with a host and no user name"
+	if len(raw) > WebMaxTermsURL {
+		return fmt.Errorf("must be at most %d characters", WebMaxTermsURL)
+	}
+	if !utf8.ValidString(raw) {
+		return errors.New("must be valid UTF-8")
+	}
+	for _, r := range raw {
+		if unicode.IsControl(r) || unicode.IsSpace(r) || r == '\\' {
+			return errors.New("must not contain spaces, control characters or backslashes")
+		}
+	}
+	if !strings.HasPrefix(raw, "https://") {
+		return errors.New(form)
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.Opaque != "" {
+		return errors.New(form)
+	}
+	if p := u.Port(); p != "" {
+		if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 {
+			return errors.New("port must be 1-65535")
+		}
+	} else if strings.HasSuffix(u.Host, ":") {
+		return errors.New(form)
+	}
+	return nil
 }
 
 // webMaxSiteURL bounds the address of a site.

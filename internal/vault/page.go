@@ -1,8 +1,9 @@
 package vault
 
 // This file: the settings of the user page an administrator may change
-// in the panel (SPEC §18.6, §21.3): the password generator, the name of
-// the organization and the support contacts. Like the policy they start
+// in the panel (SPEC §18.6, §21.3, §22.1): the password generator, the
+// name of the organization, the support contacts and the address of the
+// terms of use. Like the policy they start
 // from the configuration; a value kept in the store takes precedence.
 
 import (
@@ -11,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"aldap/internal/config"
 	"aldap/internal/store"
 )
 
@@ -47,6 +49,8 @@ type Page struct {
 	Generator       Generator `json:"generator"`
 	OrgName         string    `json:"org_name"`
 	SupportContacts string    `json:"support_contacts"`
+	// TermsURL is the address of the terms of use; empty = no link.
+	TermsURL string `json:"terms_url"`
 }
 
 // GeneratorOverride holds the generator values kept in the store.
@@ -62,6 +66,8 @@ type PageOverride struct {
 	Generator       GeneratorOverride `json:"generator"`
 	OrgName         *string           `json:"org_name,omitempty"`
 	SupportContacts *string           `json:"support_contacts,omitempty"`
+	// TermsURL set to "" removes the link the configuration has.
+	TermsURL *string `json:"terms_url,omitempty"`
 }
 
 // pageText reports why s cannot be shown on the page: too long, not
@@ -103,6 +109,11 @@ func (o PageOverride) check() map[string]error {
 			out["support_contacts"] = err
 		}
 	}
+	if t := o.TermsURL; t != nil && *t != "" {
+		if err := config.CheckTermsURL(*t); err != nil {
+			out["terms_url"] = fmt.Errorf("terms_url %w", err)
+		}
+	}
 	return out
 }
 
@@ -110,7 +121,7 @@ func (o PageOverride) check() map[string]error {
 func (o PageOverride) Validate() error {
 	bad := o.check()
 	// A fixed order keeps the message the same from call to call.
-	for _, k := range []string{"generator.kind", "generator.words", "generator.length", "org_name", "support_contacts"} {
+	for _, k := range []string{"generator.kind", "generator.words", "generator.length", "org_name", "support_contacts", "terms_url"} {
 		if err := bad[k]; err != nil {
 			return err
 		}
@@ -136,6 +147,9 @@ func (o PageOverride) valid() PageOverride {
 	if bad["support_contacts"] != nil {
 		o.SupportContacts = nil
 	}
+	if bad["terms_url"] != nil {
+		o.TermsURL = nil
+	}
 	return o
 }
 
@@ -156,12 +170,15 @@ func (o PageOverride) Apply(base Page) Page {
 	if v := o.SupportContacts; v != nil {
 		base.SupportContacts = *v
 	}
+	if v := o.TermsURL; v != nil {
+		base.TermsURL = *v
+	}
 	return base
 }
 
 // Empty reports an override that changes nothing.
 func (o PageOverride) Empty() bool {
-	return o.Generator.Kind == nil && o.Generator.Words == nil && o.Generator.Length == nil && o.OrgName == nil && o.SupportContacts == nil
+	return o.Generator.Kind == nil && o.Generator.Words == nil && o.Generator.Length == nil && o.OrgName == nil && o.SupportContacts == nil && o.TermsURL == nil
 }
 
 // Page returns the page settings in force: the configuration with the

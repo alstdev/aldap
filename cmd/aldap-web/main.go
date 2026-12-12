@@ -132,7 +132,7 @@ var adminRole = role{
 	command: "admin",
 	title:   "administrator panel",
 	build: func(client *core.Client, log *slog.Logger) (http.Handler, func(http.ResponseWriter, *http.Request, int), error) {
-		panel, err := admin.New(admin.Options{Core: client, Logger: log})
+		panel, err := admin.New(admin.Options{Core: client, Logger: log, Version: version})
 		if err != nil {
 			return nil, nil, err
 		}

@@ -153,7 +153,7 @@ func portalError(err error) error {
 func pageSettings(cfg *config.Config) vault.Page {
 	g := cfg.Vault.Generator
 	return vault.Page{Generator: vault.Generator{Kind: g.Kind, Words: g.Words, Length: g.Length},
-		OrgName: cfg.Web.Portal.OrgName, SupportContacts: cfg.Web.Portal.SupportContacts}
+		OrgName: cfg.Web.Portal.OrgName, SupportContacts: cfg.Web.Portal.SupportContacts, TermsURL: cfg.Web.Portal.TermsURL}
 }
 
 // PortalInfo implements webapi.Portal.
@@ -174,7 +174,7 @@ func (c *controller) PortalInfo() (webapi.PortalInfo, error) {
 	// A password of random characters is never shorter or longer than
 	// the policy allows, whatever the generator is set to.
 	page.Generator.Length = min(max(page.Generator.Length, pol.MinLength), pol.MaxLength)
-	info := webapi.PortalInfo{OrgName: page.OrgName, SupportContacts: page.SupportContacts, Policy: pol, Symbols: vault.Symbols,
+	info := webapi.PortalInfo{OrgName: page.OrgName, SupportContacts: page.SupportContacts, TermsURL: page.TermsURL, Policy: pol, Symbols: vault.Symbols,
 		BreachedCheck: d.cfg.Vault.Policy.BreachedCheck != "off", Generator: page.Generator}
 	now := v.now()
 	for _, sp := range d.profiles {

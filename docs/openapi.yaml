@@ -273,13 +273,14 @@ components:
         code: { type: string, description: 2FA code, six digits }
     WebSession:
       type: object
-      required: [account, kind, role, expires, step_up_required]
+      required: [account, kind, role, expires, step_up_required, version]
       properties:
         account: { type: string }
         kind: { type: string, enum: [emergency, directory] }
         role: { type: string, enum: [viewer, operator, admin] }
         expires: { type: string, format: date-time, description: when the session ends if no further call is made }
         step_up_required: { type: boolean, description: a sensitive action would ask for a 2FA code now }
+        version: { type: string, description: version of the core, shown in the bottom line of the panel }
     WebLogin:
       description: The only answer that carries the session identifier and its CSRF token.
       allOf:
@@ -476,12 +477,13 @@ components:
         length: { type: integer, minimum: 8, maximum: 128, description: characters of a chars password }
     WebPage:
       type: object
-      required: [generator, org_name, support_contacts]
+      required: [generator, org_name, support_contacts, terms_url]
       description: Settings of the user page.
       properties:
         generator: { $ref: "#/components/schemas/WebGenerator" }
         org_name: { type: string, maxLength: 128 }
         support_contacts: { type: string, maxLength: 512, description: line breaks allowed }
+        terms_url: { type: string, maxLength: 2048, description: "address of the terms of use: https:// only; empty means no link" }
     WebPageStored:
       type: object
       description: Settings of the user page kept in the store; an absent value is the one of the configuration.
@@ -494,13 +496,15 @@ components:
             length: { type: integer, minimum: 8, maximum: 128 }
         org_name: { type: string, maxLength: 128 }
         support_contacts: { type: string, maxLength: 512 }
+        terms_url: { type: string, maxLength: 2048, description: "https:// only; an empty text removes the link of the configuration" }
     PortalInfo:
       type: object
-      required: [org_name, support_contacts, policy, symbols, breached_check, generator, transition]
+      required: [org_name, support_contacts, terms_url, policy, symbols, breached_check, generator, transition]
       description: What the user page shows before a session exists.
       properties:
         org_name: { type: string }
         support_contacts: { type: string }
+        terms_url: { type: string, description: address of the terms of use; empty means no link }
         policy: { $ref: "#/components/schemas/WebPolicy" }
         symbols: { type: string, description: the characters require_symbol accepts }
         breached_check: { type: boolean, description: new passwords are compared with a list of breached ones }

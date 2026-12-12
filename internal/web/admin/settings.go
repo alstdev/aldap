@@ -2,9 +2,11 @@ package admin
 
 import (
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"aldap/internal/web"
@@ -17,6 +19,7 @@ const (
 	fieldCheck  = "check"
 	fieldText   = "text"
 	fieldArea   = "area"
+	fieldURL    = "url"
 	fieldChoice = "choice"
 )
 
@@ -82,7 +85,7 @@ type settingsForm struct {
 	denyUsername                          bool
 	linkMinutes                           string
 	generatorKind, generatorWords, genLen string
-	orgName, support                      string
+	orgName, support, terms               string
 }
 
 // formOf fills the form with the values in force.
@@ -96,7 +99,7 @@ func formOf(s core.Settings) settingsForm {
 	if pg := s.Page; pg != nil {
 		e := pg.Effective
 		f.generatorKind, f.generatorWords, f.genLen = e.Generator.Kind, strconv.Itoa(e.Generator.Words), strconv.Itoa(e.Generator.Length)
-		f.orgName, f.support = e.OrgName, e.SupportContacts
+		f.orgName, f.support, f.terms = e.OrgName, e.SupportContacts, e.TermsURL
 	}
 	return f
 }
@@ -112,6 +115,7 @@ func formFrom(r *http.Request) settingsForm {
 		linkMinutes:   get("link_minutes"),
 		generatorKind: get("generator_kind"), generatorWords: get("generator_words"), genLen: get("generator_length"),
 		orgName: get("org_name"), support: strings.TrimSpace(strings.ReplaceAll(r.PostForm.Get("support_contacts"), "\r\n", "\n")),
+		terms: get("terms_url"),
 	}
 }
 
@@ -160,6 +164,14 @@ func (h *Handler) settingsPage(w http.ResponseWriter, base *panelPage, s core.Se
 		v.Kind, v.Input, v.Max = kind, input, limit
 		if refused[name] {
 			v.Error = p.N("settings.text_error", limit)
+		}
+		return v
+	}
+	// terms takes the message of a refused address: the scheme, not the
+	// length, is what is usually wrong.
+	terms := func(v settingView) settingView {
+		if v.Error != "" {
+			v.Error = p.T("settings.terms.error")
 		}
 		return v
 	}
@@ -218,6 +230,7 @@ func (h *Handler) settingsPage(w http.ResponseWriter, base *panelPage, s core.Se
 		p.Page = []settingView{
 			text("settings.org_name.", "org_name", e.OrgName, form.orgName, fieldText, core.OrgNameMaxLen),
 			text("settings.support.", "support_contacts", e.SupportContacts, form.support, fieldArea, core.SupportMaxLen),
+			terms(text("settings.terms.", "terms_url", e.TermsURL, form.terms, fieldURL, core.TermsMaxLen)),
 		}
 	}
 	if status != http.StatusOK {
@@ -295,11 +308,15 @@ func (f settingsForm) update(s core.Settings, vault bool) (core.SettingsUpdate, 
 		if utf8.RuneCountInString(f.support) > core.SupportMaxLen {
 			bad["support_contacts"] = true
 		}
+		if f.terms != "" && !termsURL(f.terms) {
+			bad["terms_url"] = true
+		}
 		up.Page = &core.UserPageOverride{
 			Generator: core.GeneratorOverride{Kind: pick(kind, e.Generator.Kind, c.Generator.Kind, st.Generator.Kind),
 				Words: pick(words, e.Generator.Words, c.Generator.Words, st.Generator.Words), Length: pick(length, e.Generator.Length, c.Generator.Length, st.Generator.Length)},
 			OrgName:         pick(f.orgName, e.OrgName, c.OrgName, st.OrgName),
 			SupportContacts: pick(f.support, e.SupportContacts, c.SupportContacts, st.SupportContacts),
+			TermsURL:        pick(f.terms, e.TermsURL, c.TermsURL, st.TermsURL),
 		}
 	}
 	return up, bad
@@ -332,6 +349,29 @@ func (h *Handler) settingsSave(w http.ResponseWriter, r *http.Request) {
 		h.settingsPage(w, p, s, form, nil, http.StatusUnprocessableEntity)
 	case answered:
 	}
+}
+
+// termsURL reports an address the core takes for the terms of use: the
+// rule of config.CheckTermsURL, checked here so that the form names the
+// field (a test compares the two).
+func termsURL(raw string) bool {
+	if len(raw) > core.TermsMaxLen || !utf8.ValidString(raw) || !strings.HasPrefix(raw, "https://") {
+		return false
+	}
+	for _, r := range raw {
+		if unicode.IsControl(r) || unicode.IsSpace(r) || r == '\\' {
+			return false
+		}
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.Opaque != "" {
+		return false
+	}
+	if p := u.Port(); p != "" {
+		n, err := strconv.Atoi(p)
+		return err == nil && n >= 1 && n <= 65535
+	}
+	return !strings.HasSuffix(u.Host, ":")
 }
 
 func orDash(s string) string {

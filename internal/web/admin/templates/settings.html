@@ -19,6 +19,7 @@
 {{else}}<div class="setting-text"><label class="strong" for="s-{{.Name}}">{{.Label}}</label><span class="small muted" id="s-{{.Name}}-hint">{{.Hint}}</span></div>
 <div class="setting-input">
 {{if eq .Kind "number"}}<span class="with-unit"><input class="input input-number" id="s-{{.Name}}" name="{{.Name}}" type="number" inputmode="numeric" min="{{.Min}}" max="{{.Max}}" step="1" required value="{{.Input}}" aria-describedby="s-{{.Name}}-hint{{if .Error}} s-{{.Name}}-error{{end}}"{{if .Error}} aria-invalid="true"{{end}}>{{if .Unit}} <span class="muted">{{.Unit}}</span>{{end}}</span>
+{{else if eq .Kind "url"}}<input class="input" id="s-{{.Name}}" name="{{.Name}}" type="url" inputmode="url" autocomplete="off" spellcheck="false" maxlength="{{.Max}}" value="{{.Input}}" aria-describedby="s-{{.Name}}-hint{{if .Error}} s-{{.Name}}-error{{end}}"{{if .Error}} aria-invalid="true"{{end}}>
 {{else if eq .Kind "area"}}<textarea class="input input-area" id="s-{{.Name}}" name="{{.Name}}" rows="4" maxlength="{{.Max}}" aria-describedby="s-{{.Name}}-hint{{if .Error}} s-{{.Name}}-error{{end}}"{{if .Error}} aria-invalid="true"{{end}}>{{.Input}}</textarea>
 {{else}}<input class="input" id="s-{{.Name}}" name="{{.Name}}" type="text" autocomplete="off" maxlength="{{.Max}}" value="{{.Input}}" aria-describedby="s-{{.Name}}-hint{{if .Error}} s-{{.Name}}-error{{end}}"{{if .Error}} aria-invalid="true"{{end}}>
 {{end}}{{if .Error}}<span class="field-error" id="s-{{.Name}}-error">{{.Error}}</span>{{end}}
@@ -64,4 +65,5 @@
 </div>
 </form>{{end}}
 </main>
-</div>{{end}}
+</div>
+{{template "foot" .}}{{end}}

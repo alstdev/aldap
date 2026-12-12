@@ -144,6 +144,7 @@ type WebPortal struct {
 	OrgName         string   `toml:"org_name" doc:"Name of the organization shown on the user page (at most 128 characters)."`
 	SupportContacts string   `toml:"support_contacts" doc:"Whom a user asks for help, shown on the user page (at most 512 characters; line breaks allowed)."`
 	BaseURL         string   `toml:"base_url" doc:"Address of the user page as people open it: https://host or https://host:port. When set, a created password link is given as a full address; without it, as its code alone."`
+	TermsURL        string   `toml:"terms_url" doc:"Address of the terms of use, linked at the bottom of the user page (https:// only, at most 2048 characters). Without it the page has no such link."`
 }
 
 // WebTLS holds [web.tls].
