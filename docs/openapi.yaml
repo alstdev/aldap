@@ -7,7 +7,9 @@ info:
     Bearer tokens ([[api.token]]) carry scopes; admin implies every scope. The IPC
     socket ([server].ipc_socket, unix 0600) needs no token and acts as admin.
     Every call to a locks:write or admin endpoint, refused ones included, emits
-    api_call{method, path, token_name, client_ip, status}. Errors are {error, code}.
+    api_call{method, path, token_name, client_ip, status}; so does every call under /v1/dir,
+    reads included, because the own directory holds people's data. Errors are {error, code};
+    a refused field of the own directory adds field.
     401 (no or unknown token), 403 (insufficient_scope, forbidden_source) and
     429 (rate_limit_rps per client address) apply to every non-public operation.
     Operations with x-scope ipc are served on the IPC socket only: no token opens them
@@ -29,6 +31,7 @@ components:
       properties:
         error: { type: string }
         code: { type: string }
+        field: { type: string, description: "the refused field of the own directory (uid, mail, parent, member…)" }
     Lock:
       type: object
       required: [target, key, until, source]
@@ -128,7 +131,7 @@ components:
       required: [mode, configured, state, blocks]
       description: The state of the store; never a key or a key half.
       properties:
-        mode: { type: string, enum: [proxy, vault] }
+        mode: { type: string, enum: [proxy, vault, standalone] }
         configured: { type: boolean, description: "the configuration has [store]" }
         state: { type: string, enum: [none, locked, unlocked] }
         reason: { type: string, description: "why the store is locked (store_locked event reason)" }
@@ -261,7 +264,7 @@ components:
       type: object
       required: [mode, kinds]
       properties:
-        mode: { type: string, enum: [proxy, vault] }
+        mode: { type: string, enum: [proxy, vault, standalone] }
         kinds: { type: array, items: { type: string, enum: [emergency, directory] }, description: account kinds that can sign in }
     WebLoginRequest:
       type: object
@@ -432,7 +435,7 @@ components:
       required: [mode, link]
       description: The values the panel may change; they are kept in the store and take precedence over the configuration.
       properties:
-        mode: { type: string, enum: [proxy, vault] }
+        mode: { type: string, enum: [proxy, vault, standalone] }
         policy:
           type: object
           required: [configured, stored, effective, warnings]
@@ -591,7 +594,7 @@ components:
       type: object
       required: [mode, version, upstreams, replicas, store, blocks, locks, lock_accounts, lock_addresses, users, guard_percent, apps, events, warnings]
       properties:
-        mode: { type: string, enum: [proxy, vault] }
+        mode: { type: string, enum: [proxy, vault, standalone] }
         version: { type: string }
         upstreams:
           type: array
@@ -651,6 +654,125 @@ components:
       properties:
         decision: { type: string, enum: [approve, reject] }
         id: { type: string, description: the decision applies only to the snapshot with this id }
+    DirRef:
+      type: object
+      required: [id, kind, dn]
+      properties:
+        id: { type: string, format: uuid, description: entryUUID }
+        kind: { type: string, enum: [ou, user, group] }
+        dn: { type: string }
+    DirChange:
+      type: object
+      required: [at, by, action, fields]
+      description: One record of the history of an entry; it names the fields, never their values.
+      properties:
+        at: { type: string, format: date-time }
+        by: { type: string, description: "API token name, ipc, or aldap for the default tree" }
+        action: { type: string, enum: [create, update, move, rename, enable, disable, delete] }
+        fields: { type: array, items: { type: string } }
+    DirOU:
+      type: object
+      required: [id, dn, ou, parent, created, modified, version, entries]
+      properties:
+        id: { type: string, format: uuid, description: entryUUID }
+        dn: { type: string }
+        ou: { type: string }
+        parent: { type: string, description: "entryUUID of the parent unit; empty: the root (directory.local.base_dn)" }
+        created: { type: string, format: date-time }
+        modified: { type: string, format: date-time }
+        version: { type: integer, description: "grows with every change; send it back to refuse a change over another one (409 changed)" }
+        entries: { type: integer, description: "entries directly under the unit" }
+        history: { type: array, items: { $ref: "#/components/schemas/DirChange" }, description: "newest first, at most 100; in GET of one unit only" }
+    DirUser:
+      type: object
+      required: [id, dn, uid, sn, cn, disabled, parent, groups, created, modified, version]
+      description: A user of the own directory; never a password, a hash or a 2FA secret.
+      properties:
+        id: { type: string, format: uuid, description: entryUUID }
+        dn: { type: string }
+        uid: { type: string }
+        givenName: { type: string }
+        sn: { type: string }
+        cn: { type: string }
+        displayName: { type: string }
+        mail: { type: string }
+        telephoneNumber: { type: array, items: { type: string } }
+        mobile: { type: array, items: { type: string } }
+        title: { type: string }
+        departmentNumber: { type: string }
+        o: { type: string }
+        employeeNumber: { type: string }
+        description: { type: string }
+        preferredLanguage: { type: string }
+        disabled: { type: boolean }
+        expires: { type: string, format: date-time, description: "end of the account" }
+        parent: { type: string, description: "entryUUID of the unit; empty: the root" }
+        groups: { type: array, items: { $ref: "#/components/schemas/DirRef" }, description: "groups that name the user as a member directly" }
+        created: { type: string, format: date-time }
+        modified: { type: string, format: date-time }
+        version: { type: integer }
+        history: { type: array, items: { $ref: "#/components/schemas/DirChange" }, description: "newest first, at most 100; in GET of one user only" }
+    DirGroup:
+      type: object
+      required: [id, dn, cn, parent, members, groups, created, modified, version]
+      properties:
+        id: { type: string, format: uuid, description: entryUUID }
+        dn: { type: string }
+        cn: { type: string }
+        description: { type: string }
+        parent: { type: string, description: "entryUUID of the unit; empty: the root" }
+        members: { type: array, items: { $ref: "#/components/schemas/DirRef" }, description: "direct members: users and groups" }
+        groups: { type: array, items: { $ref: "#/components/schemas/DirRef" }, description: "groups that name the group as a member directly" }
+        created: { type: string, format: date-time }
+        modified: { type: string, format: date-time }
+        version: { type: integer }
+        history: { type: array, items: { $ref: "#/components/schemas/DirChange" }, description: "newest first, at most 100; in GET of one group only" }
+    DirOUInput:
+      type: object
+      additionalProperties: false
+      description: "Create: ou and parent are required. Change: only the fields sent change."
+      properties:
+        ou: { type: string, maxLength: 64, description: "letters, digits, spaces and - _ . ' ( ) &; unique among the units of the parent, case ignored" }
+        parent: { type: string, description: "entryUUID of the parent unit; empty: the root" }
+        version: { type: integer, description: "when sent, the version of the unit now (409 changed otherwise)" }
+    DirUserInput:
+      type: object
+      additionalProperties: false
+      description: |
+        Create: uid, sn and parent are required. Change: only the fields sent change; an empty
+        string clears an optional field. Values are trimmed. cn made of givenName and sn follows
+        them; an empty cn is made of them again.
+      properties:
+        uid: { type: string, pattern: "^[a-z_][a-z0-9_.-]{0,31}$", description: "unique in the whole directory, case ignored" }
+        givenName: { type: string, maxLength: 128 }
+        sn: { type: string, maxLength: 128 }
+        cn: { type: string, maxLength: 128 }
+        displayName: { type: string, maxLength: 128 }
+        mail: { type: string, maxLength: 254, description: "a bare address; unique when directory.local.unique_mail = true" }
+        telephoneNumber: { type: array, maxItems: 10, items: { type: string, maxLength: 32 } }
+        mobile: { type: array, maxItems: 10, items: { type: string, maxLength: 32 } }
+        title: { type: string, maxLength: 256 }
+        departmentNumber: { type: string, maxLength: 256 }
+        o: { type: string, maxLength: 256 }
+        employeeNumber: { type: string, maxLength: 256 }
+        description: { type: string, maxLength: 1024 }
+        preferredLanguage: { type: string, description: "a language tag, e.g. uk or en-GB" }
+        disabled: { type: boolean }
+        expires: { type: string, description: "RFC 3339; empty: no end" }
+        parent: { type: string, description: "entryUUID of the unit; empty: the root" }
+        version: { type: integer, description: "when sent, the version of the user now (409 changed otherwise)" }
+    DirGroupInput:
+      type: object
+      additionalProperties: false
+      description: "Create: cn and parent are required. Change: only the fields sent change."
+      properties:
+        cn: { type: string, maxLength: 64, description: "unique in the whole directory, case ignored" }
+        description: { type: string, maxLength: 1024 }
+        parent: { type: string, description: "entryUUID of the unit; empty: the root" }
+        members: { type: array, maxItems: 10000, items: { type: string }, description: "entryUUIDs of users and groups; replaces the members" }
+        add_members: { type: array, items: { type: string } }
+        remove_members: { type: array, items: { type: string } }
+        version: { type: integer, description: "when sent, the version of the group now (409 changed otherwise)" }
   responses:
     Err:
       description: Error
@@ -966,6 +1088,178 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AdminTOTP" } } } }
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
+  /v1/dir/ous:
+    get:
+      x-scope: dir:read
+      description: The organizational units of the own directory, sorted from the root down. 404 not_standalone when server.mode is not standalone; 503 unavailable while the store is locked.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, required: [items, total], properties: { items: { type: array, items: { $ref: "#/components/schemas/DirOU" } }, total: { type: integer } } }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    post:
+      x-scope: dir:write
+      description: |
+        Creates an organizational unit. 400 invalid with field, 409 exists when the parent has a
+        unit of this name. 404 not_standalone when server.mode is not standalone; 503 unavailable while the store is locked.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DirOUInput" } } } }
+      responses:
+        "201": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/DirOU" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/dir/ous/{id}:
+    get:
+      x-scope: dir:read
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string }, description: entryUUID }
+      description: One organizational unit with its history.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DirOU" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    patch:
+      x-scope: dir:write
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string }, description: entryUUID }
+      description: |
+        Renames or moves a unit; the entries under it move with it and keep their entryUUID.
+        409 cycle when the parent is the unit itself or below it, 409 exists, 409 changed.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DirOUInput" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DirOU" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    delete:
+      x-scope: dir:write
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string }, description: entryUUID }
+        - { name: version, in: query, schema: { type: integer, minimum: 1 }, description: "when sent, the version of the unit now (409 changed otherwise)" }
+      description: Deletes an empty unit with its history; 409 not_empty while it holds any entry.
+      responses:
+        "204": { description: deleted }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/dir/users:
+    get:
+      x-scope: dir:read
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 256 }, description: "a part of uid, givenName, sn, cn, displayName or mail; case ignored" }
+        - { name: uid, in: query, schema: { type: string, maxLength: 256 }, description: "the exact login, case ignored" }
+        - { name: parent, in: query, schema: { type: string }, description: "entryUUID of a unit: only the users directly in it; empty value: the root" }
+        - { name: limit, in: query, schema: { type: integer, minimum: 0, maximum: 1000, default: 100 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      description: Users of the own directory sorted by uid; total counts every user the query selects. 404 not_standalone when server.mode is not standalone; 503 unavailable while the store is locked.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, required: [items, total], properties: { items: { type: array, items: { $ref: "#/components/schemas/DirUser" } }, total: { type: integer } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    post:
+      x-scope: dir:write
+      description: |
+        Creates a user without a password. 400 invalid and 409 exists name the field (uid, mail).
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DirUserInput" } } } }
+      responses:
+        "201": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/DirUser" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/dir/users/{id}:
+    get:
+      x-scope: dir:read
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string }, description: entryUUID }
+      description: One user with its direct groups and history.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DirUser" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    patch:
+      x-scope: dir:write
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string }, description: entryUUID }
+      description: |
+        Changes, renames (uid), moves (parent), enables or disables a user; entryUUID stays.
+        A change that sets every field to its value writes nothing. 409 exists, 409 changed.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DirUserInput" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DirUser" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/dir/groups:
+    get:
+      x-scope: dir:read
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 256 }, description: "a part of cn or description; case ignored" }
+        - { name: cn, in: query, schema: { type: string, maxLength: 256 }, description: "the exact name, case ignored" }
+        - { name: parent, in: query, schema: { type: string }, description: "entryUUID of a unit: only the groups directly in it; empty value: the root" }
+        - { name: limit, in: query, schema: { type: integer, minimum: 0, maximum: 1000, default: 100 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      description: Groups of the own directory sorted by cn. 404 not_standalone when server.mode is not standalone; 503 unavailable while the store is locked.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, required: [items, total], properties: { items: { type: array, items: { $ref: "#/components/schemas/DirGroup" } }, total: { type: integer } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    post:
+      x-scope: dir:write
+      description: |
+        Creates a group; an empty group is allowed. 409 exists (cn), 409 cycle (member), 400 invalid
+        when a member is not a user or a group.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DirGroupInput" } } } }
+      responses:
+        "201": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/DirGroup" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/dir/groups/{id}:
+    get:
+      x-scope: dir:read
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string }, description: entryUUID }
+      description: One group with its direct members, the groups it is in and its history.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DirGroup" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    patch:
+      x-scope: dir:write
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string }, description: entryUUID }
+      description: |
+        Renames, moves or describes a group and changes its members: members replaces the list,
+        add_members and remove_members change it. 409 cycle when a member holds the group itself.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DirGroupInput" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DirGroup" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/web/admin/info:
     get:
       x-scope: web:admin

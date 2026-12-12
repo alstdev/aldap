@@ -44,6 +44,8 @@ var a7Principals = []struct{ name, token string }{
 	{ScopeLocksRead, tokLocksR},
 	{ScopeLocksWrite, tokLocksW},
 	{ScopeStatusRead, tokStatus},
+	{ScopeDirRead, tokDirR},
+	{ScopeDirWrite, tokDirW},
 	{ScopeAdmin, tokAdmin},
 }
 

@@ -479,9 +479,10 @@ func (s *Server) handleTest(w http.ResponseWriter, r *http.Request, _ *call) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-func nonNil(s []string) []string {
+// nonNil makes an empty list encode as [] rather than null.
+func nonNil[T any](s []T) []T {
 	if s == nil {
-		return []string{}
+		return []T{}
 	}
 	return s
 }

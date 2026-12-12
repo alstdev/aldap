@@ -34,10 +34,13 @@ const (
 	tokLocksW  = "S3CR3T-locksw-0123456789abcdef012345678"
 	tokStatus  = "S3CR3T-status-0123456789abcdef012345678"
 	tokNetOnly = "S3CR3T-netonly-0123456789abcdef01234567"
+	tokDirR    = "S3CR3T-dirread-0123456789abcdef01234567"
+	tokDirW    = "S3CR3T-dirwrite-0123456789abcdef0123456"
 )
 
 var tokenOf = map[string]string{
 	ScopeAdmin: tokAdmin, ScopeEventsRead: tokEvents, ScopeLocksRead: tokLocksR, ScopeLocksWrite: tokLocksW, ScopeStatusRead: tokStatus,
+	ScopeDirRead: tokDirR, ScopeDirWrite: tokDirW,
 }
 
 type fakeBackend struct {
@@ -202,7 +205,7 @@ func apiConfig() config.API {
 	a := config.Default().API
 	a.Enabled = true
 	a.RateLimitRPS = 0
-	for _, sc := range []string{ScopeAdmin, ScopeEventsRead, ScopeLocksRead, ScopeLocksWrite, ScopeStatusRead} {
+	for _, sc := range []string{ScopeAdmin, ScopeEventsRead, ScopeLocksRead, ScopeLocksWrite, ScopeStatusRead, ScopeDirRead, ScopeDirWrite} {
 		a.Tokens = append(a.Tokens, config.APIToken{Name: "t-" + sc, Token: secret.Inline(tokenOf[sc]), Scopes: []string{sc}})
 	}
 	a.Tokens = append(a.Tokens, config.APIToken{Name: "netonly", Token: secret.Inline(tokNetOnly), Scopes: []string{ScopeAdmin}, AllowCIDRs: []string{"10.9.0.0/16"}})
@@ -276,7 +279,7 @@ func (e *env) records(kind string) []events.Record {
 
 // routeCall is a request that satisfies the validation of each route.
 func routeCall(rt Route) (path, body string) {
-	path = strings.NewReplacer("{target}", "ip", "{key}", "192.0.2.99", "{name}", "app", "{profile}", "app").Replace(rt.Path)
+	path = strings.NewReplacer("{target}", "ip", "{key}", "192.0.2.99", "{name}", "app", "{profile}", "app", "{id}", "00000000-0000-4000-8000-000000000000").Replace(rt.Path)
 	switch rt.Path {
 	case "/v1/locks":
 		body = `{"target":"ip","key":"192.0.2.99"}`
@@ -286,6 +289,9 @@ func routeCall(rt Route) (path, body string) {
 		body = "[server]\n"
 	case "/v1/profiles/{name}/test":
 		body = `{"base":"dc=aldap","filter":"(cn=a)"}`
+	}
+	if strings.HasPrefix(rt.Path, "/v1/dir/") && (rt.Method == http.MethodPost || rt.Method == http.MethodPatch) {
+		body = "{}"
 	}
 	return path, body
 }

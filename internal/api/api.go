@@ -122,6 +122,8 @@ type Options struct {
 	Metrics *metrics.Metrics
 	// Vault serves the store and the ALDAP blocks (nil = no [store]).
 	Vault Vault
+	// Directory serves /v1/dir (nil = server.mode is not standalone).
+	Directory Directory
 	// Emergency gives the 2FA secret of the emergency administrator for
 	// aldapctl admin totp-show (nil = no web API).
 	Emergency EmergencyAdmin
@@ -192,6 +194,19 @@ var routeTable = []route{
 	{Route{"POST", "/v1/store/unlock", ScopeAdmin}, (*Server).handleStoreUnlock},
 	{Route{"GET", "/v1/store/backup", ScopeAdmin}, (*Server).handleStoreBackup},
 	{Route{"GET", "/v1/admin/totp", ScopeIPC}, (*Server).handleAdminTOTP},
+	{Route{"GET", "/v1/dir/ous", ScopeDirRead}, (*Server).handleDirOUs},
+	{Route{"POST", "/v1/dir/ous", ScopeDirWrite}, (*Server).handleDirOUCreate},
+	{Route{"GET", "/v1/dir/ous/{id}", ScopeDirRead}, (*Server).handleDirOU},
+	{Route{"PATCH", "/v1/dir/ous/{id}", ScopeDirWrite}, (*Server).handleDirOUUpdate},
+	{Route{"DELETE", "/v1/dir/ous/{id}", ScopeDirWrite}, (*Server).handleDirOUDelete},
+	{Route{"GET", "/v1/dir/users", ScopeDirRead}, (*Server).handleDirUsers},
+	{Route{"POST", "/v1/dir/users", ScopeDirWrite}, (*Server).handleDirUserCreate},
+	{Route{"GET", "/v1/dir/users/{id}", ScopeDirRead}, (*Server).handleDirUser},
+	{Route{"PATCH", "/v1/dir/users/{id}", ScopeDirWrite}, (*Server).handleDirUserUpdate},
+	{Route{"GET", "/v1/dir/groups", ScopeDirRead}, (*Server).handleDirGroups},
+	{Route{"POST", "/v1/dir/groups", ScopeDirWrite}, (*Server).handleDirGroupCreate},
+	{Route{"GET", "/v1/dir/groups/{id}", ScopeDirRead}, (*Server).handleDirGroup},
+	{Route{"PATCH", "/v1/dir/groups/{id}", ScopeDirWrite}, (*Server).handleDirGroupUpdate},
 }
 
 // Routes lists every endpoint with its scope.
@@ -336,7 +351,8 @@ type call struct {
 
 // wrap applies the rate limit, authentication, scope and audit to a route.
 func (s *Server) wrap(k kind, rt route) http.Handler {
-	audited := rt.Scope == ScopeLocksWrite || rt.Scope == ScopeAdmin || rt.Scope == ScopeIPC
+	// The own directory holds people's data: reading it is audited too.
+	audited := rt.Scope == ScopeLocksWrite || rt.Scope == ScopeAdmin || rt.Scope == ScopeIPC || isDirScope(rt.Scope)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c := &call{kind: k, ip: remoteIP(r)}
 		rec := &recorder{ResponseWriter: w, status: http.StatusOK}
@@ -401,8 +417,8 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, c *call, scop
 	return true
 }
 
-// audit emits api_call for locks:write and admin endpoints (SPEC §7),
-// refused attempts included.
+// audit emits api_call for locks:write, admin and the own directory
+// endpoints (SPEC §7, §25.8), refused attempts included.
 func (s *Server) audit(r *http.Request, c *call, status int) {
 	ip := c.ip
 	if c.kind == kindIPC {
