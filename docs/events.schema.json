@@ -82,7 +82,6 @@
       "if": { "properties": { "event": { "const": "sync_expiry_warning" } } },
       "then": {
         "properties": {
-          "level": { "const": "high" },
           "data": {
             "type": "object",
             "required": ["profile", "before", "changed", "percent", "earliest"],
@@ -103,7 +102,6 @@
       "if": { "properties": { "event": { "const": "store_keys_migrated" } } },
       "then": {
         "properties": {
-          "level": { "const": "medium" },
           "data": {
             "type": "object",
             "required": ["upstream", "moved", "left"],

@@ -38,6 +38,8 @@ func TestSchema_EveryKindValidates(t *testing.T) {
 		events.SyncHeld:            {"profile": "p", "before": 40, "lost": 10, "percent": 25.0},
 		events.SyncApproved:        {"profile": "p", "before": 40, "lost": 10, "percent": 25.0, "by": "admin"},
 		events.SyncRejected:        {"profile": "p", "before": 40, "lost": 10, "percent": 25.0, "by": "admin"},
+		events.SyncExpiryWarning:   {"profile": "p", "before": 40, "changed": 10, "percent": 25.0, "earliest": "2027-03-01T00:00:00Z"},
+		events.StoreKeysMigrated:   {"upstream": "ldap", "moved": 120, "left": 2},
 		events.BindOK:              {"bind_kind": "user", "via": "local"},
 		events.PasswordSet:         {"via": "link"},
 		events.PasswordChanged:     {"via": "change"},
