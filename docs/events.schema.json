@@ -21,7 +21,7 @@
         "cert_expiring", "cert_renewed", "config_reload", "insecure_config", "shadow_diff",
         "api_call", "startup", "shutdown",
         "store_locked", "store_unlocked", "local_block_set", "local_block_removed",
-        "sync_held", "sync_approved", "sync_rejected",
+        "sync_held", "sync_approved", "sync_rejected", "sync_expiry_warning", "store_keys_migrated",
         "password_set", "password_changed",
         "password_link_created", "password_link_used", "password_link_revoked",
         "totp_enrolled", "totp_reset", "self_enrolled",
@@ -76,6 +76,45 @@
           }
         },
         "required": ["account"]
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "sync_expiry_warning" } } },
+      "then": {
+        "properties": {
+          "level": { "const": "high" },
+          "data": {
+            "type": "object",
+            "required": ["profile", "before", "changed", "percent", "earliest"],
+            "additionalProperties": false,
+            "properties": {
+              "profile": { "type": "string" },
+              "before": { "type": "integer", "minimum": 0 },
+              "changed": { "type": "integer", "minimum": 0 },
+              "percent": { "type": "number", "minimum": 0, "maximum": 100 },
+              "earliest": { "type": "string", "format": "date-time" }
+            }
+          }
+        },
+        "required": ["profile"]
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "store_keys_migrated" } } },
+      "then": {
+        "properties": {
+          "level": { "const": "medium" },
+          "data": {
+            "type": "object",
+            "required": ["upstream", "moved", "left"],
+            "additionalProperties": false,
+            "properties": {
+              "upstream": { "type": "string" },
+              "moved": { "type": "integer", "minimum": 0 },
+              "left": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
       }
     },
     {

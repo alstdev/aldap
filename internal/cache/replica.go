@@ -36,6 +36,11 @@ type ReplicaOptions struct {
 	// keeps the new copy for review instead of applying it. Nil: every
 	// complete sync is applied (proxy mode).
 	Guard func(cur, next any) (diff dirstate.Diff, hold bool)
+	// Expiry compares the end dates of a copy that becomes the current one
+	// with the copy it replaces (SPEC §17.3); warn emits
+	// sync_expiry_warning. Nothing is held for it. Nil: no warning (proxy
+	// mode).
+	Expiry func(cur, next any) (diff dirstate.ExpiryDiff, warn bool)
 	// OnApply is called with every copy that becomes the current one by a
 	// sync or an approval (the copy on disk, SPEC §17.1); not for Restore.
 	OnApply func(s *Snapshot)
@@ -167,6 +172,7 @@ func (r *Replica) Recheck(disk Snapshot) bool {
 	}
 	d, hold := r.o.Guard(disk.Data, cur.Data)
 	if !hold {
+		r.expiryCheck(disk.Data, cur.Data)
 		return false
 	}
 	disk.Source = SourceDisk
@@ -198,9 +204,10 @@ func (r *Replica) Decide(id string, approve bool, by string) (*Held, error) {
 	}
 	r.held.Store(nil)
 	kind, level := events.SyncRejected, events.LevelMedium
+	var prev *Snapshot
 	if approve {
 		s := h.Snap
-		r.snap.Store(&s)
+		prev = r.snap.Swap(&s)
 		kind = events.SyncApproved
 	}
 	r.stateMu.Unlock()
@@ -209,6 +216,9 @@ func (r *Replica) Decide(id string, approve bool, by string) (*Held, error) {
 		r.o.OnApply(&s)
 	}
 	r.o.Events.Emit(r.guardEvent(kind, level, h.Diff, by))
+	if approve && prev != nil {
+		r.expiryCheck(prev.Data, h.Snap.Data)
+	}
 	r.o.Logger.Info("held replica snapshot decided", "profile", r.o.Profile, "decision", kind, "by", by, "lost", h.Diff.Lost)
 	return h, nil
 }
@@ -281,7 +291,28 @@ func (r *Replica) Sync(ctx context.Context, fn SyncFunc) error {
 	ev.Data = map[string]any{"age_s": ageS, "entries": n}
 	r.o.Events.Emit(ev)
 	r.o.Logger.Info("replica synced", "profile", r.o.Profile, "entries", n)
+	if cur != nil {
+		r.expiryCheck(cur.Data, data)
+	}
 	return nil
+}
+
+// expiryCheck emits sync_expiry_warning when the copy that became the
+// current one sets or moves earlier the end dates of too many accounts of
+// the copy it replaced (SPEC §17.3). The copy is applied all the same.
+func (r *Replica) expiryCheck(cur, next any) {
+	if r.o.Expiry == nil {
+		return
+	}
+	d, warn := r.o.Expiry(cur, next)
+	if !warn {
+		return
+	}
+	data := map[string]any{"profile": r.o.Profile, "before": d.Before, "changed": d.Changed, "percent": d.Percent,
+		"earliest": d.Earliest.UTC().Format(time.RFC3339)}
+	r.o.Events.Emit(events.Event{Event: events.SyncExpiryWarning, Level: events.LevelHigh, Profile: r.o.Profile, Upstream: r.o.Upstream, Data: data})
+	r.o.Logger.Warn("replica sync sets or moves earlier the end dates of many accounts", "profile", r.o.Profile,
+		"before", d.Before, "changed", d.Changed, "percent", d.Percent, "earliest", d.Earliest.UTC().Format(time.RFC3339))
 }
 
 // hold keeps a new copy for review (stateMu held). sync_held is emitted

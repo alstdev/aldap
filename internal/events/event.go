@@ -50,6 +50,8 @@ const (
 	SyncHeld          = "sync_held"
 	SyncApproved      = "sync_approved"
 	SyncRejected      = "sync_rejected"
+	SyncExpiryWarning = "sync_expiry_warning"
+	StoreKeysMigrated = "store_keys_migrated"
 
 	PasswordSet         = "password_set"
 	PasswordChanged     = "password_changed"

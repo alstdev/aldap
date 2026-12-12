@@ -95,3 +95,57 @@ func (g Guard) Holds(d Diff) bool {
 	}
 	return int64(d.Lost)*100 > int64(g.Percent)*int64(d.Before)
 }
+
+// ExpiryDiff counts the end dates a new snapshot sets or moves earlier
+// (SPEC §17.3): accounts of the current copy that have an end date in the
+// snapshot and had none before, or a later one. Earliest is the earliest
+// such date. Dates moved later and accounts new in the snapshot are not
+// counted.
+type ExpiryDiff struct {
+	Before   int       `json:"before"`
+	Changed  int       `json:"changed"`
+	Percent  float64   `json:"percent"`
+	Earliest time.Time `json:"earliest"`
+}
+
+// CompareExpiry compares the end dates of a new snapshot with the current
+// copy.
+func CompareExpiry(before, after []Account) ExpiryDiff {
+	next := make(map[string]*Account, len(after))
+	for i := range after {
+		next[after[i].Key()] = &after[i]
+	}
+	d := ExpiryDiff{Before: len(before)}
+	for i := range before {
+		n, ok := next[before[i].Key()]
+		if !ok {
+			continue
+		}
+		end, set := n.ExpiresAt()
+		if !set {
+			continue
+		}
+		if was, had := before[i].ExpiresAt(); had && !end.Before(was) {
+			continue
+		}
+		d.Changed++
+		if d.Earliest.IsZero() || end.Before(d.Earliest) {
+			d.Earliest = end
+		}
+	}
+	if d.Before > 0 {
+		d.Percent = float64(int64(d.Changed)*1000/int64(d.Before)) / 10 // one decimal, rounded down
+	}
+	return d
+}
+
+// Warns reports whether a snapshot with this diff raises
+// sync_expiry_warning: the current copy has at least MinUsers accounts and
+// the snapshot sets or moves earlier the end date of more than Percent of
+// them, the threshold of Holds. Nothing is held for it.
+func (g Guard) Warns(d ExpiryDiff) bool {
+	if d.Before == 0 || d.Before < g.MinUsers {
+		return false
+	}
+	return int64(d.Changed)*100 > int64(g.Percent)*int64(d.Before)
+}

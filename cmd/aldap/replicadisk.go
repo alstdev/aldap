@@ -127,6 +127,17 @@ func (v *vaultState) guard(cur, next any) (dirstate.Diff, bool) {
 	return d, g.Holds(d)
 }
 
+// expiry is cache.ReplicaOptions.Expiry: the end dates a copy sets or
+// moves earlier, against the [directory] thresholds in force (SPEC §17.3).
+func (v *vaultState) expiry(cur, next any) (dirstate.ExpiryDiff, bool) {
+	d := vdir.ExpiryDiff(cur, next)
+	g := v.guardCfg.Load()
+	if g == nil {
+		return d, false
+	}
+	return d, g.Warns(d)
+}
+
 // setDirectory takes the [directory] settings of a started configuration.
 func (v *vaultState) setDirectory(c config.Directory) {
 	v.guardCfg.Store(&dirstate.Guard{Percent: c.GuardPercent, MinUsers: c.GuardMinUsers, RespectLockout: c.RespectLockout})
@@ -170,6 +181,7 @@ func (v *vaultState) replicaOptions(name, fp string, o *cache.ReplicaOptions) *r
 	}
 	p := &replicaDisk{v: v, profile: name, fp: fp}
 	o.Guard = v.guard
+	o.Expiry = v.expiry
 	o.OnApply = p.save
 	return p
 }

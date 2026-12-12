@@ -199,6 +199,12 @@ func GuardDiff(cur, next any, now time.Time, respectLockout bool) dirstate.Diff 
 	return dirstate.Compare(replicaAccounts(cur), replicaAccounts(next), now, respectLockout)
 }
 
+// ExpiryDiff compares the end dates of two copies of the directory
+// (SyncReplica data) for the warning of the sync guard (SPEC §17.3).
+func ExpiryDiff(cur, next any) dirstate.ExpiryDiff {
+	return dirstate.CompareExpiry(replicaAccounts(cur), replicaAccounts(next))
+}
+
 // replicaFormat is the version of the encoded copy.
 const replicaFormat = 1
 

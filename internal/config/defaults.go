@@ -17,7 +17,7 @@ var EventKinds = []string{
 	"lockdown", "upstream_down", "upstream_up", "stale_served", "replica_sync_failed", "replica_synced",
 	"cert_expiring", "cert_renewed", "config_reload", "insecure_config", "shadow_diff", "api_call",
 	"startup", "shutdown", "store_locked", "store_unlocked", "local_block_set", "local_block_removed",
-	"sync_held", "sync_approved", "sync_rejected",
+	"sync_held", "sync_approved", "sync_rejected", "sync_expiry_warning", "store_keys_migrated",
 	"password_set", "password_changed", "password_link_created", "password_link_used", "password_link_revoked",
 	"totp_enrolled", "totp_reset", "self_enrolled",
 	"web_login_ok", "web_login_fail", "web_blocked", "admin_action", "settings_changed",
@@ -44,7 +44,7 @@ var ProfileTemplateFuncs = []string{"lower", "upper", "trim", "default", "first"
 var DefaultChannelEvents = []string{
 	"attack_start", "attack_summary", "attack_end", "lock_account",
 	"upstream_down", "upstream_up", "cert_expiring", "honeytoken", "lockdown",
-	"store_locked", "local_block_set", "sync_held",
+	"store_locked", "local_block_set", "sync_held", "sync_expiry_warning",
 }
 
 func d(v time.Duration) Duration { return Duration(v) }
