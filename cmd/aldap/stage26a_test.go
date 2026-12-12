@@ -265,12 +265,12 @@ func TestNoSecretsInOutput_Standalone(t *testing.T) {
 	r := startStandalone(t, standaloneConfig(t, k, ""))
 	d := r.d.state.vault.dir
 	ctl := r.controller()
-	uid, sn, given, mail, root := "hryhorii.s", "Skovoroda", "Hryhorii", "hryhorii.s@example.org", ""
+	uid, sn, given, mail, root := "marta.h", "Hnatiuk", "Marta", "marta.h@example.org", ""
 	u, err := d.CreateUser(directory.UserInput{UID: &uid, SN: &sn, GivenName: &given, Mail: &mail, Parent: &root}, "ipc")
 	if err != nil {
 		t.Fatal(err)
 	}
-	newMail := "h.skovoroda@example.org"
+	newMail := "m.hnatiuk@example.org"
 	if _, err := d.UpdateUser(u.ID, directory.UserInput{Mail: &newMail}, "ipc"); err != nil {
 		t.Fatal(err)
 	}

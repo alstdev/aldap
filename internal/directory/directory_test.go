@@ -123,7 +123,7 @@ func (f *fixture) ouID(t *testing.T, dn string) string {
 
 func (f *fixture) user(t *testing.T, uid, parent string, more ...func(*UserInput)) User {
 	t.Helper()
-	in := UserInput{UID: sp(uid), SN: sp("Shevchenko"), GivenName: sp("Taras"), Parent: sp(parent)}
+	in := UserInput{UID: sp(uid), SN: sp("Melnyk"), GivenName: sp("Ivan"), Parent: sp(parent)}
 	for _, m := range more {
 		m(&in)
 	}
@@ -301,7 +301,7 @@ func TestRenameMove_KeepsEntryUUID(t *testing.T) {
 	for _, e := range evs {
 		actions = append(actions, e.Data["action"].(string)+fmt.Sprint(e.Data["fields"]))
 		raw, _ := json.Marshal(e)
-		for _, v := range []string{"o.kovalenko@example.org", "olena.kovalenko", "Kovalenko", "Taras"} {
+		for _, v := range []string{"o.kovalenko@example.org", "olena.kovalenko", "Kovalenko", "Ivan"} {
 			if bytes.Contains(raw, []byte(v)) {
 				t.Errorf("event %s holds a value of a field: %s", raw, v)
 			}
@@ -358,7 +358,7 @@ func TestUser_NoChange(t *testing.T) {
 	people := f.ouID(t, "ou=people,dc=example,dc=org")
 	u := f.user(t, "olena", people)
 	f.ev.take()
-	u2, err := f.d.UpdateUser(u.ID, UserInput{UID: sp("olena"), SN: sp("Shevchenko "), Parent: sp(people), Expires: sp("")}, "alice")
+	u2, err := f.d.UpdateUser(u.ID, UserInput{UID: sp("olena"), SN: sp("Melnyk "), Parent: sp(people), Expires: sp("")}, "alice")
 	if err != nil || u2.Version != 1 {
 		t.Fatalf("no-op change = %+v, %v", u2, err)
 	}
@@ -375,7 +375,7 @@ func TestUser_CNFollowsNames(t *testing.T) {
 	people := f.ouID(t, "ou=people,dc=example,dc=org")
 	u := f.user(t, "olena", people)
 	u, _ = f.d.UpdateUser(u.ID, UserInput{GivenName: sp("Olena")}, "a")
-	if u.CN != "Olena Shevchenko" {
+	if u.CN != "Olena Melnyk" {
 		t.Fatalf("cn = %q", u.CN)
 	}
 	u, _ = f.d.UpdateUser(u.ID, UserInput{CN: sp("Lena")}, "a")
@@ -658,17 +658,17 @@ func TestRaw_NoValuesInFile(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	people := f.ouID(t, "ou=people,dc=example,dc=org")
-	unit, err := f.d.CreateOU(OUInput{Name: sp("Zakarpattia branch"), Parent: sp(people)}, "alice")
+	unit, err := f.d.CreateOU(OUInput{Name: sp("Northern branch"), Parent: sp(people)}, "alice")
 	if err != nil {
 		t.Fatal(err)
 	}
-	u := f.user(t, "hryhorii.skovoroda", unit.ID, func(in *UserInput) {
-		in.GivenName, in.SN = sp("Hryhorii"), sp("Skovoroda")
-		in.Mail = sp("hryhorii.skovoroda@example.org")
-		in.TelephoneNumber = ls("+380 44 555 0199")
-		in.Title = sp("Wandering philosopher")
+	u := f.user(t, "marta.hnatiuk", unit.ID, func(in *UserInput) {
+		in.GivenName, in.SN = sp("Marta"), sp("Hnatiuk")
+		in.Mail = sp("marta.hnatiuk@example.org")
+		in.TelephoneNumber = ls("+1 202 555 0199")
+		in.Title = sp("Field engineer")
 	})
-	f.group(t, "Philosophers guild", unit.ID, u.ID)
+	f.group(t, "Field engineers", unit.ID, u.ID)
 	if err := f.st.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -676,8 +676,8 @@ func TestRaw_NoValuesInFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, v := range []string{"Hryhorii", "Skovoroda", "skovoroda", "hryhorii.skovoroda@example.org", "555 0199",
-		"Wandering", "Philosophers guild", "Zakarpattia", "people", "alice"} {
+	for _, v := range []string{"Marta", "Hnatiuk", "hnatiuk", "marta.hnatiuk@example.org", "555 0199",
+		"Field engineer", "Field engineers", "Northern", "people", "alice"} {
 		if bytes.Contains(raw, []byte(v)) || bytes.Contains(bytes.ToLower(raw), []byte(strings.ToLower(v))) {
 			t.Errorf("directory.db holds %q in clear", v)
 		}
