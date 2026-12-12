@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
+
+	"github.com/go-ldap/ldap/v3"
 
 	"aldap/internal/api"
 	"aldap/internal/config"
@@ -67,4 +70,25 @@ func TestStage25f_LinkForPanelRole(t *testing.T) {
 	if _, err := p.ctl.UserLink(ctx, "tina.tanner", "aldapctl"); err != nil {
 		t.Fatalf("API link for an account without a role: %v", err)
 	}
+}
+
+// TestStage25f_LocalStateRepeat is TESTING 154 on the daemon: the repeat
+// of a bind refused for an account without an own password is answered
+// from the negative cache, and the pair works at once after the password
+// is set.
+func TestStage25f_LocalStateRepeat(t *testing.T) {
+	r, _ := startLocal(t, "", "")
+	for i, want := range []string{"bind_fail no_local_password", "bind_blocked negative_cache"} {
+		err := r.userBind(t, "bob.brown", bobOwn)
+		if !ldap.IsErrorWithCode(err, ldap.LDAPResultInvalidCredentials) {
+			t.Fatalf("bind %d: %v, want invalidCredentials", i+1, err)
+		}
+		kind, reason, _ := strings.Cut(want, " ")
+		r.wantEvent(t, kind, reason)
+	}
+	r.setOwnPassword(t, "bob.brown", bobOwn)
+	if err := r.userBind(t, "bob.brown", bobOwn); err != nil {
+		t.Fatalf("the pair after the password was set: %v", err)
+	}
+	r.wantBind(t, "bob.brown", "local")
 }

@@ -76,6 +76,10 @@ type Verdict struct {
 	Wait time.Duration
 	// Done releases the tarpit slot; nil when none was taken.
 	Done func()
+	// Stay marks a refusal of RekeyOrStay: the reservation stays under the
+	// presented key, the bind is answered as for an unknown name and the
+	// caller calls PostBind with the presented key.
+	Stay bool
 }
 
 // LockInfo describes one active lock.
@@ -912,6 +916,46 @@ func (p *Policy) Rekey(ip, from, to, pwHash string) Verdict {
 	if v, ok := p.reserve("", t, pwHash, exempt, now); !ok {
 		return refuse(v)
 	}
+	return Verdict{Allowed: true}
+}
+
+// RekeyOrStay is Rekey for a bind of an auth = "local" profile, whose
+// refusal must not tell that the presented name belongs to an account
+// (SPEC §18.1). When the resolved account is locked, the pair is in its
+// negative cache or its budget is taken by binds in flight, the
+// reservation stays under the presented key and the verdict has Stay: the
+// caller answers as for an unknown name of the same form and calls
+// PostBind with the presented key, so the attempt is counted under the
+// presented name and the address. A lockdown refuses as Rekey does.
+func (p *Policy) RekeyOrStay(ip, from, to, pwHash string) Verdict {
+	if !p.cfg.Enabled {
+		return Verdict{Allowed: true}
+	}
+	f, t := normAccount(from), normAccount(to)
+	if f == t || t == "" {
+		return Verdict{Allowed: true}
+	}
+	exempt := p.Exempt(ip)
+	now := p.l.now()
+	if p.lockdownBlocks(ip, t) {
+		p.release(ip, f, pwHash, exempt)
+		return p.refuse(ReasonLockdown, p.lockCode)
+	}
+	stay := func(reason string) Verdict {
+		return Verdict{Reason: reason, Code: ldap.LDAPResultInvalidCredentials, Stay: true}
+	}
+	if !p.allowAccts[t] {
+		if _, locked := p.l.AccountLocked(t, now); locked {
+			return stay(ReasonAccountLocked)
+		}
+	}
+	if pwHash != "" && p.cfg.NegativeCacheTTL > 0 && p.negativeHit(t, pwHash, now) {
+		return stay(ReasonNegativeCache)
+	}
+	if v, ok := p.reserve("", t, pwHash, exempt, now); !ok {
+		return stay(v.Reason)
+	}
+	p.release("", f, pwHash, exempt)
 	return Verdict{Allowed: true}
 }
 

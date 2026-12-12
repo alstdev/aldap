@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/argon2"
@@ -91,6 +92,10 @@ type hasher struct {
 	// rest (SPEC §20.2: sign-ins on the pages do not lock the sign-in to
 	// applications).
 	web chan struct{}
+
+	// dummyNS is a running average of how long a placeholder hash takes,
+	// the wait for a slot included, in nanoseconds; 0 until one finished.
+	dummyNS atomic.Int64
 }
 
 // webCallKey marks the context of a call of a web page.
@@ -248,8 +253,29 @@ func (h *hasher) dummy(ctx context.Context, password []byte) error {
 		p = h.stored
 	}
 	h.mu.RUnlock()
-	_, err := h.derive(ctx, password, h.dummySalt, p, keyBytes)
-	return err
+	start := time.Now()
+	if _, err := h.derive(ctx, password, h.dummySalt, p, keyBytes); err != nil {
+		return err
+	}
+	h.noteDummy(time.Since(start))
+	return nil
+}
+
+// noteDummy folds the time of one placeholder hash into the average: a
+// quarter of the new sample, so that a change of the costs or the load
+// shows within a few binds.
+func (h *hasher) noteDummy(d time.Duration) {
+	old := h.dummyNS.Load()
+	if old == 0 {
+		h.dummyNS.Store(int64(d))
+		return
+	}
+	h.dummyNS.Store(old + (int64(d)-old)/4)
+}
+
+// dummyCost is the average time of a placeholder hash; 0 before the first.
+func (h *hasher) dummyCost() time.Duration {
+	return time.Duration(h.dummyNS.Load())
 }
 
 // learn notes the costs of a stored hash for dummy.

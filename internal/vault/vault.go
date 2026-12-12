@@ -220,6 +220,13 @@ func (v *Vault) Dummy(ctx context.Context, password []byte) error {
 	return v.h.dummy(ctx, password)
 }
 
+// DummyCost is how long a placeholder hash (Dummy) takes on average, the
+// wait for a slot included: what a refusal that computes no hash waits to
+// take as long as one that does (SPEC §18.1). 0 until one was computed.
+func (v *Vault) DummyCost() time.Duration {
+	return v.h.dummyCost()
+}
+
 // learnCosts reads the costs of the stored hashes once after the start
 // and after every Configure, so that Dummy costs as much as a wrong
 // password for the slowest of them. A locked store is read at a later

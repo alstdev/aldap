@@ -50,6 +50,16 @@ func (d *Directory) Bind(ctx context.Context, c *listener.Conn, name string, pas
 		return d.blocked(b, v)
 	}
 	res := d.bind(ctx, b, password)
+	if b.blocked != nil && b.blocked.Stay {
+		// Another name of a locked account in an auth = "local" profile:
+		// counted under the presented name and the address and answered
+		// after the delay of an unknown name (SPEC §18.1).
+		wait := d.failWait(ip, b.key, pwHash, false, upstream.ReasonUnknownAccount, d.now().Sub(start))
+		if wait > 0 {
+			d.o.Sleep(ctx, wait)
+		}
+		return d.blocked(b, *b.blocked)
+	}
 	if b.blocked != nil {
 		// The resolved account turned out to be locked (or cached): the
 		// guard released the reservation, nothing is recorded.
@@ -57,15 +67,11 @@ func (d *Directory) Bind(ctx context.Context, c *listener.Conn, name string, pas
 	}
 	ok := res.Code == ldap.LDAPResultSuccess
 	elapsed := d.now().Sub(start)
-	wait := d.o.Guard.PostBind(ip, b.key, pwHash, ok, string(b.reason), elapsed)
-	if !ok {
-		// A failed bind on client_bind.dn costs one argon2id verification;
-		// every other failure is padded to it so timing does not tell the
-		// service DN from an unknown one (SPEC §9).
-		if floor := d.rules.ClientVerifyCost(); floor > 0 && elapsed+wait < floor {
-			wait = floor - elapsed
-		}
+	guardReason := b.reason
+	if b.guardReason != "" {
+		guardReason = b.guardReason
 	}
+	wait := d.failWait(ip, b.key, pwHash, ok, guardReason, elapsed)
 	if ok {
 		d.o.Metrics.Bind(d.rules.Name, "ok", elapsed)
 	} else {
@@ -110,6 +116,20 @@ func (d *Directory) Bind(ctx context.Context, c *listener.Conn, name string, pas
 	d.ev.Emit(ev)
 	d.log.Info("bind failed", "conn_id", c.ID(), "client_ip", c.ClientIP(), "account", b.account, "reason", string(b.reason), "result", res.Code)
 	return res
+}
+
+// failWait records the outcome of an admitted bind with the guard and
+// returns how long to delay the answer. A failed bind on client_bind.dn
+// costs one argon2id verification; every other failure is padded to it so
+// timing does not tell the service DN from an unknown one (SPEC §9).
+func (d *Directory) failWait(ip, key, pwHash string, ok bool, reason upstream.Reason, elapsed time.Duration) time.Duration {
+	wait := d.o.Guard.PostBind(ip, key, pwHash, ok, string(reason), elapsed)
+	if !ok {
+		if floor := d.rules.ClientVerifyCost(); floor > 0 && elapsed+wait < floor {
+			wait = floor - elapsed
+		}
+	}
+	return wait
 }
 
 // guardAccount is the account key the guard counts failures under before
@@ -312,9 +332,12 @@ type bindCtx struct {
 	form         profile.BindForm
 	account      string
 	reason       upstream.Reason
-	data         string
-	upstreamDN   string
-	server       string
+	// guardReason, when set, is the reason the guard records instead of
+	// reason (an auth = "local" refusal counted as an unknown name).
+	guardReason upstream.Reason
+	data        string
+	upstreamDN  string
+	server      string
 	// via is where a user bind of an auth = "local" profile was checked
 	// (local, directory); empty otherwise.
 	via string

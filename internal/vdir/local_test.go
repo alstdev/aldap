@@ -30,6 +30,7 @@ type fakeLocal struct {
 	err     error             // answers every call when set
 	checks  int               // hash computations for a stored password
 	dummies int               // placeholder hash computations
+	cost    time.Duration     // what DummyCost answers
 	scope   string            // arguments of the last code check
 	bound   string
 	window  time.Duration
@@ -60,6 +61,19 @@ func (l *fakeLocal) Dummy(context.Context, []byte) error {
 	}
 	l.dummies++
 	return nil
+}
+
+func (l *fakeLocal) DummyCost() time.Duration {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.cost
+}
+
+func (l *fakeLocal) Has(key string) (bool, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	_, ok := l.pw[key]
+	return ok, l.err
 }
 
 func (l *fakeLocal) TOTPEnrolled(key string) (bool, error) {

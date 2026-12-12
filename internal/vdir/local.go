@@ -31,6 +31,11 @@ type OwnPasswords interface {
 	// Dummy spends one hash computation: what a refusal without a hash
 	// costs.
 	Dummy(ctx context.Context, password []byte) error
+	// DummyCost is the average time of Dummy; 0 before the first.
+	DummyCost() time.Duration
+	// Has reports whether the account has an own password; it
+	// computes nothing.
+	Has(key string) (bool, error)
 	TOTPEnrolled(key string) (bool, error)
 	CheckTOTPReuse(key, scope string, bound []byte, code string, window time.Duration) (bool, error)
 }
@@ -58,8 +63,9 @@ func unavailable() listener.Result {
 }
 
 // localBind checks a user bind of an auth = "local" profile. Every
-// refusal after the account lookup costs one hash computation, so the
-// answer time tells neither whether the account exists nor its state.
+// refusal after the account lookup costs one hash computation or waits as
+// long as one, so the answer time tells neither whether the account exists
+// nor its state.
 func (d *Directory) localBind(ctx context.Context, b *bindCtx, bn profile.BindName, password []byte) listener.Result {
 	if d.o.Local == nil || d.o.Store == nil || d.o.Store.Locked() {
 		// Own passwords cannot be read until the second key half arrives
@@ -81,12 +87,27 @@ func (d *Directory) localBind(ctx context.Context, b *bindCtx, bn profile.BindNa
 	if u == nil {
 		return d.localRefuse(ctx, b, password, upstream.ReasonUnknownAccount)
 	}
-	if !d.rekeyTo(b, ratelimit.AccountKey(u.acct.SAM)) {
+	state, err := d.localState(u, password)
+	if err != nil {
+		return d.localError(b, err)
+	}
+	account := ratelimit.AccountKey(u.acct.SAM)
+	key := account
+	if state != "" && account != "" {
+		key = stateKey(account, state)
+	}
+	if !d.rekeyLocal(b, account, key) {
+		if b.blocked.Stay {
+			return d.localStay(ctx, b, password)
+		}
 		return *refusal()
 	}
 	b.guid, b.target, b.resolved = u.acct.GUID, u.up, true
-	if d.blockedAccount(u.guid, u.up) {
-		return d.localRefuse(ctx, b, password, upstream.ReasonBlockedLocal)
+	if state != "" {
+		// Counted and cached as a refusal of an unknown name, under the
+		// key of the state; the event keeps the reason (SPEC §18.1).
+		b.guardReason = upstream.ReasonUnknownAccount
+		return d.localRefuse(ctx, b, password, state)
 	}
 	if d.o.Access != nil {
 		if r := u.acct.Refusal(d.now(), d.o.Access.RespectLockout); r != "" {
@@ -94,6 +115,96 @@ func (d *Directory) localBind(ctx context.Context, b *bindCtx, bn profile.BindNa
 		}
 	}
 	return d.localPassword(ctx, b, u, password)
+}
+
+// stateKey is the key the guard counts the refusals of an account in a
+// state under (SPEC §18.1: <account>:<reason>). A change of the state
+// changes the key, so a pair refused in one state is not refused in the
+// next.
+func stateKey(account string, state upstream.Reason) string {
+	return account + ":" + string(state)
+}
+
+// localState is the state of a resolved account that refuses every
+// password (SPEC §18.1): an ALDAP block, no 2FA connected in a profile
+// with 2FA, no own password outside the transition period; "" for none.
+// It reads the store and computes no hash: the guard sees the key of the
+// state before a hash is spent. An account the access state refuses is
+// refused under its own key.
+func (d *Directory) localState(u *replicaUser, password []byte) (upstream.Reason, error) {
+	if d.blockedAccount(u.guid, u.up) {
+		return upstream.ReasonBlockedLocal, nil
+	}
+	if d.o.Access != nil && u.acct.Refusal(d.now(), d.o.Access.RespectLockout) != "" {
+		return "", nil
+	}
+	lp := d.o.Local.Passwords
+	key := u.acct.Key()
+	withTOTP := d.rules.SecondFactor == secondFactorTOTP
+	if withTOTP {
+		enrolled, err := lp.TOTPEnrolled(key)
+		if err != nil {
+			return "", err
+		}
+		if !enrolled {
+			return upstream.ReasonTOTPNotEnrolled, nil
+		}
+		if _, _, ok := totp.SplitPassword(password); !ok {
+			return "", nil // a wrong code: refused under the account
+		}
+	}
+	has, err := lp.Has(key)
+	if err != nil || has {
+		return "", err
+	}
+	if !withTOTP && d.inTransition() {
+		return "", nil // checked in the directory (SPEC §18.2)
+	}
+	return upstream.ReasonNoLocalPassword, nil
+}
+
+// rekeyLocal moves the bind from the presented key to key, the key of the
+// resolved account or of its state. Under the account name itself a
+// refusal comes at once, as the gate refuses an unknown name it locked or
+// cached. Under another name of the account (UPN, DN) a lock or a cached
+// pair of the account must not show that the name is the account's: the
+// guard keeps the presented key (RekeyOrStay) and the bind is answered as
+// for an unknown name (localStay).
+func (d *Directory) rekeyLocal(b *bindCtx, account, key string) bool {
+	if key == "" || key == b.key {
+		return true
+	}
+	if b.key == account {
+		return d.rekeyTo(b, key)
+	}
+	v := d.o.Guard.RekeyOrStay(b.ip, b.key, key, b.pwHash)
+	if v.Allowed {
+		b.key = key
+		return true
+	}
+	if !v.Stay {
+		b.key = key
+	}
+	b.blocked = &v
+	return false
+}
+
+// localStay answers a bind that RekeyOrStay refused as for an unknown name
+// of the same form, without a hash: it waits as long as a placeholder hash
+// takes (SPEC §18.1). Until one was computed since the start there is no
+// such time, and one placeholder is computed; the attempt is counted under
+// the presented name and the address like that of an unknown name.
+func (d *Directory) localStay(ctx context.Context, b *bindCtx, password []byte) listener.Result {
+	lp := d.o.Local.Passwords
+	if cost := lp.DummyCost(); cost > 0 {
+		d.o.Sleep(ctx, cost)
+		return invalidCredentials
+	}
+	if err := lp.Dummy(ctx, password); err != nil {
+		b.blocked = nil
+		return d.localError(b, err)
+	}
+	return invalidCredentials
 }
 
 // localPassword checks the own password of a resolved account and, with

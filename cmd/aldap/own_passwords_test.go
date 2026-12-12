@@ -117,7 +117,7 @@ func bindEvents(t *testing.T, logs string) []map[string]any {
 			continue
 		}
 		switch doc["event"] {
-		case "bind_ok", "bind_fail", "op_denied", "password_set", "password_changed", "password_link_created", "password_link_used",
+		case "bind_ok", "bind_fail", "bind_blocked", "op_denied", "password_set", "password_changed", "password_link_created", "password_link_used",
 			"password_link_revoked", "totp_enrolled", "totp_reset":
 			var v any
 			_ = json.Unmarshal([]byte(line), &v)

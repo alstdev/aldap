@@ -32,6 +32,10 @@ type Guard interface {
 	// resolved one and re-checks it; a refusal means the bind must be
 	// answered as blocked without PostBind.
 	Rekey(ip, from, to, pwHash string) ratelimit.Verdict
+	// RekeyOrStay is Rekey for an auth = "local" bind: a refusal with Stay
+	// keeps the presented key, and the bind is answered as for an unknown
+	// name and recorded with PostBind.
+	RekeyOrStay(ip, from, to, pwHash string) ratelimit.Verdict
 	// PostBind records the outcome and returns how long to delay the answer.
 	PostBind(ip, account, pwHash string, ok bool, reason string, elapsed time.Duration) time.Duration
 	// PreSearch decides whether a search may be served.
@@ -59,6 +63,9 @@ func (noGuard) PreBind(string, string, string) ratelimit.Verdict {
 	return ratelimit.Verdict{Allowed: true}
 }
 func (noGuard) Rekey(string, string, string, string) ratelimit.Verdict {
+	return ratelimit.Verdict{Allowed: true}
+}
+func (noGuard) RekeyOrStay(string, string, string, string) ratelimit.Verdict {
 	return ratelimit.Verdict{Allowed: true}
 }
 func (noGuard) PostBind(string, string, string, bool, string, time.Duration) time.Duration { return 0 }
