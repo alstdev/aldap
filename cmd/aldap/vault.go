@@ -89,6 +89,12 @@ type vaultState struct {
 	adminMu      sync.Mutex
 	admins       []dirstate.Admin
 	adminsLoaded bool
+	// adminKeys is the key scheme the selection of this process was read
+	// with (adminKeysRead: one was read).
+	adminKeys     dirstate.KeyScheme
+	adminKeysRead bool
+	// keys keeps the key schemes of the generic upstreams (vault mode).
+	keys *keyMover
 
 	// pwMu guards the [vault] settings of a reload between prepare and
 	// commit, and the breached list in memory.
@@ -110,6 +116,7 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 		return nil, fmt.Errorf("store: %w", err)
 	}
 	v := &vaultState{ev: ev, secrets: secrets, now: vaultClock, st: st, log: log, cfg: cfg.Store, mode: cfg.Server.Mode, adminKick: make(chan struct{}, 1)}
+	v.keys = newKeyMover(v)
 	v.ctx, v.cancel = context.WithCancel(context.Background())
 	v.blocks = dirstate.New(st, dirstate.Options{Events: ev, Logger: log})
 	fail := func(err error) (*vaultState, error) {
@@ -344,6 +351,7 @@ func (v *vaultState) unlocked() {
 	}
 	v.ev.Emit(events.Event{Event: events.StoreUnlocked, Level: events.LevelLow, Data: map[string]any{"reason": reasonUnlocked}})
 	log.Info("store unlocked")
+	v.keys.load()
 	v.loadReplicas()
 	select {
 	case v.adminKick <- struct{}{}:
@@ -513,7 +521,9 @@ func (d *daemon) withStore(name string, p *config.Profile, o vdir.Options) vdir.
 	if v := d.state.vault; v != nil {
 		o.Blocks, o.Store = v.blocks, v
 		if v.vaultMode() {
-			o.Access = &vdir.AccessOptions{RespectLockout: d.cfg.Directory.RespectLockout}
+			up, keys := p.Upstream, v.keys
+			o.Access = &vdir.AccessOptions{RespectLockout: d.cfg.Directory.RespectLockout,
+				Keys: func() dirstate.KeyScheme { return keys.scheme(up) }}
 		}
 		if v.pw != nil && p.Auth == "local" {
 			pw, configured := v.pw, p.Transition()

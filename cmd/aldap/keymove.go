@@ -1,0 +1,623 @@
+package main
+
+// This file: the key scheme of the records of the accounts of kind =
+// "generic" upstreams in vault mode (SPEC §3 id_attribute, §16.1). When
+// id_attribute is set, changed or removed, the records (own password and
+// its history, user and panel 2FA, links, ALDAP blocks) move to the keys
+// of the new scheme after the first complete sync of every copy of the
+// upstream, in one transaction with the scheme itself. Until then the
+// accounts of that upstream cannot use their records: local binds, the
+// user page and the sign-in of its administrators answer unavailable.
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"aldap/internal/api"
+	"aldap/internal/config"
+	"aldap/internal/dirstate"
+	"aldap/internal/events"
+	"aldap/internal/store"
+	"aldap/internal/vault"
+	"aldap/internal/vdir"
+	"aldap/internal/webapi"
+)
+
+// errKeysMoving answers what needs the records of an account whose
+// records are moving to new keys.
+var errKeysMoving = fmt.Errorf("%w: account records are moving to new keys; try again shortly", api.ErrUnavailable)
+
+// keySettingPrefix names the record of the scheme of an upstream in the
+// settings bucket.
+const keySettingPrefix = "keys/"
+
+// keyRecord is the stored scheme of an upstream.
+type keyRecord struct {
+	// Attr is the attribute the records are keyed by; "" = the DN.
+	Attr string    `json:"attr"`
+	At   time.Time `json:"at"`
+	// Left are the keys of records that no account matched when they last
+	// moved: they stayed under their former keys.
+	Left []string `json:"left,omitempty"`
+}
+
+// keyLen is the length of a DN or id_attribute record key (hex SHA-256).
+const keyLen = 64
+
+// keyBuckets are the buckets keyed by account key; the panel 2FA and its
+// links carry adminKeyPrefix before it.
+var keyBuckets = []string{store.BucketPasswords, store.BucketTOTP, store.BucketLinks, store.BucketBlocks}
+
+// keySource is what the running generation knows about the accounts of an
+// upstream: the accounts of every copy and of the administrator
+// selection, and whether each was read with scheme.
+type keySource struct {
+	accounts func(upstream string, scheme dirstate.KeyScheme) (accts []dirstate.Account, ready bool)
+	// everyone lists the keys a record of another account may have: the
+	// keys of every account of every copy and of the selection, and the
+	// former keys of the accounts of the other upstreams. A record under
+	// one of them is not left behind by a move of upstream.
+	everyone func(upstream string) map[string]bool
+	// resync asks for new syncs of the copies of an upstream.
+	resync func(upstream string)
+}
+
+// keyUpstream is the state of one generic upstream.
+type keyUpstream struct {
+	attr  string // configured id_attribute
+	from  string // stored scheme
+	known bool   // from was read from the store
+	left  []string
+	// held is set when the typo guard kept the records where they are.
+	held *keyHeld
+}
+
+// keyHeld describes a move the guard did not do: too many accounts have
+// no value of the attribute or several.
+type keyHeld struct {
+	NoID, Total int
+}
+
+// keyMover keeps the schemes of the generic upstreams and moves records.
+// A nil keyMover (a store opened outside the daemon) keys by DN.
+type keyMover struct {
+	v *vaultState
+
+	mu  sync.Mutex
+	ups map[string]*keyUpstream
+	src *keySource
+	// moveMu runs one check at a time.
+	moveMu sync.Mutex
+}
+
+func newKeyMover(v *vaultState) *keyMover {
+	return &keyMover{v: v, ups: map[string]*keyUpstream{}}
+}
+
+// configure takes the generic upstreams of a started configuration in
+// vault mode; the stored scheme of an upstream still configured is kept.
+func (k *keyMover) configure(cfg *config.Config, src *keySource) {
+	if k == nil {
+		return
+	}
+	k.mu.Lock()
+	ups := map[string]*keyUpstream{}
+	if cfg.Server.Mode == "vault" {
+		for name, u := range cfg.Upstreams {
+			if u == nil || u.Kind != "generic" {
+				continue
+			}
+			ku := &keyUpstream{attr: u.IDAttribute}
+			if old := k.ups[name]; old != nil {
+				ku.from, ku.known, ku.left = old.from, old.known, old.left
+			}
+			ups[name] = ku
+		}
+	}
+	k.ups, k.src = ups, src
+	k.mu.Unlock()
+	k.load()
+}
+
+// load reads the stored schemes once the store is unlocked, asks for new
+// syncs of the upstreams whose records must move, and moves those ready.
+func (k *keyMover) load() {
+	if k == nil {
+		return
+	}
+	if k.v.st.Locked() {
+		return
+	}
+	var resync []string
+	k.mu.Lock()
+	for name, ku := range k.ups {
+		if ku.known {
+			if ku.attr != ku.from {
+				resync = append(resync, name)
+			}
+			continue
+		}
+		rec, err := k.record(name)
+		if err != nil {
+			k.v.logger().Error("key scheme of the records not read: the accounts of the directory wait", "upstream", name, "err", err)
+			continue
+		}
+		ku.from, ku.left, ku.known = rec.Attr, rec.Left, true
+		if ku.attr != ku.from {
+			resync = append(resync, name)
+		}
+	}
+	src := k.src
+	k.mu.Unlock()
+	if src != nil && src.resync != nil {
+		for _, name := range resync {
+			src.resync(name)
+		}
+	}
+	k.kick()
+}
+
+// record reads the stored scheme of an upstream; none is the DN.
+func (k *keyMover) record(name string) (keyRecord, error) {
+	raw, err := k.v.st.Get(store.BucketSettings, keySettingPrefix+name)
+	if errors.Is(err, store.ErrNotFound) {
+		return keyRecord{}, nil
+	}
+	if err != nil {
+		return keyRecord{}, err
+	}
+	var rec keyRecord
+	if err := json.Unmarshal(raw, &rec); err != nil {
+		return keyRecord{}, store.ErrCorrupted
+	}
+	return rec, nil
+}
+
+// scheme is the key scheme of an upstream now. Until the stored scheme is
+// read it is taken as moving: the accounts wait (fail closed).
+func (k *keyMover) scheme(upstream string) dirstate.KeyScheme {
+	if k == nil {
+		return dirstate.KeyScheme{}
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	ku := k.ups[upstream]
+	if ku == nil {
+		return dirstate.KeyScheme{}
+	}
+	if !ku.known {
+		return dirstate.KeyScheme{Attr: ku.attr, Moving: true, From: ku.attr}
+	}
+	return dirstate.KeyScheme{Attr: ku.attr, Moving: ku.attr != ku.from, From: ku.from}
+}
+
+// moving reports whether the accounts of an upstream wait for their
+// records.
+func (k *keyMover) moving(upstream string) bool {
+	return k.scheme(upstream).Moving
+}
+
+// kick checks in the background whether a move can run.
+func (k *keyMover) kick() {
+	if k == nil {
+		return
+	}
+	go k.check()
+}
+
+// check moves the records of every upstream whose copies are ready.
+func (k *keyMover) check() {
+	k.moveMu.Lock()
+	defer k.moveMu.Unlock()
+	k.mu.Lock()
+	var names []string
+	for name, ku := range k.ups {
+		if ku.known && ku.attr != ku.from {
+			names = append(names, name)
+		}
+	}
+	src := k.src
+	k.mu.Unlock()
+	if src == nil || k.v.st.Locked() {
+		return
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		scheme := k.scheme(name)
+		accts, ready := src.accounts(name, scheme)
+		if !ready {
+			continue
+		}
+		k.move(name, scheme, accts, src.everyone(name))
+	}
+}
+
+// move moves the records of the accounts of one upstream to the keys of
+// scheme, unless the typo guard holds it (SPEC §16.1).
+func (k *keyMover) move(name string, scheme dirstate.KeyScheme, accts []dirstate.Account, everyone map[string]bool) {
+	log := k.v.logger()
+	noID := 0
+	for i := range accts {
+		if accts[i].NoID {
+			noID++
+		}
+	}
+	if g := k.v.guardCfg.Load(); g != nil && keyGuardHolds(*g, noID, len(accts)) {
+		k.mu.Lock()
+		if ku := k.ups[name]; ku != nil {
+			ku.held = &keyHeld{NoID: noID, Total: len(accts)}
+		}
+		k.mu.Unlock()
+		log.Warn("account records not moved to new keys: too many accounts have no value of id_attribute or several",
+			"upstream", name, "attribute", scheme.Attr, "without", noID, "accounts", len(accts))
+		return
+	}
+	pairs := keyPairs(accts)
+	moves, leftBases, err := k.plan(name, pairs, everyone)
+	if err != nil {
+		log.Error("account records not moved to new keys", "upstream", name, "err", err)
+		return
+	}
+	rec := keyRecord{Attr: scheme.Attr, At: k.v.now().UTC(), Left: leftBases}
+	raw, err := json.Marshal(rec)
+	if err != nil {
+		log.Error("account records not moved to new keys", "upstream", name, "err", err)
+		return
+	}
+	done, taken, err := k.v.st.MoveKeys(moves, []store.Record{{Bucket: store.BucketSettings, Key: keySettingPrefix + name, Value: raw}})
+	if err != nil {
+		log.Error("account records not moved to new keys", "upstream", name, "err", err)
+		return
+	}
+	if len(taken) > 0 {
+		rec.Left = mergeLeft(rec.Left, taken)
+		if raw, err := json.Marshal(rec); err == nil {
+			if err := k.v.st.Put(store.BucketSettings, keySettingPrefix+name, raw); err != nil {
+				log.Warn("records left under their former keys not noted", "upstream", name, "err", err)
+			}
+		}
+	}
+	movedBases := map[string]bool{}
+	for _, m := range done {
+		movedBases[baseKey(m.From)] = true
+	}
+	k.mu.Lock()
+	if ku := k.ups[name]; ku != nil {
+		ku.from, ku.left, ku.held = scheme.Attr, rec.Left, nil
+	}
+	k.mu.Unlock()
+	if err := k.v.blocks.Load(); err != nil {
+		log.Error("ALDAP blocks unreadable after the move: their accounts stay blocked", "err", err)
+	}
+	k.v.ev.Emit(events.Event{Event: events.StoreKeysMigrated, Level: events.LevelMedium, Upstream: name,
+		Data: map[string]any{"upstream": name, "moved": len(movedBases), "left": len(rec.Left)}})
+	log.Info("account records moved to new keys", "upstream", name, "moved", len(movedBases), "left", len(rec.Left))
+}
+
+// keyGuardHolds is the typo guard of a move: more than guard_percent of
+// at least guard_min_users accounts without a key.
+func keyGuardHolds(g dirstate.Guard, noID, total int) bool {
+	if total == 0 || total < g.MinUsers {
+		return false
+	}
+	return int64(noID)*100 > int64(g.Percent)*int64(total)
+}
+
+// keyPairs maps the former key of every account to its new one. A former
+// key two accounts share names neither: its records stay.
+func keyPairs(accts []dirstate.Account) map[string]string {
+	pairs, dup := map[string]string{}, map[string]bool{}
+	for i := range accts {
+		a := &accts[i]
+		to := a.Key()
+		if a.PrevKey == "" || to == "" {
+			continue
+		}
+		if cur, ok := pairs[a.PrevKey]; ok && cur != to {
+			dup[a.PrevKey] = true
+		}
+		pairs[a.PrevKey] = to
+	}
+	for k := range dup {
+		delete(pairs, k)
+	}
+	return pairs
+}
+
+// plan lists the moves of the records whose key is a former key of pairs
+// and the keys of the records of upstream no known account matches: keys
+// of the form of a DN or an id_attribute key (the objectGUID keys of
+// Active Directory are shorter) and blocks of no other upstream.
+func (k *keyMover) plan(upstream string, pairs map[string]string, everyone map[string]bool) ([]store.Move, []string, error) {
+	var moves []store.Move
+	left := map[string]bool{}
+	targets := map[string]bool{}
+	for _, to := range pairs {
+		targets[to] = true
+	}
+	other := map[string]bool{} // blocks of another upstream
+	if list, err := k.v.blocks.List(); err == nil {
+		for _, b := range list {
+			if b.Upstream != "" && b.Upstream != upstream {
+				other[b.Key] = true
+			}
+		}
+	}
+	for _, bucket := range keyBuckets {
+		keys, err := k.v.st.Keys(bucket)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, key := range keys {
+			prefix, base := splitKey(bucket, key)
+			to, ok := pairs[base]
+			switch {
+			case ok && to != base:
+				m := store.Move{Bucket: bucket, From: key, To: prefix + to}
+				if bucket == store.BucketLinks {
+					m.Edit = vault.MovedLink(key)
+				}
+				moves = append(moves, m)
+			case !ok && len(base) == keyLen && !everyone[base] && !targets[base] && (bucket != store.BucketBlocks || !other[base]):
+				left[base] = true
+			}
+		}
+	}
+	out := make([]string, 0, len(left))
+	for b := range left {
+		out = append(out, b)
+	}
+	sort.Strings(out)
+	return moves, out, nil
+}
+
+// splitKey splits the panel prefix off a record key of the 2FA and the
+// links.
+func splitKey(bucket, key string) (prefix, base string) {
+	if (bucket == store.BucketTOTP || bucket == store.BucketLinks) && strings.HasPrefix(key, adminKeyPrefix) {
+		return adminKeyPrefix, strings.TrimPrefix(key, adminKeyPrefix)
+	}
+	return "", key
+}
+
+// baseKey is the account key of a record key.
+func baseKey(key string) string {
+	return strings.TrimPrefix(key, adminKeyPrefix)
+}
+
+// mergeLeft adds the former keys of the moves a taken key stopped.
+func mergeLeft(left []string, taken []store.Move) []string {
+	seen := map[string]bool{}
+	for _, b := range left {
+		seen[b] = true
+	}
+	for _, m := range taken {
+		if b := baseKey(m.From); !seen[b] {
+			seen[b] = true
+			left = append(left, b)
+		}
+	}
+	sort.Strings(left)
+	return left
+}
+
+// keyStatus is the state of the record keys of a generic upstream.
+type keyStatus struct {
+	Upstream, Attr string
+	Moving         bool
+	Held           *keyHeld
+	// Left counts the records left under their former keys that are
+	// still there.
+	Left int
+}
+
+// status lists the generic upstreams of the running configuration.
+func (k *keyMover) status() []keyStatus {
+	if k == nil {
+		return nil
+	}
+	k.mu.Lock()
+	names := make([]string, 0, len(k.ups))
+	for name := range k.ups {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	out := make([]keyStatus, 0, len(names))
+	lefts := make([][]string, 0, len(names))
+	for _, name := range names {
+		ku := k.ups[name]
+		var held *keyHeld
+		if ku.held != nil {
+			h := *ku.held
+			held = &h
+		}
+		out = append(out, keyStatus{Upstream: name, Attr: ku.attr, Moving: ku.known && ku.attr != ku.from, Held: held})
+		lefts = append(lefts, ku.left)
+	}
+	k.mu.Unlock()
+	if !k.v.st.Locked() {
+		for i := range out {
+			if len(lefts[i]) > 0 {
+				out[i].Left = k.stillThere(lefts[i])
+			}
+		}
+	}
+	return out
+}
+
+// keyNotes are the notes of the Overview about the record keys of the
+// generic directories (SPEC §16.1).
+func (d *daemon) keyNotes() []webapi.KeyNote {
+	v := d.state.vault
+	if v == nil {
+		return nil
+	}
+	var out []webapi.KeyNote
+	for _, s := range v.keys.status() {
+		switch {
+		case s.Held != nil:
+			out = append(out, webapi.KeyNote{Upstream: s.Upstream, State: webapi.KeyHeld, Attribute: s.Attr, Count: s.Held.NoID, Total: s.Held.Total})
+		case s.Moving:
+			out = append(out, webapi.KeyNote{Upstream: s.Upstream, State: webapi.KeyMoving, Attribute: s.Attr})
+		case s.Attr != "":
+			if n := d.noKeyAccounts(s.Upstream); n > 0 {
+				out = append(out, webapi.KeyNote{Upstream: s.Upstream, State: webapi.KeyNoKey, Attribute: s.Attr, Count: n})
+			}
+		}
+		if s.Left > 0 {
+			out = append(out, webapi.KeyNote{Upstream: s.Upstream, State: webapi.KeyLeft, Count: s.Left})
+		}
+	}
+	return out
+}
+
+// noKeyAccounts counts the accounts of the copies of an upstream without
+// one value of id_attribute.
+func (d *daemon) noKeyAccounts(up string) int {
+	seen := map[string]bool{}
+	for _, sp := range d.profiles {
+		if sp.cfg.Upstream != up || sp.cache == nil || sp.cache.replica == nil {
+			continue
+		}
+		data, _, ok := sp.cache.replica.Current()
+		if !ok {
+			continue
+		}
+		for _, a := range vdir.ReplicaAccounts(data) {
+			if a.NoID {
+				seen[a.EntryKey()] = true
+			}
+		}
+	}
+	return len(seen)
+}
+
+// stillThere counts the keys of left that still have a record.
+func (k *keyMover) stillThere(left []string) int {
+	want := map[string]bool{}
+	for _, b := range left {
+		want[b] = true
+	}
+	found := map[string]bool{}
+	for _, bucket := range keyBuckets {
+		keys, err := k.v.st.Keys(bucket)
+		if err != nil {
+			continue
+		}
+		for _, key := range keys {
+			if _, b := splitKey(bucket, key); want[b] {
+				found[b] = true
+			}
+		}
+	}
+	return len(found)
+}
+
+// genKeys is what a generation knows about the accounts of its generic
+// upstreams: the copies of its profiles kept in the store and the
+// administrator selection.
+type genKeys struct {
+	v       *vaultState
+	adminUp string // upstream of the role groups; "" without them
+	reps    []*servedProfile
+}
+
+// keySource returns the sources of the accounts of the generation.
+func (d *daemon) keySource() *keySource {
+	g := &genKeys{v: d.state.vault}
+	if len(d.cfg.Web.Admin.Groups()) > 0 {
+		g.adminUp = d.cfg.Web.Admin.UpstreamName(d.cfg)
+	}
+	for _, sp := range d.profiles {
+		if sp.cache != nil && sp.cache.disk != nil && sp.cache.replica != nil {
+			g.reps = append(g.reps, sp)
+		}
+	}
+	return &keySource{accounts: g.accounts, everyone: g.everyone, resync: g.resync}
+}
+
+// accounts unites the accounts of the copies of up and of the selection;
+// ready is false until each was read from the directory with scheme.
+func (g *genKeys) accounts(up string, scheme dirstate.KeyScheme) ([]dirstate.Account, bool) {
+	seen := map[string]bool{}
+	var out []dirstate.Account
+	add := func(a dirstate.Account) {
+		if k := a.EntryKey(); !seen[k] {
+			seen[k] = true
+			out = append(out, a)
+		}
+	}
+	for _, sp := range g.reps {
+		if sp.cfg.Upstream != up {
+			continue
+		}
+		snap := sp.cache.replica.Snapshot()
+		if snap == nil {
+			return nil, false
+		}
+		if ks, synced := vdir.ReplicaKeyScheme(snap.Data); !synced || ks != scheme {
+			return nil, false
+		}
+		for _, a := range vdir.ReplicaAccounts(snap.Data) {
+			add(a)
+		}
+	}
+	if g.adminUp == up {
+		admins, ks, ok := g.v.selectionKeys()
+		if !ok || ks != scheme {
+			return nil, false
+		}
+		for i := range admins {
+			add(admins[i].Account)
+		}
+	}
+	return out, true
+}
+
+// everyone lists the keys of the accounts of every copy and of the
+// selection, with the former keys of the accounts of other upstreams.
+func (g *genKeys) everyone(up string) map[string]bool {
+	keys := map[string]bool{}
+	add := func(owner string, a *dirstate.Account) {
+		if k := a.Key(); k != "" {
+			keys[k] = true
+		}
+		if owner != up && a.PrevKey != "" {
+			keys[a.PrevKey] = true
+		}
+	}
+	for _, sp := range g.reps {
+		if snap := sp.cache.replica.Snapshot(); snap != nil {
+			accts := vdir.ReplicaAccounts(snap.Data)
+			for i := range accts {
+				add(sp.cfg.Upstream, &accts[i])
+			}
+		}
+	}
+	if admins, err := g.v.selection(); err == nil {
+		for i := range admins {
+			add(g.adminUp, &admins[i].Account)
+		}
+	}
+	return keys
+}
+
+// resync asks for new syncs of the copies of up and of the selection.
+func (g *genKeys) resync(up string) {
+	for _, sp := range g.reps {
+		if sp.cfg.Upstream == up {
+			sp.cache.replica.Trigger()
+		}
+	}
+	if g.adminUp == up {
+		select {
+		case g.v.adminKick <- struct{}{}:
+		default:
+		}
+	}
+}

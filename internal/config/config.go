@@ -302,6 +302,7 @@ type Upstream struct {
 	HealthCheck           string        `toml:"health_check" doc:"Health check kind: rootdse, bind or search."`
 	PageSize              int           `toml:"page_size" doc:"Page size for the paged results control."`
 	AuditServiceAccount   bool          `toml:"audit_service_account" doc:"On start, warn and emit insecure_config when the service account is in an administrative group."`
+	IDAttribute           string        `toml:"id_attribute" doc:"kind = generic only: attribute with a stable unique value per account (entryUUID, nsUniqueId, ipaUniqueID) that keys the records of the account in the store in vault mode. Empty: keyed by DN."`
 	Failover              Failover      `toml:"failover" doc:"Failover thresholds and strategy."`
 	Pool                  Pool          `toml:"pool" doc:"Connection pool."`
 	Timeouts              Timeouts      `toml:"timeouts" doc:"Operation timeouts."`

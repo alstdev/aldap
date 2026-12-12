@@ -83,6 +83,12 @@ func (d *Directory) localBind(ctx context.Context, b *bindCtx, bn profile.BindNa
 		b.reason = upstream.ReasonUpstreamError
 		return unavailable()
 	}
+	if d.keyScheme().Moving {
+		// The records move to new keys (SPEC §16.1): every account gets
+		// the same answer until they are under the keys of the copy.
+		b.reason = upstream.ReasonKeysMoving
+		return unavailable()
+	}
 	u := rd.find(strings.TrimSpace(b.name), bn, d.rules.Kind == "ad")
 	if u == nil {
 		return d.localRefuse(ctx, b, password, upstream.ReasonUnknownAccount)
@@ -132,7 +138,7 @@ func stateKey(account string, state upstream.Reason) string {
 // state before a hash is spent. An account the access state refuses is
 // refused under its own key.
 func (d *Directory) localState(u *replicaUser, password []byte) (upstream.Reason, error) {
-	if d.blockedAccount(u.guid, u.up) {
+	if d.blocksActive() && d.o.Blocks.BlockedAccount(&u.acct) {
 		return upstream.ReasonBlockedLocal, nil
 	}
 	if d.o.Access != nil && u.acct.Refusal(d.now(), d.o.Access.RespectLockout) != "" {

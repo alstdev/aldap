@@ -34,7 +34,7 @@ const (
 func (c *controller) Overview(context.Context) (webapi.Overview, error) {
 	d := c.daemon()
 	out := webapi.Overview{Mode: d.cfg.Server.Mode, Version: version, Store: c.StoreStatus(), Replicas: c.Replicas(), Apps: c.Apps(),
-		Upstreams: []webapi.OverviewUpstream{}, Warnings: []webapi.Warning{}}
+		Upstreams: []webapi.OverviewUpstream{}, Warnings: []webapi.Warning{}, Keys: d.keyNotes()}
 	for _, name := range sortedKeys(d.upstreams) {
 		u := webapi.OverviewUpstream{Name: name, Servers: []webapi.UpstreamServer{}}
 		for _, s := range d.upstreams[name].Status() {
@@ -147,7 +147,7 @@ func (d *daemon) userRow(ca *copyAccount, st *panelState) webapi.UserRow {
 		OwnPassword: st.passwords[a.Key()], TOTP: st.totps[a.Key()]}
 	if v := d.state.vault; v != nil {
 		now = v.now()
-		u.Blocked = v.blocks.Blocked(a.GUID, a.DN)
+		u.Blocked = v.blocks.BlockedAccount(a)
 	}
 	if r := a.Refusal(now, d.cfg.Directory.RespectLockout); r != "" {
 		u.Access = r
@@ -586,7 +586,7 @@ func (c *controller) Admins() ([]webapi.Admin, error) {
 	for i := range admins {
 		a := &admins[i].Account
 		key := adminKeyPrefix + a.Key()
-		adm := webapi.Admin{Account: a.Name(), Key: a.Key(), Role: admins[i].Role, Access: api.AccessOK, Blocked: v.blocks.Blocked(a.GUID, a.DN), TOTP: totps[key]}
+		adm := webapi.Admin{Account: a.Name(), Key: a.Key(), Role: admins[i].Role, Access: api.AccessOK, Blocked: v.blocks.BlockedAccount(a), TOTP: totps[key]}
 		if r := a.Refusal(v.now(), d.cfg.Directory.RespectLockout); r != "" {
 			adm.Access = r
 		}

@@ -9,6 +9,7 @@ import (
 	"github.com/go-ldap/ldap/v3"
 
 	"aldap/internal/config"
+	"aldap/internal/dirstate"
 	"aldap/internal/events"
 	"aldap/internal/listener"
 	"aldap/internal/upstream"
@@ -22,11 +23,12 @@ type fakeBlocks struct {
 	mu    sync.Mutex
 	dns   map[string]bool
 	guids map[string]string // lower DN → guid seen
+	keys  map[string]bool   // account keys of blocked accounts keyed by id_attribute
 	any   bool
 }
 
 func newFakeBlocks(dns ...string) *fakeBlocks {
-	b := &fakeBlocks{dns: map[string]bool{}, guids: map[string]string{}, any: true}
+	b := &fakeBlocks{dns: map[string]bool{}, guids: map[string]string{}, keys: map[string]bool{}, any: true}
 	for _, dn := range dns {
 		b.dns[strings.ToLower(dn)] = true
 	}
@@ -38,6 +40,17 @@ func (b *fakeBlocks) Blocked(guid, dn string) bool {
 	defer b.mu.Unlock()
 	b.guids[strings.ToLower(dn)] = guid
 	return b.dns[strings.ToLower(dn)]
+}
+
+// BlockedAccount matches an account keyed by id_attribute by its key
+// (keys) and any other as Blocked.
+func (b *fakeBlocks) BlockedAccount(a *dirstate.Account) bool {
+	if a.ID == "" {
+		return b.Blocked(a.GUID, a.DN)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.keys[a.Key()]
 }
 
 func (b *fakeBlocks) Any() bool { return b.any }

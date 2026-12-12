@@ -109,7 +109,20 @@ func (d *daemon) portalByKey(key string) *portalUser {
 // portalAllowed reports whether the directory and the blocks here let
 // the account use the page (SPEC §17.2, §22.2).
 func (d *daemon) portalAllowed(v *vaultState, a *dirstate.Account) bool {
-	return a.Refusal(v.now(), d.cfg.Directory.RespectLockout) == "" && !v.blocks.Blocked(a.GUID, a.DN)
+	return a.Refusal(v.now(), d.cfg.Directory.RespectLockout) == "" && !v.blocks.BlockedAccount(a)
+}
+
+// portalMoving reports whether the records of the accounts of a profile
+// with own passwords are moving to new keys (SPEC §16.1). The page then
+// answers unavailable to everyone, so the answer does not tell whose
+// records move.
+func (d *daemon) portalMoving(v *vaultState) bool {
+	for _, sp := range d.profiles {
+		if sp.cfg.Auth == authLocal && v.keys.moving(sp.cfg.Upstream) {
+			return true
+		}
+	}
+	return false
 }
 
 // transitionOf returns the first profile of the account whose transition
@@ -194,6 +207,9 @@ func (c *controller) PortalSignIn(ctx context.Context, name, password string) (w
 		return webapi.UserSignIn{}, err
 	}
 	d := c.daemon()
+	if d.portalMoving(v) {
+		return webapi.UserSignIn{}, errKeysMoving
+	}
 	refuse := func(reason string) (webapi.UserSignIn, error) {
 		if err := v.pw.Dummy(ctx, []byte(password)); err != nil {
 			return webapi.UserSignIn{}, portalError(err)
@@ -291,6 +307,9 @@ func (c *controller) PortalAccess(key string) bool {
 		return false
 	}
 	d := c.daemon()
+	if d.portalMoving(v) {
+		return false
+	}
 	u := d.portalByKey(key)
 	return u != nil && d.portalAllowed(v, &u.acct)
 }
@@ -302,6 +321,9 @@ func (c *controller) portalSelf(key string) (*vaultState, *portalUser, error) {
 		return nil, nil, err
 	}
 	d := c.daemon()
+	if d.portalMoving(v) {
+		return nil, nil, errKeysMoving
+	}
 	u := d.portalByKey(key)
 	if u == nil || !d.portalAllowed(v, &u.acct) {
 		return nil, nil, fmt.Errorf("account: %w", api.ErrNotFound)
@@ -341,6 +363,9 @@ func (c *controller) portalLinkAccount(name string) (*vaultState, *vault.Account
 		return nil, nil, err
 	}
 	d := c.daemon()
+	if d.portalMoving(v) {
+		return nil, nil, errKeysMoving
+	}
 	u := d.portalByName(name)
 	if u == nil || !d.portalAllowed(v, &u.acct) {
 		return v, nil, nil

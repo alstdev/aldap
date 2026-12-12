@@ -60,6 +60,9 @@ func (d *daemon) copyAccounts() []copyAccount {
 			continue
 		}
 		for _, a := range vdir.ReplicaAccounts(data) {
+			if a.NoID {
+				continue // no record key: unknown to ALDAP (SPEC §16.1)
+			}
 			ca := byKey[a.Key()]
 			if ca == nil {
 				ca = &copyAccount{acct: a, upstream: sp.cfg.Upstream}
@@ -126,6 +129,9 @@ func (d *daemon) findCopyAccount(name string) (copyAccount, error) {
 	case 0:
 		return copyAccount{}, fmt.Errorf("account %q: %w", name, api.ErrNotFound)
 	case 1:
+		if v := d.state.vault; v != nil && v.keys.moving(found[0].upstream) {
+			return copyAccount{}, errKeysMoving
+		}
 		return found[0], nil
 	}
 	return copyAccount{}, fmt.Errorf("account %q: %w", name, api.ErrAmbiguous)
@@ -140,7 +146,7 @@ func vaultAccount(a dirstate.Account) vault.Account {
 func (d *daemon) userView(v *vaultState, ca copyAccount, passwords, totps map[string]bool, links map[string]vault.LinkInfo) api.User {
 	a := ca.acct
 	u := api.User{Account: a.Name(), Key: a.Key(), DN: a.DN, UPN: a.UPN, Profiles: ca.profiles, Access: api.AccessOK,
-		Blocked: v.blocks.Blocked(a.GUID, a.DN), OwnPassword: passwords[a.Key()], TOTP: totps[a.Key()]}
+		Blocked: v.blocks.BlockedAccount(&a), OwnPassword: passwords[a.Key()], TOTP: totps[a.Key()]}
 	if r := a.Refusal(v.now(), d.cfg.Directory.RespectLockout); r != "" {
 		u.Access = r
 	}

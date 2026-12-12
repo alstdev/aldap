@@ -20,6 +20,16 @@
 <a class="btn" href="{{.Href}}">{{$.T "overview.held.review"}}</a>
 </section>
 {{end}}
+{{range .Keys}}<section class="banner" aria-labelledby="keys-{{.Index}}">
+<div class="banner-body">
+{{template "icon-warning"}}
+<div class="banner-text">
+<h2 id="keys-{{.Index}}">{{.Title}}</h2>
+<span>{{.Text}}</span>
+</div>
+</div>
+</section>
+{{end}}
 {{if .Loaded}}<div class="cards">
 <section class="card card-gap" aria-labelledby="ds-h">
 <h2 id="ds-h">{{.T "overview.servers.title"}}</h2>

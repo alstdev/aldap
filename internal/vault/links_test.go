@@ -500,3 +500,29 @@ func TestLink_StoreFailures(t *testing.T) {
 		t.Fatalf("sweep on a locked store: %d", n)
 	}
 }
+
+// TestLink_Moved: a link record moved to another account key with
+// MovedLink keeps its code (SPEC §16.1, scenario 157); TestLink_BoundToStore
+// shows that a record copied without it does not.
+func TestLink_Moved(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	l, err := f.v.CreateLink(alice, PurposePassword, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := Account{Key: "moved-" + alice.Key, Name: alice.Name, Names: alice.Names}
+	done, left, err := f.st.MoveKeys([]store.Move{{Bucket: store.BucketLinks, From: alice.Key, To: moved.Key, Edit: MovedLink(alice.Key)}}, nil)
+	if err != nil || len(done) != 1 || len(left) != 0 {
+		t.Fatalf("move: %v %v %v", done, left, err)
+	}
+	if err := f.v.SetPasswordByLink(ctx, &alice, l.Code, []byte(goodPW)); !errors.Is(err, ErrLink) && !errors.Is(err, ErrNotFound) {
+		t.Fatalf("the former key still has the link: %v", err)
+	}
+	if err := f.v.SetPasswordByLink(ctx, &moved, l.Code, []byte(goodPW)); err != nil {
+		t.Fatalf("moved link: %v", err)
+	}
+	if has, err := f.v.Has(moved.Key); err != nil || !has {
+		t.Fatalf("password under the new key: %v %v", has, err)
+	}
+}

@@ -626,6 +626,21 @@ components:
             properties:
               key: { type: string }
               message: { type: string }
+        keys:
+          type: array
+          description: notes about the record keys of the generic directories (id_attribute)
+          items:
+            type: object
+            required: [upstream, state]
+            properties:
+              upstream: { type: string }
+              state:
+                type: string
+                enum: [moving, held, left, no_key]
+                description: "moving: the records wait for the next update of the copies; held: not moved, count of total accounts have no single value of the attribute; left: count records have no account; no_key: count accounts have no single value of the attribute"
+              attribute: { type: string }
+              count: { type: integer }
+              total: { type: integer }
     WebHeldDecision:
       type: object
       required: [decision]

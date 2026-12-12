@@ -567,6 +567,7 @@ func (d *daemon) takeOver(ctx context.Context, pool *socketPool, old *daemon) er
 	if v := d.state.vault; v != nil {
 		v.commit(d.cfg, d.log)
 		v.setDirectory(d.cfg.Directory)
+		v.keys.configure(d.cfg, d.keySource())
 		var disks []*replicaDisk
 		for _, sp := range d.profiles {
 			if sp.cache != nil && sp.cache.disk != nil {

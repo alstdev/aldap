@@ -89,6 +89,55 @@ func AccountKey(guid, dn string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// IDKey is the record key of a kind = "generic" account keyed by the
+// value of id_attribute: hex SHA-256 of the value (SPEC §16.1).
+func IDKey(value string) string {
+	sum := sha256.Sum256([]byte(value))
+	return hex.EncodeToString(sum[:])
+}
+
+// KeyScheme is how the records of the accounts of a kind = "generic"
+// upstream are keyed (SPEC §16.1): by the value of Attr (id_attribute),
+// or by the DN when Attr is empty. While the store still keys them by
+// another scheme, Moving is set and From names its attribute ("" = DN).
+type KeyScheme struct {
+	Attr   string
+	Moving bool
+	From   string
+}
+
+// Attrs lists the attributes the scheme reads from an entry.
+func (k KeyScheme) Attrs() []string {
+	var out []string
+	if k.Attr != "" {
+		out = append(out, k.Attr)
+	}
+	if k.Moving && k.From != "" && !strings.EqualFold(k.From, k.Attr) {
+		out = append(out, k.From)
+	}
+	return out
+}
+
+// Apply sets ID, NoID and PrevKey of a kind = "generic" account from the
+// values of its entry.
+func (k KeyScheme) Apply(a *Account, values func(attr string) []string) {
+	if k.Attr != "" {
+		if v := values(k.Attr); len(v) == 1 && v[0] != "" {
+			a.ID = v[0]
+		} else {
+			a.NoID = true
+		}
+	}
+	if !k.Moving {
+		return
+	}
+	if k.From == "" {
+		a.PrevKey = AccountKey("", a.DN)
+	} else if v := values(k.From); len(v) == 1 && v[0] != "" {
+		a.PrevKey = IDKey(v[0])
+	}
+}
+
 func canonicalDN(dn string) string {
 	if p, err := ldapfilter.ParseDN(dn); err == nil {
 		return strings.ToLower(p.Canonical())
@@ -199,6 +248,22 @@ func (b *Blocks) Blocked(guid, dn string) bool {
 		return blk.Active(now)
 	}
 	return false
+}
+
+// BlockedAccount reports whether an account of a directory copy is
+// blocked now. An account keyed by the value of id_attribute is matched by
+// its key alone: a DN given again to another account does not take the
+// block of its former holder (SPEC §16.1). Any other account is matched
+// as Blocked does.
+func (b *Blocks) BlockedAccount(a *Account) bool {
+	if a.ID == "" {
+		return b.Blocked(a.GUID, a.DN)
+	}
+	now := b.now()
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	blk, ok := b.byKey[a.Key()]
+	return ok && blk.Active(now)
 }
 
 // Any reports whether at least one block exists.

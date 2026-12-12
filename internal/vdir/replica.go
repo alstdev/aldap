@@ -28,13 +28,31 @@ var errTruncated = errors.New("the directory cut the result at its size limit")
 type replicaData struct {
 	users []replicaUser // sorted by virtual DN
 	mem   *membership
-	// byKey indexes users by account key (dirstate.AccountKey).
+	// byKey indexes users by account key (dirstate.Account.Key), byUp by
+	// the canonical upstream DN. A user without a key (NoID) is in
+	// neither byKey nor the indexes of the binds.
 	byKey map[string]int
+	byUp  map[string]int
 	// byName, byAlias and byDN index users for the binds of an auth =
 	// "local" profile: by the lower-cased account name (sAMAccountName,
 	// uid), the lower-cased userPrincipalName (mail) and the canonical
 	// virtual DN. A name several users share lists them all.
 	byName, byAlias, byDN map[string][]int
+	// keys is the key scheme the copy was read with; synced is set for a
+	// copy read from the directory in this process (not from replica.db).
+	keys   dirstate.KeyScheme
+	synced bool
+}
+
+// ReplicaKeyScheme returns the key scheme a copy of the profile was read
+// with and whether it was read from the directory in this process: only
+// such a copy names the former keys of its accounts for a move.
+func ReplicaKeyScheme(data any) (dirstate.KeyScheme, bool) {
+	rd, ok := data.(*replicaData)
+	if !ok || rd == nil {
+		return dirstate.KeyScheme{}, false
+	}
+	return rd.keys, rd.synced
 }
 
 type replicaUser struct {
@@ -49,10 +67,16 @@ type replicaUser struct {
 
 // index builds the indexes.
 func (rd *replicaData) index() {
-	rd.byKey = make(map[string]int, len(rd.users))
+	rd.byKey, rd.byUp = make(map[string]int, len(rd.users)), make(map[string]int, len(rd.users))
 	rd.byName, rd.byAlias, rd.byDN = map[string][]int{}, map[string][]int{}, map[string][]int{}
 	for i := range rd.users {
 		u := &rd.users[i]
+		if dn, err := ldapfilter.ParseDN(u.up); err == nil {
+			rd.byUp[dn.Canonical()] = i
+		}
+		if u.acct.NoID {
+			continue // no key: unknown to the binds of local profiles (SPEC §16.1)
+		}
 		rd.byKey[u.acct.Key()] = i
 		if n := strings.ToLower(u.acct.SAM); n != "" {
 			rd.byName[n] = append(rd.byName[n], i)
@@ -64,6 +88,23 @@ func (rd *replicaData) index() {
 			rd.byDN[dn.Canonical()] = append(rd.byDN[dn.Canonical()], i)
 		}
 	}
+}
+
+// lookupEntry returns the user of the upstream entry a bind resolved: by
+// objectGUID in Active Directory, else by the upstream DN, whatever key
+// its records have.
+func (rd *replicaData) lookupEntry(guid, dn string, ad bool) *replicaUser {
+	if ad {
+		return rd.lookup(dirstate.AccountKey(guid, dn))
+	}
+	p, err := ldapfilter.ParseDN(dn)
+	if err != nil {
+		return nil
+	}
+	if i, ok := rd.byUp[p.Canonical()]; ok {
+		return &rd.users[i]
+	}
+	return nil
 }
 
 // lookup returns the user with this account key.
@@ -85,7 +126,10 @@ func (d *Directory) SyncReplica(ctx context.Context) (any, int, error) {
 		return nil, 0, errors.New("replica: profile has no upstream")
 	}
 	sc := &searchCtx{all: true}
-	attrs := d.withServiceAttrs(d.upstreamAttrs(sc))
+	// One key scheme for the whole copy: the store may finish moving the
+	// records while the sync runs.
+	keys := d.keyScheme()
+	attrs := d.withServiceAttrs(d.upstreamAttrs(sc), keys)
 	reqs, err := d.scoped("", upstream.ScopeSub, nil)
 	if err != nil {
 		return nil, 0, fmt.Errorf("replica: %w", err)
@@ -128,11 +172,11 @@ func (d *Directory) SyncReplica(ctx context.Context) (any, int, error) {
 	if d.rules.HasGroups() {
 		memberOf = mem
 	}
-	rd := &replicaData{mem: mem, users: make([]replicaUser, 0, len(users))}
+	rd := &replicaData{mem: mem, users: make([]replicaUser, 0, len(users)), keys: keys, synced: true}
 	for _, e := range users {
 		rdn := d.virtualRDN(e)
 		rd.users = append(rd.users, replicaUser{rdn: rdn, full: d.transform(e, memberOf, mem.collides(rdn, e.DN)), guid: e.First(attrObjectGUID), up: e.DN,
-			acct: d.serviceFields(e)})
+			acct: d.serviceFields(e, keys)})
 	}
 	sort.Slice(rd.users, func(i, j int) bool { return rd.users[i].full.dn < rd.users[j].full.dn })
 	rd.index()
@@ -177,7 +221,7 @@ func (d *Directory) replicaUsers(sc *searchCtx, rdn string) ([]listener.Entry, l
 		out = append(out, e.project(sc.want, sc.all))
 	}
 	for _, u := range rd.users {
-		if (rdn == "" || strings.EqualFold(u.rdn, rdn)) && !d.blockedAccount(u.guid, u.up) {
+		if (rdn == "" || strings.EqualFold(u.rdn, rdn)) && !d.blockedUser(&u) {
 			keep(u.full)
 		}
 	}

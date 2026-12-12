@@ -83,6 +83,18 @@ type Overview struct {
 	Apps         []App            `json:"apps"`
 	Events       []Event          `json:"events"`
 	Warnings     []SettingWarning `json:"warnings"`
+	// Keys are notes about the record keys of the generic directories.
+	Keys []KeyNote `json:"keys,omitempty"`
+}
+
+// KeyNote is a state of the record keys of a directory: moving, held,
+// left or no_key.
+type KeyNote struct {
+	Upstream  string `json:"upstream"`
+	State     string `json:"state"`
+	Attribute string `json:"attribute,omitempty"`
+	Count     int    `json:"count,omitempty"`
+	Total     int    `json:"total,omitempty"`
 }
 
 // Upstream is one directory with its servers.

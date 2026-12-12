@@ -55,6 +55,8 @@ type AdminSource struct {
 	// Kind is the upstream kind (ad or generic); BaseDN its base_dn.
 	Kind   string
 	BaseDN string
+	// Keys keys the accounts of a generic directory (SPEC §16.1).
+	Keys KeyScheme
 	// RespectLockout keeps lockoutTime with the accounts.
 	RespectLockout bool
 }
@@ -72,6 +74,9 @@ func (s AdminSource) Members(ctx context.Context, groups []RoleGroup) ([]Admin, 
 			return nil, fmt.Errorf("group %s: %w", g.DN, err)
 		}
 		for _, a := range accts {
+			if a.NoID {
+				continue // no key: it cannot sign in (SPEC §16.1)
+			}
 			if _, ok := byKey[a.Key()]; !ok { // groups come highest role first
 				byKey[a.Key()] = Admin{Role: g.Role, Account: a}
 			}
@@ -96,6 +101,7 @@ func (s AdminSource) attrs() []string {
 func (s AdminSource) account(e upstream.Entry) Account {
 	a := Account{DN: e.DN}
 	if s.Kind != "ad" {
+		s.Keys.Apply(&a, e.Get)
 		return a
 	}
 	a.GUID = e.First("objectGUID")
@@ -175,7 +181,7 @@ func (s AdminSource) walk(ctx context.Context, groupDN string, depth int, seen m
 }
 
 func (s AdminSource) read(ctx context.Context, dn string) (*upstream.Entry, error) {
-	r, err := s.Up.Search(ctx, upstream.SearchRequest{Base: dn, Scope: upstream.ScopeBase, Filter: ldapfilter.True(), Attrs: []string{"objectClass", "member", "uniqueMember"}})
+	r, err := s.Up.Search(ctx, upstream.SearchRequest{Base: dn, Scope: upstream.ScopeBase, Filter: ldapfilter.True(), Attrs: append([]string{"objectClass", "member", "uniqueMember"}, s.Keys.Attrs()...)})
 	if err != nil {
 		if ldap.IsErrorWithCode(err, ldap.LDAPResultNoSuchObject) {
 			return nil, nil
@@ -241,12 +247,16 @@ type accountJSON struct {
 	UAC     int64  `json:"uac,omitempty"`
 	Expires int64  `json:"expires,omitempty"`
 	Lockout int64  `json:"lockout,omitempty"`
+	ID      string `json:"id,omitempty"`
+	NoID    bool   `json:"no_id,omitempty"`
+	PrevKey string `json:"prev_key,omitempty"`
 }
 
 // MarshalJSON writes the objectGUID in hex: JSON strings cannot carry
 // arbitrary bytes.
 func (a Account) MarshalJSON() ([]byte, error) {
-	return json.Marshal(accountJSON{GUID: hex.EncodeToString([]byte(a.GUID)), DN: a.DN, SAM: a.SAM, UPN: a.UPN, UAC: a.UAC, Expires: a.Expires, Lockout: a.Lockout})
+	return json.Marshal(accountJSON{GUID: hex.EncodeToString([]byte(a.GUID)), DN: a.DN, SAM: a.SAM, UPN: a.UPN, UAC: a.UAC, Expires: a.Expires, Lockout: a.Lockout,
+		ID: a.ID, NoID: a.NoID, PrevKey: a.PrevKey})
 }
 
 // UnmarshalJSON reads what MarshalJSON writes.
@@ -259,6 +269,7 @@ func (a *Account) UnmarshalJSON(b []byte) error {
 	if err != nil {
 		return fmt.Errorf("account guid: %w", err)
 	}
-	*a = Account{GUID: string(guid), DN: j.DN, SAM: j.SAM, UPN: j.UPN, UAC: j.UAC, Expires: j.Expires, Lockout: j.Lockout}
+	*a = Account{GUID: string(guid), DN: j.DN, SAM: j.SAM, UPN: j.UPN, UAC: j.UAC, Expires: j.Expires, Lockout: j.Lockout,
+		ID: j.ID, NoID: j.NoID, PrevKey: j.PrevKey}
 	return nil
 }

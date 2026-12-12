@@ -37,6 +37,7 @@ type replicaDisk struct {
 // disk was read waits for load; a copy that load held for review against
 // the copy from disk is not written.
 func (p *replicaDisk) save(s *cache.Snapshot) {
+	defer p.v.keys.kick() // a copy read with the scheme may complete a move
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if !p.read {

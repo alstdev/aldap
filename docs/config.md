@@ -300,6 +300,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `upstream.<name>.health_check` | string | `"rootdse"` | Health check kind: rootdse, bind or search. |
 | `upstream.<name>.page_size` | int | `500` | Page size for the paged results control. |
 | `upstream.<name>.audit_service_account` | bool | `true` | On start, warn and emit insecure_config when the service account is in an administrative group. |
+| `upstream.<name>.id_attribute` | string |  | kind = generic only: attribute with a stable unique value per account (entryUUID, nsUniqueId, ipaUniqueID) that keys the records of the account in the store in vault mode. Empty: keyed by DN. |
 | `upstream.<name>.failover` | table |  | Failover thresholds and strategy. |
 | `upstream.<name>.failover.fail_threshold` | int | `3` | Consecutive failures that mark a server down. |
 | `upstream.<name>.failover.recover_threshold` | int | `2` | Consecutive successes that mark a server up. |

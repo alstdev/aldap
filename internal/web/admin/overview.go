@@ -23,6 +23,13 @@ type heldView struct {
 	Href string
 }
 
+// keyView is a note about the record keys of a directory.
+type keyView struct {
+	Index int
+	Title string
+	Text  string
+}
+
 type serverView struct {
 	Host  string
 	State ui.Chip
@@ -66,6 +73,7 @@ type overviewPage struct {
 	*panelPage
 	Loaded  bool
 	Held    []heldView
+	Keys    []keyView
 	Servers []serverView
 	Copy    copyView
 	Store   storeView
@@ -110,6 +118,13 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
 		p.Held = append(p.Held, v)
 	}
 
+	for _, k := range ov.Keys {
+		if v, ok := keyNote(p.Page, k); ok {
+			v.Index = len(p.Keys)
+			p.Keys = append(p.Keys, v)
+		}
+	}
+
 	for _, up := range ov.Upstreams {
 		for _, s := range up.Servers {
 			p.Servers = append(p.Servers, serverView{Host: serverHost(s.URL), State: serverChip(cat, s, p.Now)})
@@ -128,6 +143,23 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
 		p.Events = append(p.Events, eventOf(cat, ov.Events[i], p.Now))
 	}
 	h.render.Render(w, http.StatusOK, "overview", p)
+}
+
+// keyNote renders a note about the record keys of a directory; a state
+// the panel does not know is not shown.
+func keyNote(p *ui.Page, k core.KeyNote) (keyView, bool) {
+	switch k.State {
+	case "moving":
+		return keyView{Title: p.T("overview.keys.moving.title"), Text: p.T("overview.keys.moving.text", "upstream", k.Upstream)}, true
+	case "held":
+		return keyView{Title: p.T("overview.keys.held.title"),
+			Text: p.T("overview.keys.held.text", "upstream", k.Upstream, "count", p.Num(k.Count), "total", p.Num(k.Total), "attribute", k.Attribute)}, true
+	case "left":
+		return keyView{Title: p.T("overview.keys.left.title"), Text: p.N("overview.keys.left.text", k.Count, "upstream", k.Upstream)}, true
+	case "no_key":
+		return keyView{Title: p.T("overview.keys.nokey.title"), Text: p.N("overview.keys.nokey.text", k.Count, "upstream", k.Upstream, "attribute", k.Attribute)}, true
+	}
+	return keyView{}, false
 }
 
 // serverHost is the host of a directory server address.

@@ -57,12 +57,12 @@ type Diff struct {
 func Compare(before, after []Account, now time.Time, respectLockout bool) Diff {
 	next := make(map[string]*Account, len(after))
 	for i := range after {
-		next[after[i].Key()] = &after[i]
+		next[after[i].EntryKey()] = &after[i]
 	}
 	d := Diff{Before: len(before), After: len(after), Changes: []Change{}}
 	for i := range before {
 		a := &before[i]
-		n, ok := next[a.Key()]
+		n, ok := next[a.EntryKey()]
 		switch {
 		case !ok:
 			d.Changes = append(d.Changes, Change{Account: a.Name(), DN: a.DN, Change: ChangeRemoved})
@@ -113,11 +113,11 @@ type ExpiryDiff struct {
 func CompareExpiry(before, after []Account) ExpiryDiff {
 	next := make(map[string]*Account, len(after))
 	for i := range after {
-		next[after[i].Key()] = &after[i]
+		next[after[i].EntryKey()] = &after[i]
 	}
 	d := ExpiryDiff{Before: len(before)}
 	for i := range before {
-		n, ok := next[before[i].Key()]
+		n, ok := next[before[i].EntryKey()]
 		if !ok {
 			continue
 		}

@@ -45,10 +45,37 @@ type Account struct {
 	UAC     int64  `json:"uac,omitempty"`
 	Expires int64  `json:"expires,omitempty"`
 	Lockout int64  `json:"lockout,omitempty"`
+	// ID is the value of [upstream] id_attribute of a kind = "generic"
+	// account (SPEC §16.1). NoID marks an account whose entry has no
+	// value of it or several while it is set: such an account has no key
+	// and no access in auth = "local" profiles and on the user page.
+	ID   string `json:"id,omitempty"`
+	NoID bool   `json:"no_id,omitempty"`
+	// PrevKey is the key of the account under the scheme the store still
+	// uses while its records move to a new one (KeyScheme.Moving); empty
+	// otherwise, or when that scheme cannot key the account.
+	PrevKey string `json:"prev_key,omitempty"`
 }
 
-// Key is the account key (AccountKey).
-func (a *Account) Key() string { return AccountKey(a.GUID, a.DN) }
+// Key is the key of the records of the account: the hex objectGUID, else
+// the SHA-256 of the value of id_attribute (IDKey), else the SHA-256 of
+// the DN (AccountKey). An account with NoID has none ("").
+func (a *Account) Key() string {
+	switch {
+	case a.GUID != "":
+		return AccountKey(a.GUID, a.DN)
+	case a.ID != "":
+		return IDKey(a.ID)
+	case a.NoID:
+		return ""
+	}
+	return AccountKey("", a.DN)
+}
+
+// EntryKey identifies the directory entry of the account (objectGUID or
+// DN) whatever the key scheme of its records: two copies are compared by
+// it.
+func (a *Account) EntryKey() string { return AccountKey(a.GUID, a.DN) }
 
 // Name is the account name for people: sAMAccountName, else the UPN,
 // else the DN.

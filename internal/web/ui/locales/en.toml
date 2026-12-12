@@ -165,6 +165,22 @@ title = "A directory update is on hold"
 text = "{lost} of {before} users would lose access ({percent}%); the limit is {limit}%. Nothing has changed: access stays as it was until an administrator decides."
 app = "Application: {app}"
 review = "Review the changes"
+[overview.keys.moving]
+title = "Account records are moving to new keys"
+text = "Directory {upstream}: passwords, 2FA, password links and blocks move after the next update of the directory copy. Until then the accounts of this directory cannot sign in with passwords stored here or use the password page."
+[overview.keys.held]
+title = "Account records were not moved"
+text = "Directory {upstream}: {count} of {total} accounts have no value of the attribute {attribute} or several. Check id_attribute of this directory in the configuration file. Until then the accounts of this directory cannot sign in with passwords stored here or use the password page."
+[overview.keys.left]
+title = "Records without an account"
+[overview.keys.left.text]
+one = "Directory {upstream}: {n} record has no account in the directory copy and stayed under its former key."
+other = "Directory {upstream}: {n} records have no account in the directory copy and stayed under their former keys."
+[overview.keys.nokey]
+title = "Accounts without an identifier"
+[overview.keys.nokey.text]
+one = "Directory {upstream}: {n} account has no value of the attribute {attribute} or several. It cannot sign in with a password stored here or use the password page."
+other = "Directory {upstream}: {n} accounts have no value of the attribute {attribute} or several. They cannot sign in with passwords stored here or use the password page."
 [overview.servers]
 title = "Directory servers"
 up = "Available"

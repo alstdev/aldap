@@ -580,6 +580,34 @@ func (d *Directory) blockedAccount(guid, dn string) bool {
 	return d.o.Blocks.Blocked(guid, dn)
 }
 
+// blockedUser reports whether a user of a copy has an ALDAP block: one
+// keyed by the value of id_attribute by its key alone (SPEC §16.1).
+func (d *Directory) blockedUser(u *replicaUser) bool {
+	if !d.blocksActive() {
+		return false
+	}
+	if u.acct.ID != "" {
+		return d.o.Blocks.BlockedAccount(&u.acct)
+	}
+	return d.blockedAccount(u.guid, u.up)
+}
+
+// blockedBind reports whether the account a bind resolved has an ALDAP
+// block. With records keyed by the value of id_attribute, the account of
+// the copy decides: a DN given again to another account does not take the
+// block of its former holder. Without a copy, or for an entry the copy
+// has no key for, the DN decides (fail closed).
+func (d *Directory) blockedBind(b *bindCtx) bool {
+	if d.keyScheme().Attr != "" {
+		if rd, err := d.replicaData(); err == nil {
+			if u := rd.lookupEntry(b.guid, b.target, false); u != nil && u.acct.ID != "" {
+				return d.o.Blocks.BlockedAccount(&u.acct)
+			}
+		}
+	}
+	return d.o.Blocks.Blocked(b.guid, b.target)
+}
+
 // blockedEntry reports whether an upstream user entry has an ALDAP block.
 func (d *Directory) blockedEntry(e upstream.Entry) bool {
 	return d.blockedAccount(e.First(attrObjectGUID), e.DN)
@@ -595,7 +623,7 @@ func (d *Directory) localChecks(b *bindCtx) *listener.Result {
 			b.reason = upstream.ReasonUnknownAccount
 			return refusal()
 		}
-		if d.o.Blocks.Blocked(b.guid, b.target) {
+		if d.blockedBind(b) {
 			b.reason = upstream.ReasonBlockedLocal
 			return refusal()
 		}

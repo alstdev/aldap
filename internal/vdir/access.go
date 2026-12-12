@@ -27,13 +27,13 @@ const (
 // serviceAttrList lists the service attributes of an account the copy
 // keeps (SPEC §17.1): for Active Directory the names and the access
 // state, lockoutTime only with directory.respect_lockout; for kind =
-// generic the names alone.
-func (d *Directory) serviceAttrList() []string {
+// generic the names alone, with the attributes of the key scheme.
+func (d *Directory) serviceAttrList(keys dirstate.KeyScheme) []string {
 	if d.o.Access == nil {
 		return nil
 	}
 	if d.rules.Kind != "ad" {
-		return []string{attrUID, attrMail}
+		return append([]string{attrUID, attrMail}, keys.Attrs()...)
 	}
 	out := []string{attrObjectGUID, dirstate.AttrSAMAccountName, dirstate.AttrUserPrincipalName,
 		dirstate.AttrUserAccountControl, dirstate.AttrAccountExpires}
@@ -45,8 +45,8 @@ func (d *Directory) serviceAttrList() []string {
 
 // withServiceAttrs adds the service attributes to an attribute list
 // (case-insensitively, without duplicates).
-func (d *Directory) withServiceAttrs(attrs []string) []string {
-	extra := d.serviceAttrList()
+func (d *Directory) withServiceAttrs(attrs []string, keys dirstate.KeyScheme) []string {
+	extra := d.serviceAttrList(keys)
 	if len(extra) == 0 {
 		return attrs
 	}
@@ -67,14 +67,15 @@ func (d *Directory) withServiceAttrs(attrs []string) []string {
 // serviceFields reads the service fields of an upstream entry. kind =
 // generic keeps the DN and the names (uid as the account name, mail as
 // its user@domain form): its directory has no standard attributes for a
-// disabled or expired account.
-func (d *Directory) serviceFields(e upstream.Entry) dirstate.Account {
+// disabled or expired account; keys sets its record key.
+func (d *Directory) serviceFields(e upstream.Entry, keys dirstate.KeyScheme) dirstate.Account {
 	a := dirstate.Account{GUID: d.entryGUID(e), DN: e.DN}
 	if d.o.Access == nil {
 		return a
 	}
 	if d.rules.Kind != "ad" {
 		a.SAM, a.UPN = e.First(attrUID), e.First(attrMail)
+		keys.Apply(&a, e.Get)
 		return a
 	}
 	a.SAM = e.First(dirstate.AttrSAMAccountName)
@@ -85,6 +86,15 @@ func (d *Directory) serviceFields(e upstream.Entry) dirstate.Account {
 		a.Lockout = dirstate.ParseInt(e.First(dirstate.AttrLockoutTime))
 	}
 	return a
+}
+
+// keyScheme is how the records of the accounts of a generic upstream are
+// keyed now (SPEC §16.1); the zero scheme keys them by DN.
+func (d *Directory) keyScheme() dirstate.KeyScheme {
+	if d.o.Access == nil || d.o.Access.Keys == nil || d.rules.Kind == "ad" {
+		return dirstate.KeyScheme{}
+	}
+	return d.o.Access.Keys()
 }
 
 // accessReasons maps the access state to bind_fail reasons.
@@ -121,7 +131,7 @@ func (d *Directory) accessCheck(b *bindCtx) *listener.Result {
 		b.reason = upstream.ReasonUnknownAccount
 		return refusal()
 	}
-	u := rd.lookup(dirstate.AccountKey(b.guid, b.target))
+	u := rd.lookupEntry(b.guid, b.target, d.rules.Kind == "ad")
 	if u == nil {
 		b.reason = upstream.ReasonUnknownAccount
 		return refusal()

@@ -111,6 +111,7 @@ func (v Validator) Validate(c *Config) *Report {
 	for _, name := range sortedKeys(c.Upstreams) {
 		v.validateUpstream("upstream."+name, name, c.Upstreams[name], rep)
 	}
+	validateIDAttributes(c, rep)
 	for _, name := range sortedKeys(c.Profiles) {
 		v.validateProfile("profile."+name, name, c.Profiles[name], c, rep)
 	}
@@ -493,6 +494,7 @@ func (v Validator) validateUpstream(path, name string, u *Upstream, rep *Report)
 	v.validateUpstreamServers(path, u, rep)
 	v.validateUpstreamBind(path, u, rep)
 	oneOf(rep, path+".kind", u.Kind, "ad", "generic")
+	validateIDAttribute(path+".id_attribute", u, rep)
 	if !u.AuditServiceAccount {
 		rep.warnf(path+".audit_service_account", "off: an over-privileged service account is not reported")
 	}
@@ -510,6 +512,45 @@ func (v Validator) validateUpstream(path, name string, u *Upstream, rep *Report)
 	positive(rep, path+".timeouts.connect", u.Timeouts.Connect)
 	positive(rep, path+".timeouts.bind", u.Timeouts.Bind)
 	positive(rep, path+".timeouts.search", u.Timeouts.Search)
+}
+
+// attrName matches an LDAP attribute description without options (RFC
+// 4512 §2.5): a name or a numeric OID.
+var attrName = regexp.MustCompile(`^(?:[A-Za-z][A-Za-z0-9-]{0,63}|[0-9]+(?:\.[0-9]+){1,31})$`)
+
+// validateIDAttribute checks id_attribute (SPEC §3, §16.1): only for kind
+// = generic, an attribute name.
+func validateIDAttribute(path string, u *Upstream, rep *Report) {
+	if u.IDAttribute == "" {
+		return
+	}
+	if u.Kind == "ad" {
+		rep.errorf(path, "only for kind = generic: Active Directory accounts are keyed by objectGUID")
+		return
+	}
+	if !attrName.MatchString(u.IDAttribute) {
+		rep.errorf(path, "must be an attribute name, such as entryUUID")
+	}
+}
+
+// validateIDAttributes warns about the key of the records of generic
+// accounts (SPEC §3, §16.1): without id_attribute in vault mode an account
+// created again with the DN of a former one takes its records; outside
+// vault mode the key stays the DN.
+func validateIDAttributes(c *Config, rep *Report) {
+	for _, name := range sortedKeys(c.Upstreams) {
+		u := c.Upstreams[name]
+		if u == nil || u.Kind != "generic" {
+			continue
+		}
+		path := "upstream." + name + ".id_attribute"
+		switch {
+		case c.Server.Mode == "vault" && u.IDAttribute == "":
+			rep.warnf(path, "empty: the records of an account (own password, 2FA, block) are keyed by its DN, so an account created again with the DN of a former one takes them; set an attribute with a stable unique value, such as entryUUID")
+		case c.Server.Mode != "vault" && u.IDAttribute != "":
+			rep.warnf(path, "has effect only with server.mode = vault: the records stay keyed by DN")
+		}
+	}
 }
 
 func (v Validator) validateUpstreamServers(path string, u *Upstream, rep *Report) {

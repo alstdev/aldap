@@ -114,6 +114,33 @@ type Overview struct {
 	Events []events.Record `json:"events"`
 	// Warnings name the settings that are weaker than recommended.
 	Warnings []Warning `json:"warnings"`
+	// Keys are notes about the record keys of the generic directories.
+	Keys []KeyNote `json:"keys,omitempty"`
+}
+
+// States of KeyNote.
+const (
+	// KeyMoving: the records wait for the next update of the copies to
+	// move to the keys of the attribute.
+	KeyMoving = "moving"
+	// KeyHeld: the records were not moved: Count of Total accounts have
+	// no single value of the attribute.
+	KeyHeld = "held"
+	// KeyLeft: Count records have no account and stayed under their
+	// former keys.
+	KeyLeft = "left"
+	// KeyNoKey: Count accounts have no single value of the attribute.
+	KeyNoKey = "no_key"
+)
+
+// KeyNote is a state of the record keys of a generic directory (SPEC
+// §16.1).
+type KeyNote struct {
+	Upstream  string `json:"upstream"`
+	State     string `json:"state"`
+	Attribute string `json:"attribute,omitempty"`
+	Count     int    `json:"count,omitempty"`
+	Total     int    `json:"total,omitempty"`
 }
 
 // OverviewUpstream is one directory with the state of its servers.

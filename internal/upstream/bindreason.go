@@ -27,6 +27,9 @@ const (
 	ReasonBlockedLocal Reason = "blocked_local"
 	// ReasonStoreLocked: an auth = "local" profile while the store is locked.
 	ReasonStoreLocked Reason = "store_locked"
+	// ReasonKeysMoving: an auth = "local" profile while the records of the
+	// accounts of its upstream move to new keys (SPEC §16.1).
+	ReasonKeysMoving Reason = "keys_moving"
 	// ReasonNoLocalPassword: an auth = "local" profile and no own password.
 	ReasonNoLocalPassword Reason = "no_local_password"
 	// ReasonTOTPNotEnrolled: a second_factor = "totp" profile and an

@@ -39,6 +39,9 @@ func (d *daemon) adminLoop(ctx context.Context) {
 	}
 	src := dirstate.AdminSource{Up: up, Kind: ucfg.Kind, BaseDN: ucfg.BaseDN, RespectLockout: d.cfg.Directory.RespectLockout}
 	for {
+		if ucfg.Kind == "generic" {
+			src.Keys = v.keys.scheme(name)
+		}
 		wait := adminSyncInterval
 		if !v.syncAdmins(ctx, src, rg) {
 			wait = adminRetry
@@ -74,8 +77,20 @@ func (v *vaultState) syncAdmins(ctx context.Context, src dirstate.AdminSource, g
 		return false
 	}
 	v.setSelection(admins)
+	v.adminMu.Lock()
+	v.adminKeys, v.adminKeysRead = src.Keys, true
+	v.adminMu.Unlock()
+	v.keys.kick() // a selection read with the scheme may complete a move
 	log.Info("administrator selection synced", "accounts", len(admins))
 	return true
+}
+
+// selectionKeys returns the selection read in this process and the key
+// scheme it was read with; ok is false before the first read.
+func (v *vaultState) selectionKeys() (admins []dirstate.Admin, keys dirstate.KeyScheme, ok bool) {
+	v.adminMu.Lock()
+	defer v.adminMu.Unlock()
+	return v.admins, v.adminKeys, v.adminKeysRead
 }
 
 // clearAdmins empties the stored selection when no role group is

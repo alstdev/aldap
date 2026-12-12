@@ -103,6 +103,8 @@ func (c *controller) adminStore() (*daemon, *vaultState, error) {
 		return d, nil, fmt.Errorf("%w: [web.admin] has no role group", api.ErrNotFound)
 	case v.Locked():
 		return d, nil, api.ErrStoreLocked
+	case v.keys.moving(d.cfg.Web.Admin.UpstreamName(d.cfg)):
+		return d, nil, errKeysMoving
 	}
 	return d, v, nil
 }
@@ -133,7 +135,7 @@ func (v *vaultState) findAdmin(name string) (dirstate.Admin, bool, error) {
 // adminAllowed reports whether the directory and the blocks here let the
 // administrator in.
 func (d *daemon) adminAllowed(v *vaultState, a *dirstate.Account) bool {
-	return a.Refusal(v.now(), d.cfg.Directory.RespectLockout) == "" && !v.blocks.Blocked(a.GUID, a.DN)
+	return a.Refusal(v.now(), d.cfg.Directory.RespectLockout) == "" && !v.blocks.BlockedAccount(a)
 }
 
 // AdminsEnabled implements webapi.Directory.

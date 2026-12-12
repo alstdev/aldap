@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-ldap/ldap/v3"
 
+	"aldap/internal/dirstate"
 	"aldap/internal/events"
 	"aldap/internal/ids"
 	"aldap/internal/ldapfilter"
@@ -92,12 +93,19 @@ type Options struct {
 type AccessOptions struct {
 	// RespectLockout is directory.respect_lockout.
 	RespectLockout bool
+	// Keys returns how the records of the accounts of a kind = "generic"
+	// upstream are keyed (SPEC §16.1); nil: by DN. While Moving, binds of
+	// an auth = "local" profile answer unavailable.
+	Keys func() dirstate.KeyScheme
 }
 
 // Blocks reports ALDAP blocks (internal/dirstate). guid is the raw
 // objectGUID ("" when the directory has none), dn the upstream DN.
 type Blocks interface {
 	Blocked(guid, dn string) bool
+	// BlockedAccount is Blocked for an account of the copy: one keyed by
+	// id_attribute is matched by its key alone.
+	BlockedAccount(a *dirstate.Account) bool
 	Any() bool
 }
 
