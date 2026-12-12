@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 
@@ -91,4 +92,50 @@ func TestStage25f_LocalStateRepeat(t *testing.T) {
 		t.Fatalf("the pair after the password was set: %v", err)
 	}
 	r.wantBind(t, "bob.brown", "local")
+}
+
+// releaseProblems lists what makes a release workflow publish or run by
+// itself: any trigger but workflow_dispatch and any publishing step or
+// write permission (SPEC §24.6).
+func releaseProblems(text string) []string {
+	var out []string
+	for trigger := range yamlBlocks(strings.Split(text, "\n"), "on:", 2) {
+		if trigger != "workflow_dispatch" {
+			out = append(out, "trigger "+trigger)
+		}
+	}
+	for _, s := range []string{"softprops/action-gh-release", "gh release", "cosign", "contents: write", "id-token: write",
+		"packages: write", "PUSH=1", "docker push", "podman push", "upload-release-assets: true"} {
+		if strings.Contains(text, s) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// TestReleaseWorkflowManual is TESTING.md 162: release.yml runs by hand
+// only and publishes nothing.
+func TestReleaseWorkflowManual(t *testing.T) {
+	b, err := os.ReadFile(repoPath(t, ".github", "workflows", "release.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "\non:\n  workflow_dispatch:\n") {
+		t.Error("release.yml: no workflow_dispatch trigger")
+	}
+	if p := releaseProblems(string(b)); len(p) > 0 {
+		t.Errorf("release.yml: %v", p)
+	}
+}
+
+// TestReleaseWorkflowManual_Detects: the check reports a tag trigger and a
+// publishing step.
+func TestReleaseWorkflowManual_Detects(t *testing.T) {
+	bad := "on:\n  push:\n    tags: [\"v*\"]\n  workflow_dispatch:\njobs:\n  release:\n    permissions:\n      contents: write\n    steps:\n      - uses: softprops/action-gh-release@0 # v3\n"
+	got := strings.Join(releaseProblems(bad), ",")
+	for _, want := range []string{"trigger push", "contents: write", "softprops/action-gh-release"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("not reported: %s (got %s)", want, got)
+		}
+	}
 }

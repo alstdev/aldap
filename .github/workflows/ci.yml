@@ -121,6 +121,10 @@ jobs:
         if: always()
         with: { name: test-artifacts, path: artifacts/ }
 
+  # Installation is a source archive without .git (SPEC §24.6,
+  # docs/install.md): the binaries and the plain images are built from
+  # `git archive HEAD` unpacked into an empty folder; the version comes from
+  # VERSION and the commit is reported as none.
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -130,9 +134,19 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with: { go-version-file: go.mod, cache: true }
-      - run: make build
+      - name: Unpack the source archive
+        run: |
+          mkdir "$RUNNER_TEMP/src"
+          git archive --format=tar HEAD | tar -x -C "$RUNNER_TEMP/src"
+          test ! -e "$RUNNER_TEMP/src/.git"
+      - name: make build from the archive
+        working-directory: ${{ runner.temp }}/src
+        run: |
+          make build
+          want="aldap v$(tr -d '[:space:]' < VERSION) (commit none,"
+          ./dist/aldap_linux_amd64 version | tee -a "$GITHUB_STEP_SUMMARY" | grep -qF "$want"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: binaries, path: dist/ }
+        with: { name: binaries, path: "${{ runner.temp }}/src/dist/" }
 
   docker-plain:
     runs-on: ubuntu-24.04
@@ -142,7 +156,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (SHA-256 repositories)
         with: { persist-credentials: false }
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - run: NO_SIGN=1 ./build.sh --plain
+      - name: Unpack the source archive
+        run: |
+          mkdir "$RUNNER_TEMP/src"
+          git archive --format=tar HEAD | tar -x -C "$RUNNER_TEMP/src"
+          test ! -e "$RUNNER_TEMP/src/.git"
+      - name: build.sh --plain from the archive
+        working-directory: ${{ runner.temp }}/src
+        run: |
+          NO_SIGN=1 ./build.sh --plain
+          v="v$(tr -d '[:space:]' < VERSION)"
+          docker run --rm "aldap/aldap:${v}-plain" version | tee -a "$GITHUB_STEP_SUMMARY" | grep -qF "aldap ${v} (commit none,"
       # The Compose examples parse; their secret files are not needed for that.
       - run: |
           for f in deploy/compose/*.yml; do docker compose -f "$f" config -q; done

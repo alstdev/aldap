@@ -116,16 +116,16 @@ Three Compose examples, each a separate project; the web containers (`aldap/alda
 | `proxy-admin.yml` | the core in `proxy` mode with a store, and the administrator panel on `https://localhost:8443` |
 | `vault.yml` | the core in `vault` mode, the administrator panel on `https://localhost:8443` and the user page on `https://localhost:8444`, where users set their own passwords from a link; the second key half in a file or from a Keyholder (`docs/vault.md`) |
 
-## Releases
+## Install from a source archive
 
-Tags `v*` publish linux/amd64, linux/arm64 and windows/amd64 binaries of `aldap` and `aldapctl`, linux binaries of `aldap-web`, `SHA256SUMS` with a keyless cosign signature, and CycloneDX SBOMs. The container images are built from source with `build.sh`; they are not published. Verification: `docs/release.md`.
+No release and no image is published. Download the source of `main` (Code → Download ZIP), check its commit with `unzip -z`, unpack it on the server into a new folder and build the images there with `build.sh`; no `.git` is needed. First installation, update and return to the previous version: `docs/install.md`.
 
 ## Documents
 - `SPEC.md` — technical specification (normative); `TASKS.md` — implementation stages; `TESTING.md` — test strategy; `CLAUDE.md` — rules for the implementing agent
 - `docs/config.md` — every configuration key; `aldap.toml.example` — a full example
 - `docs/api.md` (+ `openapi.yaml`), `docs/web-api.md`, `docs/web.md`, `docs/vault.md`, `docs/events.md` (+ `events.schema.json`), `docs/aldapctl.md`
 - `docs/security.md`, `docs/app-stack.md`, `docs/podman.md`, `docs/service.md`, `docs/windows.md`, `docs/proxy-protocol.md`
-- `docs/samba.md` — Samba AD test bench; `docs/release.md` — releases; `docs/limitations.md` — known limitations; `docs/DECISIONS.md` — decisions log
+- `docs/install.md` — installation from a source archive; `docs/samba.md` — Samba AD test bench; `docs/release.md` — version and manual build; `docs/limitations.md` — known limitations; `docs/DECISIONS.md` — decisions log
 - `THIRD_PARTY_LICENSES.md`
 
 License: MIT.

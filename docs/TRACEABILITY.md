@@ -401,7 +401,7 @@
 | SEC-08 | Конфіг: невідомі ключі — помилка | 9 | як B-07 | `TestLoad_Errors` | виконано | |
 | SEC-09 | `tls_insecure_skip_verify`, `transport=ldap` без TLS, inline-паролі → WARN при старті + `insecure_config` | 9 | WARN при старті: `cmd/aldap/daemon.go:214-215` логує всі попередження валідатора; подія `insecure_config`: лише `tls_insecure_skip_verify` і `ldap://` upstream без StartTLS (`upstream.go:148-165`), `service_account_admin`, `client_ip_masked` | `TestHealth_KindsAndEvents`, `TestValidate_Rules/*_warn` | частково | Для `profile.transport=ldap` (клієнтська сторона) та inline-паролів емітується лише WARN, події `insecure_config{what=…}` немає |
 | SEC-10 | `govulncheck` у CI; `go.sum` закріплений; `-trimpath -buildvcs=false`; `CGO_ENABLED=0` | 9 | `.github/workflows/ci.yml:35` `make vuln`; `Makefile:8-9` `GOFLAGS`, `CGO_ENABLED=0` у `build`; `Dockerfile` `GOFLAGS=-trimpath`, `-buildvcs=false`, `CGO_ENABLED=0` | немає (CI) | виконано | Тести з `CGO_ENABLED=1` (`-race`) — DECISIONS 2026-10-18 «CGO in Makefile» |
-| SEC-11 | SBOM (CycloneDX) і підпис образу/бінарників (`cosign`) у release-пайплайні | 9 | `.github/workflows/release.yml:80-85` (anchore/sbom-action cyclonedx), `:134-170` (cosign keyless для образу та `SHA256SUMS`); `build.sh:51-83` `sbom`/`sign` | немає (CI) | виконано | DECISIONS 2026-10-26 «Release workflow», «build.sh signs after push» |
+| SEC-11 | SBOM (CycloneDX) і підпис образу/бінарників (`cosign`) у release-пайплайні | 9 | `.github/workflows/release.yml` (лише ручний запуск: anchore/sbom-action cyclonedx, `SHA256SUMS`, образ DHI — артефакти запуску, без підпису й публікації, §24.6); `build.sh` `sbom`/`sign` (підпис — лише з `PUSH=1`) | `TestReleaseWorkflowManual` | свідомо змінено (DECISIONS 2026-12-12 «No releases on GitHub») | Релізи не публікуються (SPEC §24.6, DECISIONS «No releases on GitHub»): підписувати в CI нічого; `build.sh` підписує лише образ, надісланий у реєстр |
 
 ## 10. §10 Збірка та розгортання
 
@@ -496,16 +496,16 @@
 
 | Статус | Кількість |
 |---|---|
-| виконано | 351 |
+| виконано | 350 |
 | частково | 14 |
 | не виконано | 0 |
-| свідомо змінено (з посиланням на DECISIONS) | 8 |
+| свідомо змінено (з посиланням на DECISIONS) | 9 |
 
 Рядки `частково`: D-10, K-I9, V-06, HT-02, GR-01, ET-02, ET-13, ET-22, API-20, SEC-05, SEC-09, CL-04, AC-06, AC-08.
 
 Рядки `не виконано`: немає.
 
-Рядки `свідомо змінено`: K-P2, K-N4, VG-05, CT-16, SEC-06, OQ-01, OQ-03, OQ-04, а також обґрунтовані DECISIONS відхилення, відзначені у примітках виконаних рядків (N-01 compare→compareFalse, K-U11 unknown→up без події, VS-04 memberOf завжди віртуальний, VB-05 без re-bind, API-16 baseline процесний, HT-03 honeypot semantics, DK-02 HEALTHCHECK офлайн).
+Рядки `свідомо змінено`: K-P2, K-N4, VG-05, CT-16, SEC-06, SEC-11, OQ-01, OQ-03, OQ-04, а також обґрунтовані DECISIONS відхилення, відзначені у примітках виконаних рядків (N-01 compare→compareFalse, K-U11 unknown→up без події, VS-04 memberOf завжди віртуальний, VB-05 без re-bind, API-16 baseline процесний, HT-03 honeypot semantics, DK-02 HEALTHCHECK офлайн).
 
 Що саме бракує у «частково»:
 - **D-10** — `prometheus/client_model` і прямий `golang.org/x/crypto` у `go.mod` без рядка DECISIONS (ліцензії допустимі).
@@ -1007,6 +1007,10 @@ Kinds, що **ніколи не емітуються/не спостерігаю
 | 24.4-6 | Незалежний аудит `vault` (Stage 25e) без відкритих знахідок High і вище | `docs/AUDIT.md` («Stage 25e»: High 2 і Medium 11 виправлено) | регресійні тести `TestAudit25e_*` | документація |
 | 24.4-7 | Повний аудит версії 2.1 | — | — | поза етапом (Stage 31) |
 | 24.5-1 | Відкрите питання: автоматичні браузерні тести на Chrome 109 і Firefox 115 | `docs/DECISIONS.md` (2026-12-07 OPEN «Browser test automation») | — | документація (`docs/DECISIONS.md`) |
+| 24.6-1 | Релізи й образи не публікуються; встановлення — архів `main` → нова тека → `./build.sh --dhi` (Podman: `--podman --dhi`) → приклад compose | `docs/install.md`, `build.sh`, `README.md` («Install from a source archive») | `TestReleaseWorkflowManual` | виконано |
+| 24.6-2 | Збірка без `.git`: версія з `VERSION`, коміт `none`; CI збирає з `git archive` у теці без `.git` | `Makefile`, `build.sh`, `.github/workflows/ci.yml` (jobs `build`, `docker-plain`) | CI `build` і `docker-plain` (перевірка відсутності `.git` і `commit none` у `version`) | виконано |
+| 24.6-3 | `docs/install.md`: вимоги до хоста, номер коміту архіву, перше встановлення, оновлення, повернення до попередньої версії | `docs/install.md` | — | документація (`docs/install.md`) |
+| 24.6-4 | `release.yml` лише вручну (`workflow_dispatch`), без кроку публікації; бінарники, SBOM, контрольні суми — артефакти запуску | `.github/workflows/release.yml` | `TestReleaseWorkflowManual`, `TestReleaseWorkflowManual_Detects`, `TestWorkflowsHardening` | виконано |
 
 ### Підсумок
 
@@ -1021,8 +1025,8 @@ Kinds, що **ніколи не емітуються/не спостерігаю
 | §21 | 20 | 0 | 0 | 1 | 0 | 21 |
 | §22 | 12 | 0 | 0 | 1 | 0 | 13 |
 | §23 | 32 | 1 | 0 | 0 | 1 | 34 |
-| §24 | 15 | 3 | 0 | 1 | 8 | 27 |
-| **Усього** | **219** | **21** | **0** | **5** | **13** | **258** |
+| §24 | 18 | 3 | 0 | 1 | 9 | 31 |
+| **Усього** | **222** | **21** | **0** | **5** | **14** | **262** |
 
 ### Прогалини
 
