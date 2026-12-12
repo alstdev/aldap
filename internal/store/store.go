@@ -11,6 +11,9 @@
 // DEK and a fresh nonce; the additional data is the bucket name and the
 // record key, so a value moved to another place does not open.
 //
+// directory.db holds the own directory of server.mode = standalone and is
+// opened only by OpenDirectory (directory.go); it is sealed the same way.
+//
 // Record keys stay readable without the key (SPEC §16.1: the key of an
 // account record is its objectGUID), so the set of keys of a bucket is
 // known while the store is locked.
@@ -105,11 +108,18 @@ type Store struct {
 	dir string
 	db  *bolt.DB
 	rdb *bolt.DB // replica.db
+	ddb *bolt.DB // directory.db, standalone only (nil otherwise)
 	hdr header
 
 	// fmu is held for reading by every use of db and for writing by Rekey,
 	// which puts a new vault.db in its place, and by Close.
 	fmu sync.RWMutex
+	// wmu is held for reading by every write transaction and for writing
+	// by Backup while it starts the read transactions of all files, so
+	// that the copy of every file is taken at one moment.
+	wmu sync.RWMutex
+	// afterBackupFile is called by Backup after each file (tests).
+	afterBackupFile func(name string)
 
 	mu   sync.RWMutex
 	aead cipher.AEAD // nil while locked
@@ -373,6 +383,10 @@ func (s *Store) Close() error {
 	err := s.db.Close()
 	if s.rdb != nil {
 		err = errors.Join(err, s.rdb.Close())
+	}
+	if s.ddb != nil {
+		err = errors.Join(err, s.ddb.Close())
+		s.ddb = nil
 	}
 	return err
 }
@@ -662,6 +676,8 @@ func (s *Store) update(fn func(*bolt.Tx) error) (err error) {
 	defer recoverCorrupted(&err)
 	s.fmu.RLock()
 	defer s.fmu.RUnlock()
+	s.wmu.RLock()
+	defer s.wmu.RUnlock()
 	return s.db.Update(fn)
 }
 
@@ -684,6 +700,8 @@ func (s *Store) updateIn(bucket string, fn func(*bolt.Tx) error) (err error) {
 	defer recoverCorrupted(&err)
 	s.fmu.RLock()
 	defer s.fmu.RUnlock()
+	s.wmu.RLock()
+	defer s.wmu.RUnlock()
 	return s.fileOf(bucket).Update(fn)
 }
 

@@ -577,7 +577,7 @@ func extract(t *testing.T, r io.Reader, dir string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if (h.Name != VaultFile && h.Name != ReplicaFile) || h.Mode != 0o600 {
+		if (h.Name != VaultFile && h.Name != ReplicaFile && h.Name != DirectoryFile) || h.Mode != 0o600 {
 			t.Fatalf("unexpected entry %s %o", h.Name, h.Mode)
 		}
 		data, err := io.ReadAll(tr)
