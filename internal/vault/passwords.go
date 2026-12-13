@@ -28,6 +28,14 @@ type passwordRecord struct {
 	History []string  `json:"history,omitempty"`
 	Set     time.Time `json:"set"`
 	Via     string    `json:"via,omitempty"`
+	// Imported marks Hash as the hash of another directory, kept with
+	// its scheme («{SSHA}…») until the first sign-in replaces it
+	// (SPEC §26.3); Names are then the names the policy checks.
+	Imported bool     `json:"imported,omitempty"`
+	Names    []string `json:"names,omitempty"`
+	// MustChange marks a password kept although it breaks the policy or
+	// is breached: the user page asks for a new one.
+	MustChange bool `json:"must_change,omitempty"`
 }
 
 func (v *Vault) password(key string) (*passwordRecord, error) {
@@ -105,6 +113,9 @@ func (v *Vault) Check(ctx context.Context, key string, password []byte) (Outcome
 	if err != nil {
 		return Wrong, err
 	}
+	if r.Imported {
+		return v.checkImported(ctx, key, r, password)
+	}
 	ok, stale, err := v.h.verify(ctx, r.Hash, password)
 	if err != nil {
 		return Wrong, err
@@ -129,7 +140,7 @@ func (v *Vault) rehash(ctx context.Context, key, old string, password []byte) {
 	v.pwMu.Lock()
 	defer v.pwMu.Unlock()
 	r, err := v.password(key)
-	if err != nil || r.Hash != old {
+	if err != nil || r.Hash != old || r.Imported {
 		return // changed meanwhile
 	}
 	r.Hash = fresh
@@ -203,7 +214,7 @@ func (v *Vault) SetPasswordAfter(ctx context.Context, a Account, password []byte
 		return err
 	}
 	for _, h := range past {
-		same, _, err := v.h.verify(ctx, h, password)
+		same, err := v.sameAs(ctx, h, password)
 		if err != nil {
 			return err
 		}
