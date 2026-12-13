@@ -70,11 +70,24 @@ usage error.
 | `dir group list [--search TEXT] [--parent UNIT] [--json]`, `dir group show <group> [--json]` | `GET /v1/dir/groups`, `GET /v1/dir/groups/{id}` |
 | `dir group add <cn> --parent UNIT [--attr description=TEXT] [--member M …]` * | `POST /v1/dir/groups` |
 | `dir group set <group> [--attr NAME=VALUE …] [--member M …] [--remove-member M …]` *, `dir group move <group> --parent UNIT` * | `PATCH /v1/dir/groups/{id}` |
+| `dir field list [--json]`, `dir field show <name> [--json]` | `GET /v1/dir/fields`, `GET /v1/dir/fields/{name}` |
+| `dir field add <name> --attr kind=user\|group --attr type=TYPE --attr label_en=TEXT --attr label_uk=TEXT [--attr NAME=VALUE …]` * | `POST /v1/dir/fields` |
+| `dir field set <name> --attr NAME=VALUE …` * | `PATCH /v1/dir/fields/{name}`; a new type of a field with values asks once more with the number of entries and sends it as `confirm` |
+| `dir field delete <name>` * | `DELETE /v1/dir/fields/{name}`; a field with values asks once more with the number of entries and is marked deleted |
+| `dir field restore <name>` * | `POST /v1/dir/fields/{name}/restore` |
 | `admin init --dir DIR` | offline: creates the password hash and 2FA secret files of the emergency administrator of the panel |
 | `admin totp-show` | `GET /v1/admin/totp`, IPC socket only; prints the 2FA secret after a warning |
 | `bundle [--out aldap-bundle.tgz] [--force] [--events N]` | read-only endpoints, see below |
 | `tui` (or no command) | all of the above |
 | `version` | — |
+
+`--attr` of `dir user` takes the built-in attributes (`uid`, names, `mail`, phones, `uidNumber`,
+`homeDirectory`, `loginShell`, `sshPublicKey`, `disabled`, `expires` and the others of SPEC §25.3) and
+the custom fields of users by name, case ignored; `dir group` takes `cn`, `description`, `gidNumber`
+and the custom fields of groups. A repeated attribute with several values collects them
+(`telephoneNumber`, `mobile`, `sshPublicKey`, a custom field with several values); an empty value
+clears the attribute. `--attr` of `dir field` takes `kind`, `type`, `label_en`, `label_uk`, `multi`,
+`required`, `unique`, `max_length` and `personal`.
 
 `unlock`/`lock` decide the target from the key: an IP address (v4/v6) is `ip`, anything else an
 `account`; `--account` forces `account`.

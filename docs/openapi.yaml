@@ -668,7 +668,7 @@ components:
       properties:
         at: { type: string, format: date-time }
         by: { type: string, description: "API token name, ipc, or aldap for the default tree" }
-        action: { type: string, enum: [create, update, move, rename, enable, disable, delete] }
+        action: { type: string, enum: [create, update, move, rename, enable, disable, delete, restore] }
         fields: { type: array, items: { type: string } }
     DirOU:
       type: object
@@ -685,7 +685,7 @@ components:
         history: { type: array, items: { $ref: "#/components/schemas/DirChange" }, description: "newest first, at most 100; in GET of one unit only" }
     DirUser:
       type: object
-      required: [id, dn, uid, sn, cn, disabled, parent, groups, created, modified, version]
+      required: [id, dn, uid, sn, cn, disabled, uidNumber, parent, groups, created, modified, version]
       description: A user of the own directory; never a password, a hash or a 2FA secret.
       properties:
         id: { type: string, format: uuid, description: entryUUID }
@@ -706,6 +706,11 @@ components:
         preferredLanguage: { type: string }
         disabled: { type: boolean }
         expires: { type: string, format: date-time, description: "end of the account" }
+        uidNumber: { type: integer, description: "given once and never again to another user" }
+        homeDirectory: { type: string, description: "set for this user only; absent: the template of directory.posix.home" }
+        loginShell: { type: string, description: "set for this user only; absent: directory.posix.shell" }
+        sshPublicKey: { type: array, items: { type: string }, description: "type, base64 and comment" }
+        fields: { $ref: "#/components/schemas/DirFieldValues" }
         parent: { type: string, description: "entryUUID of the unit; empty: the root" }
         groups: { type: array, items: { $ref: "#/components/schemas/DirRef" }, description: "groups that name the user as a member directly" }
         created: { type: string, format: date-time }
@@ -714,12 +719,14 @@ components:
         history: { type: array, items: { $ref: "#/components/schemas/DirChange" }, description: "newest first, at most 100; in GET of one user only" }
     DirGroup:
       type: object
-      required: [id, dn, cn, parent, members, groups, created, modified, version]
+      required: [id, dn, cn, gidNumber, parent, members, groups, created, modified, version]
       properties:
         id: { type: string, format: uuid, description: entryUUID }
         dn: { type: string }
         cn: { type: string }
         description: { type: string }
+        gidNumber: { type: integer, description: "given once and never again to another group" }
+        fields: { $ref: "#/components/schemas/DirFieldValues" }
         parent: { type: string, description: "entryUUID of the unit; empty: the root" }
         members: { type: array, items: { $ref: "#/components/schemas/DirRef" }, description: "direct members: users and groups" }
         groups: { type: array, items: { $ref: "#/components/schemas/DirRef" }, description: "groups that name the group as a member directly" }
@@ -759,6 +766,11 @@ components:
         preferredLanguage: { type: string, description: "a language tag, e.g. uk or en-GB" }
         disabled: { type: boolean }
         expires: { type: string, description: "RFC 3339; empty: no end" }
+        uidNumber: { type: integer, minimum: 1000, maximum: 2147483647, description: "by hand; not 65534 or 65535, not used by another user and never used before (409 exists). Without it a new user gets the next free number" }
+        homeDirectory: { type: string, maxLength: 255, description: "absolute path without spaces, colons or ..; empty: the template" }
+        loginShell: { type: string, maxLength: 255, description: "absolute path; empty: directory.posix.shell" }
+        sshPublicKey: { type: array, maxItems: 32, items: { type: string, maxLength: 8192 }, description: "replaces the keys: ssh-ed25519, ECDSA, security-key keys and RSA of at least 3072 bits; no DSA, certificates or options; empty list: none" }
+        fields: { $ref: "#/components/schemas/DirFieldValues" }
         parent: { type: string, description: "entryUUID of the unit; empty: the root" }
         version: { type: integer, description: "when sent, the version of the user now (409 changed otherwise)" }
     DirGroupInput:
@@ -766,13 +778,76 @@ components:
       additionalProperties: false
       description: "Create: cn and parent are required. Change: only the fields sent change."
       properties:
-        cn: { type: string, maxLength: 64, description: "unique in the whole directory, case ignored" }
+        cn: { type: string, maxLength: 64, description: "unique in the whole directory, case ignored; the group of directory.posix.primary_group is not renamed" }
         description: { type: string, maxLength: 1024 }
+        gidNumber: { type: integer, minimum: 1000, maximum: 2147483647, description: "by hand, as uidNumber of a user" }
+        fields: { $ref: "#/components/schemas/DirFieldValues" }
         parent: { type: string, description: "entryUUID of the unit; empty: the root" }
         members: { type: array, maxItems: 10000, items: { type: string }, description: "entryUUIDs of users and groups; replaces the members" }
         add_members: { type: array, items: { type: string } }
         remove_members: { type: array, items: { type: string } }
         version: { type: integer, description: "when sent, the version of the group now (409 changed otherwise)" }
+    DirFieldValues:
+      type: object
+      description: |
+        Values of custom fields by field name, always as a list of strings: integers in
+        decimal, booleans TRUE or FALSE, dates YYYY-MM-DD. In an input only the fields sent
+        change, and an empty list clears one. Fields marked deleted are not shown.
+      additionalProperties: { type: array, maxItems: 32, items: { type: string } }
+    DirFieldLabels:
+      type: object
+      required: [en, uk]
+      additionalProperties: false
+      properties:
+        en: { type: string, maxLength: 64 }
+        uk: { type: string, maxLength: 64 }
+    DirField:
+      type: object
+      required: [name, kind, labels, type, multi, required, unique, personal, created, modified, version, entries]
+      description: The definition of a custom field; applications see it only when attrs.allow of their profile names it.
+      properties:
+        name: { type: string, description: "the LDAP attribute" }
+        kind: { type: string, enum: [user, group] }
+        labels: { $ref: "#/components/schemas/DirFieldLabels" }
+        type: { type: string, enum: [string, text, integer, boolean, date, email, phone, url] }
+        multi: { type: boolean }
+        required: { type: boolean }
+        unique: { type: boolean, description: "case ignored" }
+        max_length: { type: integer, description: "absent: the default of the type" }
+        personal: { type: boolean, description: "data of people" }
+        deleted: { type: string, format: date-time, description: "marked deleted: values kept, restore brings the field back" }
+        created: { type: string, format: date-time }
+        modified: { type: string, format: date-time }
+        version: { type: integer }
+        entries: { type: integer, description: "entries with a value" }
+    DirFieldInput:
+      type: object
+      additionalProperties: false
+      description: |
+        Create: name, kind, labels and type are required; personal is true by default. Change:
+        only the fields sent change; name and kind do not change. A change the values do not
+        allow is refused with 409 conflict and the number of entries in the way. A new type of a
+        field with values needs confirm, the number of entries with values (409 confirm with
+        count otherwise), and every value must convert.
+      properties:
+        name: { type: string, pattern: "^[a-zA-Z][a-zA-Z0-9-]{0,63}$", description: "not a built-in attribute, not aldap..., case ignored" }
+        kind: { type: string, enum: [user, group] }
+        labels: { $ref: "#/components/schemas/DirFieldLabels" }
+        type: { type: string, enum: [string, text, integer, boolean, date, email, phone, url] }
+        multi: { type: boolean, description: "not for boolean" }
+        required: { type: boolean, description: "refused while entries have no value; on create, while entries of the kind exist" }
+        unique: { type: boolean }
+        max_length: { type: integer, minimum: 1, description: "string (up to 1024), text (8192), email (254), phone (32), url (2048)" }
+        personal: { type: boolean }
+        confirm: { type: integer, description: "number of entries a new type converts" }
+        version: { type: integer, description: "when sent, the version of the field now (409 changed otherwise)" }
+    ConfirmRequired:
+      type: object
+      required: [error, code, count]
+      properties:
+        error: { type: string }
+        code: { type: string, enum: [confirm] }
+        count: { type: integer, description: "number of entries the change affects; send it as confirm" }
   responses:
     Err:
       description: Error
@@ -1257,6 +1332,85 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DirGroup" } } } }
         "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/dir/fields:
+    get:
+      x-scope: dir:read
+      parameters:
+        - { name: kind, in: query, schema: { type: string, enum: [user, group] } }
+      description: Field definitions by kind and name, deleted ones included.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/DirField" } }
+                  total: { type: integer }
+        "400": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    post:
+      x-scope: dir:write
+      description: Defines a custom field.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DirFieldInput" } } } }
+      responses:
+        "201": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/DirField" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/dir/fields/{name}:
+    get:
+      x-scope: dir:read
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string }, description: name of the field, case ignored }
+      description: One field definition.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DirField" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    patch:
+      x-scope: dir:write
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string } }
+      description: Changes a field definition; see DirFieldInput.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DirFieldInput" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DirField" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { description: "conflict, changed, or confirm with count", content: { application/json: { schema: { oneOf: [{ $ref: "#/components/schemas/Error" }, { $ref: "#/components/schemas/ConfirmRequired" }] } } } }
+        "503": { $ref: "#/components/responses/Err" }
+    delete:
+      x-scope: dir:write
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string } }
+        - { name: confirm, in: query, schema: { type: integer }, description: number of entries with values }
+      description: |
+        Deletes a field. Without values it is removed (204). With values it needs confirm, the
+        number of entries with values (409 confirm with count otherwise), and is marked deleted
+        (200): applications and the API no longer see it, its values are kept, restore brings
+        it back.
+      responses:
+        "200": { description: marked deleted, content: { application/json: { schema: { $ref: "#/components/schemas/DirField" } } } }
+        "204": { description: removed }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { description: confirm with count, content: { application/json: { schema: { $ref: "#/components/schemas/ConfirmRequired" } } } }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/dir/fields/{name}/restore:
+    post:
+      x-scope: dir:write
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string } }
+      description: Brings back a field marked deleted with its values; 409 conflict while the values break required or unique.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DirField" } } } }
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }

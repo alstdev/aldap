@@ -38,6 +38,12 @@ type Directory interface {
 	Group(id string) (directory.Group, error)
 	CreateGroup(in directory.GroupInput, by string) (directory.Group, error)
 	UpdateGroup(id string, in directory.GroupInput, by string) (directory.Group, error)
+	Fields(kind string) ([]directory.Field, error)
+	Field(name string) (directory.Field, error)
+	CreateField(in directory.FieldInput, by string) (directory.Field, error)
+	UpdateField(name string, in directory.FieldInput, by string) (directory.Field, error)
+	DeleteField(name string, confirm *int, by string) (directory.Field, error)
+	RestoreField(name, by string) (directory.Field, error)
 }
 
 // DirList is one page of a list of the own directory.
@@ -72,6 +78,8 @@ func dirError(w http.ResponseWriter, err error) {
 		code = "cycle"
 	case errors.Is(err, directory.ErrChanged):
 		code = "changed"
+	case errors.Is(err, directory.ErrConflict):
+		code = "conflict"
 	case errors.Is(err, directory.ErrUnavailable):
 		writeError(w, http.StatusServiceUnavailable, "unavailable", err.Error())
 		return

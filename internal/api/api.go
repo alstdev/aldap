@@ -207,6 +207,12 @@ var routeTable = []route{
 	{Route{"POST", "/v1/dir/groups", ScopeDirWrite}, (*Server).handleDirGroupCreate},
 	{Route{"GET", "/v1/dir/groups/{id}", ScopeDirRead}, (*Server).handleDirGroup},
 	{Route{"PATCH", "/v1/dir/groups/{id}", ScopeDirWrite}, (*Server).handleDirGroupUpdate},
+	{Route{"GET", "/v1/dir/fields", ScopeDirRead}, (*Server).handleDirFields},
+	{Route{"POST", "/v1/dir/fields", ScopeDirWrite}, (*Server).handleDirFieldCreate},
+	{Route{"GET", "/v1/dir/fields/{name}", ScopeDirRead}, (*Server).handleDirField},
+	{Route{"PATCH", "/v1/dir/fields/{name}", ScopeDirWrite}, (*Server).handleDirFieldUpdate},
+	{Route{"DELETE", "/v1/dir/fields/{name}", ScopeDirWrite}, (*Server).handleDirFieldDelete},
+	{Route{"POST", "/v1/dir/fields/{name}/restore", ScopeDirWrite}, (*Server).handleDirFieldRestore},
 }
 
 // Routes lists every endpoint with its scope.

@@ -185,11 +185,14 @@ func readToken(path string, warn func(string)) (string, error) {
 	return tok, nil
 }
 
-// apiError is an error answer of the API ({error, code}).
+// apiError is an error answer of the API ({error, code}); Count is the
+// number of entries a change affects when the API asks for a
+// confirmation (code confirm).
 type apiError struct {
 	Status  int
 	Code    string
 	Message string
+	Count   int
 }
 
 func (e *apiError) Error() string {
@@ -247,11 +250,12 @@ func decodeAPIError(status int, b []byte) error {
 	var e struct {
 		Error string `json:"error"`
 		Code  string `json:"code"`
+		Count int    `json:"count"`
 	}
 	if json.Unmarshal(b, &e) != nil || e.Error == "" {
 		return &apiError{Status: status, Message: http.StatusText(status)}
 	}
-	return &apiError{Status: status, Code: e.Code, Message: e.Error}
+	return &apiError{Status: status, Code: e.Code, Message: e.Error, Count: e.Count}
 }
 
 // getJSON decodes a GET answer into out.

@@ -39,7 +39,7 @@ func newDirAPI(t *testing.T) *realAPI {
 	if err := st.Unlock(halves[0], halves[1]); err != nil {
 		t.Fatal(err)
 	}
-	d := directory.New(st, directory.Options{BaseDN: "dc=example,dc=org", UniqueMail: true})
+	d := directory.New(st, directory.Options{Settings: directory.Settings{BaseDN: "dc=example,dc=org", UniqueMail: true}})
 	if err := d.Load(); err != nil {
 		t.Fatal(err)
 	}
@@ -206,16 +206,108 @@ func TestDirCommands_Usage(t *testing.T) {
 		{[]string{"disabled=maybe"}, "want true or false"},
 		{[]string{"mail=a@example.org", "mail=b@example.org"}, "given twice"},
 		{[]string{"noequals"}, "NAME=VALUE"},
+		{[]string{"uidNumber=x"}, "want a number"},
+		{[]string{"nope=1"}, "NAME one of: cn, departmentNumber"},
+		{[]string{"nope=1"}, "room"},
 	} {
-		if _, err := attrBody(tc.attrs, userAttrs); err == nil || !strings.Contains(err.Error(), tc.want) {
+		if _, err := attrBody(tc.attrs, userAttrs, custom); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%v: %v", tc.attrs, err)
 		}
 	}
-	b, err := attrBody([]string{"mobile=1", "mobile=2", "disabled=false", "title="}, userAttrs)
+	if _, err := attrBody([]string{"nope=1"}, ouAttrs, nil); err == nil || !strings.Contains(err.Error(), "NAME one of: ou") {
+		t.Errorf("unit without custom fields: %v", err)
+	}
+	b, err := attrBody([]string{"mobile=1", "mobile=2", "disabled=false", "title=", "uidNumber=12000", "ROOM=4", "Room=5", "tags="}, userAttrs, custom)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := json.Marshal(b); string(got) != `{"disabled":false,"mobile":["1","2"],"title":""}` {
+	if got, _ := json.Marshal(b); string(got) != `{"disabled":false,"fields":{"room":["4","5"],"tags":[]},"mobile":["1","2"],"title":"","uidNumber":12000}` {
 		t.Fatalf("body = %s", got)
+	}
+	for _, tc := range []struct {
+		attrs []string
+		want  string
+	}{
+		{[]string{"multi=perhaps"}, "want true or false"},
+		{[]string{"max_length=x"}, "want a number"},
+		{[]string{"color=red"}, "NAME one of: kind"},
+		{[]string{"kind=user", "kind=group"}, "given twice"},
+	} {
+		if _, err := fieldBody(tc.attrs, nil); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%v: %v", tc.attrs, err)
+		}
+	}
+	fb, err := fieldBody([]string{"label_uk=Кімната", "unique=true", "max_length=8"}, &directory.Field{Labels: directory.Labels{EN: "Room", UK: "К"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := json.Marshal(fb); string(got) != `{"labels":{"en":"Room","uk":"Кімната"},"max_length":8,"unique":true}` {
+		t.Fatalf("field body = %s", got)
+	}
+}
+
+// custom stands for the custom fields of the API in attrBody tests.
+func custom() (map[string]string, error) {
+	return map[string]string{"room": "room", "tags": "tags"}, nil
+}
+
+// TestDirCommands_Fields runs dir field and the custom fields, numbers
+// and SSH keys of users and groups against the real API (SPEC §25.5,
+// §25.6).
+func TestDirCommands_Fields(t *testing.T) {
+	r := newDirAPI(t)
+	conn := r.conns(t)["ipc"]
+	run := func(want int, stdin string, args ...string) string {
+		t.Helper()
+		res := runApp(t, stdin, stdin != "", append(append([]string{}, conn...), args...)...)
+		if res.code != want {
+			t.Fatalf("%v: exit %d (want %d)\nstdout %s\nstderr %s", args, res.code, want, res.stdout, res.stderr)
+		}
+		return res.stdout + res.stderr
+	}
+	run(0, "", "dir", "field", "add", "room", "--attr", "kind=user", "--attr", "type=string", "--attr", "label_en=Room", "--attr", "label_uk=Кімната", "--yes")
+	run(0, "", "dir", "field", "add", "code", "--attr", "kind=group", "--attr", "type=integer", "--attr", "label_en=Code", "--attr", "label_uk=Код", "--yes")
+	if out := run(exitError, "", "dir", "field", "add", "mail", "--attr", "kind=user", "--attr", "type=string", "--attr", "label_en=M", "--attr", "label_uk=П", "--yes"); !strings.Contains(out, "built-in") {
+		t.Errorf("built-in name: %s", out)
+	}
+	run(0, "", "dir", "user", "add", "ann", "--parent", "", "--attr", "sn=A", "--attr", "Room=12", "--attr", "uidNumber=12000", "--yes")
+	if out := run(exitUsage, "", "dir", "user", "set", "ann", "--attr", "office=1", "--yes"); !strings.Contains(out, "room") {
+		t.Errorf("unknown field: %s", out)
+	}
+	out := run(0, "", "dir", "user", "show", "ann")
+	for _, want := range []string{"uidNumber", "12000", "room", "12", "(template of [directory.posix])"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("user show lacks %q: %s", want, out)
+		}
+	}
+	run(0, "", "dir", "group", "add", "ops", "--parent", "", "--attr", "code=7", "--yes")
+	if out := run(0, "", "dir", "group", "show", "ops"); !strings.Contains(out, "gidNumber") || !strings.Contains(out, "code") {
+		t.Errorf("group show: %s", out)
+	}
+	if out := run(0, "", "dir", "field", "list"); !strings.Contains(out, "room") || !strings.Contains(out, "code") || !strings.Contains(out, "active") {
+		t.Errorf("field list: %s", out)
+	}
+	// A new type of a field with values asks to convert them.
+	if out := run(exitAborted, "y\nn\n", "dir", "field", "set", "room", "--attr", "type=integer"); !strings.Contains(out, "1 entries") {
+		t.Errorf("type change refused at the count: %s", out)
+	}
+	run(0, "", "dir", "field", "set", "room", "--attr", "type=integer", "--attr", "label_uk=Номер кімнати", "--yes")
+	if out := run(0, "", "dir", "field", "show", "room", "--json"); !strings.Contains(out, `"type": "integer"`) || !strings.Contains(out, "Номер кімнати") || !strings.Contains(out, `"en": "Room"`) {
+		t.Errorf("field show: %s", out)
+	}
+	// Delete with values marks the field; restore brings it back.
+	if out := run(0, "", "dir", "field", "delete", "room", "--yes"); !strings.Contains(out, "marked deleted") {
+		t.Errorf("delete: %s", out)
+	}
+	if out := run(0, "", "dir", "field", "list"); !strings.Contains(out, "deleted") {
+		t.Errorf("list after delete: %s", out)
+	}
+	run(0, "", "dir", "field", "restore", "room", "--yes")
+	if out := run(0, "", "dir", "user", "show", "ann"); !strings.Contains(out, "room") {
+		t.Errorf("value after restore: %s", out)
+	}
+	run(0, "", "dir", "field", "add", "empty", "--attr", "kind=user", "--attr", "type=date", "--attr", "label_en=E", "--attr", "label_uk=Е", "--yes")
+	if out := run(0, "", "dir", "field", "delete", "empty", "--yes"); !strings.Contains(out, "field empty deleted") {
+		t.Errorf("delete without values: %s", out)
 	}
 }

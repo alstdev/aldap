@@ -35,7 +35,7 @@ func newDirEnv(t *testing.T) (*env, *directory.Directory) {
 	if err := st.Unlock(h1, h2); err != nil {
 		t.Fatal(err)
 	}
-	d := directory.New(st, directory.Options{BaseDN: "dc=example,dc=org", UniqueMail: true, Events: e.bus, Now: e.clk.now})
+	d := directory.New(st, directory.Options{Settings: directory.Settings{BaseDN: "dc=example,dc=org", UniqueMail: true}, Events: e.bus, Now: e.clk.now})
 	if err := d.Load(); err != nil {
 		t.Fatal(err)
 	}
@@ -298,7 +298,7 @@ func TestDir_NotStandalone(t *testing.T) {
 			dirRoutes = append(dirRoutes, rt)
 		}
 	}
-	if len(dirRoutes) != 13 {
+	if len(dirRoutes) != 19 {
 		t.Fatalf("dir routes: %d", len(dirRoutes))
 	}
 	for _, rt := range dirRoutes {

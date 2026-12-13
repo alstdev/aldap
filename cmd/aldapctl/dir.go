@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -142,26 +143,67 @@ var userAttrs = map[string]bool{
 	"uid": false, "givenName": false, "sn": false, "cn": false, "displayName": false, "mail": false,
 	"telephoneNumber": true, "mobile": true, "title": false, "departmentNumber": false, "o": false,
 	"employeeNumber": false, "description": false, "preferredLanguage": false, "disabled": false, "expires": false,
+	"uidNumber": false, "homeDirectory": false, "loginShell": false, "sshPublicKey": true,
 }
 
 // groupAttrs and ouAttrs are the --attr names of a group and a unit.
 var (
-	groupAttrs = map[string]bool{"cn": false, "description": false}
+	groupAttrs = map[string]bool{"cn": false, "description": false, "gidNumber": false}
 	ouAttrs    = map[string]bool{"ou": false}
 )
 
+// customFields returns the custom fields of a kind that can take values,
+// by folded name; nil for a unit.
+type customFields func() (map[string]string, error)
+
+// fieldsOf reads the custom fields of kind from the API once.
+func fieldsOf(ctx context.Context, c *client, kind string) customFields {
+	var names map[string]string
+	return func() (map[string]string, error) {
+		if names != nil {
+			return names, nil
+		}
+		var l dirList[directory.Field]
+		if err := c.getJSON(ctx, "/v1/dir/fields?kind="+url.QueryEscape(kind), &l); err != nil {
+			return nil, err
+		}
+		names = map[string]string{}
+		for _, f := range l.Items {
+			if f.Deleted == nil {
+				names[strings.ToLower(f.Name)] = f.Name
+			}
+		}
+		return names, nil
+	}
+}
+
 // attrBody turns --attr NAME=VALUE into the fields of a request. A
 // repeated attribute with several values collects them; an empty value
-// clears the attribute.
-func attrBody(list []string, allowed map[string]bool) (map[string]any, error) {
+// clears the attribute. A name that is not built in names a custom field
+// of custom: its values go to "fields", always as a list.
+func attrBody(list []string, allowed map[string]bool, custom customFields) (map[string]any, error) {
 	body := map[string]any{}
 	for _, a := range list {
 		name, value, ok := strings.Cut(a, "=")
 		multi, known := allowed[name]
+		if ok && !known && custom != nil {
+			field, err := customName(name, allowed, custom)
+			if err != nil {
+				return nil, err
+			}
+			addFieldValue(body, field, value)
+			continue
+		}
 		if !ok || !known {
 			return nil, usagef("--attr %s: want NAME=VALUE with NAME one of: %s", name, strings.Join(sortedKeys(allowed), ", "))
 		}
 		switch {
+		case name == "uidNumber" || name == "gidNumber":
+			n, err := strconv.ParseInt(value, 10, 64)
+			if err != nil {
+				return nil, usagef("--attr %s: want a number", name)
+			}
+			body[name] = n
 		case multi:
 			var cur []string
 			if v, ok := body[name].([]string); ok {
@@ -185,6 +227,41 @@ func attrBody(list []string, allowed map[string]bool) (map[string]any, error) {
 		}
 	}
 	return body, nil
+}
+
+// customName finds the custom field name, case ignored.
+func customName(name string, allowed map[string]bool, custom customFields) (string, error) {
+	names, err := custom()
+	if err != nil {
+		return "", err
+	}
+	if field, ok := names[strings.ToLower(name)]; ok {
+		return field, nil
+	}
+	all := sortedKeys(allowed)
+	for _, f := range names {
+		all = append(all, f)
+	}
+	slices.Sort(all)
+	return "", usagef("--attr %s: want NAME=VALUE with NAME one of: %s", name, strings.Join(all, ", "))
+}
+
+// addFieldValue adds a value of a custom field to body; an empty value
+// keeps the list empty, which clears the field.
+func addFieldValue(body map[string]any, field, value string) {
+	fields, ok := body["fields"].(map[string][]string)
+	if !ok {
+		fields = map[string][]string{}
+		body["fields"] = fields
+	}
+	cur := fields[field]
+	if cur == nil {
+		cur = []string{}
+	}
+	if value != "" {
+		cur = append(cur, value)
+	}
+	fields[field] = cur
 }
 
 // parent reads --parent: a unit, or an empty value for the root.
@@ -211,8 +288,8 @@ func (s *session) given(name string) bool {
 
 // dirAdd creates an entry of path from the name, --attr, --parent and
 // extra.
-func (s *session) dirAdd(c *client, path, what, name, nameAttr string, allowed map[string]bool, extra map[string]any, out any) error {
-	body, err := attrBody(s.o.attrList, allowed)
+func (s *session) dirAdd(c *client, path, what, name, nameAttr string, allowed map[string]bool, custom customFields, extra map[string]any, out any) error {
+	body, err := attrBody(s.o.attrList, allowed, custom)
 	if err != nil {
 		return err
 	}
@@ -298,7 +375,7 @@ func cmdDirOUAdd(s *session, args []string) error {
 		return err
 	}
 	var o directory.OU
-	if err := s.dirAdd(c, "/v1/dir/ous", "unit", args[0], "ou", map[string]bool{}, nil, &o); err != nil {
+	if err := s.dirAdd(c, "/v1/dir/ous", "unit", args[0], "ou", map[string]bool{}, nil, nil, &o); err != nil {
 		return err
 	}
 	fmt.Fprintf(s.out(), "created %s (id %s)\n", o.DN, o.ID)
@@ -332,7 +409,7 @@ func (s *session) dirOUChange(ref string, move bool) error {
 			return err
 		}
 		body["parent"] = p
-	} else if body, err = attrBody(s.o.attrList, ouAttrs); err != nil {
+	} else if body, err = attrBody(s.o.attrList, ouAttrs, nil); err != nil {
 		return err
 	}
 	var o directory.OU
@@ -442,6 +519,12 @@ func cmdDirUserShow(s *session, args []string) error {
 	if u.Expires != nil {
 		rows = append(rows, [2]string{"expires", fmtTime(*u.Expires)})
 	}
+	rows = append(rows, [2]string{"uidNumber", strconv.FormatInt(u.UIDNumber, 10)},
+		[2]string{"homeDirectory", orTemplate(u.HomeDirectory)}, [2]string{"loginShell", orTemplate(u.LoginShell)})
+	for _, k := range u.SSHPublicKey {
+		rows = append(rows, [2]string{"sshPublicKey", k})
+	}
+	rows = append(rows, fieldRows(u.Fields)...)
 	rows = append(rows, [2]string{"groups", dnList(u.Groups)})
 	return s.printEntry(u.History, rows, stamps(fmtTime(u.Created), fmtTime(u.Modified), u.Version))
 }
@@ -452,7 +535,7 @@ func cmdDirUserAdd(s *session, args []string) error {
 		return err
 	}
 	var u directory.User
-	if err := s.dirAdd(c, "/v1/dir/users", "user", args[0], "uid", userAttrs, nil, &u); err != nil {
+	if err := s.dirAdd(c, "/v1/dir/users", "user", args[0], "uid", userAttrs, fieldsOf(s.ctx(), c, directory.KindUser), nil, &u); err != nil {
 		return err
 	}
 	fmt.Fprintf(s.out(), "created %s (id %s)\n", u.DN, u.ID)
@@ -483,7 +566,7 @@ func (s *session) dirUserChange(ref string, move bool) error {
 			return err
 		}
 		body["parent"] = p
-	} else if body, err = attrBody(s.o.attrList, userAttrs); err != nil {
+	} else if body, err = attrBody(s.o.attrList, userAttrs, fieldsOf(s.ctx(), c, directory.KindUser)); err != nil {
 		return err
 	}
 	var u directory.User
@@ -538,7 +621,12 @@ func cmdDirGroupShow(s *session, args []string) error {
 	if s.o.json {
 		return s.printJSON(g)
 	}
-	rows := [][2]string{{"cn", g.CN}, {"dn", g.DN}, {"id", g.ID}, {"description", dash(g.Description)}, {"members", dnList(g.Members)}, {"groups", dnList(g.Groups)}}
+	custom := fieldRows(g.Fields)
+	rows := make([][2]string, 0, 7+len(custom))
+	rows = append(rows, [2]string{"cn", g.CN}, [2]string{"dn", g.DN}, [2]string{"id", g.ID}, [2]string{"description", dash(g.Description)},
+		[2]string{"gidNumber", strconv.FormatInt(g.GIDNumber, 10)})
+	rows = append(rows, custom...)
+	rows = append(rows, [2]string{"members", dnList(g.Members)}, [2]string{"groups", dnList(g.Groups)})
 	return s.printEntry(g.History, rows, stamps(fmtTime(g.Created), fmtTime(g.Modified), g.Version))
 }
 
@@ -565,7 +653,7 @@ func cmdDirGroupAdd(s *session, args []string) error {
 		return err
 	}
 	var g directory.Group
-	if err := s.dirAdd(c, "/v1/dir/groups", "group", args[0], "cn", groupAttrs, map[string]any{"members": ms}, &g); err != nil {
+	if err := s.dirAdd(c, "/v1/dir/groups", "group", args[0], "cn", groupAttrs, fieldsOf(s.ctx(), c, directory.KindGroup), map[string]any{"members": ms}, &g); err != nil {
 		return err
 	}
 	fmt.Fprintf(s.out(), "created %s with %d members (id %s)\n", g.DN, len(g.Members), g.ID)
@@ -597,7 +685,7 @@ func (s *session) dirGroupChange(ref string, move bool) error {
 		}
 		body["parent"] = p
 	} else {
-		if body, err = attrBody(s.o.attrList, groupAttrs); err != nil {
+		if body, err = attrBody(s.o.attrList, groupAttrs, fieldsOf(s.ctx(), c, directory.KindGroup)); err != nil {
 			return err
 		}
 		add, err := s.members(c, s.o.memberList)
@@ -647,6 +735,30 @@ func (s *session) printEntry(history []directory.Change, rows ...[][2]string) er
 
 func stamps(created, modified string, version int64) [][2]string {
 	return [][2]string{{"created", created}, {"modified", modified}, {"version", strconv.FormatInt(version, 10)}}
+}
+
+// orTemplate shows an empty per-user value as the template it follows.
+func orTemplate(v string) string {
+	if v == "" {
+		return "(template of [directory.posix])"
+	}
+	return v
+}
+
+// fieldRows are the values of custom fields, one row per value, by name.
+func fieldRows(fields map[string][]string) [][2]string {
+	names := make([]string, 0, len(fields))
+	for n := range fields {
+		names = append(names, n)
+	}
+	slices.Sort(names)
+	var rows [][2]string
+	for _, n := range names {
+		for _, v := range fields[n] {
+			rows = append(rows, [2]string{n, v})
+		}
+	}
+	return rows
 }
 
 func rootOr(parent string) string {

@@ -49,13 +49,19 @@ Commands:
   dir user list                  users of the own directory
   dir user show <user>           one user with its groups and history
   dir user add <uid>             create a user without a password under --parent; --attr sn=SURNAME is required *
-  dir user set <user>            change a user: --attr NAME=VALUE, uid=NEW renames, disabled=true or false *
+  dir user set <user>            change a user: --attr NAME=VALUE (built-in or custom field), uid=NEW renames, disabled=true or false *
   dir user move <user>           move a user to --parent *
   dir group list                 groups of the own directory
   dir group show <group>         one group with its members and history
   dir group add <cn>             create a group under --parent, empty or with --member *
   dir group set <group>          rename or describe a group (--attr), add or remove members *
   dir group move <group>         move a group to --parent *
+  dir field list                 custom fields of users and groups, deleted ones included
+  dir field show <name>          one custom field
+  dir field add <name>           define a field: --attr kind=user|group, type=TYPE, label_en=, label_uk= are required *
+  dir field set <name>           change a field (--attr); a new type of a field with values asks to convert them *
+  dir field delete <name>        delete a field; with values it is marked deleted and can be restored *
+  dir field restore <name>       bring back a field marked deleted with its values *
   admin init                     create the password hash and 2FA secret files of the emergency administrator of the panel in --dir (offline)
   admin totp-show                show the 2FA secret of the emergency administrator (IPC socket only)
   bundle                         support bundle: config without secrets, events, versions, health, metrics
