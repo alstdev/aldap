@@ -87,6 +87,9 @@ type Error struct {
 	Rules []string
 	// Field names the refused value of a change of the own directory.
 	Field string
+	// Profiles names the applications that search in a unit the core
+	// refused to rename, move or delete (code in_use).
+	Profiles []string
 	// Check is the list of a mass action again, when it changed since its
 	// confirmation (code confirm).
 	Check *DirBulkCheck
@@ -253,16 +256,17 @@ func (c *Client) do(ctx context.Context, who Caller, method, path string, in, ou
 	}
 	if resp.StatusCode >= 300 {
 		var e struct {
-			Error string        `json:"error"`
-			Code  string        `json:"code"`
-			Rules []string      `json:"rules"`
-			Field string        `json:"field"`
-			Check *DirBulkCheck `json:"check"`
+			Error    string        `json:"error"`
+			Code     string        `json:"code"`
+			Rules    []string      `json:"rules"`
+			Field    string        `json:"field"`
+			Profiles []string      `json:"profiles"`
+			Check    *DirBulkCheck `json:"check"`
 		}
 		if json.Unmarshal(data, &e) != nil || e.Code == "" {
 			return fmt.Errorf("%w: %s %s: status %d", ErrUnavailable, method, path, resp.StatusCode)
 		}
-		return &Error{Status: resp.StatusCode, Code: e.Code, Message: e.Error, Rules: e.Rules, Field: e.Field, Check: e.Check}
+		return &Error{Status: resp.StatusCode, Code: e.Code, Message: e.Error, Rules: e.Rules, Field: e.Field, Profiles: e.Profiles, Check: e.Check}
 	}
 	if out == nil || resp.StatusCode == http.StatusNoContent {
 		return nil

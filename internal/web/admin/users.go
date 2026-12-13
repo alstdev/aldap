@@ -179,6 +179,9 @@ func (h *Handler) users(w http.ResponseWriter, r *http.Request) {
 func (p *usersPage) row(u *core.User) userView {
 	cat := p.Catalog()
 	v := userView{Name: u.Account, Sub: userSub(u), Href: cardHref(u.DN), OpenLabel: p.T("users.open_label", "name", u.Account)}
+	if p.Standalone() && u.ID != "" {
+		v.Href = dirUserHref(u.ID)
+	}
 	v.Access = accessChip(cat, u, p.Now)
 	v.Password, v.App = passwordText(cat, u, p.Now), "—"
 	if u.TOTP {
@@ -288,6 +291,8 @@ type historyView struct {
 	// Account is true when Who is the name of an account.
 	Account bool
 	Text    string
+	// at orders the rows of two histories.
+	at time.Time
 }
 
 // Forms of the card that are shown open.
@@ -371,9 +376,14 @@ func (h *Handler) card(w http.ResponseWriter, r *http.Request, base *panelPage, 
 		h.refused(w, r, err)
 		return
 	}
+	// In standalone the account is a user of the own directory: its card
+	// is the card of the directory.
+	if base.Standalone() && card.ID != "" {
+		h.dirCard(w, r, base, card.ID, st, dirCardState{}, status)
+		return
+	}
 	u := &card.User
-	p := userPage{panelPage: base, cardState: st, Name: u.Account, Sub: userSub(u), DN: u.DN, Href: cardHref(u.DN),
-		Blocked: u.Blocked, DirectoryOK: u.Access == core.AccessOK, Connected: u.TOTP, Today: dateValue(base.Now)}
+	p := userPage{panelPage: base, cardState: st, Name: u.Account, Sub: userSub(u), DN: u.DN, Href: cardHref(u.DN)}
 	p.Title = u.Account + " · " + p.T("brand.name")
 	cat := p.Catalog()
 	if chip := accessChip(cat, u, p.Now); chip.Kind != "ok" {
@@ -386,6 +396,17 @@ func (h *Handler) card(w http.ResponseWriter, r *http.Request, base *panelPage, 
 	if card.Checked != nil {
 		p.Checked = p.T("user.checked", "ago", cat.Ago(p.Now.Sub(*card.Checked)))
 	}
+	p.account(&card)
+	h.render.Render(w, status, "user", p)
+}
+
+// account fills the parts of a card that come from the account: the
+// block here, the locks, the password, the authenticator app and the
+// history of the account.
+func (p *userPage) account(card *core.UserCard) {
+	u := &card.User
+	cat := p.Catalog()
+	p.Blocked, p.DirectoryOK, p.Connected, p.Today = u.Blocked, u.Access == core.AccessOK, u.TOTP, dateValue(p.Now)
 	p.Here = p.T("user.here.free")
 	if u.Blocked {
 		p.Here = p.T("user.here.blocked")
@@ -406,8 +427,8 @@ func (h *Handler) card(w http.ResponseWriter, r *http.Request, base *panelPage, 
 	if u.TOTP {
 		p.App = p.T("users.app.connected")
 	}
-	if st.Link != nil {
-		p.Created = linkOf(base, "user.link.title", "user.link.hint", st.Link, p.Href)
+	if p.Link != nil {
+		p.Created = linkOf(p.panelPage, "user.link.title", "user.link.hint", p.Link, p.Href)
 	}
 	for i := len(card.History) - 1; i >= 0; i-- {
 		e := card.History[i]
@@ -418,11 +439,10 @@ func (h *Handler) card(w http.ResponseWriter, r *http.Request, base *panelPage, 
 			v.Who, v.Account = e.Account, true
 		}
 		if t := e.Time(); !t.IsZero() {
-			v.ISO, v.Time = ui.ISO(t), cat.DayTime(t, p.Now)
+			v.ISO, v.Time, v.at = ui.ISO(t), cat.DayTime(t, p.Now), t
 		}
 		p.History = append(p.History, v)
 	}
-	h.render.Render(w, status, "user", p)
 }
 
 // dateValue writes a day as the value of a date field.

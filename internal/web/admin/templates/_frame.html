@@ -16,7 +16,8 @@
 {{if .Mode}}<span class="pill">{{.T "top.mode"}} <code>{{.Mode}}</code></span>{{end}}
 </div>
 <div class="top-tools">
-<span class="who"><span class="who-name">{{.Account}}</span> <span class="who-role">· {{.Role}}</span></span>
+{{if .Timer}}<span class="chip chip-ok timer" role="timer" data-left="{{.Timer.Left}}">{{template "icon-check"}}{{.Timer.Before}}<span class="timer-time">{{.Timer.Time}}</span>{{.Timer.After}}</span>
+{{end}}<span class="who"><span class="who-name">{{.Account}}</span> <span class="who-role">· {{.Role}}</span></span>
 <form class="top-form" method="post" action="/sign-out">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <button class="link" type="submit">{{.T "top.signout"}}</button>
@@ -56,4 +57,13 @@
 <div class="pills" role="group" aria-labelledby="f-label">
 {{range .Items}}<a class="pill-link" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}}>{{.Label}}</a>
 {{end}}</div>
+</div>{{end}}
+
+{{define "crumbs"}}{{range $i, $c := .}}{{if $i}} <span class="muted" aria-hidden="true">/</span> {{end}}{{if .Href}}<a href="{{.Href}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{end}}{{end}}
+
+{{define "code-field"}}<div class="field">
+<label for="code">{{.T "dir.code.label"}}</label>
+<span class="hint" id="code-hint">{{.T "dir.code.hint"}}</span>
+<input class="input input-code" id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" autocorrect="off" spellcheck="false" pattern="[0-9]{6}" maxlength="6" required aria-describedby="code-hint{{if .CodeError}} code-error{{end}}"{{if .CodeError}} aria-invalid="true" autofocus{{end}}>
+{{if .CodeError}}<span class="field-error" id="code-error">{{.CodeError}}</span>{{end}}
 </div>{{end}}

@@ -157,6 +157,8 @@ type dirFieldError struct {
 	Error string `json:"error"`
 	Code  string `json:"code"`
 	Field string `json:"field,omitempty"`
+	// Profiles names the applications that search in a unit (in_use).
+	Profiles []string `json:"profiles,omitempty"`
 	// Check is the list again when it changed since the confirmation.
 	Check *DirBulkCheck `json:"check,omitempty"`
 }
@@ -208,6 +210,10 @@ func (s *Server) dirError(w http.ResponseWriter, err error) {
 	var fe *directory.FieldError
 	if errors.As(err, &fe) {
 		body.Field = fe.Field
+	}
+	var inUse *directory.InUseError
+	if errors.As(err, &inUse) {
+		body.Profiles = inUse.Profiles
 	}
 	writeJSONStatus(w, status, body)
 }

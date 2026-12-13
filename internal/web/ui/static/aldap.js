@@ -71,6 +71,26 @@
     }
   });
 
+  // The countdown of the header: how long a deletion or a mass action
+  // needs no 2FA code. At zero it disappears; the core checks either way.
+  var timer = document.querySelector('[role="timer"][data-left]');
+  if (timer) {
+    var timerText = timer.querySelector('.timer-time');
+    var timerEnd = Date.now() + parseInt(timer.getAttribute('data-left'), 10) * 1000;
+    var timerTick = function () {
+      var left = Math.ceil((timerEnd - Date.now()) / 1000);
+      if (!(left > 0) || !timerText) {
+        timer.hidden = true;
+        window.clearInterval(timerID);
+        return;
+      }
+      var seconds = left % 60;
+      timerText.textContent = Math.floor(left / 60) + ':' + (seconds < 10 ? '0' : '') + seconds;
+    };
+    var timerID = window.setInterval(timerTick, 1000);
+    timerTick();
+  }
+
   // The code of a password link comes after # in the address. It is put
   // into the field and taken out of the address; it is never sent before
   // the person sends the form.

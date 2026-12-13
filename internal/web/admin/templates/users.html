@@ -2,10 +2,13 @@
 <div class="frame">
 {{template "nav" .}}
 <main class="main" id="main">
+<div class="head-row">
 <div class="head">
 <h1>{{.T "users.title"}}</h1>
 <span class="muted">{{.T "users.lead"}}</span>
 </div>
+{{if and .Standalone .Operator}}<a class="btn" href="/directory/user/new">{{.T "users.create"}}</a>
+{{end}}</div>
 <div class="tools">
 <form class="field search" method="get" action="/users" role="search">
 <label for="q">{{.T "users.search"}}</label>

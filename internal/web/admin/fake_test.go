@@ -89,6 +89,8 @@ type fakeCore struct {
 	stale bool
 	// put is the last set of settings the panel sent.
 	put core.SettingsUpdate
+	// dir is the own directory of a core in standalone.
+	dir *fakeDir
 }
 
 func newFakeCore() *fakeCore {
@@ -195,7 +197,12 @@ func (f *fakeCore) AdminLogin(_ context.Context, who core.Caller, kind, username
 func (f *fakeCore) sessionInfo(kind string) core.SessionInfo {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return core.SessionInfo{Account: testUser, Kind: kind, Role: f.role, Expires: testNow.Add(time.Hour), Version: f.version}
+	s := core.SessionInfo{Account: testUser, Kind: kind, Role: f.role, Expires: testNow.Add(time.Hour), Version: f.version}
+	if f.dir != nil && f.dir.confirmUntil != nil {
+		until := *f.dir.confirmUntil
+		s.ConfirmUntil = &until
+	}
+	return s
 }
 
 func (f *fakeCore) AdminSession(_ context.Context, who core.Caller) (core.SessionInfo, error) {
@@ -296,7 +303,7 @@ func (f *fakeCore) AdminUsers(_ context.Context, who core.Caller, q core.UserQue
 	f.userQuery = q
 	out := f.users
 	out.Page, out.PerPage = q.Page, q.PerPage
-	if f.mode != core.ModeVault {
+	if f.mode == core.ModeProxy {
 		counts := map[string]int{}
 		for k, v := range out.Counts {
 			if k != core.FilterNoPassword {
@@ -696,13 +703,15 @@ type env struct {
 	// cookies is the cookie jar of the browser of the test.
 	cookies map[string]string
 	lang    string
+	// now is the clock of the panel.
+	now time.Time
 }
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	e := &env{t: t, core: newFakeCore(), logs: &strings.Builder{}, cookies: map[string]string{}}
+	e := &env{t: t, core: newFakeCore(), logs: &strings.Builder{}, cookies: map[string]string{}, now: testNow}
 	log := slog.New(slog.NewTextHandler(&syncWriter{w: e.logs}, nil))
-	h, err := New(Options{Core: e.core, Logger: log, Now: func() time.Time { return testNow }, Version: testVersion})
+	h, err := New(Options{Core: e.core, Logger: log, Now: func() time.Time { return e.now }, Version: testVersion})
 	if err != nil {
 		t.Fatal(err)
 	}

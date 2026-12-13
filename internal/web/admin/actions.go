@@ -41,6 +41,14 @@ var doneKeys = map[string]string{
 	"link-canceled": "done.link_canceled", "app-disconnected": "done.app_disconnected",
 	"approved": "done.approved", "rejected": "done.rejected", "transition": "done.transition", "saved": "done.saved",
 	"changed": "done.changed", "no-storage": "done.no_storage",
+	// The own directory.
+	"unit-created": "dir.done.unit_created", "unit-changed": "dir.done.unit_changed", "unit-deleted": "dir.done.unit_deleted",
+	"user-created": "dir.done.user_created", "user-saved": "dir.done.user_saved", "user-deleted": "dir.done.user_deleted",
+	"user-restored": "dir.done.user_restored", "enabled": "dir.done.enabled", "disabled": "dir.done.disabled",
+	"group-added": "dir.done.group_added", "group-removed": "dir.done.group_removed",
+	"key-added": "dir.done.key_added", "key-removed": "dir.done.key_removed",
+	"bulk-delete": "dir.done.bulk_delete", "bulk-disable": "dir.done.bulk_disable",
+	"nothing-delete": "dir.bulk.nothing_delete", "nothing-disable": "dir.bulk.nothing_disable",
 }
 
 // withNotice adds the message of an action to the address of a page.

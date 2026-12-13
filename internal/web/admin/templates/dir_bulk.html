@@ -1,0 +1,42 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+<div class="head head-start">
+<nav class="crumbs" aria-label="{{.T "user.path"}}">{{template "crumbs" .Crumbs}}</nav>
+<h1>{{.Heading}}</h1>
+</div>
+{{if .Error}}{{template "alert" .Error}}{{end}}
+<section class="banner" aria-labelledby="bk-h">
+<div class="banner-body">{{template "icon-warning"}}<div class="banner-text">
+<h2 id="bk-h">{{.Title2}}</h2>
+<span>{{.Text}}</span>
+<span>{{.Hold}}</span>
+</div></div>
+</section>
+{{if .Unchanged}}<span class="small muted">{{.Unchanged}}</span>{{end}}
+<div class="table-box">
+<table>
+<thead><tr><th scope="col">{{.T "dir.bulk.user"}}</th><th scope="col">{{.T "dir.bulk.unit"}}</th></tr></thead>
+<tbody>
+{{range .Users}}<tr><td><span class="cell-name">{{.Name}}</span><span class="cell-sub mono">{{.UID}}</span></td><td>{{.Unit}}</td></tr>
+{{end}}</tbody>
+</table>
+</div>
+<form class="form-stack" method="post" action="/directory/bulk/run" data-once>
+{{template "csrf" .}}
+<input type="hidden" name="action" value="{{.Action}}">
+<input type="hidden" name="confirm" value="{{.Confirm}}">
+<input type="hidden" name="unit" value="{{.Query.Unit}}">
+<input type="hidden" name="show" value="{{.Query.Show}}">
+<input type="hidden" name="page" value="{{.Query.Page}}">
+{{range .IDs}}<input type="hidden" name="ids" value="{{.}}">
+{{end}}{{if .CodeNeeded}}{{template "code-field" .}}
+{{end}}<div class="actions">
+<button class="btn{{if .Delete}} btn-bad{{end}}" type="submit">{{.Submit}}</button>
+<a class="btn-plain btn-quiet" href="{{.Back}}">{{.T "action.cancel"}}</a>
+</div>
+</form>
+</main>
+</div>
+{{template "foot" .}}{{end}}

@@ -53,6 +53,24 @@ type Core interface {
 	AdminAdminLink(ctx context.Context, who core.Caller, account string) (core.Link, error)
 	AdminSettingsPut(ctx context.Context, who core.Caller, in core.SettingsUpdate) (core.Settings, error)
 	AdminHeldDecide(ctx context.Context, who core.Caller, profile, decision, id string) error
+
+	// The own directory (standalone).
+	AdminDirInfo(ctx context.Context, who core.Caller) (core.DirInfo, error)
+	AdminDirOUs(ctx context.Context, who core.Caller) ([]core.DirOU, error)
+	AdminDirOUCreate(ctx context.Context, who core.Caller, in core.DirOUInput) (core.DirOU, error)
+	AdminDirOUUpdate(ctx context.Context, who core.Caller, id string, in core.DirOUInput) (core.DirOU, error)
+	AdminDirOUDelete(ctx context.Context, who core.Caller, id string, version *int64, code string) error
+	AdminDirEntries(ctx context.Context, who core.Caller, q core.DirEntryQuery) (core.DirEntries, error)
+	AdminDirUser(ctx context.Context, who core.Caller, id string) (core.DirUserCard, error)
+	AdminDirUserCreate(ctx context.Context, who core.Caller, in core.DirUserInput) (core.DirUser, error)
+	AdminDirUserUpdate(ctx context.Context, who core.Caller, id string, in core.DirUserInput) (core.DirUser, error)
+	AdminDirUserDelete(ctx context.Context, who core.Caller, id string, version *int64, code string) (core.DirUser, error)
+	AdminDirUserRestore(ctx context.Context, who core.Caller, id string) (core.DirUser, error)
+	AdminDirUserGroups(ctx context.Context, who core.Caller, id, join, leave string) (core.DirUser, error)
+	AdminDirBulkCheck(ctx context.Context, who core.Caller, action string, ids []string) (core.DirBulkCheck, error)
+	AdminDirBulk(ctx context.Context, who core.Caller, action string, ids []string, confirm, code string) (core.DirBulkResult, error)
+	AdminDirGroups(ctx context.Context, who core.Caller, q, name string) ([]core.DirGroup, error)
+	AdminDirFields(ctx context.Context, who core.Caller, kind string) ([]core.DirField, error)
 }
 
 // Paths of the panel.
@@ -161,6 +179,7 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("POST "+pathSync, h.syncDecide)
 	h.mux.HandleFunc("POST "+pathTransition, h.transition)
 	h.mux.HandleFunc("POST "+pathAdminLink, h.adminLink)
+	h.dirRoutes()
 	return h, nil
 }
 
@@ -257,6 +276,9 @@ type panelPage struct {
 	// otherVersion reports versions of the core and the panel that
 	// differ: the overview warns.
 	otherVersion bool
+	// Timer counts down the time a deletion or a mass action of the own
+	// directory needs no 2FA code; nil when one is needed.
+	Timer *timerView
 
 	who  core.Caller
 	sess core.SessionInfo
@@ -281,10 +303,15 @@ func (p *panelPage) Pills(label string, items []filterView) pillsView {
 // mode everything about them is hidden (SPEC §21.3).
 func (p *panelPage) Vault() bool { return core.OwnPasswords(p.Mode) }
 
-// navKeys is the main menu in its order.
-var navKeys = []struct{ href, key string }{
-	{pathHome, "nav.overview"}, {pathUsers, "nav.users"}, {pathLocks, "nav.locks"}, {pathEvents, "nav.events"},
-	{pathApps, "nav.apps"}, {pathAdmins, "nav.admins"}, {pathSettings, "nav.settings"},
+// navKeys is the main menu in its order; own marks the pages of the own
+// directory, which exist in standalone only.
+var navKeys = []struct {
+	href, key string
+	own       bool
+}{
+	{pathHome, "nav.overview", false}, {pathUsers, "nav.users", false}, {pathDir, "nav.directory", true},
+	{pathLocks, "nav.locks", false}, {pathEvents, "nav.events", false},
+	{pathApps, "nav.apps", false}, {pathAdmins, "nav.admins", false}, {pathSettings, "nav.settings", false},
 }
 
 var roleKeys = map[string]string{core.RoleAdmin: "role.admin", core.RoleOperator: "role.operator", core.RoleViewer: "role.viewer"}
@@ -318,9 +345,13 @@ func (h *Handler) panel(w http.ResponseWriter, r *http.Request, titleKey string)
 		p.Notice = p.T(key)
 	}
 	for _, n := range navKeys {
+		if n.own && !p.Standalone() {
+			continue
+		}
 		current := r.URL.Path == n.href || (n.href != pathHome && strings.HasPrefix(r.URL.Path, n.href+"/"))
 		p.Nav = append(p.Nav, navItem{Href: n.href, Label: p.T(n.key), Current: current})
 	}
+	p.startTimer()
 	return p, true
 }
 

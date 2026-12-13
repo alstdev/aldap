@@ -1,0 +1,123 @@
+{{define "units"}}<ul class="tree">
+{{range .}}<li><a class="tree-item" href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}><span>{{.Name}}</span><span class="tree-count">{{.Count}}</span></a>{{if .Children}}
+{{template "units" .Children}}{{end}}</li>
+{{end}}</ul>{{end}}
+
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+<div class="head">
+<h1>{{.T "dir.title"}}</h1>
+<span class="muted">{{.T "dir.lead"}}</span>
+</div>
+{{if .Error}}{{template "alert" .Error}}{{end}}
+{{if .Notice}}{{template "notice" .Notice}}{{end}}
+<div class="split">
+<nav class="tree-box" aria-labelledby="units-h">
+<h2 id="units-h">{{.T "dir.units"}}</h2>
+<ul class="tree">
+<li><a class="tree-item" href="/directory"{{if .RootCurrent}} aria-current="page"{{end}}><span class="mono small">{{.Base}}</span></a>{{if .Units}}
+{{template "units" .Units}}{{end}}</li>
+</ul>
+</nav>
+<div class="split-main">
+<div class="head head-start">
+<nav class="crumbs" aria-label="{{.T "user.path"}}">{{template "crumbs" .Crumbs}}</nav>
+{{if not .Root}}<h2 class="unit-title">{{.Heading}}</h2>
+<span class="mono fine muted break">{{.DN}}</span>{{end}}
+</div>
+{{if or .NewUser .NewHref .RenameHref}}<div class="actions">
+{{if .NewUser}}<a class="btn" href="{{.NewUser}}">{{.T "dir.create_user"}}</a>
+{{end}}{{if .NewHref}}{{if eq .Open "new"}}<a class="btn-plain" href="{{.Href}}" aria-expanded="true">{{.T "dir.create_unit"}}</a>{{else}}<a class="btn-plain" href="{{.NewHref}}" aria-expanded="false">{{.T "dir.create_unit"}}</a>{{end}}
+{{end}}{{if .RenameHref}}{{if eq .Open "rename"}}<a class="btn-plain" href="{{.Href}}" aria-expanded="true">{{.T "dir.rename"}}</a>{{else}}<a class="btn-plain" href="{{.RenameHref}}" aria-expanded="false">{{.T "dir.rename"}}</a>{{end}}
+{{end}}</div>{{end}}
+{{if eq .Open "new"}}<form class="card-form form-mid" method="post" action="/directory/units">
+{{template "csrf" .}}
+{{template "unit-place" .}}
+{{template "unit-name" .}}
+<div class="actions">
+<button class="btn" type="submit">{{.T "dir.unit.create"}}</button>
+<a class="btn-plain btn-quiet" href="{{.Href}}">{{.T "action.cancel"}}</a>
+</div>
+</form>{{else if eq .Open "rename"}}<form class="card-form form-mid" method="post" action="/directory/units/change">
+{{template "csrf" .}}
+{{template "unit-place" .}}
+<input type="hidden" name="version" value="{{.Rev}}">
+{{template "unit-name" .}}
+<div class="field">
+<label for="up">{{.T "dir.unit.place"}}</label>
+<select class="input" id="up" name="parent"{{if .PlaceError}} aria-invalid="true" aria-describedby="up-error" autofocus{{end}}>{{range .Places}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Text}}</option>{{end}}</select>
+{{if .PlaceError}}<span class="field-error" id="up-error">{{.PlaceError}}</span>{{end}}
+</div>
+<div class="warn-box">{{template "icon-warning"}}<span>{{.DNWarning}}</span></div>
+<div class="actions">
+<button class="btn" type="submit">{{.T "dir.rename"}}</button>
+<a class="btn-plain btn-quiet" href="{{.Href}}">{{.T "action.cancel"}}</a>
+</div>
+</form>{{end}}
+{{if and .Admin (not .Root)}}{{if .Empty}}{{if eq .Open "delete"}}<a class="btn-plain btn-danger" href="{{.Href}}" aria-expanded="true">{{.T "dir.unit.delete"}}</a>
+<form class="card-form form-mid" method="post" action="/directory/units/delete" aria-labelledby="ud-h">
+<span class="strong" id="ud-h">{{.Confirm}}</span>
+{{template "csrf" .}}
+{{template "unit-place" .}}
+<input type="hidden" name="version" value="{{.Rev}}">
+<input type="hidden" name="parent" value="{{.UnitParent}}">
+<span class="small">{{.T "dir.unit.delete_note"}}</span>
+{{if .CodeNeeded}}{{template "code-field" .}}
+{{end}}<div class="actions">
+<button class="btn btn-bad" type="submit">{{.T "dir.card.delete_submit"}}</button>
+<a class="btn-plain btn-quiet" href="{{.Href}}">{{.T "action.cancel"}}</a>
+</div>
+</form>{{else}}<a class="btn-plain btn-danger" href="{{.DeleteHref}}" aria-expanded="false">{{.T "dir.unit.delete"}}</a>{{end}}{{else}}<span class="small muted">{{.T "dir.only_empty"}}</span>{{end}}
+{{end}}{{template "pills" (.Pills (.T "dir.show") .Filters)}}
+{{if and .Select .Entries}}<form class="bulk" method="post" action="/directory/bulk">
+{{template "csrf" .}}
+{{template "unit-place" .}}
+{{end}}<div class="table-box stretch">
+{{if .Entries}}<table class="table-wide">
+<thead><tr>{{if .Select}}<th scope="col">{{.T "dir.select"}}</th>{{end}}<th scope="col">{{.T "dir.col.entry"}}</th><th scope="col">{{.T "dir.col.kind"}}</th><th scope="col">{{.T "dir.col.state"}}</th><th scope="col">{{.T "dir.col.changed"}}</th><th scope="col">{{.T "dir.col.actions"}}</th></tr></thead>
+<tbody>
+{{range .Entries}}<tr>
+{{if $.Select}}<td>{{if .Selectable}}<input class="check" type="checkbox" name="ids" value="{{.ID}}" aria-label="{{.SelectLabel}}">{{end}}</td>
+{{end}}<td>{{if .Group}}<span class="cell-name mono">{{.Name}}</span>{{if .Sub}}<span class="cell-sub">{{.Sub}}</span>{{end}}{{else}}<span class="cell-name">{{.Name}}</span><span class="cell-sub mono">{{.Sub}}</span>{{end}}</td>
+<td>{{.Kind}}</td>
+<td>{{if .State}}{{template "chip" .State}}{{if .StateNote}}<span class="cell-sub">{{.StateNote}}</span>{{end}}{{else}}—{{end}}</td>
+<td><time datetime="{{.ChangedISO}}">{{.Changed}}</time></td>
+<td>{{if .Href}}<a class="strong" href="{{.Href}}" aria-label="{{.OpenLabel}}">{{$.T "users.open"}}</a>{{end}}</td>
+</tr>
+{{end}}</tbody>
+</table>{{else}}<div class="empty">{{.None}}</div>{{end}}
+</div>
+{{if and .Select .Entries}}<fieldset class="set">
+<legend>{{.T "dir.with_selected"}}</legend>
+<div class="actions">
+<button class="btn-plain" type="submit" name="action" value="disable">{{.T "dir.card.disable"}}</button>
+{{if .Admin}}<button class="btn-plain btn-danger" type="submit" name="action" value="delete">{{.T "dir.card.delete_submit"}}</button>
+{{end}}</div>
+<span class="hint">{{.T "dir.bulk_note"}}</span>
+</fieldset>
+</form>{{end}}
+{{if .Range}}<div class="pager stretch">
+<span class="muted">{{.Range}}</span>
+<div class="pager-links">
+{{if .Prev}}<a class="btn-plain" href="{{.Prev}}">{{.T "users.prev"}}</a>{{else}}<a class="btn-plain" aria-disabled="true">{{.T "users.prev"}}</a>{{end}}
+{{if .Next}}<a class="btn-plain" href="{{.Next}}">{{.T "users.next"}}</a>{{else}}<a class="btn-plain" aria-disabled="true">{{.T "users.next"}}</a>{{end}}
+</div>
+</div>{{end}}
+</div>
+</div>
+</main>
+</div>
+{{template "foot" .}}{{end}}
+
+{{define "unit-place"}}<input type="hidden" name="unit" value="{{.Unit}}">
+<input type="hidden" name="show" value="{{.Show}}">
+<input type="hidden" name="page" value="{{.Page}}">{{end}}
+
+{{define "unit-name"}}<div class="field">
+<label for="un">{{.T "dir.unit.name"}}</label>
+<span class="hint" id="un-hint">{{.T "dir.unit.name_hint"}}</span>
+<input class="input" id="un" name="name" type="text" autocomplete="off" spellcheck="false" maxlength="64" required value="{{.Name}}" aria-describedby="un-hint{{if .NameError}} un-error{{end}}"{{if .NameError}} aria-invalid="true"{{end}}{{if not .PlaceError}} autofocus{{end}}>
+{{if .NameError}}<span class="field-error" id="un-error">{{.NameError}}</span>{{end}}
+</div>{{end}}

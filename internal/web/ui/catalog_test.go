@@ -109,14 +109,18 @@ func mapValues(m map[string]string) []string {
 	return out
 }
 
+// reWordApostrophe matches a typewriter apostrophe in a word; standing
+// alone, it is a character a value may hold.
+var reWordApostrophe = regexp.MustCompile("\\pL['`]|['`]\\pL")
+
 // TestCatalogs_Ukrainian: the Ukrainian texts are Ukrainian (letters of
-// other alphabets and the typewriter apostrophe are mistakes), and the
-// English ones carry no Cyrillic.
+// other alphabets and the typewriter apostrophe in a word are mistakes),
+// and the English ones carry no Cyrillic.
 func TestCatalogs_Ukrainian(t *testing.T) {
 	t.Parallel()
 	b := bundle(t)
 	for _, text := range b.Catalog(LangUK).Texts() {
-		if strings.ContainsAny(text, "ыэъёЫЭЪЁ'`") {
+		if strings.ContainsAny(text, "ыэъёЫЭЪЁ`") || reWordApostrophe.MatchString(text) {
 			t.Errorf("uk: %q", text)
 		}
 	}

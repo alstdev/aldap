@@ -1,0 +1,33 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+<div class="head head-start">
+<nav class="crumbs" aria-label="{{.T "user.path"}}">{{template "crumbs" .Crumbs}}</nav>
+<h1>{{.T "dir.dn.title"}}</h1>
+</div>
+<section class="banner" aria-labelledby="dn-h">
+<div class="banner-body">{{template "icon-warning"}}<div class="banner-text">
+<h2 id="dn-h">{{.Heading}}</h2>
+<span>{{.Text}}</span>
+{{if .NewUID}}<span>{{.NewUID.Before}}<span class="mono">{{.NewUID.Value}}</span>{{.NewUID.After}}</span>
+{{end}}</div></div>
+</section>
+<div class="card card-plain">
+<dl class="values values-one">
+<div><dt>{{.T "dir.dn.now"}}</dt><dd><span class="mono small">{{.OldDN}}</span></dd></div>
+<div><dt>{{.T "dir.dn.after"}}</dt><dd><span class="mono small">{{.NewDN}}</span></dd></div>
+{{if .Changes}}<div><dt>{{.T "dir.dn.changes"}}</dt><dd>{{.Changes}}</dd></div>
+{{end}}</dl>
+</div>
+<form method="post" action="/directory/user/edit" data-once>
+{{template "csrf" .}}
+{{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">
+{{end}}<div class="actions">
+<button class="btn" type="submit" name="dn" value="1">{{.T "dir.dn.save"}}</button>
+<button class="btn-plain btn-quiet" type="submit" name="back" value="1">{{.T "dir.dn.back"}}</button>
+</div>
+</form>
+</main>
+</div>
+{{template "foot" .}}{{end}}

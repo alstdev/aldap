@@ -1,0 +1,135 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+<div class="head head-start">
+<nav class="crumbs" aria-label="{{.T "user.path"}}">{{template "crumbs" .Crumbs}}</nav>
+<h1>{{.Name}}</h1>
+<div class="title-row">
+<span class="mono small">{{.Sub}}</span>
+{{template "chip" .Chip}}
+</div>
+</div>
+{{if .Notice}}{{template "notice" .Notice}}{{end}}
+{{if .Deleted}}<section class="banner" aria-labelledby="del-h">
+<div class="banner-body">{{template "icon-warning"}}<div class="banner-text">
+<h2 id="del-h">{{.T "dir.card.marked"}}</h2>
+<span>{{.Marked}}</span>
+</div></div>
+{{if .Admin}}<form method="post" action="/directory/user/restore">
+{{template "csrf" .}}
+<input type="hidden" name="id" value="{{.ID}}">
+<button class="btn" type="submit">{{.T "dir.card.restore"}}</button>
+</form>{{end}}
+</section>
+{{end}}<div class="cards cards-wide">
+<section class="card" aria-labelledby="ac-h">
+<h2 id="ac-h">{{.T "user.access.title"}}</h2>
+<span><span class="muted">{{.T "user.directory.label"}}</span> <span class="strong">{{.DirState}}</span>{{if .DirUntil}} <span class="muted">{{.DirUntil}}</span>{{end}}</span>
+{{if .HasAccount}}<span><span class="muted">{{.T "user.here.label"}}</span> <span class="strong">{{.Here}}</span></span>
+{{if .BlockNote}}<span>{{.BlockNote}}</span>
+{{end}}{{end}}<span class="small muted">{{.T "dir.card.access_text"}}</span>
+{{if and .Operator (not .Deleted)}}<div class="actions">
+<form method="post" action="/directory/user/access">
+{{template "csrf" .}}
+<input type="hidden" name="id" value="{{.ID}}">
+<input type="hidden" name="version" value="{{.Rev}}">
+{{if .Disabled}}<button class="btn-plain" type="submit" name="state" value="enabled">{{.T "dir.card.enable"}}</button>{{else}}<button class="btn-plain" type="submit" name="state" value="disabled">{{.T "dir.card.disable"}}</button>{{end}}
+</form>
+{{if and .HasAccount (ne .Open "block")}}{{template "account-block" .}}
+{{end}}</div>
+{{if and .HasAccount (eq .Open "block")}}{{template "account-block" .}}
+{{end}}{{end}}
+</section>
+{{if .Locks}}{{template "card-locks" .}}
+{{end}}{{if .HasAccount}}{{template "card-password" .}}
+{{template "card-app" .}}
+{{end}}<section class="card card-full" aria-labelledby="dt-h">
+<h2 id="dt-h">{{.T "dir.card.details"}}</h2>
+<dl class="values">
+{{range .Details}}<div><dt>{{.Label}}</dt><dd>{{if .Mono}}<span class="mono small">{{.Value}}</span>{{else}}{{.Value}}{{end}}</dd></div>
+{{end}}</dl>
+{{if .EditHref}}<a class="btn-plain" href="{{.EditHref}}">{{.T "dir.card.change"}}</a>{{end}}
+</section>
+<section class="card" aria-labelledby="gr-h">
+<h2 id="gr-h">{{.T "dir.card.groups"}}</h2>
+{{if .Deleted}}{{if .GroupsLine}}<span>{{.GroupsLine}}</span>{{else}}<span>{{.T "dir.card.groups_none"}}</span>{{end}}
+{{else}}{{if .Groups}}<ul class="rows">
+{{range .Groups}}<li><span>{{.Name}}{{if .Note}} <span class="muted">· {{.Note}}</span>{{end}}</span>{{if $.Operator}}<form method="post" action="/directory/user/groups">
+{{template "csrf" $}}
+<input type="hidden" name="id" value="{{$.ID}}">
+<input type="hidden" name="leave" value="{{.ID}}">
+<button class="btn-plain btn-small" type="submit" aria-label="{{.RemoveLabel}}">{{$.T "dir.card.remove"}}</button>
+</form>{{end}}</li>
+{{end}}</ul>{{else}}<span>{{.T "dir.card.groups_none"}}</span>{{end}}
+{{if .Nested}}<span class="small muted">{{.Nested}}</span>
+{{end}}{{if .Operator}}<form class="inline-form" method="post" action="/directory/user/groups">
+{{template "csrf" .}}
+<input type="hidden" name="id" value="{{.ID}}">
+<div class="field">
+<label for="ag">{{.T "dir.card.add_group"}}</label>
+<span class="hint" id="ag-hint">{{.T "dir.card.group_name"}}</span>
+<input class="input" id="ag" name="group" type="text" list="ag-list" autocomplete="off" spellcheck="false" maxlength="256" value="{{.Group}}" aria-describedby="ag-hint{{if .GroupError}} ag-error{{end}}"{{if .GroupError}} aria-invalid="true" autofocus{{end}}>
+<datalist id="ag-list">{{range .GroupOptions}}<option value="{{.}}">{{end}}</datalist>
+{{if .GroupError}}<span class="field-error" id="ag-error">{{.GroupError}}</span>{{end}}
+</div>
+<button class="btn-plain" type="submit">{{.T "dir.card.add"}}</button>
+</form>{{end}}{{end}}
+</section>
+{{if .ShowKeys}}<section class="card" aria-labelledby="ks-h">
+<h2 id="ks-h">{{.T "dir.card.keys"}}</h2>
+{{if not .Deleted}}<span class="small muted">{{.T "dir.card.keys_text"}}</span>
+{{end}}{{if .Keys}}<ul class="rows">
+{{range .Keys}}<li><div class="key"><span><span class="strong">{{.Type}}</span>{{if .Comment}} · <span class="mono">{{.Comment}}</span>{{end}}</span><span class="mono fine muted">{{.Fingerprint}}</span>{{if .Added}}<span class="fine muted">{{.Added}}</span>{{end}}</div>{{if and $.Operator (not $.Deleted)}}<form method="post" action="/directory/user/keys/remove">
+{{template "csrf" $}}
+<input type="hidden" name="id" value="{{$.ID}}">
+<input type="hidden" name="version" value="{{$.Rev}}">
+<input type="hidden" name="index" value="{{.Index}}">
+<input type="hidden" name="fingerprint" value="{{.Fingerprint}}">
+<button class="btn-plain btn-small" type="submit" aria-label="{{.RemoveLabel}}">{{$.T "dir.card.remove"}}</button>
+</form>{{end}}</li>
+{{end}}</ul>{{else}}<span>{{.T "dir.card.keys_none"}}</span>
+{{end}}{{if and .Operator (not .Deleted)}}{{if eq .Open "key"}}<a class="btn-plain" href="{{.Href}}" aria-expanded="true">{{.T "dir.card.add_key"}}</a>
+<form class="card-form" method="post" action="/directory/user/keys">
+{{template "csrf" .}}
+<input type="hidden" name="id" value="{{.ID}}">
+<input type="hidden" name="version" value="{{.Rev}}">
+<div class="field">
+<label for="nk">{{.T "dir.card.key"}}</label>
+<span class="hint" id="nk-hint">{{.T "dir.card.key_hint"}}</span>
+<textarea class="input input-area mono" id="nk" name="key" rows="3" spellcheck="false" autocomplete="off" required aria-describedby="nk-hint{{if .KeyError}} nk-error{{end}}"{{if .KeyError}} aria-invalid="true"{{end}} autofocus>{{.Key}}</textarea>
+{{if .KeyError}}<span class="field-error" id="nk-error">{{.KeyError}}</span>{{end}}
+</div>
+<div class="actions">
+<button class="btn" type="submit">{{.T "dir.card.key_submit"}}</button>
+<a class="btn-plain btn-quiet" href="{{.Href}}">{{.T "action.cancel"}}</a>
+</div>
+</form>{{else}}<a class="btn-plain" href="{{.Href}}&amp;open=key" aria-expanded="false">{{.T "dir.card.add_key"}}</a>{{end}}{{end}}
+</section>
+{{end}}{{if .Linux}}<section class="card" aria-labelledby="lx-h">
+<h2 id="lx-h">{{.T "dir.form.linux"}}</h2>
+<dl class="values values-one">
+{{range .Linux}}<div><dt>{{.Label}}</dt><dd>{{if .Mono}}<span class="mono small">{{.Value}}</span>{{else}}{{.Value}}{{end}}</dd></div>
+{{end}}</dl>
+</section>
+{{end}}{{if and .Admin (not .Deleted)}}<section class="card" aria-labelledby="dl-h">
+<h2 id="dl-h">{{.T "dir.card.deletion"}}</h2>
+<span class="small muted">{{.DeleteText}}</span>
+{{if eq .Open "delete"}}<a class="btn-plain btn-danger" href="{{.Href}}" aria-expanded="true">{{.T "dir.card.delete"}}</a>
+<form class="card-form" method="post" action="/directory/user/delete" aria-labelledby="ud-h" data-once>
+<span class="strong" id="ud-h">{{.Confirm}}</span>
+{{template "csrf" .}}
+<input type="hidden" name="id" value="{{.ID}}">
+<input type="hidden" name="version" value="{{.Rev}}">
+{{if .CodeNeeded}}{{template "code-field" .}}
+{{end}}<div class="actions">
+<button class="btn btn-bad" type="submit">{{.T "dir.card.delete_submit"}}</button>
+<a class="btn-plain btn-quiet" href="{{.Href}}">{{.T "action.cancel"}}</a>
+</div>
+</form>{{else}}<a class="btn-plain btn-danger" href="{{.Href}}&amp;open=delete" aria-expanded="false">{{.T "dir.card.delete"}}</a>{{end}}
+</section>
+{{end}}</div>
+{{template "card-history" .}}
+</main>
+</div>
+{{template "foot" .}}{{end}}

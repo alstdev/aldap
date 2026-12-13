@@ -32,6 +32,7 @@ components:
         error: { type: string }
         code: { type: string }
         field: { type: string, description: "the refused field of the own directory (uid, mail, parent, member…)" }
+        profiles: { type: array, items: { type: string }, description: "in_use of the panel calls: the profiles that search in the unit" }
     Lock:
       type: object
       required: [target, key, until, source]

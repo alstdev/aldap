@@ -24,6 +24,12 @@ func (c *Catalog) Day(t, now time.Time) string {
 	return c.T("time.day_year", "day", t.Day(), "month", month, "year", t.Format("2006"))
 }
 
+// DayYear writes a date with its year always: "31 Dec 2026".
+func (c *Catalog) DayYear(t time.Time) string {
+	t = t.Local()
+	return c.T("time.day_year", "day", t.Day(), "month", c.T(monthKeys[t.Month()-1]), "year", t.Format("2006"))
+}
+
 // DayTime writes a moment: "Today, 10:31" or "12 Sep, 09:40".
 func (c *Catalog) DayTime(t, now time.Time) string {
 	t, now = t.Local(), now.Local()

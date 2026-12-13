@@ -752,7 +752,7 @@ func TestDir_Refusals(t *testing.T) {
 			t.Errorf("%s: %+v, want %s %s", name, got, tc.code, tc.field)
 		}
 	}
-	if got := as("PATCH", "dir/ous/"+o.ouByDN(t, "ou=service,dc=example,dc=org"), directory.OUInput{Name: ptr("services")}); !strings.Contains(got.Error, "chat") {
+	if got := as("PATCH", "dir/ous/"+o.ouByDN(t, "ou=service,dc=example,dc=org"), directory.OUInput{Name: ptr("services")}); !reflect.DeepEqual(got.Profiles, []string{"chat"}) {
 		t.Errorf("in use: %+v", got)
 	}
 	if _, err := o.d.DeleteUser(u.ID, nil, "test"); err != nil {
