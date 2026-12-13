@@ -223,10 +223,10 @@ type User struct {
 	History  []Change  `json:"history,omitempty"`
 }
 
-// SSHKey describes one SSH key of a user: its type (ssh-ed25519,
-// sk-ssh-ed25519@openssh.com, ecdsa-sha2-nistp256, ssh-rsa, ...), its
-// comment, its SHA256 fingerprint and when it was added (absent when not
-// known).
+// SSHKey describes one SSH key of a user: its type as the key line names
+// it (ssh-ed25519, ecdsa-sha2-nistp256, ssh-rsa, the security-key types
+// with their OpenSSH suffix, ...), its comment, its SHA256 fingerprint and
+// when it was added (absent when not known).
 type SSHKey struct {
 	Type        string     `json:"type"`
 	Comment     string     `json:"comment,omitempty"`

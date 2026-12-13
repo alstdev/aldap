@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/crypto/ssh"
+
 	"aldap/internal/web/core"
 )
 
@@ -185,10 +187,10 @@ func sampleDirCard() core.DirUserCard {
 		Expires: &until, UIDNumber: 10042, HomeDirectory: "/data/koval",
 		SSHKeys: []core.DirSSHKey{
 			{Type: "ssh-ed25519", Comment: "olena@laptop", Fingerprint: "SHA256:Zk3uF0qL7c1m9yXo2bT4hVwR8sN6pDaE5gJiK0lMnQe", Added: ptr(dirDay(12, 2, 10, 15))},
-			{Type: "sk-ecdsa-sha2-nistp256@openssh.com", Comment: "olena@yubikey", Fingerprint: "SHA256:p8Q2rT5vX1zB4nC7mK0jH3gF6dS9aL2wE5yU8iO1tRs", Added: ptr(dirDay(11, 14, 9, 0))},
+			{Type: ssh.KeyAlgoSKECDSA256, Comment: "olena@yubikey", Fingerprint: "SHA256:p8Q2rT5vX1zB4nC7mK0jH3gF6dS9aL2wE5yU8iO1tRs", Added: ptr(dirDay(11, 14, 9, 0))},
 		},
 		SSHPublicKey: []string{"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleKeyOne olena@laptop",
-			"sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNhExampleKeyTwo olena@yubikey"},
+			ssh.KeyAlgoSKECDSA256 + " AAAAInNrLWVjZHNhExampleKeyTwo olena@yubikey"},
 		Fields: map[string][]string{"room": {"214"}, "start": {"2023-03-01"}, "skills": {"Excel", "SAP"}, "mentor": {"FALSE"}},
 		Parent: ouPeople, Groups: []core.DirRef{groupRef("developers"), groupRef("vpn-users")},
 		Created: time.Date(2023, 3, 1, 8, 40, 0, 0, time.UTC), Modified: dirDay(12, 13, 9, 20), Version: 7,

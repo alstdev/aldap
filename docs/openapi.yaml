@@ -821,7 +821,7 @@ components:
           items:
             type: object
             properties:
-              type: { type: string, description: "ssh-ed25519, sk-ssh-ed25519@openssh.com, ecdsa-sha2-nistp256, ssh-rsa, ..." }
+              type: { type: string, description: "the type of the key line: ssh-ed25519, ecdsa-sha2-nistp256, ssh-rsa, a security-key type with its OpenSSH suffix, ..." }
               comment: { type: string }
               fingerprint: { type: string, description: "SHA256:..." }
               added: { type: string, format: date-time, description: "when the key was added; absent when not known" }

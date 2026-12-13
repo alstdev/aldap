@@ -136,7 +136,7 @@ func (d *Directory) createUser(in UserInput, by string) (User, []events.Event, e
 	if _, err := applyUser(u, in); err != nil {
 		return User{}, nil, err
 	}
-	stampKeys(u, d.o.Now())
+	stampKeys(u, nil, d.o.Now())
 	if u.CN == "" {
 		u.CN = defaultCN(u)
 	}
@@ -204,7 +204,7 @@ func (d *Directory) updateUser(id string, in UserInput, by string) (User, []even
 	if err != nil {
 		return User{}, nil, err
 	}
-	stampKeys(n.User, d.o.Now())
+	stampKeys(n.User, e.User.SSHPublicKey, d.o.Now())
 	if in.Disabled != nil {
 		n.User.Disabled = *in.Disabled
 	}

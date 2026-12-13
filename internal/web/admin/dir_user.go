@@ -116,11 +116,12 @@ func rdnValue(dn string) string {
 	return strings.ReplaceAll(value, `\`, "")
 }
 
-// keyTypes are the texts of the types of SSH keys.
+// keyTypes are the texts of the types of SSH keys, by the type without the
+// OpenSSH suffix of the security-key types.
 var keyTypes = map[string]string{
 	"ssh-ed25519": "dir.key.ed25519", "ssh-rsa": "dir.key.rsa",
 	"ecdsa-sha2-nistp256": "dir.key.ecdsa", "ecdsa-sha2-nistp384": "dir.key.ecdsa", "ecdsa-sha2-nistp521": "dir.key.ecdsa",
-	"sk-ssh-ed25519@openssh.com": "dir.key.sk_ed25519", "sk-ecdsa-sha2-nistp256@openssh.com": "dir.key.sk_ecdsa",
+	"sk-ssh-ed25519": "dir.key.sk_ed25519", "sk-ecdsa-sha2-nistp256": "dir.key.sk_ecdsa",
 }
 
 // dirCard writes the card of a user of the own directory.
@@ -205,7 +206,7 @@ func (p *dirUserPage) keys(keys []core.DirSSHKey) {
 	cat := p.Catalog()
 	for i, k := range keys {
 		v := sshKeyView{Index: i, Type: k.Type, Comment: k.Comment, Fingerprint: k.Fingerprint}
-		if key, ok := keyTypes[k.Type]; ok {
+		if key, ok := keyTypes[strings.SplitN(k.Type, "@", 2)[0]]; ok {
 			v.Type = p.T(key)
 		}
 		if k.Added != nil {

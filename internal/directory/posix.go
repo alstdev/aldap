@@ -390,10 +390,18 @@ func keyFingerprint(line string) (typ, comment, fp string, ok bool) {
 
 // stampKeys records when each key of u was added: a key kept from before
 // keeps its date, a new one gets now, and the dates of removed keys go.
-func stampKeys(u *userData, now time.Time) {
+// before holds the keys of u before the change; one of them stored without
+// a date (before dates were kept) stays without one.
+func stampKeys(u *userData, before []string, now time.Time) {
 	if len(u.SSHPublicKey) == 0 {
 		u.SSHKeyAdded = nil
 		return
+	}
+	old := make(map[string]bool, len(before))
+	for _, line := range before {
+		if _, _, fp, ok := keyFingerprint(line); ok {
+			old[fp] = true
+		}
 	}
 	added := make(map[string]time.Time, len(u.SSHPublicKey))
 	for _, line := range u.SSHPublicKey {
@@ -403,9 +411,12 @@ func stampKeys(u *userData, now time.Time) {
 		}
 		if t, had := u.SSHKeyAdded[fp]; had {
 			added[fp] = t
-		} else {
+		} else if !old[fp] {
 			added[fp] = now.UTC()
 		}
+	}
+	if len(added) == 0 {
+		added = nil
 	}
 	u.SSHKeyAdded = added
 }

@@ -72,6 +72,31 @@ func TestSSHKeys_Added(t *testing.T) {
 	}
 }
 
+// TestSSHKeys_Undated: a key stored before dates were kept shows none,
+// and a later change of the user gives it none; a key added then does get
+// its date.
+func TestSSHKeys_Undated(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	people := f.ouID(t, "ou=people,dc=example,dc=org")
+	k1, _ := edKey(t, "olena@laptop")
+	k2, fp2 := edKey(t, "olena@desk")
+	u := f.user(t, "o.koval", people, func(in *UserInput) { in.SSHPublicKey = ls(k1) })
+	f.d.mu.Lock()
+	f.d.entries[u.ID].User.SSHKeyAdded = nil
+	f.d.mu.Unlock()
+	f.now = f.now.Add(24 * time.Hour)
+	u, err := f.d.UpdateUser(u.ID, UserInput{Title: sp("Accountant")}, "alice")
+	if err != nil || len(u.SSHKeys) != 1 || u.SSHKeys[0].Added != nil {
+		t.Fatalf("an undated key after another change = %+v, %v", u.SSHKeys, err)
+	}
+	u, err = f.d.UpdateUser(u.ID, UserInput{SSHPublicKey: ls(k1, k2)}, "alice")
+	if err != nil || len(u.SSHKeys) != 2 || u.SSHKeys[0].Added != nil ||
+		u.SSHKeys[1].Fingerprint != fp2 || u.SSHKeys[1].Added == nil || !u.SSHKeys[1].Added.Equal(f.now) {
+		t.Fatalf("an undated key next to a new one = %+v, %v", u.SSHKeys, err)
+	}
+}
+
 // TestBulk_Always: the list of the panel needs its confirmation whatever
 // its length; nothing changes before it, and a list with nothing to change
 // needs none.
