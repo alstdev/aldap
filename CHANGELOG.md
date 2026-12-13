@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.24.0]
+- Stage 27a: the panel manages the own directory (`server.mode = "standalone"`, docs/web.md). The menu gets the item Directory: the tree of units with the number of users, the users and groups of a unit with filters and pages, creating, renaming, moving and deleting units. Groups and custom fields get their pages in the next version.
+- A user is created and changed in one form with the account, contacts, work, access, Linux and custom fields. A refused form keeps every value and names the field; a change that moves the user to another DN is shown before it is stored; when another administrator changed the user meanwhile, the form names what changed and keeps the values.
+- The card of a user in `standalone` shows access, password, authenticator app, details, groups (also through other groups), SSH keys with their type, fingerprint and the day they were added, Linux values, deletion and restore, and the history of changes.
+- Check boxes in the Directory page disable or delete several users; the panel always shows the list first and runs exactly that list.
+- Deleting a user or a unit and a mass action ask for a 2FA code in the confirmation when the last 2FA check is older than five minutes (or than `step_up_after` when shorter). The top line counts down the time without a code.
+- Roles as in SPEC §25.8: viewers see the directory, operators change users, membership, access and keys, administrators change units and delete or restore users. In `proxy` and `vault` the pages and the calls of the directory do not exist.
+- A unit that is, or holds, the search base of a profile cannot be renamed, moved or deleted, in the panel, the API and `aldapctl`; the refusal names the profiles (`409 in_use`).
+- Web API of the panel: `/v1/web/admin/dir/*` (docs/web-api.md); `GET session` carries `confirm_until`.
+
 ## [0.23.0]
 - Stage 26d: deletion and restore in the own directory (`server.mode = "standalone"`, docs/standalone.md).
 - Deleting a user or a group marks it for deletion: applications no longer see it, its user cannot sign in, and it is kept whole with its groups, own password and 2FA; its login, name and mail address stay taken. One step restores it. The final deletion after the grace period is not done yet: a marked entry is kept until it is restored.

@@ -271,7 +271,7 @@ and `vault` these calls do not exist: every one answers `404 not_found`, whateve
   runs and `409 confirm` carries the new list in `check`.
 - A refused value is named in `field` (`uid`, `mail`, `ou`, `parent`, `member` and others).
   `409 in_use` refuses to rename, move or delete a unit that is, or holds, the search base of a
-  profile; the message names the profiles.
+  profile; `profiles` lists the names of these profiles.
 - Every change emits `admin_action` (`dir_create`, `dir_update`, `dir_delete`, `dir_restore`,
   `dir_bulk`) next to `dir_changed`.
 

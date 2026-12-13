@@ -221,6 +221,18 @@ from the configuration file.
 
 An administrator without connected 2FA cannot sign in; the 2FA of the panel cannot be switched off.
 
+In `server.mode = "standalone"` the menu has the item Directory, and the pages below manage the own
+directory (SPEC §25.8). The list of users then shows the accounts of the whole own directory, and
+its card of a user is the card of the directory. In `proxy` and `vault` these addresses answer
+«not found». `<id>` is the entryUUID of a unit or a user.
+
+| Page | Address | Shows |
+|---|---|---|
+| Directory | `/directory?unit=<id>` | the tree of units with the number of users of each; the users and groups of the chosen unit, 25 on a page (`page`), selected by `show`: `all`, `users`, `groups`, `marked` (marked for deletion); the forms of a new unit inside (`open=new`), of renaming or moving the unit (`open=rename`) and of deleting an empty unit; check boxes for mass actions |
+| Card of a user | `/directory/user?id=<id>` | access in the directory and here, own password, authenticator app, the details with the custom fields, the groups (direct and through other groups), SSH keys, Linux fields, deletion and the history of changes; a user marked for deletion shows when the deletion becomes final and the restore |
+| New user | `/directory/user/new?unit=<id>` | the form of a user: account, contacts, work, access, Linux fields (with `[directory.posix] enabled`), custom fields |
+| Change a user | `/directory/user/edit?id=<id>` | the same form with the values of the user |
+
 Every page after sign-in ends with a bottom line: `ALDAP <version>` of the core and the link to
 the licences. When `aldap-web` has another version, the bottom line shows it too («Panel
 <version>») and the overview warns: build both images from the same source archive
@@ -244,6 +256,17 @@ role again with every call.
 | Set the end of the transition period, or return it to the configuration file | page of applications (`vault`) | `POST /apps/transition` | admin |
 | Create the link that connects the 2FA of an administrator | page of administrators | `POST /admins/link` | admin |
 | Change the settings | settings page | `POST /settings` | admin |
+| Create a unit inside | directory (`standalone`) | `POST /directory/units` | admin |
+| Rename or move a unit | directory (`standalone`) | `POST /directory/units/change` | admin |
+| Delete an empty unit | directory (`standalone`) | `POST /directory/units/delete` | admin |
+| Disable or delete the chosen users | directory (`standalone`) | `POST /directory/bulk`, then `POST /directory/bulk/run` | operator; admin to delete |
+| Create a user | new user (`standalone`) | `POST /directory/user/new` | operator |
+| Change a user | change a user (`standalone`) | `POST /directory/user/edit` | operator |
+| Enable or disable a user | card of a user (`standalone`) | `POST /directory/user/access` | operator |
+| Add a user to a group or remove it | card of a user (`standalone`) | `POST /directory/user/groups` | operator |
+| Add an SSH key (`open=key`) or remove one | card of a user (`standalone`) | `POST /directory/user/keys`, `POST /directory/user/keys/remove` | operator |
+| Delete a user (`open=delete`) | card of a user (`standalone`) | `POST /directory/user/delete` | admin |
+| Restore a user | card of a marked user (`standalone`) | `POST /directory/user/restore` | admin |
 
 - Every form carries the token of the session in a hidden field; a form without it, with another
   token or without a session changes nothing (section «Forms»).
@@ -272,6 +295,27 @@ role again with every call.
   lifetime of links alone.
 - In `server.mode = "proxy"` the forms about own passwords do not exist: their addresses answer
   «not found».
+
+Own directory (`standalone`):
+
+- Every change of the directory is a sensitive action. Deleting a user or a unit and a mass action
+  ask instead for a 2FA code in the confirmation itself when the last 2FA check is older than
+  five minutes, or than `step_up_after` when it is shorter. A right code starts these five minutes
+  again; a wrong one counts as a failed sign-in.
+- While no code is needed, the top line shows for how long («No 2FA code needed for 4:12»). The
+  script counts it down every second and hides it at zero; without the script the page shows the
+  time left when it was loaded.
+- A mass action always shows the users it would change, then runs on exactly that list: when any
+  of them changed in between, nothing runs and the page shows the new list. The confirmation holds
+  15 minutes. The check boxes choose the users of the page shown.
+- The form of renaming or moving a unit says how many entries change their DN. A change of a user
+  that changes its DN (the account name or the unit) shows the old and the new DN, and nothing is
+  stored until it is confirmed.
+- A unit that is, or holds, the search base of a profile is not renamed, moved or deleted; the
+  page names the profiles.
+- A refused form of a user is shown again with every value and the message next to the field.
+  When another administrator changed the user while the form was open, the form keeps the values
+  and names the fields that changed; the next save stores them.
 
 ## User page
 
