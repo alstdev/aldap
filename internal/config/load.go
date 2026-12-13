@@ -202,6 +202,10 @@ func finalize(cfg *Config) {
 			if p.Filter == "" {
 				p.Filter = DefaultOwnFilter
 			}
+			// uid is the login: unique in the directory, unlike cn.
+			if !p.IsSet("rdn_attr") {
+				p.RDNAttr = "uid"
+			}
 		}
 		if p.Filter == "" && p.Mode != "mock" {
 			if u, ok := cfg.Upstreams[p.Upstream]; ok && u.Kind == "ad" {

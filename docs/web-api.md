@@ -130,8 +130,8 @@ viewer_group = "CN=ALDAP Viewers,OU=Groups,DC=example,DC=org"
   password; the code. Without connected 2FA the password is not looked at: membership in a group
   alone opens nothing.
 - The password: in `proxy` mode one bind to the directory of `[web.admin]` (the password is used
-  for this bind and kept nowhere); in `vault` mode the own password of the account. In `vault`
-  mode the sign-in needs no directory.
+  for this bind and kept nowhere); in `vault` and `standalone` mode the own password of the
+  account. In these modes the sign-in needs no other directory.
 - The 2FA of the panel is separate from the 2FA an account connects for the applications: neither
   secret is accepted in place of the other, and a link for a password connects no 2FA.
 - The name is taken as `user`, `user@realm`, `DOMAIN\user` or the DN. Failed sign-ins are counted
@@ -207,7 +207,7 @@ Refusals of these calls:
 |---|---|---|
 | `not_found`, `not_held` | 404 | no such account, profile, lock, link or held snapshot |
 | `no_store` | 409 | the action needs `[store]` |
-| `not_vault` | 409 | the action needs `server.mode = "vault"` |
+| `not_vault` | 409 | the action needs own passwords: `server.mode = "vault"` or `"standalone"` |
 | `exists`, `ambiguous`, `held_changed`, `not_replica` | 409 | the state does not allow the action |
 | `bad_request` | 400 | a value is missing or out of bounds |
 | `store_locked`, `unavailable` | 503 | the store is locked or the directory does not answer |

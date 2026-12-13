@@ -360,7 +360,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `profile.<name>.attrs.mask` | table of string | `{}` | name = "pattern" masking, e.g. "***{last4}". |
 | `profile.<name>.objectclass` | table |  | Object class rewriting. |
 | `profile.<name>.objectclass.map` | table of string | `{}` | upstream_class = "client_class" renames. |
-| `profile.<name>.rdn_attr` | string | `"cn"` | Attribute used as RDN in virtual user DNs. |
+| `profile.<name>.rdn_attr` | string | `"cn"` | Attribute used as RDN in virtual user DNs; uid by default with server.mode = standalone. |
 | `profile.<name>.client_bind` | table |  | Local service login of the application; without it only user binds are possible. |
 | `profile.<name>.client_bind.dn` | string |  | Local service DN of the application. |
 | `profile.<name>.client_bind.password` | secret |  | Service password, inline (warned). |

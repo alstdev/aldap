@@ -75,8 +75,14 @@ func TestValidate_StandaloneValid(t *testing.T) {
 	if rep := validate(c); !rep.OK() {
 		t.Fatalf("profile of the own directory has errors:\n%v", rep)
 	}
-	if p := c.Profiles["app"]; p.Auth != "local" || p.Cache.Mode != "replica" || p.Filter != DefaultOwnFilter || p.Upstream != "" {
-		t.Errorf("profile defaults in standalone = auth %q, cache.mode %q, filter %q", p.Auth, p.Cache.Mode, p.Filter)
+	if p := c.Profiles["app"]; p.Auth != "local" || p.Cache.Mode != "replica" || p.Filter != DefaultOwnFilter || p.Upstream != "" || p.RDNAttr != "uid" {
+		t.Errorf("profile defaults in standalone = auth %q, cache.mode %q, filter %q, rdn_attr %q", p.Auth, p.Cache.Mode, p.Filter, p.RDNAttr)
+	}
+	if p := mustLoad(t, standaloneTOML+ownProfile("rdn_attr = \"cn\"\n")).Profiles["app"]; p.RDNAttr != "cn" {
+		t.Errorf("explicit rdn_attr = %q, want cn", p.RDNAttr)
+	}
+	if p := mustLoad(t, standaloneTOML+ownProfileTOML, "ALDAP_PROFILE_APP_RDN_ATTR=mail").Profiles["app"]; p.RDNAttr != "mail" {
+		t.Errorf("rdn_attr from the environment = %q, want mail", p.RDNAttr)
 	}
 	for _, env := range []string{"ALDAP_PROFILE_APP_AUTH=upstream"} {
 		if rep := validate(mustLoad(t, standaloneTOML+ownProfileTOML, env)); rep.OK() {

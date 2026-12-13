@@ -716,7 +716,7 @@ Kinds, що **ніколи не емітуються/не спостерігаю
 | 15.2-2 | Панель з аварійним адміністратором — і в `proxy` без `[store]` (за наявності `[web]`) | `cmd/aldap/web.go` (`startWeb`), `internal/webapi/server.go` | `TestWeb_EmergencyLogin_NoStoreNoUpstream`, `TestStage23b_Panel_NoStore` | виконано |
 | 15.2-3 | Адміністратори з каталогу й блокування ALDAP — лише зі `[store]` | `validate.go` (групи `[web.admin]` потребують `[store]`), `internal/webapi/panel.go` (`no_store`) | `TestValidate_DirectoryRules/admin_without_store`, `TestStage23b_Panel_NoStore`, `TestStage23b_DirectoryAdmins_Proxy` | виконано |
 | 15.2-4 | Власні паролі, посилання, сторінка користувача, 2FA застосунків — лише у `vault` | `validate.go` (`validateProfileAuth`, роль `portal` лише у `vault`), `webapi/panel.go` (`not_vault`) | `TestStage23b_PanelCalls_Proxy`, `TestStage23c_Proxy`, `TestStage25a_Proxy`, `TestValidate_WebRules/portal_in_proxy` | виконано |
-| 15.2-5 | `standalone` має все з `vault` і власний каталог; персональні дані за режимами (§27.1) | — | — | поза етапом (Stage 26, 30) |
+| 15.2-5 | `standalone` має все з `vault` і власний каталог; персональні дані за режимами (§27.1) | `cmd/aldap/own.go`, `cmd/aldap/vault.go` (`withStore`, `openVault`), `internal/web/core` (`OwnPasswords`) | `TestStage26b_OwnDirectoryCore` | частково: функції `vault` — виконано (26b); персональні дані — Stage 30 |
 | 15.3-1 | Нові частини — окремі пакети з власними даними (розділи `blocks`, `admins`, `passwords`, `links`, `totp`, `settings`, `web_counters`; `replica.db`) | `internal/{store,keyholder,dirstate,vault,totp,webapi,web}`; `internal/store/store.go` (`Bucket*`) | `TestMigrate_AddsBuckets`, `TestReplicaFile_CreatedAndSealed` | виконано |
 | 15.3-2 | Ядро отримує частини через інтерфейси на стороні споживача | `internal/vdir/directory.go` (`Blocks`, `StoreState`), `vdir/local.go` (`OwnPasswords`), `webapi` (`Directory`, `Panel`, `Portal`, `CounterStore`), `api/store.go` (`Vault`) | — (архітектурна вимога; фейки в `internal/webapi/fakes_test.go`) | виконано |
 | 15.3-3 | Вимкнена частина не відкриває портів, не реєструє маршрутів і фонових задач | `cmd/aldap/web.go` (`startWeb`: без `web.listen` немає listener), `vault.go` (`openVault` лише зі `[store]`) | `TestProxyModeNoStore`, `TestStage21_CopyProxyMode`, `TestStage23c_Proxy`, `TestStage25a_Proxy` | частково · GAP |
@@ -1055,3 +1055,16 @@ Kinds, що **ніколи не емітуються/не спостерігаю
 - GAP 24.1-2 — користувача 65532 і відсутність оболонки в образах тест не перевіряє.
 - GAP 24.2-8 — запуск через `podman compose` (rootless) не перевірено: BLOCKED у сесії (`docs/STATE.md`).
 - GAP 24.4-4 — артефакти CI (`test-artifacts`) на секрети не перевіряються; решту покривають тести `TestNoSecretsInOutput*`.
+
+## Stage 26 — SPEC §25 (власний каталог)
+
+| ID | Вимога (коротко) | Код | Тест(и) | Статус |
+|---|---|---|---|---|
+| 25.4-1 | `memberOf` у режимах `nested` і `direct` (`directory.local.member_of`) | `internal/directory/snapshot.go` (`Snapshot`), `group.go` (`groupsOf`); `internal/config` (`member_of`) | `TestSnapshot_Entries`, `TestValidate_StandaloneRules` | виконано (26b) |
+| 25.7-1 | Профіль — погляд на власний каталог: `bases`/`sources` усередині `base_dn`; дефолтний фільтр `(objectClass=inetOrgPerson)`; `auth`, `cache.mode` без вибору, `rdn_attr` — `uid` | `internal/config/load.go` (`finalize`), `validate.go` (`validateOwnProfile`) | `TestValidate_StandaloneRules`, `TestValidate_StandaloneValid` | виконано (26b) |
+| 25.7-2 | `virtual_base` необов'язковий: без нього — справжні DN | — | — | OPEN (`docs/DECISIONS.md` 2026-12-13): поки обов'язковий |
+| 25.7-3 | Знімок у формі копії каталогу; пошук і bind із власним паролем одним шляхом із `vault` | `internal/vdir/own.go` (`Own`), `access.go` (`AccessOptions.Own`); `cmd/aldap/own.go` (`refreshOwn`) | `TestOwn_SearchAndMembership`, `TestOwn_Bind`, `TestOwn_Source`, `TestStage26b_OwnDirectoryProfile` | виконано (26b) |
+| 25.7-4 | Зміна потрапляє у знімок до завершення виклику; перезапуск нічого не втрачає | `internal/directory` (`Options.OnChange`), `cmd/aldap/own.go` (`refreshOwn`, `ownExpiryLoop`) | `TestSnapshot_ChangeAndExpiry`, `TestStage26b_OwnDirectoryProfile` | виконано (26b) |
+| 25.7-5 | Запис через LDAP — `unwillingToPerform`, `op_denied` | `internal/vdir` (без змін) | `TestStage26b_OwnDirectoryProfile` | виконано (26b) |
+| 25.7-6 | Запобіжника синхронізації в `standalone` немає | `cmd/aldap/replicadisk.go` (`replicaOptions` лише у `vault`) | `TestStage26b_OwnDirectoryProfile` | виконано (26b) |
+| 25.3-1 | Вимкнений, прострочений і заблокований тут акаунт: відмова bind, немає в пошуку й `member` | `internal/vdir/access.go` (`ownRefused`), `replica.go`; `internal/directory/snapshot.go` | `TestOwn_SearchAndMembership`, `TestOwn_Bind`, `TestStage26b_OwnDirectoryProfile`, `TestStage26b_OwnDirectoryCore` | виконано (26b) |

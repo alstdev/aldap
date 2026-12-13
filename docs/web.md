@@ -206,9 +206,9 @@ from the pages, not merely disabled.
 | Held update | `/sync?app=<profile>` | an update of a directory copy that is on hold: the number of users now and after it, the accounts that would lose access (the first 200) |
 | Locks | `/locks` | temporary locks of accounts and addresses; blocks set here with the reason, the author and the end |
 | Events | `/events` | the 200 newest events of the buffer; `show` selects a group: `sign-ins`, `blocks`, `attacks`, `passwords`, `administrators`, `service` |
-| Applications | `/apps` | name, port, protocol, directory, base, directory copy, sign-ins today; in `vault` also where passwords are checked, the 2FA code, the transition period and the accounts without a password |
+| Applications | `/apps` | name, port, protocol, directory, base, directory copy, sign-ins today; in `vault` and `standalone` also where passwords are checked, the 2FA code, the transition period (not in `standalone`) and the accounts without a password |
 | Administrators | `/admins` | the accounts with a role in the panel: role, access, whether the 2FA of the panel is connected or a link for it is valid |
-| Settings | `/settings` | the values in force, for the role `admin` as a form: lifetime of one-time links; in `vault` also the password policy, the password generator, the texts of the password page and the address of its terms of use (`https://` only) |
+| Settings | `/settings` | the values in force, for the role `admin` as a form: lifetime of one-time links; in `vault` and `standalone` also the password policy, the password generator, the texts of the password page and the address of its terms of use (`https://` only) |
 | Licences | `/licenses` | the licence of the program and of every third-party component built into the container, each with its full text: the list of the user page. Any role; no menu item, the bottom line leads here |
 
 An address the pages do not link (an unknown filter, a page number that is not a number, an account
@@ -275,7 +275,7 @@ role again with every call.
 
 ## User page
 
-SPEC §22. The user page works in `server.mode = "vault"`; the calls behind it are in
+SPEC §22. The user page works in `server.mode = "vault"` and `"standalone"`; the calls behind it are in
 `docs/web-api.md`. The pages show the name of the organisation and the contacts of the IT support
 from the settings of the panel, and never the name of the product.
 

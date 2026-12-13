@@ -439,7 +439,7 @@ components:
         policy:
           type: object
           required: [configured, stored, effective, warnings]
-          description: vault mode only
+          description: vault and standalone modes only
           properties:
             configured: { $ref: "#/components/schemas/WebPolicy" }
             stored: { $ref: "#/components/schemas/WebPolicy" }
@@ -458,7 +458,7 @@ components:
         page:
           type: object
           required: [configured, stored, effective]
-          description: settings of the user page; vault mode only
+          description: settings of the user page; vault and standalone modes only
           properties:
             configured: { $ref: "#/components/schemas/WebPage" }
             stored: { $ref: "#/components/schemas/WebPageStored" }
@@ -860,8 +860,8 @@ paths:
     get:
       x-scope: admin
       description: |
-        Accounts of the directory copies (server.mode = vault) with their access state, sorted by
-        name. 404 not_vault in proxy mode, 503 store_locked while the store is locked.
+        Accounts of the directory copies (server.mode = vault) or of the whole own directory
+        (standalone) with their access state, sorted by name. 404 not_vault in proxy mode, 503 store_locked while the store is locked.
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/User" } } } } }
         "404": { $ref: "#/components/responses/Err" }
@@ -1588,7 +1588,7 @@ paths:
       description: |
         What the user page shows before a session exists: the texts, the password policy in
         force, the starting values of the generator and whether a transition period runs.
-        Vault mode only (409 not_vault otherwise).
+        Vault and standalone modes only (409 not_vault otherwise).
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PortalInfo" } } } }
         "409": { $ref: "#/components/responses/Err" }

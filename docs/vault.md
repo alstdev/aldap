@@ -20,7 +20,8 @@ running configuration stays in force.
 `profile.<name>.auth`: `upstream` (default) checks the password with the directory; `local` checks
 ALDAP's own password of the account and never sends a password to the directory outside the
 transition period ([Own passwords](#own-passwords)). `auth = "local"` needs `server.mode = "vault"`,
-`mode = "proxy"` and `cache.mode = "replica"`.
+`mode = "proxy"` and `cache.mode = "replica"`; in `server.mode = "standalone"` every profile uses it
+over the own directory (docs/standalone.md).
 
 ## Store
 

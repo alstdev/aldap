@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.21.0]
+- Stage 26b: applications read the own directory (`server.mode = "standalone"`, docs/standalone.md). A profile serves the users and groups of the directory over LDAP and checks own passwords; it needs no upstream, no `auth` and no `cache.mode`. A change of the directory is seen by the next request of an application; a restart loses nothing.
+- Profiles of the own directory: `bases` and `sources` lie under `directory.local.base_dn`; `filter` is `(objectClass=inetOrgPerson)` and `rdn_attr` is `uid` when not set; `upstream`, `transition_until`, `auth` other than `local` and `cache.mode` other than `replica` are refused. `virtual_base` is required.
+- New key `[directory.local] member_of` (`nested` by default, or `direct`): whether `memberOf` of a user lists the groups that hold its groups too. Virtual groups take the members of a group of the own directory with `members.ad_groups`, nested groups included.
+- Sign-in by the DN of the application, by `uid` or by `mail`. A disabled account, an account past its end and an account blocked here are in no answer and no group, and their sign-in is refused with the reason; the end of an account takes effect at its time.
+- Password links, the user page, 2FA, blocks, the list of users and the panel sign-in work in `standalone` on the accounts of the whole own directory; the administrators are the members of the `[web.admin]` groups of the own directory. `[vault.policy]` applies, so a list of breached passwords (or `breached_check = "off"`) is required. There is no transition period in this mode.
+- Writes through LDAP are refused, as in the other modes.
+
 ## [0.20.0]
 - Stage 26a: first part of the own directory (`server.mode = "standalone"`, docs/standalone.md). ALDAP keeps organizational units, users and groups itself; there is no upstream. Profiles (applications reading the directory over LDAP), own passwords and the panel pages come in later versions; until then a configuration with `[profile.*]` is refused in this mode.
 - New keys `[directory.local] base_dn` and `unique_mail` (docs/config.md). `standalone` requires `[store]` and `base_dn` and refuses `[upstream.*]`. A reload with another `base_dn` moves the whole tree; a reload that turns `unique_mail` on while addresses are shared is refused.

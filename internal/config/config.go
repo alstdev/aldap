@@ -494,7 +494,7 @@ type Profile struct {
 	ExcludeFilter      string            `toml:"exclude_filter" doc:"Optional filter NOT-ed to every client filter."`
 	Attrs              Attrs             `toml:"attrs" doc:"Attribute policy."`
 	ObjectClass        ObjectClass       `toml:"objectclass" doc:"Object class rewriting."`
-	RDNAttr            string            `toml:"rdn_attr" doc:"Attribute used as RDN in virtual user DNs."`
+	RDNAttr            string            `toml:"rdn_attr" doc:"Attribute used as RDN in virtual user DNs; uid by default with server.mode = standalone."`
 	ClientBind         ClientBind        `toml:"client_bind" doc:"Local service login of the application; without it only user binds are possible."`
 	UserBind           UserBind          `toml:"user_bind" doc:"User bind policy."`
 	AnonymousBind      bool              `toml:"anonymous_bind" doc:"Allow anonymous bind."`
@@ -519,7 +519,7 @@ type Profile struct {
 
 // profileExplicitKeys are the keys of a profile whose explicit setting
 // matters (Profile.IsSet), as dotted paths.
-var profileExplicitKeys = []string{"auth", "cache.mode"}
+var profileExplicitKeys = []string{"auth", "cache.mode", "rdn_attr"}
 
 // IsSet reports whether the file or the environment set the key of the
 // profile explicitly (one of profileExplicitKeys).

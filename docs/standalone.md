@@ -1,7 +1,8 @@
 # Own directory (`server.mode = standalone`)
 
-SPEC §25. Packages: `internal/directory` (organizational units, users, groups, history),
-`internal/store` (`directory.db`); the daemon side is `cmd/aldap/vault.go`; the API is
+SPEC §25. Packages: `internal/directory` (organizational units, users, groups, history, the
+snapshot for profiles), `internal/store` (`directory.db`), `internal/vdir` (`Own`, the source of
+the profiles); the daemon side is `cmd/aldap/vault.go` and `cmd/aldap/own.go`; the API is
 `internal/api/dir.go`; the CLI is `aldapctl dir` (`cmd/aldapctl/dir.go`).
 
 In `standalone` ALDAP is the directory itself: organizational units, users and groups live in the
@@ -13,11 +14,9 @@ stores, keys and panels.
 
 | Works | Not yet available |
 |---|---|
-| organizational units, users and groups through the API (`/v1/dir`) and `aldapctl dir`; the history of every entry; the event `dir_changed`; the encrypted `directory.db`, its backup and restore | profiles (LDAP search and bind of applications), `memberOf`, own passwords, links for setting a password, the user page, 2FA, ALDAP blocks, the panel sign-in from the groups of the own directory, custom fields, Linux fields and SSH keys, marking for deletion, mass actions, the TUI tab |
+| organizational units, users and groups through the API (`/v1/dir`) and `aldapctl dir`; the history of every entry; the event `dir_changed`; the encrypted `directory.db`, its backup and restore; profiles (LDAP search and bind of applications), `memberOf`, own passwords, links for setting a password, the user page, 2FA, ALDAP blocks, the panel sign-in from the groups of the own directory | custom fields, Linux fields and SSH keys, marking for deletion, mass actions, the TUI tab |
 
-A configuration with a `[profile.*]` is refused in `standalone` for now: applications cannot read the
-own directory yet. Without profiles the daemon starts with no LDAP listener; the API and the IPC
-socket work.
+Without profiles the daemon starts with no LDAP listener; the API and the IPC socket work.
 
 ## Configuration
 
@@ -35,6 +34,17 @@ half2_file = "/run/secrets/store_half2"
 [directory.local]
 base_dn = "dc=example,dc=org"
 unique_mail = true
+member_of = "nested"
+
+[vault.policy]
+breached_file = "/etc/aldap/breached.txt"
+
+[profile.app]
+listen = [":636"]
+virtual_base = "ou=app,dc=aldap"
+bases = ["ou=people,dc=example,dc=org"]
+[profile.app.attrs]
+allow = ["uid", "cn", "mail", "memberOf"]
 ```
 
 | Key | Default | Meaning |
@@ -43,9 +53,69 @@ unique_mail = true
 | `[store]` | — | required (docs/vault.md: the store and its key) |
 | `directory.local.base_dn` | — | required; the root of the directory. Entries are kept relative to it, so a reload with another `base_dn` moves the whole tree |
 | `directory.local.unique_mail` | `true` | two users cannot have the same mail address (case is ignored). A reload that turns it on while addresses are shared is refused with their number; a start with shared addresses logs a warning |
+| `directory.local.member_of` | `nested` | `memberOf` of a user: `nested` lists the groups that hold its groups too, through any depth; `direct` only the groups that name it |
+| `vault.policy.breached_file` | — | required, or `breached_check = "off"`: own passwords are checked against the list as in `vault` (docs/vault.md) |
 
-Refused in `standalone`: `[upstream.*]` (the own directory has no upstream) and `[profile.*]` (above).
-`directory.local` outside `standalone` is refused too.
+Refused in `standalone`: `[upstream.*]` (the own directory has no upstream). `directory.local`
+outside `standalone` is refused too.
+
+## Profiles
+
+A profile in `standalone` is a view of the own directory for one application (SPEC §25.7). Filters,
+`attrs`, mapping, computed attributes, virtual groups, masking, honeytokens, limits and IDS work as
+in the other modes (docs/vdir.md).
+
+| Key | In `standalone` |
+|---|---|
+| `bases`, `sources[].base` | DNs under `directory.local.base_dn` |
+| `filter` | `(objectClass=inetOrgPerson)` when not set |
+| `rdn_attr` | `uid` when not set: the login is unique in the directory, `cn` is not |
+| `virtual_base` | required (below) |
+| `auth`, `cache.mode` | `local` and `replica`, set without saying so; another explicit value is refused |
+| `upstream`, `transition_until` | refused: there is no other directory |
+| `[web.admin] *_group` | DNs of groups under `directory.local.base_dn`; `[web.admin] upstream` is refused |
+
+How it works:
+
+- The directory gives the profiles a snapshot in the form of a directory copy (`cache.mode =
+  replica`, docs/cache.md), so search and bind with an own password take the path of `vault`
+  (docs/vault.md). A change of the directory reaches the copies of all profiles before the call
+  that made it returns: the next request of an application sees it. A restart builds the copies from
+  `directory.db` again. There is no sync guard: the confirmations of mass actions take its place
+  (SPEC §25.9).
+- Users carry `objectClass` (`inetOrgPerson` and its superclasses), `uid`, `cn`, `sn`,
+  `givenName`, `displayName`, `mail`, `telephoneNumber`, `mobile`, `title`, `departmentNumber`,
+  `o`, `employeeNumber`, `description`, `preferredLanguage`, `entryUUID`, `createTimestamp`,
+  `modifyTimestamp` and `memberOf` (DNs of the groups of the own directory, by `member_of`); a
+  profile shows only what its `attrs.allow` lets through. Groups are `groupOfNames` with `cn`,
+  `description` and `member`. A virtual group takes the members of a group of the own directory
+  with `members.ad_groups`, nested groups included; with virtual groups `memberOf` lists them, as
+  in the other modes.
+- Bind: by the virtual DN, by `uid` or by `mail` (with `unique_mail = true`; a shared address
+  denotes no account). Only own passwords exist: a new account has none until it gets one by a
+  link (docs/vault.md «Password links»). A wrong password, an unknown name and an account without
+  a password get the same answer.
+- Access: a disabled account, an account past its `expires` and an account with an ALDAP block are
+  not in any search answer and not in the members of any group, and their binds are refused
+  (`bind_fail` with the reasons `disabled`, `expired`, `blocked_local`). The end of an account takes
+  effect at its time without any change of the directory.
+- Writes through LDAP (add, modify, delete, modDN, password modify) are refused with
+  `unwillingToPerform` and `op_denied`.
+- `virtual_base` is required: the application sees the virtual tree of the profile
+  (`ou=users,<virtual_base>`, `ou=groups,<virtual_base>`), never the DNs of the directory. SPEC
+  §25.7 allows a profile without it that shows the real DNs; this is an open question
+  (docs/DECISIONS.md «`virtual_base` in `standalone`»).
+
+## Passwords, the user page and the panel
+
+The functions of `vault` work in `standalone` on the accounts of the whole own directory, not only
+on those a profile serves: password links (`aldapctl user link`, the panel), the user page, 2FA,
+ALDAP blocks (`aldapctl block`), the list of users of the panel and the API (`/v1/users`), the
+panel sign-in of administrators. Accounts are named by `uid`, `mail` or the DN of the directory;
+records are keyed by `entryUUID`, so a renamed or moved account keeps its password, 2FA and block.
+The administrator selection is the users with access in the `[web.admin]` role groups, through
+nested groups; it follows every change of the directory. There is no transition period: the own
+directory has no directory passwords, so the panel does not offer one and the API refuses it.
 
 ## Files
 

@@ -63,7 +63,6 @@ listen = ["127.0.0.1:%d"]
 transport = "ldaps"
 virtual_base = "ou=app,dc=aldap"
 bases = ["ou=people,dc=example,dc=org"]
-rdn_attr = "uid"
 nested_groups = true
 [profile.app.client_bind]
 dn = %q
@@ -78,6 +77,12 @@ members.ad_groups = [%q]
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	return runOwn(t, path, fmt.Sprintf("127.0.0.1:%d", port), caDir)
+}
+
+// runOwn starts the daemon of path.
+func runOwn(t *testing.T, path, addr, caDir string) *running {
+	t.Helper()
 	logs := &safeBuffer{}
 	d, err := loadDaemon(path, true, daemonOptions{LogOut: logs, EventsOut: logs, Secrets: secret.Default, Argon2: fastArgon, Hostname: "aldap-test"})
 	if err != nil {
@@ -87,7 +92,7 @@ members.ad_groups = [%q]
 		d.state.close()
 		t.Fatalf("start: %v\n%s", err, logs.String())
 	}
-	r := &running{d: d, logs: logs, path: path, ldapsAddr: fmt.Sprintf("127.0.0.1:%d", port), caDir: caDir}
+	r := &running{d: d, logs: logs, path: path, ldapsAddr: addr, caDir: caDir}
 	t.Cleanup(func() { stopStandalone(r) })
 	return r
 }
@@ -234,6 +239,22 @@ func TestStage26b_OwnDirectoryProfile(t *testing.T) {
 		return !slices.Contains(ownMembers(t, c), "cn=eve,"+ownVirtualUsers)
 	})
 
+	// A restart of the core loses nothing (TESTING 110).
+	r.d.state.bus.Flush()
+	first := r.logs.String()
+	stopStandalone(r)
+	r = runOwn(t, r.path, r.ldapsAddr, r.caDir)
+	c = r.ldaps(t)
+	if err := c.Bind(tClientDN, clientPassword); err != nil {
+		t.Fatalf("client bind after a restart: %v", err)
+	}
+	eventually(t, "the copy after a restart", func() bool {
+		return slices.Equal(ownUIDs(search(t, c, ownVirtualUsers, "(objectClass=*)", "uid")), []string{"anna", "bob"})
+	})
+	if err := r.userBind(t, "anna", annOwn); err != nil {
+		t.Errorf("bind after a restart: %v", err)
+	}
+
 	// Writes through LDAP are refused (SPEC §25.7, rule 13).
 	u := r.ldaps(t)
 	if err := u.Bind("anna", annOwn); err != nil {
@@ -259,11 +280,11 @@ func TestStage26b_OwnDirectoryProfile(t *testing.T) {
 	if n := strings.Count(logs, `"event":"op_denied"`); n < 4 {
 		t.Errorf("op_denied events: %d, want 4", n)
 	}
-	checkAllEvents(t, logs)
+	checkAllEvents(t, first+logs)
 	// TestNoSecretsInOutput for the own directory: no password in the log
 	// or the events.
 	for _, pw := range []string{annOwn, clientPassword} {
-		if strings.Contains(logs, pw) {
+		if strings.Contains(first+logs, pw) {
 			t.Errorf("a password is in the output")
 		}
 	}
@@ -350,6 +371,17 @@ func TestStage26b_OwnDirectoryCore(t *testing.T) {
 	r.setOwnPassword(t, "bob", annOwn)
 	if err := r.userBind(t, "bob", annOwn); ldapCode(err) != ldap.LDAPResultInvalidCredentials {
 		t.Errorf("bind of a blocked account: %v", err)
+	}
+	r.wantEvent(t, "bind_fail", "blocked_local")
+	c := r.ldaps(t)
+	if err := c.Bind(tClientDN, clientPassword); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(search(t, c, ownVirtualUsers, "(uid=bob)").Entries); n != 0 {
+		t.Errorf("a blocked account is found: %d entries", n)
+	}
+	if got := ownMembers(t, c); slices.Contains(got, "cn=bob,"+ownVirtualUsers) {
+		t.Errorf("a blocked account is a member: %v", got)
 	}
 	if _, err := ctl.BlockSet(ctx, api.BlockRequest{Account: "nobody", Reason: "test"}, "test", api.BlockSourceAPI); err == nil {
 		t.Error("a block for an unknown name")
