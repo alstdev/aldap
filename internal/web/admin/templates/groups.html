@@ -1,0 +1,44 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+<div class="head-row">
+<div class="head">
+<h1>{{.T "groups.title"}}</h1>
+<span class="muted">{{.T "groups.lead"}}</span>
+</div>
+{{if .NewHref}}<a class="btn" href="{{.NewHref}}">{{.T "groups.create"}}</a>
+{{end}}</div>
+{{if .Notice}}{{template "notice" .Notice}}{{end}}
+<div class="tools">
+<form class="field search" method="get" action="/groups" role="search">
+<label for="q">{{.T "groups.search"}}</label>
+<input class="input" id="q" name="q" type="search" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="128" value="{{.Query}}">
+{{if ne .Show "all"}}<input type="hidden" name="show" value="{{.Show}}">{{end}}
+</form>
+{{template "pills" (.Pills (.T "dir.show") .Filters)}}
+</div>
+<div class="table-box">
+{{if .Groups}}<table class="table-wide">
+<thead><tr><th scope="col">{{.T "groups.col.group"}}</th><th scope="col">{{.T "dir.card.unit"}}</th><th scope="col">{{.T "groups.col.members"}}</th><th scope="col">{{.T "groups.col.gid"}}</th><th scope="col">{{.T "dir.col.actions"}}</th></tr></thead>
+<tbody>
+{{range .Groups}}<tr>
+<td><span class="cell-name mono">{{.Name}}</span>{{if .Note}}<span class="cell-sub">{{.Note}}</span>{{end}}{{if .Chip}}{{template "chip" .Chip}}{{end}}</td>
+<td>{{.Unit}}</td>
+<td>{{.Members}}</td>
+<td>{{.GID}}</td>
+<td><a class="strong" href="{{.Href}}" aria-label="{{.OpenLabel}}">{{$.T "users.open"}}</a></td>
+</tr>
+{{end}}</tbody>
+</table>{{else}}<div class="empty">{{.None}}</div>{{end}}
+</div>
+{{if .Range}}<div class="pager">
+<span class="muted">{{.Range}}</span>
+<div class="pager-links">
+{{if .Prev}}<a class="btn-plain" href="{{.Prev}}">{{.T "users.prev"}}</a>{{else}}<span class="btn-plain" aria-disabled="true">{{.T "users.prev"}}</span>{{end}}
+{{if .Next}}<a class="btn-plain" href="{{.Next}}">{{.T "users.next"}}</a>{{else}}<span class="btn-plain" aria-disabled="true">{{.T "users.next"}}</span>{{end}}
+</div>
+</div>{{end}}
+</main>
+</div>
+{{template "foot" .}}{{end}}

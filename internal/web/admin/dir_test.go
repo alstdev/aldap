@@ -110,6 +110,33 @@ var dirForms = []dirForm{
 		form: func() url.Values { return url.Values{"id": {idKoval}, "version": {"7"}} }},
 	{name: "user restore", path: pathDirRestore, role: core.RoleAdmin, call: "dir-user-restore " + idKoval,
 		form: func() url.Values { return url.Values{"id": {idKoval}} }},
+	{name: "group create", path: pathGroupNew, role: core.RoleAdmin, call: "group-create qa | " + ouGroups, form: newGroupForm},
+	{name: "group save", path: pathGroupEdit, role: core.RoleAdmin, call: "group-update g-developers | developers | " + ouGroups,
+		form: func() url.Values {
+			v := groupEditForm()
+			v.Set("descr", "Developers of the products")
+			return v
+		}},
+	{name: "member add", path: pathGroupMembers, role: core.RoleOperator, call: "group-members g-developers +n.lysenko -",
+		form: func() url.Values { return url.Values{"id": {"g-developers"}, "member": {"n.lysenko"}} }},
+	{name: "member remove", path: pathGroupMembers, role: core.RoleOperator, call: "group-members g-developers + -id-o.koval",
+		form: func() url.Values { return url.Values{"id": {"g-developers"}, "remove": {"id-o.koval"}} }},
+	{name: "group delete", path: pathGroupDelete, role: core.RoleAdmin, call: "group-delete g-developers", confirm: true,
+		form: func() url.Values { return url.Values{"id": {"g-developers"}, "version": {"9"}} }},
+	{name: "group restore", path: pathGroupRestore, role: core.RoleAdmin, call: "group-restore g-developers",
+		form: func() url.Values { return url.Values{"id": {"g-developers"}} }},
+	{name: "field create", path: pathFieldNew, role: core.RoleAdmin, call: "field-create badge | user", form: newFieldForm},
+	{name: "field save", path: pathFieldPage, role: core.RoleAdmin, call: "field-update room | string | false",
+		form: func() url.Values {
+			v := roomForm()
+			v.Set("max", "32")
+			return v
+		}},
+	{name: "field delete", path: pathFieldDelete, role: core.RoleAdmin, call: "field-delete room 412", confirm: true,
+		prepare: func(f *fakeCore) { f.dir.fields = mockupFields() },
+		form:    func() url.Values { return url.Values{"name": {"room"}, "confirm": {"412"}} }},
+	{name: "field restore", path: pathFieldRestore, role: core.RoleAdmin, call: "field-restore shirtSize",
+		form: func() url.Values { return url.Values{"name": {"shirtSize"}} }},
 	{name: "mass disable", path: pathDirBulkRun, role: core.RoleOperator, call: "bulk disable 2", confirm: true,
 		form: func() url.Values {
 			return with(unitPlace(ouPeople), "action", core.BulkDisable, "ids", "id-a.bilyk", "ids", "id-b.chornyi",
@@ -249,7 +276,9 @@ func TestDirectory_NotInOtherModes(t *testing.T) {
 		e := newEnv(t)
 		e.core.set(func(f *fakeCore) { f.mode = mode })
 		e.signIn()
-		for _, target := range []string{pathDir, dirHref(ouPeople, "", 1, ""), dirUserHref(idKoval), pathDirUserNew, formHref(idKoval)} {
+		for _, target := range []string{pathDir, dirHref(ouPeople, "", 1, ""), dirUserHref(idKoval), pathDirUserNew, formHref(idKoval),
+			pathGroupList, groupHref("g-developers", 1, ""), pathGroupNew, pathGroupEdit + "?id=g-developers",
+			pathFieldList, fieldHref("room", ""), pathFieldNew} {
 			if r := e.get(target); r.Code != http.StatusNotFound {
 				t.Errorf("%s: GET %s answers %d", mode, target, r.Code)
 			}
@@ -259,14 +288,15 @@ func TestDirectory_NotInOtherModes(t *testing.T) {
 				t.Errorf("%s: POST %s answers %d", mode, f.path, r.Code)
 			}
 		}
-		if e.core.called("dir-") != 0 || e.core.called("ou-") != 0 || e.core.called("bulk") != 0 {
+		if e.core.called("dir-") != 0 || e.core.called("ou-") != 0 || e.core.called("bulk") != 0 || e.core.called("group-") != 0 ||
+			e.core.called("field-") != 0 {
 			t.Errorf("%s: calls of the directory %v", mode, e.core.calls)
 		}
 		home := e.get(pathUsers)
 		if strings.Contains(home.body, `href="/directory"`) || strings.Contains(home.body, `href="/directory/user/new`) {
 			t.Errorf("%s: the page links the directory", mode)
 		}
-		e.hasNot(home, "nav.directory", "top.confirm_left")
+		e.hasNot(home, "nav.directory", "nav.groups", "nav.fields", "top.confirm_left")
 	}
 }
 

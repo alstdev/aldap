@@ -1,0 +1,95 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+<div class="head head-start">
+<nav class="crumbs" aria-label="{{.T "user.path"}}">{{template "crumbs" .Crumbs}}</nav>
+<h1>{{.Heading}}</h1>
+</div>
+{{if .Error}}{{template "alert" .Error}}{{end}}
+{{if .Alert}}<div class="alert" id="alert" role="alert">{{template "icon-alert"}}<span>{{.Alert.Before}}<a href="{{.Alert.Href}}">{{.Alert.Value}}</a>{{.Alert.After}}</span></div>{{end}}
+<form class="form-wide" method="post" action="{{.Action}}">
+{{template "csrf" .}}
+{{if not .New}}<input type="hidden" name="name" value="{{.Name}}">
+<input type="hidden" name="version" value="{{.Rev}}">
+{{end}}<section class="form-part" aria-labelledby="fd-h">
+<h2 id="fd-h">{{.T "fields.field"}}</h2>
+<div class="form-grid">
+{{if .New}}<fieldset class="set grid-full">
+<legend>{{.T "fields.for"}}</legend>
+<div class="choices">
+<label class="choice"><input type="radio" id="kind" name="kind" value="user"{{if ne (index .Values "kind") "group"}} checked{{end}}> {{.T "fields.for_users"}}</label>
+<label class="choice"><input type="radio" name="kind" value="group"{{if eq (index .Values "kind") "group"}} checked{{end}}> {{.T "fields.for_groups"}}</label>
+</div>
+{{with index .Errors "kind"}}<span class="field-error">{{.}}</span>{{end}}
+</fieldset>
+<div class="field grid-full">
+<label for="name">{{.T "dir.form.required" "label" (.T "fields.name")}}</label>
+<span class="hint" id="name-hint">{{.T "fields.name_hint"}}</span>
+<input class="input mono" id="name" name="name" type="text" value="{{index .Values "name"}}" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64" aria-describedby="name-hint{{if index .Errors "name"}} name-error{{end}}"{{if index .Errors "name"}} aria-invalid="true"{{end}}{{if eq .FirstError "name"}} autofocus{{end}}>
+{{with index .Errors "name"}}<span class="field-error" id="name-error">{{.}}</span>{{end}}
+</div>
+{{else}}<div class="field"><span class="strong">{{.T "fields.for"}}</span><span>{{.Kind}}</span></div>
+<div class="field"><span class="strong">{{.T "fields.name"}}</span><span class="mono">{{.Name}}</span><span class="hint">{{.T "fields.name_fixed"}}</span></div>
+{{end}}{{template "field-text" (.Text "len" "fields.label_en")}}
+{{template "field-text" (.Text "luk" "fields.label_uk")}}
+<div class="field">
+<label for="type">{{.T "fields.type_label"}}</label>
+{{if .TypeHint}}<span class="hint" id="type-hint">{{.TypeHint}}</span>
+{{end}}<select class="input" id="type" name="type"{{if or .TypeHint (index .Errors "type")}} aria-describedby="{{if .TypeHint}}type-hint{{end}}{{if index .Errors "type"}} type-error{{end}}"{{end}}{{if index .Errors "type"}} aria-invalid="true"{{end}}{{if eq .FirstError "type"}} autofocus{{end}}>{{range .Types}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Text}}</option>{{end}}</select>
+{{with index .Errors "type"}}<span class="field-error" id="type-error">{{.}}</span>{{end}}
+</div>
+</div>
+</section>
+<section class="form-part" aria-labelledby="pr-h">
+<h2 id="pr-h">{{.T "fields.props"}}</h2>
+<div class="form-grid">
+<div class="field grid-full">
+<label for="max">{{.T "dir.form.optional" "label" (.T "fields.max")}}</label>
+<span class="hint" id="max-hint">{{.T "fields.max_hint"}}</span>
+<input class="input" id="max" name="max" type="number" min="1" value="{{index .Values "max"}}" autocomplete="off" aria-describedby="max-hint{{if index .Errors "max"}} max-error{{end}}"{{if index .Errors "max"}} aria-invalid="true"{{end}}{{if eq .FirstError "max"}} autofocus{{end}}>
+{{with index .Errors "max"}}<span class="field-error" id="max-error">{{.}}</span>{{end}}
+</div>
+{{range .Checks}}<div class="check-field grid-full">
+<input class="check" id="{{.ID}}" name="{{.ID}}" type="checkbox" value="on"{{if .Checked}} checked{{end}} aria-describedby="{{.ID}}-hint{{if .Error}} {{.ID}}-error{{end}}"{{if .Error}} aria-invalid="true"{{end}}{{if .Focus}} autofocus{{end}}>
+<div class="field">
+<label for="{{.ID}}">{{.Label}}</label>
+<span class="hint" id="{{.ID}}-hint">{{.Hint}}</span>
+{{if .Error}}<span class="field-error" id="{{.ID}}-error">{{.Error}}</span>{{end}}
+</div>
+</div>
+{{end}}</div>
+</section>
+<div class="actions">
+<button class="btn" type="submit">{{.Submit}}</button>
+<a class="btn-plain btn-quiet" href="{{.Cancel}}">{{.T "action.cancel"}}</a>
+</div>
+</form>
+{{if not .New}}<div class="cards cards-wide">
+<section class="card" aria-labelledby="dl-h">
+<h2 id="dl-h">{{.T "dir.card.deletion"}}</h2>
+<span class="small muted">{{.DeleteText}}</span>
+{{if eq .Open "delete"}}<a class="btn-plain btn-danger" href="{{.Href}}" aria-expanded="true">{{.T "fields.delete"}}</a>
+<form class="card-form" method="post" action="/fields/delete" aria-labelledby="fdl-h" data-once>
+<span class="strong" id="fdl-h">{{.Confirm}}</span>
+{{template "csrf" .}}
+<input type="hidden" name="name" value="{{.Name}}">
+<input type="hidden" name="confirm" value="{{.Entries}}">
+{{if .CodeNeeded}}{{template "code-field" .}}
+{{end}}<div class="actions">
+<button class="btn btn-bad" type="submit">{{.T "dir.card.delete_submit"}}</button>
+<a class="btn-plain btn-quiet" href="{{.Href}}">{{.T "action.cancel"}}</a>
+</div>
+</form>{{else}}<a class="btn-plain btn-danger" href="{{.Href}}&amp;open=delete" aria-expanded="false">{{.T "fields.delete"}}</a>{{end}}
+</section>
+</div>
+{{end}}</main>
+</div>
+{{template "foot" .}}{{end}}
+
+{{define "field-text"}}<div class="field">
+<label for="{{.ID}}">{{.Label}}</label>
+<span class="hint" id="{{.ID}}-hint">{{.Hint}}</span>
+<input class="input" id="{{.ID}}" name="{{.ID}}" type="text" value="{{.Value}}" autocomplete="off" maxlength="64" aria-describedby="{{.ID}}-hint{{if .Error}} {{.ID}}-error{{end}}"{{if .Error}} aria-invalid="true"{{end}}{{if .Focus}} autofocus{{end}}>
+{{if .Error}}<span class="field-error" id="{{.ID}}-error">{{.Error}}</span>{{end}}
+</div>{{end}}

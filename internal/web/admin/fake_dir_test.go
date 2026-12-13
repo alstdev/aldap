@@ -36,8 +36,15 @@ type fakeDir struct {
 	ous     []core.DirOU
 	entries map[string]core.DirEntries
 	cards   map[string]core.DirUserCard
-	groups  []core.DirGroup
-	fields  []core.DirField
+	groups  []core.DirGroupItem
+	// groupCounts and groupTotal are the numbers of the list of groups.
+	groupCounts core.DirGroupCounts
+	groupTotal  int
+	// groupCards are the pages of groups by entryUUID.
+	groupCards map[string]core.DirGroupCard
+	fields     []core.DirField
+	// confirmType is the number of values a new type of a field checks.
+	confirmType int
 	// check is the answer of a check of a mass action.
 	check core.DirBulkCheck
 	// confirmUntil is until when a deletion needs no 2FA code.
@@ -49,6 +56,10 @@ type fakeDir struct {
 	userIn  core.DirUserInput
 	entryQ  core.DirEntryQuery
 	bulkIDs []string
+	groupIn core.DirGroupInput
+	// groupErr is the refusal of the next change of a group.
+	groupErr *core.Error
+	fieldIn  core.DirFieldInput
 }
 
 // standalone makes the fake core a core with the own directory.
@@ -89,6 +100,55 @@ func groupDN(cn string) string { return "cn=" + cn + ",ou=groups," + testBaseDN 
 
 func groupRef(cn string) core.DirRef {
 	return core.DirRef{ID: "g-" + cn, Kind: core.DirKindGroup, DN: groupDN(cn)}
+}
+
+func groupItem(cn, descr, parent string, gid int64, users, groups int) core.DirGroupItem {
+	dn := groupDN(cn)
+	if parent == ouPeople {
+		dn = "cn=" + cn + ",ou=people," + testBaseDN
+	}
+	return core.DirGroupItem{ID: "g-" + cn, DN: dn, CN: cn, Description: descr, GIDNumber: gid, Parent: parent,
+		Modified: dirDay(12, 3, 16, 30), Users: users, Groups: groups}
+}
+
+// mockupFields are the fields of docs/ui/mockups/*/admin-fields.html.
+func mockupFields() []core.DirField {
+	deleted := dirDay(12, 2, 10, 0)
+	return []core.DirField{
+		{Name: "badgeNumber", Kind: core.DirKindUser, Labels: core.DirLabels{EN: "Badge number", UK: "Номер перепустки"}, Type: core.FieldString,
+			Required: true, Unique: true, Personal: true, Entries: 1248, Version: 2},
+		{Name: "mentor", Kind: core.DirKindUser, Labels: core.DirLabels{EN: "Mentor for newcomers", UK: "Наставник новачків"}, Type: core.FieldBoolean,
+			Personal: true, Entries: 31, Version: 1},
+		{Name: "room", Kind: core.DirKindUser, Labels: core.DirLabels{EN: "Room", UK: "Кабінет"}, Type: core.FieldString,
+			Personal: true, Entries: 412, Version: 3},
+		{Name: "skills", Kind: core.DirKindUser, Labels: core.DirLabels{EN: "Skills", UK: "Навички"}, Type: core.FieldString,
+			Multi: true, Personal: true, Entries: 96, Version: 1},
+		{Name: "startDate", Kind: core.DirKindUser, Labels: core.DirLabels{EN: "Start date", UK: "Дата початку роботи"}, Type: core.FieldDate,
+			Personal: true, Entries: 1180, Version: 1},
+		{Name: "shirtSize", Kind: core.DirKindUser, Labels: core.DirLabels{EN: "Shirt size", UK: "Розмір одягу"}, Type: core.FieldString,
+			Personal: true, Entries: 57, Deleted: &deleted, Version: 2},
+		{Name: "costCentre", Kind: core.DirKindGroup, Labels: core.DirLabels{EN: "Cost center", UK: "Центр витрат"}, Type: core.FieldString,
+			Required: true, Entries: 16, Version: 1},
+	}
+}
+
+// sampleGroup is the group of docs/ui/mockups/*/admin-group.html.
+func sampleGroup() core.DirGroupCard {
+	member := func(uid, name string) core.DirMember {
+		return core.DirMember{Kind: core.DirKindUser, ID: "id-" + uid, Name: uid, Title: name}
+	}
+	return core.DirGroupCard{ID: "g-developers", DN: groupDN("developers"), CN: "developers", Description: "Software developers",
+		GIDNumber: 10003, Fields: map[string][]string{"costCentre": {"CC-042"}}, Parent: ouGroups,
+		Created: time.Date(2023, 3, 1, 8, 0, 0, 0, time.UTC), Modified: dirDay(12, 12, 14, 2), Version: 9,
+		History: []core.DirChange{
+			{At: dirDay(12, 12, 14, 2), By: "j.smith", Action: core.ChangeUpdate, Fields: []string{"member"}},
+			{At: dirDay(12, 3, 16, 30), By: "j.smith", Action: core.ChangeUpdate, Fields: []string{"description"}},
+			{At: time.Date(2023, 3, 1, 8, 0, 0, 0, time.UTC), By: "j.smith", Action: core.ChangeCreate, Fields: []string{}},
+		},
+		MemberOf: []core.DirGroupBrief{{ID: "g-staff", CN: "staff", Description: "Everyone on the staff"}},
+		Members: []core.DirMember{member("j.smith", "Jane Smith"), member("m.bondar", "Maria Bondar"), member("o.koval", "Olena Koval"),
+			member("t.melnyk", "Taras Melnyk"), {Kind: core.DirKindGroup, ID: "g-team-leads", Name: "team-leads", Title: "Heads of teams"}},
+		Users: 12, Groups: 1, NestedUsers: 17, Page: 1, PerPage: 5}
 }
 
 // sampleDir is the directory of docs/ui/mockups/*/admin-directory*.html
@@ -137,20 +197,25 @@ func sampleDir() *fakeDir {
 			ouContractors: {Items: contractors, Counts: core.DirCounts{All: 4, Users: 4}, Total: 4},
 		},
 		cards: map[string]core.DirUserCard{idKoval: sampleDirCard()},
-		groups: []core.DirGroup{
-			{ID: "g-accountants", DN: groupDN("accountants"), CN: "accountants", GIDNumber: 10010, Parent: ouGroups},
-			{ID: "g-developers", DN: groupDN("developers"), CN: "developers", Description: "Software developers", GIDNumber: 10011, Parent: ouGroups},
-			{ID: "g-staff", DN: groupDN("staff"), CN: "staff", GIDNumber: 10012, Parent: ouGroups},
-			{ID: "g-team-leads", DN: "cn=team-leads,ou=people," + testBaseDN, CN: "team-leads", Description: "Heads of teams", GIDNumber: 10013, Parent: ouPeople},
-			{ID: "g-vpn-users", DN: groupDN("vpn-users"), CN: "vpn-users", Description: "Remote access", GIDNumber: 10014, Parent: ouGroups},
+		groups: []core.DirGroupItem{
+			groupItem("accountants", "Finance team", ouGroups, 10005, 6, 0),
+			groupItem("developers", "Software developers", ouGroups, 10003, 12, 1),
+			groupItem("staff", "Everyone on the staff", ouGroups, 10002, 0, 3),
+			groupItem("team-leads", "Heads of teams", ouPeople, 10011, 5, 0),
+			groupItem("users", "Every user", ouGroups, 10000, 1241, 0),
+			groupItem("vpn-users", "Remote access", ouGroups, 10007, 48, 2),
 		},
+		groupCounts: core.DirGroupCounts{All: 16, Marked: 1}, groupTotal: 16,
+		groupCards: map[string]core.DirGroupCard{"g-developers": sampleGroup()},
 		fields: []core.DirField{
 			{Name: "room", Kind: core.DirKindUser, Labels: core.DirLabels{EN: "Room", UK: "Кабінет"}, Type: core.FieldString, MaxLength: 16},
 			{Name: "start", Kind: core.DirKindUser, Labels: core.DirLabels{EN: "Start date", UK: "Дата початку роботи"}, Type: core.FieldDate},
 			{Name: "skills", Kind: core.DirKindUser, Labels: core.DirLabels{EN: "Skills", UK: "Навички"}, Type: core.FieldString, Multi: true},
 			{Name: "mentor", Kind: core.DirKindUser, Labels: core.DirLabels{EN: "Mentor for newcomers", UK: "Наставник новачків"}, Type: core.FieldBoolean},
+			{Name: "costCentre", Kind: core.DirKindGroup, Labels: core.DirLabels{EN: "Cost center", UK: "Центр витрат"}, Type: core.FieldString, Required: true, Entries: 16},
 		},
-		check: sampleBulk(),
+		confirmType: 412,
+		check:       sampleBulk(),
 	}
 	return d
 }
@@ -159,11 +224,32 @@ func sampleDir() *fakeDir {
 // values of the directory are not translated, the people who enter them
 // write them in their language.
 func (d *fakeDir) ukData() {
-	notes := map[string]string{"g-developers": "Розробники програм", "g-vpn-users": "Віддалений доступ", "g-team-leads": "Керівники команд"}
+	notes := map[string]string{"g-developers": "Розробники програм", "g-vpn-users": "Віддалений доступ", "g-team-leads": "Керівники команд",
+		"g-accountants": "Фінансова команда", "g-staff": "Усі працівники", "g-users": "Усі користувачі"}
 	for i := range d.groups {
 		if n, ok := notes[d.groups[i].ID]; ok {
 			d.groups[i].Description = n
 		}
+	}
+	for id, g := range d.groupCards {
+		g.Description = notes[g.ID]
+		for i := range g.MemberOf {
+			g.MemberOf[i].Description = notes[g.MemberOf[i].ID]
+		}
+		for i := range g.Members {
+			if n, ok := notes[g.Members[i].ID]; ok {
+				g.Members[i].Title = n
+			}
+		}
+		d.groupCards[id] = g
+	}
+	for id, c := range d.cards {
+		for i := range c.GroupInfo {
+			if n, ok := notes[c.GroupInfo[i].ID]; ok {
+				c.GroupInfo[i].Description = n
+			}
+		}
+		d.cards[id] = c
 	}
 	for parent, list := range d.entries {
 		for i := range list.Items {
@@ -204,7 +290,9 @@ func sampleDirCard() core.DirUserCard {
 	acct := core.UserCard{User: core.User{Account: "o.koval", Key: "key-o.koval", DN: u.DN, UPN: u.Mail, Profiles: []string{"chat"},
 		Access: core.AccessOK, Expires: &until, OwnPassword: true, PasswordSet: ptr(dirNow.Add(-92 * 24 * time.Hour)), ID: idKoval},
 		Locks: []core.Lock{}, History: []core.Event{}}
-	return core.DirUserCard{DirUser: u, Nested: []core.DirRef{groupRef("staff")}, PrimaryGID: 10000, Account: &acct}
+	info := []core.DirGroupBrief{{ID: "g-developers", CN: "developers", Description: "Software developers"},
+		{ID: "g-vpn-users", CN: "vpn-users", Description: "Remote access"}}
+	return core.DirUserCard{DirUser: u, Nested: []core.DirRef{groupRef("staff")}, GroupInfo: info, PrimaryGID: 10000, Account: &acct}
 }
 
 // sampleBulk is the list of docs/ui/mockups/*/admin-bulk-confirm.html.
@@ -480,24 +568,186 @@ func (f *fakeCore) AdminDirBulk(_ context.Context, who core.Caller, action strin
 	return core.DirBulkResult{Action: action}, nil
 }
 
-func (f *fakeCore) AdminDirGroups(_ context.Context, who core.Caller, q, name string) ([]core.DirGroup, error) {
-	if err := f.dirRead(who, "dir-groups "+q+" "+name); err != nil {
-		return nil, err
+func (f *fakeCore) AdminDirGroups(_ context.Context, who core.Caller, q core.DirGroupQuery) (core.DirGroups, error) {
+	if err := f.dirRead(who, fmt.Sprintf("dir-groups %q %q %s %d", q.Q, q.Name, q.Show, q.Page)); err != nil {
+		return core.DirGroups{}, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	var out []core.DirGroup
+	out := core.DirGroups{Items: []core.DirGroupItem{}, Counts: f.dir.groupCounts, Total: f.dir.groupTotal, Page: max(q.Page, 1), PerPage: 6}
 	for _, g := range f.dir.groups {
-		if (name == "" || g.CN == name) && strings.Contains(g.CN, q) {
-			out = append(out, g)
+		if (q.Name == "" || g.CN == q.Name) && strings.Contains(g.CN, q.Q) && (g.Deleted != nil) == (q.Show == core.GroupsMarked) {
+			out.Items = append(out.Items, g)
 		}
 	}
+	if q.Name != "" || q.Q != "" || q.Show == core.GroupsMarked {
+		out.Total = len(out.Items)
+	}
 	return out, nil
+}
+
+func (f *fakeCore) AdminDirGroup(_ context.Context, who core.Caller, id string, page int) (core.DirGroupCard, error) {
+	if err := f.dirRead(who, fmt.Sprintf("dir-group %s %d", id, page)); err != nil {
+		return core.DirGroupCard{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	g, ok := f.dir.groupCards[id]
+	if !ok {
+		return core.DirGroupCard{}, errDirNotFound
+	}
+	g.Page = max(page, 1)
+	return g, nil
+}
+
+func (f *fakeCore) AdminDirGroupCreate(_ context.Context, who core.Caller, in core.DirGroupInput) (core.DirGroup, error) {
+	if err := f.dirAct(who, "group-create "+deref(in.CN)+" | "+deref(in.Parent), core.RoleAdmin, true); err != nil {
+		return core.DirGroup{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.dir.groupIn = in
+	for _, g := range f.dir.groups {
+		if strings.EqualFold(g.CN, *in.CN) {
+			return core.DirGroup{}, &core.Error{Status: http.StatusConflict, Code: "exists", Field: "cn", Message: "exists"}
+		}
+	}
+	return core.DirGroup{ID: "g-" + *in.CN, CN: *in.CN, Version: 1}, nil
+}
+
+func (f *fakeCore) AdminDirGroupUpdate(_ context.Context, who core.Caller, id string, in core.DirGroupInput) (core.DirGroup, error) {
+	if err := f.dirAct(who, "group-update "+id+" | "+deref(in.CN)+" | "+deref(in.Parent), core.RoleAdmin, true); err != nil {
+		return core.DirGroup{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.dir.groupIn = in
+	if f.dir.groupErr != nil {
+		return core.DirGroup{}, f.dir.groupErr
+	}
+	if g, ok := f.dir.groupCards[id]; ok && in.Version != nil && *in.Version != g.Version {
+		return core.DirGroup{}, &core.Error{Status: http.StatusConflict, Code: "changed", Message: "changed"}
+	}
+	return core.DirGroup{ID: id}, nil
+}
+
+func (f *fakeCore) AdminDirGroupMembers(_ context.Context, who core.Caller, id, add, remove string) (core.DirGroup, error) {
+	if err := f.dirAct(who, "group-members "+id+" +"+add+" -"+remove, core.RoleOperator, true); err != nil {
+		return core.DirGroup{}, err
+	}
+	if add == "nobody" {
+		return core.DirGroup{}, &core.Error{Status: http.StatusBadRequest, Code: "unknown", Field: "member", Message: "no such member"}
+	}
+	return core.DirGroup{ID: id}, nil
+}
+
+func (f *fakeCore) AdminDirGroupDelete(_ context.Context, who core.Caller, id string, _ *int64, code string) (core.DirGroup, error) {
+	if err := f.confirm(who, "group-delete "+id, core.RoleAdmin, code); err != nil {
+		return core.DirGroup{}, err
+	}
+	return core.DirGroup{ID: id}, nil
+}
+
+func (f *fakeCore) AdminDirGroupRestore(_ context.Context, who core.Caller, id string) (core.DirGroup, error) {
+	if err := f.dirAct(who, "group-restore "+id, core.RoleAdmin, true); err != nil {
+		return core.DirGroup{}, err
+	}
+	return core.DirGroup{ID: id}, nil
 }
 
 func (f *fakeCore) AdminDirFields(_ context.Context, who core.Caller, kind string) ([]core.DirField, error) {
 	if err := f.dirRead(who, "dir-fields "+kind); err != nil {
 		return nil, err
 	}
-	return slices.Clone(f.dir.fields), nil
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := []core.DirField{}
+	for _, d := range f.dir.fields {
+		if d.Kind == kind {
+			out = append(out, d)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeCore) AdminDirField(_ context.Context, who core.Caller, name string) (core.DirField, error) {
+	if err := f.dirRead(who, "dir-field "+name); err != nil {
+		return core.DirField{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, d := range f.dir.fields {
+		if d.Name == name {
+			return d, nil
+		}
+	}
+	return core.DirField{}, errDirNotFound
+}
+
+func (f *fakeCore) AdminDirFieldCreate(_ context.Context, who core.Caller, in core.DirFieldInput) (core.DirField, error) {
+	if err := f.dirAct(who, "field-create "+deref(in.Name)+" | "+deref(in.Kind), core.RoleAdmin, true); err != nil {
+		return core.DirField{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.dir.fieldIn = in
+	for _, d := range f.dir.fields {
+		if strings.EqualFold(d.Name, *in.Name) {
+			return core.DirField{}, &core.Error{Status: http.StatusConflict, Code: "exists", Field: "name", Message: "another field has this name"}
+		}
+	}
+	return core.DirField{Name: *in.Name}, nil
+}
+
+func (f *fakeCore) AdminDirFieldUpdate(_ context.Context, who core.Caller, name string, in core.DirFieldInput) (core.DirField, error) {
+	if err := f.dirAct(who, fmt.Sprintf("field-update %s | %s | %v", name, deref(in.Type), in.Confirm != nil), core.RoleAdmin, true); err != nil {
+		return core.DirField{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.dir.fieldIn = in
+	for _, d := range f.dir.fields {
+		switch {
+		case d.Name != name:
+		case in.Version != nil && *in.Version != d.Version:
+			return core.DirField{}, &core.Error{Status: http.StatusConflict, Code: "changed", Message: "changed"}
+		case in.Required != nil && *in.Required && !d.Required && d.Entries < 1000:
+			n := 3
+			return core.DirField{}, &core.Error{Status: http.StatusConflict, Code: "conflict", Field: "required", Count: &n, Message: "3 entries have no value"}
+		case in.Type != nil && *in.Type != d.Type && (in.Confirm == nil || *in.Confirm != f.dir.confirmType):
+			n := f.dir.confirmType
+			return core.DirField{}, &core.Error{Status: http.StatusConflict, Code: "confirm", Count: &n, Message: "confirm"}
+		}
+	}
+	return core.DirField{Name: name}, nil
+}
+
+func (f *fakeCore) AdminDirFieldDelete(_ context.Context, who core.Caller, name string, confirm *int, code string) (core.DirField, error) {
+	n := -1
+	if confirm != nil {
+		n = *confirm
+	}
+	if err := f.confirm(who, fmt.Sprintf("field-delete %s %d", name, n), core.RoleAdmin, code); err != nil {
+		return core.DirField{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, d := range f.dir.fields {
+		if d.Name == name && d.Entries > 0 && n != d.Entries {
+			c := d.Entries
+			return core.DirField{}, &core.Error{Status: http.StatusConflict, Code: "confirm", Count: &c, Message: "confirm"}
+		}
+	}
+	return core.DirField{Name: name}, nil
+}
+
+func (f *fakeCore) AdminDirFieldRestore(_ context.Context, who core.Caller, name string) (core.DirField, error) {
+	if err := f.dirAct(who, "field-restore "+name, core.RoleAdmin, true); err != nil {
+		return core.DirField{}, err
+	}
+	if name == "badgeNumber" {
+		n := 2
+		return core.DirField{}, &core.Error{Status: http.StatusConflict, Code: "conflict", Field: "required", Count: &n, Message: "2 entries have no value"}
+	}
+	return core.DirField{Name: name}, nil
 }

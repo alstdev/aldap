@@ -55,7 +55,7 @@
 <h2 id="gr-h">{{.T "dir.card.groups"}}</h2>
 {{if .Deleted}}{{if .GroupsLine}}<span>{{.GroupsLine}}</span>{{else}}<span>{{.T "dir.card.groups_none"}}</span>{{end}}
 {{else}}{{if .Groups}}<ul class="rows">
-{{range .Groups}}<li><span>{{.Name}}{{if .Note}} <span class="muted">· {{.Note}}</span>{{end}}</span>{{if $.Operator}}<form method="post" action="/directory/user/groups">
+{{range .Groups}}<li><span><a href="{{.Href}}">{{.Name}}</a>{{if .Note}} <span class="muted">· {{.Note}}</span>{{end}}</span>{{if $.Operator}}<form method="post" action="/directory/user/groups">
 {{template "csrf" $}}
 <input type="hidden" name="id" value="{{$.ID}}">
 <input type="hidden" name="leave" value="{{.ID}}">

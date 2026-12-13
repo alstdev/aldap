@@ -1,0 +1,32 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+<div class="head head-start">
+<nav class="crumbs" aria-label="{{.T "user.path"}}">{{template "crumbs" .Crumbs}}</nav>
+<h1>{{.T "fields.confirm.title"}}</h1>
+</div>
+<section class="banner" aria-labelledby="cf-h">
+<div class="banner-body">{{template "icon-warning"}}<div class="banner-text">
+<h2 id="cf-h">{{.Heading}}</h2>
+<span>{{.Text}}</span>
+</div></div>
+</section>
+<div class="card card-plain">
+<dl class="values values-one">
+<div><dt>{{.T "fields.confirm.now"}}</dt><dd>{{.TypeNow}}</dd></div>
+<div><dt>{{.T "fields.confirm.next"}}</dt><dd>{{.TypeNext}}</dd></div>
+<div><dt>{{.Label}}</dt><dd>{{.Count}}</dd></div>
+</dl>
+</div>
+<form method="post" action="/fields/field" data-once>
+{{template "csrf" .}}
+{{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">
+{{end}}<div class="actions">
+<button class="btn" type="submit" name="confirm" value="{{.Confirm}}">{{.Submit}}</button>
+<button class="btn-plain btn-quiet" type="submit" name="back" value="1">{{.T "dir.dn.back"}}</button>
+</div>
+</form>
+</main>
+</div>
+{{template "foot" .}}{{end}}

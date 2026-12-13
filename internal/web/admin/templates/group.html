@@ -1,0 +1,102 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+<div class="head head-start">
+<nav class="crumbs" aria-label="{{.T "user.path"}}">{{template "crumbs" .Crumbs}}</nav>
+<h1>{{.Name}}</h1>
+<div class="title-row">
+<span class="mono small muted break">{{.DN}}</span>
+{{if .Chip}}{{template "chip" .Chip}}{{end}}
+</div>
+</div>
+{{if .Notice}}{{template "notice" .Notice}}{{end}}
+{{if .Deleted}}<section class="banner" aria-labelledby="del-h">
+<div class="banner-body">{{template "icon-warning"}}<div class="banner-text">
+<h2 id="del-h">{{.T "groups.marked"}}</h2>
+<span>{{.Marked}}</span>
+</div></div>
+{{if .Admin}}<form method="post" action="/groups/restore">
+{{template "csrf" .}}
+<input type="hidden" name="id" value="{{.ID}}">
+<button class="btn" type="submit">{{.T "groups.restore"}}</button>
+</form>{{end}}
+</section>
+{{end}}<div class="cards cards-wide">
+<section class="card" aria-labelledby="dt-h">
+<h2 id="dt-h">{{.T "dir.card.details"}}</h2>
+<dl class="values values-one">
+{{range .Details}}<div><dt>{{.Label}}</dt><dd>{{.Value}}</dd></div>
+{{end}}</dl>
+{{if .EditHref}}<a class="btn-plain" href="{{.EditHref}}">{{.T "groups.change"}}</a>{{end}}
+</section>
+<section class="card" aria-labelledby="mo-h">
+<h2 id="mo-h">{{.T "groups.member_of"}}</h2>
+{{range .MemberOf}}<span><a class="mono strong" href="{{.Href}}">{{.Name}}</a>{{if .Note}} <span class="small muted">· {{.Note}}</span>{{end}}</span>
+{{else}}<span>{{.T "groups.member_of_none"}}</span>
+{{end}}
+<span class="small muted">{{.T "groups.member_of_text"}}</span>
+</section>
+</div>
+<section class="section" aria-labelledby="mb-h">
+<h2 id="mb-h">{{.T "groups.members"}}</h2>
+<span>{{.Counts}}</span>
+{{if .Members}}<div class="table-box">
+<table>
+<thead><tr><th scope="col">{{.T "groups.col.member"}}</th><th scope="col">{{.T "dir.col.kind"}}</th>{{if and .Operator (not .Deleted)}}<th scope="col">{{.T "dir.col.actions"}}</th>{{end}}</tr></thead>
+<tbody>
+{{range .Members}}<tr>
+<td><span class="cell-name{{if .Group}} mono{{end}}">{{.Name}}</span>{{if .Sub}}<span class="cell-sub{{if not .Group}} mono{{end}}">{{.Sub}}</span>{{end}}</td>
+<td>{{.Kind}}</td>
+{{if and $.Operator (not $.Deleted)}}<td><form method="post" action="/groups/members">
+{{template "csrf" $}}
+<input type="hidden" name="id" value="{{$.ID}}">
+<input type="hidden" name="remove" value="{{.ID}}">
+<button class="btn-plain btn-small" type="submit" aria-label="{{.RemoveLabel}}">{{$.T "groups.remove"}}</button>
+</form></td>
+{{end}}</tr>
+{{end}}</tbody>
+</table>
+</div>{{end}}
+{{if .Range}}<div class="pager">
+<span class="muted">{{.Range}}</span>
+<div class="pager-links">
+{{if .Prev}}<a class="btn-plain" href="{{.Prev}}">{{.T "users.prev"}}</a>{{else}}<span class="btn-plain" aria-disabled="true">{{.T "users.prev"}}</span>{{end}}
+{{if .Next}}<a class="btn-plain" href="{{.Next}}">{{.T "users.next"}}</a>{{else}}<span class="btn-plain" aria-disabled="true">{{.T "users.next"}}</span>{{end}}
+</div>
+</div>
+{{end}}{{if and .Operator (not .Deleted)}}<form class="inline-form inline-form-short" method="post" action="/groups/members">
+{{template "csrf" .}}
+<input type="hidden" name="id" value="{{.ID}}">
+<div class="field">
+<label for="am">{{.T "groups.add_member"}}</label>
+<span class="hint" id="am-hint">{{.T "groups.member_hint"}}</span>
+<input class="input mono" id="am" name="member" type="text" list="am-list" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="256" value="{{.Member}}" aria-describedby="am-hint{{if .MemberError}} am-error{{end}}"{{if .MemberError}} aria-invalid="true" autofocus{{end}}>
+<datalist id="am-list">{{range .MemberOptions}}<option value="{{.}}">{{end}}</datalist>
+{{if .MemberError}}<span class="field-error" id="am-error">{{.MemberError}}</span>{{end}}
+</div>
+<button class="btn-plain" type="submit">{{.T "dir.card.add"}}</button>
+</form>{{end}}
+</section>
+{{if and .Admin (not .Deleted)}}<div class="cards cards-wide">
+<section class="card" aria-labelledby="dl-h">
+<h2 id="dl-h">{{.T "dir.card.deletion"}}</h2>
+<span class="small muted">{{.DeleteText}}</span>
+{{if eq .Open "delete"}}<a class="btn-plain btn-danger" href="{{.Href}}" aria-expanded="true">{{.T "groups.delete"}}</a>
+<form class="card-form" method="post" action="/groups/delete" aria-labelledby="gd-h" data-once>
+<span class="strong" id="gd-h">{{.Confirm}}</span>
+{{template "csrf" .}}
+<input type="hidden" name="id" value="{{.ID}}">
+<input type="hidden" name="version" value="{{.Rev}}">
+{{if .CodeNeeded}}{{template "code-field" .}}
+{{end}}<div class="actions">
+<button class="btn btn-bad" type="submit">{{.T "dir.card.delete_submit"}}</button>
+<a class="btn-plain btn-quiet" href="{{.Href}}">{{.T "action.cancel"}}</a>
+</div>
+</form>{{else}}<a class="btn-plain btn-danger" href="{{.Href}}&amp;open=delete" aria-expanded="false">{{.T "groups.delete"}}</a>{{end}}
+</section>
+</div>
+{{end}}{{template "card-history" .}}
+</main>
+</div>
+{{template "foot" .}}{{end}}

@@ -435,6 +435,7 @@ type dirPage struct {
 	// Href is the address of the page without a form open.
 	Href       string
 	NewUser    string
+	NewGroup   string
 	RenameHref string
 	NewHref    string
 	DeleteHref string
@@ -512,6 +513,7 @@ func (p *dirPage) unit(t *dirTree, unit *unitInfo, st unitState) {
 		p.NewUser = pathDirUserNew + "?" + url.Values{"unit": {p.Unit}}.Encode()
 	}
 	if p.Admin() {
+		p.NewGroup = groupNewHref(p.Unit)
 		p.NewHref = dirHref(p.Unit, p.Show, p.Page, openNew)
 		if known {
 			p.RenameHref = dirHref(p.Unit, p.Show, p.Page, openRename)
@@ -567,7 +569,7 @@ func (p *dirPage) entry(cat *ui.Catalog, e core.DirEntry) entryView {
 		v.Changed = cat.DayTime(e.Modified, p.Now)
 	}
 	if v.Group {
-		v.Sub = e.Title
+		v.Sub, v.Href, v.OpenLabel = e.Title, groupHref(e.ID, 1, ""), p.T("users.open_label", "name", e.Name)
 		return v
 	}
 	v.Kind, v.Href, v.Sub = p.T("dir.kind.user"), dirUserHref(e.ID), e.Name

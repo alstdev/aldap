@@ -48,6 +48,10 @@ var doneKeys = map[string]string{
 	"group-added": "dir.done.group_added", "group-removed": "dir.done.group_removed",
 	"key-added": "dir.done.key_added", "key-removed": "dir.done.key_removed",
 	"bulk-delete": "dir.done.bulk_delete", "bulk-disable": "dir.done.bulk_disable",
+	"group-created": "groups.done.created", "group-saved": "dir.done.user_saved", "group-deleted": "groups.done.deleted",
+	"group-restored": "groups.done.restored", "member-added": "groups.done.member_added", "member-removed": "groups.done.member_removed",
+	"field-created": "fields.done.created", "field-saved": "dir.done.user_saved", "field-deleted": "fields.done.deleted",
+	"field-restored": "fields.done.restored",
 	"nothing-delete": "dir.bulk.nothing_delete", "nothing-disable": "dir.bulk.nothing_disable",
 }
 

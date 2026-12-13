@@ -20,7 +20,7 @@
 {{if .Changes}}<div><dt>{{.T "dir.dn.changes"}}</dt><dd>{{.Changes}}</dd></div>
 {{end}}</dl>
 </div>
-<form method="post" action="/directory/user/edit" data-once>
+<form method="post" action="{{.Action}}" data-once>
 {{template "csrf" .}}
 {{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">
 {{end}}<div class="actions">

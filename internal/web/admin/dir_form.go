@@ -79,17 +79,23 @@ func valuesOf(u *core.DirUser, fields []core.DirField) map[string]string {
 	if u.UIDNumber != 0 {
 		v["uidn"] = strconv.FormatInt(u.UIDNumber, 10)
 	}
+	customValues(u.Fields, fields, v)
+	return v
+}
+
+// customValues puts the values of custom fields into v as a form shows
+// them.
+func customValues(values map[string][]string, fields []core.DirField, v map[string]string) {
 	for _, f := range fields {
-		values := u.Fields[f.Name]
+		vals := values[f.Name]
 		if f.Type == core.FieldBoolean {
-			if len(values) > 0 && strings.EqualFold(values[0], "TRUE") {
+			if len(vals) > 0 && strings.EqualFold(vals[0], "TRUE") {
 				v[customPrefix+f.Name] = "TRUE"
 			}
 			continue
 		}
-		v[customPrefix+f.Name] = strings.Join(values, "\n")
+		v[customPrefix+f.Name] = strings.Join(vals, "\n")
 	}
-	return v
 }
 
 // readValues reads the values of the form of a user; false for a form
@@ -112,9 +118,15 @@ func readValues(r *http.Request, fields []core.DirField) (map[string]string, boo
 	if v["state"] != stateDisabled {
 		v["state"] = "enabled"
 	}
-	if !idOK(v["unit"]) {
+	if !idOK(v["unit"]) || !readCustom(r, fields, v) {
 		return nil, false
 	}
+	return v, true
+}
+
+// readCustom reads the values of the custom fields of a form into v;
+// false for a value the page never sends.
+func readCustom(r *http.Request, fields []core.DirField, v map[string]string) bool {
 	for _, f := range fields {
 		name := customPrefix + f.Name
 		if f.Type == core.FieldBoolean {
@@ -123,11 +135,13 @@ func readValues(r *http.Request, fields []core.DirField) (map[string]string, boo
 			}
 			continue
 		}
-		if !read(name) {
-			return nil, false
+		value := strings.ReplaceAll(r.PostForm.Get(name), "\r\n", "\n")
+		if len(value) > maxFormValue {
+			return false
 		}
+		v[name] = strings.TrimSpace(value)
 	}
-	return v, true
+	return true
 }
 
 // lines splits the value of a field with one value per line.
@@ -174,7 +188,14 @@ func userInput(p *panelPage, v map[string]string, fields []core.DirField, posix,
 		}
 		in.HomeDirectory, in.LoginShell = str("home"), str("shell")
 	}
-	in.Fields = map[string][]string{}
+	in.Fields = customInput(v, fields, created)
+	return in, problems
+}
+
+// customInput turns the values of the custom fields of a form into a
+// change; a new entry leaves the empty ones out.
+func customInput(v map[string]string, fields []core.DirField, created bool) map[string][]string {
+	out := map[string][]string{}
 	for _, f := range fields {
 		value := v[customPrefix+f.Name]
 		switch {
@@ -182,19 +203,19 @@ func userInput(p *panelPage, v map[string]string, fields []core.DirField, posix,
 			if value == "" {
 				value = "FALSE"
 			}
-			in.Fields[f.Name] = []string{value}
+			out[f.Name] = []string{value}
 		case f.Multi:
-			in.Fields[f.Name] = lines(value)
+			out[f.Name] = lines(value)
 		case value != "":
-			in.Fields[f.Name] = []string{value}
+			out[f.Name] = []string{value}
 		default:
-			in.Fields[f.Name] = []string{}
+			out[f.Name] = []string{}
 		}
-		if created && len(in.Fields[f.Name]) == 0 {
-			delete(in.Fields, f.Name)
+		if created && len(out[f.Name]) == 0 {
+			delete(out, f.Name)
 		}
 	}
-	return in, problems
+	return out
 }
 
 // fieldError names the problem of a value the core refused.
@@ -553,6 +574,8 @@ func (h *Handler) userCreate(w http.ResponseWriter, r *http.Request) {
 // (SPEC §25.8).
 type dnPage struct {
 	*panelPage
+	// Action is the form the page sends back to.
+	Action  string
 	Crumbs  []crumb
 	Heading string
 	Text    string
@@ -700,7 +723,7 @@ func (h *Handler) dnCheck(w http.ResponseWriter, r *http.Request, base *panelPag
 		return
 	}
 	name := userTitle(u)
-	p := dnPage{panelPage: base, Heading: base.T("dir.dn.heading", "name", name), Text: base.T("dir.dn.text"), OldDN: u.DN,
+	p := dnPage{panelPage: base, Action: pathDirUserEdit, Heading: base.T("dir.dn.heading", "name", name), Text: base.T("dir.dn.text"), OldDN: u.DN,
 		NewDN: "uid=" + v["uid"] + "," + t.dn(v["unit"])}
 	for i := range p.Nav {
 		p.Nav[i].Current = p.Nav[i].Href == pathDir

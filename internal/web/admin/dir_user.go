@@ -36,7 +36,7 @@ type detailView struct {
 
 // groupView is a group of a user.
 type groupView struct {
-	ID, Name, Note, RemoveLabel string
+	ID, Name, Note, Href, RemoveLabel string
 }
 
 // sshKeyView is an SSH key of a user.
@@ -141,7 +141,7 @@ func (h *Handler) dirCard(w http.ResponseWriter, r *http.Request, base *panelPag
 		h.refused(w, r, err)
 		return
 	}
-	groups, err := h.core.AdminDirGroups(r.Context(), base.who, "", "")
+	groups, err := h.core.AdminDirGroups(r.Context(), base.who, core.DirGroupQuery{PerPage: maxGroupOptions})
 	if err != nil {
 		h.refused(w, r, err)
 		return
@@ -168,7 +168,7 @@ func (h *Handler) dirCard(w http.ResponseWriter, r *http.Request, base *panelPag
 		}
 	}
 	p.Details = p.details(t, u, fields)
-	p.groups(u, card.Nested, groups)
+	p.groups(u, card.GroupInfo, card.Nested, groups.Items)
 	p.ShowKeys = t.info.Posix.Enabled || len(u.SSHKeys) > 0
 	p.keys(u.SSHKeys)
 	if t.info.Posix.Enabled {
@@ -316,17 +316,17 @@ func (p *dirUserPage) fieldValue(f *core.DirField, values []string) string {
 
 // groups lists the groups of a user with their descriptions, and the
 // names the field of a new group suggests.
-func (p *dirUserPage) groups(u *core.DirUser, nested []core.DirRef, all []core.DirGroup) {
-	byID := make(map[string]*core.DirGroup, len(all))
-	for i := range all {
-		byID[all[i].ID] = &all[i]
+func (p *dirUserPage) groups(u *core.DirUser, info []core.DirGroupBrief, nested []core.DirRef, all []core.DirGroupItem) {
+	byID := make(map[string]core.DirGroupBrief, len(info))
+	for _, g := range info {
+		byID[g.ID] = g
 	}
 	member := map[string]bool{}
 	names := make([]string, 0, len(u.Groups))
 	for _, g := range u.Groups {
-		v := groupView{ID: g.ID, Name: rdnValue(g.DN)}
-		if full, ok := byID[g.ID]; ok {
-			v.Name, v.Note = full.CN, full.Description
+		v := groupView{ID: g.ID, Name: rdnValue(g.DN), Href: groupHref(g.ID, 1, "")}
+		if brief, ok := byID[g.ID]; ok {
+			v.Name, v.Note = brief.CN, brief.Description
 		}
 		v.RemoveLabel = p.T("dir.card.remove_group", "name", v.Name)
 		member[g.ID] = true
@@ -543,16 +543,16 @@ func (h *Handler) userGroups(w http.ResponseWriter, r *http.Request) {
 	notice, join := "group-removed", ""
 	if name != "" {
 		notice = "group-added"
-		found, err := h.core.AdminDirGroups(r.Context(), p.who, "", name)
+		found, err := h.core.AdminDirGroups(r.Context(), p.who, core.DirGroupQuery{Name: name})
 		if err != nil {
 			h.refused(w, r, err)
 			return
 		}
-		if len(found) != 1 || found[0].Deleted != nil {
+		if len(found.Items) != 1 || found.Items[0].Deleted != nil {
 			h.dirCard(w, r, p, id, cardState{}, dirCardState{Group: name, GroupError: p.T("dir.card.no_group")}, http.StatusUnprocessableEntity)
 			return
 		}
-		join = found[0].ID
+		join = found.Items[0].ID
 	}
 	var refusedGroup bool
 	switch h.run(w, r, p, back, func() error {

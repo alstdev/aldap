@@ -1,0 +1,60 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+<div class="head-row">
+<div class="head">
+<h1>{{.T "fields.title"}}</h1>
+<span class="muted">{{.T "fields.lead"}}</span>
+</div>
+{{if .NewHref}}<a class="btn" href="{{.NewHref}}">{{.T "fields.add"}}</a>
+{{end}}</div>
+{{if .Error}}{{template "alert" .Error}}{{end}}
+{{if .Notice}}{{template "notice" .Notice}}{{end}}
+<section class="section" aria-labelledby="fu-h">
+<h2 id="fu-h">{{.T "fields.of_users"}}</h2>
+{{template "field-table" (.FieldTable .Users)}}
+</section>
+<section class="section" aria-labelledby="fg-h">
+<h2 id="fg-h">{{.T "fields.of_groups"}}</h2>
+{{template "field-table" (.FieldTable .Groups)}}
+</section>
+{{if .Deleted}}<section class="section" aria-labelledby="fd-h">
+<h2 id="fd-h">{{.T "fields.deleted"}}</h2>
+<span class="muted">{{.T "fields.deleted_text"}}</span>
+<div class="table-box">
+<table class="table-wide">
+<thead><tr><th scope="col">{{.T "fields.col.field"}}</th><th scope="col">{{.T "fields.col.deleted"}}</th><th scope="col">{{.T "fields.col.values"}}</th>{{if .Admin}}<th scope="col">{{.T "dir.col.actions"}}</th>{{end}}</tr></thead>
+<tbody>
+{{range .Deleted}}<tr>
+<td><span class="cell-name">{{.Label}}</span><span class="cell-sub mono">{{.Name}}</span></td>
+<td><time datetime="{{.DeletedISO}}">{{.Deleted}}</time></td>
+<td>{{.Kept}}</td>
+{{if $.Admin}}<td><form method="post" action="/fields/restore">
+{{template "csrf" $}}
+<input type="hidden" name="name" value="{{.Name}}">
+<button class="btn-plain btn-small" type="submit" aria-label="{{.RestoreLabel}}">{{$.T "fields.restore"}}</button>
+</form></td>
+{{end}}</tr>
+{{end}}</tbody>
+</table>
+</div>
+</section>
+{{end}}</main>
+</div>
+{{template "foot" .}}{{end}}
+
+{{define "field-table"}}<div class="table-box">
+{{if .Rows}}<table class="table-wide">
+<thead><tr><th scope="col">{{.T "fields.col.field"}}</th><th scope="col">{{.T "fields.col.type"}}</th><th scope="col">{{.T "fields.col.props"}}</th><th scope="col">{{.T "fields.col.entries"}}</th>{{if .Admin}}<th scope="col">{{.T "dir.col.actions"}}</th>{{end}}</tr></thead>
+<tbody>
+{{range .Rows}}<tr>
+<td><span class="cell-name">{{.Label}}</span><span class="cell-sub mono">{{.Name}}</span></td>
+<td>{{.Type}}</td>
+<td>{{if .Props}}<span class="tags">{{range .Props}}<span class="tag">{{.}}</span>{{end}}</span>{{else}}—{{end}}</td>
+<td>{{.Entries}}</td>
+{{if $.Admin}}<td><a class="strong" href="{{.Href}}" aria-label="{{.ChangeLabel}}">{{$.T "fields.change"}}</a></td>
+{{end}}</tr>
+{{end}}</tbody>
+</table>{{else}}<div class="empty">{{.T "fields.none"}}</div>{{end}}
+</div>{{end}}

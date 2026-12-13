@@ -62,12 +62,11 @@ func editForm() url.Values {
 	return form
 }
 
-// Differences every page of the directory has: the menu has no
-// «Groups» and «Fields» before their pages (stage 27b), and a page has
-// the link that skips the menu.
+// Differences every page of the directory has: a page has the link
+// that skips the menu.
 var dirCommon = map[string]struct{ mockup, page []string }{
-	"en": {mockup: []string{"Groups", "Fields"}, page: []string{"Skip to content"}},
-	"uk": {mockup: []string{"Групи", "Поля"}, page: []string{"Перейти до вмісту"}},
+	"en": {page: []string{"Skip to content"}},
+	"uk": {page: []string{"Перейти до вмісту"}},
 }
 
 // en and uk build the differences of a page in both languages.
@@ -88,29 +87,6 @@ var standaloneNames = struct{ mockup, page map[string][]string }{
 			"i.shevchenkoi.shevchenko@example.org", "@Відкрити: i.shevchenko"}),
 }
 
-// groupLinks: the names of groups are links once groups have pages
-// (stage 27b); until then a group of the card is one line.
-var groupLinks = struct{ mockup, page map[string][]string }{
-	mockup: langs([]string{"developers", "· Software developers", "vpn-users", "· Remote access"},
-		[]string{"developers", "· Розробники програм", "vpn-users", "· Віддалений доступ"}),
-	page: langs([]string{"developers · Software developers", "vpn-users · Remote access"},
-		[]string{"developers · Розробники програм", "vpn-users · Віддалений доступ"}),
-}
-
-// unitGroups: a unit creates groups and opens them once groups have
-// pages (stage 27b).
-var unitGroups = langs([]string{"Create a group here"}, []string{"Створити групу тут"})
-
-func join(lists ...map[string][]string) map[string][]string {
-	out := map[string][]string{}
-	for _, l := range lists {
-		for lang, texts := range l {
-			out[lang] = append(out[lang], texts...)
-		}
-	}
-	return out
-}
-
 var dirMockups = []dirMockup{
 	{mockup: "admin-users-standalone.html", page: func(t *testing.T, e *env) resp {
 		t.Helper()
@@ -121,8 +97,8 @@ var dirMockups = []dirMockup{
 		t.Helper()
 		e.core.confirmed(252 * time.Second)
 		return e.get(dirHref(ouPeople, "", 1, ""))
-	}, status: http.StatusOK, onlyMockup: join(unitGroups, langs([]string{"@Open: team-leads", "Open"}, []string{"@Відкрити: team-leads", "Відкрити"}))},
-	{mockup: "admin-directory-unit.html", page: getPage(dirHref(ouContractors, "", 1, openRename)), status: http.StatusOK, onlyMockup: unitGroups},
+	}, status: http.StatusOK},
+	{mockup: "admin-directory-unit.html", page: getPage(dirHref(ouContractors, "", 1, openRename)), status: http.StatusOK},
 	{mockup: "admin-user-new.html", page: getPage(pathDirUserNew + "?unit=" + ouPeople), status: http.StatusOK},
 	{mockup: "admin-user-new-error.html", page: func(t *testing.T, e *env) resp {
 		t.Helper()
@@ -140,24 +116,23 @@ var dirMockups = []dirMockup{
 		form.Set("title", "Chief accountant")
 		return e.act(pathDirUserEdit, form)
 	}, status: http.StatusOK},
-	{mockup: "admin-user-standalone.html", page: getPage(dirUserHref(idKoval)), status: http.StatusOK,
-		onlyMockup: groupLinks.mockup, onlyPage: groupLinks.page},
+	{mockup: "admin-user-standalone.html", page: getPage(dirUserHref(idKoval)), status: http.StatusOK},
 	// The mockup shows the form of a key and the confirmation of the
 	// deletion at once; the page opens one form at a time.
 	{mockup: "admin-user-standalone-actions.html", page: func(t *testing.T, e *env) resp {
 		t.Helper()
 		e.core.confirmed(252 * time.Second)
 		return e.get(dirUserHref(idKoval) + "&open=key")
-	}, status: http.StatusOK, onlyPage: groupLinks.page,
-		onlyMockup: join(groupLinks.mockup, langs([]string{"Delete Olena Koval?", "Delete", "Cancel"}, []string{"Видалити Olena Koval?", "Видалити", "Скасувати"}))},
+	}, status: http.StatusOK,
+		onlyMockup: langs([]string{"Delete Olena Koval?", "Delete", "Cancel"}, []string{"Видалити Olena Koval?", "Видалити", "Скасувати"})},
 	{mockup: "admin-user-standalone-actions.html", page: func(t *testing.T, e *env) resp {
 		t.Helper()
 		e.core.confirmed(252 * time.Second)
 		return e.get(dirUserHref(idKoval) + "&open=delete")
-	}, status: http.StatusOK, onlyPage: groupLinks.page,
-		onlyMockup: join(groupLinks.mockup, langs(
+	}, status: http.StatusOK,
+		onlyMockup: langs(
 			[]string{"Public key", "One line from a file ending in .pub. Accepted: Ed25519, ECDSA, security keys and RSA of 3072 bits or more.", "Add the key", "Cancel"},
-			[]string{"Відкритий ключ", "Один рядок із файлу із закінченням .pub. Підходять Ed25519, ECDSA, апаратні ключі безпеки й RSA від 3072 біт.", "Додати ключ", "Скасувати"}))},
+			[]string{"Відкритий ключ", "Один рядок із файлу із закінченням .pub. Підходять Ed25519, ECDSA, апаратні ключі безпеки й RSA від 3072 біт.", "Додати ключ", "Скасувати"})},
 	// A user marked for deletion has no account until restored: the card
 	// shows the directory alone (docs/DECISIONS.md).
 	{mockup: "admin-user-deleted.html", page: func(t *testing.T, e *env) resp {
@@ -186,7 +161,45 @@ var dirMockups = []dirMockup{
 		return e.act(pathDirBulk, url.Values{"unit": {ouPeople}, "show": {core.ShowAll}, "page": {"1"}, "action": {core.BulkDelete},
 			"ids": {"id-a.bilyk", "id-b.chornyi"}})
 	}, status: http.StatusOK},
+	{mockup: "admin-groups.html", page: getPage(pathGroupList), status: http.StatusOK},
+	// The history of the directory keeps no names of members
+	// (docs/DECISIONS.md).
+	{mockup: "admin-group.html", page: getPage(groupHref("g-developers", 1, "")), status: http.StatusOK,
+		onlyMockup: langs([]string{"Member added: o.koval"}, []string{"Додано члена: o.koval"}),
+		onlyPage:   langs([]string{"Changed: Members"}, []string{"Змінено: Члени"})},
+	{mockup: "admin-group-new.html", page: getPage(pathGroupNew), status: http.StatusOK},
+	{mockup: "admin-fields.html", page: func(t *testing.T, e *env) resp {
+		t.Helper()
+		e.core.set(func(f *fakeCore) { f.dir.fields = mockupFields() })
+		return e.get(pathFieldList)
+	}, status: http.StatusOK, onlyMockup: userChanges.mockup, onlyPage: userChanges.page},
+	{mockup: "admin-field.html", page: func(t *testing.T, e *env) resp {
+		t.Helper()
+		e.core.set(func(f *fakeCore) { f.dir.fields = mockupFields() })
+		return e.get(fieldHref("room", ""))
+	}, status: http.StatusOK, onlyMockup: userChangesForm},
+	{mockup: "admin-field-new.html", page: getPage(pathFieldNew), status: http.StatusOK, onlyMockup: userChangesForm},
+	{mockup: "admin-field-confirm.html", page: func(t *testing.T, e *env) resp {
+		t.Helper()
+		e.core.set(func(f *fakeCore) { f.dir.fields = mockupFields() })
+		form := url.Values{"name": {"room"}, "version": {"3"}, "kind": {core.DirKindUser}, "len": {"Room"}, "luk": {"Кабінет"},
+			"type": {core.FieldInteger}, "max": {""}, "personal": {"on"}}
+		return e.act(pathFieldPage, form)
+	}, status: http.StatusOK},
 }
+
+// userChanges and userChangesForm: the property «The user changes it»
+// comes with the user page (stage 27c).
+var (
+	userChanges = struct{ mockup, page map[string][]string }{
+		mockup: langs([]string{"Personal dataThe user changes it", "Personal dataThe user changes it", "Several valuesPersonal dataThe user changes it"},
+			[]string{"Персональні даніЗмінює сам користувач", "Персональні даніЗмінює сам користувач", "Кілька значеньПерсональні даніЗмінює сам користувач"}),
+		page: langs([]string{"Personal data", "Personal data", "Several valuesPersonal data"},
+			[]string{"Персональні дані", "Персональні дані", "Кілька значеньПерсональні дані"}),
+	}
+	userChangesForm = langs([]string{"The user changes it", "Fields of users only. The user changes the value on the user page after confirming with the password and the 2FA code."},
+		[]string{"Змінює сам користувач", "Лише для полів користувачів. Користувач змінює значення на своїй сторінці, підтвердивши паролем і кодом 2FA."})
+)
 
 // TestDirectory_MatchesMockups compares the pages of the own directory
 // with their mockups, text by text, in both languages (SPEC §25.8).

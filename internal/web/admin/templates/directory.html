@@ -29,6 +29,7 @@
 </div>
 {{if or .NewUser .NewHref .RenameHref}}<div class="actions">
 {{if .NewUser}}<a class="btn" href="{{.NewUser}}">{{.T "dir.create_user"}}</a>
+{{end}}{{if .NewGroup}}<a class="btn-plain" href="{{.NewGroup}}">{{.T "dir.create_group"}}</a>
 {{end}}{{if .NewHref}}{{if eq .Open "new"}}<a class="btn-plain" href="{{.Href}}" aria-expanded="true">{{.T "dir.create_unit"}}</a>{{else}}<a class="btn-plain" href="{{.NewHref}}" aria-expanded="false">{{.T "dir.create_unit"}}</a>{{end}}
 {{end}}{{if .RenameHref}}{{if eq .Open "rename"}}<a class="btn-plain" href="{{.Href}}" aria-expanded="true">{{.T "dir.rename"}}</a>{{else}}<a class="btn-plain" href="{{.RenameHref}}" aria-expanded="false">{{.T "dir.rename"}}</a>{{end}}
 {{end}}</div>{{end}}

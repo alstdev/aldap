@@ -69,8 +69,19 @@ type Core interface {
 	AdminDirUserGroups(ctx context.Context, who core.Caller, id, join, leave string) (core.DirUser, error)
 	AdminDirBulkCheck(ctx context.Context, who core.Caller, action string, ids []string) (core.DirBulkCheck, error)
 	AdminDirBulk(ctx context.Context, who core.Caller, action string, ids []string, confirm, code string) (core.DirBulkResult, error)
-	AdminDirGroups(ctx context.Context, who core.Caller, q, name string) ([]core.DirGroup, error)
+	AdminDirGroups(ctx context.Context, who core.Caller, q core.DirGroupQuery) (core.DirGroups, error)
+	AdminDirGroup(ctx context.Context, who core.Caller, id string, page int) (core.DirGroupCard, error)
+	AdminDirGroupCreate(ctx context.Context, who core.Caller, in core.DirGroupInput) (core.DirGroup, error)
+	AdminDirGroupUpdate(ctx context.Context, who core.Caller, id string, in core.DirGroupInput) (core.DirGroup, error)
+	AdminDirGroupMembers(ctx context.Context, who core.Caller, id, add, remove string) (core.DirGroup, error)
+	AdminDirGroupDelete(ctx context.Context, who core.Caller, id string, version *int64, code string) (core.DirGroup, error)
+	AdminDirGroupRestore(ctx context.Context, who core.Caller, id string) (core.DirGroup, error)
 	AdminDirFields(ctx context.Context, who core.Caller, kind string) ([]core.DirField, error)
+	AdminDirField(ctx context.Context, who core.Caller, name string) (core.DirField, error)
+	AdminDirFieldCreate(ctx context.Context, who core.Caller, in core.DirFieldInput) (core.DirField, error)
+	AdminDirFieldUpdate(ctx context.Context, who core.Caller, name string, in core.DirFieldInput) (core.DirField, error)
+	AdminDirFieldDelete(ctx context.Context, who core.Caller, name string, confirm *int, code string) (core.DirField, error)
+	AdminDirFieldRestore(ctx context.Context, who core.Caller, name string) (core.DirField, error)
 }
 
 // Paths of the panel.
@@ -180,6 +191,8 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("POST "+pathTransition, h.transition)
 	h.mux.HandleFunc("POST "+pathAdminLink, h.adminLink)
 	h.dirRoutes()
+	h.groupRoutes()
+	h.fieldRoutes()
 	return h, nil
 }
 
@@ -310,7 +323,7 @@ var navKeys = []struct {
 	own       bool
 }{
 	{pathHome, "nav.overview", false}, {pathUsers, "nav.users", false}, {pathDir, "nav.directory", true},
-	{pathLocks, "nav.locks", false}, {pathEvents, "nav.events", false},
+	{pathGroupList, "nav.groups", true}, {pathFieldList, "nav.fields", true}, {pathLocks, "nav.locks", false}, {pathEvents, "nav.events", false},
 	{pathApps, "nav.apps", false}, {pathAdmins, "nav.admins", false}, {pathSettings, "nav.settings", false},
 }
 
