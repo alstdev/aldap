@@ -53,6 +53,10 @@ var (
 	ErrStepUp = errors.New("core: fresh 2FA code required")
 	// ErrCode: the 2FA code was not accepted.
 	ErrCode = errors.New("core: 2FA code not accepted")
+	// ErrCodeRequired: a deletion or a mass action of the own directory
+	// needs a 2FA code: the last check is older than the confirmation
+	// window.
+	ErrCodeRequired = errors.New("core: 2FA code required")
 	// ErrLink: the name or the code of a link is not valid.
 	ErrLink = errors.New("core: link not valid")
 	// ErrCSRF: the call did not carry the token of the session.
@@ -81,6 +85,11 @@ type Error struct {
 	// Rules names the rules of the password policy a new password breaks
 	// (ErrPolicy).
 	Rules []string
+	// Field names the refused value of a change of the own directory.
+	Field string
+	// Check is the list of a mass action again, when it changed since its
+	// confirmation (code confirm).
+	Check *DirBulkCheck
 }
 
 func (e *Error) Error() string {
@@ -90,7 +99,7 @@ func (e *Error) Error() string {
 // codeErrors maps the codes of the core to the sentinel errors.
 var codeErrors = map[string]error{
 	"session_required": ErrSession, "invalid_credentials": ErrCredentials, "busy": ErrBusy,
-	"step_up_required": ErrStepUp, "invalid_code": ErrCode, "invalid_link": ErrLink,
+	"step_up_required": ErrStepUp, "invalid_code": ErrCode, "code_required": ErrCodeRequired, "invalid_link": ErrLink,
 	"csrf_failed": ErrCSRF, "store_locked": ErrStoreLocked, "policy": ErrPolicy,
 	// A refused token or source is a fault of the deployment, not of the
 	// person: the page says the service is not available.
@@ -244,14 +253,16 @@ func (c *Client) do(ctx context.Context, who Caller, method, path string, in, ou
 	}
 	if resp.StatusCode >= 300 {
 		var e struct {
-			Error string   `json:"error"`
-			Code  string   `json:"code"`
-			Rules []string `json:"rules"`
+			Error string        `json:"error"`
+			Code  string        `json:"code"`
+			Rules []string      `json:"rules"`
+			Field string        `json:"field"`
+			Check *DirBulkCheck `json:"check"`
 		}
 		if json.Unmarshal(data, &e) != nil || e.Code == "" {
 			return fmt.Errorf("%w: %s %s: status %d", ErrUnavailable, method, path, resp.StatusCode)
 		}
-		return &Error{Status: resp.StatusCode, Code: e.Code, Message: e.Error, Rules: e.Rules}
+		return &Error{Status: resp.StatusCode, Code: e.Code, Message: e.Error, Rules: e.Rules, Field: e.Field, Check: e.Check}
 	}
 	if out == nil || resp.StatusCode == http.StatusNoContent {
 		return nil

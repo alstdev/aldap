@@ -1,15 +1,22 @@
 package webapi
 
 import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 
 	"aldap/internal/api"
 	"aldap/internal/config"
@@ -17,6 +24,7 @@ import (
 	"aldap/internal/events"
 	"aldap/internal/store"
 	"aldap/internal/totp"
+	"aldap/internal/web/core"
 )
 
 // ownEnv is a panel of server.mode = standalone: the own directory over a
@@ -786,5 +794,140 @@ func TestDir_Membership(t *testing.T) {
 	}
 	if n := o.ev.count(events.AdminAction, ""); n != 2 {
 		t.Fatalf("%d audit events", n)
+	}
+}
+
+// sshKey returns a new public key line.
+func sshKey(t *testing.T, comment string) string {
+	t.Helper()
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pk, err := ssh.NewPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pk))) + " " + comment
+}
+
+// TestWebClient_DirContract runs the calls of the own directory of the web
+// client against this server: every answer decodes strictly and reads the
+// same as the JSON of the server, and the refusals map to their errors.
+func TestWebClient_DirContract(t *testing.T) {
+	// Both the test calls and the client over TLS are allowed.
+	o := newOwnEnv(t, func(w *config.Web, _ *config.Ratelimit, _ *Options) {
+		for i := range w.Clients {
+			w.Clients[i].AllowCIDRs = append(w.Clients[i].AllowCIDRs, "127.0.0.0/8")
+		}
+	})
+	if _, err := o.d.CreateField(directory.FieldInput{Name: ptr("roomNumber2"), Kind: ptr(directory.KindUser),
+		Labels: &directory.Labels{EN: "Room", UK: "Кабінет"}, Type: ptr(directory.TypeString)}, "test"); err != nil {
+		t.Fatal(err)
+	}
+	c := liveClient(t, o.env, adminToken)
+	ctx := context.Background()
+	l := o.sessions[admin]
+	who := core.Caller{Addr: netip.MustParseAddr(browserIP), Session: l.Session, CSRF: l.CSRF}
+	same := func(name string, got any, err error, path string) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		r := o.as(l, "GET", path, nil)
+		var raw any
+		if err := json.Unmarshal(r.body, &raw); err != nil {
+			t.Fatal(err)
+		}
+		if g := generic(t, got); !reflect.DeepEqual(g, raw) {
+			t.Fatalf("%s differs:\n got %v\nwant %v", name, g, raw)
+		}
+	}
+
+	info, err := c.AdminDirInfo(ctx, who)
+	same("info", info, err, "dir/info")
+	ous, err := c.AdminDirOUs(ctx, who)
+	same("units", map[string]any{"items": ous, "total": len(ous)}, err, "dir/ous")
+
+	expires := o.clk.now().Add(30 * 24 * time.Hour).UTC().Format(time.RFC3339)
+	in := core.DirUserInput{UID: ptr("o.koval"), GivenName: ptr("Olena"), SN: ptr("Koval"), DisplayName: ptr("Olena K."), Mail: ptr("o.koval@example.org"),
+		TelephoneNumber: &[]string{"+1 555 0100"}, Mobile: &[]string{"+1 555 0101"}, Title: ptr("Accountant"), DepartmentNumber: ptr("Finance"),
+		O: ptr("Example Org"), EmployeeNumber: ptr("1047"), Description: ptr("Books"), PreferredLanguage: ptr("uk"), Expires: &expires,
+		UIDNumber: ptr(int64(10042)), HomeDirectory: ptr("/data/koval"), LoginShell: ptr("/bin/sh"), SSHPublicKey: &[]string{sshKey(t, "olena@laptop")},
+		Fields: map[string][]string{"roomNumber2": {"214"}}, Parent: ptr(o.people)}
+	u, err := c.AdminDirUserCreate(ctx, who, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := o.group(t, "team", u.ID)
+	o.group(t, "staff", g.ID)
+	card, err := c.AdminDirUser(ctx, who, u.ID)
+	same("card", card, err, "dir/users/"+u.ID)
+	if len(card.SSHKeys) != 1 || card.SSHKeys[0].Added == nil || len(card.Nested) != 1 || card.Account == nil || card.PrimaryGID == 0 || len(card.History) == 0 || card.Fields["roomNumber2"][0] != "214" {
+		t.Fatalf("the card has empty fields: %+v", card)
+	}
+	entries, err := c.AdminDirEntries(ctx, who, core.DirEntryQuery{Parent: o.people, PerPage: 7})
+	same("entries", entries, err, "dir/entries?parent="+o.people+"&per_page=7")
+	if entries.Total != 1 || entries.Items[0].Expires == nil {
+		t.Fatalf("entries: %+v", entries)
+	}
+	groups, err := c.AdminDirGroups(ctx, who, "", "team")
+	same("groups", map[string]any{"items": groups, "total": len(groups)}, err, "dir/groups?name=team")
+	fields, err := c.AdminDirFields(ctx, who, core.DirKindUser)
+	same("fields", map[string]any{"items": fields, "total": len(fields)}, err, "dir/fields?kind=user")
+
+	// Changes.
+	if _, err := c.AdminDirUserUpdate(ctx, who, u.ID, core.DirUserInput{Title: ptr("Lead"), Version: ptr(u.Version - 1)}); !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("an old version: %v", err)
+	}
+	var refusal *core.Error
+	if _, err := c.AdminDirUserCreate(ctx, who, core.DirUserInput{UID: ptr("o.koval"), SN: ptr("Other"), Parent: ptr(o.people)}); !errors.As(err, &refusal) || refusal.Code != "exists" || refusal.Field != "uid" {
+		t.Fatalf("a taken login: %v", err)
+	}
+	if _, err := c.AdminDirUserGroups(ctx, who, u.ID, "", g.ID); err != nil {
+		t.Fatal(err)
+	}
+	unit, err := c.AdminDirOUCreate(ctx, who, core.DirOUInput{Name: ptr("sales"), Parent: ptr(o.people)})
+	if err != nil || unit.Parent != o.people {
+		t.Fatalf("new unit: %+v %v", unit, err)
+	}
+	if unit, err = c.AdminDirOUUpdate(ctx, who, unit.ID, core.DirOUInput{Name: ptr("sales-east")}); err != nil || unit.Name != "sales-east" {
+		t.Fatalf("rename: %+v %v", unit, err)
+	}
+
+	// Deletions and mass actions: a code once the window passed.
+	check, err := c.AdminDirBulkCheck(ctx, who, core.BulkDisable, []string{u.ID})
+	if err != nil || len(check.Users) != 1 || check.Users[0].UID != "o.koval" || check.Confirm == "" {
+		t.Fatalf("check: %+v %v", check, err)
+	}
+	sess, err := c.AdminSession(ctx, who)
+	if err != nil || sess.ConfirmUntil == nil {
+		t.Fatalf("session: %+v %v", sess, err)
+	}
+	o.clk.add(ConfirmWindow + time.Second)
+	if _, err := c.AdminDirBulk(ctx, who, core.BulkDisable, []string{u.ID}, check.Confirm, ""); !errors.Is(err, core.ErrCodeRequired) {
+		t.Fatalf("after the window: %v", err)
+	}
+	if err := c.AdminDirOUDelete(ctx, who, unit.ID, nil, "000000"); !errors.Is(err, core.ErrCode) {
+		t.Fatalf("a wrong code: %v", err)
+	}
+	if err := c.AdminDirOUDelete(ctx, who, unit.ID, &unit.Version, o.codeFor(admin)); err != nil {
+		t.Fatalf("delete a unit: %v", err)
+	}
+	if _, err := o.d.UpdateUser(u.ID, directory.UserInput{Title: ptr("Changed")}, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.AdminDirBulk(ctx, who, core.BulkDisable, []string{u.ID}, "1.stale", ""); !errors.As(err, &refusal) || refusal.Code != "confirm" || refusal.Check == nil || refusal.Check.Confirm == "" {
+		t.Fatalf("a changed list: %v", err)
+	}
+	res, err := c.AdminDirBulk(ctx, who, core.BulkDisable, []string{u.ID}, refusal.Check.Confirm, "")
+	if err != nil || len(res.Changed) != 1 {
+		t.Fatalf("disable: %+v %v", res, err)
+	}
+	if u, err = c.AdminDirUserDelete(ctx, who, u.ID, nil, ""); err != nil || u.Deleted == nil {
+		t.Fatalf("delete: %+v %v", u, err)
+	}
+	if u, err = c.AdminDirUserRestore(ctx, who, u.ID); err != nil || u.Deleted != nil {
+		t.Fatalf("restore: %+v %v", u, err)
 	}
 }
