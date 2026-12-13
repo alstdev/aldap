@@ -1,0 +1,25 @@
+[profile.linux]
+listen       = [":637"]
+transport    = "ldaps"
+virtual_base = "ou=linux,dc=aldap"
+bases        = ["ou=people,dc=example,dc=org"]
+# Only the members of this group of the own directory, nested groups included.
+filter       = "(&(objectClass=inetOrgPerson)(memberOf=cn=linux-users,ou=groups,dc=example,dc=org))"
+
+[profile.linux.client_bind]
+dn            = "cn=linux,ou=services,dc=aldap"
+password_file = "/run/secrets/linux_bind"
+
+[profile.linux.user_bind]
+require_membership = true
+
+[profile.linux.attrs]
+allow = ["uid", "cn", "gecos", "uidNumber", "gidNumber", "homeDirectory", "loginShell", "sshPublicKey", "objectClass", "memberUid"]
+
+# The primary group of the users: gid_number is the gidNumber of the group
+# "users" of the own directory (aldapctl dir group show users).
+[profile.linux.groups.aldap-users]
+description       = "Users of the Linux servers"
+objectclass       = "posixGroup"
+gid_number        = 10000
+members.ad_groups = ["cn=linux-users,ou=groups,dc=example,dc=org"]

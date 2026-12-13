@@ -1,15 +1,18 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"aldap/internal/config"
 	"aldap/internal/ldapfilter"
 )
 
 // Stage 29a: the example deploy/compose/standalone.yml (SPEC §29.6).
+// Stage 29b: the Linux server of docs/standalone.md (deploy/linux-client).
 
 // TestComposeExample_Standalone: the core in standalone mode with the panel
 // and the user page (pagesExample), the own directory and no other: no
@@ -45,5 +48,58 @@ func TestComposeExample_Standalone(t *testing.T) {
 	head := repoFile(t, filepath.Join("deploy", "compose", "standalone.yml"))
 	if !strings.Contains(head, "only copy of the directory") || !strings.Contains(head, `"Backup and restore"`) {
 		t.Error("standalone.yml does not say that the store is the only copy of the directory")
+	}
+}
+
+// TestLinuxClient_DocsInSync: the settings docs/standalone.md gives for a
+// Linux server are the files the bench of `make integration-linux` tests,
+// word for word (a block inside a list item is indented by three spaces).
+func TestLinuxClient_DocsInSync(t *testing.T) {
+	doc := repoFile(t, filepath.Join("docs", "standalone.md"))
+	for _, name := range []string{"profile.toml", "sssd.conf", "sshd_config", "pam_sshd"} {
+		want := repoFile(t, filepath.Join("deploy", "linux-client", name))
+		var indented strings.Builder
+		for line := range strings.Lines(want) {
+			if strings.TrimSpace(line) != "" {
+				indented.WriteString("   ")
+			}
+			indented.WriteString(line)
+		}
+		if !strings.Contains(doc, "\n"+want+"```") && !strings.Contains(doc, "\n"+indented.String()+"   ```") {
+			t.Errorf("docs/standalone.md has no block equal to deploy/linux-client/%s", name)
+		}
+	}
+}
+
+// TestLinuxClient_ProfileFitsExample: the profile of a Linux server,
+// added to the configuration of standalone.yml as docs/standalone.md
+// says, is valid and draws no warning.
+func TestLinuxClient_ProfileFitsExample(t *testing.T) {
+	_, text := exampleConfig(t, "standalone")
+	text += "\n" + repoFile(t, filepath.Join("deploy", "linux-client", "profile.toml"))
+	path := filepath.Join(t.TempDir(), "aldap.toml")
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.LoadFile(path, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep := (config.Validator{}).Validate(cfg)
+	if !rep.OK() {
+		t.Fatalf("configuration invalid:\n%s", rep.Error())
+	}
+	for _, w := range rep.Warnings {
+		// The secret file exists in the container only.
+		if strings.HasPrefix(w.Path, "profile.linux") && w.Path != "profile.linux.client_bind.password_file" {
+			t.Errorf("warning: %s", w)
+		}
+	}
+	p := cfg.Profiles["linux"]
+	if p.VirtualBase == "" || !p.UserBind.RequireMembership || slices.Contains(p.Attrs.Allow, "mail") {
+		t.Errorf("profile linux: virtual_base %q, require_membership %v, allow %v", p.VirtualBase, p.UserBind.RequireMembership, p.Attrs.Allow)
+	}
+	if g := p.Groups["aldap-users"]; g.ObjectClass != "posixGroup" || g.GIDNumber != cfg.Directory.Posix.GIDMin {
+		t.Errorf("group aldap-users: %q %d, want posixGroup with the gidNumber of the first group", g.ObjectClass, g.GIDNumber)
 	}
 }

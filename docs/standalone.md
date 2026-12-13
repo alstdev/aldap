@@ -599,6 +599,183 @@ page; the first start and the first steps in the panel are in docs/web.md, «Run
 «Standalone». The configuration of the core is `deploy/compose/standalone/aldap/aldap.toml`: the
 root of the directory, one profile for an application and the API for the web containers.
 
+## Connecting an application
+
+Each application gets its own profile: its own port, service account, attributes and virtual tree.
+The example has one, `app` (`deploy/compose/standalone/aldap/aldap.toml`). The application needs:
+
+| Setting | Value in the example |
+|---|---|
+| server | `ldaps://<host>:1636` (host port `ALDAP_LDAPS_PORT`; the profile listens on 636 in the container) |
+| CA certificate | the built-in CA of ALDAP, copied out of the core (below) |
+| service account | `cn=app,ou=services,dc=aldap`, the password from `standalone/secrets/app_bind` |
+| users | base `ou=users,ou=app,dc=aldap`, filter `(objectClass=inetOrgPerson)`, login attribute `uid` (or `mail`) |
+| groups | base `ou=groups,ou=app,dc=aldap`, `groupOfNames` with `member`; the user carries `memberOf` |
+
+```sh
+cd deploy/compose
+docker compose -f standalone.yml cp aldap:/var/lib/aldap/ca/ca.crt ./aldap-ca.crt
+LDAPTLS_CACERT=./aldap-ca.crt ldapsearch -LLL -H ldaps://127.0.0.1:1636 -x \
+  -D cn=app,ou=services,dc=aldap -y <(sudo cat standalone/secrets/app_bind) \
+  -b ou=users,ou=app,dc=aldap '(uid=*)' uid cn mail memberOf
+```
+
+- The application sees only what `attrs.allow` of its profile lets through, only the users of its
+  `bases` and `filter`, and never the DNs of the directory.
+- A user signs in after setting a password by a link (the card of the user in the panel).
+- The certificate names the host by `tls.san` (`aldap`, `localhost` and `127.0.0.1` in the
+  example): add the name the application uses.
+- Another application: another `[profile.<name>]` with its own `listen` port, `client_bind` and
+  `virtual_base`, the port published in `standalone.yml` (`ports:` of `aldap`) and its own secret file
+  (`secrets:` of `aldap` and the list `secrets:` at the end).
+
+## Connecting a Linux server
+
+A Linux server reads users, groups and SSH keys from its own profile through SSSD; the users sign
+in over SSH with a key or a password. `make integration-linux` checks this setup with the SSSD and
+OpenSSH packages of Ubuntu 24.04 LTS (`deploy/linux-client`, `cmd/aldap/linux_test.go`).
+
+### In ALDAP
+
+1. Create the group of the people allowed on the servers, `linux-users` in `groups` (the panel,
+   «Groups», or `aldapctl dir group add linux-users --parent groups --member alice`). Nested groups
+   count (`member_of = "nested"` in the example).
+2. Find the `gidNumber` of the group `users` (`directory.posix.primary_group`): `10000` in a new
+   directory.
+
+   ```sh
+   docker compose -f standalone.yml exec aldap /usr/local/bin/aldapctl dir group show users
+   ```
+
+3. Add the profile to `standalone/aldap/aldap.toml`, with that number in `gid_number`:
+
+   ```toml
+   [profile.linux]
+   listen       = [":637"]
+   transport    = "ldaps"
+   virtual_base = "ou=linux,dc=aldap"
+   bases        = ["ou=people,dc=example,dc=org"]
+   # Only the members of this group of the own directory, nested groups included.
+   filter       = "(&(objectClass=inetOrgPerson)(memberOf=cn=linux-users,ou=groups,dc=example,dc=org))"
+
+   [profile.linux.client_bind]
+   dn            = "cn=linux,ou=services,dc=aldap"
+   password_file = "/run/secrets/linux_bind"
+
+   [profile.linux.user_bind]
+   require_membership = true
+
+   [profile.linux.attrs]
+   allow = ["uid", "cn", "gecos", "uidNumber", "gidNumber", "homeDirectory", "loginShell", "sshPublicKey", "objectClass", "memberUid"]
+
+   # The primary group of the users: gid_number is the gidNumber of the group
+   # "users" of the own directory (aldapctl dir group show users).
+   [profile.linux.groups.aldap-users]
+   description       = "Users of the Linux servers"
+   objectclass       = "posixGroup"
+   gid_number        = 10000
+   members.ad_groups = ["cn=linux-users,ou=groups,dc=example,dc=org"]
+   ```
+
+4. Create the password of the profile and publish its port. In `standalone.yml`, service `aldap`:
+   add `- "${ALDAP_LINUX_PORT:-1637}:637"` to `ports:` and `- linux_bind` to `secrets:`; in the list
+   `secrets:` at the end add `linux_bind: { file: ./standalone/secrets/linux_bind }`.
+
+   ```sh
+   ( umask 077; openssl rand -hex 24 | tr -d '\n' > standalone/secrets/linux_bind )
+   sudo chown 65532:65532 standalone/secrets/linux_bind      # rootless podman: podman unshare chown 65532:65532 standalone/secrets/linux_bind
+   sudo chmod 0400 standalone/secrets/linux_bind
+   docker compose -f standalone.yml up -d --wait aldap
+   ```
+
+What the profile does:
+
+- Only the people of `linux-users` exist on the server, and only they can sign in
+  (`require_membership`). Someone removed from the group is unknown to the server.
+- The server gets the Linux fields and the keys, nothing more: no mail, phones or other fields.
+- The groups of the own directory are not `posixGroup` for the profiles (docs/DECISIONS.md
+  «`posixGroup` of the groups of the own directory», open): the virtual group `aldap-users` gives
+  the primary group a name on the server and lists its members in `memberUid`. Another group the
+  server needs is another virtual group with its own `gid_number`, one that no group of the
+  directory has.
+- `uidNumber` starts at `directory.posix.uid_min` (10000). Local accounts of a server get numbers
+  from 1000 (`UID_MIN` in `/etc/login.defs`): keep the two ranges apart.
+
+### On the server (Debian, Ubuntu)
+
+```sh
+sudo apt-get install sssd-ldap libnss-sss libpam-sss
+sudo install -m 0644 aldap-ca.crt /etc/sssd/aldap-ca.crt          # the CA of ALDAP (above)
+```
+
+`/etc/sssd/sssd.conf`, a file of `root` with mode `0600` (sssd.conf(5) requires it), with
+the address of ALDAP in `ldap_uri` (the name must be in `tls.san`) and the password from
+`standalone/secrets/linux_bind`:
+
+```ini
+[sssd]
+services = nss, pam, ssh
+domains = aldap
+
+[domain/aldap]
+id_provider = ldap
+auth_provider = ldap
+access_provider = ldap
+ldap_uri = ldaps://aldap.example.org:1637
+ldap_tls_cacert = /etc/sssd/aldap-ca.crt
+ldap_tls_reqcert = demand
+ldap_schema = rfc2307
+ldap_search_base = ou=linux,dc=aldap
+ldap_default_bind_dn = cn=linux,ou=services,dc=aldap
+ldap_default_authtok = THE-PASSWORD-OF-THE-PROFILE
+ldap_access_filter = (objectClass=posixAccount)
+```
+
+`/etc/ssh/sshd_config.d/aldap.conf` (read when `/etc/ssh/sshd_config` has `Include
+/etc/ssh/sshd_config.d/*.conf`, as on Ubuntu):
+
+```
+# SSH keys of the users come from ALDAP through SSSD (sss_ssh_authorizedkeys(1)).
+AuthorizedKeysCommand /usr/bin/sss_ssh_authorizedkeys
+AuthorizedKeysCommandUser nobody
+```
+
+In `/etc/pam.d/sshd`, right after the line `@include common-account`:
+
+```
+account    [success=1 default=ignore]  pam_localuser.so
+account    required                    pam_sss.so
+```
+
+The line of `pam_sss` in `common-account` ignores a user that SSSD does not know, so that local
+accounts work. A person disabled or removed in ALDAP becomes such a user, while the key can still
+come from the cache of SSSD: without these two lines sshd accepts that key. With them every user
+who is not in `/etc/passwd` needs the approval of SSSD; local accounts skip it.
+
+```sh
+sudo pam-auth-update --enable mkhomedir      # the home directory is created at the first sign-in
+sudo systemctl restart sssd ssh
+getent passwd alice                          # alice:*:10000:10000:Alice Example:/home/alice:/bin/bash
+id alice                                     # groups: aldap-users
+sss_ssh_authorizedkeys alice                 # the keys of alice
+```
+
+Behaviour:
+
+- A person disabled, past the end of access, blocked in ALDAP, marked for deletion or removed from
+  `linux-users` cannot sign in from the next attempt, with a password or a key: SSSD asks ALDAP at
+  every sign-in.
+- A password is checked by ALDAP at every sign-in; the server keeps none (`cache_credentials` is
+  off by default).
+- When the server cannot reach ALDAP, nobody signs in with a password, and SSSD decides on a key by
+  the last answer of ALDAP (sssd-ldap(5), `ldap_access_filter`): someone disabled while the server
+  is cut off keeps access by key until the server reaches ALDAP again. Local accounts are not
+  affected: keep one for administration.
+- All sign-ins of a server reach ALDAP from its address: the limits by address
+  (`ratelimit.ip`, 20 failed sign-ins in 5 minutes) count the wrong passwords of all its users
+  together. A profile may set its own values (`[profile.linux.ratelimit.ip]`); the limit by account
+  stays.
+
 ## Backup and restore
 
 `aldapctl store backup` copies `directory.db` together with `vault.db` and `replica.db`; the copies

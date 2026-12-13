@@ -32,11 +32,12 @@ updates:
         applies-to: version-updates
         update-types: [minor, patch]
 
-  # Base images of the Dockerfiles (the product image and the Samba test
-  # bench). Their tags come from build arguments; build.sh pins every build
-  # to the digest of the pulled tag (docs/release.md «Base images»).
+  # Base images of the Dockerfiles (the product image and the test benches
+  # of Samba and of a Linux server). Their tags come from build arguments;
+  # build.sh pins every build to the digest of the pulled tag
+  # (docs/release.md «Base images»).
   - package-ecosystem: docker
-    directories: [/, /deploy/samba-dc]
+    directories: [/, /deploy/samba-dc, /deploy/linux-client]
     schedule: { interval: weekly }
     groups:
       docker-minor-patch:

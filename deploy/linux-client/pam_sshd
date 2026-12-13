@@ -1,0 +1,2 @@
+account    [success=1 default=ignore]  pam_localuser.so
+account    required                    pam_sss.so

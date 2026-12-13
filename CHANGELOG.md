@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.32.1]
+- Fixed: a client that sends the password policy request control with its bind, as SSSD does, was disconnected with «malformed request». The listener now reads every request control by its type, criticality and value and decodes the value only of the paged results control, the one it acts on; a control with a broken value is still refused. This affects every mode.
+- Stage 29b: connecting an application and a Linux server to the own directory (docs/standalone.md «Connecting an application», «Connecting a Linux server»): a profile of its own for the servers, SSSD settings for users, groups and SSH keys, and the lines of PAM for sshd that refuse a key of a disabled or removed account still kept in the cache of SSSD. `make integration-linux` signs in to a Linux server in a container with a key and a password and checks the refusals (`deploy/linux-client`, `.github/workflows/linux.yml`).
+
 ## [0.32.0]
 - Stage 29a: the fourth Compose example `deploy/compose/standalone.yml` runs ALDAP as the directory itself (`server.mode = "standalone"`) with the administrator panel and the user page: the store with the directory in a volume of the core alone, the two web containers on an internal network of their own with a token each, the same limits and hardening as the other examples. The first start and the first steps in the panel (the group of administrators, the first users, links for passwords): docs/web.md «Standalone».
 

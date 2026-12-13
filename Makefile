@@ -85,6 +85,20 @@ integration: ## Integration tests against in-memory LDAP and e2e clients
 	@mkdir -p artifacts
 	CGO_ENABLED=1 $(GOTESTSUM) $(GOTESTSUM_FLAGS) --junitfile artifacts/junit-integration.xml --jsonfile artifacts/integration.json -- -race -tags integration -timeout 20m ./...
 
+.PHONY: integration-linux
+# Linux server bench (deploy/linux-client, docs/standalone.md "Connecting a
+# Linux server"): the test starts a standalone daemon on 127.0.0.1 and the
+# image in the host network; SSSD reads users, groups and SSH keys from it,
+# OpenSSH signs them in. LINUX_BUILD_FLAGS passes extra docker build flags
+# (a proxy, an apt CA as the build secret apt_ca, another BASE).
+LINUX_IMAGE ?= aldap-linux-client:test
+LINUX_BUILD_FLAGS ?=
+integration-linux: ## Integration tests of a Linux server (SSSD, OpenSSH) in Docker
+	@mkdir -p artifacts
+	docker build $(LINUX_BUILD_FLAGS) -t $(LINUX_IMAGE) deploy/linux-client
+	ALDAP_TEST_LINUX_IMAGE=$(LINUX_IMAGE) \
+	CGO_ENABLED=1 $(GOTESTSUM) $(GOTESTSUM_FLAGS) --junitfile artifacts/junit-linux.xml --jsonfile artifacts/linux.json -- -race -tags integration_linux -run '^TestLinux_' -timeout 10m ./cmd/aldap/
+
 .PHONY: integration-samba
 # Samba AD bench (deploy/samba-dc, docs/samba.md): init.sh generates the passwords
 # and the LDAPS CA into deploy/samba-dc/secrets/ (git-ignored) and exports the CA
@@ -140,7 +154,7 @@ licenses: ## Check dependency licenses and regenerate THIRD_PARTY_LICENSES.md
 
 .PHONY: shellcheck
 shellcheck: ## shellcheck all scripts
-	shellcheck -x build.sh $(wildcard scripts/*.sh) $(wildcard deploy/samba-dc/*.sh)
+	shellcheck -x build.sh $(wildcard scripts/*.sh) $(wildcard deploy/samba-dc/*.sh) $(wildcard deploy/linux-client/*.sh)
 
 .PHONY: web-compat
 web-compat: ## Browser compatibility of the web interface (SPEC §20.6), with a planted-sample self-test

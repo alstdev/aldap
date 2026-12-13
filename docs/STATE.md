@@ -2,6 +2,14 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 29b — підключення застосунку й сервера Linux, версія 0.32.1 (2026-12-13)
+- `docs/standalone.md`: «Connecting an application» і «Connecting a Linux server» — окремий профіль `linux`, SSSD (`sssd.conf`), ключі SSH через `sss_ssh_authorizedkeys`, рядки PAM для `sshd`, `mkhomedir`, поведінка без зв'язку з ALDAP і ліміти за адресою.
+- Виправлено слухач (усі режими): керівний елемент запиту password policy від SSSD без значення розривав з'єднання («malformed request»). Тепер декодується лише значення paged results. Те саме виправлення для `main` чекає власника (`docs/DECISIONS.md`, OPEN).
+- Розрив безпеки на сервері Linux: ключ вимкненого акаунта з кешу SSSD приймався. Закрито рядками `pam_localuser` + `account required pam_sss.so` у `/etc/pam.d/sshd`; без них `TestLinux_Server/disabled_key_cached` падає.
+- Стенд `deploy/linux-client` (Ubuntu 24.04 LTS, SSSD, OpenSSH), `make integration-linux`, `.github/workflows/linux.yml`; `TestLinux_Server` (`integration_linux`): getent, групи, ключі, вхід ключем і паролем, локальний акаунт, відмови. `TestLinuxClient_DocsInSync` і `TestLinuxClient_ProfileFitsExample` — у `make test`.
+- Не перевірено: інші дистрибутиви (Debian, RHEL), `podman`.
+- Далі: 29c — відновлення під навантаженням, навантажувальний тест, перенесення й резервна копія в документації, `docs/limitations.md`, `docs/THREAT_MODEL.md`.
+
 ## Stage 29a — приклад compose `standalone`, версія 0.32.0 (2026-12-13)
 - Stage 29 поділено на 29a–29c (`docs/DECISIONS.md` 2026-12-13): 29a — приклад compose; 29b — підключення застосунку й сервера Linux, перевірка входу в контейнері; 29c — відновлення під навантаженням, навантажувальний тест, `docs/limitations.md`, `docs/THREAT_MODEL.md`.
 - `deploy/compose/standalone.yml` і `deploy/compose/standalone/{aldap,admin,portal}`: ядро в `standalone`, панель, сторінка користувача; мережа `web` 10.89.40.0/24; секретів сервера каталогу немає; варіант Keyholder закоментовано, як у `vault.yml`.

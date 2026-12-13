@@ -1,0 +1,3 @@
+# SSH keys of the users come from ALDAP through SSSD (sss_ssh_authorizedkeys(1)).
+AuthorizedKeysCommand /usr/bin/sss_ssh_authorizedkeys
+AuthorizedKeysCommandUser nobody
