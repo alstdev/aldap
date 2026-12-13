@@ -136,6 +136,7 @@ func (d *Directory) createUser(in UserInput, by string) (User, []events.Event, e
 	if _, err := applyUser(u, in); err != nil {
 		return User{}, nil, err
 	}
+	stampKeys(u, d.o.Now())
 	if u.CN == "" {
 		u.CN = defaultCN(u)
 	}
@@ -203,6 +204,7 @@ func (d *Directory) updateUser(id string, in UserInput, by string) (User, []even
 	if err != nil {
 		return User{}, nil, err
 	}
+	stampKeys(n.User, d.o.Now())
 	if in.Disabled != nil {
 		n.User.Disabled = *in.Disabled
 	}
@@ -264,7 +266,7 @@ func (d *Directory) userView(e *entry) User {
 		DepartmentNumber: u.DepartmentNumber, O: u.O, EmployeeNumber: u.EmployeeNumber, Description: u.Description,
 		PreferredLanguage: u.PreferredLanguage, Disabled: u.Disabled, Parent: e.Parent,
 		UIDNumber: u.UIDNumber, HomeDirectory: u.HomeDirectory, LoginShell: u.LoginShell,
-		SSHPublicKey: slices.Clone(u.SSHPublicKey), Fields: d.fieldValues(e),
+		SSHPublicKey: slices.Clone(u.SSHPublicKey), SSHKeys: sshKeys(u), Fields: d.fieldValues(e),
 		Groups: d.refs(d.memberOf[e.ID]), Created: e.Created, Modified: e.Modified, Version: e.Version,
 	}
 	if u.Expires != nil {

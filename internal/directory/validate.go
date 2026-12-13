@@ -29,7 +29,24 @@ var (
 	// ErrUnavailable reports a directory that is not loaded: the store is
 	// locked or the file could not be read.
 	ErrUnavailable = errors.New("the own directory is not available: the store is locked")
+	// ErrInUse refuses to rename, move or delete an organizational unit
+	// that is the search base of a profile or holds one (InUseError).
+	ErrInUse = errors.New("applications search in this organizational unit")
 )
+
+// InUseError names the profiles whose search base an organizational unit
+// is or holds: renaming, moving or deleting it would leave them without
+// their users.
+type InUseError struct {
+	Profiles []string
+}
+
+func (e *InUseError) Error() string {
+	return "the profiles " + strings.Join(e.Profiles, ", ") + " search in this organizational unit: change their bases first"
+}
+
+// Unwrap returns ErrInUse.
+func (e *InUseError) Unwrap() error { return ErrInUse }
 
 // FieldError names the field a change was refused for and why.
 type FieldError struct {

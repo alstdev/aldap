@@ -106,7 +106,9 @@ SPEC §25, §29.2; docs/standalone.md. `{id}` is the `entryUUID` of the entry.
 - `POST` creates (`201`, the entry); `PATCH` sends only the fields it changes, an empty value
   clears an optional field; `"version"` in the body, or `?version=` for `DELETE`, refuses the call
   with `409 changed` when the entry was changed in between. A unit is deleted only when empty
-  (`409 not_empty`); a move into its own subtree or a group cycle is `409 cycle`.
+  (`409 not_empty`); a move into its own subtree or a group cycle is `409 cycle`. A unit that is the
+  search base of a profile, or holds one, is not renamed, moved or deleted (`409 in_use`, the
+  message names the profiles): change the bases of the profiles first.
 - A refusal of a value names it: `400 invalid` or `409 exists` with `"field"`. The texts never
   repeat a value of an entry.
 - While the store is locked or the file could not be read: `503 unavailable`.

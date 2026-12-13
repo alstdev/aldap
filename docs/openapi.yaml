@@ -711,6 +711,16 @@ components:
         homeDirectory: { type: string, description: "set for this user only; absent: the template of directory.posix.home" }
         loginShell: { type: string, description: "set for this user only; absent: directory.posix.shell" }
         sshPublicKey: { type: array, items: { type: string }, description: "type, base64 and comment" }
+        sshKeys:
+          type: array
+          description: the keys of sshPublicKey in the same order, described
+          items:
+            type: object
+            properties:
+              type: { type: string, description: "ssh-ed25519, sk-ssh-ed25519@openssh.com, ecdsa-sha2-nistp256, ssh-rsa, ..." }
+              comment: { type: string }
+              fingerprint: { type: string, description: "SHA256:..." }
+              added: { type: string, format: date-time, description: "when the key was added; absent when not known" }
         fields: { $ref: "#/components/schemas/DirFieldValues" }
         parent: { type: string, description: "entryUUID of the unit; empty: the root" }
         deleted: { type: string, format: date-time, description: "when the user was marked for deletion; absent: not marked" }
@@ -1231,7 +1241,8 @@ paths:
         - { name: id, in: path, required: true, schema: { type: string }, description: entryUUID }
       description: |
         Renames or moves a unit; the entries under it move with it and keep their entryUUID.
-        409 cycle when the parent is the unit itself or below it, 409 exists, 409 changed.
+        409 cycle when the parent is the unit itself or below it, 409 exists, 409 changed;
+        409 in_use when the unit is the search base of a profile or holds one (the message names the profiles).
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DirOUInput" } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DirOU" } } } }
@@ -1244,7 +1255,7 @@ paths:
       parameters:
         - { name: id, in: path, required: true, schema: { type: string }, description: entryUUID }
         - { name: version, in: query, schema: { type: integer, minimum: 1 }, description: "when sent, the version of the unit now (409 changed otherwise)" }
-      description: Deletes an empty unit with its history; 409 not_empty while it holds any entry.
+      description: Deletes an empty unit with its history; 409 not_empty while it holds any entry, 409 in_use when it is the search base of a profile or holds one.
       responses:
         "204": { description: deleted }
         "400": { $ref: "#/components/responses/Err" }

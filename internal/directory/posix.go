@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -374,4 +375,57 @@ func printableASCII(s string) bool {
 		}
 	}
 	return s != ""
+}
+
+// keyFingerprint returns the SHA256 fingerprint of a key line kept by
+// normalizeSSHKey, with its type and comment; ok is false for a line that
+// does not parse.
+func keyFingerprint(line string) (typ, comment, fp string, ok bool) {
+	pk, c, _, _, err := ssh.ParseAuthorizedKey([]byte(line))
+	if err != nil {
+		return "", "", "", false
+	}
+	return pk.Type(), strings.TrimSpace(c), ssh.FingerprintSHA256(pk), true
+}
+
+// stampKeys records when each key of u was added: a key kept from before
+// keeps its date, a new one gets now, and the dates of removed keys go.
+func stampKeys(u *userData, now time.Time) {
+	if len(u.SSHPublicKey) == 0 {
+		u.SSHKeyAdded = nil
+		return
+	}
+	added := make(map[string]time.Time, len(u.SSHPublicKey))
+	for _, line := range u.SSHPublicKey {
+		_, _, fp, ok := keyFingerprint(line)
+		if !ok {
+			continue
+		}
+		if t, had := u.SSHKeyAdded[fp]; had {
+			added[fp] = t
+		} else {
+			added[fp] = now.UTC()
+		}
+	}
+	u.SSHKeyAdded = added
+}
+
+// sshKeys describes the keys of u in their order.
+func sshKeys(u *userData) []SSHKey {
+	out := make([]SSHKey, 0, len(u.SSHPublicKey))
+	for _, line := range u.SSHPublicKey {
+		typ, comment, fp, ok := keyFingerprint(line)
+		if !ok {
+			continue
+		}
+		k := SSHKey{Type: typ, Comment: comment, Fingerprint: fp}
+		if t, had := u.SSHKeyAdded[fp]; had {
+			k.Added = &t
+		}
+		out = append(out, k)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }

@@ -89,6 +89,8 @@ func dirError(w http.ResponseWriter, err error) {
 		code = "deleted"
 	case errors.Is(err, directory.ErrNotDeleted):
 		code = "not_deleted"
+	case errors.Is(err, directory.ErrInUse):
+		code = "in_use"
 	case errors.Is(err, directory.ErrUnavailable):
 		writeError(w, http.StatusServiceUnavailable, "unavailable", err.Error())
 		return

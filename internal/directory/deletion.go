@@ -40,6 +40,9 @@ type BulkInput struct {
 	Action  string   `json:"action"`
 	IDs     []string `json:"ids"`
 	Confirm string   `json:"confirm,omitempty"`
+	// Always asks for the confirmation of the list whatever its length:
+	// the panel shows every list before the change (SPEC §25.8).
+	Always bool `json:"-"`
 }
 
 // BulkResult reports a mass action: the users it changed and those it
@@ -216,7 +219,7 @@ func (d *Directory) bulk(in BulkInput, by string) (BulkResult, []events.Event, e
 		todo = append(todo, e)
 		res.Changed = append(res.Changed, ref)
 	}
-	if len(todo) > d.o.MassGuard && !d.bulkConfirmed(in.Confirm, in.Action, todo) {
+	if d.unconfirmed(in, todo) {
 		token, err := d.bulkToken(in.Action, todo, d.o.Now())
 		if err != nil {
 			return BulkResult{}, nil, err
@@ -243,6 +246,14 @@ func (d *Directory) bulk(in BulkInput, by string) (BulkResult, []events.Event, e
 		return BulkResult{}, nil, err
 	}
 	return res, evs, nil
+}
+
+// unconfirmed reports a mass action that needs the confirmation of its
+// list and does not carry it: above privacy.mass_guard, or always with
+// in.Always when anything would change.
+func (d *Directory) unconfirmed(in BulkInput, todo []*entry) bool {
+	need := len(todo) > d.o.MassGuard || (in.Always && len(todo) > 0)
+	return need && !d.bulkConfirmed(in.Confirm, in.Action, todo)
 }
 
 // bulkToken is the confirmation of a mass action over entries at now:

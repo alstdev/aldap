@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"reflect"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -217,7 +218,28 @@ func dirSettings(cfg *config.Config) directory.Settings {
 	return directory.Settings{BaseDN: l.BaseDN, UniqueMail: l.UniqueMail, NestedMemberOf: l.MemberOf == "nested",
 		Posix: directory.Posix{Enabled: p.Enabled, UIDMin: int64(p.UIDMin), GIDMin: int64(p.GIDMin),
 			PrimaryGroup: p.PrimaryGroup, Home: p.Home, Shell: p.Shell},
-		MassGuard: cfg.Privacy.MassGuard}
+		MassGuard: cfg.Privacy.MassGuard, Bases: searchBases(cfg)}
+}
+
+// searchBases lists the search bases of the profiles, sorted, for the
+// guard of the organizational units of the own directory.
+func searchBases(cfg *config.Config) []directory.ProfileBase {
+	names := make([]string, 0, len(cfg.Profiles))
+	for name := range cfg.Profiles {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var out []directory.ProfileBase
+	for _, name := range names {
+		p := cfg.Profiles[name]
+		for _, b := range p.Bases {
+			out = append(out, directory.ProfileBase{Profile: name, DN: b})
+		}
+		for _, s := range p.Sources {
+			out = append(out, directory.ProfileBase{Profile: name, DN: s.Base})
+		}
+	}
+	return out
 }
 
 // loadDirectory reads the own directory once the store is unlocked. A

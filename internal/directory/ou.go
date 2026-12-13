@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"aldap/internal/events"
+	"aldap/internal/ldapfilter"
 )
 
 // sibling returns an organizational unit named name (case ignored) under
@@ -117,6 +118,9 @@ func (d *Directory) updateOU(id string, in OUInput, by string) (OU, []events.Eve
 	if (fold(n.Name) != fold(e.Name) || moved) && d.sibling(n.Parent, n.Name, id) {
 		return OU{}, nil, &FieldError{Field: "ou", Msg: "another organizational unit there has this name", Err: ErrExists}
 	}
+	if err := d.inUse(e); err != nil {
+		return OU{}, nil, err
+	}
 	d.touch(n)
 	c := change{put: []*entry{n}}
 	if renamed {
@@ -162,6 +166,9 @@ func (d *Directory) deleteOU(id string, version *int64, by string) ([]events.Eve
 	}
 	if marked {
 		return nil, fmt.Errorf("%w: it holds entries marked for deletion, which are kept until they are restored", ErrNotEmpty)
+	}
+	if err := d.inUse(e); err != nil {
+		return nil, err
 	}
 	c := change{del: []string{id}}
 	c.evs = append(c.evs, pendingEvent{id: id, kind: KindOU, action: ActionDelete, fields: []string{}, by: by})
@@ -227,4 +234,30 @@ func reversedRDNs(dn string) []string {
 	parts := strings.Split(dn, ",")
 	slices.Reverse(parts)
 	return parts
+}
+
+// inUse refuses a change of the DN of the organizational unit e when a
+// profile searches in it: its search base is the unit or lies below it.
+// A base that does not parse is left to the profile. The caller holds mu.
+func (d *Directory) inUse(e *entry) error {
+	if len(d.o.Bases) == 0 {
+		return nil
+	}
+	unit, err := ldapfilter.ParseDN(d.dnOf(e))
+	if err != nil {
+		return fmt.Errorf("the DN of the organizational unit: %w", err)
+	}
+	var names []string
+	for _, b := range d.o.Bases {
+		base, err := ldapfilter.ParseDN(b.DN)
+		if err != nil || !base.IsUnder(unit) || slices.Contains(names, b.Profile) {
+			continue
+		}
+		names = append(names, b.Profile)
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	slices.Sort(names)
+	return &InUseError{Profiles: names}
 }

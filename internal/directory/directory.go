@@ -40,6 +40,15 @@ type Settings struct {
 	// needs a confirmation of its list (SPEC §25.9); zero is the default,
 	// 20.
 	MassGuard int
+	// Bases are the search bases of the profiles: an organizational unit
+	// that is one of them or holds one is not renamed, moved or deleted.
+	Bases []ProfileBase
+}
+
+// ProfileBase is one search base of a profile.
+type ProfileBase struct {
+	Profile string
+	DN      string
 }
 
 // Posix is [directory.posix] (SPEC §25.6). Numbers are given to every

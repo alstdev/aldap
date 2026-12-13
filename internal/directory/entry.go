@@ -13,6 +13,7 @@
 package directory
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -84,6 +85,9 @@ type userData struct {
 	HomeDirectory string   `json:"homeDirectory,omitempty"`
 	LoginShell    string   `json:"loginShell,omitempty"`
 	SSHPublicKey  []string `json:"sshPublicKey,omitempty"`
+	// SSHKeyAdded is when each key was added, by its SHA256 fingerprint;
+	// a key added before it was kept has no date.
+	SSHKeyAdded map[string]time.Time `json:"sshKeyAdded,omitempty"`
 }
 
 // groupData are the attributes of a group (SPEC §25.4); the name is
@@ -105,6 +109,7 @@ func (e *entry) clone() *entry {
 			u.Expires = &t
 		}
 		u.SSHPublicKey = slices.Clone(e.User.SSHPublicKey)
+		u.SSHKeyAdded = maps.Clone(e.User.SSHKeyAdded)
 		c.User = &u
 	}
 	if e.Group != nil {
@@ -203,6 +208,8 @@ type User struct {
 	HomeDirectory string   `json:"homeDirectory,omitempty"`
 	LoginShell    string   `json:"loginShell,omitempty"`
 	SSHPublicKey  []string `json:"sshPublicKey,omitempty"`
+	// SSHKeys describe the keys of SSHPublicKey in the same order.
+	SSHKeys []SSHKey `json:"sshKeys,omitempty"`
 	// Fields are the values of the custom fields that are not deleted.
 	Fields map[string][]string `json:"fields,omitempty"`
 	Parent string              `json:"parent"`
@@ -214,6 +221,17 @@ type User struct {
 	Modified time.Time `json:"modified"`
 	Version  int64     `json:"version"`
 	History  []Change  `json:"history,omitempty"`
+}
+
+// SSHKey describes one SSH key of a user: its type (ssh-ed25519,
+// sk-ssh-ed25519@openssh.com, ecdsa-sha2-nistp256, ssh-rsa, ...), its
+// comment, its SHA256 fingerprint and when it was added (absent when not
+// known).
+type SSHKey struct {
+	Type        string     `json:"type"`
+	Comment     string     `json:"comment,omitempty"`
+	Fingerprint string     `json:"fingerprint"`
+	Added       *time.Time `json:"added,omitempty"`
 }
 
 // Group is a group as the API shows it.

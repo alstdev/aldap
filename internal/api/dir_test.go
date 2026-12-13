@@ -319,3 +319,20 @@ func TestDir_NotStandalone(t *testing.T) {
 		}
 	}
 }
+
+// TestDir_OUInUse: a unit a profile searches in is not renamed, moved or
+// deleted over the API either: 409 in_use names the profiles.
+func TestDir_OUInUse(t *testing.T) {
+	t.Parallel()
+	e, d := newDirEnv(t)
+	d.Configure(directory.Settings{BaseDN: "dc=example,dc=org", UniqueMail: true,
+		Bases: []directory.ProfileBase{{Profile: "chat", DN: "ou=people,dc=example,dc=org"}}})
+	people := e.ouID(t, "ou=people,dc=example,dc=org")
+	w := e.do("PATCH", "/v1/dir/ous/"+people, tokDirW, `{"ou":"staff"}`)
+	if b := decode[apiError](t, w); w.Code != http.StatusConflict || b.Code != "in_use" || !strings.Contains(b.Error, "chat") {
+		t.Fatalf("rename: %d %+v", w.Code, b)
+	}
+	if e.ouID(t, "ou=people,dc=example,dc=org") != people {
+		t.Fatal("the unit changed")
+	}
+}
