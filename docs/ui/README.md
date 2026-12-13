@@ -64,9 +64,14 @@ The mockups use only features that work in the supported browsers (`SPEC.md` §2
 | `portal-add-key.html` | New SSH key, confirmed with the password and the 2FA code |
 | `portal-remove-key.html` | Removal of an SSH key, confirmed the same way |
 | `portal-details.html` | Change of the details the user changes, confirmed the same way |
+| `admin-import.html` | Import (`standalone`) after an import: from the directory server of the configuration, from a file, the last day of keeping passwords at sign-in and the counts of moved users |
+| `admin-import-report.html` | Report of the check of an import from a file: counts, skipped entries with the reason, fields that are not moved, passwords, updated and created entries; the confirmation with a 2FA code |
+| `admin-user-moved.html` | Card of a moved user whose password was kept at sign-in and does not meet the password rules |
+| `admin-settings-nt-hash.html` | Settings with the section of NT hashes (`vault`, `standalone`); of the editable sections only the first is shown |
+| `portal-new-password-required.html` | New password right after signing in, for a password that does not meet the password rules |
 
-In `standalone` the menu of the panel has «Directory», «Groups» and «Fields» after «Users»; in `proxy` and `vault`
-these pages do not exist. The mockups show the role `admin`: an `operator` sees no actions on units, groups and
+In `standalone` the menu of the panel has «Directory», «Groups», «Fields» and «Import» after «Users»; in `proxy` and
+`vault` these pages do not exist. The mockups show the role `admin`: an `operator` sees no actions on units, groups and
 fields and cannot delete or restore a user; a `viewer` sees no actions. An action on the selected users (deleting or
 disabling) and a deletion of a user, a group, a unit or a field ask for a 2FA code when the last 2FA check was more
 than 5 minutes ago; the field of the code is on the confirmation itself, with no separate page before it. Until then
@@ -136,6 +141,12 @@ One set of CSS variables; the dark values apply when the system theme is dark or
 | login shell | командна оболонка |
 | remove (a key, a member, a group of a user) | прибрати |
 | delete (a user, a group, a unit, a field) | видалити |
+| import | імпорт |
+| check (of an import) | перевірка |
+| directory server (the source of an import) | сервер каталогу |
+| moved user | перенесений користувач |
+| must change the password | мусить змінити пароль; потрібно змінити |
+| NT hash | NT-хеш |
 
 The bare word «code» is not used: it is always a 2FA code or the code from a password link.
 «Remove» takes away a key or a membership; «Delete» marks an entry for deletion or deletes it.
