@@ -121,6 +121,7 @@ func (v Validator) Validate(c *Config) *Report {
 	v.validateNotify("notify", &c.Notify, rep)
 	v.validateAPI("api", &c.API, rep)
 	c.Directory.validate("directory", rep)
+	c.Privacy.validate("privacy", rep)
 	v.validateVault("vault", c, rep)
 	v.validateWeb("web", c, true, rep)
 	validatePathCollisions(c, rep)
@@ -2122,6 +2123,24 @@ func (d *Directory) validate(path string, rep *Report) {
 
 // Validate checks the section on its own (the mode is checked with the
 // whole configuration).
+func (p *Privacy) Validate() error { return sectionError(p.validate, "privacy") }
+
+// validate checks [privacy] (SPEC §27.5). The zero section is valid on its
+// own: a loaded configuration always has the defaults.
+func (p *Privacy) validate(path string, rep *Report) {
+	if *p == (Privacy{}) {
+		return
+	}
+	if p.GraceDays < 7 || p.GraceDays > 90 {
+		rep.errorf(path+".grace_days", "must be between 7 and 90")
+	}
+	if p.MassGuard < 1 || p.MassGuard > 1000 {
+		rep.errorf(path+".mass_guard", "must be between 1 and 1000")
+	}
+}
+
+// Validate checks the section on its own (the mode is checked with the
+// whole configuration).
 func (p *DirectoryPosix) Validate() error { return sectionError(p.validate, "directory.posix") }
 
 // posixIDMax is the largest uidNumber and gidNumber: a signed 32-bit id.
@@ -2203,6 +2222,9 @@ func validateStandalone(c *Config, rep *Report) {
 		}
 		if c.Directory.Posix != DefaultPosix() {
 			rep.errorf("directory.posix", "needs server.mode = standalone")
+		}
+		if c.Privacy != DefaultPrivacy() {
+			rep.errorf("privacy", "needs server.mode = standalone")
 		}
 		return
 	}

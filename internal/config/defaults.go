@@ -9,6 +9,9 @@ import (
 // enabled person accounts only.
 const DefaultADFilter = "(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))"
 
+// DefaultPrivacy returns the defaults of [privacy] (SPEC §29.4).
+func DefaultPrivacy() Privacy { return Privacy{GraceDays: 30, MassGuard: 20} }
+
 // DefaultPosix returns the defaults of [directory.posix] (SPEC §29.4).
 func DefaultPosix() DirectoryPosix {
 	return DirectoryPosix{Enabled: true, UIDMin: 10000, GIDMin: 10000, PrimaryGroup: "users", Home: "/home/{uid}", Shell: "/bin/bash"}
@@ -93,6 +96,7 @@ func Default() *Config {
 		Store: Store{Key: StoreKey{Keyholder: Keyholder{Timeout: d(5 * time.Second)}}},
 		Directory: Directory{GuardPercent: 20, GuardMinUsers: 20, Local: DirectoryLocal{UniqueMail: true, MemberOf: "nested"},
 			Posix: DefaultPosix()},
+		Privacy: DefaultPrivacy(),
 		Vault: Vault{
 			Hash: VaultHash{Memory: 64 << 20, Time: 3, Threads: 1, MaxParallel: 4},
 			Policy: VaultPolicy{MinLength: 15, MaxLength: 128, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSymbol: true,

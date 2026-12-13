@@ -26,6 +26,7 @@ type Config struct {
 	Directory Directory `toml:"directory" doc:"Directory copy on disk, access state and the sync guard (server.mode = vault); the own directory (server.mode = standalone)."`
 	Vault     Vault     `toml:"vault" doc:"Own passwords (server.mode = vault): hash costs, password policy, links for setting a password."`
 	Web       Web       `toml:"web" doc:"Administrator panel and user page."`
+	Privacy   Privacy   `toml:"privacy" doc:"Personal data of the own directory (server.mode = standalone): the term a removed account keeps its data and the guard of mass actions."`
 
 	// Upstreams and Profiles are keyed by name ([upstream.<name>], [profile.<name>]).
 	Upstreams map[string]*Upstream `toml:"-" env:"upstream" doc:"Upstream LDAP directories, one table per name."`
@@ -90,6 +91,12 @@ type DirectoryPosix struct {
 	PrimaryGroup string `toml:"primary_group" doc:"Name (cn) of the group whose gidNumber every user gets. Without such a group users get no Linux fields."`
 	Home         string `toml:"home" doc:"homeDirectory of a user unless set for the account: an absolute path in which {uid} stands for the login."`
 	Shell        string `toml:"shell" doc:"loginShell of a user unless set for the account: an absolute path."`
+}
+
+// Privacy holds [privacy] (SPEC §27.5, §29.4): the keys of Stage 26d.
+type Privacy struct {
+	GraceDays int `toml:"grace_days" doc:"Days (7-90) a user or group marked for deletion and a disabled account keep all their data and can be restored whole. Nothing is deleted for good yet: a marked entry stays until it is restored."`
+	MassGuard int `toml:"mass_guard" doc:"An action that disables or marks for deletion more accounts than this at once (1-1000) runs only after a separate confirmation of the list."`
 }
 
 // DirectoryLocal holds [directory.local] (SPEC §25, §29.4).

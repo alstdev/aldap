@@ -58,6 +58,11 @@ func TestValidate_StandaloneRules(t *testing.T) {
 		{"posix_home_dotdot", standaloneTOML + "[directory.posix]\nhome = \"/srv/../{uid}\"\n", "directory.posix.home", `".."`},
 		{"posix_shell_space", standaloneTOML + "[directory.posix]\nshell = \"/bin/sh -x\"\n", "directory.posix.shell", "must not contain spaces"},
 		{"posix_in_vault", "[server]\nmode = \"vault\"\n" + testStore + "[directory.posix]\nuid_min = 20000\n" + minimalTOML, "directory.posix", "needs server.mode = standalone"},
+		{"privacy_grace_low", standaloneTOML + "[privacy]\ngrace_days = 6\n", "privacy.grace_days", "must be between 7 and 90"},
+		{"privacy_grace_high", standaloneTOML + "[privacy]\ngrace_days = 91\n", "privacy.grace_days", "must be between 7 and 90"},
+		{"privacy_guard_zero", standaloneTOML + "[privacy]\nmass_guard = 0\n", "privacy.mass_guard", "must be between 1 and 1000"},
+		{"privacy_guard_high", standaloneTOML + "[privacy]\nmass_guard = 1001\n", "privacy.mass_guard", "must be between 1 and 1000"},
+		{"privacy_in_vault", "[server]\nmode = \"vault\"\n" + testStore + "[privacy]\nmass_guard = 5\n" + minimalTOML, "privacy", "needs server.mode = standalone"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -89,6 +94,15 @@ func TestValidate_StandaloneValid(t *testing.T) {
 	}
 	if rep := validate(mustLoad(t, standaloneTOML+"[directory.posix]\nenabled = false\nuid_min = 2000\nhome = \"/srv/home/{uid}\"\nshell = \"/usr/bin/zsh\"\n")); !rep.OK() {
 		t.Errorf("valid [directory.posix]: %v", rep)
+	}
+	if c.Privacy != (Privacy{GraceDays: 30, MassGuard: 20}) {
+		t.Errorf("[privacy] defaults (SPEC §29.4): %+v", c.Privacy)
+	}
+	if err := (&Privacy{GraceDays: 30}).Validate(); err == nil || !strings.Contains(err.Error(), "privacy.mass_guard") {
+		t.Errorf("section check: %v", err)
+	}
+	if rep := validate(mustLoad(t, standaloneTOML+"[privacy]\ngrace_days = 7\nmass_guard = 1000\n")); !rep.OK() {
+		t.Errorf("valid [privacy]: %v", rep)
 	}
 	c = mustLoad(t, standaloneTOML+ownProfileTOML)
 	if rep := validate(c); !rep.OK() {
@@ -124,8 +138,9 @@ func TestValidate_StandaloneValid(t *testing.T) {
 // [directory.local] is an error, among them the keys of later stages.
 func TestValidate_StandaloneUnknownKey(t *testing.T) {
 	t.Parallel()
-	for _, key := range []string{"[directory.posix]\nself_service_keys = true", "[directory.posix]\nnonsense = 1"} {
-		if _, err := loadString(t, standaloneTOML+key+"\n"); err == nil || !strings.Contains(err.Error(), "directory.posix") {
+	for _, key := range []string{"[directory.posix]\nself_service_keys = true", "[directory.posix]\nnonsense = 1", "[privacy]\nanonymise_after_days = 1095"} {
+		section := strings.Trim(strings.SplitN(key, "\n", 2)[0], "[]")
+		if _, err := loadString(t, standaloneTOML+key+"\n"); err == nil || !strings.Contains(err.Error(), section) {
 			t.Errorf("%s: want an unknown key error, got %v", key, err)
 		}
 	}

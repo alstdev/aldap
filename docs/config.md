@@ -295,6 +295,9 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `web.portal.support_contacts` | string |  | Whom a user asks for help, shown on the user page (at most 512 characters; line breaks allowed). |
 | `web.portal.base_url` | string |  | Address of the user page as people open it: https://host or https://host:port. When set, a created password link is given as a full address; without it, as its code alone. |
 | `web.portal.terms_url` | string |  | Address of the terms of use, linked at the bottom of the user page (https:// only, at most 2048 characters). Without it the page has no such link. |
+| `privacy` | table |  | Personal data of the own directory (server.mode = standalone): the term a removed account keeps its data and the guard of mass actions. |
+| `privacy.grace_days` | int | `30` | Days (7-90) a user or group marked for deletion and a disabled account keep all their data and can be restored whole. Nothing is deleted for good yet: a marked entry stays until it is restored. |
+| `privacy.mass_guard` | int | `20` | An action that disables or marks for deletion more accounts than this at once (1-1000) runs only after a separate confirmation of the list. |
 | `upstream.<name>` | table |  | Upstream LDAP directories, one table per name. |
 | `upstream.<name>.servers` | []string | `[]` | Server URLs in priority order: ldap://host:389 or ldaps://host:636. |
 | `upstream.<name>.kind` | string | `"ad"` | ad (Active Directory specifics enabled) or generic. |
