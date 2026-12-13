@@ -195,6 +195,8 @@ func TestStage26c_PosixAndFields(t *testing.T) {
 	}
 
 	// Events: valid, and no value of a field, key or number in the output.
+	// The stdout sink writes from a queue: flush it before reading.
+	r.d.state.bus.Flush()
 	out := r.logs.String()
 	for _, secret := range []string{ownRoom, ownBadge, strings.Fields(annSSHKey)[1]} {
 		if strings.Contains(out, secret) {

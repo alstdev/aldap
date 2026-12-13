@@ -275,6 +275,7 @@ func TestStage27_PanelOverStandalone(t *testing.T) {
 	if !strings.Contains(unitPage.body, "Only an empty unit can be deleted.") {
 		t.Fatalf("the unit with an entry:\n%s", unitPage.body)
 	}
+	p.r.d.state.bus.Flush()
 	for _, s := range []string{tRescuePass, totp.EncodeSecret(p.secret)} {
 		if strings.Contains(p.logs.String(), s) || strings.Contains(p.r.logs.String(), s) {
 			t.Fatal("a secret in the logs")
