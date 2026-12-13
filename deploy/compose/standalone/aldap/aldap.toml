@@ -1,0 +1,110 @@
+# ALDAP in standalone mode, the directory itself, with the administrator
+# panel and the user page (deploy/compose/standalone.yml, docs/standalone.md,
+# docs/web.md "Running in containers"). Edit the lines marked EDIT.
+# Every key: docs/config.md.
+
+[server]
+mode       = "standalone"
+log_format = "json"
+
+[tls]
+mode      = "builtin-ca"
+ca_dir    = "/var/lib/aldap/ca"
+auto_init = true
+# "aldap" is the name the web containers call the core by; keep it.
+san       = ["aldap", "localhost", "127.0.0.1"]           # EDIT: add the names/addresses applications connect to
+
+# The directory, the own passwords, 2FA secrets and blocks are kept here,
+# encrypted with a key of two halves. The store is the only copy of the
+# directory: take backups and keep the two halves apart
+# (docs/standalone.md, "Backup and restore").
+[store]
+dir = "/var/lib/aldap/store"
+
+[store.key]
+half1_file = "/run/secrets/store_half1"
+half2_file = "/run/secrets/store_half2"
+
+# The second half from a Keyholder on another host instead of a file
+# (docs/vault.md, "Second half from a Keyholder"): remove half2_file above,
+# uncomment these lines and the secret keyholder_key in standalone.yml.
+# [store.key.keyholder]
+# url         = "https://keyholder.example.org:8443/k"   # EDIT
+# id          = "Hc7pQm2rT9xKa4Vn"                        # EDIT: printed by "aldapctl store keyholder-slot"
+# key_file    = "/run/secrets/keyholder_key"
+# fingerprint = ""                                         # EDIT: SHA-256 of the Keyholder certificate, 64 hex digits
+
+# The root of the directory. The first start creates ou=people, ou=groups
+# and the group cn=users,ou=groups under it.
+[directory.local]
+base_dn     = "dc=example,dc=org"                         # EDIT
+unique_mail = true
+member_of   = "nested"
+
+[vault.policy]
+# New passwords are not compared with a list of leaked passwords. To compare
+# them, put such a list next to this file and name it here instead
+# (docs/vault.md, "List of breached passwords"):
+# breached_file = "/etc/aldap/breached.txt"
+breached_check = "off"
+
+# One application: it sees the users of ou=people under the virtual tree
+# ou=users,ou=app,dc=aldap and signs them in with their own passwords.
+[profile.app]
+listen       = [":636"]
+transport    = "ldaps"
+virtual_base = "ou=app,dc=aldap"
+bases        = ["ou=people,dc=example,dc=org"]            # EDIT: under base_dn
+
+[profile.app.client_bind]
+dn            = "cn=app,ou=services,dc=aldap"
+password_file = "/run/secrets/app_bind"
+
+[profile.app.attrs]
+allow = ["uid", "cn", "sn", "givenName", "displayName", "mail", "memberOf", "objectClass", "entryUUID"]
+
+[profile.app.groups.app-users]
+description = "Everyone the profile exports"
+objectclass = "groupOfNames"
+
+# API of the core for the web containers: network "web" of the Compose file
+# only, on the address of the core there (ipv4_address of the service aldap
+# in standalone.yml); the network "apps" does not reach it.
+[web]
+listen = "10.89.40.10:8637"
+
+[web.tls]
+builtin = true
+
+[[web.client]]
+name        = "admin-panel"
+role        = "admin"
+token_file  = "/run/secrets/web_admin_token"
+allow_cidrs = ["10.89.40.20/32"]                          # the panel only, never the subnet
+
+[[web.client]]
+name        = "user-page"
+role        = "portal"
+token_file  = "/run/secrets/web_portal_token"
+allow_cidrs = ["10.89.40.30/32"]                          # the user page only, never the subnet
+
+[web.admin]
+# The emergency administrator signs in without the directory. Its password
+# hash and 2FA secret are created by "aldapctl admin init".
+emergency_user                    = "rescue"              # EDIT: the sign-in name
+emergency_password_hash_file      = "/run/secrets/web_admin_password_hash"
+emergency_totp_secret_file        = "/run/secrets/web_admin_totp_secret"
+# Administrators from the directory: members of these groups of the own
+# directory, nested included. Create the groups in the panel first.
+# admin_group    = "cn=aldap-admins,ou=groups,dc=example,dc=org"      # EDIT
+# operator_group = "cn=aldap-operators,ou=groups,dc=example,dc=org"   # EDIT
+# viewer_group   = "cn=aldap-viewers,ou=groups,dc=example,dc=org"     # EDIT
+
+[web.portal]
+# Shown on the user page; both can be changed in the panel later.
+org_name         = "Example Org"                          # EDIT
+support_contacts = "IT support: helpdesk@example.org"     # EDIT
+# The address of the user page as people open it (base_url of
+# standalone/portal/web.toml). With it a password link created in the panel
+# is a full address.
+base_url         = "https://localhost:8444"               # EDIT

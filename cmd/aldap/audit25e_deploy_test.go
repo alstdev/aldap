@@ -28,6 +28,7 @@ func TestAudit25e_Dockerignore_ExcludesSecrets(t *testing.T) {
 		{".", []string{
 			"deploy/compose/vault/secrets/store_half2",
 			"deploy/compose/vault/secrets/keyholder_key",
+			"deploy/compose/standalone/secrets/store_half1",
 			"deploy/compose/proxy-admin/secrets/web_admin_token",
 			"deploy/compose/proxy/secrets/ad_pass",
 			"deploy/quickstart/secrets/ad_pass",
@@ -213,7 +214,7 @@ func dockerignoreRegexp(p string) *regexp.Regexp {
 // core in the internal network "web" alone, not on every network of the
 // core container such as "apps" (finding E-36).
 func TestAudit25e_WebAPI_ListensOnWebNetworkOnly(t *testing.T) {
-	for _, ex := range []string{"proxy-admin", "vault"} {
+	for _, ex := range []string{"proxy-admin", "vault", "standalone"} {
 		var core composeService
 		for _, svc := range composeServices(t, repoPath(t, "deploy", "compose", ex+".yml")) {
 			if svc.name == "aldap" {

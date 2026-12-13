@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.32.0]
+- Stage 29a: the fourth Compose example `deploy/compose/standalone.yml` runs ALDAP as the directory itself (`server.mode = "standalone"`) with the administrator panel and the user page: the store with the directory in a volume of the core alone, the two web containers on an internal network of their own with a token each, the same limits and hardening as the other examples. The first start and the first steps in the panel (the group of administrators, the first users, links for passwords): docs/web.md «Standalone».
+
 ## [0.31.0]
 - Stage 28e: the Import page of the panel counts the users moved from another directory: those with a password here, those without one (with a link to their list) and those that must change it (docs/standalone.md «Passwords of moved users»). With a server in `[migration]` an administrator changes the last day passwords of moved users are kept at sign-in; the day is kept by the service and takes precedence over `migration.capture_until` until it is returned to the configuration file. Other roles see the day without the form.
 - The list of users has the filter «Moved, no password» in `standalone`. The card of a user says where the own password came from (kept at sign-in or moved with the import), marks one that breaks the password rules «Must be changed», and for a moved user without one says until when signing in with the password of the directory server keeps it.

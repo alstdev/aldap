@@ -108,13 +108,14 @@ In the application: LDAP server `aldap`, port 636, LDAPS, base `ou=users,ou=app,
 
 ### 4. Examples in `deploy/compose`
 
-Three Compose examples, each a separate project; the web containers (`aldap/aldap-web`) reach the core over an internal network only. Steps of the first start: `docs/web.md`, «Running in containers».
+Four Compose examples, each a separate project; the web containers (`aldap/aldap-web`) reach the core over an internal network only. Steps of the first start: `docs/web.md`, «Running in containers».
 
 | File | What runs |
 |---|---|
 | `proxy.yml` | the core alone, `proxy` mode without a store |
 | `proxy-admin.yml` | the core in `proxy` mode with a store, and the administrator panel on `https://localhost:8443` |
 | `vault.yml` | the core in `vault` mode, the administrator panel on `https://localhost:8443` and the user page on `https://localhost:8444`, where users set their own passwords from a link; the second key half in a file or from a Keyholder (`docs/vault.md`) |
+| `standalone.yml` | the core in `standalone` mode, ALDAP as the directory itself (`docs/standalone.md`), with the administrator panel on `https://localhost:8443` and the user page on `https://localhost:8444` |
 
 ## Install from a source archive
 

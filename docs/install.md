@@ -63,6 +63,9 @@ sudo cp -r deploy/compose/vault.yml deploy/compose/vault /opt/aldap/run/
 cd /opt/aldap/run
 ```
 
+The commands below use `vault.yml`; for another example its file and folder take their place
+(`standalone.yml` and `standalone` for the own directory).
+
 Edit the configuration and create the secret files as the header of the Compose file and
 `docs/web.md` («Running in containers») describe, then start it:
 

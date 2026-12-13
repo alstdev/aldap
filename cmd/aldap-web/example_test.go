@@ -17,6 +17,8 @@ func TestComposeExample_WebConfig(t *testing.T) {
 		{filepath.Join("proxy-admin", "admin"), "8443"},
 		{filepath.Join("vault", "admin"), "8443"},
 		{filepath.Join("vault", "portal"), "8444"},
+		{filepath.Join("standalone", "admin"), "8443"},
+		{filepath.Join("standalone", "portal"), "8444"},
 	} {
 		t.Run(tc.dir, func(t *testing.T) {
 			cfg, err := web.Load(filepath.Join("..", "..", "deploy", "compose", tc.dir, "web.toml"), nil)

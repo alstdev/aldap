@@ -487,18 +487,19 @@ The image of the web container has no shell, no volume and no state; it runs as 
 its health check is `aldap-web healthcheck`. Started without a role it prints the list of commands
 and ends with an error.
 
-Three examples in `deploy/compose` work with `docker compose` and `podman compose`:
+Four examples in `deploy/compose` work with `docker compose` and `podman compose`:
 
 | File | Mode | Services | For |
 |---|---|---|---|
 | `proxy.yml` | `proxy`, no store | the core | applications that read the directory through ALDAP; nothing is kept but the CA of the core |
 | `proxy-admin.yml` | `proxy` with a store | the core, the administrator panel | the same, with ALDAP blocks and the panel |
 | `vault.yml` | `vault` | the core, the administrator panel, the user page | applications that check own passwords of the users, set on the user page |
+| `standalone.yml` | `standalone` | the core, the administrator panel, the user page | ALDAP as the directory itself: users, groups and units are kept and changed here, with no other directory (docs/standalone.md) |
 
 Each example is a separate Compose project with its own volume and networks; files marked `EDIT`
 hold the addresses of the directory and of the pages. Secrets are files in the directory of the
-example (`proxy/secrets`, `proxy-admin/secrets`, `vault/secrets`), owned by user 65532, readable
-by it alone and never committed.
+example (`proxy/secrets`, `proxy-admin/secrets`, `vault/secrets`, `standalone/secrets`), owned by
+user 65532, readable by it alone and never committed.
 
 ### Proxy
 
@@ -692,6 +693,73 @@ Keyholder»):
 
 The Keyholder is reached over the network `apps`. Keep `store_half2` in a separate safe place, away
 from this host.
+
+### Standalone
+
+`deploy/compose/standalone.yml` runs the core in `standalone` mode, the administrator panel and the
+user page. ALDAP is the directory: units, users and groups are created in the panel, with
+`aldapctl dir` or by an import (docs/standalone.md); there is no directory server and no account
+of one.
+
+| Service | Image | Networks | Holds |
+|---|---|---|---|
+| `aldap` | core | `apps`, `web` | the store with the directory and the own passwords (named volume), the key halves, the files of the emergency administrator, the tokens of both web containers |
+| `admin` | web container | `panel`, `web` | the token of the panel, its certificate and key, the CA certificate of the core |
+| `portal` | web container | `users`, `web` | the token of the user page, its certificate and key, the CA certificate of the core |
+| `aldapctl` | core | none | one-time commands, started by `compose run` only |
+
+- The networks, ports, limits and the separation of the two web containers are those of
+  `vault.yml`; the internal network `web` has the subnet `10.89.40.0/24`, so both examples run on
+  one host with other ports.
+- `directory.local.base_dn` in `standalone/aldap/aldap.toml` is the root of the directory; the
+  first start creates `ou=people`, `ou=groups` and the group `users` under it. The profile `app`
+  shows the users of `ou=people` to one application under `ou=users,ou=app,dc=aldap`.
+- The store is the only copy of the directory. Take a backup and try its restore before the
+  directory is used (docs/standalone.md, «Backup and restore»); keep the two key halves in separate
+  safe places.
+- The list of breached passwords is off, as in `vault.yml`.
+
+#### First start
+
+```sh
+cd deploy/compose
+$EDITOR standalone/aldap/aldap.toml standalone/admin/web.toml standalone/portal/web.toml
+
+(
+  umask 077                                            # secret files and their directory: owner only
+  mkdir -m 0700 -p standalone/secrets
+  openssl rand -hex 24 | tr -d '\n' > standalone/secrets/app_bind
+  openssl rand -hex 32 | tr -d '\n' > standalone/secrets/web_admin_token
+  openssl rand -hex 32 | tr -d '\n' > standalone/secrets/web_portal_token
+  cp /path/to/panel-chain.pem standalone/secrets/admin_cert
+  cp /path/to/panel-key.pem standalone/secrets/admin_key
+  cp /path/to/page-chain.pem standalone/secrets/portal_cert
+  cp /path/to/page-key.pem standalone/secrets/portal_key
+)
+sudo chown -R 65532:65532 standalone/secrets           # rootless podman: podman unshare chown -R 65532:65532 standalone/secrets
+
+docker compose -f standalone.yml --profile tools run --rm aldapctl store init --dir /run/secrets
+docker compose -f standalone.yml --profile tools run --rm aldapctl admin init --dir /run/secrets
+sudo find standalone/secrets -type f -exec chmod 0400 {} +   # rootless podman: podman unshare find standalone/secrets -type f -exec chmod 0400 {} +
+
+docker compose -f standalone.yml up -d --wait aldap
+docker compose -f standalone.yml cp aldap:/var/lib/aldap/ca/ca.crt standalone/admin/aldap-ca.crt
+cp standalone/admin/aldap-ca.crt standalone/portal/aldap-ca.crt
+docker compose -f standalone.yml up -d --wait
+
+docker compose -f standalone.yml exec aldap /usr/local/bin/aldapctl admin totp-show
+```
+
+Then, in the panel, signed in as the emergency administrator:
+
+1. In «Groups», create the group of administrators (for example `aldap-admins` in `groups`), and in
+   «Directory» the first users, or import them («Import», docs/standalone.md).
+2. Add the administrators to the group, name it in `admin_group` of `[web.admin]` and reload the
+   core: `docker compose -f standalone.yml exec aldap /usr/local/bin/aldapctl reload`. The
+   sign-in page then opens on «Directory account»; the emergency administrator signs in on the
+   tab «Emergency administrator».
+3. Give each user a link for setting a password (the card of the user); a new account has no
+   password and cannot sign in until it sets one.
 
 ### Rootless Podman
 

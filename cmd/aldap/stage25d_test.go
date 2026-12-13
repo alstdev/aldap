@@ -10,7 +10,8 @@ import (
 	"aldap/internal/config"
 )
 
-// Stage 25d: the examples deploy/compose/proxy.yml and vault.yml (SPEC §24.2).
+// Stage 25d: the examples deploy/compose/proxy.yml and vault.yml (SPEC §24.2);
+// Stage 29a: standalone.yml (SPEC §29.6).
 
 // exampleConfig loads and checks the configuration of the core of an
 // example and returns it with its text.
@@ -51,12 +52,12 @@ func uncommented(text string) string {
 	return b.String()
 }
 
-// TestComposeExamples_Three: the three examples of SPEC §24.2 exist, and
+// TestComposeExamples_Four: the examples of SPEC §24.2 and §29.6 exist, and
 // their projects and the subnets of their internal networks differ, so
 // two of them run on one host.
-func TestComposeExamples_Three(t *testing.T) {
+func TestComposeExamples_Four(t *testing.T) {
 	names, subnets := map[string]string{}, map[string]string{}
-	for _, name := range []string{"proxy.yml", "proxy-admin.yml", "vault.yml"} {
+	for _, name := range []string{"proxy.yml", "proxy-admin.yml", "vault.yml", "standalone.yml"} {
 		text := repoFile(t, filepath.Join("deploy", "compose", name))
 		project := match1(t, `(?m)^name: (\S+)$`, text, "project name of "+name)
 		if other, ok := names[project]; ok {
@@ -72,8 +73,8 @@ func TestComposeExamples_Three(t *testing.T) {
 		}
 		subnets[subnet] = name
 	}
-	if got := composeExamples(t); len(got) != 3 {
-		t.Errorf("%d examples in deploy/compose, want 3: %v", len(got), got)
+	if got := composeExamples(t); len(got) != 4 {
+		t.Errorf("%d examples in deploy/compose, want 4: %v", len(got), got)
 	}
 }
 
@@ -98,25 +99,32 @@ func TestComposeExample_Proxy(t *testing.T) {
 	}
 }
 
-// TestComposeExample_Vault: the core in vault mode with a store, a profile
-// that checks own passwords, and one web client for each web container,
-// admitted from the address of that container alone. The breached-password
-// check is refused explicitly; the address of the user page in the core is
-// the one the user page answers to. The Keyholder variant is present and
-// commented out.
+// TestComposeExample_Vault: the core in vault mode (pagesExample).
 func TestComposeExample_Vault(t *testing.T) {
-	file := repoPath(t, "deploy", "compose", "vault.yml")
+	pagesExample(t, "vault")
+}
+
+// pagesExample checks an example with the administrator panel and the user
+// page (vault.yml, standalone.yml): the core in the mode of the example with
+// a store, a profile that checks own passwords, and one web client for each
+// web container, admitted from the address of that container alone. The
+// breached-password check is refused explicitly; the address of the user
+// page in the core is the one the user page answers to. The Keyholder
+// variant is present and commented out.
+func pagesExample(t *testing.T, example string) *config.Config {
+	t.Helper()
+	file := repoPath(t, "deploy", "compose", example+".yml")
 	byName := map[string]composeService{}
 	for _, svc := range composeServices(t, file) {
 		byName[svc.name] = svc
 	}
 	core, admin, portal := byName["aldap"], byName["admin"], byName["portal"]
 	if core.name == "" || admin.name == "" || portal.name == "" || byName["aldapctl"].name == "" || len(byName) != 4 {
-		t.Fatalf("services of vault.yml: %d", len(byName))
+		t.Fatalf("services of %s.yml: %d", example, len(byName))
 	}
-	cfg, text := exampleConfig(t, "vault")
-	if cfg.Server.Mode != "vault" {
-		t.Errorf("server.mode %q, want vault", cfg.Server.Mode)
+	cfg, text := exampleConfig(t, example)
+	if cfg.Server.Mode != example {
+		t.Errorf("server.mode %q, want %s", cfg.Server.Mode, example)
 	}
 	if !cfg.Store.Enabled() || !strings.HasPrefix(cfg.Store.Dir, "/var/lib/aldap/") {
 		t.Errorf("store.dir %q is not inside the state volume", cfg.Store.Dir)
@@ -172,7 +180,7 @@ func TestComposeExample_Vault(t *testing.T) {
 		if got := tc.svc.list("command"); !slices.Equal(got, []string{tc.role}) {
 			t.Errorf("%s: command %v, want %s", tc.svc.name, got, tc.role)
 		}
-		web := repoFile(t, filepath.Join("deploy", "compose", "vault", tc.dir, "web.toml"))
+		web := repoFile(t, filepath.Join("deploy", "compose", example, tc.dir, "web.toml"))
 		sameSecrets(t, tc.svc.name, web, tc.svc)
 		if u := match1(t, `(?m)^core_url\s*= "([^"]+)"`, web, "core_url"); u != "https://aldap:"+port {
 			t.Errorf("%s: core_url %s", tc.svc.name, u)
@@ -181,7 +189,7 @@ func TestComposeExample_Vault(t *testing.T) {
 			t.Errorf("%s: token_file %s", tc.svc.name, tok)
 		}
 		if ca := match1(t, `(?m)^core_ca_file\s*= "([^"]+)"`, web, "core_ca_file"); !strings.HasPrefix(ca, "/etc/aldap-web/") ||
-			!strings.Contains(tc.svc.key("volumes"), "./vault/"+tc.dir+":/etc/aldap-web:ro") {
+			!strings.Contains(tc.svc.key("volumes"), "./"+example+"/"+tc.dir+":/etc/aldap-web:ro") {
 			t.Errorf("%s: core_ca_file %s is not in the read-only directory of the service", tc.svc.name, ca)
 		}
 		// Published on this host only unless the address is set.
@@ -206,7 +214,7 @@ func TestComposeExample_Vault(t *testing.T) {
 
 	// The address of the user page: the core gives links to the address
 	// the user page answers to.
-	page := repoFile(t, filepath.Join("deploy", "compose", "vault", "portal", "web.toml"))
+	page := repoFile(t, filepath.Join("deploy", "compose", example, "portal", "web.toml"))
 	if base := match1(t, `(?m)^base_url\s*= "([^"]+)"`, page, "base_url of the user page"); cfg.Web.Portal.BaseURL != base {
 		t.Errorf("web.portal.base_url %q, base_url of the user page %q", cfg.Web.Portal.BaseURL, base)
 	}
@@ -219,15 +227,16 @@ func TestComposeExample_Vault(t *testing.T) {
 	if cfg.Store.Key.Half2File == "" {
 		t.Error("the example runs without the second half in a file")
 	}
-	compose := repoFile(t, filepath.Join("deploy", "compose", "vault.yml"))
+	compose := repoFile(t, filepath.Join("deploy", "compose", example+".yml"))
 	for _, want := range []string{"      # - keyholder_key", "  # keyholder_key:"} {
 		if !strings.Contains(compose, want) {
-			t.Errorf("vault.yml lacks the commented line %q", want)
+			t.Errorf("%s.yml lacks the commented line %q", example, want)
 		}
 	}
 	for _, want := range []string{"# [store.key.keyholder]", `# key_file    = "/run/secrets/keyholder_key"`, "# url ", "# id ", "# fingerprint "} {
 		if !strings.Contains(text, want) {
-			t.Errorf("aldap.toml of the vault example lacks the commented line %q", want)
+			t.Errorf("aldap.toml of the %s example lacks the commented line %q", example, want)
 		}
 	}
+	return cfg
 }

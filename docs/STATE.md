@@ -2,6 +2,14 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 29a — приклад compose `standalone`, версія 0.32.0 (2026-12-13)
+- Stage 29 поділено на 29a–29c (`docs/DECISIONS.md` 2026-12-13): 29a — приклад compose; 29b — підключення застосунку й сервера Linux, перевірка входу в контейнері; 29c — відновлення під навантаженням, навантажувальний тест, `docs/limitations.md`, `docs/THREAT_MODEL.md`.
+- `deploy/compose/standalone.yml` і `deploy/compose/standalone/{aldap,admin,portal}`: ядро в `standalone`, панель, сторінка користувача; мережа `web` 10.89.40.0/24; секретів сервера каталогу немає; варіант Keyholder закоментовано, як у `vault.yml`.
+- Тести: `TestComposeExample_Standalone` (`cmd/aldap/stage29_test.go`), спільна перевірка `pagesExample` для `vault` і `standalone`, `TestComposeExamples_Four`, `TestAudit25e_WebAPI_ListensOnWebNetworkOnly`, `TestComposeExample_WebConfig` — на новий приклад.
+- Перевірено в сесії з Docker і образами `plain`, зібраними з локальних бінарників (`--build-context build-plain=…`): `docker compose config` чотирьох прикладів; перший старт за `docs/web.md`; усі сервіси здорові; імпорт LDIF з хешами, bind застосунку (вимкнений і поза `bases` — відмова); Chromium: вхід аварійного адміністратора з 2FA, «Каталог», «Користувачі»; група адміністраторів + `admin_group` + `reload` → користувач у «Адміністраторах».
+- Не перевірено: `podman compose` (немає в сесії), образи DHI.
+- Далі: 29b — підключення сервера Linux (SSSD, ключі SSH) і перевірка входу в контейнері.
+
 ## ТЗ: етапи 31–36 (2026-12-13)
 - Лише документація. Stage 31 — узгодження панелі, TUI і CLI та обмін ключами TLS; 32 — аудит 2.1; 33 — `aldap-passwd` (зміна пароля в AD); 34 — його аудит; 35 — `aldap-keyholder`; 36 — його аудит.
 - `SPEC.md` §3 (код `532`), §9, §24.7, §29.7, §29.9, §30; `CLAUDE.md` заборони 1, 6, 16, 17 і правило 7; `TESTING.md` 186–208.

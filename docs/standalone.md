@@ -592,6 +592,13 @@ has the line `parent` (a unit by name, DN or entryUUID; empty for the root).
   user changed in between.
 - Restoring and mass actions are done with `aldapctl` or the API.
 
+## Running in containers
+
+`deploy/compose/standalone.yml` runs the core in `standalone`, the administrator panel and the user
+page; the first start and the first steps in the panel are in docs/web.md, «Running in containers»,
+«Standalone». The configuration of the core is `deploy/compose/standalone/aldap/aldap.toml`: the
+root of the directory, one profile for an application and the API for the web containers.
+
 ## Backup and restore
 
 `aldapctl store backup` copies `directory.db` together with `vault.db` and `replica.db`; the copies
