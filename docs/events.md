@@ -123,7 +123,7 @@ SPEC §25.8, §29.1 (docs/standalone.md).
 
 | `event` | level | `data` |
 |---|---|---|
-| `dir_changed` | low | `kind` (`ou`, `user`, `group`), `action` (`create`, `update`, `move`, `rename`, `enable`, `disable`, `delete`), `target` (the DN after the change; the DN before it for `delete`), `fields` (the names of the changed fields, never their values), `by` (the token name, `ipc`, or `aldap` for the default tree of the first start) |
+| `dir_changed` | low | `kind` (`ou`, `user`, `group`, `field` for a definition of a custom field), `action` (`create`, `update`, `move`, `rename`, `enable`, `disable`, `delete`, `restore`), `target` (the DN after the change; the DN before it for `delete`; the name of a custom field), `fields` (the names of the changed fields or properties of a definition, never their values), `by` (the token name, `ipc`, or `aldap` for the default tree of the first start and the numbers given on a start) |
 
 A change that changes nothing sends no event. The schema also lists `field` for `kind` and
 `restore` for `action`, which the own directory does not send yet.

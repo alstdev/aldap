@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.22.0]
+- Stage 26c: Linux fields, SSH keys and custom fields in the own directory (`server.mode = "standalone"`, docs/standalone.md).
+- New section `[directory.posix]` (`enabled`, `uid_min`, `gid_min`, `primary_group`, `home`, `shell`; docs/config.md). Users get `posixAccount` with `uidNumber`, `gidNumber` of the primary group, `homeDirectory`, `loginShell` and `gecos`, and `ldapPublicKey` with their SSH keys; groups get `posixGroup` with `gidNumber` and `memberUid`. A profile shows them when its `attrs.allow` names them.
+- Every user and group gets a number on creation; existing entries get theirs on the first start. A number is never given twice, also after a restart; a number set by hand must be free and never used before. The primary group cannot be renamed while the configuration names it, and a reload that names a missing group is refused.
+- SSH keys: Ed25519, ECDSA, the security-key variants and RSA of at least 3072 bits are accepted; shorter RSA, DSA, certificates, keys with options and damaged lines are refused. Keys are set by administrators only.
+- Custom fields of users and groups: `GET/POST /v1/dir/fields`, `GET/PATCH/DELETE /v1/dir/fields/{name}`, `POST /v1/dir/fields/{name}/restore` (docs/api.md, docs/openapi.yaml) and `aldapctl dir field list|show|add|set|delete|restore`; values with `--attr NAME=VALUE` of `dir user|group add|set`. Types `string`, `text`, `integer`, `boolean`, `date`, `email`, `phone`, `url`; several values, required, unique, a greatest length, a personal-data mark. A change of a definition that the values break is refused with the number of entries; a type change with values and the deletion of a field with values ask for that number as a confirmation. A deleted field with values keeps them, hidden, and can be restored.
+- `dir_changed` covers the definitions of custom fields (`kind = "field"`, the new action `restore`); it never carries values.
+
 ## [0.21.0]
 - Stage 26b: applications read the own directory (`server.mode = "standalone"`, docs/standalone.md). A profile serves the users and groups of the directory over LDAP and checks own passwords; it needs no upstream, no `auth` and no `cache.mode`. A change of the directory is seen by the next request of an application; a restart loses nothing.
 - Profiles of the own directory: `bases` and `sources` lie under `directory.local.base_dn`; `filter` is `(objectClass=inetOrgPerson)` and `rdn_attr` is `uid` when not set; `upstream`, `transition_until`, `auth` other than `local` and `cache.mode` other than `replica` are refused. `virtual_base` is required.

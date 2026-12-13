@@ -73,7 +73,7 @@ All answers are JSON except `GET /v1/config` (`application/toml`), `/metrics` (P
 | `GET /v1/store` | state of the store (`mode`, `configured`, `state` = `none`/`locked`/`unlocked`, `reason`, `half2` = `file`/`keyholder`, `schema`, `blocks`, `admins`); never a key |
 | `POST /v1/store/unlock` (`admin`) | one more request for the second key half (`503 unavailable` with the reason when it fails) |
 | `GET /v1/store/backup` (`admin`) | `application/x-tar` with a copy of `vault.db`, `replica.db` and, in `standalone`, `directory.db`, all taken at one moment (`Cache-Control: no-store`) |
-| `GET/POST /v1/dir/ous`, `GET/PATCH/DELETE /v1/dir/ous/{id}`, `GET/POST /v1/dir/users`, `GET/PATCH /v1/dir/users/{id}`, `GET/POST /v1/dir/groups`, `GET/PATCH /v1/dir/groups/{id}` (`dir:read` / `dir:write`) | the own directory of `server.mode = standalone` (`internal/directory`, [below](#own-directory)); `404 not_standalone` in other modes |
+| `GET/POST /v1/dir/ous`, `GET/PATCH/DELETE /v1/dir/ous/{id}`, `GET/POST /v1/dir/users`, `GET/PATCH /v1/dir/users/{id}`, `GET/POST /v1/dir/groups`, `GET/PATCH /v1/dir/groups/{id}`, `GET/POST /v1/dir/fields`, `GET/PATCH/DELETE /v1/dir/fields/{name}`, `POST /v1/dir/fields/{name}/restore` (`dir:read` / `dir:write`) | the own directory of `server.mode = standalone` (`internal/directory`, [below](#own-directory)); `404 not_standalone` in other modes |
 | `GET /v1/admin/totp` (IPC socket only) | name, 2FA secret and `otpauth` URI of the emergency administrator of the panel for `aldapctl admin totp-show` (`Cache-Control: no-store`); `404` when none is configured (docs/web-api.md) |
 | `GET /metrics` | `metrics.Handler` |
 | `GET /healthz`, `/readyz` | process alive; every `proxy` profile has an upstream server `up` |
@@ -110,6 +110,20 @@ SPEC §25, §29.2; docs/standalone.md. `{id}` is the `entryUUID` of the entry.
   repeat a value of an entry.
 - While the store is locked or the file could not be read: `503 unavailable`.
 - `by` in the history and in `dir_changed` is the token name, `ipc` over the IPC socket.
+- Users carry `uidNumber`, `homeDirectory` and `loginShell` (empty = the template of
+  `[directory.posix]`), `sshPublicKey` (a list) and `fields` (`{"name": ["value", …]}`); groups
+  carry `gidNumber` and `fields`. A number sent on create or change is set by hand; a number in use
+  or given before is `409 exists`. `fields` in a `PATCH` changes only the fields it names; an empty
+  list clears one (docs/standalone.md).
+- Custom fields: `GET /v1/dir/fields?kind=user|group` lists the definitions with the number of
+  entries that have a value (`entries`), deleted ones included (`deleted`); `{name}` is the field
+  name, case ignored. `POST` creates (`201`); `PATCH` changes `labels`, `type`, `multi`,
+  `required`, `unique`, `max_length`, `personal`; `DELETE` answers `204` when the field is removed
+  and `200` with the definition when it is marked deleted; `POST …/restore` restores a marked one.
+- A change the values in the directory do not allow is `409 conflict` with `"field"` and the
+  number of entries in the text. A change that needs a confirmation is `409 confirm` with
+  `"count"`; the same call with `"confirm": <count>` in the body (`?confirm=<count>` for `DELETE`)
+  runs it. A count that no longer matches is asked again.
 
 ### Events and SSE
 

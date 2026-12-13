@@ -14,7 +14,7 @@ stores, keys and panels.
 
 | Works | Not yet available |
 |---|---|
-| organizational units, users and groups through the API (`/v1/dir`) and `aldapctl dir`; the history of every entry; the event `dir_changed`; the encrypted `directory.db`, its backup and restore; profiles (LDAP search and bind of applications), `memberOf`, own passwords, links for setting a password, the user page, 2FA, ALDAP blocks, the panel sign-in from the groups of the own directory | custom fields, Linux fields and SSH keys, marking for deletion, mass actions, the TUI tab |
+| organizational units, users and groups through the API (`/v1/dir`) and `aldapctl dir`; the history of every entry; the event `dir_changed`; the encrypted `directory.db`, its backup and restore; profiles (LDAP search and bind of applications), `memberOf`, own passwords, links for setting a password, the user page, 2FA, ALDAP blocks, the panel sign-in from the groups of the own directory; Linux fields and SSH keys; custom fields | marking for deletion, mass actions, the TUI tab |
 
 Without profiles the daemon starts with no LDAP listener; the API and the IPC socket work.
 
@@ -54,10 +54,14 @@ allow = ["uid", "cn", "mail", "memberOf"]
 | `directory.local.base_dn` | — | required; the root of the directory. Entries are kept relative to it, so a reload with another `base_dn` moves the whole tree |
 | `directory.local.unique_mail` | `true` | two users cannot have the same mail address (case is ignored). A reload that turns it on while addresses are shared is refused with their number; a start with shared addresses logs a warning |
 | `directory.local.member_of` | `nested` | `memberOf` of a user: `nested` lists the groups that hold its groups too, through any depth; `direct` only the groups that name it |
+| `directory.posix.enabled` | `true` | users get `posixAccount` (and `ldapPublicKey` with keys), groups `posixGroup` ([below](#linux-fields-and-ssh-keys)) |
+| `directory.posix.uid_min`, `gid_min` | `10000` | the first number given automatically (1000–2147483647) |
+| `directory.posix.primary_group` | `users` | the group (`cn`) whose `gidNumber` every user gets |
+| `directory.posix.home`, `shell` | `/home/{uid}`, `/bin/bash` | `homeDirectory` and `loginShell` of a user unless set for the account; `{uid}` stands for the login |
 | `vault.policy.breached_file` | — | required, or `breached_check = "off"`: own passwords are checked against the list as in `vault` (docs/vault.md) |
 
 Refused in `standalone`: `[upstream.*]` (the own directory has no upstream). `directory.local`
-outside `standalone` is refused too.
+and `directory.posix` other than the defaults outside `standalone` are refused too.
 
 ## Profiles
 
@@ -178,6 +182,92 @@ no password.
 `member` holds direct members: users and other groups. A cycle is refused; an empty group is
 allowed. A user and a group show the groups that name them directly (`groups`).
 
+## Linux fields and SSH keys
+
+SPEC §25.6. Every user gets a `uidNumber` and every group a `gidNumber` when created, also with
+`directory.posix.enabled = false`: turning it on later shows the numbers they already have.
+`enabled` only decides what the profiles see.
+
+| Attribute | Value |
+|---|---|
+| `uidNumber`, `gidNumber` (group) | given automatically from `uid_min` / `gid_min` upwards |
+| `gidNumber` (user) | the `gidNumber` of the group `primary_group` |
+| `homeDirectory`, `loginShell` | set for the account, else the templates `home` and `shell` |
+| `gecos` | `cn`, when it is printable ASCII; otherwise not shown |
+| `sshPublicKey` | the keys of the user; with keys the user also gets the class `ldapPublicKey` |
+| `memberUid` (group) | the `uid`s of the members with access; with `member_of = "nested"` through nested groups too |
+
+Numbers:
+
+- An automatic number is the next free one from the larger of `uid_min` / `gid_min` and 1000;
+  `65534` and `65535` (`nobody`) are skipped.
+- A number is never given twice: neither a number in use nor one that an entry had before (the
+  entry was renumbered by hand; with Stage 26d, deleted). This holds across restarts.
+- A number set by hand: 1000–2147483647, not `65534`/`65535`, not in use and not given before;
+  otherwise `409 exists`. The old number of the entry is never given again.
+- Entries made before Linux fields existed get their numbers on the first start, oldest first;
+  each such change has a history record by `aldap`.
+
+The primary group:
+
+- Without the group `primary_group` users have no `posixAccount` (their keys are still shown);
+  the start logs a warning. A reload that names a missing group is refused.
+- The group is not renamed while `primary_group` names it: change the configuration first.
+
+`homeDirectory` and `loginShell` set for an account: an absolute path of at most 255 characters
+without spaces, colons or `..`. An empty value returns the account to the template.
+
+SSH keys (`sshPublicKey`, up to 32 per user) are checked in the form of a line of
+`authorized_keys`: type, key, an optional comment of at most 256 characters, at most 8192 bytes.
+
+| Accepted | Refused |
+|---|---|
+| `ssh-ed25519`, `sk-ssh-ed25519@openssh.com`, `ecdsa-sha2-nistp256`/`384`/`521`, `sk-ecdsa-sha2-nistp256@openssh.com`, `ssh-rsa` of 3072 bits or more | RSA shorter than 3072 bits, DSA, certificates, options before the key (`from=`, `command=`), two keys on one line, a damaged key, any other type |
+
+A key is kept as `type key comment`; the same key twice is refused. Keys are added and removed by
+administrators (API, `aldapctl dir user set --attr sshPublicKey=…`); the user page has no way to
+change them (docs/DECISIONS.md «Self-service in `standalone`»).
+
+Profiles show users and virtual groups (docs/vdir.md), so the groups of the own directory are not
+seen by applications as `posixGroup`: a virtual group gets `posixGroup` with its own `gid_number`
+(docs/DECISIONS.md «`posixGroup` of the groups of the own directory», open).
+
+## Custom fields
+
+SPEC §25.5. An administrator describes extra fields of users or of groups; a value is set like any
+other field (`"fields": {"room": ["B-17"]}` in the API, `--attr room=B-17` in `aldapctl`).
+
+| Property | Rules |
+|---|---|
+| `name` | `[a-zA-Z][a-zA-Z0-9-]{0,63}`; not a built-in or a usual LDAP attribute, not starting with `aldap`; case ignored; does not change |
+| `kind` | `user` or `group`; does not change |
+| `labels` | `en` and `uk`, both required, up to 64 characters |
+| `type` | `string`, `text`, `integer`, `boolean`, `date` (`2027-03-01`), `email`, `phone`, `url` (`https://` or `http://`) |
+| `multi` | several values (up to 32); not for `boolean` |
+| `required` | every entry of the kind must have a value |
+| `unique` | no two entries share a value (case ignored) |
+| `max_length` | for `string` (default 256, at most 1024), `text` (8192), `email` (254), `phone` (32), `url` (2048) |
+| `personal` | data of people (SPEC §27.5); `true` by default |
+
+Up to 64 fields per kind. Profiles show a value only when `attrs.allow` of the profile names the
+field; a field outside it is neither returned nor matched by a filter. A date is shown as
+`20270301000000Z`, a boolean as `TRUE`/`FALSE`.
+
+Changes of a definition are checked against the values in the directory:
+
+| Change | Result |
+|---|---|
+| a new `required` field while entries of its kind exist | refused (`409 conflict`): create it optional, fill it in, then make it required |
+| `required`, `unique`, `multi` off, a shorter `max_length`, while values break it | refused with the number of entries (`409 conflict`) |
+| another `type` while values exist | needs `confirm` = the number of entries with values; every value must convert, otherwise refused with their number |
+| delete a field without values | removed |
+| delete a field with values | needs `confirm` = the number of entries; the field is marked deleted: its values are kept but hidden from applications and the API and cannot be set; the name cannot be taken by a new field |
+| restore a deleted field | refused while `required` or `unique` would be broken |
+
+A call without the confirmation changes nothing and answers `409 confirm` with `count`; the same
+call with `confirm` set to that number runs the change. Each change of a definition sends
+`dir_changed` with `kind = "field"` and the names of the changed properties, never values.
+
 ## Changes and history
 
 - A change sends only the fields it changes; an empty value clears an optional field. With
@@ -207,6 +297,10 @@ aldapctl dir user add jdoe --parent people --attr givenName=Jane --attr sn=Doe -
 aldapctl dir user set jdoe --attr title=Engineer --attr mobile=
 aldapctl dir group add staff --parent groups --member jdoe
 aldapctl dir group set staff --remove-member jdoe
+aldapctl dir user set jdoe --attr sshPublicKey="ssh-ed25519 AAAA… jdoe@example.org" --attr loginShell=/bin/zsh
+aldapctl dir field add room --attr kind=user --attr type=string --attr label_en=Room --attr label_uk=Кімната
+aldapctl dir user set jdoe --attr room=B-17
+aldapctl dir field delete room
 ```
 
 The full list of commands is in docs/aldapctl.md.
