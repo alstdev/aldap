@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>ALDAP mockup: admin-directory-unit (uk)</title>
+<!-- Mockup with sample data. The look and the texts are the reference; the markup, the inline styles and the open state of the menu are not: see docs/ui/README.md. Add data-theme="light" or "dark" to <html> to pin a theme. -->
+<style>
+html{color-scheme:light dark}
+html[data-theme="light"]{color-scheme:light}
+html[data-theme="dark"]{color-scheme:dark}
+body{margin:0}
+.ui{container-type:inline-size;--bg:#f4f5f7;--surface:#ffffff;--fill:#eef0f3;--line:#c9ced6;--field:#7a8594;--text:#15181d;--muted:#57606c;--accent:#1d4ed8;--on-accent:#ffffff;--ok:#0b6b3a;--ok-bg:#e3f4ea;--warn:#8a4b00;--warn-bg:#fff1dc;--bad:#a3211a;--bad-bg:#fde8e6}
+@media (prefers-color-scheme:dark){html:not([data-theme="light"]) .ui{--bg:#0e1116;--surface:#171b22;--fill:#1f242d;--line:#343c49;--field:#6b7686;--text:#e8ebf0;--muted:#a3adba;--accent:#8ab4ff;--on-accent:#0b1220;--ok:#6fd3a0;--ok-bg:#12301f;--warn:#f5b55c;--warn-bg:#33260f;--bad:#ff9d94;--bad-bg:#3a1614}}
+html[data-theme="dark"] .ui{--bg:#0e1116;--surface:#171b22;--fill:#1f242d;--line:#343c49;--field:#6b7686;--text:#e8ebf0;--muted:#a3adba;--accent:#8ab4ff;--on-accent:#0b1220;--ok:#6fd3a0;--ok-bg:#12301f;--warn:#f5b55c;--warn-bg:#33260f;--bad:#ff9d94;--bad-bg:#3a1614}
+th,td{padding:12px 16px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
+@container (min-width:640px){.card{padding:28px;background:var(--surface);border:1px solid var(--line);border-radius:16px}}
+</style>
+</head>
+<body>
+<div id="top" class="ui" lang="uk" style="min-height: 100vh; box-sizing: border-box; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; display: flex; flex-direction: column"><header style="padding: 10px 24px; box-sizing: border-box; background: var(--surface); border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px">
+<span style="font-size: 20px; font-weight: 700; letter-spacing: 0.02em">ALDAP</span>
+<span style="padding: 2px 10px; border-radius: 999px; font-size: 14px; background: var(--fill)">Режим: <code style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-weight: 600">standalone</code></span>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px">
+<span style="font-size: 14px"><span style="font-weight: 600">j.smith</span> <span style="color: var(--muted)">· Адміністратор</span></span>
+<a href="#top" style="display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; color: var(--accent)">Вийти</a>
+<div style="position: relative">
+<button type="button" aria-label="Мова й тема" title="Мова й тема" aria-expanded="false" style="display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; color: var(--text); background: transparent; border: 1px solid var(--field); border-radius: 8px; cursor: pointer">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="currentColor"><circle cx="10" cy="4" r="1.7"/><circle cx="10" cy="10" r="1.7"/><circle cx="10" cy="16" r="1.7"/></svg>
+</button>
+
+</div>
+</div>
+</header>
+<div style="flex: 1; display: flex; flex-wrap: wrap; align-items: flex-start">
+<nav aria-label="Головне меню" style="flex: 1 1 200px; max-width: 260px; box-sizing: border-box; padding: 20px 16px; display: flex; flex-direction: column; gap: 2px">
+<a href="#top" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; text-decoration: none; color: var(--text); font-weight: 400; background: transparent">Огляд</a>
+<a href="#top" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; text-decoration: none; color: var(--text); font-weight: 400; background: transparent">Користувачі</a>
+<a href="#top" aria-current="page" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; text-decoration: none; color: var(--text); font-weight: 700; background: var(--fill)">Каталог</a>
+<a href="#top" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; text-decoration: none; color: var(--text); font-weight: 400; background: transparent">Групи</a>
+<a href="#top" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; text-decoration: none; color: var(--text); font-weight: 400; background: transparent">Поля</a>
+<a href="#top" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; text-decoration: none; color: var(--text); font-weight: 400; background: transparent">Блокування</a>
+<a href="#top" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; text-decoration: none; color: var(--text); font-weight: 400; background: transparent">Події</a>
+<a href="#top" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; text-decoration: none; color: var(--text); font-weight: 400; background: transparent">Застосунки</a>
+<a href="#top" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; text-decoration: none; color: var(--text); font-weight: 400; background: transparent">Адміністратори</a>
+<a href="#top" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; text-decoration: none; color: var(--text); font-weight: 400; background: transparent">Налаштування</a>
+</nav>
+
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 28px 32px 48px; display: flex; flex-direction: column; gap: 24px">
+
+<div style="display: flex; flex-direction: column; align-items: flex-start; gap: 6px">
+<h1 style="margin: 0; font-size: 28px; line-height: 1.2">Каталог</h1>
+<span style="color: var(--muted)">Підрозділи каталогу з їхніми користувачами й групами.</span>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px">
+<nav aria-labelledby="units-h" style="flex: 1 1 220px; max-width: 300px; box-sizing: border-box; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; gap: 6px">
+<h2 id="units-h" style="margin: 0; font-size: 16px">Підрозділи</h2>
+<ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px">
+<li><a href="#top" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 0 10px; border-radius: 8px; text-decoration: none; color: var(--text)"><span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 14px">dc=example,dc=org</span></a>
+<ul style="list-style: none; margin: 0; padding: 0 0 0 14px; display: flex; flex-direction: column; gap: 2px">
+<li><a href="#top" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 0 10px; border-radius: 8px; text-decoration: none; color: var(--text)"><span>groups</span><span style="font-size: 13px; font-weight: 400; color: var(--muted)">14</span></a></li>
+<li><a href="#top" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 0 10px; border-radius: 8px; text-decoration: none; color: var(--text)"><span>people</span><span style="font-size: 13px; font-weight: 400; color: var(--muted)">186</span></a>
+<ul style="list-style: none; margin: 0; padding: 0 0 0 14px; display: flex; flex-direction: column; gap: 2px">
+<li><a href="#top" aria-current="page" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 0 10px; border-radius: 8px; text-decoration: none; color: var(--text); font-weight: 700; background: var(--fill)"><span>contractors</span><span style="font-size: 13px; font-weight: 400; color: var(--muted)">4</span></a></li>
+</ul>
+</li>
+<li><a href="#top" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 0 10px; border-radius: 8px; text-decoration: none; color: var(--text)"><span>service</span><span style="font-size: 13px; font-weight: 400; color: var(--muted)">3</span></a></li>
+</ul>
+</li>
+</ul>
+</nav>
+<div style="flex: 999 1 480px; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 20px">
+<div style="display: flex; flex-direction: column; align-items: flex-start; gap: 4px">
+<nav aria-label="Шлях" style="font-size: 14px"><a href="#top" style="color: var(--accent)">dc=example,dc=org</a> <span aria-hidden="true" style="color: var(--muted)">/</span> <a href="#top" style="color: var(--accent)">people</a> <span aria-hidden="true" style="color: var(--muted)">/</span> contractors</nav>
+<h2 style="margin: 0; font-size: 22px; line-height: 1.25">contractors</h2>
+<span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 13px; color: var(--muted); overflow-wrap: anywhere">ou=contractors,ou=people,dc=example,dc=org</span>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+<a href="#top" style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; box-sizing: border-box; border-radius: 8px; text-decoration: none; font-weight: 600; color: var(--on-accent); background: var(--accent)">Створити користувача тут</a>
+<a href="#top" style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; box-sizing: border-box; border-radius: 8px; text-decoration: none; font-weight: 600; color: var(--text); background: var(--surface); border: 1px solid var(--field)">Створити групу тут</a>
+<a href="#top" style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; box-sizing: border-box; border-radius: 8px; text-decoration: none; font-weight: 600; color: var(--text); background: var(--surface); border: 1px solid var(--field)">Створити підрозділ усередині</a>
+<button type="button" aria-expanded="true" style="min-height: 44px; padding: 0 16px; font: inherit; border-radius: 8px; cursor: pointer; font-weight: 600; color: var(--text); background: var(--surface); border: 1px solid var(--field)">Перейменувати або перемістити</button>
+</div>
+<div style="align-self: stretch; padding: 16px; background: var(--fill); border-radius: 12px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="un" style="font-weight: 600">Назва</label>
+<span id="un-hint" style="font-size: 14px; color: var(--muted)">Літери, цифри, пробіли та - _ . &#x27; ( ) &amp;, до 64 символів</span>
+<input id="un" name="un" type="text" value="contractors" autocomplete="off" aria-describedby="un-hint" style="box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 12px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--field); border-radius: 8px">
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="up" style="font-weight: 600">Розташування в каталозі</label>
+<select id="up" name="up" style="box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 12px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--field); border-radius: 8px"><option>dc=example,dc=org (верхній рівень)</option><option>dc=example,dc=org / groups</option><option selected>dc=example,dc=org / people</option><option>dc=example,dc=org / service</option></select>
+</div>
+<div style="align-self: stretch; display: flex; gap: 10px; padding: 10px 12px; background: var(--warn-bg); border: 1px solid var(--warn); border-radius: 8px">
+<svg aria-hidden="true" width="18" height="18" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none; margin-top: 3px; color: var(--warn)"><path d="M11 3l9 16H2z"/><path d="M11 9v4.5M11 16v.5"/></svg>
+<span>Зміниться DN цього підрозділу і кожного запису в ньому (записів: 4). Застосунки, які запамʼятали DN, побачать ці записи як нові.</span>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+<button type="submit" style="min-height: 44px; padding: 0 16px; font: inherit; border-radius: 8px; cursor: pointer; font-weight: 600; color: var(--on-accent); background: var(--accent); border: 0">Перейменувати або перемістити</button>
+<button type="button" style="min-height: 44px; padding: 0 16px; font: inherit; border-radius: 8px; cursor: pointer; color: var(--text); background: var(--surface); border: 1px solid var(--field)">Скасувати</button>
+</div>
+</div>
+<span style="font-size: 14px; color: var(--muted)">Видалити можна лише порожній підрозділ.</span>
+<fieldset style="border: 0; padding: 0; margin: 0; min-width: 0">
+<legend style="padding: 0; margin-bottom: 6px; font-weight: 600">Показати</legend>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<button type="button" aria-pressed="true" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 14px; cursor: pointer; border: 1px solid var(--field); border-radius: 999px; background: var(--accent); color: var(--on-accent)">Усі · 4</button>
+<button type="button" aria-pressed="false" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 14px; cursor: pointer; border: 1px solid var(--field); border-radius: 999px; background: transparent; color: var(--text)">Користувачі · 4</button>
+<button type="button" aria-pressed="false" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 14px; cursor: pointer; border: 1px solid var(--field); border-radius: 999px; background: transparent; color: var(--text)">Групи · 0</button>
+<button type="button" aria-pressed="false" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 14px; cursor: pointer; border: 1px solid var(--field); border-radius: 999px; background: transparent; color: var(--text)">Позначені на видалення · 0</button>
+</div>
+</fieldset>
+<form style="align-self: stretch; display: flex; flex-direction: column; gap: 16px">
+<div style="overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px">
+<table style="width: 100%; min-width: 760px; border-collapse: collapse">
+<thead><tr><th scope="col">Вибір</th><th scope="col">Запис</th><th scope="col">Вид</th><th scope="col">Стан</th><th scope="col">Змінено</th><th scope="col">Дії</th></tr></thead>
+<tbody>
+<tr><td><input type="checkbox" name="ids" aria-label="Вибрати: Nadia Lysenko" style="width: 24px; height: 24px; margin: 10px 0 0; accent-color: var(--accent)"></td><td><span style="display: block; font-weight: 600">Nadia Lysenko</span><span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 13px; color: var(--muted)">n.lysenko</span></td><td>Користувач</td><td><span style="display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--ok-bg); color: var(--ok)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 5"/></svg>Активний</span><span style="display: block; margin-top: 2px; font-size: 13px; color: var(--muted)">До 28 лют. 2027</span></td><td>1 груд.</td><td><a href="#top" aria-label="Відкрити: Nadia Lysenko" style="font-weight: 600; color: var(--accent)">Відкрити</a></td></tr>
+<tr><td><input type="checkbox" name="ids" aria-label="Вибрати: Taras Melnyk" style="width: 24px; height: 24px; margin: 10px 0 0; accent-color: var(--accent)"></td><td><span style="display: block; font-weight: 600">Taras Melnyk</span><span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 13px; color: var(--muted)">t.melnyk</span></td><td>Користувач</td><td><span style="display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--ok-bg); color: var(--ok)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 5"/></svg>Активний</span></td><td>28 лист.</td><td><a href="#top" aria-label="Відкрити: Taras Melnyk" style="font-weight: 600; color: var(--accent)">Відкрити</a></td></tr>
+<tr><td><input type="checkbox" name="ids" aria-label="Вибрати: Denys Holub" style="width: 24px; height: 24px; margin: 10px 0 0; accent-color: var(--accent)"></td><td><span style="display: block; font-weight: 600">Denys Holub</span><span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 13px; color: var(--muted)">d.holub</span></td><td>Користувач</td><td><span style="display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--fill); color: var(--text)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><path d="M5 8h6"/></svg>Вимкнено</span></td><td>20 лист.</td><td><a href="#top" aria-label="Відкрити: Denys Holub" style="font-weight: 600; color: var(--accent)">Відкрити</a></td></tr>
+<tr><td style="border-bottom: 0"><input type="checkbox" name="ids" aria-label="Вибрати: Anna Bilyk" style="width: 24px; height: 24px; margin: 10px 0 0; accent-color: var(--accent)"></td><td style="border-bottom: 0"><span style="display: block; font-weight: 600">Anna Bilyk</span><span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 13px; color: var(--muted)">a.bilyk</span></td><td style="border-bottom: 0">Користувач</td><td style="border-bottom: 0"><span style="display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--ok-bg); color: var(--ok)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 5"/></svg>Активний</span></td><td style="border-bottom: 0">18 лист.</td><td style="border-bottom: 0"><a href="#top" aria-label="Відкрити: Anna Bilyk" style="font-weight: 600; color: var(--accent)">Відкрити</a></td></tr>
+</tbody>
+</table>
+</div>
+<fieldset style="border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px">
+<legend style="padding: 0; margin-bottom: 6px; font-weight: 600">З вибраними користувачами</legend>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+<button type="submit" style="min-height: 44px; padding: 0 16px; font: inherit; border-radius: 8px; cursor: pointer; font-weight: 600; color: var(--text); background: var(--surface); border: 1px solid var(--field)">Вимкнути</button>
+<button type="submit" style="min-height: 44px; padding: 0 16px; font: inherit; border-radius: 8px; cursor: pointer; font-weight: 600; color: var(--bad); background: var(--surface); border: 1px solid var(--bad)">Видалити</button>
+</div>
+<span style="font-size: 14px; color: var(--muted)">Перед зміною панель покаже перелік користувачів для підтвердження.</span>
+</fieldset>
+</form>
+<div style="align-self: stretch; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
+<span style="color: var(--muted)">1–4 із 4</span>
+<div style="display: flex; gap: 8px">
+<button type="button" disabled="disabled" style="min-height: 44px; padding: 0 16px; font: inherit; color: var(--muted); background: transparent; border: 1px solid var(--line); border-radius: 8px">Назад</button>
+<button type="button" style="min-height: 44px; padding: 0 16px; font: inherit; font-weight: 600; color: var(--text); background: var(--surface); border: 1px solid var(--field); border-radius: 8px; cursor: pointer">Далі</button>
+</div>
+</div>
+</div>
+</div>
+
+</main>
+</div>
+<footer style="padding: 0 24px; box-sizing: border-box; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px">
+<span>ALDAP 0.19.0</span>
+<a href="#top" style="display: inline-flex; align-items: center; min-height: 44px; color: var(--muted)">Ліцензії</a>
+</footer>
+</div>
+</body>
+</html>

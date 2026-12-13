@@ -42,6 +42,35 @@ The mockups use only features that work in the supported browsers (`SPEC.md` §2
 | `admin-user.html` | User card |
 | `admin-user-actions.html` | User card with the block form open and a created password link |
 | `admin-licenses.html` | Licences of the panel: the same list as on the user page, opened from the bottom line; no menu item is current |
+| `admin-users-standalone.html` | Users list in mode `standalone`: the button to create a user |
+| `admin-directory.html` | Directory (`standalone`): the tree of units, the entries of the chosen unit, actions on the selected users |
+| `admin-directory-unit.html` | The same page with the form to rename or move a unit and the warning about the change of the DN |
+| `admin-user-new.html` | New user of the own directory |
+| `admin-user-new-error.html` | The same form after a refused save: the input is kept, the error is named next to the field |
+| `admin-user-edit.html` | Change of the details of a user |
+| `admin-user-dn.html` | Check of a change of the DN before saving: a new user name or another unit |
+| `admin-user-standalone.html` | User card in `standalone`: access, details, groups, SSH keys, Linux, deletion |
+| `admin-user-standalone-actions.html` | The same card with the form for a new SSH key and the confirmation of the deletion open |
+| `admin-user-deleted.html` | Card of a user marked for deletion, with the restore |
+| `admin-bulk-confirm.html` | Confirmation of an action on the selected users, with the list |
+| `admin-groups.html` | Groups of the own directory |
+| `admin-group.html` | A group: details, the groups it is a member of, members, deletion, history |
+| `admin-group-new.html` | New group |
+| `admin-fields.html` | Custom fields of users and groups; deleted fields with the restore |
+| `admin-field-new.html` | New custom field |
+| `admin-field.html` | Change of a custom field; its deletion |
+| `admin-field-confirm.html` | Confirmation of a new type of a field that has values |
+| `portal-account-standalone.html` | Account page in `standalone`: SSH keys and the details the user changes |
+| `portal-add-key.html` | New SSH key, confirmed with the password and the 2FA code |
+| `portal-remove-key.html` | Removal of an SSH key, confirmed the same way |
+| `portal-details.html` | Change of the details the user changes, confirmed the same way |
+
+In `standalone` the menu of the panel has «Directory», «Groups» and «Fields» after «Users»; in `proxy` and `vault`
+these pages do not exist. The mockups show the role `admin`: an `operator` sees no actions on units, groups and
+fields and cannot delete or restore a user; a `viewer` sees no actions. On the user page the 2FA code field is shown
+only when an authenticator app is connected; the SSH keys only with `[directory.posix] self_service_keys = true`,
+the details only when a field has the property «The user changes it». The format of a date field follows the
+language of the browser.
 
 ## Colours
 
@@ -92,5 +121,17 @@ One set of CSS variables; the dark values apply when the system theme is dark or
 | password storage | сховище паролів |
 | licences | ліцензії |
 | terms of use | умови користування |
+| unit | підрозділ |
+| user name | імʼя користувача |
+| marked for deletion | позначено на видалення |
+| custom field | власне поле |
+| SSH key | ключ SSH |
+| public key | відкритий ключ |
+| security key | апаратний ключ безпеки |
+| home folder | домашня тека |
+| login shell | командна оболонка |
+| remove (a key, a member, a group of a user) | прибрати |
+| delete (a user, a group, a unit, a field) | видалити |
 
 The bare word «code» is not used: it is always a 2FA code or the code from a password link.
+«Remove» takes away a key or a membership; «Delete» marks an entry for deletion or deletes it.
