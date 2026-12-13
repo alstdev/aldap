@@ -126,7 +126,11 @@ func (d *Directory) createGroup(in GroupInput, by string) (Group, []events.Event
 	now := d.o.Now().UTC()
 	e := &entry{ID: id, Kind: KindGroup, Name: cn, Parent: parent, Created: now, Modified: now, Version: 1,
 		Group: &groupData{Description: desc, Members: members}}
-	c := change{}
+	_, nums, err := d.extras(e, in.Fields, in.GIDNumber)
+	if err != nil {
+		return Group{}, nil, err
+	}
+	c := change{nums: nums}
 	c.create(e, by)
 	evs, err := d.commit(c)
 	if err != nil {
@@ -158,6 +162,9 @@ func (d *Directory) updateGroup(id string, in GroupInput, by string) (Group, []e
 		if err := d.checkGroupName(id, n.Name); err != nil {
 			return Group{}, nil, err
 		}
+		if err := d.checkPrimaryRename(e.Name, n.Name); err != nil {
+			return Group{}, nil, err
+		}
 	}
 	if in.Parent != nil {
 		n.Parent = strings.TrimSpace(*in.Parent)
@@ -182,21 +189,20 @@ func (d *Directory) updateGroup(id string, in GroupInput, by string) (Group, []e
 	if !slices.Equal(n.Group.Members, e.Group.Members) {
 		updated = append(updated, "member")
 	}
-	renamed, moved := n.Name != e.Name, n.Parent != e.Parent
-	if !renamed && !moved && len(updated) == 0 {
-		return d.groupView(e), nil, nil
+	extra, nums, err := d.extras(n, in.Fields, in.GIDNumber)
+	if err != nil {
+		return Group{}, nil, err
 	}
-	d.touch(n)
-	c := change{put: []*entry{n}}
-	if renamed {
-		c.record(n, ActionRename, []string{"cn"}, by)
-	}
-	if moved {
-		c.record(n, ActionMove, []string{"parent"}, by)
-	}
+	updated = append(updated, extra...)
+	c := change{put: []*entry{n}, nums: nums}
+	c.placeChanges(e, n, by)
 	if len(updated) > 0 {
 		c.record(n, ActionUpdate, updated, by)
 	}
+	if len(c.hist) == 0 {
+		return d.groupView(e), nil, nil
+	}
+	d.touch(n)
 	evs, err := d.commit(c)
 	if err != nil {
 		return Group{}, nil, err
@@ -222,6 +228,7 @@ func (d *Directory) Group(id string) (Group, error) {
 // groupView is the API form of e. The caller holds mu.
 func (d *Directory) groupView(e *entry) Group {
 	return Group{ID: e.ID, DN: d.dnOf(e), CN: e.Name, Description: e.Group.Description, Parent: e.Parent,
+		GIDNumber: e.Group.GIDNumber, Fields: d.fieldValues(e),
 		Members: d.refs(e.Group.Members), Groups: d.refs(d.memberOf[e.ID]),
 		Created: e.Created, Modified: e.Modified, Version: e.Version}
 }

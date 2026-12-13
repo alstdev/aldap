@@ -226,5 +226,11 @@ func checkUser(name string, u *userData) error {
 	if err := checkPhones("mobile", u.Mobile); err != nil {
 		return err
 	}
+	if err := checkPath("homeDirectory", u.HomeDirectory); err != nil {
+		return err
+	}
+	if err := checkPath("loginShell", u.LoginShell); err != nil {
+		return err
+	}
 	return checkLanguage(u.PreferredLanguage)
 }

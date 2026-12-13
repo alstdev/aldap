@@ -24,8 +24,9 @@ type Store interface {
 	DirectoryUpdate(fn func(*store.DirTx) error) error
 }
 
-// Options tune a Directory.
-type Options struct {
+// Settings are the values of the configuration the directory follows;
+// a reload changes them with Configure.
+type Settings struct {
 	// BaseDN is directory.local.base_dn; UniqueMail is
 	// directory.local.unique_mail.
 	BaseDN     string
@@ -33,6 +34,42 @@ type Options struct {
 	// NestedMemberOf is directory.local.member_of = "nested": memberOf
 	// of a user lists the groups that hold its groups too.
 	NestedMemberOf bool
+	// Posix is [directory.posix].
+	Posix Posix
+}
+
+// Posix is [directory.posix] (SPEC §25.6). Numbers are given to every
+// user and group whether or not Enabled is set, so they never change when
+// it is turned on; Enabled decides whether the profiles see the classes
+// posixAccount, posixGroup and ldapPublicKey.
+type Posix struct {
+	Enabled bool
+	// UIDMin and GIDMin are the first numbers given automatically; zero
+	// is the default, 10000.
+	UIDMin, GIDMin int64
+	// PrimaryGroup is the cn of the group whose gidNumber every user has.
+	PrimaryGroup string
+	// Home and Shell are the templates of homeDirectory ({uid} is the
+	// login) and loginShell.
+	Home, Shell string
+}
+
+// defaultFirstNumber is the default of uid_min and gid_min.
+const defaultFirstNumber = 10000
+
+func (s Settings) normalized() Settings {
+	if s.Posix.UIDMin == 0 {
+		s.Posix.UIDMin = defaultFirstNumber
+	}
+	if s.Posix.GIDMin == 0 {
+		s.Posix.GIDMin = defaultFirstNumber
+	}
+	return s
+}
+
+// Options tune a Directory.
+type Options struct {
+	Settings
 	// OnChange is called after every change of the directory, once its
 	// events are emitted and before the call that made it returns: the
 	// profiles read the directory from a snapshot (SPEC §25.7).
@@ -48,10 +85,12 @@ type Options struct {
 const metaState = "state"
 
 // state is the state of the directory itself: whether the first start
-// created the default tree, and the last sequence number of the history.
+// created the default tree, the last sequence number of the history and
+// the numbers given so far.
 type state struct {
 	Seeded bool   `json:"seeded"`
 	Seq    uint64 `json:"seq"`
+	numbers
 }
 
 // historyLimit bounds the history an entry is shown with.
@@ -69,6 +108,9 @@ type Directory struct {
 	o      Options
 	loaded bool
 	seq    uint64
+	nums   numbers
+	// fields are the definitions of the custom fields by folded name.
+	fields map[string]*Field
 	// entries by entryUUID; uids, mails and groups index users by login
 	// and mail and groups by name, case folded; memberOf lists the groups
 	// that name an entry as a direct member.
@@ -77,6 +119,10 @@ type Directory struct {
 	mails    map[string][]string
 	groups   map[string]string
 	memberOf map[string][]string
+	// uidNums and gidNums index users by uidNumber and groups by
+	// gidNumber.
+	uidNums map[int64]string
+	gidNums map[int64]string
 }
 
 // New returns a directory over st; Load reads it once the store is
@@ -94,16 +140,18 @@ func New(st Store, o Options) *Directory {
 	if o.Rand == nil {
 		o.Rand = rand.Reader
 	}
+	o.Settings = o.normalized()
 	return &Directory{st: st, o: o}
 }
 
 // Configure applies the settings of a reloaded configuration. A new base
-// DN or memberOf form changes the entries the profiles read: OnChange is
-// called then.
-func (d *Directory) Configure(baseDN string, uniqueMail, nestedMemberOf bool) {
+// DN, memberOf form or [directory.posix] changes the entries the profiles
+// read: OnChange is called then. Numbers already given do not change.
+func (d *Directory) Configure(s Settings) {
+	s = s.normalized()
 	d.mu.Lock()
-	changed := d.o.BaseDN != baseDN || d.o.NestedMemberOf != nestedMemberOf
-	d.o.BaseDN, d.o.UniqueMail, d.o.NestedMemberOf = baseDN, uniqueMail, nestedMemberOf
+	changed := d.o.BaseDN != s.BaseDN || d.o.NestedMemberOf != s.NestedMemberOf || d.o.Posix != s.Posix
+	d.o.Settings = s
 	loaded := d.loaded
 	d.mu.Unlock()
 	if changed && loaded {
@@ -133,6 +181,21 @@ func (d *Directory) SharedMails() int {
 	return n
 }
 
+// Posix returns [directory.posix] in force.
+func (d *Directory) Posix() Posix {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return d.o.Posix
+}
+
+// HasGroup reports whether a group with this cn exists, case ignored.
+func (d *Directory) HasGroup(cn string) bool {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	_, ok := d.groups[fold(cn)]
+	return ok
+}
+
 // Loaded reports whether the directory has been read from the store.
 func (d *Directory) Loaded() bool {
 	d.mu.RLock()
@@ -151,6 +214,7 @@ func (d *Directory) Load() error {
 		defer d.mu.Unlock()
 		entries := map[string]*entry{}
 		var st state
+		var defs []*Field
 		err := d.st.DirectoryView(func(tx *store.DirTx) error {
 			if err := tx.ForEach(store.BucketDirEntries, func(k string, v []byte) error {
 				var e entry
@@ -162,25 +226,22 @@ func (d *Directory) Load() error {
 			}); err != nil {
 				return err
 			}
-			b, err := tx.Get(store.BucketDirMeta, metaState)
-			switch {
-			case errors.Is(err, store.ErrNotFound):
-				return nil
-			case err != nil:
+			if err := readMeta(tx, metaState, &st); err != nil {
 				return err
 			}
-			if err := json.Unmarshal(b, &st); err != nil {
-				return fmt.Errorf("state record: %w", store.ErrCorrupted)
-			}
-			return nil
+			return readMeta(tx, metaFields, &defs)
 		})
+		if err != nil {
+			return fmt.Errorf("own directory: %w", err)
+		}
+		fields, err := indexFields(defs)
 		if err != nil {
 			return fmt.Errorf("own directory: %w", err)
 		}
 		if err := checkIntegrity(entries); err != nil {
 			return fmt.Errorf("own directory: %w", err)
 		}
-		d.entries, d.seq = entries, st.Seq
+		d.entries, d.seq, d.nums, d.fields = entries, st.Seq, st.numbers, fields
 		d.reindex()
 		d.loaded = true
 		if !st.Seeded {
@@ -188,15 +249,49 @@ func (d *Directory) Load() error {
 				return fmt.Errorf("own directory: first start: %w", err)
 			}
 		}
+		more, err := d.assignNumbers()
+		if err != nil {
+			return fmt.Errorf("own directory: numbers: %w", err)
+		}
+		evs = append(evs, more...)
 		return nil
 	}()
 	d.emit(evs)
 	return err
 }
 
+// readMeta reads the record key of BucketDirMeta into v; a missing record
+// leaves v as it is.
+func readMeta(tx *store.DirTx, key string, v any) error {
+	b, err := tx.Get(store.BucketDirMeta, key)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return nil
+	case err != nil:
+		return err
+	}
+	if err := json.Unmarshal(b, v); err != nil {
+		return fmt.Errorf("%s record: %w", key, store.ErrCorrupted)
+	}
+	return nil
+}
+
+// indexFields indexes the stored field definitions by folded name.
+func indexFields(defs []*Field) (map[string]*Field, error) {
+	m := make(map[string]*Field, len(defs))
+	for _, f := range defs {
+		if f == nil || checkFieldName(f.Name) != nil || checkDef(f) != nil || m[fold(f.Name)] != nil {
+			return nil, fmt.Errorf("field definition: %w", store.ErrCorrupted)
+		}
+		m[fold(f.Name)] = f
+	}
+	return m, nil
+}
+
 // checkIntegrity refuses a directory whose references do not hold: every
 // change is one transaction, so only a damaged or edited file breaks them.
 func checkIntegrity(entries map[string]*entry) error {
+	uidNums, gidNums := map[int64]bool{}, map[int64]bool{}
 	for id, e := range entries {
 		switch e.Kind {
 		case KindOU:
@@ -204,9 +299,21 @@ func checkIntegrity(entries map[string]*entry) error {
 			if e.User == nil {
 				return fmt.Errorf("user without attributes: %w", store.ErrCorrupted)
 			}
+			if n := e.User.UIDNumber; n != 0 {
+				if uidNums[n] {
+					return fmt.Errorf("uidNumber of two users: %w", store.ErrCorrupted)
+				}
+				uidNums[n] = true
+			}
 		case KindGroup:
 			if e.Group == nil {
 				return fmt.Errorf("group without attributes: %w", store.ErrCorrupted)
+			}
+			if n := e.Group.GIDNumber; n != 0 {
+				if gidNums[n] {
+					return fmt.Errorf("gidNumber of two groups: %w", store.ErrCorrupted)
+				}
+				gidNums[n] = true
 			}
 			for _, m := range e.Group.Members {
 				if me := entries[m]; me == nil || me.Kind == KindOU || m == id {
@@ -250,9 +357,46 @@ func (d *Directory) seed() ([]events.Event, error) {
 		return nil, err
 	}
 	users.Group = &groupData{}
-	c := change{}
+	nums := d.nums.clone()
+	if _, err := d.setNumber(&nums, users, nil); err != nil {
+		return nil, err
+	}
+	c := change{nums: &nums}
 	for _, e := range []*entry{people, groups, users} {
 		c.create(e, By)
+	}
+	return d.commit(c)
+}
+
+// assignNumbers gives a number to every user and group without one: the
+// entries of a directory written before numbers existed, oldest first.
+// The caller holds mu.
+func (d *Directory) assignNumbers() ([]events.Event, error) {
+	var missing []*entry
+	for _, e := range d.entries {
+		if (e.Kind == KindUser && e.User.UIDNumber == 0) || (e.Kind == KindGroup && e.Group.GIDNumber == 0) {
+			missing = append(missing, e)
+		}
+	}
+	if len(missing) == 0 {
+		return nil, nil
+	}
+	slices.SortFunc(missing, func(a, b *entry) int {
+		if c := a.Created.Compare(b.Created); c != 0 {
+			return c
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	nums := d.nums.clone()
+	c := change{nums: &nums}
+	for _, e := range missing {
+		n := e.clone()
+		if _, err := d.setNumber(&nums, n, nil); err != nil {
+			return nil, err
+		}
+		d.touch(n)
+		c.put = append(c.put, n)
+		c.record(n, ActionUpdate, []string{d.space(&nums, n.Kind == KindUser).field}, By)
 	}
 	return d.commit(c)
 }
@@ -277,16 +421,23 @@ func (d *Directory) newID() (string, error) {
 // reindex rebuilds the indexes from the entries. The caller holds mu.
 func (d *Directory) reindex() {
 	d.uids, d.mails, d.groups, d.memberOf = map[string]string{}, map[string][]string{}, map[string]string{}, map[string][]string{}
+	d.uidNums, d.gidNums = map[int64]string{}, map[int64]string{}
 	for id, e := range d.entries {
 		switch e.Kind {
 		case KindUser:
 			d.uids[fold(e.Name)] = id
+			if e.User.UIDNumber != 0 {
+				d.uidNums[e.User.UIDNumber] = id
+			}
 			if e.User.Mail != "" {
 				m := fold(e.User.Mail)
 				d.mails[m] = append(d.mails[m], id)
 			}
 		case KindGroup:
 			d.groups[fold(e.Name)] = id
+			if e.Group.GIDNumber != 0 {
+				d.gidNums[e.Group.GIDNumber] = id
+			}
 			for _, m := range e.Group.Members {
 				d.memberOf[m] = append(d.memberOf[m], id)
 			}
@@ -304,6 +455,10 @@ type change struct {
 	del  []string
 	hist []histRec
 	evs  []pendingEvent
+	// nums and defs, when set, replace the numbers and the field
+	// definitions.
+	nums *numbers
+	defs map[string]*Field
 }
 
 type histRec struct {
@@ -311,11 +466,13 @@ type histRec struct {
 	c  Change
 }
 
-// pendingEvent is a dir_changed whose target DN is taken after the change.
+// pendingEvent is a dir_changed whose target DN is taken after the change;
+// the event of a field definition names the field as its target.
 type pendingEvent struct {
 	id, kind, action string
 	fields           []string
 	by               string
+	target           string
 }
 
 // create records the creation of e.
@@ -333,62 +490,41 @@ func (c *change) record(e *entry, action string, fields []string, by string) {
 	c.evs = append(c.evs, pendingEvent{id: e.ID, kind: e.Kind, action: action, fields: fields, by: by})
 }
 
+// placeChanges records a rename and a move of n against e.
+func (c *change) placeChanges(e, n *entry, by string) {
+	if n.Name != e.Name {
+		c.record(n, ActionRename, []string{rdnAttr(n.Kind)}, by)
+	}
+	if n.Parent != e.Parent {
+		c.record(n, ActionMove, []string{"parent"}, by)
+	}
+}
+
+// fieldEvent adds the event of an action on the definition f; props are
+// the names of the changed properties.
+func (c *change) fieldEvent(f *Field, action string, props []string, by string) {
+	c.evs = append(c.evs, pendingEvent{kind: KindField, action: action, fields: props, by: by, target: f.Name})
+}
+
 // commit writes c in one transaction and applies it in memory. It returns
 // the events to emit once mu is released. The caller holds mu.
 func (d *Directory) commit(c change) ([]events.Event, error) {
 	now := d.o.Now().UTC()
-	st := state{Seeded: true, Seq: d.seq}
-	err := d.st.DirectoryUpdate(func(tx *store.DirTx) error {
-		for _, e := range c.put {
-			b, err := json.Marshal(e)
-			if err != nil {
-				return err
-			}
-			if err := tx.Put(store.BucketDirEntries, e.ID, b); err != nil {
-				return err
-			}
-		}
-		for _, id := range c.del {
-			if err := tx.Delete(store.BucketDirEntries, id); err != nil {
-				return err
-			}
-			var keys []string
-			if err := tx.ForEachPrefix(store.BucketDirHistory, id+"/", func(k string, _ []byte) error {
-				keys = append(keys, k)
-				return nil
-			}); err != nil {
-				return err
-			}
-			for _, k := range keys {
-				if err := tx.Delete(store.BucketDirHistory, k); err != nil {
-					return err
-				}
-			}
-		}
-		for i := range c.hist {
-			st.Seq++
-			c.hist[i].c.At = now
-			b, err := json.Marshal(c.hist[i].c)
-			if err != nil {
-				return err
-			}
-			if err := tx.Put(store.BucketDirHistory, historyKey(c.hist[i].id, st.Seq), b); err != nil {
-				return err
-			}
-		}
-		b, err := json.Marshal(st)
-		if err != nil {
-			return err
-		}
-		return tx.Put(store.BucketDirMeta, metaState, b)
-	})
+	st := state{Seeded: true, Seq: d.seq, numbers: d.nums}
+	if c.nums != nil {
+		st.numbers = *c.nums
+	}
+	err := d.st.DirectoryUpdate(func(tx *store.DirTx) error { return writeChange(tx, c, &st, now) })
 	if err != nil {
 		if errors.Is(err, store.ErrLocked) {
 			return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 		}
 		return nil, err
 	}
-	d.seq = st.Seq
+	d.seq, d.nums = st.Seq, st.numbers
+	if c.defs != nil {
+		d.fields = c.defs
+	}
 	targets := map[string]string{}
 	for _, id := range c.del {
 		if e := d.entries[id]; e != nil {
@@ -406,11 +542,75 @@ func (d *Directory) commit(c change) ([]events.Event, error) {
 		if e := d.entries[p.id]; e != nil {
 			target = d.dnOf(e)
 		}
+		if p.target != "" {
+			target = p.target
+		}
 		evs = append(evs, events.Event{Event: events.DirChanged, Level: events.LevelLow, Data: map[string]any{
 			"kind": p.kind, "action": p.action, "target": target, "fields": p.fields, "by": p.by,
 		}})
 	}
 	return evs, nil
+}
+
+// writeChange writes c and the state st in tx; it numbers the history
+// records in st.
+func writeChange(tx *store.DirTx, c change, st *state, now time.Time) error {
+	if c.defs != nil {
+		defs := make([]*Field, 0, len(c.defs))
+		for _, f := range c.defs {
+			defs = append(defs, f)
+		}
+		slices.SortFunc(defs, func(a, b *Field) int { return strings.Compare(fold(a.Name), fold(b.Name)) })
+		if err := putJSON(tx, store.BucketDirMeta, metaFields, defs); err != nil {
+			return err
+		}
+	}
+	for _, e := range c.put {
+		if err := putJSON(tx, store.BucketDirEntries, e.ID, e); err != nil {
+			return err
+		}
+	}
+	for _, id := range c.del {
+		if err := deleteEntry(tx, id); err != nil {
+			return err
+		}
+	}
+	for i := range c.hist {
+		st.Seq++
+		c.hist[i].c.At = now
+		if err := putJSON(tx, store.BucketDirHistory, historyKey(c.hist[i].id, st.Seq), c.hist[i].c); err != nil {
+			return err
+		}
+	}
+	return putJSON(tx, store.BucketDirMeta, metaState, st)
+}
+
+func putJSON(tx *store.DirTx, bucket, key string, v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return tx.Put(bucket, key, b)
+}
+
+// deleteEntry deletes the entry id with its history.
+func deleteEntry(tx *store.DirTx, id string) error {
+	if err := tx.Delete(store.BucketDirEntries, id); err != nil {
+		return err
+	}
+	var keys []string
+	if err := tx.ForEachPrefix(store.BucketDirHistory, id+"/", func(k string, _ []byte) error {
+		keys = append(keys, k)
+		return nil
+	}); err != nil {
+		return err
+	}
+	for _, k := range keys {
+		if err := tx.Delete(store.BucketDirHistory, k); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func historyKey(id string, seq uint64) string { return fmt.Sprintf("%s/%016x", id, seq) }
@@ -511,6 +711,8 @@ func createdFields(e *entry) []string {
 			{"title", u.Title != ""}, {"departmentNumber", u.DepartmentNumber != ""}, {"o", u.O != ""},
 			{"employeeNumber", u.EmployeeNumber != ""}, {"description", u.Description != ""},
 			{"preferredLanguage", u.PreferredLanguage != ""}, {"disabled", u.Disabled}, {"expires", u.Expires != nil},
+			{"uidNumber", u.UIDNumber != 0}, {"homeDirectory", u.HomeDirectory != ""}, {"loginShell", u.LoginShell != ""},
+			{"sshPublicKey", len(u.SSHPublicKey) > 0},
 		} {
 			if c.set {
 				f = append(f, c.name)
@@ -523,8 +725,16 @@ func createdFields(e *entry) []string {
 		if len(e.Group.Members) > 0 {
 			f = append(f, "member")
 		}
+		if e.Group.GIDNumber != 0 {
+			f = append(f, "gidNumber")
+		}
 	}
-	return f
+	names := make([]string, 0, len(e.Fields))
+	for name := range e.Fields {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return append(f, names...)
 }
 
 // history reads the newest history records of id. The caller holds mu.

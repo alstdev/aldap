@@ -76,7 +76,7 @@ func TestSnapshot_Entries(t *testing.T) {
 		t.Error("an account past its end keeps its access in a later snapshot")
 	}
 
-	f.d.Configure("dc=example,dc=org", true, false)
+	f.d.Configure(Settings{BaseDN: "dc=example,dc=org", UniqueMail: true, NestedMemberOf: false})
 	a = byDN(f.d.Snapshot(f.now))["uid=ann,ou=people,dc=example,dc=org"]
 	if got := a.Attrs["memberOf"]; !slices.Equal(got, []string{"cn=team,ou=groups,dc=example,dc=org"}) {
 		t.Errorf("direct memberOf = %v", got)
@@ -112,12 +112,12 @@ func TestSnapshot_ChangeAndExpiry(t *testing.T) {
 	if got := f.d.NextExpiry(f.now); !got.Equal(time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)) {
 		t.Errorf("NextExpiry = %v, want bob's end (cid is disabled, dee has expired)", got)
 	}
-	f.d.Configure("dc=example,dc=org", true, true)
+	f.d.Configure(Settings{BaseDN: "dc=example,dc=org", UniqueMail: true, NestedMemberOf: true})
 	if calls != 4 {
 		t.Errorf("OnChange after the same settings: %d calls", calls)
 	}
-	f.d.Configure("dc=example,dc=org", true, false)
-	f.d.Configure("dc=example,dc=net", true, false)
+	f.d.Configure(Settings{BaseDN: "dc=example,dc=org", UniqueMail: true, NestedMemberOf: false})
+	f.d.Configure(Settings{BaseDN: "dc=example,dc=net", UniqueMail: true, NestedMemberOf: false})
 	if calls != 6 {
 		t.Errorf("OnChange after a new memberOf form and base DN: %d calls, want 6", calls)
 	}

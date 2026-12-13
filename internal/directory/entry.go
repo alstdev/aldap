@@ -23,6 +23,8 @@ const (
 	KindOU    = "ou"
 	KindUser  = "user"
 	KindGroup = "group"
+	// KindField is the kind of the events of custom field definitions.
+	KindField = "field"
 )
 
 // Actions of dir_changed and of the history (SPEC §29.1).
@@ -34,6 +36,7 @@ const (
 	ActionEnable  = "enable"
 	ActionDisable = "disable"
 	ActionDelete  = "delete"
+	ActionRestore = "restore"
 )
 
 // entry is one stored entry. Parent is the entryUUID of its organizational
@@ -48,6 +51,9 @@ type entry struct {
 	Version  int64      `json:"version"`
 	User     *userData  `json:"user,omitempty"`
 	Group    *groupData `json:"group,omitempty"`
+	// Fields are the values of the custom fields by the name of their
+	// definition (SPEC §25.5).
+	Fields map[string][]string `json:"fields,omitempty"`
 }
 
 // userData are the attributes of a user (SPEC §25.3); the login is
@@ -68,6 +74,13 @@ type userData struct {
 	PreferredLanguage string     `json:"preferredLanguage,omitempty"`
 	Disabled          bool       `json:"disabled,omitempty"`
 	Expires           *time.Time `json:"expires,omitempty"`
+	// UIDNumber is given once and never again to another user; empty
+	// HomeDirectory and LoginShell follow the templates of
+	// [directory.posix] (SPEC §25.6).
+	UIDNumber     int64    `json:"uidNumber,omitempty"`
+	HomeDirectory string   `json:"homeDirectory,omitempty"`
+	LoginShell    string   `json:"loginShell,omitempty"`
+	SSHPublicKey  []string `json:"sshPublicKey,omitempty"`
 }
 
 // groupData are the attributes of a group (SPEC §25.4); the name is
@@ -75,6 +88,7 @@ type userData struct {
 type groupData struct {
 	Description string   `json:"description,omitempty"`
 	Members     []string `json:"members,omitempty"`
+	GIDNumber   int64    `json:"gidNumber,omitempty"`
 }
 
 func (e *entry) clone() *entry {
@@ -87,12 +101,19 @@ func (e *entry) clone() *entry {
 			t := *e.User.Expires
 			u.Expires = &t
 		}
+		u.SSHPublicKey = slices.Clone(e.User.SSHPublicKey)
 		c.User = &u
 	}
 	if e.Group != nil {
 		g := *e.Group
 		g.Members = slices.Clone(e.Group.Members)
 		c.Group = &g
+	}
+	if e.Fields != nil {
+		c.Fields = make(map[string][]string, len(e.Fields))
+		for k, v := range e.Fields {
+			c.Fields[k] = slices.Clone(v)
+		}
 	}
 	return &c
 }
@@ -163,7 +184,16 @@ type User struct {
 	PreferredLanguage string     `json:"preferredLanguage,omitempty"`
 	Disabled          bool       `json:"disabled"`
 	Expires           *time.Time `json:"expires,omitempty"`
-	Parent            string     `json:"parent"`
+	// UIDNumber is the number of the user; HomeDirectory and LoginShell
+	// are set for this user only, empty when they follow the templates
+	// of [directory.posix].
+	UIDNumber     int64    `json:"uidNumber"`
+	HomeDirectory string   `json:"homeDirectory,omitempty"`
+	LoginShell    string   `json:"loginShell,omitempty"`
+	SSHPublicKey  []string `json:"sshPublicKey,omitempty"`
+	// Fields are the values of the custom fields that are not deleted.
+	Fields map[string][]string `json:"fields,omitempty"`
+	Parent string              `json:"parent"`
 	// Groups are the groups that name the user as a member directly.
 	Groups   []Ref     `json:"groups"`
 	Created  time.Time `json:"created"`
@@ -178,7 +208,10 @@ type Group struct {
 	DN          string `json:"dn"`
 	CN          string `json:"cn"`
 	Description string `json:"description,omitempty"`
-	Parent      string `json:"parent"`
+	GIDNumber   int64  `json:"gidNumber"`
+	// Fields are the values of the custom fields that are not deleted.
+	Fields map[string][]string `json:"fields,omitempty"`
+	Parent string              `json:"parent"`
 	// Members are the direct members, users and groups.
 	Members []Ref `json:"members"`
 	// Groups are the groups that name the group as a member directly.
@@ -201,37 +234,47 @@ type OUInput struct {
 // UserInput creates or changes a user. On create UID, SN and Parent are
 // required; CN defaults to the given name and the surname. On change only
 // the fields set change; an empty string or list clears an optional
-// field. Expires is RFC 3339, "" for never.
+// field. Expires is RFC 3339, "" for never. UIDNumber sets the number by
+// hand; without it a new user gets the next free one. Fields sets the
+// custom fields it names; an empty list clears one.
 type UserInput struct {
-	UID               *string   `json:"uid,omitempty"`
-	GivenName         *string   `json:"givenName,omitempty"`
-	SN                *string   `json:"sn,omitempty"`
-	CN                *string   `json:"cn,omitempty"`
-	DisplayName       *string   `json:"displayName,omitempty"`
-	Mail              *string   `json:"mail,omitempty"`
-	TelephoneNumber   *[]string `json:"telephoneNumber,omitempty"`
-	Mobile            *[]string `json:"mobile,omitempty"`
-	Title             *string   `json:"title,omitempty"`
-	DepartmentNumber  *string   `json:"departmentNumber,omitempty"`
-	O                 *string   `json:"o,omitempty"`
-	EmployeeNumber    *string   `json:"employeeNumber,omitempty"`
-	Description       *string   `json:"description,omitempty"`
-	PreferredLanguage *string   `json:"preferredLanguage,omitempty"`
-	Disabled          *bool     `json:"disabled,omitempty"`
-	Expires           *string   `json:"expires,omitempty"`
-	Parent            *string   `json:"parent,omitempty"`
-	Version           *int64    `json:"version,omitempty"`
+	UID               *string             `json:"uid,omitempty"`
+	GivenName         *string             `json:"givenName,omitempty"`
+	SN                *string             `json:"sn,omitempty"`
+	CN                *string             `json:"cn,omitempty"`
+	DisplayName       *string             `json:"displayName,omitempty"`
+	Mail              *string             `json:"mail,omitempty"`
+	TelephoneNumber   *[]string           `json:"telephoneNumber,omitempty"`
+	Mobile            *[]string           `json:"mobile,omitempty"`
+	Title             *string             `json:"title,omitempty"`
+	DepartmentNumber  *string             `json:"departmentNumber,omitempty"`
+	O                 *string             `json:"o,omitempty"`
+	EmployeeNumber    *string             `json:"employeeNumber,omitempty"`
+	Description       *string             `json:"description,omitempty"`
+	PreferredLanguage *string             `json:"preferredLanguage,omitempty"`
+	Disabled          *bool               `json:"disabled,omitempty"`
+	Expires           *string             `json:"expires,omitempty"`
+	UIDNumber         *int64              `json:"uidNumber,omitempty"`
+	HomeDirectory     *string             `json:"homeDirectory,omitempty"`
+	LoginShell        *string             `json:"loginShell,omitempty"`
+	SSHPublicKey      *[]string           `json:"sshPublicKey,omitempty"`
+	Fields            map[string][]string `json:"fields,omitempty"`
+	Parent            *string             `json:"parent,omitempty"`
+	Version           *int64              `json:"version,omitempty"`
 }
 
 // GroupInput creates or changes a group. On create CN and Parent are
 // required. Members replaces the members; AddMembers and RemoveMembers
-// change them (entryUUIDs of users and groups).
+// change them (entryUUIDs of users and groups). GIDNumber and Fields are
+// as in UserInput.
 type GroupInput struct {
-	CN            *string   `json:"cn,omitempty"`
-	Description   *string   `json:"description,omitempty"`
-	Parent        *string   `json:"parent,omitempty"`
-	Members       *[]string `json:"members,omitempty"`
-	AddMembers    []string  `json:"add_members,omitempty"`
-	RemoveMembers []string  `json:"remove_members,omitempty"`
-	Version       *int64    `json:"version,omitempty"`
+	CN            *string             `json:"cn,omitempty"`
+	Description   *string             `json:"description,omitempty"`
+	GIDNumber     *int64              `json:"gidNumber,omitempty"`
+	Fields        map[string][]string `json:"fields,omitempty"`
+	Parent        *string             `json:"parent,omitempty"`
+	Members       *[]string           `json:"members,omitempty"`
+	AddMembers    []string            `json:"add_members,omitempty"`
+	RemoveMembers []string            `json:"remove_members,omitempty"`
+	Version       *int64              `json:"version,omitempty"`
 }

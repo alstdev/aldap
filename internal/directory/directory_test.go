@@ -46,6 +46,7 @@ type fixture struct {
 	h1, h2 []byte
 	ev     *recorder
 	now    time.Time
+	posix  Posix
 }
 
 func half(t *testing.T) []byte {
@@ -86,7 +87,7 @@ func (f *fixture) open(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.st = st
-	f.d = New(st, Options{BaseDN: "dc=example,dc=org", UniqueMail: true, NestedMemberOf: true, Events: f.ev, Now: func() time.Time { return f.now }})
+	f.d = New(st, Options{Settings: Settings{BaseDN: "dc=example,dc=org", UniqueMail: true, NestedMemberOf: true, Posix: f.posix}, Events: f.ev, Now: func() time.Time { return f.now }})
 	if err := f.d.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -257,7 +258,7 @@ func TestUser_Refusals(t *testing.T) {
 func TestUser_UniqueMailOff(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	f.d.Configure("dc=example,dc=org", false, true)
+	f.d.Configure(Settings{BaseDN: "dc=example,dc=org", UniqueMail: false, NestedMemberOf: true})
 	people := f.ouID(t, "ou=people,dc=example,dc=org")
 	if f.d.SharedMails() != 0 || f.d.UniqueMail() {
 		t.Fatal("unique_mail off")
@@ -269,7 +270,7 @@ func TestUser_UniqueMailOff(t *testing.T) {
 		t.Fatalf("shared addresses = %d, want 1", n)
 	}
 	// Turned on again, a new user cannot take a shared address.
-	f.d.Configure("dc=example,dc=org", true, true)
+	f.d.Configure(Settings{BaseDN: "dc=example,dc=org", UniqueMail: true, NestedMemberOf: true})
 	if _, err := f.d.CreateUser(UserInput{UID: sp("a4"), SN: sp("S"), Mail: sp("SHARED@example.org"), Parent: sp(people)}, "x"); !isField(err, "mail", ErrExists) {
 		t.Fatalf("shared address with unique_mail on: %v", err)
 	}
@@ -330,7 +331,7 @@ func TestRenameMove_KeepsEntryUUID(t *testing.T) {
 		t.Fatalf("after a restart: %+v, %v", u4, err)
 	}
 	// History: newest first, who and which fields, no values.
-	want := []string{"update[mail] bob", "disable[disabled] bob", "move[parent] bob", "rename[uid] bob", "create[uid parent givenName sn cn mail] alice"}
+	want := []string{"update[mail] bob", "disable[disabled] bob", "move[parent] bob", "rename[uid] bob", "create[uid parent givenName sn cn mail uidNumber] alice"}
 	got := make([]string, 0, len(u4.History))
 	for _, c := range u4.History {
 		got = append(got, fmt.Sprintf("%s%v %s", c.Action, c.Fields, c.By))
@@ -662,11 +663,17 @@ func TestRaw_NoValuesInFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := f.d.CreateField(FieldInput{Name: sp("badgeRoom"), Kind: sp(KindUser), Type: sp(TypeString),
+		Labels: &Labels{EN: "Badge room", UK: "Кімната перепустки"}}, "alice"); err != nil {
+		t.Fatal(err)
+	}
 	u := f.user(t, "marta.hnatiuk", unit.ID, func(in *UserInput) {
 		in.GivenName, in.SN = sp("Marta"), sp("Hnatiuk")
 		in.Mail = sp("marta.hnatiuk@example.org")
 		in.TelephoneNumber = ls("+1 202 555 0199")
 		in.Title = sp("Field engineer")
+		in.HomeDirectory = sp("/srv/marta-home")
+		in.Fields = map[string][]string{"badgeRoom": {"Orchard wing 17"}}
 	})
 	f.group(t, "Field engineers", unit.ID, u.ID)
 	if err := f.st.Close(); err != nil {
@@ -677,7 +684,8 @@ func TestRaw_NoValuesInFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, v := range []string{"Marta", "Hnatiuk", "hnatiuk", "marta.hnatiuk@example.org", "555 0199",
-		"Field engineer", "Field engineers", "Northern", "people", "alice"} {
+		"Field engineer", "Field engineers", "Northern", "people", "alice",
+		"Orchard wing", "badgeRoom", "Badge room", "marta-home"} {
 		if bytes.Contains(raw, []byte(v)) || bytes.Contains(bytes.ToLower(raw), []byte(strings.ToLower(v))) {
 			t.Errorf("directory.db holds %q in clear", v)
 		}

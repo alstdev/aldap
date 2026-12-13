@@ -70,6 +70,21 @@ func applyUser(u *userData, in UserInput) ([]string, error) {
 			changed = append(changed, "expires")
 		}
 	}
+	str("homeDirectory", in.HomeDirectory, &u.HomeDirectory)
+	str("loginShell", in.LoginShell, &u.LoginShell)
+	if in.SSHPublicKey != nil {
+		keys, err := normalizeSSHKeys(trimList(in.SSHPublicKey))
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Equal(keys, u.SSHPublicKey) {
+			u.SSHPublicKey = keys
+			if len(keys) == 0 {
+				u.SSHPublicKey = nil
+			}
+			changed = append(changed, "sshPublicKey")
+		}
+	}
 	return changed, nil
 }
 
@@ -142,7 +157,11 @@ func (d *Directory) createUser(in UserInput, by string) (User, []events.Event, e
 	}
 	now := d.o.Now().UTC()
 	e := &entry{ID: id, Kind: KindUser, Name: uid, Parent: parent, Created: now, Modified: now, Version: 1, User: u}
-	c := change{}
+	_, nums, err := d.extras(e, in.Fields, in.UIDNumber)
+	if err != nil {
+		return User{}, nil, err
+	}
+	c := change{nums: nums}
 	c.create(e, by)
 	evs, err := d.commit(c)
 	if err != nil {
@@ -193,19 +212,14 @@ func (d *Directory) updateUser(id string, in UserInput, by string) (User, []even
 	if err := d.checkUnique(id, n.Name, n.User.Mail); err != nil {
 		return User{}, nil, err
 	}
-	renamed, moved, state := n.Name != e.Name, n.Parent != e.Parent, n.User.Disabled != e.User.Disabled
-	if !renamed && !moved && !state && len(updated) == 0 {
-		return d.userView(e), nil, nil
+	extra, nums, err := d.extras(n, in.Fields, in.UIDNumber)
+	if err != nil {
+		return User{}, nil, err
 	}
-	d.touch(n)
-	c := change{put: []*entry{n}}
-	if renamed {
-		c.record(n, ActionRename, []string{"uid"}, by)
-	}
-	if moved {
-		c.record(n, ActionMove, []string{"parent"}, by)
-	}
-	if state {
+	updated = append(updated, extra...)
+	c := change{put: []*entry{n}, nums: nums}
+	c.placeChanges(e, n, by)
+	if n.User.Disabled != e.User.Disabled {
 		action := ActionEnable
 		if n.User.Disabled {
 			action = ActionDisable
@@ -215,6 +229,10 @@ func (d *Directory) updateUser(id string, in UserInput, by string) (User, []even
 	if len(updated) > 0 {
 		c.record(n, ActionUpdate, updated, by)
 	}
+	if len(c.hist) == 0 {
+		return d.userView(e), nil, nil
+	}
+	d.touch(n)
 	evs, err := d.commit(c)
 	if err != nil {
 		return User{}, nil, err
@@ -245,6 +263,8 @@ func (d *Directory) userView(e *entry) User {
 		Mail: u.Mail, TelephoneNumber: slices.Clone(u.TelephoneNumber), Mobile: slices.Clone(u.Mobile), Title: u.Title,
 		DepartmentNumber: u.DepartmentNumber, O: u.O, EmployeeNumber: u.EmployeeNumber, Description: u.Description,
 		PreferredLanguage: u.PreferredLanguage, Disabled: u.Disabled, Parent: e.Parent,
+		UIDNumber: u.UIDNumber, HomeDirectory: u.HomeDirectory, LoginShell: u.LoginShell,
+		SSHPublicKey: slices.Clone(u.SSHPublicKey), Fields: d.fieldValues(e),
 		Groups: d.refs(d.memberOf[e.ID]), Created: e.Created, Modified: e.Modified, Version: e.Version,
 	}
 	if u.Expires != nil {

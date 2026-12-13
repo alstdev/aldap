@@ -70,8 +70,12 @@ func (d *Directory) Snapshot(now time.Time) []Entry {
 			if len(members) > 0 {
 				attrs["member"] = members
 			}
+			d.posixGroup(e, attrs, func(u *entry) bool { return u != nil && hasAccess(u.User, now) })
+			d.fieldAttrs(e, attrs)
 		case KindUser:
 			d.userAttrs(e, attrs)
+			d.posixUser(e, attrs)
+			d.fieldAttrs(e, attrs)
 			le.NoAccess = !hasAccess(e.User, now)
 		}
 		out = append(out, le)
