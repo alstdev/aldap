@@ -58,6 +58,9 @@ type entry struct {
 	// Deleted is when a user or group was marked for deletion (SPEC
 	// §25.9): it is kept whole but no application sees it.
 	Deleted *time.Time `json:"deleted,omitempty"`
+	// Source is the stable identifier of the entry in the directory it
+	// was imported from (objectGUID or entryUUID there, SPEC §26.2).
+	Source string `json:"source,omitempty"`
 }
 
 // userData are the attributes of a user (SPEC §25.3); the login is
@@ -263,6 +266,9 @@ type OUInput struct {
 	Name    *string `json:"ou,omitempty"`
 	Parent  *string `json:"parent,omitempty"`
 	Version *int64  `json:"version,omitempty"`
+	// source binds the entry to an entry of another directory; only an
+	// import sets it (Tx).
+	source string
 }
 
 // UserInput creates or changes a user. On create UID, SN and Parent are
@@ -295,6 +301,7 @@ type UserInput struct {
 	Fields            map[string][]string `json:"fields,omitempty"`
 	Parent            *string             `json:"parent,omitempty"`
 	Version           *int64              `json:"version,omitempty"`
+	source            string
 }
 
 // GroupInput creates or changes a group. On create CN and Parent are
@@ -311,4 +318,5 @@ type GroupInput struct {
 	AddMembers    []string            `json:"add_members,omitempty"`
 	RemoveMembers []string            `json:"remove_members,omitempty"`
 	Version       *int64              `json:"version,omitempty"`
+	source        string
 }

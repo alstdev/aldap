@@ -67,7 +67,7 @@ func (d *Directory) createOU(in OUInput, by string) (OU, []events.Event, error) 
 		return OU{}, nil, err
 	}
 	now := d.o.Now().UTC()
-	e := &entry{ID: id, Kind: KindOU, Name: name, Parent: parent, Created: now, Modified: now, Version: 1}
+	e := &entry{ID: id, Kind: KindOU, Name: name, Parent: parent, Created: now, Modified: now, Version: 1, Source: in.source}
 	c := change{}
 	c.create(e, by)
 	evs, err := d.commit(c)
@@ -112,7 +112,11 @@ func (d *Directory) updateOU(id string, in OUInput, by string) (OU, []events.Eve
 		}
 	}
 	renamed, moved := n.Name != e.Name, n.Parent != e.Parent
+	bound := bindSource(n, in.source)
 	if !renamed && !moved {
+		if bound {
+			return bindOnly(d, n, d.ouView)
+		}
 		return d.ouView(e), nil, nil
 	}
 	if (fold(n.Name) != fold(e.Name) || moved) && d.sibling(n.Parent, n.Name, id) {

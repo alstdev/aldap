@@ -128,7 +128,7 @@ func (d *Directory) createGroup(in GroupInput, by string) (Group, []events.Event
 	}
 	now := d.o.Now().UTC()
 	e := &entry{ID: id, Kind: KindGroup, Name: cn, Parent: parent, Created: now, Modified: now, Version: 1,
-		Group: &groupData{Description: desc, Members: members}}
+		Group: &groupData{Description: desc, Members: members}, Source: in.source}
 	_, nums, err := d.extras(e, in.Fields, in.GIDNumber)
 	if err != nil {
 		return Group{}, nil, err
@@ -203,8 +203,12 @@ func (d *Directory) updateGroup(id string, in GroupInput, by string) (Group, []e
 		c.record(n, ActionUpdate, updated, by)
 	}
 	if len(c.hist) == 0 {
+		if bindSource(n, in.source) {
+			return bindOnly(d, n, d.groupView)
+		}
 		return d.groupView(e), nil, nil
 	}
+	bindSource(n, in.source)
 	d.touch(n)
 	evs, err := d.commit(c)
 	if err != nil {

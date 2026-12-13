@@ -142,9 +142,14 @@ type Directory struct {
 	// gidNumber.
 	uidNums map[int64]string
 	gidNums map[int64]string
+	// sources index the entries imported from another directory by the
+	// stable identifier of the entry there (SPEC §26.2).
+	sources map[string]string
 	// bulkKey signs the confirmations of mass actions; it is made on the
 	// first one and lives as long as the process.
 	bulkKey []byte
+	// batch collects the changes while Batch runs.
+	batch *batch
 }
 
 // New returns a directory over st; Load reads it once the store is
@@ -444,7 +449,11 @@ func (d *Directory) newID() (string, error) {
 func (d *Directory) reindex() {
 	d.uids, d.mails, d.groups, d.memberOf = map[string]string{}, map[string][]string{}, map[string]string{}, map[string][]string{}
 	d.uidNums, d.gidNums = map[int64]string{}, map[int64]string{}
+	d.sources = map[string]string{}
 	for id, e := range d.entries {
+		if e.Source != "" {
+			d.sources[e.Source] = id
+		}
 		switch e.Kind {
 		case KindUser:
 			d.uids[fold(e.Name)] = id
@@ -529,8 +538,13 @@ func (c *change) fieldEvent(f *Field, action string, props []string, by string) 
 }
 
 // commit writes c in one transaction and applies it in memory. It returns
-// the events to emit once mu is released. The caller holds mu.
+// the events to emit once mu is released. Inside Batch it only applies c
+// in memory and keeps it for the end. The caller holds mu.
 func (d *Directory) commit(c change) ([]events.Event, error) {
+	if d.batch != nil {
+		d.stage(c)
+		return nil, nil
+	}
 	now := d.o.Now().UTC()
 	st := state{Seeded: true, Seq: d.seq, numbers: d.nums}
 	if c.nums != nil {
@@ -577,6 +591,15 @@ func (d *Directory) commit(c change) ([]events.Event, error) {
 // writeChange writes c and the state st in tx; it numbers the history
 // records in st.
 func writeChange(tx *store.DirTx, c change, st *state, now time.Time) error {
+	if err := writeEntries(tx, c, st, now); err != nil {
+		return err
+	}
+	return putJSON(tx, store.BucketDirMeta, metaState, st)
+}
+
+// writeEntries writes c without the state; it numbers the history records
+// in st.
+func writeEntries(tx *store.DirTx, c change, st *state, now time.Time) error {
 	if c.defs != nil {
 		defs := make([]*Field, 0, len(c.defs))
 		for _, f := range c.defs {
@@ -604,7 +627,7 @@ func writeChange(tx *store.DirTx, c change, st *state, now time.Time) error {
 			return err
 		}
 	}
-	return putJSON(tx, store.BucketDirMeta, metaState, st)
+	return nil
 }
 
 func putJSON(tx *store.DirTx, bucket, key string, v any) error {

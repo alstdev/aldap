@@ -157,7 +157,7 @@ func (d *Directory) createUser(in UserInput, by string) (User, []events.Event, e
 		return User{}, nil, err
 	}
 	now := d.o.Now().UTC()
-	e := &entry{ID: id, Kind: KindUser, Name: uid, Parent: parent, Created: now, Modified: now, Version: 1, User: u}
+	e := &entry{ID: id, Kind: KindUser, Name: uid, Parent: parent, Created: now, Modified: now, Version: 1, User: u, Source: in.source}
 	_, nums, err := d.extras(e, in.Fields, in.UIDNumber)
 	if err != nil {
 		return User{}, nil, err
@@ -245,8 +245,12 @@ func (d *Directory) updateUser(id string, in UserInput, by string, confirm func(
 		}
 	}
 	if len(c.hist) == 0 {
+		if bindSource(n, in.source) {
+			return bindOnly(d, n, d.userView)
+		}
 		return d.userView(e), nil, nil
 	}
+	bindSource(n, in.source)
 	d.touch(n)
 	evs, err := d.commit(c)
 	if err != nil {
