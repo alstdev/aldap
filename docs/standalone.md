@@ -14,7 +14,7 @@ stores, keys and panels.
 
 | Works | Not yet available |
 |---|---|
-| organizational units, users and groups through the API (`/v1/dir`) and `aldapctl dir`; the history of every entry; the event `dir_changed`; the encrypted `directory.db`, its backup and restore; profiles (LDAP search and bind of applications), `memberOf`, own passwords, links for setting a password, the user page, 2FA, ALDAP blocks, the panel sign-in from the groups of the own directory; Linux fields and SSH keys; custom fields | marking for deletion, mass actions, the TUI tab |
+| organizational units, users and groups through the API (`/v1/dir`) and `aldapctl dir`; the history of every entry; the event `dir_changed`; the encrypted `directory.db`, its backup and restore; profiles (LDAP search and bind of applications), `memberOf`, own passwords, links for setting a password, the user page, 2FA, ALDAP blocks, the panel sign-in from the groups of the own directory; Linux fields and SSH keys; custom fields; marking users and groups for deletion and restoring them; mass actions with a confirmation; creating and changing users in the TUI | the final deletion after `privacy.grace_days`; the pages of the directory in the panel |
 
 Without profiles the daemon starts with no LDAP listener; the API and the IPC socket work.
 
@@ -59,9 +59,11 @@ allow = ["uid", "cn", "mail", "memberOf"]
 | `directory.posix.primary_group` | `users` | the group (`cn`) whose `gidNumber` every user gets |
 | `directory.posix.home`, `shell` | `/home/{uid}`, `/bin/bash` | `homeDirectory` and `loginShell` of a user unless set for the account; `{uid}` stands for the login |
 | `vault.policy.breached_file` | — | required, or `breached_check = "off"`: own passwords are checked against the list as in `vault` (docs/vault.md) |
+| `privacy.grace_days` | `30` | 7–90: how long a user or group marked for deletion is kept ([below](#deletion-and-restore)) |
+| `privacy.mass_guard` | `20` | 1–1000: a mass action that changes more users than this needs a confirmation of the list |
 
-Refused in `standalone`: `[upstream.*]` (the own directory has no upstream). `directory.local`
-and `directory.posix` other than the defaults outside `standalone` are refused too.
+Refused in `standalone`: `[upstream.*]` (the own directory has no upstream). `directory.local`,
+`directory.posix` and `privacy` other than the defaults outside `standalone` are refused too.
 
 ## Profiles
 
@@ -202,7 +204,8 @@ Numbers:
 - An automatic number is the next free one from the larger of `uid_min` / `gid_min` and 1000;
   `65534` and `65535` (`nobody`) are skipped.
 - A number is never given twice: neither a number in use nor one that an entry had before (the
-  entry was renumbered by hand; with Stage 26d, deleted). This holds across restarts.
+  entry was renumbered by hand). This holds across restarts. A user or group marked for deletion
+  keeps its number.
 - A number set by hand: 1000–2147483647, not `65534`/`65535`, not in use and not given before;
   otherwise `409 exists`. The old number of the entry is never given again.
 - Entries made before Linux fields existed get their numbers on the first start, oldest first;
@@ -268,6 +271,38 @@ A call without the confirmation changes nothing and answers `409 confirm` with `
 call with `confirm` set to that number runs the change. Each change of a definition sends
 `dir_changed` with `kind = "field"` and the names of the changed properties, never values.
 
+## Deletion and restore
+
+SPEC §25.9. Deleting a user or a group marks it for deletion: nothing of it is removed, and one
+step brings it back.
+
+| A marked entry | |
+|---|---|
+| applications (profiles) | do not see it: not in searches, groups, `member`, `memberOf` or `memberUid`; a marked group gives its members nothing, nested groups included |
+| sign-in | refused: LDAP bind, the user page and the panel |
+| changes | refused (`409 deleted`), and it is not added to a group |
+| kept | every field, its groups and its members, the history, `uid`, `cn` and `mail` (no new entry takes them), the numbers, the own password and 2FA |
+| its unit | is not empty: a unit that holds only marked entries is not deleted |
+
+- The group `directory.posix.primary_group` is not marked.
+- A restore returns the entry whole, with its groups, members, own password and 2FA. A sign-in
+  refused while the user was marked is refused again with the same password for
+  `ratelimit.negative_cache_ttl` after the restore.
+- A marked entry is kept until it is restored: the final deletion after `privacy.grace_days`
+  is not done yet (docs/DECISIONS.md «Final deletion in `standalone`»).
+- Lists show entries not marked for deletion; `?deleted=true` (`aldapctl dir user list
+  --deleted`) shows the marked ones.
+
+Mass actions disable or mark up to 1000 users in one call (`POST /v1/dir/users/bulk`,
+`aldapctl dir user disable|delete <user>...`). When the action would change more users than
+`privacy.mass_guard`, nothing changes: the answer lists those users, and the same call runs only
+with the confirmation of that list, within 15 minutes. A change of any of those users in between,
+or a restart of aldap, asks for a new confirmation. `aldapctl` shows the list and asks on a
+terminal; `--yes` does not confirm the list.
+
+Marking, restoring and disabling each send `dir_changed` (`action` = `delete`, `restore`,
+`disable`) and write to the history of the entry.
+
 ## Changes and history
 
 - A change sends only the fields it changes; an empty value clears an optional field. With
@@ -301,9 +336,30 @@ aldapctl dir user set jdoe --attr sshPublicKey="ssh-ed25519 AAAA… jdoe@example
 aldapctl dir field add room --attr kind=user --attr type=string --attr label_en=Room --attr label_uk=Кімната
 aldapctl dir user set jdoe --attr room=B-17
 aldapctl dir field delete room
+aldapctl dir user delete jdoe
+aldapctl dir user list --deleted
+aldapctl dir user restore jdoe
+aldapctl dir user disable jdoe asmith bking
+aldapctl dir group delete staff
+aldapctl dir group restore staff
 ```
 
 The full list of commands is in docs/aldapctl.md.
+
+## TUI
+
+On the Users tab, `n` creates a user and `e` changes the selected one in `$VISUAL` / `$EDITOR`
+(`vi` by default). The user is a text of `NAME=VALUE` lines with the names of
+`aldapctl dir user add|set --attr`, custom fields included; a name is repeated for several values.
+The text is the whole user: a removed line or an empty value clears the attribute. A new user also
+has the line `parent` (a unit by name, DN or entryUUID; empty for the root).
+
+- Only what changed is sent, with the version that was read: a user changed by someone else in
+  between is not overwritten (`409 changed`).
+- The text is in a temporary file readable only by its owner, removed when the editor closes.
+- A text the API refuses is kept in memory: `n` or `e` opens it again. It is dropped when the
+  user changed in between.
+- Restoring and mass actions are done with `aldapctl` or the API.
 
 ## Backup and restore
 

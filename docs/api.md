@@ -73,7 +73,7 @@ All answers are JSON except `GET /v1/config` (`application/toml`), `/metrics` (P
 | `GET /v1/store` | state of the store (`mode`, `configured`, `state` = `none`/`locked`/`unlocked`, `reason`, `half2` = `file`/`keyholder`, `schema`, `blocks`, `admins`); never a key |
 | `POST /v1/store/unlock` (`admin`) | one more request for the second key half (`503 unavailable` with the reason when it fails) |
 | `GET /v1/store/backup` (`admin`) | `application/x-tar` with a copy of `vault.db`, `replica.db` and, in `standalone`, `directory.db`, all taken at one moment (`Cache-Control: no-store`) |
-| `GET/POST /v1/dir/ous`, `GET/PATCH/DELETE /v1/dir/ous/{id}`, `GET/POST /v1/dir/users`, `GET/PATCH /v1/dir/users/{id}`, `GET/POST /v1/dir/groups`, `GET/PATCH /v1/dir/groups/{id}`, `GET/POST /v1/dir/fields`, `GET/PATCH/DELETE /v1/dir/fields/{name}`, `POST /v1/dir/fields/{name}/restore` (`dir:read` / `dir:write`) | the own directory of `server.mode = standalone` (`internal/directory`, [below](#own-directory)); `404 not_standalone` in other modes |
+| `GET/POST /v1/dir/ous`, `GET/PATCH/DELETE /v1/dir/ous/{id}`, `GET/POST /v1/dir/users`, `GET/PATCH/DELETE /v1/dir/users/{id}`, `POST /v1/dir/users/{id}/restore`, `POST /v1/dir/users/bulk`, `GET/POST /v1/dir/groups`, `GET/PATCH/DELETE /v1/dir/groups/{id}`, `POST /v1/dir/groups/{id}/restore`, `GET/POST /v1/dir/fields`, `GET/PATCH/DELETE /v1/dir/fields/{name}`, `POST /v1/dir/fields/{name}/restore` (`dir:read` / `dir:write`) | the own directory of `server.mode = standalone` (`internal/directory`, [below](#own-directory)); `404 not_standalone` in other modes |
 | `GET /v1/admin/totp` (IPC socket only) | name, 2FA secret and `otpauth` URI of the emergency administrator of the panel for `aldapctl admin totp-show` (`Cache-Control: no-store`); `404` when none is configured (docs/web-api.md) |
 | `GET /metrics` | `metrics.Handler` |
 | `GET /healthz`, `/readyz` | process alive; every `proxy` profile has an upstream server `up` |
@@ -101,7 +101,8 @@ SPEC §25, §29.2; docs/standalone.md. `{id}` is the `entryUUID` of the entry.
   (part of the login, the names or the mail of a user; of the name or the description of a group;
   case ignored; at most 256 characters), `?uid=` / `?cn=` (exact, case ignored), `?parent=` (the
   `entryUUID` of a unit; present and empty = the root), `?limit=` (default and at most 1000) and
-  `?offset=`. Every list answers `{"items": […], "total": N}`.
+  `?offset=`, `?deleted=` (`false` by default: entries not marked for deletion; `true`: only
+  marked ones; `any`: both). Every list answers `{"items": […], "total": N}`.
 - `POST` creates (`201`, the entry); `PATCH` sends only the fields it changes, an empty value
   clears an optional field; `"version"` in the body, or `?version=` for `DELETE`, refuses the call
   with `409 changed` when the entry was changed in between. A unit is deleted only when empty
@@ -124,6 +125,20 @@ SPEC §25, §29.2; docs/standalone.md. `{id}` is the `entryUUID` of the entry.
   number of entries in the text. A change that needs a confirmation is `409 confirm` with
   `"count"`; the same call with `"confirm": <count>` in the body (`?confirm=<count>` for `DELETE`)
   runs it. A count that no longer matches is asked again.
+- Deletion (SPEC §25.9): `DELETE /v1/dir/users/{id}` and `DELETE /v1/dir/groups/{id}` mark the
+  entry for deletion and answer it with `"deleted"` (the time); `?version=` works as for a change.
+  A marked entry is read by its `{id}` and listed with `?deleted=true|any`; it is not changed and
+  not added as a member (`409 deleted`). `POST …/{id}/restore` brings it back (`409 not_deleted`
+  when it is not marked). The group `directory.posix.primary_group` is not marked
+  (`409 conflict`). References to marked entries carry `"deleted": true`.
+- Mass actions: `POST /v1/dir/users/bulk` with `{"action": "disable"|"delete", "ids": […]}` (1 to
+  1000 `entryUUID`s of users) answers `{"action", "changed": […], "unchanged": […]}`; users already
+  marked, or already disabled for `disable`, are `unchanged`. When more users than
+  `privacy.mass_guard` would change, nothing changes and the answer is `409 confirm` with
+  `"count"`, `"items"` (the users that would change) and `"confirm"`; the same call with
+  `"confirm": <value>` in the body runs it within 15 minutes. The value holds for these users in
+  their current versions only: a change of any of them, of the list or a restart of aldap asks
+  again. All changes of one call are written at once.
 
 ### Events and SSE
 

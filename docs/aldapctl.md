@@ -64,12 +64,16 @@ usage error.
 | `dir ou list [--json]`, `dir ou show <unit> [--json]` | `GET /v1/dir/ous`, `GET /v1/dir/ous/{id}` |
 | `dir ou add <name> --parent UNIT` *, `dir ou set <unit> --attr ou=NAME` *, `dir ou move <unit> --parent UNIT` * | `POST /v1/dir/ous`, `PATCH /v1/dir/ous/{id}` |
 | `dir ou delete <unit>` * | `DELETE /v1/dir/ous/{id}?version=` (an empty unit only) |
-| `dir user list [--search TEXT] [--parent UNIT] [--json]`, `dir user show <user> [--json]` | `GET /v1/dir/users`, `GET /v1/dir/users/{id}` |
+| `dir user list [--search TEXT] [--parent UNIT] [--deleted] [--json]`, `dir user show <user> [--json]` | `GET /v1/dir/users` (`--deleted`: `?deleted=true`), `GET /v1/dir/users/{id}`; `show` finds marked users too |
 | `dir user add <uid> --parent UNIT --attr sn=SURNAME [--attr NAME=VALUE …]` * | `POST /v1/dir/users` (no password) |
 | `dir user set <user> --attr NAME=VALUE …` *, `dir user move <user> --parent UNIT` * | `PATCH /v1/dir/users/{id}` |
-| `dir group list [--search TEXT] [--parent UNIT] [--json]`, `dir group show <group> [--json]` | `GET /v1/dir/groups`, `GET /v1/dir/groups/{id}` |
+| `dir user delete <user>` * | `DELETE /v1/dir/users/{id}?version=`: marks the user for deletion |
+| `dir user delete <user> <user>…` *, `dir user disable <user>…` * | `POST /v1/dir/users/bulk`; above `privacy.mass_guard` users it prints the list and asks once more on a terminal, also with `--yes`, and sends the confirmation |
+| `dir user restore <user>` * | `POST /v1/dir/users/{id}/restore` (a marked user) |
+| `dir group list [--search TEXT] [--parent UNIT] [--deleted] [--json]`, `dir group show <group> [--json]` | `GET /v1/dir/groups` (`--deleted`: `?deleted=true`), `GET /v1/dir/groups/{id}`; `show` finds marked groups too |
 | `dir group add <cn> --parent UNIT [--attr description=TEXT] [--member M …]` * | `POST /v1/dir/groups` |
 | `dir group set <group> [--attr NAME=VALUE …] [--member M …] [--remove-member M …]` *, `dir group move <group> --parent UNIT` * | `PATCH /v1/dir/groups/{id}` |
+| `dir group delete <group>` *, `dir group restore <group>` * | `DELETE /v1/dir/groups/{id}?version=`, `POST /v1/dir/groups/{id}/restore` |
 | `dir field list [--json]`, `dir field show <name> [--json]` | `GET /v1/dir/fields`, `GET /v1/dir/fields/{name}` |
 | `dir field add <name> --attr kind=user\|group --attr type=TYPE --attr label_en=TEXT --attr label_uk=TEXT [--attr NAME=VALUE …]` * | `POST /v1/dir/fields` |
 | `dir field set <name> --attr NAME=VALUE …` * | `PATCH /v1/dir/fields/{name}`; a new type of a field with values asks once more with the number of entries and sends it as `confirm` |
@@ -197,7 +201,7 @@ status line on the last. `?` lists every key.
 | Events `space`/`p`, `f`, `/`, `c` | pause/resume (new events are held and counted), filter `type=a,b profile=x ip=y account=z`, search text, clear |
 | Indicators `l` | lock the selected key (duration prompt, default 1h) * |
 | Config `e`, `v`, `a`, `x` | edit a draft in `$VISUAL`/`$EDITOR` (vi; Notepad on Windows), validate it on the daemon (dry run), apply it *, discard it |
-| Users `enter`, `b`, `u`, `l`, `t` | show the selected account, block it here (prompt `[duration] reason`) *, unblock it *, create the link for setting the password *, disconnect its 2FA * |
+| Users `enter`, `n`, `e`, `b`, `u`, `l`, `t` | show the selected account, create a user or change the selected one in `$VISUAL`/`$EDITOR` (own directory), block it here (prompt `[duration] reason`) *, unblock it *, create the link for setting the password *, disconnect its 2FA * |
 
 \* asks `[y/n]` on the status line; `y` runs it, `n`/`esc` cancels, other keys keep the prompt. Input
 prompts take `enter`/`esc`.
@@ -218,6 +222,9 @@ prompts take `enter`/`esc`.
   its own, once: `esc` closes the screen, and the code is kept nowhere after that. An action that has
   nothing to do (unblocking an account that is not blocked, disconnecting 2FA that is not connected)
   says so and sends nothing. Without a store the tab says that the accounts are not available.
+  In `standalone`, `n` and `e` open a user of the own directory as `NAME=VALUE` lines in a temporary
+  file (`0600`, removed afterwards); only what changed is sent, with the version read
+  (docs/standalone.md, «TUI»).
 - **Config drafts:** `e` writes the running configuration (or the current draft) to a temporary file
   (`0600`), opens the editor and removes the file afterwards. Inline secrets appear as `***`; the daemon
   refuses a draft that still contains the placeholder, so give the secret or use `*_file`/`*_env`.

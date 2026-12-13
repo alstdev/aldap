@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.23.0]
+- Stage 26d: deletion and restore in the own directory (`server.mode = "standalone"`, docs/standalone.md).
+- Deleting a user or a group marks it for deletion: applications no longer see it, its user cannot sign in, and it is kept whole with its groups, own password and 2FA; its login, name and mail address stay taken. One step restores it. The final deletion after the grace period is not done yet: a marked entry is kept until it is restored.
+- API: `DELETE /v1/dir/users/{id}` and `DELETE /v1/dir/groups/{id}` mark an entry, `POST /v1/dir/users/{id}/restore` and `POST /v1/dir/groups/{id}/restore` restore it; the lists take `?deleted=false|true|any` (docs/api.md, docs/openapi.yaml).
+- Mass actions: `POST /v1/dir/users/bulk` disables or marks up to 1000 users at once. Above `privacy.mass_guard` users nothing changes until the same call carries the confirmation of exactly the users listed in the answer.
+- New section `[privacy]` with `grace_days` (30) and `mass_guard` (20) (docs/config.md); other values than the defaults only in `standalone`.
+- `aldapctl dir user delete|restore|disable` and `dir group delete|restore`; `dir user|group list --deleted` (docs/aldapctl.md). A mass action above `mass_guard` prints the list and asks once more on a terminal; `--yes` does not confirm it.
+- TUI: on the Users tab `n` creates a user and `e` changes the selected one in `$EDITOR` as `NAME=VALUE` lines; only what changed is sent, with the version read, and a refused text is kept for the next try.
+
 ## [0.22.0]
 - Stage 26c: Linux fields, SSH keys and custom fields in the own directory (`server.mode = "standalone"`, docs/standalone.md).
 - New section `[directory.posix]` (`enabled`, `uid_min`, `gid_min`, `primary_group`, `home`, `shell`; docs/config.md). Users get `posixAccount` with `uidNumber`, `gidNumber` of the primary group, `homeDirectory`, `loginShell` and `gecos`, and `ldapPublicKey` with their SSH keys; groups get `posixGroup` with `gidNumber` and `memberUid`. A profile shows them when its `attrs.allow` names them.
