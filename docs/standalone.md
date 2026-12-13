@@ -14,7 +14,7 @@ stores, keys and panels.
 
 | Works | Not yet available |
 |---|---|
-| organizational units, users and groups through the API (`/v1/dir`) and `aldapctl dir`; the history of every entry; the event `dir_changed`; the encrypted `directory.db`, its backup and restore; profiles (LDAP search and bind of applications), `memberOf`, own passwords, links for setting a password, the user page, 2FA, ALDAP blocks, the panel sign-in from the groups of the own directory; Linux fields and SSH keys; custom fields; marking users and groups for deletion and restoring them; mass actions with a confirmation; creating and changing users in the TUI; the pages Directory, Groups and Fields of the panel; own SSH keys and details on the user page; the import of LDIF and CSV files with the password hashes they hold; the import from an LDAP or AD server (`[migration]`) and keeping its passwords at sign-in; changing the own password over LDAP; NT hashes for the members of one group (docs/vault.md) | the final deletion after `privacy.grace_days`; the Import page of the panel; NT hashes in the panel |
+| organizational units, users and groups through the API (`/v1/dir`) and `aldapctl dir`; the history of every entry; the event `dir_changed`; the encrypted `directory.db`, its backup and restore; profiles (LDAP search and bind of applications), `memberOf`, own passwords, links for setting a password, the user page, 2FA, ALDAP blocks, the panel sign-in from the groups of the own directory; Linux fields and SSH keys; custom fields; marking users and groups for deletion and restoring them; mass actions with a confirmation; creating and changing users in the TUI; the pages Directory, Groups and Fields of the panel; own SSH keys and details on the user page; the import of LDIF and CSV files with the password hashes they hold; the import from an LDAP or AD server (`[migration]`) and keeping its passwords at sign-in; changing the own password over LDAP; NT hashes for the members of one group (docs/vault.md); the Import page of the panel | the final deletion after `privacy.grace_days`; the passwords of moved users and their states in the panel; NT hashes in the panel |
 
 Without profiles the daemon starts with no LDAP listener; the API and the IPC socket work.
 
@@ -397,8 +397,8 @@ Columns are separated by `,`, or by `;` when the first line has `;` and no `,`.
 A hash moves with its user and stays as it is until the first sign-in. At the first sign-in with
 the right password it is replaced with an argon2id hash of the own passwords. A password that
 breaks `[vault.policy]` or is in the list of breached passwords is kept as well and marked as one to
-change (see «Passwords at sign-in» below). A user who already has an own password here keeps it:
-the hash of the file is not moved («kept»).
+change (see «Passwords at sign-in» below). A user who already has an own password here keeps it,
+whatever the file has for the user: the hash of the file is not moved («kept»).
 
 | Moved | Not moved |
 |---|---|
@@ -489,6 +489,33 @@ of the server: in the bind of an application (profiles without 2FA) and on the u
   does not sign in; it gets a password with a link (`aldapctl user link`).
 - A user who already has an own password, or an entry created here, is never checked on the
   server. The password of the server exists only in memory for the check.
+
+## Import page
+
+SPEC §26.1, §26.2, §25.8. The panel page «Import» does what `aldapctl dir import` does, for a file
+or for the server of `[migration]`. Every role sees the page and the server (address, kind, base
+DN, filters, where units go, until when passwords are kept; never the password of the reader);
+only `admin` checks and imports.
+
+1. «Check the file» takes an LDIF (`.ldif`, `.ldi`) or CSV (`.csv`) file of up to 10 MB, with the
+   units of the file or all entries in one unit, and with or without updating the entries that
+   are already here. «Check the server» reads the server of `[migration]`. Nothing changes.
+2. The report shows the numbers of units, users and groups to create, update, leave as they are
+   and skip, every skipped entry with its reason, the fields that are not moved, the members that
+   are not added, the password hashes and the accounts whose hashes are not moved, the entries to
+   update with their fields, and the entries to create. Each list shows 500 entries and the
+   number of the others.
+3. «Import» imports exactly that check, within 15 minutes of it, with the 2FA code when the last
+   one is older than five minutes. When the directory changed meanwhile so that the report differs,
+   nothing changes and the page shows the new report to look through. A check that changes nothing
+   has no «Import».
+
+The file stays in the core, in memory, with the check of the session that made it: the report has
+its own address, and Back or a refresh does not send the file again. A new check of the session
+replaces the earlier one; the check is forgotten after the import, after 15 minutes, at sign-out
+and at a restart of the core. The core keeps the checks of four sessions at once: a fifth is
+asked to try again in a few minutes. The import emits `admin_action` (`dir_import`) and
+`dir_import` (docs/events.md).
 
 ## Changes and history
 

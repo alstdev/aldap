@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.30.0]
+- Stage 28d: the Import page of the panel (`server.mode = "standalone"`, docs/standalone.md «Import page»). An administrator checks an LDIF or CSV file of up to 10 MB, or the server of `[migration]`, reads the report — what would be created, updated, left as it is and skipped, with the reasons, the fields that are not moved and the password hashes that are not — and imports exactly that check with its confirmation. When the directory changed meanwhile, the new report is shown before anything is imported; a check that changes nothing cannot be imported. Viewers and operators see the page without the forms.
+- Web API of the panel: `GET dir/import`, `POST dir/import/check`, `GET dir/import/check/{id}`, `POST dir/import` (docs/web-api.md); `admin_action` with `action = dir_import`.
+- Fixed: the report of an import counted a user who already had an own password here as a user without a password, or with an unsafe hash, when the file had no hash or a refused one for the user; such a user is counted under «kept».
+
 ## [0.29.0]
 - Stage 28c: an account of the own directory changes its own password over LDAP when `directory.local.ldap_password_change = true` (`server.mode = "standalone"`, docs/standalone.md «Password change over LDAP»): Password Modify (RFC 3062) or a replace of `userPassword` in its own entry, over TLS, with the password policy, the breached list and the history. The web sessions of the account end; event `password_changed` with `via: ldap`. Another account's password, the service account of an application, a connection without TLS and a profile with 2FA are refused with `op_denied`; every other write stays refused.
 - A sent old password counts as a bind of the account: wrong ones lock it like failed binds.

@@ -18,6 +18,7 @@ import (
 	"aldap/internal/upstream"
 	"aldap/internal/vault"
 	"aldap/internal/vdir"
+	"aldap/internal/webapi"
 )
 
 // migrationName names the server of [migration] in its events.
@@ -68,6 +69,25 @@ func (d *daemon) buildMigration() error {
 		SourceOf: v.dir.SourceOf, Vault: v.pw, Events: d.events, Logger: d.log, Now: v.now}
 	d.migration = &migration{up: up, src: src, capture: capture}
 	return nil
+}
+
+// importSource describes the server of [migration] of the generation for
+// the Import page, nil without one. It never names the password.
+func (d *daemon) importSource() *webapi.ImportSource {
+	if d.migrationSource() == nil {
+		return nil
+	}
+	m := d.cfg.Migration
+	users, groups := m.Filters()
+	out := &webapi.ImportSource{URL: m.URL, Kind: m.Kind, BaseDN: m.BaseDN, UserFilter: users, GroupFilter: groups, KeepTree: m.KeepTree}
+	if !m.KeepTree {
+		out.TargetOU = m.TargetOU
+	}
+	if end, ok := m.CaptureEnd(); ok {
+		end = end.UTC()
+		out.CaptureUntil = &end
+	}
+	return out
 }
 
 // migrationSource returns the server of [migration] of the generation,

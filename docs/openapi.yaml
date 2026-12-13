@@ -816,6 +816,68 @@ components:
         error: { type: string }
         code: { type: string, enum: [confirm] }
         check: { $ref: "#/components/schemas/WebDirBulkCheck" }
+    WebDirImportSource:
+      type: object
+      required: [url, kind, base_dn, user_filter, group_filter, keep_tree]
+      description: "The server of [migration]; never the password of the reader."
+      properties:
+        url: { type: string }
+        kind: { type: string, enum: [ad, generic] }
+        base_dn: { type: string }
+        user_filter: { type: string }
+        group_filter: { type: string }
+        keep_tree: { type: boolean, description: "the units of the server are repeated; else every entry goes into target_ou" }
+        target_ou: { type: string }
+        capture_until: { type: string, format: date-time, description: "passwords are kept at sign-in until then; absent when they are not" }
+    WebDirImportInfo:
+      type: object
+      required: [max_bytes]
+      properties:
+        source: { $ref: "#/components/schemas/WebDirImportSource" }
+        max_bytes: { type: integer, description: "the largest file a check takes" }
+    WebDirImportCheck:
+      type: object
+      required: [format, update, checked, applied, report, omitted]
+      description: |
+        A check kept for the session that made it, or the import it ran. Each list of the report
+        holds at most 500 items, and the unsafe passwords at most 500 accounts in all; omitted
+        counts what each leaves out.
+      properties:
+        id: { type: string, maxLength: 64, description: "names the check in GET dir/import/check/{id} and POST dir/import" }
+        name: { type: string, maxLength: 255, description: "the name of the file, without a path" }
+        format: { type: string, enum: [ldif, csv, ldap] }
+        unit: { type: string, description: "entryUUID of the unit every entry goes into" }
+        update: { type: boolean }
+        checked: { type: string, format: date-time }
+        confirm: { type: string, description: "absent when the import would change nothing" }
+        expires: { type: string, format: date-time }
+        applied: { type: boolean }
+        report: { $ref: "#/components/schemas/DirImportReport" }
+        omitted:
+          type: object
+          required: [skipped, updated, created, notes, not_moved, accounts]
+          properties:
+            skipped: { type: integer }
+            updated: { type: integer }
+            created: { type: integer }
+            notes: { type: integer }
+            not_moved: { type: integer }
+            accounts: { type: integer }
+    WebDirImportRequest:
+      type: object
+      required: [id, confirm]
+      additionalProperties: false
+      properties:
+        id: { type: string, maxLength: 64 }
+        confirm: { type: string, maxLength: 512 }
+        code: { type: string, description: "a 2FA code, when the last check is older than the confirmation window" }
+    WebDirImportConflict:
+      type: object
+      required: [error, code]
+      properties:
+        error: { type: string }
+        code: { type: string, enum: [changed, confirm] }
+        import: { $ref: "#/components/schemas/WebDirImportCheck" }
     WebDirGroupBrief:
       type: object
       required: [id, cn]
@@ -1155,13 +1217,14 @@ components:
           type: string
           enum: [exists, invalid, required, cycle, differs, marked, duplicate, computer, unit, kind, in_use, refused, member_missing, member_skipped, members]
         field: { type: string }
+        value: { type: string, maxLength: 256, description: "the value the file gives field when it is taken, refused or given twice" }
         message: { type: string }
         fields: { type: array, items: { type: string }, description: "fields an update changes" }
     DirImportReport:
       type: object
       required: [format, units, users, groups, ignored, skipped, not_moved, passwords, updated, created, notes]
       properties:
-        format: { type: string, enum: [ldif, csv] }
+        format: { type: string, enum: [ldif, csv, ldap] }
         units: { $ref: "#/components/schemas/DirImportCounts" }
         users: { $ref: "#/components/schemas/DirImportCounts" }
         groups: { $ref: "#/components/schemas/DirImportCounts" }
@@ -2407,6 +2470,80 @@ paths:
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "409": { description: "the list changed since its check", content: { application/json: { schema: { $ref: "#/components/schemas/WebDirBulkConflict" } } } }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/dir/import:
+    get:
+      x-scope: web:admin
+      description: What the Import page shows before a check, server.mode = standalone only. Role viewer.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebDirImportInfo" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    post:
+      x-scope: web:admin
+      description: |
+        Imports the check the session keeps, with its confirmation (SPEC §26.1, §26.2). Role admin;
+        sensitive action: needs a 2FA check not older than five minutes, or step_up_after when
+        shorter, past it the body carries a code. When the directory changed so that the report
+        differs, nothing changes and 409 changed carries the new check, kept in place of the old
+        one. 409 expired: the session keeps no such check, it expired, or it changes nothing.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebDirImportRequest" } } } }
+      responses:
+        "200": { description: imported, content: { application/json: { schema: { $ref: "#/components/schemas/WebDirImportCheck" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409":
+          description: "changed or confirm with the new check; expired"
+          content: { application/json: { schema: { oneOf: [ { $ref: "#/components/schemas/WebDirImportConflict" }, { $ref: "#/components/schemas/Error" } ] } } }
+        "502": { description: "source_unavailable: the server of [migration] did not answer, refused the reader or returned too much", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/dir/import/check:
+    post:
+      x-scope: web:admin
+      description: |
+        Checks a file, or the server of [migration] with format=ldap, and keeps the check for the
+        session in place of its earlier one; nothing changes. Role admin. The core keeps the checks
+        of four sessions at once (503 busy beyond that) until their confirmation expires.
+      parameters:
+        - { name: format, in: query, required: true, schema: { type: string, enum: [ldif, csv, ldap] } }
+        - { name: unit, in: query, schema: { type: string, maxLength: 64 }, description: "entryUUID of a unit: every entry goes into it; not with format=ldap" }
+        - { name: update, in: query, schema: { type: boolean, default: false }, description: "change existing entries that differ" }
+        - { name: name, in: query, schema: { type: string }, description: "the name of the file as the browser gave it" }
+      requestBody:
+        description: the file, at most 10 MiB; empty with format=ldap
+        content:
+          application/octet-stream: { schema: { type: string, format: binary } }
+      responses:
+        "200": { description: "the check", content: { application/json: { schema: { $ref: "#/components/schemas/WebDirImportCheck" } } } }
+        "400":
+          description: "bad_request, empty: the file is empty, or format: the file does not parse; line is its line"
+          content:
+            application/json:
+              schema: { type: object, required: [error, code], properties: { error: { type: string }, code: { type: string }, line: { type: integer } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { description: "no_source: [migration] names no server (format=ldap)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "413": { $ref: "#/components/responses/Err" }
+        "415": { $ref: "#/components/responses/Err" }
+        "502": { description: "source_unavailable: the server of [migration] did not answer, refused the reader or returned too much", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/dir/import/check/{id}:
+    get:
+      x-scope: web:admin
+      description: The check the session keeps under this name. Role admin. 409 expired when it is not kept.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, maxLength: 64 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebDirImportCheck" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
   /v1/web/admin/dir/groups:
     get:

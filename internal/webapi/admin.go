@@ -282,6 +282,7 @@ func (s *Server) handleSession(w http.ResponseWriter, _ *http.Request, c *call) 
 
 func (s *Server) handleLogout(w http.ResponseWriter, _ *http.Request, c *call) {
 	s.sessions.end(c.sid)
+	s.imports.drop(c.sid)
 	w.WriteHeader(http.StatusNoContent)
 }
 

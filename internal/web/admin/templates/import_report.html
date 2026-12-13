@@ -1,0 +1,125 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+<div class="head head-start">
+<nav class="crumbs" aria-label="{{.T "user.path"}}">{{template "crumbs" .Crumbs}}</nav>
+<h1>{{.Heading}}</h1>
+<span class="muted">{{.Sub}}</span>
+</div>
+{{if .Error}}{{template "alert" .Error}}{{end}}
+<div class="table-box table-box-short">
+<table class="table-short">
+<thead><tr><th scope="col">{{.T "import.col.entries"}}</th><th class="right" scope="col">{{.T "import.col.create"}}</th><th class="right" scope="col">{{.T "import.col.update"}}</th><th class="right" scope="col">{{.T "import.col.unchanged"}}</th><th class="right" scope="col">{{.T "import.col.skip"}}</th></tr></thead>
+<tbody>
+{{range .Counts}}<tr><th scope="row">{{.Kind}}</th><td class="right">{{$.Num .Create}}</td><td class="right">{{$.Num .Update}}</td><td class="right">{{$.Num .Unchanged}}</td><td class="right">{{$.Num .Skip}}</td></tr>
+{{end}}</tbody>
+</table>
+</div>
+{{if .Ignored}}<span class="small muted">{{.Ignored}}</span>
+{{end}}{{if .Skipped.Items}}<section class="box" aria-labelledby="sk-h">
+<h2 id="sk-h">{{.Skipped.Title}}</h2>
+<div class="table-box">
+<table>
+<thead><tr><th scope="col">{{.T "import.col.entry"}}</th><th scope="col">{{.T "import.col.reason"}}</th></tr></thead>
+<tbody>
+{{range .Skipped.Items}}<tr><td>{{template "import-entry" .}}</td><td>{{.Text}}</td></tr>
+{{end}}</tbody>
+</table>
+</div>
+{{with .Skipped.More}}<span class="small muted">{{.}}</span>
+{{end}}</section>
+{{end}}{{if .NotMoved}}<section class="box box-warn" aria-labelledby="nm-h">
+{{template "icon-warning"}}<div class="box-body">
+<h2 id="nm-h">{{.T "import.not_moved"}}</h2>
+<div class="table-box">
+<table>
+<thead><tr><th scope="col">{{.T "import.col.attr"}}</th><th scope="col">{{.T "import.col.count"}}</th><th scope="col">{{.T "import.col.reason"}}</th></tr></thead>
+<tbody>
+{{range .NotMoved}}<tr><td class="nowrap"><span class="mono">{{.Attr}}</span></td><td class="nowrap">{{.Entries}}</td><td>{{.Text}}</td></tr>
+{{end}}</tbody>
+</table>
+</div>
+{{with .NotMovedMore}}<span class="small muted">{{.}}</span>
+{{end}}</div>
+</section>
+{{end}}{{if .Notes.Items}}<section class="box" aria-labelledby="nt-h">
+<h2 id="nt-h">{{.T "import.notes"}}</h2>
+<div class="table-box">
+<table>
+<thead><tr><th scope="col">{{.T "import.col.group"}}</th><th scope="col">{{.T "import.col.member"}}</th><th scope="col">{{.T "import.col.reason"}}</th></tr></thead>
+<tbody>
+{{range .Notes.Items}}<tr><td><span class="cell-name">{{.Name}}</span></td><td><span class="mono">{{.Member}}</span></td><td>{{.Text}}</td></tr>
+{{end}}</tbody>
+</table>
+</div>
+{{with .Notes.More}}<span class="small muted">{{.}}</span>
+{{end}}</section>
+{{end}}{{with .Passwords}}<section class="box" aria-labelledby="pw-h">
+<h2 id="pw-h">{{$.T "import.pw.title"}}</h2>
+<dl class="values">
+<div><dt>{{$.T "import.pw.moved"}}</dt><dd>{{$.Num .Moved}}</dd></div>
+<div><dt>{{$.T "import.pw.unsafe"}}</dt><dd>{{$.Num .Unsafe}}</dd></div>
+<div><dt>{{$.T "import.pw.without"}}</dt><dd>{{$.Num .Without}}</dd></div>
+{{if .Kept}}<div><dt>{{$.T "import.pw.kept"}}</dt><dd>{{$.Num .Kept}}</dd></div>
+{{end}}</dl>
+<span class="small muted">{{.Capture}}</span>
+{{if .Users}}<h3>{{$.T "import.pw.unsafe_title"}}</h3>
+<span class="small muted">{{.UnsafeLead}}</span>
+<div class="table-box">
+<table class="table-short">
+<thead><tr><th scope="col">{{$.T "import.col.users"}}</th><th scope="col">{{$.T "import.col.form"}}</th></tr></thead>
+<tbody>
+{{range .Users}}<tr><td><span class="mono">{{.Account}}</span></td><td>{{if .Mono}}<span class="mono">{{.Form}}</span>{{else}}{{.Form}}{{end}}{{with .Note}} <span class="muted">· {{.}}</span>{{end}}</td></tr>
+{{end}}</tbody>
+</table>
+</div>
+{{with .More}}<span class="small muted">{{.}}</span>
+{{end}}{{end}}</section>
+{{end}}{{if .Updated.Items}}<section class="box" aria-labelledby="up-h">
+<h2 id="up-h">{{.Updated.Title}}</h2>
+<div class="table-box">
+<table>
+<thead><tr><th scope="col">{{.T "import.col.entry"}}</th><th scope="col">{{.T "import.col.changes"}}</th></tr></thead>
+<tbody>
+{{range .Updated.Items}}<tr><td>{{template "import-entry" .}}</td><td>{{.Text}}</td></tr>
+{{end}}</tbody>
+</table>
+</div>
+{{with .Updated.More}}<span class="small muted">{{.}}</span>
+{{end}}</section>
+{{end}}{{if .Created.Items}}<section class="box" aria-labelledby="cr-h">
+<h2 id="cr-h">{{.Created.Title}}</h2>
+<details class="more">
+<summary>{{.T "import.show_list"}}</summary>
+<div class="table-box">
+<table class="table-short">
+<thead><tr><th scope="col">{{.T "import.col.entry"}}</th></tr></thead>
+<tbody>
+{{range .Created.Items}}<tr><td>{{template "import-entry" .}}</td></tr>
+{{end}}</tbody>
+</table>
+</div>
+{{with .Created.More}}<span class="small muted">{{.}}</span>
+{{end}}</details>
+</section>
+{{end}}{{if .Confirm}}<span class="small muted">{{.Hold}}</span>
+<form class="form-stack" method="post" action="/import/run" data-once>
+{{template "csrf" .}}
+<input type="hidden" name="id" value="{{.ID}}">
+<input type="hidden" name="confirm" value="{{.Confirm}}">
+{{if .CodeNeeded}}{{template "code-field" .}}
+{{end}}<div class="actions">
+<button class="btn" type="submit">{{.Submit}}</button>
+<a class="btn-plain btn-quiet" href="/import">{{.T "action.cancel"}}</a>
+</div>
+</form>
+{{else}}<span>{{.T "import.nothing"}}</span>
+<div class="actions">
+<a class="btn-plain" href="/import">{{.T "import.back"}}</a>
+</div>
+{{end}}</main>
+</div>
+{{template "foot" .}}{{end}}
+
+{{define "import-entry"}}<span class="cell-name">{{.Name}}</span>{{with .Sub}}<span class="cell-sub mono">{{.}}</span>{{end}}{{end}}

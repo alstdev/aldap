@@ -248,12 +248,14 @@ and `vault` these calls do not exist: every one answers `404 not_found`, whateve
 
 | Call | Role | Check |
 |---|---|---|
-| `GET dir/info`, `GET dir/ous`, `GET dir/entries` (`parent`, `show`, `page`, `per_page`), `GET dir/users/{id}`, `GET dir/groups` (`q`, `name`, `show`, `page`, `per_page`), `GET dir/groups/{id}` (`page`), `GET dir/fields` (`kind`), `GET dir/fields/{name}` | viewer | |
+| `GET dir/info`, `GET dir/ous`, `GET dir/entries` (`parent`, `show`, `page`, `per_page`), `GET dir/users/{id}`, `GET dir/groups` (`q`, `name`, `show`, `page`, `per_page`), `GET dir/groups/{id}` (`page`), `GET dir/fields` (`kind`), `GET dir/fields/{name}`, `GET dir/import` | viewer | |
 | `POST dir/users`, `PATCH dir/users/{id}`, `POST dir/users/{id}/groups`, `POST dir/groups/{id}/members` | operator | sensitive |
 | `POST dir/bulk/check` | operator; admin for `delete` | |
 | `POST dir/bulk` | operator; admin for `delete` | confirmation |
 | `POST dir/ous`, `PATCH dir/ous/{id}`, `POST dir/users/{id}/restore`, `POST dir/groups`, `PATCH dir/groups/{id}`, `POST dir/groups/{id}/restore`, `POST dir/fields`, `PATCH dir/fields/{name}`, `POST dir/fields/{name}/restore` | admin | sensitive |
 | `POST dir/ous/{id}/delete`, `POST dir/users/{id}/delete`, `POST dir/groups/{id}/delete`, `POST dir/fields/{name}/delete` | admin | confirmation |
+| `POST dir/import/check` (`format`, `unit`, `update`, `name`), `GET dir/import/check/{id}` | admin | |
+| `POST dir/import` | admin | confirmation |
 
 - A call marked «confirmation» needs a 2FA check not older than the confirmation window: five
   minutes, or `step_up_after` when it is shorter. Past the window the body carries `code`; without
@@ -286,17 +288,33 @@ and `vault` these calls do not exist: every one answers `404 not_found`, whateve
   `POST dir/bulk/check` answers the users it would change, those already in that state and
   `confirm`; `POST dir/bulk` with that `confirm` runs it. When the list changed in between, nothing
   runs and `409 confirm` carries the new list in `check`.
+- The Import page (`SPEC.md` §26.1, §26.2): `GET dir/import` gives the server of `[migration]`
+  (`source`, without the password of the reader) and `max_bytes`. `POST dir/import/check` takes the
+  file as `application/octet-stream` (no body with `format=ldap`), checks it as `POST
+  /v1/dir/import` does and keeps the file and the check for the session, in place of its earlier
+  one, until the confirmation expires; the core keeps the checks of four sessions at once
+  (`503 busy`). The answer `id` names the check in `GET dir/import/check/{id}`, which returns it
+  again, and in `POST dir/import` with `confirm`, which imports it. Another session does not see
+  the check (`409 expired`). A check that changes nothing has no `confirm` and is not imported.
+  When the directory changed since the check, nothing changes and `409 changed` carries the new
+  check in `import`. Each list of the report holds at most 500 items, and the unsafe passwords at
+  most 500 accounts in all; `omitted` counts what each leaves out.
 - A refused value is named in `field` (`uid`, `mail`, `ou`, `parent`, `member` and others).
   `409 in_use` refuses to rename, move or delete a unit that is, or holds, the search base of a
   profile; `profiles` lists the names of these profiles.
 - Every change emits `admin_action` (`dir_create`, `dir_update`, `dir_delete`, `dir_restore`,
-  `dir_bulk`) next to `dir_changed`.
+  `dir_bulk`) next to `dir_changed`; an import emits `admin_action` `dir_import` next to
+  `dir_import`.
 
 | Code | Status | Meaning |
 |---|---|---|
 | `invalid` | 400 | a value is refused; `field` names it |
 | `unknown`, `ambiguous` | 400 | no user or group has the name of a member, or a user and a group both have it |
-| `exists`, `changed`, `conflict`, `cycle`, `deleted`, `not_deleted`, `not_empty`, `in_use`, `confirm` | 409 | the state does not allow the change |
+| `exists`, `changed`, `conflict`, `cycle`, `deleted`, `not_deleted`, `not_empty`, `in_use`, `confirm`, `expired`, `no_source` | 409 | the state does not allow the change |
+| `empty`, `format` | 400 | the file is empty, or it does not parse; `line` is its line |
+| `too_large` | 413 | the file is larger than `max_bytes` |
+| `source_unavailable` | 502 | the server of `[migration]` did not answer, refused the reader or returned too much |
+| `busy` | 503 | the core keeps as many checks as it can: try again in a few minutes |
 | `code_required`, `invalid_code` | 403 | a 2FA code is needed, or it was not accepted |
 
 ## User page

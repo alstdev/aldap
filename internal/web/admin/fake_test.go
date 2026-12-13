@@ -89,6 +89,8 @@ type fakeCore struct {
 	stale bool
 	// put is the last set of settings the panel sent.
 	put core.SettingsUpdate
+	// imp is the import of the own directory.
+	imp *fakeImport
 	// dir is the own directory of a core in standalone.
 	dir *fakeDir
 }
@@ -716,7 +718,7 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	e.h = h
-	srv, err := web.NewServer(web.Options{Config: testConfig(), App: h, Fail: h.Fail, Logger: log})
+	srv, err := web.NewServer(web.Options{Config: testConfig(), App: h, Fail: h.Fail, Logger: log, BodyLimits: BodyLimits})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -757,18 +759,24 @@ type resp struct {
 // do sends a request as the browser of the test and keeps its cookies.
 func (e *env) do(method, target string, form url.Values) resp {
 	e.t.Helper()
-	var body io.Reader
-	if form != nil {
-		body = strings.NewReader(form.Encode())
+	if form == nil {
+		return e.send(method, target, "", nil)
 	}
+	return e.send(method, target, "application/x-www-form-urlencoded", strings.NewReader(form.Encode()))
+}
+
+// send sends a request with a body of a type as the browser of the test
+// and keeps its cookies; an empty type sends no body.
+func (e *env) send(method, target, contentType string, body io.Reader) resp {
+	e.t.Helper()
 	r := httptest.NewRequestWithContext(context.Background(), method, testOrigin+target, body)
 	r.RemoteAddr = "203.0.113.7:40000"
 	r.Header.Set("User-Agent", "test-browser")
 	if e.lang != "" {
 		r.Header.Set("Accept-Language", e.lang)
 	}
-	if form != nil {
-		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if contentType != "" {
+		r.Header.Set("Content-Type", contentType)
 		// A browser sends the origin of the page with its form and says
 		// where the form comes from.
 		r.Header.Set("Origin", testOrigin)

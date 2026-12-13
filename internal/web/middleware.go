@@ -134,7 +134,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusMethodNotAllowed)
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, MaxBodyBytes)
+	limit := int64(MaxBodyBytes)
+	if l, ok := s.bodyLimits[r.Method+" "+r.URL.Path]; ok && l > limit {
+		limit = l
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	s.app.ServeHTTP(w, r)
 }
 

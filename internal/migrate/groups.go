@@ -111,6 +111,7 @@ func (p *planner) importGroups(recs []*Record) error {
 	cyclic := cycles(recs)
 	for _, r := range recs {
 		in, cn := p.groupInput(r)
+		p.cur = &in
 		it := Item{Kind: KindGroup, Name: cn, DN: r.DN, Line: r.Line}
 		key := canon(r.DN)
 		skip := func(reason, field string) {
@@ -244,6 +245,7 @@ func (p *planner) groupMembers([]*Record) error {
 		}
 		in := job.in
 		in.AddMembers = ids
+		p.cur = &in
 		if _, err := p.update(it, func() (string, directory.Applied, error) {
 			return groupResult(withRetry(p, KindGroup, p.groupOptional(&in), func() (directory.Group, directory.Applied, error) {
 				return p.tx.UpdateGroup(job.id, in, job.src)
@@ -299,6 +301,7 @@ func (p *planner) tableGroupMembers([]*Record) error {
 		parent = p.topUnit(defaultGroupUnit)
 	}
 	for _, name := range p.tableGroups {
+		p.cur = nil
 		ids := p.tableUsers[strings.ToLower(name)]
 		it := Item{Kind: KindGroup, Name: name}
 		if g, ok := p.tx.GroupByCN(name); ok {

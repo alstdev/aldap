@@ -81,6 +81,9 @@ type planner struct {
 	// tableGroups are the groups of the column «groups», in order.
 	tableGroups []string
 	tableUsers  map[string][]string
+	// cur is the input of the user or group planned now, for the value
+	// of a refused field: *directory.UserInput or *directory.GroupInput.
+	cur any
 }
 
 // errAbort wraps an error of the directory that is not a refusal of one
@@ -288,6 +291,9 @@ func (p *planner) skipErr(it Item, err error) error {
 		return errAbort{err}
 	}
 	it.Reason, it.Field, it.Message = refusal(err)
+	if valued(it.Reason) {
+		it.Value = clip(inputValue(p.cur, it.Field))
+	}
 	p.rep.skip(it)
 	return nil
 }
@@ -314,6 +320,7 @@ func (p *planner) source(r *Record, it Item) (string, bool) {
 }
 
 func (p *planner) importUnits(recs []*Record) error {
+	p.cur = nil
 	for _, r := range recs {
 		path := p.treePath(r.DN, true)
 		it := Item{Kind: KindUnit, Name: strings.Join(path, "/"), DN: r.DN, Line: r.Line}
@@ -468,6 +475,7 @@ func (p *planner) importUsers(recs []*Record) error {
 		defUnit = p.topUnit(defaultUserUnit)
 	}
 	for _, r := range recs {
+		p.cur = nil
 		u := p.userInput(r)
 		it := Item{Kind: KindUser, Name: u.uid, DN: r.DN, Line: r.Line}
 		key := canon(r.DN)
@@ -501,6 +509,7 @@ func (p *planner) importUsers(recs []*Record) error {
 		}
 		in := u.in
 		in.UID = &u.uid
+		p.cur = &in
 		if id == "" {
 			in.Parent = &parent
 			user, _, err := withRetry(p, KindUser, p.userOptional(&in), func() (directory.User, directory.Applied, error) {
@@ -615,7 +624,15 @@ func (p *planner) entryDone(key string, u userInput, user directory.User) {
 }
 
 // password counts the hash of a user and keeps it for after the import.
+// A user who already has an own password here keeps it: the hash of the
+// file, safe or not, is not moved.
 func (p *planner) password(u userInput, user directory.User) {
+	if p.pw != nil && p.account != nil {
+		if own, err := p.pw.HasOwn(p.account(user).Key); err == nil && own {
+			p.rep.Passwords.Kept++
+			return
+		}
+	}
 	if u.hash == "" {
 		p.rep.Passwords.Without++
 		return
@@ -631,12 +648,6 @@ func (p *planner) password(u userInput, user directory.User) {
 		}
 		p.rep.unsafe(scheme, reason, u.uid)
 		return
-	}
-	if p.pw != nil && p.account != nil {
-		if own, err := p.pw.HasOwn(p.account(user).Key); err == nil && own {
-			p.rep.Passwords.Kept++
-			return
-		}
 	}
 	p.rep.Passwords.Moved++
 	p.hashes = append(p.hashes, hashTask{user: user, value: u.hash})

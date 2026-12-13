@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"aldap/internal/config"
+	"aldap/internal/migrate"
 	"aldap/internal/tlsutil"
 	"aldap/internal/webapi"
 )
@@ -49,6 +50,8 @@ func startWeb(ctx context.Context, d *daemon, ctl *controller) (*webRuntime, err
 			// Only server.mode = standalone has the own directory: elsewhere
 			// the calls of its pages answer 404.
 			o.Own = st.vault.dir
+			o.Importer = st.vault.importer(func() *migrate.Source { return ctl.daemon().migrationSource() })
+			o.ImportSource = func() *webapi.ImportSource { return ctl.daemon().importSource() }
 		}
 	}
 	rt := &webRuntime{listen: webListenOf(d.cfg), srv: webapi.New(o)}

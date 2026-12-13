@@ -57,7 +57,9 @@ type Counts struct {
 
 // Item is one entry of a report: Name is the login of a user, the name of
 // a group or the path of a unit; DN is its DN in the file (skipped) or
-// here (created, updated); Line is its line in the file.
+// here (created, updated); Line is its line in the file. Value is the
+// value the file gives Field when that value is taken, refused or given
+// twice (bounded to MaxValue bytes).
 type Item struct {
 	Kind    string   `json:"kind"`
 	Name    string   `json:"name"`
@@ -65,8 +67,17 @@ type Item struct {
 	Line    int      `json:"line,omitempty"`
 	Reason  string   `json:"reason,omitempty"`
 	Field   string   `json:"field,omitempty"`
+	Value   string   `json:"value,omitempty"`
 	Message string   `json:"message,omitempty"`
 	Fields  []string `json:"fields,omitempty"`
+}
+
+// MaxValue bounds the value of a field a report repeats.
+const MaxValue = 256
+
+// valued reports a reason that names the value of its field.
+func valued(reason string) bool {
+	return reason == ReasonExists || reason == ReasonInvalid || reason == ReasonDuplicate
 }
 
 // NotMoved is an attribute of the file that is not moved, with the
@@ -86,8 +97,8 @@ type Unsafe struct {
 }
 
 // Passwords counts the password hashes of the file: moved with their
-// users, not moved because the user here has an own password (kept),
-// users without a hash, and refused hashes. Stored and Failed count the
+// users, users who keep the own password they have here whatever the
+// file has (kept), other users without a hash, and refused hashes. Stored and Failed count the
 // hashes kept by an import that was applied.
 type Passwords struct {
 	Moved   int      `json:"moved"`
@@ -126,6 +137,17 @@ func (r *Report) Changes() bool {
 		}
 	}
 	return r.Passwords.Moved > 0
+}
+
+// Empty reports whether importing the report changes nothing: no entry
+// is created or updated and no password hash is kept.
+func (r *Report) Empty() bool {
+	for _, c := range []Counts{r.Units, r.Users, r.Groups} {
+		if c.Create > 0 || c.Update > 0 {
+			return false
+		}
+	}
+	return r.Passwords.Moved == 0
 }
 
 // Summary names in English what importing the report does, for a prompt.
@@ -174,6 +196,10 @@ func (r *Report) counts(kind string) *Counts {
 }
 
 func (r *Report) skip(it Item) {
+	if it.Value == "" && valued(it.Reason) &&
+		((it.Kind == KindUser && it.Field == "uid") || (it.Kind == KindGroup && it.Field == "cn")) {
+		it.Value = clip(it.Name)
+	}
 	r.counts(it.Kind).Skip++
 	r.Skipped = append(r.Skipped, it)
 }

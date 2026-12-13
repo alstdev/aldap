@@ -22,8 +22,10 @@ import (
 	"aldap/internal/config"
 	"aldap/internal/directory"
 	"aldap/internal/events"
+	"aldap/internal/migrate"
 	"aldap/internal/store"
 	"aldap/internal/totp"
+	"aldap/internal/vault"
 	"aldap/internal/web/core"
 )
 
@@ -69,6 +71,8 @@ func newOwnEnv(t *testing.T, opts ...envOpt) *ownEnv {
 		t.Fatal(err)
 	}
 	e.s.o.Own = d
+	e.s.o.Importer = &migrate.Importer{Dir: d, Vault: noVault{}, Events: e.ev, Now: e.clk.now,
+		Account: func(u directory.User) vault.Account { return vault.Account{Key: "k-" + u.ID, Name: u.UID} }}
 	o := &ownEnv{env: e, d: d, p: p, admins: map[string]*fakeAdmin{}, sessions: map[string]Login{}}
 	// The sign-in moves the clock: it comes first, so the other sessions
 	// start at the time the test starts at.
@@ -234,7 +238,16 @@ var spec258 = map[string]struct {
 	"POST dir/fields/{name}/delete": {
 		admin, false, true},
 	"POST dir/fields/{name}/restore": {admin, true, false},
+	// The import (SPEC §26.1, §26.2): a check changes nothing; the import
+	// asks for the 2FA check of a mass action.
+	"POST dir/import/check": {admin, false, false},
+	"POST dir/import":       {admin, false, true},
 }
+
+// adminViews are the readings of the own directory open to the role
+// admin alone: a check of an import belongs to the administrator who
+// made it.
+var adminViews = map[string]bool{"GET dir/import/check/{id}": true}
 
 // TestRouteTable_SPEC258 pins the roles of the calls of the own directory
 // to the table of SPEC §25.8; every one of them exists only in standalone.
@@ -246,7 +259,11 @@ func TestRouteTable_SPEC258(t *testing.T) {
 			t.Errorf("%s: a call of the own directory of the panel, with a session", name)
 		}
 		if rt.Method == http.MethodGet {
-			if rt.MinRole != viewer || rt.Sensitive || rt.Confirm {
+			want := viewer
+			if adminViews[name] {
+				want = admin
+			}
+			if rt.MinRole != want || rt.Sensitive || rt.Confirm {
 				t.Errorf("%s: viewing is open to every role without a fresh code", name)
 			}
 			continue
@@ -289,7 +306,7 @@ func TestDir_NotStandalone(t *testing.T) {
 		sessions[role] = e.sessionOf(a)
 	}
 	routes := dirRoutes()
-	if len(routes) != 27 {
+	if len(routes) != 31 {
 		t.Fatalf("%d calls of the own directory", len(routes))
 	}
 	for _, rt := range routes {
@@ -325,18 +342,60 @@ func TestDir_NotStandalone(t *testing.T) {
 	}
 }
 
-// prepared is a call of the own directory ready to run once.
+// prepared is a call of the own directory ready to run once; raw is a
+// body sent as it is.
 type prepared struct {
 	path string
 	body any
+	raw  string
+}
+
+// send runs a prepared call as who.
+func (o *ownEnv) send(who, method string, p prepared) resp {
+	if p.raw == "" {
+		return o.as(o.sessions[who], method, p.path, p.body)
+	}
+	l := o.sessions[who]
+	return o.do(req{method: method, path: adminPrefix + p.path, token: adminToken, session: l.Session, csrf: l.CSRF, raw: p.raw,
+		contentType: "application/octet-stream"})
+}
+
+// importFile is a file that creates a new user.
+func (o *ownEnv) importFile() string {
+	uid := o.name("imp")
+	return "dn: uid=" + uid + ",ou=people,dc=old,dc=example,dc=org\nobjectClass: person\nuid: " + uid + "\nsn: Imported\n"
+}
+
+// importCheck checks a new file as who; a role that may not check gets
+// a check that does not exist.
+func (o *ownEnv) importCheck(t *testing.T, who string) ImportCheck {
+	t.Helper()
+	if who != KindEmergency && roleRank[who] < roleRank[admin] {
+		return ImportCheck{ID: strings.Repeat("0", 32), Confirm: "none"}
+	}
+	r := o.send(who, http.MethodPost, prepared{path: "dir/import/check?format=ldif&name=people.ldif", raw: o.importFile()})
+	c := decodeBody[ImportCheck](t, r)
+	if r.status != http.StatusOK || c.ID == "" || c.Confirm == "" {
+		t.Fatalf("check as %s: %d %s", who, r.status, r.body)
+	}
+	return c
 }
 
 // prepare makes the entries a call changes, so every role runs it on
-// entries of its own.
-func (o *ownEnv) prepare(t *testing.T, rt Route) prepared {
+// entries of its own; who is the role that runs it.
+func (o *ownEnv) prepare(t *testing.T, rt Route, who string) prepared {
 	t.Helper()
 	name := rt.Method + " " + strings.TrimPrefix(rt.Path, adminPrefix)
 	switch name {
+	case "GET dir/import":
+		return prepared{path: "dir/import"}
+	case "POST dir/import/check":
+		return prepared{path: "dir/import/check?format=ldif&name=people.ldif", raw: o.importFile()}
+	case "GET dir/import/check/{id}":
+		return prepared{path: "dir/import/check/" + o.importCheck(t, who).ID}
+	case "POST dir/import":
+		c := o.importCheck(t, who)
+		return prepared{path: "dir/import", body: ImportRequest{ID: c.ID, Confirm: c.Confirm}}
 	case "GET dir/info", "GET dir/ous", "GET dir/groups":
 		return prepared{path: strings.TrimPrefix(rt.Path, adminPrefix)}
 	case "GET dir/fields":
@@ -431,9 +490,9 @@ func TestDir_Roles(t *testing.T) {
 	run := func(phase string, check func(rt Route, who string, p prepared, r resp)) {
 		for _, rt := range routes {
 			for _, w := range who {
-				p := o.prepare(t, rt)
+				p := o.prepare(t, rt, w)
 				changes := o.ev.count(events.DirChanged, "")
-				r := o.as(o.sessions[w], rt.Method, p.path, p.body)
+				r := o.send(w, rt.Method, p)
 				if rank(w) < roleRank[rt.MinRole] {
 					if r.status != http.StatusForbidden || r.code() != "forbidden" {
 						t.Errorf("%s: %s %s as %s: %d %s, want forbidden", phase, rt.Method, rt.Path, w, r.status, r.body)
@@ -498,7 +557,7 @@ func TestDir_Roles(t *testing.T) {
 			}
 			o.clk.add(ConfirmWindow + time.Second)
 			o.touch(t)
-			p := o.prepare(t, rt)
+			p := o.prepare(t, rt, w)
 			var body any
 			switch b := p.body.(type) {
 			case DirConfirm:
@@ -508,6 +567,9 @@ func TestDir_Roles(t *testing.T) {
 				b.Code = o.codeFor(w)
 				body = b
 			case DirFieldConfirm:
+				b.Code = o.codeFor(w)
+				body = b
+			case ImportRequest:
 				b.Code = o.codeFor(w)
 				body = b
 			}

@@ -71,6 +71,18 @@
     }
   });
 
+  // A list marked data-picks chooses the option it belongs to: choosing
+  // a unit chooses «All entries into one unit».
+  var picks = document.querySelectorAll('select[data-picks]');
+  for (var m = 0; m < picks.length; m++) {
+    picks[m].addEventListener('change', function (event) {
+      var choice = document.getElementById(event.currentTarget.getAttribute('data-picks'));
+      if (choice) {
+        choice.checked = true;
+      }
+    });
+  }
+
   // The countdown of the header: how long a deletion or a mass action
   // needs no 2FA code. At zero it disappears; the core checks either way.
   var timer = document.querySelector('[role="timer"][data-left]');

@@ -67,6 +67,7 @@ func (f *fakeCore) standalone() {
 	f.set(func(f *fakeCore) {
 		f.mode = core.ModeStandalone
 		f.dir = sampleDir()
+		f.imp = sampleImport()
 		f.users = standaloneUsers()
 	})
 }

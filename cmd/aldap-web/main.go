@@ -126,6 +126,8 @@ type role struct {
 	build func(client *core.Client, log *slog.Logger) (http.Handler, func(http.ResponseWriter, *http.Request, int), error)
 	// probe asks the core for what the first page of the role needs.
 	probe func(ctx context.Context, client *core.Client, c core.Caller) error
+	// bodyLimits are the larger bodies of single forms of the role.
+	bodyLimits map[string]int64
 }
 
 var adminRole = role{
@@ -142,6 +144,7 @@ var adminRole = role{
 		_, err := client.AdminInfo(ctx, c)
 		return err
 	},
+	bodyLimits: admin.BodyLimits,
 }
 
 var portalRole = role{
@@ -194,7 +197,7 @@ func serve(ctx context.Context, role role, args, environ []string, stderr io.Wri
 		log.Error(role.title+" not built", "err", err)
 		return 1
 	}
-	srv, err := web.NewServer(web.Options{Config: cfg, App: app, Fail: fail, Logger: log})
+	srv, err := web.NewServer(web.Options{Config: cfg, App: app, Fail: fail, Logger: log, BodyLimits: role.bodyLimits})
 	if err != nil {
 		log.Error("server not built", "err", err)
 		return 1

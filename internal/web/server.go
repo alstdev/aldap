@@ -46,6 +46,8 @@ type Server struct {
 	// app serves the pages; fail writes the page of a refusal.
 	app  http.Handler
 	fail func(w http.ResponseWriter, r *http.Request, status int)
+	// bodyLimits are the larger bodies of single forms, by "METHOD path".
+	bodyLimits map[string]int64
 }
 
 // Options wire a Server.
@@ -57,6 +59,10 @@ type Options struct {
 	// status alone. A request with a wrong Host never reaches it.
 	Fail   func(w http.ResponseWriter, r *http.Request, status int)
 	Logger *slog.Logger
+	// BodyLimits raise MaxBodyBytes for single forms, by "METHOD path"
+	// (the file of the Import page). Every other request keeps
+	// MaxBodyBytes.
+	BodyLimits map[string]int64
 }
 
 // NewServer checks the configuration and returns a server.
@@ -72,7 +78,8 @@ func NewServer(o Options) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("base_url: %w", err)
 	}
-	s := &Server{cfg: o.Config, trusted: trusted, origin: "https://" + host, host: host, log: o.Logger, app: o.App, fail: o.Fail}
+	s := &Server{cfg: o.Config, trusted: trusted, origin: "https://" + host, host: host, log: o.Logger, app: o.App, fail: o.Fail,
+		bodyLimits: o.BodyLimits}
 	if s.log == nil {
 		s.log = slog.Default()
 	}

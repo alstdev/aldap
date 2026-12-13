@@ -494,6 +494,16 @@ sn: U
 	if !slices.Equal(got, want) {
 		t.Errorf("skipped:\n got %v\nwant %v", got, want)
 	}
+	// A value taken, refused or given twice is named; other reasons have none.
+	values := map[string]string{"bound": "bound", "mail": "used@example.org", "bad name": "bad name", "twice": "twice"}
+	for _, s := range res.Report.Skipped {
+		if s.Kind == KindUser && s.Value != values[s.Name] {
+			t.Errorf("value of %s (%s): %q, want %q", s.Name, s.Reason, s.Value, values[s.Name])
+		}
+		if s.Kind != KindUser && s.Value != "" {
+			t.Errorf("value of %s %s: %q", s.Kind, s.Name, s.Value)
+		}
+	}
 	if res.Report.Users.Create != 1 || res.Report.Groups.Create != 1 {
 		t.Errorf("created: %+v %+v", res.Report.Users, res.Report.Groups)
 	}
@@ -732,4 +742,70 @@ func (f *fixture) topID(t *testing.T, name string) string {
 	}
 	t.Fatalf("no unit %s", name)
 	return ""
+}
+
+// TestImport_OwnPasswordKept: a user who already has an own password here
+// keeps it, whatever the file has for the user: the user is counted as
+// kept, not as unsafe or without a password.
+func TestImport_OwnPasswordKept(t *testing.T) {
+	f := newFixture(t)
+	sp := func(s string) *string { return &s }
+	people := f.topID(t, "people")
+	for _, uid := range []string{"weak", "bare"} {
+		u, err := f.d.CreateUser(directory.UserInput{UID: sp(uid), SN: sp("S"), Parent: &people}, "alice")
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.v.own["k-"+u.ID] = true
+	}
+	data := `dn: uid=weak,ou=people,dc=example,dc=org
+objectClass: person
+uid: weak
+sn: S
+userPassword: {MD5}X03MO1qnZdYdgyfeuILPmQ==
+
+dn: uid=bare,ou=people,dc=example,dc=org
+objectClass: person
+uid: bare
+sn: S
+
+dn: uid=fresh,ou=people,dc=example,dc=org
+objectClass: person
+uid: fresh
+sn: F
+userPassword: {MD5}X03MO1qnZdYdgyfeuILPmQ==
+
+dn: uid=empty,ou=people,dc=example,dc=org
+objectClass: person
+uid: empty
+sn: E
+`
+	rep := f.apply(t, data, Options{Format: FormatLDIF})
+	p := rep.Passwords
+	if p.Kept != 2 || p.Without != 1 || p.Moved != 0 || len(p.Unsafe) != 1 || strings.Join(p.Unsafe[0].Accounts, ",") != "fresh" {
+		t.Errorf("passwords: %+v", p)
+	}
+}
+
+// TestReport_Empty: a report changes nothing without created or updated
+// entries and kept password hashes; unchanged and skipped entries change
+// nothing.
+func TestReport_Empty(t *testing.T) {
+	cases := []struct {
+		name  string
+		r     Report
+		empty bool
+	}{
+		{"none", Report{}, true},
+		{"unchanged and skipped", Report{Users: Counts{Unchanged: 3, Skip: 1}, Groups: Counts{Unchanged: 1}}, true},
+		{"unit created", Report{Units: Counts{Create: 1}}, false},
+		{"user updated", Report{Users: Counts{Update: 1}}, false},
+		{"group created", Report{Groups: Counts{Create: 1}}, false},
+		{"hash kept", Report{Users: Counts{Unchanged: 1}, Passwords: Passwords{Moved: 1}}, false},
+	}
+	for _, c := range cases {
+		if got := c.r.Empty(); got != c.empty || (c.r.Summary() == "nothing") != c.empty {
+			t.Errorf("%s: %v, summary %q", c.name, got, c.r.Summary())
+		}
+	}
 }

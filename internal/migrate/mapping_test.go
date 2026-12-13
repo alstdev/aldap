@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"aldap/internal/directory"
 )
@@ -328,5 +330,37 @@ func TestFatal(t *testing.T) {
 	var im Importer
 	if im.now().IsZero() || im.log() == nil {
 		t.Error("defaults")
+	}
+}
+
+func TestInputValue_Fields(t *testing.T) {
+	uid, n := "o.koval", int64(10042)
+	user := &directory.UserInput{UID: &uid, UIDNumber: &n, Fields: map[string][]string{"room": {"214"}, "skills": {"Excel", "SAP"}}}
+	cn := "staff"
+	group := &directory.GroupInput{CN: &cn}
+	for _, tc := range []struct {
+		in    any
+		field string
+		want  string
+	}{
+		{user, "uid", "o.koval"},
+		{user, "UID", "o.koval"},
+		{user, "uidNumber", "10042"},
+		{user, "mail", ""},
+		{user, "Room", "214"},
+		{user, "skills", ""},
+		{user, "telephoneNumber", ""},
+		{user, "", ""},
+		{group, "cn", "staff"},
+		{nil, "uid", ""},
+		{(*directory.UserInput)(nil), "uid", ""},
+	} {
+		if got := inputValue(tc.in, tc.field); got != tc.want {
+			t.Errorf("inputValue(%T, %q) = %q, want %q", tc.in, tc.field, got, tc.want)
+		}
+	}
+	long := "a" + strings.Repeat("я", MaxValue)
+	if got := clip(long); len(got) != MaxValue-1 || !utf8.ValidString(got) || !strings.HasPrefix(long, got) {
+		t.Errorf("clip: %d bytes, valid %v", len(got), utf8.ValidString(got))
 	}
 }

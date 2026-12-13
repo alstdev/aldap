@@ -119,7 +119,7 @@ base_dn = "dc=example,dc=org"
 	cfg.CoreURL, cfg.CoreCAFile, cfg.TokenFile = "https://"+rt.addr, "/run/secrets/core-ca.pem", "/run/secrets/web-token"
 	cfg.TLS = web.TLS{Cert: "/run/secrets/tls.crt", Key: "/run/secrets/tls.key"}
 	cfg.AllowedHosts, cfg.BaseURL = []string{"admin.example.org"}, tPanelOrigin
-	srv, err := web.NewServer(web.Options{Config: cfg, App: h, Fail: h.Fail, Logger: log})
+	srv, err := web.NewServer(web.Options{Config: cfg, App: h, Fail: h.Fail, Logger: log, BodyLimits: admin.BodyLimits})
 	if err != nil {
 		t.Fatal(err)
 	}

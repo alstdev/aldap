@@ -96,6 +96,11 @@ type Error struct {
 	// Count is the number of entries with a value that a change of a
 	// custom field affects (code confirm).
 	Count *int
+	// Import is the new check of an import whose check no longer holds
+	// (codes changed and confirm).
+	Import *ImportCheck
+	// Line is the line of a file that does not parse (code format).
+	Line int
 }
 
 func (e *Error) Error() string {
@@ -166,7 +171,14 @@ type Client struct {
 	token  string
 	strict bool
 	hc     *http.Client
+	// long serves the checks and the imports of the Import page, which
+	// may take up to ImportTimeout.
+	long *http.Client
 }
+
+// ImportTimeout bounds a check or an import of the Import page: a
+// directory server with many entries takes long to read.
+const ImportTimeout = 3 * time.Minute
 
 // New checks the options and returns a client. It does not connect.
 func New(o Options) (*Client, error) {
@@ -202,35 +214,51 @@ func New(o Options) (*Client, error) {
 		IdleConnTimeout:       90 * time.Second,
 		ForceAttemptHTTP2:     true,
 	}
+	longTr := tr.Clone()
+	longTr.ResponseHeaderTimeout = ImportTimeout
+	// The core never redirects; a redirect would carry the token away.
+	noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &Client{
 		base: "https://" + u.Host, token: o.Token, strict: o.Strict,
-		hc: &http.Client{
-			Transport: tr, Timeout: timeout,
-			// The core never redirects; a redirect would carry the token away.
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		},
+		hc:   &http.Client{Transport: tr, Timeout: timeout, CheckRedirect: noRedirect},
+		long: &http.Client{Transport: longTr, Timeout: ImportTimeout + 15*time.Second, CheckRedirect: noRedirect},
 	}, nil
 }
 
 // do sends one call. in is encoded as the JSON body when not nil; out
 // receives the JSON answer when not nil.
 func (c *Client) do(ctx context.Context, who Caller, method, path string, in, out any) error {
-	var body io.Reader
+	return c.sendJSON(ctx, c.hc, who, method, path, in, out)
+}
+
+// sendJSON sends one call through hc with in as its JSON body when not nil.
+func (c *Client) sendJSON(ctx context.Context, hc *http.Client, who Caller, method, path string, in, out any) error {
+	var body []byte
+	contentType := ""
 	if in != nil {
 		b, err := json.Marshal(in)
 		if err != nil {
 			return fmt.Errorf("core: encode the request: %w", err)
 		}
-		body = bytes.NewReader(b)
+		body, contentType = b, "application/json"
 	}
-	req, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
+	return c.send(ctx, hc, who, method, path, contentType, body, out)
+}
+
+// send sends one call with body of contentType ("" for none) through hc.
+func (c *Client) send(ctx context.Context, hc *http.Client, who Caller, method, path, contentType string, body []byte, out any) error {
+	var rd io.Reader
+	if contentType != "" {
+		rd = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, rd)
 	if err != nil {
 		return fmt.Errorf("core: build the request: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("Accept", "application/json")
-	if in != nil {
-		req.Header.Set("Content-Type", "application/json")
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
 	}
 	if who.Addr.IsValid() {
 		req.Header.Set(headerClientAddr, who.Addr.Unmap().String())
@@ -244,7 +272,7 @@ func (c *Client) do(ctx context.Context, who Caller, method, path string, in, ou
 	if who.CSRF != "" {
 		req.Header.Set(headerCSRF, who.CSRF)
 	}
-	resp, err := c.hc.Do(req)
+	resp, err := hc.Do(req)
 	if err != nil {
 		// The error of net/http names the URL, never the token.
 		return fmt.Errorf("%w: %s %s: %w", ErrUnavailable, method, path, unwrapURL(err))
@@ -266,11 +294,14 @@ func (c *Client) do(ctx context.Context, who Caller, method, path string, in, ou
 			Profiles []string      `json:"profiles"`
 			Check    *DirBulkCheck `json:"check"`
 			Count    *int          `json:"count"`
+			Import   *ImportCheck  `json:"import"`
+			Line     int           `json:"line"`
 		}
 		if json.Unmarshal(data, &e) != nil || e.Code == "" {
 			return fmt.Errorf("%w: %s %s: status %d", ErrUnavailable, method, path, resp.StatusCode)
 		}
-		return &Error{Status: resp.StatusCode, Code: e.Code, Message: e.Error, Rules: e.Rules, Field: e.Field, Profiles: e.Profiles, Check: e.Check, Count: e.Count}
+		return &Error{Status: resp.StatusCode, Code: e.Code, Message: e.Error, Rules: e.Rules, Field: e.Field, Profiles: e.Profiles, Check: e.Check, Count: e.Count,
+			Import: e.Import, Line: e.Line}
 	}
 	if out == nil || resp.StatusCode == http.StatusNoContent {
 		return nil

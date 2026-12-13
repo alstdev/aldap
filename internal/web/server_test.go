@@ -266,6 +266,39 @@ func TestHandler_BodyLimit(t *testing.T) {
 	}
 }
 
+// TestHandler_BodyLimits: a form named in BodyLimits takes a larger body;
+// another path, another method and a lower limit keep MaxBodyBytes.
+func TestHandler_BodyLimits(t *testing.T) {
+	t.Parallel()
+	const large = 4 * MaxBodyBytes
+	app := &seen{}
+	srv, err := NewServer(Options{Config: validConfig(), App: app, Logger: slog.New(slog.DiscardHandler),
+		BodyLimits: map[string]int64{"POST /upload": large, "POST /small": 16}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := &testServer{Server: srv, app: app}
+	form := map[string]string{"Sec-Fetch-Site": "same-origin"}
+	cases := []struct {
+		name, target string
+		size         int
+		whole        bool
+	}{
+		{"named form at its limit", "/upload", large, true},
+		{"named form over its limit", "/upload", large + 1, false},
+		{"another form", "/other", MaxBodyBytes + 1, false},
+		{"a path below it", "/upload/x", MaxBodyBytes + 1, false},
+		{"a query does not change the path", "/upload?a=1", large, true},
+		{"a lower limit is not taken", "/small", MaxBodyBytes, true},
+	}
+	for _, c := range cases {
+		ts.do(request{method: http.MethodPost, target: c.target, header: form, body: strings.Repeat("a", c.size)})
+		if whole := app.err == nil && len(app.body) == c.size; whole != c.whole {
+			t.Errorf("%s: read whole %v (%d bytes, %v), want %v", c.name, whole, len(app.body), app.err, c.whole)
+		}
+	}
+}
+
 // TestHandler_ClientAddress checks who may name the address of the
 // browser: only trusted_proxies.
 func TestHandler_ClientAddress(t *testing.T) {

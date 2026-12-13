@@ -106,6 +106,12 @@ type Options struct {
 	// Sleep waits d or until ctx ends (default a timer); a failed sign-in
 	// is padded with it.
 	Sleep func(ctx context.Context, d time.Duration)
+	// Importer imports into the own directory (nil: the calls of the
+	// Import page answer 404).
+	Importer api.Importer
+	// ImportSource describes the server of [migration] in force; nil, or
+	// a nil answer, without one.
+	ImportSource func() *ImportSource
 }
 
 // Route is one call of the web API (docs/openapi.yaml).
@@ -199,6 +205,10 @@ var routeTable = []route{
 	{Route: Route{Method: "POST", Path: adminPrefix + "dir/users/{id}/groups", App: AppAdmin, Own: true, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleDirUserGroups},
 	{Route: Route{Method: "POST", Path: adminPrefix + "dir/bulk/check", App: AppAdmin, Own: true, Session: true, MinRole: operator}, h: (*Server).handleDirBulkCheck},
 	{Route: Route{Method: "POST", Path: adminPrefix + "dir/bulk", App: AppAdmin, Own: true, Session: true, MinRole: operator, Confirm: true}, h: (*Server).handleDirBulk},
+	{Route: Route{Method: "GET", Path: adminPrefix + "dir/import", App: AppAdmin, Own: true, Session: true, MinRole: viewer}, h: (*Server).handleDirImportInfo},
+	{Route: Route{Method: "POST", Path: adminPrefix + "dir/import/check", App: AppAdmin, Own: true, Session: true, MinRole: admin}, h: (*Server).handleDirImportCheck},
+	{Route: Route{Method: "GET", Path: adminPrefix + "dir/import/check/{id}", App: AppAdmin, Own: true, Session: true, MinRole: admin}, h: (*Server).handleDirImportKept},
+	{Route: Route{Method: "POST", Path: adminPrefix + "dir/import", App: AppAdmin, Own: true, Session: true, MinRole: admin, Confirm: true}, h: (*Server).handleDirImport},
 	{Route: Route{Method: "GET", Path: adminPrefix + "dir/groups", App: AppAdmin, Own: true, Session: true, MinRole: viewer}, h: (*Server).handleDirGroups},
 	{Route: Route{Method: "POST", Path: adminPrefix + "dir/groups", App: AppAdmin, Own: true, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleDirGroupCreate},
 	{Route: Route{Method: "GET", Path: adminPrefix + "dir/groups/{id}", App: AppAdmin, Own: true, Session: true, MinRole: viewer}, h: (*Server).handleDirGroup},
@@ -278,6 +288,8 @@ type Server struct {
 
 	sessions *sessions
 	counters *counters
+	// imports keeps the checks of the Import page.
+	imports imports
 
 	// slots bounds the password checks in progress; floor is the moving
 	// average of their duration, the least time a failed sign-in takes.
@@ -793,6 +805,7 @@ func (s *Server) Sweep() {
 	now := s.o.Now()
 	s.sessions.sweep(now)
 	s.counters.sweep(s.state.Load().lim, now)
+	s.imports.sweep(now)
 }
 
 // Shutdown stops every listener within ctx; the sessions end with the

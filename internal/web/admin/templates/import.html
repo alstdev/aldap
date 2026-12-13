@@ -1,0 +1,70 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+<div class="head head-start">
+<h1>{{.T "import.title"}}</h1>
+<span class="muted">{{.T "import.lead"}}</span>
+</div>
+{{if .Error}}{{template "alert" .Error}}{{end}}
+{{if .Notice}}{{template "notice" .Notice}}{{end}}
+<section class="box" aria-labelledby="src-h">
+<h2 id="src-h">{{.T "import.server.title"}}</h2>
+{{with .Source}}<dl class="values">
+<div><dt>{{$.T "import.server.url"}}</dt><dd><span class="mono">{{.URL}}</span></dd></div>
+<div><dt>{{$.T "import.server.kind"}}</dt><dd>{{.Kind}}</dd></div>
+<div><dt>{{$.T "import.server.base"}}</dt><dd><span class="mono">{{.BaseDN}}</span></dd></div>
+<div><dt>{{$.T "import.server.users"}}</dt><dd><span class="mono">{{.UserFilter}}</span></dd></div>
+<div><dt>{{$.T "import.server.groups"}}</dt><dd><span class="mono">{{.GroupFilter}}</span></dd></div>
+<div><dt>{{$.T "import.server.units"}}</dt><dd>{{if .KeepTree}}{{$.T "import.server.units_same"}}{{else}}<span class="mono">{{.TargetOU}}</span>{{end}}</dd></div>
+</dl>
+<span class="small muted">{{$.T "import.server.note"}}</span>
+{{if $.Admin}}{{if $.ServerError}}{{template "alert" $.ServerError}}
+{{end}}<form class="form-stack" method="post" action="/import/server" data-once>
+{{template "csrf" $}}
+<div class="check-field">
+<input class="check" id="src-update" name="update" type="checkbox" value="on" aria-describedby="src-update-hint"{{if $.ServerUpdate}} checked{{end}}>
+<div class="field">
+<label class="strong" for="src-update">{{$.T "import.update.label"}}</label>
+<span class="hint" id="src-update-hint">{{$.T "import.update.hint"}}</span>
+</div>
+</div>
+<div class="actions">
+<button class="btn" type="submit">{{$.T "import.server.submit"}}</button>
+</div>
+</form>{{end}}
+{{else}}<span class="muted">{{.T "import.server.none"}}</span>
+{{end}}</section>
+{{if .Admin}}<section class="box" aria-labelledby="file-h">
+<h2 id="file-h">{{.T "import.file.title"}}</h2>
+<form class="form-stack" method="post" action="/import/file" enctype="multipart/form-data" data-once>
+{{template "csrf" .}}
+<div class="field">
+<label for="file">{{.T "import.file.label"}}</label>
+<span class="hint" id="file-hint">{{.FileHint}}</span>
+<input class="input input-file" id="file" name="file" type="file" accept=".ldif,.csv,text/csv" required aria-describedby="file-hint{{if .FileError}} file-error{{end}}"{{if .FileError}} aria-invalid="true" autofocus{{end}}>
+{{if .FileError}}<span class="field-error" id="file-error">{{.FileError}}</span>
+{{end}}</div>
+{{if .Units}}<fieldset class="set">
+<legend>{{.T "import.file.units"}}</legend>
+<label class="choice"><input type="radio" name="tree" value="same"{{if not .OneUnit}} checked{{end}}> {{.T "import.file.same"}}</label>
+<label class="choice"><input type="radio" id="tree-unit" name="tree" value="unit"{{if .OneUnit}} checked{{end}}> {{.T "import.file.into_one"}}</label>
+<select class="input input-indent" name="unit" aria-label="{{.T "import.file.units"}}" data-picks="tree-unit"{{if .UnitError}} aria-invalid="true" aria-describedby="unit-error" autofocus{{end}}>{{range .Units}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Text}}</option>{{end}}</select>
+{{if .UnitError}}<span class="field-error" id="unit-error">{{.UnitError}}</span>
+{{end}}</fieldset>
+{{end}}<div class="check-field">
+<input class="check" id="file-update" name="update" type="checkbox" value="on" aria-describedby="file-update-hint"{{if .FileUpdate}} checked{{end}}>
+<div class="field">
+<label class="strong" for="file-update">{{.T "import.update.label"}}</label>
+<span class="hint" id="file-update-hint">{{.T "import.update.hint"}}</span>
+</div>
+</div>
+<div class="actions">
+<button class="btn" type="submit">{{.T "import.file.submit"}}</button>
+</div>
+</form>
+</section>
+{{else}}<span class="muted">{{.T "import.admin_only"}}</span>
+{{end}}</main>
+</div>
+{{template "foot" .}}{{end}}

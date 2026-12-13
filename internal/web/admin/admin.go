@@ -82,6 +82,10 @@ type Core interface {
 	AdminDirFieldUpdate(ctx context.Context, who core.Caller, name string, in core.DirFieldInput) (core.DirField, error)
 	AdminDirFieldDelete(ctx context.Context, who core.Caller, name string, confirm *int, code string) (core.DirField, error)
 	AdminDirFieldRestore(ctx context.Context, who core.Caller, name string) (core.DirField, error)
+	AdminImportInfo(ctx context.Context, who core.Caller) (core.ImportInfo, error)
+	AdminImportCheck(ctx context.Context, who core.Caller, in core.ImportInput) (core.ImportCheck, error)
+	AdminImportKept(ctx context.Context, who core.Caller, id string) (core.ImportCheck, error)
+	AdminImport(ctx context.Context, who core.Caller, id, confirm, code string) (core.ImportCheck, error)
 }
 
 // Paths of the panel.
@@ -193,6 +197,7 @@ func New(o Options) (*Handler, error) {
 	h.dirRoutes()
 	h.groupRoutes()
 	h.fieldRoutes()
+	h.importRoutes()
 	return h, nil
 }
 
@@ -323,7 +328,8 @@ var navKeys = []struct {
 	own       bool
 }{
 	{pathHome, "nav.overview", false}, {pathUsers, "nav.users", false}, {pathDir, "nav.directory", true},
-	{pathGroupList, "nav.groups", true}, {pathFieldList, "nav.fields", true}, {pathLocks, "nav.locks", false}, {pathEvents, "nav.events", false},
+	{pathGroupList, "nav.groups", true}, {pathFieldList, "nav.fields", true},
+	{pathImport, "nav.import", true}, {pathLocks, "nav.locks", false}, {pathEvents, "nav.events", false},
 	{pathApps, "nav.apps", false}, {pathAdmins, "nav.admins", false}, {pathSettings, "nav.settings", false},
 }
 
