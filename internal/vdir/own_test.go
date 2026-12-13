@@ -2,6 +2,7 @@ package vdir
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"testing"
@@ -126,7 +127,7 @@ func TestOwn_SearchAndMembership(t *testing.T) {
 	if res.Code != ldap.LDAPResultSuccess {
 		t.Fatal(res)
 	}
-	var uids []string
+	uids := make([]string, 0, len(es))
 	for _, e := range es {
 		uids = append(uids, attr(e, "uid")...)
 	}
@@ -222,7 +223,7 @@ func TestOwn_Source(t *testing.T) {
 	if _, err := own.Search(ctx, upstream.SearchRequest{Base: "not a dn"}); !ldap.IsErrorWithCode(err, ldap.LDAPResultNoSuchObject) {
 		t.Errorf("bad base: %v", err)
 	}
-	if err := own.UserBind(ctx, "uid=ann,"+ownPeople, "x"); err != ErrOwnBind {
+	if err := own.UserBind(ctx, "uid=ann,"+ownPeople, "x"); !errors.Is(err, ErrOwnBind) {
 		t.Errorf("UserBind = %v", err)
 	}
 	if own.Name() != "directory" {

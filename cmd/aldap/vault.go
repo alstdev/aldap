@@ -59,15 +59,18 @@ type vaultState struct {
 	now     func() time.Time
 	st      *store.Store
 	blocks  *dirstate.Blocks
-	// pw holds the own passwords (server.mode = vault; nil otherwise).
+	// pw holds the own passwords (server.mode = vault or standalone; nil
+	// otherwise).
 	pw *vault.Vault
 	// twofa keeps the links and the 2FA of the administrators from the
 	// directory (SPEC §19.2). In vault mode it is pw; in proxy mode it is
 	// a vault of its own that never holds a password.
 	twofa *vault.Vault
 	// dir is the own directory (server.mode = standalone; nil otherwise),
-	// read from directory.db once the store is unlocked.
+	// read from directory.db once the store is unlocked; own is what the
+	// profiles, the panel and the user page read of it.
 	dir *directory.Directory
+	own *ownState
 
 	mu     sync.Mutex
 	log    *slog.Logger
@@ -164,7 +167,7 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 	if v.twofa, err = vault.New(vault.Options{Store: st, Events: ev, Logger: log, Now: vaultClock}, vc); err != nil {
 		return fail(err)
 	}
-	if cfg.Server.Mode == "vault" {
+	if cfg.Server.Mode == "vault" || cfg.Server.Mode == "standalone" {
 		v.pw = v.twofa
 	}
 	if err := v.blocks.Load(); err != nil {
@@ -172,6 +175,13 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 	}
 	if !st.Locked() {
 		v.loadDirectory()
+	}
+	if v.own != nil {
+		v.wg.Add(1)
+		go func() {
+			defer v.wg.Done()
+			v.ownExpiryLoop(v.ctx)
+		}()
 	}
 	log.Info("store opened", "dir", cfg.Store.Dir, "schema", st.Schema(), "locked", st.Locked())
 	return v, nil
@@ -196,7 +206,9 @@ func (v *vaultState) openDirectory(cfg *config.Config) error {
 		return err
 	}
 	l := cfg.Directory.Local
-	v.dir = directory.New(v.st, directory.Options{BaseDN: l.BaseDN, UniqueMail: l.UniqueMail, Events: v.ev, Logger: v.log, Now: vaultClock})
+	v.own = newOwnState()
+	v.dir = directory.New(v.st, directory.Options{BaseDN: l.BaseDN, UniqueMail: l.UniqueMail, NestedMemberOf: l.MemberOf == "nested",
+		OnChange: v.refreshOwn, Events: v.ev, Logger: v.log, Now: vaultClock})
 	return nil
 }
 
@@ -214,6 +226,7 @@ func (v *vaultState) loadDirectory() {
 	if n := v.dir.SharedMails(); n > 0 && v.dir.UniqueMail() {
 		log.Warn("directory.local.unique_mail is on, but some mail addresses are shared by several users: sign-in by mail is refused for them", "addresses", n)
 	}
+	v.refreshOwn()
 }
 
 // readHalf reads and decodes a key half file.
@@ -503,7 +516,7 @@ func (v *vaultState) commit(cfg *config.Config, log *slog.Logger) {
 		}
 	}
 	if v.dir != nil {
-		v.dir.Configure(cfg.Directory.Local.BaseDN, cfg.Directory.Local.UniqueMail)
+		v.dir.Configure(cfg.Directory.Local.BaseDN, cfg.Directory.Local.UniqueMail, cfg.Directory.Local.MemberOf == "nested")
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -574,11 +587,19 @@ func wipe(bs ...[]byte) {
 // withStore gives a profile the ALDAP blocks and the store state (none
 // without [store]) and, in vault mode, the access state of the directory
 // copy (SPEC §17.2) and, for an auth = "local" profile, the own passwords
-// (SPEC §18).
+// (SPEC §18). In server.mode = standalone every profile reads the own
+// directory with its access state and checks own passwords (SPEC §25.7).
 func (d *daemon) withStore(name string, p *config.Profile, o vdir.Options) vdir.Options {
 	if v := d.state.vault; v != nil {
 		o.Blocks, o.Store = v.blocks, v
-		if v.vaultMode() {
+		switch {
+		case v.own != nil:
+			// The own directory has no directory passwords: no transition
+			// period applies (SPEC §25.7).
+			o.Access = &vdir.AccessOptions{Own: true, Keys: ownKeys}
+			o.Local = &vdir.LocalOptions{Passwords: v.pw, Transition: func() time.Time { return time.Time{} }}
+			return o
+		case v.vaultMode():
 			up, keys := p.Upstream, v.keys
 			o.Access = &vdir.AccessOptions{RespectLockout: d.cfg.Directory.RespectLockout,
 				Keys: func() dirstate.KeyScheme { return keys.scheme(up) }}
@@ -625,12 +646,12 @@ func (v *vaultState) loadBreached(path string) (*vault.Breached, error) {
 }
 
 // vaultConfig maps [vault] to the settings of internal/vault and, in vault
-// mode, reads the list of breached passwords (in proxy mode no password
-// is ever set, so the list is not read).
+// and standalone mode, reads the list of breached passwords (in proxy
+// mode no password is ever set, so the list is not read).
 func (v *vaultState) vaultConfig(cfg *config.Config) (vault.Config, error) {
 	vc := vaultSettings(cfg.Vault)
 	vc.Page = pageSettings(cfg)
-	if cfg.Server.Mode == "vault" {
+	if cfg.Server.Mode == "vault" || cfg.Server.Mode == "standalone" {
 		list, err := v.loadBreached(cfg.Vault.Policy.BreachedFile)
 		if err != nil {
 			return vc, fmt.Errorf("vault.policy.breached_file: %w", err)

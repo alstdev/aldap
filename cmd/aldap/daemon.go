@@ -316,8 +316,12 @@ func (d *daemon) buildProfiles() error {
 }
 
 // profileSearcher picks the data source of a profile: the upstream for
-// proxy, a Mock for mock, nothing for honeypot (SPEC §3.4 mode).
+// proxy, the own directory for proxy in server.mode = standalone, a Mock
+// for mock, nothing for honeypot (SPEC §3.4 mode, §25.7).
 func (d *daemon) profileSearcher(name string, pcfg *config.Profile) (vdir.Searcher, error) {
+	if v := d.state.vault; pcfg.Mode == "proxy" && v != nil && v.own != nil {
+		return v.own.src, nil
+	}
 	switch pcfg.Mode {
 	case "mock":
 		base := ""
@@ -344,6 +348,16 @@ func (d *daemon) profileSearcher(name string, pcfg *config.Profile) (vdir.Search
 	return up, nil
 }
 
+// profileUpstream is the directory configuration a profile is compiled
+// against: the own directory for a proxy profile of server.mode =
+// standalone, its upstream otherwise.
+func (d *daemon) profileUpstream(pcfg *config.Profile) *config.Upstream {
+	if v := d.state.vault; pcfg.Mode == "proxy" && v != nil && v.own != nil {
+		return ownUpstream
+	}
+	return d.cfg.Upstreams[pcfg.Upstream]
+}
+
 func (d *daemon) buildProfile(name string, pcfg *config.Profile) (*servedProfile, error) {
 	up, err := d.profileSearcher(name, pcfg)
 	if err != nil {
@@ -354,7 +368,8 @@ func (d *daemon) buildProfile(name string, pcfg *config.Profile) (*servedProfile
 		return nil, err
 	}
 	popts := profile.Options{ClientPassword: clientPW, Argon2: d.opts.Argon2}
-	rules, err := profile.Compile(name, pcfg, d.cfg.Upstreams[pcfg.Upstream], popts)
+	ucfg := d.profileUpstream(pcfg)
+	rules, err := profile.Compile(name, pcfg, ucfg, popts)
 	if err != nil {
 		return nil, err
 	}
@@ -370,7 +385,7 @@ func (d *daemon) buildProfile(name string, pcfg *config.Profile) (*servedProfile
 	}
 	dopts := d.withStore(name, pcfg, vdir.Options{Logger: d.log, Events: d.events, Version: version, StartTLS: offersStartTLS,
 		Guard: guard, Observer: d.state.ids, HoneytokenLock: honeyLock, Metrics: d.state.metrics})
-	if sp.cache = d.state.caches.get(name, pcfg, d.cfg.Upstreams[pcfg.Upstream], d.state.vault, d.events, d.log); sp.cache != nil {
+	if sp.cache = d.state.caches.get(name, pcfg, ucfg, d.state.vault, d.events, d.log); sp.cache != nil {
 		switch {
 		case sp.cache.ttl != nil:
 			dopts.Cache = sp.cache.ttl.Wrap(up)
@@ -577,6 +592,13 @@ func (d *daemon) takeOver(ctx context.Context, pool *socketPool, old *daemon) er
 			}
 		}
 		v.registerReplicas(disks)
+		var own []ownReplica
+		for _, sp := range d.profiles {
+			if sp.cache != nil && sp.cache.replica != nil {
+				own = append(own, ownReplica{rep: sp.cache.replica, fn: sp.dir.SyncReplica})
+			}
+		}
+		v.registerOwnReplicas(own)
 		if old == nil {
 			v.start()
 		}

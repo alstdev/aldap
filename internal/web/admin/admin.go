@@ -277,9 +277,9 @@ func (p *panelPage) Pills(label string, items []filterView) pillsView {
 	return pillsView{Label: label, Items: items}
 }
 
-// Vault reports the mode with own passwords: in proxy mode everything
-// about them is hidden (SPEC §21.3).
-func (p *panelPage) Vault() bool { return p.Mode == core.ModeVault }
+// Vault reports a mode with own passwords (vault or standalone): in proxy
+// mode everything about them is hidden (SPEC §21.3).
+func (p *panelPage) Vault() bool { return core.OwnPasswords(p.Mode) }
 
 // navKeys is the main menu in its order.
 var navKeys = []struct{ href, key string }{

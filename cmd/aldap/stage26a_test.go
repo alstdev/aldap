@@ -33,6 +33,9 @@ log_format = "json"
 shutdown_timeout = "2s"
 ipc_socket = %q
 
+[vault.policy]
+breached_check = "off"
+
 [directory.local]
 base_dn = "dc=example,dc=org"
 %s

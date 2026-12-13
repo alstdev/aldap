@@ -27,15 +27,19 @@ func (d *daemon) adminLoop(ctx context.Context) {
 		v.clearAdmins(ctx)
 		return
 	}
+	rg := make([]dirstate.RoleGroup, len(groups))
+	for i, g := range groups {
+		rg[i] = dirstate.RoleGroup{Role: g.Role, DN: g.DN}
+	}
+	if v.own != nil {
+		d.ownAdminLoop(ctx, rg)
+		return
+	}
 	name := a.UpstreamName(d.cfg)
 	up, ucfg := d.upstreams[name], d.cfg.Upstreams[name]
 	if up == nil || ucfg == nil {
 		d.log.Error("administrator selection: upstream not found", "upstream", name)
 		return
-	}
-	rg := make([]dirstate.RoleGroup, len(groups))
-	for i, g := range groups {
-		rg[i] = dirstate.RoleGroup{Role: g.Role, DN: g.DN}
 	}
 	src := dirstate.AdminSource{Up: up, Kind: ucfg.Kind, BaseDN: ucfg.BaseDN, RespectLockout: d.cfg.Directory.RespectLockout}
 	for {

@@ -2157,7 +2157,10 @@ func validateStandalone(c *Config, rep *Report) {
 	for _, name := range sortedKeys(c.Upstreams) {
 		rep.errorf("upstream."+name, "not allowed with server.mode = standalone: the own directory has no upstream")
 	}
-	base, _ := ldapfilter.ParseDN(c.Directory.Local.BaseDN)
+	base, err := ldapfilter.ParseDN(c.Directory.Local.BaseDN)
+	if err != nil {
+		base = nil // directory.local.base_dn reports it; the subtrees are not checked
+	}
 	for _, name := range sortedKeys(c.Profiles) {
 		validateOwnProfile("profile."+name, c.Profiles[name], base, rep)
 	}

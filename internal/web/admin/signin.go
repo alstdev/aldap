@@ -79,7 +79,7 @@ func (h *Handler) newSignIn(w http.ResponseWriter, r *http.Request, kind string)
 	case p.Kind == core.KindEmergency:
 		p.UsernameHint = p.T("signin.username.hint.emergency")
 		p.PasswordLabel, p.PasswordHint = p.T("signin.password.label.emergency"), p.T("signin.password.hint.emergency")
-	case info.Mode == core.ModeVault:
+	case core.OwnPasswords(info.Mode):
 		p.UsernameHint = p.T("signin.username.hint.directory")
 		p.PasswordLabel, p.PasswordHint = p.T("signin.password.label.vault"), p.T("signin.password.hint.vault")
 	default:

@@ -494,6 +494,12 @@ func (d *daemon) appView(v *vaultState, info api.ProfileInfo, passwords map[stri
 	if p.Auth != "local" || v == nil || v.pw == nil {
 		return app
 	}
+	if v.own != nil {
+		// The own directory has no directory passwords: no transition
+		// period, and every account of the copy is counted.
+		d.noPassword(&app, info.Name, passwords)
+		return app
+	}
 	tr := &webapi.Transition{}
 	ptr := func(t time.Time) *time.Time {
 		if t.IsZero() {
@@ -510,11 +516,18 @@ func (d *daemon) appView(v *vaultState, info api.ProfileInfo, passwords map[stri
 	until := v.pw.Transition(info.Name, configured)
 	tr.Until, tr.Active = ptr(until), v.now().Before(until)
 	app.Transition = tr
+	d.noPassword(&app, info.Name, passwords)
+	return app
+}
+
+// noPassword counts the accounts of the copy of a profile that have no
+// own password yet.
+func (d *daemon) noPassword(app *webapi.App, name string, passwords map[string]bool) {
 	if passwords == nil {
-		return app
+		return
 	}
 	for _, sp := range d.profiles {
-		if sp.name != info.Name || sp.cache == nil || sp.cache.replica == nil {
+		if sp.name != name || sp.cache == nil || sp.cache.replica == nil {
 			continue
 		}
 		if data, _, ok := sp.cache.replica.Current(); ok {
@@ -527,7 +540,6 @@ func (d *daemon) appView(v *vaultState, info api.ProfileInfo, passwords map[stri
 			app.NoPassword = &n
 		}
 	}
-	return app
 }
 
 // SetTransition implements webapi.Panel.
@@ -543,6 +555,9 @@ func (c *controller) SetTransition(profile string, until *time.Time) (webapi.App
 	}
 	if p.Auth != "local" {
 		return webapi.App{}, fmt.Errorf("%w: profile %q does not use own passwords (auth = \"local\")", api.ErrBadRequest, profile)
+	}
+	if v.own != nil && until != nil {
+		return webapi.App{}, fmt.Errorf("%w: server.mode = standalone has no directory passwords, so no transition period applies", api.ErrBadRequest)
 	}
 	if until == nil {
 		err = v.pw.ResetTransition(profile)

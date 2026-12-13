@@ -17,9 +17,13 @@ const (
 
 // Modes of the service.
 const (
-	ModeProxy = "proxy"
-	ModeVault = "vault"
+	ModeProxy      = "proxy"
+	ModeVault      = "vault"
+	ModeStandalone = "standalone"
 )
+
+// OwnPasswords reports a mode with own passwords: vault and standalone.
+func OwnPasswords(mode string) bool { return mode == ModeVault || mode == ModeStandalone }
 
 // Administrator roles (SPEC §21.1).
 const (

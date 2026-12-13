@@ -3,7 +3,8 @@ package main
 // This file: the accounts of the directory copies for the API (SPEC
 // §23.2): their access state, whether they have an own password and 2FA,
 // the link for setting a password and the reset of 2FA. Accounts are read
-// from the copies, so the calls work without the upstream.
+// from the copies, so the calls work without the upstream; in
+// server.mode = standalone from the whole own directory (own.go).
 
 import (
 	"context"
@@ -48,8 +49,12 @@ func (c *controller) ownPasswords() (*vaultState, error) {
 }
 
 // copyAccounts merges the accounts of every directory copy by account
-// key, sorted by name.
+// key, sorted by name. In server.mode = standalone they are the accounts
+// of the whole own directory (SPEC §25.7).
 func (d *daemon) copyAccounts() []copyAccount {
+	if x := d.state.vault.ownIndex(); x != nil {
+		return d.ownCopyAccounts(x)
+	}
 	byKey := map[string]*copyAccount{}
 	for _, sp := range d.profiles {
 		if sp.cache == nil || sp.cache.replica == nil {

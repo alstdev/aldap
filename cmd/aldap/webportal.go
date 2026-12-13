@@ -83,8 +83,13 @@ func portalFinder(name string) func(data any) []dirstate.Account {
 }
 
 // portalByName finds the one account a typed name denotes; two accounts
-// under one name denote none.
+// under one name denote none. In server.mode = standalone it is an
+// account of the whole own directory (SPEC §25.7).
 func (d *daemon) portalByName(name string) *portalUser {
+	if x := d.state.vault.ownIndex(); x != nil {
+		a, ok := x.named(name)
+		return d.ownPortalUser(a, ok)
+	}
 	found := d.portalUsers(portalFinder(name))
 	if len(found) != 1 {
 		return nil
@@ -94,6 +99,10 @@ func (d *daemon) portalByName(name string) *portalUser {
 
 // portalByKey finds an account by its key.
 func (d *daemon) portalByKey(key string) *portalUser {
+	if x := d.state.vault.ownIndex(); x != nil {
+		a, ok := x.byKeyOf(key)
+		return d.ownPortalUser(a, ok)
+	}
 	found := d.portalUsers(func(data any) []dirstate.Account {
 		if a, ok := vdir.ReplicaAccount(data, key); ok {
 			return []dirstate.Account{a}
@@ -104,6 +113,14 @@ func (d *daemon) portalByKey(key string) *portalUser {
 		return nil
 	}
 	return &found[0]
+}
+
+// ownPortalUser is an account of the own directory for the page.
+func (d *daemon) ownPortalUser(a dirstate.Account, ok bool) *portalUser {
+	if !ok {
+		return nil
+	}
+	return &portalUser{acct: a, profiles: d.ownServed(a.Key())}
 }
 
 // portalAllowed reports whether the directory and the blocks here let

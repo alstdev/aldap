@@ -150,13 +150,17 @@ const accountLookupTimeout = 15 * time.Second
 // resolveAccount finds the one account a name denotes, in every upstream
 // under the subtrees its profiles serve (bases and account bases): by
 // sAMAccountName or userPrincipalName (AD), uid or mail (generic), or as
-// an upstream DN. DOMAIN\user is taken as user.
+// an upstream DN. DOMAIN\user is taken as user. In server.mode =
+// standalone it looks in the whole own directory.
 func (d *daemon) resolveAccount(ctx context.Context, name string) (resolvedAccount, error) {
 	ctx, cancel := context.WithTimeout(ctx, accountLookupTimeout)
 	defer cancel()
 	name, dn, err := parseAccountName(name)
 	if err != nil {
 		return resolvedAccount{}, err
+	}
+	if x := d.state.vault.ownIndex(); x != nil {
+		return x.resolve(name, dn)
 	}
 	found := map[string]resolvedAccount{}
 	for _, uname := range sortedKeys(d.upstreams) {

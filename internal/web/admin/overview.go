@@ -217,7 +217,7 @@ func storeOf(cat *ui.Catalog, ov core.Overview) storeView {
 	switch ov.Store.State {
 	case "unlocked":
 		v := storeView{State: ui.Chip{Kind: "ok", Text: cat.T("overview.store.open")}}
-		if ov.WithPassword != nil && ov.Mode == core.ModeVault {
+		if ov.WithPassword != nil && core.OwnPasswords(ov.Mode) {
 			v.Passwords = cat.N("overview.store.passwords", ov.Users, "with", *ov.WithPassword)
 		}
 		switch ov.Store.Half2 {
