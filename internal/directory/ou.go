@@ -1,6 +1,7 @@
 package directory
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -149,10 +150,18 @@ func (d *Directory) deleteOU(id string, version *int64, by string) ([]events.Eve
 	if err := checkVersion(e, version); err != nil {
 		return nil, err
 	}
+	marked := false
 	for _, x := range d.entries {
+		if x.Parent == id && x.marked() {
+			marked = true
+			continue
+		}
 		if x.Parent == id {
 			return nil, ErrNotEmpty
 		}
+	}
+	if marked {
+		return nil, fmt.Errorf("%w: it holds entries marked for deletion, which are kept until they are restored", ErrNotEmpty)
 	}
 	c := change{del: []string{id}}
 	c.evs = append(c.evs, pendingEvent{id: id, kind: KindOU, action: ActionDelete, fields: []string{}, by: by})

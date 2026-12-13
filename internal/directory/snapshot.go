@@ -47,6 +47,9 @@ func (d *Directory) Snapshot(now time.Time) []Entry {
 	out := make([]Entry, 0, len(ids))
 	for _, id := range ids {
 		e := d.entries[id]
+		if e.marked() {
+			continue
+		}
 		attrs := map[string][]string{
 			"entryUUID":       {e.ID},
 			"createTimestamp": {genTime(e.Created)},
@@ -63,7 +66,7 @@ func (d *Directory) Snapshot(now time.Time) []Entry {
 			put(attrs, "description", e.Group.Description)
 			var members []string
 			for _, m := range e.Group.Members {
-				if me := d.entries[m]; me != nil && (me.Kind != KindUser || hasAccess(me.User, now)) {
+				if me := d.entries[m]; me != nil && !me.marked() && (me.Kind != KindUser || hasAccess(me.User, now)) {
 					members = append(members, d.dnOf(me))
 				}
 			}
@@ -101,11 +104,10 @@ func (d *Directory) userAttrs(e *entry, attrs map[string][]string) {
 	if len(u.Mobile) > 0 {
 		attrs["mobile"] = slices.Clone(u.Mobile)
 	}
-	var groups []string
-	for _, g := range d.groupsOf(e.ID, d.o.NestedMemberOf) {
-		if ge := d.entries[g]; ge != nil {
-			groups = append(groups, d.dnOf(ge))
-		}
+	of := d.liveGroupsOf(e.ID, d.o.NestedMemberOf)
+	groups := make([]string, 0, len(of))
+	for _, g := range of {
+		groups = append(groups, d.dnOf(d.entries[g]))
 	}
 	if len(groups) > 0 {
 		attrs["memberOf"] = groups
@@ -127,7 +129,7 @@ func (d *Directory) NextExpiry(now time.Time) time.Time {
 	defer d.mu.RUnlock()
 	var next time.Time
 	for _, e := range d.entries {
-		if e.Kind != KindUser || e.User.Disabled || e.User.Expires == nil || !e.User.Expires.After(now) {
+		if e.Kind != KindUser || e.marked() || e.User.Disabled || e.User.Expires == nil || !e.User.Expires.After(now) {
 			continue
 		}
 		if next.IsZero() || e.User.Expires.Before(next) {

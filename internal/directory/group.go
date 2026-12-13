@@ -41,6 +41,9 @@ func (d *Directory) members(id string, cur []string, in GroupInput) ([]string, e
 		if me == nil || me.Kind == KindOU {
 			return nil, invalid("member", "must be ids of users and groups")
 		}
+		if me.marked() && !slices.Contains(cur, m) {
+			return nil, &FieldError{Field: "member", Msg: "an entry marked for deletion cannot become a member: restore it first", Err: ErrDeleted}
+		}
 		if m == id || (me.Kind == KindGroup && id != "" && d.holds(m, id)) {
 			return nil, &FieldError{Field: "member", Msg: "a group cannot be its own member, directly or through other groups", Err: ErrCycle}
 		}
@@ -149,7 +152,7 @@ func (d *Directory) UpdateGroup(id string, in GroupInput, by string) (Group, err
 }
 
 func (d *Directory) updateGroup(id string, in GroupInput, by string) (Group, []events.Event, error) {
-	e, err := d.get(id, KindGroup)
+	e, err := d.live(id, KindGroup)
 	if err != nil {
 		return Group{}, nil, err
 	}
@@ -227,33 +230,38 @@ func (d *Directory) Group(id string) (Group, error) {
 
 // groupView is the API form of e. The caller holds mu.
 func (d *Directory) groupView(e *entry) Group {
-	return Group{ID: e.ID, DN: d.dnOf(e), CN: e.Name, Description: e.Group.Description, Parent: e.Parent,
+	v := Group{ID: e.ID, DN: d.dnOf(e), CN: e.Name, Description: e.Group.Description, Parent: e.Parent,
 		GIDNumber: e.Group.GIDNumber, Fields: d.fieldValues(e),
 		Members: d.refs(e.Group.Members), Groups: d.refs(d.memberOf[e.ID]),
 		Created: e.Created, Modified: e.Modified, Version: e.Version}
+	if e.marked() {
+		t := *e.Deleted
+		v.Deleted = &t
+	}
+	return v
 }
 
-// groupsOf lists the entryUUIDs of the groups that hold the entry id: the
-// direct ones, and with nested also the groups that hold those, through
-// any depth (SPEC §25.4). Groups have no cycles; the walk still visits
-// each group once. The caller holds mu.
-func (d *Directory) groupsOf(id string, nested bool) []string {
-	direct := d.memberOf[id]
-	if !nested {
-		return slices.Clone(direct)
-	}
-	seen := make(map[string]bool, len(direct))
-	out := make([]string, 0, len(direct))
-	queue := slices.Clone(direct)
+// liveGroupsOf lists the entryUUIDs of the groups that hold the entry id:
+// the direct ones, and with nested also the groups that hold those,
+// through any depth (SPEC §25.4). A group marked for deletion is left
+// out, and so are the groups that hold the entry only through it. Each
+// group is visited once. The caller holds mu.
+func (d *Directory) liveGroupsOf(id string, nested bool) []string {
+	var out []string
+	seen := map[string]bool{}
+	queue := slices.Clone(d.memberOf[id])
 	for len(queue) > 0 {
 		g := queue[0]
 		queue = queue[1:]
-		if seen[g] {
+		ge := d.entries[g]
+		if seen[g] || ge == nil || ge.marked() {
 			continue
 		}
 		seen[g] = true
 		out = append(out, g)
-		queue = append(queue, d.memberOf[g]...)
+		if nested {
+			queue = append(queue, d.memberOf[g]...)
+		}
 	}
 	return out
 }

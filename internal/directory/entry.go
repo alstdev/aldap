@@ -54,6 +54,9 @@ type entry struct {
 	// Fields are the values of the custom fields by the name of their
 	// definition (SPEC §25.5).
 	Fields map[string][]string `json:"fields,omitempty"`
+	// Deleted is when a user or group was marked for deletion (SPEC
+	// §25.9): it is kept whole but no application sees it.
+	Deleted *time.Time `json:"deleted,omitempty"`
 }
 
 // userData are the attributes of a user (SPEC §25.3); the login is
@@ -115,8 +118,15 @@ func (e *entry) clone() *entry {
 			c.Fields[k] = slices.Clone(v)
 		}
 	}
+	if e.Deleted != nil {
+		t := *e.Deleted
+		c.Deleted = &t
+	}
 	return &c
 }
+
+// marked reports whether e is marked for deletion.
+func (e *entry) marked() bool { return e.Deleted != nil }
 
 // rdnAttr is the attribute of the RDN of an entry of kind.
 func rdnAttr(kind string) string {
@@ -138,6 +148,8 @@ type Ref struct {
 	ID   string `json:"id"`
 	Kind string `json:"kind"`
 	DN   string `json:"dn"`
+	// Deleted marks an entry marked for deletion.
+	Deleted bool `json:"deleted,omitempty"`
 }
 
 // Change is one record of the history of an entry (SPEC §25.8): who,
@@ -194,6 +206,8 @@ type User struct {
 	// Fields are the values of the custom fields that are not deleted.
 	Fields map[string][]string `json:"fields,omitempty"`
 	Parent string              `json:"parent"`
+	// Deleted is when the user was marked for deletion.
+	Deleted *time.Time `json:"deleted,omitempty"`
 	// Groups are the groups that name the user as a member directly.
 	Groups   []Ref     `json:"groups"`
 	Created  time.Time `json:"created"`
@@ -212,6 +226,8 @@ type Group struct {
 	// Fields are the values of the custom fields that are not deleted.
 	Fields map[string][]string `json:"fields,omitempty"`
 	Parent string              `json:"parent"`
+	// Deleted is when the group was marked for deletion.
+	Deleted *time.Time `json:"deleted,omitempty"`
 	// Members are the direct members, users and groups.
 	Members []Ref `json:"members"`
 	// Groups are the groups that name the group as a member directly.

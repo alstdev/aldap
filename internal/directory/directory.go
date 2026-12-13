@@ -36,6 +36,10 @@ type Settings struct {
 	NestedMemberOf bool
 	// Posix is [directory.posix].
 	Posix Posix
+	// MassGuard is privacy.mass_guard: a mass action over more accounts
+	// needs a confirmation of its list (SPEC §25.9); zero is the default,
+	// 20.
+	MassGuard int
 }
 
 // Posix is [directory.posix] (SPEC §25.6). Numbers are given to every
@@ -57,7 +61,13 @@ type Posix struct {
 // defaultFirstNumber is the default of uid_min and gid_min.
 const defaultFirstNumber = 10000
 
+// defaultMassGuard is the default of privacy.mass_guard.
+const defaultMassGuard = 20
+
 func (s Settings) normalized() Settings {
+	if s.MassGuard <= 0 {
+		s.MassGuard = defaultMassGuard
+	}
 	if s.Posix.UIDMin == 0 {
 		s.Posix.UIDMin = defaultFirstNumber
 	}
@@ -123,6 +133,9 @@ type Directory struct {
 	// gidNumber.
 	uidNums map[int64]string
 	gidNums map[int64]string
+	// bulkKey signs the confirmations of mass actions; it is made on the
+	// first one and lives as long as the process.
+	bulkKey []byte
 }
 
 // New returns a directory over st; Load reads it once the store is
@@ -648,6 +661,16 @@ func (d *Directory) dnOf(e *entry) string {
 		b.WriteString("," + d.o.BaseDN)
 	}
 	return b.String()
+}
+
+// live returns the entry id of kind that is not marked for deletion. The
+// caller holds mu.
+func (d *Directory) live(id, kind string) (*entry, error) {
+	e, err := d.get(id, kind)
+	if err == nil && e.marked() {
+		return nil, ErrDeleted
+	}
+	return e, err
 }
 
 // get returns the entry id of kind. The caller holds mu.

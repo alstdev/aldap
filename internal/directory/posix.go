@@ -354,7 +354,7 @@ func (d *Directory) usersOf(g string, nested bool) []string {
 			}
 			seen[m] = true
 			switch me := d.entries[m]; {
-			case me == nil:
+			case me == nil || me.marked():
 			case me.Kind == KindUser:
 				out = append(out, m)
 			case me.Kind == KindGroup && nested:

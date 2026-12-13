@@ -22,6 +22,10 @@ var (
 	// ErrChanged reports a change with a version that is no longer the
 	// version of the entry: someone else changed it in between.
 	ErrChanged = errors.New("the entry was changed in the meantime: read it again")
+	// ErrDeleted refuses a change of an entry marked for deletion;
+	// ErrNotDeleted the restore of an entry that is not marked.
+	ErrDeleted    = errors.New("the entry is marked for deletion: restore it first")
+	ErrNotDeleted = errors.New("the entry is not marked for deletion")
 	// ErrUnavailable reports a directory that is not loaded: the store is
 	// locked or the file could not be read.
 	ErrUnavailable = errors.New("the own directory is not available: the store is locked")

@@ -21,9 +21,25 @@ type Query struct {
 	// Parent, when set, keeps the entries directly in this unit ("" is
 	// the root).
 	Parent *string
+	// Marked selects by the mark for deletion: by default the entries
+	// that are not marked.
+	Marked Marked
 	// Limit (1..MaxLimit, 0 = DefaultLimit) and Offset page the list.
 	Limit, Offset int
 }
+
+// Marked selects entries of a list by the mark for deletion.
+type Marked int
+
+// Selections by the mark for deletion.
+const (
+	// Unmarked keeps the entries that are not marked (the default).
+	Unmarked Marked = iota
+	// OnlyMarked keeps the entries marked for deletion.
+	OnlyMarked
+	// AnyMarked keeps both.
+	AnyMarked
+)
 
 func (q Query) page(n int) (lo, hi int) {
 	limit := q.Limit
@@ -39,6 +55,9 @@ func (q Query) page(n int) (lo, hi int) {
 // caller holds mu.
 func (q Query) matches(e *entry, texts ...string) bool {
 	if q.Parent != nil && e.Parent != *q.Parent {
+		return false
+	}
+	if (q.Marked == Unmarked && e.marked()) || (q.Marked == OnlyMarked && !e.marked()) {
 		return false
 	}
 	if q.Name != "" && fold(e.Name) != fold(strings.TrimSpace(q.Name)) {

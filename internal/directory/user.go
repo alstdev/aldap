@@ -182,7 +182,7 @@ func (d *Directory) UpdateUser(id string, in UserInput, by string) (User, error)
 }
 
 func (d *Directory) updateUser(id string, in UserInput, by string) (User, []events.Event, error) {
-	e, err := d.get(id, KindUser)
+	e, err := d.live(id, KindUser)
 	if err != nil {
 		return User{}, nil, err
 	}
@@ -271,6 +271,10 @@ func (d *Directory) userView(e *entry) User {
 		t := *u.Expires
 		v.Expires = &t
 	}
+	if e.marked() {
+		t := *e.Deleted
+		v.Deleted = &t
+	}
 	return v
 }
 
@@ -280,7 +284,7 @@ func (d *Directory) refs(ids []string) []Ref {
 	out := make([]Ref, 0, len(ids))
 	for _, id := range ids {
 		if e := d.entries[id]; e != nil {
-			out = append(out, Ref{ID: id, Kind: e.Kind, DN: d.dnOf(e)})
+			out = append(out, Ref{ID: id, Kind: e.Kind, DN: d.dnOf(e), Deleted: e.marked()})
 		}
 	}
 	slices.SortFunc(out, func(a, b Ref) int { return compareDN(a.DN, b.DN) })
