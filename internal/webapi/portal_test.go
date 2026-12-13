@@ -840,3 +840,29 @@ func TestSessions_EndedRecord(t *testing.T) {
 		t.Fatalf("a sign-in after the record was dropped: %v", err)
 	}
 }
+
+// TestPortalRoutes_NoDirectoryChanges covers TESTING 108 for the user
+// page: without self-service (Stage 27) a person changes only the own
+// password and 2FA; no call of the user page adds an SSH key or changes a
+// field of the own directory.
+func TestPortalRoutes_NoDirectoryChanges(t *testing.T) {
+	allowed := []string{
+		"POST " + portalPrefix + "login",
+		"POST " + portalPrefix + "login/code",
+		"POST " + portalPrefix + "logout",
+		"POST " + portalPrefix + "link/check",
+		"POST " + portalPrefix + "link/password",
+		"POST " + portalPrefix + "password/set",
+		"POST " + portalPrefix + "password/change",
+		"POST " + portalPrefix + "totp/start",
+		"POST " + portalPrefix + "totp/confirm",
+	}
+	for _, r := range Routes() {
+		if r.App != AppPortal || r.Method == http.MethodGet {
+			continue
+		}
+		if k := r.Method + " " + r.Path; !slices.Contains(allowed, k) {
+			t.Errorf("the user page has a new change: %s", k)
+		}
+	}
+}

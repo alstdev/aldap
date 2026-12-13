@@ -205,11 +205,18 @@ func (v *vaultState) openDirectory(cfg *config.Config) error {
 	if err := v.st.OpenDirectory(); err != nil {
 		return err
 	}
-	l := cfg.Directory.Local
 	v.own = newOwnState()
-	v.dir = directory.New(v.st, directory.Options{BaseDN: l.BaseDN, UniqueMail: l.UniqueMail, NestedMemberOf: l.MemberOf == "nested",
+	v.dir = directory.New(v.st, directory.Options{Settings: dirSettings(cfg),
 		OnChange: v.refreshOwn, Events: v.ev, Logger: v.log, Now: vaultClock})
 	return nil
+}
+
+// dirSettings are the values of cfg the own directory follows.
+func dirSettings(cfg *config.Config) directory.Settings {
+	l, p := cfg.Directory.Local, cfg.Directory.Posix
+	return directory.Settings{BaseDN: l.BaseDN, UniqueMail: l.UniqueMail, NestedMemberOf: l.MemberOf == "nested",
+		Posix: directory.Posix{Enabled: p.Enabled, UIDMin: int64(p.UIDMin), GIDMin: int64(p.GIDMin),
+			PrimaryGroup: p.PrimaryGroup, Home: p.Home, Shell: p.Shell}}
 }
 
 // loadDirectory reads the own directory once the store is unlocked. A
@@ -225,6 +232,9 @@ func (v *vaultState) loadDirectory() {
 	}
 	if n := v.dir.SharedMails(); n > 0 && v.dir.UniqueMail() {
 		log.Warn("directory.local.unique_mail is on, but some mail addresses are shared by several users: sign-in by mail is refused for them", "addresses", n)
+	}
+	if p := v.dir.Posix(); p.Enabled && !v.dir.HasGroup(p.PrimaryGroup) {
+		log.Warn("directory.posix.primary_group names no group of the own directory: users get no posixAccount until it exists")
 	}
 	v.refreshOwn()
 }
@@ -457,10 +467,8 @@ func (v *vaultState) prepare(ctx context.Context, cfg *config.Config) error {
 	case cfg.Server.Mode != mode:
 		return errors.New("server.mode: a change needs a restart")
 	}
-	if v.dir != nil && cfg.Directory.Local.UniqueMail && !v.dir.UniqueMail() {
-		if n := v.dir.SharedMails(); n > 0 {
-			return fmt.Errorf("directory.local.unique_mail: %d mail addresses are shared by several users; give them distinct addresses first", n)
-		}
+	if err := v.checkDirectory(cfg); err != nil {
+		return err
 	}
 	vc, err := v.vaultConfig(cfg)
 	if err != nil {
@@ -504,6 +512,23 @@ func (v *vaultState) prepare(ctx context.Context, cfg *config.Config) error {
 	return nil
 }
 
+// checkDirectory refuses settings of the own directory that its entries
+// break: unique_mail over shared addresses, a missing primary group.
+func (v *vaultState) checkDirectory(cfg *config.Config) error {
+	if v.dir == nil {
+		return nil
+	}
+	if cfg.Directory.Local.UniqueMail && !v.dir.UniqueMail() {
+		if n := v.dir.SharedMails(); n > 0 {
+			return fmt.Errorf("directory.local.unique_mail: %d mail addresses are shared by several users; give them distinct addresses first", n)
+		}
+	}
+	if p := cfg.Directory.Posix; v.dir.Loaded() && p.Enabled && !v.dir.HasGroup(p.PrimaryGroup) {
+		return errors.New("directory.posix.primary_group: the own directory has no group with this name; create it first")
+	}
+	return nil
+}
+
 // commit makes the key sources of cfg the ones in force.
 func (v *vaultState) commit(cfg *config.Config, log *slog.Logger) {
 	v.pwMu.Lock()
@@ -516,7 +541,7 @@ func (v *vaultState) commit(cfg *config.Config, log *slog.Logger) {
 		}
 	}
 	if v.dir != nil {
-		v.dir.Configure(cfg.Directory.Local.BaseDN, cfg.Directory.Local.UniqueMail, cfg.Directory.Local.MemberOf == "nested")
+		v.dir.Configure(dirSettings(cfg))
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()

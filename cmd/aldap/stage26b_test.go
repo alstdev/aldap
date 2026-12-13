@@ -32,6 +32,12 @@ const (
 // the own directory and the role group admins in [web.admin].
 func startOwnApp(t *testing.T) *running {
 	t.Helper()
+	return startOwnAppAllow(t, []string{"uid", "cn", "mail", "memberOf", "objectClass"})
+}
+
+// startOwnAppAllow is startOwnApp with the attrs.allow of the profile.
+func startOwnAppAllow(t *testing.T, allow []string) *running {
+	t.Helper()
 	k := newStoreKeys(t)
 	port := freePort(t)
 	caDir := filepath.Join(t.TempDir(), "ca")
@@ -69,10 +75,10 @@ dn = %q
 password_env = "ALDAP_TEST_CLIENT_PW"
 [profile.app.user_bind]
 [profile.app.attrs]
-allow = ["uid", "cn", "mail", "memberOf", "objectClass"]
+allow = [%s]
 [profile.app.groups.everyone]
 members.ad_groups = [%q]
-%s`, ipcPath(t), caDir, ownAdminsDN, port, tClientDN, ownStaffDN, k.fileTOML())
+%s`, ipcPath(t), caDir, ownAdminsDN, port, tClientDN, tomlList(allow), ownStaffDN, k.fileTOML())
 	path := filepath.Join(t.TempDir(), "aldap.toml")
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)

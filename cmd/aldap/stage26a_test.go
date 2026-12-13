@@ -182,7 +182,7 @@ func TestStage26a_StandaloneDaemon(t *testing.T) {
 	if err := rs.Unlock(h1, h2); err != nil {
 		t.Fatal(err)
 	}
-	rd := directory.New(rs, directory.Options{BaseDN: "dc=example,dc=net"})
+	rd := directory.New(rs, directory.Options{Settings: directory.Settings{BaseDN: "dc=example,dc=net"}})
 	if err := rd.Load(); err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +262,8 @@ func TestStage26a_StandaloneOverAccountStore(t *testing.T) {
 
 // TestNoSecretsInOutput_Standalone: the log, the events, the store state
 // and the backup of a standalone daemon hold no key half, and the log and
-// the events hold no value of a field of the own directory.
+// the events hold no value of a field of the own directory: built-in,
+// custom, SSH key or Linux path.
 func TestNoSecretsInOutput_Standalone(t *testing.T) {
 	k := newStoreKeys(t)
 	r := startStandalone(t, standaloneConfig(t, k, ""))
@@ -275,6 +276,15 @@ func TestNoSecretsInOutput_Standalone(t *testing.T) {
 	}
 	newMail := "m.hnatiuk@example.org"
 	if _, err := d.UpdateUser(u.ID, directory.UserInput{Mail: &newMail}, "ipc"); err != nil {
+		t.Fatal(err)
+	}
+	fieldName, kind, typ := "badgeRoom", directory.KindUser, directory.TypeString
+	if _, err := d.CreateField(directory.FieldInput{Name: &fieldName, Kind: &kind, Type: &typ, Labels: &directory.Labels{EN: "Badge room", UK: "Кімната"}}, "ipc"); err != nil {
+		t.Fatal(err)
+	}
+	room, home, key := "Orchard wing 17", "/srv/marta-home", testSSHKey(t, "marta@example.org")
+	keys := []string{key}
+	if _, err := d.UpdateUser(u.ID, directory.UserInput{Fields: map[string][]string{fieldName: {room}}, HomeDirectory: &home, SSHPublicKey: &keys}, "ipc"); err != nil {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
@@ -298,7 +308,7 @@ func TestNoSecretsInOutput_Standalone(t *testing.T) {
 			t.Errorf("key marker %d found", i)
 		}
 	}
-	for _, v := range []string{sn, given, mail, newMail} {
+	for _, v := range []string{sn, given, mail, newMail, room, home, strings.Fields(key)[1]} {
 		if strings.Contains(logs, v) {
 			t.Errorf("the log holds %q", v)
 		}
