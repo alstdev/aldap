@@ -55,6 +55,7 @@ func TestSchema_EveryKindValidates(t *testing.T) {
 		events.AdminAction:         {"action": "block", "target": "dan", "by": "alice", "role": "operator"},
 		events.SettingsChanged:     {"keys": []string{"vault.link.ttl"}, "by": "alice"},
 		events.DirChanged:          {"kind": "user", "action": "update", "target": "uid=dan,ou=people,dc=example,dc=org", "fields": []string{"mail"}, "by": "alice"},
+		events.DirImport:           {"format": "ldif", "by": "alice", "created": 3, "updated": 1, "unchanged": 0, "skipped": 2, "passwords": 1},
 		events.ShadowDiff: {"base": "ou=users,dc=x", "scope": "sub", "filter_norm": "(uid=a)", "added": []string{"cn=b,ou=users,dc=x"}, "removed": []string{},
 			"added_count": 1, "removed_count": 0, "results": 1, "shadow_results": 2, "result_code": 0, "shadow_result_code": 0},
 	}

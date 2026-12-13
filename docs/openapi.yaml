@@ -1135,6 +1135,85 @@ components:
         count: { type: integer, description: "accounts the action would change" }
         items: { type: array, items: { $ref: "#/components/schemas/DirRef" } }
         confirm: { type: string, description: "send back with the same action and list; holds 15 minutes and while none of these accounts changes" }
+    DirImportCounts:
+      type: object
+      required: [create, update, unchanged, skip]
+      properties:
+        create: { type: integer }
+        update: { type: integer }
+        unchanged: { type: integer }
+        skip: { type: integer }
+    DirImportItem:
+      type: object
+      required: [kind, name]
+      properties:
+        kind: { type: string, enum: [ou, user, group] }
+        name: { type: string, description: "login of a user, name of a group, path of a unit" }
+        dn: { type: string, description: "DN in the file (skipped) or here (created, updated)" }
+        line: { type: integer, description: "line of the entry in the file" }
+        reason:
+          type: string
+          enum: [exists, invalid, required, cycle, differs, marked, duplicate, computer, unit, kind, in_use, refused, member_missing, member_skipped, members]
+        field: { type: string }
+        message: { type: string }
+        fields: { type: array, items: { type: string }, description: "fields an update changes" }
+    DirImportReport:
+      type: object
+      required: [format, units, users, groups, ignored, skipped, not_moved, passwords, updated, created, notes]
+      properties:
+        format: { type: string, enum: [ldif, csv] }
+        units: { $ref: "#/components/schemas/DirImportCounts" }
+        users: { $ref: "#/components/schemas/DirImportCounts" }
+        groups: { $ref: "#/components/schemas/DirImportCounts" }
+        ignored: { type: integer, description: "the root, containers, system entries of AD, units when every entry goes into one unit" }
+        skipped: { type: array, items: { $ref: "#/components/schemas/DirImportItem" } }
+        not_moved:
+          type: array
+          items:
+            type: object
+            required: [kind, attr, entries, reason]
+            properties:
+              kind: { type: string, enum: [ou, user, group] }
+              attr: { type: string }
+              entries: { type: integer }
+              reason: { type: string, enum: [no_field, binary, more_values, bad_value] }
+        passwords:
+          type: object
+          required: [moved, kept, without, unsafe]
+          properties:
+            moved: { type: integer, description: "hashes moved with their users" }
+            kept: { type: integer, description: "not moved: the user here has an own password" }
+            without: { type: integer, description: "users without a hash" }
+            unsafe:
+              type: array
+              items:
+                type: object
+                required: [scheme, reason, accounts]
+                properties:
+                  scheme: { type: string, description: "the scheme, plain or other" }
+                  reason: { type: string, enum: [weak, unknown, cost] }
+                  accounts: { type: array, items: { type: string } }
+            stored: { type: integer, description: "hashes kept by the import" }
+            failed: { type: integer, description: "hashes the import could not keep" }
+        updated: { type: array, items: { $ref: "#/components/schemas/DirImportItem" } }
+        created: { type: array, items: { $ref: "#/components/schemas/DirImportItem" } }
+        notes: { type: array, items: { $ref: "#/components/schemas/DirImportItem" } }
+    DirImportResult:
+      type: object
+      required: [report, applied]
+      properties:
+        report: { $ref: "#/components/schemas/DirImportReport" }
+        applied: { type: boolean }
+        confirm: { type: string, description: "of a check: send back with apply=true, the same file and options" }
+        expires: { type: string, format: date-time }
+    DirImportRefusal:
+      allOf:
+        - { $ref: "#/components/schemas/DirImportResult" }
+        - type: object
+          required: [error, code]
+          properties:
+            error: { type: string }
+            code: { type: string, enum: [confirm, changed] }
   responses:
     Err:
       description: Error
@@ -1609,6 +1688,40 @@ paths:
         "400": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "409": { description: "confirm, with the list", content: { application/json: { schema: { $ref: "#/components/schemas/DirBulkConfirm" } } } }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/dir/import:
+    post:
+      x-scope: dir:write
+      description: |
+        Imports a file into the own directory (SPEC §26.1). Without apply=true it is a check: nothing
+        changes and the answer is the report with a confirmation. With apply=true and that
+        confirmation, for the same file and options, exactly the checked entries are imported in one
+        transaction, and the password hashes the report moves are kept after it. A confirmation holds
+        15 minutes; when it is missing, wrong or expired (409 confirm) or the directory changed so that
+        the report differs (409 changed), nothing changes and the answer holds the new check. An
+        existing entry changes only with update=true. Hash values are never in an answer.
+      parameters:
+        - { name: format, in: query, required: true, schema: { type: string, enum: [ldif, csv] } }
+        - { name: unit, in: query, schema: { type: string }, description: "entryUUID of a unit: every entry goes into it; empty: units follow the tree of the file" }
+        - { name: update, in: query, schema: { type: boolean, default: false }, description: "change existing entries that differ" }
+        - { name: apply, in: query, schema: { type: boolean, default: false }, description: "import instead of checking" }
+        - { name: confirm, in: query, schema: { type: string, maxLength: 256 }, description: "the confirmation of the check, with apply=true" }
+      requestBody:
+        required: true
+        description: the file, at most 10 MiB
+        content:
+          application/octet-stream: { schema: { type: string, format: binary } }
+          text/plain: { schema: { type: string } }
+      responses:
+        "200": { description: "the check, or the import that was applied", content: { application/json: { schema: { $ref: "#/components/schemas/DirImportResult" } } } }
+        "400":
+          description: "bad_request, or format: the file does not parse; line is its line"
+          content:
+            application/json:
+              schema: { type: object, required: [error, code], properties: { error: { type: string }, code: { type: string }, line: { type: integer } } }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { description: "confirm or changed, with the new check", content: { application/json: { schema: { $ref: "#/components/schemas/DirImportRefusal" } } } }
+        "413": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
   /v1/dir/groups:
     get:

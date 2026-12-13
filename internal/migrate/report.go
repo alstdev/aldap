@@ -1,0 +1,225 @@
+package migrate
+
+import (
+	"cmp"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// Kinds of entries in a report.
+const (
+	KindUnit  = "ou"
+	KindUser  = "user"
+	KindGroup = "group"
+)
+
+// Reasons of a report: why an entry is skipped, why an attribute is not
+// moved, why a password is not moved, and what a note says. The panel
+// names each in words; Item.Message carries the English text of the
+// directory where there is one.
+const (
+	// An entry is skipped.
+	ReasonExists    = "exists"    // Field is used by another entry here
+	ReasonInvalid   = "invalid"   // Field has a value the directory does not take
+	ReasonRequired  = "required"  // Field is missing
+	ReasonCycle     = "cycle"     // groups hold each other
+	ReasonDiffers   = "differs"   // the entry is here, differs, and --update is not given
+	ReasonMarked    = "marked"    // the entry here is marked for deletion
+	ReasonDuplicate = "duplicate" // the file has Field twice
+	ReasonComputer  = "computer"  // a computer account
+	ReasonUnit      = "unit"      // the unit of the entry could not be made
+	ReasonKind      = "kind"      // the source identifier is of another kind of entry here
+	ReasonInUse     = "in_use"    // the unit is the search base of a profile
+	ReasonRefused   = "refused"   // another refusal of the directory, in Message
+	// An attribute is not moved.
+	ReasonNoField    = "no_field"    // the directory has no such field
+	ReasonBinary     = "binary"      // pictures and certificates are not kept
+	ReasonMoreValues = "more_values" // the field holds one value: the first is moved
+	ReasonBadValue   = "bad_value"   // the value is not one the field takes
+	// A password is not moved.
+	ReasonWeak    = "weak"    // unsalted, MD5-based or plain
+	ReasonUnknown = "unknown" // a scheme that is not imported
+	ReasonCost    = "cost"    // costs above the limits
+	// A note.
+	ReasonMemberMissing = "member_missing" // a member is neither in the file nor here
+	ReasonMemberSkipped = "member_skipped" // a member is skipped
+	ReasonMembers       = "members"        // the members were refused, Message says why
+)
+
+// Counts are the numbers of entries of one kind.
+type Counts struct {
+	Create    int `json:"create"`
+	Update    int `json:"update"`
+	Unchanged int `json:"unchanged"`
+	Skip      int `json:"skip"`
+}
+
+// Item is one entry of a report: Name is the login of a user, the name of
+// a group or the path of a unit; DN is its DN in the file (skipped) or
+// here (created, updated); Line is its line in the file.
+type Item struct {
+	Kind    string   `json:"kind"`
+	Name    string   `json:"name"`
+	DN      string   `json:"dn,omitempty"`
+	Line    int      `json:"line,omitempty"`
+	Reason  string   `json:"reason,omitempty"`
+	Field   string   `json:"field,omitempty"`
+	Message string   `json:"message,omitempty"`
+	Fields  []string `json:"fields,omitempty"`
+}
+
+// NotMoved is an attribute of the file that is not moved, with the
+// number of entries that have it.
+type NotMoved struct {
+	Kind    string `json:"kind"`
+	Attr    string `json:"attr"`
+	Entries int    `json:"entries"`
+	Reason  string `json:"reason"`
+}
+
+// Unsafe lists the accounts whose password hash is not moved, by scheme.
+type Unsafe struct {
+	Scheme   string   `json:"scheme"`
+	Reason   string   `json:"reason"`
+	Accounts []string `json:"accounts"`
+}
+
+// Passwords counts the password hashes of the file: moved with their
+// users, not moved because the user here has an own password (kept),
+// users without a hash, and refused hashes. Stored and Failed count the
+// hashes kept by an import that was applied.
+type Passwords struct {
+	Moved   int      `json:"moved"`
+	Kept    int      `json:"kept"`
+	Without int      `json:"without"`
+	Unsafe  []Unsafe `json:"unsafe"`
+	Stored  int      `json:"stored,omitempty"`
+	Failed  int      `json:"failed,omitempty"`
+}
+
+// Report is the result of an import: what is (or would be) created,
+// updated, left as it is and skipped, and why.
+type Report struct {
+	Format string `json:"format"`
+	Units  Counts `json:"units"`
+	Users  Counts `json:"users"`
+	Groups Counts `json:"groups"`
+	// Ignored counts the entries of other kinds: the root of the tree,
+	// containers, system entries of AD, units when every entry goes into
+	// one unit.
+	Ignored   int        `json:"ignored"`
+	Skipped   []Item     `json:"skipped"`
+	NotMoved  []NotMoved `json:"not_moved"`
+	Passwords Passwords  `json:"passwords"`
+	Updated   []Item     `json:"updated"`
+	Created   []Item     `json:"created"`
+	Notes     []Item     `json:"notes"`
+}
+
+// Changes reports whether importing the report changes anything: an
+// entry to create or update, or a password hash to keep.
+func (r *Report) Changes() bool {
+	for _, c := range []Counts{r.Units, r.Users, r.Groups} {
+		if c.Create+c.Update > 0 {
+			return true
+		}
+	}
+	return r.Passwords.Moved > 0
+}
+
+// Summary names in English what importing the report does, for a prompt.
+func (r *Report) Summary() string {
+	var parts []string
+	for _, k := range []struct {
+		c         Counts
+		one, more string
+	}{{r.Units, "unit", "units"}, {r.Users, "user", "users"}, {r.Groups, "group", "groups"}} {
+		if n := k.c.Create; n > 0 {
+			parts = append(parts, "create "+count(n, k.one, k.more))
+		}
+		if n := k.c.Update; n > 0 {
+			parts = append(parts, "update "+count(n, k.one, k.more))
+		}
+	}
+	if n := r.Passwords.Moved; n > 0 {
+		parts = append(parts, "keep "+count(n, "password hash", "password hashes"))
+	}
+	if len(parts) == 0 {
+		return "nothing"
+	}
+	return strings.Join(parts, ", ")
+}
+
+func count(n int, one, more string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return strconv.Itoa(n) + " " + more
+}
+
+func newReport(format string) *Report {
+	return &Report{Format: format, Skipped: []Item{}, NotMoved: []NotMoved{}, Updated: []Item{}, Created: []Item{}, Notes: []Item{},
+		Passwords: Passwords{Unsafe: []Unsafe{}}}
+}
+
+func (r *Report) counts(kind string) *Counts {
+	switch kind {
+	case KindUnit:
+		return &r.Units
+	case KindGroup:
+		return &r.Groups
+	}
+	return &r.Users
+}
+
+func (r *Report) skip(it Item) {
+	r.counts(it.Kind).Skip++
+	r.Skipped = append(r.Skipped, it)
+}
+
+func (r *Report) created(it Item) {
+	r.counts(it.Kind).Create++
+	r.Created = append(r.Created, it)
+}
+
+func (r *Report) updated(it Item) {
+	r.counts(it.Kind).Update++
+	r.Updated = append(r.Updated, it)
+}
+
+func (r *Report) unchanged(kind string) { r.counts(kind).Unchanged++ }
+
+// notMoved counts an attribute of one entry that is not moved.
+func (r *Report) notMoved(kind, attr, reason string) {
+	for i := range r.NotMoved {
+		n := &r.NotMoved[i]
+		if n.Kind == kind && n.Attr == attr && n.Reason == reason {
+			n.Entries++
+			return
+		}
+	}
+	r.NotMoved = append(r.NotMoved, NotMoved{Kind: kind, Attr: attr, Entries: 1, Reason: reason})
+}
+
+// unsafe lists an account whose hash is not moved.
+func (r *Report) unsafe(scheme, reason, account string) {
+	for i := range r.Passwords.Unsafe {
+		u := &r.Passwords.Unsafe[i]
+		if u.Scheme == scheme && u.Reason == reason {
+			u.Accounts = append(u.Accounts, account)
+			return
+		}
+	}
+	r.Passwords.Unsafe = append(r.Passwords.Unsafe, Unsafe{Scheme: scheme, Reason: reason, Accounts: []string{account}})
+}
+
+// sort orders the lists that are built from maps or by kind.
+func (r *Report) sort() {
+	slices.SortStableFunc(r.NotMoved, func(a, b NotMoved) int {
+		return cmp.Or(cmp.Compare(b.Entries, a.Entries), cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Attr, b.Attr), cmp.Compare(a.Reason, b.Reason))
+	})
+	slices.SortStableFunc(r.Passwords.Unsafe, func(a, b Unsafe) int {
+		return cmp.Or(cmp.Compare(len(b.Accounts), len(a.Accounts)), cmp.Compare(a.Scheme, b.Scheme), cmp.Compare(a.Reason, b.Reason))
+	})
+}

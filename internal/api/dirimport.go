@@ -1,0 +1,104 @@
+package api
+
+// This file: the import of a file into the own directory (SPEC §26.1):
+// a check, then the import of exactly what the check reported.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+
+	"aldap/internal/migrate"
+)
+
+// Importer imports files into the own directory (internal/migrate).
+type Importer interface {
+	Check(ctx context.Context, data []byte, o migrate.Options, by string) (migrate.Result, error)
+	Apply(ctx context.Context, data []byte, o migrate.Options, by, confirm string) (migrate.Result, error)
+}
+
+// importRefusal is the answer to an import whose confirmation does not
+// hold or whose check changed: the new check to confirm.
+type importRefusal struct {
+	Error string `json:"error"`
+	Code  string `json:"code"`
+	migrate.Result
+}
+
+// formatError is the answer to a file that does not parse.
+type formatError struct {
+	Error string `json:"error"`
+	Code  string `json:"code"`
+	Line  int    `json:"line"`
+}
+
+// maxConfirm bounds the confirm parameter.
+const maxConfirm = 256
+
+func (s *Server) handleDirImport(w http.ResponseWriter, r *http.Request, c *call) {
+	if _, ok := s.dir(w); !ok {
+		return
+	}
+	im := s.o.Importer
+	if im == nil {
+		writeError(w, http.StatusNotFound, "not_standalone", ErrNotStandalone.Error())
+		return
+	}
+	q := r.URL.Query()
+	o := migrate.Options{Format: q.Get("format"), Unit: q.Get("unit")}
+	if o.Format != migrate.FormatLDIF && o.Format != migrate.FormatCSV {
+		writeError(w, http.StatusBadRequest, "bad_request", "format is ldif or csv")
+		return
+	}
+	if len(o.Unit) > maxIDLen {
+		writeError(w, http.StatusBadRequest, "bad_request", "unit is the entryUUID of a unit")
+		return
+	}
+	update, err := boolParam(r, "update")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	o.Update = update
+	apply, err := boolParam(r, "apply")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	confirm := q.Get("confirm")
+	if len(confirm) > maxConfirm {
+		writeError(w, http.StatusBadRequest, "bad_request", "confirm is the confirmation of a check")
+		return
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, migrate.MaxFile))
+	var tooLarge *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooLarge):
+		writeError(w, http.StatusRequestEntityTooLarge, "too_large", fmt.Sprintf("the file exceeds %d bytes", migrate.MaxFile))
+		return
+	case err != nil:
+		writeError(w, http.StatusBadRequest, "bad_request", "the file could not be read")
+		return
+	}
+	var res migrate.Result
+	if apply {
+		res, err = im.Apply(r.Context(), data, o, c.token, confirm)
+	} else {
+		res, err = im.Check(r.Context(), data, o, c.token)
+	}
+	var pe *migrate.ParseError
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, res)
+	case errors.Is(err, migrate.ErrConfirm):
+		writeJSON(w, http.StatusConflict, importRefusal{Error: err.Error(), Code: "confirm", Result: res})
+	case errors.Is(err, migrate.ErrChanged):
+		writeJSON(w, http.StatusConflict, importRefusal{Error: err.Error(), Code: "changed", Result: res})
+	case errors.As(err, &pe):
+		writeJSON(w, http.StatusBadRequest, formatError{Error: err.Error(), Code: "format", Line: pe.Line})
+	default:
+		dirError(w, err)
+	}
+}

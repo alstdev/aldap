@@ -1,0 +1,275 @@
+package migrate
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strconv"
+	"sync"
+	"time"
+
+	"aldap/internal/directory"
+	"aldap/internal/events"
+	"aldap/internal/vault"
+)
+
+// ConfirmTTL is how long the confirmation of a check holds.
+const ConfirmTTL = 15 * time.Minute
+
+// Errors of Apply. Both come with a new check: the report and a new
+// confirmation.
+var (
+	// ErrConfirm: the confirmation is missing, damaged, of another file
+	// or other options, or expired.
+	ErrConfirm = errors.New("migrate: the import needs the confirmation of its check")
+	// ErrChanged: the directory changed since the check, so the import
+	// would no longer do what was confirmed.
+	ErrChanged = errors.New("migrate: the directory changed since the check: check again")
+)
+
+// Directory is the own directory an import changes.
+type Directory interface {
+	Batch(by string, fn func(tx *directory.Tx) error) error
+}
+
+// Vault keeps the password hashes of an import.
+type Vault interface {
+	HasOwn(key string) (bool, error)
+	ImportHash(a vault.Account, value string) (bool, error)
+}
+
+// Importer imports files into the own directory. It is safe for
+// concurrent use; imports run one at a time with the directory locked.
+type Importer struct {
+	Dir   Directory
+	Vault Vault
+	// Account names the account of a user for the vault, as the sign-in
+	// names it.
+	Account func(directory.User) vault.Account
+	Events  events.Sink
+	Logger  *slog.Logger
+	Now     func() time.Time
+
+	keyOnce sync.Once
+	key     []byte
+	keyErr  error
+}
+
+// Result is the answer of Check and Apply: the report, and for a check
+// the confirmation Apply needs and when it ends.
+type Result struct {
+	Report  *Report    `json:"report"`
+	Applied bool       `json:"applied"`
+	Confirm string     `json:"confirm,omitempty"`
+	Expires *time.Time `json:"expires,omitempty"`
+}
+
+func (im *Importer) now() time.Time {
+	if im.Now != nil {
+		return im.Now()
+	}
+	return time.Now()
+}
+
+func (im *Importer) log() *slog.Logger {
+	if im.Logger != nil {
+		return im.Logger
+	}
+	return slog.Default()
+}
+
+// Parse reads a file in the format of o.
+func Parse(data []byte, format string) ([]*Record, error) {
+	switch format {
+	case FormatLDIF:
+		return ParseLDIF(data)
+	case FormatCSV:
+		return ParseCSV(data)
+	}
+	return nil, fmt.Errorf("migrate: format %q: %w", format, ErrFormat)
+}
+
+// Check runs the import of data against the directory and keeps nothing.
+func (im *Importer) Check(ctx context.Context, data []byte, o Options, by string) (Result, error) {
+	recs, err := Parse(data, o.Format)
+	if err != nil {
+		return Result{}, err
+	}
+	rep, _, err := im.run(ctx, recs, o, by, nil)
+	if err != nil {
+		return Result{}, err
+	}
+	return im.confirmed(rep, data, o)
+}
+
+// errDryRun makes Batch keep nothing.
+var errDryRun = errors.New("dry run")
+
+// run imports recs in one batch. keep decides, with the report in hand
+// and the directory still locked, whether the changes are kept; nil
+// keeps nothing.
+func (im *Importer) run(ctx context.Context, recs []*Record, o Options, by string, keep func(*Report) error) (*Report, []hashTask, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	var (
+		rep    *Report
+		hashes []hashTask
+	)
+	err := im.Dir.Batch(by, func(tx *directory.Tx) error {
+		var err error
+		rep, hashes, err = plan(tx, recs, o, im.Vault, im.Account)
+		if err != nil {
+			return err
+		}
+		if keep == nil {
+			return errDryRun
+		}
+		return keep(rep)
+	})
+	if errors.Is(err, errDryRun) {
+		err = nil
+	}
+	return rep, hashes, err
+}
+
+// Apply runs the import of data confirmed by confirm and keeps it: the
+// entries in one transaction, then the password hashes. With a confirm
+// that does not hold, or a directory that changed since the check, it
+// keeps nothing and returns ErrConfirm or ErrChanged with a new check.
+func (im *Importer) Apply(ctx context.Context, data []byte, o Options, by, confirm string) (Result, error) {
+	recs, err := Parse(data, o.Format)
+	if err != nil {
+		return Result{}, err
+	}
+	var refused error
+	rep, hashes, err := im.run(ctx, recs, o, by, func(rep *Report) error {
+		if refused = im.verify(confirm, rep, data, o); refused != nil {
+			return refused
+		}
+		return nil
+	})
+	if refused != nil {
+		res, cerr := im.confirmed(rep, data, o)
+		if cerr != nil {
+			return Result{}, cerr
+		}
+		return res, refused
+	}
+	if err != nil {
+		return Result{}, err
+	}
+	for _, h := range hashes {
+		changed, err := im.Vault.ImportHash(im.Account(h.user), h.value)
+		switch {
+		case errors.Is(err, vault.ErrHasPassword):
+			rep.Passwords.Kept++
+		case err != nil:
+			rep.Passwords.Failed++
+			im.log().Warn("imported password hash not kept", "err", err)
+		case changed:
+			rep.Passwords.Stored++
+		}
+	}
+	if im.Events != nil {
+		im.Events.Emit(events.Event{Event: events.DirImport, Level: events.LevelMedium, Data: map[string]any{
+			"format": o.Format, "by": by,
+			"created":   rep.Units.Create + rep.Users.Create + rep.Groups.Create,
+			"updated":   rep.Units.Update + rep.Users.Update + rep.Groups.Update,
+			"unchanged": rep.Units.Unchanged + rep.Users.Unchanged + rep.Groups.Unchanged,
+			"skipped":   rep.Units.Skip + rep.Users.Skip + rep.Groups.Skip,
+			"passwords": rep.Passwords.Stored,
+		}})
+	}
+	return Result{Report: rep, Applied: true}, nil
+}
+
+// digest is the SHA-256 of a report: what a confirmation confirms.
+func digest(rep *Report) ([]byte, error) {
+	b, err := json.Marshal(rep)
+	if err != nil {
+		return nil, fmt.Errorf("migrate: report: %w", err)
+	}
+	d := sha256.Sum256(b)
+	return d[:], nil
+}
+
+func (im *Importer) secret() ([]byte, error) {
+	im.keyOnce.Do(func() {
+		im.key = make([]byte, 32)
+		if _, err := rand.Read(im.key); err != nil {
+			im.keyErr = fmt.Errorf("migrate: confirmation key: %w", err)
+		}
+	})
+	return im.key, im.keyErr
+}
+
+// mac binds the end time, the digest of the report, the file and the
+// options.
+func (im *Importer) mac(exp int64, dig, data []byte, o Options) ([]byte, error) {
+	key, err := im.secret()
+	if err != nil {
+		return nil, err
+	}
+	file := sha256.Sum256(data)
+	m := hmac.New(sha256.New, key)
+	var e [8]byte
+	binary.BigEndian.PutUint64(e[:], uint64(exp)) //nolint:gosec // a Unix time
+	for _, part := range [][]byte{[]byte("aldap import 1"), e[:], dig, file[:], []byte(o.Format), []byte(strconv.FormatBool(o.Update)), []byte(o.Unit), []byte(o.BaseDN)} {
+		var n [4]byte
+		binary.BigEndian.PutUint32(n[:], uint32(len(part))) //nolint:gosec // parts are small
+		m.Write(n[:])
+		m.Write(part)
+	}
+	return m.Sum(nil), nil
+}
+
+// confirmed returns a check with its confirmation.
+func (im *Importer) confirmed(rep *Report, data []byte, o Options) (Result, error) {
+	exp := im.now().Add(ConfirmTTL).Truncate(time.Second).UTC()
+	dig, err := digest(rep)
+	if err != nil {
+		return Result{}, err
+	}
+	mac, err := im.mac(exp.Unix(), dig, data, o)
+	if err != nil {
+		return Result{}, err
+	}
+	tok := make([]byte, 0, 8+len(dig)+len(mac))
+	tok = binary.BigEndian.AppendUint64(tok, uint64(exp.Unix())) //nolint:gosec // a Unix time
+	tok = append(tok, dig...)
+	tok = append(tok, mac...)
+	return Result{Report: rep, Confirm: base64.RawURLEncoding.EncodeToString(tok), Expires: &exp}, nil
+}
+
+// verify checks a confirmation against the report of the run.
+func (im *Importer) verify(confirm string, rep *Report, data []byte, o Options) error {
+	tok, err := base64.RawURLEncoding.DecodeString(confirm)
+	if err != nil || len(tok) != 8+32+32 {
+		return ErrConfirm
+	}
+	exp := int64(binary.BigEndian.Uint64(tok[:8])) //nolint:gosec // compared, not used as a size
+	dig, mac := tok[8:40], tok[40:]
+	want, err := im.mac(exp, dig, data, o)
+	if err != nil {
+		return err
+	}
+	if !hmac.Equal(mac, want) || im.now().Unix() > exp {
+		return ErrConfirm
+	}
+	cur, err := digest(rep)
+	if err != nil {
+		return err
+	}
+	if !hmac.Equal(dig, cur) {
+		return ErrChanged
+	}
+	return nil
+}

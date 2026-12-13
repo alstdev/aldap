@@ -20,6 +20,12 @@ func newDirAPI(t *testing.T) *realAPI {
 // newDirAPIWith is newDirAPI with the directory settings ds.
 func newDirAPIWith(t *testing.T, ds directory.Settings) *realAPI {
 	t.Helper()
+	return newDirAPIWithMod(t, ds, nil)
+}
+
+// newDirAPIWithMod is newDirAPIWith with the API options changed by mod.
+func newDirAPIWithMod(t *testing.T, ds directory.Settings, mod func(*api.Options, *directory.Directory)) *realAPI {
+	t.Helper()
 	dir := filepath.Join(t.TempDir(), "store")
 	var halves [2][]byte
 	for i := range halves {
@@ -49,7 +55,12 @@ func newDirAPIWith(t *testing.T, ds directory.Settings) *realAPI {
 	if err := d.Load(); err != nil {
 		t.Fatal(err)
 	}
-	return newRealAPIWith(t, func(o *api.Options) { o.Directory = d })
+	return newRealAPIWith(t, func(o *api.Options) {
+		o.Directory = d
+		if mod != nil {
+			mod(o, d)
+		}
+	})
 }
 
 // TestDirCommands runs dir ou|user|group against the real API over IPC

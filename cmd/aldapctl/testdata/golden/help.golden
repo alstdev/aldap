@@ -67,6 +67,8 @@ Commands:
   dir field set <name>           change a field (--attr); a new type of a field with values asks to convert them *
   dir field delete <name>        delete a field; with values it is marked deleted and can be restored *
   dir field restore <name>       bring back a field marked deleted with its values *
+  dir import                     check a file against the own directory; --apply imports it, --update also changes existing entries *
+  dir apply                      import a file that describes the wanted state: new entries are created, differing ones updated, nothing is deleted *
   admin init                     create the password hash and 2FA secret files of the emergency administrator of the panel in --dir (offline)
   admin totp-show                show the 2FA secret of the emergency administrator (IPC socket only)
   bundle                         support bundle: config without secrets, events, versions, health, metrics
@@ -85,6 +87,7 @@ Connection flags (default: the local IPC socket, no token):
 
 Command flags:
   --account              treat the key as an account even if it looks like an IP address
+  --apply                import after the check is confirmed (default: only the check)
   --attr NAME=VALUE      set an attribute of the entry; repeat for more; an empty value clears it
   --attrs LIST           attributes, comma separated
   --base DN              search base (default: the profile's virtual base)
@@ -92,6 +95,8 @@ Command flags:
   --deleted              only entries marked for deletion
   --dir DIR              directory for the secret files (created 0700); existing files are never overwritten
   --events N             number of recent events in the bundle (default 10000)
+  --file FILE            LDIF or CSV file to import, at most 10 MiB
+  --file-format FMT      ldif or csv (default: by the extension of --file)
   --filter FILTER        LDAP filter (required), e.g. (uid=jdoe)
   --follow               keep streaming new events (Ctrl+C stops); -f for short
   --for DURATION         duration, e.g. 30m, 1h, 24h
@@ -111,6 +116,8 @@ Command flags:
   --since SEQ            events after this sequence number
   --size-limit N         size limit of the test search
   --types LIST           event types, comma separated (default: all)
+  --unit UNIT            import every entry into this unit: name, DN or entryUUID (default: the units of the file)
+  --update               change existing entries that differ from the file
   --yes                  confirm without a prompt (scripts); -y for short
   --help, -h             help of a command (aldapctl <command> --help)
 

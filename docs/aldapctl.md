@@ -79,6 +79,8 @@ usage error.
 | `dir field set <name> --attr NAME=VALUE …` * | `PATCH /v1/dir/fields/{name}`; a new type of a field with values asks once more with the number of entries and sends it as `confirm` |
 | `dir field delete <name>` * | `DELETE /v1/dir/fields/{name}`; a field with values asks once more with the number of entries and is marked deleted |
 | `dir field restore <name>` * | `POST /v1/dir/fields/{name}/restore` |
+| `dir import --file FILE [--file-format ldif\|csv] [--unit UNIT] [--update] [--apply] [--json]` * | `POST /v1/dir/import`: prints the check; with `--apply` asks to confirm what it does and sends the confirmation of the check |
+| `dir apply --file FILE [--file-format ldif\|csv] [--unit UNIT] [--json]` * | `dir import --update --apply` |
 | `admin init --dir DIR` | offline: creates the password hash and 2FA secret files of the emergency administrator of the panel |
 | `admin totp-show` | `GET /v1/admin/totp`, IPC socket only; prints the 2FA secret after a warning |
 | `bundle [--out aldap-bundle.tgz] [--force] [--events N]` | read-only endpoints, see below |
@@ -110,6 +112,14 @@ may be either. A name that matches several entries is refused with their DNs. `-
 repeats: an empty value clears the field, `telephoneNumber` and `mobile` take several values,
 `disabled` takes `true` or `false`, and `uid=`/`cn=`/`ou=` rename the entry. `dir ou delete` sends the
 version it read, so a unit changed in between is not deleted.
+
+`dir import` reads `--file` (at most 10 MiB) and takes the format from its extension (`.ldif`,
+`.ldf`, `.csv`) or `--file-format`. Without `--apply` it prints the check and changes nothing.
+With `--apply` it prints the check, asks `Import create … users, …? [y/N]` (`--yes` answers it) and
+imports exactly the checked entries; when the directory changed in between it prints the new check
+and stops with exit code 1. `--unit` names a unit like `--parent`, but cannot be empty. `dir apply`
+is `dir import --update --apply`: run again with the same file it changes nothing
+(docs/standalone.md «Import from files»).
 
 `admin init` asks for the new password twice without echo on a terminal; without a terminal it
 reads one line from standard input. The password has at least 12 characters. The command writes

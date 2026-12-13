@@ -33,7 +33,7 @@ var EventKinds = []string{
 	"password_set", "password_changed", "password_link_created", "password_link_used", "password_link_revoked",
 	"totp_enrolled", "totp_reset", "self_enrolled",
 	"web_login_ok", "web_login_fail", "web_blocked", "admin_action", "settings_changed",
-	"dir_changed",
+	"dir_changed", "dir_import",
 }
 
 // NotifyLockAliases are the [[notify.channel]].events names that select

@@ -1,0 +1,306 @@
+package main
+
+// This file: the import of a file into the own directory (SPEC §26.1):
+// dir import checks a file and, with --apply, imports what the check
+// reported; dir apply imports a file that describes the wanted state.
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"aldap/internal/migrate"
+)
+
+const importPath = "/v1/dir/import"
+
+// importAnswer mirrors the answer of /v1/dir/import, a refusal included.
+type importAnswer struct {
+	Code string `json:"code"`
+	migrate.Result
+}
+
+func cmdDirImport(s *session, _ []string) error {
+	return s.dirImport(s.o.update, s.o.apply)
+}
+
+func cmdDirApply(s *session, _ []string) error {
+	return s.dirImport(true, true)
+}
+
+// dirImport checks the file of --file and, when apply is set, imports it
+// once the check is confirmed.
+func (s *session) dirImport(update, apply bool) error {
+	data, format, err := s.importFile()
+	if err != nil {
+		return err
+	}
+	c, err := s.client()
+	if err != nil {
+		return err
+	}
+	q, err := s.importQuery(c, format, update)
+	if err != nil {
+		return err
+	}
+	check, err := c.dirImport(s, q, data)
+	if err != nil {
+		return err
+	}
+	if s.o.json && (!apply || !check.Report.Changes()) {
+		return s.printJSON(check)
+	}
+	if !s.o.json {
+		if err := s.printReport(check.Report); err != nil {
+			return err
+		}
+	}
+	switch {
+	case !apply:
+		fmt.Fprintln(s.out(), "nothing changed; --apply imports this")
+		return nil
+	case !check.Report.Changes():
+		fmt.Fprintln(s.out(), "nothing to import: the directory already matches the file")
+		return nil
+	}
+	if err := s.confirm("import " + check.Report.Summary()); err != nil {
+		return err
+	}
+	q.Set("apply", "true")
+	q.Set("confirm", check.Confirm)
+	res, err := c.dirImport(s, q, data)
+	var changed importChanged
+	if errors.As(err, &changed) && !s.o.json {
+		fmt.Fprintln(s.out(), "the directory changed since the check; nothing was imported. The new check:")
+		return errors.Join(err, s.printReport(changed.res.Report))
+	}
+	if err != nil {
+		return err
+	}
+	if s.o.json {
+		return s.printJSON(res)
+	}
+	fmt.Fprintln(s.out(), appliedLine(res.Report))
+	return nil
+}
+
+// importQuery is the query of a check: the format, --update and the
+// unit of --unit.
+func (s *session) importQuery(c *client, format string, update bool) (url.Values, error) {
+	q := url.Values{"format": {format}}
+	if update {
+		q.Set("update", "true")
+	}
+	if !s.given("unit") {
+		return q, nil
+	}
+	if strings.TrimSpace(s.o.unit) == "" {
+		return nil, usageError{"--unit names a unit: its name, DN or entryUUID"}
+	}
+	id, err := resolveOU(s.ctx(), c, s.o.unit)
+	if err != nil {
+		return nil, err
+	}
+	q.Set("unit", id)
+	return q, nil
+}
+
+// appliedLine says what an applied import did.
+func appliedLine(r *migrate.Report) string {
+	p := r.Passwords
+	line := "imported: " + r.Summary()
+	if p.Stored+p.Failed > 0 {
+		line += fmt.Sprintf("; %d password hashes stored", p.Stored)
+	}
+	if p.Failed > 0 {
+		line += fmt.Sprintf(", %d could not be stored: see the log of the daemon", p.Failed)
+	}
+	return line
+}
+
+// importChanged is an import refused because its check no longer holds;
+// res is the new check.
+type importChanged struct {
+	code string
+	res  migrate.Result
+}
+
+func (e importChanged) Error() string {
+	if e.code == "changed" {
+		return "the directory changed since the check: run the command again"
+	}
+	return "the confirmation of the check no longer holds: run the command again"
+}
+
+// dirImport sends the file; a refused confirmation comes back as an
+// importChanged error with the new check.
+func (c *client) dirImport(s *session, q url.Values, data []byte) (migrate.Result, error) {
+	path := importPath + "?" + q.Encode()
+	b, err := c.request(s.ctx(), http.MethodPost, path, "application/octet-stream", data)
+	var ae *apiError
+	if errors.As(err, &ae) && ae.Status == http.StatusConflict {
+		var a importAnswer
+		if derr := decodeInto(importPath, b, &a); derr != nil {
+			return migrate.Result{}, derr
+		}
+		return migrate.Result{}, importChanged{code: a.Code, res: a.Result}
+	}
+	if errors.As(err, &ae) && ae.Code == "format" {
+		var fe struct {
+			Line int `json:"line"`
+		}
+		if derr := decodeInto(importPath, b, &fe); derr == nil && fe.Line > 0 {
+			return migrate.Result{}, fmt.Errorf("%s: line %d: %w", s.o.file, fe.Line, err)
+		}
+	}
+	if err != nil {
+		return migrate.Result{}, err
+	}
+	var res migrate.Result
+	if err := decodeInto(importPath, b, &res); err != nil {
+		return res, err
+	}
+	if res.Report == nil {
+		return res, fmt.Errorf("%s: the answer holds no report", importPath)
+	}
+	return res, nil
+}
+
+// importFile reads --file, at most migrate.MaxFile bytes, and names its
+// format: --file-format, else the extension.
+func (s *session) importFile() ([]byte, string, error) {
+	if s.o.file == "" {
+		return nil, "", usageError{"--file is required"}
+	}
+	format := strings.ToLower(s.o.fileFormat)
+	if format == "" {
+		switch strings.ToLower(filepath.Ext(s.o.file)) {
+		case ".ldif", ".ldf":
+			format = migrate.FormatLDIF
+		case ".csv":
+			format = migrate.FormatCSV
+		default:
+			return nil, "", usageError{"--file-format ldif or csv: the extension of " + s.o.file + " names neither"}
+		}
+	}
+	if format != migrate.FormatLDIF && format != migrate.FormatCSV {
+		return nil, "", usageError{"--file-format is ldif or csv"}
+	}
+	f, err := os.Open(s.o.file)
+	if err != nil {
+		return nil, "", fmt.Errorf("read the file: %w", err)
+	}
+	defer func() { _ = f.Close() }() //nolint:errcheck // read-only file
+	data, err := io.ReadAll(io.LimitReader(f, migrate.MaxFile+1))
+	if err != nil {
+		return nil, "", fmt.Errorf("read the file: %w", err)
+	}
+	if len(data) > migrate.MaxFile {
+		return nil, "", fmt.Errorf("%s is larger than %d MiB: split it", s.o.file, migrate.MaxFile>>20)
+	}
+	return data, format, nil
+}
+
+// reasonText names a reason of a report.
+var reasonText = map[string]string{
+	migrate.ReasonExists:        "the value is used by another entry",
+	migrate.ReasonInvalid:       "the directory does not take the value",
+	migrate.ReasonRequired:      "a required field is missing",
+	migrate.ReasonCycle:         "groups that hold each other",
+	migrate.ReasonDiffers:       "differs from the entry here; --update changes it",
+	migrate.ReasonMarked:        "the entry here is marked for deletion",
+	migrate.ReasonDuplicate:     "the file has it twice",
+	migrate.ReasonComputer:      "a computer account",
+	migrate.ReasonUnit:          "its unit could not be made",
+	migrate.ReasonKind:          "the source is another kind of entry here",
+	migrate.ReasonInUse:         "the unit is the search base of a profile",
+	migrate.ReasonRefused:       "refused",
+	migrate.ReasonNoField:       "no such field",
+	migrate.ReasonBinary:        "pictures and certificates are not kept",
+	migrate.ReasonMoreValues:    "the field holds one value: the first is moved",
+	migrate.ReasonBadValue:      "a value the field does not take",
+	migrate.ReasonWeak:          "weak",
+	migrate.ReasonUnknown:       "not supported",
+	migrate.ReasonCost:          "costs above the limits",
+	migrate.ReasonMemberMissing: "a member is neither in the file nor here",
+	migrate.ReasonMemberSkipped: "a member is skipped",
+	migrate.ReasonMembers:       "the members were refused",
+}
+
+func reason(code string) string {
+	if t, ok := reasonText[code]; ok {
+		return t
+	}
+	return code
+}
+
+// printReport prints a report: the counts, then what is skipped, not
+// moved, the passwords and the notes.
+func (s *session) printReport(r *migrate.Report) error {
+	if r == nil {
+		return nil
+	}
+	w := s.out()
+	tw := table(w)
+	fmt.Fprintln(tw, "\tCREATE\tUPDATE\tUNCHANGED\tSKIP")
+	for _, row := range []struct {
+		name string
+		c    migrate.Counts
+	}{{"units", r.Units}, {"users", r.Users}, {"groups", r.Groups}} {
+		fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t%d\n", row.name, row.c.Create, row.c.Update, row.c.Unchanged, row.c.Skip)
+	}
+	errs := []error{tw.Flush()}
+	if r.Ignored > 0 {
+		fmt.Fprintf(w, "ignored: %d entries (the root, containers, system entries)\n", r.Ignored)
+	}
+	if len(r.Skipped) > 0 {
+		fmt.Fprintln(w, "skipped:")
+		tw = table(w)
+		for _, it := range r.Skipped {
+			fmt.Fprintf(tw, "  line %d\t%s %s\t%s\n", it.Line, it.Kind, it.Name, itemReason(it))
+		}
+		errs = append(errs, tw.Flush())
+	}
+	if len(r.Updated) > 0 {
+		fmt.Fprintln(w, "updated:")
+		for _, it := range r.Updated {
+			fmt.Fprintf(w, "  %s %s: %s\n", it.Kind, it.Name, strings.Join(it.Fields, ", "))
+		}
+	}
+	if len(r.NotMoved) > 0 {
+		fmt.Fprintln(w, "fields that are not moved:")
+		tw = table(w)
+		for _, n := range r.NotMoved {
+			fmt.Fprintf(tw, "  %s %s\t%d entries\t%s\n", n.Kind, n.Attr, n.Entries, reason(n.Reason))
+		}
+		errs = append(errs, tw.Flush())
+	}
+	p := r.Passwords
+	fmt.Fprintf(w, "passwords: %d moved, %d kept (own password here), %d users without one\n", p.Moved, p.Kept, p.Without)
+	for _, u := range p.Unsafe {
+		fmt.Fprintf(w, "  not moved, %s (%s): %s\n", u.Scheme, reason(u.Reason), strings.Join(u.Accounts, ", "))
+	}
+	if len(r.Notes) > 0 {
+		fmt.Fprintln(w, "notes:")
+		for _, it := range r.Notes {
+			fmt.Fprintf(w, "  %s %s: %s\n", it.Kind, it.Name, itemReason(it))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func itemReason(it migrate.Item) string {
+	t := reason(it.Reason)
+	if it.Field != "" {
+		t = it.Field + ": " + t
+	}
+	if it.Message != "" && (it.Reason == migrate.ReasonRefused || it.Reason == migrate.ReasonMembers) {
+		t += " (" + it.Message + ")"
+	}
+	return t
+}

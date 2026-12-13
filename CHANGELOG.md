@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.27.0]
+- Stage 28a: the import of LDIF and CSV files into the own directory (`server.mode = "standalone"`, docs/standalone.md «Import from files»).
+- Every import is first a check: the report names what would be created, updated, left as it is and skipped, with the line and the reason, the attributes that are not moved and the password hashes that are not. The import runs only with the confirmation of that check, in one transaction, and imports exactly what the check showed; when the directory changed meanwhile, nothing changes and the new check is returned.
+- Units follow the tree of the file or go into one unit; groups keep their members, nested groups included; disabled users and the end of access are moved; attributes named like custom fields fill them. An existing entry changes only with `--update`; an import deletes nothing, and a repeat finds the same entries by the identifier of the other directory.
+- Password hashes `{SSHA}`, `{SSHA256}`, `{SSHA512}`, `{ARGON2}` and `{CRYPT}` (`$5$`, `$6$`, `$2a$`, `$2b$`, `$2y$`) move with their users and are replaced with argon2id at the first sign-in; plain text and weak or unknown schemes are not moved and are listed with their accounts.
+- API: `POST /v1/dir/import` (`dir:write`); event `dir_import`. CLI: `aldapctl dir import --file FILE [--apply] [--update] [--unit UNIT]` and `aldapctl dir apply --file FILE`.
+
 ## [0.26.0]
 - Stage 27c: the user page of a user of the own directory (`server.mode = "standalone"`, docs/web.md) shows the display name, the own SSH keys and the details the person changes.
 - With `[directory.posix] self_service_keys = true` the person adds and removes own SSH keys; custom fields of users marked «The user changes it» (`self_service`) are changed on the page. Each change asks for the current password and, with an authenticator app, its code; a refused key or value keeps what was typed and does not use the code up; a change of the entry meanwhile keeps the typed values.

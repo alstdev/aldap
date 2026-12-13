@@ -14,7 +14,7 @@ stores, keys and panels.
 
 | Works | Not yet available |
 |---|---|
-| organizational units, users and groups through the API (`/v1/dir`) and `aldapctl dir`; the history of every entry; the event `dir_changed`; the encrypted `directory.db`, its backup and restore; profiles (LDAP search and bind of applications), `memberOf`, own passwords, links for setting a password, the user page, 2FA, ALDAP blocks, the panel sign-in from the groups of the own directory; Linux fields and SSH keys; custom fields; marking users and groups for deletion and restoring them; mass actions with a confirmation; creating and changing users in the TUI; the pages Directory, Groups and Fields of the panel; own SSH keys and details on the user page | the final deletion after `privacy.grace_days` |
+| organizational units, users and groups through the API (`/v1/dir`) and `aldapctl dir`; the history of every entry; the event `dir_changed`; the encrypted `directory.db`, its backup and restore; profiles (LDAP search and bind of applications), `memberOf`, own passwords, links for setting a password, the user page, 2FA, ALDAP blocks, the panel sign-in from the groups of the own directory; Linux fields and SSH keys; custom fields; marking users and groups for deletion and restoring them; mass actions with a confirmation; creating and changing users in the TUI; the pages Directory, Groups and Fields of the panel; own SSH keys and details on the user page; the import of LDIF and CSV files with the password hashes they hold | the final deletion after `privacy.grace_days`; the import from an LDAP or AD server and keeping passwords at sign-in; the Import page of the panel |
 
 Without profiles the daemon starts with no LDAP listener; the API and the IPC socket work.
 
@@ -304,6 +304,94 @@ terminal; `--yes` does not confirm the list.
 
 Marking, restoring and disabling each send `dir_changed` (`action` = `delete`, `restore`,
 `disable`) and write to the history of the entry.
+
+## Import from files
+
+SPEC §26.1. A file of LDIF (RFC 2849) or CSV brings units, users and groups with their members,
+custom fields and password hashes into the own directory. Files up to 10 MiB.
+
+- Every import is first a check: the report says what would be created, updated, left as it is
+  and skipped, and why; nothing changes. The import itself runs only with the confirmation of that
+  check, for the same file and options, within 15 minutes. When the directory changed meanwhile so
+  that the report would differ, nothing changes and the answer is the new check.
+- The import is one transaction: either every entry of the report is stored, or none.
+- An entry that is already here is changed only with `--update` (`update=true`); without it, an
+  entry that differs is skipped with the reason `differs`. An import deletes nothing.
+- A repeat of the same file changes nothing: an entry is found again by the identifier of the
+  other directory (`entryUUID`, `objectGUID` or `nsUniqueId`), else by its login (users), its
+  name in the same unit (units) or its name (groups). A login here that belongs to another entry
+  of the other directory is another person: the entry is skipped with `exists`.
+- `dir_import` is sent once per import with the counts (docs/events.md); every created or changed
+  entry also sends `dir_changed` and writes its history.
+
+### What is moved
+
+| In the file | Here |
+|---|---|
+| `organizationalUnit` | a unit; the units of a DN follow its path without the root of the tree (the leading `dc`, `o`, `c`, `l`, `st`), so a container such as `cn=Users` becomes a unit of that name |
+| `inetOrgPerson`, `person`, `organizationalPerson`, `posixAccount`, `user`, `account`, `shadowAccount` | a user: `uid` (or `sAMAccountName`), names, `mail`, phones, `title`, `departmentNumber` (or `department`), `o` (or `company`), `employeeNumber` (or `employeeID`), `description`, `preferredLanguage`, `uidNumber`, `homeDirectory`, `loginShell`, `sshPublicKey` |
+| `groupOfNames`, `groupOfUniqueNames`, `posixGroup`, `group`, `groupOfMembers` | a group: `cn`, `description`, `gidNumber`; members from `member`, `uniqueMember` and `memberUid`, nested groups included |
+| an attribute named like a custom field of the same kind | the custom field |
+| `nsAccountLock: true`, `userAccountControl` with the flag «disabled», `pwdAccountLockedTime: 000001010000Z` | the user is disabled |
+| `accountExpires`, `shadowExpire` | the end of access |
+| `userPassword` | a password hash, see below |
+
+- Not moved: computer accounts (skipped with `computer`), the system entries of AD
+  (`isCriticalSystemObject`), containers and the root of the tree (counted as ignored), and the
+  attributes of the other directory itself (`objectClass`, identifiers, times, counters,
+  `memberOf`, the AD and Samba password attributes and the like), without a word.
+- Any other attribute is listed under «Fields that are not moved» with the number of entries and
+  the reason: no such field, a picture or certificate, a second value of a field that holds one,
+  or a value the field does not take. The entry itself is imported without it.
+- A required field missing or a value of a required field the directory refuses skips the entry
+  (`required`, `invalid`, `exists`). Groups that hold each other are skipped (`cycle`). A member
+  that is neither in the file nor here, or that is skipped, is a note of its group.
+- With `--unit` every user and group goes into that unit and the units of the file are ignored.
+  Without it, entries of a CSV file without `unit` and new groups go into the top-level unit
+  `people` (users) or `groups` (groups) when there is one, else into the root.
+
+### CSV
+
+The first line names the columns: the names of the fields of a user (as in `aldapctl dir user
+--attr`, custom fields included) and `unit`, `groups`, `disabled`, `expires`, `userPassword`.
+Columns are separated by `,`, or by `;` when the first line has `;` and no `,`.
+
+- One row is one user; an empty cell leaves the field out.
+- `unit` is a path of units from the root separated by `/` (`people/sales`); missing units are
+  created.
+- `groups` lists group names separated by `;`; a missing group is created. Nested groups come only
+  from LDIF.
+- `disabled` takes `true` or `false`; `expires` a date (`2027-01-31`) or a time (RFC 3339).
+- A field with several values takes them separated by `;`.
+
+### Password hashes
+
+A hash moves with its user and stays as it is until the first sign-in. At the first sign-in with
+the right password it is replaced with an argon2id hash of the own passwords. A password that
+breaks `[vault.policy]` or is in the list of breached passwords is kept as well and marked as one to
+change; the user page does not ask for the change yet. A user who already has an own password here
+keeps it: the hash of the file is not moved («kept»).
+
+| Moved | Not moved |
+|---|---|
+| `{SSHA}`, `{SSHA256}`, `{SSHA512}` with a salt of 4 bytes or more; `{ARGON2}` (argon2id, argon2i); `{CRYPT}` with `$5$`, `$6$` (up to 1,000,000 rounds) and `$2a$`, `$2b$`, `$2y$` (cost 4 to 14) | plain text, `{CLEARTEXT}`, `{MD5}`, `{SMD5}`, `{SHA}`, unsalted `{SHA256}`/`{SHA384}`/`{SHA512}`, other `{CRYPT}` (weak); higher costs (`cost`); any other scheme (`unknown`) |
+
+The report lists the accounts whose hash is not moved by scheme; they sign in after a link for
+setting a password. A hash is never in an answer, an event, a log or the backup in clear.
+
+### aldapctl
+
+```
+aldapctl dir import --file people.ldif
+aldapctl dir import --file people.ldif --apply
+aldapctl dir import --file staff.csv --unit sales --update --apply
+aldapctl dir apply --file directory.ldif --yes
+```
+
+`dir import` prints the check; with `--apply` it prints the check, asks to confirm what it does
+and imports exactly that. `dir apply` is `dir import --update --apply`: the file describes the
+wanted state, new entries are created and differing ones updated, nothing is deleted. The format
+follows the extension (`.ldif`, `.ldf`, `.csv`) or `--file-format`.
 
 ## Changes and history
 

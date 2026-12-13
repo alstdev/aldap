@@ -12,6 +12,7 @@ import (
 	"aldap/internal/directory"
 	"aldap/internal/events"
 	"aldap/internal/events/schematest"
+	"aldap/internal/migrate"
 	"aldap/internal/store"
 )
 
@@ -298,7 +299,7 @@ func TestDir_NotStandalone(t *testing.T) {
 			dirRoutes = append(dirRoutes, rt)
 		}
 	}
-	if len(dirRoutes) != 24 {
+	if len(dirRoutes) != 25 {
 		t.Fatalf("dir routes: %d", len(dirRoutes))
 	}
 	for _, rt := range dirRoutes {
@@ -308,7 +309,9 @@ func TestDir_NotStandalone(t *testing.T) {
 		}
 	}
 	e2, _ := newDirEnv(t)
-	e2.s.o.Directory = directory.New(nil, directory.Options{})
+	notLoaded := directory.New(nil, directory.Options{})
+	e2.s.o.Directory = notLoaded
+	e2.s.o.Importer = &migrate.Importer{Dir: notLoaded}
 	for _, rt := range dirRoutes {
 		path, body := routeCall(rt)
 		if rt.Method == http.MethodDelete {

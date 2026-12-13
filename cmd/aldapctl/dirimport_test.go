@@ -1,0 +1,192 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"aldap/internal/api"
+	"aldap/internal/directory"
+	"aldap/internal/migrate"
+	"aldap/internal/vault"
+)
+
+// memVault keeps the hashes of an import in memory.
+type memVault struct {
+	mu     sync.Mutex
+	hashes map[string]string
+}
+
+func (v *memVault) HasOwn(string) (bool, error) { return false, nil }
+
+func (v *memVault) ImportHash(a vault.Account, value string) (bool, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if _, err := vault.ImportedScheme(value); err != nil {
+		return false, err
+	}
+	if v.hashes == nil {
+		v.hashes = map[string]string{}
+	}
+	changed := v.hashes[a.Key] != value
+	v.hashes[a.Key] = value
+	return changed, nil
+}
+
+// ctlImportHash is a salted SHA-1 of a test password.
+const ctlImportHash = "{SSHA}axjXroWdrjIVf38p0IUbdYaQZtQBAgMEBQYHCA=="
+
+const ctlImportLDIF = `dn: ou=staff,dc=example,dc=org
+objectClass: organizationalUnit
+ou: staff
+
+dn: uid=ann,ou=staff,dc=example,dc=org
+objectClass: inetOrgPerson
+uid: ann
+cn: Ann Example
+sn: Example
+mail: ann@example.org
+userPassword: ` + ctlImportHash + `
+
+dn: uid=old,ou=staff,dc=example,dc=org
+objectClass: inetOrgPerson
+uid: old
+cn: Old Hash
+sn: Hash
+userPassword: {MD5}Gh3JHJBzJcaScd3wyUS8cg==
+
+dn: cn=team,ou=staff,dc=example,dc=org
+objectClass: groupOfNames
+cn: team
+member: uid=ann,ou=staff,dc=example,dc=org
+`
+
+// newImportAPI is the real API with the own directory and the import.
+func newImportAPI(t *testing.T) (*realAPI, *directory.Directory, *memVault) {
+	t.Helper()
+	var d *directory.Directory
+	v := &memVault{}
+	r := newDirAPIWithMod(t, directory.Settings{BaseDN: "dc=example,dc=org", UniqueMail: true}, func(o *api.Options, dir *directory.Directory) {
+		d = dir
+		o.Importer = &migrate.Importer{Dir: dir, Vault: v, Account: func(u directory.User) vault.Account { return vault.Account{Key: "id:" + u.ID, Name: u.UID} }}
+	})
+	return r, d, v
+}
+
+func writeImport(t *testing.T, name, body string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// TestDirImportCommands runs dir import and dir apply against the real
+// API: a check changes nothing, --apply asks and imports, a repeat
+// changes nothing, dir apply updates what differs; no output holds the
+// hash.
+func TestDirImportCommands(t *testing.T) {
+	r, d, v := newImportAPI(t)
+	conn := r.conns(t)["ipc"]
+	if conn == nil {
+		conn = r.conns(t)["tcp"]
+	}
+	run := func(want int, stdin string, interactive bool, args ...string) string {
+		t.Helper()
+		res := runApp(t, stdin, interactive, append(append([]string{}, conn...), args...)...)
+		if res.code != want {
+			t.Fatalf("%v: exit %d (want %d)\nstdout %s\nstderr %s", args, res.code, want, res.stdout, res.stderr)
+		}
+		out := res.stdout + res.stderr
+		if strings.Contains(out, "axjXroWdrjIVf38p") || strings.Contains(out, "Gh3JHJBzJcaScd3w") {
+			t.Fatalf("the output holds a hash:\n%s", out)
+		}
+		return out
+	}
+	file := writeImport(t, "people.ldif", ctlImportLDIF)
+	out := run(0, "", false, "dir", "import", "--file", file)
+	for _, want := range []string{"users", "2", "not moved, {MD5} (weak): old", "nothing changed; --apply imports this"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("check output lacks %q:\n%s", want, out)
+		}
+	}
+	if _, n, _ := d.Users(directory.Query{}); n != 0 {
+		t.Fatalf("a check created %d users", n)
+	}
+	// Without a terminal and --yes nothing is imported.
+	if out := run(exitAborted, "", false, "dir", "import", "--file", file, "--apply"); !strings.Contains(out, "--yes") {
+		t.Fatalf("apply without --yes: %s", out)
+	}
+	// "n" on a terminal aborts.
+	run(exitAborted, "n\n", true, "dir", "import", "--file", file, "--apply")
+	if _, n, _ := d.Users(directory.Query{}); n != 0 {
+		t.Fatalf("an aborted import created %d users", n)
+	}
+	out = run(0, "y\n", true, "dir", "import", "--file", file, "--apply")
+	if !strings.Contains(out, "imported: create 1 unit, create 2 users, create 1 group, keep 1 password hash; 1 password hashes stored") {
+		t.Fatalf("apply output:\n%s", out)
+	}
+	users, n, err := d.Users(directory.Query{Name: "ann"})
+	if err != nil || n != 1 {
+		t.Fatalf("ann: %d %v", n, err)
+	}
+	if v.hashes["id:"+users[0].ID] != ctlImportHash {
+		t.Fatalf("hash: %v", v.hashes)
+	}
+	// A changed file without --update changes nothing.
+	changed := writeImport(t, "changed.ldif", strings.Replace(ctlImportLDIF, "cn: Ann Example", "cn: Ann Changed", 1))
+	if out := run(0, "", false, "dir", "import", "--file", changed); !strings.Contains(out, "differs from the entry here; --update changes it") {
+		t.Fatalf("differs:\n%s", out)
+	}
+	out = run(0, "", false, "dir", "apply", "--file", changed, "--yes")
+	if !strings.Contains(out, "update 1 user") {
+		t.Fatalf("dir apply:\n%s", out)
+	}
+	if u, err := d.User(users[0].ID); err != nil || u.CN != "Ann Changed" {
+		t.Fatalf("after dir apply: %+v %v", u, err)
+	}
+	// The JSON answer is the report.
+	if out := run(0, "", false, "dir", "import", "--file", changed, "--json"); !strings.Contains(out, `"unchanged": 2`) || !strings.Contains(out, `"confirm"`) {
+		t.Fatalf("json:\n%s", out)
+	}
+}
+
+// TestDirImportCommands_Refusals: a bad file or flag changes nothing and
+// says why.
+func TestDirImportCommands_Refusals(t *testing.T) {
+	r, d, _ := newImportAPI(t)
+	conn := r.conns(t)["tcp"]
+	big := filepath.Join(t.TempDir(), "big.csv")
+	if err := os.WriteFile(big, []byte(strings.Repeat("x", migrate.MaxFile+1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		args []string
+		code int
+		want string
+	}{
+		{"no file", []string{"dir", "import"}, exitUsage, "--file is required"},
+		{"unknown extension", []string{"dir", "import", "--file", writeImport(t, "people.txt", ctlImportLDIF)}, exitUsage, "--file-format ldif or csv"},
+		{"bad format", []string{"dir", "import", "--file", writeImport(t, "p.ldif", ctlImportLDIF), "--file-format", "xml"}, exitUsage, "--file-format is ldif or csv"},
+		{"empty unit", []string{"dir", "import", "--file", writeImport(t, "p.ldif", ctlImportLDIF), "--unit", ""}, exitUsage, "--unit names a unit"},
+		{"unknown unit", []string{"dir", "import", "--file", writeImport(t, "p.ldif", ctlImportLDIF), "--unit", "nowhere"}, exitError, "no such entry"},
+		{"too large", []string{"dir", "import", "--file", big}, exitError, "larger than 10 MiB"},
+		{"missing file", []string{"dir", "import", "--file", filepath.Join(t.TempDir(), "none.ldif")}, exitError, "read the file"},
+		{"parse error", []string{"dir", "import", "--file", writeImport(t, "bad.ldif", "dn: ou=a,dc=example,dc=org\nou: a\n\nchangetype: delete\n")}, exitError, "line 4"},
+		{"update on apply", []string{"dir", "apply", "--file", writeImport(t, "p.ldif", ctlImportLDIF), "--update"}, exitUsage, "update"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := runApp(t, "", false, append(append([]string{}, conn...), tc.args...)...)
+			if res.code != tc.code || !strings.Contains(res.stdout+res.stderr, tc.want) {
+				t.Fatalf("exit %d (want %d)\n%s%s", res.code, tc.code, res.stdout, res.stderr)
+			}
+		})
+	}
+	if _, n, _ := d.Users(directory.Query{}); n != 0 {
+		t.Fatalf("a refusal created %d users", n)
+	}
+}

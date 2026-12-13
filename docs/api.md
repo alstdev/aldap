@@ -73,7 +73,7 @@ All answers are JSON except `GET /v1/config` (`application/toml`), `/metrics` (P
 | `GET /v1/store` | state of the store (`mode`, `configured`, `state` = `none`/`locked`/`unlocked`, `reason`, `half2` = `file`/`keyholder`, `schema`, `blocks`, `admins`); never a key |
 | `POST /v1/store/unlock` (`admin`) | one more request for the second key half (`503 unavailable` with the reason when it fails) |
 | `GET /v1/store/backup` (`admin`) | `application/x-tar` with a copy of `vault.db`, `replica.db` and, in `standalone`, `directory.db`, all taken at one moment (`Cache-Control: no-store`) |
-| `GET/POST /v1/dir/ous`, `GET/PATCH/DELETE /v1/dir/ous/{id}`, `GET/POST /v1/dir/users`, `GET/PATCH/DELETE /v1/dir/users/{id}`, `POST /v1/dir/users/{id}/restore`, `POST /v1/dir/users/bulk`, `GET/POST /v1/dir/groups`, `GET/PATCH/DELETE /v1/dir/groups/{id}`, `POST /v1/dir/groups/{id}/restore`, `GET/POST /v1/dir/fields`, `GET/PATCH/DELETE /v1/dir/fields/{name}`, `POST /v1/dir/fields/{name}/restore` (`dir:read` / `dir:write`) | the own directory of `server.mode = standalone` (`internal/directory`, [below](#own-directory)); `404 not_standalone` in other modes |
+| `GET/POST /v1/dir/ous`, `GET/PATCH/DELETE /v1/dir/ous/{id}`, `GET/POST /v1/dir/users`, `GET/PATCH/DELETE /v1/dir/users/{id}`, `POST /v1/dir/users/{id}/restore`, `POST /v1/dir/users/bulk`, `GET/POST /v1/dir/groups`, `GET/PATCH/DELETE /v1/dir/groups/{id}`, `POST /v1/dir/groups/{id}/restore`, `GET/POST /v1/dir/fields`, `GET/PATCH/DELETE /v1/dir/fields/{name}`, `POST /v1/dir/fields/{name}/restore`, `POST /v1/dir/import` (`dir:read` / `dir:write`) | the own directory of `server.mode = standalone` (`internal/directory`, [below](#own-directory)); `404 not_standalone` in other modes |
 | `GET /v1/admin/totp` (IPC socket only) | name, 2FA secret and `otpauth` URI of the emergency administrator of the panel for `aldapctl admin totp-show` (`Cache-Control: no-store`); `404` when none is configured (docs/web-api.md) |
 | `GET /metrics` | `metrics.Handler` |
 | `GET /healthz`, `/readyz` | process alive; every `proxy` profile has an upstream server `up` |
@@ -142,6 +142,18 @@ SPEC §25, §29.2; docs/standalone.md. `{id}` is the `entryUUID` of the entry.
   `"confirm": <value>` in the body runs it within 15 minutes. The value holds for these users in
   their current versions only: a change of any of them, of the list or a restart of aldap asks
   again. All changes of one call are written at once.
+- Import (SPEC §26.1, docs/standalone.md «Import from files»): `POST /v1/dir/import?format=ldif|csv`
+  with the file as the body (at most 10 MiB, `413 too_large` above). `update=true` changes existing
+  entries that differ; `unit=<entryUUID>` puts every entry into that unit. Without `apply=true` it
+  is a check: `{"report": …, "applied": false, "confirm": …, "expires": …}` and nothing changes.
+  `apply=true&confirm=<value>` with the same file and options imports exactly the checked entries in
+  one transaction and answers `{"report": …, "applied": true}` with `passwords.stored` and
+  `passwords.failed`. A confirmation that is missing, of another file or options, or expired is
+  `409 confirm`; a directory that changed so that the report differs is `409 changed`; both carry
+  the new check. A file that does not parse is `400 format` with `"line"`. The report lists the
+  counts per kind, `skipped` (with `line`, `reason`, `field`), `not_moved` (attribute, number of
+  entries, reason), `passwords` (moved, kept, without, `unsafe` by scheme with the accounts),
+  `updated` (with the fields), `created` and `notes`. Password hashes are never in an answer.
 
 ### Events and SSE
 

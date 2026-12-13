@@ -23,6 +23,8 @@ import (
 	"aldap/internal/directory"
 	"aldap/internal/dirstate"
 	"aldap/internal/ldapfilter"
+	"aldap/internal/migrate"
+	"aldap/internal/vault"
 	"aldap/internal/vdir"
 )
 
@@ -96,6 +98,28 @@ func ownAccount(e directory.Entry) dirstate.Account {
 	ownKeys().Apply(&a, func(n string) []string { return e.Attrs[n] })
 	a.SetOwnState(func(n string) []string { return e.Attrs[n] })
 	return a
+}
+
+// importAccount is the account of an imported user as the sign-in names
+// it, so an imported hash is found by the bind of that user.
+func importAccount(u directory.User) vault.Account {
+	a := dirstate.Account{DN: u.DN, SAM: u.UID, UPN: u.Mail}
+	ownKeys().Apply(&a, func(n string) []string {
+		if n == dirstate.OwnIDAttr {
+			return []string{u.ID}
+		}
+		return nil
+	})
+	return vaultAccount(a)
+}
+
+// importer imports files into the own directory; the password hashes go
+// to the own passwords. Without both there is no import.
+func (v *vaultState) importer() api.Importer {
+	if v.dir == nil || v.pw == nil {
+		return nil
+	}
+	return &migrate.Importer{Dir: v.dir, Vault: v.pw, Account: importAccount, Events: v.ev, Logger: v.log, Now: v.now}
 }
 
 func buildOwnIndex(es []directory.Entry) *ownIndex {

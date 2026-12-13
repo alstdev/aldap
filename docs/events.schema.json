@@ -27,7 +27,7 @@
         "totp_enrolled", "totp_reset", "self_enrolled",
         "web_login_ok", "web_login_fail", "web_blocked",
         "admin_action", "settings_changed",
-        "dir_changed"
+        "dir_changed", "dir_import"
       ]
     },
     "level": { "type": "string", "enum": ["low", "medium", "high"] },
@@ -113,6 +113,27 @@
               "target": { "type": "string" },
               "fields": { "type": "array", "items": { "type": "string" } },
               "by": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "dir_import" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["format", "by", "created", "updated", "unchanged", "skipped", "passwords"],
+            "additionalProperties": false,
+            "properties": {
+              "format": { "enum": ["ldif", "csv"] },
+              "by": { "type": "string" },
+              "created": { "type": "integer", "minimum": 0 },
+              "updated": { "type": "integer", "minimum": 0 },
+              "unchanged": { "type": "integer", "minimum": 0 },
+              "skipped": { "type": "integer", "minimum": 0 },
+              "passwords": { "type": "integer", "minimum": 0 }
             }
           }
         }

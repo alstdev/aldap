@@ -73,6 +73,9 @@ const (
 	// §29.1): what changed and the names of the fields, never their
 	// values.
 	DirChanged = "dir_changed"
+	// DirImport reports an import applied to the own directory (SPEC
+	// §26.1): the numbers of entries, never their values.
+	DirImport = "dir_import"
 )
 
 // Levels.

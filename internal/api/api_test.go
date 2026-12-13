@@ -293,6 +293,10 @@ func routeCall(rt Route) (path, body string) {
 	if strings.HasPrefix(rt.Path, "/v1/dir/") && (rt.Method == http.MethodPost || rt.Method == http.MethodPatch) {
 		body = "{}"
 	}
+	if rt.Path == "/v1/dir/import" {
+		path += "?format=ldif"
+		body = "dn: ou=a,dc=example,dc=org\nobjectClass: organizationalUnit\nou: a\n"
+	}
 	return path, body
 }
 

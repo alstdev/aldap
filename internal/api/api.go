@@ -124,6 +124,9 @@ type Options struct {
 	Vault Vault
 	// Directory serves /v1/dir (nil = server.mode is not standalone).
 	Directory Directory
+	// Importer serves /v1/dir/import (nil = server.mode is not
+	// standalone).
+	Importer Importer
 	// Emergency gives the 2FA secret of the emergency administrator for
 	// aldapctl admin totp-show (nil = no web API).
 	Emergency EmergencyAdmin
@@ -206,6 +209,7 @@ var routeTable = []route{
 	{Route{"DELETE", "/v1/dir/users/{id}", ScopeDirWrite}, (*Server).handleDirUserDelete},
 	{Route{"POST", "/v1/dir/users/{id}/restore", ScopeDirWrite}, (*Server).handleDirUserRestore},
 	{Route{"POST", "/v1/dir/users/bulk", ScopeDirWrite}, (*Server).handleDirBulk},
+	{Route{"POST", "/v1/dir/import", ScopeDirWrite}, (*Server).handleDirImport},
 	{Route{"GET", "/v1/dir/groups", ScopeDirRead}, (*Server).handleDirGroups},
 	{Route{"POST", "/v1/dir/groups", ScopeDirWrite}, (*Server).handleDirGroupCreate},
 	{Route{"GET", "/v1/dir/groups/{id}", ScopeDirRead}, (*Server).handleDirGroup},
