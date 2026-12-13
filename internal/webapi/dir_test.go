@@ -267,7 +267,7 @@ func TestRouteTable_SPEC258(t *testing.T) {
 		}
 	}
 	for _, rt := range Routes() {
-		if rt.Own && !strings.HasPrefix(rt.Path, adminPrefix+"dir/") {
+		if rt.Own && !strings.HasPrefix(rt.Path, adminPrefix+"dir/") && !slices.Contains(portalSelfRoutes, rt.Method+" "+rt.Path) {
 			t.Errorf("%s %s: only the calls of the own directory depend on it", rt.Method, rt.Path)
 		}
 	}

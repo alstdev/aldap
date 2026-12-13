@@ -368,6 +368,9 @@ func (c *controller) PortalAccount(key string) (webapi.PortalAccount, error) {
 	if out.TOTP, err = v.pw.TOTPEnrolled(key); err != nil {
 		return webapi.PortalAccount{}, vaultAPIError(err)
 	}
+	if out.Directory, err = c.portalDirectory(v, u); err != nil {
+		return webapi.PortalAccount{}, err
+	}
 	return out, nil
 }
 
@@ -466,38 +469,49 @@ func (c *controller) PortalChangePassword(ctx context.Context, key, current, cod
 	if err != nil {
 		return err
 	}
+	confirm, err := portalConfirm(ctx, v, key, current, code)
+	if err != nil {
+		return err
+	}
+	return portalError(v.pw.SetPasswordAfter(ctx, vaultAccount(u.acct), []byte(password), vault.ViaChange, confirm))
+}
+
+// portalConfirm checks the current password and, when 2FA is connected,
+// that the code is valid; the returned confirmation uses the code up
+// (nil without 2FA). A step that changes something runs it last, once
+// the change passed every check.
+func portalConfirm(ctx context.Context, v *vaultState, key, current, code string) (func() error, error) {
 	out, err := v.pw.Check(ctx, key, []byte(current))
 	if err != nil {
-		return portalError(err)
+		return nil, portalError(err)
 	}
 	if out != vault.OK || current == "" {
-		return webapi.ErrPassword
+		return nil, webapi.ErrPassword
 	}
 	enrolled, err := v.pw.TOTPEnrolled(key)
 	if err != nil {
-		return vaultAPIError(err)
+		return nil, vaultAPIError(err)
 	}
-	var confirm func() error
-	if enrolled {
-		ok, err := v.pw.TOTPValid(key, code)
-		if err != nil && !errors.Is(err, vault.ErrNotFound) {
+	if !enrolled {
+		return nil, nil
+	}
+	ok, err := v.pw.TOTPValid(key, code)
+	if err != nil && !errors.Is(err, vault.ErrNotFound) {
+		return nil, vaultAPIError(err)
+	}
+	if !ok {
+		return nil, webapi.ErrCode
+	}
+	return func() error {
+		ok, err := v.pw.CheckTOTP(key, code)
+		switch {
+		case err != nil && !errors.Is(err, vault.ErrNotFound):
 			return vaultAPIError(err)
-		}
-		if !ok {
+		case !ok:
 			return webapi.ErrCode
 		}
-		confirm = func() error {
-			ok, err := v.pw.CheckTOTP(key, code)
-			switch {
-			case err != nil && !errors.Is(err, vault.ErrNotFound):
-				return err
-			case !ok:
-				return webapi.ErrCode
-			}
-			return nil
-		}
-	}
-	return portalError(v.pw.SetPasswordAfter(ctx, vaultAccount(u.acct), []byte(password), vault.ViaChange, confirm))
+		return nil
+	}, nil
 }
 
 // PortalTOTPStart implements webapi.Portal: a new secret waits in memory

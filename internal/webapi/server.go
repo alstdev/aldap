@@ -225,6 +225,9 @@ var routeTable = []route{
 	{Route: Route{Method: "POST", Path: portalPrefix + "password/change", App: AppPortal, Session: true}, h: (*Server).handlePortalChangePassword},
 	{Route: Route{Method: "POST", Path: portalPrefix + "totp/start", App: AppPortal, Session: true}, h: (*Server).handlePortalTOTPStart},
 	{Route: Route{Method: "POST", Path: portalPrefix + "totp/confirm", App: AppPortal, Session: true}, h: (*Server).handlePortalTOTPConfirm},
+	{Route: Route{Method: "POST", Path: portalPrefix + "keys", App: AppPortal, Own: true, Session: true}, h: (*Server).handlePortalKeyAdd},
+	{Route: Route{Method: "POST", Path: portalPrefix + "keys/remove", App: AppPortal, Own: true, Session: true}, h: (*Server).handlePortalKeyRemove},
+	{Route: Route{Method: "POST", Path: portalPrefix + "details", App: AppPortal, Own: true, Session: true}, h: (*Server).handlePortalDetails},
 }
 
 func init() {

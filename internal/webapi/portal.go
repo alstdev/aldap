@@ -3,7 +3,8 @@ package webapi
 // This file: the calls of the user page (SPEC §22): the sign-in in two
 // steps, the first own password with a link or with the password of the
 // directory in the transition period, the change of the password and the
-// connection of 2FA. The page exists in vault mode only.
+// connection of 2FA. The page exists in vault mode only; standalone adds
+// the changes of the own entry (portaldir.go).
 
 import (
 	"context"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"aldap/internal/directory"
 	"aldap/internal/events"
 	"aldap/internal/vault"
 )
@@ -90,6 +92,9 @@ type PortalAccount struct {
 	PasswordSet *time.Time `json:"password_set,omitempty"`
 	// TOTP reports connected 2FA.
 	TOTP bool `json:"totp"`
+	// Directory is the own entry in server.mode = standalone; absent
+	// elsewhere.
+	Directory *PortalDirectory `json:"directory,omitempty"`
 }
 
 // Portal is what the daemon provides for the user page. It follows the
@@ -134,6 +139,17 @@ type Portal interface {
 	// PortalTOTPConfirm connects the secret of PortalTOTPStart once the
 	// current password and a code confirm it.
 	PortalTOTPConfirm(ctx context.Context, key, password, code string) error
+	// PortalKeys adds or removes an own SSH key once the current password
+	// and, with 2FA, a code confirm it: ErrPassword and ErrCode as in
+	// PortalChangePassword; api.ErrNotFound outside server.mode =
+	// standalone or without [directory.posix] self_service_keys; the
+	// errors of the own directory for a refused change. The code is used
+	// up only for a change that is stored.
+	PortalKeys(ctx context.Context, key, password, code string, ch directory.KeyChange) error
+	// PortalDetails changes the custom fields the person changes (SPEC
+	// §25.5), confirmed as PortalKeys; any other field is refused as
+	// invalid.
+	PortalDetails(ctx context.Context, key, password, code string, fields map[string][]string, version *int64) error
 }
 
 // PortalLoginRequest is the first step of the sign-in form.
@@ -524,6 +540,8 @@ func (s *Server) userStep(w http.ResponseWriter, c *call, uniform bool, step fun
 		} else {
 			writeError(w, http.StatusForbidden, "invalid_code", "the code was not accepted")
 		}
+	case isDirError(err):
+		s.dirError(w, err)
 	default:
 		s.panelError(w, err)
 	}

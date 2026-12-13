@@ -4,13 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"aldap/internal/api"
 	"aldap/internal/config"
+	"aldap/internal/directory"
 	"aldap/internal/events"
 	"aldap/internal/totp"
 	"aldap/internal/vault"
@@ -356,6 +359,11 @@ type fakeUser struct {
 	last        uint64
 	link        string
 	pending     []byte
+	// sshKeys are the fingerprints of the own SSH keys and fields the
+	// values of the custom fields of the own entry at version.
+	sshKeys []string
+	fields  map[string][]string
+	version int64
 }
 
 // fakeMinLength is the one rule of the fake policy.
@@ -376,6 +384,8 @@ type fakePortal struct {
 	// onSignIn and onCode run when a password or a code was accepted,
 	// before the answer: something that happens during the check.
 	onSignIn, onCode func(key string)
+	// keys is [directory.posix] self_service_keys.
+	keys bool
 }
 
 func newFakePortal(now func() time.Time) *fakePortal {
@@ -624,4 +634,89 @@ func (e *env) page(l PortalLogin, method, path string, body any) resp {
 		q.body = map[string]string{}
 	}
 	return e.do(q)
+}
+
+// fakeFieldRoom is the one custom field the users of the fake change.
+const fakeFieldRoom = "room"
+
+// selfStep checks the password and the code of a change of the own entry
+// as the daemon does; the code is used up by the returned confirmation.
+func (p *fakePortal) selfStep(key, password, code string) (*fakeUser, func() error, error) {
+	u := p.users[key]
+	switch {
+	case p.down:
+		return nil, nil, api.ErrStoreLocked
+	case u == nil:
+		return nil, nil, api.ErrNotFound
+	case password == "" || password != u.password:
+		return nil, nil, ErrPassword
+	}
+	if _, ok := totp.Verify(u.secret, code, p.now(), u.last); u.enrolled && !ok {
+		return nil, nil, ErrCode
+	}
+	return u, func() error {
+		if u.enrolled && !p.code(u, code) {
+			return ErrCode
+		}
+		return nil
+	}, nil
+}
+
+// PortalKeys of the fake: a key is its own fingerprint; "bad" is refused.
+func (p *fakePortal) PortalKeys(_ context.Context, key, password, code string, ch directory.KeyChange) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.keys {
+		return api.ErrNotFound
+	}
+	u, confirm, err := p.selfStep(key, password, code)
+	if err != nil {
+		return err
+	}
+	at := slices.Index(u.sshKeys, ch.Remove)
+	switch {
+	case ch.Add == "bad":
+		return &directory.FieldError{Field: "sshPublicKey", Msg: "refused", Err: directory.ErrInvalid}
+	case ch.Add != "" && slices.Contains(u.sshKeys, ch.Add):
+		return &directory.FieldError{Field: "sshPublicKey", Msg: "the user has this key already", Err: directory.ErrExists}
+	case ch.Add == "" && at < 0:
+		return directory.ErrNotFound
+	}
+	if err := confirm(); err != nil {
+		return err
+	}
+	if ch.Add != "" {
+		u.sshKeys = append(u.sshKeys, ch.Add)
+	} else {
+		u.sshKeys = slices.Delete(u.sshKeys, at, at+1)
+	}
+	u.version++
+	return nil
+}
+
+// PortalDetails of the fake: only fakeFieldRoom is changed by the user.
+func (p *fakePortal) PortalDetails(_ context.Context, key, password, code string, fields map[string][]string, version *int64) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	u, confirm, err := p.selfStep(key, password, code)
+	if err != nil {
+		return err
+	}
+	for name := range fields {
+		if name != fakeFieldRoom {
+			return &directory.FieldError{Field: name, Msg: "the user does not change this field", Err: directory.ErrInvalid}
+		}
+	}
+	if version != nil && *version != u.version {
+		return directory.ErrChanged
+	}
+	if err := confirm(); err != nil {
+		return err
+	}
+	if u.fields == nil {
+		u.fields = map[string][]string{}
+	}
+	maps.Copy(u.fields, fields)
+	u.version++
+	return nil
 }

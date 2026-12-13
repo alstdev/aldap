@@ -179,6 +179,21 @@ func (s *Server) own(w http.ResponseWriter) (api.Directory, bool) {
 	return s.o.Own, true
 }
 
+// dirErrors are the errors dirError names.
+var dirErrors = []error{errUnknownMember, errAmbiguous, directory.ErrConfirm, directory.ErrNotFound, directory.ErrInvalid,
+	directory.ErrExists, directory.ErrNotEmpty, directory.ErrCycle, directory.ErrChanged, directory.ErrConflict,
+	directory.ErrDeleted, directory.ErrNotDeleted, directory.ErrInUse, directory.ErrUnavailable}
+
+// isDirError reports an error of the own directory.
+func isDirError(err error) bool {
+	for _, e := range dirErrors {
+		if errors.Is(err, e) {
+			return true
+		}
+	}
+	return false
+}
+
 // dirError maps the errors of the own directory to answers; a refused
 // value is named.
 func (s *Server) dirError(w http.ResponseWriter, err error) {

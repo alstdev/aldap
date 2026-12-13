@@ -712,8 +712,8 @@ func TestPortal_Routes(t *testing.T) {
 			t.Errorf("%s: a step without a session", name)
 		}
 	}
-	if n != 12 {
-		t.Errorf("%d calls of the page, want 12", n)
+	if n != 15 {
+		t.Errorf("%d calls of the page, want 15", n)
 	}
 }
 
@@ -841,10 +841,19 @@ func TestSessions_EndedRecord(t *testing.T) {
 	}
 }
 
+// portalSelfRoutes are the changes of the own entry on the user page
+// (Stage 27): they exist only in server.mode = standalone.
+var portalSelfRoutes = []string{
+	"POST " + portalPrefix + "keys",
+	"POST " + portalPrefix + "keys/remove",
+	"POST " + portalPrefix + "details",
+}
+
 // TestPortalRoutes_NoDirectoryChanges covers TESTING 108 for the user
-// page: without self-service (Stage 27) a person changes only the own
-// password and 2FA; no call of the user page adds an SSH key or changes a
-// field of the own directory.
+// page: a person changes the own password and 2FA and, in server.mode =
+// standalone only, the own SSH keys and the custom fields marked «the
+// user changes it» (Stage 27); no other call of the user page changes the
+// own directory.
 func TestPortalRoutes_NoDirectoryChanges(t *testing.T) {
 	allowed := []string{
 		"POST " + portalPrefix + "login",
@@ -857,12 +866,26 @@ func TestPortalRoutes_NoDirectoryChanges(t *testing.T) {
 		"POST " + portalPrefix + "totp/start",
 		"POST " + portalPrefix + "totp/confirm",
 	}
+	seen := map[string]bool{}
 	for _, r := range Routes() {
 		if r.App != AppPortal || r.Method == http.MethodGet {
 			continue
 		}
-		if k := r.Method + " " + r.Path; !slices.Contains(allowed, k) {
+		k := r.Method + " " + r.Path
+		self := slices.Contains(portalSelfRoutes, k)
+		switch {
+		case !self && !slices.Contains(allowed, k):
 			t.Errorf("the user page has a new change: %s", k)
+		case self != r.Own:
+			t.Errorf("%s: own %v, want %v (the own entry is changed in standalone only)", k, r.Own, self)
+		case self && (!r.Session || r.Step != ""):
+			t.Errorf("%s: a change of the own entry needs a signed-in session", k)
+		}
+		seen[k] = true
+	}
+	for _, k := range portalSelfRoutes {
+		if !seen[k] {
+			t.Errorf("%s has no route", k)
 		}
 	}
 }

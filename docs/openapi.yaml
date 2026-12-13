@@ -584,6 +584,62 @@ components:
         expires: { type: string, format: date-time, description: when the account expires in the directory }
         password_set: { type: string, format: date-time, description: when the own password was set }
         totp: { type: boolean, description: 2FA is connected }
+        directory: { $ref: "#/components/schemas/PortalDirectory" }
+    PortalDirectory:
+      type: object
+      required: [version, keys]
+      description: The own entry of a user of the own directory; only in server.mode = standalone.
+      properties:
+        name: { type: string, description: the display name, or the common name }
+        version: { type: integer, description: "the version of the entry; send it with a change of the details" }
+        keys: { type: boolean, description: "directory.posix.self_service_keys: the person adds and removes the own SSH keys" }
+        ssh_keys:
+          type: array
+          description: the own SSH keys; only when keys is true
+          items:
+            type: object
+            properties:
+              type: { type: string }
+              comment: { type: string }
+              fingerprint: { type: string, description: "SHA256:..." }
+              added: { type: string, format: date-time }
+        fields: { type: array, items: { $ref: "#/components/schemas/PortalField" }, description: "custom fields of users marked self_service, by name" }
+    PortalField:
+      type: object
+      required: [name, labels, type, multi, required]
+      properties:
+        name: { type: string }
+        labels: { $ref: "#/components/schemas/DirFieldLabels" }
+        type: { type: string, enum: [string, text, integer, boolean, date, email, phone, url] }
+        multi: { type: boolean }
+        required: { type: boolean }
+        max_length: { type: integer }
+        values: { type: array, items: { type: string } }
+    PortalKeyRequest:
+      type: object
+      required: [key, password]
+      properties:
+        key: { type: string, description: "one line of a .pub file: type, base64 and comment" }
+        password: { type: string, description: the current own password }
+        code: { type: string, description: 2FA code; needed when 2FA is connected }
+    PortalKeyRemoveRequest:
+      type: object
+      required: [fingerprint, password]
+      properties:
+        fingerprint: { type: string, description: "SHA256:... of a key of ssh_keys" }
+        password: { type: string, description: the current own password }
+        code: { type: string, description: 2FA code; needed when 2FA is connected }
+    PortalDetailsRequest:
+      type: object
+      required: [fields, password]
+      properties:
+        fields:
+          type: object
+          description: only fields of PortalDirectory.fields; an empty list clears one
+          additionalProperties: { type: array, maxItems: 32, items: { type: string } }
+        version: { type: integer, description: "the version the page showed (409 changed otherwise)" }
+        password: { type: string, description: the current own password }
+        code: { type: string, description: 2FA code; needed when 2FA is connected }
     PolicyRefusal:
       type: object
       required: [error, code, rules]
@@ -1008,7 +1064,7 @@ components:
         uk: { type: string, maxLength: 64 }
     DirField:
       type: object
-      required: [name, kind, labels, type, multi, required, unique, personal, created, modified, version, entries]
+      required: [name, kind, labels, type, multi, required, unique, personal, self_service, created, modified, version, entries]
       description: The definition of a custom field; applications see it only when attrs.allow of their profile names it.
       properties:
         name: { type: string, description: "the LDAP attribute" }
@@ -1020,6 +1076,7 @@ components:
         unique: { type: boolean, description: "case ignored" }
         max_length: { type: integer, description: "absent: the default of the type" }
         personal: { type: boolean, description: "data of people" }
+        self_service: { type: boolean, description: "the user changes it on the user page (fields of users only)" }
         deleted: { type: string, format: date-time, description: "marked deleted: values kept, restore brings the field back" }
         created: { type: string, format: date-time }
         modified: { type: string, format: date-time }
@@ -1044,6 +1101,7 @@ components:
         unique: { type: boolean }
         max_length: { type: integer, minimum: 1, description: "string (up to 1024), text (8192), email (254), phone (32), url (2048)" }
         personal: { type: boolean }
+        self_service: { type: boolean, description: "the user changes it on the user page; refused for fields of groups" }
         confirm: { type: integer, description: "number of entries a new type converts" }
         version: { type: integer, description: "when sent, the version of the field now (409 changed otherwise)" }
     ConfirmRequired:
@@ -2553,6 +2611,57 @@ paths:
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalTOTPConfirmRequest" } } } }
       responses:
         "204": { description: connected }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/keys:
+    post:
+      x-scope: web:portal
+      description: |
+        Adds an own SSH key (server.mode = standalone with directory.posix.self_service_keys).
+        The current password and, when 2FA is connected, a code confirm it; a wrong password
+        or code is 403 invalid_credentials, the same for both, and counts as a failed sign-in.
+        A key that is not accepted is 400 invalid with field sshPublicKey, a key the entry has
+        is 409 exists; neither uses the code up. 404 in other modes, with the setting off and
+        for an account that is no user of the own directory.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalKeyRequest" } } } }
+      responses:
+        "204": { description: added }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/keys/remove:
+    post:
+      x-scope: web:portal
+      description: |
+        Removes an own SSH key by its fingerprint, confirmed as in POST /v1/web/portal/keys.
+        404 also for a fingerprint the entry does not have.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalKeyRemoveRequest" } } } }
+      responses:
+        "204": { description: removed }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/details:
+    post:
+      x-scope: web:portal
+      description: |
+        Changes the custom fields of the own entry marked self_service (server.mode =
+        standalone), confirmed as in POST /v1/web/portal/keys. Another field is 400 invalid
+        with its name in field; a value the field does not take is 400 invalid, a value of a
+        unique field another entry has is 409 exists, a change of the entry after version is
+        409 changed; none of them uses the code up. The history of the entry names the account.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalDetailsRequest" } } } }
+      responses:
+        "204": { description: saved }
         "400": { $ref: "#/components/responses/Err" }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
