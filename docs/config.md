@@ -238,6 +238,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `directory.posix.primary_group` | string | `"users"` | Name (cn) of the group whose gidNumber every user gets. Without such a group users get no Linux fields. |
 | `directory.posix.home` | string | `"/home/{uid}"` | homeDirectory of a user unless set for the account: an absolute path in which {uid} stands for the login. |
 | `directory.posix.shell` | string | `"/bin/bash"` | loginShell of a user unless set for the account: an absolute path. |
+| `directory.posix.self_service_keys` | bool | `false` | A user adds and removes the own SSH keys on the user page, confirming with the password and the 2FA code when it is connected. Otherwise only administrators change keys. |
 | `vault` | table |  | Own passwords (server.mode = vault): hash costs, password policy, links for setting a password. |
 | `vault.hash` | table |  | Costs of the argon2id hash of an own password. |
 | `vault.hash.memory` | size | `64MiB` | Memory of one hash computation (19MiB-1GiB). A hash stored with other costs is recomputed after the next sign-in. |

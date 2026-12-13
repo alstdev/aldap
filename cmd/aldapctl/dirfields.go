@@ -16,7 +16,7 @@ import (
 )
 
 // fieldAttrs are the --attr names of a field definition.
-var fieldAttrs = []string{"kind", "type", "label_en", "label_uk", "multi", "required", "unique", "max_length", "personal"}
+var fieldAttrs = []string{"kind", "type", "label_en", "label_uk", "multi", "required", "unique", "max_length", "personal", "self_service"}
 
 // fieldBody turns --attr NAME=VALUE into a field definition; labels of a
 // change keep the label not given from cur.
@@ -105,7 +105,7 @@ func rules(f directory.Field) string {
 	for _, c := range []struct {
 		on   bool
 		name string
-	}{{f.Multi, "multi"}, {f.Required, "required"}, {f.Unique, "unique"}, {f.Personal, "personal"}} {
+	}{{f.Multi, "multi"}, {f.Required, "required"}, {f.Unique, "unique"}, {f.Personal, "personal"}, {f.SelfService, "self_service"}} {
 		if c.on {
 			r = append(r, c.name)
 		}

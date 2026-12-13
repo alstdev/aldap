@@ -121,7 +121,8 @@ SPEC §25, §29.2; docs/standalone.md. `{id}` is the `entryUUID` of the entry.
 - Custom fields: `GET /v1/dir/fields?kind=user|group` lists the definitions with the number of
   entries that have a value (`entries`), deleted ones included (`deleted`); `{name}` is the field
   name, case ignored. `POST` creates (`201`); `PATCH` changes `labels`, `type`, `multi`,
-  `required`, `unique`, `max_length`, `personal`; `DELETE` answers `204` when the field is removed
+  `required`, `unique`, `max_length`, `personal`, `self_service` (the user changes the value on the
+  user page; fields of users only); `DELETE` answers `204` when the field is removed
   and `200` with the definition when it is marked deleted; `POST …/restore` restores a marked one.
 - A change the values in the directory do not allow is `409 conflict` with `"field"` and the
   number of entries in the text. A change that needs a confirmation is `409 confirm` with

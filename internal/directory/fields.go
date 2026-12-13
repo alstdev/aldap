@@ -91,6 +91,9 @@ type Field struct {
 	MaxLength int    `json:"max_length,omitempty"`
 	// Personal marks data of people (SPEC §27.5); true by default.
 	Personal bool `json:"personal"`
+	// SelfService lets the user change the value on the user page after
+	// confirming with the password (SPEC §25.5); fields of users only.
+	SelfService bool `json:"self_service"`
 	// Deleted is when the field was deleted while entries had values: the
 	// values are kept and the field can be restored.
 	Deleted  *time.Time `json:"deleted,omitempty"`
@@ -115,8 +118,10 @@ type FieldInput struct {
 	Unique    *bool   `json:"unique,omitempty"`
 	MaxLength *int    `json:"max_length,omitempty"`
 	Personal  *bool   `json:"personal,omitempty"`
-	Confirm   *int    `json:"confirm,omitempty"`
-	Version   *int64  `json:"version,omitempty"`
+	// SelfService is the property «the user changes it» (SPEC §25.5).
+	SelfService *bool  `json:"self_service,omitempty"`
+	Confirm     *int   `json:"confirm,omitempty"`
+	Version     *int64 `json:"version,omitempty"`
 }
 
 // metaFields is the record of the field definitions in BucketDirMeta.
@@ -188,6 +193,9 @@ func checkDef(f *Field) error {
 	}
 	if f.Type == TypeBoolean && f.Multi {
 		return invalid("multi", "a boolean field has one value")
+	}
+	if f.SelfService && f.Kind != KindUser {
+		return invalid("self_service", "applies to fields of users only")
 	}
 	if err := checkText("labels.en", f.Labels.EN, maxLabel, true); err != nil {
 		return err
@@ -564,7 +572,8 @@ func (f *Field) apply(in FieldInput) {
 	for _, b := range []struct {
 		p   *bool
 		dst *bool
-	}{{in.Multi, &f.Multi}, {in.Required, &f.Required}, {in.Unique, &f.Unique}, {in.Personal, &f.Personal}} {
+	}{{in.Multi, &f.Multi}, {in.Required, &f.Required}, {in.Unique, &f.Unique}, {in.Personal, &f.Personal},
+		{in.SelfService, &f.SelfService}} {
 		if b.p != nil {
 			*b.dst = *b.p
 		}
@@ -821,6 +830,7 @@ func fieldProps(old, f *Field) []string {
 		{"labels", old.Labels != f.Labels}, {"type", old.Type != f.Type}, {"multi", old.Multi != f.Multi},
 		{"required", old.Required != f.Required}, {"unique", old.Unique != f.Unique},
 		{"max_length", old.MaxLength != f.MaxLength}, {"personal", old.Personal != f.Personal},
+		{"self_service", old.SelfService != f.SelfService},
 	} {
 		if c.diff {
 			p = append(p, c.name)

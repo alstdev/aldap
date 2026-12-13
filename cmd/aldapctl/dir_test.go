@@ -271,7 +271,7 @@ func TestDirCommands_Fields(t *testing.T) {
 		}
 		return res.stdout + res.stderr
 	}
-	run(0, "", "dir", "field", "add", "room", "--attr", "kind=user", "--attr", "type=string", "--attr", "label_en=Room", "--attr", "label_uk=Кімната", "--yes")
+	run(0, "", "dir", "field", "add", "room", "--attr", "kind=user", "--attr", "type=string", "--attr", "label_en=Room", "--attr", "label_uk=Кімната", "--attr", "self_service=true", "--yes")
 	run(0, "", "dir", "field", "add", "code", "--attr", "kind=group", "--attr", "type=integer", "--attr", "label_en=Code", "--attr", "label_uk=Код", "--yes")
 	if out := run(exitError, "", "dir", "field", "add", "mail", "--attr", "kind=user", "--attr", "type=string", "--attr", "label_en=M", "--attr", "label_uk=П", "--yes"); !strings.Contains(out, "built-in") {
 		t.Errorf("built-in name: %s", out)
@@ -290,8 +290,11 @@ func TestDirCommands_Fields(t *testing.T) {
 	if out := run(0, "", "dir", "group", "show", "ops"); !strings.Contains(out, "gidNumber") || !strings.Contains(out, "code") {
 		t.Errorf("group show: %s", out)
 	}
-	if out := run(0, "", "dir", "field", "list"); !strings.Contains(out, "room") || !strings.Contains(out, "code") || !strings.Contains(out, "active") {
+	if out := run(0, "", "dir", "field", "list"); !strings.Contains(out, "room") || !strings.Contains(out, "code") || !strings.Contains(out, "active") || !strings.Contains(out, "self_service") {
 		t.Errorf("field list: %s", out)
+	}
+	if out := run(exitError, "", "dir", "field", "set", "code", "--attr", "self_service=true", "--yes"); !strings.Contains(out, "self_service") {
+		t.Errorf("a field of groups the user changes: %s", out)
 	}
 	// A new type of a field with values asks to convert them.
 	if out := run(exitAborted, "y\nn\n", "dir", "field", "set", "room", "--attr", "type=integer"); !strings.Contains(out, "1 entries") {

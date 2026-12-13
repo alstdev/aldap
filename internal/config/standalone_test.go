@@ -138,7 +138,7 @@ func TestValidate_StandaloneValid(t *testing.T) {
 // [directory.local] is an error, among them the keys of later stages.
 func TestValidate_StandaloneUnknownKey(t *testing.T) {
 	t.Parallel()
-	for _, key := range []string{"[directory.posix]\nself_service_keys = true", "[directory.posix]\nnonsense = 1", "[privacy]\nanonymise_after_days = 1095"} {
+	for _, key := range []string{"[directory.posix]\nnonsense = 1", "[privacy]\nanonymise_after_days = 1095"} {
 		section := strings.Trim(strings.SplitN(key, "\n", 2)[0], "[]")
 		if _, err := loadString(t, standaloneTOML+key+"\n"); err == nil || !strings.Contains(err.Error(), section) {
 			t.Errorf("%s: want an unknown key error, got %v", key, err)
@@ -189,5 +189,21 @@ func TestValidate_StandaloneWeb(t *testing.T) {
 		if rep := validate(mustLoad(t, standaloneTOML+tt.body)); !hasIssue(rep.Errors, tt.path, tt.msg) {
 			t.Errorf("want %q at %s; got %v", tt.msg, tt.path, rep.Errors)
 		}
+	}
+}
+
+// TestDirectoryPosix_SelfServiceKeys: the user changes the own SSH keys
+// only when the configuration says so (SPEC §25.6).
+func TestDirectoryPosix_SelfServiceKeys(t *testing.T) {
+	t.Parallel()
+	if c := mustLoad(t, standaloneTOML); c.Directory.Posix.SelfServiceKeys {
+		t.Error("self_service_keys is on by default")
+	}
+	c := mustLoad(t, standaloneTOML+"[directory.posix]\nself_service_keys = true\n")
+	if !c.Directory.Posix.SelfServiceKeys {
+		t.Error("self_service_keys = true is not read")
+	}
+	if rep := validate(c); !rep.OK() {
+		t.Errorf("self_service_keys = true: %v", rep)
 	}
 }

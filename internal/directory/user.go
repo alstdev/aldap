@@ -175,14 +175,22 @@ func (d *Directory) createUser(in UserInput, by string) (User, []events.Event, e
 // entryUUID stays; a new login or unit changes the DN (SPEC §25.2). A
 // change that sets every field to its value is no change.
 func (d *Directory) UpdateUser(id string, in UserInput, by string) (User, error) {
+	return d.UpdateUserAfter(id, in, by, nil)
+}
+
+// UpdateUserAfter is UpdateUser that runs confirm once the change passed
+// every check and before it is stored; an error of confirm stores
+// nothing and is returned. The user page confirms its changes with a 2FA
+// code this way: a refused value does not use the code up.
+func (d *Directory) UpdateUserAfter(id string, in UserInput, by string, confirm func() error) (User, error) {
 	d.mu.Lock()
-	u, evs, err := d.updateUser(id, in, by)
+	u, evs, err := d.updateUser(id, in, by, confirm)
 	d.mu.Unlock()
 	d.emit(evs)
 	return u, err
 }
 
-func (d *Directory) updateUser(id string, in UserInput, by string) (User, []events.Event, error) {
+func (d *Directory) updateUser(id string, in UserInput, by string, confirm func() error) (User, []events.Event, error) {
 	e, err := d.live(id, KindUser)
 	if err != nil {
 		return User{}, nil, err
@@ -230,6 +238,11 @@ func (d *Directory) updateUser(id string, in UserInput, by string) (User, []even
 	}
 	if len(updated) > 0 {
 		c.record(n, ActionUpdate, updated, by)
+	}
+	if confirm != nil {
+		if err := confirm(); err != nil {
+			return User{}, nil, err
+		}
 	}
 	if len(c.hist) == 0 {
 		return d.userView(e), nil, nil

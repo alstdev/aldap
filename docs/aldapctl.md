@@ -91,7 +91,8 @@ the custom fields of users by name, case ignored; `dir group` takes `cn`, `descr
 and the custom fields of groups. A repeated attribute with several values collects them
 (`telephoneNumber`, `mobile`, `sshPublicKey`, a custom field with several values); an empty value
 clears the attribute. `--attr` of `dir field` takes `kind`, `type`, `label_en`, `label_uk`, `multi`,
-`required`, `unique`, `max_length` and `personal`.
+`required`, `unique`, `max_length`, `personal` and `self_service` (the user changes the value on the
+user page; fields of users only).
 
 `unlock`/`lock` decide the target from the key: an IP address (v4/v6) is `ip`, anything else an
 `account`; `--account` forces `account`.

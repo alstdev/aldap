@@ -91,6 +91,9 @@ type DirectoryPosix struct {
 	PrimaryGroup string `toml:"primary_group" doc:"Name (cn) of the group whose gidNumber every user gets. Without such a group users get no Linux fields."`
 	Home         string `toml:"home" doc:"homeDirectory of a user unless set for the account: an absolute path in which {uid} stands for the login."`
 	Shell        string `toml:"shell" doc:"loginShell of a user unless set for the account: an absolute path."`
+	// SelfServiceKeys lets a user add and remove the own SSH keys on the
+	// user page (SPEC §25.6).
+	SelfServiceKeys bool `toml:"self_service_keys" doc:"A user adds and removes the own SSH keys on the user page, confirming with the password and the 2FA code when it is connected. Otherwise only administrators change keys."`
 }
 
 // Privacy holds [privacy] (SPEC §27.5, §29.4): the keys of Stage 26d.
