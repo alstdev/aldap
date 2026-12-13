@@ -287,6 +287,16 @@ func TestNoSecretsInOutput_Standalone(t *testing.T) {
 	if _, err := d.UpdateUser(u.ID, directory.UserInput{Fields: map[string][]string{fieldName: {room}}, HomeDirectory: &home, SSHPublicKey: &keys}, "ipc"); err != nil {
 		t.Fatal(err)
 	}
+	// Marking, restoring and mass actions write no value either.
+	if _, err := d.DeleteUser(u.ID, nil, "ipc"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.RestoreUser(u.ID, "ipc"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Bulk(directory.BulkInput{Action: directory.BulkDisable, IDs: []string{u.ID}}, "ipc"); err != nil {
+		t.Fatal(err)
+	}
 	var out bytes.Buffer
 	st, _ := json.Marshal(ctl.StoreStatus())
 	out.Write(st)

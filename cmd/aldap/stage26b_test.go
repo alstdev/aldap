@@ -38,6 +38,12 @@ func startOwnApp(t *testing.T) *running {
 // startOwnAppAllow is startOwnApp with the attrs.allow of the profile.
 func startOwnAppAllow(t *testing.T, allow []string) *running {
 	t.Helper()
+	return startOwnAppWith(t, allow, "")
+}
+
+// startOwnAppWith is startOwnAppAllow with extra TOML at the end.
+func startOwnAppWith(t *testing.T, allow []string, extra string) *running {
+	t.Helper()
 	k := newStoreKeys(t)
 	port := freePort(t)
 	caDir := filepath.Join(t.TempDir(), "ca")
@@ -78,7 +84,8 @@ password_env = "ALDAP_TEST_CLIENT_PW"
 allow = [%s]
 [profile.app.groups.everyone]
 members.ad_groups = [%q]
-%s`, ipcPath(t), caDir, ownAdminsDN, port, tClientDN, tomlList(allow), ownStaffDN, k.fileTOML())
+%s
+%s`, ipcPath(t), caDir, ownAdminsDN, port, tClientDN, tomlList(allow), ownStaffDN, k.fileTOML(), extra)
 	path := filepath.Join(t.TempDir(), "aldap.toml")
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
