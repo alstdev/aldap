@@ -262,6 +262,13 @@ func (s *Server) endAccount(key string) {
 	s.sessions.endAccount(key)
 }
 
+// EndAccount ends every web session of a directory account, in the page
+// and in the panel: after its password changed outside the web API, over
+// LDAP (SPEC §26.4).
+func (s *Server) EndAccount(key string) {
+	s.endAccount(key)
+}
+
 // userName is countName for a name typed in the user page.
 func (s *Server) userName(typed string) string {
 	if s.o.Portal == nil {

@@ -138,6 +138,9 @@ type Vault struct {
 
 	reuse reuseCache
 
+	// nt is the group of [vault.nt_hash] and its members (SPEC §26.5).
+	nt atomic.Pointer[ntState]
+
 	// scanMu guards scanned: whether the costs of the stored hashes were
 	// read since the start or the last Configure (learnCosts).
 	scanMu  sync.Mutex

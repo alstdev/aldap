@@ -65,6 +65,14 @@ control codecs; `gldap` stays the server of `internal/testdir`
    - Add/Modify/Delete/ModifyDN → `unwillingToPerform` + `op_denied{op}`;
      Compare → `compareFalse` + `op_denied{op=compare}`; other extended
      operations → `unwillingToPerform` + `op_denied{op=extended, oid}`.
+   - The one exception is the change of the own password (SPEC §26.4):
+     Password Modify (RFC 3062) and a Modify that replaces `userPassword`
+     with exactly one value are decoded and handed to a `Handler` that
+     implements `PasswordChanger`, which decides and sends the events.
+     Without one, or when it does not offer the change, they are refused
+     as above. A Password Modify value that cannot be decoded gets
+     `protocolError`; the decoded passwords are zeroed after the handler
+     returns.
    - Unbind closes; unknown protocol ops → Notice of Disconnection.
 6. Shutdown: listeners close, every connection finishes its current request
    and then receives a Notice of Disconnection (`unavailable`); connections

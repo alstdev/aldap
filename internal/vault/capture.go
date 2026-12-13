@@ -55,7 +55,7 @@ func (v *Vault) CapturePassword(ctx context.Context, a Account, password []byte)
 	case !errors.Is(err, ErrNotFound):
 		return false, err
 	}
-	if err := v.putPassword(a.Key, &passwordRecord{Hash: hash, Set: v.now().UTC(), Via: ViaCapture, MustChange: must}); err != nil {
+	if err := v.putPassword(a.Key, &passwordRecord{Hash: hash, Set: v.now().UTC(), Via: ViaCapture, MustChange: must, NT: v.ntOf(a.Key, password)}); err != nil {
 		return false, err
 	}
 	return must, nil

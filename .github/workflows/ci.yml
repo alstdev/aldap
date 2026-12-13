@@ -174,7 +174,7 @@ jobs:
   fuzz:
     if: github.event_name == 'schedule'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (SHA-256 repositories)
         with: { persist-credentials: false }
@@ -189,6 +189,11 @@ jobs:
           go test -run=^$ -fuzz=FuzzParseMessage -fuzztime=$t ./internal/listener/
           go test -run=^$ -fuzz=FuzzSplitPassword -fuzztime=$t ./internal/totp/
           go test -run=^$ -fuzz=FuzzParseCode -fuzztime=$t ./internal/vault/
+          go test -run=^$ -fuzz=FuzzImportedScheme -fuzztime=$t ./internal/vault/
+          go test -run=^$ -fuzz=FuzzParseLDIF -fuzztime=$t ./internal/migrate/
+          go test -run=^$ -fuzz=FuzzParseCSV -fuzztime=$t ./internal/migrate/
+          go test -run=^$ -fuzz=FuzzParsePasswordModify -fuzztime=$t ./internal/listener/
+          go test -run=^$ -fuzz=FuzzParsePasswordReplace -fuzztime=$t ./internal/listener/
 
   # Release images are built by release.yml (same build.sh --dhi).
   docker-dhi:

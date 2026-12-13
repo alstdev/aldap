@@ -18,6 +18,8 @@ const (
 	ViaLink       = "link"
 	ViaSelfEnroll = "self_enroll"
 	ViaChange     = "change"
+	// ViaLDAP is a change of the own password over LDAP (SPEC §26.4).
+	ViaLDAP = "ldap"
 )
 
 // passwordRecord is the value of one account in the passwords bucket.
@@ -36,6 +38,9 @@ type passwordRecord struct {
 	// MustChange marks a password kept although it breaks the policy or
 	// is breached: the user page asks for a new one.
 	MustChange bool `json:"must_change,omitempty"`
+	// NT is the NT hash of the password in force, hex, for a member of
+	// the group of [vault.nt_hash] (SPEC §26.5).
+	NT string `json:"nt,omitempty"`
 }
 
 func (v *Vault) password(key string) (*passwordRecord, error) {
@@ -151,7 +156,7 @@ func (v *Vault) rehash(ctx context.Context, key, old string, password []byte) {
 
 // SetPassword gives the account a new own password: the policy, the
 // breached list and the history are checked first (PolicyError names the
-// broken rules). via is ViaLink, ViaSelfEnroll or ViaChange; ViaSelfEnroll
+// broken rules). via is ViaLink, ViaSelfEnroll, ViaChange or ViaLDAP; ViaSelfEnroll
 // is refused with ErrHasPassword when the account already has an own
 // password. The event carries neither the password nor the hash.
 func (v *Vault) SetPassword(ctx context.Context, a Account, password []byte, via string) error {
@@ -191,7 +196,7 @@ func (v *Vault) SetPasswordAfter(ctx context.Context, a Account, password []byte
 		return errors.New("vault: account key is required")
 	}
 	switch via {
-	case ViaLink, ViaSelfEnroll, ViaChange:
+	case ViaLink, ViaSelfEnroll, ViaChange, ViaLDAP:
 	default:
 		return fmt.Errorf("vault: unknown way to set a password: %q", via)
 	}
@@ -238,11 +243,11 @@ func (v *Vault) SetPasswordAfter(ctx context.Context, a Account, password []byte
 	} else if len(past) > n {
 		past = past[:n]
 	}
-	if err := v.putPassword(a.Key, &passwordRecord{Hash: hash, History: past, Set: v.now().UTC(), Via: via}); err != nil {
+	if err := v.putPassword(a.Key, &passwordRecord{Hash: hash, History: past, Set: v.now().UTC(), Via: via, NT: v.ntOf(a.Key, password)}); err != nil {
 		return err
 	}
 	kind := events.PasswordSet
-	if via == ViaChange {
+	if via == ViaChange || via == ViaLDAP {
 		kind = events.PasswordChanged
 	}
 	v.ev.Emit(events.Event{Event: kind, Level: events.LevelLow, Account: a.Name, Data: map[string]any{"via": via}})

@@ -91,8 +91,10 @@ type vaultState struct {
 	// replicas keep the directory copies of the running generation.
 	repMu    sync.Mutex
 	replicas []*replicaDisk
-	// adminKick wakes the administrator selection loop after an unlock.
+	// adminKick wakes the administrator selection loop after an unlock,
+	// ntKick the NT hash loop (kickNT).
 	adminKick chan struct{}
+	ntKick    chan struct{}
 	// admins caches the administrator selection of the store.
 	adminMu      sync.Mutex
 	admins       []dirstate.Admin
@@ -123,7 +125,7 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 	if err != nil {
 		return nil, fmt.Errorf("store: %w", err)
 	}
-	v := &vaultState{ev: ev, secrets: secrets, now: vaultClock, st: st, log: log, cfg: cfg.Store, mode: cfg.Server.Mode, adminKick: make(chan struct{}, 1)}
+	v := &vaultState{ev: ev, secrets: secrets, now: vaultClock, st: st, log: log, cfg: cfg.Store, mode: cfg.Server.Mode, adminKick: make(chan struct{}, 1), ntKick: make(chan struct{}, 1)}
 	v.keys = newKeyMover(v)
 	v.ctx, v.cancel = context.WithCancel(context.Background())
 	v.blocks = dirstate.New(st, dirstate.Options{Events: ev, Logger: log})
@@ -453,6 +455,7 @@ func (v *vaultState) unlocked() {
 	case v.adminKick <- struct{}{}:
 	default:
 	}
+	v.kickNT()
 }
 
 // unlockNow is aldapctl store unlock: one more request for the second
@@ -647,7 +650,7 @@ func (d *daemon) withStore(name string, p *config.Profile, o vdir.Options) vdir.
 			// A user moved from the server of [migration] is checked there
 			// until migration.capture_until (SPEC §26.3).
 			o.Access = &vdir.AccessOptions{Own: true, Keys: ownKeys}
-			o.Local = &vdir.LocalOptions{Passwords: v.pw, Transition: func() time.Time { return time.Time{} }, Capture: d.capturer()}
+			o.Local = &vdir.LocalOptions{Passwords: v.pw, Transition: func() time.Time { return time.Time{} }, Capture: d.capturer(), Change: d.passwordChanger()}
 			return o
 		case v.vaultMode():
 			up, keys := p.Upstream, v.keys

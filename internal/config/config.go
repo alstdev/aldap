@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"aldap/internal/ldapfilter"
 	"aldap/internal/secret"
 )
 
@@ -190,6 +191,9 @@ type DirectoryLocal struct {
 	BaseDN     string `toml:"base_dn" doc:"Root of the own directory, e.g. dc=example,dc=org; required in server.mode = standalone. Entries are kept relative to it, so changing it moves the whole tree."`
 	UniqueMail bool   `toml:"unique_mail" doc:"Two users cannot have the same mail address (case is ignored)."`
 	MemberOf   string `toml:"member_of" doc:"memberOf of users and groups: nested (the direct groups and the groups they are members of) or direct (the direct groups only)."`
+	// LDAPPasswordChange lets an account change its own password over
+	// LDAP (SPEC §26.4).
+	LDAPPasswordChange bool `toml:"ldap_password_change" doc:"An account may change its own password over LDAP: Password Modify (RFC 3062) or a replace of userPassword in its own entry, over TLS only, with the password policy and history. Profiles with second_factor = totp refuse it; every other LDAP write stays refused."`
 }
 
 // Vault holds [vault]: the own passwords of server.mode = vault (SPEC §18).
@@ -200,6 +204,36 @@ type Vault struct {
 	// Generator holds the starting values of the password generator of
 	// the user page.
 	Generator VaultGenerator `toml:"generator" doc:"Password generator of the user page: the starting values; values changed in the administrator panel are kept in the store and take precedence."`
+	// NTHash holds [vault.nt_hash] (SPEC §26.5).
+	NTHash VaultNTHash `toml:"nt_hash" doc:"NT hash of the own passwords of the members of one group."`
+}
+
+// VaultNTHash holds [vault.nt_hash] (SPEC §26.5): the NT hash of an own
+// password, kept sealed for the members of one group.
+type VaultNTHash struct {
+	Enabled bool   `toml:"enabled" doc:"Keep the NT hash of the own password of the members of group, sealed in the store, whenever a password is set, changed or kept. It is equivalent to the password; nothing reads it yet and the configuration check warns. Off deletes every NT hash."`
+	Group   string `toml:"group" doc:"DN of the group whose members (nested groups included) get an NT hash; required with enabled. It lies under the base_dn of exactly one upstream (vault) or under directory.local.base_dn (standalone). An account that leaves the group loses its NT hash at the next read of the members."`
+}
+
+// UpstreamName returns the upstream whose base_dn holds group, in
+// server.mode = vault: "" when none or several do (Validate reports it).
+func (n *VaultNTHash) UpstreamName(cfg *Config) string {
+	g, err := ldapfilter.ParseDN(n.Group)
+	if err != nil {
+		return ""
+	}
+	found := ""
+	for _, name := range sortedKeys(cfg.Upstreams) {
+		base, err := ldapfilter.ParseDN(cfg.Upstreams[name].BaseDN)
+		if err != nil || !g.IsUnder(base) {
+			continue
+		}
+		if found != "" {
+			return ""
+		}
+		found = name
+	}
+	return found
 }
 
 // VaultHash holds [vault.hash] (SPEC §18.3).

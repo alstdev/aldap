@@ -164,6 +164,14 @@ func NewConn(id, profile string, remote net.Addr) *Conn {
 	return &Conn{id: id, profile: profile, remote: remote, opened: time.Now()}
 }
 
+// NewTLSConn is NewConn for a connection that came over TLS (LDAPS or
+// after StartTLS), for handlers tested without a listener.
+func NewTLSConn(id, profile string, remote net.Addr) *Conn {
+	c := NewConn(id, profile, remote)
+	c.tls.Store(true)
+	return c
+}
+
 // ID returns the connection id used in events ("c-00000001").
 func (c *Conn) ID() string { return c.id }
 
@@ -494,8 +502,9 @@ func (g *generation) dispatch(ctx context.Context, c *Conn, m *message) bool {
 		return g.handleSearch(ctx, c, m)
 	case ldap.ApplicationExtendedRequest:
 		return g.handleExtended(ctx, c, m)
-	case ldap.ApplicationModifyRequest, ldap.ApplicationAddRequest, ldap.ApplicationDelRequest,
-		ldap.ApplicationModifyDNRequest, ldap.ApplicationCompareRequest:
+	case ldap.ApplicationModifyRequest:
+		return g.handleModify(ctx, c, m)
+	case ldap.ApplicationAddRequest, ldap.ApplicationDelRequest, ldap.ApplicationModifyDNRequest, ldap.ApplicationCompareRequest:
 		return g.deny(c, m, "")
 	default:
 		c.writeQuietly(g.log, encodeNotice(ldap.LDAPResultProtocolError, "unknown protocol operation"), g.cfg.WriteTimeout)
@@ -592,10 +601,13 @@ func (g *generation) handleExtended(ctx context.Context, c *Conn, m *message) bo
 		c.writeQuietly(g.log, encodeNotice(ldap.LDAPResultProtocolError, "malformed extended request"), g.cfg.WriteTimeout)
 		return false
 	}
-	if name != oidStartTLS {
-		return g.deny(c, m, name)
+	switch name {
+	case oidStartTLS:
+		return g.startTLS(ctx, c, m)
+	case oidPasswordModify:
+		return g.handlePasswordModify(ctx, c, m)
 	}
-	return g.startTLS(ctx, c, m)
+	return g.deny(c, m, name)
 }
 
 // startTLS answers a StartTLS request and upgrades the connection (RFC 4511

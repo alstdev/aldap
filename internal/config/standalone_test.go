@@ -144,7 +144,7 @@ func TestValidate_StandaloneUnknownKey(t *testing.T) {
 			t.Errorf("%s: want an unknown key error, got %v", key, err)
 		}
 	}
-	for _, key := range []string{"ldap_password_change = true", "self_service_keys = true", "nonsense = 1"} {
+	for _, key := range []string{"self_service_keys = true", "nonsense = 1"} {
 		_, err := loadString(t, standaloneTOML+key+"\n")
 		if err == nil || !strings.Contains(err.Error(), "directory.local") {
 			t.Errorf("%s: want an unknown key error, got %v", key, err)

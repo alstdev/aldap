@@ -231,6 +231,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `directory.local.base_dn` | string |  | Root of the own directory, e.g. dc=example,dc=org; required in server.mode = standalone. Entries are kept relative to it, so changing it moves the whole tree. |
 | `directory.local.unique_mail` | bool | `true` | Two users cannot have the same mail address (case is ignored). |
 | `directory.local.member_of` | string | `"nested"` | memberOf of users and groups: nested (the direct groups and the groups they are members of) or direct (the direct groups only). |
+| `directory.local.ldap_password_change` | bool | `false` | An account may change its own password over LDAP: Password Modify (RFC 3062) or a replace of userPassword in its own entry, over TLS only, with the password policy and history. Profiles with second_factor = totp refuse it; every other LDAP write stays refused. |
 | `directory.posix` | table |  | Linux fields of the own directory (server.mode = standalone): uidNumber, gidNumber, home directory, shell and SSH keys. |
 | `directory.posix.enabled` | bool | `true` | Users get posixAccount (and ldapPublicKey when they have SSH keys), groups posixGroup. |
 | `directory.posix.uid_min` | int | `10000` | First uidNumber given automatically (1000-2147483647). A number is never given twice, even after its entry is gone. |
@@ -264,6 +265,9 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `vault.generator.kind` | string | `"words"` | Kind offered first: words (words of a list, a separator, two digits) or chars (random characters). |
 | `vault.generator.words` | int | `4` | Number of words of a words password (3-8). |
 | `vault.generator.length` | int | `20` | Number of characters of a chars password (8-128); the page uses at least the min_length in force. |
+| `vault.nt_hash` | table |  | NT hash of the own passwords of the members of one group. |
+| `vault.nt_hash.enabled` | bool | `false` | Keep the NT hash of the own password of the members of group, sealed in the store, whenever a password is set, changed or kept. It is equivalent to the password; nothing reads it yet and the configuration check warns. Off deletes every NT hash. |
+| `vault.nt_hash.group` | string |  | DN of the group whose members (nested groups included) get an NT hash; required with enabled. It lies under the base_dn of exactly one upstream (vault) or under directory.local.base_dn (standalone). An account that leaves the group loses its NT hash at the next read of the members. |
 | `web` | table |  | Administrator panel and user page. |
 | `web.listen` | string |  | Listen address of the API for the web containers (administrator panel, user page); empty: off. Served over TLS only. |
 | `web.tls` | table |  | TLS of the listener; mandatory with listen. |

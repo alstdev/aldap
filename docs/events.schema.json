@@ -205,7 +205,7 @@
             "type": "object",
             "required": ["via"],
             "additionalProperties": false,
-            "properties": { "via": { "enum": ["link", "self_enroll", "change"] } }
+            "properties": { "via": { "enum": ["link", "self_enroll", "change", "ldap"] } }
           }
         },
         "required": ["account"]
@@ -426,9 +426,9 @@
             "type": "object",
             "required": ["op"],
             "properties": {
-              "op": { "enum": ["add", "modify", "delete", "modrdn", "compare", "extended", "search"] },
+              "op": { "enum": ["add", "modify", "delete", "modrdn", "compare", "extended", "search", "password_modify"] },
               "oid": { "type": "string" },
-              "reason": { "enum": ["not_bound"] }
+              "reason": { "enum": ["not_bound", "totp", "no_tls", "service_account", "other_account", "no_access", "no_password", "no_new_password", "wrong_password", "rate_limited", "policy"] }
             }
           }
         }

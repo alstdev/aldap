@@ -14,7 +14,7 @@ stores, keys and panels.
 
 | Works | Not yet available |
 |---|---|
-| organizational units, users and groups through the API (`/v1/dir`) and `aldapctl dir`; the history of every entry; the event `dir_changed`; the encrypted `directory.db`, its backup and restore; profiles (LDAP search and bind of applications), `memberOf`, own passwords, links for setting a password, the user page, 2FA, ALDAP blocks, the panel sign-in from the groups of the own directory; Linux fields and SSH keys; custom fields; marking users and groups for deletion and restoring them; mass actions with a confirmation; creating and changing users in the TUI; the pages Directory, Groups and Fields of the panel; own SSH keys and details on the user page; the import of LDIF and CSV files with the password hashes they hold; the import from an LDAP or AD server (`[migration]`) and keeping its passwords at sign-in | the final deletion after `privacy.grace_days`; changing the own password over LDAP; NT hashes; the Import page of the panel |
+| organizational units, users and groups through the API (`/v1/dir`) and `aldapctl dir`; the history of every entry; the event `dir_changed`; the encrypted `directory.db`, its backup and restore; profiles (LDAP search and bind of applications), `memberOf`, own passwords, links for setting a password, the user page, 2FA, ALDAP blocks, the panel sign-in from the groups of the own directory; Linux fields and SSH keys; custom fields; marking users and groups for deletion and restoring them; mass actions with a confirmation; creating and changing users in the TUI; the pages Directory, Groups and Fields of the panel; own SSH keys and details on the user page; the import of LDIF and CSV files with the password hashes they hold; the import from an LDAP or AD server (`[migration]`) and keeping its passwords at sign-in; changing the own password over LDAP; NT hashes for the members of one group (docs/vault.md) | the final deletion after `privacy.grace_days`; the Import page of the panel; NT hashes in the panel |
 
 Without profiles the daemon starts with no LDAP listener; the API and the IPC socket work.
 
@@ -122,6 +122,34 @@ records are keyed by `entryUUID`, so a renamed or moved account keeps its passwo
 The administrator selection is the users with access in the `[web.admin]` role groups, through
 nested groups; it follows every change of the directory. There is no transition period: the own
 directory has no directory passwords, so the panel does not offer one and the API refuses it.
+
+### Password change over LDAP
+
+With `directory.local.ldap_password_change = true` an account changes its own password through an
+application: by the extended operation Password Modify (RFC 3062) or by a Modify of its own entry
+that replaces `userPassword` with one value.
+
+```toml
+[directory.local]
+base_dn = "dc=example,dc=org"
+ldap_password_change = true
+```
+
+| Condition | Answer when it fails |
+|---|---|
+| the connection uses TLS (LDAPS or after StartTLS) | `confidentialityRequired` |
+| the connection is bound as the account itself; Password Modify may name it by any of its names | `insufficientAccessRights` |
+| not the service account of the application (`client_bind`) | `insufficientAccessRights` |
+| the account has access and an own password | `insufficientAccessRights`, `unwillingToPerform` |
+| the old password of Password Modify, when sent, is right; a wrong one counts as a failed bind of the account | `invalidCredentials` |
+| the new password meets the policy, the breached list and the history; the message names the broken rules | `constraintViolation` |
+| the profile has no `second_factor = "totp"`: there the password is changed on the user page | `unwillingToPerform` |
+
+A changed password ends every web session of the account (the user page and the panel) and sends
+`password_changed` with `via: ldap`; a refused change sends `op_denied` with its reason
+(docs/events.md). The setting is off by default; then, and for every other write, the answer is
+`unwillingToPerform` as before. Password Modify never generates a password: a request without a
+new one is refused.
 
 ## Files
 

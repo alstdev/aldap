@@ -11,3 +11,9 @@ description = "Fake credentials of Go tests: the S3CR3T- marker that TestNoSecre
 condition = "AND"
 paths = ['''_test\.go$''']
 regexes = ['''^S3CR3T-''']
+
+[[allowlists]]
+description = "Published test vector of the NT hash (MS-NLMP, NTOWFv1 of the word password) in the test of internal/vault"
+condition = "AND"
+paths = ['''^internal/vault/nthash_test\.go$''']
+regexes = ['''^8846f7eaee8fb117ad06bdd830b7586c$''']

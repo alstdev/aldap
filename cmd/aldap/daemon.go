@@ -27,6 +27,7 @@ import (
 	"aldap/internal/tlsutil"
 	"aldap/internal/upstream"
 	"aldap/internal/vdir"
+	"aldap/internal/webapi"
 )
 
 // certCheckInterval is how often server certificates are checked for
@@ -50,6 +51,9 @@ type runtimeState struct {
 	lockdownAuto atomic.Bool
 	// vault is the store of a configuration with [store] (nil without).
 	vault *vaultState
+	// web is the web API once it started (after the first generation):
+	// a password changed over LDAP ends the web sessions of its account.
+	web atomic.Pointer[webapi.Server]
 
 	// Connection limiters keep counting the open connections across
 	// reloads; a reload only changes their limits.
@@ -645,6 +649,11 @@ func (d *daemon) takeOver(ctx context.Context, pool *socketPool, old *daemon) er
 		go func() {
 			defer d.wg.Done()
 			d.adminLoop(ctx)
+		}()
+		d.wg.Add(1)
+		go func() {
+			defer d.wg.Done()
+			d.ntLoop(ctx)
 		}()
 	}
 	d.wg.Add(1)

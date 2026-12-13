@@ -69,6 +69,10 @@ type LocalOptions struct {
 	// Capture keeps the passwords of accounts moved from another server
 	// at their binds (server.mode = standalone); nil = none.
 	Capture Capturer
+	// Change lets a bound account change its own password over LDAP
+	// (directory.local.ldap_password_change, SPEC §26.4); nil = refused
+	// as a write.
+	Change PasswordChanger
 }
 
 // Where a user bind was checked (bind_ok data.via).

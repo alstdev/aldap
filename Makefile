@@ -113,6 +113,11 @@ fuzz: ## Fuzz parsers for 2 minutes each
 	go test -run=^$$ -fuzz=FuzzParseMessage -fuzztime=2m ./internal/listener/
 	go test -run=^$$ -fuzz=FuzzSplitPassword -fuzztime=2m ./internal/totp/
 	go test -run=^$$ -fuzz=FuzzParseCode -fuzztime=2m ./internal/vault/
+	go test -run=^$$ -fuzz=FuzzImportedScheme -fuzztime=2m ./internal/vault/
+	go test -run=^$$ -fuzz=FuzzParseLDIF -fuzztime=2m ./internal/migrate/
+	go test -run=^$$ -fuzz=FuzzParseCSV -fuzztime=2m ./internal/migrate/
+	go test -run=^$$ -fuzz=FuzzParsePasswordModify -fuzztime=2m ./internal/listener/
+	go test -run=^$$ -fuzz=FuzzParsePasswordReplace -fuzztime=2m ./internal/listener/
 
 .PHONY: lint
 lint: ## golangci-lint

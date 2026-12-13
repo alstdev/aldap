@@ -620,4 +620,5 @@ func (g *genKeys) resync(up string) {
 		default:
 		}
 	}
+	g.v.kickNT()
 }

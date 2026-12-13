@@ -52,3 +52,42 @@ func FuzzParseMessage(f *testing.F) {
 		}
 	})
 }
+
+// FuzzParsePasswordModify feeds arbitrary values of a Password Modify
+// request (RFC 3062) through the decoder (TESTING.md 130).
+func FuzzParsePasswordModify(f *testing.F) {
+	f.Add(pmValue([2]any{ber.Tag(0), "uid=ann,dc=x"}, [2]any{ber.Tag(1), "old"}, [2]any{ber.Tag(2), "new"}))
+	f.Add(pmValue([2]any{ber.Tag(2), "new"}))
+	f.Add([]byte{})
+	f.Add([]byte{0x30, 0x80})
+	f.Add([]byte{0x30, 0x03, 0xa2, 0x01, 0x00})
+	f.Fuzz(func(t *testing.T, value []byte) {
+		req, err := parsePasswordModify(pmBody(value))
+		if err == nil && (req == nil || req.Op != OpPasswordModify) {
+			t.Fatalf("decoded without a request: %+v", req)
+		}
+	})
+}
+
+// FuzzParsePasswordReplace feeds arbitrary Modify requests through the
+// reader, the decoder and the check of a password replace: only a replace
+// of userPassword with one value is one (TESTING.md 130).
+func FuzzParsePasswordReplace(f *testing.F) {
+	f.Add(envelope(1, modifyBody("uid=ann,dc=x", change(ldap.ReplaceAttribute, "userPassword", "new")), nil).Bytes())
+	f.Add(envelope(2, modifyBody("uid=ann,dc=x", change(ldap.ReplaceAttribute, "mail", "a@example.org")), nil).Bytes())
+	f.Add([]byte{0x30, 0x06, 0x02, 0x01, 0x01, 0x66, 0x01, 0x00})
+	f.Fuzz(func(t *testing.T, data []byte) {
+		raw, err := readMessage(bufio.NewReader(bytes.NewReader(data)), 1<<16)
+		if err != nil {
+			return
+		}
+		m, err := parseMessage(raw)
+		if err != nil || m.Op != ldap.ApplicationModifyRequest {
+			return
+		}
+		req, ok := parsePasswordReplace(m.Body)
+		if ok && (req.Op != OpModify || req.Old != nil) {
+			t.Fatalf("a password replace %+v", req)
+		}
+	})
+}

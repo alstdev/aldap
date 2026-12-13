@@ -6,7 +6,7 @@
 |---|---|---|---|
 | Unit | — | чиста логіка: парсери, AST, rate limit, IDS, config, events, cache | `make test`, CI на кожен push |
 | Скрипт сторінок | — | скрипт вебу на сторінках, які написав сервер, у `node` із замінником браузера (`internal/web/webtest`): код із посилання, показ пароля, жива перевірка правил, генератор | `make test` (потрібен `node`) |
-| Fuzz | — | `ldapfilter`, DN, BER-вхід listener'а, рядок «пароль і код», код посилання | `make fuzz` (2 хв), CI nightly 10 хв |
+| Fuzz | — | `ldapfilter`, DN, BER-вхід listener'а, рядок «пароль і код», код посилання, LDIF, CSV, імпортовані хеші, запит Password Modify, заміна `userPassword` | `make fuzz` (2 хв), CI nightly 10 хв |
 | Integration (in-memory) | `integration` | ALDAP ↔ `internal/testdir` (gldap testdirectory з AD-подібною схемою), 1–2 upstream-сервери в процесі | `make integration`, CI на кожен push |
 | E2E clients | `integration` | `ldapsearch` (OpenLDAP utils у CI-образі), Python `ldap3` (у Docker), go-ldap як клієнт | `make integration` |
 | Samba AD | `integration_samba` | ALDAP ↔ реальний Samba AD DC (Docker), 2 DC для failover | `make integration-samba`, CI nightly + перед релізом |

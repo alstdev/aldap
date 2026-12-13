@@ -1,7 +1,9 @@
 // Package listener accepts LDAP client connections (ldap, ldaps, StartTLS),
 // enforces the transport limits of SPEC §9 and dispatches Bind and Search
 // to a Handler. Every write operation, Compare and unknown extended
-// operation is refused here with op_denied (SPEC §4.2, prohibition 1).
+// operation is refused here with op_denied (SPEC §4.2, prohibition 1);
+// the one exception is the change of the own password that a Handler
+// offers (PasswordChanger, SPEC §26.4).
 //
 // The wire protocol is decoded with go-asn1-ber; filters are turned into
 // their RFC 4515 text with go-ldap's DecompileFilter so that the same

@@ -267,6 +267,7 @@ func (v *vaultState) refreshOwn() {
 	case v.adminKick <- struct{}{}:
 	default:
 	}
+	v.kickNT()
 }
 
 // registerOwnReplicas makes the copies of a started generation the ones a

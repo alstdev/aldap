@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.29.0]
+- Stage 28c: an account of the own directory changes its own password over LDAP when `directory.local.ldap_password_change = true` (`server.mode = "standalone"`, docs/standalone.md «Password change over LDAP»): Password Modify (RFC 3062) or a replace of `userPassword` in its own entry, over TLS, with the password policy, the breached list and the history. The web sessions of the account end; event `password_changed` with `via: ldap`. Another account's password, the service account of an application, a connection without TLS and a profile with 2FA are refused with `op_denied`; every other write stays refused.
+- A sent old password counts as a bind of the account: wrong ones lock it like failed binds.
+- `[vault.nt_hash]` (`vault` and `standalone`, off by default, docs/vault.md «NT hash»): the NT hash of an own password is kept, sealed, for the members of one group when a password is set, changed, kept at sign-in or replaces an imported hash. It leaves when the account leaves the group and is removed everywhere when the setting is turned off; no API answer, event or log holds it. `aldap check` warns while it is on.
+
 ## [0.28.0]
 - Stage 28b: the import from an LDAP or AD server into the own directory (`server.mode = "standalone"`, `[migration]`, docs/standalone.md «Import from a server»). The server is only read; the import has the same check, confirmation and report as the import of a file; units follow its tree or go into `target_ou`; large AD groups are read whole; `[migration.map]` moves an attribute into a field; a repeat finds the same entries by their identifiers on the server.
 - Until `migration.capture_until` a moved user without an own password signs in to applications and to the user page with the password of the server, once checked there and kept as the own password (event `password_captured`). Limits, locks, lockdown and the access state apply before the server is asked; a wrong password keeps nothing.

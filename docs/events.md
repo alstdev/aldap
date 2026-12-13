@@ -140,7 +140,7 @@ account is the envelope field `account`.
 | `event` | level | `data` |
 |---|---|---|
 | `password_set` | low | `via`: `link`, `self_enroll` |
-| `password_changed` | low | `via`: `change` |
+| `password_changed` | low | `via`: `change` (the user page), `ldap` (Password Modify or a replace of `userPassword`, SPEC §26.4) |
 | `password_captured` | low | `via`: `ldap` (a bind of an application; `profile` names its profile), `web` (the user page). A password the directory the account was moved from accepted, kept as its own password until `migration.capture_until` (SPEC §26.3) |
 | `password_link_created` | medium | `purpose` (`password`, `admin_2fa`), `by`, `expires` (RFC 3339) |
 | `password_link_used` | low | `purpose`, `by` (who created the link), `expires` |
@@ -148,6 +148,12 @@ account is the envelope field `account`.
 | `totp_enrolled` | low | `by` |
 | `totp_reset` | medium | `by` |
 | `self_enrolled` | medium | `profile`: the profile whose transition period let the account sign in to the user page with the password of the directory and set its own |
+
+A refused change of the own password over LDAP sends `op_denied` with `data.op` (`password_modify`,
+`modify`) and `data.reason`: `totp` (a profile with 2FA), `no_tls`, `service_account`, `not_bound`,
+`other_account`, `no_access`, `no_password` (no own password yet), `no_new_password`,
+`wrong_password` (the old password of Password Modify), `rate_limited` (the account or the address is
+locked for binds), `policy`.
 
 `bind_ok` of an `auth = "local"` profile has `data.via`: `local` (own password) or `directory`
 (transition period).

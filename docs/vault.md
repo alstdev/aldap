@@ -540,6 +540,34 @@ A 2FA secret is 20 random bytes, sealed in the store like every record. It is co
 confirms it and removed by a reset (`DELETE /v1/users/{account}/totp`,
 `aldapctl user totp-reset`).
 
+### NT hash
+
+`[vault.nt_hash]` (`vault` and `standalone`, off by default) keeps the NT hash of the own password
+(MD4 of the password in UTF-16LE) for the members of one group, nested groups included. It is meant
+for a future RADIUS module; nothing reads it yet, and `aldap check` warns while it is on.
+
+```toml
+[vault.nt_hash]
+enabled = true
+group = "cn=radius,ou=groups,dc=example,dc=org"
+```
+
+- The group lies under the `base_dn` of exactly one upstream (`vault`) or under
+  `directory.local.base_dn` (`standalone`).
+- The members are read at the start, every five minutes, after the store is unlocked and, in
+  `standalone`, after every change of the directory. Until the first read nothing is computed.
+- An NT hash is computed only when a member's password is set (a link, the user page, a change over
+  LDAP), kept at sign-in from the server it was moved from, or replaces an imported hash. An
+  imported hash has no password to compute it from; a member gets one with the next password.
+- It is kept in the sealed record of the password and goes with it. An account that left the group
+  loses it at the next read of the members; turned off, every NT hash is removed once the store is
+  unlocked. The log line `NT hashes removed` gives how many.
+- While the record keys move (docs/vault.md, «Record keys») the members are not read and nothing is
+  removed.
+
+The NT hash is equivalent to the password: no API answer, event, log line or backup in the clear
+holds it (`TestStage28c_NTHash`).
+
 ### Users
 
 `GET /v1/users` and `GET /v1/users/{account}` list the accounts of the directory copies with their

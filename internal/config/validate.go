@@ -1938,6 +1938,40 @@ func (v Validator) validateVault(path string, c *Config, rep *Report) {
 	v.validateVaultPolicy(path+".policy", &c.Vault.Policy, c.Server.Mode == "vault" || c.Server.Mode == "standalone", rep)
 	c.Vault.Link.validate(path+".link", rep)
 	c.Vault.Generator.validate(path+".generator", rep)
+	v.validateNTHash(path+".nt_hash", c, rep)
+}
+
+// validateNTHash checks [vault.nt_hash] (SPEC §26.5): only in vault and
+// standalone, a group with enabled; enabled is always warned about while
+// nothing reads the hashes.
+func (v Validator) validateNTHash(path string, c *Config, rep *Report) {
+	n := c.Vault.NTHash
+	if n == (VaultNTHash{}) {
+		return
+	}
+	if c.Server.Mode != "vault" && c.Server.Mode != "standalone" {
+		rep.errorf(path, "needs server.mode = vault or standalone")
+		return
+	}
+	if n.Enabled && n.Group == "" {
+		rep.errorf(path+".group", "required with enabled = true")
+	}
+	v.checkDN(rep, path+".group", n.Group)
+	if g, err := ldapfilter.ParseDN(n.Group); n.Enabled && err == nil {
+		switch c.Server.Mode {
+		case "vault":
+			if n.UpstreamName(c) == "" {
+				rep.errorf(path+".group", "must lie under the base_dn of exactly one upstream")
+			}
+		case "standalone":
+			if base, err := ldapfilter.ParseDN(c.Directory.Local.BaseDN); err == nil && !g.IsUnder(base) {
+				rep.errorf(path+".group", "must lie under directory.local.base_dn")
+			}
+		}
+	}
+	if n.Enabled {
+		rep.warnf(path+".enabled", "NT hashes are kept but nothing reads them yet; each is equivalent to the password of its account")
+	}
 }
 
 // validateVaultPolicy checks [vault.policy]; in vault mode either a
@@ -2308,6 +2342,9 @@ func validateStandalone(c *Config, rep *Report) {
 		}
 		if c.Directory.Posix != DefaultPosix() {
 			rep.errorf("directory.posix", "needs server.mode = standalone")
+		}
+		if c.Directory.Local.LDAPPasswordChange {
+			rep.errorf("directory.local.ldap_password_change", "needs server.mode = standalone")
 		}
 		if c.Privacy != DefaultPrivacy() {
 			rep.errorf("privacy", "needs server.mode = standalone")

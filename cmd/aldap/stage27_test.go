@@ -54,6 +54,13 @@ func startOwnPanel(t *testing.T) *ownPanel {
 // so the 2FA codes of a step of it are valid in both.
 func startOwnPanelWith(t *testing.T, extra string) *ownPanel {
 	t.Helper()
+	return startOwnPanelLocal(t, "", extra)
+}
+
+// startOwnPanelLocal is startOwnPanelWith with further keys of
+// [directory.local].
+func startOwnPanelLocal(t *testing.T, local, extra string) *ownPanel {
+	t.Helper()
 	clk := &webClock{t: time.Now().UTC().Truncate(time.Second)}
 	orig := vaultClock
 	vaultClock = clk.now
@@ -81,7 +88,8 @@ breached_check = "off"
 base_dn = "dc=example,dc=org"
 %s
 %s
-%s`, ipcPath(t), caDir, text, k.fileTOML(), extra)
+%s
+%s`, ipcPath(t), caDir, local, text, k.fileTOML(), extra)
 	path := filepath.Join(t.TempDir(), "aldap.toml")
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)

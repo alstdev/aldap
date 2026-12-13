@@ -55,6 +55,7 @@ func startWeb(ctx context.Context, d *daemon, ctl *controller) (*webRuntime, err
 	if err := rt.srv.Configure(d.cfg.Web, d.cfg.Ratelimit, d.opts.Secrets); err != nil {
 		return nil, err
 	}
+	st.web.Store(rt.srv)
 	ctx, rt.cancel = context.WithCancel(ctx)
 	if d.cfg.Web.Listen == "" {
 		return rt, nil
