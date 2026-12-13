@@ -100,6 +100,8 @@ type DirUserCard struct {
 	directory.User
 	// Nested are the groups that hold the user only through other groups.
 	Nested []directory.Ref `json:"nested"`
+	// GroupInfo names the groups of Groups with their descriptions.
+	GroupInfo []DirGroupBrief `json:"group_info"`
 	// PrimaryGID is the number of the primary group of [directory.posix]
 	// (0 when there is none).
 	PrimaryGID int64 `json:"primary_gid,omitempty"`
@@ -161,6 +163,10 @@ type dirFieldError struct {
 	Profiles []string `json:"profiles,omitempty"`
 	// Check is the list again when it changed since the confirmation.
 	Check *DirBulkCheck `json:"check,omitempty"`
+	// Count is the number of entries with a value that a change of a
+	// custom field affects (code confirm), or that are in its way (code
+	// conflict).
+	Count *int `json:"count,omitempty"`
 }
 
 // own returns the own directory or answers 404: outside standalone the
@@ -178,6 +184,12 @@ func (s *Server) own(w http.ResponseWriter) (api.Directory, bool) {
 func (s *Server) dirError(w http.ResponseWriter, err error) {
 	code, status := "", http.StatusConflict
 	switch {
+	case errors.Is(err, errUnknownMember):
+		code, status = "unknown", http.StatusBadRequest
+	case errors.Is(err, errAmbiguous):
+		code, status = "ambiguous", http.StatusBadRequest
+	case errors.Is(err, directory.ErrConfirm):
+		code = "confirm"
 	case errors.Is(err, directory.ErrNotFound):
 		code, status = "not_found", http.StatusNotFound
 	case errors.Is(err, directory.ErrInvalid):
@@ -210,10 +222,17 @@ func (s *Server) dirError(w http.ResponseWriter, err error) {
 	var fe *directory.FieldError
 	if errors.As(err, &fe) {
 		body.Field = fe.Field
+		if fe.Count > 0 {
+			body.Count = &fe.Count
+		}
 	}
 	var inUse *directory.InUseError
 	if errors.As(err, &inUse) {
 		body.Profiles = inUse.Profiles
+	}
+	var ce *directory.ConfirmError
+	if errors.As(err, &ce) {
+		body.Count = &ce.Count
 	}
 	writeJSONStatus(w, status, body)
 }
@@ -472,7 +491,15 @@ func (s *Server) handleDirUser(w http.ResponseWriter, r *http.Request, c *call) 
 		s.dirError(w, err)
 		return
 	}
-	card := DirUserCard{User: u, Nested: []directory.Ref{}}
+	card := DirUserCard{User: u, Nested: []directory.Ref{}, GroupInfo: []DirGroupBrief{}}
+	for _, ref := range u.Groups {
+		g, err := d.Group(ref.ID)
+		if err != nil {
+			s.dirError(w, err)
+			return
+		}
+		card.GroupInfo = append(card.GroupInfo, DirGroupBrief{ID: g.ID, CN: g.CN, Description: g.Description})
+	}
 	if card.Nested, err = nestedGroups(d, u.Groups); err != nil {
 		s.dirError(w, err)
 		return
@@ -640,25 +667,6 @@ func (s *Server) handleDirUserGroups(w http.ResponseWriter, r *http.Request, c *
 		return
 	}
 	writeJSON(w, u)
-}
-
-func (s *Server) handleDirGroups(w http.ResponseWriter, r *http.Request, _ *call) {
-	d, ok := s.own(w)
-	if !ok {
-		return
-	}
-	v := r.URL.Query()
-	q := directory.Query{Text: v.Get("q"), Name: v.Get("name"), Limit: DefaultPerPage}
-	if len(q.Text) > maxQueryLen || len(q.Name) > maxQueryLen {
-		writeError(w, http.StatusBadRequest, "bad_request", "q and name are at most 256 bytes")
-		return
-	}
-	gs, total, err := d.Groups(q)
-	if err != nil {
-		s.dirError(w, err)
-		return
-	}
-	writeJSON(w, api.DirList[directory.Group]{Items: nonNilList(gs), Total: total})
 }
 
 func (s *Server) handleDirFields(w http.ResponseWriter, r *http.Request, _ *call) {

@@ -136,6 +136,16 @@ func (o *ownEnv) group(t *testing.T, cn string, members ...string) directory.Gro
 	return g
 }
 
+func (o *ownEnv) field(t *testing.T) directory.Field {
+	t.Helper()
+	f, err := o.d.CreateField(directory.FieldInput{Name: ptr(o.name("room")), Kind: ptr(directory.KindUser),
+		Labels: &directory.Labels{EN: "Room", UK: "Кабінет"}, Type: ptr("string")}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
 func (o *ownEnv) ou(t *testing.T, name string) directory.OU {
 	t.Helper()
 	u, err := o.d.CreateOU(directory.OUInput{Name: ptr(name), Parent: ptr("")}, "test")
@@ -213,6 +223,17 @@ var spec258 = map[string]struct {
 	"POST dir/users/{id}/groups": {operator, true, false},
 	"POST dir/bulk/check":        {operator, false, false},
 	"POST dir/bulk":              {operator, false, true},
+	"POST dir/groups":            {admin, true, false},
+	"PATCH dir/groups/{id}":      {admin, true, false},
+	"POST dir/groups/{id}/members": {
+		operator, true, false},
+	"POST dir/groups/{id}/delete":  {admin, false, true},
+	"POST dir/groups/{id}/restore": {admin, true, false},
+	"POST dir/fields":              {admin, true, false},
+	"PATCH dir/fields/{name}":      {admin, true, false},
+	"POST dir/fields/{name}/delete": {
+		admin, false, true},
+	"POST dir/fields/{name}/restore": {admin, true, false},
 }
 
 // TestRouteTable_SPEC258 pins the roles of the calls of the own directory
@@ -253,7 +274,7 @@ func TestRouteTable_SPEC258(t *testing.T) {
 }
 
 func dirConcrete(path string) string {
-	return strings.NewReplacer("{id}", "0f8c2a51-6b7e-4d3a-9c1e-2b5d7f9a0c3e").Replace(strings.TrimPrefix(path, adminPrefix))
+	return strings.NewReplacer("{id}", "0f8c2a51-6b7e-4d3a-9c1e-2b5d7f9a0c3e", "{name}", "room").Replace(strings.TrimPrefix(path, adminPrefix))
 }
 
 // TestDir_NotStandalone is scenario 114: in proxy and vault the calls of
@@ -268,7 +289,7 @@ func TestDir_NotStandalone(t *testing.T) {
 		sessions[role] = e.sessionOf(a)
 	}
 	routes := dirRoutes()
-	if len(routes) != 16 {
+	if len(routes) != 27 {
 		t.Fatalf("%d calls of the own directory", len(routes))
 	}
 	for _, rt := range routes {
@@ -320,6 +341,41 @@ func (o *ownEnv) prepare(t *testing.T, rt Route) prepared {
 		return prepared{path: strings.TrimPrefix(rt.Path, adminPrefix)}
 	case "GET dir/fields":
 		return prepared{path: "dir/fields?kind=user"}
+	case "GET dir/groups/{id}":
+		return prepared{path: "dir/groups/" + o.group(t, o.name("team"), o.user(t).ID).ID}
+	case "POST dir/groups":
+		return prepared{path: "dir/groups", body: DirGroupInput{CN: ptr(o.name("team")), Parent: ptr(o.groups)}}
+	case "PATCH dir/groups/{id}":
+		return prepared{path: "dir/groups/" + o.group(t, o.name("team")).ID, body: DirGroupInput{Description: ptr("Team")}}
+	case "POST dir/groups/{id}/members":
+		return prepared{path: "dir/groups/" + o.group(t, o.name("team")).ID + "/members", body: DirGroupMembers{Add: o.user(t).UID}}
+	case "POST dir/groups/{id}/delete":
+		return prepared{path: "dir/groups/" + o.group(t, o.name("team")).ID + "/delete", body: DirConfirm{}}
+	case "POST dir/groups/{id}/restore":
+		g := o.group(t, o.name("team"))
+		if _, err := o.d.DeleteGroup(g.ID, nil, "test"); err != nil {
+			t.Fatal(err)
+		}
+		return prepared{path: "dir/groups/" + g.ID + "/restore"}
+	case "GET dir/fields/{name}":
+		return prepared{path: "dir/fields/" + o.field(t).Name}
+	case "POST dir/fields":
+		return prepared{path: "dir/fields", body: directory.FieldInput{Name: ptr(o.name("room")), Kind: ptr(directory.KindUser),
+			Labels: &directory.Labels{EN: "Room", UK: "Кабінет"}, Type: ptr("string")}}
+	case "PATCH dir/fields/{name}":
+		return prepared{path: "dir/fields/" + o.field(t).Name, body: directory.FieldInput{Labels: &directory.Labels{EN: "Office", UK: "Офіс"}}}
+	case "POST dir/fields/{name}/delete":
+		return prepared{path: "dir/fields/" + o.field(t).Name + "/delete", body: DirFieldConfirm{}}
+	case "POST dir/fields/{name}/restore":
+		f := o.field(t)
+		u := o.user(t)
+		if _, err := o.d.UpdateUser(u.ID, directory.UserInput{Fields: map[string][]string{f.Name: {"214"}}}, "test"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := o.d.DeleteField(f.Name, ptr(1), "test"); err != nil {
+			t.Fatal(err)
+		}
+		return prepared{path: "dir/fields/" + f.Name + "/restore"}
 	case "GET dir/entries":
 		return prepared{path: "dir/entries?parent=" + o.people}
 	case "GET dir/users/{id}":
@@ -449,6 +505,9 @@ func TestDir_Roles(t *testing.T) {
 				b.Code = o.codeFor(w)
 				body = b
 			case DirBulkRequest:
+				b.Code = o.codeFor(w)
+				body = b
+			case DirFieldConfirm:
 				b.Code = o.codeFor(w)
 				body = b
 			}
@@ -863,7 +922,7 @@ func TestWebClient_DirContract(t *testing.T) {
 	o.group(t, "staff", g.ID)
 	card, err := c.AdminDirUser(ctx, who, u.ID)
 	same("card", card, err, "dir/users/"+u.ID)
-	if len(card.SSHKeys) != 1 || card.SSHKeys[0].Added == nil || len(card.Nested) != 1 || card.Account == nil || card.PrimaryGID == 0 || len(card.History) == 0 || card.Fields["roomNumber2"][0] != "214" {
+	if len(card.SSHKeys) != 1 || card.SSHKeys[0].Added == nil || len(card.Nested) != 1 || len(card.GroupInfo) != 1 || card.GroupInfo[0].CN != "team" || card.Account == nil || card.PrimaryGID == 0 || len(card.History) == 0 || card.Fields["roomNumber2"][0] != "214" {
 		t.Fatalf("the card has empty fields: %+v", card)
 	}
 	entries, err := c.AdminDirEntries(ctx, who, core.DirEntryQuery{Parent: o.people, PerPage: 7})
@@ -871,10 +930,25 @@ func TestWebClient_DirContract(t *testing.T) {
 	if entries.Total != 1 || entries.Items[0].Expires == nil {
 		t.Fatalf("entries: %+v", entries)
 	}
-	groups, err := c.AdminDirGroups(ctx, who, "", "team")
-	same("groups", map[string]any{"items": groups, "total": len(groups)}, err, "dir/groups?name=team")
+	groups, err := c.AdminDirGroups(ctx, who, core.DirGroupQuery{Name: "team"})
+	same("groups", groups, err, "dir/groups?name=team")
+	if groups.Total != 1 || groups.Items[0].Users != 1 || groups.Counts.All != 1 {
+		t.Fatalf("groups: %+v", groups)
+	}
+	all, err := c.AdminDirGroups(ctx, who, core.DirGroupQuery{Q: "a", Page: 1, PerPage: 1})
+	same("a page of groups", all, err, "dir/groups?q=a&per_page=1")
+	group, err := c.AdminDirGroup(ctx, who, g.ID, 1)
+	same("group", group, err, "dir/groups/"+g.ID)
+	if len(group.Members) != 1 || group.Members[0].Name != "o.koval" || len(group.MemberOf) != 1 || group.MemberOf[0].CN != "staff" || group.NestedUsers != 1 {
+		t.Fatalf("group: %+v", group)
+	}
 	fields, err := c.AdminDirFields(ctx, who, core.DirKindUser)
 	same("fields", map[string]any{"items": fields, "total": len(fields)}, err, "dir/fields?kind=user")
+	field, err := c.AdminDirField(ctx, who, "roomNumber2")
+	same("field", field, err, "dir/fields/roomNumber2")
+	if field.Entries != 1 || field.Labels.UK != "Кабінет" {
+		t.Fatalf("field: %+v", field)
+	}
 
 	// Changes.
 	if _, err := c.AdminDirUserUpdate(ctx, who, u.ID, core.DirUserInput{Title: ptr("Lead"), Version: ptr(u.Version - 1)}); !errors.Is(err, core.ErrConflict) {
@@ -929,5 +1003,49 @@ func TestWebClient_DirContract(t *testing.T) {
 	}
 	if u, err = c.AdminDirUserRestore(ctx, who, u.ID); err != nil || u.Deleted != nil {
 		t.Fatalf("restore: %+v %v", u, err)
+	}
+
+	// Groups and fields.
+	if _, err := c.AdminDirGroupMembers(ctx, who, g.ID, "o.koval", ""); err != nil {
+		t.Fatalf("add a member by the login: %v", err)
+	}
+	if _, err := c.AdminDirGroupMembers(ctx, who, g.ID, "nobody", ""); !errors.As(err, &refusal) || refusal.Code != "unknown" || refusal.Field != "member" {
+		t.Fatalf("an unknown member: %v", err)
+	}
+	ng, err := c.AdminDirGroupCreate(ctx, who, core.DirGroupInput{CN: ptr("sales"), Parent: ptr(o.groups), Description: ptr("Sales")})
+	if err != nil || ng.CN != "sales" {
+		t.Fatalf("new group: %+v %v", ng, err)
+	}
+	if ng, err = c.AdminDirGroupUpdate(ctx, who, ng.ID, core.DirGroupInput{CN: ptr("sales-east"), Version: &ng.Version}); err != nil || ng.CN != "sales-east" {
+		t.Fatalf("rename a group: %+v %v", ng, err)
+	}
+	if ng, err = c.AdminDirGroupDelete(ctx, who, ng.ID, &ng.Version, ""); err != nil || ng.Deleted == nil {
+		t.Fatalf("delete a group: %+v %v", ng, err)
+	}
+	if ng, err = c.AdminDirGroupRestore(ctx, who, ng.ID); err != nil || ng.Deleted != nil {
+		t.Fatalf("restore a group: %+v %v", ng, err)
+	}
+	integer := core.FieldInteger
+	if _, err := c.AdminDirFieldUpdate(ctx, who, "roomNumber2", core.DirFieldInput{Type: &integer}); !errors.As(err, &refusal) || refusal.Code != "confirm" || refusal.Count == nil || *refusal.Count != 1 {
+		t.Fatalf("a new type: %v", err)
+	}
+	if field, err = c.AdminDirFieldUpdate(ctx, who, "roomNumber2", core.DirFieldInput{Type: &integer, Confirm: refusal.Count}); err != nil || field.Type != integer {
+		t.Fatalf("a confirmed type: %+v %v", field, err)
+	}
+	if _, err := c.AdminDirFieldUpdate(ctx, who, "roomNumber2", core.DirFieldInput{Unique: ptr(true), Required: ptr(true)}); err != nil {
+		t.Fatalf("required and unique: %v", err)
+	}
+	if _, err := c.AdminDirFieldDelete(ctx, who, "roomNumber2", nil, ""); !errors.As(err, &refusal) || refusal.Code != "confirm" || refusal.Count == nil || *refusal.Count != 1 {
+		t.Fatalf("delete a field with values: %v", err)
+	}
+	if field, err = c.AdminDirFieldDelete(ctx, who, "roomNumber2", refusal.Count, ""); err != nil || field.Deleted == nil {
+		t.Fatalf("delete a field: %+v %v", field, err)
+	}
+	if field, err = c.AdminDirFieldRestore(ctx, who, "roomNumber2"); err != nil || field.Deleted != nil {
+		t.Fatalf("restore a field: %+v %v", field, err)
+	}
+	if _, err := c.AdminDirFieldCreate(ctx, who, core.DirFieldInput{Name: ptr("costCentre"), Kind: ptr(core.DirKindGroup),
+		Labels: &core.DirLabels{EN: "Cost center", UK: "Центр витрат"}, Type: ptr(core.FieldString), Required: ptr(true)}); !errors.As(err, &refusal) || refusal.Code != "conflict" || refusal.Field != "required" || refusal.Count == nil || *refusal.Count < 3 {
+		t.Fatalf("a required field of groups that exist: %v", err)
 	}
 }

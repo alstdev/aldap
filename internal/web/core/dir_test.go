@@ -84,13 +84,58 @@ func TestClient_DirCalls(t *testing.T) {
 			func(c *Client) (any, error) {
 				return c.AdminDirBulk(ctx, browser, BulkDisable, []string{"u1"}, "c1", "123456")
 			}, DirBulkResult{Action: "disable", Changed: []DirRef{{ID: "u1", Kind: "user", DN: "uid=a"}}, Unchanged: []DirRef{}}},
-		{"groups by text", http.MethodGet, "dir/groups?q=dev+ops", ``, `{"items":[{"id":"g1","cn":"developers"}],"total":1}`,
-			func(c *Client) (any, error) { return c.AdminDirGroups(ctx, browser, "dev ops", "") },
-			[]DirGroup{{ID: "g1", CN: "developers"}}},
-		{"group by name", http.MethodGet, "dir/groups?name=vpn-users", ``, `{"items":[],"total":0}`,
-			func(c *Client) (any, error) { return c.AdminDirGroups(ctx, browser, "", "vpn-users") }, []DirGroup{}},
+		{"groups by text", http.MethodGet, "dir/groups?page=2&per_page=25&q=dev+ops&show=marked", ``,
+			`{"items":[{"id":"g1","cn":"developers","users":12,"groups":1}],"counts":{"all":16,"marked":1},"total":1,"page":2,"per_page":25}`,
+			func(c *Client) (any, error) {
+				return c.AdminDirGroups(ctx, browser, DirGroupQuery{Q: "dev ops", Show: GroupsMarked, Page: 2, PerPage: 25})
+			},
+			DirGroups{Items: []DirGroupItem{{ID: "g1", CN: "developers", Users: 12, Groups: 1}}, Counts: DirGroupCounts{All: 16, Marked: 1}, Total: 1, Page: 2, PerPage: 25}},
+		{"group by name", http.MethodGet, "dir/groups?name=vpn-users", ``, `{"items":[],"counts":{"all":0,"marked":0},"total":0,"page":1,"per_page":50}`,
+			func(c *Client) (any, error) {
+				return c.AdminDirGroups(ctx, browser, DirGroupQuery{Name: "vpn-users", Show: GroupsAll})
+			},
+			DirGroups{Items: []DirGroupItem{}, Page: 1, PerPage: 50}},
 		{"every group", http.MethodGet, "dir/groups", ``, `{"items":[],"total":0}`,
-			func(c *Client) (any, error) { return c.AdminDirGroups(ctx, browser, "", "") }, []DirGroup{}},
+			func(c *Client) (any, error) { return c.AdminDirGroups(ctx, browser, DirGroupQuery{}) }, nil},
+		{"group", http.MethodGet, "dir/groups/g1?page=3", ``, `{"id":"g1","cn":"developers","member_of":[],"members":[{"kind":"user","id":"u1","name":"o.koval","title":"Olena Koval"}],"users":1,"nested_users":4}`,
+			func(c *Client) (any, error) { return c.AdminDirGroup(ctx, browser, "g1", 3) },
+			DirGroupCard{ID: "g1", CN: "developers", MemberOf: []DirGroupBrief{}, Members: []DirMember{{Kind: "user", ID: "u1", Name: "o.koval", Title: "Olena Koval"}}, Users: 1, NestedUsers: 4}},
+		{"group, first page", http.MethodGet, "dir/groups/g1", ``, `{"id":"g1"}`,
+			func(c *Client) (any, error) { return c.AdminDirGroup(ctx, browser, "g1", 1) }, DirGroupCard{ID: "g1"}},
+		{"group create", http.MethodPost, "dir/groups", `{"cn":"staff","parent":"ou-1"}`, `{"id":"g2","cn":"staff"}`,
+			func(c *Client) (any, error) {
+				return c.AdminDirGroupCreate(ctx, browser, DirGroupInput{CN: &name, Parent: &parent})
+			}, DirGroup{ID: "g2", CN: "staff"}},
+		{"group update", http.MethodPatch, "dir/groups/g2", `{"cn":"staff","version":7}`, `{"id":"g2","cn":"staff","version":8}`,
+			func(c *Client) (any, error) {
+				return c.AdminDirGroupUpdate(ctx, browser, "g2", DirGroupInput{CN: &name, Version: &version})
+			}, DirGroup{ID: "g2", CN: "staff", Version: 8}},
+		{"member add", http.MethodPost, "dir/groups/g2/members", `{"add":"o.koval"}`, `{"id":"g2"}`,
+			func(c *Client) (any, error) { return c.AdminDirGroupMembers(ctx, browser, "g2", "o.koval", "") }, DirGroup{ID: "g2"}},
+		{"member remove", http.MethodPost, "dir/groups/g2/members", `{"remove":"u1"}`, `{"id":"g2"}`,
+			func(c *Client) (any, error) { return c.AdminDirGroupMembers(ctx, browser, "g2", "", "u1") }, DirGroup{ID: "g2"}},
+		{"group delete", http.MethodPost, "dir/groups/g2/delete", `{"version":7,"code":"123456"}`, `{"id":"g2"}`,
+			func(c *Client) (any, error) { return c.AdminDirGroupDelete(ctx, browser, "g2", &version, "123456") }, DirGroup{ID: "g2"}},
+		{"group restore", http.MethodPost, "dir/groups/g2/restore", ``, `{"id":"g2"}`,
+			func(c *Client) (any, error) { return c.AdminDirGroupRestore(ctx, browser, "g2") }, DirGroup{ID: "g2"}},
+		{"field", http.MethodGet, "dir/fields/room", ``, `{"name":"room","kind":"user","labels":{"en":"Room","uk":"Кабінет"},"type":"string","entries":412}`,
+			func(c *Client) (any, error) { return c.AdminDirField(ctx, browser, "room") },
+			DirField{Name: "room", Kind: "user", Labels: DirLabels{EN: "Room", UK: "Кабінет"}, Type: "string", Entries: 412}},
+		{"field create", http.MethodPost, "dir/fields", `{"name":"room","kind":"user","labels":{"en":"Room","uk":"Кабінет"},"type":"string","personal":true}`, `{"name":"room"}`,
+			func(c *Client) (any, error) {
+				return c.AdminDirFieldCreate(ctx, browser, DirFieldInput{Name: ptrTo("room"), Kind: ptrTo(DirKindUser),
+					Labels: &DirLabels{EN: "Room", UK: "Кабінет"}, Type: ptrTo(FieldString), Personal: ptrTo(true)})
+			}, DirField{Name: "room"}},
+		{"field update", http.MethodPatch, "dir/fields/room", `{"type":"integer","confirm":412,"version":7}`, `{"name":"room","type":"integer"}`,
+			func(c *Client) (any, error) {
+				return c.AdminDirFieldUpdate(ctx, browser, "room", DirFieldInput{Type: ptrTo(FieldInteger), Confirm: ptrTo(412), Version: &version})
+			}, DirField{Name: "room", Type: "integer"}},
+		{"field delete", http.MethodPost, "dir/fields/room/delete", `{"confirm":412,"code":"123456"}`, `{"name":"room"}`,
+			func(c *Client) (any, error) { return c.AdminDirFieldDelete(ctx, browser, "room", ptrTo(412), "123456") }, DirField{Name: "room"}},
+		{"field delete in the window", http.MethodPost, "dir/fields/room/delete", `{}`, `{"name":"room"}`,
+			func(c *Client) (any, error) { return c.AdminDirFieldDelete(ctx, browser, "room", nil, "") }, DirField{Name: "room"}},
+		{"field restore", http.MethodPost, "dir/fields/room/restore", ``, `{"name":"room"}`,
+			func(c *Client) (any, error) { return c.AdminDirFieldRestore(ctx, browser, "room") }, DirField{Name: "room"}},
 		{"fields", http.MethodGet, "dir/fields?kind=user", ``, `{"items":[{"name":"room","kind":"user","labels":{"en":"Room","uk":"Кабінет"},"type":"string"}],"total":1}`,
 			func(c *Client) (any, error) { return c.AdminDirFields(ctx, browser, DirKindUser) },
 			[]DirField{{Name: "room", Kind: "user", Labels: DirLabels{EN: "Room", UK: "Кабінет"}, Type: "string"}}},
@@ -159,6 +204,13 @@ func TestClient_DirRefusals(t *testing.T) {
 				want := &DirBulkCheck{Action: "delete", Users: []DirBulkUser{{ID: "u3", UID: "c"}}, Unchanged: []DirBulkUser{}, Confirm: "c2"}
 				if !reflect.DeepEqual(e.Check, want) {
 					t.Errorf("check = %+v", e.Check)
+				}
+			}},
+		{"field values", http.StatusConflict, `{"error":"text","code":"confirm","count":412}`, ErrConflict,
+			func(t *testing.T, e *Error) {
+				t.Helper()
+				if e.Count == nil || *e.Count != 412 {
+					t.Errorf("count = %v", e.Count)
 				}
 			}},
 		{"code required", http.StatusForbidden, `{"error":"text","code":"code_required"}`, ErrCodeRequired, nil},

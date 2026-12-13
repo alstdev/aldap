@@ -69,7 +69,7 @@ func (e *ConfirmError) Error() string { return e.Msg }
 func (e *ConfirmError) Unwrap() error { return ErrConfirm }
 
 func conflict(field string, n int, what string) error {
-	return &FieldError{Field: field, Msg: fmt.Sprintf("%d %s", n, what), Err: ErrConflict}
+	return &FieldError{Field: field, Msg: fmt.Sprintf("%d %s", n, what), Err: ErrConflict, Count: n}
 }
 
 // Labels are the captions of a field in the languages of the interface.

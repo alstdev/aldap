@@ -33,6 +33,7 @@ components:
         code: { type: string }
         field: { type: string, description: "the refused field of the own directory (uid, mail, parent, member…)" }
         profiles: { type: array, items: { type: string }, description: "in_use of the panel calls: the profiles that search in the unit" }
+        count: { type: integer, description: "confirm and conflict of the panel calls of custom fields: the number of entries with a value, or in the way of the change" }
     Lock:
       type: object
       required: [target, key, until, source]
@@ -705,9 +706,10 @@ components:
       allOf:
         - $ref: "#/components/schemas/DirUser"
         - type: object
-          required: [nested]
+          required: [nested, group_info]
           properties:
             nested: { type: array, items: { $ref: "#/components/schemas/DirRef" }, description: "groups that hold the user only through other groups" }
+            group_info: { type: array, items: { $ref: "#/components/schemas/WebDirGroupBrief" }, description: "the groups of groups with their names and descriptions" }
             primary_gid: { type: integer, description: "the number of directory.posix.primary_group" }
             account: { $ref: "#/components/schemas/WebUserCard", description: "the block, the password, 2FA and the locks; absent while the user is marked for deletion" }
     WebDirConfirm:
@@ -758,6 +760,92 @@ components:
         error: { type: string }
         code: { type: string, enum: [confirm] }
         check: { $ref: "#/components/schemas/WebDirBulkCheck" }
+    WebDirGroupBrief:
+      type: object
+      required: [id, cn]
+      properties:
+        id: { type: string, format: uuid }
+        cn: { type: string }
+        description: { type: string }
+    WebDirGroupItem:
+      type: object
+      required: [id, dn, cn, gidNumber, parent, modified, users, groups]
+      properties:
+        id: { type: string, format: uuid }
+        dn: { type: string }
+        cn: { type: string }
+        description: { type: string }
+        gidNumber: { type: integer }
+        parent: { type: string, description: "entryUUID of the unit; empty: the root" }
+        deleted: { type: string, format: date-time }
+        modified: { type: string, format: date-time }
+        users: { type: integer, description: "direct members that are users, not marked for deletion" }
+        groups: { type: integer, description: "direct members that are groups, not marked for deletion" }
+    WebDirGroups:
+      type: object
+      required: [items, counts, total, page, per_page]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/WebDirGroupItem" } }
+        counts: { type: object, required: [all, marked], properties: { all: { type: integer }, marked: { type: integer } }, description: "the groups the search finds, by filter" }
+        total: { type: integer }
+        page: { type: integer }
+        per_page: { type: integer }
+    WebDirMember:
+      type: object
+      required: [kind, id, name]
+      properties:
+        kind: { type: string, enum: [user, group] }
+        id: { type: string, format: uuid }
+        name: { type: string, description: "the login of a user or the name of a group" }
+        title: { type: string, description: "the full or display name of a user, or the description of a group" }
+    WebDirGroupCard:
+      type: object
+      required: [id, dn, cn, gidNumber, parent, created, modified, version, member_of, members, users, groups, nested_users, page, per_page]
+      properties:
+        id: { type: string, format: uuid }
+        dn: { type: string }
+        cn: { type: string }
+        description: { type: string }
+        gidNumber: { type: integer }
+        fields: { $ref: "#/components/schemas/DirFieldValues" }
+        parent: { type: string }
+        deleted: { type: string, format: date-time }
+        created: { type: string, format: date-time }
+        modified: { type: string, format: date-time }
+        version: { type: integer }
+        history: { type: array, items: { $ref: "#/components/schemas/DirChange" } }
+        member_of: { type: array, items: { $ref: "#/components/schemas/WebDirGroupBrief" }, description: "the groups that name the group as a member directly" }
+        members: { type: array, items: { $ref: "#/components/schemas/WebDirMember" }, description: "one page of the direct members not marked for deletion: users by login, then groups" }
+        users: { type: integer }
+        groups: { type: integer }
+        nested_users: { type: integer, description: "the users the group holds directly or through other groups" }
+        page: { type: integer }
+        per_page: { type: integer }
+    WebDirGroupInput:
+      type: object
+      additionalProperties: false
+      description: "Create: cn and parent are required. Change: only the fields sent change. The members change on their own call."
+      properties:
+        cn: { type: string, maxLength: 64 }
+        description: { type: string, maxLength: 1024 }
+        gidNumber: { type: integer, minimum: 1000, maximum: 2147483647 }
+        fields: { $ref: "#/components/schemas/DirFieldValues" }
+        parent: { type: string }
+        version: { type: integer }
+    WebDirGroupMembers:
+      type: object
+      additionalProperties: false
+      description: "Exactly one of add (the login of a user, the name of a group or the DN of either; 400 unknown or ambiguous otherwise, field member) and remove (an entryUUID)."
+      properties:
+        add: { type: string, maxLength: 1024 }
+        remove: { type: string, format: uuid }
+    WebDirFieldConfirm:
+      type: object
+      additionalProperties: false
+      description: "The body of the deletion of a custom field: confirm is the number of entries with a value when it has values (409 confirm with count otherwise); code as in WebDirConfirm."
+      properties:
+        confirm: { type: integer }
+        code: { type: string }
     DirRef:
       type: object
       required: [id, kind, dn]
@@ -2151,17 +2239,97 @@ paths:
       parameters:
         - { name: q, in: query, schema: { type: string, maxLength: 256 }, description: "a part of the name or the description" }
         - { name: name, in: query, schema: { type: string, maxLength: 256 }, description: "the exact name" }
-      description: Groups of the own directory, at most 50. Role viewer.
+        - { name: show, in: query, schema: { type: string, enum: [all, marked] } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 200 } }
+      description: A page of the groups of the own directory by name, with the numbers of their direct members. Role viewer.
       responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: { type: object, required: [items, total], properties: { items: { type: array, items: { $ref: "#/components/schemas/DirGroup" } }, total: { type: integer } } }
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebDirGroups" } } } }
         "400": { $ref: "#/components/responses/Err" }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    post:
+      x-scope: web:admin
+      description: Creates a group. Role admin; sensitive action. A refused value is named in field.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebDirGroupInput" } } } }
+      responses:
+        "201": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/DirGroup" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/dir/groups/{id}:
+    get:
+      x-scope: web:admin
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, maxLength: 64 }, description: entryUUID }
+        - { name: page, in: query, schema: { type: integer, minimum: 1 }, description: "the page of the members" }
+      description: A group with the groups it is a member of and one page of its direct members. Role viewer.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebDirGroupCard" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    patch:
+      x-scope: web:admin
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, maxLength: 64 }, description: entryUUID }]
+      description: |
+        Changes, renames or moves a group. Role admin; sensitive action.
+        409 changed when the version is not the current one; a refused value is named in field.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebDirGroupInput" } } } }
+      responses:
+        "200": { description: changed, content: { application/json: { schema: { $ref: "#/components/schemas/DirGroup" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/dir/groups/{id}/members:
+    post:
+      x-scope: web:admin
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, maxLength: 64 }, description: entryUUID }]
+      description: Adds a member to the group or removes one. Role operator; sensitive action.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebDirGroupMembers" } } } }
+      responses:
+        "200": { description: changed, content: { application/json: { schema: { $ref: "#/components/schemas/DirGroup" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/dir/groups/{id}/delete:
+    post:
+      x-scope: web:admin
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, maxLength: 64 }, description: entryUUID }]
+      description: Marks a group for deletion (privacy.grace_days). Role admin. Needs a 2FA check not older than five minutes, or step_up_after when shorter: past it the body carries a code.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebDirConfirm" } } } }
+      responses:
+        "200": { description: marked, content: { application/json: { schema: { $ref: "#/components/schemas/DirGroup" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/dir/groups/{id}/restore:
+    post:
+      x-scope: web:admin
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, maxLength: 64 }, description: entryUUID }]
+      description: Restores a group marked for deletion. Role admin; sensitive action.
+      responses:
+        "200": { description: restored, content: { application/json: { schema: { $ref: "#/components/schemas/DirGroup" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
   /v1/web/admin/dir/fields:
     get:
@@ -2179,6 +2347,73 @@ paths:
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    post:
+      x-scope: web:admin
+      description: Adds a custom field. Role admin; sensitive action. A refused value is named in field; 409 conflict carries count.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DirFieldInput" } } } }
+      responses:
+        "201": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/DirField" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/dir/fields/{name}:
+    get:
+      x-scope: web:admin
+      parameters: [{ name: name, in: path, required: true, schema: { type: string, maxLength: 64 } }]
+      description: The definition of a custom field with the number of entries with a value. Role viewer.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DirField" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    patch:
+      x-scope: web:admin
+      parameters: [{ name: name, in: path, required: true, schema: { type: string, maxLength: 64 } }]
+      description: |
+        Changes a custom field. Role admin; sensitive action. A change the values do not allow is
+        409 conflict with count; a new type of a field with values is 409 confirm with count until
+        the body carries confirm with that number.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DirFieldInput" } } } }
+      responses:
+        "200": { description: changed, content: { application/json: { schema: { $ref: "#/components/schemas/DirField" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/dir/fields/{name}/delete:
+    post:
+      x-scope: web:admin
+      parameters: [{ name: name, in: path, required: true, schema: { type: string, maxLength: 64 } }]
+      description: |
+        Deletes a custom field; with values it is kept, hidden, and can be restored. Role admin.
+        Needs a 2FA check not older than five minutes, or step_up_after when shorter: past it the body carries a code.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebDirFieldConfirm" } } } }
+      responses:
+        "200": { description: deleted, content: { application/json: { schema: { $ref: "#/components/schemas/DirField" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/dir/fields/{name}/restore:
+    post:
+      x-scope: web:admin
+      parameters: [{ name: name, in: path, required: true, schema: { type: string, maxLength: 64 } }]
+      description: Restores a deleted custom field with its values. Role admin; sensitive action.
+      responses:
+        "200": { description: restored, content: { application/json: { schema: { $ref: "#/components/schemas/DirField" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
   /v1/web/portal/info:
     get:

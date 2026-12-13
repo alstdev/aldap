@@ -53,6 +53,9 @@ type FieldError struct {
 	Field string
 	Msg   string
 	Err   error
+	// Count is the number of entries in the way of a change of a custom
+	// field (ErrConflict); 0 otherwise.
+	Count int
 }
 
 func (e *FieldError) Error() string { return e.Field + ": " + e.Msg }

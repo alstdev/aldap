@@ -93,6 +93,9 @@ type Error struct {
 	// Check is the list of a mass action again, when it changed since its
 	// confirmation (code confirm).
 	Check *DirBulkCheck
+	// Count is the number of entries with a value that a change of a
+	// custom field affects (code confirm).
+	Count *int
 }
 
 func (e *Error) Error() string {
@@ -262,11 +265,12 @@ func (c *Client) do(ctx context.Context, who Caller, method, path string, in, ou
 			Field    string        `json:"field"`
 			Profiles []string      `json:"profiles"`
 			Check    *DirBulkCheck `json:"check"`
+			Count    *int          `json:"count"`
 		}
 		if json.Unmarshal(data, &e) != nil || e.Code == "" {
 			return fmt.Errorf("%w: %s %s: status %d", ErrUnavailable, method, path, resp.StatusCode)
 		}
-		return &Error{Status: resp.StatusCode, Code: e.Code, Message: e.Error, Rules: e.Rules, Field: e.Field, Profiles: e.Profiles, Check: e.Check}
+		return &Error{Status: resp.StatusCode, Code: e.Code, Message: e.Error, Rules: e.Rules, Field: e.Field, Profiles: e.Profiles, Check: e.Check, Count: e.Count}
 	}
 	if out == nil || resp.StatusCode == http.StatusNoContent {
 		return nil

@@ -26,6 +26,12 @@ const (
 	ShowMarked = "marked"
 )
 
+// Filters of the list of groups.
+const (
+	GroupsAll    = "all"
+	GroupsMarked = "marked"
+)
+
 // Mass actions over users.
 const (
 	BulkDisable = "disable"
@@ -152,6 +158,8 @@ type DirUserCard struct {
 	DirUser
 	// Nested are the groups that hold the user only through other groups.
 	Nested []DirRef `json:"nested"`
+	// GroupInfo names the groups of Groups with their descriptions.
+	GroupInfo []DirGroupBrief `json:"group_info"`
 	// PrimaryGID is the number of directory.posix.primary_group.
 	PrimaryGID int64 `json:"primary_gid,omitempty"`
 	// Account is the state of the account; nil while the user is marked
@@ -175,6 +183,112 @@ type DirGroup struct {
 	Modified    time.Time           `json:"modified"`
 	Version     int64               `json:"version"`
 	History     []DirChange         `json:"history,omitempty"`
+}
+
+// DirGroupItem is one group of the list of groups; Users and Groups count
+// its direct members not marked for deletion.
+type DirGroupItem struct {
+	ID          string     `json:"id"`
+	DN          string     `json:"dn"`
+	CN          string     `json:"cn"`
+	Description string     `json:"description,omitempty"`
+	GIDNumber   int64      `json:"gidNumber"`
+	Parent      string     `json:"parent"`
+	Deleted     *time.Time `json:"deleted,omitempty"`
+	Modified    time.Time  `json:"modified"`
+	Users       int        `json:"users"`
+	Groups      int        `json:"groups"`
+}
+
+// DirGroupCounts counts the groups by filter.
+type DirGroupCounts struct {
+	All    int `json:"all"`
+	Marked int `json:"marked"`
+}
+
+// DirGroups is one page of the groups.
+type DirGroups struct {
+	Items   []DirGroupItem `json:"items"`
+	Counts  DirGroupCounts `json:"counts"`
+	Total   int            `json:"total"`
+	Page    int            `json:"page"`
+	PerPage int            `json:"per_page"`
+}
+
+// DirGroupQuery selects a page of the groups.
+type DirGroupQuery struct {
+	Q, Name, Show string
+	Page, PerPage int
+}
+
+// DirGroupBrief names a group.
+type DirGroupBrief struct {
+	ID          string `json:"id"`
+	CN          string `json:"cn"`
+	Description string `json:"description,omitempty"`
+}
+
+// DirMember is one direct member of a group: Name is the login of a user
+// or the name of a group, Title the name of a user or the description of
+// a group.
+type DirMember struct {
+	Kind  string `json:"kind"`
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Title string `json:"title,omitempty"`
+}
+
+// DirGroupCard is the page of a group: the groups it is a member of, one
+// page of its direct members (users by login, then groups) and their
+// numbers; NestedUsers counts the users it holds directly or through
+// other groups.
+type DirGroupCard struct {
+	ID          string              `json:"id"`
+	DN          string              `json:"dn"`
+	CN          string              `json:"cn"`
+	Description string              `json:"description,omitempty"`
+	GIDNumber   int64               `json:"gidNumber"`
+	Fields      map[string][]string `json:"fields,omitempty"`
+	Parent      string              `json:"parent"`
+	Deleted     *time.Time          `json:"deleted,omitempty"`
+	Created     time.Time           `json:"created"`
+	Modified    time.Time           `json:"modified"`
+	Version     int64               `json:"version"`
+	History     []DirChange         `json:"history,omitempty"`
+	MemberOf    []DirGroupBrief     `json:"member_of"`
+	Members     []DirMember         `json:"members"`
+	Users       int                 `json:"users"`
+	Groups      int                 `json:"groups"`
+	NestedUsers int                 `json:"nested_users"`
+	Page        int                 `json:"page"`
+	PerPage     int                 `json:"per_page"`
+}
+
+// DirGroupInput creates or changes a group: only the fields set change.
+type DirGroupInput struct {
+	CN          *string             `json:"cn,omitempty"`
+	Description *string             `json:"description,omitempty"`
+	GIDNumber   *int64              `json:"gidNumber,omitempty"`
+	Fields      map[string][]string `json:"fields,omitempty"`
+	Parent      *string             `json:"parent,omitempty"`
+	Version     *int64              `json:"version,omitempty"`
+}
+
+// DirFieldInput adds or changes a custom field: only the fields set
+// change; Name and Kind are set once. Confirm is the number of entries
+// with a value a change needs as its confirmation.
+type DirFieldInput struct {
+	Name      *string    `json:"name,omitempty"`
+	Kind      *string    `json:"kind,omitempty"`
+	Labels    *DirLabels `json:"labels,omitempty"`
+	Type      *string    `json:"type,omitempty"`
+	Multi     *bool      `json:"multi,omitempty"`
+	Required  *bool      `json:"required,omitempty"`
+	Unique    *bool      `json:"unique,omitempty"`
+	MaxLength *int       `json:"max_length,omitempty"`
+	Personal  *bool      `json:"personal,omitempty"`
+	Confirm   *int       `json:"confirm,omitempty"`
+	Version   *int64     `json:"version,omitempty"`
 }
 
 // DirLabels are the names of a custom field in the languages of the
@@ -431,22 +545,80 @@ func (c *Client) AdminDirBulk(ctx context.Context, who Caller, action string, id
 	return out, c.do(ctx, who, http.MethodPost, adminPrefix+"dir/bulk", dirBulk{Action: action, IDs: ids, Confirm: confirm, Code: code}, &out)
 }
 
-// AdminDirGroups returns the groups whose name or description holds q, or
-// the group named name exactly.
-func (c *Client) AdminDirGroups(ctx context.Context, who Caller, q, name string) ([]DirGroup, error) {
+// AdminDirGroups returns a page of the groups whose name or description
+// holds q.Q, or the group named q.Name exactly.
+func (c *Client) AdminDirGroups(ctx context.Context, who Caller, q DirGroupQuery) (DirGroups, error) {
 	v := url.Values{}
-	if q != "" {
-		v.Set("q", q)
+	if q.Q != "" {
+		v.Set("q", q.Q)
 	}
-	if name != "" {
-		v.Set("name", name)
+	if q.Name != "" {
+		v.Set("name", q.Name)
+	}
+	if q.Show != "" && q.Show != GroupsAll {
+		v.Set("show", q.Show)
+	}
+	if q.Page > 1 {
+		v.Set("page", strconv.Itoa(q.Page))
+	}
+	if q.PerPage > 0 {
+		v.Set("per_page", strconv.Itoa(q.PerPage))
 	}
 	path := adminPrefix + "dir/groups"
 	if len(v) > 0 {
 		path += "?" + v.Encode()
 	}
-	var out dirList[DirGroup]
-	return out.Items, c.do(ctx, who, http.MethodGet, path, nil, &out)
+	var out DirGroups
+	return out, c.do(ctx, who, http.MethodGet, path, nil, &out)
+}
+
+// AdminDirGroup returns the page of a group with one page of its direct
+// members.
+func (c *Client) AdminDirGroup(ctx context.Context, who Caller, id string, page int) (DirGroupCard, error) {
+	path := adminPrefix + "dir/groups/" + seg(id)
+	if page > 1 {
+		path += "?page=" + strconv.Itoa(page)
+	}
+	var out DirGroupCard
+	return out, c.do(ctx, who, http.MethodGet, path, nil, &out)
+}
+
+// AdminDirGroupCreate creates a group. A refused value is an *Error with
+// Field set.
+func (c *Client) AdminDirGroupCreate(ctx context.Context, who Caller, in DirGroupInput) (DirGroup, error) {
+	var out DirGroup
+	return out, c.do(ctx, who, http.MethodPost, adminPrefix+"dir/groups", in, &out)
+}
+
+// AdminDirGroupUpdate changes, renames or moves a group.
+func (c *Client) AdminDirGroupUpdate(ctx context.Context, who Caller, id string, in DirGroupInput) (DirGroup, error) {
+	var out DirGroup
+	return out, c.do(ctx, who, http.MethodPatch, adminPrefix+"dir/groups/"+seg(id), in, &out)
+}
+
+// AdminDirGroupMembers adds the member add (the login of a user, the name
+// of a group or the DN of either) or removes the member remove (its
+// entryUUID); exactly one is set.
+func (c *Client) AdminDirGroupMembers(ctx context.Context, who Caller, id, add, remove string) (DirGroup, error) {
+	in := struct {
+		Add    string `json:"add,omitempty"`
+		Remove string `json:"remove,omitempty"`
+	}{add, remove}
+	var out DirGroup
+	return out, c.do(ctx, who, http.MethodPost, adminPrefix+"dir/groups/"+seg(id)+"/members", in, &out)
+}
+
+// AdminDirGroupDelete marks a group for deletion; see AdminDirOUDelete for
+// the code.
+func (c *Client) AdminDirGroupDelete(ctx context.Context, who Caller, id string, version *int64, code string) (DirGroup, error) {
+	var out DirGroup
+	return out, c.do(ctx, who, http.MethodPost, adminPrefix+"dir/groups/"+seg(id)+"/delete", dirConfirm{Version: version, Code: code}, &out)
+}
+
+// AdminDirGroupRestore brings back a group marked for deletion.
+func (c *Client) AdminDirGroupRestore(ctx context.Context, who Caller, id string) (DirGroup, error) {
+	var out DirGroup
+	return out, c.do(ctx, who, http.MethodPost, adminPrefix+"dir/groups/"+seg(id)+"/restore", nil, &out)
 }
 
 // AdminDirFields returns the definitions of the custom fields of a kind,
@@ -454,4 +626,44 @@ func (c *Client) AdminDirGroups(ctx context.Context, who Caller, q, name string)
 func (c *Client) AdminDirFields(ctx context.Context, who Caller, kind string) ([]DirField, error) {
 	var out dirList[DirField]
 	return out.Items, c.do(ctx, who, http.MethodGet, adminPrefix+"dir/fields?kind="+url.QueryEscape(kind), nil, &out)
+}
+
+// AdminDirField returns the definition of a custom field.
+func (c *Client) AdminDirField(ctx context.Context, who Caller, name string) (DirField, error) {
+	var out DirField
+	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"dir/fields/"+seg(name), nil, &out)
+}
+
+// AdminDirFieldCreate adds a custom field.
+func (c *Client) AdminDirFieldCreate(ctx context.Context, who Caller, in DirFieldInput) (DirField, error) {
+	var out DirField
+	return out, c.do(ctx, who, http.MethodPost, adminPrefix+"dir/fields", in, &out)
+}
+
+// AdminDirFieldUpdate changes a custom field. A change the values allow
+// only with a confirmation is an *Error with code confirm and Count; the
+// same call with Confirm set to that number runs it.
+func (c *Client) AdminDirFieldUpdate(ctx context.Context, who Caller, name string, in DirFieldInput) (DirField, error) {
+	var out DirField
+	return out, c.do(ctx, who, http.MethodPatch, adminPrefix+"dir/fields/"+seg(name), in, &out)
+}
+
+// dirFieldConfirm is the body of the deletion of a custom field.
+type dirFieldConfirm struct {
+	Confirm *int   `json:"confirm,omitempty"`
+	Code    string `json:"code,omitempty"`
+}
+
+// AdminDirFieldDelete deletes a custom field: confirm is the number of
+// entries with a value (the field keeps them, hidden); see
+// AdminDirOUDelete for the code.
+func (c *Client) AdminDirFieldDelete(ctx context.Context, who Caller, name string, confirm *int, code string) (DirField, error) {
+	var out DirField
+	return out, c.do(ctx, who, http.MethodPost, adminPrefix+"dir/fields/"+seg(name)+"/delete", dirFieldConfirm{Confirm: confirm, Code: code}, &out)
+}
+
+// AdminDirFieldRestore brings back a deleted custom field with its values.
+func (c *Client) AdminDirFieldRestore(ctx context.Context, who Caller, name string) (DirField, error) {
+	var out DirField
+	return out, c.do(ctx, who, http.MethodPost, adminPrefix+"dir/fields/"+seg(name)+"/restore", nil, &out)
 }
