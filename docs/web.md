@@ -221,10 +221,11 @@ from the configuration file.
 
 An administrator without connected 2FA cannot sign in; the 2FA of the panel cannot be switched off.
 
-In `server.mode = "standalone"` the menu has the item Directory, and the pages below manage the own
-directory (SPEC §25.8). The list of users then shows the accounts of the whole own directory, and
-its card of a user is the card of the directory. In `proxy` and `vault` these addresses answer
-«not found». `<id>` is the entryUUID of a unit or a user.
+In `server.mode = "standalone"` the menu has the items Directory, Groups and Fields, and the pages
+below manage the own directory (SPEC §25.8). The list of users then shows the accounts of the whole
+own directory, and its card of a user is the card of the directory. In `proxy` and `vault` these
+addresses answer «not found». `<id>` is the entryUUID of a unit, a user or a group; `<name>` is the
+attribute name of a custom field.
 
 | Page | Address | Shows |
 |---|---|---|
@@ -232,6 +233,13 @@ its card of a user is the card of the directory. In `proxy` and `vault` these ad
 | Card of a user | `/directory/user?id=<id>` | access in the directory and here, own password, authenticator app, the details with the custom fields, the groups (direct and through other groups), SSH keys, Linux fields, deletion and the history of changes; a user marked for deletion shows when the deletion becomes final and the restore |
 | New user | `/directory/user/new?unit=<id>` | the form of a user: account, contacts, work, access, Linux fields (with `[directory.posix] enabled`), custom fields |
 | Change a user | `/directory/user/edit?id=<id>` | the same form with the values of the user |
+| Groups | `/groups` | the groups of the whole directory, 50 on a page (`page`), with the unit, the number of direct members and the group number; search by the name or the description (`q`), `show=marked` for the groups marked for deletion |
+| Group | `/groups/group?id=<id>` | the details with the custom fields of groups, the groups it is a member of, its direct members five on a page (`page`) with their numbers, also through member groups, adding and removing members, deletion (`open=delete`) and the history of changes |
+| New group | `/groups/new?unit=<id>` | the form of a group: unit (the unit `groups` when there is one at the top), name, group number, description, custom fields |
+| Change a group | `/groups/edit?id=<id>` | the same form with the values of the group |
+| Fields | `/fields` | the custom fields of users and of groups with their type, properties and the number of entries with a value; the deleted fields with the number of values kept |
+| Field | `/fields/field?name=<name>` | the form of the field and its deletion (`open=delete`) |
+| New field | `/fields/new?kind=user` | the form of a new field of users (`kind=group` for groups) |
 
 Every page after sign-in ends with a bottom line: `ALDAP <version>` of the core and the link to
 the licences. When `aldap-web` has another version, the bottom line shows it too («Panel
@@ -267,6 +275,15 @@ role again with every call.
 | Add an SSH key (`open=key`) or remove one | card of a user (`standalone`) | `POST /directory/user/keys`, `POST /directory/user/keys/remove` | operator |
 | Delete a user (`open=delete`) | card of a user (`standalone`) | `POST /directory/user/delete` | admin |
 | Restore a user | card of a marked user (`standalone`) | `POST /directory/user/restore` | admin |
+| Create a group | new group (`standalone`) | `POST /groups/new` | admin |
+| Change a group | change a group (`standalone`) | `POST /groups/edit` | admin |
+| Add a member to a group or remove one | group (`standalone`) | `POST /groups/members` | operator |
+| Delete a group (`open=delete`) | group (`standalone`) | `POST /groups/delete` | admin |
+| Restore a group | marked group (`standalone`) | `POST /groups/restore` | admin |
+| Add a field | new field (`standalone`) | `POST /fields/new` | admin |
+| Change a field | field (`standalone`) | `POST /fields/field` | admin |
+| Delete a field (`open=delete`) | field (`standalone`) | `POST /fields/delete` | admin |
+| Restore a field | fields (`standalone`) | `POST /fields/restore` | admin |
 
 - Every form carries the token of the session in a hidden field; a form without it, with another
   token or without a session changes nothing (section «Forms»).
@@ -298,7 +315,8 @@ role again with every call.
 
 Own directory (`standalone`):
 
-- Every change of the directory is a sensitive action. Deleting a user or a unit and a mass action
+- Every change of the directory is a sensitive action. Deleting a user, a group, a unit or a
+  custom field and a mass action
   ask instead for a 2FA code in the confirmation itself when the last 2FA check is older than
   five minutes, or than `step_up_after` when it is shorter. A right code starts these five minutes
   again; a wrong one counts as a failed sign-in.
@@ -313,9 +331,21 @@ Own directory (`standalone`):
   stored until it is confirmed.
 - A unit that is, or holds, the search base of a profile is not renamed, moved or deleted; the
   page names the profiles.
-- A refused form of a user is shown again with every value and the message next to the field.
-  When another administrator changed the user while the form was open, the form keeps the values
-  and names the fields that changed; the next save stores them.
+- A refused form of a user or a group is shown again with every value and the message next to the
+  field. When another administrator changed the entry while the form was open, the form keeps the
+  values and names the fields that changed; the next save stores them.
+- A rename or a move of a group shows the old and the new DN first, like a change of a user. The
+  group every user is in by `directory.posix.primary_group` is not renamed from the panel.
+- A member is added by the account of a user or the name of a group; the field suggests the users
+  and groups of the first pages that are not members yet and not groups this one is in. A name
+  that is unknown, belongs to both a user and a group, is a member already or would put a group
+  inside itself is named under the field.
+- A new type of a field with values is confirmed on its own page with the number of entries with
+  a value; when any value does not fit the new type, nothing changes and the form says how many do
+  not. Turning on «Required» or «Unique» while entries break it is refused the same way. Deleting a
+  field with values names their number; when it changed meanwhile, the page shows the new one.
+- A field that is deleted keeps its values hidden; the restore brings it back with them, unless
+  «Required» or «Unique» no longer holds for them.
 
 ## User page
 

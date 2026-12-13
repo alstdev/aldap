@@ -248,12 +248,12 @@ and `vault` these calls do not exist: every one answers `404 not_found`, whateve
 
 | Call | Role | Check |
 |---|---|---|
-| `GET dir/info`, `GET dir/ous`, `GET dir/entries` (`parent`, `show`, `page`, `per_page`), `GET dir/users/{id}`, `GET dir/groups` (`q`, `name`), `GET dir/fields` (`kind`) | viewer | |
-| `POST dir/users`, `PATCH dir/users/{id}`, `POST dir/users/{id}/groups` | operator | sensitive |
+| `GET dir/info`, `GET dir/ous`, `GET dir/entries` (`parent`, `show`, `page`, `per_page`), `GET dir/users/{id}`, `GET dir/groups` (`q`, `name`, `show`, `page`, `per_page`), `GET dir/groups/{id}` (`page`), `GET dir/fields` (`kind`), `GET dir/fields/{name}` | viewer | |
+| `POST dir/users`, `PATCH dir/users/{id}`, `POST dir/users/{id}/groups`, `POST dir/groups/{id}/members` | operator | sensitive |
 | `POST dir/bulk/check` | operator; admin for `delete` | |
 | `POST dir/bulk` | operator; admin for `delete` | confirmation |
-| `POST dir/ous`, `PATCH dir/ous/{id}`, `POST dir/users/{id}/restore` | admin | sensitive |
-| `POST dir/ous/{id}/delete`, `POST dir/users/{id}/delete` | admin | confirmation |
+| `POST dir/ous`, `PATCH dir/ous/{id}`, `POST dir/users/{id}/restore`, `POST dir/groups`, `PATCH dir/groups/{id}`, `POST dir/groups/{id}/restore`, `POST dir/fields`, `PATCH dir/fields/{name}`, `POST dir/fields/{name}/restore` | admin | sensitive |
+| `POST dir/ous/{id}/delete`, `POST dir/users/{id}/delete`, `POST dir/groups/{id}/delete`, `POST dir/fields/{name}/delete` | admin | confirmation |
 
 - A call marked «confirmation» needs a 2FA check not older than the confirmation window: five
   minutes, or `step_up_after` when it is shorter. Past the window the body carries `code`; without
@@ -265,6 +265,23 @@ and `vault` these calls do not exist: every one answers `404 not_found`, whateve
 - `GET dir/users/{id}` adds to the user the groups that hold it through other groups (`nested`),
   the number of `directory.posix.primary_group` (`primary_gid`) and, unless the user is marked for
   deletion, the state of the account as `GET users/{account}` gives it (`account`).
+- `GET dir/users/{id}` names the direct groups in `group_info` with their descriptions.
+- `GET dir/groups` lists the groups of the whole directory whose name or description holds `q`
+  (`name` is one exact name), sorted by name; `show` is `all` or `marked`, and `counts` has the
+  number of each. `GET dir/groups/{id}` adds the groups it is a direct member of (`member_of`), one
+  page of its direct members, their numbers by kind (`users`, `groups`) and the number of users it
+  holds through member groups (`nested_users`).
+- `POST dir/groups/{id}/members` adds `add`, the account of a user, the name of a group or the DN
+  of either, or removes `remove`, an entryUUID. A name nobody has is `400 unknown`; a name of a
+  user and of a group both is `400 ambiguous`; a member already in is `409 exists`; a group put
+  inside itself is `409 cycle`.
+- `PATCH dir/fields/{name}` with a new type of a field that has values answers `409 confirm` with
+  `count`, the number of entries with a value; the same call with `confirm` equal to that number
+  changes the type. A value that does not fit, a «required» field some entries lack and a «unique»
+  field some entries share are `409 conflict` with `field` and `count`, the number of entries in
+  the way. `POST dir/fields/{name}/delete` takes `confirm` the same way when the field has values,
+  and `POST dir/fields/{name}/restore` is `409 conflict` when «required» or «unique» no longer
+  holds.
 - A mass action (`disable` or `delete`, at most 200 users) is always confirmed:
   `POST dir/bulk/check` answers the users it would change, those already in that state and
   `confirm`; `POST dir/bulk` with that `confirm` runs it. When the list changed in between, nothing
@@ -278,6 +295,7 @@ and `vault` these calls do not exist: every one answers `404 not_found`, whateve
 | Code | Status | Meaning |
 |---|---|---|
 | `invalid` | 400 | a value is refused; `field` names it |
+| `unknown`, `ambiguous` | 400 | no user or group has the name of a member, or a user and a group both have it |
 | `exists`, `changed`, `conflict`, `cycle`, `deleted`, `not_deleted`, `not_empty`, `in_use`, `confirm` | 409 | the state does not allow the change |
 | `code_required`, `invalid_code` | 403 | a 2FA code is needed, or it was not accepted |
 

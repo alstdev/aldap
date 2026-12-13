@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.25.0]
+- Stage 27b: the panel gets the pages Groups and Fields in `server.mode = "standalone"` (docs/web.md).
+- Groups: the list of all groups with search, the groups marked for deletion and pages; the page of a group with its details, the groups it is in, its direct members with their numbers and the users it holds through member groups, adding a member by name and removing one, deletion, restore and history; a form to create or change a group that shows a change of the DN before saving.
+- Fields: the custom fields of users and of groups with their type, properties and entries with a value; adding, changing, deleting and restoring a field. A new type of a field with values is confirmed with their number; a change that values do not allow names how many entries are in the way.
+- Deleting a group or a field asks for the 2FA code like the other deletions. Operators change members; administrators change groups and fields.
+- The names of groups on the card of a user and in the Directory page lead to their pages; a unit offers «Create a group here».
+- Web API of the panel: `dir/groups/*` and `dir/fields/*` (docs/web-api.md); refusals of fields carry `count`.
+
 ## [0.24.0]
 - Stage 27a: the panel manages the own directory (`server.mode = "standalone"`, docs/web.md). The menu gets the item Directory: the tree of units with the number of users, the users and groups of a unit with filters and pages, creating, renaming, moving and deleting units. Groups and custom fields get their pages in the next version.
 - A user is created and changed in one form with the account, contacts, work, access, Linux and custom fields. A refused form keeps every value and names the field; a change that moves the user to another DN is shown before it is stored; when another administrator changed the user meanwhile, the form names what changed and keeps the values.
