@@ -306,7 +306,7 @@ func (m *model) userEdited(ue *userEdit, err error) tea.Cmd {
 	list, parent, err := m.userRequest(ue)
 	if err != nil {
 		keep(m)
-		m.setErr(fmt.Errorf("%w; %s opens your text again", err, reopenKey(ue)))
+		m.setErr(notSaved(ue, err))
 		return nil
 	}
 	if list == nil {
@@ -341,8 +341,15 @@ func (m *model) userEdited(ue *userEdit, err error) tea.Cmd {
 			u, err = api.DirUserAdd(ctx, body)
 			return err
 		})
+		var ae *apiError
+		if errors.As(err, &ae) && ae.Code == "changed" {
+			// The text was made from an older user: sent again it would
+			// undo the change made in between.
+			return actionMsg{err: errors.New("not saved: the user was changed in the meantime; e opens it as it is now"),
+				failed: func(m *model) { m.userDraft = nil }}
+		}
 		if err != nil {
-			return actionMsg{err: fmt.Errorf("%w; %s opens your text again", err, reopenKey(ue)), failed: keep}
+			return actionMsg{err: notSaved(ue, err), failed: keep}
 		}
 		text := "created " + u.DN
 		if ue.id != "" {
@@ -379,9 +386,11 @@ func (m *model) userRequest(ue *userEdit) ([]string, string, error) {
 	return list, parent, nil
 }
 
-func reopenKey(ue *userEdit) string {
+// notSaved reports a refused text, which n or e opens again.
+func notSaved(ue *userEdit, err error) error {
+	k := "e"
 	if ue.id == "" {
-		return "n"
+		k = "n"
 	}
-	return "e"
+	return fmt.Errorf("not saved (%s opens your text again): %w", k, err)
 }

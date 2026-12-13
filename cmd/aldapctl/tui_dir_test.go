@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -148,7 +149,7 @@ func TestTUI_UsersNewAndEdit(t *testing.T) {
 	e.api.dirErr = errors.New("API: mail: another user has this mail address (exists, HTTP 409)")
 	e.editWith(func(old string) string { return strings.Replace(old, "title=\n", "title=Lead\n", 1) })
 	e.press("e")
-	if v := e.view(); !strings.Contains(v, "another user has this mail address") || !strings.Contains(v, "e opens your text again") || e.m.userDraft == nil {
+	if v := e.view(); !strings.Contains(v, "not saved (e opens your text again): API: mail: another user") || e.m.userDraft == nil {
 		t.Fatalf("refused change:\n%s", v)
 	}
 	opened = e.editWith(func(old string) string { return old })
@@ -201,5 +202,66 @@ func TestChangedLines(t *testing.T) {
 				t.Fatalf("got %q, %v; want %q", got, err, tc.want)
 			}
 		})
+	}
+}
+
+// TestTUI_UsersOwnDirectory drives n and e of the Users tab through the
+// real client and API over the own directory: the user is created and
+// changed, and a change made in between is not overwritten.
+func TestTUI_UsersOwnDirectory(t *testing.T) {
+	r := newDirAPI(t)
+	c, err := newClient(connOpts{url: r.url, tokenFile: tokenFile(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := c.sendJSON(ctx, "POST", "/v1/dir/fields", map[string]any{"name": "room", "kind": "user", "type": "string",
+		"labels": map[string]string{"en": "Room", "uk": "Кімната"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	e := &tuiEnv{t: t, m: newModel(ctx, c, tuiOptions{now: func() time.Time { return fixedNow }})}
+	e.m.tab = tabUsers
+	e.editWith(func(old string) string {
+		return strings.NewReplacer("uid=\n", "uid=nina\n", "sn=\n", "sn=North\n", "parent=\n", "parent=people\n", "room=\n", "room=B-7\n").Replace(old)
+	})
+	// This API has no store, so the refresh after a change reports that
+	// the accounts are not available: the API is checked instead.
+	e.press("n")
+	const dn = "uid=nina,ou=people,dc=example,dc=org"
+	u, err := c.DirUserFind(ctx, "nina", dn)
+	if err != nil || u.SN != "North" || u.Fields["room"][0] != "B-7" {
+		t.Fatalf("created user: %+v %v", u, err)
+	}
+
+	// e: the mail is set and the room cleared; the rest stays.
+	e.m.users = []userView{{Account: "nina", DN: dn}}
+	e.editWith(func(old string) string {
+		return strings.NewReplacer("mail=\n", "mail=nina@example.org\n", "room=B-7\n", "").Replace(old)
+	})
+	e.press("e")
+	if got, err := c.DirUser(ctx, u.ID); err != nil || got.Mail != "nina@example.org" || len(got.Fields["room"]) != 0 || got.SN != "North" || got.Version != u.Version+1 {
+		t.Fatalf("changed user: %+v %v\n%s", got, err, e.view())
+	}
+
+	// A change made while the editor is open is not overwritten.
+	e.m.users = []userView{{Account: "nina", DN: dn}}
+	e.editWith(func(old string) string {
+		if err := c.sendJSON(ctx, "PATCH", "/v1/dir/users/"+u.ID, map[string]any{"title": "Lead"}, nil); err != nil {
+			t.Error(err)
+		}
+		return strings.Replace(old, "title=\n", "title=Chief\n", 1)
+	})
+	e.press("e")
+	if v := e.view(); !strings.Contains(v, "not saved: the user was changed in the meantime") || e.m.userDraft != nil {
+		t.Errorf("a change in between:\n%s", v)
+	}
+	if got, _ := c.DirUser(ctx, u.ID); got.Title != "Lead" {
+		t.Errorf("title = %q, want the change made in between", got.Title)
+	}
+	e.m.users = []userView{{Account: "nina", DN: dn}}
+	opened := e.editWith(func(old string) string { return old })
+	e.press("e")
+	if strings.Contains(*opened, "title=Chief") || !strings.Contains(*opened, "title=Lead") {
+		t.Errorf("the kept text was opened over a newer user:\n%s", *opened)
 	}
 }
