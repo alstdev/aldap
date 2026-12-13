@@ -264,7 +264,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `web.tls.key` | string |  | Private key path. |
 | `web.client[]` | array of tables |  | Web containers allowed to call the API ([[web.client]]). |
 | `web.client[].name` | string |  | Unique client name. |
-| `web.client[].role` | string |  | admin (administrator panel) or portal (user page, vault mode only); a token opens the calls of its role only. |
+| `web.client[].role` | string |  | admin (administrator panel) or portal (user page, vault and standalone modes only); a token opens the calls of its role only. |
 | `web.client[].token` | secret |  | Token value (at least 32 bytes), inline (warned). |
 | `web.client[].token_file` | string |  | File holding the token. |
 | `web.client[].allow_cidrs` | []string | `[]` | Source networks the web container calls from; empty: any source with the token. |
@@ -338,9 +338,9 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `profile.<name>.tls.min_version` | string | `inherit` | See tls.min_version. |
 | `profile.<name>.tls.client_auth` | string | `inherit` | See tls.client_auth. |
 | `profile.<name>.tls.client_ca` | string | `inherit` | See tls.client_ca. |
-| `profile.<name>.upstream` | string |  | Name of the upstream to use. |
+| `profile.<name>.upstream` | string |  | Name of the upstream to use; not set in server.mode = standalone (the profile reads the own directory). |
 | `profile.<name>.mode` | string | `"proxy"` | proxy, honeypot (every request is a honeytoken hit) or mock (answers from mock.file, no upstream). |
-| `profile.<name>.auth` | string | `"upstream"` | Who checks user passwords: upstream (the directory) or local (own passwords; needs server.mode = vault, cache.mode = replica and mode = proxy). |
+| `profile.<name>.auth` | string | `"upstream"` | Who checks user passwords: upstream (the directory) or local (own passwords; needs server.mode = vault or standalone, cache.mode = replica and mode = proxy). In standalone local is the only value and the default. |
 | `profile.<name>.second_factor` | string | `"none"` | none or totp: with totp the bind password is the own password followed by the six digits of the 2FA code, and an account without 2FA is refused (needs auth = local). |
 | `profile.<name>.totp_reuse_window` | duration | `0s` | With second_factor = totp: how long the same password and code is accepted again from the same client address, for applications that repeat the bind with stored credentials (0s-24h). 0s: every bind needs a fresh code. |
 | `profile.<name>.transition_until` | string |  | End of the transition period (RFC 3339, e.g. 2027-03-01T00:00:00Z; needs auth = local): until then an account without an own password is checked by the directory. Empty: no transition period. A date set in the administrator panel takes precedence. |
@@ -351,7 +351,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `profile.<name>.sources[]` | array of tables |  | Real upstream subtrees, each with an optional filter of its own AND-ed to filter: a source narrows the selection, never widens it. A bases entry is a source without a filter; bases and sources combine. Not settable from the environment. |
 | `profile.<name>.sources[].base` | string |  | Real upstream subtree (required); must not overlap another source or base when either has a filter. |
 | `profile.<name>.sources[].filter` | string |  | Filter of this source in upstream attribute names, AND-ed to profile filter (and exclude_filter) for this subtree only; empty = profile filter alone. |
-| `profile.<name>.filter` | string |  | Mandatory filter AND-ed to every client filter. Default for kind = ad selects enabled person accounts. |
+| `profile.<name>.filter` | string |  | Mandatory filter AND-ed to every client filter. Default for kind = ad selects enabled person accounts; in server.mode = standalone (objectClass=inetOrgPerson). |
 | `profile.<name>.exclude_filter` | string |  | Optional filter NOT-ed to every client filter. |
 | `profile.<name>.attrs` | table |  | Attribute policy. |
 | `profile.<name>.attrs.allow` | []string | `[]` | Attributes returned to clients. "*" is rejected; operational attributes only when listed. |
@@ -388,7 +388,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `profile.<name>.honeytoken_in_groups` | bool | `true` | List honeytokens as members of virtual groups. |
 | `profile.<name>.honeytoken_template` | table of string | `{}` | Attribute templates for honeytoken entries. |
 | `profile.<name>.cache` | table |  | Cache mode. |
-| `profile.<name>.cache.mode` | string | `"none"` | none, ttl or replica. |
+| `profile.<name>.cache.mode` | string | `"none"` | none, ttl or replica; in server.mode = standalone replica is the only value and the default. |
 | `profile.<name>.cache.ttl` | duration | `1m0s` | Entry lifetime in ttl mode. |
 | `profile.<name>.cache.max_entries` | int | `10000` | Maximum cached entries. |
 | `profile.<name>.cache.stale_while_down` | bool | `true` | Serve stale entries while every upstream is down. |

@@ -172,7 +172,7 @@ const (
 // WebClient holds one web container ([[web.client]]).
 type WebClient struct {
 	Name       string        `toml:"name" doc:"Unique client name."`
-	Role       string        `toml:"role" doc:"admin (administrator panel) or portal (user page, vault mode only); a token opens the calls of its role only."`
+	Role       string        `toml:"role" doc:"admin (administrator panel) or portal (user page, vault and standalone modes only); a token opens the calls of its role only."`
 	Token      secret.Inline `toml:"token" doc:"Token value (at least 32 bytes), inline (warned)."`
 	TokenFile  string        `toml:"token_file" doc:"File holding the token."`
 	AllowCIDRs []string      `toml:"allow_cidrs" doc:"Source networks the web container calls from; empty: any source with the token."`
@@ -480,9 +480,9 @@ type Profile struct {
 	Transport          string            `toml:"transport" doc:"ldaps, ldap, starttls or ldap+starttls (plain allowed, StartTLS optional)."`
 	StartTLSRequired   bool              `toml:"starttls_required" doc:"Reject binds without TLS with confidentialityRequired."`
 	TLS                TLSOverride       `toml:"tls" doc:"Overrides of [tls] for this profile."`
-	Upstream           string            `toml:"upstream" doc:"Name of the upstream to use."`
+	Upstream           string            `toml:"upstream" doc:"Name of the upstream to use; not set in server.mode = standalone (the profile reads the own directory)."`
 	Mode               string            `toml:"mode" doc:"proxy, honeypot (every request is a honeytoken hit) or mock (answers from mock.file, no upstream)."`
-	Auth               string            `toml:"auth" doc:"Who checks user passwords: upstream (the directory) or local (own passwords; needs server.mode = vault, cache.mode = replica and mode = proxy)."`
+	Auth               string            `toml:"auth" doc:"Who checks user passwords: upstream (the directory) or local (own passwords; needs server.mode = vault or standalone, cache.mode = replica and mode = proxy). In standalone local is the only value and the default."`
 	SecondFactor       string            `toml:"second_factor" doc:"none or totp: with totp the bind password is the own password followed by the six digits of the 2FA code, and an account without 2FA is refused (needs auth = local)."`
 	TOTPReuseWindow    Duration          `toml:"totp_reuse_window" doc:"With second_factor = totp: how long the same password and code is accepted again from the same client address, for applications that repeat the bind with stored credentials (0s-24h). 0s: every bind needs a fresh code."`
 	TransitionUntil    string            `toml:"transition_until" doc:"End of the transition period (RFC 3339, e.g. 2027-03-01T00:00:00Z; needs auth = local): until then an account without an own password is checked by the directory. Empty: no transition period. A date set in the administrator panel takes precedence."`
@@ -490,7 +490,7 @@ type Profile struct {
 	VirtualBase        string            `toml:"virtual_base" doc:"DN the client sees; all DNs are rewritten under it and bases outside it get noSuchObject."`
 	Bases              []string          `toml:"bases" doc:"Real upstream subtrees searched for users."`
 	Sources            []ProfileSource   `toml:"sources" doc:"Real upstream subtrees, each with an optional filter of its own AND-ed to filter: a source narrows the selection, never widens it. A bases entry is a source without a filter; bases and sources combine. Not settable from the environment."`
-	Filter             string            `toml:"filter" doc:"Mandatory filter AND-ed to every client filter. Default for kind = ad selects enabled person accounts."`
+	Filter             string            `toml:"filter" doc:"Mandatory filter AND-ed to every client filter. Default for kind = ad selects enabled person accounts; in server.mode = standalone (objectClass=inetOrgPerson)."`
 	ExcludeFilter      string            `toml:"exclude_filter" doc:"Optional filter NOT-ed to every client filter."`
 	Attrs              Attrs             `toml:"attrs" doc:"Attribute policy."`
 	ObjectClass        ObjectClass       `toml:"objectclass" doc:"Object class rewriting."`
@@ -509,6 +509,27 @@ type Profile struct {
 	Ratelimit          RatelimitPatch    `toml:"ratelimit" doc:"Overrides of [ratelimit] for this profile; unset keys inherit."`
 	Shadow             Shadow            `toml:"shadow" doc:"Shadow rules evaluated in parallel; differences are reported as shadow_diff."`
 	Record             Record            `toml:"record" doc:"Request recording for replay."`
+
+	// set records the keys the file or the environment gave explicitly
+	// (profileExplicitKeys): in server.mode = standalone an unset key
+	// takes the only value the own directory works with, and an explicit
+	// other value is refused (SPEC §25.7).
+	set map[string]bool
+}
+
+// profileExplicitKeys are the keys of a profile whose explicit setting
+// matters (Profile.IsSet), as dotted paths.
+var profileExplicitKeys = []string{"auth", "cache.mode"}
+
+// IsSet reports whether the file or the environment set the key of the
+// profile explicitly (one of profileExplicitKeys).
+func (p *Profile) IsSet(key string) bool { return p.set[key] }
+
+func (p *Profile) markSet(key string) {
+	if p.set == nil {
+		p.set = map[string]bool{}
+	}
+	p.set[key] = true
 }
 
 // ProfileSource is one [[profile.<name>.sources]] table: a subtree and the
@@ -602,7 +623,7 @@ type GroupMembers struct {
 
 // Cache holds cache settings ([profile.<name>.cache]).
 type Cache struct {
-	Mode           string   `toml:"mode" doc:"none, ttl or replica."`
+	Mode           string   `toml:"mode" doc:"none, ttl or replica; in server.mode = standalone replica is the only value and the default."`
 	TTL            Duration `toml:"ttl" doc:"Entry lifetime in ttl mode."`
 	MaxEntries     int      `toml:"max_entries" doc:"Maximum cached entries."`
 	StaleWhileDown bool     `toml:"stale_while_down" doc:"Serve stale entries while every upstream is down."`

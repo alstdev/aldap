@@ -9,6 +9,10 @@ import (
 // enabled person accounts only.
 const DefaultADFilter = "(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))"
 
+// DefaultOwnFilter is the profile filter of server.mode = standalone when
+// none is set: the users of the own directory (SPEC §25.7).
+const DefaultOwnFilter = "(objectClass=inetOrgPerson)"
+
 // EventKinds lists the SPEC §6 event types; TestEventKindsInSync
 // (internal/events) keeps it equal to the enum of docs/events.schema.json.
 var EventKinds = []string{

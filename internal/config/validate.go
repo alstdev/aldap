@@ -112,12 +112,10 @@ func (v Validator) Validate(c *Config) *Report {
 		v.validateUpstream("upstream."+name, name, c.Upstreams[name], rep)
 	}
 	validateIDAttributes(c, rep)
-	if c.Server.Mode != "standalone" {
-		for _, name := range sortedKeys(c.Profiles) {
-			v.validateProfile("profile."+name, name, c.Profiles[name], c, rep)
-		}
-		v.validateProfilesCross(c, rep)
+	for _, name := range sortedKeys(c.Profiles) {
+		v.validateProfile("profile."+name, name, c.Profiles[name], c, rep)
 	}
+	v.validateProfilesCross(c, rep)
 	validateStandalone(c, rep)
 	v.validateEvents("events", &c.Events, rep)
 	v.validateNotify("notify", &c.Notify, rep)
@@ -688,7 +686,7 @@ func (v Validator) validateProfileMode(path string, p *Profile, c *Config, rep *
 	if oneOf(rep, path+".mode", p.Mode, "proxy", "honeypot", "mock") {
 		switch p.Mode {
 		case "proxy":
-			if p.Upstream == "" {
+			if p.Upstream == "" && (c == nil || c.Server.Mode != "standalone") {
 				rep.errorf(path+".upstream", "required for mode = proxy")
 			}
 			if len(p.Bases) == 0 && len(p.Sources) == 0 {
@@ -703,7 +701,7 @@ func (v Validator) validateProfileMode(path string, p *Profile, c *Config, rep *
 			}
 		}
 	}
-	if p.Upstream != "" && c != nil {
+	if p.Upstream != "" && c != nil && c.Server.Mode != "standalone" {
 		u, ok := c.Upstreams[p.Upstream]
 		if !ok {
 			rep.errorf(path+".upstream", "upstream %q is not defined", p.Upstream)
@@ -1800,8 +1798,8 @@ func validateProfileAuth(path string, p *Profile, c *Config, rep *Report) {
 	if !oneOf(rep, path+".auth", p.Auth, "upstream", "local") || p.Auth != "local" {
 		return
 	}
-	if c != nil && c.Server.Mode != "vault" {
-		rep.errorf(path+".auth", "local needs server.mode = vault")
+	if c != nil && c.Server.Mode != "vault" && c.Server.Mode != "standalone" {
+		rep.errorf(path+".auth", "local needs server.mode = vault or standalone")
 	}
 	if p.Cache.Mode != "replica" {
 		rep.errorf(path+".auth", "local needs cache.mode = replica")
@@ -1933,7 +1931,7 @@ func (p *VaultPolicy) Validate() error {
 // validateVault checks [vault] (SPEC §18.3-§18.5).
 func (v Validator) validateVault(path string, c *Config, rep *Report) {
 	c.Vault.Hash.validate(path+".hash", rep)
-	v.validateVaultPolicy(path+".policy", &c.Vault.Policy, c.Server.Mode == "vault", rep)
+	v.validateVaultPolicy(path+".policy", &c.Vault.Policy, c.Server.Mode == "vault" || c.Server.Mode == "standalone", rep)
 	c.Vault.Link.validate(path+".link", rep)
 	c.Vault.Generator.validate(path+".generator", rep)
 }
@@ -1958,7 +1956,7 @@ func (v Validator) validateVaultPolicy(path string, p *VaultPolicy, vault bool, 
 	case p.BreachedFile != "" && p.BreachedCheck == "off":
 		rep.errorf(path+".breached_check", "set either breached_file or breached_check = \"off\", not both")
 	case p.BreachedFile == "" && p.BreachedCheck != "off" && vault:
-		rep.errorf(path+".breached_file", "required for server.mode = vault: set a list of breached passwords or breached_check = \"off\"")
+		rep.errorf(path+".breached_file", "required for server.mode = vault and standalone: set a list of breached passwords or breached_check = \"off\"")
 	case p.BreachedCheck == "off" && vault:
 		rep.warnf(path+".breached_check", "off: new passwords are not compared with a list of breached ones")
 	}
@@ -2159,8 +2157,47 @@ func validateStandalone(c *Config, rep *Report) {
 	for _, name := range sortedKeys(c.Upstreams) {
 		rep.errorf("upstream."+name, "not allowed with server.mode = standalone: the own directory has no upstream")
 	}
+	base, _ := ldapfilter.ParseDN(c.Directory.Local.BaseDN)
 	for _, name := range sortedKeys(c.Profiles) {
-		rep.errorf("profile."+name, "profiles are not part of this version with server.mode = standalone: the own directory is managed through the API and aldapctl dir")
+		validateOwnProfile("profile."+name, c.Profiles[name], base, rep)
+	}
+}
+
+// validateOwnProfile checks a profile of the own directory (SPEC §25.7):
+// it reads the copy in memory and checks own passwords, so auth and
+// cache.mode take one value, and there is no upstream to name or to check
+// passwords with in a transition period. Its subtrees lie in the
+// directory.
+func validateOwnProfile(path string, p *Profile, base *ldapfilter.DN, rep *Report) {
+	if p.Mode != "proxy" {
+		return
+	}
+	if p.Upstream != "" {
+		rep.errorf(path+".upstream", "not allowed with server.mode = standalone: the profile reads the own directory; remove the key")
+	}
+	if p.Auth != "local" {
+		rep.errorf(path+".auth", "must be local with server.mode = standalone: the own directory checks its own passwords; remove the key")
+	}
+	if p.Cache.Mode != "replica" {
+		rep.errorf(path+".cache.mode", "must be replica with server.mode = standalone: the profile reads the own directory from memory; remove the key")
+	}
+	if p.TransitionUntil != "" {
+		rep.errorf(path+".transition_until", "not allowed with server.mode = standalone: there is no other directory to check passwords with")
+	}
+	if base == nil || len(base.RDNs) == 0 {
+		return
+	}
+	check := func(field, dn string) {
+		d, err := ldapfilter.ParseDN(dn)
+		if err == nil && !d.IsUnder(base) {
+			rep.errorf(field, "%q must lie under directory.local.base_dn", dn)
+		}
+	}
+	for _, b := range p.Bases {
+		check(path+".bases", b)
+	}
+	for i, s := range p.Sources {
+		check(fmt.Sprintf("%s.sources[%d].base", path, i), s.Base)
 	}
 }
 
@@ -2364,8 +2401,8 @@ func (v Validator) validateWeb(path string, c *Config, whole bool, rep *Report) 
 		switch {
 		case cl.Role == WebRoleAdmin:
 			admins++
-		case cl.Role == WebRolePortal && whole && c.Server.Mode != "vault":
-			rep.errorf(p+".role", "the user page works in server.mode = \"vault\" only")
+		case cl.Role == WebRolePortal && whole && c.Server.Mode != "vault" && c.Server.Mode != "standalone":
+			rep.errorf(p+".role", "the user page works in server.mode = \"vault\" or \"standalone\" only")
 		}
 	}
 	v.validateWebAdmin(path+".admin", c, whole, rep)
@@ -2478,6 +2515,19 @@ func (v Validator) validateWebAdmin(path string, c *Config, whole bool, rep *Rep
 	}
 	if !c.Store.Enabled() {
 		rep.errorf(path+"."+groups[0].Role+"_group", "the administrator selection is kept in the store: [store] is required")
+	}
+	if c.Server.Mode == "standalone" {
+		// The groups are groups of the own directory (SPEC §25.4).
+		if a.Upstream != "" {
+			rep.errorf(path+".upstream", "not allowed with server.mode = standalone: the groups are groups of the own directory")
+		}
+		base, err := ldapfilter.ParseDN(c.Directory.Local.BaseDN)
+		for _, g := range groups {
+			if d, derr := ldapfilter.ParseDN(g.DN); err == nil && derr == nil && len(base.RDNs) > 0 && !d.IsUnder(base) {
+				rep.errorf(path+"."+g.Role+"_group", "must lie under directory.local.base_dn")
+			}
+		}
+		return
 	}
 	name := a.UpstreamName(c)
 	switch {

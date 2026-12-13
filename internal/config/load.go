@@ -167,6 +167,11 @@ func (l Loader) decode(doc *document, path, data string) error {
 		if err := md.PrimitiveDecode(prim, p); err != nil {
 			return fmt.Errorf("%s: profile.%s: %w", path, name, err)
 		}
+		for _, key := range profileExplicitKeys {
+			if md.IsDefined(append([]string{"profile", name}, strings.Split(key, ".")...)...) {
+				p.markSet(key)
+			}
+		}
 		doc.Profiles[name] = p
 	}
 	doc.Upstream, doc.Profile = nil, nil
@@ -184,6 +189,20 @@ func (l Loader) decode(doc *document, path, data string) error {
 // elements, which the TOML decoder cannot pre-populate.
 func finalize(cfg *Config) {
 	for _, p := range cfg.Profiles {
+		if cfg.Server.Mode == "standalone" && p.Mode == "proxy" {
+			// A profile of the own directory checks own passwords against
+			// the copy in memory (SPEC §25.7); explicit other values are
+			// refused by validateStandalone.
+			if !p.IsSet("auth") {
+				p.Auth = "local"
+			}
+			if !p.IsSet("cache.mode") {
+				p.Cache.Mode = "replica"
+			}
+			if p.Filter == "" {
+				p.Filter = DefaultOwnFilter
+			}
+		}
 		if p.Filter == "" && p.Mode != "mock" {
 			if u, ok := cfg.Upstreams[p.Upstream]; ok && u.Kind == "ad" {
 				p.Filter = DefaultADFilter

@@ -45,7 +45,7 @@ func TestValidate_WebRules(t *testing.T) {
 		{"client_no_token", webListen + "[[web.client]]\nname = \"x\"\nrole = \"admin\"\n", "web.client[0].token", "required"},
 		{"client_short_token", webListen + "[[web.client]]\nname = \"x\"\nrole = \"admin\"\ntoken = \"short\"\n", "web.client[0].token", "at least 32 bytes"},
 		{"client_bad_cidr", webListen + "[[web.client]]\nname = \"x\"\nrole = \"admin\"\ntoken = \"" + webToken + "\"\nallow_cidrs = [\"10.0.0.0/33\"]\n", "web.client[0].allow_cidrs[0]", ""},
-		{"portal_in_proxy", webListen + webClient("portal"), "web.client[0].role", "server.mode = \"vault\" only"},
+		{"portal_in_proxy", webListen + webClient("portal"), "web.client[0].role", "server.mode = \"vault\" or \"standalone\" only"},
 		{"emergency_user_only", "[web.admin]\nemergency_user = \"rescue\"\n", "web.admin.emergency_password_hash", "required"},
 		{"emergency_no_code", "[web.admin]\nemergency_user = \"rescue\"\nemergency_password_hash = \"" + webHash + "\"\n", "web.admin.emergency_totp_secret", "required"},
 		{"emergency_no_user", "[web.admin]\nemergency_password_hash = \"" + webHash + "\"\nemergency_totp_secret = \"" + webSecret + "\"\n", "web.admin.emergency_user", "required"},

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -159,8 +160,26 @@ func applyEnv(cfg *Config, environ []string) error {
 		if err := setLeaf(cfg, *match, tableName, value); err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
+		markProfileEnv(cfg, *match, tableName)
 	}
 	return nil
+}
+
+// markProfileEnv records an explicit profile key set from the
+// environment (Profile.IsSet).
+func markProfileEnv(cfg *Config, l envLeaf, tableName string) {
+	if len(l.segs) < 3 || l.segs[0] != "profile" {
+		return
+	}
+	key := strings.Join(l.segs[2:], ".")
+	if !slices.Contains(profileExplicitKeys, key) {
+		return
+	}
+	for name, p := range cfg.Profiles {
+		if normalizeName(name) == tableName {
+			p.markSet(key)
+		}
+	}
 }
 
 func envIgnored(name string) bool {
