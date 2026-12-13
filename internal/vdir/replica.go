@@ -221,7 +221,7 @@ func (d *Directory) replicaUsers(sc *searchCtx, rdn string) ([]listener.Entry, l
 		out = append(out, e.project(sc.want, sc.all))
 	}
 	for _, u := range rd.users {
-		if (rdn == "" || strings.EqualFold(u.rdn, rdn)) && !d.blockedUser(&u) {
+		if (rdn == "" || strings.EqualFold(u.rdn, rdn)) && !d.blockedUser(&u) && !d.ownRefused(&u) {
 			keep(u.full)
 		}
 	}

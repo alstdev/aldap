@@ -33,7 +33,11 @@ func (d *Directory) serviceAttrList(keys dirstate.KeyScheme) []string {
 		return nil
 	}
 	if d.rules.Kind != "ad" {
-		return append([]string{attrUID, attrMail}, keys.Attrs()...)
+		out := append([]string{attrUID, attrMail}, keys.Attrs()...)
+		if d.o.Access.Own {
+			out = append(out, dirstate.AttrOwnDisabled, dirstate.AttrOwnExpires)
+		}
+		return out
 	}
 	out := []string{attrObjectGUID, dirstate.AttrSAMAccountName, dirstate.AttrUserPrincipalName,
 		dirstate.AttrUserAccountControl, dirstate.AttrAccountExpires}
@@ -76,6 +80,9 @@ func (d *Directory) serviceFields(e upstream.Entry, keys dirstate.KeyScheme) dir
 	if d.rules.Kind != "ad" {
 		a.SAM, a.UPN = e.First(attrUID), e.First(attrMail)
 		keys.Apply(&a, e.Get)
+		if d.o.Access.Own {
+			a.SetOwnState(e.Get)
+		}
 		return a
 	}
 	a.SAM = e.First(dirstate.AttrSAMAccountName)
@@ -312,4 +319,14 @@ func (d *Directory) DecodeReplica(b []byte) (any, int, error) {
 	}
 	rd.index()
 	return rd, len(rd.users), nil
+}
+
+// ownRefused reports an account of the own directory without access now
+// (disabled or past its end, SPEC §25.3): it is left out of search
+// answers. The copy keeps it, so a bind is refused with the reason.
+func (d *Directory) ownRefused(u *replicaUser) bool {
+	if d.o.Access == nil || !d.o.Access.Own {
+		return false
+	}
+	return u.acct.Refusal(d.now(), false) != ""
 }

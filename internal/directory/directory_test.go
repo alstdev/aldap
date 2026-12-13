@@ -86,7 +86,7 @@ func (f *fixture) open(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.st = st
-	f.d = New(st, Options{BaseDN: "dc=example,dc=org", UniqueMail: true, Events: f.ev, Now: func() time.Time { return f.now }})
+	f.d = New(st, Options{BaseDN: "dc=example,dc=org", UniqueMail: true, NestedMemberOf: true, Events: f.ev, Now: func() time.Time { return f.now }})
 	if err := f.d.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -257,7 +257,7 @@ func TestUser_Refusals(t *testing.T) {
 func TestUser_UniqueMailOff(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	f.d.Configure("dc=example,dc=org", false)
+	f.d.Configure("dc=example,dc=org", false, true)
 	people := f.ouID(t, "ou=people,dc=example,dc=org")
 	if f.d.SharedMails() != 0 || f.d.UniqueMail() {
 		t.Fatal("unique_mail off")
@@ -269,7 +269,7 @@ func TestUser_UniqueMailOff(t *testing.T) {
 		t.Fatalf("shared addresses = %d, want 1", n)
 	}
 	// Turned on again, a new user cannot take a shared address.
-	f.d.Configure("dc=example,dc=org", true)
+	f.d.Configure("dc=example,dc=org", true, true)
 	if _, err := f.d.CreateUser(UserInput{UID: sp("a4"), SN: sp("S"), Mail: sp("SHARED@example.org"), Parent: sp(people)}, "x"); !isField(err, "mail", ErrExists) {
 		t.Fatalf("shared address with unique_mail on: %v", err)
 	}

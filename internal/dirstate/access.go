@@ -138,7 +138,39 @@ func FileTime(v int64) (time.Time, bool) {
 	return time.Unix(fileTimeEpoch+sec, nsec).UTC(), true
 }
 
-// ToFileTime converts a time to an AD timestamp (tests and fixtures).
+// ToFileTime converts a time to an AD timestamp (the own directory,
+// tests and fixtures); FileTime is its inverse.
 func ToFileTime(t time.Time) int64 {
 	return (t.Unix()-fileTimeEpoch)*10_000_000 + int64(t.Nanosecond()/100)
+}
+
+// Service attributes of an account of the own directory (server.mode =
+// standalone, SPEC §25.3): the own directory gives them to its profiles
+// only when a request names them (vdir.Own).
+const (
+	// AttrOwnDisabled is "TRUE" for a disabled account.
+	AttrOwnDisabled = "aldapAccountDisabled"
+	// AttrOwnExpires is the end of the account as a generalized time
+	// (20270301000000Z); absent: never.
+	AttrOwnExpires = "aldapAccountExpires"
+	// OwnIDAttr keys the records of the accounts of the own directory
+	// (SPEC §25.2: entryUUID is the fixed identity of an account).
+	OwnIDAttr = "entryUUID"
+)
+
+// GeneralizedTime is the form of AttrOwnExpires.
+const GeneralizedTime = "20060102150405Z"
+
+// SetOwnState sets the access fields of an account of the own directory
+// from its service attributes: disabled as the ACCOUNTDISABLE flag, the
+// end of the account as an AD timestamp, so Refusal reads both.
+func (a *Account) SetOwnState(values func(attr string) []string) {
+	if v := values(AttrOwnDisabled); len(v) > 0 && strings.EqualFold(v[0], "TRUE") {
+		a.UAC |= uacAccountDisable
+	}
+	if v := values(AttrOwnExpires); len(v) > 0 {
+		if t, err := time.Parse(GeneralizedTime, v[0]); err == nil {
+			a.Expires = ToFileTime(t)
+		}
+	}
 }

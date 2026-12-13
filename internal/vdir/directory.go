@@ -97,6 +97,11 @@ type AccessOptions struct {
 	// upstream are keyed (SPEC §16.1); nil: by DN. While Moving, binds of
 	// an auth = "local" profile answer unavailable.
 	Keys func() dirstate.KeyScheme
+	// Own marks a profile of the own directory (server.mode = standalone,
+	// SPEC §25.3): the copy reads the access state from the service
+	// attributes of the own directory, and an account without access is
+	// left out of every search answer.
+	Own bool
 }
 
 // Blocks reports ALDAP blocks (internal/dirstate). guid is the raw

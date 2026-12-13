@@ -30,8 +30,15 @@ type Options struct {
 	// directory.local.unique_mail.
 	BaseDN     string
 	UniqueMail bool
-	Events     events.Sink
-	Logger     *slog.Logger
+	// NestedMemberOf is directory.local.member_of = "nested": memberOf
+	// of a user lists the groups that hold its groups too.
+	NestedMemberOf bool
+	// OnChange is called after every change of the directory, once its
+	// events are emitted and before the call that made it returns: the
+	// profiles read the directory from a snapshot (SPEC §25.7).
+	OnChange func()
+	Events   events.Sink
+	Logger   *slog.Logger
 	// Now and Rand are the clock and the source of entryUUIDs (tests).
 	Now  func() time.Time
 	Rand io.Reader
@@ -90,11 +97,18 @@ func New(st Store, o Options) *Directory {
 	return &Directory{st: st, o: o}
 }
 
-// Configure applies the settings of a reloaded configuration.
-func (d *Directory) Configure(baseDN string, uniqueMail bool) {
+// Configure applies the settings of a reloaded configuration. A new base
+// DN or memberOf form changes the entries the profiles read: OnChange is
+// called then.
+func (d *Directory) Configure(baseDN string, uniqueMail, nestedMemberOf bool) {
 	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.o.BaseDN, d.o.UniqueMail = baseDN, uniqueMail
+	changed := d.o.BaseDN != baseDN || d.o.NestedMemberOf != nestedMemberOf
+	d.o.BaseDN, d.o.UniqueMail, d.o.NestedMemberOf = baseDN, uniqueMail, nestedMemberOf
+	loaded := d.loaded
+	d.mu.Unlock()
+	if changed && loaded {
+		d.changed()
+	}
 }
 
 // UniqueMail reports whether two users may not share a mail address.
@@ -401,9 +415,20 @@ func (d *Directory) commit(c change) ([]events.Event, error) {
 
 func historyKey(id string, seq uint64) string { return fmt.Sprintf("%s/%016x", id, seq) }
 
+// emit reports the events of a change and calls OnChange. The caller
+// does not hold mu.
 func (d *Directory) emit(evs []events.Event) {
 	for _, e := range evs {
 		d.o.Events.Emit(e)
+	}
+	if len(evs) > 0 {
+		d.changed()
+	}
+}
+
+func (d *Directory) changed() {
+	if d.o.OnChange != nil {
+		d.o.OnChange()
 	}
 }
 
