@@ -289,6 +289,8 @@ th.right,td.right{text-align:right}
 .rows{align-self:stretch;list-style:none;margin:0;padding:0}
 .rows>li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;padding:8px 0;border-bottom:1px solid var(--line)}
 .key{min-width:0;display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
+.key-box{padding:14px 16px;background:var(--surface);border:1px solid var(--line);border-radius:12px}
+.input-key{font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace;font-size:.875rem}
 .inline-form{align-self:stretch;display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 12px}
 .inline-form .field{flex:1 1 240px}
 .inline-form-short .field{max-width:420px}

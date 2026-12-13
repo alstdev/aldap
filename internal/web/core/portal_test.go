@@ -69,6 +69,26 @@ func TestClient_PortalCalls(t *testing.T) {
 			func(c *Client) (any, error) {
 				return nil, c.PortalTOTPConfirm(ctx, browser, "example password 1", "123456")
 			}, nil},
+		{"account, own entry", http.MethodGet, "/v1/web/portal/account", "",
+			`{"account":"o.koval","access":"active","totp":true,"directory":{"name":"Olena Koval","version":7,"keys":true,` +
+				`"ssh_keys":[{"type":"ssh-ed25519","comment":"olena@laptop","fingerprint":"SHA256:Zk3u","added":"2026-12-10T11:00:00Z"}],` +
+				`"fields":[{"name":"room","labels":{"en":"Room","uk":"Кімната"},"type":"string","multi":false,"required":false,"max_length":16,"values":["214"]}]}}`,
+			func(c *Client) (any, error) { return c.PortalAccount(ctx, browser) },
+			PortalAccount{Account: "o.koval", Access: "active", TOTP: true, Directory: &PortalDirectory{Name: "Olena Koval", Version: 7, Keys: true,
+				SSHKeys: []DirSSHKey{{Type: "ssh-ed25519", Comment: "olena@laptop", Fingerprint: "SHA256:Zk3u", Added: &at}},
+				Fields:  []PortalField{{Name: "room", Labels: DirLabels{EN: "Room", UK: "Кімната"}, Type: "string", MaxLength: 16, Values: []string{"214"}}}}}},
+		{"key add", http.MethodPost, "/v1/web/portal/keys", `{"key":"ssh-ed25519 AAAA olena@laptop","password":"example password 1","code":"123456"}`, "",
+			func(c *Client) (any, error) {
+				return nil, c.PortalKeyAdd(ctx, browser, "ssh-ed25519 AAAA olena@laptop", "example password 1", "123456")
+			}, nil},
+		{"key remove", http.MethodPost, "/v1/web/portal/keys/remove", `{"fingerprint":"SHA256:Zk3u","password":"example password 1","code":""}`, "",
+			func(c *Client) (any, error) {
+				return nil, c.PortalKeyRemove(ctx, browser, "SHA256:Zk3u", "example password 1", "")
+			}, nil},
+		{"details", http.MethodPost, "/v1/web/portal/details", `{"fields":{"room":["214"]},"version":7,"password":"example password 1","code":"123456"}`, "",
+			func(c *Client) (any, error) {
+				return nil, c.PortalDetails(ctx, browser, map[string][]string{"room": {"214"}}, 7, "example password 1", "123456")
+			}, nil},
 	}
 	for _, tc := range cases {
 		var method, path, body, sess string

@@ -68,3 +68,15 @@
 <span class="hint" id="c-hint">{{.T "signin.otp.hint"}}</span>
 <input class="input input-code" id="c" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-describedby="c-hint" required>
 </div>{{end}}
+{{define "confirm-self"}}<div class="card-form">
+<span class="strong">{{.T "portal.confirm.title"}}</span>
+<div class="field">
+<label for="current">{{.T "portal.change.current"}}</label>
+<span class="hint" id="current-hint">{{.T "portal.password.yours"}}</span>
+<div class="pw">
+<input class="input" id="current" name="current" type="password" autocomplete="current-password" enterkeyhint="next" aria-describedby="current-hint" required>
+{{template "eye" (.Eye "current")}}
+</div>
+</div>
+{{if .TOTP}}{{template "otp" .}}
+{{end}}</div>{{end}}

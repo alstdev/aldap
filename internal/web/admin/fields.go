@@ -156,7 +156,8 @@ func fieldProps(p *panelPage, f *core.DirField) []string {
 	for _, b := range []struct {
 		on  bool
 		key string
-	}{{f.Multi, "fields.multi"}, {f.Required, "fields.required"}, {f.Unique, "fields.unique"}, {f.Personal, "fields.personal"}} {
+	}{{f.Multi, "fields.multi"}, {f.Required, "fields.required"}, {f.Unique, "fields.unique"}, {f.Personal, "fields.personal"},
+		{f.SelfService, "fields.self"}} {
 		if b.on {
 			out = append(out, p.T(b.key))
 		}
@@ -206,7 +207,7 @@ func fieldValues(f *core.DirField) map[string]string {
 	if f.MaxLength > 0 {
 		v["max"] = strconv.Itoa(f.MaxLength)
 	}
-	for name, on := range map[string]bool{"multi": f.Multi, "required": f.Required, "unique": f.Unique, "personal": f.Personal} {
+	for name, on := range map[string]bool{"multi": f.Multi, "required": f.Required, "unique": f.Unique, "personal": f.Personal, "self": f.SelfService} {
 		if on {
 			v[name] = "on"
 		}
@@ -225,7 +226,7 @@ func readFieldValues(r *http.Request) (map[string]string, bool) {
 		}
 		v[name] = value
 	}
-	for _, name := range []string{"multi", "required", "unique", "personal"} {
+	for _, name := range []string{"multi", "required", "unique", "personal", "self"} {
 		if r.PostForm.Get(name) != "" {
 			v[name] = "on"
 		}
@@ -240,6 +241,11 @@ func fieldInput(p *panelPage, v map[string]string, created bool) (core.DirFieldI
 	flag := func(name string) *bool { b := v[name] != ""; return &b }
 	in := core.DirFieldInput{Labels: &core.DirLabels{EN: v["len"], UK: v["luk"]}, Type: str("type"),
 		Multi: flag("multi"), Required: flag("required"), Unique: flag("unique"), Personal: flag("personal")}
+	// Only a field of users is changed by the user; the form of a field
+	// of groups has no such choice.
+	if v["kind"] == core.DirKindUser {
+		in.SelfService = flag("self")
+	}
 	if created {
 		in.Name, in.Kind = str("name"), str("kind")
 		if v["name"] == "" {
@@ -276,7 +282,7 @@ func fieldInput(p *panelPage, v map[string]string, created bool) (core.DirFieldI
 // definition the core names in a refusal.
 var fieldFormNames = map[string]string{
 	"name": "name", "kind": "kind", "labels.en": "len", "labels.uk": "luk", "type": "type", "max_length": "max",
-	"multi": "multi", "required": "required", "unique": "unique", "personal": "personal",
+	"multi": "multi", "required": "required", "unique": "unique", "personal": "personal", "self_service": "self",
 }
 
 // fieldRefusal reads a refusal of a save into the problems of the form;
@@ -350,11 +356,15 @@ func (h *Handler) fieldForm(w http.ResponseWriter, _ *http.Request, base *panelP
 	for _, c := range []struct{ name, label, hint string }{
 		{"multi", "fields.multi", "fields.multi_hint"}, {"required", "fields.required", "fields.required_hint"},
 		{"unique", "fields.unique", "fields.unique_hint"}, {"personal", "fields.personal", "fields.personal_hint"},
+		{"self", "fields.self", "fields.self_hint"},
 	} {
+		if c.name == "self" && v["kind"] != core.DirKindUser {
+			continue
+		}
 		p.Checks = append(p.Checks, formFieldView{ID: c.name, Label: p.T(c.label), Hint: p.T(c.hint), Error: st.Errors[c.name],
 			Checked: v[c.name] != "", Type: "check"})
 	}
-	for _, name := range []string{"kind", "name", "len", "luk", "type", "max", "multi", "required", "unique", "personal"} {
+	for _, name := range []string{"kind", "name", "len", "luk", "type", "max", "multi", "required", "unique", "personal", "self"} {
 		if msg := st.Errors[name]; msg != "" {
 			key := "fields.not_saved"
 			if p.New {
@@ -374,7 +384,7 @@ func (h *Handler) fieldForm(w http.ResponseWriter, _ *http.Request, base *panelP
 func (p *fieldFormPage) fieldName(name string) string {
 	keys := map[string]string{"kind": "fields.for", "name": "fields.name", "len": "fields.label_en", "luk": "fields.label_uk",
 		"type": "fields.type_label", "max": "fields.max", "multi": "fields.multi", "required": "fields.required",
-		"unique": "fields.unique", "personal": "fields.personal"}
+		"unique": "fields.unique", "personal": "fields.personal", "self": "fields.self"}
 	return p.T(keys[name])
 }
 
@@ -509,6 +519,9 @@ func (h *Handler) fieldSave(w http.ResponseWriter, r *http.Request) {
 		h.refused(w, r, err)
 		return
 	}
+	// The kind does not change and the form does not send it: the stored
+	// one decides which checks the field has.
+	v["kind"] = f.Kind
 	shown := f
 	shown.Version = *version
 	st := fieldState{Field: &shown, Values: v, Errors: map[string]string{}}

@@ -22,7 +22,9 @@ import (
 // on a loopback address only; the browser has to accept it. Sign in as
 // j.smith with the password of fake_test.go; the code of a password link
 // is there too. ALDAP_WEB_PREVIEW_STATE=transition shows the transition
-// period: the sign-in leads to the «New password» page.
+// period: the sign-in leads to the «New password» page;
+// ALDAP_WEB_PREVIEW_STATE=standalone shows the own entry of the mockups
+// (SSH keys and details) behind the 2FA code of fake_test.go.
 func TestPreview(t *testing.T) {
 	addr := os.Getenv("ALDAP_WEB_PREVIEW")
 	if addr == "" {
@@ -33,8 +35,11 @@ func TestPreview(t *testing.T) {
 		t.Fatalf("ALDAP_WEB_PREVIEW must be a loopback address with a port, got %q", addr)
 	}
 	fc := newFakeCore()
-	if os.Getenv("ALDAP_WEB_PREVIEW_STATE") == "transition" {
+	switch os.Getenv("ALDAP_WEB_PREVIEW_STATE") {
+	case "transition":
 		fc.info.Transition, fc.step = true, core.StepSetPassword
+	case "standalone":
+		ownEntryOf(fc)
 	}
 	h, err := New(Options{Core: fc, Now: func() time.Time { return testNow }})
 	if err != nil {

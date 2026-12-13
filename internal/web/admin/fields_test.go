@@ -32,7 +32,62 @@ func (e *env) plural(key string, n int) string {
 // shows it.
 func mockupRoom() url.Values {
 	return url.Values{"name": {"room"}, "version": {"3"}, "len": {"Room"}, "luk": {"Кабінет"}, "type": {core.FieldString}, "max": {""},
-		"personal": {"on"}}
+		"personal": {"on"}, "self": {"on"}}
+}
+
+// TestFields_SelfService: the check «The user changes it» shows the value
+// of a field of users and sends it; a field of groups has no such check,
+// and a value sent for one is not passed on (SPEC §25.5).
+func TestFields_SelfService(t *testing.T) {
+	t.Parallel()
+	e := fieldsEnv(t)
+	r := e.get(pathFieldPage + "?name=room")
+	if r.Code != http.StatusOK || !strings.Contains(r.body, `name="self" type="checkbox" value="on" checked`) {
+		t.Fatalf("the field room: %d\n%s", r.Code, r.body)
+	}
+	r = e.get(pathFieldPage + "?name=badgeNumber")
+	if !strings.Contains(r.body, `name="self" type="checkbox" value="on" aria-describedby`) {
+		t.Fatalf("the field badgeNumber:\n%s", r.body)
+	}
+	if r = e.get(pathFieldNew + "?kind=group"); strings.Contains(r.body, `name="self"`) {
+		t.Error("a new field of groups offers the check")
+	}
+	for _, tc := range []struct {
+		what string
+		form url.Values
+		want *bool
+	}{
+		{"off", func() url.Values { v := mockupRoom(); v.Del("self"); return v }(), new(false)},
+		{"on", mockupRoom(), new(true)},
+	} {
+		if r = e.act(pathFieldPage, tc.form); r.Code != http.StatusSeeOther {
+			t.Fatalf("%s: %d", tc.what, r.Code)
+		}
+		e.core.mu.Lock()
+		got := e.core.dir.fieldIn.SelfService
+		e.core.mu.Unlock()
+		if got == nil || *got != *tc.want {
+			t.Errorf("%s: self_service %v", tc.what, got)
+		}
+	}
+	// A refused change keeps the check as it was sent.
+	refused := mockupRoom()
+	refused.Set("len", "")
+	if r = e.act(pathFieldPage, refused); r.Code != http.StatusUnprocessableEntity ||
+		!strings.Contains(r.body, `name="self" type="checkbox" value="on" checked`) {
+		t.Fatalf("a refused change: %d\n%s", r.Code, r.body)
+	}
+	form := newFieldForm()
+	form.Set("kind", core.DirKindGroup)
+	form.Set("self", "on")
+	if r = e.act(pathFieldNew, form); r.Code != http.StatusSeeOther {
+		t.Fatalf("a field of groups: %d", r.Code)
+	}
+	e.core.mu.Lock()
+	defer e.core.mu.Unlock()
+	if e.core.dir.fieldIn.SelfService != nil {
+		t.Error("self_service is sent for a field of groups")
+	}
 }
 
 // TestFields_FormKeepsInput: a refused form of a field shows the values

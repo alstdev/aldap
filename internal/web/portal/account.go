@@ -3,6 +3,7 @@ package portal
 import (
 	"net/http"
 
+	"aldap/internal/web/core"
 	"aldap/internal/web/ui"
 )
 
@@ -17,6 +18,20 @@ type accountPage struct {
 	Password string
 	// App reports a connected authenticator application.
 	App ui.Chip
+	// Name is the display name of an entry of the own directory.
+	Name string
+	// ShowKeys reports that the person changes the own SSH keys; Keys
+	// lists them.
+	ShowKeys bool
+	Keys     []keyView
+	// Details are the values of the fields the person changes.
+	Details []detailView
+}
+
+// accountNotices are the texts of the actions that lead to the account
+// screen.
+var accountNotices = map[string]string{
+	"key_added": "portal.keys.new.added", "key_removed": "portal.keys.remove.removed", "details": "portal.details.saved",
 }
 
 // account is the page after sign-in.
@@ -48,5 +63,26 @@ func (h *Handler) account(w http.ResponseWriter, r *http.Request) {
 			p.Notice = p.T("portal.account.app.connected")
 		}
 	}
+	if d := acc.Directory; d != nil {
+		p.own(d)
+		if key, ok := accountNotices[r.URL.Query().Get("notice")]; ok {
+			p.Notice = p.T(key)
+		}
+	}
 	h.render.Render(w, http.StatusOK, "account", p)
+}
+
+// own shows the own entry of the own directory: the name, the SSH keys
+// when the person changes them and the details the person changes.
+func (p *accountPage) own(d *core.PortalDirectory) {
+	p.Name, p.ShowKeys = d.Name, d.Keys
+	if d.Keys {
+		for _, k := range d.SSHKeys {
+			p.Keys = append(p.Keys, p.keyView(k))
+		}
+	}
+	for i := range d.Fields {
+		f := &d.Fields[i]
+		p.Details = append(p.Details, detailView{Label: fieldLabel(p.Lang, f), Value: p.detailValue(f)})
+	}
 }

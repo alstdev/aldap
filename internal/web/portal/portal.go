@@ -42,6 +42,9 @@ type Core interface {
 	PortalChangePassword(ctx context.Context, who core.Caller, current, code, password string) error
 	PortalTOTPStart(ctx context.Context, who core.Caller) (core.Enrolment, error)
 	PortalTOTPConfirm(ctx context.Context, who core.Caller, password, code string) error
+	PortalKeyAdd(ctx context.Context, who core.Caller, key, password, code string) error
+	PortalKeyRemove(ctx context.Context, who core.Caller, fp, password, code string) error
+	PortalDetails(ctx context.Context, who core.Caller, fields map[string][]string, version int64, password, code string) error
 }
 
 // Paths of the user page.
@@ -141,6 +144,12 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("GET "+pathApp, h.appPage)
 	h.mux.HandleFunc("POST "+pathApp, h.appStart)
 	h.mux.HandleFunc("POST "+pathAppConfirm, h.appConfirm)
+	h.mux.HandleFunc("GET "+pathDetails, h.detailsPage)
+	h.mux.HandleFunc("POST "+pathDetails, h.details)
+	h.mux.HandleFunc("GET "+pathKeyNew, h.keyNewPage)
+	h.mux.HandleFunc("POST "+pathKeyNew, h.keyNew)
+	h.mux.HandleFunc("GET "+pathKeyRemove, h.keyRemovePage)
+	h.mux.HandleFunc("POST "+pathKeyRemove, h.keyRemove)
 	h.mux.HandleFunc("GET "+pathLicenses, h.licenses)
 	h.mux.HandleFunc("GET "+pathHome+"{$}", h.account)
 	return h, nil

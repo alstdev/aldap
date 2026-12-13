@@ -1,0 +1,25 @@
+{{define "content"}}{{template "top" .}}
+<main class="column column-card">
+<h1>{{.T "portal.details.title"}}</h1>
+{{if .Error}}{{template "alert" .Error}}{{end}}
+<form class="single-form" method="post" action="/details" data-once>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="version" value="{{.Version}}">
+{{range .Fields}}{{if eq .Type "check"}}<div class="check-field">
+<input class="check" id="{{.ID}}" name="{{.ID}}" type="checkbox" value="on"{{if .Checked}} checked{{end}}{{with .Described}} aria-describedby="{{.}}"{{end}}{{if .Error}} aria-invalid="true"{{end}}{{if .Focus}} autofocus{{end}}>
+<div class="field">
+<label for="{{.ID}}">{{.Label}}</label>
+{{if .Error}}<span class="field-error" id="{{.ID}}-error">{{.Error}}</span>{{end}}
+</div>
+</div>
+{{else}}<div class="field">
+<label for="{{.ID}}">{{.Label}}</label>
+{{if .Hint}}<span class="hint" id="{{.ID}}-hint">{{.Hint}}</span>
+{{end}}{{if eq .Type "area"}}<textarea class="input input-area" id="{{.ID}}" name="{{.ID}}" rows="{{.Rows}}"{{with .Described}} aria-describedby="{{.}}"{{end}}{{if .Error}} aria-invalid="true"{{end}}{{if .Focus}} autofocus{{end}}>{{.Value}}</textarea>{{else}}<input class="input{{if eq .Type "date"}} input-date{{end}}" id="{{.ID}}" name="{{.ID}}" type="{{.Type}}" value="{{.Value}}" autocomplete="off"{{if or (eq .Type "email") (eq .Type "url")}} autocapitalize="none" spellcheck="false"{{end}}{{if .Max}} maxlength="{{.Max}}"{{end}}{{with .Described}} aria-describedby="{{.}}"{{end}}{{if .Error}} aria-invalid="true"{{end}}{{if .Focus}} autofocus{{end}}>{{end}}
+{{if .Error}}<span class="field-error" id="{{.ID}}-error">{{.Error}}</span>{{end}}
+</div>
+{{end}}{{end}}{{template "confirm-self" .}}
+<button class="btn btn-wide" type="submit">{{.T "portal.details.submit"}}</button>
+</form>
+<a class="link link-start" href="/">{{.T "portal.back"}}</a>
+</main>{{template "foot" .}}{{end}}

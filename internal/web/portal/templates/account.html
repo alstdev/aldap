@@ -2,7 +2,7 @@
 <main class="column">
 <div class="head">
 <h1>{{.T "portal.account.title"}}</h1>
-<span class="mono">{{.Account}}</span>
+{{if .Name}}<span>{{.Name}} · <span class="mono">{{.Account}}</span></span>{{else}}<span class="mono">{{.Account}}</span>{{end}}
 </div>
 {{if .Notice}}{{template "notice" .Notice}}{{end}}
 <section class="panel" aria-labelledby="acc-h">
@@ -23,7 +23,22 @@
 <button class="btn panel-action" type="submit">{{.T "portal.account.app.connect"}}</button>
 </form>{{end}}
 </section>
-<form class="single-form" method="post" action="/sign-out">
+{{if .ShowKeys}}<section class="panel" aria-labelledby="ks-h">
+<h2 id="ks-h">{{.T "portal.keys.title"}}</h2>
+<span class="lead muted">{{.T "portal.keys.text"}}</span>
+{{if .Keys}}<ul class="rows">
+{{range .Keys}}<li><div class="key"><span><span class="strong">{{.Type}}</span>{{if .Comment}} · <span class="mono">{{.Comment}}</span>{{end}}</span><span class="mono fine muted">{{.Fingerprint}}</span>{{if .Added}}<span class="small muted">{{.Added}}</span>{{end}}</div><a class="btn-plain" href="{{.Href}}" aria-label="{{.RemoveLabel}}">{{$.T "portal.keys.remove_action"}}</a></li>
+{{end}}</ul>{{else}}<span class="lead">{{.T "portal.keys.none"}}</span>
+{{end}}<a class="btn-plain panel-action" href="/keys/new">{{.T "portal.keys.add"}}</a>
+</section>
+{{end}}{{if .Details}}<section class="panel" aria-labelledby="dt-h">
+<h2 id="dt-h">{{.T "portal.details.section"}}</h2>
+<dl class="values values-one">
+{{range .Details}}<div><dt>{{.Label}}</dt><dd>{{.Value}}</dd></div>
+{{end}}</dl>
+<a class="btn-plain panel-action" href="/details">{{.T "portal.details.change"}}</a>
+</section>
+{{end}}<form class="single-form" method="post" action="/sign-out">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <button class="btn-outline" type="submit">{{.T "top.signout"}}</button>
 </form>

@@ -287,8 +287,11 @@ type DirFieldInput struct {
 	Unique    *bool      `json:"unique,omitempty"`
 	MaxLength *int       `json:"max_length,omitempty"`
 	Personal  *bool      `json:"personal,omitempty"`
-	Confirm   *int       `json:"confirm,omitempty"`
-	Version   *int64     `json:"version,omitempty"`
+	// SelfService is the property «the user changes it» of a field of
+	// users.
+	SelfService *bool  `json:"self_service,omitempty"`
+	Confirm     *int   `json:"confirm,omitempty"`
+	Version     *int64 `json:"version,omitempty"`
 }
 
 // DirLabels are the names of a custom field in the languages of the
@@ -300,20 +303,22 @@ type DirLabels struct {
 
 // DirField is the definition of a custom field.
 type DirField struct {
-	Name      string     `json:"name"`
-	Kind      string     `json:"kind"`
-	Labels    DirLabels  `json:"labels"`
-	Type      string     `json:"type"`
-	Multi     bool       `json:"multi"`
-	Required  bool       `json:"required"`
-	Unique    bool       `json:"unique"`
-	MaxLength int        `json:"max_length,omitempty"`
-	Personal  bool       `json:"personal"`
-	Deleted   *time.Time `json:"deleted,omitempty"`
-	Created   time.Time  `json:"created"`
-	Modified  time.Time  `json:"modified"`
-	Version   int64      `json:"version"`
-	Entries   int        `json:"entries"`
+	Name      string    `json:"name"`
+	Kind      string    `json:"kind"`
+	Labels    DirLabels `json:"labels"`
+	Type      string    `json:"type"`
+	Multi     bool      `json:"multi"`
+	Required  bool      `json:"required"`
+	Unique    bool      `json:"unique"`
+	MaxLength int       `json:"max_length,omitempty"`
+	Personal  bool      `json:"personal"`
+	// SelfService: the user changes the value on the user page.
+	SelfService bool       `json:"self_service"`
+	Deleted     *time.Time `json:"deleted,omitempty"`
+	Created     time.Time  `json:"created"`
+	Modified    time.Time  `json:"modified"`
+	Version     int64      `json:"version"`
+	Entries     int        `json:"entries"`
 }
 
 // DirEntry is one user or group of a unit.

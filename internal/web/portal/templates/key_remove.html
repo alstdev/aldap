@@ -1,0 +1,18 @@
+{{define "content"}}{{template "top" .}}
+<main class="column column-card">
+<h1>{{.T "portal.keys.remove.title"}}</h1>
+{{if .Error}}{{template "alert" .Error}}{{end}}
+{{with .Key}}<div class="key key-box">
+<span><span class="strong">{{.Type}}</span>{{if .Comment}} · <span class="mono">{{.Comment}}</span>{{end}}</span>
+<span class="mono fine muted">{{.Fingerprint}}</span>
+{{if .Added}}<span class="small muted">{{.Added}}</span>
+{{end}}</div>
+{{end}}<span>{{.T "portal.keys.remove.text"}}</span>
+<form class="single-form" method="post" action="/keys/remove" data-once>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="key" value="{{.Key.Fingerprint}}">
+{{template "confirm-self" .}}
+<button class="btn btn-bad btn-wide" type="submit">{{.T "portal.keys.remove.submit"}}</button>
+</form>
+<a class="link link-start" href="/">{{.T "portal.back"}}</a>
+</main>{{template "foot" .}}{{end}}

@@ -81,6 +81,34 @@ type PortalAccount struct {
 	PasswordSet *time.Time `json:"password_set,omitempty"`
 	// TOTP reports a connected authenticator application.
 	TOTP bool `json:"totp"`
+	// Directory is the own entry of a user of the own directory; nil
+	// outside server.mode = standalone.
+	Directory *PortalDirectory `json:"directory,omitempty"`
+}
+
+// PortalDirectory is the own entry of a user of the own directory.
+type PortalDirectory struct {
+	// Name is the display name of the entry.
+	Name string `json:"name,omitempty"`
+	// Version is the version of the entry a change of the fields names.
+	Version int64 `json:"version"`
+	// Keys reports that the person adds and removes the own SSH keys;
+	// SSHKeys are listed only then.
+	Keys    bool        `json:"keys"`
+	SSHKeys []DirSSHKey `json:"ssh_keys,omitempty"`
+	// Fields are the custom fields the person changes, with their values.
+	Fields []PortalField `json:"fields,omitempty"`
+}
+
+// PortalField is a custom field the person changes on the user page.
+type PortalField struct {
+	Name      string    `json:"name"`
+	Labels    DirLabels `json:"labels"`
+	Type      string    `json:"type"`
+	Multi     bool      `json:"multi"`
+	Required  bool      `json:"required"`
+	MaxLength int       `json:"max_length,omitempty"`
+	Values    []string  `json:"values,omitempty"`
 }
 
 // PortalInfo returns the texts and the password rules of the user page.
@@ -189,4 +217,43 @@ func (c *Client) PortalTOTPConfirm(ctx context.Context, who Caller, password, co
 		Code     string `json:"code"`
 	}{password, code}
 	return c.do(ctx, who, http.MethodPost, portalPrefix+"totp/confirm", in, nil)
+}
+
+// PortalKeyAdd adds an own SSH key: key is one line of a .pub file.
+// ErrCredentials: the current password or the 2FA code was not accepted;
+// an *Error with code invalid or exists names the key as its Field;
+// ErrNotFound: the person does not change the own keys.
+func (c *Client) PortalKeyAdd(ctx context.Context, who Caller, key, password, code string) error {
+	in := struct {
+		Key      string `json:"key"`
+		Password string `json:"password"`
+		Code     string `json:"code"`
+	}{key, password, code}
+	return c.do(ctx, who, http.MethodPost, portalPrefix+"keys", in, nil)
+}
+
+// PortalKeyRemove removes the own SSH key with the SHA256 fingerprint
+// fp; the refusals are those of PortalKeyAdd, ErrNotFound also for a key
+// the person does not have.
+func (c *Client) PortalKeyRemove(ctx context.Context, who Caller, fp, password, code string) error {
+	in := struct {
+		Fingerprint string `json:"fingerprint"`
+		Password    string `json:"password"`
+		Code        string `json:"code"`
+	}{fp, password, code}
+	return c.do(ctx, who, http.MethodPost, portalPrefix+"keys/remove", in, nil)
+}
+
+// PortalDetails changes the custom fields the person changes; version is
+// PortalDirectory.Version of the form. ErrCredentials as PortalKeyAdd; an
+// *Error with code invalid names the refused field; code changed: the
+// entry changed since the form was shown.
+func (c *Client) PortalDetails(ctx context.Context, who Caller, fields map[string][]string, version int64, password, code string) error {
+	in := struct {
+		Fields   map[string][]string `json:"fields"`
+		Version  int64               `json:"version"`
+		Password string              `json:"password"`
+		Code     string              `json:"code"`
+	}{fields, version, password, code}
+	return c.do(ctx, who, http.MethodPost, portalPrefix+"details", in, nil)
 }

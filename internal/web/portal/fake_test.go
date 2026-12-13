@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -589,3 +590,102 @@ const (
 	cookieCSRF    = "__Host-aldap-portal-csrf"
 	cookieForm    = "__Host-aldap-portal-form"
 )
+
+// selfStep checks a change of the own entry as the core does: the
+// session, the own entry, then the password and the code.
+func (f *fakeCore) selfStep(who core.Caller, call, password, code string) error {
+	if err := f.note(who, call); err != nil {
+		return err
+	}
+	if err := f.signedInStep(who); err != nil {
+		return err
+	}
+	if f.account.Directory == nil {
+		return coreError(http.StatusNotFound, "not_found")
+	}
+	if password != f.password || (f.account.TOTP && code != testCode) {
+		return coreError(http.StatusForbidden, "invalid_credentials")
+	}
+	return nil
+}
+
+// fieldRefusal is a refused value of the own entry.
+func fieldRefusal(status int, code, field string) error {
+	return &core.Error{Status: status, Code: code, Field: field, Message: "text of the core, never shown"}
+}
+
+// PortalKeyAdd of the fake: the fingerprint of a key is "SHA256:" and the
+// key; "bad" is refused.
+func (f *fakeCore) PortalKeyAdd(_ context.Context, who core.Caller, key, password, code string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.selfStep(who, "key-add "+key, password, code); err != nil {
+		return err
+	}
+	d := f.account.Directory
+	switch {
+	case !d.Keys:
+		return coreError(http.StatusNotFound, "not_found")
+	case key == "bad":
+		return fieldRefusal(http.StatusBadRequest, "invalid", "sshPublicKey")
+	}
+	for _, k := range d.SSHKeys {
+		if k.Fingerprint == "SHA256:"+key {
+			return fieldRefusal(http.StatusConflict, "exists", "sshPublicKey")
+		}
+	}
+	d.SSHKeys = append(d.SSHKeys, core.DirSSHKey{Type: "ssh-ed25519", Fingerprint: "SHA256:" + key})
+	d.Version++
+	return nil
+}
+
+func (f *fakeCore) PortalKeyRemove(_ context.Context, who core.Caller, fp, password, code string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.selfStep(who, "key-remove "+fp, password, code); err != nil {
+		return err
+	}
+	d := f.account.Directory
+	for i, k := range d.SSHKeys {
+		if k.Fingerprint == fp && d.Keys {
+			d.SSHKeys = append(d.SSHKeys[:i:i], d.SSHKeys[i+1:]...)
+			d.Version++
+			return nil
+		}
+	}
+	return coreError(http.StatusNotFound, "not_found")
+}
+
+// PortalDetails of the fake: a value "bad" is refused, an empty value of a
+// required field too.
+func (f *fakeCore) PortalDetails(_ context.Context, who core.Caller, fields map[string][]string, version int64, password, code string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.selfStep(who, "details", password, code); err != nil {
+		return err
+	}
+	d := f.account.Directory
+	if version != d.Version {
+		return coreError(http.StatusConflict, "changed")
+	}
+	for i := range d.Fields {
+		fd := &d.Fields[i]
+		vals, ok := fields[fd.Name]
+		switch {
+		case !ok:
+			return fieldRefusal(http.StatusBadRequest, "invalid", fd.Name)
+		case slices.Contains(vals, "bad"), fd.Required && len(vals) == 0:
+			return fieldRefusal(http.StatusBadRequest, "invalid", fd.Name)
+		case slices.Contains(vals, "taken"):
+			return fieldRefusal(http.StatusConflict, "exists", fd.Name)
+		}
+	}
+	if len(fields) != len(d.Fields) {
+		return fieldRefusal(http.StatusBadRequest, "invalid", "unknown")
+	}
+	for i := range d.Fields {
+		d.Fields[i].Values = fields[d.Fields[i].Name]
+	}
+	d.Version++
+	return nil
+}

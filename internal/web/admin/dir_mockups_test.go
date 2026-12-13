@@ -172,13 +172,13 @@ var dirMockups = []dirMockup{
 		t.Helper()
 		e.core.set(func(f *fakeCore) { f.dir.fields = mockupFields() })
 		return e.get(pathFieldList)
-	}, status: http.StatusOK, onlyMockup: userChanges.mockup, onlyPage: userChanges.page},
+	}, status: http.StatusOK},
 	{mockup: "admin-field.html", page: func(t *testing.T, e *env) resp {
 		t.Helper()
 		e.core.set(func(f *fakeCore) { f.dir.fields = mockupFields() })
 		return e.get(fieldHref("room", ""))
-	}, status: http.StatusOK, onlyMockup: userChangesForm},
-	{mockup: "admin-field-new.html", page: getPage(pathFieldNew), status: http.StatusOK, onlyMockup: userChangesForm},
+	}, status: http.StatusOK},
+	{mockup: "admin-field-new.html", page: getPage(pathFieldNew), status: http.StatusOK},
 	{mockup: "admin-field-confirm.html", page: func(t *testing.T, e *env) resp {
 		t.Helper()
 		e.core.set(func(f *fakeCore) { f.dir.fields = mockupFields() })
@@ -187,19 +187,6 @@ var dirMockups = []dirMockup{
 		return e.act(pathFieldPage, form)
 	}, status: http.StatusOK},
 }
-
-// userChanges and userChangesForm: the property «The user changes it»
-// comes with the user page (stage 27c).
-var (
-	userChanges = struct{ mockup, page map[string][]string }{
-		mockup: langs([]string{"Personal dataThe user changes it", "Personal dataThe user changes it", "Several valuesPersonal dataThe user changes it"},
-			[]string{"Персональні даніЗмінює сам користувач", "Персональні даніЗмінює сам користувач", "Кілька значеньПерсональні даніЗмінює сам користувач"}),
-		page: langs([]string{"Personal data", "Personal data", "Several valuesPersonal data"},
-			[]string{"Персональні дані", "Персональні дані", "Кілька значеньПерсональні дані"}),
-	}
-	userChangesForm = langs([]string{"The user changes it", "Fields of users only. The user changes the value on the user page after confirming with the password and the 2FA code."},
-		[]string{"Змінює сам користувач", "Лише для полів користувачів. Користувач змінює значення на своїй сторінці, підтвердивши паролем і кодом 2FA."})
-)
 
 // TestDirectory_MatchesMockups compares the pages of the own directory
 // with their mockups, text by text, in both languages (SPEC §25.8).

@@ -1,0 +1,18 @@
+{{define "content"}}{{template "top" .}}
+<main class="column column-card">
+<h1>{{.T "portal.keys.new.title"}}</h1>
+{{if .Error}}{{template "alert" .Error}}{{end}}
+<form class="single-form" method="post" action="/keys/new" data-once>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<div class="field">
+<label for="key">{{.T "portal.keys.new.label"}}</label>
+<span class="hint" id="key-hint">{{.T "portal.keys.new.hint"}}</span>
+<textarea class="input input-area input-key" id="key" name="key" rows="4" spellcheck="false" autocomplete="off" autocapitalize="none" aria-describedby="key-hint key-types{{if .KeyError}} key-error{{end}}"{{if .KeyError}} aria-invalid="true" autofocus{{end}} required>{{.Value}}</textarea>
+<span class="hint" id="key-types">{{.T "portal.keys.new.types"}}</span>
+{{if .KeyError}}<span class="field-error" id="key-error">{{.KeyError}}</span>
+{{end}}</div>
+{{template "confirm-self" .}}
+<button class="btn btn-wide" type="submit">{{.T "portal.keys.new.submit"}}</button>
+</form>
+<a class="link link-start" href="/">{{.T "portal.back"}}</a>
+</main>{{template "foot" .}}{{end}}
