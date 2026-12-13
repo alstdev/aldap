@@ -60,6 +60,8 @@ type BulkConfirmError struct {
 	Count int
 	Items []Ref
 	Token string
+	// Unchanged are the users of the list the action leaves as they are.
+	Unchanged []Ref
 }
 
 func (e *BulkConfirmError) Error() string {
@@ -224,7 +226,7 @@ func (d *Directory) bulk(in BulkInput, by string) (BulkResult, []events.Event, e
 		if err != nil {
 			return BulkResult{}, nil, err
 		}
-		return BulkResult{}, nil, &BulkConfirmError{Count: len(todo), Items: res.Changed, Token: token}
+		return BulkResult{}, nil, &BulkConfirmError{Count: len(todo), Items: res.Changed, Token: token, Unchanged: res.Unchanged}
 	}
 	if len(todo) == 0 {
 		return res, nil, nil

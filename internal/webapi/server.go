@@ -22,6 +22,7 @@ import (
 	"time"
 	"unicode"
 
+	"aldap/internal/api"
 	"aldap/internal/config"
 	"aldap/internal/events"
 	"aldap/internal/profile"
@@ -93,6 +94,9 @@ type Options struct {
 	// Portal serves the calls of the user page (nil = sign-ins are refused
 	// and the other calls answer 503 unavailable).
 	Portal Portal
+	// Own is the own directory of server.mode = standalone (nil elsewhere:
+	// its calls answer 404).
+	Own    api.Directory
 	Events events.Sink
 	Logger *slog.Logger
 	Now    func() time.Time
@@ -118,6 +122,14 @@ type Route struct {
 	MinRole string
 	// Sensitive marks an action that asks for a fresh 2FA code (SPEC §21.1).
 	Sensitive bool
+	// Confirm marks a deletion or a mass action: it needs a 2FA check not
+	// older than ConfirmWindow, and its body may carry the code (SPEC
+	// §25.8).
+	Confirm bool
+	// Own marks a call of the own directory: it exists only in
+	// server.mode = standalone and answers 404 elsewhere, whatever the
+	// session (SPEC §25.8).
+	Own bool
 	// Step is the step of a sign-in the call belongs to (SPEC §22.2): ""
 	// for a session that is signed in, StepTOTP or StepSetPassword for one
 	// that waits for that step, "*" for any session.
@@ -172,6 +184,23 @@ var routeTable = []route{
 	{Route: Route{Method: "PUT", Path: adminPrefix + "settings", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleSettingsPut},
 	{Route: Route{Method: "GET", Path: adminPrefix + "sync/{profile}/held", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleHeld},
 	{Route: Route{Method: "POST", Path: adminPrefix + "sync/{profile}/held", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleHeldDecide},
+
+	{Route: Route{Method: "GET", Path: adminPrefix + "dir/info", App: AppAdmin, Own: true, Session: true, MinRole: viewer}, h: (*Server).handleDirInfo},
+	{Route: Route{Method: "GET", Path: adminPrefix + "dir/ous", App: AppAdmin, Own: true, Session: true, MinRole: viewer}, h: (*Server).handleDirOUs},
+	{Route: Route{Method: "POST", Path: adminPrefix + "dir/ous", App: AppAdmin, Own: true, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleDirOUCreate},
+	{Route: Route{Method: "PATCH", Path: adminPrefix + "dir/ous/{id}", App: AppAdmin, Own: true, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleDirOUUpdate},
+	{Route: Route{Method: "POST", Path: adminPrefix + "dir/ous/{id}/delete", App: AppAdmin, Own: true, Session: true, MinRole: admin, Confirm: true}, h: (*Server).handleDirOUDelete},
+	{Route: Route{Method: "GET", Path: adminPrefix + "dir/entries", App: AppAdmin, Own: true, Session: true, MinRole: viewer}, h: (*Server).handleDirEntries},
+	{Route: Route{Method: "POST", Path: adminPrefix + "dir/users", App: AppAdmin, Own: true, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleDirUserCreate},
+	{Route: Route{Method: "GET", Path: adminPrefix + "dir/users/{id}", App: AppAdmin, Own: true, Session: true, MinRole: viewer}, h: (*Server).handleDirUser},
+	{Route: Route{Method: "PATCH", Path: adminPrefix + "dir/users/{id}", App: AppAdmin, Own: true, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleDirUserUpdate},
+	{Route: Route{Method: "POST", Path: adminPrefix + "dir/users/{id}/delete", App: AppAdmin, Own: true, Session: true, MinRole: admin, Confirm: true}, h: (*Server).handleDirUserDelete},
+	{Route: Route{Method: "POST", Path: adminPrefix + "dir/users/{id}/restore", App: AppAdmin, Own: true, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleDirUserRestore},
+	{Route: Route{Method: "POST", Path: adminPrefix + "dir/users/{id}/groups", App: AppAdmin, Own: true, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleDirUserGroups},
+	{Route: Route{Method: "POST", Path: adminPrefix + "dir/bulk/check", App: AppAdmin, Own: true, Session: true, MinRole: operator}, h: (*Server).handleDirBulkCheck},
+	{Route: Route{Method: "POST", Path: adminPrefix + "dir/bulk", App: AppAdmin, Own: true, Session: true, MinRole: operator, Confirm: true}, h: (*Server).handleDirBulk},
+	{Route: Route{Method: "GET", Path: adminPrefix + "dir/groups", App: AppAdmin, Own: true, Session: true, MinRole: viewer}, h: (*Server).handleDirGroups},
+	{Route: Route{Method: "GET", Path: adminPrefix + "dir/fields", App: AppAdmin, Own: true, Session: true, MinRole: viewer}, h: (*Server).handleDirFields},
 
 	{Route: Route{Method: "GET", Path: portalPrefix + "info", App: AppPortal}, h: (*Server).handlePortalInfo},
 	{Route: Route{Method: "POST", Path: portalPrefix + "login", App: AppPortal}, h: (*Server).handlePortalLogin},
@@ -572,7 +601,7 @@ func (s *Server) lookup(method, escaped string) (*route, map[string]string, []st
 	for i := range s.routes {
 		rt := &s.routes[i]
 		params, ok := matchSegments(rt.segs, segs)
-		if !ok {
+		if !ok || (rt.Own && s.o.Own == nil) {
 			continue
 		}
 		if rt.Method == method {

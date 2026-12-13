@@ -63,7 +63,7 @@ func bodyOf(e *env, rt Route) any {
 func panelRoutes() []Route {
 	var out []Route
 	for _, rt := range Routes() {
-		if rt.MinRole != "" {
+		if rt.MinRole != "" && !strings.HasPrefix(rt.Path, adminPrefix+"dir/") {
 			out = append(out, rt)
 		}
 	}

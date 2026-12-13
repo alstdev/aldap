@@ -188,8 +188,11 @@ SPEC §21.1, §21.7 (docs/web-api.md). The address is the one of the administrat
 
 `action` is one of `block`, `unblock`, `link_create`, `link_revoke`, `totp_reset`, `unlock`,
 `transition_set`, `transition_reset`, `admin_link_create`, `settings_change`, `sync_approve`,
-`sync_reject`. `target` is the account, `ip:<address>` or `account:<name>` of a lock, the profile,
-or the changed keys. `admin_action` follows every change made in the panel, next to the event of
-the change itself (`local_block_set`, `password_link_created`, `sync_approved` and others).
+`sync_reject`, and for the own directory (`server.mode = standalone`) `dir_create`, `dir_update`,
+`dir_delete`, `dir_restore`, `dir_bulk`. `target` is the account, `ip:<address>` or
+`account:<name>` of a lock, the profile, the changed keys, the DN of a unit, user or group, or for
+`dir_bulk` the action and the number of users (`disable 3 users`). `admin_action` follows every
+change made in the panel, next to the event of the change itself (`local_block_set`,
+`password_link_created`, `sync_approved`, `dir_changed` and others).
 `settings_changed` carries names such as `vault.policy.min_length` and `vault.link.ttl`, never a
 value.

@@ -86,6 +86,9 @@ type Panel interface {
 	SetSettings(req SettingsRequest) (Settings, []string, error)
 	Held(profile string) (api.HeldSnapshot, error)
 	DecideHeld(profile string, approve bool, id, by string) (api.HeldSnapshot, error)
+	// DirInfo is the part of the configuration the pages of the own
+	// directory show (server.mode = standalone).
+	DirInfo() DirInfo
 }
 
 // Overview is the first page of the panel.
@@ -189,6 +192,9 @@ type UserRow struct {
 	// PasswordSet is when the own password was set. The list answers it
 	// for the accounts of the returned page only.
 	PasswordSet *time.Time `json:"password_set,omitempty"`
+	// ID is the entryUUID of a user of the own directory (server.mode =
+	// standalone): its card is the card of the directory.
+	ID string `json:"id,omitempty"`
 }
 
 // UserPage is one page of the list of users.
@@ -420,6 +426,15 @@ func intParam(w http.ResponseWriter, r *http.Request, name string, def, lo, hi i
 	return n, true
 }
 
+// pageParams reads the page and the size of a page of a list.
+func pageParams(w http.ResponseWriter, r *http.Request) (page, perPage int, ok bool) {
+	if page, ok = intParam(w, r, "page", 1, 1, 1<<20); !ok {
+		return 0, 0, false
+	}
+	perPage, ok = intParam(w, r, "per_page", DefaultPerPage, 1, MaxPerPage)
+	return page, perPage, ok
+}
+
 func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request, _ *call) {
 	p, ok := s.panel(w)
 	if !ok {
@@ -439,10 +454,7 @@ func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request, _ *call) {
 		writeError(w, http.StatusBadRequest, "bad_request", "q is too long")
 		return
 	}
-	if q.Page, ok = intParam(w, r, "page", 1, 1, 1<<20); !ok {
-		return
-	}
-	if q.PerPage, ok = intParam(w, r, "per_page", DefaultPerPage, 1, MaxPerPage); !ok {
+	if q.Page, q.PerPage, ok = pageParams(w, r); !ok {
 		return
 	}
 	out, err := p.UserList(r.Context(), q)

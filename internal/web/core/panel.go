@@ -62,6 +62,9 @@ type User struct {
 	LastLogin   *time.Time `json:"last_login,omitempty"`
 	LastFailure *time.Time `json:"last_failure,omitempty"`
 	PasswordSet *time.Time `json:"password_set,omitempty"`
+	// ID is the entryUUID of a user of the own directory: the panel opens
+	// the card of the directory for it.
+	ID string `json:"id,omitempty"`
 }
 
 // UserQuery selects a page of the list of users.

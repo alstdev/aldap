@@ -159,6 +159,9 @@ func (d *daemon) userRow(ca *copyAccount, st *panelState) webapi.UserRow {
 		u.Link = &api.UserLinkInfo{Purpose: l.Purpose, By: l.By, Created: l.Created, Expires: l.Expires}
 	}
 	row := webapi.UserRow{User: u}
+	if d.cfg.Server.Mode == "standalone" {
+		row.ID = a.ID
+	}
 	for _, n := range accountNames(a) {
 		if t, ok := st.locks[n]; ok {
 			row.Locked = true
@@ -655,6 +658,14 @@ const (
 )
 
 // Settings implements webapi.Panel.
+// DirInfo implements webapi.Panel.
+func (c *controller) DirInfo() webapi.DirInfo {
+	d := c.daemon()
+	p := d.cfg.Directory.Posix
+	return webapi.DirInfo{BaseDN: d.cfg.Directory.Local.BaseDN, GraceDays: d.cfg.Privacy.GraceDays, MassGuard: d.cfg.Privacy.MassGuard,
+		Posix: webapi.DirPosix{Enabled: p.Enabled, PrimaryGroup: p.PrimaryGroup, Home: p.Home, Shell: p.Shell}}
+}
+
 func (c *controller) Settings() (webapi.Settings, error) {
 	d := c.daemon()
 	v := d.state.vault

@@ -50,6 +50,9 @@ type SessionInfo struct {
 	StepUpRequired bool `json:"step_up_required"`
 	// Version is the version of the core.
 	Version string `json:"version"`
+	// ConfirmUntil is, with the own directory, until when a deletion or a
+	// mass action needs no 2FA code.
+	ConfirmUntil *time.Time `json:"confirm_until,omitempty"`
 }
 
 // Login is a new session; Session and CSRF are returned once.

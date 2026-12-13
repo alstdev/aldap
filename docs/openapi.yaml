@@ -284,6 +284,7 @@ components:
         expires: { type: string, format: date-time, description: when the session ends if no further call is made }
         step_up_required: { type: boolean, description: a sensitive action would ask for a 2FA code now }
         version: { type: string, description: version of the core, shown in the bottom line of the panel }
+        confirm_until: { type: string, format: date-time, description: "server.mode = standalone: until when a deletion or a mass action of the own directory needs no 2FA code; absent once that time passed" }
     WebLogin:
       description: The only answer that carries the session identifier and its CSRF token.
       allOf:
@@ -342,6 +343,7 @@ components:
             last_login: { type: string, format: date-time, description: the last successful bind found in the event buffer }
             last_failure: { type: string, format: date-time, description: the last refused bind found in the event buffer }
             password_set: { type: string, format: date-time, description: "when the own password was set; in the list only for the accounts of the returned page" }
+            id: { type: string, format: uuid, description: "server.mode = standalone: the entryUUID of the user in the own directory" }
     WebUserPage:
       type: object
       required: [users, counts, total, page, per_page]
@@ -654,6 +656,107 @@ components:
       properties:
         decision: { type: string, enum: [approve, reject] }
         id: { type: string, description: the decision applies only to the snapshot with this id }
+    WebDirInfo:
+      type: object
+      required: [base_dn, grace_days, mass_guard, posix]
+      properties:
+        base_dn: { type: string, description: directory.local.base_dn }
+        grace_days: { type: integer, description: privacy.grace_days }
+        mass_guard: { type: integer, description: privacy.mass_guard }
+        posix:
+          type: object
+          required: [enabled, primary_group, home, shell]
+          description: "[directory.posix]: the templates a user follows when its own values are empty"
+          properties:
+            enabled: { type: boolean }
+            primary_group: { type: string }
+            home: { type: string }
+            shell: { type: string }
+    WebDirEntry:
+      type: object
+      required: [kind, id, name, modified]
+      properties:
+        kind: { type: string, enum: [user, group] }
+        id: { type: string, format: uuid, description: entryUUID }
+        name: { type: string, description: "the login of a user or the name of a group" }
+        title: { type: string, description: "the display or full name of a user, the description of a group" }
+        disabled: { type: boolean }
+        expires: { type: string, format: date-time }
+        deleted: { type: string, format: date-time, description: "when it was marked for deletion" }
+        modified: { type: string, format: date-time }
+    WebDirEntries:
+      type: object
+      required: [items, counts, total, page, per_page]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/WebDirEntry" }, description: "users first, then groups" }
+        counts:
+          type: object
+          required: [all, users, groups, marked]
+          properties:
+            all: { type: integer, description: "users and groups not marked for deletion" }
+            users: { type: integer }
+            groups: { type: integer }
+            marked: { type: integer, description: "users and groups marked for deletion" }
+        total: { type: integer, description: "entries of the selected filter" }
+        page: { type: integer }
+        per_page: { type: integer }
+    WebDirUserCard:
+      allOf:
+        - $ref: "#/components/schemas/DirUser"
+        - type: object
+          required: [nested]
+          properties:
+            nested: { type: array, items: { $ref: "#/components/schemas/DirRef" }, description: "groups that hold the user only through other groups" }
+            primary_gid: { type: integer, description: "the number of directory.posix.primary_group" }
+            account: { $ref: "#/components/schemas/WebUserCard", description: "the block, the password, 2FA and the locks; absent while the user is marked for deletion" }
+    WebDirConfirm:
+      type: object
+      additionalProperties: false
+      description: "The body of a deletion: the version of the entry and, when the last 2FA check is older than the confirmation window, a code."
+      properties:
+        version: { type: integer }
+        code: { type: string, description: "a 2FA code; a wrong one counts as a failed sign-in" }
+    WebDirMembers:
+      type: object
+      additionalProperties: false
+      description: "Exactly one of join and leave: the entryUUID of a group."
+      properties:
+        join: { type: string, format: uuid }
+        leave: { type: string, format: uuid }
+    WebDirBulkRequest:
+      type: object
+      required: [action, ids]
+      additionalProperties: false
+      properties:
+        action: { type: string, enum: [disable, delete], description: "disable: role operator; delete: role admin" }
+        ids: { type: array, minItems: 1, maxItems: 200, items: { type: string, format: uuid } }
+        confirm: { type: string, description: "the confirmation of the check of exactly this list; required to run" }
+        code: { type: string, description: "a 2FA code, when the last check is older than the confirmation window" }
+    WebDirBulkUser:
+      type: object
+      required: [id, uid, name, dn, parent]
+      properties:
+        id: { type: string, format: uuid }
+        uid: { type: string }
+        name: { type: string, description: "the display or full name" }
+        dn: { type: string }
+        parent: { type: string, description: "entryUUID of the unit; empty: the root" }
+    WebDirBulkCheck:
+      type: object
+      required: [action, users, unchanged]
+      description: "The users a mass action would change and those already in that state, sorted by login."
+      properties:
+        action: { type: string, enum: [disable, delete] }
+        users: { type: array, items: { $ref: "#/components/schemas/WebDirBulkUser" } }
+        unchanged: { type: array, items: { $ref: "#/components/schemas/WebDirBulkUser" } }
+        confirm: { type: string, description: "send back with the same action and list; absent when nothing would change" }
+    WebDirBulkConflict:
+      type: object
+      required: [error, code, check]
+      properties:
+        error: { type: string }
+        code: { type: string, enum: [confirm] }
+        check: { $ref: "#/components/schemas/WebDirBulkCheck" }
     DirRef:
       type: object
       required: [id, kind, dn]
@@ -1845,6 +1948,237 @@ paths:
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/dir/info:
+    get:
+      x-scope: web:admin
+      description: "Settings of the own directory the pages need. Role viewer. Every call of the own directory exists in server.mode = standalone only and answers 404 elsewhere."
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebDirInfo" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/dir/ous:
+    get:
+      x-scope: web:admin
+      description: Units of the own directory. Role viewer.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, required: [items, total], properties: { items: { type: array, items: { $ref: "#/components/schemas/DirOU" } }, total: { type: integer } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    post:
+      x-scope: web:admin
+      description: Creates a unit. Role admin; sensitive action.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DirOUInput" } } } }
+      responses:
+        "201": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/DirOU" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/dir/ous/{id}:
+    patch:
+      x-scope: web:admin
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, maxLength: 64 }, description: entryUUID }]
+      description: |
+        Renames or moves a unit. Role admin; sensitive action. 409 in_use names the profiles
+        whose search base is the unit or lies in it.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DirOUInput" } } } }
+      responses:
+        "200": { description: changed, content: { application/json: { schema: { $ref: "#/components/schemas/DirOU" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/dir/ous/{id}/delete:
+    post:
+      x-scope: web:admin
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, maxLength: 64 }, description: entryUUID }]
+      description: |
+        Deletes an empty unit. Role admin. Needs a 2FA check not older than five minutes, or
+        step_up_after when shorter: past it the body carries a code (403 code_required without
+        one, 403 invalid_code for a wrong one). 409 not_empty, 409 in_use.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebDirConfirm" } } } }
+      responses:
+        "204": { description: deleted }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/dir/entries:
+    get:
+      x-scope: web:admin
+      parameters:
+        - { name: parent, in: query, schema: { type: string, maxLength: 64 }, description: "entryUUID of a unit; empty: the root" }
+        - { name: show, in: query, schema: { type: string, enum: [all, users, groups, marked], default: all } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      description: Users and groups directly in a unit, one page. Role viewer.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebDirEntries" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/dir/users:
+    post:
+      x-scope: web:admin
+      description: Creates a user without a password. Role operator; sensitive action. A refused value is named in field.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DirUserInput" } } } }
+      responses:
+        "201": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/DirUser" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/dir/users/{id}:
+    get:
+      x-scope: web:admin
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, maxLength: 64 }, description: entryUUID }]
+      description: A user with its groups through other groups, the number of the primary group and the state of the account. Role viewer.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebDirUserCard" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    patch:
+      x-scope: web:admin
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, maxLength: 64 }, description: entryUUID }]
+      description: |
+        Changes, renames, moves, enables or disables a user. Role operator; sensitive action.
+        409 changed when the version is not the current one; a refused value is named in field.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DirUserInput" } } } }
+      responses:
+        "200": { description: changed, content: { application/json: { schema: { $ref: "#/components/schemas/DirUser" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/dir/users/{id}/delete:
+    post:
+      x-scope: web:admin
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, maxLength: 64 }, description: entryUUID }]
+      description: |
+        Marks a user for deletion (privacy.grace_days). Role admin. Needs a 2FA check not older
+        than five minutes, or step_up_after when shorter: past it the body carries a code.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebDirConfirm" } } } }
+      responses:
+        "200": { description: marked, content: { application/json: { schema: { $ref: "#/components/schemas/DirUser" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/dir/users/{id}/restore:
+    post:
+      x-scope: web:admin
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, maxLength: 64 }, description: entryUUID }]
+      description: Restores a user marked for deletion. Role admin; sensitive action.
+      responses:
+        "200": { description: restored, content: { application/json: { schema: { $ref: "#/components/schemas/DirUser" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/dir/users/{id}/groups:
+    post:
+      x-scope: web:admin
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, maxLength: 64 }, description: entryUUID }]
+      description: Adds the user to a group or takes it out of one. Role operator; sensitive action.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebDirMembers" } } } }
+      responses:
+        "200": { description: changed, content: { application/json: { schema: { $ref: "#/components/schemas/DirUser" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/dir/bulk/check:
+    post:
+      x-scope: web:admin
+      description: |
+        The list a mass action would change and the confirmation of exactly that list; nothing
+        changes. Role operator for disable, admin for delete.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebDirBulkRequest" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebDirBulkCheck" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/dir/bulk:
+    post:
+      x-scope: web:admin
+      description: |
+        Runs a mass action over the list its check confirmed, at any number of users. Role
+        operator for disable, admin for delete. Needs a 2FA check not older than five minutes,
+        or step_up_after when shorter: past it the body carries a code. When the list changed
+        since the check, nothing runs and 409 confirm carries the list again.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebDirBulkRequest" } } } }
+      responses:
+        "200": { description: done, content: { application/json: { schema: { $ref: "#/components/schemas/DirBulkResult" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { description: "the list changed since its check", content: { application/json: { schema: { $ref: "#/components/schemas/WebDirBulkConflict" } } } }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/dir/groups:
+    get:
+      x-scope: web:admin
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 256 }, description: "a part of the name or the description" }
+        - { name: name, in: query, schema: { type: string, maxLength: 256 }, description: "the exact name" }
+      description: Groups of the own directory, at most 50. Role viewer.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, required: [items, total], properties: { items: { type: array, items: { $ref: "#/components/schemas/DirGroup" } }, total: { type: integer } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/dir/fields:
+    get:
+      x-scope: web:admin
+      parameters:
+        - { name: kind, in: query, required: true, schema: { type: string, enum: [user, group] } }
+      description: Definitions of the own fields, deleted ones included. Role viewer.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, required: [items, total], properties: { items: { type: array, items: { $ref: "#/components/schemas/DirField" } }, total: { type: integer } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/web/portal/info:
     get:
       x-scope: web:portal

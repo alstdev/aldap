@@ -55,6 +55,9 @@ type SessionInfo struct {
 	// Version is the version of the core, for the bottom line of the
 	// panel (SPEC §21.3).
 	Version string `json:"version"`
+	// ConfirmUntil is, in server.mode = standalone, until when a deletion
+	// or a mass action needs no 2FA code; absent once that time passed.
+	ConfirmUntil *time.Time `json:"confirm_until,omitempty"`
 }
 
 // Login is the answer to a sign-in: the only place the session identifier
@@ -82,8 +85,13 @@ func (s *Server) handleAdminInfo(w http.ResponseWriter, _ *http.Request, c *call
 }
 
 func (s *Server) info(c *call, sess *session, now time.Time) SessionInfo {
-	return SessionInfo{Account: sess.account, Kind: sess.kind, Role: sess.role,
+	out := SessionInfo{Account: sess.account, Kind: sess.kind, Role: sess.role,
 		Expires: s.sessions.expiry(sess).UTC(), StepUpRequired: now.Sub(sess.verified) > c.st.stepUp, Version: s.o.Version}
+	if until := confirmUntil(c, sess); s.o.Own != nil && until.After(now) {
+		until = until.UTC()
+		out.ConfirmUntil = &until
+	}
+	return out
 }
 
 // refuseLogin writes the one answer every failed sign-in gets.
@@ -277,15 +285,25 @@ func (s *Server) handleLogout(w http.ResponseWriter, _ *http.Request, c *call) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// handleStepUp takes a fresh 2FA code for the session. A wrong code counts
-// like a failed sign-in; once the account is locked its sessions end, so
-// a stolen session cannot try codes for long.
+// handleStepUp takes a fresh 2FA code for the session.
 func (s *Server) handleStepUp(w http.ResponseWriter, r *http.Request, c *call) {
 	var req StepUpRequest
 	if !decode(w, r, &req) {
 		return
 	}
 	now := s.o.Now()
+	if !s.checkCode(c, req.Code, now) {
+		writeError(w, http.StatusForbidden, "invalid_code", "the code was not accepted")
+		return
+	}
+	writeJSON(w, s.info(c, c.sess, now))
+}
+
+// checkCode checks a fresh 2FA code of the session and marks the session
+// as checked now. A wrong code counts like a failed sign-in; once the
+// account is locked its sessions end, so a stolen session cannot try
+// codes for long.
+func (s *Server) checkCode(c *call, code string, now time.Time) bool {
 	name := sessionCounter(c.sess)
 	ok := false
 	end, allowed := s.counters.begin(c.app, c.ip, name, c.st.lim, now)
@@ -293,9 +311,9 @@ func (s *Server) handleStepUp(w http.ResponseWriter, r *http.Request, c *call) {
 	switch {
 	case !allowed:
 	case c.sess.kind == KindEmergency && c.st.emergency != nil:
-		ok = s.checkEmergencyCode(c.st.emergency, req.Code, now)
+		ok = s.checkEmergencyCode(c.st.emergency, code, now)
 	case c.sess.kind == KindDirectory && s.o.Directory != nil:
-		ok = s.o.Directory.AdminCode(c.sess.key, req.Code)
+		ok = s.o.Directory.AdminCode(c.sess.key, code)
 	}
 	if !ok {
 		s.o.Events.Emit(events.Event{Event: events.WebLoginFail, Level: events.LevelMedium, ClientIP: c.ip, Account: c.sess.account, Reason: ReasonStepUpInvalid,
@@ -305,10 +323,9 @@ func (s *Server) handleStepUp(w http.ResponseWriter, r *http.Request, c *call) {
 				s.EndSessions(c.app, c.sess.key)
 			}
 		}
-		writeError(w, http.StatusForbidden, "invalid_code", "the code was not accepted")
-		return
+		return false
 	}
 	s.sessions.markVerified(c.sid, now)
 	c.sess.verified = now
-	writeJSON(w, s.info(c, c.sess, now))
+	return true
 }

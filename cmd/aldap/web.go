@@ -45,6 +45,11 @@ func startWeb(ctx context.Context, d *daemon, ctl *controller) (*webRuntime, err
 	o := webapi.Options{Mode: d.cfg.Server.Mode, Version: version, Directory: ctl, Panel: ctl, Portal: ctl, Events: st, Logger: d.log, Now: d.opts.WebNow}
 	if st.vault != nil {
 		o.Counters = st.vault.st
+		if st.vault.dir != nil {
+			// Only server.mode = standalone has the own directory: elsewhere
+			// the calls of its pages answer 404.
+			o.Own = st.vault.dir
+		}
 	}
 	rt := &webRuntime{listen: webListenOf(d.cfg), srv: webapi.New(o)}
 	if err := rt.srv.Configure(d.cfg.Web, d.cfg.Ratelimit, d.opts.Secrets); err != nil {

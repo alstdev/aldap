@@ -317,6 +317,11 @@ func (p *fakePanel) DecideHeld(profile string, approve bool, id, by string) (api
 	return api.HeldSnapshot{Profile: profile, ID: id}, p.note("decide %s %v by %s", profile, approve, by)
 }
 
+func (p *fakePanel) DirInfo() DirInfo {
+	return DirInfo{BaseDN: "dc=example,dc=org", GraceDays: 30, MassGuard: 20,
+		Posix: DirPosix{PrimaryGroup: "users", Home: "/home/{uid}", Shell: "/bin/bash"}}
+}
+
 // sessionOf creates a session of a directory account without a sign-in.
 func (e *env) sessionOf(a *fakeAdmin) Login {
 	e.t.Helper()

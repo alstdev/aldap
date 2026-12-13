@@ -536,6 +536,9 @@ func TestCSRF(t *testing.T) {
 	e := newEnv(t, func(_ *config.Web, _ *config.Ratelimit, o *Options) {
 		page = newFakePortal(o.Now)
 		o.Portal = page
+		// The calls of the own directory exist: the check refuses before
+		// the directory is used.
+		o.Own = unreachableOwn{}
 	})
 	a, b := e.login(), e.login()
 	user := page.add(&fakeUser{key: "k-uma", name: "uma", password: "Own-Password-of-Uma-1"})

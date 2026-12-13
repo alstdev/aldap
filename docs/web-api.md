@@ -55,13 +55,14 @@ A request is decided in this order; the first rule that fails answers:
 | source address inside `allow_cidrs` of the client | `403 forbidden_source` |
 | path under `/v1/web/admin/` or `/v1/web/portal/` | `404 not_found` |
 | the role of the client matches the path (`admin` ↔ `/v1/web/admin/`, `portal` ↔ `/v1/web/portal/`) | `403 wrong_role` |
-| the call exists | `404 not_found`, `405 method_not_allowed` |
+| the call exists; the calls of the own directory exist only in `server.mode = "standalone"` | `404 not_found`, `405 method_not_allowed` |
 | `X-Aldap-Client-Addr` is an IP address | `400 bad_request` |
 | a live session of the same application | `401 session_required` |
 | CSRF token of that session | `403 csrf_failed` |
 | the step of the session (user page) | `403 wrong_step` |
 | role of the administrator | `403 forbidden` |
 | a sensitive action within `step_up_after` of the last 2FA check | `403 step_up_required` |
+| a deletion or a mass action of the own directory: a 2FA check within the confirmation window, or a code in the body | `403 code_required`, `403 invalid_code` |
 
 A token of one role opens no call of the other: the role is checked before the call is looked up.
 
@@ -238,6 +239,47 @@ back to the configuration. Everything is checked before anything is written.
   the link of the configuration.
 - `policy.warnings` names the values in force that are weaker than recommended (`min_length`
   below 15, `breached_check = "off"`).
+
+### Own directory
+
+In `server.mode = "standalone"` the panel manages the own directory (`SPEC.md` §25.8). In `proxy`
+and `vault` these calls do not exist: every one answers `404 not_found`, whatever the session.
+`{id}` is an entryUUID.
+
+| Call | Role | Check |
+|---|---|---|
+| `GET dir/info`, `GET dir/ous`, `GET dir/entries` (`parent`, `show`, `page`, `per_page`), `GET dir/users/{id}`, `GET dir/groups` (`q`, `name`), `GET dir/fields` (`kind`) | viewer | |
+| `POST dir/users`, `PATCH dir/users/{id}`, `POST dir/users/{id}/groups` | operator | sensitive |
+| `POST dir/bulk/check` | operator; admin for `delete` | |
+| `POST dir/bulk` | operator; admin for `delete` | confirmation |
+| `POST dir/ous`, `PATCH dir/ous/{id}`, `POST dir/users/{id}/restore` | admin | sensitive |
+| `POST dir/ous/{id}/delete`, `POST dir/users/{id}/delete` | admin | confirmation |
+
+- A call marked «confirmation» needs a 2FA check not older than the confirmation window: five
+  minutes, or `step_up_after` when it is shorter. Past the window the body carries `code`; without
+  it the answer is `403 code_required`. A wrong code is `403 invalid_code` and counts as a failed
+  sign-in, like a wrong code of `POST step-up`; a right one starts the window again. While the
+  window holds, `GET session` has `confirm_until`, the time it ends.
+- `GET dir/entries` lists the users of a unit, then its groups, one page at a time. `show` is
+  `all`, `users`, `groups` or `marked` (marked for deletion); `counts` has the number of each.
+- `GET dir/users/{id}` adds to the user the groups that hold it through other groups (`nested`),
+  the number of `directory.posix.primary_group` (`primary_gid`) and, unless the user is marked for
+  deletion, the state of the account as `GET users/{account}` gives it (`account`).
+- A mass action (`disable` or `delete`, at most 200 users) is always confirmed:
+  `POST dir/bulk/check` answers the users it would change, those already in that state and
+  `confirm`; `POST dir/bulk` with that `confirm` runs it. When the list changed in between, nothing
+  runs and `409 confirm` carries the new list in `check`.
+- A refused value is named in `field` (`uid`, `mail`, `ou`, `parent`, `member` and others).
+  `409 in_use` refuses to rename, move or delete a unit that is, or holds, the search base of a
+  profile; the message names the profiles.
+- Every change emits `admin_action` (`dir_create`, `dir_update`, `dir_delete`, `dir_restore`,
+  `dir_bulk`) next to `dir_changed`.
+
+| Code | Status | Meaning |
+|---|---|---|
+| `invalid` | 400 | a value is refused; `field` names it |
+| `exists`, `changed`, `conflict`, `cycle`, `deleted`, `not_deleted`, `not_empty`, `in_use`, `confirm` | 409 | the state does not allow the change |
+| `code_required`, `invalid_code` | 403 | a 2FA code is needed, or it was not accepted |
 
 ## User page
 
