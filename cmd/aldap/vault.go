@@ -216,7 +216,8 @@ func dirSettings(cfg *config.Config) directory.Settings {
 	l, p := cfg.Directory.Local, cfg.Directory.Posix
 	return directory.Settings{BaseDN: l.BaseDN, UniqueMail: l.UniqueMail, NestedMemberOf: l.MemberOf == "nested",
 		Posix: directory.Posix{Enabled: p.Enabled, UIDMin: int64(p.UIDMin), GIDMin: int64(p.GIDMin),
-			PrimaryGroup: p.PrimaryGroup, Home: p.Home, Shell: p.Shell}}
+			PrimaryGroup: p.PrimaryGroup, Home: p.Home, Shell: p.Shell},
+		MassGuard: cfg.Privacy.MassGuard}
 }
 
 // loadDirectory reads the own directory once the store is unlocked. A

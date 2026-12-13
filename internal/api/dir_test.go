@@ -298,7 +298,7 @@ func TestDir_NotStandalone(t *testing.T) {
 			dirRoutes = append(dirRoutes, rt)
 		}
 	}
-	if len(dirRoutes) != 19 {
+	if len(dirRoutes) != 24 {
 		t.Fatalf("dir routes: %d", len(dirRoutes))
 	}
 	for _, rt := range dirRoutes {

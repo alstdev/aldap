@@ -44,6 +44,11 @@ type Directory interface {
 	UpdateField(name string, in directory.FieldInput, by string) (directory.Field, error)
 	DeleteField(name string, confirm *int, by string) (directory.Field, error)
 	RestoreField(name, by string) (directory.Field, error)
+	DeleteUser(id string, version *int64, by string) (directory.User, error)
+	RestoreUser(id, by string) (directory.User, error)
+	DeleteGroup(id string, version *int64, by string) (directory.Group, error)
+	RestoreGroup(id, by string) (directory.Group, error)
+	Bulk(in directory.BulkInput, by string) (directory.BulkResult, error)
 }
 
 // DirList is one page of a list of the own directory.
@@ -80,6 +85,10 @@ func dirError(w http.ResponseWriter, err error) {
 		code = "changed"
 	case errors.Is(err, directory.ErrConflict):
 		code = "conflict"
+	case errors.Is(err, directory.ErrDeleted):
+		code = "deleted"
+	case errors.Is(err, directory.ErrNotDeleted):
+		code = "not_deleted"
 	case errors.Is(err, directory.ErrUnavailable):
 		writeError(w, http.StatusServiceUnavailable, "unavailable", err.Error())
 		return
@@ -118,11 +127,23 @@ func idParam(w http.ResponseWriter, r *http.Request) (string, bool) {
 // maxQueryText bounds the text parameters of a list.
 const maxQueryText = 256
 
-// dirQuery reads q, the exact name (uid or cn), parent, limit and offset.
-// parent with an empty value selects the root.
+// markedParam maps ?deleted= of a list: false (the default) keeps the
+// entries that are not marked for deletion, true the marked ones, any
+// both.
+var markedParam = map[string]directory.Marked{"": directory.Unmarked, "false": directory.Unmarked,
+	"true": directory.OnlyMarked, "any": directory.AnyMarked}
+
+// dirQuery reads q, the exact name (uid or cn), parent, deleted, limit and
+// offset. parent with an empty value selects the root.
 func dirQuery(w http.ResponseWriter, r *http.Request, name string) (directory.Query, bool) {
 	v := r.URL.Query()
 	q := directory.Query{Text: v.Get("q"), Name: v.Get(name)}
+	m, ok := markedParam[v.Get("deleted")]
+	if !ok {
+		writeError(w, http.StatusBadRequest, "bad_request", "deleted must be false, true or any")
+		return q, false
+	}
+	q.Marked = m
 	if v.Has("parent") {
 		p := v.Get("parent")
 		q.Parent = &p

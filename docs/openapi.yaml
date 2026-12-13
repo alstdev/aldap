@@ -661,6 +661,7 @@ components:
         id: { type: string, format: uuid, description: entryUUID }
         kind: { type: string, enum: [ou, user, group] }
         dn: { type: string }
+        deleted: { type: boolean, description: "the entry is marked for deletion" }
     DirChange:
       type: object
       required: [at, by, action, fields]
@@ -712,6 +713,7 @@ components:
         sshPublicKey: { type: array, items: { type: string }, description: "type, base64 and comment" }
         fields: { $ref: "#/components/schemas/DirFieldValues" }
         parent: { type: string, description: "entryUUID of the unit; empty: the root" }
+        deleted: { type: string, format: date-time, description: "when the user was marked for deletion; absent: not marked" }
         groups: { type: array, items: { $ref: "#/components/schemas/DirRef" }, description: "groups that name the user as a member directly" }
         created: { type: string, format: date-time }
         modified: { type: string, format: date-time }
@@ -728,6 +730,7 @@ components:
         gidNumber: { type: integer, description: "given once and never again to another group" }
         fields: { $ref: "#/components/schemas/DirFieldValues" }
         parent: { type: string, description: "entryUUID of the unit; empty: the root" }
+        deleted: { type: string, format: date-time, description: "when the group was marked for deletion; absent: not marked" }
         members: { type: array, items: { $ref: "#/components/schemas/DirRef" }, description: "direct members: users and groups" }
         groups: { type: array, items: { $ref: "#/components/schemas/DirRef" }, description: "groups that name the group as a member directly" }
         created: { type: string, format: date-time }
@@ -848,6 +851,30 @@ components:
         error: { type: string }
         code: { type: string, enum: [confirm] }
         count: { type: integer, description: "number of entries the change affects; send it as confirm" }
+    DirBulkInput:
+      type: object
+      required: [action, ids]
+      additionalProperties: false
+      properties:
+        action: { type: string, enum: [disable, delete] }
+        ids: { type: array, minItems: 1, maxItems: 1000, items: { type: string, format: uuid }, description: "entryUUIDs of users; a repeated id counts once" }
+        confirm: { type: string, description: "the confirmation a 409 confirm answered with for exactly this list" }
+    DirBulkResult:
+      type: object
+      required: [action, changed, unchanged]
+      properties:
+        action: { type: string, enum: [disable, delete] }
+        changed: { type: array, items: { $ref: "#/components/schemas/DirRef" } }
+        unchanged: { type: array, items: { $ref: "#/components/schemas/DirRef" }, description: "already disabled, or marked for deletion" }
+    DirBulkConfirm:
+      type: object
+      required: [error, code, count, items, confirm]
+      properties:
+        error: { type: string }
+        code: { type: string, enum: [confirm] }
+        count: { type: integer, description: "accounts the action would change" }
+        items: { type: array, items: { $ref: "#/components/schemas/DirRef" } }
+        confirm: { type: string, description: "send back with the same action and list; holds 15 minutes and while none of these accounts changes" }
   responses:
     Err:
       description: Error
@@ -1231,6 +1258,7 @@ paths:
         - { name: q, in: query, schema: { type: string, maxLength: 256 }, description: "a part of uid, givenName, sn, cn, displayName or mail; case ignored" }
         - { name: uid, in: query, schema: { type: string, maxLength: 256 }, description: "the exact login, case ignored" }
         - { name: parent, in: query, schema: { type: string }, description: "entryUUID of a unit: only the users directly in it; empty value: the root" }
+        - { name: deleted, in: query, schema: { type: string, enum: ["false", "true", any], default: "false" }, description: "false: entries not marked for deletion; true: the marked ones; any: both" }
         - { name: limit, in: query, schema: { type: integer, minimum: 0, maximum: 1000, default: 100 } }
         - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
       description: Users of the own directory sorted by uid; total counts every user the query selects. 404 not_standalone when server.mode is not standalone; 503 unavailable while the store is locked.
@@ -1279,6 +1307,48 @@ paths:
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
+    delete:
+      x-scope: dir:write
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string }, description: entryUUID }
+        - { name: version, in: query, schema: { type: integer, minimum: 1 }, description: "refuses with 409 changed when the user changed in between" }
+      description: |
+        Marks the user for deletion: no application sees it and it cannot sign in, but it is kept
+        whole with its values, numbers, memberships and history and can be restored. 409 deleted
+        when it is marked already.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DirUser" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/dir/users/{id}/restore:
+    post:
+      x-scope: dir:write
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string }, description: entryUUID }
+      description: Brings back a user marked for deletion as it was. 409 not_deleted when it is not marked.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DirUser" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/dir/users/bulk:
+    post:
+      x-scope: dir:write
+      description: |
+        Disables or marks for deletion a list of users in one transaction. Users already in that
+        state, and marked users for disable, are left as they were. When more accounts would change
+        than privacy.mass_guard, nothing changes and the answer is 409 confirm with the list and a
+        confirmation; the same call with that confirmation runs the action.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DirBulkInput" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DirBulkResult" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { description: "confirm, with the list", content: { application/json: { schema: { $ref: "#/components/schemas/DirBulkConfirm" } } } }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/dir/groups:
     get:
       x-scope: dir:read
@@ -1286,6 +1356,7 @@ paths:
         - { name: q, in: query, schema: { type: string, maxLength: 256 }, description: "a part of cn or description; case ignored" }
         - { name: cn, in: query, schema: { type: string, maxLength: 256 }, description: "the exact name, case ignored" }
         - { name: parent, in: query, schema: { type: string }, description: "entryUUID of a unit: only the groups directly in it; empty value: the root" }
+        - { name: deleted, in: query, schema: { type: string, enum: ["false", "true", any], default: "false" }, description: "false: entries not marked for deletion; true: the marked ones; any: both" }
         - { name: limit, in: query, schema: { type: integer, minimum: 0, maximum: 1000, default: 100 } }
         - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
       description: Groups of the own directory sorted by cn. 404 not_standalone when server.mode is not standalone; 503 unavailable while the store is locked.
@@ -1329,6 +1400,33 @@ paths:
         Renames, moves or describes a group and changes its members: members replaces the list,
         add_members and remove_members change it. 409 cycle when a member holds the group itself.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DirGroupInput" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DirGroup" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    delete:
+      x-scope: dir:write
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string }, description: entryUUID }
+        - { name: version, in: query, schema: { type: integer, minimum: 1 }, description: "refuses with 409 changed when the group changed in between" }
+      description: |
+        Marks the group for deletion: applications no longer see it nor its memberships; it is
+        kept whole and can be restored. 409 conflict for the group of directory.posix.primary_group,
+        409 deleted when it is marked already.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DirGroup" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/dir/groups/{id}/restore:
+    post:
+      x-scope: dir:write
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string }, description: entryUUID }
+      description: Brings back a group marked for deletion as it was. 409 not_deleted when it is not marked.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DirGroup" } } } }
         "400": { $ref: "#/components/responses/Err" }
