@@ -53,9 +53,9 @@ func TestValidate_StandaloneRules(t *testing.T) {
 		{"posix_primary_group_empty", standaloneTOML + "[directory.posix]\nprimary_group = \"\"\n", "directory.posix.primary_group", "must be the name of a group"},
 		{"posix_primary_group_dn", standaloneTOML + "[directory.posix]\nprimary_group = \"cn=users,ou=groups\"\n", "directory.posix.primary_group", "must be the name of a group"},
 		{"posix_home_relative", standaloneTOML + "[directory.posix]\nhome = \"home/{uid}\"\n", "directory.posix.home", "absolute path"},
-		{"posix_home_shared", standaloneTOML + "[directory.posix]\nhome = \"/home/shared\"\n", "directory.posix.home", "must contain {uid}"},
+		{"posix_home_shared", standaloneTOML + "[directory.posix]\nhome = \"/srv/shared\"\n", "directory.posix.home", "must contain {uid}"},
 		{"posix_home_placeholder", standaloneTOML + "[directory.posix]\nhome = \"/home/{ou}/{uid}\"\n", "directory.posix.home", "no other placeholder"},
-		{"posix_home_dotdot", standaloneTOML + "[directory.posix]\nhome = \"/home/../{uid}\"\n", "directory.posix.home", `".."`},
+		{"posix_home_dotdot", standaloneTOML + "[directory.posix]\nhome = \"/srv/../{uid}\"\n", "directory.posix.home", `".."`},
 		{"posix_shell_space", standaloneTOML + "[directory.posix]\nshell = \"/bin/sh -x\"\n", "directory.posix.shell", "must not contain spaces"},
 		{"posix_in_vault", "[server]\nmode = \"vault\"\n" + testStore + "[directory.posix]\nuid_min = 20000\n" + minimalTOML, "directory.posix", "needs server.mode = standalone"},
 	}

@@ -222,7 +222,7 @@ SSH keys (`sshPublicKey`, up to 32 per user) are checked in the form of a line o
 
 | Accepted | Refused |
 |---|---|
-| `ssh-ed25519`, `sk-ssh-ed25519@openssh.com`, `ecdsa-sha2-nistp256`/`384`/`521`, `sk-ecdsa-sha2-nistp256@openssh.com`, `ssh-rsa` of 3072 bits or more | RSA shorter than 3072 bits, DSA, certificates, options before the key (`from=`, `command=`), two keys on one line, a damaged key, any other type |
+| `ssh-ed25519`, `ecdsa-sha2-nistp256`/`384`/`521`, their security-key forms (`sk-ssh-ed25519`, `sk-ecdsa-sha2-nistp256` with the OpenSSH suffix), `ssh-rsa` of 3072 bits or more | RSA shorter than 3072 bits, DSA, certificates, options before the key (`from=`, `command=`), two keys on one line, a damaged key, any other type |
 
 A key is kept as `type key comment`; the same key twice is refused. Keys are added and removed by
 administrators (API, `aldapctl dir user set --attr sshPublicKey=…`); the user page has no way to

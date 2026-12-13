@@ -14,6 +14,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"aldap/internal/config"
 	"aldap/internal/directory"
 )
 
@@ -89,7 +90,7 @@ func TestStage26c_PosixAndFields(t *testing.T) {
 	for attr, want := range map[string]string{
 		"uidNumber":     strconv.FormatInt(ann.UIDNumber, 10),
 		"gidNumber":     strconv.FormatInt(users.GIDNumber, 10),
-		"homeDirectory": "/home/ann",
+		"homeDirectory": strings.ReplaceAll(config.DefaultPosix().Home, "{uid}", "ann"),
 		"loginShell":    "/bin/bash",
 		"gecos":         ann.CN,
 		"sshPublicKey":  annSSHKey,

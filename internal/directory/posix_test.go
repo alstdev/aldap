@@ -388,7 +388,7 @@ func TestPosix_Snapshot(t *testing.T) {
 		"objectClass":   {"top", "person", "organizationalPerson", "inetOrgPerson", "posixAccount", "ldapPublicKey"},
 		"uidNumber":     {itoa(ann.UIDNumber)},
 		"gidNumber":     {itoa(users.GIDNumber)},
-		"homeDirectory": {"/home/ann"},
+		"homeDirectory": {strings.ReplaceAll(f.posix.Home, "{uid}", "ann")},
 		"loginShell":    {"/bin/bash"},
 		"gecos":         {"Ivan Melnyk"},
 		"sshPublicKey":  {key},
@@ -442,8 +442,8 @@ func TestPosix_UserFields(t *testing.T) {
 		field string
 	}{
 		{"home_relative", UserInput{HomeDirectory: sp("home/ann")}, "homeDirectory"},
-		{"home_dotdot", UserInput{HomeDirectory: sp("/home/../etc")}, "homeDirectory"},
-		{"home_colon", UserInput{HomeDirectory: sp("/home/a:b")}, "homeDirectory"},
+		{"home_dotdot", UserInput{HomeDirectory: sp("/srv/../etc")}, "homeDirectory"},
+		{"home_colon", UserInput{HomeDirectory: sp("/srv/a:b")}, "homeDirectory"},
 		{"shell_space", UserInput{LoginShell: sp("/bin/ba sh")}, "loginShell"},
 		{"key", UserInput{SSHPublicKey: ls("ssh-rsa AAAA")}, "sshPublicKey"},
 	} {
