@@ -9,6 +9,11 @@ import (
 // enabled person accounts only.
 const DefaultADFilter = "(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))"
 
+// DefaultPosix returns the defaults of [directory.posix] (SPEC §29.4).
+func DefaultPosix() DirectoryPosix {
+	return DirectoryPosix{Enabled: true, UIDMin: 10000, GIDMin: 10000, PrimaryGroup: "users", Home: "/home/{uid}", Shell: "/bin/bash"}
+}
+
 // DefaultOwnFilter is the profile filter of server.mode = standalone when
 // none is set: the users of the own directory (SPEC §25.7).
 const DefaultOwnFilter = "(objectClass=inetOrgPerson)"
@@ -85,8 +90,9 @@ func Default() *Config {
 			MinVersion:        "1.2",
 			ClientAuth:        "none",
 		},
-		Store:     Store{Key: StoreKey{Keyholder: Keyholder{Timeout: d(5 * time.Second)}}},
-		Directory: Directory{GuardPercent: 20, GuardMinUsers: 20, Local: DirectoryLocal{UniqueMail: true, MemberOf: "nested"}},
+		Store: Store{Key: StoreKey{Keyholder: Keyholder{Timeout: d(5 * time.Second)}}},
+		Directory: Directory{GuardPercent: 20, GuardMinUsers: 20, Local: DirectoryLocal{UniqueMail: true, MemberOf: "nested"},
+			Posix: DefaultPosix()},
 		Vault: Vault{
 			Hash: VaultHash{Memory: 64 << 20, Time: 3, Threads: 1, MaxParallel: 4},
 			Policy: VaultPolicy{MinLength: 15, MaxLength: 128, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSymbol: true,

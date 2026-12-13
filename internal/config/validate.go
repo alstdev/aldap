@@ -2117,6 +2117,61 @@ func (d *Directory) validate(path string, rep *Report) {
 		rep.errorf(path+".guard_min_users", "must not be negative")
 	}
 	d.Local.validate(path+".local", rep)
+	d.Posix.validate(path+".posix", rep)
+}
+
+// Validate checks the section on its own (the mode is checked with the
+// whole configuration).
+func (p *DirectoryPosix) Validate() error { return sectionError(p.validate, "directory.posix") }
+
+// posixIDMax is the largest uidNumber and gidNumber: a signed 32-bit id.
+const posixIDMax = 1<<31 - 1
+
+// validate checks [directory.posix] (SPEC §25.6). The zero section is
+// valid on its own: a loaded configuration always has the defaults.
+func (p *DirectoryPosix) validate(path string, rep *Report) {
+	if *p == (DirectoryPosix{}) {
+		return
+	}
+	for _, n := range []struct {
+		key string
+		v   int
+	}{{"uid_min", p.UIDMin}, {"gid_min", p.GIDMin}} {
+		if n.v < 1000 || n.v > posixIDMax {
+			rep.errorf(path+"."+n.key, "must be between 1000 and %d: lower numbers belong to the system accounts of a server", posixIDMax)
+		}
+	}
+	if p.PrimaryGroup == "" || len(p.PrimaryGroup) > 64 || strings.ContainsAny(p.PrimaryGroup, ",+\"\\<>;=#") || hasControl(p.PrimaryGroup) {
+		rep.errorf(path+".primary_group", "must be the name of a group of the own directory (1-64 characters)")
+	}
+	if err := posixPath(p.Home); err != "" {
+		rep.errorf(path+".home", "%s", err)
+	} else if !strings.Contains(p.Home, "{uid}") || strings.Count(p.Home, "{") != strings.Count(p.Home, "{uid}") || strings.Count(p.Home, "}") != strings.Count(p.Home, "{uid}") {
+		rep.errorf(path+".home", "must contain {uid} and no other placeholder: users must not share a home directory")
+	}
+	if err := posixPath(p.Shell); err != "" {
+		rep.errorf(path+".shell", "%s", err)
+	}
+}
+
+// posixPath checks an absolute path of a Linux account: no spaces, no
+// control characters, no "..", at most 255 bytes. It returns the problem.
+func posixPath(v string) string {
+	switch {
+	case !strings.HasPrefix(v, "/"):
+		return "must be an absolute path"
+	case len(v) > 255:
+		return "must be at most 255 bytes"
+	case strings.ContainsAny(v, " \t:") || hasControl(v):
+		return "must not contain spaces, colons or control characters"
+	case slices.Contains(strings.Split(v, "/"), ".."):
+		return `must not contain ".."`
+	}
+	return ""
+}
+
+func hasControl(v string) bool {
+	return strings.IndexFunc(v, unicode.IsControl) >= 0
 }
 
 // Validate checks the section on its own (the mode is checked with the
@@ -2145,6 +2200,9 @@ func validateStandalone(c *Config, rep *Report) {
 	if c.Server.Mode != "standalone" {
 		if c.Directory.Local.BaseDN != "" {
 			rep.errorf(path, "needs server.mode = standalone")
+		}
+		if c.Directory.Posix != DefaultPosix() {
+			rep.errorf("directory.posix", "needs server.mode = standalone")
 		}
 		return
 	}

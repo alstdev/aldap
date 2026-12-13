@@ -78,6 +78,18 @@ type Directory struct {
 	RespectLockout bool `toml:"respect_lockout" doc:"Refuse accounts that the directory has temporarily locked out (lockoutTime set at the last sync). Off: password guessing against the directory does not block own passwords."`
 	// Local is the own directory of server.mode = standalone (SPEC §25).
 	Local DirectoryLocal `toml:"local" doc:"Own directory (server.mode = standalone): organizational units, users and groups kept in the store."`
+	// Posix are the Linux fields of the own directory (SPEC §25.6).
+	Posix DirectoryPosix `toml:"posix" doc:"Linux fields of the own directory (server.mode = standalone): uidNumber, gidNumber, home directory, shell and SSH keys."`
+}
+
+// DirectoryPosix holds [directory.posix] (SPEC §25.6, §29.4).
+type DirectoryPosix struct {
+	Enabled      bool   `toml:"enabled" doc:"Users get posixAccount (and ldapPublicKey when they have SSH keys), groups posixGroup."`
+	UIDMin       int    `toml:"uid_min" doc:"First uidNumber given automatically (1000-2147483647). A number is never given twice, even after its entry is gone."`
+	GIDMin       int    `toml:"gid_min" doc:"First gidNumber given automatically (1000-2147483647). A number is never given twice, even after its entry is gone."`
+	PrimaryGroup string `toml:"primary_group" doc:"Name (cn) of the group whose gidNumber every user gets. Without such a group users get no Linux fields."`
+	Home         string `toml:"home" doc:"homeDirectory of a user unless set for the account: an absolute path in which {uid} stands for the login."`
+	Shell        string `toml:"shell" doc:"loginShell of a user unless set for the account: an absolute path."`
 }
 
 // DirectoryLocal holds [directory.local] (SPEC §25, §29.4).

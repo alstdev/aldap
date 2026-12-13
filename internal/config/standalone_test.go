@@ -48,6 +48,16 @@ func TestValidate_StandaloneRules(t *testing.T) {
 		{"unknown_mode", "[server]\nmode = \"own\"\n", "server.mode", "standalone"},
 		{"member_of_empty", standaloneTOML + "member_of = \"\"\n", "directory.local.member_of", "must be nested or direct"},
 		{"member_of_unknown", standaloneTOML + "member_of = \"all\"\n", "directory.local.member_of", "is not one of nested, direct"},
+		{"posix_uid_min_low", standaloneTOML + "[directory.posix]\nuid_min = 999\n", "directory.posix.uid_min", "must be between 1000"},
+		{"posix_gid_min_high", standaloneTOML + "[directory.posix]\ngid_min = 2147483648\n", "directory.posix.gid_min", "must be between 1000"},
+		{"posix_primary_group_empty", standaloneTOML + "[directory.posix]\nprimary_group = \"\"\n", "directory.posix.primary_group", "must be the name of a group"},
+		{"posix_primary_group_dn", standaloneTOML + "[directory.posix]\nprimary_group = \"cn=users,ou=groups\"\n", "directory.posix.primary_group", "must be the name of a group"},
+		{"posix_home_relative", standaloneTOML + "[directory.posix]\nhome = \"home/{uid}\"\n", "directory.posix.home", "absolute path"},
+		{"posix_home_shared", standaloneTOML + "[directory.posix]\nhome = \"/home/shared\"\n", "directory.posix.home", "must contain {uid}"},
+		{"posix_home_placeholder", standaloneTOML + "[directory.posix]\nhome = \"/home/{ou}/{uid}\"\n", "directory.posix.home", "no other placeholder"},
+		{"posix_home_dotdot", standaloneTOML + "[directory.posix]\nhome = \"/home/../{uid}\"\n", "directory.posix.home", `".."`},
+		{"posix_shell_space", standaloneTOML + "[directory.posix]\nshell = \"/bin/sh -x\"\n", "directory.posix.shell", "must not contain spaces"},
+		{"posix_in_vault", "[server]\nmode = \"vault\"\n" + testStore + "[directory.posix]\nuid_min = 20000\n" + minimalTOML, "directory.posix", "needs server.mode = standalone"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -70,6 +80,15 @@ func TestValidate_StandaloneValid(t *testing.T) {
 	}
 	if !c.Directory.Local.UniqueMail || c.Directory.Local.MemberOf != "nested" {
 		t.Errorf("unique_mail must default to true and member_of to nested (SPEC §29.4): %+v", c.Directory.Local)
+	}
+	if p := c.Directory.Posix; !p.Enabled || p.UIDMin != 10000 || p.GIDMin != 10000 || p.PrimaryGroup != "users" || p.Home != "/home/{uid}" || p.Shell != "/bin/bash" {
+		t.Errorf("[directory.posix] defaults (SPEC §29.4): %+v", p)
+	}
+	if err := (&DirectoryPosix{UIDMin: 1}).Validate(); err == nil || !strings.Contains(err.Error(), "directory.posix.uid_min") {
+		t.Errorf("section check: %v", err)
+	}
+	if rep := validate(mustLoad(t, standaloneTOML+"[directory.posix]\nenabled = false\nuid_min = 2000\nhome = \"/srv/home/{uid}\"\nshell = \"/usr/bin/zsh\"\n")); !rep.OK() {
+		t.Errorf("valid [directory.posix]: %v", rep)
 	}
 	c = mustLoad(t, standaloneTOML+ownProfileTOML)
 	if rep := validate(c); !rep.OK() {
@@ -105,6 +124,11 @@ func TestValidate_StandaloneValid(t *testing.T) {
 // [directory.local] is an error, among them the keys of later stages.
 func TestValidate_StandaloneUnknownKey(t *testing.T) {
 	t.Parallel()
+	for _, key := range []string{"[directory.posix]\nself_service_keys = true", "[directory.posix]\nnonsense = 1"} {
+		if _, err := loadString(t, standaloneTOML+key+"\n"); err == nil || !strings.Contains(err.Error(), "directory.posix") {
+			t.Errorf("%s: want an unknown key error, got %v", key, err)
+		}
+	}
 	for _, key := range []string{"ldap_password_change = true", "self_service_keys = true", "nonsense = 1"} {
 		_, err := loadString(t, standaloneTOML+key+"\n")
 		if err == nil || !strings.Contains(err.Error(), "directory.local") {
