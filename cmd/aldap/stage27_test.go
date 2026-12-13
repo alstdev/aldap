@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"html"
 	"io"
 	"log/slog"
 	"net/http"
@@ -11,10 +13,15 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"golang.org/x/crypto/ssh"
+
+	"aldap/internal/api"
+	"aldap/internal/directory"
 	"aldap/internal/totp"
 	"aldap/internal/web"
 	"aldap/internal/web/admin"
@@ -27,6 +34,7 @@ const tPanelOrigin = "https://admin.example.org"
 type ownPanel struct {
 	t       *testing.T
 	r       *running
+	core    string
 	clk     *webClock
 	secret  []byte
 	srv     http.Handler
@@ -38,6 +46,18 @@ type ownPanel struct {
 // over it, as the web container runs it.
 func startOwnPanel(t *testing.T) *ownPanel {
 	t.Helper()
+	return startOwnPanelWith(t, "")
+}
+
+// startOwnPanelWith is startOwnPanel with further keys of the
+// configuration. The store and the web API share the clock of the test,
+// so the 2FA codes of a step of it are valid in both.
+func startOwnPanelWith(t *testing.T, extra string) *ownPanel {
+	t.Helper()
+	clk := &webClock{t: time.Now().UTC().Truncate(time.Second)}
+	orig := vaultClock
+	vaultClock = clk.now
+	t.Cleanup(func() { vaultClock = orig })
 	k := newStoreKeys(t)
 	caDir := filepath.Join(t.TempDir(), "ca")
 	text, _, sec := webTOML(t, freePort(t))
@@ -60,13 +80,13 @@ breached_check = "off"
 [directory.local]
 base_dn = "dc=example,dc=org"
 %s
-%s`, ipcPath(t), caDir, text, k.fileTOML())
+%s
+%s`, ipcPath(t), caDir, text, k.fileTOML(), extra)
 	path := filepath.Join(t.TempDir(), "aldap.toml")
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	r := runOwn(t, path, "", caDir)
-	clk := &webClock{t: time.Now().UTC().Truncate(time.Second)}
 	r.d.opts.WebNow = clk.now
 	rt, err := startWeb(context.Background(), r.d, r.controller())
 	if err != nil {
@@ -81,7 +101,7 @@ base_dn = "dc=example,dc=org"
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &ownPanel{t: t, r: r, clk: clk, secret: sec, logs: &strings.Builder{}, cookies: map[string]string{}}
+	p := &ownPanel{t: t, r: r, core: "https://" + rt.addr, clk: clk, secret: sec, logs: &strings.Builder{}, cookies: map[string]string{}}
 	log := slog.New(slog.NewTextHandler(p.logs, nil))
 	h, err := admin.New(admin.Options{Core: client, Logger: log, Now: clk.now, Version: "v" + version})
 	if err != nil {
@@ -419,4 +439,205 @@ func with(v url.Values, pairs ...string) url.Values {
 		out.Set(pairs[i], pairs[i+1])
 	}
 	return out
+}
+
+// kovalOwn is the own password of o.koval in the tests of the user page.
+const kovalOwn = "S3CR3T-koval-Own-Passw0rd-27"
+
+var reRemoveKey = regexp.MustCompile(`href="(/keys/remove\?key=[^"]+)"`)
+
+// TestStage27_SelfService is TESTING 115 on the user page of a real
+// standalone core (SPEC §25.5, §25.6): a person adds and removes an own
+// SSH key and changes a field marked «the user changes it», each with
+// the password and a 2FA code; a refused form keeps what was typed, a
+// refused value does not use the code up, and the history of the entry
+// names the person.
+func TestStage27_SelfService(t *testing.T) {
+	tokenFile := filepath.Join(t.TempDir(), "page-token")
+	if err := os.WriteFile(tokenFile, []byte(tPageToken+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := startOwnPanelWith(t, fmt.Sprintf(`
+[directory.posix]
+self_service_keys = true
+[[web.client]]
+name = "page"
+role = "portal"
+token_file = %q
+`, tokenFile))
+	p.do(http.MethodGet, "/sign-in?account=emergency", nil)
+	p.must("sign-in", p.do(http.MethodPost, "/sign-in", url.Values{"csrf": {p.cookies["__Host-aldap-admin-form"]}, "account": {"emergency"},
+		"username": {tRescueUser}, "password": {tRescuePass}, "otp": {p.code()}}), http.StatusSeeOther)
+
+	// A field the person changes, a field only administrators change, and
+	// the person.
+	p.must("room", p.post("/fields/new", url.Values{"kind": {"user"}, "name": {"room"}, "len": {"Room"}, "luk": {"Кабінет"},
+		"type": {"string"}, "self": {"on"}}), http.StatusSeeOther)
+	p.must("badge", p.post("/fields/new", url.Values{"kind": {"user"}, "name": {"badge"}, "len": {"Badge"}, "luk": {"Перепустка"},
+		"type": {"string"}}), http.StatusSeeOther)
+	tree := p.must("directory", p.do(http.MethodGet, "/directory", nil), http.StatusOK)
+	p.must("user", p.post("/directory/user/new", url.Values{"unit": {unitOf(t, tree.body, "people")}, "uid": {"o.koval"}, "sn": {"Koval"},
+		"state": {"enabled"}, "f-room": {"12B"}, "f-badge": {"B-7"}}), http.StatusSeeOther)
+	dir := p.r.d.state.vault.dir
+	entry := func() directory.User {
+		t.Helper()
+		list, _, err := dir.Users(directory.Query{Name: "o.koval"})
+		if err != nil || len(list) != 1 {
+			t.Fatalf("o.koval: %v %v", list, err)
+		}
+		u, err := dir.User(list[0].ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	lastBy := func(what, field string) {
+		t.Helper()
+		h := entry().History // the newest first
+		if len(h) == 0 || h[0].By != "o.koval" || !slices.Contains(h[0].Fields, field) {
+			t.Errorf("%s: the history %+v", what, h)
+		}
+	}
+	p.r.setOwnPassword(t, "o.koval", kovalOwn)
+
+	u := openUserPage(t, p.r, p.core, tPageToken)
+	if in := u.submit(u.get("/sign-in"), url.Values{"username": {"o.koval"}, "password": {kovalOwn}}); in.status != http.StatusSeeOther || in.location != "/" {
+		t.Fatalf("sign-in: %d %q\n%s", in.status, in.location, in.body)
+	}
+	account := u.get("/")
+	for _, want := range []string{"No keys yet.", `href="/keys/new"`, "<dd>12B</dd>", `href="/details"`} {
+		if !strings.Contains(account.body, want) {
+			t.Fatalf("the account page lacks %q:\n%s", want, account.body)
+		}
+	}
+	if strings.Contains(account.body, "B-7") {
+		t.Error("the account page shows a field the person does not change")
+	}
+
+	// The changes ask for the code once the app is connected.
+	start := u.submitTo(account, "/app", nil)
+	shown := reShownKey.FindStringSubmatch(start.body)
+	if shown == nil {
+		t.Fatalf("the page of the secret: %d\n%s", start.status, start.body)
+	}
+	sec, err := totp.DecodeSecret(strings.ReplaceAll(shown[1], " ", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := func() string {
+		p.clk.add(totp.Period)
+		return totp.Code(sec, totp.Step(p.clk.now()))
+	}
+	if c := u.submit(start, url.Values{"password": {kovalOwn}, "otp": {code()}}); c.status != http.StatusSeeOther || c.location != "/?notice=connected" {
+		t.Fatalf("connecting: %d %q\n%s", c.status, c.location, c.body)
+	}
+
+	// A wrong code adds nothing and keeps the key in the form.
+	pub := testSSHKey(t, "o.koval@laptop")
+	parsed, _, _, _, err := ssh.ParseAuthorizedKey([]byte(pub))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fp := ssh.FingerprintSHA256(parsed)
+	shownFP := strings.ReplaceAll(fp, "+", "&#43;") // html/template writes + so
+	refused := u.submit(u.get("/keys/new"), url.Values{"key": {pub}, "current": {kovalOwn},
+		"otp": {totp.Code(sec, totp.Step(p.clk.now())+100)}})
+	if refused.status != http.StatusUnauthorized || !strings.Contains(refused.body, "The current password or the 2FA code is not correct.") ||
+		!strings.Contains(refused.body, strings.ReplaceAll(strings.Fields(pub)[1], "+", "&#43;")) || len(entry().SSHKeys) != 0 {
+		t.Fatalf("a wrong code: %d %d\n%s", refused.status, len(entry().SSHKeys), refused.body)
+	}
+	added := u.submit(refused, url.Values{"key": {pub}, "current": {kovalOwn}, "otp": {code()}})
+	if added.status != http.StatusSeeOther || added.location != "/?notice=key_added" {
+		t.Fatalf("adding the key: %d %q\n%s", added.status, added.location, added.body)
+	}
+	account = u.get(added.location)
+	if !strings.Contains(account.body, "The key is added.") || !strings.Contains(account.body, shownFP) || !strings.Contains(account.body, "o.koval@laptop") {
+		t.Fatalf("the account page after adding:\n%s", account.body)
+	}
+	if keys := entry().SSHKeys; len(keys) != 1 || keys[0].Fingerprint != fp {
+		t.Fatalf("the keys of the entry: %+v", keys)
+	}
+	lastBy("the key", "sshPublicKey")
+
+	// The same key again is refused at the field and does not use the
+	// code up: the removal goes with it.
+	c := code()
+	again := u.submit(u.get("/keys/new"), url.Values{"key": {pub}, "current": {kovalOwn}, "otp": {c}})
+	if again.status != http.StatusConflict || !strings.Contains(again.body, "This key is already added.") {
+		t.Fatalf("the same key: %d\n%s", again.status, again.body)
+	}
+	m := reRemoveKey.FindStringSubmatch(account.body)
+	if m == nil {
+		t.Fatalf("no removal of the key:\n%s", account.body)
+	}
+	question := u.get(html.UnescapeString(m[1]))
+	if question.status != http.StatusOK || !strings.Contains(question.body, shownFP) {
+		t.Fatalf("the question of the removal: %d\n%s", question.status, question.body)
+	}
+	removed := u.submit(question, url.Values{"current": {kovalOwn}, "otp": {c}})
+	if removed.status != http.StatusSeeOther || removed.location != "/?notice=key_removed" || len(entry().SSHKeys) != 0 {
+		t.Fatalf("removing the key: %d %q\n%s", removed.status, removed.location, removed.body)
+	}
+
+	// The details: a change of the entry while the person edits keeps the
+	// typed value; the next save stores it.
+	details := u.get("/details")
+	if details.status != http.StatusOK || !strings.Contains(details.body, `name="f-room"`) || strings.Contains(details.body, `name="f-badge"`) {
+		t.Fatalf("the details: %d\n%s", details.status, details.body)
+	}
+	e := entry()
+	if _, err := dir.UpdateUser(e.ID, directory.UserInput{Fields: map[string][]string{"room": {"15C"}}}, "test"); err != nil {
+		t.Fatal(err)
+	}
+	conflict := u.submit(details, url.Values{"f-room": {"14A"}, "current": {kovalOwn}, "otp": {code()}})
+	if conflict.status != http.StatusConflict || !strings.Contains(conflict.body, "Your details were changed while you were editing.") ||
+		!strings.Contains(conflict.body, "14A") {
+		t.Fatalf("the conflict: %d\n%s", conflict.status, conflict.body)
+	}
+	saved := u.submit(conflict, url.Values{"f-room": {"14A"}, "current": {kovalOwn}, "otp": {code()}})
+	if saved.status != http.StatusSeeOther || saved.location != "/?notice=details" {
+		t.Fatalf("saving the details: %d %q\n%s", saved.status, saved.location, saved.body)
+	}
+	if e = entry(); !slices.Equal(e.Fields["room"], []string{"14A"}) || !slices.Equal(e.Fields["badge"], []string{"B-7"}) {
+		t.Fatalf("the fields of the entry: %v", e.Fields)
+	}
+	lastBy("the details", "room")
+
+	// The core refuses a field the person does not change, whatever the
+	// page sends.
+	key := ownKey(t, p.r, "o.koval")
+	err = p.r.controller().PortalDetails(context.Background(), key, kovalOwn, code(), map[string][]string{"badge": {"B-8"}}, nil)
+	if !errors.Is(err, directory.ErrInvalid) || !slices.Equal(entry().Fields["badge"], []string{"B-7"}) {
+		t.Fatalf("a field of administrators: %v", err)
+	}
+
+	p.r.d.state.bus.Flush()
+	for _, s := range []string{kovalOwn, totp.EncodeSecret(sec), tPageToken} {
+		if strings.Contains(u.logs.String(), s) || strings.Contains(p.r.logs.String(), s) {
+			t.Fatal("a secret in the logs")
+		}
+	}
+}
+
+// TestStage27_SelfServiceKeysOff: without [directory.posix]
+// self_service_keys the core shows no keys to the person and refuses a
+// change of them before it checks the password (SPEC §25.6).
+func TestStage27_SelfServiceKeysOff(t *testing.T) {
+	r := startOwnApp(t)
+	ownTree(t, r, time.Now().Add(time.Hour))
+	r.setOwnPassword(t, "ann", annOwn)
+	ctl := r.controller()
+	key := ownKey(t, r, "ann")
+	acc, err := ctl.PortalAccount(key)
+	if err != nil || acc.Directory == nil || acc.Directory.Keys || acc.Directory.SSHKeys != nil || acc.Directory.Fields != nil {
+		t.Fatalf("the account: %+v %v", acc.Directory, err)
+	}
+	err = ctl.PortalKeys(context.Background(), key, "", "", directory.KeyChange{Add: testSSHKey(t, "ann@laptop")})
+	if !errors.Is(err, api.ErrNotFound) {
+		t.Fatalf("a key without self_service_keys: %v", err)
+	}
+	err = ctl.PortalDetails(context.Background(), key, annOwn, "", map[string][]string{"room": {"1"}}, nil)
+	if !errors.Is(err, directory.ErrInvalid) {
+		t.Fatalf("a field that is not the person's: %v", err)
+	}
 }

@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"html"
 	"io"
 	"log/slog"
 	"net/http"
@@ -113,7 +114,8 @@ var (
 )
 
 // submit fills the form of a page as a person does: the hidden fields
-// stay as the page wrote them, the visible ones are typed.
+// keep the values the page wrote (decoded as a browser decodes them),
+// the visible ones are typed.
 func (u *userPage) submit(page pageAnswer, typed url.Values) pageAnswer {
 	u.t.Helper()
 	m := reForm.FindStringSubmatch(page.body)
@@ -122,7 +124,7 @@ func (u *userPage) submit(page pageAnswer, typed url.Values) pageAnswer {
 	}
 	form := url.Values{}
 	for _, h := range reHidden.FindAllStringSubmatch(m[2], -1) {
-		form.Set(h[1], h[2])
+		form.Set(h[1], html.UnescapeString(h[2]))
 	}
 	for name, values := range typed {
 		if !strings.Contains(m[2], `name="`+name+`"`) {
