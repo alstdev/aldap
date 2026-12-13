@@ -209,6 +209,7 @@ Refusals of these calls:
 | `not_found`, `not_held` | 404 | no such account, profile, lock, link or held snapshot |
 | `no_store` | 409 | the action needs `[store]` |
 | `not_vault` | 409 | the action needs own passwords: `server.mode = "vault"` or `"standalone"` |
+| `not_standalone` | 404 | the filter `moved_no_password` of `GET users` outside `server.mode = "standalone"` |
 | `exists`, `ambiguous`, `held_changed`, `not_replica` | 409 | the state does not allow the action |
 | `bad_request` | 400 | a value is missing or out of bounds |
 | `store_locked`, `unavailable` | 503 | the store is locked or the directory does not answer |
@@ -256,6 +257,7 @@ and `vault` these calls do not exist: every one answers `404 not_found`, whateve
 | `POST dir/ous/{id}/delete`, `POST dir/users/{id}/delete`, `POST dir/groups/{id}/delete`, `POST dir/fields/{name}/delete` | admin | confirmation |
 | `POST dir/import/check` (`format`, `unit`, `update`, `name`), `GET dir/import/check/{id}` | admin | |
 | `POST dir/import` | admin | confirmation |
+| `PUT dir/import/capture` (`until`), `DELETE dir/import/capture` | admin | sensitive |
 
 - A call marked «confirmation» needs a 2FA check not older than the confirmation window: five
   minutes, or `step_up_after` when it is shorter. Past the window the body carries `code`; without
@@ -299,12 +301,24 @@ and `vault` these calls do not exist: every one answers `404 not_found`, whateve
   When the directory changed since the check, nothing changes and `409 changed` carries the new
   check in `import`. Each list of the report holds at most 500 items, and the unsafe passwords at
   most 500 accounts in all; `omitted` counts what each leaves out.
+- The passwords of moved users (`SPEC.md` §26.3): `GET dir/import` counts the users moved from
+  another directory (`passwords`: `moved`, `own`, `without`, `must_change`); `source` has
+  `capture_until`, the end of keeping passwords at sign-in in force, and `capture_stored` when it
+  was set in the panel. `PUT dir/import/capture` keeps `until` in the store, in place of
+  `capture_until` of `[migration]`; a past one ends the keeping at once. `DELETE dir/import/capture`
+  returns to `capture_until`. Without a server in `[migration]` both answer `409 no_source`. Both
+  answer what `GET dir/import` does. `GET users` with `filter=moved_no_password` lists the moved
+  users without a password; `counts` has that filter in `standalone` only. `GET users/{account}`
+  adds `password` (`via`, `imported`, `must_change`) for an own password, `moved`, and for a moved
+  user without a password while the keeping runs, `capture_until`. `GET settings` adds `nt_hash`:
+  whether `[vault.nt_hash]` is on, its group and the number of accounts with an NT hash.
 - A refused value is named in `field` (`uid`, `mail`, `ou`, `parent`, `member` and others).
   `409 in_use` refuses to rename, move or delete a unit that is, or holds, the search base of a
   profile; `profiles` lists the names of these profiles.
 - Every change emits `admin_action` (`dir_create`, `dir_update`, `dir_delete`, `dir_restore`,
   `dir_bulk`) next to `dir_changed`; an import emits `admin_action` `dir_import` next to
-  `dir_import`.
+  `dir_import`; the last day of keeping passwords emits `admin_action` `dir_capture_set` or
+  `dir_capture_reset`.
 
 | Code | Status | Meaning |
 |---|---|---|

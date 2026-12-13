@@ -112,6 +112,13 @@ type Options struct {
 	// ImportSource describes the server of [migration] in force; nil, or
 	// a nil answer, without one.
 	ImportSource func() *ImportSource
+	// MovedPasswords counts the moved users by their passwords (nil: the
+	// Import page shows no counts).
+	MovedPasswords func() (MovedPasswords, error)
+	// SetCapture keeps the end of keeping passwords at sign-in in the
+	// store; nil returns it to capture_until. migrate.ErrNoSource without
+	// a server in [migration].
+	SetCapture func(until *time.Time) error
 }
 
 // Route is one call of the web API (docs/openapi.yaml).
@@ -209,6 +216,8 @@ var routeTable = []route{
 	{Route: Route{Method: "POST", Path: adminPrefix + "dir/import/check", App: AppAdmin, Own: true, Session: true, MinRole: admin}, h: (*Server).handleDirImportCheck},
 	{Route: Route{Method: "GET", Path: adminPrefix + "dir/import/check/{id}", App: AppAdmin, Own: true, Session: true, MinRole: admin}, h: (*Server).handleDirImportKept},
 	{Route: Route{Method: "POST", Path: adminPrefix + "dir/import", App: AppAdmin, Own: true, Session: true, MinRole: admin, Confirm: true}, h: (*Server).handleDirImport},
+	{Route: Route{Method: "PUT", Path: adminPrefix + "dir/import/capture", App: AppAdmin, Own: true, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleCaptureSet},
+	{Route: Route{Method: "DELETE", Path: adminPrefix + "dir/import/capture", App: AppAdmin, Own: true, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleCaptureReset},
 	{Route: Route{Method: "GET", Path: adminPrefix + "dir/groups", App: AppAdmin, Own: true, Session: true, MinRole: viewer}, h: (*Server).handleDirGroups},
 	{Route: Route{Method: "POST", Path: adminPrefix + "dir/groups", App: AppAdmin, Own: true, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleDirGroupCreate},
 	{Route: Route{Method: "GET", Path: adminPrefix + "dir/groups/{id}", App: AppAdmin, Own: true, Session: true, MinRole: viewer}, h: (*Server).handleDirGroup},

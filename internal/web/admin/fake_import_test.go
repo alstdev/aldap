@@ -35,11 +35,15 @@ type fakeImport struct {
 	done core.ImportCheck
 	// ran counts the imports.
 	ran int
+	// configured is the last day of keeping passwords of the
+	// configuration file.
+	configured *time.Time
 }
 
 // sampleImport is the Import page of the mockups.
 func sampleImport() *fakeImport {
 	until := time.Date(2027, 1, 31, 18, 0, 0, 0, time.UTC)
+	configured := time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)
 	expires := importNow.Add(15 * time.Minute)
 	dn := func(rdn, ou string) string { return rdn + ",ou=" + ou + ",dc=old,dc=example,dc=org" }
 	rep := &core.ImportReport{
@@ -78,7 +82,9 @@ func sampleImport() *fakeImport {
 	return &fakeImport{
 		info: core.ImportInfo{MaxBytes: 10 << 20, Source: &core.ImportSource{URL: "ldaps://dc1.corp.example.org", Kind: "ad",
 			BaseDN: "dc=corp,dc=example,dc=org", UserFilter: "(&(objectCategory=person)(objectClass=user))", GroupFilter: "(objectClass=group)",
-			KeepTree: true, CaptureUntil: &until}},
+			KeepTree: true, CaptureUntil: &until, CaptureStored: true},
+			Passwords: &core.MovedPasswords{Moved: 412, Own: 287, Without: 125, MustChange: 14}},
+		configured: &configured,
 		check: core.ImportCheck{ID: testCheckID, Name: "people.ldif", Format: core.ImportLDIF, Update: true, Checked: importNow,
 			Confirm: testConfirm, Expires: &expires, Report: rep, Omitted: core.ImportOmitted{Created: 396}},
 		done: core.ImportCheck{Format: core.ImportLDIF, Applied: true, Report: &core.ImportReport{
@@ -92,6 +98,28 @@ func (f *fakeCore) AdminImportInfo(_ context.Context, who core.Caller) (core.Imp
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	return f.imp.info, nil
+}
+
+func (f *fakeCore) AdminImportCapture(_ context.Context, who core.Caller, until *time.Time) (core.ImportInfo, error) {
+	call := "import-capture reset"
+	if until != nil {
+		call = "import-capture " + until.UTC().Format(time.RFC3339)
+	}
+	if err := f.dirAct(who, call, core.RoleAdmin, true); err != nil {
+		return core.ImportInfo{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.imp.info.Source == nil {
+		return core.ImportInfo{}, &core.Error{Status: http.StatusConflict, Code: "no_source", Message: "no directory server is set in [migration]"}
+	}
+	s := *f.imp.info.Source
+	s.CaptureUntil, s.CaptureStored = until, until != nil
+	if until == nil {
+		s.CaptureUntil = f.imp.configured
+	}
+	f.imp.info.Source = &s
 	return f.imp.info, nil
 }
 

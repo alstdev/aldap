@@ -65,6 +65,31 @@
 </form>
 </section>
 {{else}}<span class="muted">{{.T "import.admin_only"}}</span>
+{{end}}{{with .Moved}}<section class="box" aria-labelledby="pw-h">
+<h2 id="pw-h">{{$.T "import.moved.title"}}</h2>
+{{if .Capture}}<span class="small muted">{{$.T "import.moved.lead"}}</span>
+{{end}}<dl class="values values-narrow">
+<div><dt>{{$.T "import.moved.moved"}}</dt><dd>{{.Moved}}</dd></div>
+<div><dt>{{$.T "import.moved.own"}}</dt><dd>{{.Own}}</dd></div>
+<div><dt>{{$.T "import.moved.without"}}</dt><dd>{{.Without}}{{if .ShowHref}} · <a href="{{.ShowHref}}">{{$.T "import.moved.show"}}</a>{{end}}</dd></div>
+<div><dt>{{$.T "import.moved.must_change"}}</dt><dd>{{.MustChange}}</dd></div>
+{{if and .Capture (not $.Admin)}}<div><dt>{{$.T "import.moved.label"}}</dt><dd>{{.Until}}</dd></div>
+{{end}}</dl>
+{{if and .Capture $.Admin}}<form class="form-stack" method="post" action="/import/capture">
+{{template "csrf" $}}
+<div class="field field-start">
+<label for="cu">{{$.T "import.moved.label"}}</label>
+<span class="hint" id="cu-hint">{{.Hint}}</span>
+<input class="input input-date" id="cu" name="until" type="date" value="{{.Date}}" aria-describedby="cu-hint{{if .DateError}} cu-error{{end}}"{{if .DateError}} aria-invalid="true" autofocus{{end}}>
+{{if .DateError}}<span class="field-error" id="cu-error">{{.DateError}}</span>
+{{end}}</div>
+<div class="actions">
+<button class="btn" type="submit">{{$.T "import.moved.save"}}</button>
+{{if .Stored}}<button class="btn-plain" type="submit" name="reset" value="1">{{$.T "import.moved.reset"}}</button>
+{{end}}</div>
+</form>
+{{end}}{{if .Capture}}<span class="small muted">{{$.T "import.moved.note"}}</span>
+{{end}}</section>
 {{end}}</main>
 </div>
 {{template "foot" .}}{{end}}

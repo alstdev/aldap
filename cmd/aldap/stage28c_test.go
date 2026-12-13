@@ -336,6 +336,19 @@ func TestStage28c_NTHash(t *testing.T) {
 	one, _ := ctl.User(ctx, "bob")
 	raw, _ = json.Marshal(one)
 	out.Write(raw)
+	// The settings of the panel show the state, never a hash.
+	settings, err := ctl.Settings()
+	if err != nil || settings.NTHash == nil || !settings.NTHash.Enabled || settings.NTHash.Group != team || settings.NTHash.Accounts != 1 {
+		t.Fatalf("settings: %+v %v", settings.NTHash, err)
+	}
+	raw, _ = json.Marshal(settings)
+	out.Write(raw)
+	card, err := ctl.UserCard(ctx, "bob")
+	if err != nil || card.Password == nil || card.Password.Via == "" {
+		t.Fatalf("card: %+v %v", card.Password, err)
+	}
+	raw, _ = json.Marshal(card)
+	out.Write(raw)
 	var backup bytes.Buffer
 	if err := ctl.StoreBackup(ctx, &backup); err != nil {
 		t.Fatal(err)

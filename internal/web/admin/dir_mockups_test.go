@@ -117,6 +117,21 @@ var dirMockups = []dirMockup{
 		return e.act(pathDirUserEdit, form)
 	}, status: http.StatusOK},
 	{mockup: "admin-user-standalone.html", page: getPage(dirUserHref(idKoval)), status: http.StatusOK},
+	// A user moved from another directory whose password was kept at
+	// sign-in and must be changed.
+	{mockup: "admin-user-moved.html", page: func(t *testing.T, e *env) resp {
+		t.Helper()
+		e.core.set(func(f *fakeCore) {
+			c := f.dir.cards[idKoval]
+			acct := *c.Account
+			acct.PasswordSet = ptr(dirNow.Add(-50 * time.Hour))
+			acct.Password = &core.PasswordInfo{Via: core.ViaCapture, MustChange: true}
+			acct.Moved = true
+			c.Account = &acct
+			f.dir.cards[idKoval] = c
+		})
+		return e.get(dirUserHref(idKoval))
+	}, status: http.StatusOK},
 	// The mockup shows the form of a key and the confirmation of the
 	// deletion at once; the page opens one form at a time.
 	{mockup: "admin-user-standalone-actions.html", page: func(t *testing.T, e *env) resp {

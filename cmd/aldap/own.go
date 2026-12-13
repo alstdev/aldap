@@ -335,8 +335,9 @@ func (d *daemon) ownAdminLoop(ctx context.Context, groups []dirstate.RoleGroup) 
 // profiles whose copies hold it.
 func (d *daemon) ownCopyAccounts(x *ownIndex) []copyAccount {
 	out := make([]copyAccount, 0, len(x.accts))
+	dir := d.state.vault.dir
 	for _, a := range x.accts {
-		out = append(out, copyAccount{acct: a, profiles: d.ownProfilesOf(a.Key()), local: true})
+		out = append(out, copyAccount{acct: a, profiles: d.ownProfilesOf(a.Key()), local: true, moved: dir != nil && dir.SourceOf(a.ID) != ""})
 	}
 	return out
 }

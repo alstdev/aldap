@@ -87,6 +87,49 @@ func (v *Vault) PasswordSetAt(key string) (time.Time, bool, error) {
 	return r.Set, true, nil
 }
 
+// PasswordState is the own password of an account as the panel shows it:
+// never the hash.
+type PasswordState struct {
+	Set time.Time
+	// Via is how it was set (ViaLink, ViaCapture, ViaImport, ...).
+	Via string
+	// Imported: it is still the hash of another directory, replaced at
+	// the first sign-in.
+	Imported bool
+	// MustChange: it breaks the policy or is breached, and the user page
+	// asks for a new one.
+	MustChange bool
+}
+
+// PasswordStateOf returns the own password of the account; ok is false
+// without one.
+func (v *Vault) PasswordStateOf(key string) (PasswordState, bool, error) {
+	r, err := v.password(key)
+	if errors.Is(err, ErrNotFound) {
+		return PasswordState{}, false, nil
+	}
+	if err != nil {
+		return PasswordState{}, false, err
+	}
+	return PasswordState{Set: r.Set, Via: r.Via, Imported: r.Imported, MustChange: r.MustChange}, true, nil
+}
+
+// MustChangeKeys lists the keys of the accounts whose password must be
+// changed.
+func (v *Vault) MustChangeKeys() (map[string]bool, error) {
+	out := map[string]bool{}
+	err := v.st.ForEach(store.BucketPasswords, func(key string, raw []byte) error {
+		var r struct {
+			MustChange bool `json:"must_change"`
+		}
+		if json.Unmarshal(raw, &r) == nil && r.MustChange {
+			out[key] = true
+		}
+		return nil
+	})
+	return out, storeErr(err)
+}
+
 // PasswordKeys lists the keys of the accounts with an own password; it
 // works while the store is locked.
 func (v *Vault) PasswordKeys() (map[string]bool, error) {

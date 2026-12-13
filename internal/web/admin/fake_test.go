@@ -375,6 +375,9 @@ func (f *fakeCore) AdminSettings(_ context.Context, who core.Caller) (core.Setti
 	if f.mode != core.ModeVault || f.noStore {
 		s.Policy, s.Page = nil, nil
 	}
+	if f.mode == core.ModeProxy || f.noStore {
+		s.NTHash = nil
+	}
 	return s, nil
 }
 

@@ -197,6 +197,31 @@ func (d *daemon) passwordSet(row *webapi.UserRow) error {
 	return nil
 }
 
+// passwordInfo fills how the own password was set and, for a user moved
+// from another directory without one, until when the next sign-in keeps
+// the password of the server (SPEC §26.3).
+func (d *daemon) passwordInfo(card *webapi.UserCard, ca *copyAccount) error {
+	v := d.state.vault
+	if v == nil || v.pw == nil {
+		return nil
+	}
+	if card.OwnPassword {
+		ps, ok, err := v.pw.PasswordStateOf(card.Key)
+		if err != nil {
+			return vaultAPIError(err)
+		}
+		if ok {
+			card.Password = &webapi.PasswordInfo{Via: ps.Via, Imported: ps.Imported, MustChange: ps.MustChange}
+		}
+	}
+	card.Moved = ca.moved
+	if c := d.captureOf(); ca.moved && !card.OwnPassword && c.Applies(ca.acct.ID) {
+		until := c.Until().UTC()
+		card.CaptureUntil = &until
+	}
+	return nil
+}
+
 // matchesText applies the search text of the list.
 func matchesText(row *webapi.UserRow, text string) bool {
 	if text == "" {
@@ -218,6 +243,8 @@ func inFilter(row *webapi.UserRow, ca *copyAccount, filter string) bool {
 		return ca.local && !row.OwnPassword
 	case webapi.FilterLocked:
 		return row.Locked
+	case webapi.FilterMovedNoPassword:
+		return ca.moved && !row.OwnPassword
 	}
 	return true
 }
@@ -228,6 +255,10 @@ func (c *controller) UserList(_ context.Context, q webapi.UserQuery) (webapi.Use
 	if q.Filter == webapi.FilterNoPassword && (d.state.vault == nil || d.state.vault.pw == nil) {
 		return webapi.UserPage{}, api.ErrNotVault
 	}
+	standalone := d.state.vault.ownIndex() != nil
+	if q.Filter == webapi.FilterMovedNoPassword && !standalone {
+		return webapi.UserPage{}, api.ErrNotStandalone
+	}
 	st, err := c.panelState(d)
 	if err != nil {
 		return webapi.UserPage{}, err
@@ -235,6 +266,9 @@ func (c *controller) UserList(_ context.Context, q webapi.UserQuery) (webapi.Use
 	filters := []string{webapi.FilterAll, webapi.FilterBlocked, webapi.FilterDisabled, webapi.FilterLocked}
 	if st.ownPasswords {
 		filters = append(filters, webapi.FilterNoPassword)
+	}
+	if standalone {
+		filters = append(filters, webapi.FilterMovedNoPassword)
 	}
 	counts := make(map[string]int, len(filters))
 	for _, f := range filters {
@@ -302,6 +336,9 @@ func (c *controller) UserCard(_ context.Context, account string) (webapi.UserCar
 	}
 	out := webapi.UserCard{UserRow: d.userRow(&ca, st), Locks: []webapi.Lock{}, History: []events.Record{}}
 	if err := d.passwordSet(&out.UserRow); err != nil {
+		return webapi.UserCard{}, err
+	}
+	if err := d.passwordInfo(&out, &ca); err != nil {
 		return webapi.UserCard{}, err
 	}
 	out.Checked = d.copyChecked(ca.profiles)
@@ -709,6 +746,14 @@ func (c *controller) Settings() (webapi.Settings, error) {
 	}
 	page.Effective = page.Stored.Apply(page.Configured)
 	out.Page = page
+	nt := &webapi.NTHashSettings{Enabled: d.cfg.Vault.NTHash.Enabled}
+	if nt.Enabled {
+		nt.Group = d.cfg.Vault.NTHash.Group
+	}
+	if nt.Accounts, err = v.pw.NTCount(); err != nil {
+		return webapi.Settings{}, vaultAPIError(err)
+	}
+	out.NTHash = nt
 	return out, nil
 }
 

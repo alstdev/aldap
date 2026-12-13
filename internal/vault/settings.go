@@ -2,8 +2,9 @@ package vault
 
 // This file: the settings kept in the store that override the
 // configuration: the password policy (SPEC §18.4), the end of the
-// transition period of a profile (SPEC §18.2), the lifetime of links and
-// the settings of the user page (page.go).
+// transition period of a profile (SPEC §18.2), the end of keeping
+// passwords at sign-in (SPEC §26.3), the lifetime of links and the
+// settings of the user page (page.go).
 
 import (
 	"encoding/json"
@@ -21,6 +22,7 @@ const (
 	settingLink             = "link"
 	settingPage             = "page"
 	settingTransitionPrefix = "transition/"
+	settingCapture          = "capture"
 	// settingLinkCheck holds the record that a link refusal without a
 	// link writes in place of the counted attempt; nothing reads it.
 	settingLinkCheck = "link_check"
@@ -32,6 +34,9 @@ type settings struct {
 	link       linkSetting
 	page       PageOverride
 	transition map[string]transitionRecord
+	// capture is the stored end of keeping passwords at sign-in; nil
+	// without one.
+	capture *transitionRecord
 }
 
 // linkSetting is the stored lifetime of new links, in seconds (0 = the
@@ -71,6 +76,12 @@ func (v *Vault) loaded() (*settings, error) {
 			}
 			// A stored value outside the bounds is ignored, like a missing one.
 			s.page = s.page.valid()
+		case k == settingCapture:
+			var t transitionRecord
+			if err := json.Unmarshal(raw, &t); err != nil {
+				return fmt.Errorf("vault: setting %s: %w", k, store.ErrCorrupted)
+			}
+			s.capture = &t
 		case strings.HasPrefix(k, settingTransitionPrefix):
 			var t transitionRecord
 			if err := json.Unmarshal(raw, &t); err != nil {
@@ -209,6 +220,51 @@ func (v *Vault) SetTransition(profile string, until time.Time) error {
 // applies again.
 func (v *Vault) ResetTransition(profile string) error {
 	return v.resetSetting(settingTransitionPrefix + profile)
+}
+
+// CaptureUntil returns the end of keeping passwords at sign-in (SPEC
+// §26.3): the value of the store when one is set, else configured. A
+// zero time means passwords are not kept. While the settings cannot be
+// read the answer is "none": the safe side, own passwords only.
+func (v *Vault) CaptureUntil(configured time.Time) time.Time {
+	s, err := v.loaded()
+	if err != nil {
+		return time.Time{}
+	}
+	if s.capture != nil {
+		return s.capture.Until
+	}
+	return configured
+}
+
+// CaptureOverride returns the end of keeping passwords at sign-in kept in
+// the store.
+func (v *Vault) CaptureOverride() (time.Time, bool, error) {
+	s, err := v.loaded()
+	if err != nil || s.capture == nil {
+		return time.Time{}, false, err
+	}
+	return s.capture.Until, true, nil
+}
+
+// SetCaptureUntil keeps an end of keeping passwords at sign-in in the
+// store; a zero time ends it now.
+func (v *Vault) SetCaptureUntil(until time.Time) error {
+	raw, err := json.Marshal(transitionRecord{Until: until.UTC()})
+	if err != nil {
+		return err
+	}
+	if err := v.st.Put(store.BucketSettings, settingCapture, raw); err != nil {
+		return err
+	}
+	v.forget()
+	return nil
+}
+
+// ResetCaptureUntil removes the end kept in the store: the configuration
+// applies again.
+func (v *Vault) ResetCaptureUntil() error {
+	return v.resetSetting(settingCapture)
 }
 
 // LinkTTL returns the lifetime of a new link: the value of the store when

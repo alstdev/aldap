@@ -16,6 +16,9 @@ const (
 	FilterDisabled   = "disabled"
 	FilterNoPassword = "no_password"
 	FilterLocked     = "locked"
+	// FilterMovedNoPassword: users moved from another directory without a
+	// password here (standalone).
+	FilterMovedNoPassword = "moved_no_password"
 )
 
 // Access states of an account in the directory.
@@ -119,6 +122,26 @@ type UserCard struct {
 	History []Event    `json:"history"`
 	// PanelRole is the role of the account in the panel ("" for none).
 	PanelRole string `json:"panel_role,omitempty"`
+	// Password is how the own password was set, if there is one.
+	Password *PasswordInfo `json:"password,omitempty"`
+	// Moved reports a user moved from another directory.
+	Moved bool `json:"moved,omitempty"`
+	// CaptureUntil is the end of keeping passwords at sign-in, for a moved
+	// user without a password while it runs.
+	CaptureUntil *time.Time `json:"capture_until,omitempty"`
+}
+
+// Origins of an own password.
+const (
+	ViaCapture = "capture"
+	ViaImport  = "import"
+)
+
+// PasswordInfo is how the own password was set.
+type PasswordInfo struct {
+	Via        string `json:"via,omitempty"`
+	Imported   bool   `json:"imported,omitempty"`
+	MustChange bool   `json:"must_change,omitempty"`
 }
 
 // EventQuery selects records of the event buffer.
@@ -231,6 +254,14 @@ type Settings struct {
 	Policy *PolicySettings `json:"policy,omitempty"`
 	Link   LinkSettings    `json:"link"`
 	Page   *PageSettings   `json:"page,omitempty"`
+	NTHash *NTHash         `json:"nt_hash,omitempty"`
+}
+
+// NTHash is the state of the NT hashes, set in the configuration file.
+type NTHash struct {
+	Enabled  bool   `json:"enabled"`
+	Group    string `json:"group,omitempty"`
+	Accounts int    `json:"accounts"`
 }
 
 // AdminUsers returns a page of the list of users.

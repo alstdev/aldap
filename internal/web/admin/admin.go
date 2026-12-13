@@ -86,6 +86,7 @@ type Core interface {
 	AdminImportCheck(ctx context.Context, who core.Caller, in core.ImportInput) (core.ImportCheck, error)
 	AdminImportKept(ctx context.Context, who core.Caller, id string) (core.ImportCheck, error)
 	AdminImport(ctx context.Context, who core.Caller, id, confirm, code string) (core.ImportCheck, error)
+	AdminImportCapture(ctx context.Context, who core.Caller, until *time.Time) (core.ImportInfo, error)
 }
 
 // Paths of the panel.

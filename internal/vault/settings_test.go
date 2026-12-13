@@ -144,6 +144,55 @@ func TestTransition_Settings(t *testing.T) {
 	}
 }
 
+// TestCapture_Settings: the end of keeping passwords at sign-in kept in
+// the store takes precedence over the configuration until it is reset; a
+// stored zero ends it whatever the file says.
+func TestCapture_Settings(t *testing.T) {
+	f := newFixture(t)
+	configured := time.Date(2026, 12, 31, 18, 0, 0, 0, time.UTC)
+	if got := f.v.CaptureUntil(configured); !got.Equal(configured) {
+		t.Fatalf("no stored value: %s", got)
+	}
+	if _, ok, err := f.v.CaptureOverride(); ok || err != nil {
+		t.Fatalf("no stored value: %v %v", ok, err)
+	}
+	until := time.Date(2027, 1, 31, 23, 59, 59, 0, time.FixedZone("x", 7200))
+	if err := f.v.SetCaptureUntil(until); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.v.CaptureUntil(configured); !got.Equal(until) {
+		t.Fatalf("stored value: %s", got)
+	}
+	if got := f.v.CaptureUntil(time.Time{}); !got.Equal(until) {
+		t.Fatalf("stored value, nothing configured: %s", got)
+	}
+	if got, ok, err := f.v.CaptureOverride(); !ok || err != nil || !got.Equal(until) || got.Location() != time.UTC {
+		t.Fatalf("stored value: %s %v %v", got, ok, err)
+	}
+	if got := f.open(t, f.st).CaptureUntil(configured); !got.Equal(until) {
+		t.Fatalf("after a restart: %s", got)
+	}
+	// The transition period of a profile is another setting.
+	if got := f.v.Transition("local", configured); !got.Equal(configured) {
+		t.Fatalf("transition: %s", got)
+	}
+	if err := f.v.SetCaptureUntil(time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.v.CaptureUntil(configured); !got.IsZero() {
+		t.Fatalf("stored end: %s", got)
+	}
+	if err := f.v.ResetCaptureUntil(); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.v.CaptureUntil(configured); !got.Equal(configured) {
+		t.Fatalf("after the reset: %s", got)
+	}
+	if _, ok, err := f.v.CaptureOverride(); ok || err != nil {
+		t.Fatalf("after the reset: %v %v", ok, err)
+	}
+}
+
 func TestSettings_StoreFailures(t *testing.T) {
 	// A locked store: no transition period (own passwords only) and no
 	// policy.
@@ -153,6 +202,15 @@ func TestSettings_StoreFailures(t *testing.T) {
 	configured := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
 	if got := v.Transition("local", configured); !got.IsZero() {
 		t.Fatalf("locked store: transition until %s", got)
+	}
+	if got := v.CaptureUntil(configured); !got.IsZero() {
+		t.Fatalf("locked store: passwords kept until %s", got)
+	}
+	if _, _, err := v.CaptureOverride(); !errors.Is(err, store.ErrLocked) {
+		t.Fatalf("CaptureOverride, locked: %v", err)
+	}
+	if err := v.SetCaptureUntil(configured); !errors.Is(err, store.ErrLocked) {
+		t.Fatalf("SetCaptureUntil, locked: %v", err)
 	}
 	if _, _, err := v.TransitionOverride("local"); !errors.Is(err, store.ErrLocked) {
 		t.Fatalf("TransitionOverride, locked: %v", err)
@@ -172,7 +230,7 @@ func TestSettings_StoreFailures(t *testing.T) {
 	}
 
 	// Unreadable settings are an error, not the defaults.
-	for _, key := range []string{settingPolicy, settingTransitionPrefix + "local"} {
+	for _, key := range []string{settingPolicy, settingTransitionPrefix + "local", settingCapture} {
 		g := newFixture(t)
 		if err := g.st.Put(store.BucketSettings, key, []byte("{")); err != nil {
 			t.Fatal(err)
@@ -185,6 +243,9 @@ func TestSettings_StoreFailures(t *testing.T) {
 		}
 		if got := g.v.Transition("local", configured); !got.IsZero() {
 			t.Fatalf("%s: transition until %s", key, got)
+		}
+		if got := g.v.CaptureUntil(configured); !got.IsZero() {
+			t.Fatalf("%s: passwords kept until %s", key, got)
 		}
 	}
 	// A key of a later version is left alone.

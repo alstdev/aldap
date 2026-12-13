@@ -52,6 +52,8 @@ func startWeb(ctx context.Context, d *daemon, ctl *controller) (*webRuntime, err
 			o.Own = st.vault.dir
 			o.Importer = st.vault.importer(func() *migrate.Source { return ctl.daemon().migrationSource() })
 			o.ImportSource = func() *webapi.ImportSource { return ctl.daemon().importSource() }
+			o.MovedPasswords = ctl.movedPasswords
+			o.SetCapture = ctl.setCapture
 		}
 	}
 	rt := &webRuntime{listen: webListenOf(d.cfg), srv: webapi.New(o)}

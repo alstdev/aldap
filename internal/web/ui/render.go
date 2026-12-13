@@ -243,6 +243,6 @@ type Chip struct {
 	Kind string
 	Text string
 	// Icon replaces the icon of the kind: "clock" for a state that ends
-	// by itself.
+	// by itself, "trash" and "warning".
 	Icon string
 }

@@ -40,6 +40,7 @@ var doneKeys = map[string]string{
 	"blocked": "done.blocked", "unblocked": "done.unblocked", "unlocked": "done.unlocked",
 	"link-canceled": "done.link_canceled", "app-disconnected": "done.app_disconnected",
 	"approved": "done.approved", "rejected": "done.rejected", "transition": "done.transition", "saved": "done.saved",
+	"capture": "done.capture",
 	"changed": "done.changed", "no-storage": "done.no_storage",
 	// The own directory.
 	"unit-created": "dir.done.unit_created", "unit-changed": "dir.done.unit_changed", "unit-deleted": "dir.done.unit_deleted",

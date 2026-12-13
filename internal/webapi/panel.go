@@ -40,6 +40,9 @@ const (
 	FilterDisabled   = "disabled"
 	FilterNoPassword = "no_password"
 	FilterLocked     = "locked"
+	// FilterMovedNoPassword: users moved from another directory without
+	// a password here (server.mode = standalone, SPEC §26.3).
+	FilterMovedNoPassword = "moved_no_password"
 )
 
 // Bounds of the lists.
@@ -224,6 +227,26 @@ type UserCard struct {
 	// the directory ("" without one): a password link for it needs the
 	// role admin (SPEC §18.5).
 	PanelRole string `json:"panel_role,omitempty"`
+	// Password describes the own password, if any (vault and standalone).
+	Password *PasswordInfo `json:"password,omitempty"`
+	// Moved reports a user moved from another directory (server.mode =
+	// standalone, SPEC §26.3).
+	Moved bool `json:"moved,omitempty"`
+	// CaptureUntil is the end of keeping passwords at sign-in, for a moved
+	// user without a password while it runs.
+	CaptureUntil *time.Time `json:"capture_until,omitempty"`
+}
+
+// PasswordInfo is how the own password was set; never the hash.
+type PasswordInfo struct {
+	// Via is link, self_enroll, change, ldap, capture or import.
+	Via string `json:"via,omitempty"`
+	// Imported: it is still the hash of another directory, replaced at
+	// the first sign-in.
+	Imported bool `json:"imported,omitempty"`
+	// MustChange: it breaks the password policy or is breached, and the
+	// user page asks for a new one.
+	MustChange bool `json:"must_change,omitempty"`
 }
 
 // BlockRequest is the form for blocking an account here.
@@ -308,6 +331,18 @@ type Settings struct {
 	Link   LinkSettings    `json:"link"`
 	// Page holds the settings of the user page (vault only).
 	Page *PageSettings `json:"page,omitempty"`
+	// NTHash describes the NT hashes (vault only, SPEC §26.5); they are
+	// set in the configuration file.
+	NTHash *NTHashSettings `json:"nt_hash,omitempty"`
+}
+
+// NTHashSettings is the state of [vault.nt_hash]; never a hash.
+type NTHashSettings struct {
+	Enabled bool `json:"enabled"`
+	// Group holds the accounts that get an NT hash.
+	Group string `json:"group,omitempty"`
+	// Accounts counts the accounts with an NT hash.
+	Accounts int `json:"accounts"`
 }
 
 // PageSettings are the settings of the user page with where each value
@@ -375,6 +410,8 @@ func (s *Server) panelError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "no_store", err.Error())
 	case errors.Is(err, api.ErrNotVault):
 		writeError(w, http.StatusConflict, "not_vault", err.Error())
+	case errors.Is(err, api.ErrNotStandalone):
+		writeError(w, http.StatusNotFound, "not_standalone", err.Error())
 	case errors.Is(err, api.ErrStoreLocked):
 		writeError(w, http.StatusServiceUnavailable, "store_locked", err.Error())
 	case errors.Is(err, api.ErrExists):
@@ -445,9 +482,9 @@ func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request, _ *call) {
 		q.Filter = FilterAll
 	}
 	switch q.Filter {
-	case FilterAll, FilterBlocked, FilterDisabled, FilterNoPassword, FilterLocked:
+	case FilterAll, FilterBlocked, FilterDisabled, FilterNoPassword, FilterLocked, FilterMovedNoPassword:
 	default:
-		writeError(w, http.StatusBadRequest, "bad_request", "filter must be all, blocked, disabled, no_password or locked")
+		writeError(w, http.StatusBadRequest, "bad_request", "filter must be all, blocked, disabled, no_password, locked or moved_no_password")
 		return
 	}
 	if len(q.Q) > maxQueryLen {

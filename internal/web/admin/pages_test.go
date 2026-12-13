@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -792,4 +793,96 @@ func TestOverview_LinksToPages(t *testing.T) {
 		}
 	}
 	e.has(r, "overview.blocks.all", "overview.events.all")
+}
+
+// TestUsers_MovedFilter: the list offers the moved users without a
+// password only in standalone and only while there are any; outside
+// standalone its address is not found.
+func TestUsers_MovedFilter(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.signIn()
+	if r := e.get("/users?filter=moved_no_password"); r.Code != http.StatusNotFound || e.core.called("users") != 0 {
+		t.Errorf("vault: %d", r.Code)
+	}
+	d := dirEnv(t, "en")
+	d.core.set(func(f *fakeCore) { f.users.Counts[core.FilterMovedNoPassword] = 0 })
+	if r := d.get(pathUsers); strings.Contains(r.body, "moved_no_password") {
+		t.Error("a filter of nobody")
+	}
+	d.core.set(func(f *fakeCore) { f.users.Counts[core.FilterMovedNoPassword] = 125 })
+	if r := d.get(pathUsers); !strings.Contains(r.body, `<a class="pill-link" href="/users?filter=moved_no_password">Moved, no password · 125</a>`) {
+		t.Error("the list lacks the filter")
+	}
+	d.core.set(func(f *fakeCore) { f.users.Counts[core.FilterMovedNoPassword] = 0 })
+	r := d.get("/users?filter=moved_no_password")
+	if r.Code != http.StatusOK || d.core.userQuery.Filter != core.FilterMovedNoPassword ||
+		!strings.Contains(r.body, `href="/users?filter=moved_no_password" aria-current="true">Moved, no password · 0</a>`) {
+		t.Errorf("the chosen filter: %d %+v", r.Code, d.core.userQuery)
+	}
+}
+
+// TestCard_PasswordStates: the card says where the own password came
+// from and whether it must be changed, and for a moved user without one
+// until when signing in with the password of the server keeps it.
+func TestCard_PasswordStates(t *testing.T) {
+	t.Parallel()
+	future, past := dirNow.Add(40*24*time.Hour), dirNow.Add(-time.Hour)
+	const (
+		kept  = "user.password.captured"
+		moved = "user.password.moved"
+		must  = "user.password.must_note"
+		until = "user.password.capture_until"
+	)
+	cases := []struct {
+		name  string
+		own   bool
+		moved bool
+		pw    *core.PasswordInfo
+		until *time.Time
+		notes []string
+		chip  bool
+	}{
+		{"kept, must change", true, true, &core.PasswordInfo{Via: core.ViaCapture, MustChange: true}, nil, []string{kept, must}, true},
+		{"kept", true, true, &core.PasswordInfo{Via: core.ViaCapture}, nil, []string{kept}, false},
+		{"imported", true, true, &core.PasswordInfo{Via: core.ViaImport, Imported: true}, nil, []string{moved}, false},
+		{"imported, must change", true, true, &core.PasswordInfo{Via: core.ViaImport, MustChange: true}, nil, []string{moved, must}, true},
+		{"set with a link", true, false, &core.PasswordInfo{Via: "link"}, nil, nil, false},
+		{"moved, kept until", false, true, nil, &future, []string{until}, false},
+		{"moved, the day passed", false, true, nil, &past, nil, false},
+		{"no password, a stale mark", false, false, &core.PasswordInfo{Via: core.ViaCapture, MustChange: true}, nil, nil, false},
+	}
+	for _, tc := range cases {
+		e := dirEnv(t, "en")
+		e.core.set(func(f *fakeCore) {
+			c := f.dir.cards[idKoval]
+			acct := *c.Account
+			acct.OwnPassword, acct.Moved, acct.Password, acct.CaptureUntil = tc.own, tc.moved, tc.pw, tc.until
+			if !tc.own {
+				acct.PasswordSet = nil
+			}
+			c.Account = &acct
+			f.dir.cards[idKoval] = c
+		})
+		r := e.get(dirUserHref(idKoval))
+		if r.Code != http.StatusOK {
+			t.Fatalf("%s: %d", tc.name, r.Code)
+		}
+		var want []string
+		for _, key := range tc.notes {
+			want = append(want, strings.ReplaceAll(e.text(key), "{date}", "22 Jan 2027"))
+		}
+		if len(want) > 0 && !strings.Contains(r.body, `<span class="small muted">`+template.HTMLEscapeString(strings.Join(want, " "))+`</span>`) {
+			t.Errorf("%s: no note %q", tc.name, strings.Join(want, " "))
+		}
+		for _, key := range []string{kept, moved, must, until} {
+			text := strings.SplitN(e.text(key), "{", 2)[0]
+			if strings.Contains(r.body, template.HTMLEscapeString(text)) != slices.Contains(tc.notes, key) {
+				t.Errorf("%s: %s shown is not %v", tc.name, key, slices.Contains(tc.notes, key))
+			}
+		}
+		if got := strings.Contains(r.body, "chip chip-warn") && strings.Contains(r.body, e.text("user.password.must_change")); got != tc.chip {
+			t.Errorf("%s: the chip «Must be changed» is %v", tc.name, got)
+		}
+	}
 }

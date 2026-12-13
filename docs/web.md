@@ -201,14 +201,14 @@ from the pages, not merely disabled.
 | Sign-in | `/sign-in` | name, password and 2FA code in one form; the answer to a refused sign-in is the same whatever the cause |
 | Connecting 2FA | `/connect` | the one-time link of an administrator, then the QR code and the key for the authenticator application and the check of the first code |
 | Overview | `/` | directory servers, directory copy and an update on hold, password storage, blocks, applications, the ten latest events, settings weaker than recommended |
-| Users | `/users` | the accounts of the directory copies, 25 on a page: access, own password, authenticator app, last sign-in; search by name (`q`), filters (`filter`: `blocked`, `disabled`, `no_password`, `locked`) with the number of accounts behind each, pages (`page`) |
-| Card of a user | `/users/card?account=<DN>` | access in the directory and here, who blocked the account and why, temporary locks, own password, authenticator app, the history the event buffer still holds |
+| Users | `/users` | the accounts of the directory copies, 25 on a page: access, own password, authenticator app, last sign-in; search by name (`q`), filters (`filter`: `blocked`, `disabled`, `no_password`, `locked`; in `standalone` `moved_no_password`, the moved users without a password, while there are any) with the number of accounts behind each, pages (`page`) |
+| Card of a user | `/users/card?account=<DN>` | access in the directory and here, who blocked the account and why, temporary locks, own password (where a moved password came from, «Must be changed» for one that breaks the rules, and for a moved user without one until when signing in with the password of the directory server keeps it), authenticator app, the history the event buffer still holds |
 | Held update | `/sync?app=<profile>` | an update of a directory copy that is on hold: the number of users now and after it, the accounts that would lose access (the first 200) |
 | Locks | `/locks` | temporary locks of accounts and addresses; blocks set here with the reason, the author and the end |
 | Events | `/events` | the 200 newest events of the buffer; `show` selects a group: `sign-ins`, `blocks`, `attacks`, `passwords`, `administrators`, `service` |
 | Applications | `/apps` | name, port, protocol, directory, base, directory copy, sign-ins today; in `vault` and `standalone` also where passwords are checked, the 2FA code, the transition period (not in `standalone`) and the accounts without a password |
 | Administrators | `/admins` | the accounts with a role in the panel: role, access, whether the 2FA of the panel is connected or a link for it is valid |
-| Settings | `/settings` | the values in force, for the role `admin` as a form: lifetime of one-time links; in `vault` and `standalone` also the password policy, the password generator, the texts of the password page and the address of its terms of use (`https://` only) |
+| Settings | `/settings` | the values in force, for the role `admin` as a form: lifetime of one-time links; in `vault` and `standalone` also the password policy, the password generator, the texts of the password page and the address of its terms of use (`https://` only), and the state of the NT hashes, read-only (`docs/vault.md` «NT hashes») |
 | Licences | `/licenses` | the licence of the program and of every third-party component built into the container, each with its full text: the list of the user page. Any role; no menu item, the bottom line leads here |
 
 An address the pages do not link (an unknown filter, a page number that is not a number, an account
@@ -240,7 +240,7 @@ attribute name of a custom field.
 | Fields | `/fields` | the custom fields of users and of groups with their type, properties and the number of entries with a value; the deleted fields with the number of values kept |
 | Field | `/fields/field?name=<name>` | the form of the field and its deletion (`open=delete`) |
 | New field | `/fields/new?kind=user` | the form of a new field of users (`kind=group` for groups) |
-| Import | `/import` | the server of `[migration]`, the forms that check it or a file (LDIF or CSV, up to 10 MB), and the result of the last import (docs/standalone.md «Import page») |
+| Import | `/import` | the server of `[migration]`, the forms that check it or a file (LDIF or CSV, up to 10 MB), the result of the last import, and the passwords of moved users: their numbers and the last day passwords are kept at sign-in (docs/standalone.md «Import page») |
 | Report of a check | `/import/check?id=<check>` | what the import would create, update, leave as it is and skip, with the reasons, the fields that are not moved and the password hashes that are not; the form of the import with the confirmation of this check |
 
 Every page after sign-in ends with a bottom line: `ALDAP <version>` of the core and the link to
@@ -289,6 +289,7 @@ role again with every call.
 | Check the server of `[migration]` | import (`standalone`) | `POST /import/server` | admin |
 | Check a file | import (`standalone`) | `POST /import/file` (`multipart/form-data`: the token first, the file at most 10 MB) | admin |
 | Import a check | report of a check (`standalone`) | `POST /import/run` | admin |
+| Change the last day passwords of moved users are kept, or return it to the configuration file | import (`standalone`) | `POST /import/capture` | admin |
 
 - Every form carries the token of the session in a hidden field; a form without it, with another
   token or without a session changes nothing (section «Forms»).
@@ -741,6 +742,7 @@ State of the checks:
 | current Chromium, script of the user page | showing a password, the code of a link taken from the address, the live check of the rules, both kinds of generated password and the copy button, a double click on «Save the password», the page of the licences with its texts open; both languages, both themes, widths 1280, 360 and 320 | passed |
 | current Chromium, pages of a signed-in person | connecting an authenticator app (the QR code is read back by a decoder and holds the address of the key), a refused code, «Start again», a double click on «Connect», Back after connecting, the sign-in with the 2FA code and a refused code, the change of the password with a refused code and a generated password, «Sign in with another account»; the QR code on the page of the panel; both languages, both themes, widths 1280, 360 and 320 | passed |
 | current Chromium, Import (`standalone`) | a refused kind of file next to the field, choosing «All entries into one unit» through its list, the check of a file, the report, a double click on «Import» (one import), Back after the import; both languages, both themes, widths 1280, 360 and 320 | passed |
+| current Chromium, passwords of moved users (`standalone`) | the section of the Import page, a refused and a saved last day, a double click on «Save the date» (one change), the return to the configuration file, «Show» to the filtered list of users, the card of a moved user without a password and of a password that must be changed, the NT hashes in Settings; both languages, both themes, widths 1280, 360 and 320 | passed |
 | current Chromium, own entry (`standalone`) | the account page with the SSH keys and the details, adding a key with a refused code, a key that is not accepted and a key that is already added, the removal of a key, the change of the details, Back after a change, the same without the script; the check «The user changes it» in the forms of a field; both languages, both themes, widths 1280, 360 and 320 | passed |
 | Chrome 109 | by hand | not checked: this version is not available where the project is built |
 | Firefox 115 | by hand | not checked: this version is not available where the project is built |

@@ -22,6 +22,9 @@ const (
 	pathImportFile   = "/import/file"
 	pathImportCheck  = "/import/check"
 	pathImportRun    = "/import/run"
+	// pathImportCapture sets the last day passwords of moved users are
+	// kept at sign-in.
+	pathImportCapture = "/import/capture"
 )
 
 // Bounds of the forms of the Import page.
@@ -72,6 +75,7 @@ func (h *Handler) importRoutes() {
 	h.mux.HandleFunc("POST "+pathImportFile, h.importFile)
 	h.mux.HandleFunc("GET "+pathImportCheck, h.importReport)
 	h.mux.HandleFunc("POST "+pathImportRun, h.importRun)
+	h.mux.HandleFunc("POST "+pathImportCapture, h.importCapture)
 }
 
 // importPanel starts a page of the import: outside standalone the page
@@ -125,13 +129,34 @@ type importState struct {
 	ServerUpdate, FileUpdate, OneUnit bool
 	Unit                              string
 	ServerError, FileError, UnitError string
+	// CaptureDate is the day the form of the last day was sent with,
+	// CaptureError its refusal.
+	CaptureDate, CaptureError string
+}
+
+// movedView is the part of the Import page about the passwords of the
+// users moved from another directory.
+type movedView struct {
+	Moved, Own, Without, MustChange string
+	// ShowHref lists the moved users without a password; "" for none.
+	ShowHref string
+	// Capture: a server is set, so passwords can be kept at sign-in.
+	Capture bool
+	// Date is the value of the date field, Until the day as text.
+	Date, Until, Hint string
+	// Stored: the day was set here.
+	Stored    bool
+	DateError string
 }
 
 // importPage is the Import page.
 type importPage struct {
 	*panelPage
 	importState
-	Source   *importSourceView
+	Source *importSourceView
+	// Moved is about the passwords of moved users; nil without any and
+	// without a server.
+	Moved    *movedView
 	FileHint string
 	// Units are the units a file may go into; empty without units.
 	Units []option
@@ -188,6 +213,9 @@ func (h *Handler) importForm(w http.ResponseWriter, r *http.Request, base *panel
 		p.Source = &importSourceView{URL: s.URL, Kind: kind, BaseDN: s.BaseDN, UserFilter: s.UserFilter, GroupFilter: s.GroupFilter,
 			TargetOU: s.TargetOU, KeepTree: s.KeepTree}
 	}
+	if pw := info.Passwords; pw != nil && (pw.Moved > 0 || info.Source != nil) {
+		p.Moved = p.moved(info, st)
+	}
 	if p.Admin() {
 		t, err := h.tree(r, base)
 		if err != nil {
@@ -199,6 +227,67 @@ func (h *Handler) importForm(w http.ResponseWriter, r *http.Request, base *panel
 		p.Units = t.places(st.Unit, "", "")[1:]
 	}
 	h.render.Render(w, status, "import", p)
+}
+
+// moved fills the part about the passwords of moved users.
+func (p *importPage) moved(info core.ImportInfo, st importState) *movedView {
+	pw := info.Passwords
+	v := &movedView{Moved: p.Num(pw.Moved), Own: p.Num(pw.Own), Without: p.Num(pw.Without), MustChange: p.Num(pw.MustChange),
+		Until: "—", Hint: p.T("import.moved.unset"), DateError: st.CaptureError}
+	if pw.Without > 0 {
+		v.ShowHref = usersHref("", core.FilterMovedNoPassword, 1)
+	}
+	s := info.Source
+	if s == nil {
+		return v
+	}
+	v.Capture, v.Stored = true, s.CaptureStored
+	switch {
+	case s.CaptureStored:
+		v.Hint = p.T("import.moved.stored")
+	case s.CaptureUntil != nil:
+		v.Hint = p.T("import.moved.configured")
+	}
+	if s.CaptureUntil != nil {
+		v.Date, v.Until = dateValue(*s.CaptureUntil), p.Catalog().DayYear(*s.CaptureUntil)
+	}
+	if st.CaptureError != "" {
+		v.Date = st.CaptureDate
+	}
+	return v
+}
+
+// importCapture sets the last day passwords of moved users are kept at
+// sign-in, or returns it to the configuration file.
+func (h *Handler) importCapture(w http.ResponseWriter, r *http.Request) {
+	p, ok := h.importAction(w, r)
+	if !ok {
+		return
+	}
+	value := strings.TrimSpace(r.PostForm.Get("until"))
+	refuse := func() {
+		h.importForm(w, r, p, importState{CaptureDate: value, CaptureError: p.T("import.moved.error")}, http.StatusUnprocessableEntity)
+	}
+	// The second button of the form returns the day to the configuration.
+	var until *time.Time
+	if r.PostForm.Get("reset") == "" {
+		t, ok := endOfDay(value)
+		if !ok {
+			refuse()
+			return
+		}
+		until = &t
+	}
+	switch h.run(w, r, p, pathImport, func() error {
+		_, err := h.core.AdminImportCapture(r.Context(), p.who, until)
+		return err
+	}) {
+	case done:
+		web.Redirect(w, withNotice(pathImport, "capture"))
+	case invalid:
+		refuse()
+	case answered:
+	}
 }
 
 // importRefused answers the refusals the forms of the import share.

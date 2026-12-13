@@ -488,3 +488,93 @@ func TestImport_DoneNotice(t *testing.T) {
 		t.Errorf("forged counts:\n%s", r.body)
 	}
 }
+
+// TestImport_Capture: the administrator sets the last day passwords of
+// moved users are kept at sign-in and returns it to the configuration
+// file; a day that does not parse is refused before the core is asked.
+func TestImport_Capture(t *testing.T) {
+	t.Parallel()
+	e := importEnv(t, "en")
+	r := e.get(pathImport)
+	e.has(r, "import.moved.title", "import.moved.lead", "import.moved.stored", "import.moved.save", "import.moved.reset", "import.moved.note")
+	if !strings.Contains(r.body, `href="/users?filter=moved_no_password"`) || !strings.Contains(r.body, `value="2027-01-31"`) {
+		t.Error("the page lacks the list of users without a password or the day")
+	}
+	day, _ := endOfDay("2027-02-15")
+	r = e.act(pathImportCapture, url.Values{"until": {" 2027-02-15 "}})
+	if r.Code != http.StatusSeeOther || r.Header().Get("Location") != "/import?notice=capture" {
+		t.Fatalf("set: %d %q", r.Code, r.Header().Get("Location"))
+	}
+	if e.core.called("import-capture "+untilText(&day)) != 1 {
+		t.Errorf("the core was not asked; calls: %v", e.core.calls)
+	}
+	e.has(e.get("/import?notice=capture"), "done.capture", "import.moved.stored")
+	r = e.act(pathImportCapture, url.Values{"until": {"2027-02-15"}, "reset": {"1"}})
+	if r.Code != http.StatusSeeOther || e.core.called("import-capture reset") != 1 {
+		t.Fatalf("reset: %d %v", r.Code, e.core.calls)
+	}
+	r = e.get(pathImport)
+	e.has(r, "import.moved.configured")
+	if strings.Contains(r.body, `name="reset"`) || !strings.Contains(r.body, `value="2027-01-15"`) {
+		t.Error("the day of the configuration file offers to return to it, or is not shown")
+	}
+	for _, value := range []string{"", "15.02.2027", "2027-02-30", strings.Repeat("9", 600)} {
+		r := e.act(pathImportCapture, url.Values{"until": {value}})
+		if r.Code != http.StatusUnprocessableEntity || !strings.Contains(r.body, `id="cu-error"`) || !strings.Contains(r.body, `aria-invalid="true"`) {
+			t.Errorf("%q: %d", value, r.Code)
+		}
+		e.has(r, "import.moved.error")
+	}
+	if n := e.core.called("import-capture"); n != 2 {
+		t.Errorf("%d calls of the core, want 2", n)
+	}
+	// A sensitive action: an old 2FA check asks for a code first.
+	e.core.set(func(f *fakeCore) { f.stale = true })
+	if r := e.act(pathImportCapture, url.Values{"until": {"2027-02-15"}}); r.Code != http.StatusOK || !strings.Contains(r.body, `name="otp"`) {
+		t.Errorf("stale: %d", r.Code)
+	}
+	e.core.set(func(f *fakeCore) { f.stale = false })
+	// The server left the configuration meanwhile.
+	e.core.set(func(f *fakeCore) { f.imp.info.Source = nil })
+	if r := e.act(pathImportCapture, url.Values{"until": {"2027-02-15"}}); r.Code != http.StatusSeeOther || r.Header().Get("Location") != "/import?notice=changed" {
+		t.Errorf("no server: %d %q", r.Code, r.Header().Get("Location"))
+	}
+	// Without a server the page counts the moved users only.
+	r = e.get(pathImport)
+	e.has(r, "import.moved.title", "import.moved.moved")
+	e.hasNot(r, "import.moved.lead", "import.moved.note")
+	if strings.Contains(r.body, `action="/import/capture"`) {
+		t.Error("a form of the day without a server")
+	}
+	// Nobody moved and no server: no section; nobody without a password:
+	// nothing to show.
+	e.core.set(func(f *fakeCore) { f.imp.info.Passwords = &core.MovedPasswords{} })
+	e.hasNot(e.get(pathImport), "import.moved.title")
+	e.core.set(func(f *fakeCore) { f.imp.info.Passwords = &core.MovedPasswords{Moved: 3, Own: 3} })
+	if r := e.get(pathImport); strings.Contains(r.body, "moved_no_password") {
+		t.Error("a list of nobody")
+	}
+}
+
+// TestImport_CaptureRoles: other roles see the day but do not change it;
+// outside standalone the form does not exist.
+func TestImport_CaptureRoles(t *testing.T) {
+	t.Parallel()
+	for _, role := range []string{core.RoleViewer, core.RoleOperator} {
+		e := importEnv(t, "en")
+		e.core.set(func(f *fakeCore) { f.role = role })
+		r := e.get(pathImport)
+		e.has(r, "import.moved.label", "import.moved.note")
+		if strings.Contains(r.body, `action="/import/capture"`) || !strings.Contains(r.body, "31 Jan 2027") {
+			t.Errorf("%s: a form of the day, or no day", role)
+		}
+		if r := e.act(pathImportCapture, url.Values{"until": {"2027-02-15"}}); r.Code != http.StatusForbidden || e.core.called("import-capture") != 0 {
+			t.Errorf("%s: %d", role, r.Code)
+		}
+	}
+	e := newEnv(t)
+	e.signIn()
+	if r := e.act(pathImportCapture, url.Values{"until": {"2027-02-15"}}); r.Code != http.StatusNotFound {
+		t.Errorf("outside standalone: %d", r.Code)
+	}
+}

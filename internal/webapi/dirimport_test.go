@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"aldap/internal/api"
 	"aldap/internal/directory"
 	"aldap/internal/events"
 	"aldap/internal/migrate"
@@ -205,6 +206,65 @@ func TestDirImport_Source(t *testing.T) {
 	info := decodeBody[ImportInfo](t, o.as(o.sessions[viewer], http.MethodGet, "dir/import", nil))
 	if info.Source == nil || info.Source.URL != "ldaps://dc1.example.org" || !info.Source.CaptureUntil.Equal(until) {
 		t.Errorf("info: %+v", info)
+	}
+}
+
+// TestDirImport_Capture: the last day of keeping passwords at sign-in is
+// set and returned to the configuration file in the panel, audited, and
+// refused without a server in [migration]; the page counts the moved
+// users by their passwords.
+func TestDirImport_Capture(t *testing.T) {
+	o := newOwnEnv(t)
+	var got []*time.Time
+	o.s.o.SetCapture = func(until *time.Time) error {
+		got = append(got, until)
+		return nil
+	}
+	moved := MovedPasswords{Moved: 412, Own: 287, Without: 125, MustChange: 14}
+	o.s.o.MovedPasswords = func() (MovedPasswords, error) { return moved, nil }
+	info := decodeBody[ImportInfo](t, o.as(o.sessions[viewer], http.MethodGet, "dir/import", nil))
+	if info.Passwords == nil || *info.Passwords != moved {
+		t.Fatalf("info: %+v", info)
+	}
+	until := time.Date(2027, 1, 31, 22, 59, 59, 0, time.UTC)
+	r := o.as(o.sessions[admin], http.MethodPut, "dir/import/capture", CaptureRequest{Until: &until})
+	if out := decodeBody[ImportInfo](t, r); r.status != http.StatusOK || out.Passwords == nil || len(got) != 1 || !got[0].Equal(until) {
+		t.Fatalf("set: %d %s", r.status, r.body)
+	}
+	if r := o.as(o.sessions[admin], http.MethodDelete, "dir/import/capture", nil); r.status != http.StatusOK || len(got) != 2 || got[1] != nil {
+		t.Fatalf("reset: %d %s", r.status, r.body)
+	}
+	var targets []any
+	for _, ev := range o.ev.all() {
+		if ev.Event == events.AdminAction && (ev.Data["action"] == ActionCaptureSet || ev.Data["action"] == ActionCaptureReset) {
+			targets = append(targets, ev.Data["target"])
+		}
+	}
+	if len(targets) != 2 || targets[0] != "2027-01-31T22:59:59Z" || targets[1] != "migration.capture_until" {
+		t.Errorf("audit: %v", targets)
+	}
+	// No day, an empty body: refused, nothing set.
+	for _, body := range []any{CaptureRequest{}, CaptureRequest{Until: &time.Time{}}} {
+		if r := o.as(o.sessions[admin], http.MethodPut, "dir/import/capture", body); r.status != http.StatusBadRequest || len(got) != 2 {
+			t.Errorf("%+v: %d %s", body, r.status, r.body)
+		}
+	}
+	// Without a server in [migration] nothing is kept.
+	o.s.o.SetCapture = func(*time.Time) error { return migrate.ErrNoSource }
+	if r := o.as(o.sessions[admin], http.MethodPut, "dir/import/capture", CaptureRequest{Until: &until}); r.status != http.StatusConflict || r.code() != "no_source" {
+		t.Errorf("no server: %d %s", r.status, r.body)
+	}
+	o.s.o.SetCapture = nil
+	if r := o.as(o.sessions[admin], http.MethodDelete, "dir/import/capture", nil); r.status != http.StatusConflict || r.code() != "no_source" {
+		t.Errorf("no call: %d %s", r.status, r.body)
+	}
+	// A locked store: the counts are not available.
+	o.s.o.MovedPasswords = func() (MovedPasswords, error) { return MovedPasswords{}, api.ErrStoreLocked }
+	if r := o.as(o.sessions[viewer], http.MethodGet, "dir/import", nil); r.status != http.StatusServiceUnavailable || r.code() != "store_locked" {
+		t.Errorf("locked: %d %s", r.status, r.body)
+	}
+	if n := o.ev.count(events.AdminAction, ""); n != 2 {
+		t.Errorf("%d actions audited, want 2", n)
 	}
 }
 

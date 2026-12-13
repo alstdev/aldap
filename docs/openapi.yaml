@@ -353,7 +353,7 @@ components:
         users: { type: array, items: { $ref: "#/components/schemas/WebUser" } }
         counts:
           type: object
-          description: "per filter (all, blocked, disabled, locked; no_password only with own passwords), how many accounts match the search text"
+          description: "per filter (all, blocked, disabled, locked; no_password only with own passwords; moved_no_password only in standalone), how many accounts match the search text"
           additionalProperties: { type: integer }
         total: { type: integer }
         page: { type: integer }
@@ -368,6 +368,15 @@ components:
             block: { $ref: "#/components/schemas/Block" }
             locks: { type: array, items: { $ref: "#/components/schemas/WebLock" } }
             history: { type: array, items: { $ref: "#/components/schemas/Event" }, description: events of the account in the event buffer }
+            password:
+              type: object
+              description: how the own password was set, when there is one; never a hash
+              properties:
+                via: { type: string, enum: [link, self_enroll, change, ldap, capture, import] }
+                imported: { type: boolean, description: "still the hash of another directory, replaced at the first sign-in" }
+                must_change: { type: boolean, description: "it breaks the password policy or is breached; the user page asks for a new one" }
+            moved: { type: boolean, description: "a user moved from another directory (standalone)" }
+            capture_until: { type: string, format: date-time, description: "for a moved user without a password while passwords are kept at sign-in: until then" }
     WebBlockRequest:
       type: object
       required: [reason]
@@ -467,6 +476,14 @@ components:
             configured: { $ref: "#/components/schemas/WebPage" }
             stored: { $ref: "#/components/schemas/WebPageStored" }
             effective: { $ref: "#/components/schemas/WebPage" }
+        nt_hash:
+          type: object
+          required: [enabled, accounts]
+          description: "the NT hashes of [vault.nt_hash], set in the configuration file; vault and standalone modes only; never a hash"
+          properties:
+            enabled: { type: boolean }
+            group: { type: string, description: the group whose members get an NT hash }
+            accounts: { type: integer, description: accounts with an NT hash }
     WebSettingsRequest:
       type: object
       description: The full set of stored values; an absent value goes back to the configuration.
@@ -828,13 +845,29 @@ components:
         group_filter: { type: string }
         keep_tree: { type: boolean, description: "the units of the server are repeated; else every entry goes into target_ou" }
         target_ou: { type: string }
-        capture_until: { type: string, format: date-time, description: "passwords are kept at sign-in until then; absent when they are not" }
+        capture_until: { type: string, format: date-time, description: "passwords are kept at sign-in until then: the day set in the panel, else capture_until; absent when they are not" }
+        capture_stored: { type: boolean, description: "capture_until is the day set in the panel" }
+    WebDirMovedPasswords:
+      type: object
+      required: [moved, own, without, must_change]
+      description: The users moved from another directory by their passwords here.
+      properties:
+        moved: { type: integer }
+        own: { type: integer, description: with a password here }
+        without: { type: integer, description: without a password here }
+        must_change: { type: integer, description: "of own, those that must change the password" }
     WebDirImportInfo:
       type: object
       required: [max_bytes]
       properties:
         source: { $ref: "#/components/schemas/WebDirImportSource" }
         max_bytes: { type: integer, description: "the largest file a check takes" }
+        passwords: { $ref: "#/components/schemas/WebDirMovedPasswords" }
+    WebDirCaptureRequest:
+      type: object
+      required: [until]
+      properties:
+        until: { type: string, format: date-time, description: "the last moment passwords of moved users are kept at sign-in; a past one ends it" }
     WebDirImportCheck:
       type: object
       required: [format, update, checked, applied, report, omitted]
@@ -2039,7 +2072,7 @@ paths:
       description: A page of the accounts of the directory copies. Role viewer.
       parameters:
         - { name: q, in: query, schema: { type: string, maxLength: 256 }, description: "a part of the account name, the UPN or the DN" }
-        - { name: filter, in: query, schema: { type: string, enum: [all, blocked, disabled, no_password, locked], default: all } }
+        - { name: filter, in: query, schema: { type: string, enum: [all, blocked, disabled, no_password, locked, moved_no_password], default: all } }
         - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
         - { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
       responses:
@@ -2500,6 +2533,33 @@ paths:
           description: "changed or confirm with the new check; expired"
           content: { application/json: { schema: { oneOf: [ { $ref: "#/components/schemas/WebDirImportConflict" }, { $ref: "#/components/schemas/Error" } ] } } }
         "502": { description: "source_unavailable: the server of [migration] did not answer, refused the reader or returned too much", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/dir/import/capture:
+    put:
+      x-scope: web:admin
+      description: |
+        Sets the last moment passwords of moved users are kept at sign-in (SPEC §26.3); the value
+        is kept in the store and takes precedence over capture_until of [migration].
+        server.mode = standalone only. Role admin; sensitive action. 409 no_source: [migration]
+        names no server.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebDirCaptureRequest" } } } }
+      responses:
+        "200": { description: set, content: { application/json: { schema: { $ref: "#/components/schemas/WebDirImportInfo" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    delete:
+      x-scope: web:admin
+      description: Goes back to capture_until of [migration]. Role admin; sensitive action. 409 no_source as above.
+      responses:
+        "200": { description: reset, content: { application/json: { schema: { $ref: "#/components/schemas/WebDirImportInfo" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
   /v1/web/admin/dir/import/check:
     post:

@@ -46,6 +46,12 @@ func TestCapturePassword(t *testing.T) {
 	if m, _ := f.v.MustChange(alice.Key); !m {
 		t.Error("the mark is not kept")
 	}
+	if st, ok, err := f.v.PasswordStateOf(alice.Key); !ok || err != nil || st.Via != ViaCapture || !st.MustChange || st.Imported || st.Set.IsZero() {
+		t.Errorf("state of a kept password: %+v %v %v", st, ok, err)
+	}
+	if keys, err := f.v.MustChangeKeys(); err != nil || len(keys) != 1 || !keys[alice.Key] {
+		t.Errorf("accounts that must change the password: %v %v", keys, err)
+	}
 	if evs := f.ev.take(); len(evs) != 0 {
 		t.Errorf("events of the vault: %+v (password_captured is the caller's)", evs)
 	}
@@ -55,6 +61,9 @@ func TestCapturePassword(t *testing.T) {
 	if m, _ := f.v.MustChange(alice.Key); m {
 		t.Error("the mark stays after a new password")
 	}
+	if keys, err := f.v.MustChangeKeys(); err != nil || len(keys) != 0 {
+		t.Errorf("accounts that must change the password after a new one: %v %v", keys, err)
+	}
 
 	// An imported hash is a password: no capture over it.
 	carol := Account{Key: "0000000000000000000000000000000c", Name: "carol"}
@@ -63,6 +72,12 @@ func TestCapturePassword(t *testing.T) {
 	}
 	if _, err := f.v.CapturePassword(ctx, carol, []byte(goodPW)); !errors.Is(err, ErrHasPassword) {
 		t.Errorf("a capture over an imported hash: %v", err)
+	}
+	if st, ok, err := f.v.PasswordStateOf(carol.Key); !ok || err != nil || st.Via != ViaImport || !st.Imported || st.MustChange {
+		t.Errorf("state of an imported hash: %+v %v %v", st, ok, err)
+	}
+	if _, ok, err := f.v.PasswordStateOf("0000000000000000000000000000000d"); ok || err != nil {
+		t.Errorf("state without a password: %v %v", ok, err)
 	}
 	for _, a := range []Account{{}, {Key: "0000000000000000000000000000000d"}} {
 		pw := []byte(goodPW)

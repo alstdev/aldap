@@ -197,10 +197,13 @@ SPEC §21.1, §21.7 (docs/web-api.md). The address is the one of the administrat
 `action` is one of `block`, `unblock`, `link_create`, `link_revoke`, `totp_reset`, `unlock`,
 `transition_set`, `transition_reset`, `admin_link_create`, `settings_change`, `sync_approve`,
 `sync_reject`, and for the own directory (`server.mode = standalone`) `dir_create`, `dir_update`,
-`dir_delete`, `dir_restore`, `dir_bulk`, `dir_import`. `target` is the account, `ip:<address>` or
+`dir_delete`, `dir_restore`, `dir_bulk`, `dir_import`, `dir_capture_set`, `dir_capture_reset`.
+`target` is the account, `ip:<address>` or
 `account:<name>` of a lock, the profile, the changed keys, the DN of a unit, user or group, for
-`dir_bulk` the action and the number of users (`disable 3 users`), or for `dir_import` the format
-and the numbers of created and updated entries (`ldif: 3 created, 1 updated`). `admin_action`
+`dir_bulk` the action and the number of users (`disable 3 users`), for `dir_import` the format
+and the numbers of created and updated entries (`ldif: 3 created, 1 updated`), for
+`dir_capture_set` the last day of keeping passwords at sign-in (RFC 3339) and for
+`dir_capture_reset` `migration.capture_until`. `admin_action`
 follows every change made in the panel, next to the event of the change itself
 (`local_block_set`, `password_link_created`, `sync_approved`, `dir_changed`, `dir_import` and
 others).

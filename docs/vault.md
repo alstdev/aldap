@@ -564,6 +564,8 @@ group = "cn=radius,ou=groups,dc=example,dc=org"
   unlocked. The log line `NT hashes removed` gives how many.
 - While the record keys move (docs/vault.md, «Record keys») the members are not read and nothing is
   removed.
+- The settings page of the panel shows the state, the group and the number of accounts with an NT
+  hash, read-only: it is set in the configuration file only.
 
 The NT hash is equivalent to the password: no API answer, event, log line or backup in the clear
 holds it (`TestStage28c_NTHash`).

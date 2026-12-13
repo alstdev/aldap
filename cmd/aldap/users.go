@@ -30,6 +30,9 @@ type copyAccount struct {
 	upstream string
 	// local reports a profile with auth = "local" among them.
 	local bool
+	// moved reports a user moved from another directory (server.mode =
+	// standalone, SPEC §26.3).
+	moved bool
 }
 
 // ownPasswords returns the store and the own passwords of a running

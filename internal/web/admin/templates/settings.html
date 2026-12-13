@@ -64,6 +64,23 @@
 <a class="btn-plain btn-quiet" href="/settings">{{.T "settings.discard"}}</a>
 </div>
 </form>{{end}}
-</main>
+{{with .NT}}<section class="section" aria-labelledby="nt-h">
+<h2 id="nt-h">{{$.T "settings.nt.title"}}</h2>
+<div class="box box-full">
+<dl class="values">
+<div><dt>{{$.T "settings.nt.state"}}</dt><dd>{{if .Enabled}}{{$.T "settings.nt.on"}}<br><span class="mono">{{.Group}}</span>{{else}}{{$.T "settings.nt.off"}}{{end}}</dd></div>
+{{if .Enabled}}<div><dt>{{$.T "settings.nt.accounts"}}</dt><dd>{{.Accounts}}</dd></div>
+{{end}}</dl>
+{{if .Enabled}}<section class="box box-warn box-full" aria-labelledby="nt-w">
+{{template "icon-warning"}}<div class="box-body">
+<h2 id="nt-w">{{$.T "settings.nt.warning"}}</h2>
+<span>{{$.T "settings.nt.risk"}}</span>
+<span>{{$.T "settings.nt.config"}}</span>
+</div>
+</section>
+{{else}}<span class="small muted">{{$.T "settings.nt.config_off"}}</span>
+{{end}}</div>
+</section>
+{{end}}</main>
 </div>
 {{template "foot" .}}{{end}}

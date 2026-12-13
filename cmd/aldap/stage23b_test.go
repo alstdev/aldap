@@ -663,6 +663,10 @@ func TestStage23b_PanelCalls(t *testing.T) {
 		c[webapi.FilterNoPassword] == 0 || c[webapi.FilterNoPassword] >= total || c[webapi.FilterDisabled] == 0 || len(c) != 5 {
 		t.Fatalf("counts: %+v (total %d)", c, total)
 	}
+	// Only the own directory has moved users.
+	if status, body := p.do(t, http.MethodGet, "users?filter=moved_no_password", em, nil, nil); status != http.StatusNotFound || !strings.Contains(body, "not_standalone") {
+		t.Fatalf("moved users in vault: %d %s", status, body)
+	}
 	get("users?page=1000", &page)
 	if page.Total != total || len(page.Users) != 0 {
 		t.Fatalf("a page past the end: %+v", page)

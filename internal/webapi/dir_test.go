@@ -73,6 +73,7 @@ func newOwnEnv(t *testing.T, opts ...envOpt) *ownEnv {
 	e.s.o.Own = d
 	e.s.o.Importer = &migrate.Importer{Dir: d, Vault: noVault{}, Events: e.ev, Now: e.clk.now,
 		Account: func(u directory.User) vault.Account { return vault.Account{Key: "k-" + u.ID, Name: u.UID} }}
+	e.s.o.SetCapture = func(*time.Time) error { return nil }
 	o := &ownEnv{env: e, d: d, p: p, admins: map[string]*fakeAdmin{}, sessions: map[string]Login{}}
 	// The sign-in moves the clock: it comes first, so the other sessions
 	// start at the time the test starts at.
@@ -242,6 +243,9 @@ var spec258 = map[string]struct {
 	// asks for the 2FA check of a mass action.
 	"POST dir/import/check": {admin, false, false},
 	"POST dir/import":       {admin, false, true},
+	// The end of keeping passwords at sign-in (SPEC §26.3) is a setting.
+	"PUT dir/import/capture":    {admin, true, false},
+	"DELETE dir/import/capture": {admin, true, false},
 }
 
 // adminViews are the readings of the own directory open to the role
@@ -306,7 +310,7 @@ func TestDir_NotStandalone(t *testing.T) {
 		sessions[role] = e.sessionOf(a)
 	}
 	routes := dirRoutes()
-	if len(routes) != 31 {
+	if len(routes) != 33 {
 		t.Fatalf("%d calls of the own directory", len(routes))
 	}
 	for _, rt := range routes {
@@ -460,6 +464,10 @@ func (o *ownEnv) prepare(t *testing.T, rt Route, who string) prepared {
 	case "POST dir/users/{id}/groups":
 		g := o.group(t, o.name("team"))
 		return prepared{path: "dir/users/" + o.user(t).ID + "/groups", body: DirMembers{Join: g.ID}}
+	case "PUT dir/import/capture":
+		return prepared{path: "dir/import/capture", body: CaptureRequest{Until: ptr(o.clk.now().Add(30 * 24 * time.Hour))}}
+	case "DELETE dir/import/capture":
+		return prepared{path: "dir/import/capture"}
 	case "POST dir/bulk/check":
 		return prepared{path: "dir/bulk/check", body: DirBulkRequest{Action: directory.BulkDisable, IDs: []string{o.user(t).ID}}}
 	case "POST dir/bulk":

@@ -14,7 +14,7 @@ stores, keys and panels.
 
 | Works | Not yet available |
 |---|---|
-| organizational units, users and groups through the API (`/v1/dir`) and `aldapctl dir`; the history of every entry; the event `dir_changed`; the encrypted `directory.db`, its backup and restore; profiles (LDAP search and bind of applications), `memberOf`, own passwords, links for setting a password, the user page, 2FA, ALDAP blocks, the panel sign-in from the groups of the own directory; Linux fields and SSH keys; custom fields; marking users and groups for deletion and restoring them; mass actions with a confirmation; creating and changing users in the TUI; the pages Directory, Groups and Fields of the panel; own SSH keys and details on the user page; the import of LDIF and CSV files with the password hashes they hold; the import from an LDAP or AD server (`[migration]`) and keeping its passwords at sign-in; changing the own password over LDAP; NT hashes for the members of one group (docs/vault.md); the Import page of the panel | the final deletion after `privacy.grace_days`; the passwords of moved users and their states in the panel; NT hashes in the panel |
+| organizational units, users and groups through the API (`/v1/dir`) and `aldapctl dir`; the history of every entry; the event `dir_changed`; the encrypted `directory.db`, its backup and restore; profiles (LDAP search and bind of applications), `memberOf`, own passwords, links for setting a password, the user page, 2FA, ALDAP blocks, the panel sign-in from the groups of the own directory; Linux fields and SSH keys; custom fields; marking users and groups for deletion and restoring them; mass actions with a confirmation; creating and changing users in the TUI; the pages Directory, Groups and Fields of the panel; own SSH keys and details on the user page; the import of LDIF and CSV files with the password hashes they hold; the import from an LDAP or AD server (`[migration]`) and keeping its passwords at sign-in; changing the own password over LDAP; NT hashes for the members of one group (docs/vault.md); the Import page of the panel with the passwords of moved users; the states of moved passwords on the card of a user; the state of the NT hashes in the settings of the panel | the final deletion after `privacy.grace_days` |
 
 Without profiles the daemon starts with no LDAP listener; the API and the IPC socket work.
 
@@ -516,6 +516,23 @@ replaces the earlier one; the check is forgotten after the import, after 15 minu
 and at a restart of the core. The core keeps the checks of four sessions at once: a fifth is
 asked to try again in a few minutes. The import emits `admin_action` (`dir_import`) and
 `dir_import` (docs/events.md).
+
+### Passwords of moved users
+
+SPEC §26.3. The Import page counts the users moved from another directory: all of them, those
+with a password here, those without one (with a link to the list of users with the filter
+«Moved, no password») and those that must change the password. With a server in `[migration]` it
+also shows the last day passwords are kept at sign-in: until then a moved user without a password
+here signs in with the password of the server, which is then kept here.
+
+- `admin` changes the last day on the page; it is kept in the store and takes precedence over
+  `migration.capture_until`. «Return to the configuration file» removes it. A past day ends the
+  keeping at once. Both are sensitive actions and emit `admin_action` (`dir_capture_set`,
+  `dir_capture_reset`).
+- The other roles see the day without the form. Without a server the page shows only the numbers.
+- The card of a moved user says where its password came from (kept at sign-in or moved with the
+  import), marks one that breaks the rules «Must be changed», and for a user without one, until
+  when signing in with the password of the server keeps it.
 
 ## Changes and history
 

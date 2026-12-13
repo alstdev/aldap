@@ -33,12 +33,24 @@ type ImportSource struct {
 	// CaptureUntil ends the keeping of passwords at sign-in; nil when
 	// they are not kept.
 	CaptureUntil *time.Time `json:"capture_until,omitempty"`
+	// CaptureStored reports a day set in the panel.
+	CaptureStored bool `json:"capture_stored"`
+}
+
+// MovedPasswords counts the users moved from another directory by their
+// passwords here.
+type MovedPasswords struct {
+	Moved      int `json:"moved"`
+	Own        int `json:"own"`
+	Without    int `json:"without"`
+	MustChange int `json:"must_change"`
 }
 
 // ImportInfo is what the Import page shows before a check.
 type ImportInfo struct {
-	Source   *ImportSource `json:"source,omitempty"`
-	MaxBytes int64         `json:"max_bytes"`
+	Source    *ImportSource   `json:"source,omitempty"`
+	MaxBytes  int64           `json:"max_bytes"`
+	Passwords *MovedPasswords `json:"passwords,omitempty"`
 }
 
 // ImportCounts are the numbers of entries of one kind.
@@ -151,6 +163,20 @@ type importRun struct {
 func (c *Client) AdminImportInfo(ctx context.Context, who Caller) (ImportInfo, error) {
 	var out ImportInfo
 	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"dir/import", nil, &out)
+}
+
+// AdminImportCapture sets the last moment passwords of moved users are
+// kept at sign-in; a nil until returns it to the configuration file.
+func (c *Client) AdminImportCapture(ctx context.Context, who Caller, until *time.Time) (ImportInfo, error) {
+	var out ImportInfo
+	path := adminPrefix + "dir/import/capture"
+	if until == nil {
+		return out, c.do(ctx, who, http.MethodDelete, path, nil, &out)
+	}
+	in := struct {
+		Until *time.Time `json:"until"`
+	}{until}
+	return out, c.do(ctx, who, http.MethodPut, path, in, &out)
 }
 
 // AdminImportCheck checks a file, or the server, for an import. A file

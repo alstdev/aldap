@@ -67,6 +67,15 @@ type settingsPage struct {
 	Breached string
 	// Form is true for an administrator who may change the values.
 	Form bool
+	// NT is the state of the NT hashes; nil without own passwords.
+	NT *ntView
+}
+
+// ntView is the state of the NT hashes, set in the configuration file.
+type ntView struct {
+	Enabled  bool
+	Group    string
+	Accounts string
 }
 
 // partView is one group of values for the template.
@@ -235,6 +244,9 @@ func (h *Handler) settingsPage(w http.ResponseWriter, base *panelPage, s core.Se
 	}
 	if status != http.StatusOK {
 		p.Error = p.T("settings.error")
+	}
+	if nt := s.NTHash; nt != nil {
+		p.NT = &ntView{Enabled: nt.Enabled, Group: nt.Group, Accounts: p.Num(nt.Accounts)}
 	}
 	h.render.Render(w, status, "settings", p)
 }

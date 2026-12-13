@@ -64,8 +64,9 @@ func (d *daemon) buildMigration() error {
 		target := m.TargetOU
 		src.TargetUnit = func() (string, error) { return v.unitByDN(target) }
 	}
+	// A day set in the panel takes precedence over capture_until.
 	end, _ := m.CaptureEnd()
-	capture := &migrate.Capture{Server: up, Kind: m.Kind, BaseDN: m.BaseDN, Users: uf, Until: func() time.Time { return end },
+	capture := &migrate.Capture{Server: up, Kind: m.Kind, BaseDN: m.BaseDN, Users: uf, Until: func() time.Time { return v.pw.CaptureUntil(end) },
 		SourceOf: v.dir.SourceOf, Vault: v.pw, Events: d.events, Logger: d.log, Now: v.now}
 	d.migration = &migration{up: up, src: src, capture: capture}
 	return nil
@@ -83,11 +84,72 @@ func (d *daemon) importSource() *webapi.ImportSource {
 	if !m.KeepTree {
 		out.TargetOU = m.TargetOU
 	}
-	if end, ok := m.CaptureEnd(); ok {
+	end, ok := m.CaptureEnd()
+	if v := d.state.vault; v != nil && v.pw != nil {
+		if stored, set, err := v.pw.CaptureOverride(); err == nil && set {
+			end, ok, out.CaptureStored = stored, !stored.IsZero(), true
+		}
+	}
+	if ok {
 		end = end.UTC()
 		out.CaptureUntil = &end
 	}
 	return out
+}
+
+// movedPasswords counts the users moved from another directory by their
+// passwords here (SPEC §26.3).
+func (c *controller) movedPasswords() (webapi.MovedPasswords, error) {
+	v, err := c.ownPasswords()
+	if err != nil {
+		return webapi.MovedPasswords{}, err
+	}
+	keys, err := v.pw.PasswordKeys()
+	if err != nil {
+		return webapi.MovedPasswords{}, vaultAPIError(err)
+	}
+	must, err := v.pw.MustChangeKeys()
+	if err != nil {
+		return webapi.MovedPasswords{}, vaultAPIError(err)
+	}
+	var out webapi.MovedPasswords
+	for _, ca := range c.daemon().copyAccounts() {
+		if !ca.moved {
+			continue
+		}
+		out.Moved++
+		switch key := ca.acct.Key(); {
+		case !keys[key]:
+			out.Without++
+		case must[key]:
+			out.Own++
+			out.MustChange++
+		default:
+			out.Own++
+		}
+	}
+	return out, nil
+}
+
+// setCapture keeps the end of keeping passwords at sign-in in the store;
+// nil returns it to capture_until. It needs a server in [migration].
+func (c *controller) setCapture(until *time.Time) error {
+	v, err := c.ownPasswords()
+	if err != nil {
+		return err
+	}
+	if c.daemon().migrationSource() == nil {
+		return migrate.ErrNoSource
+	}
+	if until == nil {
+		err = v.pw.ResetCaptureUntil()
+	} else {
+		err = v.pw.SetCaptureUntil(*until)
+	}
+	if err != nil {
+		return vaultAPIError(err)
+	}
+	return nil
 }
 
 // migrationSource returns the server of [migration] of the generation,

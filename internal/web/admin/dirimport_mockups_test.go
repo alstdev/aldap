@@ -3,8 +3,10 @@ package admin
 import (
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
+	"aldap/internal/web/core"
 	"aldap/internal/web/webtest"
 )
 
@@ -18,15 +20,14 @@ func importEnv(t *testing.T, lang string) *env {
 }
 
 // importMockups are the pages of the import and their mockups. The
-// differences are listed in docs/DECISIONS.md («Import page»): the
-// section of the passwords of moved users comes with stage 28e; a single
+// differences are listed in docs/DECISIONS.md («Import page»): a single
 // unit is a unit, not the top level; a report names entries by their
 // login or name, as the core keeps no display names of skipped entries;
 // the rule of a user name says how it starts; the dates of the panel
 // write no «р.».
 var importMockups = []dirMockup{
 	{mockup: "admin-import.html", page: getPage(pathImport + "?notice=import-done&created=398&updated=3&skipped=5"), status: http.StatusOK,
-		onlyMockup: langs(append([]string{"dc=example,dc=org"}, movedPasswords["en"]...), append([]string{"dc=example,dc=org"}, movedPasswords["uk"]...)),
+		onlyMockup: langs([]string{"dc=example,dc=org"}, []string{"dc=example,dc=org"}),
 		onlyPage: langs([]string{"dc=example,dc=org / people / contractors", "dc=example,dc=org / service"},
 			[]string{"dc=example,dc=org / people / contractors", "dc=example,dc=org / service"})},
 	{mockup: "admin-import-report.html", page: func(t *testing.T, e *env) resp {
@@ -48,21 +49,6 @@ var importMockups = []dirMockup{
 				"Запис", "salesou=sales,dc=example,dc=org", "n.melnykuid=n.melnyk,ou=sales,dc=example,dc=org", "І ще 396 записів."))},
 }
 
-// movedPasswords is the section of the passwords of moved users of the
-// mockup of the Import page (stage 28e).
-var movedPasswords = map[string][]string{
-	"en": {"Passwords of moved users",
-		"Until this day, a moved user without a password here signs in with the password of the directory server. When the server accepts it, the password is kept here, and from then on only this service checks it.",
-		"Moved users", "412", "With a password here", "287", "Without a password", "125 ·", "Show", "Must change the password", "14",
-		"Last day", "Set here.", "Save the date", "Return to the configuration file",
-		"After this day, users without a password sign in only after setting one with a password link."},
-	"uk": {"Паролі перенесених користувачів",
-		"До цього дня перенесений користувач, у якого тут немає пароля, входить із паролем сервера каталогу. Якщо сервер його приймає, пароль зберігається тут, і відтоді його перевіряє лише цей сервіс.",
-		"Перенесено користувачів", "412", "З паролем тут", "287", "Без пароля", "125 ·", "Показати", "Мають змінити пароль", "14",
-		"Останній день", "Задано тут.", "Зберегти дату", "Повернути дату з конфігураційного файлу",
-		"Після цього дня користувачі без пароля входять, лише встановивши пароль за посиланням."},
-}
-
 // reportNames: the mockup of a report names entries by display name, the
 // page by login or name.
 var reportNames = struct{ mockup, mockupUK, page []string }{
@@ -81,6 +67,52 @@ var reportNames = struct{ mockup, mockupUK, page []string }{
 		"m.oliinyk", "l.moroz", "r.usenko", "s.vasylenko",
 		"m.pavlenkouid=m.pavlenko,ou=sales,dc=old,dc=example,dc=org", "o.rudenkouid=o.rudenko,ou=people,dc=old,dc=example,dc=org",
 		"o.savchukuid=o.savchuk,ou=finance,dc=old,dc=example,dc=org"},
+}
+
+// mockupSection is the part of the visible text of a page from the
+// heading from up to the footer.
+func mockupSection(t *testing.T, texts []string, from string) []string {
+	t.Helper()
+	start := slices.Index(texts, from)
+	if start < 0 {
+		t.Fatalf("no %q in %q", from, texts)
+	}
+	out := texts[start:]
+	for i, s := range out {
+		if strings.HasPrefix(s, "ALDAP ") {
+			return out[:i]
+		}
+	}
+	return out
+}
+
+// TestSettingsNT_MatchesMockup compares the part of the settings about
+// the NT hashes with its mockup, in both languages; the rest of the
+// mockup is the settings page as it is.
+func TestSettingsNT_MatchesMockup(t *testing.T) {
+	t.Parallel()
+	heading := map[string]string{"en": "NT hashes", "uk": "NT-хеші"}
+	for _, lang := range []string{"en", "uk"} {
+		e := dirEnv(t, lang)
+		e.core.set(func(f *fakeCore) {
+			f.settings.NTHash = &core.NTHash{Enabled: true, Group: "cn=network-admins,ou=groups,dc=example,dc=org", Accounts: 7}
+		})
+		r := e.get(pathSettings)
+		if r.Code != http.StatusOK {
+			t.Fatalf("%s: %d", lang, r.Code)
+		}
+		webtest.CheckNoInline(t, lang+"/admin-settings-nt-hash.html", r.body)
+		sameText(t, lang+"/admin-settings-nt-hash.html", mockupSection(t, pageText(r.body, false), heading[lang]),
+			mockupSection(t, mockupText(t, lang, "admin-settings-nt-hash.html"), heading[lang]), nil, nil)
+		// Off: the state and where it is set, no count and no warning.
+		e.core.set(func(f *fakeCore) { f.settings.NTHash = &core.NTHash{} })
+		got := mockupSection(t, pageText(e.get(pathSettings).body, false), heading[lang])
+		want := map[string][]string{"en": {"NT hashes", "State", "Off", "It is set in the configuration file."},
+			"uk": {"NT-хеші", "Стан", "Вимкнено", "Його задають у конфігураційному файлі."}}
+		if !slices.Equal(got, want[lang]) {
+			t.Errorf("%s off: %q", lang, got)
+		}
+	}
 }
 
 // TestImport_MatchesMockups compares the pages of the import with their

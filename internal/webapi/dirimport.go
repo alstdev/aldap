@@ -25,6 +25,13 @@ import (
 // ActionDirImport is the admin_action of an import applied in the panel.
 const ActionDirImport = "dir_import"
 
+// Actions of admin_action for the end of keeping passwords at sign-in
+// (SPEC §26.3).
+const (
+	ActionCaptureSet   = "dir_capture_set"
+	ActionCaptureReset = "dir_capture_reset"
+)
+
 // Bounds of the checks of the Import page.
 const (
 	// maxPendingImports bounds the files the core keeps for checks: one
@@ -52,9 +59,28 @@ type ImportSource struct {
 	// into TargetOU.
 	KeepTree bool   `json:"keep_tree"`
 	TargetOU string `json:"target_ou,omitempty"`
-	// CaptureUntil ends the keeping of passwords at sign-in (SPEC §26.3);
-	// nil when they are not kept.
+	// CaptureUntil ends the keeping of passwords at sign-in (SPEC §26.3):
+	// the day set in the panel, else capture_until; nil when passwords are
+	// not kept.
 	CaptureUntil *time.Time `json:"capture_until,omitempty"`
+	// CaptureStored reports that CaptureUntil was set in the panel and
+	// takes precedence over the configuration file.
+	CaptureStored bool `json:"capture_stored"`
+}
+
+// MovedPasswords counts the users moved from another directory by their
+// passwords here (SPEC §26.3).
+type MovedPasswords struct {
+	Moved int `json:"moved"`
+	// Own have a password here; MustChange of them must change it.
+	Own        int `json:"own"`
+	Without    int `json:"without"`
+	MustChange int `json:"must_change"`
+}
+
+// CaptureRequest sets the end of keeping passwords at sign-in.
+type CaptureRequest struct {
+	Until *time.Time `json:"until"`
 }
 
 // ImportInfo is what the Import page shows before a check.
@@ -63,6 +89,8 @@ type ImportInfo struct {
 	Source *ImportSource `json:"source,omitempty"`
 	// MaxBytes is the largest file a check takes.
 	MaxBytes int64 `json:"max_bytes"`
+	// Passwords counts the moved users by their passwords.
+	Passwords *MovedPasswords `json:"passwords,omitempty"`
 }
 
 // ImportOmitted counts the items of each list of a report that the
@@ -201,11 +229,81 @@ func (s *Server) handleDirImportInfo(w http.ResponseWriter, _ *http.Request, _ *
 	if _, ok := s.importer(w); !ok {
 		return
 	}
+	out, err := s.importInfo()
+	if err != nil {
+		s.captureError(w, err)
+		return
+	}
+	writeJSON(w, out)
+}
+
+// importInfo is what the Import page shows before a check.
+func (s *Server) importInfo() (ImportInfo, error) {
 	out := ImportInfo{MaxBytes: migrate.MaxFile}
 	if s.o.ImportSource != nil {
 		out.Source = s.o.ImportSource()
 	}
+	if s.o.MovedPasswords != nil {
+		pw, err := s.o.MovedPasswords()
+		if err != nil {
+			return ImportInfo{}, err
+		}
+		out.Passwords = &pw
+	}
+	return out, nil
+}
+
+// handleCaptureSet keeps the end of keeping passwords at sign-in in the
+// store: it takes precedence over capture_until (SPEC §26.3).
+func (s *Server) handleCaptureSet(w http.ResponseWriter, r *http.Request, c *call) {
+	if _, ok := s.importer(w); !ok {
+		return
+	}
+	var req CaptureRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	if req.Until == nil || req.Until.IsZero() {
+		writeError(w, http.StatusBadRequest, "bad_request", "until is required")
+		return
+	}
+	s.setCapture(w, c, req.Until, ActionCaptureSet, req.Until.UTC().Format(time.RFC3339))
+}
+
+// handleCaptureReset returns the end of keeping passwords at sign-in to
+// capture_until.
+func (s *Server) handleCaptureReset(w http.ResponseWriter, _ *http.Request, c *call) {
+	if _, ok := s.importer(w); !ok {
+		return
+	}
+	s.setCapture(w, c, nil, ActionCaptureReset, "migration.capture_until")
+}
+
+func (s *Server) setCapture(w http.ResponseWriter, c *call, until *time.Time, action, target string) {
+	if s.o.SetCapture == nil {
+		writeError(w, http.StatusConflict, "no_source", "no directory server is set in [migration]")
+		return
+	}
+	if err := s.o.SetCapture(until); err != nil {
+		s.captureError(w, err)
+		return
+	}
+	s.action(c, action, target)
+	out, err := s.importInfo()
+	if err != nil {
+		s.captureError(w, err)
+		return
+	}
 	writeJSON(w, out)
+}
+
+// captureError writes the refusal of the passwords of moved users.
+func (s *Server) captureError(w http.ResponseWriter, err error) {
+	if errors.Is(err, migrate.ErrNoSource) {
+		writeError(w, http.StatusConflict, "no_source", err.Error())
+		return
+	}
+	s.panelError(w, err)
 }
 
 // longCall gives a check or an import the time a large directory needs:

@@ -28,6 +28,7 @@ var filterKeys = []struct{ value, key string }{
 	{core.FilterDisabled, "users.filter.disabled"},
 	{core.FilterNoPassword, "users.filter.no_password"},
 	{core.FilterLocked, "users.filter.locked"},
+	{core.FilterMovedNoPassword, "users.filter.moved_no_password"},
 }
 
 // filterView is one filter of the list with its count.
@@ -92,7 +93,7 @@ func cardHref(dn string) string {
 
 // userQuery reads the search, the filter and the page of the list from
 // its address; false for an address the page never links.
-func userQuery(in url.Values, vault bool) (core.UserQuery, bool) {
+func userQuery(in url.Values, vault, standalone bool) (core.UserQuery, bool) {
 	q := core.UserQuery{Q: strings.TrimSpace(in.Get("q")), Filter: in.Get("filter"), Page: 1, PerPage: usersPerPage}
 	if len(q.Q) > maxSearchLen {
 		return q, false
@@ -101,8 +102,9 @@ func userQuery(in url.Values, vault bool) (core.UserQuery, bool) {
 	for _, f := range filterKeys {
 		known = known || f.value == q.Filter
 	}
-	// Without own passwords nothing tells who has none.
-	if !known || (q.Filter == core.FilterNoPassword && !vault) {
+	// Without own passwords nothing tells who has none; only the own
+	// directory has moved users.
+	if !known || (q.Filter == core.FilterNoPassword && !vault) || (q.Filter == core.FilterMovedNoPassword && !standalone) {
 		return q, false
 	}
 	if q.Filter == "" {
@@ -123,7 +125,7 @@ func (h *Handler) users(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	q, ok := userQuery(r.URL.Query(), base.Vault())
+	q, ok := userQuery(r.URL.Query(), base.Vault(), base.Standalone())
 	if !ok {
 		h.Fail(w, r, http.StatusNotFound)
 		return
@@ -148,7 +150,8 @@ func (h *Handler) users(w http.ResponseWriter, r *http.Request) {
 	p := usersPage{panelPage: base, Query: q.Q, Filter: q.Filter}
 	for _, f := range filterKeys {
 		n, counted := list.Counts[f.value]
-		if !counted {
+		// Moved users without a password are a filter while there are any.
+		if !counted || (f.value == core.FilterMovedNoPassword && n == 0 && q.Filter != f.value) {
 			continue
 		}
 		p.Filters = append(p.Filters, filterView{Href: usersHref(q.Q, f.value, 1),
@@ -243,6 +246,35 @@ func passwordText(cat *ui.Catalog, u *core.User, now time.Time) string {
 	return cat.T("users.password.none")
 }
 
+// passwordOrigins are the notes of the passwords moved from another
+// directory.
+var passwordOrigins = map[string]string{core.ViaCapture: "user.password.captured", core.ViaImport: "user.password.moved"}
+
+// passwordNote says where the own password came from and whether the
+// user must change it; for a moved user without one, until when signing
+// in with the password of the directory server keeps it here.
+func passwordNote(cat *ui.Catalog, card *core.UserCard, now time.Time) string {
+	u := &card.User
+	if !u.OwnPassword {
+		if card.Moved && card.CaptureUntil != nil && card.CaptureUntil.After(now) {
+			return cat.T("user.password.capture_until", "date", cat.DayYear(*card.CaptureUntil))
+		}
+		return ""
+	}
+	pw := card.Password
+	if pw == nil {
+		return ""
+	}
+	var parts []string
+	if key, ok := passwordOrigins[pw.Via]; ok {
+		parts = append(parts, cat.T(key))
+	}
+	if pw.MustChange {
+		parts = append(parts, cat.T("user.password.must_note"))
+	}
+	return strings.Join(parts, " ")
+}
+
 // lastSignIn describes the last sign-in the event buffer still holds.
 func lastSignIn(cat *ui.Catalog, u *core.User, now time.Time) (text, iso string) {
 	last, failed := u.LastLogin, false
@@ -332,6 +364,10 @@ type userPage struct {
 	Blocked     bool
 	Locks       []lockView
 	Password    string
+	// MustChange marks a password the user must change.
+	MustChange *ui.Chip
+	// PasswordNote says where the password came from.
+	PasswordNote string
 	// HasLink reports a valid link for setting the password.
 	HasLink bool
 	// LinkAdminOnly reports an account with a role in the panel seen by
@@ -422,6 +458,10 @@ func (p *userPage) account(card *core.UserCard) {
 		p.Locks = append(p.Locks, lockOf(cat, l, p.Now))
 	}
 	p.Password, p.App = passwordText(cat, u, p.Now), p.T("user.app.none")
+	p.PasswordNote = passwordNote(cat, card, p.Now)
+	if pw := card.Password; pw != nil && pw.MustChange && u.OwnPassword {
+		p.MustChange = &ui.Chip{Kind: "warn", Icon: "warning", Text: p.T("user.password.must_change")}
+	}
 	p.HasLink = u.Link != nil && u.Link.Purpose == purposePassword
 	p.LinkAdminOnly = card.PanelRole != "" && !p.Admin()
 	if u.TOTP {

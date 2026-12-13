@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.31.0]
+- Stage 28e: the Import page of the panel counts the users moved from another directory: those with a password here, those without one (with a link to their list) and those that must change it (docs/standalone.md «Passwords of moved users»). With a server in `[migration]` an administrator changes the last day passwords of moved users are kept at sign-in; the day is kept by the service and takes precedence over `migration.capture_until` until it is returned to the configuration file. Other roles see the day without the form.
+- The list of users has the filter «Moved, no password» in `standalone`. The card of a user says where the own password came from (kept at sign-in or moved with the import), marks one that breaks the password rules «Must be changed», and for a moved user without one says until when signing in with the password of the directory server keeps it.
+- The settings page shows the state of the NT hashes: on for the members of a group or off, and the number of accounts with one; it is set in the configuration file only.
+- Web API of the panel: `PUT` and `DELETE dir/import/capture`, `passwords` and `source.capture_stored` in `GET dir/import`, the filter `moved_no_password` of `GET users`, `password`, `moved` and `capture_until` in `GET users/{account}`, `nt_hash` in `GET settings` (docs/web-api.md); `admin_action` with `action = dir_capture_set` and `dir_capture_reset`.
+
 ## [0.30.0]
 - Stage 28d: the Import page of the panel (`server.mode = "standalone"`, docs/standalone.md «Import page»). An administrator checks an LDIF or CSV file of up to 10 MB, or the server of `[migration]`, reads the report — what would be created, updated, left as it is and skipped, with the reasons, the fields that are not moved and the password hashes that are not — and imports exactly that check with its confirmation. When the directory changed meanwhile, the new report is shown before anything is imported; a check that changes nothing cannot be imported. Viewers and operators see the page without the forms.
 - Web API of the panel: `GET dir/import`, `POST dir/import/check`, `GET dir/import/check/{id}`, `POST dir/import` (docs/web-api.md); `admin_action` with `action = dir_import`.

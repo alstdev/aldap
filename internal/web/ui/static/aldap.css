@@ -288,6 +288,7 @@ th.right,td.right{text-align:right}
 .values dt{font-size:.875rem;color:var(--muted)}
 .values dd{margin:0;overflow-wrap:anywhere}
 .values-one{grid-template-columns:minmax(0,1fr)}
+.values-narrow{grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
 .rows{align-self:stretch;list-style:none;margin:0;padding:0}
 .rows>li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;padding:8px 0;border-bottom:1px solid var(--line)}
 .key{min-width:0;display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
@@ -318,6 +319,7 @@ th.right,td.right{text-align:right}
 .box h2{font-size:1.125rem}
 .box h3{margin:8px 0 0;font-size:1rem}
 .box .table-box,.box .form-stack,.box .more{align-self:stretch}
+.box-full{max-width:none}
 .box-warn{flex-direction:row;gap:12px;padding:16px 20px;background:var(--warn-bg);border-color:var(--warn)}
 .box-warn>.icon{flex:none;margin-top:2px;color:var(--warn)}
 .box-warn h2{font-size:1.0625rem}

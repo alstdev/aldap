@@ -253,6 +253,9 @@ func TestPanel_Requests(t *testing.T) {
 	if p.lastQuery != (UserQuery{Q: "Dan", Filter: FilterLocked, Page: 3, PerPage: 7}) {
 		t.Errorf("query: %+v", p.lastQuery)
 	}
+	if r := e.as(l, "GET", "users?filter=moved_no_password", nil); r.status != http.StatusOK || p.lastQuery.Filter != FilterMovedNoPassword {
+		t.Errorf("moved without a password: %d %+v", r.status, p.lastQuery)
+	}
 	e.as(l, "GET", "users", nil)
 	if p.lastQuery != (UserQuery{Filter: FilterAll, Page: 1, PerPage: DefaultPerPage}) {
 		t.Errorf("default query: %+v", p.lastQuery)
