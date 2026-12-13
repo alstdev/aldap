@@ -21,7 +21,7 @@ import (
 // The pages are served over HTTPS with a certificate made for the run,
 // on a loopback address only; the browser has to accept it. Sign in as
 // j.smith with the password and the 2FA code of fake_test.go.
-// ALDAP_WEB_PREVIEW_MODE sets the mode (vault or proxy).
+// ALDAP_WEB_PREVIEW_MODE sets the mode (vault, proxy or standalone).
 func TestPreview(t *testing.T) {
 	addr := os.Getenv("ALDAP_WEB_PREVIEW")
 	if addr == "" {
@@ -31,10 +31,15 @@ func TestPreview(t *testing.T) {
 	if err != nil || !net.ParseIP(host).IsLoopback() {
 		t.Fatalf("ALDAP_WEB_PREVIEW must be a loopback address with a port, got %q", addr)
 	}
-	fc := newFakeCore()
-	if m := os.Getenv("ALDAP_WEB_PREVIEW_MODE"); m == core.ModeProxy {
+	fc, now := newFakeCore(), testNow
+	switch m := os.Getenv("ALDAP_WEB_PREVIEW_MODE"); m {
+	case core.ModeProxy:
 		fc.mode = m
 		fc.overview.WithPassword = nil
+	case core.ModeStandalone:
+		fc.standalone()
+		fc.confirmed(252 * time.Second)
+		now = dirNow
 	}
 	for i, base := range []string{"dc=chat,dc=example,dc=org", "dc=wiki,dc=example,dc=org", "dc=crm,dc=example,dc=org"} {
 		fc.apps[i].Transport, fc.apps[i].Upstream, fc.apps[i].VirtualBase, fc.apps[i].Cache = "ldaps", "ad", base, "replica"
@@ -55,7 +60,7 @@ func TestPreview(t *testing.T) {
 		fc.cards[dnBlocked] = b
 	}
 	fc.stale = true
-	h, err := New(Options{Core: fc, Now: func() time.Time { return testNow }, Version: testVersion})
+	h, err := New(Options{Core: fc, Now: func() time.Time { return now }, Version: testVersion})
 	if err != nil {
 		t.Fatal(err)
 	}
