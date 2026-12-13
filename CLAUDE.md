@@ -105,6 +105,7 @@ make fuzz           # 2 хв fuzz на ldapfilter/dn/ber
 - Samba-тест, що перевіряє, який DC обслуговує запит, спершу чекає стану `up` усіх серверів (`/v1/upstreams`): відразу після старту запит іде на перший `up` (`SPEC.md` §5.2), а основний DC може бути ще `unknown`.
 - Тести `cmd/aldap`, що беруть порт через `freePort` і потім запускають `testdir.StartFixture`, зрідка падають з `address already in use`: ядро віддає фікстурі щойно звільнений порт. Це вада тестового помічника, не коду; прогін повторити.
 - У CI зрідка падають тести часу (`TestAudit25e_LoweredCosts_PlaceholderNotFaster`): повторити лише впалі завдання (`gh api -X POST repos/<owner>/<repo>/actions/runs/<id>/rerun-failed-jobs`), без нового push; чекати результату, лише коли повтор уже почався, інакше опитування поверне старий. Випадкове значення в тесті сканера секретів брати з ентропією не нижче 4: правило gitleaks бачить лише від 3,5.
+- `make privacy` вважає адресою пошти тип ключа SSH `sk-ecdsa-sha2-nistp256` із суфіксом OpenSSH `@openssh.com`: у тестових даних писати константи `golang.org/x/crypto/ssh` (`ssh.KeyAlgoSKECDSA256`).
 
 # Compact instructions
 При стисненні контексту зберігати:

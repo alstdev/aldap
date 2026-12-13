@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/crypto/ssh"
+
 	"aldap/internal/web/core"
 	"aldap/internal/web/webtest"
 )
@@ -31,7 +33,7 @@ func ownEntryOf(f *fakeCore) {
 	f.account.Directory = &core.PortalDirectory{Name: "Olena Koval", Version: 7, Keys: true,
 		SSHKeys: []core.DirSSHKey{
 			{Type: "ssh-ed25519", Comment: "olena@laptop", Fingerprint: laptopFP, Added: &laptop},
-			{Type: "sk-ecdsa-sha2-nistp256@openssh.com", Comment: "olena@yubikey", Fingerprint: yubikeyFP, Added: &yubikey},
+			{Type: ssh.KeyAlgoSKECDSA256, Comment: "olena@yubikey", Fingerprint: yubikeyFP, Added: &yubikey},
 		},
 		Fields: []core.PortalField{
 			{Name: "room", Labels: core.DirLabels{EN: "Room", UK: "Кабінет"}, Type: core.FieldString, Values: []string{"214"}},
