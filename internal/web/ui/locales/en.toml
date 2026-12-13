@@ -312,6 +312,7 @@ web_blocked = "Sign-in to the web interface temporarily locked"
 admin_action = "Administrator action"
 settings_changed = "Settings changed"
 dir_changed = "Directory entry changed"
+dir_import = "Import into the directory"
 [event.lock_failures]
 one = "Temporary lock after {n} failed sign-in"
 other = "Temporary lock after {n} failed sign-ins"
