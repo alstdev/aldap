@@ -283,6 +283,132 @@ func TestStage27_PanelOverStandalone(t *testing.T) {
 	}
 }
 
+// TestStage27_GroupsAndFields is TESTING 113, 115 and 116 for groups and
+// fields on a real core: the emergency administrator adds a field of
+// users, creates two groups, adds members, is refused a cycle, renames a
+// group after the check of the DN, is asked to confirm a new type of a
+// field with values, and deletes a group and the field with the 2FA code.
+func TestStage27_GroupsAndFields(t *testing.T) {
+	p := startOwnPanel(t)
+	p.do(http.MethodGet, "/sign-in?account=emergency", nil)
+	p.must("sign-in", p.do(http.MethodPost, "/sign-in", url.Values{"csrf": {p.cookies["__Host-aldap-admin-form"]}, "account": {"emergency"},
+		"username": {tRescueUser}, "password": {tRescuePass}, "otp": {p.code()}}), http.StatusSeeOther)
+
+	// A field of users, then a user with a value of it.
+	p.must("field", p.post("/fields/new", url.Values{"kind": {"user"}, "name": {"room"}, "len": {"Room"}, "luk": {"Кабінет"},
+		"type": {"string"}, "personal": {"on"}}), http.StatusSeeOther)
+	fields := p.must("fields", p.do(http.MethodGet, "/fields", nil), http.StatusOK)
+	if !strings.Contains(fields.body, `href="/fields/field?name=room"`) {
+		t.Fatalf("the list of fields:\n%s", fields.body)
+	}
+	tree := p.must("directory", p.do(http.MethodGet, "/directory", nil), http.StatusOK)
+	people, groupsUnit := unitOf(t, tree.body, "people"), unitOf(t, tree.body, "groups")
+	p.must("user", p.post("/directory/user/new", url.Values{"unit": {people}, "uid": {"o.koval"}, "sn": {"Koval"}, "state": {"enabled"},
+		"f-room": {"12B"}}), http.StatusSeeOther)
+
+	// The groups go to the unit groups by default.
+	form := p.must("new group", p.do(http.MethodGet, "/groups/new", nil), http.StatusOK)
+	if !strings.Contains(form.body, `<option value="`+groupsUnit+`" selected>`) {
+		t.Fatalf("the form of a new group does not choose the unit groups:\n%s", form.body)
+	}
+	a := p.must("developers", p.post("/groups/new", url.Values{"unit": {groupsUnit}, "cn": {"developers"}, "descr": {"Software developers"}}),
+		http.StatusSeeOther)
+	devURL, err := url.Parse(a.location)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev := devURL.Query().Get("id")
+	a = p.must("staff", p.post("/groups/new", url.Values{"unit": {groupsUnit}, "cn": {"staff"}}), http.StatusSeeOther)
+	staffURL, err := url.Parse(a.location)
+	if err != nil {
+		t.Fatal(err)
+	}
+	staff := staffURL.Query().Get("id")
+
+	// Members by name; a cycle is refused at the field.
+	p.must("member", p.post("/groups/members", url.Values{"id": {dev}, "member": {"o.koval"}, "otp": {p.code()}}), http.StatusSeeOther)
+	p.must("nested", p.post("/groups/members", url.Values{"id": {staff}, "member": {"developers"}}), http.StatusSeeOther)
+	cycle := p.must("cycle", p.post("/groups/members", url.Values{"id": {dev}, "member": {"staff"}}), http.StatusUnprocessableEntity)
+	if !strings.Contains(cycle.body, `id="am-error"`) || !strings.Contains(cycle.body, "A group cannot become a member of itself") {
+		t.Fatalf("the refused cycle:\n%s", cycle.body)
+	}
+	group := p.must("staff page", p.do(http.MethodGet, "/groups/group?id="+url.QueryEscape(staff), nil), http.StatusOK)
+	if !strings.Contains(group.body, "Direct: 1 group. With nested groups: 1 user.") {
+		t.Fatalf("the members of staff:\n%s", group.body)
+	}
+
+	// A rename shows the new DN first.
+	edit := p.must("edit", p.do(http.MethodGet, "/groups/edit?id="+url.QueryEscape(dev), nil), http.StatusOK)
+	change := formOf(t, edit.body, "/groups/edit")
+	for k, v := range map[string]string{"unit": groupsUnit, "cn": "builders", "descr": "Software developers"} {
+		change.Set(k, v)
+	}
+	check := p.must("DN check", p.post("/groups/edit", change), http.StatusOK)
+	if !strings.Contains(check.body, "cn=builders,ou=groups,dc=example,dc=org") {
+		t.Fatalf("the check of the DN:\n%s", check.body)
+	}
+	p.must("rename", p.post("/groups/edit", with(formOf(t, check.body, "/groups/edit"), "dn", "1")), http.StatusSeeOther)
+
+	// A new type of a field with values is confirmed with their number;
+	// a value that does not fit stops it.
+	page := p.must("field page", p.do(http.MethodGet, "/fields/field?name=room", nil), http.StatusOK)
+	retype := formOf(t, page.body, "/fields/field")
+	for k, v := range map[string]string{"len": "Room", "luk": "Кабінет", "type": "integer", "personal": "on"} {
+		retype.Set(k, v)
+	}
+	confirm := p.must("type", p.post("/fields/field", retype), http.StatusOK)
+	if !strings.Contains(confirm.body, `name="confirm" value="1"`) {
+		t.Fatalf("the confirmation of the type:\n%s", confirm.body)
+	}
+	refused := p.must("type refused", p.post("/fields/field", with(retype, "confirm", "1")), http.StatusUnprocessableEntity)
+	if !strings.Contains(refused.body, "1 user has a value that is not of the new type.") {
+		t.Fatalf("the refused type:\n%s", refused.body)
+	}
+
+	// Five minutes later the deletions ask for the code.
+	p.clk.add(6 * time.Minute)
+	page = p.must("delete field", p.do(http.MethodGet, "/fields/field?name=room&open=delete", nil), http.StatusOK)
+	if !strings.Contains(page.body, `name="code"`) || !strings.Contains(page.body, `name="confirm" value="1"`) {
+		t.Fatalf("the deletion of the field:\n%s", page.body)
+	}
+	p.must("field deleted", p.post("/fields/delete", with(formOf(t, page.body, "/fields/delete"), "code", p.code())), http.StatusSeeOther)
+	// Within five minutes of that code the group goes without one.
+	group = p.must("delete group", p.do(http.MethodGet, "/groups/group?id="+url.QueryEscape(staff)+"&open=delete", nil), http.StatusOK)
+	if strings.Contains(group.body, `name="code"`) {
+		t.Fatalf("the code is asked within five minutes:\n%s", group.body)
+	}
+	p.must("group deleted", p.post("/groups/delete", formOf(t, group.body, "/groups/delete")), http.StatusSeeOther)
+	group = p.must("marked", p.do(http.MethodGet, "/groups/group?id="+url.QueryEscape(staff), nil), http.StatusOK)
+	if !strings.Contains(group.body, "The group is marked for deletion") {
+		t.Fatalf("the group after the deletion:\n%s", group.body)
+	}
+	fields = p.must("fields", p.do(http.MethodGet, "/fields", nil), http.StatusOK)
+	if !strings.Contains(fields.body, "Values kept for 1 user") {
+		t.Fatalf("the deleted field:\n%s", fields.body)
+	}
+	p.r.d.state.bus.Flush()
+	for _, s := range []string{tRescuePass, totp.EncodeSecret(p.secret)} {
+		if strings.Contains(p.logs.String(), s) || strings.Contains(p.r.logs.String(), s) {
+			t.Fatal("a secret in the logs")
+		}
+	}
+}
+
+// unitOf returns the unit with the name in the tree of the page of the
+// directory.
+func unitOf(t *testing.T, body, name string) string {
+	t.Helper()
+	m := regexp.MustCompile(`href="/directory\?unit=([^"&]+)[^"]*"[^>]*><span>` + regexp.QuoteMeta(name) + `</span>`).FindStringSubmatch(body)
+	if m == nil {
+		t.Fatalf("no unit %s in:\n%s", name, body)
+	}
+	id, err := url.QueryUnescape(m[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
 // with adds pairs to a copy of a form.
 func with(v url.Values, pairs ...string) url.Values {
 	out := url.Values{}
