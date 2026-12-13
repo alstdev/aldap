@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.32.2]
+- Fixed: in `server.mode = "standalone"` every change of the directory took seconds when a profile had virtual groups with `members.ad_groups`: their members were looked up by scanning the whole directory, two scans per member. A lookup of one entry now goes straight to it; with 10,000 users and 20 such groups a change takes under a second instead of 23 s.
+- `deploy/compose/standalone.yml` sets `GOMEMLIMIT` (768 MiB under the 1 GiB limit of the container): without it a burst of binds with own passwords could take the process over the limit of the container, which then stops it.
+- Stage 29c: a load test of the own directory with 10,000 users and 1,000 groups (`make integration-load`, weekly in CI) and its results (docs/standalone.md «Load»); a test of a backup taken under load and restored on a new instance; backup, restore and moving from another directory in containers (docs/standalone.md «Backup and restore», «Import from a server»); the limitations and the threat model of the own directory and of Linux servers.
+
 ## [0.32.1]
 - Fixed: a client that sends the password policy request control with its bind, as SSSD does, was disconnected with «malformed request». The listener now reads every request control by its type, criticality and value and decodes the value only of the paged results control, the one it acts on; a control with a broken value is still refused. This affects every mode.
 - Stage 29b: connecting an application and a Linux server to the own directory (docs/standalone.md «Connecting an application», «Connecting a Linux server»): a profile of its own for the servers, SSSD settings for users, groups and SSH keys, and the lines of PAM for sshd that refuse a key of a disabled or removed account still kept in the cache of SSSD. `make integration-linux` signs in to a Linux server in a container with a key and a password and checks the refusals (`deploy/linux-client`, `.github/workflows/linux.yml`).

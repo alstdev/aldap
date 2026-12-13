@@ -1,0 +1,49 @@
+name: load
+
+# Load test of the own directory (make integration-load, docs/standalone.md
+# "Load"): 10,000 users and 1,000 groups, with the memory limits of the
+# standalone example. Weekly, on pull requests that touch the copy of the
+# profiles of the own directory, the test or the example, and by hand.
+# Capped at 15 minutes of Actions time.
+on:
+  schedule:
+    - cron: "17 4 * * 0"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - internal/vdir/own.go
+      - internal/vdir/groups.go
+      - internal/vdir/replica.go
+      - cmd/aldap/own.go
+      - cmd/aldap/load_test.go
+      - deploy/compose/standalone.yml
+      - .github/workflows/load.yml
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: auto
+
+concurrency:
+  group: load-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  load:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (SHA-256 repositories)
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with: { go-version-file: go.mod, cache: true }
+      - run: make integration-load
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: load-report
+          path: |
+            artifacts/load.txt
+            artifacts/load.json
+            artifacts/junit-load.xml

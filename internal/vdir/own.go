@@ -39,7 +39,7 @@ var ErrOwnBind = errors.New("the own directory has no directory passwords")
 // membership of the virtual groups among them (SPEC §25.3). Own is safe
 // for concurrent use.
 type Own struct {
-	snap atomic.Pointer[[]ownEntry]
+	snap atomic.Pointer[ownSnap]
 	// mu serializes searches: evaluating a filter memoizes the canonical
 	// DNs of an entry (entry.canonValues), and the profiles share entries.
 	mu sync.Mutex
@@ -50,16 +50,26 @@ type ownEntry struct {
 	noAccess bool
 }
 
+// ownSnap is one snapshot of the own directory. byDN holds the positions of
+// the entries by canonical DN, in snapshot order: equal DNs have equal
+// canonical forms, so a base search looks at these entries only instead of
+// the whole snapshot (a group of a profile is resolved with base searches,
+// two for each member).
+type ownSnap struct {
+	entries []ownEntry
+	byDN    map[string][]int
+}
+
 // NewOwn returns an own directory without entries; Set fills it.
 func NewOwn() *Own {
 	o := &Own{}
-	o.snap.Store(&[]ownEntry{})
+	o.snap.Store(&ownSnap{byDN: map[string][]int{}})
 	return o
 }
 
 // Set replaces the snapshot. Entries whose DN does not parse are left out.
 func (o *Own) Set(entries []OwnEntry) {
-	out := make([]ownEntry, 0, len(entries))
+	out := &ownSnap{entries: make([]ownEntry, 0, len(entries)), byDN: make(map[string][]int, len(entries))}
 	for _, oe := range entries {
 		dn, err := ldapfilter.ParseDN(oe.DN)
 		if err != nil {
@@ -71,13 +81,15 @@ func (o *Own) Set(entries []OwnEntry) {
 				e.add(name, vals...)
 			}
 		}
-		out = append(out, ownEntry{mockEntry: mockEntry{e: e, dn: dn}, noAccess: oe.NoAccess})
+		key := dn.Canonical()
+		out.byDN[key] = append(out.byDN[key], len(out.entries))
+		out.entries = append(out.entries, ownEntry{mockEntry: mockEntry{e: e, dn: dn}, noAccess: oe.NoAccess})
 	}
-	o.snap.Store(&out)
+	o.snap.Store(out)
 }
 
 // Len returns the number of entries of the snapshot.
-func (o *Own) Len() int { return len(*o.snap.Load()) }
+func (o *Own) Len() int { return len(o.snap.Load().entries) }
 
 // Name implements Searcher.
 func (o *Own) Name() string { return "directory" }
@@ -101,9 +113,11 @@ func (o *Own) Search(_ context.Context, req upstream.SearchRequest) (*upstream.R
 	res := &upstream.Result{Pages: 1, Server: "directory"}
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	for _, oe := range *o.snap.Load() {
+	snap := o.snap.Load()
+	// keep adds one entry in scope and reports whether the search goes on.
+	keep := func(oe *ownEntry) bool {
 		if oe.noAccess && !state {
-			continue
+			return true
 		}
 		var in bool
 		switch req.Scope {
@@ -115,13 +129,27 @@ func (o *Own) Search(_ context.Context, req upstream.SearchRequest) (*upstream.R
 			in = oe.dn.IsUnder(base)
 		}
 		if !in || oe.e.evaluate(f) != triTrue {
-			continue
+			return true
 		}
 		if req.SizeLimit > 0 && len(res.Entries) >= req.SizeLimit {
 			res.Truncated = true
-			break
+			return false
 		}
 		res.Entries = append(res.Entries, mockProject(oe.e, req.Attrs))
+		return true
+	}
+	if req.Scope == upstream.ScopeBase {
+		for _, i := range snap.byDN[base.Canonical()] {
+			if !keep(&snap.entries[i]) {
+				break
+			}
+		}
+		return res, nil
+	}
+	for i := range snap.entries {
+		if !keep(&snap.entries[i]) {
+			break
+		}
 	}
 	return res, nil
 }

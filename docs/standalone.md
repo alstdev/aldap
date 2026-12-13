@@ -467,6 +467,45 @@ aldapctl dir import --source --apply
 aldapctl dir apply --source --yes
 ```
 
+### In containers
+
+In `deploy/compose/standalone.yml` the core reads the server from its container, through the
+network `apps`: the name of the server must resolve there, and the firewall must let the container
+reach its port. The CA of the server and the password of the read account are secrets of the
+service `aldap`.
+
+1. Put the two files next to the other secrets, owned by user `65532` and readable by it alone:
+
+   ```bash
+   ( umask 077; cp old-dc-ca.pem standalone/secrets/old-dc-ca.pem )
+   ( umask 077; read -rsp 'Password of the read account: ' p && printf '%s' "$p" > standalone/secrets/old-dc-password )
+   sudo chown 65532:65532 standalone/secrets/old-dc-ca.pem standalone/secrets/old-dc-password    # rootless podman: podman unshare chown …
+   sudo chmod 0400 standalone/secrets/old-dc-ca.pem standalone/secrets/old-dc-password
+   ```
+
+2. In `standalone.yml`, service `aldap`: add `- old-dc-ca.pem` and `- old-dc-password` to
+   `secrets:`; in the list `secrets:` at the end add
+   `old-dc-ca.pem: { file: ./standalone/secrets/old-dc-ca.pem }` and
+   `old-dc-password: { file: ./standalone/secrets/old-dc-password }`.
+3. Add `[migration]` (above) to `standalone/aldap/aldap.toml` and start the core with it:
+
+   ```sh
+   docker compose -f standalone.yml up -d --wait aldap
+   ```
+
+4. Check, confirm and import inside the container:
+
+   ```sh
+   docker compose -f standalone.yml exec aldap aldapctl dir import --source
+   docker compose -f standalone.yml exec aldap aldapctl dir import --source --apply
+   docker compose -f standalone.yml exec aldap aldapctl dir apply --source --yes
+   ```
+
+5. Take a backup right after the import («Backup and restore» below).
+
+Once `capture_until` has passed, remove `[migration]`, the two secrets from `standalone.yml` and
+their files, and start the core again: the password of the read account is not needed any more.
+
 ### Passwords at sign-in
 
 SPEC §26.3. Until `capture_until` a moved user without an own password signs in with the password
@@ -778,11 +817,99 @@ Behaviour:
 
 ## Backup and restore
 
-`aldapctl store backup` copies `directory.db` together with `vault.db` and `replica.db`; the copies
-of all files are taken at one moment. In `standalone` a backup without `directory.db` is refused.
-The copy stays encrypted: without both halves of the key in force when it was taken it does not
-open.
+The store is the only copy of the own directory: ALDAP does not replicate it, and nothing rebuilds
+`directory.db`. Back it up regularly, keep the copies away from the host of the core, keep the two
+key halves apart from the copies and from each other, and try a restore on another instance before
+the directory is used.
 
-Restore: stop aldap, extract all three files into `store.dir` (owner the aldap user, mode `0600`),
-start aldap with the halves of the backup. The directory comes back whole, with the history of
-every entry.
+`aldapctl store backup` copies `directory.db` together with `vault.db` and `replica.db`; the copies
+of all files are taken at one moment, while ALDAP keeps working. In `standalone` a backup without
+`directory.db` is refused. The copy stays encrypted: without both halves of the key in force when
+it was taken it does not open. `TestStage29_RestoreUnderLoad` takes a backup while users are
+created, added to a group and given passwords and an application searches, and starts a new
+instance from it: the directory, the groups, the custom fields and the own passwords are in place.
+
+In containers (`deploy/compose/standalone.yml`), from the folder of the example:
+
+```sh
+docker compose -f standalone.yml exec aldap aldapctl store backup --out /var/lib/aldap/backup.tar --force
+docker compose -f standalone.yml cp aldap:/var/lib/aldap/backup.tar ./backup-$(date -u +%Y%m%d).tar
+```
+
+The built-in CA (`/var/lib/aldap/ca`) is not in the backup. A new instance creates a new CA, and
+every application and Linux server must then trust its certificate. To keep the CA, copy it out
+once and keep it as safe as the key halves: `ca.key` signs the certificates the applications trust.
+
+```sh
+docker compose -f standalone.yml cp aldap:/var/lib/aldap/ca ./ca-copy
+```
+
+Restore, on the same host or a new one: the folder of the example with its configuration and
+secrets, the key halves in force when the backup was taken in `standalone/secrets/store_half1` and
+`store_half2`.
+
+```sh
+docker compose -f standalone.yml down                      # if it runs; the volume stays
+mkdir -m 0700 restore && tar -xf backup-20270101.tar -C restore
+sudo chown -R 65532:65532 restore ca-copy && sudo chmod 0600 restore/*.db
+docker compose -f standalone.yml create aldap              # the container and its volume, not started
+docker compose -f standalone.yml cp -a restore/. aldap:/var/lib/aldap/store/
+docker compose -f standalone.yml cp -a ca-copy/. aldap:/var/lib/aldap/ca/    # only with a copy of the CA
+docker compose -f standalone.yml up -d --wait
+docker compose -f standalone.yml exec aldap aldapctl dir user list
+docker compose -f standalone.yml exec aldap aldapctl user list
+```
+
+- `docker compose cp` writes the files out with the owner of the command; `chown` gives them back
+  to user `65532`, and `cp -a` keeps that owner and the mode inside the volume. The files of the
+  backup replace those of the volume.
+- The last two commands show the users and their access, own passwords and 2FA as they were at
+  the moment of the backup.
+- Without the copy of the CA, copy the new CA certificate to the web containers, the applications
+  and the Linux servers, as at the first start (docs/web.md «Standalone»).
+- The directory comes back whole, with the history of every entry, the own passwords, 2FA and the
+  blocks of the moment of the backup; changes made after it are lost.
+
+Without containers: stop aldap, extract the three files into `store.dir` (owner the aldap user,
+mode `0600`), start aldap with the halves of the backup.
+
+## Load
+
+`make integration-load` (`TestLoad_TenThousand`; weekly in CI and on pull requests that change the
+copies of the profiles) fills the own directory with 10,000 users in ten units and 1,000 groups of
+10 to 40 users; every tenth group also holds two other groups. One profile in `cache.mode =
+replica` has 21 virtual groups: one of all users and 20 with the members of one group of the
+directory each. The memory limits are those of `deploy/compose/standalone.yml`: `GOMEMLIMIT` for
+the Go runtime, `mem_limit` for the whole process.
+
+Measured on 4 CPUs, ALDAP and the test client in one process:
+
+| What | Result |
+|---|---|
+| Fill in one transaction | 1.4 s |
+| One change (a new user), the copies of the profiles included | p50 0.72 s, p95 0.93 s |
+| Own password set with a link code | 0.15 s per account |
+| Restart until the copy of the profile is in force | 0.9 s |
+| Search by `uid`, 2,000 on one connection | p50 4.8 ms, p95 8.4 ms, at most 31 ms |
+| All 10,020 users with `memberOf`, pages of 500 | 0.18 s |
+| Users of one virtual group by `memberOf` | p50 7 ms, p95 25 ms |
+| The group of all users with its 10,020 members | 13 ms |
+| Bind with an own password, a new connection each | p50 129 ms, p95 160 ms |
+| Binds 8 at once | 12 per second, p50 0.61 s, p95 1.05 s |
+| Peak resident memory | 846 MiB (`mem_limit` 1 GiB, `GOMEMLIMIT` 768 MiB) |
+
+What follows from it:
+
+- Every change rebuilds the copies of the profiles before it returns, and changes run one after
+  another: at 10,000 users a change takes under a second. Move many entries with an import (one
+  transaction), not with one change each.
+- A bind with an own password computes one hash of `vault.hash` (64 MiB, at most 4 at once): the
+  processor, not the directory, bounds the rate of binds. Binds above `vault.hash.max_parallel`
+  wait up to 5 s and are then answered busy.
+- `GOMEMLIMIT` keeps the garbage of the hash computations under the limit of the container: without
+  it the peak was 1,183 MiB, above `mem_limit`, and the container would be stopped. Keep
+  `GOMEMLIMIT` below `mem_limit` when changing either (`TestComposeExample_Standalone_MemoryLimit`).
+- `profile.<name>.limits.max_result_size` (5,000 by default) also bounds paged searches: an
+  application that lists every user of a larger directory needs it raised.
+- `memberOf` of a profile lists its virtual groups only; a group of the own directory reaches a
+  profile as a virtual group with `members.ad_groups`.

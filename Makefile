@@ -99,6 +99,15 @@ integration-linux: ## Integration tests of a Linux server (SSSD, OpenSSH) in Doc
 	ALDAP_TEST_LINUX_IMAGE=$(LINUX_IMAGE) \
 	CGO_ENABLED=1 $(GOTESTSUM) $(GOTESTSUM_FLAGS) --junitfile artifacts/junit-linux.xml --jsonfile artifacts/linux.json -- -race -tags integration_linux -run '^TestLinux_' -timeout 10m ./cmd/aldap/
 
+.PHONY: integration-load
+# Load test of the own directory (docs/standalone.md, "Load"): 10,000 users,
+# 1,000 groups. Without -race, which slows the daemon several times; the
+# report goes to artifacts/load.txt.
+integration-load: ## Load test of standalone: 10,000 users, 1,000 groups (slow)
+	@mkdir -p artifacts
+	ALDAP_TEST_LOAD_REPORT=$(CURDIR)/artifacts/load.txt \
+	$(GOTESTSUM) $(GOTESTSUM_FLAGS) --junitfile artifacts/junit-load.xml --jsonfile artifacts/load.json -- -tags integration_load -run '^TestLoad_' -count=1 -timeout 20m ./cmd/aldap/
+
 .PHONY: integration-samba
 # Samba AD bench (deploy/samba-dc, docs/samba.md): init.sh generates the passwords
 # and the LDAPS CA into deploy/samba-dc/secrets/ (git-ignored) and exports the CA

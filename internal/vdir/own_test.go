@@ -3,6 +3,7 @@ package vdir
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"aldap/internal/config"
 	"aldap/internal/dirstate"
 	"aldap/internal/events"
+	"aldap/internal/ldapfilter"
 	"aldap/internal/listener"
 	"aldap/internal/profile"
 	"aldap/internal/upstream"
@@ -228,5 +230,85 @@ func TestOwn_Source(t *testing.T) {
 	}
 	if own.Name() != "directory" {
 		t.Error(own.Name())
+	}
+}
+
+// TestOwn_SearchBase_SameAsScan: a base search finds through the index of
+// canonical DNs exactly the entries, in the same order, that a scan of the
+// whole snapshot with DN.Equal finds, whatever spelling the request or the
+// entry uses.
+func TestOwn_SearchBase_SameAsScan(t *testing.T) {
+	t.Parallel()
+	entries := []OwnEntry{
+		{DN: "cn=Team,ou=groups," + ownBase},
+		{DN: "commonName=team, OU=Groups, DC=Example, DC=Org"},
+		{DN: "2.5.4.3=TEAM,ou=groups," + ownBase, NoAccess: true},
+		{DN: "cn=a\\,b,ou=groups," + ownBase},
+		{DN: "cn=a,b=c,ou=groups," + ownBase},
+		{DN: "cn=a\\,b=c,ou=groups," + ownBase},
+		{DN: "cn=x+sn=y,ou=people," + ownBase},
+		{DN: "uid=  ann   lee ,ou=people," + ownBase},
+		{DN: "uid=ＡＮＮ,ou=people," + ownBase},
+		{DN: ownBase},
+	}
+	own := NewOwn()
+	own.Set(entries)
+	bases := []string{
+		"cn=team,ou=groups," + ownBase, "CN=TEAM,OU=GROUPS,DC=EXAMPLE,DC=ORG", "cn=a\\,b,ou=groups," + ownBase,
+		"cn=a\\2cb,ou=groups," + ownBase, "cn=a,b=c,ou=groups," + ownBase, "cn=a\\,b=c,ou=groups," + ownBase, "sn=y+cn=x,ou=people," + ownBase,
+		"uid=ann lee,ou=people," + ownBase, "uid=ann,ou=people," + ownBase, ownBase, "dc=org", "cn=none," + ownBase,
+	}
+	found := 0
+	for _, state := range []bool{false, true} {
+		for _, b := range bases {
+			bdn, err := ldapfilter.ParseDN(b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var want []string
+			for _, e := range entries {
+				dn, err := ldapfilter.ParseDN(e.DN)
+				if err == nil && dn.Equal(bdn) && (state || !e.NoAccess) {
+					want = append(want, e.DN)
+				}
+			}
+			req := upstream.SearchRequest{Base: b, Scope: upstream.ScopeBase}
+			if state {
+				req.Attrs = []string{dirstate.AttrOwnDisabled}
+			}
+			r, err := own.Search(context.Background(), req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, e := range r.Entries {
+				got = append(got, e.DN)
+			}
+			found += len(want)
+			if !slices.Equal(got, want) {
+				t.Errorf("base %q (state %v): %q, want %q", b, state, got, want)
+			}
+		}
+	}
+	// Spellings of one DN: the team entries (two, three with the state),
+	// the units, the two DNs of one canonical form, the folded values.
+	if found != 26 {
+		t.Errorf("%d entries found in all, want 26", found)
+	}
+}
+
+// BenchmarkOwn_SearchBase: a base search of a snapshot of 10,000 users.
+func BenchmarkOwn_SearchBase(b *testing.B) {
+	entries := make([]OwnEntry, 0, 10000)
+	for i := range 10000 {
+		entries = append(entries, ownUser(fmt.Sprintf("user%05d", i), fmt.Sprintf("00000000-0000-4000-8000-%012d", i), nil, nil))
+	}
+	own := NewOwn()
+	own.Set(entries)
+	req := upstream.SearchRequest{Base: "uid=user05000," + ownPeople, Scope: upstream.ScopeBase, Attrs: []string{"objectClass", "member"}}
+	for b.Loop() {
+		if r, err := own.Search(context.Background(), req); err != nil || len(r.Entries) != 1 {
+			b.Fatal(r, err)
+		}
 	}
 }

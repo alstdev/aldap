@@ -2,6 +2,15 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 29c — відновлення, навантаження, обмеження й загрози, версія 0.32.2 (2026-12-13); Stage 29 завершено
+- `TestStage29_RestoreUnderLoad`: резервна копія під час створення користувачів, змін групи, встановлення паролів і пошуків застосунку → новий екземпляр → каталог, групи, поля й власні паролі на місці.
+- `TestLoad_TenThousand` (`integration_load`, `make integration-load`, `.github/workflows/load.yml` щотижня): 10 000 користувачів, 1 000 груп, 21 віртуальна група; результати й висновки — `docs/standalone.md` «Load».
+- Знайдено й виправлено: base-пошук `vdir.Own` перебирав увесь знімок, і зміна каталогу з 20 віртуальними групами `members.ad_groups` тривала 23 с; індекс за канонічним DN — 0,7 с (`TestOwn_SearchBase_SameAsScan`). Пік пам'яті без `GOMEMLIMIT` — 1183 MiB (> `mem_limit` 1 GiB): приклад задає `GOMEMLIMIT: 768MiB`, пік 846 MiB (`TestComposeExample_Standalone_MemoryLimit`).
+- Документація: резервна копія, копія CA, відновлення й перенесення в контейнерах — обидві процедури виконано з прикладом (новий проєкт із порожнім томом; імпорт із тестового каталогу через StartTLS і збереження пароля під час входу); `docs/limitations.md`, `docs/THREAT_MODEL.md` (розділ `standalone` і серверів Linux).
+- OPEN для власника: `GOMEMLIMIT` у `vault.yml` (зміна `vault` → `main`); виправлення слухача з 29b для `main`.
+- Не перевірено: `podman compose`, образи DHI, інші дистрибутиви Linux, пам'ять у контейнері під обмеженням cgroup.
+- Далі: Stage 30 — персональні дані.
+
 ## Stage 29b — підключення застосунку й сервера Linux, версія 0.32.1 (2026-12-13)
 - `docs/standalone.md`: «Connecting an application» і «Connecting a Linux server» — окремий профіль `linux`, SSSD (`sssd.conf`), ключі SSH через `sss_ssh_authorizedkeys`, рядки PAM для `sshd`, `mkhomedir`, поведінка без зв'язку з ALDAP і ліміти за адресою.
 - Виправлено слухач (усі режими): керівний елемент запиту password policy від SSSD без значення розривав з'єднання («malformed request»). Тепер декодується лише значення paged results. Те саме виправлення для `main` чекає власника (`docs/DECISIONS.md`, OPEN).

@@ -2,7 +2,7 @@
 
 Every point here is a decision (`LIMITATION` in `docs/DECISIONS.md`), not an open question:
 the behaviour is defined and documented, what is missing is a verification that the build
-environment cannot do, or a feature deliberately left out. Status as of Stage 25f (2026-12-12).
+environment cannot do, or a feature deliberately left out. Status as of Stage 29 (2026-12-13).
 
 ## Not verified on real systems
 
@@ -13,6 +13,9 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 25
 | **systemd socket activation on a host** | descriptor handling tested with descriptors duplicated by the tests | `systemctl --user enable --now aldap-app.socket` (`docs/podman.md`) |
 | **Windows** (SPEC §10.5) | cross-compiled and vetted in CI; named pipe ACL and service code reviewed, not run (no Windows runner). Windows Server 2012 R2 with `kardianos/service` not tested | `docs/windows.md` checklist |
 | **`vault` mode under Podman Compose with a real Keyholder** (SPEC §16, §20) | `deploy/compose/vault.yml` checked by tests of its files and by `docker compose config`; the Keyholder is a stand-in in the tests. Not started under Podman | The manual checklist in `docs/AUDIT.md`, «Stage 25e» |
+| **Linux servers other than Ubuntu 24.04 LTS** (SPEC §29.6) | `make integration-linux` signs in to a server with the SSSD and OpenSSH packages of Ubuntu 24.04 LTS set up by docs/standalone.md «Connecting a Linux server». Debian has the same PAM layout but was not run; the RHEL family sets up PAM with `authselect`, which the guide does not cover | The steps and checks of the guide on that system |
+| **Memory of `standalone` under load in a container** | `make integration-load` measures one process (ALDAP and its test client) with the `GOMEMLIMIT` of `deploy/compose/standalone.yml` set by the test and compares its peak resident memory with `mem_limit`; the limit of a cgroup is not applied (docs/standalone.md «Load») | `docker stats` of the `aldap` container during an import and a burst of binds |
+| **`standalone` under Podman Compose** | `deploy/compose/standalone.yml` started with Docker Compose and the `plain` images in the build environment; no Podman there | `podman compose -f standalone.yml` by docs/web.md «Standalone» |
 | **DHI image build** | tags pinned from the public DHI build log (`docs/DECISIONS.md` «DHI tags»); the agent environment cannot reach `dhi.io`. CI builds it nightly and in the release dry run when `DHI_USERNAME`/`DHI_TOKEN` exist | `make docker-dhi` after `docker login dhi.io` |
 
 ## By design
@@ -195,6 +198,28 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
 - **The store has no protection against a rollback:** whoever can write the store files can put back
   an older copy (an older password, a lifted block). The copy needs the same key halves, and only
   the core can write the store directory (`0700`).
+
+### Own directory (`standalone`)
+
+- **The store is the only copy of the own directory:** ALDAP does not replicate it, and two
+  instances never share one store. Backups are the only protection against its loss; a restore
+  brings back the moment of the backup, and the changes made after it are lost.
+- **A Linux server cut off from ALDAP signs nobody in with a password** (it keeps no password) and
+  decides on a key by the last answer of ALDAP: someone disabled meanwhile keeps access by key until
+  the server reaches ALDAP again (sssd-ldap(5), `ldap_access_filter`). Local accounts are not
+  affected.
+- **All sign-ins of a Linux server count against the limits of its one address:** wrong passwords
+  of its users add up, and a lock of the address refuses all of them for
+  `ratelimit.ip.lock_duration`. A profile may set its own values (`[profile.<name>.ratelimit.ip]`).
+- **Changes run one after another, and each rebuilds the copies of the profiles before it
+  returns:** at 10,000 users a change takes under a second (docs/standalone.md «Load»). Many
+  entries move with an import in one transaction, not with one change each.
+- **Binds with own passwords are bound by the processor:** each computes one hash of `vault.hash`
+  (64 MiB, at most `max_parallel` at once); on 4 CPUs about 12 per second. Further binds wait up to
+  5 s and are then answered busy.
+- **The groups of the own directory are not `posixGroup` for the profiles** (docs/DECISIONS.md
+  «`posixGroup` of the groups of the own directory», open): a Linux server gets groups only as
+  virtual groups with their own `gid_number`.
 
 ## Agent build environment only
 
