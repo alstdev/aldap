@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -752,7 +753,13 @@ func TestCheckSecrets(t *testing.T) {
 		return hex.EncodeToString(b)
 	}
 	token := "ghp_" + random(18)
+	// The generic rule of gitleaks reports a value whose entropy is 3.5
+	// bits per character or more: a fake is drawn until it is well above
+	// that, so the case outside tests does not depend on the draw.
 	fakeTest := "S3CR3T-" + random(12)
+	for shannon(fakeTest) < 4 {
+		fakeTest = "S3CR3T-" + random(12)
+	}
 	cases := []struct {
 		name  string
 		files map[string]string
@@ -780,4 +787,21 @@ func TestCheckSecrets(t *testing.T) {
 			}
 		})
 	}
+}
+
+// shannon is the entropy of s in bits per character, as gitleaks counts
+// it.
+func shannon(s string) float64 {
+	counts := map[rune]int{}
+	n := 0
+	for _, r := range s {
+		counts[r]++
+		n++
+	}
+	var h float64
+	for _, c := range counts {
+		p := float64(c) / float64(n)
+		h -= p * math.Log2(p)
+	}
+	return h
 }
