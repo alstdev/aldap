@@ -30,6 +30,8 @@ func TestValidate_StandaloneRules(t *testing.T) {
 		{"base_dn_in_proxy", "[directory.local]\nbase_dn = \"dc=example,dc=org\"\n" + minimalTOML, "directory.local.base_dn", "needs server.mode = standalone"},
 		{"base_dn_in_vault", "[server]\nmode = \"vault\"\n" + testStore + "[directory.local]\nbase_dn = \"dc=example,dc=org\"\n" + minimalTOML, "directory.local.base_dn", "needs server.mode = standalone"},
 		{"unknown_mode", "[server]\nmode = \"own\"\n", "server.mode", "standalone"},
+		{"member_of_empty", standaloneTOML + "member_of = \"\"\n", "directory.local.member_of", "must be nested or direct"},
+		{"member_of_unknown", standaloneTOML + "member_of = \"all\"\n", "directory.local.member_of", "is not one of nested, direct"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -50,11 +52,12 @@ func TestValidate_StandaloneValid(t *testing.T) {
 	if rep := validate(c); !rep.OK() {
 		t.Fatalf("standalone configuration has errors:\n%v", rep)
 	}
-	if !c.Directory.Local.UniqueMail {
-		t.Error("unique_mail must default to true (SPEC §29.4)")
+	if !c.Directory.Local.UniqueMail || c.Directory.Local.MemberOf != "nested" {
+		t.Errorf("unique_mail must default to true and member_of to nested (SPEC §29.4): %+v", c.Directory.Local)
 	}
-	c = mustLoad(t, standaloneTOML, "ALDAP_DIRECTORY_LOCAL_BASE_DN=ou=people,dc=example,dc=net", "ALDAP_DIRECTORY_LOCAL_UNIQUE_MAIL=false")
-	if c.Directory.Local.BaseDN != "ou=people,dc=example,dc=net" || c.Directory.Local.UniqueMail {
+	c = mustLoad(t, standaloneTOML, "ALDAP_DIRECTORY_LOCAL_BASE_DN=ou=people,dc=example,dc=net", "ALDAP_DIRECTORY_LOCAL_UNIQUE_MAIL=false",
+		"ALDAP_DIRECTORY_LOCAL_MEMBER_OF=direct")
+	if c.Directory.Local.BaseDN != "ou=people,dc=example,dc=net" || c.Directory.Local.UniqueMail || c.Directory.Local.MemberOf != "direct" {
 		t.Errorf("environment override = %+v", c.Directory.Local)
 	}
 }
@@ -74,13 +77,18 @@ func TestValidate_StandaloneUnknownKey(t *testing.T) {
 // TestDirectoryLocal_Validate checks the section method.
 func TestDirectoryLocal_Validate(t *testing.T) {
 	t.Parallel()
-	if err := (&DirectoryLocal{}).Validate(); err != nil {
-		t.Errorf("empty section: %v", err)
+	if err := (&DirectoryLocal{MemberOf: "nested"}).Validate(); err != nil {
+		t.Errorf("section without base_dn: %v", err)
 	}
-	if err := (&DirectoryLocal{BaseDN: "dc=example,dc=org"}).Validate(); err != nil {
+	if err := (&DirectoryLocal{BaseDN: "dc=example,dc=org", MemberOf: "direct"}).Validate(); err != nil {
 		t.Errorf("valid base_dn: %v", err)
 	}
-	if err := (&DirectoryLocal{BaseDN: "dc=example,,"}).Validate(); err == nil || !strings.Contains(err.Error(), "directory.local.base_dn") {
+	if err := (&DirectoryLocal{BaseDN: "dc=example,,", MemberOf: "nested"}).Validate(); err == nil || !strings.Contains(err.Error(), "directory.local.base_dn") {
 		t.Errorf("invalid base_dn: %v", err)
+	}
+	for _, v := range []string{"Nested", "all"} {
+		if err := (&DirectoryLocal{MemberOf: v}).Validate(); err == nil || !strings.Contains(err.Error(), "directory.local.member_of") {
+			t.Errorf("member_of %q: %v", v, err)
+		}
 	}
 }

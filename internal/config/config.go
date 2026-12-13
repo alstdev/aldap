@@ -84,6 +84,7 @@ type Directory struct {
 type DirectoryLocal struct {
 	BaseDN     string `toml:"base_dn" doc:"Root of the own directory, e.g. dc=example,dc=org; required in server.mode = standalone. Entries are kept relative to it, so changing it moves the whole tree."`
 	UniqueMail bool   `toml:"unique_mail" doc:"Two users cannot have the same mail address (case is ignored)."`
+	MemberOf   string `toml:"member_of" doc:"memberOf of users and groups: nested (the direct groups and the groups they are members of) or direct (the direct groups only)."`
 }
 
 // Vault holds [vault]: the own passwords of server.mode = vault (SPEC §18).

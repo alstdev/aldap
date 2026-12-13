@@ -225,3 +225,28 @@ func (d *Directory) groupView(e *entry) Group {
 		Members: d.refs(e.Group.Members), Groups: d.refs(d.memberOf[e.ID]),
 		Created: e.Created, Modified: e.Modified, Version: e.Version}
 }
+
+// groupsOf lists the entryUUIDs of the groups that hold the entry id: the
+// direct ones, and with nested also the groups that hold those, through
+// any depth (SPEC §25.4). Groups have no cycles; the walk still visits
+// each group once. The caller holds mu.
+func (d *Directory) groupsOf(id string, nested bool) []string {
+	direct := d.memberOf[id]
+	if !nested {
+		return slices.Clone(direct)
+	}
+	seen := make(map[string]bool, len(direct))
+	out := make([]string, 0, len(direct))
+	queue := slices.Clone(direct)
+	for len(queue) > 0 {
+		g := queue[0]
+		queue = queue[1:]
+		if seen[g] {
+			continue
+		}
+		seen[g] = true
+		out = append(out, g)
+		queue = append(queue, d.memberOf[g]...)
+	}
+	return out
+}

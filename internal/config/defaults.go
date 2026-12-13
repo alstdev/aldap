@@ -82,7 +82,7 @@ func Default() *Config {
 			ClientAuth:        "none",
 		},
 		Store:     Store{Key: StoreKey{Keyholder: Keyholder{Timeout: d(5 * time.Second)}}},
-		Directory: Directory{GuardPercent: 20, GuardMinUsers: 20, Local: DirectoryLocal{UniqueMail: true}},
+		Directory: Directory{GuardPercent: 20, GuardMinUsers: 20, Local: DirectoryLocal{UniqueMail: true, MemberOf: "nested"}},
 		Vault: Vault{
 			Hash: VaultHash{Memory: 64 << 20, Time: 3, Threads: 1, MaxParallel: 4},
 			Policy: VaultPolicy{MinLength: 15, MaxLength: 128, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSymbol: true,

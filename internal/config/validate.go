@@ -2126,6 +2126,11 @@ func (d *Directory) validate(path string, rep *Report) {
 func (l *DirectoryLocal) Validate() error { return sectionError(l.validate, "directory.local") }
 
 func (l *DirectoryLocal) validate(path string, rep *Report) {
+	// An empty member_of is refused where it is used (validateStandalone):
+	// the zero section of [directory] stays valid on its own.
+	if l.MemberOf != "" {
+		oneOf(rep, path+".member_of", l.MemberOf, "nested", "direct")
+	}
 	if l.BaseDN == "" {
 		return
 	}
@@ -2147,6 +2152,9 @@ func validateStandalone(c *Config, rep *Report) {
 	}
 	if c.Directory.Local.BaseDN == "" {
 		rep.errorf(path, "required for server.mode = standalone")
+	}
+	if c.Directory.Local.MemberOf == "" {
+		rep.errorf("directory.local.member_of", "must be nested or direct")
 	}
 	for _, name := range sortedKeys(c.Upstreams) {
 		rep.errorf("upstream."+name, "not allowed with server.mode = standalone: the own directory has no upstream")

@@ -230,6 +230,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `directory.local` | table |  | Own directory (server.mode = standalone): organizational units, users and groups kept in the store. |
 | `directory.local.base_dn` | string |  | Root of the own directory, e.g. dc=example,dc=org; required in server.mode = standalone. Entries are kept relative to it, so changing it moves the whole tree. |
 | `directory.local.unique_mail` | bool | `true` | Two users cannot have the same mail address (case is ignored). |
+| `directory.local.member_of` | string | `"nested"` | memberOf of users and groups: nested (the direct groups and the groups they are members of) or direct (the direct groups only). |
 | `vault` | table |  | Own passwords (server.mode = vault): hash costs, password policy, links for setting a password. |
 | `vault.hash` | table |  | Costs of the argon2id hash of an own password. |
 | `vault.hash.memory` | size | `64MiB` | Memory of one hash computation (19MiB-1GiB). A hash stored with other costs is recomputed after the next sign-in. |
