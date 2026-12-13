@@ -1,6 +1,7 @@
 package testdir
 
 import (
+	"encoding/hex"
 	"fmt"
 	"sort"
 	"strings"
@@ -133,6 +134,20 @@ const (
 // entries in stable DN order. ErrNoSuchObject is returned when base does
 // not exist.
 func (d *Directory) Search(base string, scope Scope, f *ldapfilter.Filter) ([]*Entry, error) {
+	if g, ok := guidBase(base); ok {
+		// AD names an object by its GUID as a base DN (MS-ADTS
+		// 3.1.1.3.1.2.4): <GUID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx>.
+		var found *Entry
+		for _, e := range d.FindByAttr("objectGUID", string(g)) {
+			if e.First("objectGUID") == string(g) {
+				found = e
+			}
+		}
+		if found == nil {
+			return nil, ErrNoSuchObject
+		}
+		base = found.DN
+	}
 	bdn, err := ldapfilter.ParseDN(base)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrNoSuchObject, err)
@@ -217,4 +232,18 @@ func (d *Directory) transitiveGroups(e *Entry) map[string]bool {
 	}
 	walk(e)
 	return seen
+}
+
+// guidBase parses a base DN of the form <GUID=…> into the bytes of the
+// objectGUID: the first three parts of the UUID are little-endian.
+func guidBase(base string) ([]byte, bool) {
+	v, ok := strings.CutPrefix(base, "<GUID=")
+	if !ok || !strings.HasSuffix(v, ">") {
+		return nil, false
+	}
+	h, err := hex.DecodeString(strings.ReplaceAll(strings.TrimSuffix(v, ">"), "-", ""))
+	if err != nil || len(h) != 16 {
+		return nil, false
+	}
+	return []byte{h[3], h[2], h[1], h[0], h[5], h[4], h[7], h[6], h[8], h[9], h[10], h[11], h[12], h[13], h[14], h[15]}, true
 }

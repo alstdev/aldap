@@ -113,13 +113,14 @@ func importAccount(u directory.User) vault.Account {
 	return vaultAccount(a)
 }
 
-// importer imports files into the own directory; the password hashes go
-// to the own passwords. Without both there is no import.
-func (v *vaultState) importer() api.Importer {
+// importer imports files, and the server source returns, into the own
+// directory; the password hashes go to the own passwords. Without both
+// there is no import.
+func (v *vaultState) importer(source func() *migrate.Source) api.Importer {
 	if v.dir == nil || v.pw == nil {
 		return nil
 	}
-	return &migrate.Importer{Dir: v.dir, Vault: v.pw, Account: importAccount, Events: v.ev, Logger: v.log, Now: v.now}
+	return &migrate.Importer{Dir: v.dir, Vault: v.pw, Account: importAccount, Events: v.ev, Logger: v.log, Now: v.now, Source: source}
 }
 
 func buildOwnIndex(es []directory.Entry) *ownIndex {

@@ -22,7 +22,7 @@
         "api_call", "startup", "shutdown",
         "store_locked", "store_unlocked", "local_block_set", "local_block_removed",
         "sync_held", "sync_approved", "sync_rejected", "sync_expiry_warning", "store_keys_migrated",
-        "password_set", "password_changed",
+        "password_set", "password_changed", "password_captured",
         "password_link_created", "password_link_used", "password_link_revoked",
         "totp_enrolled", "totp_reset", "self_enrolled",
         "web_login_ok", "web_login_fail", "web_blocked",
@@ -127,7 +127,7 @@
             "required": ["format", "by", "created", "updated", "unchanged", "skipped", "passwords"],
             "additionalProperties": false,
             "properties": {
-              "format": { "enum": ["ldif", "csv"] },
+              "format": { "enum": ["ldif", "csv", "ldap"] },
               "by": { "type": "string" },
               "created": { "type": "integer", "minimum": 0 },
               "updated": { "type": "integer", "minimum": 0 },
@@ -206,6 +206,20 @@
             "required": ["via"],
             "additionalProperties": false,
             "properties": { "via": { "enum": ["link", "self_enroll", "change"] } }
+          }
+        },
+        "required": ["account"]
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "password_captured" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["via"],
+            "additionalProperties": false,
+            "properties": { "via": { "enum": ["ldap", "web"] } }
           }
         },
         "required": ["account"]

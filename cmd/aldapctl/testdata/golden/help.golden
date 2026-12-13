@@ -115,6 +115,7 @@ Command flags:
   --search TEXT          only entries whose names or mail address contain TEXT
   --since SEQ            events after this sequence number
   --size-limit N         size limit of the test search
+  --source               import from the server of [migration] instead of a file
   --types LIST           event types, comma separated (default: all)
   --unit UNIT            import every entry into this unit: name, DN or entryUUID (default: the units of the file)
   --update               change existing entries that differ from the file

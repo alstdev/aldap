@@ -7,6 +7,7 @@ package config
 import (
 	"strconv"
 	"strings"
+	"time"
 
 	"aldap/internal/secret"
 )
@@ -27,6 +28,7 @@ type Config struct {
 	Vault     Vault     `toml:"vault" doc:"Own passwords (server.mode = vault): hash costs, password policy, links for setting a password."`
 	Web       Web       `toml:"web" doc:"Administrator panel and user page."`
 	Privacy   Privacy   `toml:"privacy" doc:"Personal data of the own directory (server.mode = standalone): the term a removed account keeps its data and the guard of mass actions."`
+	Migration Migration `toml:"migration" doc:"Directory server the own directory is moved from (server.mode = standalone): it is only read, for the import and for keeping passwords at sign-in."`
 
 	// Upstreams and Profiles are keyed by name ([upstream.<name>], [profile.<name>]).
 	Upstreams map[string]*Upstream `toml:"-" env:"upstream" doc:"Upstream LDAP directories, one table per name."`
@@ -100,6 +102,87 @@ type DirectoryPosix struct {
 type Privacy struct {
 	GraceDays int `toml:"grace_days" doc:"Days (7-90) a user or group marked for deletion and a disabled account keep all their data and can be restored whole. Nothing is deleted for good yet: a marked entry stays until it is restored."`
 	MassGuard int `toml:"mass_guard" doc:"An action that disables or marks for deletion more accounts than this at once (1-1000) runs only after a separate confirmation of the list."`
+}
+
+// Migration holds [migration] (SPEC §26.2, §26.3): the directory server
+// the own directory is moved from. It is only read.
+type Migration struct {
+	URL              string            `toml:"url" doc:"Server to move from: ldaps://host:636, or ldap://host:389 upgraded with StartTLS (required). Empty: no import from a server and no keeping of passwords."`
+	Kind             string            `toml:"kind" doc:"ad (Active Directory) or generic."`
+	TLSCAFile        string            `toml:"tls_ca_file" doc:"CA bundle used to verify the certificate of the server (default: system roots)."`
+	TLSServerName    string            `toml:"tls_server_name" doc:"Expected certificate name when it differs from the host."`
+	BindDN           string            `toml:"bind_dn" doc:"Account that reads the server; it needs no right to change it."`
+	BindPassword     secret.Inline     `toml:"bind_password" doc:"Password of bind_dn, inline (warned)."`
+	BindPasswordFile string            `toml:"bind_password_file" doc:"File holding the password of bind_dn."`
+	BindPasswordEnv  string            `toml:"bind_password_env" doc:"Environment variable holding the password of bind_dn."`
+	BaseDN           string            `toml:"base_dn" doc:"Subtree of the server that is moved; required with url."`
+	UserFilter       string            `toml:"user_filter" doc:"LDAP filter of the users to move; empty: by kind."`
+	GroupFilter      string            `toml:"group_filter" doc:"LDAP filter of the groups to move; empty: by kind."`
+	KeepTree         bool              `toml:"keep_tree" doc:"Repeat the units of the server under base_dn; false puts every user and group into target_ou."`
+	TargetOU         string            `toml:"target_ou" doc:"DN of a unit of the own directory that every user and group goes into; required with keep_tree = false."`
+	Map              map[string]string `toml:"map" doc:"source_attribute = \"field\": an attribute of the server moved into a field of the own directory, built-in or custom."`
+	CaptureUntil     string            `toml:"capture_until" doc:"RFC 3339 time. Until then a moved user without an own password is checked by the server at sign-in, and a password it accepts becomes the own password. Empty: never."`
+}
+
+// BindPasswordSource returns the source of the password of bind_dn.
+func (m *Migration) BindPasswordSource() secret.Source {
+	return secret.Source{Inline: m.BindPassword, File: m.BindPasswordFile, Env: m.BindPasswordEnv}
+}
+
+// Default filters of [migration] by kind.
+const (
+	DefaultMigrationADUsers       = "(&(objectCategory=person)(objectClass=user))"
+	DefaultMigrationADGroups      = "(objectClass=group)"
+	DefaultMigrationGenericUsers  = "(|(objectClass=inetOrgPerson)(objectClass=posixAccount))"
+	DefaultMigrationGenericGroups = "(|(objectClass=groupOfNames)(objectClass=groupOfUniqueNames)(objectClass=posixGroup))"
+)
+
+// Filters returns the user and group filters, the defaults of the kind
+// where none is set.
+func (m *Migration) Filters() (users, groups string) {
+	users, groups = m.UserFilter, m.GroupFilter
+	if users == "" {
+		users = DefaultMigrationGenericUsers
+		if m.Kind == "ad" {
+			users = DefaultMigrationADUsers
+		}
+	}
+	if groups == "" {
+		groups = DefaultMigrationGenericGroups
+		if m.Kind == "ad" {
+			groups = DefaultMigrationADGroups
+		}
+	}
+	return users, groups
+}
+
+// CaptureEnd returns the end of the capture period; ok is false without
+// one.
+func (m *Migration) CaptureEnd() (time.Time, bool) {
+	if m.URL == "" || m.CaptureUntil == "" {
+		return time.Time{}, false
+	}
+	t, err := time.Parse(time.RFC3339, m.CaptureUntil)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return t, true
+}
+
+// Upstream is the server of [migration] as an upstream that is only read:
+// one server, StartTLS required for ldap://, no health loop of its own
+// beyond the defaults.
+func (m *Migration) Upstream() *Upstream {
+	u := DefaultUpstream()
+	u.Servers = []string{m.URL}
+	u.Kind = m.Kind
+	u.StartTLS = strings.HasPrefix(strings.ToLower(m.URL), "ldap://")
+	u.StartTLSRequired = u.StartTLS
+	u.TLSCAFile, u.TLSServerName = m.TLSCAFile, m.TLSServerName
+	u.BindDN, u.BindPassword, u.BindPasswordFile, u.BindPasswordEnv = m.BindDN, m.BindPassword, m.BindPasswordFile, m.BindPasswordEnv
+	u.BaseDN = m.BaseDN
+	u.AuditServiceAccount = false
+	return u
 }
 
 // DirectoryLocal holds [directory.local] (SPEC §25, §29.4).

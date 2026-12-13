@@ -644,8 +644,10 @@ func (d *daemon) withStore(name string, p *config.Profile, o vdir.Options) vdir.
 		case v.own != nil:
 			// The own directory has no directory passwords: no transition
 			// period applies (SPEC §25.7).
+			// A user moved from the server of [migration] is checked there
+			// until migration.capture_until (SPEC §26.3).
 			o.Access = &vdir.AccessOptions{Own: true, Keys: ownKeys}
-			o.Local = &vdir.LocalOptions{Passwords: v.pw, Transition: func() time.Time { return time.Time{} }}
+			o.Local = &vdir.LocalOptions{Passwords: v.pw, Transition: func() time.Time { return time.Time{} }, Capture: d.capturer()}
 			return o
 		case v.vaultMode():
 			up, keys := p.Upstream, v.keys

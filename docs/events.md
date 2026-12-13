@@ -124,7 +124,7 @@ SPEC §25.8, §29.1 (docs/standalone.md).
 | `event` | level | `data` |
 |---|---|---|
 | `dir_changed` | low | `kind` (`ou`, `user`, `group`, `field` for a definition of a custom field), `action` (`create`, `update`, `move`, `rename`, `enable`, `disable`, `delete`, `restore`), `target` (the DN after the change; the DN before it for `delete`; the name of a custom field), `fields` (the names of the changed fields or properties of a definition, never their values), `by` (the token name, `ipc`, or `aldap` for the default tree of the first start and the numbers given on a start). For a user or a group `delete` marks it for deletion and `restore` brings it back; a mass action sends one event per user it changes |
-| `dir_import` | medium | `format` (`ldif`, `csv`), `by` (the token name or `ipc`), `created`, `updated`, `unchanged`, `skipped` (the numbers of units, users and groups together), `passwords` (the number of password hashes kept). Sent once per applied import, after the `dir_changed` of every entry it changed; a check sends nothing |
+| `dir_import` | medium | `format` (`ldif`, `csv`, `ldap` for the server of `[migration]`), `by` (the token name or `ipc`), `created`, `updated`, `unchanged`, `skipped` (the numbers of units, users and groups together), `passwords` (the number of password hashes kept). Sent once per applied import, after the `dir_changed` of every entry it changed; a check sends nothing |
 
 A change that changes nothing sends no event. The schema also lists `field` for `kind` and
 `restore` for `action`, which the own directory does not send yet.
@@ -141,6 +141,7 @@ account is the envelope field `account`.
 |---|---|---|
 | `password_set` | low | `via`: `link`, `self_enroll` |
 | `password_changed` | low | `via`: `change` |
+| `password_captured` | low | `via`: `ldap` (a bind of an application; `profile` names its profile), `web` (the user page). A password the directory the account was moved from accepted, kept as its own password until `migration.capture_until` (SPEC §26.3) |
 | `password_link_created` | medium | `purpose` (`password`, `admin_2fa`), `by`, `expires` (RFC 3339) |
 | `password_link_used` | low | `purpose`, `by` (who created the link), `expires` |
 | `password_link_revoked` | low; medium for `attempts` | `purpose`, `by`, `expires`, `reason`: `replaced`, `attempts`, `expired`, `revoked` |

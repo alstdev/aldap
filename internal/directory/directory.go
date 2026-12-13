@@ -223,6 +223,18 @@ func (d *Directory) HasGroup(cn string) bool {
 	return ok
 }
 
+// SourceOf returns the stable identifier of the entry of another
+// directory server the entry id was moved from (SPEC §26.2), "" for none.
+// It reads memory only.
+func (d *Directory) SourceOf(id string) string {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	if e := d.entries[id]; e != nil {
+		return e.Source
+	}
+	return ""
+}
+
 // Loaded reports whether the directory has been read from the store.
 func (d *Directory) Loaded() bool {
 	d.mu.RLock()

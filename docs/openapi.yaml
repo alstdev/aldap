@@ -1693,35 +1693,39 @@ paths:
     post:
       x-scope: dir:write
       description: |
-        Imports a file into the own directory (SPEC §26.1). Without apply=true it is a check: nothing
-        changes and the answer is the report with a confirmation. With apply=true and that
-        confirmation, for the same file and options, exactly the checked entries are imported in one
-        transaction, and the password hashes the report moves are kept after it. A confirmation holds
-        15 minutes; when it is missing, wrong or expired (409 confirm) or the directory changed so that
-        the report differs (409 changed), nothing changes and the answer holds the new check. An
-        existing entry changes only with update=true. Hash values are never in an answer.
+        Imports a file, or the server of [migration] with format=ldap, into the own directory (SPEC
+        §26.1, §26.2). Without apply=true it is a check: nothing changes and the answer is the report
+        with a confirmation. With apply=true and that confirmation, for the same file (or the same
+        server settings) and options, exactly the checked entries are imported in one transaction,
+        and the password hashes the report moves are kept after it. A confirmation holds 15 minutes;
+        when it is missing, wrong or expired (409 confirm) or the directory changed so that the report
+        differs (409 changed), nothing changes and the answer holds the new check. An existing entry
+        changes only with update=true. Hash values are never in an answer. An import from the server
+        takes no body and no unit: the unit follows migration.keep_tree and migration.target_ou.
       parameters:
-        - { name: format, in: query, required: true, schema: { type: string, enum: [ldif, csv] } }
-        - { name: unit, in: query, schema: { type: string }, description: "entryUUID of a unit: every entry goes into it; empty: units follow the tree of the file" }
+        - { name: format, in: query, required: true, schema: { type: string, enum: [ldif, csv, ldap] } }
+        - { name: unit, in: query, schema: { type: string }, description: "entryUUID of a unit: every entry goes into it; empty: units follow the tree of the file; not with format=ldap" }
         - { name: update, in: query, schema: { type: boolean, default: false }, description: "change existing entries that differ" }
         - { name: apply, in: query, schema: { type: boolean, default: false }, description: "import instead of checking" }
         - { name: confirm, in: query, schema: { type: string, maxLength: 256 }, description: "the confirmation of the check, with apply=true" }
       requestBody:
-        required: true
-        description: the file, at most 10 MiB
+        description: the file, at most 10 MiB; empty with format=ldap
         content:
           application/octet-stream: { schema: { type: string, format: binary } }
           text/plain: { schema: { type: string } }
       responses:
         "200": { description: "the check, or the import that was applied", content: { application/json: { schema: { $ref: "#/components/schemas/DirImportResult" } } } }
         "400":
-          description: "bad_request, or format: the file does not parse; line is its line"
+          description: "bad_request (also a body or a unit with format=ldap), or format: the file does not parse; line is its line"
           content:
             application/json:
               schema: { type: object, required: [error, code], properties: { error: { type: string }, code: { type: string }, line: { type: integer } } }
         "404": { $ref: "#/components/responses/Err" }
-        "409": { description: "confirm or changed, with the new check", content: { application/json: { schema: { $ref: "#/components/schemas/DirImportRefusal" } } } }
+        "409":
+          description: "confirm or changed, with the new check; no_source: [migration] names no server (format=ldap)"
+          content: { application/json: { schema: { oneOf: [ { $ref: "#/components/schemas/DirImportRefusal" }, { $ref: "#/components/schemas/Error" } ] } } }
         "413": { $ref: "#/components/responses/Err" }
+        "502": { description: "source_unavailable: the server of [migration] did not answer, refused the reader or returned too much", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "503": { $ref: "#/components/responses/Err" }
   /v1/dir/groups:
     get:

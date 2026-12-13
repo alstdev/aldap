@@ -1,0 +1,131 @@
+package main
+
+// This file: the directory server of [migration] (server.mode =
+// standalone, SPEC §26.2, §26.3). A generation reads it for the import
+// and, until migration.capture_until, checks the passwords of moved users
+// without an own password there. It is only read.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"aldap/internal/directory"
+	"aldap/internal/dirstate"
+	"aldap/internal/ldapfilter"
+	"aldap/internal/migrate"
+	"aldap/internal/upstream"
+	"aldap/internal/vault"
+	"aldap/internal/vdir"
+)
+
+// migrationName names the server of [migration] in its events.
+const migrationName = "migration"
+
+// migration is the server of [migration] of a generation.
+type migration struct {
+	up      *upstream.Upstream
+	src     *migrate.Source
+	capture *migrate.Capture
+}
+
+// buildMigration builds the server of [migration]: only in server.mode =
+// standalone, with url set and the own directory open.
+func (d *daemon) buildMigration() error {
+	m := d.cfg.Migration
+	v := d.state.vault
+	if d.cfg.Server.Mode != "standalone" || m.URL == "" || v == nil || v.dir == nil || v.pw == nil {
+		return nil
+	}
+	pw, warns, err := d.opts.Secrets.Resolve(m.BindPasswordSource())
+	if err != nil {
+		return fmt.Errorf("migration.bind_password: %w", err)
+	}
+	for _, w := range warns {
+		d.log.Warn("secret warning", "key", "migration.bind_password", "msg", w.Msg)
+	}
+	users, groups := m.Filters()
+	uf, err := ldapfilter.Parse(users)
+	if err != nil {
+		return fmt.Errorf("migration.user_filter: %w", err)
+	}
+	gf, err := ldapfilter.Parse(groups)
+	if err != nil {
+		return fmt.Errorf("migration.group_filter: %w", err)
+	}
+	up, err := upstream.New(migrationName, m.Upstream(), pw.Reveal(), upstream.Options{Logger: d.log, Events: upstream.EventFunc(d.upstreamEvent), Metrics: d.state.metrics})
+	if err != nil {
+		return fmt.Errorf("migration: %w", err)
+	}
+	src := &migrate.Source{Server: up, URL: m.URL, Kind: m.Kind, BaseDN: m.BaseDN, Users: uf, Groups: gf, KeepTree: m.KeepTree, Map: m.Map}
+	if !m.KeepTree {
+		target := m.TargetOU
+		src.TargetUnit = func() (string, error) { return v.unitByDN(target) }
+	}
+	end, _ := m.CaptureEnd()
+	capture := &migrate.Capture{Server: up, Kind: m.Kind, BaseDN: m.BaseDN, Users: uf, Until: func() time.Time { return end },
+		SourceOf: v.dir.SourceOf, Vault: v.pw, Events: d.events, Logger: d.log, Now: v.now}
+	d.migration = &migration{up: up, src: src, capture: capture}
+	return nil
+}
+
+// migrationSource returns the server of [migration] of the generation,
+// nil without one.
+func (d *daemon) migrationSource() *migrate.Source {
+	if d == nil || d.migration == nil {
+		return nil
+	}
+	return d.migration.src
+}
+
+// captureOf returns the capture of passwords of the generation, nil
+// without one.
+func (d *daemon) captureOf() *migrate.Capture {
+	if d == nil || d.migration == nil {
+		return nil
+	}
+	return d.migration.capture
+}
+
+// ldapCapture keeps passwords at the binds of applications.
+type ldapCapture struct{ c *migrate.Capture }
+
+// Applies implements vdir.Capturer.
+func (x ldapCapture) Applies(a *dirstate.Account) bool { return x.c.Applies(a.ID) }
+
+// Capture implements vdir.Capturer.
+func (x ldapCapture) Capture(ctx context.Context, a *dirstate.Account, password []byte, profile string) error {
+	_, err := x.c.Check(ctx, a.ID, vaultAccount(*a), password, migrate.CaptureViaLDAP, profile)
+	if errors.Is(err, migrate.ErrNotInSource) || errors.Is(err, vault.ErrHasPassword) {
+		return fmt.Errorf("%w: %w", vdir.ErrNotCaptured, err)
+	}
+	return err
+}
+
+// capturer is the vdir.Capturer of the generation, nil without one.
+func (d *daemon) capturer() vdir.Capturer {
+	if c := d.captureOf(); c != nil {
+		return ldapCapture{c: c}
+	}
+	return nil
+}
+
+// unitByDN returns the entryUUID of the unit of the own directory with
+// this DN: migration.target_ou.
+func (v *vaultState) unitByDN(dn string) (string, error) {
+	want, err := ldapfilter.ParseDN(dn)
+	if err != nil {
+		return "", fmt.Errorf("migration.target_ou: %w", err)
+	}
+	ous, err := v.dir.OUs()
+	if err != nil {
+		return "", err
+	}
+	for _, o := range ous {
+		if got, err := ldapfilter.ParseDN(o.DN); err == nil && got.Equal(want) {
+			return o.ID, nil
+		}
+	}
+	return "", fmt.Errorf("migration.target_ou %s: create the unit first: %w", dn, directory.ErrNotFound)
+}

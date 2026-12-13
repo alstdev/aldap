@@ -41,6 +41,10 @@ type Counts struct {
 	Searches int64
 	// RootDSE is the number of RootDSE reads.
 	RootDSE int64
+	// Others is the number of every other request: add, modify, delete,
+	// modify DN and extended operations other than StartTLS. The server
+	// refuses them all.
+	Others int64
 }
 
 // Option configures Start.
@@ -122,6 +126,7 @@ type Server struct {
 	svcBinds  atomic.Int64
 	searches  atomic.Int64
 	rootDSE   atomic.Int64
+	others    atomic.Int64
 	delayNano atomic.Int64
 	stopped   atomic.Bool
 	// backOpen counts connections opened to the gldap backend whose close
@@ -398,7 +403,7 @@ func (s *Server) SetDelay(d time.Duration) { s.delayNano.Store(int64(d)) }
 
 // Calls returns a snapshot of the call counters.
 func (s *Server) Calls() Counts {
-	return Counts{Conns: s.conns64.Load(), Binds: s.binds.Load(), ServiceBinds: s.svcBinds.Load(), Searches: s.searches.Load(), RootDSE: s.rootDSE.Load()}
+	return Counts{Conns: s.conns64.Load(), Binds: s.binds.Load(), ServiceBinds: s.svcBinds.Load(), Searches: s.searches.Load(), RootDSE: s.rootDSE.Load(), Others: s.others.Load()}
 }
 
 // ResetCalls zeroes the call counters.
@@ -408,6 +413,7 @@ func (s *Server) ResetCalls() {
 	s.svcBinds.Store(0)
 	s.searches.Store(0)
 	s.rootDSE.Store(0)
+	s.others.Store(0)
 }
 
 // OpenConns is the number of live client connections.

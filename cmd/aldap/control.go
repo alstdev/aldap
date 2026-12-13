@@ -20,6 +20,7 @@ import (
 	"aldap/internal/api"
 	"aldap/internal/cache"
 	"aldap/internal/config"
+	"aldap/internal/migrate"
 	"aldap/internal/tlsutil"
 	"aldap/internal/upstream"
 	"aldap/internal/vdir"
@@ -359,7 +360,7 @@ func startAPI(ctx context.Context, d *daemon, ctl *controller, web *webRuntime) 
 		// Only server.mode = standalone has the own directory: elsewhere
 		// /v1/dir answers 404 not_standalone.
 		o.Directory = st.vault.dir
-		o.Importer = st.vault.importer()
+		o.Importer = st.vault.importer(func() *migrate.Source { return ctl.daemon().migrationSource() })
 	}
 	rt.srv = api.New(o)
 	if err := rt.srv.Configure(d.cfg.API, d.opts.Secrets); err != nil {

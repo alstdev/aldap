@@ -58,6 +58,9 @@ type fakeCore struct {
 	// session waits for.
 	password string
 	step     string
+	// required marks a set_password step of a password that must be
+	// changed.
+	required bool
 	// signedIn is true while the session exists.
 	signedIn bool
 	account  core.PortalAccount
@@ -234,7 +237,7 @@ func (f *fakeCore) PortalSession(_ context.Context, who core.Caller) (core.Porta
 	if err := f.held(who); err != nil {
 		return core.PortalSession{}, err
 	}
-	return core.PortalSession{Account: testUser, Step: f.step, Expires: testNow.Add(15 * time.Minute)}, nil
+	return core.PortalSession{Account: testUser, Step: f.step, Required: f.required && f.step == core.StepSetPassword, Expires: testNow.Add(15 * time.Minute)}, nil
 }
 
 func (f *fakeCore) PortalLogout(_ context.Context, who core.Caller) error {

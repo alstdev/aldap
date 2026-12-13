@@ -56,6 +56,9 @@ type Importer struct {
 	Events  events.Sink
 	Logger  *slog.Logger
 	Now     func() time.Time
+	// Source returns the server of [migration] in force; nil (or a nil
+	// result) without one.
+	Source func() *Source
 
 	keyOnce sync.Once
 	key     []byte
@@ -96,9 +99,43 @@ func Parse(data []byte, format string) ([]*Record, error) {
 	return nil, fmt.Errorf("migrate: format %q: %w", format, ErrFormat)
 }
 
+// load returns the entries of an import and what its confirmation binds
+// in place of the file: the file itself, or for FormatLDAP the server and
+// what is read from it. An import from the server takes its unit and base
+// DN from [migration] into o.
+func (im *Importer) load(ctx context.Context, data []byte, o *Options) ([]*Record, []byte, error) {
+	if o.Format != FormatLDAP {
+		recs, err := Parse(data, o.Format)
+		return recs, data, err
+	}
+	var src *Source
+	if im.Source != nil {
+		src = im.Source()
+	}
+	switch {
+	case src == nil:
+		return nil, nil, ErrNoSource
+	case len(data) > 0 || o.Unit != "" || o.BaseDN != "":
+		return nil, nil, ErrSourceOptions
+	}
+	o.BaseDN = src.BaseDN
+	if !src.KeepTree && src.TargetUnit != nil {
+		id, err := src.TargetUnit()
+		if err != nil {
+			return nil, nil, err
+		}
+		o.Unit = id
+	}
+	recs, err := src.Read(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	return recs, src.mark(), nil
+}
+
 // Check runs the import of data against the directory and keeps nothing.
 func (im *Importer) Check(ctx context.Context, data []byte, o Options, by string) (Result, error) {
-	recs, err := Parse(data, o.Format)
+	recs, mark, err := im.load(ctx, data, &o)
 	if err != nil {
 		return Result{}, err
 	}
@@ -106,7 +143,7 @@ func (im *Importer) Check(ctx context.Context, data []byte, o Options, by string
 	if err != nil {
 		return Result{}, err
 	}
-	return im.confirmed(rep, data, o)
+	return im.confirmed(rep, mark, o)
 }
 
 // errDryRun makes Batch keep nothing.
@@ -145,19 +182,19 @@ func (im *Importer) run(ctx context.Context, recs []*Record, o Options, by strin
 // that does not hold, or a directory that changed since the check, it
 // keeps nothing and returns ErrConfirm or ErrChanged with a new check.
 func (im *Importer) Apply(ctx context.Context, data []byte, o Options, by, confirm string) (Result, error) {
-	recs, err := Parse(data, o.Format)
+	recs, mark, err := im.load(ctx, data, &o)
 	if err != nil {
 		return Result{}, err
 	}
 	var refused error
 	rep, hashes, err := im.run(ctx, recs, o, by, func(rep *Report) error {
-		if refused = im.verify(confirm, rep, data, o); refused != nil {
+		if refused = im.verify(confirm, rep, mark, o); refused != nil {
 			return refused
 		}
 		return nil
 	})
 	if refused != nil {
-		res, cerr := im.confirmed(rep, data, o)
+		res, cerr := im.confirmed(rep, mark, o)
 		if cerr != nil {
 			return Result{}, cerr
 		}

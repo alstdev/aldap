@@ -1,7 +1,8 @@
 package api
 
-// This file: the import of a file into the own directory (SPEC §26.1):
-// a check, then the import of exactly what the check reported.
+// This file: the import of a file, or of the server of [migration], into
+// the own directory (SPEC §26.1, §26.2): a check, then the import of
+// exactly what the check reported.
 
 import (
 	"context"
@@ -13,7 +14,8 @@ import (
 	"aldap/internal/migrate"
 )
 
-// Importer imports files into the own directory (internal/migrate).
+// Importer imports files and the server of [migration] into the own
+// directory (internal/migrate).
 type Importer interface {
 	Check(ctx context.Context, data []byte, o migrate.Options, by string) (migrate.Result, error)
 	Apply(ctx context.Context, data []byte, o migrate.Options, by, confirm string) (migrate.Result, error)
@@ -48,8 +50,10 @@ func (s *Server) handleDirImport(w http.ResponseWriter, r *http.Request, c *call
 	}
 	q := r.URL.Query()
 	o := migrate.Options{Format: q.Get("format"), Unit: q.Get("unit")}
-	if o.Format != migrate.FormatLDIF && o.Format != migrate.FormatCSV {
-		writeError(w, http.StatusBadRequest, "bad_request", "format is ldif or csv")
+	switch o.Format {
+	case migrate.FormatLDIF, migrate.FormatCSV, migrate.FormatLDAP:
+	default:
+		writeError(w, http.StatusBadRequest, "bad_request", "format is ldif, csv or ldap")
 		return
 	}
 	if len(o.Unit) > maxIDLen {
@@ -98,6 +102,12 @@ func (s *Server) handleDirImport(w http.ResponseWriter, r *http.Request, c *call
 		writeJSON(w, http.StatusConflict, importRefusal{Error: err.Error(), Code: "changed", Result: res})
 	case errors.As(err, &pe):
 		writeJSON(w, http.StatusBadRequest, formatError{Error: err.Error(), Code: "format", Line: pe.Line})
+	case errors.Is(err, migrate.ErrNoSource):
+		writeError(w, http.StatusConflict, "no_source", err.Error())
+	case errors.Is(err, migrate.ErrSourceOptions):
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+	case errors.Is(err, migrate.ErrSource):
+		writeError(w, http.StatusBadGateway, "source_unavailable", err.Error())
 	default:
 		dirError(w, err)
 	}

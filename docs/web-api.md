@@ -328,7 +328,7 @@ name of the sign-in form is the account name, `DOMAIN\name` or the UPN.
 | `GET session`, `POST logout` | any step | the session of the caller |
 | `POST link/check` | none | checks the name and the code of a link, without using it up |
 | `POST link/password` | none | sets the own password with a link |
-| `POST password/set` | step `set_password` | the first own password in the transition period |
+| `POST password/set` | step `set_password` | the first own password in the transition period, or the new password of an account whose password must be changed |
 | `GET account` | signed in | access state, password, 2FA |
 | `POST password/change` | signed in | current password, 2FA code when connected, new password |
 | `POST totp/start`, `POST totp/confirm` | signed in | connects 2FA |
@@ -363,6 +363,13 @@ First own password:
   has the step `set_password` and opens only `password/set`. Event `self_enrolled`. When the
   step is not open any more (the account got a password, the period ended) `password/set` ends
   the session with `401 session_required`.
+- An account whose password must be changed (a password kept from the server of `[migration]` or
+  an imported hash that breaks `[vault.policy]`, docs/standalone.md «Passwords at sign-in») gets a
+  session with the step `set_password` and `"required": true` after the right password (and after
+  `login/code` when 2FA is connected). `password/set` then sets the new password like a change:
+  the policy and the history apply. Its applications keep working with the old password until
+  then. A user moved from that server without an own password signs in with the password of the
+  server until `migration.capture_until`; the password is kept (event `password_captured`).
 - A password the policy refuses is `400 policy` with `rules`: the names of the broken rules
   (`min_length`, `max_length`, `require_upper`, `require_lower`, `require_digit`,
   `require_symbol`, `ascii_only`, `encoding`, `deny_username`, `breached`, `history`). The link

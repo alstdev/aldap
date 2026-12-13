@@ -294,6 +294,7 @@ func (s *Server) handleStartTLS(w *gldap.ResponseWriter, r *gldap.Request) {
 
 // handleReadOnly answers add/modify/delete with insufficientAccessRights.
 func (s *Server) handleReadOnly(w *gldap.ResponseWriter, r *gldap.Request) {
+	s.others.Add(1)
 	app := gldap.ApplicationExtendedResponse
 	switch {
 	case func() bool { _, err := r.GetAddMessage(); return err == nil }():
@@ -309,5 +310,6 @@ func (s *Server) handleReadOnly(w *gldap.ResponseWriter, r *gldap.Request) {
 }
 
 func (s *Server) handleDefault(w *gldap.ResponseWriter, r *gldap.Request) {
+	s.others.Add(1)
 	_ = w.Write(r.NewResponse(gldap.WithResponseCode(gldap.ResultUnwillingToPerform)))
 }

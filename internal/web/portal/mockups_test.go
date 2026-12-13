@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"aldap/internal/web/core"
 	"aldap/internal/web/webtest"
 )
 
@@ -123,6 +124,11 @@ func TestPages_MatchMockups(t *testing.T) {
 		{mockup: "portal-set-password-from-link.html", open: func(e *env) resp { return e.get(pathLink) }},
 		{mockup: "portal-new-password.html", open: func(e *env) resp {
 			return e.post(pathLink, linkForm(testUser, testLink))
+		}, onlyPage: generated},
+		{mockup: "portal-new-password-required.html", open: func(e *env) resp {
+			e.core.step, e.core.required = core.StepSetPassword, true
+			e.signIn()
+			return e.get(pathNew)
 		}, onlyPage: generated},
 		{mockup: "portal-account.html", open: func(e *env) resp {
 			e.signIn()

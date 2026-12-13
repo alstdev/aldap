@@ -54,6 +54,9 @@ type session struct {
 	ip   string
 	// step is what a session of the user page waits for ("" = signed in).
 	step string
+	// required marks a password that must be changed: after the code the
+	// session waits for a new one.
+	required bool
 
 	created  time.Time
 	seen     time.Time

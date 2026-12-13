@@ -106,6 +106,9 @@ func TestBatch_WritesOnceAtTheEnd(t *testing.T) {
 	if f.d.sources["src-ivan"] != ivan || f.d.sources["src-ou"] != sales {
 		t.Errorf("sources after a restart: %v", f.d.sources)
 	}
+	if f.d.SourceOf(ivan) != "src-ivan" || f.d.SourceOf(o.ID) != "" || f.d.SourceOf("no-such-id") != "" {
+		t.Errorf("SourceOf: %q %q", f.d.SourceOf(ivan), f.d.SourceOf(o.ID))
+	}
 }
 
 func TestBatch_ErrorKeepsNothing(t *testing.T) {

@@ -1,8 +1,9 @@
 package main
 
-// This file: the import of a file into the own directory (SPEC §26.1):
-// dir import checks a file and, with --apply, imports what the check
-// reported; dir apply imports a file that describes the wanted state.
+// This file: the import of a file, or of the server of [migration], into
+// the own directory (SPEC §26.1, §26.2): dir import checks a file and,
+// with --apply, imports what the check reported; dir apply imports a
+// file that describes the wanted state.
 
 import (
 	"errors"
@@ -33,8 +34,8 @@ func cmdDirApply(s *session, _ []string) error {
 	return s.dirImport(true, true)
 }
 
-// dirImport checks the file of --file and, when apply is set, imports it
-// once the check is confirmed.
+// dirImport checks the file of --file, or the server with --source, and
+// when apply is set imports it once the check is confirmed.
 func (s *session) dirImport(update, apply bool) error {
 	data, format, err := s.importFile()
 	if err != nil {
@@ -65,7 +66,7 @@ func (s *session) dirImport(update, apply bool) error {
 		fmt.Fprintln(s.out(), "nothing changed; --apply imports this")
 		return nil
 	case !check.Report.Changes():
-		fmt.Fprintln(s.out(), "nothing to import: the directory already matches the file")
+		fmt.Fprintln(s.out(), "nothing to import: the directory already matches the "+s.importOrigin())
 		return nil
 	}
 	if err := s.confirm("import " + check.Report.Summary()); err != nil {
@@ -143,7 +144,7 @@ func (c *client) dirImport(s *session, q url.Values, data []byte) (migrate.Resul
 	path := importPath + "?" + q.Encode()
 	b, err := c.request(s.ctx(), http.MethodPost, path, "application/octet-stream", data)
 	var ae *apiError
-	if errors.As(err, &ae) && ae.Status == http.StatusConflict {
+	if errors.As(err, &ae) && ae.Status == http.StatusConflict && (ae.Code == "confirm" || ae.Code == "changed") {
 		var a importAnswer
 		if derr := decodeInto(importPath, b, &a); derr != nil {
 			return migrate.Result{}, derr
@@ -171,11 +172,26 @@ func (c *client) dirImport(s *session, q url.Values, data []byte) (migrate.Resul
 	return res, nil
 }
 
+// importOrigin names what is imported in the messages.
+func (s *session) importOrigin() string {
+	if s.o.source {
+		return "server"
+	}
+	return "file"
+}
+
 // importFile reads --file, at most migrate.MaxFile bytes, and names its
-// format: --file-format, else the extension.
+// format: --file-format, else the extension. With --source there is no
+// file: the format is ldap and the unit comes from [migration].
 func (s *session) importFile() ([]byte, string, error) {
+	if s.o.source {
+		if s.o.file != "" || s.given("file-format") || s.given("unit") {
+			return nil, "", usageError{"--source takes no --file, --file-format or --unit: the unit comes from [migration]"}
+		}
+		return nil, migrate.FormatLDAP, nil
+	}
 	if s.o.file == "" {
-		return nil, "", usageError{"--file is required"}
+		return nil, "", usageError{"--file or --source is required"}
 	}
 	format := strings.ToLower(s.o.fileFormat)
 	if format == "" {

@@ -17,6 +17,7 @@ import (
 	"aldap/internal/config"
 	"aldap/internal/dirstate"
 	"aldap/internal/events"
+	"aldap/internal/migrate"
 	"aldap/internal/store"
 	"aldap/internal/totp"
 	"aldap/internal/upstream"
@@ -216,8 +217,10 @@ func (c *controller) PortalName(name string) (string, string) {
 // PortalSignIn implements webapi.Portal. The order is that of SPEC
 // §18.1: the account in the copy, its access state, the own password;
 // an account without one is checked in the directory while a transition
-// period of one of its profiles runs (SPEC §18.2). Every answer after
-// the lookup costs one hash computation.
+// period of one of its profiles runs (SPEC §18.2), or on the server of
+// [migration] until migration.capture_until (SPEC §26.3). Every answer
+// after the lookup costs one hash computation. A password that breaks
+// the rules opens only the step that sets a new one.
 func (c *controller) PortalSignIn(ctx context.Context, name, password string) (webapi.UserSignIn, error) {
 	v, err := c.ownPasswords()
 	if err != nil {
@@ -248,17 +251,71 @@ func (c *controller) PortalSignIn(ctx context.Context, name, password string) (w
 	case out == vault.Wrong:
 		return webapi.UserSignIn{Reason: webapi.ReasonInvalid, Checked: true}, nil
 	case out == vault.NoPassword:
+		if capture := d.captureOf(); capture.Applies(u.acct.ID) {
+			return portalCaptureSignIn(ctx, capture, v, u, user, password)
+		}
 		return c.portalDirectorySignIn(ctx, d, v, u, user, password)
 	}
+	must, err := v.pw.MustChange(user.Key)
+	if err != nil {
+		return webapi.UserSignIn{}, vaultAPIError(err)
+	}
+	return portalSignedIn(v, user, must)
+}
+
+// portalSignedIn is the answer to a right own password: the 2FA step
+// first when 2FA is connected; a password that must be changed opens
+// only the step that sets a new one.
+func portalSignedIn(v *vaultState, user webapi.PortalUser, must bool) (webapi.UserSignIn, error) {
 	enrolled, err := v.pw.TOTPEnrolled(user.Key)
 	if err != nil {
 		return webapi.UserSignIn{}, vaultAPIError(err)
 	}
-	res := webapi.UserSignIn{User: user, Checked: true}
-	if enrolled {
+	res := webapi.UserSignIn{User: user, Checked: true, Required: must}
+	switch {
+	case enrolled:
 		res.Step = webapi.StepTOTP
+	case must:
+		res.Step = webapi.StepSetPassword
 	}
 	return res, nil
+}
+
+// portalCaptureSignIn checks an account moved from the server of
+// [migration] that has no own password yet on that server, and keeps
+// the password when the server accepts it (SPEC §26.3). The check runs
+// beside one hash computation, so a refusal takes as long as that of an
+// account with a password whenever the server answers faster than a hash
+// is computed.
+func portalCaptureSignIn(ctx context.Context, capture *migrate.Capture, v *vaultState, u *portalUser, user webapi.PortalUser, password string) (webapi.UserSignIn, error) {
+	type result struct {
+		must bool
+		err  error
+	}
+	checked := make(chan result, 1)
+	go func() {
+		must, err := capture.Check(ctx, u.acct.ID, vaultAccount(u.acct), []byte(password), migrate.CaptureViaWeb, "")
+		checked <- result{must, err}
+	}()
+	dummyErr := v.pw.Dummy(ctx, []byte(password))
+	r := <-checked
+	var be *upstream.BindError
+	refused := errors.As(r.err, &be) && be.Reason != upstream.ReasonUpstreamError
+	switch {
+	case r.err == nil:
+		return portalSignedIn(v, user, r.must)
+	case refused:
+		// The server refused the password: a failed sign-in, counted
+		// even when the hash beside the check did not run.
+		return webapi.UserSignIn{Reason: webapi.ReasonInvalid, Checked: dummyErr == nil}, nil
+	case dummyErr != nil:
+		return webapi.UserSignIn{}, portalError(dummyErr)
+	case errors.Is(r.err, migrate.ErrNotInSource), errors.Is(r.err, vault.ErrHasPassword):
+		return webapi.UserSignIn{Reason: webapi.ReasonNoPassword, Checked: true}, nil
+	case errors.Is(r.err, vault.ErrBusy), errors.Is(r.err, store.ErrLocked):
+		return webapi.UserSignIn{}, portalError(r.err)
+	}
+	return webapi.UserSignIn{Checked: true}, fmt.Errorf("%w: %v", api.ErrUnavailable, r.err) //nolint:errorlint // one sentinel, the cause as text
 }
 
 // portalDirectorySignIn checks an account without an own password in the
@@ -433,13 +490,31 @@ func (c *controller) PortalLinkPassword(ctx context.Context, name, link, passwor
 }
 
 // PortalSetPassword implements webapi.Portal: the first own password of
-// an account that signed in with the password of the directory. The
-// step is open only while the account has no own password and a
-// transition period of one of its profiles runs.
+// an account that signed in with the password of the directory, or the
+// new password of an account whose password must be changed. The step
+// is open only while the account has no own password and a transition
+// period of one of its profiles runs, or while its password must be
+// changed.
 func (c *controller) PortalSetPassword(ctx context.Context, key, password string) error {
 	v, u, err := c.portalSelf(key)
 	if err != nil {
 		return webapi.ErrRefused
+	}
+	must, err := v.pw.MustChange(key)
+	if err != nil {
+		return vaultAPIError(err)
+	}
+	if must {
+		// Checked again once the new password passed every rule, beside
+		// the record it replaces: a password changed meanwhile closes
+		// the step.
+		still := func() error {
+			if must, err := v.pw.MustChange(key); err != nil || !must {
+				return webapi.ErrRefused
+			}
+			return nil
+		}
+		return portalError(v.pw.SetPasswordAfter(ctx, vaultAccount(u.acct), []byte(password), vault.ViaChange, still))
 	}
 	has, err := v.pw.Has(key)
 	if err != nil {

@@ -480,6 +480,9 @@ func TestServer_ReadOnly(t *testing.T) {
 	if s.Dir.Len() != 46 {
 		t.Fatal("directory changed")
 	}
+	if n := s.Calls().Others; n != 4 {
+		t.Fatalf("other requests counted = %d, want 4", n)
+	}
 }
 
 func TestNew_Errors(t *testing.T) {

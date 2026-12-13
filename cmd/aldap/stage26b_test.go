@@ -308,6 +308,16 @@ func TestStage26b_OwnDirectoryProfile(t *testing.T) {
 // directory and dir_changed among them.
 func checkAllEvents(t *testing.T, logs string) {
 	t.Helper()
+	n := validateEvents(t, logs)
+	if !strings.Contains(logs, `"event":"replica_synced"`) || !strings.Contains(logs, `"event":"dir_changed"`) || n == 0 {
+		t.Errorf("events checked: %d; replica_synced and dir_changed expected", n)
+	}
+}
+
+// validateEvents validates every event of the output against
+// docs/events.schema.json and returns their number.
+func validateEvents(t *testing.T, logs string) int {
+	t.Helper()
 	s, err := schematest.Load()
 	if err != nil {
 		t.Fatal(err)
@@ -326,9 +336,7 @@ func checkAllEvents(t *testing.T, logs string) {
 			t.Errorf("event violates the schema: %v\n%s", errs, line)
 		}
 	}
-	if !strings.Contains(logs, `"event":"replica_synced"`) || !strings.Contains(logs, `"event":"dir_changed"`) || n == 0 {
-		t.Errorf("events checked: %d; replica_synced and dir_changed expected", n)
-	}
+	return n
 }
 
 // TestStage26b_OwnDirectoryCore: the panel, the user page, the blocks and

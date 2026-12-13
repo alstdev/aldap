@@ -57,8 +57,11 @@ type PortalSession struct {
 	Account string `json:"account"`
 	// Step is what the session waits for: "" (signed in), StepTOTP or
 	// StepSetPassword.
-	Step    string    `json:"step"`
-	Expires time.Time `json:"expires"`
+	Step string `json:"step"`
+	// Required marks a StepSetPassword of a password that must be
+	// changed: the page says why.
+	Required bool      `json:"required,omitempty"`
+	Expires  time.Time `json:"expires"`
 }
 
 // PortalLogin is a new session of the user page; Session and CSRF are

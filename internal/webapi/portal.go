@@ -79,6 +79,10 @@ type UserSignIn struct {
 	// Step is what the session waits for: "" (signed in), StepTOTP or
 	// StepSetPassword.
 	Step string
+	// Required marks a password that must be changed (SPEC §26.3): the
+	// session sets a new one before anything else, after the code when
+	// 2FA is connected.
+	Required bool
 }
 
 // PortalAccount is what the account screen shows.
@@ -164,6 +168,9 @@ type PortalSession struct {
 	// Step is what the session waits for: "" (signed in), totp or
 	// set_password.
 	Step string `json:"step"`
+	// Required marks a set_password step of a password that must be
+	// changed, not of a first own password.
+	Required bool `json:"required,omitempty"`
 	// Expires is when the session ends if no further call is made.
 	Expires time.Time `json:"expires"`
 }
@@ -246,7 +253,7 @@ func bounded(password string) string {
 }
 
 func (s *Server) portalSession(sess *session) PortalSession {
-	return PortalSession{Account: sess.account, Step: sess.step, Expires: s.sessions.expiry(sess).UTC()}
+	return PortalSession{Account: sess.account, Step: sess.step, Required: sess.required && sess.step == StepSetPassword, Expires: s.sessions.expiry(sess).UTC()}
 }
 
 // endAccount ends every web session of a directory account, in the page
@@ -340,7 +347,7 @@ func (s *Server) handlePortalLogin(w http.ResponseWriter, r *http.Request, c *ca
 		fail(res.Reason, true)
 		return
 	}
-	sess := &session{app: c.app, kind: KindUser, account: res.User.Name, key: res.User.Key, ip: c.ip, step: res.Step}
+	sess := &session{app: c.app, kind: KindUser, account: res.User.Name, key: res.User.Key, ip: c.ip, step: res.Step, required: res.Required}
 	id, csrf, err := s.sessions.createSince(sess, now, mark)
 	if errors.Is(err, errStale) {
 		// The password changed while this one was being checked.
@@ -395,7 +402,12 @@ func (s *Server) handlePortalCode(w http.ResponseWriter, r *http.Request, c *cal
 		writeError(w, http.StatusForbidden, "invalid_code", "the code was not accepted")
 		return
 	}
-	next := &session{app: c.app, kind: KindUser, account: c.sess.account, key: c.sess.key, ip: c.ip}
+	next := &session{app: c.app, kind: KindUser, account: c.sess.account, key: c.sess.key, ip: c.ip, required: c.sess.required}
+	if next.required {
+		// A password that must be changed is changed before anything else
+		// (SPEC §26.3).
+		next.step = StepSetPassword
+	}
 	id, csrf, err := s.sessions.replace(c.sid, next, now)
 	if errors.Is(err, errStale) {
 		// The first step ended meanwhile: the password changed.

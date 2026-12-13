@@ -84,6 +84,8 @@ button.link{padding:0;font:inherit;font-weight:600;text-decoration:underline;bac
 .alert .icon{margin-top:2px;color:var(--bad)}
 .alert-ok{background:var(--ok-bg);border-color:var(--ok)}
 .alert-ok .icon{color:var(--ok)}
+.alert-warn{background:var(--warn-bg);border-color:var(--warn)}
+.alert-warn .icon{color:var(--warn)}
 .note{padding:14px 16px;background:var(--fill);border-radius:12px;display:flex;flex-direction:column}
 .secret{padding:10px 12px;font-size:1.0625rem;letter-spacing:.08em;overflow-wrap:anywhere;background:var(--fill);border-radius:8px}
 

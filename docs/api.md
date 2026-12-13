@@ -143,7 +143,11 @@ SPEC §25, §29.2; docs/standalone.md. `{id}` is the `entryUUID` of the entry.
   their current versions only: a change of any of them, of the list or a restart of aldap asks
   again. All changes of one call are written at once.
 - Import (SPEC §26.1, docs/standalone.md «Import from files»): `POST /v1/dir/import?format=ldif|csv`
-  with the file as the body (at most 10 MiB, `413 too_large` above). `update=true` changes existing
+  with the file as the body (at most 10 MiB, `413 too_large` above), or `format=ldap` with no body
+  for the server of `[migration]` (SPEC §26.2, docs/standalone.md «Import from a server»):
+  `409 no_source` without `migration.url`, `400 bad_request` with a body or `unit`,
+  `502 source_unavailable` when the server does not answer, refuses the reader or returns more
+  than 100,000 entries. `update=true` changes existing
   entries that differ; `unit=<entryUUID>` puts every entry into that unit. Without `apply=true` it
   is a check: `{"report": …, "applied": false, "confirm": …, "expires": …}` and nothing changes.
   `apply=true&confirm=<value>` with the same file and options imports exactly the checked entries in

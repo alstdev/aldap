@@ -299,6 +299,22 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `privacy` | table |  | Personal data of the own directory (server.mode = standalone): the term a removed account keeps its data and the guard of mass actions. |
 | `privacy.grace_days` | int | `30` | Days (7-90) a user or group marked for deletion and a disabled account keep all their data and can be restored whole. Nothing is deleted for good yet: a marked entry stays until it is restored. |
 | `privacy.mass_guard` | int | `20` | An action that disables or marks for deletion more accounts than this at once (1-1000) runs only after a separate confirmation of the list. |
+| `migration` | table |  | Directory server the own directory is moved from (server.mode = standalone): it is only read, for the import and for keeping passwords at sign-in. |
+| `migration.url` | string |  | Server to move from: ldaps://host:636, or ldap://host:389 upgraded with StartTLS (required). Empty: no import from a server and no keeping of passwords. |
+| `migration.kind` | string | `"generic"` | ad (Active Directory) or generic. |
+| `migration.tls_ca_file` | string |  | CA bundle used to verify the certificate of the server (default: system roots). |
+| `migration.tls_server_name` | string |  | Expected certificate name when it differs from the host. |
+| `migration.bind_dn` | string |  | Account that reads the server; it needs no right to change it. |
+| `migration.bind_password` | secret |  | Password of bind_dn, inline (warned). |
+| `migration.bind_password_file` | string |  | File holding the password of bind_dn. |
+| `migration.bind_password_env` | string |  | Environment variable holding the password of bind_dn. |
+| `migration.base_dn` | string |  | Subtree of the server that is moved; required with url. |
+| `migration.user_filter` | string |  | LDAP filter of the users to move; empty: by kind. |
+| `migration.group_filter` | string |  | LDAP filter of the groups to move; empty: by kind. |
+| `migration.keep_tree` | bool | `true` | Repeat the units of the server under base_dn; false puts every user and group into target_ou. |
+| `migration.target_ou` | string |  | DN of a unit of the own directory that every user and group goes into; required with keep_tree = false. |
+| `migration.map` | table of string | `{}` | source_attribute = "field": an attribute of the server moved into a field of the own directory, built-in or custom. |
+| `migration.capture_until` | string |  | RFC 3339 time. Until then a moved user without an own password is checked by the server at sign-in, and a password it accepts becomes the own password. Empty: never. |
 | `upstream.<name>` | table |  | Upstream LDAP directories, one table per name. |
 | `upstream.<name>.servers` | []string | `[]` | Server URLs in priority order: ldap://host:389 or ldaps://host:636. |
 | `upstream.<name>.kind` | string | `"ad"` | ad (Active Directory specifics enabled) or generic. |

@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-ldap/ldap/v3"
 
+	"aldap/internal/dirstate"
 	"aldap/internal/ldapfilter"
 	"aldap/internal/listener"
 	"aldap/internal/profile"
@@ -40,12 +41,34 @@ type OwnPasswords interface {
 	CheckTOTPReuse(key, scope string, bound []byte, code string, window time.Duration) (bool, error)
 }
 
+// Capturer checks an account moved from another directory server
+// without an own password on that server and keeps a password it accepts
+// as the own password (server.mode = standalone, SPEC §26.3).
+type Capturer interface {
+	// Applies reports whether the capture period runs and the account
+	// was moved from the server. It reads memory only.
+	Applies(a *dirstate.Account) bool
+	// Capture checks the password on the server and keeps it. A refusal
+	// of the server is its *upstream.BindError; a server that does not
+	// answer, upstream.ErrUnavailable; an account the server does not
+	// have or that got a password meanwhile, ErrNotCaptured.
+	Capture(ctx context.Context, a *dirstate.Account, password []byte, profile string) error
+}
+
+// ErrNotCaptured is returned when the server the account was moved from
+// has no entry for it, or the account got an own password while it was
+// checked.
+var ErrNotCaptured = errors.New("vdir: the password was not checked on the server the account was moved from")
+
 // LocalOptions serve the binds of an auth = "local" profile.
 type LocalOptions struct {
 	Passwords OwnPasswords
 	// Transition returns the end of the transition period of the profile
 	// (the zero time: none); nil = none.
 	Transition func() time.Time
+	// Capture keeps the passwords of accounts moved from another server
+	// at their binds (server.mode = standalone); nil = none.
+	Capture Capturer
 }
 
 // Where a user bind was checked (bind_ok data.via).
@@ -163,8 +186,8 @@ func (d *Directory) localState(u *replicaUser, password []byte) (upstream.Reason
 	if err != nil || has {
 		return "", err
 	}
-	if !withTOTP && d.inTransition() {
-		return "", nil // checked in the directory (SPEC §18.2)
+	if !withTOTP && (d.inTransition() || d.capturing(u)) {
+		return "", nil // checked in the directory (SPEC §18.2, §26.3)
 	}
 	return upstream.ReasonNoLocalPassword, nil
 }
@@ -243,6 +266,8 @@ func (d *Directory) localPassword(ctx context.Context, b *bindCtx, u *replicaUse
 		return d.localError(b, err)
 	case out == vault.NoPassword && !withTOTP && d.inTransition():
 		return d.transitionBind(ctx, b, u, password)
+	case out == vault.NoPassword && !withTOTP && d.capturing(u):
+		return d.captureBind(ctx, b, u, password)
 	case out == vault.NoPassword:
 		return d.localRefuse(ctx, b, password, upstream.ReasonNoLocalPassword)
 	case out != vault.OK:
@@ -285,6 +310,31 @@ func (d *Directory) transitionBind(ctx context.Context, b *bindCtx, u *replicaUs
 		return invalidCredentials
 	}
 	if err := d.up.UserBind(ctx, u.up, string(password)); err != nil {
+		return d.bindError(b, err)
+	}
+	b.upstreamDN, b.via = u.up, viaDirectory
+	return listener.Success
+}
+
+// capturing reports whether an account without an own password is
+// checked on the server it was moved from (SPEC §26.3).
+func (d *Directory) capturing(u *replicaUser) bool {
+	return d.o.Local.Capture != nil && d.o.Local.Capture.Applies(&u.acct)
+}
+
+// captureBind checks an account moved from another server on that server
+// and keeps the password it accepts (SPEC §26.3). The limits, the
+// negative cache, lockdown and the access state have been applied before.
+// The password exists in memory only for the check.
+func (d *Directory) captureBind(ctx context.Context, b *bindCtx, u *replicaUser, password []byte) listener.Result {
+	err := d.o.Local.Capture.Capture(ctx, &u.acct, password, d.rules.Name)
+	switch {
+	case errors.Is(err, ErrNotCaptured):
+		b.reason = upstream.ReasonNoLocalPassword
+		return invalidCredentials
+	case errors.Is(err, vault.ErrBusy), errors.Is(err, store.ErrLocked):
+		return d.localError(b, err)
+	case err != nil:
 		return d.bindError(b, err)
 	}
 	b.upstreamDN, b.via = u.up, viaDirectory

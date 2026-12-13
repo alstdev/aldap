@@ -122,6 +122,7 @@ func (v Validator) Validate(c *Config) *Report {
 	v.validateAPI("api", &c.API, rep)
 	c.Directory.validate("directory", rep)
 	c.Privacy.validate("privacy", rep)
+	v.validateMigration("migration", &c.Migration, rep)
 	v.validateVault("vault", c, rep)
 	v.validateWeb("web", c, true, rep)
 	validatePathCollisions(c, rep)
@@ -1741,6 +1742,8 @@ func validatePathCollisions(c *Config, rep *Report) {
 		add(&secrets, u.BindPasswordFile, "upstream."+name+".bind_password_file")
 		add(&inputs, u.TLSCAFile, "upstream."+name+".tls_ca_file")
 	}
+	add(&secrets, c.Migration.BindPasswordFile, "migration.bind_password_file")
+	add(&inputs, c.Migration.TLSCAFile, "migration.tls_ca_file")
 	for _, name := range sortedKeys(c.Profiles) {
 		p := c.Profiles[name]
 		pp := "profile." + name
@@ -2211,6 +2214,89 @@ func (l *DirectoryLocal) validate(path string, rep *Report) {
 	}
 }
 
+// Validate checks the section on its own (the mode is checked with the
+// whole configuration).
+func (m *Migration) Validate() error {
+	return sectionError(func(p string, r *Report) { Validator{}.withDefaults().validateMigration(p, m, r) }, "migration")
+}
+
+// migrationTargets are the fields an attribute of the server cannot be
+// moved into: the import reads them itself.
+var migrationTargets = []string{"objectclass", "userpassword", "member", "uniquemember", "memberuid", "unit", "groups", "entryuuid", "objectguid", "nsuniqueid"}
+
+// validateMigration checks [migration] (SPEC §26.2, §26.3). Without url
+// the section is unused and its keys must keep their defaults.
+func (v Validator) validateMigration(path string, m *Migration, rep *Report) {
+	if m.URL == "" {
+		if !migrationUnset(m) {
+			rep.errorf(path+".url", "required when any other key of [migration] is set")
+		}
+		return
+	}
+	if !migrationURL(m.URL) {
+		rep.errorf(path+".url", "must be ldaps://host[:port], or ldap://host[:port] upgraded with StartTLS")
+	}
+	oneOf(rep, path+".kind", m.Kind, "ad", "generic")
+	src := m.BindPasswordSource()
+	if m.BindDN == "" && src.IsSet() {
+		rep.errorf(path+".bind_dn", "required when bind_password is set")
+	}
+	v.checkDN(rep, path+".bind_dn", m.BindDN)
+	v.checkSecret(rep, path+".bind_password", src, m.BindDN != "")
+	if m.BaseDN == "" {
+		rep.errorf(path+".base_dn", "required with url: the subtree that is moved")
+	}
+	v.checkDN(rep, path+".base_dn", m.BaseDN)
+	v.checkFilter(rep, path+".user_filter", m.UserFilter)
+	v.checkFilter(rep, path+".group_filter", m.GroupFilter)
+	switch {
+	case !m.KeepTree && m.TargetOU == "":
+		rep.errorf(path+".target_ou", "required with keep_tree = false")
+	case m.KeepTree && m.TargetOU != "":
+		rep.errorf(path+".target_ou", "only with keep_tree = false")
+	}
+	v.checkDN(rep, path+".target_ou", m.TargetOU)
+	validateMigrationMap(path, m.Map, rep)
+	if m.CaptureUntil != "" {
+		if _, err := time.Parse(time.RFC3339, m.CaptureUntil); err != nil {
+			rep.errorf(path+".capture_until", "must be an RFC 3339 time, such as 2027-03-31T18:00:00Z")
+		}
+	}
+}
+
+// migrationURL reports a URL of one server: ldap or ldaps, a host, no
+// path, user, query or fragment.
+func migrationURL(s string) bool {
+	pu, err := url.Parse(s)
+	return err == nil && pu.Host != "" && (pu.Scheme == "ldap" || pu.Scheme == "ldaps") && (pu.Path == "" || pu.Path == "/") &&
+		pu.User == nil && pu.RawQuery == "" && pu.Fragment == ""
+}
+
+// validateMigrationMap checks [migration.map]: attribute names, and no
+// attribute the import moves itself on either side.
+func validateMigrationMap(path string, m map[string]string, rep *Report) {
+	for _, k := range sortedKeys(m) {
+		f := m[k]
+		switch {
+		case !attrName.MatchString(k):
+			rep.errorf(path+".map", "%q must be an attribute name", k)
+		case !attrName.MatchString(f):
+			rep.errorf(path+".map."+k, "%q must be the name of a field", f)
+		case slices.Contains(migrationTargets, strings.ToLower(k)):
+			rep.errorf(path+".map."+k, "the import moves %s itself", strings.ToLower(k))
+		case slices.Contains(migrationTargets, strings.ToLower(f)):
+			rep.errorf(path+".map."+k, "the import moves %s itself", strings.ToLower(f))
+		}
+	}
+}
+
+// migrationUnset reports a [migration] that keeps its defaults.
+func migrationUnset(m *Migration) bool {
+	d := DefaultMigration()
+	return m.URL == "" && m.Kind == d.Kind && m.KeepTree == d.KeepTree && m.TargetOU == "" && m.BindDN == "" && !m.BindPasswordSource().IsSet() &&
+		m.TLSCAFile == "" && m.TLSServerName == "" && m.BaseDN == "" && m.UserFilter == "" && m.GroupFilter == "" && len(m.Map) == 0 && m.CaptureUntil == ""
+}
+
 // validateStandalone checks what server.mode = standalone needs and
 // forbids (SPEC §25.1): the root of the own directory, and no upstream.
 // The own directory exists in this mode only.
@@ -2226,6 +2312,9 @@ func validateStandalone(c *Config, rep *Report) {
 		if c.Privacy != DefaultPrivacy() {
 			rep.errorf("privacy", "needs server.mode = standalone")
 		}
+		if !migrationUnset(&c.Migration) {
+			rep.errorf("migration", "needs server.mode = standalone")
+		}
 		return
 	}
 	if c.Directory.Local.BaseDN == "" {
@@ -2240,6 +2329,11 @@ func validateStandalone(c *Config, rep *Report) {
 	base, err := ldapfilter.ParseDN(c.Directory.Local.BaseDN)
 	if err != nil {
 		base = nil // directory.local.base_dn reports it; the subtrees are not checked
+	}
+	if t := c.Migration.TargetOU; t != "" && base != nil {
+		if dn, err := ldapfilter.ParseDN(t); err == nil && !dn.IsUnder(base) {
+			rep.errorf("migration.target_ou", "must be a unit under directory.local.base_dn")
+		}
 	}
 	for _, name := range sortedKeys(c.Profiles) {
 		validateOwnProfile("profile."+name, c.Profiles[name], base, rep)

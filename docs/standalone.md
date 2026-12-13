@@ -14,7 +14,7 @@ stores, keys and panels.
 
 | Works | Not yet available |
 |---|---|
-| organizational units, users and groups through the API (`/v1/dir`) and `aldapctl dir`; the history of every entry; the event `dir_changed`; the encrypted `directory.db`, its backup and restore; profiles (LDAP search and bind of applications), `memberOf`, own passwords, links for setting a password, the user page, 2FA, ALDAP blocks, the panel sign-in from the groups of the own directory; Linux fields and SSH keys; custom fields; marking users and groups for deletion and restoring them; mass actions with a confirmation; creating and changing users in the TUI; the pages Directory, Groups and Fields of the panel; own SSH keys and details on the user page; the import of LDIF and CSV files with the password hashes they hold | the final deletion after `privacy.grace_days`; the import from an LDAP or AD server and keeping passwords at sign-in; the Import page of the panel |
+| organizational units, users and groups through the API (`/v1/dir`) and `aldapctl dir`; the history of every entry; the event `dir_changed`; the encrypted `directory.db`, its backup and restore; profiles (LDAP search and bind of applications), `memberOf`, own passwords, links for setting a password, the user page, 2FA, ALDAP blocks, the panel sign-in from the groups of the own directory; Linux fields and SSH keys; custom fields; marking users and groups for deletion and restoring them; mass actions with a confirmation; creating and changing users in the TUI; the pages Directory, Groups and Fields of the panel; own SSH keys and details on the user page; the import of LDIF and CSV files with the password hashes they hold; the import from an LDAP or AD server (`[migration]`) and keeping its passwords at sign-in | the final deletion after `privacy.grace_days`; changing the own password over LDAP; NT hashes; the Import page of the panel |
 
 Without profiles the daemon starts with no LDAP listener; the API and the IPC socket work.
 
@@ -369,8 +369,8 @@ Columns are separated by `,`, or by `;` when the first line has `;` and no `,`.
 A hash moves with its user and stays as it is until the first sign-in. At the first sign-in with
 the right password it is replaced with an argon2id hash of the own passwords. A password that
 breaks `[vault.policy]` or is in the list of breached passwords is kept as well and marked as one to
-change; the user page does not ask for the change yet. A user who already has an own password here
-keeps it: the hash of the file is not moved («kept»).
+change (see «Passwords at sign-in» below). A user who already has an own password here keeps it:
+the hash of the file is not moved («kept»).
 
 | Moved | Not moved |
 |---|---|
@@ -392,6 +392,75 @@ aldapctl dir apply --file directory.ldif --yes
 and imports exactly that. `dir apply` is `dir import --update --apply`: the file describes the
 wanted state, new entries are created and differing ones updated, nothing is deleted. The format
 follows the extension (`.ldif`, `.ldf`, `.csv`) or `--file-format`.
+
+## Import from a server
+
+SPEC §26.2. `[migration]` names the LDAP or AD server the own directory is moved from
+(docs/config.md). The server is only read: ALDAP sends it binds and searches, never a change, and
+the account of `bind_dn` needs no right to change anything.
+
+```toml
+[migration]
+url = "ldaps://dc1.example.org:636"
+kind = "ad"                       # or "generic"
+tls_ca_file = "/run/secrets/old-dc-ca.pem"
+bind_dn = "CN=svc-read,CN=Users,DC=example,DC=org"
+bind_password_file = "/run/secrets/old-dc-password"
+base_dn = "DC=example,DC=org"
+keep_tree = true                  # false: everything goes into target_ou
+capture_until = "2027-03-31T18:00:00Z"
+
+[migration.map]
+extensionAttribute1 = "badgeRoom" # an attribute of the server → a field here
+```
+
+- The import works like the import of a file (check, confirmation, one transaction, `--update`,
+  the report and `dir_import` with `format` = `ldap`); it takes no file and no `--unit`. The
+  confirmation of a check holds for the same settings of `[migration]`.
+- Read: the units under `base_dn` (with `keep_tree`), the users of `user_filter` and the groups of
+  `group_filter`. Without a filter: `(&(objectCategory=person)(objectClass=user))` and
+  `(objectClass=group)` for `ad`; `inetOrgPerson` or `posixAccount` users and `groupOfNames`,
+  `groupOfUniqueNames` or `posixGroup` groups for `generic`. Large AD groups whose members come in
+  parts (`member;range=…`) are read whole.
+- `keep_tree = false` puts every user and group into the unit `target_ou`; it must exist when the
+  import runs.
+- `[migration.map]` moves an attribute of the server into a field of the own directory, built-in
+  or custom, before the rest of the mapping («What is moved» above).
+- Every entry keeps the identifier it has on the server (`objectGUID` of AD, `entryUUID` or
+  `nsUniqueId`): a repeated import finds the same entries, and the sign-in finds the user on the
+  server by it.
+- At most 100,000 entries. More, a result the server cuts at its size limit, or a server that does
+  not answer: nothing changes and the answer is `502 source_unavailable` (`aldapctl` exit code 1)
+  with the reason.
+
+```
+aldapctl dir import --source
+aldapctl dir import --source --apply
+aldapctl dir apply --source --yes
+```
+
+### Passwords at sign-in
+
+SPEC §26.3. Until `capture_until` a moved user without an own password signs in with the password
+of the server: in the bind of an application (profiles without 2FA) and on the user page.
+
+- ALDAP finds the user on the server by the identifier it kept and binds there as that user, once.
+  A password the server accepts becomes the own password: an argon2id hash, the same as a password
+  set here. The next sign-in does not ask the server. The event `password_captured` names the
+  account and `via` (`ldap` or `web`).
+- A password the server refuses is a failed sign-in and keeps nothing. The limits, the account
+  and address locks, lockdown and the access state apply before the server is asked; a disabled,
+  expired or blocked account is refused without asking it.
+- A password that breaks `[vault.policy]` or is in the list of breached passwords is kept marked
+  as one to change. Applications keep working with it. On the user page the sign-in opens only the
+  step that sets a new password, with the reason; the new password follows the policy and the
+  history.
+- Profiles with 2FA (`second_factor = "totp"`) do not keep passwords: an account there needs an
+  own password and 2FA first.
+- After `capture_until`, or while the server does not answer, an account without an own password
+  does not sign in; it gets a password with a link (`aldapctl user link`).
+- A user who already has an own password, or an entry created here, is never checked on the
+  server. The password of the server exists only in memory for the check.
 
 ## Changes and history
 

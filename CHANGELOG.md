@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.28.0]
+- Stage 28b: the import from an LDAP or AD server into the own directory (`server.mode = "standalone"`, `[migration]`, docs/standalone.md «Import from a server»). The server is only read; the import has the same check, confirmation and report as the import of a file; units follow its tree or go into `target_ou`; large AD groups are read whole; `[migration.map]` moves an attribute into a field; a repeat finds the same entries by their identifiers on the server.
+- Until `migration.capture_until` a moved user without an own password signs in to applications and to the user page with the password of the server, once checked there and kept as the own password (event `password_captured`). Limits, locks, lockdown and the access state apply before the server is asked; a wrong password keeps nothing.
+- A password that does not meet the password rules is kept marked for a change: applications keep working, and the user page opens only «New password» with the reason until a new one is set.
+- API: `POST /v1/dir/import?format=ldap`. CLI: `aldapctl dir import --source` and `aldapctl dir apply --source`.
+
 ## [0.27.0]
 - Stage 28a: the import of LDIF and CSV files into the own directory (`server.mode = "standalone"`, docs/standalone.md «Import from files»).
 - Every import is first a check: the report names what would be created, updated, left as it is and skipped, with the line and the reason, the attributes that are not moved and the password hashes that are not. The import runs only with the confirmation of that check, in one transaction, and imports exactly what the check showed; when the directory changed meanwhile, nothing changes and the new check is returned.

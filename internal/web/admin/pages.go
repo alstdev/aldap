@@ -84,7 +84,7 @@ var eventGroups = []struct {
 	{"sign-ins", "events.show.signins", []string{"bind_ok", "bind_fail", "bind_blocked", "web_login_ok", "web_login_fail", "web_blocked"}},
 	{"blocks", "events.show.blocks", []string{"lock", "unlock", "local_block_set", "local_block_removed", "lockdown", "rate_limited", "tarpit"}},
 	{"attacks", "events.show.attacks", []string{"attack_start", "attack_summary", "attack_end", "recon", "anomaly", "honeytoken"}},
-	{"passwords", "events.show.passwords", []string{"password_set", "password_changed", "password_link_created", "password_link_used",
+	{"passwords", "events.show.passwords", []string{"password_set", "password_changed", "password_captured", "password_link_created", "password_link_used",
 		"password_link_revoked", "totp_enrolled", "totp_reset", "self_enrolled"}},
 	{"administrators", "events.show.admins", []string{"admin_action", "settings_changed", "dir_changed", "dir_import", "api_call", "sync_held", "sync_approved", "sync_rejected", "sync_expiry_warning"}},
 	{"service", "events.show.service", []string{"startup", "shutdown", "config_reload", "insecure_config", "upstream_down", "upstream_up",

@@ -358,7 +358,7 @@ from the settings of the panel, and never the name of the product.
 | Sign-in | `/sign-in` | name and password; during a transition period, the hint about the current work password |
 | 2FA code | `/sign-in/code` | the second step of the sign-in of an account with an authenticator app: the code, «Sign in with another account», the contacts of the IT support |
 | Setting a password | `/set-password` | step 1: the name and the code of a password link; a password link leads here with its code after `#` |
-| New password | `/set-password/new`, `/new-password` | the rules of the password policy in force with the full list of symbols, the new password and its repeat. The first address is step 2 of a password link; the second one is for an account that signed in with its current work password during a transition period |
+| New password | `/set-password/new`, `/new-password` | the rules of the password policy in force with the full list of symbols, the new password and its repeat. The first address is step 2 of a password link; the second one is for an account that signed in with its current work password during a transition period, or whose password must be changed (with the reason above the form) |
 | Account | `/` | access to the work applications, when the password was changed, whether an authenticator app is connected, the ways to the two pages below, sign-out |
 | Changing the password | `/password` | the current password, the 2FA code of an account with an authenticator app, the rules, the new password and its repeat |
 | Connecting an authenticator app | `/app` | the QR code, the address for an application on the same device, the account name and the key to type; then the password and the first code of the application |
@@ -383,6 +383,10 @@ by the form of the panel. The user page shows no version.
   has ended.
 - An account that signed in with its current work password during a transition period sees the
   «New password» page alone until the password is set.
+- An account whose password does not meet the password rules (kept from the directory it was
+  moved from, docs/standalone.md «Passwords at sign-in») sees, after the sign-in and the 2FA code,
+  only the «New password» page with the note that the password must be changed and that work
+  applications accept the current one until then.
 - While the core does not answer, or runs in `server.mode = "proxy"`, the pages say that the
   service is not available and show no form.
 - Every step works without the script: the code of a link can be typed by hand, and the core

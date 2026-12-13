@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,6 +32,7 @@ import (
 
 	"github.com/go-ldap/ldap/v3"
 
+	"aldap/internal/directory"
 	"aldap/internal/events"
 	"aldap/internal/events/schematest"
 	"aldap/internal/listener"
@@ -1168,4 +1170,91 @@ honeytokens`, 1)
 		}
 	}
 	schematest.Check(t, r.events()...)
+}
+
+// TestSamba_Migration covers TESTING 120 and 122 against Samba: the import
+// keeps the tree, the users, the groups with their nesting and the state
+// "disabled"; a repeated import finds the same entries; the password of
+// the server signs in on the user page and is kept; nothing is written
+// to the server.
+func TestSamba_Migration(t *testing.T) {
+	sb := sambaFromEnv(t)
+	t.Setenv("ALDAP_TEST_SAMBA_MIGRATION_PW", sb.svcPW)
+	tokenFile := filepath.Join(t.TempDir(), "page-token")
+	if err := os.WriteFile(tokenFile, []byte(tPageToken+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := startOwnPanelWith(t, fmt.Sprintf(`
+[migration]
+url = %q
+kind = "ad"
+tls_ca_file = %q
+bind_dn = %q
+bind_password_env = "ALDAP_TEST_SAMBA_MIGRATION_PW"
+base_dn = "DC=test,DC=aldap"
+capture_until = %q
+
+[[web.client]]
+name = "page"
+role = "portal"
+token_file = %q
+`, sb.servers[0], sb.caFile, sb.bindDN, time.Now().Add(time.Hour).UTC().Format(time.RFC3339), tokenFile))
+	rep := importFromSource(t, p.r)
+	if rep.Users.Create == 0 || rep.Groups.Create == 0 || rep.Units.Create < 2 {
+		t.Fatalf("import: users %+v, groups %+v, units %+v", rep.Users, rep.Groups, rep.Units)
+	}
+	dir := p.r.d.state.vault.dir
+	ous, err := dir.OUs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	units := map[string]bool{}
+	for _, o := range ous {
+		units[strings.ToLower(o.Name)] = true
+	}
+	if !units["office"] || !units["branch"] {
+		t.Errorf("units: %v", units)
+	}
+	user := func(name string) directory.User {
+		t.Helper()
+		list, _, err := dir.Users(directory.Query{Name: name})
+		if err != nil || len(list) != 1 {
+			t.Fatalf("%s: %v %v", name, list, err)
+		}
+		return list[0]
+	}
+	if !user("heidi.hill").Disabled || user("kim.king").Disabled {
+		t.Error("the state disabled was not moved")
+	}
+	if list, _, _ := dir.Users(directory.Query{Name: "PC-OFFICE-01"}); len(list) != 0 {
+		t.Error("a computer account was moved")
+	}
+	groups, _, err := dir.Groups(directory.Query{Name: "Managers"})
+	if err != nil || len(groups) != 1 {
+		t.Fatalf("Managers: %v %v", groups, err)
+	}
+	nested := false
+	for _, m := range groups[0].Members {
+		if m.Kind == directory.KindGroup && strings.HasPrefix(strings.ToLower(m.DN), "cn=directors,") {
+			nested = true
+		}
+	}
+	if !nested {
+		t.Errorf("Managers lost the nested group: %+v", groups[0].Members)
+	}
+	if again := importFromSource(t, p.r); again.Users.Create != 0 || again.Groups.Create != 0 {
+		t.Fatalf("a repeated import creates users %d, groups %d", again.Users.Create, again.Groups.Create)
+	}
+
+	u := openUserPage(t, p.r, p.core, tPageToken)
+	in := u.submit(u.get("/sign-in"), url.Values{"username": {"kim.king"}, "password": {sb.userPW}})
+	if in.status != http.StatusSeeOther || (in.location != "/" && in.location != "/new-password") {
+		t.Fatalf("the password of the server: %d %q\n%s", in.status, in.location, in.body)
+	}
+	if has, _ := captureState(t, p.r, "kim.king"); !has {
+		t.Fatal("the password of the server was not kept")
+	}
+	if strings.Contains(p.r.logs.String(), sb.userPW) || strings.Contains(p.r.logs.String(), sb.svcPW) {
+		t.Fatal("the log holds a password")
+	}
 }

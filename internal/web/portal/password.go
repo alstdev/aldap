@@ -61,6 +61,9 @@ type newPage struct {
 	// TOTP is true on the page of a change of the password when the
 	// account has an authenticator application: the form asks for a code.
 	TOTP bool
+	// Required is true on the page of a password that must be changed:
+	// the page says why.
+	Required bool
 	// view is the template of the page: the new password or its change.
 	view string
 }
@@ -276,14 +279,15 @@ func (h *Handler) policyRefused(w http.ResponseWriter, p *newPage, err error) {
 }
 
 // newPasswordPage is the «New password» page of an account that signed
-// in with its current work password during the transition period: until
-// the own password is set the session opens nothing else (SPEC §22.2).
+// in with its current work password during the transition period, or
+// with a password that must be changed (SPEC §26.3): until the new
+// password is set the session opens nothing else (SPEC §22.2).
 func (h *Handler) newPasswordPage(w http.ResponseWriter, r *http.Request) {
-	who, account, ok := h.session(w, r, core.StepSetPassword)
+	who, sess, ok := h.session(w, r, core.StepSetPassword)
 	if !ok {
 		return
 	}
-	p, ok := h.firstPassword(w, r, who, account)
+	p, ok := h.firstPassword(w, r, who, sess)
 	if !ok {
 		return
 	}
@@ -292,22 +296,24 @@ func (h *Handler) newPasswordPage(w http.ResponseWriter, r *http.Request) {
 
 // firstPassword builds the page of the first own password; without the
 // password rules of the core there is nothing to show.
-func (h *Handler) firstPassword(w http.ResponseWriter, r *http.Request, who core.Caller, account string) (newPage, bool) {
+func (h *Handler) firstPassword(w http.ResponseWriter, r *http.Request, who core.Caller, sess core.PortalSession) (newPage, bool) {
 	base := h.start(w, r, "portal.new.title")
 	if !base.ready {
 		h.Fail(w, r, http.StatusServiceUnavailable)
 		return newPage{}, false
 	}
 	base.CSRF = who.CSRF
-	return h.buildNew(base, pathNew, account, ""), true
+	p := h.buildNew(base, pathNew, sess.Account, "")
+	p.Required = sess.Required
+	return p, true
 }
 
 func (h *Handler) newPassword(w http.ResponseWriter, r *http.Request) {
-	who, account, ok := h.sessionForm(w, r, core.StepSetPassword)
+	who, sess, ok := h.sessionForm(w, r, core.StepSetPassword)
 	if !ok {
 		return
 	}
-	p, ok := h.firstPassword(w, r, who, account)
+	p, ok := h.firstPassword(w, r, who, sess)
 	if !ok {
 		return
 	}

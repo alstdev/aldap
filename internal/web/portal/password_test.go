@@ -309,6 +309,9 @@ func TestNewPassword_Transition(t *testing.T) {
 	if strings.Contains(r.body, "Step 2 of 2") || !strings.Contains(r.body, `action="/new-password"`) || strings.Contains(r.body, `name="code"`) {
 		t.Errorf("the page is the one of a link:\n%s", r.body)
 	}
+	if strings.Contains(r.body, e.text("portal.new.required")) {
+		t.Error("a first own password is not a password that must be changed")
+	}
 	if r := e.act(pathNew, map[string][]string{"csrf": {"wrong"}, "new-password": {newPassword}, "repeat-password": {newPassword}}); r.Code != http.StatusForbidden {
 		t.Errorf("wrong token: %d", r.Code)
 	}

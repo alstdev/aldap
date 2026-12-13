@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -10,7 +11,9 @@ import (
 
 	"aldap/internal/directory"
 	"aldap/internal/events/schematest"
+	"aldap/internal/ldapfilter"
 	"aldap/internal/migrate"
+	"aldap/internal/upstream"
 	"aldap/internal/vault"
 )
 
@@ -211,5 +214,99 @@ func TestDirImport_Changed(t *testing.T) {
 	q.Set("confirm", a.Confirm)
 	if w := e.do("POST", importPath(q), tokDirW, importLDIF); w.Code != http.StatusOK {
 		t.Fatalf("apply after changed: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// importSource is a server of [migration] in memory: the users filter
+// finds one user, every other search nothing.
+type importSource struct {
+	users *ldapfilter.Filter
+	err   error
+}
+
+func (s *importSource) Search(_ context.Context, req upstream.SearchRequest) (*upstream.Result, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	if req.Filter != s.users {
+		return &upstream.Result{}, nil
+	}
+	return &upstream.Result{Entries: []upstream.Entry{{DN: "uid=bob,dc=example,dc=org", Attrs: map[string][]string{
+		"objectclass": {"inetOrgPerson"}, "uid": {"bob"}, "cn": {"Bob Example"}, "sn": {"Example"},
+		"entryuuid": {"6f1d2c3b-4a59-4e68-9d7c-8b9a0f1e2d3c"},
+	}}}}, nil
+}
+
+func newSourceEnv(t *testing.T, err error) (*env, *directory.Directory) {
+	t.Helper()
+	e, d, _ := newImportEnv(t)
+	users, perr := ldapfilter.Parse("(objectClass=inetOrgPerson)")
+	if perr != nil {
+		t.Fatal(perr)
+	}
+	groups, perr := ldapfilter.Parse("(objectClass=groupOfNames)")
+	if perr != nil {
+		t.Fatal(perr)
+	}
+	src := &migrate.Source{Server: &importSource{users: users, err: err}, URL: "ldaps://dc.example.org", Kind: "generic",
+		BaseDN: "dc=example,dc=org", Users: users, Groups: groups, KeepTree: true}
+	e.s.o.Importer.(*migrate.Importer).Source = func() *migrate.Source { return src }
+	return e, d
+}
+
+// TestDirImport_Source: an import from the server takes no file; its
+// check and its import follow the same confirmation as those of a file.
+func TestDirImport_Source(t *testing.T) {
+	t.Parallel()
+	e, d := newSourceEnv(t, nil)
+	q := url.Values{"format": {"ldap"}}
+	w := e.do("POST", importPath(q), tokDirW, "")
+	check := decode[importAnswer](t, w)
+	if w.Code != http.StatusOK || check.Confirm == "" || check.Report.Users.Create != 1 {
+		t.Fatalf("check: %d %s", w.Code, w.Body.String())
+	}
+	q.Set("apply", "true")
+	q.Set("confirm", check.Confirm)
+	w = e.do("POST", importPath(q), tokDirW, "")
+	if a := decode[importAnswer](t, w); w.Code != http.StatusOK || !a.Applied {
+		t.Fatalf("apply: %d %s", w.Code, w.Body.String())
+	}
+	users, _, err := d.Users(directory.Query{Name: "bob"})
+	if err != nil || len(users) != 1 || d.SourceOf(users[0].ID) != "6f1d2c3b-4a59-4e68-9d7c-8b9a0f1e2d3c" {
+		t.Fatalf("users: %+v %v", users, err)
+	}
+	if recs := e.records("dir_import"); len(recs) != 1 || recs[0].Data["format"] != "ldap" {
+		t.Fatalf("dir_import: %+v", recs)
+	}
+}
+
+// TestDirImport_SourceRefusals: without a server, with a file or a unit,
+// or with a server that does not answer, nothing changes.
+func TestDirImport_SourceRefusals(t *testing.T) {
+	e, _, _ := newImportEnv(t)
+	w := e.do("POST", "/v1/dir/import?format=ldap", tokDirW, "")
+	if w.Code != http.StatusConflict || decode[apiError](t, w).Code != "no_source" {
+		t.Fatalf("no source: %d %s", w.Code, w.Body.String())
+	}
+	e, d := newSourceEnv(t, upstream.ErrUnavailable)
+	for _, tc := range []struct {
+		name, query, body string
+		code              int
+		errCode           string
+	}{
+		{"file", "format=ldap", importLDIF, http.StatusBadRequest, "bad_request"},
+		{"unit", "format=ldap&unit=00000000-0000-4000-8000-000000000000", "", http.StatusBadRequest, "bad_request"},
+		{"down", "format=ldap", "", http.StatusBadGateway, "source_unavailable"},
+		{"down apply", "format=ldap&apply=true&confirm=AAAA", "", http.StatusBadGateway, "source_unavailable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := e.do("POST", "/v1/dir/import?"+tc.query, tokDirW, tc.body)
+			if w.Code != tc.code || decode[apiError](t, w).Code != tc.errCode {
+				t.Fatalf("%d %s", w.Code, w.Body.String())
+			}
+		})
+	}
+	if hasUser(t, d, "bob") || len(e.records("dir_import")) != 0 {
+		t.Fatal("a refusal changed the directory")
 	}
 }

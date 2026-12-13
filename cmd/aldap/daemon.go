@@ -170,6 +170,9 @@ type daemon struct {
 	opts   daemonOptions
 
 	upstreams map[string]*upstream.Upstream
+	// migration is the server of [migration] (server.mode = standalone);
+	// nil without one.
+	migration *migration
 	profiles  []*servedProfile
 	state     *runtimeState
 	// warnings are the settings the validator finds weaker than recommended.
@@ -267,6 +270,9 @@ func buildDaemon(cfg *config.Config, o daemonOptions) (d *daemon, err error) {
 	}
 	d = &daemon{cfg: cfg, log: log, events: state, opts: o, upstreams: map[string]*upstream.Upstream{}, state: state, warnings: rep.Warnings}
 	if err := d.buildUpstreams(); err != nil {
+		return nil, err
+	}
+	if err := d.buildMigration(); err != nil {
 		return nil, err
 	}
 	if err := d.buildProfiles(); err != nil {
@@ -551,6 +557,17 @@ func (d *daemon) start(ctx context.Context) error {
 	return d.takeOver(ctx, newSocketPool(d.opts.Inherited), nil)
 }
 
+// startUpstreams starts the upstreams of the generation and the server of
+// [migration].
+func (d *daemon) startUpstreams(ctx context.Context) {
+	for _, u := range d.upstreams {
+		u.Start(ctx)
+	}
+	if d.migration != nil {
+		d.migration.up.Start(ctx)
+	}
+}
+
 // takeOver makes d the serving generation on pool. With old (a reload)
 // the addresses that stay keep their sockets and connections, the
 // profile rules are swapped atomically per listener, new addresses are
@@ -603,9 +620,7 @@ func (d *daemon) takeOver(ctx context.Context, pool *socketPool, old *daemon) er
 			v.start()
 		}
 	}
-	for _, u := range d.upstreams {
-		u.Start(ctx)
-	}
+	d.startUpstreams(ctx)
 	names := make([]string, 0, len(d.profiles))
 	for _, sp := range d.profiles {
 		names = append(names, sp.name)
@@ -685,6 +700,9 @@ func (d *daemon) release() {
 		}
 		for _, u := range d.upstreams {
 			u.Close()
+		}
+		if d.migration != nil {
+			d.migration.up.Close()
 		}
 	})
 }

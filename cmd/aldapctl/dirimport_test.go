@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,7 +10,9 @@ import (
 
 	"aldap/internal/api"
 	"aldap/internal/directory"
+	"aldap/internal/ldapfilter"
 	"aldap/internal/migrate"
+	"aldap/internal/upstream"
 	"aldap/internal/vault"
 )
 
@@ -169,7 +172,10 @@ func TestDirImportCommands_Refusals(t *testing.T) {
 		code int
 		want string
 	}{
-		{"no file", []string{"dir", "import"}, exitUsage, "--file is required"},
+		{"no file", []string{"dir", "import"}, exitUsage, "--file or --source is required"},
+		{"source and file", []string{"dir", "import", "--source", "--file", writeImport(t, "p.ldif", ctlImportLDIF)}, exitUsage, "--source takes no --file"},
+		{"source and unit", []string{"dir", "apply", "--source", "--unit", "staff"}, exitUsage, "--source takes no"},
+		{"no server", []string{"dir", "import", "--source"}, exitError, "set [migration] url"},
 		{"unknown extension", []string{"dir", "import", "--file", writeImport(t, "people.txt", ctlImportLDIF)}, exitUsage, "--file-format ldif or csv"},
 		{"bad format", []string{"dir", "import", "--file", writeImport(t, "p.ldif", ctlImportLDIF), "--file-format", "xml"}, exitUsage, "--file-format is ldif or csv"},
 		{"empty unit", []string{"dir", "import", "--file", writeImport(t, "p.ldif", ctlImportLDIF), "--unit", ""}, exitUsage, "--unit names a unit"},
@@ -188,5 +194,58 @@ func TestDirImportCommands_Refusals(t *testing.T) {
 	}
 	if _, n, _ := d.Users(directory.Query{}); n != 0 {
 		t.Fatalf("a refusal created %d users", n)
+	}
+}
+
+// ctlSource is a server of [migration] in memory: the users filter finds
+// one user, every other search nothing.
+type ctlSource struct{ users *ldapfilter.Filter }
+
+func (s ctlSource) Search(_ context.Context, req upstream.SearchRequest) (*upstream.Result, error) {
+	if req.Filter != s.users {
+		return &upstream.Result{}, nil
+	}
+	return &upstream.Result{Entries: []upstream.Entry{{DN: "uid=bob,dc=example,dc=org", Attrs: map[string][]string{
+		"objectclass": {"inetOrgPerson"}, "uid": {"bob"}, "cn": {"Bob Example"}, "sn": {"Example"},
+		"entryuuid": {"6f1d2c3b-4a59-4e68-9d7c-8b9a0f1e2d3c"},
+	}}}}, nil
+}
+
+// TestDirImportCommands_Source: dir import --source checks the server
+// and imports it after the confirmation; a repeat changes nothing.
+func TestDirImportCommands_Source(t *testing.T) {
+	users, err := ldapfilter.Parse("(objectClass=inetOrgPerson)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups, err := ldapfilter.Parse("(objectClass=groupOfNames)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := &migrate.Source{Server: ctlSource{users: users}, URL: "ldaps://dc.example.org", Kind: "generic", BaseDN: "dc=example,dc=org", Users: users, Groups: groups, KeepTree: true}
+	var d *directory.Directory
+	r := newDirAPIWithMod(t, directory.Settings{BaseDN: "dc=example,dc=org", UniqueMail: true}, func(o *api.Options, dir *directory.Directory) {
+		d = dir
+		o.Importer = &migrate.Importer{Dir: dir, Vault: &memVault{}, Source: func() *migrate.Source { return src },
+			Account: func(u directory.User) vault.Account { return vault.Account{Key: "id:" + u.ID, Name: u.UID} }}
+	})
+	conn := r.conns(t)["tcp"]
+	run := func(args ...string) cliResult {
+		return runApp(t, "", false, append(append([]string{}, conn...), args...)...)
+	}
+	if res := run("dir", "import", "--source"); res.code != exitOK || !strings.Contains(res.stdout, "nothing changed") {
+		t.Fatalf("check: %d\n%s%s", res.code, res.stdout, res.stderr)
+	}
+	if _, n, _ := d.Users(directory.Query{}); n != 0 {
+		t.Fatalf("a check created %d users", n)
+	}
+	if res := run("dir", "import", "--source", "--apply", "--yes"); res.code != exitOK || !strings.Contains(res.stdout, "imported") {
+		t.Fatalf("apply: %d\n%s%s", res.code, res.stdout, res.stderr)
+	}
+	if _, n, _ := d.Users(directory.Query{Name: "bob"}); n != 1 {
+		t.Fatalf("users: %d", n)
+	}
+	if res := run("dir", "apply", "--source", "--yes"); res.code != exitOK || !strings.Contains(res.stdout, "matches the server") {
+		t.Fatalf("repeat: %d\n%s%s", res.code, res.stdout, res.stderr)
 	}
 }

@@ -291,22 +291,22 @@ func stepPath(step string) string {
 // Without a session it sends the browser to the sign-in page; with one
 // that waits for another step, to the page of that step. ok is false
 // when the answer is written.
-func (h *Handler) session(w http.ResponseWriter, r *http.Request, step string) (who core.Caller, account string, ok bool) {
+func (h *Handler) session(w http.ResponseWriter, r *http.Request, step string) (who core.Caller, sess core.PortalSession, ok bool) {
 	who = h.caller(r)
 	if who.Session == "" {
 		web.Redirect(w, pathSignIn)
-		return who, "", false
+		return who, sess, false
 	}
 	sess, err := h.core.PortalSession(r.Context(), who)
 	if err != nil {
 		h.refused(w, r, err)
-		return who, "", false
+		return who, sess, false
 	}
 	if sess.Step != step {
 		web.Redirect(w, stepPath(sess.Step))
-		return who, "", false
+		return who, sess, false
 	}
-	return who, sess.Account, true
+	return who, sess, true
 }
 
 // refused answers a call the core refused or could not serve: an ended
@@ -385,13 +385,13 @@ func (h *Handler) form(w http.ResponseWriter, r *http.Request) bool {
 // sessionForm parses the form of a page behind a session, checks its
 // token and returns the caller whose session waits for step. ok is
 // false when the answer is written.
-func (h *Handler) sessionForm(w http.ResponseWriter, r *http.Request, step string) (who core.Caller, account string, ok bool) {
+func (h *Handler) sessionForm(w http.ResponseWriter, r *http.Request, step string) (who core.Caller, sess core.PortalSession, ok bool) {
 	if !h.form(w, r) {
-		return who, "", false
+		return who, sess, false
 	}
 	if h.caller(r).Session != "" && !h.cookies.CheckSessionToken(r, r.PostForm.Get("csrf")) {
 		h.Fail(w, r, http.StatusForbidden)
-		return who, "", false
+		return who, sess, false
 	}
 	return h.session(w, r, step)
 }

@@ -53,8 +53,12 @@ const (
 	SyncExpiryWarning = "sync_expiry_warning"
 	StoreKeysMigrated = "store_keys_migrated"
 
-	PasswordSet         = "password_set"
-	PasswordChanged     = "password_changed"
+	PasswordSet     = "password_set"
+	PasswordChanged = "password_changed"
+	// PasswordCaptured reports a password the directory an account was
+	// moved from accepted at a sign-in, kept as its own password (SPEC
+	// §26.3).
+	PasswordCaptured    = "password_captured"
 	PasswordLinkCreated = "password_link_created"
 	PasswordLinkUsed    = "password_link_used"
 	PasswordLinkRevoked = "password_link_revoked"

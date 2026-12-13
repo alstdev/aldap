@@ -12,6 +12,9 @@ const DefaultADFilter = "(&(objectCategory=person)(objectClass=user)(!(userAccou
 // DefaultPrivacy returns the defaults of [privacy] (SPEC §29.4).
 func DefaultPrivacy() Privacy { return Privacy{GraceDays: 30, MassGuard: 20} }
 
+// DefaultMigration returns the defaults of [migration] (SPEC §26.2).
+func DefaultMigration() Migration { return Migration{Kind: "generic", KeepTree: true} }
+
 // DefaultPosix returns the defaults of [directory.posix] (SPEC §29.4).
 func DefaultPosix() DirectoryPosix {
 	return DirectoryPosix{Enabled: true, UIDMin: 10000, GIDMin: 10000, PrimaryGroup: "users", Home: "/home/{uid}", Shell: "/bin/bash"}
@@ -30,7 +33,7 @@ var EventKinds = []string{
 	"cert_expiring", "cert_renewed", "config_reload", "insecure_config", "shadow_diff", "api_call",
 	"startup", "shutdown", "store_locked", "store_unlocked", "local_block_set", "local_block_removed",
 	"sync_held", "sync_approved", "sync_rejected", "sync_expiry_warning", "store_keys_migrated",
-	"password_set", "password_changed", "password_link_created", "password_link_used", "password_link_revoked",
+	"password_set", "password_changed", "password_captured", "password_link_created", "password_link_used", "password_link_revoked",
 	"totp_enrolled", "totp_reset", "self_enrolled",
 	"web_login_ok", "web_login_fail", "web_blocked", "admin_action", "settings_changed",
 	"dir_changed", "dir_import",
@@ -96,7 +99,8 @@ func Default() *Config {
 		Store: Store{Key: StoreKey{Keyholder: Keyholder{Timeout: d(5 * time.Second)}}},
 		Directory: Directory{GuardPercent: 20, GuardMinUsers: 20, Local: DirectoryLocal{UniqueMail: true, MemberOf: "nested"},
 			Posix: DefaultPosix()},
-		Privacy: DefaultPrivacy(),
+		Privacy:   DefaultPrivacy(),
+		Migration: DefaultMigration(),
 		Vault: Vault{
 			Hash: VaultHash{Memory: 64 << 20, Time: 3, Threads: 1, MaxParallel: 4},
 			Policy: VaultPolicy{MinLength: 15, MaxLength: 128, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSymbol: true,

@@ -121,6 +121,7 @@ type opts struct {
 	unit       string
 	update     bool
 	apply      bool
+	source     bool
 }
 
 // stringList is a flag that may be given several times.
@@ -182,6 +183,7 @@ var optFlagDocs = map[string]flagDoc{
 	"unit":          {"unit", "UNIT", "import every entry into this unit: name, DN or entryUUID (default: the units of the file)"},
 	"update":        {"update", "", "change existing entries that differ from the file"},
 	"apply":         {"apply", "", "import after the check is confirmed (default: only the check)"},
+	"source":        {"source", "", "import from the server of [migration] instead of a file"},
 }
 
 // command is one CLI command (SPEC §8).
@@ -259,8 +261,8 @@ var commands = []command{
 	{name: "dir field set", args: "<name>", summary: "change a field (--attr); a new type of a field with values asks to convert them", mutating: true, flags: []string{"attr"}, min: 1, max: 1, run: cmdDirFieldSet},
 	{name: "dir field delete", args: "<name>", summary: "delete a field; with values it is marked deleted and can be restored", mutating: true, min: 1, max: 1, run: cmdDirFieldDelete},
 	{name: "dir field restore", args: "<name>", summary: "bring back a field marked deleted with its values", mutating: true, min: 1, max: 1, run: cmdDirFieldRestore},
-	{name: "dir import", summary: "check a file against the own directory; --apply imports it, --update also changes existing entries", mutating: true, flags: []string{"file", "file-format", "unit", "update", "apply", "json"}, run: cmdDirImport},
-	{name: "dir apply", summary: "import a file that describes the wanted state: new entries are created, differing ones updated, nothing is deleted", mutating: true, flags: []string{"file", "file-format", "unit", "json"}, run: cmdDirApply},
+	{name: "dir import", summary: "check a file against the own directory; --apply imports it, --update also changes existing entries", mutating: true, flags: []string{"file", "file-format", "source", "unit", "update", "apply", "json"}, run: cmdDirImport},
+	{name: "dir apply", summary: "import a file that describes the wanted state: new entries are created, differing ones updated, nothing is deleted", mutating: true, flags: []string{"file", "file-format", "source", "unit", "json"}, run: cmdDirApply},
 	{name: "admin init", summary: "create the password hash and 2FA secret files of the emergency administrator of the panel in --dir (offline)", flags: []string{"dir"}, run: cmdAdminInit},
 	{name: "admin totp-show", summary: "show the 2FA secret of the emergency administrator (IPC socket only)", run: cmdAdminTOTPShow},
 	{name: "bundle", summary: "support bundle: config without secrets, events, versions, health, metrics", flags: []string{"out", "force", "events"}, run: cmdBundle},
@@ -365,6 +367,7 @@ func newFlagSet(o *opts) *flag.FlagSet {
 	fs.StringVar(&o.unit, "unit", "", "")
 	fs.BoolVar(&o.update, "update", false, "")
 	fs.BoolVar(&o.apply, "apply", false, "")
+	fs.BoolVar(&o.source, "source", false, "")
 	return fs
 }
 
