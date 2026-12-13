@@ -362,6 +362,9 @@ from the settings of the panel, and never the name of the product.
 | Account | `/` | access to the work applications, when the password was changed, whether an authenticator app is connected, the ways to the two pages below, sign-out |
 | Changing the password | `/password` | the current password, the 2FA code of an account with an authenticator app, the rules, the new password and its repeat |
 | Connecting an authenticator app | `/app` | the QR code, the address for an application on the same device, the account name and the key to type; then the password and the first code of the application |
+| New SSH key | `/keys/new` | the public key (one line of a file ending in `.pub`), the accepted kinds, the current password and the 2FA code |
+| Removing an SSH key | `/keys/remove?key=<fingerprint>` | the key, the question, the current password and the 2FA code |
+| Changing the details | `/details` | the fields of the directory the person changes, with their values, the current password and the 2FA code |
 | Licences | `/licenses` | the licence of the program and of every third-party component built into the container, each with its full text. The page needs no sign-in and works while the core does not answer; every other page links to it at the bottom |
 
 The bottom line of every page but the licences holds «Terms of use» when `[web.portal] terms_url`
@@ -400,6 +403,23 @@ by the form of the panel. The user page shows no version.
   from the settings and the account name; without that name, by the account name alone.
 - An account with a connected authenticator app is not offered a second one; the app is
   disconnected by an administrator in the panel.
+
+In `server.mode = "standalone"` the account page of a user of the own directory also shows:
+
+- the display name next to the account name;
+- «SSH keys», with `[directory.posix] self_service_keys = true` only: each key with its kind,
+  comment, fingerprint and the day it was added, «Remove» for each and «Add a key»;
+- «Details you can change»: the custom fields of users marked «The user changes it» in the panel
+  (`self_service`), with their values and «Change the details». Without such fields the section
+  is absent.
+
+Each change is confirmed with the current password and, with an authenticator app, its code; a
+wrong password and a wrong code read the same and count as failed sign-ins. A key or a value that
+is refused is named next to its field, the form keeps what was typed, and the code stays valid
+for the next try. When the entry was changed in the panel while the person was editing, the
+details form says so, keeps the typed values and shows the current version. The history of the
+entry in the panel names the person. In `vault` these addresses answer «not found», and so do
+they for a person whose account is not a user of the own directory.
 
 ### What the script adds
 
@@ -711,6 +731,7 @@ State of the checks:
 | current Chromium, user page | sign-in, a refused sign-in, a password link, a refused and an accepted password, the account page, the menu, sign-out; both languages, both themes, widths 1280, 360 and 320 | passed |
 | current Chromium, script of the user page | showing a password, the code of a link taken from the address, the live check of the rules, both kinds of generated password and the copy button, a double click on «Save the password», the page of the licences with its texts open; both languages, both themes, widths 1280, 360 and 320 | passed |
 | current Chromium, pages of a signed-in person | connecting an authenticator app (the QR code is read back by a decoder and holds the address of the key), a refused code, «Start again», a double click on «Connect», Back after connecting, the sign-in with the 2FA code and a refused code, the change of the password with a refused code and a generated password, «Sign in with another account»; the QR code on the page of the panel; both languages, both themes, widths 1280, 360 and 320 | passed |
+| current Chromium, own entry (`standalone`) | the account page with the SSH keys and the details, adding a key with a refused code, a key that is not accepted and a key that is already added, the removal of a key, the change of the details, Back after a change, the same without the script; the check «The user changes it» in the forms of a field; both languages, both themes, widths 1280, 360 and 320 | passed |
 | Chrome 109 | by hand | not checked: this version is not available where the project is built |
 | Firefox 115 | by hand | not checked: this version is not available where the project is built |
 | Safari 16 | by hand | not checked |

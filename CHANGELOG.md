@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.26.0]
+- Stage 27c: the user page of a user of the own directory (`server.mode = "standalone"`, docs/web.md) shows the display name, the own SSH keys and the details the person changes.
+- With `[directory.posix] self_service_keys = true` the person adds and removes own SSH keys; custom fields of users marked «The user changes it» (`self_service`) are changed on the page. Each change asks for the current password and, with an authenticator app, its code; a refused key or value keeps what was typed and does not use the code up; a change of the entry meanwhile keeps the typed values.
+- The panel and `aldapctl dir field` set the property «The user changes it» of a field of users; the history of the entry names the person who changed it.
+- Web API of the user page: `portal/keys`, `portal/keys/remove`, `portal/details`, and `directory` in `portal/account` (docs/web-api.md).
+- Fixed: a change of a field in the panel kept the property «The user changes it» only on creation.
+
 ## [0.25.0]
 - Stage 27b: the panel gets the pages Groups and Fields in `server.mode = "standalone"` (docs/web.md).
 - Groups: the list of all groups with search, the groups marked for deletion and pages; the page of a group with its details, the groups it is in, its direct members with their numbers and the users it holds through member groups, adding a member by name and removing one, deletion, restore and history; a form to create or change a group that shows a change of the DN before saving.

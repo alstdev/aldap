@@ -2,6 +2,14 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 27c — `standalone`: самообслуговування на сторінці користувача, версія 0.26.0 (2026-12-13); Stage 27 завершено
+- Сторінка користувача: ім’я, «Ключі SSH» (за `[directory.posix] self_service_keys`), «Дані, які ви можете змінити»; `/keys/new`, `/keys/remove`, `/details` — з чинним паролем і кодом 2FA; відмовлене значення зберігає введене й не витрачає код; конфлікт версії зберігає введене.
+- Каталог: `ChangeSSHKey`, `UpdateOwnFields`, `UpdateUserAfter` (підтвердження під замком перед записом); властивість поля `self_service` (лише поля користувачів).
+- API ядра для вебу: `portal/keys`, `portal/keys/remove`, `portal/details`, `directory` у `portal/account`; ядро: `cmd/aldap/webportaldir.go`.
+- Панель і `aldapctl dir field`: «Змінює сам користувач»; виправлено збереження властивості під час зміни поля.
+- Тести: `TestStage27_SelfService`, `TestStage27_SelfServiceKeysOff` (справжнє ядро), `portaldir_test.go`, `directory_test.go` (макети en/uk), `TestFields_SelfService`; Chromium: en/uk, обидві теми, 1280/360/320, без скрипта.
+- Далі: Stage 28 — перенесення, зміна пароля через LDAP, NT-хеш.
+
 ## Stage 27b — `standalone`: «Групи» і «Поля», версія 0.25.0 (2026-12-13)
 - Панель: `/groups` (пошук, позначені, сторінки), `/groups/group` (дані, «Входить до», члени з лічильниками й вкладеними, додавання й вилучення, видалення, історія), `/groups/new|edit` (форма з перевіркою зміни DN), `/fields`, `/fields/field`, `/fields/new`, підтвердження нового типу поля з кількістю значень.
 - API ядра для вебу: `dir/groups*`, `dir/fields*` з ролями §25.8; видалення групи й поля — з кодом 2FA поза п’ятихвилинним вікном; `count` у `409 conflict`/`409 confirm`; `group_info` на картці користувача.

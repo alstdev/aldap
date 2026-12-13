@@ -14,7 +14,7 @@ stores, keys and panels.
 
 | Works | Not yet available |
 |---|---|
-| organizational units, users and groups through the API (`/v1/dir`) and `aldapctl dir`; the history of every entry; the event `dir_changed`; the encrypted `directory.db`, its backup and restore; profiles (LDAP search and bind of applications), `memberOf`, own passwords, links for setting a password, the user page, 2FA, ALDAP blocks, the panel sign-in from the groups of the own directory; Linux fields and SSH keys; custom fields; marking users and groups for deletion and restoring them; mass actions with a confirmation; creating and changing users in the TUI | the final deletion after `privacy.grace_days`; the pages of the directory in the panel |
+| organizational units, users and groups through the API (`/v1/dir`) and `aldapctl dir`; the history of every entry; the event `dir_changed`; the encrypted `directory.db`, its backup and restore; profiles (LDAP search and bind of applications), `memberOf`, own passwords, links for setting a password, the user page, 2FA, ALDAP blocks, the panel sign-in from the groups of the own directory; Linux fields and SSH keys; custom fields; marking users and groups for deletion and restoring them; mass actions with a confirmation; creating and changing users in the TUI; the pages Directory, Groups and Fields of the panel; own SSH keys and details on the user page | the final deletion after `privacy.grace_days` |
 
 Without profiles the daemon starts with no LDAP listener; the API and the IPC socket work.
 
@@ -228,8 +228,9 @@ SSH keys (`sshPublicKey`, up to 32 per user) are checked in the form of a line o
 | `ssh-ed25519`, `ecdsa-sha2-nistp256`/`384`/`521`, their security-key forms (`sk-ssh-ed25519`, `sk-ecdsa-sha2-nistp256` with the OpenSSH suffix), `ssh-rsa` of 3072 bits or more | RSA shorter than 3072 bits, DSA, certificates, options before the key (`from=`, `command=`), two keys on one line, a damaged key, any other type |
 
 A key is kept as `type key comment`; the same key twice is refused. Keys are added and removed by
-administrators (API, `aldapctl dir user set --attr sshPublicKey=…`); the user page has no way to
-change them (docs/DECISIONS.md «Self-service in `standalone`»).
+administrators (API, the panel, `aldapctl dir user set --attr sshPublicKey=…`). With
+`self_service_keys = true` a user also adds and removes the own keys on the user page, confirming
+each change with the password and, with an authenticator app, its code (docs/web.md «User page»).
 
 Profiles show users and virtual groups (docs/vdir.md), so the groups of the own directory are not
 seen by applications as `posixGroup`: a virtual group gets `posixGroup` with its own `gid_number`
@@ -251,6 +252,7 @@ other field (`"fields": {"room": ["B-17"]}` in the API, `--attr room=B-17` in `a
 | `unique` | no two entries share a value (case ignored) |
 | `max_length` | for `string` (default 256, at most 1024), `text` (8192), `email` (254), `phone` (32), `url` (2048) |
 | `personal` | data of people (SPEC §27.5); `true` by default |
+| `self_service` | fields of users only: the user changes the value on the user page, confirming with the password and, with an authenticator app, its code; `false` by default |
 
 Up to 64 fields per kind. Profiles show a value only when `attrs.allow` of the profile names the
 field; a field outside it is neither returned nor matched by a filter. A date is shown as

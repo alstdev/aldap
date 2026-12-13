@@ -332,6 +332,8 @@ name of the sign-in form is the account name, `DOMAIN\name` or the UPN.
 | `GET account` | signed in | access state, password, 2FA |
 | `POST password/change` | signed in | current password, 2FA code when connected, new password |
 | `POST totp/start`, `POST totp/confirm` | signed in | connects 2FA |
+| `POST keys`, `POST keys/remove` | signed in | adds or removes an own SSH key (`standalone`) |
+| `POST details` | signed in | changes the fields the person changes (`standalone`) |
 
 Sign-in:
 
@@ -377,6 +379,24 @@ Signed-in user:
   account name; without that name, by the account name alone. `totp/confirm` connects it with the current password and a code of the secret. An
   account with 2FA gets `409 exists`: a connected secret is replaced only after an administrator
   resets it.
+
+Own entry (`server.mode = "standalone"`, SPEC §25.5, §25.6):
+
+- `GET account` of a user of the own directory has `directory`: the display name, the version of
+  the entry, `keys` (`[directory.posix] self_service_keys`), the own SSH keys when `keys` is true,
+  and the custom fields of users marked `self_service` with their values. Other modes and other
+  accounts have no `directory`.
+- `keys` adds one key line, `keys/remove` removes a key by its `SHA256:` fingerprint, `details`
+  changes the fields marked `self_service` (an empty list clears one; `version` is the version
+  the page showed). Each is confirmed as `password/change`: a wrong current password or 2FA code
+  is the same `403 invalid_credentials` and counts as a failed sign-in.
+- A value is looked at only after the password and the code: a key that is not accepted is
+  `400 invalid` with `field`, a key the entry has or a value of a unique field another entry has
+  is `409 exists`, a change of the entry after `version` is `409 changed`, another field is
+  `400 invalid` with its name. None of them uses the code up.
+- The calls are `404` in other modes, for an account that is no live user of the own directory,
+  and, for `keys` and `keys/remove`, with `self_service_keys` off; then nothing is checked.
+- The history of the entry and the event `dir_changed` name the account as the author.
 
 End of sessions:
 
