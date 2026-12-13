@@ -167,6 +167,11 @@ th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
 <button type="button" aria-expanded="true" style="min-height: 44px; padding: 0 16px; font: inherit; border-radius: 8px; cursor: pointer; font-weight: 600; color: var(--bad); background: var(--surface); border: 1px solid var(--bad)">Delete the user</button>
 <div style="align-self: stretch; padding: 16px; background: var(--fill); border-radius: 12px; display: flex; flex-direction: column; gap: 14px">
 <span style="font-weight: 600">Delete Olena Koval?</span>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="c" style="font-weight: 600">2FA code</label>
+<span id="c-hint" style="font-size: 14px; color: var(--muted)">6 digits from the authenticator app</span>
+<input id="c" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-describedby="c-hint" style="box-sizing: border-box; width: 160px; min-height: 48px; padding: 0 12px; font: 20px/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; letter-spacing: 0.3em; color: var(--text); background: var(--surface); border: 1px solid var(--field); border-radius: 8px">
+</div>
 <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
 <button type="submit" style="min-height: 44px; padding: 0 16px; font: inherit; border-radius: 8px; cursor: pointer; font-weight: 600; color: var(--bg); background: var(--bad); border: 0">Delete</button>
 <button type="button" style="min-height: 44px; padding: 0 16px; font: inherit; border-radius: 8px; cursor: pointer; color: var(--text); background: var(--surface); border: 1px solid var(--field)">Cancel</button>

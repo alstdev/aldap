@@ -50,9 +50,9 @@ The mockups use only features that work in the supported browsers (`SPEC.md` §2
 | `admin-user-edit.html` | Change of the details of a user |
 | `admin-user-dn.html` | Check of a change of the DN before saving: a new user name or another unit |
 | `admin-user-standalone.html` | User card in `standalone`: access, details, groups, SSH keys, Linux, deletion |
-| `admin-user-standalone-actions.html` | The same card with the form for a new SSH key and the confirmation of the deletion open |
+| `admin-user-standalone-actions.html` | The same card with the form for a new SSH key and the confirmation of the deletion with a 2FA code open |
 | `admin-user-deleted.html` | Card of a user marked for deletion, with the restore |
-| `admin-bulk-confirm.html` | Confirmation of an action on the selected users, with the list |
+| `admin-bulk-confirm.html` | Confirmation of an action on the selected users, with the list and a 2FA code |
 | `admin-groups.html` | Groups of the own directory |
 | `admin-group.html` | A group: details, the groups it is a member of, members, deletion, history |
 | `admin-group-new.html` | New group |
@@ -67,7 +67,9 @@ The mockups use only features that work in the supported browsers (`SPEC.md` §2
 
 In `standalone` the menu of the panel has «Directory», «Groups» and «Fields» after «Users»; in `proxy` and `vault`
 these pages do not exist. The mockups show the role `admin`: an `operator` sees no actions on units, groups and
-fields and cannot delete or restore a user; a `viewer` sees no actions. On the user page the 2FA code field is shown
+fields and cannot delete or restore a user; a `viewer` sees no actions. Every action on the selected users (deleting
+or disabling) and every deletion of a user, even of one, is confirmed with a 2FA code on its confirmation; the panel
+does not ask for a code on a separate page before it. On the user page the 2FA code field is shown
 only when an authenticator app is connected; the SSH keys only with `[directory.posix] self_service_keys = true`,
 the details only when a field has the property «The user changes it». The format of a date field follows the
 language of the browser.
