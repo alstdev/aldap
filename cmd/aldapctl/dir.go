@@ -2,7 +2,7 @@ package main
 
 // This file: the own directory of server.mode = standalone (SPEC §25,
 // §29.3): dir ou|user|group list|show|add|set|move and dir ou delete
-// (docs/aldapctl.md).
+// (docs/aldapctl.md); deletion of users and groups is in dirdelete.go.
 
 import (
 	"context"
@@ -93,9 +93,16 @@ func resolveOU(ctx context.Context, c *client, ref string) (string, error) {
 	return one(ids, "unit", ref)
 }
 
-// resolveEntry finds a user or a group by entryUUID, DN or name (uid of a
-// user, cn of a group). kinds lists the kinds to look in.
+// resolveEntry finds a user or a group not marked for deletion by
+// entryUUID, DN or name (uid of a user, cn of a group). kinds lists the
+// kinds to look in.
 func resolveEntry(ctx context.Context, c *client, ref string, kinds ...string) (string, error) {
+	return resolveEntryIn(ctx, c, ref, liveEntries, kinds...)
+}
+
+// resolveEntryIn is resolveEntry over the entries marked selects: the
+// ?deleted= value of the lists. An entryUUID is taken as it is.
+func resolveEntryIn(ctx context.Context, c *client, ref, marked string, kinds ...string) (string, error) {
 	ref = strings.TrimSpace(ref)
 	if reUUID.MatchString(ref) {
 		return ref, nil
@@ -110,11 +117,11 @@ func resolveEntry(ctx context.Context, c *client, ref string, kinds ...string) (
 		if kind == directory.KindGroup {
 			path, param = "/v1/dir/groups", "cn"
 		}
-		q := url.Values{}
+		q := url.Values{"deleted": {marked}}
 		if !strings.Contains(ref, "=") {
 			q.Set(param, ref)
 		}
-		refs, err := listAll[directory.Ref](ctx, c, path, q)
+		refs, err := listAll[entryRef](ctx, c, path, q)
 		if err != nil {
 			return "", err
 		}
@@ -125,6 +132,12 @@ func resolveEntry(ctx context.Context, c *client, ref string, kinds ...string) (
 		}
 	}
 	return one(ids, what, ref)
+}
+
+// entryRef is what resolveEntryIn reads of a list item.
+type entryRef struct {
+	ID string `json:"id"`
+	DN string `json:"dn"`
 }
 
 func one(ids []string, what, ref string) (string, error) {
@@ -454,6 +467,9 @@ func (s *session) listQuery(c *client) (url.Values, error) {
 	if s.o.search != "" {
 		q.Set("q", s.o.search)
 	}
+	if s.o.deleted {
+		q.Set("deleted", markedEntries)
+	}
 	p, given, err := s.parent(c, false)
 	if err != nil {
 		return nil, err
@@ -487,7 +503,7 @@ func cmdDirUserList(s *session, _ []string) error {
 	tw := table(s.out())
 	fmt.Fprintln(tw, "UID\tNAME\tMAIL\tSTATE\tDN")
 	for _, u := range users {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", u.UID, u.CN, dash(u.Mail), yesNo(u.Disabled, "disabled", "enabled"), u.DN)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", u.UID, u.CN, dash(u.Mail), userState(u), u.DN)
 	}
 	return tw.Flush()
 }
@@ -497,7 +513,7 @@ func cmdDirUserShow(s *session, args []string) error {
 	if err != nil {
 		return err
 	}
-	id, err := resolveEntry(s.ctx(), c, args[0], directory.KindUser)
+	id, err := resolveEntryIn(s.ctx(), c, args[0], anyEntries, directory.KindUser)
 	if err != nil {
 		return err
 	}
@@ -514,7 +530,7 @@ func cmdDirUserShow(s *session, args []string) error {
 		{"telephoneNumber", dash(strings.Join(u.TelephoneNumber, ", "))}, {"mobile", dash(strings.Join(u.Mobile, ", "))},
 		{"title", dash(u.Title)}, {"departmentNumber", dash(u.DepartmentNumber)}, {"o", dash(u.O)},
 		{"employeeNumber", dash(u.EmployeeNumber)}, {"description", dash(u.Description)}, {"preferredLanguage", dash(u.PreferredLanguage)},
-		{"state", yesNo(u.Disabled, "disabled", "enabled")},
+		{"state", userState(u)},
 	}
 	if u.Expires != nil {
 		rows = append(rows, [2]string{"expires", fmtTime(*u.Expires)})
@@ -610,7 +626,7 @@ func cmdDirGroupShow(s *session, args []string) error {
 	if err != nil {
 		return err
 	}
-	id, err := resolveEntry(s.ctx(), c, args[0], directory.KindGroup)
+	id, err := resolveEntryIn(s.ctx(), c, args[0], anyEntries, directory.KindGroup)
 	if err != nil {
 		return err
 	}
@@ -625,6 +641,9 @@ func cmdDirGroupShow(s *session, args []string) error {
 	rows := make([][2]string, 0, 7+len(custom))
 	rows = append(rows, [2]string{"cn", g.CN}, [2]string{"dn", g.DN}, [2]string{"id", g.ID}, [2]string{"description", dash(g.Description)},
 		[2]string{"gidNumber", strconv.FormatInt(g.GIDNumber, 10)})
+	if g.Deleted != nil {
+		rows = append(rows, [2]string{"state", "marked for deletion " + fmtTime(*g.Deleted)})
+	}
 	rows = append(rows, custom...)
 	rows = append(rows, [2]string{"members", dnList(g.Members)}, [2]string{"groups", dnList(g.Groups)})
 	return s.printEntry(g.History, rows, stamps(fmtTime(g.Created), fmtTime(g.Modified), g.Version))
@@ -709,6 +728,15 @@ func (s *session) dirGroupChange(ref string, move bool) error {
 	}
 	fmt.Fprintf(s.out(), "%s: %d members (version %d)\n", g.DN, len(g.Members), g.Version)
 	return nil
+}
+
+// userState is the state of a user: enabled, disabled or marked for
+// deletion with the time.
+func userState(u directory.User) string {
+	if u.Deleted != nil {
+		return "marked for deletion " + fmtTime(*u.Deleted)
+	}
+	return yesNo(u.Disabled, "disabled", "enabled")
 }
 
 // printEntry prints the rows of an entry and its history, newest first.

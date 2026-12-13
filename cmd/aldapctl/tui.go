@@ -17,6 +17,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
+	"aldap/internal/directory"
 	"aldap/internal/events"
 )
 
@@ -42,6 +43,13 @@ type tuiAPI interface {
 	Unblock(ctx context.Context, account string) error
 	UserLink(ctx context.Context, account string) (userLink, error)
 	UserTOTPReset(ctx context.Context, account string) error
+	// The own directory (server.mode = standalone): n and e on the Users
+	// tab.
+	DirUserFind(ctx context.Context, account, dn string) (directory.User, error)
+	DirUserFields(ctx context.Context) ([]string, error)
+	DirUserAdd(ctx context.Context, body map[string]any) (directory.User, error)
+	DirUserPatch(ctx context.Context, id string, body map[string]any) (directory.User, error)
+	DirOUFind(ctx context.Context, ref string) (string, error)
 }
 
 const (
@@ -68,9 +76,11 @@ type (
 		err error
 	}
 	actionMsg struct {
-		text    string
-		err     error
-		after   func(m *model)
+		text  string
+		err   error
+		after func(m *model)
+		// failed runs when err is set.
+		failed  func(m *model)
 		refresh bool
 	}
 	streamEventMsg struct{ rec events.Record }
@@ -217,6 +227,10 @@ type model struct {
 	draft      string
 	draftDirty bool
 	editPath   string
+	// userEditing is the user open in the editor; userDraft the text of a
+	// user the API refused, kept for the next n or e.
+	userEditing *userEdit
+	userDraft   *userEdit
 }
 
 // tuiOptions configures a model.
@@ -448,6 +462,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case actionMsg:
 		if msg.err != nil {
 			m.setErr(msg.err)
+			if msg.failed != nil {
+				msg.failed(m)
+			}
 		} else {
 			m.msg, m.errMsg = msg.text, ""
 			if msg.after != nil {
@@ -470,8 +487,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.waitStream()
 	case editorDoneMsg:
-		m.editorDone(msg.err)
-		return m, nil
+		return m, m.editorDone(msg.err)
+	case userLoadedMsg:
+		return m, m.userLoaded(msg)
 	case tea.KeyMsg:
 		return m, m.key(msg)
 	}
@@ -711,12 +729,18 @@ func (m *model) tabKey(k tea.KeyMsg) tea.Cmd {
 // selected account. The account is named to the API by its key, so two
 // accounts with one name are never confused.
 func (m *model) usersKey(k tea.KeyMsg) tea.Cmd {
-	if !key.Matches(k, keyUserShow, keyUserBlock, keyUserUnblock, keyUserLink, keyUserTOTP) {
+	if key.Matches(k, keyUserNew) {
+		return m.loadUser(true)
+	}
+	if !key.Matches(k, keyUserShow, keyUserEdit, keyUserBlock, keyUserUnblock, keyUserLink, keyUserTOTP) {
 		return nil
 	}
 	if len(m.users) == 0 {
 		m.msg, m.errMsg = "", "no account selected"
 		return nil
+	}
+	if key.Matches(k, keyUserEdit) {
+		return m.loadUser(false)
 	}
 	u := m.users[m.cursor[tabUsers]]
 	api := m.api
@@ -1048,7 +1072,17 @@ func (m *model) configKey(k tea.KeyMsg) tea.Cmd {
 }
 
 // editorDone reads the edited file back and removes it.
-func (m *model) editorDone(err error) {
+func (m *model) editorDone(err error) tea.Cmd {
+	if ue := m.userEditing; ue != nil {
+		m.userEditing = nil
+		return m.userEdited(ue, err)
+	}
+	m.configEdited(err)
+	return nil
+}
+
+// configEdited keeps the edited configuration as the draft.
+func (m *model) configEdited(err error) {
 	path := m.editPath
 	m.editPath = ""
 	if path == "" {

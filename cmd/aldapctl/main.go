@@ -115,6 +115,7 @@ type opts struct {
 	removeList stringList
 	search     string
 	parent     string
+	deleted    bool
 }
 
 // stringList is a flag that may be given several times.
@@ -170,6 +171,7 @@ var optFlagDocs = map[string]flagDoc{
 	"member":        {"member", "ENTRY", "add a member: a user (uid) or a group (cn), its DN or entryUUID; repeat for more"},
 	"remove-member": {"remove-member", "ENTRY", "remove a member, named like --member; repeat for more"},
 	"search":        {"search", "TEXT", "only entries whose names or mail address contain TEXT"},
+	"deleted":       {"deleted", "", "only entries marked for deletion"},
 }
 
 // command is one CLI command (SPEC §8).
@@ -226,16 +228,21 @@ var commands = []command{
 	{name: "dir ou set", args: "<unit>", summary: "rename a unit (--attr ou=NAME)", mutating: true, flags: []string{"attr"}, min: 1, max: 1, run: cmdDirOUSet},
 	{name: "dir ou move", args: "<unit>", summary: "move a unit with everything under it to --parent", mutating: true, flags: []string{"parent"}, min: 1, max: 1, run: cmdDirOUMove},
 	{name: "dir ou delete", args: "<unit>", summary: "delete an empty unit with its history", mutating: true, min: 1, max: 1, run: cmdDirOUDelete},
-	{name: "dir user list", summary: "users of the own directory", flags: []string{"search", "parent", "json"}, run: cmdDirUserList},
+	{name: "dir user list", summary: "users of the own directory; --deleted lists those marked for deletion", flags: []string{"search", "parent", "deleted", "json"}, run: cmdDirUserList},
 	{name: "dir user show", args: "<user>", summary: "one user with its groups and history", flags: []string{"json"}, min: 1, max: 1, run: cmdDirUserShow},
 	{name: "dir user add", args: "<uid>", summary: "create a user without a password under --parent; --attr sn=SURNAME is required", mutating: true, flags: []string{"attr", "parent"}, min: 1, max: 1, run: cmdDirUserAdd},
 	{name: "dir user set", args: "<user>", summary: "change a user: --attr NAME=VALUE (built-in or custom field), uid=NEW renames, disabled=true or false", mutating: true, flags: []string{"attr"}, min: 1, max: 1, run: cmdDirUserSet},
 	{name: "dir user move", args: "<user>", summary: "move a user to --parent", mutating: true, flags: []string{"parent"}, min: 1, max: 1, run: cmdDirUserMove},
-	{name: "dir group list", summary: "groups of the own directory", flags: []string{"search", "parent", "json"}, run: cmdDirGroupList},
+	{name: "dir user delete", args: "<user>...", summary: "mark users for deletion, kept until restored; above privacy.mass_guard the list is confirmed", mutating: true, min: 1, max: maxBulkArgs, run: cmdDirUserDelete},
+	{name: "dir user restore", args: "<user>", summary: "bring back a user marked for deletion", mutating: true, min: 1, max: 1, run: cmdDirUserRestore},
+	{name: "dir user disable", args: "<user>...", summary: "disable users; above privacy.mass_guard the list is confirmed", mutating: true, min: 1, max: maxBulkArgs, run: cmdDirUserDisable},
+	{name: "dir group list", summary: "groups of the own directory; --deleted lists those marked for deletion", flags: []string{"search", "parent", "deleted", "json"}, run: cmdDirGroupList},
 	{name: "dir group show", args: "<group>", summary: "one group with its members and history", flags: []string{"json"}, min: 1, max: 1, run: cmdDirGroupShow},
 	{name: "dir group add", args: "<cn>", summary: "create a group under --parent, empty or with --member", mutating: true, flags: []string{"attr", "parent", "member"}, min: 1, max: 1, run: cmdDirGroupAdd},
 	{name: "dir group set", args: "<group>", summary: "rename or describe a group (--attr), add or remove members", mutating: true, flags: []string{"attr", "member", "remove-member"}, min: 1, max: 1, run: cmdDirGroupSet},
 	{name: "dir group move", args: "<group>", summary: "move a group to --parent", mutating: true, flags: []string{"parent"}, min: 1, max: 1, run: cmdDirGroupMove},
+	{name: "dir group delete", args: "<group>", summary: "mark a group for deletion, kept with its members until restored", mutating: true, min: 1, max: 1, run: cmdDirGroupDelete},
+	{name: "dir group restore", args: "<group>", summary: "bring back a group marked for deletion", mutating: true, min: 1, max: 1, run: cmdDirGroupRestore},
 	{name: "dir field list", summary: "custom fields of users and groups, deleted ones included", flags: []string{"json"}, run: cmdDirFieldList},
 	{name: "dir field show", args: "<name>", summary: "one custom field", flags: []string{"json"}, min: 1, max: 1, run: cmdDirFieldShow},
 	{name: "dir field add", args: "<name>", summary: "define a field: --attr kind=user|group, type=TYPE, label_en=, label_uk= are required", mutating: true, flags: []string{"attr"}, min: 1, max: 1, run: cmdDirFieldAdd},
@@ -340,6 +347,7 @@ func newFlagSet(o *opts) *flag.FlagSet {
 	fs.Var(&o.removeList, "remove-member", "")
 	fs.StringVar(&o.search, "search", "", "")
 	fs.StringVar(&o.parent, "parent", "", "")
+	fs.BoolVar(&o.deleted, "deleted", false, "")
 	return fs
 }
 

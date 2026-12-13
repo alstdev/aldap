@@ -61,6 +61,8 @@ var (
 
 	// The Users tab: the actions of `aldapctl user`.
 	keyUserShow    = bind([]string{"enter"}, "enter", "show the account")
+	keyUserNew     = bind([]string{"n"}, "n", "new user in $EDITOR")
+	keyUserEdit    = bind([]string{"e"}, "e", "edit the user in $EDITOR")
 	keyUserBlock   = bind([]string{"b"}, "b", "block here (confirm)")
 	keyUserUnblock = bind([]string{"u"}, "u", "unblock (confirm)")
 	keyUserLink    = bind([]string{"l"}, "l", "password link (confirm)")
@@ -71,6 +73,9 @@ var (
 	helpMove = bind(nil, "↑↓ k j", "move / scroll")
 	helpPage = bind(nil, "pgup/dn", "page up / down")
 	helpEnds = bind(nil, "home end", "first / last line (g G)")
+	// helpUserEdit stands for n and e, helpUserBlock for b and u.
+	helpUserEdit  = bind(nil, "n e", "new / edit user in $EDITOR")
+	helpUserBlock = bind(nil, "b u", "block / unblock (confirm)")
 )
 
 // helpSection is one block of the help screen.
@@ -89,7 +94,7 @@ var tabKeys = map[tab][]key.Binding{
 	tabEvents:     {keyPause, keyFilter, keySearch, keyClear},
 	tabIndicators: {keyLockInd},
 	tabConfig:     {keyEdit, keyValidate, keyApply, keyDiscard},
-	tabUsers:      {keyUserShow, keyUserBlock, keyUserUnblock, keyUserLink, keyUserTOTP},
+	tabUsers:      {keyUserShow, helpUserEdit, helpUserBlock, keyUserLink, keyUserTOTP},
 }
 
 // helpLayout is the help screen: global keys, prompts and the first tabs

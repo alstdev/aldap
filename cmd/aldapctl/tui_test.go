@@ -26,6 +26,8 @@ type fakeTUI struct {
 	stream   []events.Record
 	// usersErr makes the list of accounts fail (no store).
 	usersErr error
+	// dirErr makes the next change of the own directory fail.
+	dirErr error
 }
 
 // The accounts of the fake: kate has an own password and 2FA, leo is
@@ -834,13 +836,16 @@ func TestTUI_UsersNotAvailable(t *testing.T) {
 }
 
 // TestTUI_UsersMatchCLI: the Users tab has every action of `aldapctl
-// user`, and nothing else.
+// user` and the creation and change of users of the own directory
+// (SPEC §29.3), and nothing else.
 func TestTUI_UsersMatchCLI(t *testing.T) {
-	// The list is the tab itself.
-	keys := map[string]string{"user show": "enter", "user block": "b", "user unblock": "u", "user link": "l", "user totp-reset": "t"}
+	// The list is the tab itself; the help names n and e, b and u, on one
+	// line each.
+	keys := map[string]string{"user show": "enter", "user block": "b u", "user unblock": "b u", "user link": "l", "user totp-reset": "t",
+		"dir user add": "n e", "dir user set": "n e"}
 	seen := map[string]bool{}
 	for _, c := range commands {
-		if !strings.HasPrefix(c.name, "user ") || c.name == "user list" {
+		if (!strings.HasPrefix(c.name, "user ") || c.name == "user list") && c.name != "dir user add" && c.name != "dir user set" {
 			continue
 		}
 		k, ok := keys[c.name]
@@ -854,8 +859,8 @@ func TestTUI_UsersMatchCLI(t *testing.T) {
 			t.Errorf("the Users tab has the key %q without a command of `aldapctl user`", b.Help().Key)
 		}
 	}
-	if len(tabKeys[tabUsers]) != len(keys) {
-		t.Errorf("%d keys for %d commands", len(tabKeys[tabUsers]), len(keys))
+	if len(tabKeys[tabUsers]) != len(seen) {
+		t.Errorf("%d help lines for %d keys", len(tabKeys[tabUsers]), len(seen))
 	}
 }
 

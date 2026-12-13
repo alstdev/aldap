@@ -46,16 +46,21 @@ Commands:
   dir ou set <unit>              rename a unit (--attr ou=NAME) *
   dir ou move <unit>             move a unit with everything under it to --parent *
   dir ou delete <unit>           delete an empty unit with its history *
-  dir user list                  users of the own directory
+  dir user list                  users of the own directory; --deleted lists those marked for deletion
   dir user show <user>           one user with its groups and history
   dir user add <uid>             create a user without a password under --parent; --attr sn=SURNAME is required *
   dir user set <user>            change a user: --attr NAME=VALUE (built-in or custom field), uid=NEW renames, disabled=true or false *
   dir user move <user>           move a user to --parent *
-  dir group list                 groups of the own directory
+  dir user delete <user>...      mark users for deletion, kept until restored; above privacy.mass_guard the list is confirmed *
+  dir user restore <user>        bring back a user marked for deletion *
+  dir user disable <user>...     disable users; above privacy.mass_guard the list is confirmed *
+  dir group list                 groups of the own directory; --deleted lists those marked for deletion
   dir group show <group>         one group with its members and history
   dir group add <cn>             create a group under --parent, empty or with --member *
   dir group set <group>          rename or describe a group (--attr), add or remove members *
   dir group move <group>         move a group to --parent *
+  dir group delete <group>       mark a group for deletion, kept with its members until restored *
+  dir group restore <group>      bring back a group marked for deletion *
   dir field list                 custom fields of users and groups, deleted ones included
   dir field show <name>          one custom field
   dir field add <name>           define a field: --attr kind=user|group, type=TYPE, label_en=, label_uk= are required *
@@ -84,6 +89,7 @@ Command flags:
   --attrs LIST           attributes, comma separated
   --base DN              search base (default: the profile's virtual base)
   --config FILE          configuration file (default $ALDAP_CONFIG or /etc/aldap/aldap.toml)
+  --deleted              only entries marked for deletion
   --dir DIR              directory for the secret files (created 0700); existing files are never overwritten
   --events N             number of recent events in the bundle (default 10000)
   --filter FILTER        LDAP filter (required), e.g. (uid=jdoe)

@@ -14,6 +14,12 @@ import (
 // newDirAPI is the real API with the own directory over a real store.
 func newDirAPI(t *testing.T) *realAPI {
 	t.Helper()
+	return newDirAPIWith(t, directory.Settings{BaseDN: "dc=example,dc=org", UniqueMail: true})
+}
+
+// newDirAPIWith is newDirAPI with the directory settings ds.
+func newDirAPIWith(t *testing.T, ds directory.Settings) *realAPI {
+	t.Helper()
 	dir := filepath.Join(t.TempDir(), "store")
 	var halves [2][]byte
 	for i := range halves {
@@ -39,7 +45,7 @@ func newDirAPI(t *testing.T) *realAPI {
 	if err := st.Unlock(halves[0], halves[1]); err != nil {
 		t.Fatal(err)
 	}
-	d := directory.New(st, directory.Options{Settings: directory.Settings{BaseDN: "dc=example,dc=org", UniqueMail: true}})
+	d := directory.New(st, directory.Options{Settings: ds})
 	if err := d.Load(); err != nil {
 		t.Fatal(err)
 	}
