@@ -1010,7 +1010,7 @@ Kinds, що **ніколи не емітуються/не спостерігаю
 | 24.4-4 | Лог, подія, відповідь API, артефакт CI — без паролів, кодів 2FA і посилань, секретів TOTP, половин ключа | усі пакети | `TestNoSecretsInOutput_OwnPasswords`, `TestNoSecretsInOutput_Store`, `TestNoSecretsInOutput_Web`, `TestNoSecretsInOutput_API`, `TestNoSecretsInOutput_Bundle` | частково · GAP |
 | 24.4-5 | Обидві мови повні; макети й сторінки збігаються; перевірка сумісності зелена | `internal/web/ui/locales`, `scripts/check-web-compat.sh` | `TestCatalogs_Complete`, `TestPages_MatchMockups`, `TestOverview_MatchesMockup`, `make web-compat` | виконано |
 | 24.4-6 | Незалежний аудит `vault` (Stage 25e) без відкритих знахідок High і вище | `docs/AUDIT.md` («Stage 25e»: High 2 і Medium 11 виправлено) | регресійні тести `TestAudit25e_*` | документація |
-| 24.4-7 | Повний аудит версії 2.1 | — | — | поза етапом (Stage 32) |
+| 24.4-7 | Повний аудит версії 2.1 | — | — | поза етапом (Stage 33) |
 | 24.5-1 | Відкрите питання: автоматичні браузерні тести на Chrome 109 і Firefox 115 | `docs/DECISIONS.md` (2026-12-07 OPEN «Browser test automation») | — | документація (`docs/DECISIONS.md`) |
 | 24.6-1 | Релізи й образи не публікуються; встановлення — архів `main` → нова тека → `./build.sh --dhi` (Podman: `--podman --dhi`) → приклад compose | `docs/install.md`, `build.sh`, `README.md` («Install from a source archive») | `TestReleaseWorkflowManual` | виконано |
 | 24.6-2 | Збірка без `.git`: версія з `VERSION`, коміт `none`; CI збирає з `git archive` у теці без `.git` | `Makefile`, `build.sh`, `.github/workflows/ci.yml` (jobs `build`, `docker-plain`) | CI `build` і `docker-plain` (перевірка відсутності `.git` і `commit none` у `version`) | виконано |
