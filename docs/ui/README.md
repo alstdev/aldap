@@ -69,6 +69,27 @@ The mockups use only features that work in the supported browsers (`SPEC.md` §2
 | `admin-user-moved.html` | Card of a moved user whose password was kept at sign-in and does not meet the password rules |
 | `admin-settings-nt-hash.html` | Settings with the section of NT hashes (`vault`, `standalone`); of the editable sections only the first is shown |
 | `portal-new-password-required.html` | New password right after signing in, for a password that does not meet the password rules |
+| `portal-notice.html` | Data processing notice right after signing in: until «I have read it» the user page offers only the notice and «Sign out» |
+| `portal-notice-public.html` | The same notice without sign-in, at the address `/notice`: no buttons |
+| `portal-set-password-notice.html` | The notice in the password link flow, before «New password» |
+| `portal-account-privacy.html` | Account page with the banner of an answer, the blocks «Data requests» and «Changes of your data», and the link to the notice in the bottom line |
+| `portal-request-new.html` | New data request: four kinds, one of them already waiting for an answer; the comment |
+| `portal-request.html` | A request just sent: the date by which the answer appears |
+| `portal-request-answer.html` | An answered request: a refusal with the answer of the administrator, the contact and the right to complain |
+| `portal-request-copy-refused.html` | A request for a copy refused because the identity could not be confirmed |
+| `portal-copy-download.html` | The copy of data is ready: one download with the password and the 2FA code |
+| `copy-of-data.html` | The downloaded copy of data itself: one HTML file without styles, scripts and external resources |
+| `admin-privacy-requests.html` | Personal data, «Requests»: requests waiting for an answer with both terms |
+| `admin-privacy-request.html` | A request to correct data: the answer and the decision «Done» or «Refused» |
+| `admin-privacy-request-copy.html` | A written request for a copy: the language of the copy, the 2FA code, «Form the copy» or the refusal |
+| `admin-privacy-request-letter.html` | Registering a written request |
+| `admin-privacy-planned.html` | Personal data, «Planned deletion»: a held deletion, the next 7 days, the form to postpone |
+| `admin-privacy-breaches.html` | Personal data, «Data breaches»: the list with the 72-hour countdown |
+| `admin-privacy-breach.html` | A data breach: facts, decisions on notifying, closing with a summary |
+| `admin-privacy-compliance.html` | Personal data, «Compliance»: the checklist and the export of the register of processing |
+| `admin-privacy-notice.html` | Personal data, «Notice»: an out-of-date notice, the text of the administrator in two languages, the sections built automatically, publishing, the export of acknowledgements |
+| `admin-settings-privacy.html` | Settings with the section of personal data; of the editable sections only this one is shown |
+| `admin-user-log.html` | User card with the section «Log of actions with personal data»; of the card only the heading and this section are shown |
 
 In `standalone` the menu of the panel has «Directory», «Groups», «Fields» and «Import» after «Users»; in `proxy` and
 `vault` these pages do not exist. The mockups show the role `admin`: an `operator` sees no actions on units, groups and
@@ -80,6 +101,17 @@ confirmation within the 5 minutes, `admin-bulk-confirm.html` one after them. On 
 only when an authenticator app is connected; the SSH keys only with `[directory.posix] self_service_keys = true`,
 the details only when a field has the property «The user changes it». The format of a date field follows the
 language of the browser.
+
+In `vault` and `standalone` the menu of the role `admin` has «Personal data» before «Settings»; the page has its own
+row of sections: «Requests», «Planned deletion», «Data breaches», «Notice», «Compliance». The roles `operator` and
+`viewer` have neither the menu item nor the section «Log of actions with personal data» of the user card. The mockups of
+these pages show the menu with the item; the other mockups show it without. Forming a copy, exporting the register of
+processing and exporting acknowledgements ask for a 2FA code every time. «Settings» and «Notice» show the editable
+fields of the permission group `privacy` (SPEC §32.11); without it the same pages show the values only. On the user page the link «Data processing
+notice» is the first link of the bottom line of every page; the other mockups of the user page show the bottom line
+without it. The personal data mockups of the user page follow SPEC §32.7: the organisation name and the subtitle in the
+header are one link, the subtitle is «Work account», and the bottom line has no «Licences»; the other mockups of the
+user page follow it from Stage 31.
 
 ## Colours
 
@@ -147,6 +179,18 @@ One set of CSS variables; the dark values apply when the system theme is dark or
 | moved user | перенесений користувач |
 | must change the password | мусить змінити пароль; потрібно змінити |
 | NT hash | NT-хеш |
+| data processing notice | повідомлення про обробку даних |
+| I have read it | ознайомлений |
+| data request | запит щодо даних |
+| copy of data | копія даних |
+| changes of your data | зміни ваших даних |
+| log of actions with personal data | журнал дій з персональними даними |
+| grace period | строк на помилку |
+| anonymise | знеособити |
+| planned deletion | заплановане видалення |
+| data breach | інцидент з даними |
+| controller (of personal data) | володілець (персональних даних) |
+| written request | письмовий запит |
 
 The bare word «code» is not used: it is always a 2FA code or the code from a password link.
 «Remove» takes away a key or a membership; «Delete» marks an entry for deletion or deletes it.
