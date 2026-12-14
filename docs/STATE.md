@@ -7,6 +7,7 @@
 - `deploy/compose/vault.yml`: `GOMEMLIMIT: 768MiB` під `mem_limit: 1g`; `TestComposeExample_Vault_MemoryLimit`; `docs/vault.md` «Hash».
 - Bind: відмова каталогу щодо з'єднання чи сервера (`protocolError`, `authMethodNotSupported`, `strongerAuthRequired`, `confidentialityRequired`) → `unavailable`, `upstream_error`, ліміти не рахують; `SPEC.md` §4.3, `docs/listener.md`, `docs/upstream.md`, `TRACEABILITY.md` VB-07a.
 - Інші коди лишилися `invalidCredentials`: 389 Directory Server ними відповідає про стан чи існування акаунта до перевірки пароля. OPEN «Other unrecognized upstream bind errors» — для власника.
+- `.gitleaks.toml`: виняток `develop` для тестового вектора NT-хешу — скан `main` читає й коміти `develop`, нічний CI `main` з 2026-12-13 був червоний.
 - Далі: злиття `main` у `develop` (0.32.3), потім Stage 30.
 
 ## ТЗ: Stage 30a, зміни Stage 30, гілки (2026-12-12)
