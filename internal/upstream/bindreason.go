@@ -64,8 +64,9 @@ var adData = map[string]Reason{
 	"775": ReasonLockedInAD,
 }
 
-// BindError is a failed user bind: the client always gets invalidCredentials,
-// the event carries Reason.
+// BindError is a failed user bind: the event carries Reason. The client gets
+// invalidCredentials, unless DirectoryFault reports a refusal of the
+// directory's own (SPEC §4.3).
 type BindError struct {
 	Reason Reason
 	// Data is the AD data code ("52e"), "" for non-AD servers.
@@ -89,6 +90,31 @@ func (e *BindError) Error() string {
 
 // Unwrap returns the underlying LDAP error.
 func (e *BindError) Unwrap() error { return e.Err }
+
+// directoryFaults are the results of a bind that concern the connection or
+// the server, never the account named: the server could not read the
+// request (protocolError), does not take the method (authMethodNotSupported),
+// requires signing or a stronger method (strongerAuthRequired, the LDAP
+// signing of Active Directory) or a TLS connection (confidentialityRequired).
+var directoryFaults = map[uint16]bool{
+	ldap.LDAPResultProtocolError:           true,
+	ldap.LDAPResultAuthMethodNotSupported:  true,
+	ldap.LDAPResultStrongAuthRequired:      true,
+	ldap.LDAPResultConfidentialityRequired: true,
+}
+
+// DirectoryFault reports whether an upstream_error bind was refused for a
+// reason of the directory's own, answered as for a server that is down
+// (SPEC §4.3). Any other result keeps the answer of a wrong password:
+// directories answer the state or the existence of an account with other
+// codes before they check the password (389 Directory Server:
+// unwillingToPerform for an inactivated account, constraintViolation for one
+// locked by its password policy, noSuchObject for an unknown user of PAM
+// pass-through), and a different answer would tell which accounts exist.
+func (e *BindError) DirectoryFault() bool {
+	var le *ldap.Error
+	return e.Reason == ReasonUpstreamError && errors.As(e.Err, &le) && directoryFaults[le.ResultCode]
+}
 
 // Level is the event level for the reason: locked_in_ad is medium (the
 // attack reached the directory), everything else low.

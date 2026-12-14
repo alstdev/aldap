@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.19.1]
+- Fixed: a client that sends the password policy request control with its bind, as SSSD does, was disconnected with «malformed request». The listener now reads every request control by its type, criticality and value and decodes the value only of the paged results control, the one it acts on; a control with a broken value is still refused. This affects `proxy` and `vault`.
+- Fixed: a user bind that the directory refuses because of the connection or the server (`strongerAuthRequired` of LDAP signing, `confidentialityRequired`, `authMethodNotSupported`, `protocolError`) was answered as a wrong password. It is now answered `unavailable` («directory unavailable»), as for a server that is down, with `bind_fail{reason=upstream_error}`, and is logged at WARN with the LDAP result. Other refusals of the directory keep the answer of a wrong password, so that no answer tells whether an account exists.
+- `deploy/compose/vault.yml` sets `GOMEMLIMIT` (768 MiB under the 1 GiB limit of the container): without it the garbage of password checks could take the process over the limit of the container, which then stops it.
+
 ## [0.19.0]
 - Stage 25f (decisions on the `vault` audit; docs/AUDIT.md, «Stage 25e»): the six findings left open are closed.
 - Copy of the directory: a sync cut by the size limit of the directory fails in both modes, `proxy` included, and the copy in force stays. The requests sent to the directory are unchanged.

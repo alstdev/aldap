@@ -132,7 +132,8 @@ func (l *logBuf) String() string {
 // Check 3: a bind refused by the DC with strongerAuthRequired(8) must produce
 // bind_fail{reason=upstream_error} (not invalid_password), must not enter the
 // negative cache, and the WARN log must name the cause (result code), not
-// just "upstream_error".
+// just "upstream_error". The client is told unavailable, as for a server that
+// is down, not invalidCredentials (SPEC §4.3, owner decision 2026-12-14).
 func TestAudit14_A8_Bind_SigningRequired_Diagnostics(t *testing.T) {
 	ldapErr := ldap.NewError(ldap.LDAPResultStrongAuthRequired, errors.New(`00002028: LdapErr: DSID-0C090259, comment: The server requires binds to turn on integrity checking if SSL\TLS are not already active on the connection, data 0, v4563`))
 	up := &fakeUp{bindErr: &upstream.BindError{Reason: upstream.ReasonUpstreamError, Err: ldapErr}}
@@ -148,7 +149,7 @@ func TestAudit14_A8_Bind_SigningRequired_Diagnostics(t *testing.T) {
 	c := testConn("10.9.9.9")
 	for i := 0; i < 2; i++ {
 		res := d.Bind(context.Background(), c, "bob.brown@test.aldap", []byte("Secret-pw-1"))
-		if res.Code != ldap.LDAPResultInvalidCredentials {
+		if res.Code != ldap.LDAPResultUnavailable {
 			t.Fatalf("bind %d → %v", i, res)
 		}
 	}

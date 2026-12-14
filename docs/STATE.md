@@ -2,6 +2,13 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Виправлення `main`, версія 0.19.1 (2026-12-14)
+- Перенесено з `develop` (коміт `50e7a9f`) лише виправлення слухача: керівні елементи запиту за RFC 4511 §4.1.11, значення декодується тільки для paged results; тести `TestParseMessage_RequestControls`, `TestBind_PasswordPolicyRequestControl`.
+- `deploy/compose/vault.yml`: `GOMEMLIMIT: 768MiB` під `mem_limit: 1g`; `TestComposeExample_Vault_MemoryLimit`; `docs/vault.md` «Hash».
+- Bind: відмова каталогу щодо з'єднання чи сервера (`protocolError`, `authMethodNotSupported`, `strongerAuthRequired`, `confidentialityRequired`) → `unavailable`, `upstream_error`, ліміти не рахують; `SPEC.md` §4.3, `docs/listener.md`, `docs/upstream.md`, `TRACEABILITY.md` VB-07a.
+- Інші коди лишилися `invalidCredentials`: 389 Directory Server ними відповідає про стан чи існування акаунта до перевірки пароля. OPEN «Other unrecognized upstream bind errors» — для власника.
+- Далі: злиття `main` у `develop` (0.32.3), потім Stage 30.
+
 ## ТЗ: Stage 30a, зміни Stage 30, гілки (2026-12-12)
 - Лише документація. `SPEC.md` §16.4 (`aldap-keyholder`), §24.7 (гілки), §27 (копія даних за запитом, чотири типи запитів, два строки, банер відповіді, письмові запити, інциденти з даними), §29; `TASKS.md` Stage 30 переписано, Stage 30a додано, Stage 31 охоплює обидва; `TESTING.md` 163–185; `CLAUDE.md` правило 7.
 - Гілки: етапи 26–31 зливаються в `develop`; `main` лишається лінією `vault`/`proxy` до аудиту Stage 31.
