@@ -115,7 +115,7 @@ func mib(b int64) string { return fmt.Sprintf("%d MiB", b>>20) }
 func TestLoad_TenThousand(t *testing.T) {
 	// The memory limits of the standalone example: the Go runtime as
 	// GOMEMLIMIT sets it, the container as mem_limit bounds it.
-	memLimit, goLimit := composeMemory(t)
+	memLimit, goLimit := composeMemory(t, "standalone.yml")
 	prev := debug.SetMemoryLimit(goLimit)
 	t.Cleanup(func() { debug.SetMemoryLimit(prev) })
 	k := newStoreKeys(t)

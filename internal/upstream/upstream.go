@@ -508,8 +508,10 @@ func (u *Upstream) RootDSE(ctx context.Context, attrs ...string) (*Entry, error)
 
 // UserBind authenticates a user on a bind-only connection (SPEC §4.3). A
 // credential failure returns *BindError (never retried on another server);
-// a server failure is retried on the next up server and finally reported as
-// ErrUnavailable. An empty password is refused locally.
+// so does any other refusal of the server, with the reason upstream_error
+// (BindError.DirectoryFault tells which of them are the directory's own); a
+// connection failure is retried on the next up server and finally reported
+// as ErrUnavailable. An empty password is refused locally.
 func (u *Upstream) UserBind(ctx context.Context, dn, password string) error {
 	if password == "" {
 		return &BindError{Reason: ReasonAnonymous, Err: ErrEmptyPassword}

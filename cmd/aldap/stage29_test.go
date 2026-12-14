@@ -3,9 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -106,34 +104,12 @@ func TestLinuxClient_ProfileFitsExample(t *testing.T) {
 	}
 }
 
-// composeMemory returns mem_limit and GOMEMLIMIT of the aldap service of
-// the standalone example, in bytes.
-func composeMemory(t *testing.T) (limit, goLimit int64) {
-	t.Helper()
-	for _, svc := range composeServices(t, repoPath(t, "deploy", "compose", "standalone.yml")) {
-		if svc.name != "aldap" {
-			continue
-		}
-		m := regexp.MustCompile(`(?m)^    mem_limit: (\d+)([mg])$`).FindStringSubmatch(svc.body)
-		g := regexp.MustCompile(`(?m)^      GOMEMLIMIT: (\d+)MiB$`).FindStringSubmatch(svc.body)
-		if m == nil || g == nil {
-			t.Fatalf("aldap service: mem_limit %q, GOMEMLIMIT %q", m, g)
-		}
-		limit, _ = strconv.ParseInt(m[1], 10, 64)
-		limit <<= map[string]int{"m": 20, "g": 30}[m[2]]
-		goLimit, _ = strconv.ParseInt(g[1], 10, 64)
-		return limit, goLimit << 20
-	}
-	t.Fatal("no aldap service in deploy/compose/standalone.yml")
-	return 0, 0
-}
-
 // TestComposeExample_Standalone_MemoryLimit: the Go runtime of the example
 // is kept under the limit of its container, with room for the password
 // checks that run at once.
 func TestComposeExample_Standalone_MemoryLimit(t *testing.T) {
 	t.Parallel()
-	limit, goLimit := composeMemory(t)
+	limit, goLimit := composeMemory(t, "standalone.yml")
 	hash := pagesExample(t, "standalone").Vault.Hash
 	checks := int64(hash.Memory) * int64(hash.MaxParallel)
 	if goLimit >= limit || goLimit < 2*checks {

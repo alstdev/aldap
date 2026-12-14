@@ -69,9 +69,20 @@ without a query; absolute true (also nested) becomes `(objectClass=*)`.
 | 773 | `must_change` |
 | 775 | `locked_in_ad` (event level `medium`) |
 
-The client always receives `invalidCredentials`; the reason goes to the
-`bind_fail` event only. `BindError.Error()` never contains the password or
-the raw diagnostic.
+The client receives `invalidCredentials`; the reason goes to the `bind_fail`
+event only. `BindError.Error()` never contains the password or the raw
+diagnostic.
+
+Any other refusal of the server is a `*BindError` with `upstream_error`,
+not retried on another server and not counted against the server; its
+`Error()` names the LDAP result. `DirectoryFault` reports the refusals that
+concern the connection or the server, not the account (`protocolError`,
+`authMethodNotSupported`, `strongerAuthRequired`, `confidentialityRequired`):
+the client gets `unavailable`, as for a server that is down. The others keep
+`invalidCredentials`: directories answer the state or the existence of an
+account with them before the password is checked (389 Directory Server:
+`unwillingToPerform`, `constraintViolation`, `noSuchObject` of PAM
+pass-through).
 
 ## Transport
 

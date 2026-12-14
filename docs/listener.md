@@ -136,9 +136,12 @@ the honeypot/mock modes are described in `docs/vdir.md` (Stage 5).
 | any other DN | refused without an upstream call (`unknown_account`) |
 
 Upstream outcomes: `*upstream.BindError` → `invalidCredentials` with the real
-reason in `bind_fail` (`locked_in_ad` at level medium); `ErrUnavailable` →
-`unavailable`. `user_bind.require_membership` runs the profile filter against
-the authenticated user afterwards (`bind_fail{not_member}`). `user_bind.allow
+reason in `bind_fail` (`locked_in_ad` at level medium), except a refusal of the
+directory's own (`BindError.DirectoryFault`: `protocolError`,
+`authMethodNotSupported`, `strongerAuthRequired`, `confidentialityRequired`) →
+`unavailable` with `upstream_error`; `ErrUnavailable` → `unavailable`.
+`user_bind.require_membership` runs the profile filter against the
+authenticated user afterwards (`bind_fail{not_member}`). `user_bind.allow
 = false` refuses every non-client bind with `unknown_account`. Without
 `require_membership` only the virtual-DN form is restricted to the profile (its
 lookup applies `filter`/`exclude_filter`); a UPN, `DOMAIN\user` or bare name is

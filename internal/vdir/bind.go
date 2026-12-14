@@ -638,7 +638,13 @@ func (d *Directory) bindError(b *bindCtx, err error) listener.Result {
 	case errors.As(err, &be):
 		b.reason, b.data = be.Reason, be.Data
 		if be.Reason == upstream.ReasonUpstreamError {
+			// The LDAP result names the cause; the password is never in it.
 			d.log.Warn("upstream bind error", "conn_id", b.conn.ID(), "err", err)
+		}
+		if be.DirectoryFault() {
+			// Not a wrong password: the directory refuses every bind on
+			// this connection, whatever the account.
+			return listener.Result{Code: ldap.LDAPResultUnavailable, Diagnostic: "directory unavailable"}
 		}
 		return invalidCredentials
 	case errors.Is(err, upstream.ErrUnavailable), errors.Is(err, upstream.ErrClosed):

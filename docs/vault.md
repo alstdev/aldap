@@ -427,6 +427,11 @@ applications. After a change of the costs a hash is recomputed on the
 next successful sign-in of its account. A reload applies the section; computations in progress
 finish with the costs they started with.
 
+The Go runtime does not take the memory limit of a container by itself: in
+`deploy/compose/vault.yml` the variable `GOMEMLIMIT` of the core keeps it below `mem_limit` and at
+least twice `max_parallel × memory`. Keep the three in step when changing any of them
+(`TestComposeExample_Vault_MemoryLimit`).
+
 ### Transition period
 
 `profile.<name>.transition_until` (RFC 3339) lets a deployment move from directory passwords to own

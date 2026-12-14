@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.32.3]
+- From `main` 0.19.1: a user bind that the directory refuses because of the connection or the server (`strongerAuthRequired` of LDAP signing, `confidentialityRequired`, `authMethodNotSupported`, `protocolError`) was answered as a wrong password. It is now answered `unavailable` («directory unavailable»), as for a server that is down, with `bind_fail{reason=upstream_error}`, and is logged at WARN with the LDAP result. This covers the binds of `proxy` and `vault` and, in `standalone`, the sign-in that keeps the password of the server of `[migration]`. Other refusals of the directory keep the answer of a wrong password, so that no answer tells whether an account exists.
+- From `main` 0.19.1: `deploy/compose/vault.yml` sets `GOMEMLIMIT` (768 MiB under the 1 GiB limit of the container), as `deploy/compose/standalone.yml` does.
+- The fix of the request controls in `main` 0.19.1 is the one of 0.32.1.
+
 ## [0.32.2]
 - Fixed: in `server.mode = "standalone"` every change of the directory took seconds when a profile had virtual groups with `members.ad_groups`: their members were looked up by scanning the whole directory, two scans per member. A lookup of one entry now goes straight to it; with 10,000 users and 20 such groups a change takes under a second instead of 23 s.
 - `deploy/compose/standalone.yml` sets `GOMEMLIMIT` (768 MiB under the 1 GiB limit of the container): without it a burst of binds with own passwords could take the process over the limit of the container, which then stops it.
@@ -99,6 +104,10 @@
 - API `/v1/dir/ous`, `/v1/dir/users`, `/v1/dir/groups` (docs/api.md, docs/openapi.yaml) with the new scopes `dir:read` and `dir:write`; every call, reads included, is audited. Outside `standalone` the routes answer `404 not_standalone`.
 - `aldapctl dir ou|user|group list|show|add|set|move` and `dir ou delete` (docs/aldapctl.md).
 - New event `dir_changed` (low): kind, action, DN, names of the changed fields and who changed them, never values. Every entry keeps the history of its changes.
+## [0.19.1]
+- Fixed: a client that sends the password policy request control with its bind, as SSSD does, was disconnected with «malformed request». The listener now reads every request control by its type, criticality and value and decodes the value only of the paged results control, the one it acts on; a control with a broken value is still refused. This affects `proxy` and `vault`.
+- Fixed: a user bind that the directory refuses because of the connection or the server (`strongerAuthRequired` of LDAP signing, `confidentialityRequired`, `authMethodNotSupported`, `protocolError`) was answered as a wrong password. It is now answered `unavailable` («directory unavailable»), as for a server that is down, with `bind_fail{reason=upstream_error}`, and is logged at WARN with the LDAP result. Other refusals of the directory keep the answer of a wrong password, so that no answer tells whether an account exists.
+- `deploy/compose/vault.yml` sets `GOMEMLIMIT` (768 MiB under the 1 GiB limit of the container): without it the garbage of password checks could take the process over the limit of the container, which then stops it.
 
 ## [0.19.0]
 - Stage 25f (decisions on the `vault` audit; docs/AUDIT.md, «Stage 25e»): the six findings left open are closed.

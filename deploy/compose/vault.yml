@@ -55,6 +55,10 @@ services:
       - aldap-state:/var/lib/aldap          # built-in CA, certificates, store
     environment:
       ALDAP_CONFIG: /etc/aldap/aldap.toml
+      # The memory the Go runtime keeps the process under, below mem_limit:
+      # without it the garbage of password checks can take the process
+      # over the limit of the container (docs/vault.md, "Hash").
+      GOMEMLIMIT: 768MiB
     secrets:
       - ad_pass
       - app_bind

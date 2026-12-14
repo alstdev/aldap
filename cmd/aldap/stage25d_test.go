@@ -3,7 +3,9 @@ package main
 import (
 	"net"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -239,4 +241,39 @@ func pagesExample(t *testing.T, example string) *config.Config {
 		}
 	}
 	return cfg
+}
+
+// composeMemory returns mem_limit and GOMEMLIMIT of the aldap service of
+// a Compose example (deploy/compose/<file>), in bytes.
+func composeMemory(t *testing.T, file string) (limit, goLimit int64) {
+	t.Helper()
+	for _, svc := range composeServices(t, repoPath(t, "deploy", "compose", file)) {
+		if svc.name != "aldap" {
+			continue
+		}
+		m := regexp.MustCompile(`(?m)^    mem_limit: (\d+)([mg])$`).FindStringSubmatch(svc.body)
+		g := regexp.MustCompile(`(?m)^      GOMEMLIMIT: (\d+)MiB$`).FindStringSubmatch(svc.body)
+		if m == nil || g == nil {
+			t.Fatalf("aldap service of %s: mem_limit %q, GOMEMLIMIT %q", file, m, g)
+		}
+		limit, _ = strconv.ParseInt(m[1], 10, 64)
+		limit <<= map[string]int{"m": 20, "g": 30}[m[2]]
+		goLimit, _ = strconv.ParseInt(g[1], 10, 64)
+		return limit, goLimit << 20
+	}
+	t.Fatalf("no aldap service in deploy/compose/%s", file)
+	return 0, 0
+}
+
+// TestComposeExample_Vault_MemoryLimit: the Go runtime of the vault example
+// is kept under the limit of its container, with room for the password
+// checks that run at once.
+func TestComposeExample_Vault_MemoryLimit(t *testing.T) {
+	t.Parallel()
+	limit, goLimit := composeMemory(t, "vault.yml")
+	cfg, _ := exampleConfig(t, "vault")
+	checks := int64(cfg.Vault.Hash.Memory) * int64(cfg.Vault.Hash.MaxParallel)
+	if goLimit >= limit || goLimit < 2*checks {
+		t.Errorf("GOMEMLIMIT %d MiB: want below mem_limit %d MiB and at least twice the password checks at once (%d MiB)", goLimit>>20, limit>>20, checks>>20)
+	}
 }

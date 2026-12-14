@@ -2,6 +2,21 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Злиття `main` 0.19.1 у `develop`, версія 0.32.3 (2026-12-14)
+- `main` 0.19.1 злито в `develop` (єдиний дозволений merge-коміт). Слухач — як у `develop`: код `internal/listener` і `controls_test.go` після злиття збігаються з `develop` байт у байт.
+- Перенесено: `unavailable` для відмов каталогу щодо з'єднання чи сервера (діє й на збереження пароля з `[migration]` у `standalone`), `GOMEMLIMIT` у `vault.yml`.
+- `composeMemory` спільний для прикладів `vault` і `standalone` (`cmd/aldap/stage25d_test.go`).
+- OPEN для власника: «Other unrecognized upstream bind errors».
+- Далі: Stage 30.
+
+## Виправлення `main`, версія 0.19.1 (2026-12-14)
+- Перенесено з `develop` (коміт `50e7a9f`) лише виправлення слухача: керівні елементи запиту за RFC 4511 §4.1.11, значення декодується тільки для paged results; тести `TestParseMessage_RequestControls`, `TestBind_PasswordPolicyRequestControl`.
+- `deploy/compose/vault.yml`: `GOMEMLIMIT: 768MiB` під `mem_limit: 1g`; `TestComposeExample_Vault_MemoryLimit`; `docs/vault.md` «Hash».
+- Bind: відмова каталогу щодо з'єднання чи сервера (`protocolError`, `authMethodNotSupported`, `strongerAuthRequired`, `confidentialityRequired`) → `unavailable`, `upstream_error`, ліміти не рахують; `SPEC.md` §4.3, `docs/listener.md`, `docs/upstream.md`, `TRACEABILITY.md` VB-07a.
+- Інші коди лишилися `invalidCredentials`: 389 Directory Server ними відповідає про стан чи існування акаунта до перевірки пароля. OPEN «Other unrecognized upstream bind errors» — для власника.
+- `.gitleaks.toml`: виняток `develop` для тестового вектора NT-хешу — скан `main` читає й коміти `develop`, нічний CI `main` з 2026-12-13 був червоний.
+- Далі: злиття `main` у `develop` (0.32.3), потім Stage 30.
+
 ## ТЗ: рішення власника за відкритими рядками (2026-12-14)
 - Закрито десять рядків OPEN `docs/DECISIONS.md` (рядки 2026-12-14). Відкритими лишилися «RADIUS method of network equipment» (етапи після 36 не погоджені) і «Articles of the personal data law» (Stage 30).
 - `main` 0.19.1 (окремий PR у `main`, потім `main` у `develop`): виправлення керівних елементів запиту з 29b, `GOMEMLIMIT` у `vault.yml`, невідома помилка bind каталогу → `unavailable`.
