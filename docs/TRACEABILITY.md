@@ -1062,7 +1062,7 @@ Kinds, що **ніколи не емітуються/не спостерігаю
 |---|---|---|---|---|
 | 25.4-1 | `memberOf` у режимах `nested` і `direct` (`directory.local.member_of`) | `internal/directory/snapshot.go` (`Snapshot`), `group.go` (`liveGroupsOf`); `internal/config` (`member_of`) | `TestSnapshot_Entries`, `TestValidate_StandaloneRules` | виконано (26b) |
 | 25.7-1 | Профіль — погляд на власний каталог: `bases`/`sources` усередині `base_dn`; дефолтний фільтр `(objectClass=inetOrgPerson)`; `auth`, `cache.mode` без вибору, `rdn_attr` — `uid` | `internal/config/load.go` (`finalize`), `validate.go` (`validateOwnProfile`) | `TestValidate_StandaloneRules`, `TestValidate_StandaloneValid` | виконано (26b) |
-| 25.7-2 | `virtual_base` необов'язковий: без нього — справжні DN | — | — | OPEN (`docs/DECISIONS.md` 2026-12-13): поки обов'язковий |
+| 25.7-2 | `virtual_base` обов'язковий, як в інших режимах | — | — | Stage 31 (`docs/DECISIONS.md` 2026-12-14): відмова без нього вже діє з 26b; тест 211 |
 | 25.7-3 | Знімок у формі копії каталогу; пошук і bind із власним паролем одним шляхом із `vault` | `internal/vdir/own.go` (`Own`), `access.go` (`AccessOptions.Own`); `cmd/aldap/own.go` (`refreshOwn`) | `TestOwn_SearchAndMembership`, `TestOwn_Bind`, `TestOwn_Source`, `TestStage26b_OwnDirectoryProfile` | виконано (26b) |
 | 25.7-4 | Зміна потрапляє у знімок до завершення виклику; перезапуск нічого не втрачає | `internal/directory` (`Options.OnChange`), `cmd/aldap/own.go` (`refreshOwn`, `ownExpiryLoop`) | `TestSnapshot_ChangeAndExpiry`, `TestStage26b_OwnDirectoryProfile` | виконано (26b) |
 | 25.7-5 | Запис через LDAP — `unwillingToPerform`, `op_denied` | `internal/vdir` (без змін) | `TestStage26b_OwnDirectoryProfile` | виконано (26b) |
