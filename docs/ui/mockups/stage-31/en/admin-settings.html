@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>ALDAP mockup: admin-settings (en)</title>
+<!-- Mockup with sample data. The look and the texts are the reference; the markup, the inline styles and the open state of the menu are not: see docs/ui/README.md. Add data-theme="light" or "dark" to <html> to pin a theme. -->
+<style>
+html{color-scheme:light dark}
+html[data-theme="light"]{color-scheme:light}
+html[data-theme="dark"]{color-scheme:dark}
+body{margin:0}
+.ui{container-type:inline-size;--bg:#f4f5f7;--surface:#ffffff;--fill:#eef0f3;--line:#c9ced6;--field:#7a8594;--text:#15181d;--muted:#57606c;--accent:#1d4ed8;--on-accent:#ffffff;--ok:#0b6b3a;--ok-bg:#e3f4ea;--warn:#8a4b00;--warn-bg:#fff1dc;--bad:#a3211a;--bad-bg:#fde8e6}
+@media (prefers-color-scheme:dark){html:not([data-theme="light"]) .ui{--bg:#0e1116;--surface:#171b22;--fill:#1f242d;--line:#343c49;--field:#6b7686;--text:#e8ebf0;--muted:#a3adba;--accent:#8ab4ff;--on-accent:#0b1220;--ok:#6fd3a0;--ok-bg:#12301f;--warn:#f5b55c;--warn-bg:#33260f;--bad:#ff9d94;--bad-bg:#3a1614}}
+html[data-theme="dark"] .ui{--bg:#0e1116;--surface:#171b22;--fill:#1f242d;--line:#343c49;--field:#6b7686;--text:#e8ebf0;--muted:#a3adba;--accent:#8ab4ff;--on-accent:#0b1220;--ok:#6fd3a0;--ok-bg:#12301f;--warn:#f5b55c;--warn-bg:#33260f;--bad:#ff9d94;--bad-bg:#3a1614}
+th,td{padding:12px 16px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
+@container (min-width:640px){.card{padding:28px;background:var(--surface);border:1px solid var(--line);border-radius:16px}}
+</style>
+</head>
+<body>
+<div id="top" class="ui" lang="en" style="min-height: 100vh; box-sizing: border-box; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; display: flex; flex-direction: column">
+<header style="padding: 10px 24px; box-sizing: border-box; background: var(--surface); border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px">
+<span style="font-size: 20px; font-weight: 700; letter-spacing: 0.02em">ALDAP</span>
+<span style="padding: 2px 10px; border-radius: 999px; font-size: 14px; background: var(--fill)">Mode: <code style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-weight: 600">vault</code></span>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px">
+<span style="font-size: 14px"><a href="#top" style="display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; color: var(--text)">j.smith</a> <span style="color: var(--muted)">· Administrator</span></span>
+<a href="#top" style="display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; color: var(--accent)">Sign out</a>
+<div style="position: relative">
+<button type="button" aria-label="Language and theme" title="Language and theme" aria-expanded="false" style="display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; color: var(--text); background: transparent; border: 1px solid var(--field); border-radius: 8px; cursor: pointer">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="currentColor"><circle cx="10" cy="4" r="1.7"/><circle cx="10" cy="10" r="1.7"/><circle cx="10" cy="16" r="1.7"/></svg>
+</button>
+</div>
+</div>
+</header>
+<div style="flex: 1; display: flex; flex-wrap: wrap; align-items: flex-start">
+<nav aria-label="Main menu" style="flex: 1 1 200px; max-width: 260px; box-sizing: border-box; padding: 20px 16px; display: flex; flex-direction: column; gap: 2px">
+
+<a href="#top" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; text-decoration: none; color: var(--text); font-weight: 400; background: transparent">Overview</a>
+
+<a href="#top" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; text-decoration: none; color: var(--text); font-weight: 400; background: transparent">Users</a>
+
+<a href="#top" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; text-decoration: none; color: var(--text); font-weight: 400; background: transparent">Locks</a>
+
+<a href="#top" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; text-decoration: none; color: var(--text); font-weight: 400; background: transparent">Events</a>
+
+<a href="#top" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; text-decoration: none; color: var(--text); font-weight: 400; background: transparent">Applications</a>
+
+<a href="#top" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; text-decoration: none; color: var(--text); font-weight: 400; background: transparent">Administrators</a>
+
+<a href="#top" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; text-decoration: none; color: var(--text); font-weight: 400; background: transparent">Personal data</a>
+
+<a href="#top" aria-current="page" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; text-decoration: none; color: var(--text); font-weight: 700; background: var(--fill)">Settings</a>
+
+</nav>
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 28px 32px 48px; display: flex; flex-direction: column; gap: 24px">
+<section aria-labelledby="pn-h" style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding: 16px 20px; background: var(--warn-bg); border: 1px solid var(--warn); border-radius: 12px">
+<div style="flex: 1 1 420px; min-width: 0; display: flex; gap: 12px">
+<svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none; margin-top: 2px; color: var(--warn)"><path d="M11 3l9 16H2z"/><path d="M11 9v4.5M11 16v.5"/></svg>
+<div style="display: flex; flex-direction: column; gap: 2px">
+<h2 id="pn-h" style="margin: 0; font-size: 17px">Some values are saved but do not apply</h2>
+<span>Password rules were saved in the console, but the configuration file does not allow the console to change them. To apply them, add <code style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace">"policy"</code> to <code style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace">[web.admin] console_edit</code>.</span>
+
+</div>
+</div>
+<button type="button" style="min-height: 44px; padding: 0 16px; font: inherit; font-weight: 600; color: var(--text); background: var(--surface); border: 1px solid var(--field); border-radius: 8px; cursor: pointer">Close the notice</button>
+</section>
+<div style="display: flex; flex-direction: column; gap: 4px">
+<h1 style="margin: 0; font-size: 28px; line-height: 1.2">Settings</h1>
+<span style="color: var(--muted)">The console changes only the groups that the configuration file allows (<code style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace">console_edit</code>); the others are shown read only.</span>
+</div>
+<section aria-labelledby="po-h" style="padding: 16px 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 12px">
+<h2 id="po-h" style="margin: 0; font-size: 16px">Password page</h2>
+<span style="display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--ok-bg); color: var(--ok)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 5"/></svg>Can be changed</span><div style="align-self: stretch; max-width: 560px; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-direction: column; align-items: stretch; gap: 6px">
+<label for="org" style="font-weight: 600">Organisation name</label>
+<input id="org" name="org" type="text" value="Example Org" autocomplete="off" style="box-sizing: border-box; width: 100%; min-height: 48px; padding: 0 12px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--field); border-radius: 8px">
+</div>
+<div style="display: flex; flex-direction: column; align-items: stretch; gap: 6px">
+<label for="suk" style="font-weight: 600">Subtitle in the header, Ukrainian</label>
+<span id="suk-hint" style="font-size: 14px; color: var(--muted)">Empty: «Вхід до робочих застосунків».</span>
+<input id="suk" name="suk" type="text" autocomplete="off" style="box-sizing: border-box; width: 100%; min-height: 48px; padding: 0 12px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--field); border-radius: 8px">
+</div>
+<div style="display: flex; flex-direction: column; align-items: stretch; gap: 6px">
+<label for="sen" style="font-weight: 600">Subtitle in the header, English</label>
+<span id="sen-hint" style="font-size: 14px; color: var(--muted)">Empty: «Sign-in for work applications».</span>
+<input id="sen" name="sen" type="text" autocomplete="off" style="box-sizing: border-box; width: 100%; min-height: 48px; padding: 0 12px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--field); border-radius: 8px">
+</div>
+<div style="display: flex; flex-direction: column; align-items: stretch; gap: 6px">
+<label for="sup" style="font-weight: 600">IT support contacts</label>
+<input id="sup" name="sup" type="text" value="it@example.org, +1 555 0100" autocomplete="off" style="box-sizing: border-box; width: 100%; min-height: 48px; padding: 0 12px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--field); border-radius: 8px">
+</div>
+<div style="display: flex; flex-direction: column; align-items: stretch; gap: 6px">
+<label for="ter" style="font-weight: 600">Address of the terms of use</label>
+<input id="ter" name="ter" type="url" value="https://example.org/terms" autocomplete="off" style="box-sizing: border-box; width: 100%; min-height: 48px; padding: 0 12px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--field); border-radius: 8px">
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px">
+<button type="button" style="min-height: 44px; padding: 0 16px; font: inherit; font-weight: 600; color: var(--on-accent); background: var(--accent); border: 0; border-radius: 8px; cursor: pointer">Save</button>
+</div>
+</div>
+</section>
+<section aria-labelledby="pl-h" style="padding: 16px 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px">
+<h2 id="pl-h" style="margin: 0; font-size: 16px">Password rules</h2>
+<span style="display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--fill); color: var(--text)">Read only</span><dl style="align-self: stretch; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 24px">
+<div style="min-width: 0; display: flex; flex-direction: column; gap: 2px"><dt style="font-size: 14px; color: var(--muted)">Minimum length</dt><dd style="margin: 0; overflow-wrap: anywhere">12 <span style="display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--warn-bg); color: var(--warn)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 3.5v5.5M8 12v.5"/></svg>Saved here: 14, does not apply</span></dd></div>
+<div style="min-width: 0; display: flex; flex-direction: column; gap: 2px"><dt style="font-size: 14px; color: var(--muted)">Earlier passwords that cannot be reused</dt><dd style="margin: 0; overflow-wrap: anywhere">5</dd></div>
+</dl>
+</section>
+<section aria-labelledby="ot-h" style="padding: 16px 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px">
+<h2 id="ot-h" style="margin: 0; font-size: 16px">Other groups</h2>
+<dl style="align-self: stretch; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 24px">
+<div style="min-width: 0; display: flex; flex-direction: column; gap: 2px"><dt style="font-size: 14px; color: var(--muted)">Password generator</dt><dd style="margin: 0; overflow-wrap: anywhere"><span style="display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--fill); color: var(--text)">Read only</span></dd></div>
+<div style="min-width: 0; display: flex; flex-direction: column; gap: 2px"><dt style="font-size: 14px; color: var(--muted)">Validity of links</dt><dd style="margin: 0; overflow-wrap: anywhere"><span style="display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--fill); color: var(--text)">Read only</span></dd></div>
+<div style="min-width: 0; display: flex; flex-direction: column; gap: 2px"><dt style="font-size: 14px; color: var(--muted)">Personal data</dt><dd style="margin: 0; overflow-wrap: anywhere"><span style="display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--fill); color: var(--text)">Read only</span></dd></div>
+</dl>
+</section>
+</main>
+</div>
+<footer style="padding: 0 24px; box-sizing: border-box; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px">
+<span>ALDAP 0.41.0</span>
+<a href="#top" style="display: inline-flex; align-items: center; min-height: 44px; color: var(--muted)">Licences</a>
+</footer>
+</div>
+</body>
+</html>

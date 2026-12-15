@@ -118,6 +118,47 @@ without it. The personal data mockups of the user page follow SPEC §32.7: the o
 header are one link, the subtitle is «Work account», and the bottom line has no «Licences»; the other mockups of the
 user page follow it from Stage 31.
 
+## Stage 31: pages not built yet
+
+`mockups/stage-31/en/` and `mockups/stage-31/uk/` hold the new and changed pages of Stage 31 (`SPEC.md` §32) under the same rules as the other mockups.
+The part that builds a page moves its file into `mockups/en/` and `mockups/uk/`, in place of the file of the same name where there is one, and the tests compare the page with it.
+In the Ukrainian texts the web interface of administrators is «консоль адміністратора» (§32.8).
+
+| File | Part | What it shows |
+|---|---|---|
+| `admin-sign-in.html` | 31d | Console sign-in with a directory account in `vault` and `standalone`: no mode before sign-in, the console password (§32.2, §32.6); in place of `admin-sign-in-vault.html` |
+| `admin-sign-in-proxy.html` | 31d | The same in `proxy`: the work password |
+| `admin-sign-in-emergency.html` | 31d | Sign-in of the emergency administrator without the mode |
+| `admin-sign-in-stopped.html` | 31e | Sign-in while the directory refuses the service account, after a correct console password and 2FA code (`vault`, `standalone`); `proxy` keeps the common refusal |
+| `admin-link.html` | 31d | Sign-in with a link from an administrator: user name and the code from the link |
+| `admin-link-password.html` | 31d | Step 1: the console password; when the authenticator app is already connected, the step also asks for a 2FA code |
+| `admin-link-app.html` | 31d | Step 2: the authenticator app, one for everything; skipped when an app is connected with a link |
+| `admin-account.html` | 31d | «Your console sign-in», opened from the name in the header: change of the console password, the authenticator app |
+| `admin-overview.html` | 31e | Overview: the cause of each server state and «Check now», backups, TLS key exchange, the weaker settings of §32.3, §32.4 and `disabled_filter` |
+| `admin-overview-refused.html` | 31e | Overview of the emergency administrator while the directory refuses the service account |
+| `admin-users.html` | 31e | Users: the column and the filter of applications, the first two fields of `user_fields` under the user name |
+| `admin-user.html` | 31e | User card: data from the directory, applications and how the user is included, the origin of 2FA |
+| `admin-user-admin.html` | 31d–31e | Card of an account with a role and no applications: console sign-in, the link, the reset of the app |
+| `admin-admins.html` | 31d–31e | Administrators: a table per role with the console password and the app, «Lost access» |
+| `admin-apps.html` | 31e | Applications: names lead to the page of an application; the tab of technical accounts |
+| `admin-app.html` | 31e | Page of an application: who is included, people, fields, the transition period, the technical login, every key and where it comes from |
+| `admin-tech-accounts.html` | 31e | Technical logins of all applications |
+| `admin-user-edit.html` | 31e | `standalone`: the date of birth in the form of a user |
+| `admin-user-standalone.html` | 31e | `standalone`: the date of birth on the card |
+| `admin-apps-console.html` | 31f | Applications with `console_apps = true`: creation, where each comes from, what the console may change |
+| `admin-app-new.html` | 31f | New application, confirmed with a 2FA code |
+| `admin-app-edit.html` | 31f | Changes of an application of the file with `console = "edit"`: values over the file, the return to the file |
+| `admin-app-password.html` | 31f | The technical password, shown once |
+| `admin-settings.html` | 31f | Settings: groups the console may change and groups read only, a value that does not apply, the pinned notice, the subtitle of the user page |
+| `portal-sign-in.html` | 31d | User page: the organisation and the subtitle as one link, the subtitle of `vault`, no «Licences» |
+| `portal-sign-in-unavailable.html` | 31e | Sign-in while the directory refuses the service account (`vault`, `on_service_refusal = "stop"`), after a correct password |
+| `portal-sign-in-no-code.html` | 31d | Sign-in of an account with a role and no authenticator app |
+| `portal-account.html` | 31d | Account page with the new header and bottom line |
+| `portal-account-admin.html` | 31d | Account of the selection of administrators: the app connected with a link, no own connection |
+| `portal-account-merged.html` | 31d | The same after two 2FA secrets became one: the banner |
+
+In `standalone` the subtitle of the user page is «Робочий обліковий запис» / "Work account". `portal-licenses.html` goes with the page in 31d (§32.7).
+
 ## Colours
 
 One set of CSS variables; the dark values apply when the system theme is dark or the dark theme is chosen.
