@@ -2,6 +2,12 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 31a — оновлення залежностей, рішення за планом етапу, версія 0.37.1 (2026-12-15)
+- Stage 31 поділено на 31a–31f (`TASKS.md`, `docs/DECISIONS.md`); кожну наступну частину сесія починає лише за командою власника.
+- `golang.org/x/crypto` 0.61.0 (з ним `x/sys` 0.51.0, `x/text` 0.45.0), `actions/setup-go` v7.1.0, `docker/login-action` v4.8.0; Dependabot — `target-branch: develop` (діє лише з `main`, OPEN для власника).
+- Рішення власника записано в ТЗ: відмова каталогу службовому обліковому запису — ніхто не входить, за копією лише з `on_service_refusal = "use_copy"` (§32.4, §17.2, §29.4); тека сокета без відкриття на запис усім і Podman у CI на кожному PR (§24.2); `dateOfBirth` під час оновлення (§25.3); `TESTING.md` 213, 243–244.
+- Далі: 31b (макети) — за командою власника.
+
 ## ТЗ: рішення 76–77 (2026-12-15)
 - «Other unrecognized upstream bind errors» — варіант (a): клієнту `invalidCredentials`, справжній результат LDAP — у журналі (WARN `upstream bind error`).
 - PR Dependabot #61–#63 у `main` закрито; оновлення залежностей — першим PR Stage 31, Dependabot — у `develop`.
