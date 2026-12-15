@@ -167,7 +167,8 @@ func TestWorkflowsHardening_Detects(t *testing.T) {
 
 // TestDependabotEcosystems: weekly updates for every ecosystem of the
 // repository; minor and patch version updates grouped, security updates never
-// (groups apply to version updates only), majors left out of the groups.
+// (groups apply to version updates only), majors left out of the groups;
+// version updates go to the branch develop.
 func TestDependabotEcosystems(t *testing.T) {
 	s := repoFile(t, ".github/dependabot.yml")
 	entries := strings.Split(s, "  - package-ecosystem: ")[1:]
@@ -181,6 +182,7 @@ func TestDependabotEcosystems(t *testing.T) {
 			"schedule: { interval: weekly }",
 			"applies-to: version-updates",
 			"update-types: [minor, patch]",
+			"target-branch: develop",
 		} {
 			if !strings.Contains(e, want) {
 				t.Errorf("%s %s: missing %q", kind, dirs, want)

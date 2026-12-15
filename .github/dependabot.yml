@@ -3,11 +3,15 @@
 # one pull request per ecosystem and directory; every major update comes on its
 # own; security updates are never grouped (the groups apply to version updates
 # only). Every update is checked for a licence change (make licenses in CI).
+# Version updates go to the branch develop (docs/DECISIONS.md «Dependabot pull
+# requests and dependency updates»); security updates always target the default
+# branch, and GitHub reads this file from the default branch only.
 version: 2
 updates:
   # The product: go.mod and go.sum of the root module.
   - package-ecosystem: gomod
     directory: /
+    target-branch: develop
     schedule: { interval: weekly }
     groups:
       gomod-minor-patch:
@@ -17,6 +21,7 @@ updates:
   # Build tools: the secret scanner (tools/go.mod).
   - package-ecosystem: gomod
     directory: /tools
+    target-branch: develop
     schedule: { interval: weekly }
     groups:
       tools-minor-patch:
@@ -26,6 +31,7 @@ updates:
   # Actions in .github/workflows: the commit SHA and its version comment.
   - package-ecosystem: github-actions
     directory: /
+    target-branch: develop
     schedule: { interval: weekly }
     groups:
       actions-minor-patch:
@@ -38,6 +44,7 @@ updates:
   # (docs/release.md «Base images»).
   - package-ecosystem: docker
     directories: [/, /deploy/samba-dc, /deploy/linux-client]
+    target-branch: develop
     schedule: { interval: weekly }
     groups:
       docker-minor-patch:

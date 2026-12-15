@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.37.1]
+- Stage 31a: dependency updates. `golang.org/x/crypto` 0.61.0 with `golang.org/x/sys` 0.51.0 and `golang.org/x/text` 0.45.0; no change in the packages ALDAP uses, licences unchanged.
+- CI: `actions/setup-go` v7.1.0, `docker/login-action` v4.8.0. Dependabot opens version updates against `develop` (the setting takes effect once the configuration reaches `main`).
+
 ## [0.37.0]
 - Stage 30f: the journal of data breaches (SPEC §27.10). The console tab «Data breaches» lists every breach, also one that needs no notification, with the 72-hour countdown from the time the controller learned of it; a breach holds what happened, what data and whose, how many people, the effects, the measures, the decisions on notifying the supervisory authority and the people and why. A breach is closed with a summary, can still be corrected and cannot be closed twice; the records are kept for `privacy.breach_log_days` after closing. Events `breach_created`, `breach_updated`, `breach_closed` and, once with less than 24 hours of the countdown left, `breach_reminder`, all without the content; `breach_created` and `breach_reminder` join the default events of a channel.
 - The register of processing activities (SPEC §27.7): a Markdown document built from the settings, with the log of actions and how it is kept and the administrators with their roles, the emergency administrator included. The console exports it in the language of the page with a 2FA code; every export is recorded.

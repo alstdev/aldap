@@ -50,9 +50,9 @@ ALDAP is licensed under MIT. The following dependencies are distributed with the
 | github.com/xo/terminfo | MIT | https://github.com/xo/terminfo/blob/abceb7e1c41e/LICENSE |
 | go.etcd.io/bbolt | MIT | https://github.com/etcd-io/bbolt/blob/v1.5.1/LICENSE |
 | go.yaml.in/yaml/v3 | MIT | https://github.com/yaml/go-yaml/blob/v3.0.5/LICENSE |
-| golang.org/x/crypto | BSD-3-Clause | https://cs.opensource.google/go/x/crypto/+/v0.60.0:LICENSE |
-| golang.org/x/sys | BSD-3-Clause | https://cs.opensource.google/go/x/sys/+/v0.50.0:LICENSE |
-| golang.org/x/text/transform | BSD-3-Clause | https://cs.opensource.google/go/x/text/+/v0.44.0:LICENSE |
+| golang.org/x/crypto | BSD-3-Clause | https://cs.opensource.google/go/x/crypto/+/v0.61.0:LICENSE |
+| golang.org/x/sys | BSD-3-Clause | https://cs.opensource.google/go/x/sys/+/v0.51.0:LICENSE |
+| golang.org/x/text/transform | BSD-3-Clause | https://cs.opensource.google/go/x/text/+/v0.45.0:LICENSE |
 | google.golang.org/protobuf | BSD-3-Clause | https://github.com/protocolbuffers/protobuf-go/blob/v1.36.12/LICENSE |
 | rsc.io/qr | BSD-3-Clause | https://github.com/rsc/qr/blob/v0.2.0/LICENSE |
 
