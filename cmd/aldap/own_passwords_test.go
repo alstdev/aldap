@@ -74,15 +74,21 @@ func (r *running) setOwnPassword(t *testing.T, name, password string) {
 	}
 }
 
-// syncCopy forces a sync of the copy of "app" and waits for it.
+// syncCopy forces a sync of the copy of "app" and waits for one that
+// read the directory after the call. A sync already running when it is
+// called absorbs the request and may end first with what it read before
+// (syncs of a copy run one at a time), so it waits twice: the second sync
+// to end started after the first one ended.
 func (r *running) syncCopy(t *testing.T) {
 	t.Helper()
 	const mark = `"event":"replica_synced"`
-	n := strings.Count(r.logs.String(), mark)
-	if err := r.controller().Sync(context.Background(), "app"); err != nil {
-		t.Fatal(err)
+	for range 2 {
+		n := strings.Count(r.logs.String(), mark)
+		if err := r.controller().Sync(context.Background(), "app"); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, func() bool { return strings.Count(r.logs.String(), mark) > n })
 	}
-	waitFor(t, func() bool { return strings.Count(r.logs.String(), mark) > n })
 }
 
 // setDirAttr changes an attribute of a fixture entry in the directory.
