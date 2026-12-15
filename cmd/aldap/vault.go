@@ -20,6 +20,7 @@ import (
 	"aldap/internal/dirstate"
 	"aldap/internal/events"
 	"aldap/internal/keyholder"
+	"aldap/internal/privacy"
 	"aldap/internal/secret"
 	"aldap/internal/store"
 	"aldap/internal/vault"
@@ -72,6 +73,14 @@ type vaultState struct {
 	// profiles, the panel and the user page read of it.
 	dir *directory.Directory
 	own *ownState
+	// priv is the personal data section (server.mode = vault or
+	// standalone; nil otherwise); basis builds the automatic sections of
+	// its notice and is set by the controller.
+	priv  *privacy.Service
+	basis atomic.Pointer[basisFunc]
+	// dirBase are the settings of the own directory from the
+	// configuration in force, before the stored mass_guard.
+	dirBase atomic.Pointer[directory.Settings]
 
 	mu     sync.Mutex
 	log    *slog.Logger
@@ -173,6 +182,9 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 	if cfg.Server.Mode == "vault" || cfg.Server.Mode == "standalone" {
 		v.pw = v.twofa
 	}
+	if err := v.openPrivacy(cfg); err != nil {
+		return fail(err)
+	}
 	if err := v.blocks.Load(); err != nil {
 		log.Error("ALDAP blocks unreadable: their accounts stay blocked", "err", err)
 	}
@@ -209,7 +221,9 @@ func (v *vaultState) openDirectory(cfg *config.Config) error {
 		return err
 	}
 	v.own = newOwnState()
-	v.dir = directory.New(v.st, directory.Options{Settings: dirSettings(cfg),
+	base := dirSettings(cfg)
+	v.dirBase.Store(&base)
+	v.dir = directory.New(v.st, directory.Options{Settings: base,
 		OnChange: v.refreshOwn, Events: v.ev, Logger: v.log, Now: vaultClock})
 	return nil
 }
@@ -255,6 +269,7 @@ func (v *vaultState) loadDirectory() {
 		log.Error("own directory unreadable: it stays unavailable", "err", err)
 		return
 	}
+	v.applyDirTerms()
 	if n := v.dir.SharedMails(); n > 0 && v.dir.UniqueMail() {
 		log.Warn("directory.local.unique_mail is on, but some mail addresses are shared by several users: sign-in by mail is refused for them", "addresses", n)
 	}
@@ -566,9 +581,12 @@ func (v *vaultState) commit(cfg *config.Config, log *slog.Logger) {
 			log.Error("[vault] settings not applied", "err", err) // validated by prepare
 		}
 	}
-	if v.dir != nil {
-		v.dir.Configure(dirSettings(cfg))
+	if v.priv != nil {
+		if err := v.priv.Reload(privacy.Config{Mode: cfg.Server.Mode, Terms: cfg.Privacy}); err != nil {
+			log.Error("[privacy] settings not applied", "err", err) // validated with the configuration
+		}
 	}
+	v.configureDir(cfg)
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if !reflect.DeepEqual(v.cfg.Key, cfg.Store.Key) {

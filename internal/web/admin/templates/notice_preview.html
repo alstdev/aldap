@@ -1,0 +1,18 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+<div class="head head-start">
+<h1>{{.T "privacy.preview.title"}}</h1>
+<span class="muted">{{.T "privacy.preview.lead" "n" .Next}}</span>
+</div>
+<nav class="tabs" aria-label="{{.T "privacy.preview.langs"}}">
+{{range .Langs}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a>
+{{end}}</nav>
+<article class="box doc" lang="{{.Doc.Lang}}">
+{{template "notice-doc" .Doc}}
+</article>
+<a class="link link-start" href="/privacy/notice">{{.T "privacy.preview.back"}}</a>
+</main>
+</div>
+{{template "foot" .}}{{end}}

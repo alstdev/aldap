@@ -29,6 +29,7 @@ type SettingsUpdate struct {
 	Policy   *PolicyOverride   `json:"policy,omitempty"`
 	LinkTTLS *int64            `json:"link_ttl_s,omitempty"`
 	Page     *UserPageOverride `json:"page,omitempty"`
+	Privacy  *PrivacyOverride  `json:"privacy,omitempty"`
 }
 
 // AdminStepUp checks a fresh 2FA code of the signed-in administrator; a

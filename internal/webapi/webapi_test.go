@@ -539,6 +539,7 @@ func TestCSRF(t *testing.T) {
 		// The calls of the own directory exist: the check refuses before
 		// the directory is used.
 		o.Own = unreachableOwn{}
+		o.Privacy = newFakePrivacy(1)
 	})
 	a, b := e.login(), e.login()
 	user := page.add(&fakeUser{key: "k-uma", name: "uma", password: "Own-Password-of-Uma-1"})

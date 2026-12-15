@@ -57,6 +57,8 @@ type session struct {
 	// required marks a password that must be changed: after the code the
 	// session waits for a new one.
 	required bool
+	// next is the step after StepNotice ("" = signed in).
+	next string
 
 	created  time.Time
 	seen     time.Time
@@ -267,6 +269,16 @@ func (t *sessions) markVerified(k [sha256.Size]byte, now time.Time) {
 	t.mu.Lock()
 	if s, ok := t.m[k]; ok {
 		s.verified = now
+	}
+	t.mu.Unlock()
+}
+
+// setStep moves a session of the user page to its next step once the
+// notice is read.
+func (t *sessions) setStep(k [sha256.Size]byte, step string) {
+	t.mu.Lock()
+	if s, ok := t.m[k]; ok {
+		s.step, s.next = step, ""
 	}
 	t.mu.Unlock()
 }

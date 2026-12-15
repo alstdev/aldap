@@ -46,6 +46,10 @@ func startWeb(ctx context.Context, d *daemon, ctl *controller) (*webRuntime, err
 	o := webapi.Options{Mode: d.cfg.Server.Mode, Version: version, Directory: ctl, Panel: ctl, Portal: ctl, Events: st, Logger: d.log, Now: d.opts.WebNow}
 	if st.vault != nil {
 		o.Counters = st.vault.st
+		if st.vault.priv != nil {
+			// Only vault and standalone have the personal data section.
+			o.Privacy = ctl
+		}
 		if st.vault.dir != nil {
 			// Only server.mode = standalone has the own directory: elsewhere
 			// the calls of its pages answer 404.

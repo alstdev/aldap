@@ -50,13 +50,16 @@ type PortalInfo struct {
 	// Transition reports a running transition period: an account without
 	// an own password signs in with its current work password.
 	Transition bool `json:"transition"`
+	// Notice is the version of the data processing notice in force; 0
+	// when none, and the page shows no link to it.
+	Notice int `json:"notice"`
 }
 
 // PortalSession describes a session of the user page.
 type PortalSession struct {
 	Account string `json:"account"`
-	// Step is what the session waits for: "" (signed in), StepTOTP or
-	// StepSetPassword.
+	// Step is what the session waits for: "" (signed in), StepTOTP,
+	// StepNotice or StepSetPassword.
 	Step string `json:"step"`
 	// Required marks a StepSetPassword of a password that must be
 	// changed: the page says why.
@@ -162,18 +165,23 @@ func (c *Client) PortalAccount(ctx context.Context, who Caller) (PortalAccount, 
 }
 
 // PortalLinkCheck checks the name and the code of a password link
-// without using the link up. ErrLink for every wrong pair.
-func (c *Client) PortalLinkCheck(ctx context.Context, who Caller, username, link string) error {
+// without using the link up and returns the version of the notice the
+// person reads before the new password, 0 when none. ErrLink for every
+// wrong pair.
+func (c *Client) PortalLinkCheck(ctx context.Context, who Caller, username, link string) (int, error) {
 	in := struct {
 		Username string `json:"username"`
 		Link     string `json:"link"`
 	}{username, link}
-	return c.do(ctx, who, http.MethodPost, portalPrefix+"link/check", in, nil)
+	var out struct {
+		Notice int `json:"notice"`
+	}
+	return out.Notice, c.do(ctx, who, http.MethodPost, portalPrefix+"link/check", in, &out)
 }
 
 // PortalLinkPassword sets the own password with a password link. ErrLink
 // for a wrong pair; ErrPolicy for a password the policy refuses (the link
-// stays valid).
+// stays valid); ErrNoticeRequired while the notice is not read.
 func (c *Client) PortalLinkPassword(ctx context.Context, who Caller, username, link, password string) error {
 	in := struct {
 		Username string `json:"username"`

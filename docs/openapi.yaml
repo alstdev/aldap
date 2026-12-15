@@ -287,6 +287,7 @@ components:
         step_up_required: { type: boolean, description: a sensitive action would ask for a 2FA code now }
         version: { type: string, description: version of the core, shown in the bottom line of the panel }
         confirm_until: { type: string, format: date-time, description: "server.mode = standalone: until when a deletion or a mass action of the own directory needs no 2FA code; absent once that time passed" }
+        privacy: { type: boolean, description: "the personal data section exists (server.mode = vault or standalone); its pages are for the role admin" }
     WebLogin:
       description: The only answer that carries the session identifier and its CSRF token.
       allOf:
@@ -484,6 +485,7 @@ components:
             enabled: { type: boolean }
             group: { type: string, description: the group whose members get an NT hash }
             accounts: { type: integer, description: accounts with an NT hash }
+        privacy: { $ref: "#/components/schemas/PrivacySettings" }
     WebSettingsRequest:
       type: object
       description: The full set of stored values; an absent value goes back to the configuration.
@@ -491,6 +493,112 @@ components:
         policy: { $ref: "#/components/schemas/WebPolicy" }
         link_ttl_s: { type: [integer, "null"] }
         page: { $ref: "#/components/schemas/WebPageStored" }
+        privacy: { $ref: "#/components/schemas/PrivacyStored" }
+    PrivacyTerms:
+      type: object
+      required: [controller_name, contact, days]
+      description: "Values of [privacy] (SPEC §29.4)."
+      properties:
+        controller_name: { type: string, maxLength: 128, description: "empty: the organisation name of the user page" }
+        contact: { type: string, maxLength: 256 }
+        days:
+          type: object
+          description: "grace_days, anonymise_after_days, copy_available_days, breach_log_days, postpone_max_days, mass_guard, change_notice_days"
+          additionalProperties: { type: integer }
+    PrivacyStored:
+      type: object
+      description: Values of [privacy] kept in the store; an absent value is the one of the configuration.
+      properties:
+        controller_name: { type: string, maxLength: 128 }
+        contact: { type: string, maxLength: 256 }
+        days: { type: object, additionalProperties: { type: integer } }
+    PrivacySettings:
+      type: object
+      required: [configured, stored, effective, ranges]
+      description: "Settings of personal data; vault and standalone modes only."
+      properties:
+        configured: { $ref: "#/components/schemas/PrivacyTerms" }
+        stored: { $ref: "#/components/schemas/PrivacyStored" }
+        effective: { $ref: "#/components/schemas/PrivacyTerms" }
+        ranges:
+          type: array
+          items:
+            type: object
+            required: [key, min, max]
+            properties:
+              key: { type: string }
+              min: { type: integer }
+              max: { type: integer }
+    PrivacyRun:
+      type: object
+      required: [text]
+      properties:
+        text: { type: string }
+        code: { type: boolean, description: a contact address shown as code }
+    PrivacyDoc:
+      type: object
+      required: [lang, sections]
+      description: "The data processing notice in one language: the introduction of the administrator and the sections (SPEC §27.2). A block is a paragraph (para) or a list (list); text is plain text, never markup."
+      properties:
+        lang: { type: string, enum: [en, uk] }
+        intro: { type: array, items: { $ref: "#/components/schemas/PrivacyBlock" } }
+        sections:
+          type: array
+          items:
+            type: object
+            required: [id, heading, blocks]
+            properties:
+              id: { type: string, enum: [who, data, source, purpose, recipients, abroad, terms, where, rights, changes] }
+              heading: { type: string }
+              blocks: { type: array, items: { $ref: "#/components/schemas/PrivacyBlock" } }
+    PrivacyBlock:
+      type: object
+      properties:
+        para: { type: array, items: { $ref: "#/components/schemas/PrivacyRun" } }
+        list: { type: array, items: { type: array, items: { $ref: "#/components/schemas/PrivacyRun" } } }
+    PrivacyTexts:
+      type: object
+      description: "The texts of the administrator, each in en and uk, at most 4000 characters: the introduction, «Where the data is kept» and «Transfer abroad» (empty: «Not transferred»)."
+      properties:
+        intro: { $ref: "#/components/schemas/PrivacyLang" }
+        where: { $ref: "#/components/schemas/PrivacyLang" }
+        abroad: { $ref: "#/components/schemas/PrivacyLang" }
+    PrivacyLang:
+      type: object
+      properties:
+        en: { type: string }
+        uk: { type: string }
+    PrivacyVersion:
+      type: object
+      required: [n, published, by]
+      properties:
+        n: { type: integer, minimum: 1 }
+        published: { type: string, format: date-time }
+        by: { type: string, description: the administrator or the token name }
+    PrivacyNotice:
+      type: object
+      required: [draft, next, stale, read, people, preview, versions]
+      description: The state of the data processing notice.
+      properties:
+        draft: { $ref: "#/components/schemas/PrivacyTexts" }
+        current: { $ref: "#/components/schemas/PrivacyVersion" }
+        next: { type: integer, description: the number the next version gets }
+        stale: { type: boolean, description: the version in force no longer matches the settings or the draft }
+        reasons: { type: array, items: { type: string, enum: [controller, contact, fields, source, recipients, grace_days, anonymise_after_days, change_notice_days, text] } }
+        no_controller: { type: boolean, description: the notice would name no controller and is not published until one is set }
+        read: { type: integer, description: people who acknowledged the version in force }
+        people: { type: integer, description: "people who can read it; -1: unknown" }
+        channels: { type: array, items: { type: string }, description: the types of the notification channels }
+        preview: { type: object, description: the next version keyed by language, additionalProperties: { $ref: "#/components/schemas/PrivacyDoc" } }
+        versions: { type: array, items: { $ref: "#/components/schemas/PrivacyVersion" }, description: the newest first }
+        url: { type: string, description: "address of the notice without sign-in; absent without web.portal.base_url" }
+    PortalNotice:
+      type: object
+      required: [version, published, doc]
+      properties:
+        version: { type: integer }
+        published: { type: string, format: date-time }
+        doc: { $ref: "#/components/schemas/PrivacyDoc" }
     WebGenerator:
       type: object
       required: [kind, words, length]
@@ -534,6 +642,7 @@ components:
         breached_check: { type: boolean, description: new passwords are compared with a list of breached ones }
         generator: { $ref: "#/components/schemas/WebGenerator" }
         transition: { type: boolean, description: an account without an own password signs in with the password of the directory }
+        notice: { type: integer, description: "the version of the data processing notice in force; 0: none is published" }
     PortalLoginRequest:
       type: object
       required: [username, password]
@@ -545,7 +654,7 @@ components:
       required: [account, step, expires]
       properties:
         account: { type: string }
-        step: { type: string, enum: ["", totp, set_password], description: "what the session waits for; empty when it is signed in" }
+        step: { type: string, enum: ["", totp, set_password, notice], description: "what the session waits for; empty when it is signed in" }
         expires: { type: string, format: date-time, description: when the session ends if no further call is made }
     PortalLogin:
       description: The only answers that carry the session identifier and its CSRF token.
@@ -1625,6 +1734,69 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AdminTOTP" } } } }
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
+  /v1/privacy/notice:
+    get:
+      x-scope: admin
+      description: The state of the data processing notice (SPEC §27.2). 404 not_vault outside vault and standalone modes.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PrivacyNotice" } } } }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    put:
+      x-scope: admin
+      description: Keeps the texts of the administrator as the draft.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PrivacyTexts" } } } }
+      responses:
+        "200": { description: stored, content: { application/json: { schema: { $ref: "#/components/schemas/PrivacyNotice" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/privacy/notice/publish:
+    post:
+      x-scope: admin
+      description: |
+        Publishes the draft as version (the next number): another number is 409 notice_changed, a
+        notice that would not change is 409 unchanged, a notice that names no controller (neither
+        privacy.controller_name nor the name of the organisation) is 409 controller_required. Emits
+        notice_published with the token name.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [version], properties: { version: { type: integer } } } } } }
+      responses:
+        "201": { description: published, content: { application/json: { schema: { $ref: "#/components/schemas/PrivacyVersion" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/privacy/acknowledgements:
+    get:
+      x-scope: admin
+      parameters:
+        - { name: version, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: account, in: query, schema: { type: string }, description: the user name }
+      description: The records of acknowledgement of one version or of one person as CSV; exactly one of version and account.
+      responses:
+        "200": { description: OK, content: { text/csv: { schema: { type: string } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/privacy/settings:
+    get:
+      x-scope: admin
+      description: "The settings of [privacy] with where each value comes from."
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PrivacySettings" } } } }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    put:
+      x-scope: admin
+      description: |
+        Replaces the values of [privacy] kept in the store; an absent value goes back to the
+        configuration. Emits settings_changed with the names of the changed values.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PrivacyStored" } } } }
+      responses:
+        "200": { description: stored, content: { application/json: { schema: { $ref: "#/components/schemas/PrivacySettings" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/dir/ous:
     get:
       x-scope: dir:read
@@ -2285,6 +2457,60 @@ paths:
         "403": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/privacy/notice:
+    get:
+      x-scope: web:admin
+      description: The state of the data processing notice. Role admin; vault and standalone modes only.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PrivacyNotice" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    put:
+      x-scope: web:admin
+      description: |
+        Keeps the texts of the administrator as the draft; people see nothing until it is
+        published. Emits admin_action notice_draft. Role admin.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PrivacyTexts" } } } }
+      responses:
+        "200": { description: stored, content: { application/json: { schema: { $ref: "#/components/schemas/PrivacyNotice" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/privacy/notice/publish:
+    post:
+      x-scope: web:admin
+      description: |
+        Publishes the draft as the next version; a 2FA code every time (403 invalid_code). version
+        is the number the page showed: another one is 409 notice_changed, a notice that would not
+        change is 409 unchanged, a notice that names no controller is 409 controller_required.
+        Emits notice_published. Role admin.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [version, code], properties: { version: { type: integer }, code: { type: string } } } } } }
+      responses:
+        "200": { description: published, content: { application/json: { schema: { $ref: "#/components/schemas/PrivacyVersion" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/privacy/acknowledgements:
+    post:
+      x-scope: web:admin
+      description: |
+        Exports the records of acknowledgement of one version or of one person (user name) as
+        CSV (account, version, acknowledged_at); a 2FA code every time (403 invalid_code). Emits
+        admin_action acks_export. Role admin.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [code], properties: { version: { type: integer }, account: { type: string }, code: { type: string } } } } } }
+      responses:
+        "200": { description: OK, content: { text/csv: { schema: { type: string } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/web/admin/sync/{profile}/held:
     get:
       x-scope: web:admin
@@ -2851,7 +3077,9 @@ paths:
         every reason, and counts as a failed sign-in and against the link.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalLinkCheckRequest" } } } }
       responses:
-        "204": { description: the pair is valid }
+        "200":
+          description: "the pair is valid; notice is the version of the data processing notice the person reads before the new password, 0 when none"
+          content: { application/json: { schema: { type: object, required: [notice], properties: { notice: { type: integer } } } } }
         "400": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
   /v1/web/portal/link/password:
@@ -2860,12 +3088,64 @@ paths:
       description: |
         Sets the own password with a link; no session. The link is used up and every web
         session of the account ends. A password the policy refuses is 400 policy with the
-        broken rules; the link stays valid.
+        broken rules; the link stays valid. 409 notice_required while the person has not read
+        the data processing notice in force (link/notice).
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalLinkPasswordRequest" } } } }
       responses:
         "204": { description: set }
         "400": { $ref: "#/components/responses/Policy" }
         "403": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/link/notice:
+    post:
+      x-scope: web:portal
+      description: |
+        Records that the person read the data processing notice in the password link flow; no
+        session. The name and the code of the link are checked as by link/check and the link
+        stays valid. 409 notice_changed when another version is in force. vault and standalone
+        modes only (404 elsewhere).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, link, version]
+              properties:
+                username: { type: string }
+                link: { type: string }
+                version: { type: integer }
+      responses:
+        "204": { description: recorded }
+        "400": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/notice:
+    get:
+      x-scope: web:portal
+      parameters:
+        - { name: lang, in: query, schema: { type: string, enum: [en, uk] }, description: the language of the document; en by default }
+      description: |
+        The data processing notice in force, without sign-in (the page /notice and the step
+        notice of the sign-in). 404 no_notice before the first version; 404 not_found outside
+        vault and standalone modes.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PortalNotice" } } } }
+        "404": { $ref: "#/components/responses/Err" }
+    post:
+      x-scope: web:portal
+      description: |
+        «I have read it» (step notice): records the account, the version and the time, and
+        opens the step after the notice. 409 notice_changed when another version is in force:
+        the page reads the notice again.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [version], properties: { version: { type: integer } } } } } }
+      responses:
+        "200": { description: the next step, content: { application/json: { schema: { $ref: "#/components/schemas/PortalSession" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
   /v1/web/portal/account:
     get:
       x-scope: web:portal

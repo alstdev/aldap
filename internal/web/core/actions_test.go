@@ -70,6 +70,37 @@ func TestClient_ActionCalls(t *testing.T) {
 			}, nil},
 		{"reject", http.MethodPost, "sync/chat/held", `{"decision":"reject"}`, `{}`,
 			func(c *Client) (any, error) { return nil, c.AdminHeldDecide(ctx, browser, "chat", DecisionReject, "") }, nil},
+		{"settings of personal data", http.MethodPut, "settings", `{"privacy":{"contact":"privacy@example.org","days":{"grace_days":45}}}`,
+			`{"mode":"standalone","link":{"configured_s":1800,"stored_s":null,"effective_s":1800,"min_s":300,"max_s":86400},` +
+				`"privacy":{"configured":{"controller_name":"","contact":"","days":{"grace_days":30}},"stored":{"contact":"privacy@example.org","days":{"grace_days":45}},` +
+				`"effective":{"controller_name":"Example Org","contact":"privacy@example.org","days":{"grace_days":45}},"ranges":[{"key":"grace_days","min":7,"max":90}]}}`,
+			func(c *Client) (any, error) {
+				return c.AdminSettingsPut(ctx, browser, SettingsUpdate{Privacy: &PrivacyOverride{Contact: ptrTo("privacy@example.org"), Days: map[string]int{"grace_days": 45}}})
+			},
+			Settings{Mode: ModeStandalone, Link: LinkSettings{ConfiguredS: 1800, EffectiveS: 1800, MinS: 300, MaxS: 86400}, Privacy: &PrivacySettings{
+				Configured: PrivacyTerms{Days: map[string]int{"grace_days": 30}},
+				Stored:     PrivacyOverride{Contact: ptrTo("privacy@example.org"), Days: map[string]int{"grace_days": 45}},
+				Effective:  PrivacyTerms{ControllerName: "Example Org", Contact: "privacy@example.org", Days: map[string]int{"grace_days": 45}},
+				Ranges:     []PrivacyRange{{Key: "grace_days", Min: 7, Max: 90}}}}},
+		{"notice", http.MethodGet, "privacy/notice", ``,
+			`{"draft":{"intro":{"en":"","uk":"Вступ."},"where":{"en":"","uk":""},"abroad":{"en":"","uk":""}},"current":{"n":3,"published":"2026-12-31T23:59:59Z","by":"admin"},` +
+				`"next":4,"stale":true,"reasons":["text"],"read":2,"people":5,"preview":{},"versions":[{"n":3,"published":"2026-12-31T23:59:59Z","by":"admin"}],"url":"https://password.example.org/notice"}`,
+			func(c *Client) (any, error) { return c.AdminNotice(ctx, browser) },
+			NoticeAdmin{Draft: NoticeTexts{Intro: NoticeLang{UK: "Вступ."}}, Current: &NoticeVersion{N: 3, Published: until, By: "admin"}, Next: 4, Stale: true,
+				Reasons: []string{ReasonText}, Read: 2, People: 5, Preview: map[string]NoticeDoc{}, Versions: []NoticeVersion{{N: 3, Published: until, By: "admin"}},
+				URL: "https://password.example.org/notice"}},
+		{"notice draft", http.MethodPut, "privacy/notice", `{"intro":{"en":"Intro.","uk":""},"where":{"en":"","uk":""},"abroad":{"en":"","uk":""}}`, `{"next":1,"stale":true}`,
+			func(c *Client) (any, error) {
+				return c.AdminNoticeDraft(ctx, browser, NoticeTexts{Intro: NoticeLang{EN: "Intro."}})
+			},
+			NoticeAdmin{Next: 1, Stale: true}},
+		{"notice publish", http.MethodPost, "privacy/notice/publish", `{"version":4,"code":"123456"}`, `{"n":4,"published":"2026-12-31T23:59:59Z","by":"admin"}`,
+			func(c *Client) (any, error) { return c.AdminNoticePublish(ctx, browser, 4, "123456") },
+			NoticeVersion{N: 4, Published: until, By: "admin"}},
+		{"acknowledgements of a version", http.MethodPost, "privacy/acknowledgements", `{"version":4,"code":"123456"}`, "name,version,at\r\n",
+			func(c *Client) (any, error) { return c.AdminAcknowledgements(ctx, browser, 4, "", "123456") }, []byte("name,version,at\r\n")},
+		{"acknowledgements of a person", http.MethodPost, "privacy/acknowledgements", `{"account":"o.koval","code":"123456"}`, "",
+			func(c *Client) (any, error) { return c.AdminAcknowledgements(ctx, browser, 0, "o.koval", "123456") }, nil},
 	}
 	for _, tc := range cases {
 		var method, path, body, session, token string
@@ -122,6 +153,8 @@ func TestClient_ActionRefusals(t *testing.T) {
 		{http.StatusBadRequest, "bad_request", ErrInvalid},
 		{http.StatusServiceUnavailable, "store_locked", ErrStoreLocked},
 		{http.StatusServiceUnavailable, "unavailable", ErrUnavailable},
+		{http.StatusConflict, "notice_changed", ErrNoticeChanged},
+		{http.StatusConflict, "unchanged", ErrUnchanged},
 	}
 	for _, tc := range cases {
 		_, c := serve(t, func(w http.ResponseWriter, _ *http.Request) {
@@ -140,6 +173,15 @@ func TestClient_ActionRefusals(t *testing.T) {
 			"reset":       func() error { return c.AdminTransition(ctx, browser, "chat", nil) },
 			"decide":      func() error { return c.AdminHeldDecide(ctx, browser, "chat", DecisionReject, "h1") },
 			"settings":    func() error { _, err := c.AdminSettingsPut(ctx, browser, SettingsUpdate{}); return err },
+			"notice":      func() error { _, err := c.AdminNotice(ctx, browser); return err },
+			"publish":     func() error { _, err := c.AdminNoticePublish(ctx, browser, 1, "123456"); return err },
+			"acknowledgements": func() error {
+				data, err := c.AdminAcknowledgements(ctx, browser, 1, "", "123456")
+				if data != nil {
+					t.Errorf("%s: a refused export returned data", tc.code)
+				}
+				return err
+			},
 			"link": func() error {
 				l, err := c.AdminUserLink(ctx, browser, "x")
 				if l != (Link{}) {

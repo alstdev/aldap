@@ -300,9 +300,16 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `web.portal.support_contacts` | string |  | Whom a user asks for help, shown on the user page (at most 512 characters; line breaks allowed). |
 | `web.portal.base_url` | string |  | Address of the user page as people open it: https://host or https://host:port. When set, a created password link is given as a full address; without it, as its code alone. |
 | `web.portal.terms_url` | string |  | Address of the terms of use, linked at the bottom of the user page (https:// only, at most 2048 characters). Without it the page has no such link. |
-| `privacy` | table |  | Personal data of the own directory (server.mode = standalone): the term a removed account keeps its data and the guard of mass actions. |
-| `privacy.grace_days` | int | `30` | Days (7-90) a user or group marked for deletion and a disabled account keep all their data and can be restored whole. Nothing is deleted for good yet: a marked entry stays until it is restored. |
-| `privacy.mass_guard` | int | `20` | An action that disables or marks for deletion more accounts than this at once (1-1000) runs only after a separate confirmation of the list. |
+| `privacy` | table |  | Personal data (server.mode = vault or standalone): the controller and the contact of the data processing notice, the terms of keeping and deleting data and the guard of mass actions. An administrator may change them in the console; a value kept in the store takes precedence. |
+| `privacy.controller_name` | string |  | Name of the organization that processes the data of people, shown in the data processing notice (at most 128 characters). Empty: the organization name of the user page. |
+| `privacy.contact` | string |  | E-mail address or phone for the requests and questions of people about their data, shown in the notice (at most 256 characters). |
+| `privacy.grace_days` | int | `30` | Days (7-90) an account that lost access, and a user or group marked for deletion, keep all their data and can be restored whole. |
+| `privacy.anonymise_after_days` | int | `1095` | Days (90-3650) after an account lost access before everything that identifies the person is deleted from it. |
+| `privacy.copy_available_days` | int | `7` | Days (1-30) a prepared copy of data stays available to the person. |
+| `privacy.breach_log_days` | int | `1095` | Days (365-3650) the records of a closed data breach are kept. |
+| `privacy.postpone_max_days` | int | `30` | Days (1-90) an administrator may postpone a planned deletion at a time. |
+| `privacy.mass_guard` | int | `20` | An action or a pass of deletion that disables, marks for deletion or deletes more accounts than this at once (1-1000) runs only after a separate confirmation of the list. |
+| `privacy.change_notice_days` | int | `7` | Days (1-90) the user page shows a line about a change of the person's data. |
 | `migration` | table |  | Directory server the own directory is moved from (server.mode = standalone): it is only read, for the import and for keeping passwords at sign-in. |
 | `migration.url` | string |  | Server to move from: ldaps://host:636, or ldap://host:389 upgraded with StartTLS (required). Empty: no import from a server and no keeping of passwords. |
 | `migration.kind` | string | `"generic"` | ad (Active Directory) or generic. |

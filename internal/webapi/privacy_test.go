@@ -1,0 +1,390 @@
+package webapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"aldap/internal/config"
+	"aldap/internal/events"
+	"aldap/internal/privacy"
+	"aldap/internal/totp"
+)
+
+// fakePrivacy is the personal data section of the tests: one version of
+// the notice in force or none, the acknowledgements by account key.
+type fakePrivacy struct {
+	mu      sync.Mutex
+	current int
+	read    map[string][]int
+	draft   privacy.Texts
+	down    bool
+	exports []string
+}
+
+func newFakePrivacy(current int) *fakePrivacy {
+	return &fakePrivacy{current: current, read: map[string][]int{}}
+}
+
+func withPrivacy(p Privacy) envOpt {
+	return func(_ *config.Web, _ *config.Ratelimit, o *Options) { o.Privacy = p }
+}
+
+var errFakeDown = errors.New("fake: the store is not available")
+
+func (f *fakePrivacy) NoticeVersion() (*privacy.Version, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.current == 0 {
+		return nil, privacy.ErrNoNotice
+	}
+	doc := func(lang string) privacy.Doc {
+		return privacy.Doc{Lang: lang, Sections: []privacy.Section{{ID: "who", Heading: "who-" + lang, Blocks: []privacy.Block{{Para: []privacy.Run{{Text: "Example Org"}}}}}}}
+	}
+	return &privacy.Version{N: f.current, Published: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC),
+		Docs: map[string]privacy.Doc{privacy.LangEN: doc(privacy.LangEN), privacy.LangUK: doc(privacy.LangUK)}}, nil
+}
+
+func (f *fakePrivacy) NoticePending(key string) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.down {
+		return 0, errFakeDown
+	}
+	if f.current == 0 || slices.Contains(f.read[key], f.current) {
+		return 0, nil
+	}
+	return f.current, nil
+}
+
+func (f *fakePrivacy) Acknowledge(key, _ string, n int) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch {
+	case f.current == 0:
+		return privacy.ErrNoNotice
+	case key == "":
+		return privacy.ErrInvalid
+	case n != f.current:
+		return privacy.ErrOldVersion
+	}
+	if !slices.Contains(f.read[key], n) {
+		f.read[key] = append(f.read[key], n)
+	}
+	return nil
+}
+
+func (f *fakePrivacy) NoticeAdmin(context.Context) (NoticeAdmin, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return NoticeAdmin{NoticeState: privacy.NoticeState{Draft: f.draft, Next: f.current + 1}}, nil
+}
+
+func (f *fakePrivacy) SetNoticeDraft(t privacy.Texts) error {
+	if err := t.Validate(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.draft = t
+	return nil
+}
+
+func (f *fakePrivacy) PublishNotice(_ context.Context, _ string, n int) (privacy.VersionInfo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if n != f.current+1 {
+		return privacy.VersionInfo{}, privacy.ErrOldVersion
+	}
+	f.current = n
+	return privacy.VersionInfo{N: n}, nil
+}
+
+func (f *fakePrivacy) Acknowledgements(version int, account string) ([]byte, int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.exports = append(f.exports, account)
+	if version > f.current {
+		return nil, 0, privacy.ErrNotFound
+	}
+	return []byte("account,version,acknowledged_at\n"), 0, nil
+}
+
+// TestPrivacy_RoutesOnlyWithTheSection: outside vault and standalone the
+// calls of the section do not exist, and the sign-in has no notice step.
+func TestPrivacy_RoutesOnlyWithTheSection(t *testing.T) {
+	e, _ := pageEnv(t)
+	admin := e.login()
+	for _, rt := range Routes() {
+		if !rt.Privacy {
+			continue
+		}
+		var r resp
+		if rt.App == AppAdmin {
+			r = e.as(admin, rt.Method, strings.TrimPrefix(rt.Path, adminPrefix), nil)
+		} else {
+			r = e.page(PortalLogin{}, rt.Method, strings.TrimPrefix(rt.Path, portalPrefix), nil)
+		}
+		if r.status != http.StatusNotFound || r.code() != "not_found" {
+			t.Errorf("%s %s without the section: %d %s", rt.Method, rt.Path, r.status, r.body)
+		}
+	}
+	if l := e.signIn("uma", umaPass); l.Step != "" {
+		t.Errorf("sign-in without the section: step %q", l.Step)
+	}
+	var info PortalInfo
+	if r := e.page(PortalLogin{}, "GET", "info", nil); r.status != http.StatusOK || json.Unmarshal(r.body, &info) != nil || info.Notice != 0 {
+		t.Errorf("info without the section: %d %s", r.status, r.body)
+	}
+	var s SessionInfo
+	if r := e.as(admin, "GET", "session", nil); json.Unmarshal(r.body, &s) != nil || s.Privacy {
+		t.Errorf("the panel announces the section: %s", r.body)
+	}
+}
+
+// TestPrivacy_RouteRules: every call of the console is for the role admin
+// with a session; the user page reads the notice without one, and only a
+// session that waits for the notice acknowledges it (SPEC §27.1, §27.2).
+func TestPrivacy_RouteRules(t *testing.T) {
+	n := 0
+	for _, rt := range Routes() {
+		if !rt.Privacy {
+			if strings.Contains(rt.Path, "privacy") || strings.HasSuffix(rt.Path, "/notice") {
+				t.Errorf("%s %s is not marked as a call of the section", rt.Method, rt.Path)
+			}
+			continue
+		}
+		n++
+		switch rt.App {
+		case AppAdmin:
+			if !rt.Session || rt.MinRole != admin || rt.Sensitive {
+				t.Errorf("%s %s: session %v role %q sensitive %v", rt.Method, rt.Path, rt.Session, rt.MinRole, rt.Sensitive)
+			}
+		case AppPortal:
+			if rt.Method == http.MethodPost && rt.Path == portalPrefix+"notice" && (!rt.Session || rt.Step != StepNotice) {
+				t.Errorf("acknowledgement: session %v step %q", rt.Session, rt.Step)
+			}
+		}
+	}
+	if n != 7 {
+		t.Errorf("%d calls of the section", n)
+	}
+}
+
+// TestPrivacy_NoticeStep is scenario 137: after the sign-in the page
+// opens only the notice and the sign-out until «I have read it»; a new
+// version asks again. The public notice needs no session.
+func TestPrivacy_NoticeStep(t *testing.T) {
+	p := newFakePrivacy(3)
+	e, _ := pageEnv(t, withPrivacy(p))
+	var info PortalInfo
+	if r := e.page(PortalLogin{}, "GET", "info", nil); json.Unmarshal(r.body, &info) != nil || info.Notice != 3 {
+		t.Fatalf("info: %s", r.body)
+	}
+	var pub Notice
+	if r := e.page(PortalLogin{}, "GET", "notice?lang=uk", nil); r.status != http.StatusOK || json.Unmarshal(r.body, &pub) != nil || pub.Version != 3 || pub.Doc.Lang != "uk" {
+		t.Fatalf("public notice: %d %s", r.status, r.body)
+	}
+	if r := e.page(PortalLogin{}, "GET", "notice?lang=xx", nil); !strings.Contains(string(r.body), `"lang":"en"`) {
+		t.Errorf("unknown language: %s", r.body)
+	}
+	l := e.signIn("uma", umaPass)
+	if l.Step != StepNotice || e.ev.count(events.WebLoginOK, "") != 1 {
+		t.Fatalf("sign-in: %+v", l.PortalSession)
+	}
+	for _, c := range []struct{ method, path string }{
+		{"GET", "account"}, {"POST", "password/change"}, {"POST", "password/set"}, {"POST", "totp/start"}, {"POST", "login/code"},
+	} {
+		if r := e.page(l, c.method, c.path, nil); r.status != http.StatusForbidden || r.code() != "wrong_step" {
+			t.Errorf("%s %s before reading: %d %s", c.method, c.path, r.status, r.code())
+		}
+	}
+	// The page read an older version: it reads the one in force.
+	if r := e.page(l, "POST", "notice", NoticeAckRequest{Version: 2}); r.status != http.StatusConflict || r.code() != "notice_changed" {
+		t.Fatalf("old version: %d %s", r.status, r.body)
+	}
+	r := e.page(l, "POST", "notice", NoticeAckRequest{Version: 3})
+	var s PortalSession
+	if r.status != http.StatusOK || json.Unmarshal(r.body, &s) != nil || s.Step != "" {
+		t.Fatalf("acknowledged: %d %s", r.status, r.body)
+	}
+	if r := e.page(l, "GET", "account", nil); r.status != http.StatusOK {
+		t.Fatalf("account after reading: %d", r.status)
+	}
+	if r := e.page(l, "POST", "notice", NoticeAckRequest{Version: 3}); r.status != http.StatusForbidden || r.code() != "wrong_step" {
+		t.Errorf("a second acknowledgement: %d %s", r.status, r.code())
+	}
+	if again := e.signIn("uma", umaPass); again.Step != "" {
+		t.Errorf("the notice is asked again: %q", again.Step)
+	}
+	p.mu.Lock()
+	p.current = 4
+	p.mu.Unlock()
+	if again := e.signIn("uma", umaPass); again.Step != StepNotice {
+		t.Errorf("a new version is not asked: %q", again.Step)
+	}
+	// The pending version cannot be read: the sign-in is refused like any
+	// other, and not counted against the account.
+	p.mu.Lock()
+	p.down = true
+	p.mu.Unlock()
+	if r := e.pageLogin("uma", umaPass); r.status != http.StatusUnauthorized || e.ev.count(events.WebLoginFail, ReasonUnavailable) != 1 {
+		t.Errorf("store not readable: %d %s", r.status, r.body)
+	}
+}
+
+// TestPrivacy_NoticeAfterCode: with 2FA the notice comes after the code,
+// and a password that must be changed after the notice.
+func TestPrivacy_NoticeAfterCode(t *testing.T) {
+	p := newFakePrivacy(1)
+	e, page := pageEnv(t, withPrivacy(p))
+	page.users["k-victor"].required = true
+	first := e.signIn("victor", victorPass)
+	if first.Step != StepTOTP {
+		t.Fatalf("first step %q", first.Step)
+	}
+	r := e.page(first, "POST", "login/code", CodeRequest{Code: e.codeOf(victorSecret)})
+	var l PortalLogin
+	if r.status != http.StatusOK || json.Unmarshal(r.body, &l) != nil || l.Step != StepNotice || l.Required {
+		t.Fatalf("after the code: %d %s", r.status, r.body)
+	}
+	if r := e.page(l, "POST", "password/set", SetPasswordRequest{Password: newPass}); r.code() != "wrong_step" {
+		t.Errorf("password before the notice: %d %s", r.status, r.body)
+	}
+	r = e.page(l, "POST", "notice", NoticeAckRequest{Version: 1})
+	var s PortalSession
+	if json.Unmarshal(r.body, &s) != nil || s.Step != StepSetPassword || !s.Required {
+		t.Fatalf("after the notice: %d %s", r.status, r.body)
+	}
+	// Transition period: the notice, then the first own password.
+	w := e.signIn("wendy", wendyDir)
+	if w.Step != StepNotice {
+		t.Fatalf("wendy: %q", w.Step)
+	}
+	r = e.page(w, "POST", "notice", NoticeAckRequest{Version: 1})
+	s = PortalSession{}
+	if json.Unmarshal(r.body, &s) != nil || s.Step != StepSetPassword || s.Required {
+		t.Fatalf("wendy after the notice: %s", r.body)
+	}
+}
+
+// TestPrivacy_LinkFlow is scenario 238 at the level of the API: in the
+// password link flow the notice comes before the new password; the
+// acknowledgement checks the link like link/check and leaves it valid.
+func TestPrivacy_LinkFlow(t *testing.T) {
+	p := newFakePrivacy(2)
+	e, page := pageEnv(t, withPrivacy(p), withLimits(4, 50))
+	uma := page.users["k-uma"]
+	uma.link = linkCode
+	var c LinkCheck
+	if r := e.page(PortalLogin{}, "POST", "link/check", LinkCheckRequest{Username: "uma", Link: linkCode}); r.status != http.StatusOK || json.Unmarshal(r.body, &c) != nil || c.Notice != 2 {
+		t.Fatalf("check: %d %s", r.status, r.body)
+	}
+	set := func() resp {
+		return e.page(PortalLogin{}, "POST", "link/password", LinkPasswordRequest{Username: "uma", Link: linkCode, Password: newPass})
+	}
+	if r := set(); r.status != http.StatusConflict || r.code() != "notice_required" || uma.password != umaPass {
+		t.Fatalf("password before the notice: %d %s", r.status, r.body)
+	}
+	// A wrong code tells nothing about the notice and counts.
+	before := e.ev.count(events.WebLoginFail, ReasonLinkInvalid)
+	if r := e.page(PortalLogin{}, "POST", "link/password", LinkPasswordRequest{Username: "uma", Link: "ZZZZ-ZZZZ-ZZZZ", Password: newPass}); r.code() != "invalid_link" {
+		t.Errorf("wrong code: %d %s", r.status, r.body)
+	}
+	if r := e.page(PortalLogin{}, "POST", "link/notice", LinkNoticeRequest{Username: "uma", Link: "ZZZZ-ZZZZ-ZZZZ", Version: 2}); r.code() != "invalid_link" {
+		t.Errorf("acknowledgement with a wrong code: %d %s", r.status, r.body)
+	}
+	if got := e.ev.count(events.WebLoginFail, ReasonLinkInvalid); got != before+2 {
+		t.Errorf("%d counted refusals", got-before)
+	}
+	if r := e.page(PortalLogin{}, "POST", "link/notice", LinkNoticeRequest{Username: "uma", Link: linkCode, Version: 1}); r.code() != "notice_changed" {
+		t.Errorf("old version: %d %s", r.status, r.body)
+	}
+	if r := e.page(PortalLogin{}, "POST", "link/notice", LinkNoticeRequest{Username: "uma", Link: linkCode, Version: 2}); r.status != http.StatusNoContent || uma.link != linkCode {
+		t.Fatalf("acknowledged: %d %s", r.status, r.body)
+	}
+	if r := set(); r.status != http.StatusNoContent || uma.password != newPass {
+		t.Fatalf("password after the notice: %d %s", r.status, r.body)
+	}
+	// The sign-in with the new password asks nothing more.
+	if l := e.signIn("uma", newPass); l.Step != "" {
+		t.Errorf("sign-in after the link: %q", l.Step)
+	}
+}
+
+// TestPrivacy_Console: the role admin only; publishing and exporting ask
+// for a 2FA code every time, even right after a fresh one (SPEC §27.1).
+func TestPrivacy_Console(t *testing.T) {
+	p := newFakePrivacy(0)
+	e, dir := dirEnv(t, withPrivacy(p))
+	op := &fakeAdmin{key: "k-op", name: "olga", role: operator, enrolled: true}
+	dir.add(op)
+	if r := e.as(e.sessionOf(op), "GET", "privacy/notice", nil); r.status != http.StatusForbidden || r.code() != "forbidden" {
+		t.Errorf("operator: %d %s", r.status, r.body)
+	}
+	l := e.login()
+	var s SessionInfo
+	if r := e.as(l, "GET", "session", nil); json.Unmarshal(r.body, &s) != nil || !s.Privacy {
+		t.Errorf("session: %s", r.body)
+	}
+	draft := privacy.Texts{Where: privacy.Lang{EN: "On a server in Ukraine.", UK: "На сервері в Україні."}}
+	if r := e.as(l, "PUT", "privacy/notice", draft); r.status != http.StatusOK || p.draft != draft {
+		t.Fatalf("draft: %d %s", r.status, r.body)
+	}
+	if r := e.as(l, "PUT", "privacy/notice", privacy.Texts{Intro: privacy.Lang{EN: "a\x00b"}}); r.status != http.StatusBadRequest {
+		t.Errorf("draft with a control character: %d %s", r.status, r.body)
+	}
+	if r := e.as(l, "POST", "privacy/notice/publish", PublishRequest{Version: 1, Code: "000000"}); r.code() != "invalid_code" || p.current != 0 {
+		t.Fatalf("wrong code: %d %s", r.status, r.body)
+	}
+	if e.ev.count(events.WebLoginFail, ReasonStepUpInvalid) != 1 {
+		t.Error("a wrong code is not in the audit")
+	}
+	e.clk.add(totp.Period)
+	if r := e.as(l, "POST", "privacy/notice/publish", PublishRequest{Version: 1, Code: e.code()}); r.status != http.StatusOK || p.current != 1 {
+		t.Fatalf("publish: %d %s", r.status, r.body)
+	}
+	// The same click again: a fresh code, but the number is used.
+	e.clk.add(totp.Period)
+	if r := e.as(l, "POST", "privacy/notice/publish", PublishRequest{Version: 1, Code: e.code()}); r.code() != "notice_changed" || p.current != 1 {
+		t.Errorf("second click: %d %s", r.status, r.body)
+	}
+	// Within the step-up window a code is still asked.
+	if r := e.as(l, "POST", "privacy/acknowledgements", AcksRequest{Version: 1}); r.code() != "invalid_code" || len(p.exports) != 0 {
+		t.Errorf("export without a code: %d %s", r.status, r.body)
+	}
+	for _, bad := range []AcksRequest{{Code: "1"}, {Version: 1, Account: "uma", Code: "1"}} {
+		if r := e.as(l, "POST", "privacy/acknowledgements", bad); r.status != http.StatusBadRequest {
+			t.Errorf("%+v: %d %s", bad, r.status, r.body)
+		}
+	}
+	e.clk.add(totp.Period)
+	r := e.as(l, "POST", "privacy/acknowledgements", AcksRequest{Account: " uma ", Code: e.code()})
+	if r.status != http.StatusOK || r.header.Get("Content-Type") != "text/csv; charset=utf-8" || r.header.Get("Cache-Control") != "no-store" ||
+		r.header.Get("Content-Disposition") != `attachment; filename="acknowledgements-uma.csv"` || !slices.Equal(p.exports, []string{"uma"}) {
+		t.Fatalf("export: %d %v %s", r.status, r.header, r.body)
+	}
+	var got []string
+	for _, ev := range e.ev.all() {
+		if ev.Event == events.AdminAction {
+			got = append(got, ev.Data["action"].(string)+" "+ev.Data["target"].(string))
+		}
+	}
+	if !slices.Equal(got, []string{"notice_draft notice", "acks_export uma"}) {
+		t.Errorf("admin_action %v", got)
+	}
+}
+
+func TestSafeFileName(t *testing.T) {
+	for in, want := range map[string]string{"acknowledgements-v3.csv": "acknowledgements-v3.csv", `a"b\r\n/../c.csv`: "a_b_r_n_.._c.csv", "Олена.csv": "_____.csv"} {
+		if got := safeFileName(in); got != want {
+			t.Errorf("%q = %q, want %q", in, got, want)
+		}
+	}
+}

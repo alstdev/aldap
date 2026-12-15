@@ -1,0 +1,238 @@
+package api
+
+// This file: /v1/privacy, the personal data section (SPEC §27) of
+// server.mode = vault or standalone for aldapctl privacy: the notice and
+// the settings of [privacy] kept in the store.
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"aldap/internal/config"
+	"aldap/internal/events"
+	"aldap/internal/privacy"
+)
+
+// Privacy serves the personal data section (nil outside server.mode =
+// vault or standalone: /v1/privacy answers 404 not_vault). Its errors
+// wrap the sentinels of internal/privacy and of this package.
+type Privacy interface {
+	// NoticeAdmin returns the state of the notice.
+	NoticeAdmin(ctx context.Context) (PrivacyNotice, error)
+	// SetNoticeDraft keeps the texts of the administrator.
+	SetNoticeDraft(t privacy.Texts) error
+	// PublishNotice publishes the draft as version n, the next one.
+	PublishNotice(ctx context.Context, by string, n int) (privacy.VersionInfo, error)
+	// Acknowledgements exports the records of one version or of one
+	// person as CSV with the number of rows.
+	Acknowledgements(version int, account string) ([]byte, int, error)
+	// PrivacySettings returns the settings of [privacy].
+	PrivacySettings() (PrivacySettings, error)
+	// SetPrivacySettings replaces the values kept in the store (an absent
+	// value goes back to the configuration) and names the changed keys.
+	SetPrivacySettings(o privacy.TermsOverride) (PrivacySettings, []string, error)
+}
+
+// PrivacyNotice is the state of the notice.
+type PrivacyNotice struct {
+	privacy.NoticeState
+	// Versions lists the published versions, the newest first.
+	Versions []privacy.VersionInfo `json:"versions"`
+	// URL is the address of the notice without sign-in; empty without
+	// web.portal.base_url.
+	URL string `json:"url,omitempty"`
+}
+
+// PrivacyTerms are the values of [privacy] (SPEC §29.4).
+type PrivacyTerms struct {
+	ControllerName string `json:"controller_name"`
+	Contact        string `json:"contact"`
+	// Days holds the numbers keyed as config.PrivacyRanges.
+	Days map[string]int `json:"days"`
+}
+
+// PrivacyRange is the allowed range of a number of [privacy].
+type PrivacyRange struct {
+	Key string `json:"key"`
+	Min int    `json:"min"`
+	Max int    `json:"max"`
+}
+
+// PrivacySettings are the settings of personal data with where each value
+// comes from.
+type PrivacySettings struct {
+	Configured PrivacyTerms          `json:"configured"`
+	Stored     privacy.TermsOverride `json:"stored"`
+	Effective  PrivacyTerms          `json:"effective"`
+	Ranges     []PrivacyRange        `json:"ranges"`
+}
+
+// NewPrivacySettings describes the settings of personal data.
+func NewPrivacySettings(configured config.Privacy, stored privacy.TermsOverride) PrivacySettings {
+	out := PrivacySettings{Configured: privacyTerms(configured), Stored: stored, Effective: privacyTerms(stored.Apply(configured))}
+	if out.Stored.Days == nil {
+		out.Stored.Days = map[string]int{}
+	}
+	for _, r := range config.PrivacyRanges {
+		out.Ranges = append(out.Ranges, PrivacyRange{Key: r.Key, Min: r.Min, Max: r.Max})
+	}
+	return out
+}
+
+func privacyTerms(p config.Privacy) PrivacyTerms {
+	out := PrivacyTerms{ControllerName: p.ControllerName, Contact: p.Contact, Days: map[string]int{}}
+	for _, r := range config.PrivacyRanges {
+		out.Days[r.Key] = p.Number(r.Key)
+	}
+	return out
+}
+
+// PublishNoticeRequest publishes the draft as the version the caller saw.
+type PublishNoticeRequest struct {
+	Version int `json:"version"`
+}
+
+func (s *Server) privacySection(w http.ResponseWriter) (Privacy, bool) {
+	if s.o.Privacy == nil {
+		vaultError(w, ErrNotVault)
+		return nil, false
+	}
+	return s.o.Privacy, true
+}
+
+// privacyError maps the errors of the section.
+func privacyError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, privacy.ErrNoNotice):
+		writeError(w, http.StatusNotFound, "no_notice", "no version of the notice is published")
+	case errors.Is(err, privacy.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "no such record")
+	case errors.Is(err, privacy.ErrInvalid):
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+	case errors.Is(err, privacy.ErrOldVersion):
+		writeError(w, http.StatusConflict, "notice_changed", "another version of the notice is in force")
+	case errors.Is(err, privacy.ErrUnchanged):
+		writeError(w, http.StatusConflict, "unchanged", "the notice did not change since the version in force")
+	case errors.Is(err, privacy.ErrNoController):
+		writeError(w, http.StatusConflict, "controller_required", "set privacy.controller_name or the name of the organization first")
+	default:
+		vaultError(w, err)
+	}
+}
+
+func (s *Server) handlePrivacyNotice(w http.ResponseWriter, r *http.Request, _ *call) {
+	p, ok := s.privacySection(w)
+	if !ok {
+		return
+	}
+	out, err := p.NoticeAdmin(r.Context())
+	if err != nil {
+		privacyError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handlePrivacyDraft(w http.ResponseWriter, r *http.Request, c *call) {
+	p, ok := s.privacySection(w)
+	if !ok {
+		return
+	}
+	var in privacy.Texts
+	if !decodeJSON(w, r, &in, false) {
+		return
+	}
+	if err := p.SetNoticeDraft(in); err != nil {
+		privacyError(w, err)
+		return
+	}
+	s.handlePrivacyNotice(w, r, c)
+}
+
+func (s *Server) handlePrivacyPublish(w http.ResponseWriter, r *http.Request, c *call) {
+	p, ok := s.privacySection(w)
+	if !ok {
+		return
+	}
+	var in PublishNoticeRequest
+	if !decodeJSON(w, r, &in, false) {
+		return
+	}
+	v, err := p.PublishNotice(r.Context(), c.token, in.Version)
+	if err != nil {
+		privacyError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, v)
+}
+
+// handlePrivacyAcks exports the records of acknowledgement of one
+// version (?version=) or of one person (?account=).
+func (s *Server) handlePrivacyAcks(w http.ResponseWriter, r *http.Request, _ *call) {
+	p, ok := s.privacySection(w)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	account := strings.TrimSpace(q.Get("account"))
+	version := 0
+	if v := q.Get("version"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			writeError(w, http.StatusBadRequest, "bad_request", "version must be a positive number")
+			return
+		}
+		version = n
+	}
+	if (version > 0) == (account != "") {
+		writeError(w, http.StatusBadRequest, "bad_request", "give version or account, one of them")
+		return
+	}
+	out, _, err := p.Acknowledgements(version, account)
+	if err != nil {
+		privacyError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(out) //nolint:errcheck,gosec // CSV with nosniff (api.go), not a page; the client went away
+}
+
+func (s *Server) handlePrivacySettings(w http.ResponseWriter, _ *http.Request, _ *call) {
+	p, ok := s.privacySection(w)
+	if !ok {
+		return
+	}
+	out, err := p.PrivacySettings()
+	if err != nil {
+		privacyError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handlePrivacySettingsPut(w http.ResponseWriter, r *http.Request, c *call) {
+	p, ok := s.privacySection(w)
+	if !ok {
+		return
+	}
+	var in privacy.TermsOverride
+	if !decodeJSON(w, r, &in, false) {
+		return
+	}
+	out, keys, err := p.SetPrivacySettings(in)
+	if err != nil {
+		privacyError(w, err)
+		return
+	}
+	if len(keys) > 0 {
+		// The names of the changed keys only: values stay in the store.
+		s.o.Events.Emit(events.Event{Event: events.SettingsChanged, Level: events.LevelMedium, ClientIP: c.ip,
+			Data: map[string]any{"keys": keys, "by": c.token}})
+	}
+	writeJSON(w, http.StatusOK, out)
+}

@@ -244,6 +244,9 @@ func (s *Server) linkStep(w http.ResponseWriter, c *call, kind string, enabled b
 		event(ReasonLinkInvalid)
 		s.countFailure(c, name, now)
 		refuseLink(w)
+	case errors.Is(err, ErrNoticeRequired):
+		// The pair was right: the person reads the notice first.
+		writeError(w, http.StatusConflict, "notice_required", "read the data processing notice first")
 	default:
 		// The store or the selection could not be read: not the person's
 		// failure, so it is not counted; the answer stays the same.

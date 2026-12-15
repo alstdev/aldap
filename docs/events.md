@@ -197,15 +197,31 @@ SPEC §21.1, §21.7 (docs/web-api.md). The address is the one of the administrat
 `action` is one of `block`, `unblock`, `link_create`, `link_revoke`, `totp_reset`, `unlock`,
 `transition_set`, `transition_reset`, `admin_link_create`, `settings_change`, `sync_approve`,
 `sync_reject`, and for the own directory (`server.mode = standalone`) `dir_create`, `dir_update`,
-`dir_delete`, `dir_restore`, `dir_bulk`, `dir_import`, `dir_capture_set`, `dir_capture_reset`.
+`dir_delete`, `dir_restore`, `dir_bulk`, `dir_import`, `dir_capture_set`, `dir_capture_reset`,
+and for personal data (`server.mode = vault` or `standalone`) `notice_draft` (the draft of the data
+processing notice saved) and `acks_export` (the records of acknowledgement exported).
 `target` is the account, `ip:<address>` or
 `account:<name>` of a lock, the profile, the changed keys, the DN of a unit, user or group, for
 `dir_bulk` the action and the number of users (`disable 3 users`), for `dir_import` the format
 and the numbers of created and updated entries (`ldif: 3 created, 1 updated`), for
 `dir_capture_set` the last day of keeping passwords at sign-in (RFC 3339) and for
-`dir_capture_reset` `migration.capture_until`. `admin_action`
+`dir_capture_reset` `migration.capture_until`, for `notice_draft` `notice` and for `acks_export`
+`version <n>` or the user name. `admin_action`
 follows every change made in the panel, next to the event of the change itself
 (`local_block_set`, `password_link_created`, `sync_approved`, `dir_changed`, `dir_import` and
 others).
 `settings_changed` carries names such as `vault.policy.min_length` and `vault.link.ttl`, never a
 value.
+Personal data settings appear as `privacy.controller_name`, `privacy.contact` and
+`privacy.<term>` (`privacy.grace_days` and the other numbers of `[privacy]`).
+
+## Personal data events
+
+SPEC §27.2 (`server.mode = vault` or `standalone`).
+
+| `event` | level | `data` |
+|---|---|---|
+| `notice_published` | medium | `version` (the number of the published data processing notice), `by` (the administrator or the token name) |
+| `notice_acknowledged` | low | `account` (the user name), `version`. Sent once per account and version, when the person presses «I have read it» after the sign-in or in the password link flow |
+
+Neither event carries the text of the notice.

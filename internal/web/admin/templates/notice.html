@@ -1,0 +1,113 @@
+{{define "privacy-head"}}<div class="head head-start">
+<h1>{{.T "privacy.title"}}</h1>
+<span class="muted">{{.T "privacy.lead"}}</span>
+</div>
+<nav class="tabs" aria-label="{{.T "privacy.sections"}}">
+{{range .Sections}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a>
+{{end}}</nav>{{end}}
+
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+{{template "privacy-head" .}}
+{{if .Error}}{{template "alert" .Error}}{{end}}
+{{if .Notice}}{{template "notice" .Notice}}{{end}}
+{{if .BannerTitle}}<section class="box box-warn box-full" aria-labelledby="st-h">
+{{template "icon-warning"}}<div class="box-body">
+<h2 id="st-h">{{.BannerTitle}}</h2>
+<span>{{.BannerText}}</span>
+{{if .Settings}}<a class="link" href="/settings">{{.T "privacy.notice.no_controller.link"}}</a>
+{{end}}</div>
+</section>
+{{end}}{{if .Current}}<dl class="values">
+<div><dt>{{.T "privacy.notice.current"}}</dt><dd>{{.Current}}</dd></div>
+<div><dt>{{.T "privacy.notice.read"}}</dt><dd>{{.Read}}</dd></div>
+{{if .URL}}<div><dt>{{.T "privacy.notice.url"}}</dt><dd><span class="mono">{{.URL}}</span></dd></div>
+{{end}}</dl>
+{{end}}<form class="form-wide" method="post" action="/privacy/notice/draft" data-once>
+{{template "csrf" .}}
+<h2>{{.T "privacy.notice.draft"}}</h2>
+{{if .DraftError}}{{template "alert" .DraftError}}
+{{end}}{{range .Texts}}<fieldset class="set">
+<legend>{{.Legend}}</legend>
+{{if .Note}}<span class="hint">{{.Note}}</span>
+{{end}}<div class="form-grid">
+<div class="field">
+<label class="strong" for="{{.Name}}-uk">{{$.T "privacy.notice.lang_uk"}}</label>
+<textarea class="input input-area" id="{{.Name}}-uk" name="{{.Name}}-uk" rows="{{.Rows}}" maxlength="{{$.Max}}" lang="uk">{{.UK}}</textarea>
+</div>
+<div class="field">
+<label class="strong" for="{{.Name}}-en">{{$.T "privacy.notice.lang_en"}}</label>
+<textarea class="input input-area" id="{{.Name}}-en" name="{{.Name}}-en" rows="{{.Rows}}" maxlength="{{$.Max}}" lang="en">{{.EN}}</textarea>
+</div>
+</div>
+</fieldset>
+{{end}}<div class="actions">
+<button class="btn-plain" type="submit">{{.T "privacy.notice.save"}}</button>
+</div>
+</form>
+<section class="section" aria-labelledby="au-h">
+<h2 id="au-h">{{.T "privacy.notice.auto"}}</h2>
+<div class="table-box">
+<table>
+<thead><tr><th scope="col">{{.T "privacy.notice.auto_section"}}</th><th scope="col">{{.T "privacy.notice.auto_source"}}</th></tr></thead>
+<tbody>
+{{range .Auto}}<tr><td>{{.Section}}</td><td>{{.Source}}</td></tr>
+{{end}}</tbody>
+</table>
+</div>
+<div><a class="btn-plain" href="/privacy/notice/preview">{{.T "privacy.notice.preview"}}</a></div>
+</section>
+<section class="box box-full" aria-labelledby="pb-h">
+<h2 id="pb-h">{{.T "privacy.notice.publish"}}</h2>
+{{if .PublishError}}{{template "alert" .PublishError}}
+{{end}}{{if .Publish}}<span>{{.T "privacy.notice.publish_text"}}</span>
+<form class="form-stack" method="post" action="/privacy/notice/publish" data-once>
+{{template "csrf" .}}
+<input type="hidden" name="version" value="{{.Next}}">
+<div class="field">
+<label for="pc">{{.T "dir.code.label"}}</label>
+<span class="hint" id="pc-hint">{{.T "dir.code.hint"}}</span>
+<input class="input input-code" id="pc" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" autocorrect="off" spellcheck="false" pattern="[0-9]{6}" maxlength="6" required aria-describedby="pc-hint"{{if .PublishError}} aria-invalid="true" autofocus{{end}}>
+</div>
+<div class="actions">
+<button class="btn" type="submit">{{.T "privacy.notice.publish_button" "n" .Next}}</button>
+</div>
+</form>
+{{else if .Settings}}<span>{{.T "privacy.notice.no_controller.publish"}}</span>
+{{else}}<span>{{.T "privacy.notice.up_to_date"}}</span>
+{{end}}</section>
+{{if .Versions}}<section class="box box-full" aria-labelledby="ak-h">
+<h2 id="ak-h">{{.T "privacy.notice.acks"}}</h2>
+<span class="hint">{{.T "privacy.notice.acks_text"}}</span>
+{{if .AckError}}{{template "alert" .AckError}}
+{{end}}<form class="form-stack" method="post" action="/privacy/notice/acknowledgements">
+{{template "csrf" .}}
+<fieldset class="set">
+<legend>{{.T "privacy.notice.acks_what"}}</legend>
+<label class="choice"><input type="radio" name="ack" value="version"{{if eq .AckKind "version"}} checked{{end}}> {{.T "privacy.notice.acks_version"}}</label>
+<label class="choice"><input type="radio" name="ack" value="person"{{if eq .AckKind "person"}} checked{{end}}> {{.T "privacy.notice.acks_person"}}</label>
+</fieldset>
+<div class="field">
+<label for="ver">{{.T "privacy.notice.acks_version_label"}}</label>
+<select class="input input-short" id="ver" name="ver">{{range .Versions}}<option value="{{.Value}}"{{if .Checked}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+</div>
+<div class="field">
+<label for="who">{{.T "privacy.notice.acks_user"}}</label>
+<input class="input input-short mono" id="who" name="user" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="256" value="{{.AckUser}}"{{if .UserError}} aria-invalid="true" aria-describedby="who-error" autofocus{{end}}>
+{{if .UserError}}<span class="field-error" id="who-error">{{.UserError}}</span>
+{{end}}</div>
+<div class="field">
+<label for="ac">{{.T "dir.code.label"}}</label>
+<span class="hint" id="ac-hint">{{.T "dir.code.hint"}}</span>
+<input class="input input-code" id="ac" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" autocorrect="off" spellcheck="false" pattern="[0-9]{6}" maxlength="6" required aria-describedby="ac-hint"{{if .AckError}} aria-invalid="true" autofocus{{end}}>
+</div>
+<div class="actions">
+<button class="btn" type="submit">{{.T "privacy.notice.acks_export"}}</button>
+</div>
+</form>
+</section>
+{{end}}</main>
+</div>
+{{template "foot" .}}{{end}}

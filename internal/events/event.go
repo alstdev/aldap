@@ -80,6 +80,13 @@ const (
 	// DirImport reports an import applied to the own directory (SPEC
 	// §26.1): the numbers of entries, never their values.
 	DirImport = "dir_import"
+
+	// NoticePublished reports a new version of the data processing
+	// notice (SPEC §27.2, §29.1).
+	NoticePublished = "notice_published"
+	// NoticeAcknowledged reports that a person read the current version
+	// of the notice.
+	NoticeAcknowledged = "notice_acknowledged"
 )
 
 // Levels.

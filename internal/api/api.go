@@ -127,6 +127,9 @@ type Options struct {
 	// Importer serves /v1/dir/import (nil = server.mode is not
 	// standalone).
 	Importer Importer
+	// Privacy serves /v1/privacy (nil = server.mode is neither vault nor
+	// standalone).
+	Privacy Privacy
 	// Emergency gives the 2FA secret of the emergency administrator for
 	// aldapctl admin totp-show (nil = no web API).
 	Emergency EmergencyAdmin
@@ -197,6 +200,12 @@ var routeTable = []route{
 	{Route{"POST", "/v1/store/unlock", ScopeAdmin}, (*Server).handleStoreUnlock},
 	{Route{"GET", "/v1/store/backup", ScopeAdmin}, (*Server).handleStoreBackup},
 	{Route{"GET", "/v1/admin/totp", ScopeIPC}, (*Server).handleAdminTOTP},
+	{Route{"GET", "/v1/privacy/notice", ScopeAdmin}, (*Server).handlePrivacyNotice},
+	{Route{"PUT", "/v1/privacy/notice", ScopeAdmin}, (*Server).handlePrivacyDraft},
+	{Route{"POST", "/v1/privacy/notice/publish", ScopeAdmin}, (*Server).handlePrivacyPublish},
+	{Route{"GET", "/v1/privacy/acknowledgements", ScopeAdmin}, (*Server).handlePrivacyAcks},
+	{Route{"GET", "/v1/privacy/settings", ScopeAdmin}, (*Server).handlePrivacySettings},
+	{Route{"PUT", "/v1/privacy/settings", ScopeAdmin}, (*Server).handlePrivacySettingsPut},
 	{Route{"GET", "/v1/dir/ous", ScopeDirRead}, (*Server).handleDirOUs},
 	{Route{"POST", "/v1/dir/ous", ScopeDirWrite}, (*Server).handleDirOUCreate},
 	{Route{"GET", "/v1/dir/ous/{id}", ScopeDirRead}, (*Server).handleDirOU},

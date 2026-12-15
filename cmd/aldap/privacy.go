@@ -1,0 +1,356 @@
+package main
+
+// This file: the personal data section (SPEC §27) of server.mode = vault
+// or standalone: the service in the store, the basis of the automatic
+// sections of the notice and the calls of the web API and of the API.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"sort"
+	"strings"
+
+	"aldap/internal/api"
+	"aldap/internal/config"
+	"aldap/internal/directory"
+	"aldap/internal/privacy"
+	"aldap/internal/store"
+	"aldap/internal/webapi"
+)
+
+// The controller serves the section to both APIs.
+var (
+	_ webapi.Privacy = (*controller)(nil)
+	_ api.Privacy    = (*controller)(nil)
+)
+
+// basisFunc builds the basis of the automatic sections of the notice.
+type basisFunc func(ctx context.Context) (privacy.Basis, error)
+
+// openPrivacy creates the section of a store with own passwords.
+func (v *vaultState) openPrivacy(cfg *config.Config) error {
+	if v.pw == nil {
+		return nil
+	}
+	p, err := privacy.New(privacy.Options{Store: v.st, Events: v.ev, Logger: v.log, Now: vaultClock, Basis: v.privacyBasis},
+		privacy.Config{Mode: cfg.Server.Mode, Terms: cfg.Privacy})
+	if err != nil {
+		return fmt.Errorf("privacy: %w", err)
+	}
+	v.priv = p
+	return nil
+}
+
+// privacyBasis builds the basis with the function the controller set.
+func (v *vaultState) privacyBasis(ctx context.Context) (privacy.Basis, error) {
+	f := v.basis.Load()
+	if f == nil {
+		return privacy.Basis{}, api.ErrUnavailable
+	}
+	return (*f)(ctx)
+}
+
+// privacyTerms returns [privacy] with the values kept in the store; the
+// configuration alone while the store is locked.
+func (v *vaultState) privacyTerms(cfg *config.Config) config.Privacy {
+	if v == nil || v.priv == nil || v.st.Locked() {
+		return cfg.Privacy
+	}
+	t, err := v.priv.Terms()
+	if err != nil {
+		v.logger().Warn("stored personal data settings unreadable: the configuration applies", "err", err)
+		return cfg.Privacy
+	}
+	return t
+}
+
+// configureDir gives the own directory the settings of cfg with the
+// mass_guard in force.
+func (v *vaultState) configureDir(cfg *config.Config) {
+	if v.dir == nil {
+		return
+	}
+	s := dirSettings(cfg)
+	v.dirBase.Store(&s)
+	v.applyDirTerms()
+}
+
+// applyDirTerms gives the own directory the mass_guard kept in the store,
+// once it can be read; the configuration's value until then.
+func (v *vaultState) applyDirTerms() {
+	base := v.dirBase.Load()
+	if v.dir == nil || base == nil {
+		return
+	}
+	s := *base
+	if v.priv != nil && !v.st.Locked() {
+		t, err := v.priv.Terms()
+		if err != nil {
+			v.logger().Warn("stored personal data settings unreadable: the configuration applies", "err", err)
+		} else {
+			s.MassGuard = t.MassGuard
+		}
+	}
+	v.dir.Configure(s)
+}
+
+// privacyService returns the section, or the error a call outside vault
+// and standalone or with a locked store gets.
+func (c *controller) privacyService() (*privacy.Service, error) {
+	v, err := c.ownPasswords()
+	if err != nil {
+		return nil, err
+	}
+	if v.priv == nil {
+		return nil, api.ErrNotVault
+	}
+	return v.priv, nil
+}
+
+// privacyAPIError maps the store errors of the section; the sentinels of
+// internal/privacy pass unchanged.
+func privacyAPIError(err error) error {
+	if errors.Is(err, store.ErrLocked) {
+		return api.ErrStoreLocked
+	}
+	return err
+}
+
+// NoticeVersion implements webapi.Privacy.
+func (c *controller) NoticeVersion() (*privacy.Version, error) {
+	p, err := c.privacyService()
+	if err != nil {
+		return nil, err
+	}
+	v, err := p.Current()
+	return v, privacyAPIError(err)
+}
+
+// NoticePending implements webapi.Privacy.
+func (c *controller) NoticePending(key string) (int, error) {
+	p, err := c.privacyService()
+	if err != nil {
+		return 0, err
+	}
+	n, err := p.Pending(key)
+	return n, privacyAPIError(err)
+}
+
+// Acknowledge implements webapi.Privacy.
+func (c *controller) Acknowledge(key, account string, n int) error {
+	p, err := c.privacyService()
+	if err != nil {
+		return err
+	}
+	return privacyAPIError(p.Acknowledge(privacy.Account{Key: key, Name: account}, n))
+}
+
+// NoticeAdmin implements webapi.Privacy and api.Privacy.
+func (c *controller) NoticeAdmin(ctx context.Context) (api.PrivacyNotice, error) {
+	p, err := c.privacyService()
+	if err != nil {
+		return api.PrivacyNotice{}, err
+	}
+	st, err := p.Notice(ctx)
+	if err != nil {
+		return api.PrivacyNotice{}, privacyAPIError(err)
+	}
+	out := api.PrivacyNotice{NoticeState: st}
+	if out.Versions, err = p.Versions(); err != nil {
+		return api.PrivacyNotice{}, privacyAPIError(err)
+	}
+	if base := c.daemon().cfg.Web.Portal.BaseURL; base != "" {
+		out.URL = strings.TrimSuffix(base, "/") + "/notice"
+	}
+	return out, nil
+}
+
+// SetNoticeDraft implements webapi.Privacy.
+func (c *controller) SetNoticeDraft(t privacy.Texts) error {
+	p, err := c.privacyService()
+	if err != nil {
+		return err
+	}
+	_, err = p.SetDraft(t)
+	return privacyAPIError(err)
+}
+
+// PublishNotice implements webapi.Privacy.
+func (c *controller) PublishNotice(ctx context.Context, by string, n int) (privacy.VersionInfo, error) {
+	p, err := c.privacyService()
+	if err != nil {
+		return privacy.VersionInfo{}, err
+	}
+	v, err := p.Publish(ctx, by, n)
+	return v, privacyAPIError(err)
+}
+
+// Acknowledgements implements webapi.Privacy. A person is found by the
+// name the records keep and, while the account is in a copy of the
+// directory, under its other names too.
+func (c *controller) Acknowledgements(version int, account string) ([]byte, int, error) {
+	p, err := c.privacyService()
+	if err != nil {
+		return nil, 0, err
+	}
+	f := privacy.AckFilter{Version: version, Account: account}
+	if account != "" {
+		_, f.Key = c.PortalName(account)
+	}
+	out, n, err := p.AcksCSV(f)
+	return out, n, privacyAPIError(err)
+}
+
+// PrivacySettings implements api.Privacy.
+func (c *controller) PrivacySettings() (api.PrivacySettings, error) {
+	p, err := c.privacyService()
+	if err != nil {
+		return api.PrivacySettings{}, err
+	}
+	stored, err := p.TermsOverride()
+	if err != nil {
+		return api.PrivacySettings{}, privacyAPIError(err)
+	}
+	return api.NewPrivacySettings(c.daemon().cfg.Privacy, stored), nil
+}
+
+// SetPrivacySettings implements api.Privacy: the request is the full set
+// of stored values of [privacy].
+func (c *controller) SetPrivacySettings(o privacy.TermsOverride) (api.PrivacySettings, []string, error) {
+	v, err := c.ownPasswords()
+	if err != nil {
+		return api.PrivacySettings{}, nil, err
+	}
+	if v.priv == nil {
+		return api.PrivacySettings{}, nil, api.ErrNotVault
+	}
+	keys, err := checkPrivacySettings(v, o)
+	if err != nil {
+		return api.PrivacySettings{}, nil, err
+	}
+	if len(keys) > 0 {
+		if err := v.priv.SetTermsOverride(o); err != nil {
+			return api.PrivacySettings{}, nil, privacyAPIError(err)
+		}
+		v.applyDirTerms()
+	}
+	out, err := c.PrivacySettings()
+	return out, keys, err
+}
+
+// ownUserFields are the built-in fields of a user of the own directory,
+// in the order the notice names them.
+var ownUserFields = []string{"givenName", "sn", "cn", "displayName", "uid", "mail", "telephoneNumber", "mobile",
+	"title", "departmentNumber", "o", "employeeNumber", "preferredLanguage", "description", "parent", "memberOf"}
+
+// privacyBasis builds the basis of the automatic sections (SPEC §27.2)
+// from the running configuration, the own directory and the copies.
+func (c *controller) privacyBasis(_ context.Context) (privacy.Basis, error) {
+	v, err := c.ownPasswords()
+	if err != nil {
+		return privacy.Basis{}, err
+	}
+	d := c.daemon()
+	page, err := v.pw.Page()
+	if err != nil {
+		return privacy.Basis{}, vaultAPIError(err)
+	}
+	b := privacy.Basis{OrgName: page.OrgName, People: 0}
+	var given []string
+	b.Recipients, given = recipientsOf(d.cfg)
+	if v.dir != nil {
+		if b.Fields, err = ownFields(v.dir, d.cfg.Directory.Posix.Enabled); err != nil {
+			return privacy.Basis{}, err
+		}
+		b.Linux = d.cfg.Directory.Posix.Enabled
+	} else {
+		// In vault mode the data are those the profiles give out.
+		b.Fields = uniqueFields(given)
+	}
+	labelRecipients(b.Recipients, b.Fields)
+	for _, ch := range d.cfg.Notify.Channels {
+		if !slices.Contains(b.Channels, ch.Type) {
+			b.Channels = append(b.Channels, ch.Type)
+		}
+	}
+	for _, ca := range d.copyAccounts() {
+		if ca.local && d.portalAllowed(v, &ca.acct) {
+			b.People++
+		}
+	}
+	return b, nil
+}
+
+// recipientsOf lists the profiles that give data to applications, by
+// name, with the attributes each gives; given holds all of them in order.
+func recipientsOf(cfg *config.Config) (out []privacy.Recipient, given []string) {
+	names := make([]string, 0, len(cfg.Profiles))
+	for name, p := range cfg.Profiles {
+		if p.Mode == "" || p.Mode == "proxy" {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		r := privacy.Recipient{Name: name, Fields: []privacy.Field{}}
+		for _, a := range cfg.Profiles[name].Attrs.Allow {
+			r.Fields = append(r.Fields, privacy.Field{Attr: a})
+			given = append(given, a)
+		}
+		out = append(out, r)
+	}
+	return out, given
+}
+
+// uniqueFields keeps the first of the attributes that differ only in case.
+func uniqueFields(attrs []string) []privacy.Field {
+	var out []privacy.Field
+	seen := map[string]bool{}
+	for _, a := range attrs {
+		if k := strings.ToLower(a); !seen[k] {
+			seen[k] = true
+			out = append(out, privacy.Field{Attr: a})
+		}
+	}
+	return out
+}
+
+// labelRecipients gives the fields of the recipients the labels of the
+// custom fields with the same name.
+func labelRecipients(rs []privacy.Recipient, fields []privacy.Field) {
+	custom := map[string]privacy.Lang{}
+	for _, f := range fields {
+		if f.Labels != (privacy.Lang{}) {
+			custom[strings.ToLower(f.Attr)] = f.Labels
+		}
+	}
+	for i := range rs {
+		for j, f := range rs[i].Fields {
+			rs[i].Fields[j].Labels = custom[strings.ToLower(f.Attr)]
+		}
+	}
+}
+
+// ownFields are the fields of people the own directory keeps: the
+// built-in ones and the custom fields marked as personal data.
+func ownFields(dir *directory.Directory, posix bool) ([]privacy.Field, error) {
+	out := make([]privacy.Field, 0, len(ownUserFields)+1)
+	for _, a := range ownUserFields {
+		out = append(out, privacy.Field{Attr: a})
+	}
+	if posix {
+		out = append(out, privacy.Field{Attr: "sshPublicKey"})
+	}
+	fields, err := dir.Fields("user")
+	if err != nil {
+		return nil, fmt.Errorf("custom fields: %w", err)
+	}
+	for _, f := range fields {
+		if f.Personal && f.Deleted == nil {
+			out = append(out, privacy.Field{Attr: f.Name, Labels: privacy.Lang{EN: f.Labels.EN, UK: f.Labels.UK}})
+		}
+	}
+	return out, nil
+}

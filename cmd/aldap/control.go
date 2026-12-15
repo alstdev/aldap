@@ -54,6 +54,13 @@ type controller struct {
 func newController(path string, required bool, o daemonOptions, d *daemon) *controller {
 	c := &controller{path: path, required: required, o: o, now: time.Now, reqs: make(chan reloadRequest)}
 	c.cur.Store(d)
+	if d.state == nil {
+		return c
+	}
+	if v := d.state.vault; v != nil {
+		f := basisFunc(c.privacyBasis)
+		v.basis.Store(&f)
+	}
 	return c
 }
 
@@ -356,6 +363,10 @@ func startAPI(ctx context.Context, d *daemon, ctl *controller, web *webRuntime) 
 	st := d.state
 	rt := &apiRuntime{listen: apiListenOf(d.cfg)}
 	o := api.Options{Backend: ctl, Vault: ctl, Emergency: web.srv, Bus: st.bus, Limiter: st.limiter, IDs: st.ids, Metrics: st.metrics, Events: st, Logger: d.log, Version: version}
+	if st.vault != nil && st.vault.priv != nil {
+		// Only vault and standalone have the personal data section.
+		o.Privacy = ctl
+	}
 	if st.vault != nil && st.vault.dir != nil {
 		// Only server.mode = standalone has the own directory: elsewhere
 		// /v1/dir answers 404 not_standalone.

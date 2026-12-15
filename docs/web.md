@@ -208,7 +208,9 @@ from the pages, not merely disabled.
 | Events | `/events` | the 200 newest events of the buffer; `show` selects a group: `sign-ins`, `blocks`, `attacks`, `passwords`, `administrators`, `service` |
 | Applications | `/apps` | name, port, protocol, directory, base, directory copy, sign-ins today; in `vault` and `standalone` also where passwords are checked, the 2FA code, the transition period (not in `standalone`) and the accounts without a password |
 | Administrators | `/admins` | the accounts with a role in the panel: role, access, whether the 2FA of the panel is connected or a link for it is valid |
-| Settings | `/settings` | the values in force, for the role `admin` as a form: lifetime of one-time links; in `vault` and `standalone` also the password policy, the password generator, the texts of the password page and the address of its terms of use (`https://` only), and the state of the NT hashes, read-only (`docs/vault.md` «NT hashes») |
+| Settings | `/settings` | the values in force, for the role `admin` as a form: lifetime of one-time links; in `vault` and `standalone` also the password policy, the password generator, the texts of the password page and the address of its terms of use (`https://` only), and the state of the NT hashes, read-only (`docs/vault.md` «NT hashes»); in `vault` and `standalone` also «Personal data»: the name of the data controller, the contact for questions about personal data and the terms in days, each with its bounds |
+| Data processing notice | `/privacy/notice` | in `vault` and `standalone`, for the role `admin`, under the menu item «Personal data»: the version in force and how many people read it, why it is out of date, the draft texts in Ukrainian and English, the parts that the service fills in itself, the publication of the next version and the export of the records of who read which version |
+| Preview of the notice | `/privacy/notice/preview?lang=uk\|en` | the next version of the notice as people will see it, in the chosen language |
 | Licences | `/licenses` | the licence of the program and of every third-party component built into the container, each with its full text: the list of the user page. Any role; no menu item, the bottom line leads here |
 
 An address the pages do not link (an unknown filter, a page number that is not a number, an account
@@ -266,6 +268,9 @@ role again with every call.
 | Set the end of the transition period, or return it to the configuration file | page of applications (`vault`) | `POST /apps/transition` | admin |
 | Create the link that connects the 2FA of an administrator | page of administrators | `POST /admins/link` | admin |
 | Change the settings | settings page | `POST /settings` | admin |
+| Save the draft of the notice | data processing notice (`vault`, `standalone`) | `POST /privacy/notice/draft` | admin |
+| Publish the next version of the notice, with a 2FA code | data processing notice (`vault`, `standalone`) | `POST /privacy/notice/publish` | admin |
+| Download who read a version, or which versions a person read (CSV), with a 2FA code | data processing notice (`vault`, `standalone`) | `POST /privacy/notice/acknowledgements` | admin |
 | Create a unit inside | directory (`standalone`) | `POST /directory/units` | admin |
 | Rename or move a unit | directory (`standalone`) | `POST /directory/units/change` | admin |
 | Delete an empty unit | directory (`standalone`) | `POST /directory/units/delete` | admin |
@@ -371,9 +376,16 @@ from the settings of the panel, and never the name of the product.
 | New SSH key | `/keys/new` | the public key (one line of a file ending in `.pub`), the accepted kinds, the current password and the 2FA code |
 | Removing an SSH key | `/keys/remove?key=<fingerprint>` | the key, the question, the current password and the 2FA code |
 | Changing the details | `/details` | the fields of the directory the person changes, with their values, the current password and the 2FA code |
+| Data processing notice, step of the sign-in | `/sign-in/notice` | the version in force that the person has not read yet: who processes the data, what for, on which legal ground, which data, who receives it, how long it is kept, the rights of the person and whom to ask; «I have read it» and sign-out. It comes after the 2FA code and before a password that must be set; the account page opens only after it |
+| Data processing notice | `/notice` | the version in force, without sign-in; «not found» before the first version |
 | Licences | `/licenses` | the licence of the program and of every third-party component built into the container, each with its full text. The page needs no sign-in and works while the core does not answer; every other page links to it at the bottom |
 
-The bottom line of every page but the licences holds «Terms of use» when `[web.portal] terms_url`
+In the password link flow the person who has not read the version in force reads it after the
+name and the code of the link and before the new password (`POST /set-password/notice`). A
+published version is read once by each person; a new version is read at the next sign-in.
+
+The bottom line of every page but the licences holds «Data processing notice» while a version is
+in force, «Terms of use» when `[web.portal] terms_url`
 (or its value in the settings of the panel) is set, and «Licences». The terms link leaves the site
 with `rel="noopener noreferrer"`; only an `https://` address is accepted, by the configuration and
 by the form of the panel. The user page shows no version.

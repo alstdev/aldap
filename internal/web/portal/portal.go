@@ -36,7 +36,10 @@ type Core interface {
 	PortalSession(ctx context.Context, who core.Caller) (core.PortalSession, error)
 	PortalLogout(ctx context.Context, who core.Caller) error
 	PortalAccount(ctx context.Context, who core.Caller) (core.PortalAccount, error)
-	PortalLinkCheck(ctx context.Context, who core.Caller, username, link string) error
+	PortalLinkCheck(ctx context.Context, who core.Caller, username, link string) (int, error)
+	PortalLinkNotice(ctx context.Context, who core.Caller, username, link string, version int) error
+	PortalNotice(ctx context.Context, who core.Caller, lang string) (core.Notice, error)
+	PortalNoticeAck(ctx context.Context, who core.Caller, version int) (core.PortalSession, error)
 	PortalLinkPassword(ctx context.Context, who core.Caller, username, link, password string) error
 	PortalSetPassword(ctx context.Context, who core.Caller, password string) error
 	PortalChangePassword(ctx context.Context, who core.Caller, current, code, password string) error
@@ -137,6 +140,10 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("GET "+pathLink, h.linkPage)
 	h.mux.HandleFunc("POST "+pathLink, h.linkCheck)
 	h.mux.HandleFunc("POST "+pathLinkNew, h.linkPassword)
+	h.mux.HandleFunc("POST "+pathLinkNotice, h.linkNoticeAck)
+	h.mux.HandleFunc("GET "+pathNotice, h.noticePublicPage)
+	h.mux.HandleFunc("GET "+pathNoticeStep, h.noticeStepPage)
+	h.mux.HandleFunc("POST "+pathNoticeStep, h.noticeAck)
 	h.mux.HandleFunc("GET "+pathNew, h.newPasswordPage)
 	h.mux.HandleFunc("POST "+pathNew, h.newPassword)
 	h.mux.HandleFunc("GET "+pathChange, h.changePage)
@@ -212,6 +219,9 @@ type page struct {
 	Support string
 	// Terms is the address of the terms of use; empty = no link.
 	Terms string
+	// NoticeLink shows the link to the data processing notice: a version
+	// is in force.
+	NoticeLink bool
 	// CSRF is the hidden field of the forms of a session.
 	CSRF string
 	// Error is a message above the form; Notice says what the action that
@@ -262,6 +272,7 @@ func (h *Handler) start(w http.ResponseWriter, r *http.Request, titleKey string)
 		if strings.HasPrefix(info.TermsURL, "https://") {
 			p.Terms = info.TermsURL
 		}
+		p.NoticeLink = info.Notice > 0
 	}
 	p.setTitle(p.T(titleKey))
 	return p
@@ -283,6 +294,8 @@ func stepPath(step string) string {
 		return pathNew
 	case core.StepTOTP:
 		return pathCode
+	case core.StepNotice:
+		return pathNoticeStep
 	}
 	return pathHome
 }

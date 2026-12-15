@@ -10,7 +10,9 @@ import (
 const DefaultADFilter = "(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))"
 
 // DefaultPrivacy returns the defaults of [privacy] (SPEC §29.4).
-func DefaultPrivacy() Privacy { return Privacy{GraceDays: 30, MassGuard: 20} }
+func DefaultPrivacy() Privacy {
+	return Privacy{GraceDays: 30, AnonymiseAfterDays: 1095, CopyAvailableDays: 7, BreachLogDays: 1095, PostponeMaxDays: 30, MassGuard: 20, ChangeNoticeDays: 7}
+}
 
 // DefaultMigration returns the defaults of [migration] (SPEC §26.2).
 func DefaultMigration() Migration { return Migration{Kind: "generic", KeepTree: true} }
@@ -36,7 +38,7 @@ var EventKinds = []string{
 	"password_set", "password_changed", "password_captured", "password_link_created", "password_link_used", "password_link_revoked",
 	"totp_enrolled", "totp_reset", "self_enrolled",
 	"web_login_ok", "web_login_fail", "web_blocked", "admin_action", "settings_changed",
-	"dir_changed", "dir_import",
+	"dir_changed", "dir_import", "notice_published", "notice_acknowledged",
 }
 
 // NotifyLockAliases are the [[notify.channel]].events names that select

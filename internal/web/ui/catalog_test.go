@@ -126,7 +126,7 @@ func TestCatalogs_Ukrainian(t *testing.T) {
 	}
 	en := b.Catalog(LangEN)
 	for _, key := range en.Keys() {
-		if key == "menu.lang.uk" {
+		if key == "menu.lang.uk" || key == "privacy.notice.lang_uk" {
 			continue // the name of a language is written in that language
 		}
 		for _, r := range en.texts[key] {

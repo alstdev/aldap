@@ -129,8 +129,14 @@ func (h *Handler) linkCheck(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.core.PortalLinkCheck(r.Context(), h.anonymous(r), p.Username, p.Code); err != nil {
+	notice, err := h.core.PortalLinkCheck(r.Context(), h.anonymous(r), p.Username, p.Code)
+	if err != nil {
 		h.linkRefused(w, p, err, "portal.link.invalid")
+		return
+	}
+	if notice > 0 {
+		// The person reads the notice before the new password.
+		h.linkNotice(w, r, p)
 		return
 	}
 	h.render.Render(w, http.StatusOK, "new", h.buildNew(p.page, pathLinkNew, p.Username, p.Code))
@@ -157,6 +163,9 @@ func (h *Handler) linkPassword(w http.ResponseWriter, r *http.Request) {
 		web.Redirect(w, pathSignIn+"?notice=saved")
 	case errors.Is(err, core.ErrPolicy):
 		h.policyRefused(w, &np, err)
+	case errors.Is(err, core.ErrNoticeRequired):
+		// A version of the notice was published between the steps.
+		h.linkNotice(w, r, p)
 	default:
 		// The link was used up or expired between the two steps: a second
 		// click on «Save the password» lands here too.

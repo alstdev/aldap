@@ -14,6 +14,7 @@ import (
 
 	"aldap/internal/api"
 	"aldap/internal/events"
+	"aldap/internal/privacy"
 	"aldap/internal/vault"
 )
 
@@ -334,6 +335,9 @@ type Settings struct {
 	// NTHash describes the NT hashes (vault only, SPEC §26.5); they are
 	// set in the configuration file.
 	NTHash *NTHashSettings `json:"nt_hash,omitempty"`
+	// Privacy holds the settings of personal data (vault and standalone,
+	// SPEC §27).
+	Privacy *PrivacySettings `json:"privacy,omitempty"`
 }
 
 // NTHashSettings is the state of [vault.nt_hash]; never a hash.
@@ -375,9 +379,10 @@ type LinkSettings struct {
 // SettingsRequest is the full set of values kept in the store: a value
 // that is absent goes back to the configuration.
 type SettingsRequest struct {
-	Policy   *vault.PolicyOverride `json:"policy"`
-	LinkTTLS *int64                `json:"link_ttl_s"`
-	Page     *vault.PageOverride   `json:"page"`
+	Policy   *vault.PolicyOverride  `json:"policy"`
+	LinkTTLS *int64                 `json:"link_ttl_s"`
+	Page     *vault.PageOverride    `json:"page"`
+	Privacy  *privacy.TermsOverride `json:"privacy"`
 }
 
 // HeldDecision approves or rejects a held snapshot.

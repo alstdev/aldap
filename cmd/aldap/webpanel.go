@@ -16,8 +16,10 @@ import (
 	"time"
 
 	"aldap/internal/api"
+	"aldap/internal/config"
 	"aldap/internal/dirstate"
 	"aldap/internal/events"
+	"aldap/internal/privacy"
 	"aldap/internal/ratelimit"
 	"aldap/internal/vault"
 	"aldap/internal/vdir"
@@ -692,6 +694,7 @@ const (
 	keyOrgName         = "web.portal.org_name"
 	keySupportContacts = "web.portal.support_contacts"
 	keyTermsURL        = "web.portal.terms_url"
+	keyPrivacyPrefix   = "privacy."
 )
 
 // Settings implements webapi.Panel.
@@ -699,7 +702,8 @@ const (
 func (c *controller) DirInfo() webapi.DirInfo {
 	d := c.daemon()
 	p := d.cfg.Directory.Posix
-	return webapi.DirInfo{BaseDN: d.cfg.Directory.Local.BaseDN, GraceDays: d.cfg.Privacy.GraceDays, MassGuard: d.cfg.Privacy.MassGuard,
+	terms := d.state.vault.privacyTerms(d.cfg)
+	return webapi.DirInfo{BaseDN: d.cfg.Directory.Local.BaseDN, GraceDays: terms.GraceDays, MassGuard: terms.MassGuard,
 		Posix: webapi.DirPosix{Enabled: p.Enabled, PrimaryGroup: p.PrimaryGroup, Home: p.Home, Shell: p.Shell}}
 }
 
@@ -754,6 +758,14 @@ func (c *controller) Settings() (webapi.Settings, error) {
 		return webapi.Settings{}, vaultAPIError(err)
 	}
 	out.NTHash = nt
+	if v.priv != nil {
+		stored, err := v.priv.TermsOverride()
+		if err != nil {
+			return webapi.Settings{}, privacyAPIError(err)
+		}
+		ps := api.NewPrivacySettings(d.cfg.Privacy, stored)
+		out.Privacy = &ps
+	}
 	return out, nil
 }
 
@@ -803,6 +815,45 @@ func pageDiff(a, b vault.PageOverride) []string {
 	return out
 }
 
+// privacyDiff names the keys whose stored value differs between a and b.
+func privacyDiff(a, b privacy.TermsOverride) []string {
+	var out []string
+	text := func(key string, x, y *string) {
+		if (x == nil) != (y == nil) || (x != nil && *x != *y) {
+			out = append(out, keyPrivacyPrefix+key)
+		}
+	}
+	text("controller_name", a.ControllerName, b.ControllerName)
+	text("contact", a.Contact, b.Contact)
+	for _, r := range config.PrivacyRanges {
+		x, okX := a.Days[r.Key]
+		y, okY := b.Days[r.Key]
+		if okX != okY || x != y {
+			out = append(out, keyPrivacyPrefix+r.Key)
+		}
+	}
+	return out
+}
+
+// checkPrivacySettings checks the stored values of [privacy] and names
+// the ones that change.
+func checkPrivacySettings(v *vaultState, want privacy.TermsOverride) ([]string, error) {
+	if v.priv == nil {
+		if !want.Empty() {
+			return nil, api.ErrNotVault
+		}
+		return nil, nil
+	}
+	if err := want.Validate(); err != nil {
+		return nil, fmt.Errorf("%w: privacy: %v", api.ErrBadRequest, err) //nolint:errorlint // one sentinel, the cause as text
+	}
+	cur, err := v.priv.TermsOverride()
+	if err != nil {
+		return nil, privacyAPIError(err)
+	}
+	return privacyDiff(cur, want), nil
+}
+
 // checkVaultSettings checks the values only vault mode has and names the
 // ones that differ from the stored ones: of the policy and of the page.
 func (c *controller) checkVaultSettings(v *vaultState, want vault.PolicyOverride, wantPage vault.PageOverride) (keys, pageKeys []string, err error) {
@@ -829,6 +880,23 @@ func (c *controller) checkVaultSettings(v *vaultState, want vault.PolicyOverride
 	return policyDiff(cur, want), pageDiff(curPage, wantPage), nil
 }
 
+// linkTTLChange checks the wanted lifetime of links (nil = the value of
+// the configuration) and tells whether it differs from the stored one.
+func linkTTLChange(v *vaultState, ttl *int64) (time.Duration, bool, error) {
+	cur, has, err := v.twofa.LinkTTLOverride()
+	if err != nil {
+		return 0, false, vaultAPIError(err)
+	}
+	var want time.Duration
+	if ttl != nil {
+		if *ttl < seconds(vault.MinLinkTTL) || *ttl > seconds(vault.MaxLinkTTL) {
+			return 0, false, fmt.Errorf("%w: link_ttl_s must be %d-%d", api.ErrBadRequest, seconds(vault.MinLinkTTL), seconds(vault.MaxLinkTTL))
+		}
+		want = time.Duration(*ttl) * time.Second
+	}
+	return want, has != (ttl != nil) || (has && cur != want), nil
+}
+
 // SetSettings implements webapi.Panel: the request is the full set of
 // stored values. Everything is checked before anything is written.
 func (c *controller) SetSettings(req webapi.SettingsRequest) (webapi.Settings, []string, error) {
@@ -851,18 +919,18 @@ func (c *controller) SetSettings(req webapi.SettingsRequest) (webapi.Settings, [
 	if err != nil {
 		return webapi.Settings{}, nil, err
 	}
-	curTTL, hasTTL, err := v.twofa.LinkTTLOverride()
+	var wantPrivacy privacy.TermsOverride
+	if req.Privacy != nil {
+		wantPrivacy = *req.Privacy
+	}
+	privacyKeys, err := checkPrivacySettings(v, wantPrivacy)
 	if err != nil {
-		return webapi.Settings{}, nil, vaultAPIError(err)
+		return webapi.Settings{}, nil, err
 	}
-	var wantTTL time.Duration
-	if req.LinkTTLS != nil {
-		wantTTL = time.Duration(*req.LinkTTLS) * time.Second
-		if *req.LinkTTLS < seconds(vault.MinLinkTTL) || *req.LinkTTLS > seconds(vault.MaxLinkTTL) {
-			return webapi.Settings{}, nil, fmt.Errorf("%w: link_ttl_s must be %d-%d", api.ErrBadRequest, seconds(vault.MinLinkTTL), seconds(vault.MaxLinkTTL))
-		}
+	wantTTL, linkChanged, err := linkTTLChange(v, req.LinkTTLS)
+	if err != nil {
+		return webapi.Settings{}, nil, err
 	}
-	linkChanged := hasTTL != (req.LinkTTLS != nil) || (hasTTL && curTTL != wantTTL)
 	if len(keys) > 0 {
 		if err := v.pw.SetPolicyOverride(want); err != nil {
 			return webapi.Settings{}, nil, vaultAPIError(err)
@@ -884,6 +952,13 @@ func (c *controller) SetSettings(req webapi.SettingsRequest) (webapi.Settings, [
 			return webapi.Settings{}, nil, vaultAPIError(err)
 		}
 		keys = append(keys, pageKeys...)
+	}
+	if len(privacyKeys) > 0 {
+		if err := v.priv.SetTermsOverride(wantPrivacy); err != nil {
+			return webapi.Settings{}, nil, privacyAPIError(err)
+		}
+		keys = append(keys, privacyKeys...)
+		v.applyDirTerms()
 	}
 	out, err := c.Settings()
 	return out, keys, err

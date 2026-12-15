@@ -375,7 +375,11 @@ func TestStage23c_UserPage(t *testing.T) {
 	status, body = page(http.MethodPost, "link/check", webapi.PortalLogin{}, webapi.LinkCheckRequest{Username: "kate.king", Link: link.Code}, nil)
 	want(t, "the link of another account", status, body, http.StatusForbidden, "invalid_link")
 	status, body = page(http.MethodPost, "link/check", webapi.PortalLogin{}, webapi.LinkCheckRequest{Username: "grace.green", Link: strings.ToLower(link.Code)}, nil)
-	want(t, "link/check", status, body, http.StatusNoContent, "")
+	// No version of the notice is published: nothing to read first.
+	want(t, "link/check", status, body, http.StatusOK, "")
+	if !strings.Contains(body, `"notice":0`) {
+		t.Fatalf("link/check: %s", body)
+	}
 	status, body = page(http.MethodPost, "link/password", webapi.PortalLogin{}, webapi.LinkPasswordRequest{Username: "grace.green", Link: link.Code, Password: "short"}, nil)
 	want(t, "a refused password with a link", status, body, http.StatusBadRequest, "policy")
 	status, body = page(http.MethodPost, "link/password", webapi.PortalLogin{}, webapi.LinkPasswordRequest{Username: "grace.green", Link: link.Code, Password: graceOwn}, nil)

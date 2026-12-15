@@ -69,6 +69,12 @@ Commands:
   dir field restore <name>       bring back a field marked deleted with its values *
   dir import                     check a file against the own directory; --apply imports it, --update also changes existing entries *
   dir apply                      import a file that describes the wanted state: new entries are created, differing ones updated, nothing is deleted *
+  privacy notice                 the data processing notice: version in force, who read it, whether it is out of date (vault and standalone modes)
+  privacy notice draft           save the texts of the notice from --texts as the draft; people see them once published *
+  privacy notice publish         publish the draft as the next version; everyone reads it at the next sign-in *
+  privacy acknowledgements       records of acknowledgement of one --version or one --user as CSV
+  privacy settings               settings of [privacy] in force and where each comes from
+  privacy settings set           change settings of [privacy] kept in the store (--set KEY=VALUE) *
   admin init                     create the password hash and 2FA secret files of the emergency administrator of the panel in --dir (offline)
   admin totp-show                show the 2FA secret of the emergency administrator (IPC socket only)
   bundle                         support bundle: config without secrets, events, versions, health, metrics
@@ -113,12 +119,16 @@ Command flags:
   --remove-member ENTRY  remove a member, named like --member; repeat for more
   --scope SCOPE          base, one or sub (default sub)
   --search TEXT          only entries whose names or mail address contain TEXT
+  --set KEY=VALUE        set a value kept in the store; repeat for more; an empty value returns to the configuration
   --since SEQ            events after this sequence number
   --size-limit N         size limit of the test search
   --source               import from the server of [migration] instead of a file
+  --texts FILE           JSON file with the texts of the notice: intro, where, abroad, each with en and uk
   --types LIST           event types, comma separated (default: all)
   --unit UNIT            import every entry into this unit: name, DN or entryUUID (default: the units of the file)
   --update               change existing entries that differ from the file
+  --user NAME            the user name of a person
+  --version N            the version of the data processing notice
   --yes                  confirm without a prompt (scripts); -y for short
   --help, -h             help of a command (aldapctl <command> --help)
 

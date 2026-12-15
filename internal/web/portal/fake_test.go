@@ -2,12 +2,15 @@ package portal
 
 import (
 	"context"
+	"encoding/json"
 	"html/template"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -78,9 +81,41 @@ type fakeCore struct {
 	// enrolment, when set, is what the core answers instead of the secret
 	// of the mockups.
 	enrolment *core.Enrolment
+	// notice is the version of the data processing notice in force (nil:
+	// none); read is the version the account acknowledged; next is the
+	// step after the notice.
+	notice *core.Notice
+	read   int
+	next   string
 	// calls lists the calls in order: "name arg"; callers their callers.
 	calls   []string
 	callers []core.Caller
+}
+
+// loadNotice returns the notice of the mockups in lang (testdata, written
+// by the test of the notice in internal/privacy).
+func loadNotice(t *testing.T, lang string) *core.Notice {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("testdata", "notice-"+lang+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var n core.Notice
+	if err := json.Unmarshal(raw, &n); err != nil {
+		t.Fatal(err)
+	}
+	return &n
+}
+
+// pendingNotice reports that the account has not read the version in
+// force.
+func (f *fakeCore) pendingNotice() bool { return f.notice != nil && f.read < f.notice.Version }
+
+// withNotice puts the notice before the step a new session waits for.
+func (f *fakeCore) withNotice() {
+	if f.pendingNotice() {
+		f.next, f.step = f.step, core.StepNotice
+	}
 }
 
 func newFakeCore() *fakeCore {
@@ -187,7 +222,11 @@ func (f *fakeCore) PortalInfo(_ context.Context, who core.Caller) (core.PortalIn
 	if err := f.note(who, "info"); err != nil {
 		return core.PortalInfo{}, err
 	}
-	return f.info, nil
+	info := f.info
+	if f.notice != nil {
+		info.Notice = f.notice.Version
+	}
+	return info, nil
 }
 
 func (f *fakeCore) PortalLogin(_ context.Context, who core.Caller, username, password string) (core.PortalLogin, error) {
@@ -202,6 +241,9 @@ func (f *fakeCore) PortalLogin(_ context.Context, who core.Caller, username, pas
 	f.signedIn, f.session = true, testSession
 	if f.account.TOTP && f.step == "" {
 		f.step = core.StepTOTP
+	}
+	if f.step != core.StepTOTP {
+		f.withNotice()
 	}
 	return core.PortalLogin{Session: testSession, CSRF: testCSRF,
 		PortalSession: core.PortalSession{Account: testUser, Step: f.step, Expires: testNow.Add(15 * time.Minute)}}, nil
@@ -224,8 +266,9 @@ func (f *fakeCore) PortalCode(_ context.Context, who core.Caller, code string) (
 	}
 	// The session of the first step ends; a new one opens the account.
 	f.step, f.session = "", testSession2
+	f.withNotice()
 	return core.PortalLogin{Session: testSession2, CSRF: testCSRF2,
-		PortalSession: core.PortalSession{Account: testUser, Expires: testNow.Add(15 * time.Minute)}}, nil
+		PortalSession: core.PortalSession{Account: testUser, Step: f.step, Expires: testNow.Add(15 * time.Minute)}}, nil
 }
 
 func (f *fakeCore) PortalSession(_ context.Context, who core.Caller) (core.PortalSession, error) {
@@ -273,13 +316,66 @@ func (f *fakeCore) link(username, code string) error {
 	return nil
 }
 
-func (f *fakeCore) PortalLinkCheck(_ context.Context, who core.Caller, username, link string) error {
+func (f *fakeCore) PortalLinkCheck(_ context.Context, who core.Caller, username, link string) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.note(who, "link-check "+username); err != nil {
+		return 0, err
+	}
+	if err := f.link(username, link); err != nil {
+		return 0, err
+	}
+	if f.pendingNotice() {
+		return f.notice.Version, nil
+	}
+	return 0, nil
+}
+
+func (f *fakeCore) PortalLinkNotice(_ context.Context, who core.Caller, username, link string, version int) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.note(who, "link-notice "+username); err != nil {
 		return err
 	}
-	return f.link(username, link)
+	if err := f.link(username, link); err != nil {
+		return err
+	}
+	if f.notice == nil || version != f.notice.Version {
+		return coreError(http.StatusConflict, "notice_changed")
+	}
+	f.read = version
+	return nil
+}
+
+func (f *fakeCore) PortalNotice(_ context.Context, who core.Caller, lang string) (core.Notice, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.note(who, "notice "+lang); err != nil {
+		return core.Notice{}, err
+	}
+	if f.notice == nil {
+		return core.Notice{}, coreError(http.StatusNotFound, "no_notice")
+	}
+	return *f.notice, nil
+}
+
+func (f *fakeCore) PortalNoticeAck(_ context.Context, who core.Caller, version int) (core.PortalSession, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.note(who, "notice-ack"); err != nil {
+		return core.PortalSession{}, err
+	}
+	if err := f.held(who); err != nil {
+		return core.PortalSession{}, err
+	}
+	if f.step != core.StepNotice {
+		return core.PortalSession{}, coreError(http.StatusForbidden, "wrong_step")
+	}
+	if f.notice == nil || version != f.notice.Version {
+		return core.PortalSession{}, coreError(http.StatusConflict, "notice_changed")
+	}
+	f.read, f.step, f.next = version, f.next, ""
+	return core.PortalSession{Account: testUser, Step: f.step, Required: f.required && f.step == core.StepSetPassword, Expires: testNow.Add(15 * time.Minute)}, nil
 }
 
 func (f *fakeCore) PortalLinkPassword(_ context.Context, who core.Caller, username, link, password string) error {
@@ -290,6 +386,9 @@ func (f *fakeCore) PortalLinkPassword(_ context.Context, who core.Caller, userna
 	}
 	if err := f.link(username, link); err != nil {
 		return err
+	}
+	if f.pendingNotice() {
+		return coreError(http.StatusConflict, "notice_required")
 	}
 	if err := f.accept(password); err != nil {
 		return err

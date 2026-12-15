@@ -82,6 +82,12 @@ usage error.
 | `dir import --file FILE [--file-format ldif\|csv] [--unit UNIT] [--update] [--apply] [--json]` * | `POST /v1/dir/import`: prints the check; with `--apply` asks to confirm what it does and sends the confirmation of the check |
 | `dir import --source [--update] [--apply] [--json]` * | the same for the server of `[migration]` |
 | `dir apply --file FILE [--file-format ldif\|csv] [--unit UNIT] [--json]`, `dir apply --source [--json]` * | `dir import --update --apply` |
+| `privacy notice [--json]` | `GET /v1/privacy/notice`: the version in force, how many people read it, whether it is out of date and why, the draft and the versions (`vault` and `standalone`) |
+| `privacy notice draft --texts FILE` * | `PUT /v1/privacy/notice`; `FILE` is JSON with `intro`, `where`, `abroad`, each with `uk` and `en`; an unknown key is refused |
+| `privacy notice publish` * | `POST /v1/privacy/notice/publish` with the number of the next version that `privacy notice` shows; a notice that names no data controller is refused |
+| `privacy acknowledgements --version N \| --user NAME [--out FILE] [--force]` | `GET /v1/privacy/acknowledgements`: CSV to standard output or `FILE` |
+| `privacy settings [--json]` | `GET /v1/privacy/settings`: each value of `[privacy]` from the configuration, the store and in force, with its bounds |
+| `privacy settings set --set KEY=VALUE …` * | `PUT /v1/privacy/settings`: the stored values with the given keys changed; an empty value removes the stored one, and the configuration applies again |
 | `admin init --dir DIR` | offline: creates the password hash and 2FA secret files of the emergency administrator of the panel |
 | `admin totp-show` | `GET /v1/admin/totp`, IPC socket only; prints the 2FA secret after a warning |
 | `bundle [--out aldap-bundle.tgz] [--force] [--events N]` | read-only endpoints, see below |

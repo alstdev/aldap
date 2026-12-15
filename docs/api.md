@@ -74,6 +74,7 @@ All answers are JSON except `GET /v1/config` (`application/toml`), `/metrics` (P
 | `POST /v1/store/unlock` (`admin`) | one more request for the second key half (`503 unavailable` with the reason when it fails) |
 | `GET /v1/store/backup` (`admin`) | `application/x-tar` with a copy of `vault.db`, `replica.db` and, in `standalone`, `directory.db`, all taken at one moment (`Cache-Control: no-store`) |
 | `GET/POST /v1/dir/ous`, `GET/PATCH/DELETE /v1/dir/ous/{id}`, `GET/POST /v1/dir/users`, `GET/PATCH/DELETE /v1/dir/users/{id}`, `POST /v1/dir/users/{id}/restore`, `POST /v1/dir/users/bulk`, `GET/POST /v1/dir/groups`, `GET/PATCH/DELETE /v1/dir/groups/{id}`, `POST /v1/dir/groups/{id}/restore`, `GET/POST /v1/dir/fields`, `GET/PATCH/DELETE /v1/dir/fields/{name}`, `POST /v1/dir/fields/{name}/restore`, `POST /v1/dir/import` (`dir:read` / `dir:write`) | the own directory of `server.mode = standalone` (`internal/directory`, [below](#own-directory)); `404 not_standalone` in other modes |
+| `GET/PUT /v1/privacy/notice`, `POST /v1/privacy/notice/publish`, `GET /v1/privacy/acknowledgements`, `GET/PUT /v1/privacy/settings` (`admin`) | the privacy notice, its versions and the records of acknowledgement, the stored values of `[privacy]` (`internal/privacy`, [below](#privacy)); `404 not_vault` in `proxy` |
 | `GET /v1/admin/totp` (IPC socket only) | name, 2FA secret and `otpauth` URI of the emergency administrator of the panel for `aldapctl admin totp-show` (`Cache-Control: no-store`); `404` when none is configured (docs/web-api.md) |
 | `GET /metrics` | `metrics.Handler` |
 | `GET /healthz`, `/readyz` | process alive; every `proxy` profile has an upstream server `up` |
@@ -158,6 +159,35 @@ SPEC §25, §29.2; docs/standalone.md. `{id}` is the `entryUUID` of the entry.
   counts per kind, `skipped` (with `line`, `reason`, `field`), `not_moved` (attribute, number of
   entries, reason), `passwords` (moved, kept, without, `unsafe` by scheme with the accounts),
   `updated` (with the fields), `created` and `notes`. Password hashes are never in an answer.
+
+### Privacy
+
+SPEC §27; `server.mode` = `vault` or `standalone`. The data is in `vault.db` (buckets `privacy` and
+`notice_acks`).
+
+- `GET /v1/privacy/notice` answers the state of the notice: `draft` (the texts of the administrator:
+  `intro`, `where`, `abroad`, each with `uk` and `en`), `current` (the version in force: `version`,
+  `published`, `by`; absent before the first one), `next` (the number of the next version), `stale`
+  and `reasons` (why the version in force no longer matches the settings or the draft),
+  `no_controller` (the notice would name no data controller), `read` and `people` (how many people
+  acknowledged the version in force, out of how many; `-1` when unknown), `channels` (the kinds of
+  `[[notify.channel]]`) and `preview` (the next version per language).
+- `PUT /v1/privacy/notice` saves the draft (each text at most 4000 characters, no control
+  characters except line breaks; `400 bad_request` otherwise) and answers the state.
+- `POST /v1/privacy/notice/publish` with `{"version": <next>}` publishes the next version and
+  answers it (`201`). `409 notice_changed`: another version was published since `next` was read;
+  `409 unchanged`: nothing changed since the version in force; `409 controller_required`: neither
+  `privacy.controller_name` nor the name of the organisation is set, so the notice would name no
+  data controller. Versions are never changed or deleted.
+- `GET /v1/privacy/acknowledgements?version=N` or `?account=NAME` (one of them, `400 bad_request`
+  otherwise) answers `text/csv` with `account`, `version`, `acknowledged_at` per record
+  (`Cache-Control: no-store`); `404 not_found` for an unknown version or account.
+- `GET /v1/privacy/settings` answers `configured` (the values of the configuration file), `stored`
+  (the values kept in `vault.db`), `effective` (the values in force) and `ranges` (the bounds of
+  every number). `PUT /v1/privacy/settings` takes the full set of stored values
+  (`controller_name`, `contact`, `days` keyed as in `[privacy]`); a key that is absent falls back to
+  the configuration file, an empty body removes every stored value. A value out of its bounds is
+  `400 bad_request`. A change is the event `settings_changed` with the names of the keys.
 
 ### Events and SSE
 

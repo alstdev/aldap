@@ -255,6 +255,8 @@ type Settings struct {
 	Link   LinkSettings    `json:"link"`
 	Page   *PageSettings   `json:"page,omitempty"`
 	NTHash *NTHash         `json:"nt_hash,omitempty"`
+	// Privacy is nil outside vault and standalone.
+	Privacy *PrivacySettings `json:"privacy,omitempty"`
 }
 
 // NTHash is the state of the NT hashes, set in the configuration file.

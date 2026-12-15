@@ -15,6 +15,7 @@ import (
 
 	"aldap/internal/directory"
 	"aldap/internal/events"
+	"aldap/internal/privacy"
 	"aldap/internal/vault"
 )
 
@@ -58,6 +59,9 @@ type PortalInfo struct {
 	// Transition reports a running transition period: an account without
 	// an own password signs in with the password of the directory.
 	Transition bool `json:"transition"`
+	// Notice is the version of the data processing notice in force; 0
+	// when none is published (the page has no link to it).
+	Notice int `json:"notice"`
 }
 
 // PortalUser is a user of the page.
@@ -165,8 +169,8 @@ type PortalLoginRequest struct {
 // PortalSession describes a session of the page without its secrets.
 type PortalSession struct {
 	Account string `json:"account"`
-	// Step is what the session waits for: "" (signed in), totp or
-	// set_password.
+	// Step is what the session waits for: "" (signed in), totp,
+	// set_password or notice.
 	Step string `json:"step"`
 	// Required marks a set_password step of a password that must be
 	// changed, not of a first own password.
@@ -293,6 +297,14 @@ func (s *Server) handlePortalInfo(w http.ResponseWriter, _ *http.Request, _ *cal
 		s.panelError(w, err)
 		return
 	}
+	if s.o.Privacy != nil {
+		switch v, err := s.o.Privacy.NoticeVersion(); {
+		case err == nil:
+			info.Notice = v.N
+		case !errors.Is(err, privacy.ErrNoNotice):
+			s.log.Warn("the notice could not be read", "err", err)
+		}
+	}
 	writeJSON(w, info)
 }
 
@@ -355,6 +367,14 @@ func (s *Server) handlePortalLogin(w http.ResponseWriter, r *http.Request, c *ca
 		return
 	}
 	sess := &session{app: c.app, kind: KindUser, account: res.User.Name, key: res.User.Key, ip: c.ip, step: res.Step, required: res.Required}
+	if sess.step != StepTOTP {
+		// With 2FA the notice comes after the code.
+		if err := s.withNotice(sess); err != nil {
+			s.log.Warn("sign-in of a user not checked: the notice could not be read", "err", err)
+			fail(ReasonUnavailable, false)
+			return
+		}
+	}
 	id, csrf, err := s.sessions.createSince(sess, now, mark)
 	if errors.Is(err, errStale) {
 		// The password changed while this one was being checked.
@@ -412,8 +432,14 @@ func (s *Server) handlePortalCode(w http.ResponseWriter, r *http.Request, c *cal
 	next := &session{app: c.app, kind: KindUser, account: c.sess.account, key: c.sess.key, ip: c.ip, required: c.sess.required}
 	if next.required {
 		// A password that must be changed is changed before anything else
-		// (SPEC §26.3).
+		// (SPEC §26.3), once the notice is read (SPEC §27.2).
 		next.step = StepSetPassword
+	}
+	if err := s.withNotice(next); err != nil {
+		s.log.Warn("the notice could not be read", "err", err)
+		w.Header().Set("Retry-After", "1")
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "try again")
+		return
 	}
 	id, csrf, err := s.sessions.replace(c.sid, next, now)
 	if errors.Is(err, errStale) {
@@ -459,16 +485,25 @@ func (s *Server) handlePortalAccount(w http.ResponseWriter, _ *http.Request, c *
 	writeJSON(w, out)
 }
 
+// handlePortalLinkCheck checks the name and the code of a link and tells
+// whether the person reads the notice before the new password.
 func (s *Server) handlePortalLinkCheck(w http.ResponseWriter, r *http.Request, c *call) {
 	var req LinkCheckRequest
 	if !decode(w, r, &req) {
 		return
 	}
-	_, ok := s.linkStep(w, c, KindUser, s.o.Portal != nil, req.Username, s.userName, func() error {
-		return s.o.Portal.PortalLinkCheck(r.Context(), strings.TrimSpace(req.Username), req.Link)
+	var out LinkCheck
+	_, ok := s.linkStep(w, c, KindUser, s.o.Portal != nil, req.Username, s.userName, func() (err error) {
+		name := strings.TrimSpace(req.Username)
+		if err = s.o.Portal.PortalLinkCheck(r.Context(), name, req.Link); err != nil {
+			return err
+		}
+		_, key := s.o.Portal.PortalName(name)
+		out.Notice, err = s.noticePending(key)
+		return err
 	})
 	if ok {
-		w.WriteHeader(http.StatusNoContent)
+		writeJSON(w, out)
 	}
 }
 
@@ -481,7 +516,23 @@ func (s *Server) handlePortalLinkPassword(w http.ResponseWriter, r *http.Request
 	}
 	key := ""
 	name, ok := s.linkStep(w, c, KindUser, s.o.Portal != nil, req.Username, s.userName, func() (err error) {
-		key, err = s.o.Portal.PortalLinkPassword(r.Context(), strings.TrimSpace(req.Username), req.Link, req.Password)
+		typed := strings.TrimSpace(req.Username)
+		if s.o.Privacy != nil {
+			// The notice is read before the new password (SPEC §27.2); the
+			// link is checked first, so the answer tells nothing about a
+			// name without the right code.
+			if err = s.o.Portal.PortalLinkCheck(r.Context(), typed, req.Link); err != nil {
+				return err
+			}
+			_, k := s.o.Portal.PortalName(typed)
+			switch n, err := s.noticePending(k); {
+			case err != nil:
+				return err
+			case n > 0:
+				return ErrNoticeRequired
+			}
+		}
+		key, err = s.o.Portal.PortalLinkPassword(r.Context(), typed, req.Link, req.Password)
 		return err
 	})
 	if ok {

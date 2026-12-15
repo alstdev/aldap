@@ -1,0 +1,316 @@
+// Package privacy keeps the personal data records of vault and standalone
+// (SPEC §27): the settings of the section that override [privacy] of the
+// configuration, the data processing notice with its versions and the
+// records of acknowledgement. Every record lives in vault.db; nothing of
+// it exists in proxy.
+package privacy
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sort"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"aldap/internal/config"
+	"aldap/internal/events"
+	"aldap/internal/store"
+)
+
+// Store is what the package needs from internal/store.
+type Store interface {
+	Get(bucket, key string) ([]byte, error)
+	Put(bucket, key string, value []byte) error
+	Delete(bucket, key string) error
+	ForEach(bucket string, fn func(key string, value []byte) error) error
+}
+
+// Modes the section works in.
+const (
+	ModeVault      = "vault"
+	ModeStandalone = "standalone"
+)
+
+// Config holds what the service takes from the configuration.
+type Config struct {
+	// Mode is server.mode: vault or standalone.
+	Mode string
+	// Terms is [privacy] of the configuration.
+	Terms config.Privacy
+}
+
+// Validate checks the configuration of the service.
+func (c Config) Validate() error {
+	if c.Mode != ModeVault && c.Mode != ModeStandalone {
+		return fmt.Errorf("privacy: mode %q: the section works in vault and standalone", c.Mode)
+	}
+	return c.Terms.Validate()
+}
+
+// Basis is what the automatic sections of the notice are built from
+// besides the settings of the section. The caller reads it from the
+// configuration, the copies of the directory or the own directory.
+type Basis struct {
+	// OrgName is the name of the organization on the user page: the
+	// controller while none is set.
+	OrgName string
+	// Fields are the fields of people the service keeps.
+	Fields []Field
+	// Recipients are the applications and the fields each receives.
+	Recipients []Recipient
+	// Linux tells that the own directory keeps the data of sign-in to
+	// Linux servers (standalone with [directory.posix]).
+	Linux bool
+	// Channels names the kinds of the configured notification channels
+	// (shown beside the text «Transfer abroad»).
+	Channels []string
+	// People counts the people who can read the notice; -1 = unknown.
+	People int
+}
+
+// Options are the dependencies of the service.
+type Options struct {
+	Store  Store
+	Events events.Sink
+	Logger *slog.Logger
+	// Now returns the current time (time.Now when nil).
+	Now func() time.Time
+	// Basis returns the basis of the notice.
+	Basis func(ctx context.Context) (Basis, error)
+}
+
+// Sentinel errors, matched with errors.Is.
+var (
+	// ErrNoNotice: no version of the notice is published yet.
+	ErrNoNotice = errors.New("privacy: no version of the notice is published")
+	// ErrNotFound: no such version or record.
+	ErrNotFound = errors.New("privacy: not found")
+	// ErrInvalid: a value is outside its bounds; the message says which.
+	ErrInvalid = errors.New("privacy: invalid value")
+	// ErrOldVersion: the version read is no longer the current one.
+	ErrOldVersion = errors.New("privacy: a newer version of the notice is published")
+	// ErrUnchanged: publishing would repeat the version in force.
+	ErrUnchanged = errors.New("privacy: the notice did not change since the version in force")
+	// ErrNoController: neither the name of the controller nor the name of
+	// the organization is set, and a notice must name who processes the
+	// data.
+	ErrNoController = errors.New("privacy: the notice names no controller")
+)
+
+// Record keys of the bucket privacy.
+const (
+	keySettings      = "settings"
+	keyDraft         = "notice/draft"
+	keyVersionPrefix = "notice/v/"
+)
+
+// Service keeps the records of the section. It is safe for concurrent use.
+type Service struct {
+	st    Store
+	ev    events.Sink
+	log   *slog.Logger
+	now   func() time.Time
+	basis func(ctx context.Context) (Basis, error)
+	cfg   atomic.Pointer[Config]
+	// cur keeps the version in force once read; Publish replaces it.
+	cur atomic.Pointer[Version]
+	// mu serializes the changes: the settings, the draft, publishing and
+	// the records of acknowledgement.
+	mu sync.Mutex
+}
+
+// New returns the service of the section.
+func New(o Options, c Config) (*Service, error) {
+	if o.Store == nil || o.Basis == nil {
+		return nil, errors.New("privacy: a store and a basis are required")
+	}
+	if err := c.Validate(); err != nil {
+		return nil, err
+	}
+	s := &Service{st: o.Store, ev: o.Events, log: o.Logger, now: o.Now, basis: o.Basis}
+	if s.ev == nil {
+		s.ev = events.SinkFunc(func(events.Event) {})
+	}
+	if s.log == nil {
+		s.log = slog.New(slog.DiscardHandler)
+	}
+	if s.now == nil {
+		s.now = time.Now
+	}
+	s.cfg.Store(&c)
+	return s, nil
+}
+
+// Reload replaces the configuration.
+func (s *Service) Reload(c Config) error {
+	if err := c.Validate(); err != nil {
+		return err
+	}
+	s.cfg.Store(&c)
+	return nil
+}
+
+func (s *Service) config() *Config { return s.cfg.Load() }
+
+// Mode is the mode the service works in.
+func (s *Service) Mode() string { return s.config().Mode }
+
+// TermsOverride holds the values of [privacy] kept in the store; a nil
+// text or a missing number leaves the value of the configuration.
+type TermsOverride struct {
+	ControllerName *string `json:"controller_name,omitempty"`
+	Contact        *string `json:"contact,omitempty"`
+	// Days holds the numbers keyed as config.PrivacyRanges.
+	Days map[string]int `json:"days,omitempty"`
+}
+
+// Empty reports an override that changes nothing.
+func (o TermsOverride) Empty() bool {
+	return o.ControllerName == nil && o.Contact == nil && len(o.Days) == 0
+}
+
+// check returns the errors of the set values, one per key.
+func (o TermsOverride) check() map[string]error {
+	out := map[string]error{}
+	if v := o.ControllerName; v != nil {
+		if err := config.CheckPrivacyText(*v, config.MaxControllerName); err != nil {
+			out["controller_name"] = fmt.Errorf("controller_name %w", err)
+		}
+	}
+	if v := o.Contact; v != nil {
+		if err := config.CheckPrivacyText(*v, config.MaxPrivacyContact); err != nil {
+			out["contact"] = fmt.Errorf("contact %w", err)
+		}
+	}
+	known := map[string]config.PrivacyRange{}
+	for _, r := range config.PrivacyRanges {
+		known[r.Key] = r
+	}
+	for k, v := range o.Days {
+		r, ok := known[k]
+		switch {
+		case !ok:
+			out[k] = fmt.Errorf("%s is not a term of [privacy]", k)
+		case v < r.Min || v > r.Max:
+			out[k] = fmt.Errorf("%s must be %d-%d", k, r.Min, r.Max)
+		}
+	}
+	return out
+}
+
+// Validate checks the set values against their bounds.
+func (o TermsOverride) Validate() error {
+	bad := o.check()
+	keys := make([]string, 0, len(bad))
+	for k := range bad {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	if len(keys) > 0 {
+		return fmt.Errorf("%w: %w", ErrInvalid, bad[keys[0]])
+	}
+	return nil
+}
+
+// valid returns o without the values outside their bounds: a stored value
+// the bounds of a newer release refuse is ignored, like a missing one.
+func (o TermsOverride) valid() TermsOverride {
+	bad := o.check()
+	if bad["controller_name"] != nil {
+		o.ControllerName = nil
+	}
+	if bad["contact"] != nil {
+		o.Contact = nil
+	}
+	if len(o.Days) > 0 {
+		days := map[string]int{}
+		for k, v := range o.Days {
+			if bad[k] == nil {
+				days[k] = v
+			}
+		}
+		o.Days = days
+	}
+	return o
+}
+
+// Apply returns base with the set values of o.
+func (o TermsOverride) Apply(base config.Privacy) config.Privacy {
+	if v := o.ControllerName; v != nil {
+		base.ControllerName = *v
+	}
+	if v := o.Contact; v != nil {
+		base.Contact = *v
+	}
+	for k, v := range o.Days {
+		switch k {
+		case "grace_days":
+			base.GraceDays = v
+		case "anonymise_after_days":
+			base.AnonymiseAfterDays = v
+		case "copy_available_days":
+			base.CopyAvailableDays = v
+		case "breach_log_days":
+			base.BreachLogDays = v
+		case "postpone_max_days":
+			base.PostponeMaxDays = v
+		case "mass_guard":
+			base.MassGuard = v
+		case "change_notice_days":
+			base.ChangeNoticeDays = v
+		}
+	}
+	return base
+}
+
+// TermsOverride returns the values kept in the store.
+func (s *Service) TermsOverride() (TermsOverride, error) {
+	raw, err := s.st.Get(store.BucketPrivacy, keySettings)
+	if errors.Is(err, store.ErrNotFound) {
+		return TermsOverride{}, nil
+	}
+	if err != nil {
+		return TermsOverride{}, err
+	}
+	var o TermsOverride
+	if err := json.Unmarshal(raw, &o); err != nil {
+		return TermsOverride{}, fmt.Errorf("privacy: settings: %w", store.ErrCorrupted)
+	}
+	return o.valid(), nil
+}
+
+// Terms returns the values in force: the configuration with the values of
+// the store on top.
+func (s *Service) Terms() (config.Privacy, error) {
+	o, err := s.TermsOverride()
+	if err != nil {
+		return config.Privacy{}, err
+	}
+	return o.Apply(s.config().Terms), nil
+}
+
+// SetTermsOverride replaces the values kept in the store. An empty
+// override is a reset to the configuration.
+func (s *Service) SetTermsOverride(o TermsOverride) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if o.Empty() {
+		err := s.st.Delete(store.BucketPrivacy, keySettings)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil
+		}
+		return err
+	}
+	if err := o.Validate(); err != nil {
+		return err
+	}
+	raw, err := json.Marshal(o)
+	if err != nil {
+		return err
+	}
+	return s.st.Put(store.BucketPrivacy, keySettings, raw)
+}

@@ -53,6 +53,9 @@ type SessionInfo struct {
 	// ConfirmUntil is, with the own directory, until when a deletion or a
 	// mass action needs no 2FA code.
 	ConfirmUntil *time.Time `json:"confirm_until,omitempty"`
+	// Privacy tells that the section of personal data exists (vault and
+	// standalone).
+	Privacy bool `json:"privacy,omitempty"`
 }
 
 // Login is a new session; Session and CSRF are returned once.

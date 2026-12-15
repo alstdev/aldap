@@ -183,6 +183,8 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
 | `PUT settings` | admin | yes |
 | `GET sync/{profile}/held` | viewer | |
 | `POST sync/{profile}/held` | admin | yes |
+| `GET privacy/notice`, `PUT privacy/notice` | admin | |
+| `POST privacy/notice/publish`, `POST privacy/acknowledgements` | admin | a 2FA code every time |
 
 - The accounts come from the directory copies (`cache.mode = "replica"`), so the list and the card
   work without the directory. `filter` is `all`, `blocked`, `disabled` (the access state of the
@@ -211,6 +213,9 @@ Refusals of these calls:
 | `not_vault` | 409 | the action needs own passwords: `server.mode = "vault"` or `"standalone"` |
 | `not_standalone` | 404 | the filter `moved_no_password` of `GET users` outside `server.mode = "standalone"` |
 | `exists`, `ambiguous`, `held_changed`, `not_replica` | 409 | the state does not allow the action |
+| `no_notice` | 404 | no version of the notice is published |
+| `notice_changed`, `unchanged`, `controller_required` | 409 | another version was published meanwhile; nothing changed since the version in force; the notice would name no data controller |
+| `invalid_code` | 403 | the 2FA code of a publication or an export was not accepted |
 | `bad_request` | 400 | a value is missing or out of bounds |
 | `store_locked`, `unavailable` | 503 | the store is locked or the directory does not answer |
 
@@ -226,6 +231,7 @@ back to the configuration. Everything is checked before anything is written.
 | lifetime of new links, seconds (5 minutes to 72 hours) | `link_ttl_s` | both, with `[store]` |
 | end of the transition period of a profile | `PUT`/`DELETE apps/{profile}/transition` | `vault` |
 | user page: password generator (`kind`, `words`, `length`), name of the organization (`org_name`), support contacts (`support_contacts`), address of the terms of use (`terms_url`) | `page` | `vault` |
+| personal data: name of the data controller (`controller_name`), contact for questions about personal data (`contact`), the terms in days and `mass_guard` (`days`, keyed as in `[privacy]`) | `privacy` | `vault`, `standalone` |
 
 - Stored values are kept in the store, survive a restart and take precedence over the
   configuration file.
@@ -240,6 +246,23 @@ back to the configuration. Everything is checked before anything is written.
   the link of the configuration.
 - `policy.warnings` names the values in force that are weaker than recommended (`min_length`
   below 15, `breached_check = "off"`).
+
+### Privacy notice
+
+SPEC §27.1, §27.2; docs/api.md «Privacy». The calls exist in `server.mode = "vault"` and
+`"standalone"` only (`404 not_found` otherwise); `GET session` of the panel has `"privacy": true`
+there.
+
+- `GET privacy/notice` answers the state of the notice as `GET /v1/privacy/notice` of the core.
+  `PUT privacy/notice` saves the draft (`intro`, `where`, `abroad`, each with `uk` and `en`); a
+  draft changes nothing people see until it is published.
+- `POST privacy/notice/publish` with `{"version": <next>, "code": "<2FA code>"}` publishes the
+  next version (`201`). The number protects against a second click: once a version is
+  published, the same request is `409 notice_changed`.
+- `POST privacy/acknowledgements` with `{"version": N}` or `{"account": "NAME"}` and `"code"`
+  answers the records as CSV (`Content-Disposition: attachment`, `Cache-Control: no-store`).
+- A saved draft and an export emit `admin_action` with the action `notice_draft` or
+  `acks_export`; a publication emits `notice_published` with the version and the administrator.
 
 ### Own directory
 
@@ -366,11 +389,22 @@ name of the sign-in form is the account name, `DOMAIN\name` or the UPN.
 | `POST totp/start`, `POST totp/confirm` | signed in | connects 2FA |
 | `POST keys`, `POST keys/remove` | signed in | adds or removes an own SSH key (`standalone`) |
 | `POST details` | signed in | changes the fields the person changes (`standalone`) |
+| `GET notice` | none | the notice in force (`?lang=uk|en`); `404 no_notice` before the first version |
+| `POST notice` | step `notice` | records that the person read the version (`{"version": N}`) and opens the next step |
+| `POST link/notice` | none | the same in the password link flow, with the name and the code of the link |
 
 Sign-in:
 
 - `POST login` answers with a session and its `step`: empty (signed in), `totp` (the password was
-  right and 2FA is connected: the session opens only `login/code`) or `set_password` (below).
+  right and 2FA is connected: the session opens only `login/code`), `notice` or `set_password`
+  (below).
+- `notice` (SPEC §27.2): a version of the notice is published that the person has not read. It
+  comes after the 2FA code and before a password that must be set; the session opens only
+  `GET notice`, `POST notice` and `POST logout`. `POST notice` answers the session with the
+  step that follows. When the notice cannot be read the sign-in is refused with
+  `503 unavailable`, never let through without it. In the password link flow `link/check`
+  answers `"notice"` (the version to read, `0` for none), and `link/password` is
+  `409 notice_required` until `link/notice` has recorded it.
 - `POST login/code` ends the session of the first step and answers with a new one, so an
   identifier issued before the code never opens the account. A code works once. Sessions that
   wait for the code are bounded per account apart from the signed-in ones: starting sign-ins

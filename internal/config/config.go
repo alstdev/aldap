@@ -28,7 +28,7 @@ type Config struct {
 	Directory Directory `toml:"directory" doc:"Directory copy on disk, access state and the sync guard (server.mode = vault); the own directory (server.mode = standalone)."`
 	Vault     Vault     `toml:"vault" doc:"Own passwords (server.mode = vault): hash costs, password policy, links for setting a password."`
 	Web       Web       `toml:"web" doc:"Administrator panel and user page."`
-	Privacy   Privacy   `toml:"privacy" doc:"Personal data of the own directory (server.mode = standalone): the term a removed account keeps its data and the guard of mass actions."`
+	Privacy   Privacy   `toml:"privacy" doc:"Personal data (server.mode = vault or standalone): the controller and the contact of the data processing notice, the terms of keeping and deleting data and the guard of mass actions. An administrator may change them in the console; a value kept in the store takes precedence."`
 	Migration Migration `toml:"migration" doc:"Directory server the own directory is moved from (server.mode = standalone): it is only read, for the import and for keeping passwords at sign-in."`
 
 	// Upstreams and Profiles are keyed by name ([upstream.<name>], [profile.<name>]).
@@ -99,10 +99,17 @@ type DirectoryPosix struct {
 	SelfServiceKeys bool `toml:"self_service_keys" doc:"A user adds and removes the own SSH keys on the user page, confirming with the password and the 2FA code when it is connected. Otherwise only administrators change keys."`
 }
 
-// Privacy holds [privacy] (SPEC §27.5, §29.4): the keys of Stage 26d.
+// Privacy holds [privacy] (SPEC §27, §29.4).
 type Privacy struct {
-	GraceDays int `toml:"grace_days" doc:"Days (7-90) a user or group marked for deletion and a disabled account keep all their data and can be restored whole. Nothing is deleted for good yet: a marked entry stays until it is restored."`
-	MassGuard int `toml:"mass_guard" doc:"An action that disables or marks for deletion more accounts than this at once (1-1000) runs only after a separate confirmation of the list."`
+	ControllerName     string `toml:"controller_name" doc:"Name of the organization that processes the data of people, shown in the data processing notice (at most 128 characters). Empty: the organization name of the user page."`
+	Contact            string `toml:"contact" doc:"E-mail address or phone for the requests and questions of people about their data, shown in the notice (at most 256 characters)."`
+	GraceDays          int    `toml:"grace_days" doc:"Days (7-90) an account that lost access, and a user or group marked for deletion, keep all their data and can be restored whole."`
+	AnonymiseAfterDays int    `toml:"anonymise_after_days" doc:"Days (90-3650) after an account lost access before everything that identifies the person is deleted from it."`
+	CopyAvailableDays  int    `toml:"copy_available_days" doc:"Days (1-30) a prepared copy of data stays available to the person."`
+	BreachLogDays      int    `toml:"breach_log_days" doc:"Days (365-3650) the records of a closed data breach are kept."`
+	PostponeMaxDays    int    `toml:"postpone_max_days" doc:"Days (1-90) an administrator may postpone a planned deletion at a time."`
+	MassGuard          int    `toml:"mass_guard" doc:"An action or a pass of deletion that disables, marks for deletion or deletes more accounts than this at once (1-1000) runs only after a separate confirmation of the list."`
+	ChangeNoticeDays   int    `toml:"change_notice_days" doc:"Days (1-90) the user page shows a line about a change of the person's data."`
 }
 
 // Migration holds [migration] (SPEC §26.2, §26.3): the directory server

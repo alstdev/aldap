@@ -122,6 +122,9 @@ func (v Validator) Validate(c *Config) *Report {
 	v.validateAPI("api", &c.API, rep)
 	c.Directory.validate("directory", rep)
 	c.Privacy.validate("privacy", rep)
+	if c.Server.Mode != "vault" && c.Server.Mode != "standalone" && c.Privacy != DefaultPrivacy() {
+		rep.errorf("privacy", "needs server.mode = vault or standalone")
+	}
 	v.validateMigration("migration", &c.Migration, rep)
 	v.validateVault("vault", c, rep)
 	v.validateWeb("web", c, true, rep)
@@ -2162,17 +2165,77 @@ func (d *Directory) validate(path string, rep *Report) {
 // whole configuration).
 func (p *Privacy) Validate() error { return sectionError(p.validate, "privacy") }
 
+// PrivacyRange is a key of [privacy] that holds a number and its bounds.
+type PrivacyRange struct {
+	Key      string
+	Min, Max int
+}
+
+// PrivacyRanges are the bounds of the numbers of [privacy] (SPEC §27.5),
+// shared with the values an administrator keeps in the store.
+var PrivacyRanges = []PrivacyRange{
+	{"grace_days", 7, 90}, {"anonymise_after_days", 90, 3650}, {"copy_available_days", 1, 30},
+	{"breach_log_days", 365, 3650}, {"postpone_max_days", 1, 90}, {"mass_guard", 1, 1000},
+	{"change_notice_days", 1, 90},
+}
+
+// Bounds of the texts of [privacy] in characters.
+const (
+	MaxControllerName = 128
+	MaxPrivacyContact = 256
+)
+
+// Number returns the value of a number key of PrivacyRanges.
+func (p *Privacy) Number(key string) int {
+	switch key {
+	case "grace_days":
+		return p.GraceDays
+	case "anonymise_after_days":
+		return p.AnonymiseAfterDays
+	case "copy_available_days":
+		return p.CopyAvailableDays
+	case "breach_log_days":
+		return p.BreachLogDays
+	case "postpone_max_days":
+		return p.PostponeMaxDays
+	case "mass_guard":
+		return p.MassGuard
+	case "change_notice_days":
+		return p.ChangeNoticeDays
+	}
+	return 0
+}
+
+// CheckPrivacyText reports why a text of [privacy] cannot be shown in the
+// notice: too long, not UTF-8 or a control character.
+func CheckPrivacyText(v string, limit int) error {
+	switch {
+	case !utf8.ValidString(v):
+		return errors.New("must be valid UTF-8")
+	case utf8.RuneCountInString(v) > limit:
+		return fmt.Errorf("must be at most %d characters", limit)
+	case hasControl(v):
+		return errors.New("must not contain control characters")
+	}
+	return nil
+}
+
 // validate checks [privacy] (SPEC §27.5). The zero section is valid on its
 // own: a loaded configuration always has the defaults.
 func (p *Privacy) validate(path string, rep *Report) {
 	if *p == (Privacy{}) {
 		return
 	}
-	if p.GraceDays < 7 || p.GraceDays > 90 {
-		rep.errorf(path+".grace_days", "must be between 7 and 90")
+	if err := CheckPrivacyText(p.ControllerName, MaxControllerName); err != nil {
+		rep.errorf(path+".controller_name", "%v", err)
 	}
-	if p.MassGuard < 1 || p.MassGuard > 1000 {
-		rep.errorf(path+".mass_guard", "must be between 1 and 1000")
+	if err := CheckPrivacyText(p.Contact, MaxPrivacyContact); err != nil {
+		rep.errorf(path+".contact", "%v", err)
+	}
+	for _, r := range PrivacyRanges {
+		if v := p.Number(r.Key); v < r.Min || v > r.Max {
+			rep.errorf(path+"."+r.Key, "must be between %d and %d", r.Min, r.Max)
+		}
 	}
 }
 
@@ -2345,9 +2408,6 @@ func validateStandalone(c *Config, rep *Report) {
 		}
 		if c.Directory.Local.LDAPPasswordChange {
 			rep.errorf("directory.local.ldap_password_change", "needs server.mode = standalone")
-		}
-		if c.Privacy != DefaultPrivacy() {
-			rep.errorf("privacy", "needs server.mode = standalone")
 		}
 		if !migrationUnset(&c.Migration) {
 			rep.errorf("migration", "needs server.mode = standalone")

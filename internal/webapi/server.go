@@ -96,10 +96,13 @@ type Options struct {
 	Portal Portal
 	// Own is the own directory of server.mode = standalone (nil elsewhere:
 	// its calls answer 404).
-	Own    api.Directory
-	Events events.Sink
-	Logger *slog.Logger
-	Now    func() time.Time
+	Own api.Directory
+	// Privacy is the personal data section of server.mode = vault or
+	// standalone (nil elsewhere: its calls answer 404).
+	Privacy Privacy
+	Events  events.Sink
+	Logger  *slog.Logger
+	Now     func() time.Time
 	// Rand is the source of session identifiers and CSRF tokens (default
 	// crypto/rand).
 	Rand io.Reader
@@ -144,9 +147,13 @@ type Route struct {
 	// session (SPEC §25.8).
 	Own bool
 	// Step is the step of a sign-in the call belongs to (SPEC §22.2): ""
-	// for a session that is signed in, StepTOTP or StepSetPassword for one
-	// that waits for that step, "*" for any session.
+	// for a session that is signed in, StepTOTP, StepSetPassword or
+	// StepNotice for one that waits for that step, "*" for any session.
 	Step string
+	// Privacy marks a call of the personal data section: it exists only
+	// in server.mode = vault or standalone and answers 404 elsewhere,
+	// whatever the session (SPEC §27.1).
+	Privacy bool
 }
 
 type handlerFunc func(s *Server, w http.ResponseWriter, r *http.Request, c *call)
@@ -195,6 +202,10 @@ var routeTable = []route{
 	{Route: Route{Method: "POST", Path: adminPrefix + "admins/{account}/link", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleAdminLink},
 	{Route: Route{Method: "GET", Path: adminPrefix + "settings", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleSettings},
 	{Route: Route{Method: "PUT", Path: adminPrefix + "settings", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleSettingsPut},
+	{Route: Route{Method: "GET", Path: adminPrefix + "privacy/notice", App: AppAdmin, Privacy: true, Session: true, MinRole: admin}, h: (*Server).handleNoticeAdmin},
+	{Route: Route{Method: "PUT", Path: adminPrefix + "privacy/notice", App: AppAdmin, Privacy: true, Session: true, MinRole: admin}, h: (*Server).handleNoticeDraft},
+	{Route: Route{Method: "POST", Path: adminPrefix + "privacy/notice/publish", App: AppAdmin, Privacy: true, Session: true, MinRole: admin}, h: (*Server).handlePublish},
+	{Route: Route{Method: "POST", Path: adminPrefix + "privacy/acknowledgements", App: AppAdmin, Privacy: true, Session: true, MinRole: admin}, h: (*Server).handleAcks},
 	{Route: Route{Method: "GET", Path: adminPrefix + "sync/{profile}/held", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleHeld},
 	{Route: Route{Method: "POST", Path: adminPrefix + "sync/{profile}/held", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleHeldDecide},
 
@@ -238,7 +249,10 @@ var routeTable = []route{
 	{Route: Route{Method: "GET", Path: portalPrefix + "session", App: AppPortal, Session: true, Step: stepAny}, h: (*Server).handlePortalSession},
 	{Route: Route{Method: "POST", Path: portalPrefix + "logout", App: AppPortal, Session: true, Step: stepAny}, h: (*Server).handleLogout},
 	{Route: Route{Method: "POST", Path: portalPrefix + "link/check", App: AppPortal}, h: (*Server).handlePortalLinkCheck},
+	{Route: Route{Method: "POST", Path: portalPrefix + "link/notice", App: AppPortal, Privacy: true}, h: (*Server).handleLinkNotice},
 	{Route: Route{Method: "POST", Path: portalPrefix + "link/password", App: AppPortal}, h: (*Server).handlePortalLinkPassword},
+	{Route: Route{Method: "GET", Path: portalPrefix + "notice", App: AppPortal, Privacy: true}, h: (*Server).handleNotice},
+	{Route: Route{Method: "POST", Path: portalPrefix + "notice", App: AppPortal, Privacy: true, Session: true, Step: StepNotice}, h: (*Server).handleNoticeAck},
 	{Route: Route{Method: "GET", Path: portalPrefix + "account", App: AppPortal, Session: true}, h: (*Server).handlePortalAccount},
 	{Route: Route{Method: "POST", Path: portalPrefix + "password/set", App: AppPortal, Session: true, Step: StepSetPassword}, h: (*Server).handlePortalSetPassword},
 	{Route: Route{Method: "POST", Path: portalPrefix + "password/change", App: AppPortal, Session: true}, h: (*Server).handlePortalChangePassword},
@@ -636,7 +650,7 @@ func (s *Server) lookup(method, escaped string) (*route, map[string]string, []st
 	for i := range s.routes {
 		rt := &s.routes[i]
 		params, ok := matchSegments(rt.segs, segs)
-		if !ok || (rt.Own && s.o.Own == nil) {
+		if !ok || (rt.Own && s.o.Own == nil) || (rt.Privacy && s.o.Privacy == nil) {
 			continue
 		}
 		if rt.Method == method {

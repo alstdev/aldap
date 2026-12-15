@@ -1,0 +1,11 @@
+{{/* The data processing notice as the core writes it: the introduction and
+the sections of a core.NoticeDoc. */}}
+{{define "notice-runs"}}{{range .}}{{if .Code}}<span class="mono">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{end}}{{end}}
+{{define "notice-blocks"}}{{range .}}{{if .Para}}<p>{{template "notice-runs" .Para}}</p>
+{{end}}{{if .List}}<ul>{{range .List}}<li>{{template "notice-runs" .}}</li>{{end}}</ul>
+{{end}}{{end}}{{end}}
+{{define "notice-doc"}}{{template "notice-blocks" .Intro}}
+{{range $i, $s := .Sections}}<section class="doc-part" aria-labelledby="n{{$i}}">
+<h2 id="n{{$i}}">{{$s.Heading}}</h2>
+{{template "notice-blocks" $s.Blocks}}</section>
+{{end}}{{end}}

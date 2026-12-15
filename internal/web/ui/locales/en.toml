@@ -44,6 +44,7 @@ locks = "Locks"
 events = "Events"
 apps = "Applications"
 admins = "Administrators"
+privacy = "Personal data"
 settings = "Settings"
 
 [time]
@@ -315,6 +316,8 @@ admin_action = "Administrator action"
 settings_changed = "Settings changed"
 dir_changed = "Directory entry changed"
 dir_import = "Import into the directory"
+notice_published = "Data processing notice published"
+notice_acknowledged = "Data processing notice read"
 [event.lock_failures]
 one = "Temporary lock after {n} failed sign-in"
 other = "Temporary lock after {n} failed sign-ins"
@@ -622,6 +625,8 @@ other = "Enter at most {n} characters."
 [settings.unit]
 minutes = "minutes"
 characters = "characters"
+days = "days"
+accounts = "accounts"
 
 [event.lock_failures_from]
 one = "Temporary lock after {n} failed sign-in from {address}"
@@ -648,6 +653,8 @@ transition = "The end of the transition period is changed."
 capture = "The last day is changed."
 saved = "The settings are saved."
 changed = "Nothing was done: the state had already changed. The page shows what is true now."
+notice_saved = "The draft is saved. People see it after a new version is published."
+notice_published = "The new version is published. People read it at their next sign-in."
 no_storage = "Nothing was done: this action needs the storage, and the configuration file has none."
 
 [link]
@@ -696,6 +703,15 @@ sub = "Work account password"
 down = "This page cannot reach the service right now. Try again in a minute."
 back = "Back to your account"
 terms = "Terms of use"
+[portal.notice]
+title = "Data processing notice"
+version = "Version {n} of {date}"
+read = "I have read it"
+sign_out = "Sign out"
+next = "Next: the new password."
+[portal.notice.lead]
+step = "Read how the organisation processes your data. The account page opens after that."
+link = "Before you set a password, read how the organisation processes your data."
 [portal.username]
 hint = "The same one you use at work, for example j.smith"
 [portal.password]
@@ -1514,3 +1530,126 @@ plain = "Plain text"
 unknown = "Unknown form"
 unsupported = "not supported here"
 cost = "takes too long to check"
+
+[settings.days]
+one = "{n} day"
+other = "{n} days"
+[settings.accounts]
+one = "{n} account"
+other = "{n} accounts"
+[settings.privacy]
+title = "Personal data"
+law = "The terms of answering requests and the term of the log of actions with personal data are set by the law; they are not here."
+stale = "A change of the name, the contact or the terms makes the data processing notice out of date. Deletion follows the terms of the published version until a new one is published."
+[settings.privacy.controller]
+label = "Name of the data controller"
+hint = "The organisation that processes the data of people. Shown in the data processing notice."
+[settings.privacy.contact]
+label = "Contact for personal data questions"
+hint = "An e-mail address or a phone for requests and questions of people."
+[settings.privacy.grace]
+label = "Grace period"
+hint = "How long everything is kept after the access is closed and the access can be restored without losses."
+[settings.privacy.anonymise]
+label = "Anonymisation"
+hint = "How long after the access is closed everything that identifies the person is deleted from the record."
+[settings.privacy.copy]
+label = "How long a copy of data is available"
+hint = "For how many days a person can download the prepared copy of their data."
+[settings.privacy.postpone]
+label = "Postpone a deletion by at most"
+hint = "At a time; it can be postponed again."
+[settings.privacy.mass_guard]
+label = "Hold a deletion above"
+hint = "When one pass concerns more accounts, the deletion waits for a confirmation."
+[settings.privacy.breach]
+label = "How long to keep breach records"
+hint = "From the day the breach is closed."
+[settings.privacy.changes]
+label = "How long to show changes of data"
+hint = "The block «Changes of your data» on the user page."
+
+[privacy]
+title = "Personal data"
+lead = "Requests of people about their data, retention terms, data breaches and the data processing notice."
+sections = "Sections of personal data"
+[privacy.section]
+notice = "Notice"
+[privacy.notice]
+current = "Current version"
+version = "{n} of {date}"
+read = "Have read it"
+read_of = "{read} of {people}"
+url = "Address without sign-in"
+draft = "Text of the administrator"
+intro = "Introduction"
+where = "Where the data is kept"
+abroad = "Transfer abroad"
+lang_uk = "Українською"
+lang_en = "English"
+channels = "Configured notification channels: {channels}. ALDAP does not know where their services are located: write whether data is transferred abroad."
+save = "Save the draft"
+auto = "Sections built automatically"
+auto_section = "Section"
+auto_source = "Where it comes from"
+preview = "Preview the notice"
+publish = "Publishing"
+publish_text = "Everyone sees the new version at the next sign-in to the user page and has to read it. Deletion will follow the terms of the new version."
+publish_button = "Publish version {n}"
+up_to_date = "The published version matches the settings and the text. There is nothing to publish."
+acks = "Records of acknowledgement"
+acks_text = "Who read which version and when. Kept until the person is anonymised."
+acks_what = "What to export"
+acks_version = "One version"
+acks_person = "One person"
+acks_version_label = "Version"
+acks_user = "User name"
+acks_export = "Export CSV"
+acks_user_error = "Enter the user name whose records to export."
+changed = "The draft or the settings were changed while this page was open. Check it and publish again."
+unchanged = "The published version already matches the settings and the text. There is nothing to publish."
+[privacy.notice.text_error]
+one = "The draft is not saved: each text must be at most {n} character long."
+other = "The draft is not saved: each text must be at most {n} characters long."
+[privacy.notice.stale]
+title = "The notice is out of date"
+text = "{reasons} Publish a new version so that the text matches the settings; until then deletion follows the terms of version {n}."
+[privacy.notice.no_controller]
+title = "The data controller is not named"
+text = "The notice must name the organisation that processes the data. Set the name of the data controller or the name of the organisation in the settings."
+link = "Open the settings"
+publish = "The notice can be published once the settings name the data controller."
+[privacy.notice.none]
+title = "The notice is not published yet"
+text = "People do not see the notice until the first version is published. Check the text and publish it."
+[privacy.reason]
+controller = "The name of the data controller was changed."
+contact = "The contact for personal data questions was changed."
+fields = "The fields with personal data were changed."
+source = "The mode was changed."
+recipients = "The applications or the fields they receive were changed."
+grace_days = "The grace period was changed."
+anonymise_after_days = "The anonymisation term was changed."
+change_notice_days = "The period of showing changes of data was changed."
+text = "The text of the administrator was changed."
+[privacy.auto]
+who = "Settings: name of the controller, contact"
+data = "Fields marked «personal data»"
+data_vault = "Attributes the applications receive"
+source = "The mode and the import"
+purpose = "The same for everyone: legitimate interest"
+recipients = "Applications: the name and the fields the application receives"
+terms = "Terms of personal data"
+rights = "The same text; the contact from the settings"
+changes = "Settings: for how many days changes are shown"
+[privacy.channel]
+telegram = "Telegram"
+virola = "Virola"
+ntfy = "ntfy"
+email = "e-mail"
+webhook = "webhook"
+[privacy.preview]
+title = "Preview of the notice"
+lead = "This is how people will see version {n} after it is published."
+langs = "Language of the notice"
+back = "Back to the notice"

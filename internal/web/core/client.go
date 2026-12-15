@@ -112,6 +112,8 @@ var codeErrors = map[string]error{
 	"session_required": ErrSession, "invalid_credentials": ErrCredentials, "busy": ErrBusy,
 	"step_up_required": ErrStepUp, "invalid_code": ErrCode, "code_required": ErrCodeRequired, "invalid_link": ErrLink,
 	"csrf_failed": ErrCSRF, "store_locked": ErrStoreLocked, "policy": ErrPolicy,
+	"notice_required": ErrNoticeRequired, "notice_changed": ErrNoticeChanged, "unchanged": ErrUnchanged,
+	"controller_required": ErrControllerRequired,
 	// A refused token or source is a fault of the deployment, not of the
 	// person: the page says the service is not available.
 	"unauthorized": ErrUnavailable, "forbidden_source": ErrUnavailable, "wrong_role": ErrUnavailable,
@@ -226,7 +228,8 @@ func New(o Options) (*Client, error) {
 }
 
 // do sends one call. in is encoded as the JSON body when not nil; out
-// receives the JSON answer when not nil.
+// receives the JSON answer when not nil, or the answer as it is when it
+// is a *[]byte.
 func (c *Client) do(ctx context.Context, who Caller, method, path string, in, out any) error {
 	return c.sendJSON(ctx, c.hc, who, method, path, in, out)
 }
@@ -304,6 +307,11 @@ func (c *Client) send(ctx context.Context, hc *http.Client, who Caller, method, 
 			Import: e.Import, Line: e.Line}
 	}
 	if out == nil || resp.StatusCode == http.StatusNoContent {
+		return nil
+	}
+	if raw, ok := out.(*[]byte); ok {
+		// A file the page hands over as it is (an export).
+		*raw = data
 		return nil
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))

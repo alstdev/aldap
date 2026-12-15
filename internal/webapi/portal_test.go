@@ -337,7 +337,7 @@ func TestPortal_Link(t *testing.T) {
 			t.Errorf("%s: %d web_login_fail{link_invalid}", tc.name, got)
 		}
 	}
-	if r := check("uma", linkCode); r.status != http.StatusNoContent || uma.link != linkCode {
+	if r := check("uma", linkCode); r.status != http.StatusOK || uma.link != linkCode {
 		t.Fatalf("right pair: %d %s", r.status, r.body)
 	}
 	set := func(name, link, password string) resp {
@@ -691,7 +691,8 @@ func TestPortal_Answers(t *testing.T) {
 // screens work without a session, and no call of the page asks for an
 // administrator role.
 func TestPortal_Routes(t *testing.T) {
-	open := map[string]bool{"GET info": true, "POST login": true, "POST link/check": true, "POST link/password": true}
+	open := map[string]bool{"GET info": true, "POST login": true, "POST link/check": true, "POST link/password": true,
+		"POST link/notice": true, "GET notice": true}
 	n := 0
 	for _, rt := range Routes() {
 		if rt.App != AppPortal {
@@ -712,8 +713,8 @@ func TestPortal_Routes(t *testing.T) {
 			t.Errorf("%s: a step without a session", name)
 		}
 	}
-	if n != 15 {
-		t.Errorf("%d calls of the page, want 15", n)
+	if n != 18 {
+		t.Errorf("%d calls of the page, want 18", n)
 	}
 }
 
@@ -861,6 +862,10 @@ func TestPortalRoutes_NoDirectoryChanges(t *testing.T) {
 		"POST " + portalPrefix + "logout",
 		"POST " + portalPrefix + "link/check",
 		"POST " + portalPrefix + "link/password",
+		// The acknowledgement of the notice is kept by the core, not in
+		// the directory.
+		"POST " + portalPrefix + "link/notice",
+		"POST " + portalPrefix + "notice",
 		"POST " + portalPrefix + "password/set",
 		"POST " + portalPrefix + "password/change",
 		"POST " + portalPrefix + "totp/start",

@@ -1,0 +1,27 @@
+{{define "content"}}{{template "top" .}}
+<main class="column column-card doc">
+<div class="head">
+<h1>{{.T "portal.notice.title"}}</h1>
+<span class="lead muted">{{.T "portal.notice.version" "n" .Version "date" .Date}}</span>
+</div>
+{{if eq .Kind "step"}}<p class="strong">{{.T "portal.notice.lead.step"}}</p>
+{{else if eq .Kind "link"}}<p class="strong">{{.T "portal.notice.lead.link"}}</p>
+{{end}}{{template "notice-doc" .Doc}}
+{{if eq .Kind "step"}}<form class="single-form" method="post" action="/sign-in/notice" data-once>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="version" value="{{.Version}}">
+<button class="btn btn-wide" type="submit">{{.T "portal.notice.read"}}</button>
+</form>
+<form class="single-form" method="post" action="/sign-out">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<button class="btn-plain btn-wide" type="submit">{{.T "portal.notice.sign_out"}}</button>
+</form>
+{{else if eq .Kind "link"}}<form class="single-form" method="post" action="/set-password/notice" data-once>
+<input type="hidden" name="csrf" value="{{.FormToken}}">
+<input type="hidden" name="username" value="{{.Username}}">
+<input type="hidden" name="code" value="{{.Code}}">
+<input type="hidden" name="version" value="{{.Version}}">
+<button class="btn btn-wide" type="submit">{{.T "portal.notice.read"}}</button>
+<span class="lead">{{.T "portal.notice.next"}}</span>
+</form>
+{{end}}</main>{{template "foot" .}}{{end}}

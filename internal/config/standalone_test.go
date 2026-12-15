@@ -62,7 +62,13 @@ func TestValidate_StandaloneRules(t *testing.T) {
 		{"privacy_grace_high", standaloneTOML + "[privacy]\ngrace_days = 91\n", "privacy.grace_days", "must be between 7 and 90"},
 		{"privacy_guard_zero", standaloneTOML + "[privacy]\nmass_guard = 0\n", "privacy.mass_guard", "must be between 1 and 1000"},
 		{"privacy_guard_high", standaloneTOML + "[privacy]\nmass_guard = 1001\n", "privacy.mass_guard", "must be between 1 and 1000"},
-		{"privacy_in_vault", "[server]\nmode = \"vault\"\n" + testStore + "[privacy]\nmass_guard = 5\n" + minimalTOML, "privacy", "needs server.mode = standalone"},
+		{"privacy_in_proxy", minimalTOML + "[privacy]\nmass_guard = 5\n", "privacy", "needs server.mode = vault or standalone"},
+		{"privacy_change_notice_low", standaloneTOML + "[privacy]\nchange_notice_days = 0\n", "privacy.change_notice_days", "must be between 1 and 90"},
+		{"privacy_change_notice_high", standaloneTOML + "[privacy]\nchange_notice_days = 91\n", "privacy.change_notice_days", "must be between 1 and 90"},
+		{"privacy_copy_high", standaloneTOML + "[privacy]\ncopy_available_days = 31\n", "privacy.copy_available_days", "must be between 1 and 30"},
+		{"privacy_anonymise_below_grace", standaloneTOML + "[privacy]\ngrace_days = 90\nanonymise_after_days = 89\n", "privacy.anonymise_after_days", "must be between 90 and 3650"},
+		{"privacy_contact_long", standaloneTOML + "[privacy]\ncontact = \"" + strings.Repeat("a", 257) + "\"\n", "privacy.contact", "at most 256 characters"},
+		{"privacy_controller_control", standaloneTOML + "[privacy]\ncontroller_name = \"Example\\tOrg\"\n", "privacy.controller_name", "control characters"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -95,11 +101,14 @@ func TestValidate_StandaloneValid(t *testing.T) {
 	if rep := validate(mustLoad(t, standaloneTOML+"[directory.posix]\nenabled = false\nuid_min = 2000\nhome = \"/srv/home/{uid}\"\nshell = \"/usr/bin/zsh\"\n")); !rep.OK() {
 		t.Errorf("valid [directory.posix]: %v", rep)
 	}
-	if c.Privacy != (Privacy{GraceDays: 30, MassGuard: 20}) {
+	if c.Privacy != DefaultPrivacy() || c.Privacy.AnonymiseAfterDays != 1095 || c.Privacy.ChangeNoticeDays != 7 {
 		t.Errorf("[privacy] defaults (SPEC §29.4): %+v", c.Privacy)
 	}
 	if err := (&Privacy{GraceDays: 30}).Validate(); err == nil || !strings.Contains(err.Error(), "privacy.mass_guard") {
 		t.Errorf("section check: %v", err)
+	}
+	if rep := validate(mustLoad(t, vaultLocal("")+"[privacy]\ncontroller_name = \"Example Org\"\ncontact = \"privacy@example.org\"\nchange_notice_days = 90\n")); !rep.OK() {
+		t.Errorf("[privacy] in vault: %v", rep)
 	}
 	if rep := validate(mustLoad(t, standaloneTOML+"[privacy]\ngrace_days = 7\nmass_guard = 1000\n")); !rep.OK() {
 		t.Errorf("valid [privacy]: %v", rep)
@@ -138,7 +147,8 @@ func TestValidate_StandaloneValid(t *testing.T) {
 // [directory.local] is an error, among them the keys of later stages.
 func TestValidate_StandaloneUnknownKey(t *testing.T) {
 	t.Parallel()
-	for _, key := range []string{"[directory.posix]\nnonsense = 1", "[privacy]\nanonymise_after_days = 1095"} {
+	for _, key := range []string{"[directory.posix]\nnonsense = 1", "[privacy]\nsignin_history_days = 180", "[privacy]\naccess_log_days = 1095",
+		"[privacy]\nrequest_consider_days = 10", "[privacy]\nrequest_due_days = 30"} {
 		section := strings.Trim(strings.SplitN(key, "\n", 2)[0], "[]")
 		if _, err := loadString(t, standaloneTOML+key+"\n"); err == nil || !strings.Contains(err.Error(), section) {
 			t.Errorf("%s: want an unknown key error, got %v", key, err)

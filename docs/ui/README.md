@@ -88,6 +88,7 @@ The mockups use only features that work in the supported browsers (`SPEC.md` §2
 | `admin-privacy-breach.html` | A data breach: facts, decisions on notifying, closing with a summary |
 | `admin-privacy-compliance.html` | Personal data, «Compliance»: the checklist and the export of the register of processing |
 | `admin-privacy-notice.html` | Personal data, «Notice»: an out-of-date notice, the text of the administrator in two languages, the sections built automatically, publishing, the export of acknowledgements |
+| `admin-privacy-notice-preview.html` | Personal data, preview of the next version of the notice as people will see it, with the choice of language (composed of `portal-notice-public.html` in the frame of the console) |
 | `admin-settings-privacy.html` | Settings with the section of personal data; of the editable sections only this one is shown |
 | `admin-user-log.html` | User card with the section «Log of actions with personal data»; of the card only the heading and this section are shown |
 

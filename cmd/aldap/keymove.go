@@ -51,7 +51,7 @@ const keyLen = 64
 
 // keyBuckets are the buckets keyed by account key; the panel 2FA and its
 // links carry adminKeyPrefix before it.
-var keyBuckets = []string{store.BucketPasswords, store.BucketTOTP, store.BucketLinks, store.BucketBlocks}
+var keyBuckets = []string{store.BucketPasswords, store.BucketTOTP, store.BucketLinks, store.BucketBlocks, store.BucketNoticeAcks}
 
 // keySource is what the running generation knows about the accounts of an
 // upstream: the accounts of every copy and of the administrator

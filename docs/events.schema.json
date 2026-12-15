@@ -27,7 +27,7 @@
         "totp_enrolled", "totp_reset", "self_enrolled",
         "web_login_ok", "web_login_fail", "web_blocked",
         "admin_action", "settings_changed",
-        "dir_changed", "dir_import"
+        "dir_changed", "dir_import", "notice_published", "notice_acknowledged"
       ]
     },
     "level": { "type": "string", "enum": ["low", "medium", "high"] },
@@ -134,6 +134,38 @@
               "unchanged": { "type": "integer", "minimum": 0 },
               "skipped": { "type": "integer", "minimum": 0 },
               "passwords": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "notice_published" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["version", "by"],
+            "additionalProperties": false,
+            "properties": {
+              "version": { "type": "integer", "minimum": 1 },
+              "by": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "notice_acknowledged" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["account", "version"],
+            "additionalProperties": false,
+            "properties": {
+              "account": { "type": "string" },
+              "version": { "type": "integer", "minimum": 1 }
             }
           }
         }
@@ -323,7 +355,7 @@
             "required": ["action", "target", "by", "role"],
             "additionalProperties": false,
             "properties": {
-              "action": { "enum": ["block", "unblock", "link_create", "link_revoke", "totp_reset", "unlock", "transition_set", "transition_reset", "admin_link_create", "settings_change", "sync_approve", "sync_reject", "dir_create", "dir_update", "dir_delete", "dir_restore", "dir_bulk", "dir_import", "dir_capture_set", "dir_capture_reset"] },
+              "action": { "enum": ["block", "unblock", "link_create", "link_revoke", "totp_reset", "unlock", "transition_set", "transition_reset", "admin_link_create", "settings_change", "sync_approve", "sync_reject", "dir_create", "dir_update", "dir_delete", "dir_restore", "dir_bulk", "dir_import", "dir_capture_set", "dir_capture_reset", "notice_draft", "acks_export"] },
               "target": { "type": "string" },
               "by": { "type": "string" },
               "role": { "enum": ["viewer", "operator", "admin"] }

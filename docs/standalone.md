@@ -62,8 +62,10 @@ allow = ["uid", "cn", "mail", "memberOf"]
 | `privacy.grace_days` | `30` | 7–90: how long a user or group marked for deletion is kept ([below](#deletion-and-restore)) |
 | `privacy.mass_guard` | `20` | 1–1000: a mass action that changes more users than this needs a confirmation of the list |
 
-Refused in `standalone`: `[upstream.*]` (the own directory has no upstream). `directory.local`,
-`directory.posix` and `privacy` other than the defaults outside `standalone` are refused too.
+Refused in `standalone`: `[upstream.*]` (the own directory has no upstream). `directory.local`
+and `directory.posix` other than the defaults outside `standalone` are refused too, and so is
+`privacy` other than the defaults outside `vault` and `standalone`. The other keys of `[privacy]`
+are in docs/config.md.
 
 ## Profiles
 

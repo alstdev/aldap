@@ -63,7 +63,8 @@ func bodyOf(e *env, rt Route) any {
 func panelRoutes() []Route {
 	var out []Route
 	for _, rt := range Routes() {
-		if rt.MinRole != "" && !strings.HasPrefix(rt.Path, adminPrefix+"dir/") {
+		// The own directory and personal data have tests of their own.
+		if rt.MinRole != "" && !strings.HasPrefix(rt.Path, adminPrefix+"dir/") && !rt.Privacy {
 			out = append(out, rt)
 		}
 	}

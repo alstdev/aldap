@@ -353,12 +353,14 @@ type fakeUser struct {
 	password    string
 	dirPassword string
 	transition  bool
-	noAccess    bool
-	secret      []byte
-	enrolled    bool
-	last        uint64
-	link        string
-	pending     []byte
+	// required marks a password that must be changed.
+	required bool
+	noAccess bool
+	secret   []byte
+	enrolled bool
+	last     uint64
+	link     string
+	pending  []byte
 	// sshKeys are the fingerprints of the own SSH keys and fields the
 	// values of the custom fields of the own entry at version.
 	sshKeys []string
@@ -453,7 +455,9 @@ func (p *fakePortal) PortalSignIn(ctx context.Context, name, password string) (U
 	case u.password == "" || password != u.password:
 		return UserSignIn{Reason: ReasonInvalid, Checked: true}, nil
 	case u.enrolled:
-		return UserSignIn{User: user, Checked: true, Step: StepTOTP}, nil
+		return UserSignIn{User: user, Checked: true, Step: StepTOTP, Required: u.required}, nil
+	case u.required:
+		return UserSignIn{User: user, Checked: true, Step: StepSetPassword, Required: true}, nil
 	}
 	if p.onSignIn != nil {
 		p.onSignIn(u.key)

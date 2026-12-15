@@ -93,6 +93,8 @@ type fakeCore struct {
 	imp *fakeImport
 	// dir is the own directory of a core in standalone.
 	dir *fakeDir
+	// privacy is the personal data section; nil for a core without it.
+	privacy *fakePrivacy
 }
 
 func newFakeCore() *fakeCore {
@@ -199,7 +201,7 @@ func (f *fakeCore) AdminLogin(_ context.Context, who core.Caller, kind, username
 func (f *fakeCore) sessionInfo(kind string) core.SessionInfo {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	s := core.SessionInfo{Account: testUser, Kind: kind, Role: f.role, Expires: testNow.Add(time.Hour), Version: f.version}
+	s := core.SessionInfo{Account: testUser, Kind: kind, Role: f.role, Expires: testNow.Add(time.Hour), Version: f.version, Privacy: f.privacy != nil}
 	if f.dir != nil && f.dir.confirmUntil != nil {
 		until := *f.dir.confirmUntil
 		s.ConfirmUntil = &until
@@ -377,6 +379,9 @@ func (f *fakeCore) AdminSettings(_ context.Context, who core.Caller) (core.Setti
 	}
 	if f.mode == core.ModeProxy || f.noStore {
 		s.NTHash = nil
+	}
+	if f.privacy == nil {
+		s.Privacy = nil
 	}
 	return s, nil
 }
@@ -665,7 +670,24 @@ func sampleSettings() core.Settings {
 	page := core.UserPageSettings{Generator: core.Generator{Kind: "words", Words: 5, Length: 20}, OrgName: "Example Org", SupportContacts: "help@example.org"}
 	return core.Settings{Mode: core.ModeVault, Policy: &core.PolicySettings{Configured: pol, Effective: pol, Warnings: []string{}},
 		Link: core.LinkSettings{ConfiguredS: 1800, EffectiveS: 1800, MinS: 300, MaxS: 86400},
-		Page: &core.PageSettings{Configured: page, Effective: page}}
+		Page: &core.PageSettings{Configured: page, Effective: page}, Privacy: samplePrivacySettings()}
+}
+
+// samplePrivacySettings are the settings of personal data in the mockups;
+// the core sends them only with the section.
+func samplePrivacySettings() *core.PrivacySettings {
+	terms := func() core.PrivacyTerms {
+		return core.PrivacyTerms{ControllerName: "Example Org", Contact: "privacy@example.org", Days: map[string]int{
+			"grace_days": 30, "anonymise_after_days": 1095, "copy_available_days": 7, "breach_log_days": 1095,
+			"postpone_max_days": 30, "mass_guard": 20, "change_notice_days": 7,
+		}}
+	}
+	return &core.PrivacySettings{Configured: terms(), Effective: terms(), Stored: core.PrivacyOverride{Days: map[string]int{}},
+		Ranges: []core.PrivacyRange{
+			{Key: "grace_days", Min: 7, Max: 90}, {Key: "anonymise_after_days", Min: 90, Max: 3650}, {Key: "copy_available_days", Min: 1, Max: 30},
+			{Key: "breach_log_days", Min: 365, Max: 3650}, {Key: "postpone_max_days", Min: 1, Max: 90}, {Key: "mass_guard", Min: 1, Max: 1000},
+			{Key: "change_notice_days", Min: 1, Max: 90},
+		}}
 }
 
 // sampleOverview is the overview of docs/ui/mockups/*/admin-overview.html.

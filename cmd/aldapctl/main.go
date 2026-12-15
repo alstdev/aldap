@@ -122,6 +122,11 @@ type opts struct {
 	update     bool
 	apply      bool
 	source     bool
+	// Personal data (privacy commands).
+	texts         string
+	noticeVersion int
+	user          string
+	setList       stringList
 }
 
 // stringList is a flag that may be given several times.
@@ -184,6 +189,10 @@ var optFlagDocs = map[string]flagDoc{
 	"update":        {"update", "", "change existing entries that differ from the file"},
 	"apply":         {"apply", "", "import after the check is confirmed (default: only the check)"},
 	"source":        {"source", "", "import from the server of [migration] instead of a file"},
+	"texts":         {"texts", "FILE", "JSON file with the texts of the notice: intro, where, abroad, each with en and uk"},
+	"version":       {"version", "N", "the version of the data processing notice"},
+	"user":          {"user", "NAME", "the user name of a person"},
+	"set":           {"set", "KEY=VALUE", "set a value kept in the store; repeat for more; an empty value returns to the configuration"},
 }
 
 // command is one CLI command (SPEC §8).
@@ -263,6 +272,12 @@ var commands = []command{
 	{name: "dir field restore", args: "<name>", summary: "bring back a field marked deleted with its values", mutating: true, min: 1, max: 1, run: cmdDirFieldRestore},
 	{name: "dir import", summary: "check a file against the own directory; --apply imports it, --update also changes existing entries", mutating: true, flags: []string{"file", "file-format", "source", "unit", "update", "apply", "json"}, run: cmdDirImport},
 	{name: "dir apply", summary: "import a file that describes the wanted state: new entries are created, differing ones updated, nothing is deleted", mutating: true, flags: []string{"file", "file-format", "source", "unit", "json"}, run: cmdDirApply},
+	{name: "privacy notice", summary: "the data processing notice: version in force, who read it, whether it is out of date (vault and standalone modes)", flags: []string{"json"}, run: cmdPrivacyNotice},
+	{name: "privacy notice draft", summary: "save the texts of the notice from --texts as the draft; people see them once published", mutating: true, flags: []string{"texts"}, run: cmdPrivacyDraft},
+	{name: "privacy notice publish", summary: "publish the draft as the next version; everyone reads it at the next sign-in", mutating: true, run: cmdPrivacyPublish},
+	{name: "privacy acknowledgements", summary: "records of acknowledgement of one --version or one --user as CSV", flags: []string{"version", "user", "out", "force"}, run: cmdPrivacyAcks},
+	{name: "privacy settings", summary: "settings of [privacy] in force and where each comes from", flags: []string{"json"}, run: cmdPrivacySettings},
+	{name: "privacy settings set", summary: "change settings of [privacy] kept in the store (--set KEY=VALUE)", mutating: true, flags: []string{"set"}, run: cmdPrivacySettingsSet},
 	{name: "admin init", summary: "create the password hash and 2FA secret files of the emergency administrator of the panel in --dir (offline)", flags: []string{"dir"}, run: cmdAdminInit},
 	{name: "admin totp-show", summary: "show the 2FA secret of the emergency administrator (IPC socket only)", run: cmdAdminTOTPShow},
 	{name: "bundle", summary: "support bundle: config without secrets, events, versions, health, metrics", flags: []string{"out", "force", "events"}, run: cmdBundle},
@@ -368,6 +383,10 @@ func newFlagSet(o *opts) *flag.FlagSet {
 	fs.BoolVar(&o.update, "update", false, "")
 	fs.BoolVar(&o.apply, "apply", false, "")
 	fs.BoolVar(&o.source, "source", false, "")
+	fs.StringVar(&o.texts, "texts", "", "")
+	fs.IntVar(&o.noticeVersion, "version", 0, "")
+	fs.StringVar(&o.user, "user", "", "")
+	fs.Var(&o.setList, "set", "")
 	return fs
 }
 

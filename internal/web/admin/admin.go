@@ -87,6 +87,12 @@ type Core interface {
 	AdminImportKept(ctx context.Context, who core.Caller, id string) (core.ImportCheck, error)
 	AdminImport(ctx context.Context, who core.Caller, id, confirm, code string) (core.ImportCheck, error)
 	AdminImportCapture(ctx context.Context, who core.Caller, until *time.Time) (core.ImportInfo, error)
+
+	// Personal data (vault and standalone).
+	AdminNotice(ctx context.Context, who core.Caller) (core.NoticeAdmin, error)
+	AdminNoticeDraft(ctx context.Context, who core.Caller, texts core.NoticeTexts) (core.NoticeAdmin, error)
+	AdminNoticePublish(ctx context.Context, who core.Caller, version int, code string) (core.NoticeVersion, error)
+	AdminAcknowledgements(ctx context.Context, who core.Caller, version int, account, code string) ([]byte, error)
 }
 
 // Paths of the panel.
@@ -199,6 +205,7 @@ func New(o Options) (*Handler, error) {
 	h.groupRoutes()
 	h.fieldRoutes()
 	h.importRoutes()
+	h.privacyRoutes()
 	return h, nil
 }
 
@@ -323,15 +330,17 @@ func (p *panelPage) Pills(label string, items []filterView) pillsView {
 func (p *panelPage) Vault() bool { return core.OwnPasswords(p.Mode) }
 
 // navKeys is the main menu in its order; own marks the pages of the own
-// directory, which exist in standalone only.
+// directory, which exist in standalone only, and privacy the section of
+// personal data, which an administrator of vault or standalone sees.
 var navKeys = []struct {
-	href, key string
-	own       bool
+	href, key    string
+	own, privacy bool
 }{
-	{pathHome, "nav.overview", false}, {pathUsers, "nav.users", false}, {pathDir, "nav.directory", true},
-	{pathGroupList, "nav.groups", true}, {pathFieldList, "nav.fields", true},
-	{pathImport, "nav.import", true}, {pathLocks, "nav.locks", false}, {pathEvents, "nav.events", false},
-	{pathApps, "nav.apps", false}, {pathAdmins, "nav.admins", false}, {pathSettings, "nav.settings", false},
+	{pathHome, "nav.overview", false, false}, {pathUsers, "nav.users", false, false}, {pathDir, "nav.directory", true, false},
+	{pathGroupList, "nav.groups", true, false}, {pathFieldList, "nav.fields", true, false},
+	{pathImport, "nav.import", true, false}, {pathLocks, "nav.locks", false, false}, {pathEvents, "nav.events", false, false},
+	{pathApps, "nav.apps", false, false}, {pathAdmins, "nav.admins", false, false}, {pathPrivacy, "nav.privacy", false, true},
+	{pathSettings, "nav.settings", false, false},
 }
 
 var roleKeys = map[string]string{core.RoleAdmin: "role.admin", core.RoleOperator: "role.operator", core.RoleViewer: "role.viewer"}
@@ -365,7 +374,7 @@ func (h *Handler) panel(w http.ResponseWriter, r *http.Request, titleKey string)
 		p.Notice = p.T(key)
 	}
 	for _, n := range navKeys {
-		if n.own && !p.Standalone() {
+		if (n.own && !p.Standalone()) || (n.privacy && (!sess.Privacy || sess.Role != core.RoleAdmin)) {
 			continue
 		}
 		current := r.URL.Path == n.href || (n.href != pathHome && strings.HasPrefix(r.URL.Path, n.href+"/"))

@@ -99,7 +99,19 @@ var (
 	// The mockup draws the QR code as a drawing, and drawings are not
 	// read; the page shows an image, whose text is.
 	qrText = texts{"en": {"@QR code for the authenticator app"}, "uk": {"@QR-код для застосунку-автентифікатора"}}
+	// The mockups of the notice draw the header and the line under the
+	// page of SPEC §32.7, which the pages get in Stage 32.
+	noticeHeader = texts{"en": {"Example Org Work account"}, "uk": {"Example Org Робочий обліковий запис"}}
+	noticeFrame  = texts{"en": {"Example Org Work account password", "Licences"}, "uk": {"Example Org Пароль робочого облікового запису", "Ліцензії"}} //nolint:misspell // the text of the interface
 )
+
+// noticeLang is the language of the notice the browser of the test reads.
+func (e *env) noticeLang() string {
+	if strings.HasPrefix(e.lang, "uk") {
+		return "uk"
+	}
+	return "en"
+}
 
 // TestPages_MatchMockups compares the pages with their mockups, text by
 // text, in both languages (SPEC §22.1).
@@ -153,6 +165,19 @@ func TestPages_MatchMockups(t *testing.T) {
 			e.signIn()
 			return e.act(pathApp, nil)
 		}, onlyPage: qrText},
+		{mockup: "portal-notice-public.html", open: func(e *env) resp {
+			e.core.notice = loadNotice(e.t, e.noticeLang())
+			return e.get(pathNotice)
+		}, onlyMockup: noticeHeader, onlyPage: noticeFrame},
+		{mockup: "portal-notice.html", open: func(e *env) resp {
+			e.core.notice = loadNotice(e.t, e.noticeLang())
+			e.signIn()
+			return e.get(pathNoticeStep)
+		}, onlyMockup: noticeHeader, onlyPage: noticeFrame},
+		{mockup: "portal-set-password-notice.html", open: func(e *env) resp {
+			e.core.notice = loadNotice(e.t, e.noticeLang())
+			return e.post(pathLink, linkForm(testUser, testLink))
+		}, onlyMockup: noticeHeader, onlyPage: noticeFrame},
 	}
 	for _, lang := range []string{"en", "uk"} {
 		for _, tc := range cases {

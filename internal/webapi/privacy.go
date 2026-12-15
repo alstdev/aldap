@@ -1,0 +1,333 @@
+package webapi
+
+// This file: the personal data section (SPEC §27) in server.mode = vault
+// or standalone: the data processing notice on the user page, its
+// acknowledgement as a step of the sign-in and of the password link, and
+// its console page.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"aldap/internal/api"
+	"aldap/internal/privacy"
+)
+
+// StepNotice is the step of a session that waits until the person reads the data
+// processing notice (SPEC §27.2); only the notice and the sign-out are
+// open.
+const StepNotice = "notice"
+
+// Actions of admin_action of the section.
+const (
+	ActionNoticeDraft = "notice_draft"
+	ActionAcksExport  = "acks_export"
+)
+
+// ErrNoticeRequired refuses a password set with a link before the person
+// read the notice in force.
+var ErrNoticeRequired = errors.New("webapi: the data processing notice must be read first")
+
+// Privacy serves the personal data section (nil outside server.mode =
+// vault or standalone: its calls answer 404 and the user page has no
+// notice). Its errors wrap the sentinels of internal/privacy and
+// internal/api.
+type Privacy interface {
+	// NoticeVersion returns the version in force; privacy.ErrNoNotice
+	// before the first one.
+	NoticeVersion() (*privacy.Version, error)
+	// NoticePending returns the version the account reads first; 0 when
+	// none.
+	NoticePending(key string) (int, error)
+	// Acknowledge records that the account read version n;
+	// privacy.ErrOldVersion when n is no longer the version in force.
+	Acknowledge(key, account string, n int) error
+	// NoticeAdmin returns what the console shows of the notice.
+	NoticeAdmin(ctx context.Context) (NoticeAdmin, error)
+	// SetNoticeDraft keeps the texts of the administrator.
+	SetNoticeDraft(t privacy.Texts) error
+	// PublishNotice publishes the draft as version n, the next one.
+	PublishNotice(ctx context.Context, by string, n int) (privacy.VersionInfo, error)
+	// Acknowledgements exports the records of one version or of one
+	// person, named by the user name, as CSV with the number of rows.
+	Acknowledgements(version int, account string) ([]byte, int, error)
+}
+
+// Notice is a version of the notice in one language.
+type Notice struct {
+	Version   int         `json:"version"`
+	Published time.Time   `json:"published"`
+	Doc       privacy.Doc `json:"doc"`
+}
+
+// NoticeAdmin is what the console shows of the notice.
+type NoticeAdmin = api.PrivacyNotice
+
+// NoticeAckRequest acknowledges a version of the notice.
+type NoticeAckRequest struct {
+	Version int `json:"version"`
+}
+
+// LinkNoticeRequest acknowledges the notice in the password link flow.
+type LinkNoticeRequest struct {
+	Username string `json:"username"`
+	Link     string `json:"link"`
+	Version  int    `json:"version"`
+}
+
+// LinkCheck is the answer to a right name and code of a link.
+type LinkCheck struct {
+	// Notice is the version of the notice the person reads before the
+	// new password; 0 when none.
+	Notice int `json:"notice"`
+}
+
+// PublishRequest publishes the draft; Version is the number the console
+// showed, so a second click does not publish twice.
+type PublishRequest struct {
+	Version int    `json:"version"`
+	Code    string `json:"code"`
+}
+
+// AcksRequest exports the records of acknowledgement of one version or of
+// one person.
+type AcksRequest struct {
+	Version int    `json:"version,omitempty"`
+	Account string `json:"account,omitempty"`
+	Code    string `json:"code"`
+}
+
+// PrivacySettings are the settings of personal data with where each value
+// comes from.
+type PrivacySettings = api.PrivacySettings
+
+// privacyOn returns the section or writes 404: outside vault and
+// standalone it does not exist.
+func (s *Server) privacyOn(w http.ResponseWriter) (Privacy, bool) {
+	if s.o.Privacy == nil {
+		writeError(w, http.StatusNotFound, "not_found", "no such call")
+		return nil, false
+	}
+	return s.o.Privacy, true
+}
+
+// privacyError maps the errors of the section to answers.
+func (s *Server) privacyError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, privacy.ErrNoNotice):
+		writeError(w, http.StatusNotFound, "no_notice", "no version of the notice is published")
+	case errors.Is(err, privacy.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "no such record")
+	case errors.Is(err, privacy.ErrInvalid):
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+	case errors.Is(err, privacy.ErrOldVersion):
+		writeError(w, http.StatusConflict, "notice_changed", "another version of the notice is in force; read it again")
+	case errors.Is(err, privacy.ErrUnchanged):
+		writeError(w, http.StatusConflict, "unchanged", "the notice did not change since the version in force")
+	case errors.Is(err, privacy.ErrNoController):
+		writeError(w, http.StatusConflict, "controller_required", "set the name of the controller first")
+	default:
+		s.panelError(w, err)
+	}
+}
+
+// noticeLang is the language of a notice the page asks for.
+func noticeLang(r *http.Request) string {
+	if r.URL.Query().Get("lang") == privacy.LangUK {
+		return privacy.LangUK
+	}
+	return privacy.LangEN
+}
+
+// handleNotice answers the version in force, without sign-in (SPEC
+// §27.2): the page /notice and the step of the sign-in read it.
+func (s *Server) handleNotice(w http.ResponseWriter, r *http.Request, _ *call) {
+	p, ok := s.privacyOn(w)
+	if !ok {
+		return
+	}
+	v, err := p.NoticeVersion()
+	if err != nil {
+		s.privacyError(w, err)
+		return
+	}
+	writeJSON(w, Notice{Version: v.N, Published: v.Published, Doc: v.Doc(noticeLang(r))})
+}
+
+// noticePending returns the version the account reads first; without the
+// section, none.
+func (s *Server) noticePending(key string) (int, error) {
+	if s.o.Privacy == nil {
+		return 0, nil
+	}
+	return s.o.Privacy.NoticePending(key)
+}
+
+// withNotice puts the notice before the step a signed-in session waits
+// for (SPEC §27.2): the person reads it first, then sets a password if
+// one is due.
+func (s *Server) withNotice(sess *session) error {
+	n, err := s.noticePending(sess.key)
+	if err != nil || n == 0 {
+		return err
+	}
+	sess.next, sess.step = sess.step, StepNotice
+	return nil
+}
+
+// handleNoticeAck records that the person read the notice and opens the
+// step after it.
+func (s *Server) handleNoticeAck(w http.ResponseWriter, r *http.Request, c *call) {
+	var req NoticeAckRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	p, ok := s.privacyOn(w)
+	if !ok {
+		return
+	}
+	if err := p.Acknowledge(c.sess.key, c.sess.account, req.Version); err != nil && !errors.Is(err, privacy.ErrNoNotice) {
+		s.privacyError(w, err)
+		return
+	}
+	s.sessions.setStep(c.sid, c.sess.next)
+	c.sess.step, c.sess.next = c.sess.next, ""
+	writeJSON(w, s.portalSession(c.sess))
+}
+
+// handleLinkNotice records the acknowledgement of the notice in the
+// password link flow: the name and the code of the link prove the person,
+// and the link stays valid for the password.
+func (s *Server) handleLinkNotice(w http.ResponseWriter, r *http.Request, c *call) {
+	var req LinkNoticeRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	if _, ok := s.privacyOn(w); !ok {
+		return
+	}
+	var ackErr error
+	_, ok := s.linkStep(w, c, KindUser, s.o.Portal != nil, req.Username, s.userName, func() error {
+		name := strings.TrimSpace(req.Username)
+		if err := s.o.Portal.PortalLinkCheck(r.Context(), name, req.Link); err != nil {
+			return err
+		}
+		account, key := s.o.Portal.PortalName(name)
+		ackErr = s.o.Privacy.Acknowledge(key, account, req.Version)
+		return nil
+	})
+	if !ok {
+		return
+	}
+	if ackErr != nil && !errors.Is(ackErr, privacy.ErrNoNotice) {
+		s.privacyError(w, ackErr)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleNoticeAdmin(w http.ResponseWriter, r *http.Request, _ *call) {
+	p, ok := s.privacyOn(w)
+	if !ok {
+		return
+	}
+	out, err := p.NoticeAdmin(r.Context())
+	if err != nil {
+		s.privacyError(w, err)
+		return
+	}
+	writeJSON(w, out)
+}
+
+// handleNoticeDraft keeps the texts of the administrator. The draft
+// changes nothing people see until it is published.
+func (s *Server) handleNoticeDraft(w http.ResponseWriter, r *http.Request, c *call) {
+	var req privacy.Texts
+	if !decode(w, r, &req) {
+		return
+	}
+	p, ok := s.privacyOn(w)
+	if !ok {
+		return
+	}
+	if err := p.SetNoticeDraft(req); err != nil {
+		s.privacyError(w, err)
+		return
+	}
+	s.action(c, ActionNoticeDraft, "notice")
+	s.handleNoticeAdmin(w, r, c)
+}
+
+// handlePublish publishes the next version; it asks for a 2FA code every
+// time (SPEC §27.1).
+func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request, c *call) {
+	var req PublishRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	p, ok := s.privacyOn(w)
+	if !ok {
+		return
+	}
+	if !s.checkCode(c, req.Code, s.o.Now()) {
+		writeError(w, http.StatusForbidden, "invalid_code", "the code was not accepted")
+		return
+	}
+	v, err := p.PublishNotice(r.Context(), c.sess.account, req.Version)
+	if err != nil {
+		s.privacyError(w, err)
+		return
+	}
+	writeJSON(w, v)
+}
+
+// handleAcks exports the records of acknowledgement; it asks for a 2FA
+// code every time (SPEC §27.1).
+func (s *Server) handleAcks(w http.ResponseWriter, r *http.Request, c *call) {
+	var req AcksRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	p, ok := s.privacyOn(w)
+	if !ok {
+		return
+	}
+	req.Account = strings.TrimSpace(req.Account)
+	if (req.Version > 0) == (req.Account != "") {
+		writeError(w, http.StatusBadRequest, "bad_request", "choose one version or one person")
+		return
+	}
+	if !s.checkCode(c, req.Code, s.o.Now()) {
+		writeError(w, http.StatusForbidden, "invalid_code", "the code was not accepted")
+		return
+	}
+	out, _, err := p.Acknowledgements(req.Version, req.Account)
+	if err != nil {
+		s.privacyError(w, err)
+		return
+	}
+	target, file := req.Account, "acknowledgements-"+req.Account+".csv"
+	if req.Version > 0 {
+		target, file = fmt.Sprintf("version %d", req.Version), fmt.Sprintf("acknowledgements-v%d.csv", req.Version)
+	}
+	s.action(c, ActionAcksExport, target)
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+safeFileName(file)+`"`)
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(out) //nolint:errcheck // the client went away
+}
+
+// safeFileName keeps the characters a file name in a header can carry.
+func safeFileName(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_', r == '.':
+			return r
+		}
+		return '_'
+	}, s)
+}

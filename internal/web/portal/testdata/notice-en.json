@@ -1,0 +1,234 @@
+{
+	"version": 4,
+	"published": "2026-12-14T09:30:00Z",
+	"doc": {
+		"lang": "en",
+		"intro": [
+			{
+				"para": [
+					{
+						"text": "Example Org keeps a record of its employees and gives them access to work applications. This notice describes which of your data this needs, where it comes from, who receives it and how long it is kept."
+					}
+				]
+			}
+		],
+		"sections": [
+			{
+				"id": "who",
+				"heading": "Who processes your data",
+				"blocks": [
+					{
+						"para": [
+							{
+								"text": "Example Org. Questions about your data: "
+							},
+							{
+								"text": "privacy@example.org",
+								"code": true
+							}
+						]
+					}
+				]
+			},
+			{
+				"id": "data",
+				"heading": "What data",
+				"blocks": [
+					{
+						"para": [
+							{
+								"text": "First name, last name, user name, e-mail address, phones, position, department, employee number, unit, groups, SSH keys; the state of access, blocks with their reason, the date of the password change, whether an authenticator app is connected. The password is stored so that nobody can read it."
+							}
+						]
+					}
+				]
+			},
+			{
+				"id": "source",
+				"heading": "Where the data comes from",
+				"blocks": [
+					{
+						"para": [
+							{
+								"text": "From the employees who keep the record, and from the previous record system of the organisation."
+							}
+						]
+					}
+				]
+			},
+			{
+				"id": "purpose",
+				"heading": "Purpose and legal ground",
+				"blocks": [
+					{
+						"para": [
+							{
+								"text": "Keeping the record of employees and signing in to work applications. The legal ground is the legitimate interest of Example Org (Article 11 of the Law of Ukraine «On Personal Data Protection»). The «I have read it» button only confirms that you have read this text; it is not consent."
+							}
+						]
+					}
+				]
+			},
+			{
+				"id": "recipients",
+				"heading": "Who receives the data",
+				"blocks": [
+					{
+						"para": [
+							{
+								"text": "Work applications of the organisation, each only the fields it needs:"
+							}
+						]
+					},
+					{
+						"list": [
+							[
+								{
+									"text": "Mail: user name, e-mail address, first name, last name"
+								}
+							],
+							[
+								{
+									"text": "VPN: user name, groups"
+								}
+							],
+							[
+								{
+									"text": "Linux servers: user name, groups, SSH keys"
+								}
+							]
+						]
+					}
+				]
+			},
+			{
+				"id": "abroad",
+				"heading": "Transfer abroad",
+				"blocks": [
+					{
+						"para": [
+							{
+								"text": "Not transferred."
+							}
+						]
+					}
+				]
+			},
+			{
+				"id": "terms",
+				"heading": "How long the data is kept",
+				"blocks": [
+					{
+						"list": [
+							[
+								{
+									"text": "While you have access to the work applications."
+								}
+							],
+							[
+								{
+									"text": "After the access is closed, everything is kept for 30 days so that a mistake can be corrected; then the password and the authenticator app are deleted."
+								}
+							],
+							[
+								{
+									"text": "3 years after the access is closed, everything that can identify you is deleted."
+								}
+							],
+							[
+								{
+									"text": "The log of actions with your data and closed requests: until the end of the next year."
+								}
+							],
+							[
+								{
+									"text": "Backups and logs kept elsewhere follow the rules of the organisation."
+								}
+							]
+						]
+					}
+				]
+			},
+			{
+				"id": "where",
+				"heading": "Where the data is kept",
+				"blocks": [
+					{
+						"para": [
+							{
+								"text": "On a server of the organisation in Ukraine."
+							}
+						]
+					}
+				]
+			},
+			{
+				"id": "rights",
+				"heading": "Your rights",
+				"blocks": [
+					{
+						"list": [
+							[
+								{
+									"text": "To know which of your data is processed, where it comes from, why and who receives it."
+								}
+							],
+							[
+								{
+									"text": "To get a copy of your data."
+								}
+							],
+							[
+								{
+									"text": "To ask to correct inaccurate data."
+								}
+							],
+							[
+								{
+									"text": "To ask to delete data or to restrict its processing."
+								}
+							],
+							[
+								{
+									"text": "To object to the processing."
+								}
+							],
+							[
+								{
+									"text": "To complain to the personal data protection authority or to a court."
+								}
+							]
+						]
+					},
+					{
+						"para": [
+							{
+								"text": "You can send a request on the account page or in writing: "
+							},
+							{
+								"text": "privacy@example.org",
+								"code": true
+							},
+							{
+								"text": ". The answer comes within 30 days, free of charge."
+							}
+						]
+					}
+				]
+			},
+			{
+				"id": "changes",
+				"heading": "Changes of your data",
+				"blocks": [
+					{
+						"para": [
+							{
+								"text": "If the organisation changes or deletes your data or restricts access to it, the account page shows a line about it for 7 days."
+							}
+						]
+					}
+				]
+			}
+		]
+	}
+}

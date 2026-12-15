@@ -58,6 +58,9 @@ type SessionInfo struct {
 	// ConfirmUntil is, in server.mode = standalone, until when a deletion
 	// or a mass action needs no 2FA code; absent once that time passed.
 	ConfirmUntil *time.Time `json:"confirm_until,omitempty"`
+	// Privacy tells that the personal data section exists (server.mode =
+	// vault or standalone); its pages are for the role admin.
+	Privacy bool `json:"privacy,omitempty"`
 }
 
 // Login is the answer to a sign-in: the only place the session identifier
@@ -86,7 +89,7 @@ func (s *Server) handleAdminInfo(w http.ResponseWriter, _ *http.Request, c *call
 
 func (s *Server) info(c *call, sess *session, now time.Time) SessionInfo {
 	out := SessionInfo{Account: sess.account, Kind: sess.kind, Role: sess.role,
-		Expires: s.sessions.expiry(sess).UTC(), StepUpRequired: now.Sub(sess.verified) > c.st.stepUp, Version: s.o.Version}
+		Expires: s.sessions.expiry(sess).UTC(), StepUpRequired: now.Sub(sess.verified) > c.st.stepUp, Version: s.o.Version, Privacy: s.o.Privacy != nil}
 	if until := confirmUntil(c, sess); s.o.Own != nil && until.After(now) {
 		until = until.UTC()
 		out.ConfirmUntil = &until

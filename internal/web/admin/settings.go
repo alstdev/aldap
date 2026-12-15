@@ -26,6 +26,27 @@ const (
 // fieldOrder marks a longest password that is shorter than the shortest.
 const fieldOrder = "max_length_order"
 
+// Names of the texts of personal data in the settings form.
+const (
+	fieldController = "controller_name"
+	fieldContact    = "privacy_contact"
+)
+
+// privacyNumbers are the numbers of personal data in the order of the
+// page: the key the core names them by (the field of the form), the prefix
+// of their texts and their unit. A key the core does not send has no
+// field.
+var privacyNumbers = []struct{ key, prefix string }{
+	{"grace_days", "settings.privacy.grace."}, {"anonymise_after_days", "settings.privacy.anonymise."},
+	{"copy_available_days", "settings.privacy.copy."}, {"postpone_max_days", "settings.privacy.postpone."},
+	{"mass_guard", "settings.privacy.mass_guard."}, {"breach_log_days", "settings.privacy.breach."},
+	{"change_notice_days", "settings.privacy.changes."},
+}
+
+// privacyAccounts is the number of personal data counted in accounts; the
+// others are days.
+const privacyAccounts = "mass_guard"
+
 // optionView is one choice of a field.
 type optionView struct {
 	Value   string
@@ -51,6 +72,8 @@ type settingView struct {
 	Max     int
 	Unit    string
 	Options []optionView
+	// Mono shows the value of a text field in a monospace font.
+	Mono bool
 	// Error says what value the field takes, when it was refused.
 	Error string
 }
@@ -62,6 +85,9 @@ type settingsPage struct {
 	Links     []settingView
 	Generator []settingView
 	Page      []settingView
+	// Privacy holds the settings of personal data; empty without the
+	// section.
+	Privacy []settingView
 	// Breached warns that new passwords are not compared with the list
 	// of leaked ones.
 	Breached string
@@ -95,6 +121,9 @@ type settingsForm struct {
 	linkMinutes                           string
 	generatorKind, generatorWords, genLen string
 	orgName, support, terms               string
+	controller, contact                   string
+	// days holds the numbers of personal data by their key.
+	days map[string]string
 }
 
 // formOf fills the form with the values in force.
@@ -110,6 +139,13 @@ func formOf(s core.Settings) settingsForm {
 		f.generatorKind, f.generatorWords, f.genLen = e.Generator.Kind, strconv.Itoa(e.Generator.Words), strconv.Itoa(e.Generator.Length)
 		f.orgName, f.support, f.terms = e.OrgName, e.SupportContacts, e.TermsURL
 	}
+	if pr := s.Privacy; pr != nil {
+		e := pr.Effective
+		f.controller, f.contact, f.days = e.ControllerName, e.Contact, map[string]string{}
+		for _, r := range pr.Ranges {
+			f.days[r.Key] = strconv.Itoa(e.Days[r.Key])
+		}
+	}
 	return f
 }
 
@@ -117,6 +153,10 @@ func formOf(s core.Settings) settingsForm {
 func formFrom(r *http.Request) settingsForm {
 	get := func(name string) string { return strings.TrimSpace(r.PostForm.Get(name)) }
 	on := func(name string) bool { return r.PostForm.Get(name) != "" }
+	days := map[string]string{}
+	for _, n := range privacyNumbers {
+		days[n.key] = get(n.key)
+	}
 	return settingsForm{
 		minLength: get("min_length"), maxLength: get("max_length"), history: get("history"),
 		upper: on("require_upper"), lower: on("require_lower"), digit: on("require_digit"), symbol: on("require_symbol"),
@@ -124,7 +164,8 @@ func formFrom(r *http.Request) settingsForm {
 		linkMinutes:   get("link_minutes"),
 		generatorKind: get("generator_kind"), generatorWords: get("generator_words"), genLen: get("generator_length"),
 		orgName: get("org_name"), support: strings.TrimSpace(strings.ReplaceAll(r.PostForm.Get("support_contacts"), "\r\n", "\n")),
-		terms: get("terms_url"),
+		terms:      get("terms_url"),
+		controller: get(fieldController), contact: get(fieldContact), days: days,
 	}
 }
 
@@ -145,53 +186,15 @@ func (h *Handler) settings(w http.ResponseWriter, r *http.Request) {
 // fields; refused names the fields whose values were not accepted.
 func (h *Handler) settingsPage(w http.ResponseWriter, base *panelPage, s core.Settings, form settingsForm, refused map[string]bool, status int) {
 	p := settingsPage{panelPage: base, Form: base.Admin()}
-	// item takes the prefix of the texts of a value: its label and hint.
-	item := func(prefix, name, value string) settingView {
-		return settingView{Label: p.T(prefix + "label"), Hint: p.T(prefix + "hint"), Value: value, Name: name, Kind: fieldText, Input: value}
-	}
-	number := func(prefix, name, value, input string, minValue, maxValue int, unit string) settingView {
-		v := item(prefix, name, value)
-		v.Kind, v.Input, v.Min, v.Max, v.Unit = fieldNumber, input, minValue, maxValue, unit
-		if p.Form {
-			v.Hint = p.T("settings.bounds", "hint", v.Hint, "min", p.Num(minValue), "max", p.Num(maxValue))
-		}
-		if refused[name] {
-			v.Error = p.T("settings.number_error", "min", p.Num(minValue), "max", p.Num(maxValue))
-		}
-		return v
-	}
-	check := func(prefix, name string, effective, checked bool) settingView {
-		v := item(prefix, name, p.T("settings.no"))
-		if effective {
-			v.Value = p.T("settings.yes")
-		}
-		v.Kind, v.Checked = fieldCheck, checked
-		return v
-	}
-	text := func(prefix, name, effective, input, kind string, limit int) settingView {
-		v := item(prefix, name, orDash(effective))
-		v.Kind, v.Input, v.Max = kind, input, limit
-		if refused[name] {
-			v.Error = p.N("settings.text_error", limit)
-		}
-		return v
-	}
-	// terms takes the message of a refused address: the scheme, not the
-	// length, is what is usually wrong.
-	terms := func(v settingView) settingView {
-		if v.Error != "" {
-			v.Error = p.T("settings.terms.error")
-		}
-		return v
-	}
+	f := settingFields{p: &p, refused: refused}
 	cat := p.Catalog()
-	link := number("settings.link.", "link_minutes", cat.Span(time.Duration(s.Link.EffectiveS)*time.Second), form.linkMinutes,
+	link := f.number("settings.link.", "link_minutes", cat.Span(time.Duration(s.Link.EffectiveS)*time.Second), form.linkMinutes,
 		int(s.Link.MinS/60), int(s.Link.MaxS/60), p.T("settings.unit.minutes"))
 	p.Links = []settingView{link}
 	if pol := s.Policy; pol != nil && p.Vault() {
 		e := pol.Effective
 		chars := p.T("settings.unit.characters")
-		minLength := number("settings.min_length.", "min_length", p.N("settings.characters", e.MinLength), form.minLength,
+		minLength := f.number("settings.min_length.", "min_length", p.N("settings.characters", e.MinLength), form.minLength,
 			core.PolicyMinLength, core.PolicyMaxMinLength, chars)
 		for _, w := range pol.Warnings {
 			switch w {
@@ -205,24 +208,24 @@ func (h *Handler) settingsPage(w http.ResponseWriter, base *panelPage, s core.Se
 		if e.History > 0 {
 			history = p.N("settings.history.count", e.History)
 		}
-		maxLength := number("settings.max_length.", "max_length", p.N("settings.characters", e.MaxLength), form.maxLength, core.PolicyMinLength, core.PolicyMaxLength, chars)
+		maxLength := f.number("settings.max_length.", "max_length", p.N("settings.characters", e.MaxLength), form.maxLength, core.PolicyMinLength, core.PolicyMaxLength, chars)
 		if refused[fieldOrder] {
 			maxLength.Error = p.T("settings.max_length.error")
 		}
 		p.Policy = []settingView{minLength, maxLength,
-			check("settings.require_upper.", "require_upper", e.RequireUpper, form.upper),
-			check("settings.require_lower.", "require_lower", e.RequireLower, form.lower),
-			check("settings.require_digit.", "require_digit", e.RequireDigit, form.digit),
-			check("settings.require_symbol.", "require_symbol", e.RequireSymbol, form.symbol),
-			check("settings.ascii_only.", "ascii_only", e.ASCIIOnly, form.ascii),
-			check("settings.deny_username.", "deny_username", e.DenyUsername, form.denyUsername),
-			number("settings.history.", "history", history, form.history, 0, core.PolicyMaxHistory, ""),
+			f.check("settings.require_upper.", "require_upper", e.RequireUpper, form.upper),
+			f.check("settings.require_lower.", "require_lower", e.RequireLower, form.lower),
+			f.check("settings.require_digit.", "require_digit", e.RequireDigit, form.digit),
+			f.check("settings.require_symbol.", "require_symbol", e.RequireSymbol, form.symbol),
+			f.check("settings.ascii_only.", "ascii_only", e.ASCIIOnly, form.ascii),
+			f.check("settings.deny_username.", "deny_username", e.DenyUsername, form.denyUsername),
+			f.number("settings.history.", "history", history, form.history, 0, core.PolicyMaxHistory, ""),
 		}
 	}
 	if pg := s.Page; pg != nil && p.Vault() {
 		e := pg.Effective
 		words, chars := p.T("settings.generator.kind.words"), p.T("settings.generator.kind.chars")
-		kind := item("settings.generator.kind.", "generator_kind", chars)
+		kind := f.item("settings.generator.kind.", "generator_kind", chars)
 		if e.Generator.Kind == core.GeneratorWords {
 			kind.Value = words
 		}
@@ -232,15 +235,18 @@ func (h *Handler) settingsPage(w http.ResponseWriter, base *panelPage, s core.Se
 			{Value: core.GeneratorChars, Label: chars, Checked: form.generatorKind != core.GeneratorWords},
 		}
 		p.Generator = []settingView{kind,
-			number("settings.generator.words.", "generator_words", p.Num(e.Generator.Words), form.generatorWords, core.GeneratorMinWords, core.GeneratorMaxWords, ""),
-			number("settings.generator.length.", "generator_length", p.N("settings.characters", e.Generator.Length), form.genLen,
+			f.number("settings.generator.words.", "generator_words", p.Num(e.Generator.Words), form.generatorWords, core.GeneratorMinWords, core.GeneratorMaxWords, ""),
+			f.number("settings.generator.length.", "generator_length", p.N("settings.characters", e.Generator.Length), form.genLen,
 				core.GeneratorMinLength, core.GeneratorMaxLength, p.T("settings.unit.characters")),
 		}
 		p.Page = []settingView{
-			text("settings.org_name.", "org_name", e.OrgName, form.orgName, fieldText, core.OrgNameMaxLen),
-			text("settings.support.", "support_contacts", e.SupportContacts, form.support, fieldArea, core.SupportMaxLen),
-			terms(text("settings.terms.", "terms_url", e.TermsURL, form.terms, fieldURL, core.TermsMaxLen)),
+			f.text("settings.org_name.", "org_name", e.OrgName, form.orgName, fieldText, core.OrgNameMaxLen),
+			f.text("settings.support.", "support_contacts", e.SupportContacts, form.support, fieldArea, core.SupportMaxLen),
+			f.terms(f.text("settings.terms.", "terms_url", e.TermsURL, form.terms, fieldURL, core.TermsMaxLen)),
 		}
+	}
+	if pr := s.Privacy; pr != nil && p.Vault() {
+		p.Privacy = f.privacy(pr, form)
 	}
 	if status != http.StatusOK {
 		p.Error = p.T("settings.error")
@@ -249,6 +255,81 @@ func (h *Handler) settingsPage(w http.ResponseWriter, base *panelPage, s core.Se
 		p.NT = &ntView{Enabled: nt.Enabled, Group: nt.Group, Accounts: p.Num(nt.Accounts)}
 	}
 	h.render.Render(w, status, "settings", p)
+}
+
+// settingFields builds the views of the values of the settings page.
+type settingFields struct {
+	p *settingsPage
+	// refused names the fields whose values were not accepted.
+	refused map[string]bool
+}
+
+// item takes the prefix of the texts of a value: its label and hint.
+func (f settingFields) item(prefix, name, value string) settingView {
+	return settingView{Label: f.p.T(prefix + "label"), Hint: f.p.T(prefix + "hint"), Value: value, Name: name, Kind: fieldText, Input: value}
+}
+
+func (f settingFields) number(prefix, name, value, input string, minValue, maxValue int, unit string) settingView {
+	v := f.item(prefix, name, value)
+	v.Kind, v.Input, v.Min, v.Max, v.Unit = fieldNumber, input, minValue, maxValue, unit
+	if f.p.Form {
+		v.Hint = f.p.T("settings.bounds", "hint", v.Hint, "min", f.p.Num(minValue), "max", f.p.Num(maxValue))
+	}
+	if f.refused[name] {
+		v.Error = f.p.T("settings.number_error", "min", f.p.Num(minValue), "max", f.p.Num(maxValue))
+	}
+	return v
+}
+
+func (f settingFields) check(prefix, name string, effective, checked bool) settingView {
+	v := f.item(prefix, name, f.p.T("settings.no"))
+	if effective {
+		v.Value = f.p.T("settings.yes")
+	}
+	v.Kind, v.Checked = fieldCheck, checked
+	return v
+}
+
+func (f settingFields) text(prefix, name, effective, input, kind string, limit int) settingView {
+	v := f.item(prefix, name, orDash(effective))
+	v.Kind, v.Input, v.Max = kind, input, limit
+	if f.refused[name] {
+		v.Error = f.p.N("settings.text_error", limit)
+	}
+	return v
+}
+
+// terms takes the message of a refused address: the scheme, not the
+// length, is what is usually wrong.
+func (f settingFields) terms(v settingView) settingView {
+	if v.Error != "" {
+		v.Error = f.p.T("settings.terms.error")
+	}
+	return v
+}
+
+// privacy builds the values of the section of personal data.
+func (f settingFields) privacy(pr *core.PrivacySettings, form settingsForm) []settingView {
+	p := f.p
+	e := pr.Effective
+	contact := f.text("settings.privacy.contact.", fieldContact, e.Contact, form.contact, fieldText, core.PrivacyContactMaxLen)
+	contact.Mono = true
+	out := []settingView{
+		f.text("settings.privacy.controller.", fieldController, e.ControllerName, form.controller, fieldText, core.ControllerNameMaxLen),
+		contact,
+	}
+	for _, n := range privacyNumbers {
+		rg, ok := privacyRange(pr, n.key)
+		if !ok {
+			continue
+		}
+		plural, unit := "settings.days", p.T("settings.unit.days")
+		if n.key == privacyAccounts {
+			plural, unit = "settings.accounts", p.T("settings.unit.accounts")
+		}
+		out = append(out, f.number(n.prefix, n.key, p.N(plural, e.Days[n.key]), form.days[n.key], rg.Min, rg.Max, unit))
+	}
+	return out
 }
 
 // pick decides what the storage keeps for one value: a value the form
@@ -262,6 +343,22 @@ func pick[T comparable](submitted, effective, configured T, stored *T) *T {
 		return nil
 	}
 	return &submitted
+}
+
+// privacyRange returns the bounds of a number of personal data.
+func privacyRange(s *core.PrivacySettings, key string) (core.PrivacyRange, bool) {
+	for _, r := range s.Ranges {
+		if r.Key == key {
+			return r, true
+		}
+	}
+	return core.PrivacyRange{}, false
+}
+
+// privacyText reports a text of personal data the core takes: within its
+// length, without line breaks or other control characters.
+func privacyText(s string, limit int) bool {
+	return utf8.ValidString(s) && utf8.RuneCountInString(s) <= limit && strings.IndexFunc(s, unicode.IsControl) < 0
 }
 
 // intField reads a whole number within its bounds.
@@ -331,7 +428,48 @@ func (f settingsForm) update(s core.Settings, vault bool) (core.SettingsUpdate, 
 			TermsURL:        pick(f.terms, e.TermsURL, c.TermsURL, st.TermsURL),
 		}
 	}
+	if pr := s.Privacy; pr != nil && vault {
+		up.Privacy = f.privacy(pr, num, bad)
+	}
 	return up, bad
+}
+
+// privacy turns the fields of personal data into the values the storage
+// keeps. A number the form has no field for keeps its stored value: the
+// request replaces the whole set.
+func (f settingsForm) privacy(pr *core.PrivacySettings, num func(name, value string, minValue, maxValue int) int, bad map[string]bool) *core.PrivacyOverride {
+	e, c, st := pr.Effective, pr.Configured, pr.Stored
+	if !privacyText(f.controller, core.ControllerNameMaxLen) {
+		bad[fieldController] = true
+	}
+	if !privacyText(f.contact, core.PrivacyContactMaxLen) {
+		bad[fieldContact] = true
+	}
+	out := &core.PrivacyOverride{
+		ControllerName: pick(f.controller, e.ControllerName, c.ControllerName, st.ControllerName),
+		Contact:        pick(f.contact, e.Contact, c.Contact, st.Contact),
+		Days:           map[string]int{},
+	}
+	shown := map[string]bool{}
+	for _, n := range privacyNumbers {
+		shown[n.key] = true
+	}
+	for _, r := range pr.Ranges {
+		var stored *int
+		if v, ok := st.Days[r.Key]; ok {
+			stored = &v
+		}
+		if !shown[r.Key] {
+			if stored != nil {
+				out.Days[r.Key] = *stored
+			}
+			continue
+		}
+		if v := pick(num(r.Key, f.days[r.Key], r.Min, r.Max), e.Days[r.Key], c.Days[r.Key], stored); v != nil {
+			out.Days[r.Key] = *v
+		}
+	}
+	return out
 }
 
 func (h *Handler) settingsSave(w http.ResponseWriter, r *http.Request) {

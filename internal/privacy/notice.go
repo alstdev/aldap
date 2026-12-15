@@ -1,0 +1,634 @@
+package privacy
+
+// This file: the data processing notice (SPEC §27.2): the draft of the
+// texts the administrator writes, the published versions and the records
+// of acknowledgement.
+
+import (
+	"bytes"
+	"context"
+	"encoding/csv"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"aldap/internal/events"
+	"aldap/internal/store"
+)
+
+// MaxText bounds one text of the administrator in characters.
+const MaxText = 4000
+
+// Lang holds a text in both languages.
+type Lang struct {
+	EN string `json:"en"`
+	UK string `json:"uk"`
+}
+
+// In returns the text of a language.
+func (l Lang) In(lang string) string {
+	if lang == LangUK {
+		return l.UK
+	}
+	return l.EN
+}
+
+// Texts are the parts of the notice the administrator writes: the
+// introduction, «Where the data is kept» and «Transfer abroad». An empty
+// text leaves its part out; an empty «Transfer abroad» reads «Not
+// transferred».
+type Texts struct {
+	Intro  Lang `json:"intro"`
+	Where  Lang `json:"where"`
+	Abroad Lang `json:"abroad"`
+}
+
+// Validate checks the length and the characters of every text.
+func (t Texts) Validate() error {
+	for _, x := range []struct {
+		key string
+		v   Lang
+	}{{"intro", t.Intro}, {"where", t.Where}, {"abroad", t.Abroad}} {
+		for _, l := range []struct{ lang, v string }{{LangEN, x.v.EN}, {LangUK, x.v.UK}} {
+			if err := checkText(l.v); err != nil {
+				return fmt.Errorf("%w: %s.%s %w", ErrInvalid, x.key, l.lang, err)
+			}
+		}
+	}
+	return nil
+}
+
+func checkText(v string) error {
+	if !utf8.ValidString(v) {
+		return errors.New("must be valid UTF-8")
+	}
+	if utf8.RuneCountInString(v) > MaxText {
+		return fmt.Errorf("must be at most %d characters", MaxText)
+	}
+	for _, r := range v {
+		if unicode.IsControl(r) && r != '\n' {
+			return errors.New("must not contain control characters")
+		}
+	}
+	return nil
+}
+
+// normalized returns the texts with line breaks as \n and without
+// surrounding spaces, so that a saved draft equals what it shows.
+func (t Texts) normalized() Texts {
+	n := func(s string) string {
+		return strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n"))
+	}
+	for _, l := range []*Lang{&t.Intro, &t.Where, &t.Abroad} {
+		l.EN, l.UK = n(l.EN), n(l.UK)
+	}
+	return t
+}
+
+// Field is a field of people the notice names.
+type Field struct {
+	// Attr is the attribute: a built-in one has its name in the texts.
+	Attr string `json:"attr"`
+	// Labels name a custom field (SPEC §25.5); empty for a built-in one.
+	Labels Lang `json:"labels,omitzero"`
+}
+
+// Recipient is an application and the fields it receives.
+type Recipient struct {
+	Name   string  `json:"name"`
+	Fields []Field `json:"fields"`
+}
+
+// Inputs are what the automatic sections of a version were built from.
+// Comparing them with the current ones tells why a notice is out of date.
+type Inputs struct {
+	Mode               string      `json:"mode"`
+	Controller         string      `json:"controller"`
+	Contact            string      `json:"contact"`
+	Fields             []Field     `json:"fields"`
+	Recipients         []Recipient `json:"recipients"`
+	Linux              bool        `json:"linux,omitempty"`
+	GraceDays          int         `json:"grace_days"`
+	AnonymiseAfterDays int         `json:"anonymise_after_days"`
+	ChangeNoticeDays   int         `json:"change_notice_days"`
+}
+
+// Reasons a notice is out of date (NoticeState.Reasons), in this order.
+const (
+	ReasonController = "controller"
+	ReasonContact    = "contact"
+	ReasonFields     = "fields"
+	ReasonSource     = "source"
+	ReasonRecipients = "recipients"
+	ReasonGrace      = "grace_days"
+	ReasonAnonymise  = "anonymise_after_days"
+	ReasonChanges    = "change_notice_days"
+	ReasonText       = "text"
+)
+
+// changed lists why b differs from a.
+func changed(a, b Inputs) []string {
+	var out []string
+	add := func(diff bool, reason string) {
+		if diff {
+			out = append(out, reason)
+		}
+	}
+	add(a.Controller != b.Controller, ReasonController)
+	add(a.Contact != b.Contact, ReasonContact)
+	add(!slices.Equal(a.Fields, b.Fields) || a.Linux != b.Linux, ReasonFields)
+	add(a.Mode != b.Mode, ReasonSource)
+	add(!slices.EqualFunc(a.Recipients, b.Recipients, func(x, y Recipient) bool {
+		return x.Name == y.Name && slices.Equal(x.Fields, y.Fields)
+	}), ReasonRecipients)
+	add(a.GraceDays != b.GraceDays, ReasonGrace)
+	add(a.AnonymiseAfterDays != b.AnonymiseAfterDays, ReasonAnonymise)
+	add(a.ChangeNoticeDays != b.ChangeNoticeDays, ReasonChanges)
+	return out
+}
+
+// Version is a published version of the notice. It does not change: the
+// documents are kept as they were shown.
+type Version struct {
+	N         int       `json:"n"`
+	Published time.Time `json:"published"`
+	By        string    `json:"by"`
+	Inputs    Inputs    `json:"inputs"`
+	Texts     Texts     `json:"texts"`
+	// Docs holds the document in every language, keyed by language.
+	Docs map[string]Doc `json:"docs"`
+}
+
+// VersionInfo describes a version without its documents.
+type VersionInfo struct {
+	N         int       `json:"n"`
+	Published time.Time `json:"published"`
+	By        string    `json:"by"`
+}
+
+// Info returns the description of the version.
+func (v *Version) Info() VersionInfo { return VersionInfo{N: v.N, Published: v.Published, By: v.By} }
+
+// Doc returns the document of a language.
+func (v *Version) Doc(lang string) Doc {
+	if d, ok := v.Docs[lang]; ok {
+		return d
+	}
+	return v.Docs[LangEN]
+}
+
+// NoticeState is what the console shows of the notice.
+type NoticeState struct {
+	// Draft holds the texts of the administrator being edited.
+	Draft Texts `json:"draft"`
+	// Current is the version in force; nil before the first one.
+	Current *VersionInfo `json:"current,omitempty"`
+	// Next is the number the next version gets.
+	Next int `json:"next"`
+	// Stale tells that the current version no longer matches the
+	// settings or the draft; Reasons say why.
+	Stale   bool     `json:"stale"`
+	Reasons []string `json:"reasons,omitempty"`
+	// NoController tells that the notice would name no controller: it
+	// cannot be published until a name is set.
+	NoController bool `json:"no_controller,omitempty"`
+	// Read counts the people who acknowledged the current version.
+	Read int `json:"read"`
+	// People counts the people who can read it; -1 = unknown.
+	People int `json:"people"`
+	// Channels names the kinds of the notification channels.
+	Channels []string `json:"channels,omitempty"`
+	// Preview is the next version in every language, keyed by language.
+	Preview map[string]Doc `json:"preview"`
+}
+
+func versionKey(n int) string { return fmt.Sprintf("%s%08d", keyVersionPrefix, n) }
+
+// draft returns the texts being edited; none yet = the texts of the
+// current version, or no texts at all.
+func (s *Service) draft(cur *Version) (Texts, error) {
+	raw, err := s.st.Get(store.BucketPrivacy, keyDraft)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		if cur != nil {
+			return cur.Texts, nil
+		}
+		return Texts{}, nil
+	case err != nil:
+		return Texts{}, err
+	}
+	var t Texts
+	if err := json.Unmarshal(raw, &t); err != nil {
+		return Texts{}, fmt.Errorf("privacy: draft: %w", store.ErrCorrupted)
+	}
+	return t, nil
+}
+
+// SetDraft keeps the texts of the administrator; nothing changes for
+// people until a version is published.
+func (s *Service) SetDraft(t Texts) (Texts, error) {
+	t = t.normalized()
+	if err := t.Validate(); err != nil {
+		return Texts{}, err
+	}
+	raw, err := json.Marshal(t)
+	if err != nil {
+		return Texts{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return t, s.st.Put(store.BucketPrivacy, keyDraft, raw)
+}
+
+// versions returns the numbers of the published versions, ascending.
+func (s *Service) versions() ([]int, error) {
+	var out []int
+	err := s.st.ForEach(store.BucketPrivacy, func(k string, _ []byte) error {
+		if n, ok := strings.CutPrefix(k, keyVersionPrefix); ok {
+			v, err := strconv.Atoi(n)
+			if err != nil {
+				return fmt.Errorf("privacy: version key %q: %w", k, store.ErrCorrupted)
+			}
+			out = append(out, v)
+		}
+		return nil
+	})
+	sort.Ints(out)
+	return out, err
+}
+
+// Version returns a published version.
+func (s *Service) Version(n int) (*Version, error) {
+	raw, err := s.st.Get(store.BucketPrivacy, versionKey(n))
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	var v Version
+	if err := json.Unmarshal(raw, &v); err != nil || v.N != n {
+		return nil, fmt.Errorf("privacy: version %d: %w", n, store.ErrCorrupted)
+	}
+	return &v, nil
+}
+
+// Current returns the version in force; ErrNoNotice before the first.
+// The version is read once and kept: every sign-in and every page of the
+// user page asks for it. The caller does not change it.
+func (s *Service) Current() (*Version, error) {
+	if v := s.cur.Load(); v != nil {
+		return v, nil
+	}
+	ns, err := s.versions()
+	if err != nil {
+		return nil, err
+	}
+	if len(ns) == 0 {
+		return nil, ErrNoNotice
+	}
+	v, err := s.Version(ns[len(ns)-1])
+	if err != nil {
+		return nil, err
+	}
+	s.cur.CompareAndSwap(nil, v)
+	return v, nil
+}
+
+func (s *Service) current() (*Version, error) {
+	v, err := s.Current()
+	if errors.Is(err, ErrNoNotice) {
+		return nil, nil
+	}
+	return v, err
+}
+
+// Versions lists the published versions, the newest first.
+func (s *Service) Versions() ([]VersionInfo, error) {
+	ns, err := s.versions()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]VersionInfo, 0, len(ns))
+	for i := len(ns) - 1; i >= 0; i-- {
+		v, err := s.Version(ns[i])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v.Info())
+	}
+	return out, nil
+}
+
+// inputs returns the current inputs of the automatic sections and the
+// basis they come from.
+func (s *Service) inputs(ctx context.Context) (Inputs, Basis, error) {
+	b, err := s.basis(ctx)
+	if err != nil {
+		return Inputs{}, Basis{}, err
+	}
+	t, err := s.Terms()
+	if err != nil {
+		return Inputs{}, Basis{}, err
+	}
+	controller := t.ControllerName
+	if controller == "" {
+		controller = b.OrgName
+	}
+	in := Inputs{
+		Mode: s.config().Mode, Controller: controller, Contact: t.Contact,
+		Fields: b.Fields, Recipients: b.Recipients, Linux: b.Linux,
+		GraceDays: t.GraceDays, AnonymiseAfterDays: t.AnonymiseAfterDays, ChangeNoticeDays: t.ChangeNoticeDays,
+	}
+	if in.Fields == nil {
+		in.Fields = []Field{}
+	}
+	if in.Recipients == nil {
+		in.Recipients = []Recipient{}
+	}
+	return in, b, nil
+}
+
+// Notice returns what the console shows of the notice.
+func (s *Service) Notice(ctx context.Context) (NoticeState, error) {
+	cur, err := s.current()
+	if err != nil {
+		return NoticeState{}, err
+	}
+	draft, err := s.draft(cur)
+	if err != nil {
+		return NoticeState{}, err
+	}
+	in, b, err := s.inputs(ctx)
+	if err != nil {
+		return NoticeState{}, err
+	}
+	st := NoticeState{Draft: draft, Next: 1, People: b.People, Channels: b.Channels, Preview: map[string]Doc{}, NoController: in.Controller == ""}
+	if st.Channels == nil {
+		st.Channels = []string{}
+	}
+	for _, lang := range Langs {
+		d, err := render(lang, in, draft)
+		if err != nil {
+			return NoticeState{}, err
+		}
+		st.Preview[lang] = d
+	}
+	if cur != nil {
+		info := cur.Info()
+		st.Current, st.Next = &info, cur.N+1
+		st.Reasons = changed(cur.Inputs, in)
+		if draft != cur.Texts {
+			st.Reasons = append(st.Reasons, ReasonText)
+		}
+		st.Stale = len(st.Reasons) > 0
+		if st.Read, err = s.readCount(cur.N); err != nil {
+			return NoticeState{}, err
+		}
+	}
+	return st, nil
+}
+
+// Publish makes the draft with the current settings version n, the next
+// one. Everyone reads it at the next sign-in to the user page. A number
+// that is not the next one (a second click, another tab) is refused with
+// ErrOldVersion, a notice that would not change with ErrUnchanged, and
+// one that names no controller with ErrNoController.
+func (s *Service) Publish(ctx context.Context, by string, n int) (VersionInfo, error) {
+	in, _, err := s.inputs(ctx)
+	if err != nil {
+		return VersionInfo{}, err
+	}
+	if in.Controller == "" {
+		return VersionInfo{}, ErrNoController
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur, err := s.current()
+	if err != nil {
+		return VersionInfo{}, err
+	}
+	draft, err := s.draft(cur)
+	if err != nil {
+		return VersionInfo{}, err
+	}
+	v := Version{N: 1, Published: s.now().UTC().Truncate(time.Second), By: by, Inputs: in, Texts: draft, Docs: map[string]Doc{}}
+	if cur != nil {
+		v.N = cur.N + 1
+	}
+	if n != v.N {
+		return VersionInfo{}, ErrOldVersion
+	}
+	if cur != nil && len(changed(cur.Inputs, in)) == 0 && draft == cur.Texts {
+		return VersionInfo{}, ErrUnchanged
+	}
+	for _, lang := range Langs {
+		if v.Docs[lang], err = render(lang, in, draft); err != nil {
+			return VersionInfo{}, err
+		}
+	}
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return VersionInfo{}, err
+	}
+	if err := s.st.Put(store.BucketPrivacy, versionKey(v.N), raw); err != nil {
+		return VersionInfo{}, err
+	}
+	s.cur.Store(&v)
+	s.ev.Emit(events.Event{Event: events.NoticePublished, Level: events.LevelMedium,
+		Data: map[string]any{"version": v.N, "by": by}})
+	return v.Info(), nil
+}
+
+// Account names a person for the records of acknowledgement.
+type Account struct {
+	// Key is the account key (the key of the 2FA and the own password).
+	Key string
+	// Name is the user name shown in the export.
+	Name string
+}
+
+// Ack is one acknowledgement: the version and when.
+type Ack struct {
+	Version int       `json:"version"`
+	At      time.Time `json:"at"`
+}
+
+// ackRecord holds the acknowledgements of one account.
+type ackRecord struct {
+	Name string `json:"name"`
+	Acks []Ack  `json:"acks"`
+}
+
+func (s *Service) ackRecord(key string) (ackRecord, error) {
+	raw, err := s.st.Get(store.BucketNoticeAcks, key)
+	if errors.Is(err, store.ErrNotFound) {
+		return ackRecord{}, nil
+	}
+	if err != nil {
+		return ackRecord{}, err
+	}
+	var r ackRecord
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return ackRecord{}, fmt.Errorf("privacy: acknowledgements: %w", store.ErrCorrupted)
+	}
+	return r, nil
+}
+
+// Pending returns the version the account has to read first: 0 when
+// nothing is published or the account has read the current version.
+func (s *Service) Pending(key string) (int, error) {
+	cur, err := s.current()
+	if err != nil || cur == nil {
+		return 0, err
+	}
+	r, err := s.ackRecord(key)
+	if err != nil {
+		return 0, err
+	}
+	for _, a := range r.Acks {
+		if a.Version == cur.N {
+			return 0, nil
+		}
+	}
+	return cur.N, nil
+}
+
+// Acknowledge records that the account read version n. n must be the
+// current version: a person who read an older page reads the new one.
+// A second acknowledgement of the same version changes nothing.
+func (s *Service) Acknowledge(a Account, n int) error {
+	if a.Key == "" {
+		return fmt.Errorf("%w: no account", ErrInvalid)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur, err := s.current()
+	if err != nil {
+		return err
+	}
+	if cur == nil {
+		return ErrNoNotice
+	}
+	if n != cur.N {
+		return ErrOldVersion
+	}
+	r, err := s.ackRecord(a.Key)
+	if err != nil {
+		return err
+	}
+	for _, x := range r.Acks {
+		if x.Version == n {
+			return nil
+		}
+	}
+	r.Name = a.Name
+	r.Acks = append(r.Acks, Ack{Version: n, At: s.now().UTC().Truncate(time.Second)})
+	raw, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	if err := s.st.Put(store.BucketNoticeAcks, a.Key, raw); err != nil {
+		return err
+	}
+	s.ev.Emit(events.Event{Event: events.NoticeAcknowledged, Level: events.LevelLow, Account: a.Name,
+		Data: map[string]any{"account": a.Name, "version": n}})
+	return nil
+}
+
+// readCount counts the accounts that acknowledged version n.
+func (s *Service) readCount(n int) (int, error) {
+	count := 0
+	err := s.st.ForEach(store.BucketNoticeAcks, func(_ string, raw []byte) error {
+		var r ackRecord
+		if err := json.Unmarshal(raw, &r); err != nil {
+			return fmt.Errorf("privacy: acknowledgements: %w", store.ErrCorrupted)
+		}
+		for _, a := range r.Acks {
+			if a.Version == n {
+				count++
+				break
+			}
+		}
+		return nil
+	})
+	return count, err
+}
+
+// AckFilter selects the records of acknowledgement to export: one version
+// or one person (by user name), exactly one of them.
+type AckFilter struct {
+	Version int
+	Account string
+	// Key is the account key of Account when it is known: the records of
+	// the account are found under any of its names.
+	Key string
+}
+
+// AcksCSV exports the records of acknowledgement as CSV: user name,
+// version, time (RFC 3339, UTC), sorted by user name and version. It
+// returns the number of rows.
+func (s *Service) AcksCSV(f AckFilter) ([]byte, int, error) {
+	if (f.Version > 0) == (f.Account != "") {
+		return nil, 0, fmt.Errorf("%w: choose one version or one person", ErrInvalid)
+	}
+	if f.Version > 0 {
+		if _, err := s.Version(f.Version); err != nil {
+			return nil, 0, err
+		}
+	}
+	type row struct {
+		name string
+		ack  Ack
+	}
+	var rows []row
+	err := s.st.ForEach(store.BucketNoticeAcks, func(key string, raw []byte) error {
+		var r ackRecord
+		if err := json.Unmarshal(raw, &r); err != nil {
+			return fmt.Errorf("privacy: acknowledgements: %w", store.ErrCorrupted)
+		}
+		if f.Account != "" && !strings.EqualFold(r.Name, f.Account) && (f.Key == "" || key != f.Key) {
+			return nil
+		}
+		for _, a := range r.Acks {
+			if f.Version == 0 || a.Version == f.Version {
+				rows = append(rows, row{r.Name, a})
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].name != rows[j].name {
+			return rows[i].name < rows[j].name
+		}
+		return rows[i].ack.Version < rows[j].ack.Version
+	})
+	var buf bytes.Buffer
+	w := csv.NewWriter(&buf)
+	if err := w.Write([]string{"account", "version", "acknowledged_at"}); err != nil {
+		return nil, 0, err
+	}
+	for _, r := range rows {
+		// A user name that starts like a formula is written as text, so a
+		// spreadsheet does not run it.
+		name := r.name
+		if name != "" && strings.ContainsRune("=+-@\t\r", rune(name[0])) {
+			name = "'" + name
+		}
+		if err := w.Write([]string{name, strconv.Itoa(r.ack.Version), r.ack.At.UTC().Format(time.RFC3339)}); err != nil {
+			return nil, 0, err
+		}
+	}
+	w.Flush()
+	return buf.Bytes(), len(rows), w.Error()
+}
