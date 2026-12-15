@@ -289,11 +289,13 @@ func TestChanges_Classify(t *testing.T) {
 		paths []string
 		want  bool
 	}{
-		{[]string{"docs/podman.md"}, true},
+		{[]string{"docs/upstream.md"}, true},
 		{[]string{"README.md", "docs/limitations.md", "deploy/samba-dc/README.md"}, true},
 		{nil, false},
-		{[]string{"docs/podman.md", "cmd/aldap/main.go"}, false},
+		{[]string{"docs/upstream.md", "cmd/aldap/main.go"}, false},
 		{[]string{"docs/config.md"}, false},
+		{[]string{"docs/podman.md"}, false},
+		{[]string{"docs/parity.md"}, false},
 		{[]string{"docs/openapi.yaml"}, false},
 		{[]string{"docs/events.schema.json"}, false},
 		{[]string{"docs/ui/mockups/admin.html"}, false},
