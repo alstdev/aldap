@@ -373,6 +373,7 @@ func apiOptions(d *daemon, ctl *controller, emergency api.EmergencyAdmin) api.Op
 		// /v1/dir answers 404 not_standalone.
 		o.Directory = st.vault.dir
 		o.Importer = st.vault.importer(func() *migrate.Source { return ctl.daemon().migrationSource() })
+		o.Capture = ctl.setCapture
 	}
 	return o
 }

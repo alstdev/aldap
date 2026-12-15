@@ -23,32 +23,70 @@ type blockView struct {
 	Details string
 }
 
-// locksPage is the data of the page of locks and blocks (SPEC §21.3).
+// locksPage is the data of the page of locks and blocks (SPEC §21.3)
+// with the protection of the sign-ins (SPEC §29.9).
 type locksPage struct {
 	*panelPage
 	Locks []lockView
 	// ShowBlocks is false without a storage: blocks are kept there.
 	ShowBlocks bool
 	Blocks     []blockView
+	Guard      guardView
+	Form       lockForm
+	Suspects   []suspectView
 }
+
+// handSources set the locks made by hand: their reason was written by an
+// administrator.
+var handSources = map[string]bool{"panel": true, "api": true, "tui": true}
 
 func (h *Handler) locks(w http.ResponseWriter, r *http.Request) {
 	base, ok := h.panel(w, r, "locks.title")
 	if !ok {
 		return
 	}
+	h.locksPage(w, r, base, nil, http.StatusOK)
+}
+
+// locksPage writes the page of locks; form is the refused form of a lock
+// by hand, nil for the form the address of the page fills in.
+func (h *Handler) locksPage(w http.ResponseWriter, r *http.Request, base *panelPage, form *lockForm, status int) {
 	locks, err := h.core.AdminLocks(r.Context(), base.who)
+	if err != nil {
+		h.refused(w, r, err)
+		return
+	}
+	guard, err := h.core.AdminGuard(r.Context(), base.who)
+	if err != nil {
+		h.refused(w, r, err)
+		return
+	}
+	suspects, err := h.core.AdminIndicators(r.Context(), base.who)
 	if err != nil {
 		h.refused(w, r, err)
 		return
 	}
 	p := locksPage{panelPage: base, ShowBlocks: true}
 	cat := p.Catalog()
+	p.Guard = guardOf(cat, guard, p.Now)
+	if form != nil {
+		p.Form = *form
+	} else {
+		p.Form = lockFormOf(cat, r)
+	}
+	sortSuspects(suspects)
+	for _, in := range suspects {
+		p.Suspects = append(p.Suspects, suspectOf(cat, in, p.Now))
+	}
 	for _, l := range locks {
 		v := lockOf(cat, l, p.Now)
 		v.Summary = "—"
-		if l.Failures > 0 {
+		switch {
+		case l.Failures > 0:
 			v.Summary = p.N("locks.failures", l.Failures)
+		case l.Reason != "" && handSources[l.Source]:
+			// The reason an administrator wrote; a detector writes a code.
+			v.Summary = l.Reason
 		}
 		p.Locks = append(p.Locks, v)
 	}
@@ -70,7 +108,7 @@ func (h *Handler) locks(w http.ResponseWriter, r *http.Request) {
 		}
 		p.Blocks = append(p.Blocks, v)
 	}
-	h.render.Render(w, http.StatusOK, "locks", p)
+	h.render.Render(w, status, "locks", p)
 }
 
 // eventsShown is how many of the newest events the page shows.
@@ -163,6 +201,10 @@ type appRow struct {
 	// DateError marks a date that was refused.
 	DateError string
 	Label     string
+	// Sync offers the update of the directory copy now; SyncLabel names
+	// the application for the button.
+	Sync      bool
+	SyncLabel string
 }
 
 // appsPage is the data of the page of applications (SPEC §21.3).
@@ -199,6 +241,9 @@ func (h *Handler) appsPage(w http.ResponseWriter, r *http.Request, base *panelPa
 			Label: p.T("apps.date.label", "app", a.Name)}
 		if key, ok := cacheKeys[a.Cache]; ok {
 			row.Copy = p.T(key)
+		}
+		if a.Cache == "replica" && p.Operator() {
+			row.Sync, row.SyncLabel = true, p.T("apps.copy.sync_label", "app", a.Name)
 		}
 		if t := a.Transition; t != nil && a.Auth == "local" {
 			row.Local, row.Stored = true, t.Overridden
@@ -304,83 +349,104 @@ func (h *Handler) adminsPage(w http.ResponseWriter, r *http.Request, base *panel
 		h.consoleLink(link)
 		p.Created = linkOf(base, "admins.link.title", "admins.link.hint", link, pathAdmins)
 	}
-	cat := p.Catalog()
-	byRole := map[string][]adminView{}
-	var others []string
 	for _, a := range list {
 		if a.ConsolePasswordApplies {
 			p.Passwords = true
 		}
 	}
+	p.Roles = roleViews(&p, list)
+	cat := p.Catalog()
+	for _, l := range lost {
+		p.Lost = append(p.Lost, lostOf(&p, l))
+	}
+	p.LostTitle = p.T("admins.lost.title", "n", cat.Num(len(p.Lost)))
+	h.render.Render(w, http.StatusOK, "admins", p)
+}
+
+// roleViews groups the administrators by role, in the order of the
+// roles; a role the console does not know comes last under its name.
+func roleViews(p *adminsPage, list []core.Admin) []roleView {
+	cat := p.Catalog()
+	byRole := map[string][]adminView{}
+	var others []string
 	for _, a := range list {
-		v := adminView{Name: a.Account, App: p.T("admins.app.none"), Last: p.T("admins.last.never"), Label: p.T("admins.link.label", "name", a.Account)}
-		if c := accessChip(cat, &core.User{Access: a.Access, Blocked: a.Blocked}, p.Now); c.Kind != "ok" {
-			v.Access = &c
-		}
-		switch {
-		case a.TOTPOrigin == originLink:
-			v.App = p.T("users.app.connected")
-		case a.TOTP:
-			v.App = p.T("admins.app.self")
-		}
-		linkText := ""
-		if a.Link != nil {
-			linkText = p.T("admins.app.link", "time", cat.ClockOrDay(a.Link.Expires, p.Now))
-		}
-		switch {
-		case !p.Passwords:
-			// Without console passwords the link connects the app.
-			if linkText != "" && a.TOTPOrigin != originLink {
-				v.App = linkText
-			}
-		case linkText != "":
-			v.Password = linkText
-		case a.ConsolePassword != nil:
-			v.Password = p.T("admins.password.set")
-		default:
-			v.Password = p.T("console.password.none")
-		}
-		if t := a.LastConsole; t != nil {
-			v.ISO = t.UTC().Format(time.RFC3339)
-			v.Last = lastConsole(cat, *t, p.Now)
-		}
 		if _, ok := byRole[a.Role]; !ok && !knownRole(a.Role) {
 			others = append(others, a.Role)
 		}
-		byRole[a.Role] = append(byRole[a.Role], v)
+		byRole[a.Role] = append(byRole[a.Role], adminOf(p, a))
 	}
+	var out []roleView
 	for _, o := range roleOrder {
 		if rows := byRole[o.role]; len(rows) != 0 {
-			p.Roles = append(p.Roles, roleView{ID: o.id, Title: p.T(o.key, "n", cat.Num(len(rows))), Admins: rows})
+			out = append(out, roleView{ID: o.id, Title: p.T(o.key, "n", cat.Num(len(rows))), Admins: rows})
 		}
 	}
 	for i, role := range others {
 		// A role the console does not know: its name as the core gives it.
 		rows := byRole[role]
-		p.Roles = append(p.Roles, roleView{ID: fmt.Sprintf("rl-%d", i), Title: p.T("admins.section.unknown", "role", role, "n", cat.Num(len(rows))), Admins: rows})
+		out = append(out, roleView{ID: fmt.Sprintf("rl-%d", i), Title: p.T("admins.section.unknown", "role", role, "n", cat.Num(len(rows))), Admins: rows})
 	}
-	for _, l := range lost {
-		v := lostView{Name: l.Account, Role: l.Role, When: cat.DayYear(l.Since), ISO: l.Since.UTC().Format(time.RFC3339), Deletes: "—"}
-		if key, ok := roleKeys[l.Role]; ok {
-			v.Role = p.T(key)
-		}
-		switch key, ok := lostKeys[l.State]; {
-		case ok:
-			v.What = p.T(key)
-		case l.State == core.LostActive && l.Group != "":
-			v.What = p.T("admins.lost.what.group", "group", l.Group)
-		case l.State == core.LostActive:
-			v.What = p.T("admins.lost.what.role")
-		default:
-			v.What = p.T("admins.lost.what.unchecked")
-		}
-		if l.Deletes != nil {
-			v.Deletes = cat.DayYear(*l.Deletes)
-		}
-		p.Lost = append(p.Lost, v)
+	return out
+}
+
+// adminOf is the row of an administrator.
+func adminOf(p *adminsPage, a core.Admin) adminView {
+	cat := p.Catalog()
+	v := adminView{Name: a.Account, App: p.T("admins.app.none"), Last: p.T("admins.last.never"), Label: p.T("admins.link.label", "name", a.Account)}
+	if c := accessChip(cat, &core.User{Access: a.Access, Blocked: a.Blocked}, p.Now); c.Kind != "ok" {
+		v.Access = &c
 	}
-	p.LostTitle = p.T("admins.lost.title", "n", cat.Num(len(p.Lost)))
-	h.render.Render(w, http.StatusOK, "admins", p)
+	switch {
+	case a.TOTPOrigin == originLink:
+		v.App = p.T("users.app.connected")
+	case a.TOTP:
+		v.App = p.T("admins.app.self")
+	}
+	linkText := ""
+	if a.Link != nil {
+		linkText = p.T("admins.app.link", "time", cat.ClockOrDay(a.Link.Expires, p.Now))
+	}
+	switch {
+	case !p.Passwords:
+		// Without console passwords the link connects the app.
+		if linkText != "" && a.TOTPOrigin != originLink {
+			v.App = linkText
+		}
+	case linkText != "":
+		v.Password = linkText
+	case a.ConsolePassword != nil:
+		v.Password = p.T("admins.password.set")
+	default:
+		v.Password = p.T("console.password.none")
+	}
+	if t := a.LastConsole; t != nil {
+		v.ISO = t.UTC().Format(time.RFC3339)
+		v.Last = lastConsole(cat, *t, p.Now)
+	}
+	return v
+}
+
+// lostOf is the row of an account that lost its role.
+func lostOf(p *adminsPage, l core.LostAdmin) lostView {
+	cat := p.Catalog()
+	v := lostView{Name: l.Account, Role: l.Role, When: cat.DayYear(l.Since), ISO: l.Since.UTC().Format(time.RFC3339), Deletes: "—"}
+	if key, ok := roleKeys[l.Role]; ok {
+		v.Role = p.T(key)
+	}
+	switch key, ok := lostKeys[l.State]; {
+	case ok:
+		v.What = p.T(key)
+	case l.State == core.LostActive && l.Group != "":
+		v.What = p.T("admins.lost.what.group", "group", l.Group)
+	case l.State == core.LostActive:
+		v.What = p.T("admins.lost.what.role")
+	default:
+		v.What = p.T("admins.lost.what.unchecked")
+	}
+	if l.Deletes != nil {
+		v.Deletes = cat.DayYear(*l.Deletes)
+	}
+	return v
 }
 
 // knownRole tells a role that has its own section.

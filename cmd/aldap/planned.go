@@ -323,27 +323,41 @@ func (d *daemon) lostVault(v *vaultState, now time.Time, secrets map[string]bool
 	for k := range known {
 		l := privacy.Lost{Key: k, Cause: privacy.CauseAccess, Secrets: secrets[k], Account: names[k]}
 		if a, ok := inCopy[k]; ok {
-			reason := a.Refusal(now, false)
-			if reason == "" {
+			if !lostInCopy(&l, a, now) {
 				continue
 			}
-			l.Account = a.Name()
-			if t, ok := a.ExpiresAt(); ok && reason == dirstate.ReasonExpired {
-				l.Since = t
-			}
 		} else if r, ok := records[k]; ok && r.Apps {
-			// It left the copies (SPEC §32.3): an account past its end
-			// counts from it, as in a copy.
-			if t, ok := r.Account.ExpiresAt(); ok && !t.After(now) {
-				l.Since = t
-			}
-			if l.Account == "" {
-				l.Account = r.Account.Name()
-			}
+			lostOutside(&l, r, now)
 		}
 		out = append(out, l)
 	}
 	return out, true
+}
+
+// lostInCopy fills the loss of access of an account of a copy; false when
+// the copy lets it sign in.
+func lostInCopy(l *privacy.Lost, a dirstate.Account, now time.Time) bool {
+	reason := a.Refusal(now, false)
+	if reason == "" {
+		return false
+	}
+	l.Account = a.Name()
+	if t, ok := a.ExpiresAt(); ok && reason == dirstate.ReasonExpired {
+		l.Since = t
+	}
+	return true
+}
+
+// lostOutside fills the loss of access of an account that left the
+// copies (SPEC §32.3): an account past its end counts from it, as in a
+// copy.
+func lostOutside(l *privacy.Lost, r dirstate.LostAccount, now time.Time) {
+	if t, ok := r.Account.ExpiresAt(); ok && !t.After(now) {
+		l.Since = t
+	}
+	if l.Account == "" {
+		l.Account = r.Account.Name()
+	}
 }
 
 // PlannedDeletion implements api.Privacy and webapi.Privacy.

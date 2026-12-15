@@ -43,6 +43,11 @@ var actionForms = []struct {
 	{pathSync, url.Values{"app": {"chat"}, "id": {"h1"}, "decision": {core.DecisionApprove}}, "decide ", core.RoleAdmin},
 	{pathTransition, url.Values{"app": {"chat"}, "until": {"2027-02-01"}}, "transition ", core.RoleAdmin},
 	{pathAdminLink, url.Values{"account": {"m.bondar"}}, "admin-link ", core.RoleAdmin},
+	{pathCheck, url.Values{}, "check-upstreams", core.RoleAdmin},
+	{pathLock, url.Values{"target": {core.TargetIP}, "key": {"198.51.100.7"}, "for": {"1h0m0s"}, "reason": {"ticket 42"}}, "lock ", core.RoleOperator},
+	{pathLockdown, url.Values{"state": {"on"}}, "lockdown ", core.RoleAdmin},
+	{pathLearn, url.Values{"for": {"72h0m0s"}}, "learn ", core.RoleAdmin},
+	{pathSyncNow, url.Values{"app": {"chat"}}, "sync ", core.RoleOperator},
 	{pathSettings, settingsValues(), "settings-put", core.RoleAdmin},
 }
 
@@ -67,6 +72,9 @@ func actionEnv(t *testing.T, role string) *env {
 	e.core.role = role
 	withCards(e)
 	e.core.held["chat"] = core.HeldSnapshot{Profile: "chat", ID: "h1", Before: 1248, After: 936, Lost: 312, Percent: 25}
+	// The copy of chat is kept and updated: the page of applications
+	// offers to update it now.
+	e.core.apps[0].Cache = "replica"
 	e.signIn()
 	return e
 }
@@ -173,8 +181,9 @@ func TestActions_Offered(t *testing.T) {
 		pathLocks, pathApps, pathAdmins, pathSettings, pathSync + "?app=chat", pathHome}
 	want := map[string][]string{
 		core.RoleViewer:   nil,
-		core.RoleOperator: {pathBlock, pathUnblock, pathUserLink, pathLinkRevoke, pathTOTPReset, pathUnlock},
-		core.RoleAdmin:    {pathBlock, pathUnblock, pathUserLink, pathLinkRevoke, pathTOTPReset, pathUnlock, pathSync, pathTransition, pathAdminLink, pathSettings},
+		core.RoleOperator: {pathBlock, pathUnblock, pathUserLink, pathLinkRevoke, pathTOTPReset, pathUnlock, pathLock, pathSyncNow},
+		core.RoleAdmin: {pathBlock, pathUnblock, pathUserLink, pathLinkRevoke, pathTOTPReset, pathUnlock, pathSync, pathTransition, pathAdminLink, pathSettings, pathCheck,
+			pathLock, pathLockdown, pathLearn, pathSyncNow},
 	}
 	for role, forms := range want {
 		e := actionEnv(t, role)
@@ -190,7 +199,11 @@ func TestActions_Offered(t *testing.T) {
 			}
 			if role == core.RoleViewer {
 				e.hasNot(r, "user.block.open", "user.unblock", "user.unlock", "user.link.create", "user.link.cancel", "user.app.disconnect",
-					"locks.remove", "apps.date.title", "admins.link.create", "admins.link.note", "settings.save", "sync.approve", "sync.decide.title")
+					"locks.remove", "apps.date.title", "admins.link.create", "admins.link.note", "settings.save", "sync.approve", "sync.decide.title",
+					"locks.add.title", "locks.mode.turn_on", "locks.mode.turn_off", "locks.learn.submit", "apps.copy.sync")
+				if strings.Contains(r.body, "#lh-h") {
+					t.Errorf("%s as viewer: the page offers to lock a suspect", pg)
+				}
 				if strings.Contains(r.body, `type="date"`) || strings.Contains(r.body, `type="number"`) {
 					t.Errorf("%s as viewer: the page has a field", pg)
 				}
@@ -571,8 +584,9 @@ func TestStepUp_EveryAction(t *testing.T) {
 		e := actionEnv(t, core.RoleAdmin)
 		e.core.set(func(f *fakeCore) { f.stale = true })
 		r := e.act(a.path, clone(a.form))
-		if a.path == pathUnlock {
-			// Removing a temporary lock is not a sensitive action.
+		if a.path == pathUnlock || a.path == pathCheck || a.path == pathSyncNow {
+			// Removing a temporary lock, checking the directory servers
+			// again and updating a directory copy are not sensitive actions.
 			if r.Code != http.StatusSeeOther {
 				t.Errorf("%s: %d", a.path, r.Code)
 			}

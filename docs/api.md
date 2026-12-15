@@ -55,6 +55,7 @@ All answers are JSON except `GET /v1/config` (`application/toml`), `/metrics` (P
 | Endpoint | Source of the data |
 |---|---|
 | `GET /v1/status`, `/v1/upstreams`, `/v1/profiles` | current daemon (profiles without secrets), `Limiter`, `ids.Engine`, `Bus.Seq` |
+| `POST /v1/upstreams/{name}/check` (`admin`) | checks every server of the upstream at once with the service account (SPEC §32.4, «Check now»): `202`; `404` unknown upstream; a second check within 10 seconds does nothing |
 | `GET/POST /v1/locks`, `DELETE /v1/locks/{target}/{key}` | `ratelimit.Limiter` (`source = api`, optional `reason`) |
 | `POST /v1/lockdown` | `Limiter.SetLockdown(…, "api")` |
 | `GET /v1/indicators` | `ids.Engine.Indicators` + active locks |
@@ -67,6 +68,7 @@ All answers are JSON except `GET /v1/config` (`application/toml`), `/metrics` (P
 | `DELETE /v1/users/{account}/link` | `vault.RevokeLink`: `204`; `404` when the account has no valid link |
 | `DELETE /v1/users/{account}/totp` | `vault.ResetTOTP`: `204`; `404` when the account has no 2FA; `403` for an account with a role in the admin console (only the role `admin` resets it in the console, SPEC §32.1) |
 | `GET /v1/admins` | the administrators of the admin console from the directory (the selection of `[web.admin]` groups) with role, access, block, 2FA and its origin, when the console password was set and the valid console link (no hash, secret or code); `admin`; `404 no_store` without `[store]`, `503 store_locked` |
+| `GET /v1/admins/lost` | the accounts that lost their role and keep traces of activity (SPEC §32.3, docs/vault.md «Disabled accounts and lost access»): account, key, the role and the group it had, the state in the directory (`active`, `disabled`, `expired`, `gone`, absent until asked), since when, when the directory was asked and when its data are deleted; the latest first; `admin` |
 | `GET/PUT /v1/settings` (`admin`) | the values of the Settings page of the admin console kept in the store — password policy, generator, link lifetime, user page, `[privacy]` — the same set and the same checks as `GET/PUT /v1/web/admin/settings` (SPEC §29.9). `PUT` takes the full set of stored values (an absent value goes back to the configuration), checks everything before writing anything and emits `settings_changed` with the names of the changed keys, never the values; `400 bad_request`, `404 no_store` without `[store]`, `404 not_vault` for values of `vault` mode in `proxy`, `503 store_locked` |
 | `POST /v1/profiles/{name}/sync` | asks the replica of the profile for a sync now: `202`; `404` unknown profile, `409 not_replica` without `cache.mode = replica`; the outcome is `replica_synced` / `replica_sync_failed` (`docs/cache.md`) |
 | `POST /v1/profiles/{name}/record` | `{"state": "on"\|"off"}` starts or stops the recorder of the profile (`internal/record`, docs/record.md); `404` unknown profile, `409 no_record_file` without `record.file`, `500` when the file cannot be opened (symbolic link, not a regular file, no permission) |
@@ -76,7 +78,7 @@ All answers are JSON except `GET /v1/config` (`application/toml`), `/metrics` (P
 | `GET /v1/store` | state of the store (`mode`, `configured`, `state` = `none`/`locked`/`unlocked`, `reason`, `half2` = `file`/`keyholder`, `schema`, `blocks`, `admins`); never a key |
 | `POST /v1/store/unlock` (`admin`) | one more request for the second key half (`503 unavailable` with the reason when it fails) |
 | `GET /v1/store/backup` (`admin`) | `application/x-tar` with a copy of `vault.db`, `replica.db` and, in `standalone`, `directory.db`, all taken at one moment (`Cache-Control: no-store`) |
-| `GET/POST /v1/dir/ous`, `GET/PATCH/DELETE /v1/dir/ous/{id}`, `GET/POST /v1/dir/users`, `GET/PATCH/DELETE /v1/dir/users/{id}`, `POST /v1/dir/users/{id}/restore`, `POST /v1/dir/users/bulk`, `GET/POST /v1/dir/groups`, `GET/PATCH/DELETE /v1/dir/groups/{id}`, `POST /v1/dir/groups/{id}/restore`, `GET/POST /v1/dir/fields`, `GET/PATCH/DELETE /v1/dir/fields/{name}`, `POST /v1/dir/fields/{name}/restore`, `POST /v1/dir/import` (`dir:read` / `dir:write`) | the own directory of `server.mode = standalone` (`internal/directory`, [below](#own-directory)); `404 not_standalone` in other modes |
+| `GET/POST /v1/dir/ous`, `GET/PATCH/DELETE /v1/dir/ous/{id}`, `GET/POST /v1/dir/users`, `GET/PATCH/DELETE /v1/dir/users/{id}`, `POST /v1/dir/users/{id}/restore`, `POST /v1/dir/users/bulk`, `GET/POST /v1/dir/groups`, `GET/PATCH/DELETE /v1/dir/groups/{id}`, `POST /v1/dir/groups/{id}/restore`, `GET/POST /v1/dir/fields`, `GET/PATCH/DELETE /v1/dir/fields/{name}`, `POST /v1/dir/fields/{name}/restore`, `POST /v1/dir/import` (`dir:read` / `dir:write`), `PUT/DELETE /v1/dir/import/capture` (`admin`) | the own directory of `server.mode = standalone` (`internal/directory`, [below](#own-directory)); `404 not_standalone` in other modes |
 | `GET/PUT /v1/privacy/notice`, `POST /v1/privacy/notice/publish`, `GET /v1/privacy/acknowledgements`, `GET/PUT /v1/privacy/settings` (`admin`) | the privacy notice, its versions and the records of acknowledgement, the stored values of `[privacy]` (`internal/privacy`, [below](#privacy)); `404 not_vault` in `proxy` |
 | `GET/POST /v1/privacy/requests`, `GET/POST /v1/privacy/requests/{id}`, `GET/POST /v1/privacy/requests/{id}/copy` (`admin`) | the data requests of people and the copies of data ([below](#privacy)); `404 not_vault` in `proxy` |
 | `GET /v1/privacy/planned`, `POST /v1/privacy/planned/{id}/postpone`, `POST /v1/privacy/planned/held/confirm` (`admin`) | the planned deletion: the steps of the next seven days, postponements and the held pass ([below](#privacy)); `404 not_vault` in `proxy` |
@@ -166,6 +168,9 @@ SPEC §25, §29.2; docs/standalone.md. `{id}` is the `entryUUID` of the entry.
   counts per kind, `skipped` (with `line`, `reason`, `field`), `not_moved` (attribute, number of
   entries, reason), `passwords` (moved, kept, without, `unsafe` by scheme with the accounts),
   `updated` (with the fields), `created` and `notes`. Password hashes are never in an answer.
+- End of keeping passwords at sign-in (SPEC §26.3): `PUT /v1/dir/import/capture {"until": "2026-12-31T23:59:59Z"}`
+  sets it in place of `migration.capture_until`, `DELETE` returns to the configuration: `204`;
+  `400 bad_request` without `until`, `409 no_source` without `migration.url`.
 
 ### Privacy
 

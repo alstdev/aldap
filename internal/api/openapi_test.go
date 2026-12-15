@@ -120,3 +120,67 @@ func TestOpenAPIRoutes(t *testing.T) {
 		t.Errorf("parsed only %d operations; layout changed?", len(spec))
 	}
 }
+
+var reYAMLKey = regexp.MustCompile(`^( *)(- )?("[^"]+"|[A-Za-z0-9_$/{}.\-]+):(\s|$)`)
+
+// TestOpenAPI_NoDuplicateKeys: no mapping of docs/openapi.yaml holds a
+// key twice. A YAML reader keeps one of the two, so a schema or a path
+// whose header line was lost merges silently into its neighbor.
+func TestOpenAPI_NoDuplicateKeys(t *testing.T) {
+	f, err := os.Open("../../docs/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	type level struct {
+		indent int
+		keys   map[string]int
+	}
+	var stack []level
+	block := -1 // the indent of a block scalar being skipped
+	sc := bufio.NewScanner(f)
+	for n := 1; sc.Scan(); n++ {
+		line := sc.Text()
+		trimmed := strings.TrimLeft(line, " ")
+		indent := len(line) - len(trimmed)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		if block >= 0 {
+			if indent > block {
+				continue
+			}
+			block = -1
+		}
+		m := reYAMLKey.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		at := indent
+		if m[2] != "" {
+			// A list item starts a new mapping.
+			at += 2
+			for len(stack) > 0 && stack[len(stack)-1].indent >= at {
+				stack = stack[:len(stack)-1]
+			}
+			stack = append(stack, level{at, map[string]int{}})
+		}
+		for len(stack) > 0 && stack[len(stack)-1].indent > at {
+			stack = stack[:len(stack)-1]
+		}
+		if len(stack) == 0 || stack[len(stack)-1].indent < at {
+			stack = append(stack, level{at, map[string]int{}})
+		}
+		top := stack[len(stack)-1]
+		if first, ok := top.keys[m[3]]; ok {
+			t.Errorf("docs/openapi.yaml:%d: key %s repeats the one of line %d", n, m[3], first)
+		}
+		top.keys[m[3]] = n
+		if v := strings.TrimSpace(line[len(m[0]):]); v == ">-" || v == ">" || v == "|" || v == "|-" {
+			block = indent
+		}
+	}
+	if err := sc.Err(); err != nil {
+		t.Fatal(err)
+	}
+}

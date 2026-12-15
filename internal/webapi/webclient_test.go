@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"net/netip"
 	"reflect"
@@ -101,6 +102,8 @@ type richPanel struct {
 	apps     []App
 	admins   []Admin
 	settings Settings
+	guard    Guard
+	inds     []Indicator
 	query    UserQuery
 	eventQ   EventQuery
 }
@@ -122,7 +125,11 @@ func (p *richPanel) Blocks() ([]api.Block, error)     { return p.blocks, nil }
 func (p *richPanel) Apps() []App                      { return p.apps }
 func (p *richPanel) Admins() ([]Admin, error)         { return p.admins, nil }
 func (p *richPanel) LostAdmins() ([]LostAdmin, error) { return nil, nil }
-func (p *richPanel) Settings() (Settings, error)      { return p.settings, nil }
+
+func (p *richPanel) CheckUpstreams() error       { return nil }
+func (p *richPanel) Guard() Guard                { return p.guard }
+func (p *richPanel) Indicators() []Indicator     { return p.inds }
+func (p *richPanel) Settings() (Settings, error) { return p.settings, nil }
 func (p *richPanel) Events(q EventQuery) []events.Record {
 	p.eventQ = q
 	return p.events
@@ -163,7 +170,7 @@ func TestWebClient_AdminContract(t *testing.T) {
 	fill(reflect.ValueOf(&panel.overview).Elem(), &n)
 	fill(reflect.ValueOf(&panel.held).Elem(), &n)
 	panel.held.Profile = "chat"
-	for _, v := range []any{&panel.users, &panel.card, &panel.locks, &panel.blocks, &panel.events, &panel.apps, &panel.admins, &panel.settings} {
+	for _, v := range []any{&panel.users, &panel.card, &panel.locks, &panel.blocks, &panel.events, &panel.apps, &panel.admins, &panel.settings, &panel.guard, &panel.inds} {
 		fill(reflect.ValueOf(v).Elem(), &n)
 	}
 	panel.card.Account = "j.smith/../x"
@@ -275,6 +282,13 @@ func TestWebClient_AdminContract(t *testing.T) {
 	}
 	settings, err := c.AdminSettings(ctx, who)
 	same("settings", settings, panel.settings, err)
+	guard, err := c.AdminGuard(ctx, who)
+	same("guard", guard, panel.guard, err)
+	inds, err := c.AdminIndicators(ctx, who)
+	same("indicators", inds, panel.inds, err)
+	if g := panel.guard; !g.Lockdown || g.Source == "" || !g.Anomaly || g.LearningUntil == nil || len(panel.inds) != 1 || !panel.inds[0].Locked {
+		t.Fatalf("the sample guard and indicators have empty fields: %+v %+v", panel.guard, panel.inds)
+	}
 	if s := panel.settings; s.Policy == nil || s.Page == nil || s.Link.StoredS == nil || s.Policy.Stored.MinLength == nil || s.Page.Stored.Generator.Kind == nil {
 		t.Fatalf("the sample settings have empty fields: %+v", s)
 	}
@@ -310,6 +324,23 @@ func TestWebClient_AdminContract(t *testing.T) {
 		"settings":         func() error { _, err := c.AdminSettingsPut(ctx, who, sent); return err },
 		"approve":          func() error { return c.AdminHeldDecide(ctx, who, "chat", core.DecisionApprove, "h1") },
 		"reject":           func() error { return c.AdminHeldDecide(ctx, who, "chat", core.DecisionReject, "h1") },
+		"lock": func() error {
+			l, err := c.AdminLock(ctx, who, core.TargetAccount, "j.smith/../x", 90*time.Minute, "ticket & 42")
+			if err == nil && (l.Key != "j.smith/../x" || l.Reason != "ticket & 42" || l.Source != "panel") {
+				err = fmt.Errorf("the lock: %+v", l)
+			}
+			return err
+		},
+		"lockdown on":  func() error { return c.AdminSetLockdown(ctx, who, true) },
+		"lockdown off": func() error { return c.AdminSetLockdown(ctx, who, false) },
+		"sync":         func() error { return c.AdminSync(ctx, who, "chat") },
+		"learn": func() error {
+			until, err := c.AdminLearn(ctx, who, 36*time.Hour)
+			if err == nil && until.IsZero() {
+				err = errors.New("no end of the learning")
+			}
+			return err
+		},
 	} {
 		if err := call(); err != nil {
 			t.Fatalf("%s: %v", name, err)
@@ -324,13 +355,14 @@ func TestWebClient_AdminContract(t *testing.T) {
 		"link-revoke alice by " + rescueUser, "totp-reset alice by " + rescueUser + " as admin", "unlock ip 203.0.113.24",
 		"transition chat " + until.Format(time.RFC3339), "transition chat reset", "admin-link bob by " + rescueUser, "set-settings",
 		"decide chat true by " + rescueUser, "decide chat false by " + rescueUser,
+		`lock account j.smith/../x 1h30m0s "ticket & 42"`, "set-lockdown true", "set-lockdown false", "sync chat", "learn 36h0m0s",
 	} {
 		if !noted[want] {
 			t.Errorf("the core was not asked %q; calls: %v", want, panel.noted())
 		}
 	}
-	if len(noted) != 13 {
-		t.Errorf("%d calls of the panel for 13 actions: %v", len(noted), panel.noted())
+	if len(noted) != 18 {
+		t.Errorf("%d calls of the panel for 18 actions: %v", len(noted), panel.noted())
 	}
 	if userLink.Account != "alice" || userLink.Code != "AAAA-BBBB-CCCC" || userLink.Purpose != vault.PurposePassword ||
 		adminLink.Account != "bob" || adminLink.Code != "DDDD-EEEE-FFFF" || adminLink.Purpose != vault.PurposeConsole {

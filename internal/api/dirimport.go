@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 
 	"aldap/internal/migrate"
 )
@@ -111,4 +112,46 @@ func (s *Server) handleDirImport(w http.ResponseWriter, r *http.Request, c *call
 	default:
 		dirError(w, err)
 	}
+}
+
+// handleCaptureSet keeps the end of keeping passwords at sign-in in the
+// store: it takes precedence over migration.capture_until (SPEC §26.3).
+func (s *Server) handleCaptureSet(w http.ResponseWriter, r *http.Request, _ *call) {
+	if s.o.Capture == nil {
+		writeError(w, http.StatusNotFound, "not_standalone", ErrNotStandalone.Error())
+		return
+	}
+	var req struct {
+		Until *time.Time `json:"until"`
+	}
+	if !decodeJSON(w, r, &req, false) {
+		return
+	}
+	if req.Until == nil || req.Until.IsZero() {
+		writeError(w, http.StatusBadRequest, "bad_request", "until is required")
+		return
+	}
+	s.setCapture(w, req.Until)
+}
+
+// handleCaptureReset returns the end of keeping passwords at sign-in to
+// migration.capture_until.
+func (s *Server) handleCaptureReset(w http.ResponseWriter, _ *http.Request, _ *call) {
+	if s.o.Capture == nil {
+		writeError(w, http.StatusNotFound, "not_standalone", ErrNotStandalone.Error())
+		return
+	}
+	s.setCapture(w, nil)
+}
+
+func (s *Server) setCapture(w http.ResponseWriter, until *time.Time) {
+	if err := s.o.Capture(until); err != nil {
+		if errors.Is(err, migrate.ErrNoSource) {
+			writeError(w, http.StatusConflict, "no_source", err.Error())
+			return
+		}
+		vaultError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

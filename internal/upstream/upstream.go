@@ -51,6 +51,9 @@ type Upstream struct {
 	// directory refused its credentials (SPEC §32.4), until Resume or a
 	// new Upstream (a reload).
 	suspended atomic.Bool
+	// kex is the key exchange group of the last TLS handshake with each
+	// server, by server URL.
+	kex sync.Map
 
 	mu     sync.Mutex
 	cancel context.CancelFunc
@@ -79,7 +82,7 @@ func New(name string, cfg *config.Upstream, bindPassword string, opts Options) (
 		if err != nil {
 			return nil, fmt.Errorf("upstream %s: %w", name, err)
 		}
-		d := &dialer{cfg: &u.cfg, tls: tc, log: u.log, name: name, metrics: u.metrics}
+		d := &dialer{cfg: &u.cfg, tls: tc, log: u.log, name: name, metrics: u.metrics, kex: &u.kex}
 		u.dial = d.dial
 	}
 	for i, raw := range cfg.Servers {
@@ -310,6 +313,11 @@ func (u *Upstream) Status() []ServerStatus {
 	for i, s := range u.servers {
 		out[i] = s.status()
 		out[i].Suspended = suspended
+		if k, ok := u.kex.Load(s.url.String()); ok {
+			if group, ok := k.(string); ok {
+				out[i].KeyExchange = group
+			}
+		}
 	}
 	return out
 }

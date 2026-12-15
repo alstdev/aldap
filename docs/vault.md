@@ -37,7 +37,8 @@ checks:
 - `vault.db` and `replica.db` are regular files with mode `0600` (a symbolic link is refused);
 - the schema version is not newer than the binary knows (no downgrade); an older schema is
   migrated on open (schema 2 adds the administrator selection, schema 3 the buckets of own
-  passwords); a migration only adds.
+  passwords, schema 10 the marks of activity and the records of lost access); a migration only
+  adds.
 
 A damaged `replica.db` is never replaced: aldap does not start and names the file. Move it aside;
 the copies are rebuilt from the directory by the next syncs.
@@ -299,6 +300,7 @@ leaves ALDAP (SPEC §17.2); the client sees `invalidCredentials`, the event says
 | not in the copy (removed from the selection, or the bind name does not resolve to one account) | `unknown_account` |
 | disabled (`userAccountControl` bit `0x2`; `kind = "generic"`: matches `[[upstream]] disabled_filter`) | `disabled` |
 | `accountExpires` passed on ALDAP's clock (also between two syncs) | `expired` |
+| left the copy with traces of activity, and the directory says it is disabled or past its end (below) | `disabled`, `expired` |
 | `lockoutTime` set, only with `directory.respect_lockout = true` | `locked_in_ad` |
 
 A temporary lockout in the directory is not taken over by default. Before the first sync (or the
@@ -314,6 +316,47 @@ password goes to the directory. A matching account is refused with `disabled`. W
 store-backed configuration warns in `aldap check`: an account disabled in such a directory keeps
 signing in with its own password. There is no end date for such accounts. For `kind = "ad"` the key
 is an error.
+
+## Disabled accounts and lost access
+
+SPEC §32.3. A copy reads and keeps only the accounts that can sign in: the accounts disabled in
+the directory or past their end (`accountExpires`) are left out, and the applications do not see
+them. The default filter of a `kind = "ad"` profile adds the condition of an enabled account; a
+generic directory leaves out the accounts that match `disabled_filter`. `include_disabled = true`
+of a profile (`server.mode = vault`) keeps them in its copy, where the binds refuse them as in the
+table above; the register of processing names such profiles. The selection of administrators
+follows `[web.admin] include_disabled` the same way, in every mode.
+
+The store keeps a mark of activity of each account (bucket `activity`): the first and the last
+action and the last sign-in to the console. A bind with the own password, a sign-in and a change
+on the user page or in the console mark it; reads do not. The time of the last action is written
+at most once an hour.
+
+An account has traces of activity when the store keeps any record of it: an own password, 2FA, a
+link or a console password, an ALDAP block, an acknowledgement of the notice, a mark of activity,
+a request about personal data, or an entry of the log of actions with personal data other than
+the automatic collection.
+
+After every sync of a copy and of the selection of administrators the core compares the accounts
+of every copy and of the selection with the previous ones. It waits while a copy is missing or
+the records of an upstream move to new keys (`id_attribute`): then no absence is known.
+
+- An account that left every copy and the selection without traces leaves the store with the
+  same sync: its entries of the automatic collection are deleted (`data_deleted`, kind
+  `accounts`, rule `left_selection`).
+- An account with traces gets a record of lost access (bucket `access_lost`) with the
+  applications or the role it lost. The core looks up its state in the directory at once and
+  again once a day: disabled, past its end, or absent. Its binds are refused with `disabled` or
+  `expired`, or with `unknown_account` while the state is not known or the account is absent. The console lists it on «Users» and, when it lost a
+  role, on «Administrators» («Lost access»).
+- An account that returns to a copy or to the selection loses the record. A record of a lost
+  role alone leaves after `privacy.grace_days`; the planned deletion counts the lost access of
+  the applications from the loss (or from the end of the account) and removes the record and the
+  mark when it anonymises the account.
+- An emptied list of role groups clears the selection without records: no account lost its role
+  in the directory.
+
+`server.mode = standalone` keeps its own accounts: nothing leaves its store this way.
 
 ## Refusal of the service account
 

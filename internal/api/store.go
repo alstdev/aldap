@@ -23,6 +23,9 @@ var (
 	// ErrUnavailable: the directory or the Keyholder could not be reached
 	// or refused.
 	ErrUnavailable = errors.New("unavailable")
+	// ErrServiceRefused: the directory refuses the service account of
+	// ALDAP (SPEC §32.4); it is also ErrUnavailable.
+	ErrServiceRefused = fmt.Errorf("%w: the directory refuses the service account of ALDAP", ErrUnavailable)
 	// ErrBadRequest: a field of the request is invalid.
 	ErrBadRequest = errors.New("invalid request")
 	// ErrForbidden: the caller may not do this to this account, e.g. a

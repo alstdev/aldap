@@ -35,6 +35,16 @@ var spec211 = map[string]roleRule{
 	"PUT apps/{profile}/transition":    {admin, true},
 	"DELETE apps/{profile}/transition": {admin, true},
 	"POST admins/{account}/link":       {admin, true},
+	// Not in the table of SPEC §21.1: «Check now» binds the service
+	// account again (docs/DECISIONS.md, «Roles of the console actions of
+	// Stage 31e»).
+	"POST upstreams/check": {admin, false},
+	// The actions of the CLI the console does too (SPEC §29.9; the same
+	// record).
+	"POST locks":               {operator, true},
+	"POST lockdown":            {admin, true},
+	"POST apps/{profile}/sync": {operator, false},
+	"POST baseline/learn":      {admin, true},
 }
 
 // concrete fills the {name} segments of a route.
@@ -52,6 +62,12 @@ func bodyOf(e *env, rt Route) any {
 		return TransitionRequest{Until: &until}
 	case strings.HasSuffix(rt.Path, "/held"):
 		return HeldDecision{Decision: api.DecisionApprove}
+	case rt.Path == adminPrefix+"locks" && rt.Method == http.MethodPost:
+		return LockRequest{Target: TargetIP, Key: "203.0.113.9", Duration: "1h"}
+	case rt.Path == adminPrefix+"lockdown" && rt.Method == http.MethodPost:
+		return LockdownRequest{State: "on"}
+	case strings.HasSuffix(rt.Path, "baseline/learn"):
+		return LearnRequest{Duration: "2h"}
 	case strings.HasSuffix(rt.Path, "settings"):
 		ttl := int64(7200)
 		return SettingsRequest{LinkTTLS: &ttl}
@@ -203,7 +219,7 @@ func TestRoles_EveryAction(t *testing.T) {
 						t.Errorf("%s: %d %s (ran %v), want step_up_required", name, r.status, r.code(), ran)
 					}
 				default:
-					if (r.status != http.StatusOK && r.status != http.StatusNoContent) || !ran {
+					if (r.status != http.StatusOK && r.status != http.StatusCreated && r.status != http.StatusNoContent) || !ran {
 						t.Errorf("%s: %d %s (ran %v)", name, r.status, r.body, ran)
 					}
 					got := actions()[audited:]
@@ -412,8 +428,9 @@ func TestPanel_Errors(t *testing.T) {
 	} {
 		p.err = fmt.Errorf("wrapped: %w", tc.err)
 		for _, rt := range panelRoutes() {
-			if rt.Path == adminPrefix+"locks" || rt.Path == adminPrefix+"events" || rt.Path == adminPrefix+"apps" {
-				continue // lists that cannot fail
+			if rt.Method == http.MethodGet && (rt.Path == adminPrefix+"locks" || rt.Path == adminPrefix+"events" || rt.Path == adminPrefix+"apps" ||
+				rt.Path == adminPrefix+"guard" || rt.Path == adminPrefix+"indicators") {
+				continue // lists and states that cannot fail
 			}
 			r := e.as(l, rt.Method, concrete(rt.Path), bodyOf(e, rt))
 			if r.status != tc.status || r.code() != tc.code {

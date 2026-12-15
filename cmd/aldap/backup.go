@@ -65,7 +65,7 @@ func (v *vaultState) backupDone(b *backupState, f store.BackupFile, removed []st
 	b.mu.Unlock()
 	v.logger().Info("scheduled store copy written", "file", f.Name, "bytes", f.Bytes, "removed", removed)
 	v.ev.Emit(events.Event{Event: events.StoreBackupDone, Level: events.LevelLow,
-		Data: map[string]any{"file": f.Name, "bytes": f.Bytes}})
+		Data: map[string]any{"file": f.Name, "bytes": f.Bytes, "keep": b.cfg.Keep}})
 }
 
 func (v *vaultState) backupFailed(b *backupState, reason string, err error) {

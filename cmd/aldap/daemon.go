@@ -60,6 +60,10 @@ type runtimeState struct {
 	global *listener.Limiter
 	limMu  sync.Mutex
 	perIP  map[string]*listener.IPLimiter
+
+	// checked holds when each upstream was last checked on request
+	// («Check now», SPEC §32.4), by name.
+	checked sync.Map
 }
 
 // ipLimiter returns the per-IP connection limiter of a profile.
@@ -576,6 +580,34 @@ func (d *daemon) startUpstreams(ctx context.Context) {
 	}
 }
 
+// startStoreLoops starts the loops of the store: the selection of
+// administrators, the NT hashes and the lookups of the lost accounts.
+func (d *daemon) startStoreLoops(ctx context.Context) {
+	v := d.state.vault
+	if v == nil {
+		return
+	}
+	d.wg.Add(1)
+	go func() {
+		defer d.wg.Done()
+		d.adminLoop(ctx)
+	}()
+	d.wg.Add(1)
+	go func() {
+		defer d.wg.Done()
+		d.ntLoop(ctx)
+	}()
+	if v.vaultMode() || len(d.cfg.Web.Admin.Groups()) > 0 {
+		fn := lookupFunc(d.lookupState)
+		v.lookup.Store(&fn)
+		d.wg.Add(1)
+		go func() {
+			defer d.wg.Done()
+			d.lostLoop(ctx)
+		}()
+	}
+}
+
 // takeOver makes d the serving generation on pool. With old (a reload)
 // the addresses that stay keep their sockets and connections, the
 // profile rules are swapped atomically per listener, new addresses are
@@ -648,27 +680,7 @@ func (d *daemon) takeOver(ctx context.Context, pool *socketPool, old *daemon) er
 		}
 	}
 	d.state.caches.commit(d.profiles)
-	if d.state.vault != nil {
-		d.wg.Add(1)
-		go func() {
-			defer d.wg.Done()
-			d.adminLoop(ctx)
-		}()
-		d.wg.Add(1)
-		go func() {
-			defer d.wg.Done()
-			d.ntLoop(ctx)
-		}()
-		if d.state.vault.vaultMode() || len(d.cfg.Web.Admin.Groups()) > 0 {
-			fn := lookupFunc(d.lookupState)
-			d.state.vault.lookup.Store(&fn)
-			d.wg.Add(1)
-			go func() {
-				defer d.wg.Done()
-				d.lostLoop(ctx)
-			}()
-		}
-	}
+	d.startStoreLoops(ctx)
 	d.wg.Add(1)
 	go func() {
 		defer d.wg.Done()

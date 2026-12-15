@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"crypto/tls"
 	"net/http"
 	"os"
 	"regexp"
@@ -101,6 +102,28 @@ func TestSignIn_MatchesMockups(t *testing.T) {
 	}
 }
 
+// TestSignIn_Stopped_MatchesMockup: while the directory refuses the
+// service account, a right console password and code get the page of
+// the mockup; the form keeps the name (SPEC §32.4).
+func TestSignIn_Stopped_MatchesMockup(t *testing.T) {
+	t.Parallel()
+	for _, lang := range []string{"en", "uk"} {
+		e := newEnv(t)
+		e.core.mode, e.lang = core.ModeVault, langHeader[lang]
+		e.core.failWith("login", coreError(http.StatusServiceUnavailable, "service_refused"))
+		e.get(pathSignIn)
+		r := e.post(pathSignIn, signInForm(testUser, testPassword, testCode))
+		if r.Code != http.StatusServiceUnavailable || e.cookies[cookieSession] != "" {
+			t.Fatalf("%s: status %d, session %q", lang, r.Code, e.cookies[cookieSession])
+		}
+		webtest.CheckNoInline(t, lang+"/admin-sign-in-stopped.html", r.body)
+		sameText(t, lang+"/admin-sign-in-stopped.html", pageText(r.body, false), mockupText(t, lang, "admin-sign-in-stopped.html"), nil, nil)
+		if !strings.Contains(r.body, `value="`+testUser+`"`) {
+			t.Errorf("%s: the form lost the name", lang)
+		}
+	}
+}
+
 // Differences between the overview and its mockup. notBuilt lists the
 // texts of the mockup that belong to pages and actions the panel does not
 // have yet; added lists what the page shows beyond the mockup: the two
@@ -142,6 +165,119 @@ func TestOverview_MatchesMockup(t *testing.T) {
 		d := overviewDiff[lang]
 		sameText(t, lang+"/admin-overview.html", pageText(r.body, false), mockupText(t, lang, "admin-overview.html"), d.notBuilt, d.added)
 		sameText(t, lang+"/admin-overview-menu.html", pageText(r.body, true), mockupText(t, lang, "admin-overview-menu.html"), d.notBuilt, d.added)
+	}
+}
+
+// serversOverview is the overview of admin-overview-servers.html: the
+// causes of the server states, backups, TLS key exchange and the weaker
+// settings (SPEC §32.3, §32.4).
+func serversOverview() core.Overview {
+	at := func(h, m int) string {
+		return time.Date(2026, 12, 10, h, m, 0, 0, time.UTC).Format(time.RFC3339Nano)
+	}
+	ov := sampleOverview()
+	ov.Upstreams = []core.Upstream{
+		{Name: "ad", Servers: []core.UpstreamServer{
+			{URL: "ldaps://dc1.example.org:636", State: "up", LatencyMS: ptr(11.4), Since: ptr(testNow.Add(-48 * time.Hour)), KeyExchange: tls.X25519MLKEM768.String()},
+			{URL: "ldaps://dc2.example.org:636", State: "down", Since: ptr(time.Date(2026, 12, 10, 9, 41, 0, 0, time.UTC)), Cause: &core.Cause{Class: "timeout"}},
+		}},
+		{Name: "ldap2", Servers: []core.UpstreamServer{{URL: "ldap://ldap2.example.org:389", State: "up", LatencyMS: ptr(1.6)}}},
+	}
+	ov.Store.Backup = &core.StoreBackup{Every: "24h0m0s", Keep: 7, Last: ptr(time.Date(2026, 12, 10, 3, 0, 0, 0, time.UTC))}
+	ov.KeyExchange = core.KeyExchangeDay{PostQuantum: 1204, Classic: 37}
+	ov.Warnings = []core.SettingWarning{
+		{Key: "profile.wiki.include_disabled", Message: "true: the application wiki sees the accounts that are disabled in the directory"},
+		{Key: "directory.on_service_refusal", Message: "use_copy: while the directory refuses the service account, people sign in from the copy"},
+		{Key: "upstream.ldap2.disabled_filter", Message: "empty: ALDAP does not know which accounts the directory has disabled"},
+	}
+	ov.Events = []core.Event{
+		{TS: at(3, 0), Event: "store_backup_done", Level: "low", Data: map[string]any{"file": "aldap-store-20261210T030000Z.tar", "bytes": float64(5 << 20), "keep": float64(7)}},
+		{TS: at(9, 41), Event: "upstream_down", Level: "medium", UpstreamServer: "ldaps://dc2.example.org:636", Data: map[string]any{"state": "down", "class": "timeout"}},
+		{TS: at(10, 5), Event: "password_link_created", Level: "low", Account: "m.bondar", ClientIP: "192.0.2.15", Data: map[string]any{"by": "j.smith"}},
+		{TS: at(10, 42), Event: "attack_start", Level: "high", Data: map[string]any{"kind": "spray", "ips": []any{"203.0.113.24"}, "accounts_count": float64(14)}},
+	}
+	return ov
+}
+
+// refusedOverview is the overview of admin-overview-refused.html: the
+// directory refuses the password of the service account.
+func refusedOverview() core.Overview {
+	at := func(h, m int) string {
+		return time.Date(2026, 12, 10, h, m, 0, 0, time.UTC).Format(time.RFC3339Nano)
+	}
+	ov := sampleOverview()
+	ov.Upstreams = []core.Upstream{{Name: "ad", Refused: true, Servers: []core.UpstreamServer{
+		{URL: "ldaps://dc1.example.org:636", State: "refused", Since: ptr(time.Date(2026, 12, 10, 10, 12, 0, 0, time.UTC)),
+			Cause: &core.Cause{Class: core.CauseServiceBind, ResultCode: 49, ADData: "52e"}, Suspended: true},
+		{URL: "ldaps://dc2.example.org:636", State: "up", LatencyMS: ptr(9.0)},
+	}}}
+	ov.Replicas[0].AgeS = 25 * 60
+	ov.Events = []core.Event{
+		{TS: at(10, 12), Event: "upstream_service_bind_suspended", Level: "high", UpstreamServer: "ldaps://dc1.example.org:636",
+			Data: map[string]any{"server": "ldaps://dc1.example.org:636", "reason_code": float64(49), "ad_data": "52e"}},
+		{TS: at(10, 14), Event: "web_login_fail", Level: "medium", Account: "o.koval", ClientIP: "198.51.100.7", Reason: "service_refused"},
+	}
+	return ov
+}
+
+// healthDiff lists how the two overviews of Stage 31e differ from their
+// mockups. notBuilt: the titles of the applications (Stage 31f); added:
+// the columns of the applications the page still has, the servers of the
+// directory the weaker setting names, and, while the directory refuses
+// the service account, the cards the mockup leaves out and the name of
+// the administrator of the test.
+var healthDiff = map[string]map[string]struct{ notBuilt, added []string }{
+	"admin-overview-servers.html": {
+		"en": {
+			notBuilt: []string{"Chat", "Wiki", "CRM"},
+			added:    []string{"Skip to content", "ldap2.example.org Available · 2 ms", "Transition period", "No password", "Until 9 Jan 2027", "146", "Ended", "0", "—", "—"},
+		},
+		"uk": {
+			notBuilt: []string{"Чат", "Вікі", "CRM"},
+			added:    []string{"Перейти до вмісту", "ldap2.example.org Доступний · 2 мс", "Перехідний період", "Без пароля", "До 9 січ. 2027", "146", "Завершено", "0", "—", "—"},
+		},
+	},
+	"admin-overview-refused.html": {
+		"en": {
+			notBuilt: []string{"emergency"},
+			added: []string{"Skip to content", "j.smith", "Blocks", "7 blocked here Temporary locks: 3 accounts, 5 addresses", "All blocks",
+				"Applications", "Applications are set in the configuration file.", "Application", "Port", "Passwords", "2FA code after the password",
+				"Transition period", "No password", "Sign-ins today", "chat", "6636", "Stored here", "Off", "Until 9 Jan 2027", "146", "412",
+				"wiki", "6637", "Stored here", "On", "Ended", "0", "87", "crm", "6638", "Checked by the directory", "Off", "53", "—", "—"},
+		},
+		"uk": {
+			notBuilt: []string{"emergency"},
+			added: []string{"Перейти до вмісту", "j.smith", "Блокування", "7 заблоковано тут Тимчасові блокування: 3 облікові записи, 5 адрес", "Усі блокування",
+				"Застосунки", "Застосунки задаються у файлі конфігурації.", "Застосунок", "Порт", "Паролі", "Код 2FA після пароля",
+				"Перехідний період", "Без пароля", "Входів сьогодні", "chat", "6636", "Зберігаються тут", "Вимкнено", "До 9 січ. 2027", "146", "412",
+				"wiki", "6637", "Зберігаються тут", "Увімкнено", "Завершено", "0", "87", "crm", "6638", "Перевіряє каталог", "Вимкнено", "53", "—", "—"},
+		},
+	},
+}
+
+// TestOverview_States_MatchMockups compares the overview with the
+// mockups of the states of Stage 31e in both languages. Not parallel:
+// each subtest holds an environment (CLAUDE.md, «Lessons»).
+func TestOverview_States_MatchMockups(t *testing.T) {
+	for _, tc := range []struct {
+		mockup string
+		ov     func() core.Overview
+	}{{"admin-overview-servers.html", serversOverview}, {"admin-overview-refused.html", refusedOverview}} {
+		for _, lang := range []string{"en", "uk"} {
+			t.Run(tc.mockup+"/"+lang, func(t *testing.T) {
+				e := newEnv(t).withPrivacy()
+				e.lang = langHeader[lang]
+				e.core.overview = tc.ov()
+				e.signIn()
+				r := e.get("/")
+				if r.Code != http.StatusOK {
+					t.Fatalf("status %d", r.Code)
+				}
+				webtest.CheckNoInline(t, lang+"/"+tc.mockup, r.body)
+				d := healthDiff[tc.mockup][lang]
+				sameText(t, lang+"/"+tc.mockup, pageText(r.body, false), mockupText(t, lang, tc.mockup), d.notBuilt, d.added)
+			})
+		}
 	}
 }
 

@@ -4,13 +4,17 @@ package main
 // service account of ALDAP (TESTING.md 227, 243).
 
 import (
+	"errors"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-ldap/ldap/v3"
 
+	"aldap/internal/api"
 	"aldap/internal/config"
 	"aldap/internal/events"
 	"aldap/internal/upstream"
@@ -91,9 +95,37 @@ func TestStage31_ServiceRefusal_Proxy(t *testing.T) {
 		}
 	}
 
+	// «Check now» while the account is still disabled: the directory
+	// refuses again, one bind of the service account; a second press
+	// within checkGap binds nothing (TESTING.md 227).
+	svcBinds := func() int64 { return p.r.dc.Calls().ServiceBinds }
+	before := svcBinds()
+	if status, body := p.do(t, http.MethodPost, "upstreams/check", em, nil, nil); status != http.StatusNoContent {
+		t.Fatalf("check now: %d %s", status, body)
+	}
+	waitFor(t, func() bool { return svcBinds() > before })
+	waitFor(t, func() bool { return up.Refused() && up.Status()[0].Suspended })
+	after := svcBinds()
+	if status, _ := p.do(t, http.MethodPost, "upstreams/check", em, nil, nil); status != http.StatusNoContent {
+		t.Fatalf("check now again: %d", status)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if got := svcBinds(); got != after {
+		t.Fatalf("a second check within %s bound the service account %d more times", checkGap, got-after)
+	}
+	if err := p.ctl.CheckUpstream("nowhere"); !errors.Is(err, api.ErrNotFound) {
+		t.Fatalf("check of an unknown directory: %v", err)
+	}
+	if acts := p.actions(); !slices.Contains(acts, "upstream_check  rescue admin") {
+		t.Fatalf("admin actions: %v", acts)
+	}
+
 	// Checked again once the account works: access returns.
 	p.r.setDirAttr(t, tSvcDN, "userAccountControl", "512")
-	up.Resume()
+	p.ctl.daemon().state.checked.Delete("ad") // the gap of the presses above
+	if status, body := p.do(t, http.MethodPost, "upstreams/check", em, nil, nil); status != http.StatusNoContent {
+		t.Fatalf("check now after the fix: %d %s", status, body)
+	}
 	waitFor(t, func() bool { return !up.Refused() })
 	if err := p.r.userBind(t, "alice.adams@test.aldap", "alice.adams-pass"); err != nil {
 		t.Fatalf("bind after the check: %v", err)
@@ -118,11 +150,23 @@ func TestStage31_ServiceRefusal_Vault(t *testing.T) {
 	p.r.refuseService(t)
 	wantUnavailable(t, "own password", p.r.userBind(t, "alice.adams@test.aldap", aliceOwn))
 	wantUnavailable(t, "password of the directory", p.r.userBind(t, "bob.brown@test.aldap", "bob.brown-pass"))
-	status, body, _ := p.pageLogin(t, "kate.king", kateOwn)
-	want(t, "user page", status, body, http.StatusUnauthorized, "invalid_credentials")
-	p.wantEvent(t, events.WebLoginFail, "kate.king", func(e events.Record) bool { return e.Reason == webapi.ReasonUnavailable })
-	status, _ = p.signIn(t, "alice.adams", consolePass("alice.adams"))
-	p.refused(t, "a directory administrator", "alice.adams", status, webapi.ReasonUnavailable)
+	// The user page: the same answer for every name, before the name is
+	// looked up (a wrong password and an unknown name included), not
+	// counted.
+	for _, try := range []struct{ name, password string }{{"kate.king", kateOwn}, {"kate.king", "Wrong-Pass-2026"}, {"nobody.here", "Wrong-Pass-2026"}} {
+		status, body, _ := p.pageLogin(t, try.name, try.password)
+		want(t, "user page "+try.name, status, body, http.StatusServiceUnavailable, webapi.ReasonServiceRefused)
+		p.wantEvent(t, events.WebLoginFail, try.name, func(e events.Record) bool { return e.Reason == webapi.ReasonServiceRefused })
+	}
+	// The console: a wrong console password gets the common refusal and
+	// counts; a right password and code learn that the sign-in stopped
+	// (mockup admin-sign-in-stopped), and no session opens.
+	status, _ := p.signIn(t, "alice.adams", "Wrong-Console-2026")
+	p.refused(t, "a wrong console password", "alice.adams", status, webapi.ReasonInvalid)
+	status, raw := p.call(t, http.MethodPost, "/v1/web/admin/login", webCall{
+		body: webapi.LoginRequest{Kind: webapi.KindDirectory, Username: "alice.adams", Password: consolePass("alice.adams"), Code: p.code("alice.adams")}})
+	want(t, "a directory administrator", status, string(raw), http.StatusServiceUnavailable, webapi.ReasonServiceRefused)
+	p.wantEvent(t, events.WebLoginFail, "alice.adams", func(e events.Record) bool { return e.Reason == webapi.ReasonServiceRefused })
 	p.rescue(t)
 
 	// A reload (a changed secret or configuration) asks the directory

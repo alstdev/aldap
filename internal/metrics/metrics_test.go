@@ -84,3 +84,31 @@ func TestMetrics_Exposition(t *testing.T) {
 	none.ClientKeyExchange("p", tls.X25519)
 	none.UpstreamTLS("u", "s", tls.X25519)
 }
+
+// TestKeyExchangeDay counts the client handshakes of the last 24 hours by
+// kind; older ones leave the count (SPEC §9, the overview of the console).
+func TestKeyExchangeDay(t *testing.T) {
+	m := New("test", "", "")
+	now := time.Date(2026, 12, 15, 10, 30, 0, 0, time.UTC)
+	m.day.now = func() time.Time { return now }
+	m.ClientKeyExchange("app", tls.X25519MLKEM768)
+	m.ClientKeyExchange("app", tls.X25519MLKEM768)
+	m.ClientKeyExchange("app", tls.X25519)
+	if pq, classic := m.KeyExchangeDay(); pq != 2 || classic != 1 {
+		t.Fatalf("now: %d post-quantum, %d classic", pq, classic)
+	}
+	now = now.Add(23 * time.Hour)
+	m.ClientKeyExchange("app", tls.CurveP256)
+	if pq, classic := m.KeyExchangeDay(); pq != 2 || classic != 2 {
+		t.Fatalf("23 hours later: %d post-quantum, %d classic", pq, classic)
+	}
+	now = now.Add(2 * time.Hour)
+	if pq, classic := m.KeyExchangeDay(); pq != 0 || classic != 1 {
+		t.Fatalf("a day later: %d post-quantum, %d classic", pq, classic)
+	}
+	var none *Metrics
+	none.ClientKeyExchange("app", tls.X25519)
+	if pq, classic := none.KeyExchangeDay(); pq != 0 || classic != 0 {
+		t.Fatal("nil metrics count")
+	}
+}

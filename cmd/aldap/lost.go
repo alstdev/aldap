@@ -214,22 +214,10 @@ func (v *vaultState) departed() []string {
 	if !ok {
 		return nil
 	}
-	admins, err := v.selection()
+	present, err := v.presentKeys(copies)
 	if err != nil {
 		log.Warn("accounts that left the copies not checked: the selection of administrators is not readable", "err", err)
 		return nil
-	}
-	present := make(map[string]bool, len(copies)+len(admins))
-	for k, s := range copies {
-		present[k] = true
-		if s.acct.PrevKey != "" {
-			present[s.acct.PrevKey] = true
-		}
-	}
-	for i := range admins {
-		if k := admins[i].Account.Key(); k != "" {
-			present[k] = true
-		}
 	}
 	traces, logged, err := v.traceKeys()
 	if err != nil {
@@ -259,26 +247,8 @@ func (v *vaultState) departed() []string {
 			gone = append(gone, k)
 			continue
 		}
-		s, seen := v.seen[k]
-		rec, ok := records[k]
-		switch {
-		case ok && rec.Apps:
-			continue
-		case ok:
-			rec.Apps = true
-			if seen {
-				rec.Profiles = s.profiles
-			}
-		case seen:
-			// Only an account the copies had is recorded: the record names
-			// it and tells where to look it up. A key of an account that
-			// left before (its names unknown) follows SPEC §27.5 as before.
-			rec = dirstate.LostAccount{Account: s.acct, Upstream: s.upstream, Apps: true, Profiles: s.profiles, Since: now}
-			if s.acct.Refusal(now, false) == dirstate.ReasonExpired {
-				// The copy it left told its end: known without a lookup.
-				rec.State = dirstate.StateExpired
-			}
-		default:
+		rec, write := v.leftRecord(k, records, now)
+		if !write {
 			continue
 		}
 		if err := dirstate.SaveLost(v.st, k, rec); err != nil {
@@ -290,33 +260,101 @@ func (v *vaultState) departed() []string {
 			fresh = append(fresh, k)
 		}
 	}
+	if v.returned(copies, records) {
+		changed = true
+	}
+	v.seen = copies
+	v.forgetGone(gone)
+	if changed {
+		v.lostChanged()
+	}
+	return fresh
+}
+
+// presentKeys returns the keys of the accounts of the copies (with the
+// keys they had before a move) and of the selection of administrators.
+func (v *vaultState) presentKeys(copies map[string]seenAccount) (map[string]bool, error) {
+	admins, err := v.selection()
+	if err != nil {
+		return nil, err
+	}
+	present := make(map[string]bool, len(copies)+len(admins))
+	for k, s := range copies {
+		present[k] = true
+		if s.acct.PrevKey != "" {
+			present[s.acct.PrevKey] = true
+		}
+	}
+	for i := range admins {
+		if k := admins[i].Account.Key(); k != "" {
+			present[k] = true
+		}
+	}
+	return present, nil
+}
+
+// leftRecord returns the record of lost access of an account with traces
+// that left the copies; write is false when there is nothing to write.
+func (v *vaultState) leftRecord(k string, records map[string]dirstate.LostAccount, now time.Time) (rec dirstate.LostAccount, write bool) {
+	s, seen := v.seen[k]
+	rec, ok := records[k]
+	switch {
+	case ok && rec.Apps:
+		return rec, false
+	case ok:
+		rec.Apps = true
+		if seen {
+			rec.Profiles = s.profiles
+		}
+	case seen:
+		// Only an account the copies had is recorded: the record names
+		// it and tells where to look it up. A key of an account that
+		// left before (its names unknown) follows SPEC §27.5 as before.
+		rec = dirstate.LostAccount{Account: s.acct, Upstream: s.upstream, Apps: true, Profiles: s.profiles, Since: now}
+		if s.acct.Refusal(now, false) == dirstate.ReasonExpired {
+			// The copy it left told its end: known without a lookup.
+			rec.State = dirstate.StateExpired
+		}
+	default:
+		return rec, false
+	}
+	return rec, true
+}
+
+// returned clears the loss of the applications of the accounts back in a
+// copy; true when a record changed.
+func (v *vaultState) returned(copies map[string]seenAccount, records map[string]dirstate.LostAccount) bool {
+	changed := false
 	for k, rec := range records {
 		if _, back := copies[k]; !back || !rec.Apps {
 			continue
 		}
 		rec.Apps, rec.Profiles = false, nil
 		if err := v.putLost(k, rec); err != nil {
-			log.Warn("record of lost access not updated", "err", err)
+			v.logger().Warn("record of lost access not updated", "err", err)
 			continue
 		}
 		changed = true
 	}
-	v.seen = copies
-	if len(gone) > 0 {
-		if _, err := v.plog.ForgetCollected(gone); err != nil {
-			log.Warn("records of accounts that left the copies not deleted", "err", err)
-		} else {
-			// The accounts left the copy with the same sync: no names.
-			if v.priv != nil {
-				v.priv.ReportDeleted(privacy.DeletedAccounts, len(gone), privacy.RuleLeftSelection)
-			}
-			log.Info("accounts without traces left the copies and the store", "accounts", len(gone))
-		}
+	return changed
+}
+
+// forgetGone deletes the entries of the accounts without traces that
+// left the copies with the same sync.
+func (v *vaultState) forgetGone(gone []string) {
+	if len(gone) == 0 {
+		return
 	}
-	if changed {
-		v.lostChanged()
+	log := v.logger()
+	if _, err := v.plog.ForgetCollected(gone); err != nil {
+		log.Warn("records of accounts that left the copies not deleted", "err", err)
+		return
 	}
-	return fresh
+	// The accounts left the copy with the same sync: no names.
+	if v.priv != nil {
+		v.priv.ReportDeleted(privacy.DeletedAccounts, len(gone), privacy.RuleLeftSelection)
+	}
+	log.Info("accounts without traces left the copies and the store", "accounts", len(gone))
 }
 
 // putLost writes a record, or deletes it once it names nothing lost.

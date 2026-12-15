@@ -85,6 +85,15 @@ type Backend interface {
 	DecideHeld(profile string, approve bool, id, by string) (HeldSnapshot, error)
 }
 
+// UpstreamChecker checks the servers of a directory again at once, also
+// after the directory refused the service account (SPEC §32.4, «Check
+// now»). The backend of the daemon implements it.
+type UpstreamChecker interface {
+	// CheckUpstream lets the service account of the upstream bind again
+	// and checks every server; ErrNotFound for an unknown name.
+	CheckUpstream(name string) error
+}
+
 // ProfileInfo describes a profile without secrets (/v1/profiles).
 type ProfileInfo struct {
 	Name        string       `json:"name"`
@@ -128,6 +137,11 @@ type Options struct {
 	// Importer serves /v1/dir/import (nil = server.mode is not
 	// standalone).
 	Importer Importer
+	// Capture keeps the end of keeping passwords at sign-in in the store;
+	// nil returns it to migration.capture_until (nil func = server.mode
+	// is not standalone). It returns migrate.ErrNoSource without a server
+	// in [migration].
+	Capture func(until *time.Time) error
 	// Privacy serves /v1/privacy (nil = server.mode is neither vault nor
 	// standalone).
 	Privacy Privacy
@@ -177,6 +191,7 @@ var routeTable = []route{
 	{Route{"GET", "/metrics", ScopeMetrics}, (*Server).handleMetrics},
 	{Route{"GET", "/v1/status", ScopeStatusRead}, (*Server).handleStatus},
 	{Route{"GET", "/v1/upstreams", ScopeStatusRead}, (*Server).handleUpstreams},
+	{Route{"POST", "/v1/upstreams/{name}/check", ScopeAdmin}, (*Server).handleUpstreamCheck},
 	{Route{"GET", "/v1/profiles", ScopeStatusRead}, (*Server).handleProfiles},
 	{Route{"GET", "/v1/locks", ScopeLocksRead}, (*Server).handleLocks},
 	{Route{"POST", "/v1/locks", ScopeLocksWrite}, (*Server).handleLockCreate},
@@ -246,6 +261,8 @@ var routeTable = []route{
 	{Route{"POST", "/v1/dir/users/{id}/restore", ScopeDirWrite}, (*Server).handleDirUserRestore},
 	{Route{"POST", "/v1/dir/users/bulk", ScopeDirWrite}, (*Server).handleDirBulk},
 	{Route{"POST", "/v1/dir/import", ScopeDirWrite}, (*Server).handleDirImport},
+	{Route{"PUT", "/v1/dir/import/capture", ScopeAdmin}, (*Server).handleCaptureSet},
+	{Route{"DELETE", "/v1/dir/import/capture", ScopeAdmin}, (*Server).handleCaptureReset},
 	{Route{"GET", "/v1/dir/groups", ScopeDirRead}, (*Server).handleDirGroups},
 	{Route{"POST", "/v1/dir/groups", ScopeDirWrite}, (*Server).handleDirGroupCreate},
 	{Route{"GET", "/v1/dir/groups/{id}", ScopeDirRead}, (*Server).handleDirGroup},

@@ -36,6 +36,7 @@ request or adds a row with the reason.
 |---|---|---|---|---|---|
 | Overview: version, mode, lockdown, profiles, directory servers, store | `GET /v1/status`, `GET /v1/upstreams`, `GET /v1/profiles`, `GET /v1/web/admin/overview` | `GET /{$}` | `status`, `upstreams`, `profiles` | `Status`, `Upstreams`, `Profiles` | — |
 | State of the store | `GET /v1/store` | `GET /{$}` | `store status` | — | — |
+| Check the directory servers again at once, also after the directory refused the service account (SPEC §32.4) | `POST /v1/upstreams/{name}/check`, `POST /v1/web/admin/upstreams/check` | `POST /upstreams/check` | `upstreams check` | — | — |
 | Probes of liveness and readiness, metrics | `GET /healthz`, `GET /readyz`, `GET /metrics` | — | — | — | For the container runtime and monitoring; not an administrator action |
 
 ## Locks, blocks and attacks
@@ -44,9 +45,9 @@ request or adds a row with the reason.
 |---|---|---|---|---|---|
 | List the locks of addresses and accounts | `GET /v1/locks`, `GET /v1/web/admin/locks` | `GET /locks` | `locks` | `Locks` | — |
 | Remove a lock | `DELETE /v1/locks/{target}/{key}`, `DELETE /v1/web/admin/locks/{target}/{key}` | `POST /locks/remove` | `unlock` | `Locks:u` | — |
-| Lock an address or an account by hand | `POST /v1/locks` | — | `lock` | `Locks:l`, `Indicators:l` | Gap: Stage 31e adds the console page (`docs/DECISIONS.md`, «Console gaps of the parity matrix») |
-| Lockdown on and off | `POST /v1/lockdown` | — | `lockdown` | `Status:d` | Gap: as above; the console shows the lockdown on the overview only |
-| Suspicious addresses and accounts (indicators) | `GET /v1/indicators` | — | `indicators` | `Indicators` | Gap: as above |
+| Lock an address or an account by hand | `POST /v1/locks`, `POST /v1/web/admin/locks` | `POST /locks/add` | `lock` | `Locks:l`, `Indicators:l` | — |
+| Lockdown on and off | `POST /v1/lockdown`, `GET /v1/web/admin/guard`, `POST /v1/web/admin/lockdown` | `GET /locks`, `POST /locks/mode` | `lockdown`, `status` | `Status:d` | — |
+| Suspicious addresses and accounts (indicators) | `GET /v1/indicators`, `GET /v1/web/admin/indicators` | `GET /locks` | `indicators` | `Indicators` | — |
 | List the ALDAP blocks | `GET /v1/blocks`, `GET /v1/web/admin/blocks` | `GET /users` | `blocks` | `Users` | — |
 | Block an account here | `POST /v1/blocks`, `POST /v1/web/admin/users/{account}/block` | `POST /users/block` | `user block` | `Users:b u` | — |
 | Remove an ALDAP block | `DELETE /v1/blocks/{account}`, `DELETE /v1/web/admin/users/{account}/block` | `POST /users/unblock` | `user unblock` | `Users:b u` | — |
@@ -82,9 +83,9 @@ request or adds a row with the reason.
 | Events: list, filter, follow | `GET /v1/events`, `GET /v1/events/stream`, `GET /v1/web/admin/events` | `GET /events` | `events` | `Events`, `Events:space p`, `Events:f`, `Events:/`, `Events:c` | — |
 | View, check and apply the configuration | `GET /v1/config`, `PUT /v1/config`, `POST /v1/reload` | — | `config get`, `config set`, `config validate`, `reload` | `Config`, `Config:e`, `Config:v`, `Config:a`, `Config:x`, `R` | The configuration is not edited in the console (SPEC §29.9, §32.11): a web session has no way to change the address of the directory, TLS, the network or the permissions of the console |
 | What a client of a profile would see, with diagnostics | `POST /v1/profiles/{name}/test` | — | `test` | — | Gap: Stage 31f adds the console page (`docs/DECISIONS.md`, «Console gaps of the parity matrix») |
-| Force a sync of a directory copy | `POST /v1/profiles/{name}/sync` | — | `sync` | `Profiles:s` | Gap: as above |
+| Force a sync of a directory copy | `POST /v1/profiles/{name}/sync`, `POST /v1/web/admin/apps/{profile}/sync` | `POST /apps/sync` | `sync` | `Profiles:s` | — |
 | Review a held sync and approve or reject it | `GET /v1/sync/{profile}/held`, `POST /v1/sync/{profile}/held`, `GET /v1/web/admin/sync/{profile}/held`, `POST /v1/web/admin/sync/{profile}/held` | `GET /sync`, `POST /sync` | `sync review`, `sync approve`, `sync reject` | — | — |
-| Learn the baseline of a profile | `POST /v1/baseline/{profile}/learn` | — | `baseline learn` | `Profiles:b` | Gap: as for the test of a profile |
+| Learn the baseline again (one baseline window for the process) | `POST /v1/baseline/{profile}/learn`, `POST /v1/web/admin/baseline/learn` | `POST /locks/learn` | `baseline learn` | `Profiles:b` | — |
 | Record and replay the requests of a profile | `POST /v1/profiles/{name}/record` | — | `record start`, `record stop`, `replay` | — | The CLI and the TUI only (SPEC §29.9): diagnostics on the server |
 | Diagnostic bundle | — | — | `bundle` | — | The CLI and the TUI only (SPEC §29.9): diagnostics on the server |
 
@@ -121,7 +122,7 @@ request or adds a row with the reason.
 | Delete a field | `DELETE /v1/dir/fields/{name}`, `POST /v1/web/admin/dir/fields/{name}/delete` | `POST /fields/delete` | `dir field delete` | — | — |
 | Restore a deleted field | `POST /v1/dir/fields/{name}/restore`, `POST /v1/web/admin/dir/fields/{name}/restore` | `POST /fields/restore` | `dir field restore` | — | — |
 | Import from a file or a directory server: check, then import | `POST /v1/dir/import`, `GET /v1/web/admin/dir/import`, `POST /v1/web/admin/dir/import/check`, `GET /v1/web/admin/dir/import/check/{id}`, `POST /v1/web/admin/dir/import` | `GET /import`, `POST /import/server`, `POST /import/file`, `GET /import/check`, `POST /import/run` | `dir import`, `dir apply` | — | — |
-| Set or reset the end of keeping passwords at sign-in | `PUT /v1/web/admin/dir/import/capture`, `DELETE /v1/web/admin/dir/import/capture` | `POST /import/capture` | — | — | Gap: Stage 31e, with the other commands of moved users (`dir field adopt`) |
+| Set or reset the end of keeping passwords at sign-in | `PUT /v1/dir/import/capture`, `DELETE /v1/dir/import/capture`, `PUT /v1/web/admin/dir/import/capture`, `DELETE /v1/web/admin/dir/import/capture` | `POST /import/capture` | `dir capture` | — | — |
 
 ## Personal data
 

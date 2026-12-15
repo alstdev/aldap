@@ -405,6 +405,33 @@ func (p *fakePanel) SetTransition(profile string, until *time.Time) (App, error)
 func (p *fakePanel) Admins() ([]Admin, error)         { return nil, p.note("admins") }
 func (p *fakePanel) LostAdmins() ([]LostAdmin, error) { return nil, p.note("lost_admins") }
 
+func (p *fakePanel) CheckUpstreams() error { return p.note("check_upstreams") }
+
+func (p *fakePanel) Lock(target, key string, d time.Duration, reason string) (Lock, error) {
+	return Lock{Target: target, Key: key, Until: time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC).Add(d), Source: "panel", Reason: reason},
+		p.note("lock %s %s %s %q", target, key, d, reason)
+}
+
+func (p *fakePanel) Guard() Guard {
+	_ = p.note("guard")
+	return Guard{Anomaly: true}
+}
+
+func (p *fakePanel) SetLockdown(on bool) error { return p.note("set-lockdown %t", on) }
+
+func (p *fakePanel) Indicators() []Indicator {
+	_ = p.note("indicators")
+	return nil
+}
+
+func (p *fakePanel) SyncProfile(_ context.Context, profile string) error {
+	return p.note("sync %s", profile)
+}
+
+func (p *fakePanel) Learn(d time.Duration) (time.Time, error) {
+	return time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC).Add(d), p.note("learn %s", d)
+}
+
 func (p *fakePanel) AdminLink(_ context.Context, account, by string) (api.UserLink, error) {
 	return api.UserLink{Account: account, Code: "DDDD-EEEE-FFFF", Purpose: vault.PurposeConsole}, p.note("admin-link %s by %s", account, by)
 }

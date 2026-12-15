@@ -21,6 +21,7 @@ The mockups use only features that work in the supported browsers (`SPEC.md` §2
 |---|---|
 | `portal-sign-in.html` | User page: sign-in |
 | `portal-sign-in-error.html` | Sign-in after a failed attempt: one message for every cause |
+| `portal-sign-in-unavailable.html` | Sign-in while the directory refuses the service account: the same message for every name |
 | `portal-sign-in-transition.html` | Sign-in during the transition period (hint about the current work password) |
 | `portal-set-password.html` | Set a password: user name and the code from the link, typed by hand |
 | `portal-set-password-from-link.html` | The same page opened from a password link: the code is filled in |
@@ -38,6 +39,7 @@ The mockups use only features that work in the supported browsers (`SPEC.md` §2
 | `admin-sign-in.html` | Console sign-in, directory account in `vault` and `standalone`: the console password, no mode |
 | `admin-sign-in-proxy.html` | Console sign-in, directory account in `proxy`: the work password |
 | `admin-sign-in-emergency.html` | Console sign-in, emergency administrator |
+| `admin-sign-in-stopped.html` | Console sign-in while the directory refuses the service account, after a right console password and 2FA code |
 | `admin-link.html` | Console link: user name and the code from the link |
 | `admin-link-password.html` | Console link, the console password; with an app connected with a link also a 2FA code |
 | `admin-link-app.html` | Console link, the authenticator app |
@@ -45,6 +47,8 @@ The mockups use only features that work in the supported browsers (`SPEC.md` §2
 | `admin-admins.html` | Administrators: a table per role with the console password, the app and the last sign-in; «Lost access» |
 | `admin-overview.html` | Overview with a held directory snapshot |
 | `admin-overview-menu.html` | Overview with the language and theme menu open |
+| `admin-overview-servers.html` | Overview with the cause of each server state and «Check now», backups and the TLS key exchange of the last day |
+| `admin-overview-refused.html` | Overview of the emergency administrator while the directory refuses the service account |
 | `admin-users.html` | Users list |
 | `admin-user.html` | User card |
 | `admin-user-actions.html` | User card with the block form open and a created password link |
@@ -128,7 +132,7 @@ user page follow it from Stage 31.
 ## Stage 31: pages not built yet
 
 `mockups/stage-31/en/` and `mockups/stage-31/uk/` hold the new and changed pages of Stage 31 (`SPEC.md` §32) under the same rules as the other mockups.
-The part that builds a page copies its file into `mockups/en/` and `mockups/uk/`, in place of the file of the same name where there is one, and the tests compare the page with it; the files of 31d are there.
+The part that builds a page copies its file into `mockups/en/` and `mockups/uk/`, in place of the file of the same name where there is one, and the tests compare the page with it; the files of 31d and 31e are there. The overview of 31e is drawn there as `admin-overview-servers.html`, next to the overview with a held snapshot.
 In the Ukrainian texts the web interface of administrators is «консоль адміністратора» (§32.8).
 
 | File | Part | What it shows |
@@ -158,7 +162,7 @@ In the Ukrainian texts the web interface of administrators is «консоль �
 | `admin-app-password.html` | 31g | The technical password, shown once |
 | `admin-settings.html` | 31g | Settings: groups the console may change and groups read only, a value that does not apply, the pinned notice, the subtitle of the user page |
 | `portal-sign-in.html` | 31d | User page: the organisation and the subtitle as one link, the subtitle of `vault`, no «Licences» |
-| `portal-sign-in-unavailable.html` | 31e | Sign-in while the directory refuses the service account (`vault`, `on_service_refusal = "stop"`), after a correct password |
+| `portal-sign-in-unavailable.html` | 31e | Sign-in while the directory refuses the service account (`vault`, `on_service_refusal = "stop"`): the same message for every name, before the name is looked up |
 | `portal-sign-in-no-code.html` | 31d | Sign-in of an account with a role and no authenticator app |
 | `portal-account.html` | 31d | Account page with the new header and bottom line |
 | `portal-account-admin.html` | 31d | Account of the selection of administrators: the app connected with a link, no own connection |

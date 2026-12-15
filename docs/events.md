@@ -100,7 +100,7 @@ SPEC §23.4 (docs/vault.md).
 | `sync_approved`, `sync_rejected` | medium | `profile`, `before`, `lost`, `percent`, `by` |
 | `sync_expiry_warning` | high | `profile`, `before`, `changed`, `percent`, `earliest` (RFC 3339): an applied sync set an end date, or moved one earlier, for more than `directory.guard_percent` of at least `directory.guard_min_users` accounts; the sync is not held, `earliest` is the nearest new date |
 | `store_keys_migrated` | medium | `upstream`, `moved`, `left`: the records of the accounts of a `kind = "generic"` upstream moved to the keys of its `id_attribute` in one transaction; `left` counts the records whose account the copy no longer has (they keep the old key and are shown on the overview) |
-| `store_backup_done` | low | `file` (the name of the copy in `[store.backup] dir`), `bytes`: a scheduled copy was written, checked and renamed (SPEC §16.1) |
+| `store_backup_done` | low | `file` (the name of the copy in `[store.backup] dir`), `bytes`, `keep` (how many copies `[store.backup] keep` keeps): a scheduled copy was written, checked and renamed (SPEC §16.1) |
 | `store_backup_failed` | high | `reason`: `dir` (the directory of copies is missing or not a directory), `write` (the copy was not written or did not pass the check; nothing is left of it), `rotate` (the copy was made, an older one was not removed). The copies already there stay |
 
 The blocked account is the envelope field `account` (hashed to `account_hash` with
@@ -191,7 +191,7 @@ password, 2FA code, session identifier or token is ever part of an event.
 | `event` | level | `data` |
 |---|---|---|
 | `web_login_ok` | low | `app` (`admin`, `portal`), `kind` (`emergency`, `directory`, `user`) |
-| `web_login_fail` | medium | `app`, `kind`; envelope `reason`: `invalid_credentials`, `totp_invalid`, `blocked`, `unavailable` (this kind of account cannot sign in here, or the directory or the store could not be asked), `step_up_invalid` (a wrong code for a sensitive action), `totp_not_enrolled` (an administrator from the directory without the 2FA of the admin console), `no_access` (disabled or expired in the directory, or blocked here), `link_invalid` (a wrong name or code of a link: for connecting the 2FA of the admin console, or for setting a password on the user page), `no_local_password` (user page: the account has no own password and no transition period runs), `no_console_password` (admin console in `vault` and `standalone`: the administrator has no console password yet), `totp_required` (user page: the password was right, but an account with a role in the admin console has no 2FA connected with a link; not counted as a failure) |
+| `web_login_fail` | medium | `app`, `kind`; envelope `reason`: `invalid_credentials`, `totp_invalid`, `blocked`, `unavailable` (this kind of account cannot sign in here, or the directory or the store could not be asked), `step_up_invalid` (a wrong code for a sensitive action), `totp_not_enrolled` (an administrator from the directory without the 2FA of the admin console), `no_access` (disabled or expired in the directory, or blocked here), `link_invalid` (a wrong name or code of a link: for connecting the 2FA of the admin console, or for setting a password on the user page), `no_local_password` (user page: the account has no own password and no transition period runs), `no_console_password` (admin console in `vault` and `standalone`: the administrator has no console password yet), `totp_required` (user page: the password was right, but an account with a role in the admin console has no 2FA connected with a link; not counted as a failure), `service_refused` (the directory refuses the service account of ALDAP: on the user page for every name, in the admin console in `vault` and `standalone` after a right console password and code; not counted as a failure) |
 | `web_blocked` | medium | `app`, `target` (`ip`, `account`), `key` (for `ip`: the address; an IPv6 address as its `/64` network; for `account`: `name/key` — the account name and the account key — when the typed name denotes an account, otherwise the name as typed), `until` (RFC 3339) |
 
 A sign-in to the user page with 2FA emits `web_login_ok` after the code, not after the password.
@@ -223,9 +223,14 @@ closed), `copy_form` (a copy of data formed), `copy_download` (the copy of data 
 request downloaded), `deletion_postpone` (a step of the planned deletion postponed),
 `deletion_confirm` (a held deletion confirmed), `breach_create`, `breach_update` and
 `breach_close` (a record of a data breach made, changed or closed), `register_export` (the
-register of processing downloaded) and `backup_mark` (the backup of the store marked).
+register of processing downloaded) and `backup_mark` (the backup of the store marked), and
+for the protection and the servers `upstream_check` (the directory servers checked at once),
+`lock` (an address or an account locked by hand), `lockdown_on` and `lockdown_off` (the
+protection mode turned on or off), `sync_start` (a sync of the copy of a profile started)
+and `baseline_learn` (the usual activity learned again).
 `target` is the account, `ip:<address>` or
-`account:<name>` of a lock, the profile, the changed keys, the DN of a unit, user or group, for
+`account:<name>` of a lock, the profile, the changed keys, the time of learning of
+`baseline_learn` (`24h0m0s`), empty for `upstream_check`, `lockdown_on` and `lockdown_off`, the DN of a unit, user or group, for
 `dir_bulk` the action and the number of users (`disable 3 users`), for `dir_import` the format
 and the numbers of created and updated entries (`ldif: 3 created, 1 updated`), for
 `dir_capture_set` the last day of keeping passwords at sign-in (RFC 3339) and for

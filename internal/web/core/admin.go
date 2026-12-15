@@ -110,6 +110,11 @@ type Overview struct {
 	Warnings     []SettingWarning `json:"warnings"`
 	// Keys are notes about the record keys of the generic directories.
 	Keys []KeyNote `json:"keys,omitempty"`
+	// KeyExchange counts the client TLS handshakes of the last day.
+	KeyExchange KeyExchangeDay `json:"key_exchange"`
+	// CopyOnRefusal: the applications whose directory refuses the
+	// service account keep signing in from their copies.
+	CopyOnRefusal bool `json:"copy_on_refusal"`
 }
 
 // KeyNote is a state of the record keys of a directory: moving, held,
@@ -126,6 +131,30 @@ type KeyNote struct {
 type Upstream struct {
 	Name    string           `json:"name"`
 	Servers []UpstreamServer `json:"servers"`
+	// Refused: the directory refuses the service account.
+	Refused bool `json:"refused,omitempty"`
+}
+
+// Cause tells why a directory server cannot be used: Class is dns,
+// connect_refused, timeout, connect, tls, service_bind, stronger_auth or
+// error; ADData is the data code of Active Directory of a refused bind.
+type Cause struct {
+	Class      string `json:"class"`
+	ResultCode int    `json:"reason_code,omitempty"`
+	ADData     string `json:"ad_data,omitempty"`
+}
+
+// Classes of Cause that are refusals of the service account.
+const (
+	CauseServiceBind  = "service_bind"
+	CauseStrongerAuth = "stronger_auth"
+)
+
+// KeyExchangeDay counts the client TLS handshakes of the last day by kind
+// of key exchange.
+type KeyExchangeDay struct {
+	PostQuantum int `json:"post_quantum"`
+	Classic     int `json:"classic"`
 }
 
 // UpstreamServer is one directory server; State is up, down or unknown.
@@ -136,6 +165,12 @@ type UpstreamServer struct {
 	LatencyMS *float64 `json:"latency_ms,omitempty"`
 	// Since is when the state last changed; nil before the first check.
 	Since *time.Time `json:"since,omitempty"`
+	// Cause tells why the server cannot be used; Suspended: the binds of
+	// the service account are stopped after a refusal of its password.
+	Cause     *Cause `json:"cause,omitempty"`
+	Suspended bool   `json:"suspended,omitempty"`
+	// KeyExchange is the key exchange group of the last TLS handshake.
+	KeyExchange string `json:"key_exchange,omitempty"`
 }
 
 // Replica is the directory copy of one application.

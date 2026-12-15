@@ -148,6 +148,11 @@ func (h *Handler) signIn(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, core.ErrBusy):
 		p.Error = p.T("signin.busy")
 		h.render.Render(w, http.StatusServiceUnavailable, "signin", p)
+	case errors.Is(err, core.ErrStopped):
+		// The console password and the code were right: the directory
+		// refuses the service account (SPEC §32.4).
+		p.Error = p.T("signin.stopped")
+		h.render.Render(w, http.StatusServiceUnavailable, "signin", p)
 	default:
 		h.log.Warn("sign-in not checked", "err", err)
 		p.Error = p.T("error.unavailable")

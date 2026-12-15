@@ -38,9 +38,10 @@ func (c *controller) Overview(context.Context) (webapi.Overview, error) {
 	out := webapi.Overview{Mode: d.cfg.Server.Mode, Version: version, Store: c.StoreStatus(), Replicas: c.Replicas(), Apps: c.Apps(),
 		Upstreams: []webapi.OverviewUpstream{}, Warnings: []webapi.Warning{}, Keys: d.keyNotes()}
 	for _, name := range sortedKeys(d.upstreams) {
-		u := webapi.OverviewUpstream{Name: name, Servers: []webapi.UpstreamServer{}}
-		for _, s := range d.upstreams[name].Status() {
-			srv := webapi.UpstreamServer{URL: s.URL, State: s.State.String()}
+		up := d.upstreams[name]
+		u := webapi.OverviewUpstream{Name: name, Servers: []webapi.UpstreamServer{}, Refused: up.Refused()}
+		for _, s := range up.Status() {
+			srv := webapi.UpstreamServer{URL: s.URL, State: s.State.String(), Cause: s.Cause, Suspended: s.Suspended, KeyExchange: s.KeyExchange}
 			if s.P50 > 0 {
 				ms := float64(s.P50) / float64(time.Millisecond)
 				srv.LatencyMS = &ms
@@ -79,7 +80,24 @@ func (c *controller) Overview(context.Context) (webapi.Overview, error) {
 	for _, w := range d.warnings {
 		out.Warnings = append(out.Warnings, webapi.Warning{Key: w.Path, Message: w.Msg})
 	}
+	out.KeyExchange.PostQuantum, out.KeyExchange.Classic = d.state.metrics.KeyExchangeDay()
+	out.CopyOnRefusal = d.copyOnRefusal()
 	return out, nil
+}
+
+// copyOnRefusal reports whether every application with a copy whose
+// directory refuses the service account keeps signing in from the copy
+// (SPEC §32.4); true when no such directory refuses.
+func (d *daemon) copyOnRefusal() bool {
+	for _, sp := range d.profiles {
+		if sp.cache == nil || sp.cache.replica == nil {
+			continue
+		}
+		if up := d.upstreams[sp.cfg.Upstream]; up != nil && up.Refused() && !d.cfg.UseCopyOnRefusal(sp.cfg) {
+			return false
+		}
+	}
+	return true
 }
 
 // accountNames lists the keys the limiter and the events may know an

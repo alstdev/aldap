@@ -111,6 +111,8 @@ button.link{padding:0;font:inherit;font-weight:600;text-decoration:underline;bac
 .banner-body .icon{margin-top:2px;color:var(--warn)}
 .banner-text{display:flex;flex-direction:column;gap:2px}
 .banner h2{font-size:1.0625rem}
+.banner-bad{background:var(--bad-bg);border-color:var(--bad)}
+.banner-bad .banner-body .icon{color:var(--bad)}
 .cards{display:flex;flex-wrap:wrap;gap:16px}
 .card{flex:1 1 250px;min-width:0;padding:16px 20px;background:var(--surface);border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;align-items:flex-start;gap:6px}
 .card h2{font-size:1rem}

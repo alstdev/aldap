@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-ldap/ldap/v3"
@@ -62,9 +63,19 @@ type dialer struct {
 	cfg *config.Upstream
 	tls *tls.Config
 	log *slog.Logger
-	// name and metrics label the key exchange of each TLS handshake.
+	// name and metrics label the key exchange of each TLS handshake; kex
+	// keeps the last one of each server.
 	name    string
 	metrics *metrics.Metrics
+	kex     *sync.Map
+}
+
+// handshake records the key exchange group of a TLS handshake.
+func (d *dialer) handshake(srv ServerURL, id tls.CurveID) {
+	d.metrics.UpstreamTLS(d.name, srv.String(), id)
+	if d.kex != nil {
+		d.kex.Store(srv.String(), metrics.KeyExchangeName(id))
+	}
 }
 
 func (d *dialer) dial(ctx context.Context, srv ServerURL) (ldapConn, error) {
@@ -83,7 +94,7 @@ func (d *dialer) dial(ctx context.Context, srv ServerURL) (ldapConn, error) {
 			return nil, fmt.Errorf("tls %s: %w", srv, tlsFailure{err})
 		}
 		nc = tlsConn
-		d.metrics.UpstreamTLS(d.name, srv.String(), tlsConn.ConnectionState().CurveID)
+		d.handshake(srv, tlsConn.ConnectionState().CurveID)
 	}
 	c := ldap.NewConn(nc, srv.TLS())
 	c.Start()
@@ -97,7 +108,7 @@ func (d *dialer) dial(ctx context.Context, srv ServerURL) (ldapConn, error) {
 			return nil, fmt.Errorf("starttls %s: %w", srv, tlsFailure{err})
 		}
 		if st, ok := c.TLSConnectionState(); ok {
-			d.metrics.UpstreamTLS(d.name, srv.String(), st.CurveID)
+			d.handshake(srv, st.CurveID)
 		}
 	}
 	return c, nil

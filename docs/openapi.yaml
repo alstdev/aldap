@@ -162,6 +162,7 @@ components:
         last: { type: string, format: date-time, description: the last successful copy; absent while there is none }
         stale: { type: boolean, description: "the last successful copy is older than twice every (with none, twice every passed since the start)" }
         failed: { type: string, enum: [dir, write, rotate], description: the reason of the last run when it failed after the last successful copy }
+    Block:
       type: object
       required: [account, key, reason, by, source, created, until]
       properties:
@@ -378,6 +379,34 @@ components:
         source: { type: string }
         reason: { type: string }
         profile: { type: string }
+    WebLockRequest:
+      type: object
+      additionalProperties: false
+      required: [target, key]
+      properties:
+        target: { type: string, enum: [ip, account] }
+        key: { type: string, description: an IP address, or an account name in any form }
+        duration: { type: string, description: "Go duration up to 8760h; default 15m" }
+        reason: { type: string, maxLength: 512 }
+    WebGuard:
+      type: object
+      required: [lockdown, anomaly]
+      properties:
+        lockdown: { type: boolean }
+        source: { type: string, description: "who switched the lockdown last: api, tui, panel, or ids when an attack switched it on" }
+        anomaly: { type: boolean, description: the detector of unusual activity is on (ids.anomaly.enabled) }
+        learning_until: { type: string, format: date-time, description: the end of the learning of the baseline; absent when it does not learn }
+    WebIndicator:
+      type: object
+      required: [target, key, score, reasons, first_seen, last_seen, locked]
+      properties:
+        target: { type: string, enum: [ip, account] }
+        key: { type: string }
+        score: { type: number }
+        reasons: { type: array, items: { type: string } }
+        first_seen: { type: string, format: date-time }
+        last_seen: { type: string, format: date-time }
+        locked: { type: boolean }
     WebUser:
       description: An account of the list; never a hash, a 2FA secret or a link code.
       allOf:
@@ -1161,6 +1190,7 @@ components:
             required: [name, servers]
             properties:
               name: { type: string }
+              refused: { type: boolean, description: the directory refuses the service account (SPEC §32.4) }
               servers:
                 type: array
                 items:
@@ -1171,6 +1201,16 @@ components:
                     state: { type: string }
                     latency_ms: { type: number, description: median answer time of the latest requests }
                     since: { type: string, format: date-time, description: when the state last changed }
+                    cause:
+                      type: object
+                      description: why the server cannot be used (SPEC §32.4); never a DN or a password
+                      required: [class]
+                      properties:
+                        class: { type: string, enum: [dns, connect_refused, timeout, connect, tls, service_bind, stronger_auth, error] }
+                        reason_code: { type: integer, description: LDAP result of a refused bind of the service account }
+                        ad_data: { type: string, description: data code of Active Directory in that result }
+                    suspended: { type: boolean, description: the binds of the service account are stopped after a refusal of its credentials }
+                    key_exchange: { type: string, description: key exchange group of the last TLS handshake with the server }
         replicas: { type: array, items: { $ref: "#/components/schemas/ReplicaStatus" } }
         store: { $ref: "#/components/schemas/StoreStatus" }
         blocks: { type: integer }
@@ -1206,6 +1246,14 @@ components:
               attribute: { type: string }
               count: { type: integer }
               total: { type: integer }
+        key_exchange:
+          type: object
+          description: client TLS handshakes of the last 24 hours by kind of key exchange (SPEC §9)
+          required: [post_quantum, classic]
+          properties:
+            post_quantum: { type: integer }
+            classic: { type: integer }
+        copy_on_refusal: { type: boolean, description: the applications whose directory refuses the service account keep signing in from their copies }
     WebHeldDecision:
       type: object
       required: [decision]
@@ -1822,6 +1870,15 @@ paths:
     get:
       x-scope: status:read
       responses: { "200": { description: OK } }
+  /v1/upstreams/{name}/check:
+    post:
+      x-scope: admin
+      parameters: [{ name: name, in: path, required: true, schema: { type: string } }]
+      description: |
+        Checks every server of the directory at once; after a refusal of the credentials of the service
+        account its binds start again (SPEC §32.4, «Check now»). A second request within 10 seconds does
+        nothing, so the service account does not bind twice with a password the directory may still refuse.
+      responses: { "202": { description: check started }, "404": { $ref: "#/components/responses/Err" } }
   /v1/profiles:
     get:
       x-scope: status:read
@@ -2644,6 +2701,35 @@ paths:
         "413": { $ref: "#/components/responses/Err" }
         "502": { description: "source_unavailable: the server of [migration] did not answer, refused the reader or returned too much", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "503": { $ref: "#/components/responses/Err" }
+  /v1/dir/import/capture:
+    put:
+      x-scope: admin
+      description: >-
+        Keeps the end of keeping passwords at sign-in in the store; it takes precedence over
+        migration.capture_until (server.mode = standalone, a server in [migration]).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [until], properties: { until: { type: string, format: date-time } } }
+      responses:
+        "204": { description: kept }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    delete:
+      x-scope: admin
+      description: Returns the end of keeping passwords at sign-in to migration.capture_until.
+      responses:
+        "204": { description: returned to the configuration }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/dir/groups:
     get:
       x-scope: dir:read
@@ -3064,6 +3150,18 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/WebLock" } } } } }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
+    post:
+      x-scope: web:admin
+      description: Locks an address or an account by hand, as POST /v1/locks. Role operator; sensitive action (403 step_up_required without a fresh 2FA code).
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/WebLockRequest" } } }
+      responses:
+        "201": { description: locked, content: { application/json: { schema: { $ref: "#/components/schemas/WebLock" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/web/admin/locks/{target}/{key}:
     delete:
       x-scope: web:admin
@@ -3077,6 +3175,67 @@ paths:
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/guard:
+    get:
+      x-scope: web:admin
+      description: The protection mode (lockdown) and the learning of the baseline. Role viewer.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebGuard" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/lockdown:
+    post:
+      x-scope: web:admin
+      description: Switches the lockdown, as POST /v1/lockdown. Role admin; sensitive action.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [state], properties: { state: { type: string, enum: ["on", "off"] } } }
+      responses:
+        "204": { description: switched }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/indicators:
+    get:
+      x-scope: web:admin
+      description: Suspicious addresses and accounts with scores, as GET /v1/indicators. Role viewer.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/WebIndicator" } } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/baseline/learn:
+    post:
+      x-scope: web:admin
+      description: >-
+        Restarts the learning of the baseline, as POST /v1/baseline/{profile}/learn; the baseline window
+        is one for the process. Role admin; sensitive action.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, properties: { duration: { type: string, description: "Go duration up to 720h; default 24h" } } }
+      responses:
+        "200":
+          description: learning
+          content:
+            application/json:
+              schema: { type: object, required: [until], properties: { until: { type: string, format: date-time } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/apps/{profile}/sync:
+    post:
+      x-scope: web:admin
+      parameters: [{ name: profile, in: path, required: true, schema: { type: string } }]
+      description: Starts an update of the directory copy of an application, as POST /v1/profiles/{name}/sync. Role operator.
+      responses:
+        "204": { description: sync started }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
   /v1/web/admin/blocks:
     get:
       x-scope: web:admin
@@ -3481,6 +3640,14 @@ paths:
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/upstreams/check:
+    post:
+      x-scope: web:admin
+      description: Checks every directory at once, as POST /v1/upstreams/{name}/check. Role admin.
+      responses:
+        "204": { description: check started }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
   /v1/web/admin/sync/{profile}/held:
     get:
       x-scope: web:admin
@@ -3633,7 +3800,7 @@ paths:
       parameters: [{ name: id, in: path, required: true, schema: { type: string, maxLength: 64 }, description: entryUUID }]
       description: |
         Marks a user for deletion (privacy.grace_days). Role admin. Needs a 2FA check not older
-        than five minutes, or step_up_after when shorter: past it the body carries a code.
+        than five minutes, or step_up_after when shorter; past it the body carries a code.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebDirConfirm" } } } }
       responses:
         "200": { description: marked, content: { application/json: { schema: { $ref: "#/components/schemas/DirUser" } } } }
@@ -3689,7 +3856,7 @@ paths:
       description: |
         Runs a mass action over the list its check confirmed, at any number of users. Role
         operator for disable, admin for delete. Needs a 2FA check not older than five minutes,
-        or step_up_after when shorter: past it the body carries a code. When the list changed
+        or step_up_after when shorter; past it the body carries a code. When the list changed
         since the check, nothing runs and 409 confirm carries the list again.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebDirBulkRequest" } } } }
       responses:
@@ -3877,7 +4044,7 @@ paths:
     post:
       x-scope: web:admin
       parameters: [{ name: id, in: path, required: true, schema: { type: string, maxLength: 64 }, description: entryUUID }]
-      description: Marks a group for deletion (privacy.grace_days). Role admin. Needs a 2FA check not older than five minutes, or step_up_after when shorter: past it the body carries a code.
+      description: Marks a group for deletion (privacy.grace_days). Role admin. Needs a 2FA check not older than five minutes, or step_up_after when shorter; past it the body carries a code.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebDirConfirm" } } } }
       responses:
         "200": { description: marked, content: { application/json: { schema: { $ref: "#/components/schemas/DirGroup" } } } }
@@ -3961,7 +4128,7 @@ paths:
       parameters: [{ name: name, in: path, required: true, schema: { type: string, maxLength: 64 } }]
       description: |
         Deletes a custom field; with values it is kept, hidden, and can be restored. Role admin.
-        Needs a 2FA check not older than five minutes, or step_up_after when shorter: past it the body carries a code.
+        Needs a 2FA check not older than five minutes, or step_up_after when shorter; past it the body carries a code.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebDirFieldConfirm" } } } }
       responses:
         "200": { description: deleted, content: { application/json: { schema: { $ref: "#/components/schemas/DirField" } } } }

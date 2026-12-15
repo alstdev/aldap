@@ -390,6 +390,21 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request, _ *call) {
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "sync started"})
 }
 
+// handleUpstreamCheck checks the servers of a directory again at once
+// (SPEC §32.4, «Check now»).
+func (s *Server) handleUpstreamCheck(w http.ResponseWriter, r *http.Request, _ *call) {
+	c, ok := s.o.Backend.(UpstreamChecker)
+	if !ok {
+		backendError(w, ErrNotImplemented)
+		return
+	}
+	if err := c.CheckUpstream(r.PathValue("name")); err != nil {
+		backendError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]string{"status": "check started"})
+}
+
 func (s *Server) handleRecord(w http.ResponseWriter, r *http.Request, _ *call) {
 	var req struct {
 		State string `json:"state"`

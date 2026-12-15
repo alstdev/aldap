@@ -32,6 +32,7 @@ usage error.
 | Command | API |
 |---|---|
 | `status`, `upstreams`, `profiles`, `locks` (`--json`) | `GET /v1/status`, `/v1/upstreams`, `/v1/profiles`, `/v1/locks` |
+| `upstreams check [upstream]` * | `POST /v1/upstreams/{name}/check` for the upstream or for every upstream: the servers are checked at once with the service account, also after the directory refused it (SPEC §32.4) |
 | `unlock <ip\|account> [--account]` * | `DELETE /v1/locks/{target}/{key}` |
 | `lock <ip\|account> --for 1h [--reason TEXT] [--account]` * | `POST /v1/locks` |
 | `lockdown on\|off` * | `POST /v1/lockdown` |
@@ -57,6 +58,7 @@ usage error.
 | `user link-revoke <account>` * | `DELETE /v1/users/{account}/link`: the link code stops working |
 | `user totp-reset <account>` * | `DELETE /v1/users/{account}/totp`; `403` for an account with a role in the admin console: only an administrator with the role `admin` resets it in the console |
 | `admins [--json]` | `GET /v1/admins`: the administrators of the admin console from the directory with role, access, block, when the console password was set (`vault`, `standalone`), the authenticator app and how it was connected (`link`, `self`), and the valid console link. A console link is created in the console only (`docs/parity.md`) |
+| `admins lost [--json]` | `GET /v1/admins/lost`: the accounts that lost their role and keep data here, with the role, the state in the directory, since when and when their data are deleted |
 | `store status [--json]` | `GET /v1/store` |
 | `store unlock` * | `POST /v1/store/unlock` (one Keyholder release) |
 | `store backup --out FILE [--force]` | `GET /v1/store/backup`; in `standalone` the archive must hold `directory.db` |
@@ -84,6 +86,7 @@ usage error.
 | `dir import --file FILE [--file-format ldif\|csv] [--unit UNIT] [--update] [--apply] [--json]` * | `POST /v1/dir/import`: prints the check; with `--apply` asks to confirm what it does and sends the confirmation of the check |
 | `dir import --source [--update] [--apply] [--json]` * | the same for the server of `[migration]` |
 | `dir apply --file FILE [--file-format ldif\|csv] [--unit UNIT] [--json]`, `dir apply --source [--json]` * | `dir import --update --apply` |
+| `dir capture <YYYY-MM-DD>\|reset` * | `PUT /v1/dir/import/capture` with the end of that day in local time: passwords are kept at sign-in until then instead of `migration.capture_until`; `reset` (`DELETE`) returns to the configuration |
 | `privacy notice [--json]` | `GET /v1/privacy/notice`: the version in force, how many people read it, whether it is out of date and why, the draft and the versions (`vault` and `standalone`) |
 | `privacy notice draft --texts FILE` * | `PUT /v1/privacy/notice`; `FILE` is JSON with `intro`, `where`, `abroad`, each with `uk` and `en`; an unknown key is refused |
 | `privacy notice publish` * | `POST /v1/privacy/notice/publish` with the number of the next version that `privacy notice` shows; a notice that names no data controller is refused |

@@ -2,12 +2,14 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"aldap/internal/directory"
 	"aldap/internal/events"
@@ -299,7 +301,7 @@ func TestDir_NotStandalone(t *testing.T) {
 			dirRoutes = append(dirRoutes, rt)
 		}
 	}
-	if len(dirRoutes) != 25 {
+	if len(dirRoutes) != 27 {
 		t.Fatalf("dir routes: %d", len(dirRoutes))
 	}
 	for _, rt := range dirRoutes {
@@ -313,6 +315,9 @@ func TestDir_NotStandalone(t *testing.T) {
 	e2.s.o.Directory = notLoaded
 	e2.s.o.Importer = &migrate.Importer{Dir: notLoaded}
 	for _, rt := range dirRoutes {
+		if rt.Path == "/v1/dir/import/capture" {
+			continue // the end of keeping passwords does not read the directory
+		}
 		path, body := routeCall(rt)
 		if rt.Method == http.MethodDelete {
 			path += "?version=1"
@@ -337,5 +342,48 @@ func TestDir_OUInUse(t *testing.T) {
 	}
 	if e.ouID(t, "ou=people,dc=example,dc=org") != people {
 		t.Fatal("the unit changed")
+	}
+}
+
+// TestDir_Capture: the end of keeping passwords at sign-in is set and
+// reset with the scope admin; without a server in [migration] the answer
+// says so.
+func TestDir_Capture(t *testing.T) {
+	t.Parallel()
+	e, _ := newDirEnv(t)
+	var got []*time.Time
+	var fail error
+	e.s.o.Capture = func(until *time.Time) error {
+		got = append(got, until)
+		return fail
+	}
+	until := time.Date(2027, 3, 31, 21, 59, 59, 0, time.UTC)
+	if w := e.do(http.MethodPut, "/v1/dir/import/capture", tokDirW, `{"until":"2027-03-31T21:59:59Z"}`); w.Code != http.StatusForbidden {
+		t.Fatalf("with the scope dir:write: %d", w.Code)
+	}
+	if w := e.do(http.MethodPut, "/v1/dir/import/capture", tokAdmin, `{"until":"2027-03-31T21:59:59Z"}`); w.Code != http.StatusNoContent {
+		t.Fatalf("set: %d %s", w.Code, w.Body.String())
+	}
+	if w := e.do(http.MethodDelete, "/v1/dir/import/capture", tokAdmin, ""); w.Code != http.StatusNoContent {
+		t.Fatalf("reset: %d %s", w.Code, w.Body.String())
+	}
+	if len(got) != 2 || got[0] == nil || !got[0].Equal(until) || got[1] != nil {
+		t.Fatalf("calls: %v", got)
+	}
+	for name, body := range map[string]string{"no until": `{}`, "zero until": `{"until":"0001-01-01T00:00:00Z"}`, "unknown field": `{"until":"2027-03-31T21:59:59Z","x":1}`, "not JSON": `{`} {
+		if w := e.do(http.MethodPut, "/v1/dir/import/capture", tokAdmin, body); w.Code != http.StatusBadRequest {
+			t.Errorf("%s: %d", name, w.Code)
+		}
+	}
+	if len(got) != 2 {
+		t.Fatalf("a refused body reached the core: %v", got)
+	}
+	fail = fmt.Errorf("wrapped: %w", migrate.ErrNoSource)
+	if w := e.do(http.MethodDelete, "/v1/dir/import/capture", tokAdmin, ""); w.Code != http.StatusConflict || decode[apiError](t, w).Code != "no_source" {
+		t.Fatalf("without a source: %d %s", w.Code, w.Body.String())
+	}
+	fail = fmt.Errorf("wrapped: %w", ErrStoreLocked)
+	if w := e.do(http.MethodPut, "/v1/dir/import/capture", tokAdmin, `{"until":"2027-03-31T21:59:59Z"}`); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("store locked: %d", w.Code)
 	}
 }

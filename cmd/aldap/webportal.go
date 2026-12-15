@@ -275,7 +275,9 @@ func (c *controller) PortalSignIn(ctx context.Context, name, password string) (w
 		return webapi.UserSignIn{}, errKeysMoving
 	}
 	if d.portalRefused() {
-		return webapi.UserSignIn{}, errServiceRefused
+		// Before the name is looked up: the same answer for every name,
+		// and it does not tell behind which directory an account is.
+		return webapi.UserSignIn{}, api.ErrServiceRefused
 	}
 	refuse := func(reason string) (webapi.UserSignIn, error) {
 		if err := v.pw.Dummy(ctx, []byte(password)); err != nil {

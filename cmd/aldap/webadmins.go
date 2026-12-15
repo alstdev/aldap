@@ -187,9 +187,11 @@ func (c *controller) AdminSignIn(ctx context.Context, name, password, code strin
 	if err != nil {
 		return webapi.SignIn{}, err
 	}
-	if d.adminRefused() {
-		// Before the name is looked up: the answer is the same for every
-		// name (SPEC §32.4).
+	refused := d.adminRefused()
+	if refused && v.pw == nil {
+		// proxy: the password is checked in the directory that refuses
+		// ALDAP, so the refusal comes before the name is looked up, the
+		// same for every name (SPEC §32.4).
 		return webapi.SignIn{}, errServiceRefused
 	}
 	adm, ok, err := v.findAdmin(name)
@@ -237,6 +239,13 @@ func (c *controller) AdminSignIn(ctx context.Context, name, password, code strin
 	}
 	if !codeOK {
 		return webapi.SignIn{Reason: webapi.ReasonTOTPInvalid, Checked: true}, nil
+	}
+	if refused {
+		// After the console password and the code: only an administrator
+		// learns why the sign-in stopped; a wrong password or code gets
+		// the common refusal above and counts (mockup
+		// admin-sign-in-stopped).
+		return webapi.SignIn{Checked: true}, api.ErrServiceRefused
 	}
 	return webapi.SignIn{Admin: webapi.DirAdmin{Key: acct.Key(), Name: acct.Name(), Role: adm.Role}, Checked: true}, nil
 }

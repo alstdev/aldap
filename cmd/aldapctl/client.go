@@ -575,8 +575,25 @@ func (c *client) Test(ctx context.Context, profile string, req testRequest) (tes
 	return v, c.sendJSON(ctx, http.MethodPost, "/v1/profiles/"+url.PathEscape(profile)+"/test", req, &v)
 }
 
+// CheckUpstream checks the servers of an upstream at once (SPEC §32.4).
+func (c *client) CheckUpstream(ctx context.Context, name string) error {
+	return c.sendJSON(ctx, http.MethodPost, "/v1/upstreams/"+url.PathEscape(name)+"/check", nil, nil)
+}
+
 func (c *client) Sync(ctx context.Context, profile string) error {
 	return c.sendJSON(ctx, http.MethodPost, "/v1/profiles/"+url.PathEscape(profile)+"/sync", nil, nil)
+}
+
+// SetCapture keeps the end of keeping passwords at sign-in in the store;
+// nil returns it to migration.capture_until.
+func (c *client) SetCapture(ctx context.Context, until *time.Time) error {
+	if until == nil {
+		return c.sendJSON(ctx, http.MethodDelete, "/v1/dir/import/capture", nil, nil)
+	}
+	in := struct {
+		Until time.Time `json:"until"`
+	}{until.UTC()}
+	return c.sendJSON(ctx, http.MethodPut, "/v1/dir/import/capture", in, nil)
 }
 
 // Held returns the snapshot of a profile held by the sync guard.

@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
 
+	"aldap/internal/api"
 	"aldap/internal/migrate"
 )
 
@@ -102,6 +104,32 @@ func TestStage28e_MovedPasswords(t *testing.T) {
 	}
 	if p.r.d.importSource().CaptureStored {
 		t.Fatal("the day is still kept")
+	}
+
+	// The same day through /v1 over the control channel, as aldapctl dir
+	// capture sends it.
+	ipc := api.New(apiOptions(p.r.d, p.r.controller(), nil)).IPCHandler()
+	apiCapture := func(method, body string) int {
+		t.Helper()
+		w := httptest.NewRecorder()
+		ipc.ServeHTTP(w, httptest.NewRequestWithContext(context.Background(), method, "/v1/dir/import/capture", strings.NewReader(body)))
+		return w.Code
+	}
+	until := time.Now().AddDate(0, 0, 3).UTC().Truncate(time.Second)
+	if code := apiCapture(http.MethodPut, `{"until":"`+until.Format(time.RFC3339)+`"}`); code != http.StatusNoContent {
+		t.Fatalf("PUT /v1/dir/import/capture: %d", code)
+	}
+	if !capture.Running() || !p.r.d.importSource().CaptureStored {
+		t.Fatal("the day set through /v1 does not run the capture")
+	}
+	if code := apiCapture(http.MethodPut, `{}`); code != http.StatusBadRequest {
+		t.Fatalf("PUT without a day: %d", code)
+	}
+	if code := apiCapture(http.MethodDelete, ""); code != http.StatusNoContent {
+		t.Fatalf("DELETE /v1/dir/import/capture: %d", code)
+	}
+	if capture.Running() || p.r.d.importSource().CaptureStored {
+		t.Fatal("the capture runs after the return to capture_until through /v1")
 	}
 	settings := p.must("settings", p.do(http.MethodGet, "/settings", nil), http.StatusOK)
 	if !strings.Contains(settings.body, "NT hashes") || !strings.Contains(settings.body, "It is set in the configuration file.") {

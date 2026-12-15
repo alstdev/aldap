@@ -79,6 +79,53 @@ func (c *Client) AdminUnlock(ctx context.Context, who Caller, target, key string
 	return c.do(ctx, who, http.MethodDelete, adminPrefix+"locks/"+seg(target)+"/"+seg(key), nil, nil)
 }
 
+// AdminLock locks an address or an account by hand for d; the reason is
+// optional. ErrInvalid: the address or the account name is not valid.
+func (c *Client) AdminLock(ctx context.Context, who Caller, target, key string, d time.Duration, reason string) (Lock, error) {
+	in := struct {
+		Target   string `json:"target"`
+		Key      string `json:"key"`
+		Duration string `json:"duration"`
+		Reason   string `json:"reason,omitempty"`
+	}{target, key, d.String(), reason}
+	var out Lock
+	return out, c.do(ctx, who, http.MethodPost, adminPrefix+"locks", in, &out)
+}
+
+// AdminSetLockdown switches the protection mode on or off.
+func (c *Client) AdminSetLockdown(ctx context.Context, who Caller, on bool) error {
+	in := struct {
+		State string `json:"state"`
+	}{"off"}
+	if on {
+		in.State = "on"
+	}
+	return c.do(ctx, who, http.MethodPost, adminPrefix+"lockdown", in, nil)
+}
+
+// AdminSync starts an update of the directory copy of an application.
+func (c *Client) AdminSync(ctx context.Context, who Caller, profile string) error {
+	return c.do(ctx, who, http.MethodPost, adminPrefix+"apps/"+seg(profile)+"/sync", nil, nil)
+}
+
+// AdminLearn starts learning the normal activity again for d and returns
+// the end of the learning.
+func (c *Client) AdminLearn(ctx context.Context, who Caller, d time.Duration) (time.Time, error) {
+	in := struct {
+		Duration string `json:"duration"`
+	}{d.String()}
+	var out struct {
+		Until time.Time `json:"until"`
+	}
+	return out.Until, c.do(ctx, who, http.MethodPost, adminPrefix+"baseline/learn", in, &out)
+}
+
+// AdminCheckUpstreams checks every directory again at once («Check
+// now»).
+func (c *Client) AdminCheckUpstreams(ctx context.Context, who Caller) error {
+	return c.do(ctx, who, http.MethodPost, adminPrefix+"upstreams/check", nil, nil)
+}
+
 // AdminTransition sets the end of the transition period of an
 // application; a nil until returns it to the configuration.
 func (c *Client) AdminTransition(ctx context.Context, who Caller, profile string, until *time.Time) error {

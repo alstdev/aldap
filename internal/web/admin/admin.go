@@ -55,6 +55,13 @@ type Core interface {
 	AdminUserLinkRevoke(ctx context.Context, who core.Caller, account string) error
 	AdminTOTPReset(ctx context.Context, who core.Caller, account string) error
 	AdminUnlock(ctx context.Context, who core.Caller, target, key string) error
+	AdminCheckUpstreams(ctx context.Context, who core.Caller) error
+	AdminGuard(ctx context.Context, who core.Caller) (core.Guard, error)
+	AdminIndicators(ctx context.Context, who core.Caller) ([]core.Indicator, error)
+	AdminLock(ctx context.Context, who core.Caller, target, key string, d time.Duration, reason string) (core.Lock, error)
+	AdminSetLockdown(ctx context.Context, who core.Caller, on bool) error
+	AdminLearn(ctx context.Context, who core.Caller, d time.Duration) (time.Time, error)
+	AdminSync(ctx context.Context, who core.Caller, profile string) error
 	AdminTransition(ctx context.Context, who core.Caller, profile string, until *time.Time) error
 	AdminAdminLink(ctx context.Context, who core.Caller, account string) (core.Link, error)
 	AdminSettingsPut(ctx context.Context, who core.Caller, in core.SettingsUpdate) (core.Settings, error)
@@ -231,6 +238,11 @@ func New(o Options) (*Handler, error) {
 		return h.core.AdminTOTPReset(r.Context(), who, account)
 	}))
 	h.mux.HandleFunc("POST "+pathUnlock, h.unlock)
+	h.mux.HandleFunc("POST "+pathLock, h.lock)
+	h.mux.HandleFunc("POST "+pathLockdown, h.lockdown)
+	h.mux.HandleFunc("POST "+pathLearn, h.learn)
+	h.mux.HandleFunc("POST "+pathSyncNow, h.syncNow)
+	h.mux.HandleFunc("POST "+pathCheck, h.checkNow)
 	h.mux.HandleFunc("GET "+pathSync, h.syncReview)
 	h.mux.HandleFunc("POST "+pathSync, h.syncDecide)
 	h.mux.HandleFunc("POST "+pathTransition, h.transition)

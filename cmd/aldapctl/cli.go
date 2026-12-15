@@ -228,6 +228,34 @@ func cmdUpstreams(s *session, _ []string) error {
 	return tw.Flush()
 }
 
+// cmdUpstreamsCheck checks the servers of one upstream, or of every
+// upstream, at once; after a refusal of the credentials of the service
+// account its binds start again (SPEC §32.4, «Check now»).
+func cmdUpstreamsCheck(s *session, args []string) error {
+	c, err := s.client()
+	if err != nil {
+		return err
+	}
+	names := args
+	if len(names) == 0 {
+		ups, err := c.Upstreams(s.ctx())
+		if err != nil {
+			return err
+		}
+		names = sortedKeys(ups)
+	}
+	if err := s.confirm("check the servers of " + strings.Join(names, ", ") + " now; the service account binds again"); err != nil {
+		return err
+	}
+	for _, name := range names {
+		if err := c.CheckUpstream(s.ctx(), name); err != nil {
+			return err
+		}
+		fmt.Fprintf(s.out(), "check of %s started (see aldapctl upstreams)\n", name)
+	}
+	return nil
+}
+
 // causeText tells why a server cannot be used: whether it does not answer
 // or answers and refuses the service account (SPEC §32.4).
 func causeText(c *upstream.Cause, suspended bool) string {

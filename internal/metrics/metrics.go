@@ -7,6 +7,8 @@ package metrics
 import (
 	"crypto/tls"
 	"net/http"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -40,6 +42,73 @@ type Metrics struct {
 	KeyExchange          *prometheus.CounterVec
 	UpstreamKeyExchange  *prometheus.CounterVec
 	BuildInfo            *prometheus.GaugeVec
+
+	// day counts the client TLS handshakes of the last day by kind, for
+	// the overview of the console (SPEC §9).
+	day kexDay
+}
+
+// kexHours is how many hourly buckets the count of the last day keeps.
+const kexHours = 24
+
+// kexDay counts client TLS handshakes in hourly buckets.
+type kexDay struct {
+	mu  sync.Mutex
+	now func() time.Time
+	// hours holds, per bucket, the hour it counts (Unix hours) and the
+	// post-quantum and classic handshakes in it.
+	hours [kexHours]struct {
+		hour        int64
+		pq, classic int
+	}
+}
+
+func (k *kexDay) clock() time.Time {
+	if k.now != nil {
+		return k.now()
+	}
+	return time.Now()
+}
+
+func (k *kexDay) add(pq bool) {
+	h := k.clock().Unix() / 3600
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	b := &k.hours[h%kexHours]
+	if b.hour != h {
+		b.hour, b.pq, b.classic = h, 0, 0
+	}
+	if pq {
+		b.pq++
+	} else {
+		b.classic++
+	}
+}
+
+func (k *kexDay) sum() (pq, classic int) {
+	h := k.clock().Unix() / 3600
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	for _, b := range k.hours {
+		if b.hour > h-kexHours && b.hour <= h {
+			pq += b.pq
+			classic += b.classic
+		}
+	}
+	return pq, classic
+}
+
+// PostQuantum reports a key exchange group with ML-KEM, by the name
+// KeyExchangeName gives.
+func PostQuantum(name string) bool { return strings.Contains(name, "MLKEM") }
+
+// KeyExchangeDay returns the client TLS handshakes of the last 24 hours:
+// with a post-quantum key exchange and with a classic one.
+func (m *Metrics) KeyExchangeDay() (pq, classic int) {
+	if m == nil {
+		return 0, 0
+	}
+	return m.day.sum()
 }
 
 // New creates a registry with every metric registered; version, commit and
@@ -244,7 +313,9 @@ func (m *Metrics) ClientKeyExchange(profile string, id tls.CurveID) {
 	if m == nil {
 		return
 	}
-	m.KeyExchange.WithLabelValues(profile, KeyExchangeName(id)).Inc()
+	name := KeyExchangeName(id)
+	m.KeyExchange.WithLabelValues(profile, name).Inc()
+	m.day.add(PostQuantum(name))
 }
 
 // UpstreamTLS counts one TLS handshake with an upstream server.

@@ -185,6 +185,14 @@ func (e *Engine) Learn(d time.Duration) {
 	e.mu.Unlock()
 }
 
+// LearningUntil returns the end of the baseline learning and whether the
+// baseline is still being learned.
+func (e *Engine) LearningUntil() (time.Time, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.learnTill, e.now().Before(e.learnTill)
+}
+
 // Learning reports whether the baseline is still being learned.
 func (e *Engine) Learning() bool {
 	e.mu.Lock()

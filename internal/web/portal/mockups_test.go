@@ -124,6 +124,11 @@ func TestPages_MatchMockups(t *testing.T) {
 		{mockup: "portal-sign-in-error.html", open: func(e *env) resp {
 			return e.post(pathSignIn, signInForm(testUser, "Wrong-Password-000"))
 		}},
+		{mockup: "portal-sign-in-unavailable.html", open: func(e *env) resp {
+			// The directory refuses the service account (SPEC §32.4).
+			e.core.failWith("login", coreError(http.StatusServiceUnavailable, "service_refused"))
+			return e.post(pathSignIn, signInForm(testUser, "Wrong-Password-000"))
+		}},
 		{mockup: "portal-sign-in-transition.html", open: func(e *env) resp {
 			e.core.info.Transition = true
 			return e.get(pathSignIn)
@@ -183,7 +188,7 @@ func TestPages_MatchMockups(t *testing.T) {
 			}
 			r := tc.open(e)
 			name := lang + "/" + tc.mockup
-			if r.Code != http.StatusOK && r.Code != http.StatusUnauthorized {
+			if r.Code != http.StatusOK && r.Code != http.StatusUnauthorized && r.Code != http.StatusServiceUnavailable {
 				t.Fatalf("%s: status %d", name, r.Code)
 			}
 			webtest.CheckNoInline(t, name, r.body)

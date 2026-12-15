@@ -2,11 +2,13 @@ package admin
 
 import (
 	"context"
+	"fmt"
 	"html/template"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strings"
@@ -76,6 +78,9 @@ type fakeCore struct {
 	admins   []core.Admin
 	// lostAdmins are the accounts that lost their role.
 	lostAdmins []core.LostAdmin
+	// guard and indicators are the protection of the sign-ins.
+	guard      core.Guard
+	indicators []core.Indicator
 	settings   core.Settings
 	// noStore makes the calls answer as the core does without a storage:
 	// blocks are refused, nobody of the directory is an administrator, the
@@ -115,6 +120,11 @@ func newFakeCore() *fakeCore {
 			{Target: core.TargetIP, Key: "203.0.113.24", Until: day(12, 10, 11, 15), Source: "ids", Reason: "spray"},
 		},
 		events: sampleOverview().Events, apps: sampleOverview().Apps, settings: sampleSettings(),
+		guard: core.Guard{Anomaly: true},
+		indicators: []core.Indicator{
+			{Target: core.TargetIP, Key: "198.51.100.7", Score: 42.4, Reasons: []string{"bind_fail", "recon"}, FirstSeen: day(12, 10, 9, 0), LastSeen: day(12, 10, 10, 50)},
+			{Target: core.TargetAccount, Key: "o.koval", Score: 57.6, Reasons: []string{"bind_fail", "lock"}, FirstSeen: day(12, 10, 9, 30), LastSeen: day(12, 10, 10, 46), Locked: true},
+		},
 		admins: []core.Admin{
 			{Account: "j.smith", Key: "key-j.smith", Role: core.RoleAdmin, Access: core.AccessOK, TOTP: true, TOTPOrigin: "link"},
 			{Account: "m.bondar", Key: "key-m.bondar", Role: core.RoleOperator, Access: core.AccessOK,
@@ -659,6 +669,70 @@ func (f *fakeCore) AdminTOTPReset(_ context.Context, who core.Caller, account st
 	c.TOTP = false
 	f.cards[account] = c
 	return nil
+}
+
+func (f *fakeCore) AdminCheckUpstreams(_ context.Context, who core.Caller) error {
+	return f.act(who, "check-upstreams", core.RoleAdmin, false)
+}
+
+func (f *fakeCore) AdminGuard(_ context.Context, who core.Caller) (core.Guard, error) {
+	return f.guard, f.read(who, "guard")
+}
+
+func (f *fakeCore) AdminIndicators(_ context.Context, who core.Caller) ([]core.Indicator, error) {
+	return f.indicators, f.read(who, "indicators")
+}
+
+// AdminLock refuses a key the core would refuse: an address that is not
+// an IP address.
+func (f *fakeCore) AdminLock(_ context.Context, who core.Caller, target, key string, d time.Duration, reason string) (core.Lock, error) {
+	if err := f.act(who, fmt.Sprintf("lock %s %s %s %s", target, key, d, reason), core.RoleOperator, true); err != nil {
+		return core.Lock{}, err
+	}
+	if _, err := netip.ParseAddr(key); target == core.TargetIP && err != nil {
+		return core.Lock{}, coreError(http.StatusBadRequest, "bad_request")
+	}
+	l := core.Lock{Target: target, Key: key, Until: time.Now().Add(d), Source: "panel", Reason: reason}
+	f.mu.Lock()
+	f.locks = append(f.locks, l)
+	f.mu.Unlock()
+	return l, nil
+}
+
+func (f *fakeCore) AdminSetLockdown(_ context.Context, who core.Caller, on bool) error {
+	if err := f.act(who, fmt.Sprintf("lockdown %t", on), core.RoleAdmin, true); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	f.guard.Lockdown, f.guard.Source = on, "panel"
+	f.mu.Unlock()
+	return nil
+}
+
+func (f *fakeCore) AdminLearn(_ context.Context, who core.Caller, d time.Duration) (time.Time, error) {
+	if err := f.act(who, "learn "+d.String(), core.RoleAdmin, true); err != nil {
+		return time.Time{}, err
+	}
+	until := time.Now().Add(d).UTC()
+	f.mu.Lock()
+	f.guard.LearningUntil = &until
+	f.mu.Unlock()
+	return until, nil
+}
+
+func (f *fakeCore) AdminSync(_ context.Context, who core.Caller, profile string) error {
+	if err := f.act(who, "sync "+profile, core.RoleOperator, false); err != nil {
+		return err
+	}
+	for _, a := range f.apps {
+		if a.Name == profile {
+			if a.Cache != "replica" {
+				return coreError(http.StatusConflict, "not_replica")
+			}
+			return nil
+		}
+	}
+	return coreError(http.StatusNotFound, "not_found")
 }
 
 func (f *fakeCore) AdminUnlock(_ context.Context, who core.Caller, target, key string) error {

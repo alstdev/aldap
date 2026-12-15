@@ -30,6 +30,18 @@
 </div>
 </section>
 {{end}}
+{{with .Refused}}<section class="banner banner-bad" role="alert" aria-labelledby="rf-h">
+<div class="banner-body">
+{{template "icon-warning"}}
+<div class="banner-text">
+<h2 id="rf-h">{{$.T "overview.refused.title"}}</h2>
+<span>{{.Text}}</span>
+<span>{{.Hint}}</span>
+</div>
+</div>
+{{if $.Admin}}<form method="post" action="/upstreams/check">{{template "csrf" $}}<button class="btn" type="submit">{{$.T "overview.check"}}</button></form>{{end}}
+</section>
+{{end}}
 {{if .Versions}}<section class="banner" aria-labelledby="versions-h">
 <div class="banner-body">
 {{template "icon-warning"}}
@@ -46,14 +58,17 @@
 {{range .Servers}}<div class="card-item">
 <span class="mono">{{.Host}}</span>
 {{template "chip" .State}}
+{{if .Since}}<span class="small muted">{{.Since}}</span>{{end}}
+{{if .KX}}<span class="small muted">{{.KX}}</span>{{end}}
 </div>
 {{else}}<span class="muted">{{.T "overview.servers.none"}}</span>
+{{end}}{{if .Check}}<form method="post" action="/upstreams/check">{{template "csrf" .}}<button class="btn-plain" type="submit">{{.T "overview.check"}}</button></form>
 {{end}}</section>
 <section class="card" aria-labelledby="cp-h">
 <h2 id="cp-h">{{.T "overview.copy.title"}}</h2>
 {{if .Copy.Count}}<span class="big">{{.Copy.Count}}</span>
 <span>{{.Copy.Updated}}</span>
-<span class="small muted">{{.T "overview.copy.note"}}</span>
+<span class="small muted">{{.Copy.Note}}</span>
 {{else}}<span class="muted">{{.Copy.Empty}}</span>
 {{end}}</section>
 {{if .ShowStore}}<section class="card" aria-labelledby="st-h">
@@ -62,13 +77,38 @@
 {{if .Store.Passwords}}<span>{{.Store.Passwords}}</span>{{end}}
 {{if .Store.Note}}<span class="small muted">{{.Store.Note}}</span>{{end}}
 </section>{{end}}
+{{with .Backup}}<section class="card" aria-labelledby="bk-h">
+<h2 id="bk-h">{{$.T "overview.backup.title"}}</h2>
+{{template "chip" .State}}
+{{if .Last}}<span>{{.Last}}</span>{{end}}
+{{if .Keep}}<span>{{.Keep}}</span>{{end}}
+{{if .Note}}<span class="small muted">{{.Note}}</span>{{end}}
+</section>{{end}}
 <section class="card" aria-labelledby="bl-h">
 <h2 id="bl-h">{{.T "overview.blocks.title"}}</h2>
 <span><span class="big">{{.Blocks}}</span> {{.T "overview.blocks.here"}}</span>
 <span>{{.Locks}}</span>
 <a class="link" href="/locks">{{.T "overview.blocks.all"}}</a>
 </section>
+{{with .KX}}<section class="card" aria-labelledby="kx-h">
+<h2 id="kx-h">{{$.T "overview.kx.title"}}</h2>
+<span>{{.PostQuantum}}</span>
+<span>{{.Classic}}</span>
+<span class="small muted">{{$.T "overview.kx.note"}}</span>
+</section>{{end}}
 </div>
+{{if .Weaker}}<section class="section" aria-labelledby="wr-h">
+<div class="section-head">
+<h2 id="wr-h">{{.T "overview.warnings.title"}}</h2>
+<span class="small muted">{{.T "overview.warnings.lead"}}</span>
+</div>
+<section class="card" aria-labelledby="wr-l">
+<h2 id="wr-l">{{.N "overview.warnings.count" (len .Weaker)}}</h2>
+<ul class="points">
+{{range .Weaker}}<li><code>{{.Code}}</code> — {{if .Lang}}<span lang="{{.Lang}}">{{.Text}}</span>{{else}}{{.Text}}{{end}}</li>
+{{end}}</ul>
+</section>
+</section>{{end}}
 <section class="section" aria-labelledby="ap-h">
 <div class="section-head">
 <h2 id="ap-h">{{.T "overview.apps.title"}}</h2>
@@ -95,15 +135,6 @@
 </div>
 <a class="link link-start" href="/events">{{.T "overview.events.all"}}</a>
 </section>
-{{if .Warnings}}<section class="section" aria-labelledby="wr-h">
-<div class="section-head">
-<h2 id="wr-h">{{.T "overview.warnings.title"}}</h2>
-<span class="small muted">{{.T "overview.warnings.lead"}}</span>
-</div>
-<ul class="warnings">
-{{range .Warnings}}<li>{{template "icon-warning"}}<span><code>{{.Key}}</code> <span lang="en">{{.Message}}</span></span></li>
-{{end}}</ul>
-</section>{{end}}
 {{end}}
 </main>
 </div>

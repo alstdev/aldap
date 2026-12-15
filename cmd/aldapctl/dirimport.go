@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"aldap/internal/migrate"
 )
@@ -319,4 +320,39 @@ func itemReason(it migrate.Item) string {
 		t += " (" + it.Message + ")"
 	}
 	return t
+}
+
+// dayLayout is a day of the command line.
+const dayLayout = "2006-01-02"
+
+// cmdDirCapture sets the last day of keeping passwords at sign-in, as the
+// console does: the day ends at 23:59:59 local time.
+func cmdDirCapture(s *session, args []string) error {
+	var until *time.Time
+	what := "return the end of keeping passwords at sign-in to migration.capture_until"
+	if args[0] != "reset" {
+		day, err := time.ParseInLocation(dayLayout, args[0], time.Local)
+		if err != nil {
+			return usagef("dir capture: give a day as YYYY-MM-DD, or reset")
+		}
+		end := day.AddDate(0, 0, 1).Add(-time.Second)
+		until = &end
+		what = "keep passwords at sign-in until the end of " + day.Format(dayLayout)
+	}
+	c, err := s.client()
+	if err != nil {
+		return err
+	}
+	if err := s.confirm(what); err != nil {
+		return err
+	}
+	if err := c.SetCapture(s.ctx(), until); err != nil {
+		return err
+	}
+	if until == nil {
+		fmt.Fprintln(s.out(), "the end of keeping passwords at sign-in is migration.capture_until again")
+		return nil
+	}
+	fmt.Fprintf(s.out(), "passwords are kept at sign-in until %s\n", until.Format("2006-01-02 15:04:05 MST"))
+	return nil
 }

@@ -520,10 +520,10 @@ func TestLocks_States(t *testing.T) {
 		}
 	}
 
-	// Nothing is locked and nobody is blocked.
-	e.core.set(func(f *fakeCore) { f.locks, f.blocks = nil, nil })
+	// Nothing is locked, nobody is blocked and nothing is suspicious.
+	e.core.set(func(f *fakeCore) { f.locks, f.blocks, f.indicators = nil, nil, nil })
 	r = e.get(pathLocks)
-	e.has(r, "locks.temp.none", "locks.blocks.none", "locks.blocks.title")
+	e.has(r, "locks.temp.none", "locks.blocks.none", "locks.blocks.title", "locks.suspects.none")
 	if strings.Contains(r.body, "<table") {
 		t.Error("an empty page has a table")
 	}
@@ -536,6 +536,146 @@ func TestLocks_States(t *testing.T) {
 	}
 	e.has(r, "locks.temp.title", "locks.temp.none")
 	e.hasNot(r, "locks.blocks.title", "locks.blocks.none")
+}
+
+// TestLocks_Guard: the protection mode, the suspicious addresses and
+// accounts and the learning of the usual activity (SPEC §29.9).
+func TestLocks_Guard(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.signIn()
+	r := e.get(pathLocks)
+	for _, want := range []string{
+		// Off: the neutral chip, what the mode does, the button.
+		`<span class="chip">`,
+		`<input type="hidden" name="state" value="on">`,
+		// The highest score first; a locked account offers no lock.
+		`<td>Account</td><td class="mono">o.koval</td><td class="right">58</td><td>failed sign-ins, locked before</td>`,
+		`<td>Address</td><td class="mono">198.51.100.7</td><td class="right">42</td><td>failed sign-ins, directory reconnaissance</td><td><time datetime="2026-12-10T10:50:00Z">10:50</time></td>`,
+		`<a class="btn-plain btn-small" href="/locks?key=198.51.100.7&amp;target=ip#lh-h" aria-label="Lock: 198.51.100.7">Lock</a>`,
+		`<span class="muted">Locked</span>`,
+		// The form of a lock by hand: an address for 15 minutes.
+		`<input type="radio" name="target" value="ip" checked>`, `<option value="15m0s" selected>15 minutes</option>`, `<option value="720h0m0s">30 days</option>`,
+		`<option value="24h0m0s" selected>1 day</option>`, `<option value="168h0m0s">7 days</option>`,
+	} {
+		if !strings.Contains(r.body, want) {
+			t.Errorf("the page lacks %s", want)
+		}
+	}
+	e.has(r, "locks.mode.off", "locks.mode.off_text", "locks.mode.turn_on", "locks.learn.title", "locks.learn.warning")
+	e.hasNot(r, "locks.mode.on_text", "locks.mode.auto", "locks.mode.turn_off")
+	if i, j := strings.Index(r.body, "o.koval</td><td class=\"right\">58"), strings.Index(r.body, "198.51.100.7</td><td class=\"right\">42"); i < 0 || j < i {
+		t.Error("the suspects are not ordered by score")
+	}
+
+	// A suspicious account opens the form filled in.
+	r = e.get(pathLocks + "?target=account&key=o.koval")
+	for _, want := range []string{`<input type="radio" name="target" value="account" checked>`, `value="o.koval"`} {
+		if !strings.Contains(r.body, want) {
+			t.Errorf("the filled form lacks %s", want)
+		}
+	}
+	if r = e.get(pathLocks + "?key=" + strings.Repeat("x", maxAccountLen+1)); strings.Contains(r.body, `value="`+strings.Repeat("x", maxAccountLen+1)) {
+		t.Error("a key longer than an account name fills the form")
+	}
+
+	// On by an attack, learning: the bad chip, the auto note, the end of
+	// the learning.
+	until := day(12, 11, 9, 30)
+	e.core.set(func(f *fakeCore) {
+		f.guard = core.Guard{Lockdown: true, Source: "ids", Anomaly: true, LearningUntil: &until}
+	})
+	r = e.get(pathLocks)
+	e.has(r, "locks.mode.on", "locks.mode.on_text", "locks.mode.auto", "locks.mode.turn_off")
+	for _, want := range []string{`<span class="chip chip-bad">`, `<input type="hidden" name="state" value="off">`, "Learning until 11 Dec, 09:30."} {
+		if !strings.Contains(r.body, want) {
+			t.Errorf("the page lacks %s", want)
+		}
+	}
+
+	// Switched on by hand: no auto note. The detector off: no learning.
+	e.core.set(func(f *fakeCore) { f.guard = core.Guard{Lockdown: true, Source: "panel"} })
+	r = e.get(pathLocks)
+	e.hasNot(r, "locks.mode.auto", "locks.learn.title", "locks.learn.submit")
+
+	// A sign the page does not know is shown as it came, escaped.
+	e.core.set(func(f *fakeCore) {
+		f.indicators = []core.Indicator{{Target: core.TargetIP, Key: "203.0.113.9", Reasons: []string{"<new>"}}}
+	})
+	if r = e.get(pathLocks); !strings.Contains(r.body, "<td>&lt;new&gt;</td>") {
+		t.Error("an unknown sign is not shown")
+	}
+	webtest.CheckNoInline(t, "locks", r.body)
+}
+
+// TestLock_Form: a lock by hand is sent with its values; a value the core
+// refuses shows the form again with the message under the field, and a
+// form that the page could not have sent is refused.
+func TestLock_Form(t *testing.T) {
+	t.Parallel()
+	e := actionEnv(t, core.RoleOperator)
+	r := e.act(pathLock, url.Values{"target": {core.TargetAccount}, "key": {" o.koval "}, "for": {"24h0m0s"}, "reason": {" ticket 7 "}})
+	if r.Code != http.StatusSeeOther || r.Header().Get("Location") != pathLocks+"?notice=locked" || e.core.called("lock account o.koval 24h0m0s ticket 7") != 1 {
+		t.Fatalf("lock: %d %q %v", r.Code, r.Header().Get("Location"), e.core.calls)
+	}
+	r = e.get(pathLocks + "?notice=locked")
+	e.has(r, "done.locked")
+	if !strings.Contains(r.body, "<td>ticket 7</td>") {
+		t.Error("the reason of a lock by hand is not in the list")
+	}
+
+	for name, tc := range map[string]struct {
+		form url.Values
+		msg  string
+	}{
+		"an address that is not one": {url.Values{"target": {core.TargetIP}, "key": {"not-an-address"}, "for": {"15m0s"}}, "locks.add.ip_error"},
+		"no account":                 {url.Values{"target": {core.TargetAccount}, "key": {"  "}, "for": {"15m0s"}}, "locks.add.account_error"},
+	} {
+		r = e.act(pathLock, tc.form)
+		if r.Code != http.StatusUnprocessableEntity || !strings.Contains(r.body, `aria-invalid="true"`) {
+			t.Errorf("%s: %d", name, r.Code)
+		}
+		e.has(r, tc.msg)
+		if !strings.Contains(r.body, `value="`+tc.form.Get("key")+`"`) && strings.TrimSpace(tc.form.Get("key")) != "" {
+			t.Errorf("%s: the form lost the value", name)
+		}
+	}
+	before := e.core.called("lock ")
+	for name, form := range map[string]url.Values{
+		"unknown target":       {"target": {"host"}, "key": {"o.koval"}, "for": {"15m0s"}},
+		"length not offered":   {"target": {core.TargetIP}, "key": {"198.51.100.7"}, "for": {"2h0m0s"}},
+		"no length":            {"target": {core.TargetIP}, "key": {"198.51.100.7"}},
+		"key too long":         {"target": {core.TargetAccount}, "key": {strings.Repeat("a", maxAccountLen+1)}, "for": {"15m0s"}},
+		"reason too long":      {"target": {core.TargetAccount}, "key": {"o.koval"}, "for": {"15m0s"}, "reason": {strings.Repeat("r", maxReasonLen+1)}},
+		"lockdown maybe":       {"state": {"maybe"}},
+		"learning not offered": {"for": {"720h0m0s"}},
+	} {
+		path := pathLock
+		switch {
+		case form.Has("state"):
+			path = pathLockdown
+		case !form.Has("target"):
+			path = pathLearn
+		}
+		if r = e.act(path, form); r.Code != http.StatusBadRequest {
+			t.Errorf("%s: %d", name, r.Code)
+		}
+	}
+	if n := e.core.called("lock "); n != before {
+		t.Errorf("%d locks for forms the page could not have sent", n-before)
+	}
+	if e.core.called("lockdown ") != 0 || e.core.called("learn ") != 0 {
+		t.Error("a refused form switched the mode or started learning")
+	}
+
+	// Updating a copy that is not kept: the page shows what is true now.
+	r = e.act(pathSyncNow, url.Values{"app": {"wiki"}})
+	if r.Code != http.StatusSeeOther || r.Header().Get("Location") != pathApps+"?notice=changed" {
+		t.Errorf("sync of a copy that is not kept: %d %q", r.Code, r.Header().Get("Location"))
+	}
+	if r = e.act(pathSyncNow, url.Values{"app": {""}}); r.Code != http.StatusBadRequest {
+		t.Errorf("sync without an application: %d", r.Code)
+	}
 }
 
 func TestEvents_States(t *testing.T) {
@@ -623,7 +763,8 @@ func TestApps_States(t *testing.T) {
 	})
 	r := e.get(pathApps)
 	for _, want := range []string{
-		`<td class="mono">chat</td><td>6636</td><td class="mono">ldaps</td><td class="mono">ad</td><td class="mono">dc=chat,dc=example,dc=org</td><td>Kept and updated</td>`,
+		`<td class="mono">chat</td><td>6636</td><td class="mono">ldaps</td><td class="mono">ad</td><td class="mono">dc=chat,dc=example,dc=org</td><td>Kept and updated<form method="post" action="/apps/sync">`,
+		`<input type="hidden" name="app" value="chat"><button class="btn-plain btn-small" type="submit" aria-label="Update the directory copy now: chat">Update now</button>`,
 		`<td class="mono">starttls</td><td>—</td><td class="mono">dc=wiki,dc=example,dc=org</td><td>Answers kept for a while</td>`,
 		`<td>Not kept</td>`,
 	} {

@@ -14,6 +14,7 @@ import (
 
 	"aldap/internal/api"
 	"aldap/internal/events"
+	"aldap/internal/upstream"
 )
 
 // Actions of admin_action (SPEC §21.1).
@@ -30,6 +31,7 @@ const (
 	ActionSettings        = "settings_change"
 	ActionSyncApprove     = "sync_approve"
 	ActionSyncReject      = "sync_reject"
+	ActionUpstreamCheck   = "upstream_check"
 )
 
 // Filters of the list of users (SPEC §21.3).
@@ -104,6 +106,24 @@ type Panel interface {
 	// CardViewed records a view of the card of a user of the own
 	// directory in the log.
 	CardViewed(ctx context.Context, dirID string)
+	// CheckUpstreams checks every directory again at once, also after it
+	// refused the service account (SPEC §32.4, «Check now»).
+	CheckUpstreams() error
+	// Lock locks an address or an account by hand for d, like
+	// POST /v1/locks; the key is taken in any form of the name.
+	Lock(target, key string, d time.Duration, reason string) (Lock, error)
+	// Guard reports the protection mode and the learning of the usual
+	// activity.
+	Guard() Guard
+	// SetLockdown switches the protection mode.
+	SetLockdown(on bool) error
+	// Indicators lists the suspicious addresses and accounts.
+	Indicators() []Indicator
+	// SyncProfile starts an update of the directory copy of a profile.
+	SyncProfile(ctx context.Context, profile string) error
+	// Learn starts learning the baseline of the detectors again for d and
+	// returns the end of the learning; the baseline is one for the process.
+	Learn(d time.Duration) (time.Time, error)
 }
 
 // Overview is the first page of the panel.
@@ -134,6 +154,20 @@ type Overview struct {
 	Warnings []Warning `json:"warnings"`
 	// Keys are notes about the record keys of the generic directories.
 	Keys []KeyNote `json:"keys,omitempty"`
+	// KeyExchange counts the client TLS handshakes of the last day by
+	// kind of key exchange (SPEC §9).
+	KeyExchange KeyExchangeDay `json:"key_exchange"`
+	// CopyOnRefusal: the applications whose directory refuses the service
+	// account keep signing in from their copies (on_service_refusal =
+	// use_copy, SPEC §32.4).
+	CopyOnRefusal bool `json:"copy_on_refusal"`
+}
+
+// KeyExchangeDay counts client TLS handshakes of the last 24 hours with a
+// post-quantum and with a classic key exchange.
+type KeyExchangeDay struct {
+	PostQuantum int `json:"post_quantum"`
+	Classic     int `json:"classic"`
 }
 
 // States of KeyNote.
@@ -165,6 +199,9 @@ type KeyNote struct {
 type OverviewUpstream struct {
 	Name    string           `json:"name"`
 	Servers []UpstreamServer `json:"servers"`
+	// Refused: the directory refuses the service account; nobody signs in
+	// through it unless the copy is allowed (SPEC §32.4).
+	Refused bool `json:"refused,omitempty"`
 }
 
 // UpstreamServer is one server of a directory.
@@ -176,6 +213,14 @@ type UpstreamServer struct {
 	LatencyMS *float64 `json:"latency_ms,omitempty"`
 	// Since is when the state last changed; absent before the first check.
 	Since *time.Time `json:"since,omitempty"`
+	// Cause tells why the server cannot be used (SPEC §32.4); Suspended:
+	// the binds of the service account are stopped after a refusal of its
+	// credentials.
+	Cause     *upstream.Cause `json:"cause,omitempty"`
+	Suspended bool            `json:"suspended,omitempty"`
+	// KeyExchange is the key exchange group of the last TLS handshake
+	// with the server.
+	KeyExchange string `json:"key_exchange,omitempty"`
 }
 
 // Warning names a configuration key and what is weak about it.
@@ -798,4 +843,19 @@ func (s *Server) handleHeldDecide(w http.ResponseWriter, r *http.Request, c *cal
 	}
 	s.action(c, action, out.Profile)
 	writeJSON(w, out)
+}
+
+// handleUpstreamCheck checks the directory servers again at once (SPEC
+// §32.4, «Check now»).
+func (s *Server) handleUpstreamCheck(w http.ResponseWriter, _ *http.Request, c *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	if err := p.CheckUpstreams(); err != nil {
+		s.panelError(w, err)
+		return
+	}
+	s.action(c, ActionUpstreamCheck, "")
+	w.WriteHeader(http.StatusNoContent)
 }

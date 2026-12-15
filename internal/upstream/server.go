@@ -77,7 +77,10 @@ type ServerStatus struct {
 	Cause *Cause `json:"cause,omitempty"`
 	// Suspended: the binds of the service account of the upstream are
 	// stopped after a refusal of its credentials.
-	Suspended   bool          `json:"suspended,omitempty"`
+	Suspended bool `json:"suspended,omitempty"`
+	// KeyExchange is the key exchange group of the last TLS handshake
+	// with the server (metrics.KeyExchangeName); empty before one.
+	KeyExchange string        `json:"key_exchange,omitempty"`
 	P50         time.Duration `json:"p50"`
 	P95         time.Duration `json:"p95"`
 	IdleConns   int           `json:"idle_conns"`

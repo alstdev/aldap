@@ -91,6 +91,11 @@ func (h *Handler) signIn(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, core.ErrBusy):
 		p.Error = p.T("signin.busy")
 		h.render.Render(w, http.StatusServiceUnavailable, "signin", p)
+	case errors.Is(err, core.ErrStopped):
+		// The directory refuses the service account (SPEC §32.4); the
+		// same answer for every name.
+		p.Error = p.T("portal.signin.unavailable")
+		h.render.Render(w, http.StatusServiceUnavailable, "signin", p)
 	default:
 		h.log.Warn("sign-in not checked", "err", err)
 		p.Error = p.T("portal.down")

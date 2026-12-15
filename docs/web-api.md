@@ -211,12 +211,17 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
 | `POST users/{account}/link`, `DELETE users/{account}/link` | operator | yes |
 | `DELETE users/{account}/totp` | operator | yes |
 | `GET locks` | viewer | |
+| `POST locks` | operator | yes |
 | `DELETE locks/{target}/{key}` | operator | |
+| `GET guard`, `GET indicators` | viewer | |
+| `POST lockdown` | admin | yes |
+| `POST baseline/learn` | admin | yes |
 | `GET blocks` | viewer | |
 | `GET events` (`since`, `limit`, `types`, `tail`) | viewer | |
 | `GET apps` | viewer | |
 | `PUT apps/{profile}/transition`, `DELETE apps/{profile}/transition` | admin | yes |
-| `GET admins` | viewer | |
+| `POST apps/{profile}/sync` | operator | |
+| `GET admins`, `GET admins/lost` | viewer | |
 | `POST admins/{account}/link` | admin | yes |
 | `GET settings` | viewer | |
 | `PUT settings` | admin | yes |
@@ -231,6 +236,7 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
 | `GET privacy/breaches`, `POST privacy/breaches`, `GET privacy/breaches/{id}`, `PATCH privacy/breaches/{id}`, `POST privacy/breaches/{id}/close` | admin | |
 | `POST privacy/register` | admin | a 2FA code every time |
 | `GET privacy/compliance`, `POST privacy/compliance/backup` | admin | |
+| `POST upstreams/check` | admin | |
 
 - The accounts come from the directory copies (`cache.mode = "replica"`), so the list and the card
   work without the directory. `filter` is `all`, `blocked`, `disabled` (the access state of the
@@ -244,6 +250,21 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
   event buffer (`[events] buffer_size`): they reach as far back as the buffer does.
 - `GET locks` and `DELETE locks/{target}/{key}` are the temporary locks of LDAP. The locks of the
   web sign-in are not listed and end by themselves.
+- `POST locks {"target": "ip"|"account", "key", "duration", "reason"}` locks an address or an
+  account by hand (`source = panel`): `duration` a positive duration up to `8760h`, `15m` without
+  it; `reason` at most 512 bytes → `201` with the lock. `GET guard` gives the protection mode
+  (`lockdown`, `source`), whether the detector of unusual activity is on (`anomaly`) and, while it
+  learns, `learning_until`; `POST lockdown {"state": "on"|"off"}` → `204`. `GET indicators` lists
+  the suspicious addresses and accounts with their score, reasons, first and last time and
+  whether they are locked. `POST baseline/learn {"duration"}` learns the usual activity again for
+  the whole process (default `24h`, at most `720h`) → `200` with `until`.
+- `POST apps/{profile}/sync` asks the copy of the profile for a sync now → `204`; `409
+  not_replica` without `cache.mode = "replica"`. The outcome is `replica_synced` or
+  `replica_sync_failed`.
+- `GET admins/lost` lists the accounts that lost their role and have traces of activity
+  (docs/vault.md «Disabled accounts and lost access»), the latest first.
+- `POST upstreams/check` checks every directory server at once with the service account (SPEC
+  §32.4); a second check of the same upstream within 10 seconds does nothing → `204`.
 - `GET events` returns records oldest first; `tail=true` returns the newest `limit` records.
 - No answer carries a password hash or a 2FA secret. The code of a link is only in the answer of
   the call that creates it.

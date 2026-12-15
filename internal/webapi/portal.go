@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"aldap/internal/api"
 	"aldap/internal/directory"
 	"aldap/internal/events"
 	"aldap/internal/privacy"
@@ -379,6 +380,10 @@ func (s *Server) handlePortalLogin(w http.ResponseWriter, r *http.Request, c *ca
 		end() // counted: the padding below no longer holds the attempt
 		s.userEvent(c, req.Username, reason)
 		s.pad(r.Context(), started, &s.userFloor)
+		if reason == ReasonServiceRefused {
+			refuseStopped(w)
+			return
+		}
 		refuseLogin(w)
 	}
 	// A locked address is refused before the name is looked up, so its
@@ -404,6 +409,11 @@ func (s *Server) handlePortalLogin(w http.ResponseWriter, r *http.Request, c *ca
 	res, err := s.o.Portal.PortalSignIn(r.Context(), strings.TrimSpace(req.Username), bounded(req.Password))
 	if res.Checked {
 		feed(&s.userFloor, time.Since(t0))
+	}
+	if errors.Is(err, api.ErrServiceRefused) {
+		// The same for every name: checked before the name is looked up.
+		fail(ReasonServiceRefused, false)
+		return
 	}
 	if err != nil {
 		// The store or the directory is not available: not counted against

@@ -33,12 +33,17 @@ type keyView struct {
 type serverView struct {
 	Host  string
 	State ui.Chip
+	// Since says since when the state holds; KX names the key exchange
+	// of the last TLS handshake with the server.
+	Since string
+	KX    string
 }
 
 type copyView struct {
 	// Count is empty when there is no copy; Empty then says why.
 	Count   string
 	Updated string
+	Note    string
 	Empty   string
 }
 
@@ -77,9 +82,15 @@ type overviewPage struct {
 	// Versions names the versions of the service and the panel when they
 	// differ (SPEC §21.3).
 	Versions string
-	Servers  []serverView
-	Copy     copyView
-	Store    storeView
+	// Refused is the banner while a directory refuses the service
+	// account; Check offers «Check now» in the card of the servers.
+	Refused *refusedView
+	Check   bool
+	Servers []serverView
+	Copy    copyView
+	Backup  *backupView
+	KX      *kxView
+	Store   storeView
 	// ShowStore is false in proxy mode without a storage: there is
 	// nothing to say about it.
 	ShowStore bool
@@ -87,7 +98,7 @@ type overviewPage struct {
 	Locks     string
 	Apps      []appView
 	Events    []eventView
-	Warnings  []core.SettingWarning
+	Weaker    []weakerView
 }
 
 func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
@@ -101,30 +112,14 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	base.Mode = ov.Mode
-	p := overviewPage{panelPage: base, Loaded: true, Warnings: ov.Warnings}
+	p := overviewPage{panelPage: base, Loaded: true}
 	cat := p.Catalog()
 	if base.otherVersion {
 		unknown := p.T("overview.versions.unknown")
 		p.Versions = p.T("overview.versions.text", "core", orText(base.Version, unknown), "web", orText(h.version, unknown))
 	}
 
-	for _, rep := range ov.Replicas {
-		if !rep.Held {
-			continue
-		}
-		v := heldView{Index: len(p.Held), Href: pathSync + "?" + url.Values{"app": {rep.Profile}}.Encode()}
-		if len(ov.Replicas) > 1 {
-			v.App = p.T("overview.held.app", "app", rep.Profile)
-		}
-		if held, err := h.core.AdminHeld(r.Context(), base.who, rep.Profile); err == nil {
-			v.Text = p.T("overview.held.text", "lost", held.Lost, "before", held.Before,
-				"percent", int(math.Round(held.Percent)), "limit", ov.GuardPercent)
-		} else {
-			h.log.Warn("held update not read", "app", rep.Profile, "err", err)
-		}
-		p.Held = append(p.Held, v)
-	}
-
+	p.Held = h.heldViews(r, &p, ov)
 	for _, k := range ov.Keys {
 		if v, ok := keyNote(p.Page, k); ok {
 			v.Index = len(p.Keys)
@@ -132,13 +127,17 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	for _, up := range ov.Upstreams {
-		for _, s := range up.Servers {
-			p.Servers = append(p.Servers, serverView{Host: serverHost(s.URL), State: serverChip(cat, s, p.Now)})
-		}
-	}
+	p.Refused = refusedOf(cat, ov)
+	p.Servers, p.Check = serversOf(cat, ov, p.Now)
+	// «Check now» is in the banner while a directory refuses the service
+	// account; only the role admin may ask (SPEC §32.4).
+	p.Check = p.Check && p.Refused == nil && p.Admin()
 
 	p.Copy = copyOf(cat, ov)
+	if p.Copy.Count != "" && p.Refused != nil && !ov.CopyOnRefusal {
+		p.Copy.Note = cat.T("overview.copy.refused")
+	}
+	p.Backup, p.KX, p.Weaker = backupOf(cat, ov.Store.Backup, p.Now), kxOf(cat, ov.KeyExchange), weakerOf(cat, ov)
 	p.Store, p.ShowStore = storeOf(cat, ov), p.Vault() || ov.Store.Configured
 	p.Blocks = p.Num(ov.Blocks)
 	p.Locks = p.T("overview.blocks.locks", "accounts", p.N("count.accounts", ov.LockAccounts), "addresses", p.N("count.addresses", ov.LockAddresses))
@@ -212,6 +211,7 @@ func copyOf(cat *ui.Catalog, ov core.Overview) copyView {
 	return copyView{
 		Count:   cat.N("overview.copy.users", ov.Users),
 		Updated: cat.T("overview.copy.updated", "ago", cat.Ago(time.Duration(age)*time.Second)),
+		Note:    cat.T("overview.copy.note"),
 	}
 }
 
@@ -313,34 +313,48 @@ var eventKeys = map[string]string{
 	"breach_closed": "event.breach_closed", "breach_reminder": "event.breach_reminder",
 }
 
+// heldViews lists the updates of the copies that the sync guard holds.
+func (h *Handler) heldViews(r *http.Request, p *overviewPage, ov core.Overview) []heldView {
+	var out []heldView
+	for _, rep := range ov.Replicas {
+		if !rep.Held {
+			continue
+		}
+		v := heldView{Index: len(out), Href: pathSync + "?" + url.Values{"app": {rep.Profile}}.Encode()}
+		if len(ov.Replicas) > 1 {
+			v.App = p.T("overview.held.app", "app", rep.Profile)
+		}
+		if held, err := h.core.AdminHeld(r.Context(), p.who, rep.Profile); err == nil {
+			v.Text = p.T("overview.held.text", "lost", held.Lost, "before", held.Before,
+				"percent", int(math.Round(held.Percent)), "limit", ov.GuardPercent)
+		} else {
+			h.log.Warn("held update not read", "app", rep.Profile, "err", err)
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+// serversOf lists the directory servers; down is true when one of them
+// is not up.
+func serversOf(cat *ui.Catalog, ov core.Overview, now time.Time) (out []serverView, down bool) {
+	for _, up := range ov.Upstreams {
+		stopped := suspended(up)
+		for _, s := range up.Servers {
+			out = append(out, serverOf(cat, s, stopped, now))
+			if s.State != "up" {
+				down = true
+			}
+		}
+	}
+	return out, down
+}
+
 // eventText describes an event in the language of the page. A type the
 // panel does not know is shown by its name.
 func eventText(cat *ui.Catalog, e core.Event) string {
-	switch e.Event {
-	case "lock":
-		if e.Failures != nil && *e.Failures > 0 {
-			return cat.N("event.lock_failures", *e.Failures)
-		}
-	case "upstream_down":
-		if e.Data["state"] == "refused" {
-			if e.UpstreamServer != "" {
-				return cat.T("event.upstream_refused_server", "server", serverHost(e.UpstreamServer))
-			}
-			return cat.T("event.upstream_refused")
-		}
-		if e.UpstreamServer != "" {
-			return cat.T("event.upstream_down_server", "server", serverHost(e.UpstreamServer))
-		}
-	case "upstream_up":
-		if e.UpstreamServer != "" {
-			return cat.T("event.upstream_up_server", "server", serverHost(e.UpstreamServer))
-		}
-	case "password_link_created":
-		if by, ok := e.Data["by"].(string); ok && by != "" {
-			return cat.T("event.password_link_created_by", "by", by)
-		}
-	case "attack_start":
-		if text := sprayText(cat, e); text != "" {
+	if f, ok := eventTexts[e.Event]; ok {
+		if text := f(cat, e); text != "" {
 			return text
 		}
 	}
@@ -348,6 +362,94 @@ func eventText(cat *ui.Catalog, e core.Event) string {
 		return cat.T(key)
 	}
 	return e.Event
+}
+
+// eventTexts are the descriptions that depend on the data of an event;
+// an empty result falls back to the plain text of the type.
+var eventTexts = map[string]func(*ui.Catalog, core.Event) string{
+	"lock": func(cat *ui.Catalog, e core.Event) string {
+		if e.Failures != nil && *e.Failures > 0 {
+			return cat.N("event.lock_failures", *e.Failures)
+		}
+		return ""
+	},
+	"upstream_down":                   upstreamDownText,
+	"upstream_service_bind_suspended": suspendedText,
+	"web_login_fail":                  refusedLoginText,
+	"bind_fail":                       refusedLoginText,
+	"store_backup_done": func(cat *ui.Catalog, e core.Event) string {
+		if keep, ok := e.Data["keep"].(float64); ok && keep >= 1 {
+			return cat.N("event.store_backup_kept", int(keep))
+		}
+		return ""
+	},
+	"upstream_up": func(cat *ui.Catalog, e core.Event) string {
+		if e.UpstreamServer != "" {
+			return cat.T("event.upstream_up_server", "server", serverHost(e.UpstreamServer))
+		}
+		return ""
+	},
+	"password_link_created": func(cat *ui.Catalog, e core.Event) string {
+		if by, ok := e.Data["by"].(string); ok && by != "" {
+			return cat.T("event.password_link_created_by", "by", by)
+		}
+		return ""
+	},
+	"attack_start": sprayText,
+}
+
+// upstreamDownText describes a server that went down: refused, or with
+// the cause of the failure.
+func upstreamDownText(cat *ui.Catalog, e core.Event) string {
+	if e.Data["state"] == "refused" {
+		if e.UpstreamServer != "" {
+			return cat.T("event.upstream_refused_server", "server", serverHost(e.UpstreamServer))
+		}
+		return cat.T("event.upstream_refused")
+	}
+	if e.UpstreamServer == "" {
+		return ""
+	}
+	if class, ok := e.Data["class"].(string); ok {
+		if ct := causeText(cat, &core.Cause{Class: class}); ct != "" {
+			key := "event.upstream_down_cause"
+			if class == "timeout" {
+				key = "event.upstream_no_answer"
+			}
+			return cat.T(key, "server", serverHost(e.UpstreamServer), "cause", ct)
+		}
+	}
+	return cat.T("event.upstream_down_server", "server", serverHost(e.UpstreamServer))
+}
+
+// suspendedText describes the stop of the binds of the service account
+// with the result the directory gave.
+func suspendedText(cat *ui.Catalog, e core.Event) string {
+	cause := core.Cause{Class: core.CauseServiceBind}
+	// A number of a JSON document is a float64.
+	if code, ok := e.Data["reason_code"].(float64); ok {
+		cause.ResultCode = int(code)
+	}
+	if data, ok := e.Data["ad_data"].(string); ok {
+		cause.ADData = data
+	}
+	server := e.UpstreamServer
+	if s, ok := e.Data["server"].(string); ok && s != "" {
+		server = s
+	}
+	if ct := causeText(cat, &cause); server != "" && ct != "" {
+		return cat.T("event.upstream_stopped", "server", serverHost(server), "cause", ct)
+	}
+	return ""
+}
+
+// refusedLoginText describes a sign-in refused because the directory
+// refuses the service account.
+func refusedLoginText(cat *ui.Catalog, e core.Event) string {
+	if e.Reason == "service_refused" {
+		return cat.T("event.login_service_refused")
+	}
+	return ""
 }
 
 // attackAddresses returns the addresses an attack comes from.
@@ -390,7 +492,10 @@ func eventOf(cat *ui.Catalog, e core.Event, now time.Time) eventView {
 	if t := e.Time(); !t.IsZero() {
 		v.ISO, v.Time = ui.ISO(t), cat.ClockOrDay(t, now)
 	}
-	if e.Level == "high" {
+	switch {
+	case e.Event == "upstream_service_bind_suspended":
+		v.Class = "event-bad"
+	case e.Level == "high":
 		v.Class = "event-warn"
 	}
 	return v

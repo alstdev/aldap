@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"aldap/internal/api"
 	"aldap/internal/config"
 	"aldap/internal/events"
 	"aldap/internal/profile"
@@ -16,14 +17,25 @@ import (
 )
 
 // Reasons of web_login_fail. The answer to the browser is the same for
-// all of them (SPEC §21.2); the reason is for the audit only.
+// all of them (SPEC §21.2); the reason is for the audit only. The one
+// exception is ReasonServiceRefused: the directory refuses the service
+// account of ALDAP (SPEC §32.4), answered with its own code so the page
+// says that the sign-in stopped, not that the password is wrong.
 const (
-	ReasonInvalid       = "invalid_credentials"
-	ReasonTOTPInvalid   = "totp_invalid"
-	ReasonBlocked       = "blocked"
-	ReasonUnavailable   = "unavailable"
-	ReasonStepUpInvalid = "step_up_invalid"
+	ReasonInvalid        = "invalid_credentials"
+	ReasonTOTPInvalid    = "totp_invalid"
+	ReasonBlocked        = "blocked"
+	ReasonUnavailable    = "unavailable"
+	ReasonStepUpInvalid  = "step_up_invalid"
+	ReasonServiceRefused = "service_refused"
 )
+
+// refuseStopped writes the answer to a sign-in while the directory
+// refuses the service account of ALDAP (SPEC §32.4).
+func refuseStopped(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "60")
+	writeError(w, http.StatusServiceUnavailable, ReasonServiceRefused, "sign-in is stopped: the directory refuses the service account of ALDAP")
+}
 
 // AdminInfo is what the sign-in form of the panel shows before a session
 // exists (SPEC §21.2). It never names the mode (SPEC §32.6).
@@ -117,6 +129,31 @@ func refuseLogin(w http.ResponseWriter) {
 	writeError(w, http.StatusUnauthorized, ReasonInvalid, "sign-in failed")
 }
 
+// directoryLogin checks the sign-in of an administrator from the
+// directory. A non-empty reason refuses it; counted tells whether the
+// refusal counts against the account.
+func (s *Server) directoryLogin(r *http.Request, c *call, req *LoginRequest) (sess *session, reason string, counted bool) {
+	res, err := s.signInDirectory(r.Context(), req)
+	if errors.Is(err, api.ErrServiceRefused) {
+		// The console password and the code were right (vault,
+		// standalone): not a failure of the account.
+		return nil, ReasonServiceRefused, false
+	}
+	if err != nil {
+		// The directory or the store is not available: not counted
+		// against the account, answered like any refusal.
+		s.log.Warn("sign-in of a directory account not checked", "err", err)
+		return nil, ReasonUnavailable, false
+	}
+	if res.Reason != "" || roleRank[res.Admin.Role] == 0 {
+		if res.Reason == "" {
+			res.Reason = ReasonInvalid
+		}
+		return nil, res.Reason, true
+	}
+	return &session{app: c.app, kind: KindDirectory, account: res.Admin.Name, key: res.Admin.Key, role: res.Admin.Role, ip: c.ip}, "", false
+}
+
 func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request, c *call) {
 	var req LoginRequest
 	if !decode(w, r, &req) {
@@ -143,6 +180,10 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request, c *cal
 		s.o.Events.Emit(events.Event{Event: events.WebLoginFail, Level: events.LevelMedium, ClientIP: c.ip, Account: cleanName(req.Username), Reason: reason,
 			Data: map[string]any{"app": c.app, "kind": req.Kind}})
 		s.pad(r.Context(), started, floor)
+		if reason == ReasonServiceRefused {
+			refuseStopped(w)
+			return
+		}
 		refuseLogin(w)
 	}
 	if !allowed {
@@ -165,22 +206,12 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request, c *cal
 			return
 		}
 	case req.Kind == KindDirectory && s.directoryEnabled():
-		res, err := s.signInDirectory(r.Context(), &req)
-		if err != nil {
-			// The directory or the store is not available: not counted
-			// against the account, answered like any refusal.
-			s.log.Warn("sign-in of a directory account not checked", "err", err)
-			fail(ReasonUnavailable, false)
+		var reason string
+		var counted bool
+		if sess, reason, counted = s.directoryLogin(r, c, &req); reason != "" {
+			fail(reason, counted)
 			return
 		}
-		if res.Reason != "" || roleRank[res.Admin.Role] == 0 {
-			if res.Reason == "" {
-				res.Reason = ReasonInvalid
-			}
-			fail(res.Reason, true)
-			return
-		}
-		sess = &session{app: c.app, kind: KindDirectory, account: res.Admin.Name, key: res.Admin.Key, role: res.Admin.Role, ip: c.ip}
 	default:
 		fail(ReasonUnavailable, true)
 		return

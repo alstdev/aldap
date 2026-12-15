@@ -74,19 +74,22 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 			{"name":"lab","mode":"mock","transport":"ldap+starttls","listen":["127.0.0.1:1389"],"virtual_base":"dc=lab","bases":[],"cache":"none"}]`,
 		"GET /v1/locks": `[{"target":"ip","key":"192.0.2.10","until":"2026-10-23T12:15:00Z","failures":5,"source":"ratelimit","profile":"app"},
 			{"target":"account","key":"jdoe","until":"2026-10-23T13:00:00Z","failures":0,"source":"api","reason":"helpdesk ticket 42"}]`,
-		"POST /v1/locks":     `{"target":"ip","key":"198.51.100.7","until":"2026-10-23T13:00:00Z","failures":0,"source":"api","reason":"scan"}`,
-		"DELETE /v1/locks/":  ``,
-		"POST /v1/lockdown":  `{"lockdown":true,"source":"api"}`,
-		"GET /v1/indicators": `[{"target":"ip","key":"192.0.2.10","score":7.5,"reasons":["bind_fail","spray"],"hits":{"bind_fail":12,"spray":1},"first_seen":"2026-10-23T11:00:00Z","last_seen":"2026-10-23T11:59:00Z","locked":true}]`,
-		"GET /v1/events":     fixtureEvents,
-		"POST /v1/reload":    `{"ok":true}`,
-		"GET /v1/config":     "[server]\nlog_level = \"info\"\n\n[upstream.ad]\nservers = [\"ldaps://dc1.corp.example:636\"]\nbind_dn = \"CN=svc,DC=corp,DC=example\"\nbind_password = \"***\"\n",
-		"PUT /v1/config":     `{"ok":true,"backup":"/etc/aldap/aldap.toml.bak.20261023T120000Z"}`,
-		"POST /v1/profiles/": `{"status":"sync started"}`,
-		"POST /v1/baseline/": `{"learning":true,"until":"2026-10-24T12:00:00Z","scope":"process"}`,
-		"GET /healthz":       `{"status":"ok"}`,
-		"GET /readyz":        `{"status":"ready"}`,
-		"GET /metrics":       "# HELP aldap_up 1\naldap_up 1\n",
+		"POST /v1/locks":                `{"target":"ip","key":"198.51.100.7","until":"2026-10-23T13:00:00Z","failures":0,"source":"api","reason":"scan"}`,
+		"DELETE /v1/locks/":             ``,
+		"POST /v1/lockdown":             `{"lockdown":true,"source":"api"}`,
+		"GET /v1/indicators":            `[{"target":"ip","key":"192.0.2.10","score":7.5,"reasons":["bind_fail","spray"],"hits":{"bind_fail":12,"spray":1},"first_seen":"2026-10-23T11:00:00Z","last_seen":"2026-10-23T11:59:00Z","locked":true}]`,
+		"GET /v1/events":                fixtureEvents,
+		"POST /v1/reload":               `{"ok":true}`,
+		"GET /v1/config":                "[server]\nlog_level = \"info\"\n\n[upstream.ad]\nservers = [\"ldaps://dc1.corp.example:636\"]\nbind_dn = \"CN=svc,DC=corp,DC=example\"\nbind_password = \"***\"\n",
+		"PUT /v1/config":                `{"ok":true,"backup":"/etc/aldap/aldap.toml.bak.20261023T120000Z"}`,
+		"POST /v1/profiles/":            `{"status":"sync started"}`,
+		"POST /v1/baseline/":            `{"learning":true,"until":"2026-10-24T12:00:00Z","scope":"process"}`,
+		"POST /v1/upstreams/":           `{"status":"check started"}`,
+		"PUT /v1/dir/import/capture":    ``,
+		"DELETE /v1/dir/import/capture": ``,
+		"GET /healthz":                  `{"status":"ok"}`,
+		"GET /readyz":                   `{"status":"ready"}`,
+		"GET /metrics":                  "# HELP aldap_up 1\naldap_up 1\n",
 		"POST /v1/profiles/test": `{"result_code":0,"entries":[{"dn":"uid=jdoe,ou=users,dc=aldap","attrs":{"mail":["jdoe@corp.example"],"cn":["John Doe"]}}],
 			"denied_attrs":["telephoneNumber"],"denied_terms":[],"upstream_queries":1,"effective_filter":"(&(objectClass=user)(sAMAccountName=jdoe))","duration_ms":3.2}`,
 	}
@@ -297,6 +300,10 @@ func TestCLI_Mutating(t *testing.T) {
 		{"sync", []string{"sync", "app"}, "POST /v1/profiles/app/sync", "", "sync of app started"},
 		{"learn", []string{"baseline", "learn", "app", "--for", "2h"}, "POST /v1/baseline/app/learn", `{"duration":"2h0m0s"}`, "learning until 2026-10-24T12:00:00Z"},
 		{"record", []string{"record", "start", "app"}, "POST /v1/profiles/app/record", `{"state":"on"}`, "recording of app: on"},
+		{"upstreams_check", []string{"upstreams", "check", "ad"}, "POST /v1/upstreams/ad/check", "", "check of ad started"},
+		{"upstreams_check_all", []string{"upstreams", "check"}, "POST /v1/upstreams/ad/check", "", "check of ad started"},
+		{"capture", []string{"dir", "capture", "2027-03-31"}, "PUT /v1/dir/import/capture", "", "passwords are kept at sign-in until 2027-03-31 23:59:59"},
+		{"capture_reset", []string{"dir", "capture", "reset"}, "DELETE /v1/dir/import/capture", "", "is migration.capture_until again"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFakeAPI(t)
@@ -419,5 +426,30 @@ func TestCLI_JSONOutput(t *testing.T) {
 		if q := f.calls("GET /v1/indicators"); q[len(q)-1].query != "format="+format {
 			t.Errorf("query %q", q[len(q)-1].query)
 		}
+	}
+}
+
+// TestCLI_DirCapture: the day ends at 23:59:59 local time, as in the
+// console; anything but a day or reset is a usage error and sends nothing.
+func TestCLI_DirCapture(t *testing.T) {
+	f := newFakeAPI(t)
+	if r := f.run(t, "", false, "dir", "capture", "2027-03-31", "--yes"); r.code != 0 {
+		t.Fatalf("capture: %+v", r)
+	}
+	calls := f.calls("PUT /v1/dir/import/capture")
+	if len(calls) != 1 {
+		t.Fatalf("calls %v", calls)
+	}
+	want := time.Date(2027, 3, 31, 23, 59, 59, 0, time.Local).UTC().Format(time.RFC3339)
+	if calls[0].body != `{"until":"`+want+`"}` {
+		t.Errorf("body %s, want until %s", calls[0].body, want)
+	}
+	for _, arg := range []string{"tomorrow", "2027-02-30", "31.03.2027", ""} {
+		if r := f.run(t, "", false, "dir", "capture", arg, "--yes"); r.code != exitUsage {
+			t.Errorf("%q: %+v", arg, r)
+		}
+	}
+	if n := len(f.calls("PUT /v1/dir/import/capture")); n != 1 {
+		t.Errorf("a usage error sent %d calls", n-1)
 	}
 }

@@ -120,6 +120,29 @@ type Lock struct {
 	Profile  string    `json:"profile,omitempty"`
 }
 
+// Guard is the state of the protection of the sign-ins: the protection
+// mode, who switched it last (api, tui, panel, or ids when an attack
+// switched it on), and the learning of the usual activity.
+type Guard struct {
+	Lockdown bool   `json:"lockdown"`
+	Source   string `json:"source,omitempty"`
+	// Anomaly reports the detector of unusual activity on; LearningUntil
+	// is the end of its learning, nil when it does not learn.
+	Anomaly       bool       `json:"anomaly"`
+	LearningUntil *time.Time `json:"learning_until,omitempty"`
+}
+
+// Indicator is one suspicious address or account of the detectors.
+type Indicator struct {
+	Target    string    `json:"target"`
+	Key       string    `json:"key"`
+	Score     float64   `json:"score"`
+	Reasons   []string  `json:"reasons"`
+	FirstSeen time.Time `json:"first_seen"`
+	LastSeen  time.Time `json:"last_seen"`
+	Locked    bool      `json:"locked"`
+}
+
 // UserCard is one account with everything its page shows.
 type UserCard struct {
 	User
@@ -335,6 +358,19 @@ func (c *Client) AdminUser(ctx context.Context, who Caller, account string) (Use
 func (c *Client) AdminLocks(ctx context.Context, who Caller) ([]Lock, error) {
 	var out []Lock
 	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"locks", nil, &out)
+}
+
+// AdminGuard returns the protection mode and the learning of the usual
+// activity.
+func (c *Client) AdminGuard(ctx context.Context, who Caller) (Guard, error) {
+	var out Guard
+	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"guard", nil, &out)
+}
+
+// AdminIndicators returns the suspicious addresses and accounts.
+func (c *Client) AdminIndicators(ctx context.Context, who Caller) ([]Indicator, error) {
+	var out []Indicator
+	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"indicators", nil, &out)
 }
 
 // AdminBlocks returns the blocks set here.

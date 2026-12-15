@@ -251,6 +251,7 @@ type command struct {
 var commands = []command{
 	{name: "status", summary: "version, uptime, lockdown, profiles and upstream states", flags: []string{"json"}, run: cmdStatus},
 	{name: "upstreams", summary: "upstream servers in detail", flags: []string{"json"}, run: cmdUpstreams},
+	{name: "upstreams check", args: "[upstream]", summary: "check the servers of an upstream (default: every upstream) at once, also after the directory refused the service account", mutating: true, max: 1, run: cmdUpstreamsCheck},
 	{name: "profiles", summary: "profiles without secrets", flags: []string{"json"}, run: cmdProfiles},
 	{name: "locks", summary: "active IP and account locks", flags: []string{"json"}, run: cmdLocks},
 	{name: "unlock", args: "<ip|account>", summary: "remove a lock", mutating: true, flags: []string{"account"}, min: 1, max: 1, run: cmdUnlock},
@@ -315,6 +316,7 @@ var commands = []command{
 	{name: "dir field delete", args: "<name>", summary: "delete a field; with values it is marked deleted and can be restored", mutating: true, min: 1, max: 1, run: cmdDirFieldDelete},
 	{name: "dir field restore", args: "<name>", summary: "bring back a field marked deleted with its values", mutating: true, min: 1, max: 1, run: cmdDirFieldRestore},
 	{name: "dir import", summary: "check a file against the own directory; --apply imports it, --update also changes existing entries", mutating: true, flags: []string{"file", "file-format", "source", "unit", "update", "apply", "json"}, run: cmdDirImport},
+	{name: "dir capture", args: "<day>|reset", summary: "keep passwords at sign-in until the end of a day (YYYY-MM-DD) while users move from the old directory, instead of migration.capture_until; reset returns to it", mutating: true, min: 1, max: 1, run: cmdDirCapture},
 	{name: "dir apply", summary: "import a file that describes the wanted state: new entries are created, differing ones updated, nothing is deleted", mutating: true, flags: []string{"file", "file-format", "source", "unit", "json"}, run: cmdDirApply},
 	{name: "privacy notice", summary: "the data processing notice: version in force, who read it, whether it is out of date (vault and standalone modes)", flags: []string{"json"}, run: cmdPrivacyNotice},
 	{name: "privacy notice draft", summary: "save the texts of the notice from --texts as the draft; people see them once published", mutating: true, flags: []string{"texts"}, run: cmdPrivacyDraft},
