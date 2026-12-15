@@ -28,6 +28,7 @@ const (
 // order.
 var privacySections = []struct{ href, key string }{
 	{pathRequests, "privacy.section.requests"},
+	{pathPlanned, "privacy.section.planned"},
 	{pathNotice, "privacy.section.notice"},
 }
 
@@ -128,6 +129,7 @@ func (h *Handler) privacyRoutes() {
 	h.mux.HandleFunc("POST "+pathNoticePublish, h.noticePublish)
 	h.mux.HandleFunc("POST "+pathNoticeAcks, h.noticeAcks)
 	h.requestRoutes()
+	h.plannedRoutes()
 }
 
 // privacyHome opens the first section.

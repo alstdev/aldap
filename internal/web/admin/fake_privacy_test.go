@@ -34,6 +34,11 @@ type fakePrivacy struct {
 	// entries the log reports when it is larger than the entries kept.
 	log      map[string][]core.LogEntry
 	logTotal int
+	// planned is the planned deletion; postponed and confirmed record
+	// what the panel asked of it.
+	planned   core.PlannedView
+	postponed []string
+	confirmed int
 }
 
 // Texts of the administrator in the mockups.
@@ -370,4 +375,79 @@ func (f *fakeCore) AdminUserLog(_ context.Context, who core.Caller, account stri
 	total := max(len(all), f.privacy.logTotal)
 	from := min((page-1)*core.LogPageSize, len(all))
 	return core.PrivacyLog{Account: account, Total: total, Entries: all[from:min(from+core.LogPageSize, len(all))]}, nil
+}
+
+func (f *fakeCore) AdminPlanned(_ context.Context, who core.Caller) (core.PlannedView, error) {
+	if err := f.privacyRead(who, "planned"); err != nil {
+		return core.PlannedView{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.privacy.planned, nil
+}
+
+func (f *fakeCore) AdminPostpone(_ context.Context, who core.Caller, id string, days int, reason string) (core.Planned, error) {
+	if err := f.privacyAllowed(); err != nil {
+		_ = f.note(who, "refused postpone")
+		return core.Planned{}, err
+	}
+	if err := f.act(who, "postpone "+id+" "+strconv.Itoa(days), core.RoleAdmin, false); err != nil {
+		return core.Planned{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	v := &f.privacy.planned
+	if days < 1 || days > v.PostponeMax || reason == "" {
+		return core.Planned{}, coreError(http.StatusBadRequest, "bad_request")
+	}
+	for i := range v.Items {
+		s := &v.Items[i]
+		if s.ID == id {
+			s.Postponed = &core.Postponement{Until: s.At.AddDate(0, 0, days), Reason: reason, By: testUser, At: testNow}
+			f.privacy.postponed = append(f.privacy.postponed, id+" "+reason)
+			return *s, nil
+		}
+	}
+	return core.Planned{}, coreError(http.StatusNotFound, "not_found")
+}
+
+func (f *fakeCore) AdminConfirmHeld(_ context.Context, who core.Caller, token, code string) (core.HeldResult, error) {
+	if err := f.privacyAllowed(); err != nil {
+		_ = f.note(who, "refused confirm-held")
+		return core.HeldResult{}, err
+	}
+	if err := f.act(who, "confirm-held "+token, core.RoleAdmin, false); err != nil {
+		return core.HeldResult{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	v := &f.privacy.planned
+	switch {
+	case code != testCode:
+		return core.HeldResult{}, coreError(http.StatusForbidden, "invalid_code")
+	case v.Held == nil || v.Held.Token != token:
+		return core.HeldResult{}, coreError(http.StatusConflict, "held_changed")
+	}
+	res := core.HeldResult{}
+	for _, s := range v.Held.Items {
+		switch {
+		case s.Postponed != nil:
+			res.Skipped++
+		case s.Step == core.StepSecrets:
+			res.Secrets++
+		default:
+			res.Anonymised++
+		}
+	}
+	v.Held = nil
+	f.privacy.confirmed++
+	return res, nil
+}
+
+// privacyState returns a copy of what the panel asked of the planned
+// deletion.
+func (f *fakeCore) privacyState() fakePrivacy {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return fakePrivacy{postponed: slices.Clone(f.privacy.postponed), confirmed: f.privacy.confirmed}
 }

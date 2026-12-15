@@ -87,6 +87,8 @@ type LogStore interface {
 	ForEachPrefix(bucket, prefix string, fn func(key string, value []byte) error) error
 	HasPrefix(bucket, prefix string) (bool, error)
 	PutMany(bucket string, records map[string][]byte) error
+	ForEach(bucket string, fn func(key string, value []byte) error) error
+	DeleteMany(bucket string, keys []string) error
 }
 
 // Log keeps the log of actions with personal data. It works with any store:
@@ -159,6 +161,36 @@ func entryKey(key string, t time.Time) (string, error) {
 		return "", fmt.Errorf("privacy: log: %w", err)
 	}
 	return fmt.Sprintf("%s%020d\x00%s", logPrefix(key), t.UnixNano(), hex.EncodeToString(suffix[:])), nil
+}
+
+// Prune deletes the entries older than before (RetentionCut) and returns
+// how many. An account whose entries are all gone is collected again when
+// it appears in a copy.
+func (l *Log) Prune(before time.Time) (int, error) {
+	if l == nil {
+		return 0, nil
+	}
+	var keys []string
+	err := l.st.ForEach(store.BucketPrivacyLog, func(k string, v []byte) error {
+		var e LogEntry
+		if err := json.Unmarshal(v, &e); err != nil {
+			return fmt.Errorf("privacy: log: %w", store.ErrCorrupted)
+		}
+		if e.Time.Before(before) {
+			keys = append(keys, k)
+		}
+		return nil
+	})
+	if err != nil || len(keys) == 0 {
+		return 0, err
+	}
+	if err := l.st.DeleteMany(store.BucketPrivacyLog, keys); err != nil {
+		return 0, err
+	}
+	l.mu.Lock()
+	l.known = map[string]bool{}
+	l.mu.Unlock()
+	return len(keys), nil
 }
 
 // viewedRecently reports whether the same employee viewed the card of

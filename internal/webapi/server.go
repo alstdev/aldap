@@ -214,6 +214,9 @@ var routeTable = []route{
 	{Route: Route{Method: "POST", Path: adminPrefix + "privacy/requests/{id}/close", App: AppAdmin, Privacy: true, Session: true, MinRole: admin}, h: (*Server).handleRequestClose},
 	{Route: Route{Method: "POST", Path: adminPrefix + "privacy/requests/{id}/copy", App: AppAdmin, Privacy: true, Session: true, MinRole: admin}, h: (*Server).handleCopyForm},
 	{Route: Route{Method: "POST", Path: adminPrefix + "privacy/requests/{id}/copy/file", App: AppAdmin, Privacy: true, Session: true, MinRole: admin}, h: (*Server).handleCopyFile},
+	{Route: Route{Method: "GET", Path: adminPrefix + "privacy/planned", App: AppAdmin, Privacy: true, Session: true, MinRole: admin}, h: (*Server).handlePlanned},
+	{Route: Route{Method: "POST", Path: adminPrefix + "privacy/planned/{id}/postpone", App: AppAdmin, Privacy: true, Session: true, MinRole: admin}, h: (*Server).handlePostpone},
+	{Route: Route{Method: "POST", Path: adminPrefix + "privacy/planned/held/confirm", App: AppAdmin, Privacy: true, Session: true, MinRole: admin}, h: (*Server).handleHeldConfirm},
 	{Route: Route{Method: "GET", Path: adminPrefix + "sync/{profile}/held", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleHeld},
 	{Route: Route{Method: "POST", Path: adminPrefix + "sync/{profile}/held", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleHeldDecide},
 

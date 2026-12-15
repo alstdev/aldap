@@ -65,6 +65,10 @@ func TestSchema_EveryKindValidates(t *testing.T) {
 		events.DataCopyPrepared:    {"account": "dan", "by": "alice"},
 		events.DataCopyDownloaded:  {"account": "dan", "by": "dan"},
 		events.DataDeleted:         {"kind": "copy", "count": 1, "rule": "downloaded"},
+		events.DataAnonymised:      {"kind": "account", "count": 2, "rule": "anonymise_after_days"},
+		events.DeletionPostponed:   {"account": "dan", "by": "alice", "until": "2027-01-06T03:00:00Z"},
+		events.DeletionHeld:        {"count": 27},
+		events.DeletionPlanned:     {"count": 3, "at": "2027-01-06T03:00:00Z"},
 		events.ShadowDiff: {"base": "ou=users,dc=x", "scope": "sub", "filter_norm": "(uid=a)", "added": []string{"cn=b,ou=users,dc=x"}, "removed": []string{},
 			"added_count": 1, "removed_count": 0, "results": 1, "shadow_results": 2, "result_code": 0, "shadow_result_code": 0},
 	}

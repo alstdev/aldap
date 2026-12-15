@@ -213,6 +213,8 @@ from the pages, not merely disabled.
 | Preview of the notice | `/privacy/notice/preview?lang=uk\|en` | the next version of the notice as people will see it, in the chosen language |
 | Data requests | `/privacy/requests`, `?state=closed` | in `vault` and `standalone`, for the role `admin`, the first tab of «Personal data»: the requests waiting for an answer with the terms to consider and to fulfill (a term that is near or passed is marked), or the closed ones with the decision; the button to register a written request |
 | Data request | `/privacy/requests/request?id=<id>` | who sent it, what is asked, how it came, the comment, the terms; while it is open, the answer and «Done» or «Refuse»; for a copy, what to check, how the person receives the copy and for how many days (`privacy.copy_available_days`), the language of the copy, the 2FA code, «Form the copy» and «Refuse: identity not confirmed»; once closed, the decision and the state of the copy, and for a written request while the term runs the 2FA code and «Download the copy» |
+| Planned deletion | `/privacy/planned`, `?postpone=<key>` | in `vault` and `standalone`, for the role `admin`, the second tab of «Personal data»: the time of the next pass, what will be deleted or anonymised in the next 7 days, whose and why, steps not run yet marked, postponements with their reason; «Postpone» opens the form with the number of days (up to `privacy.postpone_max_days`) and the reason; a held pass is announced at the top |
+| Held deletion | `/privacy/planned/held` | the pass held over `privacy.mass_guard` accounts: the list of steps still due, each with «Postpone», the 2FA code and «Confirm the deletion» |
 | Written request | `/privacy/requests/new` | the user name (an account without access too), what the person asks for, how the request came, the date of receipt (not later than today) and the comment |
 | Licences | `/licenses` | the licence of the program and of every third-party component built into the container, each with its full text: the list of the user page. Any role; no menu item, the bottom line leads here |
 
@@ -278,6 +280,8 @@ role again with every call.
 | Close a request as done or refused, with the answer | data request (`vault`, `standalone`) | `POST /privacy/requests/close` | admin |
 | Form the copy of data of a request for a copy, with a 2FA code | data request (`vault`, `standalone`) | `POST /privacy/requests/copy` | admin |
 | Download the copy of a written request, with a 2FA code | data request (`vault`, `standalone`) | `POST /privacy/requests/copy/file` | admin |
+| Postpone the next step of the deletion of an account, with the reason | planned deletion (`vault`, `standalone`) | `POST /privacy/planned/postpone` | admin |
+| Confirm a held deletion, with a 2FA code | held deletion (`vault`, `standalone`) | `POST /privacy/planned/held/confirm` | admin |
 | Create a unit inside | directory (`standalone`) | `POST /directory/units` | admin |
 | Rename or move a unit | directory (`standalone`) | `POST /directory/units/change` | admin |
 | Delete an empty unit | directory (`standalone`) | `POST /directory/units/delete` | admin |

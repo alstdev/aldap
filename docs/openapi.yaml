@@ -837,7 +837,7 @@ components:
             properties:
               t: { type: string, format: date-time }
               a: { type: string, enum: [collect, change, view, export, delete, restrict] }
-              w: { type: array, items: { type: string }, description: the fields of a change, the kind of an export or of a collection }
+              w: { type: array, items: { type: string }, description: "the fields of a change, the kind of an export, of a collection or of a deletion (secrets, anonymise)" }
               by: { type: string, description: the administrator or the token; absent for the system }
               role: { type: string, description: "viewer, operator, admin, or api for a token" }
               p: { type: string, enum: [records, account, request] }
@@ -848,6 +848,71 @@ components:
                   id: { type: string }
                   type: { type: string }
                   created: { type: string, format: date-time }
+    PlannedStep:
+      type: object
+      required: [id, cause, since, step, days, rule, due, at]
+      description: The next step of the deletion of one account.
+      properties:
+        id: { type: string, description: the account key }
+        account: { type: string, description: the user name; absent when it is not known }
+        name: { type: string, description: the display name }
+        dir_id: { type: string, description: the entryUUID of an entry of the own directory }
+        cause: { type: string, enum: [access, marked], description: the access lost, or the user marked for deletion }
+        since: { type: string, format: date-time, description: when the access was lost or the user marked }
+        step: { type: string, enum: [secrets, anonymise] }
+        days: { type: integer, description: the term the step follows }
+        rule: { type: string, enum: [grace_days, anonymise_after_days] }
+        due: { type: string, format: date-time, description: the end of the term or of the postponement }
+        at: { type: string, format: date-time, description: the pass that runs the step }
+        postponed:
+          type: object
+          required: [until, reason, by, at]
+          properties:
+            until: { type: string, format: date-time }
+            reason: { type: string }
+            by: { type: string }
+            at: { type: string, format: date-time }
+    PlannedDeletion:
+      type: object
+      required: [items, next, postpone_max_days, mass_guard]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/PlannedStep" }, description: the steps due within seven days or overdue }
+        held:
+          type: object
+          required: [count, token, at, items]
+          description: the held pass; absent when none waits
+          properties:
+            count: { type: integer }
+            token: { type: string, description: binds the confirmation to this list }
+            at: { type: string, format: date-time }
+            items: { type: array, items: { $ref: "#/components/schemas/PlannedStep" } }
+        next: { type: string, format: date-time, description: the next pass }
+        postpone_max_days: { type: integer }
+        mass_guard: { type: integer }
+    PlannedPostpone:
+      type: object
+      required: [days, reason]
+      properties:
+        days: { type: integer, minimum: 1, description: at most privacy.postpone_max_days }
+        reason: { type: string, maxLength: 1000 }
+    HeldConfirm:
+      type: object
+      required: [token]
+      properties:
+        token: { type: string }
+    WebHeldConfirm:
+      type: object
+      required: [token, code]
+      properties:
+        token: { type: string }
+        code: { type: string, description: the 2FA code of the administrator }
+    HeldResult:
+      type: object
+      required: [secrets, anonymised, skipped]
+      properties:
+        secrets: { type: integer, description: accounts whose secrets were deleted }
+        anonymised: { type: integer, description: accounts anonymised }
+        skipped: { type: integer, description: steps not run, an open request of the person included }
     PortalDirectory:
       type: object
       required: [version, keys]
@@ -2029,6 +2094,48 @@ paths:
         "400": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
+  /v1/privacy/planned:
+    get:
+      x-scope: admin
+      description: |
+        The planned deletion: the steps of the accounts due within the next seven days or
+        overdue, the held pass when the last one touched more than privacy.mass_guard accounts,
+        the time of the next pass and the longest postponement. A step deletes the secrets after
+        the grace period of a lost access, or anonymises the account after its term; a user
+        marked for deletion is anonymised after the grace period.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PlannedDeletion" } } } }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/privacy/planned/{id}/postpone:
+    post:
+      x-scope: admin
+      parameters: [{ name: id, in: path, required: true, schema: { type: string }, description: the account key }]
+      description: |
+        Puts off the next step of an account by 1 to privacy.postpone_max_days days, counted
+        from the later of the term and now; the reason (at most 1000 characters) is required. A
+        postponed step leaves the held list. 400 bad_request for the days or the reason, 404
+        not_found when the account has no planned step. Emits deletion_postponed.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PlannedPostpone" } } } }
+      responses:
+        "200": { description: postponed, content: { application/json: { schema: { $ref: "#/components/schemas/PlannedStep" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/privacy/planned/held/confirm:
+    post:
+      x-scope: admin
+      description: |
+        Runs the held pass at once with the token of the list it was read with: only the steps
+        of that list still due. 409 held_changed when the list changed or was run since. The
+        steps cannot be undone. Emits data_deleted and data_anonymised with the counts.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/HeldConfirm" } } } }
+      responses:
+        "200": { description: run, content: { application/json: { schema: { $ref: "#/components/schemas/HeldResult" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/dir/ous:
     get:
       x-scope: dir:read
@@ -2845,6 +2952,47 @@ paths:
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/privacy/planned:
+    get:
+      x-scope: web:admin
+      description: The planned deletion, as GET /v1/privacy/planned. Role admin.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PlannedDeletion" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/privacy/planned/{id}/postpone:
+    post:
+      x-scope: web:admin
+      parameters: [{ name: id, in: path, required: true, schema: { type: string }, description: the account key }]
+      description: |
+        Puts off the next step of an account, as POST /v1/privacy/planned/{id}/postpone. Emits
+        admin_action deletion_postpone with the account key. Role admin.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PlannedPostpone" } } } }
+      responses:
+        "200": { description: postponed, content: { application/json: { schema: { $ref: "#/components/schemas/PlannedStep" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/privacy/planned/held/confirm:
+    post:
+      x-scope: web:admin
+      description: |
+        Runs the held pass, as POST /v1/privacy/planned/held/confirm, after the 2FA code of the
+        administrator (403 invalid_code, counted like a failed sign-in). Emits admin_action
+        deletion_confirm. Role admin.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebHeldConfirm" } } } }
+      responses:
+        "200": { description: run, content: { application/json: { schema: { $ref: "#/components/schemas/HeldResult" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
   /v1/web/admin/sync/{profile}/held:
     get:

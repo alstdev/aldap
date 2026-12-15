@@ -1,0 +1,51 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+{{template "privacy-head" .}}
+{{if .Notice}}{{template "notice" .Notice}}{{end}}
+{{with .Held}}<section class="box box-warn box-full" aria-labelledby="hd-h">
+{{template "icon-warning"}}<div class="box-body">
+<h2 id="hd-h">{{.Title}}</h2>
+<span>{{.Text}}</span>
+<a class="btn-plain link-start" href="/privacy/planned/held">{{$.T "planned.held_check"}}</a>
+</div>
+</section>
+{{end}}<section class="section" aria-labelledby="nx-h">
+<h2 id="nx-h">{{.T "planned.next"}}</h2>
+<span class="small muted">{{.T "planned.hint"}}</span>
+<div class="table-box">
+{{if .Rows}}<table class="table-wide">
+<thead><tr><th scope="col">{{.T "planned.col.when"}}</th><th scope="col">{{.T "planned.col.user"}}</th><th scope="col">{{.T "planned.col.what"}}</th><th scope="col">{{.T "planned.col.why"}}</th><th scope="col">{{.T "dir.col.actions"}}</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr><td><time class="cell-line" datetime="{{.ISO}}">{{.When}}</time>{{if .State}}<span class="cell-sub">{{.State}}</span>{{end}}</td><td><span class="cell-name">{{.Name}}</span><span class="cell-sub mono">{{.Account}}</span></td><td>{{.What}}</td><td><span class="cell-line">{{.Why}}</span>{{if .Postponed}}<span class="cell-sub">{{.Postponed}}</span>{{end}}</td><td><a class="btn-plain" href="{{.Href}}" aria-label="{{.Label}}">{{$.T "planned.postpone"}}</a></td></tr>
+{{end}}</tbody>
+</table>{{else}}<div class="empty">{{.T "planned.none"}}</div>{{end}}
+</div>
+</section>
+{{with .Form}}<section class="box box-mid" aria-labelledby="pp-h">
+<h2 id="pp-h">{{.Title}}</h2>
+<form class="form-fill" method="post" action="/privacy/planned/postpone" data-once>
+{{template "csrf" $}}
+<input type="hidden" name="id" value="{{.ID}}">
+<div class="field">
+<label for="days">{{$.T "planned.form.days"}}</label>
+<span class="hint" id="days-hint">{{.DaysHint}}</span>
+<input class="input input-number" id="days" name="days" type="number" inputmode="numeric" min="1" max="{{.Max}}" step="1" required value="{{.Days}}" autocomplete="off" aria-describedby="days-hint{{if .DaysError}} days-error{{end}}"{{if .DaysError}} aria-invalid="true" autofocus{{end}}>
+{{if .DaysError}}<span class="field-error" id="days-error">{{.DaysError}}</span>{{end}}
+</div>
+<div class="field">
+<label for="reason">{{$.T "planned.form.reason"}}</label>
+<span class="hint" id="reason-hint">{{$.T "planned.form.reason_hint"}}</span>
+<textarea class="input input-area" id="reason" name="reason" rows="3" maxlength="{{.MaxReason}}" required aria-describedby="reason-hint{{if .ReasonError}} reason-error{{end}}"{{if .ReasonError}} aria-invalid="true"{{if not .DaysError}} autofocus{{end}}{{end}}>{{.Reason}}</textarea>
+{{if .ReasonError}}<span class="field-error" id="reason-error">{{.ReasonError}}</span>{{end}}
+</div>
+<div class="actions">
+<button class="btn" type="submit">{{$.T "planned.postpone"}}</button>
+<a class="btn-plain btn-quiet" href="/privacy/planned">{{$.T "action.cancel"}}</a>
+</div>
+</form>
+</section>
+{{end}}</main>
+</div>
+{{template "foot" .}}{{end}}

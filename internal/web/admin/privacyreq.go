@@ -628,12 +628,13 @@ type logView struct {
 }
 
 // logWhatKeys name the entries whose kind says more than the fields.
-var logWhatKeys = map[string]string{
+var logWhatKeys = map[string]string{ //nolint:gosec // G101: catalog keys of the log labels, no credentials
 	"collect/record": "log.collect_record", "collect/copy": "log.collect_copy",
 	"restrict/block": "log.block", "change/block": "log.unblock", "delete/totp": "log.totp",
 	"restrict/disabled": "log.disabled", "change/disabled": "log.enabled",
 	"restrict/deletion": "log.deleted", "change/deletion": "log.restored",
 	"export/acknowledgements": "log.export_acks", "export/copy": "log.export_copy", "export/copy_download": "log.download_copy",
+	"delete/secrets": "log.delete_secrets", "delete/anonymise": "log.anonymise",
 }
 
 // logRoleKeys name the roles of the log.

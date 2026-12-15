@@ -14,7 +14,7 @@ stores, keys and panels.
 
 | Works | Not yet available |
 |---|---|
-| organizational units, users and groups through the API (`/v1/dir`) and `aldapctl dir`; the history of every entry; the event `dir_changed`; the encrypted `directory.db`, its backup and restore; profiles (LDAP search and bind of applications), `memberOf`, own passwords, links for setting a password, the user page, 2FA, ALDAP blocks, the panel sign-in from the groups of the own directory; Linux fields and SSH keys; custom fields; marking users and groups for deletion and restoring them; mass actions with a confirmation; creating and changing users in the TUI; the pages Directory, Groups and Fields of the panel; own SSH keys and details on the user page; the import of LDIF and CSV files with the password hashes they hold; the import from an LDAP or AD server (`[migration]`) and keeping its passwords at sign-in; changing the own password over LDAP; NT hashes for the members of one group (docs/vault.md); the Import page of the panel with the passwords of moved users; the states of moved passwords on the card of a user; the state of the NT hashes in the settings of the panel; the personal data section: the data processing notice, the data requests of people and the log of actions with personal data, which reads the history of the own directory (docs/api.md «Privacy») | the final deletion after `privacy.grace_days` |
+| organizational units, users and groups through the API (`/v1/dir`) and `aldapctl dir`; the history of every entry; the event `dir_changed`; the encrypted `directory.db`, its backup and restore; profiles (LDAP search and bind of applications), `memberOf`, own passwords, links for setting a password, the user page, 2FA, ALDAP blocks, the panel sign-in from the groups of the own directory; Linux fields and SSH keys; custom fields; marking users and groups for deletion and restoring them; mass actions with a confirmation; creating and changing users in the TUI; the pages Directory, Groups and Fields of the panel; own SSH keys and details on the user page; the import of LDIF and CSV files with the password hashes they hold; the import from an LDAP or AD server (`[migration]`) and keeping its passwords at sign-in; changing the own password over LDAP; NT hashes for the members of one group (docs/vault.md); the Import page of the panel with the passwords of moved users; the states of moved passwords on the card of a user; the state of the NT hashes in the settings of the panel; the personal data section: the data processing notice, the data requests of people and the log of actions with personal data, which reads the history of the own directory (docs/api.md «Privacy»); the planned deletion: the secrets of a disabled user after `privacy.grace_days`, a user or group marked for deletion deleted for good after `privacy.grace_days`, a disabled user anonymised after `privacy.anonymise_after_days`, with «Postpone» and the hold of a mass deletion | — |
 
 Without profiles the daemon starts with no LDAP listener; the API and the IPC socket work.
 
@@ -320,8 +320,12 @@ step brings it back.
 - A restore returns the entry whole, with its groups, members, own password and 2FA. A sign-in
   refused while the user was marked is refused again with the same password for
   `ratelimit.negative_cache_ttl` after the restore.
-- A marked entry is kept until it is restored: the final deletion after `privacy.grace_days`
-  is not done yet (docs/DECISIONS.md «Final deletion in `standalone`»).
+- A marked entry is kept whole for `privacy.grace_days` from the marking; then the daily pass of
+  the planned deletion removes it for good (docs/api.md «Privacy»): the entry leaves the
+  directory, and its `entryUUID`, the year it closed and its `uidNumber` stay, so the numbers are
+  not given again and the user name is free. The console page «Planned deletion» and
+  `aldapctl privacy planned` show what the next seven days remove; «Postpone» puts a step off
+  with a reason.
 - Lists show entries not marked for deletion; `?deleted=true` (`aldapctl dir user list
   --deleted`) shows the marked ones.
 

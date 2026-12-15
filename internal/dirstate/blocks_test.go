@@ -293,3 +293,37 @@ func TestBlocks_DamagedRecord(t *testing.T) {
 		t.Fatal("damaged record dropped")
 	}
 }
+
+// TestBlocks_Forget: the block of an anonymised account goes without an
+// event; a locked store refuses.
+func TestBlocks_Forget(t *testing.T) {
+	f := newFixture(t)
+	rec := &recorder{}
+	b := New(f.st, Options{Events: rec})
+	if err := b.Load(); err != nil {
+		t.Fatal(err)
+	}
+	key := AccountKey(aliceGUID, aliceDN)
+	if err := b.Set(Block{Key: key, Account: "alice", DN: aliceDN, Upstream: "ad", Reason: "left", By: "admin", Source: SourceCLI}); err != nil {
+		t.Fatal(err)
+	}
+	n := len(rec.kinds())
+	if ok, err := b.Forget(key); !ok || err != nil {
+		t.Fatalf("Forget = %v, %v", ok, err)
+	}
+	if b.Blocked(aliceGUID, aliceDN) || b.Blocked("", aliceDN) || len(rec.kinds()) != n {
+		t.Fatal("the block or an event stayed")
+	}
+	if _, err := f.st.Get(store.BucketBlocks, key); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("record: %v", err)
+	}
+	if ok, err := b.Forget(key); ok || err != nil {
+		t.Fatalf("second Forget = %v, %v", ok, err)
+	}
+	f.open(t, false)
+	b = New(f.st, Options{Events: rec})
+	_ = b.Load()
+	if _, err := b.Forget(key); !errors.Is(err, ErrLocked) {
+		t.Fatalf("locked store: %v", err)
+	}
+}

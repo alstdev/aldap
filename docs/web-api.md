@@ -188,6 +188,8 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
 | `POST privacy/notice/publish`, `POST privacy/acknowledgements` | admin | a 2FA code every time |
 | `GET privacy/requests` (`state`), `GET privacy/requests/{id}`, `POST privacy/requests`, `POST privacy/requests/{id}/close` | admin | |
 | `POST privacy/requests/{id}/copy`, `POST privacy/requests/{id}/copy/file` | admin | a 2FA code every time |
+| `GET privacy/planned`, `POST privacy/planned/{id}/postpone` | admin | |
+| `POST privacy/planned/held/confirm` | admin | a 2FA code every time |
 
 - The accounts come from the directory copies (`cache.mode = "replica"`), so the list and the card
   work without the directory. `filter` is `all`, `blocked`, `disabled` (the access state of the
@@ -299,6 +301,15 @@ with any `[store]`, `proxy` included, where it holds the views of the card only.
   `request_close` and the id of the request, next to `data_request_created` or
   `data_request_closed`. Forming a copy emits `admin_action` with `copy_form` next to
   `data_copy_prepared`; a download, `copy_download` next to `data_copy_downloaded`.
+- `GET privacy/planned` answers the planned deletion as `GET /v1/privacy/planned` of the core
+  (docs/api.md «Privacy»).
+- `POST privacy/planned/{id}/postpone` with `days` and `reason` puts off the next step of an
+  account; `400 bad_request` for the days or the reason, `404 not_found` when the account has no
+  step. Emits `admin_action` with `deletion_postpone` and the account key next to
+  `deletion_postponed`.
+- `POST privacy/planned/held/confirm` with `token` and `code` runs the held pass: `403
+  invalid_code` for a code that is not accepted (counted like a failed sign-in), `409
+  held_changed` when the list changed or was run. Emits `admin_action` with `deletion_confirm`.
 
 ### Own directory
 

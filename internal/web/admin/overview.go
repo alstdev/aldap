@@ -302,6 +302,8 @@ var eventKeys = map[string]string{
 	"data_request_created": "event.data_request_created", "data_request_reminder": "event.data_request_reminder",
 	"data_request_closed": "event.data_request_closed", "data_copy_prepared": "event.data_copy_prepared",
 	"data_copy_downloaded": "event.data_copy_downloaded", "data_deleted": "event.data_deleted",
+	"data_anonymised": "event.data_anonymised", "deletion_postponed": "event.deletion_postponed",
+	"deletion_held": "event.deletion_held", "deletion_planned": "event.deletion_planned",
 }
 
 // eventText describes an event in the language of the page. A type the

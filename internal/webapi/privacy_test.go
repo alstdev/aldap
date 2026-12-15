@@ -31,6 +31,8 @@ type fakePrivacy struct {
 	// confirm checks the password and the code of the person who
 	// downloads a copy (privacycopy_test.go).
 	confirm func(key, password, code string) (func() error, error)
+	// heldRun is set once the held pass of privacyplanned_test.go ran.
+	heldRun bool
 }
 
 func newFakePrivacy(current int) *fakePrivacy {
@@ -180,7 +182,7 @@ func TestPrivacy_RouteRules(t *testing.T) {
 			}
 		}
 	}
-	if n != 16 {
+	if n != 19 {
 		t.Errorf("%d calls of the section", n)
 	}
 }

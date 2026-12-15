@@ -81,13 +81,27 @@ func (r *running) setOwnPassword(t *testing.T, name, password string) {
 // to end started after the first one ended.
 func (r *running) syncCopy(t *testing.T) {
 	t.Helper()
-	const mark = `"event":"replica_synced"`
+	r.syncProfile(t, "app")
+}
+
+// syncProfile is syncCopy for the copy of the named profile.
+func (r *running) syncProfile(t *testing.T, name string) {
+	t.Helper()
+	synced := func() int {
+		n := 0
+		for _, line := range strings.Split(r.logs.String(), "\n") {
+			if strings.Contains(line, `"event":"replica_synced"`) && strings.Contains(line, `"profile":"`+name+`"`) {
+				n++
+			}
+		}
+		return n
+	}
 	for range 2 {
-		n := strings.Count(r.logs.String(), mark)
-		if err := r.controller().Sync(context.Background(), "app"); err != nil {
+		n := synced()
+		if err := r.controller().Sync(context.Background(), name); err != nil {
 			t.Fatal(err)
 		}
-		waitFor(t, func() bool { return strings.Count(r.logs.String(), mark) > n })
+		waitFor(t, func() bool { return synced() > n })
 	}
 }
 

@@ -44,6 +44,7 @@ var doneKeys = map[string]string{
 	"changed": "done.changed", "no-storage": "done.no_storage",
 	"notice-saved": "done.notice_saved", "notice-published": "done.notice_published",
 	"request-closed": "done.request_closed", "request-registered": "done.request_registered", "copy-formed": "done.copy_formed",
+	"postponed": "done.postponed", "deletion-done": "done.deletion_done", "deletion-partial": "done.deletion_partial",
 	// The own directory.
 	"unit-created": "dir.done.unit_created", "unit-changed": "dir.done.unit_changed", "unit-deleted": "dir.done.unit_deleted",
 	"user-created": "dir.done.user_created", "user-saved": "dir.done.user_saved", "user-deleted": "dir.done.user_deleted",

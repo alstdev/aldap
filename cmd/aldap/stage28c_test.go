@@ -21,6 +21,7 @@ import (
 
 	"aldap/internal/directory"
 	"aldap/internal/events"
+	"aldap/internal/privacy"
 	"aldap/internal/store"
 	"aldap/internal/vault"
 )
@@ -400,6 +401,10 @@ func TestStage28c_NTHash(t *testing.T) {
 	r.d.state.bus.Flush()
 	if !strings.Contains(r.logs.String(), "NT hashes removed") {
 		t.Error("the removal is not logged")
+	}
+	// The removal is a deletion of data of people (TESTING 148).
+	if !hasDeleted(r.logs.String(), privacy.DeletedNTHash, privacy.RuleNTHash) {
+		t.Error("no data_deleted of the NT hashes")
 	}
 }
 

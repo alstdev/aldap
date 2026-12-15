@@ -153,23 +153,24 @@ var dirForms = []dirForm{
 // role (SPEC §25.8, TESTING 113). A role below the one of the action
 // gets a refusal and changes nothing; the others change the entry.
 func TestDirectory_RolesOfForms(t *testing.T) {
-	t.Parallel()
 	for _, role := range []string{core.RoleViewer, core.RoleOperator, core.RoleAdmin} {
 		for _, f := range dirForms {
-			e := dirEnvFor(t, role, f)
-			e.core.confirmed(time.Minute)
-			r := e.act(f.path, f.form())
-			allowed := roleRank[role] >= roleRank[f.role]
-			switch {
-			case allowed && r.Code != http.StatusSeeOther:
-				t.Errorf("%s as %s: %d, want a redirect\n%s", f.name, role, r.Code, e.core.calls)
-			case allowed && e.core.called(f.call) != 1:
-				t.Errorf("%s as %s: no call %q in %v", f.name, role, f.call, e.core.calls)
-			case !allowed && r.Code != http.StatusForbidden:
-				t.Errorf("%s as %s: %d, want 403", f.name, role, r.Code)
-			case !allowed && e.core.called(f.call) != 0:
-				t.Errorf("%s as %s: the core changed %q", f.name, role, f.call)
-			}
+			t.Run(role+" "+f.name, func(t *testing.T) {
+				e := dirEnvFor(t, role, f)
+				e.core.confirmed(time.Minute)
+				r := e.act(f.path, f.form())
+				allowed := roleRank[role] >= roleRank[f.role]
+				switch {
+				case allowed && r.Code != http.StatusSeeOther:
+					t.Errorf("%s as %s: %d, want a redirect\n%s", f.name, role, r.Code, e.core.calls)
+				case allowed && e.core.called(f.call) != 1:
+					t.Errorf("%s as %s: no call %q in %v", f.name, role, f.call, e.core.calls)
+				case !allowed && r.Code != http.StatusForbidden:
+					t.Errorf("%s as %s: %d, want 403", f.name, role, r.Code)
+				case !allowed && e.core.called(f.call) != 0:
+					t.Errorf("%s as %s: the core changed %q", f.name, role, f.call)
+				}
+			})
 		}
 	}
 }
@@ -179,47 +180,48 @@ func TestDirectory_RolesOfForms(t *testing.T) {
 // action asks for the code on its confirmation once five minutes have
 // passed (TESTING 113).
 func TestDirectory_SensitiveNeedsCode(t *testing.T) {
-	t.Parallel()
 	for _, f := range dirForms {
-		e := dirEnvFor(t, core.RoleAdmin, f)
-		if f.confirm {
-			// No check within five minutes: the confirmation comes again
-			// with the field of the code.
+		t.Run(f.name, func(t *testing.T) {
+			e := dirEnvFor(t, core.RoleAdmin, f)
+			if f.confirm {
+				// No check within five minutes: the confirmation comes again
+				// with the field of the code.
+				r := e.act(f.path, f.form())
+				if r.Code != http.StatusForbidden || !strings.Contains(r.body, `name="code"`) || e.core.called(f.call) != 0 {
+					t.Errorf("%s without a code: %d, field %v, calls %v", f.name, r.Code, strings.Contains(r.body, `name="code"`), e.core.calls)
+				}
+				e.has(r, "dir.code.expired")
+				// A wrong code is refused by the core and named.
+				r = e.act(f.path, with(f.form(), "code", "654321"))
+				if r.Code != http.StatusForbidden || e.core.called("bad-code "+f.call) != 1 {
+					t.Errorf("%s with a wrong code: %d, calls %v", f.name, r.Code, e.core.calls)
+				}
+				e.has(r, "dir.code.refused")
+				// What is not a code never reaches the core.
+				r = e.act(f.path, with(f.form(), "code", "12ab56"))
+				if r.Code != http.StatusForbidden || e.core.called("bad-code "+f.call) != 1 || e.core.called("check "+f.call) != 2 {
+					t.Errorf("%s with letters: %d, calls %v", f.name, r.Code, e.core.calls)
+				}
+				r = e.act(f.path, with(f.form(), "code", testCode))
+				if r.Code != http.StatusSeeOther || e.core.called(f.call) != 1 {
+					t.Errorf("%s with the code: %d, calls %v", f.name, r.Code, e.core.calls)
+				}
+				return
+			}
+			e.core.set(func(f *fakeCore) { f.stale = true })
 			r := e.act(f.path, f.form())
-			if r.Code != http.StatusForbidden || !strings.Contains(r.body, `name="code"`) || e.core.called(f.call) != 0 {
-				t.Errorf("%s without a code: %d, field %v, calls %v", f.name, r.Code, strings.Contains(r.body, `name="code"`), e.core.calls)
+			if r.Code != http.StatusOK || !strings.Contains(r.body, `name="otp"`) || !strings.Contains(r.body, `action="`+f.path+`"`) {
+				t.Errorf("%s with an old check: %d, not the page of the code", f.name, r.Code)
+				return
 			}
-			e.has(r, "dir.code.expired")
-			// A wrong code is refused by the core and named.
-			r = e.act(f.path, with(f.form(), "code", "654321"))
-			if r.Code != http.StatusForbidden || e.core.called("bad-code "+f.call) != 1 {
-				t.Errorf("%s with a wrong code: %d, calls %v", f.name, r.Code, e.core.calls)
+			if e.core.called(f.call) != 0 {
+				t.Errorf("%s: changed before the code", f.name)
 			}
-			e.has(r, "dir.code.refused")
-			// What is not a code never reaches the core.
-			r = e.act(f.path, with(f.form(), "code", "12ab56"))
-			if r.Code != http.StatusForbidden || e.core.called("bad-code "+f.call) != 1 || e.core.called("check "+f.call) != 2 {
-				t.Errorf("%s with letters: %d, calls %v", f.name, r.Code, e.core.calls)
-			}
-			r = e.act(f.path, with(f.form(), "code", testCode))
+			r = e.act(f.path, with(f.form(), "otp", testCode))
 			if r.Code != http.StatusSeeOther || e.core.called(f.call) != 1 {
 				t.Errorf("%s with the code: %d, calls %v", f.name, r.Code, e.core.calls)
 			}
-			continue
-		}
-		e.core.set(func(f *fakeCore) { f.stale = true })
-		r := e.act(f.path, f.form())
-		if r.Code != http.StatusOK || !strings.Contains(r.body, `name="otp"`) || !strings.Contains(r.body, `action="`+f.path+`"`) {
-			t.Errorf("%s with an old check: %d, not the page of the code", f.name, r.Code)
-			continue
-		}
-		if e.core.called(f.call) != 0 {
-			t.Errorf("%s: changed before the code", f.name)
-		}
-		r = e.act(f.path, with(f.form(), "otp", testCode))
-		if r.Code != http.StatusSeeOther || e.core.called(f.call) != 1 {
-			t.Errorf("%s with the code: %d, calls %v", f.name, r.Code, e.core.calls)
-		}
+		})
 	}
 }
 

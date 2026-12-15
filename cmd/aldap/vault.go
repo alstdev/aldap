@@ -84,6 +84,16 @@ type vaultState struct {
 	// dirBase are the settings of the own directory from the
 	// configuration in force, before the stored mass_guard.
 	dirBase atomic.Pointer[directory.Settings]
+	// planned are what the planned deletion reads of the running
+	// generation (planned.go); passMu serializes its passes, passAt is
+	// when the last one ran and lastNames are the names of the accounts
+	// of the copies the last time they were read, with the names kept of
+	// known accounts that left them (vault mode).
+	planned   atomic.Pointer[plannedHooks]
+	passMu    sync.Mutex
+	passAt    time.Time
+	namesMu   sync.Mutex
+	lastNames map[string]string
 
 	mu     sync.Mutex
 	log    *slog.Logger
@@ -203,10 +213,14 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 		}()
 	}
 	if v.priv != nil {
-		v.wg.Add(1)
+		v.wg.Add(2)
 		go func() {
 			defer v.wg.Done()
 			v.remindLoop(v.ctx)
+		}()
+		go func() {
+			defer v.wg.Done()
+			v.plannedLoop(v.ctx)
 		}()
 	}
 	log.Info("store opened", "dir", cfg.Store.Dir, "schema", st.Schema(), "locked", st.Locked())

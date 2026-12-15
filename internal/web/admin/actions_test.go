@@ -75,79 +75,81 @@ func actionEnv(t *testing.T, role string) *env {
 // without the token of the session in its hidden field, or with a GET
 // request (SPEC §20.3).
 func TestActions_RequireSessionAndToken(t *testing.T) {
-	t.Parallel()
 	for _, a := range actionForms {
-		// No session: the sign-in page, and the core is not asked.
-		e := newEnv(t)
-		withCards(e)
-		r := e.act(a.path, clone(a.form))
-		if r.Code != http.StatusSeeOther || r.Header().Get("Location") != pathSignIn || e.core.called("") != 0 {
-			t.Errorf("%s without a session: %d %q, %d calls", a.path, r.Code, r.Header().Get("Location"), e.core.called(""))
-		}
+		t.Run(a.path, func(t *testing.T) {
+			// No session: the sign-in page, and the core is not asked.
+			e := newEnv(t)
+			withCards(e)
+			r := e.act(a.path, clone(a.form))
+			if r.Code != http.StatusSeeOther || r.Header().Get("Location") != pathSignIn || e.core.called("") != 0 {
+				t.Errorf("%s without a session: %d %q, %d calls", a.path, r.Code, r.Header().Get("Location"), e.core.called(""))
+			}
 
-		e = actionEnv(t, core.RoleAdmin)
-		before := e.core.called("")
-		for name, token := range map[string][]string{
-			"no token": nil, "empty token": {""}, "token of another session": {"b3RoZXItdG9rZW4tZm9yLXRlc3RzLTAxMjM0NTY3ODlhYmNkZWY"},
-			"token of the forms before sign-in": {e.cookies[cookieForm]},
-		} {
-			form := clone(a.form)
-			form["csrf"] = token
-			if token == nil {
-				// env.act would fill the field in.
-				r = e.do(http.MethodPost, a.path, form)
-			} else {
-				r = e.act(a.path, form)
+			e = actionEnv(t, core.RoleAdmin)
+			before := e.core.called("")
+			for name, token := range map[string][]string{
+				"no token": nil, "empty token": {""}, "token of another session": {"b3RoZXItdG9rZW4tZm9yLXRlc3RzLTAxMjM0NTY3ODlhYmNkZWY"},
+				"token of the forms before sign-in": {e.cookies[cookieForm]},
+			} {
+				form := clone(a.form)
+				form["csrf"] = token
+				if token == nil {
+					// env.act would fill the field in.
+					r = e.do(http.MethodPost, a.path, form)
+				} else {
+					r = e.act(a.path, form)
+				}
+				if r.Code != http.StatusForbidden {
+					t.Errorf("%s with %s: %d", a.path, name, r.Code)
+				}
+				e.has(r, "error.refused.title")
 			}
-			if r.Code != http.StatusForbidden {
-				t.Errorf("%s with %s: %d", a.path, name, r.Code)
+			if n := e.core.called(""); n != before {
+				t.Errorf("%s: %d calls of the core for forms without the token", a.path, n-before)
 			}
-			e.has(r, "error.refused.title")
-		}
-		if n := e.core.called(""); n != before {
-			t.Errorf("%s: %d calls of the core for forms without the token", a.path, n-before)
-		}
-		if n := e.core.called(a.call); n != 0 {
-			t.Errorf("%s: the action ran without the token", a.path)
-		}
+			if n := e.core.called(a.call); n != 0 {
+				t.Errorf("%s: the action ran without the token", a.path)
+			}
 
-		// The action needs a POST request.
-		if a.path != pathSync && a.path != pathSettings {
-			if r := e.get(a.path + "?" + a.form.Encode()); r.Code != http.StatusMethodNotAllowed && r.Code != http.StatusNotFound {
-				t.Errorf("GET %s: %d", a.path, r.Code)
+			// The action needs a POST request.
+			if a.path != pathSync && a.path != pathSettings {
+				if r := e.get(a.path + "?" + a.form.Encode()); r.Code != http.StatusMethodNotAllowed && r.Code != http.StatusNotFound {
+					t.Errorf("GET %s: %d", a.path, r.Code)
+				}
 			}
-		}
-		e.get(pathSync + "?" + a.form.Encode())
-		e.get(pathSettings + "?" + a.form.Encode())
-		if n := e.core.called(a.call); n != 0 {
-			t.Errorf("%s: a GET request ran the action", a.path)
-		}
+			e.get(pathSync + "?" + a.form.Encode())
+			e.get(pathSettings + "?" + a.form.Encode())
+			if n := e.core.called(a.call); n != 0 {
+				t.Errorf("%s: a GET request ran the action", a.path)
+			}
+		})
 	}
 }
 
 // TestActions_Roles: a form acts for the role SPEC §21.1 names and for
 // the roles above it; below it the core refuses and the page says so.
 func TestActions_Roles(t *testing.T) {
-	t.Parallel()
 	rank := map[string]int{core.RoleViewer: 1, core.RoleOperator: 2, core.RoleAdmin: 3}
 	for _, role := range []string{core.RoleViewer, core.RoleOperator, core.RoleAdmin} {
 		for _, a := range actionForms {
-			e := actionEnv(t, role)
-			r := e.act(a.path, clone(a.form))
-			allowed := rank[role] >= rank[a.role]
-			switch {
-			case allowed && r.Code != http.StatusSeeOther && r.Code != http.StatusOK:
-				t.Errorf("%s as %s: %d\n%s", a.path, role, r.Code, e.logs.String())
-			case allowed && e.core.called(a.call) != 1:
-				t.Errorf("%s as %s: the core was not asked once", a.path, role)
-			case !allowed && r.Code != http.StatusForbidden:
-				t.Errorf("%s as %s: %d", a.path, role, r.Code)
-			case !allowed && e.core.called(a.call) != 0:
-				t.Errorf("%s as %s: the action ran", a.path, role)
-			}
-			if !allowed && strings.Contains(r.body, testLinkCode) {
-				t.Errorf("%s as %s: the answer has the code of a link", a.path, role)
-			}
+			t.Run(role+" "+a.path, func(t *testing.T) {
+				e := actionEnv(t, role)
+				r := e.act(a.path, clone(a.form))
+				allowed := rank[role] >= rank[a.role]
+				switch {
+				case allowed && r.Code != http.StatusSeeOther && r.Code != http.StatusOK:
+					t.Errorf("%s as %s: %d\n%s", a.path, role, r.Code, e.logs.String())
+				case allowed && e.core.called(a.call) != 1:
+					t.Errorf("%s as %s: the core was not asked once", a.path, role)
+				case !allowed && r.Code != http.StatusForbidden:
+					t.Errorf("%s as %s: %d", a.path, role, r.Code)
+				case !allowed && e.core.called(a.call) != 0:
+					t.Errorf("%s as %s: the action ran", a.path, role)
+				}
+				if !allowed && strings.Contains(r.body, testLinkCode) {
+					t.Errorf("%s as %s: the answer has the code of a link", a.path, role)
+				}
+			})
 		}
 	}
 }
@@ -214,7 +216,6 @@ func TestActions_Offered(t *testing.T) {
 // TestActions_Done: every action asks the core with the values of its
 // form, leads back to its page and says there what was done.
 func TestActions_Done(t *testing.T) {
-	t.Parallel()
 	until, _ := endOfDay("2026-12-31")
 	transition, _ := endOfDay("2027-02-01")
 	today, _ := endOfDay("2026-12-10")
@@ -246,28 +247,30 @@ func TestActions_Done(t *testing.T) {
 	}
 	for _, lang := range []string{"en", "uk"} {
 		for _, tc := range cases {
-			e := actionEnv(t, core.RoleAdmin)
-			e.lang = langHeader[lang]
-			r := e.act(tc.path, tc.form)
-			if r.Code != http.StatusSeeOther || r.Header().Get("Location") != tc.target {
-				t.Errorf("%s: %d %q\n%s", tc.name, r.Code, r.Header().Get("Location"), e.logs.String())
-				continue
-			}
-			if e.core.called(tc.call) != 1 {
-				t.Errorf("%s: the core was not asked %q; calls: %v", tc.name, tc.call, e.core.calls)
-			}
-			if _, who := e.core.lastCall(); who.Session != testSession || who.CSRF != testCSRF || who.Addr.String() != "203.0.113.7" {
-				t.Errorf("%s: the caller is %+v", tc.name, who)
-			}
-			r = e.get(tc.target)
-			if r.Code != http.StatusOK {
-				t.Errorf("%s: the page after it: %d", tc.name, r.Code)
-			}
-			e.has(r, tc.notice)
-			if !strings.Contains(r.body, `<div class="alert alert-ok" role="status">`) {
-				t.Errorf("%s: the message is not a status", tc.name)
-			}
-			webtest.CheckNoInline(t, lang+" "+tc.name, r.body)
+			t.Run(lang+" "+tc.name, func(t *testing.T) {
+				e := actionEnv(t, core.RoleAdmin)
+				e.lang = langHeader[lang]
+				r := e.act(tc.path, clone(tc.form))
+				if r.Code != http.StatusSeeOther || r.Header().Get("Location") != tc.target {
+					t.Errorf("%s: %d %q\n%s", tc.name, r.Code, r.Header().Get("Location"), e.logs.String())
+					return
+				}
+				if e.core.called(tc.call) != 1 {
+					t.Errorf("%s: the core was not asked %q; calls: %v", tc.name, tc.call, e.core.calls)
+				}
+				if _, who := e.core.lastCall(); who.Session != testSession || who.CSRF != testCSRF || who.Addr.String() != "203.0.113.7" {
+					t.Errorf("%s: the caller is %+v", tc.name, who)
+				}
+				r = e.get(tc.target)
+				if r.Code != http.StatusOK {
+					t.Errorf("%s: the page after it: %d", tc.name, r.Code)
+				}
+				e.has(r, tc.notice)
+				if !strings.Contains(r.body, `<div class="alert alert-ok" role="status">`) {
+					t.Errorf("%s: the message is not a status", tc.name)
+				}
+				webtest.CheckNoInline(t, lang+" "+tc.name, r.body)
+			})
 		}
 	}
 }

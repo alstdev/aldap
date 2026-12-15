@@ -232,6 +232,10 @@ SPEC §27.2 (`server.mode = vault` or `standalone`).
 | `data_request_closed` | medium | `type`, `outcome` (`done` or `refused`), `by` (the employee or the token) |
 | `data_copy_prepared` | medium | `account` (the user name), `by` (the administrator or the token who formed the copy of data) |
 | `data_copy_downloaded` | medium | `account`, `by` (the person, or the administrator who downloads the copy of a written request) |
-| `data_deleted` | medium | `kind` (`copy`), `count`, `rule`: `downloaded` (the person downloaded the copy) or `copy_available_days` (the copy was not downloaded in time) |
+| `data_deleted` | medium | `kind`, `count`, `rule`. `kind`: `copy` (a copy of data), `secrets` (the own password with its history and NT hash, the 2FA secret, the password links and the sign-in counters of an account), `log` (entries of the log of actions with personal data), `requests` (closed data requests), `history` (records of the history of the own directory), `group` (a group marked for deletion), `nt_hash` (NT hashes). `rule`: `downloaded` (the person downloaded the copy), `copy_available_days` (the copy was not downloaded in time), `grace_days` (the grace period after the loss of access, or after a mark for deletion, ended), `retention` (the end of the year of the record plus 12 months passed), `nt_hash` (the account left the group of `[vault.nt_hash]`, or the setting was turned off) |
+| `data_anonymised` | medium | `kind` (`account`), `count`, `rule`: `anonymise_after_days` (the term after the loss of access ended) or `grace_days` (a user marked for deletion, after the grace period) |
+| `deletion_postponed` | medium | `account` (the user name), `by` (the administrator or the token), `until` (the planned deletion is not run before this time) |
+| `deletion_held` | high | `count`: a pass of deletion touches more accounts than `privacy.mass_guard` and waits for the confirmation of an administrator. Sent once per held list |
+| `deletion_planned` | medium | `count` (accounts the next pass of deletion touches), `at` (when the pass runs). Sent once, about 24 hours before the pass |
 
-No event carries the text of the notice, the content of a copy of data, the account of a request, its comment, note or answer; the events of a copy name the account.
+No event carries the text of the notice, the content of a copy of data, the account of a request, its comment, note or answer; the events of a copy and of a postponed deletion name the account; the events of deletion and anonymisation carry counts only.

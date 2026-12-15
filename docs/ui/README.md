@@ -85,6 +85,7 @@ The mockups use only features that work in the supported browsers (`SPEC.md` §2
 | `admin-privacy-request-copy-ready.html` | The copy of a written request is formed: until when it can be downloaded, each download with the 2FA code |
 | `admin-privacy-request-letter.html` | Registering a written request |
 | `admin-privacy-planned.html` | Personal data, «Planned deletion»: a held deletion, the next 7 days, the form to postpone |
+| `admin-privacy-planned-held.html` | A held deletion: the list of the pass, the 2FA code and the confirmation |
 | `admin-privacy-breaches.html` | Personal data, «Data breaches»: the list with the 72-hour countdown |
 | `admin-privacy-breach.html` | A data breach: facts, decisions on notifying, closing with a summary |
 | `admin-privacy-compliance.html` | Personal data, «Compliance»: the checklist and the export of the register of processing |

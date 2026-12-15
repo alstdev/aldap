@@ -81,6 +81,14 @@ type Privacy interface {
 	// (ErrPassword, ErrCode) and hands over the copy of a request of the
 	// account once; privacy.ErrNoCopy without one.
 	PortalCopy(ctx context.Context, key, id, password, code string) ([]byte, error)
+	// PlannedDeletion returns the steps of the next 7 days, those already
+	// due and a held pass (SPEC §27.5).
+	PlannedDeletion(ctx context.Context) (privacy.PlannedView, error)
+	// PostponeDeletion puts off the next step of the account key id.
+	PostponeDeletion(ctx context.Context, id string, in api.PlannedPostpone, by string) (privacy.Planned, error)
+	// ConfirmHeldDeletion runs the held pass whose list token names;
+	// privacy.ErrHeldChanged when that list is no longer held.
+	ConfirmHeldDeletion(ctx context.Context, token, by string) (api.HeldResult, error)
 }
 
 // Notice is a version of the notice in one language.

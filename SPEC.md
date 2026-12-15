@@ -1247,7 +1247,7 @@ RFC 6238: SHA-1, 6 цифр, крок 30 с, приймається поточн
 | Копія даних | після завантаження або строку | `copy_available_days = 7` (1–30) |
 | Інциденти з даними | за віком (§27.10) | `breach_log_days = 1095` |
 
-- Сторінка консолі «Заплановане видалення»: що, чиє і коли буде видалено чи знеособлено в найближчі 7 днів. За 24 години — сповіщення (заголовок без персональних даних).
+- Сторінка консолі «Заплановане видалення»: що, чиє і коли буде видалено чи знеособлено в найближчі 7 днів. За 24 години — сповіщення каналами `[notify]` (`deletion_planned{count, at}`, без персональних даних); `deletion_planned` і `deletion_held` входять до дефолтного переліку подій каналу.
 - «Відкласти»: обов'язкова причина, не довше `postpone_max_days` (дефолт 30) за раз, можна повторювати; подія `deletion_postponed`.
 - Якщо за один прохід видалення чи знеособлення стосується понад `mass_guard` акаунтів, воно не виконується, доки адміністратор не підтвердить; подія `deletion_held{count}`.
 - Кожне виконане видалення чи знеособлення — подія `data_deleted` або `data_anonymised` з видом даних, кількістю і правилом; без вмісту.
@@ -1343,7 +1343,7 @@ RFC 6238: SHA-1, 6 цифр, крок 30 с, приймається поточн
 | `data_copy_prepared` / `data_copy_downloaded` | medium | `{account, by}` / `{account, by}` |
 | `breach_created` / `breach_updated` / `breach_closed` | high / medium / medium | `{id, by}` |
 | `data_deleted` / `data_anonymised` | medium | `{kind, count, rule}` |
-| `deletion_postponed` / `deletion_held` | medium / high | `{account, by, until}` / `{count}` |
+| `deletion_postponed` / `deletion_held` / `deletion_planned` | medium / high / medium | `{account, by, until}` / `{count}` / `{count, at}` |
 
 `password_changed.data.via` доповнюється значенням `ldap`; `bind_ok.data.via` — значенням `source` (§26.3). Значень полів, коментарів запитів і секретів події не містять.
 

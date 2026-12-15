@@ -390,6 +390,30 @@ func (b *Blocks) removeLocked(key, by, source string) error {
 	return nil
 }
 
+// Forget deletes the block of key without an event: the account is
+// anonymised and the planned deletion reports it (SPEC §27.5). It
+// reports whether there was a block.
+func (b *Blocks) Forget(key string) (bool, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.st.Locked() {
+		return false, ErrLocked
+	}
+	if _, ok := b.byKey[key]; !ok {
+		return false, nil
+	}
+	if err := b.st.Delete(store.BucketBlocks, key); err != nil && !errors.Is(err, store.ErrNotFound) {
+		return false, fmt.Errorf("blocks: %w", err)
+	}
+	delete(b.byKey, key)
+	for dn, k := range b.byDN {
+		if k == key {
+			delete(b.byDN, dn)
+		}
+	}
+	return true, nil
+}
+
 // Sweep lifts the blocks whose end has passed (source = expiry). It does
 // nothing while the store is locked: a pending block holds until the
 // records are read.

@@ -29,7 +29,8 @@
         "admin_action", "settings_changed",
         "dir_changed", "dir_import", "notice_published", "notice_acknowledged",
         "data_request_created", "data_request_reminder", "data_request_closed",
-        "data_copy_prepared", "data_copy_downloaded", "data_deleted"
+        "data_copy_prepared", "data_copy_downloaded", "data_deleted",
+        "data_anonymised", "deletion_postponed", "deletion_held", "deletion_planned"
       ]
     },
     "level": { "type": "string", "enum": ["low", "medium", "high"] },
@@ -232,9 +233,74 @@
             "required": ["kind", "count", "rule"],
             "additionalProperties": false,
             "properties": {
-              "kind": { "enum": ["copy"] },
+              "kind": { "enum": ["copy", "secrets", "log", "requests", "history", "group", "nt_hash"] },
               "count": { "type": "integer", "minimum": 1 },
-              "rule": { "enum": ["downloaded", "copy_available_days"] }
+              "rule": { "enum": ["downloaded", "copy_available_days", "grace_days", "retention", "nt_hash"] }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "data_anonymised" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["kind", "count", "rule"],
+            "additionalProperties": false,
+            "properties": {
+              "kind": { "enum": ["account"] },
+              "count": { "type": "integer", "minimum": 1 },
+              "rule": { "enum": ["anonymise_after_days", "grace_days"] }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "deletion_postponed" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["account", "by", "until"],
+            "additionalProperties": false,
+            "properties": {
+              "account": { "type": "string" },
+              "by": { "type": "string" },
+              "until": { "type": "string", "format": "date-time" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "deletion_held" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["count"],
+            "additionalProperties": false,
+            "properties": {
+              "count": { "type": "integer", "minimum": 1 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "deletion_planned" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["count", "at"],
+            "additionalProperties": false,
+            "properties": {
+              "count": { "type": "integer", "minimum": 1 },
+              "at": { "type": "string", "format": "date-time" }
             }
           }
         }
@@ -440,7 +506,7 @@
             "required": ["action", "target", "by", "role"],
             "additionalProperties": false,
             "properties": {
-              "action": { "enum": ["block", "unblock", "link_create", "link_revoke", "totp_reset", "unlock", "transition_set", "transition_reset", "admin_link_create", "settings_change", "sync_approve", "sync_reject", "dir_create", "dir_update", "dir_delete", "dir_restore", "dir_bulk", "dir_import", "dir_capture_set", "dir_capture_reset", "notice_draft", "acks_export", "request_register", "request_close", "copy_form", "copy_download"] },
+              "action": { "enum": ["block", "unblock", "link_create", "link_revoke", "totp_reset", "unlock", "transition_set", "transition_reset", "admin_link_create", "settings_change", "sync_approve", "sync_reject", "dir_create", "dir_update", "dir_delete", "dir_restore", "dir_bulk", "dir_import", "dir_capture_set", "dir_capture_reset", "notice_draft", "acks_export", "request_register", "request_close", "copy_form", "copy_download", "deletion_postpone", "deletion_confirm"] },
               "target": { "type": "string" },
               "by": { "type": "string" },
               "role": { "enum": ["viewer", "operator", "admin"] }

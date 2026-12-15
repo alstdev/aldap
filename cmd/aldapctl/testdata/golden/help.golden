@@ -80,6 +80,9 @@ Commands:
   privacy request copy <id>      form the copy of data of a request for a copy in --lang and close the request *
   privacy request download <id>  the copy of data of a written request as an HTML file; every download is in the log of the person
   privacy log <user>             actions with the personal data of a person: who, when, what and why
+  privacy planned                what is deleted or anonymised in the next 7 days, and a held deletion
+  privacy postpone <user>        postpone the next deletion of a user by --days with a --reason *
+  privacy confirm                run a deletion held over privacy.mass_guard accounts after checking its list *
   privacy settings               settings of [privacy] in force and where each comes from
   privacy settings set           change settings of [privacy] kept in the store (--set KEY=VALUE) *
   admin init                     create the password hash and 2FA secret files of the emergency administrator of the panel in --dir (offline)
@@ -108,6 +111,7 @@ Command flags:
   --closed               closed requests instead of those waiting for an answer
   --comment TEXT         what the person asks, at most 1000 characters
   --config FILE          configuration file (default $ALDAP_CONFIG or /etc/aldap/aldap.toml)
+  --days N               postpone by N days, at most privacy.postpone_max_days at a time
   --deleted              only entries marked for deletion
   --dir DIR              directory for the secret files (created 0700); existing files are never overwritten
   --events N             number of recent events in the bundle (default 10000)
@@ -128,7 +132,7 @@ Command flags:
   --outcome done|refused the decision on the request
   --parent UNIT          unit by name, DN or entryUUID; an empty value is the root of the directory
   --profile NAME         profile to replay against (required)
-  --reason TEXT          reason stored with the lock or the block
+  --reason TEXT          reason stored with the lock, the block or the postponement
   --received DATE        the day the request came, YYYY-MM-DD (default: today)
   --remove-member ENTRY  remove a member, named like --member; repeat for more
   --scope SCOPE          base, one or sub (default sub)

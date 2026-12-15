@@ -473,3 +473,29 @@ func (lim limits) of(target string) limit {
 	}
 	return lim.account
 }
+
+// forgetAccount drops the counters of the account names in every web
+// application: the sign-in counters go with the other secrets of an
+// account that lost its access (SPEC §27.5). It returns how many it
+// dropped.
+func (c *counters) forgetAccount(names ...string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.loadLocked()
+	want := map[string]bool{}
+	for _, n := range names {
+		if n = normalizeName(n); n != "" {
+			want[n] = true
+		}
+	}
+	var ids []string
+	for id, r := range c.m {
+		if r.Target == TargetAccount && want[r.Key] && r.pending == 0 {
+			ids = append(ids, id)
+		}
+	}
+	for _, id := range ids {
+		c.deleteLocked(id)
+	}
+	return len(ids)
+}

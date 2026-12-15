@@ -49,6 +49,14 @@ type Privacy interface {
 	// CopyFile returns the kept copy of a written request; every download
 	// is an entry of the log. privacy.ErrNoCopy without one.
 	CopyFile(ctx context.Context, id, by string) ([]byte, error)
+	// PlannedDeletion returns the steps of the next 7 days, those already
+	// due and a held pass (SPEC §27.5).
+	PlannedDeletion(ctx context.Context) (privacy.PlannedView, error)
+	// PostponeDeletion puts off the next step of the account key id.
+	PostponeDeletion(ctx context.Context, id string, in PlannedPostpone, by string) (privacy.Planned, error)
+	// ConfirmHeldDeletion runs the held pass whose list token names;
+	// privacy.ErrHeldChanged when that list is no longer held.
+	ConfirmHeldDeletion(ctx context.Context, token, by string) (HeldResult, error)
 }
 
 // PrivacyNotice is the state of the notice.

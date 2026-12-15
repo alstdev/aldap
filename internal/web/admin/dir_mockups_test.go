@@ -206,19 +206,20 @@ var dirMockups = []dirMockup{
 // TestDirectory_MatchesMockups compares the pages of the own directory
 // with their mockups, text by text, in both languages (SPEC §25.8).
 func TestDirectory_MatchesMockups(t *testing.T) {
-	t.Parallel()
 	for _, lang := range []string{"en", "uk"} {
 		for _, m := range dirMockups {
-			e := dirEnv(t, lang)
-			r := m.page(t, e)
-			if r.Code != m.status {
-				t.Errorf("%s/%s: %d, want %d\n%s", lang, m.mockup, r.Code, m.status, r.Header().Get("Location"))
-				continue
-			}
-			webtest.CheckNoInline(t, lang+"/"+m.mockup, r.body)
-			c := dirCommon[lang]
-			sameText(t, lang+"/"+m.mockup, pageText(r.body, false), mockupText(t, lang, m.mockup),
-				append(slices.Clone(c.mockup), m.onlyMockup[lang]...), append(slices.Clone(c.page), m.onlyPage[lang]...))
+			t.Run(lang+"/"+m.mockup, func(t *testing.T) {
+				e := dirEnv(t, lang)
+				r := m.page(t, e)
+				if r.Code != m.status {
+					t.Errorf("%s/%s: %d, want %d\n%s", lang, m.mockup, r.Code, m.status, r.Header().Get("Location"))
+					return
+				}
+				webtest.CheckNoInline(t, lang+"/"+m.mockup, r.body)
+				c := dirCommon[lang]
+				sameText(t, lang+"/"+m.mockup, pageText(r.body, false), mockupText(t, lang, m.mockup),
+					append(slices.Clone(c.mockup), m.onlyMockup[lang]...), append(slices.Clone(c.page), m.onlyPage[lang]...))
+			})
 		}
 	}
 }

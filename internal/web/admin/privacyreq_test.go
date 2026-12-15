@@ -15,8 +15,8 @@ import (
 // requestsDiff lists the sections of personal data the mockups draw that
 // later stages add.
 var requestsDiff = map[string][]string{
-	"en": {"Planned deletion", "Data breaches", "Compliance"},
-	"uk": {"Заплановане видалення", "Інциденти з даними", "Відповідність"},
+	"en": {"Data breaches", "Compliance"},
+	"uk": {"Інциденти з даними", "Відповідність"},
 }
 
 // skipLink is the link to the content every page has and no mockup

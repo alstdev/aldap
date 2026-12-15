@@ -1,0 +1,35 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+<div class="head head-start">
+<nav class="crumbs" aria-label="{{.T "user.path"}}">{{template "crumbs" .Crumbs}}</nav>
+<h1>{{.Heading}}</h1>
+</div>
+<section class="banner" aria-labelledby="bk-h">
+<div class="banner-body">{{template "icon-warning"}}<div class="banner-text">
+<h2 id="bk-h">{{.T "planned.held.check"}}</h2>
+<span>{{.Text}}</span>
+<span>{{.T "planned.held.undo"}}</span>
+</div></div>
+</section>
+<div class="table-box">
+<table class="table-wide">
+<thead><tr><th scope="col">{{.T "planned.col.user"}}</th><th scope="col">{{.T "planned.col.what"}}</th><th scope="col">{{.T "planned.col.why"}}</th><th scope="col">{{.T "dir.col.actions"}}</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr><td><span class="cell-name">{{.Name}}</span><span class="cell-sub mono">{{.Account}}</span></td><td>{{.What}}</td><td><span class="cell-line">{{.Why}}</span>{{if .Postponed}}<span class="cell-sub">{{.Postponed}}</span>{{end}}</td><td><a class="btn-plain" href="{{.Href}}" aria-label="{{.Label}}">{{$.T "planned.postpone"}}</a></td></tr>
+{{end}}</tbody>
+</table>
+</div>
+<form class="form-stack" method="post" action="/privacy/planned/held/confirm" data-once>
+{{template "csrf" .}}
+<input type="hidden" name="token" value="{{.Token}}">
+{{template "code-field" .}}
+<div class="actions">
+<button class="btn btn-bad" type="submit">{{.Submit}}</button>
+<a class="btn-plain btn-quiet" href="/privacy/planned">{{.T "action.cancel"}}</a>
+</div>
+</form>
+</main>
+</div>
+{{template "foot" .}}{{end}}

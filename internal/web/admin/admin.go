@@ -99,6 +99,9 @@ type Core interface {
 	AdminRequestClose(ctx context.Context, who core.Caller, id, outcome, answer string) (core.DataRequest, error)
 	AdminCopyForm(ctx context.Context, who core.Caller, id, lang, code string) (core.DataRequest, error)
 	AdminCopyFile(ctx context.Context, who core.Caller, id, code string) ([]byte, error)
+	AdminPlanned(ctx context.Context, who core.Caller) (core.PlannedView, error)
+	AdminPostpone(ctx context.Context, who core.Caller, id string, days int, reason string) (core.Planned, error)
+	AdminConfirmHeld(ctx context.Context, who core.Caller, token, code string) (core.HeldResult, error)
 	// AdminUserLog reads the log of actions with personal data; it exists
 	// with any storage.
 	AdminUserLog(ctx context.Context, who core.Caller, account string, page int) (core.PrivacyLog, error)

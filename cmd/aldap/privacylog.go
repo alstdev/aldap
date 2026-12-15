@@ -514,7 +514,11 @@ func (v *vaultState) remindRequests() {
 	if err := v.priv.RemindRequests(); err != nil {
 		v.logger().Warn("reminders of data requests not sent", "err", err)
 	}
-	if _, err := v.priv.PruneCopies(); err != nil {
+	n, err := v.priv.PruneCopies()
+	if err != nil {
 		v.logger().Warn("expired copies of data not deleted", "err", err)
+	}
+	if n > 0 {
+		v.compact()
 	}
 }

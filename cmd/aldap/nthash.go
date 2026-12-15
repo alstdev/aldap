@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"aldap/internal/dirstate"
+	"aldap/internal/privacy"
 )
 
 // ntRole names the group of [vault.nt_hash] in a member read; it grants
@@ -146,6 +147,10 @@ func (v *vaultState) syncNT(ctx context.Context, group string, read ntReader) (t
 	}
 	if removed > 0 {
 		log.Info("NT hashes removed", "accounts", removed, "off", read == nil)
+		if v.priv != nil {
+			v.priv.ReportDeleted(privacy.DeletedNTHash, removed, privacy.RuleNTHash)
+		}
+		v.compact()
 	}
 	if read == nil {
 		return 0, true

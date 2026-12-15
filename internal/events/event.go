@@ -106,6 +106,18 @@ const (
 	// DataDeleted reports data of people deleted by a rule: the kind, the
 	// count and the rule, never the content.
 	DataDeleted = "data_deleted"
+	// DataAnonymised reports accounts anonymised by a rule: the kind, the
+	// count and the rule (SPEC §27.5).
+	DataAnonymised = "data_anonymised"
+	// DeletionPostponed reports a planned deletion an administrator
+	// postponed: the account, who and until when.
+	DeletionPostponed = "deletion_postponed"
+	// DeletionHeld reports a pass of deletion held because it touches more
+	// accounts than privacy.mass_guard; it carries the count only.
+	DeletionHeld = "deletion_held"
+	// DeletionPlanned warns a day before a pass of deletion: how many
+	// accounts it touches and when, without names.
+	DeletionPlanned = "deletion_planned"
 )
 
 // Levels.

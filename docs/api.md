@@ -76,6 +76,7 @@ All answers are JSON except `GET /v1/config` (`application/toml`), `/metrics` (P
 | `GET/POST /v1/dir/ous`, `GET/PATCH/DELETE /v1/dir/ous/{id}`, `GET/POST /v1/dir/users`, `GET/PATCH/DELETE /v1/dir/users/{id}`, `POST /v1/dir/users/{id}/restore`, `POST /v1/dir/users/bulk`, `GET/POST /v1/dir/groups`, `GET/PATCH/DELETE /v1/dir/groups/{id}`, `POST /v1/dir/groups/{id}/restore`, `GET/POST /v1/dir/fields`, `GET/PATCH/DELETE /v1/dir/fields/{name}`, `POST /v1/dir/fields/{name}/restore`, `POST /v1/dir/import` (`dir:read` / `dir:write`) | the own directory of `server.mode = standalone` (`internal/directory`, [below](#own-directory)); `404 not_standalone` in other modes |
 | `GET/PUT /v1/privacy/notice`, `POST /v1/privacy/notice/publish`, `GET /v1/privacy/acknowledgements`, `GET/PUT /v1/privacy/settings` (`admin`) | the privacy notice, its versions and the records of acknowledgement, the stored values of `[privacy]` (`internal/privacy`, [below](#privacy)); `404 not_vault` in `proxy` |
 | `GET/POST /v1/privacy/requests`, `GET/POST /v1/privacy/requests/{id}`, `GET/POST /v1/privacy/requests/{id}/copy` (`admin`) | the data requests of people and the copies of data ([below](#privacy)); `404 not_vault` in `proxy` |
+| `GET /v1/privacy/planned`, `POST /v1/privacy/planned/{id}/postpone`, `POST /v1/privacy/planned/held/confirm` (`admin`) | the planned deletion: the steps of the next seven days, postponements and the held pass ([below](#privacy)); `404 not_vault` in `proxy` |
 | `GET /v1/privacy/log?account=NAME` (`admin`) | the log of actions with personal data of one person ([below](#privacy)); with any `[store]`, `proxy` included |
 | `GET /v1/admin/totp` (IPC socket only) | name, 2FA secret and `otpauth` URI of the emergency administrator of the panel for `aldapctl admin totp-show` (`Cache-Control: no-store`); `404` when none is configured (docs/web-api.md) |
 | `GET /metrics` | `metrics.Handler` |
@@ -165,8 +166,8 @@ SPEC §25, §29.2; docs/standalone.md. `{id}` is the `entryUUID` of the entry.
 ### Privacy
 
 SPEC §27; `server.mode` = `vault` or `standalone`, except the log, which any `[store]` keeps. The
-data is in `vault.db` (buckets `privacy`, `notice_acks`, `privacy_log`, `data_requests` and
-`data_copies`).
+data is in `vault.db` (buckets `privacy`, `notice_acks`, `privacy_log`, `data_requests`,
+`data_copies` and `planned_deletion`).
 
 - `GET /v1/privacy/notice` answers the state of the notice: `draft` (the texts of the administrator:
   `intro`, `where`, `abroad`, each with `uk` and `en`), `current` (the version in force: `version`,
@@ -229,8 +230,8 @@ data is in `vault.db` (buckets `privacy`, `notice_acks`, `privacy_log`, `data_re
   `expired`; an expired copy is deleted within an hour (`data_deleted`).
 - `GET /v1/privacy/log?account=NAME&offset=0&limit=50` (`limit` 1–500) answers `account`,
   `total` and `entries`, the newest first: `t` (the time), `a` (the action: `collect`, `change`,
-  `view`, `export`, `delete`, `restrict`), `w` (the changed fields or the kind of an export or a
-  collection), `by` (the employee or the token; empty for the service), `role`, `p` (the purpose:
+  `view`, `export`, `delete`, `restrict`), `w` (the changed fields or the kind of an export, a
+  collection or a deletion: `secrets`, `anonymise`), `by` (the employee or the token; empty for the service), `role`, `p` (the purpose:
   `records`, `account` or `request`) and `r` (the request an action answers: `id`, `type`,
   `created`). The log is kept in `vault.db` (bucket `privacy_log`); in `standalone` the history of
   the own directory is read into it, without the actions of the person. An action answers a
@@ -238,6 +239,39 @@ data is in `vault.db` (buckets `privacy`, `notice_acks`, `privacy_log`, `data_re
   a request to correct data, a deletion or a restriction a request to delete data. `404 not_found`
   for an unknown account, `503 store_locked` while the store is locked. A view of the card by the
   same employee is written once in ten minutes.
+- `GET /v1/privacy/planned` answers the planned deletion (SPEC §27.5): `items`, the steps due
+  within seven days or overdue, each with `id` (the account key), `account`, `name`, `dir_id`,
+  `cause` (`access`: the access was lost; `marked`: the user is marked for deletion), `since`,
+  `step` (`secrets` or `anonymise`), `days` and `rule` (`grace_days` or `anonymise_after_days`),
+  `due`, `at` (the pass that runs it) and `postponed` (`until`, `reason`, `by`, `at`); `held`, the
+  pass held over `mass_guard` accounts (`count`, `token`, `at`, `items`: the steps of its list
+  still due); `next` (the next pass), `postpone_max_days` and `mass_guard`. The terms are those of
+  the published notice, or of the settings while none is published.
+- The core checks the accounts every hour and runs a pass once a day at 03:00 local time, and at
+  start after a missed pass. In `standalone` an account loses access when it is disabled or marked
+  for deletion; in `vault` when it is disabled in the directory, its term ended or it left the
+  copies of all profiles, and only while the copies of every profile were synced within a day; a
+  block here or a temporary lockout starts no count. A loss of access first found after a complete
+  check counts from no earlier than that check. After `grace_days` the pass deletes the own
+  password with its history, the 2FA secret, the NT hash, the links and the sign-in counters; a user
+  marked for deletion is anonymised instead. After `anonymise_after_days` the account is
+  anonymised: the block here, the records of acknowledgement, a copy of data not downloaded yet
+  and, in `standalone`, the entry of the own directory go; the entry keeps its `entryUUID`, the
+  year it closed and its numbers, which are not given again. Anonymisation waits while a request
+  of the person is open. The log, closed requests and the history of the own directory are kept until the end of the
+  year of the record plus 12 months; the history names its authors by `entryUUID`. After a pass
+  that deleted anything the store files are rewritten. Every step emits `data_deleted` or
+  `data_anonymised` with the kind, the count and the rule, and is written to the log of the
+  person (`delete`/`secrets`, `delete`/`anonymise`). A day before a pass with steps the core
+  emits `deletion_planned{count, at}`.
+- `POST /v1/privacy/planned/{id}/postpone` with `days` (1 to `postpone_max_days`) and `reason` (at
+  most 1000 characters) puts off the next step from the later of its term and now and answers the
+  step; it can be repeated. A postponed step leaves the held list. `400 bad_request` for the days
+  or the reason, `404 not_found` when the account has no step. Emits `deletion_postponed`.
+- A pass whose steps touch more than `mass_guard` accounts runs none of them and emits
+  `deletion_held{count}` once per list. `POST /v1/privacy/planned/held/confirm` with the `token`
+  of the list runs its steps still due at once and answers `secrets`, `anonymised` and `skipped`;
+  `409 held_changed` when the list changed or was run since it was read.
 
 ### Events and SSE
 

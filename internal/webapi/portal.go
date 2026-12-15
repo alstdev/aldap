@@ -276,6 +276,25 @@ func (s *Server) EndAccount(key string) {
 	s.endAccount(key)
 }
 
+// ForgetAccount ends the web sessions of an account and drops its
+// sign-in counters under each of its names, as typed and as counted for
+// an account of the directory: the secrets of an account that lost its
+// access are deleted after privacy.grace_days (SPEC §27.5). It returns
+// how many counters it dropped.
+func (s *Server) ForgetAccount(key string, names ...string) int {
+	all := make([]string, 0, 2*len(names))
+	for _, n := range names {
+		all = append(all, n)
+		if key != "" {
+			all = append(all, accountCounter(n, key))
+		}
+	}
+	if key != "" {
+		s.endAccount(key)
+	}
+	return s.counters.forgetAccount(all...)
+}
+
 // userName is countName for a name typed in the user page.
 func (s *Server) userName(typed string) string {
 	if s.o.Portal == nil {

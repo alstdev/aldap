@@ -135,6 +135,7 @@ type opts struct {
 	outcome       string
 	answer        string
 	lang          string
+	days          int
 }
 
 // stringList is a flag that may be given several times.
@@ -166,7 +167,7 @@ var optFlagDocs = map[string]flagDoc{
 	"yes":           {"yes", "", "confirm without a prompt (scripts); -y for short"},
 	"json":          {"json", "", "print the API answer as JSON"},
 	"for":           {"for", "DURATION", "duration, e.g. 30m, 1h, 24h"},
-	"reason":        {"reason", "TEXT", "reason stored with the lock or the block"},
+	"reason":        {"reason", "TEXT", "reason stored with the lock, the block or the postponement"},
 	"account":       {"account", "", "treat the key as an account even if it looks like an IP address"},
 	"follow":        {"follow", "", "keep streaming new events (Ctrl+C stops); -f for short"},
 	"types":         {"types", "LIST", "event types, comma separated (default: all)"},
@@ -209,6 +210,7 @@ var optFlagDocs = map[string]flagDoc{
 	"outcome":       {"outcome", "done|refused", "the decision on the request"},
 	"answer":        {"answer", "TEXT", "the answer the person sees, at most 2000 characters"},
 	"lang":          {"lang", "en|uk", "the language of the copy of data"},
+	"days":          {"days", "N", "postpone by N days, at most privacy.postpone_max_days at a time"},
 }
 
 // command is one CLI command (SPEC §8).
@@ -299,6 +301,9 @@ var commands = []command{
 	{name: "privacy request copy", args: "<id>", summary: "form the copy of data of a request for a copy in --lang and close the request", mutating: true, flags: []string{"lang", "json"}, min: 1, max: 1, run: cmdPrivacyRequestCopy},
 	{name: "privacy request download", args: "<id>", summary: "the copy of data of a written request as an HTML file; every download is in the log of the person", flags: []string{"out", "force"}, min: 1, max: 1, run: cmdPrivacyRequestDownload},
 	{name: "privacy log", args: "<user>", summary: "actions with the personal data of a person: who, when, what and why", flags: []string{"json"}, min: 1, max: 1, run: cmdPrivacyLog},
+	{name: "privacy planned", summary: "what is deleted or anonymised in the next 7 days, and a held deletion", flags: []string{"json"}, run: cmdPrivacyPlanned},
+	{name: "privacy postpone", args: "<user>", summary: "postpone the next deletion of a user by --days with a --reason", mutating: true, flags: []string{"days", "reason", "json"}, min: 1, max: 1, run: cmdPrivacyPostpone},
+	{name: "privacy confirm", summary: "run a deletion held over privacy.mass_guard accounts after checking its list", mutating: true, flags: []string{"json"}, run: cmdPrivacyConfirm},
 	{name: "privacy settings", summary: "settings of [privacy] in force and where each comes from", flags: []string{"json"}, run: cmdPrivacySettings},
 	{name: "privacy settings set", summary: "change settings of [privacy] kept in the store (--set KEY=VALUE)", mutating: true, flags: []string{"set"}, run: cmdPrivacySettingsSet},
 	{name: "admin init", summary: "create the password hash and 2FA secret files of the emergency administrator of the panel in --dir (offline)", flags: []string{"dir"}, run: cmdAdminInit},
@@ -418,6 +423,7 @@ func newFlagSet(o *opts) *flag.FlagSet {
 	fs.StringVar(&o.outcome, "outcome", "", "")
 	fs.StringVar(&o.answer, "answer", "", "")
 	fs.StringVar(&o.lang, "lang", "", "")
+	fs.IntVar(&o.days, "days", 0, "")
 	return fs
 }
 

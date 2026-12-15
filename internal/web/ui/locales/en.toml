@@ -324,6 +324,10 @@ data_request_closed = "Personal data request closed"
 data_copy_prepared = "Copy of personal data formed"
 data_copy_downloaded = "Copy of personal data downloaded"
 data_deleted = "Personal data deleted by a retention rule"
+data_anonymised = "Personal data anonymised by a retention rule"
+deletion_postponed = "Planned deletion postponed"
+deletion_held = "Deletion held: too many accounts at once"
+deletion_planned = "Planned deletion in 24 hours"
 [event.lock_failures]
 one = "Temporary lock after {n} failed sign-in"
 other = "Temporary lock after {n} failed sign-ins"
@@ -648,6 +652,9 @@ other = "Password spraying suspected: {n} accounts from one address"
 cancel = "Cancel"
 
 [done]
+postponed = "The step is postponed. The list shows the next 7 days only."
+deletion_done = "The deletion is done."
+deletion_partial = "The deletion is done. The steps that could not run now remain in the list."
 blocked = "The user is blocked here."
 unblocked = "The block is removed."
 unlocked = "The temporary lock is removed."
@@ -1640,6 +1647,7 @@ lead = "Requests of people about their data, retention terms, data breaches and 
 sections = "Sections of personal data"
 [privacy.section]
 requests = "Requests"
+planned = "Planned deletion"
 notice = "Notice"
 [privacy.notice]
 current = "Current version"
@@ -1815,6 +1823,8 @@ comment_error = "The comment must be at most {n} characters long."
 type_open = "A request of this kind from this person is already waiting for an answer."
 
 [log]
+delete_secrets = "Deletion: password, authenticator app and links"
+anonymise = "Deletion: record anonymised"
 title = "Log of actions with personal data"
 text = "Recorded automatically. The person sees the date, the action and the purpose only in the copy of their data, without who performed them. Records are kept until the end of the next year."
 none = "No entries yet."
@@ -1851,3 +1861,57 @@ restrict = "Restriction"
 records = "Record of employees"
 account = "Account management"
 request = "Request «{type}» of {date}"
+[planned]
+next = "Next 7 days"
+hint = "A notification comes 24 hours before a deletion. Backups and logs outside ALDAP are not cleaned."
+none = "Nothing is planned for the next 7 days."
+held_check = "Check the list"
+postpone = "Postpone"
+postpone_label = "Postpone: {name}"
+not_run = "Not done; the next pass tries again"
+held_row = "Held until confirmed"
+postponed = "Postponed until {date}: {reason}"
+[planned.col]
+when = "When"
+user = "User"
+what = "What will be done"
+why = "Why"
+[planned.step]
+secrets = "Delete the password, the authenticator app and the links"
+anonymise = "Anonymise the record"
+[planned.form]
+title = "Postpone: {name}"
+days = "For how many days"
+days_hint = "From 1 to {n} at a time; it can be postponed again."
+days_error = "Enter a whole number from 1 to {n}."
+reason = "Reason (required)"
+reason_hint = "For example, a dispute or an inspection that needs this data."
+reason_error = "Give a reason of at most {n} characters."
+[planned.held]
+crumb = "Held deletion"
+check = "Check the list before deleting"
+undo = "After the confirmation the steps run at once and cannot be undone. Postpone a step that must not run now."
+[planned.held.title]
+one = "Deletion held: {n} account"
+other = "Deletion held: {n} accounts"
+[planned.held.submit]
+one = "Confirm the deletion: {n}"
+other = "Confirm the deletion: {n}"
+[planned.why.access_grace]
+one = "Access closed on {date}; grace period {n} day"
+other = "Access closed on {date}; grace period {n} days"
+[planned.why.marked_grace]
+one = "Marked for deletion on {date}; grace period {n} day"
+other = "Marked for deletion on {date}; grace period {n} days"
+[planned.why.access_years]
+one = "Access closed on {date}; anonymisation after {n} year"
+other = "Access closed on {date}; anonymisation after {n} years"
+[planned.why.access_days]
+one = "Access closed on {date}; anonymisation after {n} day"
+other = "Access closed on {date}; anonymisation after {n} days"
+[planned.held_text]
+one = "One pass concerns more than {n} account. Check the list: nothing is deleted without a confirmation."
+other = "One pass concerns more than {n} accounts. Check the list: nothing is deleted without a confirmation."
+[planned.held.text]
+one = "The pass of {date} concerns more than {n} account, so nothing was done."
+other = "The pass of {date} concerns more than {n} accounts, so nothing was done."

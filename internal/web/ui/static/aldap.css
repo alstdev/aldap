@@ -340,6 +340,7 @@ th.right,td.right{text-align:right}
 .box h3{margin:8px 0 0;font-size:1rem}
 .box .table-box,.box .form-stack,.box .more{align-self:stretch}
 .box-full{max-width:none}
+.box-mid{max-width:640px}
 .box-warn{flex-direction:row;gap:12px;padding:16px 20px;background:var(--warn-bg);border-color:var(--warn)}
 .box-warn>.icon{flex:none;margin-top:2px;color:var(--warn)}
 .box-warn h2{font-size:1.0625rem}

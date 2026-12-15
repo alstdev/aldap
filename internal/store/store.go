@@ -49,7 +49,7 @@ const (
 
 // SchemaVersion is the newest schema this binary reads and writes.
 // Migrations only add; a newer schema is refused.
-const SchemaVersion = 7
+const SchemaVersion = 8
 
 // Buckets of vault.db known to this schema.
 const (
@@ -91,13 +91,17 @@ const (
 	// §27.3) until they are downloaded or expire, keyed by request id
 	// (schema 7).
 	BucketDataCopies = "data_copies"
+	// BucketPlannedDeletion holds the accounts that lost access with the
+	// terms of their data (SPEC §27.5), keyed by account key, and the
+	// state of the passes of deletion (schema 8).
+	BucketPlannedDeletion = "planned_deletion"
 	// BucketReplica holds the directory copy of each profile, keyed by
 	// profile name. It lives in replica.db.
 	BucketReplica = "replica"
 )
 
 // dataBuckets are created by Init and by the migrations.
-var dataBuckets = []string{BucketBlocks, BucketAdmins, BucketPasswords, BucketLinks, BucketTOTP, BucketSettings, BucketWebCounters, BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies}
+var dataBuckets = []string{BucketBlocks, BucketAdmins, BucketPasswords, BucketLinks, BucketTOTP, BucketSettings, BucketWebCounters, BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion}
 
 // Sentinel errors, matched with errors.Is. None of them carries a value
 // of a record or a key.

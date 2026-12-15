@@ -17,9 +17,9 @@ import (
 // This file: marking users and groups for deletion, restoring them, and
 // the mass actions over users (SPEC §25.9). A marked entry is kept whole:
 // its values, numbers, memberships and history stay, so a restore brings
-// it back as it was. No application sees it and it cannot sign in. The
-// final deletion after privacy.grace_days is the planned deletion of
-// Stage 30; until then a marked entry stays until it is restored.
+// it back as it was. No application sees it and it cannot sign in. After
+// privacy.grace_days the planned deletion anonymises a marked user and
+// purges a marked group (erase.go).
 
 // Bulk actions (POST /v1/dir/users/bulk).
 const (
