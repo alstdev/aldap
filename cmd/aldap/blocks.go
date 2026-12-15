@@ -13,6 +13,7 @@ import (
 	"aldap/internal/api"
 	"aldap/internal/dirstate"
 	"aldap/internal/ldapfilter"
+	"aldap/internal/privacy"
 	"aldap/internal/store"
 	"aldap/internal/upstream"
 )
@@ -93,13 +94,14 @@ func (c *controller) BlockSet(ctx context.Context, req api.BlockRequest, by, sou
 	if err := v.blocks.Set(b); err != nil {
 		return api.Block{}, blockError(err)
 	}
+	c.daemon().recordData(ctx, b.Key, privacy.LogEntry{Action: privacy.ActRestrict, What: []string{whatBlock}})
 	stored, _ := v.blocks.Find(acct.key)
 	return blockView(stored), nil
 }
 
 // BlockRemove implements api.Vault: account is the account name, the
 // block key or the upstream DN.
-func (c *controller) BlockRemove(_ context.Context, account, by, source string) error {
+func (c *controller) BlockRemove(ctx context.Context, account, by, source string) error {
 	v, err := c.vault()
 	if err != nil {
 		return err
@@ -111,7 +113,11 @@ func (c *controller) BlockRemove(_ context.Context, account, by, source string) 
 		}
 		return fmt.Errorf("block %q: %w", account, api.ErrNotFound)
 	}
-	return blockError(v.blocks.Remove(b.Key, by, source))
+	if err := v.blocks.Remove(b.Key, by, source); err != nil {
+		return blockError(err)
+	}
+	c.daemon().recordData(ctx, b.Key, privacy.LogEntry{Action: privacy.ActChange, What: []string{whatBlock}})
+	return nil
 }
 
 func blockError(err error) error {

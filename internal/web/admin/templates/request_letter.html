@@ -1,0 +1,48 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+<div class="head head-start">
+<nav class="crumbs" aria-label="{{.T "user.path"}}">{{template "crumbs" .Crumbs}}</nav>
+<h1>{{.T "request.letter.title"}}</h1>
+<span class="muted">{{.T "request.letter.lead"}}</span>
+</div>
+<form class="form-medium" method="post" action="/privacy/requests/new" data-once>
+{{template "csrf" .}}
+<div class="field">
+<label for="account">{{.T "request.letter.account"}}</label>
+<span class="hint" id="account-hint">{{.T "request.letter.account_hint"}}</span>
+<input class="input mono" id="account" name="account" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="512" required value="{{.User}}" aria-describedby="account-hint{{if .AccountError}} account-error{{end}}"{{if .AccountError}} aria-invalid="true" autofocus{{end}}>
+{{if .AccountError}}<span class="field-error" id="account-error">{{.AccountError}}</span>{{end}}
+</div>
+<fieldset class="set"{{if .TypeError}} aria-describedby="type-error"{{end}}>
+<legend>{{.T "request.letter.type"}}</legend>
+{{range .Types}}<label class="choice"><input type="radio" name="type" value="{{.Value}}"{{if .Checked}} checked{{end}}> {{.Label}}</label>
+{{end}}{{if .TypeError}}<span class="field-error" id="type-error">{{.TypeError}}</span>{{end}}
+</fieldset>
+<div class="field">
+<label for="note">{{.T "request.letter.note"}}</label>
+<span class="hint" id="note-hint">{{.T "request.letter.note_hint"}}</span>
+<input class="input" id="note" name="note" type="text" autocomplete="off" maxlength="{{.MaxNote}}" required value="{{.Note}}" aria-describedby="note-hint{{if .NoteError}} note-error{{end}}"{{if .NoteError}} aria-invalid="true"{{if not .AccountError}} autofocus{{end}}{{end}}>
+{{if .NoteError}}<span class="field-error" id="note-error">{{.NoteError}}</span>{{end}}
+</div>
+<div class="field">
+<label for="received">{{.T "request.letter.received"}}</label>
+<span class="hint" id="received-hint">{{.T "request.letter.received_hint"}}</span>
+<input class="input input-date" id="received" name="received" type="date" max="{{.Today}}" required value="{{.Received}}" aria-describedby="received-hint{{if .ReceivedError}} received-error{{end}}"{{if .ReceivedError}} aria-invalid="true"{{end}}>
+{{if .ReceivedError}}<span class="field-error" id="received-error">{{.ReceivedError}}</span>{{end}}
+</div>
+<div class="field">
+<label for="comment">{{.T "request.comment"}}</label>
+<span class="hint" id="comment-hint">{{.T "request.letter.comment_hint" "n" .MaxTextNote}}</span>
+<textarea class="input input-area" id="comment" name="comment" rows="3" maxlength="{{.MaxText}}" aria-describedby="comment-hint{{if .CommentError}} comment-error{{end}}"{{if .CommentError}} aria-invalid="true"{{end}}>{{.Comment}}</textarea>
+{{if .CommentError}}<span class="field-error" id="comment-error">{{.CommentError}}</span>{{end}}
+</div>
+<div class="actions">
+<button class="btn" type="submit">{{.T "request.letter.submit"}}</button>
+<a class="btn-plain" href="/privacy/requests">{{.T "action.cancel"}}</a>
+</div>
+</form>
+</main>
+</div>
+{{template "foot" .}}{{end}}

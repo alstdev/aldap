@@ -25,6 +25,7 @@ import (
 	"aldap/internal/api"
 	"aldap/internal/config"
 	"aldap/internal/events"
+	"aldap/internal/privacy"
 	"aldap/internal/profile"
 	"aldap/internal/secret"
 	"aldap/internal/store"
@@ -186,6 +187,7 @@ var routeTable = []route{
 	{Route: Route{Method: "GET", Path: adminPrefix + "overview", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleOverview},
 	{Route: Route{Method: "GET", Path: adminPrefix + "users", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleUsers},
 	{Route: Route{Method: "GET", Path: adminPrefix + "users/{account}", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleUser},
+	{Route: Route{Method: "GET", Path: adminPrefix + "users/{account}/log", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleUserLog},
 	{Route: Route{Method: "POST", Path: adminPrefix + "users/{account}/block", App: AppAdmin, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleUserBlock},
 	{Route: Route{Method: "DELETE", Path: adminPrefix + "users/{account}/block", App: AppAdmin, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleUserUnblock},
 	{Route: Route{Method: "POST", Path: adminPrefix + "users/{account}/link", App: AppAdmin, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleUserLink},
@@ -206,6 +208,10 @@ var routeTable = []route{
 	{Route: Route{Method: "PUT", Path: adminPrefix + "privacy/notice", App: AppAdmin, Privacy: true, Session: true, MinRole: admin}, h: (*Server).handleNoticeDraft},
 	{Route: Route{Method: "POST", Path: adminPrefix + "privacy/notice/publish", App: AppAdmin, Privacy: true, Session: true, MinRole: admin}, h: (*Server).handlePublish},
 	{Route: Route{Method: "POST", Path: adminPrefix + "privacy/acknowledgements", App: AppAdmin, Privacy: true, Session: true, MinRole: admin}, h: (*Server).handleAcks},
+	{Route: Route{Method: "GET", Path: adminPrefix + "privacy/requests", App: AppAdmin, Privacy: true, Session: true, MinRole: admin}, h: (*Server).handleRequests},
+	{Route: Route{Method: "POST", Path: adminPrefix + "privacy/requests", App: AppAdmin, Privacy: true, Session: true, MinRole: admin}, h: (*Server).handleRequestRegister},
+	{Route: Route{Method: "GET", Path: adminPrefix + "privacy/requests/{id}", App: AppAdmin, Privacy: true, Session: true, MinRole: admin}, h: (*Server).handleRequest},
+	{Route: Route{Method: "POST", Path: adminPrefix + "privacy/requests/{id}/close", App: AppAdmin, Privacy: true, Session: true, MinRole: admin}, h: (*Server).handleRequestClose},
 	{Route: Route{Method: "GET", Path: adminPrefix + "sync/{profile}/held", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleHeld},
 	{Route: Route{Method: "POST", Path: adminPrefix + "sync/{profile}/held", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleHeldDecide},
 
@@ -254,6 +260,8 @@ var routeTable = []route{
 	{Route: Route{Method: "GET", Path: portalPrefix + "notice", App: AppPortal, Privacy: true}, h: (*Server).handleNotice},
 	{Route: Route{Method: "POST", Path: portalPrefix + "notice", App: AppPortal, Privacy: true, Session: true, Step: StepNotice}, h: (*Server).handleNoticeAck},
 	{Route: Route{Method: "GET", Path: portalPrefix + "account", App: AppPortal, Session: true}, h: (*Server).handlePortalAccount},
+	{Route: Route{Method: "POST", Path: portalPrefix + "requests", App: AppPortal, Privacy: true, Session: true}, h: (*Server).handlePortalRequestNew},
+	{Route: Route{Method: "GET", Path: portalPrefix + "requests/{id}", App: AppPortal, Privacy: true, Session: true}, h: (*Server).handlePortalRequest},
 	{Route: Route{Method: "POST", Path: portalPrefix + "password/set", App: AppPortal, Session: true, Step: StepSetPassword}, h: (*Server).handlePortalSetPassword},
 	{Route: Route{Method: "POST", Path: portalPrefix + "password/change", App: AppPortal, Session: true}, h: (*Server).handlePortalChangePassword},
 	{Route: Route{Method: "POST", Path: portalPrefix + "totp/start", App: AppPortal, Session: true}, h: (*Server).handlePortalTOTPStart},
@@ -580,9 +588,15 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	if rt.Session && !s.authorize(w, r, c, rt) {
 		return
 	}
+	ctx := vault.WebCall(r.Context())
+	if c.sess != nil && c.sess.kind != KindUser {
+		// The log of actions with personal data names the administrator
+		// and the role (SPEC §27.6).
+		ctx = privacy.WithActor(ctx, privacy.Actor{By: c.sess.account, Role: c.sess.role})
+	}
 	// Password hashing for a page keeps to the web share of the queue, so
 	// the binds of applications always have room (vault.WebCall).
-	rt.h(s, w, r.WithContext(vault.WebCall(r.Context())), c)
+	rt.h(s, w, r.WithContext(ctx), c)
 }
 
 // authorize checks the session rules of a route; it writes the refusal.

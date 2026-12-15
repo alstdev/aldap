@@ -2,7 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,8 +48,8 @@ func (p *cliPrivacy) PublishNotice(ctx context.Context, by string, n int) (priva
 	return p.s.Publish(ctx, by, n)
 }
 
-func (p *cliPrivacy) Acknowledgements(version int, account string) ([]byte, int, error) {
-	return p.s.AcksCSV(privacy.AckFilter{Version: version, Account: account})
+func (p *cliPrivacy) Acknowledgements(ctx context.Context, version int, account string) ([]byte, int, error) {
+	return p.s.AcksCSV(ctx, privacy.AckFilter{Version: version, Account: account})
 }
 
 func (p *cliPrivacy) PrivacySettings() (api.PrivacySettings, error) {
@@ -62,6 +66,38 @@ func (p *cliPrivacy) SetPrivacySettings(o privacy.TermsOverride) (api.PrivacySet
 	}
 	s, err := p.PrivacySettings()
 	return s, nil, err
+}
+
+func (p *cliPrivacy) DataRequests(_ context.Context, state string) (api.DataRequests, error) {
+	all, err := p.s.Requests()
+	out := api.DataRequests{Items: []api.DataRequest{}}
+	for i := range all {
+		if all[i].Open() {
+			out.Open++
+		} else {
+			out.Closed++
+		}
+		if all[i].Open() == (state == api.RequestsOpen) {
+			out.Items = append(out.Items, api.DataRequest{Request: all[i]})
+		}
+	}
+	return out, err
+}
+
+func (p *cliPrivacy) DataRequest(_ context.Context, id string) (api.DataRequest, error) {
+	r, err := p.s.Request(id)
+	return api.DataRequest{Request: r}, err
+}
+
+func (p *cliPrivacy) RegisterRequest(_ context.Context, in api.DataRequestNew, by string) (api.DataRequest, error) {
+	r, err := p.s.CreateRequest(privacy.NewRequest{Key: "key-" + in.Account, Account: in.Account, Type: in.Type, Source: privacy.SourceLetter,
+		Comment: in.Comment, Note: in.Note, Received: in.Received, By: by})
+	return api.DataRequest{Request: r}, err
+}
+
+func (p *cliPrivacy) CloseRequest(_ context.Context, id string, in api.DataRequestClose, by string) (api.DataRequest, error) {
+	r, err := p.s.CloseRequest(id, privacy.Decision{Outcome: in.Outcome, Answer: in.Answer, By: by})
+	return api.DataRequest{Request: r}, err
 }
 
 // newPrivacyAPI is the real API with the personal data section of a core
@@ -209,5 +245,117 @@ func TestPrivacyCommands_NotVault(t *testing.T) {
 	res := runApp(t, "", false, append(r.conns(t)["ipc"], "privacy", "notice")...)
 	if res.code != exitError || res.stderr == "" {
 		t.Errorf("notice without the section: %d %s %s", res.code, res.stdout, res.stderr)
+	}
+}
+
+// TestPrivacyRequestCommands registers, lists, shows and closes a written
+// request over IPC: the flags are checked before the call, a second open
+// request of the same type is refused, and a copy is not closed as done
+// (SPEC §27.4, §29.9).
+func TestPrivacyRequestCommands(t *testing.T) {
+	r, _ := newPrivacyAPI(t, "Example Org")
+	conn := r.conns(t)["ipc"]
+	run := func(want int, args ...string) string {
+		t.Helper()
+		res := runApp(t, "", false, append(append([]string{}, conn...), args...)...)
+		if res.code != want {
+			t.Fatalf("%v: exit %d (want %d)\nstdout %s\nstderr %s", args, res.code, want, res.stdout, res.stderr)
+		}
+		return res.stdout + res.stderr
+	}
+	if out := run(0, "privacy", "requests"); !strings.Contains(out, "waiting for an answer: 0, closed: 0") {
+		t.Fatalf("empty list: %s", out)
+	}
+	if out := run(exitUsage, "privacy", "request", "add", "--user", "o.koval", "--type", "copy", "--yes"); !strings.Contains(out, "--note") {
+		t.Errorf("add without a note: %s", out)
+	}
+	if out := run(exitUsage, "privacy", "request", "add", "--user", "o.koval", "--type", "all", "--note", "Letter", "--yes"); !strings.Contains(out, "copy, rectify, erase or object") {
+		t.Errorf("add of an unknown type: %s", out)
+	}
+	if out := run(exitAborted, "privacy", "request", "add", "--user", "o.koval", "--type", "copy", "--note", "Letter"); !strings.Contains(out, "pass --yes") {
+		t.Errorf("add without --yes: %s", out)
+	}
+	out := run(0, "privacy", "request", "add", "--user", "o.koval", "--type", "copy", "--note", "Letter of 3 March", "--json", "--yes")
+	var created struct {
+		ID string `json:"id"`
+	}
+	start := strings.Index(out, "{")
+	if start < 0 {
+		t.Fatalf("add: no object: %s", out)
+	}
+	if err := json.Unmarshal([]byte(out[start:]), &created); err != nil || created.ID == "" {
+		t.Fatalf("add: %v %s", err, out)
+	}
+	if out := run(exitError, "privacy", "request", "add", "--user", "o.koval", "--type", "copy", "--note", "Again", "--yes"); !strings.Contains(out, "already") {
+		t.Errorf("a second open request of the type: %s", out)
+	}
+	run(0, "privacy", "request", "add", "--user", "o.koval", "--type", "rectify", "--note", "Letter", "--comment", "The surname is wrong.", "--yes")
+	if out := run(0, "privacy", "requests"); !strings.Contains(out, "copy of my data") || !strings.Contains(out, "correct data") ||
+		!strings.Contains(out, "waiting for an answer: 2, closed: 0") {
+		t.Errorf("list: %s", out)
+	}
+	if out := run(0, "privacy", "request", created.ID); !strings.Contains(out, "Letter of 3 March") || !strings.Contains(out, "o.koval") ||
+		!strings.Contains(out, "consider by") {
+		t.Errorf("show: %s", out)
+	}
+	if out := run(exitUsage, "privacy", "request", "close", created.ID, "--yes"); !strings.Contains(out, "--outcome") {
+		t.Errorf("close without an outcome: %s", out)
+	}
+	if out := run(exitError, "privacy", "request", "close", created.ID, "--outcome", "done", "--yes"); out == "" {
+		t.Errorf("a copy closed as done: %s", out)
+	}
+	if out := run(0, "privacy", "request", "close", created.ID, "--outcome", "refused", "--yes"); !strings.Contains(out, "closed: refused") {
+		t.Errorf("close: %s", out)
+	}
+	if out := run(exitError, "privacy", "request", "close", created.ID, "--outcome", "refused", "--yes"); !strings.Contains(out, "closed") {
+		t.Errorf("close of a closed request: %s", out)
+	}
+	if out := run(0, "privacy", "requests", "--closed"); !strings.Contains(out, created.ID) || !strings.Contains(out, "refused") ||
+		!strings.Contains(out, "waiting for an answer: 1, closed: 1") {
+		t.Errorf("closed list: %s", out)
+	}
+	if out := run(exitError, "privacy", "request", "nothing"); !strings.Contains(out, "not_found") {
+		t.Errorf("an unknown request: %s", out)
+	}
+}
+
+// TestPrivacyLogCommand reads every page of the log of a person: the CLI
+// asks for the next page until it has the total.
+func TestPrivacyLogCommand(t *testing.T) {
+	var mu sync.Mutex
+	var queries []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/privacy/log" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		mu.Lock()
+		queries = append(queries, r.URL.RawQuery)
+		mu.Unlock()
+		entry := `{"t":"2026-12-01T09:30:00Z","a":"view","by":"admin","role":"admin","p":"account"}`
+		switch r.URL.Query().Get("offset") {
+		case "0":
+			_, _ = io.WriteString(w, `{"account":"o.koval","total":3,"entries":[`+entry+`,`+entry+`]}`)
+		default:
+			_, _ = io.WriteString(w, `{"account":"o.koval","total":3,"entries":[{"t":"2026-11-30T08:00:00Z","a":"change","w":["mail","title"],"p":"request","r":{"id":"r1","type":"rectify","created":"2026-11-29T12:00:00Z"}}]}`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	res := runApp(t, "", false, "--url", srv.URL, "--token-file", tokenFile(t), "privacy", "log", "o.koval")
+	if res.code != 0 {
+		t.Fatalf("log: %+v", res)
+	}
+	for _, want := range []string{"3 entries of o.koval", "change: mail, title", "request «correct data» of 2026-11-29", "system", "admin"} {
+		if !strings.Contains(res.stdout, want) {
+			t.Errorf("log: %q is missing in %q", want, res.stdout)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(queries) != 2 || !strings.Contains(queries[0], "offset=0") || !strings.Contains(queries[1], "offset=2") || !strings.Contains(queries[0], "limit=500") {
+		t.Errorf("queries: %q", queries)
+	}
+	if res := runApp(t, "", false, "--url", srv.URL, "--token-file", tokenFile(t), "privacy", "log"); res.code != exitUsage {
+		t.Errorf("log without a user: %+v", res)
 	}
 }

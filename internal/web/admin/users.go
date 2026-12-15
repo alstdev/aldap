@@ -343,6 +343,8 @@ type cardState struct {
 	// messages of the values that were refused.
 	Reason, Until           string
 	ReasonError, UntilError string
+	// LogPage is the page of the log of actions with personal data.
+	LogPage int
 }
 
 // userPage is the data of the card of an account (SPEC §21.3).
@@ -382,6 +384,8 @@ type userPage struct {
 	Created *linkView
 	// Today is the earliest day the block form takes.
 	Today string
+	// Log is the log of actions with personal data; nil without one.
+	Log *logView
 }
 
 // userEvents are the events an account causes itself.
@@ -398,11 +402,12 @@ func (h *Handler) user(w http.ResponseWriter, r *http.Request) {
 	}
 	in := r.URL.Query()
 	account, open := in.Get("account"), in.Get("open")
-	if account == "" || len(account) > maxAccountLen || (open != "" && open != openBlock && open != openApp) {
+	logN, logOK := logPage(in)
+	if account == "" || len(account) > maxAccountLen || (open != "" && open != openBlock && open != openApp) || !logOK {
 		h.Fail(w, r, http.StatusNotFound)
 		return
 	}
-	h.card(w, r, base, account, cardState{Open: open}, http.StatusOK)
+	h.card(w, r, base, account, cardState{Open: open, LogPage: logN}, http.StatusOK)
 }
 
 // card writes the card of an account.
@@ -433,6 +438,7 @@ func (h *Handler) card(w http.ResponseWriter, r *http.Request, base *panelPage, 
 		p.Checked = p.T("user.checked", "ago", cat.Ago(p.Now.Sub(*card.Checked)))
 	}
 	p.account(&card)
+	h.cardLog(r, &p, u.Account, p.Href, st.LogPage, nil)
 	h.render.Render(w, status, "user", p)
 }
 

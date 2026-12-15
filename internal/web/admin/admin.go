@@ -93,6 +93,13 @@ type Core interface {
 	AdminNoticeDraft(ctx context.Context, who core.Caller, texts core.NoticeTexts) (core.NoticeAdmin, error)
 	AdminNoticePublish(ctx context.Context, who core.Caller, version int, code string) (core.NoticeVersion, error)
 	AdminAcknowledgements(ctx context.Context, who core.Caller, version int, account, code string) ([]byte, error)
+	AdminRequests(ctx context.Context, who core.Caller, state string) (core.DataRequests, error)
+	AdminRequest(ctx context.Context, who core.Caller, id string) (core.DataRequest, error)
+	AdminRequestRegister(ctx context.Context, who core.Caller, in core.DataRequestNew) (core.DataRequest, error)
+	AdminRequestClose(ctx context.Context, who core.Caller, id, outcome, answer string) (core.DataRequest, error)
+	// AdminUserLog reads the log of actions with personal data; it exists
+	// with any storage.
+	AdminUserLog(ctx context.Context, who core.Caller, account string, page int) (core.PrivacyLog, error)
 }
 
 // Paths of the panel.

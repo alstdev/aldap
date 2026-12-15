@@ -21,12 +21,13 @@ const (
 	pathNoticePublish   = "/privacy/notice/publish"
 	pathNoticeAcks      = "/privacy/notice/acknowledgements"
 	pathNoticePreview   = "/privacy/notice/preview"
-	privacyFirstSection = pathNotice
+	privacyFirstSection = pathRequests
 )
 
 // privacySections are the sections of the personal data section in their
 // order.
 var privacySections = []struct{ href, key string }{
+	{pathRequests, "privacy.section.requests"},
 	{pathNotice, "privacy.section.notice"},
 }
 
@@ -126,6 +127,7 @@ func (h *Handler) privacyRoutes() {
 	h.mux.HandleFunc("POST "+pathNoticeDraft, h.noticeDraft)
 	h.mux.HandleFunc("POST "+pathNoticePublish, h.noticePublish)
 	h.mux.HandleFunc("POST "+pathNoticeAcks, h.noticeAcks)
+	h.requestRoutes()
 }
 
 // privacyHome opens the first section.
@@ -246,10 +248,10 @@ func (p *noticePage) autoRows(sections []core.NoticeSection) []autoRow {
 	return out
 }
 
-// noticeAction starts a form of the page of the notice. It answers the
+// privacyAction starts a form of the page of the notice. It answers the
 // refusal and returns false when the form, the session or the role does
 // not allow it.
-func (h *Handler) noticeAction(w http.ResponseWriter, r *http.Request) (*panelPage, bool) {
+func (h *Handler) privacyAction(w http.ResponseWriter, r *http.Request) (*panelPage, bool) {
 	p, ok := h.action(w, r, "privacy.title")
 	if !ok || !h.privacyPanel(w, r, p) {
 		return nil, false
@@ -278,7 +280,7 @@ func noticeTextOK(s string) bool {
 }
 
 func (h *Handler) noticeDraft(w http.ResponseWriter, r *http.Request) {
-	p, ok := h.noticeAction(w, r)
+	p, ok := h.privacyAction(w, r)
 	if !ok {
 		return
 	}
@@ -314,7 +316,7 @@ func (h *Handler) noticeDraft(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) noticePublish(w http.ResponseWriter, r *http.Request) {
-	p, ok := h.noticeAction(w, r)
+	p, ok := h.privacyAction(w, r)
 	if !ok {
 		return
 	}
@@ -358,7 +360,7 @@ func (h *Handler) noticePublish(w http.ResponseWriter, r *http.Request) {
 
 // noticeAcks answers the export of acknowledgements with a CSV file.
 func (h *Handler) noticeAcks(w http.ResponseWriter, r *http.Request) {
-	p, ok := h.noticeAction(w, r)
+	p, ok := h.privacyAction(w, r)
 	if !ok {
 		return
 	}

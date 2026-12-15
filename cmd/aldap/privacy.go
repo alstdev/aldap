@@ -34,7 +34,7 @@ func (v *vaultState) openPrivacy(cfg *config.Config) error {
 	if v.pw == nil {
 		return nil
 	}
-	p, err := privacy.New(privacy.Options{Store: v.st, Events: v.ev, Logger: v.log, Now: vaultClock, Basis: v.privacyBasis},
+	p, err := privacy.New(privacy.Options{Store: v.st, Events: v.ev, Logger: v.log, Now: vaultClock, Basis: v.privacyBasis, Log: v.plog},
 		privacy.Config{Mode: cfg.Server.Mode, Terms: cfg.Privacy})
 	if err != nil {
 		return fmt.Errorf("privacy: %w", err)
@@ -190,7 +190,7 @@ func (c *controller) PublishNotice(ctx context.Context, by string, n int) (priva
 // Acknowledgements implements webapi.Privacy. A person is found by the
 // name the records keep and, while the account is in a copy of the
 // directory, under its other names too.
-func (c *controller) Acknowledgements(version int, account string) ([]byte, int, error) {
+func (c *controller) Acknowledgements(ctx context.Context, version int, account string) ([]byte, int, error) {
 	p, err := c.privacyService()
 	if err != nil {
 		return nil, 0, err
@@ -199,7 +199,7 @@ func (c *controller) Acknowledgements(version int, account string) ([]byte, int,
 	if account != "" {
 		_, f.Key = c.PortalName(account)
 	}
-	out, n, err := p.AcksCSV(f)
+	out, n, err := p.AcksCSV(ctx, f)
 	return out, n, privacyAPIError(err)
 }
 

@@ -1,0 +1,25 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+{{template "privacy-head" .}}
+{{if .Notice}}{{template "notice" .Notice}}{{end}}
+<div class="head-row">
+{{template "pills" .Filter}}
+<a class="btn-plain" href="/privacy/requests/new">{{.T "request.letter.add"}}</a>
+</div>
+<div class="table-box">
+{{if .Rows}}<table class="table-wide">
+{{if .Closed}}<thead><tr><th scope="col">{{.T "request.col.person"}}</th><th scope="col">{{.T "request.col.request"}}</th><th scope="col">{{.T "request.col.sent"}}</th><th scope="col">{{.T "request.col.closed"}}</th><th scope="col">{{.T "request.col.outcome"}}</th><th scope="col">{{.T "dir.col.actions"}}</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr><td><span class="cell-name">{{.Name}}</span><span class="cell-sub mono">{{.Account}}</span></td><td><span class="cell-line">{{.Type}}</span><span class="cell-sub">{{.Source}}</span></td><td>{{.Sent}}</td><td>{{.Closed}}</td><td>{{template "chip" .Outcome}}</td><td><a class="strong" href="{{.Href}}" aria-label="{{.Label}}">{{$.T "users.open"}}</a></td></tr>
+{{end}}</tbody>{{else}}<thead><tr><th scope="col">{{.T "request.col.person"}}</th><th scope="col">{{.T "request.col.request"}}</th><th scope="col">{{.T "request.col.sent"}}</th><th scope="col">{{.T "request.col.consider"}}</th><th scope="col">{{.T "request.col.due"}}</th><th scope="col">{{.T "dir.col.actions"}}</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr><td><span class="cell-name">{{.Name}}</span><span class="cell-sub mono">{{.Account}}</span></td><td><span class="cell-line">{{.Type}}</span><span class="cell-sub">{{.Source}}</span></td><td>{{.Sent}}</td><td>{{if .ConsiderChip}}{{template "chip" .ConsiderChip}}{{else}}{{.Consider}}{{end}}</td><td>{{if .DueChip}}{{template "chip" .DueChip}}{{else}}{{.Due}}{{end}}</td><td><a class="strong" href="{{.Href}}" aria-label="{{.Label}}">{{$.T "users.open"}}</a></td></tr>
+{{end}}</tbody>{{end}}
+</table>{{else}}<div class="empty">{{if .Closed}}{{.T "request.none_closed"}}{{else}}{{.T "request.none_open"}}{{end}}</div>{{end}}
+</div>
+<span class="small muted">{{.T "request.terms"}}</span>
+</main>
+</div>
+{{template "foot" .}}{{end}}

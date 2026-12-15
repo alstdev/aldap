@@ -150,6 +150,10 @@ th.right,td.right{text-align:right}
 .btn-plain[aria-disabled="true"]{font-weight:400;color:var(--muted);background:transparent;border-color:var(--line)}
 .cell-name{display:block;font-weight:600}
 .cell-sub{display:block;font-size:.8125rem;color:var(--muted);overflow-wrap:anywhere}
+.cell-line{display:block}
+.form-fill{align-self:stretch;display:flex;flex-direction:column;gap:12px}
+.form-medium{align-self:flex-start;width:100%;max-width:640px;display:flex;flex-direction:column;gap:16px}
+.pre-line{white-space:pre-line}
 
 /* Card of a user */
 .head-start{align-items:flex-start;gap:6px}
@@ -200,6 +204,8 @@ th.right,td.right{text-align:right}
 .choices{display:flex;flex-wrap:wrap;gap:8px 24px}
 .choice{display:inline-flex;align-items:center;gap:8px;min-height:44px}
 .choice input{width:20px;height:20px;margin:0;accent-color:var(--accent)}
+.choice-item{display:flex;flex-direction:column}
+.choice-item .hint{padding-left:28px}
 @media (forced-colors:active){
 .btn-danger,.btn-bad{border:1px solid ButtonText}
 .created{border-color:Highlight}
@@ -248,6 +254,8 @@ th.right,td.right{text-align:right}
 .panel .chip{font-size:.875rem}
 .panel-stretch{align-items:stretch}
 .panel-action{margin-top:8px}
+.panel-note{flex-direction:row;gap:12px;padding:14px 16px;border-color:var(--accent)}
+.panel-note>svg{flex:none;margin-top:2px;color:var(--accent)}
 .qr{align-self:center;max-width:100%;height:auto;background:#fff;border-radius:8px}
 .link-center{align-self:center}
 .note-key{gap:8px}
@@ -300,6 +308,9 @@ th.right,td.right{text-align:right}
 .values-narrow{grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
 .rows{align-self:stretch;list-style:none;margin:0;padding:0}
 .rows>li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;padding:8px 0;border-bottom:1px solid var(--line)}
+.rows>li.row-col{flex-direction:column;align-items:flex-start;gap:2px}
+.rows-end>li:last-child{border-bottom:0}
+.key>.chip,.column>.chip{align-self:flex-start}
 .key{min-width:0;display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
 .key-box{padding:14px 16px;background:var(--surface);border:1px solid var(--line);border-radius:12px}
 .input-key{font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace;font-size:.875rem}

@@ -81,6 +81,9 @@ type Options struct {
 	Now func() time.Time
 	// Basis returns the basis of the notice.
 	Basis func(ctx context.Context) (Basis, error)
+	// Log is the log of actions with personal data; an export of the
+	// records of acknowledgement is written to it.
+	Log *Log
 }
 
 // Sentinel errors, matched with errors.Is.
@@ -115,6 +118,7 @@ type Service struct {
 	log   *slog.Logger
 	now   func() time.Time
 	basis func(ctx context.Context) (Basis, error)
+	plog  *Log
 	cfg   atomic.Pointer[Config]
 	// cur keeps the version in force once read; Publish replaces it.
 	cur atomic.Pointer[Version]
@@ -131,7 +135,7 @@ func New(o Options, c Config) (*Service, error) {
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
-	s := &Service{st: o.Store, ev: o.Events, log: o.Logger, now: o.Now, basis: o.Basis}
+	s := &Service{st: o.Store, ev: o.Events, log: o.Logger, now: o.Now, basis: o.Basis, plog: o.Log}
 	if s.ev == nil {
 		s.ev = events.SinkFunc(func(events.Event) {})
 	}

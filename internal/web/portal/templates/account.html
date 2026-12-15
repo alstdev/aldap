@@ -5,7 +5,13 @@
 {{if .Name}}<span>{{.Name}} · <span class="mono">{{.Account}}</span></span>{{else}}<span class="mono">{{.Account}}</span>{{end}}
 </div>
 {{if .Notice}}{{template "notice" .Notice}}{{end}}
-<section class="panel" aria-labelledby="acc-h">
+{{with .Privacy}}{{if .Answer}}<section class="panel panel-note" aria-labelledby="ans-h">
+{{template "icon-info"}}<div class="key">
+<h2 id="ans-h">{{$.T "portal.requests.banner"}}</h2>
+<a class="link" href="{{.Answer}}">{{$.T "portal.requests.banner_open"}}</a>
+</div>
+</section>
+{{end}}{{end}}<section class="panel" aria-labelledby="acc-h">
 <h2 id="acc-h">{{.T "portal.account.access.title"}}</h2>
 {{template "chip" .Access}}
 {{if .Until}}<span class="lead muted">{{.Until}}</span>{{end}}
@@ -38,6 +44,21 @@
 {{end}}</dl>
 <a class="btn-plain panel-action" href="/details">{{.T "portal.details.change"}}</a>
 </section>
+{{end}}{{with .Privacy}}<section class="panel" aria-labelledby="rq-h">
+<h2 id="rq-h">{{$.T "portal.requests.title"}}</h2>
+<span class="lead muted">{{$.T "portal.requests.text"}}</span>
+{{if .Requests}}<ul class="rows rows-end">
+{{range .Requests}}<li><div class="key"><span class="strong">{{.Type}}</span><span class="small muted">{{.Sent}}</span>{{template "chip" .State}}</div><a class="link" href="{{.Href}}" aria-label="{{.Label}}">{{$.T "portal.requests.open"}}</a></li>
+{{end}}</ul>
+{{end}}{{if .More}}<a class="btn-plain panel-action" href="/requests/new">{{$.T "portal.requests.new"}}</a>
+{{end}}</section>
+<section class="panel" aria-labelledby="ch-h">
+<h2 id="ch-h">{{$.T "portal.changes.title"}}</h2>
+{{if .Changes}}<span class="lead muted">{{.Days}}</span>
+<ul class="rows rows-end">
+{{range .Changes}}<li class="row-col"><span class="small muted">{{.Day}}</span><span>{{.Text}}</span></li>
+{{end}}</ul>{{else}}<span class="lead">{{.None}}</span>
+{{end}}</section>
 {{end}}<form class="single-form" method="post" action="/sign-out">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <button class="btn-outline" type="submit">{{.T "top.signout"}}</button>

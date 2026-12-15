@@ -17,6 +17,7 @@ import (
 	"aldap/internal/events"
 	"aldap/internal/ids"
 	"aldap/internal/metrics"
+	"aldap/internal/privacy"
 	"aldap/internal/ratelimit"
 	"aldap/internal/upstream"
 	"aldap/internal/vdir"
@@ -206,6 +207,11 @@ var routeTable = []route{
 	{Route{"GET", "/v1/privacy/acknowledgements", ScopeAdmin}, (*Server).handlePrivacyAcks},
 	{Route{"GET", "/v1/privacy/settings", ScopeAdmin}, (*Server).handlePrivacySettings},
 	{Route{"PUT", "/v1/privacy/settings", ScopeAdmin}, (*Server).handlePrivacySettingsPut},
+	{Route{"GET", "/v1/privacy/requests", ScopeAdmin}, (*Server).handleDataRequests},
+	{Route{"POST", "/v1/privacy/requests", ScopeAdmin}, (*Server).handleDataRequestNew},
+	{Route{"GET", "/v1/privacy/requests/{id}", ScopeAdmin}, (*Server).handleDataRequest},
+	{Route{"POST", "/v1/privacy/requests/{id}", ScopeAdmin}, (*Server).handleDataRequestClose},
+	{Route{"GET", "/v1/privacy/log", ScopeAdmin}, (*Server).handlePrivacyLog},
 	{Route{"GET", "/v1/dir/ous", ScopeDirRead}, (*Server).handleDirOUs},
 	{Route{"POST", "/v1/dir/ous", ScopeDirWrite}, (*Server).handleDirOUCreate},
 	{Route{"GET", "/v1/dir/ous/{id}", ScopeDirRead}, (*Server).handleDirOU},
@@ -384,6 +390,9 @@ func (s *Server) wrap(k kind, rt route) http.Handler {
 			defer func() { s.audit(r, c, rec.status) }()
 		}
 		if s.authorize(rec, r, c, rt.Scope) {
+			// The log of actions with personal data names the token
+			// (SPEC §27.6).
+			r = r.WithContext(privacy.WithActor(r.Context(), privacy.Actor{By: c.token, Role: privacy.RoleAPI}))
 			rt.h(s, rec, r, c)
 		}
 	})

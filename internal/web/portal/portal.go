@@ -48,6 +48,8 @@ type Core interface {
 	PortalKeyAdd(ctx context.Context, who core.Caller, key, password, code string) error
 	PortalKeyRemove(ctx context.Context, who core.Caller, fp, password, code string) error
 	PortalDetails(ctx context.Context, who core.Caller, fields map[string][]string, version int64, password, code string) error
+	PortalRequest(ctx context.Context, who core.Caller, id string) (core.PortalRequest, error)
+	PortalRequestCreate(ctx context.Context, who core.Caller, typ, comment, lang string) (core.PortalRequest, error)
 }
 
 // Paths of the user page.
@@ -158,6 +160,9 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("GET "+pathKeyRemove, h.keyRemovePage)
 	h.mux.HandleFunc("POST "+pathKeyRemove, h.keyRemove)
 	h.mux.HandleFunc("GET "+pathLicenses, h.licenses)
+	h.mux.HandleFunc("GET "+pathRequestNew, h.requestNewForm)
+	h.mux.HandleFunc("POST "+pathRequestNew, h.requestCreate)
+	h.mux.HandleFunc("GET "+pathRequest, h.requestView)
 	h.mux.HandleFunc("GET "+pathHome+"{$}", h.account)
 	return h, nil
 }

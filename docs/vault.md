@@ -10,8 +10,8 @@ guard, administrator selection), `internal/vault` (own passwords, policy, links,
 
 | `server.mode` | Store | What changes |
 |---|---|---|
-| `proxy` (default) | only with `[store]` | Nothing without `[store]`: no file is created or opened, upstream requests are byte for byte those of earlier versions (`TestProxyModeNoStore`, `TestUpstreamRequestsGolden`). With `[store]` the ALDAP blocks work. |
-| `vault` | required (`store.dir`) | Profiles may set `auth = "local"` (own passwords, below). The replica copy is kept on disk and decides the access state of user binds. A list of breached passwords is required (`vault.policy.breached_file`) or refused explicitly (`breached_check = "off"`). The personal data section works: the data processing notice and `[privacy]` (docs/api.md «Privacy», docs/web.md). |
+| `proxy` (default) | only with `[store]` | Nothing without `[store]`: no file is created or opened, upstream requests are byte for byte those of earlier versions (`TestProxyModeNoStore`, `TestUpstreamRequestsGolden`). With `[store]` the ALDAP blocks work, and the log of actions with personal data records the views of the card of a user. |
+| `vault` | required (`store.dir`) | Profiles may set `auth = "local"` (own passwords, below). The replica copy is kept on disk and decides the access state of user binds. A list of breached passwords is required (`vault.policy.breached_file`) or refused explicitly (`breached_check = "off"`). The personal data section works: the data processing notice, the data requests of people, the log of actions with personal data and `[privacy]` (docs/api.md «Privacy», docs/web.md). |
 
 `ALDAP_SERVER_MODE` overrides the file like every other key. `server.mode` and `store.dir` change
 only with a restart: a reload that changes them, adds `[store]` or removes it is refused and the

@@ -78,6 +78,9 @@ type vaultState struct {
 	// its notice and is set by the controller.
 	priv  *privacy.Service
 	basis atomic.Pointer[basisFunc]
+	// plog is the log of actions with personal data (SPEC §27.6); in
+	// proxy mode it records the views of the user card only.
+	plog *privacy.Log
 	// dirBase are the settings of the own directory from the
 	// configuration in force, before the stored mass_guard.
 	dirBase atomic.Pointer[directory.Settings]
@@ -138,6 +141,7 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 	v.keys = newKeyMover(v)
 	v.ctx, v.cancel = context.WithCancel(context.Background())
 	v.blocks = dirstate.New(st, dirstate.Options{Events: ev, Logger: log})
+	v.plog = privacy.NewLog(st, vaultClock)
 	fail := func(err error) (*vaultState, error) {
 		v.cancel()
 		_ = st.Close() //nolint:errcheck // the open error is the one to report
@@ -196,6 +200,13 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 		go func() {
 			defer v.wg.Done()
 			v.ownExpiryLoop(v.ctx)
+		}()
+	}
+	if v.priv != nil {
+		v.wg.Add(1)
+		go func() {
+			defer v.wg.Done()
+			v.remindLoop(v.ctx)
 		}()
 	}
 	log.Info("store opened", "dir", cfg.Store.Dir, "schema", st.Schema(), "locked", st.Locked())

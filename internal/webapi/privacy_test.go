@@ -26,6 +26,8 @@ type fakePrivacy struct {
 	draft   privacy.Texts
 	down    bool
 	exports []string
+	// requests are kept by privacyreq_test.go.
+	requests map[string]*fakeRequest
 }
 
 func newFakePrivacy(current int) *fakePrivacy {
@@ -106,7 +108,7 @@ func (f *fakePrivacy) PublishNotice(_ context.Context, _ string, n int) (privacy
 	return privacy.VersionInfo{N: n}, nil
 }
 
-func (f *fakePrivacy) Acknowledgements(version int, account string) ([]byte, int, error) {
+func (f *fakePrivacy) Acknowledgements(_ context.Context, version int, account string) ([]byte, int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.exports = append(f.exports, account)
@@ -172,7 +174,7 @@ func TestPrivacy_RouteRules(t *testing.T) {
 			}
 		}
 	}
-	if n != 7 {
+	if n != 13 {
 		t.Errorf("%d calls of the section", n)
 	}
 }

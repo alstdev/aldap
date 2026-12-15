@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	bolt "go.etcd.io/bbolt"
@@ -81,9 +82,10 @@ func TestMigrate_AddsBuckets(t *testing.T) {
 		schema uint32
 		added  []string
 	}{
-		{2, []string{BucketPasswords, BucketLinks, BucketTOTP, BucketSettings, BucketWebCounters, BucketPrivacy, BucketNoticeAcks}},
-		{3, []string{BucketWebCounters, BucketPrivacy, BucketNoticeAcks}},
-		{4, []string{BucketPrivacy, BucketNoticeAcks}},
+		{2, []string{BucketPasswords, BucketLinks, BucketTOTP, BucketSettings, BucketWebCounters, BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests}},
+		{3, []string{BucketWebCounters, BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests}},
+		{4, []string{BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests}},
+		{5, []string{BucketPrivacyLog, BucketDataRequests}},
 	} {
 		t.Run(fmt.Sprintf("from_%d", tt.schema), func(t *testing.T) {
 			t.Parallel()
@@ -106,7 +108,7 @@ func TestMigrate_AddsBuckets(t *testing.T) {
 				t.Fatal(err)
 			}
 			s2 := mustOpen(t, dir)
-			if s2.Schema() != SchemaVersion || SchemaVersion != 5 {
+			if s2.Schema() != SchemaVersion || SchemaVersion != 6 {
 				t.Fatalf("schema = %d", s2.Schema())
 			}
 			if err := s2.Unlock(h1, h2); err != nil {
@@ -127,5 +129,38 @@ func TestMigrate_AddsBuckets(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestForEachPrefix_Keys: the walk sees only the records under the prefix,
+// in key order; HasPrefix answers without opening a record.
+func TestForEachPrefix_Keys(t *testing.T) {
+	s, _, _, _ := newStore(t)
+	if err := s.Put(BucketPrivacyLog, "a/2", []byte("a/2")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutMany(BucketPrivacyLog, map[string][]byte{"a/1": []byte("a/1"), "ab/1": []byte("ab/1"), "b/1": []byte("b/1")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutMany(BucketPrivacyLog, map[string][]byte{"": nil}); err == nil {
+		t.Fatal("empty key stored")
+	}
+	var got []string
+	if err := s.ForEachPrefix(BucketPrivacyLog, "a/", func(k string, v []byte) error {
+		if k != string(v) {
+			t.Errorf("%s = %s", k, v)
+		}
+		got = append(got, k)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(got, ",") != "a/1,a/2" {
+		t.Fatalf("walk = %v", got)
+	}
+	for prefix, want := range map[string]bool{"a/": true, "ab/": true, "c/": false, "b/2": false} {
+		if has, err := s.HasPrefix(BucketPrivacyLog, prefix); err != nil || has != want {
+			t.Errorf("HasPrefix(%q) = %v, %v", prefix, has, err)
+		}
 	}
 }

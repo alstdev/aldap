@@ -93,6 +93,12 @@ type Panel interface {
 	// DirInfo is the part of the configuration the pages of the own
 	// directory show (server.mode = standalone).
 	DirInfo() DirInfo
+	// UserLog returns a page of the log of actions with personal data of
+	// an account (SPEC §27.6).
+	UserLog(ctx context.Context, account string, offset, limit int) (api.PrivacyLog, error)
+	// CardViewed records a view of the card of a user of the own
+	// directory in the log.
+	CardViewed(ctx context.Context, dirID string)
 }
 
 // Overview is the first page of the panel.

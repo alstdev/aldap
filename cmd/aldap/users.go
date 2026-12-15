@@ -17,6 +17,7 @@ import (
 	"aldap/internal/config"
 	"aldap/internal/dirstate"
 	"aldap/internal/ldapfilter"
+	"aldap/internal/privacy"
 	"aldap/internal/store"
 	"aldap/internal/vault"
 	"aldap/internal/vdir"
@@ -214,7 +215,7 @@ func (c *controller) Users(context.Context) ([]api.User, error) {
 }
 
 // User implements api.Vault.
-func (c *controller) User(_ context.Context, account string) (api.User, error) {
+func (c *controller) User(ctx context.Context, account string) (api.User, error) {
 	v, err := c.ownPasswords()
 	if err != nil {
 		return api.User{}, err
@@ -224,6 +225,7 @@ func (c *controller) User(_ context.Context, account string) (api.User, error) {
 	if err != nil {
 		return api.User{}, err
 	}
+	d.recordData(ctx, ca.acct.Key(), privacy.LogEntry{Action: privacy.ActView})
 	passwords, totps, links, err := userState(v)
 	if err != nil {
 		return api.User{}, err
@@ -288,7 +290,7 @@ func portalLinkURL(base, code string) string {
 }
 
 // UserTOTPReset implements api.Vault.
-func (c *controller) UserTOTPReset(_ context.Context, account, by string) error {
+func (c *controller) UserTOTPReset(ctx context.Context, account, by string) error {
 	v, err := c.ownPasswords()
 	if err != nil {
 		return err
@@ -303,5 +305,6 @@ func (c *controller) UserTOTPReset(_ context.Context, account, by string) error 
 		}
 		return vaultAPIError(err)
 	}
+	c.daemon().recordData(ctx, ca.acct.Key(), privacy.LogEntry{Action: privacy.ActDelete, What: []string{whatTOTP}})
 	return nil
 }

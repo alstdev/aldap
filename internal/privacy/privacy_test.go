@@ -39,6 +39,7 @@ func (s *sink) kinds() []string {
 
 type fixture struct {
 	s     *Service
+	log   *Log
 	st    *store.Store
 	ev    *sink
 	now   time.Time
@@ -85,7 +86,8 @@ func newFixture(t *testing.T, mode string) *fixture {
 	f := &fixture{st: openStore(t), ev: &sink{}, now: time.Date(2026, 12, 14, 9, 30, 0, 0, time.UTC), basis: sampleBasis()}
 	terms := config.DefaultPrivacy()
 	terms.Contact = "privacy@example.org"
-	s, err := New(Options{Store: f.st, Events: f.ev, Now: func() time.Time { return f.now },
+	f.log = NewLog(f.st, func() time.Time { return f.now })
+	s, err := New(Options{Store: f.st, Events: f.ev, Now: func() time.Time { return f.now }, Log: f.log,
 		Basis: func(context.Context) (Basis, error) { return f.basis, nil }}, Config{Mode: mode, Terms: terms})
 	if err != nil {
 		t.Fatal(err)
@@ -393,27 +395,47 @@ func TestAcksCSV(t *testing.T) {
 	if err := f.s.Acknowledge(Account{"k3", "dan"}, 2); err != nil {
 		t.Fatal(err)
 	}
-	out, n, err := f.s.AcksCSV(AckFilter{Version: 1})
+	out, n, err := f.s.AcksCSV(WithActor(ctx, Actor{By: "alice", Role: "admin"}), AckFilter{Version: 1})
 	want := "account,version,acknowledged_at\n'=cmd,1,2026-12-14T09:30:00Z\ndan,1,2026-12-14T09:30:00Z\nzoe,1,2026-12-14T09:30:00Z\n"
 	if err != nil || n != 3 || string(out) != want {
 		t.Errorf("by version = %d %q, %v", n, out, err)
 	}
-	out, n, err = f.s.AcksCSV(AckFilter{Account: "DAN"})
+	out, n, err = f.s.AcksCSV(ctx, AckFilter{Account: "DAN"})
 	if err != nil || n != 2 || !strings.HasSuffix(string(out), "dan,2,2026-12-15T09:30:00Z\n") {
 		t.Errorf("by person = %d %q, %v", n, out, err)
 	}
 	// A renamed account is found by its key.
-	out, n, err = f.s.AcksCSV(AckFilter{Account: "daniel", Key: "k3"})
+	out, n, err = f.s.AcksCSV(ctx, AckFilter{Account: "daniel", Key: "k3"})
 	if err != nil || n != 2 {
 		t.Errorf("by key = %d %q, %v", n, out, err)
 	}
 	for _, bad := range []AckFilter{{}, {Version: 1, Account: "dan"}} {
-		if _, _, err := f.s.AcksCSV(bad); !errors.Is(err, ErrInvalid) {
+		if _, _, err := f.s.AcksCSV(ctx, bad); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%+v: %v", bad, err)
 		}
 	}
-	if _, _, err := f.s.AcksCSV(AckFilter{Version: 7}); !errors.Is(err, ErrNotFound) {
+	if _, _, err := f.s.AcksCSV(ctx, AckFilter{Version: 7}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("missing version: %v", err)
+	}
+	// Every export is in the log of each person in it (SPEC §27.6).
+	for key, want := range map[string]int{"k1": 1, "k2": 1, "k3": 3} {
+		e, err := f.log.Entries(key)
+		if err != nil || len(e) != want {
+			t.Fatalf("%s: %+v, %v", key, e, err)
+		}
+		// The entries share one time, so their order is not fixed.
+		byAlice := 0
+		for _, x := range e {
+			if x.Action != ActExport || x.What[0] != ExportAcks || x.Purpose != PurposeRecords {
+				t.Fatalf("%s: %+v", key, x)
+			}
+			if x.By == "alice" && x.Role == "admin" {
+				byAlice++
+			}
+		}
+		if byAlice != 1 {
+			t.Fatalf("%s: %d exports by alice in %+v", key, byAlice, e)
+		}
 	}
 }
 

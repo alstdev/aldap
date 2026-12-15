@@ -91,11 +91,12 @@ func (h *Handler) dirUser(w http.ResponseWriter, r *http.Request) {
 	}
 	in := r.URL.Query()
 	id, open := in.Get("id"), in.Get("open")
-	if id == "" || !idOK(id) || (open != "" && !dirCardOpen[open]) {
+	logN, logOK := logPage(in)
+	if id == "" || !idOK(id) || (open != "" && !dirCardOpen[open]) || !logOK {
 		h.Fail(w, r, http.StatusNotFound)
 		return
 	}
-	h.dirCard(w, r, p, id, cardState{Open: open}, dirCardState{}, http.StatusOK)
+	h.dirCard(w, r, p, id, cardState{Open: open, LogPage: logN}, dirCardState{}, http.StatusOK)
 }
 
 // rdnValue returns the value of the first part of a DN: developers for
@@ -177,6 +178,7 @@ func (h *Handler) dirCard(w http.ResponseWriter, r *http.Request, base *panelPag
 	p.DeleteText = p.T("dir.card.delete_text", "days", t.info.GraceDays)
 	p.Confirm = p.T("dir.card.delete_confirm", "name", p.Name)
 	p.History = mergeHistory(p.History, p.dirHistory(u.History, fields))
+	h.cardLog(r, &p.userPage, u.UID, href, st.LogPage, fields)
 	h.render.Render(w, status, "dir_user", p)
 }
 

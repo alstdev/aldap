@@ -54,7 +54,23 @@ type Privacy interface {
 	PublishNotice(ctx context.Context, by string, n int) (privacy.VersionInfo, error)
 	// Acknowledgements exports the records of one version or of one
 	// person, named by the user name, as CSV with the number of rows.
-	Acknowledgements(version int, account string) ([]byte, int, error)
+	Acknowledgements(ctx context.Context, version int, account string) ([]byte, int, error)
+	// DataRequests lists the requests of one state (api.RequestsOpen or
+	// api.RequestsClosed).
+	DataRequests(ctx context.Context, state string) (api.DataRequests, error)
+	// DataRequest returns one request.
+	DataRequest(ctx context.Context, id string) (api.DataRequest, error)
+	// RegisterRequest records a written request.
+	RegisterRequest(ctx context.Context, in api.DataRequestNew, by string) (api.DataRequest, error)
+	// CloseRequest records the decision on a request.
+	CloseRequest(ctx context.Context, id string, in api.DataRequestClose, by string) (api.DataRequest, error)
+	// PortalPrivacy returns what the account page shows of personal data.
+	PortalPrivacy(ctx context.Context, key string) (PortalPrivacy, error)
+	// PortalRequest returns a request of the account and marks its answer
+	// as seen; the request of another account is privacy.ErrNotFound.
+	PortalRequest(ctx context.Context, key, id string) (PortalRequest, error)
+	// PortalRequestCreate records a request sent on the user page.
+	PortalRequestCreate(ctx context.Context, key, account string, in PortalRequestNew) (PortalRequest, error)
 }
 
 // Notice is a version of the notice in one language.
@@ -130,6 +146,10 @@ func (s *Server) privacyError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "unchanged", "the notice did not change since the version in force")
 	case errors.Is(err, privacy.ErrNoController):
 		writeError(w, http.StatusConflict, "controller_required", "set the name of the controller first")
+	case errors.Is(err, privacy.ErrRequestOpen):
+		writeError(w, http.StatusConflict, "request_open", "a request of this type is already waiting for an answer")
+	case errors.Is(err, privacy.ErrRequestClosed):
+		writeError(w, http.StatusConflict, "request_closed", "the request is closed")
 	default:
 		s.panelError(w, err)
 	}
@@ -305,7 +325,7 @@ func (s *Server) handleAcks(w http.ResponseWriter, r *http.Request, c *call) {
 		writeError(w, http.StatusForbidden, "invalid_code", "the code was not accepted")
 		return
 	}
-	out, _, err := p.Acknowledgements(req.Version, req.Account)
+	out, _, err := p.Acknowledgements(r.Context(), req.Version, req.Account)
 	if err != nil {
 		s.privacyError(w, err)
 		return

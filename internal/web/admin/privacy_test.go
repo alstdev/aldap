@@ -30,12 +30,12 @@ func privacyEnv(t *testing.T, lang string) *env {
 // application is named by its profile until it has a name for people.
 var noticeDiff = map[string]struct{ mockup, page []string }{
 	"en": {
-		mockup: []string{"Requests", "Planned deletion", "Data breaches", "Compliance",
+		mockup: []string{"Planned deletion", "Data breaches", "Compliance",
 			"Applications: the name for people and the fields the application receives"},
 		page: []string{"Skip to content", "Applications: the name and the fields the application receives"},
 	},
 	"uk": {
-		mockup: []string{"Запити", "Заплановане видалення", "Інциденти з даними", "Відповідність",
+		mockup: []string{"Заплановане видалення", "Інциденти з даними", "Відповідність",
 			"Застосунки: назва для людей і поля, які отримує застосунок"},
 		page: []string{"Перейти до вмісту", "Застосунки: назва і поля, які отримує застосунок"},
 	},
@@ -167,7 +167,7 @@ func TestPrivacy_Access(t *testing.T) {
 		}
 	}
 	e = privacyEnv(t, "")
-	if r := e.get(pathPrivacy); r.Code != http.StatusSeeOther || r.Header().Get("Location") != pathNotice {
+	if r := e.get(pathPrivacy); r.Code != http.StatusSeeOther || r.Header().Get("Location") != pathRequests {
 		t.Errorf("GET %s: %d %q", pathPrivacy, r.Code, r.Header().Get("Location"))
 	}
 }

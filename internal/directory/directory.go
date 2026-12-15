@@ -804,8 +804,27 @@ func createdFields(e *entry) []string {
 	return append(f, names...)
 }
 
+// History returns every history record of the entry id, newest first:
+// the part of the log of actions with personal data that the own directory
+// keeps (SPEC §27.6).
+func (d *Directory) History(id string) ([]Change, error) {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return d.historyAll(id)
+}
+
 // history reads the newest history records of id. The caller holds mu.
 func (d *Directory) history(id string) ([]Change, error) {
+	out, err := d.historyAll(id)
+	if len(out) > historyLimit {
+		out = out[:historyLimit]
+	}
+	return out, err
+}
+
+// historyAll reads every history record of id, newest first. The caller
+// holds mu.
+func (d *Directory) historyAll(id string) ([]Change, error) {
 	var out []Change
 	err := d.st.DirectoryView(func(tx *store.DirTx) error {
 		return tx.ForEachPrefix(store.BucketDirHistory, id+"/", func(_ string, v []byte) error {
@@ -824,8 +843,5 @@ func (d *Directory) history(id string) ([]Change, error) {
 		return nil, err
 	}
 	slices.Reverse(out)
-	if len(out) > historyLimit {
-		out = out[:historyLimit]
-	}
 	return out, nil
 }

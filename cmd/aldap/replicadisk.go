@@ -67,6 +67,7 @@ func (p *replicaDisk) write(s *cache.Snapshot) {
 		return
 	}
 	log.Debug("directory copy written to the store", "profile", p.profile, "entries", s.Entries)
+	p.v.collectCopy(vdir.ReplicaAccounts(s.Data))
 }
 
 // load reads the copy on disk once the store is unlocked: a replica

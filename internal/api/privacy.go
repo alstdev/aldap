@@ -28,12 +28,21 @@ type Privacy interface {
 	PublishNotice(ctx context.Context, by string, n int) (privacy.VersionInfo, error)
 	// Acknowledgements exports the records of one version or of one
 	// person as CSV with the number of rows.
-	Acknowledgements(version int, account string) ([]byte, int, error)
+	Acknowledgements(ctx context.Context, version int, account string) ([]byte, int, error)
 	// PrivacySettings returns the settings of [privacy].
 	PrivacySettings() (PrivacySettings, error)
 	// SetPrivacySettings replaces the values kept in the store (an absent
 	// value goes back to the configuration) and names the changed keys.
 	SetPrivacySettings(o privacy.TermsOverride) (PrivacySettings, []string, error)
+	// DataRequests lists the requests of one state (RequestsOpen or
+	// RequestsClosed), the newest first.
+	DataRequests(ctx context.Context, state string) (DataRequests, error)
+	// DataRequest returns one request.
+	DataRequest(ctx context.Context, id string) (DataRequest, error)
+	// RegisterRequest records a written request.
+	RegisterRequest(ctx context.Context, in DataRequestNew, by string) (DataRequest, error)
+	// CloseRequest records the decision on a request.
+	CloseRequest(ctx context.Context, id string, in DataRequestClose, by string) (DataRequest, error)
 }
 
 // PrivacyNotice is the state of the notice.
@@ -116,6 +125,10 @@ func privacyError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "notice_changed", "another version of the notice is in force")
 	case errors.Is(err, privacy.ErrUnchanged):
 		writeError(w, http.StatusConflict, "unchanged", "the notice did not change since the version in force")
+	case errors.Is(err, privacy.ErrRequestOpen):
+		writeError(w, http.StatusConflict, "request_open", "a request of this type of the person is already waiting for an answer")
+	case errors.Is(err, privacy.ErrRequestClosed):
+		writeError(w, http.StatusConflict, "request_closed", "the request is closed")
 	case errors.Is(err, privacy.ErrNoController):
 		writeError(w, http.StatusConflict, "controller_required", "set privacy.controller_name or the name of the organization first")
 	default:
@@ -191,7 +204,7 @@ func (s *Server) handlePrivacyAcks(w http.ResponseWriter, r *http.Request, _ *ca
 		writeError(w, http.StatusBadRequest, "bad_request", "give version or account, one of them")
 		return
 	}
-	out, _, err := p.Acknowledgements(version, account)
+	out, _, err := p.Acknowledgements(r.Context(), version, account)
 	if err != nil {
 		privacyError(w, err)
 		return

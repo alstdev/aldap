@@ -1,0 +1,22 @@
+{{define "content"}}{{template "top" .}}
+<main class="column column-card">
+<h1>{{.T "portal.request.new_title"}}</h1>
+{{if .Error}}{{template "alert" .Error}}{{end}}
+<form class="single-form" method="post" action="/requests/new" data-once>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<fieldset class="set"{{if .TypeError}} aria-describedby="type-error"{{end}}>
+<legend>{{.T "portal.request.what"}}</legend>
+{{range $i, $c := .Types}}<div class="choice-item"><label class="choice{{if .Disabled}} muted{{end}}"><input type="radio" name="type" value="{{.Value}}" aria-describedby="type-{{$i}}-hint"{{if .Checked}} checked{{end}}{{if .Disabled}} disabled{{end}}> {{.Label}}</label><span class="hint" id="type-{{$i}}-hint">{{.Hint}}</span></div>
+{{end}}{{if .TypeError}}<span class="field-error" id="type-error">{{.TypeError}}</span>{{end}}
+</fieldset>
+<div class="field">
+<label for="comment">{{.T "portal.request.comment"}}</label>
+<span class="hint" id="comment-hint">{{.T "portal.request.comment_hint" "n" .MaxNote}}</span>
+<textarea class="input input-area" id="comment" name="comment" rows="4" maxlength="{{.Max}}" aria-describedby="comment-hint{{if .CommentError}} comment-error{{end}}"{{if .CommentError}} aria-invalid="true" autofocus{{end}}>{{.Comment}}</textarea>
+{{if .CommentError}}<span class="field-error" id="comment-error">{{.CommentError}}</span>{{end}}
+</div>
+<span class="lead">{{.T "portal.request.terms"}}</span>
+<button class="btn btn-wide" type="submit">{{.T "portal.request.send"}}</button>
+</form>
+<a class="link link-start" href="/">{{.T "portal.back"}}</a>
+</main>{{template "foot" .}}{{end}}

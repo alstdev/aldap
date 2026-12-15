@@ -168,6 +168,7 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
 |---|---|---|
 | `GET overview` | viewer | |
 | `GET users` (`q`, `filter`, `page`, `per_page`), `GET users/{account}` | viewer | |
+| `GET users/{account}/log` (`page`) | admin | |
 | `POST users/{account}/block`, `DELETE users/{account}/block` | operator | yes |
 | `POST users/{account}/link`, `DELETE users/{account}/link` | operator | yes |
 | `DELETE users/{account}/totp` | operator | yes |
@@ -185,6 +186,7 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
 | `POST sync/{profile}/held` | admin | yes |
 | `GET privacy/notice`, `PUT privacy/notice` | admin | |
 | `POST privacy/notice/publish`, `POST privacy/acknowledgements` | admin | a 2FA code every time |
+| `GET privacy/requests` (`state`), `GET privacy/requests/{id}`, `POST privacy/requests`, `POST privacy/requests/{id}/close` | admin | |
 
 - The accounts come from the directory copies (`cache.mode = "replica"`), so the list and the card
   work without the directory. `filter` is `all`, `blocked`, `disabled` (the access state of the
@@ -263,6 +265,29 @@ there.
   answers the records as CSV (`Content-Disposition: attachment`, `Cache-Control: no-store`).
 - A saved draft and an export emit `admin_action` with the action `notice_draft` or
   `acks_export`; a publication emits `notice_published` with the version and the administrator.
+
+### Data requests and the log
+
+SPEC §27.4, §27.6; docs/api.md «Privacy». The requests exist where the notice does; the log exists
+with any `[store]`, `proxy` included, where it holds the views of the card only.
+
+- `GET users/{account}/log?page=N` answers a page of five entries of the log of the person, the
+  newest first, with `total` (`404 not_found` for an unknown account, `503 store_locked` while the
+  store is locked). The card of a user (`GET users/{account}`) and of a user of the own directory
+  write a view of the administrator; a second view by the same administrator within ten minutes
+  is not written again.
+- `GET privacy/requests?state=open|closed` answers the requests of the state and the count of
+  both; `GET privacy/requests/{id}` one request.
+- `POST privacy/requests` with `account`, `type`, `note`, `received` and `comment` registers a
+  written request (`201`); `404 not_found` for a name no copy or directory holds,
+  `409 request_open` while a request of the type of the person waits for an answer.
+- `POST privacy/requests/{id}/close` with `outcome` (`done` or `refused`) and `answer` closes the
+  request; `409 request_closed` when it is closed already, `400 bad_request` without the answer a
+  request from the user page needs. A request for a copy is only refused here until the copy
+  exists.
+- A registration and a closing emit `admin_action` with the action `request_register` or
+  `request_close` and the id of the request, next to `data_request_created` or
+  `data_request_closed`.
 
 ### Own directory
 
@@ -384,7 +409,7 @@ name of the sign-in form is the account name, `DOMAIN\name` or the UPN.
 | `POST link/check` | none | checks the name and the code of a link, without using it up |
 | `POST link/password` | none | sets the own password with a link |
 | `POST password/set` | step `set_password` | the first own password in the transition period, or the new password of an account whose password must be changed |
-| `GET account` | signed in | access state, password, 2FA |
+| `GET account` | signed in | access state, password, 2FA; with `[store]` in `vault` and `standalone` also `privacy`: the requests of the person, whether an answer waits to be opened, the changes of the data in the last `change_days` days (day and kind) |
 | `POST password/change` | signed in | current password, 2FA code when connected, new password |
 | `POST totp/start`, `POST totp/confirm` | signed in | connects 2FA |
 | `POST keys`, `POST keys/remove` | signed in | adds or removes an own SSH key (`standalone`) |
@@ -392,6 +417,8 @@ name of the sign-in form is the account name, `DOMAIN\name` or the UPN.
 | `GET notice` | none | the notice in force (`?lang=uk|en`); `404 no_notice` before the first version |
 | `POST notice` | step `notice` | records that the person read the version (`{"version": N}`) and opens the next step |
 | `POST link/notice` | none | the same in the password link flow, with the name and the code of the link |
+| `POST requests` | signed in | sends a data request (`type`, `comment`, `lang`); `409 request_open` while a request of the type waits for an answer |
+| `GET requests/{id}` | signed in | one request of the person; opening an answer marks it as seen. A request of another person is `404 not_found` |
 
 Sign-in:
 

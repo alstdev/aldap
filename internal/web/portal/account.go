@@ -26,6 +26,9 @@ type accountPage struct {
 	Keys     []keyView
 	// Details are the values of the fields the person changes.
 	Details []detailView
+	// Privacy holds the data requests and the changes of the data; nil
+	// without the personal data section.
+	Privacy *privacyView
 }
 
 // accountNotices are the texts of the actions that lead to the account
@@ -68,6 +71,9 @@ func (h *Handler) account(w http.ResponseWriter, r *http.Request) {
 		if key, ok := accountNotices[r.URL.Query().Get("notice")]; ok {
 			p.Notice = p.T(key)
 		}
+	}
+	if acc.Privacy != nil {
+		p.privacy(acc.Privacy)
 	}
 	h.render.Render(w, http.StatusOK, "account", p)
 }

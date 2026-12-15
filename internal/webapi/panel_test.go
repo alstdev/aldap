@@ -63,12 +63,31 @@ func bodyOf(e *env, rt Route) any {
 func panelRoutes() []Route {
 	var out []Route
 	for _, rt := range Routes() {
-		// The own directory and personal data have tests of their own.
-		if rt.MinRole != "" && !strings.HasPrefix(rt.Path, adminPrefix+"dir/") && !rt.Privacy {
+		// The own directory and personal data have tests of their own;
+		// the log of actions with personal data is for the role admin
+		// (SPEC §27.6, TestRouteTable_UserLog).
+		if rt.MinRole != "" && !strings.HasPrefix(rt.Path, adminPrefix+"dir/") && !rt.Privacy && rt.Path != adminPrefix+"users/{account}/log" {
 			out = append(out, rt)
 		}
 	}
 	return out
+}
+
+// TestRouteTable_UserLog: the section «Log of actions with personal data»
+// of the user card is for the role admin only (TESTING 239).
+func TestRouteTable_UserLog(t *testing.T) {
+	n := 0
+	for _, rt := range Routes() {
+		if rt.Path == adminPrefix+"users/{account}/log" {
+			n++
+			if rt.Method != http.MethodGet || rt.MinRole != admin || !rt.Session || rt.Sensitive {
+				t.Errorf("%+v", rt)
+			}
+		}
+	}
+	if n != 1 {
+		t.Errorf("%d routes of the log", n)
+	}
 }
 
 // TestRouteTable_SPEC211 pins the roles and the sensitive actions of the

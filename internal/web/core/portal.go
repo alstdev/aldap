@@ -90,6 +90,9 @@ type PortalAccount struct {
 	// Directory is the own entry of a user of the own directory; nil
 	// outside server.mode = standalone.
 	Directory *PortalDirectory `json:"directory,omitempty"`
+	// Privacy holds the data requests and the changes of the data; nil
+	// without the personal data section.
+	Privacy *PortalPrivacy `json:"privacy,omitempty"`
 }
 
 // PortalDirectory is the own entry of a user of the own directory.

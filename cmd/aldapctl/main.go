@@ -127,6 +127,13 @@ type opts struct {
 	noticeVersion int
 	user          string
 	setList       stringList
+	closed        bool
+	reqType       string
+	note          string
+	received      string
+	comment       string
+	outcome       string
+	answer        string
 }
 
 // stringList is a flag that may be given several times.
@@ -193,6 +200,13 @@ var optFlagDocs = map[string]flagDoc{
 	"version":       {"version", "N", "the version of the data processing notice"},
 	"user":          {"user", "NAME", "the user name of a person"},
 	"set":           {"set", "KEY=VALUE", "set a value kept in the store; repeat for more; an empty value returns to the configuration"},
+	"closed":        {"closed", "", "closed requests instead of those waiting for an answer"},
+	"type":          {"type", "TYPE", "copy, rectify, erase or object"},
+	"note":          {"note", "TEXT", "how the request came, at most 256 characters"},
+	"received":      {"received", "DATE", "the day the request came, YYYY-MM-DD (default: today)"},
+	"comment":       {"comment", "TEXT", "what the person asks, at most 1000 characters"},
+	"outcome":       {"outcome", "done|refused", "the decision on the request"},
+	"answer":        {"answer", "TEXT", "the answer the person sees, at most 2000 characters"},
 }
 
 // command is one CLI command (SPEC §8).
@@ -276,6 +290,11 @@ var commands = []command{
 	{name: "privacy notice draft", summary: "save the texts of the notice from --texts as the draft; people see them once published", mutating: true, flags: []string{"texts"}, run: cmdPrivacyDraft},
 	{name: "privacy notice publish", summary: "publish the draft as the next version; everyone reads it at the next sign-in", mutating: true, run: cmdPrivacyPublish},
 	{name: "privacy acknowledgements", summary: "records of acknowledgement of one --version or one --user as CSV", flags: []string{"version", "user", "out", "force"}, run: cmdPrivacyAcks},
+	{name: "privacy requests", summary: "requests of people about their data waiting for an answer, or --closed", flags: []string{"closed", "json"}, run: cmdPrivacyRequests},
+	{name: "privacy request", args: "<id>", summary: "one request about personal data", flags: []string{"json"}, min: 1, max: 1, run: cmdPrivacyRequest},
+	{name: "privacy request add", summary: "register a request that came in writing (--user, --type, --note)", mutating: true, flags: []string{"user", "type", "note", "received", "comment", "json"}, run: cmdPrivacyRequestAdd},
+	{name: "privacy request close", args: "<id>", summary: "record the decision on a request: --outcome done or refused, with --answer", mutating: true, flags: []string{"outcome", "answer", "json"}, min: 1, max: 1, run: cmdPrivacyRequestClose},
+	{name: "privacy log", args: "<user>", summary: "actions with the personal data of a person: who, when, what and why", flags: []string{"json"}, min: 1, max: 1, run: cmdPrivacyLog},
 	{name: "privacy settings", summary: "settings of [privacy] in force and where each comes from", flags: []string{"json"}, run: cmdPrivacySettings},
 	{name: "privacy settings set", summary: "change settings of [privacy] kept in the store (--set KEY=VALUE)", mutating: true, flags: []string{"set"}, run: cmdPrivacySettingsSet},
 	{name: "admin init", summary: "create the password hash and 2FA secret files of the emergency administrator of the panel in --dir (offline)", flags: []string{"dir"}, run: cmdAdminInit},
@@ -387,6 +406,13 @@ func newFlagSet(o *opts) *flag.FlagSet {
 	fs.IntVar(&o.noticeVersion, "version", 0, "")
 	fs.StringVar(&o.user, "user", "", "")
 	fs.Var(&o.setList, "set", "")
+	fs.BoolVar(&o.closed, "closed", false, "")
+	fs.StringVar(&o.reqType, "type", "", "")
+	fs.StringVar(&o.note, "note", "", "")
+	fs.StringVar(&o.received, "received", "", "")
+	fs.StringVar(&o.comment, "comment", "", "")
+	fs.StringVar(&o.outcome, "outcome", "", "")
+	fs.StringVar(&o.answer, "answer", "", "")
 	return fs
 }
 

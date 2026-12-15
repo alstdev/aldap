@@ -27,7 +27,8 @@
         "totp_enrolled", "totp_reset", "self_enrolled",
         "web_login_ok", "web_login_fail", "web_blocked",
         "admin_action", "settings_changed",
-        "dir_changed", "dir_import", "notice_published", "notice_acknowledged"
+        "dir_changed", "dir_import", "notice_published", "notice_acknowledged",
+        "data_request_created", "data_request_reminder", "data_request_closed"
       ]
     },
     "level": { "type": "string", "enum": ["low", "medium", "high"] },
@@ -149,6 +150,56 @@
             "additionalProperties": false,
             "properties": {
               "version": { "type": "integer", "minimum": 1 },
+              "by": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "data_request_created" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["type", "source"],
+            "additionalProperties": false,
+            "properties": {
+              "type": { "enum": ["copy", "rectify", "erase", "object"] },
+              "source": { "enum": ["page", "letter"] }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "data_request_reminder" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["type", "term", "date"],
+            "additionalProperties": false,
+            "properties": {
+              "type": { "enum": ["copy", "rectify", "erase", "object"] },
+              "term": { "enum": ["consider", "fulfill"] },
+              "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "data_request_closed" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["type", "outcome", "by"],
+            "additionalProperties": false,
+            "properties": {
+              "type": { "enum": ["copy", "rectify", "erase", "object"] },
+              "outcome": { "enum": ["done", "refused"] },
               "by": { "type": "string" }
             }
           }
@@ -355,7 +406,7 @@
             "required": ["action", "target", "by", "role"],
             "additionalProperties": false,
             "properties": {
-              "action": { "enum": ["block", "unblock", "link_create", "link_revoke", "totp_reset", "unlock", "transition_set", "transition_reset", "admin_link_create", "settings_change", "sync_approve", "sync_reject", "dir_create", "dir_update", "dir_delete", "dir_restore", "dir_bulk", "dir_import", "dir_capture_set", "dir_capture_reset", "notice_draft", "acks_export"] },
+              "action": { "enum": ["block", "unblock", "link_create", "link_revoke", "totp_reset", "unlock", "transition_set", "transition_reset", "admin_link_create", "settings_change", "sync_approve", "sync_reject", "dir_create", "dir_update", "dir_delete", "dir_restore", "dir_bulk", "dir_import", "dir_capture_set", "dir_capture_reset", "notice_draft", "acks_export", "request_register", "request_close"] },
               "target": { "type": "string" },
               "by": { "type": "string" },
               "role": { "enum": ["viewer", "operator", "admin"] }

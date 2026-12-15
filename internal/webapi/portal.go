@@ -103,6 +103,9 @@ type PortalAccount struct {
 	// Directory is the own entry in server.mode = standalone; absent
 	// elsewhere.
 	Directory *PortalDirectory `json:"directory,omitempty"`
+	// Privacy holds the data requests and the changes of the data of the
+	// person (server.mode = vault or standalone).
+	Privacy *PortalPrivacy `json:"privacy,omitempty"`
 }
 
 // Portal is what the daemon provides for the user page. It follows the
@@ -472,7 +475,7 @@ func (s *Server) handlePortalSession(w http.ResponseWriter, _ *http.Request, c *
 	writeJSON(w, s.portalSession(c.sess))
 }
 
-func (s *Server) handlePortalAccount(w http.ResponseWriter, _ *http.Request, c *call) {
+func (s *Server) handlePortalAccount(w http.ResponseWriter, r *http.Request, c *call) {
 	p, ok := s.portal(w)
 	if !ok {
 		return
@@ -481,6 +484,14 @@ func (s *Server) handlePortalAccount(w http.ResponseWriter, _ *http.Request, c *
 	if err != nil {
 		s.panelError(w, err)
 		return
+	}
+	if s.o.Privacy != nil {
+		priv, err := s.o.Privacy.PortalPrivacy(r.Context(), c.sess.key)
+		if err != nil {
+			s.privacyError(w, err)
+			return
+		}
+		out.Privacy = &priv
 	}
 	writeJSON(w, out)
 }

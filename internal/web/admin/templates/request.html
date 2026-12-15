@@ -1,0 +1,57 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+<div class="head head-start">
+<nav class="crumbs" aria-label="{{.T "user.path"}}">{{template "crumbs" .Crumbs}}</nav>
+<h1>{{.Type}}</h1>
+<div class="title-row">{{template "chip" .State}}</div>
+</div>
+{{if .Notice}}{{template "notice" .Notice}}{{end}}
+<div class="cards cards-wide">
+<section class="card card-full" aria-labelledby="rq-h">
+<h2 id="rq-h">{{.T "request.section.request"}}</h2>
+<dl class="values">
+<div><dt>{{.T "request.col.person"}}</dt><dd>{{if .PersonHref}}<a class="strong" href="{{.PersonHref}}">{{.Person}}</a>{{else}}<span class="strong">{{.Person}}</span>{{end}} <span class="mono small">{{.UserName}}</span></dd></div>
+<div><dt>{{.T "request.col.sent"}}</dt><dd>{{.Sent}}</dd></div>
+{{if .Note}}<div><dt>{{.T "request.note"}}</dt><dd>{{.Note}}</dd></div>
+{{end}}<div><dt>{{.T "request.col.consider"}}</dt><dd>{{.Consider}}</dd></div>
+<div><dt>{{.T "request.col.due"}}</dt><dd>{{.Due}}</dd></div>
+{{if .Comment}}<div><dt>{{.T "request.comment"}}</dt><dd class="pre-line">{{.Comment}}</dd></div>
+{{end}}</dl>
+</section>
+<section class="card card-full" aria-labelledby="an-h">
+<h2 id="an-h">{{.T "request.section.decision"}}</h2>
+{{if .Open}}{{if .Copy}}<span class="small muted">{{.T "request.copy.check"}}</span>
+<form class="form-fill" method="post" action="/privacy/requests/close" data-once>
+{{template "csrf" .}}
+<input type="hidden" name="id" value="{{.ID}}">
+<input type="hidden" name="outcome" value="refused">
+<div class="actions">
+<button class="btn-plain btn-danger" type="submit">{{.T "request.copy.refuse"}}</button>
+</div>
+</form>{{else}}<span class="small muted">{{.T "request.decision.text"}}</span>
+{{if .PersonHref}}<a class="btn-plain" href="{{.PersonHref}}">{{.T "request.decision.card"}}</a>
+{{end}}<form class="form-fill" method="post" action="/privacy/requests/close" data-once>
+{{template "csrf" .}}
+<input type="hidden" name="id" value="{{.ID}}">
+<div class="field">
+<label for="answer">{{.T "request.answer.label"}}</label>
+<span class="hint" id="answer-hint">{{.AnswerHint}}</span>
+<textarea class="input input-area" id="answer" name="answer" rows="4" maxlength="{{.Max}}" aria-describedby="answer-hint{{if .AnswerError}} answer-error{{end}}"{{if .AnswerError}} aria-invalid="true" autofocus{{end}}>{{.Answer}}</textarea>
+{{if .AnswerError}}<span class="field-error" id="answer-error">{{.AnswerError}}</span>{{end}}
+</div>
+<div class="actions">
+<button class="btn" type="submit" name="outcome" value="done">{{.T "request.outcome.done"}}</button>
+<button class="btn-plain btn-danger" type="submit" name="outcome" value="refused">{{.T "request.outcome.refused"}}</button>
+</div>
+</form>{{end}}{{else}}<dl class="values">
+<div><dt>{{.T "request.col.closed"}}</dt><dd>{{.ClosedAt}}</dd></div>
+<div><dt>{{.T "request.col.outcome"}}</dt><dd>{{template "chip" .Outcome}}</dd></div>
+{{if .Reply}}<div><dt>{{.T "request.answer.label"}}</dt><dd class="pre-line">{{.Reply}}</dd></div>
+{{end}}</dl>{{end}}
+</section>
+</div>
+</main>
+</div>
+{{template "foot" .}}{{end}}

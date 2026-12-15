@@ -574,8 +574,9 @@ type AckFilter struct {
 
 // AcksCSV exports the records of acknowledgement as CSV: user name,
 // version, time (RFC 3339, UTC), sorted by user name and version. It
-// returns the number of rows.
-func (s *Service) AcksCSV(f AckFilter) ([]byte, int, error) {
+// returns the number of rows. The export is written to the log of actions
+// with personal data of every person in it, with the actor of ctx.
+func (s *Service) AcksCSV(ctx context.Context, f AckFilter) ([]byte, int, error) {
 	if (f.Version > 0) == (f.Account != "") {
 		return nil, 0, fmt.Errorf("%w: choose one version or one person", ErrInvalid)
 	}
@@ -584,11 +585,8 @@ func (s *Service) AcksCSV(f AckFilter) ([]byte, int, error) {
 			return nil, 0, err
 		}
 	}
-	type row struct {
-		name string
-		ack  Ack
-	}
-	var rows []row
+	var rows []ackRow
+	var keys []string
 	err := s.st.ForEach(store.BucketNoticeAcks, func(key string, raw []byte) error {
 		var r ackRecord
 		if err := json.Unmarshal(raw, &r); err != nil {
@@ -597,16 +595,43 @@ func (s *Service) AcksCSV(f AckFilter) ([]byte, int, error) {
 		if f.Account != "" && !strings.EqualFold(r.Name, f.Account) && (f.Key == "" || key != f.Key) {
 			return nil
 		}
+		found := false
 		for _, a := range r.Acks {
 			if f.Version == 0 || a.Version == f.Version {
-				rows = append(rows, row{r.Name, a})
+				rows = append(rows, ackRow{r.Name, a})
+				found = true
 			}
+		}
+		if found {
+			keys = append(keys, key)
 		}
 		return nil
 	})
 	if err != nil {
 		return nil, 0, err
 	}
+	out, err := writeAcks(rows)
+	if err != nil {
+		return nil, 0, err
+	}
+	actor := ActorOf(ctx)
+	for _, k := range keys {
+		if err := s.plog.Record(k, LogEntry{Action: ActExport, What: []string{ExportAcks}, By: actor.By, Role: actor.Role, Purpose: PurposeRecords}); err != nil {
+			return nil, 0, fmt.Errorf("privacy: log of the export: %w", err)
+		}
+	}
+	return out, len(rows), nil
+}
+
+// ackRow is a row of the export of acknowledgements.
+type ackRow struct {
+	name string
+	ack  Ack
+}
+
+// writeAcks writes the rows of acknowledgements as CSV, sorted by user
+// name and version.
+func writeAcks(rows []ackRow) ([]byte, error) {
 	sort.Slice(rows, func(i, j int) bool {
 		if rows[i].name != rows[j].name {
 			return rows[i].name < rows[j].name
@@ -616,7 +641,7 @@ func (s *Service) AcksCSV(f AckFilter) ([]byte, int, error) {
 	var buf bytes.Buffer
 	w := csv.NewWriter(&buf)
 	if err := w.Write([]string{"account", "version", "acknowledged_at"}); err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	for _, r := range rows {
 		// A user name that starts like a formula is written as text, so a
@@ -626,9 +651,12 @@ func (s *Service) AcksCSV(f AckFilter) ([]byte, int, error) {
 			name = "'" + name
 		}
 		if err := w.Write([]string{name, strconv.Itoa(r.ack.Version), r.ack.At.UTC().Format(time.RFC3339)}); err != nil {
-			return nil, 0, err
+			return nil, err
 		}
 	}
 	w.Flush()
-	return buf.Bytes(), len(rows), w.Error()
+	if err := w.Error(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }

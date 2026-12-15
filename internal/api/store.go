@@ -53,6 +53,12 @@ type Vault interface {
 	UserLink(ctx context.Context, account, by string) (UserLink, error)
 	// UserTOTPReset disconnects the 2FA of an account.
 	UserTOTPReset(ctx context.Context, account, by string) error
+	// UserLog returns a page of the log of actions with personal data of
+	// an account (SPEC §27.6).
+	UserLog(ctx context.Context, account string, offset, limit int) (PrivacyLog, error)
+	// CardViewed records a view of the card of a user of the own
+	// directory in the log.
+	CardViewed(ctx context.Context, dirID string)
 }
 
 // StoreStatus is GET /v1/store: the state of the store, never a key.

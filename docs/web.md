@@ -202,7 +202,7 @@ from the pages, not merely disabled.
 | Connecting 2FA | `/connect` | the one-time link of an administrator, then the QR code and the key for the authenticator application and the check of the first code |
 | Overview | `/` | directory servers, directory copy and an update on hold, password storage, blocks, applications, the ten latest events, settings weaker than recommended |
 | Users | `/users` | the accounts of the directory copies, 25 on a page: access, own password, authenticator app, last sign-in; search by name (`q`), filters (`filter`: `blocked`, `disabled`, `no_password`, `locked`; in `standalone` `moved_no_password`, the moved users without a password, while there are any) with the number of accounts behind each, pages (`page`) |
-| Card of a user | `/users/card?account=<DN>` | access in the directory and here, who blocked the account and why, temporary locks, own password (where a moved password came from, «Must be changed» for one that breaks the rules, and for a moved user without one until when signing in with the password of the directory server keeps it), authenticator app, the history the event buffer still holds |
+| Card of a user | `/users/card?account=<DN>` | access in the directory and here, who blocked the account and why, temporary locks, own password (where a moved password came from, «Must be changed» for one that breaks the rules, and for a moved user without one until when signing in with the password of the directory server keeps it), authenticator app, the history the event buffer still holds; for the role `admin` with `[store]` the log of actions with personal data, five entries on a page (`log=<page>`) |
 | Held update | `/sync?app=<profile>` | an update of a directory copy that is on hold: the number of users now and after it, the accounts that would lose access (the first 200) |
 | Locks | `/locks` | temporary locks of accounts and addresses; blocks set here with the reason, the author and the end |
 | Events | `/events` | the 200 newest events of the buffer; `show` selects a group: `sign-ins`, `blocks`, `attacks`, `passwords`, `administrators`, `service` |
@@ -211,6 +211,9 @@ from the pages, not merely disabled.
 | Settings | `/settings` | the values in force, for the role `admin` as a form: lifetime of one-time links; in `vault` and `standalone` also the password policy, the password generator, the texts of the password page and the address of its terms of use (`https://` only), and the state of the NT hashes, read-only (`docs/vault.md` «NT hashes»); in `vault` and `standalone` also «Personal data»: the name of the data controller, the contact for questions about personal data and the terms in days, each with its bounds |
 | Data processing notice | `/privacy/notice` | in `vault` and `standalone`, for the role `admin`, under the menu item «Personal data»: the version in force and how many people read it, why it is out of date, the draft texts in Ukrainian and English, the parts that the service fills in itself, the publication of the next version and the export of the records of who read which version |
 | Preview of the notice | `/privacy/notice/preview?lang=uk\|en` | the next version of the notice as people will see it, in the chosen language |
+| Data requests | `/privacy/requests`, `?state=closed` | in `vault` and `standalone`, for the role `admin`, the first tab of «Personal data»: the requests waiting for an answer with the terms to consider and to fulfill (a term that is near or passed is marked), or the closed ones with the decision; the button to register a written request |
+| Data request | `/privacy/requests/request?id=<id>` | who sent it, what is asked, how it came, the comment, the terms; while it is open, the answer and «Done» or «Refuse»; for a copy only «Refuse: the identity could not be confirmed» |
+| Written request | `/privacy/requests/new` | the user name (an account without access too), what the person asks for, how the request came, the date of receipt (not later than today) and the comment |
 | Licences | `/licenses` | the licence of the program and of every third-party component built into the container, each with its full text: the list of the user page. Any role; no menu item, the bottom line leads here |
 
 An address the pages do not link (an unknown filter, a page number that is not a number, an account
@@ -232,7 +235,7 @@ attribute name of a custom field.
 | Page | Address | Shows |
 |---|---|---|
 | Directory | `/directory?unit=<id>` | the tree of units with the number of users of each; the users and groups of the chosen unit, 25 on a page (`page`), selected by `show`: `all`, `users`, `groups`, `marked` (marked for deletion); the forms of a new unit inside (`open=new`), of renaming or moving the unit (`open=rename`) and of deleting an empty unit; check boxes for mass actions |
-| Card of a user | `/directory/user?id=<id>` | access in the directory and here, own password, authenticator app, the details with the custom fields, the groups (direct and through other groups), SSH keys, Linux fields, deletion and the history of changes; a user marked for deletion shows when the deletion becomes final and the restore |
+| Card of a user | `/directory/user?id=<id>` | access in the directory and here, own password, authenticator app, the details with the custom fields, the groups (direct and through other groups), SSH keys, Linux fields, deletion and the history of changes; a user marked for deletion shows when the deletion becomes final and the restore; for the role `admin` the log of actions with personal data, five entries on a page (`log=<page>`) |
 | New user | `/directory/user/new?unit=<id>` | the form of a user: account, contacts, work, access, Linux fields (with `[directory.posix] enabled`), custom fields |
 | Change a user | `/directory/user/edit?id=<id>` | the same form with the values of the user |
 | Groups | `/groups` | the groups of the whole directory, 50 on a page (`page`), with the unit, the number of direct members and the group number; search by the name or the description (`q`), `show=marked` for the groups marked for deletion |
@@ -271,6 +274,8 @@ role again with every call.
 | Save the draft of the notice | data processing notice (`vault`, `standalone`) | `POST /privacy/notice/draft` | admin |
 | Publish the next version of the notice, with a 2FA code | data processing notice (`vault`, `standalone`) | `POST /privacy/notice/publish` | admin |
 | Download who read a version, or which versions a person read (CSV), with a 2FA code | data processing notice (`vault`, `standalone`) | `POST /privacy/notice/acknowledgements` | admin |
+| Register a written request | data requests (`vault`, `standalone`) | `POST /privacy/requests/new` | admin |
+| Close a request as done or refused, with the answer | data request (`vault`, `standalone`) | `POST /privacy/requests/close` | admin |
 | Create a unit inside | directory (`standalone`) | `POST /directory/units` | admin |
 | Rename or move a unit | directory (`standalone`) | `POST /directory/units/change` | admin |
 | Delete an empty unit | directory (`standalone`) | `POST /directory/units/delete` | admin |
@@ -370,7 +375,7 @@ from the settings of the panel, and never the name of the product.
 | 2FA code | `/sign-in/code` | the second step of the sign-in of an account with an authenticator app: the code, «Sign in with another account», the contacts of the IT support |
 | Setting a password | `/set-password` | step 1: the name and the code of a password link; a password link leads here with its code after `#` |
 | New password | `/set-password/new`, `/new-password` | the rules of the password policy in force with the full list of symbols, the new password and its repeat. The first address is step 2 of a password link; the second one is for an account that signed in with its current work password during a transition period, or whose password must be changed (with the reason above the form) |
-| Account | `/` | access to the work applications, when the password was changed, whether an authenticator app is connected, the ways to the two pages below, sign-out |
+| Account | `/` | access to the work applications, when the password was changed, whether an authenticator app is connected, the ways to the two pages below, sign-out; with `[store]` in `vault` and `standalone` also the banner «There is an answer to your request» until the answer is opened, «Data requests» (the requests of the person and «Send a request» while a type is free) and «Changes of your data» (one row per day and kind for the last `privacy.change_notice_days` days: changed, deleted, processing restricted; who made a change is not shown, and the actions of the person are not listed) |
 | Changing the password | `/password` | the current password, the 2FA code of an account with an authenticator app, the rules, the new password and its repeat |
 | Connecting an authenticator app | `/app` | the QR code, the address for an application on the same device, the account name and the key to type; then the password and the first code of the application |
 | New SSH key | `/keys/new` | the public key (one line of a file ending in `.pub`), the accepted kinds, the current password and the 2FA code |
@@ -378,6 +383,8 @@ from the settings of the panel, and never the name of the product.
 | Changing the details | `/details` | the fields of the directory the person changes, with their values, the current password and the 2FA code |
 | Data processing notice, step of the sign-in | `/sign-in/notice` | the version in force that the person has not read yet: who processes the data, what for, on which legal ground, which data, who receives it, how long it is kept, the rights of the person and whom to ask; «I have read it» and sign-out. It comes after the 2FA code and before a password that must be set; the account page opens only after it |
 | Data processing notice | `/notice` | the version in force, without sign-in; «not found» before the first version |
+| New data request | `/requests/new` | the four types (a copy of the data, correcting, deleting or restricting, an objection); a type that waits for an answer is disabled; the comment, required for every type except a copy |
+| Data request | `/request?id=<id>` | the type, when it was sent, the comment of the person; while it is open, the date by which the answer appears; then the date of the answer, the decision, the answer, where to write when the person disagrees and that a complaint can go to the personal data protection authority or a court. A request of another person is «not found» |
 | Licences | `/licenses` | the licence of the program and of every third-party component built into the container, each with its full text. The page needs no sign-in and works while the core does not answer; every other page links to it at the bottom |
 
 In the password link flow the person who has not read the version in force reads it after the

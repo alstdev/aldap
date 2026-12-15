@@ -87,6 +87,16 @@ const (
 	// NoticeAcknowledged reports that a person read the current version
 	// of the notice.
 	NoticeAcknowledged = "notice_acknowledged"
+	// DataRequestCreated reports a new data request of a person (SPEC
+	// §27.4); it names the type and where it came from, never the person
+	// or the comment.
+	DataRequestCreated = "data_request_created"
+	// DataRequestReminder reports that a term of an open data request is
+	// near: 2 working days before «consider», 5 days before «fulfill».
+	DataRequestReminder = "data_request_reminder"
+	// DataRequestClosed reports the decision on a data request, without the
+	// answer.
+	DataRequestClosed = "data_request_closed"
 )
 
 // Levels.

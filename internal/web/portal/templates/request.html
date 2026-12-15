@@ -1,0 +1,23 @@
+{{define "content"}}{{template "top" .}}
+<main class="column column-card">
+<h1>{{.Type}}</h1>
+{{if .JustSent}}{{template "chip" .SentChip}}
+{{end}}<dl class="values values-one">
+<div><dt>{{.T "request.col.sent"}}</dt><dd>{{.Sent}}</dd></div>
+{{if .Comment}}<div><dt>{{.T "portal.request.your_comment"}}</dt><dd class="pre-line">{{.Comment}}</dd></div>
+{{end}}{{if .Open}}<div><dt>{{.T "portal.request.state"}}</dt><dd>{{.T "request.state.open"}}</dd></div>
+{{else}}<div><dt>{{.T "portal.request.answered"}}</dt><dd>{{.Answered}}</dd></div>
+<div><dt>{{.T "request.col.outcome"}}</dt><dd>{{template "chip" .Outcome}}</dd></div>
+{{end}}</dl>
+{{if .Open}}<span class="strong">{{.T "portal.request.due" "date" .Due}}</span>
+{{else if .CopyRefused}}<section class="panel" aria-labelledby="an-h">
+<h2 id="an-h">{{.T "request.answer.label"}}</h2>
+<span>{{.T "portal.request.copy_refused"}}{{if .Contact}} <span class="mono">{{.Contact}}</span>{{end}}</span>
+</section>
+{{else}}{{if .Answer}}<section class="panel" aria-labelledby="an-h">
+<h2 id="an-h">{{.T "request.answer.label"}}</h2>
+<span class="pre-line">{{.Answer}}</span>
+</section>
+{{end}}<span class="lead">{{if .Contact}}{{.T "portal.request.disagree"}} <span class="mono">{{.Contact}}</span>. {{end}}{{.T "portal.request.complain"}}</span>
+{{end}}<a class="link link-start" href="/">{{.T "portal.back"}}</a>
+</main>{{template "foot" .}}{{end}}

@@ -20,6 +20,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -48,7 +49,7 @@ const (
 
 // SchemaVersion is the newest schema this binary reads and writes.
 // Migrations only add; a newer schema is refused.
-const SchemaVersion = 5
+const SchemaVersion = 6
 
 // Buckets of vault.db known to this schema.
 const (
@@ -80,13 +81,19 @@ const (
 	// BucketNoticeAcks holds the records of acknowledgement of the data
 	// processing notice (SPEC §27.2), keyed by account key (schema 5).
 	BucketNoticeAcks = "notice_acks"
+	// BucketPrivacyLog holds the log of actions with personal data (SPEC
+	// §27.6), keyed by account key, time and a random suffix (schema 6).
+	BucketPrivacyLog = "privacy_log"
+	// BucketDataRequests holds the data requests of people (SPEC §27.4),
+	// keyed by request id (schema 6).
+	BucketDataRequests = "data_requests"
 	// BucketReplica holds the directory copy of each profile, keyed by
 	// profile name. It lives in replica.db.
 	BucketReplica = "replica"
 )
 
 // dataBuckets are created by Init and by the migrations.
-var dataBuckets = []string{BucketBlocks, BucketAdmins, BucketPasswords, BucketLinks, BucketTOTP, BucketSettings, BucketWebCounters, BucketPrivacy, BucketNoticeAcks}
+var dataBuckets = []string{BucketBlocks, BucketAdmins, BucketPasswords, BucketLinks, BucketTOTP, BucketSettings, BucketWebCounters, BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests}
 
 // Sentinel errors, matched with errors.Is. None of them carries a value
 // of a record or a key.
@@ -545,6 +552,38 @@ func (s *Store) Put(bucket, key string, value []byte) error {
 	})
 }
 
+// PutMany seals and stores records in bucket in one transaction.
+func (s *Store) PutMany(bucket string, records map[string][]byte) error {
+	aead, err := s.key()
+	if err != nil {
+		return err
+	}
+	if len(records) == 0 {
+		return nil
+	}
+	sealed := make(map[string][]byte, len(records))
+	for k, v := range records {
+		if k == "" {
+			return errors.New("empty record key")
+		}
+		if sealed[k], err = seal(aead, bucket, k, v); err != nil {
+			return err
+		}
+	}
+	return s.updateIn(bucket, func(tx *bolt.Tx) error {
+		b, err := tx.CreateBucketIfNotExists([]byte(bucket))
+		if err != nil {
+			return err
+		}
+		for k, v := range sealed {
+			if err := b.Put([]byte(k), v); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // ReplaceBucket replaces every record of bucket with records in one
 // transaction: a reader sees the old set or the new one, never a mix.
 func (s *Store) ReplaceBucket(bucket string, records map[string][]byte) error {
@@ -640,6 +679,56 @@ func (s *Store) ForEach(bucket string, fn func(key string, value []byte) error) 
 			return fn(string(k), pt)
 		})
 	})
+}
+
+// ForEachPrefix calls fn with every record of bucket whose key starts with
+// prefix, in key order. A record that does not open stops the walk with
+// ErrCorrupted.
+func (s *Store) ForEachPrefix(bucket, prefix string, fn func(key string, value []byte) error) error {
+	aead, err := s.key()
+	if err != nil {
+		return err
+	}
+	return s.viewIn(bucket, func(tx *bolt.Tx) error {
+		b := tx.Bucket([]byte(bucket))
+		if b == nil {
+			return nil
+		}
+		c := b.Cursor()
+		p := []byte(prefix)
+		for k, v := c.Seek(p); k != nil && bytes.HasPrefix(k, p); k, v = c.Next() {
+			if v == nil {
+				continue // nested bucket
+			}
+			pt, err := unseal(aead, bucket, string(k), v)
+			if err != nil {
+				return err
+			}
+			if err := fn(string(k), pt); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// HasPrefix reports whether bucket holds a key that starts with prefix;
+// it opens no record.
+func (s *Store) HasPrefix(bucket, prefix string) (bool, error) {
+	if _, err := s.key(); err != nil {
+		return false, err
+	}
+	found := false
+	err := s.viewIn(bucket, func(tx *bolt.Tx) error {
+		b := tx.Bucket([]byte(bucket))
+		if b == nil {
+			return nil
+		}
+		k, _ := b.Cursor().Seek([]byte(prefix))
+		found = k != nil && bytes.HasPrefix(k, []byte(prefix))
+		return nil
+	})
+	return found, err
 }
 
 // Keys lists the record keys of bucket; it works while the store is locked.

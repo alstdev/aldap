@@ -711,6 +711,116 @@ components:
         password_set: { type: string, format: date-time, description: when the own password was set }
         totp: { type: boolean, description: 2FA is connected }
         directory: { $ref: "#/components/schemas/PortalDirectory" }
+        privacy: { $ref: "#/components/schemas/PortalPrivacy" }
+    PortalPrivacy:
+      type: object
+      required: [requests, answered, changes, change_days]
+      description: The data requests of the person and the changes of its data; only in vault and standalone modes.
+      properties:
+        requests: { type: array, items: { $ref: "#/components/schemas/PortalRequest" } }
+        answered: { type: boolean, description: an answer waits to be opened }
+        changes:
+          type: array
+          description: the changes in the last change_days days, one per day and kind, newest first
+          items:
+            type: object
+            required: [at, kind]
+            properties:
+              at: { type: string, format: date-time }
+              kind: { type: string, enum: [change, delete, restrict] }
+        change_days: { type: integer }
+    PortalRequest:
+      type: object
+      required: [id, type, source, created, due, seen]
+      properties:
+        id: { type: string }
+        type: { type: string, enum: [copy, rectify, erase, object] }
+        source: { type: string, enum: [page, letter] }
+        comment: { type: string, description: the text of the person; absent for a written request }
+        created: { type: string, format: date-time }
+        due: { type: string, format: date, description: the date by which the answer appears }
+        closed: { type: string, format: date-time }
+        outcome: { type: string, enum: [done, refused] }
+        answer: { type: string }
+        seen: { type: boolean }
+        contact: { type: string, description: "privacy.contact; GET /v1/web/portal/requests/{id} only" }
+    PortalRequestNew:
+      type: object
+      required: [type]
+      properties:
+        type: { type: string, enum: [copy, rectify, erase, object] }
+        comment: { type: string, maxLength: 1000 }
+        lang: { type: string, enum: [en, uk], description: the language of the page }
+    DataRequest:
+      type: object
+      required: [id, account, type, source, created, consider, due]
+      properties:
+        id: { type: string }
+        account: { type: string }
+        name: { type: string, description: the display name while the account is known }
+        dir_id: { type: string, description: the entryUUID of a user of the own directory }
+        type: { type: string, enum: [copy, rectify, erase, object] }
+        source: { type: string, enum: [page, letter] }
+        note: { type: string, description: how a written request came }
+        comment: { type: string }
+        lang: { type: string }
+        created: { type: string, format: date-time }
+        registered_by: { type: string }
+        consider: { type: string, format: date }
+        due: { type: string, format: date }
+        closed: { type: string, format: date-time }
+        outcome: { type: string, enum: [done, refused] }
+        answer: { type: string }
+        closed_by: { type: string }
+        seen: { type: boolean }
+        reminded: { type: array, items: { type: string, enum: [consider, fulfill] } }
+    DataRequests:
+      type: object
+      required: [items, open, closed]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/DataRequest" } }
+        open: { type: integer }
+        closed: { type: integer }
+    DataRequestNew:
+      type: object
+      required: [account, type, note]
+      properties:
+        account: { type: string }
+        type: { type: string, enum: [copy, rectify, erase, object] }
+        note: { type: string, maxLength: 256 }
+        received: { type: string, format: date }
+        comment: { type: string, maxLength: 1000 }
+    DataRequestClose:
+      type: object
+      required: [outcome]
+      properties:
+        outcome: { type: string, enum: [done, refused] }
+        answer: { type: string, maxLength: 2000 }
+    PrivacyLog:
+      type: object
+      required: [account, total, entries]
+      properties:
+        account: { type: string }
+        total: { type: integer }
+        entries:
+          type: array
+          items:
+            type: object
+            required: [t, a, p]
+            properties:
+              t: { type: string, format: date-time }
+              a: { type: string, enum: [collect, change, view, export, delete, restrict] }
+              w: { type: array, items: { type: string }, description: the fields of a change, the kind of an export or of a collection }
+              by: { type: string, description: the administrator or the token; absent for the system }
+              role: { type: string, description: "viewer, operator, admin, or api for a token" }
+              p: { type: string, enum: [records, account, request] }
+              r:
+                type: object
+                description: the request the action answers
+                properties:
+                  id: { type: string }
+                  type: { type: string }
+                  created: { type: string, format: date-time }
     PortalDirectory:
       type: object
       required: [version, keys]
@@ -1797,6 +1907,72 @@ paths:
         "400": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
+  /v1/privacy/requests:
+    get:
+      x-scope: admin
+      parameters:
+        - { name: state, in: query, schema: { type: string, enum: [open, closed] }, description: open by default }
+      description: |
+        The data requests of people of one state: the open ones by the term of consideration,
+        the closed ones newest first, with the count of both.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DataRequests" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    post:
+      x-scope: admin
+      description: |
+        Registers a written request of any account, one without access included. The note on how
+        the request came is required; the date of receipt is not later than today. 409
+        request_open while a request of this type of the person waits for an answer. Emits
+        data_request_created with the type and the source only.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DataRequestNew" } } } }
+      responses:
+        "201": { description: registered, content: { application/json: { schema: { $ref: "#/components/schemas/DataRequest" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/privacy/requests/{id}:
+    get:
+      x-scope: admin
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      description: One data request.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DataRequest" } } } }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    post:
+      x-scope: admin
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      description: |
+        Closes a request: done or refused. The answer (at most 2000 characters) is required for a
+        request sent on the user page; a request for a copy is only refused, when the request could
+        not be confirmed as the person's. 409 request_closed for a closed request. Emits
+        data_request_closed with the type, the outcome and the token, without the answer.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DataRequestClose" } } } }
+      responses:
+        "200": { description: closed, content: { application/json: { schema: { $ref: "#/components/schemas/DataRequest" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/privacy/log:
+    get:
+      x-scope: admin
+      parameters:
+        - { name: account, in: query, required: true, schema: { type: string }, description: the user name }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500 }, description: 50 by default }
+      description: |
+        A page of the log of actions with personal data of one person, the newest entries first.
+        Served with any [store], proxy mode included (views of the user card only).
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PrivacyLog" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/dir/ous:
     get:
       x-scope: dir:read
@@ -2266,6 +2442,22 @@ paths:
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/users/{account}/log:
+    get:
+      x-scope: web:admin
+      parameters:
+        - { name: account, in: path, required: true, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1 }, description: "a page of 5 entries; 1 by default" }
+      description: |
+        The section «Log of actions with personal data» of the user card: a page of the log, the
+        newest entries first. Served with any [store], proxy mode included. Role admin.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PrivacyLog" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/web/admin/users/{account}/block:
     post:
       x-scope: web:admin
@@ -2510,6 +2702,60 @@ paths:
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/privacy/requests:
+    get:
+      x-scope: web:admin
+      parameters:
+        - { name: state, in: query, schema: { type: string, enum: [open, closed] }, description: open by default }
+      description: The data requests of one state with the count of both. Role admin.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DataRequests" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    post:
+      x-scope: web:admin
+      description: |
+        Registers a written request, as POST /v1/privacy/requests. Emits admin_action
+        request_register with the request id. Role admin.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DataRequestNew" } } } }
+      responses:
+        "201": { description: registered, content: { application/json: { schema: { $ref: "#/components/schemas/DataRequest" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/privacy/requests/{id}:
+    get:
+      x-scope: web:admin
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      description: One data request. Role admin.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DataRequest" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/privacy/requests/{id}/close:
+    post:
+      x-scope: web:admin
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      description: |
+        Closes a request, as POST /v1/privacy/requests/{id}. Emits admin_action request_close
+        with the request id. Role admin.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DataRequestClose" } } } }
+      responses:
+        "200": { description: closed, content: { application/json: { schema: { $ref: "#/components/schemas/DataRequest" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
   /v1/web/admin/sync/{profile}/held:
     get:
@@ -3154,6 +3400,35 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PortalAccount" } } } }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/requests:
+    post:
+      x-scope: web:portal
+      description: |
+        Sends a data request of the signed-in person. The comment (at most 1000 characters) is
+        required for every type except copy. 409 request_open while a request of this type waits
+        for an answer. 404 not_found outside vault and standalone modes.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalRequestNew" } } } }
+      responses:
+        "201": { description: sent, content: { application/json: { schema: { $ref: "#/components/schemas/PortalRequest" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/requests/{id}:
+    get:
+      x-scope: web:portal
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      description: |
+        A request of the signed-in person with privacy.contact; an answer it opens stops the
+        banner «There is an answer to your request». The request of another account is 404.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PortalRequest" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
   /v1/web/portal/password/set:
     post:

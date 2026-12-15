@@ -73,6 +73,11 @@ Commands:
   privacy notice draft           save the texts of the notice from --texts as the draft; people see them once published *
   privacy notice publish         publish the draft as the next version; everyone reads it at the next sign-in *
   privacy acknowledgements       records of acknowledgement of one --version or one --user as CSV
+  privacy requests               requests of people about their data waiting for an answer, or --closed
+  privacy request <id>           one request about personal data
+  privacy request add            register a request that came in writing (--user, --type, --note) *
+  privacy request close <id>     record the decision on a request: --outcome done or refused, with --answer *
+  privacy log <user>             actions with the personal data of a person: who, when, what and why
   privacy settings               settings of [privacy] in force and where each comes from
   privacy settings set           change settings of [privacy] kept in the store (--set KEY=VALUE) *
   admin init                     create the password hash and 2FA secret files of the emergency administrator of the panel in --dir (offline)
@@ -93,10 +98,13 @@ Connection flags (default: the local IPC socket, no token):
 
 Command flags:
   --account              treat the key as an account even if it looks like an IP address
+  --answer TEXT          the answer the person sees, at most 2000 characters
   --apply                import after the check is confirmed (default: only the check)
   --attr NAME=VALUE      set an attribute of the entry; repeat for more; an empty value clears it
   --attrs LIST           attributes, comma separated
   --base DN              search base (default: the profile's virtual base)
+  --closed               closed requests instead of those waiting for an answer
+  --comment TEXT         what the person asks, at most 1000 characters
   --config FILE          configuration file (default $ALDAP_CONFIG or /etc/aldap/aldap.toml)
   --deleted              only entries marked for deletion
   --dir DIR              directory for the secret files (created 0700); existing files are never overwritten
@@ -112,10 +120,13 @@ Command flags:
   --limit N              at most N events (1–10000)
   --member ENTRY         add a member: a user (uid) or a group (cn), its DN or entryUUID; repeat for more
   --min-score N          only indicators with at least this score
+  --note TEXT            how the request came, at most 256 characters
   --out FILE             output file
+  --outcome done|refused the decision on the request
   --parent UNIT          unit by name, DN or entryUUID; an empty value is the root of the directory
   --profile NAME         profile to replay against (required)
   --reason TEXT          reason stored with the lock or the block
+  --received DATE        the day the request came, YYYY-MM-DD (default: today)
   --remove-member ENTRY  remove a member, named like --member; repeat for more
   --scope SCOPE          base, one or sub (default sub)
   --search TEXT          only entries whose names or mail address contain TEXT
@@ -124,6 +135,7 @@ Command flags:
   --size-limit N         size limit of the test search
   --source               import from the server of [migration] instead of a file
   --texts FILE           JSON file with the texts of the notice: intro, where, abroad, each with en and uk
+  --type TYPE            copy, rectify, erase or object
   --types LIST           event types, comma separated (default: all)
   --unit UNIT            import every entry into this unit: name, DN or entryUUID (default: the units of the file)
   --update               change existing entries that differ from the file

@@ -26,6 +26,14 @@ type fakePrivacy struct {
 	csv []byte
 	// noController makes a publish fail as without a named controller.
 	noController bool
+	// requests are the data requests; closedMore adds closed requests to
+	// the count of the list.
+	requests   []core.DataRequest
+	closedMore int
+	// log holds the log of each account; logTotal is the number of
+	// entries the log reports when it is larger than the entries kept.
+	log      map[string][]core.LogEntry
+	logTotal int
 }
 
 // Texts of the administrator in the mockups.
@@ -71,9 +79,41 @@ func sampleNotice(t *testing.T) core.NoticeAdmin {
 func (e *env) withPrivacy() *env {
 	st := sampleNotice(e.t)
 	e.core.set(func(f *fakeCore) {
-		f.privacy = &fakePrivacy{state: st, csv: []byte("account,version,read\r\nj.smith,3,2026-10-02T08:00:00Z\r\n")}
+		f.privacy = &fakePrivacy{state: st, csv: []byte("account,version,read\r\nj.smith,3,2026-10-02T08:00:00Z\r\n"),
+			requests: sampleRequests(), closedMore: 14, log: map[string][]core.LogEntry{"o.koval": sampleLog()}, logTotal: 23}
 	})
 	return e
+}
+
+// mockupToday is the day of the mockups of the requests and of the log.
+var mockupToday = time.Date(2026, 12, 14, 10, 0, 0, 0, time.Local)
+
+// sampleRequests are the open requests of the mockups.
+func sampleRequests() []core.DataRequest {
+	day := func(m time.Month, d int) time.Time { return time.Date(2026, m, d, 12, 0, 0, 0, time.Local) }
+	return []core.DataRequest{
+		{ID: "r1", Account: "t.melnyk", Name: "Taras Melnyk", DirID: "u-melnyk", Type: core.RequestCopy, Source: core.SourceLetter,
+			Note: "Лист поштою, вхідний № 245", Created: day(12, 1), Consider: "2026-12-15", Due: "2026-12-31"},
+		{ID: "r2", Account: "i.bondar", Name: "Iryna Bondar", DirID: "u-bondar", Type: core.RequestObject, Source: core.SourcePage,
+			Comment: "Не надсилайте мій телефон у чат.", Created: day(12, 8), Consider: "2026-12-18", Due: "2027-01-07"},
+		{ID: "r3", Account: "o.koval", Name: "Olena Koval", DirID: "u-koval", Type: core.RequestRectify, Source: core.SourcePage,
+			Comment: "Посада вказана неправильно: має бути «Головний бухгалтер».", Created: day(12, 12), Consider: "2026-12-22", Due: "2027-01-11"},
+	}
+}
+
+// sampleLog is the first page of the log of o.koval in the mockup.
+func sampleLog() []core.LogEntry {
+	at := func(y int, m time.Month, d, hh, mm int) time.Time {
+		return time.Date(y, m, d, hh, mm, 0, 0, time.Local)
+	}
+	return []core.LogEntry{
+		{Time: at(2026, 12, 14, 9, 20), Action: core.LogView, By: testUser, Role: core.RoleAdmin, Purpose: core.PurposeAccount},
+		{Time: at(2026, 12, 12, 14, 2), Action: core.LogChange, What: []string{"title"}, By: testUser, Role: core.RoleAdmin, Purpose: core.PurposeRequest,
+			Request: &core.LogRequest{ID: "r3", Type: core.RequestRectify, Created: at(2026, 12, 12, 12, 0)}},
+		{Time: at(2026, 12, 10, 11, 5), Action: core.LogExport, What: []string{"acknowledgements"}, By: testUser, Role: core.RoleAdmin, Purpose: core.PurposeRecords},
+		{Time: at(2024, 3, 3, 10, 0), Action: core.LogChange, What: []string{"telephoneNumber"}, Purpose: core.PurposeRecords},
+		{Time: at(2023, 3, 1, 8, 40), Action: core.LogCollect, What: []string{"record"}, By: testUser, Role: core.RoleAdmin, Purpose: core.PurposeRecords},
+	}
 }
 
 // privacyRead checks a read of the section as the core does: the session,
@@ -166,4 +206,112 @@ func (f *fakeCore) AdminAcknowledgements(_ context.Context, who core.Caller, ver
 		return nil, coreError(http.StatusNotFound, "not_found")
 	}
 	return f.privacy.csv, nil
+}
+
+func (f *fakeCore) AdminRequests(_ context.Context, who core.Caller, state string) (core.DataRequests, error) {
+	if err := f.privacyRead(who, "requests "+state); err != nil {
+		return core.DataRequests{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := core.DataRequests{Closed: f.privacy.closedMore}
+	for _, q := range f.privacy.requests {
+		if q.Open() {
+			out.Open++
+		} else {
+			out.Closed++
+		}
+		if q.Open() == (state == core.RequestsOpen) {
+			out.Items = append(out.Items, q)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeCore) AdminRequest(_ context.Context, who core.Caller, id string) (core.DataRequest, error) {
+	if err := f.privacyRead(who, "request "+id); err != nil {
+		return core.DataRequest{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, q := range f.privacy.requests {
+		if q.ID == id {
+			return q, nil
+		}
+	}
+	return core.DataRequest{}, coreError(http.StatusNotFound, "not_found")
+}
+
+func (f *fakeCore) AdminRequestRegister(_ context.Context, who core.Caller, in core.DataRequestNew) (core.DataRequest, error) {
+	if err := f.privacyAllowed(); err != nil {
+		_ = f.note(who, "refused request-register")
+		return core.DataRequest{}, err
+	}
+	if err := f.act(who, "request-register "+in.Account+" "+in.Type+" "+in.Received, core.RoleAdmin, false); err != nil {
+		return core.DataRequest{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if in.Account == "nobody" {
+		return core.DataRequest{}, coreError(http.StatusNotFound, "not_found")
+	}
+	for _, q := range f.privacy.requests {
+		if q.Account == in.Account && q.Type == in.Type && q.Open() {
+			return core.DataRequest{}, coreError(http.StatusConflict, "request_open")
+		}
+	}
+	q := core.DataRequest{ID: "r" + strconv.Itoa(len(f.privacy.requests)+1), Account: in.Account, Type: in.Type, Source: core.SourceLetter,
+		Note: in.Note, Comment: in.Comment, Created: testNow, Consider: "2026-12-24", Due: "2027-01-09"}
+	f.privacy.requests = append(f.privacy.requests, q)
+	return q, nil
+}
+
+func (f *fakeCore) AdminRequestClose(_ context.Context, who core.Caller, id, outcome, answer string) (core.DataRequest, error) {
+	if err := f.privacyAllowed(); err != nil {
+		_ = f.note(who, "refused request-close")
+		return core.DataRequest{}, err
+	}
+	if err := f.act(who, "request-close "+id+" "+outcome, core.RoleAdmin, false); err != nil {
+		return core.DataRequest{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i := range f.privacy.requests {
+		q := &f.privacy.requests[i]
+		if q.ID != id {
+			continue
+		}
+		switch {
+		case !q.Open():
+			return core.DataRequest{}, coreError(http.StatusConflict, "request_closed")
+		case q.Type == core.RequestCopy && outcome == core.OutcomeDone,
+			q.Type != core.RequestCopy && q.Source == core.SourcePage && answer == "":
+			return core.DataRequest{}, coreError(http.StatusBadRequest, "bad_request")
+		}
+		closed := testNow
+		q.Closed, q.Outcome, q.Answer = &closed, outcome, answer
+		if q.Type == core.RequestCopy {
+			q.Answer = ""
+		}
+		return *q, nil
+	}
+	return core.DataRequest{}, coreError(http.StatusNotFound, "not_found")
+}
+
+func (f *fakeCore) AdminUserLog(_ context.Context, who core.Caller, account string, page int) (core.PrivacyLog, error) {
+	if err := f.read(who, "log "+account+" "+strconv.Itoa(page)); err != nil {
+		return core.PrivacyLog{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.role != core.RoleAdmin {
+		return core.PrivacyLog{}, coreError(http.StatusForbidden, "forbidden")
+	}
+	if f.privacy == nil {
+		return core.PrivacyLog{}, errNoStore
+	}
+	all := f.privacy.log[account]
+	total := max(len(all), f.privacy.logTotal)
+	from := min((page-1)*core.LogPageSize, len(all))
+	return core.PrivacyLog{Account: account, Total: total, Entries: all[from:min(from+core.LogPageSize, len(all))]}, nil
 }

@@ -75,6 +75,8 @@ All answers are JSON except `GET /v1/config` (`application/toml`), `/metrics` (P
 | `GET /v1/store/backup` (`admin`) | `application/x-tar` with a copy of `vault.db`, `replica.db` and, in `standalone`, `directory.db`, all taken at one moment (`Cache-Control: no-store`) |
 | `GET/POST /v1/dir/ous`, `GET/PATCH/DELETE /v1/dir/ous/{id}`, `GET/POST /v1/dir/users`, `GET/PATCH/DELETE /v1/dir/users/{id}`, `POST /v1/dir/users/{id}/restore`, `POST /v1/dir/users/bulk`, `GET/POST /v1/dir/groups`, `GET/PATCH/DELETE /v1/dir/groups/{id}`, `POST /v1/dir/groups/{id}/restore`, `GET/POST /v1/dir/fields`, `GET/PATCH/DELETE /v1/dir/fields/{name}`, `POST /v1/dir/fields/{name}/restore`, `POST /v1/dir/import` (`dir:read` / `dir:write`) | the own directory of `server.mode = standalone` (`internal/directory`, [below](#own-directory)); `404 not_standalone` in other modes |
 | `GET/PUT /v1/privacy/notice`, `POST /v1/privacy/notice/publish`, `GET /v1/privacy/acknowledgements`, `GET/PUT /v1/privacy/settings` (`admin`) | the privacy notice, its versions and the records of acknowledgement, the stored values of `[privacy]` (`internal/privacy`, [below](#privacy)); `404 not_vault` in `proxy` |
+| `GET/POST /v1/privacy/requests`, `GET/POST /v1/privacy/requests/{id}` (`admin`) | the data requests of people ([below](#privacy)); `404 not_vault` in `proxy` |
+| `GET /v1/privacy/log?account=NAME` (`admin`) | the log of actions with personal data of one person ([below](#privacy)); with any `[store]`, `proxy` included |
 | `GET /v1/admin/totp` (IPC socket only) | name, 2FA secret and `otpauth` URI of the emergency administrator of the panel for `aldapctl admin totp-show` (`Cache-Control: no-store`); `404` when none is configured (docs/web-api.md) |
 | `GET /metrics` | `metrics.Handler` |
 | `GET /healthz`, `/readyz` | process alive; every `proxy` profile has an upstream server `up` |
@@ -162,8 +164,8 @@ SPEC §25, §29.2; docs/standalone.md. `{id}` is the `entryUUID` of the entry.
 
 ### Privacy
 
-SPEC §27; `server.mode` = `vault` or `standalone`. The data is in `vault.db` (buckets `privacy` and
-`notice_acks`).
+SPEC §27; `server.mode` = `vault` or `standalone`, except the log, which any `[store]` keeps. The
+data is in `vault.db` (buckets `privacy`, `notice_acks`, `privacy_log` and `data_requests`).
 
 - `GET /v1/privacy/notice` answers the state of the notice: `draft` (the texts of the administrator:
   `intro`, `where`, `abroad`, each with `uk` and `en`), `current` (the version in force: `version`,
@@ -188,6 +190,37 @@ SPEC §27; `server.mode` = `vault` or `standalone`. The data is in `vault.db` (b
   (`controller_name`, `contact`, `days` keyed as in `[privacy]`); a key that is absent falls back to
   the configuration file, an empty body removes every stored value. A value out of its bounds is
   `400 bad_request`. A change is the event `settings_changed` with the names of the keys.
+- `GET /v1/privacy/requests?state=open|closed` (default `open`) answers `items` and the counts
+  `open` and `closed`. Open requests are ordered by the term to consider, closed ones newest
+  first. A request has `id`, `account`, `name` and `dir_id` while the account is known, `type`
+  (`copy`, `rectify`, `erase`, `object`), `source` (`page` or `letter`), `note`, `comment`,
+  `lang`, `created`, `registered_by`, `consider` and `due` (dates), and once closed `closed`,
+  `outcome` (`done` or `refused`), `answer`, `closed_by`, `seen`; `reminded` lists the terms
+  reminded of. The terms: a copy is considered within 10 working days (Monday–Friday), the other
+  types within 10 days; every request is fulfilled by the earlier of 30 days and the same day of
+  the next month.
+- `POST /v1/privacy/requests` with `account`, `type`, `note` (required, at most 256 characters,
+  one line), `received` (`YYYY-MM-DD`, not later than today; today when absent) and `comment` (at
+  most 1000 characters) registers a written request (`201`). The account may be one without
+  access; `404 not_found` for a name no copy or directory holds; `409 request_open` while a
+  request of the same type of the person waits for an answer. A written request is sent at noon of
+  the day of receipt, or at the time of registration when that is earlier.
+- `GET /v1/privacy/requests/{id}` answers one request; `POST /v1/privacy/requests/{id}` with
+  `outcome` and `answer` (at most 2000 characters) closes it. A request sent from the user page
+  needs the answer, which the person reads there; a refused copy keeps no answer, and a copy is
+  not closed as `done` until the copy exists. `409 request_closed` for a closed request. A request
+  changes nothing by itself: the change is made on the card of the user.
+- `GET /v1/privacy/log?account=NAME&offset=0&limit=50` (`limit` 1–500) answers `account`,
+  `total` and `entries`, the newest first: `t` (the time), `a` (the action: `collect`, `change`,
+  `view`, `export`, `delete`, `restrict`), `w` (the changed fields or the kind of an export or a
+  collection), `by` (the employee or the token; empty for the service), `role`, `p` (the purpose:
+  `records`, `account` or `request`) and `r` (the request an action answers: `id`, `type`,
+  `created`). The log is kept in `vault.db` (bucket `privacy_log`); in `standalone` the history of
+  the own directory is read into it, without the actions of the person. An action answers a
+  request when it was taken while a request of the matching type of the person was open: a change
+  a request to correct data, a deletion or a restriction a request to delete data. `404 not_found`
+  for an unknown account, `503 store_locked` while the store is locked. A view of the card by the
+  same employee is written once in ten minutes.
 
 ### Events and SSE
 

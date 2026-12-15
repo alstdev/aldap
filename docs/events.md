@@ -199,14 +199,17 @@ SPEC §21.1, §21.7 (docs/web-api.md). The address is the one of the administrat
 `sync_reject`, and for the own directory (`server.mode = standalone`) `dir_create`, `dir_update`,
 `dir_delete`, `dir_restore`, `dir_bulk`, `dir_import`, `dir_capture_set`, `dir_capture_reset`,
 and for personal data (`server.mode = vault` or `standalone`) `notice_draft` (the draft of the data
-processing notice saved) and `acks_export` (the records of acknowledgement exported).
+processing notice saved), `acks_export` (the records of acknowledgement exported),
+`request_register` (a written data request registered) and `request_close` (a data request
+closed).
 `target` is the account, `ip:<address>` or
 `account:<name>` of a lock, the profile, the changed keys, the DN of a unit, user or group, for
 `dir_bulk` the action and the number of users (`disable 3 users`), for `dir_import` the format
 and the numbers of created and updated entries (`ldif: 3 created, 1 updated`), for
 `dir_capture_set` the last day of keeping passwords at sign-in (RFC 3339) and for
-`dir_capture_reset` `migration.capture_until`, for `notice_draft` `notice` and for `acks_export`
-`version <n>` or the user name. `admin_action`
+`dir_capture_reset` `migration.capture_until`, for `notice_draft` `notice`, for `acks_export`
+`version <n>` or the user name and for `request_register` and `request_close` the id of the
+request. `admin_action`
 follows every change made in the panel, next to the event of the change itself
 (`local_block_set`, `password_link_created`, `sync_approved`, `dir_changed`, `dir_import` and
 others).
@@ -223,5 +226,8 @@ SPEC §27.2 (`server.mode = vault` or `standalone`).
 |---|---|---|
 | `notice_published` | medium | `version` (the number of the published data processing notice), `by` (the administrator or the token name) |
 | `notice_acknowledged` | low | `account` (the user name), `version`. Sent once per account and version, when the person presses «I have read it» after the sign-in or in the password link flow |
+| `data_request_created` | medium | `type` (`copy`, `rectify`, `erase`, `object`), `source` (`page` or `letter`) |
+| `data_request_reminder` | medium | `type`, `term` (`consider` or `fulfill`), `date` (the term, `YYYY-MM-DD`). Two working days before the term to consider and five days before the term to fulfill, once each |
+| `data_request_closed` | medium | `type`, `outcome` (`done` or `refused`), `by` (the employee or the token) |
 
-Neither event carries the text of the notice.
+No event carries the text of the notice, the account of a request, its comment, note or answer.

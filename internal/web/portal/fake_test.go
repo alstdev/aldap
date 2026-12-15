@@ -87,6 +87,9 @@ type fakeCore struct {
 	notice *core.Notice
 	read   int
 	next   string
+	// privacy is the personal data section of the account page (nil:
+	// the core keeps no personal data log).
+	privacy *core.PortalPrivacy
 	// calls lists the calls in order: "name arg"; callers their callers.
 	calls   []string
 	callers []core.Caller
@@ -305,7 +308,14 @@ func (f *fakeCore) PortalAccount(_ context.Context, who core.Caller) (core.Porta
 	if err := f.held(who); err != nil {
 		return core.PortalAccount{}, err
 	}
-	return f.account, nil
+	acc := f.account
+	if f.privacy != nil {
+		priv := *f.privacy
+		priv.Requests = append([]core.PortalRequest(nil), f.privacy.Requests...)
+		priv.Changes = append([]core.DataChange(nil), f.privacy.Changes...)
+		acc.Privacy = &priv
+	}
+	return acc, nil
 }
 
 // link checks a pair of a name and a code of a password link.

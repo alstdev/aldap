@@ -299,6 +299,8 @@ var eventKeys = map[string]string{
 	"admin_action": "event.admin_action", "settings_changed": "event.settings_changed",
 	"dir_changed": "event.dir_changed", "dir_import": "event.dir_import",
 	"notice_published": "event.notice_published", "notice_acknowledged": "event.notice_acknowledged",
+	"data_request_created": "event.data_request_created", "data_request_reminder": "event.data_request_reminder",
+	"data_request_closed": "event.data_request_closed",
 }
 
 // eventText describes an event in the language of the page. A type the

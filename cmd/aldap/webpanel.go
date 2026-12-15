@@ -326,12 +326,13 @@ func (d *daemon) copyChecked(profiles []string) *time.Time {
 }
 
 // UserCard implements webapi.Panel.
-func (c *controller) UserCard(_ context.Context, account string) (webapi.UserCard, error) {
+func (c *controller) UserCard(ctx context.Context, account string) (webapi.UserCard, error) {
 	d := c.daemon()
 	ca, err := d.findCopyAccount(account)
 	if err != nil {
 		return webapi.UserCard{}, err
 	}
+	d.recordData(ctx, ca.acct.Key(), privacy.LogEntry{Action: privacy.ActView})
 	st, err := c.panelState(d)
 	if err != nil {
 		return webapi.UserCard{}, err
@@ -400,6 +401,7 @@ func (c *controller) UserBlock(ctx context.Context, account string, req webapi.B
 	if err := v.blocks.Set(b); err != nil {
 		return api.Block{}, blockError(err)
 	}
+	c.daemon().recordData(ctx, b.Key, privacy.LogEntry{Action: privacy.ActRestrict, What: []string{whatBlock}})
 	stored, _ := v.blocks.Find(b.Key)
 	return blockView(stored), nil
 }

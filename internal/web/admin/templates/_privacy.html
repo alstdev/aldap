@@ -1,0 +1,29 @@
+{{define "privacy-head"}}<div class="head head-start">
+<h1>{{.T "privacy.title"}}</h1>
+<span class="muted">{{.T "privacy.lead"}}</span>
+</div>
+<nav class="tabs" aria-label="{{.T "privacy.sections"}}">
+{{range .Sections}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a>
+{{end}}</nav>{{end}}
+
+{{define "card-log"}}{{if .Log}}<section class="section" aria-labelledby="log-h">
+<h2 id="log-h">{{.T "log.title"}}</h2>
+<span class="small muted">{{.T "log.text"}}</span>
+{{if .Log.Locked}}<div class="empty">{{.T "log.locked"}}</div>
+{{else}}<div class="table-box">
+{{if .Log.Rows}}<table>
+<thead><tr><th scope="col">{{.T "log.col.when"}}</th><th scope="col">{{.T "log.col.who"}}</th><th scope="col">{{.T "log.col.role"}}</th><th scope="col">{{.T "log.col.action"}}</th><th scope="col">{{.T "log.col.purpose"}}</th></tr></thead>
+<tbody>
+{{range .Log.Rows}}<tr><td><time datetime="{{.ISO}}">{{.When}}</time></td><td class="{{if .System}}muted{{else}}mono{{end}}">{{.Who}}</td><td>{{.Role}}</td><td>{{.Action}}</td><td>{{.Purpose}}</td></tr>
+{{end}}</tbody>
+</table>{{else}}<div class="empty">{{.T "log.none"}}</div>{{end}}
+</div>
+{{if .Log.Range}}<div class="pager">
+<span class="muted">{{.Log.Range}}</span>
+<div class="pager-links">
+{{if .Log.Prev}}<a class="btn-plain" href="{{.Log.Prev}}">{{.T "users.prev"}}</a>{{else}}<span class="btn-plain" aria-disabled="true">{{.T "users.prev"}}</span>{{end}}
+{{if .Log.Next}}<a class="btn-plain" href="{{.Log.Next}}">{{.T "users.next"}}</a>{{else}}<span class="btn-plain" aria-disabled="true">{{.T "users.next"}}</span>{{end}}
+</div>
+</div>
+{{end}}{{end}}</section>
+{{end}}{{end}}

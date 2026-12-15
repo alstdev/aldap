@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"aldap/internal/privacy"
 )
 
 // fakeVault records the block calls.
@@ -30,6 +32,8 @@ type fakeVault struct {
 	// panelRoles names the accounts with a role in the panel.
 	panelRoles map[string]bool
 	reset      []string
+	// viewed lists the cards of the own directory viewed.
+	viewed []string
 }
 
 func (f *fakeVault) Users(context.Context) ([]User, error) { return f.users, f.userErr }
@@ -253,4 +257,17 @@ func TestStore_StatusUnlockBackup(t *testing.T) {
 	if w := e.do("GET", "/v1/store/backup", tokAdmin, ""); w.Code != http.StatusNotFound {
 		t.Fatalf("backup without store: %d", w.Code)
 	}
+}
+
+func (f *fakeVault) UserLog(_ context.Context, account string, offset, limit int) (PrivacyLog, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastBy = fmt.Sprintf("log %s %d %d", account, offset, limit)
+	return PrivacyLog{Account: account, Total: 1, Entries: []privacy.LogEntry{{Action: privacy.ActView, Purpose: privacy.PurposeAccount}}}, f.userErr
+}
+
+func (f *fakeVault) CardViewed(_ context.Context, dirID string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.viewed = append(f.viewed, dirID)
 }

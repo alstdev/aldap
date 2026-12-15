@@ -88,6 +88,11 @@ usage error.
 | `privacy acknowledgements --version N \| --user NAME [--out FILE] [--force]` | `GET /v1/privacy/acknowledgements`: CSV to standard output or `FILE` |
 | `privacy settings [--json]` | `GET /v1/privacy/settings`: each value of `[privacy]` from the configuration, the store and in force, with its bounds |
 | `privacy settings set --set KEY=VALUE …` * | `PUT /v1/privacy/settings`: the stored values with the given keys changed; an empty value removes the stored one, and the configuration applies again |
+| `privacy requests [--closed] [--json]` | `GET /v1/privacy/requests`: the requests waiting for an answer with the terms to consider and to fulfill, or the closed ones; the last line counts both |
+| `privacy request <id> [--json]` | `GET /v1/privacy/requests/{id}` |
+| `privacy request add --user NAME --type copy\|rectify\|erase\|object --note TEXT [--received YYYY-MM-DD] [--comment TEXT] [--json]` * | `POST /v1/privacy/requests`: registers a request that came in writing; `--received` is today when absent |
+| `privacy request close <id> --outcome done\|refused [--answer TEXT] [--json]` * | `POST /v1/privacy/requests/{id}`: reads the request, asks to confirm the decision and records it |
+| `privacy log <user> [--json]` | `GET /v1/privacy/log`: every entry of the log of actions with personal data of the person, the newest first: when, who (`system` for the service), the role, the action and the purpose |
 | `admin init --dir DIR` | offline: creates the password hash and 2FA secret files of the emergency administrator of the panel |
 | `admin totp-show` | `GET /v1/admin/totp`, IPC socket only; prints the 2FA secret after a warning |
 | `bundle [--out aldap-bundle.tgz] [--force] [--events N]` | read-only endpoints, see below |
