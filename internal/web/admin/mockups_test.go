@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"aldap/internal/web/core"
 	"aldap/internal/web/webtest"
@@ -213,5 +214,57 @@ func TestUser_MatchesMockup(t *testing.T) {
 		webtest.CheckNoInline(t, lang+"/user", r.body)
 		d := userDiff[lang]
 		sameText(t, lang+"/admin-user.html", pageText(r.body, false), mockupText(t, lang, "admin-user.html"), d.mockup, d.page)
+	}
+}
+
+// adminsDiff lists how the page of administrators differs from its
+// mockup: an administrator of the directory has no display name here, and
+// the page names the account on each button and adds the note on links.
+var adminsDiff = map[string]struct{ mockup, page []string }{
+	"en": {
+		mockup: []string{"j.smithJane Smith", "i.shevchenkoIryna Shevchenko", "s.leeSam Lee", "a.marchenkoAlex Marchenko", "m.bondarMaria Bondar",
+			"Roles are set by directory groups in the configuration file. The emergency administrator is not listed."},
+		page: []string{"j.smith", "i.shevchenko", "s.lee", "a.marchenko", "m.bondar", "Skip to content",
+			"@Create a link: j.smith", "@Create a link: i.shevchenko", "@Create a link: s.lee", "@Create a link: a.marchenko",
+			"Roles are set by directory groups in the configuration file. The emergency administrator is not listed. With a link an administrator signs in to the console for the first time, or after a lost console password or phone. A new link replaces the previous one."},
+	},
+	"uk": {
+		mockup: []string{"j.smithJane Smith", "i.shevchenkoIryna Shevchenko", "s.leeSam Lee", "a.marchenkoAlex Marchenko", "m.bondarMaria Bondar",
+			"Ролі задаються групами каталогу в конфігураційному файлі. Аварійного адміністратора в переліку немає."},
+		page: []string{"j.smith", "i.shevchenko", "s.lee", "a.marchenko", "m.bondar", "Перейти до вмісту",
+			"@Створити посилання: j.smith", "@Створити посилання: i.shevchenko", "@Створити посилання: s.lee", "@Створити посилання: a.marchenko",
+			"Ролі задаються групами каталогу в конфігураційному файлі. Аварійного адміністратора в переліку немає. За посиланням адміністратор уперше входить у консоль або входить після втрати пароля консолі чи телефона. Нове посилання замінює попереднє."},
+	},
+}
+
+// TestAdmins_MatchesMockup compares the page of administrators, with a
+// role per section and the lost access, with its mockup in both
+// languages (SPEC §32.3).
+func TestAdmins_MatchesMockup(t *testing.T) {
+	t.Parallel()
+	set := day(12, 1, 9, 0)
+	today, last := day(12, 10, 9, 12), day(12, 9, 16, 5)
+	since, deletes := day(12, 2, 11, 0), time.Date(2027, 1, 1, 11, 0, 0, 0, time.UTC)
+	for _, lang := range []string{"en", "uk"} {
+		e := newEnv(t)
+		e.lang = langHeader[lang]
+		e.core.set(func(f *fakeCore) {
+			f.admins = []core.Admin{
+				{Account: "j.smith", Role: core.RoleAdmin, Access: core.AccessOK, TOTP: true, TOTPOrigin: "link", ConsolePasswordApplies: true, ConsolePassword: &set, LastConsole: &today},
+				{Account: "i.shevchenko", Role: core.RoleAdmin, Access: core.AccessOK, ConsolePasswordApplies: true,
+					Link: &core.LinkInfo{Purpose: purposeConsole, By: "j.smith", Created: day(12, 10, 10, 40), Expires: day(12, 10, 18, 40)}},
+				{Account: "s.lee", Role: core.RoleOperator, Access: core.AccessOK, TOTP: true, TOTPOrigin: "link", ConsolePasswordApplies: true, ConsolePassword: &set, LastConsole: &last},
+				{Account: "a.marchenko", Role: core.RoleViewer, Access: core.AccessOK, TOTP: true, TOTPOrigin: "link", ConsolePasswordApplies: true},
+			}
+			f.lostAdmins = []core.LostAdmin{{Account: "m.bondar", Role: core.RoleOperator, Group: "aldap-operators", State: core.LostActive, Since: since, Deletes: &deletes}}
+		})
+		e.withPrivacy().signIn()
+		r := e.get(pathAdmins)
+		if r.Code != http.StatusOK {
+			t.Fatalf("%s: %d", lang, r.Code)
+		}
+		webtest.CheckNoInline(t, lang+"/admins", r.body)
+		d := adminsDiff[lang]
+		sameText(t, lang+"/admin-admins.html", pageText(r.body, false), mockupText(t, lang, "admin-admins.html"), d.mockup, d.page)
 	}
 }

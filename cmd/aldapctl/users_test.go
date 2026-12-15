@@ -26,7 +26,8 @@ const (
 // password and an app connected with a link; carol has an app connected
 // on the user page only and a valid console link.
 const (
-	adminAlice = `{"account":"alice.adams","key":"0000000000000000000000000000000a","role":"admin","access":"ok","blocked":false,"totp":true,"totp_origin":"link","console_password":"2026-10-01T09:00:00Z","console_password_applies":true}`
+	adminAlice = `{"account":"alice.adams","key":"0000000000000000000000000000000a","role":"admin","access":"ok","blocked":false,"totp":true,"totp_origin":"link","console_password":"2026-10-01T09:00:00Z","console_password_applies":true,"last_console":"2026-12-14T09:12:00Z"}`
+	lostDan    = `{"account":"dan.davis","key":"0000000000000000000000000000000d","role":"operator","group":"CN=Managers,DC=example,DC=org","state":"active","since":"2026-12-02T10:00:00Z","checked":"2026-12-02T10:05:00Z","deletes":"2027-01-01T10:00:00Z"}`
 	adminCarol = `{"account":"carol.clark","key":"0000000000000000000000000000000c","role":"viewer","access":"disabled","blocked":true,"totp":true,"totp_origin":"self","console_password_applies":true,"link":{"purpose":"console","by":"alice.adams","created":"2026-10-23T11:45:00Z","expires":"2026-10-23T12:15:00Z"}}`
 )
 
@@ -67,6 +68,12 @@ func newUserAPI(t *testing.T) *userAPI {
 				return
 			}
 			_, _ = io.WriteString(w, `[`+adminAlice+`,`+adminCarol+`]`)
+		case "GET /v1/admins/lost":
+			if empty {
+				_, _ = io.WriteString(w, `[]`)
+				return
+			}
+			_, _ = io.WriteString(w, `[`+lostDan+`]`)
 		case "DELETE /v1/users/alice.adams/totp", "DELETE /v1/users/alice.adams/link":
 			w.WriteHeader(http.StatusNoContent)
 		default:
@@ -196,10 +203,11 @@ func TestAdmins_List(t *testing.T) {
 	if len(lines) != 3 || !strings.HasPrefix(lines[0], "ACCOUNT") || !strings.Contains(lines[0], "CONSOLE PASSWORD") {
 		t.Fatalf("admins: %q", r.stdout)
 	}
-	if f := strings.Fields(lines[1]); len(f) != 8 || f[0] != "alice.adams" || f[1] != "admin" || f[2] != "ok" || f[3] != "no" || f[4] != "set" || !strings.HasPrefix(f[5], "2026-10-01") || f[6] != "link" || f[7] != "-" {
+	if f := strings.Fields(lines[1]); len(f) != 9 || f[0] != "alice.adams" || f[1] != "admin" || f[2] != "ok" || f[3] != "no" || f[4] != "set" || !strings.HasPrefix(f[5], "2026-10-01") || f[6] != "link" || f[7] != "-" ||
+		!strings.HasPrefix(f[8], "2026-12-14") {
 		t.Fatalf("alice: %q", lines[1])
 	}
-	if f := strings.Fields(lines[2]); len(f) != 7 || f[0] != "carol.clark" || f[3] != "yes" || f[4] != "no" || f[5] != "self" || !strings.HasPrefix(f[6], "2026-10-23") {
+	if f := strings.Fields(lines[2]); len(f) != 8 || f[0] != "carol.clark" || f[3] != "yes" || f[4] != "no" || f[5] != "self" || !strings.HasPrefix(f[6], "2026-10-23") || f[7] != "-" {
 		t.Fatalf("carol: %q", lines[2])
 	}
 	if strings.Contains(r.stdout, "0000000000") {
@@ -212,6 +220,33 @@ func TestAdmins_List(t *testing.T) {
 	a.empty = true
 	a.mu.Unlock()
 	if r := a.run(t, "admins"); r.code != 0 || !strings.HasPrefix(r.stdout, "no administrators") {
+		t.Fatalf("empty list: %+v", r)
+	}
+}
+
+// TestAdmins_Lost: the accounts that lost their role, with what the
+// directory tells and when their data are deleted; no key is printed.
+func TestAdmins_Lost(t *testing.T) {
+	a := newUserAPI(t)
+	r := a.run(t, "admins", "lost")
+	if r.code != 0 {
+		t.Fatalf("admins lost: %+v", r)
+	}
+	lines := strings.Split(strings.TrimSpace(r.stdout), "\n")
+	if len(lines) != 2 || !strings.HasPrefix(lines[0], "ACCOUNT") || !strings.Contains(lines[0], "DATA DELETED") {
+		t.Fatalf("admins lost: %q", r.stdout)
+	}
+	if !strings.Contains(lines[1], "dan.davis") || !strings.Contains(lines[1], "left the group") || !strings.Contains(lines[1], "2027-01-01") ||
+		strings.Contains(r.stdout, "000000000") {
+		t.Fatalf("dan: %q", lines[1])
+	}
+	if r := a.run(t, "admins", "lost", "--json"); r.code != 0 || !strings.Contains(r.stdout, `"state": "active"`) {
+		t.Fatalf("admins lost --json: %+v", r)
+	}
+	a.mu.Lock()
+	a.empty = true
+	a.mu.Unlock()
+	if r := a.run(t, "admins", "lost"); r.code != 0 || !strings.HasPrefix(r.stdout, "no account lost") {
 		t.Fatalf("empty list: %+v", r)
 	}
 }

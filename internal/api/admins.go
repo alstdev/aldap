@@ -14,6 +14,9 @@ import (
 // it, so both clients read the same list.
 type AdminLister interface {
 	Admins() ([]Admin, error)
+	// LostAdmins lists the accounts that lost their role, or acted in
+	// the console and then left the selection (SPEC §32.3).
+	LostAdmins() ([]LostAdmin, error)
 }
 
 // Admin is an administrator of the console from the directory: never a
@@ -39,6 +42,36 @@ type Admin struct {
 	ConsolePasswordApplies bool `json:"console_password_applies"`
 	// Link describes the valid link for signing in to the console.
 	Link *UserLinkInfo `json:"link,omitempty"`
+	// LastConsole is the last sign-in to the console; absent without one.
+	LastConsole *time.Time `json:"last_console,omitempty"`
+}
+
+// States of a lost account in the directory (LostAdmin.State).
+const (
+	LostActive   = "active"
+	LostDisabled = "disabled"
+	LostExpired  = "expired"
+	LostGone     = "gone"
+)
+
+// LostAdmin is an account that had a role in the console and left the
+// selection of administrators with traces of activity (SPEC §32.3).
+type LostAdmin struct {
+	Account string `json:"account"`
+	Key     string `json:"key"`
+	// Role is the role it lost; Group the role group it was in.
+	Role  string `json:"role"`
+	Group string `json:"group,omitempty"`
+	// State is what the directory tells now: active (it left the group),
+	// disabled, expired or gone; absent until the directory is asked.
+	State string `json:"state,omitempty"`
+	// Since is when it left the selection, Checked when the directory
+	// was last asked.
+	Since   time.Time  `json:"since"`
+	Checked *time.Time `json:"checked,omitempty"`
+	// Deletes is when its data are deleted by the terms of personal data,
+	// or when the record of the role leaves.
+	Deletes *time.Time `json:"deletes,omitempty"`
 }
 
 func (s *Server) handleAdmins(w http.ResponseWriter, _ *http.Request, _ *call) {
@@ -50,6 +83,22 @@ func (s *Server) handleAdmins(w http.ResponseWriter, _ *http.Request, _ *call) {
 	if err != nil {
 		vaultError(w, err)
 		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleLostAdmins(w http.ResponseWriter, _ *http.Request, _ *call) {
+	if s.o.Admins == nil {
+		vaultError(w, ErrNoStore)
+		return
+	}
+	out, err := s.o.Admins.LostAdmins()
+	if err != nil {
+		vaultError(w, err)
+		return
+	}
+	if out == nil {
+		out = []LostAdmin{}
 	}
 	writeJSON(w, http.StatusOK, out)
 }

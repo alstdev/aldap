@@ -328,15 +328,17 @@ func TestStage23b_DirectoryAdmins_Proxy(t *testing.T) {
 	if a := roles["alice.adams"]; a.Role != config.RoleAdmin || a.TOTP || a.Link == nil || a.Link.Purpose != vault.PurposeConsole {
 		t.Fatalf("alice.adams in the list: %+v", a)
 	}
-	if roles["bob.brown"].Role != config.RoleOperator || roles["grace.green"].Role != config.RoleViewer || roles["carol.clark"].Access == api.AccessOK {
+	// The disabled carol.clark of a role group is not in the selection
+	// without [web.admin] include_disabled (SPEC §32.3).
+	if _, carol := roles["carol.clark"]; roles["bob.brown"].Role != config.RoleOperator || roles["grace.green"].Role != config.RoleViewer || carol {
 		t.Fatalf("roles: %+v", roles)
 	}
 	if strings.Contains(body, link.Code) {
 		t.Fatal("the list of administrators carries the code of a link")
 	}
-	// A disabled account of a role group gets no link.
+	// A disabled account of a role group gets no link: it has no role.
 	status, body = p.do(t, http.MethodPost, "admins/carol.clark/link", em, nil, nil)
-	want(t, "link for a disabled account", status, body, http.StatusBadRequest, "bad_request")
+	want(t, "link for a disabled account", status, body, http.StatusNotFound, "not_found")
 	status, body = p.do(t, http.MethodPost, "admins/tina.tanner/link", em, nil, nil)
 	want(t, "link for an account without a role", status, body, http.StatusNotFound, "not_found")
 
@@ -685,6 +687,20 @@ func TestStage23b_PanelCalls(t *testing.T) {
 	}
 	r.setDirAttr(t, "CN=Mia Moore,OU=Office,DC=test,DC=aldap", "accountExpires", "130000000000000000") // 2012
 	r.syncCopy(t)
+	// mia.moore of the viewers leaves the selection with its next sync.
+	r.d.state.vault.adminKick <- struct{}{}
+	waitFor(t, func() bool {
+		admins, err := p.ctl.Admins()
+		if err != nil {
+			return false
+		}
+		for _, a := range admins {
+			if a.Account == "mia.moore" {
+				return false
+			}
+		}
+		return true
+	})
 	lim := r.d.state.limiter
 	lim.Lock(ratelimit.TargetAccount, "kate.king", time.Now().Add(time.Hour), ratelimit.SourceAPI, "test")
 	lim.Lock(ratelimit.TargetIP, "203.0.113.50", time.Now().Add(time.Hour), ratelimit.SourceAPI, "test")
@@ -733,8 +749,10 @@ func TestStage23b_PanelCalls(t *testing.T) {
 		t.Fatalf("pages: %+v / %+v (total %d)", page, page2, total)
 	}
 	// The counts of the filters do not depend on the chosen filter or page.
+	// The disabled carol.clark has no traces of activity: neither the copy
+	// nor the list keeps her (SPEC §32.3).
 	if c := page.Counts; c[webapi.FilterAll] != total || c[webapi.FilterLocked] != 1 || c[webapi.FilterBlocked] != 0 ||
-		c[webapi.FilterNoPassword] == 0 || c[webapi.FilterNoPassword] >= total || c[webapi.FilterDisabled] == 0 || len(c) != 5 {
+		c[webapi.FilterNoPassword] == 0 || c[webapi.FilterNoPassword] >= total || c[webapi.FilterDisabled] != 0 || len(c) != 5 {
 		t.Fatalf("counts: %+v (total %d)", c, total)
 	}
 	// Only the own directory has moved users.
@@ -761,16 +779,16 @@ func TestStage23b_PanelCalls(t *testing.T) {
 			t.Fatalf("no_password lists %s", u.Account)
 		}
 	}
-	get("users?filter=disabled&per_page=200", &page)
-	found := false
+	// The expired mia.moore and the disabled carol.clark have no traces
+	// of activity: the list does not have them (SPEC §32.3).
+	get("users?per_page=200", &page)
 	for _, u := range page.Users {
-		found = found || (u.Account == "mia.moore" && u.Access == api.AccessExpired && u.Expires != nil)
-		if u.Access == api.AccessOK {
-			t.Fatalf("disabled lists %s", u.Account)
+		if u.Account == "mia.moore" || u.Account == "carol.clark" || u.Access != api.AccessOK {
+			t.Fatalf("the list has %s (%s)", u.Account, u.Access)
 		}
 	}
-	if !found {
-		t.Fatalf("disabled lacks the expired mia.moore: %+v", page)
+	if get("users?filter=disabled", &page); page.Total != 0 {
+		t.Fatalf("disabled: %+v", page)
 	}
 	get("users?filter=locked", &page)
 	if page.Total != 1 || page.Users[0].Account != "kate.king" || !page.Users[0].Locked || page.Users[0].LockedUntil == nil {

@@ -74,7 +74,9 @@ type fakeCore struct {
 	events   []core.Event
 	apps     []core.App
 	admins   []core.Admin
-	settings core.Settings
+	// lostAdmins are the accounts that lost their role.
+	lostAdmins []core.LostAdmin
+	settings   core.Settings
 	// noStore makes the calls answer as the core does without a storage:
 	// blocks are refused, nobody of the directory is an administrator, the
 	// settings hold the lifetime of links alone.
@@ -479,6 +481,16 @@ func (f *fakeCore) AdminAdmins(_ context.Context, who core.Caller) ([]core.Admin
 		return []core.Admin{}, nil
 	}
 	return f.admins, nil
+}
+
+func (f *fakeCore) AdminLostAdmins(_ context.Context, who core.Caller) ([]core.LostAdmin, error) {
+	if err := f.read(who, "admins"); err != nil {
+		return nil, err
+	}
+	if f.noStore {
+		return []core.LostAdmin{}, nil
+	}
+	return f.lostAdmins, nil
 }
 
 func (f *fakeCore) AdminSettings(_ context.Context, who core.Caller) (core.Settings, error) {

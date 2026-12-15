@@ -29,9 +29,9 @@ func (d *offDir) Search(ctx context.Context, req upstream.SearchRequest) (*upstr
 }
 
 // TestAdmins_GenericDisabledFilter covers TESTING.md 210 for the
-// administrators of a generic directory: an account the directory matches
-// with disabled_filter is in the selection as disabled, so it cannot sign
-// in to the console.
+// administrators of a generic directory: with include_disabled an account
+// the directory matches with disabled_filter is in the selection as
+// disabled, so it cannot sign in to the console.
 func TestAdmins_GenericDisabledFilter(t *testing.T) {
 	t.Parallel()
 	const (
@@ -51,7 +51,7 @@ func TestAdmins_GenericDisabledFilter(t *testing.T) {
 	} {
 		dir.entries[strings.ToLower(e.DN)] = e
 	}
-	got, err := AdminSource{Up: dir, Kind: "generic", Disabled: f}.Members(context.Background(), []RoleGroup{{"admin", admins}})
+	got, err := AdminSource{Up: dir, Kind: "generic", Disabled: f, IncludeDisabled: true}.Members(context.Background(), []RoleGroup{{"admin", admins}})
 	if err != nil || len(got) != 2 {
 		t.Fatalf("members = %+v, %v", got, err)
 	}

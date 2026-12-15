@@ -137,6 +137,24 @@ type vaultState struct {
 	// bk runs the scheduled copies of the store (nil while
 	// [store.backup] is off).
 	bk *backupState
+
+	// activity keeps the marks of activity of the accounts (SPEC §32.3).
+	activity *dirstate.Activity
+	// lostMu serializes the passes over the accounts that left the copies
+	// or the selection (lost.go); seen holds the accounts of the copies
+	// the last pass saw, and of the copies on disk read since; lost is
+	// the index the profiles read; lostKick wakes the point lookups.
+	lostMu   sync.Mutex
+	seen     map[string]seenAccount
+	lost     atomic.Pointer[lostIndex]
+	lostKick chan struct{}
+	// lookup looks up the state of an account in the directory: the one
+	// of the running generation.
+	lookup atomic.Pointer[lookupFunc]
+	// adminUp names the upstream of the selection of administrators and
+	// adminGroups its role groups (role → DN); guarded by adminMu.
+	adminUp     string
+	adminGroups map[string]string
 }
 
 // vaultClock is the clock of what the store checks by time: links and
@@ -151,11 +169,13 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 	if err != nil {
 		return nil, fmt.Errorf("store: %w", err)
 	}
-	v := &vaultState{ev: ev, secrets: secrets, now: vaultClock, st: st, log: log, cfg: cfg.Store, mode: cfg.Server.Mode, adminKick: make(chan struct{}, 1), ntKick: make(chan struct{}, 1)}
+	v := &vaultState{ev: ev, secrets: secrets, now: vaultClock, st: st, log: log, cfg: cfg.Store, mode: cfg.Server.Mode, adminKick: make(chan struct{}, 1), ntKick: make(chan struct{}, 1),
+		lostKick: make(chan struct{}, 1)}
 	v.keys = newKeyMover(v)
 	v.ctx, v.cancel = context.WithCancel(context.Background())
 	v.blocks = dirstate.New(st, dirstate.Options{Events: ev, Logger: log})
 	v.plog = privacy.NewLog(st, vaultClock)
+	v.activity = dirstate.NewActivity(st, vaultClock)
 	fail := func(err error) (*vaultState, error) {
 		v.cancel()
 		_ = st.Close() //nolint:errcheck // the open error is the one to report
@@ -209,6 +229,7 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 	if !st.Locked() {
 		v.loadDirectory()
 		v.mergeTOTP()
+		v.rebuildLost()
 	}
 	if v.own != nil {
 		v.wg.Add(1)
@@ -497,9 +518,14 @@ func (v *vaultState) unlocked() {
 	v.loadDirectory()
 	v.mergeTOTP()
 	v.keys.load()
+	v.rebuildLost()
 	v.loadReplicas()
 	select {
 	case v.adminKick <- struct{}{}:
+	default:
+	}
+	select {
+	case v.lostKick <- struct{}{}:
 	default:
 	}
 	v.kickNT()
@@ -728,16 +754,19 @@ func (d *daemon) withStore(name string, p *config.Profile, o vdir.Options) vdir.
 			// A user moved from the server of [migration] is checked there
 			// until migration.capture_until (SPEC §26.3).
 			o.Access = &vdir.AccessOptions{Own: true, Keys: ownKeys}
-			o.Local = &vdir.LocalOptions{Passwords: v.pw, Transition: func() time.Time { return time.Time{} }, Capture: d.capturer(), Change: d.passwordChanger()}
+			o.Local = &vdir.LocalOptions{Passwords: v.pw, Transition: func() time.Time { return time.Time{} }, Capture: d.capturer(), Change: d.passwordChanger(),
+				Activity: func(key string) { v.touch(key, false) }}
 			return o
 		case v.vaultMode():
 			up, keys := p.Upstream, v.keys
 			o.Access = &vdir.AccessOptions{RespectLockout: d.cfg.Directory.RespectLockout,
-				Keys: func() dirstate.KeyScheme { return keys.scheme(up) }}
+				Keys:            func() dirstate.KeyScheme { return keys.scheme(up) },
+				IncludeDisabled: p.IncludeDisabled, Lost: v.lostReason}
 		}
 		if v.pw != nil && p.Auth == "local" {
 			pw, configured := v.pw, p.Transition()
-			o.Local = &vdir.LocalOptions{Passwords: pw, Transition: func() time.Time { return pw.Transition(name, configured) }}
+			o.Local = &vdir.LocalOptions{Passwords: pw, Transition: func() time.Time { return pw.Transition(name, configured) },
+				Activity: func(key string) { v.touch(key, false) }}
 		}
 	}
 	return o

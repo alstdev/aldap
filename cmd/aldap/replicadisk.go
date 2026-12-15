@@ -21,8 +21,10 @@ import (
 type replicaDisk struct {
 	v       *vaultState
 	profile string
-	fp      string
-	rep     *cache.Replica
+	// upstream names the directory the copy is read from.
+	upstream string
+	fp       string
+	rep      *cache.Replica
 	// dir encodes and decodes the copy: the Directory of the newest
 	// generation built for this profile configuration.
 	dir atomic.Pointer[vdir.Directory]
@@ -68,6 +70,7 @@ func (p *replicaDisk) write(s *cache.Snapshot) {
 	}
 	log.Debug("directory copy written to the store", "profile", p.profile, "entries", s.Entries)
 	p.v.collectCopy(vdir.ReplicaAccounts(s.Data))
+	p.v.departures()
 }
 
 // load reads the copy on disk once the store is unlocked: a replica
@@ -90,7 +93,13 @@ func (p *replicaDisk) load() {
 	p.read = true
 	pending := p.pending
 	p.pending = nil
-	if disk := p.readDisk(d); disk != nil && (p.rep.Restore(*disk) || p.rep.Recheck(*disk)) {
+	disk := p.readDisk(d)
+	if disk != nil {
+		// The accounts of the copy on disk are the ones a newer copy
+		// is compared with (SPEC §32.3).
+		p.v.seenAccounts(p.upstream, p.profile, disk.Data)
+	}
+	if disk != nil && (p.rep.Restore(*disk) || p.rep.Recheck(*disk)) {
 		return
 	}
 	if pending != nil {
@@ -181,7 +190,7 @@ func (v *vaultState) replicaOptions(name, fp string, o *cache.ReplicaOptions) *r
 	if v == nil || !v.vaultMode() {
 		return nil
 	}
-	p := &replicaDisk{v: v, profile: name, fp: fp}
+	p := &replicaDisk{v: v, profile: name, upstream: o.Upstream, fp: fp}
 	o.Guard = v.guard
 	o.Expiry = v.expiry
 	o.OnApply = p.save

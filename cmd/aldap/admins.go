@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"aldap/internal/dirstate"
-	"aldap/internal/ldapfilter"
 	"aldap/internal/store"
 )
 
@@ -42,17 +41,15 @@ func (d *daemon) adminLoop(ctx context.Context) {
 		d.log.Error("administrator selection: upstream not found", "upstream", name)
 		return
 	}
-	src := dirstate.AdminSource{Up: up, Kind: ucfg.Kind, BaseDN: ucfg.BaseDN, RespectLockout: d.cfg.Directory.RespectLockout}
-	if ucfg.Kind == "generic" && ucfg.DisabledFilter != "" {
-		f, err := ldapfilter.Parse(ucfg.DisabledFilter)
-		if err != nil {
-			// aldap check refuses such a filter: never read the selection
-			// without the state it names.
-			d.log.Error("administrator selection: disabled_filter", "upstream", name, "err", err)
-			return
-		}
-		src.Disabled = f
+	src, ok := d.directorySource(name)
+	if !ok {
+		// aldap check refuses such a filter: never read the selection
+		// without the state it names.
+		d.log.Error("administrator selection: disabled_filter does not parse", "upstream", name)
+		return
 	}
+	src.IncludeDisabled = a.IncludeDisabled
+	v.setAdminSource(name, rg)
 	for {
 		if ucfg.Kind == "generic" {
 			src.Keys = v.keys.scheme(name)
@@ -99,8 +96,11 @@ func (v *vaultState) syncAdmins(ctx context.Context, src dirstate.AdminSource, g
 	v.setSelection(admins)
 	if !src.Keys.Moving {
 		// While the records move to new keys a record under a former key
-		// is not a lost role: the drop waits for the next sync.
+		// is not a lost role: the drop waits for the next sync. The
+		// record of a lost role reads the console password first.
+		v.roleLoss(before, admins)
 		v.dropConsole(before, admins)
+		v.departures()
 	}
 	v.adminMu.Lock()
 	v.adminKeys, v.adminKeysRead = src.Keys, true

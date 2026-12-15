@@ -233,7 +233,11 @@ func renderRegister(lang string, in *registerInputs, now time.Time) ([]byte, err
 		for i := range labels {
 			labels[i] = md(labels[i])
 		}
-		item(c.t("register.recipient", "app", md(r.Name), "fields", strings.Join(labels, ", ")))
+		key := "register.recipient"
+		if r.Disabled {
+			key = "register.recipient_disabled"
+		}
+		item(c.t(key, "app", md(r.Name), "fields", strings.Join(labels, ", ")))
 	}
 	if len(in.Channel) > 0 {
 		item(c.t("register.channels", "channels", strings.Join(in.Channel, ", ")))

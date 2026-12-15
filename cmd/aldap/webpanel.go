@@ -154,6 +154,11 @@ func (d *daemon) userRow(ca *copyAccount, st *panelState) webapi.UserRow {
 	if r := a.Refusal(now, d.cfg.Directory.RespectLockout); r != "" {
 		u.Access = r
 	}
+	if ca.lost != nil {
+		u.Access = lostAccess(ca.lost.State)
+		left := ca.lost.Since.UTC()
+		u.Left = &left
+	}
 	if t, ok := a.ExpiresAt(); ok {
 		u.Expires = &t
 	}
@@ -276,7 +281,7 @@ func (c *controller) UserList(_ context.Context, q webapi.UserQuery) (webapi.Use
 	for _, f := range filters {
 		counts[f] = 0
 	}
-	accts := d.copyAccounts()
+	accts := d.listedAccounts()
 	rows := make([]webapi.UserRow, 0, len(accts))
 	for i := range accts {
 		row := d.userRow(&accts[i], st)
@@ -328,7 +333,7 @@ func (d *daemon) copyChecked(profiles []string) *time.Time {
 // UserCard implements webapi.Panel.
 func (c *controller) UserCard(ctx context.Context, account string) (webapi.UserCard, error) {
 	d := c.daemon()
-	ca, err := d.findCopyAccount(account)
+	ca, err := d.findListedAccount(account)
 	if err != nil {
 		return webapi.UserCard{}, err
 	}
@@ -662,6 +667,10 @@ func (c *controller) Admins() ([]webapi.Admin, error) {
 		}
 		if l, ok := links[key]; ok {
 			adm.Link = &api.UserLinkInfo{Purpose: l.Purpose, By: l.By, Created: l.Created, Expires: l.Expires}
+		}
+		if m, ok := v.activityOf(key); ok && !m.Console.IsZero() {
+			t := m.Console.UTC()
+			adm.LastConsole = &t
 		}
 		out = append(out, adm)
 	}

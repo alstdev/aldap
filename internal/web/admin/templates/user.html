@@ -22,7 +22,7 @@
 </section>
 {{template "card-locks" .}}
 {{if .Console}}{{template "card-console" .}}
-{{end}}{{if .Vault}}{{template "card-password" .}}
+{{end}}{{if and .Vault (not .Left)}}{{template "card-password" .}}
 {{if not .Console}}{{template "card-app" .}}{{end}}{{end}}
 </div>
 {{template "card-history" .}}

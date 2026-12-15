@@ -21,6 +21,13 @@ const (
 	AccessDisabled = "disabled"
 	AccessExpired  = "expired"
 	AccessLockedAD = "locked_in_ad"
+	// AccessGone: an account with traces of activity that the directory
+	// no longer has (SPEC §32.3).
+	AccessGone = "gone"
+	// AccessLeft: an account with traces of activity that left every copy
+	// while the directory keeps it enabled: removed from the groups or
+	// filters of the applications, or not looked up yet (SPEC §32.3).
+	AccessLeft = "left"
 )
 
 // User is one account of the directory copies (docs/openapi.yaml User).
@@ -33,8 +40,13 @@ type User struct {
 	// Profiles are the profiles whose copy holds the account.
 	Profiles []string `json:"profiles"`
 	// Access is the access state of SPEC §17.2: ok, disabled, expired or
-	// locked_in_ad (the last only with directory.respect_lockout).
+	// locked_in_ad (the last only with directory.respect_lockout); an
+	// account with traces of activity that left every copy also gone or
+	// left (SPEC §32.3).
 	Access string `json:"access"`
+	// Left is when such an account left every copy; absent for an account
+	// of the copies. Profiles then are the profiles it was in.
+	Left *time.Time `json:"left,omitempty"`
 	// Expires is the end of the account in the directory, when it has one.
 	Expires *time.Time `json:"expires,omitempty"`
 	// Blocked reports an ALDAP block.

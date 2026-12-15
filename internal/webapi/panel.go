@@ -83,6 +83,9 @@ type Panel interface {
 	// in the store; nil removes it, so the configuration applies again.
 	SetTransition(profile string, until *time.Time) (App, error)
 	Admins() ([]Admin, error)
+	// LostAdmins lists the accounts that lost their role with traces of
+	// activity (SPEC §32.3).
+	LostAdmins() ([]LostAdmin, error)
 	// AdminLink creates the link an administrator from the directory
 	// connects 2FA with.
 	AdminLink(ctx context.Context, account, by string) (api.UserLink, error)
@@ -319,6 +322,9 @@ type TransitionRequest struct {
 
 // Admin is one account that has a role by the groups of the directory.
 type Admin = api.Admin
+
+// LostAdmin is an account that lost its role (SPEC §32.3).
+type LostAdmin = api.LostAdmin
 
 // Settings are the values the panel may change (api.Settings): the same
 // set aldapctl settings reads and changes through /v1/settings.
@@ -680,6 +686,22 @@ func (s *Server) handleAdmins(w http.ResponseWriter, _ *http.Request, _ *call) {
 	}
 	if out == nil {
 		out = []Admin{}
+	}
+	writeJSON(w, out)
+}
+
+func (s *Server) handleLostAdmins(w http.ResponseWriter, _ *http.Request, _ *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	out, err := p.LostAdmins()
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	if out == nil {
+		out = []LostAdmin{}
 	}
 	writeJSON(w, out)
 }

@@ -104,6 +104,9 @@ type Field struct {
 type Recipient struct {
 	Name   string  `json:"name"`
 	Fields []Field `json:"fields"`
+	// Disabled: the application also gets the accounts that are disabled
+	// in the directory (profile include_disabled, SPEC §32.3).
+	Disabled bool `json:"disabled,omitempty"`
 }
 
 // Inputs are what the automatic sections of a version were built from.

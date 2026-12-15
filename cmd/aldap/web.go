@@ -46,6 +46,7 @@ func startWeb(ctx context.Context, d *daemon, ctl *controller) (*webRuntime, err
 	o := webapi.Options{Mode: d.cfg.Server.Mode, Version: version, Directory: ctl, Panel: ctl, Portal: ctl, Events: st, Logger: d.log, Now: d.opts.WebNow}
 	if st.vault != nil {
 		o.Counters = st.vault.st
+		o.Activity = st.vault.touch
 		if st.vault.priv != nil {
 			// Only vault and standalone have the personal data section.
 			o.Privacy = ctl

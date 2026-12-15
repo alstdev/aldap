@@ -33,7 +33,10 @@ func accessFixture(t *testing.T, respectLockout bool, muts ...func(p *config.Pro
 			m(p)
 		}
 	})
-	f.d.o.Access = &AccessOptions{RespectLockout: respectLockout}
+	// include_disabled keeps the disabled and expired accounts in the copy
+	// with their state (SPEC §32.3); without it the copy leaves them out
+	// (TestReplica_LeavesOutDisabled).
+	f.d.o.Access = &AccessOptions{RespectLockout: respectLockout, IncludeDisabled: true}
 	// The tests bind one account many times: the negative cache and the
 	// account lockout (covered by their own tests) would answer first.
 	f.d.o.Guard = testGuard(t, f.ev, func(c *config.Ratelimit) {
@@ -226,7 +229,7 @@ func TestReplica_ServiceFieldsHidden(t *testing.T) {
 		p.Filter = allUsers
 		p.Attrs.Allow = append(p.Attrs.Allow, "userAccountControl")
 	})
-	g.d.o.Access = &AccessOptions{}
+	g.d.o.Access = &AccessOptions{IncludeDisabled: true}
 	g.resync(t)
 	_, es := g.search(t, "cn=carol.clark,"+usersDN, listener.ScopeBase, "(objectClass=*)", "userAccountControl", "accountExpires")
 	if len(es) != 1 || len(es[0].Attrs) != 1 || es[0].Attrs[0].Values[0] != "514" {

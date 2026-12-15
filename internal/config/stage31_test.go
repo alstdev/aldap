@@ -189,3 +189,49 @@ func TestValidate_OnServiceRefusal(t *testing.T) {
 		t.Fatalf("default = %q", c.Directory.OnServiceRefusal)
 	}
 }
+
+// TestValidate_IncludeDisabled covers TESTING.md 225 for the
+// configuration: include_disabled of a profile needs the vault mode, and
+// wherever it is true, aldap check warns (SPEC §32.3).
+func TestValidate_IncludeDisabled(t *testing.T) {
+	t.Parallel()
+	const vault = "[server]\nmode = \"vault\"\n[vault.policy]\nbreached_check = \"off\"\n" + testStore
+	tests := []struct {
+		name, body, err, warn string // err, warn: the key, "" = none
+	}{
+		{"default", vault + minimalTOML, "", ""},
+		{"vault_profile", vault + withProfile("include_disabled = true\n"), "", "profile.app.include_disabled"},
+		{"proxy_profile", withProfile("include_disabled = true\n"), "profile.app.include_disabled", ""},
+		{"admin_selection", vault + minimalTOML + "[web.admin]\ninclude_disabled = true\n", "", "web.admin.include_disabled"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			rep := validate(mustLoad(t, tt.body))
+			for _, key := range []string{"profile.app.include_disabled", "web.admin.include_disabled"} {
+				if got := hasIssue(rep.Warnings, key, "disabled in the directory"); got != (key == tt.warn) {
+					t.Errorf("warning at %s = %v (%v)", key, got, rep.Warnings)
+				}
+				if got := hasIssue(rep.Errors, key, "server.mode = vault"); got != (key == tt.err) {
+					t.Errorf("error at %s = %v (%v)", key, got, rep.Errors)
+				}
+			}
+		})
+	}
+	if c := mustLoad(t, minimalTOML); c.Profiles["app"].IncludeDisabled || c.Web.Admin.IncludeDisabled {
+		t.Fatal("include_disabled is true by default")
+	}
+	// The default filter of an Active Directory profile leaves out the
+	// disabled accounts, unless the profile keeps them; a filter set in the
+	// file stays as it is.
+	const vaultAD = "[server]\nmode = \"vault\"\n" + testStore
+	for _, tc := range []struct{ name, body, want string }{
+		{"default", vaultAD + minimalTOML, DefaultADFilter},
+		{"include_disabled", vaultAD + withProfile("include_disabled = true\n"), DefaultADPersonFilter},
+		{"own_filter", vaultAD + withProfile("include_disabled = true\nfilter = \"(objectClass=user)\"\n"), "(objectClass=user)"},
+	} {
+		if got := mustLoad(t, tc.body).Profiles["app"].Filter; got != tc.want {
+			t.Errorf("%s: filter %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

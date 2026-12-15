@@ -210,6 +210,11 @@ func finalize(cfg *Config) {
 		if p.Filter == "" && p.Mode != "mock" {
 			if u, ok := cfg.Upstreams[p.Upstream]; ok && u.Kind == "ad" {
 				p.Filter = DefaultADFilter
+				if p.IncludeDisabled {
+					// The default filter leaves out the disabled accounts the
+					// profile asks for (SPEC §32.3).
+					p.Filter = DefaultADPersonFilter
+				}
 			}
 		}
 		for name, g := range p.Groups {

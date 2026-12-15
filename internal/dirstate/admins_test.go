@@ -58,7 +58,8 @@ func TestAdmins_AD(t *testing.T) {
 	alice := adEntry("CN=Alice,OU=Users,DC=example,DC=org", "alice", aliceGUID, "512")
 	bob := adEntry("CN=Bob,OU=Users,DC=example,DC=org", "bob", "guid-bob-0000000", "514")
 	dir := &fakeDir{inChain: map[string][]upstream.Entry{ga: {alice}, gop: {alice, bob}, gv: {bob}}}
-	src := AdminSource{Up: dir, Kind: "ad", BaseDN: "DC=example,DC=org"}
+	// include_disabled keeps the disabled bob (SPEC §32.3).
+	src := AdminSource{Up: dir, Kind: "ad", BaseDN: "DC=example,DC=org", IncludeDisabled: true}
 	groups := []RoleGroup{{"admin", ga}, {"operator", gop}, {"viewer", gv}}
 	admins, err := src.Members(context.Background(), groups)
 	if err != nil {

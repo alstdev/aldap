@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/go-ldap/ldap/v3"
 
@@ -63,7 +64,32 @@ type AdminSource struct {
 	// §3): the directory evaluates it on each account read, and a match
 	// marks the account disabled (nil = not checked).
 	Disabled *ldapfilter.Filter
+	// IncludeDisabled keeps the members that the directory marks as
+	// disabled or whose end has passed ([web.admin] include_disabled,
+	// SPEC §32.3); without it the selection neither reads nor keeps them.
+	IncludeDisabled bool
+	// Now is the clock of the end of an account (nil: time.Now).
+	Now func() time.Time
 }
+
+// now returns the time of the source clock.
+func (s AdminSource) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
+}
+
+// adEnabled leaves out the Active Directory accounts with the
+// ACCOUNTDISABLE flag of userAccountControl (LDAP_MATCHING_RULE_BIT_AND,
+// MS-ADTS 3.1.1.3.4.4.1).
+var adEnabled = &ldapfilter.Filter{Kind: ldapfilter.Not, Children: []*ldapfilter.Filter{{
+	Kind: ldapfilter.Extensible, Attr: AttrUserAccountControl, MatchingRule: "1.2.840.113556.1.4.803", Value: "2",
+}}}
+
+// ADEnabled returns the clause that leaves out the disabled accounts of
+// Active Directory.
+func ADEnabled() *ldapfilter.Filter { return adEnabled }
 
 // Members returns the selection for groups (highest role first): every
 // account that is a member of a group, nested ones included, with the
@@ -72,6 +98,7 @@ type AdminSource struct {
 // a complete one.
 func (s AdminSource) Members(ctx context.Context, groups []RoleGroup) ([]Admin, error) {
 	byKey := map[string]Admin{}
+	now := s.now()
 	for _, g := range groups {
 		accts, err := s.groupMembers(ctx, g.DN)
 		if err != nil {
@@ -80,6 +107,11 @@ func (s AdminSource) Members(ctx context.Context, groups []RoleGroup) ([]Admin, 
 		for _, a := range accts {
 			if a.NoID {
 				continue // no key: it cannot sign in (SPEC §16.1)
+			}
+			if !s.IncludeDisabled {
+				if r := a.Refusal(now, false); r == ReasonDisabled || r == ReasonExpired {
+					continue // neither kept nor shown (SPEC §32.3)
+				}
 			}
 			if _, ok := byKey[a.Key()]; !ok { // groups come highest role first
 				byKey[a.Key()] = Admin{Role: g.Role, Account: a}
@@ -126,6 +158,9 @@ func (s AdminSource) groupMembers(ctx context.Context, groupDN string) ([]Accoun
 			{Kind: ldapfilter.Equality, Attr: "objectClass", Value: "user"},
 			{Kind: ldapfilter.Extensible, Attr: "memberOf", MatchingRule: ruleInChain, Value: groupDN},
 		}}
+		if !s.IncludeDisabled {
+			f.Children = append(f.Children, adEnabled)
+		}
 		r, err := s.Up.Search(ctx, upstream.SearchRequest{Base: s.BaseDN, Scope: upstream.ScopeSub, Filter: f, Attrs: s.attrs()})
 		if err != nil {
 			return nil, err
@@ -184,7 +219,7 @@ func (s AdminSource) walk(ctx context.Context, groupDN string, depth int, seen m
 				return err
 			}
 			if off {
-				a.MarkDisabled()
+				a.MarkDisabled() // left out by Members without IncludeDisabled
 			}
 			*out = append(*out, a)
 		}

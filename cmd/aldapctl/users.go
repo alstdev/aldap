@@ -205,6 +205,24 @@ type adminView struct {
 	ConsolePassword        *time.Time    `json:"console_password,omitempty"`
 	ConsolePasswordApplies bool          `json:"console_password_applies"`
 	Link                   *userLinkInfo `json:"link,omitempty"`
+	LastConsole            *time.Time    `json:"last_console,omitempty"`
+}
+
+// lostAdminView is an account that lost its role (GET /v1/admins/lost).
+type lostAdminView struct {
+	Account string     `json:"account"`
+	Key     string     `json:"key"`
+	Role    string     `json:"role"`
+	Group   string     `json:"group,omitempty"`
+	State   string     `json:"state,omitempty"`
+	Since   time.Time  `json:"since"`
+	Checked *time.Time `json:"checked,omitempty"`
+	Deletes *time.Time `json:"deletes,omitempty"`
+}
+
+func (c *client) LostAdmins(ctx context.Context) ([]lostAdminView, error) {
+	var v []lostAdminView
+	return v, c.getJSON(ctx, "/v1/admins/lost", &v)
 }
 
 func (c *client) Admins(ctx context.Context) ([]adminView, error) {
@@ -253,13 +271,58 @@ func cmdAdmins(s *session, _ []string) error {
 		return nil
 	}
 	tw := table(s.out())
-	fmt.Fprintln(tw, "ACCOUNT\tROLE\tACCESS\tBLOCKED\tCONSOLE PASSWORD\t2FA\tLINK UNTIL")
+	fmt.Fprintln(tw, "ACCOUNT\tROLE\tACCESS\tBLOCKED\tCONSOLE PASSWORD\t2FA\tLINK UNTIL\tLAST SIGN-IN")
 	for _, a := range admins {
-		link := "-"
+		link, last := "-", "-"
 		if a.Link != nil {
 			link = fmtTime(a.Link.Expires)
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", a.Account, a.Role, a.Access, mark(a.Blocked), adminConsolePassword(a), adminTOTP(a), link)
+		if a.LastConsole != nil {
+			last = fmtTime(*a.LastConsole)
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", a.Account, a.Role, a.Access, mark(a.Blocked), adminConsolePassword(a), adminTOTP(a), link, last)
+	}
+	return tw.Flush()
+}
+
+// lostState renders what the directory tells of a lost account.
+func lostState(l lostAdminView) string {
+	switch l.State {
+	case "":
+		return "not checked yet"
+	case "active":
+		return "left the group"
+	}
+	return l.State
+}
+
+func cmdAdminsLost(s *session, _ []string) error {
+	c, err := s.client()
+	if err != nil {
+		return err
+	}
+	lost, err := c.LostAdmins(s.ctx())
+	if err != nil {
+		return err
+	}
+	if s.o.json {
+		return s.printJSON(lost)
+	}
+	if len(lost) == 0 {
+		fmt.Fprintln(s.out(), "no account lost its role while keeping data here")
+		return nil
+	}
+	tw := table(s.out())
+	fmt.Fprintln(tw, "ACCOUNT\tROLE\tGROUP\tSTATE\tSINCE\tDATA DELETED")
+	for _, l := range lost {
+		group, deletes := l.Group, "-"
+		if group == "" {
+			group = "-"
+		}
+		if l.Deletes != nil {
+			deletes = fmtTime(*l.Deletes)
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", l.Account, l.Role, group, lostState(l), fmtTime(l.Since), deletes)
 	}
 	return tw.Flush()
 }

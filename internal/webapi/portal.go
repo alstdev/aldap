@@ -460,6 +460,7 @@ func (s *Server) signedIn(c *call, sess *session, name string) {
 	s.counters.succeed(c.app, name)
 	s.o.Events.Emit(events.Event{Event: events.WebLoginOK, Level: events.LevelLow, ClientIP: c.ip, Account: sess.account,
 		Data: map[string]any{"app": c.app, "kind": KindUser}})
+	s.touch(sess, false)
 }
 
 // handlePortalCode is the second step of the sign-in: the 2FA code. The

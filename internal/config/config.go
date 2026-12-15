@@ -376,6 +376,10 @@ type WebAdmin struct {
 	AdminGroup    string `toml:"admin_group" doc:"DN of the directory group whose members (nested included) have the admin role; needs [store]."`
 	OperatorGroup string `toml:"operator_group" doc:"DN of the group of the operator role; needs [store]."`
 	ViewerGroup   string `toml:"viewer_group" doc:"DN of the group of the viewer role; needs [store]."`
+	// IncludeDisabled keeps in the selection the members of the role
+	// groups that the directory marks as disabled or whose end has passed
+	// (SPEC §32.3).
+	IncludeDisabled bool `toml:"include_disabled" doc:"Keep in the selection of administrators the members of the role groups that are disabled in the directory or whose end has passed. Default false: the selection neither reads nor keeps them."`
 
 	EmergencyUser             string        `toml:"emergency_user" doc:"Name of the emergency administrator (role admin); works without [store] and without the directory. Set together with the password hash and the 2FA secret."`
 	EmergencyPasswordHash     secret.Inline `toml:"emergency_password_hash" doc:"argon2id hash ($argon2id$...) of the emergency administrator's password, inline (warned). Rendered as *** like a secret."`
@@ -672,7 +676,11 @@ type Profile struct {
 	// copy of the profile (cmd/aldap cacheFingerprint): the copy does not
 	// depend on it, and a copy dropped by switching it on would leave
 	// nothing to work from while the directory refuses (SPEC §32.4).
-	OnServiceRefusal   string            `toml:"on_service_refusal" json:"-" doc:"While the directory refuses the service account of the upstream of the profile: stop or use_copy (needs server.mode = vault and auth = local). Empty: as [directory] on_service_refusal."`
+	OnServiceRefusal string `toml:"on_service_refusal" json:"-" doc:"While the directory refuses the service account of the upstream of the profile: stop or use_copy (needs server.mode = vault and auth = local). Empty: as [directory] on_service_refusal."`
+	// IncludeDisabled is left out of the JSON form while false, so the
+	// copy on disk of an earlier version is read after an update and the
+	// first sync tells the accounts that left it (SPEC §32.3).
+	IncludeDisabled    bool              `toml:"include_disabled" json:",omitempty" doc:"Keep in the copy of the profile the accounts that are disabled in the directory or whose end has passed (needs server.mode = vault). Default false: the copy neither reads nor keeps them, and the application does not see them."`
 	SecondFactor       string            `toml:"second_factor" doc:"none or totp: with totp the bind password is the own password followed by the six digits of the 2FA code, and an account without 2FA is refused (needs auth = local)."`
 	TOTPReuseWindow    Duration          `toml:"totp_reuse_window" doc:"With second_factor = totp: how long the same password and code is accepted again from the same client address, for applications that repeat the bind with stored credentials (0s-24h). 0s: every bind needs a fresh code."`
 	TransitionUntil    string            `toml:"transition_until" doc:"End of the transition period (RFC 3339, e.g. 2027-03-01T00:00:00Z; needs auth = local): until then an account without an own password is checked by the directory. Empty: no transition period. A date set in the administrator panel takes precedence."`
@@ -680,7 +688,7 @@ type Profile struct {
 	VirtualBase        string            `toml:"virtual_base" doc:"DN the client sees; all DNs are rewritten under it and bases outside it get noSuchObject."`
 	Bases              []string          `toml:"bases" doc:"Real upstream subtrees searched for users."`
 	Sources            []ProfileSource   `toml:"sources" doc:"Real upstream subtrees, each with an optional filter of its own AND-ed to filter: a source narrows the selection, never widens it. A bases entry is a source without a filter; bases and sources combine. Not settable from the environment."`
-	Filter             string            `toml:"filter" doc:"Mandatory filter AND-ed to every client filter. Default for kind = ad selects enabled person accounts; in server.mode = standalone (objectClass=inetOrgPerson)."`
+	Filter             string            `toml:"filter" doc:"Mandatory filter AND-ed to every client filter. Default for kind = ad selects enabled person accounts (with include_disabled = true, all person accounts); in server.mode = standalone (objectClass=inetOrgPerson)."`
 	ExcludeFilter      string            `toml:"exclude_filter" doc:"Optional filter NOT-ed to every client filter."`
 	Attrs              Attrs             `toml:"attrs" doc:"Attribute policy."`
 	ObjectClass        ObjectClass       `toml:"objectclass" doc:"Object class rewriting."`

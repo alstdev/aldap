@@ -46,6 +46,7 @@ type Core interface {
 	AdminEvents(ctx context.Context, who core.Caller, q core.EventQuery) ([]core.Event, error)
 	AdminApps(ctx context.Context, who core.Caller) ([]core.App, error)
 	AdminAdmins(ctx context.Context, who core.Caller) ([]core.Admin, error)
+	AdminLostAdmins(ctx context.Context, who core.Caller) ([]core.LostAdmin, error)
 	AdminSettings(ctx context.Context, who core.Caller) (core.Settings, error)
 	AdminStepUp(ctx context.Context, who core.Caller, code string) error
 	AdminBlock(ctx context.Context, who core.Caller, account, reason string, until *time.Time) error

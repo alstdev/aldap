@@ -53,7 +53,7 @@ const keyLen = 64
 // link not yet moved to one 2FA per account carry adminKeyPrefix before
 // it.
 var keyBuckets = []string{store.BucketPasswords, store.BucketTOTP, store.BucketLinks, store.BucketBlocks, store.BucketNoticeAcks,
-	store.BucketConsolePasswords, store.BucketConsoleLinks}
+	store.BucketConsolePasswords, store.BucketConsoleLinks, store.BucketActivity, store.BucketAccessLost}
 
 // keySource is what the running generation knows about the accounts of an
 // upstream: the accounts of every copy and of the administrator

@@ -463,6 +463,8 @@ blocked = "Blocked here"
 disabled = "Disabled in the directory"
 expired = "Expired in the directory"
 locked_ad = "Locked in the directory"
+gone = "Deleted from the directory"
+left = "Out of the applications"
 locked = "Temporary lock"
 locked_until = "Temporary lock until {time}"
 [users.password]
@@ -613,10 +615,21 @@ lead = "People who have a role in this console through their groups in the direc
 none = "No account of the directory has a role in the console. Administrators from the directory need role groups and the storage in the configuration file."
 note = "Roles are set by directory groups in the configuration file. The emergency administrator is not listed."
 [admins.col]
-user = "Administrator"
+account = "Account"
 role = "Role"
 app = "Authenticator app"
 password = "Console password"
+last = "Last sign-in to the console"
+[admins.section]
+admin = "Administrators · {n}"
+operator = "Operators · {n}"
+viewer = "Viewers · {n}"
+unknown = "{role} · {n}"
+[admins.password]
+set = "Set"
+[admins.last]
+today = "today, {time}"
+never = "Never"
 [admins.app]
 none = "Not connected"
 self = "Connected on the password page only"
@@ -627,6 +640,20 @@ label = "Create a link: {name}"
 title = "Link to sign in to the console: {name}"
 hint = "Give the code to the administrator. On the sign-in page of the console the administrator chooses to sign in with a link from an administrator and enters the user name and this code."
 note = "With a link an administrator signs in to the console for the first time, or after a lost console password or phone. A new link replaces the previous one."
+[admins.lost]
+title = "Lost access · {n}"
+lead = "They had a role or acted here, then left the selection. Their console password is deleted; the other data are deleted by the terms of personal data."
+[admins.lost.col]
+what = "What happened"
+when = "When"
+deletes = "Data are deleted on"
+[admins.lost.what]
+group = "Removed from the directory group {group}"
+role = "Removed from the role group in the directory"
+disabled = "Disabled in the directory"
+expired = "The account ended in the directory"
+gone = "Deleted from the directory"
+unchecked = "Not checked in the directory yet"
 
 [settings]
 title = "Settings"

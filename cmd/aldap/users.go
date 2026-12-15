@@ -38,6 +38,9 @@ type copyAccount struct {
 	// a password link and an own password whatever its profiles (SPEC
 	// §32.5).
 	admin bool
+	// lost is the record of an account with traces of activity that left
+	// every copy (SPEC §32.3): it is listed, never acted for.
+	lost *dirstate.LostAccount
 }
 
 // ownPasswords returns the store and the own passwords of a running
@@ -91,13 +94,7 @@ func (d *daemon) copyAccounts() []copyAccount {
 		sort.Strings(ca.profiles)
 		out = append(out, *ca)
 	}
-	sort.Slice(out, func(i, j int) bool {
-		a, b := strings.ToLower(out[i].acct.Name()), strings.ToLower(out[j].acct.Name())
-		if a != b {
-			return a < b
-		}
-		return out[i].acct.Key() < out[j].acct.Key()
-	})
+	sortAccounts(out)
 	return out
 }
 
@@ -125,6 +122,75 @@ func (d *daemon) addSelection(byKey map[string]*copyAccount) {
 		}
 		ca.admin = true
 	}
+}
+
+// lostCopyAccounts lists the accounts with traces of activity that left
+// every copy (vault mode, SPEC §32.3), sorted by name.
+func (d *daemon) lostCopyAccounts(inCopies []copyAccount) []copyAccount {
+	v := d.state.vault
+	if v == nil || v.pw == nil || v.own != nil || v.Locked() {
+		return nil
+	}
+	list, err := dirstate.ListLost(v.st)
+	if err != nil {
+		v.logger().Warn("records of lost access not read", "err", err)
+		return nil
+	}
+	in := make(map[string]bool, len(inCopies))
+	for i := range inCopies {
+		in[inCopies[i].acct.Key()] = true
+	}
+	var out []copyAccount
+	for _, l := range list {
+		if !l.Apps || in[l.Key] {
+			continue
+		}
+		rec := l.LostAccount
+		out = append(out, copyAccount{acct: rec.Account, profiles: append([]string{}, rec.Profiles...), upstream: rec.Upstream, lost: &rec})
+	}
+	sortAccounts(out)
+	return out
+}
+
+// listedAccounts are the accounts the lists of users show: those of the
+// copies, then those with traces of activity that left them.
+func (d *daemon) listedAccounts() []copyAccount {
+	accts := d.copyAccounts()
+	return append(accts, d.lostCopyAccounts(accts)...)
+}
+
+// findListedAccount finds an account of the copies, else one with traces
+// of activity that left them: for reading only.
+func (d *daemon) findListedAccount(name string) (copyAccount, error) {
+	ca, err := d.findCopyAccount(name)
+	if !errors.Is(err, api.ErrNotFound) {
+		return ca, err
+	}
+	match := accountMatcher(strings.TrimSpace(name))
+	var found []copyAccount
+	for _, la := range d.lostCopyAccounts(nil) {
+		if match(&la.acct) {
+			found = append(found, la)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return copyAccount{}, err
+	case 1:
+		return found[0], nil
+	}
+	return copyAccount{}, fmt.Errorf("account %q: %w", name, api.ErrAmbiguous)
+}
+
+// sortAccounts sorts accounts by name, then key.
+func sortAccounts(out []copyAccount) {
+	sort.Slice(out, func(i, j int) bool {
+		a, b := strings.ToLower(out[i].acct.Name()), strings.ToLower(out[j].acct.Name())
+		if a != b {
+			return a < b
+		}
+		return out[i].acct.Key() < out[j].acct.Key()
+	})
 }
 
 // accountMatcher returns the test "name denotes this account": its
@@ -190,6 +256,11 @@ func (d *daemon) userView(v *vaultState, ca copyAccount, passwords, totps map[st
 	if r := a.Refusal(v.now(), d.cfg.Directory.RespectLockout); r != "" {
 		u.Access = r
 	}
+	if ca.lost != nil {
+		u.Access = lostAccess(ca.lost.State)
+		left := ca.lost.Since.UTC()
+		u.Left = &left
+	}
 	if t, ok := a.ExpiresAt(); ok {
 		u.Expires = &t
 	}
@@ -237,7 +308,7 @@ func (c *controller) Users(context.Context) ([]api.User, error) {
 		return nil, err
 	}
 	d := c.daemon()
-	accts := d.copyAccounts()
+	accts := d.listedAccounts()
 	out := make([]api.User, 0, len(accts))
 	for _, ca := range accts {
 		out = append(out, d.userView(v, ca, passwords, totps, links))
@@ -252,7 +323,7 @@ func (c *controller) User(ctx context.Context, account string) (api.User, error)
 		return api.User{}, err
 	}
 	d := c.daemon()
-	ca, err := d.findCopyAccount(account)
+	ca, err := d.findListedAccount(account)
 	if err != nil {
 		return api.User{}, err
 	}

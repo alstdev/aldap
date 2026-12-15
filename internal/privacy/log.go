@@ -193,6 +193,77 @@ func (l *Log) Prune(before time.Time) (int, error) {
 	return len(keys), nil
 }
 
+// Accounts returns the account keys the log has entries of; the value is
+// true for an account with an entry other than the automatic collection:
+// an action of a person or of the system with its data (SPEC §32.3).
+func (l *Log) Accounts() (map[string]bool, error) {
+	out := map[string]bool{}
+	if l == nil {
+		return out, nil
+	}
+	err := l.st.ForEach(store.BucketPrivacyLog, func(k string, v []byte) error {
+		i := strings.IndexByte(k, 0)
+		if i <= 0 {
+			return fmt.Errorf("privacy: log: %w", store.ErrCorrupted)
+		}
+		var e LogEntry
+		if err := json.Unmarshal(v, &e); err != nil {
+			return fmt.Errorf("privacy: log: %w", store.ErrCorrupted)
+		}
+		key := k[:i]
+		out[key] = out[key] || e.Action != ActCollect
+		return nil
+	})
+	return out, err
+}
+
+// ForgetCollected deletes the entries of the accounts in keys whose only
+// entries are the automatic collection: accounts without traces that
+// left the copies (SPEC §32.3). An account with any other entry keeps
+// its log. It returns how many accounts lost their entries.
+func (l *Log) ForgetCollected(keys []string) (int, error) {
+	if l == nil {
+		return 0, nil
+	}
+	var del []string
+	var gone []string
+	for _, key := range keys {
+		if key == "" || strings.ContainsRune(key, 0) {
+			continue
+		}
+		var mine []string
+		only := true
+		err := l.st.ForEachPrefix(store.BucketPrivacyLog, logPrefix(key), func(k string, v []byte) error {
+			var e LogEntry
+			if err := json.Unmarshal(v, &e); err != nil {
+				return fmt.Errorf("privacy: log: %w", store.ErrCorrupted)
+			}
+			only = only && e.Action == ActCollect
+			mine = append(mine, k)
+			return nil
+		})
+		if err != nil {
+			return 0, err
+		}
+		if only && len(mine) > 0 {
+			del = append(del, mine...)
+			gone = append(gone, key)
+		}
+	}
+	if len(del) == 0 {
+		return 0, nil
+	}
+	if err := l.st.DeleteMany(store.BucketPrivacyLog, del); err != nil {
+		return 0, err
+	}
+	l.mu.Lock()
+	for _, k := range gone {
+		delete(l.known, k)
+	}
+	l.mu.Unlock()
+	return len(gone), nil
+}
+
 // viewedRecently reports whether the same employee viewed the card of
 // key within ViewWindow before e, and remembers e otherwise.
 func (l *Log) viewedRecently(key string, e LogEntry) bool {

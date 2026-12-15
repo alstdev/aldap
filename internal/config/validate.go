@@ -123,6 +123,7 @@ func (v Validator) Validate(c *Config) *Report {
 	v.validateAPI("api", &c.API, rep)
 	c.Directory.validate("directory", rep)
 	validateServiceRefusal(c, rep)
+	validateIncludeDisabled(c, rep)
 	c.Privacy.validate("privacy", rep)
 	if c.Server.Mode != "vault" && c.Server.Mode != "standalone" && c.Privacy != DefaultPrivacy() {
 		rep.errorf("privacy", "needs server.mode = vault or standalone")
@@ -810,7 +811,7 @@ func (v Validator) validateProfileBind(path string, p *Profile, rep *Report) {
 	// directory as is (SPEC §4.3): an account the profile hides through
 	// filter or exclude_filter still authenticates unless membership is
 	// required.
-	if p.UserBind.Allow && !p.UserBind.RequireMembership && (p.ExcludeFilter != "" || (p.Filter != "" && p.Filter != DefaultADFilter) || hasSourceFilter(p)) {
+	if p.UserBind.Allow && !p.UserBind.RequireMembership && (p.ExcludeFilter != "" || (p.Filter != "" && p.Filter != DefaultADFilter && p.Filter != DefaultADPersonFilter) || hasSourceFilter(p)) {
 		rep.warnf(path+".user_bind.require_membership", "accounts outside the profile (filter, exclude_filter, sources) can still authenticate through it; set require_membership = true to refuse them")
 	}
 	if p.UserBind.DefaultDomain != "" {
@@ -1884,6 +1885,26 @@ func validateServiceRefusal(c *Config, rep *Report) {
 			rep.errorf(path, "use_copy needs auth = local: the directory checks the passwords of auth = upstream")
 		default:
 			rep.warnf(path, "%s", warn)
+		}
+	}
+}
+
+// validateIncludeDisabled checks profile.<name>.include_disabled and
+// [web.admin] include_disabled (SPEC §32.3): the profile key needs the
+// vault mode, where the copy keeps the access state; wherever either is
+// true, it is reported as a warning.
+func validateIncludeDisabled(c *Config, rep *Report) {
+	if c.Web.Admin.IncludeDisabled {
+		rep.warnf("web.admin.include_disabled", "true: the selection of administrators keeps the accounts that are disabled in the directory")
+	}
+	for _, name := range sortedKeys(c.Profiles) {
+		path := "profile." + name + ".include_disabled"
+		switch p := c.Profiles[name]; {
+		case !p.IncludeDisabled:
+		case c.Server.Mode != "vault":
+			rep.errorf(path, "needs server.mode = vault: only its copy keeps the accounts of the directory")
+		default:
+			rep.warnf(path, "true: the application %s sees the accounts that are disabled in the directory", name)
 		}
 	}
 }

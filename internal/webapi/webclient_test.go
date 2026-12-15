@@ -117,11 +117,12 @@ func (p *richPanel) UserCard(_ context.Context, account string) (UserCard, error
 	return p.card, nil
 }
 
-func (p *richPanel) Locks() []Lock                { return p.locks }
-func (p *richPanel) Blocks() ([]api.Block, error) { return p.blocks, nil }
-func (p *richPanel) Apps() []App                  { return p.apps }
-func (p *richPanel) Admins() ([]Admin, error)     { return p.admins, nil }
-func (p *richPanel) Settings() (Settings, error)  { return p.settings, nil }
+func (p *richPanel) Locks() []Lock                    { return p.locks }
+func (p *richPanel) Blocks() ([]api.Block, error)     { return p.blocks, nil }
+func (p *richPanel) Apps() []App                      { return p.apps }
+func (p *richPanel) Admins() ([]Admin, error)         { return p.admins, nil }
+func (p *richPanel) LostAdmins() ([]LostAdmin, error) { return nil, nil }
+func (p *richPanel) Settings() (Settings, error)      { return p.settings, nil }
 func (p *richPanel) Events(q EventQuery) []events.Record {
 	p.eventQ = q
 	return p.events

@@ -270,3 +270,28 @@ func TestCompliance_RequestsAndBreaches(t *testing.T) {
 		t.Fatalf("closed breach = %+v", it)
 	}
 }
+
+// TestRegister_DisabledAccounts: an application that also gets the
+// accounts disabled in the directory says so in the register, and the
+// register exported before is no longer current (SPEC §32.3, §27.7).
+func TestRegister_DisabledAccounts(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, ModeVault)
+	ctx := context.Background()
+	if _, err := f.s.ExportRegister(ctx, LangEN, sampleAdmins, "anna_admin"); err != nil {
+		t.Fatal(err)
+	}
+	f.basis.Recipients[1].Disabled = true
+	for lang, want := range map[string]string{
+		LangEN: "- VPN: user name, groups; also of the accounts that are disabled in the directory",
+		LangUK: "- VPN: імʼя користувача, групи; також облікових записів, вимкнених у каталозі",
+	} {
+		doc, err := f.s.ExportRegister(ctx, lang, sampleAdmins, "anna_admin")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if text := string(doc); !strings.Contains(text, want) || strings.Count(text, "disabled in the directory")+strings.Count(text, "вимкнених у каталозі") != 1 {
+			t.Errorf("%s: no %q once in\n%s", lang, want, text)
+		}
+	}
+}

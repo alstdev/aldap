@@ -9,6 +9,11 @@ import (
 // enabled person accounts only.
 const DefaultADFilter = "(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))"
 
+// DefaultADPersonFilter is the profile filter for kind = ad when none is
+// set and the profile keeps the disabled accounts (include_disabled):
+// person accounts, enabled or not.
+const DefaultADPersonFilter = "(&(objectCategory=person)(objectClass=user))"
+
 // DefaultPrivacy returns the defaults of [privacy] (SPEC §29.4).
 func DefaultPrivacy() Privacy {
 	return Privacy{GraceDays: 30, AnonymiseAfterDays: 1095, CopyAvailableDays: 7, BreachLogDays: 1095, PostponeMaxDays: 30, MassGuard: 20, ChangeNoticeDays: 7}

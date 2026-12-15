@@ -184,7 +184,8 @@ components:
         dn: { type: string, description: "upstream DN" }
         upn: { type: string, description: "userPrincipalName or mail" }
         profiles: { type: array, items: { type: string }, description: "profiles whose copy holds the account" }
-        access: { type: string, enum: [ok, disabled, expired, locked_in_ad], description: "access state of the copy" }
+        access: { type: string, enum: [ok, disabled, expired, locked_in_ad, gone, left], description: "access state of the copy; an account with traces of activity that left every copy: disabled, expired, gone (deleted in the directory) or left (out of the applications, or not checked yet)" }
+        left: { type: string, format: date-time, description: "when an account with traces of activity left every copy; profiles then are the profiles it was in" }
         expires: { type: string, format: date-time, description: "end of the account in the directory" }
         blocked: { type: boolean, description: "has an ALDAP block" }
         own_password: { type: boolean }
@@ -468,6 +469,20 @@ components:
         totp_origin: { type: string, enum: [link, self], description: "link: connected with a link from an administrator, the only one the admin console accepts; self: connected on the user page" }
         console_password: { type: string, format: date-time, description: "when the console password was set (server.mode = vault or standalone); absent without one" }
         console_password_applies: { type: boolean, description: "the admin console asks for a console password (server.mode = vault or standalone)" }
+        last_console: { type: string, format: date-time, description: "the last sign-in to the admin console; absent without one" }
+    LostAdmin:
+      type: object
+      required: [account, key, role, since]
+      description: An account that had a role in the admin console and left the selection of administrators with traces of activity here; never a secret.
+      properties:
+        account: { type: string }
+        key: { type: string }
+        role: { type: string, enum: [viewer, operator, admin], description: the role it lost }
+        group: { type: string, description: the DN of the role group it was in }
+        state: { type: string, enum: [active, disabled, expired, gone], description: "what the directory tells now: active (it left the group), disabled, expired or gone; absent until the directory is asked" }
+        since: { type: string, format: date-time, description: when it left the selection }
+        checked: { type: string, format: date-time, description: when the directory was last asked }
+        deletes: { type: string, format: date-time, description: "when its data are deleted by the terms of personal data, or when the record of the role leaves" }
         link:
           type: object
           required: [purpose, by, created, expires]
@@ -1870,6 +1885,17 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/WebAdmin" } } } } }
         "404": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
+  /v1/admins/lost:
+    get:
+      x-scope: admin
+      description: |
+        The accounts that lost their role in the admin console (removed from the group, disabled,
+        past their end, deleted in the directory) and keep traces of activity here, the latest
+        first. 404 no_store without [store], 503 store_locked while the store is locked.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/LostAdmin" } } } } }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/users:
     get:
       x-scope: admin
@@ -3117,6 +3143,16 @@ paths:
       description: The accounts that have a role by the groups of the directory. Role viewer.
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/WebAdmin" } } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/admins/lost:
+    get:
+      x-scope: web:admin
+      description: The accounts that lost their role and keep traces of activity here, the latest first. Role viewer.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/LostAdmin" } } } } }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }

@@ -116,6 +116,17 @@ type AccessOptions struct {
 	// attributes of the own directory, and an account without access is
 	// left out of every search answer.
 	Own bool
+	// IncludeDisabled keeps in the copy the accounts that the directory
+	// marks as disabled or whose end has passed (profile.<name>.
+	// include_disabled, SPEC §32.3); without it the copy neither reads
+	// nor keeps them.
+	IncludeDisabled bool
+	// Lost tells why an account that is not in the copy lost its access,
+	// when the core keeps it with traces of activity (SPEC §32.3): by its
+	// key or, for a bind name, by the name; dirstate.ReasonDisabled,
+	// dirstate.ReasonExpired, or "" (unknown, or out of the selection).
+	// Nil: an account outside the copy is unknown.
+	Lost func(key, name string) string
 }
 
 // Blocks reports ALDAP blocks (internal/dirstate). guid is the raw

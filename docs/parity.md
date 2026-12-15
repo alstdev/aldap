@@ -67,8 +67,9 @@ request or adds a row with the reason.
 | Action | API | Console | CLI | TUI | Exception |
 |---|---|---|---|---|---|
 | List the applications (profiles) | `GET /v1/profiles`, `GET /v1/web/admin/apps` | `GET /apps` | `profiles` | `Profiles` | — |
-| Set or reset the end of the transition period of an application | `PUT /v1/web/admin/apps/{profile}/transition`, `DELETE /v1/web/admin/apps/{profile}/transition` | `POST /apps/transition` | — | — | Gap: Stage 31f, where SPEC §32.11 sets the permission to change an application, the end of the transition period included |
-| List the administrators of the console: role, access, console password, authenticator app, valid link | `GET /v1/admins`, `GET /v1/web/admin/admins` | `GET /admins` | `admins` | — | — |
+| Set or reset the end of the transition period of an application | `PUT /v1/web/admin/apps/{profile}/transition`, `DELETE /v1/web/admin/apps/{profile}/transition` | `POST /apps/transition` | — | — | Gap: Stage 31g, where SPEC §32.11 sets the permission to change an application, the end of the transition period included |
+| List the administrators of the console: role, access, console password, authenticator app, valid link, last sign-in | `GET /v1/admins`, `GET /v1/web/admin/admins` | `GET /admins` | `admins` | — | — |
+| List the accounts that lost their role and keep data here (SPEC §32.3) | `GET /v1/admins/lost`, `GET /v1/web/admin/admins/lost` | `GET /admins` | `admins lost` | — | — |
 | Create a link to sign in to the console (console password and authenticator app) | `POST /v1/web/admin/admins/{account}/link` | `POST /admins/link` | — | — | The console only (SPEC §32.1): the link is created by an administrator with the role `admin` signed in with 2FA, and is given as the address of the link page of the console; the emergency administrator, who needs no link, is set up with `admin init` |
 | Settings of the console: password policy, generator, link lifetime, user page | `GET /v1/settings`, `PUT /v1/settings`, `GET /v1/web/admin/settings`, `PUT /v1/web/admin/settings` | `GET /settings`, `POST /settings` | `settings`, `settings set` | — | — |
 | Settings of personal data | `GET /v1/privacy/settings`, `PUT /v1/privacy/settings`, `GET /v1/settings`, `PUT /v1/settings` | `GET /settings`, `POST /settings` | `privacy settings`, `privacy settings set`, `settings`, `settings set` | — | — |
@@ -80,7 +81,7 @@ request or adds a row with the reason.
 |---|---|---|---|---|---|
 | Events: list, filter, follow | `GET /v1/events`, `GET /v1/events/stream`, `GET /v1/web/admin/events` | `GET /events` | `events` | `Events`, `Events:space p`, `Events:f`, `Events:/`, `Events:c` | — |
 | View, check and apply the configuration | `GET /v1/config`, `PUT /v1/config`, `POST /v1/reload` | — | `config get`, `config set`, `config validate`, `reload` | `Config`, `Config:e`, `Config:v`, `Config:a`, `Config:x`, `R` | The configuration is not edited in the console (SPEC §29.9, §32.11): a web session has no way to change the address of the directory, TLS, the network or the permissions of the console |
-| What a client of a profile would see, with diagnostics | `POST /v1/profiles/{name}/test` | — | `test` | — | Gap: Stage 31e adds the console page (`docs/DECISIONS.md`, «Console gaps of the parity matrix») |
+| What a client of a profile would see, with diagnostics | `POST /v1/profiles/{name}/test` | — | `test` | — | Gap: Stage 31f adds the console page (`docs/DECISIONS.md`, «Console gaps of the parity matrix») |
 | Force a sync of a directory copy | `POST /v1/profiles/{name}/sync` | — | `sync` | `Profiles:s` | Gap: as above |
 | Review a held sync and approve or reject it | `GET /v1/sync/{profile}/held`, `POST /v1/sync/{profile}/held`, `GET /v1/web/admin/sync/{profile}/held`, `POST /v1/web/admin/sync/{profile}/held` | `GET /sync`, `POST /sync` | `sync review`, `sync approve`, `sync reject` | — | — |
 | Learn the baseline of a profile | `POST /v1/baseline/{profile}/learn` | — | `baseline learn` | `Profiles:b` | Gap: as for the test of a profile |

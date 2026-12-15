@@ -203,6 +203,7 @@ var routeTable = []route{
 	{Route{"POST", "/v1/profiles/{name}/record", ScopeAdmin}, (*Server).handleRecord},
 	{Route{"POST", "/v1/baseline/{profile}/learn", ScopeAdmin}, (*Server).handleLearn},
 	{Route{"GET", "/v1/admins", ScopeAdmin}, (*Server).handleAdmins},
+	{Route{"GET", "/v1/admins/lost", ScopeAdmin}, (*Server).handleLostAdmins},
 	{Route{"GET", "/v1/settings", ScopeAdmin}, (*Server).handleSettings},
 	{Route{"PUT", "/v1/settings", ScopeAdmin}, (*Server).handleSettingsPut},
 	{Route{"GET", "/v1/store", ScopeStatusRead}, (*Server).handleStore},

@@ -200,6 +200,7 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request, c *cal
 	s.counters.succeed(c.app, name)
 	s.o.Events.Emit(events.Event{Event: events.WebLoginOK, Level: events.LevelLow, ClientIP: c.ip, Account: sess.account,
 		Data: map[string]any{"app": c.app, "kind": sess.kind}})
+	s.touch(sess, true)
 	writeJSON(w, Login{Session: id, CSRF: csrf, SessionInfo: s.info(c, sess, now)})
 }
 

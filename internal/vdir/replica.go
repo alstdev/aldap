@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"aldap/internal/dirstate"
 	"aldap/internal/ldapfilter"
@@ -136,8 +137,14 @@ func (d *Directory) SyncReplica(ctx context.Context) (any, int, error) {
 	}
 	var users []upstream.Entry
 	seen := map[string]bool{}
+	exclude := d.excludeDisabled()
+	now := d.now()
 	for _, rq := range reqs {
-		r, err := d.up.Search(ctx, upstream.SearchRequest{Base: rq.base, Scope: rq.scope, Filter: rq.filter, Attrs: attrs})
+		f := rq.filter
+		if exclude {
+			f = d.withoutDisabled(f)
+		}
+		r, err := d.up.Search(ctx, upstream.SearchRequest{Base: rq.base, Scope: rq.scope, Filter: f, Attrs: attrs})
 		if err != nil {
 			return nil, 0, fmt.Errorf("replica: base %s: %w", rq.base, err)
 		}
@@ -152,15 +159,20 @@ func (d *Directory) SyncReplica(ctx context.Context) (any, int, error) {
 			return nil, 0, fmt.Errorf("replica: %w", err)
 		}
 		for _, e := range es {
+			if exclude && d.endPassed(e, now) {
+				continue // past its end: neither kept nor returned (SPEC §32.3)
+			}
 			if k := d.dedupeKey(e); !seen[k] {
 				seen[k] = true
 				users = append(users, e)
 			}
 		}
 	}
-	disabled, err := d.disabledAccounts(ctx, reqs)
-	if err != nil {
-		return nil, 0, fmt.Errorf("replica: %w", err)
+	var disabled map[string]bool
+	if !exclude {
+		if disabled, err = d.disabledAccounts(ctx, reqs); err != nil {
+			return nil, 0, fmt.Errorf("replica: %w", err)
+		}
 	}
 	// Membership comes from the upstream at the same time (src is the
 	// upstream itself in replica mode).
@@ -189,6 +201,52 @@ func (d *Directory) SyncReplica(ctx context.Context) (any, int, error) {
 	sort.Slice(rd.users, func(i, j int) bool { return rd.users[i].full.dn < rd.users[j].full.dn })
 	rd.index()
 	return rd, len(rd.users), nil
+}
+
+// adEnabled is the clause of a sync of an Active Directory copy that
+// leaves out the accounts with the ACCOUNTDISABLE flag of
+// userAccountControl (LDAP_MATCHING_RULE_BIT_AND, MS-ADTS 3.1.1.3.4.4.1).
+var adEnabled = &ldapfilter.Filter{Kind: ldapfilter.Not, Children: []*ldapfilter.Filter{{
+	Kind: ldapfilter.Extensible, Attr: dirstate.AttrUserAccountControl, MatchingRule: "1.2.840.113556.1.4.803", Value: "2",
+}}}
+
+// excludeDisabled reports whether the copy leaves out the accounts that
+// the directory marks as disabled or whose end has passed (SPEC §32.3):
+// a copy of the vault mode without include_disabled. The proxy mode and
+// the own directory keep their copies as they are.
+func (d *Directory) excludeDisabled() bool {
+	return d.o.Access != nil && !d.o.Access.Own && !d.o.Access.IncludeDisabled
+}
+
+// withoutDisabled ANDs to the filter of a sync the clause that leaves out
+// the disabled accounts: the ACCOUNTDISABLE flag in Active Directory,
+// [upstream] disabled_filter in a generic directory (none: nothing to
+// leave out).
+func (d *Directory) withoutDisabled(f *ldapfilter.Filter) *ldapfilter.Filter {
+	var not *ldapfilter.Filter
+	switch {
+	case d.rules.Kind == "ad":
+		not = adEnabled
+	case d.rules.Disabled != nil:
+		not = &ldapfilter.Filter{Kind: ldapfilter.Not, Children: []*ldapfilter.Filter{d.rules.Disabled}}
+	default:
+		return f
+	}
+	if f == nil {
+		return not
+	}
+	return &ldapfilter.Filter{Kind: ldapfilter.And, Children: []*ldapfilter.Filter{f, not}}
+}
+
+// endPassed reports an Active Directory account whose accountExpires
+// has passed at now. A directory has no filter for a time it does not
+// know, so the sync drops such an account before it keeps anything.
+func (d *Directory) endPassed(e upstream.Entry, now time.Time) bool {
+	if d.rules.Kind != "ad" {
+		return false
+	}
+	t, ok := dirstate.FileTime(dirstate.ParseInt(e.First(dirstate.AttrAccountExpires)))
+	return ok && !now.Before(t)
 }
 
 // disabledAccounts lists, by canonical DN, the accounts of the copy that

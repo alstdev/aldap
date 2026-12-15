@@ -142,6 +142,9 @@ func (d *Directory) accessCheck(b *bindCtx) *listener.Result {
 	u := rd.lookupEntry(b.guid, b.target, d.rules.Kind == "ad")
 	if u == nil {
 		b.reason = upstream.ReasonUnknownAccount
+		if r := d.lostReason(dirstate.AccountKey(b.guid, b.target), b.name); r != "" {
+			b.reason = r
+		}
 		return refusal()
 	}
 	if r := u.acct.Refusal(d.now(), d.o.Access.RespectLockout); r != "" {
@@ -149,6 +152,20 @@ func (d *Directory) accessCheck(b *bindCtx) *listener.Result {
 		return refusal()
 	}
 	return nil
+}
+
+// lostReason is the reason of the refusal of an account outside the copy
+// that the core keeps with traces of activity (SPEC §32.3): disabled or
+// past its end in the directory; "" otherwise.
+func (d *Directory) lostReason(key, name string) upstream.Reason {
+	if d.o.Access == nil || d.o.Access.Lost == nil {
+		return ""
+	}
+	switch r := d.o.Access.Lost(key, name); r {
+	case dirstate.ReasonDisabled, dirstate.ReasonExpired:
+		return accessReasons[r]
+	}
+	return ""
 }
 
 // replicaAccounts lists the service fields of every user of a copy.

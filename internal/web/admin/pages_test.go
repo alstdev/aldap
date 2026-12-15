@@ -670,38 +670,48 @@ func TestAdmins_States(t *testing.T) {
 	e.signIn()
 	r := e.get(pathAdmins)
 	for _, want := range []string{
-		`<td class="strong">j.smith</td><td>Administrator</td><td><span class="chip chip-ok">`, `<td>Connected</td>`,
-		`<td class="strong">m.bondar</td><td>Operator</td>`, `<td>Link created, valid until 11:00</td>`,
-		`<td class="strong">s.lee</td><td>Viewer</td><td><span class="chip">`, `<td>Not connected</td>`,
+		`<h2 id="ad-h">Administrators · 1</h2>`, `<h2 id="op-h">Operators · 1</h2>`, `<h2 id="vw-h">Viewers · 1</h2>`,
+		`<td><span class="cell-name mono">j.smith</span></td><td>Connected</td><td>Never</td>`,
+		`<td><span class="cell-name mono">m.bondar</span></td><td>Link created, valid until 11:00</td><td>Never</td>`,
+		`<span class="cell-name mono">s.lee</span><span class="cell-sub"><span class="chip">`, `<td>Not connected</td>`,
 	} {
 		if !strings.Contains(r.body, want) {
 			t.Errorf("the page lacks %s", want)
 		}
 	}
 	e.has(r, "admins.note", "admins.lead")
-	e.hasNot(r, "admins.col.password")
+	e.hasNot(r, "admins.col.password", "admins.lost.lead")
 	if strings.Contains(r.body, "key-j.smith") {
 		t.Error("the page shows the key of an account")
 	}
 
-	// Vault and standalone: the column of the console password; an app
-	// connected on the password page alone does not open the console.
+	// Vault and standalone: the column of the console password, where the
+	// link for the first sign-in shows; an app connected on the password
+	// page alone does not open the console. The last sign-in is the time
+	// for today and the date for another day.
 	set := testNow.AddDate(0, 0, -3)
+	today, before := testNow.Add(-time.Hour), testNow.AddDate(0, 0, -20)
 	e.core.set(func(f *fakeCore) {
 		f.admins = []core.Admin{
-			{Account: "j.smith", Role: core.RoleAdmin, Access: core.AccessOK, TOTP: true, TOTPOrigin: "link", ConsolePassword: &set, ConsolePasswordApplies: true},
-			{Account: "o.koval", Role: core.RoleViewer, Access: core.AccessOK, TOTP: true, TOTPOrigin: "self", ConsolePasswordApplies: true},
+			{Account: "j.smith", Role: core.RoleAdmin, Access: core.AccessOK, TOTP: true, TOTPOrigin: "link", ConsolePassword: &set, ConsolePasswordApplies: true, LastConsole: &today},
+			{Account: "o.koval", Role: core.RoleViewer, Access: core.AccessOK, TOTP: true, TOTPOrigin: "self", ConsolePasswordApplies: true, LastConsole: &before},
+			{Account: "m.bondar", Role: core.RoleViewer, Access: core.AccessOK, ConsolePasswordApplies: true,
+				Link: &core.LinkInfo{Purpose: purposeConsole, Expires: day(12, 10, 11, 0)}},
 		}
 	})
 	r = e.get(pathAdmins)
 	for _, want := range []string{
-		`<th scope="col">Console password</th>`,
-		`<td class="strong">j.smith</td><td>Administrator</td><td><span class="chip chip-ok">`, `<td>Set 3 days ago</td><td>Connected</td>`,
-		`<td class="strong">o.koval</td><td>Viewer</td>`, `<td>Not set</td><td>Connected on the password page only</td>`,
+		`<th scope="col">Console password</th>`, `<h2 id="vw-h">Viewers · 2</h2>`,
+		`<span class="cell-name mono">j.smith</span></td><td>Set</td><td>Connected</td><td><time datetime="` + today.UTC().Format(time.RFC3339) + `">today, ` + today.Local().Format("15:04") + `</time></td>`,
+		`<span class="cell-name mono">o.koval</span></td><td>Not set</td><td>Connected on the password page only</td><td><time datetime="` + before.UTC().Format(time.RFC3339) + `">20 Nov</time></td>`,
+		`<span class="cell-name mono">m.bondar</span></td><td>Link created, valid until 11:00</td><td>Not connected</td><td>Never</td>`,
 	} {
 		if !strings.Contains(r.body, want) {
 			t.Errorf("the page lacks %s", want)
 		}
+	}
+	if !strings.Contains(r.body, `id="ad-h"`) || strings.Contains(r.body, `id="op-h"`) {
+		t.Error("a section is shown without administrators of its role, or the other way round")
 	}
 
 	// A blocked administrator, a role the page does not know.
@@ -709,8 +719,40 @@ func TestAdmins_States(t *testing.T) {
 		f.admins = []core.Admin{{Account: "x.new", Role: "<auditor>", Access: core.AccessOK, Blocked: true}}
 	})
 	r = e.get(pathAdmins)
-	if !strings.Contains(r.body, `<td>&lt;auditor&gt;</td><td><span class="chip chip-bad">`) {
+	if !strings.Contains(r.body, `<h2 id="rl-0">&lt;auditor&gt; · 1</h2>`) || !strings.Contains(r.body, `<span class="cell-name mono">x.new</span><span class="cell-sub"><span class="chip chip-bad">`) {
 		t.Error("a blocked administrator with an unknown role is not shown")
+	}
+
+	// Lost access: what happened, when, and when the data leave; a role
+	// the page does not know keeps its name.
+	since, deletes := day(12, 2, 9, 0), time.Date(2027, 1, 1, 9, 0, 0, 0, time.UTC)
+	e.core.set(func(f *fakeCore) {
+		f.lostAdmins = []core.LostAdmin{
+			{Account: "m.bondar", Key: "key-m.bondar", Role: core.RoleOperator, Group: "aldap-operators", State: core.LostActive, Since: since, Deletes: &deletes},
+			{Account: "o.koval", Role: core.RoleViewer, State: core.LostActive, Since: since},
+			{Account: "s.lee", Role: core.RoleAdmin, State: core.LostDisabled, Since: since},
+			{Account: "a.marchenko", Role: core.RoleViewer, State: core.LostExpired, Since: since},
+			{Account: "i.shevchenko", Role: "<auditor>", State: core.LostGone, Since: since},
+			{Account: "x.new", Role: core.RoleViewer, Since: since},
+		}
+	})
+	r = e.get(pathAdmins)
+	for _, want := range []string{
+		`<h2 id="lo-h">Lost access · 6</h2>`,
+		`<span class="cell-name mono">m.bondar</span></td><td>Operator</td><td>Removed from the directory group aldap-operators</td><td><time datetime="` + since.UTC().Format(time.RFC3339) + `">2 Dec 2026</time></td><td>1 Jan 2027</td>`,
+		`<td>Viewer</td><td>Removed from the role group in the directory</td>`,
+		`<td>Administrator</td><td>Disabled in the directory</td>`,
+		`<td>The account ended in the directory</td>`,
+		`<td>&lt;auditor&gt;</td><td>Deleted from the directory</td>`,
+		`<td>Not checked in the directory yet</td><td><time datetime="` + since.UTC().Format(time.RFC3339) + `">2 Dec 2026</time></td><td>—</td>`,
+	} {
+		if !strings.Contains(r.body, want) {
+			t.Errorf("the page lacks %s", want)
+		}
+	}
+	e.has(r, "admins.lost.lead")
+	if strings.Contains(r.body, "key-m.bondar") {
+		t.Error("the page shows the key of an account")
 	}
 
 	// Nobody has a role, or nothing is configured for it: the page says

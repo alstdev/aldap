@@ -7,15 +7,33 @@
 <span class="muted">{{.T "admins.lead"}}</span>
 </div>
 {{if .Created}}{{template "created" .Created}}{{end}}
+{{range .Roles}}<section class="section" aria-labelledby="{{.ID}}">
+<h2 id="{{.ID}}">{{.Title}}</h2>
 <div class="table-box">
-{{if .Admins}}<table>
-<thead><tr><th scope="col">{{.T "admins.col.user"}}</th><th scope="col">{{.T "admins.col.role"}}</th><th scope="col">{{.T "users.col.access"}}</th>{{if .Passwords}}<th scope="col">{{.T "admins.col.password"}}</th>{{end}}<th scope="col">{{.T "admins.col.app"}}</th>{{if .Admin}}<th scope="col">{{.T "users.col.actions"}}</th>{{end}}</tr></thead>
+<table class="table-wide">
+<thead><tr><th scope="col">{{$.T "admins.col.account"}}</th>{{if $.Passwords}}<th scope="col">{{$.T "admins.col.password"}}</th>{{end}}<th scope="col">{{$.T "admins.col.app"}}</th><th scope="col">{{$.T "admins.col.last"}}</th>{{if $.Admin}}<th scope="col">{{$.T "users.col.actions"}}</th>{{end}}</tr></thead>
 <tbody>
-{{range .Admins}}<tr><td class="strong">{{.Name}}</td><td>{{.Role}}</td><td>{{template "chip" .Access}}</td>{{if $.Passwords}}<td>{{.Password}}</td>{{end}}<td>{{.App}}</td>{{if $.Admin}}<td><form method="post" action="/admins/link">{{template "csrf" $}}<input type="hidden" name="account" value="{{.Name}}"><button class="btn-plain btn-small" type="submit" aria-label="{{.Label}}">{{$.T "admins.link.create"}}</button></form></td>{{end}}</tr>
+{{range .Admins}}<tr><td><span class="cell-name mono">{{.Name}}</span>{{if .Access}}<span class="cell-sub">{{template "chip" .Access}}</span>{{end}}</td>{{if $.Passwords}}<td>{{.Password}}</td>{{end}}<td>{{.App}}</td><td>{{if .ISO}}<time datetime="{{.ISO}}">{{.Last}}</time>{{else}}{{.Last}}{{end}}</td>{{if $.Admin}}<td><form method="post" action="/admins/link">{{template "csrf" $}}<input type="hidden" name="account" value="{{.Name}}"><button class="btn-plain btn-small" type="submit" aria-label="{{.Label}}">{{$.T "admins.link.create"}}</button></form></td>{{end}}</tr>
 {{end}}</tbody>
-</table>{{else}}<div class="empty">{{.T "admins.none"}}</div>{{end}}
+</table>
 </div>
-<span class="small muted">{{.T "admins.note"}}</span>
+</section>
+{{else}}<div class="table-box"><div class="empty">{{.T "admins.none"}}</div></div>
+{{end}}{{if .Lost}}<section class="section" aria-labelledby="lo-h">
+<div class="section-head">
+<h2 id="lo-h">{{.LostTitle}}</h2>
+<span class="small muted">{{.T "admins.lost.lead"}}</span>
+</div>
+<div class="table-box">
+<table class="table-wide">
+<thead><tr><th scope="col">{{.T "admins.col.account"}}</th><th scope="col">{{.T "admins.col.role"}}</th><th scope="col">{{.T "admins.lost.col.what"}}</th><th scope="col">{{.T "admins.lost.col.when"}}</th><th scope="col">{{.T "admins.lost.col.deletes"}}</th></tr></thead>
+<tbody>
+{{range .Lost}}<tr><td><span class="cell-name mono">{{.Name}}</span></td><td>{{.Role}}</td><td>{{.What}}</td><td><time datetime="{{.ISO}}">{{.When}}</time></td><td>{{.Deletes}}</td></tr>
+{{end}}</tbody>
+</table>
+</div>
+</section>
+{{end}}<span class="small muted">{{.T "admins.note"}}</span>
 {{if .Admin}}<span class="small muted">{{.T "admins.link.note"}}</span>{{end}}
 </main>
 </div>

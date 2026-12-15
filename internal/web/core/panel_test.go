@@ -67,6 +67,10 @@ func TestClient_PanelCalls(t *testing.T) {
 			func(c *Client) (any, error) { return c.AdminAdmins(ctx, browser) },
 			[]Admin{{Account: "m.bondar", Key: "k2", Role: RoleOperator, Access: AccessOK, TOTP: true, TOTPOrigin: "self", ConsolePassword: &until,
 				ConsolePasswordApplies: true, Link: &LinkInfo{Purpose: "console", By: "j.smith", Created: until, Expires: until}}}},
+		{"lost admins", "/v1/web/admin/admins/lost",
+			`[{"account":"m.bondar","key":"k2","role":"operator","group":"CN=aldap-operators,DC=example,DC=org","state":"active","since":"2026-12-10T10:46:00Z","deletes":"2026-12-10T10:46:00Z"}]`,
+			func(c *Client) (any, error) { return c.AdminLostAdmins(ctx, browser) },
+			[]LostAdmin{{Account: "m.bondar", Key: "k2", Role: RoleOperator, Group: "CN=aldap-operators,DC=example,DC=org", State: "active", Since: until, Deletes: &until}}},
 		{"settings", "/v1/web/admin/settings",
 			`{"mode":"proxy","link":{"configured_s":1800,"stored_s":3600,"effective_s":3600,"min_s":300,"max_s":86400}}`,
 			func(c *Client) (any, error) { return c.AdminSettings(ctx, browser) },
@@ -112,6 +116,7 @@ func TestClient_PanelRefusals(t *testing.T) {
 		"events":   func() error { _, err := c.AdminEvents(ctx, browser, EventQuery{}); return err },
 		"apps":     func() error { _, err := c.AdminApps(ctx, browser); return err },
 		"admins":   func() error { _, err := c.AdminAdmins(ctx, browser); return err },
+		"lost":     func() error { _, err := c.AdminLostAdmins(ctx, browser); return err },
 		"settings": func() error { _, err := c.AdminSettings(ctx, browser); return err },
 	}
 	for name, call := range calls {

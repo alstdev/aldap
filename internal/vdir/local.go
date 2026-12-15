@@ -73,6 +73,9 @@ type LocalOptions struct {
 	// (directory.local.ldap_password_change, SPEC §26.4); nil = refused
 	// as a write.
 	Change PasswordChanger
+	// Activity marks a bind with the own password of the account key
+	// (SPEC §32.3); nil = not marked.
+	Activity func(key string)
 }
 
 // Where a user bind was checked (bind_ok data.via).
@@ -118,6 +121,12 @@ func (d *Directory) localBind(ctx context.Context, b *bindCtx, bn profile.BindNa
 	}
 	u := rd.find(strings.TrimSpace(b.name), bn, d.rules.Kind == "ad")
 	if u == nil {
+		if r := d.lostReason("", strings.TrimSpace(b.name)); r != "" {
+			// Out of the copy with traces of activity: the event keeps
+			// the reason the directory told (SPEC §32.3).
+			b.guardReason = upstream.ReasonUnknownAccount
+			return d.localRefuse(ctx, b, password, r)
+		}
 		return d.localRefuse(ctx, b, password, upstream.ReasonUnknownAccount)
 	}
 	state, err := d.localState(u, password)
@@ -292,6 +301,9 @@ func (d *Directory) localPassword(ctx context.Context, b *bindCtx, u *replicaUse
 		}
 	}
 	b.upstreamDN, b.via = u.up, viaLocal
+	if d.o.Local.Activity != nil {
+		d.o.Local.Activity(key)
+	}
 	return listener.Success
 }
 

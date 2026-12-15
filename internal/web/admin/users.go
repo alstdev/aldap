@@ -213,6 +213,8 @@ var accessKeys = map[string]string{
 	core.AccessDisabled: "users.access.disabled",
 	core.AccessExpired:  "users.access.expired",
 	core.AccessLockedAD: "users.access.locked_ad",
+	core.AccessGone:     "users.access.gone",
+	core.AccessLeft:     "users.access.left",
 }
 
 // accessChip says whether an account can sign in: a block here first,
@@ -387,6 +389,9 @@ type userPage struct {
 	// Console is the console sign-in of an account with a role; nil for
 	// another account.
 	Console *consoleView
+	// Left reports an account with traces of activity that left every
+	// copy: its card offers no password or app actions.
+	Left    bool
 	History []historyView
 	// Created is the link this request created, shown once;
 	// ConsoleCreated the same for a console link.
@@ -460,6 +465,7 @@ func (p *userPage) account(card *core.UserCard) {
 	u := &card.User
 	cat := p.Catalog()
 	p.Blocked, p.DirectoryOK, p.Connected, p.Today = u.Blocked, u.Access == core.AccessOK, u.TOTP, dateValue(p.Now)
+	p.Left = u.Left != nil
 	p.Here = p.T("user.here.free")
 	if u.Blocked {
 		p.Here = p.T("user.here.blocked")

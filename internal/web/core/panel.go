@@ -27,6 +27,11 @@ const (
 	AccessDisabled = "disabled"
 	AccessExpired  = "expired"
 	AccessLockedAD = "locked_in_ad"
+	// AccessGone and AccessLeft: an account with traces of activity that
+	// left every copy: deleted in the directory, or out of the
+	// applications while the directory keeps it.
+	AccessGone = "gone"
+	AccessLeft = "left"
 )
 
 // Targets of a temporary lock.
@@ -54,6 +59,9 @@ type User struct {
 	// locked_in_ad.
 	Access  string     `json:"access"`
 	Expires *time.Time `json:"expires,omitempty"`
+	// Left is when an account with traces of activity left every copy:
+	// its card is for reading only.
+	Left *time.Time `json:"left,omitempty"`
 	// Blocked reports a block set here.
 	Blocked     bool      `json:"blocked"`
 	OwnPassword bool      `json:"own_password"`
@@ -168,6 +176,30 @@ type Admin struct {
 	ConsolePasswordApplies bool       `json:"console_password_applies"`
 	// Link is the valid link for signing in to the console.
 	Link *LinkInfo `json:"link,omitempty"`
+	// LastConsole is the last sign-in to the console.
+	LastConsole *time.Time `json:"last_console,omitempty"`
+}
+
+// States of an account that lost its role: still active in the
+// directory (out of its role group), disabled, past its end, or gone.
+const (
+	LostActive   = "active"
+	LostDisabled = "disabled"
+	LostExpired  = "expired"
+	LostGone     = "gone"
+)
+
+// LostAdmin is an account that lost its role in the console and has
+// traces of activity.
+type LostAdmin struct {
+	Account string     `json:"account"`
+	Key     string     `json:"key"`
+	Role    string     `json:"role"`
+	Group   string     `json:"group,omitempty"`
+	State   string     `json:"state,omitempty"`
+	Since   time.Time  `json:"since"`
+	Checked *time.Time `json:"checked,omitempty"`
+	Deletes *time.Time `json:"deletes,omitempty"`
 }
 
 // Policy is the password policy.
@@ -335,6 +367,13 @@ func (c *Client) AdminApps(ctx context.Context, who Caller) ([]App, error) {
 func (c *Client) AdminAdmins(ctx context.Context, who Caller) ([]Admin, error) {
 	var out []Admin
 	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"admins", nil, &out)
+}
+
+// AdminLostAdmins returns the accounts that lost their role with traces
+// of activity.
+func (c *Client) AdminLostAdmins(ctx context.Context, who Caller) ([]LostAdmin, error) {
+	var out []LostAdmin
+	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"admins/lost", nil, &out)
 }
 
 // AdminSettings returns the settings kept in the storage.

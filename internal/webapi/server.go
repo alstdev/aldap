@@ -123,6 +123,10 @@ type Options struct {
 	// store; nil returns it to capture_until. migrate.ErrNoSource without
 	// a server in [migration].
 	SetCapture func(until *time.Time) error
+	// Activity marks an action of an account of the directory (SPEC
+	// §32.3): a sign-in, with console set for the admin console, and an
+	// action that changes state; nil keeps no marks.
+	Activity func(key string, console bool)
 }
 
 // Route is one call of the web API (docs/openapi.yaml).
@@ -205,6 +209,7 @@ var routeTable = []route{
 	{Route: Route{Method: "PUT", Path: adminPrefix + "apps/{profile}/transition", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleTransitionSet},
 	{Route: Route{Method: "DELETE", Path: adminPrefix + "apps/{profile}/transition", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleTransitionReset},
 	{Route: Route{Method: "GET", Path: adminPrefix + "admins", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleAdmins},
+	{Route: Route{Method: "GET", Path: adminPrefix + "admins/lost", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleLostAdmins},
 	{Route: Route{Method: "POST", Path: adminPrefix + "admins/{account}/link", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleAdminLink},
 	{Route: Route{Method: "GET", Path: adminPrefix + "settings", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleSettings},
 	{Route: Route{Method: "PUT", Path: adminPrefix + "settings", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleSettingsPut},
@@ -647,7 +652,18 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, c *call, rt *
 		writeError(w, http.StatusForbidden, "step_up_required", "a fresh 2FA code is required")
 		return false
 	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && sess.step == "" {
+		s.touch(&sess, false)
+	}
 	return true
+}
+
+// touch marks an action of a person from the directory; the emergency
+// administrator has no account to mark.
+func (s *Server) touch(sess *session, console bool) {
+	if s.o.Activity != nil && (sess.kind == KindDirectory || sess.kind == KindUser) && sess.key != "" {
+		s.o.Activity(sess.key, console)
+	}
 }
 
 // stillAdmin checks an administrator from the directory on every call:

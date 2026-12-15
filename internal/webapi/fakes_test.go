@@ -402,7 +402,8 @@ func (p *fakePanel) SetTransition(profile string, until *time.Time) (App, error)
 	return App{ProfileInfo: api.ProfileInfo{Name: profile}}, p.note("transition %s %s", profile, what)
 }
 
-func (p *fakePanel) Admins() ([]Admin, error) { return nil, p.note("admins") }
+func (p *fakePanel) Admins() ([]Admin, error)         { return nil, p.note("admins") }
+func (p *fakePanel) LostAdmins() ([]LostAdmin, error) { return nil, p.note("lost_admins") }
 
 func (p *fakePanel) AdminLink(_ context.Context, account, by string) (api.UserLink, error) {
 	return api.UserLink{Account: account, Code: "DDDD-EEEE-FFFF", Purpose: vault.PurposeConsole}, p.note("admin-link %s by %s", account, by)

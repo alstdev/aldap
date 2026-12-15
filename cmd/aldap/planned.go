@@ -193,6 +193,11 @@ func (e eraser) Anonymise(ctx context.Context, p privacy.Planned) error {
 			return err
 		}
 	}
+	// The record of lost access and the mark of activity name the
+	// account too (SPEC §32.3).
+	if err := e.v.forgetLost(p.ID); err != nil {
+		return err
+	}
 	if e.v.dir != nil && p.DirID != "" {
 		return e.v.dir.Anonymise(p.DirID, p.Since)
 	}
@@ -281,7 +286,7 @@ func (d *daemon) lostVault(v *vaultState, now time.Time, secrets map[string]bool
 	for k := range secrets {
 		known[k] = true
 	}
-	for _, b := range []string{store.BucketNoticeAcks, store.BucketBlocks} {
+	for _, b := range []string{store.BucketNoticeAcks, store.BucketBlocks, store.BucketActivity, store.BucketAccessLost} {
 		keys, err := v.st.Keys(b)
 		if err != nil {
 			v.logger().Warn("planned deletion: records not read", "err", err)
@@ -290,6 +295,11 @@ func (d *daemon) lostVault(v *vaultState, now time.Time, secrets map[string]bool
 		for _, k := range keys {
 			known[k] = true
 		}
+	}
+	records, err := v.lostRecords()
+	if err != nil {
+		v.logger().Warn("planned deletion: records not read", "err", err)
+		return nil, false
 	}
 	inCopy := map[string]dirstate.Account{}
 	names := map[string]string{}
@@ -320,6 +330,15 @@ func (d *daemon) lostVault(v *vaultState, now time.Time, secrets map[string]bool
 			l.Account = a.Name()
 			if t, ok := a.ExpiresAt(); ok && reason == dirstate.ReasonExpired {
 				l.Since = t
+			}
+		} else if r, ok := records[k]; ok && r.Apps {
+			// It left the copies (SPEC §32.3): an account past its end
+			// counts from it, as in a copy.
+			if t, ok := r.Account.ExpiresAt(); ok && !t.After(now) {
+				l.Since = t
+			}
+			if l.Account == "" {
+				l.Account = r.Account.Name()
 			}
 		}
 		out = append(out, l)

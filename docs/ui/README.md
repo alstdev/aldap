@@ -42,6 +42,7 @@ The mockups use only features that work in the supported browsers (`SPEC.md` §2
 | `admin-link-password.html` | Console link, the console password; with an app connected with a link also a 2FA code |
 | `admin-link-app.html` | Console link, the authenticator app |
 | `admin-account.html` | «Your console sign-in»: change of the console password, the authenticator app |
+| `admin-admins.html` | Administrators: a table per role with the console password, the app and the last sign-in; «Lost access» |
 | `admin-overview.html` | Overview with a held directory snapshot |
 | `admin-overview-menu.html` | Overview with the language and theme menu open |
 | `admin-users.html` | Users list |
@@ -142,20 +143,20 @@ In the Ukrainian texts the web interface of administrators is «консоль �
 | `admin-account.html` | 31d | «Your console sign-in», opened from the name in the header: change of the console password, the authenticator app |
 | `admin-overview.html` | 31e | Overview: the cause of each server state and «Check now», backups, TLS key exchange, the weaker settings of §32.3, §32.4 and `disabled_filter` |
 | `admin-overview-refused.html` | 31e | Overview of the emergency administrator while the directory refuses the service account |
-| `admin-users.html` | 31e | Users: the column and the filter of applications, the first two fields of `user_fields` under the user name |
-| `admin-user.html` | 31e | User card: data from the directory, applications and how the user is included, the origin of 2FA |
+| `admin-users.html` | 31e–31f | Users: the column and the filter of applications, the first two fields of `user_fields` under the user name |
+| `admin-user.html` | 31f | User card: data from the directory, applications and how the user is included, the origin of 2FA |
 | `admin-user-admin.html` | 31d–31e | Card of an account with a role and no applications: console sign-in, the link, the reset of the app |
 | `admin-admins.html` | 31d–31e | Administrators: a table per role with the console password and the app, «Lost access» |
-| `admin-apps.html` | 31e | Applications: names lead to the page of an application; the tab of technical accounts |
-| `admin-app.html` | 31e | Page of an application: who is included, people, fields, the transition period, the technical login, every key and where it comes from |
-| `admin-tech-accounts.html` | 31e | Technical logins of all applications |
-| `admin-user-edit.html` | 31e | `standalone`: the date of birth in the form of a user |
-| `admin-user-standalone.html` | 31e | `standalone`: the date of birth on the card |
-| `admin-apps-console.html` | 31f | Applications with `console_apps = true`: creation, where each comes from, what the console may change |
-| `admin-app-new.html` | 31f | New application, confirmed with a 2FA code |
-| `admin-app-edit.html` | 31f | Changes of an application of the file with `console = "edit"`: values over the file, the return to the file |
-| `admin-app-password.html` | 31f | The technical password, shown once |
-| `admin-settings.html` | 31f | Settings: groups the console may change and groups read only, a value that does not apply, the pinned notice, the subtitle of the user page |
+| `admin-apps.html` | 31f | Applications: names lead to the page of an application; the tab of technical accounts |
+| `admin-app.html` | 31f | Page of an application: who is included, people, fields, the transition period, the technical login, every key and where it comes from |
+| `admin-tech-accounts.html` | 31f | Technical logins of all applications |
+| `admin-user-edit.html` | 31f | `standalone`: the date of birth in the form of a user |
+| `admin-user-standalone.html` | 31f | `standalone`: the date of birth on the card |
+| `admin-apps-console.html` | 31g | Applications with `console_apps = true`: creation, where each comes from, what the console may change |
+| `admin-app-new.html` | 31g | New application, confirmed with a 2FA code |
+| `admin-app-edit.html` | 31g | Changes of an application of the file with `console = "edit"`: values over the file, the return to the file |
+| `admin-app-password.html` | 31g | The technical password, shown once |
+| `admin-settings.html` | 31g | Settings: groups the console may change and groups read only, a value that does not apply, the pinned notice, the subtitle of the user page |
 | `portal-sign-in.html` | 31d | User page: the organisation and the subtitle as one link, the subtitle of `vault`, no «Licences» |
 | `portal-sign-in-unavailable.html` | 31e | Sign-in while the directory refuses the service account (`vault`, `on_service_refusal = "stop"`), after a correct password |
 | `portal-sign-in-no-code.html` | 31d | Sign-in of an account with a role and no authenticator app |

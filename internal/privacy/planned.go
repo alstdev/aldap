@@ -53,16 +53,23 @@ const (
 	// RuleNTHash: the account left the group of [vault.nt_hash], or the
 	// setting was turned off.
 	RuleNTHash = "nt_hash"
+	// RuleLeftSelection: an account without traces of activity left every
+	// copy of the directory and the selection of administrators (SPEC
+	// §32.3).
+	RuleLeftSelection = "left_selection"
 )
 
 // Kinds of data_deleted and data_anonymised.
 const (
-	DeletedSecrets    = "secrets"
-	DeletedLog        = "log"
-	DeletedRequests   = "requests"
-	DeletedHistory    = "history"
-	DeletedGroup      = "group"
-	DeletedNTHash     = "nt_hash"
+	DeletedSecrets  = "secrets"
+	DeletedLog      = "log"
+	DeletedRequests = "requests"
+	DeletedHistory  = "history"
+	DeletedGroup    = "group"
+	DeletedNTHash   = "nt_hash"
+	// DeletedAccounts counts the accounts whose records left the store
+	// by RuleLeftSelection.
+	DeletedAccounts   = "accounts"
 	AnonymisedAccount = "account"
 )
 

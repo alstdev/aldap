@@ -659,6 +659,15 @@ func (d *daemon) takeOver(ctx context.Context, pool *socketPool, old *daemon) er
 			defer d.wg.Done()
 			d.ntLoop(ctx)
 		}()
+		if d.state.vault.vaultMode() || len(d.cfg.Web.Admin.Groups()) > 0 {
+			fn := lookupFunc(d.lookupState)
+			d.state.vault.lookup.Store(&fn)
+			d.wg.Add(1)
+			go func() {
+				defer d.wg.Done()
+				d.lostLoop(ctx)
+			}()
+		}
 	}
 	d.wg.Add(1)
 	go func() {

@@ -290,6 +290,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `web.admin.admin_group` | string |  | DN of the directory group whose members (nested included) have the admin role; needs [store]. |
 | `web.admin.operator_group` | string |  | DN of the group of the operator role; needs [store]. |
 | `web.admin.viewer_group` | string |  | DN of the group of the viewer role; needs [store]. |
+| `web.admin.include_disabled` | bool | `false` | Keep in the selection of administrators the members of the role groups that are disabled in the directory or whose end has passed. Default false: the selection neither reads nor keeps them. |
 | `web.admin.emergency_user` | string |  | Name of the emergency administrator (role admin); works without [store] and without the directory. Set together with the password hash and the 2FA secret. |
 | `web.admin.emergency_password_hash` | secret |  | argon2id hash ($argon2id$...) of the emergency administrator's password, inline (warned). Rendered as *** like a secret. |
 | `web.admin.emergency_password_hash_file` | string |  | File holding the hash (aldapctl admin init creates it). |
@@ -389,6 +390,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `profile.<name>.mode` | string | `"proxy"` | proxy, honeypot (every request is a honeytoken hit) or mock (answers from mock.file, no upstream). |
 | `profile.<name>.auth` | string | `"upstream"` | Who checks user passwords: upstream (the directory) or local (own passwords; needs server.mode = vault or standalone, cache.mode = replica and mode = proxy). In standalone local is the only value and the default. |
 | `profile.<name>.on_service_refusal` | string |  | While the directory refuses the service account of the upstream of the profile: stop or use_copy (needs server.mode = vault and auth = local). Empty: as [directory] on_service_refusal. |
+| `profile.<name>.include_disabled` | bool | `false` | Keep in the copy of the profile the accounts that are disabled in the directory or whose end has passed (needs server.mode = vault). Default false: the copy neither reads nor keeps them, and the application does not see them. |
 | `profile.<name>.second_factor` | string | `"none"` | none or totp: with totp the bind password is the own password followed by the six digits of the 2FA code, and an account without 2FA is refused (needs auth = local). |
 | `profile.<name>.totp_reuse_window` | duration | `0s` | With second_factor = totp: how long the same password and code is accepted again from the same client address, for applications that repeat the bind with stored credentials (0s-24h). 0s: every bind needs a fresh code. |
 | `profile.<name>.transition_until` | string |  | End of the transition period (RFC 3339, e.g. 2027-03-01T00:00:00Z; needs auth = local): until then an account without an own password is checked by the directory. Empty: no transition period. A date set in the administrator panel takes precedence. |
@@ -399,7 +401,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `profile.<name>.sources[]` | array of tables |  | Real upstream subtrees, each with an optional filter of its own AND-ed to filter: a source narrows the selection, never widens it. A bases entry is a source without a filter; bases and sources combine. Not settable from the environment. |
 | `profile.<name>.sources[].base` | string |  | Real upstream subtree (required); must not overlap another source or base when either has a filter. |
 | `profile.<name>.sources[].filter` | string |  | Filter of this source in upstream attribute names, AND-ed to profile filter (and exclude_filter) for this subtree only; empty = profile filter alone. |
-| `profile.<name>.filter` | string |  | Mandatory filter AND-ed to every client filter. Default for kind = ad selects enabled person accounts; in server.mode = standalone (objectClass=inetOrgPerson). |
+| `profile.<name>.filter` | string |  | Mandatory filter AND-ed to every client filter. Default for kind = ad selects enabled person accounts (with include_disabled = true, all person accounts); in server.mode = standalone (objectClass=inetOrgPerson). |
 | `profile.<name>.exclude_filter` | string |  | Optional filter NOT-ed to every client filter. |
 | `profile.<name>.attrs` | table |  | Attribute policy. |
 | `profile.<name>.attrs.allow` | []string | `[]` | Attributes returned to clients. "*" is rejected; operational attributes only when listed. |

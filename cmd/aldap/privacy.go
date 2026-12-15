@@ -294,7 +294,7 @@ func recipientsOf(cfg *config.Config) (out []privacy.Recipient, given []string) 
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		r := privacy.Recipient{Name: name, Fields: []privacy.Field{}}
+		r := privacy.Recipient{Name: name, Fields: []privacy.Field{}, Disabled: cfg.Profiles[name].IncludeDisabled}
 		for _, a := range cfg.Profiles[name].Attrs.Allow {
 			r.Fields = append(r.Fields, privacy.Field{Attr: a})
 			given = append(given, a)
