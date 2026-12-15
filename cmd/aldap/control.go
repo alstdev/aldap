@@ -358,12 +358,10 @@ func apiListenOf(cfg *config.Config) apiListen {
 	return apiListen{Enabled: a.Enabled, Listen: a.Listen, MetricsListen: a.Metrics.Listen, TLS: a.TLS, ClientAuth: a.ClientAuth, ClientCA: a.ClientCA, IPC: cfg.Server.IPCSocket}
 }
 
-// startAPI opens the IPC socket, the API listener ([api].enabled) and the
-// separate metrics listener ([api.metrics].listen).
-func startAPI(ctx context.Context, d *daemon, ctl *controller, web *webRuntime) (*apiRuntime, error) {
+// apiOptions wire the API to the controller and the state of d.
+func apiOptions(d *daemon, ctl *controller, emergency api.EmergencyAdmin) api.Options {
 	st := d.state
-	rt := &apiRuntime{listen: apiListenOf(d.cfg)}
-	o := api.Options{Backend: ctl, Vault: ctl, Emergency: web.srv, Bus: st.bus, Limiter: st.limiter, IDs: st.ids, Metrics: st.metrics, Events: st, Logger: d.log, Version: version}
+	o := api.Options{Backend: ctl, Vault: ctl, Settings: ctl, Emergency: emergency, Bus: st.bus, Limiter: st.limiter, IDs: st.ids, Metrics: st.metrics, Events: st, Logger: d.log, Version: version}
 	if st.vault != nil && st.vault.priv != nil {
 		// Only vault and standalone have the personal data section.
 		o.Privacy = ctl
@@ -374,7 +372,14 @@ func startAPI(ctx context.Context, d *daemon, ctl *controller, web *webRuntime) 
 		o.Directory = st.vault.dir
 		o.Importer = st.vault.importer(func() *migrate.Source { return ctl.daemon().migrationSource() })
 	}
-	rt.srv = api.New(o)
+	return o
+}
+
+// startAPI opens the IPC socket, the API listener ([api].enabled) and the
+// separate metrics listener ([api.metrics].listen).
+func startAPI(ctx context.Context, d *daemon, ctl *controller, web *webRuntime) (*apiRuntime, error) {
+	rt := &apiRuntime{listen: apiListenOf(d.cfg)}
+	rt.srv = api.New(apiOptions(d, ctl, web.srv))
 	if err := rt.srv.Configure(d.cfg.API, d.opts.Secrets); err != nil {
 		return nil, err
 	}

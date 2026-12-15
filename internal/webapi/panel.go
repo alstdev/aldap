@@ -14,8 +14,6 @@ import (
 
 	"aldap/internal/api"
 	"aldap/internal/events"
-	"aldap/internal/privacy"
-	"aldap/internal/vault"
 )
 
 // Actions of admin_action (SPEC §21.1).
@@ -329,67 +327,25 @@ type Admin struct {
 	Link *api.UserLinkInfo `json:"link,omitempty"`
 }
 
-// Settings are the values the panel may change; they are kept in the
-// store and take precedence over the configuration.
-type Settings struct {
-	Mode string `json:"mode"`
-	// Policy is the password policy (vault only).
-	Policy *PolicySettings `json:"policy,omitempty"`
-	Link   LinkSettings    `json:"link"`
-	// Page holds the settings of the user page (vault only).
-	Page *PageSettings `json:"page,omitempty"`
-	// NTHash describes the NT hashes (vault only, SPEC §26.5); they are
-	// set in the configuration file.
-	NTHash *NTHashSettings `json:"nt_hash,omitempty"`
-	// Privacy holds the settings of personal data (vault and standalone,
-	// SPEC §27).
-	Privacy *PrivacySettings `json:"privacy,omitempty"`
-}
+// Settings are the values the panel may change (api.Settings): the same
+// set aldapctl settings reads and changes through /v1/settings.
+type Settings = api.Settings
 
 // NTHashSettings is the state of [vault.nt_hash]; never a hash.
-type NTHashSettings struct {
-	Enabled bool `json:"enabled"`
-	// Group holds the accounts that get an NT hash.
-	Group string `json:"group,omitempty"`
-	// Accounts counts the accounts with an NT hash.
-	Accounts int `json:"accounts"`
-}
+type NTHashSettings = api.NTHashSettings
 
-// PageSettings are the settings of the user page with where each value
-// comes from: the password generator, the name of the organization and
-// the support contacts.
-type PageSettings struct {
-	Configured vault.Page         `json:"configured"`
-	Stored     vault.PageOverride `json:"stored"`
-	Effective  vault.Page         `json:"effective"`
-}
+// PageSettings are the settings of the user page (api.PageSettings).
+type PageSettings = api.PageSettings
 
-// PolicySettings is the password policy with where each value comes from.
-type PolicySettings struct {
-	Configured vault.Policy         `json:"configured"`
-	Stored     vault.PolicyOverride `json:"stored"`
-	Effective  vault.Policy         `json:"effective"`
-	// Warnings name the values in force outside the recommended bounds.
-	Warnings []string `json:"warnings"`
-}
+// PolicySettings is the password policy (api.PolicySettings).
+type PolicySettings = api.PolicySettings
 
-// LinkSettings is the lifetime of new links, in seconds.
-type LinkSettings struct {
-	ConfiguredS int64  `json:"configured_s"`
-	StoredS     *int64 `json:"stored_s"`
-	EffectiveS  int64  `json:"effective_s"`
-	MinS        int64  `json:"min_s"`
-	MaxS        int64  `json:"max_s"`
-}
+// LinkSettings is the lifetime of new links (api.LinkSettings).
+type LinkSettings = api.LinkSettings
 
-// SettingsRequest is the full set of values kept in the store: a value
-// that is absent goes back to the configuration.
-type SettingsRequest struct {
-	Policy   *vault.PolicyOverride  `json:"policy"`
-	LinkTTLS *int64                 `json:"link_ttl_s"`
-	Page     *vault.PageOverride    `json:"page"`
-	Privacy  *privacy.TermsOverride `json:"privacy"`
-}
+// SettingsRequest is the full set of values kept in the store
+// (api.SettingsRequest).
+type SettingsRequest = api.SettingsRequest
 
 // HeldDecision approves or rejects a held snapshot.
 type HeldDecision struct {

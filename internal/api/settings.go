@@ -1,0 +1,129 @@
+package api
+
+// This file: /v1/settings, the values of the Settings page of the admin
+// console kept in the store, for aldapctl settings (SPEC §29.9). The
+// console reads and changes the same set through the web API.
+
+import (
+	"net/http"
+
+	"aldap/internal/events"
+	"aldap/internal/privacy"
+	"aldap/internal/vault"
+)
+
+// SettingsPanel serves /v1/settings: the controller of the console
+// implements it, so both clients run the same checks.
+type SettingsPanel interface {
+	// Settings returns the settings with where each value comes from.
+	Settings() (Settings, error)
+	// SetSettings replaces the values kept in the store (an absent value
+	// goes back to the configuration) and names the changed keys.
+	// Everything is checked before anything is written.
+	SetSettings(req SettingsRequest) (Settings, []string, error)
+}
+
+// Settings are the values the panel may change; they are kept in the
+// store and take precedence over the configuration.
+type Settings struct {
+	Mode string `json:"mode"`
+	// Policy is the password policy (vault only).
+	Policy *PolicySettings `json:"policy,omitempty"`
+	Link   LinkSettings    `json:"link"`
+	// Page holds the settings of the user page (vault only).
+	Page *PageSettings `json:"page,omitempty"`
+	// NTHash describes the NT hashes (vault only, SPEC §26.5); they are
+	// set in the configuration file.
+	NTHash *NTHashSettings `json:"nt_hash,omitempty"`
+	// Privacy holds the settings of personal data (vault and standalone,
+	// SPEC §27).
+	Privacy *PrivacySettings `json:"privacy,omitempty"`
+}
+
+// NTHashSettings is the state of [vault.nt_hash]; never a hash.
+type NTHashSettings struct {
+	Enabled bool `json:"enabled"`
+	// Group holds the accounts that get an NT hash.
+	Group string `json:"group,omitempty"`
+	// Accounts counts the accounts with an NT hash.
+	Accounts int `json:"accounts"`
+}
+
+// PageSettings are the settings of the user page with where each value
+// comes from: the password generator, the name of the organization and
+// the support contacts.
+type PageSettings struct {
+	Configured vault.Page         `json:"configured"`
+	Stored     vault.PageOverride `json:"stored"`
+	Effective  vault.Page         `json:"effective"`
+}
+
+// PolicySettings is the password policy with where each value comes from.
+type PolicySettings struct {
+	Configured vault.Policy         `json:"configured"`
+	Stored     vault.PolicyOverride `json:"stored"`
+	Effective  vault.Policy         `json:"effective"`
+	// Warnings name the values in force outside the recommended bounds.
+	Warnings []string `json:"warnings"`
+}
+
+// LinkSettings is the lifetime of new links, in seconds.
+type LinkSettings struct {
+	ConfiguredS int64  `json:"configured_s"`
+	StoredS     *int64 `json:"stored_s"`
+	EffectiveS  int64  `json:"effective_s"`
+	MinS        int64  `json:"min_s"`
+	MaxS        int64  `json:"max_s"`
+}
+
+// SettingsRequest is the full set of values kept in the store: a value
+// that is absent goes back to the configuration.
+type SettingsRequest struct {
+	Policy   *vault.PolicyOverride  `json:"policy"`
+	LinkTTLS *int64                 `json:"link_ttl_s"`
+	Page     *vault.PageOverride    `json:"page"`
+	Privacy  *privacy.TermsOverride `json:"privacy"`
+}
+
+func (s *Server) settingsPanel(w http.ResponseWriter) (SettingsPanel, bool) {
+	if s.o.Settings == nil {
+		vaultError(w, ErrNoStore)
+		return nil, false
+	}
+	return s.o.Settings, true
+}
+
+func (s *Server) handleSettings(w http.ResponseWriter, _ *http.Request, _ *call) {
+	p, ok := s.settingsPanel(w)
+	if !ok {
+		return
+	}
+	out, err := p.Settings()
+	if err != nil {
+		vaultError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request, c *call) {
+	p, ok := s.settingsPanel(w)
+	if !ok {
+		return
+	}
+	var in SettingsRequest
+	if !decodeJSON(w, r, &in, false) {
+		return
+	}
+	out, keys, err := p.SetSettings(in)
+	if err != nil {
+		vaultError(w, err)
+		return
+	}
+	if len(keys) > 0 {
+		// The names of the changed keys only: values stay in the store.
+		s.o.Events.Emit(events.Event{Event: events.SettingsChanged, Level: events.LevelMedium, ClientIP: c.ip,
+			Data: map[string]any{"keys": keys, "by": c.token}})
+	}
+	writeJSON(w, http.StatusOK, out)
+}

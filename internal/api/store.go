@@ -51,6 +51,8 @@ type Vault interface {
 	// UserLink creates the link for setting a password of an account;
 	// the code is returned once.
 	UserLink(ctx context.Context, account, by string) (UserLink, error)
+	// UserLinkRevoke revokes the valid link of an account.
+	UserLinkRevoke(ctx context.Context, account, by string) error
 	// UserTOTPReset disconnects the 2FA of an account.
 	UserTOTPReset(ctx context.Context, account, by string) error
 	// UserLog returns a page of the log of actions with personal data of

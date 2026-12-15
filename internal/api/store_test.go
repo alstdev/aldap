@@ -32,6 +32,7 @@ type fakeVault struct {
 	// panelRoles names the accounts with a role in the panel.
 	panelRoles map[string]bool
 	reset      []string
+	revoked    []string
 	// viewed lists the cards of the own directory viewed.
 	viewed []string
 }
@@ -73,6 +74,18 @@ func (f *fakeVault) UserTOTPReset(ctx context.Context, account, by string) error
 	defer f.mu.Unlock()
 	f.lastBy = by
 	f.reset = append(f.reset, u.Account)
+	return nil
+}
+
+func (f *fakeVault) UserLinkRevoke(ctx context.Context, account, by string) error {
+	u, err := f.User(ctx, account)
+	if err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastBy = by
+	f.revoked = append(f.revoked, u.Account)
 	return nil
 }
 

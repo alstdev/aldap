@@ -65,6 +65,10 @@ func (c *client) UserTOTPReset(ctx context.Context, account string) error {
 	return c.sendJSON(ctx, http.MethodDelete, "/v1/users/"+url.PathEscape(account)+"/totp", nil, nil)
 }
 
+func (c *client) UserLinkRevoke(ctx context.Context, account string) error {
+	return c.sendJSON(ctx, http.MethodDelete, "/v1/users/"+url.PathEscape(account)+"/link", nil, nil)
+}
+
 // mark renders a boolean column.
 func mark(b bool) string { return yesNo(b, "yes", "no") }
 
@@ -155,6 +159,21 @@ func cmdUserLink(s *session, args []string) error {
 		fmt.Fprintf(s.out(), "link: %s\n", l.URL)
 	}
 	fmt.Fprintf(s.out(), "valid until %s, for one use; it is not shown again\n", fmtTime(l.Expires))
+	return nil
+}
+
+func cmdUserLinkRevoke(s *session, args []string) error {
+	c, err := s.client()
+	if err != nil {
+		return err
+	}
+	if err := s.confirm("revoke the link code of " + args[0]); err != nil {
+		return err
+	}
+	if err := c.UserLinkRevoke(s.ctx(), args[0]); err != nil {
+		return err
+	}
+	fmt.Fprintf(s.out(), "link code of %s revoked\n", args[0])
 	return nil
 }
 

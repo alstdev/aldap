@@ -357,7 +357,7 @@ func (m *model) lockRows() listRows {
 }
 
 func (m *model) userRows() listRows {
-	lr := listRows{title: "Accounts   enter show  n new  e edit  b block  u unblock  l link  t 2FA off", header: "ACCOUNT\tACCESS\tBLOCKED\tOWN PASSWORD\t2FA\tLINK UNTIL\tPROFILES",
+	lr := listRows{title: "Accounts   enter show  n new  e edit  b block  u unblock  l/L link  t 2FA off", header: "ACCOUNT\tACCESS\tBLOCKED\tOWN PASSWORD\t2FA\tLINK UNTIL\tPROFILES",
 		empty: "no accounts: no profile has a copy of the directory yet", tab: tabUsers}
 	if m.usersErr != "" {
 		lr.empty = "accounts are not available: " + m.usersErr

@@ -83,6 +83,11 @@ func (f *fakeTUI) UserLink(_ context.Context, account string) (userLink, error) 
 		URL: "https://password.example.org/set-password#" + tuiLinkCode}, nil
 }
 
+func (f *fakeTUI) UserLinkRevoke(_ context.Context, account string) error {
+	f.record("link-revoke " + account)
+	return nil
+}
+
 func (f *fakeTUI) UserTOTPReset(_ context.Context, account string) error {
 	f.record("totp-reset " + account)
 	return nil
@@ -851,7 +856,7 @@ func TestTUI_UsersNotAvailable(t *testing.T) {
 func TestTUI_UsersMatchCLI(t *testing.T) {
 	// The list is the tab itself; the help names n and e, b and u, on one
 	// line each.
-	keys := map[string]string{"user show": "enter", "user block": "b u", "user unblock": "b u", "user link": "l", "user totp-reset": "t",
+	keys := map[string]string{"user show": "enter", "user block": "b u", "user unblock": "b u", "user link": "l L", "user link-revoke": "l L", "user totp-reset": "t",
 		"dir user add": "n e", "dir user set": "n e"}
 	seen := map[string]bool{}
 	for _, c := range commands {

@@ -43,6 +43,7 @@ type tuiAPI interface {
 	Block(ctx context.Context, account, reason string, until *time.Time) (blockView, error)
 	Unblock(ctx context.Context, account string) error
 	UserLink(ctx context.Context, account string) (userLink, error)
+	UserLinkRevoke(ctx context.Context, account string) error
 	UserTOTPReset(ctx context.Context, account string) error
 	// The own directory (server.mode = standalone): n and e on the Users
 	// tab.
@@ -748,7 +749,7 @@ func (m *model) usersKey(k tea.KeyMsg) tea.Cmd {
 	if key.Matches(k, keyUserNew) {
 		return m.loadUser(true)
 	}
-	if !key.Matches(k, keyUserShow, keyUserEdit, keyUserBlock, keyUserUnblock, keyUserLink, keyUserTOTP) {
+	if !key.Matches(k, keyUserShow, keyUserEdit, keyUserBlock, keyUserUnblock, keyUserLink, keyUserRevoke, keyUserTOTP) {
 		return nil
 	}
 	if len(m.users) == 0 {
@@ -795,6 +796,14 @@ func (m *model) usersKey(k tea.KeyMsg) tea.Cmd {
 			})
 			return actionMsg{text: "link created; the code is not shown again", err: err, refresh: true, after: func(m *model) { m.over = linkOverlay(l) }}
 		})
+	case key.Matches(k, keyUserRevoke):
+		if u.Link == nil {
+			m.msg, m.errMsg = "", u.Account+" has no valid link"
+			return nil
+		}
+		m.ask("Revoke the link code of "+u.Account+"?", m.action(func(ctx context.Context) (string, error) {
+			return "link code of " + u.Account + " revoked", api.UserLinkRevoke(ctx, u.Key)
+		}))
 	default:
 		if !u.TOTP {
 			m.msg, m.errMsg = "", u.Account+" has no 2FA connected"

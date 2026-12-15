@@ -132,6 +132,22 @@ func (s *Server) handleUserLink(w http.ResponseWriter, r *http.Request, c *call)
 	writeJSON(w, http.StatusCreated, l)
 }
 
+func (s *Server) handleUserLinkRevoke(w http.ResponseWriter, r *http.Request, c *call) {
+	v, ok := s.vault(w)
+	if !ok {
+		return
+	}
+	account, ok := accountParam(w, r)
+	if !ok {
+		return
+	}
+	if err := v.UserLinkRevoke(r.Context(), account, c.token); err != nil {
+		vaultError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) handleUserTOTPReset(w http.ResponseWriter, r *http.Request, c *call) {
 	v, ok := s.vault(w)
 	if !ok {

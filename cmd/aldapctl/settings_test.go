@@ -1,0 +1,144 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+	"sync"
+	"testing"
+
+	"aldap/internal/api"
+	"aldap/internal/config"
+	"aldap/internal/privacy"
+	"aldap/internal/vault"
+)
+
+// cliSettings is the settings panel behind the real API of the tests:
+// it keeps the request and checks a value the way the controller does.
+type cliSettings struct {
+	mu     sync.Mutex
+	stored api.SettingsRequest
+	last   *api.SettingsRequest
+}
+
+func (f *cliSettings) Settings() (api.Settings, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.view(), nil
+}
+
+func (f *cliSettings) view() api.Settings {
+	pol := vault.DefaultPolicy()
+	page := vault.Page{Generator: vault.Generator{Kind: "words", Words: 4, Length: 20}}
+	out := api.Settings{Mode: "vault", Link: api.LinkSettings{ConfiguredS: 1800, EffectiveS: 1800, MinS: 300, MaxS: 259200},
+		Policy: &api.PolicySettings{Configured: pol, Effective: pol}, Page: &api.PageSettings{Configured: page, Effective: page}}
+	if o := f.stored.Policy; o != nil {
+		out.Policy.Stored, out.Policy.Effective = *o, o.Apply(pol)
+	}
+	if o := f.stored.Page; o != nil {
+		out.Page.Stored, out.Page.Effective = *o, o.Apply(page)
+	}
+	if f.stored.LinkTTLS != nil {
+		out.Link.StoredS, out.Link.EffectiveS = f.stored.LinkTTLS, *f.stored.LinkTTLS
+	}
+	var terms privacy.TermsOverride
+	if f.stored.Privacy != nil {
+		terms = *f.stored.Privacy
+	}
+	ps := api.NewPrivacySettings(config.DefaultPrivacy(), terms)
+	out.Privacy = &ps
+	return out
+}
+
+func (f *cliSettings) SetSettings(req api.SettingsRequest) (api.Settings, []string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.last = &req
+	if req.LinkTTLS != nil && (*req.LinkTTLS < 300 || *req.LinkTTLS > 259200) {
+		return api.Settings{}, nil, fmt.Errorf("%w: link_ttl_s must be 300-259200", api.ErrBadRequest)
+	}
+	f.stored = req
+	return f.view(), []string{"changed"}, nil
+}
+
+// TestSettingsCommands: aldapctl settings shows every key with where it
+// comes from; settings set sends the full stored set with the changed
+// keys, keeps the other stored values, goes back to the configuration on
+// an empty value, asks first, and stops on a wrong key or value before
+// anything is sent (scenario 188).
+func TestSettingsCommands(t *testing.T) {
+	f := &cliSettings{}
+	kind := "chars"
+	f.stored.Page = &vault.PageOverride{Generator: vault.GeneratorOverride{Kind: &kind}}
+	r := newRealAPIWith(t, func(o *api.Options) { o.Settings = f })
+	conn := r.conns(t)["ipc"]
+	run := func(code int, args ...string) string {
+		t.Helper()
+		out := runApp(t, "", false, append(append([]string{}, conn...), args...)...)
+		if out.code != code {
+			t.Fatalf("%v: exit %d, want %d\n%s%s", args, out.code, code, out.stdout, out.stderr)
+		}
+		return out.stdout + out.stderr
+	}
+	out := run(0, "settings")
+	for key, want := range map[string]string{
+		"vault.policy.min_length": "15 configuration -", "vault.link.ttl": "30m0s configuration 5m0s-72h0m0s",
+		"vault.generator.kind": "chars store -", "web.portal.org_name": "- configuration -", "privacy.grace_days": "30 configuration 7-90",
+	} {
+		if got := settingRowOf(out, key); got != want {
+			t.Errorf("settings: %s = %q, want %q\n%s", key, got, want, out)
+		}
+	}
+	if out := run(0, "settings", "--json"); !strings.Contains(out, `"effective_s": 1800`) {
+		t.Errorf("settings --json: %s", out)
+	}
+	set := make([]string, 0, 13)
+	set = append(set, "settings", "set", "--set", "vault.policy.min_length=20", "--set", "vault.policy.require_symbol=false", "--set", "vault.link.ttl=2h",
+		"--set", "web.portal.org_name=Example Org", "--set", "privacy.grace_days=45")
+	if out := run(exitAborted, set...); !strings.Contains(out, "--yes") {
+		t.Errorf("set without --yes: %s", out)
+	}
+	if f.last != nil {
+		t.Fatalf("a request without the answer: %+v", f.last)
+	}
+	out = run(0, append(set, "--yes")...)
+	q := f.last
+	if q == nil || q.Policy == nil || *q.Policy.MinLength != 20 || *q.Policy.RequireSymbol || q.LinkTTLS == nil || *q.LinkTTLS != 7200 ||
+		q.Page == nil || *q.Page.OrgName != "Example Org" || q.Page.Generator.Kind == nil || *q.Page.Generator.Kind != "chars" ||
+		q.Privacy == nil || q.Privacy.Days["grace_days"] != 45 {
+		t.Fatalf("request: %+v", q)
+	}
+	if settingRowOf(out, "vault.policy.min_length") != "20 store -" || settingRowOf(out, "vault.link.ttl") != "2h0m0s store 5m0s-72h0m0s" {
+		t.Errorf("settings after the change:\n%s", out)
+	}
+	// An empty value goes back to the configuration; the rest stays.
+	run(0, "settings", "set", "--set", "vault.link.ttl=", "--set", "vault.policy.min_length=", "--set", "vault.generator.kind=", "--yes")
+	q = f.last
+	if q.LinkTTLS != nil || q.Policy.MinLength != nil || q.Policy.RequireSymbol == nil || q.Page.Generator.Kind != nil || *q.Page.OrgName != "Example Org" {
+		t.Fatalf("request after a reset: %+v", q)
+	}
+	// Wrong keys and values stop before anything is sent; a value the
+	// server refuses is an error.
+	f.last = nil
+	for _, args := range [][]string{
+		{"--set", "vault.policy.minimum=20"}, {"--set", "vault.policy.min_length=long"}, {"--set", "vault.policy.ascii_only=maybe"},
+		{"--set", "vault.link.ttl=2"}, {"--set", "privacy.grace_days=many"}, {"--set", "privacy.unknown=1"}, {"--set", "novalue"}, {},
+	} {
+		run(exitUsage, append(append([]string{"settings", "set"}, args...), "--yes")...)
+	}
+	if f.last != nil {
+		t.Fatalf("a usage error sent a request: %+v", f.last)
+	}
+	if out := run(exitError, "settings", "set", "--set", "vault.link.ttl=1m", "--yes"); !strings.Contains(out, "link_ttl_s must be") {
+		t.Errorf("a refused value: %s", out)
+	}
+}
+
+// settingRowOf returns the columns after the key on its row of the table.
+func settingRowOf(out, key string) string {
+	for line := range strings.Lines(out) {
+		if f := strings.Fields(line); len(f) > 1 && f[0] == key {
+			return strings.Join(f[1:], " ")
+		}
+	}
+	return ""
+}

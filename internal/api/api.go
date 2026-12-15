@@ -131,6 +131,8 @@ type Options struct {
 	// Privacy serves /v1/privacy (nil = server.mode is neither vault nor
 	// standalone).
 	Privacy Privacy
+	// Settings serves /v1/settings (nil = 404 no_store).
+	Settings SettingsPanel
 	// Emergency gives the 2FA secret of the emergency administrator for
 	// aldapctl admin totp-show (nil = no web API).
 	Emergency EmergencyAdmin
@@ -183,6 +185,7 @@ var routeTable = []route{
 	{Route{"GET", "/v1/users", ScopeAdmin}, (*Server).handleUsers},
 	{Route{"GET", "/v1/users/{account}", ScopeAdmin}, (*Server).handleUser},
 	{Route{"POST", "/v1/users/{account}/link", ScopeAdmin}, (*Server).handleUserLink},
+	{Route{"DELETE", "/v1/users/{account}/link", ScopeAdmin}, (*Server).handleUserLinkRevoke},
 	{Route{"DELETE", "/v1/users/{account}/totp", ScopeAdmin}, (*Server).handleUserTOTPReset},
 	{Route{"GET", "/v1/indicators", ScopeLocksRead}, (*Server).handleIndicators},
 	{Route{"GET", "/v1/events", ScopeEventsRead}, (*Server).handleEvents},
@@ -197,6 +200,8 @@ var routeTable = []route{
 	{Route{"POST", "/v1/profiles/{name}/test", ScopeAdmin}, (*Server).handleTest},
 	{Route{"POST", "/v1/profiles/{name}/record", ScopeAdmin}, (*Server).handleRecord},
 	{Route{"POST", "/v1/baseline/{profile}/learn", ScopeAdmin}, (*Server).handleLearn},
+	{Route{"GET", "/v1/settings", ScopeAdmin}, (*Server).handleSettings},
+	{Route{"PUT", "/v1/settings", ScopeAdmin}, (*Server).handleSettingsPut},
 	{Route{"GET", "/v1/store", ScopeStatusRead}, (*Server).handleStore},
 	{Route{"POST", "/v1/store/unlock", ScopeAdmin}, (*Server).handleStoreUnlock},
 	{Route{"GET", "/v1/store/backup", ScopeAdmin}, (*Server).handleStoreBackup},

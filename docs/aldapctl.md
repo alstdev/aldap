@@ -54,6 +54,7 @@ usage error.
 | `user list [--json]` | `GET /v1/users` |
 | `user show <account> [--json]` | `GET /v1/users/{account}` |
 | `user link <account>` * | `POST /v1/users/{account}/link`; prints the code once, and the link as a full address when the daemon knows the address of the user page (`[web.portal] base_url`) |
+| `user link-revoke <account>` * | `DELETE /v1/users/{account}/link`: the link code stops working |
 | `user totp-reset <account>` * | `DELETE /v1/users/{account}/totp` |
 | `store status [--json]` | `GET /v1/store` |
 | `store unlock` * | `POST /v1/store/unlock` (one Keyholder release) |
@@ -88,6 +89,8 @@ usage error.
 | `privacy acknowledgements --version N \| --user NAME [--out FILE] [--force]` | `GET /v1/privacy/acknowledgements`: CSV to standard output or `FILE` |
 | `privacy settings [--json]` | `GET /v1/privacy/settings`: each value of `[privacy]` from the configuration, the store and in force, with its bounds |
 | `privacy settings set --set KEY=VALUE …` * | `PUT /v1/privacy/settings`: the stored values with the given keys changed; an empty value removes the stored one, and the configuration applies again |
+| `settings [--json]` | `GET /v1/settings`: each value of the Settings page of the admin console — `vault.policy.*`, `vault.link.ttl`, `vault.generator.*`, `web.portal.*`, `privacy.*` — in force, whether it comes from the configuration or the store, and its bounds |
+| `settings set --set KEY=VALUE …` * | `PUT /v1/settings`: the stored values with the given keys changed, checked as in the console; the keys are those `settings` prints and `settings_changed` names; `vault.link.ttl` takes a duration (`12h`); an empty value removes the stored one, and the configuration applies again |
 | `privacy requests [--closed] [--json]` | `GET /v1/privacy/requests`: the requests waiting for an answer with the terms to consider and to fulfill, or the closed ones; the last line counts both |
 | `privacy request <id> [--json]` | `GET /v1/privacy/requests/{id}` |
 | `privacy request add --user NAME --type copy\|rectify\|erase\|object --note TEXT [--received YYYY-MM-DD] [--comment TEXT] [--json]` * | `POST /v1/privacy/requests`: registers a request that came in writing; `--received` is today when absent |
@@ -239,7 +242,7 @@ status line on the last. `?` lists every key.
 | Events `space`/`p`, `f`, `/`, `c` | pause/resume (new events are held and counted), filter `type=a,b profile=x ip=y account=z`, search text, clear |
 | Indicators `l` | lock the selected key (duration prompt, default 1h) * |
 | Config `e`, `v`, `a`, `x` | edit a draft in `$VISUAL`/`$EDITOR` (vi; Notepad on Windows), validate it on the daemon (dry run), apply it *, discard it |
-| Users `enter`, `n`, `e`, `b`, `u`, `l`, `t` | show the selected account, create a user or change the selected one in `$VISUAL`/`$EDITOR` (own directory), block it here (prompt `[duration] reason`) *, unblock it *, create the link for setting the password *, disconnect its 2FA * |
+| Users `enter`, `n`, `e`, `b`, `u`, `l`, `L`, `t` | show the selected account, create a user or change the selected one in `$VISUAL`/`$EDITOR` (own directory), block it here (prompt `[duration] reason`) *, unblock it *, create the link for setting the password *, revoke that link *, disconnect its 2FA * |
 
 \* asks `[y/n]` on the status line; `y` runs it, `n`/`esc` cancels, other keys keep the prompt. Input
 prompts take `enter`/`esc`.

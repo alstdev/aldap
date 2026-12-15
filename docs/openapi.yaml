@@ -1863,6 +1863,17 @@ paths:
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
+    delete:
+      x-scope: admin
+      parameters:
+        - { name: account, in: path, required: true, schema: { type: string }, description: "account name, UPN (mail), upstream DN or account key" }
+      description: Revokes the valid link for setting an own password of an account; 404 when it has none.
+      responses:
+        "204": { description: revoked }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/users/{account}/totp:
     delete:
       x-scope: admin
@@ -2021,6 +2032,30 @@ paths:
       description: Restarts baseline learning; the baseline window is process-wide (all profiles).
       requestBody: { content: { application/json: { schema: { type: object, properties: { duration: { type: string, description: "default 24h, at most 720h" } } } } } }
       responses: { "202": { description: learning }, "400": { $ref: "#/components/responses/Err" }, "404": { $ref: "#/components/responses/Err" } }
+  /v1/settings:
+    get:
+      x-scope: admin
+      description: |
+        The values of the Settings page of the admin console with where each value comes from:
+        the same set as GET /v1/web/admin/settings (SPEC §29.9). 503 store_locked while the store
+        is locked.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebSettings" } } } }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    put:
+      x-scope: admin
+      description: |
+        Replaces the stored values with the same checks as the console; an absent value goes back
+        to the configuration. Everything is checked before anything is written. Emits
+        settings_changed with the names of the changed values, never the values. 404 no_store
+        without [store], not_vault for values of vault mode in proxy mode.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebSettingsRequest" } } } }
+      responses:
+        "200": { description: stored, content: { application/json: { schema: { $ref: "#/components/schemas/WebSettings" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/store:
     get:
       x-scope: status:read

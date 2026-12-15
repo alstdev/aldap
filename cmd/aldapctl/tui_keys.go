@@ -66,6 +66,7 @@ var (
 	keyUserBlock   = bind([]string{"b"}, "b", "block here (confirm)")
 	keyUserUnblock = bind([]string{"u"}, "u", "unblock (confirm)")
 	keyUserLink    = bind([]string{"l"}, "l", "password link (confirm)")
+	keyUserRevoke  = bind([]string{"L"}, "L", "revoke the password link (confirm)")
 	keyUserTOTP    = bind([]string{"t"}, "t", "disconnect 2FA (confirm)")
 
 	// Lines of the help that stand for two keys each, so that the help
@@ -76,6 +77,8 @@ var (
 	// helpUserEdit stands for n and e, helpUserBlock for b and u.
 	helpUserEdit  = bind(nil, "n e", "new / edit user in $EDITOR")
 	helpUserBlock = bind(nil, "b u", "block / unblock (confirm)")
+	// helpUserLink stands for l and L.
+	helpUserLink = bind(nil, "l L", "link / revoke link (confirm)")
 )
 
 // helpSection is one block of the help screen.
@@ -94,7 +97,7 @@ var tabKeys = map[tab][]key.Binding{
 	tabEvents:     {keyPause, keyFilter, keySearch, keyClear},
 	tabIndicators: {keyLockInd},
 	tabConfig:     {keyEdit, keyValidate, keyApply, keyDiscard},
-	tabUsers:      {keyUserShow, helpUserEdit, helpUserBlock, keyUserLink, keyUserTOTP},
+	tabUsers:      {keyUserShow, helpUserEdit, helpUserBlock, helpUserLink, keyUserTOTP},
 }
 
 // helpLayout is the help screen: global keys, prompts and the first tabs

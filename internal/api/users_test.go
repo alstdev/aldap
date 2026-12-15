@@ -57,13 +57,19 @@ func TestUsers_LinkAndTOTPReset(t *testing.T) {
 	if w := e.do("DELETE", "/v1/users/%20/totp", tokAdmin, ""); w.Code != http.StatusBadRequest {
 		t.Fatalf("reset of a blank account: %d", w.Code)
 	}
+	if w := e.do("DELETE", "/v1/users/alice/link", tokAdmin, ""); w.Code != http.StatusNoContent || len(v.revoked) != 1 || v.revoked[0] != "alice" {
+		t.Fatalf("revoke: %d %v", w.Code, v.revoked)
+	}
+	if w := e.do("DELETE", "/v1/users/nobody/link", tokAdmin, ""); w.Code != http.StatusNotFound {
+		t.Fatalf("revoke of an unknown account: %d", w.Code)
+	}
 }
 
 // TestUsers_Refusals: every call needs the admin scope, a store and the
 // vault mode.
 func TestUsers_Refusals(t *testing.T) {
 	calls := []struct{ method, path string }{
-		{"GET", "/v1/users"}, {"GET", "/v1/users/alice"}, {"POST", "/v1/users/alice/link"}, {"DELETE", "/v1/users/alice/totp"},
+		{"GET", "/v1/users"}, {"GET", "/v1/users/alice"}, {"POST", "/v1/users/alice/link"}, {"DELETE", "/v1/users/alice/link"}, {"DELETE", "/v1/users/alice/totp"},
 	}
 	e, v := newVaultEnv(t)
 	v.users = []User{{Account: "alice"}}

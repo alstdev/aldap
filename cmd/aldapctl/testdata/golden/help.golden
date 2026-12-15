@@ -15,6 +15,7 @@ Commands:
   user list                      accounts of the directory copies: access state, own password, 2FA (vault mode)
   user show <account>            one account of the directory copies
   user link <account>            create the link code for setting an own password; shown once *
+  user link-revoke <account>     revoke the valid link code of an account *
   user totp-reset <account>      disconnect the 2FA of an account *
   user block <account>           block an account in every profile until removed or --for has passed *
   user unblock <account>         remove the ALDAP block of an account *
@@ -93,6 +94,8 @@ Commands:
   privacy compliance mark-backup mark that the store is backed up: the application cannot see it *
   privacy settings               settings of [privacy] in force and where each comes from
   privacy settings set           change settings of [privacy] kept in the store (--set KEY=VALUE) *
+  settings                       settings of the admin console in force and where each comes from
+  settings set                   change settings kept in the store (--set KEY=VALUE, an empty value goes back to the configuration) *
   admin init                     create the password hash and 2FA secret files of the emergency administrator of the panel in --dir (offline)
   admin totp-show                show the 2FA secret of the emergency administrator (IPC socket only)
   bundle                         support bundle: config without secrets, events, versions, health, metrics

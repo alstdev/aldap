@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -156,7 +157,7 @@ type Handler struct {
 	version string
 	render  *ui.Renderer
 	cookies web.Cookies
-	mux     *http.ServeMux
+	mux     *routeMux
 
 	mu     sync.Mutex
 	info   core.Info
@@ -186,7 +187,7 @@ func New(o Options) (*Handler, error) {
 		return nil, err
 	}
 	h.render.SetClock(o.Now)
-	h.mux = http.NewServeMux()
+	h.mux = &routeMux{ServeMux: http.NewServeMux()}
 	h.mux.Handle("GET "+ui.AssetsPrefix, h.render.Assets())
 	h.mux.HandleFunc("POST "+ui.PrefsPath, h.prefs)
 	h.mux.HandleFunc("GET "+pathSignIn, h.signInPage)
@@ -228,6 +229,27 @@ func New(o Options) (*Handler, error) {
 	h.privacyRoutes()
 	return h, nil
 }
+
+// routeMux is a ServeMux that keeps the patterns it registered, so the
+// pages of the console can be compared with the parity matrix
+// (docs/parity.md).
+type routeMux struct {
+	*http.ServeMux
+	patterns []string
+}
+
+func (m *routeMux) Handle(pattern string, handler http.Handler) {
+	m.patterns = append(m.patterns, pattern)
+	m.ServeMux.Handle(pattern, handler)
+}
+
+func (m *routeMux) HandleFunc(pattern string, handler func(http.ResponseWriter, *http.Request)) {
+	m.patterns = append(m.patterns, pattern)
+	m.ServeMux.HandleFunc(pattern, handler)
+}
+
+// Patterns lists the routes of the console as registered ("GET /users").
+func (h *Handler) Patterns() []string { return slices.Clone(h.mux.patterns) }
 
 // Renderer returns the renderer of the pages (tests).
 func (h *Handler) Renderer() *ui.Renderer { return h.render }

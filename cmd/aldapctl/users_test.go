@@ -53,7 +53,7 @@ func newUserAPI(t *testing.T) *userAPI {
 		case "POST /v1/users/carol.clark/link":
 			w.WriteHeader(http.StatusCreated)
 			_, _ = io.WriteString(w, `{"account":"carol.clark","code":"0123-4567-89AB","purpose":"password","expires":"2026-10-23T12:30:00Z","url":"https://password.example.org/set-password#0123-4567-89AB"}`)
-		case "DELETE /v1/users/alice.adams/totp":
+		case "DELETE /v1/users/alice.adams/totp", "DELETE /v1/users/alice.adams/link":
 			w.WriteHeader(http.StatusNoContent)
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -146,6 +146,15 @@ func TestUserCommands_LinkAndReset(t *testing.T) {
 	if r := a.run(t, "user", "totp-reset", "nobody", "--yes"); r.code != 1 {
 		t.Fatalf("reset of an unknown account: %+v", r)
 	}
+	if r := a.run(t, "user", "link-revoke", "alice.adams"); r.code != 3 {
+		t.Fatalf("revoke without --yes: %+v", r)
+	}
+	if r := a.run(t, "user", "link-revoke", "alice.adams", "--yes"); r.code != 0 || r.stdout != "link code of alice.adams revoked\n" {
+		t.Fatalf("revoke: %+v", r)
+	}
+	if r := a.run(t, "user", "link-revoke", "nobody", "--yes"); r.code != 1 {
+		t.Fatalf("revoke of an unknown account: %+v", r)
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	var changed []string
@@ -154,7 +163,8 @@ func TestUserCommands_LinkAndReset(t *testing.T) {
 			changed = append(changed, q.method+" "+q.path)
 		}
 	}
-	want := []string{`POST /v1/users/TEST%5Calice.adams/link`, "POST /v1/users/carol.clark/link", "POST /v1/users/nobody/link", "DELETE /v1/users/alice.adams/totp", "DELETE /v1/users/nobody/totp"}
+	want := []string{`POST /v1/users/TEST%5Calice.adams/link`, "POST /v1/users/carol.clark/link", "POST /v1/users/nobody/link", "DELETE /v1/users/alice.adams/totp", "DELETE /v1/users/nobody/totp",
+		"DELETE /v1/users/alice.adams/link", "DELETE /v1/users/nobody/link"}
 	if strings.Join(changed, "|") != strings.Join(want, "|") {
 		t.Fatalf("requests: %v", changed)
 	}
