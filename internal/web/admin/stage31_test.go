@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"aldap/internal/web/core"
+	"aldap/internal/web/ui"
 )
 
 // TestCompliance_ScheduledBackups: with scheduled copies of the storage
@@ -38,6 +39,55 @@ func TestCompliance_ScheduledBackups(t *testing.T) {
 		}
 		if strings.Contains(r.body, `action="/privacy/compliance/backup"`) {
 			t.Errorf("the mark is offered beside scheduled copies (%q)", c.want)
+		}
+	}
+}
+
+// TestEventText_ServiceRefusal: a server that refuses the service account
+// reads apart from a server that does not answer (SPEC §32.4), in both
+// languages.
+func TestEventText_ServiceRefusal(t *testing.T) {
+	t.Parallel()
+	b, err := ui.LoadBundle(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, lang := range ui.Langs {
+		cat := b.Catalog(lang)
+		srv := "ldaps://dc1.example.org:636"
+		for _, c := range []struct {
+			ev   core.Event
+			want string
+		}{
+			{core.Event{Event: "upstream_down", UpstreamServer: srv, Data: map[string]any{"state": "refused"}}, cat.T("event.upstream_refused_server", "server", "dc1.example.org")},
+			{core.Event{Event: "upstream_down", Data: map[string]any{"state": "refused"}}, cat.T("event.upstream_refused")},
+			{core.Event{Event: "upstream_down", UpstreamServer: srv, Data: map[string]any{"state": "down"}}, cat.T("event.upstream_down_server", "server", "dc1.example.org")},
+			{core.Event{Event: "upstream_down", UpstreamServer: srv}, cat.T("event.upstream_down_server", "server", "dc1.example.org")},
+			{core.Event{Event: "upstream_service_bind_suspended", UpstreamServer: srv}, cat.T("event.upstream_service_bind_suspended")},
+		} {
+			if got := eventText(cat, c.ev); got != c.want || strings.HasPrefix(got, "event.") {
+				t.Errorf("%s %v: %q, want %q", lang, c.ev.Data, got, c.want)
+			}
+		}
+		if cat.T("event.upstream_refused_server", "server", "x") == cat.T("event.upstream_down_server", "server", "x") {
+			t.Errorf("%s: a refusal reads as a server that does not answer", lang)
+		}
+	}
+}
+
+// TestServerChip_Refused: a server that refuses the service account is
+// not shown as one that was not checked yet (SPEC §32.4).
+func TestServerChip_Refused(t *testing.T) {
+	t.Parallel()
+	b, err := ui.LoadBundle(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, lang := range ui.Langs {
+		cat := b.Catalog(lang)
+		c := serverChip(cat, core.UpstreamServer{State: "refused"}, mockupToday)
+		if c.Kind != "bad" || c.Text != cat.T("overview.servers.refused") || c.Text == cat.T("overview.servers.unknown") {
+			t.Errorf("%s: %+v", lang, c)
 		}
 	}
 }

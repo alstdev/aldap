@@ -47,6 +47,10 @@ type Upstream struct {
 	rr      atomic.Uint32
 	current atomic.Int64
 	closed  atomic.Bool
+	// suspended stops every bind of the service account after the
+	// directory refused its credentials (SPEC §32.4), until Resume or a
+	// new Upstream (a reload).
+	suspended atomic.Bool
 
 	mu     sync.Mutex
 	cancel context.CancelFunc
@@ -100,19 +104,132 @@ func (u *Upstream) Config() config.Upstream { return u.cfg }
 // serviceDialer opens a connection and binds the service account.
 func (u *Upstream) serviceDialer(s *server) func(ctx context.Context) (ldapConn, error) {
 	return func(ctx context.Context) (ldapConn, error) {
+		if err := u.serviceAllowed(); err != nil {
+			return nil, err
+		}
 		c, err := u.dial(ctx, s.url)
 		if err != nil {
 			return nil, err
 		}
-		if u.cfg.BindDN != "" {
-			c.SetTimeout(time.Duration(u.cfg.Timeouts.Bind))
-			if err := c.Bind(u.cfg.BindDN, u.password); err != nil {
-				closeQuietly(c, u.log)
-				return nil, fmt.Errorf("service bind %s: %w", s.url, err)
-			}
+		if err := u.serviceBind(c, s); err != nil {
+			closeQuietly(c, u.log)
+			return nil, err
 		}
 		c.SetTimeout(time.Duration(u.cfg.Timeouts.Search))
 		return c, nil
+	}
+}
+
+// serviceAllowed refuses a bind of the service account while its binds
+// are suspended.
+func (u *Upstream) serviceAllowed() error {
+	if u.cfg.BindDN == "" || !u.suspended.Load() {
+		return nil
+	}
+	if err := u.refusedErr(); err != nil {
+		return err
+	}
+	return &RefusalError{Server: u.name, Cause: Cause{Class: CauseServiceBind}, Suspended: true}
+}
+
+// serviceBind binds the service account on c, a connection to s. It is
+// the only place that sends the password of the service account in the
+// daemon (pool, health check, synchronization and the search before a
+// bind all come here). An answer of the directory other than success
+// refuses the whole upstream; a failure without an answer is returned as
+// a failure of the server (SPEC §32.4).
+func (u *Upstream) serviceBind(c ldapConn, s *server) error {
+	if u.cfg.BindDN == "" {
+		return nil
+	}
+	if err := u.serviceAllowed(); err != nil {
+		return err
+	}
+	c.SetTimeout(time.Duration(u.cfg.Timeouts.Bind))
+	err := c.Bind(u.cfg.BindDN, u.password)
+	if err == nil {
+		return nil
+	}
+	cause, refused := serviceBindCause(err)
+	if !refused {
+		return fmt.Errorf("service bind %s: %w", s.url, err)
+	}
+	suspended := u.refuse(s, cause, err)
+	return &RefusalError{Server: s.url.String(), Cause: cause, Suspended: suspended, err: err}
+}
+
+// refuse records a refusal of the service account by s: the server is
+// refused, its connections are closed, and a refusal of the credentials
+// suspends every bind of the account. It reports whether the binds are
+// suspended.
+func (u *Upstream) refuse(s *server, cause Cause, err error) bool {
+	tr, changed := s.refuse(cause, err, u.now())
+	url := s.url.String()
+	if changed {
+		u.metrics.SetUpstreamUp(u.name, url, false)
+		u.metrics.SetUpstreamRefused(u.name, url, true)
+		s.svc.drain()
+		s.bind.drain()
+		u.log.Error("upstream server refuses the service account", "server", url, "class", cause.Class,
+			"reason_code", cause.ResultCode, "ad_data", cause.ADData, "err", err)
+		u.emit(Event{Kind: EventUpstreamDown, Level: "high", Upstream: u.name, Server: url, Data: downData(url, tr)})
+	}
+	if !cause.Credential() {
+		return u.suspended.Load()
+	}
+	if !u.suspended.Swap(true) {
+		u.log.Error("binds of the service account suspended: the directory refused its credentials; change the secret or the configuration, or check again",
+			"server", url, "reason_code", cause.ResultCode, "ad_data", cause.ADData)
+		data := map[string]any{"server": url, "reason_code": cause.ResultCode}
+		if cause.ADData != "" {
+			data["ad_data"] = cause.ADData
+		}
+		u.emit(Event{Kind: EventServiceBindSuspended, Level: "high", Upstream: u.name, Server: url, Data: data})
+	}
+	return true
+}
+
+// downData is the data of upstream_down: the cause beside the reason.
+func downData(url string, tr transition) map[string]any {
+	data := map[string]any{"server": url, "reason": tr.reason, "consecutive": tr.consecutive, "state": tr.to.String(), "class": tr.cause.Class}
+	if tr.cause.ResultCode != 0 {
+		data["reason_code"] = tr.cause.ResultCode
+	}
+	if tr.cause.ADData != "" {
+		data["ad_data"] = tr.cause.ADData
+	}
+	return data
+}
+
+// refusedErr returns the refusal of the upstream: a refusal by any of its
+// servers refuses the whole upstream (SPEC §32.4); nil when none refuses.
+func (u *Upstream) refusedErr() error {
+	for _, s := range u.servers {
+		if url, cause, ok := s.refusal(); ok {
+			return &RefusalError{Server: url, Cause: cause, Suspended: u.suspended.Load()}
+		}
+	}
+	return nil
+}
+
+// Refused reports whether the directory refuses the service account of
+// the upstream: nobody signs in through it, unless on_service_refusal
+// allows the copy (SPEC §32.4).
+func (u *Upstream) Refused() bool {
+	return u.suspended.Load() || u.refusedErr() != nil
+}
+
+// Resume lets the service account bind again after a refusal and checks
+// every server at once (SPEC §32.4: an administrator checks again).
+func (u *Upstream) Resume() {
+	u.suspended.Store(false)
+	now := u.now()
+	for _, s := range u.servers {
+		if s.clearRefusal(now) {
+			u.metrics.SetUpstreamRefused(u.name, s.url.String(), false)
+			u.log.Info("upstream server checked again after a refusal of the service account", "server", s.url.String())
+		}
+		s.requestCheck()
 	}
 }
 
@@ -189,8 +306,10 @@ func (u *Upstream) Close() {
 // Status returns a snapshot of every server in list order.
 func (u *Upstream) Status() []ServerStatus {
 	out := make([]ServerStatus, len(u.servers))
+	suspended := u.suspended.Load()
 	for i, s := range u.servers {
 		out[i] = s.status()
+		out[i].Suspended = suspended
 	}
 	return out
 }
@@ -205,8 +324,8 @@ func (u *Upstream) Healthy() bool {
 	return false
 }
 
-// candidates returns the servers to try, in order (SPEC §5.2): down servers
-// are skipped; "primary" with prefer_primary uses list order, without it the
+// candidates returns the servers to try, in order (SPEC §5.2): down and
+// refused servers are skipped; "primary" with prefer_primary uses list order, without it the
 // server that served the last request stays first; "roundrobin" rotates
 // the up servers. Unknown servers come after up ones.
 func (u *Upstream) candidates() []*server {
@@ -217,7 +336,7 @@ func (u *Upstream) candidates() []*server {
 			up = append(up, s)
 		case StateUnknown:
 			unknown = append(unknown, s)
-		case StateDown:
+		case StateDown, StateRefused:
 		}
 	}
 	switch {
@@ -239,9 +358,17 @@ func (u *Upstream) candidates() []*server {
 // do runs fn against the candidate servers until one answers. A server
 // failure (connection error) is recorded against the server and, when retry
 // is set, the next candidate is tried; any other error is returned as is.
+// While the directory refuses the service account nothing is sent: every
+// operation, user binds included, gets the refusal (SPEC §32.4).
 func (u *Upstream) do(ctx context.Context, op string, retry bool, fn func(ctx context.Context, s *server) error) error {
 	if u.closed.Load() {
 		return ErrClosed
+	}
+	if err := u.serviceAllowed(); err != nil {
+		return err
+	}
+	if err := u.refusedErr(); err != nil {
+		return err
 	}
 	cands := u.candidates()
 	if len(cands) == 0 {
@@ -257,6 +384,11 @@ func (u *Upstream) do(ctx context.Context, op string, retry bool, fn func(ctx co
 			u.observe(s, true, nil, d)
 			u.current.Store(int64(s.index))
 			return nil
+		}
+		if errors.Is(err, ErrServiceRefused) {
+			// Recorded by serviceBind; no other server is asked.
+			u.metrics.Upstream(u.name, s.url.String(), op, "refused", d)
+			return err
 		}
 		if !isConnError(err) {
 			// The server answered; the request itself failed.
@@ -288,17 +420,19 @@ func (u *Upstream) observe(s *server, ok bool, err error, d time.Duration) {
 	switch tr.to {
 	case StateUp:
 		u.log.Info("upstream server up", "server", s.url.String(), "consecutive", tr.consecutive)
-		if tr.from == StateDown {
+		if tr.from == StateRefused {
+			u.metrics.SetUpstreamRefused(u.name, s.url.String(), false)
+		}
+		if tr.from == StateDown || tr.from == StateRefused {
 			u.emit(Event{Kind: EventUpstreamUp, Level: "medium", Upstream: u.name, Server: s.url.String(),
 				Data: map[string]any{"server": s.url.String(), "reason": "recovered", "consecutive": tr.consecutive}})
 		}
 	case StateDown:
-		u.log.Warn("upstream server down", "server", s.url.String(), "reason", tr.reason, "consecutive", tr.consecutive)
+		u.log.Warn("upstream server down", "server", s.url.String(), "reason", tr.reason, "class", tr.cause.Class, "consecutive", tr.consecutive)
 		s.svc.drain()
 		s.bind.drain()
-		u.emit(Event{Kind: EventUpstreamDown, Level: "high", Upstream: u.name, Server: s.url.String(),
-			Data: map[string]any{"server": s.url.String(), "reason": tr.reason, "consecutive": tr.consecutive}})
-	case StateUnknown:
+		u.emit(Event{Kind: EventUpstreamDown, Level: "high", Upstream: u.name, Server: s.url.String(), Data: downData(s.url.String(), tr)})
+	case StateUnknown, StateRefused:
 	}
 }
 

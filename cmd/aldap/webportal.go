@@ -230,6 +230,9 @@ func (c *controller) PortalSignIn(ctx context.Context, name, password string) (w
 	if d.portalMoving(v) {
 		return webapi.UserSignIn{}, errKeysMoving
 	}
+	if d.portalRefused() {
+		return webapi.UserSignIn{}, errServiceRefused
+	}
 	refuse := func(reason string) (webapi.UserSignIn, error) {
 		if err := v.pw.Dummy(ctx, []byte(password)); err != nil {
 			return webapi.UserSignIn{}, portalError(err)

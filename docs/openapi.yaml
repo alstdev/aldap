@@ -71,11 +71,21 @@ components:
       type: object
       properties:
         url: { type: string }
-        state: { type: string, enum: [up, down, unknown] }
+        state: { type: string, enum: [up, down, unknown, refused], description: "refused: the server answered the bind of the service account with anything but success" }
         consecutive_failures: { type: integer }
         last_error: { type: string }
         latency_p50_ms: { type: number }
         latency_p95_ms: { type: number }
+        cause: { $ref: "#/components/schemas/UpstreamCause" }
+        suspended: { type: boolean, description: "the binds of the service account are stopped after a refusal of its credentials" }
+    UpstreamCause:
+      type: object
+      required: [class]
+      description: why a server cannot be used; never a DN or a password
+      properties:
+        class: { type: string, enum: [dns, connect_refused, timeout, connect, tls, service_bind, stronger_auth, error] }
+        reason_code: { type: integer, description: "the LDAP result of a refused bind of the service account" }
+        ad_data: { type: string, description: "the Active Directory data code of that result, such as 52e" }
     Status:
       type: object
       properties:

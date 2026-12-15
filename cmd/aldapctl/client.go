@@ -20,6 +20,7 @@ import (
 
 	"aldap/internal/events"
 	"aldap/internal/secret"
+	"aldap/internal/upstream"
 )
 
 // connOpts selects the API endpoint: the IPC socket (no token) or a TCP
@@ -293,12 +294,14 @@ func decodeInto(path string, b []byte, out any) error {
 // API views (docs/openapi.yaml), defined on the consumer side.
 
 type upstreamBrief struct {
-	URL                 string  `json:"url"`
-	State               string  `json:"state"`
-	ConsecutiveFailures int     `json:"consecutive_failures"`
-	LastError           string  `json:"last_error,omitempty"`
-	LatencyP50MS        float64 `json:"latency_p50_ms"`
-	LatencyP95MS        float64 `json:"latency_p95_ms"`
+	URL                 string          `json:"url"`
+	State               string          `json:"state"`
+	ConsecutiveFailures int             `json:"consecutive_failures"`
+	LastError           string          `json:"last_error,omitempty"`
+	LatencyP50MS        float64         `json:"latency_p50_ms"`
+	LatencyP95MS        float64         `json:"latency_p95_ms"`
+	Cause               *upstream.Cause `json:"cause,omitempty"`
+	Suspended           bool            `json:"suspended,omitempty"`
 }
 
 type statusView struct {
@@ -343,18 +346,20 @@ type heldView struct {
 }
 
 type serverView struct {
-	URL             string    `json:"url"`
-	State           string    `json:"state"`
-	ConsecutiveOK   int       `json:"consecutive_ok"`
-	ConsecutiveFail int       `json:"consecutive_fail"`
-	LastError       string    `json:"last_error,omitempty"`
-	LastErrorAt     time.Time `json:"last_error_at"`
-	LastCheck       time.Time `json:"last_check"`
-	LastChange      time.Time `json:"last_change"`
-	P50             int64     `json:"p50"`
-	P95             int64     `json:"p95"`
-	IdleConns       int       `json:"idle_conns"`
-	ActiveConns     int       `json:"active_conns"`
+	URL             string          `json:"url"`
+	State           string          `json:"state"`
+	ConsecutiveOK   int             `json:"consecutive_ok"`
+	ConsecutiveFail int             `json:"consecutive_fail"`
+	LastError       string          `json:"last_error,omitempty"`
+	LastErrorAt     time.Time       `json:"last_error_at"`
+	LastCheck       time.Time       `json:"last_check"`
+	LastChange      time.Time       `json:"last_change"`
+	P50             int64           `json:"p50"`
+	P95             int64           `json:"p95"`
+	IdleConns       int             `json:"idle_conns"`
+	ActiveConns     int             `json:"active_conns"`
+	Cause           *upstream.Cause `json:"cause,omitempty"`
+	Suspended       bool            `json:"suspended,omitempty"`
 }
 
 type profileView struct {

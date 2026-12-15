@@ -395,6 +395,10 @@ func (d *daemon) buildProfile(name string, pcfg *config.Profile) (*servedProfile
 	}
 	dopts := d.withStore(name, pcfg, vdir.Options{Logger: d.log, Events: d.events, Version: version, StartTLS: offersStartTLS,
 		Guard: guard, Observer: d.state.ids, HoneytokenLock: honeyLock, Metrics: d.state.metrics})
+	if u, ok := up.(*upstream.Upstream); ok {
+		// A refusal of the service account by the directory (SPEC §32.4).
+		dopts.Service, dopts.UseCopy = u, d.cfg.UseCopyOnRefusal(pcfg)
+	}
 	if sp.cache = d.state.caches.get(name, pcfg, ucfg, d.state.vault, d.events, d.log); sp.cache != nil {
 		switch {
 		case sp.cache.ttl != nil:

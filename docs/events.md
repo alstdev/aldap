@@ -115,6 +115,19 @@ client address, not against the account; `store_locked` is not counted, like `up
 keys of a new `id_attribute`; it is answered `unavailable`, is not counted against the account or
 the address, and ends with `store_keys_migrated`.
 
+`service_refused` refuses a bind or a search while the directory refuses the service account of the
+upstream (SPEC §32.4, docs/upstream.md): the client gets `unavailable`, the bind is not counted
+against the account or the address. It applies to `auth = "local"` profiles too, unless
+`on_service_refusal = "use_copy"` (docs/vault.md).
+
+`upstream_down` carries the cause beside `server`, `reason` and `consecutive`: `state` (`down`, or
+`refused` when the server answered the bind of the service account with anything but success),
+`class` (`dns`, `connect_refused`, `timeout`, `connect`, `tls`, `service_bind`, `stronger_auth`,
+`error`), and for an answer `reason_code` (the LDAP result) and `ad_data` (the Active Directory data
+code). `upstream_service_bind_suspended` (high, `{server, reason_code, ad_data}`) says that the
+binds of the service account stopped after a refusal of its credentials. Neither carries a DN or a
+password.
+
 `bind_fail` reasons of the access state in vault mode (docs/vault.md): `unknown_account`,
 `disabled`, `expired`, `locked_in_ad`, the same reasons a directory refusal gives; the refusal comes
 from the copy when the event has no `ad_data`.
@@ -131,8 +144,8 @@ SPEC §25.8, §29.1 (docs/standalone.md).
 A change that changes nothing sends no event. The schema also lists `field` for `kind` and
 `restore` for `action`, which the own directory does not send yet.
 
-`store_locked`, `local_block_set`, `sync_held`, `sync_expiry_warning` and `store_backup_failed` are in
-the default `events` of `[[notify.channel]]`.
+`store_locked`, `local_block_set`, `sync_held`, `sync_expiry_warning`, `store_backup_failed` and
+`upstream_service_bind_suspended` are in the default `events` of `[[notify.channel]]`.
 
 ## Own-password events
 

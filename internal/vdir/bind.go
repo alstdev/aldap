@@ -392,6 +392,12 @@ func (d *Directory) bind(ctx context.Context, b *bindCtx, password []byte) liste
 		d.honeytokenHit(b.conn, "bind", h.Account)
 		return invalidCredentials
 	}
+	if d.serviceRefused() {
+		// The directory refuses the service account: nobody signs in
+		// through this upstream, whatever form of the name (SPEC §32.4).
+		b.reason = upstream.ReasonServiceRefused
+		return unavailable()
+	}
 	if d.rules.Auth == "local" {
 		return d.localBind(ctx, b, bn, password)
 	}
@@ -663,6 +669,12 @@ func (d *Directory) disabledCheck(ctx context.Context, b *bindCtx) *listener.Res
 	return nil
 }
 
+// serviceRefused reports a refusal of the service account that this
+// profile does not work around with its copy (SPEC §32.4).
+func (d *Directory) serviceRefused() bool {
+	return d.o.Service != nil && !d.o.UseCopy && d.o.Service.Refused()
+}
+
 // bindError maps an upstream bind failure (SPEC §4.3).
 func (d *Directory) bindError(b *bindCtx, err error) listener.Result {
 	var be *upstream.BindError
@@ -683,6 +695,12 @@ func (d *Directory) bindError(b *bindCtx, err error) listener.Result {
 		b.reason = upstream.ReasonUpstreamError
 		d.log.Warn("upstream unavailable for bind", "conn_id", b.conn.ID(), "err", err)
 		return listener.Result{Code: ldap.LDAPResultUnavailable, Diagnostic: "directory unavailable"}
+	case errors.Is(err, upstream.ErrServiceRefused):
+		// Refused between the check of the bind and the request: the
+		// same answer as a refusal seen before it (SPEC §32.4).
+		b.reason = upstream.ReasonServiceRefused
+		d.log.Warn("bind refused: the directory refuses the service account", "conn_id", b.conn.ID(), "err", err)
+		return unavailable()
 	default:
 		b.reason = upstream.ReasonUpstreamError
 		d.log.Warn("bind failed", "conn_id", b.conn.ID(), "err", err)

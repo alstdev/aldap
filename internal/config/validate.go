@@ -122,6 +122,7 @@ func (v Validator) Validate(c *Config) *Report {
 	v.validateNotify("notify", &c.Notify, rep)
 	v.validateAPI("api", &c.API, rep)
 	c.Directory.validate("directory", rep)
+	validateServiceRefusal(c, rep)
 	c.Privacy.validate("privacy", rep)
 	if c.Server.Mode != "vault" && c.Server.Mode != "standalone" && c.Privacy != DefaultPrivacy() {
 		rep.errorf("privacy", "needs server.mode = vault or standalone")
@@ -1850,6 +1851,56 @@ func validatePathCollisions(c *Config, rep *Report) {
 			}
 		}
 	}
+}
+
+// Values of on_service_refusal (SPEC §32.4).
+const (
+	OnServiceRefusalStop    = "stop"
+	OnServiceRefusalUseCopy = "use_copy"
+)
+
+// validateServiceRefusal checks [directory] on_service_refusal and
+// profile.<name>.on_service_refusal (SPEC §32.4): use_copy needs
+// server.mode = vault and, in a profile, auth = local; wherever it is
+// set, it is reported as a warning.
+func validateServiceRefusal(c *Config, rep *Report) {
+	const warn = "use_copy: while the directory refuses the service account, people sign in from the copy, and the directory no longer decides who signs in"
+	if d := c.Directory.OnServiceRefusal; oneOf(rep, "directory.on_service_refusal", d, OnServiceRefusalStop, OnServiceRefusalUseCopy) && d == OnServiceRefusalUseCopy {
+		if c.Server.Mode != "vault" {
+			rep.errorf("directory.on_service_refusal", "use_copy needs server.mode = vault")
+		} else {
+			rep.warnf("directory.on_service_refusal", "%s", warn)
+		}
+	}
+	for _, name := range sortedKeys(c.Profiles) {
+		p, path := c.Profiles[name], "profile."+name+".on_service_refusal"
+		if p.OnServiceRefusal == "" || !oneOf(rep, path, p.OnServiceRefusal, OnServiceRefusalStop, OnServiceRefusalUseCopy) || p.OnServiceRefusal != OnServiceRefusalUseCopy {
+			continue
+		}
+		switch {
+		case c.Server.Mode != "vault":
+			rep.errorf(path, "use_copy needs server.mode = vault")
+		case p.Auth != "local":
+			rep.errorf(path, "use_copy needs auth = local: the directory checks the passwords of auth = upstream")
+		default:
+			rep.warnf(path, "%s", warn)
+		}
+	}
+}
+
+// UseCopyOnRefusal reports whether a profile works from its copy while
+// the directory refuses the service account of its upstream (SPEC §32.4):
+// auth = local and use_copy in the profile, or in [directory] when the
+// profile does not say.
+func (c *Config) UseCopyOnRefusal(p *Profile) bool {
+	if p == nil || p.Auth != "local" || c.Server.Mode != "vault" {
+		return false
+	}
+	v := p.OnServiceRefusal
+	if v == "" {
+		v = c.Directory.OnServiceRefusal
+	}
+	return v == OnServiceRefusalUseCopy
 }
 
 // validateProfileAuth checks profile.<name>.auth (SPEC §15.1): local needs

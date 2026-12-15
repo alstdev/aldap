@@ -33,11 +33,21 @@ func (f Finding) String() string {
 // Check connects to every server, binds the service account, reads the root
 // DSE, verifies each base with a base-scope search and audits the service
 // account (SPEC §3.5 --online). It uses fresh connections and never starts
-// the health loops.
+// the health loops. The service account binds at most once per server;
+// after the directory refused its credentials it binds no more (SPEC
+// §32.4): another bind would only count towards a lockout of the account.
 func (u *Upstream) Check(ctx context.Context, bases []string) []Finding {
 	var out []Finding
+	refused := ""
 	for _, s := range u.servers {
-		out = append(out, u.checkServer(ctx, s.url, bases)...)
+		f, credential := u.checkServer(ctx, s.url, bases, refused)
+		out = append(out, f...)
+		if credential && refused == "" {
+			refused = s.url.String()
+		}
+	}
+	if refused != "" {
+		return out
 	}
 	if u.cfg.AuditServiceAccount && u.cfg.BindDN != "" {
 		groups, err := u.AuditServiceAccount(ctx)
@@ -53,35 +63,59 @@ func (u *Upstream) Check(ctx context.Context, bases []string) []Finding {
 	return out
 }
 
-func (u *Upstream) checkServer(ctx context.Context, srv ServerURL, bases []string) []Finding {
+// checkServer checks one server: the rows connect, bind and rootdse,
+// each with its result and cause, then the bases. refused names the
+// server that already refused the credentials of the service account:
+// this one is then not bound. It reports a refusal of the credentials.
+func (u *Upstream) checkServer(ctx context.Context, srv ServerURL, bases []string, refused string) ([]Finding, bool) {
 	url := srv.String()
 	budget := time.Duration(u.cfg.Timeouts.Connect + u.cfg.Timeouts.Bind + u.cfg.Timeouts.Search)
 	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	c, err := u.dial(ctx, srv)
 	if err != nil {
-		return []Finding{{Server: url, Check: "connect", Msg: err.Error()}}
+		return []Finding{{Server: url, Check: "connect", Msg: fmt.Sprintf("%s: %v", classify(err).Text(), err)}}, false
 	}
 	defer closeQuietly(c, u.log)
 	out := []Finding{{Server: url, Check: "connect", OK: true, Msg: "connected"}}
-	if u.cfg.BindDN != "" {
+	switch {
+	case u.cfg.BindDN == "":
+	case refused != "":
+		out = append(out, Finding{Server: url, Check: "bind", Msg: "not tried: " + refused + " refused the credentials of the service account"})
+	default:
 		c.SetTimeout(time.Duration(u.cfg.Timeouts.Bind))
 		if err := c.Bind(u.cfg.BindDN, u.password); err != nil {
-			reason, _ := ClassifyBindError(err)
-			msg := fmt.Sprintf("service bind failed: %s", reason)
-			if reason == ReasonUpstreamError {
-				// Name the LDAP result (strongerAuthRequired = LDAP signing
-				// required: use ldaps:// or StartTLS) instead of a generic word.
-				msg = fmt.Sprintf("service bind failed: %s: %v", reason, err)
-				if ldap.IsErrorWithCode(err, ldap.LDAPResultStrongAuthRequired) || ldap.IsErrorWithCode(err, ldap.LDAPResultConfidentialityRequired) {
-					msg += " (the directory requires LDAP signing or TLS: use ldaps:// or starttls = true)"
-				}
+			cause, answered := serviceBindCause(err)
+			out = append(out, Finding{Server: url, Check: "bind", Msg: fmt.Sprintf("service bind failed: %s: %v", cause.Text(), err)})
+			if !answered {
+				return out, false
 			}
-			return append(out, Finding{Server: url, Check: "bind", Msg: msg})
+			// The server answered: its root DSE is still read anonymously,
+			// to tell what it is; the bases are not.
+			c.SetTimeout(time.Duration(u.cfg.Timeouts.Search))
+			return append(out, u.checkRootDSE(c, url)...), cause.Credential()
 		}
 		out = append(out, Finding{Server: url, Check: "bind", OK: true, Msg: "service bind ok"})
 	}
 	c.SetTimeout(time.Duration(u.cfg.Timeouts.Search))
+	out = append(out, u.checkRootDSE(c, url)...)
+	if refused != "" {
+		return out, false
+	}
+	for _, b := range bases {
+		_, err := c.Search(ldap.NewSearchRequest(b, ldap.ScopeBaseObject, ldap.NeverDerefAliases, 1, 0, false, PresentAll, []string{"1.1"}, nil))
+		if err != nil {
+			out = append(out, Finding{Server: url, Check: "base", Msg: fmt.Sprintf("%s: %v", b, err)})
+			continue
+		}
+		out = append(out, Finding{Server: url, Check: "base", OK: true, Msg: b + " ok"})
+	}
+	return out, false
+}
+
+// checkRootDSE is the rootdse row of a server.
+func (u *Upstream) checkRootDSE(c ldapConn, url string) []Finding {
+	var out []Finding
 	root, err := c.Search(ldap.NewSearchRequest("", ldap.ScopeBaseObject, ldap.NeverDerefAliases, 1, 0, false, PresentAll, []string{"defaultNamingContext", "namingContexts", "supportedControl"}, nil))
 	switch {
 	case err != nil:
@@ -98,14 +132,6 @@ func (u *Upstream) checkServer(ctx context.Context, srv ServerURL, bases []strin
 		if u.cfg.Kind == "ad" && !contains(e.Get("supportedControl"), ldap.ControlTypePaging) {
 			out = append(out, Finding{Server: url, Check: "rootdse", OK: true, Warn: true, Msg: "paged results control not advertised"})
 		}
-	}
-	for _, b := range bases {
-		_, err := c.Search(ldap.NewSearchRequest(b, ldap.ScopeBaseObject, ldap.NeverDerefAliases, 1, 0, false, PresentAll, []string{"1.1"}, nil))
-		if err != nil {
-			out = append(out, Finding{Server: url, Check: "base", Msg: fmt.Sprintf("%s: %v", b, err)})
-			continue
-		}
-		out = append(out, Finding{Server: url, Check: "base", OK: true, Msg: b + " ok"})
 	}
 	return out
 }

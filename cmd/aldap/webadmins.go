@@ -167,6 +167,11 @@ func (c *controller) AdminSignIn(ctx context.Context, name, password, code strin
 	if err != nil {
 		return webapi.SignIn{}, err
 	}
+	if d.adminRefused() {
+		// Before the name is looked up: the answer is the same for every
+		// name (SPEC §32.4).
+		return webapi.SignIn{}, errServiceRefused
+	}
 	adm, ok, err := v.findAdmin(name)
 	if err != nil {
 		return webapi.SignIn{}, err

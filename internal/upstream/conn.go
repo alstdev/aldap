@@ -80,7 +80,7 @@ func (d *dialer) dial(ctx context.Context, srv ServerURL) (ldapConn, error) {
 		tlsConn := tls.Client(nc, tc)
 		if err := tlsConn.HandshakeContext(ctx); err != nil {
 			closeQuietly(nc, nil)
-			return nil, fmt.Errorf("tls %s: %w", srv, err)
+			return nil, fmt.Errorf("tls %s: %w", srv, tlsFailure{err})
 		}
 		nc = tlsConn
 		d.metrics.UpstreamTLS(d.name, srv.String(), tlsConn.ConnectionState().CurveID)
@@ -94,7 +94,7 @@ func (d *dialer) dial(ctx context.Context, srv ServerURL) (ldapConn, error) {
 		// clear text would be a silent downgrade (docs/DECISIONS.md).
 		if err := c.StartTLS(tc); err != nil {
 			closeQuietly(c, d.log)
-			return nil, fmt.Errorf("starttls %s: %w", srv, err)
+			return nil, fmt.Errorf("starttls %s: %w", srv, tlsFailure{err})
 		}
 		if st, ok := c.TLSConnectionState(); ok {
 			d.metrics.UpstreamTLS(d.name, srv.String(), st.CurveID)

@@ -190,6 +190,8 @@ func serverChip(cat *ui.Catalog, s core.UpstreamServer, now time.Time) ui.Chip {
 			return ui.Chip{Kind: "warn", Text: cat.T("overview.servers.down_since", "time", cat.ClockOrDay(*s.Since, now))}
 		}
 		return ui.Chip{Kind: "warn", Text: cat.T("overview.servers.down")}
+	case "refused":
+		return ui.Chip{Kind: "bad", Text: cat.T("overview.servers.refused")}
 	}
 	return ui.Chip{Text: cat.T("overview.servers.unknown")}
 }
@@ -282,7 +284,7 @@ var eventKeys = map[string]string{
 	"recon": "event.recon", "anomaly": "event.anomaly", "honeytoken": "event.honeytoken", "search": "event.search",
 	"op_denied": "event.op_denied", "session_summary": "event.session_summary", "rate_limited": "event.rate_limited",
 	"tarpit": "event.tarpit", "lockdown": "event.lockdown",
-	"upstream_down": "event.upstream_down", "upstream_up": "event.upstream_up", "stale_served": "event.stale_served",
+	"upstream_down": "event.upstream_down", "upstream_up": "event.upstream_up", "upstream_service_bind_suspended": "event.upstream_service_bind_suspended", "stale_served": "event.stale_served",
 	"replica_sync_failed": "event.replica_sync_failed", "replica_synced": "event.replica_synced",
 	"cert_expiring": "event.cert_expiring", "cert_renewed": "event.cert_renewed",
 	"config_reload": "event.config_reload", "insecure_config": "event.insecure_config", "shadow_diff": "event.shadow_diff",
@@ -318,6 +320,12 @@ func eventText(cat *ui.Catalog, e core.Event) string {
 			return cat.N("event.lock_failures", *e.Failures)
 		}
 	case "upstream_down":
+		if e.Data["state"] == "refused" {
+			if e.UpstreamServer != "" {
+				return cat.T("event.upstream_refused_server", "server", serverHost(e.UpstreamServer))
+			}
+			return cat.T("event.upstream_refused")
+		}
 		if e.UpstreamServer != "" {
 			return cat.T("event.upstream_down_server", "server", serverHost(e.UpstreamServer))
 		}

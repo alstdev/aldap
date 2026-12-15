@@ -481,7 +481,8 @@ SIGTERM/`aldapctl stop`: закрити listener'и, дочекатись акт
 | `rate_limited` | low | `{target, key, rps}` |
 | `tarpit` | low | `{ip, conns}` |
 | `lockdown` | high | `{state: on|off, source}` |
-| `upstream_down` / `upstream_up` | high/medium | `{server, reason, consecutive}` |
+| `upstream_down` / `upstream_up` | high/medium | `{server, reason, consecutive}`; `upstream_down` також `{state: down|refused, class, reason_code, ad_data}` (§32.4) |
+| `upstream_service_bind_suspended` | high | `{server, reason_code, ad_data}` — bind службового облікового запису зупинено після відмови облікових даних (§32.4) |
 | `stale_served` / `replica_sync_failed` / `replica_synced` | medium/low | `{age_s, entries}` |
 | `cert_expiring` / `cert_renewed` | medium/low | `{subject, not_after, days_left}` |
 | `config_reload` | low/high | `{ok, errors[]}` |
@@ -1005,7 +1006,7 @@ RFC 6238: SHA-1, 6 цифр, крок 30 с, приймається поточн
 ### 23.4 Сповіщення
 - Новий `channel.type = "ntfy"`: `server`, `topic`, `token[_file]` (необов'язковий), `priority`. Формат запиту — за офіційною документацією сервісу.
 - `telegram`, `virola`, `ntfy` описуються в документації як шаблони вебхука. Чинні конфігурації працюють без змін.
-- Перелік дефолтних подій каналу доповнюється `store_locked`, `sync_held`, `local_block_set`, `sync_expiry_warning` (§17.3) і `store_backup_failed` (§16.1).
+- Перелік дефолтних подій каналу доповнюється `store_locked`, `sync_held`, `local_block_set`, `sync_expiry_warning` (§17.3), `store_backup_failed` (§16.1) і `upstream_service_bind_suspended` (§32.4).
 
 ---
 

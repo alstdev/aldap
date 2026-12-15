@@ -32,10 +32,16 @@ func (u *Upstream) healthLoop(ctx context.Context, s *server) {
 }
 
 // healthCheck runs one probe on a fresh connection and records the result.
+// While the binds of the service account are suspended no probe runs: it
+// would bind the account (SPEC §32.4). A refusal is recorded by the probe
+// itself and does not ask for another check at once.
 func (u *Upstream) healthCheck(ctx context.Context, s *server) {
+	if u.cfg.BindDN != "" && u.suspended.Load() {
+		return
+	}
 	start := u.now()
-	err := u.probe(ctx, s.url, u.cfg.HealthCheck)
-	if ctx.Err() != nil {
+	err := u.probe(ctx, s, u.cfg.HealthCheck)
+	if ctx.Err() != nil || errors.Is(err, ErrServiceRefused) {
 		return
 	}
 	u.observe(s, err == nil, err, u.now().Sub(start))
@@ -44,22 +50,19 @@ func (u *Upstream) healthCheck(ctx context.Context, s *server) {
 // probe performs one health check of the given kind: rootdse (anonymous
 // read of the root DSE), bind (service bind) or search (bind plus a
 // base-scope search of base_dn).
-func (u *Upstream) probe(ctx context.Context, srv ServerURL, kind string) error {
+func (u *Upstream) probe(ctx context.Context, s *server, kind string) error {
 	budget := time.Duration(u.cfg.Timeouts.Connect + u.cfg.Timeouts.Bind + u.cfg.Timeouts.Search)
 	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
-	c, err := u.dial(ctx, srv)
+	c, err := u.dial(ctx, s.url)
 	if err != nil {
 		return err
 	}
 	defer closeQuietly(c, u.log)
 	switch kind {
 	case "bind", "search":
-		if u.cfg.BindDN != "" {
-			c.SetTimeout(time.Duration(u.cfg.Timeouts.Bind))
-			if err := c.Bind(u.cfg.BindDN, u.password); err != nil {
-				return fmt.Errorf("service bind: %w", err)
-			}
+		if err := u.serviceBind(c, s); err != nil {
+			return err
 		}
 		if kind == "bind" {
 			return nil
@@ -71,14 +74,11 @@ func (u *Upstream) probe(ctx context.Context, srv ServerURL, kind string) error 
 		}
 		return nil
 	default:
-		if u.cfg.BindDN != "" {
-			// The service bind is part of the probe: a directory that
-			// answers the anonymous root DSE but refuses the service bind
-			// (LDAP signing required on plain ldap://) is down for ALDAP.
-			c.SetTimeout(time.Duration(u.cfg.Timeouts.Bind))
-			if err := c.Bind(u.cfg.BindDN, u.password); err != nil {
-				return fmt.Errorf("service bind: %w", err)
-			}
+		// The service bind is part of the probe: a directory that answers
+		// the anonymous root DSE but refuses the service bind (LDAP signing
+		// required on plain ldap://) refuses the service account.
+		if err := u.serviceBind(c, s); err != nil {
+			return err
 		}
 		c.SetTimeout(time.Duration(u.cfg.Timeouts.Search))
 		res, err := c.Search(ldap.NewSearchRequest("", ldap.ScopeBaseObject, ldap.NeverDerefAliases, 1, 0, false, PresentAll, []string{"defaultNamingContext", "namingContexts"}, nil))

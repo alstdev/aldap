@@ -132,3 +132,60 @@ func TestValidate_StoreBackup(t *testing.T) {
 		t.Fatalf("defaults = %+v", b)
 	}
 }
+
+// TestValidate_OnServiceRefusal covers the configuration of TESTING.md
+// 243: use_copy is valid only in server.mode = vault and, in a profile,
+// with auth = local; wherever it is set it is a warning; the profile
+// value overrides [directory] both ways.
+func TestValidate_OnServiceRefusal(t *testing.T) {
+	t.Parallel()
+	const vault = "[server]\nmode = \"vault\"\n[vault.policy]\nbreached_check = \"off\"\n" + testStore
+	local := func(keys string) string {
+		return withProfile("auth = \"local\"\n"+keys) + "[profile.app.cache]\nmode = \"replica\"\n"
+	}
+	const global = "[directory]\non_service_refusal = \"use_copy\"\n"
+	tests := []struct {
+		name, body, path, msg string // msg "" = valid
+		warn                  string // the key of the use_copy warning, "" = none
+		useCopy               bool   // the effective value for profile.app
+	}{
+		{"default_stop", vault + local(""), "", "", "", false},
+		{"global_use_copy", vault + global + local(""), "", "", "directory.on_service_refusal", true},
+		{"profile_use_copy", vault + local("on_service_refusal = \"use_copy\"\n"), "", "", "profile.app.on_service_refusal", true},
+		{"profile_stop_over_global", vault + global + local("on_service_refusal = \"stop\"\n"), "", "", "directory.on_service_refusal", false},
+		{"global_upstream_profile", vault + global + minimalTOML, "", "", "directory.on_service_refusal", false},
+		{"proxy_global", global + minimalTOML, "directory.on_service_refusal", "server.mode = vault", "", false},
+		{"proxy_profile", withProfile("on_service_refusal = \"use_copy\"\n"), "profile.app.on_service_refusal", "server.mode = vault", "", false},
+		{"proxy_profile_stop", withProfile("on_service_refusal = \"stop\"\n"), "", "", "", false},
+		{"upstream_profile", vault + withProfile("on_service_refusal = \"use_copy\"\n"), "profile.app.on_service_refusal", "auth = local", "", false},
+		{"bad_value", vault + "[directory]\non_service_refusal = \"allow\"\n" + local(""), "directory.on_service_refusal", "is not one of", "", false},
+		{"bad_profile_value", vault + local("on_service_refusal = \"copy\"\n"), "profile.app.on_service_refusal", "is not one of", "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			c := mustLoad(t, tt.body)
+			rep := validate(c)
+			for _, key := range []string{"directory.on_service_refusal", "profile.app.on_service_refusal"} {
+				if got := hasIssue(rep.Warnings, key, "use_copy"); got != (key == tt.warn) {
+					t.Errorf("warning at %s = %v (%v)", key, got, rep.Warnings)
+				}
+			}
+			if got := c.UseCopyOnRefusal(c.Profiles["app"]); got != tt.useCopy {
+				t.Errorf("UseCopyOnRefusal = %v, want %v", got, tt.useCopy)
+			}
+			if tt.msg == "" {
+				if !rep.OK() {
+					t.Fatalf("want valid, got %v", rep.Errors)
+				}
+				return
+			}
+			if !hasIssue(rep.Errors, tt.path, tt.msg) {
+				t.Errorf("want error containing %q at %s; got %v", tt.msg, tt.path, rep.Errors)
+			}
+		})
+	}
+	if c := mustLoad(t, minimalTOML); c.Directory.OnServiceRefusal != OnServiceRefusalStop {
+		t.Fatalf("default = %q", c.Directory.OnServiceRefusal)
+	}
+}

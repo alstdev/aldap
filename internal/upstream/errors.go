@@ -19,4 +19,9 @@ var (
 	// ErrConnect wraps every failure to establish a usable connection
 	// (dial, TLS, StartTLS, service bind); it counts against the server.
 	ErrConnect = errors.New("connect failed")
+	// ErrServiceRefused reports that the directory answered the bind of
+	// the service account with anything but success: nobody signs in
+	// through the upstream (SPEC §32.4). It is not ErrUnavailable: a copy
+	// is used only where on_service_refusal allows it.
+	ErrServiceRefused = errors.New("the directory refuses the service account")
 )

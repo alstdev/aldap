@@ -15,6 +15,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"aldap/internal/events"
+	"aldap/internal/upstream"
 )
 
 // fakeTUI implements tuiAPI with fixtures and records every action.
@@ -113,7 +114,10 @@ func (f *fakeTUI) Store(context.Context) (storeView, error) {
 func (f *fakeTUI) Upstreams(context.Context) (map[string][]serverView, error) {
 	return map[string][]serverView{"ad": {
 		{URL: "ldaps://dc1.corp.example:636", State: "up", P50: int64(2 * time.Millisecond)},
-		{URL: "ldaps://dc2.corp.example:636", State: "down", ConsecutiveFail: 3, LastError: "dial tcp 192.0.2.2:636: connect: connection refused after a very long wait"},
+		{URL: "ldaps://dc2.corp.example:636", State: "down", ConsecutiveFail: 3, LastError: "dial tcp 192.0.2.2:636: connect: connection refused after a very long wait",
+			Cause: &upstream.Cause{Class: upstream.CauseConnectRefused}},
+		{URL: "ldaps://dc3.corp.example:636", State: "refused", ConsecutiveFail: 1, Suspended: true,
+			Cause: &upstream.Cause{Class: upstream.CauseServiceBind, ResultCode: 49, ADData: "52e"}},
 	}}, nil
 }
 

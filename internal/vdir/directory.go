@@ -87,6 +87,20 @@ type Options struct {
 	// Local checks the own passwords of an auth = "local" profile (SPEC
 	// §18); nil otherwise.
 	Local *LocalOptions
+	// Service reports whether the directory refuses the service account
+	// of the upstream of the profile (SPEC §32.4); nil without an upstream.
+	Service ServiceState
+	// UseCopy lets an auth = "local" profile work from its copy while the
+	// directory refuses the service account (on_service_refusal =
+	// "use_copy"); otherwise binds of people and searches answer
+	// unavailable.
+	UseCopy bool
+}
+
+// ServiceState reports a refusal of the service account by the directory
+// (*upstream.Upstream).
+type ServiceState interface {
+	Refused() bool
 }
 
 // AccessOptions tune the access state (server.mode = vault).
@@ -423,6 +437,12 @@ func (d *Directory) search(ctx context.Context, sc *searchCtx) (listener.Result,
 	d.detectTrap(sc, kind, rdn)
 	if res, ok := d.requireBind(sc, kind); !ok {
 		return res, nil
+	}
+	if kind != profile.BaseRootDSE && kind != profile.BaseSubschema && d.serviceRefused() {
+		// The directory refuses the service account: nobody reads the
+		// directory through this profile (SPEC §32.4).
+		d.log.Warn("search refused: the directory refuses the service account", "conn_id", sc.conn.ID())
+		return unavailable(), nil
 	}
 	out, res := d.entriesFor(ctx, sc, kind, rdn)
 	if res.Code != ldap.LDAPResultSuccess {
@@ -987,6 +1007,9 @@ func (d *Directory) upstreamError(sc *searchCtx, err error) listener.Result {
 	case errors.Is(err, upstream.ErrUnavailable), errors.Is(err, upstream.ErrClosed):
 		d.log.Warn("upstream unavailable", "conn_id", sc.conn.ID(), "err", err)
 		return listener.Result{Code: ldap.LDAPResultUnavailable, Diagnostic: "directory unavailable"}
+	case errors.Is(err, upstream.ErrServiceRefused):
+		d.log.Warn("search refused: the directory refuses the service account", "conn_id", sc.conn.ID(), "err", err)
+		return unavailable()
 	default:
 		d.log.Warn("upstream search failed", "conn_id", sc.conn.ID(), "err", err)
 		return listener.Result{Code: ldap.LDAPResultOther}

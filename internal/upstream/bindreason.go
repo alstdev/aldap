@@ -44,6 +44,10 @@ const (
 	// ReasonStoreError: the record of the account could not be read from
 	// the store; the password was not checked.
 	ReasonStoreError Reason = "store_error"
+	// ReasonServiceRefused: the directory refuses the service account of
+	// the upstream, and nobody signs in through it (SPEC §32.4); the
+	// password was not checked.
+	ReasonServiceRefused Reason = "service_refused"
 )
 
 // adDataRe extracts the data code of an AcceptSecurityContext diagnostic.

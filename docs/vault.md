@@ -315,6 +315,33 @@ store-backed configuration warns in `aldap check`: an account disabled in such a
 signing in with its own password. There is no end date for such accounts. For `kind = "ad"` the key
 is an error.
 
+## Refusal of the service account
+
+When the directory answers the bind of the service account of an upstream with anything but success
+(a wrong or expired password, a disabled or locked account, a demand for signing or TLS), the source
+of truth refuses ALDAP, and by default nobody signs in through that upstream (SPEC §32.4,
+docs/upstream.md):
+
+- binds of people by any form of the name, own passwords included, and searches answer
+  `unavailable` with `bind_fail{reason = service_refused}`; nothing is counted against the account
+  or the address;
+- the user page refuses every sign-in, and the console lets in the emergency administrator only;
+- a refusal of the credentials (`52e`, `525`, `532`, `533`, `701`, `773`, `775`) also stops every
+  bind of the service account, so the directory does not lock it: binds start again after a reload
+  (a changed secret or configuration) or a new check; other refusals clear with the first bind that
+  succeeds.
+
+A directory that cannot be reached (DNS, connection, timeout, TLS) is not a refusal: the copy keeps
+people signing in as described above.
+
+`[directory] on_service_refusal = "use_copy"` keeps every profile with `auth = "local"`, the user
+page and the console working from the copy during a refusal, as if the directory could not be
+reached: own passwords sign in, an account without one does not. `profile.<name>.on_service_refusal`
+(`stop` or `use_copy`) overrides it for one application in both directions. `use_copy` is valid
+only in `server.mode = "vault"` and in profiles with `auth = "local"`; `aldap check` warns while it
+is set, because the directory no longer decides who signs in. The key does not change the copy:
+switching it keeps the copy on disk and in memory.
+
 ## Sync guard
 
 A sync that removes or disables more than `directory.guard_percent` (default 20) of the accounts of

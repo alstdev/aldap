@@ -160,7 +160,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `notify.channel[]` | array of tables |  | Channels ([[notify.channel]]). |
 | `notify.channel[].name` | string |  | Unique channel name. |
 | `notify.channel[].type` | string |  | telegram, virola or ntfy (webhook templates), email or webhook. |
-| `notify.channel[].events` | []string | `["attack_start", "attack_summary", "attack_end", "lock_account", "upstream_down", "upstream_up", "cert_expiring", "honeytoken", "lockdown", "store_locked", "local_block_set", "sync_held", "sync_expiry_warning", "store_backup_failed", "data_request_created", "data_request_reminder", "deletion_held", "deletion_planned", "breach_created", "breach_reminder"]` | Event types delivered; lock_account and lock_ip select lock events by target. |
+| `notify.channel[].events` | []string | `["attack_start", "attack_summary", "attack_end", "lock_account", "upstream_down", "upstream_up", "upstream_service_bind_suspended", "cert_expiring", "honeytoken", "lockdown", "store_locked", "local_block_set", "sync_held", "sync_expiry_warning", "store_backup_failed", "data_request_created", "data_request_reminder", "deletion_held", "deletion_planned", "breach_created", "breach_reminder"]` | Event types delivered; lock_account and lock_ip select lock events by target. |
 | `notify.channel[].min_level` | string | `"low"` | Minimum event level delivered: low, medium or high. |
 | `notify.channel[].template_dir` | string |  | Directory overriding the built-in message templates. |
 | `notify.channel[].bot_token` | secret |  | telegram: bot token, inline (warned). |
@@ -231,6 +231,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `directory.guard_percent` | int | `20` | A sync that removes or disables more than this percentage of the accounts of the current copy is held for review (0-100; 100 never holds). |
 | `directory.guard_min_users` | int | `20` | The guard applies only when the current copy has at least this many accounts. |
 | `directory.respect_lockout` | bool | `false` | Refuse accounts that the directory has temporarily locked out (lockoutTime set at the last sync). Off: password guessing against the directory does not block own passwords. |
+| `directory.on_service_refusal` | string | `"stop"` | While the directory answers the bind of the service account of an upstream with anything but success: stop (nobody signs in through that upstream; only the emergency administrator signs in to the console) or use_copy (server.mode = vault: the profiles with auth = local, the user page and the console keep working from the copy). A network failure is not a refusal: the copy is used then anyway. |
 | `directory.local` | table |  | Own directory (server.mode = standalone): organizational units, users and groups kept in the store. |
 | `directory.local.base_dn` | string |  | Root of the own directory, e.g. dc=example,dc=org; required in server.mode = standalone. Entries are kept relative to it, so changing it moves the whole tree. |
 | `directory.local.unique_mail` | bool | `true` | Two users cannot have the same mail address (case is ignored). |
@@ -384,6 +385,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `profile.<name>.upstream` | string |  | Name of the upstream to use; not set in server.mode = standalone (the profile reads the own directory). |
 | `profile.<name>.mode` | string | `"proxy"` | proxy, honeypot (every request is a honeytoken hit) or mock (answers from mock.file, no upstream). |
 | `profile.<name>.auth` | string | `"upstream"` | Who checks user passwords: upstream (the directory) or local (own passwords; needs server.mode = vault or standalone, cache.mode = replica and mode = proxy). In standalone local is the only value and the default. |
+| `profile.<name>.on_service_refusal` | string |  | While the directory refuses the service account of the upstream of the profile: stop or use_copy (needs server.mode = vault and auth = local). Empty: as [directory] on_service_refusal. |
 | `profile.<name>.second_factor` | string | `"none"` | none or totp: with totp the bind password is the own password followed by the six digits of the 2FA code, and an account without 2FA is refused (needs auth = local). |
 | `profile.<name>.totp_reuse_window` | duration | `0s` | With second_factor = totp: how long the same password and code is accepted again from the same client address, for applications that repeat the bind with stored credentials (0s-24h). 0s: every bind needs a fresh code. |
 | `profile.<name>.transition_until` | string |  | End of the transition period (RFC 3339, e.g. 2027-03-01T00:00:00Z; needs auth = local): until then an account without an own password is checked by the directory. Empty: no transition period. A date set in the administrator panel takes precedence. |

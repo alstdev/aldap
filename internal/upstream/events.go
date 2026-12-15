@@ -5,12 +5,16 @@ const (
 	EventUpstreamDown   = "upstream_down"
 	EventUpstreamUp     = "upstream_up"
 	EventInsecureConfig = "insecure_config"
+	// EventServiceBindSuspended: the directory refused the credentials of
+	// the service account and its binds stop (SPEC §32.4).
+	EventServiceBindSuspended = "upstream_service_bind_suspended"
 )
 
 // Event is a package-local event; the events bus (Stage 6) wraps it into the
 // aldap.event.v1 envelope.
 type Event struct {
-	// Kind is the event name: upstream_down, upstream_up or insecure_config.
+	// Kind is the event name: upstream_down, upstream_up,
+	// upstream_service_bind_suspended or insecure_config.
 	Kind string
 	// Level is low, medium or high.
 	Level string

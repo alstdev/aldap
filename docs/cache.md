@@ -63,7 +63,8 @@ in every mode. Passwords are never stored (the negative cache of the rate limite
 
 A cache survives a reload when its profile section and the section of its upstream are unchanged (SHA-256 of
 both, secrets rendered `***`): the ttl results and the replica copy are kept, a replica keeps its schedule. Any
-change of either section replaces the cache with an empty one (log `profile changed, cache invalidated`);
+change of either section, except `on_service_refusal` of the profile, which does not change what is cached,
+replaces the cache with an empty one (log `profile changed, cache invalidated`);
 a replica then syncs at once. A reload that fails to start keeps the running caches.
 
 ## Metrics

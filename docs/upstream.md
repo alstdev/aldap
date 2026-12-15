@@ -21,17 +21,53 @@ Options: `Logger` (`slog`), `Events` (`EventSink`), `Now`.
 
 ## Server state machine
 
-Each server is `unknown`, `up` or `down` with consecutive success/failure
-counters (SPEC §5.2):
+Each server is `unknown`, `up`, `down` or `refused` with consecutive
+success/failure counters (SPEC §5.2, §32.4):
 
 - `unknown → up` on the first success (no event);
-- `up → down` after `failover.fail_threshold` consecutive failures → `upstream_down` (`high`, `{server, reason, consecutive}`), idle pooled connections are dropped;
-- `down → up` after `failover.recover_threshold` consecutive successes → `upstream_up` (`medium`, `{server, reason: recovered, consecutive}`).
+- `up → down` after `failover.fail_threshold` consecutive failures → `upstream_down` (`high`, `{server, reason, consecutive, state: down, class}`), idle pooled connections are dropped;
+- `down → up` after `failover.recover_threshold` consecutive successes → `upstream_up` (`medium`, `{server, reason: recovered, consecutive}`);
+- any state `→ refused` at once when the server answers the bind of the service account with anything but success → `upstream_down` (`state: refused`, `class`, `reason_code`, `ad_data`), pooled connections are dropped;
+- `refused → up` on the first success, `upstream_up`.
 
-A failure is a transport problem only: dial, TLS, StartTLS, service bind,
-network errors, timeouts, `serverDown`/`unavailable`/`busy`, closed
-connections. LDAP results such as `noSuchObject`, `invalidCredentials` or
-`sizeLimitExceeded` mean the server answered and count as successes.
+`class` is the cause of the last failure: `dns`, `connect_refused`,
+`timeout`, `connect`, `tls` (the server cannot be reached), `service_bind`,
+`stronger_auth` (the server answered and refused the service account) or
+`error`. `GET /v1/upstreams` shows it as `cause` (`class`, `reason_code`,
+`ad_data`) for a server that is not `up`.
+
+## Refusal of the service account (SPEC §32.4)
+
+A refusal by any server refuses the whole upstream: searches, user binds,
+the root DSE and the audit return `ErrServiceRefused` without a request to
+the directory, and `Refused()` is true. The virtual directory answers
+`unavailable` with `bind_fail{reason = service_refused}` and the console and
+the user page refuse directory sign-in, unless `on_service_refusal =
+"use_copy"` lets people sign in from the copy (`docs/vault.md`). A server
+that cannot be reached is not a refusal: the other servers serve as before.
+
+The credential codes (result 49 with AD data `52e`, `525`, `532`, `533`,
+`701`, `773`, `775`, or with no AD data) also suspend the binds of the
+service account: no health check, request or pool dial binds it again, so
+the directory does not count failed binds against it and lock it. The first
+suspension sends `upstream_service_bind_suspended` (`high`, `{server,
+reason_code, ad_data}`); metric `aldap_upstream_service_refused{upstream,
+server}` is 1 while a server refuses. Binds resume after a reload (a changed
+secret or configuration builds a new upstream) or `Resume()`. Any other
+refusal (530, 531, `strongerAuthRequired`, `busy`, `unavailable`) keeps
+being checked and clears on the first successful bind.
+
+`aldap check --online` binds the service account once per server and stops
+at the first credential refusal: later servers get the row "not tried", the
+refusing server gets its root DSE read anonymously, the bases and the audit
+are not read.
+
+A failure is a transport problem only: dial, TLS, StartTLS, a service bind
+without an answer, network errors, timeouts, `serverDown`/`unavailable`/`busy`
+of a search, closed connections. LDAP results of a search such as
+`noSuchObject` or `sizeLimitExceeded` mean the server answered and count as
+successes. Any answer other than success to the bind of the service account
+is a refusal (below), not a failure.
 
 Health checks run every `health_interval` on a fresh connection
 (`health_check = rootdse | bind | search`) and immediately after any
@@ -98,7 +134,8 @@ pass-through).
 
 Before the event bus exists (Stage 6) the package emits `upstream.Event`
 (`Kind`, `Level`, `Upstream`, `Server`, `Data`) to the consumer-side
-`EventSink`. Kinds: `upstream_down`, `upstream_up`, `insecure_config`
+`EventSink`. Kinds: `upstream_down`, `upstream_up`,
+`upstream_service_bind_suspended`, `insecure_config`
 (`what = tls_insecure_skip_verify | service_account_admin`).
 
 ## Tests

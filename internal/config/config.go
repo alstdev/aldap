@@ -92,6 +92,9 @@ type Directory struct {
 	GuardPercent   int  `toml:"guard_percent" doc:"A sync that removes or disables more than this percentage of the accounts of the current copy is held for review (0-100; 100 never holds)."`
 	GuardMinUsers  int  `toml:"guard_min_users" doc:"The guard applies only when the current copy has at least this many accounts."`
 	RespectLockout bool `toml:"respect_lockout" doc:"Refuse accounts that the directory has temporarily locked out (lockoutTime set at the last sync). Off: password guessing against the directory does not block own passwords."`
+	// OnServiceRefusal decides what happens while the directory refuses
+	// the service account of an upstream (SPEC §32.4).
+	OnServiceRefusal string `toml:"on_service_refusal" doc:"While the directory answers the bind of the service account of an upstream with anything but success: stop (nobody signs in through that upstream; only the emergency administrator signs in to the console) or use_copy (server.mode = vault: the profiles with auth = local, the user page and the console keep working from the copy). A network failure is not a refusal: the copy is used then anyway."`
 	// Local is the own directory of server.mode = standalone (SPEC §25).
 	Local DirectoryLocal `toml:"local" doc:"Own directory (server.mode = standalone): organizational units, users and groups kept in the store."`
 	// Posix are the Linux fields of the own directory (SPEC §25.6).
@@ -634,14 +637,19 @@ type Honeytoken struct {
 
 // Profile describes one client-facing profile ([profile.<name>]).
 type Profile struct {
-	Listen             []string          `toml:"listen" doc:"Listen addresses, e.g. \":636\" or \"10.0.0.5:636\", or \"systemd:<name>\" for the sockets systemd passes with that FileDescriptorName= (socket activation)."`
-	ProxyProtocol      ProxyProtocol     `toml:"proxy_protocol" doc:"PROXY protocol v1/v2 header from a trusted proxy in front of the listeners (client address from the header)."`
-	Transport          string            `toml:"transport" doc:"ldaps, ldap, starttls or ldap+starttls (plain allowed, StartTLS optional)."`
-	StartTLSRequired   bool              `toml:"starttls_required" doc:"Reject binds without TLS with confidentialityRequired."`
-	TLS                TLSOverride       `toml:"tls" doc:"Overrides of [tls] for this profile."`
-	Upstream           string            `toml:"upstream" doc:"Name of the upstream to use; not set in server.mode = standalone (the profile reads the own directory)."`
-	Mode               string            `toml:"mode" doc:"proxy, honeypot (every request is a honeytoken hit) or mock (answers from mock.file, no upstream)."`
-	Auth               string            `toml:"auth" doc:"Who checks user passwords: upstream (the directory) or local (own passwords; needs server.mode = vault or standalone, cache.mode = replica and mode = proxy). In standalone local is the only value and the default."`
+	Listen           []string      `toml:"listen" doc:"Listen addresses, e.g. \":636\" or \"10.0.0.5:636\", or \"systemd:<name>\" for the sockets systemd passes with that FileDescriptorName= (socket activation)."`
+	ProxyProtocol    ProxyProtocol `toml:"proxy_protocol" doc:"PROXY protocol v1/v2 header from a trusted proxy in front of the listeners (client address from the header)."`
+	Transport        string        `toml:"transport" doc:"ldaps, ldap, starttls or ldap+starttls (plain allowed, StartTLS optional)."`
+	StartTLSRequired bool          `toml:"starttls_required" doc:"Reject binds without TLS with confidentialityRequired."`
+	TLS              TLSOverride   `toml:"tls" doc:"Overrides of [tls] for this profile."`
+	Upstream         string        `toml:"upstream" doc:"Name of the upstream to use; not set in server.mode = standalone (the profile reads the own directory)."`
+	Mode             string        `toml:"mode" doc:"proxy, honeypot (every request is a honeytoken hit) or mock (answers from mock.file, no upstream)."`
+	Auth             string        `toml:"auth" doc:"Who checks user passwords: upstream (the directory) or local (own passwords; needs server.mode = vault or standalone, cache.mode = replica and mode = proxy). In standalone local is the only value and the default."`
+	// OnServiceRefusal is left out of the JSON form, which fingerprints the
+	// copy of the profile (cmd/aldap cacheFingerprint): the copy does not
+	// depend on it, and a copy dropped by switching it on would leave
+	// nothing to work from while the directory refuses (SPEC §32.4).
+	OnServiceRefusal   string            `toml:"on_service_refusal" json:"-" doc:"While the directory refuses the service account of the upstream of the profile: stop or use_copy (needs server.mode = vault and auth = local). Empty: as [directory] on_service_refusal."`
 	SecondFactor       string            `toml:"second_factor" doc:"none or totp: with totp the bind password is the own password followed by the six digits of the 2FA code, and an account without 2FA is refused (needs auth = local)."`
 	TOTPReuseWindow    Duration          `toml:"totp_reuse_window" doc:"With second_factor = totp: how long the same password and code is accepted again from the same client address, for applications that repeat the bind with stored credentials (0s-24h). 0s: every bind needs a fresh code."`
 	TransitionUntil    string            `toml:"transition_until" doc:"End of the transition period (RFC 3339, e.g. 2027-03-01T00:00:00Z; needs auth = local): until then an account without an own password is checked by the directory. Empty: no transition period. A date set in the administrator panel takes precedence."`

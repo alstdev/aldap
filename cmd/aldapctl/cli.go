@@ -21,6 +21,7 @@ import (
 
 	"aldap/internal/config"
 	"aldap/internal/events"
+	"aldap/internal/upstream"
 )
 
 // session is one command with its options and the lazily built client.
@@ -185,10 +186,11 @@ func writeStatus(w io.Writer, st statusView) {
 	}
 	fmt.Fprintln(w)
 	tw := table(w)
-	fmt.Fprintln(tw, "UPSTREAM\tSERVER\tSTATE\tFAILS\tP50\tP95\tLAST ERROR")
+	fmt.Fprintln(tw, "UPSTREAM\tSERVER\tSTATE\tFAILS\tP50\tP95\tCAUSE\tLAST ERROR")
 	for _, name := range sortedKeys(st.Upstreams) {
 		for _, u := range st.Upstreams[name] {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%s\t%s\t%s\n", name, u.URL, u.State, u.ConsecutiveFailures, fmtMS(u.LatencyP50MS), fmtMS(u.LatencyP95MS), dash(u.LastError))
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%s\t%s\t%s\t%s\n", name, u.URL, u.State, u.ConsecutiveFailures, fmtMS(u.LatencyP50MS), fmtMS(u.LatencyP95MS),
+				causeText(u.Cause, u.Suspended), dash(u.LastError))
 		}
 	}
 	_ = tw.Flush() //nolint:errcheck // stdout
@@ -216,14 +218,27 @@ func cmdUpstreams(s *session, _ []string) error {
 		return s.printJSON(ups)
 	}
 	tw := table(s.out())
-	fmt.Fprintln(tw, "UPSTREAM\tSERVER\tSTATE\tOK\tFAIL\tP50\tP95\tIDLE\tACTIVE\tLAST CHECK\tLAST ERROR")
+	fmt.Fprintln(tw, "UPSTREAM\tSERVER\tSTATE\tOK\tFAIL\tP50\tP95\tIDLE\tACTIVE\tLAST CHECK\tCAUSE\tLAST ERROR")
 	for _, name := range sortedKeys(ups) {
 		for _, u := range ups[name] {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%d\t%s\t%s\t%d\t%d\t%s\t%s\n", name, u.URL, u.State, u.ConsecutiveOK, u.ConsecutiveFail,
-				fmtDur(time.Duration(u.P50)), fmtDur(time.Duration(u.P95)), u.IdleConns, u.ActiveConns, fmtTime(u.LastCheck), dash(u.LastError))
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%d\t%s\t%s\t%d\t%d\t%s\t%s\t%s\n", name, u.URL, u.State, u.ConsecutiveOK, u.ConsecutiveFail,
+				fmtDur(time.Duration(u.P50)), fmtDur(time.Duration(u.P95)), u.IdleConns, u.ActiveConns, fmtTime(u.LastCheck), causeText(u.Cause, u.Suspended), dash(u.LastError))
 		}
 	}
 	return tw.Flush()
+}
+
+// causeText tells why a server cannot be used: whether it does not answer
+// or answers and refuses the service account (SPEC §32.4).
+func causeText(c *upstream.Cause, suspended bool) string {
+	if c == nil {
+		return "-"
+	}
+	t := c.Text()
+	if suspended {
+		t += "; binds of the service account suspended"
+	}
+	return t
 }
 
 func cmdProfiles(s *session, _ []string) error {

@@ -32,6 +32,8 @@ type fakeServer struct {
 	passwords map[string]string
 	bindErr   error
 	searchErr error
+	// dialErr, when set, is what a dial returns (DNS, refused, TLS).
+	dialErr   error
 	referrals []string
 	noPaging  bool
 	startTLS  error
@@ -170,6 +172,9 @@ func (n *fakeNet) dial(_ context.Context, srv ServerURL) (ldapConn, error) {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 	fs.dials++
+	if fs.dialErr != nil {
+		return nil, fs.dialErr
+	}
 	if !fs.alive {
 		return nil, fmt.Errorf("connect %s: %w", srv, errNet)
 	}

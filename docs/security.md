@@ -147,6 +147,8 @@ results_total, denied, duration_ms, bytes_in, bytes_out, fingerprint}`.
 `aldap_connections_active{profile}`,
 `aldap_upstream_queries_total{upstream,server,op,result}`,
 `aldap_upstream_latency_seconds`, `aldap_upstream_up`,
+`aldap_upstream_service_refused{upstream,server}` (1 while the server refuses
+the service account, SPEC §32.4),
 `aldap_cert_expiry_seconds{listener}`,
 `aldap_tls_key_exchange_total{profile,group}` and
 `aldap_upstream_tls_key_exchange_total{upstream,server,group}` (the TLS key

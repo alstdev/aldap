@@ -28,6 +28,7 @@ type Metrics struct {
 	UpstreamQueriesTotal *prometheus.CounterVec
 	UpstreamLatency      *prometheus.HistogramVec
 	UpstreamUp           *prometheus.GaugeVec
+	UpstreamRefused      *prometheus.GaugeVec
 	LocksActive          *prometheus.GaugeVec
 	AttackActive         *prometheus.GaugeVec
 	EventsTotal          *prometheus.CounterVec
@@ -55,6 +56,7 @@ func New(version, commit, date string) *Metrics {
 	m.UpstreamQueriesTotal = counter("upstream_queries_total", "Upstream operations by result.", "upstream", "server", "op", "result")
 	m.UpstreamLatency = histogram("upstream_latency_seconds", "Upstream operation latency.", []float64{.005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10}, "upstream", "server", "op")
 	m.UpstreamUp = gauge("upstream_up", "1 when the server is up.", "upstream", "server")
+	m.UpstreamRefused = gauge("upstream_service_refused", "1 while the server answers but refuses the bind of the service account.", "upstream", "server")
 	m.LocksActive = gauge("locks_active", "Active locks by target.", "target")
 	m.AttackActive = gauge("attack_active", "1 while an attack of the kind is active.", "kind")
 	m.EventsTotal = counter("events_total", "Events emitted by type.", "event")
@@ -147,6 +149,19 @@ func (m *Metrics) SetUpstreamUp(upstream, server string, up bool) {
 		v = 1
 	}
 	m.UpstreamUp.WithLabelValues(upstream, server).Set(v)
+}
+
+// SetUpstreamRefused publishes whether one server refuses the bind of the
+// service account (SPEC §32.4).
+func (m *Metrics) SetUpstreamRefused(upstream, server string, refused bool) {
+	if m == nil {
+		return
+	}
+	v := 0.0
+	if refused {
+		v = 1
+	}
+	m.UpstreamRefused.WithLabelValues(upstream, server).Set(v)
 }
 
 // SetCache publishes the cached entries of a profile and, for a replica,

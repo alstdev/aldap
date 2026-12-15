@@ -64,6 +64,16 @@ name = "page"
 role = "portal"
 token_file = %q
 `, tokenFile))
+	// A letter of today registered after noon counts from noon
+	// (privacy.CreateRequest) and would take in the change made before
+	// it: the test runs in the morning of its clock, whatever the time of
+	// the run.
+	now := p.clk.now()
+	morning := time.Date(now.Year(), now.Month(), now.Day(), 9, 0, 0, 0, now.Location())
+	if !morning.After(now) {
+		morning = morning.AddDate(0, 0, 1)
+	}
+	p.clk.add(morning.Sub(now))
 	p.do(http.MethodGet, "/sign-in?account=emergency", nil)
 	p.must("sign-in", p.do(http.MethodPost, "/sign-in", url.Values{"csrf": {p.cookies["__Host-aldap-admin-form"]}, "account": {"emergency"},
 		"username": {tRescueUser}, "password": {tRescuePass}, "otp": {p.code()}}), http.StatusSeeOther)

@@ -491,11 +491,16 @@ func TestSearch_ContextAndPoolErrors(t *testing.T) {
 	if st := u.Status()[0]; st.State == StateDown {
 		t.Fatal("canceled context marked the server down")
 	}
-	// Service bind failure surfaces as a connection error and marks failures.
+	// A refused service bind refuses the upstream (SPEC §32.4): the
+	// credentials are refused, so the binds of the account stop.
 	fss[0].bindErr = ldap.NewError(ldap.LDAPResultInvalidCredentials, errors.New("bad svc"))
 	_, err := u.Search(context.Background(), SearchRequest{Base: "dc=x"})
-	if err == nil || !strings.Contains(err.Error(), "service bind") {
+	var rf *RefusalError
+	if !errors.Is(err, ErrServiceRefused) || errors.Is(err, ErrUnavailable) || !errors.As(err, &rf) || !rf.Suspended || !rf.Cause.Credential() {
 		t.Fatalf("service bind: %v", err)
+	}
+	if st := u.Status()[0]; st.State != StateRefused || !st.Suspended || st.Cause == nil || st.Cause.Class != CauseServiceBind {
+		t.Fatalf("status = %+v", st)
 	}
 }
 
@@ -672,17 +677,17 @@ func TestHealth_KindsAndEvents(t *testing.T) {
 		cfg2 := testConfig("ldap://a")
 		u2, fss2, _ := newFake(t, cfg2, 0)
 		fss2[0].searchErr = ldap.NewError(ldap.LDAPResultUnavailable, errors.New("down"))
-		if err := u2.probe(context.Background(), u2.servers[0].url, "rootdse"); err == nil || !strings.Contains(err.Error(), "rootdse") {
+		if err := u2.probe(context.Background(), u2.servers[0], "rootdse"); err == nil || !strings.Contains(err.Error(), "rootdse") {
 			t.Fatalf("probe: %v", err)
 		}
 		fss2[0].searchErr = nil
 		fss2[0].setAlive(false)
-		if err := u2.probe(context.Background(), u2.servers[0].url, "search"); err == nil {
+		if err := u2.probe(context.Background(), u2.servers[0], "search"); err == nil {
 			t.Fatal("probe of dead server succeeded")
 		}
 		fss2[0].setAlive(true)
 		cfg2.HealthInterval = 0
-		if err := u2.probe(context.Background(), u2.servers[0].url, "search"); err != nil {
+		if err := u2.probe(context.Background(), u2.servers[0], "search"); err != nil {
 			t.Fatal(err)
 		}
 		ctx, cancel := context.WithCancel(context.Background())
@@ -860,7 +865,7 @@ func TestCheck_Findings(t *testing.T) {
 	}
 	fss2[0].passwords["cn=svc,dc=x"] = "other"
 	fs := u2.Check(ctx, []string{"dc=x"})
-	if len(fs) < 2 || fs[1].Check != "bind" || fs[1].OK || !strings.Contains(fs[1].Msg, "invalid_password") {
+	if len(fs) < 3 || fs[1].Check != "bind" || fs[1].OK || !strings.Contains(fs[1].Msg, "invalid password (AD 52e)") || fs[2].Check != "rootdse" || fs[len(fs)-1].Check == "base" || fs[len(fs)-1].Check == "audit" {
 		t.Fatalf("bind failure: %+v", fs)
 	}
 	fss2[0].passwords["cn=svc,dc=x"] = "svc-pw"
@@ -948,7 +953,12 @@ func TestNoSecretsInOutput_Upstream(t *testing.T) {
 	u.servers[0].svc.drain()
 	_, err = u.Search(ctx, SearchRequest{Base: "dc=x"})
 	collect(err)
+	waitFor(t, "refused", func() bool { return u.Status()[0].State == StateRefused })
 	n.servers["ldap://a:389"].setAlive(false)
+	_, err = u.Search(ctx, SearchRequest{Base: "dc=x"})
+	collect(err)
+	// Checked again after the refusal: the server no longer answers.
+	u.Resume()
 	_, err = u.Search(ctx, SearchRequest{Base: "dc=x"})
 	collect(err)
 	waitFor(t, "down", func() bool { return u.Status()[0].State == StateDown })

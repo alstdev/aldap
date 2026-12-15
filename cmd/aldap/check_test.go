@@ -74,7 +74,7 @@ func TestRunCheck_Cases(t *testing.T) {
 		{name: "env_override_breaks", args: []string{"--config", valid}, env: map[string]string{"ALDAP_SERVER_LOG_LEVEL": "loud"}, wantCode: 1, wantOut: "server.log_level"},
 		{name: "quick_and_online", args: []string{"--config", valid, "--quick", "--online"}, wantCode: 2, wantErr: "mutually exclusive"},
 		{name: "online_secret_missing", args: []string{"--config", valid, "--online"}, wantCode: 1, wantOut: "ERROR upstream.ad.bind_password"},
-		{name: "online_dead_server", args: []string{"--config", dead, "--online"}, env: map[string]string{"ALDAP_TEST_PW": "x"}, wantCode: 1, wantOut: "ERROR upstream.ad: " + deadURL + " connect: connect " + deadURL},
+		{name: "online_dead_server", args: []string{"--config", dead, "--online"}, env: map[string]string{"ALDAP_TEST_PW": "x"}, wantCode: 1, wantOut: "ERROR upstream.ad: " + deadURL + " connect: the server refused the connection: connect " + deadURL},
 		{name: "online_skips_on_offline_errors", args: []string{"--config", invalid, "--online"}, wantCode: 1, wantOut: "ERROR server.log_level"},
 		{name: "extra_arg", args: []string{"--config", valid, "extra"}, wantCode: 2, wantErr: "unexpected argument"},
 		{name: "bad_flag", args: []string{"--nope"}, wantCode: 2, wantErr: "flag provided but not defined"},

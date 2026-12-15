@@ -31,7 +31,7 @@ const DefaultOwnFilter = "(objectClass=inetOrgPerson)"
 var EventKinds = []string{
 	"bind_ok", "bind_fail", "bind_blocked", "lock", "unlock", "attack_start", "attack_summary", "attack_end",
 	"recon", "anomaly", "honeytoken", "search", "op_denied", "session_summary", "rate_limited", "tarpit",
-	"lockdown", "upstream_down", "upstream_up", "stale_served", "replica_sync_failed", "replica_synced",
+	"lockdown", "upstream_down", "upstream_up", "upstream_service_bind_suspended", "stale_served", "replica_sync_failed", "replica_synced",
 	"cert_expiring", "cert_renewed", "config_reload", "insecure_config", "shadow_diff", "api_call",
 	"startup", "shutdown", "store_locked", "store_unlocked", "local_block_set", "local_block_removed",
 	"sync_held", "sync_approved", "sync_rejected", "sync_expiry_warning", "store_keys_migrated",
@@ -65,7 +65,7 @@ var ProfileTemplateFuncs = []string{"lower", "upper", "trim", "default", "first"
 // DefaultChannelEvents is the event list of a notification channel without an explicit one.
 var DefaultChannelEvents = []string{
 	"attack_start", "attack_summary", "attack_end", "lock_account",
-	"upstream_down", "upstream_up", "cert_expiring", "honeytoken", "lockdown",
+	"upstream_down", "upstream_up", "upstream_service_bind_suspended", "cert_expiring", "honeytoken", "lockdown",
 	"store_locked", "local_block_set", "sync_held", "sync_expiry_warning", "store_backup_failed",
 	"data_request_created", "data_request_reminder", "deletion_held", "deletion_planned",
 	"breach_created", "breach_reminder",
@@ -105,7 +105,7 @@ func Default() *Config {
 			ClientAuth:        "none",
 		},
 		Store: Store{Key: StoreKey{Keyholder: Keyholder{Timeout: d(5 * time.Second)}}, Backup: StoreBackup{Every: d(24 * time.Hour), Keep: 14}},
-		Directory: Directory{GuardPercent: 20, GuardMinUsers: 20, Local: DirectoryLocal{UniqueMail: true, MemberOf: "nested"},
+		Directory: Directory{GuardPercent: 20, GuardMinUsers: 20, OnServiceRefusal: OnServiceRefusalStop, Local: DirectoryLocal{UniqueMail: true, MemberOf: "nested"},
 			Posix: DefaultPosix()},
 		Privacy:   DefaultPrivacy(),
 		Migration: DefaultMigration(),

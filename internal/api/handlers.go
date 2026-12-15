@@ -79,6 +79,9 @@ type upstreamServer struct {
 	LastError           string  `json:"last_error,omitempty"`
 	LatencyP50MS        float64 `json:"latency_p50_ms"`
 	LatencyP95MS        float64 `json:"latency_p95_ms"`
+	// Cause and Suspended tell why the server cannot be used (SPEC §32.4).
+	Cause     *upstream.Cause `json:"cause,omitempty"`
+	Suspended bool            `json:"suspended,omitempty"`
 }
 
 type status struct {
@@ -110,7 +113,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request, _ *call) {
 		list := make([]upstreamServer, 0, len(servers))
 		for _, ss := range servers {
 			list = append(list, upstreamServer{URL: ss.URL, State: ss.State.String(), ConsecutiveFailures: ss.ConsecutiveFail, LastError: ss.LastError,
-				LatencyP50MS: ms(ss.P50), LatencyP95MS: ms(ss.P95)})
+				LatencyP50MS: ms(ss.P50), LatencyP95MS: ms(ss.P95), Cause: ss.Cause, Suspended: ss.Suspended})
 		}
 		st.Upstreams[name] = list
 	}

@@ -325,13 +325,14 @@ func wrap(s string, w, n int) []string {
 }
 
 func (m *model) upstreamRows() listRows {
-	lr := listRows{title: "Upstream servers", header: "UPSTREAM\tSERVER\tSTATE\tFAIL\tP50\tP95\tACTIVE\tLAST ERROR", empty: "no upstreams", tab: tabUpstreams}
+	lr := listRows{title: "Upstream servers", header: "UPSTREAM\tSERVER\tSTATE\tFAIL\tP50\tP95\tACTIVE\tCAUSE\tLAST ERROR", empty: "no upstreams", tab: tabUpstreams}
 	for _, name := range sortedKeys(m.upstreams) {
 		for _, u := range m.upstreams[name] {
-			lr.rows = append(lr.rows, fmt.Sprintf("%s\t%s\t%s\t%d\t%s\t%s\t%d\t%s", name, u.URL, u.State, u.ConsecutiveFail,
-				fmtDur(time.Duration(u.P50)), fmtDur(time.Duration(u.P95)), u.ActiveConns, dash(u.LastError)))
-			lr.alert = append(lr.alert, u.State == "down")
-			lr.detail = append(lr.detail, fmt.Sprintf("%s: %s, last check %s, last change %s, last error: %s", u.URL, u.State, fmtTime(u.LastCheck), fmtTime(u.LastChange), dash(u.LastError)))
+			cause := causeText(u.Cause, u.Suspended)
+			lr.rows = append(lr.rows, fmt.Sprintf("%s\t%s\t%s\t%d\t%s\t%s\t%d\t%s\t%s", name, u.URL, u.State, u.ConsecutiveFail,
+				fmtDur(time.Duration(u.P50)), fmtDur(time.Duration(u.P95)), u.ActiveConns, cause, dash(u.LastError)))
+			lr.alert = append(lr.alert, u.State == "down" || u.State == "refused")
+			lr.detail = append(lr.detail, fmt.Sprintf("%s: %s, last check %s, last change %s, last error: %s; cause: %s", u.URL, u.State, fmtTime(u.LastCheck), fmtTime(u.LastChange), dash(u.LastError), cause))
 		}
 	}
 	return lr
