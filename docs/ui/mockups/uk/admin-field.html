@@ -26,7 +26,7 @@ th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
 <span style="padding: 2px 10px; border-radius: 999px; font-size: 14px; background: var(--fill)">Режим: <code style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-weight: 600">standalone</code></span>
 </div>
 <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px">
-<span style="font-size: 14px"><span style="font-weight: 600">j.smith</span> <span style="color: var(--muted)">· Адміністратор</span></span>
+<span style="font-size: 14px"><a href="#top" style="display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; color: var(--text)">j.smith</a> <span style="color: var(--muted)">· Адміністратор</span></span>
 <a href="#top" style="display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; color: var(--accent)">Вийти</a>
 <div style="position: relative">
 <button type="button" aria-label="Мова й тема" title="Мова й тема" aria-expanded="false" style="display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; color: var(--text); background: transparent; border: 1px solid var(--field); border-radius: 8px; cursor: pointer">
@@ -66,12 +66,12 @@ th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
 <div style="display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 600">Назва атрибута</span><span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 15px">room</span><span style="font-size: 14px; color: var(--muted)">Не змінюється</span></div>
 <div style="display: flex; flex-direction: column; gap: 6px">
 <label for="len" style="font-weight: 600">Підпис англійською (обовʼязково)</label>
-<span id="len-hint" style="font-size: 14px; color: var(--muted)">Показується в панелі й на сторінці користувача</span>
+<span id="len-hint" style="font-size: 14px; color: var(--muted)">Показується в консолі адміністратора й на сторінці користувача</span>
 <input id="len" name="len" type="text" value="Room" autocomplete="off" aria-describedby="len-hint" style="box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 12px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--field); border-radius: 8px">
 </div>
 <div style="display: flex; flex-direction: column; gap: 6px">
 <label for="luk" style="font-weight: 600">Підпис українською (обовʼязково)</label>
-<span id="luk-hint" style="font-size: 14px; color: var(--muted)">Показується в панелі й на сторінці користувача</span>
+<span id="luk-hint" style="font-size: 14px; color: var(--muted)">Показується в консолі адміністратора й на сторінці користувача</span>
 <input id="luk" name="luk" type="text" value="Кабінет" autocomplete="off" aria-describedby="luk-hint" style="box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 12px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--field); border-radius: 8px">
 </div>
 <div style="grid-column: 1 / -1; display: flex; flex-direction: column; align-items: flex-start; gap: 6px">
@@ -136,7 +136,7 @@ th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
 
 <section aria-labelledby="dl-h" style="flex: 1 1 420px; min-width: 0; box-sizing: border-box; padding: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px">
 <h2 id="dl-h" style="margin: 0; font-size: 18px">Видалення</h2>
-<span style="font-size: 14px; color: var(--muted)">У 412 користувачів є значення. Значення зберігаються, але приховані від застосунків і панелі; поле можна відновити.</span>
+<span style="font-size: 14px; color: var(--muted)">У 412 користувачів є значення. Значення зберігаються, але приховані від застосунків і консолі; поле можна відновити.</span>
 <button type="button" aria-expanded="false" style="min-height: 44px; padding: 0 16px; font: inherit; border-radius: 8px; cursor: pointer; font-weight: 600; color: var(--bad); background: var(--surface); border: 1px solid var(--bad)">Видалити поле</button>
 </section>
 

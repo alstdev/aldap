@@ -74,7 +74,16 @@ const (
 	PasswordLinkRevoked = "password_link_revoked"
 	TOTPEnrolled        = "totp_enrolled"
 	TOTPReset           = "totp_reset"
-	SelfEnrolled        = "self_enrolled"
+	// TOTPMerged reports the 2FA of an account brought to one secret at
+	// the update to one 2FA per account (SPEC §32.1).
+	TOTPMerged   = "totp_merged"
+	SelfEnrolled = "self_enrolled"
+	// ConsolePasswordSet reports a console password set with a link or
+	// changed in the console (SPEC §32.2); never the password.
+	ConsolePasswordSet = "console_password_set"
+	// ConsolePasswordRemoved reports a console password removed because
+	// the account lost its role in the console (SPEC §32.2).
+	ConsolePasswordRemoved = "console_password_removed"
 
 	WebLoginOK   = "web_login_ok"
 	WebLoginFail = "web_login_fail"

@@ -106,12 +106,12 @@ label = "User name"
 directory = "Your directory user name, for example j.smith"
 emergency = "The emergency administrator name from the server configuration"
 [signin.password.label]
-vault = "Password: ALDAP Vault"
-proxy = "Password: directory (LDAP/AD)"
+console = "Admin console password"
+directory = "Password"
 emergency = "Password: emergency administrator"
 [signin.password.hint]
-vault = "Enter your ALDAP Vault password: the one you set on the password page. The directory (LDAP/AD) password is not accepted here."
-proxy = "Enter your directory (LDAP/AD) password: the same one as for your work account."
+console = "A separate password for this console, set with a link from an administrator. The password for work applications does not work here."
+directory = "Work password"
 emergency = "Enter the emergency administrator password from the server configuration."
 [signin.otp]
 label = "2FA code"
@@ -119,32 +119,106 @@ hint = "6 digits from the authenticator app"
 [signin.first]
 question = "First sign-in with a directory account?"
 link = "Connect the authenticator app with a link from an administrator"
+question_console = "First sign-in or forgot the console password?"
+link_console = "Sign in with a link from an administrator"
 [signin.notice]
 out = "You have signed out."
 ended = "Your session has ended. Sign in again."
 connected = "The authenticator app is connected. Sign in with your user name, password and 2FA code."
+link_done = "Done. Sign in with your user name, the console password and a 2FA code."
+console_password = "The console password is changed. Sign in with the new password."
 
 [connect]
+to_signin = "Back to sign-in"
 title = "Connect the authenticator app"
 lead = "Use the link an administrator created for you. It works once."
-submit = "Continue"
+submit = "Next"
 back = "Back to sign-in"
 invalid = "The user name or the code from the link is not correct, or the link has expired. Check both and try again, or ask an administrator for a new link."
+again = "Start again: enter the user name and the code from the link once more."
 restart = "Start again"
 code_invalid = "The 2FA code is not correct. Enter the next 2FA code the app shows. If it is refused again, start again with the same link."
+[connect.console]
+title = "Sign-in with a link"
+lead = "With a link from an administrator you set the console password and, if it is not connected yet, the authenticator app."
+[connect.step]
+first = "Step 1 of 2"
+second = "Step 2 of 2"
 [connect.link]
 label = "Code from the link"
-hint = "The part of the link after #, for example 7KQ4-M2XD-9TPA"
+hint = "Filled in when you open the link; otherwise type it in"
+[connect.password]
+title = "Console password"
+account = "Account:"
+new = "New console password"
+repeat = "Repeat the password"
+save = "Save the password"
+[connect.password.rule]
+work = "Not the same as the password for work applications"
+history = "Not one of your earlier console passwords"
+[connect.password.rule.length]
+one = "At least {n} character"
+other = "At least {n} characters"
+[connect.password.error]
+empty = "Enter the new console password in both fields."
+mismatch = "The two fields differ. Enter the same password in both."
+other_password = "This is your password for work applications. Choose another password for the console."
+history = "This was one of your console passwords. Choose a new one."
+breached = "This password was found in known leaks. Choose another one."
+rules = "The password does not meet the password rules. Choose another one."
+code = "The 2FA code is not correct. Enter the next code the app shows."
+[connect.password.error.min_length]
+one = "The password is too short: use at least {n} character."
+other = "The password is too short: use at least {n} characters."
 [connect.key]
-title = "Add the key to the authenticator app"
-step1 = "Open the authenticator app on your phone and start adding an account."
-step2 = "Scan the QR code. Without a camera, enter the account name and the key by hand."
-step3 = "Enter the 6 digits the app shows for this account."
+title = "Authenticator app"
+lead = "One app gives the 2FA codes for everything: this console, the password page and the applications that ask for a code."
+scan = "Scan the code with the app or enter the key:"
+copy = "Copy the key"
+code = "Code from the app"
+digits = "6 digits"
 account = "Account name"
 secret = "Key"
-once = "The QR code and the key are shown only once. If you leave this page, start again with the same link."
 qr = "QR code for the authenticator app"
 submit = "Connect"
+finish = "Connect and finish"
+
+[account]
+title = "Your console sign-in"
+[account.password]
+title = "Console password"
+changed = "Changed {ago}"
+current = "Current console password"
+change = "Change the password"
+cancel = "Cancel"
+[account.password.rules]
+one = "At least {n} character; not the same as the password for work applications or an earlier console password"
+other = "At least {n} characters; not the same as the password for work applications or an earlier console password"
+[account.app]
+linked = "Connected with a link from an administrator"
+linked_note = "The same app gives the codes for the password page and the applications. To use another phone, ask an administrator for a new link."
+linked_note_proxy = "To use another phone, ask an administrator for a new link."
+none = "Not connected with a link from an administrator. Ask an administrator for a link."
+[account.error]
+current = "Enter the current console password."
+wrong = "The current console password or the 2FA code is not correct. Check both and try again."
+
+[console]
+title = "Console sign-in"
+reset = "Reset the authenticator app"
+reset_confirm = "Reset the authenticator app?"
+reset_note = "After a reset the person signs in neither to the console nor to the password page until the app is connected with a new link."
+reset_submit = "Reset"
+[console.password]
+none = "Not set"
+set = "Set {ago}"
+not_here = "It works for the password page and the applications, not for the admin console."
+[console.app]
+self = "Connected on the password page; the console accepts only an app connected with a link"
+[console.link]
+create = "Create a link to sign in to the console"
+note = "With the link the person sets a new console password; when the app is connected, the link also asks for a code from it. Only an administrator with the role «Administrator» creates it."
+note_proxy = "With the link the person connects the authenticator app; a new link replaces the connected app. Only an administrator with the role «Administrator» creates it."
 
 [error]
 form = "The page was open for too long. Check the fields and send the form again."
@@ -315,6 +389,9 @@ password_link_revoked = "Password link cancelled"
 totp_enrolled = "Authenticator app connected"
 totp_reset = "Authenticator app disconnected by an administrator"
 self_enrolled = "Password set during the transition period"
+totp_merged = "One authenticator app for the console and the password page"
+console_password_set = "Console password set"
+console_password_removed = "Console password removed: no role in the console"
 web_login_ok = "Sign-in to the web interface"
 web_login_fail = "Failed sign-in to the web interface"
 web_blocked = "Sign-in to the web interface temporarily locked"
@@ -532,22 +609,24 @@ error = "Choose a day."
 
 [admins]
 title = "Administrators"
-lead = "People who have a role in this panel through their groups in the directory."
-none = "No account of the directory has a role in the panel. Administrators from the directory need role groups and the storage in the configuration file."
+lead = "People who have a role in this console through their groups in the directory."
+none = "No account of the directory has a role in the console. Administrators from the directory need role groups and the storage in the configuration file."
 note = "Roles are set by directory groups in the configuration file. The emergency administrator is not listed."
 [admins.col]
 user = "Administrator"
 role = "Role"
-app = "Authenticator app for the panel"
+app = "Authenticator app"
+password = "Console password"
 [admins.app]
 none = "Not connected"
+self = "Connected on the password page only"
 link = "Link created, valid until {time}"
 [admins.link]
 create = "Create a link"
 label = "Create a link: {name}"
-title = "Link for the authenticator app: {name}"
-hint = "Give the code to the administrator. On the sign-in page the administrator chooses «Connect the authenticator app with a link from an administrator» and enters the user name and this code."
-note = "With a link an administrator connects the authenticator app for the panel. A new link replaces the previous one."
+title = "Link to sign in to the console: {name}"
+hint = "Give the code to the administrator. On the sign-in page of the console the administrator chooses to sign in with a link from an administrator and enters the user name and this code."
+note = "With a link an administrator signs in to the console for the first time, or after a lost console password or phone. A new link replaces the previous one."
 
 [settings]
 title = "Settings"
@@ -729,7 +808,6 @@ one = "{n} more user is not shown."
 other = "{n} more users are not shown."
 
 [portal]
-sub = "Work account password"
 down = "This page cannot reach the service right now. Try again in a minute."
 back = "Back to your account"
 terms = "Terms of use"
@@ -838,6 +916,17 @@ none = "Not connected. Some applications ask for a 2FA code from it after the pa
 on = "Connected"
 connect = "Connect the app"
 connected = "The authenticator app is connected. Applications that ask for a 2FA code now accept the codes from it."
+linked = "Connected with a link from an administrator. The same code works in the admin console. To use another phone, ask an administrator for a new link."
+[portal.sub]
+vault = "Sign-in for work applications"
+standalone = "Work account"
+[portal.nocode]
+title = "An authenticator app is needed"
+text = "This account has a role in the admin console, so it signs in only with a 2FA code. The authenticator app is not connected yet: ask an administrator for a link to connect it."
+[portal.merged]
+title = "One 2FA code now"
+text = "The app connected with a link from an administrator now gives the codes for the console, this page and the applications. If the authenticator app has two entries for this account, keep the one whose codes work and delete the other."
+close = "Close"
 [portal.keys]
 title = "SSH keys"
 text = "With these keys you sign in to the servers of the organization over SSH."
@@ -907,8 +996,6 @@ again = "The QR code and the key are not shown again. If the app has no entry fo
 password = "The password is not correct. Check it and try again."
 code = "The 2FA code is not correct. Enter the next code the app shows."
 expired = "The time for connecting has run out. Start connecting again."
-[portal.licenses]
-back = "Back"
 [portal.requests]
 banner = "There is an answer to your request"
 banner_open = "Open the answer"
@@ -973,7 +1060,6 @@ third = "Third-party components"
 text = "Licence text"
 go = "Go standard library"
 [licenses.lead]
-page = "The programs and data this page is made of, and the terms of their use."
 panel = "The programs and data this panel is made of, and the terms of their use."
 [licenses.terms]
 own = "Licence: {license} · {copyright}"

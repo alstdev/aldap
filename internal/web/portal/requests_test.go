@@ -142,20 +142,9 @@ func (f *fakeCore) PortalCopy(_ context.Context, who core.Caller, id, password, 
 var (
 	// The mockup shows a name from the directory, which the copy of the
 	// directory of the tests does not hold.
-	privacyMockup = join(noticeHeader, texts{"en": {"Olena Koval · o.koval"}, "uk": {"Olena Koval · o.koval"}})
-	privacyPage   = join(noticeFrame, texts{"en": {"j.smith"}, "uk": {"j.smith"}})
+	privacyMockup = texts{"en": {"Olena Koval · o.koval"}, "uk": {"Olena Koval · o.koval"}}
+	privacyPage   = texts{"en": {"j.smith"}, "uk": {"j.smith"}}
 )
-
-// join puts the texts of several differences together.
-func join(all ...texts) texts {
-	out := texts{}
-	for _, t := range all {
-		for lang, list := range t {
-			out[lang] = append(out[lang], list...)
-		}
-	}
-	return out
-}
 
 // TestRequests_MatchMockups compares the pages of the data requests with
 // their mockups (SPEC §27.4, §27.11).
@@ -176,7 +165,7 @@ func TestRequests_MatchMockups(t *testing.T) {
 			e.core.privacy = samplePrivacy(lang)
 			e.signIn()
 			return e.get(pathRequestNew)
-		}, onlyMockup: noticeHeader, onlyPage: noticeFrame},
+		}},
 		{mockup: "portal-request.html", open: func(e *env, _ string) resp {
 			e.core.privacy = &core.PortalPrivacy{ChangeDays: 7}
 			e.signIn()
@@ -185,12 +174,12 @@ func TestRequests_MatchMockups(t *testing.T) {
 				e.t.Fatalf("send: %d", r.Code)
 			}
 			return e.get(r.Header().Get("Location"))
-		}, onlyMockup: noticeHeader, onlyPage: noticeFrame},
+		}},
 		{mockup: "portal-request-answer.html", open: func(e *env, lang string) resp {
 			e.core.privacy = samplePrivacy(lang)
 			e.signIn()
 			return e.get(requestHref("r1"))
-		}, onlyMockup: noticeHeader, onlyPage: noticeFrame},
+		}},
 		{mockup: "portal-copy-download.html", open: func(e *env, _ string) resp {
 			ready, until := day(2026, 12, 16), day(2026, 12, 23)
 			e.core.privacy = &core.PortalPrivacy{ChangeDays: 7, Requests: []core.PortalRequest{{ID: "c1", Type: core.RequestCopy,
@@ -198,14 +187,14 @@ func TestRequests_MatchMockups(t *testing.T) {
 				Outcome: core.OutcomeDone, Copy: core.CopyReady, CopyUntil: &until}}}
 			e.signIn()
 			return e.get(requestHref("c1"))
-		}, onlyMockup: noticeHeader, onlyPage: noticeFrame},
+		}},
 		{mockup: "portal-request-copy-refused.html", open: func(e *env, _ string) resp {
 			e.core.privacy = &core.PortalPrivacy{ChangeDays: 7, Requests: []core.PortalRequest{{ID: "c1", Type: core.RequestCopy,
 				Source: core.SourcePage, Created: day(2026, 12, 14), Due: "2026-12-29", Closed: &copyClosed,
 				Outcome: core.OutcomeRefused, Contact: testContact}}}
 			e.signIn()
 			return e.get(requestHref("c1"))
-		}, onlyMockup: noticeHeader, onlyPage: noticeFrame},
+		}},
 	}
 	for _, lang := range []string{"en", "uk"} {
 		for _, tc := range cases {

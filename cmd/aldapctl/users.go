@@ -1,7 +1,8 @@
 package main
 
 // This file: the accounts of the directory copies (server.mode = vault):
-// user list, user show, user link and user totp-reset (docs/aldapctl.md).
+// user list, user show, user link and user totp-reset; the administrators
+// of the admin console (docs/aldapctl.md).
 
 import (
 	"context"
@@ -190,4 +191,75 @@ func cmdUserTOTPReset(s *session, args []string) error {
 	}
 	fmt.Fprintf(s.out(), "2FA of %s disconnected\n", args[0])
 	return nil
+}
+
+// adminView mirrors api.Admin.
+type adminView struct {
+	Account                string        `json:"account"`
+	Key                    string        `json:"key"`
+	Role                   string        `json:"role"`
+	Access                 string        `json:"access"`
+	Blocked                bool          `json:"blocked"`
+	TOTP                   bool          `json:"totp"`
+	TOTPOrigin             string        `json:"totp_origin,omitempty"`
+	ConsolePassword        *time.Time    `json:"console_password,omitempty"`
+	ConsolePasswordApplies bool          `json:"console_password_applies"`
+	Link                   *userLinkInfo `json:"link,omitempty"`
+}
+
+func (c *client) Admins(ctx context.Context) ([]adminView, error) {
+	var v []adminView
+	return v, c.getJSON(ctx, "/v1/admins", &v)
+}
+
+// adminTOTP renders how the 2FA of an administrator is connected: only
+// "link" opens the console.
+func adminTOTP(a adminView) string {
+	switch {
+	case !a.TOTP:
+		return "no"
+	case a.TOTPOrigin == "":
+		return "yes"
+	}
+	return a.TOTPOrigin
+}
+
+// adminConsolePassword renders the console password of an administrator;
+// "-" where the console asks for the password of the directory.
+func adminConsolePassword(a adminView) string {
+	switch {
+	case !a.ConsolePasswordApplies:
+		return "-"
+	case a.ConsolePassword == nil:
+		return "no"
+	}
+	return "set " + fmtTime(*a.ConsolePassword)
+}
+
+func cmdAdmins(s *session, _ []string) error {
+	c, err := s.client()
+	if err != nil {
+		return err
+	}
+	admins, err := c.Admins(s.ctx())
+	if err != nil {
+		return err
+	}
+	if s.o.json {
+		return s.printJSON(admins)
+	}
+	if len(admins) == 0 {
+		fmt.Fprintln(s.out(), "no administrators: [web.admin] has no role group or no group has members")
+		return nil
+	}
+	tw := table(s.out())
+	fmt.Fprintln(tw, "ACCOUNT\tROLE\tACCESS\tBLOCKED\tCONSOLE PASSWORD\t2FA\tLINK UNTIL")
+	for _, a := range admins {
+		link := "-"
+		if a.Link != nil {
+			link = fmtTime(a.Link.Expires)
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", a.Account, a.Role, a.Access, mark(a.Blocked), adminConsolePassword(a), adminTOTP(a), link)
+	}
+	return tw.Flush()
 }

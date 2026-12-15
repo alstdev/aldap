@@ -316,7 +316,7 @@ func TestClient_NoContent(t *testing.T) {
 	if err := c.AdminLogout(context.Background(), browser); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.AdminEnrollConfirm(context.Background(), browser, "j.smith", "7KQ4-M2XD-9TPA", "123456"); err != nil {
+	if err := c.AdminLinkAppConfirm(context.Background(), browser, "j.smith", "7KQ4-M2XD-9TPA", "123456"); err != nil {
 		t.Fatal(err)
 	}
 }

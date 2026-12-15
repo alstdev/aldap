@@ -1,7 +1,7 @@
 package vault
 
-// This file: the 2FA secrets of accounts (SPEC §19.1) and the codes of
-// applications with their reuse window (SPEC §19.3).
+// This file: the one 2FA secret of an account (SPEC §19.1, §32.1) and
+// the codes of applications with their reuse window (SPEC §19.3).
 
 import (
 	"crypto/hmac"
@@ -18,13 +18,34 @@ import (
 	"aldap/internal/totp"
 )
 
-// totpRecord is the value of one account in the totp bucket.
+// Origins of a 2FA secret (SPEC §32.1).
+const (
+	// OriginLink: connected with a link from an administrator with the
+	// role admin; the only origin the admin console accepts.
+	OriginLink = "link"
+	// OriginSelf: connected by the person on the user page.
+	OriginSelf = "self"
+)
+
+// totpRecord is the value of one account in the totp bucket: one secret
+// for the console, the user page and the applications.
 type totpRecord struct {
 	Secret []byte `json:"secret"`
 	// Last is the last step a code was accepted for (0 = none): a step is
-	// used once.
+	// used once, wherever it was sent.
 	Last     uint64    `json:"last,omitempty"`
 	Enrolled time.Time `json:"enrolled"`
+	Origin   string    `json:"origin,omitempty"`
+	// Merged: two secrets of the account became this one (SPEC §32.1);
+	// the user page shows a notice until the person closes it.
+	Merged bool `json:"merged,omitempty"`
+}
+
+// TOTPInfo describes the 2FA of an account without its secret.
+type TOTPInfo struct {
+	Origin   string
+	Enrolled time.Time
+	Merged   bool
 }
 
 func (v *Vault) totpRecord(key string) (*totpRecord, error) {
@@ -59,21 +80,56 @@ func (v *Vault) TOTPEnrolled(key string) (bool, error) {
 	return false, err
 }
 
+// TOTPOf describes the 2FA of the account; ok is false without one.
+func (v *Vault) TOTPOf(key string) (TOTPInfo, bool, error) {
+	r, err := v.totpRecord(key)
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return TOTPInfo{}, false, nil
+	case err != nil:
+		return TOTPInfo{}, false, err
+	}
+	return TOTPInfo{Origin: r.Origin, Enrolled: r.Enrolled, Merged: r.Merged}, true, nil
+}
+
 // TOTPKeys lists the keys of the accounts with 2FA connected; it works
 // while the store is locked.
 func (v *Vault) TOTPKeys() (map[string]bool, error) {
 	return v.keySet(store.BucketTOTP)
 }
 
+// TOTPOrigins returns the origin of the 2FA of every account that has
+// one, by account key.
+func (v *Vault) TOTPOrigins() (map[string]string, error) {
+	out := map[string]string{}
+	err := v.st.ForEach(store.BucketTOTP, func(key string, raw []byte) error {
+		var r struct {
+			Origin string `json:"origin"`
+		}
+		if err := json.Unmarshal(raw, &r); err != nil {
+			return fmt.Errorf("vault: 2FA record: %w", store.ErrCorrupted)
+		}
+		out[key] = r.Origin
+		return nil
+	})
+	return out, storeErr(err)
+}
+
+func validOrigin(o string) bool { return o == OriginLink || o == OriginSelf }
+
 // EnrollTOTP connects 2FA: the secret is kept once code confirms it
 // (ErrCode otherwise). by names who did it: the account itself or an
-// administrator. A secret the account already has is replaced.
-func (v *Vault) EnrollTOTP(a Account, secret []byte, code, by string) error {
+// administrator; origin is OriginLink or OriginSelf. A secret the
+// account already has is replaced.
+func (v *Vault) EnrollTOTP(a Account, secret []byte, code, by, origin string) error {
 	if a.Key == "" {
 		return errors.New("vault: account key is required")
 	}
 	if len(secret) != totp.SecretBytes {
 		return fmt.Errorf("vault: a 2FA secret is %d bytes", totp.SecretBytes)
+	}
+	if !validOrigin(origin) {
+		return fmt.Errorf("vault: unknown 2FA origin %q", origin)
 	}
 	v.totpMu.Lock()
 	defer v.totpMu.Unlock()
@@ -81,12 +137,29 @@ func (v *Vault) EnrollTOTP(a Account, secret []byte, code, by string) error {
 	if !ok {
 		return ErrCode
 	}
-	rec := &totpRecord{Secret: append([]byte(nil), secret...), Last: step, Enrolled: v.now().UTC()}
+	rec := &totpRecord{Secret: append([]byte(nil), secret...), Last: step, Enrolled: v.now().UTC(), Origin: origin}
 	if err := v.putTOTP(a.Key, rec); err != nil {
 		return err
 	}
-	v.ev.Emit(events.Event{Event: events.TOTPEnrolled, Level: events.LevelLow, Account: a.Name, Data: map[string]any{"by": by}})
+	v.reuse.drop(a.Key)
+	v.ev.Emit(events.Event{Event: events.TOTPEnrolled, Level: events.LevelLow, Account: a.Name, Data: map[string]any{"by": by, "origin": origin}})
 	return nil
+}
+
+// CloseMerged clears the notice of two secrets that became one; an
+// account without 2FA is ErrNotFound.
+func (v *Vault) CloseMerged(key string) error {
+	v.totpMu.Lock()
+	defer v.totpMu.Unlock()
+	rec, err := v.totpRecord(key)
+	if err != nil {
+		return err
+	}
+	if !rec.Merged {
+		return nil
+	}
+	rec.Merged = false
+	return v.putTOTP(key, rec)
 }
 
 // ResetTOTP disconnects the 2FA of an account; ErrNotFound when it has

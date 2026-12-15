@@ -85,7 +85,7 @@ var eventGroups = []struct {
 	{"blocks", "events.show.blocks", []string{"lock", "unlock", "local_block_set", "local_block_removed", "lockdown", "rate_limited", "tarpit"}},
 	{"attacks", "events.show.attacks", []string{"attack_start", "attack_summary", "attack_end", "recon", "anomaly", "honeytoken"}},
 	{"passwords", "events.show.passwords", []string{"password_set", "password_changed", "password_captured", "password_link_created", "password_link_used",
-		"password_link_revoked", "totp_enrolled", "totp_reset", "self_enrolled"}},
+		"password_link_revoked", "totp_enrolled", "totp_reset", "totp_merged", "self_enrolled", "console_password_set", "console_password_removed"}},
 	{"administrators", "events.show.admins", []string{"admin_action", "settings_changed", "dir_changed", "dir_import", "api_call", "sync_held", "sync_approved", "sync_rejected", "sync_expiry_warning"}},
 	{"service", "events.show.service", []string{"startup", "shutdown", "config_reload", "insecure_config", "upstream_down", "upstream_up", "upstream_service_bind_suspended",
 		"stale_served", "replica_synced", "replica_sync_failed", "cert_expiring", "cert_renewed", "store_locked", "store_unlocked", "store_keys_migrated",
@@ -222,6 +222,8 @@ type adminView struct {
 	Role   string
 	Access ui.Chip
 	App    string
+	// Password says when the console password was set.
+	Password string
 	// Label names the administrator for the button that creates a link.
 	Label string
 }
@@ -230,6 +232,9 @@ type adminView struct {
 type adminsPage struct {
 	*panelPage
 	Admins []adminView
+	// Passwords: the console asks for console passwords (vault and
+	// standalone).
+	Passwords bool
 	// Created is the link this request created, shown once.
 	Created *linkView
 }
@@ -253,6 +258,7 @@ func (h *Handler) adminsPage(w http.ResponseWriter, r *http.Request, base *panel
 	}
 	p := adminsPage{panelPage: base}
 	if link != nil {
+		h.consoleLink(link)
 		p.Created = linkOf(base, "admins.link.title", "admins.link.hint", link, pathAdmins)
 	}
 	cat := p.Catalog()
@@ -263,10 +269,19 @@ func (h *Handler) adminsPage(w http.ResponseWriter, r *http.Request, base *panel
 		}
 		v.Access = accessChip(cat, &core.User{Access: a.Access, Blocked: a.Blocked}, p.Now)
 		switch {
-		case a.TOTP:
+		case a.TOTPOrigin == originLink:
 			v.App = p.T("users.app.connected")
 		case a.Link != nil:
 			v.App = p.T("admins.app.link", "time", cat.ClockOrDay(a.Link.Expires, p.Now))
+		case a.TOTP:
+			v.App = p.T("admins.app.self")
+		}
+		if a.ConsolePasswordApplies {
+			p.Passwords = true
+			v.Password = p.T("console.password.none")
+			if a.ConsolePassword != nil {
+				v.Password = p.T("console.password.set", "ago", cat.Ago(p.Now.Sub(*a.ConsolePassword)))
+			}
 		}
 		p.Admins = append(p.Admins, v)
 	}

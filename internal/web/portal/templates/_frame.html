@@ -1,8 +1,8 @@
 {{define "top"}}<header class="top top-portal">
-<div class="top-org">
+<a class="top-org" href="{{.Home}}">
 {{if .Org}}<span class="org">{{.Org}}</span>{{end}}
-<span class="top-sub">{{.T "portal.sub"}}</span>
-</div>
+<span class="top-sub">{{.Sub}}</span>
+</a>
 <div class="top-tools">
 {{template "menu" .}}
 </div>
@@ -20,7 +20,7 @@
 </div>{{end}}
 
 {{define "foot"}}
-<footer class="foot">{{if .NoticeLink}}<a href="/notice">{{.T "portal.notice.title"}}</a>{{end}}{{if .Terms}}<a href="{{.Terms}}" rel="noopener noreferrer">{{.T "portal.terms"}}</a>{{end}}<a href="/licenses">{{.T "licenses.title"}}</a></footer>{{end}}
+<footer class="foot">{{if .NoticeLink}}<a href="/notice">{{.T "portal.notice.title"}}</a>{{end}}{{if .Terms}}<a href="{{.Terms}}" rel="noopener noreferrer">{{.T "portal.terms"}}</a>{{end}}</footer>{{end}}
 
 {{define "password-rules"}}<div class="rules-box">
 <span class="strong" id="rules-title">{{.T "portal.new.rules"}}</span>

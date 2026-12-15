@@ -22,7 +22,7 @@ func TestSignIn_Page(t *testing.T) {
 	if r.Code != http.StatusOK || e.cookies[cookieForm] == "" {
 		t.Fatalf("status %d, form token %q", r.Code, e.cookies[cookieForm])
 	}
-	e.has(r, "signin.title", "portal.sub", "signin.username.label", "portal.username.hint", "portal.password.label",
+	e.has(r, "signin.title", "portal.sub.vault", "signin.username.label", "portal.username.hint", "portal.password.label",
 		"portal.signin.password.hint", "signin.submit", "portal.signin.first.question", "portal.signin.first.link")
 	e.hasNot(r, "portal.signin.transition", "portal.signin.failed", "portal.down")
 	for _, want := range []string{"<title>Sign in · Example Org</title>", `<span class="org">Example Org</span>`,

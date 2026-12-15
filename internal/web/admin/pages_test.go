@@ -679,8 +679,29 @@ func TestAdmins_States(t *testing.T) {
 		}
 	}
 	e.has(r, "admins.note", "admins.lead")
+	e.hasNot(r, "admins.col.password")
 	if strings.Contains(r.body, "key-j.smith") {
 		t.Error("the page shows the key of an account")
+	}
+
+	// Vault and standalone: the column of the console password; an app
+	// connected on the password page alone does not open the console.
+	set := testNow.AddDate(0, 0, -3)
+	e.core.set(func(f *fakeCore) {
+		f.admins = []core.Admin{
+			{Account: "j.smith", Role: core.RoleAdmin, Access: core.AccessOK, TOTP: true, TOTPOrigin: "link", ConsolePassword: &set, ConsolePasswordApplies: true},
+			{Account: "o.koval", Role: core.RoleViewer, Access: core.AccessOK, TOTP: true, TOTPOrigin: "self", ConsolePasswordApplies: true},
+		}
+	})
+	r = e.get(pathAdmins)
+	for _, want := range []string{
+		`<th scope="col">Console password</th>`,
+		`<td class="strong">j.smith</td><td>Administrator</td><td><span class="chip chip-ok">`, `<td>Set 3 days ago</td><td>Connected</td>`,
+		`<td class="strong">o.koval</td><td>Viewer</td>`, `<td>Not set</td><td>Connected on the password page only</td>`,
+	} {
+		if !strings.Contains(r.body, want) {
+			t.Errorf("the page lacks %s", want)
+		}
 	}
 
 	// A blocked administrator, a role the page does not know.

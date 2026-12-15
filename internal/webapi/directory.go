@@ -1,8 +1,9 @@
 package webapi
 
-// This file: the administrators from the directory (SPEC §19.2): their
-// sign-in and the connection of their 2FA with a link from an
-// administrator of the role admin.
+// This file: the administrators from the directory (SPEC §19.2, §32.1,
+// §32.2): their sign-in, the link from an administrator of the role
+// admin that sets the console password and connects the 2FA, and the
+// change of the console password.
 
 import (
 	"context"
@@ -25,6 +26,9 @@ const (
 	ReasonNoAccess = "no_access"
 	// ReasonLinkInvalid: the name and the code of a link do not match.
 	ReasonLinkInvalid = "link_invalid"
+	// ReasonNoConsolePassword: the account has no console password yet
+	// (SPEC §32.2).
+	ReasonNoConsolePassword = "no_console_password"
 )
 
 // Errors of the connection of 2FA.
@@ -34,6 +38,9 @@ var (
 	ErrRefused = errors.New("webapi: the name or the code of the link is not valid")
 	// ErrCode reports a 2FA code that does not confirm the secret.
 	ErrCode = errors.New("webapi: the 2FA code is not valid")
+	// ErrStep reports a step of a link taken out of order: the first step
+	// is to be taken again.
+	ErrStep = errors.New("webapi: start the link again")
 )
 
 // DirAdmin is an administrator from the directory.
@@ -64,6 +71,33 @@ type Enrolment struct {
 	URI     string `json:"uri"`
 }
 
+// LinkSteps tells which steps a console link takes (SPEC §32.1, §32.2).
+type LinkSteps struct {
+	Account string `json:"account"`
+	// Password: the link sets the console password (server.mode = vault
+	// or standalone).
+	Password bool `json:"password"`
+	// Code: the authenticator app is connected with a link, so the step
+	// of the console password asks for a code from it and the link takes
+	// no step for the app.
+	Code bool `json:"code"`
+	// MinLength is the least length of a console password.
+	MinLength int `json:"min_length,omitempty"`
+}
+
+// ConsoleAccount is the console sign-in of a signed-in administrator from
+// the directory: never a secret.
+type ConsoleAccount struct {
+	// PasswordApplies: the console asks for a console password.
+	PasswordApplies bool `json:"password_applies"`
+	// PasswordSet is when the console password was set.
+	PasswordSet *time.Time `json:"password_set,omitempty"`
+	// TOTPOrigin is link or self; "" without an authenticator app.
+	TOTPOrigin string `json:"totp_origin,omitempty"`
+	// MinLength is the least length of a console password.
+	MinLength int `json:"min_length,omitempty"`
+}
+
 // Directory checks the administrators from the directory. It follows the
 // running configuration.
 type Directory interface {
@@ -84,26 +118,50 @@ type Directory interface {
 	// AdminRole returns the role the account has now; "" when it may not
 	// use the panel any more.
 	AdminRole(key string) string
-	// EnrollStart checks the name and the code of an admin_2fa link and
-	// returns a new 2FA secret to confirm; ErrRefused for every wrong pair.
-	EnrollStart(ctx context.Context, name, link string) (Enrolment, error)
-	// EnrollConfirm connects the secret of EnrollStart once code confirms
-	// it and uses the link up, and returns the key of the account;
-	// ErrRefused or ErrCode otherwise.
-	EnrollConfirm(ctx context.Context, name, link, code string) (string, error)
+	// LinkCheck checks the name and the code of a console link and tells
+	// its steps; ErrRefused for every wrong pair. The link stays valid.
+	LinkCheck(ctx context.Context, name, link string) (LinkSteps, error)
+	// LinkPassword takes the new console password (and the code when the
+	// app is connected with a link). With the app connected it keeps the
+	// password, uses the link up and returns the key of the account;
+	// otherwise the password waits for the step of the app (key ""). A
+	// *vault.PolicyError names the rules a refused password breaks.
+	LinkPassword(ctx context.Context, name, link, password, code string) (string, error)
+	// LinkAppStart returns a new 2FA secret to confirm; ErrStep when the
+	// console password has not been taken yet.
+	LinkAppStart(ctx context.Context, name, link string) (Enrolment, error)
+	// LinkAppConfirm connects the secret of LinkAppStart once code
+	// confirms it, keeps the console password of LinkPassword, uses the
+	// link up and returns the key of the account.
+	LinkAppConfirm(ctx context.Context, name, link, code string) (string, error)
+	// ConsoleAccount describes the console sign-in of the account.
+	ConsoleAccount(key string) (ConsoleAccount, error)
+	// ConsolePasswordChange changes the console password: the one in
+	// force and a 2FA code confirm it (SPEC §32.2). ErrPassword, ErrCode
+	// or a *vault.PolicyError otherwise; the code is used only for a
+	// password that is accepted.
+	ConsolePasswordChange(ctx context.Context, key, current, code, password string) error
 }
 
-// EnrollStartRequest opens the connection of 2FA with a link.
-type EnrollStartRequest struct {
+// LinkRequest is a step of a console link.
+type LinkRequest struct {
 	Username string `json:"username"`
 	Link     string `json:"link"`
+	Password string `json:"password,omitempty"`
+	Code     string `json:"code,omitempty"`
 }
 
-// EnrollConfirmRequest confirms the secret with a code of the application.
-type EnrollConfirmRequest struct {
-	Username string `json:"username"`
-	Link     string `json:"link"`
+// LinkPasswordAnswer tells whether the link is used up after the step of
+// the console password.
+type LinkPasswordAnswer struct {
+	Done bool `json:"done"`
+}
+
+// ConsolePasswordRequest changes the console password.
+type ConsolePasswordRequest struct {
+	Current  string `json:"current"`
 	Code     string `json:"code"`
+	Password string `json:"password"`
 }
 
 // countName returns the name the failed sign-ins of a typed name are
@@ -247,6 +305,9 @@ func (s *Server) linkStep(w http.ResponseWriter, c *call, kind string, enabled b
 	case errors.Is(err, ErrNoticeRequired):
 		// The pair was right: the person reads the notice first.
 		writeError(w, http.StatusConflict, "notice_required", "read the data processing notice first")
+	case errors.Is(err, ErrStep):
+		// The pair was right: the page takes the link from its first step.
+		writeError(w, http.StatusConflict, "link_step", "start the link again")
 	default:
 		// The store or the selection could not be read: not the person's
 		// failure, so it is not counted; the answer stays the same.
@@ -257,14 +318,14 @@ func (s *Server) linkStep(w http.ResponseWriter, c *call, kind string, enabled b
 	return name, false
 }
 
-func (s *Server) handleEnrollStart(w http.ResponseWriter, r *http.Request, c *call) {
-	var req EnrollStartRequest
+func (s *Server) handleLinkCheck(w http.ResponseWriter, r *http.Request, c *call) {
+	var req LinkRequest
 	if !decode(w, r, &req) {
 		return
 	}
-	var out Enrolment
+	var out LinkSteps
 	ok := s.enroll(w, c, req.Username, func() (err error) {
-		out, err = s.o.Directory.EnrollStart(r.Context(), strings.TrimSpace(req.Username), req.Link)
+		out, err = s.o.Directory.LinkCheck(r.Context(), strings.TrimSpace(req.Username), req.Link)
 		return err
 	})
 	if ok {
@@ -272,21 +333,142 @@ func (s *Server) handleEnrollStart(w http.ResponseWriter, r *http.Request, c *ca
 	}
 }
 
-func (s *Server) handleEnrollConfirm(w http.ResponseWriter, r *http.Request, c *call) {
-	var req EnrollConfirmRequest
+func (s *Server) handleLinkPassword(w http.ResponseWriter, r *http.Request, c *call) {
+	var req LinkRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	if len(req.Password) > maxPasswordBytes {
+		writeError(w, http.StatusBadRequest, "bad_request", "the password is too long")
+		return
+	}
+	key := ""
+	ok := s.enroll(w, c, req.Username, func() (err error) {
+		key, err = s.o.Directory.LinkPassword(r.Context(), strings.TrimSpace(req.Username), req.Link, req.Password, req.Code)
+		return err
+	})
+	if !ok {
+		return
+	}
+	if key != "" {
+		s.linkDone(c, req.Username, key)
+	}
+	writeJSON(w, LinkPasswordAnswer{Done: key != ""})
+}
+
+func (s *Server) handleLinkAppStart(w http.ResponseWriter, r *http.Request, c *call) {
+	var req LinkRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	var out Enrolment
+	ok := s.enroll(w, c, req.Username, func() (err error) {
+		out, err = s.o.Directory.LinkAppStart(r.Context(), strings.TrimSpace(req.Username), req.Link)
+		return err
+	})
+	if ok {
+		writeJSON(w, out)
+	}
+}
+
+func (s *Server) handleLinkAppConfirm(w http.ResponseWriter, r *http.Request, c *call) {
+	var req LinkRequest
 	if !decode(w, r, &req) {
 		return
 	}
 	key := ""
 	ok := s.enroll(w, c, req.Username, func() (err error) {
-		key, err = s.o.Directory.EnrollConfirm(r.Context(), strings.TrimSpace(req.Username), req.Link, req.Code)
+		key, err = s.o.Directory.LinkAppConfirm(r.Context(), strings.TrimSpace(req.Username), req.Link, req.Code)
 		return err
 	})
 	if ok {
-		s.counters.succeed(c.app, s.adminName(req.Username))
-		// The replaced 2FA opens nothing more: every web session of the
-		// account ends, as after a new password.
-		s.endAccount(key)
+		s.linkDone(c, req.Username, key)
 		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// linkDone clears the failures of a used link and ends every web session
+// of the account: the new console password and 2FA open the console from
+// now on, as after a new password.
+func (s *Server) linkDone(c *call, username, key string) {
+	s.counters.succeed(c.app, s.adminName(username))
+	s.endAccount(key)
+}
+
+// consoleSelf reports whether the session is an account of the directory,
+// the only kind with a console sign-in to show or change.
+func (s *Server) consoleSelf(w http.ResponseWriter, c *call) bool {
+	if c.sess.kind != KindDirectory || s.o.Directory == nil {
+		writeError(w, http.StatusNotFound, "not_found", "only an account of the directory has a console sign-in here")
+		return false
+	}
+	return true
+}
+
+func (s *Server) handleConsoleAccount(w http.ResponseWriter, _ *http.Request, c *call) {
+	if !s.consoleSelf(w, c) {
+		return
+	}
+	out, err := s.o.Directory.ConsoleAccount(c.sess.key)
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	writeJSON(w, out)
+}
+
+// handleConsolePassword changes the console password of the signed-in
+// account. Every web session of the account ends, this one included, as
+// after a new password (SPEC §18.6).
+func (s *Server) handleConsolePassword(w http.ResponseWriter, r *http.Request, c *call) {
+	if !s.consoleSelf(w, c) {
+		return
+	}
+	var req ConsolePasswordRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	now := s.o.Now()
+	name := sessionCounter(c.sess)
+	refuse := func() {
+		writeError(w, http.StatusForbidden, ReasonInvalid, "the password or the code was not accepted")
+	}
+	fail := func(reason string) {
+		s.o.Events.Emit(events.Event{Event: events.WebLoginFail, Level: events.LevelMedium, ClientIP: c.ip, Account: c.sess.account, Reason: reason,
+			Data: map[string]any{"app": c.app, "kind": c.sess.kind}})
+	}
+	end, allowed := s.counters.begin(c.app, c.ip, name, c.st.lim, now)
+	defer end()
+	if !allowed {
+		fail(ReasonBlocked)
+		refuse()
+		return
+	}
+	if len(req.Password) > maxPasswordBytes {
+		writeError(w, http.StatusBadRequest, "bad_request", "the password is too long")
+		return
+	}
+	err := s.o.Directory.ConsolePasswordChange(r.Context(), c.sess.key, bounded(req.Current), req.Code, req.Password)
+	var pe *vault.PolicyError
+	switch {
+	case err == nil:
+		s.endAccount(c.sess.key)
+		w.WriteHeader(http.StatusNoContent)
+	case errors.As(err, &pe):
+		writePolicy(w, pe)
+	case errors.Is(err, ErrPassword), errors.Is(err, ErrCode):
+		reason := ReasonInvalid
+		if errors.Is(err, ErrCode) {
+			reason = ReasonTOTPInvalid
+		}
+		fail(reason)
+		for _, b := range s.countFailure(c, name, now) {
+			if b.Target == TargetAccount {
+				s.EndSessions(c.app, c.sess.key)
+			}
+		}
+		refuse()
+	default:
+		s.panelError(w, err)
 	}
 }

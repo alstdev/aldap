@@ -136,6 +136,8 @@ type LinkCheck struct {
 	// Notice is the version of the notice the person reads before the
 	// new password; 0 when none.
 	Notice int `json:"notice"`
+	// Code tells that the new password needs a 2FA code (SPEC §32.1).
+	Code bool `json:"code"`
 }
 
 // PublishRequest publishes the draft; Version is the number the console
@@ -273,7 +275,7 @@ func (s *Server) handleLinkNotice(w http.ResponseWriter, r *http.Request, c *cal
 	var ackErr error
 	_, ok := s.linkStep(w, c, KindUser, s.o.Portal != nil, req.Username, s.userName, func() error {
 		name := strings.TrimSpace(req.Username)
-		if err := s.o.Portal.PortalLinkCheck(r.Context(), name, req.Link); err != nil {
+		if _, err := s.o.Portal.PortalLinkCheck(r.Context(), name, req.Link); err != nil {
 			return err
 		}
 		account, key := s.o.Portal.PortalName(name)

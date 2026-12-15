@@ -159,7 +159,7 @@ func (s *Store) createDirectory(path string) (*bolt.DB, error) {
 }
 
 // accountBuckets hold records keyed by the accounts of a directory.
-var accountBuckets = []string{BucketBlocks, BucketAdmins, BucketPasswords, BucketLinks, BucketTOTP}
+var accountBuckets = []string{BucketBlocks, BucketAdmins, BucketPasswords, BucketLinks, BucketTOTP, BucketConsolePasswords, BucketConsoleLinks}
 
 // refuseOtherMode returns ErrOtherMode when vault.db or replica.db hold a
 // record of an account or a directory copy. Record keys are readable

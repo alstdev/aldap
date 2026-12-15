@@ -424,7 +424,7 @@ func (c *controller) UserLinkRevoke(_ context.Context, account, by string) error
 	if err != nil {
 		return err
 	}
-	if err := v.pw.RevokeLink(vaultAccount(ca.acct), by); err != nil {
+	if err := v.pw.RevokeLink(vaultAccount(ca.acct), vault.PurposePassword, by); err != nil {
 		if errors.Is(err, vault.ErrNotFound) {
 			return fmt.Errorf("link of %q: %w", ca.acct.Name(), api.ErrNotFound)
 		}
@@ -633,21 +633,32 @@ func (c *controller) Admins() ([]webapi.Admin, error) {
 	if err != nil {
 		return nil, vaultAPIError(err)
 	}
-	totps, err := v.twofa.TOTPKeys()
+	origins, err := v.twofa.TOTPOrigins()
 	if err != nil {
 		return nil, vaultAPIError(err)
 	}
-	links, err := v.twofa.Links()
+	links, err := v.twofa.Links(vault.PurposeConsole)
 	if err != nil {
 		return nil, vaultAPIError(err)
+	}
+	var consoles map[string]time.Time
+	if v.pw != nil {
+		if consoles, err = v.pw.ConsolePasswords(); err != nil {
+			return nil, vaultAPIError(err)
+		}
 	}
 	out := make([]webapi.Admin, 0, len(admins))
 	for i := range admins {
 		a := &admins[i].Account
-		key := adminKeyPrefix + a.Key()
-		adm := webapi.Admin{Account: a.Name(), Key: a.Key(), Role: admins[i].Role, Access: api.AccessOK, Blocked: v.blocks.BlockedAccount(a), TOTP: totps[key]}
+		key := a.Key()
+		origin, totp := origins[key]
+		adm := webapi.Admin{Account: a.Name(), Key: key, Role: admins[i].Role, Access: api.AccessOK, Blocked: v.blocks.BlockedAccount(a),
+			TOTP: totp, TOTPOrigin: origin, ConsolePasswordApplies: v.pw != nil}
 		if r := a.Refusal(v.now(), d.cfg.Directory.RespectLockout); r != "" {
 			adm.Access = r
+		}
+		if t, ok := consoles[key]; ok {
+			adm.ConsolePassword = &t
 		}
 		if l, ok := links[key]; ok {
 			adm.Link = &api.UserLinkInfo{Purpose: l.Purpose, By: l.By, Created: l.Created, Expires: l.Expires}
@@ -665,7 +676,12 @@ func (c *controller) Admins() ([]webapi.Admin, error) {
 }
 
 // AdminLink implements webapi.Panel: the link an administrator from the
-// directory connects the 2FA of the panel with (SPEC §19.2).
+// directory sets the console password with (server.mode = vault or
+// standalone) and connects the authenticator app with (SPEC §32.1,
+// §32.2). With the app connected with a link, the link in vault and
+// standalone mode asks for a code from it and keeps it; in proxy mode,
+// where the link has no password to set, it connects a new app in place
+// of the old one.
 func (c *controller) AdminLink(_ context.Context, account, by string) (api.UserLink, error) {
 	d, v, err := c.adminStore()
 	if err != nil {
@@ -681,7 +697,7 @@ func (c *controller) AdminLink(_ context.Context, account, by string) (api.UserL
 	if !d.adminAllowed(v, &adm.Account) {
 		return api.UserLink{}, fmt.Errorf("%w: account %q has no access", api.ErrBadRequest, adm.Account.Name())
 	}
-	l, err := v.twofa.CreateLink(adminVaultAccount(&adm.Account), vault.PurposeAdmin2FA, by)
+	l, err := v.twofa.CreateLink(vaultAccount(adm.Account), vault.PurposeConsole, by)
 	if err != nil {
 		return api.UserLink{}, vaultAPIError(err)
 	}

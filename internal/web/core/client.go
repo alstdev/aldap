@@ -72,6 +72,13 @@ var (
 	// ErrPolicy: the password policy refuses a new password; Error.Rules
 	// names the rules.
 	ErrPolicy = errors.New("core: password refused by the policy")
+	// ErrStep: a step of a console link was taken out of order; the link
+	// starts again from its first step.
+	ErrStep = errors.New("core: start the link again")
+	// ErrTOTPRequired: the password of an account with a role in the
+	// console was right, but no authenticator app is connected with a
+	// link from an administrator.
+	ErrTOTPRequired = errors.New("core: authenticator app connected with a link required")
 )
 
 // Error is a refusal of the core.
@@ -114,7 +121,7 @@ var codeErrors = map[string]error{
 	"csrf_failed": ErrCSRF, "store_locked": ErrStoreLocked, "policy": ErrPolicy,
 	"notice_required": ErrNoticeRequired, "notice_changed": ErrNoticeChanged, "unchanged": ErrUnchanged,
 	"controller_required": ErrControllerRequired, "request_open": ErrRequestOpen, "request_closed": ErrRequestClosed,
-	"no_copy": ErrNoCopy, "breach_closed": ErrBreachClosed,
+	"no_copy": ErrNoCopy, "breach_closed": ErrBreachClosed, "link_step": ErrStep, "totp_required": ErrTOTPRequired,
 	// A refused token or source is a fault of the deployment, not of the
 	// person: the page says the service is not available.
 	"unauthorized": ErrUnavailable, "forbidden_source": ErrUnavailable, "wrong_role": ErrUnavailable,

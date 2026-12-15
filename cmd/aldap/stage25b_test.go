@@ -28,8 +28,8 @@ func (c *policyCore) PortalInfo(context.Context, webcore.Caller) (webcore.Portal
 	return c.info, nil
 }
 
-func (c *policyCore) PortalLinkCheck(context.Context, webcore.Caller, string, string) (int, error) {
-	return 0, nil
+func (c *policyCore) PortalLinkCheck(context.Context, webcore.Caller, string, string) (webcore.PortalLink, error) {
+	return webcore.PortalLink{}, nil
 }
 
 // script returns the script of the pages as the web container serves it.

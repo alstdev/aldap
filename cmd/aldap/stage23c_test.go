@@ -39,6 +39,13 @@ type pageRun struct {
 	*panelRun
 }
 
+// pageGroups gives the console roles of the user page tests: only the
+// members of Directors (alice.adams, frank.foster) hold one, so the other
+// accounts of the fixture are users of the page without a role, whose
+// sign-in needs no authenticator app connected with a link (SPEC §32.1).
+const pageGroups = `admin_group = "CN=Directors,CN=Users,DC=test,DC=aldap"
+`
+
 // startPage starts a vault-mode daemon with the user page; appExtra
 // continues [profile.app] (the transition period).
 func startPage(t *testing.T, appExtra string) *pageRun {
@@ -49,11 +56,17 @@ func startPage(t *testing.T, appExtra string) *pageRun {
 // startPageWith is startPage with further keys of [web.portal].
 func startPageWith(t *testing.T, appExtra, portalExtra string) *pageRun {
 	t.Helper()
+	return &pageRun{panelRun: startPanelGroups(t, "vault", pageGroups, pageClient(t)+portalExtra, appExtra)}
+}
+
+// pageClient is the [[web.client]] of the user page and its [web.portal].
+func pageClient(t *testing.T) string {
+	t.Helper()
 	tokenFile := filepath.Join(t.TempDir(), "page-token")
 	if err := os.WriteFile(tokenFile, []byte(tPageToken+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	extra := fmt.Sprintf(`[[web.client]]
+	return fmt.Sprintf(`[[web.client]]
 name = "page"
 role = "portal"
 token_file = %q
@@ -62,8 +75,7 @@ session_idle = "5m"
 session_max = "30m"
 org_name = "Example Org"
 support_contacts = "Help desk\nroom 12"
-`, tokenFile) + portalExtra
-	return &pageRun{panelRun: startPanelApp(t, "vault", extra, appExtra)}
+`, tokenFile)
 }
 
 // page calls the user page and decodes a 2xx answer into out.
@@ -617,10 +629,8 @@ func TestStage23c_NameForms(t *testing.T) {
 	}
 
 	// The panel: the same with two administrators.
-	p.r.setOwnPassword(t, "alice.adams", aliceOwn)
-	p.r.setOwnPassword(t, "dan.davis", danOwn)
 	p.connect2FA(t, "alice.adams")
-	p.connect2FA(t, "dan.davis")
+	p.connect2FA(t, "frank.foster")
 	panel := func(name, password, account string) int {
 		status, _ := p.call(t, http.MethodPost, "/v1/web/admin/login", webCall{
 			body: webapi.LoginRequest{Kind: webapi.KindDirectory, Username: name, Password: password, Code: p.code(account)}})
@@ -631,14 +641,14 @@ func TestStage23c_NameForms(t *testing.T) {
 			t.Fatalf("wrong password in the panel: %d", status)
 		}
 	}
-	if status := panel(`alice.adams@x\dan.davis`, danOwn, "dan.davis"); status != http.StatusOK {
+	if status := panel(`alice.adams@x\frank.foster`, consolePass("frank.foster"), "frank.foster"); status != http.StatusOK {
 		t.Fatalf("sign-in to the panel under a prefixed name: %d", status)
 	}
 	if status := panel(`one=\alice.adams`, "S3CR3T-wrong-guess", "alice.adams"); status != http.StatusUnauthorized {
 		t.Fatalf("wrong password in the panel under a prefixed name: %d", status)
 	}
 	for _, name := range []string{"alice.adams", `two=\alice.adams`, "alice.adams@test.aldap"} {
-		status := panel(name, aliceOwn, "alice.adams")
+		status := panel(name, consolePass("alice.adams"), "alice.adams")
 		p.refused(t, "a locked administrator as "+name, name, status, webapi.ReasonBlocked)
 	}
 }

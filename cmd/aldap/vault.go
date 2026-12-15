@@ -208,6 +208,7 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 	}
 	if !st.Locked() {
 		v.loadDirectory()
+		v.mergeTOTP()
 	}
 	if v.own != nil {
 		v.wg.Add(1)
@@ -494,6 +495,7 @@ func (v *vaultState) unlocked() {
 	v.ev.Emit(events.Event{Event: events.StoreUnlocked, Level: events.LevelLow, Data: map[string]any{"reason": reasonUnlocked}})
 	log.Info("store unlocked")
 	v.loadDirectory()
+	v.mergeTOTP()
 	v.keys.load()
 	v.loadReplicas()
 	select {
@@ -501,6 +503,30 @@ func (v *vaultState) unlocked() {
 	default:
 	}
 	v.kickNT()
+}
+
+// mergeTOTP brings the 2FA records written before one 2FA per account to
+// one secret per account (SPEC §32.1). It runs at every unlock and
+// changes nothing in a store already moved.
+func (v *vaultState) mergeTOTP() {
+	if v.twofa == nil {
+		return
+	}
+	names := map[string]string{}
+	if admins, err := v.selection(); err == nil {
+		for i := range admins {
+			names[admins[i].Account.Key()] = admins[i].Account.Name()
+		}
+	}
+	rep, err := v.twofa.MergeTOTP(func(key string) string { return names[key] })
+	log := v.logger()
+	if err != nil {
+		log.Error("2FA records not moved to one per account: the console refuses the 2FA not moved", "err", err)
+		return
+	}
+	if rep.Changed() {
+		log.Info("2FA records moved to one per account", "merged", rep.Merged, "moved", rep.Moved, "self", rep.Self, "links_revoked", rep.Links)
+	}
 }
 
 // unlockNow is aldapctl store unlock: one more request for the second

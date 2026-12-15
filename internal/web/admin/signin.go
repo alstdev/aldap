@@ -27,15 +27,18 @@ type signInPage struct {
 	UsernameHint  string
 	PasswordLabel string
 	PasswordHint  string
-	// Connect shows the way to connect 2FA by a link.
-	Connect bool
-	Notice  string
-	Error   string
+	// Connect shows the way to sign in with a link; FirstQuestion and
+	// FirstLink are its texts.
+	Connect                  bool
+	FirstQuestion, FirstLink string
+	Notice                   string
+	Error                    string
 }
 
 var (
 	kindKeys   = map[string]string{core.KindDirectory: "signin.kind.directory", core.KindEmergency: "signin.kind.emergency"}
-	noticeKeys = map[string]string{"out": "signin.notice.out", "ended": "signin.notice.ended", "connected": "signin.notice.connected"}
+	noticeKeys = map[string]string{"out": "signin.notice.out", "ended": "signin.notice.ended", "connected": "signin.notice.connected",
+		"link-done": "signin.notice.link_done", "console-password": "signin.notice.console_password"}
 )
 
 // newSignIn builds the sign-in page for the account kind asked for.
@@ -79,12 +82,14 @@ func (h *Handler) newSignIn(w http.ResponseWriter, r *http.Request, kind string)
 	case p.Kind == core.KindEmergency:
 		p.UsernameHint = p.T("signin.username.hint.emergency")
 		p.PasswordLabel, p.PasswordHint = p.T("signin.password.label.emergency"), p.T("signin.password.hint.emergency")
-	case core.OwnPasswords(info.Mode):
+	case info.Password == core.PasswordConsole:
 		p.UsernameHint = p.T("signin.username.hint.directory")
-		p.PasswordLabel, p.PasswordHint = p.T("signin.password.label.vault"), p.T("signin.password.hint.vault")
+		p.PasswordLabel, p.PasswordHint = p.T("signin.password.label.console"), p.T("signin.password.hint.console")
+		p.FirstQuestion, p.FirstLink = p.T("signin.first.question_console"), p.T("signin.first.link_console")
 	default:
 		p.UsernameHint = p.T("signin.username.hint.directory")
-		p.PasswordLabel, p.PasswordHint = p.T("signin.password.label.proxy"), p.T("signin.password.hint.proxy")
+		p.PasswordLabel, p.PasswordHint = p.T("signin.password.label.directory"), p.T("signin.password.hint.directory")
+		p.FirstQuestion, p.FirstLink = p.T("signin.first.question"), p.T("signin.first.link")
 	}
 	p.Connect = p.Kind == core.KindDirectory
 	return p

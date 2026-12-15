@@ -36,11 +36,12 @@ type Core interface {
 	PortalSession(ctx context.Context, who core.Caller) (core.PortalSession, error)
 	PortalLogout(ctx context.Context, who core.Caller) error
 	PortalAccount(ctx context.Context, who core.Caller) (core.PortalAccount, error)
-	PortalLinkCheck(ctx context.Context, who core.Caller, username, link string) (int, error)
+	PortalLinkCheck(ctx context.Context, who core.Caller, username, link string) (core.PortalLink, error)
 	PortalLinkNotice(ctx context.Context, who core.Caller, username, link string, version int) error
 	PortalNotice(ctx context.Context, who core.Caller, lang string) (core.Notice, error)
 	PortalNoticeAck(ctx context.Context, who core.Caller, version int) (core.PortalSession, error)
-	PortalLinkPassword(ctx context.Context, who core.Caller, username, link, password string) error
+	PortalLinkPassword(ctx context.Context, who core.Caller, username, link, password, code string) error
+	PortalCloseMerged(ctx context.Context, who core.Caller) error
 	PortalSetPassword(ctx context.Context, who core.Caller, password string) error
 	PortalChangePassword(ctx context.Context, who core.Caller, current, code, password string) error
 	PortalTOTPStart(ctx context.Context, who core.Caller) (core.Enrolment, error)
@@ -70,6 +71,8 @@ const (
 	// shows its secret once; pathAppConfirm takes the first code.
 	pathApp        = "/app"
 	pathAppConfirm = "/app/confirm"
+	// pathMerged closes the notice that the 2FA codes became one.
+	pathMerged = "/totp/merged"
 )
 
 // Bounds of the form values.
@@ -154,13 +157,13 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("GET "+pathApp, h.appPage)
 	h.mux.HandleFunc("POST "+pathApp, h.appStart)
 	h.mux.HandleFunc("POST "+pathAppConfirm, h.appConfirm)
+	h.mux.HandleFunc("POST "+pathMerged, h.closeMerged)
 	h.mux.HandleFunc("GET "+pathDetails, h.detailsPage)
 	h.mux.HandleFunc("POST "+pathDetails, h.details)
 	h.mux.HandleFunc("GET "+pathKeyNew, h.keyNewPage)
 	h.mux.HandleFunc("POST "+pathKeyNew, h.keyNew)
 	h.mux.HandleFunc("GET "+pathKeyRemove, h.keyRemovePage)
 	h.mux.HandleFunc("POST "+pathKeyRemove, h.keyRemove)
-	h.mux.HandleFunc("GET "+pathLicenses, h.licenses)
 	h.mux.HandleFunc("GET "+pathRequestNew, h.requestNewForm)
 	h.mux.HandleFunc("POST "+pathRequestNew, h.requestCreate)
 	h.mux.HandleFunc("GET "+pathRequest, h.requestView)
@@ -224,6 +227,12 @@ type page struct {
 	Org string
 	// Support is the line about the IT support.
 	Support string
+	// Home is where the name of the organization in the header leads:
+	// the account with a session, the sign-in without one or from a step
+	// of the sign-in (SPEC §32.7).
+	Home string
+	// Sub is the line under the name of the organization.
+	Sub string
 	// Terms is the address of the terms of use; empty = no link.
 	Terms string
 	// NoticeLink shows the link to the data processing notice: a version
@@ -265,6 +274,11 @@ func (h *Handler) start(w http.ResponseWriter, r *http.Request, titleKey string)
 	p := &page{Page: h.render.NewPage(r, h.cookies.FormToken(w, r))}
 	p.Body = "centered"
 	p.Support = p.T("portal.support.none")
+	p.Home = pathSignIn
+	if id, _ := h.cookies.Session(r); id != "" && !stepPaths[r.URL.Path] {
+		p.Home = pathHome
+	}
+	p.Sub = p.T("portal.sub.vault")
 	info, err := h.coreInfo(r)
 	if err != nil {
 		h.log.Warn("the core did not describe the user page", "err", err)
@@ -280,9 +294,27 @@ func (h *Handler) start(w http.ResponseWriter, r *http.Request, titleKey string)
 			p.Terms = info.TermsURL
 		}
 		p.NoticeLink = info.Notice > 0
+		p.Sub = subtitle(p.Page, info)
 	}
 	p.setTitle(p.T(titleKey))
 	return p
+}
+
+// stepPaths are the pages of the steps of a sign-in: the header leads
+// from them to the sign-in, never past a step.
+var stepPaths = map[string]bool{pathCode: true, pathNew: true, pathNoticeStep: true}
+
+// subtitle is the line under the name of the organization: the one set
+// in [web.portal] subtitle for the language of the page, else the one of
+// the mode (SPEC §32.7).
+func subtitle(p *ui.Page, info core.PortalInfo) string {
+	if s := info.Subtitle[p.Lang]; s != "" {
+		return s
+	}
+	if info.Standalone {
+		return p.T("portal.sub.standalone")
+	}
+	return p.T("portal.sub.vault")
 }
 
 // setTitle names the document: the page and the organization. The user

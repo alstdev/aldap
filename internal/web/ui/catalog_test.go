@@ -136,6 +136,13 @@ func TestCatalogs_Ukrainian(t *testing.T) {
 			}
 		}
 	}
+	// The web interface of administrators is the admin console, never
+	// a panel, in Ukrainian (SPEC §32.8).
+	for _, text := range b.Catalog(LangUK).Texts() {
+		if strings.Contains(strings.ToLower(text), "панел") {
+			t.Errorf("uk names the console a panel: %q", text)
+		}
+	}
 	if got := b.Catalog(LangUK).T("menu.lang.en"); got != "English" {
 		t.Errorf("menu.lang.en in uk = %q", got)
 	}

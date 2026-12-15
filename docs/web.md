@@ -198,8 +198,9 @@ from the pages, not merely disabled.
 
 | Page | Address | Shows |
 |---|---|---|
-| Sign-in | `/sign-in` | name, password and 2FA code in one form; the answer to a refused sign-in is the same whatever the cause |
-| Connecting 2FA | `/connect` | the one-time link of an administrator, then the QR code and the key for the authenticator application and the check of the first code |
+| Sign-in | `/sign-in` | name, password and 2FA code in one form; the answer to a refused sign-in is the same whatever the cause. An administrator from the directory types the console password in `vault` and `standalone` and the work password in `proxy` |
+| Console link | `/connect` | the name and the code of the one-time link of an administrator; then, in `vault` and `standalone`, the new console password and its repeat (with a code of the authenticator app when one is already connected with a link); then, when no app is connected with a link, the QR code and the key for the authenticator application and the check of the first code |
+| Your console sign-in | `/account` | for an administrator from the directory: when the console password was set, how the authenticator app was connected, and in `vault` and `standalone` the change of the console password (the current one, a code of the app, the new one and its repeat). The name in the top line leads here; the emergency administrator has no such page |
 | Overview | `/` | directory servers, directory copy and an update on hold, password storage, blocks, applications, the ten latest events, settings weaker than recommended |
 | Users | `/users` | the accounts of the directory copies, 25 on a page: access, own password, authenticator app, last sign-in; search by name (`q`), filters (`filter`: `blocked`, `disabled`, `no_password`, `locked`; in `standalone` `moved_no_password`, the moved users without a password, while there are any) with the number of accounts behind each, pages (`page`) |
 | Card of a user | `/users/card?account=<DN>` | access in the directory and here, who blocked the account and why, temporary locks, own password (where a moved password came from, «Must be changed» for one that breaks the rules, and for a moved user without one until when signing in with the password of the directory server keeps it), authenticator app, the history the event buffer still holds; for the role `admin` with `[store]` the log of actions with personal data, five entries on a page (`log=<page>`) |
@@ -207,7 +208,7 @@ from the pages, not merely disabled.
 | Locks | `/locks` | temporary locks of accounts and addresses; blocks set here with the reason, the author and the end |
 | Events | `/events` | the 200 newest events of the buffer; `show` selects a group: `sign-ins`, `blocks`, `attacks`, `passwords`, `administrators`, `service` |
 | Applications | `/apps` | name, port, protocol, directory, base, directory copy, sign-ins today; in `vault` and `standalone` also where passwords are checked, the 2FA code, the transition period (not in `standalone`) and the accounts without a password |
-| Administrators | `/admins` | the accounts with a role in the panel: role, access, whether the 2FA of the panel is connected or a link for it is valid |
+| Administrators | `/admins` | the accounts with a role in the panel: role, access, the console password (in `vault` and `standalone`: set or not), whether an authenticator app is connected with a link or a console link is valid |
 | Settings | `/settings` | the values in force, for the role `admin` as a form: lifetime of one-time links; in `vault` and `standalone` also the password policy, the password generator, the texts of the password page and the address of its terms of use (`https://` only), and the state of the NT hashes, read-only (`docs/vault.md` «NT hashes»); in `vault` and `standalone` also «Personal data»: the name of the data controller, the contact for questions about personal data and the terms in days, each with its bounds |
 | Data processing notice | `/privacy/notice` | in `vault` and `standalone`, for the role `admin`, under the menu item «Personal data»: the version in force and how many people read it, why it is out of date, the draft texts in Ukrainian and English, the parts that the service fills in itself, the publication of the next version and the export of the records of who read which version |
 | Preview of the notice | `/privacy/notice/preview?lang=uk\|en` | the next version of the notice as people will see it, in the chosen language |
@@ -220,7 +221,7 @@ from the pages, not merely disabled.
 | Data breach | `/privacy/breaches/breach?id=<id>` | while it is open, the countdown to the notification of the supervisory authority and what to do when it has ended; the facts as a form (what happened, when it was learned, what data, whose, how many people, the effects, the measures, the decisions on notifying the authority and the people, and why) with «Save»; the summary and «Close the breach»; once closed, the date and the summary, the facts still correctable |
 | New data breach | `/privacy/breaches/new` | the same form, with the time of learning set to now |
 | Compliance | `/privacy/compliance` | the fifth tab of «Personal data»: eight items with their state and what is missing, each that needs an action linked to the page of its fix; «Mark» for the backup; the export of the register of processing in the language of the page, with a 2FA code. The page blocks nothing |
-| Licences | `/licenses` | the licence of the program and of every third-party component built into the container, each with its full text: the list of the user page. Any role; no menu item, the bottom line leads here |
+| Licences | `/licenses` | the licence of the program and of every third-party component built into the container, each with its full text. Any role; no menu item, the bottom line leads here |
 
 An address the pages do not link (an unknown filter, a page number that is not a number, an account
 the copies do not hold) answers «not found». Names and other values of the directory are shown as
@@ -230,7 +231,18 @@ Without `[store]` the page of locks has no blocks, the page of administrators is
 what administrators from the directory need, and the settings page shows the lifetime of links
 from the configuration file.
 
-An administrator without connected 2FA cannot sign in; the 2FA of the panel cannot be switched off.
+An administrator from the directory signs in with an authenticator app connected with a console
+link, and in `vault` and `standalone` with the console password the same link set (SPEC §32.1,
+§32.2). An app connected on the user page does not open the panel; a console link replaces it, and
+the user page then asks for the code of the new one. The console password differs from the work
+password: an administrator never learns it, and a new console link sets a new one. An
+administrator without them cannot sign in; the 2FA of the panel cannot be switched off.
+
+The card of a user with a role in the panel has the block «Console sign-in»: the console password
+(set or not, in `vault` and `standalone`), how the authenticator app was connected and the valid
+console link. Only the role `admin` creates a console link there and resets the authenticator app of
+an account with a role; the link is shown once as the full address of the page `/connect` with the
+code after `#`.
 
 In `server.mode = "standalone"` the menu has the items Directory, Groups, Fields and Import, and the pages
 below manage the own directory (SPEC §25.8). The list of users then shows the accounts of the whole
@@ -384,9 +396,14 @@ SPEC §22. The user page works in `server.mode = "vault"` and `"standalone"`; th
 `docs/web-api.md`. The pages show the name of the organisation and the contacts of the IT support
 from the settings of the panel, and never the name of the product.
 
+The top line holds the name of the organisation with a line under it: «Sign-in for work
+applications» in `vault`, «Work account» in `standalone`, or the text of `[web.portal] subtitle`
+(`uk`, `en`; a language without a text takes the one of the mode). The name leads to the account
+page, and on the steps of the sign-in to the sign-in page.
+
 | Page | Address | Shows |
 |---|---|---|
-| Sign-in | `/sign-in` | name and password; during a transition period, the hint about the current work password |
+| Sign-in | `/sign-in` | name and password; during a transition period, the hint about the current work password. An account with a role in the panel and no authenticator app connected with a console link gets, after a right password, the page «An authenticator app is needed», which asks to get a link from an administrator; it is not counted as a failed sign-in |
 | 2FA code | `/sign-in/code` | the second step of the sign-in of an account with an authenticator app: the code, «Sign in with another account», the contacts of the IT support |
 | Setting a password | `/set-password` | step 1: the name and the code of a password link; a password link leads here with its code after `#` |
 | New password | `/set-password/new`, `/new-password` | the rules of the password policy in force with the full list of symbols, the new password and its repeat. The first address is step 2 of a password link; the second one is for an account that signed in with its current work password during a transition period, or whose password must be changed (with the reason above the form) |
@@ -400,15 +417,14 @@ from the settings of the panel, and never the name of the product.
 | Data processing notice | `/notice` | the version in force, without sign-in; «not found» before the first version |
 | New data request | `/requests/new` | the four types (a copy of the data, correcting, deleting or restricting, an objection); a type that waits for an answer is disabled; the comment, required for every type except a copy |
 | Data request | `/request?id=<id>` | the type, when it was sent, the comment of the person; while it is open, the date by which the answer appears; then the date of the answer, the decision, the answer, where to write when the person disagrees and that a complaint can go to the personal data protection authority or a court. A ready copy of data: when the request was sent, when the copy became ready, until when it can be downloaded, that it is downloaded once, the current password, the 2FA code when connected and «Download the copy» (`POST /request/copy`); then whether it was downloaded or its term passed. A request of another person is «not found» |
-| Licences | `/licenses` | the licence of the program and of every third-party component built into the container, each with its full text. The page needs no sign-in and works while the core does not answer; every other page links to it at the bottom |
 
 In the password link flow the person who has not read the version in force reads it after the
 name and the code of the link and before the new password (`POST /set-password/notice`). A
 published version is read once by each person; a new version is read at the next sign-in.
 
-The bottom line of every page but the licences holds «Data processing notice» while a version is
-in force, «Terms of use» when `[web.portal] terms_url`
-(or its value in the settings of the panel) is set, and «Licences». The terms link leaves the site
+The bottom line of every page holds «Data processing notice» while a version is in force and
+«Terms of use» when `[web.portal] terms_url` (or its value in the settings of the panel) is set.
+The licences are in the panel only. The terms link leaves the site
 with `rel="noopener noreferrer"`; only an `https://` address is accepted, by the configuration and
 by the form of the panel. The user page shows no version.
 
@@ -447,6 +463,10 @@ by the form of the panel. The user page shows no version.
   from the settings and the account name; without that name, by the account name alone.
 - An account with a connected authenticator app is not offered a second one; the app is
   disconnected by an administrator in the panel.
+- An account with a role in the panel connects no app on this page: its app is the one connected
+  with a console link, and the account page says so. A password link of such an account asks for a
+  code of that app. When the apps of the panel and of this page became one at an upgrade, the
+  account page says so once; «Close» (`POST /totp/merged`) removes the notice.
 
 In `server.mode = "standalone"` the account page of a user of the own directory also shows:
 

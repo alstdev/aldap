@@ -158,8 +158,15 @@ type Admin struct {
 	// Access is the state in the directory.
 	Access  string `json:"access"`
 	Blocked bool   `json:"blocked"`
-	// TOTP reports the connected 2FA of the panel.
-	TOTP bool      `json:"totp"`
+	// TOTP reports a connected authenticator app, TOTPOrigin how it was
+	// connected: link (the only one the console accepts) or self.
+	TOTP       bool   `json:"totp"`
+	TOTPOrigin string `json:"totp_origin,omitempty"`
+	// ConsolePassword is when the console password was set;
+	// ConsolePasswordApplies tells that the console asks for one.
+	ConsolePassword        *time.Time `json:"console_password,omitempty"`
+	ConsolePasswordApplies bool       `json:"console_password_applies"`
+	// Link is the valid link for signing in to the console.
 	Link *LinkInfo `json:"link,omitempty"`
 }
 

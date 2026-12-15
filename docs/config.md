@@ -305,6 +305,9 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `web.portal.support_contacts` | string |  | Whom a user asks for help, shown on the user page (at most 512 characters; line breaks allowed). |
 | `web.portal.base_url` | string |  | Address of the user page as people open it: https://host or https://host:port. When set, a created password link is given as a full address; without it, as its code alone. |
 | `web.portal.terms_url` | string |  | Address of the terms of use, linked at the bottom of the user page (https:// only, at most 2048 characters). Without it the page has no such link. |
+| `web.portal.subtitle` | table |  | Line under the name of the organization in the header of the user page, by language; a language without one gets the line of the mode. |
+| `web.portal.subtitle.uk` | string |  | Ukrainian line (at most 128 characters). |
+| `web.portal.subtitle.en` | string |  | English line (at most 128 characters). |
 | `privacy` | table |  | Personal data (server.mode = vault or standalone): the controller and the contact of the data processing notice, the terms of keeping and deleting data and the guard of mass actions. An administrator may change them in the console; a value kept in the store takes precedence. |
 | `privacy.controller_name` | string |  | Name of the organization that processes the data of people, shown in the data processing notice (at most 128 characters). Empty: the organization name of the user page. |
 | `privacy.contact` | string |  | E-mail address or phone for the requests and questions of people about their data, shown in the notice (at most 256 characters). |

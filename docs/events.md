@@ -157,11 +157,14 @@ account is the envelope field `account`.
 | `password_set` | low | `via`: `link`, `self_enroll` |
 | `password_changed` | low | `via`: `change` (the user page), `ldap` (Password Modify or a replace of `userPassword`, SPEC §26.4) |
 | `password_captured` | low | `via`: `ldap` (a bind of an application; `profile` names its profile), `web` (the user page). A password the directory the account was moved from accepted, kept as its own password until `migration.capture_until` (SPEC §26.3) |
-| `password_link_created` | medium | `purpose` (`password`, `admin_2fa`), `by`, `expires` (RFC 3339) |
+| `password_link_created` | medium | `purpose` (`password`; `console`: a console link, SPEC §32.1), `by`, `expires` (RFC 3339) |
 | `password_link_used` | low | `purpose`, `by` (who created the link), `expires` |
-| `password_link_revoked` | low; medium for `attempts` | `purpose`, `by`, `expires`, `reason`: `replaced`, `attempts`, `expired`, `revoked` |
-| `totp_enrolled` | low | `by` |
+| `password_link_revoked` | low; medium for `attempts` | `purpose`, `by`, `expires`, `reason`: `replaced`, `attempts`, `expired`, `revoked`, `upgrade` (a link for the 2FA of the admin console made before one 2FA per account), `role` (a console link of an account that lost its role in the admin console) |
+| `totp_enrolled` | low | `by`; `origin`: `link` (a console link) or `self` (the user page) |
 | `totp_reset` | medium | `by` |
+| `totp_merged` | low | `kept`: `link`; `both`: the account had an app of the admin console and one of the user page. At an upgrade the record of the 2FA of the admin console became the one record of the account, connected with a link (SPEC §32.1) |
+| `console_password_set` | medium | `by`: the administrator who created the console link, or the account itself on the page «Your console sign-in» (SPEC §32.2) |
+| `console_password_removed` | medium | `reason`: `role` — the account left the role groups of `[web.admin]`; a role given again needs a new console link (SPEC §32.2) |
 | `self_enrolled` | medium | `profile`: the profile whose transition period let the account sign in to the user page with the password of the directory and set its own |
 
 A refused change of the own password over LDAP sends `op_denied` with `data.op` (`password_modify`,
@@ -188,7 +191,7 @@ password, 2FA code, session identifier or token is ever part of an event.
 | `event` | level | `data` |
 |---|---|---|
 | `web_login_ok` | low | `app` (`admin`, `portal`), `kind` (`emergency`, `directory`, `user`) |
-| `web_login_fail` | medium | `app`, `kind`; envelope `reason`: `invalid_credentials`, `totp_invalid`, `blocked`, `unavailable` (this kind of account cannot sign in here, or the directory or the store could not be asked), `step_up_invalid` (a wrong code for a sensitive action), `totp_not_enrolled` (an administrator from the directory without the 2FA of the panel), `no_access` (disabled or expired in the directory, or blocked here), `link_invalid` (a wrong name or code of a link: for connecting the 2FA of the panel, or for setting a password on the user page), `no_local_password` (user page: the account has no own password and no transition period runs) |
+| `web_login_fail` | medium | `app`, `kind`; envelope `reason`: `invalid_credentials`, `totp_invalid`, `blocked`, `unavailable` (this kind of account cannot sign in here, or the directory or the store could not be asked), `step_up_invalid` (a wrong code for a sensitive action), `totp_not_enrolled` (an administrator from the directory without the 2FA of the admin console), `no_access` (disabled or expired in the directory, or blocked here), `link_invalid` (a wrong name or code of a link: for connecting the 2FA of the admin console, or for setting a password on the user page), `no_local_password` (user page: the account has no own password and no transition period runs), `no_console_password` (admin console in `vault` and `standalone`: the administrator has no console password yet), `totp_required` (user page: the password was right, but an account with a role in the admin console has no 2FA connected with a link; not counted as a failure) |
 | `web_blocked` | medium | `app`, `target` (`ip`, `account`), `key` (for `ip`: the address; an IPv6 address as its `/64` network; for `account`: `name/key` — the account name and the account key — when the typed name denotes an account, otherwise the name as typed), `until` (RFC 3339) |
 
 A sign-in to the user page with 2FA emits `web_login_ok` after the code, not after the password.

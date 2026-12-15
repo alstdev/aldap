@@ -129,17 +129,19 @@ func (h *Handler) linkCheck(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	notice, err := h.core.PortalLinkCheck(r.Context(), h.anonymous(r), p.Username, p.Code)
+	link, err := h.core.PortalLinkCheck(r.Context(), h.anonymous(r), p.Username, p.Code)
 	if err != nil {
 		h.linkRefused(w, p, err, "portal.link.invalid")
 		return
 	}
-	if notice > 0 {
+	if link.Notice > 0 {
 		// The person reads the notice before the new password.
 		h.linkNotice(w, r, p)
 		return
 	}
-	h.render.Render(w, http.StatusOK, "new", h.buildNew(p.page, pathLinkNew, p.Username, p.Code))
+	np := h.buildNew(p.page, pathLinkNew, p.Username, p.Code)
+	np.TOTP = link.Code
+	h.render.Render(w, http.StatusOK, "new", np)
 }
 
 // linkPassword is the second step: the new password with the pair of the
@@ -150,11 +152,14 @@ func (h *Handler) linkPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	np := h.buildNew(p.page, pathLinkNew, p.Username, p.Code)
+	// Whether a code is asked only shapes the page again after a
+	// refusal; the core asks for it itself (SPEC §32.1).
+	np.TOTP = r.PostForm.Get("with_code") == "1"
 	password, ok := h.typedPassword(w, r, &np)
 	if !ok {
 		return
 	}
-	err := h.core.PortalLinkPassword(r.Context(), h.anonymous(r), p.Username, p.Code, password)
+	err := h.core.PortalLinkPassword(r.Context(), h.anonymous(r), p.Username, p.Code, password, field(r, "otp", codeDigits))
 	switch {
 	case err == nil:
 		// Every session of the account ended in the core; the browser
@@ -163,6 +168,10 @@ func (h *Handler) linkPassword(w http.ResponseWriter, r *http.Request) {
 		web.Redirect(w, pathSignIn+"?notice=saved")
 	case errors.Is(err, core.ErrPolicy):
 		h.policyRefused(w, &np, err)
+	case errors.Is(err, core.ErrCode):
+		np.TOTP = true
+		np.Error = np.T("portal.code.invalid")
+		h.render.Render(w, http.StatusUnauthorized, "new", np)
 	case errors.Is(err, core.ErrNoticeRequired):
 		// A version of the notice was published between the steps.
 		h.linkNotice(w, r, p)

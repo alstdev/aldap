@@ -82,7 +82,7 @@ func TestSignIn_MatchesMockups(t *testing.T) {
 	cases := []struct {
 		mockup, mode, target string
 	}{
-		{"admin-sign-in-vault.html", core.ModeVault, "/sign-in"},
+		{"admin-sign-in.html", core.ModeVault, "/sign-in"},
 		{"admin-sign-in-proxy.html", core.ModeProxy, "/sign-in"},
 		{"admin-sign-in-emergency.html", core.ModeVault, "/sign-in?account=emergency"},
 	}

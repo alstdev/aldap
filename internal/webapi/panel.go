@@ -65,11 +65,15 @@ type Panel interface {
 	UserBlock(ctx context.Context, account string, req BlockRequest, by string) (api.Block, error)
 	UserUnblock(ctx context.Context, account, by string) error
 	// UserLinkAs creates the link for setting a password (vault only) for
-	// an administrator of the panel with the given role: for an account
-	// with a role in the panel only the role admin may (SPEC §18.5).
+	// an administrator of the console with the given role: for an account
+	// with a role in the console only the role admin may (SPEC §18.5,
+	// §32.5).
 	UserLinkAs(ctx context.Context, account, by, role string) (api.UserLink, error)
 	UserLinkRevoke(ctx context.Context, account, by string) error
-	UserTOTPReset(ctx context.Context, account, by string) error
+	// UserTOTPResetAs resets the 2FA of an account for an administrator
+	// of the console with the given role: for an account with a role in
+	// the console only the role admin may (SPEC §32.1).
+	UserTOTPResetAs(ctx context.Context, account, by, role string) error
 	Locks() []Lock
 	Unlock(target, key string) error
 	Blocks() ([]api.Block, error)
@@ -314,18 +318,7 @@ type TransitionRequest struct {
 }
 
 // Admin is one account that has a role by the groups of the directory.
-type Admin struct {
-	Account string `json:"account"`
-	Key     string `json:"key"`
-	Role    string `json:"role"`
-	// Access is the access state in the directory (api.User.Access).
-	Access  string `json:"access"`
-	Blocked bool   `json:"blocked"`
-	// TOTP reports connected 2FA of the panel.
-	TOTP bool `json:"totp"`
-	// Link describes the valid link for connecting 2FA, if any.
-	Link *api.UserLinkInfo `json:"link,omitempty"`
-}
+type Admin = api.Admin
 
 // Settings are the values the panel may change (api.Settings): the same
 // set aldapctl settings reads and changes through /v1/settings.
@@ -549,7 +542,7 @@ func (s *Server) handleUserLinkRevoke(w http.ResponseWriter, r *http.Request, c 
 
 func (s *Server) handleUserTOTPReset(w http.ResponseWriter, r *http.Request, c *call) {
 	acct := c.params["account"]
-	s.change(w, c, ActionTOTPReset, acct, func(p Panel) error { return p.UserTOTPReset(r.Context(), acct, c.sess.account) })
+	s.change(w, c, ActionTOTPReset, acct, func(p Panel) error { return p.UserTOTPResetAs(r.Context(), acct, c.sess.account, c.sess.role) })
 }
 
 func (s *Server) handleLocks(w http.ResponseWriter, _ *http.Request, _ *call) {

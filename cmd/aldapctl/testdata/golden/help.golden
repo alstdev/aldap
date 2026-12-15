@@ -19,6 +19,7 @@ Commands:
   user totp-reset <account>      disconnect the 2FA of an account *
   user block <account>           block an account in every profile until removed or --for has passed *
   user unblock <account>         remove the ALDAP block of an account *
+  admins                         administrators of the admin console from the directory: role, access, console password, 2FA
   lockdown on|off                switch the global lockdown *
   events                         buffered events; --follow streams new ones
   indicators                     suspicious IPs and accounts with scores

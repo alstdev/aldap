@@ -75,6 +75,8 @@ func TestValidate_WebRules(t *testing.T) {
 		{"portal_url_space", "[web.portal]\nbase_url = \"https://password.example.org \"\n", "web.portal.base_url", "https://host"},
 		{"portal_url_long", "[web.portal]\nbase_url = \"https://" + strings.Repeat("a", 250) + ".example.org\"\n", "web.portal.base_url", "at most 255 characters"},
 		{"portal_org_newline", "[web.portal]\norg_name = \"Example\\nOrg\"\n", "web.portal.org_name", "control characters"},
+		{"portal_subtitle_long", "[web.portal.subtitle]\nuk = \"" + strings.Repeat("x", 129) + "\"\n", "web.portal.subtitle.uk", "at most 128 characters"},
+		{"portal_subtitle_newline", "[web.portal.subtitle]\nen = \"Help\\ndesk\"\n", "web.portal.subtitle.en", "control characters"},
 		{"portal_contacts_long", "[web.portal]\nsupport_contacts = \"" + strings.Repeat("x", 513) + "\"\n", "web.portal.support_contacts", "at most 512 characters"},
 		{"portal_contacts_control", "[web.portal]\nsupport_contacts = \"a\\u0007b\"\n", "web.portal.support_contacts", "control characters"},
 	}

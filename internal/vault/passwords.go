@@ -270,6 +270,13 @@ func (v *Vault) SetPasswordAfter(ctx context.Context, a Account, password []byte
 			return &PolicyError{Rules: []Rule{RuleHistory}}
 		}
 	}
+	same, err := v.sameAsConsole(ctx, a.Key, password)
+	if err != nil {
+		return err
+	}
+	if same {
+		return &PolicyError{Rules: []Rule{RuleOtherPassword}}
+	}
 	hash, err := v.h.hash(ctx, password)
 	if err != nil {
 		return err

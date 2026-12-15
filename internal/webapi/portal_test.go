@@ -713,8 +713,8 @@ func TestPortal_Routes(t *testing.T) {
 			t.Errorf("%s: a step without a session", name)
 		}
 	}
-	if n != 21 {
-		t.Errorf("%d calls of the page, want 21", n)
+	if n != 22 {
+		t.Errorf("%d calls of the page, want 22", n)
 	}
 }
 
@@ -876,6 +876,8 @@ func TestPortalRoutes_NoDirectoryChanges(t *testing.T) {
 		"POST " + portalPrefix + "password/change",
 		"POST " + portalPrefix + "totp/start",
 		"POST " + portalPrefix + "totp/confirm",
+		// Closing the notice that the 2FA codes became one (SPEC §32.1).
+		"POST " + portalPrefix + "totp/merged",
 	}
 	seen := map[string]bool{}
 	for _, r := range Routes() {

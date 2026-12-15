@@ -29,7 +29,7 @@ func (f *fixture) code(secret []byte) string {
 func (f *fixture) enroll(t *testing.T, a Account) []byte {
 	t.Helper()
 	secret := newSecret(t)
-	if err := f.v.EnrollTOTP(a, secret, f.code(secret), a.Name); err != nil {
+	if err := f.v.EnrollTOTP(a, secret, f.code(secret), a.Name, OriginSelf); err != nil {
 		t.Fatal(err)
 	}
 	return secret
@@ -50,7 +50,7 @@ func TestTOTP_Enroll(t *testing.T) {
 		wrong = "000001"
 	}
 	for _, c := range []string{wrong, "", "12345", "1234567", "abcdef"} {
-		if err := f.v.EnrollTOTP(alice, secret, c, alice.Name); !errors.Is(err, ErrCode) {
+		if err := f.v.EnrollTOTP(alice, secret, c, alice.Name, OriginSelf); !errors.Is(err, ErrCode) {
 			t.Fatalf("code %q: %v", c, err)
 		}
 	}
@@ -60,20 +60,20 @@ func TestTOTP_Enroll(t *testing.T) {
 	if len(f.ev.take()) != 0 {
 		t.Fatal("event for an unconfirmed secret")
 	}
-	if err := f.v.EnrollTOTP(alice, secret[:10], f.code(secret), alice.Name); err == nil {
+	if err := f.v.EnrollTOTP(alice, secret[:10], f.code(secret), alice.Name, OriginSelf); err == nil {
 		t.Fatal("short secret accepted")
 	}
-	if err := f.v.EnrollTOTP(Account{Name: "x"}, secret, f.code(secret), "x"); err == nil {
+	if err := f.v.EnrollTOTP(Account{Name: "x"}, secret, f.code(secret), "x", OriginSelf); err == nil {
 		t.Fatal("account without a key accepted")
 	}
 	code := f.code(secret)
-	if err := f.v.EnrollTOTP(alice, secret, code, alice.Name); err != nil {
+	if err := f.v.EnrollTOTP(alice, secret, code, alice.Name, OriginSelf); err != nil {
 		t.Fatal(err)
 	}
 	evs := f.ev.take()
 	schematestCheck(t, evs)
 	if len(evs) != 1 || evs[0].Event != events.TOTPEnrolled || evs[0].Account != alice.Name ||
-		!reflect.DeepEqual(evs[0].Data, map[string]any{"by": alice.Name}) {
+		!reflect.DeepEqual(evs[0].Data, map[string]any{"by": alice.Name, "origin": OriginSelf}) {
 		t.Fatalf("events: %+v", evs)
 	}
 	if ok, _ := f.v.TOTPEnrolled(alice.Key); !ok {
@@ -299,7 +299,7 @@ func TestTOTP_StoreFailures(t *testing.T) {
 	st, _, _, _ := newStore(t)
 	v := f.open(t, st)
 	secret := newSecret(t)
-	if err := v.EnrollTOTP(alice, secret, f.code(secret), alice.Name); !errors.Is(err, store.ErrLocked) {
+	if err := v.EnrollTOTP(alice, secret, f.code(secret), alice.Name, OriginSelf); !errors.Is(err, store.ErrLocked) {
 		t.Fatalf("EnrollTOTP, locked: %v", err)
 	}
 	if _, err := v.TOTPEnrolled(alice.Key); !errors.Is(err, store.ErrLocked) {

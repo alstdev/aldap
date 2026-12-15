@@ -42,8 +42,9 @@
 {{end}}{{end}}
 </section>
 {{if .Locks}}{{template "card-locks" .}}
+{{end}}{{if .Console}}{{template "card-console" .}}
 {{end}}{{if .HasAccount}}{{template "card-password" .}}
-{{template "card-app" .}}
+{{if not .Console}}{{template "card-app" .}}{{end}}
 {{end}}<section class="card card-full" aria-labelledby="dt-h">
 <h2 id="dt-h">{{.T "dir.card.details"}}</h2>
 <dl class="values">

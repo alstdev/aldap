@@ -1,0 +1,8 @@
+{{define "content"}}{{template "top" .}}
+<main class="column column-card">
+<div class="head">
+<h1>{{.T "portal.nocode.title"}}</h1>
+<span class="lead">{{.T "portal.nocode.text"}}</span>
+</div>
+<a class="btn-plain" href="/sign-in">{{.T "portal.code.another"}}</a>
+</main>{{template "foot" .}}{{end}}

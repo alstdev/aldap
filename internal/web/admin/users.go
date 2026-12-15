@@ -17,8 +17,10 @@ const (
 	usersPerPage = 25
 	// maxSearchLen bounds the search text of the list.
 	maxSearchLen = 128
-	// purposePassword marks the link for setting a password.
+	// purposePassword marks the link for setting a password,
+	// purposeConsole the link for signing in to the console.
 	purposePassword = "password"
+	purposeConsole  = "console"
 )
 
 // filterKeys are the filters of the list in the order of the page.
@@ -377,11 +379,19 @@ type userPage struct {
 	// §18.5), so the page offers none.
 	LinkAdminOnly bool
 	App           string
-	// Connected reports a connected authenticator app.
-	Connected bool
-	History   []historyView
-	// Created is the link this request created, shown once.
-	Created *linkView
+	// Connected reports a connected authenticator app; AppAdminOnly an
+	// account with a role in the console seen by an operator: only the
+	// role admin resets its app (SPEC §32.1).
+	Connected    bool
+	AppAdminOnly bool
+	// Console is the console sign-in of an account with a role; nil for
+	// another account.
+	Console *consoleView
+	History []historyView
+	// Created is the link this request created, shown once;
+	// ConsoleCreated the same for a console link.
+	Created        *linkView
+	ConsoleCreated *linkView
 	// Today is the earliest day the block form takes.
 	Today string
 	// Log is the log of actions with personal data; nil without one.
@@ -438,6 +448,7 @@ func (h *Handler) card(w http.ResponseWriter, r *http.Request, base *panelPage, 
 		p.Checked = p.T("user.checked", "ago", cat.Ago(p.Now.Sub(*card.Checked)))
 	}
 	p.account(&card)
+	h.console(r, &p, &card)
 	h.cardLog(r, &p, u.Account, p.Href, st.LogPage, nil)
 	h.render.Render(w, status, "user", p)
 }
@@ -470,10 +481,14 @@ func (p *userPage) account(card *core.UserCard) {
 	}
 	p.HasLink = u.Link != nil && u.Link.Purpose == purposePassword
 	p.LinkAdminOnly = card.PanelRole != "" && !p.Admin()
+	p.AppAdminOnly = p.LinkAdminOnly
 	if u.TOTP {
 		p.App = p.T("users.app.connected")
 	}
-	if p.Link != nil {
+	switch {
+	case p.Link != nil && p.Link.Purpose == purposeConsole:
+		p.ConsoleCreated = linkOf(p.panelPage, "admins.link.title", "admins.link.hint", p.Link, p.Href)
+	case p.Link != nil:
 		p.Created = linkOf(p.panelPage, "user.link.title", "user.link.hint", p.Link, p.Href)
 	}
 	for i := len(card.History) - 1; i >= 0; i-- {

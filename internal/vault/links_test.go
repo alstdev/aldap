@@ -129,14 +129,14 @@ func TestLink_OneUse(t *testing.T) {
 	if strings.Contains(string(raw), l.Code) || strings.Contains(string(raw), canonical) {
 		t.Fatal("the record holds the code")
 	}
-	info, ok, err := f.v.LinkOf(alice.Key)
+	info, ok, err := f.v.LinkOf(alice.Key, PurposePassword)
 	if err != nil || !ok || info != (LinkInfo{Purpose: PurposePassword, By: "admin", Created: f.clk.now(), Expires: l.Expires}) {
 		t.Fatalf("LinkOf: %+v %v %v", info, ok, err)
 	}
-	if all, err := f.v.Links(); err != nil || len(all) != 1 || all[alice.Key] != info {
+	if all, err := f.v.Links(PurposePassword); err != nil || len(all) != 1 || all[alice.Key] != info {
 		t.Fatalf("Links: %+v %v", all, err)
 	}
-	if _, ok, _ := f.v.LinkOf(bob.Key); ok {
+	if _, ok, _ := f.v.LinkOf(bob.Key, PurposePassword); ok {
 		t.Fatal("LinkOf an account without a link")
 	}
 
@@ -165,7 +165,7 @@ func TestLink_OneUse(t *testing.T) {
 	if out, _ := f.v.Check(ctx, alice.Key, []byte(goodPW2)); out != Wrong {
 		t.Fatal("a used link set a password")
 	}
-	if _, ok, _ := f.v.LinkOf(alice.Key); ok {
+	if _, ok, _ := f.v.LinkOf(alice.Key, PurposePassword); ok {
 		t.Fatal("a used link is still listed")
 	}
 	if len(f.ev.take()) != 0 {
@@ -182,17 +182,17 @@ func TestLink_Lifetime(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.clk.add(30*time.Minute - time.Second)
-	if _, ok, _ := f.v.LinkOf(alice.Key); !ok {
+	if _, ok, _ := f.v.LinkOf(alice.Key, PurposePassword); !ok {
 		t.Fatal("link gone before its time")
 	}
 	if n := f.v.SweepLinks(f.clk.now()); n != 0 {
 		t.Fatalf("sweep removed %d valid links", n)
 	}
 	f.clk.add(time.Second)
-	if _, ok, _ := f.v.LinkOf(alice.Key); ok {
+	if _, ok, _ := f.v.LinkOf(alice.Key, PurposePassword); ok {
 		t.Fatal("expired link listed")
 	}
-	if all, _ := f.v.Links(); len(all) != 0 {
+	if all, _ := f.v.Links(PurposePassword); len(all) != 0 {
 		t.Fatal("expired link in Links")
 	}
 	f.ev.take()
@@ -215,7 +215,7 @@ func TestLink_Lifetime(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.clk.add(20 * time.Minute)
-	if _, err := f.v.CreateLink(bob, PurposeAdmin2FA, "admin"); err != nil {
+	if _, err := f.v.CreateLink(bob, PurposeConsole, "admin"); err != nil {
 		t.Fatal(err)
 	}
 	f.clk.add(15 * time.Minute)
@@ -228,8 +228,11 @@ func TestLink_Lifetime(t *testing.T) {
 	if len(evs) != 1 || evs[0].Account != alice.Name || evs[0].Data["reason"] != RevokedExpired {
 		t.Fatalf("events of the sweep: %+v", evs)
 	}
-	if all, _ := f.v.Links(); len(all) != 1 || all[bob.Key].Purpose != PurposeAdmin2FA {
-		t.Fatalf("after the sweep: %+v", all)
+	if all, _ := f.v.Links(PurposePassword); len(all) != 0 {
+		t.Fatalf("password links after the sweep: %+v", all)
+	}
+	if all, _ := f.v.Links(PurposeConsole); len(all) != 1 || all[bob.Key].Purpose != PurposeConsole {
+		t.Fatalf("console links after the sweep: %+v", all)
 	}
 
 	// The lifetime follows the configuration in force.
@@ -285,7 +288,7 @@ func TestLink_Replace(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.ev.take()
-	if err := f.v.RevokeLink(bob, "admin"); err != nil {
+	if err := f.v.RevokeLink(bob, PurposePassword, "admin"); err != nil {
 		t.Fatal(err)
 	}
 	evs = f.ev.take()
@@ -296,7 +299,7 @@ func TestLink_Replace(t *testing.T) {
 	if err := f.v.SetPasswordByLink(ctx, &bob, l.Code, []byte(goodPW)); !errors.Is(err, ErrLink) {
 		t.Fatalf("revoked link: %v", err)
 	}
-	if err := f.v.RevokeLink(bob, "admin"); !errors.Is(err, ErrNotFound) {
+	if err := f.v.RevokeLink(bob, PurposePassword, "admin"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("revoking nothing: %v", err)
 	}
 }
@@ -326,7 +329,7 @@ func TestLink_Attempts(t *testing.T) {
 		t.Fatal("events for a name without a link")
 	}
 	// Those did not count against the link of alice.
-	if r, _ := f.v.link(alice.Key); r.Attempts != 0 {
+	if r, _ := f.v.link(store.BucketLinks, alice.Key); r.Attempts != 0 {
 		t.Fatalf("attempts after wrong names: %d", r.Attempts)
 	}
 
@@ -339,7 +342,7 @@ func TestLink_Attempts(t *testing.T) {
 		if !errors.Is(err, ErrLink) || err.Error() != wrongName.Error() {
 			t.Fatalf("wrong code %d: %v", i, err)
 		}
-		if r, _ := f.v.link(alice.Key); r == nil || r.Attempts != i {
+		if r, _ := f.v.link(store.BucketLinks, alice.Key); r == nil || r.Attempts != i {
 			t.Fatalf("after wrong code %d: %+v", i, r)
 		}
 	}
@@ -388,11 +391,16 @@ func TestLink_Attempts(t *testing.T) {
 	}
 }
 
-// TestLink_Purpose covers TESTING 79: a link works for its purpose only.
+// TestLink_Purpose covers TESTING 79: a link works for its purpose only,
+// and the links of two purposes of one account live side by side.
 func TestLink_Purpose(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	l, err := f.v.CreateLink(alice, PurposeAdmin2FA, "admin")
+	pw, err := f.v.CreateLink(alice, PurposePassword, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := f.v.CreateLink(alice, PurposeConsole, "admin")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -403,18 +411,24 @@ func TestLink_Purpose(t *testing.T) {
 		t.Fatal("a 2FA link set a password")
 	}
 	ran := false
-	if err := f.v.RedeemLink(&alice, l.Code, PurposeAdmin2FA, func() error { ran = true; return nil }); err != nil || !ran {
+	if err := f.v.RedeemLink(&alice, l.Code, PurposeConsole, func() error { ran = true; return nil }); err != nil || !ran {
 		t.Fatalf("link for its own purpose: %v, action ran: %v", err, ran)
 	}
-	if _, ok, _ := f.v.LinkOf(alice.Key); ok {
+	if _, ok, _ := f.v.LinkOf(alice.Key, PurposeConsole); ok {
 		t.Fatal("a used link is kept")
+	}
+	if _, ok, _ := f.v.LinkOf(alice.Key, PurposePassword); !ok {
+		t.Fatal("the console link removed the password link")
+	}
+	if err := f.v.SetPasswordByLink(ctx, &alice, pw.Code, []byte(goodPW)); err != nil {
+		t.Fatalf("password link beside a console link: %v", err)
 	}
 
 	l, err = f.v.CreateLink(bob, PurposePassword, "admin")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.v.RedeemLink(&bob, l.Code, PurposeAdmin2FA, func() error { t.Error("action ran"); return nil }); !errors.Is(err, ErrLink) {
+	if err := f.v.RedeemLink(&bob, l.Code, PurposeConsole, func() error { t.Error("action ran"); return nil }); !errors.Is(err, ErrLink) {
 		t.Fatalf("a password link used for 2FA: %v", err)
 	}
 	// An action that fails keeps the link.
@@ -463,10 +477,10 @@ func TestLink_StoreFailures(t *testing.T) {
 	if err := f.st.Put(store.BucketLinks, alice.Key, []byte("{")); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := f.v.LinkOf(alice.Key); !errors.Is(err, store.ErrCorrupted) {
+	if _, _, err := f.v.LinkOf(alice.Key, PurposePassword); !errors.Is(err, store.ErrCorrupted) {
 		t.Fatalf("LinkOf: %v", err)
 	}
-	if _, err := f.v.Links(); !errors.Is(err, store.ErrCorrupted) {
+	if _, err := f.v.Links(PurposePassword); !errors.Is(err, store.ErrCorrupted) {
 		t.Fatalf("Links: %v", err)
 	}
 	if _, err := f.v.CreateLink(alice, PurposePassword, "admin"); !errors.Is(err, store.ErrCorrupted) {
@@ -490,10 +504,10 @@ func TestLink_StoreFailures(t *testing.T) {
 	if err := v.RedeemLink(nil, "0123-4567-89AB", PurposePassword, func() error { return nil }); !errors.Is(err, store.ErrLocked) {
 		t.Fatalf("RedeemLink of an unknown name, locked: %v", err)
 	}
-	if err := v.RevokeLink(alice, "admin"); !errors.Is(err, store.ErrLocked) {
+	if err := v.RevokeLink(alice, PurposePassword, "admin"); !errors.Is(err, store.ErrLocked) {
 		t.Fatalf("RevokeLink, locked: %v", err)
 	}
-	if _, _, err := v.LinkOf(alice.Key); !errors.Is(err, store.ErrLocked) {
+	if _, _, err := v.LinkOf(alice.Key, PurposePassword); !errors.Is(err, store.ErrLocked) {
 		t.Fatalf("LinkOf, locked: %v", err)
 	}
 	if n := v.SweepLinks(f.clk.now()); n != 0 {

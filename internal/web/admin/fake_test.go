@@ -45,8 +45,10 @@ type fakeCore struct {
 	// linkURL is the address the core gives with a password link; empty
 	// for a core that does not know the address of the user page.
 	linkURL string
-	// enrollURI replaces the address of a new 2FA secret.
-	enrollURI string
+	// enrollURI and enrollSecret replace the address and the key of a
+	// new 2FA secret.
+	enrollURI    string
+	enrollSecret string
 	// mode and kinds are the answer of AdminInfo.
 	mode  string
 	kinds []string
@@ -54,8 +56,10 @@ type fakeCore struct {
 	role string
 	// version is the version of the core.
 	version string
-	// signedIn is true while the session exists.
+	// signedIn is true while the session exists; kind is the kind of
+	// account it was opened for.
 	signedIn bool
+	kind     string
 	// err, when set, is returned by every call (the core is down).
 	err error
 	// fail holds the error of one call by its name ("login", "overview").
@@ -84,6 +88,9 @@ type fakeCore struct {
 	callers []core.Caller
 	// enrolled is true after a confirmed 2FA connection.
 	enrolled bool
+	// consolePassword is the console password set with a link or changed
+	// on the page of the own sign-in.
+	consolePassword string
 	// stale is true while the last 2FA check of the session is too old
 	// for a sensitive action.
 	stale bool
@@ -107,9 +114,9 @@ func newFakeCore() *fakeCore {
 		},
 		events: sampleOverview().Events, apps: sampleOverview().Apps, settings: sampleSettings(),
 		admins: []core.Admin{
-			{Account: "j.smith", Key: "key-j.smith", Role: core.RoleAdmin, Access: core.AccessOK, TOTP: true},
+			{Account: "j.smith", Key: "key-j.smith", Role: core.RoleAdmin, Access: core.AccessOK, TOTP: true, TOTPOrigin: "link"},
 			{Account: "m.bondar", Key: "key-m.bondar", Role: core.RoleOperator, Access: core.AccessOK,
-				Link: &core.LinkInfo{Purpose: "admin_2fa", By: "j.smith", Created: day(12, 10, 10, 30), Expires: day(12, 10, 11, 0)}},
+				Link: &core.LinkInfo{Purpose: purposeConsole, By: "j.smith", Created: day(12, 10, 10, 30), Expires: day(12, 10, 11, 0)}},
 			{Account: "s.lee", Key: "key-s.lee", Role: core.RoleViewer, Access: core.AccessDisabled},
 		}}
 }
@@ -182,7 +189,13 @@ func (f *fakeCore) AdminInfo(_ context.Context, who core.Caller) (core.Info, err
 	if err := f.note(who, "info"); err != nil {
 		return core.Info{}, err
 	}
-	return core.Info{Mode: f.mode, Kinds: f.kinds}, nil
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	password := core.PasswordConsole
+	if f.mode == core.ModeProxy {
+		password = core.PasswordDirectory
+	}
+	return core.Info{Kinds: f.kinds, Password: password}, nil
 }
 
 func (f *fakeCore) AdminLogin(_ context.Context, who core.Caller, kind, username, password, code string) (core.Login, error) {
@@ -193,7 +206,7 @@ func (f *fakeCore) AdminLogin(_ context.Context, who core.Caller, kind, username
 		return core.Login{}, &core.Error{Status: http.StatusUnauthorized, Code: "invalid_credentials", Message: "sign-in failed"}
 	}
 	f.mu.Lock()
-	f.signedIn = true
+	f.signedIn, f.kind = true, kind
 	f.mu.Unlock()
 	return core.Login{Session: testSession, CSRF: testCSRF, SessionInfo: f.sessionInfo(kind)}, nil
 }
@@ -201,7 +214,7 @@ func (f *fakeCore) AdminLogin(_ context.Context, who core.Caller, kind, username
 func (f *fakeCore) sessionInfo(kind string) core.SessionInfo {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	s := core.SessionInfo{Account: testUser, Kind: kind, Role: f.role, Expires: testNow.Add(time.Hour), Version: f.version, Privacy: f.privacy != nil}
+	s := core.SessionInfo{Mode: f.mode, Account: testUser, Kind: kind, Role: f.role, Expires: testNow.Add(time.Hour), Version: f.version, Privacy: f.privacy != nil}
 	if f.dir != nil && f.dir.confirmUntil != nil {
 		until := *f.dir.confirmUntil
 		s.ConfirmUntil = &until
@@ -216,7 +229,13 @@ func (f *fakeCore) AdminSession(_ context.Context, who core.Caller) (core.Sessio
 	if err := f.session(who, false); err != nil {
 		return core.SessionInfo{}, err
 	}
-	return f.sessionInfo(core.KindDirectory), nil
+	f.mu.Lock()
+	kind := f.kind
+	f.mu.Unlock()
+	if kind == "" {
+		kind = core.KindDirectory
+	}
+	return f.sessionInfo(kind), nil
 }
 
 func (f *fakeCore) AdminLogout(_ context.Context, who core.Caller) error {
@@ -232,26 +251,86 @@ func (f *fakeCore) AdminLogout(_ context.Context, who core.Caller) error {
 	return nil
 }
 
-func (f *fakeCore) AdminEnrollStart(_ context.Context, who core.Caller, username, link string) (core.Enrolment, error) {
-	if err := f.note(who, "enroll-start "+username); err != nil {
-		return core.Enrolment{}, err
+// errLink is the refusal of a wrong name or code of a console link.
+var errLink = &core.Error{Status: http.StatusForbidden, Code: "invalid_link", Message: "the name or the code of the link is not valid"}
+
+// testConsoleMin is the least length of a console password in the fake.
+const testConsoleMin = 16
+
+// linkCall notes a step of a console link and checks the pair.
+func (f *fakeCore) linkCall(who core.Caller, call, username, link string) error {
+	if err := f.note(who, call+" "+username); err != nil {
+		return err
 	}
 	if username != testUser || link != testLink {
-		return core.Enrolment{}, &core.Error{Status: http.StatusForbidden, Code: "invalid_link", Message: "the name or the code of the link is not valid"}
+		return errLink
+	}
+	return nil
+}
+
+// console reports a core that asks for a console password.
+func (f *fakeCore) console() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.mode != core.ModeProxy
+}
+
+func (f *fakeCore) AdminLinkCheck(_ context.Context, who core.Caller, username, link string) (core.LinkSteps, error) {
+	if err := f.linkCall(who, "link-check", username, link); err != nil {
+		return core.LinkSteps{}, err
+	}
+	if !f.console() {
+		return core.LinkSteps{Account: testUser}, nil
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return core.LinkSteps{Account: testUser, Password: true, Code: f.enrolled, MinLength: testConsoleMin}, nil
+}
+
+func (f *fakeCore) AdminLinkPassword(_ context.Context, who core.Caller, username, link, password, code string) (bool, error) {
+	if err := f.linkCall(who, "link-password", username, link); err != nil {
+		return false, err
+	}
+	if !f.console() {
+		return false, &core.Error{Status: http.StatusConflict, Code: "link_step", Message: "start the link again"}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch {
+	case len(password) < testConsoleMin:
+		return false, &core.Error{Status: http.StatusBadRequest, Code: "policy", Message: "policy", Rules: []string{"min_length"}}
+	case password == testPassword+" work":
+		return false, &core.Error{Status: http.StatusBadRequest, Code: "policy", Message: "policy", Rules: []string{"other_password"}}
+	case f.enrolled && code != testCode:
+		return false, &core.Error{Status: http.StatusForbidden, Code: "invalid_code", Message: "the code was not accepted"}
+	}
+	f.consolePassword = password
+	return f.enrolled, nil
+}
+
+func (f *fakeCore) AdminLinkAppStart(_ context.Context, who core.Caller, username, link string) (core.Enrolment, error) {
+	if err := f.linkCall(who, "link-app-start", username, link); err != nil {
+		return core.Enrolment{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.mode != core.ModeProxy && f.consolePassword == "" {
+		return core.Enrolment{}, &core.Error{Status: http.StatusConflict, Code: "link_step", Message: "start the link again"}
 	}
 	uri := "otpauth://totp/ALDAP:" + testUser + "?secret=" + testSecret
 	if f.enrollURI != "" {
 		uri = f.enrollURI
 	}
-	return core.Enrolment{Account: testUser, Secret: testSecret, URI: uri}, nil
+	secret := testSecret
+	if f.enrollSecret != "" {
+		secret = f.enrollSecret
+	}
+	return core.Enrolment{Account: testUser, Secret: secret, URI: uri}, nil
 }
 
-func (f *fakeCore) AdminEnrollConfirm(_ context.Context, who core.Caller, username, link, code string) error {
-	if err := f.note(who, "enroll-confirm "+username); err != nil {
+func (f *fakeCore) AdminLinkAppConfirm(_ context.Context, who core.Caller, username, link, code string) error {
+	if err := f.linkCall(who, "link-app-confirm", username, link); err != nil {
 		return err
-	}
-	if username != testUser || link != testLink {
-		return &core.Error{Status: http.StatusForbidden, Code: "invalid_link", Message: "the name or the code of the link is not valid"}
 	}
 	if code != testCode {
 		return &core.Error{Status: http.StatusForbidden, Code: "invalid_code", Message: "the code was not accepted"}
@@ -259,6 +338,40 @@ func (f *fakeCore) AdminEnrollConfirm(_ context.Context, who core.Caller, userna
 	f.mu.Lock()
 	f.enrolled = true
 	f.mu.Unlock()
+	return nil
+}
+
+func (f *fakeCore) AdminConsoleAccount(_ context.Context, who core.Caller) (core.ConsoleAccount, error) {
+	if err := f.read(who, "console-account"); err != nil {
+		return core.ConsoleAccount{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := core.ConsoleAccount{PasswordApplies: f.mode != core.ModeProxy, TOTPOrigin: "link"}
+	if out.PasswordApplies {
+		out.MinLength = testConsoleMin
+		set := testNow.AddDate(0, 0, -30)
+		out.PasswordSet = &set
+	}
+	return out, nil
+}
+
+func (f *fakeCore) AdminConsolePassword(_ context.Context, who core.Caller, current, code, password string) error {
+	if err := f.note(who, "console-password"); err != nil {
+		return err
+	}
+	if err := f.session(who, true); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch {
+	case current != testPassword || code != testCode:
+		return &core.Error{Status: http.StatusForbidden, Code: "invalid_credentials", Message: "sign-in failed"}
+	case len(password) < testConsoleMin:
+		return &core.Error{Status: http.StatusBadRequest, Code: "policy", Message: "policy", Rules: []string{"min_length"}}
+	}
+	f.consolePassword, f.signedIn = password, false
 	return nil
 }
 
@@ -578,7 +691,7 @@ func (f *fakeCore) AdminAdminLink(_ context.Context, who core.Caller, account st
 	if err := f.act(who, "admin-link "+account, core.RoleAdmin, true); err != nil {
 		return core.Link{}, err
 	}
-	return f.link(account, "admin_totp")
+	return f.link(account, purposeConsole)
 }
 
 func (f *fakeCore) AdminSettingsPut(_ context.Context, who core.Caller, in core.SettingsUpdate) (core.Settings, error) {
@@ -738,7 +851,7 @@ func newEnv(t *testing.T) *env {
 	t.Helper()
 	e := &env{t: t, core: newFakeCore(), logs: &strings.Builder{}, cookies: map[string]string{}, now: testNow}
 	log := slog.New(slog.NewTextHandler(&syncWriter{w: e.logs}, nil))
-	h, err := New(Options{Core: e.core, Logger: log, Now: func() time.Time { return e.now }, Version: testVersion})
+	h, err := New(Options{Core: e.core, Logger: log, Now: func() time.Time { return e.now }, Version: testVersion, Origin: testOrigin})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -30,11 +30,11 @@ func TestStage25f_LinkForPanelRole(t *testing.T) {
 	p.r.setOwnPassword(t, "dan.davis", danOwn)
 	p.connect2FA(t, "alice.adams")
 	p.connect2FA(t, "dan.davis")
-	status, alice := p.signIn(t, "alice.adams", aliceOwn)
+	status, alice := p.signIn(t, "alice.adams", consolePass("alice.adams"))
 	if status != http.StatusOK || alice.Role != config.RoleAdmin {
 		t.Fatalf("sign-in of alice.adams: %d %+v", status, alice.SessionInfo)
 	}
-	status, dan := p.signIn(t, "dan.davis", danOwn)
+	status, dan := p.signIn(t, "dan.davis", consolePass("dan.davis"))
 	if status != http.StatusOK || dan.Role != config.RoleOperator {
 		t.Fatalf("sign-in of dan.davis: %d %+v", status, dan.SessionInfo)
 	}

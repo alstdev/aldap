@@ -192,9 +192,9 @@ components:
         link:
           type: object
           required: [purpose, by, created, expires]
-          description: the valid link for setting a password
+          description: the valid link for setting a password or for signing in to the admin console
           properties:
-            purpose: { type: string, enum: [password, admin_2fa] }
+            purpose: { type: string, enum: [password, console] }
             by: { type: string }
             created: { type: string, format: date-time }
             expires: { type: string, format: date-time }
@@ -204,7 +204,7 @@ components:
       properties:
         account: { type: string }
         code: { type: string, pattern: "^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){2}$", description: "returned once; kept nowhere" }
-        purpose: { type: string, enum: [password, admin_2fa] }
+        purpose: { type: string, enum: [password, console] }
         expires: { type: string, format: date-time }
         url: { type: string, format: uri, description: "the address of the user page with the code after #; present for a password link when web.portal.base_url is set" }
     BlockRequest:
@@ -284,10 +284,13 @@ components:
         uri: { type: string, description: otpauth key URI of the same secret }
     WebAdminInfo:
       type: object
-      required: [mode, kinds]
+      required: [kinds, password]
       properties:
-        mode: { type: string, enum: [proxy, vault, standalone] }
         kinds: { type: array, items: { type: string, enum: [emergency, directory] }, description: account kinds that can sign in }
+        password:
+          type: string
+          enum: [console, directory]
+          description: "what an account of the directory signs in with: the console password (server.mode = vault or standalone) or the password of the directory (proxy)"
     WebLoginRequest:
       type: object
       required: [kind, username, password, code]
@@ -298,8 +301,9 @@ components:
         code: { type: string, description: 2FA code, six digits }
     WebSession:
       type: object
-      required: [account, kind, role, expires, step_up_required, version]
+      required: [mode, account, kind, role, expires, step_up_required, version]
       properties:
+        mode: { type: string, enum: [proxy, vault, standalone], description: server.mode }
         account: { type: string }
         kind: { type: string, enum: [emergency, directory] }
         role: { type: string, enum: [viewer, operator, admin] }
@@ -322,19 +326,38 @@ components:
       required: [code]
       properties:
         code: { type: string }
-    WebEnrollStartRequest:
+    WebLinkRequest:
       type: object
       required: [username, link]
       properties:
         username: { type: string }
-        link: { type: string, description: the code of the link for connecting 2FA }
-    WebEnrollConfirmRequest:
+        link: { type: string, description: the code of the link for signing in to the admin console }
+        password: { type: string, description: "link/password: the new console password" }
+        code: { type: string, description: "link/password: a code of the authenticator app connected with a link, when link/check answered code; link/app/confirm: a code of the secret link/app/start returned" }
+    WebLinkSteps:
       type: object
-      required: [username, link, code]
+      required: [account, password, code]
       properties:
-        username: { type: string }
-        link: { type: string }
-        code: { type: string, description: 2FA code of the secret the start call returned }
+        account: { type: string }
+        password: { type: boolean, description: "the link sets the console password (server.mode = vault or standalone)" }
+        code: { type: boolean, description: "an authenticator app connected with a link exists: link/password asks for its code and the link takes no step for the app" }
+        min_length: { type: integer, description: the least length of a console password }
+    WebConsoleAccount:
+      type: object
+      required: [password_applies]
+      description: The console sign-in of the signed-in account of the directory.
+      properties:
+        password_applies: { type: boolean, description: "the console asks for a console password (server.mode = vault or standalone)" }
+        password_set: { type: string, format: date-time, description: when the console password was set }
+        totp_origin: { type: string, enum: [link, self], description: "how the authenticator app was connected; absent without one" }
+        min_length: { type: integer, description: the least length of a console password }
+    WebConsolePasswordRequest:
+      type: object
+      required: [current, code, password]
+      properties:
+        current: { type: string, description: the current console password }
+        code: { type: string, description: a code of the authenticator app connected with a link }
+        password: { type: string, description: the new console password }
     WebEnrolment:
       type: object
       required: [account, secret, uri]
@@ -433,7 +456,7 @@ components:
         until: { type: string, format: date-time, description: in the future }
     WebAdmin:
       type: object
-      required: [account, key, role, access, blocked, totp]
+      required: [account, key, role, access, blocked, totp, console_password_applies]
       description: An account that has a role by the groups of the directory.
       properties:
         account: { type: string }
@@ -441,13 +464,16 @@ components:
         role: { type: string, enum: [viewer, operator, admin] }
         access: { type: string, enum: [ok, disabled, expired, locked_in_ad] }
         blocked: { type: boolean }
-        totp: { type: boolean, description: 2FA of the panel is connected }
+        totp: { type: boolean, description: an authenticator app is connected }
+        totp_origin: { type: string, enum: [link, self], description: "link: connected with a link from an administrator, the only one the admin console accepts; self: connected on the user page" }
+        console_password: { type: string, format: date-time, description: "when the console password was set (server.mode = vault or standalone); absent without one" }
+        console_password_applies: { type: boolean, description: "the admin console asks for a console password (server.mode = vault or standalone)" }
         link:
           type: object
           required: [purpose, by, created, expires]
-          description: the valid link for connecting 2FA
+          description: the valid link for signing in to the admin console
           properties:
-            purpose: { type: string, enum: [admin_2fa] }
+            purpose: { type: string, enum: [console] }
             by: { type: string }
             created: { type: string, format: date-time }
             expires: { type: string, format: date-time }
@@ -663,6 +689,11 @@ components:
         generator: { $ref: "#/components/schemas/WebGenerator" }
         transition: { type: boolean, description: an account without an own password signs in with the password of the directory }
         notice: { type: integer, description: "the version of the data processing notice in force; 0: none is published" }
+        standalone: { type: boolean, description: "server.mode = standalone: the page names the work account, not the sign-in for work applications" }
+        subtitle:
+          type: object
+          additionalProperties: { type: string }
+          description: "web.portal.subtitle: the line under the organisation name by language (uk, en); absent keys take the text of the mode"
     PortalLoginRequest:
       type: object
       required: [username, password]
@@ -703,6 +734,7 @@ components:
         username: { type: string }
         link: { type: string }
         password: { type: string, description: the new own password }
+        code: { type: string, description: "a code of the authenticator app connected with a link; needed when link/check answered code" }
     PortalSetPasswordRequest:
       type: object
       required: [password]
@@ -730,6 +762,9 @@ components:
         expires: { type: string, format: date-time, description: when the account expires in the directory }
         password_set: { type: string, format: date-time, description: when the own password was set }
         totp: { type: boolean, description: 2FA is connected }
+        totp_origin: { type: string, enum: [link, self], description: "how 2FA was connected: with a link from an administrator or on this page; absent without 2FA" }
+        console: { type: boolean, description: "the account has a role in the admin console: its 2FA is connected with a link only" }
+        merged: { type: boolean, description: "show that the 2FA of the admin console and of this page became one; totp/merged closes the notice" }
         directory: { $ref: "#/components/schemas/PortalDirectory" }
         privacy: { $ref: "#/components/schemas/PortalPrivacy" }
     PortalPrivacy:
@@ -1824,6 +1859,17 @@ paths:
       parameters:
         - { name: account, in: path, required: true, schema: { type: string }, description: "account name, block key or upstream DN" }
       responses: { "204": { description: removed }, "404": { $ref: "#/components/responses/Err" }, "503": { $ref: "#/components/responses/Err" } }
+  /v1/admins:
+    get:
+      x-scope: admin
+      description: |
+        The accounts that have a role in the admin console by the groups of the directory,
+        with their console sign-in. 404 no_store without [store], 503 store_locked while the
+        store is locked.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/WebAdmin" } } } } }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/users:
     get:
       x-scope: admin
@@ -2782,30 +2828,92 @@ paths:
         "400": { $ref: "#/components/responses/Err" }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
-  /v1/web/admin/enroll/start:
+  /v1/web/admin/link/check:
     post:
       x-scope: web:admin
       description: |
-        First step of connecting 2FA of the panel by a link an administrator created; no
-        session. Answers with a new secret that is kept until the confirmation. A wrong
-        name or link is 403 invalid_link and counts as a failed sign-in.
-      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebEnrollStartRequest" } } } }
+        First screen of a link for signing in to the admin console; no session. Checks the
+        name and the code of the link without using it up and tells which steps it takes. A
+        wrong pair is 403 invalid_link, the same for every reason, and counts as a failed
+        sign-in and against the link.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebLinkRequest" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebLinkSteps" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/link/password:
+    post:
+      x-scope: web:admin
+      description: |
+        Sets the console password with the link (server.mode = vault or standalone); no
+        session. It differs from the own password of the account and meets the password
+        policy with the least length of the console. When an authenticator app connected
+        with a link exists, a code of it is needed and the link is used up (done); otherwise
+        the link continues with link/app/start. A password the policy refuses is 400 policy;
+        a wrong code 403 invalid_code; 409 link_step in proxy mode.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebLinkRequest" } } } }
+      responses:
+        "200":
+          description: set
+          content: { application/json: { schema: { type: object, required: [done], properties: { done: { type: boolean, description: the link is used up and every web session of the account ended } } } } }
+        "400": { $ref: "#/components/responses/Policy" }
+        "403": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/link/app/start:
+    post:
+      x-scope: web:admin
+      description: |
+        Connecting the authenticator app with the link; no session. Answers with a new secret
+        that is kept until the confirmation. In vault and standalone modes the console
+        password is set first (409 link_step otherwise). In proxy mode the new app replaces
+        the one connected before.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebLinkRequest" } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebEnrolment" } } } }
         "400": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
-  /v1/web/admin/enroll/confirm:
+  /v1/web/admin/link/app/confirm:
     post:
       x-scope: web:admin
       description: |
-        Second step: a code of the new secret connects 2FA and uses the link up; every web
-        session of the account ends. A wrong code is 403 invalid_code; the link stays valid.
-      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebEnrollConfirmRequest" } } } }
+        A code of the new secret connects the app and uses the link up; every web session of
+        the account ends. A wrong code is 403 invalid_code; the link stays valid.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebLinkRequest" } } } }
       responses:
         "204": { description: connected }
         "400": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/account:
+    get:
+      x-scope: web:admin
+      description: The console sign-in of the signed-in account of the directory; 404 for the emergency administrator.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebConsoleAccount" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/account/password:
+    post:
+      x-scope: web:admin
+      description: |
+        Changes the console password of the signed-in account of the directory with the
+        current one and a code of the authenticator app connected with a link. Every web
+        session of the account ends, this one included. A wrong password or code is 403
+        invalid_credentials and counts as a failed sign-in; a refused new password is 400
+        policy; 404 for the emergency administrator and in proxy mode.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebConsolePasswordRequest" } } } }
+      responses:
+        "204": { description: changed }
+        "400": { $ref: "#/components/responses/Policy" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
   /v1/web/admin/overview:
     get:
@@ -3018,8 +3126,10 @@ paths:
       x-scope: web:admin
       parameters: [{ name: account, in: path, required: true, schema: { type: string, maxLength: 512 }, description: "sAMAccountName, userPrincipalName, uid, mail or the upstream DN, percent-encoded" }]
       description: |
-        Creates the one-time link with which the administrator connects 2FA of the panel.
-        The code is in this answer only. Role admin; sensitive action.
+        Creates the one-time link with which the administrator signs in to the admin console:
+        it sets the console password (vault and standalone) and connects the authenticator
+        app when none is connected with a link. The code is in this answer only. Role admin;
+        sensitive action.
       responses:
         "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/UserLink" } } } }
         "401": { $ref: "#/components/responses/Err" }
@@ -3856,12 +3966,15 @@ paths:
         invalid_credentials and takes as long as a password check. The session of the answer
         is signed in (step empty), waits for the 2FA code (step totp) or, for an account that
         signed in with the password of the directory in the transition period, only sets the
-        own password (step set_password).
+        own password (step set_password). An account with a role in the admin console and
+        no authenticator app connected with a link is 403 totp_required after a right
+        password; it is not counted as a failed sign-in.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalLoginRequest" } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PortalLogin" } } } }
         "400": { $ref: "#/components/responses/Err" }
         "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
   /v1/web/portal/login/code:
     post:
@@ -3902,8 +4015,8 @@ paths:
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalLinkCheckRequest" } } } }
       responses:
         "200":
-          description: "the pair is valid; notice is the version of the data processing notice the person reads before the new password, 0 when none"
-          content: { application/json: { schema: { type: object, required: [notice], properties: { notice: { type: integer } } } } }
+          description: "the pair is valid; notice is the version of the data processing notice the person reads before the new password, 0 when none; code: link/password asks for a code of the authenticator app connected with a link"
+          content: { application/json: { schema: { type: object, required: [notice, code], properties: { notice: { type: integer }, code: { type: boolean } } } } }
         "400": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
   /v1/web/portal/link/password:
@@ -4059,12 +4172,22 @@ paths:
       x-scope: web:portal
       description: |
         First step of connecting 2FA by a signed-in user: a new secret that is kept until the
-        confirmation. 409 exists when 2FA is connected: an administrator resets it.
+        confirmation. 409 exists when 2FA is connected: an administrator resets it. 403 for an
+        account with a role in the admin console: its 2FA is connected with a link only.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebEnrolment" } } } }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/totp/merged:
+    post:
+      x-scope: web:portal
+      description: Closes the notice that the 2FA of the admin console and of this page became one.
+      responses:
+        "204": { description: closed }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
   /v1/web/portal/totp/confirm:
     post:

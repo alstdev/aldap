@@ -633,18 +633,20 @@ token_file = %q
 func TestStage27_SelfServiceKeysOff(t *testing.T) {
 	r := startOwnApp(t)
 	ownTree(t, r, time.Now().Add(time.Hour))
-	r.setOwnPassword(t, "ann", annOwn)
+	// bob holds no role in the console, so a change needs no code of an
+	// authenticator app connected with a link (SPEC §32.1).
+	r.setOwnPassword(t, "bob", bobOwn)
 	ctl := r.controller()
-	key := ownKey(t, r, "ann")
+	key := ownKey(t, r, "bob")
 	acc, err := ctl.PortalAccount(key)
 	if err != nil || acc.Directory == nil || acc.Directory.Keys || acc.Directory.SSHKeys != nil || acc.Directory.Fields != nil {
 		t.Fatalf("the account: %+v %v", acc.Directory, err)
 	}
-	err = ctl.PortalKeys(context.Background(), key, "", "", directory.KeyChange{Add: testSSHKey(t, "ann@laptop")})
+	err = ctl.PortalKeys(context.Background(), key, "", "", directory.KeyChange{Add: testSSHKey(t, "bob@laptop")})
 	if !errors.Is(err, api.ErrNotFound) {
 		t.Fatalf("a key without self_service_keys: %v", err)
 	}
-	err = ctl.PortalDetails(context.Background(), key, annOwn, "", map[string][]string{"room": {"1"}}, nil)
+	err = ctl.PortalDetails(context.Background(), key, bobOwn, "", map[string][]string{"room": {"1"}}, nil)
 	if !errors.Is(err, directory.ErrInvalid) {
 		t.Fatalf("a field that is not the person's: %v", err)
 	}

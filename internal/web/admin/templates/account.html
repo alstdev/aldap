@@ -1,0 +1,48 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+<div class="head">
+<h1>{{.T "account.title"}}</h1>
+<span class="muted">{{.Account}} · {{.Role}}</span>
+</div>
+{{if .Error}}{{template "alert" .Error}}{{end}}
+<div class="cards cards-wide">
+{{if .Password}}<section class="card" aria-labelledby="pw-h">
+<h2 id="pw-h">{{.T "account.password.title"}}</h2>
+{{if .Changed}}<span class="muted">{{.Changed}}</span>
+{{end}}<form class="single-form" method="post" action="/account/password" data-once>
+{{template "csrf" .}}
+<div class="field">
+<label for="cur">{{.T "account.password.current"}}</label>
+<input class="input" id="cur" name="current" type="password" autocomplete="current-password" maxlength="1024" required{{if eq .Field "current"}} aria-invalid="true" aria-describedby="alert" autofocus{{end}}>
+</div>
+<div class="field">
+<label for="c">{{.T "signin.otp.label"}}</label>
+<span class="hint" id="c-hint">{{.T "signin.otp.hint"}}</span>
+<input class="input input-code" id="c" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" autocorrect="off" spellcheck="false" aria-describedby="c-hint" required>
+</div>
+<div class="field">
+<label for="n">{{.T "connect.password.new"}}</label>
+<span class="hint" id="n-hint">{{.N "account.password.rules" .MinLength}}</span>
+<input class="input" id="n" name="password" type="password" autocomplete="new-password" maxlength="1024" required{{if eq .Field "password"}} aria-invalid="true" aria-describedby="n-hint alert" autofocus{{else}} aria-describedby="n-hint"{{end}}>
+</div>
+<div class="field">
+<label for="r">{{.T "connect.password.repeat"}}</label>
+<input class="input" id="r" name="repeat" type="password" autocomplete="new-password" maxlength="1024" required{{if eq .Field "repeat"}} aria-invalid="true" aria-describedby="alert" autofocus{{end}}>
+</div>
+<div class="actions">
+<button class="btn" type="submit">{{.T "account.password.change"}}</button>
+<button class="btn-plain" type="reset">{{.T "account.password.cancel"}}</button>
+</div>
+</form>
+</section>
+{{end}}<section class="card" aria-labelledby="au-h">
+<h2 id="au-h">{{.T "connect.key.title"}}</h2>
+{{if .Linked}}<span class="chip chip-ok">{{template "icon-check"}}{{.T "account.app.linked"}}</span><span>{{if .Password}}{{.T "account.app.linked_note"}}{{else}}{{.T "account.app.linked_note_proxy"}}{{end}}</span>
+{{else}}<span>{{.T "account.app.none"}}</span>
+{{end}}</section>
+</div>
+</main>
+</div>
+{{template "foot" .}}{{end}}

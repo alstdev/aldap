@@ -1,9 +1,11 @@
 {{define "content"}}{{template "top-plain" .}}
 <main class="single">
-<h1>{{.T "connect.title"}}</h1>
+{{if .Console}}<h1>{{.T "connect.console.title"}}</h1>
+<p>{{.T "connect.console.lead"}}</p>
+{{else}}<h1>{{.T "connect.title"}}</h1>
 <p>{{.T "connect.lead"}}</p>
-{{if .Error}}{{template "alert" .Error}}{{end}}
-<form class="single-form" method="post" action="/connect">
+{{end}}{{if .Error}}{{template "alert" .Error}}{{end}}
+<form class="single-form" method="post" action="/connect" data-once>
 <input type="hidden" name="csrf" value="{{.FormToken}}">
 <div class="field">
 <label for="u">{{.T "signin.username.label"}}</label>
@@ -13,9 +15,9 @@
 <div class="field">
 <label for="l">{{.T "connect.link.label"}}</label>
 <span class="hint" id="l-hint">{{.T "connect.link.hint"}}</span>
-<input class="input mono" id="l" name="link" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-describedby="l-hint" maxlength="128" required>
+<input class="input mono" id="l" name="link" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-describedby="l-hint" maxlength="128" required data-link-code="">
 </div>
 <button class="btn btn-wide" type="submit">{{.T "connect.submit"}}</button>
 </form>
-<a class="link link-start" href="/sign-in">{{.T "connect.back"}}</a>
+<a class="link link-start" href="/sign-in">{{.T "connect.to_signin"}}</a>
 </main>{{end}}

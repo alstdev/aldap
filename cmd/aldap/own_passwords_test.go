@@ -454,7 +454,7 @@ func TestOwnPassword_TOTP(t *testing.T) {
 	}
 	step := totp.Step(time.Now())
 	// Enrolment uses the previous step, so the current one is free.
-	if err := pw.EnrollTOTP(r.ownAccount(t, "alice.adams"), secret, totp.Code(secret, step-1), "alice.adams"); err != nil {
+	if err := pw.EnrollTOTP(r.ownAccount(t, "alice.adams"), secret, totp.Code(secret, step-1), "alice.adams", vault.OriginSelf); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.userBind(t, "alice.adams@test.aldap", aliceOwn); ldapCode(err) != ldap.LDAPResultInvalidCredentials {
@@ -701,7 +701,7 @@ func TestNoSecretsInOutput_OwnPasswords(t *testing.T) {
 		t.Fatal(err)
 	}
 	step := totp.Step(time.Now())
-	if err := pw.EnrollTOTP(a, secret, totp.Code(secret, step-1), "alice.adams"); err != nil {
+	if err := pw.EnrollTOTP(a, secret, totp.Code(secret, step-1), "alice.adams", vault.OriginSelf); err != nil {
 		t.Fatal(err)
 	}
 	good := aliceOwn + totp.Code(secret, step+1)

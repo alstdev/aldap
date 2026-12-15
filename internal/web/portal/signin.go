@@ -83,6 +83,11 @@ func (h *Handler) signIn(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, core.ErrCredentials), errors.Is(err, core.ErrInvalid):
 		p.Error = p.T("portal.signin.failed")
 		h.render.Render(w, http.StatusUnauthorized, "signin", p)
+	case errors.Is(err, core.ErrTOTPRequired):
+		// An account with a role in the console signs in only with a code
+		// from an app connected with a link (SPEC §32.1).
+		p.setTitle(p.T("portal.nocode.title"))
+		h.render.Render(w, http.StatusForbidden, "nocode", p)
 	case errors.Is(err, core.ErrBusy):
 		p.Error = p.T("signin.busy")
 		h.render.Render(w, http.StatusServiceUnavailable, "signin", p)

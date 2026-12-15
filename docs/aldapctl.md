@@ -55,7 +55,8 @@ usage error.
 | `user show <account> [--json]` | `GET /v1/users/{account}` |
 | `user link <account>` * | `POST /v1/users/{account}/link`; prints the code once, and the link as a full address when the daemon knows the address of the user page (`[web.portal] base_url`) |
 | `user link-revoke <account>` * | `DELETE /v1/users/{account}/link`: the link code stops working |
-| `user totp-reset <account>` * | `DELETE /v1/users/{account}/totp` |
+| `user totp-reset <account>` * | `DELETE /v1/users/{account}/totp`; `403` for an account with a role in the admin console: only an administrator with the role `admin` resets it in the console |
+| `admins [--json]` | `GET /v1/admins`: the administrators of the admin console from the directory with role, access, block, when the console password was set (`vault`, `standalone`), the authenticator app and how it was connected (`link`, `self`), and the valid console link. A console link is created in the console only (`docs/parity.md`) |
 | `store status [--json]` | `GET /v1/store` |
 | `store unlock` * | `POST /v1/store/unlock` (one Keyholder release) |
 | `store backup --out FILE [--force]` | `GET /v1/store/backup`; in `standalone` the archive must hold `directory.db` |

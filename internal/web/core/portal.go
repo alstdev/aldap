@@ -53,6 +53,11 @@ type PortalInfo struct {
 	// Notice is the version of the data processing notice in force; 0
 	// when none, and the page shows no link to it.
 	Notice int `json:"notice"`
+	// Standalone: the accounts are those of the own directory; the line
+	// under the name of the organization says so unless Subtitle sets
+	// one for the language of the page.
+	Standalone bool              `json:"standalone"`
+	Subtitle   map[string]string `json:"subtitle,omitempty"`
 }
 
 // PortalSession describes a session of the user page.
@@ -85,8 +90,15 @@ type PortalAccount struct {
 	Expires *time.Time `json:"expires,omitempty"`
 	// PasswordSet is when the own password was set.
 	PasswordSet *time.Time `json:"password_set,omitempty"`
-	// TOTP reports a connected authenticator application.
-	TOTP bool `json:"totp"`
+	// TOTP reports a connected authenticator application, TOTPOrigin how
+	// it was connected: link (with a link from an administrator) or self.
+	TOTP       bool   `json:"totp"`
+	TOTPOrigin string `json:"totp_origin,omitempty"`
+	// Console reports an account with a role in the admin console: its
+	// app is connected only with a link from an administrator.
+	Console bool `json:"console"`
+	// Merged asks for the notice that the 2FA codes became one.
+	Merged bool `json:"merged"`
 	// Directory is the own entry of a user of the own directory; nil
 	// outside server.mode = standalone.
 	Directory *PortalDirectory `json:"directory,omitempty"`
@@ -167,30 +179,37 @@ func (c *Client) PortalAccount(ctx context.Context, who Caller) (PortalAccount, 
 	return out, c.do(ctx, who, http.MethodGet, portalPrefix+"account", nil, &out)
 }
 
+// PortalLink is what the check of a password link tells.
+type PortalLink struct {
+	// Notice is the version of the notice the person reads before the
+	// new password, 0 when none.
+	Notice int `json:"notice"`
+	// Code tells that the new password needs a 2FA code.
+	Code bool `json:"code"`
+}
+
 // PortalLinkCheck checks the name and the code of a password link
-// without using the link up and returns the version of the notice the
-// person reads before the new password, 0 when none. ErrLink for every
-// wrong pair.
-func (c *Client) PortalLinkCheck(ctx context.Context, who Caller, username, link string) (int, error) {
+// without using the link up. ErrLink for every wrong pair.
+func (c *Client) PortalLinkCheck(ctx context.Context, who Caller, username, link string) (PortalLink, error) {
 	in := struct {
 		Username string `json:"username"`
 		Link     string `json:"link"`
 	}{username, link}
-	var out struct {
-		Notice int `json:"notice"`
-	}
-	return out.Notice, c.do(ctx, who, http.MethodPost, portalPrefix+"link/check", in, &out)
+	var out PortalLink
+	return out, c.do(ctx, who, http.MethodPost, portalPrefix+"link/check", in, &out)
 }
 
-// PortalLinkPassword sets the own password with a password link. ErrLink
-// for a wrong pair; ErrPolicy for a password the policy refuses (the link
-// stays valid); ErrNoticeRequired while the notice is not read.
-func (c *Client) PortalLinkPassword(ctx context.Context, who Caller, username, link, password string) error {
+// PortalLinkPassword sets the own password with a password link; code is
+// needed when PortalLink.Code. ErrLink for a wrong pair; ErrPolicy for a
+// password the policy refuses (the link stays valid); ErrCode for a wrong
+// code; ErrNoticeRequired while the notice is not read.
+func (c *Client) PortalLinkPassword(ctx context.Context, who Caller, username, link, password, code string) error {
 	in := struct {
 		Username string `json:"username"`
 		Link     string `json:"link"`
 		Password string `json:"password"`
-	}{username, link, password}
+		Code     string `json:"code,omitempty"`
+	}{username, link, password, code}
 	return c.do(ctx, who, http.MethodPost, portalPrefix+"link/password", in, nil)
 }
 
@@ -231,6 +250,11 @@ func (c *Client) PortalTOTPConfirm(ctx context.Context, who Caller, password, co
 		Code     string `json:"code"`
 	}{password, code}
 	return c.do(ctx, who, http.MethodPost, portalPrefix+"totp/confirm", in, nil)
+}
+
+// PortalCloseMerged closes the notice that the 2FA codes became one.
+func (c *Client) PortalCloseMerged(ctx context.Context, who Caller) error {
+	return c.do(ctx, who, http.MethodPost, portalPrefix+"totp/merged", struct{}{}, nil)
 }
 
 // PortalKeyAdd adds an own SSH key: key is one line of a .pub file.

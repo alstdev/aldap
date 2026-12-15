@@ -17,3 +17,9 @@ description = "Published test vector of the NT hash (MS-NLMP, NTOWFv1 of the wor
 condition = "AND"
 paths = ['''^internal/vault/nthash_test\.go$''']
 regexes = ['''^8846f7eaee8fb117ad06bdd830b7586c$''']
+
+[[allowlists]]
+description = "Made-up 2FA key that the mockup of the console link page shows (docs/ui/mockups/*/admin-link-app.html), in the test that compares the page with it"
+condition = "AND"
+paths = ['''^internal/web/admin/console_test\.go$''']
+regexes = ['''^JBSWY3DPEHPK3PXP4K2M$''']

@@ -22,6 +22,14 @@ const (
 	userCarol = `{"account":"carol.clark","key":"0000000000000000000000000000000c","dn":"CN=Carol Clark,OU=Office,DC=example,DC=org","profiles":["app"],"access":"disabled","expires":"2026-12-31T00:00:00Z","blocked":true,"own_password":false,"totp":false}`
 )
 
+// The administrators of the console: alice signs in with a console
+// password and an app connected with a link; carol has an app connected
+// on the user page only and a valid console link.
+const (
+	adminAlice = `{"account":"alice.adams","key":"0000000000000000000000000000000a","role":"admin","access":"ok","blocked":false,"totp":true,"totp_origin":"link","console_password":"2026-10-01T09:00:00Z","console_password_applies":true}`
+	adminCarol = `{"account":"carol.clark","key":"0000000000000000000000000000000c","role":"viewer","access":"disabled","blocked":true,"totp":true,"totp_origin":"self","console_password_applies":true,"link":{"purpose":"console","by":"alice.adams","created":"2026-10-23T11:45:00Z","expires":"2026-10-23T12:15:00Z"}}`
+)
+
 func newUserAPI(t *testing.T) *userAPI {
 	t.Helper()
 	a := &userAPI{}
@@ -53,6 +61,12 @@ func newUserAPI(t *testing.T) *userAPI {
 		case "POST /v1/users/carol.clark/link":
 			w.WriteHeader(http.StatusCreated)
 			_, _ = io.WriteString(w, `{"account":"carol.clark","code":"0123-4567-89AB","purpose":"password","expires":"2026-10-23T12:30:00Z","url":"https://password.example.org/set-password#0123-4567-89AB"}`)
+		case "GET /v1/admins":
+			if empty {
+				_, _ = io.WriteString(w, `[]`)
+				return
+			}
+			_, _ = io.WriteString(w, `[`+adminAlice+`,`+adminCarol+`]`)
 		case "DELETE /v1/users/alice.adams/totp", "DELETE /v1/users/alice.adams/link":
 			w.WriteHeader(http.StatusNoContent)
 		default:
@@ -167,5 +181,37 @@ func TestUserCommands_LinkAndReset(t *testing.T) {
 		"DELETE /v1/users/alice.adams/link", "DELETE /v1/users/nobody/link"}
 	if strings.Join(changed, "|") != strings.Join(want, "|") {
 		t.Fatalf("requests: %v", changed)
+	}
+}
+
+// TestAdmins_List: the administrators with their console sign-in; no
+// key of an account and no secret is printed.
+func TestAdmins_List(t *testing.T) {
+	a := newUserAPI(t)
+	r := a.run(t, "admins")
+	if r.code != 0 {
+		t.Fatalf("admins: %+v", r)
+	}
+	lines := strings.Split(strings.TrimSpace(r.stdout), "\n")
+	if len(lines) != 3 || !strings.HasPrefix(lines[0], "ACCOUNT") || !strings.Contains(lines[0], "CONSOLE PASSWORD") {
+		t.Fatalf("admins: %q", r.stdout)
+	}
+	if f := strings.Fields(lines[1]); len(f) != 8 || f[0] != "alice.adams" || f[1] != "admin" || f[2] != "ok" || f[3] != "no" || f[4] != "set" || !strings.HasPrefix(f[5], "2026-10-01") || f[6] != "link" || f[7] != "-" {
+		t.Fatalf("alice: %q", lines[1])
+	}
+	if f := strings.Fields(lines[2]); len(f) != 7 || f[0] != "carol.clark" || f[3] != "yes" || f[4] != "no" || f[5] != "self" || !strings.HasPrefix(f[6], "2026-10-23") {
+		t.Fatalf("carol: %q", lines[2])
+	}
+	if strings.Contains(r.stdout, "0000000000") {
+		t.Error("the list prints the key of an account")
+	}
+	if r := a.run(t, "admins", "--json"); r.code != 0 || !strings.Contains(r.stdout, `"totp_origin": "self"`) {
+		t.Fatalf("admins --json: %+v", r)
+	}
+	a.mu.Lock()
+	a.empty = true
+	a.mu.Unlock()
+	if r := a.run(t, "admins"); r.code != 0 || !strings.HasPrefix(r.stdout, "no administrators") {
+		t.Fatalf("empty list: %+v", r)
 	}
 }

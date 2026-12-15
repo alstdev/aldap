@@ -657,7 +657,7 @@ func TestLink_ShownOnce(t *testing.T) {
 	if r.Code != http.StatusOK || strings.Count(r.body, testLinkCode) != 1 || e.core.called("admin-link m.bondar") != 1 {
 		t.Fatalf("the link of an administrator: %d", r.Code)
 	}
-	for _, want := range []string{e.text("admins.link.title", "name", "m.bondar"), e.text("admins.link.hint"), `href="/admins"`} {
+	for _, want := range []string{e.text("admins.link.title", "name", "m.bondar"), e.text("link.url.hint"), `href="/admins"`} {
 		if !strings.Contains(r.body, want) {
 			t.Errorf("the answer lacks %q", want)
 		}
@@ -1079,13 +1079,15 @@ func TestLink_FullAddress(t *testing.T) {
 		e.has(r, "user.link.hint", "link.copy")
 		e.hasNot(r, "link.url.hint", "link.url.copy")
 	}
-	// A link for an administrator has no address: it is used in the panel.
+	// A link to sign in to the console is the address of the link page of
+	// the console, not of the user page.
 	e := actionEnv(t, core.RoleAdmin)
 	e.core.linkURL = testLinkURL
 	r := e.act(pathAdminLink, url.Values{"account": {"m.bondar"}})
-	if r.Code != http.StatusOK || !strings.Contains(r.body, `id="created-code">`+testLinkCode+`</span>`) {
+	if r.Code != http.StatusOK || !strings.Contains(r.body, `id="created-code">`+testOrigin+`/connect#`+testLinkCode+`</span>`) || strings.Contains(r.body, testLinkURL) {
 		t.Errorf("administrator link: %d", r.Code)
 	}
+	e.has(r, "link.url.hint", "link.url.copy")
 }
 
 // actionsDiff lists how the card with its forms differs from the mockup

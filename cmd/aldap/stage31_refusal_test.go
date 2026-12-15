@@ -121,7 +121,7 @@ func TestStage31_ServiceRefusal_Vault(t *testing.T) {
 	status, body, _ := p.pageLogin(t, "kate.king", kateOwn)
 	want(t, "user page", status, body, http.StatusUnauthorized, "invalid_credentials")
 	p.wantEvent(t, events.WebLoginFail, "kate.king", func(e events.Record) bool { return e.Reason == webapi.ReasonUnavailable })
-	status, _ = p.signIn(t, "alice.adams", aliceOwn)
+	status, _ = p.signIn(t, "alice.adams", consolePass("alice.adams"))
 	p.refused(t, "a directory administrator", "alice.adams", status, webapi.ReasonUnavailable)
 	p.rescue(t)
 
@@ -157,7 +157,7 @@ func TestStage31_ServiceRefusal_UseCopy(t *testing.T) {
 		t.Fatalf("own password from the copy: %v", err)
 	}
 	p.pageSignIn(t, "kate.king", kateOwn)
-	if status, _ := p.signIn(t, "alice.adams", aliceOwn); status != http.StatusOK {
+	if status, _ := p.signIn(t, "alice.adams", consolePass("alice.adams")); status != http.StatusOK {
 		t.Fatalf("console from the copy: %d", status)
 	}
 	// An account without an own password is refused as on any day after

@@ -174,13 +174,13 @@ func TestSignIn_Kinds(t *testing.T) {
 	// Both kinds: a choice, the directory account first.
 	e := newEnv(t)
 	r := e.get(pathSignIn)
-	e.has(r, "signin.kind.directory", "signin.kind.emergency", "signin.password.label.vault", "signin.first.link")
+	e.has(r, "signin.kind.directory", "signin.kind.emergency", "signin.password.label.console", "signin.password.hint.console", "signin.first.question_console", "signin.first.link_console")
 	if !strings.Contains(r.body, `href="/sign-in?account=emergency"`) || !strings.Contains(r.body, `name="account" value="directory"`) {
 		t.Error("the choice of the account kind is not on the page")
 	}
 	r = e.get(pathSignIn + "?account=emergency")
 	e.has(r, "signin.password.label.emergency", "signin.username.hint.emergency")
-	e.hasNot(r, "signin.first.link", "signin.password.label.vault")
+	e.hasNot(r, "signin.first.link_console", "signin.password.label.console")
 	if !strings.Contains(r.body, `name="account" value="emergency"`) || !strings.Contains(r.body, `name="back" value="/sign-in?account=emergency"`) {
 		t.Error("the form of the emergency administrator")
 	}
@@ -193,7 +193,7 @@ func TestSignIn_Kinds(t *testing.T) {
 	e = newEnv(t)
 	e.core.kinds = []string{core.KindEmergency}
 	r = e.get(pathSignIn)
-	e.hasNot(r, "signin.kind.directory", "signin.account", "signin.first.link")
+	e.hasNot(r, "signin.kind.directory", "signin.account", "signin.first.link_console")
 	e.has(r, "signin.password.label.emergency")
 	if r := e.get(pathSignIn + "?account=directory"); !strings.Contains(r.body, `name="account" value="emergency"`) {
 		t.Error("a kind that cannot sign in was offered")
@@ -203,12 +203,12 @@ func TestSignIn_Kinds(t *testing.T) {
 		t.Errorf("form of another kind: %d", r.Code)
 	}
 
-	// Proxy mode: the password of the directory.
+	// Proxy mode: the work password.
 	e = newEnv(t)
 	e.core.mode = core.ModeProxy
 	r = e.get(pathSignIn)
-	e.has(r, "signin.password.label.proxy", "signin.password.hint.proxy")
-	e.hasNot(r, "signin.password.label.vault")
+	e.has(r, "signin.password.label.directory", "signin.password.hint.directory", "signin.first.question", "signin.first.link")
+	e.hasNot(r, "signin.password.label.console", "signin.first.link_console")
 
 	// Nobody can sign in: the page says so and has no form.
 	e = newEnv(t)

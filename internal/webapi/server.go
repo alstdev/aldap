@@ -178,9 +178,13 @@ const (
 var routeTable = []route{
 	{Route: Route{Method: "GET", Path: adminPrefix + "info", App: AppAdmin}, h: (*Server).handleAdminInfo},
 	{Route: Route{Method: "POST", Path: adminPrefix + "login", App: AppAdmin}, h: (*Server).handleAdminLogin},
-	{Route: Route{Method: "POST", Path: adminPrefix + "enroll/start", App: AppAdmin}, h: (*Server).handleEnrollStart},
-	{Route: Route{Method: "POST", Path: adminPrefix + "enroll/confirm", App: AppAdmin}, h: (*Server).handleEnrollConfirm},
+	{Route: Route{Method: "POST", Path: adminPrefix + "link/check", App: AppAdmin}, h: (*Server).handleLinkCheck},
+	{Route: Route{Method: "POST", Path: adminPrefix + "link/password", App: AppAdmin}, h: (*Server).handleLinkPassword},
+	{Route: Route{Method: "POST", Path: adminPrefix + "link/app/start", App: AppAdmin}, h: (*Server).handleLinkAppStart},
+	{Route: Route{Method: "POST", Path: adminPrefix + "link/app/confirm", App: AppAdmin}, h: (*Server).handleLinkAppConfirm},
 	{Route: Route{Method: "GET", Path: adminPrefix + "session", App: AppAdmin, Session: true}, h: (*Server).handleSession},
+	{Route: Route{Method: "GET", Path: adminPrefix + "account", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleConsoleAccount},
+	{Route: Route{Method: "POST", Path: adminPrefix + "account/password", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleConsolePassword},
 	{Route: Route{Method: "POST", Path: adminPrefix + "logout", App: AppAdmin, Session: true}, h: (*Server).handleLogout},
 	{Route: Route{Method: "POST", Path: adminPrefix + "step-up", App: AppAdmin, Session: true}, h: (*Server).handleStepUp},
 
@@ -280,6 +284,7 @@ var routeTable = []route{
 	{Route: Route{Method: "POST", Path: portalPrefix + "password/change", App: AppPortal, Session: true}, h: (*Server).handlePortalChangePassword},
 	{Route: Route{Method: "POST", Path: portalPrefix + "totp/start", App: AppPortal, Session: true}, h: (*Server).handlePortalTOTPStart},
 	{Route: Route{Method: "POST", Path: portalPrefix + "totp/confirm", App: AppPortal, Session: true}, h: (*Server).handlePortalTOTPConfirm},
+	{Route: Route{Method: "POST", Path: portalPrefix + "totp/merged", App: AppPortal, Session: true}, h: (*Server).handlePortalTOTPMerged},
 	{Route: Route{Method: "POST", Path: portalPrefix + "keys", App: AppPortal, Own: true, Session: true}, h: (*Server).handlePortalKeyAdd},
 	{Route: Route{Method: "POST", Path: portalPrefix + "keys/remove", App: AppPortal, Own: true, Session: true}, h: (*Server).handlePortalKeyRemove},
 	{Route: Route{Method: "POST", Path: portalPrefix + "details", App: AppPortal, Own: true, Session: true}, h: (*Server).handlePortalDetails},

@@ -317,10 +317,15 @@ func (d *daemon) ownAdminLoop(ctx context.Context, groups []dirstate.RoleGroup) 
 	for {
 		if !v.st.Locked() && v.dir.Loaded() {
 			admins := v.ownIndex().admins(groups)
+			before, err := v.selection()
+			if err != nil {
+				v.logger().Debug("administrator selection before the sync not read", "err", err)
+			}
 			if err := dirstate.SaveAdmins(v.st, admins); err != nil {
 				v.logger().Warn("administrator selection not written", "err", err)
 			} else {
 				v.setSelection(admins)
+				v.dropConsole(before, admins)
 			}
 		}
 		select {

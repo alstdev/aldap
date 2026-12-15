@@ -11,18 +11,21 @@ import (
 // access, after privacy.grace_days (SPEC §27.5).
 
 // secretBuckets hold the secrets of an account by account key: the own
-// password with its history and NT hash, the 2FA secret and the link.
-var secretBuckets = []string{store.BucketPasswords, store.BucketTOTP, store.BucketLinks}
+// password with its history and NT hash, the 2FA secret, the console
+// password with its history and the links.
+var secretBuckets = []string{store.BucketPasswords, store.BucketTOTP, store.BucketLinks, store.BucketConsolePasswords, store.BucketConsoleLinks}
 
 // DeleteSecrets deletes the own password with its history and NT hash,
-// the 2FA secret and the link of every key given. It sends no event: the
-// planned deletion reports the count (data_deleted). It reports whether
-// anything was deleted.
+// the 2FA secret, the console password and the links of every key given.
+// It sends no event: the planned deletion reports the count
+// (data_deleted). It reports whether anything was deleted.
 func (v *Vault) DeleteSecrets(keys ...string) (bool, error) {
-	v.pwMu.Lock()
-	defer v.pwMu.Unlock()
+	// The order of the locks is that of every path: links, passwords,
+	// 2FA (Vault).
 	v.linkMu.Lock()
 	defer v.linkMu.Unlock()
+	v.pwMu.Lock()
+	defer v.pwMu.Unlock()
 	v.totpMu.Lock()
 	defer v.totpMu.Unlock()
 	deleted := false

@@ -475,16 +475,39 @@ func (h *Handler) adminLink(w http.ResponseWriter, r *http.Request) {
 		h.Fail(w, r, http.StatusBadRequest)
 		return
 	}
+	// A link created on the card of the account is shown there.
+	card := r.PostForm.Get("card")
+	back := pathAdmins
+	if card != "" {
+		if len(card) > maxAccountLen {
+			h.Fail(w, r, http.StatusBadRequest)
+			return
+		}
+		back = cardHref(card)
+	}
 	var link core.Link
-	switch h.run(w, r, p, pathAdmins, func() (err error) {
+	switch h.run(w, r, p, back, func() (err error) {
 		link, err = h.core.AdminAdminLink(r.Context(), p.who, account)
 		return err
 	}) {
 	case done:
+		h.consoleLink(&link)
+		if card != "" {
+			h.card(w, r, p, card, cardState{Link: &link}, http.StatusOK)
+			return
+		}
 		h.adminsPage(w, r, p, &link)
 	case invalid:
 		h.Fail(w, r, http.StatusBadRequest)
 	case answered:
+	}
+}
+
+// consoleLink gives a console link as the address of /connect of the
+// panel, so that opening it fills the code in.
+func (h *Handler) consoleLink(l *core.Link) {
+	if l.URL == "" && l.Code != "" && h.origin != "" {
+		l.URL = h.origin + pathConnect + "#" + l.Code
 	}
 }
 

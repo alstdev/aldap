@@ -40,6 +40,7 @@ a{color:var(--accent)}
 .top-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
 .who{font-size:.875rem}
 .who-name{font-weight:600}
+a.who-name{display:inline-flex;align-items:center;min-height:44px;color:var(--text)}
 .who-role{color:var(--muted)}
 .top-form{display:flex}
 
@@ -271,6 +272,7 @@ th.right,td.right{text-align:right}
 .doc-part{display:flex;flex-direction:column;gap:6px}
 .doc-part h2{font-size:1.125rem}
 .doc ul{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px}
+.points{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
 .doc .mono{font-size:.9375rem;overflow-wrap:anywhere}
 .btn-plain.btn-wide{justify-content:center}
 .foot{margin:-16px 20px 40px;font-size:.875rem;display:flex;flex-wrap:wrap;justify-content:center;gap:0 16px}

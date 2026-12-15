@@ -65,12 +65,36 @@ func panelRoutes() []Route {
 	for _, rt := range Routes() {
 		// The own directory and personal data have tests of their own;
 		// the log of actions with personal data is for the role admin
-		// (SPEC §27.6, TestRouteTable_UserLog).
-		if rt.MinRole != "" && !strings.HasPrefix(rt.Path, adminPrefix+"dir/") && !rt.Privacy && rt.Path != adminPrefix+"users/{account}/log" {
+		// (SPEC §27.6, TestRouteTable_UserLog); the own console sign-in is
+		// no action on others (TestRouteTable_ConsoleAccount).
+		if rt.MinRole != "" && !strings.HasPrefix(rt.Path, adminPrefix+"dir/") && !rt.Privacy && rt.Path != adminPrefix+"users/{account}/log" &&
+			!ownConsoleRoutes[rt.Path] {
 			out = append(out, rt)
 		}
 	}
 	return out
+}
+
+// ownConsoleRoutes are the calls of the own console sign-in.
+var ownConsoleRoutes = map[string]bool{adminPrefix + "account": true, adminPrefix + "account/password": true}
+
+// TestRouteTable_ConsoleAccount: every role reads its own console sign-in
+// and changes its console password; the change asks for the current
+// password and a code in its body, not for a fresh code of the session
+// (SPEC §32.2).
+func TestRouteTable_ConsoleAccount(t *testing.T) {
+	n := 0
+	for _, rt := range Routes() {
+		if ownConsoleRoutes[rt.Path] {
+			n++
+			if rt.MinRole != viewer || !rt.Session || rt.Sensitive || rt.App != AppAdmin {
+				t.Errorf("%+v", rt)
+			}
+		}
+	}
+	if n != 2 {
+		t.Errorf("%d routes of the own console sign-in", n)
+	}
 }
 
 // TestRouteTable_UserLog: the section «Log of actions with personal data»
@@ -118,7 +142,7 @@ func TestRouteTable_SPEC211(t *testing.T) {
 		}
 	}
 	// Every call of the panel but the sign-in form itself needs a session.
-	open := []string{"info", "login", "enroll/start", "enroll/confirm"}
+	open := []string{"info", "login", "link/check", "link/password", "link/app/start", "link/app/confirm"}
 	for _, rt := range Routes() {
 		if rt.App == AppAdmin && !rt.Session && !slices.Contains(open, strings.TrimPrefix(rt.Path, adminPrefix)) {
 			t.Errorf("%s %s is open without a session", rt.Method, rt.Path)

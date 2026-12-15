@@ -157,6 +157,9 @@ func (h *Handler) dirCard(w http.ResponseWriter, r *http.Request, base *panelPag
 	}
 	p.Crumbs = append(t.pageCrumbs(base, u.Parent), crumb{Text: p.Name})
 	p.state(&card)
+	if card.Account != nil {
+		h.console(r, &p.userPage, card.Account)
+	}
 	if p.Deleted {
 		p.Open = ""
 		p.Marked = p.markedText(u)

@@ -59,6 +59,8 @@ type session struct {
 	required bool
 	// next is the step after StepNotice ("" = signed in).
 	next string
+	// then is the step after StepTOTP besides required (UserSignIn.Then).
+	then string
 
 	created  time.Time
 	seen     time.Time

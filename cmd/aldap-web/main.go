@@ -122,8 +122,9 @@ type role struct {
 	// the log.
 	command string
 	title   string
-	// build returns the pages of the role and the page of a refusal.
-	build func(client *core.Client, log *slog.Logger) (http.Handler, func(http.ResponseWriter, *http.Request, int), error)
+	// build returns the pages of the role and the page of a refusal;
+	// origin is that of base_url.
+	build func(client *core.Client, log *slog.Logger, origin string) (http.Handler, func(http.ResponseWriter, *http.Request, int), error)
 	// probe asks the core for what the first page of the role needs.
 	probe func(ctx context.Context, client *core.Client, c core.Caller) error
 	// bodyLimits are the larger bodies of single forms of the role.
@@ -133,8 +134,8 @@ type role struct {
 var adminRole = role{
 	command: "admin",
 	title:   "administrator panel",
-	build: func(client *core.Client, log *slog.Logger) (http.Handler, func(http.ResponseWriter, *http.Request, int), error) {
-		panel, err := admin.New(admin.Options{Core: client, Logger: log, Version: version})
+	build: func(client *core.Client, log *slog.Logger, origin string) (http.Handler, func(http.ResponseWriter, *http.Request, int), error) {
+		panel, err := admin.New(admin.Options{Core: client, Logger: log, Version: version, Origin: origin})
 		if err != nil {
 			return nil, nil, err
 		}
@@ -150,7 +151,7 @@ var adminRole = role{
 var portalRole = role{
 	command: "portal",
 	title:   "user page",
-	build: func(client *core.Client, log *slog.Logger) (http.Handler, func(http.ResponseWriter, *http.Request, int), error) {
+	build: func(client *core.Client, log *slog.Logger, _ string) (http.Handler, func(http.ResponseWriter, *http.Request, int), error) {
 		page, err := portal.New(portal.Options{Core: client, Logger: log})
 		if err != nil {
 			return nil, nil, err
@@ -192,7 +193,7 @@ func serve(ctx context.Context, role role, args, environ []string, stderr io.Wri
 		log.Error("client of the core not created", "err", err)
 		return 1
 	}
-	app, fail, err := role.build(client, log)
+	app, fail, err := role.build(client, log, cfg.Origin())
 	if err != nil {
 		log.Error(role.title+" not built", "err", err)
 		return 1

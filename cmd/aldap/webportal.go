@@ -92,10 +92,52 @@ func (d *daemon) portalByName(name string) *portalUser {
 		return d.ownPortalUser(a, ok)
 	}
 	found := d.portalUsers(portalFinder(name))
+	found = d.portalSelection(found, selectionNamed(name))
 	if len(found) != 1 {
 		return nil
 	}
 	return &found[0]
+}
+
+// selectionNamed is portalFinder for the accounts of the administrator
+// selection.
+func selectionNamed(name string) func(a *dirstate.Account) bool {
+	name = strings.TrimSpace(name)
+	bare := name
+	if i := strings.LastIndex(bare, `\`); i >= 0 {
+		bare = bare[i+1:]
+	}
+	return func(a *dirstate.Account) bool {
+		return name != "" && (bare != "" && strings.EqualFold(a.Name(), bare) || a.UPN != "" && strings.EqualFold(a.UPN, name))
+	}
+}
+
+// portalSelection adds to found the accounts of the administrator
+// selection match takes that no copy holds: in vault mode an
+// administrator without applications uses the page too (SPEC §32.5).
+func (d *daemon) portalSelection(found []portalUser, match func(a *dirstate.Account) bool) []portalUser {
+	v := d.state.vault
+	if v == nil || v.pw == nil || len(d.cfg.Web.Admin.Groups()) == 0 {
+		return found
+	}
+	admins, err := v.selection()
+	if err != nil {
+		return found
+	}
+	for i := range admins {
+		a := admins[i].Account
+		if a.NoID || !match(&a) {
+			continue
+		}
+		seen := false
+		for j := range found {
+			seen = seen || found[j].acct.Key() == a.Key()
+		}
+		if !seen {
+			found = append(found, portalUser{acct: a})
+		}
+	}
+	return found
 }
 
 // portalByKey finds an account by its key.
@@ -110,6 +152,7 @@ func (d *daemon) portalByKey(key string) *portalUser {
 		}
 		return nil
 	})
+	found = d.portalSelection(found, func(a *dirstate.Account) bool { return a.Key() == key })
 	if len(found) != 1 {
 		return nil
 	}
@@ -193,7 +236,8 @@ func (c *controller) PortalInfo() (webapi.PortalInfo, error) {
 	// the policy allows, whatever the generator is set to.
 	page.Generator.Length = min(max(page.Generator.Length, pol.MinLength), pol.MaxLength)
 	info := webapi.PortalInfo{OrgName: page.OrgName, SupportContacts: page.SupportContacts, TermsURL: page.TermsURL, Policy: pol, Symbols: vault.Symbols,
-		BreachedCheck: d.cfg.Vault.Policy.BreachedCheck != "off", Generator: page.Generator}
+		BreachedCheck: d.cfg.Vault.Policy.BreachedCheck != "off", Generator: page.Generator,
+		Standalone: d.cfg.Server.Mode == "standalone", Subtitle: d.cfg.Web.Portal.Subtitle.Map()}
 	now := v.now()
 	for _, sp := range d.profiles {
 		if sp.cfg.Auth != authLocal {
@@ -263,25 +307,54 @@ func (c *controller) PortalSignIn(ctx context.Context, name, password string) (w
 	if err != nil {
 		return webapi.UserSignIn{}, vaultAPIError(err)
 	}
-	return portalSignedIn(v, user, must)
+	return portalSignedIn(v, user, must, "")
 }
 
-// portalSignedIn is the answer to a right own password: the 2FA step
-// first when 2FA is connected; a password that must be changed opens
-// only the step that sets a new one.
-func portalSignedIn(v *vaultState, user webapi.PortalUser, must bool) (webapi.UserSignIn, error) {
+// portalSignedIn is the answer to a right password: the 2FA step first
+// when 2FA is connected; a password that must be changed opens only the
+// step that sets a new one, then (Then) the step after the code. An
+// account with a role in the console goes on only with a 2FA connected
+// with a link (SPEC §32.1).
+func portalSignedIn(v *vaultState, user webapi.PortalUser, must bool, then string) (webapi.UserSignIn, error) {
+	role, linked, err := v.consoleTOTP(user.Key)
+	if err != nil {
+		return webapi.UserSignIn{}, vaultAPIError(err)
+	}
 	enrolled, err := v.pw.TOTPEnrolled(user.Key)
 	if err != nil {
 		return webapi.UserSignIn{}, vaultAPIError(err)
 	}
 	res := webapi.UserSignIn{User: user, Checked: true, Required: must}
 	switch {
+	case role && !linked:
+		return webapi.UserSignIn{Reason: webapi.ReasonTOTPRequired, Checked: true}, nil
 	case enrolled:
-		res.Step = webapi.StepTOTP
-	case must:
+		res.Step, res.Then = webapi.StepTOTP, then
+	case must, then != "":
 		res.Step = webapi.StepSetPassword
 	}
 	return res, nil
+}
+
+// consoleTOTP reports whether the account has a role in the console and
+// whether its 2FA is connected with a link (SPEC §32.1). A selection that
+// cannot be read is an error, never "no role".
+func (v *vaultState) consoleTOTP(key string) (role, linked bool, err error) {
+	admins, err := v.selection()
+	if err != nil {
+		return false, false, err
+	}
+	for i := range admins {
+		if admins[i].Account.Key() == key {
+			role = true
+			break
+		}
+	}
+	if !role {
+		return false, false, nil
+	}
+	linked, err = v.linkedTOTP(key)
+	return role, linked, err
 }
 
 // portalCaptureSignIn checks an account moved from the server of
@@ -306,7 +379,7 @@ func portalCaptureSignIn(ctx context.Context, capture *migrate.Capture, v *vault
 	refused := errors.As(r.err, &be) && be.Reason != upstream.ReasonUpstreamError
 	switch {
 	case r.err == nil:
-		return portalSignedIn(v, user, r.must)
+		return portalSignedIn(v, user, r.must, "")
 	case refused:
 		// The server refused the password: a failed sign-in, counted
 		// even when the hash beside the check did not run.
@@ -357,18 +430,26 @@ func (c *controller) portalDirectorySignIn(ctx context.Context, d *daemon, v *va
 	}
 	switch {
 	case bindErr == nil:
-		return webapi.UserSignIn{User: user, Checked: true, Step: webapi.StepSetPassword}, nil
+		return portalSignedIn(v, user, false, webapi.StepSetPassword)
 	case refused:
 		return webapi.UserSignIn{Reason: webapi.ReasonInvalid, Checked: true}, nil
 	}
 	return webapi.UserSignIn{Checked: true}, fmt.Errorf("%w: %v", api.ErrUnavailable, bindErr) //nolint:errorlint // one sentinel, the cause as text
 }
 
-// PortalCode implements webapi.Portal.
+// PortalCode implements webapi.Portal: an account with a role in the
+// console signs in only with a code of the 2FA connected with a link.
 func (c *controller) PortalCode(key, code string) (bool, error) {
 	v, err := c.ownPasswords()
 	if err != nil {
 		return false, err
+	}
+	role, linked, err := v.consoleTOTP(key)
+	if err != nil {
+		return false, vaultAPIError(err)
+	}
+	if role && !linked {
+		return false, nil
 	}
 	ok, err := v.pw.CheckTOTP(key, code)
 	if errors.Is(err, vault.ErrNotFound) {
@@ -425,7 +506,12 @@ func (c *controller) PortalAccount(key string) (webapi.PortalAccount, error) {
 	if has {
 		out.PasswordSet = &set
 	}
-	if out.TOTP, err = v.pw.TOTPEnrolled(key); err != nil {
+	t, enrolled, err := v.pw.TOTPOf(key)
+	if err != nil {
+		return webapi.PortalAccount{}, vaultAPIError(err)
+	}
+	out.TOTP, out.TOTPOrigin, out.Merged = enrolled, t.Origin, t.Merged
+	if out.Console, _, err = v.consoleTOTP(key); err != nil {
 		return webapi.PortalAccount{}, vaultAPIError(err)
 	}
 	if out.Directory, err = c.portalDirectory(v, u); err != nil {
@@ -464,29 +550,71 @@ func portalLinkError(err error) error {
 }
 
 // PortalLinkCheck implements webapi.Portal: the pair is checked and the
-// link stays valid.
-func (c *controller) PortalLinkCheck(_ context.Context, name, link string) error {
+// link stays valid. The new password of an account with a role in the
+// console and 2FA needs a code (SPEC §32.1).
+func (c *controller) PortalLinkCheck(_ context.Context, name, link string) (bool, error) {
 	v, acct, err := c.portalLinkAccount(name)
 	if err != nil {
-		return err
+		return false, err
 	}
-	err = v.pw.RedeemLink(acct, link, vault.PurposePassword, func() error { return errProbe })
+	code := false
+	err = v.pw.RedeemLink(acct, link, vault.PurposePassword, func() error {
+		var err error
+		code, err = v.linkNeedsCode(acct.Key)
+		if err != nil {
+			return err
+		}
+		return errProbe
+	})
 	if errors.Is(err, errProbe) {
-		return nil
+		return code, nil
 	}
 	if err == nil {
-		return webapi.ErrRefused // never: the probe always stops the redemption
+		return false, webapi.ErrRefused // never: the probe always stops the redemption
 	}
-	return portalLinkError(err)
+	return false, portalLinkError(err)
 }
 
-// PortalLinkPassword implements webapi.Portal.
-func (c *controller) PortalLinkPassword(ctx context.Context, name, link, password string) (string, error) {
+// linkNeedsCode reports whether a password link of the account needs a
+// 2FA code: any change of the password of an account with a role in the
+// console is confirmed with a code once its 2FA is connected (SPEC
+// §32.1).
+func (v *vaultState) linkNeedsCode(key string) (bool, error) {
+	role, _, err := v.consoleTOTP(key)
+	if err != nil || !role {
+		return false, err
+	}
+	return v.pw.TOTPEnrolled(key)
+}
+
+// PortalLinkPassword implements webapi.Portal: the code, when the link
+// needs one, is checked after the new password passed every rule.
+func (c *controller) PortalLinkPassword(ctx context.Context, name, link, password, code string) (string, error) {
 	v, acct, err := c.portalLinkAccount(name)
 	if err != nil {
 		return "", err
 	}
-	if err := v.pw.SetPasswordByLink(ctx, acct, link, []byte(password)); err != nil {
+	err = v.pw.RedeemLink(acct, link, vault.PurposePassword, func() error {
+		need, err := v.linkNeedsCode(acct.Key)
+		if err != nil {
+			return err
+		}
+		confirm := func() error { return nil }
+		if need {
+			confirm = func() error {
+				ok, err := v.pw.CheckTOTP(acct.Key, code)
+				switch {
+				case err != nil:
+					return err
+				case !ok:
+					return webapi.ErrCode
+				}
+				return nil
+			}
+		}
+		return v.pw.SetPasswordAfter(ctx, *acct, []byte(password), vault.ViaLink, confirm)
+	})
+	if err != nil {
 		return "", portalLinkError(err)
 	}
 	return acct.Key, nil
@@ -570,6 +698,16 @@ func portalConfirm(ctx context.Context, v *vaultState, key, current, code string
 	if err != nil {
 		return nil, vaultAPIError(err)
 	}
+	role, linked, err := v.consoleTOTP(key)
+	if err != nil {
+		return nil, vaultAPIError(err)
+	}
+	if role && !linked {
+		// Every change of an account with a role in the console is
+		// confirmed with a code of the 2FA connected with a link (SPEC
+		// §32.1).
+		return nil, webapi.ErrCode
+	}
 	if !enrolled {
 		return nil, nil
 	}
@@ -601,6 +739,9 @@ func (c *controller) PortalTOTPStart(key string) (webapi.Enrolment, error) {
 	if err != nil {
 		return webapi.Enrolment{}, err
 	}
+	if err := v.ownTOTPAllowed(key); err != nil {
+		return webapi.Enrolment{}, err
+	}
 	enrolled, err := v.pw.TOTPEnrolled(key)
 	if err != nil {
 		return webapi.Enrolment{}, vaultAPIError(err)
@@ -617,7 +758,7 @@ func (c *controller) PortalTOTPStart(key string) (webapi.Enrolment, error) {
 		return webapi.Enrolment{}, vaultAPIError(err)
 	}
 	text := totp.EncodeSecret(secret)
-	c.pending.put(key, secret, v.now())
+	c.ownTOTP.putSecret(key, secret, v.now())
 	return webapi.Enrolment{Account: u.acct.Name(), Secret: text, URI: totp.KeyURI(userIssuer(page.OrgName), u.acct.Name(), text)}, nil
 }
 
@@ -643,6 +784,9 @@ func (c *controller) PortalTOTPConfirm(ctx context.Context, key, password, code 
 	if out != vault.OK || password == "" {
 		return webapi.ErrPassword
 	}
+	if err := v.ownTOTPAllowed(key); err != nil {
+		return err
+	}
 	enrolled, err := v.pw.TOTPEnrolled(key)
 	if err != nil {
 		return vaultAPIError(err)
@@ -650,18 +794,41 @@ func (c *controller) PortalTOTPConfirm(ctx context.Context, key, password, code 
 	if enrolled {
 		return fmt.Errorf("%w: 2FA is connected; an administrator resets it", api.ErrExists)
 	}
-	secret, ok := c.pending.get(key, v.now())
-	if !ok {
+	p, ok := c.ownTOTP.get(key, v.now())
+	defer wipe(p.secret)
+	if !ok || len(p.secret) == 0 {
 		return fmt.Errorf("%w: no 2FA secret waits for a confirmation; start again", api.ErrNotFound)
 	}
-	defer wipe(secret)
 	acct := vaultAccount(u.acct)
-	if err := v.pw.EnrollTOTP(acct, secret, code, acct.Name); err != nil {
+	if err := v.pw.EnrollTOTP(acct, p.secret, code, acct.Name, vault.OriginSelf); err != nil {
 		if errors.Is(err, vault.ErrCode) {
 			return webapi.ErrCode
 		}
 		return vaultAPIError(err)
 	}
-	c.pending.drop(key)
+	c.ownTOTP.drop(key)
 	return nil
+}
+
+// ownTOTPAllowed refuses the own connection of 2FA to an account with a
+// role in the console: it is connected only with a link from an
+// administrator (SPEC §32.1).
+func (v *vaultState) ownTOTPAllowed(key string) error {
+	role, _, err := v.consoleTOTP(key)
+	switch {
+	case err != nil:
+		return vaultAPIError(err)
+	case role:
+		return fmt.Errorf("%w: an account with a role in the console connects 2FA with a link from an administrator", api.ErrForbidden)
+	}
+	return nil
+}
+
+// PortalCloseMerged implements webapi.Portal.
+func (c *controller) PortalCloseMerged(key string) error {
+	v, _, err := c.portalSelf(key)
+	if err != nil {
+		return err
+	}
+	return vaultAPIError(v.pw.CloseMerged(key))
 }

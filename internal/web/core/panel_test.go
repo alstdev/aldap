@@ -61,10 +61,12 @@ func TestClient_PanelCalls(t *testing.T) {
 			[]App{{Name: "chat", Mode: ModeVault, Transport: "ldaps", Listen: []string{":6636"}, VirtualBase: "dc=chat", Bases: []string{}, Cache: "replica",
 				Auth: "local", SecondFactor: "none", LoginsToday: 3}}},
 		{"admins", "/v1/web/admin/admins",
-			`[{"account":"m.bondar","key":"k2","role":"operator","access":"ok","blocked":false,"totp":false,` +
-				`"link":{"purpose":"admin_2fa","by":"j.smith","created":"2026-12-10T10:46:00Z","expires":"2026-12-10T10:46:00Z"}}]`,
+			`[{"account":"m.bondar","key":"k2","role":"operator","access":"ok","blocked":false,"totp":true,"totp_origin":"self",` +
+				`"console_password":"2026-12-10T10:46:00Z","console_password_applies":true,` +
+				`"link":{"purpose":"console","by":"j.smith","created":"2026-12-10T10:46:00Z","expires":"2026-12-10T10:46:00Z"}}]`,
 			func(c *Client) (any, error) { return c.AdminAdmins(ctx, browser) },
-			[]Admin{{Account: "m.bondar", Key: "k2", Role: RoleOperator, Access: AccessOK, Link: &LinkInfo{Purpose: "admin_2fa", By: "j.smith", Created: until, Expires: until}}}},
+			[]Admin{{Account: "m.bondar", Key: "k2", Role: RoleOperator, Access: AccessOK, TOTP: true, TOTPOrigin: "self", ConsolePassword: &until,
+				ConsolePasswordApplies: true, Link: &LinkInfo{Purpose: "console", By: "j.smith", Created: until, Expires: until}}}},
 		{"settings", "/v1/web/admin/settings",
 			`{"mode":"proxy","link":{"configured_s":1800,"stored_s":3600,"effective_s":3600,"min_s":300,"max_s":86400}}`,
 			func(c *Client) (any, error) { return c.AdminSettings(ctx, browser) },

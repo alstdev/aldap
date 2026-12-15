@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>ALDAP mockup: admin-link-app (en)</title>
+<!-- Mockup with sample data. The look and the texts are the reference; the markup, the inline styles and the open state of the menu are not: see docs/ui/README.md. Add data-theme="light" or "dark" to <html> to pin a theme. -->
+<style>
+html{color-scheme:light dark}
+html[data-theme="light"]{color-scheme:light}
+html[data-theme="dark"]{color-scheme:dark}
+body{margin:0}
+.ui{container-type:inline-size;--bg:#f4f5f7;--surface:#ffffff;--fill:#eef0f3;--line:#c9ced6;--field:#7a8594;--text:#15181d;--muted:#57606c;--accent:#1d4ed8;--on-accent:#ffffff;--ok:#0b6b3a;--ok-bg:#e3f4ea;--warn:#8a4b00;--warn-bg:#fff1dc;--bad:#a3211a;--bad-bg:#fde8e6}
+@media (prefers-color-scheme:dark){html:not([data-theme="light"]) .ui{--bg:#0e1116;--surface:#171b22;--fill:#1f242d;--line:#343c49;--field:#6b7686;--text:#e8ebf0;--muted:#a3adba;--accent:#8ab4ff;--on-accent:#0b1220;--ok:#6fd3a0;--ok-bg:#12301f;--warn:#f5b55c;--warn-bg:#33260f;--bad:#ff9d94;--bad-bg:#3a1614}}
+html[data-theme="dark"] .ui{--bg:#0e1116;--surface:#171b22;--fill:#1f242d;--line:#343c49;--field:#6b7686;--text:#e8ebf0;--muted:#a3adba;--accent:#8ab4ff;--on-accent:#0b1220;--ok:#6fd3a0;--ok-bg:#12301f;--warn:#f5b55c;--warn-bg:#33260f;--bad:#ff9d94;--bad-bg:#3a1614}
+th,td{padding:12px 16px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
+@container (min-width:640px){.card{padding:28px;background:var(--surface);border:1px solid var(--line);border-radius:16px}}
+</style>
+</head>
+<body>
+<div id="top" class="ui" lang="en" style="min-height: 100vh; box-sizing: border-box; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; display: flex; flex-direction: column; align-items: center">
+<header style="align-self: stretch; padding: 10px 24px; box-sizing: border-box; background: var(--surface); border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px">
+<span style="font-size: 20px; font-weight: 700; letter-spacing: 0.02em">ALDAP</span>
+<span style="font-size: 14px; color: var(--muted)">Administration</span>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<div style="position: relative">
+<button type="button" aria-label="Language and theme" title="Language and theme" aria-expanded="false" style="display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; color: var(--text); background: transparent; border: 1px solid var(--field); border-radius: 8px; cursor: pointer">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="currentColor"><circle cx="10" cy="4" r="1.7"/><circle cx="10" cy="10" r="1.7"/><circle cx="10" cy="16" r="1.7"/></svg>
+</button>
+</div>
+</div>
+</header>
+<main style="width: calc(100% - 32px); max-width: 480px; box-sizing: border-box; margin: 32px 16px 48px; padding: 32px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; display: flex; flex-direction: column; gap: 20px">
+<span style="font-size: 14px; color: var(--muted)">Step 2 of 2</span>
+<h1 style="margin: 0; font-size: 28px; line-height: 1.2">Authenticator app</h1>
+<span>One app gives the 2FA codes for everything: this console, the password page and the applications that ask for a code.</span>
+<svg role="img" aria-label="QR code for the authenticator app" width="168" height="168" viewBox="0 0 21 21" shape-rendering="crispEdges" style="padding: 8px; background: #ffffff; border-radius: 8px"><path fill="#000000" d="M0 0h7v7H0zM1 1v5h5V1zM2 2h3v3H2zM14 0h7v7h-7zM15 1v5h5V1zM16 2h3v3h-3zM0 14h7v7H0zM1 15v5h5v-5zM2 16h3v3H2zM8 0h1v2H8zM10 1h2v1h-2zM9 3h3v1H9zM8 5h1v3H8zM10 6h2v2h-2zM12 9h3v1h-3zM8 10h2v2H8zM0 8h2v1H0zM3 9h3v1H3zM16 8h2v2h-2zM19 9h2v1h-2zM10 13h2v2h-2zM14 12h1v3h-1zM16 14h3v1h-3zM9 16h1v3H9zM11 17h3v1h-3zM15 17h1v4h-1zM17 18h2v2h-2zM19 16h2v1h-2zM12 19h2v2h-2z"/></svg>
+<span style="font-size: 15px; color: var(--muted)">Scan the code with the app or enter the key:</span>
+<span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 18px; letter-spacing: 0.05em">JBSW Y3DP EHPK 3PXP 4K2M</span>
+<div><button type="button" style="min-height: 44px; padding: 0 16px; font: inherit; font-weight: 600; color: var(--text); background: var(--surface); border: 1px solid var(--field); border-radius: 8px; cursor: pointer">Copy the key</button>
+</div>
+<div style="display: flex; flex-direction: column; align-items: stretch; gap: 6px">
+<label for="c" style="font-weight: 600">Code from the app</label>
+<span id="c-hint" style="font-size: 14px; color: var(--muted)">6 digits</span>
+<input id="c" name="c" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" style="box-sizing: border-box; width: 160px; min-height: 48px; padding: 0 12px; font: 20px/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; letter-spacing: 0.3em; color: var(--text); background: var(--surface); border: 1px solid var(--field); border-radius: 8px">
+</div>
+<button type="button" style="min-height: 48px; font: inherit; font-weight: 600; color: var(--on-accent); background: var(--accent); border: 0; border-radius: 8px; cursor: pointer">Connect and finish</button>
+</main>
+</div>
+</body>
+</html>

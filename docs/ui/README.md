@@ -32,16 +32,22 @@ The mockups use only features that work in the supported browsers (`SPEC.md` §2
 | `portal-sign-in-code.html` | Sign-in, second step: the 2FA code of an account with a connected authenticator app |
 | `portal-change-password.html` | Change of the password: the current password, the 2FA code, the new password |
 | `portal-connect-app.html` | Connecting an authenticator app: QR code, key, confirmation with the password and a 2FA code |
-| `portal-licenses.html` | Licences of the program and of its third-party components |
-| `admin-sign-in-vault.html` | Admin panel sign-in, mode `vault`, directory account |
-| `admin-sign-in-proxy.html` | Admin panel sign-in, mode `proxy`, directory account |
-| `admin-sign-in-emergency.html` | Admin panel sign-in, emergency administrator |
+| `portal-sign-in-no-code.html` | Sign-in of an account with a role in the console and no authenticator app connected with a link |
+| `portal-account-admin.html` | Account of an administrator: the app connected with a link, no own connection |
+| `portal-account-merged.html` | The same after the two 2FA records became one: the notice |
+| `admin-sign-in.html` | Console sign-in, directory account in `vault` and `standalone`: the console password, no mode |
+| `admin-sign-in-proxy.html` | Console sign-in, directory account in `proxy`: the work password |
+| `admin-sign-in-emergency.html` | Console sign-in, emergency administrator |
+| `admin-link.html` | Console link: user name and the code from the link |
+| `admin-link-password.html` | Console link, the console password; with an app connected with a link also a 2FA code |
+| `admin-link-app.html` | Console link, the authenticator app |
+| `admin-account.html` | «Your console sign-in»: change of the console password, the authenticator app |
 | `admin-overview.html` | Overview with a held directory snapshot |
 | `admin-overview-menu.html` | Overview with the language and theme menu open |
 | `admin-users.html` | Users list |
 | `admin-user.html` | User card |
 | `admin-user-actions.html` | User card with the block form open and a created password link |
-| `admin-licenses.html` | Licences of the panel: the same list as on the user page, opened from the bottom line; no menu item is current |
+| `admin-licenses.html` | Licences of the panel, opened from the bottom line; no menu item is current |
 | `admin-users-standalone.html` | Users list in mode `standalone`: the button to create a user |
 | `admin-directory.html` | Directory (`standalone`): the tree of units, the entries of the chosen unit, actions on the selected users |
 | `admin-directory-unit.html` | The same page with the form to rename or move a unit and the warning about the change of the DN |
@@ -121,7 +127,7 @@ user page follow it from Stage 31.
 ## Stage 31: pages not built yet
 
 `mockups/stage-31/en/` and `mockups/stage-31/uk/` hold the new and changed pages of Stage 31 (`SPEC.md` §32) under the same rules as the other mockups.
-The part that builds a page moves its file into `mockups/en/` and `mockups/uk/`, in place of the file of the same name where there is one, and the tests compare the page with it.
+The part that builds a page copies its file into `mockups/en/` and `mockups/uk/`, in place of the file of the same name where there is one, and the tests compare the page with it; the files of 31d are there.
 In the Ukrainian texts the web interface of administrators is «консоль адміністратора» (§32.8).
 
 | File | Part | What it shows |
@@ -157,7 +163,7 @@ In the Ukrainian texts the web interface of administrators is «консоль �
 | `portal-account-admin.html` | 31d | Account of the selection of administrators: the app connected with a link, no own connection |
 | `portal-account-merged.html` | 31d | The same after two 2FA secrets became one: the banner |
 
-In `standalone` the subtitle of the user page is «Робочий обліковий запис» / "Work account". `portal-licenses.html` goes with the page in 31d (§32.7).
+In `standalone` the subtitle of the user page is «Робочий обліковий запис» / "Work account". The user page has no licences page (§32.7).
 
 ## Colours
 

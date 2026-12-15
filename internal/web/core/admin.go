@@ -32,15 +32,28 @@ const (
 	RoleAdmin    = "admin"
 )
 
-// Info is what the sign-in page of the panel needs.
+// Info is what the sign-in page of the panel needs. It never names the
+// mode (SPEC §32.6).
 type Info struct {
-	Mode string `json:"mode"`
 	// Kinds lists the account kinds that can sign in.
 	Kinds []string `json:"kinds"`
+	// Password is what an account of the directory signs in with:
+	// PasswordConsole or PasswordDirectory.
+	Password string `json:"password"`
 }
+
+// What an account of the directory signs in to the console with.
+const (
+	// PasswordConsole: the console password, set with a link.
+	PasswordConsole = "console"
+	// PasswordDirectory: the work password.
+	PasswordDirectory = "directory"
+)
 
 // SessionInfo describes a signed-in administrator.
 type SessionInfo struct {
+	// Mode is the mode of the service, shown after sign-in only.
+	Mode    string    `json:"mode"`
 	Account string    `json:"account"`
 	Kind    string    `json:"kind"`
 	Role    string    `json:"role"`
@@ -288,25 +301,81 @@ func (c *Client) AdminLogout(ctx context.Context, who Caller) error {
 	return c.do(ctx, who, http.MethodPost, adminPrefix+"logout", struct{}{}, nil)
 }
 
-// AdminEnrollStart is the first step of connecting 2FA by a link: the
-// answer holds a new secret.
-func (c *Client) AdminEnrollStart(ctx context.Context, who Caller, username, link string) (Enrolment, error) {
-	in := struct {
-		Username string `json:"username"`
-		Link     string `json:"link"`
-	}{username, link}
-	var out Enrolment
-	return out, c.do(ctx, who, http.MethodPost, adminPrefix+"enroll/start", in, &out)
+// LinkSteps tells which steps a console link takes.
+type LinkSteps struct {
+	Account string `json:"account"`
+	// Password: the link sets the console password.
+	Password bool `json:"password"`
+	// Code: the step of the password asks for a code from the app
+	// connected with a link, and the link takes no step for the app.
+	Code bool `json:"code"`
+	// MinLength is the least length of a console password.
+	MinLength int `json:"min_length,omitempty"`
 }
 
-// AdminEnrollConfirm connects 2FA with a code of the new secret.
-func (c *Client) AdminEnrollConfirm(ctx context.Context, who Caller, username, link, code string) error {
+// linkStep is the body of every step of a console link.
+type linkStep struct {
+	Username string `json:"username"`
+	Link     string `json:"link"`
+	Password string `json:"password,omitempty"`
+	Code     string `json:"code,omitempty"`
+}
+
+// AdminLinkCheck checks the name and the code of a console link and
+// tells its steps; the link stays valid.
+func (c *Client) AdminLinkCheck(ctx context.Context, who Caller, username, link string) (LinkSteps, error) {
+	var out LinkSteps
+	return out, c.do(ctx, who, http.MethodPost, adminPrefix+"link/check", linkStep{Username: username, Link: link}, &out)
+}
+
+// AdminLinkPassword takes the new console password of a link, with a
+// code when LinkSteps.Code; done reports that the link is used up.
+func (c *Client) AdminLinkPassword(ctx context.Context, who Caller, username, link, password, code string) (bool, error) {
+	var out struct {
+		Done bool `json:"done"`
+	}
+	err := c.do(ctx, who, http.MethodPost, adminPrefix+"link/password", linkStep{Username: username, Link: link, Password: password, Code: code}, &out)
+	return out.Done, err
+}
+
+// AdminLinkAppStart returns a new secret for the authenticator app.
+func (c *Client) AdminLinkAppStart(ctx context.Context, who Caller, username, link string) (Enrolment, error) {
+	var out Enrolment
+	return out, c.do(ctx, who, http.MethodPost, adminPrefix+"link/app/start", linkStep{Username: username, Link: link}, &out)
+}
+
+// AdminLinkAppConfirm connects the app with a code of the new secret and
+// uses the link up.
+func (c *Client) AdminLinkAppConfirm(ctx context.Context, who Caller, username, link, code string) error {
+	return c.do(ctx, who, http.MethodPost, adminPrefix+"link/app/confirm", linkStep{Username: username, Link: link, Code: code}, nil)
+}
+
+// ConsoleAccount is the console sign-in of the signed-in administrator.
+type ConsoleAccount struct {
+	// PasswordApplies: the console asks for a console password.
+	PasswordApplies bool       `json:"password_applies"`
+	PasswordSet     *time.Time `json:"password_set,omitempty"`
+	// TOTPOrigin is link or self; "" without an app.
+	TOTPOrigin string `json:"totp_origin,omitempty"`
+	// MinLength is the least length of a console password.
+	MinLength int `json:"min_length,omitempty"`
+}
+
+// AdminConsoleAccount returns the console sign-in of the caller.
+func (c *Client) AdminConsoleAccount(ctx context.Context, who Caller) (ConsoleAccount, error) {
+	var out ConsoleAccount
+	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"account", nil, &out)
+}
+
+// AdminConsolePassword changes the console password of the caller; every
+// session of the account ends.
+func (c *Client) AdminConsolePassword(ctx context.Context, who Caller, current, code, password string) error {
 	in := struct {
-		Username string `json:"username"`
-		Link     string `json:"link"`
+		Current  string `json:"current"`
 		Code     string `json:"code"`
-	}{username, link, code}
-	return c.do(ctx, who, http.MethodPost, adminPrefix+"enroll/confirm", in, nil)
+		Password string `json:"password"`
+	}{current, code, password}
+	return c.do(ctx, who, http.MethodPost, adminPrefix+"account/password", in, nil)
 }
 
 // AdminOverview returns the first page of the panel.

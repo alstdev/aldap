@@ -419,9 +419,40 @@ rule; other directories: `member`/`uniqueMember` up to 10 levels). An account in
 the highest role. Each account is stored with its service fields (the access state above). Without
 role groups the stored selection is emptied. `aldapctl store status` shows the number of selected accounts.
 
-The selection decides who signs in to the administrator panel and with which role; the sign-in,
-the 2FA of the panel and its link are described in `docs/web-api.md`. The 2FA record of the panel
-is kept apart from the 2FA an account connects for the applications, in both modes.
+The selection decides who signs in to the administrator panel and with which role; the sign-in
+and the console link are described in `docs/web-api.md`.
+
+### Console sign-in
+
+SPEC §32.1, §32.2.
+
+- An account has one 2FA record with its origin: `link` (connected with a console link) or `self`
+  (connected on the user page). The admin console accepts only `link`. The user page, the
+  applications with `second_factor = "totp"` and the console take the codes of the same app.
+- An account with a role in the console gets its app with a console link only: the user page
+  connects none for it, refuses its sign-in without one (`totp_required`) and asks for its code
+  in a password link. Only the role `admin` resets that app.
+- In `vault` and `standalone` the console is opened by the console password: an argon2id hash in
+  its own bucket, with its own history, set by the person with a console link or on the page
+  «Your console sign-in», never by an administrator. It has at least 16 characters, follows the
+  rest of the password policy and differs from the own password of the account (both ways: a new
+  own password equal to the console password is refused too). Event `console_password_set`.
+- An account that leaves the role groups loses its console password and its console link at the
+  sync of the selection that no longer has it (`console_password_removed`, `password_link_revoked`
+  with reason `role`); a role given again needs a new console link. Without role groups every
+  console password goes. While the records of the upstream move to new keys (`id_attribute`) the
+  removal waits for the sync after the move.
+  Erasing the secrets of a person (SPEC §27) removes it with the 2FA secret, the own password and
+  both kinds of links.
+- Before this version the store kept the 2FA of the console apart from the 2FA of the user page.
+  At the first unlock after the upgrade the record of the console becomes the one record of the
+  account, with origin `link`; a record of the user page next to it is dropped and the user page
+  says once that the codes come from the app of the console now (`totp_merged`).
+- After the upgrade the administrators from the directory have no console password yet and cannot
+  sign in (`no_console_password`): the emergency administrator, or another administrator with the
+  role `admin` who already has one, creates a console link for each of them in the console (card
+  of the user, «Console sign-in»). A console link of an account that has an app connected with a
+  link asks for a code of it and sets only the password.
 
 ## Own passwords
 
@@ -594,8 +625,9 @@ name and the code of the link. `[vault.link]`: `ttl` (30 minutes; 5 minutes–72
   Expired links are removed.
 - A wrong account name, a wrong code, an expired, used or revoked link and a link of another
   purpose give the same answer; a wrong name costs the same work as a wrong code.
-- A link has a purpose: `password` (set an own password) or `admin_2fa` (connect the 2FA of an
-  administrator); a link of one purpose does not work for the other.
+- A link has a purpose: `password` (set an own password) or `console` (sign in to the admin
+  console: set the console password and connect the authenticator app, SPEC §32.1); a link of one
+  purpose does not work for the other. Console links are kept apart from password links.
 - The lifetime of new links can be changed in the panel; the stored value takes precedence over
   `[vault.link] ttl`, and links that exist keep their time.
 - A link is created only for an account that a profile with `auth = "local"` serves.

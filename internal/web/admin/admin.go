@@ -31,8 +31,12 @@ type Core interface {
 	AdminLogin(ctx context.Context, who core.Caller, kind, username, password, code string) (core.Login, error)
 	AdminSession(ctx context.Context, who core.Caller) (core.SessionInfo, error)
 	AdminLogout(ctx context.Context, who core.Caller) error
-	AdminEnrollStart(ctx context.Context, who core.Caller, username, link string) (core.Enrolment, error)
-	AdminEnrollConfirm(ctx context.Context, who core.Caller, username, link, code string) error
+	AdminLinkCheck(ctx context.Context, who core.Caller, username, link string) (core.LinkSteps, error)
+	AdminLinkPassword(ctx context.Context, who core.Caller, username, link, password, code string) (bool, error)
+	AdminLinkAppStart(ctx context.Context, who core.Caller, username, link string) (core.Enrolment, error)
+	AdminLinkAppConfirm(ctx context.Context, who core.Caller, username, link, code string) error
+	AdminConsoleAccount(ctx context.Context, who core.Caller) (core.ConsoleAccount, error)
+	AdminConsolePassword(ctx context.Context, who core.Caller, current, code, password string) error
 	AdminOverview(ctx context.Context, who core.Caller) (core.Overview, error)
 	AdminHeld(ctx context.Context, who core.Caller, profile string) (core.HeldSnapshot, error)
 	AdminUsers(ctx context.Context, who core.Caller, q core.UserQuery) (core.UserPage, error)
@@ -118,11 +122,12 @@ type Core interface {
 
 // Paths of the panel.
 const (
-	pathHome    = "/"
-	pathSignIn  = "/sign-in"
-	pathSignOut = "/sign-out"
-	pathConnect = "/connect"
-	pathConfirm = "/connect/confirm"
+	pathHome     = "/"
+	pathSignIn   = "/sign-in"
+	pathSignOut  = "/sign-out"
+	pathConnect  = "/connect"
+	pathConfirm  = "/connect/confirm"
+	pathLinkPass = "/connect/password"
 
 	pathUsers    = "/users"
 	pathUser     = "/users/card"
@@ -147,6 +152,9 @@ type Options struct {
 	// Version is the version of aldap-web; the bottom line shows it when
 	// it differs from the version of the core (SPEC §21.3).
 	Version string
+	// Origin is the address of the panel as people open it (base_url):
+	// a created console link is given as an address of /connect.
+	Origin string
 }
 
 // Handler serves the administrator panel.
@@ -155,6 +163,7 @@ type Handler struct {
 	log     *slog.Logger
 	now     func() time.Time
 	version string
+	origin  string
 	render  *ui.Renderer
 	cookies web.Cookies
 	mux     *routeMux
@@ -172,7 +181,7 @@ func New(o Options) (*Handler, error) {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	h := &Handler{core: o.Core, log: o.Logger, now: o.Now, version: shownVersion(o.Version), cookies: web.NewCookies("admin")}
+	h := &Handler{core: o.Core, log: o.Logger, now: o.Now, version: shownVersion(o.Version), origin: o.Origin, cookies: web.NewCookies("admin")}
 	bundle, err := ui.LoadBundle(func(lang, key string) {
 		h.log.Error("text missing in the catalog", "lang", lang, "key", key)
 	})
@@ -195,7 +204,10 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("POST "+pathSignOut, h.signOut)
 	h.mux.HandleFunc("GET "+pathConnect, h.connectPage)
 	h.mux.HandleFunc("POST "+pathConnect, h.connectStart)
+	h.mux.HandleFunc("POST "+pathLinkPass, h.connectPassword)
 	h.mux.HandleFunc("POST "+pathConfirm, h.connectConfirm)
+	h.mux.HandleFunc("GET "+pathAccount, h.account)
+	h.mux.HandleFunc("POST "+pathAccountPassword, h.accountPassword)
 	h.mux.HandleFunc("GET "+pathHome+"{$}", h.overview)
 	h.mux.HandleFunc("GET "+pathUsers, h.users)
 	h.mux.HandleFunc("GET "+pathUser, h.user)
@@ -297,20 +309,16 @@ func (h *Handler) coreInfo(r *http.Request) (core.Info, error) {
 	return info, nil
 }
 
-// plainPage is the data of a page before sign-in.
+// plainPage is the data of a page before sign-in. It never names the
+// mode of the service (SPEC §32.6).
 type plainPage struct {
 	*ui.Page
-	// Mode is the mode of the service; empty when the core did not say.
-	Mode string
 }
 
 func (h *Handler) plain(w http.ResponseWriter, r *http.Request, titleKey string) plainPage {
 	p := plainPage{Page: h.render.NewPage(r, h.cookies.FormToken(w, r))}
 	p.Body = "centered"
 	p.Title = p.T(titleKey) + " · " + p.T("brand.name")
-	if info, err := h.coreInfo(r); err == nil {
-		p.Mode = info.Mode
-	}
 	return p
 }
 
@@ -326,6 +334,9 @@ type panelPage struct {
 	*ui.Page
 	Mode    string
 	Account string
+	// Own: the account signed in from the directory; its name leads to
+	// the page of its console sign-in.
+	Own bool
 	// Role is the name of the role in the language of the page.
 	Role string
 	// CSRF is the hidden field of the forms of the session.
@@ -400,7 +411,7 @@ func (h *Handler) panel(w http.ResponseWriter, r *http.Request, titleKey string)
 		h.refused(w, r, err)
 		return nil, false
 	}
-	p := &panelPage{Page: h.render.NewPage(r, h.cookies.FormToken(w, r)), Account: sess.Account, CSRF: who.CSRF, who: who, sess: sess,
+	p := &panelPage{Page: h.render.NewPage(r, h.cookies.FormToken(w, r)), Mode: sess.Mode, Account: sess.Account, Own: sess.Kind == core.KindDirectory, CSRF: who.CSRF, who: who, sess: sess,
 		Version: shownVersion(sess.Version)}
 	if p.Version != h.version {
 		p.WebVersion, p.otherVersion = h.version, true
@@ -408,9 +419,6 @@ func (h *Handler) panel(w http.ResponseWriter, r *http.Request, titleKey string)
 	p.Title = p.T(titleKey) + " · " + p.T("brand.name")
 	if key, ok := roleKeys[sess.Role]; ok {
 		p.Role = p.T(key)
-	}
-	if info, err := h.coreInfo(r); err == nil {
-		p.Mode = info.Mode
 	}
 	if key, ok := doneKeys[r.URL.Query().Get("notice")]; ok && r.Method == http.MethodGet {
 		p.Notice = p.T(key)

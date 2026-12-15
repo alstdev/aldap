@@ -126,7 +126,8 @@ type Vault struct {
 
 	// pwMu serializes the changes of password records, linkMu those of
 	// links (one redemption at a time), totpMu the read-check-write of a
-	// 2FA step.
+	// 2FA step. A path that holds more than one takes them in this order:
+	// linkMu, pwMu, totpMu.
 	pwMu   sync.Mutex
 	linkMu sync.Mutex
 	totpMu sync.Mutex

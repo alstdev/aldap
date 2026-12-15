@@ -2,7 +2,6 @@
 <div class="top-id">
 <span class="brand">{{.T "brand.name"}}</span>
 <span class="top-sub">{{.T "brand.admin"}}</span>
-{{if .Mode}}<span class="pill">{{.T "top.mode"}} <code>{{.Mode}}</code></span>{{end}}
 </div>
 <div class="top-tools">
 {{template "menu" .}}
@@ -17,7 +16,7 @@
 </div>
 <div class="top-tools">
 {{if .Timer}}<span class="chip chip-ok timer" role="timer" data-left="{{.Timer.Left}}">{{template "icon-check"}}{{.Timer.Before}}<span class="timer-time">{{.Timer.Time}}</span>{{.Timer.After}}</span>
-{{end}}<span class="who"><span class="who-name">{{.Account}}</span> <span class="who-role">· {{.Role}}</span></span>
+{{end}}<span class="who">{{if .Own}}<a class="who-name" href="/account">{{.Account}}</a>{{else}}<span class="who-name">{{.Account}}</span>{{end}} <span class="who-role">· {{.Role}}</span></span>
 <form class="top-form" method="post" action="/sign-out">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <button class="link" type="submit">{{.T "top.signout"}}</button>

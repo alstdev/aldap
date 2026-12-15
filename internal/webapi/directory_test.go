@@ -11,6 +11,7 @@ import (
 	"aldap/internal/config"
 	"aldap/internal/events"
 	"aldap/internal/totp"
+	"aldap/internal/vault"
 )
 
 // Example administrators of the fake directory.
@@ -244,15 +245,23 @@ func TestDirectoryStepUp(t *testing.T) {
 	}
 }
 
-// TestEnroll: 2FA of an administrator is connected with the link another
-// administrator made (SPEC §19.2); every wrong pair gets one answer.
-func TestEnroll(t *testing.T) {
+// linkCall makes a step of a console link.
+func (e *env) linkCall(step string, body LinkRequest) resp {
+	e.t.Helper()
+	return e.do(req{method: "POST", path: adminPrefix + "link/" + step, token: adminToken, body: body})
+}
+
+// TestConsoleLink: the authenticator app of an administrator is connected
+// with the link another administrator made (SPEC §19.2, §32.1); every
+// wrong pair gets one answer. Without a console password (proxy mode) the
+// link takes the step of the app only.
+func TestConsoleLink(t *testing.T) {
 	e, dir := dirEnv(t, withLimits(8, 1000))
 	start := func(name, link string) resp {
-		return e.do(req{method: "POST", path: adminPrefix + "enroll/start", token: adminToken, body: EnrollStartRequest{Username: name, Link: link}})
+		return e.linkCall("app/start", LinkRequest{Username: name, Link: link})
 	}
 	confirm := func(name, link, code string) resp {
-		return e.do(req{method: "POST", path: adminPrefix + "enroll/confirm", token: adminToken, body: EnrollConfirmRequest{Username: name, Link: link, Code: code}})
+		return e.linkCall("app/confirm", LinkRequest{Username: name, Link: link, Code: code})
 	}
 	var first []byte
 	for _, tc := range []struct{ name, user, link string }{
@@ -274,11 +283,19 @@ func TestEnroll(t *testing.T) {
 	if got := e.ev.count(events.WebLoginFail, ReasonLinkInvalid); got != 4 {
 		t.Fatalf("web_login_fail{link_invalid}: %d", got)
 	}
-	if r := confirm("bob", bobLink, "000000"); r.status != http.StatusForbidden || r.code() != "invalid_link" {
-		t.Fatalf("confirmation without the first step: %d %s", r.status, r.code())
+	r := e.linkCall("check", LinkRequest{Username: "bob", Link: bobLink})
+	var steps LinkSteps
+	if err := json.Unmarshal(r.body, &steps); err != nil || r.status != http.StatusOK || steps != (LinkSteps{Account: "bob"}) {
+		t.Fatalf("check: %d %s", r.status, r.body)
+	}
+	if r := e.linkCall("password", LinkRequest{Username: "bob", Link: bobLink, Password: "console-password-0123"}); r.status != http.StatusConflict || r.code() != "link_step" {
+		t.Fatalf("password step without a console password: %d %s", r.status, r.body)
+	}
+	if r := confirm("bob", bobLink, "000000"); r.status != http.StatusConflict || r.code() != "link_step" {
+		t.Fatalf("confirmation without the first step: %d %s", r.status, r.body)
 	}
 
-	r := start(" bob ", bobLink)
+	r = start(" bob ", bobLink)
 	var en Enrolment
 	if err := json.Unmarshal(r.body, &en); err != nil || r.status != http.StatusOK || en.Account != "bob" || en.Secret == "" || en.URI == "" {
 		t.Fatalf("start: %d %s", r.status, r.body)
@@ -328,6 +345,121 @@ func TestEnroll(t *testing.T) {
 	dir.disabled = true
 	if r := start("carol", "CCCC-CCCC-CCCC"); r.status != http.StatusForbidden {
 		t.Fatalf("without role groups: %d", r.status)
+	}
+}
+
+// TestConsoleLink_Password: with a console password (vault, standalone)
+// the link takes the password first, then the app; with the app connected
+// with a link it takes the password and a code from the app (SPEC §32.2).
+// Every session of the account ends when the link is used.
+func TestConsoleLink_Password(t *testing.T) {
+	e, dir := dirEnv(t, withLimits(100, 1000))
+	dir.console = true
+	const newPass = "console-password-0123"
+	r := e.linkCall("check", LinkRequest{Username: "bob", Link: bobLink})
+	var steps LinkSteps
+	if err := json.Unmarshal(r.body, &steps); err != nil || steps != (LinkSteps{Account: "bob", Password: true}) {
+		t.Fatalf("check: %d %s", r.status, r.body)
+	}
+	if r := e.linkCall("app/start", LinkRequest{Username: "bob", Link: bobLink}); r.status != http.StatusConflict || r.code() != "link_step" {
+		t.Fatalf("app before the password: %d %s", r.status, r.body)
+	}
+	if r := e.linkCall("password", LinkRequest{Username: "bob", Link: bobLink, Password: "short"}); r.status != http.StatusBadRequest || r.code() != "policy" {
+		t.Fatalf("short password: %d %s", r.status, r.body)
+	}
+	r = e.linkCall("password", LinkRequest{Username: "bob", Link: bobLink, Password: newPass})
+	var ans LinkPasswordAnswer
+	if err := json.Unmarshal(r.body, &ans); err != nil || r.status != http.StatusOK || ans.Done {
+		t.Fatalf("password step: %d %s", r.status, r.body)
+	}
+	r = e.linkCall("app/start", LinkRequest{Username: "bob", Link: bobLink})
+	var en Enrolment
+	if err := json.Unmarshal(r.body, &en); err != nil || r.status != http.StatusOK {
+		t.Fatalf("app step: %d %s", r.status, r.body)
+	}
+	secret, err := totp.DecodeSecret(en.Secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := e.linkCall("app/confirm", LinkRequest{Username: "bob", Link: bobLink, Code: e.codeOf(secret)}); r.status != http.StatusNoContent {
+		t.Fatalf("confirm: %d %s", r.status, r.body)
+	}
+	e.clk.add(totp.Period)
+	if r := e.dirLogin("bob", bobPass, e.codeOf(secret)); r.status != http.StatusUnauthorized {
+		t.Fatalf("the old password opened the console: %d", r.status)
+	}
+	e.clk.add(totp.Period)
+	r = e.dirLogin("bob", newPass, e.codeOf(secret))
+	if r.status != http.StatusOK {
+		t.Fatalf("sign-in with the console password: %d %s", r.status, r.body)
+	}
+	var l Login
+	if err := json.Unmarshal(r.body, &l); err != nil {
+		t.Fatal(err)
+	}
+
+	// A new link for an account with the app: the password and a code.
+	dir.mu.Lock()
+	dir.admins["k-bob"].link = bobLink
+	dir.mu.Unlock()
+	r = e.linkCall("check", LinkRequest{Username: "bob", Link: bobLink})
+	if err := json.Unmarshal(r.body, &steps); err != nil || steps != (LinkSteps{Account: "bob", Password: true, Code: true}) {
+		t.Fatalf("check with the app: %d %s", r.status, r.body)
+	}
+	if r := e.linkCall("password", LinkRequest{Username: "bob", Link: bobLink, Password: newPass + "x", Code: "000000"}); r.status != http.StatusForbidden || r.code() != "invalid_code" {
+		t.Fatalf("wrong code: %d %s", r.status, r.body)
+	}
+	e.clk.add(totp.Period)
+	r = e.linkCall("password", LinkRequest{Username: "bob", Link: bobLink, Password: newPass + "x", Code: e.codeOf(secret)})
+	if err := json.Unmarshal(r.body, &ans); err != nil || r.status != http.StatusOK || !ans.Done {
+		t.Fatalf("password with the code: %d %s", r.status, r.body)
+	}
+	if r := e.as(l, "GET", "session", nil); r.status != http.StatusUnauthorized {
+		t.Fatalf("the session survived the new console password: %d", r.status)
+	}
+}
+
+// TestConsolePasswordChange: an administrator from the directory changes
+// the console password with the one in force and a code; a wrong one of
+// either is counted like a failed sign-in (SPEC §32.2).
+func TestConsolePasswordChange(t *testing.T) {
+	e, dir := dirEnv(t, withLimits(100, 1000))
+	dir.console = true
+	e.clk.add(totp.Period)
+	r := e.dirLogin("alice", alicePass, e.codeOf(aliceSecret))
+	var l Login
+	if err := json.Unmarshal(r.body, &l); err != nil || r.status != http.StatusOK {
+		t.Fatalf("sign-in: %d %s", r.status, r.body)
+	}
+	r = e.as(l, "GET", "account", nil)
+	var acct ConsoleAccount
+	if err := json.Unmarshal(r.body, &acct); err != nil || !acct.PasswordApplies || acct.TOTPOrigin != vault.OriginLink {
+		t.Fatalf("account: %d %s", r.status, r.body)
+	}
+	const newPass = "console-password-4567"
+	fails := e.ev.count(events.WebLoginFail, "")
+	if r := e.as(l, "POST", "account/password", ConsolePasswordRequest{Current: "wrong", Code: "000000", Password: newPass}); r.status != http.StatusForbidden {
+		t.Fatalf("wrong current password: %d %s", r.status, r.body)
+	}
+	if r := e.as(l, "POST", "account/password", ConsolePasswordRequest{Current: alicePass, Code: "000000", Password: newPass}); r.status != http.StatusForbidden {
+		t.Fatalf("wrong code: %d %s", r.status, r.body)
+	}
+	if got := e.ev.count(events.WebLoginFail, ""); got != fails+2 {
+		t.Fatalf("failures counted: %d", got-fails)
+	}
+	if r := e.as(l, "POST", "account/password", ConsolePasswordRequest{Current: alicePass, Code: e.codeOf(aliceSecret), Password: "short"}); r.status != http.StatusBadRequest || r.code() != "policy" {
+		t.Fatalf("short password: %d %s", r.status, r.body)
+	}
+	e.clk.add(totp.Period)
+	if r := e.as(l, "POST", "account/password", ConsolePasswordRequest{Current: alicePass, Code: e.codeOf(aliceSecret), Password: newPass}); r.status != http.StatusNoContent {
+		t.Fatalf("change: %d %s", r.status, r.body)
+	}
+	if r := e.as(l, "GET", "session", nil); r.status != http.StatusUnauthorized {
+		t.Fatalf("the session survived the change: %d", r.status)
+	}
+	e.clk.add(totp.Period)
+	if r := e.dirLogin("alice", newPass, e.codeOf(aliceSecret)); r.status != http.StatusOK {
+		t.Fatalf("sign-in with the new password: %d %s", r.status, r.body)
 	}
 }
 

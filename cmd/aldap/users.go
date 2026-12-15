@@ -34,6 +34,10 @@ type copyAccount struct {
 	// moved reports a user moved from another directory (server.mode =
 	// standalone, SPEC §26.3).
 	moved bool
+	// admin reports an account of the administrator selection: it gets
+	// a password link and an own password whatever its profiles (SPEC
+	// §32.5).
+	admin bool
 }
 
 // ownPasswords returns the store and the own passwords of a running
@@ -81,6 +85,7 @@ func (d *daemon) copyAccounts() []copyAccount {
 			ca.local = ca.local || sp.cfg.Auth == "local"
 		}
 	}
+	d.addSelection(byKey)
 	out := make([]copyAccount, 0, len(byKey))
 	for _, ca := range byKey {
 		sort.Strings(ca.profiles)
@@ -94,6 +99,32 @@ func (d *daemon) copyAccounts() []copyAccount {
 		return out[i].acct.Key() < out[j].acct.Key()
 	})
 	return out
+}
+
+// addSelection adds the accounts of the administrator selection to the
+// accounts of the copies in vault mode: an administrator without
+// applications has an own password and 2FA too (SPEC §32.5).
+func (d *daemon) addSelection(byKey map[string]*copyAccount) {
+	v := d.state.vault
+	if v == nil || v.pw == nil || v.Locked() || len(d.cfg.Web.Admin.Groups()) == 0 {
+		return
+	}
+	admins, err := v.selection()
+	if err != nil {
+		return
+	}
+	for i := range admins {
+		a := admins[i].Account
+		if a.NoID {
+			continue
+		}
+		ca := byKey[a.Key()]
+		if ca == nil {
+			ca = &copyAccount{acct: a, upstream: d.cfg.Web.Admin.UpstreamName(d.cfg)}
+			byKey[a.Key()] = ca
+		}
+		ca.admin = true
+	}
 }
 
 // accountMatcher returns the test "name denotes this account": its
@@ -176,7 +207,7 @@ func userState(v *vaultState) (passwords, totps map[string]bool, links map[strin
 	if totps, err = v.pw.TOTPKeys(); err != nil {
 		return nil, nil, nil, vaultAPIError(err)
 	}
-	if links, err = v.pw.Links(); err != nil {
+	if links, err = v.pw.Links(vault.PurposePassword); err != nil {
 		return nil, nil, nil, vaultAPIError(err)
 	}
 	return passwords, totps, links, nil
@@ -241,10 +272,10 @@ func (c *controller) UserLink(ctx context.Context, account, by string) (api.User
 }
 
 // UserLinkAs implements webapi.Panel: a link for setting a password is
-// made only for an account some auth = "local" profile serves — elsewhere
-// an own password would open nothing — and, for an account with a role in
-// the panel, only by the role admin (SPEC §18.5, §21.1): the link sets the
-// password the account signs in to the panel with.
+// made only for an account some auth = "local" profile serves or one of
+// the administrator selection — elsewhere an own password would open
+// nothing — and, for an account with a role in the console, only by the
+// role admin (SPEC §18.5, §21.1, §32.5).
 func (c *controller) UserLinkAs(_ context.Context, account, by, role string) (api.UserLink, error) {
 	v, err := c.ownPasswords()
 	if err != nil {
@@ -255,7 +286,7 @@ func (c *controller) UserLinkAs(_ context.Context, account, by, role string) (ap
 	if err != nil {
 		return api.UserLink{}, err
 	}
-	if !ca.local {
+	if !ca.local && !ca.admin {
 		return api.UserLink{}, fmt.Errorf("%w: account %q is in no profile with auth = \"local\"", api.ErrBadRequest, ca.acct.Name())
 	}
 	if role != config.RoleAdmin {
@@ -289,15 +320,33 @@ func portalLinkURL(base, code string) string {
 	return base + portalLinkPath + "#" + code
 }
 
-// UserTOTPReset implements api.Vault.
+// UserTOTPReset implements api.Vault: the 2FA of an account with a role
+// in the console is reset only in the console (UserTOTPResetAs).
 func (c *controller) UserTOTPReset(ctx context.Context, account, by string) error {
+	return c.UserTOTPResetAs(ctx, account, by, "")
+}
+
+// UserTOTPResetAs implements webapi.Panel: the 2FA of an account with a
+// role in the console is reset only by the role admin (SPEC §32.1): it
+// opens the console.
+func (c *controller) UserTOTPResetAs(ctx context.Context, account, by, role string) error {
 	v, err := c.ownPasswords()
 	if err != nil {
 		return err
 	}
-	ca, err := c.daemon().findCopyAccount(account)
+	d := c.daemon()
+	ca, err := d.findCopyAccount(account)
 	if err != nil {
 		return err
+	}
+	if role != config.RoleAdmin {
+		held, err := d.panelRole(&ca.acct)
+		if err != nil {
+			return err
+		}
+		if held != "" {
+			return fmt.Errorf("%w: account %q has a role in the console; only an administrator with the role admin resets its 2FA in the console", api.ErrForbidden, ca.acct.Name())
+		}
 	}
 	if err := v.pw.ResetTOTP(vaultAccount(ca.acct), by); err != nil {
 		if errors.Is(err, vault.ErrNotFound) {
@@ -305,6 +354,6 @@ func (c *controller) UserTOTPReset(ctx context.Context, account, by string) erro
 		}
 		return vaultAPIError(err)
 	}
-	c.daemon().recordData(ctx, ca.acct.Key(), privacy.LogEntry{Action: privacy.ActDelete, What: []string{whatTOTP}})
+	d.recordData(ctx, ca.acct.Key(), privacy.LogEntry{Action: privacy.ActDelete, What: []string{whatTOTP}})
 	return nil
 }

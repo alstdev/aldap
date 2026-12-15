@@ -93,7 +93,7 @@ func fakeCore(t *testing.T) (url string, ca string, tokens func() []string) {
 		mu.Unlock()
 		switch r.URL.Path {
 		case "/v1/web/admin/info":
-			_, _ = io.WriteString(w, `{"mode":"vault","kinds":["emergency","directory"]}`)
+			_, _ = io.WriteString(w, `{"password":"console","kinds":["emergency","directory"]}`)
 		case "/v1/web/portal/info":
 			_, _ = io.WriteString(w, `{"org_name":"Example Org","policy":{"min_length":15,"max_length":128},"generator":{"kind":"words","words":4,"length":20}}`)
 		default:
@@ -210,7 +210,7 @@ func TestAdmin_ServesAndStops(t *testing.T) {
 	}
 	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `name="password"`) || !strings.Contains(string(body), "<code>vault</code>") {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `name="password"`) || !strings.Contains(string(body), "Admin console password") || strings.Contains(string(body), "vault") {
 		t.Fatalf("sign-in page: %d\n%.300s", resp.StatusCode, body)
 	}
 	if resp.Header.Get("Content-Security-Policy") == "" || resp.Header.Get("Strict-Transport-Security") == "" {

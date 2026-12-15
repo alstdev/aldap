@@ -71,6 +71,9 @@ type fakeCore struct {
 	// is the account the link is for.
 	linkUsed bool
 	linkUser string
+	// linkCode: the link asks for a code of the app connected with a
+	// link (an account with a role in the console).
+	linkCode bool
 	// broken names the rules the next new password breaks.
 	broken []string
 	// session is the identifier of the open session: the one of the
@@ -326,19 +329,20 @@ func (f *fakeCore) link(username, code string) error {
 	return nil
 }
 
-func (f *fakeCore) PortalLinkCheck(_ context.Context, who core.Caller, username, link string) (int, error) {
+func (f *fakeCore) PortalLinkCheck(_ context.Context, who core.Caller, username, link string) (core.PortalLink, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.note(who, "link-check "+username); err != nil {
-		return 0, err
+		return core.PortalLink{}, err
 	}
 	if err := f.link(username, link); err != nil {
-		return 0, err
+		return core.PortalLink{}, err
 	}
+	out := core.PortalLink{Code: f.linkCode}
 	if f.pendingNotice() {
-		return f.notice.Version, nil
+		out.Notice = f.notice.Version
 	}
-	return 0, nil
+	return out, nil
 }
 
 func (f *fakeCore) PortalLinkNotice(_ context.Context, who core.Caller, username, link string, version int) error {
@@ -388,7 +392,7 @@ func (f *fakeCore) PortalNoticeAck(_ context.Context, who core.Caller, version i
 	return core.PortalSession{Account: testUser, Step: f.step, Required: f.required && f.step == core.StepSetPassword, Expires: testNow.Add(15 * time.Minute)}, nil
 }
 
-func (f *fakeCore) PortalLinkPassword(_ context.Context, who core.Caller, username, link, password string) error {
+func (f *fakeCore) PortalLinkPassword(_ context.Context, who core.Caller, username, link, password, code string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.note(who, "link-password "+username); err != nil {
@@ -403,7 +407,23 @@ func (f *fakeCore) PortalLinkPassword(_ context.Context, who core.Caller, userna
 	if err := f.accept(password); err != nil {
 		return err
 	}
+	if f.linkCode && code != testCode {
+		return coreError(http.StatusForbidden, "invalid_code")
+	}
 	f.linkUsed = true
+	return nil
+}
+
+func (f *fakeCore) PortalCloseMerged(_ context.Context, who core.Caller) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.note(who, "merged"); err != nil {
+		return err
+	}
+	if err := f.held(who); err != nil {
+		return err
+	}
+	f.account.Merged = false
 	return nil
 }
 

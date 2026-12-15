@@ -48,6 +48,9 @@ type fakeAdmin struct {
 	last                      uint64
 	link                      string
 	pending                   []byte
+	// pendingPassword is the console password of the first step of a
+	// link.
+	pendingPassword string
 }
 
 // fakeDir is a Directory that follows the order of SPEC §19.2 over a map
@@ -56,6 +59,9 @@ type fakeDir struct {
 	mu       sync.Mutex
 	now      func() time.Time
 	disabled bool
+	// console: the console asks for a console password, set with a link
+	// (server.mode = vault or standalone).
+	console bool
 	// down makes every check fail like an unreachable directory.
 	down   bool
 	admins map[string]*fakeAdmin
@@ -159,34 +165,134 @@ func (d *fakeDir) AdminRole(key string) string {
 	return ""
 }
 
-func (d *fakeDir) EnrollStart(_ context.Context, name, link string) (Enrolment, error) {
+// linkOf returns the administrator of a pair of name and link code; nil
+// for every wrong pair. d.mu is held.
+func (d *fakeDir) linkOf(name, link string) *fakeAdmin {
+	a := d.byName(name)
+	if a == nil || a.link == "" || a.link != link {
+		return nil
+	}
+	return a
+}
+
+// consolePolicy is the rule of the fake for a new console password.
+func consolePolicy(password string) error {
+	if len(password) < 16 {
+		return &vault.PolicyError{Rules: []vault.Rule{vault.RuleMinLength}}
+	}
+	return nil
+}
+
+func (d *fakeDir) LinkCheck(_ context.Context, name, link string) (LinkSteps, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.down {
+		return LinkSteps{}, errors.New("store unreadable")
+	}
+	a := d.linkOf(name, link)
+	if a == nil {
+		return LinkSteps{}, ErrRefused
+	}
+	return LinkSteps{Account: a.name, Password: d.console, Code: d.console && a.enrolled}, nil
+}
+
+func (d *fakeDir) LinkPassword(_ context.Context, name, link, password, code string) (string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	a := d.linkOf(name, link)
+	switch {
+	case a == nil:
+		return "", ErrRefused
+	case !d.console:
+		return "", ErrStep
+	}
+	if err := consolePolicy(password); err != nil {
+		return "", err
+	}
+	if !a.enrolled {
+		a.pendingPassword = password
+		return "", nil
+	}
+	step, ok := totp.Verify(a.secret, code, d.now(), a.last)
+	if !ok {
+		return "", ErrCode
+	}
+	a.password, a.link, a.last = password, "", step
+	return a.key, nil
+}
+
+func (d *fakeDir) LinkAppStart(_ context.Context, name, link string) (Enrolment, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.down {
 		return Enrolment{}, errors.New("store unreadable")
 	}
-	a := d.byName(name)
-	if a == nil || a.link == "" || a.link != link {
+	a := d.linkOf(name, link)
+	switch {
+	case a == nil:
 		return Enrolment{}, ErrRefused
+	case d.console && a.pendingPassword == "":
+		return Enrolment{}, ErrStep
 	}
 	a.pending = []byte("ABCDEFGHIJ0123456789")
 	text := totp.EncodeSecret(a.pending)
 	return Enrolment{Account: a.name, Secret: text, URI: totp.KeyURI("ALDAP", a.name, text)}, nil
 }
 
-func (d *fakeDir) EnrollConfirm(_ context.Context, name, link, code string) (string, error) {
+func (d *fakeDir) LinkAppConfirm(_ context.Context, name, link, code string) (string, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	a := d.byName(name)
-	if a == nil || a.link == "" || a.link != link || a.pending == nil {
+	a := d.linkOf(name, link)
+	switch {
+	case a == nil:
 		return "", ErrRefused
+	case a.pending == nil, d.console && a.pendingPassword == "":
+		return "", ErrStep
 	}
 	step, ok := totp.Verify(a.pending, code, d.now(), 0)
 	if !ok {
 		return "", ErrCode
 	}
+	if d.console {
+		a.password, a.pendingPassword = a.pendingPassword, ""
+	}
 	a.secret, a.pending, a.link, a.enrolled, a.last = a.pending, nil, "", true, step
 	return a.key, nil
+}
+
+func (d *fakeDir) ConsoleAccount(key string) (ConsoleAccount, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	a := d.admins[key]
+	if a == nil {
+		return ConsoleAccount{}, api.ErrNotFound
+	}
+	out := ConsoleAccount{PasswordApplies: d.console}
+	if a.enrolled {
+		out.TOTPOrigin = vault.OriginLink
+	}
+	return out, nil
+}
+
+func (d *fakeDir) ConsolePasswordChange(_ context.Context, key, current, code, password string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	a := d.admins[key]
+	switch {
+	case a == nil:
+		return api.ErrNotFound
+	case current == "" || current != a.password:
+		return ErrPassword
+	}
+	if err := consolePolicy(password); err != nil {
+		return err
+	}
+	step, ok := totp.Verify(a.secret, code, d.now(), a.last)
+	if !ok {
+		return ErrCode
+	}
+	a.password, a.last = password, step
+	return nil
 }
 
 // fakePanel is a Panel that records the actions and answers with fixed
@@ -262,8 +368,8 @@ func (p *fakePanel) UserLinkRevoke(_ context.Context, account, by string) error 
 	return p.note("link-revoke %s by %s", account, by)
 }
 
-func (p *fakePanel) UserTOTPReset(_ context.Context, account, by string) error {
-	return p.note("totp-reset %s by %s", account, by)
+func (p *fakePanel) UserTOTPResetAs(_ context.Context, account, by, role string) error {
+	return p.note("totp-reset %s by %s as %s", account, by, role)
 }
 
 func (p *fakePanel) Locks() []Lock {
@@ -299,7 +405,7 @@ func (p *fakePanel) SetTransition(profile string, until *time.Time) (App, error)
 func (p *fakePanel) Admins() ([]Admin, error) { return nil, p.note("admins") }
 
 func (p *fakePanel) AdminLink(_ context.Context, account, by string) (api.UserLink, error) {
-	return api.UserLink{Account: account, Code: "DDDD-EEEE-FFFF", Purpose: vault.PurposeAdmin2FA}, p.note("admin-link %s by %s", account, by)
+	return api.UserLink{Account: account, Code: "DDDD-EEEE-FFFF", Purpose: vault.PurposeConsole}, p.note("admin-link %s by %s", account, by)
 }
 
 func (p *fakePanel) Settings() (Settings, error) { return Settings{Mode: "vault"}, p.note("settings") }
@@ -366,6 +472,11 @@ type fakeUser struct {
 	sshKeys []string
 	fields  map[string][]string
 	version int64
+	// console marks an account with a role in the console: its 2FA, here
+	// always connected with a link, is needed for everything (SPEC §32.1);
+	// merged asks for the notice of one 2FA.
+	console bool
+	merged  bool
 }
 
 // fakeMinLength is the one rule of the fake policy.
@@ -450,10 +561,16 @@ func (p *fakePortal) PortalSignIn(ctx context.Context, name, password string) (U
 	switch {
 	case u.password == "" && !u.transition:
 		return UserSignIn{Reason: ReasonNoPassword, Checked: true}, nil
+	case u.password == "" && password == u.dirPassword && u.console && !u.enrolled:
+		return UserSignIn{Reason: ReasonTOTPRequired, Checked: true}, nil
+	case u.password == "" && password == u.dirPassword && u.enrolled:
+		return UserSignIn{User: user, Checked: true, Step: StepTOTP, Then: StepSetPassword}, nil
 	case u.password == "" && password == u.dirPassword:
 		return UserSignIn{User: user, Checked: true, Step: StepSetPassword}, nil
 	case u.password == "" || password != u.password:
 		return UserSignIn{Reason: ReasonInvalid, Checked: true}, nil
+	case u.console && !u.enrolled:
+		return UserSignIn{Reason: ReasonTOTPRequired, Checked: true}, nil
 	case u.enrolled:
 		return UserSignIn{User: user, Checked: true, Step: StepTOTP, Required: u.required}, nil
 	case u.required:
@@ -501,7 +618,25 @@ func (p *fakePortal) PortalAccount(key string) (PortalAccount, error) {
 	if u == nil {
 		return PortalAccount{}, api.ErrNotFound
 	}
-	return PortalAccount{Account: u.name, Access: api.AccessOK, TOTP: u.enrolled}, nil
+	out := PortalAccount{Account: u.name, Access: api.AccessOK, TOTP: u.enrolled, Console: u.console, Merged: u.merged}
+	if u.enrolled {
+		out.TOTPOrigin = vault.OriginSelf
+		if u.console {
+			out.TOTPOrigin = vault.OriginLink
+		}
+	}
+	return out, nil
+}
+
+func (p *fakePortal) PortalCloseMerged(key string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	u := p.users[key]
+	if u == nil {
+		return api.ErrNotFound
+	}
+	u.merged = false
+	return nil
 }
 
 func (p *fakePortal) linked(name, link string) (*fakeUser, error) {
@@ -515,11 +650,14 @@ func (p *fakePortal) linked(name, link string) (*fakeUser, error) {
 	return u, nil
 }
 
-func (p *fakePortal) PortalLinkCheck(_ context.Context, name, link string) error {
+func (p *fakePortal) PortalLinkCheck(_ context.Context, name, link string) (bool, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	_, err := p.linked(name, link)
-	return err
+	u, err := p.linked(name, link)
+	if err != nil {
+		return false, err
+	}
+	return u.console && u.enrolled, nil
 }
 
 func fakePolicy(password string) error {
@@ -529,7 +667,7 @@ func fakePolicy(password string) error {
 	return nil
 }
 
-func (p *fakePortal) PortalLinkPassword(_ context.Context, name, link, password string) (string, error) {
+func (p *fakePortal) PortalLinkPassword(_ context.Context, name, link, password, code string) (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	u, err := p.linked(name, link)
@@ -538,6 +676,9 @@ func (p *fakePortal) PortalLinkPassword(_ context.Context, name, link, password 
 	}
 	if err := fakePolicy(password); err != nil {
 		return "", err
+	}
+	if u.console && u.enrolled && !p.code(u, code) {
+		return "", ErrCode
 	}
 	u.password, u.link = password, ""
 	return u.key, nil
@@ -590,6 +731,8 @@ func (p *fakePortal) PortalTOTPStart(key string) (Enrolment, error) {
 	switch {
 	case u == nil:
 		return Enrolment{}, api.ErrNotFound
+	case u.console:
+		return Enrolment{}, api.ErrForbidden
 	case u.enrolled:
 		return Enrolment{}, api.ErrExists
 	}

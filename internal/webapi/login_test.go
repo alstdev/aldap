@@ -36,7 +36,7 @@ func TestEmergencyLogin(t *testing.T) {
 	if err := e.s.Configure(e.web, e.rl, secret.Resolver{}); err != nil {
 		t.Fatal(err)
 	}
-	if r := e.do(req{method: "GET", path: adminPrefix + "info", token: adminToken}); r.status != http.StatusOK || string(bytes.TrimSpace(r.body)) != `{"mode":"proxy","kinds":["emergency"]}` {
+	if r := e.do(req{method: "GET", path: adminPrefix + "info", token: adminToken}); r.status != http.StatusOK || string(bytes.TrimSpace(r.body)) != `{"kinds":["emergency"],"password":"directory"}` {
 		t.Fatalf("info: %d %s", r.status, r.body)
 	}
 	e.clk.add(totp.Period)
@@ -104,7 +104,7 @@ func TestEmergencyLogin(t *testing.T) {
 // does not tell that from a wrong password.
 func TestEmergencyLogin_NotConfigured(t *testing.T) {
 	e := newEnv(t, withoutEmergency)
-	if r := e.do(req{method: "GET", path: adminPrefix + "info", token: adminToken}); string(bytes.TrimSpace(r.body)) != `{"mode":"proxy","kinds":[]}` {
+	if r := e.do(req{method: "GET", path: adminPrefix + "info", token: adminToken}); string(bytes.TrimSpace(r.body)) != `{"kinds":[],"password":"directory"}` {
 		t.Fatalf("info: %s", r.body)
 	}
 	r := e.tryLogin(LoginRequest{KindEmergency, rescueUser, rescuePass, "123456"}, "")

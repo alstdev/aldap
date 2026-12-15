@@ -43,6 +43,7 @@
 <h2 id="pw-h">{{.T "user.password.title"}}</h2>
 {{if .MustChange}}<div class="title-row"><span class="strong">{{.Password}}</span>{{template "chip" .MustChange}}</div>{{else}}<span class="strong">{{.Password}}</span>{{end}}
 {{if .PasswordNote}}<span class="small muted">{{.PasswordNote}}</span>
+{{end}}{{if and .Console .Console.Password}}<span class="small muted">{{.T "console.password.not_here"}}</span>
 {{end}}{{if .Operator}}<span class="small muted">{{if .LinkAdminOnly}}{{.T "user.link.admin_only"}}{{else}}{{.T "user.link.text"}}{{end}}</span>
 {{if .Created}}{{template "created" .Created}}{{else}}<div class="actions">
 {{if not .LinkAdminOnly}}<form method="post" action="/users/link">
@@ -56,6 +57,32 @@
 <button class="btn-plain" type="submit">{{.T "user.link.cancel"}}</button>
 </form>{{end}}
 </div>{{end}}{{end}}
+</section>{{end}}
+
+{{define "card-console"}}<section class="card" aria-labelledby="cs-h">
+<h2 id="cs-h">{{.T "console.title"}}</h2>
+{{with .Console}}{{if .Password}}<span><span class="muted">{{$.T "account.password.title"}}</span> <span class="strong">{{.Password}}</span></span>
+{{end}}<span><span class="muted">{{$.T "connect.key.title"}}</span> <span class="strong">{{.App}}</span></span>
+{{if .Link}}<span class="small">{{.Link}}</span>
+{{end}}{{if $.ConsoleCreated}}{{template "created" $.ConsoleCreated}}{{else if .CanLink}}<form method="post" action="/admins/link">
+{{template "csrf" $}}
+<input type="hidden" name="account" value="{{.Account}}">
+<input type="hidden" name="card" value="{{$.DN}}">
+<button class="btn" type="submit">{{$.T "console.link.create"}}</button>
+</form>
+<span class="small muted">{{if .Password}}{{$.T "console.link.note"}}{{else}}{{$.T "console.link.note_proxy"}}{{end}}</span>
+{{end}}{{end}}{{if and .Vault .Admin .Connected}}{{if eq .Open "app"}}<a class="btn-plain btn-danger" href="{{.Href}}" aria-expanded="true">{{.T "console.reset"}}</a>
+<form class="card-form" method="post" action="/users/app/disconnect" aria-labelledby="cr-h">
+<span class="strong" id="cr-h">{{.T "console.reset_confirm"}}</span>
+{{template "csrf" .}}
+<input type="hidden" name="account" value="{{.DN}}">
+<span class="small">{{.T "console.reset_note"}}</span>
+<div class="actions">
+<button class="btn btn-bad" type="submit">{{.T "console.reset_submit"}}</button>
+<a class="btn-plain btn-quiet" href="{{.Href}}">{{.T "action.cancel"}}</a>
+</div>
+</form>{{else}}<a class="btn-plain btn-danger" href="{{.Href}}&amp;open=app" aria-expanded="false">{{.T "console.reset"}}</a>
+<span class="small muted">{{.T "console.reset_note"}}</span>{{end}}{{end}}
 </section>{{end}}
 
 {{define "card-app"}}<section class="card" aria-labelledby="au-h">

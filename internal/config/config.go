@@ -315,6 +315,29 @@ type WebPortal struct {
 	SupportContacts string   `toml:"support_contacts" doc:"Whom a user asks for help, shown on the user page (at most 512 characters; line breaks allowed)."`
 	BaseURL         string   `toml:"base_url" doc:"Address of the user page as people open it: https://host or https://host:port. When set, a created password link is given as a full address; without it, as its code alone."`
 	TermsURL        string   `toml:"terms_url" doc:"Address of the terms of use, linked at the bottom of the user page (https:// only, at most 2048 characters). Without it the page has no such link."`
+	Subtitle        Subtitle `toml:"subtitle" doc:"Line under the name of the organization in the header of the user page, by language; a language without one gets the line of the mode."`
+}
+
+// Subtitle holds [web.portal] subtitle = { uk = "…", en = "…" }.
+type Subtitle struct {
+	UK string `toml:"uk" doc:"Ukrainian line (at most 128 characters)."`
+	EN string `toml:"en" doc:"English line (at most 128 characters)."`
+}
+
+// Map returns the lines by language, without the empty ones; nil
+// without any.
+func (s Subtitle) Map() map[string]string {
+	var out map[string]string
+	for lang, text := range map[string]string{"uk": s.UK, "en": s.EN} {
+		if text == "" {
+			continue
+		}
+		if out == nil {
+			out = map[string]string{}
+		}
+		out[lang] = text
+	}
+	return out
 }
 
 // WebTLS holds [web.tls].

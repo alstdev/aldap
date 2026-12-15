@@ -26,13 +26,23 @@ const (
 )
 
 // AdminInfo is what the sign-in form of the panel shows before a session
-// exists (SPEC §21.2).
+// exists (SPEC §21.2). It never names the mode (SPEC §32.6).
 type AdminInfo struct {
-	// Mode is server.mode: proxy or vault.
-	Mode string `json:"mode"`
 	// Kinds lists the account kinds that can sign in: emergency, directory.
 	Kinds []string `json:"kinds"`
+	// Password is what an account of the directory signs in with:
+	// PasswordConsole or PasswordDirectory.
+	Password string `json:"password"`
 }
+
+// What an account of the directory signs in to the console with.
+const (
+	// PasswordConsole: the console password (server.mode = vault or
+	// standalone, SPEC §32.2).
+	PasswordConsole = "console"
+	// PasswordDirectory: the work password, checked by the directory.
+	PasswordDirectory = "directory"
+)
 
 // LoginRequest is the sign-in form of the panel: everything is sent at once.
 type LoginRequest struct {
@@ -44,6 +54,8 @@ type LoginRequest struct {
 
 // SessionInfo describes a session without its secrets.
 type SessionInfo struct {
+	// Mode is server.mode, shown after sign-in only (SPEC §32.6).
+	Mode    string `json:"mode"`
 	Account string `json:"account"`
 	Kind    string `json:"kind"`
 	Role    string `json:"role"`
@@ -77,7 +89,10 @@ type StepUpRequest struct {
 }
 
 func (s *Server) handleAdminInfo(w http.ResponseWriter, _ *http.Request, c *call) {
-	info := AdminInfo{Mode: s.o.Mode, Kinds: []string{}}
+	info := AdminInfo{Kinds: []string{}, Password: PasswordDirectory}
+	if s.o.Mode == "vault" || s.o.Mode == "standalone" {
+		info.Password = PasswordConsole
+	}
 	if c.st.emergency != nil {
 		info.Kinds = append(info.Kinds, KindEmergency)
 	}
@@ -88,7 +103,7 @@ func (s *Server) handleAdminInfo(w http.ResponseWriter, _ *http.Request, c *call
 }
 
 func (s *Server) info(c *call, sess *session, now time.Time) SessionInfo {
-	out := SessionInfo{Account: sess.account, Kind: sess.kind, Role: sess.role,
+	out := SessionInfo{Mode: s.o.Mode, Account: sess.account, Kind: sess.kind, Role: sess.role,
 		Expires: s.sessions.expiry(sess).UTC(), StepUpRequired: now.Sub(sess.verified) > c.st.stepUp, Version: s.o.Version, Privacy: s.o.Privacy != nil}
 	if until := confirmUntil(c, sess); s.o.Own != nil && until.After(now) {
 		until = until.UTC()

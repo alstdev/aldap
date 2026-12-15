@@ -49,9 +49,11 @@ type keyRecord struct {
 // keyLen is the length of a DN or id_attribute record key (hex SHA-256).
 const keyLen = 64
 
-// keyBuckets are the buckets keyed by account key; the panel 2FA and its
-// links carry adminKeyPrefix before it.
-var keyBuckets = []string{store.BucketPasswords, store.BucketTOTP, store.BucketLinks, store.BucketBlocks, store.BucketNoticeAcks}
+// keyBuckets are the buckets keyed by account key; a console 2FA and its
+// link not yet moved to one 2FA per account carry adminKeyPrefix before
+// it.
+var keyBuckets = []string{store.BucketPasswords, store.BucketTOTP, store.BucketLinks, store.BucketBlocks, store.BucketNoticeAcks,
+	store.BucketConsolePasswords, store.BucketConsoleLinks}
 
 // keySource is what the running generation knows about the accounts of an
 // upstream: the accounts of every copy and of the administrator
@@ -359,7 +361,7 @@ func (k *keyMover) plan(upstream string, pairs map[string]string, everyone map[s
 			switch {
 			case ok && to != base:
 				m := store.Move{Bucket: bucket, From: key, To: prefix + to}
-				if bucket == store.BucketLinks {
+				if bucket == store.BucketLinks || bucket == store.BucketConsoleLinks {
 					m.Edit = vault.MovedLink(key)
 				}
 				moves = append(moves, m)
@@ -376,8 +378,8 @@ func (k *keyMover) plan(upstream string, pairs map[string]string, everyone map[s
 	return moves, out, nil
 }
 
-// splitKey splits the panel prefix off a record key of the 2FA and the
-// links.
+// splitKey splits the prefix of a console 2FA or link not yet moved to
+// one 2FA per account off a record key.
 func splitKey(bucket, key string) (prefix, base string) {
 	if (bucket == store.BucketTOTP || bucket == store.BucketLinks) && strings.HasPrefix(key, adminKeyPrefix) {
 		return adminKeyPrefix, strings.TrimPrefix(key, adminKeyPrefix)

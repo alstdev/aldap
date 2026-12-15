@@ -63,17 +63,17 @@ func TestWebClient_PrivacyContract(t *testing.T) {
 	page.mu.Lock()
 	page.users["k-wendy"].link = linkCode
 	page.mu.Unlock()
-	if n, err := pc.PortalLinkCheck(ctx, who, "wendy", linkCode); err != nil || n != 1 {
-		t.Fatalf("link check: %d %v", n, err)
+	if n, err := pc.PortalLinkCheck(ctx, who, "wendy", linkCode); err != nil || n.Notice != 1 || n.Code {
+		t.Fatalf("link check: %+v %v", n, err)
 	}
-	if err := pc.PortalLinkPassword(ctx, who, "wendy", linkCode, newPass); !errors.Is(err, core.ErrNoticeRequired) {
+	if err := pc.PortalLinkPassword(ctx, who, "wendy", linkCode, newPass, ""); !errors.Is(err, core.ErrNoticeRequired) {
 		t.Errorf("password before the notice: %v", err)
 	}
 	if err := pc.PortalLinkNotice(ctx, who, "wendy", linkCode, 1); err != nil {
 		t.Fatalf("link notice: %v", err)
 	}
-	if n, err := pc.PortalLinkCheck(ctx, who, "wendy", linkCode); err != nil || n != 0 {
-		t.Errorf("link check after the notice: %d %v", n, err)
+	if n, err := pc.PortalLinkCheck(ctx, who, "wendy", linkCode); err != nil || n.Notice != 0 {
+		t.Errorf("link check after the notice: %+v %v", n, err)
 	}
 
 	// The console.

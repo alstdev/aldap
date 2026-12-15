@@ -178,7 +178,7 @@ func TestWebClient_AdminContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode != "proxy" || !reflect.DeepEqual(info.Kinds, []string{core.KindEmergency, core.KindDirectory}) {
+	if info.Password != core.PasswordDirectory || !reflect.DeepEqual(info.Kinds, []string{core.KindEmergency, core.KindDirectory}) {
 		t.Fatalf("info: %+v", info)
 	}
 
@@ -320,7 +320,7 @@ func TestWebClient_AdminContract(t *testing.T) {
 	}
 	for _, want := range []string{
 		"block j.smith/../x by " + rescueUser, "block alice by " + rescueUser, "unblock alice by " + rescueUser, "link alice by " + rescueUser,
-		"link-revoke alice by " + rescueUser, "totp-reset alice by " + rescueUser, "unlock ip 203.0.113.24",
+		"link-revoke alice by " + rescueUser, "totp-reset alice by " + rescueUser + " as admin", "unlock ip 203.0.113.24",
 		"transition chat " + until.Format(time.RFC3339), "transition chat reset", "admin-link bob by " + rescueUser, "set-settings",
 		"decide chat true by " + rescueUser, "decide chat false by " + rescueUser,
 	} {
@@ -332,7 +332,7 @@ func TestWebClient_AdminContract(t *testing.T) {
 		t.Errorf("%d calls of the panel for 13 actions: %v", len(noted), panel.noted())
 	}
 	if userLink.Account != "alice" || userLink.Code != "AAAA-BBBB-CCCC" || userLink.Purpose != vault.PurposePassword ||
-		adminLink.Account != "bob" || adminLink.Code != "DDDD-EEEE-FFFF" || adminLink.Purpose != vault.PurposeAdmin2FA {
+		adminLink.Account != "bob" || adminLink.Code != "DDDD-EEEE-FFFF" || adminLink.Purpose != vault.PurposeConsole {
 		t.Errorf("links: %+v %+v", userLink, adminLink)
 	}
 	if got, want := generic(t, panel.lastSet), generic(t, sent); !reflect.DeepEqual(got, want) {
@@ -358,26 +358,36 @@ func TestWebClient_AdminContract(t *testing.T) {
 		t.Fatalf("overview after sign-out: %v", err)
 	}
 
-	// Connecting 2FA by a link.
+	// A console link: the check, then the app (the fake asks for no
+	// console password).
 	a := dir.byName("bob")
 	anon := core.Caller{Addr: who.Addr}
-	if _, err := c.AdminEnrollStart(ctx, anon, "bob", "0000-0000-0000"); !errors.Is(err, core.ErrLink) {
+	if _, err := c.AdminLinkCheck(ctx, anon, "bob", "0000-0000-0000"); !errors.Is(err, core.ErrLink) {
 		t.Fatalf("wrong link: %v", err)
 	}
-	enr, err := c.AdminEnrollStart(ctx, anon, "bob", a.link)
+	if steps, err := c.AdminLinkCheck(ctx, anon, "bob", a.link); err != nil || steps.Account != "bob" || steps.Password {
+		t.Fatalf("check: %+v %v", steps, err)
+	}
+	if _, err := c.AdminLinkPassword(ctx, anon, "bob", a.link, "example console password", ""); !errors.Is(err, core.ErrStep) {
+		t.Fatalf("a console password the link does not take: %v", err)
+	}
+	if err := c.AdminLinkAppConfirm(ctx, anon, "bob", a.link, "000000"); !errors.Is(err, core.ErrStep) {
+		t.Fatalf("confirmation before the app step: %v", err)
+	}
+	enr, err := c.AdminLinkAppStart(ctx, anon, "bob", a.link)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if enr.Account != "bob" || enr.Secret == "" || enr.URI == "" {
 		t.Fatalf("enrolment without a secret")
 	}
-	if err := c.AdminEnrollConfirm(ctx, anon, "bob", a.link, "000000"); !errors.Is(err, core.ErrCode) {
+	if err := c.AdminLinkAppConfirm(ctx, anon, "bob", a.link, "000000"); !errors.Is(err, core.ErrCode) {
 		t.Fatalf("wrong code: %v", err)
 	}
 	dir.mu.Lock()
 	pending := append([]byte(nil), a.pending...)
 	dir.mu.Unlock()
-	if err := c.AdminEnrollConfirm(ctx, anon, "bob", a.link, e.codeOf(pending)); err != nil {
+	if err := c.AdminLinkAppConfirm(ctx, anon, "bob", a.link, e.codeOf(pending)); err != nil {
 		t.Fatal(err)
 	}
 

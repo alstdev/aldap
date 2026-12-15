@@ -87,11 +87,21 @@ func (v *vaultState) syncAdmins(ctx context.Context, src dirstate.AdminSource, g
 		}
 		return false
 	}
+	before, err := v.selection()
+	if err != nil {
+		// The events of removed console passwords name the keys then.
+		log.Debug("administrator selection before the sync not read", "err", err)
+	}
 	if err := dirstate.SaveAdmins(v.st, admins); err != nil {
 		log.Warn("administrator selection not written", "err", err)
 		return false
 	}
 	v.setSelection(admins)
+	if !src.Keys.Moving {
+		// While the records move to new keys a record under a former key
+		// is not a lost role: the drop waits for the next sync.
+		v.dropConsole(before, admins)
+	}
 	v.adminMu.Lock()
 	v.adminKeys, v.adminKeysRead = src.Keys, true
 	v.adminMu.Unlock()
@@ -114,11 +124,16 @@ func (v *vaultState) clearAdmins(ctx context.Context) {
 	for {
 		if !v.st.Locked() {
 			if keys, err := v.st.Keys(store.BucketAdmins); err == nil && len(keys) > 0 {
+				before, err := v.selection()
+				if err != nil {
+					v.logger().Debug("administrator selection before the clearing not read", "err", err)
+				}
 				if err := dirstate.SaveAdmins(v.st, nil); err != nil {
 					v.logger().Warn("administrator selection not cleared", "err", err)
 				} else {
 					v.setSelection(nil)
 					v.logger().Info("administrator selection cleared: [web.admin] has no role group")
+					v.dropConsole(before, nil)
 				}
 			}
 			return
@@ -128,6 +143,39 @@ func (v *vaultState) clearAdmins(ctx context.Context) {
 			return
 		case <-v.adminKick:
 		}
+	}
+}
+
+// dropConsole removes the console passwords and console links of the
+// accounts without a role in the selection now (SPEC §32.2): a role given
+// again later needs a new console link. before names the accounts of the
+// selection that the sync replaced.
+func (v *vaultState) dropConsole(before, now []dirstate.Admin) {
+	if v.twofa == nil {
+		return
+	}
+	keep := make(map[string]bool, len(now))
+	for i := range now {
+		if k := now[i].Account.Key(); k != "" {
+			keep[k] = true
+		}
+	}
+	names := make(map[string]string, len(before))
+	for i := range before {
+		names[before[i].Account.Key()] = before[i].Account.Name()
+	}
+	n, err := v.twofa.DropConsole(func(key string) bool { return keep[key] }, func(key string) string {
+		if name := names[key]; name != "" {
+			return name
+		}
+		return key
+	})
+	if err != nil {
+		v.logger().Warn("console passwords of accounts without a role not removed", "err", err)
+		return
+	}
+	if n > 0 {
+		v.logger().Info("console passwords of accounts without a role removed", "accounts", n)
 	}
 }
 

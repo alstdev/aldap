@@ -85,7 +85,9 @@ A token of one role opens no call of the other: the role is checked before the c
 ## Sign-in of an administrator
 
 `POST /v1/web/admin/login` takes `kind`, `username`, `password` and `code` at once.
-`GET /v1/web/admin/info` tells the sign-in page the mode and which kinds of account can sign in.
+`GET /v1/web/admin/info` tells the sign-in page which kinds of account can sign in and what an
+administrator from the directory signs in with (`password`: `console` in `vault` and `standalone`,
+`directory` in `proxy`). The session (`GET /v1/web/admin/session`) carries the mode.
 
 Every refusal — unknown name, wrong password, wrong or reused code, locked name or address, a kind
 of account that cannot sign in — is the same `401 invalid_credentials` with the same text, and it
@@ -127,14 +129,20 @@ viewer_group = "CN=ALDAP Viewers,OU=Groups,DC=example,DC=org"
 - Needs `[store]`: the members of the groups (nested ones included) are kept there, so the list
   survives a restart and an unreachable directory. The highest role of an account wins.
 - A sign-in (`kind = "directory"`) is checked in this order: the account has a role; the directory
-  has not disabled or expired it and it is not blocked here; the 2FA of the panel is connected; the
-  password; the code. Without connected 2FA the password is not looked at: membership in a group
-  alone opens nothing.
+  has not disabled or expired it and it is not blocked here; an authenticator app is connected with
+  a console link; the password; the code. Without such an app the password is not looked at:
+  membership in a group alone opens nothing.
 - The password: in `proxy` mode one bind to the directory of `[web.admin]` (the password is used
-  for this bind and kept nowhere); in `vault` and `standalone` mode the own password of the
-  account. In these modes the sign-in needs no other directory.
-- The 2FA of the panel is separate from the 2FA an account connects for the applications: neither
-  secret is accepted in place of the other, and a link for a password connects no 2FA.
+  for this bind and kept nowhere); in `vault` and `standalone` mode the console password, which a
+  console link sets (SPEC §32.2). The own password of the account and the password of the
+  directory do not open the panel there, and the sign-in needs no directory. An account without a
+  console password is refused like any other refusal (`web_login_fail` with reason
+  `no_console_password`), after the same work as a wrong password.
+- An account has one authenticator app: connected with a console link (`origin` `link`) or on the
+  user page (`self`). Only one connected with a link opens the panel. A console link replaces an
+  app connected on the user page, and the user page then asks for the code of the new one. The
+  store kept two apart before: at the first unlock after the upgrade the app of the panel becomes
+  the one app of the account (`totp_merged`), and the user page says so once.
 - The name is taken as `user`, `user@realm`, `DOMAIN\user` or the DN. Failed sign-ins are counted
   for the account the name denotes, whatever its spelling.
 - An unreachable directory (in `proxy` mode) or a locked store refuses the sign-in like any other
@@ -143,21 +151,51 @@ viewer_group = "CN=ALDAP Viewers,OU=Groups,DC=example,DC=org"
   disabled or expired in the directory, or was blocked here loses its sessions with the next call;
   a changed role applies from the next call.
 
-Connecting the 2FA of the panel:
+A console link (SPEC §32.1):
 
 1. An administrator with the `admin` role (the emergency one, the first time) creates a link:
    `POST /v1/web/admin/admins/{account}/link`. The code is in this answer only; a new link
    replaces the previous one. The lifetime is that of every link (`[vault] link_ttl`, or the value
-   stored in the panel).
-2. `POST /v1/web/admin/enroll/start` with `username` and `link` answers with a new secret and its
-   `otpauth` URI. The secret waits in memory for 15 minutes; the link stays valid.
-3. `POST /v1/web/admin/enroll/confirm` with `username`, `link` and a `code` of that secret
-   connects the 2FA and uses the link up. A wrong code is `403 invalid_code` and keeps the link.
-   Every web session of the account ends, in the panel and in the user page: a session opened
-   with the replaced 2FA opens nothing more.
+   stored in the panel). The panel shows it as the address of its page `/connect` with the code
+   after `#`. There is no such call for an API token: an administrator signed in with 2FA creates
+   console links (`docs/parity.md`).
+2. `POST /v1/web/admin/link/check` with `username` and `link` checks the pair without using it up
+   and answers the steps: `password` (the link sets the console password: `vault` and
+   `standalone`), `code` (an app connected with a link exists) and `min_length` of the console
+   password.
+3. `vault` and `standalone`: `POST /v1/web/admin/link/password` with `password` (and `code` of the
+   connected app when `code` was answered) sets the console password. It differs from the own
+   password of the account and keeps its own history; the rules are those of the password policy
+   with a least length of 16. A refused password is `400 policy` and keeps the link. With a
+   connected app the link is used up here (`done: true`).
+4. Otherwise `POST /v1/web/admin/link/app/start` answers with a new secret and its `otpauth` URI
+   (in `vault` and `standalone` only after the console password, `409 link_step` before). The
+   secret waits in memory for 15 minutes; the link stays valid.
+5. `POST /v1/web/admin/link/app/confirm` with a `code` of that secret connects the app and uses
+   the link up. A wrong code is `403 invalid_code` and keeps the link. In `proxy` mode the new app
+   replaces the one connected before.
 
-Both calls need no session. Every wrong pair of name and link is the same `403 invalid_link`, and
-every refusal counts as a failed sign-in of that name and address.
+When the link is used up, every web session of the account ends, in the panel and in the user
+page. The calls need no session. Every wrong pair of name and link is the same
+`403 invalid_link`, and every refusal counts as a failed sign-in of that name and address.
+
+The console sign-in of the signed-in account of the directory:
+
+- `GET /v1/web/admin/account`: whether the panel asks for a console password, when it was set, how
+  the app was connected, the least length. `404` for the emergency administrator.
+- `POST /v1/web/admin/account/password` with `current`, `code` and `password` changes the console
+  password (`vault` and `standalone`). A wrong current password or code is
+  `403 invalid_credentials` and counts as a failed sign-in; a refused new password is
+  `400 policy`. Every web session of the account ends, this one included. Event
+  `console_password_set`.
+- An account that loses its role loses its console password and its console link at the next
+  sync of the selection (`console_password_removed`); a role given again needs a new console link.
+
+The list of administrators (`GET /v1/web/admin/admins`, role viewer; `GET /v1/admins` with the
+scope `admin`, `aldapctl admins`) gives for each account the role, the access, the app and its
+origin, when the console password was set and the valid console link. Only the role `admin`
+resets the authenticator app of an account with a role (`DELETE /v1/users/{account}/totp` of an
+API token included: `403`).
 
 ## Calls of the panel
 
@@ -439,16 +477,17 @@ name of the sign-in form is the account name, `DOMAIN\name` or the UPN.
 
 | Call | Session | Purpose |
 |---|---|---|
-| `GET info` | none | texts, password policy in force, generator, whether a transition period runs |
+| `GET info` | none | texts, password policy in force, generator, whether a transition period runs, `standalone`, and `subtitle` (`[web.portal] subtitle` by language) |
 | `POST login` | none | first step: name and password |
 | `POST login/code` | step `totp` | second step: the 2FA code |
 | `GET session`, `POST logout` | any step | the session of the caller |
-| `POST link/check` | none | checks the name and the code of a link, without using it up |
-| `POST link/password` | none | sets the own password with a link |
+| `POST link/check` | none | checks the name and the code of a link, without using it up; `code`: the account has a role in the panel and an app connected with a link, so `link/password` asks for its code |
+| `POST link/password` | none | sets the own password with a link (and a `code` when `link/check` answered `code`; `403 invalid_code` for a wrong one) |
 | `POST password/set` | step `set_password` | the first own password in the transition period, or the new password of an account whose password must be changed |
-| `GET account` | signed in | access state, password, 2FA; with `[store]` in `vault` and `standalone` also `privacy`: the requests of the person, whether an answer waits to be opened, the changes of the data in the last `change_days` days (day and kind) |
+| `GET account` | signed in | access state, password, 2FA and its origin (`totp_origin`), `console` (a role in the panel), `merged` (show once that the app of the panel became the one app); with `[store]` in `vault` and `standalone` also `privacy`: the requests of the person, whether an answer waits to be opened, the changes of the data in the last `change_days` days (day and kind) |
 | `POST password/change` | signed in | current password, 2FA code when connected, new password |
-| `POST totp/start`, `POST totp/confirm` | signed in | connects 2FA |
+| `POST totp/start`, `POST totp/confirm` | signed in | connects 2FA; `403` for an account with a role in the panel, whose app is connected with a console link only |
+| `POST totp/merged` | signed in | closes the notice of `merged` |
 | `POST keys`, `POST keys/remove` | signed in | adds or removes an own SSH key (`standalone`) |
 | `POST details` | signed in | changes the fields the person changes (`standalone`) |
 | `GET notice` | none | the notice in force (`?lang=uk|en`); `404 no_notice` before the first version |
@@ -463,6 +502,11 @@ Sign-in:
 - `POST login` answers with a session and its `step`: empty (signed in), `totp` (the password was
   right and 2FA is connected: the session opens only `login/code`), `notice` or `set_password`
   (below).
+- An account with a role in the panel signs in only with a code of the app connected with a
+  console link. Without one, a right password is answered `403 totp_required` with no session
+  (`web_login_fail` with reason `totp_required`, not counted as a failure); a wrong password is
+  the usual `401`. In the transition period such an account gives the code before it sets its own
+  password.
 - `notice` (SPEC §27.2): a version of the notice is published that the person has not read. It
   comes after the 2FA code and before a password that must be set; the session opens only
   `GET notice`, `POST notice` and `POST logout`. `POST notice` answers the session with the
@@ -563,7 +607,7 @@ End of sessions:
 - A check in progress counts against the limits until its outcome is known: requests sent at
   once get at most as many checks as the remaining failures allow, the rest are refused like
   a locked sign-in. A request from a locked address is refused before the name is looked up.
-- The two calls that connect the 2FA of the panel are counted the same way, and so are the calls
+- The calls of a console link are counted the same way, and so are the calls
   of the user page that check a password, a 2FA code or the code of a link. The page and the
   panel count apart: a lock in one does not lock the other.
 - With `[store]` the counters and locks are kept in the store and survive a restart. A stored

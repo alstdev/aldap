@@ -60,6 +60,7 @@ func TestOwnEntry_MatchesMockups(t *testing.T) {
 				e.core.info.SupportContacts = "[контакти з налаштувань]"
 			}
 			e.core.account.TOTP = true
+			e.core.info.Standalone = true
 			e.signIn()
 			ownEntry(e)
 			r := e.get(tc.path)

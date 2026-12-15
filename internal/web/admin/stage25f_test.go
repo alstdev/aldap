@@ -164,7 +164,7 @@ func TestLicenses_PanelPage(t *testing.T) {
 		if strings.Contains(r.body, `aria-current="page">`+e.text("nav.overview")) || strings.Count(r.body, `aria-current="page"`) != 1 {
 			t.Errorf("%s: a menu item is current on the page of the licenses", role)
 		}
-		if strings.Contains(r.body, e.text("portal.licenses.back")) {
+		if strings.Contains(r.body, `class="link link-start"`) {
 			t.Errorf("%s: a link back", role)
 		}
 	}

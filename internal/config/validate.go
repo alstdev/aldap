@@ -2694,6 +2694,11 @@ func (p *WebPortal) validate(path string, rep *Report) {
 	if msg := PageText(p.SupportContacts, WebMaxSupportContacts, true); msg != "" {
 		rep.errorf(path+".support_contacts", "%s", msg)
 	}
+	for key, text := range map[string]string{"uk": p.Subtitle.UK, "en": p.Subtitle.EN} {
+		if msg := PageText(text, WebMaxOrgName, false); msg != "" {
+			rep.errorf(path+".subtitle."+key, "%s", msg)
+		}
+	}
 	if p.BaseURL != "" {
 		if err := CheckSiteURL(p.BaseURL); err != nil {
 			rep.errorf(path+".base_url", "%v", err)

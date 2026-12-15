@@ -37,7 +37,7 @@ var EventKinds = []string{
 	"sync_held", "sync_approved", "sync_rejected", "sync_expiry_warning", "store_keys_migrated",
 	"store_backup_done", "store_backup_failed",
 	"password_set", "password_changed", "password_captured", "password_link_created", "password_link_used", "password_link_revoked",
-	"totp_enrolled", "totp_reset", "self_enrolled",
+	"totp_enrolled", "totp_reset", "totp_merged", "self_enrolled", "console_password_set", "console_password_removed",
 	"web_login_ok", "web_login_fail", "web_blocked", "admin_action", "settings_changed",
 	"dir_changed", "dir_import", "notice_published", "notice_acknowledged",
 	"data_request_created", "data_request_reminder", "data_request_closed", "data_copy_prepared", "data_copy_downloaded", "data_deleted",

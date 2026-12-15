@@ -1,6 +1,7 @@
 package vault
 
-// This file: the links for setting a password (SPEC §18.5).
+// This file: the links for setting a password (SPEC §18.5) and for
+// signing in to the admin console (SPEC §32.1, §32.2).
 
 import (
 	"context"
@@ -22,9 +23,10 @@ const (
 	// PurposePassword sets an own password (a new user or a forgotten
 	// password).
 	PurposePassword = "password"
-	// PurposeAdmin2FA connects the 2FA of an administrator from the
-	// directory (SPEC §19.2).
-	PurposeAdmin2FA = "admin_2fa"
+	// PurposeConsole sets the password of the admin console of an
+	// account with a role and connects its 2FA when no 2FA is connected
+	// with a link (SPEC §32.1, §32.2).
+	PurposeConsole = "console"
 )
 
 // Reasons a link is revoked (event data.reason).
@@ -33,6 +35,12 @@ const (
 	RevokedAttempts = "attempts"
 	RevokedExpired  = "expired"
 	RevokedByAdmin  = "revoked"
+	// RevokedUpgrade: a link for connecting the 2FA of the console that
+	// was made before one 2FA per account (SPEC §32.1).
+	RevokedUpgrade = "upgrade"
+	// RevokedRole: a console link of an account that lost its role in
+	// the console (SPEC §32.2).
+	RevokedRole = "role"
 )
 
 // Code of a link: 60 random bits as twelve Crockford Base32 symbols,
@@ -152,7 +160,19 @@ type LinkInfo struct {
 	Expires time.Time
 }
 
-func validPurpose(p string) bool { return p == PurposePassword || p == PurposeAdmin2FA }
+func validPurpose(p string) bool { return p == PurposePassword || p == PurposeConsole }
+
+// linkBucket returns the bucket of the links of a purpose: an account
+// has at most one link of each purpose.
+func linkBucket(purpose string) string {
+	if purpose == PurposeConsole {
+		return store.BucketConsoleLinks
+	}
+	return store.BucketLinks
+}
+
+// linkBuckets are the buckets of every purpose.
+var linkBuckets = []string{store.BucketLinks, store.BucketConsoleLinks}
 
 // linkMAC is what the store keeps of a code: bound to the account and the
 // purpose, so a code moved to another record does not match.
@@ -160,8 +180,8 @@ func (v *Vault) linkMAC(key, purpose, code string) ([]byte, error) {
 	return v.st.MAC(macLabelLink, []byte(key), []byte(purpose), []byte(code))
 }
 
-func (v *Vault) link(key string) (*linkRecord, error) {
-	raw, err := v.st.Get(store.BucketLinks, key)
+func (v *Vault) link(bucket, key string) (*linkRecord, error) {
+	raw, err := v.st.Get(bucket, key)
 	if err != nil {
 		return nil, storeErr(err)
 	}
@@ -172,12 +192,12 @@ func (v *Vault) link(key string) (*linkRecord, error) {
 	return &r, nil
 }
 
-func (v *Vault) putLink(key string, r *linkRecord) error {
+func (v *Vault) putLink(bucket, key string, r *linkRecord) error {
 	raw, err := json.Marshal(r)
 	if err != nil {
 		return err
 	}
-	return v.st.Put(store.BucketLinks, key, raw)
+	return v.st.Put(bucket, key, raw)
 }
 
 // putLinkCheck writes r, a record that no code matches, under its own key
@@ -201,8 +221,8 @@ func (v *Vault) linkEvent(kind, level string, r *linkRecord, by, reason string) 
 
 // revoke removes a link and reports it. A guessed code is worth a look:
 // that reason is reported one level higher.
-func (v *Vault) revoke(key string, r *linkRecord, by, reason string) error {
-	if err := v.st.Delete(store.BucketLinks, key); err != nil && !errors.Is(err, store.ErrNotFound) {
+func (v *Vault) revoke(bucket, key string, r *linkRecord, by, reason string) error {
+	if err := v.st.Delete(bucket, key); err != nil && !errors.Is(err, store.ErrNotFound) {
 		return err
 	}
 	level := events.LevelLow
@@ -213,9 +233,9 @@ func (v *Vault) revoke(key string, r *linkRecord, by, reason string) error {
 	return nil
 }
 
-// CreateLink creates the link of an account for a purpose; a link the
-// account already has is revoked (SPEC §18.5). by names the
-// administrator. The code is returned once.
+// CreateLink creates the link of an account for a purpose; a link of the
+// same purpose the account already has is revoked (SPEC §18.5). by names
+// the administrator. The code is returned once.
 func (v *Vault) CreateLink(a Account, purpose, by string) (Link, error) {
 	if a.Key == "" {
 		return Link{}, errors.New("vault: account key is required")
@@ -233,13 +253,14 @@ func (v *Vault) CreateLink(a Account, purpose, by string) (Link, error) {
 	}
 	now := v.now().UTC()
 	rec := &linkRecord{MAC: mac, Purpose: purpose, Account: a.Name, By: by, Created: now, Expires: now.Add(v.LinkTTL())}
+	bucket := linkBucket(purpose)
 	v.linkMu.Lock()
 	defer v.linkMu.Unlock()
-	old, err := v.link(a.Key)
+	old, err := v.link(bucket, a.Key)
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		return Link{}, err
 	}
-	if err := v.putLink(a.Key, rec); err != nil {
+	if err := v.putLink(bucket, a.Key, rec); err != nil {
 		return Link{}, err
 	}
 	if old != nil {
@@ -249,9 +270,10 @@ func (v *Vault) CreateLink(a Account, purpose, by string) (Link, error) {
 	return Link{Code: FormatCode(code), Purpose: purpose, Expires: rec.Expires}, nil
 }
 
-// LinkOf describes the link of an account that is still valid.
-func (v *Vault) LinkOf(key string) (LinkInfo, bool, error) {
-	r, err := v.link(key)
+// LinkOf describes the link of a purpose of an account that is still
+// valid.
+func (v *Vault) LinkOf(key, purpose string) (LinkInfo, bool, error) {
+	r, err := v.link(linkBucket(purpose), key)
 	if errors.Is(err, ErrNotFound) {
 		return LinkInfo{}, false, nil
 	}
@@ -264,11 +286,12 @@ func (v *Vault) LinkOf(key string) (LinkInfo, bool, error) {
 	return LinkInfo{Purpose: r.Purpose, By: r.By, Created: r.Created, Expires: r.Expires}, true, nil
 }
 
-// Links describes every link that is still valid, by account key.
-func (v *Vault) Links() (map[string]LinkInfo, error) {
+// Links describes every link of a purpose that is still valid, by
+// account key.
+func (v *Vault) Links(purpose string) (map[string]LinkInfo, error) {
 	now := v.now()
 	out := map[string]LinkInfo{}
-	err := v.st.ForEach(store.BucketLinks, func(k string, raw []byte) error {
+	err := v.st.ForEach(linkBucket(purpose), func(k string, raw []byte) error {
 		var r linkRecord
 		if err := json.Unmarshal(raw, &r); err != nil {
 			return fmt.Errorf("vault: link record: %w", store.ErrCorrupted)
@@ -281,39 +304,44 @@ func (v *Vault) Links() (map[string]LinkInfo, error) {
 	return out, err
 }
 
-// RevokeLink removes the link of an account; ErrNotFound when it has none.
-func (v *Vault) RevokeLink(a Account, by string) error {
+// RevokeLink removes the link of a purpose of an account; ErrNotFound
+// when it has none.
+func (v *Vault) RevokeLink(a Account, purpose, by string) error {
+	bucket := linkBucket(purpose)
 	v.linkMu.Lock()
 	defer v.linkMu.Unlock()
-	r, err := v.link(a.Key)
+	r, err := v.link(bucket, a.Key)
 	if err != nil {
 		return err
 	}
-	return v.revoke(a.Key, r, by, RevokedByAdmin)
+	return v.revoke(bucket, a.Key, r, by, RevokedByAdmin)
 }
 
-// SweepLinks removes the links whose time has passed at now.
+// SweepLinks removes the links of every purpose whose time has passed at
+// now.
 func (v *Vault) SweepLinks(now time.Time) int {
 	v.linkMu.Lock()
 	defer v.linkMu.Unlock()
-	expired := map[string]*linkRecord{}
-	err := v.st.ForEach(store.BucketLinks, func(k string, raw []byte) error {
-		var r linkRecord
-		if json.Unmarshal(raw, &r) == nil && !now.Before(r.Expires) {
-			expired[k] = &r
-		}
-		return nil
-	})
-	if err != nil {
-		return 0 // locked or unreadable: the next sweep tries again
-	}
 	n := 0
-	for k, r := range expired {
-		if err := v.revoke(k, r, "", RevokedExpired); err != nil {
-			v.log.Warn("expired link not removed", "err", err)
-			continue
+	for _, bucket := range linkBuckets {
+		expired := map[string]*linkRecord{}
+		err := v.st.ForEach(bucket, func(k string, raw []byte) error {
+			var r linkRecord
+			if json.Unmarshal(raw, &r) == nil && !now.Before(r.Expires) {
+				expired[k] = &r
+			}
+			return nil
+		})
+		if err != nil {
+			return n // locked or unreadable: the next sweep tries again
 		}
-		n++
+		for k, r := range expired {
+			if err := v.revoke(bucket, k, r, "", RevokedExpired); err != nil {
+				v.log.Warn("expired link not removed", "err", err)
+				continue
+			}
+			n++
+		}
 	}
 	return n
 }
@@ -327,6 +355,7 @@ func (v *Vault) SweepLinks(now time.Time) int {
 // the answer time does not tell which names have a link. linkMu is held.
 func (v *Vault) verifyLink(a *Account, code, purpose string) error {
 	canonical, perr := ParseCode(code)
+	bucket := linkBucket(purpose)
 	key := ""
 	if a != nil {
 		key = a.Key
@@ -334,7 +363,7 @@ func (v *Vault) verifyLink(a *Account, code, purpose string) error {
 	var rec *linkRecord
 	if a != nil {
 		var err error
-		rec, err = v.link(key)
+		rec, err = v.link(bucket, key)
 		if err != nil && !errors.Is(err, ErrNotFound) {
 			return err
 		}
@@ -361,7 +390,7 @@ func (v *Vault) verifyLink(a *Account, code, purpose string) error {
 		return ErrLink
 	}
 	if !v.now().Before(rec.Expires) {
-		if err := v.revoke(key, rec, "", RevokedExpired); err != nil {
+		if err := v.revoke(bucket, key, rec, "", RevokedExpired); err != nil {
 			return err
 		}
 		return ErrLink
@@ -371,12 +400,12 @@ func (v *Vault) verifyLink(a *Account, code, purpose string) error {
 	}
 	rec.Attempts++
 	if rec.Attempts >= v.config().LinkMaxAttempts {
-		if err := v.revoke(key, rec, "", RevokedAttempts); err != nil {
+		if err := v.revoke(bucket, key, rec, "", RevokedAttempts); err != nil {
 			return err
 		}
 		return ErrLink
 	}
-	if err := v.putLink(key, rec); err != nil {
+	if err := v.putLink(bucket, key, rec); err != nil {
 		return err
 	}
 	return ErrLink
@@ -400,11 +429,12 @@ func (v *Vault) RedeemLink(a *Account, code, purpose string, action func() error
 	if err := action(); err != nil {
 		return err
 	}
-	rec, err := v.link(a.Key)
+	bucket := linkBucket(purpose)
+	rec, err := v.link(bucket, a.Key)
 	if err != nil {
 		return err
 	}
-	if err := v.st.Delete(store.BucketLinks, a.Key); err != nil {
+	if err := v.st.Delete(bucket, a.Key); err != nil {
 		return storeErr(err)
 	}
 	v.linkEvent(events.PasswordLinkUsed, events.LevelLow, rec, rec.By, "")

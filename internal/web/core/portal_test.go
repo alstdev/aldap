@@ -50,8 +50,8 @@ func TestClient_PortalCalls(t *testing.T) {
 			PortalAccount{Account: "j.smith", Access: "active", Expires: &at, PasswordSet: &at, TOTP: true}},
 		{"account, bare", http.MethodGet, "/v1/web/portal/account", "", `{"account":"j.smith","access":"active","totp":false}`,
 			func(c *Client) (any, error) { return c.PortalAccount(ctx, browser) }, PortalAccount{Account: "j.smith", Access: "active"}},
-		{"link check", http.MethodPost, "/v1/web/portal/link/check", `{"username":"j.smith","link":"7KQ4-M2XD-9TPA"}`, `{"notice":2}`,
-			func(c *Client) (any, error) { return c.PortalLinkCheck(ctx, browser, "j.smith", "7KQ4-M2XD-9TPA") }, 2},
+		{"link check", http.MethodPost, "/v1/web/portal/link/check", `{"username":"j.smith","link":"7KQ4-M2XD-9TPA"}`, `{"notice":2,"code":true}`,
+			func(c *Client) (any, error) { return c.PortalLinkCheck(ctx, browser, "j.smith", "7KQ4-M2XD-9TPA") }, PortalLink{Notice: 2, Code: true}},
 		{"link notice", http.MethodPost, "/v1/web/portal/link/notice", `{"username":"j.smith","link":"7KQ4-M2XD-9TPA","version":2}`, "",
 			func(c *Client) (any, error) {
 				return nil, c.PortalLinkNotice(ctx, browser, "j.smith", "7KQ4-M2XD-9TPA", 2)
@@ -64,9 +64,9 @@ func TestClient_PortalCalls(t *testing.T) {
 		{"notice ack", http.MethodPost, "/v1/web/portal/notice", `{"version":2}`, `{"account":"j.smith","step":"set_password","required":true,"expires":"2026-12-10T11:00:00Z"}`,
 			func(c *Client) (any, error) { return c.PortalNoticeAck(ctx, browser, 2) },
 			PortalSession{Account: "j.smith", Step: StepSetPassword, Required: true, Expires: at}},
-		{"link password", http.MethodPost, "/v1/web/portal/link/password", `{"username":"j.smith","link":"7KQ4-M2XD-9TPA","password":"example password 2"}`, "",
+		{"link password", http.MethodPost, "/v1/web/portal/link/password", `{"username":"j.smith","link":"7KQ4-M2XD-9TPA","password":"example password 2","code":"123456"}`, "",
 			func(c *Client) (any, error) {
-				return nil, c.PortalLinkPassword(ctx, browser, "j.smith", "7KQ4-M2XD-9TPA", "example password 2")
+				return nil, c.PortalLinkPassword(ctx, browser, "j.smith", "7KQ4-M2XD-9TPA", "example password 2", "123456")
 			}, nil},
 		{"set password", http.MethodPost, "/v1/web/portal/password/set", `{"password":"example password 2"}`, "",
 			func(c *Client) (any, error) { return nil, c.PortalSetPassword(ctx, browser, "example password 2") }, nil},
@@ -163,7 +163,7 @@ func TestClient_PortalRefusals(t *testing.T) {
 			"account":    func() error { _, err := c.PortalAccount(ctx, browser); return err },
 			"link check": func() error { _, err := c.PortalLinkCheck(ctx, browser, "j.smith", "7KQ4-M2XD-9TPA"); return err },
 			"link password": func() error {
-				return c.PortalLinkPassword(ctx, browser, "j.smith", "7KQ4-M2XD-9TPA", "example password 2")
+				return c.PortalLinkPassword(ctx, browser, "j.smith", "7KQ4-M2XD-9TPA", "example password 2", "")
 			},
 			"set password": func() error { return c.PortalSetPassword(ctx, browser, "example password 2") },
 			"change password": func() error {

@@ -507,22 +507,33 @@ func TestNoSecretsInOutput(t *testing.T) {
 	e.post(pathSignIn, signInForm(testUser, testPassword, testCode))
 	e.core.failWith("login", nil)
 	e.post(pathConnect, url.Values{"username": {testUser}, "link": {testLink}})
+	e.post(pathLinkPass, url.Values{"username": {testUser}, "link": {testLink}, "password": {consoleShort}, "repeat": {consoleShort}})
+	e.post(pathLinkPass, url.Values{"username": {testUser}, "link": {testLink}, "password": {consoleNew}, "repeat": {consoleNew + "x"}})
+	e.core.failWith("link-password", core.ErrUnavailable)
+	e.post(pathLinkPass, url.Values{"username": {testUser}, "link": {testLink}, "password": {consoleNew}, "repeat": {consoleNew}})
+	e.core.failWith("link-password", nil)
+	e.post(pathLinkPass, url.Values{"username": {testUser}, "link": {testLink}, "password": {consoleNew}, "repeat": {consoleNew}})
 	e.post(pathConfirm, url.Values{"username": {testUser}, "link": {testLink}, "otp": {"111111"}})
-	e.core.failWith("enroll-start", core.ErrUnavailable)
+	e.core.failWith("link-check", core.ErrUnavailable)
 	e.post(pathConnect, url.Values{"username": {testUser}, "link": {testLink}})
 	e.signIn()
+	e.act(pathAccountPassword, url.Values{"current": {"wrong console 1"}, "otp": {testCode}, "password": {consoleOther}, "repeat": {consoleOther}})
+	e.core.failWith("console-password", core.ErrUnavailable)
+	e.act(pathAccountPassword, url.Values{"current": {testPassword}, "otp": {testCode}, "password": {consoleOther}, "repeat": {consoleOther}})
+	e.core.failWith("console-password", nil)
 	e.core.failWith("overview", coreError(500, "internal"))
 	e.get(pathHome)
 	e.core.failWith("held", coreError(500, "internal"))
 	e.core.failWith("logout", core.ErrUnavailable)
 	e.do(http.MethodPost, pathSignOut, url.Values{"csrf": {testCSRF}})
 	logs := e.logs.String()
-	if !strings.Contains(logs, "sign-in not checked") {
+	if !strings.Contains(logs, "sign-in not checked") || !strings.Contains(logs, "console link not checked") {
 		t.Fatalf("the flows were not logged:\n%s", logs)
 	}
 	for name, secret := range map[string]string{
 		"password": testPassword, "wrong password": "wrong password 1", "code": testCode, "wrong code": "654321", "enroll code": "111111",
 		"session": testSession, "session token": testCSRF, "form token": form, "link": testLink, "2FA key": testSecret,
+		"console password": consoleNew, "short console password": consoleShort, "other console password": consoleOther, "wrong console password": "wrong console 1",
 	} {
 		if strings.Contains(logs, secret) {
 			t.Errorf("the log holds the %s", name)

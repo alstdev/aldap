@@ -21,8 +21,9 @@
 {{template "account-block" .}}
 </section>
 {{template "card-locks" .}}
-{{if .Vault}}{{template "card-password" .}}
-{{template "card-app" .}}{{end}}
+{{if .Console}}{{template "card-console" .}}
+{{end}}{{if .Vault}}{{template "card-password" .}}
+{{if not .Console}}{{template "card-app" .}}{{end}}{{end}}
 </div>
 {{template "card-history" .}}
 {{template "card-log" .}}

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"hash/crc32"
 	"net/http"
 	"net/url"
 	"strings"
@@ -58,18 +59,36 @@ func startPanel(t *testing.T, mode, extra string) *panelRun {
 // startPanelApp is startPanel with further keys of [profile.app].
 func startPanelApp(t *testing.T, mode, extra, appExtra string) *panelRun {
 	t.Helper()
+	return startPanelGroups(t, mode, roleGroups, extra, appExtra)
+}
+
+// startPanelGroups is startPanelApp with the given role groups.
+func startPanelGroups(t *testing.T, mode, groups, extra, appExtra string) *panelRun {
+	t.Helper()
+	app := replicaApp
+	if mode == "vault" {
+		app = localApp
+	}
+	return startPanelProfile(t, mode, groups, extra, app+appExtra)
+}
+
+// replicaApp is [profile.app] of a profile that checks the passwords of
+// the directory from a directory copy.
+const replicaApp = "cache.mode = \"replica\"\ncache.sync_interval = \"1h\"\n"
+
+// startPanelProfile is startPanelGroups with the whole of [profile.app].
+func startPanelProfile(t *testing.T, mode, groups, extra, app string) *panelRun {
+	t.Helper()
 	clk := &webClock{t: time.Now().UTC().Truncate(time.Second)}
 	orig := vaultClock
 	vaultClock = clk.now
 	t.Cleanup(func() { vaultClock = orig })
 	text, tokenFile, sec := webTOML(t, freePort(t))
 	k := newStoreKeys(t)
-	app := "cache.mode = \"replica\"\ncache.sync_interval = \"1h\"\n"
 	if mode == "vault" {
 		vaultMode(t)
-		app = localApp
 	}
-	r := startDaemonApp(t, text+roleGroups+extra+k.fileTOML(), app+appExtra)
+	r := startDaemonApp(t, text+groups+extra+k.fileTOML(), app)
 	p := &panelRun{r: r, secrets: map[string][]byte{}}
 	p.webRun = &webRun{b: &webBench{dc: r.dc, path: r.path, caDir: r.caDir, tokenFile: tokenFile, secret: sec, clk: clk, logs: r.logs}}
 	p.serveWeb(t)
@@ -134,26 +153,58 @@ func (p *panelRun) code(name string) string {
 	return totp.Code(sec, totp.Step(p.b.clk.now()))
 }
 
-// connect2FA connects the 2FA of the panel of an administrator from the
-// directory: a link, the secret it opens, a code of the secret.
+// consolePass is the console password connect2FA sets for an account in
+// vault and standalone (SPEC §32.2). It meets the password policy: an
+// upper-case letter and no name of the account.
+func consolePass(name string) string {
+	return fmt.Sprintf("Console-Key-2026-%08x", crc32.ChecksumIEEE([]byte(directorySAM(name))))
+}
+
+// connect2FA signs an administrator from the directory in with a console
+// link: in vault and standalone the console password first, then, when
+// the app is not connected yet, the secret the link opens and a code of
+// it (SPEC §32.1, §32.2).
 func (p *panelRun) connect2FA(t *testing.T, name string) {
 	t.Helper()
 	l, err := p.ctl.AdminLink(context.Background(), name, "test")
 	if err != nil {
 		t.Fatalf("link for %s: %v", name, err)
 	}
-	status, raw := p.call(t, http.MethodPost, "/v1/web/admin/enroll/start", webCall{body: webapi.EnrollStartRequest{Username: name, Link: l.Code}})
-	var e webapi.Enrolment
-	if err := json.Unmarshal(raw, &e); status != http.StatusOK || err != nil {
-		t.Fatalf("enroll/start of %s: %d %s", name, status, raw)
+	step := func(path string, body webapi.LinkRequest, wantStatus int, out any) {
+		t.Helper()
+		status, raw := p.call(t, http.MethodPost, "/v1/web/admin/link/"+path, webCall{body: body})
+		if status != wantStatus {
+			t.Fatalf("link/%s of %s: %d %s", path, name, status, raw)
+		}
+		if out != nil {
+			if err := json.Unmarshal(raw, out); err != nil {
+				t.Fatalf("link/%s of %s: %q: %v", path, name, raw, err)
+			}
+		}
 	}
-	if p.secrets[name], err = totp.DecodeSecret(e.Secret); err != nil {
+	req := webapi.LinkRequest{Username: name, Link: l.Code}
+	var steps webapi.LinkSteps
+	step("check", req, http.StatusOK, &steps)
+	if steps.Password {
+		pw := req
+		pw.Password = consolePass(name)
+		if steps.Code {
+			pw.Code = p.code(directorySAM(name))
+		}
+		var done webapi.LinkPasswordAnswer
+		step("password", pw, http.StatusOK, &done)
+		if done.Done {
+			return
+		}
+	}
+	var e webapi.Enrolment
+	step("app/start", req, http.StatusOK, &e)
+	if p.secrets[directorySAM(name)], err = totp.DecodeSecret(e.Secret); err != nil {
 		t.Fatal(err)
 	}
-	status, raw = p.call(t, http.MethodPost, "/v1/web/admin/enroll/confirm", webCall{body: webapi.EnrollConfirmRequest{Username: name, Link: l.Code, Code: p.code(name)}})
-	if status != http.StatusNoContent {
-		t.Fatalf("enroll/confirm of %s: %d %s", name, status, raw)
-	}
+	confirm := req
+	confirm.Code = p.code(directorySAM(name))
+	step("app/confirm", confirm, http.StatusNoContent, nil)
 }
 
 // signIn signs an account of the directory in with a fresh code.
@@ -244,7 +295,7 @@ func TestStage23b_DirectoryAdmins_Proxy(t *testing.T) {
 	p := startPanel(t, "proxy", "")
 	status, raw := p.call(t, http.MethodGet, "/v1/web/admin/info", webCall{})
 	var info webapi.AdminInfo
-	if err := json.Unmarshal(raw, &info); status != http.StatusOK || err != nil || info.Mode != "proxy" || len(info.Kinds) != 2 {
+	if err := json.Unmarshal(raw, &info); status != http.StatusOK || err != nil || info.Password != webapi.PasswordDirectory || len(info.Kinds) != 2 {
 		t.Fatalf("info: %d %s", status, raw)
 	}
 
@@ -263,7 +314,7 @@ func TestStage23b_DirectoryAdmins_Proxy(t *testing.T) {
 	var link api.UserLink
 	status, body := p.do(t, http.MethodPost, "admins/alice.adams/link", em, nil, &link)
 	want(t, "link for alice.adams", status, body, http.StatusOK, "")
-	if link.Purpose != vault.PurposeAdmin2FA || link.Code == "" || link.Account != "alice.adams" {
+	if link.Purpose != vault.PurposeConsole || link.Code == "" || link.Account != "alice.adams" {
 		t.Fatalf("link: %+v", link)
 	}
 	p.wantAction(t, "admin_link_create alice.adams rescue admin")
@@ -274,7 +325,7 @@ func TestStage23b_DirectoryAdmins_Proxy(t *testing.T) {
 	for _, a := range admins {
 		roles[a.Account] = a
 	}
-	if a := roles["alice.adams"]; a.Role != config.RoleAdmin || a.TOTP || a.Link == nil || a.Link.Purpose != vault.PurposeAdmin2FA {
+	if a := roles["alice.adams"]; a.Role != config.RoleAdmin || a.TOTP || a.Link == nil || a.Link.Purpose != vault.PurposeConsole {
 		t.Fatalf("alice.adams in the list: %+v", a)
 	}
 	if roles["bob.brown"].Role != config.RoleOperator || roles["grace.green"].Role != config.RoleViewer || roles["carol.clark"].Access == api.AccessOK {
@@ -289,19 +340,29 @@ func TestStage23b_DirectoryAdmins_Proxy(t *testing.T) {
 	status, body = p.do(t, http.MethodPost, "admins/tina.tanner/link", em, nil, nil)
 	want(t, "link for an account without a role", status, body, http.StatusNotFound, "not_found")
 
-	// The link: a wrong code, the code with another name, then the two
-	// steps; a wrong 2FA code keeps the link, the right one uses it up.
-	enroll := func(step string, body any) (int, string) {
-		status, raw := p.call(t, http.MethodPost, "/v1/web/admin/enroll/"+step, webCall{body: body})
+	// The link: a wrong code, the code with another name, then the
+	// steps; in proxy the link takes no step for a console password. A
+	// wrong 2FA code keeps the link, the right one uses it up.
+	step := func(path string, body webapi.LinkRequest) (int, string) {
+		status, raw := p.call(t, http.MethodPost, "/v1/web/admin/link/"+path, webCall{body: body})
 		return status, string(raw)
 	}
-	status, body = enroll("start", webapi.EnrollStartRequest{Username: "alice.adams", Link: "0000-0000-0000"})
+	status, body = step("check", webapi.LinkRequest{Username: "alice.adams", Link: "0000-0000-0000"})
 	want(t, "wrong link", status, body, http.StatusForbidden, "invalid_link")
-	status, body = enroll("start", webapi.EnrollStartRequest{Username: "hank.hill", Link: link.Code})
+	status, body = step("app/start", webapi.LinkRequest{Username: "hank.hill", Link: link.Code})
 	want(t, "the link of another account", status, body, http.StatusForbidden, "invalid_link")
-	status, body = enroll("confirm", webapi.EnrollConfirmRequest{Username: "hank.hill", Link: link.Code, Code: "123456"})
+	status, body = step("app/confirm", webapi.LinkRequest{Username: "hank.hill", Link: link.Code, Code: "123456"})
 	want(t, "confirmation without the first step", status, body, http.StatusForbidden, "invalid_link")
-	status, body = enroll("start", webapi.EnrollStartRequest{Username: "alice.adams", Link: link.Code})
+	status, body = step("check", webapi.LinkRequest{Username: "alice.adams", Link: link.Code})
+	want(t, "check", status, body, http.StatusOK, "")
+	if !strings.Contains(body, `"password":false`) {
+		t.Fatalf("a link in proxy asks for a console password: %s", body)
+	}
+	status, body = step("password", webapi.LinkRequest{Username: "alice.adams", Link: link.Code, Password: consolePass("alice.adams")})
+	want(t, "a console password in proxy", status, body, http.StatusConflict, "link_step")
+	status, body = step("app/confirm", webapi.LinkRequest{Username: "alice.adams", Link: link.Code, Code: "123456"})
+	want(t, "confirmation before the app step", status, body, http.StatusConflict, "link_step")
+	status, body = step("app/start", webapi.LinkRequest{Username: "alice.adams", Link: link.Code})
 	want(t, "start", status, body, http.StatusOK, "")
 	var e webapi.Enrolment
 	if err := json.Unmarshal([]byte(body), &e); err != nil || e.Account != "alice.adams" || !strings.HasPrefix(e.URI, "otpauth://totp/") {
@@ -316,11 +377,11 @@ func TestStage23b_DirectoryAdmins_Proxy(t *testing.T) {
 	if totp.Code(sec, totp.Step(p.b.clk.now())) == wrong || totp.Code(sec, totp.Step(p.b.clk.now())+1) == wrong || totp.Code(sec, totp.Step(p.b.clk.now())-1) == wrong {
 		wrong = "000001"
 	}
-	status, body = enroll("confirm", webapi.EnrollConfirmRequest{Username: "alice.adams", Link: link.Code, Code: wrong})
+	status, body = step("app/confirm", webapi.LinkRequest{Username: "alice.adams", Link: link.Code, Code: wrong})
 	want(t, "wrong 2FA code", status, body, http.StatusForbidden, "invalid_code")
-	status, body = enroll("confirm", webapi.EnrollConfirmRequest{Username: "alice.adams", Link: link.Code, Code: p.code("alice.adams")})
+	status, body = step("app/confirm", webapi.LinkRequest{Username: "alice.adams", Link: link.Code, Code: p.code("alice.adams")})
 	want(t, "confirm", status, body, http.StatusNoContent, "")
-	status, body = enroll("start", webapi.EnrollStartRequest{Username: "alice.adams", Link: link.Code})
+	status, body = step("app/start", webapi.LinkRequest{Username: "alice.adams", Link: link.Code})
 	want(t, "the used link", status, body, http.StatusForbidden, "invalid_link")
 
 	// Sign-in: the password of the directory, checked by one bind there.
@@ -402,9 +463,10 @@ func TestStage23b_DirectoryAdmins_Proxy(t *testing.T) {
 }
 
 // TestStage23b_DirectoryAdmins_Vault is TESTING.md 86 in vault mode: the
-// own password opens the panel, the password of the directory does not;
-// the 2FA a user connected for the applications is not the 2FA of the
-// panel; the sign-in needs no directory.
+// console password opens the console, the own password and the password
+// of the directory do not (SPEC §32.2); the 2FA a user connected for the
+// applications does not open the console until a console link replaces
+// it (SPEC §32.1); the sign-in needs no directory.
 func TestStage23b_DirectoryAdmins_Vault(t *testing.T) {
 	p := startPanel(t, "vault", "")
 	ctx := context.Background()
@@ -418,7 +480,7 @@ func TestStage23b_DirectoryAdmins_Vault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := pw.EnrollTOTP(p.r.ownAccount(t, "dan.davis"), userSec, totp.Code(userSec, totp.Step(p.b.clk.now())), "dan.davis"); err != nil {
+	if err := pw.EnrollTOTP(p.r.ownAccount(t, "dan.davis"), userSec, totp.Code(userSec, totp.Step(p.b.clk.now())), "dan.davis", vault.OriginSelf); err != nil {
 		t.Fatal(err)
 	}
 	p.secrets["dan.davis"] = userSec
@@ -430,8 +492,8 @@ func TestStage23b_DirectoryAdmins_Vault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	status, raw := p.call(t, http.MethodPost, "/v1/web/admin/enroll/start", webCall{body: webapi.EnrollStartRequest{Username: "dan.davis", Link: ul.Code}})
-	want(t, "a password link at the panel", status, string(raw), http.StatusForbidden, "invalid_link")
+	status, raw := p.call(t, http.MethodPost, "/v1/web/admin/link/check", webCall{body: webapi.LinkRequest{Username: "dan.davis", Link: ul.Code}})
+	want(t, "a password link at the console", status, string(raw), http.StatusForbidden, "invalid_link")
 	al, err := p.ctl.AdminLink(ctx, "hank.hill", "test")
 	if err != nil {
 		t.Fatal(err)
@@ -445,18 +507,21 @@ func TestStage23b_DirectoryAdmins_Vault(t *testing.T) {
 	p.connect2FA(t, "alice.adams")
 	status, _ = p.signIn(t, "alice.adams", "alice.adams-pass")
 	p.refused(t, "the password of the directory in vault mode", "alice.adams", status, webapi.ReasonInvalid)
-	status, alice := p.signIn(t, "alice.adams", aliceOwn)
+	status, _ = p.signIn(t, "alice.adams", aliceOwn)
+	p.refused(t, "the own password at the console", "alice.adams", status, webapi.ReasonInvalid)
+	status, alice := p.signIn(t, "alice.adams", consolePass("alice.adams"))
 	if status != http.StatusOK || alice.Role != config.RoleAdmin || alice.Kind != webapi.KindDirectory {
-		t.Fatalf("sign-in with the own password: %d %+v", status, alice.SessionInfo)
+		t.Fatalf("sign-in with the console password: %d %+v", status, alice.SessionInfo)
 	}
-	// The 2FA code of a user is not a code of the panel.
+	// The app a console link connects replaces the one the user
+	// connected: its codes no longer work.
 	p.connect2FA(t, "dan.davis")
 	panelSec := p.secrets["dan.davis"]
 	p.secrets["dan.davis"] = userSec
-	status, _ = p.signIn(t, "dan.davis", danOwn)
-	p.refused(t, "a code of the user 2FA", "dan.davis", status, webapi.ReasonTOTPInvalid)
+	status, _ = p.signIn(t, "dan.davis", consolePass("dan.davis"))
+	p.refused(t, "a code of the replaced user 2FA", "dan.davis", status, webapi.ReasonTOTPInvalid)
 	p.secrets["dan.davis"] = panelSec
-	status, dan := p.signIn(t, "dan.davis", danOwn)
+	status, dan := p.signIn(t, "dan.davis", consolePass("dan.davis"))
 	if status != http.StatusOK || dan.Role != config.RoleOperator {
 		t.Fatalf("sign-in of dan.davis: %d %+v", status, dan.SessionInfo)
 	}
@@ -470,20 +535,29 @@ func TestStage23b_DirectoryAdmins_Vault(t *testing.T) {
 	want(t, "step-up", status, body, http.StatusOK, "")
 	status, body = p.do(t, http.MethodPost, "users/kate.king/block", dan, webapi.BlockRequest{Reason: "test"}, nil)
 	want(t, "sensitive action after the step-up", status, body, http.StatusOK, "")
-	// An administrator without an own password has nothing to sign in with.
-	p.connect2FA(t, "frank.foster")
+	// An administrator with an app connected with a link but without a
+	// console password (as after an upgrade) has nothing to sign in with.
+	frankSec, err := totp.NewSecret()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pw.EnrollTOTP(p.r.ownAccount(t, "frank.foster"), frankSec, totp.Code(frankSec, totp.Step(p.b.clk.now())), "test", vault.OriginLink); err != nil {
+		t.Fatal(err)
+	}
+	p.secrets["frank.foster"] = frankSec
 	status, _ = p.signIn(t, "frank.foster", "frank.foster-pass")
-	p.refused(t, "no own password", "frank.foster", status, webapi.ReasonInvalid)
+	p.refused(t, "no console password", "frank.foster", status, webapi.ReasonNoConsolePassword)
 
 	// Without the directory: the selection and the passwords are here.
 	p.r.dc.Stop()
 	waitFor(t, func() bool { return !p.r.dc.Alive() })
 	status, body = p.do(t, http.MethodPost, "logout", alice, nil, nil)
 	want(t, "logout", status, body, http.StatusNoContent, "")
-	if status, l := p.signIn(t, "alice.adams", aliceOwn); status != http.StatusOK || l.Role != config.RoleAdmin {
+	if status, l := p.signIn(t, "alice.adams", consolePass("alice.adams")); status != http.StatusOK || l.Role != config.RoleAdmin {
 		t.Fatalf("sign-in without the directory: %d", status)
 	}
-	p.b.noWebSecrets(t, aliceOwn, danOwn, "alice.adams-pass", "frank.foster-pass", ul.Code, al.Code, totp.EncodeSecret(userSec), totp.EncodeSecret(panelSec),
+	p.b.noWebSecrets(t, aliceOwn, danOwn, consolePass("alice.adams"), consolePass("dan.davis"), "alice.adams-pass", "frank.foster-pass", ul.Code, al.Code,
+		totp.EncodeSecret(userSec), totp.EncodeSecret(panelSec), totp.EncodeSecret(frankSec),
 		totp.EncodeSecret(p.secrets["alice.adams"]), dan.Session, alice.Session)
 	schematest.Check(t, p.events("", nil)...)
 }
@@ -599,7 +673,7 @@ func TestStage23b_PanelCalls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := pw.EnrollTOTP(r.ownAccount(t, "bob.brown"), userSec, totp.Code(userSec, totp.Step(p.b.clk.now())), "bob.brown"); err != nil {
+	if err := pw.EnrollTOTP(r.ownAccount(t, "bob.brown"), userSec, totp.Code(userSec, totp.Step(p.b.clk.now())), "bob.brown", vault.OriginSelf); err != nil {
 		t.Fatal(err)
 	}
 	p.connect2FA(t, "frank.foster")
@@ -995,9 +1069,10 @@ func TestStage23b_Panel_NoStore(t *testing.T) {
 		status, body := call(c.method, c.path, c.body)
 		want(t, c.method+" "+c.path, status, body, http.StatusConflict, "no_store")
 	}
-	// Enrolment needs the store too: the answer is that of a wrong link.
-	status, raw := r.call(t, http.MethodPost, "/v1/web/admin/enroll/start", webCall{body: webapi.EnrollStartRequest{Username: "alice.adams", Link: "0000-0000-0000"}})
-	want(t, "enrolment without a store", status, string(raw), http.StatusForbidden, "invalid_link")
+	// A console link needs the store too: the answer is that of a wrong
+	// link.
+	status, raw := r.call(t, http.MethodPost, "/v1/web/admin/link/check", webCall{body: webapi.LinkRequest{Username: "alice.adams", Link: "0000-0000-0000"}})
+	want(t, "console link without a store", status, string(raw), http.StatusForbidden, "invalid_link")
 	if opened != 0 {
 		t.Errorf("the panel opened the store %d times in proxy mode without [store]", opened)
 	}

@@ -11,9 +11,11 @@
 {{if .Link}}<input type="hidden" name="csrf" value="{{.FormToken}}">
 <input type="hidden" name="username" value="{{.Username}}">
 <input type="hidden" name="code" value="{{.Code}}">
-{{else}}<input type="hidden" name="csrf" value="{{.CSRF}}">
+{{if .TOTP}}<input type="hidden" name="with_code" value="1">
+{{end}}{{else}}<input type="hidden" name="csrf" value="{{.CSRF}}">
 {{end}}{{template "password-fields" .}}
-<button class="btn btn-wide" type="submit">{{.T "portal.new.submit"}}</button>
+{{if and .Link .TOTP}}{{template "otp" .}}
+{{end}}<button class="btn btn-wide" type="submit">{{.T "portal.new.submit"}}</button>
 </form>
 {{if not .Link}}<form class="top-form" method="post" action="/sign-out">
 <input type="hidden" name="csrf" value="{{.CSRF}}">

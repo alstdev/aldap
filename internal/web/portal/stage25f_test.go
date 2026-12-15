@@ -34,7 +34,6 @@ func TestFooter_Terms(t *testing.T) {
 			"sign-in":   e.get(pathSignIn),
 			"link":      e.get(pathLink),
 			"not found": e.get("/nowhere"),
-			"licenses":  e.get(pathLicenses),
 		}
 		e.signIn()
 		pages["account"] = e.get(pathHome)
@@ -48,13 +47,6 @@ func TestFooter_Terms(t *testing.T) {
 				}
 			}
 			has := strings.Contains(r.body, e.text("portal.terms"))
-			if name == "licenses" {
-				// The page of the licenses has no bottom line.
-				if has {
-					t.Errorf("%s/licenses: a link to the terms", tc.name)
-				}
-				continue
-			}
 			if has != tc.linked {
 				t.Errorf("%s/%s: link to the terms %v, want %v", tc.name, name, has, tc.linked)
 			}
@@ -62,8 +54,8 @@ func TestFooter_Terms(t *testing.T) {
 				t.Errorf("%s/%s: the link is not the address with rel=\"noopener noreferrer\"", tc.name, name)
 			}
 		}
-		want := `<footer class="foot"><a href="https://example.org/terms" rel="noopener noreferrer">` + e.text("portal.terms") +
-			`</a><a href="/licenses">` + e.text("licenses.title") + `</a></footer>`
+		// No licenses on the user page (SPEC §32.7).
+		want := `<footer class="foot"><a href="https://example.org/terms" rel="noopener noreferrer">` + e.text("portal.terms") + `</a></footer>`
 		if tc.terms == testTerms && !strings.Contains(pages["sign-in"].body, want) {
 			t.Errorf("sign-in: bottom line is not %q", want)
 		}

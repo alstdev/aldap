@@ -3,6 +3,7 @@ package portal
 import (
 	"net/http"
 
+	"aldap/internal/web"
 	"aldap/internal/web/core"
 	"aldap/internal/web/ui"
 )
@@ -16,8 +17,13 @@ type accountPage struct {
 	Until string
 	// Password says when the own password was set.
 	Password string
-	// App reports a connected authenticator application.
-	App ui.Chip
+	// App reports a connected authenticator application. Console marks
+	// an account with a role in the admin console: its app is connected
+	// only with a link (SPEC §32.1). Merged shows the notice that the 2FA
+	// codes became one.
+	App     ui.Chip
+	Console bool
+	Merged  bool
 	// Name is the display name of an entry of the own directory.
 	Name string
 	// ShowKeys reports that the person changes the own SSH keys; Keys
@@ -48,7 +54,7 @@ func (h *Handler) account(w http.ResponseWriter, r *http.Request) {
 		h.refused(w, r, err)
 		return
 	}
-	p := accountPage{page: h.start(w, r, "portal.account.title"), Account: acc.Account}
+	p := accountPage{page: h.start(w, r, "portal.account.title"), Account: acc.Account, Console: acc.Console, Merged: acc.Merged}
 	p.CSRF = who.CSRF
 	// The session exists only while the account has access: the core
 	// checks it on every call and ends the session otherwise.
@@ -91,4 +97,18 @@ func (p *accountPage) own(d *core.PortalDirectory) {
 		f := &d.Fields[i]
 		p.Details = append(p.Details, detailView{Label: fieldLabel(p.Lang, f), Value: p.detailValue(f)})
 	}
+}
+
+// closeMerged closes the notice that the 2FA codes became one; it is not
+// shown again.
+func (h *Handler) closeMerged(w http.ResponseWriter, r *http.Request) {
+	who, _, ok := h.sessionForm(w, r, "")
+	if !ok {
+		return
+	}
+	if err := h.core.PortalCloseMerged(r.Context(), who); err != nil {
+		h.refused(w, r, err)
+		return
+	}
+	web.Redirect(w, pathHome)
 }

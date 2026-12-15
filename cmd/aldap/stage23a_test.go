@@ -297,7 +297,7 @@ func TestWeb_EmergencyLogin_NoStoreNoUpstream(t *testing.T) {
 
 	status, raw := r.call(t, http.MethodGet, "/v1/web/admin/info", webCall{})
 	var info webapi.AdminInfo
-	if err := json.Unmarshal(raw, &info); status != http.StatusOK || err != nil || info.Mode != "proxy" || len(info.Kinds) != 1 || info.Kinds[0] != webapi.KindEmergency {
+	if err := json.Unmarshal(raw, &info); status != http.StatusOK || err != nil || info.Password != webapi.PasswordDirectory || len(info.Kinds) != 1 || info.Kinds[0] != webapi.KindEmergency {
 		t.Fatalf("info: %d %s", status, raw)
 	}
 	if status, _ := r.login(t, tRescuePass+"x", ""); status != http.StatusUnauthorized {

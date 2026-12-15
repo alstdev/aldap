@@ -37,6 +37,12 @@ const (
 // own password outside a transition period.
 const ReasonNoPassword = "no_local_password"
 
+// ReasonTOTPRequired is the web_login_fail reason of an account with a
+// role in the console whose password was right but which has no 2FA
+// connected with a link (SPEC §32.1): the page tells the person to ask an
+// administrator for a link.
+const ReasonTOTPRequired = "totp_required"
+
 // ErrPassword reports a wrong current password of a signed-in user.
 var ErrPassword = errors.New("webapi: the current password is not valid")
 
@@ -62,6 +68,12 @@ type PortalInfo struct {
 	// Notice is the version of the data processing notice in force; 0
 	// when none is published (the page has no link to it).
 	Notice int `json:"notice"`
+	// Standalone: the accounts are those of the own directory. Subtitle
+	// is the line under the name of the organization by language
+	// ([web.portal] subtitle); without one the page writes its own
+	// (SPEC §32.7).
+	Standalone bool              `json:"standalone"`
+	Subtitle   map[string]string `json:"subtitle,omitempty"`
 }
 
 // PortalUser is a user of the page.
@@ -87,6 +99,10 @@ type UserSignIn struct {
 	// session sets a new one before anything else, after the code when
 	// 2FA is connected.
 	Required bool
+	// Then is the step after StepTOTP: StepSetPassword for the first own
+	// password of an account with a role in the console (SPEC §32.1);
+	// "" otherwise.
+	Then string
 }
 
 // PortalAccount is what the account screen shows.
@@ -98,8 +114,16 @@ type PortalAccount struct {
 	Expires *time.Time `json:"expires,omitempty"`
 	// PasswordSet is when the own password was set.
 	PasswordSet *time.Time `json:"password_set,omitempty"`
-	// TOTP reports connected 2FA.
-	TOTP bool `json:"totp"`
+	// TOTP reports connected 2FA, TOTPOrigin how it was connected: link
+	// (with a link from an administrator) or self.
+	TOTP       bool   `json:"totp"`
+	TOTPOrigin string `json:"totp_origin,omitempty"`
+	// Console reports an account with a role in the console: its 2FA is
+	// connected only with a link from an administrator (SPEC §32.1).
+	Console bool `json:"console"`
+	// Merged asks to show that the 2FA of the console and of this page
+	// became one, until the person closes the notice.
+	Merged bool `json:"merged"`
 	// Directory is the own entry in server.mode = standalone; absent
 	// elsewhere.
 	Directory *PortalDirectory `json:"directory,omitempty"`
@@ -130,12 +154,15 @@ type Portal interface {
 	PortalAccess(key string) bool
 	PortalAccount(key string) (PortalAccount, error)
 	// PortalLinkCheck checks the name and the code of a password link
-	// without using it up; ErrRefused for every wrong pair.
-	PortalLinkCheck(ctx context.Context, name, link string) error
+	// without using it up and tells whether the new password needs a 2FA
+	// code (an account with a role in the console and 2FA, SPEC §32.1);
+	// ErrRefused for every wrong pair.
+	PortalLinkCheck(ctx context.Context, name, link string) (bool, error)
 	// PortalLinkPassword sets the own password with a link and returns
-	// the key of the account; ErrRefused or a *vault.PolicyError
-	// otherwise (the link stays valid after a refused password).
-	PortalLinkPassword(ctx context.Context, name, link, password string) (string, error)
+	// the key of the account; ErrRefused, ErrCode or a *vault.PolicyError
+	// otherwise (the link stays valid after a refused password). The code
+	// is used up only for a password that is accepted.
+	PortalLinkPassword(ctx context.Context, name, link, password, code string) (string, error)
 	// PortalSetPassword sets the first own password of an account that
 	// signed in with the password of the directory; ErrRefused when the
 	// step is not open any more (a password exists, the period ended).
@@ -150,6 +177,8 @@ type Portal interface {
 	// PortalTOTPConfirm connects the secret of PortalTOTPStart once the
 	// current password and a code confirm it.
 	PortalTOTPConfirm(ctx context.Context, key, password, code string) error
+	// PortalCloseMerged closes the notice of PortalAccount.Merged.
+	PortalCloseMerged(key string) error
 	// PortalKeys adds or removes an own SSH key once the current password
 	// and, with 2FA, a code confirm it: ErrPassword and ErrCode as in
 	// PortalChangePassword; api.ErrNotFound outside server.mode =
@@ -201,11 +230,13 @@ type LinkCheckRequest struct {
 	Link     string `json:"link"`
 }
 
-// LinkPasswordRequest sets the own password with a link.
+// LinkPasswordRequest sets the own password with a link; Code is needed
+// when the check of the link asks for one.
 type LinkPasswordRequest struct {
 	Username string `json:"username"`
 	Link     string `json:"link"`
 	Password string `json:"password"`
+	Code     string `json:"code,omitempty"`
 }
 
 // SetPasswordRequest sets the first own password.
@@ -381,6 +412,14 @@ func (s *Server) handlePortalLogin(w http.ResponseWriter, r *http.Request, c *ca
 		fail(ReasonUnavailable, false)
 		return
 	}
+	if res.Reason == ReasonTOTPRequired {
+		// The password was right: not a failure of the account, and the
+		// person learns what to do. Nothing opens without the 2FA.
+		end()
+		s.userEvent(c, req.Username, res.Reason)
+		writeError(w, http.StatusForbidden, ReasonTOTPRequired, "an authenticator app connected with a link from an administrator is needed")
+		return
+	}
 	if res.Reason != "" || res.User.Key == "" {
 		if res.Reason == "" {
 			res.Reason = ReasonInvalid
@@ -388,7 +427,7 @@ func (s *Server) handlePortalLogin(w http.ResponseWriter, r *http.Request, c *ca
 		fail(res.Reason, true)
 		return
 	}
-	sess := &session{app: c.app, kind: KindUser, account: res.User.Name, key: res.User.Key, ip: c.ip, step: res.Step, required: res.Required}
+	sess := &session{app: c.app, kind: KindUser, account: res.User.Name, key: res.User.Key, ip: c.ip, step: res.Step, required: res.Required, then: res.Then}
 	if sess.step != StepTOTP {
 		// With 2FA the notice comes after the code.
 		if err := s.withNotice(sess); err != nil {
@@ -452,9 +491,10 @@ func (s *Server) handlePortalCode(w http.ResponseWriter, r *http.Request, c *cal
 		return
 	}
 	next := &session{app: c.app, kind: KindUser, account: c.sess.account, key: c.sess.key, ip: c.ip, required: c.sess.required}
-	if next.required {
-		// A password that must be changed is changed before anything else
-		// (SPEC §26.3), once the notice is read (SPEC §27.2).
+	if next.required || c.sess.then == StepSetPassword {
+		// A password that must be changed, or the first own password of an
+		// account with a role in the console, is set before anything else
+		// (SPEC §26.3, §32.1), once the notice is read (SPEC §27.2).
 		next.step = StepSetPassword
 	}
 	if err := s.withNotice(next); err != nil {
@@ -525,7 +565,7 @@ func (s *Server) handlePortalLinkCheck(w http.ResponseWriter, r *http.Request, c
 	var out LinkCheck
 	_, ok := s.linkStep(w, c, KindUser, s.o.Portal != nil, req.Username, s.userName, func() (err error) {
 		name := strings.TrimSpace(req.Username)
-		if err = s.o.Portal.PortalLinkCheck(r.Context(), name, req.Link); err != nil {
+		if out.Code, err = s.o.Portal.PortalLinkCheck(r.Context(), name, req.Link); err != nil {
 			return err
 		}
 		_, key := s.o.Portal.PortalName(name)
@@ -551,7 +591,7 @@ func (s *Server) handlePortalLinkPassword(w http.ResponseWriter, r *http.Request
 			// The notice is read before the new password (SPEC §27.2); the
 			// link is checked first, so the answer tells nothing about a
 			// name without the right code.
-			if err = s.o.Portal.PortalLinkCheck(r.Context(), typed, req.Link); err != nil {
+			if _, err = s.o.Portal.PortalLinkCheck(r.Context(), typed, req.Link); err != nil {
 				return err
 			}
 			_, k := s.o.Portal.PortalName(typed)
@@ -562,7 +602,7 @@ func (s *Server) handlePortalLinkPassword(w http.ResponseWriter, r *http.Request
 				return ErrNoticeRequired
 			}
 		}
-		key, err = s.o.Portal.PortalLinkPassword(r.Context(), typed, req.Link, req.Password)
+		key, err = s.o.Portal.PortalLinkPassword(r.Context(), typed, req.Link, req.Password, req.Code)
 		return err
 	})
 	if ok {
@@ -701,4 +741,18 @@ func (s *Server) stillUser(c *call) bool {
 		s.log.Info("user lost the access, its sessions ended", "account", c.sess.account, "sessions", n)
 	}
 	return false
+}
+
+// handlePortalTOTPMerged closes the notice that the 2FA of the console and
+// of this page became one (SPEC §32.1).
+func (s *Server) handlePortalTOTPMerged(w http.ResponseWriter, _ *http.Request, c *call) {
+	p, ok := s.portal(w)
+	if !ok {
+		return
+	}
+	if err := p.PortalCloseMerged(c.sess.key); err != nil {
+		s.panelError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
