@@ -18,6 +18,8 @@ import (
 const (
 	ActionRequestRegister = "request_register"
 	ActionRequestClose    = "request_close"
+	ActionCopyForm        = "copy_form"
+	ActionCopyDownload    = "copy_download"
 )
 
 // LogPageSize is the number of entries of a page of the log on the card.
@@ -40,6 +42,11 @@ type PortalRequest struct {
 	Seen    bool       `json:"seen"`
 	// Contact is privacy.contact, given with one request only.
 	Contact string `json:"contact,omitempty"`
+	// Copy is the state of the copy of a request for a copy sent on the
+	// user page (privacy.CopyReady, CopyDownloaded, CopyExpired);
+	// CopyUntil is when a ready copy is deleted.
+	Copy      string     `json:"copy,omitempty"`
+	CopyUntil *time.Time `json:"copy_until,omitempty"`
 }
 
 // DataChange is a row of «Changes of your data»: the day and the kind
@@ -66,6 +73,26 @@ type PortalRequestNew struct {
 	Type    string `json:"type"`
 	Comment string `json:"comment,omitempty"`
 	Lang    string `json:"lang,omitempty"`
+}
+
+// CopyFormRequest forms the copy of data in the console; the code is a
+// fresh 2FA code (SPEC §27.3).
+type CopyFormRequest struct {
+	Lang string `json:"lang"`
+	Code string `json:"code"`
+}
+
+// CopyFileRequest downloads the copy of a written request in the console
+// with a fresh 2FA code.
+type CopyFileRequest struct {
+	Code string `json:"code"`
+}
+
+// PortalCopyRequest downloads the copy on the user page: the password of
+// the person and the 2FA code when connected.
+type PortalCopyRequest struct {
+	Password string `json:"password"`
+	Code     string `json:"code"`
 }
 
 // RequestCloseRequest closes a request in the console.
@@ -199,4 +226,82 @@ func (s *Server) handlePortalRequestNew(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	writeJSONStatus(w, http.StatusCreated, out)
+}
+
+func (s *Server) handleCopyForm(w http.ResponseWriter, r *http.Request, c *call) {
+	var req CopyFormRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	p, ok := s.privacyOn(w)
+	if !ok {
+		return
+	}
+	if !s.checkCode(c, req.Code, s.o.Now()) {
+		writeError(w, http.StatusForbidden, "invalid_code", "the code was not accepted")
+		return
+	}
+	out, err := p.FormCopy(r.Context(), c.params["id"], req.Lang, c.sess.account)
+	if err != nil {
+		s.privacyError(w, err)
+		return
+	}
+	s.action(c, ActionCopyForm, out.ID)
+	writeJSON(w, out)
+}
+
+// handleCopyFile answers the copy of a written request: an HTML file to
+// save, never to show.
+func (s *Server) handleCopyFile(w http.ResponseWriter, r *http.Request, c *call) {
+	var req CopyFileRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	p, ok := s.privacyOn(w)
+	if !ok {
+		return
+	}
+	if !s.checkCode(c, req.Code, s.o.Now()) {
+		writeError(w, http.StatusForbidden, "invalid_code", "the code was not accepted")
+		return
+	}
+	out, err := p.CopyFile(r.Context(), c.params["id"], c.sess.account)
+	if err != nil {
+		s.privacyError(w, err)
+		return
+	}
+	s.action(c, ActionCopyDownload, c.params["id"])
+	writeCopy(w, out)
+}
+
+// handlePortalCopy hands the person the copy of a request once, after the
+// password and the 2FA code (SPEC §27.3); a wrong one counts like a
+// failed sign-in.
+func (s *Server) handlePortalCopy(w http.ResponseWriter, r *http.Request, c *call) {
+	var req PortalCopyRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	p, ok := s.privacyOn(w)
+	if !ok {
+		return
+	}
+	var out []byte
+	ok = s.userStep(w, c, true, func(Portal) error {
+		var err error
+		out, err = p.PortalCopy(r.Context(), c.sess.key, c.params["id"], bounded(req.Password), req.Code)
+		return err
+	})
+	if ok {
+		writeCopy(w, out)
+	}
+}
+
+// writeCopy writes a copy of data as an attachment.
+func writeCopy(w http.ResponseWriter, out []byte) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="copy-of-data.html"`)
+	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(out) //nolint:errcheck // an attachment under a sandbox policy; the client went away
 }

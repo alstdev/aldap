@@ -43,6 +43,12 @@ type Privacy interface {
 	RegisterRequest(ctx context.Context, in DataRequestNew, by string) (DataRequest, error)
 	// CloseRequest records the decision on a request.
 	CloseRequest(ctx context.Context, id string, in DataRequestClose, by string) (DataRequest, error)
+	// FormCopy forms the copy of data of an open request for a copy in
+	// lang and closes the request (SPEC §27.3).
+	FormCopy(ctx context.Context, id, lang, by string) (DataRequest, error)
+	// CopyFile returns the kept copy of a written request; every download
+	// is an entry of the log. privacy.ErrNoCopy without one.
+	CopyFile(ctx context.Context, id, by string) ([]byte, error)
 }
 
 // PrivacyNotice is the state of the notice.
@@ -131,6 +137,8 @@ func privacyError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "request_closed", "the request is closed")
 	case errors.Is(err, privacy.ErrNoController):
 		writeError(w, http.StatusConflict, "controller_required", "set privacy.controller_name or the name of the organization first")
+	case errors.Is(err, privacy.ErrNoCopy):
+		writeError(w, http.StatusNotFound, "no_copy", "the request has no copy of data to download")
 	default:
 		vaultError(w, err)
 	}

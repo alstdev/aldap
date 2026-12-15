@@ -39,7 +39,7 @@ var EventKinds = []string{
 	"totp_enrolled", "totp_reset", "self_enrolled",
 	"web_login_ok", "web_login_fail", "web_blocked", "admin_action", "settings_changed",
 	"dir_changed", "dir_import", "notice_published", "notice_acknowledged",
-	"data_request_created", "data_request_reminder", "data_request_closed",
+	"data_request_created", "data_request_reminder", "data_request_closed", "data_copy_prepared", "data_copy_downloaded", "data_deleted",
 }
 
 // NotifyLockAliases are the [[notify.channel]].events names that select

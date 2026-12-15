@@ -31,6 +31,8 @@ func TestPrivacyLog_Params(t *testing.T) {
 		{"POST", "/v1/privacy/requests", `{"account":"alice","type":"copy","note":"post"}`},
 		{"GET", "/v1/privacy/requests/0123456789abcdef", ""},
 		{"POST", "/v1/privacy/requests/0123456789abcdef", `{"outcome":"done"}`},
+		{"POST", "/v1/privacy/requests/0123456789abcdef/copy", `{"lang":"uk"}`},
+		{"GET", "/v1/privacy/requests/0123456789abcdef/copy", ""},
 	} {
 		if w := e.do(c.method, c.path, tokAdmin, c.body); w.Code != http.StatusNotFound {
 			t.Errorf("%s %s without the section: %d", c.method, c.path, w.Code)

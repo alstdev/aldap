@@ -25,7 +25,12 @@ const (
 	pathRequestNew   = "/privacy/requests/new"
 	pathRequest      = "/privacy/requests/request"
 	pathRequestClose = "/privacy/requests/close"
+	pathCopyForm     = "/privacy/requests/copy"
+	pathCopyFile     = "/privacy/requests/copy/file"
 )
+
+// copyDaysKey is the setting of the days a copy of data waits.
+const copyDaysKey = "copy_available_days"
 
 // Days before a term when the list marks it: the reminders of the core
 // come 2 working days before the term to consider and 5 days before the
@@ -99,6 +104,16 @@ type requestPage struct {
 	ClosedAt string
 	Outcome  ui.Chip
 	Reply    string
+	// CopyHint says who receives the copy and for how long; Langs are
+	// the languages of the copy; CodeError is the message of the 2FA
+	// code of the form.
+	CopyHint  string
+	Langs     []optionView
+	CodeError string
+	// CopyState is the state of a formed copy; Download offers the copy
+	// of a written request while it is kept.
+	CopyState string
+	Download  bool
 }
 
 // letterPage is the data of the form of a written request.
@@ -129,6 +144,8 @@ func (h *Handler) requestRoutes() {
 	h.mux.HandleFunc("GET "+pathRequestNew, h.letterForm)
 	h.mux.HandleFunc("POST "+pathRequestNew, h.letterRegister)
 	h.mux.HandleFunc("POST "+pathRequestClose, h.requestClose)
+	h.mux.HandleFunc("POST "+pathCopyForm, h.copyForm)
+	h.mux.HandleFunc("POST "+pathCopyFile, h.copyFile)
 }
 
 // requestHref is the address of the page of a request.
@@ -306,9 +323,61 @@ func (h *Handler) requestPage(w http.ResponseWriter, r *http.Request, base *pane
 		if p.Copy && q.Outcome == core.OutcomeRefused {
 			p.Reply = p.T("request.copy.refused_answer")
 		}
+		p.copyState(&q)
+	}
+	if p.Copy && q.Open() {
+		p.copyForm(&q, h.copyDays(r, base))
 	}
 	change(&p)
 	h.render.Render(w, status, "request", p)
+}
+
+// copyDays is the number of days a copy waits for its download; 0 when
+// the settings cannot be read.
+func (h *Handler) copyDays(r *http.Request, base *panelPage) int {
+	s, err := h.core.AdminSettings(r.Context(), base.who)
+	if err != nil || s.Privacy == nil {
+		return 0
+	}
+	return s.Privacy.Effective.Days[copyDaysKey]
+}
+
+// copyForm fills the form of the copy of an open request: the language of
+// the request first, else that of the page.
+func (p *requestPage) copyForm(q *core.DataRequest, days int) {
+	if days > 0 {
+		key := "request.copy.hint_page"
+		if q.Source == core.SourceLetter {
+			key = "request.copy.hint_letter"
+		}
+		p.CopyHint = p.N(key, days)
+	}
+	lang := q.Lang
+	if lang != ui.LangEN && lang != ui.LangUK {
+		lang = p.Lang
+	}
+	for _, l := range []string{ui.LangUK, ui.LangEN} {
+		p.Langs = append(p.Langs, optionView{Value: l, Label: p.T("menu.lang." + l), Checked: l == lang})
+	}
+}
+
+// copyState describes the copy of a closed request; the copy of a
+// written request is offered while it is kept.
+func (p *requestPage) copyState(q *core.DataRequest) {
+	until := ""
+	if q.CopyUntil != nil {
+		until = p.Catalog().DayYear(*q.CopyUntil)
+	}
+	switch {
+	case q.Copy == core.CopyReady && q.Source == core.SourceLetter:
+		p.CopyState, p.Download = p.T("request.copy.ready_letter", "date", until), true
+	case q.Copy == core.CopyReady:
+		p.CopyState = p.T("request.copy.ready_page", "date", until)
+	case q.Copy == core.CopyDownloaded:
+		p.CopyState = p.T("request.copy.downloaded")
+	case q.Copy == core.CopyExpired:
+		p.CopyState = p.T("request.copy.expired")
+	}
 }
 
 // openChip is the state of an open request: the term that needs
@@ -381,6 +450,84 @@ func (h *Handler) requestClose(w http.ResponseWriter, r *http.Request) {
 	default:
 		h.refused(w, r, err)
 	}
+}
+
+// copyForm forms the copy of a request for a copy with a 2FA code; the
+// refusal of the same form goes to requestClose.
+func (h *Handler) copyForm(w http.ResponseWriter, r *http.Request) {
+	p, ok := h.privacyAction(w, r)
+	if !ok {
+		return
+	}
+	id, lang := r.PostForm.Get("id"), r.PostForm.Get("lang")
+	if id == "" || !idOK(id) || (lang != ui.LangEN && lang != ui.LangUK) {
+		h.Fail(w, r, http.StatusBadRequest)
+		return
+	}
+	again := func(status int, msg string) {
+		h.requestPage(w, r, p, id, status, func(rp *requestPage) {
+			rp.CodeError = msg
+			for i := range rp.Langs {
+				rp.Langs[i].Checked = rp.Langs[i].Value == lang
+			}
+		})
+	}
+	code, codeOK := codeField(r)
+	if !codeOK || code == "" {
+		again(http.StatusForbidden, p.T("dir.code.refused"))
+		return
+	}
+	_, err := h.core.AdminCopyForm(r.Context(), p.who, id, lang, code)
+	switch {
+	case err == nil:
+		web.Redirect(w, withNotice(requestHref(id), "copy-formed"))
+	case errors.Is(err, core.ErrCode):
+		again(http.StatusForbidden, p.T("dir.code.refused"))
+	case errors.Is(err, core.ErrRequestClosed):
+		web.Redirect(w, withNotice(requestHref(id), "changed"))
+	default:
+		h.refused(w, r, err)
+	}
+}
+
+// copyFile hands over the copy of a written request: an HTML file to
+// save, under a policy that lets nothing in it run.
+func (h *Handler) copyFile(w http.ResponseWriter, r *http.Request) {
+	p, ok := h.privacyAction(w, r)
+	if !ok {
+		return
+	}
+	id := r.PostForm.Get("id")
+	if id == "" || !idOK(id) {
+		h.Fail(w, r, http.StatusBadRequest)
+		return
+	}
+	code, codeOK := codeField(r)
+	if !codeOK || code == "" {
+		h.requestPage(w, r, p, id, http.StatusForbidden, func(rp *requestPage) { rp.CodeError = rp.T("dir.code.refused") })
+		return
+	}
+	data, err := h.core.AdminCopyFile(r.Context(), p.who, id, code)
+	switch {
+	case err == nil:
+	case errors.Is(err, core.ErrCode):
+		h.requestPage(w, r, p, id, http.StatusForbidden, func(rp *requestPage) { rp.CodeError = rp.T("dir.code.refused") })
+		return
+	case errors.Is(err, core.ErrNoCopy):
+		// The term passed meanwhile: the page says what became of it.
+		web.Redirect(w, withNotice(requestHref(id), "changed"))
+		return
+	default:
+		h.refused(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+core.CopyFileName+`"`)
+	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data) //nolint:errcheck,gosec // an attachment under a sandbox policy with nosniff, not a page; the client went away
 }
 
 func (h *Handler) letterForm(w http.ResponseWriter, r *http.Request) {
@@ -486,7 +633,7 @@ var logWhatKeys = map[string]string{
 	"restrict/block": "log.block", "change/block": "log.unblock", "delete/totp": "log.totp",
 	"restrict/disabled": "log.disabled", "change/disabled": "log.enabled",
 	"restrict/deletion": "log.deleted", "change/deletion": "log.restored",
-	"export/acknowledgements": "log.export_acks",
+	"export/acknowledgements": "log.export_acks", "export/copy": "log.export_copy", "export/copy_download": "log.download_copy",
 }
 
 // logRoleKeys name the roles of the log.

@@ -50,6 +50,7 @@ type Core interface {
 	PortalDetails(ctx context.Context, who core.Caller, fields map[string][]string, version int64, password, code string) error
 	PortalRequest(ctx context.Context, who core.Caller, id string) (core.PortalRequest, error)
 	PortalRequestCreate(ctx context.Context, who core.Caller, typ, comment, lang string) (core.PortalRequest, error)
+	PortalCopy(ctx context.Context, who core.Caller, id, password, code string) ([]byte, error)
 }
 
 // Paths of the user page.
@@ -163,6 +164,7 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("GET "+pathRequestNew, h.requestNewForm)
 	h.mux.HandleFunc("POST "+pathRequestNew, h.requestCreate)
 	h.mux.HandleFunc("GET "+pathRequest, h.requestView)
+	h.mux.HandleFunc("POST "+pathCopy, h.requestCopy)
 	h.mux.HandleFunc("GET "+pathHome+"{$}", h.account)
 	return h, nil
 }

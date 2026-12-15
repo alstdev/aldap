@@ -392,6 +392,7 @@ func portalRequest(r *privacy.Request) webapi.PortalRequest {
 		Closed: r.Closed, Outcome: r.Outcome, Answer: r.Answer, Seen: r.Seen}
 	if r.Source == privacy.SourcePage {
 		out.Comment = r.Comment
+		out.Copy, out.CopyUntil = r.Copy, r.CopyUntil
 	}
 	return out
 }
@@ -491,7 +492,8 @@ func (c *controller) PortalRequestCreate(_ context.Context, key, account string,
 	return portalRequest(&r), nil
 }
 
-// remindLoop sends the reminders of the data requests every hour.
+// remindLoop sends the reminders of the data requests and deletes the
+// copies of data whose term passed, every hour.
 func (v *vaultState) remindLoop(ctx context.Context) {
 	t := time.NewTicker(requestTicker)
 	defer t.Stop()
@@ -511,5 +513,8 @@ func (v *vaultState) remindRequests() {
 	}
 	if err := v.priv.RemindRequests(); err != nil {
 		v.logger().Warn("reminders of data requests not sent", "err", err)
+	}
+	if _, err := v.priv.PruneCopies(); err != nil {
+		v.logger().Warn("expired copies of data not deleted", "err", err)
 	}
 }

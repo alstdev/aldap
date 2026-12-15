@@ -9,6 +9,7 @@ import (
 	"encoding/gob"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -206,6 +207,25 @@ func ReplicaAccount(data any, key string) (dirstate.Account, bool) {
 		return u.acct, true
 	}
 	return dirstate.Account{}, false
+}
+
+// ReplicaUserAttrs returns the attributes of the user of a copy of the
+// profile with this account key as the copy keeps them, for the copy of
+// data of the person (SPEC §27.3). The values are copies.
+func ReplicaUserAttrs(data any, key string) ([]listener.Attribute, bool) {
+	rd, ok := data.(*replicaData)
+	if !ok || rd == nil {
+		return nil, false
+	}
+	u := rd.lookup(key)
+	if u == nil || u.full == nil {
+		return nil, false
+	}
+	out := make([]listener.Attribute, len(u.full.attrs))
+	for i, a := range u.full.attrs {
+		out[i] = listener.Attribute{Name: a.Name, Values: slices.Clone(a.Values)}
+	}
+	return out, true
 }
 
 // GuardDiff compares a new copy of the profile with the current one

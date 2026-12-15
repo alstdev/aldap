@@ -107,6 +107,37 @@ func (f *fakeCore) PortalRequestCreate(_ context.Context, who core.Caller, typ, 
 	return q, nil
 }
 
+// fakeCopy is the copy of data the fake hands over.
+const fakeCopy = "<!doctype html><title>Copy of data</title>"
+
+func (f *fakeCore) PortalCopy(_ context.Context, who core.Caller, id, password, code string) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.note(who, "copy "+id); err != nil {
+		return nil, err
+	}
+	if err := f.signedInStep(who); err != nil {
+		return nil, err
+	}
+	var q *core.PortalRequest
+	if f.privacy != nil {
+		for i := range f.privacy.Requests {
+			if f.privacy.Requests[i].ID == id && f.privacy.Requests[i].Copy == core.CopyReady {
+				q = &f.privacy.Requests[i]
+			}
+		}
+	}
+	if q == nil {
+		return nil, coreError(http.StatusNotFound, "no_copy")
+	}
+	// One answer for a wrong password and a wrong code, as the core gives.
+	if password != f.password || (f.account.TOTP && code != testCode) {
+		return nil, coreError(http.StatusForbidden, "invalid_credentials")
+	}
+	q.Copy = core.CopyDownloaded
+	return []byte(fakeCopy), nil
+}
+
 // Differences between the pages of the requests and their mockups.
 var (
 	// The mockup shows a name from the directory, which the copy of the
@@ -159,6 +190,14 @@ func TestRequests_MatchMockups(t *testing.T) {
 			e.core.privacy = samplePrivacy(lang)
 			e.signIn()
 			return e.get(requestHref("r1"))
+		}, onlyMockup: noticeHeader, onlyPage: noticeFrame},
+		{mockup: "portal-copy-download.html", open: func(e *env, _ string) resp {
+			ready, until := day(2026, 12, 16), day(2026, 12, 23)
+			e.core.privacy = &core.PortalPrivacy{ChangeDays: 7, Requests: []core.PortalRequest{{ID: "c1", Type: core.RequestCopy,
+				Source: core.SourcePage, Created: day(2026, 12, 14), Due: "2026-12-29", Closed: &ready,
+				Outcome: core.OutcomeDone, Copy: core.CopyReady, CopyUntil: &until}}}
+			e.signIn()
+			return e.get(requestHref("c1"))
 		}, onlyMockup: noticeHeader, onlyPage: noticeFrame},
 		{mockup: "portal-request-copy-refused.html", open: func(e *env, _ string) resp {
 			e.core.privacy = &core.PortalPrivacy{ChangeDays: 7, Requests: []core.PortalRequest{{ID: "c1", Type: core.RequestCopy,
@@ -381,4 +420,81 @@ func TestRequests_View(t *testing.T) {
 	if r.Code != http.StatusOK || strings.Contains(r.body, `id="an-h"`) || !strings.Contains(r.body, "Done") {
 		t.Errorf("letter without an answer:\n%s", r.body)
 	}
+}
+
+// TestRequests_Copy is scenario 141 on the user page: the copy is
+// downloaded once with the current password and, with 2FA, the code; a
+// wrong one reads the same; a copy that is gone says why.
+func TestRequests_Copy(t *testing.T) {
+	t.Parallel()
+	ready, until := day(2026, 12, 16), day(2026, 12, 23)
+	copyReq := core.PortalRequest{ID: "c1", Type: core.RequestCopy, Source: core.SourcePage, Created: day(2026, 12, 14), Due: "2026-12-29",
+		Closed: &ready, Outcome: core.OutcomeDone, Copy: core.CopyReady, CopyUntil: &until}
+	e := newEnv(t)
+	e.core.privacy = &core.PortalPrivacy{ChangeDays: 7}
+	e.addRequest(copyReq)
+	if r := e.do(http.MethodPost, pathCopy, url.Values{"id": {"c1"}, "current": {e.core.password}}); r.Code == http.StatusOK || e.core.called("copy") != 0 {
+		t.Fatalf("without a session: %d", r.Code)
+	}
+	e.signIn()
+	page := e.get(requestHref("c1"))
+	e.has(page, "portal.copy.ready", "portal.copy.download", "portal.copy.warning")
+	if strings.Contains(page.body, `name="otp"`) {
+		t.Error("a code field without 2FA")
+	}
+	for _, bad := range []string{"", strings.Repeat("a", maxRequestID+1), "a/b"} {
+		if r := e.act(pathCopy, url.Values{"id": {bad}, "current": {e.core.password}}); r.Code != http.StatusNotFound {
+			t.Errorf("id %q: %d", bad, r.Code)
+		}
+	}
+	r := e.act(pathCopy, url.Values{"id": {"c1"}})
+	if r.Code != http.StatusUnauthorized || e.core.called("copy") != 0 {
+		t.Fatalf("without a password: %d, %d calls", r.Code, e.core.called("copy"))
+	}
+	e.has(r, "portal.change.failed.password")
+	r = e.act(pathCopy, url.Values{"id": {"c1"}, "current": {"not-the-password"}})
+	if r.Code != http.StatusUnauthorized || r.Header().Get("Content-Disposition") != "" {
+		t.Fatalf("a wrong password: %d", r.Code)
+	}
+	e.has(r, "portal.change.failed.password", "portal.copy.download")
+	r = e.act(pathCopy, url.Values{"id": {"c1"}, "current": {e.core.password}})
+	h := r.Header()
+	if r.Code != http.StatusOK || r.body != fakeCopy || h.Get("Content-Disposition") != `attachment; filename="copy-of-data.html"` ||
+		!strings.HasPrefix(h.Get("Content-Security-Policy"), "sandbox") || h.Get("X-Content-Type-Options") != "nosniff" || h.Get("Cache-Control") != "no-store" {
+		t.Fatalf("download: %d %v", r.Code, h)
+	}
+	if r := e.act(pathCopy, url.Values{"id": {"c1"}, "current": {e.core.password}}); r.Code != http.StatusSeeOther || r.Header().Get("Location") != requestHref("c1") {
+		t.Errorf("second download: %d %q", r.Code, r.Header().Get("Location"))
+	}
+	page = e.get(requestHref("c1"))
+	e.has(page, "portal.copy.downloaded", "request.outcome.done")
+	e.hasNot(page, "portal.copy.download")
+
+	// With 2FA a wrong code reads like a wrong password.
+	totp := newEnv(t)
+	totp.core.account.TOTP = true
+	totp.core.privacy = &core.PortalPrivacy{ChangeDays: 7}
+	totp.addRequest(copyReq)
+	totp.signIn()
+	if page := totp.get(requestHref("c1")); !strings.Contains(page.body, `name="otp"`) {
+		t.Error("no code field with 2FA")
+	}
+	r = totp.act(pathCopy, url.Values{"id": {"c1"}, "current": {totp.core.password}, "otp": {"000000"}})
+	if r.Code != http.StatusUnauthorized {
+		t.Fatalf("a wrong code: %d", r.Code)
+	}
+	totp.has(r, "portal.change.failed.code")
+	if r := totp.act(pathCopy, url.Values{"id": {"c1"}, "current": {totp.core.password}, "otp": {testCode}}); r.Code != http.StatusOK {
+		t.Errorf("download with 2FA: %d", r.Code)
+	}
+
+	expired := newEnv(t)
+	expired.core.privacy = &core.PortalPrivacy{ChangeDays: 7}
+	gone := copyReq
+	gone.Copy = core.CopyExpired
+	expired.addRequest(gone)
+	expired.signIn()
+	page = expired.get(requestHref("c1"))
+	expired.has(page, "portal.copy.expired")
+	expired.hasNot(page, "portal.copy.download")
 }

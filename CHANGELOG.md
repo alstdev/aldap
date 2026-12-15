@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.35.0]
+- Stage 30d: the copy of data (SPEC §27.3). An administrator checks that a request for a copy comes from the person and forms the copy with a 2FA code; the copy is one HTML file without scripts, styles or external resources, in the language of the user page at the time of the request or, for a written request, in the language the administrator chooses. It holds every field of the record, groups, access, blocks with their reason, SSH keys, requests, acknowledgements of the notice, the actions with the data without the names of employees and the facts of the processing; no secrets and no data of other people.
+- The copy is kept encrypted for `privacy.copy_available_days`. The person downloads it on the user page once, with the current password and the 2FA code when connected; then, or when the term ends, it is deleted. The copy of a written request is downloaded by an administrator in the console, each time with a 2FA code and an entry in the log of actions with personal data.
+- API: `POST/GET /v1/privacy/requests/{id}/copy` (docs/api.md «Privacy»); web API of the panel and the user page (docs/web-api.md); `aldapctl privacy request copy` and `privacy request download`; events `data_copy_prepared`, `data_copy_downloaded` and `data_deleted`. `vault.db` schema 7: the bucket `data_copies`.
+
 ## [0.34.0]
 - Stage 30c: the log of actions with personal data (SPEC §27.6). Every `[store]` keeps it: the collection (a user created in the own directory, an account appearing in a copy of the directory for the first time), changes, views of the card of a user, exports, blocks and their removal and the reset of 2FA, each with who did it, the role and the purpose; in `standalone` the history of the own directory is part of it. An action taken while a request of the person was open names that request. The actions of the person, lists, searches and LDAP reads are not written. In `proxy` with `[store]` the log holds the views of the card only.
 - The card of a user in the administrator console shows the log, five entries on a page, for the role `admin`.

@@ -62,6 +62,9 @@ func TestSchema_EveryKindValidates(t *testing.T) {
 		events.DataRequestCreated:  {"type": "copy", "source": "page"},
 		events.DataRequestReminder: {"type": "erase", "term": "fulfill", "date": "2027-01-06"},
 		events.DataRequestClosed:   {"type": "rectify", "outcome": "done", "by": "alice"},
+		events.DataCopyPrepared:    {"account": "dan", "by": "alice"},
+		events.DataCopyDownloaded:  {"account": "dan", "by": "dan"},
+		events.DataDeleted:         {"kind": "copy", "count": 1, "rule": "downloaded"},
 		events.ShadowDiff: {"base": "ou=users,dc=x", "scope": "sub", "filter_norm": "(uid=a)", "added": []string{"cn=b,ou=users,dc=x"}, "removed": []string{},
 			"added_count": 1, "removed_count": 0, "results": 1, "shadow_results": 2, "result_code": 0, "shadow_result_code": 0},
 	}

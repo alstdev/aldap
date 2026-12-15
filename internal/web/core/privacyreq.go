@@ -16,7 +16,20 @@ var (
 	ErrRequestOpen = errors.New("core: a request of this type is open")
 	// ErrRequestClosed: the request is closed already.
 	ErrRequestClosed = errors.New("core: the request is closed")
+	// ErrNoCopy: the request has no copy of data to download (none was
+	// formed, it was downloaded or its term passed).
+	ErrNoCopy = errors.New("core: no copy of data to download")
 )
+
+// States of the copy of data of a request.
+const (
+	CopyReady      = "ready"
+	CopyDownloaded = "downloaded"
+	CopyExpired    = "expired"
+)
+
+// CopyFileName is the name of a downloaded copy of data.
+const CopyFileName = "copy-of-data.html"
 
 // Types of a data request (SPEC §27.4).
 const (
@@ -77,6 +90,11 @@ type DataRequest struct {
 	// terms reminded of.
 	Seen     bool     `json:"seen,omitempty"`
 	Reminded []string `json:"reminded,omitempty"`
+	// Copy is the state of the copy of data formed for the request;
+	// CopyUntil is when a ready copy is deleted.
+	Copy      string     `json:"copy,omitempty"`
+	CopyUntil *time.Time `json:"copy_until,omitempty"`
+	CopyLang  string     `json:"copy_lang,omitempty"`
 }
 
 // Open reports whether the request waits for an answer.
@@ -159,6 +177,10 @@ type PortalRequest struct {
 	// Contact is the contact for questions about personal data, given
 	// with one request.
 	Contact string `json:"contact,omitempty"`
+	// Copy is the state of the copy of data of a request sent on the
+	// page; CopyUntil is when a ready copy is deleted.
+	Copy      string     `json:"copy,omitempty"`
+	CopyUntil *time.Time `json:"copy_until,omitempty"`
 }
 
 // Open reports whether the request waits for an answer.
@@ -210,6 +232,28 @@ func (c *Client) AdminRequestClose(ctx context.Context, who Caller, id, outcome,
 	return out, c.do(ctx, who, http.MethodPost, adminPrefix+"privacy/requests/"+seg(id)+"/close", in, &out)
 }
 
+// AdminCopyForm forms the copy of data of an open request for a copy in
+// lang and closes the request; it needs a 2FA code. ErrCode: the code was
+// not accepted; ErrRequestClosed: the request is closed already.
+func (c *Client) AdminCopyForm(ctx context.Context, who Caller, id, lang, code string) (DataRequest, error) {
+	in := struct {
+		Lang string `json:"lang"`
+		Code string `json:"code"`
+	}{lang, code}
+	var out DataRequest
+	return out, c.do(ctx, who, http.MethodPost, adminPrefix+"privacy/requests/"+seg(id)+"/copy", in, &out)
+}
+
+// AdminCopyFile returns the copy of data of a written request; it needs a
+// 2FA code every time. ErrNoCopy: no copy waits.
+func (c *Client) AdminCopyFile(ctx context.Context, who Caller, id, code string) ([]byte, error) {
+	in := struct {
+		Code string `json:"code"`
+	}{code}
+	var out []byte
+	return out, c.do(ctx, who, http.MethodPost, adminPrefix+"privacy/requests/"+seg(id)+"/copy/file", in, &out)
+}
+
 // AdminUserLog returns page n (from 1) of the log of actions with the
 // personal data of an account.
 func (c *Client) AdminUserLog(ctx context.Context, who Caller, account string, page int) (PrivacyLog, error) {
@@ -234,4 +278,16 @@ func (c *Client) PortalRequestCreate(ctx context.Context, who Caller, typ, comme
 	}{typ, comment, lang}
 	var out PortalRequest
 	return out, c.do(ctx, who, http.MethodPost, portalPrefix+"requests", in, &out)
+}
+
+// PortalCopy hands the signed-in person the copy of data of a request,
+// once, after the current password and the 2FA code. ErrCredentials: the
+// password or the code was not accepted; ErrNoCopy: no copy waits.
+func (c *Client) PortalCopy(ctx context.Context, who Caller, id, password, code string) ([]byte, error) {
+	in := struct {
+		Password string `json:"password"`
+		Code     string `json:"code,omitempty"`
+	}{password, code}
+	var out []byte
+	return out, c.do(ctx, who, http.MethodPost, portalPrefix+"requests/"+seg(id)+"/copy", in, &out)
 }

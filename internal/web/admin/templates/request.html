@@ -20,17 +20,27 @@
 {{if .Comment}}<div><dt>{{.T "request.comment"}}</dt><dd class="pre-line">{{.Comment}}</dd></div>
 {{end}}</dl>
 </section>
-<section class="card card-full" aria-labelledby="an-h">
-<h2 id="an-h">{{.T "request.section.decision"}}</h2>
-{{if .Open}}{{if .Copy}}<span class="small muted">{{.T "request.copy.check"}}</span>
-<form class="form-fill" method="post" action="/privacy/requests/close" data-once>
+{{if and .Open .Copy}}<section class="card card-full" aria-labelledby="cp-h">
+<h2 id="cp-h">{{.T "request.copy.title"}}</h2>
+<span>{{.T "request.copy.check"}}</span>
+{{if .CopyHint}}<span class="small muted">{{.CopyHint}}</span>
+{{end}}<form class="form-fill" method="post" action="/privacy/requests/copy" data-once>
 {{template "csrf" .}}
 <input type="hidden" name="id" value="{{.ID}}">
-<input type="hidden" name="outcome" value="refused">
-<div class="actions">
-<button class="btn-plain btn-danger" type="submit">{{.T "request.copy.refuse"}}</button>
+<div class="field">
+<label for="lang">{{.T "request.copy.lang"}}</label>
+<select class="input input-short" id="lang" name="lang">{{range .Langs}}<option value="{{.Value}}"{{if .Checked}} selected{{end}}>{{.Label}}</option>{{end}}</select>
 </div>
-</form>{{else}}<span class="small muted">{{.T "request.decision.text"}}</span>
+{{template "code-field" .}}
+<div class="actions">
+<button class="btn" type="submit">{{.T "request.copy.form"}}</button>
+<button class="btn-plain btn-danger" type="submit" formaction="/privacy/requests/close" formnovalidate name="outcome" value="refused">{{.T "request.copy.refuse"}}</button>
+</div>
+</form>
+</section>
+{{else}}<section class="card card-full" aria-labelledby="an-h">
+<h2 id="an-h">{{.T "request.section.decision"}}</h2>
+{{if .Open}}<span class="small muted">{{.T "request.decision.text"}}</span>
 {{if .PersonHref}}<a class="btn-plain" href="{{.PersonHref}}">{{.T "request.decision.card"}}</a>
 {{end}}<form class="form-fill" method="post" action="/privacy/requests/close" data-once>
 {{template "csrf" .}}
@@ -45,12 +55,22 @@
 <button class="btn" type="submit" name="outcome" value="done">{{.T "request.outcome.done"}}</button>
 <button class="btn-plain btn-danger" type="submit" name="outcome" value="refused">{{.T "request.outcome.refused"}}</button>
 </div>
-</form>{{end}}{{else}}<dl class="values">
+</form>{{else}}<dl class="values">
 <div><dt>{{.T "request.col.closed"}}</dt><dd>{{.ClosedAt}}</dd></div>
 <div><dt>{{.T "request.col.outcome"}}</dt><dd>{{template "chip" .Outcome}}</dd></div>
 {{if .Reply}}<div><dt>{{.T "request.answer.label"}}</dt><dd class="pre-line">{{.Reply}}</dd></div>
-{{end}}</dl>{{end}}
-</section>
+{{end}}{{if .CopyState}}<div><dt>{{.T "request.copy.title"}}</dt><dd>{{.CopyState}}</dd></div>
+{{end}}</dl>{{if .Download}}
+<span class="small muted">{{.T "request.copy.download_hint"}}</span>
+<form class="form-fill" method="post" action="/privacy/requests/copy/file">
+{{template "csrf" .}}
+<input type="hidden" name="id" value="{{.ID}}">
+{{template "code-field" .}}
+<div class="actions">
+<button class="btn" type="submit">{{.T "request.copy.download"}}</button>
+</div>
+</form>{{end}}{{end}}
+</section>{{end}}
 </div>
 </main>
 </div>

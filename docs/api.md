@@ -75,7 +75,7 @@ All answers are JSON except `GET /v1/config` (`application/toml`), `/metrics` (P
 | `GET /v1/store/backup` (`admin`) | `application/x-tar` with a copy of `vault.db`, `replica.db` and, in `standalone`, `directory.db`, all taken at one moment (`Cache-Control: no-store`) |
 | `GET/POST /v1/dir/ous`, `GET/PATCH/DELETE /v1/dir/ous/{id}`, `GET/POST /v1/dir/users`, `GET/PATCH/DELETE /v1/dir/users/{id}`, `POST /v1/dir/users/{id}/restore`, `POST /v1/dir/users/bulk`, `GET/POST /v1/dir/groups`, `GET/PATCH/DELETE /v1/dir/groups/{id}`, `POST /v1/dir/groups/{id}/restore`, `GET/POST /v1/dir/fields`, `GET/PATCH/DELETE /v1/dir/fields/{name}`, `POST /v1/dir/fields/{name}/restore`, `POST /v1/dir/import` (`dir:read` / `dir:write`) | the own directory of `server.mode = standalone` (`internal/directory`, [below](#own-directory)); `404 not_standalone` in other modes |
 | `GET/PUT /v1/privacy/notice`, `POST /v1/privacy/notice/publish`, `GET /v1/privacy/acknowledgements`, `GET/PUT /v1/privacy/settings` (`admin`) | the privacy notice, its versions and the records of acknowledgement, the stored values of `[privacy]` (`internal/privacy`, [below](#privacy)); `404 not_vault` in `proxy` |
-| `GET/POST /v1/privacy/requests`, `GET/POST /v1/privacy/requests/{id}` (`admin`) | the data requests of people ([below](#privacy)); `404 not_vault` in `proxy` |
+| `GET/POST /v1/privacy/requests`, `GET/POST /v1/privacy/requests/{id}`, `GET/POST /v1/privacy/requests/{id}/copy` (`admin`) | the data requests of people and the copies of data ([below](#privacy)); `404 not_vault` in `proxy` |
 | `GET /v1/privacy/log?account=NAME` (`admin`) | the log of actions with personal data of one person ([below](#privacy)); with any `[store]`, `proxy` included |
 | `GET /v1/admin/totp` (IPC socket only) | name, 2FA secret and `otpauth` URI of the emergency administrator of the panel for `aldapctl admin totp-show` (`Cache-Control: no-store`); `404` when none is configured (docs/web-api.md) |
 | `GET /metrics` | `metrics.Handler` |
@@ -165,7 +165,8 @@ SPEC §25, §29.2; docs/standalone.md. `{id}` is the `entryUUID` of the entry.
 ### Privacy
 
 SPEC §27; `server.mode` = `vault` or `standalone`, except the log, which any `[store]` keeps. The
-data is in `vault.db` (buckets `privacy`, `notice_acks`, `privacy_log` and `data_requests`).
+data is in `vault.db` (buckets `privacy`, `notice_acks`, `privacy_log`, `data_requests` and
+`data_copies`).
 
 - `GET /v1/privacy/notice` answers the state of the notice: `draft` (the texts of the administrator:
   `intro`, `where`, `abroad`, each with `uk` and `en`), `current` (the version in force: `version`,
@@ -210,6 +211,22 @@ data is in `vault.db` (buckets `privacy`, `notice_acks`, `privacy_log` and `data
   needs the answer, which the person reads there; a refused copy keeps no answer, and a copy is
   not closed as `done` until the copy exists. `409 request_closed` for a closed request. A request
   changes nothing by itself: the change is made on the card of the user.
+- `POST /v1/privacy/requests/{id}/copy` with `lang` (`en` or `uk`) forms the copy of data of an
+  open request for a copy, closes the request as `done` and answers it with `copy` (`ready`),
+  `copy_until` and `copy_lang`. The copy holds the record of the person, the access of the
+  account, the requests, the acknowledgements of the notice, the log and the facts of the
+  processing (the notice in force, or the notice the settings make while none is published);
+  password hashes, 2FA secrets and NT hashes are never in it. The copy is kept sealed in
+  `data_copies` for `privacy.copy_available_days` and the forming is written to the log
+  (`export`/`copy`). `400 bad_request` for another language or a request of another type,
+  `409 request_closed` for a closed request.
+- `GET /v1/privacy/requests/{id}/copy` answers the copy of a written request as `text/html`
+  (`Content-Disposition: attachment`, `Content-Security-Policy: sandbox`,
+  `Cache-Control: no-store`); every download is written to the log (`export`/`copy_download`).
+  The copy of a request sent from the user page is downloaded there only, once, by the person.
+  `404 no_copy` when the request has no copy to download: none was formed, it was downloaded,
+  its term ended, or it belongs to the user page. `copy` of a request becomes `downloaded` or
+  `expired`; an expired copy is deleted within an hour (`data_deleted`).
 - `GET /v1/privacy/log?account=NAME&offset=0&limit=50` (`limit` 1–500) answers `account`,
   `total` and `entries`, the newest first: `t` (the time), `a` (the action: `collect`, `change`,
   `view`, `export`, `delete`, `restrict`), `w` (the changed fields or the kind of an export or a

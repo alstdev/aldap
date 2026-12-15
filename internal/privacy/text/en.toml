@@ -1,5 +1,5 @@
 # Texts of the personal data documents (SPEC §27): the data processing
-# notice. The keys are the same as in uk.toml.
+# notice and the copy of data. The keys are the same as in uk.toml.
 
 [notice]
 who = "Who processes your data"
@@ -68,3 +68,135 @@ office = "office"
 address = "address"
 photo = "photo"
 id = "account identifier"
+
+# The copy of data (SPEC §27.3).
+[copy]
+page_title = "Copy of your data · {org}"
+title = "Copy of your data"
+person = "{name} ({account}) · {org}"
+person_bare = "{account} · {org}"
+formed = "Formed on {date} at your request of {request}."
+record = "Data of the record"
+access = "Access"
+access_state = "Access to work applications"
+blocks = "Blocks"
+block = "{reason}, since {from}"
+block_until = "{reason}, from {from} to {until}"
+password = "Password changed"
+totp = "Authenticator app"
+totp_on = "Connected"
+totp_off = "Not connected"
+ssh = "SSH keys"
+requests = "Requests"
+acks = "Acknowledgements of the data processing notice"
+log = "Actions with your data"
+log_text = "Who performed an action is not shown here."
+facts = "Facts of the processing"
+none = "None"
+
+[copy.state]
+active = "Active"
+disabled = "Disabled in the directory"
+expired = "Expired in the directory"
+locked = "Locked in the directory"
+none = "No access"
+
+[copy.col]
+type = "Type"
+name = "Name"
+added = "Added"
+sent = "Sent"
+request = "Request"
+result = "Result"
+version = "Version"
+when = "When"
+action = "Action"
+purpose = "Purpose"
+
+[copy.result]
+open = "Being considered"
+done = "Done on {date}"
+refused = "Refused on {date}"
+this = "Done: this copy"
+
+[copy.type]
+copy = "Copy of my data"
+rectify = "Correct data"
+erase = "Delete data or restrict processing"
+object = "Objection to processing"
+
+[copy.action]
+collect = "Collection"
+change = "Change"
+view = "View"
+export = "Export to a file"
+delete = "Deletion"
+restrict = "Restriction"
+view_card = "View of the card"
+change_fields = "Change: {fields}"
+collect_record = "Collection: record created"
+collect_copy = "Collection: received from the directory"
+block = "Restriction: access blocked"
+unblock = "Change: block removed"
+totp = "Deletion: authenticator app disconnected"
+disabled = "Restriction: record disabled"
+enabled = "Change: record enabled"
+deleted = "Restriction: record marked for deletion"
+restored = "Change: record restored"
+export_acks = "Export to a file: acknowledgements of the notice"
+export_copy = "Copy of data formed"
+download_copy = "Copy of data downloaded"
+
+[copy.purpose]
+records = "Record of employees"
+account = "Account management"
+request = "Request «{type}» of {date}"
+
+[copy.binary]
+one = "binary data, {n} byte"
+other = "binary data, {n} bytes"
+
+[copy.key]
+ed25519 = "Ed25519"
+ecdsa = "ECDSA"
+rsa = "RSA"
+sk_ed25519 = "Ed25519 (security key)"
+sk_ecdsa = "ECDSA (security key)"
+
+[copy.field]
+uid = "User name"
+unit = "Unit"
+mail = "E-mail"
+given = "First name"
+sn = "Last name"
+cn = "Full name"
+display = "Display name"
+phones = "Phone numbers"
+mobiles = "Mobile numbers"
+title = "Job title"
+dept = "Department"
+org = "Organisation"
+emp = "Employee number"
+lang = "Preferred language"
+descr = "Description"
+uidn = "User number (UID)"
+home = "Home folder"
+shell = "Login shell"
+keys = "SSH keys"
+groups = "Groups"
+upn = "Sign-in name"
+dn = "Directory entry"
+
+[month]
+1 = "Jan"
+2 = "Feb"
+3 = "Mar"
+4 = "Apr"
+5 = "May"
+6 = "Jun"
+7 = "Jul"
+8 = "Aug"
+9 = "Sep"
+10 = "Oct"
+11 = "Nov"
+12 = "Dec"

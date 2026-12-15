@@ -103,6 +103,13 @@ type Request struct {
 	Seen bool `json:"seen,omitempty"`
 	// Reminded lists the terms a reminder was sent for.
 	Reminded []string `json:"reminded,omitempty"`
+	// Copy is the state of the copy of a request for a copy: CopyReady
+	// while it is kept, CopyDownloaded or CopyExpired once deleted.
+	Copy string `json:"copy,omitempty"`
+	// CopyUntil is when a kept copy is deleted if not downloaded;
+	// CopyLang is the language of the copy.
+	CopyUntil *time.Time `json:"copy_until,omitempty"`
+	CopyLang  string     `json:"copy_lang,omitempty"`
 }
 
 // Open reports whether the request waits for an answer.

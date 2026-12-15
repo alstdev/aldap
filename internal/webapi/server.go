@@ -212,6 +212,8 @@ var routeTable = []route{
 	{Route: Route{Method: "POST", Path: adminPrefix + "privacy/requests", App: AppAdmin, Privacy: true, Session: true, MinRole: admin}, h: (*Server).handleRequestRegister},
 	{Route: Route{Method: "GET", Path: adminPrefix + "privacy/requests/{id}", App: AppAdmin, Privacy: true, Session: true, MinRole: admin}, h: (*Server).handleRequest},
 	{Route: Route{Method: "POST", Path: adminPrefix + "privacy/requests/{id}/close", App: AppAdmin, Privacy: true, Session: true, MinRole: admin}, h: (*Server).handleRequestClose},
+	{Route: Route{Method: "POST", Path: adminPrefix + "privacy/requests/{id}/copy", App: AppAdmin, Privacy: true, Session: true, MinRole: admin}, h: (*Server).handleCopyForm},
+	{Route: Route{Method: "POST", Path: adminPrefix + "privacy/requests/{id}/copy/file", App: AppAdmin, Privacy: true, Session: true, MinRole: admin}, h: (*Server).handleCopyFile},
 	{Route: Route{Method: "GET", Path: adminPrefix + "sync/{profile}/held", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleHeld},
 	{Route: Route{Method: "POST", Path: adminPrefix + "sync/{profile}/held", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleHeldDecide},
 
@@ -262,6 +264,7 @@ var routeTable = []route{
 	{Route: Route{Method: "GET", Path: portalPrefix + "account", App: AppPortal, Session: true}, h: (*Server).handlePortalAccount},
 	{Route: Route{Method: "POST", Path: portalPrefix + "requests", App: AppPortal, Privacy: true, Session: true}, h: (*Server).handlePortalRequestNew},
 	{Route: Route{Method: "GET", Path: portalPrefix + "requests/{id}", App: AppPortal, Privacy: true, Session: true}, h: (*Server).handlePortalRequest},
+	{Route: Route{Method: "POST", Path: portalPrefix + "requests/{id}/copy", App: AppPortal, Privacy: true, Session: true}, h: (*Server).handlePortalCopy},
 	{Route: Route{Method: "POST", Path: portalPrefix + "password/set", App: AppPortal, Session: true, Step: StepSetPassword}, h: (*Server).handlePortalSetPassword},
 	{Route: Route{Method: "POST", Path: portalPrefix + "password/change", App: AppPortal, Session: true}, h: (*Server).handlePortalChangePassword},
 	{Route: Route{Method: "POST", Path: portalPrefix + "totp/start", App: AppPortal, Session: true}, h: (*Server).handlePortalTOTPStart},

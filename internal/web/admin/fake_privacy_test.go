@@ -298,6 +298,62 @@ func (f *fakeCore) AdminRequestClose(_ context.Context, who core.Caller, id, out
 	return core.DataRequest{}, coreError(http.StatusNotFound, "not_found")
 }
 
+func (f *fakeCore) AdminCopyForm(_ context.Context, who core.Caller, id, lang, code string) (core.DataRequest, error) {
+	if err := f.privacyAllowed(); err != nil {
+		_ = f.note(who, "refused copy-form")
+		return core.DataRequest{}, err
+	}
+	if err := f.act(who, "copy-form "+id+" "+lang, core.RoleAdmin, false); err != nil {
+		return core.DataRequest{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if code != testCode {
+		return core.DataRequest{}, coreError(http.StatusForbidden, "invalid_code")
+	}
+	for i := range f.privacy.requests {
+		q := &f.privacy.requests[i]
+		if q.ID != id {
+			continue
+		}
+		switch {
+		case !q.Open():
+			return core.DataRequest{}, coreError(http.StatusConflict, "request_closed")
+		case q.Type != core.RequestCopy:
+			return core.DataRequest{}, coreError(http.StatusBadRequest, "bad_request")
+		}
+		closed, until := testNow, testNow.Add(7*24*time.Hour)
+		q.Closed, q.Outcome, q.ClosedBy = &closed, core.OutcomeDone, who.Session
+		q.Copy, q.CopyUntil, q.CopyLang = core.CopyReady, &until, lang
+		return *q, nil
+	}
+	return core.DataRequest{}, coreError(http.StatusNotFound, "not_found")
+}
+
+// fakeCopy is the copy of data the fake hands over.
+const fakeCopy = "<!doctype html><title>Copy of data</title>"
+
+func (f *fakeCore) AdminCopyFile(_ context.Context, who core.Caller, id, code string) ([]byte, error) {
+	if err := f.privacyAllowed(); err != nil {
+		_ = f.note(who, "refused copy-file")
+		return nil, err
+	}
+	if err := f.act(who, "copy-file "+id, core.RoleAdmin, false); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if code != testCode {
+		return nil, coreError(http.StatusForbidden, "invalid_code")
+	}
+	for _, q := range f.privacy.requests {
+		if q.ID == id && q.Source == core.SourceLetter && q.Copy == core.CopyReady {
+			return []byte(fakeCopy), nil
+		}
+	}
+	return nil, coreError(http.StatusNotFound, "no_copy")
+}
+
 func (f *fakeCore) AdminUserLog(_ context.Context, who core.Caller, account string, page int) (core.PrivacyLog, error) {
 	if err := f.read(who, "log "+account+" "+strconv.Itoa(page)); err != nil {
 		return core.PrivacyLog{}, err

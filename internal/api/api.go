@@ -211,6 +211,8 @@ var routeTable = []route{
 	{Route{"POST", "/v1/privacy/requests", ScopeAdmin}, (*Server).handleDataRequestNew},
 	{Route{"GET", "/v1/privacy/requests/{id}", ScopeAdmin}, (*Server).handleDataRequest},
 	{Route{"POST", "/v1/privacy/requests/{id}", ScopeAdmin}, (*Server).handleDataRequestClose},
+	{Route{"POST", "/v1/privacy/requests/{id}/copy", ScopeAdmin}, (*Server).handleDataCopyForm},
+	{Route{"GET", "/v1/privacy/requests/{id}/copy", ScopeAdmin}, (*Server).handleDataCopyFile},
 	{Route{"GET", "/v1/privacy/log", ScopeAdmin}, (*Server).handlePrivacyLog},
 	{Route{"GET", "/v1/dir/ous", ScopeDirRead}, (*Server).handleDirOUs},
 	{Route{"POST", "/v1/dir/ous", ScopeDirWrite}, (*Server).handleDirOUCreate},

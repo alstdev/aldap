@@ -624,7 +624,8 @@ func (s *Server) userStep(w http.ResponseWriter, c *call, uniform bool, step fun
 	case isDirError(err):
 		s.dirError(w, err)
 	default:
-		s.panelError(w, err)
+		// privacyError hands the rest to panelError.
+		s.privacyError(w, err)
 	}
 	return false
 }

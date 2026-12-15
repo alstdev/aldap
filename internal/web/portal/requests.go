@@ -22,6 +22,7 @@ import (
 const (
 	pathRequestNew = "/requests/new"
 	pathRequest    = "/request"
+	pathCopy       = "/request/copy"
 )
 
 // maxRequestID bounds the id of a request in an address.
@@ -151,6 +152,15 @@ type requestPage struct {
 	// JustSent is true right after the request was sent.
 	JustSent bool
 	SentChip ui.Chip
+	// ID is the request; Ready offers its copy of data until Until,
+	// with the 2FA code when TOTP; CopyState says what became of a copy
+	// that is gone.
+	ID        string
+	Ready     bool
+	ReadyChip ui.Chip
+	Until     string
+	TOTP      bool
+	CopyState string
 }
 
 // requestTypeHints say what to write for each type.
@@ -282,16 +292,27 @@ func (h *Handler) requestCreate(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// requestIDOK checks the id of a request in an address or a form.
+func requestIDOK(id string) bool {
+	return id != "" && len(id) <= maxRequestID && !strings.ContainsAny(id, "/?#")
+}
+
 func (h *Handler) requestView(w http.ResponseWriter, r *http.Request) {
 	who, _, ok := h.session(w, r, "")
 	if !ok {
 		return
 	}
 	id := r.URL.Query().Get("id")
-	if id == "" || len(id) > maxRequestID || strings.ContainsAny(id, "/?#") {
+	if !requestIDOK(id) {
 		h.Fail(w, r, http.StatusNotFound)
 		return
 	}
+	h.requestShow(w, r, who, id, http.StatusOK, false)
+}
+
+// requestShow writes the page of a request; refused says that the form
+// of the copy was refused.
+func (h *Handler) requestShow(w http.ResponseWriter, r *http.Request, who core.Caller, id string, status int, refused bool) {
 	q, err := h.core.PortalRequest(r.Context(), who, id)
 	if err != nil {
 		h.refused(w, r, err)
@@ -302,7 +323,7 @@ func (h *Handler) requestView(w http.ResponseWriter, r *http.Request) {
 		h.Fail(w, r, http.StatusNotFound)
 		return
 	}
-	p := requestPage{page: h.start(w, r, key), Open: q.Open(), Comment: q.Comment}
+	p := requestPage{page: h.start(w, r, key), ID: q.ID, Open: q.Open(), Comment: q.Comment}
 	p.CSRF = who.CSRF
 	cat := p.Catalog()
 	p.Type = p.T(key)
@@ -318,6 +339,82 @@ func (h *Handler) requestView(w http.ResponseWriter, r *http.Request) {
 			p.Outcome = ui.Chip{Kind: "warn", Text: p.T("request.outcome.refused")}
 			p.CopyRefused = q.Type == core.RequestCopy
 		}
+		if !h.copyState(w, r, who, &p, &q) {
+			return
+		}
 	}
-	h.render.Render(w, http.StatusOK, "request", p)
+	if refused {
+		p.Error = p.T("portal.change.failed.password")
+		if p.TOTP {
+			p.Error = p.T("portal.change.failed.code")
+		}
+	}
+	h.render.Render(w, status, "request", p)
+}
+
+// copyState fills the copy of data of a closed request: the form while
+// the copy waits, else what became of it. ok is false when the answer is
+// written.
+func (h *Handler) copyState(w http.ResponseWriter, r *http.Request, who core.Caller, p *requestPage, q *core.PortalRequest) bool {
+	switch q.Copy {
+	case core.CopyReady:
+		acc, err := h.core.PortalAccount(r.Context(), who)
+		if err != nil {
+			h.refused(w, r, err)
+			return false
+		}
+		p.Ready, p.TOTP = true, acc.TOTP
+		p.ReadyChip = ui.Chip{Kind: "ok", Text: p.T("portal.copy.ready")}
+		if q.CopyUntil != nil {
+			p.Until = p.Catalog().DayYear(*q.CopyUntil)
+		}
+	case core.CopyDownloaded:
+		p.CopyState = p.T("portal.copy.downloaded")
+	case core.CopyExpired:
+		p.CopyState = p.T("portal.copy.expired")
+	}
+	return true
+}
+
+// requestCopy hands the person the copy of data of a request once, after
+// the current password and, with an authenticator application, the 2FA
+// code; a wrong one reads the same and counts as a failed sign-in in the
+// core.
+func (h *Handler) requestCopy(w http.ResponseWriter, r *http.Request) {
+	who, _, ok := h.sessionForm(w, r, "")
+	if !ok {
+		return
+	}
+	id := r.PostForm.Get("id")
+	if !requestIDOK(id) {
+		h.Fail(w, r, http.StatusNotFound)
+		return
+	}
+	current, otp := r.PostForm.Get("current"), otpField(r)
+	failed := func() { h.requestShow(w, r, who, id, http.StatusUnauthorized, true) }
+	if current == "" || len(current) > maxPassword {
+		failed()
+		return
+	}
+	data, err := h.core.PortalCopy(r.Context(), who, id, current, otp)
+	switch {
+	case err == nil:
+	case errors.Is(err, core.ErrCredentials), errors.Is(err, core.ErrCode), errors.Is(err, core.ErrInvalid):
+		failed()
+		return
+	case errors.Is(err, core.ErrNoCopy):
+		// Downloaded or past its term meanwhile: the page says which.
+		web.Redirect(w, requestHref(id))
+		return
+	default:
+		h.refused(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+core.CopyFileName+`"`)
+	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data) //nolint:errcheck,gosec // an attachment under a sandbox policy with nosniff, not a page; the client went away
 }

@@ -92,6 +92,8 @@ usage error.
 | `privacy request <id> [--json]` | `GET /v1/privacy/requests/{id}` |
 | `privacy request add --user NAME --type copy\|rectify\|erase\|object --note TEXT [--received YYYY-MM-DD] [--comment TEXT] [--json]` * | `POST /v1/privacy/requests`: registers a request that came in writing; `--received` is today when absent |
 | `privacy request close <id> --outcome done\|refused [--answer TEXT] [--json]` * | `POST /v1/privacy/requests/{id}`: reads the request, asks to confirm the decision and records it |
+| `privacy request copy <id> --lang en\|uk [--json]` * | `POST /v1/privacy/requests/{id}/copy`: forms the copy of data of an open request for a copy in the language and closes the request; the person downloads a copy of a request sent on the user page there, once |
+| `privacy request download <id> [--out FILE] [--force]` | `GET /v1/privacy/requests/{id}/copy`: the copy of data of a written request as an HTML file, to standard output or `FILE`, until the term of the copy ends; every download is an entry of the log of the person |
 | `privacy log <user> [--json]` | `GET /v1/privacy/log`: every entry of the log of actions with personal data of the person, the newest first: when, who (`system` for the service), the role, the action and the purpose |
 | `admin init --dir DIR` | offline: creates the password hash and 2FA secret files of the emergency administrator of the panel |
 | `admin totp-show` | `GET /v1/admin/totp`, IPC socket only; prints the 2FA secret after a warning |

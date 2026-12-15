@@ -100,7 +100,7 @@ func (f *fakePrivacy) CloseRequest(_ context.Context, id string, in api.DataRequ
 
 func (f *fakePrivacy) portalView(r *privacy.Request) PortalRequest {
 	return PortalRequest{ID: r.ID, Type: r.Type, Source: r.Source, Comment: r.Comment, Created: r.Created, Due: r.Due,
-		Closed: r.Closed, Outcome: r.Outcome, Answer: r.Answer, Seen: r.Seen}
+		Closed: r.Closed, Outcome: r.Outcome, Answer: r.Answer, Seen: r.Seen, Copy: r.Copy, CopyUntil: r.CopyUntil}
 }
 
 func (f *fakePrivacy) PortalPrivacy(_ context.Context, key string) (PortalPrivacy, error) {

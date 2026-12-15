@@ -212,7 +212,7 @@ from the pages, not merely disabled.
 | Data processing notice | `/privacy/notice` | in `vault` and `standalone`, for the role `admin`, under the menu item «Personal data»: the version in force and how many people read it, why it is out of date, the draft texts in Ukrainian and English, the parts that the service fills in itself, the publication of the next version and the export of the records of who read which version |
 | Preview of the notice | `/privacy/notice/preview?lang=uk\|en` | the next version of the notice as people will see it, in the chosen language |
 | Data requests | `/privacy/requests`, `?state=closed` | in `vault` and `standalone`, for the role `admin`, the first tab of «Personal data»: the requests waiting for an answer with the terms to consider and to fulfill (a term that is near or passed is marked), or the closed ones with the decision; the button to register a written request |
-| Data request | `/privacy/requests/request?id=<id>` | who sent it, what is asked, how it came, the comment, the terms; while it is open, the answer and «Done» or «Refuse»; for a copy only «Refuse: the identity could not be confirmed» |
+| Data request | `/privacy/requests/request?id=<id>` | who sent it, what is asked, how it came, the comment, the terms; while it is open, the answer and «Done» or «Refuse»; for a copy, what to check, how the person receives the copy and for how many days (`privacy.copy_available_days`), the language of the copy, the 2FA code, «Form the copy» and «Refuse: identity not confirmed»; once closed, the decision and the state of the copy, and for a written request while the term runs the 2FA code and «Download the copy» |
 | Written request | `/privacy/requests/new` | the user name (an account without access too), what the person asks for, how the request came, the date of receipt (not later than today) and the comment |
 | Licences | `/licenses` | the licence of the program and of every third-party component built into the container, each with its full text: the list of the user page. Any role; no menu item, the bottom line leads here |
 
@@ -276,6 +276,8 @@ role again with every call.
 | Download who read a version, or which versions a person read (CSV), with a 2FA code | data processing notice (`vault`, `standalone`) | `POST /privacy/notice/acknowledgements` | admin |
 | Register a written request | data requests (`vault`, `standalone`) | `POST /privacy/requests/new` | admin |
 | Close a request as done or refused, with the answer | data request (`vault`, `standalone`) | `POST /privacy/requests/close` | admin |
+| Form the copy of data of a request for a copy, with a 2FA code | data request (`vault`, `standalone`) | `POST /privacy/requests/copy` | admin |
+| Download the copy of a written request, with a 2FA code | data request (`vault`, `standalone`) | `POST /privacy/requests/copy/file` | admin |
 | Create a unit inside | directory (`standalone`) | `POST /directory/units` | admin |
 | Rename or move a unit | directory (`standalone`) | `POST /directory/units/change` | admin |
 | Delete an empty unit | directory (`standalone`) | `POST /directory/units/delete` | admin |
@@ -384,7 +386,7 @@ from the settings of the panel, and never the name of the product.
 | Data processing notice, step of the sign-in | `/sign-in/notice` | the version in force that the person has not read yet: who processes the data, what for, on which legal ground, which data, who receives it, how long it is kept, the rights of the person and whom to ask; «I have read it» and sign-out. It comes after the 2FA code and before a password that must be set; the account page opens only after it |
 | Data processing notice | `/notice` | the version in force, without sign-in; «not found» before the first version |
 | New data request | `/requests/new` | the four types (a copy of the data, correcting, deleting or restricting, an objection); a type that waits for an answer is disabled; the comment, required for every type except a copy |
-| Data request | `/request?id=<id>` | the type, when it was sent, the comment of the person; while it is open, the date by which the answer appears; then the date of the answer, the decision, the answer, where to write when the person disagrees and that a complaint can go to the personal data protection authority or a court. A request of another person is «not found» |
+| Data request | `/request?id=<id>` | the type, when it was sent, the comment of the person; while it is open, the date by which the answer appears; then the date of the answer, the decision, the answer, where to write when the person disagrees and that a complaint can go to the personal data protection authority or a court. A ready copy of data: when the request was sent, when the copy became ready, until when it can be downloaded, that it is downloaded once, the current password, the 2FA code when connected and «Download the copy» (`POST /request/copy`); then whether it was downloaded or its term passed. A request of another person is «not found» |
 | Licences | `/licenses` | the licence of the program and of every third-party component built into the container, each with its full text. The page needs no sign-in and works while the core does not answer; every other page links to it at the bottom |
 
 In the password link flow the person who has not read the version in force reads it after the

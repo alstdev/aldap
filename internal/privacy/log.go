@@ -49,6 +49,11 @@ const (
 	ExportAcks = "acknowledgements"
 	// CollectCopy: the account appeared in a copy of the directory.
 	CollectCopy = "copy"
+	// ExportCopy: a copy of data was formed (SPEC §27.3).
+	ExportCopy = "copy"
+	// ExportCopyDownload: an administrator downloaded the copy of data of
+	// a written request.
+	ExportCopyDownload = "copy_download"
 )
 
 // changeActions are the actions the person is told about (SPEC §27.11).

@@ -34,6 +34,9 @@ type dataRequest struct {
 	Outcome      string     `json:"outcome"`
 	Answer       string     `json:"answer"`
 	ClosedBy     string     `json:"closed_by"`
+	Copy         string     `json:"copy"`
+	CopyUntil    *time.Time `json:"copy_until"`
+	CopyLang     string     `json:"copy_lang"`
 }
 
 type dataRequests struct {
@@ -88,6 +91,15 @@ func (c *client) RegisterRequest(ctx context.Context, in map[string]string) (dat
 func (c *client) CloseRequest(ctx context.Context, id string, in map[string]string) (dataRequest, error) {
 	var v dataRequest
 	return v, c.sendJSON(ctx, http.MethodPost, "/v1/privacy/requests/"+url.PathEscape(id), in, &v)
+}
+
+func (c *client) FormCopy(ctx context.Context, id, lang string) (dataRequest, error) {
+	var v dataRequest
+	return v, c.sendJSON(ctx, http.MethodPost, "/v1/privacy/requests/"+url.PathEscape(id)+"/copy", map[string]string{"lang": lang}, &v)
+}
+
+func (c *client) CopyFile(ctx context.Context, id string) ([]byte, error) {
+	return c.request(ctx, http.MethodGet, "/v1/privacy/requests/"+url.PathEscape(id)+"/copy", "", nil)
 }
 
 func (c *client) PrivacyLog(ctx context.Context, user string, offset int) (privacyLog, error) {
@@ -177,7 +189,28 @@ func writeRequest(w io.Writer, r *dataRequest) {
 		row("answer", r.Answer)
 		row("closed by", r.ClosedBy)
 	}
+	if r.Copy != "" {
+		row("copy", copyState(r))
+	}
 	_ = t.Flush() //nolint:errcheck // terminal output
+}
+
+// copyState is the state of the copy of data of a request in words.
+func copyState(r *dataRequest) string {
+	until := ""
+	if r.CopyUntil != nil {
+		until = r.CopyUntil.Local().Format(time.DateOnly)
+	}
+	switch {
+	case r.Copy == "ready" && r.Source == "page":
+		return "ready; the person downloads it on the user page until " + until
+	case r.Copy == "ready":
+		return "ready; download it with «privacy request download " + r.ID + " --out FILE» until " + until
+	case r.Copy == "downloaded":
+		return "downloaded by the person and deleted"
+	default:
+		return "deleted after " + until
+	}
 }
 
 func paren(s string) string {
@@ -239,6 +272,55 @@ func cmdPrivacyRequestClose(s *session, args []string) error {
 	}
 	fmt.Fprintf(s.out(), "request %s closed: %s\n", r.ID, r.Outcome)
 	return nil
+}
+
+// cmdPrivacyRequestCopy forms the copy of data of a request for a copy
+// and closes the request (SPEC §27.3).
+func cmdPrivacyRequestCopy(s *session, args []string) error {
+	if s.o.lang != "en" && s.o.lang != "uk" {
+		return usagef("privacy request copy: give --lang en or uk, the language of the copy")
+	}
+	c, err := s.client()
+	if err != nil {
+		return err
+	}
+	r, err := c.DataRequest(s.ctx(), args[0])
+	if err != nil {
+		return err
+	}
+	if err := s.confirm(fmt.Sprintf("form the copy of data of %s and close the request «%s»", r.Account, requestTypes[r.Type])); err != nil {
+		return err
+	}
+	r, err = c.FormCopy(s.ctx(), args[0], s.o.lang)
+	if err != nil {
+		return err
+	}
+	if s.o.json {
+		return s.printJSON(r)
+	}
+	fmt.Fprintf(s.out(), "request %s closed: copy %s\n", r.ID, copyState(&r))
+	return nil
+}
+
+// cmdPrivacyRequestDownload saves the copy of data of a written request.
+func cmdPrivacyRequestDownload(s *session, args []string) error {
+	c, err := s.client()
+	if err != nil {
+		return err
+	}
+	b, err := c.CopyFile(s.ctx(), args[0])
+	if err != nil {
+		return err
+	}
+	if s.o.out != "" {
+		if err := s.writeOut(b); err != nil {
+			return err
+		}
+		fmt.Fprintf(s.app.stderr, "wrote %s\n", s.o.out)
+		return nil
+	}
+	_, err = s.out().Write(b)
+	return err
 }
 
 // cmdPrivacyLog prints the log of actions with personal data of a person.

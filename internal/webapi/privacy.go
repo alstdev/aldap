@@ -71,6 +71,16 @@ type Privacy interface {
 	PortalRequest(ctx context.Context, key, id string) (PortalRequest, error)
 	// PortalRequestCreate records a request sent on the user page.
 	PortalRequestCreate(ctx context.Context, key, account string, in PortalRequestNew) (PortalRequest, error)
+	// FormCopy forms the copy of data of an open request for a copy in
+	// lang and closes the request (SPEC §27.3).
+	FormCopy(ctx context.Context, id, lang, by string) (api.DataRequest, error)
+	// CopyFile returns the kept copy of a written request for an
+	// administrator; privacy.ErrNoCopy without one.
+	CopyFile(ctx context.Context, id, by string) ([]byte, error)
+	// PortalCopy checks the password and the 2FA code of the person
+	// (ErrPassword, ErrCode) and hands over the copy of a request of the
+	// account once; privacy.ErrNoCopy without one.
+	PortalCopy(ctx context.Context, key, id, password, code string) ([]byte, error)
 }
 
 // Notice is a version of the notice in one language.
@@ -150,6 +160,8 @@ func (s *Server) privacyError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "request_open", "a request of this type is already waiting for an answer")
 	case errors.Is(err, privacy.ErrRequestClosed):
 		writeError(w, http.StatusConflict, "request_closed", "the request is closed")
+	case errors.Is(err, privacy.ErrNoCopy):
+		writeError(w, http.StatusNotFound, "no_copy", "the request has no copy of data to download")
 	default:
 		s.panelError(w, err)
 	}

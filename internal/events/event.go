@@ -97,6 +97,15 @@ const (
 	// DataRequestClosed reports the decision on a data request, without the
 	// answer.
 	DataRequestClosed = "data_request_closed"
+	// DataCopyPrepared reports that a copy of the data of a person was
+	// formed (SPEC §27.3); it names the account and who formed it.
+	DataCopyPrepared = "data_copy_prepared"
+	// DataCopyDownloaded reports a download of a copy of data by the
+	// person or, for a written request, by an administrator.
+	DataCopyDownloaded = "data_copy_downloaded"
+	// DataDeleted reports data of people deleted by a rule: the kind, the
+	// count and the rule, never the content.
+	DataDeleted = "data_deleted"
 )
 
 // Levels.

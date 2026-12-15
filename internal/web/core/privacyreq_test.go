@@ -26,6 +26,10 @@ func TestClient_RequestCalls(t *testing.T) {
 	const portal = `{"id":"r2","type":"rectify","source":"page","comment":"Room","created":"2026-12-10T11:00:00Z","due":"2027-01-09",` +
 		`"seen":false,"contact":"privacy@example.org"}`
 	mine := PortalRequest{ID: "r2", Type: RequestRectify, Source: SourcePage, Comment: "Room", Created: at, Due: "2027-01-09", Contact: "privacy@example.org"}
+	formed := closed
+	formed.Outcome, formed.Answer, formed.Seen, formed.Reminded = OutcomeDone, "", false, nil
+	formed.Copy, formed.CopyUntil, formed.CopyLang = CopyReady, &at, "uk"
+	const copyHTML = "<!doctype html><title>Copy</title>"
 	cases := []struct {
 		name         string
 		method, path string
@@ -60,6 +64,23 @@ func TestClient_RequestCalls(t *testing.T) {
 				{Time: at, Action: LogChange, What: []string{"mobile"}, By: "a.admin", Role: "admin", Purpose: PurposeRequest,
 					Request: &LogRequest{ID: "r2", Type: RequestRectify, Created: at}},
 				{Time: at, Action: LogCollect, Purpose: PurposeRecords}}}},
+		{"copy form", http.MethodPost, "/v1/web/admin/privacy/requests/r1/copy", `{"lang":"uk","code":"123456"}`,
+			`{"id":"r1","account":"j.smith","name":"John Smith","type":"copy","source":"letter","note":"No. 12","lang":"uk",` +
+				`"created":"2026-12-10T11:00:00Z","registered_by":"a.admin","consider":"2026-12-20","due":"2027-01-09",` +
+				`"closed":"2026-12-10T11:00:00Z","outcome":"done","closed_by":"a.admin","copy":"ready","copy_until":"2026-12-10T11:00:00Z","copy_lang":"uk"}`,
+			func(c *Client) (any, error) { return c.AdminCopyForm(ctx, browser, "r1", "uk", "123456") }, formed},
+		{"copy file", http.MethodPost, "/v1/web/admin/privacy/requests/r1/copy/file", `{"code":"123456"}`, copyHTML,
+			func(c *Client) (any, error) { return c.AdminCopyFile(ctx, browser, "r1", "123456") }, []byte(copyHTML)},
+		{"portal copy", http.MethodPost, "/v1/web/portal/requests/r2/copy", `{"password":"Own-1","code":"654321"}`, copyHTML,
+			func(c *Client) (any, error) { return c.PortalCopy(ctx, browser, "r2", "Own-1", "654321") }, []byte(copyHTML)},
+		{"portal copy, no 2FA", http.MethodPost, "/v1/web/portal/requests/r2/copy", `{"password":"Own-1"}`, copyHTML,
+			func(c *Client) (any, error) { return c.PortalCopy(ctx, browser, "r2", "Own-1", "") }, []byte(copyHTML)},
+		{"portal request, copy", http.MethodGet, "/v1/web/portal/requests/r2", "",
+			`{"id":"r2","type":"copy","source":"page","created":"2026-12-10T11:00:00Z","due":"2027-01-09","closed":"2026-12-10T11:00:00Z",` +
+				`"outcome":"done","seen":true,"copy":"ready","copy_until":"2026-12-10T11:00:00Z"}`,
+			func(c *Client) (any, error) { return c.PortalRequest(ctx, browser, "r2") },
+			PortalRequest{ID: "r2", Type: RequestCopy, Source: SourcePage, Created: at, Due: "2027-01-09", Closed: &at, Outcome: OutcomeDone,
+				Seen: true, Copy: CopyReady, CopyUntil: &at}},
 		{"portal request", http.MethodGet, "/v1/web/portal/requests/r2", "", portal,
 			func(c *Client) (any, error) { return c.PortalRequest(ctx, browser, "r2") }, mine},
 		{"portal send", http.MethodPost, "/v1/web/portal/requests", `{"type":"rectify","comment":"Room","lang":"uk"}`, portal,
@@ -109,6 +130,9 @@ func TestClient_RequestRefusals(t *testing.T) {
 		{http.StatusConflict, `{"error":"the request is closed","code":"request_closed"}`, ErrRequestClosed},
 		{http.StatusNotFound, `{"error":"not found","code":"not_found"}`, ErrNotFound},
 		{http.StatusBadRequest, `{"error":"the answer is missing","code":"bad_request"}`, ErrInvalid},
+		{http.StatusNotFound, `{"error":"no copy","code":"no_copy"}`, ErrNoCopy},
+		{http.StatusForbidden, `{"error":"the code was not accepted","code":"invalid_code"}`, ErrCode},
+		{http.StatusForbidden, `{"error":"the password or the code was not accepted","code":"invalid_credentials"}`, ErrCredentials},
 	}
 	for _, tc := range cases {
 		_, c := serve(t, func(w http.ResponseWriter, _ *http.Request) {
@@ -126,6 +150,9 @@ func TestClient_RequestRefusals(t *testing.T) {
 			"log":            func() error { _, err := c.AdminUserLog(ctx, browser, "j.smith", 1); return err },
 			"portal request": func() error { _, err := c.PortalRequest(ctx, browser, "r2"); return err },
 			"portal send":    func() error { _, err := c.PortalRequestCreate(ctx, browser, RequestObject, "", "en"); return err },
+			"copy form":      func() error { _, err := c.AdminCopyForm(ctx, browser, "r1", "en", "1"); return err },
+			"copy file":      func() error { _, err := c.AdminCopyFile(ctx, browser, "r1", "1"); return err },
+			"portal copy":    func() error { _, err := c.PortalCopy(ctx, browser, "r2", "p", "1"); return err },
 		}
 		for name, call := range calls {
 			if err := call(); !errors.Is(err, tc.want) {

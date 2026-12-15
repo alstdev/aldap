@@ -1,0 +1,337 @@
+package privacy
+
+// This file: the copy of data of a person (SPEC §27.3). It is formed only
+// for a request, kept sealed in the store, downloaded once by the person
+// (or by an administrator for a written request) and deleted after the
+// download or the term.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"aldap/internal/events"
+	"aldap/internal/store"
+)
+
+// States of the copy of a request for a copy.
+const (
+	// CopyReady: the copy is kept and can be downloaded.
+	CopyReady = "ready"
+	// CopyDownloaded: the person downloaded the copy; it is deleted.
+	CopyDownloaded = "downloaded"
+	// CopyExpired: the copy was not downloaded in time; it is deleted.
+	CopyExpired = "expired"
+)
+
+// Rules and kinds of data_deleted for the copies.
+const (
+	DeletedCopy     = "copy"
+	RuleDownloaded  = "downloaded"
+	RuleCopyExpired = "copy_available_days"
+)
+
+// Access states of the copy.
+const (
+	AccessActive   = "active"
+	AccessDisabled = "disabled"
+	AccessExpired  = "expired"
+	AccessLocked   = "locked"
+	AccessNone     = "none"
+)
+
+// ErrNoCopy reports that the request has no copy to download: none was
+// formed, it was downloaded or expired, or the caller may not download it.
+var ErrNoCopy = errors.New("privacy: no copy of data to download")
+
+// CopyData is what the copy holds besides what the section keeps itself
+// (the requests, the acknowledgements and the notice). The caller reads it
+// from the own directory or the copies of the directory and the vault.
+type CopyData struct {
+	// Name is the display name of the person; Org the name of the
+	// organization.
+	Name string
+	Org  string
+	// Fields are the values of the record in the order to show.
+	Fields []CopyField
+	// Access is one of the Access* states.
+	Access string
+	// Blocks are the blocks of the account with their reason.
+	Blocks []CopyBlock
+	// PasswordSet is when the own password was set; nil without one.
+	PasswordSet *time.Time
+	// TOTP tells that an authenticator app is connected.
+	TOTP bool
+	// SSH tells that the record keeps SSH keys; Keys lists them.
+	SSH  bool
+	Keys []CopyKey
+	// Entries are the entries of the log of the person, the history of
+	// the own directory included, with the requests they answer.
+	Entries []LogEntry
+}
+
+// CopyField is a field of the record with its values.
+type CopyField struct {
+	Attr string
+	// Labels names a custom field.
+	Labels Lang
+	Values []string
+}
+
+// CopyBlock is a block of the account.
+type CopyBlock struct {
+	Reason string
+	From   time.Time
+	Until  *time.Time
+}
+
+// CopyKey is an SSH key: the type, the comment and when it was added.
+type CopyKey struct {
+	Type    string
+	Comment string
+	Added   *time.Time
+}
+
+// copyRecord is a kept copy, keyed by the request id.
+type copyRecord struct {
+	Key     string    `json:"key"`
+	Account string    `json:"account"`
+	Until   time.Time `json:"until"`
+	HTML    []byte    `json:"html"`
+}
+
+// FormCopy forms the copy of data of an open request for a copy in lang,
+// closes the request as done and keeps the copy for
+// privacy.copy_available_days. by is the administrator or the token; the
+// entry of the log names the actor of ctx. Without the entry of the log
+// nothing is formed.
+func (s *Service) FormCopy(ctx context.Context, id, lang, by string, d CopyData) (Request, error) {
+	if !slices.Contains(Langs, lang) {
+		return Request{}, fmt.Errorf("%w: language %q", ErrInvalid, lang)
+	}
+	terms, err := s.Terms()
+	if err != nil {
+		return Request{}, err
+	}
+	doc, err := s.factsDoc(ctx, lang)
+	if err != nil {
+		return Request{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, err := s.request(id)
+	if err != nil {
+		return Request{}, err
+	}
+	switch {
+	case !r.Open():
+		return Request{}, ErrRequestClosed
+	case r.Type != ReqCopy:
+		return Request{}, fmt.Errorf("%w: the request is not for a copy", ErrInvalid)
+	}
+	now := s.now().UTC().Truncate(time.Second)
+	until := now.Add(time.Duration(terms.CopyAvailableDays) * 24 * time.Hour)
+	actor := ActorOf(ctx)
+	entry := LogEntry{Time: now, Action: ActExport, What: []string{ExportCopy}, By: actor.By, Role: actor.Role, Purpose: PurposeRequest, Request: r.Ref()}
+	r.Closed, r.Outcome, r.Answer, r.ClosedBy = &now, OutcomeDone, "", by
+	r.Copy, r.CopyUntil, r.CopyLang = CopyReady, &until, lang
+	reqs, err := s.AccountRequests(r.Key)
+	if err != nil {
+		return Request{}, err
+	}
+	for i := range reqs {
+		if reqs[i].ID == r.ID {
+			reqs[i] = r
+		}
+	}
+	acks, err := s.ackRecord(r.Key)
+	if err != nil {
+		return Request{}, err
+	}
+	d.Entries = append(slices.Clone(d.Entries), entry)
+	html, err := renderCopy(lang, &d, &r, reqs, acks.Acks, doc, now)
+	if err != nil {
+		return Request{}, err
+	}
+	if s.plog != nil {
+		if err := s.plog.Record(r.Key, entry); err != nil {
+			return Request{}, fmt.Errorf("privacy: the log of the copy: %w", err)
+		}
+	}
+	raw, err := json.Marshal(copyRecord{Key: r.Key, Account: r.Account, Until: until, HTML: html})
+	if err != nil {
+		return Request{}, err
+	}
+	if err := s.st.Put(store.BucketDataCopies, r.ID, raw); err != nil {
+		return Request{}, err
+	}
+	if err := s.putRequest(&r); err != nil {
+		return Request{}, err
+	}
+	s.ev.Emit(events.Event{Event: events.DataCopyPrepared, Level: events.LevelMedium, Data: map[string]any{"account": r.Account, "by": by}})
+	s.ev.Emit(events.Event{Event: events.DataRequestClosed, Level: events.LevelMedium,
+		Data: map[string]any{"type": r.Type, "outcome": r.Outcome, "by": by}})
+	return r, nil
+}
+
+// factsDoc is the section «Facts of the processing»: the notice in force,
+// or the notice the settings make while none is published.
+func (s *Service) factsDoc(ctx context.Context, lang string) (Doc, error) {
+	cur, err := s.current()
+	if err != nil {
+		return Doc{}, err
+	}
+	if cur != nil {
+		return cur.Doc(lang), nil
+	}
+	in, _, err := s.inputs(ctx)
+	if err != nil {
+		return Doc{}, err
+	}
+	draft, err := s.draft(nil)
+	if err != nil {
+		return Doc{}, err
+	}
+	return render(lang, in, draft)
+}
+
+// keptCopy reads the kept copy of a request; an expired one is deleted
+// and reported as ErrNoCopy. The caller holds s.mu.
+func (s *Service) keptCopy(r *Request) (copyRecord, error) {
+	if r.Copy != CopyReady {
+		return copyRecord{}, ErrNoCopy
+	}
+	raw, err := s.st.Get(store.BucketDataCopies, r.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		return copyRecord{}, ErrNoCopy
+	}
+	if err != nil {
+		return copyRecord{}, err
+	}
+	var c copyRecord
+	if err := json.Unmarshal(raw, &c); err != nil {
+		return copyRecord{}, fmt.Errorf("privacy: copy: %w", store.ErrCorrupted)
+	}
+	if !s.now().Before(c.Until) {
+		if err := s.dropCopy(r, CopyExpired); err != nil {
+			return copyRecord{}, err
+		}
+		s.deleted(1, RuleCopyExpired)
+		return copyRecord{}, ErrNoCopy
+	}
+	return c, nil
+}
+
+// dropCopy deletes the kept copy of a request and records why. The caller
+// holds s.mu.
+func (s *Service) dropCopy(r *Request, state string) error {
+	if err := s.st.Delete(store.BucketDataCopies, r.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	r.Copy, r.CopyUntil = state, nil
+	return s.putRequest(r)
+}
+
+func (s *Service) deleted(n int, rule string) {
+	s.ev.Emit(events.Event{Event: events.DataDeleted, Level: events.LevelMedium,
+		Data: map[string]any{"kind": DeletedCopy, "count": n, "rule": rule}})
+}
+
+// TakeCopy hands the person the copy of a request sent on the user page
+// and deletes it: the copy is downloaded once, and a download cut short
+// counts as done. It is the own action of the person: the log keeps no
+// entry. A request of another account, a written request or a request
+// without a kept copy is ErrNoCopy.
+func (s *Service) TakeCopy(key, id string) ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, err := s.request(id)
+	if errors.Is(err, ErrNotFound) || (err == nil && (key == "" || r.Key != key || r.Source != SourcePage)) {
+		return nil, ErrNoCopy
+	}
+	if err != nil {
+		return nil, err
+	}
+	c, err := s.keptCopy(&r)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.dropCopy(&r, CopyDownloaded); err != nil {
+		return nil, err
+	}
+	s.ev.Emit(events.Event{Event: events.DataCopyDownloaded, Level: events.LevelMedium, Data: map[string]any{"account": r.Account, "by": r.Account}})
+	s.deleted(1, RuleDownloaded)
+	return c.HTML, nil
+}
+
+// ReadCopy hands an administrator the copy of a written request; the copy
+// stays until its term, and every download is an entry of the log. The
+// copy of a request sent on the user page is for the person only:
+// ErrNoCopy.
+func (s *Service) ReadCopy(ctx context.Context, id, by string) ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, err := s.request(id)
+	if errors.Is(err, ErrNotFound) || (err == nil && r.Source != SourceLetter) {
+		return nil, ErrNoCopy
+	}
+	if err != nil {
+		return nil, err
+	}
+	c, err := s.keptCopy(&r)
+	if err != nil {
+		return nil, err
+	}
+	if s.plog != nil {
+		actor := ActorOf(ctx)
+		e := LogEntry{Time: s.now().UTC().Truncate(time.Second), Action: ActExport, What: []string{ExportCopyDownload},
+			By: actor.By, Role: actor.Role, Purpose: PurposeRequest, Request: r.Ref()}
+		if err := s.plog.Record(r.Key, e); err != nil {
+			return nil, fmt.Errorf("privacy: the log of the copy: %w", err)
+		}
+	}
+	s.ev.Emit(events.Event{Event: events.DataCopyDownloaded, Level: events.LevelMedium, Data: map[string]any{"account": r.Account, "by": by}})
+	return c.HTML, nil
+}
+
+// PruneCopies deletes the copies whose term passed and returns how many.
+func (s *Service) PruneCopies() (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	var due []string
+	err := s.st.ForEach(store.BucketDataCopies, func(id string, raw []byte) error {
+		var c copyRecord
+		if err := json.Unmarshal(raw, &c); err != nil || !now.Before(c.Until) {
+			due = append(due, id)
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, id := range due {
+		r, err := s.request(id)
+		switch {
+		case errors.Is(err, ErrNotFound):
+			if err := s.st.Delete(store.BucketDataCopies, id); err != nil && !errors.Is(err, store.ErrNotFound) {
+				return n, err
+			}
+		case err != nil:
+			return n, err
+		default:
+			if err := s.dropCopy(&r, CopyExpired); err != nil {
+				return n, err
+			}
+		}
+		n++
+	}
+	if n > 0 {
+		s.deleted(n, RuleCopyExpired)
+	}
+	return n, nil
+}

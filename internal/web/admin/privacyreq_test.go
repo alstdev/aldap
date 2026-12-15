@@ -54,6 +54,25 @@ func TestRequests_MatchesMockup(t *testing.T) {
 		sameText(t, lang+"/admin-privacy-request.html", pageText(r.body, false), mockupText(t, lang, "admin-privacy-request.html"),
 			[]string{answer}, []string{skipLink[lang]})
 
+		if lang == "en" {
+			e.core.set(func(f *fakeCore) { f.privacy.requests[0].Note = "Letter by post, incoming No. 245" })
+		}
+		r = e.get(requestHref("r1"))
+		if r.Code != http.StatusOK {
+			t.Fatalf("%s: copy %d", lang, r.Code)
+		}
+		webtest.CheckNoInline(t, lang+"/request_copy", r.body)
+		sameText(t, lang+"/admin-privacy-request-copy.html", pageText(r.body, false), mockupText(t, lang, "admin-privacy-request-copy.html"),
+			nil, []string{skipLink[lang]})
+		e.core.set(func(f *fakeCore) {
+			until := mockupToday.AddDate(0, 0, 7)
+			q := &f.privacy.requests[0]
+			q.Closed, q.Outcome, q.Copy, q.CopyUntil, q.CopyLang = &mockupToday, core.OutcomeDone, core.CopyReady, &until, "uk"
+		})
+		r = e.get(requestHref("r1"))
+		sameText(t, lang+"/admin-privacy-request-copy-ready.html", pageText(r.body, false), mockupText(t, lang, "admin-privacy-request-copy-ready.html"),
+			nil, []string{skipLink[lang]})
+
 		r = e.get(pathRequestNew)
 		if r.Code != http.StatusOK {
 			t.Fatalf("%s: letter %d", lang, r.Code)
@@ -170,11 +189,11 @@ func TestRequests_Close(t *testing.T) {
 		t.Errorf("close again: %d %q", r.Code, r.Header().Get("Location"))
 	}
 
-	// A copy: no answer field, only the refusal.
+	// A copy: no answer field; the copy or the refusal.
 	page = e.get(requestHref("r1"))
-	e.has(page, "request.copy.refuse")
+	e.has(page, "request.copy.refuse", "request.copy.form")
 	if strings.Contains(page.body, `name="answer"`) || strings.Contains(page.body, `value="done"`) {
-		t.Errorf("copy page offers more than the refusal")
+		t.Errorf("copy page offers an answer or «Done»")
 	}
 	if r := e.act(pathRequestClose, url.Values{"id": {"r1"}, "outcome": {core.OutcomeRefused}}); r.Code != http.StatusSeeOther {
 		t.Fatalf("refuse a copy: %d", r.Code)
@@ -201,6 +220,84 @@ func TestRequests_Close(t *testing.T) {
 // TestRequests_Letter: a written request needs a person, how it came and
 // a day not later than today; a second open request of a type is
 // refused.
+// TestRequests_Copy is scenario 141 in the console: the copy is formed
+// with a 2FA code in the chosen language; the copy of a written request
+// is downloaded on the page, each time with a code, as a file that cannot
+// run; the copy of a request from the user page is the person's to
+// download.
+func TestRequests_Copy(t *testing.T) {
+	t.Parallel()
+	e := privacyEnv(t, "en")
+	e.now = mockupToday
+	for _, bad := range []url.Values{{"id": {"r1"}, "lang": {"de"}, "code": {testCode}}, {"lang": {"uk"}, "code": {testCode}}, {"id": {"a/b"}, "lang": {"uk"}}} {
+		if r := e.act(pathCopyForm, bad); r.Code != http.StatusBadRequest {
+			t.Errorf("%v: %d", bad, r.Code)
+		}
+	}
+	r := e.act(pathCopyForm, url.Values{"id": {"r1"}, "lang": {"uk"}})
+	if r.Code != http.StatusForbidden || e.core.called("copy-form") != 0 {
+		t.Fatalf("without a code: %d, %d calls", r.Code, e.core.called("copy-form"))
+	}
+	e.has(r, "dir.code.refused")
+	r = e.act(pathCopyForm, url.Values{"id": {"r1"}, "lang": {"uk"}, "code": {"000000"}})
+	if r.Code != http.StatusForbidden || !strings.Contains(r.body, `<option value="uk" selected>`) {
+		t.Fatalf("a wrong code: %d", r.Code)
+	}
+	e.has(r, "dir.code.refused")
+	r = e.act(pathCopyForm, url.Values{"id": {"r1"}, "lang": {"uk"}, "code": {testCode}})
+	if r.Code != http.StatusSeeOther || r.Header().Get("Location") != requestHref("r1")+"&notice=copy-formed" || e.core.called("copy-form r1 uk") != 2 {
+		t.Fatalf("form: %d %q", r.Code, r.Header().Get("Location"))
+	}
+	page := e.get(requestHref("r1") + "&notice=copy-formed")
+	e.has(page, "done.copy_formed", "request.outcome.done", "request.copy.download_hint", "request.copy.download")
+	if until := e.text("request.copy.ready_letter", "date", "17 Dec 2026"); !strings.Contains(page.body, until) {
+		t.Errorf("the page lacks %q", until)
+	}
+	if r := e.act(pathCopyForm, url.Values{"id": {"r1"}, "lang": {"uk"}, "code": {testCode}}); r.Header().Get("Location") != requestHref("r1")+"&notice=changed" {
+		t.Errorf("form again: %d %q", r.Code, r.Header().Get("Location"))
+	}
+
+	for _, code := range []string{"", "000000"} {
+		if r := e.act(pathCopyFile, url.Values{"id": {"r1"}, "code": {code}}); r.Code != http.StatusForbidden || r.Header().Get("Content-Disposition") != "" {
+			t.Errorf("file with code %q: %d", code, r.Code)
+		}
+	}
+	for range 2 {
+		r := e.act(pathCopyFile, url.Values{"id": {"r1"}, "code": {testCode}})
+		h := r.Header()
+		if r.Code != http.StatusOK || r.body != fakeCopy || h.Get("Content-Disposition") != `attachment; filename="copy-of-data.html"` ||
+			!strings.HasPrefix(h.Get("Content-Security-Policy"), "sandbox") || h.Get("X-Content-Type-Options") != "nosniff" || h.Get("Cache-Control") != "no-store" {
+			t.Fatalf("file: %d %v", r.Code, h)
+		}
+	}
+
+	// The copy of a request from the user page waits for the person.
+	e.core.set(func(f *fakeCore) {
+		q := f.privacy.requests[0]
+		q.ID, q.Source, q.Note, q.Closed, q.Copy, q.CopyUntil = "r4", core.SourcePage, "", nil, "", nil
+		f.privacy.requests = append(f.privacy.requests, q)
+	})
+	page = e.get(requestHref("r4"))
+	if hint := e.h.Renderer().Bundle().Catalog("en").N("request.copy.hint_page", 7); !strings.Contains(page.body, hint) {
+		t.Errorf("the page lacks %q", hint)
+	}
+	if r := e.act(pathCopyForm, url.Values{"id": {"r4"}, "lang": {"en"}, "code": {testCode}}); r.Code != http.StatusSeeOther {
+		t.Fatalf("form r4: %d", r.Code)
+	}
+	page = e.get(requestHref("r4"))
+	e.hasNot(page, "request.copy.download")
+	if ready := e.text("request.copy.ready_page", "date", "17 Dec 2026"); !strings.Contains(page.body, ready) {
+		t.Errorf("the page lacks %q", ready)
+	}
+	if r := e.act(pathCopyFile, url.Values{"id": {"r4"}, "code": {testCode}}); r.Header().Get("Location") != requestHref("r4")+"&notice=changed" {
+		t.Errorf("file of a page copy: %d %q", r.Code, r.Header().Get("Location"))
+	}
+	for state, key := range map[string]string{core.CopyDownloaded: "request.copy.downloaded", core.CopyExpired: "request.copy.expired"} {
+		e.core.set(func(f *fakeCore) { f.privacy.requests[3].Copy = state })
+		e.has(e.get(requestHref("r4")), key)
+	}
+}
+
 func TestRequests_Letter(t *testing.T) {
 	t.Parallel()
 	e := privacyEnv(t, "en")

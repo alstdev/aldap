@@ -114,6 +114,7 @@ var codeErrors = map[string]error{
 	"csrf_failed": ErrCSRF, "store_locked": ErrStoreLocked, "policy": ErrPolicy,
 	"notice_required": ErrNoticeRequired, "notice_changed": ErrNoticeChanged, "unchanged": ErrUnchanged,
 	"controller_required": ErrControllerRequired, "request_open": ErrRequestOpen, "request_closed": ErrRequestClosed,
+	"no_copy": ErrNoCopy,
 	// A refused token or source is a fault of the deployment, not of the
 	// person: the page says the service is not available.
 	"unauthorized": ErrUnavailable, "forbidden_source": ErrUnavailable, "wrong_role": ErrUnavailable,

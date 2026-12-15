@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"aldap/internal/dirstate"
+	"aldap/internal/listener"
 )
 
 // Stage 25e audit: regression tests of the findings in the directory copy
@@ -88,5 +89,19 @@ func TestReplicaLookup_Names(t *testing.T) {
 	}
 	if got := ReplicaAccountsNamed("not a copy", "u0", ""); got != nil {
 		t.Errorf("a value that is not a copy: %v", got)
+	}
+	rd.users[1].full = &entry{dn: "cn=u1", attrs: []listener.Attribute{{Name: "mail", Values: []string{"u1@example.org"}}}}
+	attrs, ok := ReplicaUserAttrs(rd, rd.users[1].acct.Key())
+	if !ok || len(attrs) != 1 || attrs[0].Name != "mail" {
+		t.Fatalf("ReplicaUserAttrs: %v %v", attrs, ok)
+	}
+	attrs[0].Values[0] = "changed"
+	if rd.users[1].full.attrs[0].Values[0] == "changed" {
+		t.Error("ReplicaUserAttrs returned the values of the copy")
+	}
+	for _, data := range []any{"not a copy", rd} {
+		if _, ok := ReplicaUserAttrs(data, "no-such-key"); ok {
+			t.Errorf("ReplicaUserAttrs(%T) found an unknown key", data)
+		}
 	}
 }

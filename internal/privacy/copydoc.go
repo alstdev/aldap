@@ -1,0 +1,299 @@
+package privacy
+
+// This file: the document of the copy of data (SPEC §27.3): one HTML file
+// in UTF-8 without scripts, styles or external resources, every text from
+// the catalog of its language.
+
+import (
+	"bytes"
+	"html/template"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+// copyRow is a row of a table: a heading (rows) or cells (columns).
+type copyRow struct {
+	Head  string
+	Cells []string
+}
+
+// copyTable is a section with a table; None is shown without rows.
+type copyTable struct {
+	Title string
+	Note  string
+	Cols  []string
+	Rows  []copyRow
+	None  string
+}
+
+// copyView is what the template writes.
+type copyView struct {
+	Lang      string
+	PageTitle string
+	Title     string
+	Person    string
+	Formed    string
+	// Record and Access are tables of headed rows.
+	Record copyTable
+	Access copyTable
+	// Lists are the tables with columns, in order.
+	Lists []copyTable
+	// Facts heads the sections of the notice; its introduction is not
+	// part of the copy.
+	Facts string
+	Doc   Doc
+}
+
+var copyTemplate = template.Must(template.New("copy").Parse(`<!doctype html>
+<html lang="{{.Lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.PageTitle}}</title>
+</head>
+<body>
+<h1>{{.Title}}</h1>
+<p>{{.Person}}</p>
+<p>{{.Formed}}</p>
+{{template "rows" .Record}}
+{{template "rows" .Access}}
+{{range .Lists}}<h2>{{.Title}}</h2>
+{{if .Note}}<p>{{.Note}}</p>
+{{end}}{{if .Rows}}<table><thead><tr>{{range .Cols}}<th scope="col">{{.}}</th>{{end}}</tr></thead><tbody>{{range .Rows}}<tr>{{range .Cells}}<td>{{.}}</td>{{end}}</tr>{{end}}</tbody></table>
+{{else}}<p>{{.None}}</p>
+{{end}}{{end}}<h2>{{.Facts}}</h2>
+{{range .Doc.Sections}}<h3>{{.Heading}}</h3>
+{{range .Blocks}}{{template "block" .}}{{end}}{{end}}</body>
+</html>
+{{define "rows"}}<h2>{{.Title}}</h2>
+<table><tbody>{{range .Rows}}<tr><th scope="row">{{.Head}}</th><td>{{index .Cells 0}}</td></tr>{{end}}</tbody></table>
+{{end}}{{define "block"}}{{if .List}}<ul>{{range .List}}<li>{{range .}}{{.Text}}{{end}}</li>{{end}}</ul>
+{{else}}<p>{{range .Para}}{{.Text}}{{end}}</p>
+{{end}}{{end}}`))
+
+// copyFieldKeys are the texts of the built-in attributes (lower case).
+var copyFieldKeys = map[string]string{
+	"uid": "uid", "samaccountname": "uid", "userprincipalname": "upn", "distinguishedname": "dn", "dn": "dn",
+	"givenname": "given", "sn": "sn", "cn": "cn", "displayname": "display", "mail": "mail",
+	"telephonenumber": "phones", "othertelephone": "phones", "mobile": "mobiles", "othermobile": "mobiles",
+	"title": "title", "departmentnumber": "dept", "department": "dept", "o": "org", "company": "org",
+	"employeenumber": "emp", "employeeid": "emp", "preferredlanguage": "lang", "description": "descr",
+	"uidnumber": "uidn", "homedirectory": "home", "loginshell": "shell", "sshpublickey": "keys",
+	"parent": "unit", "ou": "unit", "memberof": "groups", "member": "groups",
+}
+
+// copyWhatKeys name the entries of the log whose kind says more than the
+// fields, as on the user card.
+var copyWhatKeys = map[string]string{
+	"collect/record": "collect_record", "collect/copy": "collect_copy",
+	"restrict/block": "block", "change/block": "unblock", "delete/totp": "totp",
+	"restrict/disabled": "disabled", "change/disabled": "enabled",
+	"restrict/deletion": "deleted", "change/deletion": "restored",
+	"export/acknowledgements": "export_acks", "export/copy": "export_copy", "export/copy_download": "download_copy",
+}
+
+// copyKeyTypes are the texts of the types of SSH keys, by the type
+// without the OpenSSH suffix of the security-key types.
+var copyKeyTypes = map[string]string{
+	"ssh-ed25519": "ed25519", "ssh-rsa": "rsa",
+	"ecdsa-sha2-nistp256": "ecdsa", "ecdsa-sha2-nistp384": "ecdsa", "ecdsa-sha2-nistp521": "ecdsa",
+	"sk-ssh-ed25519": "sk_ed25519", "sk-ecdsa-sha2-nistp256": "sk_ecdsa",
+}
+
+// keyType names the type of an SSH key.
+func (c *catalog) keyType(t string) string {
+	if key, ok := copyKeyTypes[strings.SplitN(t, "@", 2)[0]]; ok {
+		return c.t("copy.key." + key)
+	}
+	return t
+}
+
+// date writes a day with its year: "16 Dec 2026".
+func (c *catalog) date(t time.Time) string {
+	t = t.Local()
+	return strconv.Itoa(t.Day()) + " " + c.t("month."+strconv.Itoa(int(t.Month()))) + " " + t.Format("2006")
+}
+
+// fieldLabel names an attribute: the label of a custom field, the text of
+// a built-in one, else the attribute itself.
+func (c *catalog) fieldLabel(attr string, labels Lang) string {
+	if l := labels.In(c.lang); l != "" {
+		return l
+	}
+	if key, ok := copyFieldKeys[strings.ToLower(attr)]; ok {
+		return c.t("copy.field." + key)
+	}
+	return attr
+}
+
+// values joins the values of a field; a value that is not text (a photo,
+// a certificate) is named by its size.
+func (c *catalog) values(vals []string) string {
+	out := make([]string, 0, len(vals))
+	for _, v := range vals {
+		if utf8.ValidString(v) && !strings.ContainsFunc(v, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }) {
+			out = append(out, v)
+		} else {
+			out = append(out, c.n("copy.binary", len(v)))
+		}
+	}
+	return strings.Join(out, ", ")
+}
+
+// renderCopy writes the copy of data of the request r.
+func renderCopy(lang string, d *CopyData, r *Request, reqs []Request, acks []Ack, doc Doc, now time.Time) ([]byte, error) {
+	c, err := textsOf(lang)
+	if err != nil {
+		return nil, err
+	}
+	labels := map[string]Lang{}
+	for _, f := range d.Fields {
+		labels[strings.ToLower(f.Attr)] = f.Labels
+	}
+	v := copyView{Lang: c.lang, PageTitle: c.t("copy.page_title", "org", d.Org), Title: c.t("copy.title"),
+		Formed: c.t("copy.formed", "date", c.date(now), "request", c.date(r.Created)), Facts: c.t("copy.facts"), Doc: doc}
+	if d.Name != "" {
+		v.Person = c.t("copy.person", "name", d.Name, "account", r.Account, "org", d.Org)
+	} else {
+		v.Person = c.t("copy.person_bare", "account", r.Account, "org", d.Org)
+	}
+	v.Record = copyTable{Title: c.t("copy.record")}
+	for _, f := range d.Fields {
+		if len(f.Values) > 0 {
+			v.Record.Rows = append(v.Record.Rows, copyRow{Head: c.fieldLabel(f.Attr, f.Labels), Cells: []string{c.values(f.Values)}})
+		}
+	}
+	v.Access = c.accessTable(d)
+	if d.SSH {
+		t := copyTable{Title: c.t("copy.ssh"), Cols: []string{c.t("copy.col.type"), c.t("copy.col.name"), c.t("copy.col.added")}, None: c.t("copy.none")}
+		for _, k := range d.Keys {
+			added := ""
+			if k.Added != nil {
+				added = c.date(*k.Added)
+			}
+			t.Rows = append(t.Rows, copyRow{Cells: []string{c.keyType(k.Type), k.Comment, added}})
+		}
+		v.Lists = append(v.Lists, t)
+	}
+	v.Lists = append(v.Lists, c.requestsTable(r, reqs), c.acksTable(acks), c.logTable(d.Entries, labels))
+	var buf bytes.Buffer
+	if err := copyTemplate.Execute(&buf, &v); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// accessTable is the section «Access».
+func (c *catalog) accessTable(d *CopyData) copyTable {
+	state := d.Access
+	if !slices.Contains([]string{AccessActive, AccessDisabled, AccessExpired, AccessLocked}, state) {
+		state = AccessNone
+	}
+	blocks := c.t("copy.none")
+	if len(d.Blocks) > 0 {
+		parts := make([]string, 0, len(d.Blocks))
+		for _, b := range d.Blocks {
+			if b.Until != nil {
+				parts = append(parts, c.t("copy.block_until", "reason", b.Reason, "from", c.date(b.From), "until", c.date(*b.Until)))
+			} else {
+				parts = append(parts, c.t("copy.block", "reason", b.Reason, "from", c.date(b.From)))
+			}
+		}
+		blocks = strings.Join(parts, "; ")
+	}
+	t := copyTable{Title: c.t("copy.access"), Rows: []copyRow{
+		{Head: c.t("copy.access_state"), Cells: []string{c.t("copy.state." + state)}},
+		{Head: c.t("copy.blocks"), Cells: []string{blocks}},
+	}}
+	if d.PasswordSet != nil {
+		t.Rows = append(t.Rows, copyRow{Head: c.t("copy.password"), Cells: []string{c.date(*d.PasswordSet)}})
+	}
+	totp := c.t("copy.totp_off")
+	if d.TOTP {
+		totp = c.t("copy.totp_on")
+	}
+	t.Rows = append(t.Rows, copyRow{Head: c.t("copy.totp"), Cells: []string{totp}})
+	return t
+}
+
+// requestsTable lists the requests of the person, the oldest first.
+func (c *catalog) requestsTable(this *Request, reqs []Request) copyTable {
+	t := copyTable{Title: c.t("copy.requests"), Cols: []string{c.t("copy.col.sent"), c.t("copy.col.request"), c.t("copy.col.result")}, None: c.t("copy.none")}
+	sorted := slices.Clone(reqs)
+	slices.SortStableFunc(sorted, func(a, b Request) int { return a.Created.Compare(b.Created) })
+	for _, q := range sorted {
+		var result string
+		switch {
+		case q.ID == this.ID:
+			result = c.t("copy.result.this")
+		case q.Open():
+			result = c.t("copy.result.open")
+		case q.Outcome == OutcomeRefused:
+			result = c.t("copy.result.refused", "date", c.date(*q.Closed))
+		default:
+			result = c.t("copy.result.done", "date", c.date(*q.Closed))
+		}
+		t.Rows = append(t.Rows, copyRow{Cells: []string{c.date(q.Created), c.t("copy.type." + q.Type), result}})
+	}
+	return t
+}
+
+// acksTable lists the versions of the notice the person read.
+func (c *catalog) acksTable(acks []Ack) copyTable {
+	t := copyTable{Title: c.t("copy.acks"), Cols: []string{c.t("copy.col.version"), c.t("copy.col.when")}, None: c.t("copy.none")}
+	sorted := slices.Clone(acks)
+	slices.SortStableFunc(sorted, func(a, b Ack) int { return a.At.Compare(b.At) })
+	for _, a := range sorted {
+		t.Rows = append(t.Rows, copyRow{Cells: []string{strconv.Itoa(a.Version), c.date(a.At)}})
+	}
+	return t
+}
+
+// logTable lists the actions with the data of the person, the oldest
+// first: the day, the action and the purpose, never who acted.
+func (c *catalog) logTable(entries []LogEntry, labels map[string]Lang) copyTable {
+	t := copyTable{Title: c.t("copy.log"), Note: c.t("copy.log_text"),
+		Cols: []string{c.t("copy.col.when"), c.t("copy.col.action"), c.t("copy.col.purpose")}, None: c.t("copy.none")}
+	sorted := slices.Clone(entries)
+	slices.SortStableFunc(sorted, func(a, b LogEntry) int { return a.Time.Compare(b.Time) })
+	for i := range sorted {
+		e := &sorted[i]
+		t.Rows = append(t.Rows, copyRow{Cells: []string{c.date(e.Time), c.logAction(e, labels), c.logPurpose(e)}})
+	}
+	return t
+}
+
+func (c *catalog) logAction(e *LogEntry, labels map[string]Lang) string {
+	what := ""
+	if len(e.What) > 0 {
+		what = e.What[0]
+	}
+	if key, ok := copyWhatKeys[e.Action+"/"+what]; ok {
+		return c.t("copy.action." + key)
+	}
+	switch {
+	case e.Action == ActView:
+		return c.t("copy.action.view_card")
+	case e.Action == ActChange && len(e.What) > 0:
+		names := make([]string, 0, len(e.What))
+		for _, a := range e.What {
+			names = append(names, c.fieldLabel(a, labels[strings.ToLower(a)]))
+		}
+		return c.t("copy.action.change_fields", "fields", strings.Join(dedupe(names), ", "))
+	}
+	return c.t("copy.action." + e.Action)
+}
+
+func (c *catalog) logPurpose(e *LogEntry) string {
+	if e.Request != nil {
+		return c.t("copy.purpose.request", "type", c.t("copy.type."+e.Request.Type), "date", c.date(e.Request.Created))
+	}
+	if e.Purpose == PurposeAccount {
+		return c.t("copy.purpose.account")
+	}
+	return c.t("copy.purpose.records")
+}

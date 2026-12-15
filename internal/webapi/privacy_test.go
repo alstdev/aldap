@@ -28,6 +28,9 @@ type fakePrivacy struct {
 	exports []string
 	// requests are kept by privacyreq_test.go.
 	requests map[string]*fakeRequest
+	// confirm checks the password and the code of the person who
+	// downloads a copy (privacycopy_test.go).
+	confirm func(key, password, code string) (func() error, error)
 }
 
 func newFakePrivacy(current int) *fakePrivacy {
@@ -172,9 +175,12 @@ func TestPrivacy_RouteRules(t *testing.T) {
 			if rt.Method == http.MethodPost && rt.Path == portalPrefix+"notice" && (!rt.Session || rt.Step != StepNotice) {
 				t.Errorf("acknowledgement: session %v step %q", rt.Session, rt.Step)
 			}
+			if strings.HasSuffix(rt.Path, "/copy") && (!rt.Session || rt.Step != "") {
+				t.Errorf("copy: session %v step %q", rt.Session, rt.Step)
+			}
 		}
 	}
-	if n != 13 {
+	if n != 16 {
 		t.Errorf("%d calls of the section", n)
 	}
 }

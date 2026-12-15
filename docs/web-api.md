@@ -187,6 +187,7 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
 | `GET privacy/notice`, `PUT privacy/notice` | admin | |
 | `POST privacy/notice/publish`, `POST privacy/acknowledgements` | admin | a 2FA code every time |
 | `GET privacy/requests` (`state`), `GET privacy/requests/{id}`, `POST privacy/requests`, `POST privacy/requests/{id}/close` | admin | |
+| `POST privacy/requests/{id}/copy`, `POST privacy/requests/{id}/copy/file` | admin | a 2FA code every time |
 
 - The accounts come from the directory copies (`cache.mode = "replica"`), so the list and the card
   work without the directory. `filter` is `all`, `blocked`, `disabled` (the access state of the
@@ -285,9 +286,19 @@ with any `[store]`, `proxy` included, where it holds the views of the card only.
   request; `409 request_closed` when it is closed already, `400 bad_request` without the answer a
   request from the user page needs. A request for a copy is only refused here until the copy
   exists.
+- `POST privacy/requests/{id}/copy` with `lang` (`en` or `uk`) and `code` forms the copy of data
+  of an open request for a copy and closes the request as `done` (docs/api.md «Privacy»): the
+  answer is the request with `copy`, `copy_until` and `copy_lang`. `403 invalid_code` for a code
+  that is not accepted, `409 request_closed` for a closed request.
+- `POST privacy/requests/{id}/copy/file` with `code` answers the copy of a written request as a
+  file (`Content-Disposition: attachment`, `Content-Security-Policy: sandbox`,
+  `Cache-Control: no-store`); it can be downloaded again until the term ends, and every download
+  is written to the log. `404 no_copy` when there is no copy to download, a copy of a request
+  from the user page included.
 - A registration and a closing emit `admin_action` with the action `request_register` or
   `request_close` and the id of the request, next to `data_request_created` or
-  `data_request_closed`.
+  `data_request_closed`. Forming a copy emits `admin_action` with `copy_form` next to
+  `data_copy_prepared`; a download, `copy_download` next to `data_copy_downloaded`.
 
 ### Own directory
 
@@ -419,6 +430,7 @@ name of the sign-in form is the account name, `DOMAIN\name` or the UPN.
 | `POST link/notice` | none | the same in the password link flow, with the name and the code of the link |
 | `POST requests` | signed in | sends a data request (`type`, `comment`, `lang`); `409 request_open` while a request of the type waits for an answer |
 | `GET requests/{id}` | signed in | one request of the person; opening an answer marks it as seen. A request of another person is `404 not_found` |
+| `POST requests/{id}/copy` | signed in | downloads the copy of data of the request once: current `password` and the 2FA `code` when connected; `403 invalid_credentials` for a wrong one (counted as a failed sign-in), `404 no_copy` when there is no copy to download |
 
 Sign-in:
 

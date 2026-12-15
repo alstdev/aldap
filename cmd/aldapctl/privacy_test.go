@@ -100,6 +100,16 @@ func (p *cliPrivacy) CloseRequest(_ context.Context, id string, in api.DataReque
 	return api.DataRequest{Request: r}, err
 }
 
+func (p *cliPrivacy) FormCopy(ctx context.Context, id, lang, by string) (api.DataRequest, error) {
+	r, err := p.s.FormCopy(ctx, id, lang, by, privacy.CopyData{Name: "Olena Koval", Access: privacy.AccessActive,
+		Fields: []privacy.CopyField{{Attr: "uid", Values: []string{"o.koval"}}}})
+	return api.DataRequest{Request: r}, err
+}
+
+func (p *cliPrivacy) CopyFile(ctx context.Context, id, by string) ([]byte, error) {
+	return p.s.ReadCopy(ctx, id, by)
+}
+
 // newPrivacyAPI is the real API with the personal data section of a core
 // in standalone; org is the name of the organization of the user page.
 func newPrivacyAPI(t *testing.T, org string) (*realAPI, *cliPrivacy) {
@@ -317,6 +327,69 @@ func TestPrivacyRequestCommands(t *testing.T) {
 	if out := run(exitError, "privacy", "request", "nothing"); !strings.Contains(out, "not_found") {
 		t.Errorf("an unknown request: %s", out)
 	}
+}
+
+// TestPrivacyCopyCommands forms the copy of a written request for a copy
+// and saves it: the language is required, a formed copy closes the
+// request, and only a written request's copy is downloaded (SPEC §27.3,
+// §29.9).
+func TestPrivacyCopyCommands(t *testing.T) {
+	r, _ := newPrivacyAPI(t, "Example Org")
+	conn := r.conns(t)["ipc"]
+	run := func(want int, args ...string) string {
+		t.Helper()
+		res := runApp(t, "", false, append(append([]string{}, conn...), args...)...)
+		if res.code != want {
+			t.Fatalf("%v: exit %d (want %d)\nstdout %s\nstderr %s", args, res.code, want, res.stdout, res.stderr)
+		}
+		return res.stdout + res.stderr
+	}
+	id := func(out string) string {
+		t.Helper()
+		var created struct {
+			ID string `json:"id"`
+		}
+		start := strings.Index(out, "{")
+		if start < 0 || json.Unmarshal([]byte(out[start:]), &created) != nil || created.ID == "" {
+			t.Fatalf("no request: %s", out)
+		}
+		return created.ID
+	}
+	copyID := id(run(0, "privacy", "request", "add", "--user", "o.koval", "--type", "copy", "--note", "Letter", "--json", "--yes"))
+	rectID := id(run(0, "privacy", "request", "add", "--user", "o.koval", "--type", "rectify", "--note", "Letter", "--json", "--yes"))
+	file := filepath.Join(t.TempDir(), "copy.html")
+	if out := run(exitError, "privacy", "request", "download", copyID, "--out", file); !strings.Contains(out, "no_copy") {
+		t.Errorf("download before the copy: %s", out)
+	}
+	if out := run(exitUsage, "privacy", "request", "copy", copyID, "--yes"); !strings.Contains(out, "--lang") {
+		t.Errorf("copy without a language: %s", out)
+	}
+	if out := run(exitAborted, "privacy", "request", "copy", copyID, "--lang", "uk"); !strings.Contains(out, "pass --yes") {
+		t.Errorf("copy without --yes: %s", out)
+	}
+	if out := run(exitError, "privacy", "request", "copy", rectID, "--lang", "uk", "--yes"); !strings.Contains(out, "bad_request") {
+		t.Errorf("copy of a request to correct data: %s", out)
+	}
+	if out := run(0, "privacy", "request", "copy", copyID, "--lang", "uk", "--yes"); !strings.Contains(out, "closed: copy ready; download it with") {
+		t.Errorf("copy: %s", out)
+	}
+	if out := run(0, "privacy", "request", copyID); !strings.Contains(out, "decision") || !strings.Contains(out, "privacy request download "+copyID) {
+		t.Errorf("show: %s", out)
+	}
+	if out := run(exitError, "privacy", "request", "copy", copyID, "--lang", "uk", "--yes"); !strings.Contains(out, "closed") {
+		t.Errorf("second copy: %s", out)
+	}
+	if out := run(0, "privacy", "request", "download", copyID, "--out", file); !strings.Contains(out, "wrote "+file) {
+		t.Errorf("download: %s", out)
+	}
+	b, err := os.ReadFile(file)
+	if err != nil || !strings.HasPrefix(string(b), "<!doctype html>") || !strings.Contains(string(b), "Olena Koval") || !strings.Contains(string(b), `lang="uk"`) {
+		t.Fatalf("file: %v %.200s", err, b)
+	}
+	if out := run(exitError, "privacy", "request", "download", copyID, "--out", file); !strings.Contains(out, "--force") {
+		t.Errorf("download over a file: %s", out)
+	}
+	run(0, "privacy", "request", "download", copyID, "--out", file, "--force")
 }
 
 // TestPrivacyLogCommand reads every page of the log of a person: the CLI

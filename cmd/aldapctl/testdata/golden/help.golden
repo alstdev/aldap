@@ -77,6 +77,8 @@ Commands:
   privacy request <id>           one request about personal data
   privacy request add            register a request that came in writing (--user, --type, --note) *
   privacy request close <id>     record the decision on a request: --outcome done or refused, with --answer *
+  privacy request copy <id>      form the copy of data of a request for a copy in --lang and close the request *
+  privacy request download <id>  the copy of data of a written request as an HTML file; every download is in the log of the person
   privacy log <user>             actions with the personal data of a person: who, when, what and why
   privacy settings               settings of [privacy] in force and where each comes from
   privacy settings set           change settings of [privacy] kept in the store (--set KEY=VALUE) *
@@ -117,6 +119,7 @@ Command flags:
   --force                overwrite an existing output file
   --format FMT           table (default), json, stix-lite or plain
   --json                 print the API answer as JSON
+  --lang en|uk           the language of the copy of data
   --limit N              at most N events (1–10000)
   --member ENTRY         add a member: a user (uid) or a group (cn), its DN or entryUUID; repeat for more
   --min-score N          only indicators with at least this score

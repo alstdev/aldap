@@ -63,6 +63,12 @@ type DataRequestClose struct {
 	Answer  string `json:"answer,omitempty"`
 }
 
+// DataCopyForm forms the copy of data of a request for a copy.
+type DataCopyForm struct {
+	// Lang is the language of the copy: en or uk.
+	Lang string `json:"lang"`
+}
+
 // Request states of the list.
 const (
 	RequestsOpen   = "open"
@@ -135,6 +141,43 @@ func (s *Server) handleDataRequestClose(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleDataCopyForm(w http.ResponseWriter, r *http.Request, c *call) {
+	p, ok := s.privacySection(w)
+	if !ok {
+		return
+	}
+	var in DataCopyForm
+	if !decodeJSON(w, r, &in, false) {
+		return
+	}
+	out, err := p.FormCopy(r.Context(), r.PathValue("id"), in.Lang, c.token)
+	if err != nil {
+		privacyError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// handleDataCopyFile answers the kept copy of a written request as an
+// HTML file to save, never to show.
+func (s *Server) handleDataCopyFile(w http.ResponseWriter, r *http.Request, c *call) {
+	p, ok := s.privacySection(w)
+	if !ok {
+		return
+	}
+	out, err := p.CopyFile(r.Context(), r.PathValue("id"), c.token)
+	if err != nil {
+		privacyError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="copy-of-data.html"`)
+	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(out) //nolint:errcheck,gosec // an attachment with nosniff (api.go) and a sandbox policy; the client went away
 }
 
 // handlePrivacyLog returns a page of the log of one person; the log exists

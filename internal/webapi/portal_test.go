@@ -713,8 +713,8 @@ func TestPortal_Routes(t *testing.T) {
 			t.Errorf("%s: a step without a session", name)
 		}
 	}
-	if n != 20 {
-		t.Errorf("%d calls of the page, want 20", n)
+	if n != 21 {
+		t.Errorf("%d calls of the page, want 21", n)
 	}
 }
 
@@ -869,6 +869,9 @@ func TestPortalRoutes_NoDirectoryChanges(t *testing.T) {
 		// A data request is kept by the core and changes nothing by
 		// itself (SPEC §27.4).
 		"POST " + portalPrefix + "requests",
+		// The copy of data is handed over and deleted in the core; the
+		// directory does not change.
+		"POST " + portalPrefix + "requests/{id}/copy",
 		"POST " + portalPrefix + "password/set",
 		"POST " + portalPrefix + "password/change",
 		"POST " + portalPrefix + "totp/start",

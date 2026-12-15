@@ -134,6 +134,7 @@ type opts struct {
 	comment       string
 	outcome       string
 	answer        string
+	lang          string
 }
 
 // stringList is a flag that may be given several times.
@@ -207,6 +208,7 @@ var optFlagDocs = map[string]flagDoc{
 	"comment":       {"comment", "TEXT", "what the person asks, at most 1000 characters"},
 	"outcome":       {"outcome", "done|refused", "the decision on the request"},
 	"answer":        {"answer", "TEXT", "the answer the person sees, at most 2000 characters"},
+	"lang":          {"lang", "en|uk", "the language of the copy of data"},
 }
 
 // command is one CLI command (SPEC §8).
@@ -294,6 +296,8 @@ var commands = []command{
 	{name: "privacy request", args: "<id>", summary: "one request about personal data", flags: []string{"json"}, min: 1, max: 1, run: cmdPrivacyRequest},
 	{name: "privacy request add", summary: "register a request that came in writing (--user, --type, --note)", mutating: true, flags: []string{"user", "type", "note", "received", "comment", "json"}, run: cmdPrivacyRequestAdd},
 	{name: "privacy request close", args: "<id>", summary: "record the decision on a request: --outcome done or refused, with --answer", mutating: true, flags: []string{"outcome", "answer", "json"}, min: 1, max: 1, run: cmdPrivacyRequestClose},
+	{name: "privacy request copy", args: "<id>", summary: "form the copy of data of a request for a copy in --lang and close the request", mutating: true, flags: []string{"lang", "json"}, min: 1, max: 1, run: cmdPrivacyRequestCopy},
+	{name: "privacy request download", args: "<id>", summary: "the copy of data of a written request as an HTML file; every download is in the log of the person", flags: []string{"out", "force"}, min: 1, max: 1, run: cmdPrivacyRequestDownload},
 	{name: "privacy log", args: "<user>", summary: "actions with the personal data of a person: who, when, what and why", flags: []string{"json"}, min: 1, max: 1, run: cmdPrivacyLog},
 	{name: "privacy settings", summary: "settings of [privacy] in force and where each comes from", flags: []string{"json"}, run: cmdPrivacySettings},
 	{name: "privacy settings set", summary: "change settings of [privacy] kept in the store (--set KEY=VALUE)", mutating: true, flags: []string{"set"}, run: cmdPrivacySettingsSet},
@@ -413,6 +417,7 @@ func newFlagSet(o *opts) *flag.FlagSet {
 	fs.StringVar(&o.comment, "comment", "", "")
 	fs.StringVar(&o.outcome, "outcome", "", "")
 	fs.StringVar(&o.answer, "answer", "", "")
+	fs.StringVar(&o.lang, "lang", "", "")
 	return fs
 }
 
