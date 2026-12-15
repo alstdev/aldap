@@ -1,0 +1,21 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+{{template "privacy-head" .}}
+{{if .Notice}}{{template "notice" .Notice}}{{end}}
+<div class="head-row">
+<span class="muted">{{.T "breach.lead"}}</span>
+<a class="btn" href="/privacy/breaches/new">{{.T "breach.record"}}</a>
+</div>
+<div class="table-box">
+{{if .Rows}}<table class="table-wide">
+<thead><tr><th scope="col">{{.T "breach.col.what"}}</th><th scope="col">{{.T "breach.col.found"}}</th><th scope="col">{{.T "breach.col.people"}}</th><th scope="col">{{.T "breach.col.state"}}</th><th scope="col">{{.T "dir.col.actions"}}</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr><td>{{.What}}</td><td><time datetime="{{.ISO}}">{{.When}}</time></td><td>{{.People}}</td><td>{{template "chip" .State}}</td><td><a class="link" href="{{.Href}}" aria-label="{{.Label}}">{{$.T "breach.open"}}</a></td></tr>
+{{end}}</tbody>
+</table>{{else}}<div class="empty">{{.T "breach.none"}}</div>{{end}}
+</div>
+</main>
+</div>
+{{template "foot" .}}{{end}}

@@ -33,6 +33,9 @@ type fakePrivacy struct {
 	confirm func(key, password, code string) (func() error, error)
 	// heldRun is set once the held pass of privacyplanned_test.go ran.
 	heldRun bool
+	// breaches and backup are kept by privacybreach_test.go.
+	breaches map[string]*privacy.Breach
+	backup   *privacy.Mark
 }
 
 func newFakePrivacy(current int) *fakePrivacy {
@@ -182,7 +185,7 @@ func TestPrivacy_RouteRules(t *testing.T) {
 			}
 		}
 	}
-	if n != 19 {
+	if n != 27 {
 		t.Errorf("%d calls of the section", n)
 	}
 }

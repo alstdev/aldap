@@ -1,0 +1,284 @@
+package privacy
+
+// This file: the register of processing (SPEC §27.7): a Markdown
+// document built from the settings, and the mark of its last export that
+// the compliance page compares with the settings in force.
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"aldap/internal/store"
+)
+
+// keyRegisterExport keeps the last export of the register.
+const keyRegisterExport = "register/export"
+
+// Roles of the administrators of the console. RoleEmergency is the
+// emergency administrator of the configuration of the server, with the
+// rights of RoleAdmin.
+const (
+	RoleAdmin     = "admin"
+	RoleOperator  = "operator"
+	RoleViewer    = "viewer"
+	RoleEmergency = "emergency"
+)
+
+// RegisterAdmin is an administrator of the console with the role.
+type RegisterAdmin struct {
+	Account string `json:"account"`
+	Role    string `json:"role"`
+}
+
+// RegisterBasis is what the register takes besides the basis of the
+// notice: the administrators of the console.
+type RegisterBasis struct {
+	Admins []RegisterAdmin
+}
+
+// RegisterExport is the last export of the register.
+type RegisterExport struct {
+	At time.Time `json:"at"`
+	By string    `json:"by"`
+	// Sum is the fingerprint of what the register was built from.
+	Sum string `json:"sum"`
+}
+
+// registerInputs are what the register is built from; their fingerprint
+// tells whether the register exported last is still current.
+type registerInputs struct {
+	Notice  Inputs          `json:"notice"`
+	Abroad  Lang            `json:"abroad"`
+	People  int             `json:"people"`
+	Copy    int             `json:"copy_available_days"`
+	Breach  int             `json:"breach_log_days"`
+	Channel []string        `json:"channels"`
+	Admins  []RegisterAdmin `json:"admins"`
+}
+
+func (r *registerInputs) sum() string {
+	raw, err := json.Marshal(r)
+	if err != nil {
+		return ""
+	}
+	h := sha256.Sum256(raw)
+	return hex.EncodeToString(h[:])
+}
+
+// registerInputsOf reads the settings in force.
+func (s *Service) registerInputsOf(ctx context.Context, rb RegisterBasis) (registerInputs, error) {
+	in, b, err := s.inputs(ctx)
+	if err != nil {
+		return registerInputs{}, err
+	}
+	t, err := s.Terms()
+	if err != nil {
+		return registerInputs{}, err
+	}
+	cur, err := s.current()
+	if err != nil {
+		return registerInputs{}, err
+	}
+	draft, err := s.draft(cur)
+	if err != nil {
+		return registerInputs{}, err
+	}
+	admins := slices.Clone(rb.Admins)
+	slices.SortFunc(admins, func(a, b RegisterAdmin) int {
+		return strings.Compare(strings.ToLower(a.Account), strings.ToLower(b.Account))
+	})
+	if admins == nil {
+		admins = []RegisterAdmin{}
+	}
+	channels := slices.Clone(b.Channels)
+	slices.Sort(channels)
+	if channels == nil {
+		channels = []string{}
+	}
+	return registerInputs{Notice: in, Abroad: draft.Abroad, People: b.People, Copy: t.CopyAvailableDays,
+		Breach: t.BreachLogDays, Channel: channels, Admins: admins}, nil
+}
+
+// RegisterExported returns the last export of the register; nil before
+// the first one.
+func (s *Service) RegisterExported() (*RegisterExport, error) {
+	raw, err := s.st.Get(store.BucketPrivacy, keyRegisterExport)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var e RegisterExport
+	if err := json.Unmarshal(raw, &e); err != nil {
+		return nil, fmt.Errorf("privacy: register: %w", store.ErrCorrupted)
+	}
+	return &e, nil
+}
+
+// ExportRegister builds the register in lang and records the export.
+func (s *Service) ExportRegister(ctx context.Context, lang string, rb RegisterBasis, by string) ([]byte, error) {
+	if !slices.Contains(Langs, lang) {
+		return nil, fmt.Errorf("%w: language %q", ErrInvalid, lang)
+	}
+	in, err := s.registerInputsOf(ctx, rb)
+	if err != nil {
+		return nil, err
+	}
+	now := s.now()
+	doc, err := renderRegister(lang, &in, now)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(RegisterExport{At: now.UTC().Truncate(time.Second), By: by, Sum: in.sum()})
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.st.Put(store.BucketPrivacy, keyRegisterExport, raw); err != nil {
+		return nil, err
+	}
+	return doc, nil
+}
+
+// mdEscaper escapes the characters of a value that Markdown would read
+// as markup.
+var mdEscaper = strings.NewReplacer(
+	`\`, `\\`, "`", "\\`", "*", `\*`, "_", `\_`, "[", `\[`, "]", `\]`, "<", `\<`, ">", `\>`,
+	"#", `\#`, "|", `\|`, "~", `\~`, "\r", " ", "\n", " ",
+)
+
+// md writes a value of a setting as Markdown text.
+func md(s string) string { return mdEscaper.Replace(s) }
+
+// mdBlock writes a text of the administrator: one paragraph per line.
+func mdBlock(s string) string {
+	var out []string
+	for _, line := range strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			out = append(out, md(line))
+		}
+	}
+	return strings.Join(out, "\n\n")
+}
+
+// renderRegister writes the register as Markdown.
+func renderRegister(lang string, in *registerInputs, now time.Time) ([]byte, error) {
+	c, err := textsOf(lang)
+	if err != nil {
+		return nil, err
+	}
+	var b strings.Builder
+	sec := func(key string) { b.WriteString("\n## " + c.t("register."+key) + "\n\n") }
+	item := func(s string) { b.WriteString("- " + s + "\n") }
+	n := &in.Notice
+
+	b.WriteString("# " + c.t("register.title") + "\n\n")
+	b.WriteString(c.t("register.made", "date", c.date(now)) + "\n")
+
+	sec("controller")
+	if n.Controller == "" {
+		item(c.t("register.controller_none"))
+	} else {
+		item(c.t("register.controller_name", "controller", md(n.Controller)))
+	}
+	if n.Contact == "" {
+		item(c.t("register.contact_none"))
+	} else {
+		item(c.t("register.contact", "contact", md(n.Contact)))
+	}
+
+	sec("purpose")
+	b.WriteString(c.t("register.purpose_text", "controller", md(n.Controller)) + "\n")
+
+	sec("people")
+	people := "register.people_vault"
+	if n.Mode == ModeStandalone {
+		people = "register.people_standalone"
+	}
+	b.WriteString(c.t(people) + "\n")
+	if in.People >= 0 {
+		b.WriteString("\n" + c.t("register.people_count", "n", fmt.Sprint(in.People), "date", c.date(now)) + "\n")
+	}
+
+	sec("data")
+	fields := c.labels(n.Fields)
+	if n.Linux {
+		fields = append(fields, c.t("field.linux"))
+	}
+	for i := range fields {
+		fields[i] = md(fields[i])
+	}
+	b.WriteString(upperFirst(c.t("notice.data_text", "fields", strings.Join(dedupe(fields), ", "), "own", c.t("notice.data_own"))) + "\n")
+	source := "notice.source_vault"
+	if n.Mode == ModeStandalone {
+		source = "notice.source_standalone"
+	}
+	b.WriteString("\n" + c.t("register.source", "source", c.t(source)) + "\n")
+
+	sec("recipients")
+	if len(n.Recipients) == 0 {
+		item(c.t("notice.recipients_none"))
+	}
+	for _, r := range n.Recipients {
+		labels := c.labels(r.Fields)
+		for i := range labels {
+			labels[i] = md(labels[i])
+		}
+		item(c.t("register.recipient", "app", md(r.Name), "fields", strings.Join(labels, ", ")))
+	}
+	if len(in.Channel) > 0 {
+		item(c.t("register.channels", "channels", strings.Join(in.Channel, ", ")))
+	}
+	if abroad := mdBlock(in.Abroad.In(c.lang)); abroad != "" {
+		b.WriteString("\n" + c.t("register.abroad") + "\n\n" + abroad + "\n")
+	} else {
+		b.WriteString("\n" + c.t("register.abroad") + " " + c.t("notice.abroad_default") + "\n")
+	}
+
+	sec("terms")
+	item(c.t("register.terms_access"))
+	item(c.t("register.terms_grace", "period", c.period(n.GraceDays)))
+	item(c.t("register.terms_anonymise", "period", c.period(n.AnonymiseAfterDays)))
+	item(c.t("register.terms_copy", "period", c.period(in.Copy)))
+	item(c.t("register.terms_log"))
+	item(c.t("register.terms_breach", "period", c.period(in.Breach)))
+
+	sec("log")
+	for _, k := range []string{"log_what", "log_how", "log_who", "log_term", "log_person"} {
+		item(c.t("register." + k))
+	}
+
+	sec("admins")
+	if len(in.Admins) == 0 {
+		item(c.t("register.admins_none"))
+	}
+	for _, a := range in.Admins {
+		item(c.t("register.admin", "account", md(a.Account), "role", c.t("register.role."+roleKey(a.Role))))
+	}
+	b.WriteString("\n" + c.t("register.admins_note") + "\n")
+
+	sec("security")
+	for _, k := range []string{"sec_store", "sec_passwords", "sec_console", "sec_roles", "sec_signin", "sec_exports", "sec_erase"} {
+		item(c.t("register." + k))
+	}
+	b.WriteString("\n" + c.t("register.sec_org") + "\n")
+	return []byte(b.String()), nil
+}
+
+// roleKey names a role in the texts; an unknown role is the lowest.
+func roleKey(role string) string {
+	switch role {
+	case RoleAdmin, RoleOperator, RoleEmergency:
+		return role
+	}
+	return RoleViewer
+}

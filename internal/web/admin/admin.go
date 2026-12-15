@@ -102,6 +102,14 @@ type Core interface {
 	AdminPlanned(ctx context.Context, who core.Caller) (core.PlannedView, error)
 	AdminPostpone(ctx context.Context, who core.Caller, id string, days int, reason string) (core.Planned, error)
 	AdminConfirmHeld(ctx context.Context, who core.Caller, token, code string) (core.HeldResult, error)
+	AdminBreaches(ctx context.Context, who core.Caller) (core.Breaches, error)
+	AdminBreach(ctx context.Context, who core.Caller, id string) (core.Breach, error)
+	AdminBreachCreate(ctx context.Context, who core.Caller, in core.BreachFacts) (core.Breach, error)
+	AdminBreachUpdate(ctx context.Context, who core.Caller, id string, in core.BreachFacts) (core.Breach, error)
+	AdminBreachClose(ctx context.Context, who core.Caller, id, summary string) (core.Breach, error)
+	AdminRegister(ctx context.Context, who core.Caller, lang, code string) ([]byte, error)
+	AdminCompliance(ctx context.Context, who core.Caller) (core.Compliance, error)
+	AdminMarkBackup(ctx context.Context, who core.Caller) (core.Mark, error)
 	// AdminUserLog reads the log of actions with personal data; it exists
 	// with any storage.
 	AdminUserLog(ctx context.Context, who core.Caller, account string, page int) (core.PrivacyLog, error)

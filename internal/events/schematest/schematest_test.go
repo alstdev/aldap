@@ -69,6 +69,10 @@ func TestSchema_EveryKindValidates(t *testing.T) {
 		events.DeletionPostponed:   {"account": "dan", "by": "alice", "until": "2027-01-06T03:00:00Z"},
 		events.DeletionHeld:        {"count": 27},
 		events.DeletionPlanned:     {"count": 3, "at": "2027-01-06T03:00:00Z"},
+		events.BreachCreated:       {"id": "0123456789abcdef", "by": "anna.admin"},
+		events.BreachUpdated:       {"id": "0123456789abcdef", "by": "anna.admin"},
+		events.BreachClosed:        {"id": "0123456789abcdef", "by": "token-ops"},
+		events.BreachReminder:      {"id": "0123456789abcdef", "ends": "2026-12-16T10:30:00Z"},
 		events.ShadowDiff: {"base": "ou=users,dc=x", "scope": "sub", "filter_norm": "(uid=a)", "added": []string{"cn=b,ou=users,dc=x"}, "removed": []string{},
 			"added_count": 1, "removed_count": 0, "results": 1, "shadow_results": 2, "result_code": 0, "shadow_result_code": 0},
 	}

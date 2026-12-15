@@ -190,6 +190,9 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
 | `POST privacy/requests/{id}/copy`, `POST privacy/requests/{id}/copy/file` | admin | a 2FA code every time |
 | `GET privacy/planned`, `POST privacy/planned/{id}/postpone` | admin | |
 | `POST privacy/planned/held/confirm` | admin | a 2FA code every time |
+| `GET privacy/breaches`, `POST privacy/breaches`, `GET privacy/breaches/{id}`, `PATCH privacy/breaches/{id}`, `POST privacy/breaches/{id}/close` | admin | |
+| `POST privacy/register` | admin | a 2FA code every time |
+| `GET privacy/compliance`, `POST privacy/compliance/backup` | admin | |
 
 - The accounts come from the directory copies (`cache.mode = "replica"`), so the list and the card
   work without the directory. `filter` is `all`, `blocked`, `disabled` (the access state of the
@@ -310,6 +313,18 @@ with any `[store]`, `proxy` included, where it holds the views of the card only.
 - `POST privacy/planned/held/confirm` with `token` and `code` runs the held pass: `403
   invalid_code` for a code that is not accepted (counted like a failed sign-in), `409
   held_changed` when the list changed or was run. Emits `admin_action` with `deletion_confirm`.
+- `GET privacy/breaches`, `GET privacy/breaches/{id}` and `POST privacy/breaches` answer and
+  record data breaches as `/v1/privacy/breaches` of the core (docs/api.md «Privacy»). `PATCH
+  privacy/breaches/{id}` changes the fields given and refuses `summary` (`400 bad_request`): a
+  breach is closed with `POST privacy/breaches/{id}/close` and its `summary`; `409
+  breach_closed` for a closed breach. The actions emit `admin_action` with `breach_create`,
+  `breach_update` or `breach_close` and the id of the breach, next to the events of the core.
+- `POST privacy/register` with `lang` (`en` or `uk`) and `code` answers the register of
+  processing as `text/markdown` (attachment `register-<lang>.md`, `Cache-Control: no-store`):
+  `400 bad_request` for another language, `403 invalid_code` for a code that is not accepted
+  (counted like a failed sign-in). Emits `admin_action` with `register_export` and the language.
+- `GET privacy/compliance` answers the compliance page as `GET /v1/privacy/compliance`; `POST
+  privacy/compliance/backup` marks the backup and emits `admin_action` with `backup_mark`.
 
 ### Own directory
 

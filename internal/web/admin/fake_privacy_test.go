@@ -39,6 +39,8 @@ type fakePrivacy struct {
 	planned   core.PlannedView
 	postponed []string
 	confirmed int
+	// breaches are kept by fake_breach_test.go.
+	breaches fakeBreaches
 }
 
 // Texts of the administrator in the mockups.

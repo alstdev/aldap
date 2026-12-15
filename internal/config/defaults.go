@@ -41,6 +41,7 @@ var EventKinds = []string{
 	"dir_changed", "dir_import", "notice_published", "notice_acknowledged",
 	"data_request_created", "data_request_reminder", "data_request_closed", "data_copy_prepared", "data_copy_downloaded", "data_deleted",
 	"data_anonymised", "deletion_postponed", "deletion_held", "deletion_planned",
+	"breach_created", "breach_updated", "breach_closed", "breach_reminder",
 }
 
 // NotifyLockAliases are the [[notify.channel]].events names that select
@@ -66,6 +67,7 @@ var DefaultChannelEvents = []string{
 	"upstream_down", "upstream_up", "cert_expiring", "honeytoken", "lockdown",
 	"store_locked", "local_block_set", "sync_held", "sync_expiry_warning",
 	"data_request_created", "data_request_reminder", "deletion_held", "deletion_planned",
+	"breach_created", "breach_reminder",
 }
 
 func d(v time.Duration) Duration { return Duration(v) }

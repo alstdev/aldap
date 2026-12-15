@@ -304,6 +304,8 @@ var eventKeys = map[string]string{
 	"data_copy_downloaded": "event.data_copy_downloaded", "data_deleted": "event.data_deleted",
 	"data_anonymised": "event.data_anonymised", "deletion_postponed": "event.deletion_postponed",
 	"deletion_held": "event.deletion_held", "deletion_planned": "event.deletion_planned",
+	"breach_created": "event.breach_created", "breach_updated": "event.breach_updated",
+	"breach_closed": "event.breach_closed", "breach_reminder": "event.breach_reminder",
 }
 
 // eventText describes an event in the language of the page. A type the

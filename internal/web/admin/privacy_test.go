@@ -26,18 +26,15 @@ func privacyEnv(t *testing.T, lang string) *env {
 }
 
 // noticeDiff lists how the page of the notice differs from its mockup:
-// the other sections of personal data come with their own pages, and an
-// application is named by its profile until it has a name for people.
+// an application is named by its profile until it has a name for people.
 var noticeDiff = map[string]struct{ mockup, page []string }{
 	"en": {
-		mockup: []string{"Data breaches", "Compliance",
-			"Applications: the name for people and the fields the application receives"},
-		page: []string{"Skip to content", "Applications: the name and the fields the application receives"},
+		mockup: []string{"Applications: the name for people and the fields the application receives"},
+		page:   []string{"Skip to content", "Applications: the name and the fields the application receives"},
 	},
 	"uk": {
-		mockup: []string{"Інциденти з даними", "Відповідність",
-			"Застосунки: назва для людей і поля, які отримує застосунок"},
-		page: []string{"Перейти до вмісту", "Застосунки: назва і поля, які отримує застосунок"},
+		mockup: []string{"Застосунки: назва для людей і поля, які отримує застосунок"},
+		page:   []string{"Перейти до вмісту", "Застосунки: назва і поля, які отримує застосунок"},
 	},
 }
 

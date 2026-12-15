@@ -88,6 +88,8 @@ The mockups use only features that work in the supported browsers (`SPEC.md` §2
 | `admin-privacy-planned-held.html` | A held deletion: the list of the pass, the 2FA code and the confirmation |
 | `admin-privacy-breaches.html` | Personal data, «Data breaches»: the list with the 72-hour countdown |
 | `admin-privacy-breach.html` | A data breach: facts, decisions on notifying, closing with a summary |
+| `admin-privacy-breach-new.html` | Recording a data breach: the form of the facts with the time of learning set to now (derived from `admin-privacy-breach.html`) |
+| `admin-privacy-breach-closed.html` | A closed data breach: the date and the summary, the facts still correctable (derived from `admin-privacy-breach.html`) |
 | `admin-privacy-compliance.html` | Personal data, «Compliance»: the checklist and the export of the register of processing |
 | `admin-privacy-notice.html` | Personal data, «Notice»: an out-of-date notice, the text of the administrator in two languages, the sections built automatically, publishing, the export of acknowledgements |
 | `admin-privacy-notice-preview.html` | Personal data, preview of the next version of the notice as people will see it, with the choice of language (composed of `portal-notice-public.html` in the frame of the console) |

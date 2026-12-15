@@ -118,6 +118,16 @@ const (
 	// DeletionPlanned warns a day before a pass of deletion: how many
 	// accounts it touches and when, without names.
 	DeletionPlanned = "deletion_planned"
+	// BreachCreated reports a new record of a data breach (SPEC §27.10):
+	// its id and who made it, never its content.
+	BreachCreated = "breach_created"
+	// BreachUpdated reports a change of a record of a data breach.
+	BreachUpdated = "breach_updated"
+	// BreachClosed reports that a data breach was closed with a summary.
+	BreachClosed = "breach_closed"
+	// BreachReminder warns that less than 24 hours are left of the 72-hour
+	// countdown of an open data breach: its id and when it ends.
+	BreachReminder = "breach_reminder"
 )
 
 // Levels.

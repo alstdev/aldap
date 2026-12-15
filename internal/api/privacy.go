@@ -57,6 +57,23 @@ type Privacy interface {
 	// ConfirmHeldDeletion runs the held pass whose list token names;
 	// privacy.ErrHeldChanged when that list is no longer held.
 	ConfirmHeldDeletion(ctx context.Context, token, by string) (HeldResult, error)
+	// Breaches returns the journal of data breaches (SPEC §27.10).
+	Breaches(ctx context.Context) (Breaches, error)
+	// Breach returns one record of the journal.
+	Breach(ctx context.Context, id string) (privacy.Breach, error)
+	// CreateBreach records a breach.
+	CreateBreach(ctx context.Context, f privacy.BreachFacts, by string) (privacy.Breach, error)
+	// PatchBreach changes a breach and closes it when the patch has a
+	// summary.
+	PatchBreach(ctx context.Context, id string, p BreachPatch, by string) (privacy.Breach, error)
+	// Register builds the register of processing in lang and records the
+	// export (SPEC §27.7).
+	Register(ctx context.Context, lang, by string) ([]byte, error)
+	// Compliance returns the items of the compliance page (SPEC §27.8).
+	Compliance(ctx context.Context) (Compliance, error)
+	// MarkBackup records that the administrator made sure the store is
+	// backed up.
+	MarkBackup(ctx context.Context, by string) (privacy.Mark, error)
 }
 
 // PrivacyNotice is the state of the notice.

@@ -83,6 +83,14 @@ Commands:
   privacy planned                what is deleted or anonymised in the next 7 days, and a held deletion
   privacy postpone <user>        postpone the next deletion of a user by --days with a --reason *
   privacy confirm                run a deletion held over privacy.mass_guard accounts after checking its list *
+  privacy breaches               the journal of data breaches with the 72-hour countdown
+  privacy breach <id>            one data breach
+  privacy breach add             record a data breach, also one that needs no notification (--what) *
+  privacy breach set <id>        change the facts given of a data breach, also of a closed one *
+  privacy breach close <id>      close a data breach with a --summary *
+  privacy register               the register of processing in --lang as Markdown; the export is recorded
+  privacy compliance             what the administrator fills in or confirms, with gaps; nothing is blocked by them
+  privacy compliance mark-backup mark that the store is backed up: the application cannot see it *
   privacy settings               settings of [privacy] in force and where each comes from
   privacy settings set           change settings of [privacy] kept in the store (--set KEY=VALUE) *
   admin init                     create the password hash and 2FA secret files of the emergency administrator of the panel in --dir (offline)
@@ -107,13 +115,16 @@ Command flags:
   --apply                import after the check is confirmed (default: only the check)
   --attr NAME=VALUE      set an attribute of the entry; repeat for more; an empty value clears it
   --attrs LIST           attributes, comma separated
+  --authority DECISION   the authority: undecided, notified or not_notified
   --base DN              search base (default: the profile's virtual base)
   --closed               closed requests instead of those waiting for an answer
   --comment TEXT         what the person asks, at most 1000 characters
   --config FILE          configuration file (default $ALDAP_CONFIG or /etc/aldap/aldap.toml)
+  --data TEXT            which data: the categories, one line
   --days N               postpone by N days, at most privacy.postpone_max_days at a time
   --deleted              only entries marked for deletion
   --dir DIR              directory for the secret files (created 0700); existing files are never overwritten
+  --effects TEXT         the effects
   --events N             number of recent events in the bundle (default 10000)
   --file FILE            LDIF or CSV file to import, at most 10 MiB
   --file-format FMT      ldif or csv (default: by the extension of --file)
@@ -122,15 +133,18 @@ Command flags:
   --for DURATION         duration, e.g. 30m, 1h, 24h
   --force                overwrite an existing output file
   --format FMT           table (default), json, stix-lite or plain
+  --found TIME           when you learned of it, local time YYYY-MM-DD HH:MM (default: now); the 72-hour countdown runs from it
   --json                 print the API answer as JSON
-  --lang en|uk           the language of the copy of data
+  --lang en|uk           the language of the document: the copy of data or the register
   --limit N              at most N events (1–10000)
+  --measures TEXT        the measures taken
   --member ENTRY         add a member: a user (uid) or a group (cn), its DN or entryUUID; repeat for more
   --min-score N          only indicators with at least this score
   --note TEXT            how the request came, at most 256 characters
   --out FILE             output file
   --outcome done|refused the decision on the request
   --parent UNIT          unit by name, DN or entryUUID; an empty value is the root of the directory
+  --people N             how many people; an estimate when not known exactly
   --profile NAME         profile to replay against (required)
   --reason TEXT          reason stored with the lock, the block or the postponement
   --received DATE        the day the request came, YYYY-MM-DD (default: today)
@@ -141,6 +155,8 @@ Command flags:
   --since SEQ            events after this sequence number
   --size-limit N         size limit of the test search
   --source               import from the server of [migration] instead of a file
+  --subjects DECISION    the people whose data: undecided, notified or not_notified
+  --summary TEXT         what was done and changed so that it does not happen again
   --texts FILE           JSON file with the texts of the notice: intro, where, abroad, each with en and uk
   --type TYPE            copy, rectify, erase or object
   --types LIST           event types, comma separated (default: all)
@@ -148,6 +164,9 @@ Command flags:
   --update               change existing entries that differ from the file
   --user NAME            the user name of a person
   --version N            the version of the data processing notice
+  --what TEXT            what happened, at most 4000 characters
+  --whose TEXT           whose data: the categories of people, one line
+  --why TEXT             why the authority and the people were notified or not
   --yes                  confirm without a prompt (scripts); -y for short
   --help, -h             help of a command (aldapctl <command> --help)
 

@@ -913,6 +913,104 @@ components:
         secrets: { type: integer, description: accounts whose secrets were deleted }
         anonymised: { type: integer, description: accounts anonymised }
         skipped: { type: integer, description: steps not run, an open request of the person included }
+    BreachFacts:
+      type: object
+      required: [what, found]
+      properties:
+        what: { type: string, maxLength: 4000, description: what happened }
+        found: { type: string, format: date-time, description: when the controller learned of it; the countdown runs from here }
+        data: { type: string, maxLength: 1000, description: one line }
+        whose: { type: string, maxLength: 1000, description: one line }
+        people: { type: integer, minimum: 0, maximum: 100000000, description: an estimate when unknown; 0 when left out }
+        effects: { type: string, maxLength: 4000 }
+        measures: { type: string, maxLength: 4000 }
+        authority: { type: string, enum: [undecided, notified, not_notified], description: undecided by default }
+        subjects: { type: string, enum: [undecided, notified, not_notified], description: undecided by default }
+        why: { type: string, maxLength: 4000, description: the reasons of the decisions or of a delay }
+    BreachEdit:
+      type: object
+      description: The fields to change; a field left out keeps its value.
+      properties:
+        what: { type: string, maxLength: 4000 }
+        found: { type: string, format: date-time }
+        data: { type: string, maxLength: 1000 }
+        whose: { type: string, maxLength: 1000 }
+        people: { type: integer, minimum: 0, maximum: 100000000 }
+        effects: { type: string, maxLength: 4000 }
+        measures: { type: string, maxLength: 4000 }
+        authority: { type: string, enum: [undecided, notified, not_notified] }
+        subjects: { type: string, enum: [undecided, notified, not_notified] }
+        why: { type: string, maxLength: 4000 }
+    BreachPatch:
+      allOf:
+        - $ref: "#/components/schemas/BreachEdit"
+        - type: object
+          properties:
+            summary: { type: string, maxLength: 4000, description: closes an open breach with this summary }
+    BreachClose:
+      type: object
+      required: [summary]
+      properties:
+        summary: { type: string, maxLength: 4000 }
+    Breach:
+      allOf:
+        - $ref: "#/components/schemas/BreachFacts"
+        - type: object
+          required: [id, created, created_by]
+          properties:
+            id: { type: string }
+            created: { type: string, format: date-time }
+            created_by: { type: string }
+            updated: { type: string, format: date-time }
+            updated_by: { type: string }
+            closed: { type: string, format: date-time }
+            closed_by: { type: string }
+            summary: { type: string }
+            reminded: { type: boolean, description: the reminder of the end of the countdown was sent }
+    Breaches:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Breach" } }
+    Mark:
+      type: object
+      required: [at, by]
+      properties:
+        at: { type: string, format: date-time }
+        by: { type: string }
+    TermCount:
+      type: object
+      required: [term, count, date]
+      properties:
+        term: { type: string, enum: [consider, fulfill] }
+        count: { type: integer }
+        date: { type: string, format: date }
+        late: { type: boolean, description: the term has ended }
+    ComplianceItem:
+      type: object
+      required: [id, state]
+      properties:
+        id: { type: string, enum: [controller, notice, terms, breached_list, register, requests, backup, breaches] }
+        state: { type: string, enum: [done, action, unmarked] }
+        missing: { type: array, items: { type: string, enum: [controller_name, contact] } }
+        published: { type: boolean, description: a version of the notice is published }
+        reasons: { type: array, items: { type: string }, description: why the published notice is out of date }
+        terms: { type: object, additionalProperties: { type: integer }, description: the terms in days }
+        exported: { type: string, format: date-time, description: the last export of the register }
+        requests: { type: array, items: { $ref: "#/components/schemas/TermCount" } }
+        marked: { $ref: "#/components/schemas/Mark" }
+        overdue: { type: integer, description: open breaches whose countdown has ended }
+    Compliance:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/ComplianceItem" } }
+    WebRegister:
+      type: object
+      required: [lang, code]
+      properties:
+        lang: { type: string, enum: [en, uk] }
+        code: { type: string, description: the 2FA code of the administrator }
     PortalDirectory:
       type: object
       required: [version, keys]
@@ -2136,6 +2234,89 @@ paths:
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
+  /v1/privacy/breaches:
+    get:
+      x-scope: admin
+      description: |
+        The journal of data breaches, the latest learned first. A record is kept for
+        privacy.breach_log_days after it is closed.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Breaches" } } } }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    post:
+      x-scope: admin
+      description: |
+        Records a data breach. What happened and when it was learned (not later than now) are
+        required; the decisions on notification are undecided by default. The 72-hour countdown runs from found. Emits
+        breach_created with the id and the token, never the content; less than 24 hours before
+        the end of the countdown of an open breach, breach_reminder once.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/BreachFacts" } } } }
+      responses:
+        "201": { description: recorded, content: { application/json: { schema: { $ref: "#/components/schemas/Breach" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/privacy/breaches/{id}:
+    get:
+      x-scope: admin
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      description: One data breach.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Breach" } } } }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    patch:
+      x-scope: admin
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      description: |
+        Changes a breach: a field left out keeps its value. With summary (at most 4000
+        characters) it also closes an open breach, in the same write as the changes; a closed
+        breach is still corrected. 409 breach_closed for a summary of a closed breach, and
+        nothing is changed. Emits breach_updated when a field changed and breach_closed when
+        the breach was closed.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/BreachPatch" } } } }
+      responses:
+        "200": { description: changed, content: { application/json: { schema: { $ref: "#/components/schemas/Breach" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/privacy/register:
+    get:
+      x-scope: admin
+      parameters:
+        - { name: lang, in: query, required: true, schema: { type: string, enum: [en, uk] } }
+      description: |
+        The register of processing activities (GDPR Art. 30) as a Markdown file (attachment),
+        made from the notice inputs, the configuration and the list of administrators. Every
+        export is recorded with its time, who and a fingerprint that does not depend on the
+        language, for the compliance page.
+      responses:
+        "200": { description: OK, content: { text/markdown: { schema: { type: string } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/privacy/compliance:
+    get:
+      x-scope: admin
+      description: |
+        The compliance page: eight items in their order, each done, needing an action or (the
+        backup) not marked yet, with what is missing.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Compliance" } } } }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/privacy/compliance/backup:
+    post:
+      x-scope: admin
+      description: |
+        Records that the administrator made sure the store is backed up and encrypted. The
+        latest mark is kept; it does not expire.
+      responses:
+        "200": { description: marked, content: { application/json: { schema: { $ref: "#/components/schemas/Mark" } } } }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/dir/ous:
     get:
       x-scope: dir:read
@@ -2993,6 +3174,109 @@ paths:
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/privacy/breaches:
+    get:
+      x-scope: web:admin
+      description: The journal of data breaches, as GET /v1/privacy/breaches. Role admin.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Breaches" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    post:
+      x-scope: web:admin
+      description: |
+        Records a data breach, as POST /v1/privacy/breaches. Emits admin_action breach_create
+        with the breach id. Role admin.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/BreachFacts" } } } }
+      responses:
+        "200": { description: recorded, content: { application/json: { schema: { $ref: "#/components/schemas/Breach" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/privacy/breaches/{id}:
+    get:
+      x-scope: web:admin
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      description: One data breach. Role admin.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Breach" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    patch:
+      x-scope: web:admin
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      description: |
+        Changes a breach, as PATCH /v1/privacy/breaches/{id} without a summary: a breach is
+        closed with POST .../close. Emits admin_action breach_update with the breach id. Role
+        admin.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/BreachEdit" } } } }
+      responses:
+        "200": { description: changed, content: { application/json: { schema: { $ref: "#/components/schemas/Breach" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/privacy/breaches/{id}/close:
+    post:
+      x-scope: web:admin
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      description: |
+        Closes an open breach with a summary, as PATCH /v1/privacy/breaches/{id} with summary.
+        409 breach_closed for a closed breach. Emits admin_action breach_close with the breach
+        id. Role admin.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/BreachClose" } } } }
+      responses:
+        "200": { description: closed, content: { application/json: { schema: { $ref: "#/components/schemas/Breach" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/privacy/register:
+    post:
+      x-scope: web:admin
+      description: |
+        The register of processing activities, as GET /v1/privacy/register, after the 2FA code
+        of the administrator, every time (403 invalid_code, counted like a failed sign-in).
+        Emits admin_action register_export with the language. Role admin.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebRegister" } } } }
+      responses:
+        "200": { description: OK, content: { text/markdown: { schema: { type: string } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/privacy/compliance:
+    get:
+      x-scope: web:admin
+      description: The compliance page, as GET /v1/privacy/compliance. Role admin.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Compliance" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/privacy/compliance/backup:
+    post:
+      x-scope: web:admin
+      description: |
+        Marks the backup, as POST /v1/privacy/compliance/backup. Emits admin_action backup_mark.
+        Role admin.
+      responses:
+        "200": { description: marked, content: { application/json: { schema: { $ref: "#/components/schemas/Mark" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
   /v1/web/admin/sync/{profile}/held:
     get:

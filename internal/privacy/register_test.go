@@ -1,0 +1,272 @@
+package privacy
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+var sampleAdmins = RegisterBasis{Admins: []RegisterAdmin{
+	{Account: "olena.koval", Role: RoleOperator}, {Account: "anna_admin", Role: RoleAdmin}, {Account: "v.viewer", Role: "auditor"},
+	{Account: "rescue", Role: RoleEmergency},
+}}
+
+// TestRegister_FromSettings: the register follows the settings, lists the
+// log with its procedure and the administrators with roles (TESTING 150,
+// 240).
+func TestRegister_FromSettings(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, ModeStandalone)
+	ctx := context.Background()
+	f.basis.Linux = true
+	o := TermsOverride{ControllerName: ptr("Example *Org*"), Days: map[string]int{"grace_days": 14, "breach_log_days": 730}}
+	if err := f.s.SetTermsOverride(o); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.SetDraft(Texts{Abroad: Lang{EN: "To Example Cloud\nin the EU.", UK: "До Example Cloud у ЄС."}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		lang string
+		want []string
+	}{
+		{LangUK, []string{
+			"# Реєстр обробки персональних даних", "Складено 14 груд. 2026",
+			"- Назва: Example \\*Org\\*", "- Контакт із питань персональних даних: privacy@example.org",
+			"законний інтерес Example \\*Org\\*", "Люди з обліковими записами власного каталогу.", "Облікових записів на 14 груд. 2026: 3.",
+			"Імʼя, прізвище, імʼя користувача, електронна пошта, телефони, колір перепустки, дані входу на сервери Linux",
+			"**Джерело.** Від працівників", "- Mail: імʼя користувача, електронна пошта", "- Канали сповіщень адміністраторів: email, telegram",
+			"**Передача за межі країни.**\n\nДо Example Cloud у ЄС.",
+			"14 днів усе зберігається", "Через 3 роки після того", "Підготовлена копія даних — 7 днів", "до кінця наступного року після року запису",
+			"Записи про інциденти з даними — 2 роки після закриття",
+			"## Журнал дій з персональними даними", "змінити чи видалити запис не можна", "без імені працівника",
+			"- anna\\_admin — Адміністратор\n- olena.koval — Оператор\n- rescue — Аварійний адміністратор із правами адміністратора\n- v.viewer — Переглядач",
+			"## Заходи захисту", "AES-256-GCM", "вимкнути 2FA не можна", "Організаційні заходи",
+		}},
+		{LangEN, []string{
+			"# Register of personal data processing", "Made on 14 Dec 2026", "- Name: Example \\*Org\\*",
+			"**Transfer abroad.**\n\nTo Example Cloud\n\nin the EU.", "everything is kept for 14 days", "2 years after the breach is closed",
+			"- anna\\_admin: Administrator", "- rescue: Emergency administrator with the rights of an Administrator", "## Log of actions with personal data", "## Security measures",
+		}},
+	} {
+		doc, err := f.s.ExportRegister(ctx, c.lang, sampleAdmins, "anna_admin")
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(doc)
+		for _, w := range c.want {
+			if !strings.Contains(text, w) {
+				t.Errorf("%s: no %q in\n%s", c.lang, w, text)
+			}
+		}
+		if strings.Contains(text, "⟦") {
+			t.Errorf("%s: a text is missing:\n%s", c.lang, text)
+		}
+	}
+	exp, err := f.s.RegisterExported()
+	if err != nil || exp == nil || exp.By != "anna_admin" || !exp.At.Equal(f.now) {
+		t.Fatalf("export = %+v, %v", exp, err)
+	}
+	if _, err := f.s.ExportRegister(ctx, "de", sampleAdmins, "a"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("language: %v", err)
+	}
+}
+
+func TestRegister_Bare(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, ModeVault)
+	f.basis = Basis{People: -1}
+	if err := f.s.SetTermsOverride(TermsOverride{Contact: ptr("")}); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := f.s.ExportRegister(context.Background(), LangUK, RegisterBasis{}, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(doc)
+	for _, w := range []string{
+		"Назву володільця не задано.", "Контакт із питань персональних даних не задано.", "вибірок профілів застосунків",
+		"Робочим застосункам не передаються.", "**Передача за межі країни.** Не передаються.", "Адміністраторів консолі немає.",
+	} {
+		if !strings.Contains(text, w) {
+			t.Errorf("no %q in\n%s", w, text)
+		}
+	}
+	if strings.Contains(text, "Облікових записів на") || strings.Contains(text, "Канали сповіщень") {
+		t.Errorf("unknown count or channels shown:\n%s", text)
+	}
+}
+
+func TestMarkdown_Escape(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		"a_b*c":            `a\_b\*c`,
+		"[x](javascript:)": `\[x\](javascript:)`,
+		"<b>#1|~`":         "\\<b\\>\\#1\\|\\~\\`",
+		"two\nlines":       "two lines",
+		`back\slash`:       `back\\slash`,
+	} {
+		if got := md(in); got != want {
+			t.Errorf("md(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if got := mdBlock(" one \r\n\n two*\n"); got != "one\n\ntwo\\*" {
+		t.Errorf("mdBlock = %q", got)
+	}
+}
+
+func TestCompliance_Gaps(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, ModeStandalone)
+	ctx := context.Background()
+	f.basis.OrgName = ""
+	if err := f.s.SetTermsOverride(TermsOverride{Contact: ptr("")}); err != nil {
+		t.Fatal(err)
+	}
+	items := func(cb ComplianceBasis) map[string]ComplianceItem {
+		t.Helper()
+		list, err := f.s.Compliance(ctx, cb)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]ComplianceItem{}
+		order := make([]string, 0, len(list))
+		for _, it := range list {
+			out[it.ID] = it
+			order = append(order, it.ID)
+		}
+		want := []string{CheckController, CheckNotice, CheckTerms, CheckBreached, CheckRegister, CheckRequests, CheckBackup, CheckBreaches}
+		if strings.Join(order, ",") != strings.Join(want, ",") {
+			t.Fatalf("order = %v", order)
+		}
+		return out
+	}
+
+	// Everything open: nothing set, nothing published, no list, no export,
+	// no mark.
+	got := items(ComplianceBasis{})
+	for id, state := range map[string]string{
+		CheckController: StateAction, CheckNotice: StateAction, CheckTerms: StateDone, CheckBreached: StateAction,
+		CheckRegister: StateAction, CheckRequests: StateDone, CheckBackup: StateUnmarked, CheckBreaches: StateDone,
+	} {
+		if got[id].State != state {
+			t.Errorf("%s = %s, want %s", id, got[id].State, state)
+		}
+	}
+	if m := got[CheckController].Missing; strings.Join(m, ",") != "controller_name,contact" {
+		t.Errorf("missing = %v", m)
+	}
+	if got[CheckNotice].Published || got[CheckRegister].Exported != nil || got[CheckTerms].Terms["grace_days"] != 30 {
+		t.Errorf("items = %+v", got)
+	}
+
+	// Filled in: the notice is published, the register exported, the
+	// backup marked.
+	if err := f.s.SetTermsOverride(TermsOverride{ControllerName: ptr("Example Org")}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.Publish(ctx, "anna", 1); err != nil {
+		t.Fatal(err)
+	}
+	cb := ComplianceBasis{RegisterBasis: sampleAdmins, BreachedCheck: true}
+	if _, err := f.s.ExportRegister(ctx, LangEN, sampleAdmins, "anna"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.MarkBackup("anna"); err != nil {
+		t.Fatal(err)
+	}
+	got = items(cb)
+	for id, it := range got {
+		if it.State != StateDone {
+			t.Errorf("%s = %+v", id, it)
+		}
+	}
+	if m := got[CheckBackup].Marked; m == nil || m.By != "anna" || !m.At.Equal(f.now) {
+		t.Errorf("mark = %+v", m)
+	}
+
+	// A change of the settings makes the notice and the register out of
+	// date; another administrator makes the register out of date.
+	if err := f.s.SetTermsOverride(TermsOverride{ControllerName: ptr("Example Org"), Days: map[string]int{"grace_days": 20}}); err != nil {
+		t.Fatal(err)
+	}
+	got = items(cb)
+	if got[CheckNotice].State != StateAction || strings.Join(got[CheckNotice].Reasons, ",") != ReasonGrace ||
+		got[CheckRegister].State != StateAction || got[CheckRegister].Exported == nil {
+		t.Errorf("after a change: %+v", got)
+	}
+	if _, err := f.s.ExportRegister(ctx, LangUK, sampleAdmins, "anna"); err != nil {
+		t.Fatal(err)
+	}
+	if items(cb)[CheckRegister].State != StateDone {
+		t.Error("the register in another language is the same register")
+	}
+	more := ComplianceBasis{RegisterBasis: RegisterBasis{Admins: append(sampleAdmins.Admins[:3:3], RegisterAdmin{Account: "new", Role: RoleViewer})}, BreachedCheck: true}
+	if items(more)[CheckRegister].State != StateAction {
+		t.Error("a new administrator does not make the register out of date")
+	}
+}
+
+func TestCompliance_RequestsAndBreaches(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, ModeVault)
+	ctx := context.Background()
+	cb := ComplianceBasis{BreachedCheck: true}
+	// Monday 7 December 2026: consider by 21 December, fulfill by 6
+	// January.
+	f.now = time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	for _, k := range []string{"k1", "k2"} {
+		if _, err := f.s.CreateRequest(NewRequest{Key: k, Account: k, Type: ReqCopy, Source: SourcePage}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := f.s.CreateBreach(sampleFacts(f.now.Add(-time.Hour)), "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	item := func(id string) ComplianceItem {
+		t.Helper()
+		list, err := f.s.Compliance(ctx, cb)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range list {
+			if it.ID == id {
+				return it
+			}
+		}
+		t.Fatalf("no %s", id)
+		return ComplianceItem{}
+	}
+	for _, c := range []struct {
+		now  time.Time
+		want string
+	}{
+		{time.Date(2026, 12, 16, 23, 0, 0, 0, time.UTC), ""},
+		{time.Date(2026, 12, 17, 9, 0, 0, 0, time.UTC), "consider 2 2026-12-21 false"},
+		{time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC), "consider 2 2026-12-21 true"},
+	} {
+		f.now = c.now
+		it := item(CheckRequests)
+		got := make([]string, 0, len(it.Requests))
+		for _, r := range it.Requests {
+			got = append(got, strings.Join([]string{r.Term, strconv.Itoa(r.Count), r.Date, strconv.FormatBool(r.Late)}, " "))
+		}
+		if strings.Join(got, ";") != c.want || (it.State == StateAction) != (c.want != "") {
+			t.Fatalf("%s: requests = %v (%s), want %q", c.now, got, it.State, c.want)
+		}
+	}
+	// The countdown of the breach ended on 10 December.
+	if it := item(CheckBreaches); it.State != StateAction || it.Overdue != 1 {
+		t.Fatalf("breaches = %+v", it)
+	}
+	if _, err := f.s.CloseBreach(b.ID, "done", "a"); err != nil {
+		t.Fatal(err)
+	}
+	if it := item(CheckBreaches); it.State != StateDone || it.Overdue != 0 {
+		t.Fatalf("closed breach = %+v", it)
+	}
+}

@@ -33,6 +33,13 @@ func TestPrivacyLog_Params(t *testing.T) {
 		{"POST", "/v1/privacy/requests/0123456789abcdef", `{"outcome":"done"}`},
 		{"POST", "/v1/privacy/requests/0123456789abcdef/copy", `{"lang":"uk"}`},
 		{"GET", "/v1/privacy/requests/0123456789abcdef/copy", ""},
+		{"GET", "/v1/privacy/breaches", ""},
+		{"POST", "/v1/privacy/breaches", `{"what":"x","found":"2026-01-02T03:04:00Z"}`},
+		{"GET", "/v1/privacy/breaches/0123456789abcdef", ""},
+		{"PATCH", "/v1/privacy/breaches/0123456789abcdef", `{"summary":"x"}`},
+		{"GET", "/v1/privacy/register?lang=uk", ""},
+		{"GET", "/v1/privacy/compliance", ""},
+		{"POST", "/v1/privacy/compliance/backup", `{}`},
 	} {
 		if w := e.do(c.method, c.path, tokAdmin, c.body); w.Code != http.StatusNotFound {
 			t.Errorf("%s %s without the section: %d", c.method, c.path, w.Code)

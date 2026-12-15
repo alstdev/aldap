@@ -89,6 +89,24 @@ type Privacy interface {
 	// ConfirmHeldDeletion runs the held pass whose list token names;
 	// privacy.ErrHeldChanged when that list is no longer held.
 	ConfirmHeldDeletion(ctx context.Context, token, by string) (api.HeldResult, error)
+	// Breaches returns the journal of data breaches, the latest learned
+	// first (SPEC §27.10).
+	Breaches(ctx context.Context) (api.Breaches, error)
+	// Breach returns one breach.
+	Breach(ctx context.Context, id string) (privacy.Breach, error)
+	// CreateBreach records a breach.
+	CreateBreach(ctx context.Context, f privacy.BreachFacts, by string) (privacy.Breach, error)
+	// PatchBreach changes a breach and, with a summary, closes it;
+	// privacy.ErrBreachClosed when it is closed already.
+	PatchBreach(ctx context.Context, id string, p api.BreachPatch, by string) (privacy.Breach, error)
+	// Register exports the register of processing in lang as Markdown and
+	// records the export (SPEC §27.7).
+	Register(ctx context.Context, lang, by string) ([]byte, error)
+	// Compliance returns the items of the compliance page (SPEC §27.8).
+	Compliance(ctx context.Context) (api.Compliance, error)
+	// MarkBackup records that the administrator made sure the store is
+	// backed up.
+	MarkBackup(ctx context.Context, by string) (privacy.Mark, error)
 }
 
 // Notice is a version of the notice in one language.
@@ -168,6 +186,8 @@ func (s *Server) privacyError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "request_open", "a request of this type is already waiting for an answer")
 	case errors.Is(err, privacy.ErrRequestClosed):
 		writeError(w, http.StatusConflict, "request_closed", "the request is closed")
+	case errors.Is(err, privacy.ErrBreachClosed):
+		writeError(w, http.StatusConflict, "breach_closed", "the breach is closed already")
 	case errors.Is(err, privacy.ErrNoCopy):
 		writeError(w, http.StatusNotFound, "no_copy", "the request has no copy of data to download")
 	default:

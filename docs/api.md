@@ -77,6 +77,7 @@ All answers are JSON except `GET /v1/config` (`application/toml`), `/metrics` (P
 | `GET/PUT /v1/privacy/notice`, `POST /v1/privacy/notice/publish`, `GET /v1/privacy/acknowledgements`, `GET/PUT /v1/privacy/settings` (`admin`) | the privacy notice, its versions and the records of acknowledgement, the stored values of `[privacy]` (`internal/privacy`, [below](#privacy)); `404 not_vault` in `proxy` |
 | `GET/POST /v1/privacy/requests`, `GET/POST /v1/privacy/requests/{id}`, `GET/POST /v1/privacy/requests/{id}/copy` (`admin`) | the data requests of people and the copies of data ([below](#privacy)); `404 not_vault` in `proxy` |
 | `GET /v1/privacy/planned`, `POST /v1/privacy/planned/{id}/postpone`, `POST /v1/privacy/planned/held/confirm` (`admin`) | the planned deletion: the steps of the next seven days, postponements and the held pass ([below](#privacy)); `404 not_vault` in `proxy` |
+| `GET/POST /v1/privacy/breaches`, `GET/PATCH /v1/privacy/breaches/{id}`, `GET /v1/privacy/register?lang=en\|uk`, `GET /v1/privacy/compliance`, `POST /v1/privacy/compliance/backup` (`admin`) | the journal of data breaches, the register of processing and the compliance page ([below](#privacy)); `404 not_vault` in `proxy` |
 | `GET /v1/privacy/log?account=NAME` (`admin`) | the log of actions with personal data of one person ([below](#privacy)); with any `[store]`, `proxy` included |
 | `GET /v1/admin/totp` (IPC socket only) | name, 2FA secret and `otpauth` URI of the emergency administrator of the panel for `aldapctl admin totp-show` (`Cache-Control: no-store`); `404` when none is configured (docs/web-api.md) |
 | `GET /metrics` | `metrics.Handler` |
@@ -272,6 +273,39 @@ data is in `vault.db` (buckets `privacy`, `notice_acks`, `privacy_log`, `data_re
   `deletion_held{count}` once per list. `POST /v1/privacy/planned/held/confirm` with the `token`
   of the list runs its steps still due at once and answers `secrets`, `anonymised` and `skipped`;
   `409 held_changed` when the list changed or was run since it was read.
+- `GET /v1/privacy/breaches` answers the journal of data breaches (SPEC §27.10), the latest
+  learned first: `items`, each with `id`, the facts, `created`, `created_by`, `updated`,
+  `updated_by` and, when closed, `closed`, `closed_by` and `summary`. The facts are `what` (at most
+  4000 characters), `found` (when the controller learned of it, not later than now), `data` and
+  `whose` (one line of at most 1000 characters each), `people` (0 to 100,000,000, an estimate when
+  unknown), `effects`, `measures`, `authority` and `subjects` (`undecided`, `notified` or
+  `not_notified`) and `why`. `POST` records a breach with the facts: `what` and `found` are
+  required, the decisions are `undecided` when left out. `PATCH
+  /v1/privacy/breaches/{id}` changes the fields given; with `summary` it also closes an open
+  breach in the same write. A closed breach is still corrected; `409 breach_closed` for a summary
+  of a closed one, and nothing is changed. The events `breach_created`, `breach_updated` and
+  `breach_closed` carry the id and who, never the content. The 72-hour countdown runs from
+  `found`; with less than 24 hours of it left the core emits `breach_reminder` once for an open
+  breach (checked every hour). A record is deleted `breach_log_days` after it is closed.
+- `GET /v1/privacy/register?lang=en|uk` answers the register of processing activities (GDPR
+  Art. 30) as `text/markdown` (attachment `register-<lang>.md`): the controller and the contact,
+  the purposes and the legal basis, the categories of people and data, the recipients and the
+  transfer abroad, the terms, the log of actions with personal data with the procedure of keeping
+  it, the administrators with their roles (the emergency administrator included) and the security
+  measures. It is made from the inputs of the notice (the published version, or the settings
+  while none is published), the configuration and the list of administrators. Every export is recorded with its time, who and a fingerprint
+  that does not depend on the language.
+- `GET /v1/privacy/compliance` answers the compliance page (SPEC §27.8): `items` in their order,
+  each with `id` and `state` (`done`, `action`, or `unmarked` for the backup). `controller` lists
+  in `missing` what is not set (`controller_name`, `contact`); `notice` gives `published` and the
+  `reasons` why the published notice is out of date; `terms` gives the terms in days;
+  `breached_list` is the check of passwords against known leaks; `register` gives `exported` and
+  needs an action when the register changed since or was never exported; `requests` counts the
+  open requests whose term is near or has ended, by term (`term` `consider`, two working days
+  before, or `fulfill`, five days before; `count`, `date`, `late`); `backup` gives
+  `marked`; `breaches` counts in `overdue` the open breaches whose countdown has ended. The page
+  blocks nothing. `POST /v1/privacy/compliance/backup` records that the administrator made sure
+  the store is backed up and encrypted and answers the mark (`at`, `by`); the mark does not expire.
 
 ### Events and SSE
 

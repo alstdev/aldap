@@ -1,0 +1,30 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+{{template "privacy-head" .}}
+{{if .Notice}}{{template "notice" .Notice}}{{end}}
+<span class="muted">{{.T "compliance.lead"}}</span>
+<div class="table-box">
+<table>
+<thead><tr><th scope="col">{{.T "compliance.col.item"}}</th><th scope="col">{{.T "compliance.col.state"}}</th><th scope="col">{{.T "dir.col.actions"}}</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr><td><span class="cell-line">{{.N}}. {{.Title}}</span>{{if .Note}}<span class="cell-sub">{{.Note}}</span>{{end}}</td><td>{{template "chip" .State}}</td><td>{{if .FixHref}}<a class="link" href="{{.FixHref}}" aria-label="{{.FixLabel}}">{{$.T "compliance.fix"}}</a>{{else if .Mark}}<form class="inline-form" method="post" action="/privacy/compliance/backup" data-once>{{template "csrf" $}}<button class="btn-plain" type="submit">{{$.T "compliance.mark"}}</button></form>{{end}}</td></tr>
+{{end}}</tbody>
+</table>
+</div>
+<section class="box box-mid" aria-labelledby="rg-h">
+<h2 id="rg-h">{{.T "compliance.register.title"}}</h2>
+<span>{{.T "compliance.register.text"}}</span>
+<span class="small muted">{{.Exported}}</span>
+<form class="form-fill" method="post" action="/privacy/compliance/register">
+{{template "csrf" .}}
+{{template "code-field" .}}
+<div class="actions">
+<button class="btn" type="submit">{{.T "compliance.register.submit"}}</button>
+</div>
+</form>
+</section>
+</main>
+</div>
+{{template "foot" .}}{{end}}

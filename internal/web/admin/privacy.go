@@ -29,7 +29,9 @@ const (
 var privacySections = []struct{ href, key string }{
 	{pathRequests, "privacy.section.requests"},
 	{pathPlanned, "privacy.section.planned"},
+	{pathBreaches, "privacy.section.breaches"},
 	{pathNotice, "privacy.section.notice"},
+	{pathCompliance, "privacy.section.compliance"},
 }
 
 // autoSections are the sections of the notice the core writes, with where
@@ -130,6 +132,7 @@ func (h *Handler) privacyRoutes() {
 	h.mux.HandleFunc("POST "+pathNoticeAcks, h.noticeAcks)
 	h.requestRoutes()
 	h.plannedRoutes()
+	h.breachRoutes()
 }
 
 // privacyHome opens the first section.

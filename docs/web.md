@@ -216,6 +216,10 @@ from the pages, not merely disabled.
 | Planned deletion | `/privacy/planned`, `?postpone=<key>` | in `vault` and `standalone`, for the role `admin`, the second tab of «Personal data»: the time of the next pass, what will be deleted or anonymised in the next 7 days, whose and why, steps not run yet marked, postponements with their reason; «Postpone» opens the form with the number of days (up to `privacy.postpone_max_days`) and the reason; a held pass is announced at the top |
 | Held deletion | `/privacy/planned/held` | the pass held over `privacy.mass_guard` accounts: the list of steps still due, each with «Postpone», the 2FA code and «Confirm the deletion» |
 | Written request | `/privacy/requests/new` | the user name (an account without access too), what the person asks for, how the request came, the date of receipt (not later than today) and the comment |
+| Data breaches | `/privacy/breaches` | in `vault` and `standalone`, for the role `admin`, the third tab of «Personal data»: the journal of data breaches, the latest learned first, with when each was learned, how many people it touches and the state: the hours left of the 72-hour countdown, «countdown ended» or «closed»; the button to record a breach |
+| Data breach | `/privacy/breaches/breach?id=<id>` | while it is open, the countdown to the notification of the supervisory authority and what to do when it has ended; the facts as a form (what happened, when it was learned, what data, whose, how many people, the effects, the measures, the decisions on notifying the authority and the people, and why) with «Save»; the summary and «Close the breach»; once closed, the date and the summary, the facts still correctable |
+| New data breach | `/privacy/breaches/new` | the same form, with the time of learning set to now |
+| Compliance | `/privacy/compliance` | the fifth tab of «Personal data»: eight items with their state and what is missing, each that needs an action linked to the page of its fix; «Mark» for the backup; the export of the register of processing in the language of the page, with a 2FA code. The page blocks nothing |
 | Licences | `/licenses` | the licence of the program and of every third-party component built into the container, each with its full text: the list of the user page. Any role; no menu item, the bottom line leads here |
 
 An address the pages do not link (an unknown filter, a page number that is not a number, an account
@@ -282,6 +286,11 @@ role again with every call.
 | Download the copy of a written request, with a 2FA code | data request (`vault`, `standalone`) | `POST /privacy/requests/copy/file` | admin |
 | Postpone the next step of the deletion of an account, with the reason | planned deletion (`vault`, `standalone`) | `POST /privacy/planned/postpone` | admin |
 | Confirm a held deletion, with a 2FA code | held deletion (`vault`, `standalone`) | `POST /privacy/planned/held/confirm` | admin |
+| Record a data breach | new data breach (`vault`, `standalone`) | `POST /privacy/breaches/new` | admin |
+| Change the facts of a data breach | data breach (`vault`, `standalone`) | `POST /privacy/breaches/save` | admin |
+| Close a data breach with a summary | data breach (`vault`, `standalone`) | `POST /privacy/breaches/close` | admin |
+| Download the register of processing, with a 2FA code | compliance (`vault`, `standalone`) | `POST /privacy/compliance/register` | admin |
+| Mark the backup of the store as made | compliance (`vault`, `standalone`) | `POST /privacy/compliance/backup` | admin |
 | Create a unit inside | directory (`standalone`) | `POST /directory/units` | admin |
 | Rename or move a unit | directory (`standalone`) | `POST /directory/units/change` | admin |
 | Delete an empty unit | directory (`standalone`) | `POST /directory/units/delete` | admin |

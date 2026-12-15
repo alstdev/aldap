@@ -180,8 +180,8 @@ type PassResult struct {
 	// Held is the number of accounts of a held pass (0: not held).
 	Held int
 	// Secrets and Anonymised count the accounts the pass changed; Log,
-	// Requests and Copies the records deleted by the retention terms.
-	Secrets, Anonymised, Log, Requests int
+	// Requests and Breaches the records deleted by the retention terms.
+	Secrets, Anonymised, Log, Requests, Breaches int
 	// Skipped counts steps not run: an error, or an open request of the
 	// person waits for its answer.
 	Skipped int
@@ -189,7 +189,7 @@ type PassResult struct {
 
 // Deleted reports whether the pass deleted anything.
 func (r PassResult) Deleted() bool {
-	return r.Secrets+r.Anonymised+r.Log+r.Requests > 0
+	return r.Secrets+r.Anonymised+r.Log+r.Requests+r.Breaches > 0
 }
 
 // Executor deletes what the section does not keep itself.
@@ -800,7 +800,8 @@ func (s *Service) ReportDeleted(kind string, n int, rule string) {
 }
 
 // retention deletes the entries of the log and the closed requests kept
-// past the end of their year plus 12 months.
+// past the end of their year plus 12 months, and the records of breaches
+// closed longer than privacy.breach_log_days ago.
 func (s *Service) retention(now time.Time, res *PassResult) error {
 	cut := RetentionCut(now)
 	if s.plog != nil {
@@ -831,6 +832,14 @@ func (s *Service) retention(now time.Time, res *PassResult) error {
 	}
 	res.Requests = n
 	s.ReportDeleted(DeletedRequests, n, RuleRetention)
+	t, err := s.Terms()
+	if err != nil {
+		return err
+	}
+	if res.Breaches, err = s.pruneBreaches(now, t.BreachLogDays); err != nil {
+		return err
+	}
+	s.ReportDeleted(DeletedBreaches, res.Breaches, RuleBreachLog)
 	return nil
 }
 

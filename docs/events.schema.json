@@ -30,7 +30,8 @@
         "dir_changed", "dir_import", "notice_published", "notice_acknowledged",
         "data_request_created", "data_request_reminder", "data_request_closed",
         "data_copy_prepared", "data_copy_downloaded", "data_deleted",
-        "data_anonymised", "deletion_postponed", "deletion_held", "deletion_planned"
+        "data_anonymised", "deletion_postponed", "deletion_held", "deletion_planned",
+        "breach_created", "breach_updated", "breach_closed", "breach_reminder"
       ]
     },
     "level": { "type": "string", "enum": ["low", "medium", "high"] },
@@ -233,9 +234,9 @@
             "required": ["kind", "count", "rule"],
             "additionalProperties": false,
             "properties": {
-              "kind": { "enum": ["copy", "secrets", "log", "requests", "history", "group", "nt_hash"] },
+              "kind": { "enum": ["copy", "secrets", "log", "requests", "history", "group", "nt_hash", "breaches"] },
               "count": { "type": "integer", "minimum": 1 },
-              "rule": { "enum": ["downloaded", "copy_available_days", "grace_days", "retention", "nt_hash"] }
+              "rule": { "enum": ["downloaded", "copy_available_days", "grace_days", "retention", "nt_hash", "breach_log_days"] }
             }
           }
         }
@@ -285,6 +286,38 @@
             "additionalProperties": false,
             "properties": {
               "count": { "type": "integer", "minimum": 1 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event": { "enum": ["breach_created", "breach_updated", "breach_closed"] } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["id", "by"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+              "by": { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "breach_reminder" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["id", "ends"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+              "ends": { "type": "string", "format": "date-time" }
             }
           }
         }
@@ -506,7 +539,7 @@
             "required": ["action", "target", "by", "role"],
             "additionalProperties": false,
             "properties": {
-              "action": { "enum": ["block", "unblock", "link_create", "link_revoke", "totp_reset", "unlock", "transition_set", "transition_reset", "admin_link_create", "settings_change", "sync_approve", "sync_reject", "dir_create", "dir_update", "dir_delete", "dir_restore", "dir_bulk", "dir_import", "dir_capture_set", "dir_capture_reset", "notice_draft", "acks_export", "request_register", "request_close", "copy_form", "copy_download", "deletion_postpone", "deletion_confirm"] },
+              "action": { "enum": ["block", "unblock", "link_create", "link_revoke", "totp_reset", "unlock", "transition_set", "transition_reset", "admin_link_create", "settings_change", "sync_approve", "sync_reject", "dir_create", "dir_update", "dir_delete", "dir_restore", "dir_bulk", "dir_import", "dir_capture_set", "dir_capture_reset", "notice_draft", "acks_export", "request_register", "request_close", "copy_form", "copy_download", "deletion_postpone", "deletion_confirm", "breach_create", "breach_update", "breach_close", "register_export", "backup_mark"] },
               "target": { "type": "string" },
               "by": { "type": "string" },
               "role": { "enum": ["viewer", "operator", "admin"] }

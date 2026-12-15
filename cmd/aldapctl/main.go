@@ -136,6 +136,18 @@ type opts struct {
 	answer        string
 	lang          string
 	days          int
+	// Data breaches (privacy breach commands).
+	what      string
+	found     string
+	data      string
+	whose     string
+	people    int
+	effects   string
+	measures  string
+	authority string
+	subjects  string
+	why       string
+	summary   string
 }
 
 // stringList is a flag that may be given several times.
@@ -209,8 +221,19 @@ var optFlagDocs = map[string]flagDoc{
 	"comment":       {"comment", "TEXT", "what the person asks, at most 1000 characters"},
 	"outcome":       {"outcome", "done|refused", "the decision on the request"},
 	"answer":        {"answer", "TEXT", "the answer the person sees, at most 2000 characters"},
-	"lang":          {"lang", "en|uk", "the language of the copy of data"},
+	"lang":          {"lang", "en|uk", "the language of the document: the copy of data or the register"},
 	"days":          {"days", "N", "postpone by N days, at most privacy.postpone_max_days at a time"},
+	"what":          {"what", "TEXT", "what happened, at most 4000 characters"},
+	"found":         {"found", "TIME", "when you learned of it, local time YYYY-MM-DD HH:MM (default: now); the 72-hour countdown runs from it"},
+	"data":          {"data", "TEXT", "which data: the categories, one line"},
+	"whose":         {"whose", "TEXT", "whose data: the categories of people, one line"},
+	"people":        {"people", "N", "how many people; an estimate when not known exactly"},
+	"effects":       {"effects", "TEXT", "the effects"},
+	"measures":      {"measures", "TEXT", "the measures taken"},
+	"authority":     {"authority", "DECISION", "the authority: undecided, notified or not_notified"},
+	"subjects":      {"subjects", "DECISION", "the people whose data: undecided, notified or not_notified"},
+	"why":           {"why", "TEXT", "why the authority and the people were notified or not"},
+	"summary":       {"summary", "TEXT", "what was done and changed so that it does not happen again"},
 }
 
 // command is one CLI command (SPEC §8).
@@ -304,6 +327,14 @@ var commands = []command{
 	{name: "privacy planned", summary: "what is deleted or anonymised in the next 7 days, and a held deletion", flags: []string{"json"}, run: cmdPrivacyPlanned},
 	{name: "privacy postpone", args: "<user>", summary: "postpone the next deletion of a user by --days with a --reason", mutating: true, flags: []string{"days", "reason", "json"}, min: 1, max: 1, run: cmdPrivacyPostpone},
 	{name: "privacy confirm", summary: "run a deletion held over privacy.mass_guard accounts after checking its list", mutating: true, flags: []string{"json"}, run: cmdPrivacyConfirm},
+	{name: "privacy breaches", summary: "the journal of data breaches with the 72-hour countdown", flags: []string{"json"}, run: cmdPrivacyBreaches},
+	{name: "privacy breach", args: "<id>", summary: "one data breach", flags: []string{"json"}, min: 1, max: 1, run: cmdPrivacyBreach},
+	{name: "privacy breach add", summary: "record a data breach, also one that needs no notification (--what)", mutating: true, flags: []string{"what", "found", "data", "whose", "people", "effects", "measures", "authority", "subjects", "why", "json"}, run: cmdPrivacyBreachAdd},
+	{name: "privacy breach set", args: "<id>", summary: "change the facts given of a data breach, also of a closed one", mutating: true, flags: []string{"what", "found", "data", "whose", "people", "effects", "measures", "authority", "subjects", "why", "json"}, min: 1, max: 1, run: cmdPrivacyBreachSet},
+	{name: "privacy breach close", args: "<id>", summary: "close a data breach with a --summary", mutating: true, flags: []string{"summary", "json"}, min: 1, max: 1, run: cmdPrivacyBreachClose},
+	{name: "privacy register", summary: "the register of processing in --lang as Markdown; the export is recorded", flags: []string{"lang", "out", "force"}, run: cmdPrivacyRegister},
+	{name: "privacy compliance", summary: "what the administrator fills in or confirms, with gaps; nothing is blocked by them", flags: []string{"json"}, run: cmdPrivacyCompliance},
+	{name: "privacy compliance mark-backup", summary: "mark that the store is backed up: the application cannot see it", mutating: true, run: cmdPrivacyBackupMark},
 	{name: "privacy settings", summary: "settings of [privacy] in force and where each comes from", flags: []string{"json"}, run: cmdPrivacySettings},
 	{name: "privacy settings set", summary: "change settings of [privacy] kept in the store (--set KEY=VALUE)", mutating: true, flags: []string{"set"}, run: cmdPrivacySettingsSet},
 	{name: "admin init", summary: "create the password hash and 2FA secret files of the emergency administrator of the panel in --dir (offline)", flags: []string{"dir"}, run: cmdAdminInit},
@@ -424,6 +455,17 @@ func newFlagSet(o *opts) *flag.FlagSet {
 	fs.StringVar(&o.answer, "answer", "", "")
 	fs.StringVar(&o.lang, "lang", "", "")
 	fs.IntVar(&o.days, "days", 0, "")
+	fs.StringVar(&o.what, "what", "", "")
+	fs.StringVar(&o.found, "found", "", "")
+	fs.StringVar(&o.data, "data", "", "")
+	fs.StringVar(&o.whose, "whose", "", "")
+	fs.IntVar(&o.people, "people", 0, "")
+	fs.StringVar(&o.effects, "effects", "", "")
+	fs.StringVar(&o.measures, "measures", "", "")
+	fs.StringVar(&o.authority, "authority", "", "")
+	fs.StringVar(&o.subjects, "subjects", "", "")
+	fs.StringVar(&o.why, "why", "", "")
+	fs.StringVar(&o.summary, "summary", "", "")
 	return fs
 }
 

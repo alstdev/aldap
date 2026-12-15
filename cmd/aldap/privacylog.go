@@ -492,8 +492,8 @@ func (c *controller) PortalRequestCreate(_ context.Context, key, account string,
 	return portalRequest(&r), nil
 }
 
-// remindLoop sends the reminders of the data requests and deletes the
-// copies of data whose term passed, every hour.
+// remindLoop sends the reminders of the data requests and of the data
+// breaches and deletes the copies of data whose term passed, every hour.
 func (v *vaultState) remindLoop(ctx context.Context) {
 	t := time.NewTicker(requestTicker)
 	defer t.Stop()
@@ -514,6 +514,7 @@ func (v *vaultState) remindRequests() {
 	if err := v.priv.RemindRequests(); err != nil {
 		v.logger().Warn("reminders of data requests not sent", "err", err)
 	}
+	v.remindBreaches()
 	n, err := v.priv.PruneCopies()
 	if err != nil {
 		v.logger().Warn("expired copies of data not deleted", "err", err)

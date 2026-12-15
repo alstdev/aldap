@@ -201,16 +201,21 @@ SPEC §21.1, §21.7 (docs/web-api.md). The address is the one of the administrat
 and for personal data (`server.mode = vault` or `standalone`) `notice_draft` (the draft of the data
 processing notice saved), `acks_export` (the records of acknowledgement exported),
 `request_register` (a written data request registered), `request_close` (a data request
-closed), `copy_form` (a copy of data formed) and `copy_download` (the copy of data of a written
-request downloaded).
+closed), `copy_form` (a copy of data formed), `copy_download` (the copy of data of a written
+request downloaded), `deletion_postpone` (a step of the planned deletion postponed),
+`deletion_confirm` (a held deletion confirmed), `breach_create`, `breach_update` and
+`breach_close` (a record of a data breach made, changed or closed), `register_export` (the
+register of processing downloaded) and `backup_mark` (the backup of the store marked).
 `target` is the account, `ip:<address>` or
 `account:<name>` of a lock, the profile, the changed keys, the DN of a unit, user or group, for
 `dir_bulk` the action and the number of users (`disable 3 users`), for `dir_import` the format
 and the numbers of created and updated entries (`ldif: 3 created, 1 updated`), for
 `dir_capture_set` the last day of keeping passwords at sign-in (RFC 3339) and for
 `dir_capture_reset` `migration.capture_until`, for `notice_draft` `notice`, for `acks_export`
-`version <n>` or the user name and for `request_register`, `request_close`, `copy_form` and
-`copy_download` the id of the request. `admin_action`
+`version <n>` or the user name, for `request_register`, `request_close`, `copy_form` and
+`copy_download` the id of the request, for `deletion_postpone` the account key, for
+`breach_create`, `breach_update` and `breach_close` the id of the breach and for
+`register_export` the language. `admin_action`
 follows every change made in the panel, next to the event of the change itself
 (`local_block_set`, `password_link_created`, `sync_approved`, `dir_changed`, `dir_import` and
 others).
@@ -232,10 +237,14 @@ SPEC §27.2 (`server.mode = vault` or `standalone`).
 | `data_request_closed` | medium | `type`, `outcome` (`done` or `refused`), `by` (the employee or the token) |
 | `data_copy_prepared` | medium | `account` (the user name), `by` (the administrator or the token who formed the copy of data) |
 | `data_copy_downloaded` | medium | `account`, `by` (the person, or the administrator who downloads the copy of a written request) |
-| `data_deleted` | medium | `kind`, `count`, `rule`. `kind`: `copy` (a copy of data), `secrets` (the own password with its history and NT hash, the 2FA secret, the password links and the sign-in counters of an account), `log` (entries of the log of actions with personal data), `requests` (closed data requests), `history` (records of the history of the own directory), `group` (a group marked for deletion), `nt_hash` (NT hashes). `rule`: `downloaded` (the person downloaded the copy), `copy_available_days` (the copy was not downloaded in time), `grace_days` (the grace period after the loss of access, or after a mark for deletion, ended), `retention` (the end of the year of the record plus 12 months passed), `nt_hash` (the account left the group of `[vault.nt_hash]`, or the setting was turned off) |
+| `data_deleted` | medium | `kind`, `count`, `rule`. `kind`: `copy` (a copy of data), `secrets` (the own password with its history and NT hash, the 2FA secret, the password links and the sign-in counters of an account), `log` (entries of the log of actions with personal data), `requests` (closed data requests), `history` (records of the history of the own directory), `group` (a group marked for deletion), `nt_hash` (NT hashes), `breaches` (records of closed data breaches). `rule`: `downloaded` (the person downloaded the copy), `copy_available_days` (the copy was not downloaded in time), `grace_days` (the grace period after the loss of access, or after a mark for deletion, ended), `retention` (the end of the year of the record plus 12 months passed), `nt_hash` (the account left the group of `[vault.nt_hash]`, or the setting was turned off), `breach_log_days` (a data breach was closed longer ago than `privacy.breach_log_days`) |
 | `data_anonymised` | medium | `kind` (`account`), `count`, `rule`: `anonymise_after_days` (the term after the loss of access ended) or `grace_days` (a user marked for deletion, after the grace period) |
 | `deletion_postponed` | medium | `account` (the user name), `by` (the administrator or the token), `until` (the planned deletion is not run before this time) |
 | `deletion_held` | high | `count`: a pass of deletion touches more accounts than `privacy.mass_guard` and waits for the confirmation of an administrator. Sent once per held list |
 | `deletion_planned` | medium | `count` (accounts the next pass of deletion touches), `at` (when the pass runs). Sent once, about 24 hours before the pass |
+| `breach_created` | high | `id` (the record of the data breach), `by` (the administrator or the token) |
+| `breach_updated` | medium | `id`, `by`: a record of a data breach was changed |
+| `breach_closed` | medium | `id`, `by`: a data breach was closed with a summary |
+| `breach_reminder` | high | `id`, `ends` (when the 72-hour countdown ends). Sent once, when less than 24 hours of the countdown of an open breach are left; checked every hour |
 
-No event carries the text of the notice, the content of a copy of data, the account of a request, its comment, note or answer; the events of a copy and of a postponed deletion name the account; the events of deletion and anonymisation carry counts only.
+No event carries the text of the notice, the content of a record of a data breach, the content of a copy of data, the account of a request, its comment, note or answer; the events of a copy and of a postponed deletion name the account; the events of deletion and anonymisation carry counts only.

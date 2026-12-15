@@ -1,0 +1,100 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+<div class="head head-start">
+<nav class="crumbs" aria-label="{{.T "user.path"}}">{{template "crumbs" .Crumbs}}</nav>
+<h1>{{.Heading}}</h1>
+</div>
+{{if .Notice}}{{template "notice" .Notice}}{{end}}
+{{with .Countdown}}<section class="box {{if .Ended}}box-bad{{else}}box-warn{{end}} box-full" aria-labelledby="cd-h">
+{{template "icon-warning"}}<div class="box-body">
+<h2 id="cd-h">{{.Title}}</h2>
+<span>{{.Text}}</span>
+</div>
+</section>
+{{end}}{{if .ClosedTitle}}<section class="box box-ok box-large" aria-labelledby="cs-h">
+{{template "icon-check"}}<div class="box-body">
+<h2 id="cs-h">{{.ClosedTitle}}</h2>
+<span class="pre-line">{{.Summary}}</span>
+</div>
+</section>
+{{end}}{{with .Form}}<form class="form-medium form-large" method="post" action="{{if $.ID}}/privacy/breaches/save{{else}}/privacy/breaches/new{{end}}" data-once>
+{{template "csrf" $}}
+{{if $.ID}}<input type="hidden" name="id" value="{{$.ID}}">
+{{end}}<div class="field">
+<label for="what">{{$.T "breach.field.what"}}</label>
+<textarea class="input input-area" id="what" name="what" rows="3" maxlength="{{.MaxText}}" required{{if .WhatError}} aria-describedby="what-error" aria-invalid="true" autofocus{{end}}>{{.What}}</textarea>
+{{if .WhatError}}<span class="field-error" id="what-error">{{.WhatError}}</span>{{end}}
+</div>
+<div class="field field-start">
+<label for="found">{{$.T "breach.field.found"}}</label>
+<span class="hint" id="found-hint">{{$.T "breach.field.found_hint"}}</span>
+<input class="input input-date" id="found" name="found" type="datetime-local" required value="{{.Found}}" autocomplete="off" aria-describedby="found-hint{{if .FoundError}} found-error{{end}}"{{if .FoundError}} aria-invalid="true"{{if not .WhatError}} autofocus{{end}}{{end}}>
+{{if .FoundError}}<span class="field-error" id="found-error">{{.FoundError}}</span>{{end}}
+</div>
+<div class="field">
+<label for="data">{{$.T "breach.field.data"}}</label>
+<input class="input" id="data" name="data" type="text" maxlength="{{.MaxLine}}" value="{{.Data}}" autocomplete="off"{{if .DataError}} aria-describedby="data-error" aria-invalid="true"{{end}}>
+{{if .DataError}}<span class="field-error" id="data-error">{{.DataError}}</span>{{end}}
+</div>
+<div class="field">
+<label for="whose">{{$.T "breach.field.whose"}}</label>
+<input class="input" id="whose" name="whose" type="text" maxlength="{{.MaxLine}}" value="{{.Whose}}" autocomplete="off"{{if .WhoseError}} aria-describedby="whose-error" aria-invalid="true"{{end}}>
+{{if .WhoseError}}<span class="field-error" id="whose-error">{{.WhoseError}}</span>{{end}}
+</div>
+<div class="field">
+<label for="people">{{$.T "breach.field.people"}}</label>
+<span class="hint" id="people-hint">{{$.T "breach.field.people_hint"}}</span>
+<input class="input input-number" id="people" name="people" type="number" inputmode="numeric" min="0" max="{{.MaxPeople}}" step="1" required value="{{.People}}" autocomplete="off" aria-describedby="people-hint{{if .PeopleError}} people-error{{end}}"{{if .PeopleError}} aria-invalid="true"{{end}}>
+{{if .PeopleError}}<span class="field-error" id="people-error">{{.PeopleError}}</span>{{end}}
+</div>
+<div class="field">
+<label for="effects">{{$.T "breach.field.effects"}}</label>
+<textarea class="input input-area" id="effects" name="effects" rows="2" maxlength="{{.MaxText}}"{{if .EffectsError}} aria-describedby="effects-error" aria-invalid="true"{{end}}>{{.Effects}}</textarea>
+{{if .EffectsError}}<span class="field-error" id="effects-error">{{.EffectsError}}</span>{{end}}
+</div>
+<div class="field">
+<label for="measures">{{$.T "breach.field.measures"}}</label>
+<textarea class="input input-area" id="measures" name="measures" rows="2" maxlength="{{.MaxText}}"{{if .MeasuresError}} aria-describedby="measures-error" aria-invalid="true"{{end}}>{{.Measures}}</textarea>
+{{if .MeasuresError}}<span class="field-error" id="measures-error">{{.MeasuresError}}</span>{{end}}
+</div>
+<fieldset class="set">
+<legend>{{$.T "breach.field.authority"}}</legend>
+{{range .Authority}}<label class="choice"><input type="radio" name="authority" value="{{.Value}}"{{if .Checked}} checked{{end}}> {{.Label}}</label>
+{{end}}</fieldset>
+<fieldset class="set">
+<legend>{{$.T "breach.field.subjects"}}</legend>
+{{range .Subjects}}<label class="choice"><input type="radio" name="subjects" value="{{.Value}}"{{if .Checked}} checked{{end}}> {{.Label}}</label>
+{{end}}</fieldset>
+<div class="field">
+<label for="why">{{$.T "breach.field.why"}}</label>
+<span class="hint" id="why-hint">{{$.T "breach.field.why_hint"}}</span>
+<textarea class="input input-area" id="why" name="why" rows="2" maxlength="{{.MaxText}}" aria-describedby="why-hint{{if .WhyError}} why-error{{end}}"{{if .WhyError}} aria-invalid="true"{{end}}>{{.Why}}</textarea>
+{{if .WhyError}}<span class="field-error" id="why-error">{{.WhyError}}</span>{{end}}
+</div>
+<div class="actions">
+{{if $.ID}}<button class="btn" type="submit">{{$.T "breach.save"}}</button>
+{{else}}<button class="btn" type="submit">{{$.T "breach.new.submit"}}</button>
+<a class="btn-plain btn-bare" href="/privacy/breaches">{{$.T "action.cancel"}}</a>
+{{end}}</div>
+</form>
+{{end}}{{if .Open}}<section class="box box-large" aria-labelledby="cl-h">
+<h2 id="cl-h">{{.T "breach.close.title"}}</h2>
+<form class="form-fill" method="post" action="/privacy/breaches/close" data-once>
+{{template "csrf" .}}
+<input type="hidden" name="id" value="{{.ID}}">
+<div class="field">
+<label for="summary">{{.T "breach.close.summary"}}</label>
+<span class="hint" id="summary-hint">{{.T "breach.close.summary_hint"}}</span>
+<textarea class="input input-area" id="summary" name="summary" rows="3" maxlength="{{.Form.MaxText}}" required aria-describedby="summary-hint{{if .SummaryError}} summary-error{{end}}"{{if .SummaryError}} aria-invalid="true" autofocus{{end}}>{{.SummaryText}}</textarea>
+{{if .SummaryError}}<span class="field-error" id="summary-error">{{.SummaryError}}</span>{{end}}
+</div>
+<div class="actions">
+<button class="btn-plain" type="submit">{{.T "breach.close.submit"}}</button>
+</div>
+</form>
+</section>
+{{end}}</main>
+</div>
+{{template "foot" .}}{{end}}

@@ -76,6 +76,9 @@ func (s *session) confirm(action string) error {
 	return abortedError{action + ": aborted"}
 }
 
+// isSet reports whether the flag was given on the command line.
+func (s *session) isSet(name string) bool { return slices.Contains(s.set, name) }
+
 func upperFirst(s string) string {
 	if s == "" {
 		return s

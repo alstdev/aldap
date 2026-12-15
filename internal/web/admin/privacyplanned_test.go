@@ -96,7 +96,7 @@ func TestPlanned_MatchesMockup(t *testing.T) {
 		}
 		webtest.CheckNoInline(t, lang+"/planned", r.body)
 		sameText(t, lang+"/admin-privacy-planned.html", pageText(r.body, false), mockupText(t, lang, "admin-privacy-planned.html"),
-			requestsDiff[lang], []string{skipLink[lang]})
+			nil, []string{skipLink[lang]})
 
 		e = plannedEnv(t, lang, sampleHeld())
 		e.now = mockupPass(15).Add(7 * time.Hour)

@@ -12,13 +12,6 @@ import (
 	"aldap/internal/web/webtest"
 )
 
-// requestsDiff lists the sections of personal data the mockups draw that
-// later stages add.
-var requestsDiff = map[string][]string{
-	"en": {"Data breaches", "Compliance"},
-	"uk": {"Інциденти з даними", "Відповідність"},
-}
-
 // skipLink is the link to the content every page has and no mockup
 // draws.
 var skipLink = map[string]string{"en": "Skip to content", "uk": "Перейти до вмісту"}
@@ -37,7 +30,7 @@ func TestRequests_MatchesMockup(t *testing.T) {
 		}
 		webtest.CheckNoInline(t, lang+"/requests", r.body)
 		sameText(t, lang+"/admin-privacy-requests.html", pageText(r.body, false), mockupText(t, lang, "admin-privacy-requests.html"),
-			requestsDiff[lang], []string{skipLink[lang]})
+			nil, []string{skipLink[lang]})
 
 		// The mockup shows the answer being written.
 		answer := map[string]string{"en": "The position was corrected.", "uk": "Посаду виправлено."}[lang]

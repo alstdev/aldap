@@ -328,6 +328,10 @@ data_anonymised = "Personal data anonymised by a retention rule"
 deletion_postponed = "Planned deletion postponed"
 deletion_held = "Deletion held: too many accounts at once"
 deletion_planned = "Planned deletion in 24 hours"
+breach_created = "Data breach recorded"
+breach_updated = "Record of a data breach changed"
+breach_closed = "Data breach closed"
+breach_reminder = "Less than 24 hours left to notify the supervisory authority of a data breach"
 [event.lock_failures]
 one = "Temporary lock after {n} failed sign-in"
 other = "Temporary lock after {n} failed sign-ins"
@@ -652,6 +656,10 @@ other = "Password spraying suspected: {n} accounts from one address"
 cancel = "Cancel"
 
 [done]
+breach_recorded = "The breach is recorded."
+breach_saved = "The changes are saved."
+breach_closed = "The breach is closed."
+backup_marked = "The mark is saved."
 postponed = "The step is postponed. The list shows the next 7 days only."
 deletion_done = "The deletion is done."
 deletion_partial = "The deletion is done. The steps that could not run now remain in the list."
@@ -1649,6 +1657,8 @@ sections = "Sections of personal data"
 requests = "Requests"
 planned = "Planned deletion"
 notice = "Notice"
+breaches = "Data breaches"
+compliance = "Compliance"
 [privacy.notice]
 current = "Current version"
 version = "{n} of {date}"
@@ -1915,3 +1925,123 @@ other = "One pass concerns more than {n} accounts. Check the list: nothing is de
 [planned.held.text]
 one = "The pass of {date} concerns more than {n} account, so nothing was done."
 other = "The pass of {date} concerns more than {n} accounts, so nothing was done."
+
+[breach]
+lead = "Record every breach, even one that needs no notification. The 72-hour countdown concerns cases under the GDPR."
+record = "Record a breach"
+none = "No breaches are recorded."
+open = "Open"
+open_label = "Open the breach of {date}"
+save = "Save"
+[breach.col]
+what = "What happened"
+found = "Found out"
+people = "People"
+state = "State"
+[breach.state]
+closed = "Closed"
+open = "Open · {n} h left"
+last_hour = "Open · less than an hour left"
+ended = "Open · the 72-hour countdown has ended"
+[breach.new]
+title = "Record a breach"
+crumb = "New breach"
+submit = "Record the breach"
+[breach.field]
+what = "What happened"
+found = "When it was found out"
+found_hint = "The 72-hour countdown starts at this time."
+data = "Which data"
+whose = "Whose data"
+people = "How many people"
+people_hint = "If the exact number is unknown, give an estimate."
+effects = "Consequences"
+measures = "Measures taken"
+authority = "Supervisory authority"
+subjects = "The people whose data it is"
+why = "Reason for the decision"
+why_hint = "Why the authority and the people were notified or not."
+[breach.decision]
+notified = "Notified"
+not_notified = "Not notified"
+undecided = "Not decided yet"
+[breach.countdown]
+title = "72-hour countdown: {n} h left"
+last_hour = "72-hour countdown: less than an hour left"
+text = "It ends on {date} at {time}. If the case is under the GDPR, notify the supervisory authority by then or record why you do not."
+ended_title = "The 72-hour countdown has ended"
+ended_text = "It ended on {date} at {time}. If the case is under the GDPR and the supervisory authority is not notified yet, notify it without further delay and record the reasons for the delay."
+[breach.closed]
+title = "Breach closed on {date}"
+[breach.close]
+title = "Close the breach"
+summary = "Summary (required)"
+summary_hint = "What was done and what was changed so that it does not happen again."
+submit = "Close the breach"
+[breach.error]
+what = "Describe what happened."
+found = "Give a date and time no later than now."
+people = "Give a number from 0 to {n}."
+text = "At most {n} characters."
+line = "One line of at most {n} characters."
+summary = "Write a summary: what was done and what was changed."
+
+[compliance]
+lead = "What an administrator fills in or confirms. Gaps block nothing."
+fix = "Fix"
+fix_label = "Fix: {item}"
+mark = "Mark"
+tomorrow = "tomorrow"
+[compliance.col]
+item = "Item"
+state = "State"
+[compliance.state]
+done = "Done"
+action = "Action needed"
+unmarked = "Not marked"
+[compliance.item]
+controller = "Name of the controller and the contact for personal data questions"
+notice = "The notice is published and up to date"
+terms = "Retention terms are set"
+breached_list = "The check of passwords against a list of breaches is on"
+register = "The register of processing was exported after the last change of settings"
+requests = "Requests whose term runs out"
+backup = "The store is backed up"
+breaches = "No open breach whose 72-hour countdown has ended"
+[compliance.missing]
+controller_name = "the name of the controller"
+contact = "the contact for personal data questions"
+[compliance.note]
+missing = "Not set: {names}."
+unpublished = "No version is published."
+stale = "No new version is published."
+breached_off = "The check is off in the configuration of the server."
+unmarked = "The application cannot see this: mark it once you have made sure."
+marked = "Marked on {date} by {by}."
+[compliance.note.overdue]
+one = "{n} open breach whose 72-hour countdown has ended."
+other = "{n} open breaches whose 72-hour countdown has ended."
+[compliance.register]
+title = "Register of processing"
+text = "A document built from the settings: the controller and the contact, the purpose and the ground, categories of people and data, recipients, terms, the log of actions with personal data and how it is kept, administrators with their roles, protection measures."
+last = "Last exported on {date}."
+never = "The register has not been exported yet."
+submit = "Export the register"
+[compliance.term.consider]
+one = "{n} request must be considered by {date}."
+other = "{n} requests must be considered by {date}."
+[compliance.term.consider_today]
+one = "{n} request must be considered today."
+other = "{n} requests must be considered today."
+[compliance.term.consider_late]
+one = "{n} request was not considered in time: the term ended on {date}."
+other = "{n} requests were not considered in time: the term ended on {date}."
+[compliance.term.fulfill]
+one = "{n} request must be fulfilled by {date}."
+other = "{n} requests must be fulfilled by {date}."
+[compliance.term.fulfill_today]
+one = "{n} request must be fulfilled today."
+other = "{n} requests must be fulfilled today."
+[compliance.term.fulfill_late]
+one = "{n} request was not fulfilled in time: the term ended on {date}."
+other = "{n} requests were not fulfilled in time: the term ended on {date}."

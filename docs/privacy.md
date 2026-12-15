@@ -1,0 +1,121 @@
+# Personal data
+
+The personal data section of ALDAP (`SPEC.md` §27) gives people and administrators what the law
+requires and nothing beyond it. The rules it follows and what stays the responsibility of the
+company are in [legal.md](legal.md). This file describes how the section works.
+
+## Where it works
+
+| Mode | The section |
+|---|---|
+| `proxy` without `[store]` | nothing: no route, page or file |
+| `proxy` with `[store]` | only the log of actions with personal data, which records the views of the card of a user |
+| `vault`, `standalone` | everything below |
+
+Every page and call of the section is for the role `admin` only. In the console it is the menu
+item «Personal data» with five tabs: «Requests», «Planned deletion», «Data breaches», «Notice»
+and «Compliance». Every action of the console is also a command of `aldapctl privacy`
+([aldapctl.md](aldapctl.md)) and a call of the API ([api.md](api.md) «Privacy»). Every download
+from the console asks for a 2FA code each time.
+
+## Settings
+
+The keys of `[privacy]` are listed in [config.md](config.md). `controller_name`, `contact` and
+the terms can also be changed in the console (Settings) or with `aldapctl privacy settings set`;
+the stored values take precedence over the configuration file. The terms in force are those of
+the published notice; a change of a setting marks the notice out of date until the next
+version is published.
+
+## Data processing notice
+
+The notice is built from the settings: the controller and the contact, the data, the source, the
+purpose and the ground, the recipients (the applications with their fields and the notification
+channels), the terms. The administrator writes the introduction, «Where the data are kept» and
+«Transfer abroad» in Ukrainian and English. Each publication is a new version. A person reads
+the version in force once, after the sign-in to the user page or in the password link flow;
+the record of acknowledgement is kept until the account is anonymised. `/notice` shows the
+version in force without a sign-in.
+
+## Requests of people
+
+A person sends a request on the user page: a copy of data, a correction, a deletion or a
+restriction, an objection. An administrator registers a written request for any account, one
+without access included. One request of each type can be open for a person. The terms come
+from the law and have no setting: to consider and to fulfill. A request changes nothing by
+itself: an administrator decides and closes it as done or refused with an answer. The user page
+shows the date of the answer and, once closed, the banner «There is an answer to your request»;
+no letter is sent to the person.
+
+A copy of data is formed only for a request and only by an administrator, with a 2FA code. It
+is one HTML file without scripts, styles or external resources, kept encrypted in the store for
+`copy_available_days`. The person downloads it once with the password and the 2FA code; the copy
+of a written request is downloaded by the administrator.
+
+## Log of actions with personal data
+
+The core records collecting, changes, views of the card of a user, exports, forming and
+downloading a copy, deletion and anonymisation: when, who, the role, the purpose and the ground.
+A record cannot be changed or deleted. Only an administrator sees the full record, on the card
+of a user; the person sees the date, the action and the purpose in the copy of their data. The
+log is kept until the end of the year after the year of the record.
+
+## Terms and planned deletion
+
+Nothing is deleted at the moment an account loses access. For `grace_days` everything is kept
+and access can be given back. Then the secrets of the account go: the own password with its
+history, the 2FA secret, the NT hash, the links. After `anonymise_after_days` everything that
+identifies the person goes; the `entryUUID` and the numbers stay. The tab «Planned deletion»
+shows the next seven days; «Postpone» puts a step off with a reason. A pass that touches more
+than `mass_guard` accounts waits for a confirmation with a 2FA code. Every deletion emits
+`data_deleted` or `data_anonymised`, and the store files are rewritten after it.
+
+## Data breaches
+
+Every breach of the security of personal data is recorded in the journal, also one that needs
+no notification. A record holds what happened, when the controller learned of it, what data and
+whose, how many people (an estimate when unknown), the effects, the measures, the decisions on
+notifying the supervisory authority and the people, and why.
+
+- The 72-hour countdown runs from the time of learning: it is the term of the notification of
+  the supervisory authority under the GDPR, for the cases the GDPR covers. The law of Ukraine
+  sets no duty to notify the Commissioner of a breach.
+- When a breach is recorded, the notification channels get `breach_created`; when less than 24
+  hours of the countdown of an open breach are left, `breach_reminder` once. Both are in the
+  default events of a channel. No event carries the content of a record.
+- Once the countdown has ended, the page of an open breach asks to notify the authority
+  without further delay and to record the reasons for the delay in «Reason for the decision».
+- A breach is closed with a summary: what was done and changed so that it does not happen
+  again. A closed breach can still be corrected and cannot be closed again.
+- The records are kept for `breach_log_days` after a breach is closed.
+
+## Register of processing
+
+The register of processing activities is a Markdown document built from the settings: the
+controller and the contact, the purposes and the ground, the categories of people and data, the
+recipients, the transfer abroad, the terms, the log of actions with personal data and how it is
+kept, the administrators of the console with their roles (the emergency administrator
+included), the security measures. It is exported in the console (in the language of the page,
+with a 2FA code) or with `aldapctl privacy register --lang en|uk`. Every export is recorded;
+the compliance page asks for a new one once the settings change.
+
+## Compliance
+
+The tab «Compliance» lists what the administrator fills in or confirms. Each item is «Done»,
+«Action needed» or, for the backup, «Not marked», with what is missing and a link to the
+place of the fix. The page blocks nothing.
+
+1. The name of the controller and the contact for personal data questions are set.
+2. The notice is published and not out of date.
+3. The terms are set (always: the defaults apply).
+4. The check of passwords against known leaks is on.
+5. The register was exported after the last change of the settings.
+6. There are requests whose term is near or has ended.
+7. The store is backed up: the application cannot see this, so the administrator marks it once.
+8. No open data breach has an ended 72-hour countdown.
+
+## What the section does not do
+
+ALDAP does not decide on the legal ground, does not send letters to people, does not notify the
+supervisory authority, does not clean backup copies of the store or logs kept outside it, and
+does not record each LDAP read of an application. What the company does itself is listed in
+[legal.md](legal.md) «What the company does outside the application».
