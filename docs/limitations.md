@@ -15,6 +15,7 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
 | **`vault` mode under Podman Compose with a real Keyholder** (SPEC §16, §20) | `deploy/compose/vault.yml` checked by tests of its files and by `docker compose config`; the Keyholder is a stand-in in the tests. Not started under Podman | The manual checklist in `docs/AUDIT.md`, «Stage 25e» |
 | **Linux servers other than Ubuntu 24.04 LTS** (SPEC §29.6) | `make integration-linux` signs in to a server with the SSSD and OpenSSH packages of Ubuntu 24.04 LTS set up by docs/standalone.md «Connecting a Linux server». Debian has the same PAM layout but was not run; the RHEL family sets up PAM with `authselect`, which the guide does not cover | The steps and checks of the guide on that system |
 | **Memory of `standalone` under load in a container** | `make integration-load` measures one process (ALDAP and its test client) with the `GOMEMLIMIT` of `deploy/compose/standalone.yml` set by the test and compares its peak resident memory with `mem_limit`; the limit of a cgroup is not applied (docs/standalone.md «Load») | `docker stats` of the `aldap` container during an import and a burst of binds |
+| **`podman compose` on a host** | CI runs the core of `deploy/quickstart/compose.yml` with Podman 4.9.3 (`ubuntu-24.04`, rootless, Docker Compose as the provider of `podman compose`) and with Docker on every pull request and nightly: the socket directory and `aldapctl status` (`scripts/check-socket-dir.sh`). Other providers (`podman-compose`) are not run | `podman compose -f <file> up -d`, then `podman compose exec aldap aldapctl status` |
 | **`standalone` under Podman Compose** | `deploy/compose/standalone.yml` started with Docker Compose and the `plain` images in the build environment; no Podman there | `podman compose -f standalone.yml` by docs/web.md «Standalone» |
 | **DHI image build** | tags pinned from the public DHI build log (`docs/DECISIONS.md` «DHI tags»); the agent environment cannot reach `dhi.io`. CI builds it nightly and in the release dry run when `DHI_USERNAME`/`DHI_TOKEN` exist | `make docker-dhi` after `docker login dhi.io` |
 
@@ -48,8 +49,9 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
   upstream is down leaves replica profiles without a copy (`unavailable`) until either returns.
 - **A copy on disk is tied to its configuration:** after a change of the profile or upstream section,
   or an upgrade that encodes the copy differently, it is not read and the profile waits for a sync.
-- **`kind = "generic"` has no disabled or expired state:** only the selection is checked (OPEN in
-  docs/DECISIONS.md).
+- **`kind = "generic"` has no expired state, and a disabled one only with `disabled_filter`:** the
+  filter names the attribute the directory marks a disabled account with; an end date of such an
+  account is not read.
 - **`lockoutTime` stays set in AD after a lockout ends** until the next successful logon or an
   administrator clears it; with `directory.respect_lockout = true` such an account is refused until
   the next sync that sees it cleared.
@@ -217,9 +219,6 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
 - **Binds with own passwords are bound by the processor:** each computes one hash of `vault.hash`
   (64 MiB, at most `max_parallel` at once); on 4 CPUs about 12 per second. Further binds wait up to
   5 s and are then answered busy.
-- **The groups of the own directory are not `posixGroup` for the profiles** (docs/DECISIONS.md
-  «`posixGroup` of the groups of the own directory», open): a Linux server gets groups only as
-  virtual groups with their own `gid_number`.
 
 ## Agent build environment only
 

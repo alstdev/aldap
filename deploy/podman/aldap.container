@@ -48,7 +48,7 @@ NoNewPrivileges=true
 # The host user becomes uid/gid 65532 (the image user) inside the container,
 # so files of the host user (0600 configuration, CA keys) stay readable.
 UserNS=keep-id:uid=65532,gid=65532
-Tmpfs=/run/aldap:rw,size=8m,mode=0700,uid=65532,gid=65532
+Tmpfs=/run/aldap:rw,size=8m,mode=0700,U
 
 # Configuration: mount the DIRECTORY, read-only. A single-file bind mount
 # breaks when an editor saves by writing a new file and renaming it (the

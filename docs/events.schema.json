@@ -22,6 +22,7 @@
         "api_call", "startup", "shutdown",
         "store_locked", "store_unlocked", "local_block_set", "local_block_removed",
         "sync_held", "sync_approved", "sync_rejected", "sync_expiry_warning", "store_keys_migrated",
+        "store_backup_done", "store_backup_failed",
         "password_set", "password_changed", "password_captured",
         "password_link_created", "password_link_used", "password_link_revoked",
         "totp_enrolled", "totp_reset", "self_enrolled",
@@ -302,6 +303,37 @@
             "properties": {
               "id": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
               "by": { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "store_backup_done" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["file", "bytes"],
+            "additionalProperties": false,
+            "properties": {
+              "file": { "type": "string", "pattern": "^aldap-store-[0-9]{8}T[0-9]{6}Z\\.tar$" },
+              "bytes": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "store_backup_failed" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["reason"],
+            "additionalProperties": false,
+            "properties": {
+              "reason": { "enum": ["dir", "write", "rotate"] }
             }
           }
         }

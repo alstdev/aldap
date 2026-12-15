@@ -23,6 +23,14 @@ dir = "/var/lib/aldap/store"
 half1_file = "/run/secrets/store_half1"
 half2_file = "/run/secrets/store_half2"
 
+# Scheduled copies of the store (docs/vault.md, "Scheduled copies"): every
+# day, the last 14 kept, into the volume aldap-backups. A copy holds the
+# encrypted files only and opens with the same two key halves.
+[store.backup]
+dir = "/var/backups/aldap"
+# every = "24h"
+# keep  = 14
+
 # The second half from a Keyholder on another host instead of a file
 # (docs/vault.md, "Second half from a Keyholder"): remove half2_file above,
 # uncomment these lines and the secret keyholder_key in vault.yml.

@@ -100,6 +100,8 @@ SPEC §23.4 (docs/vault.md).
 | `sync_approved`, `sync_rejected` | medium | `profile`, `before`, `lost`, `percent`, `by` |
 | `sync_expiry_warning` | high | `profile`, `before`, `changed`, `percent`, `earliest` (RFC 3339): an applied sync set an end date, or moved one earlier, for more than `directory.guard_percent` of at least `directory.guard_min_users` accounts; the sync is not held, `earliest` is the nearest new date |
 | `store_keys_migrated` | medium | `upstream`, `moved`, `left`: the records of the accounts of a `kind = "generic"` upstream moved to the keys of its `id_attribute` in one transaction; `left` counts the records whose account the copy no longer has (they keep the old key and are shown on the overview) |
+| `store_backup_done` | low | `file` (the name of the copy in `[store.backup] dir`), `bytes`: a scheduled copy was written, checked and renamed (SPEC §16.1) |
+| `store_backup_failed` | high | `reason`: `dir` (the directory of copies is missing or not a directory), `write` (the copy was not written or did not pass the check; nothing is left of it), `rotate` (the copy was made, an older one was not removed). The copies already there stay |
 
 The blocked account is the envelope field `account` (hashed to `account_hash` with
 `hash_accounts = true`), not a `data` field: the bus hashes only the envelope field.
@@ -129,8 +131,8 @@ SPEC §25.8, §29.1 (docs/standalone.md).
 A change that changes nothing sends no event. The schema also lists `field` for `kind` and
 `restore` for `action`, which the own directory does not send yet.
 
-`store_locked`, `local_block_set`, `sync_held` and `sync_expiry_warning` are in the default `events` of
-`[[notify.channel]]`.
+`store_locked`, `local_block_set`, `sync_held`, `sync_expiry_warning` and `store_backup_failed` are in
+the default `events` of `[[notify.channel]]`.
 
 ## Own-password events
 

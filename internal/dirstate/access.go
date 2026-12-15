@@ -92,6 +92,11 @@ func (a *Account) Name() string {
 // Disabled reports the ACCOUNTDISABLE flag.
 func (a *Account) Disabled() bool { return a.UAC&uacAccountDisable != 0 }
 
+// MarkDisabled sets the ACCOUNTDISABLE flag: an account of a generic
+// directory that matches [upstream] disabled_filter (SPEC §3), so Refusal
+// reads it like a disabled Active Directory account.
+func (a *Account) MarkDisabled() { a.UAC |= uacAccountDisable }
+
 // ExpiresAt returns the end of the account (ok = false: never expires).
 func (a *Account) ExpiresAt() (time.Time, bool) { return FileTime(a.Expires) }
 

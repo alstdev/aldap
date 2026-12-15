@@ -82,6 +82,11 @@ type ComplianceItem struct {
 	Requests []TermCount `json:"requests,omitempty"`
 	// Marked is the confirmation of a backup (CheckBackup).
 	Marked *Mark `json:"marked,omitempty"`
+	// Scheduled tells that the core writes scheduled copies of the store
+	// ([store.backup]); LastBackup is the last successful one
+	// (CheckBackup).
+	Scheduled  bool       `json:"scheduled,omitempty"`
+	LastBackup *time.Time `json:"last_backup,omitempty"`
 	// Overdue counts the open breaches whose countdown ended
 	// (CheckBreaches).
 	Overdue int `json:"overdue,omitempty"`
@@ -93,6 +98,19 @@ type ComplianceBasis struct {
 	// BreachedCheck tells that new passwords are compared with a list of
 	// breached ones (vault.policy).
 	BreachedCheck bool
+	// Backup is the state of the scheduled copies of the store.
+	Backup BackupState
+}
+
+// BackupState is what the compliance page takes of the scheduled copies
+// of the store (SPEC §16.1).
+type BackupState struct {
+	// On: [store.backup] is configured.
+	On bool
+	// Last is the last successful copy; nil while there is none.
+	Last *time.Time
+	// Stale: the last successful copy is older than twice the interval.
+	Stale bool
 }
 
 // Compliance returns the items of the page.
@@ -150,9 +168,15 @@ func (s *Service) Compliance(ctx context.Context, cb ComplianceBasis) ([]Complia
 	if err != nil {
 		return nil, err
 	}
-	it = ComplianceItem{ID: CheckBackup, State: StateDone, Marked: mark}
-	if mark == nil {
-		it.State = StateUnmarked
+	switch {
+	case cb.Backup.On:
+		// The scheduled copies mark the item themselves; a stale one
+		// is a gap.
+		it = gap(ComplianceItem{ID: CheckBackup, Scheduled: true, LastBackup: cb.Backup.Last}, cb.Backup.Stale)
+	case mark != nil:
+		it = ComplianceItem{ID: CheckBackup, State: StateDone, Marked: mark}
+	default:
+		it = ComplianceItem{ID: CheckBackup, State: StateUnmarked}
 	}
 	out = append(out, it)
 

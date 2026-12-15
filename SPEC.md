@@ -477,7 +477,7 @@ SIGTERM/`aldapctl stop`: закрити listener'и, дочекатись акт
 | `honeytoken` | high | `{account, op: bind|search}` |
 | `search` | low | `{base, scope, filter_norm, attrs_requested[], attrs_denied[], results, upstream_queries, cache_hit, denied_terms[]}` |
 | `op_denied` | medium | `{op: add|modify|delete|modrdn|compare|extended, oid}` |
-| `session_summary` | low | `{binds_ok, binds_fail, searches, results_total, denied, duration_ms, bytes_in, bytes_out, fingerprint}` |
+| `session_summary` | low | `{binds_ok, binds_fail, searches, results_total, denied, duration_ms, bytes_in, bytes_out, fingerprint, key_exchange}` (`key_exchange` — лише для з'єднання з TLS, §9) |
 | `rate_limited` | low | `{target, key, rps}` |
 | `tarpit` | low | `{ip, conns}` |
 | `lockdown` | high | `{state: on|off, source}` |
@@ -538,7 +538,7 @@ OpenAPI 3.1 у `docs/openapi.yaml` (нормативний; код і тести
 ## 9. Безпека
 
 - Процес: non-root (UID 65532 у DHI static), read-only FS, `cap_net_bind_service` або порти > 1024 з мапінгом у compose; seccomp-профіль `deploy/seccomp.json`.
-- Обмін ключами TLS — типовий список Go: спершу постквантові гібриди (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024), далі класичні. `CurvePreferences` не задається ніде — у ядрі, вебі, `aldapctl`, `aldap-keyholder`, `aldap-passwd` і клієнтах upstream (тест). Обмін ключами кожного з'єднання видно в події чи метриці.
+- Обмін ключами TLS — типовий список Go: спершу постквантові гібриди (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024), далі класичні. `CurvePreferences` не задається ніде — у ядрі, вебі, `aldapctl`, `aldap-keyholder`, `aldap-passwd` і клієнтах upstream (тест). Обмін ключами кожного з'єднання видно в метриках `tls_key_exchange_total` (клієнти) і `upstream_tls_key_exchange_total` (upstream) та в полі `key_exchange` події `session_summary`.
 - TLS: мін. 1.2, набори шифрів Go-дефолт без RC4/3DES; серверний сертифікат ECDSA P-256 (дефолт) або RSA-2048 (`tls.key_type`), строк 825 днів (вбудований CA — 10 років); приватні ключі 0600.
 - Паролі client_bind зберігаються у пам'яті як argon2id-хеш (параметри: t=3, m=64MiB, p=4), порівняння constant-time; у конфігурації — plaintext (бо застосунок все одно шле plaintext), але підтримується `client_bind.password_hash = "$argon2id$..."` як альтернатива.
 - Пам'ять: паролі user bind — `[]byte`, обнуляються після використання; не потрапляють у рядки логів/подій/panic traces (recover-обгортка редагує).
@@ -577,7 +577,7 @@ OpenAPI 3.1 у `docs/openapi.yaml` (нормативний; код і тести
 
 ## 11. Спостережуваність
 
-Prometheus-метрики (префікс `aldap_`): `connections_active{profile}`, `binds_total{profile,result}`, `bind_duration_seconds{profile}`, `searches_total{profile,cache}`, `search_results{profile}` (histogram), `upstream_queries_total{upstream,server,op,result}`, `upstream_latency_seconds{upstream,server,op}`, `upstream_up{upstream,server}`, `locks_active{target}`, `attack_active{kind}`, `events_total{event}`, `events_dropped_total{sink}`, `notify_total{channel,result}`, `cache_entries{profile}`, `replica_age_seconds{profile}`, `profile_cost{profile}` (histogram upstream_queries на один клієнтський запит), `cert_expiry_seconds{listener}`, `build_info`.
+Prometheus-метрики (префікс `aldap_`): `connections_active{profile}`, `binds_total{profile,result}`, `bind_duration_seconds{profile}`, `searches_total{profile,cache}`, `search_results{profile}` (histogram), `upstream_queries_total{upstream,server,op,result}`, `upstream_latency_seconds{upstream,server,op}`, `upstream_up{upstream,server}`, `locks_active{target}`, `attack_active{kind}`, `events_total{event}`, `events_dropped_total{sink}`, `notify_total{channel,result}`, `cache_entries{profile}`, `replica_age_seconds{profile}`, `profile_cost{profile}` (histogram upstream_queries на один клієнтський запит), `cert_expiry_seconds{listener}`, `tls_key_exchange_total{profile,group}` і `upstream_tls_key_exchange_total{upstream,server,group}` (обмін ключами TLS, §9; `group=none` — TLS 1.2 без (EC)DHE), `build_info`.
 
 Текстовий лог демона (stdout/journald) — про роботу процесу, не аудит; `log_format=json` для збирачів.
 
@@ -979,6 +979,7 @@ RFC 6238: SHA-1, 6 цифр, крок 30 с, приймається поточн
 | `settings_changed` | medium | `{keys[], by}` |
 | `sync_expiry_warning` | high | `{profile, before, changed, percent, earliest}` |
 | `store_keys_migrated` | medium | `{upstream, moved, left}` |
+| `store_backup_done` / `store_backup_failed` | low / high | `{file, bytes}` / `{reason: dir\|write\|rotate}` (§16.1) |
 
 `bind_fail.reason` доповнюється значеннями `blocked_local`, `no_local_password`, `totp_not_enrolled`, `totp_invalid`, `store_locked`. `bind_ok.data` — полем `via: local|directory`. Паролі, коди 2FA, коди посилань, секрети TOTP у події не потрапляють.
 
@@ -1004,7 +1005,7 @@ RFC 6238: SHA-1, 6 цифр, крок 30 с, приймається поточн
 ### 23.4 Сповіщення
 - Новий `channel.type = "ntfy"`: `server`, `topic`, `token[_file]` (необов'язковий), `priority`. Формат запиту — за офіційною документацією сервісу.
 - `telegram`, `virola`, `ntfy` описуються в документації як шаблони вебхука. Чинні конфігурації працюють без змін.
-- Перелік дефолтних подій каналу доповнюється `store_locked`, `sync_held`, `local_block_set`, `sync_expiry_warning` (§17.3).
+- Перелік дефолтних подій каналу доповнюється `store_locked`, `sync_held`, `local_block_set`, `sync_expiry_warning` (§17.3) і `store_backup_failed` (§16.1).
 
 ---
 

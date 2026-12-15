@@ -207,7 +207,7 @@ ExecStart=/usr/bin/podman run --cidfile=/run/user/1001/%N.cid --cgroups=split --
     --name aldap-app --sdnotify=conmon --network=pasta \
     --read-only --cap-drop=all --security-opt=no-new-privileges \
     --userns=keep-id:uid=65532,gid=65532 \
-    --tmpfs /run/aldap:rw,size=8m,mode=0700,uid=65532,gid=65532 \
+    --tmpfs /run/aldap:rw,size=8m,mode=0700,U \
     -v /home/aldap/.config/aldap:/etc/aldap:ro,Z -v aldap-state:/var/lib/aldap:U,Z \
     --secret ad_pass,type=mount,uid=65532,gid=65532,mode=0400 \
     --secret app_bind,type=mount,uid=65532,gid=65532,mode=0400 \
@@ -245,7 +245,7 @@ Keys as listed in podman-container.unit(5) ([podman-systemd.unit][quadlet]); the
 | `ReadOnly=true` | Read-only root file system (`ReadOnlyTmpfs` defaults to true: tmpfs on `/tmp`, `/run`, …). |
 | `DropCapability=all`, `NoNewPrivileges=true` | No capabilities, no privilege gain. |
 | `UserNS=keep-id:uid=65532,gid=65532` | The host user is the image user inside the container: host files (0600 configuration, CA keys) stay readable without making them world-readable. |
-| `Tmpfs=/run/aldap…` | IPC socket of `aldapctl` (`[server] ipc_socket = "/run/aldap/aldap.sock"`). |
+| `Tmpfs=/run/aldap:rw,size=8m,mode=0700,U` | IPC socket of `aldapctl` (`[server] ipc_socket = "/run/aldap/aldap.sock"`). `U` gives the directory to the container user (65532), mode `0700`: Podman refuses the `uid=`/`gid=` options of a tmpfs (*unknown mount option*). |
 | `Volume=%h/.config/aldap:/etc/aldap:ro,Z` | Configuration **directory**, read-only (below). |
 | `Volume=aldap-state:/var/lib/aldap:U,Z` | Built-in CA, certificates, event files; `U` gives the volume to the container user. |
 | `Secret=<name>,type=mount,uid=65532,gid=65532,mode=0400` | Podman secrets at `/run/secrets/<name>`, readable by ALDAP only. |
@@ -354,6 +354,14 @@ profile on `${ALDAP_LDAPS_PORT:-1636}`), and ALDAP keeps listening on 636 inside
 `sysctls: net.ipv4.ip_unprivileged_port_start: 0` applies to the container's own network
 namespace only. The client address caveat of [Network](#network-keep-the-client-ip) applies to
 Compose: a Compose project uses its own network.
+
+The IPC socket of `aldapctl` lives in `/run/aldap`, open to the core only (owner 65532, mode
+`0700`). The Compose files mount a named volume there (`aldap-run`), which takes the owner and
+the mode of that directory of the image under Docker and under Podman; they set no `uid=`/`gid=`
+options, which Podman refuses for a tmpfs, and no directory writable by everyone. CI checks it on
+every pull request and nightly with Podman 4.9.3 and Docker (`scripts/check-socket-dir.sh`: the
+core of the quick start creates its socket there and `aldapctl status` answers through it; under
+Podman the same core also runs with the `/run/aldap` options of the Quadlet unit).
 
 ## Checks after start
 

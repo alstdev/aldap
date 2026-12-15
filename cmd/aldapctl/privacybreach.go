@@ -64,7 +64,9 @@ type complianceItem struct {
 		At time.Time `json:"at"`
 		By string    `json:"by"`
 	} `json:"marked"`
-	Overdue int `json:"overdue"`
+	Scheduled  bool       `json:"scheduled"`
+	LastBackup *time.Time `json:"last_backup"`
+	Overdue    int        `json:"overdue"`
 }
 
 type complianceView struct {
@@ -383,7 +385,7 @@ var complianceTitles = map[string]string{
 	"breached_list": "the check of passwords against a list of breaches is on",
 	"register":      "the register of processing was exported after the last change of settings",
 	"requests":      "requests whose term runs out",
-	"backup":        "the store is backed up (a mark of the administrator)",
+	"backup":        "the store is backed up (scheduled copies, or a mark of the administrator)",
 	"breaches":      "no open breach whose 72-hour countdown has ended",
 }
 
@@ -431,16 +433,32 @@ func complianceNote(it *complianceItem) string {
 		}
 		return strings.Join(out, "; ")
 	case "backup":
-		if it.Marked != nil {
-			return "marked " + it.Marked.At.Local().Format(time.DateOnly) + " by " + it.Marked.By
-		}
-		return "the application cannot see this: «privacy compliance mark-backup» once you made sure"
+		return backupNote(it)
 	case "breaches":
 		if it.Overdue > 0 {
 			return fmt.Sprintf("%d open; see «privacy breaches»", it.Overdue)
 		}
 	}
 	return ""
+}
+
+// backupNote explains the item of the backup: the scheduled copies, or
+// the mark of the administrator.
+func backupNote(it *complianceItem) string {
+	if it.Scheduled {
+		last := "none yet"
+		if it.LastBackup != nil {
+			last = it.LastBackup.Local().Format(time.DateTime)
+		}
+		if it.State == "action" {
+			return "scheduled copies are failing; the last successful one: " + last + "; check the directory of copies"
+		}
+		return "scheduled copies; the last one: " + last
+	}
+	if it.Marked != nil {
+		return "marked " + it.Marked.At.Local().Format(time.DateOnly) + " by " + it.Marked.By
+	}
+	return "the application cannot see this: «privacy compliance mark-backup» once you made sure"
 }
 
 // cmdPrivacyCompliance shows the compliance page.

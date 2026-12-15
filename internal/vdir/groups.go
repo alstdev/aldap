@@ -40,6 +40,10 @@ type member struct {
 type groupData struct {
 	g       *profile.Group
 	members []member // sorted by virtual DN
+	// gid is the gidNumber of a posixGroup that takes the number of its
+	// group of the own directory (profile.Group.OwnGID, SPEC §25.6): read
+	// with the membership, so a changed number is in the same snapshot.
+	gid int
 }
 
 // membership is the cached result of evaluating every virtual group
@@ -112,6 +116,13 @@ func (d *Directory) computeMembership(ctx context.Context, users []upstream.Entr
 	}
 	for i, g := range d.rules.Groups() {
 		gd := &groupData{g: g}
+		if g.OwnGID {
+			gid, err := d.ownGroupGID(ctx, g)
+			if err != nil {
+				return nil, fmt.Errorf("group %s: %w", g.Name, err)
+			}
+			gd.gid = gid
+		}
 		for _, mb := range sets[i] {
 			mb.dn = d.virtualUserDN(mb.rdn, mb.guid, mb.up, rdns[strings.ToLower(mb.rdn)] > 1)
 			gd.members = append(gd.members, *mb)
@@ -125,6 +136,27 @@ func (d *Directory) computeMembership(ctx context.Context, users []upstream.Entr
 		sort.Strings(m.userGroups[k])
 	}
 	return m, nil
+}
+
+// ownGroupGID reads the gidNumber of the one group of the own directory a
+// posixGroup takes its number from (SPEC §25.6). A group that is missing or
+// has no number leaves the virtual group without gidNumber, with a warning:
+// a Linux client then ignores the group instead of taking a wrong number.
+func (d *Directory) ownGroupGID(ctx context.Context, g *profile.Group) (int, error) {
+	if d.src == nil || len(g.ADGroups) != 1 {
+		return 0, nil
+	}
+	r, err := d.src.Search(ctx, upstream.SearchRequest{Base: g.ADGroups[0], Scope: upstream.ScopeBase, Filter: ldapfilter.True(), Attrs: []string{"gidNumber", "objectClass"}})
+	if err != nil && !ldap.IsErrorWithCode(err, ldap.LDAPResultNoSuchObject) {
+		return 0, err
+	}
+	if err == nil && len(r.Entries) == 1 && isGroup(r.Entries[0]) {
+		if n, perr := strconv.Atoi(r.Entries[0].First("gidNumber")); perr == nil && n > 0 {
+			return n, nil
+		}
+	}
+	d.log.Warn("virtual posixGroup has no gidNumber: its group of the own directory is missing or has no number", "group", g.Name, "dn", g.ADGroups[0])
+	return 0, nil
 }
 
 // groupMembers evaluates one group: (bases+filter) ∪ ad_groups ∪ include −
@@ -476,7 +508,12 @@ func (d *Directory) groupEntry(gd *groupData) *entry {
 		e.add("sAMAccountName", g.Name)
 		e.add("groupType", "-2147483646")
 	case "posixGroup":
-		e.add("gidNumber", strconv.Itoa(g.GIDNumber))
+		switch {
+		case !g.OwnGID:
+			e.add("gidNumber", strconv.Itoa(g.GIDNumber))
+		case gd.gid > 0:
+			e.add("gidNumber", strconv.Itoa(gd.gid))
+		}
 		for _, mb := range members {
 			e.add(profile.AttrMemberUID, mb.rdn)
 		}

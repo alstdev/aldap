@@ -52,6 +52,12 @@ const (
 	SyncRejected      = "sync_rejected"
 	SyncExpiryWarning = "sync_expiry_warning"
 	StoreKeysMigrated = "store_keys_migrated"
+	// StoreBackupDone reports a scheduled copy of the store (SPEC §16.1):
+	// its file name and size.
+	StoreBackupDone = "store_backup_done"
+	// StoreBackupFailed reports a scheduled copy that was not made, or a
+	// rotation that failed; the copies already there stay.
+	StoreBackupFailed = "store_backup_failed"
 
 	PasswordSet     = "password_set"
 	PasswordChanged = "password_changed"

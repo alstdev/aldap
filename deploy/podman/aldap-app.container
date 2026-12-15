@@ -33,7 +33,7 @@ ReadOnly=true
 DropCapability=all
 NoNewPrivileges=true
 UserNS=keep-id:uid=65532,gid=65532
-Tmpfs=/run/aldap:rw,size=8m,mode=0700,uid=65532,gid=65532
+Tmpfs=/run/aldap:rw,size=8m,mode=0700,U
 
 Volume=%h/.config/aldap:/etc/aldap:ro,Z
 Volume=aldap-state:/var/lib/aldap:U,Z

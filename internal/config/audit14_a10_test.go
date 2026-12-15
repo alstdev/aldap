@@ -520,8 +520,8 @@ func TestAudit14_A10_DefaultsMatchSpec(t *testing.T) {
 		"events.webhook.batch_size": 100, "events.webhook.batch_interval": d(2 * time.Second), "events.webhook.timeout": d(5 * time.Second), "events.webhook.retry.max": 5,
 		"events.webhook.retry.backoff": d(time.Second), "events.webhook.retry.max_backoff": d(60 * time.Second), "events.webhook.queue_size": 10000, "events.webhook.on_overflow": "drop_oldest",
 		"notify.cooldown": d(10 * time.Minute), "notify.digest_interval": d(15 * time.Minute), "notify.channel.parse_mode": "MarkdownV2", "notify.channel.api_base": "https://api.telegram.org", "notify.channel.method": "POST",
-		// SPEC §8.4 plus §23.4 (with §17.3), §27.4, §27.5 and §27.10.
-		"notify.channel.events": "attack_start,attack_summary,attack_end,lock_account,upstream_down,upstream_up,cert_expiring,honeytoken,lockdown,store_locked,local_block_set,sync_held,sync_expiry_warning,data_request_created,data_request_reminder,deletion_held,deletion_planned,breach_created,breach_reminder",
+		// SPEC §8.4 plus §23.4 (with §17.3 and §16.1), §27.4, §27.5 and §27.10.
+		"notify.channel.events": "attack_start,attack_summary,attack_end,lock_account,upstream_down,upstream_up,cert_expiring,honeytoken,lockdown,store_locked,local_block_set,sync_held,sync_expiry_warning,store_backup_failed,data_request_created,data_request_reminder,deletion_held,deletion_planned,breach_created,breach_reminder",
 		"api.enabled":           false, "api.listen": "127.0.0.1:8636", "api.client_auth": "none", "api.rate_limit_rps": 50, "api.metrics.enabled": true, "api.metrics.public": false, "api.cors": false,
 		"upstream.kind": "ad", "upstream.tls_insecure_skip_verify": false, "upstream.starttls": false, "upstream.health_interval": d(10 * time.Second), "upstream.health_check": "rootdse",
 		"upstream.failover.fail_threshold": 3, "upstream.failover.recover_threshold": 2, "upstream.failover.prefer_primary": true,

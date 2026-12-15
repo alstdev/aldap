@@ -112,6 +112,7 @@ func (v Validator) Validate(c *Config) *Report {
 		v.validateUpstream("upstream."+name, name, c.Upstreams[name], rep)
 	}
 	validateIDAttributes(c, rep)
+	validateDisabledFilters(c, rep)
 	for _, name := range sortedKeys(c.Profiles) {
 		v.validateProfile("profile."+name, name, c.Profiles[name], c, rep)
 	}
@@ -501,6 +502,7 @@ func (v Validator) validateUpstream(path, name string, u *Upstream, rep *Report)
 	v.validateUpstreamBind(path, u, rep)
 	oneOf(rep, path+".kind", u.Kind, "ad", "generic")
 	validateIDAttribute(path+".id_attribute", u, rep)
+	v.validateDisabledFilter(path+".disabled_filter", u, rep)
 	if !u.AuditServiceAccount {
 		rep.warnf(path+".audit_service_account", "off: an over-privileged service account is not reported")
 	}
@@ -536,6 +538,33 @@ func validateIDAttribute(path string, u *Upstream, rep *Report) {
 	}
 	if !attrName.MatchString(u.IDAttribute) {
 		rep.errorf(path, "must be an attribute name, such as entryUUID")
+	}
+}
+
+// validateDisabledFilter checks disabled_filter (SPEC §3, §17.2): only for
+// kind = generic (Active Directory has userAccountControl), a valid filter.
+func (v Validator) validateDisabledFilter(path string, u *Upstream, rep *Report) {
+	if u.DisabledFilter == "" {
+		return
+	}
+	if u.Kind == "ad" {
+		rep.errorf(path, "only for kind = generic: Active Directory marks a disabled account in userAccountControl")
+		return
+	}
+	v.checkFilter(rep, path, u.DisabledFilter)
+}
+
+// validateDisabledFilters warns about a generic upstream without
+// disabled_filter while a store keeps own passwords (SPEC §3): an account
+// disabled in such a directory keeps signing in with its own password.
+func validateDisabledFilters(c *Config, rep *Report) {
+	if !c.Store.Enabled() {
+		return
+	}
+	for _, name := range sortedKeys(c.Upstreams) {
+		if u := c.Upstreams[name]; u != nil && u.Kind == "generic" && u.DisabledFilter == "" {
+			rep.warnf("upstream."+name+".disabled_filter", "empty: ALDAP does not know which accounts the directory has disabled, so such an account keeps signing in with an own password and to the user page; set the filter the directory marks them with, such as (nsAccountLock=TRUE)")
+		}
 	}
 }
 
@@ -624,7 +653,7 @@ func (v Validator) validateProfile(path, name string, p *Profile, c *Config, rep
 	v.validateProfileSources(path, p, c, rep)
 	v.validateProfileBind(path, p, rep)
 	for _, g := range sortedKeys(p.Groups) {
-		v.validateGroup(path+".groups."+g, p.Groups[g], rep)
+		v.validateGroup(path+".groups."+g, p.Groups[g], c, rep)
 	}
 	atLeast(rep, path+".nested_depth", p.NestedDepth, 1)
 	if p.NestedDepth > MaxNestedDepthCeiling {
@@ -1054,14 +1083,38 @@ func (v Validator) validateTLSOverride(path string, t *TLSOverride, rep *Report)
 	}
 }
 
-func (v Validator) validateGroup(path string, g Group, rep *Report) {
+func (v Validator) validateGroup(path string, g Group, c *Config, rep *Report) {
 	oneOf(rep, path+".objectclass", g.ObjectClass, "groupOfNames", "group", "posixGroup")
-	if g.ObjectClass == "posixGroup" && g.GIDNumber <= 0 {
+	switch {
+	case g.ObjectClass != "posixGroup":
+	case OwnGroupGID(c, g):
+		// The group takes the number of the one group of the own directory
+		// (SPEC §25.6).
+		if g.GIDNumber != 0 {
+			rep.errorf(path+".gid_number", "not allowed: the group takes the gidNumber of %q in the own directory; remove the key", g.Members.ADGroups[0])
+		}
+		if !c.Directory.Posix.Enabled {
+			rep.errorf(path+".objectclass", "posixGroup from a group of the own directory needs [directory.posix] enabled = true: without it the groups have no gidNumber")
+		}
+		if base, err := ldapfilter.ParseDN(c.Directory.Local.BaseDN); err == nil && len(base.RDNs) > 0 {
+			if dn, err := ldapfilter.ParseDN(g.Members.ADGroups[0]); err == nil && !dn.IsUnder(base) {
+				rep.errorf(path+".members.ad_groups", "%q must lie under directory.local.base_dn", g.Members.ADGroups[0])
+			}
+		}
+	case g.GIDNumber <= 0:
 		rep.errorf(path+".gid_number", "required for objectclass = posixGroup")
 	}
 	v.checkFilter(rep, path+".members.filter", g.Members.Filter)
 	v.checkDNList(rep, path+".members.bases", g.Members.Bases)
 	v.checkDNList(rep, path+".members.ad_groups", g.Members.ADGroups)
+}
+
+// OwnGroupGID reports whether the virtual group g of a profile takes its
+// gidNumber from a group of the own directory: a posixGroup of
+// server.mode = standalone whose members.ad_groups names exactly one group
+// (SPEC §25.6). c may be nil (a profile checked on its own).
+func OwnGroupGID(c *Config, g Group) bool {
+	return c != nil && c.Server.Mode == "standalone" && g.ObjectClass == "posixGroup" && len(g.Members.ADGroups) == 1
 }
 
 func (r *RatelimitPatch) validate(path string, rep *Report) {
@@ -2034,8 +2087,12 @@ func (v Validator) validateBreachedFile(path, file string, rep *Report) {
 
 // Validate checks the section on its own.
 func (s *Store) Validate() error {
+	cp := *s
+	if cp.Backup == (StoreBackup{}) {
+		cp.Backup = Default().Store.Backup // the section without [store.backup]
+	}
 	return sectionError(func(p string, r *Report) {
-		Validator{}.withDefaults().validateStore(p, &Config{Server: Server{Mode: "proxy"}, Store: *s}, r)
+		Validator{}.withDefaults().validateStore(p, &Config{Server: Server{Mode: "proxy"}, Store: cp}, r)
 	}, "store")
 }
 
@@ -2050,11 +2107,15 @@ func (v Validator) validateStore(path string, c *Config, rep *Report) {
 		} else if k.Half1File != "" || k.Half2File != "" || k.Keyholder.Enabled() {
 			rep.errorf(path+".dir", "required when [store.key] is set")
 		}
+		if s.Backup.Enabled() {
+			rep.errorf(path+".backup.dir", "needs a store: set [store] dir")
+		}
 		return
 	}
 	if !filepath.IsAbs(s.Dir) {
 		rep.errorf(path+".dir", "must be an absolute path")
 	}
+	validateStoreBackup(path+".backup", c, rep)
 	kp := path + ".key"
 	if k.Half1File == "" {
 		rep.errorf(kp+".half1_file", "required: the first key half is a secret file")
@@ -2073,6 +2134,36 @@ func (v Validator) validateStore(path string, c *Config, rep *Report) {
 		}
 	default:
 		v.validateKeyholder(kp+".keyholder", &k.Keyholder, rep)
+	}
+}
+
+// minBackupEvery is the shortest interval of scheduled copies.
+const minBackupEvery = Duration(time.Hour)
+
+// validateStoreBackup checks [store.backup] (SPEC §16.1): an absolute
+// directory of its own, every of at least an hour, keep 1-365; standalone
+// without copies warns, the store holding the whole directory.
+func validateStoreBackup(path string, c *Config, rep *Report) {
+	b := &c.Store.Backup
+	if b.Every < minBackupEvery {
+		rep.errorf(path+".every", "must be at least %s", minBackupEvery)
+	}
+	if b.Keep < 1 || b.Keep > 365 {
+		rep.errorf(path+".keep", "must be between 1 and 365")
+	}
+	if !b.Enabled() {
+		if c.Server.Mode == "standalone" {
+			rep.warnf(path+".dir", "empty: no scheduled copies of the store, which holds the whole directory; set a directory of its own, mounted from another disk")
+		}
+		return
+	}
+	if !filepath.IsAbs(b.Dir) {
+		rep.errorf(path+".dir", "must be an absolute path")
+		return
+	}
+	dir, store := filepath.Clean(b.Dir), filepath.Clean(c.Store.Dir)
+	if dir == store || strings.HasPrefix(dir, store+string(filepath.Separator)) || strings.HasPrefix(store, dir+string(filepath.Separator)) {
+		rep.errorf(path+".dir", "must be its own directory, outside the store directory %s", c.Store.Dir)
 	}
 }
 

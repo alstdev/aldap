@@ -24,6 +24,7 @@ import (
 // tuiAPI is what the TUI needs from the API (implemented by *client).
 type tuiAPI interface {
 	Status(ctx context.Context) (statusView, error)
+	Store(ctx context.Context) (storeView, error)
 	Upstreams(ctx context.Context) (map[string][]serverView, error)
 	Profiles(ctx context.Context) ([]profileView, error)
 	Locks(ctx context.Context) ([]lockView, error)
@@ -74,6 +75,8 @@ type (
 	statusMsg struct {
 		v   statusView
 		err error
+		// store is the state of the store; nil when it was not read.
+		store *storeView
 	}
 	actionMsg struct {
 		text  string
@@ -195,6 +198,7 @@ type model struct {
 	quitting      bool
 
 	status     *statusView
+	store      *storeView
 	upstreams  map[string][]serverView
 	profiles   []profileView
 	locks      []lockView
@@ -356,7 +360,19 @@ func (m *model) fetch(t tab) tea.Cmd {
 				st, err = api.Status(ctx)
 				return err
 			})
-			return statusMsg{st, err}
+			msg := statusMsg{v: st, err: err}
+			if err == nil {
+				// The store line is extra: the Status tab shows the rest
+				// without it.
+				_ = m.call(func(ctx context.Context) error { //nolint:errcheck // see above
+					sv, err := api.Store(ctx)
+					if err == nil {
+						msg.store = &sv
+					}
+					return err
+				})
+			}
+			return msg
 		}
 	}
 	return func() tea.Msg {
@@ -453,7 +469,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.setErr(msg.err)
 		} else {
 			v := msg.v
-			m.status = &v
+			m.status, m.store = &v, msg.store
 		}
 		return m, nil
 	case fetchedMsg:

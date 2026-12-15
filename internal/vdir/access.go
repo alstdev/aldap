@@ -265,6 +265,10 @@ type fileUser struct {
 type fileGroup struct {
 	Name    string
 	Members []fileMember
+	// GID is the gidNumber read from the group of the own directory (SPEC
+	// §25.6); 0 when the profile sets gid_number. A copy written before it
+	// existed decodes with 0.
+	GID int
 }
 
 type fileMember struct {
@@ -286,7 +290,7 @@ func (d *Directory) EncodeReplica(data any) ([]byte, error) {
 	if rd.mem != nil {
 		f.UserGroups, f.RDNs = rd.mem.userGroups, rd.mem.rdns
 		for _, g := range rd.mem.groups {
-			fg := fileGroup{Name: g.g.Name, Members: make([]fileMember, len(g.members))}
+			fg := fileGroup{Name: g.g.Name, Members: make([]fileMember, len(g.members)), GID: g.gid}
 			for i, m := range g.members {
 				fg.Members[i] = fileMember{Key: m.key, RDN: m.rdn, DN: m.dn, IDs: m.ids, GUID: m.guid, Up: m.up}
 			}
@@ -326,7 +330,7 @@ func (d *Directory) DecodeReplica(b []byte) (any, int, error) {
 		if !strings.EqualFold(g.Name, fg.Name) {
 			return nil, 0, fmt.Errorf("decode replica: group %q is not %q of the profile", fg.Name, g.Name)
 		}
-		gd := &groupData{g: g, members: make([]member, len(fg.Members))}
+		gd := &groupData{g: g, members: make([]member, len(fg.Members)), gid: fg.GID}
 		for j, m := range fg.Members {
 			gd.members[j] = member{key: m.Key, rdn: m.RDN, dn: m.DN, ids: m.IDs, guid: m.GUID, up: m.Up}
 		}

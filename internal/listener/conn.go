@@ -22,6 +22,7 @@ import (
 	"github.com/go-ldap/ldap/v3"
 
 	"aldap/internal/events"
+	"aldap/internal/metrics"
 )
 
 // BindKind classifies an authenticated connection.
@@ -63,6 +64,7 @@ type Conn struct {
 	store map[string]any
 	tlsFP string
 	fp    string
+	kex   string
 
 	cancel context.CancelFunc
 	// kicked holds the Notice of Disconnection text once the connection
@@ -121,6 +123,14 @@ func (c *Conn) setTLSFingerprint(fp string) {
 	c.mu.Lock()
 	c.tlsFP = fp
 	c.mu.Unlock()
+}
+
+// KeyExchange returns the TLS key exchange group of the connection ("" in
+// clear text or before the handshake).
+func (c *Conn) KeyExchange() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.kex
 }
 
 // Fingerprint returns the connection fingerprint ("" before the first packet).
@@ -399,6 +409,11 @@ func (s *Server) serve(ctx context.Context, c *Conn) {
 			return
 		}
 		c.bytesIn.Add(int64(len(raw)))
+		if first {
+			if tc, ok := c.nc.(*tls.Conn); ok {
+				g.keyExchange(c, tc)
+			}
+		}
 		if !s.handle(ctx, c, raw, first) {
 			return
 		}
@@ -640,8 +655,28 @@ func (g *generation) startTLS(ctx context.Context, c *Conn, m *message) bool {
 	c.rd = bufio.NewReaderSize(tc, readBufferSize)
 	c.wmu.Unlock()
 	c.tls.Store(true)
-	g.log.Debug("StartTLS established", "conn_id", c.id, "client_ip", c.ClientIP(), "version", tlsVersion(tc))
+	g.keyExchange(c, tc)
+	g.log.Debug("StartTLS established", "conn_id", c.id, "client_ip", c.ClientIP(), "version", tlsVersion(tc), "key_exchange", c.KeyExchange())
 	return true
+}
+
+// keyExchange records the key exchange group of a finished handshake once
+// per connection: on the connection (session_summary) and in the metrics.
+func (g *generation) keyExchange(c *Conn, tc *tls.Conn) {
+	st := tc.ConnectionState()
+	if !st.HandshakeComplete {
+		return
+	}
+	name := metrics.KeyExchangeName(st.CurveID)
+	c.mu.Lock()
+	seen := c.kex != ""
+	if !seen {
+		c.kex = name
+	}
+	c.mu.Unlock()
+	if !seen {
+		g.cfg.Metrics.ClientKeyExchange(c.profile, st.CurveID)
+	}
 }
 
 func tlsVersion(c *tls.Conn) string {

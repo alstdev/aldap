@@ -396,6 +396,9 @@ func (m *model) scrollLines() []string {
 		}
 		var b bytes.Buffer
 		writeStatus(&b, *m.status)
+		if m.store != nil {
+			writeStore(&b, *m.store)
+		}
 		lines := strings.Split(strings.TrimRight(b.String(), "\n"), "\n")
 		return append(lines, "", "d switches lockdown, R reloads the configuration (both ask y/n).")
 	}

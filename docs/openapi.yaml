@@ -141,7 +141,17 @@ components:
         schema: { type: integer }
         blocks: { type: integer, description: "number of ALDAP blocks" }
         admins: { type: integer, description: "accounts of the administrator selection ([web.admin] groups)" }
-    Block:
+        backup: { $ref: "#/components/schemas/StoreBackup" }
+    StoreBackup:
+      type: object
+      required: [every, keep, stale]
+      description: "The scheduled copies of the store ([store.backup]); absent while they are off. Never the directory of the copies."
+      properties:
+        every: { type: string, description: the interval between two copies }
+        keep: { type: integer, description: the number of copies kept }
+        last: { type: string, format: date-time, description: the last successful copy; absent while there is none }
+        stale: { type: boolean, description: "the last successful copy is older than twice every (with none, twice every passed since the start)" }
+        failed: { type: string, enum: [dir, write, rotate], description: the reason of the last run when it failed after the last successful copy }
       type: object
       required: [account, key, reason, by, source, created, until]
       properties:
@@ -584,7 +594,7 @@ components:
         current: { $ref: "#/components/schemas/PrivacyVersion" }
         next: { type: integer, description: the number the next version gets }
         stale: { type: boolean, description: the version in force no longer matches the settings or the draft }
-        reasons: { type: array, items: { type: string, enum: [controller, contact, fields, source, recipients, grace_days, anonymise_after_days, change_notice_days, text] } }
+        reasons: { type: array, items: { type: string, enum: [controller, contact, fields, source, recipients, grace_days, anonymise_after_days, change_notice_days, backup_days, text] } }
         no_controller: { type: boolean, description: the notice would name no controller and is not published until one is set }
         read: { type: integer, description: people who acknowledged the version in force }
         people: { type: integer, description: "people who can read it; -1: unknown" }
@@ -999,6 +1009,8 @@ components:
         exported: { type: string, format: date-time, description: the last export of the register }
         requests: { type: array, items: { $ref: "#/components/schemas/TermCount" } }
         marked: { $ref: "#/components/schemas/Mark" }
+        scheduled: { type: boolean, description: "the core writes scheduled copies of the store ([store.backup]); the item is then marked by itself" }
+        last_backup: { type: string, format: date-time, description: the last successful scheduled copy }
         overdue: { type: integer, description: open breaches whose countdown has ended }
     Compliance:
       type: object

@@ -16,6 +16,7 @@ import (
 	"github.com/go-ldap/ldap/v3"
 
 	"aldap/internal/config"
+	"aldap/internal/metrics"
 )
 
 // ldapConn is the subset of *ldap.Conn the package uses; tests substitute fakes.
@@ -61,6 +62,9 @@ type dialer struct {
 	cfg *config.Upstream
 	tls *tls.Config
 	log *slog.Logger
+	// name and metrics label the key exchange of each TLS handshake.
+	name    string
+	metrics *metrics.Metrics
 }
 
 func (d *dialer) dial(ctx context.Context, srv ServerURL) (ldapConn, error) {
@@ -79,6 +83,7 @@ func (d *dialer) dial(ctx context.Context, srv ServerURL) (ldapConn, error) {
 			return nil, fmt.Errorf("tls %s: %w", srv, err)
 		}
 		nc = tlsConn
+		d.metrics.UpstreamTLS(d.name, srv.String(), tlsConn.ConnectionState().CurveID)
 	}
 	c := ldap.NewConn(nc, srv.TLS())
 	c.Start()
@@ -90,6 +95,9 @@ func (d *dialer) dial(ctx context.Context, srv ServerURL) (ldapConn, error) {
 		if err := c.StartTLS(tc); err != nil {
 			closeQuietly(c, d.log)
 			return nil, fmt.Errorf("starttls %s: %w", srv, err)
+		}
+		if st, ok := c.TLSConnectionState(); ok {
+			d.metrics.UpstreamTLS(d.name, srv.String(), st.CurveID)
 		}
 	}
 	return c, nil

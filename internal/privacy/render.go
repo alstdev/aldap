@@ -156,13 +156,16 @@ func render(lang string, in Inputs, t Texts) (Doc, error) {
 		sec("abroad", para(plain(c.t("notice.abroad_default"))...))
 	}
 
-	sec("terms", Block{List: [][]Run{
+	terms := [][]Run{
 		plain(c.t("notice.terms_access")),
 		plain(c.t("notice.terms_grace", "period", c.period(in.GraceDays))),
 		plain(upperFirst(c.t("notice.terms_anonymise", "period", c.period(in.AnonymiseAfterDays)))),
 		plain(c.t("notice.terms_log")),
-		plain(c.t("notice.terms_outside")),
-	}})
+	}
+	if in.BackupDays > 0 {
+		terms = append(terms, plain(c.t("notice.terms_backup", "period", c.period(in.BackupDays))))
+	}
+	sec("terms", Block{List: append(terms, plain(c.t("notice.terms_outside")))})
 
 	if where := adminText(t.Where.In(c.lang)); len(where) > 0 {
 		sec("where", where...)

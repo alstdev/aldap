@@ -24,6 +24,10 @@ type Group struct {
 	Description string
 	ObjectClass string
 	GIDNumber   int
+	// OwnGID marks a posixGroup without gid_number whose one group in
+	// ADGroups gives the number (server.mode = standalone, SPEC §25.6;
+	// config.OwnGroupGID: any other mode rejects such a group).
+	OwnGID bool
 	// Bases and Filter are the member sources; nil Filter means the profile filter.
 	Bases  []string
 	Filter *ldapfilter.Filter
@@ -80,6 +84,7 @@ func (r *Rules) compileGroups(name string, p *config.Profile) error {
 		if g.ObjectClass == "" {
 			g.ObjectClass = "groupOfNames"
 		}
+		g.OwnGID = g.ObjectClass == "posixGroup" && g.GIDNumber == 0 && len(g.ADGroups) == 1
 		if r.hasFilteredSource() {
 			for i, b := range g.Bases {
 				if dn, err := ldapfilter.ParseDN(b); err == nil && dn.HasHex() {

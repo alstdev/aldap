@@ -30,6 +30,10 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `store.key.keyholder.key_env` | string |  | Environment variable holding the slot key. |
 | `store.key.keyholder.fingerprint` | string |  | SHA-256 fingerprint of the Keyholder certificate (64 hex digits, colons allowed); no CA is used. |
 | `store.key.keyholder.timeout` | duration | `5s` | Timeout of one request to Keyholder. |
+| `store.backup` | table |  | Scheduled copies of the store; a change of the section needs a restart. |
+| `store.backup.dir` | string |  | Directory the copies are written to: its own mounted directory, not the store directory. Empty (default) = no scheduled copies. |
+| `store.backup.every` | duration | `24h0m0s` | Interval between two copies; at least 1h. |
+| `store.backup.keep` | int | `14` | Copies kept (1-365): older copies of ALDAP in dir are removed, other files never. |
 | `tls` | table |  | Global TLS defaults for listeners; a profile may override any key. |
 | `tls.mode` | string | `"builtin-ca"` | builtin-ca (certificates issued by the built-in CA) or external (cert and key given). |
 | `tls.ca_dir` | string | `"/var/lib/aldap/ca"` | Directory of the built-in CA (ca.crt, ca.key 0600). |
@@ -156,7 +160,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `notify.channel[]` | array of tables |  | Channels ([[notify.channel]]). |
 | `notify.channel[].name` | string |  | Unique channel name. |
 | `notify.channel[].type` | string |  | telegram, virola or ntfy (webhook templates), email or webhook. |
-| `notify.channel[].events` | []string | `["attack_start", "attack_summary", "attack_end", "lock_account", "upstream_down", "upstream_up", "cert_expiring", "honeytoken", "lockdown", "store_locked", "local_block_set", "sync_held", "sync_expiry_warning", "data_request_created", "data_request_reminder", "deletion_held", "deletion_planned", "breach_created", "breach_reminder"]` | Event types delivered; lock_account and lock_ip select lock events by target. |
+| `notify.channel[].events` | []string | `["attack_start", "attack_summary", "attack_end", "lock_account", "upstream_down", "upstream_up", "cert_expiring", "honeytoken", "lockdown", "store_locked", "local_block_set", "sync_held", "sync_expiry_warning", "store_backup_failed", "data_request_created", "data_request_reminder", "deletion_held", "deletion_planned", "breach_created", "breach_reminder"]` | Event types delivered; lock_account and lock_ip select lock events by target. |
 | `notify.channel[].min_level` | string | `"low"` | Minimum event level delivered: low, medium or high. |
 | `notify.channel[].template_dir` | string |  | Directory overriding the built-in message templates. |
 | `notify.channel[].bot_token` | secret |  | telegram: bot token, inline (warned). |
@@ -344,6 +348,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `upstream.<name>.page_size` | int | `500` | Page size for the paged results control. |
 | `upstream.<name>.audit_service_account` | bool | `true` | On start, warn and emit insecure_config when the service account is in an administrative group. |
 | `upstream.<name>.id_attribute` | string |  | kind = generic only: attribute with a stable unique value per account (entryUUID, nsUniqueId, ipaUniqueID) that keys the records of the account in the store in vault mode. Empty: keyed by DN. |
+| `upstream.<name>.disabled_filter` | string |  | kind = generic only: RFC 4515 filter that marks a disabled account, such as (nsAccountLock=TRUE) or (pwdAccountLockedTime=*). A matching account is refused with reason disabled: in vault mode by the directory copy after the next sync, in proxy mode at the bind. Empty: not checked. |
 | `upstream.<name>.failover` | table |  | Failover thresholds and strategy. |
 | `upstream.<name>.failover.fail_threshold` | int | `3` | Consecutive failures that mark a server down. |
 | `upstream.<name>.failover.recover_threshold` | int | `2` | Consecutive successes that mark a server up. |
@@ -413,7 +418,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `profile.<name>.groups.<name>` | table |  | Virtual groups, one table per group name. |
 | `profile.<name>.groups.<name>.description` | string |  | Group description attribute. |
 | `profile.<name>.groups.<name>.objectclass` | string | `"groupOfNames"` | groupOfNames, group or posixGroup. |
-| `profile.<name>.groups.<name>.gid_number` | int | `0` | gidNumber for posixGroup. |
+| `profile.<name>.groups.<name>.gid_number` | int | `0` | gidNumber for posixGroup; in server.mode = standalone a posixGroup with exactly one group of the own directory in members.ad_groups takes the number of that group, and the key is an error there. |
 | `profile.<name>.groups.<name>.members` | table |  | Membership sources. |
 | `profile.<name>.groups.<name>.members.bases` | []string | `[]` | Subtrees searched; default profile.bases. |
 | `profile.<name>.groups.<name>.members.filter` | string |  | Filter; default profile.filter. |

@@ -16,10 +16,16 @@ require_membership = true
 [profile.linux.attrs]
 allow = ["uid", "cn", "gecos", "uidNumber", "gidNumber", "homeDirectory", "loginShell", "sshPublicKey", "objectClass", "memberUid"]
 
-# The primary group of the users: gid_number is the gidNumber of the group
-# "users" of the own directory (aldapctl dir group show users).
+# The primary group of the users: it takes the gidNumber of the group "users"
+# of the own directory (directory.posix.primary_group).
 [profile.linux.groups.aldap-users]
 description       = "Users of the Linux servers"
 objectclass       = "posixGroup"
-gid_number        = 10000
+members.ad_groups = ["cn=users,ou=groups,dc=example,dc=org"]
+
+# The people allowed on the servers, as a group with the gidNumber of
+# linux-users of the own directory.
+[profile.linux.groups.linux-users]
+description       = "People allowed on the Linux servers"
+objectclass       = "posixGroup"
 members.ad_groups = ["cn=linux-users,ou=groups,dc=example,dc=org"]

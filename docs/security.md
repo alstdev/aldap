@@ -147,7 +147,12 @@ results_total, denied, duration_ms, bytes_in, bytes_out, fingerprint}`.
 `aldap_connections_active{profile}`,
 `aldap_upstream_queries_total{upstream,server,op,result}`,
 `aldap_upstream_latency_seconds`, `aldap_upstream_up`,
-`aldap_cert_expiry_seconds{listener}`, `aldap_events_total`,
+`aldap_cert_expiry_seconds{listener}`,
+`aldap_tls_key_exchange_total{profile,group}` and
+`aldap_upstream_tls_key_exchange_total{upstream,server,group}` (the TLS key
+exchange group of each client and upstream handshake, `none` for TLS 1.2
+without (EC)DHE; no `tls.Config` sets `CurvePreferences`, so Go's default
+list with the post-quantum hybrids first applies), `aldap_events_total`,
 `aldap_events_dropped_total`, `aldap_build_info`. The registry is served by
 `/metrics` from Stage 7.
 

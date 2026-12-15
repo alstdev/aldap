@@ -70,6 +70,10 @@ type Basis struct {
 	Channels []string
 	// People counts the people who can read the notice; -1 = unknown.
 	People int
+	// BackupDays is how long the data of a deleted person stays in the
+	// scheduled copies of the store (keep × every, SPEC §16.1); 0 when
+	// they are off.
+	BackupDays int
 }
 
 // Options are the dependencies of the service.

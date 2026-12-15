@@ -66,9 +66,21 @@ type TLS struct {
 // Store holds [store]: the directory of the encrypted store and its key
 // (SPEC §16).
 type Store struct {
-	Dir string   `toml:"dir" doc:"Store directory on a local disk (not a network share), mode 0700, files 0600; created by aldapctl store init. Required in vault and standalone modes; empty = no store. Changing it needs a restart."`
-	Key StoreKey `toml:"key" doc:"The two halves of the store key."`
+	Dir    string      `toml:"dir" doc:"Store directory on a local disk (not a network share), mode 0700, files 0600; created by aldapctl store init. Required in vault and standalone modes; empty = no store. Changing it needs a restart."`
+	Key    StoreKey    `toml:"key" doc:"The two halves of the store key."`
+	Backup StoreBackup `toml:"backup" doc:"Scheduled copies of the store; a change of the section needs a restart."`
 }
+
+// StoreBackup holds [store.backup]: copies of the store written by the
+// core on a schedule (SPEC §16.1).
+type StoreBackup struct {
+	Dir   string   `toml:"dir" doc:"Directory the copies are written to: its own mounted directory, not the store directory. Empty (default) = no scheduled copies."`
+	Every Duration `toml:"every" doc:"Interval between two copies; at least 1h."`
+	Keep  int      `toml:"keep" doc:"Copies kept (1-365): older copies of ALDAP in dir are removed, other files never."`
+}
+
+// Enabled reports whether scheduled copies are written.
+func (b *StoreBackup) Enabled() bool { return b.Dir != "" }
 
 // Enabled reports whether a store is configured.
 func (s *Store) Enabled() bool { return s.Dir != "" }
@@ -459,6 +471,7 @@ type Upstream struct {
 	PageSize              int           `toml:"page_size" doc:"Page size for the paged results control."`
 	AuditServiceAccount   bool          `toml:"audit_service_account" doc:"On start, warn and emit insecure_config when the service account is in an administrative group."`
 	IDAttribute           string        `toml:"id_attribute" doc:"kind = generic only: attribute with a stable unique value per account (entryUUID, nsUniqueId, ipaUniqueID) that keys the records of the account in the store in vault mode. Empty: keyed by DN."`
+	DisabledFilter        string        `toml:"disabled_filter" doc:"kind = generic only: RFC 4515 filter that marks a disabled account, such as (nsAccountLock=TRUE) or (pwdAccountLockedTime=*). A matching account is refused with reason disabled: in vault mode by the directory copy after the next sync, in proxy mode at the bind. Empty: not checked."`
 	Failover              Failover      `toml:"failover" doc:"Failover thresholds and strategy."`
 	Pool                  Pool          `toml:"pool" doc:"Connection pool."`
 	Timeouts              Timeouts      `toml:"timeouts" doc:"Operation timeouts."`
@@ -754,7 +767,7 @@ type UserBind struct {
 type Group struct {
 	Description string       `toml:"description" doc:"Group description attribute."`
 	ObjectClass string       `toml:"objectclass" doc:"groupOfNames, group or posixGroup."`
-	GIDNumber   int          `toml:"gid_number" doc:"gidNumber for posixGroup."`
+	GIDNumber   int          `toml:"gid_number" doc:"gidNumber for posixGroup; in server.mode = standalone a posixGroup with exactly one group of the own directory in members.ad_groups takes the number of that group, and the key is an error there."`
 	Members     GroupMembers `toml:"members" doc:"Membership sources."`
 }
 

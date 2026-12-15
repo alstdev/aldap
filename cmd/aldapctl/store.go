@@ -1,7 +1,6 @@
 package main
 
 import (
-	"archive/tar"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -43,6 +42,17 @@ type storeView struct {
 	Schema     int    `json:"schema,omitempty"`
 	Blocks     int    `json:"blocks"`
 	Admins     int    `json:"admins"`
+	// Backup is the state of the scheduled copies; nil while they are off.
+	Backup *storeBackupView `json:"backup"`
+}
+
+// storeBackupView is the state of the scheduled copies of the store.
+type storeBackupView struct {
+	Every  string     `json:"every"`
+	Keep   int        `json:"keep"`
+	Last   *time.Time `json:"last"`
+	Stale  bool       `json:"stale"`
+	Failed string     `json:"failed"`
 }
 
 type blockView struct {
@@ -131,6 +141,27 @@ func writeStore(w io.Writer, st storeView) {
 		state += " (" + st.Reason + ")"
 	}
 	fmt.Fprintf(w, "mode %s  store: %s  second half: %s  schema %d  blocks %d  administrators %d\n", dash(st.Mode), state, dash(st.Half2), st.Schema, st.Blocks, st.Admins)
+	writeStoreBackup(w, st.Backup)
+}
+
+// writeStoreBackup writes the line of the scheduled copies.
+func writeStoreBackup(w io.Writer, b *storeBackupView) {
+	if b == nil {
+		fmt.Fprintln(w, "scheduled copies: off")
+		return
+	}
+	last := "none yet"
+	if b.Last != nil {
+		last = b.Last.Local().Format(time.DateTime)
+	}
+	fmt.Fprintf(w, "scheduled copies: every %s, keep %d  last successful: %s", b.Every, b.Keep, last)
+	if b.Failed != "" {
+		fmt.Fprintf(w, "  last run failed: %s", b.Failed)
+	}
+	fmt.Fprintln(w)
+	if b.Stale {
+		fmt.Fprintln(w, "WARNING: the last successful copy is older than twice the interval; check the directory of copies and the log")
+	}
 }
 
 func cmdStoreUnlock(s *session, _ []string) error {
@@ -177,7 +208,7 @@ func cmdStoreBackup(s *session, _ []string) error {
 		err = cerr
 	}
 	if err == nil {
-		err = checkBackup(tmp, need...)
+		err = store.CheckBackup(tmp, need...)
 	}
 	if err == nil {
 		err = s.place(tmp)
@@ -199,65 +230,6 @@ func (s *session) place(tmp string) error {
 		}
 	}
 	return os.Rename(tmp, s.o.out)
-}
-
-// tarBlock is the block size of a tar archive; its end is two zero blocks.
-const tarBlock = 512
-
-// checkBackup reads the archive through: one complete entry of each file
-// of need (vault.db when none is given) and the end-of-archive marker,
-// which the core writes once every file is in. archive/tar reads a clean
-// end of input as the end of the archive too, so the marker is counted: a
-// copy cut between two files lacks it.
-func checkBackup(path string, need ...string) error {
-	if len(need) == 0 {
-		need = []string{store.VaultFile}
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = f.Close() }() //nolint:errcheck // read-only
-	cr := &countingReader{r: f}
-	tr := tar.NewReader(cr)
-	found := map[string]bool{}
-	var end int64 // the end of the last entry and its padding
-	for {
-		h, err := tr.Next()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return fmt.Errorf("the copy is incomplete: %w", err)
-		}
-		n, err := io.CopyN(io.Discard, tr, h.Size)
-		if err != nil || n != h.Size {
-			return errors.New("the copy is incomplete")
-		}
-		end = cr.n + (tarBlock-h.Size%tarBlock)%tarBlock
-		found[h.Name] = true
-	}
-	if cr.n-end != 2*tarBlock {
-		return errors.New("the copy is incomplete: the archive has no end")
-	}
-	for _, n := range need {
-		if !found[n] {
-			return errors.New("the copy holds no " + n)
-		}
-	}
-	return nil
-}
-
-// countingReader counts the bytes read through it.
-type countingReader struct {
-	r io.Reader
-	n int64
-}
-
-func (c *countingReader) Read(p []byte) (int, error) {
-	n, err := c.r.Read(p)
-	c.n += int64(n)
-	return n, err
 }
 
 func cmdBlocks(s *session, _ []string) error {

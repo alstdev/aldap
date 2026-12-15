@@ -257,7 +257,7 @@ func (c *controller) privacyBasis(_ context.Context) (privacy.Basis, error) {
 	if err != nil {
 		return privacy.Basis{}, vaultAPIError(err)
 	}
-	b := privacy.Basis{OrgName: page.OrgName, People: 0}
+	b := privacy.Basis{OrgName: page.OrgName, People: 0, BackupDays: backupDays(d.cfg.Store.Backup)}
 	var given []string
 	b.Recipients, given = recipientsOf(d.cfg)
 	if v.dir != nil {

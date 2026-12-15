@@ -119,8 +119,8 @@ func TestAudit25e_BackupCheck_CutArchive(t *testing.T) {
 	if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkBackup(path); err == nil {
-		t.Fatal("checkBackup accepted an archive cut after vault.db: no replica.db, no end-of-archive marker")
+	if err := store.CheckBackup(path); err == nil {
+		t.Fatal("CheckBackup accepted an archive cut after vault.db: no replica.db, no end-of-archive marker")
 	}
 	// Half of the marker is still a cut copy; the whole marker completes it.
 	if err := tw.Close(); err != nil {
@@ -133,8 +133,8 @@ func TestAudit25e_BackupCheck_CutArchive(t *testing.T) {
 		if err := os.WriteFile(path, buf.Bytes()[:c.n], 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := checkBackup(path); (err == nil) != c.ok {
-			t.Errorf("checkBackup of %d of %d bytes = %v, want accepted %v", c.n, buf.Len(), err, c.ok)
+		if err := store.CheckBackup(path); (err == nil) != c.ok {
+			t.Errorf("CheckBackup of %d of %d bytes = %v, want accepted %v", c.n, buf.Len(), err, c.ok)
 		}
 	}
 }

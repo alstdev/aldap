@@ -14,7 +14,6 @@ services:
     security_opt: ["no-new-privileges:true"]
     tmpfs:
       - /tmp:size=16m,mode=1777
-      - /run/aldap:size=8m,uid=65532,gid=65532,mode=0700
     # Resource limits (raise for large replica caches) and no core dumps:
     # a core dump of ALDAP would hold passwords and keys.
     mem_limit: 512m
@@ -34,6 +33,9 @@ services:
       # The directory, read-only: editors that save by rename keep working.
       - ./config:/etc/aldap:ro
       - aldap-state:/var/lib/aldap          # built-in CA and certificates
+      # The IPC socket of aldapctl: a volume of this container only, owned by
+      # the image user with mode 0700, as the directory of the image is.
+      - aldap-run:/run/aldap
     environment:
       ALDAP_CONFIG: /etc/aldap/aldap.toml
     secrets: [ad_pass, app_bind]
@@ -46,6 +48,7 @@ services:
 
 volumes:
   aldap-state:
+  aldap-run:
 
 secrets:
   ad_pass:     { file: ./secrets/ad_pass }

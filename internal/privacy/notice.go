@@ -118,6 +118,7 @@ type Inputs struct {
 	GraceDays          int         `json:"grace_days"`
 	AnonymiseAfterDays int         `json:"anonymise_after_days"`
 	ChangeNoticeDays   int         `json:"change_notice_days"`
+	BackupDays         int         `json:"backup_days,omitempty"`
 }
 
 // Reasons a notice is out of date (NoticeState.Reasons), in this order.
@@ -130,6 +131,7 @@ const (
 	ReasonGrace      = "grace_days"
 	ReasonAnonymise  = "anonymise_after_days"
 	ReasonChanges    = "change_notice_days"
+	ReasonBackups    = "backup_days"
 	ReasonText       = "text"
 )
 
@@ -151,6 +153,7 @@ func changed(a, b Inputs) []string {
 	add(a.GraceDays != b.GraceDays, ReasonGrace)
 	add(a.AnonymiseAfterDays != b.AnonymiseAfterDays, ReasonAnonymise)
 	add(a.ChangeNoticeDays != b.ChangeNoticeDays, ReasonChanges)
+	add(a.BackupDays != b.BackupDays, ReasonBackups)
 	return out
 }
 
@@ -346,6 +349,7 @@ func (s *Service) inputs(ctx context.Context) (Inputs, Basis, error) {
 		Mode: s.config().Mode, Controller: controller, Contact: t.Contact,
 		Fields: b.Fields, Recipients: b.Recipients, Linux: b.Linux,
 		GraceDays: t.GraceDays, AnonymiseAfterDays: t.AnonymiseAfterDays, ChangeNoticeDays: t.ChangeNoticeDays,
+		BackupDays: b.BackupDays,
 	}
 	if in.Fields == nil {
 		in.Fields = []Field{}

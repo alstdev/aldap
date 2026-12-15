@@ -29,6 +29,9 @@ type Rules struct {
 	Name string
 	// Kind is the upstream kind: ad or generic.
 	Kind string
+	// Disabled is [upstream] disabled_filter of a generic upstream (SPEC
+	// §3): an account it matches is disabled (nil = not checked).
+	Disabled *ldapfilter.Filter
 	// VirtualBase is the DN clients see; UsersBase and GroupsBase are its children.
 	VirtualBase *ldapfilter.DN
 	UsersBase   *ldapfilter.DN
@@ -99,6 +102,26 @@ type Options struct {
 	Argon2 Argon2Params
 }
 
+// upstreamKind returns the kind of u ("ad" without one) and, for a generic
+// upstream, its disabled_filter.
+func upstreamKind(u *config.Upstream) (string, *ldapfilter.Filter, error) {
+	kind := "ad"
+	if u == nil {
+		return kind, nil, nil
+	}
+	if u.Kind != "" {
+		kind = u.Kind
+	}
+	if u.DisabledFilter == "" || kind == "ad" {
+		return kind, nil, nil
+	}
+	f, err := ldapfilter.Parse(u.DisabledFilter)
+	if err != nil {
+		return "", nil, fmt.Errorf("upstream disabled_filter: %w", err)
+	}
+	return kind, f, nil
+}
+
 // Compile builds the rules of profile name from its validated configuration.
 func Compile(name string, p *config.Profile, u *config.Upstream, o Options) (*Rules, error) {
 	if p == nil {
@@ -110,11 +133,9 @@ func Compile(name string, p *config.Profile, u *config.Upstream, o Options) (*Ru
 		MembershipTTL: p.Cache.TTL.D(), HoneytokenInGroups: p.HoneytokenInGroups,
 		allow: map[string]string{}, toUp: map[string]string{}, fromUp: map[string][]string{}, byName: map[string]*Computed{},
 		ocMap: map[string]string{}, ocBack: map[string]string{}, groupByName: map[string]*Group{}}
-	if u != nil {
-		r.Kind = u.Kind
-	}
-	if r.Kind == "" {
-		r.Kind = "ad"
+	var err error
+	if r.Kind, r.Disabled, err = upstreamKind(u); err != nil {
+		return nil, fmt.Errorf("profile %s: %w", name, err)
 	}
 	if r.Mode == "" {
 		r.Mode = "proxy"
@@ -128,7 +149,6 @@ func Compile(name string, p *config.Profile, u *config.Upstream, o Options) (*Ru
 	if r.MembershipTTL <= 0 {
 		r.MembershipTTL = time.Minute
 	}
-	var err error
 	if r.VirtualBase, err = ldapfilter.ParseDN(p.VirtualBase); err != nil {
 		return nil, fmt.Errorf("profile %s: virtual_base: %w", name, err)
 	}

@@ -127,7 +127,11 @@ type ComplianceItem struct {
 	Exported  *time.Time     `json:"exported,omitempty"`
 	Requests  []TermCount    `json:"requests,omitempty"`
 	Marked    *Mark          `json:"marked,omitempty"`
-	Overdue   int            `json:"overdue,omitempty"`
+	// Scheduled: the core writes scheduled copies of the store;
+	// LastBackup is the last successful one.
+	Scheduled  bool       `json:"scheduled,omitempty"`
+	LastBackup *time.Time `json:"last_backup,omitempty"`
+	Overdue    int        `json:"overdue,omitempty"`
 }
 
 // Compliance is the compliance page.

@@ -158,6 +158,10 @@ func (d *Directory) SyncReplica(ctx context.Context) (any, int, error) {
 			}
 		}
 	}
+	disabled, err := d.disabledAccounts(ctx, reqs)
+	if err != nil {
+		return nil, 0, fmt.Errorf("replica: %w", err)
+	}
 	// Membership comes from the upstream at the same time (src is the
 	// upstream itself in replica mode).
 	all := users
@@ -175,12 +179,45 @@ func (d *Directory) SyncReplica(ctx context.Context) (any, int, error) {
 	rd := &replicaData{mem: mem, users: make([]replicaUser, 0, len(users)), keys: keys, synced: true}
 	for _, e := range users {
 		rdn := d.virtualRDN(e)
+		acct := d.serviceFields(e, keys)
+		if disabled[canonicalDN(e.DN)] {
+			acct.MarkDisabled()
+		}
 		rd.users = append(rd.users, replicaUser{rdn: rdn, full: d.transform(e, memberOf, mem.collides(rdn, e.DN)), guid: e.First(attrObjectGUID), up: e.DN,
-			acct: d.serviceFields(e, keys)})
+			acct: acct})
 	}
 	sort.Slice(rd.users, func(i, j int) bool { return rd.users[i].full.dn < rd.users[j].full.dn })
 	rd.index()
 	return rd, len(rd.users), nil
+}
+
+// disabledAccounts lists, by canonical DN, the accounts of the copy that
+// the directory marks as disabled with [upstream] disabled_filter (kind =
+// generic, SPEC §3): the directory evaluates the filter, under each source
+// of the profile. Only a copy that keeps the access state (vault mode)
+// asks; nil when there is no filter.
+func (d *Directory) disabledAccounts(ctx context.Context, reqs []upReq) (map[string]bool, error) {
+	if d.rules.Disabled == nil || d.o.Access == nil {
+		return nil, nil
+	}
+	out := map[string]bool{}
+	for _, rq := range reqs {
+		f := d.rules.Disabled
+		if rq.filter != nil {
+			f = &ldapfilter.Filter{Kind: ldapfilter.And, Children: []*ldapfilter.Filter{rq.filter, d.rules.Disabled}}
+		}
+		r, err := d.up.Search(ctx, upstream.SearchRequest{Base: rq.base, Scope: rq.scope, Filter: f, Attrs: []string{"1.1"}})
+		if err != nil {
+			return nil, fmt.Errorf("disabled accounts under %s: %w", rq.base, err)
+		}
+		if r.Truncated {
+			return nil, fmt.Errorf("disabled accounts under %s: %w", rq.base, errTruncated)
+		}
+		for _, e := range r.Entries {
+			out[canonicalDN(e.DN)] = true
+		}
+	}
+	return out, nil
 }
 
 // collides reports whether an RDN value is shared by several users of the

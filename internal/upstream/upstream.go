@@ -75,7 +75,7 @@ func New(name string, cfg *config.Upstream, bindPassword string, opts Options) (
 		if err != nil {
 			return nil, fmt.Errorf("upstream %s: %w", name, err)
 		}
-		d := &dialer{cfg: &u.cfg, tls: tc, log: u.log}
+		d := &dialer{cfg: &u.cfg, tls: tc, log: u.log, name: name, metrics: u.metrics}
 		u.dial = d.dial
 	}
 	for i, raw := range cfg.Servers {

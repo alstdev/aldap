@@ -31,7 +31,8 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     go build -buildvcs=false -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${DATE}" -o /out/aldap ./cmd/aldap && \
     go build -buildvcs=false -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${DATE}" -o /out/aldapctl ./cmd/aldapctl && \
     go build -buildvcs=false -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${DATE}" -o /out/aldap-web ./cmd/aldap-web && \
-    mkdir -p /out/empty
+    mkdir -p /out/empty && \
+    mkdir -p -m 0700 /out/state/var/lib/aldap /out/state/var/backups/aldap /out/state/run/aldap
 
 # ---------- build stage: plain ----------
 FROM golang:${GO_MINOR}-alpine${GOLANG_DIGEST:+@${GOLANG_DIGEST}} AS build-plain
@@ -47,7 +48,8 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     go build -buildvcs=false -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${DATE}" -o /out/aldap ./cmd/aldap && \
     go build -buildvcs=false -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${DATE}" -o /out/aldapctl ./cmd/aldapctl && \
     go build -buildvcs=false -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${DATE}" -o /out/aldap-web ./cmd/aldap-web && \
-    mkdir -p /out/empty
+    mkdir -p /out/empty && \
+    mkdir -p -m 0700 /out/state/var/lib/aldap /out/state/var/backups/aldap /out/state/run/aldap
 
 # ---------- runtime: DHI static ----------
 FROM dhi.io/static:${DHI_STATIC_TAG}${DHI_STATIC_DIGEST:+@${DHI_STATIC_DIGEST}} AS dhi
@@ -62,13 +64,20 @@ LABEL org.opencontainers.image.title="ALDAP" \
       org.opencontainers.image.licenses="MIT"
 COPY --from=build-dhi --chown=65532:65532 /out/aldap /usr/local/bin/aldap
 COPY --from=build-dhi --chown=65532:65532 /out/aldapctl /usr/local/bin/aldapctl
-# State and socket directories owned by the image user: a new named volume
-# takes them over (without this a scratch-like image gives root:root and
-# the CA cannot be created). Parents stay root-owned.
+# State, socket and backup directories owned by the image user, mode 0700:
+# a new named volume takes them over, owner and mode (without this a
+# scratch-like image gives root:root and the CA cannot be created). Parents
+# stay root-owned. They are copied as entries of their parents: podman
+# build creates a copied directory itself with mode 0755 and ignores
+# --chmod on it, but keeps the mode of the entries inside. /var/backups/aldap
+# is the [store.backup] dir of the examples; not a VOLUME, since without
+# scheduled copies nothing is mounted there.
 COPY --from=build-dhi /out/empty /var/lib
+COPY --from=build-dhi /out/empty /var/backups
 COPY --from=build-dhi /out/empty /run
-COPY --from=build-dhi --chown=65532:65532 --chmod=0700 /out/empty /var/lib/aldap
-COPY --from=build-dhi --chown=65532:65532 --chmod=0700 /out/empty /run/aldap
+COPY --from=build-dhi --chown=65532:65532 /out/state/var/lib/ /var/lib/
+COPY --from=build-dhi --chown=65532:65532 /out/state/var/backups/ /var/backups/
+COPY --from=build-dhi --chown=65532:65532 /out/state/run/ /run/
 USER 65532:65532
 VOLUME ["/etc/aldap", "/var/lib/aldap", "/run/aldap"]
 ENV ALDAP_CONFIG=/etc/aldap/aldap.toml
@@ -101,10 +110,13 @@ LABEL org.opencontainers.image.version="${VERSION}"
 COPY --from=build-plain /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build-plain /out/aldap /usr/local/bin/aldap
 COPY --from=build-plain /out/aldapctl /usr/local/bin/aldapctl
+# The same directories as in the dhi image (see there).
 COPY --from=build-plain /out/empty /var/lib
+COPY --from=build-plain /out/empty /var/backups
 COPY --from=build-plain /out/empty /run
-COPY --from=build-plain --chown=65532:65532 --chmod=0700 /out/empty /var/lib/aldap
-COPY --from=build-plain --chown=65532:65532 --chmod=0700 /out/empty /run/aldap
+COPY --from=build-plain --chown=65532:65532 /out/state/var/lib/ /var/lib/
+COPY --from=build-plain --chown=65532:65532 /out/state/var/backups/ /var/backups/
+COPY --from=build-plain --chown=65532:65532 /out/state/run/ /run/
 USER 65532:65532
 VOLUME ["/etc/aldap", "/var/lib/aldap", "/run/aldap"]
 ENV ALDAP_CONFIG=/etc/aldap/aldap.toml

@@ -483,7 +483,7 @@ func (h *Handler) compliancePage(w http.ResponseWriter, r *http.Request, base *p
 		if href, ok := complianceFix[it.ID]; ok && it.State == core.StateAction {
 			row.FixHref, row.FixLabel = href, p.T("compliance.fix_label", "item", row.Title)
 		}
-		row.Mark = it.ID == core.CheckBackup && it.Marked == nil
+		row.Mark = it.ID == core.CheckBackup && it.Marked == nil && !it.Scheduled
 		if it.ID == core.CheckRegister && it.Exported != nil {
 			p.Exported = p.T("compliance.register.last", "date", p.Catalog().DayYear(*it.Exported))
 		}
@@ -501,6 +501,28 @@ func (p *panelPage) complianceChip(state string) ui.Chip {
 		return ui.Chip{Kind: "warn", Text: p.T("compliance.state.action")}
 	}
 	return ui.Chip{Text: p.T("compliance.state.unmarked")}
+}
+
+// backupNote explains the item of the backup: the scheduled copies, or
+// the mark of the administrator.
+func (p *panelPage) backupNote(it *core.ComplianceItem) string {
+	cat := p.Catalog()
+	if it.Scheduled {
+		stale := it.State == core.StateAction
+		switch {
+		case it.LastBackup == nil && stale:
+			return p.T("compliance.note.scheduled_failing")
+		case it.LastBackup == nil:
+			return p.T("compliance.note.scheduled_none")
+		case stale:
+			return p.T("compliance.note.scheduled_stale", "date", cat.DayYear(*it.LastBackup))
+		}
+		return p.T("compliance.note.scheduled", "date", cat.DayYear(*it.LastBackup))
+	}
+	if it.Marked != nil {
+		return p.T("compliance.note.marked", "date", cat.DayYear(it.Marked.At), "by", it.Marked.By)
+	}
+	return p.T("compliance.note.unmarked")
 }
 
 // complianceNote explains an item in one line; empty when nothing to add.
@@ -543,10 +565,7 @@ func (p *panelPage) complianceNote(it *core.ComplianceItem) string {
 		}
 		return strings.Join(notes, " ")
 	case core.CheckBackup:
-		if it.Marked != nil {
-			return p.T("compliance.note.marked", "date", cat.DayYear(it.Marked.At), "by", it.Marked.By)
-		}
-		return p.T("compliance.note.unmarked")
+		return p.backupNote(it)
 	case core.CheckBreaches:
 		if it.Overdue > 0 {
 			return p.N("compliance.note.overdue", it.Overdue)

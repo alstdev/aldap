@@ -73,6 +73,8 @@ func TestSchema_EveryKindValidates(t *testing.T) {
 		events.BreachUpdated:       {"id": "0123456789abcdef", "by": "anna.admin"},
 		events.BreachClosed:        {"id": "0123456789abcdef", "by": "token-ops"},
 		events.BreachReminder:      {"id": "0123456789abcdef", "ends": "2026-12-16T10:30:00Z"},
+		events.StoreBackupDone:     {"file": "aldap-store-20261215T103000Z.tar", "bytes": 65536},
+		events.StoreBackupFailed:   {"reason": "write"},
 		events.ShadowDiff: {"base": "ou=users,dc=x", "scope": "sub", "filter_norm": "(uid=a)", "added": []string{"cn=b,ou=users,dc=x"}, "removed": []string{},
 			"added_count": 1, "removed_count": 0, "results": 1, "shadow_results": 2, "result_code": 0, "shadow_result_code": 0},
 	}

@@ -170,6 +170,46 @@ jobs:
       # The Compose examples parse; their secret files are not needed for that.
       - run: |
           for f in deploy/compose/*.yml; do docker compose -f "$f" config -q; done
+      # TESTING.md 213: the core of the quick start example keeps its socket
+      # in /run/aldap (owner 65532, 0700), and aldapctl status answers.
+      - name: The socket directory under Docker
+        shell: bash
+        run: |
+          ALDAP_IMAGE="aldap/aldap:v$(tr -d '[:space:]' < VERSION)-plain" scripts/check-socket-dir.sh docker | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # TESTING.md 213 under rootless Podman of the runner image (docs/DECISIONS.md
+  # 2026-12-15 «Podman check in CI»): the image built by podman, the Quadlet
+  # units generated, the core of the quick start example under podman compose
+  # and with the /run/aldap options of the Quadlet unit.
+  podman:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    needs: [lint, test]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (SHA-256 repositories)
+        with: { persist-credentials: false }
+      - name: Podman 4.9.3
+        run: podman --version | tee -a "$GITHUB_STEP_SUMMARY" | grep -qx 'podman version 4.9.3'
+      - name: build.sh --podman --plain
+        run: NO_SIGN=1 ./build.sh --podman --plain
+      - name: The Quadlet units generate
+        shell: bash
+        run: |
+          out="$(QUADLET_UNIT_DIRS="$PWD/deploy/podman" /usr/libexec/podman/quadlet -dryrun -user)"
+          for u in aldap aldap-app; do
+            printf '%s\n' "$out" | grep -qx -- "---${u}.service---"
+          done
+      # podman compose hands the Compose file to its provider (the Docker
+      # Compose plugin of the runner), which talks to the Podman API socket.
+      - name: The socket directory under Podman
+        shell: bash
+        run: |
+          sock="$(podman info --format '{{.Host.RemoteSocket.Path}}')"
+          mkdir -p "$(dirname "$sock")"
+          podman system service --time=0 "unix://${sock}" &
+          for _ in $(seq 1 20); do [ -S "$sock" ] && break; sleep 1; done
+          podman compose version | tee -a "$GITHUB_STEP_SUMMARY"
+          ALDAP_IMAGE="localhost/aldap/aldap:v$(tr -d '[:space:]' < VERSION)-plain" scripts/check-socket-dir.sh podman | tee -a "$GITHUB_STEP_SUMMARY"
 
   fuzz:
     if: github.event_name == 'schedule'

@@ -262,9 +262,13 @@ administrators (API, the panel, `aldapctl dir user set --attr sshPublicKey=…`)
 `self_service_keys = true` a user also adds and removes the own keys on the user page, confirming
 each change with the password and, with an authenticator app, its code (docs/web.md «User page»).
 
-Profiles show users and virtual groups (docs/vdir.md), so the groups of the own directory are not
-seen by applications as `posixGroup`: a virtual group gets `posixGroup` with its own `gid_number`
-(docs/DECISIONS.md «`posixGroup` of the groups of the own directory», open).
+Profiles show users and virtual groups (docs/vdir.md), not the groups of the own directory. A
+virtual group with `objectclass = "posixGroup"` whose `members.ad_groups` names exactly one group
+of the own directory takes the `gidNumber` of that group: no number is typed, and `gid_number` in
+such a group is an error of `aldap check`. A new number of the group is in the answers of the
+profile as soon as the change is saved. Every other virtual `posixGroup` sets `gid_number`. A group
+that is missing or has no number leaves the virtual group without `gidNumber` (a warning in the
+log): a Linux server then ignores the group instead of taking a wrong number.
 
 ## Custom fields
 
@@ -685,14 +689,8 @@ OpenSSH packages of Ubuntu 24.04 LTS (`deploy/linux-client`, `cmd/aldap/linux_te
 1. Create the group of the people allowed on the servers, `linux-users` in `groups` (the panel,
    «Groups», or `aldapctl dir group add linux-users --parent groups --member alice`). Nested groups
    count (`member_of = "nested"` in the example).
-2. Find the `gidNumber` of the group `users` (`directory.posix.primary_group`): `10000` in a new
-   directory.
-
-   ```sh
-   docker compose -f standalone.yml exec aldap /usr/local/bin/aldapctl dir group show users
-   ```
-
-3. Add the profile to `standalone/aldap/aldap.toml`, with that number in `gid_number`:
+2. Add the profile to `standalone/aldap/aldap.toml`. Its groups take the `gidNumber` of the groups
+   of the own directory they name, so no number is typed:
 
    ```toml
    [profile.linux]
@@ -713,16 +711,22 @@ OpenSSH packages of Ubuntu 24.04 LTS (`deploy/linux-client`, `cmd/aldap/linux_te
    [profile.linux.attrs]
    allow = ["uid", "cn", "gecos", "uidNumber", "gidNumber", "homeDirectory", "loginShell", "sshPublicKey", "objectClass", "memberUid"]
 
-   # The primary group of the users: gid_number is the gidNumber of the group
-   # "users" of the own directory (aldapctl dir group show users).
+   # The primary group of the users: it takes the gidNumber of the group "users"
+   # of the own directory (directory.posix.primary_group).
    [profile.linux.groups.aldap-users]
    description       = "Users of the Linux servers"
    objectclass       = "posixGroup"
-   gid_number        = 10000
+   members.ad_groups = ["cn=users,ou=groups,dc=example,dc=org"]
+
+   # The people allowed on the servers, as a group with the gidNumber of
+   # linux-users of the own directory.
+   [profile.linux.groups.linux-users]
+   description       = "People allowed on the Linux servers"
+   objectclass       = "posixGroup"
    members.ad_groups = ["cn=linux-users,ou=groups,dc=example,dc=org"]
    ```
 
-4. Create the password of the profile and publish its port. In `standalone.yml`, service `aldap`:
+3. Create the password of the profile and publish its port. In `standalone.yml`, service `aldap`:
    add `- "${ALDAP_LINUX_PORT:-1637}:637"` to `ports:` and `- linux_bind` to `secrets:`; in the list
    `secrets:` at the end add `linux_bind: { file: ./standalone/secrets/linux_bind }`.
 
@@ -738,11 +742,10 @@ What the profile does:
 - Only the people of `linux-users` exist on the server, and only they can sign in
   (`require_membership`). Someone removed from the group is unknown to the server.
 - The server gets the Linux fields and the keys, nothing more: no mail, phones or other fields.
-- The groups of the own directory are not `posixGroup` for the profiles (docs/DECISIONS.md
-  «`posixGroup` of the groups of the own directory», open): the virtual group `aldap-users` gives
-  the primary group a name on the server and lists its members in `memberUid`. Another group the
-  server needs is another virtual group with its own `gid_number`, one that no group of the
-  directory has.
+- Each virtual group takes the `gidNumber` of its group of the own directory: `aldap-users` gives
+  the primary group (`users`, the `gidNumber` of every user) a name on the server, `linux-users`
+  lists the people of the servers in `memberUid`. Another group the server needs is another
+  virtual group with one group of the own directory in `members.ad_groups`.
 - `uidNumber` starts at `directory.posix.uid_min` (10000). Local accounts of a server get numbers
   from 1000 (`UID_MIN` in `/etc/login.defs`): keep the two ranges apart.
 
@@ -801,7 +804,7 @@ who is not in `/etc/passwd` needs the approval of SSSD; local accounts skip it.
 sudo pam-auth-update --enable mkhomedir      # the home directory is created at the first sign-in
 sudo systemctl restart sssd ssh
 getent passwd alice                          # alice:*:10000:10000:Alice Example:/home/alice:/bin/bash
-id alice                                     # groups: aldap-users
+id alice                                     # groups: aldap-users, linux-users
 sss_ssh_authorizedkeys alice                 # the keys of alice
 ```
 
@@ -840,6 +843,14 @@ In containers (`deploy/compose/standalone.yml`), from the folder of the example:
 ```sh
 docker compose -f standalone.yml exec aldap aldapctl store backup --out /var/lib/aldap/backup.tar --force
 docker compose -f standalone.yml cp aldap:/var/lib/aldap/backup.tar ./backup-$(date -u +%Y%m%d).tar
+```
+
+The example also writes a copy every day into the volume `aldap-backups` and keeps the last 14
+(docs/vault.md «Scheduled copies»). To take one out, or to restore from it:
+
+```sh
+docker compose -f standalone.yml exec aldap aldapctl store status
+docker compose -f standalone.yml cp aldap:/var/backups/aldap/aldap-store-20270101T030500Z.tar ./backup-20270101.tar
 ```
 
 The built-in CA (`/var/lib/aldap/ca`) is not in the backup. A new instance creates a new CA, and

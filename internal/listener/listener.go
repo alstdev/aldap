@@ -437,6 +437,9 @@ func (g *generation) sessionSummary(c *Conn) {
 		"denied": c.denied.Load(), "duration_ms": ev.Duration.Milliseconds(), "bytes_in": c.bytesIn.Load(), "bytes_out": c.bytesOut.Load(),
 		"fingerprint": c.Fingerprint(),
 	}
+	if kex := c.KeyExchange(); kex != "" {
+		ev.Data["key_exchange"] = kex
+	}
 	g.events.Emit(ev)
 }
 

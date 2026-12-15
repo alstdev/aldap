@@ -99,8 +99,15 @@ func TestLinuxClient_ProfileFitsExample(t *testing.T) {
 	if p.VirtualBase == "" || !p.UserBind.RequireMembership || slices.Contains(p.Attrs.Allow, "mail") {
 		t.Errorf("profile linux: virtual_base %q, require_membership %v, allow %v", p.VirtualBase, p.UserBind.RequireMembership, p.Attrs.Allow)
 	}
-	if g := p.Groups["aldap-users"]; g.ObjectClass != "posixGroup" || g.GIDNumber != cfg.Directory.Posix.GIDMin {
-		t.Errorf("group aldap-users: %q %d, want posixGroup with the gidNumber of the first group", g.ObjectClass, g.GIDNumber)
+	// Each posixGroup takes the gidNumber of its one group of the own
+	// directory: none is typed (TESTING.md 209).
+	for _, name := range []string{"aldap-users", "linux-users"} {
+		if g := p.Groups[name]; g.ObjectClass != "posixGroup" || g.GIDNumber != 0 || !config.OwnGroupGID(cfg, g) {
+			t.Errorf("group %s: %q gid_number %d, want posixGroup with the number of its group of the own directory", name, g.ObjectClass, g.GIDNumber)
+		}
+	}
+	if got := p.Groups["aldap-users"].Members.ADGroups; len(got) != 1 || got[0] != "cn="+cfg.Directory.Posix.PrimaryGroup+",ou=groups,dc=example,dc=org" {
+		t.Errorf("aldap-users takes its number from %v, want the primary group", got)
 	}
 }
 

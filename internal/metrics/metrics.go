@@ -5,6 +5,7 @@
 package metrics
 
 import (
+	"crypto/tls"
 	"net/http"
 	"time"
 
@@ -35,6 +36,8 @@ type Metrics struct {
 	CacheEntries         *prometheus.GaugeVec
 	ReplicaAge           *prometheus.GaugeVec
 	CertExpiry           *prometheus.GaugeVec
+	KeyExchange          *prometheus.CounterVec
+	UpstreamKeyExchange  *prometheus.CounterVec
 	BuildInfo            *prometheus.GaugeVec
 }
 
@@ -60,11 +63,13 @@ func New(version, commit, date string) *Metrics {
 	m.CacheEntries = gauge("cache_entries", "Cached entries per profile.", "profile")
 	m.ReplicaAge = gauge("replica_age_seconds", "Age of the replica per profile.", "profile")
 	m.CertExpiry = gauge("cert_expiry_seconds", "Seconds until the listener certificate expires.", "listener")
+	m.KeyExchange = counter("tls_key_exchange_total", "Client TLS handshakes by key exchange group.", "profile", "group")
+	m.UpstreamKeyExchange = counter("upstream_tls_key_exchange_total", "Upstream TLS handshakes by key exchange group.", "upstream", "server", "group")
 	m.BuildInfo = gauge("build_info", "Build information.", "version", "commit", "date")
 	m.BuildInfo.WithLabelValues(version, commit, date).Set(1)
 	for _, c := range []prometheus.Collector{m.ConnectionsActive, m.BindsTotal, m.BindDuration, m.SearchesTotal, m.SearchResults, m.ProfileCost,
 		m.UpstreamQueriesTotal, m.UpstreamLatency, m.UpstreamUp, m.LocksActive, m.AttackActive, m.EventsTotal, m.EventsDroppedTotal, m.NotifyTotal,
-		m.CacheEntries, m.ReplicaAge, m.CertExpiry, m.BuildInfo,
+		m.CacheEntries, m.ReplicaAge, m.CertExpiry, m.KeyExchange, m.UpstreamKeyExchange, m.BuildInfo,
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{})} {
 		reg.MustRegister(c)
 	}
@@ -207,4 +212,30 @@ func (m *Metrics) Notify(channel, result string) {
 		return
 	}
 	m.NotifyTotal.WithLabelValues(channel, result).Inc()
+}
+
+// KeyExchangeName names the key exchange group of a TLS connection the way
+// the metrics and events show it: the Go name of the group, or "none" when
+// the handshake used no (EC)DHE group (TLS 1.2 RSA key exchange).
+func KeyExchangeName(id tls.CurveID) string {
+	if id == 0 {
+		return "none"
+	}
+	return id.String()
+}
+
+// ClientKeyExchange counts one client TLS handshake of a profile.
+func (m *Metrics) ClientKeyExchange(profile string, id tls.CurveID) {
+	if m == nil {
+		return
+	}
+	m.KeyExchange.WithLabelValues(profile, KeyExchangeName(id)).Inc()
+}
+
+// UpstreamTLS counts one TLS handshake with an upstream server.
+func (m *Metrics) UpstreamTLS(upstream, server string, id tls.CurveID) {
+	if m == nil {
+		return
+	}
+	m.UpstreamKeyExchange.WithLabelValues(upstream, server, KeyExchangeName(id)).Inc()
 }

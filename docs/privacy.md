@@ -30,7 +30,8 @@ version is published.
 
 The notice is built from the settings: the controller and the contact, the data, the source, the
 purpose and the ground, the recipients (the applications with their fields and the notification
-channels), the terms. The administrator writes the introduction, «Where the data are kept» and
+channels), the terms (with scheduled copies of the store, also how long data stays in them:
+`keep` × `every` of `[store.backup]`). The administrator writes the introduction, «Where the data are kept» and
 «Transfer abroad» in Ukrainian and English. Each publication is a new version. A person reads
 the version in force once, after the sign-in to the user page or in the password link flow;
 the record of acknowledgement is kept until the account is anonymised. `/notice` shows the
@@ -92,7 +93,7 @@ notifying the supervisory authority and the people, and why.
 
 The register of processing activities is a Markdown document built from the settings: the
 controller and the contact, the purposes and the ground, the categories of people and data, the
-recipients, the transfer abroad, the terms, the log of actions with personal data and how it is
+recipients, the transfer abroad, the terms (the scheduled copies of the store included), the log of actions with personal data and how it is
 kept, the administrators of the console with their roles (the emergency administrator
 included), the security measures. It is exported in the console (in the language of the page,
 with a 2FA code) or with `aldapctl privacy register --lang en|uk`. Every export is recorded;
@@ -110,7 +111,10 @@ place of the fix. The page blocks nothing.
 4. The check of passwords against known leaks is on.
 5. The register was exported after the last change of the settings.
 6. There are requests whose term is near or has ended.
-7. The store is backed up: the application cannot see this, so the administrator marks it once.
+7. The store is backed up: with scheduled copies (`[store.backup]`, docs/vault.md «Scheduled
+   copies») the item is marked by itself and asks for an action when the last successful copy is
+   older than twice the interval; without them the application cannot see this, so the
+   administrator marks it once.
 8. No open data breach has an ended 72-hour countdown.
 
 ## What the section does not do

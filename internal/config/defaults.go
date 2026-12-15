@@ -35,6 +35,7 @@ var EventKinds = []string{
 	"cert_expiring", "cert_renewed", "config_reload", "insecure_config", "shadow_diff", "api_call",
 	"startup", "shutdown", "store_locked", "store_unlocked", "local_block_set", "local_block_removed",
 	"sync_held", "sync_approved", "sync_rejected", "sync_expiry_warning", "store_keys_migrated",
+	"store_backup_done", "store_backup_failed",
 	"password_set", "password_changed", "password_captured", "password_link_created", "password_link_used", "password_link_revoked",
 	"totp_enrolled", "totp_reset", "self_enrolled",
 	"web_login_ok", "web_login_fail", "web_blocked", "admin_action", "settings_changed",
@@ -65,7 +66,7 @@ var ProfileTemplateFuncs = []string{"lower", "upper", "trim", "default", "first"
 var DefaultChannelEvents = []string{
 	"attack_start", "attack_summary", "attack_end", "lock_account",
 	"upstream_down", "upstream_up", "cert_expiring", "honeytoken", "lockdown",
-	"store_locked", "local_block_set", "sync_held", "sync_expiry_warning",
+	"store_locked", "local_block_set", "sync_held", "sync_expiry_warning", "store_backup_failed",
 	"data_request_created", "data_request_reminder", "deletion_held", "deletion_planned",
 	"breach_created", "breach_reminder",
 }
@@ -103,7 +104,7 @@ func Default() *Config {
 			MinVersion:        "1.2",
 			ClientAuth:        "none",
 		},
-		Store: Store{Key: StoreKey{Keyholder: Keyholder{Timeout: d(5 * time.Second)}}},
+		Store: Store{Key: StoreKey{Keyholder: Keyholder{Timeout: d(5 * time.Second)}}, Backup: StoreBackup{Every: d(24 * time.Hour), Keep: 14}},
 		Directory: Directory{GuardPercent: 20, GuardMinUsers: 20, Local: DirectoryLocal{UniqueMail: true, MemberOf: "nested"},
 			Posix: DefaultPosix()},
 		Privacy:   DefaultPrivacy(),

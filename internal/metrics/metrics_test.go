@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"context"
+	"crypto/tls"
 	"io"
 	"net/http/httptest"
 	"strings"
@@ -27,6 +28,10 @@ func TestMetrics_Exposition(t *testing.T) {
 	m.SetAttack("spray", true)
 	m.SetCertExpiry("app", time.Now().Add(48*time.Hour))
 	m.Notify("tg", "ok")
+	m.ClientKeyExchange("app", tls.X25519MLKEM768)
+	m.ClientKeyExchange("app", tls.X25519)
+	m.UpstreamTLS("ad", "ldaps://dc:636", tls.X25519MLKEM768)
+	m.UpstreamTLS("ad", "ldaps://dc2:636", 0)
 	rec := httptest.NewRecorder()
 	m.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), "GET", "/metrics", nil))
 	body, _ := io.ReadAll(rec.Body)
@@ -50,6 +55,10 @@ func TestMetrics_Exposition(t *testing.T) {
 		`aldap_attack_active{kind="spray"} 1`,
 		`aldap_cert_expiry_seconds{listener="app"} 17`,
 		`aldap_notify_total{channel="tg",result="ok"} 1`,
+		`aldap_tls_key_exchange_total{group="X25519MLKEM768",profile="app"} 1`,
+		`aldap_tls_key_exchange_total{group="X25519",profile="app"} 1`,
+		`aldap_upstream_tls_key_exchange_total{group="X25519MLKEM768",server="ldaps://dc:636",upstream="ad"} 1`,
+		`aldap_upstream_tls_key_exchange_total{group="none",server="ldaps://dc2:636",upstream="ad"} 1`,
 		"go_goroutines",
 	} {
 		if !strings.Contains(out, want) {
@@ -72,4 +81,6 @@ func TestMetrics_Exposition(t *testing.T) {
 	none.SetAttack("k", false)
 	none.SetCertExpiry("l", time.Now())
 	none.Notify("c", "ok")
+	none.ClientKeyExchange("p", tls.X25519)
+	none.UpstreamTLS("u", "s", tls.X25519)
 }

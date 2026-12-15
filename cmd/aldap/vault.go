@@ -133,6 +133,10 @@ type vaultState struct {
 	pwMu      sync.Mutex
 	pendingPW *vault.Config
 	breached  breachedList
+
+	// bk runs the scheduled copies of the store (nil while
+	// [store.backup] is off).
+	bk *backupState
 }
 
 // vaultClock is the clock of what the store checks by time: links and
@@ -223,6 +227,7 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 			v.plannedLoop(v.ctx)
 		}()
 	}
+	v.bk = v.startBackups(cfg)
 	log.Info("store opened", "dir", cfg.Store.Dir, "schema", st.Schema(), "locked", st.Locked())
 	return v, nil
 }
@@ -533,6 +538,9 @@ func (v *vaultState) prepare(ctx context.Context, cfg *config.Config) error {
 	case cfg.Server.Mode != mode:
 		return errors.New("server.mode: a change needs a restart")
 	}
+	if err := checkBackupReload(cur.Backup, cfg.Store.Backup); err != nil {
+		return err
+	}
 	if err := v.checkDirectory(cfg); err != nil {
 		return err
 	}
@@ -654,6 +662,7 @@ func (v *vaultState) status() api.StoreStatus {
 	if keys, err := v.st.Keys(store.BucketAdmins); err == nil {
 		st.Admins = len(keys)
 	}
+	st.Backup = v.bk.view()
 	return st
 }
 

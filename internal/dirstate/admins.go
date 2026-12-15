@@ -59,6 +59,10 @@ type AdminSource struct {
 	Keys KeyScheme
 	// RespectLockout keeps lockoutTime with the accounts.
 	RespectLockout bool
+	// Disabled is [upstream] disabled_filter of a generic directory (SPEC
+	// §3): the directory evaluates it on each account read, and a match
+	// marks the account disabled (nil = not checked).
+	Disabled *ldapfilter.Filter
 }
 
 // Members returns the selection for groups (highest role first): every
@@ -174,10 +178,33 @@ func (s AdminSource) walk(ctx context.Context, groupDN string, depth int, seen m
 			}
 		default:
 			seen[canonicalDN(mdn)] = true
-			*out = append(*out, s.account(*m))
+			a := s.account(*m)
+			off, err := s.disabled(ctx, mdn)
+			if err != nil {
+				return err
+			}
+			if off {
+				a.MarkDisabled()
+			}
+			*out = append(*out, a)
 		}
 	}
 	return nil
+}
+
+// disabled reports whether the account dn matches Disabled.
+func (s AdminSource) disabled(ctx context.Context, dn string) (bool, error) {
+	if s.Disabled == nil {
+		return false, nil
+	}
+	r, err := s.Up.Search(ctx, upstream.SearchRequest{Base: dn, Scope: upstream.ScopeBase, Filter: s.Disabled, Attrs: []string{"1.1"}, SizeLimit: 1})
+	if err != nil {
+		if ldap.IsErrorWithCode(err, ldap.LDAPResultNoSuchObject) {
+			return false, nil
+		}
+		return false, fmt.Errorf("disabled_filter on %s: %w", dn, err)
+	}
+	return len(r.Entries) > 0, nil
 }
 
 func (s AdminSource) read(ctx context.Context, dn string) (*upstream.Entry, error) {

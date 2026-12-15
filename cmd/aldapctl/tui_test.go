@@ -104,6 +104,12 @@ func (f *fakeTUI) Status(context.Context) (statusView, error) {
 		LocksActive: 2, Upstreams: map[string][]upstreamBrief{"ad": {{URL: "ldaps://dc1.corp.example:636", State: "up", LatencyP50MS: 2}}}}, nil
 }
 
+func (f *fakeTUI) Store(context.Context) (storeView, error) {
+	last := fixedNow.Add(-50 * time.Hour)
+	return storeView{Mode: "vault", Configured: true, State: "unlocked", Half2: "file", Schema: 9,
+		Backup: &storeBackupView{Every: "24h0m0s", Keep: 14, Last: &last, Stale: true, Failed: "write"}}, nil
+}
+
 func (f *fakeTUI) Upstreams(context.Context) (map[string][]serverView, error) {
 	return map[string][]serverView{"ad": {
 		{URL: "ldaps://dc1.corp.example:636", State: "up", P50: int64(2 * time.Millisecond)},

@@ -88,7 +88,8 @@ var eventGroups = []struct {
 		"password_link_revoked", "totp_enrolled", "totp_reset", "self_enrolled"}},
 	{"administrators", "events.show.admins", []string{"admin_action", "settings_changed", "dir_changed", "dir_import", "api_call", "sync_held", "sync_approved", "sync_rejected", "sync_expiry_warning"}},
 	{"service", "events.show.service", []string{"startup", "shutdown", "config_reload", "insecure_config", "upstream_down", "upstream_up",
-		"stale_served", "replica_synced", "replica_sync_failed", "cert_expiring", "cert_renewed", "store_locked", "store_unlocked", "store_keys_migrated"}},
+		"stale_served", "replica_synced", "replica_sync_failed", "cert_expiring", "cert_renewed", "store_locked", "store_unlocked", "store_keys_migrated",
+		"store_backup_done", "store_backup_failed"}},
 }
 
 // eventRow is one row of the page of events.

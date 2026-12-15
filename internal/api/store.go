@@ -77,6 +77,25 @@ type StoreStatus struct {
 	Blocks int `json:"blocks"`
 	// Admins counts the administrator selection ([web.admin] groups).
 	Admins int `json:"admins"`
+	// Backup is the state of the scheduled copies ([store.backup]);
+	// omitted while they are off.
+	Backup *StoreBackup `json:"backup,omitempty"`
+}
+
+// StoreBackup is the state of the scheduled copies of the store (SPEC
+// §16.1), never the directory they are written to.
+type StoreBackup struct {
+	Every string `json:"every"`
+	Keep  int    `json:"keep"`
+	// Last is when the last successful copy was taken; omitted while
+	// there is none.
+	Last *time.Time `json:"last,omitempty"`
+	// Stale: the last successful copy is older than twice every (with
+	// none, twice every passed since the start).
+	Stale bool `json:"stale"`
+	// Failed is the store_backup_failed reason of the last run when it
+	// failed after the last successful copy.
+	Failed string `json:"failed,omitempty"`
 }
 
 // Store states.

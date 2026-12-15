@@ -251,6 +251,9 @@ func renderRegister(lang string, in *registerInputs, now time.Time) ([]byte, err
 	item(c.t("register.terms_copy", "period", c.period(in.Copy)))
 	item(c.t("register.terms_log"))
 	item(c.t("register.terms_breach", "period", c.period(in.Breach)))
+	if n.BackupDays > 0 {
+		item(c.t("register.terms_backup", "period", c.period(n.BackupDays)))
+	}
 
 	sec("log")
 	for _, k := range []string{"log_what", "log_how", "log_who", "log_term", "log_person"} {

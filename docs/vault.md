@@ -168,6 +168,47 @@ Restore: stop aldap, extract `vault.db` and `replica.db` (in `standalone` also `
 `replica.db` the copies are rebuilt from the directory. `directory.db` is the own directory itself:
 nothing rebuilds it.
 
+### Scheduled copies
+
+With `[store.backup] dir` set, the core writes the same archive on a schedule (SPEC §16.1):
+
+```toml
+[store.backup]
+dir   = "/var/backups/aldap"   # a directory of its own, best on another disk
+every = "24h"                  # at least "1h"
+keep  = 14                     # 1–365
+```
+
+- The name of a copy is `aldap-store-<UTC time>.tar`, for example
+  `aldap-store-20261215T030500Z.tar`. It is written as `<name>.partial` (`0600`), checked like the
+  archive of `aldapctl store backup`, then renamed. A copy that fails leaves no file; a `.partial`
+  of a stopped core is removed at the next start and never counts as a copy.
+- The first copy is taken 5 minutes after the start when the newest copy in `dir` is older than
+  `every` (or there is none), else `every` after the newest one; then one every `every`.
+- After each copy the copies beyond the `keep` newest are removed. Only regular files whose whole
+  name is a copy name are touched; other files, directories and links in `dir` stay. A failed copy
+  removes nothing, so the last successful copy always stays.
+- `dir` must be absolute and must not be the store directory, inside it or hold it. The root file
+  system of the container stays read-only; the core writes only into `dir`.
+- Each copy sends `store_backup_done{file, bytes}`; a failure sends `store_backup_failed{reason}`
+  (`dir`, `write`, `rotate`, docs/events.md), which is in the default events of a notification
+  channel.
+- `aldapctl store status`, the Status tab of the TUI and `GET /v1/store` (`backup`) show the
+  interval, the number kept, the last successful copy and the reason of a failure after it. When
+  the last successful copy is older than twice `every` (with none, twice `every` after the start),
+  they warn, and the item «The store is backed up» of the compliance page asks for an action
+  (docs/privacy.md); while copies succeed the item is marked by itself.
+- Data of a deleted person stays in the copies for up to `keep` × `every` (14 days by default);
+  the data processing notice and the register of processing name this term while copies are on.
+- A change of `[store.backup]` needs a restart; a reload with a change is refused.
+- In `standalone`, `aldap check` warns while scheduled copies are off.
+- Restore from a scheduled copy as from any backup (above). The copy is encrypted with the key in
+  force when it was taken; keep the key halves apart from the copies.
+
+`deploy/compose/vault.yml` and `standalone.yml` write the copies into the volume `aldap-backups`,
+mounted at `/var/backups/aldap`. A copy on the disk of the store is lost with it: put the volume
+on another disk or copy its files elsewhere.
+
 ## Locked store
 
 | | Store unlocked | Store locked |
@@ -256,15 +297,23 @@ leaves ALDAP (SPEC §17.2); the client sees `invalidCredentials`, the event says
 | State in the copy | `bind_fail` reason |
 |---|---|
 | not in the copy (removed from the selection, or the bind name does not resolve to one account) | `unknown_account` |
-| disabled (`userAccountControl` bit `0x2`) | `disabled` |
+| disabled (`userAccountControl` bit `0x2`; `kind = "generic"`: matches `[[upstream]] disabled_filter`) | `disabled` |
 | `accountExpires` passed on ALDAP's clock (also between two syncs) | `expired` |
 | `lockoutTime` set, only with `directory.respect_lockout = true` | `locked_in_ad` |
 
 A temporary lockout in the directory is not taken over by default. Before the first sync (or the
 first copy read from disk) the state is unknown and the directory decides. A UPN bind is pinned to
-the account its lookup found, as with ALDAP blocks. `kind = "generic"` directories have no standard
-attributes for a disabled or expired account: only the selection is checked. Proxy mode is
-unchanged.
+the account its lookup found, as with ALDAP blocks.
+
+`kind = "generic"` directories have no standard attribute for a disabled account: `disabled_filter`
+of the upstream names the one the directory uses, for example `(nsAccountLock=TRUE)` (389 Directory
+Server, FreeIPA) or `(pwdAccountLockedTime=*)` (OpenLDAP with the password policy overlay). The
+directory evaluates it: with every sync for the accounts of the copy and of the administrator groups,
+and, for a profile without a copy, at each bind on the one account the name resolved to, before the
+password goes to the directory. A matching account is refused with `disabled`. Without the filter a
+store-backed configuration warns in `aldap check`: an account disabled in such a directory keeps
+signing in with its own password. There is no end date for such accounts. For `kind = "ad"` the key
+is an error.
 
 ## Sync guard
 

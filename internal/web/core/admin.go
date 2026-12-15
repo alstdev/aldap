@@ -147,6 +147,21 @@ type Store struct {
 	Schema int    `json:"schema,omitempty"`
 	Blocks int    `json:"blocks"`
 	Admins int    `json:"admins"`
+	// Backup is the state of the scheduled copies; nil while they are
+	// off.
+	Backup *StoreBackup `json:"backup,omitempty"`
+}
+
+// StoreBackup is the state of the scheduled copies of the storage.
+type StoreBackup struct {
+	Every string `json:"every"`
+	Keep  int    `json:"keep"`
+	// Last is the last successful copy; nil while there is none.
+	Last *time.Time `json:"last,omitempty"`
+	// Stale: the last successful copy is older than twice the interval.
+	Stale bool `json:"stale"`
+	// Failed is the reason of the last run when it failed.
+	Failed string `json:"failed,omitempty"`
 }
 
 // App is one application (profile) without secrets.

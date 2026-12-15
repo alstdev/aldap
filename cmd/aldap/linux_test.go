@@ -83,7 +83,6 @@ func startLinuxBench(t *testing.T) *linuxBench {
 	prof := repoFile(t, "deploy/linux-client/profile.toml")
 	prof = replaceOnce(t, prof, `listen       = [":637"]`, fmt.Sprintf(`listen       = ["127.0.0.1:%d"]`, ldapPort))
 	prof = replaceOnce(t, prof, `password_file = "/run/secrets/linux_bind"`, `password_env  = "ALDAP_TEST_CLIENT_PW"`)
-	prof = replaceOnce(t, prof, `gid_number        = 10000`, fmt.Sprintf(`gid_number        = %d`, lxUsersGID))
 	body := fmt.Sprintf(`
 [server]
 mode = "standalone"
@@ -241,6 +240,15 @@ func (b *linuxBench) uidNumber(t *testing.T, uid string) int64 {
 	return u.UIDNumber
 }
 
+func (b *linuxBench) gidNumber(t *testing.T, cn string) int64 {
+	t.Helper()
+	g, err := b.r.d.state.vault.dir.Group(b.ids[cn])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return g.GIDNumber
+}
+
 // exec runs a command on the Linux server.
 func (b *linuxBench) exec(t *testing.T, args ...string) (string, error) {
 	t.Helper()
@@ -302,15 +310,23 @@ func TestLinux_Server(t *testing.T) {
 		}
 	})
 	t.Run("groups", func(t *testing.T) {
+		// Each virtual posixGroup takes the gidNumber of its group of the
+		// own directory (TESTING.md 209): aldap-users the primary group
+		// "users", linux-users the group of the people of the servers.
 		out, err := b.exec(t, "getent", "group", "aldap-users")
 		f := strings.Split(strings.TrimSpace(out), ":")
 		if err != nil || len(f) != 4 || f[2] != strconv.Itoa(lxUsersGID) {
 			t.Fatalf("getent group aldap-users: %v\n%s", err, out)
 		}
+		out, err = b.exec(t, "getent", "group", "linux-users")
+		f = strings.Split(strings.TrimSpace(out), ":")
+		if err != nil || len(f) != 4 || f[2] != strconv.FormatInt(b.gidNumber(t, "linux-users"), 10) {
+			t.Fatalf("getent group linux-users: %v\n%s", err, out)
+		}
 		members := strings.Split(f[3], ",")
 		slices.Sort(members)
 		if !slices.Equal(members, []string{"ann", "bob", "eve"}) {
-			t.Errorf("members of aldap-users = %q, want ann, bob and eve", members)
+			t.Errorf("members of linux-users = %q, want ann, bob and eve", members)
 		}
 		if out, err := b.exec(t, "id", "-gn", "bob"); err != nil || strings.TrimSpace(out) != "aldap-users" {
 			t.Errorf("id -gn bob = %q %v", out, err)

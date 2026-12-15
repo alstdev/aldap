@@ -406,6 +406,9 @@ func (d *Directory) bind(ctx context.Context, b *bindCtx, password []byte) liste
 	if res := d.localChecks(b); res != nil {
 		return *res
 	}
+	if res := d.disabledCheck(ctx, b); res != nil {
+		return *res
+	}
 	err := d.up.UserBind(ctx, bn.Upstream, string(password))
 	if err != nil {
 		return d.bindError(b, err)
@@ -460,12 +463,13 @@ func (d *Directory) bindTarget(ctx context.Context, b *bindCtx, bn *profile.Bind
 		if !d.rekey(b, e) {
 			return "", refusal()
 		}
-		if !d.blocksActive() && !d.accessActive() {
+		if !d.blocksActive() && !d.accessActive() && d.rules.Disabled == nil {
 			return "", nil
 		}
-		// With ALDAP blocks or the access state in force the bind goes to
-		// the one account they were checked on, like DOMAIN\user and bare
-		// names: a UPN that resolves to none or several is refused.
+		// With ALDAP blocks, the access state or disabled_filter in force
+		// the bind goes to the one account they were checked on, like
+		// DOMAIN\user and bare names: a UPN that resolves to none or
+		// several is refused.
 		if e == nil {
 			if b.lookupErr != nil {
 				res := d.bindError(b, fmt.Errorf("account lookup: %w", b.lookupErr))
@@ -629,6 +633,34 @@ func (d *Directory) localChecks(b *bindCtx) *listener.Result {
 		}
 	}
 	return d.accessCheck(b)
+}
+
+// disabledCheck applies [upstream] disabled_filter (kind = generic, SPEC
+// §3) to a user bind without a directory copy (proxy mode, or vault mode
+// before the first sync): the directory evaluates the filter on the one
+// account the bind resolved to, before the password goes to it. With a
+// copy the copy decides (accessCheck).
+func (d *Directory) disabledCheck(ctx context.Context, b *bindCtx) *listener.Result {
+	if d.rules.Disabled == nil || d.accessActive() {
+		return nil
+	}
+	if !b.resolved {
+		b.reason = upstream.ReasonUnknownAccount
+		return refusal()
+	}
+	r, err := d.up.Search(ctx, upstream.SearchRequest{Base: b.target, Scope: upstream.ScopeBase, Filter: d.rules.Disabled, Attrs: []string{"1.1"}, SizeLimit: 1})
+	switch {
+	case err != nil && ldap.IsErrorWithCode(err, ldap.LDAPResultNoSuchObject):
+		b.reason = upstream.ReasonUnknownAccount
+		return refusal()
+	case err != nil:
+		res := d.bindError(b, fmt.Errorf("disabled_filter: %w", err))
+		return &res
+	case len(r.Entries) > 0:
+		b.reason = upstream.ReasonDisabled
+		return refusal()
+	}
+	return nil
 }
 
 // bindError maps an upstream bind failure (SPEC §4.3).
