@@ -152,6 +152,40 @@ func TestCopy_Sections(t *testing.T) {
 	}
 }
 
+// SPEC §31.7: the copy names each password of an application, when it was
+// set and last used; never the password or its hash.
+func TestCopy_AppPasswords(t *testing.T) {
+	t.Parallel()
+	last := copyDay(2026, 12, 10)
+	d := CopyData{Org: "Example Org", AppPasswords: []CopyAppPassword{
+		{App: "Mail", Set: copyDay(2026, 11, 2), Last: &last},
+		{App: "Wi-Fi", Set: copyDay(2026, 12, 1)}}}
+	this := &Request{ID: "r1", Account: "o.koval", Type: ReqCopy, Created: copyDay(2026, 12, 14)}
+	for _, c := range []struct {
+		lang string
+		want []string
+	}{
+		{LangEN, []string{"Password of the application Mail\nSet 2 Nov 2026; last sign-in 10 Dec 2026",
+			"Password of the application Wi-Fi\nSet 1 Dec 2026; not used yet"}},
+		{LangUK, []string{"Пароль застосунку Mail\nЗадано 2 лист. 2026; останній вхід 10 груд. 2026",
+			"Пароль застосунку Wi-Fi\nЗадано 1 груд. 2026; ще не використовувався"}},
+	} {
+		t.Run(c.lang, func(t *testing.T) {
+			t.Parallel()
+			out, err := renderCopy(c.lang, &d, this, []Request{*this}, nil, Doc{}, copyDay(2026, 12, 16))
+			if err != nil {
+				t.Fatal(err)
+			}
+			text := strings.Join(copyLines(string(out)), "\n")
+			for _, want := range c.want {
+				if !strings.Contains(text, want) {
+					t.Errorf("no %q in\n%s", want, text)
+				}
+			}
+		})
+	}
+}
+
 // formFixture is a fixture with an open request for a copy.
 func formFixture(t *testing.T, source string) (*fixture, Request) {
 	t.Helper()

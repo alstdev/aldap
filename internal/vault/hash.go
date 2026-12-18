@@ -96,6 +96,9 @@ type hasher struct {
 	// dummyNS is a running average of how long a placeholder hash takes,
 	// the wait for a slot included, in nanoseconds; 0 until one finished.
 	dummyNS atomic.Int64
+	// derived counts the argon2id computations since the start: what the
+	// tests of a constant number of computations read.
+	derived atomic.Int64
 }
 
 // webCallKey marks the context of a call of a web page.
@@ -207,6 +210,7 @@ func (h *hasher) derive(ctx context.Context, password, salt []byte, p Params, n 
 		return nil, err
 	}
 	defer release()
+	h.derived.Add(1)
 	return argon2.IDKey(password, salt, p.Time, p.Memory, p.Threads, n), nil
 }
 

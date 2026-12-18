@@ -71,6 +71,9 @@ type Basis struct {
 	// Linux tells that the own directory keeps the data of sign-in to
 	// Linux servers (standalone with [directory.posix]).
 	Linux bool
+	// AppPasswords tells that a profile takes passwords of applications
+	// (profile password other than "main", SPEC §31.7).
+	AppPasswords bool
 	// People counts the people who can read the notice; -1 = unknown.
 	People int
 	// BackupDays is how long the data of a deleted person stays in the

@@ -208,6 +208,9 @@ func renderRegister(lang string, in *registerInputs, now time.Time) ([]byte, err
 	if n.Linux {
 		fields = append(fields, c.t("field.linux"))
 	}
+	if n.AppPasswords {
+		fields = append(fields, c.t("field.app_passwords"))
+	}
 	for i := range fields {
 		fields[i] = md(fields[i])
 	}

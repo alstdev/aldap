@@ -65,6 +65,9 @@ type CopyData struct {
 	PasswordSet *time.Time
 	// TOTP tells that an authenticator app is connected.
 	TOTP bool
+	// AppPasswords are the passwords of applications of the account
+	// (SPEC §31.7): which application, when set, when last used.
+	AppPasswords []CopyAppPassword
 	// SSH tells that the record keeps SSH keys; Keys lists them.
 	SSH  bool
 	Keys []CopyKey
@@ -79,6 +82,16 @@ type CopyField struct {
 	// Labels names a custom field.
 	Labels Lang
 	Values []string
+}
+
+// CopyAppPassword is a password of an application: never the password or
+// its hash.
+type CopyAppPassword struct {
+	// App is the name of the application for people.
+	App string
+	Set time.Time
+	// Last is the last sign-in with it; nil before the first.
+	Last *time.Time
 }
 
 // CopyBlock is a block of the account.

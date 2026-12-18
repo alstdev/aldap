@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-ldap/ldap/v3"
 
+	"aldap/internal/config"
 	"aldap/internal/dirstate"
 	"aldap/internal/events"
 	"aldap/internal/listener"
@@ -41,6 +42,9 @@ const (
 	changeNoNewPassword = "no_new_password"
 	changeWrongPassword = "wrong_password"
 	changeRateLimited   = "rate_limited"
+	// changeAppPassword: a profile with password = "per_profile", whose
+	// binds never use the own password (SPEC §31.3).
+	changeAppPassword = "app_password"
 )
 
 // ChangePassword implements listener.PasswordChanger: the change is
@@ -95,6 +99,8 @@ func (d *Directory) refuseEarly(c *listener.Conn, req *listener.PasswordChange) 
 	switch {
 	case d.rules.SecondFactor == secondFactorTOTP:
 		return d.refuseChange(c, req, ldap.LDAPResultUnwillingToPerform, "change the password on the user page", changeTOTP), true
+	case d.rules.Password == config.PasswordPerProfile:
+		return d.refuseChange(c, req, ldap.LDAPResultUnwillingToPerform, "change the password of the application on the user page", changeAppPassword), true
 	case !c.TLS():
 		return d.refuseChange(c, req, ldap.LDAPResultConfidentialityRequired, "TLS required", changeNoTLS), true
 	case bound.Kind == listener.BindClient:

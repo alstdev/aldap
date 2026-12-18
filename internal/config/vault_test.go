@@ -61,6 +61,11 @@ func TestValidate_VaultRules(t *testing.T) {
 		{"window_long", vaultLocal("second_factor = \"totp\"\ntotp_reuse_window = \"25h\"\n"), "profile.app.totp_reuse_window", "between 0s and 24h0m0s"},
 		{"transition_format", vaultLocal("transition_until = \"2027-03-01\"\n"), "profile.app.transition_until", "RFC 3339"},
 		{"transition_without_local", withProfile("transition_until = \"2027-03-01T00:00:00Z\"\n"), "profile.app.transition_until", "needs auth = local"},
+		{"password_unknown", vaultLocal("password = \"app\"\n"), "profile.app.password", "not one of"},
+		{"app_password_unknown", vaultLocal("app_password = \"random\"\n"), "profile.app.app_password", "not one of"},
+		{"password_without_local", withProfile("password = \"main_or_per_profile\"\n"), "profile.app.password", "needs auth = local"},
+		{"per_profile_with_transition", vaultLocal("password = \"per_profile\"\ntransition_until = \"2027-03-01T00:00:00Z\"\n"),
+			"profile.app.transition_until", "per_profile refuses"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -100,6 +105,8 @@ func TestValidate_VaultValid(t *testing.T) {
 		{name: "ceilings", body: withList + "min_length = 128\nmax_length = 1024\nhistory = 24\n[vault.hash]\nmemory = \"1GiB\"\ntime = 16\nthreads = 16\nmax_parallel = 64\n[vault.link]\nttl = \"72h\"\nmax_attempts = 20\n" + minimalTOML},
 		{name: "totp_with_window", body: vaultLocal("second_factor = \"totp\"\ntotp_reuse_window = \"24h\"\n")},
 		{name: "transition", body: vaultLocal("transition_until = \"2027-03-01T00:00:00+02:00\"\n")},
+		{name: "per_profile_own", body: vaultLocal("password = \"per_profile\"\napp_password = \"own\"\n")},
+		{name: "main_or_with_transition", body: vaultLocal("password = \"main_or_per_profile\"\ntransition_until = \"2027-03-01T00:00:00Z\"\n")},
 		{name: "transition_with_totp", body: vaultLocal("second_factor = \"totp\"\ntransition_until = \"2027-03-01T00:00:00Z\"\n"),
 			warn: [2]string{"profile.app.transition_until", "never accepted"}},
 	}
@@ -110,7 +117,7 @@ func TestValidate_VaultValid(t *testing.T) {
 			rep := Validator{StrictFiles: true}.Validate(c)
 			for _, e := range rep.Errors {
 				if strings.HasPrefix(e.Path, "vault") || strings.Contains(e.Path, "second_factor") || strings.Contains(e.Path, "totp") ||
-					strings.Contains(e.Path, "transition") {
+					strings.Contains(e.Path, "transition") || strings.HasSuffix(e.Path, "password") {
 					t.Errorf("unexpected error %s", e)
 				}
 			}

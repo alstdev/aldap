@@ -165,6 +165,10 @@ type Vault struct {
 
 	reuse reuseCache
 
+	// appTouch bounds the writes of the last sign-in with the passwords
+	// of applications (TouchApp).
+	appTouch appTouches
+
 	// nt is the group of [vault.nt_hash] and its members (SPEC §26.5).
 	nt atomic.Pointer[ntState]
 
@@ -195,7 +199,7 @@ func New(o Options, c Config) (*Vault, error) {
 	if err != nil {
 		return nil, err
 	}
-	v := &Vault{st: o.Store, ev: o.Events, log: o.Logger, now: o.Now, h: h, sleep: sleepCtx}
+	v := &Vault{st: o.Store, ev: o.Events, log: o.Logger, now: o.Now, h: h, sleep: sleepCtx, appTouch: appTouches{written: map[string]time.Time{}}}
 	if v.ev == nil {
 		v.ev = events.Discard
 	}
@@ -285,14 +289,23 @@ func (v *Vault) learnCosts() {
 	wasWritten := v.written.Swap(false)
 	var slowest Params
 	var err error
-	for _, b := range []string{store.BucketPasswords, store.BucketConsolePasswords} {
+	note := func(hash string) {
+		if p, ok := hashCosts(hash); ok && p.work() > slowest.work() {
+			slowest = p
+		}
+	}
+	for _, b := range []string{store.BucketPasswords, store.BucketConsolePasswords, store.BucketAppPasswords} {
 		if err = v.st.ForEach(b, func(_ string, raw []byte) error {
 			var r struct {
-				Hash string `json:"hash"`
+				Hash     string `json:"hash"`
+				Profiles map[string]struct {
+					Hash string `json:"hash"`
+				} `json:"profiles"`
 			}
 			if json.Unmarshal(raw, &r) == nil {
-				if p, ok := hashCosts(r.Hash); ok && p.work() > slowest.work() {
-					slowest = p
+				note(r.Hash)
+				for _, p := range r.Profiles {
+					note(p.Hash)
 				}
 			}
 			return nil

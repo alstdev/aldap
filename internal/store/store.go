@@ -49,7 +49,7 @@ const (
 
 // SchemaVersion is the newest schema this binary reads and writes.
 // Migrations only add; a newer schema is refused.
-const SchemaVersion = 11
+const SchemaVersion = 12
 
 // Buckets of vault.db known to this schema.
 const (
@@ -117,13 +117,17 @@ const (
 	// settings of the file (SPEC §32.11), with the technical passwords of
 	// the applications; keyed by kind and name (schema 11).
 	BucketConsoleApps = "console_apps"
+	// BucketAppPasswords holds the passwords of applications (SPEC §31.6):
+	// per account key, the argon2id hash, the history and the times of
+	// each profile's password (schema 12).
+	BucketAppPasswords = "app_passwords"
 	// BucketReplica holds the directory copy of each profile, keyed by
 	// profile name. It lives in replica.db.
 	BucketReplica = "replica"
 )
 
 // dataBuckets are created by Init and by the migrations.
-var dataBuckets = []string{BucketBlocks, BucketAdmins, BucketPasswords, BucketLinks, BucketTOTP, BucketSettings, BucketWebCounters, BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps}
+var dataBuckets = []string{BucketBlocks, BucketAdmins, BucketPasswords, BucketLinks, BucketTOTP, BucketSettings, BucketWebCounters, BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords}
 
 // Sentinel errors, matched with errors.Is. None of them carries a value
 // of a record or a key.

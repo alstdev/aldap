@@ -89,7 +89,7 @@ func ownFixture(t *testing.T, mut func(p *config.Profile)) (*fixture, *fakeLocal
 	}), Sleep: func(context.Context, time.Duration) {}})
 	t.Cleanup(func() { ev.check(t) })
 	d.o.Access = &AccessOptions{Own: true, Keys: func() dirstate.KeyScheme { return dirstate.KeyScheme{Attr: dirstate.OwnIDAttr} }}
-	fl := &fakeLocal{pw: map[string]string{}, code: map[string]string{}}
+	fl := &fakeLocal{pw: map[string]string{}, app: map[string]string{}, code: map[string]string{}}
 	d.o.Store = storeState(false)
 	d.o.Local = &LocalOptions{Passwords: fl, Transition: func() time.Time { return time.Time{} }}
 	f := &fixture{d: d, ev: ev, cfg: p}

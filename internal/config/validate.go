@@ -656,6 +656,7 @@ func (v Validator) validateProfile(path, name string, p *Profile, c *Config, rep
 	v.validateProfileMode(path, p, c, rep)
 	validateProfileAuth(path, p, c, rep)
 	validateProfileSecondFactor(path, p, rep)
+	validateProfilePassword(path, p, rep)
 	v.validateProfileDirectory(path, p, rep)
 	v.validateProfileSources(path, p, c, rep)
 	v.validateProfileBind(path, p, rep)
@@ -2000,6 +2001,32 @@ func validateProfileAuth(path string, p *Profile, c *Config, rep *Report) {
 	}
 	if p.Mode != "proxy" {
 		rep.errorf(path+".auth", "local needs mode = proxy")
+	}
+}
+
+// Values of profile.<name>.password and app_password (SPEC §31.2).
+const (
+	PasswordMain          = "main"
+	PasswordPerProfile    = "per_profile"
+	PasswordMainOrProfile = "main_or_per_profile" //nolint:gosec // G101: a value of profile.<name>.password, no credential
+	AppPasswordGenerated  = "generated"
+	AppPasswordOwn        = "own"
+)
+
+// validateProfilePassword checks password and app_password (SPEC §31.2):
+// a password of the application needs auth = local, and the transition
+// period, which concerns the own password, makes no sense where the own
+// password is refused.
+func validateProfilePassword(path string, p *Profile, rep *Report) {
+	oneOf(rep, path+".app_password", p.AppPassword, AppPasswordGenerated, AppPasswordOwn)
+	if !oneOf(rep, path+".password", p.Password, PasswordMain, PasswordPerProfile, PasswordMainOrProfile) || p.Password == PasswordMain {
+		return
+	}
+	if p.Auth != "local" {
+		rep.errorf(path+".password", "%s needs auth = local (server.mode = vault or standalone)", p.Password)
+	}
+	if p.Password == PasswordPerProfile && p.TransitionUntil != "" {
+		rep.errorf(path+".transition_until", "the transition period concerns the own password, which password = per_profile refuses")
 	}
 }
 

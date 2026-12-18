@@ -131,6 +131,9 @@ func render(lang string, in Inputs, t Texts) (Doc, error) {
 	if in.Linux {
 		fields = append(fields, c.t("field.linux"))
 	}
+	if in.AppPasswords {
+		fields = append(fields, c.t("field.app_passwords"))
+	}
 	fields = dedupe(fields)
 	sec("data", para(plain(upperFirst(c.t("notice.data_text", "fields", strings.Join(fields, ", "), "own", c.t("notice.data_own"))))...))
 

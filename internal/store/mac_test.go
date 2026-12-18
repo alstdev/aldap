@@ -77,7 +77,8 @@ func TestStore_MAC(t *testing.T) {
 // added since (own passwords in schema 3, the web sign-in counters in
 // schema 4, the personal data records in schema 5, the console passwords
 // and links in schema 9, the marks of activity and the accounts that lost
-// access in schema 10, the applications of the console in schema 11) and
+// access in schema 10, the applications of the console in schema 11, the
+// passwords of applications in schema 12) and
 // keeps its records.
 func TestMigrate_AddsBuckets(t *testing.T) {
 	t.Parallel()
@@ -85,14 +86,15 @@ func TestMigrate_AddsBuckets(t *testing.T) {
 		schema uint32
 		added  []string
 	}{
-		{2, []string{BucketPasswords, BucketLinks, BucketTOTP, BucketSettings, BucketWebCounters, BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps}},
-		{3, []string{BucketWebCounters, BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps}},
-		{4, []string{BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps}},
-		{5, []string{BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps}},
-		{6, []string{BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps}},
-		{7, []string{BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps}},
-		{8, []string{BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps}},
-		{9, []string{BucketActivity, BucketAccessLost, BucketConsoleApps}},
+		{2, []string{BucketPasswords, BucketLinks, BucketTOTP, BucketSettings, BucketWebCounters, BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords}},
+		{3, []string{BucketWebCounters, BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords}},
+		{4, []string{BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords}},
+		{5, []string{BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords}},
+		{6, []string{BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords}},
+		{7, []string{BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords}},
+		{8, []string{BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords}},
+		{9, []string{BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords}},
+		{11, []string{BucketAppPasswords}},
 	} {
 		t.Run(fmt.Sprintf("from_%d", tt.schema), func(t *testing.T) {
 			t.Parallel()
@@ -115,7 +117,7 @@ func TestMigrate_AddsBuckets(t *testing.T) {
 				t.Fatal(err)
 			}
 			s2 := mustOpen(t, dir)
-			if s2.Schema() != SchemaVersion || SchemaVersion != 11 {
+			if s2.Schema() != SchemaVersion || SchemaVersion != 12 {
 				t.Fatalf("schema = %d", s2.Schema())
 			}
 			if err := s2.Unlock(h1, h2); err != nil {

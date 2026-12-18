@@ -32,6 +32,9 @@ const (
 	ReasonKeysMoving Reason = "keys_moving"
 	// ReasonNoLocalPassword: an auth = "local" profile and no own password.
 	ReasonNoLocalPassword Reason = "no_local_password"
+	// ReasonNoAppPassword: a profile with password = "per_profile" and
+	// no password of the application (SPEC §31.3).
+	ReasonNoAppPassword Reason = "no_app_password"
 	// ReasonTOTPNotEnrolled: a second_factor = "totp" profile and an
 	// account without 2FA (SPEC §19.3).
 	ReasonTOTPNotEnrolled Reason = "totp_not_enrolled"

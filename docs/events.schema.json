@@ -26,6 +26,7 @@
         "password_set", "password_changed", "password_captured",
         "password_link_created", "password_link_used", "password_link_revoked",
         "totp_enrolled", "totp_reset", "totp_merged", "self_enrolled", "console_password_set", "console_password_removed",
+        "app_password_set", "app_password_revoked",
         "web_login_ok", "web_login_fail", "web_blocked",
         "admin_action", "settings_changed",
         "dir_changed", "dir_import", "notice_published", "notice_acknowledged",
@@ -466,7 +467,7 @@
       "then": {
         "properties": {
           "reason": {
-            "enum": ["invalid_password", "unknown_account", "disabled", "locked_in_ad", "expired", "must_change", "anonymous", "not_member", "upstream_error", "service_refused", "blocked_local", "store_locked", "no_local_password", "totp_not_enrolled", "totp_invalid", "busy", "store_error", "keys_moving"]
+            "enum": ["invalid_password", "unknown_account", "disabled", "locked_in_ad", "expired", "must_change", "anonymous", "not_member", "upstream_error", "service_refused", "blocked_local", "store_locked", "no_local_password", "no_app_password", "totp_not_enrolled", "totp_invalid", "busy", "store_error", "keys_moving"]
           }
         },
         "required": ["reason"]
@@ -478,7 +479,7 @@
         "properties": {
           "data": {
             "type": "object",
-            "properties": { "via": { "enum": ["local", "directory"] } }
+            "properties": { "via": { "enum": ["local", "directory"] }, "password": { "enum": ["main", "app"] } }
           }
         }
       }
@@ -495,6 +496,36 @@
           }
         },
         "required": ["account"]
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "app_password_set" } } },
+      "then": {
+        "properties": {
+          "profile": { "type": "string", "minLength": 1 },
+          "data": {
+            "type": "object",
+            "required": ["kind"],
+            "additionalProperties": false,
+            "properties": { "kind": { "enum": ["generated", "own"] } }
+          }
+        },
+        "required": ["account", "profile"]
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "app_password_revoked" } } },
+      "then": {
+        "properties": {
+          "profile": { "type": "string", "minLength": 1 },
+          "data": {
+            "type": "object",
+            "required": ["by"],
+            "additionalProperties": false,
+            "properties": { "by": { "type": "string", "minLength": 1 } }
+          }
+        },
+        "required": ["account", "profile"]
       }
     },
     {
@@ -742,7 +773,7 @@
             "properties": {
               "op": { "enum": ["add", "modify", "delete", "modrdn", "compare", "extended", "search", "password_modify"] },
               "oid": { "type": "string" },
-              "reason": { "enum": ["not_bound", "totp", "no_tls", "service_account", "other_account", "no_access", "no_password", "no_new_password", "wrong_password", "rate_limited", "policy"] }
+              "reason": { "enum": ["not_bound", "totp", "app_password", "no_tls", "service_account", "other_account", "no_access", "no_password", "no_new_password", "wrong_password", "rate_limited", "policy"] }
             }
           }
         }

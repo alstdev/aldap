@@ -25,6 +25,8 @@ import (
 type fakeLocal struct {
 	mu      sync.Mutex
 	pw      map[string]string // account key → own password
+	app     map[string]string // account key + "/" + profile → password of the application
+	touched []string          // TouchApp calls: key + "/" + profile
 	code    map[string]string // account key → the code that is accepted
 	until   time.Time         // end of the transition period
 	err     error             // answers every call when set
@@ -94,6 +96,56 @@ func (l *fakeLocal) CheckTOTPReuse(key, scope string, bound []byte, code string,
 	return want == code, l.err
 }
 
+func (l *fakeLocal) HasApp(key, profile string) (bool, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	_, ok := l.app[key+"/"+profile]
+	return ok, l.err
+}
+
+func (l *fakeLocal) CheckApp(_ context.Context, key, profile string, password []byte) (vault.Outcome, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.err != nil {
+		return vault.Wrong, l.err
+	}
+	want, ok := l.app[key+"/"+profile]
+	if !ok {
+		return vault.NoPassword, nil
+	}
+	l.checks++
+	if want != string(password) {
+		return vault.Wrong, nil
+	}
+	return vault.OK, nil
+}
+
+// CheckMainOrApp spends two computations like the vault: a placeholder
+// for a password the account does not have.
+func (l *fakeLocal) CheckMainOrApp(ctx context.Context, key, profile string, password []byte) (main, app vault.Outcome, err error) {
+	main, err = l.Check(ctx, key, password)
+	if err != nil {
+		return vault.Wrong, vault.Wrong, err
+	}
+	if main == vault.NoPassword {
+		_ = l.Dummy(ctx, password) // l.err answered Check
+	}
+	app, err = l.CheckApp(ctx, key, profile, password)
+	if err != nil {
+		return vault.Wrong, vault.Wrong, err
+	}
+	if app == vault.NoPassword {
+		_ = l.Dummy(ctx, password) // l.err answered CheckApp
+	}
+	return main, app, nil
+}
+
+func (l *fakeLocal) TouchApp(key, profile string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.touched = append(l.touched, key+"/"+profile)
+}
+
 // hashes returns the hash computations since the last call.
 func (l *fakeLocal) hashes() (checks, dummies int) {
 	l.mu.Lock()
@@ -108,7 +160,7 @@ func (l *fakeLocal) hashes() (checks, dummies int) {
 func localFixture(t *testing.T, muts ...func(p *config.Profile)) (*fixture, *fakeLocal) {
 	t.Helper()
 	f := accessFixture(t, false, append([]func(p *config.Profile){func(p *config.Profile) { p.Auth = "local" }}, muts...)...)
-	fl := &fakeLocal{pw: map[string]string{}, code: map[string]string{}}
+	fl := &fakeLocal{pw: map[string]string{}, app: map[string]string{}, code: map[string]string{}}
 	f.d.o.Store = storeState(false)
 	f.d.o.Local = &LocalOptions{Passwords: fl, Transition: func() time.Time {
 		fl.mu.Lock()

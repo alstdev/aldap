@@ -284,6 +284,7 @@ func (c *controller) privacyBasis(_ context.Context) (privacy.Basis, error) {
 		b.Fields = uniqueFields(given)
 	}
 	labelRecipients(b.Recipients, b.Fields)
+	b.AppPasswords = appPasswordsUsed(d.cfg)
 	for _, ca := range d.copyAccounts() {
 		if ca.local && d.portalAllowed(v, &ca.acct) {
 			b.People++
@@ -294,6 +295,17 @@ func (c *controller) privacyBasis(_ context.Context) (privacy.Basis, error) {
 
 // recipientsOf lists the profiles that give data to applications, by
 // name, with the attributes each gives; given holds all of them in order.
+// appPasswordsUsed tells that a profile takes passwords of applications
+// (SPEC §31.7): they are personal data of the notice and the register.
+func appPasswordsUsed(cfg *config.Config) bool {
+	for _, p := range cfg.Profiles {
+		if p.Auth == "local" && p.Password != "" && p.Password != config.PasswordMain {
+			return true
+		}
+	}
+	return false
+}
+
 func recipientsOf(cfg *config.Config) (out []privacy.Recipient, given []string) {
 	names := make([]string, 0, len(cfg.Profiles))
 	for name, p := range cfg.Profiles {

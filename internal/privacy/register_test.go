@@ -3,6 +3,7 @@ package privacy
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -300,5 +301,44 @@ func TestRegister_DisabledAccounts(t *testing.T) {
 		if text := string(doc); !strings.Contains(text, want) || strings.Count(text, "disabled in the directory")+strings.Count(text, "вимкнених у каталозі") != 1 {
 			t.Errorf("%s: no %q once in\n%s", lang, want, text)
 		}
+	}
+}
+
+// SPEC §31.7: with passwords of applications the notice and the register
+// name them among the data of authentication, and turning them on makes a
+// published notice out of date.
+func TestNotice_AppPasswords(t *testing.T) {
+	t.Parallel()
+	in := Inputs{Mode: ModeVault, Controller: "Example Org", Fields: sampleBasis().Fields, AppPasswords: true}
+	for _, c := range []struct{ lang, want string }{
+		{LangEN, "passwords of applications with the dates they were set and last used; the state of access"},
+		{LangUK, "паролі застосунків із датами встановлення й останнього входу; стан доступу"},
+	} {
+		doc, err := render(c.lang, in, Texts{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if text := docText(doc); !strings.Contains(text, c.want) {
+			t.Errorf("%s notice lacks %q:\n%s", c.lang, c.want, text)
+		}
+		reg, err := renderRegister(c.lang, &registerInputs{Notice: in, People: -1}, copyDay(2026, 12, 14))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(reg), c.want) {
+			t.Errorf("%s register lacks %q:\n%s", c.lang, c.want, reg)
+		}
+	}
+	off := in
+	off.AppPasswords = false
+	if got := changed(off, in); !slices.Contains(got, ReasonFields) {
+		t.Errorf("changed = %v, want %s", got, ReasonFields)
+	}
+	doc, err := render(LangEN, off, Texts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := docText(doc); strings.Contains(text, "passwords of applications") {
+		t.Errorf("a notice without them names them:\n%s", text)
 	}
 }

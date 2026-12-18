@@ -166,21 +166,27 @@ account is the envelope field `account`.
 | `console_password_set` | medium | `by`: the administrator who created the console link, or the account itself on the page «Your console sign-in» (SPEC §32.2) |
 | `console_password_removed` | medium | `reason`: `role` — the account left the role groups of `[web.admin]`; a role given again needs a new console link (SPEC §32.2) |
 | `self_enrolled` | medium | `profile`: the profile whose transition period let the account sign in to the user page with the password of the directory and set its own |
+| `app_password_set` | low | `kind`: `generated` (made by ALDAP and shown once) or `own` (chosen by the person); envelope `profile`: the application (SPEC §31) |
+| `app_password_revoked` | medium | `by`: who revoked the password of the application; envelope `profile` |
 
 A refused change of the own password over LDAP sends `op_denied` with `data.op` (`password_modify`,
 `modify`) and `data.reason`: `totp` (a profile with 2FA), `no_tls`, `service_account`, `not_bound`,
 `other_account`, `no_access`, `no_password` (no own password yet), `no_new_password`,
 `wrong_password` (the old password of Password Modify), `rate_limited` (the account or the address is
-locked for binds), `policy`.
+locked for binds), `policy`, `app_password` (a profile with `password = "per_profile"`: the password
+of an application changes on the user page).
 
 `bind_ok` of an `auth = "local"` profile has `data.via`: `local` (own password) or `directory`
-(transition period).
+(transition period). With `password` other than `"main"` (SPEC §31), `bind_ok` and `bind_fail` carry
+`data.password`: `main` (the own password of the account) or `app` (the password of the
+application); a `bind_fail` of `main_or_per_profile` where neither matched has none.
 
 `bind_fail` reasons of `auth = "local"` profiles: `totp_not_enrolled`, `totp_invalid`, `busy` (no
 free hash slot in time; the client sees LDAP `busy`) and `store_error` (a record cannot be read;
 `unavailable`). `busy` and `store_error` are service failures and count against nobody;
 `totp_invalid` counts like a wrong password; `totp_not_enrolled` and `no_local_password` follow
-docs/vault.md.
+docs/vault.md. `no_app_password`: a profile with `password = "per_profile"`, the account has no
+password of the application yet; it counts like `no_local_password`.
 
 ## Web sign-in events
 

@@ -88,19 +88,7 @@ func (d *Directory) Bind(ctx context.Context, c *listener.Conn, name string, pas
 	}
 	if ok {
 		c.SetBound(listener.Bound{Kind: b.kind, Name: name, UpstreamDN: b.upstreamDN})
-		ev := c.Event(events.BindOK, events.LevelLow)
-		ev.Account = b.account
-		ev.Upstream, ev.UpstreamServer = d.upstreamName(), b.server
-		ev.Duration = d.now().Sub(start)
-		ev.Data = map[string]any{"bind_kind": string(b.kind)}
-		if b.via != "" {
-			ev.Data["via"] = b.via
-		}
-		if b.upstreamDN != "" {
-			ev.Data["upstream_dn"] = b.upstreamDN
-		}
-		d.ev.Emit(ev)
-		d.log.Info("bind ok", "conn_id", c.ID(), "client_ip", c.ClientIP(), "account", b.account, "bind_kind", string(b.kind))
+		d.bindOK(b, start)
 		return res
 	}
 	level := events.LevelLow
@@ -116,9 +104,33 @@ func (d *Directory) Bind(ctx context.Context, c *listener.Conn, name string, pas
 	if b.data != "" {
 		ev.Data["ad_data"] = b.data
 	}
+	if b.password != "" {
+		ev.Data["password"] = b.password
+	}
 	d.ev.Emit(ev)
 	d.log.Info("bind failed", "conn_id", c.ID(), "client_ip", c.ClientIP(), "account", b.account, "reason", string(b.reason), "result", res.Code)
 	return res
+}
+
+// bindOK sends bind_ok and logs the successful bind.
+func (d *Directory) bindOK(b *bindCtx, start time.Time) {
+	c := b.conn
+	ev := c.Event(events.BindOK, events.LevelLow)
+	ev.Account = b.account
+	ev.Upstream, ev.UpstreamServer = d.upstreamName(), b.server
+	ev.Duration = d.now().Sub(start)
+	ev.Data = map[string]any{"bind_kind": string(b.kind)}
+	if b.via != "" {
+		ev.Data["via"] = b.via
+	}
+	if b.password != "" {
+		ev.Data["password"] = b.password
+	}
+	if b.upstreamDN != "" {
+		ev.Data["upstream_dn"] = b.upstreamDN
+	}
+	d.ev.Emit(ev)
+	d.log.Info("bind ok", "conn_id", c.ID(), "client_ip", c.ClientIP(), "account", b.account, "bind_kind", string(b.kind))
 }
 
 // failWait records the outcome of an admitted bind with the guard and
@@ -344,6 +356,10 @@ type bindCtx struct {
 	// via is where a user bind of an auth = "local" profile was checked
 	// (local, directory); empty otherwise.
 	via string
+	// password is which password a user bind of a profile with
+	// password ≠ "main" was checked against (SPEC §31.3): main or app;
+	// empty otherwise.
+	password string
 }
 
 // anonymousBind handles empty names or passwords: an anonymous bind is

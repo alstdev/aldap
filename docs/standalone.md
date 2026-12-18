@@ -102,7 +102,8 @@ How it works:
 - Bind: by the virtual DN, by `uid` or by `mail` (with `unique_mail = true`; a shared address
   denotes no account). Only own passwords exist: a new account has none until it gets one by a
   link (docs/vault.md «Password links»). A wrong password, an unknown name and an account without
-  a password get the same answer.
+  a password get the same answer. `password` and `app_password` give a profile passwords of
+  applications as in `vault` (docs/vault.md «Passwords of applications»).
 - Access: a disabled account, an account past its `expires` and an account with an ALDAP block are
   not in any search answer and not in the members of any group, and their binds are refused
   (`bind_fail` with the reasons `disabled`, `expired`, `blocked_local`). The end of an account takes

@@ -207,7 +207,11 @@ func TestStage6_IPLockAndLockdown(t *testing.T) {
 	if err := c.Bind("alice.adams@test.aldap", "alice.adams-pass"); err != nil {
 		t.Errorf("after lockdown: %v", err)
 	}
-	if n := len(findEvents(r, events.Lockdown, nil)); n < 2 {
+	// An event reaches the log after the reply (the queue of events.Bus):
+	// wait for the second one instead of reading the log once.
+	var n int
+	waitFor(t, func() bool { n = len(findEvents(r, events.Lockdown, nil)); return n >= 2 })
+	if n < 2 {
 		t.Errorf("lockdown events = %d", n)
 	}
 }

@@ -38,7 +38,7 @@ checks:
 - the schema version is not newer than the binary knows (no downgrade); an older schema is
   migrated on open (schema 2 adds the administrator selection, schema 3 the buckets of own
   passwords, schema 10 the marks of activity and the records of lost access, schema 11 the
-  applications of the console); a migration only adds.
+  applications of the console, schema 12 the passwords of applications); a migration only adds.
 
 A damaged `replica.db` is never replaced: aldap does not start and names the file. Move it aside;
 the copies are rebuilt from the directory by the next syncs.
@@ -540,6 +540,7 @@ the reason:
 | `second_factor = "totp"`: no 2FA connected | `totp_not_enrolled` | address |
 | `second_factor = "totp"`: the password does not end with six digits | `totp_invalid` | address and account |
 | no own password (outside the transition period) | `no_local_password` | address |
+| `password = "per_profile"`: no password of the application | `no_app_password` | address |
 | wrong password | `invalid_password` | address and account |
 | `second_factor = "totp"`: wrong or used code | `totp_invalid` | address and account |
 | no free hash slot within 5 s → `busy` | `busy` | no |
@@ -603,6 +604,53 @@ A value kept in the store wins over the configuration (`internal/vault`: `SetTra
 `ResetTransition`; the panel sets it). While the settings of the store cannot be read there is no
 transition period. With `second_factor = "totp"` the transition period does not apply: a bind
 without a code is never accepted (`aldap check` warns).
+
+### Passwords of applications
+
+A person can have a separate password for one application (SPEC §31): a password that leaks from
+one application opens no other and can be revoked alone. Two keys of an `auth = "local"` profile
+decide it:
+
+| Key | Values |
+|---|---|
+| `password` | `"main"` (default): only the own password of the account; `"per_profile"`: only the password of this application, the own password is refused; `"main_or_per_profile"`: either of the two |
+| `app_password` | `"generated"` (default): ALDAP makes a random password of 24 characters (capital and small letters, digits, symbols) and shows it once; `"own"`: the person chooses it under the password policy, with a history of its own for each application, and it must differ from the own password |
+
+```toml
+[profile.mail]
+auth = "local"
+password = "per_profile"
+app_password = "generated"
+title = "Mail"
+[profile.mail.cache]
+mode = "replica"
+```
+
+The transition period applies to the own password only: `transition_until` in a `per_profile`
+profile is an error of `aldap check`. 2FA (`second_factor = "totp"`) applies to every password of
+the profile; the account has one 2FA secret.
+
+A bind follows the steps of «Bind» above. `per_profile` checks the hash of the password of the
+application; without one the bind is refused with `no_app_password`, counted like
+`no_local_password`. `main_or_per_profile` always computes two hashes, the missing one as a
+placeholder, so the answer time does not tell which password the account has; every refusal of
+such a profile (an unknown name, a blocked account, an account without a password) costs two
+placeholders as well: **such a profile takes half as many binds per second** for the same
+`[vault.hash]`. `bind_ok` and `bind_fail` carry
+`data.password` (`main` or `app`, docs/events.md). Changing a password over LDAP applies to the
+own password only; in a `per_profile` profile it is refused (`op_denied`, reason `app_password`).
+No NT hash is computed for a password of an application.
+
+The passwords are stored like the own password («Hash» below): argon2id with the costs in force,
+recomputed after a change of the costs on the next successful sign-in. A record is kept under the
+key of the account and the name of the profile; a renamed profile is a new one. The time of the
+last sign-in is written at most once an hour. The core has no call that returns a password or its
+hash; the copy of the person's data lists each password of an application with the dates it was
+set and last used, and the data processing notice and the register name them. Erasing the data of
+an account erases its passwords of applications with its own password.
+
+Events: `app_password_set` (`kind`: `generated` or `own`) and `app_password_revoked` (`by`), each
+with the profile; neither carries a password or a hash.
 
 ### Password policy
 

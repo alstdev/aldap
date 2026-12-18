@@ -65,6 +65,12 @@ const (
 
 	PasswordSet     = "password_set"
 	PasswordChanged = "password_changed"
+	// AppPasswordSet reports a new password of an application (SPEC
+	// §31.5): the profile and whether it was generated or chosen.
+	AppPasswordSet = "app_password_set"
+	// AppPasswordRevoked reports a password of an application revoked by
+	// the person, an administrator or a reset of the own password.
+	AppPasswordRevoked = "app_password_revoked"
 	// PasswordCaptured reports a password the directory an account was
 	// moved from accepted at a sign-in, kept as its own password (SPEC
 	// §26.3).

@@ -277,7 +277,7 @@ func ports(listen []string) string {
 }
 
 // eventKeys are the texts of the event types.
-var eventKeys = map[string]string{
+var eventKeys = map[string]string{ //nolint:gosec // G101: catalog keys of the event texts, no credentials
 	"bind_ok": "event.bind_ok", "bind_fail": "event.bind_fail", "bind_blocked": "event.bind_blocked",
 	"lock": "event.lock", "unlock": "event.unlock",
 	"attack_start": "event.attack_start", "attack_summary": "event.attack_summary", "attack_end": "event.attack_end",
@@ -300,7 +300,8 @@ var eventKeys = map[string]string{
 	"totp_enrolled":         "event.totp_enrolled", "totp_reset": "event.totp_reset", "self_enrolled": "event.self_enrolled",
 	"totp_merged": "event.totp_merged", "console_password_set": "event.console_password_set",
 	"console_password_removed": "event.console_password_removed",
-	"web_login_ok":             "event.web_login_ok", "web_login_fail": "event.web_login_fail", "web_blocked": "event.web_blocked",
+	"app_password_set":         "event.app_password_set", "app_password_revoked": "event.app_password_revoked",
+	"web_login_ok": "event.web_login_ok", "web_login_fail": "event.web_login_fail", "web_blocked": "event.web_blocked",
 	"admin_action": "event.admin_action", "settings_changed": "event.settings_changed",
 	"dir_changed": "event.dir_changed", "dir_import": "event.dir_import",
 	"notice_published": "event.notice_published", "notice_acknowledged": "event.notice_acknowledged",

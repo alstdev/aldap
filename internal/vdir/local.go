@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-ldap/ldap/v3"
 
+	"aldap/internal/config"
 	"aldap/internal/dirstate"
 	"aldap/internal/ldapfilter"
 	"aldap/internal/listener"
@@ -39,6 +40,17 @@ type OwnPasswords interface {
 	Has(key string) (bool, error)
 	TOTPEnrolled(key string) (bool, error)
 	CheckTOTPReuse(key, scope string, bound []byte, code string, window time.Duration) (bool, error)
+	// HasApp reports whether the account has a password for the
+	// application of profile; it computes nothing (SPEC §31.3).
+	HasApp(key, profile string) (bool, error)
+	// CheckApp compares the password with the password of the
+	// application of profile, as Check does with the own password.
+	CheckApp(ctx context.Context, key, profile string, password []byte) (vault.Outcome, error)
+	// CheckMainOrApp compares the password with both and always spends
+	// two hash computations.
+	CheckMainOrApp(ctx context.Context, key, profile string, password []byte) (main, app vault.Outcome, err error)
+	// TouchApp marks a sign-in with the password of the application.
+	TouchApp(key, profile string)
 }
 
 // Capturer checks an account moved from another directory server
@@ -195,6 +207,15 @@ func (d *Directory) localState(u *replicaUser, password []byte) (upstream.Reason
 			return "", nil // a wrong code: refused under the account
 		}
 	}
+	if d.rules.Password != config.PasswordMain && d.rules.Password != "" {
+		has, err := lp.HasApp(key, d.rules.Name)
+		if err != nil || has {
+			return "", err
+		}
+		if d.rules.Password == config.PasswordPerProfile {
+			return upstream.ReasonNoAppPassword, nil
+		}
+	}
 	has, err := lp.Has(key)
 	if err != nil || has {
 		return "", err
@@ -238,15 +259,29 @@ func (d *Directory) rekeyLocal(b *bindCtx, account, key string) bool {
 // the presented name and the address like that of an unknown name.
 func (d *Directory) localStay(ctx context.Context, b *bindCtx, password []byte) listener.Result {
 	lp := d.o.Local.Passwords
+	n := d.refusalHashes()
 	if cost := lp.DummyCost(); cost > 0 {
-		d.o.Sleep(ctx, cost)
+		d.o.Sleep(ctx, time.Duration(n)*cost)
 		return invalidCredentials
 	}
-	if err := lp.Dummy(ctx, password); err != nil {
-		b.blocked = nil
-		return d.localError(b, err)
+	for range n {
+		if err := lp.Dummy(ctx, password); err != nil {
+			b.blocked = nil
+			return d.localError(b, err)
+		}
 	}
 	return invalidCredentials
+}
+
+// refusalHashes is how many hash computations a refusal costs: as many as
+// a wrong password, two in a main_or_per_profile profile (SPEC §31.3), so
+// the time tells an account with a password from neither an account
+// without one nor an unknown name.
+func (d *Directory) refusalHashes() int {
+	if d.rules.Password == config.PasswordMainOrProfile {
+		return 2
+	}
+	return 1
 }
 
 // localPassword checks the own password of a resolved account and, with
@@ -273,10 +308,11 @@ func (d *Directory) localPassword(ctx context.Context, b *bindCtx, u *replicaUse
 		}
 		pw, code = p, c
 	}
-	out, err := lp.Check(ctx, key, pw)
+	out, which, res, done := d.checkPassword(ctx, b, u, pw, password)
+	if done {
+		return res
+	}
 	switch {
-	case err != nil:
-		return d.localError(b, err)
 	case out == vault.NoPassword && !withTOTP && d.inTransition():
 		return d.transitionBind(ctx, b, u, password)
 	case out == vault.NoPassword && !withTOTP && d.capturing(u):
@@ -288,23 +324,89 @@ func (d *Directory) localPassword(ctx context.Context, b *bindCtx, u *replicaUse
 		return invalidCredentials
 	}
 	if withTOTP {
-		ok, err := lp.CheckTOTPReuse(key, d.rules.Name+"\x00"+b.ip, password, code, d.rules.TOTPReuseWindow)
-		switch {
-		case errors.Is(err, vault.ErrNotFound):
-			b.reason = upstream.ReasonTOTPNotEnrolled // reset meanwhile
-			return invalidCredentials
-		case err != nil:
-			return d.localError(b, err)
-		case !ok:
-			b.reason = upstream.ReasonTOTPInvalid
-			return invalidCredentials
+		if res, done := d.checkCode(b, key, password, code); done {
+			return res
 		}
 	}
 	b.upstreamDN, b.via = u.up, viaLocal
 	if d.o.Local.Activity != nil {
 		d.o.Local.Activity(key)
 	}
+	if which == vault.PasswordApp {
+		lp.TouchApp(key, d.rules.Name)
+	}
 	return listener.Success
+}
+
+// checkPassword checks pw against the passwords the profile takes (SPEC
+// §31.3): the own password, the password of the application, or either.
+// It returns the outcome and which password matched; done with res is a
+// final answer (an error, or a refusal that spent its computations).
+func (d *Directory) checkPassword(ctx context.Context, b *bindCtx, u *replicaUser, pw, password []byte) (out vault.Outcome, which string, res listener.Result, done bool) {
+	lp := d.o.Local.Passwords
+	key := u.acct.Key()
+	withTOTP := d.rules.SecondFactor == secondFactorTOTP
+	switch d.rules.Password {
+	case config.PasswordPerProfile:
+		b.password = vault.PasswordApp
+		out, err := lp.CheckApp(ctx, key, d.rules.Name, pw)
+		switch {
+		case err != nil:
+			return out, "", d.localError(b, err), true
+		case out == vault.NoPassword:
+			// Revoked since the state was read: refused as without one.
+			return out, "", d.localRefuse(ctx, b, password, upstream.ReasonNoAppPassword), true
+		}
+		return out, vault.PasswordApp, listener.Result{}, false
+	case config.PasswordMainOrProfile:
+		main, app, err := lp.CheckMainOrApp(ctx, key, d.rules.Name, pw)
+		switch {
+		case err != nil:
+			return main, "", d.localError(b, err), true
+		case app == vault.OK && main != vault.OK:
+			b.password = vault.PasswordApp
+			return vault.OK, vault.PasswordApp, listener.Result{}, false
+		case main == vault.NoPassword && app == vault.Wrong && !d.mainFromDirectory(u, withTOTP):
+			return vault.Wrong, "", listener.Result{}, false // the password of the application was wrong
+		case main == vault.NoPassword && app == vault.NoPassword && !d.mainFromDirectory(u, withTOTP):
+			// Both hashes were spent: nothing more is computed.
+			b.reason = upstream.ReasonNoLocalPassword
+			return main, "", invalidCredentials, true
+		case main == vault.OK:
+			b.password = vault.PasswordMain
+		}
+		return main, vault.PasswordMain, listener.Result{}, false
+	default:
+		out, err := lp.Check(ctx, key, pw)
+		if err != nil {
+			return out, "", d.localError(b, err), true
+		}
+		return out, vault.PasswordMain, listener.Result{}, false
+	}
+}
+
+// checkCode checks the 2FA code of a bind whose password was right; done
+// with res is a refusal.
+func (d *Directory) checkCode(b *bindCtx, key string, password []byte, code string) (res listener.Result, done bool) {
+	ok, err := d.o.Local.Passwords.CheckTOTPReuse(key, d.rules.Name+"\x00"+b.ip, password, code, d.rules.TOTPReuseWindow)
+	switch {
+	case errors.Is(err, vault.ErrNotFound):
+		b.reason = upstream.ReasonTOTPNotEnrolled // reset meanwhile
+		return invalidCredentials, true
+	case err != nil:
+		return d.localError(b, err), true
+	case !ok:
+		b.reason = upstream.ReasonTOTPInvalid
+		return invalidCredentials, true
+	}
+	return listener.Result{}, false
+}
+
+// mainFromDirectory reports whether an account without an own password
+// is checked in the directory: the transition period or the capture of
+// a moved account (SPEC §18.2, §26.3); never with a 2FA code.
+func (d *Directory) mainFromDirectory(u *replicaUser, withTOTP bool) bool {
+	return !withTOTP && (d.inTransition() || d.capturing(u))
 }
 
 // inTransition reports whether the transition period of the profile is
@@ -360,8 +462,10 @@ func (d *Directory) captureBind(ctx context.Context, b *bindCtx, u *replicaUser,
 // localRefuse refuses a bind of a local profile after one hash
 // computation.
 func (d *Directory) localRefuse(ctx context.Context, b *bindCtx, password []byte, reason upstream.Reason) listener.Result {
-	if err := d.o.Local.Passwords.Dummy(ctx, password); err != nil {
-		return d.localError(b, err)
+	for range d.refusalHashes() {
+		if err := d.o.Local.Passwords.Dummy(ctx, password); err != nil {
+			return d.localError(b, err)
+		}
 	}
 	b.reason = reason
 	return invalidCredentials

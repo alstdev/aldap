@@ -13,7 +13,7 @@ func TestPostBind_StoreLockedNotCounted(t *testing.T) {
 	for _, c := range []struct {
 		reason string
 		lock   bool
-	}{{"store_locked", false}, {"no_local_password", true}, {"blocked_local", true}} {
+	}{{"store_locked", false}, {"no_local_password", true}, {"no_app_password", true}, {"blocked_local", true}} {
 		t.Run(c.reason, func(t *testing.T) {
 			l, p, _, cl := newTest(t, nil)
 			for i := 0; i < 40; i++ {

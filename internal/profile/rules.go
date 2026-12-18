@@ -69,6 +69,10 @@ type Rules struct {
 	// long the same password and code is accepted again.
 	SecondFactor    string
 	TOTPReuseWindow time.Duration
+	// Password is which passwords a user bind of an auth = "local"
+	// profile accepts (SPEC §31.2): config.PasswordMain,
+	// PasswordPerProfile or PasswordMainOrProfile.
+	Password string
 	// NestedGroups enables transitive membership; NestedDepth bounds the
 	// recursion on generic upstreams.
 	NestedGroups bool
@@ -129,7 +133,7 @@ func Compile(name string, p *config.Profile, u *config.Upstream, o Options) (*Ru
 	}
 	r := &Rules{Name: name, RDNAttr: p.RDNAttr, Limits: p.Limits,
 		UserBind: p.UserBind, AnonymousBind: p.AnonymousBind, Mode: p.Mode, Auth: p.Auth,
-		SecondFactor: p.SecondFactor, TOTPReuseWindow: p.TOTPReuseWindow.D(), NestedGroups: p.NestedGroups, NestedDepth: p.NestedDepth,
+		SecondFactor: p.SecondFactor, TOTPReuseWindow: p.TOTPReuseWindow.D(), Password: p.Password, NestedGroups: p.NestedGroups, NestedDepth: p.NestedDepth,
 		MembershipTTL: p.Cache.TTL.D(), HoneytokenInGroups: p.HoneytokenInGroups,
 		allow: map[string]string{}, toUp: map[string]string{}, fromUp: map[string][]string{}, byName: map[string]*Computed{},
 		ocMap: map[string]string{}, ocBack: map[string]string{}, groupByName: map[string]*Group{}}

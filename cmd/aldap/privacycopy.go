@@ -128,8 +128,34 @@ func (d *daemon) copyData(_ context.Context, v *vaultState, r *privacy.Request) 
 	if out.TOTP, err = v.pw.TOTPEnrolled(r.Key); err != nil {
 		return privacy.CopyData{}, vaultAPIError(err)
 	}
+	if out.AppPasswords, err = d.copyAppPasswords(v, r.Key); err != nil {
+		return privacy.CopyData{}, err
+	}
 	if out.Entries, err = d.dataEntries(v, p); err != nil {
 		return privacy.CopyData{}, err
+	}
+	return out, nil
+}
+
+// copyAppPasswords lists the passwords of applications of the account for
+// the copy (SPEC §31.7): the application by its name for people, when
+// the password was set and last used.
+func (d *daemon) copyAppPasswords(v *vaultState, key string) ([]privacy.CopyAppPassword, error) {
+	list, err := v.pw.AppPasswords(key)
+	if err != nil {
+		return nil, vaultAPIError(err)
+	}
+	out := make([]privacy.CopyAppPassword, 0, len(list))
+	for _, a := range list {
+		c := privacy.CopyAppPassword{App: a.Profile, Set: a.Set}
+		if p := d.cfg.Profiles[a.Profile]; p != nil && p.Title != "" {
+			c.App = p.Title
+		}
+		if !a.Last.IsZero() {
+			last := a.Last
+			c.Last = &last
+		}
+		out = append(out, c)
 	}
 	return out, nil
 }
