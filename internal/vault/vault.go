@@ -139,10 +139,22 @@ type Vault struct {
 	reuse reuseCache
 
 	// scanMu guards scanned: whether the costs of the stored hashes were
-	// read since the start or the last Configure (learnCosts).
-	scanMu  sync.Mutex
-	scanned bool
+	// read since the start or the last Configure (learnCosts), and
+	// scannedAt, when they were last read. written reports a hash written
+	// since that read: a recomputed hash may leave no stored hash with the
+	// costs of the placeholder.
+	scanMu    sync.Mutex
+	scanned   bool
+	scannedAt time.Time
+	written   atomic.Bool
+
+	// sleep waits d or until ctx ends; tests replace it.
+	sleep func(ctx context.Context, d time.Duration)
 }
+
+// rescanEvery bounds how often the costs of the stored hashes are read
+// again after a hash was written: one read of the bucket a minute at most.
+const rescanEvery = time.Minute
 
 // New returns a vault over the store with the given configuration.
 func New(o Options, c Config) (*Vault, error) {
@@ -153,7 +165,7 @@ func New(o Options, c Config) (*Vault, error) {
 	if err != nil {
 		return nil, err
 	}
-	v := &Vault{st: o.Store, ev: o.Events, log: o.Logger, now: o.Now, h: h}
+	v := &Vault{st: o.Store, ev: o.Events, log: o.Logger, now: o.Now, h: h, sleep: sleepCtx}
 	if v.ev == nil {
 		v.ev = events.Discard
 	}
@@ -227,30 +239,51 @@ func (v *Vault) DummyCost() time.Duration {
 	return v.h.dummyCost()
 }
 
-// learnCosts reads the costs of the stored hashes once after the start
-// and after every Configure, so that Dummy costs as much as a wrong
-// password for the slowest of them. A locked store is read at a later
-// call; nothing else is retried until the next Configure.
+// learnCosts reads the costs of the stored hashes after the start and
+// after every Configure, so that Dummy costs as much as a wrong password
+// for the slowest of them, and again at most every rescanEvery while
+// hashes are written: once the slow hashes were recomputed at sign-in,
+// the placeholder comes down to the slowest hash left, without a reload
+// (SPEC §18.1). A locked store is read at a later call; a read that fails
+// otherwise only raises the costs and is retried after the next write.
 func (v *Vault) learnCosts() {
 	v.scanMu.Lock()
 	defer v.scanMu.Unlock()
-	if v.scanned {
+	if v.scanned && (!v.written.Load() || v.now().Sub(v.scannedAt) < rescanEvery) {
 		return
 	}
+	wasWritten := v.written.Swap(false)
+	var slowest Params
 	err := v.st.ForEach(store.BucketPasswords, func(_ string, raw []byte) error {
 		var r passwordRecord
 		if json.Unmarshal(raw, &r) == nil {
-			if p, _, _, err := decodePHC(r.Hash); err == nil {
-				v.h.learn(p)
+			if p, _, _, err := decodePHC(r.Hash); err == nil && p.work() > slowest.work() {
+				slowest = p
 			}
 		}
 		return nil
 	})
-	if errors.Is(err, store.ErrLocked) {
+	switch {
+	case errors.Is(err, store.ErrLocked):
+		if wasWritten {
+			v.written.Store(true)
+		}
 		return
-	}
-	if err != nil {
+	case err != nil:
 		v.log.Warn("costs of the stored password hashes not read", "err", err)
+		v.h.learn(slowest)
+	default:
+		v.h.setStored(slowest)
 	}
-	v.scanned = true
+	v.scanned, v.scannedAt = true, v.now()
+}
+
+// sleepCtx waits d or until ctx ends.
+func sleepCtx(ctx context.Context, d time.Duration) {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+	case <-ctx.Done():
+	}
 }

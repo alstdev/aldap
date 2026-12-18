@@ -103,6 +103,8 @@ make fuzz           # 2 хв fuzz на ldapfilter/dn/ber
 - `govulncheck` у сесії: `vuln.go.dev` заблоковано, та сама перевірка йде з іншою адресою бази: `make vuln GOVULN='go run golang.org/x/vuln/cmd/govulncheck@$(GOVULN_VERSION) -db https://storage.googleapis.com/go-vulndb'`.
 - Samba-тест, що перевіряє, який DC обслуговує запит, спершу чекає стану `up` усіх серверів (`/v1/upstreams`): відразу після старту запит іде на перший `up` (`SPEC.md` §5.2), а основний DC може бути ще `unknown`.
 - Тести `cmd/aldap`, що беруть порт через `freePort` і потім запускають `testdir.StartFixture`, зрідка падають з `address already in use`: ядро віддає фікстурі щойно звільнений порт. Це вада тестового помічника, не коду; прогін повторити.
+- Тести часу (заглушка проти хибного пароля) міряють обидві сторони почергово (`fastestOfPairs` у `internal/vault`): дві послідовні серії в CI потрапляють під різне навантаження й падають в обидва боки. Межу 1,5 не послаблювати.
+- Скан секретів `main` читає й коміти `develop` (усі гілки): новий виняток `.gitleaks.toml` у `develop` переносити й у `main` тим самим рядком, інакше нічний CI `main` червоний. Перед виправленням `main` — `git diff origin/main origin/develop -- .gitleaks.toml`.
 
 # Compact instructions
 При стисненні контексту зберігати:

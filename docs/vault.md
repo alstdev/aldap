@@ -397,7 +397,11 @@ disabled account and for one without a password: a placeholder hash with the cos
 computed, so the answer time does not tell these cases from a wrong password. When a stored hash
 still has higher costs than those in force (the costs were lowered and its owner has not signed
 in since), the placeholder uses the costs of the slowest stored hash; the stored hashes are read
-once after the start and after every reload. The password is
+after the start, after every reload and, while hashes are written, at most once a minute, so the
+placeholder comes down once the slower hashes were computed anew. A wrong password for a hash
+cheaper than the placeholder (after the costs are raised, a hash not yet computed anew; after they
+are lowered, one already computed anew) is answered no sooner than the placeholder: the core
+waits the average time of the placeholder and computes nothing more. The password is
 checked before the code, so a wrong password does not use up a code. A successful bind is
 `bind_ok` with `data.via = "local"`; the directory was not asked.
 

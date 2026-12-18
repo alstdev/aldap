@@ -47,7 +47,11 @@ func (v *Vault) putPassword(key string, r *passwordRecord) error {
 	if err != nil {
 		return err
 	}
-	return v.st.Put(store.BucketPasswords, key, raw)
+	if err := v.st.Put(store.BucketPasswords, key, raw); err != nil {
+		return err
+	}
+	v.written.Store(true)
+	return nil
 }
 
 // Has reports whether the account has an own password.
@@ -95,9 +99,11 @@ func (v *Vault) keySet(bucket string) (map[string]bool, error) {
 // Check compares password with the hash of the account in constant time
 // (SPEC §18.1). For an account without a password it computes nothing
 // and returns NoPassword: the caller decides between the transition
-// period and a refusal (Dummy). A hash with older costs is recomputed
+// period and a refusal (Dummy). A wrong password takes as long as the
+// placeholder hash (equalize). A hash with older costs is recomputed
 // after a match. ErrBusy: no hash slot became free.
 func (v *Vault) Check(ctx context.Context, key string, password []byte) (Outcome, error) {
+	start := time.Now()
 	r, err := v.password(key)
 	if errors.Is(err, ErrNotFound) {
 		return NoPassword, nil
@@ -105,17 +111,46 @@ func (v *Vault) Check(ctx context.Context, key string, password []byte) (Outcome
 	if err != nil {
 		return Wrong, err
 	}
+	v.learnCosts()
 	ok, stale, err := v.h.verify(ctx, r.Hash, password)
 	if err != nil {
 		return Wrong, err
 	}
 	if !ok {
+		v.equalize(ctx, r.Hash, start)
 		return Wrong, nil
 	}
 	if stale {
 		v.rehash(ctx, key, r.Hash, password)
 	}
 	return OK, nil
+}
+
+// equalize makes a wrong password for a hash cheaper than the placeholder
+// take as long as the placeholder (SPEC §18.1): after the costs were
+// raised, every hash not yet recomputed is cheaper, and after they were
+// lowered every recomputed one is; a faster refusal than that of an
+// unknown name would tell the account exists. It waits, it computes
+// nothing more, so a wrong password costs the machine no more than
+// before. The wait is the average time of the placeholder; before the
+// first one, the time of this check scaled by the costs (work).
+func (v *Vault) equalize(ctx context.Context, hash string, start time.Time) {
+	p, _, _, err := decodePHC(hash)
+	if err != nil {
+		return // verify read it
+	}
+	ph := v.h.placeholder()
+	if p.work() >= ph.work() {
+		return
+	}
+	elapsed := time.Since(start)
+	target := v.h.dummyCost()
+	if target == 0 {
+		target = time.Duration(float64(elapsed) * float64(ph.work()) / float64(max(p.work(), 1)))
+	}
+	if wait := target - elapsed; wait > 0 {
+		v.sleep(ctx, wait)
+	}
 }
 
 // rehash replaces a hash with one under the current costs; the sign-in

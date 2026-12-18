@@ -164,11 +164,11 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
   2FA, the password link and the ALDAP block of an account are kept under the SHA-256 of its
   canonical DN, and an account created again with the same DN inherits them. `aldap check` and the
   overview warn; set `id_attribute` (`docs/vault.md`).
-- **After the hash costs are raised, older hashes answer faster than unknown names** (E-7): a stored
-  hash keeps its costs until its owner signs in, so a wrong password for an account with an older
-  hash takes less time than an unknown name until then. After the costs are lowered, the
-  placeholder keeps the costs of the slowest stored hash until the next reload or restart after
-  every such hash was computed anew.
+- **A wrong password for a cheaper hash waits instead of computing** (E-7): after the hash costs
+  change, the stored hashes have different costs until their owners sign in. A wrong password for
+  a hash cheaper than the placeholder is answered after the time of the placeholder, so the answer
+  time does not tell it from an unknown name, but it uses less processor time. Only a process that
+  watches the load of the same host can see the difference.
 - **A re-key does not change the data key:** `aldapctl store rekey` writes `vault.db` anew with
   the data key wrapped by the new halves, so the live file keeps no older wrapping. A copy of
   `vault.db` or a backup taken before the re-key, together with the retired halves, still gives the

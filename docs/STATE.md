@@ -2,6 +2,14 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Виправлення `main`, версія 0.19.2 (2026-12-18)
+- `vault.Check`: хибний пароль до хешу, дешевшого за заглушку (після підвищення вартості — ще не перерахованого), відповідається не раніше за заглушку; ядро чекає середній час заглушки, нічого більше не обчислює (`equalize`).
+- Збережені хеші перечитуються після запису хешу не частіше разу на хвилину (`learnCosts`): заглушка знижується без перезавантаження; середній час заглушки скидається, коли змінюється її вартість.
+- Тести часу (`TestAudit25e_LoweredCosts_PlaceholderNotFaster`, `TestDummy_CostsLikeVerify`) міряють обидві сторони почергово, межі ті самі; нові тести `TestEqualize_*`, `TestLearnCosts_AfterRecompute`, `TestPlaceholder_AverageForgottenOnChange`.
+- `SPEC.md` §18.1, `docs/vault.md` «Hash», `docs/limitations.md`, `docs/AUDIT.md` E-7, `TRACEABILITY.md` 18.1-3, `DECISIONS.md` 2026-12-18.
+- `.gitleaks.toml`: два винятки `develop` (вигадані ключ 2FA і технічний пароль макетів 31d, 31g) без змін — скан `main` читає й коміти `develop`, нічний CI `main` з 2026-12-15 був червоний.
+- Далі: злиття `main` у `develop` (0.42.1).
+
 ## Виправлення `main`, версія 0.19.1 (2026-12-14)
 - Перенесено з `develop` (коміт `50e7a9f`) лише виправлення слухача: керівні елементи запиту за RFC 4511 §4.1.11, значення декодується тільки для paged results; тести `TestParseMessage_RequestControls`, `TestBind_PasswordPolicyRequestControl`.
 - `deploy/compose/vault.yml`: `GOMEMLIMIT: 768MiB` під `mem_limit: 1g`; `TestComposeExample_Vault_MemoryLimit`; `docs/vault.md` «Hash».

@@ -249,8 +249,9 @@ func TestAudit25e_ReuseWindow_Shortened(t *testing.T) {
 // so a wrong password of an account with an own password does not take
 // longer than an unknown name (finding E-7; SPEC §18.1: the same costs,
 // §22.2). After every hash was recomputed, a reload brings the
-// placeholder back to the costs in force. Fastest of several runs and a
-// generous ratio keep the test stable on a loaded machine.
+// placeholder back to the costs in force. The two are timed in turns
+// (fastestOfPairs), so that a change of the load of the machine weighs on
+// both alike.
 func TestAudit25e_LoweredCosts_PlaceholderNotFaster(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
@@ -267,15 +268,6 @@ func TestAudit25e_LoweredCosts_PlaceholderNotFaster(t *testing.T) {
 	if err := f.v.Configure(c); err != nil { // the administrator lowers the costs
 		t.Fatal(err)
 	}
-	fastest := func(run func()) time.Duration {
-		best := time.Duration(1 << 62)
-		for range 3 {
-			t0 := time.Now()
-			run()
-			best = min(best, time.Since(t0))
-		}
-		return best
-	}
 	wrong := []byte("Wrong-Passw0rd-of-someone-1")
 	checkWrong := func() {
 		if out, err := f.v.Check(ctx, alice.Key, wrong); err != nil || out != Wrong {
@@ -287,7 +279,7 @@ func TestAudit25e_LoweredCosts_PlaceholderNotFaster(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	known, unknown := fastest(checkWrong), fastest(dummy)
+	known, unknown := fastestOfPairs(checkWrong, dummy)
 	if known > unknown*3/2 {
 		t.Fatalf("a wrong password of an account takes %v, the placeholder of an unknown name %v", known, unknown)
 	}
@@ -298,7 +290,7 @@ func TestAudit25e_LoweredCosts_PlaceholderNotFaster(t *testing.T) {
 	if err := f.v.Configure(c); err != nil { // a reload
 		t.Fatal(err)
 	}
-	known, unknown = fastest(checkWrong), fastest(dummy)
+	known, unknown = fastestOfPairs(checkWrong, dummy)
 	if unknown > known*3/2 {
 		t.Fatalf("after the reload: a wrong password of an account takes %v, the placeholder %v", known, unknown)
 	}

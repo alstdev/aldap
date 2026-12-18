@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.19.2]
+- Fixed: after the hash costs of `[vault.hash]` were raised, a wrong password for an account whose hash was not yet computed anew was refused faster than an unknown name, so the answer time told which names have an own password. Such a refusal now waits until the time of the placeholder hash; it computes nothing more. The same holds after the costs were lowered, for the hashes already computed anew.
+- The placeholder hash of an unknown name comes down to the slowest stored hash without a reload: the stored hashes are read again at most once a minute while hashes are written.
+- The timing tests of the placeholder measure the two sides in turns, so a change of the machine's load falls on both.
+
 ## [0.19.1]
 - Fixed: a client that sends the password policy request control with its bind, as SSSD does, was disconnected with «malformed request». The listener now reads every request control by its type, criticality and value and decodes the value only of the paged results control, the one it acts on; a control with a broken value is still refused. This affects `proxy` and `vault`.
 - Fixed: a user bind that the directory refuses because of the connection or the server (`strongerAuthRequired` of LDAP signing, `confidentialityRequired`, `authMethodNotSupported`, `protocolError`) was answered as a wrong password. It is now answered `unavailable` («directory unavailable»), as for a server that is down, with `bind_fail{reason=upstream_error}`, and is logged at WARN with the LDAP result. Other refusals of the directory keep the answer of a wrong password, so that no answer tells whether an account exists.
