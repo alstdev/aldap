@@ -187,8 +187,8 @@ data is in `vault.db` (buckets `privacy`, `notice_acks`, `privacy_log`, `data_re
   `published`, `by`; absent before the first one), `next` (the number of the next version), `stale`
   and `reasons` (why the version in force no longer matches the settings or the draft),
   `no_controller` (the notice would name no data controller), `read` and `people` (how many people
-  acknowledged the version in force, out of how many; `-1` when unknown), `channels` (the kinds of
-  `[[notify.channel]]`) and `preview` (the next version per language).
+  acknowledged the version in force, out of how many; `-1` when unknown) and `preview` (the next
+  version per language).
 - `PUT /v1/privacy/notice` saves the draft (each text at most 4000 characters, no control
   characters except line breaks; `400 bad_request` otherwise) and answers the state.
 - `POST /v1/privacy/notice/publish` with `{"version": <next>}` publishes the next version and

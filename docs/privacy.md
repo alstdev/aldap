@@ -29,8 +29,8 @@ version is published.
 ## Data processing notice
 
 The notice is built from the settings: the controller and the contact, the data, the source, the
-purpose and the ground, the recipients (the applications with their fields and the notification
-channels), the terms (with scheduled copies of the store, also how long data stays in them:
+purpose and the ground, the recipients (the applications with their fields; the notification
+channels receive no personal data, see `docs/notify.md`), the terms (with scheduled copies of the store, also how long data stays in them:
 `keep` × `every` of `[store.backup]`). The administrator writes the introduction, «Where the data are kept» and
 «Transfer abroad» in Ukrainian and English. Each publication is a new version. A person reads
 the version in force once, after the sign-in to the user page or in the password link flow;

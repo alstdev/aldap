@@ -76,7 +76,6 @@ func sampleBasis() Basis {
 		Fields: []Field{{Attr: "givenName"}, {Attr: "sn"}, {Attr: "uid"}, {Attr: "mail"}, {Attr: "telephoneNumber"},
 			{Attr: "mobile"}, {Attr: "objectClass"}, {Attr: "badgeTone", Labels: Lang{EN: "badge tone", UK: "колір перепустки"}}},
 		Recipients: []Recipient{{Name: "Mail", Fields: []Field{{Attr: "uid"}, {Attr: "mail"}}}, {Name: "VPN", Fields: []Field{{Attr: "uid"}, {Attr: "memberOf"}}}},
-		Channels:   []string{"telegram", "email"},
 		People:     3,
 	}
 }
@@ -228,7 +227,7 @@ func TestPublish_VersionsAndStale(t *testing.T) {
 		t.Fatalf("publish = %+v, %v", v1, err)
 	}
 	st, err := f.s.Notice(ctx)
-	if err != nil || st.Stale || st.Current == nil || st.Current.N != 1 || st.Next != 2 || st.People != 3 || len(st.Channels) != 2 {
+	if err != nil || st.Stale || st.Current == nil || st.Current.N != 1 || st.Next != 2 || st.People != 3 {
 		t.Fatalf("after publishing = %+v, %v", st, err)
 	}
 

@@ -141,7 +141,7 @@ func newPrivacyAPI(t *testing.T, org string) (*realAPI, *cliPrivacy) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		return privacy.Basis{OrgName: p.org, Fields: []privacy.Field{{Attr: "uid"}, {Attr: "mail"}},
-			Recipients: []privacy.Recipient{{Name: "Mail", Fields: []privacy.Field{{Attr: "uid"}, {Attr: "mail"}}}}, Channels: []string{"email"}, People: 2}, nil
+			Recipients: []privacy.Recipient{{Name: "Mail", Fields: []privacy.Field{{Attr: "uid"}, {Attr: "mail"}}}}, People: 2}, nil
 	}
 	p.s, err = privacy.New(privacy.Options{Store: st, Events: events.Discard, Basis: basis}, privacy.Config{Mode: privacy.ModeStandalone, Terms: p.cfg})
 	if err != nil {
@@ -181,7 +181,7 @@ func TestPrivacyCommands(t *testing.T) {
 		}
 		if first == nil {
 			first = conn
-			if out := run(0, "privacy", "notice"); !strings.Contains(out, "version in force: none published") || !strings.Contains(out, "email") {
+			if out := run(0, "privacy", "notice"); !strings.Contains(out, "version in force: none published") || strings.Contains(out, "notification channels") {
 				t.Fatalf("notice before publishing: %s", out)
 			}
 			if out := run(exitUsage, "privacy", "notice", "draft", "--yes"); !strings.Contains(out, "--texts FILE is required") {

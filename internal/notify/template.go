@@ -29,9 +29,11 @@ const (
 	tmplSubject = "subject"
 )
 
-// Data is what a template receives: the event record (SPEC §6) plus the
-// host name and version. Digest is set for digest messages only; Event is
-// then "digest" and Level the highest level of the digested events.
+// Data is what a template receives: the event record (SPEC §6) without
+// personal data (scrub: Account, AccountHash, ClientIP, ClientPort and ConnID
+// are always empty, Data holds the allowed keys only) plus the host name and
+// version. Digest is set for digest messages only; Event is then "digest" and
+// Level the highest level of the digested events.
 type Data struct {
 	events.Record
 	Hostname string
@@ -45,8 +47,11 @@ type Digest struct {
 	Total    int
 	// Counts are the events per type, most frequent first.
 	Counts []Count
-	// IPs are the most frequent client addresses (at most 10).
+	// IPs is always empty: a notification carries no client address. It
+	// stays so that a template written for earlier releases still runs.
 	IPs []Count
+	// Sources is the number of distinct client addresses.
+	Sources int
 	// Accounts is the number of distinct accounts (or account hashes).
 	Accounts int
 	// Attacks is the latest record (start or summary) per attack.
@@ -229,7 +234,7 @@ func (t *templates) renderSubject(d Data) (string, error) {
 }
 
 // renderBody renders the webhook body: body_template (must yield JSON) or
-// the record itself (aldap.event.v1) / the digest as JSON.
+// the record without personal data (aldap.event.v1) / the digest as JSON.
 func (t *templates) renderBody(d Data) ([]byte, error) {
 	if t.body != nil {
 		s, err := execute(t.body, d)
@@ -253,10 +258,6 @@ func digestJSON(d Data) map[string]any {
 	for _, c := range d.Digest.Counts {
 		counts[c.Key] = c.N
 	}
-	ips := map[string]int{}
-	for _, c := range d.Digest.IPs {
-		ips[c.Key] = c.N
-	}
 	attacks := make([]json.RawMessage, 0, len(d.Digest.Attacks))
 	for _, r := range d.Digest.Attacks {
 		attacks = append(attacks, r.JSON())
@@ -264,7 +265,7 @@ func digestJSON(d Data) map[string]any {
 	return map[string]any{
 		"event": "digest", "level": d.Level, "host": d.Hostname, "version": d.Version,
 		"from": d.Digest.From.UTC().Format(time.RFC3339Nano), "to": d.Digest.To.UTC().Format(time.RFC3339Nano),
-		"total": d.Digest.Total, "counts": counts, "ips": ips, "accounts": d.Digest.Accounts, "attacks": attacks,
+		"total": d.Digest.Total, "counts": counts, "sources": d.Digest.Sources, "accounts": d.Digest.Accounts, "attacks": attacks,
 	}
 }
 

@@ -888,7 +888,6 @@ components:
         no_controller: { type: boolean, description: the notice would name no controller and is not published until one is set }
         read: { type: integer, description: people who acknowledged the version in force }
         people: { type: integer, description: "people who can read it; -1: unknown" }
-        channels: { type: array, items: { type: string }, description: the types of the notification channels }
         preview: { type: object, description: the next version keyed by language, additionalProperties: { $ref: "#/components/schemas/PrivacyDoc" } }
         versions: { type: array, items: { $ref: "#/components/schemas/PrivacyVersion" }, description: the newest first }
         url: { type: string, description: "address of the notice without sign-in; absent without web.portal.base_url" }

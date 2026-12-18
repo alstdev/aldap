@@ -54,13 +54,12 @@ type RegisterExport struct {
 // registerInputs are what the register is built from; their fingerprint
 // tells whether the register exported last is still current.
 type registerInputs struct {
-	Notice  Inputs          `json:"notice"`
-	Abroad  Lang            `json:"abroad"`
-	People  int             `json:"people"`
-	Copy    int             `json:"copy_available_days"`
-	Breach  int             `json:"breach_log_days"`
-	Channel []string        `json:"channels"`
-	Admins  []RegisterAdmin `json:"admins"`
+	Notice Inputs          `json:"notice"`
+	Abroad Lang            `json:"abroad"`
+	People int             `json:"people"`
+	Copy   int             `json:"copy_available_days"`
+	Breach int             `json:"breach_log_days"`
+	Admins []RegisterAdmin `json:"admins"`
 }
 
 func (r *registerInputs) sum() string {
@@ -97,13 +96,8 @@ func (s *Service) registerInputsOf(ctx context.Context, rb RegisterBasis) (regis
 	if admins == nil {
 		admins = []RegisterAdmin{}
 	}
-	channels := slices.Clone(b.Channels)
-	slices.Sort(channels)
-	if channels == nil {
-		channels = []string{}
-	}
 	return registerInputs{Notice: in, Abroad: draft.Abroad, People: b.People, Copy: t.CopyAvailableDays,
-		Breach: t.BreachLogDays, Channel: channels, Admins: admins}, nil
+		Breach: t.BreachLogDays, Admins: admins}, nil
 }
 
 // RegisterExported returns the last export of the register; nil before
@@ -238,9 +232,6 @@ func renderRegister(lang string, in *registerInputs, now time.Time) ([]byte, err
 			key = "register.recipient_disabled"
 		}
 		item(c.t(key, "app", md(r.Name), "fields", strings.Join(labels, ", ")))
-	}
-	if len(in.Channel) > 0 {
-		item(c.t("register.channels", "channels", strings.Join(in.Channel, ", ")))
 	}
 	if abroad := mdBlock(in.Abroad.In(c.lang)); abroad != "" {
 		b.WriteString("\n" + c.t("register.abroad") + "\n\n" + abroad + "\n")

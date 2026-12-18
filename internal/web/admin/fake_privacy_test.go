@@ -77,7 +77,7 @@ func sampleNotice(t *testing.T) core.NoticeAdmin {
 	return core.NoticeAdmin{
 		Draft:   core.NoticeTexts{Intro: mockupIntro, Where: mockupWhere, Abroad: mockupAbroad},
 		Current: &versions[0], Next: 4, Stale: true, Reasons: []string{core.ReasonGrace},
-		Read: 1180, People: 1241, Channels: []string{"telegram", "email"},
+		Read: 1180, People: 1241,
 		Preview: preview, Versions: versions, URL: "https://passwords.example.org/notice",
 	}
 }

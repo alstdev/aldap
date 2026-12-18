@@ -42,12 +42,6 @@ var autoSections = []struct{ id, key string }{
 	{"rights", "privacy.auto.rights"}, {"changes", "privacy.auto.changes"},
 }
 
-// channelKeys name the kinds of the notification channels.
-var channelKeys = map[string]string{
-	"telegram": "privacy.channel.telegram", "virola": "privacy.channel.virola", "ntfy": "privacy.channel.ntfy",
-	"email": "privacy.channel.email", "webhook": "privacy.channel.webhook",
-}
-
 // Kinds of an export of acknowledgements.
 const (
 	acksVersion = "version"
@@ -62,11 +56,9 @@ const maxAckUser = 256
 type textPair struct {
 	Name   string
 	Legend string
-	// Note is a line under the legend.
-	Note string
-	UK   string
-	EN   string
-	Rows int
+	UK     string
+	EN     string
+	Rows   int
 }
 
 // autoRow is one row of the table of the sections the core writes.
@@ -197,9 +189,6 @@ func (h *Handler) noticePage(w http.ResponseWriter, base *panelPage, st core.Not
 		p.FixedText = p.codeText(key, map[string]string{"value": `"privacy"`, "key": "[web.admin] console_edit"})
 	}
 	abroad := textPair{Name: "abroad", Legend: p.T("privacy.notice.abroad"), UK: t.Abroad.UK, EN: t.Abroad.EN, Rows: 2}
-	if channels := p.channelNames(st.Channels); len(channels) > 0 {
-		abroad.Note = p.T("privacy.notice.channels", "channels", strings.Join(channels, ", "))
-	}
 	p.Texts = []textPair{
 		{Name: "intro", Legend: p.T("privacy.notice.intro"), UK: t.Intro.UK, EN: t.Intro.EN, Rows: 5},
 		{Name: "where", Legend: p.T("privacy.notice.where"), UK: t.Where.UK, EN: t.Where.EN, Rows: 2},
@@ -230,19 +219,6 @@ func (p *noticePage) banner(st core.NoticeAdmin) {
 		p.BannerText = p.T("privacy.notice.stale.text", "reasons", strings.Join(reasons, " "), "n", st.Current.N)
 		p.Publish = true
 	}
-}
-
-// channelNames names the kinds of the notification channels.
-func (p *noticePage) channelNames(kinds []string) []string {
-	out := make([]string, 0, len(kinds))
-	for _, c := range kinds {
-		if key, ok := channelKeys[c]; ok {
-			out = append(out, p.T(key))
-		} else {
-			out = append(out, c)
-		}
-	}
-	return out
 }
 
 // autoRows names the parts of the notice the service fills in, with

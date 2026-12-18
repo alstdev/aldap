@@ -14,6 +14,59 @@ Channel types:
 Configurations written for earlier releases keep working without changes
 (`TestValidate_ChannelsUnchanged`, `TestStage8_NotifyAttack`).
 
+## No personal data
+
+A message leaves the organisation through a third-party service (a messenger, a push server, a mail
+provider), so it carries no personal data (SPEC §3.4): no account name or account hash, no client address
+or port, no connection id, no DN, no name of a person (an administrator included) and no text typed by a
+person. It tells what happened, where and how much; the details are in the console and in the event log.
+
+Before any template runs, the record passes `scrub` (`internal/notify/privacy.go`):
+
+- `.Account`, `.AccountHash`, `.ClientIP`, `.ClientPort` and `.ConnID` are empty;
+- `.Reason` is kept only when it is a code (`invalid_password`, `upstream_error`);
+- `.Data` keeps only the keys listed for the event type below, and only single values (a list or a map is
+  dropped); every other type keeps no data;
+- the addresses of an attack (`data.ips`) become their number, `data.sources_count`.
+
+| Event | Data kept |
+|---|---|
+| `attack_start`, `attack_summary`, `attack_end` | `kind`, `attack_id`, `accounts_count`, `failures`, `rate_per_min`, `first_seen`, `last_seen`, `sources_count` |
+| `lock` | `target` (`account` or `ip`), `until`, `source`, `failures` |
+| `unlock` | `target`, `source` |
+| `lockdown` | `state`, `source` |
+| `upstream_down`, `upstream_up` | `server`, `state`, `reason`, `consecutive`, `class`, `reason_code`, `ad_data` |
+| `upstream_service_bind_suspended` | `server`, `reason_code`, `ad_data` |
+| `cert_expiring` | `days_left`, `not_after` |
+| `cert_renewed` | `not_after` |
+| `honeytoken` | `op` |
+| `store_locked`, `store_unlocked` | `reason` |
+| `local_block_set` | `until`, `source` |
+| `local_block_removed` | `source` |
+| `sync_held`, `sync_approved`, `sync_rejected` | `profile`, `before`, `lost`, `percent` |
+| `sync_expiry_warning` | `profile`, `before`, `changed`, `percent`, `earliest` |
+| `store_keys_migrated` | `upstream`, `moved`, `left` |
+| `replica_synced`, `replica_sync_failed`, `stale_served` | `age_s`, `entries` |
+| `op_denied` | `op` |
+| `config_reload` | `ok` |
+| `store_backup_done` | `bytes`, `keep` |
+| `store_backup_failed` | `reason` (`dir`, `write`, `rotate`) |
+| `dir_changed` | `kind`, `action` |
+| `dir_import` | `format`, `created`, `updated`, `unchanged`, `skipped`, `passwords` |
+| `notice_published` | `version` |
+| `data_request_created` | `type`, `source` |
+| `data_request_reminder` | `type`, `term`, `date` |
+| `data_request_closed` | `type`, `outcome` |
+| `data_deleted`, `data_anonymised` | `kind`, `count`, `rule` |
+| `deletion_held` | `count` |
+| `deletion_planned` | `count`, `at` |
+| `breach_created`, `breach_updated`, `breach_closed` | `id` |
+| `breach_reminder` | `id`, `ends` |
+
+The same holds for the templates of `template_dir`, `subject_template`, `body_template` and the default
+webhook body: none of them can reach the removed fields (`TestNotify_NoPersonalData`). The event log and
+the `[events]` sinks keep the whole event; they are the organisation's own record, not notifications.
+
 ## Flow
 
 ```
@@ -54,6 +107,8 @@ A message with the same (channel, event type, key) as one delivered less than `c
 | `lockdown` | `data.state` |
 | other | profile, client IP, account (or hash), reason, upstream |
 
+The key is computed from the whole event and is kept only in memory; it never reaches a message.
+
 ## Digest during an attack
 
 - An attack is active from `attack_start` (or a first `attack_summary`) until its `attack_end`.
@@ -64,7 +119,8 @@ A message with the same (channel, event type, key) as one delivered less than `c
   (`result="digested"`).
 - The digest is sent every `digest_interval` (the first one an interval after the attack began); an empty
   digest is not sent. When the last attack ends, the pending digest is sent before `attack_end`.
-- Content: number of events per type, top 10 source IPs, number of accounts, the latest summary per attack.
+- Content: number of events per type, number of distinct source addresses, number of accounts, the latest
+  summary per attack (without personal data).
 
 ## Templates
 
@@ -73,9 +129,11 @@ Built-in templates (`internal/notify/templates/*.tmpl`, Go `text/template`) exis
 `cert_expiring`, `digest`, `subject` (email subject, ntfy title) and `default` (every other event).
 
 `template_dir` overrides them per file name (`<event>.tmpl`, `digest.tmpl`, `default.tmpl`,
-`subject.tmpl`). A template receives the event record (SPEC §6: `.Event`, `.Level`, `.TS`, `.Profile`,
-`.ClientIP`, `.Account`, `.AccountHash`, `.Reason`, `.Upstream`, `.Data`, …) plus `.Hostname`, `.Version`
-and, for digests, `.Digest` (`From`, `To`, `Total`, `Counts`, `IPs`, `Accounts`, `Attacks`).
+`subject.tmpl`). A template receives the event record without personal data (SPEC §6: `.Event`, `.Level`,
+`.TS`, `.Profile`, `.Reason`, `.Upstream`, `.UpstreamServer`, `.Data`, …; `.Account`, `.AccountHash`,
+`.ClientIP` and `.ConnID` exist but are always empty) plus `.Hostname`, `.Version` and, for digests,
+`.Digest` (`From`, `To`, `Total`, `Counts`, `Sources`, `Accounts`, `Attacks`; `IPs` exists but is always
+empty).
 
 Functions: `get .Data "key"` (empty when missing), `join list ", "`, `json v`, `md v` (Telegram MarkdownV2
 escape), `html v`, `upper`, `lower`, `default "-" v`.
@@ -89,7 +147,8 @@ escape), `html v`, `upper`, `lower`, `default "-" v`.
 - **Email:** `subject_template` (default `[ALDAP] <level> <event> on <host>`, folded to one line, RFC 2047),
   body as UTF-8 quoted-printable.
 - **Webhook:** `body_template` must render valid JSON (otherwise the message fails); without it the body is
-  the record itself (`aldap.event.v1`) or, for digests, `{"event":"digest", "counts":…, "ips":…}`.
+  the record without personal data (`aldap.event.v1`) or, for digests, `{"event":"digest", "counts":…,
+  "sources":…, "accounts":…}`. A consumer that needs whole events uses `[[events.webhook]]`.
 
 ## Channels
 

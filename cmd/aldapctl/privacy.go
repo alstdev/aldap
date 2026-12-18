@@ -52,7 +52,6 @@ type noticeView struct {
 	NoController bool            `json:"no_controller"`
 	Read         int             `json:"read"`
 	People       int             `json:"people"`
-	Channels     []string        `json:"channels"`
 	Versions     []noticeVersion `json:"versions"`
 	URL          string          `json:"url"`
 }
@@ -159,9 +158,6 @@ func writeNotice(w io.Writer, v noticeView) {
 	}
 	if v.URL != "" {
 		fmt.Fprintf(w, "address without sign-in: %s\n", v.URL)
-	}
-	if len(v.Channels) > 0 {
-		fmt.Fprintf(w, "notification channels (say in «abroad» whether their services are abroad): %s\n", strings.Join(v.Channels, ", "))
 	}
 	if len(v.Versions) > 0 {
 		t := table(w)

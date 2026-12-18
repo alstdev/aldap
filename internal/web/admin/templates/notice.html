@@ -25,8 +25,7 @@
 {{end}}{{if .DraftError}}{{template "alert" .DraftError}}
 {{end}}{{range .Texts}}<fieldset class="set">
 <legend>{{.Legend}}</legend>
-{{if .Note}}<span class="hint">{{.Note}}</span>
-{{end}}<div class="form-grid">
+<div class="form-grid">
 <div class="field">
 <label class="strong" for="{{.Name}}-uk">{{$.T "privacy.notice.lang_uk"}}</label>
 <textarea class="input input-area" id="{{.Name}}-uk" name="{{.Name}}-uk" rows="{{.Rows}}" maxlength="{{$.Max}}" lang="uk"{{if $.Fixed}} readonly{{end}}>{{.UK}}</textarea>

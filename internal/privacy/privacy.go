@@ -71,9 +71,6 @@ type Basis struct {
 	// Linux tells that the own directory keeps the data of sign-in to
 	// Linux servers (standalone with [directory.posix]).
 	Linux bool
-	// Channels names the kinds of the configured notification channels
-	// (shown beside the text «Transfer abroad»).
-	Channels []string
 	// People counts the people who can read the notice; -1 = unknown.
 	People int
 	// BackupDays is how long the data of a deleted person stays in the

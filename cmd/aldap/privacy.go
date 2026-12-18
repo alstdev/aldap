@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"sort"
 	"strings"
 
@@ -285,11 +284,6 @@ func (c *controller) privacyBasis(_ context.Context) (privacy.Basis, error) {
 		b.Fields = uniqueFields(given)
 	}
 	labelRecipients(b.Recipients, b.Fields)
-	for _, ch := range d.cfg.Notify.Channels {
-		if !slices.Contains(b.Channels, ch.Type) {
-			b.Channels = append(b.Channels, ch.Type)
-		}
-	}
 	for _, ca := range d.copyAccounts() {
 		if ca.local && d.portalAllowed(v, &ca.acct) {
 			b.People++

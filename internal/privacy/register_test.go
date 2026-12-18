@@ -38,7 +38,7 @@ func TestRegister_FromSettings(t *testing.T) {
 			"- Назва: Example \\*Org\\*", "- Контакт із питань персональних даних: privacy@example.org",
 			"законний інтерес Example \\*Org\\*", "Люди з обліковими записами власного каталогу.", "Облікових записів на 14 груд. 2026: 3.",
 			"Імʼя, прізвище, імʼя користувача, електронна пошта, телефони, колір перепустки, дані входу на сервери Linux",
-			"**Джерело.** Від працівників", "- Mail: імʼя користувача, електронна пошта", "- Канали сповіщень адміністраторів: email, telegram",
+			"**Джерело.** Від працівників", "- Mail: імʼя користувача, електронна пошта",
 			"**Передача за межі країни.**\n\nДо Example Cloud у ЄС.",
 			"14 днів усе зберігається", "Через 3 роки після того", "Підготовлена копія даних — 7 днів", "до кінця наступного року після року запису",
 			"Записи про інциденти з даними — 2 роки після закриття",
@@ -64,6 +64,13 @@ func TestRegister_FromSettings(t *testing.T) {
 		}
 		if strings.Contains(text, "⟦") {
 			t.Errorf("%s: a text is missing:\n%s", c.lang, text)
+		}
+		// The notification channels receive no personal data (SPEC §3.4):
+		// they are not recipients.
+		for _, w := range []string{"Канали сповіщень", "Notification channels", "telegram"} {
+			if strings.Contains(text, w) {
+				t.Errorf("%s: %q among the recipients:\n%s", c.lang, w, text)
+			}
 		}
 	}
 	exp, err := f.s.RegisterExported()

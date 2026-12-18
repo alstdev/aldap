@@ -80,7 +80,7 @@ func TestNtfy_Publish(t *testing.T) {
 			if title, _ := body["title"].(string); !strings.Contains(title, "lock") || !strings.Contains(title, "aldap-test") {
 				t.Errorf("title = %q", title)
 			}
-			if msg, _ := body["message"].(string); !strings.Contains(msg, "jdoe") {
+			if msg, _ := body["message"].(string); !strings.Contains(msg, "account locked") || strings.Contains(msg, "jdoe") {
 				t.Errorf("message = %q", msg)
 			}
 			p, has := body["priority"]
@@ -131,7 +131,7 @@ func TestNtfy_Limits(t *testing.T) {
 		t.Fatal(err)
 	}
 	long := strings.Repeat("ї", 5000) // 2 bytes per rune
-	ev := events.Event{Event: events.BindFail, Level: events.LevelLow, Profile: "p", Account: long, Reason: long}
+	ev := events.Event{Event: events.BindFail, Level: events.LevelLow, Profile: long, Reason: "r"}
 	m, err := ch.render(e.n.data(e.record(ev), nil))
 	if err != nil {
 		t.Fatal(err)

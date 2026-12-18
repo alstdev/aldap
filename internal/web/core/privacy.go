@@ -125,8 +125,6 @@ type NoticeAdmin struct {
 	// People those who can read it, -1 when unknown.
 	Read   int `json:"read"`
 	People int `json:"people"`
-	// Channels names the kinds of the notification channels.
-	Channels []string `json:"channels,omitempty"`
 	// Preview is the next version, keyed by language.
 	Preview map[string]NoticeDoc `json:"preview"`
 	// Versions lists the published versions, the newest first.

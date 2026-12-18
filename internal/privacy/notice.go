@@ -209,8 +209,6 @@ type NoticeState struct {
 	Read int `json:"read"`
 	// People counts the people who can read it; -1 = unknown.
 	People int `json:"people"`
-	// Channels names the kinds of the notification channels.
-	Channels []string `json:"channels,omitempty"`
 	// Preview is the next version in every language, keyed by language.
 	Preview map[string]Doc `json:"preview"`
 	// Fixed tells that the configuration file does not allow the console
@@ -408,7 +406,7 @@ func (s *Service) Notice(ctx context.Context) (NoticeState, error) {
 	if err != nil {
 		return NoticeState{}, err
 	}
-	st := NoticeState{Draft: draft, Next: 1, People: b.People, Channels: b.Channels, Preview: map[string]Doc{}, NoController: in.Controller == ""}
+	st := NoticeState{Draft: draft, Next: 1, People: b.People, Preview: map[string]Doc{}, NoController: in.Controller == ""}
 	if s.config().Fixed {
 		saved, err := s.savedDraft(cur)
 		if err != nil {
@@ -418,9 +416,6 @@ func (s *Service) Notice(ctx context.Context) (NoticeState, error) {
 		if saved != (Texts{}) {
 			st.Saved = &saved
 		}
-	}
-	if st.Channels == nil {
-		st.Channels = []string{}
 	}
 	for _, lang := range Langs {
 		d, err := render(lang, in, draft)
