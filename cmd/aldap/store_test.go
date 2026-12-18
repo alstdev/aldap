@@ -458,13 +458,13 @@ func TestStore_KeyholderUnavailable(t *testing.T) {
 	if list, err := ctl.Blocks(); err != nil || len(list) != 1 || list[0].Reason != "on leave" {
 		t.Fatalf("blocks after unlock: %+v, %v", list, err)
 	}
-	evs := storeEvents(t, r.logs.String())
+	// The log sink writes the events after the answer: wait for each.
 	for _, want := range []struct{ kind, reason string }{
 		{"store_locked", "keyholder_refused"}, {"store_unlocked", "unlocked"}, {"bind_fail", "store_locked"}, {"bind_fail", "no_local_password"}, {"bind_fail", "blocked_local"},
 	} {
-		if !hasEvent(evs, want.kind, want.reason) {
-			t.Errorf("no %s %s event", want.kind, want.reason)
-		}
+		eventually(t, want.kind+" "+want.reason+" event", func() bool {
+			return hasEvent(storeEvents(t, r.logs.String()), want.kind, want.reason)
+		})
 	}
 }
 
