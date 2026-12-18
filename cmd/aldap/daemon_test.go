@@ -485,9 +485,11 @@ func TestServe_Signals(t *testing.T) {
 	// Reload with the same configuration.
 	sigs <- syscall.SIGHUP
 	waitFor(t, func() bool { return strings.Contains(logs.String(), "configuration reloaded") })
-	if !strings.Contains(logs.String(), `"event":"config_reload"`) || !strings.Contains(logs.String(), `"ok":true`) {
-		t.Errorf("config_reload event missing:\n%s", logs.String())
-	}
+	// The event goes through the bus and may follow the log line.
+	eventually(t, "config_reload event with ok = true", func() bool {
+		s := logs.String()
+		return strings.Contains(s, `"event":"config_reload"`) && strings.Contains(s, `"ok":true`)
+	})
 	// Reload with a broken configuration keeps the old one.
 	if err := os.WriteFile(path, []byte("[server]\nlog_level = \"loud\"\n"), 0o600); err != nil {
 		t.Fatal(err)
