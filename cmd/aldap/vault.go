@@ -533,7 +533,9 @@ func (v *vaultState) unlocked() {
 	v.keys.load()
 	v.rebuildLost()
 	v.loadReplicas()
-	v.apps.Forget()
+	if v.apps != nil {
+		v.apps.Forget()
+	}
 	if f := v.onUnlock.Load(); f != nil {
 		(*f)()
 	}
