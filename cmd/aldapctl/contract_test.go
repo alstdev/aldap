@@ -89,6 +89,25 @@ func (b *realBackend) Profiles() []api.ProfileInfo {
 	return []api.ProfileInfo{{Name: "app", Mode: "proxy", Transport: "ldaps", Listen: []string{":636"}, Upstream: "ad", VirtualBase: "dc=aldap", Bases: []string{"DC=corp"}, Cache: "replica"}}
 }
 
+// ProfileView, ProfileUsers and TechLogins answer for profile app only.
+func (b *realBackend) ProfileView(name string) (api.ProfileView, error) {
+	if name != "app" {
+		return api.ProfileView{}, fmt.Errorf("profile %q: %w", name, api.ErrNotFound)
+	}
+	v := appSample()
+	v.ProfileInfo = b.Profiles()[0]
+	return v, nil
+}
+
+func (b *realBackend) ProfileUsers(_ context.Context, name string, q api.PeopleQuery) (api.PeoplePage, error) {
+	if name != "app" {
+		return api.PeoplePage{}, fmt.Errorf("profile %q: %w", name, api.ErrNotFound)
+	}
+	return api.PeoplePage{Total: 1, Page: q.Page, PerPage: q.PerPage, People: []api.Person{{Account: "jdoe", DN: "CN=jdoe,OU=People,DC=example,DC=org", Access: "ok", Via: api.ViaSubtree, ViaDN: "DC=corp"}}}, nil
+}
+
+func (b *realBackend) TechLogins() []api.TechLogin { return []api.TechLogin{*appSample().TechLogin} }
+
 func (b *realBackend) Upstreams() map[string][]upstream.ServerStatus {
 	return map[string][]upstream.ServerStatus{"ad": {{URL: "ldaps://dc1:636", State: upstream.StateUp, P50: 2 * time.Millisecond, P95: 4 * time.Millisecond, IdleConns: 1}}}
 }
@@ -264,6 +283,18 @@ func TestContract_RealAPI(t *testing.T) {
 			}
 			if out := run(0, "profiles"); !strings.Contains(out, "replica") {
 				t.Errorf("profiles: %s", out)
+			}
+			if out := run(0, "profile", "show", "app"); !strings.Contains(out, "cn=wiki,ou=apps,dc=aldap") || !strings.Contains(out, "client_bind.password") {
+				t.Errorf("profile show: %s", out)
+			}
+			if out := run(0, "profile", "users", "app", "--search", "jdoe"); !strings.Contains(out, "subtree DC=corp") || !strings.Contains(out, "1–1 of 1, page 1 of 1") {
+				t.Errorf("profile users: %s", out)
+			}
+			if out := run(exitError, "profile", "users", "nope"); !strings.Contains(out, "not_found") {
+				t.Errorf("profile users of an unknown profile: %s", out)
+			}
+			if out := run(0, "app", "logins"); !strings.Contains(out, "wiki (Wiki)") {
+				t.Errorf("app logins: %s", out)
 			}
 			run(0, "lock", "198.51.100.7", "--for", "1h", "--reason", "contract", "--yes")
 			if out := run(0, "locks"); !strings.Contains(out, "198.51.100.7") || !strings.Contains(out, "contract") {

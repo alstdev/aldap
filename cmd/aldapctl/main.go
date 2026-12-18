@@ -122,6 +122,8 @@ type opts struct {
 	update     bool
 	apply      bool
 	source     bool
+	// The people of an application (profile users).
+	page int
 	// Personal data (privacy commands).
 	texts         string
 	noticeVersion int
@@ -204,6 +206,7 @@ var optFlagDocs = map[string]flagDoc{
 	"remove-member": {"remove-member", "ENTRY", "remove a member, named like --member; repeat for more"},
 	"search":        {"search", "TEXT", "only entries whose names or mail address contain TEXT"},
 	"deleted":       {"deleted", "", "only entries marked for deletion"},
+	"page":          {"page", "N", "page of the list, from 1 (default 1)"},
 	"file":          {"file", "FILE", "LDIF or CSV file to import, at most 10 MiB"},
 	"file-format":   {"file-format", "FMT", "ldif or csv (default: by the extension of --file)"},
 	"unit":          {"unit", "UNIT", "import every entry into this unit: name, DN or entryUUID (default: the units of the file)"},
@@ -253,6 +256,9 @@ var commands = []command{
 	{name: "upstreams", summary: "upstream servers in detail", flags: []string{"json"}, run: cmdUpstreams},
 	{name: "upstreams check", args: "[upstream]", summary: "check the servers of an upstream (default: every upstream) at once, also after the directory refused the service account", mutating: true, max: 1, run: cmdUpstreamsCheck},
 	{name: "profiles", summary: "profiles without secrets", flags: []string{"json"}, run: cmdProfiles},
+	{name: "profile show", args: "<name>", summary: "one application: who it includes, the fields it gets, its technical login and every key with where it comes from", flags: []string{"json"}, min: 1, max: 1, run: cmdProfileShow},
+	{name: "profile users", args: "<name>", summary: "the people of the directory copy of an application and how each is included", flags: []string{"search", "page", "json"}, min: 1, max: 1, run: cmdProfileUsers},
+	{name: "app logins", summary: "technical logins of the applications: last sign-in and refused sign-ins of the last day; never a password", flags: []string{"json"}, run: cmdAppLogins},
 	{name: "locks", summary: "active IP and account locks", flags: []string{"json"}, run: cmdLocks},
 	{name: "unlock", args: "<ip|account>", summary: "remove a lock", mutating: true, flags: []string{"account"}, min: 1, max: 1, run: cmdUnlock},
 	{name: "lock", args: "<ip|account>", summary: "lock an IP address or an account", mutating: true, flags: []string{"for", "reason", "account"}, min: 1, max: 1, run: cmdLock},
@@ -443,6 +449,7 @@ func newFlagSet(o *opts) *flag.FlagSet {
 	fs.StringVar(&o.search, "search", "", "")
 	fs.StringVar(&o.parent, "parent", "", "")
 	fs.BoolVar(&o.deleted, "deleted", false, "")
+	fs.IntVar(&o.page, "page", 0, "")
 	fs.StringVar(&o.file, "file", "", "")
 	fs.StringVar(&o.fileFormat, "file-format", "", "")
 	fs.StringVar(&o.unit, "unit", "", "")

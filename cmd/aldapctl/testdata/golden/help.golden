@@ -9,6 +9,9 @@ Commands:
   upstreams                      upstream servers in detail
   upstreams check [upstream]     check the servers of an upstream (default: every upstream) at once, also after the directory refused the service account *
   profiles                       profiles without secrets
+  profile show <name>            one application: who it includes, the fields it gets, its technical login and every key with where it comes from
+  profile users <name>           the people of the directory copy of an application and how each is included
+  app logins                     technical logins of the applications: last sign-in and refused sign-ins of the last day; never a password
   locks                          active IP and account locks
   unlock <ip|account>            remove a lock *
   lock <ip|account>              lock an IP address or an account *
@@ -150,6 +153,7 @@ Command flags:
   --note TEXT            how the request came, at most 256 characters
   --out FILE             output file
   --outcome done|refused the decision on the request
+  --page N               page of the list, from 1 (default 1)
   --parent UNIT          unit by name, DN or entryUUID; an empty value is the root of the directory
   --people N             how many people; an estimate when not known exactly
   --profile NAME         profile to replay against (required)
