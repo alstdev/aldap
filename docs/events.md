@@ -228,7 +228,11 @@ for the protection and the servers `upstream_check` (the directory servers check
 `lock` (an address or an account locked by hand), `lockdown_on` and `lockdown_off` (the
 protection mode turned on or off), `sync_start` (a sync of the copy of a profile started),
 `baseline_learn` (the usual activity learned again) and `app_test` (a test search of an
-application run in the console; `target` is the profile).
+application run in the console; `target` is the profile), and for the permissions of the console
+(SPEC §32.11) `app_create`, `app_update`, `app_delete` (an application of the console created,
+changed or deleted), `app_password` (its technical password reissued), `app_edit` (the values of
+the console over an application of the file set; `target` is the profile) and `notice_close` (the
+notice of the values that do not apply closed; `target` is empty).
 `target` is the account, `ip:<address>` or
 `account:<name>` of a lock, the profile, the changed keys, the time of learning of
 `baseline_learn` (`24h0m0s`), empty for `upstream_check`, `lockdown_on` and `lockdown_off`, the DN of a unit, user or group, for

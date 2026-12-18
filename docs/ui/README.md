@@ -132,7 +132,7 @@ user page follow it from Stage 31.
 ## Stage 31: pages not built yet
 
 `mockups/stage-31/en/` and `mockups/stage-31/uk/` hold the new and changed pages of Stage 31 (`SPEC.md` §32) under the same rules as the other mockups.
-The part that builds a page copies its file into `mockups/en/` and `mockups/uk/`, in place of the file of the same name where there is one, and the tests compare the page with it; the files of 31d, 31e and 31f are there. The pages of 31f are drawn into the existing mockups with their sample data (`admin-users.html`, `admin-users-standalone.html`, `admin-user.html`, `admin-user-actions.html`), and the date of birth is in every mockup of the form and of the card of a user of `standalone`. The overview of 31e is drawn there as `admin-overview-servers.html`, next to the overview with a held snapshot.
+The part that builds a page copies its file into `mockups/en/` and `mockups/uk/`, in place of the file of the same name where there is one, and the tests compare the page with it; the files of 31d, 31e, 31f and 31g are there. The pages of 31f are drawn into the existing mockups with their sample data (`admin-users.html`, `admin-users-standalone.html`, `admin-user.html`, `admin-user-actions.html`), and the date of birth is in every mockup of the form and of the card of a user of `standalone`. The overview of 31e is drawn there as `admin-overview-servers.html`, next to the overview with a held snapshot. The list of applications of 31g is drawn from `admin-apps.html` with the same sample data; its forms have the path at the top, as the page of an application has.
 In the Ukrainian texts the web interface of administrators is «консоль адміністратора» (§32.8).
 
 | File | Part | What it shows |
@@ -157,10 +157,10 @@ In the Ukrainian texts the web interface of administrators is «консоль �
 | `admin-user-edit.html` | 31f | `standalone`: the date of birth in the form of a user |
 | `admin-user-standalone.html` | 31f | `standalone`: the date of birth on the card |
 | `admin-apps-console.html` | 31g | Applications with `console_apps = true`: creation, where each comes from, what the console may change |
-| `admin-app-new.html` | 31g | New application, confirmed with a 2FA code |
+| `admin-app-new.html` | 31g | New application; a stale 2FA check asks for the code on its own page, as every sensitive action does |
 | `admin-app-edit.html` | 31g | Changes of an application of the file with `console = "edit"`: values over the file, the return to the file |
 | `admin-app-password.html` | 31g | The technical password, shown once |
-| `admin-settings.html` | 31g | Settings: groups the console may change and groups read only, a value that does not apply, the pinned notice, the subtitle of the user page |
+| `admin-settings.html` | 31g | Settings: groups the console may change and groups read only, a value that does not apply, the pinned notice, the subtitle of the user page. Not copied: the page keeps the layout of `mockups/*/admin-settings*.html` and marks a group the console may not change with «Read only» and the value saved earlier under the value in force |
 | `portal-sign-in.html` | 31d | User page: the organisation and the subtitle as one link, the subtitle of `vault`, no «Licences» |
 | `portal-sign-in-unavailable.html` | 31e | Sign-in while the directory refuses the service account (`vault`, `on_service_refusal = "stop"`): the same message for every name, before the name is looked up |
 | `portal-sign-in-no-code.html` | 31d | Sign-in of an account with a role and no authenticator app |

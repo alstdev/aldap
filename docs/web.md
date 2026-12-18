@@ -209,6 +209,8 @@ from the pages, not merely disabled.
 | Events | `/events` | the 200 newest events of the buffer; `show` selects a group: `sign-ins`, `blocks`, `attacks`, `passwords`, `administrators`, `service` |
 | Applications | `/apps` | the application (its name for people and the profile), port, the number of people, the directory copy with «Sync now» (`operator`); in `vault` the end of the transition period of applications with own passwords |
 | Application | `/apps/app?name=<profile>` | the settings with where each value comes from (secrets and decoy accounts hidden), who the application includes, the fields it sees and their rules, the technical login, in `vault` the transition period with its form (`admin`, fresh code); the people of the copy, 25 on a page (`page`), with search (`q`), access and how each is included; the test of a search (`admin`) |
+| New application | `/apps/new` | with `[web.admin] console_apps = true`, for the role `admin`: the name, the title, the port from `console_listen`, who is included (subtree, group, filter), the fields it sees, the 2FA code after the password (`vault`, `standalone`) and the DN of its technical login |
+| Changes of an application | `/apps/edit?name=<profile>` | for the role `admin`: the form of an application of the console; for an application of the file with `profile.<name>.console = "edit"`, the title, the directory group and the 2FA code after the password, each with where its value comes from and a button that returns the value of the file |
 | Technical logins | `/apps/logins` | the technical login of each application: DN, where it is set, the last login and the refusals of the last day, recorded since the start of the service; the password is never shown |
 | Administrators | `/admins` | the accounts with a role in the panel, one table per role: access, the console password (in `vault` and `standalone`: set or not), whether an authenticator app is connected with a link or a console link is valid, the last sign-in to the console; «Lost access»: the accounts that lost their role and keep traces of activity, with what happened (removed from the role group, disabled, ended or deleted in the directory), when, and the day their data are deleted |
 | Settings | `/settings` | the values in force, for the role `admin` as a form: lifetime of one-time links; in `vault` and `standalone` also the password policy, the password generator, the texts of the password page and the address of its terms of use (`https://` only), and the state of the NT hashes, read-only (`docs/vault.md` «NT hashes»); in `vault` and `standalone` also «Personal data»: the name of the data controller, the contact for questions about personal data and the terms in days, each with its bounds |
@@ -289,6 +291,12 @@ role again with every call.
 | Disconnect the authenticator app of a user | card of a user (`vault`) | `POST /users/app/disconnect` | operator |
 | Approve or reject a held update | page of the held update | `POST /sync` | admin |
 | Set the end of the transition period, or return it to the configuration file | page of applications (`vault`) | `POST /apps/transition` | admin |
+| Create an application; its technical password is shown once | new application | `POST /apps/new` | admin |
+| Change an application of the console, or the values of the console over an application of the file | changes of an application | `POST /apps/edit` | admin |
+| Reissue the technical password of an application of the console, with a confirmation box | page of an application | `POST /apps/password` | admin |
+| Delete an application of the console, with a confirmation box | page of an application | `POST /apps/delete` | admin |
+| Download an application of the console as a table of the configuration file | page of an application | `GET /apps/toml` | viewer |
+| Close the notice of the values that do not apply | every page | `POST /console/notice/close` | admin |
 | Create the link that connects the 2FA of an administrator | page of administrators | `POST /admins/link` | admin |
 | Change the settings | settings page | `POST /settings` | admin |
 | Save the draft of the notice | data processing notice (`vault`, `standalone`) | `POST /privacy/notice/draft` | admin |
@@ -357,6 +365,27 @@ role again with every call.
   lifetime of links alone.
 - In `server.mode = "proxy"` the forms about own passwords do not exist: their addresses answer
   «not found».
+
+Permissions of the console (SPEC §32.11, docs/web-api.md «Permissions of the console»):
+
+- Without a permission in the configuration file the console only shows. The settings page has
+  «Read only» on each group that is not in `[web.admin] console_edit`, without fields; a value
+  saved in the console earlier is named under the value in force («Saved here: … Does not
+  apply.»). The form holds the groups the console may change; a group outside it keeps what the
+  store holds. With no such group the page has no form.
+- A value kept in the store that does not apply is listed in a notice at the top of every page,
+  with the setting of the configuration file that lets it apply. An administrator closes the
+  notice; a new such value opens it again. The values themselves are kept.
+- The list of applications says where each comes from and what the console may change in it.
+  «Create an application» is there with `console_apps = true`, for the role `admin`.
+- The technical password of an application of the console is shown once, on the page that
+  follows the creation or the reissue; the page is not kept by the browser
+  (`Cache-Control: no-store`), and no address shows the password again. A password set in the
+  configuration file has no reissue.
+- Reissuing a password and deleting an application need the confirmation box ticked; the form
+  without it changes nothing.
+- Without the group `privacy` the texts of the data processing notice are shown, not changed; the
+  next version is published with the default texts.
 
 Own directory (`standalone`):
 

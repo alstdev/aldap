@@ -45,6 +45,7 @@ usage error.
 | `profile show <profile> [--json]` | `GET /v1/profiles/{name}`: the name for people, every key with where its value comes from (`file`, `environment`, `default`, `console`; secrets `***`), who the application includes, the rules of the fields it sees, its technical login and the number of people in its copy |
 | `profile users <profile> [--search TEXT] [--page N] [--json]` | `GET /v1/profiles/{name}/users`: a page of 50 people of the copy with the access, the block, how each is included and the fields of `[web.admin] user_fields`; `409 not_replica` without a copy |
 | `app logins [--json]` | `GET /v1/apps/logins`: the technical logins of the applications with the DN, where it is set, the last login and the refusals of the last day, recorded since the start of the service; the password is never shown |
+| `app transition <profile> <day>\|reset` | `PUT`/`DELETE /v1/profiles/{name}/transition`: ends the transition period of an application with own passwords at the end of the day (local time), in place of `transition_until`; `reset` returns to it. Asks for confirmation; `403 not_allowed` without `profile.<name>.console = "edit"` (SPEC §32.11) |
 | `test <profile> --filter F [--base DN] [--scope base\|one\|sub] [--attrs a,b] [--size-limit N]` | `POST /v1/profiles/{name}/test` |
 | `sync <profile>` * | `POST /v1/profiles/{name}/sync` |
 | `sync review <profile> [--json]` | `GET /v1/sync/{profile}/held` |

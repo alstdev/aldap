@@ -37,8 +37,8 @@ checks:
 - `vault.db` and `replica.db` are regular files with mode `0600` (a symbolic link is refused);
 - the schema version is not newer than the binary knows (no downgrade); an older schema is
   migrated on open (schema 2 adds the administrator selection, schema 3 the buckets of own
-  passwords, schema 10 the marks of activity and the records of lost access); a migration only
-  adds.
+  passwords, schema 10 the marks of activity and the records of lost access, schema 11 the
+  applications of the console); a migration only adds.
 
 A damaged `replica.db` is never replaced: aldap does not start and names the file. Move it aside;
 the copies are rebuilt from the directory by the next syncs.

@@ -221,6 +221,10 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
 | `GET apps`, `GET apps/{profile}`, `GET logins` | viewer | |
 | `POST apps/{profile}/test` | admin | |
 | `PUT apps/{profile}/transition`, `DELETE apps/{profile}/transition` | admin | yes |
+| `GET console/app-form`, `GET apps/{profile}/toml` | viewer | |
+| `POST apps`, `PUT apps/{profile}`, `DELETE apps/{profile}`, `POST apps/{profile}/password` | admin | yes |
+| `PUT apps/{profile}/console` | admin | yes |
+| `POST console/notice/close` | admin | |
 | `POST apps/{profile}/sync` | operator | |
 | `GET admins`, `GET admins/lost` | viewer | |
 | `POST admins/{account}/link` | admin | yes |
@@ -291,6 +295,7 @@ Refusals of these calls:
 | `no_notice` | 404 | no version of the notice is published |
 | `notice_changed`, `unchanged`, `controller_required` | 409 | another version was published meanwhile; nothing changed since the version in force; the notice would name no data controller |
 | `invalid_code` | 403 | the 2FA code of a publication or an export was not accepted |
+| `not_allowed` | 403 | the configuration file does not let the console make this change (SPEC §32.11); the message names the setting |
 | `bad_request` | 400 | a value is missing or out of bounds |
 | `store_locked`, `unavailable` | 503 | the store is locked or the directory does not answer |
 
@@ -305,22 +310,72 @@ back to the configuration. Everything is checked before anything is written.
 | password policy (`min_length`, `max_length`, `require_upper`, `require_lower`, `require_digit`, `require_symbol`, `ascii_only`, `deny_username`, `history`) | `policy` | `vault` |
 | lifetime of new links, seconds (5 minutes to 72 hours) | `link_ttl_s` | both, with `[store]` |
 | end of the transition period of a profile | `PUT`/`DELETE apps/{profile}/transition` | `vault` |
-| user page: password generator (`kind`, `words`, `length`), name of the organization (`org_name`), support contacts (`support_contacts`), address of the terms of use (`terms_url`) | `page` | `vault` |
+| user page: password generator (`kind`, `words`, `length`), name of the organization (`org_name`), the line under it by language (`subtitle_uk`, `subtitle_en`), support contacts (`support_contacts`), address of the terms of use (`terms_url`) | `page` | `vault` |
 | personal data: name of the data controller (`controller_name`), contact for questions about personal data (`contact`), the terms in days and `mass_guard` (`days`, keyed as in `[privacy]`) | `privacy` | `vault`, `standalone` |
 
-- Stored values are kept in the store, survive a restart and take precedence over the
-  configuration file.
+- Stored values are kept in the store and survive a restart. They take precedence over the
+  configuration file only while their group is in `[web.admin] console_edit` and
+  `console_read_only` is off (SPEC §32.11): `portal` (organization name, subtitle, contacts,
+  terms of use), `policy`, `generator`, `link` and `privacy`. `editable` lists the groups that
+  apply now. A `PUT settings` that changes a value of another group answers `403 not_allowed`
+  and names the setting; the stored values of the other groups are kept as they are.
 - A change emits `settings_changed` with the names of the changed values (`vault.policy.<name>`,
-  `vault.link.ttl`, `vault.generator.<name>`, `web.portal.org_name`,
-  `web.portal.support_contacts`, `web.portal.terms_url`) and the administrator; the values themselves are not in the
-  event.
-- The texts of the page are plain text: `org_name` at most 128 characters on one line,
+  `vault.link.ttl`, `vault.generator.<name>`, `web.portal.org_name`, `web.portal.subtitle.uk`,
+  `web.portal.subtitle.en`, `web.portal.support_contacts`, `web.portal.terms_url`) and the
+  administrator; the values themselves are not in the event.
+- The texts of the page are plain text: `org_name`, `subtitle_uk` and `subtitle_en` at most 128
+  characters on one line,
   `support_contacts` at most 512 characters, line breaks allowed. An empty stored text hides the
   text of the configuration. `terms_url` is an `https://` address with a host and no user name, at
   most 2048 characters, without spaces; anything else answers `400`. An empty stored address removes
   the link of the configuration.
 - `policy.warnings` names the values in force that are weaker than recommended (`min_length`
   below 15, `breached_check = "off"`).
+
+### Permissions of the console
+
+SPEC §32.11; docs/config.md `[web.admin]`. The configuration file says what the console may
+change; without a permission the console only shows. `GET session` has `console`: `apps`
+(`console_apps`), `groups` (`console_edit`), `read_only`
+(`console_read_only`, which overrides the other two and `profile.<name>.console`) and, while an
+administrator has not closed it, `notice`.
+
+- `notice.items` lists the values kept in the store that do not apply, each with its `kind`
+  (`group`, `transition`, `edit`, `app`, `app_name`, `app_listen`, `invalid`), the group or the
+  application, `key` — the setting of the configuration file that lets it apply (with
+  `read_only`, the setting to remove) — and `value`, what to add to the list `key` names.
+  `POST console/notice/close {"fingerprint"}` closes the notice for this set only (`204`); a set
+  that changed meanwhile answers `400 bad_request`, and a new value that does not apply opens the
+  notice again. The values themselves are kept: they apply again once the permission is set.
+- `GET apps` and `GET apps/{profile}` give each application `origin` (`file` or `console`) and
+  `editable`; an application of the console that does not apply has `not_applied`. The page has
+  `console`: for an application of the file the values of the file (`file`), those set here
+  (`stored`), `group_fixed` and `secret_in_file`; for an application of the console the
+  application itself (`app`) and the addresses it may take (`listen`).
+- `POST apps` creates an application of the console while `console_apps = true`: `name` (Latin
+  lowercase letters, digits and hyphens, at most 32, not a name of the file), `title`, `listen`
+  (one free address of `console_listen`; no other port is accepted), `base`, `group`, `filter`,
+  `attrs` (1 to 64 attributes, never `*`), `second_factor` (`vault` and `standalone`) and
+  `bind_dn` of its technical login. The values are checked together with the configuration file
+  as `aldap check` does before anything is written; a refusal is `400` with `field` naming the
+  value (`config` when the file and the values fail together), a taken name `409 exists`. The
+  answer `201` has the technical password: 36 characters, given once; only its argon2id hash is
+  kept, in the store. `GET console/app-form` gives the free addresses and whether a 2FA code may
+  be asked for.
+- `PUT apps/{profile}` changes an application of the console (the name and the password stay),
+  `POST apps/{profile}/password` reissues its password (the old one stops at once) and
+  `DELETE apps/{profile}` deletes it with its password (`204`). A password set in the
+  configuration file is never reissued: `400`. `GET apps/{profile}/toml` gives the application of
+  the console as a table of the configuration file (`name`, `toml`), without a password.
+- `PUT apps/{profile}/console` sets `title`, `group` and `second_factor` over an application of
+  the file while `profile.<name>.console = "edit"`; the request is the whole set, an absent value
+  returns to the file and a value equal to that of the file is not kept. The group is refused
+  (`400`, `field` `group`) when the filter of the file names several groups or one inside OR or
+  NOT.
+- The console never changes its own permissions, `[store]`, `[[upstream]]`, TLS, paths of files
+  or ports outside `console_listen`: no call exists for them.
+- Every change emits `admin_action` (`app_create`, `app_update`, `app_delete`, `app_password`,
+  `app_edit`, `notice_close`); the configuration is applied again at once.
 
 ### Privacy notice
 
@@ -331,6 +386,10 @@ there.
 - `GET privacy/notice` answers the state of the notice as `GET /v1/privacy/notice` of the core.
   `PUT privacy/notice` saves the draft (`intro`, `where`, `abroad`, each with `uk` and `en`); a
   draft changes nothing people see until it is published.
+- Without the group `privacy` of `[web.admin] console_edit` the state has `fixed`: the texts are
+  only shown, `PUT privacy/notice` answers `403 not_allowed`, and the next version gets the
+  default texts, so publishing still works; `saved` holds the texts kept earlier, which do not
+  apply.
 - `POST privacy/notice/publish` with `{"version": <next>, "code": "<2FA code>"}` publishes the
   next version (`201`). The number protects against a second click: once a version is
   published, the same request is `409 notice_changed`.
