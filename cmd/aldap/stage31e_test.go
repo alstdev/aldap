@@ -129,8 +129,14 @@ func TestStage31e_Traces(t *testing.T) {
 	v := p.r.d.state.vault
 	ctx := context.Background()
 	dan, bob := p.r.fixtureKey(t, danDN), p.r.fixtureKey(t, bobDN)
-	if has, err := v.plog.Has(dan); !has || err != nil {
-		t.Fatalf("the collection of the copy is not logged for dan.davis: %v %v", has, err)
+	// The copy becomes current before it is written to the store and its
+	// collection logged: wait for the record.
+	eventually(t, "log of the collection of the copy for dan.davis", func() bool {
+		has, err := v.plog.Has(dan)
+		return has && err == nil
+	})
+	if t.Failed() {
+		t.FailNow()
 	}
 
 	// An account with traces: an own password.
