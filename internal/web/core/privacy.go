@@ -116,6 +116,11 @@ type NoticeAdmin struct {
 	// NoController tells that the notice would name no controller: it is
 	// not published until the settings name one.
 	NoController bool `json:"no_controller,omitempty"`
+	// Fixed tells that the configuration does not let the console change
+	// the texts: the next version has the default ones. Saved holds the
+	// texts saved earlier, which do not apply (SPEC §32.11).
+	Fixed bool         `json:"fixed,omitempty"`
+	Saved *NoticeTexts `json:"saved,omitempty"`
 	// Read counts the people who acknowledged the version in force;
 	// People those who can read it, -1 when unknown.
 	Read   int `json:"read"`

@@ -107,6 +107,10 @@ type noticePage struct {
 	PublishError string
 	AckError     string
 	UserError    string
+	// Fixed: the configuration file does not let the console change the
+	// texts; they are shown, the next version has the default ones.
+	Fixed     bool
+	FixedText []textPart
 }
 
 // privacyPanel starts a page of the section: only an administrator of a
@@ -183,6 +187,14 @@ func (h *Handler) noticePage(w http.ResponseWriter, base *panelPage, st core.Not
 	t := st.Draft
 	if texts != nil {
 		t = *texts
+	}
+	if st.Fixed {
+		p.Fixed = true
+		key := "privacy.notice.fixed"
+		if st.Saved != nil {
+			t, key = *st.Saved, "privacy.notice.fixed_saved"
+		}
+		p.FixedText = p.codeText(key, map[string]string{"value": `"privacy"`, "key": "[web.admin] console_edit"})
 	}
 	abroad := textPair{Name: "abroad", Legend: p.T("privacy.notice.abroad"), UK: t.Abroad.UK, EN: t.Abroad.EN, Rows: 2}
 	if channels := p.channelNames(st.Channels); len(channels) > 0 {

@@ -23,6 +23,10 @@ func (f *fakeCore) AdminApp(_ context.Context, who core.Caller, name string) (co
 			if f.mode == core.ModeProxy {
 				page.TechLogin = nil
 			}
+			page.Console = f.consoleOf(a)
+			if a.Origin == core.AppFromConsole {
+				page.Settings, page.Fields, page.TechLogin = nil, nil, nil
+			}
 			return page, nil
 		}
 	}
@@ -65,6 +69,7 @@ func sampleApps() []core.App {
 	people := map[string]*int{"chat": ptr(1108), "wiki": ptr(212)}
 	for i := range apps {
 		apps[i].Title, apps[i].People = titles[apps[i].Name], people[apps[i].Name]
+		apps[i].Origin, apps[i].Editable = core.AppFromFile, apps[i].Name != "crm"
 	}
 	return apps
 }

@@ -82,6 +82,9 @@ type fakeCore struct {
 	guard      core.Guard
 	indicators []core.Indicator
 	settings   core.Settings
+	// con is what the configuration file lets the console change and the
+	// applications of the console.
+	con fakeConsole
 	// noStore makes the calls answer as the core does without a storage:
 	// blocks are refused, nobody of the directory is an administrator, the
 	// settings hold the lifetime of links alone.
@@ -227,6 +230,10 @@ func (f *fakeCore) sessionInfo(kind string) core.SessionInfo {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	s := core.SessionInfo{Mode: f.mode, Account: testUser, Kind: kind, Role: f.role, Expires: testNow.Add(time.Hour), Version: f.version, Privacy: f.privacy != nil}
+	if f.con.info != nil {
+		info := *f.con.info
+		s.Console = &info
+	}
 	if f.dir != nil && f.dir.confirmUntil != nil {
 		until := *f.dir.confirmUntil
 		s.ConfirmUntil = &until
@@ -879,9 +886,10 @@ func sampleBlocks() []core.Block {
 func sampleSettings() core.Settings {
 	pol := core.Policy{MinLength: 15, MaxLength: 128, DenyUsername: true, History: 5}
 	page := core.UserPageSettings{Generator: core.Generator{Kind: "words", Words: 5, Length: 20}, OrgName: "Example Org", SupportContacts: "help@example.org"}
-	return core.Settings{Mode: core.ModeVault, Policy: &core.PolicySettings{Configured: pol, Effective: pol, Warnings: []string{}},
-		Link: core.LinkSettings{ConfiguredS: 1800, EffectiveS: 1800, MinS: 300, MaxS: 86400},
-		Page: &core.PageSettings{Configured: page, Effective: page}, Privacy: samplePrivacySettings()}
+	return core.Settings{Mode: core.ModeVault, Editable: []string{core.GroupPortal, core.GroupPolicy, core.GroupGenerator, core.GroupLink, core.GroupPrivacy},
+		Policy: &core.PolicySettings{Configured: pol, Effective: pol, Warnings: []string{}},
+		Link:   core.LinkSettings{ConfiguredS: 1800, EffectiveS: 1800, MinS: 300, MaxS: 86400},
+		Page:   &core.PageSettings{Configured: page, Effective: page}, Privacy: samplePrivacySettings()}
 }
 
 // samplePrivacySettings are the settings of personal data in the mockups;

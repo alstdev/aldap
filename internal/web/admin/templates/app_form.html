@@ -1,0 +1,66 @@
+{{define "capp-input"}}<div class="field grid-full">
+<label for="{{.ID}}">{{.Label}}</label>
+{{if .Hint}}<span class="hint" id="{{.ID}}-hint">{{.Hint}}</span>
+{{end}}<input class="input{{if .Mono}} mono{{end}}" id="{{.ID}}" name="{{.ID}}" type="text" value="{{.Value}}" autocomplete="off"{{if .Mono}} autocapitalize="none" spellcheck="false"{{end}} maxlength="{{.Max}}"{{if or .Hint .Error}} aria-describedby="{{if .Hint}}{{.ID}}-hint{{end}}{{if .Error}} {{.ID}}-error{{end}}"{{end}}{{if .Error}} aria-invalid="true"{{end}}{{if .Focus}} autofocus{{end}}>
+{{if .Error}}<span class="field-error" id="{{.ID}}-error">{{.Error}}</span>{{end}}
+</div>{{end}}
+
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+{{template "pinned" .}}
+<div class="head head-start">
+<nav class="crumbs" aria-label="{{.T "user.path"}}">{{template "crumbs" .Crumbs}}</nav>
+<h1>{{.Heading}}</h1>
+<span class="muted">{{.T "capp.form.lead"}}</span>
+</div>
+{{if .Alert}}{{template "alert" .Alert}}{{end}}
+<form class="form-wide" method="post" action="{{.Action}}" data-once>
+{{template "csrf" .}}
+{{if not .New}}<input type="hidden" name="name" value="{{.Name}}">
+{{end}}<section class="form-part" aria-labelledby="nm-h">
+<h2 id="nm-h">{{.T "capp.form.name_part"}}</h2>
+<div class="form-grid">
+{{if .New}}{{template "capp-input" (.In "name")}}
+{{else}}<div class="field grid-full"><span class="strong">{{.T "capp.field.name"}}</span><span class="mono">{{.Name}}</span></div>
+{{end}}{{template "capp-input" (.In "title")}}
+<div class="field grid-full">
+<label for="listen">{{.T "capp.field.port"}}</label>
+<span class="hint" id="listen-hint">{{.T "capp.field.port_hint"}}</span>
+{{if .Listen}}<select class="input" id="listen" name="listen" aria-describedby="listen-hint{{with index .Errors "listen"}} listen-error{{end}}"{{with index .Errors "listen"}} aria-invalid="true"{{end}}{{if eq .FirstError "listen"}} autofocus{{end}}>{{range .Listen}}<option value="{{.Value}}"{{if .Checked}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+{{else}}<span>{{.T "capp.field.port_none"}}</span>
+{{end}}{{with index .Errors "listen"}}<span class="field-error" id="listen-error">{{.}}</span>{{end}}
+</div>
+</div>
+</section>
+<section class="form-part" aria-labelledby="wh-h">
+<h2 id="wh-h">{{.T "capp.form.who_part"}}</h2>
+<div class="form-grid">
+{{template "capp-input" (.In "base")}}
+{{template "capp-input" (.In "group")}}
+{{template "capp-input" (.In "filter")}}
+</div>
+</section>
+<section class="form-part" aria-labelledby="fl-h">
+<h2 id="fl-h">{{.T "capp.form.fields_part"}}</h2>
+<div class="form-grid">
+{{template "capp-input" (.In "attrs")}}
+{{if .TOTP}}<label class="choice grid-full"><input class="check" type="checkbox" name="second_factor" value="1"{{if .SecondFactor}} checked{{end}}> {{.T "capp.field.second"}}</label>
+{{end}}</div>
+</section>
+<section class="form-part" aria-labelledby="tl-h">
+<h2 id="tl-h">{{.T "capp.form.tech_part"}}</h2>
+<div class="form-grid">
+{{template "capp-input" (.In "bind_dn")}}
+<span class="small muted grid-full">{{if .New}}{{.T "capp.form.password_new"}}{{else}}{{.T "capp.form.password_kept"}}{{end}}</span>
+</div>
+</section>
+<div class="actions">
+<button class="btn" type="submit">{{if .New}}{{.T "capp.form.create"}}{{else}}{{.T "capp.form.save"}}{{end}}</button>
+<a class="btn-plain btn-quiet" href="{{.Back}}">{{.T "action.cancel"}}</a>
+</div>
+</form>
+</main>
+</div>
+{{template "foot" .}}{{end}}

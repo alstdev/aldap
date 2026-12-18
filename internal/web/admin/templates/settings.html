@@ -1,7 +1,7 @@
 {{define "settings-list"}}<dl class="settings table-box">
 {{range .}}<div class="setting">
 <dt><span class="strong">{{.Label}}</span><span class="small muted">{{.Hint}}</span></dt>
-<dd>{{.Value}}{{if .Warning}}<span class="setting-warn">{{template "icon-warning"}}<span>{{.Warning}}</span></span>{{end}}</dd>
+<dd>{{.Value}}{{if .Saved}}<span class="small muted">{{.Saved}}</span>{{end}}{{if .Warning}}<span class="setting-warn">{{template "icon-warning"}}<span>{{.Warning}}</span></span>{{end}}</dd>
 </div>
 {{end}}</dl>{{end}}
 
@@ -28,12 +28,15 @@
 {{end}}</div>
 {{end}}</div>{{end}}
 
+{{define "settings-head"}}{{if .ReadOnly}}<div class="section-head"><h2 id="{{.ID}}">{{.Title}}</h2><span class="chip">{{.Chip}}</span></div>{{else}}<h2 id="{{.ID}}">{{.Title}}</h2>{{end}}{{end}}
+
 {{define "settings-part"}}{{if .Form}}{{template "settings-fields" .Items}}{{else}}{{template "settings-list" .Items}}{{end}}{{end}}
 
 {{define "content"}}{{template "top-panel" .}}
 <div class="frame">
 {{template "nav" .}}
 <main class="main" id="main">
+{{template "pinned" .}}
 <div class="head">
 <h1>{{.T "settings.title"}}</h1>
 <span class="muted">{{.T "settings.lead"}}</span>
@@ -43,27 +46,27 @@
 {{if .Form}}<form class="settings-form" method="post" action="/settings">
 {{template "csrf" .}}{{end}}
 {{if .Policy}}<section class="section" aria-labelledby="pp-h">
-<h2 id="pp-h">{{.T "settings.policy.title"}}</h2>
+{{template "settings-head" (.Head "pp-h" "settings.policy.title" "policy")}}
 {{if .Breached}}<ul class="warnings"><li>{{template "icon-warning"}}<span>{{.Breached}}</span></li></ul>{{end}}
-{{template "settings-part" (.Part .Policy)}}
+{{template "settings-part" (.Part "policy" .Policy)}}
 </section>{{end}}
 <section class="section" aria-labelledby="ln-h">
-<h2 id="ln-h">{{.T "settings.links.title"}}</h2>
-{{template "settings-part" (.Part .Links)}}
+{{template "settings-head" (.Head "ln-h" "settings.links.title" "link")}}
+{{template "settings-part" (.Part "link" .Links)}}
 </section>
 {{if .Generator}}<section class="section" aria-labelledby="gn-h">
-<h2 id="gn-h">{{.T "settings.generator.title"}}</h2>
-{{template "settings-part" (.Part .Generator)}}
+{{template "settings-head" (.Head "gn-h" "settings.generator.title" "generator")}}
+{{template "settings-part" (.Part "generator" .Generator)}}
 </section>{{end}}
 {{if .Page}}<section class="section" aria-labelledby="up-h">
-<h2 id="up-h">{{.T "settings.page.title"}}</h2>
-{{template "settings-part" (.Part .Page)}}
+{{template "settings-head" (.Head "up-h" "settings.page.title" "portal")}}
+{{template "settings-part" (.Part "portal" .Page)}}
 </section>{{end}}
 {{if .Privacy}}<section class="section" aria-labelledby="pd-h">
-<h2 id="pd-h">{{.T "settings.privacy.title"}}</h2>
-{{template "settings-part" (.Part .Privacy)}}
+{{template "settings-head" (.Head "pd-h" "settings.privacy.title" "privacy")}}
+{{template "settings-part" (.Part "privacy" .Privacy)}}
 <span class="hint">{{.T "settings.privacy.law"}}</span>
-{{if .Form}}<ul class="warnings"><li>{{template "icon-warning"}}<span>{{.T "settings.privacy.stale"}}</span></li></ul>
+{{if .Editable "privacy"}}<ul class="warnings"><li>{{template "icon-warning"}}<span>{{.T "settings.privacy.stale"}}</span></li></ul>
 {{end}}</section>{{end}}
 {{if .Form}}<div class="actions">
 <button class="btn" type="submit">{{.T "settings.save"}}</button>

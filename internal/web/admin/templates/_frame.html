@@ -66,3 +66,19 @@
 <input class="input input-code" id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" autocorrect="off" spellcheck="false" pattern="[0-9]{6}" maxlength="6" required aria-describedby="code-hint{{if .CodeError}} code-error{{end}}"{{if .CodeError}} aria-invalid="true" autofocus{{end}}>
 {{if .CodeError}}<span class="field-error" id="code-error">{{.CodeError}}</span>{{end}}
 </div>{{end}}
+
+{{define "parts"}}{{range .}}{{if .Code}}<code>{{.Text}}</code>{{else}}{{.Text}}{{end}}{{end}}{{end}}
+
+{{define "pinned"}}{{with .Pinned}}<section class="banner" aria-labelledby="pn-h">
+<div class="banner-body">{{template "icon-warning"}}<div class="banner-text">
+<h2 id="pn-h">{{$.T "console.pinned.title"}}</h2>
+{{range .Items}}<span>{{template "parts" .}}</span>
+{{end}}</div></div>
+{{if .Close}}<form method="post" action="/console/notice/close">
+{{template "csrf" $}}
+<input type="hidden" name="fingerprint" value="{{.Fingerprint}}">
+<input type="hidden" name="back" value="{{.Back}}">
+<button class="btn-plain" type="submit">{{$.T "console.pinned.close"}}</button>
+</form>{{end}}
+</section>
+{{end}}{{end}}

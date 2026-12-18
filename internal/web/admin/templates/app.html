@@ -2,13 +2,37 @@
 <div class="frame">
 {{template "nav" .}}
 <main class="main" id="main">
+{{template "pinned" .}}
 <div class="head head-start">
 <nav class="crumbs" aria-label="{{.T "user.path"}}">{{template "crumbs" .Crumbs}}</nav>
 <h1>{{.Heading}}</h1>
 <span class="muted"><span class="mono">{{.Name}}</span> · {{.T "apps.port" "port" .Port}}</span>
 </div>
 {{if .Notice}}{{template "notice" .Notice}}{{end}}
-<div class="cards"><section class="card card-gap" aria-labelledby="wh-h">
+{{with .Console}}<div class="cards"><section class="card card-gap" aria-labelledby="cc-h">
+<h2 id="cc-h">{{$.T "capp.card.title"}}</h2>
+{{if .Unapplied}}<span>{{template "parts" .Unapplied}}</span>
+{{end}}{{if .Console}}<span>{{$.T "capp.card.console"}}</span>
+{{if .Created}}<span class="small muted">{{.Created}}</span>
+{{end}}{{else}}<span>{{$.T "capp.card.file"}}</span>
+{{end}}<div class="actions">
+{{if .Edit}}<a class="btn-plain" href="{{.Edit}}">{{$.T "capp.card.edit"}}</a>
+{{end}}{{if .Export}}<a class="btn-plain" href="{{.Export}}" download>{{$.T "capp.card.export"}}</a>
+{{end}}</div>
+{{if and .Console .Editable}}<form class="form-fill" method="post" action="/apps/password">
+{{template "csrf" $}}
+<input type="hidden" name="name" value="{{$.Name}}">
+<label class="choice"><input class="check" type="checkbox" name="confirm" value="1" required> {{$.T "capp.card.reissue_confirm"}}</label>
+<div class="actions"><button class="btn-plain" type="submit">{{$.T "capp.card.reissue"}}</button></div>
+</form>
+<form class="form-fill" method="post" action="/apps/delete">
+{{template "csrf" $}}
+<input type="hidden" name="name" value="{{$.Name}}">
+<label class="choice"><input class="check" type="checkbox" name="confirm" value="1" required> {{$.T "capp.card.delete_confirm"}}</label>
+<div class="actions"><button class="btn-plain btn-danger" type="submit">{{$.T "capp.card.delete"}}</button></div>
+</form>
+{{end}}</section></div>
+{{end}}{{if not .NotApplied}}<div class="cards"><section class="card card-gap" aria-labelledby="wh-h">
 <h2 id="wh-h">{{.T "apps.who.title"}}</h2>
 <span>{{.Who}}</span>
 {{if .Searches}}<span class="small muted">{{.N "apps.who.filter" (len .Searches)}}</span>
@@ -137,6 +161,6 @@
 </table>
 </div>
 </section>
-</main>
+{{end}}</main>
 </div>
 {{template "foot" .}}{{end}}

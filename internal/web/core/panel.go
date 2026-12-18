@@ -296,6 +296,10 @@ type UserPageSettings struct {
 	OrgName         string    `json:"org_name"`
 	SupportContacts string    `json:"support_contacts"`
 	TermsURL        string    `json:"terms_url"`
+	// SubtitleUK and SubtitleEN are the line under the name of the
+	// organization; empty: the line of the mode.
+	SubtitleUK string `json:"subtitle_uk"`
+	SubtitleEN string `json:"subtitle_en"`
 }
 
 // UserPageOverride holds the settings of the user page kept in the
@@ -305,6 +309,8 @@ type UserPageOverride struct {
 	OrgName         *string           `json:"org_name,omitempty"`
 	SupportContacts *string           `json:"support_contacts,omitempty"`
 	TermsURL        *string           `json:"terms_url,omitempty"`
+	SubtitleUK      *string           `json:"subtitle_uk,omitempty"`
+	SubtitleEN      *string           `json:"subtitle_en,omitempty"`
 }
 
 // PageSettings is the settings of the user page: the configuration, the
@@ -318,11 +324,15 @@ type PageSettings struct {
 // Settings is what the settings page shows. Policy and Page are nil
 // without own passwords.
 type Settings struct {
-	Mode   string          `json:"mode"`
-	Policy *PolicySettings `json:"policy,omitempty"`
-	Link   LinkSettings    `json:"link"`
-	Page   *PageSettings   `json:"page,omitempty"`
-	NTHash *NTHash         `json:"nt_hash,omitempty"`
+	Mode string `json:"mode"`
+	// Editable names the groups of settings the console may change
+	// ([web.admin] console_edit); the stored values of the others do not
+	// apply.
+	Editable []string        `json:"editable"`
+	Policy   *PolicySettings `json:"policy,omitempty"`
+	Link     LinkSettings    `json:"link"`
+	Page     *PageSettings   `json:"page,omitempty"`
+	NTHash   *NTHash         `json:"nt_hash,omitempty"`
 	// Privacy is nil outside vault and standalone.
 	Privacy *PrivacySettings `json:"privacy,omitempty"`
 }

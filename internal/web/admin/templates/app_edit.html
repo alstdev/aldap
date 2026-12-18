@@ -1,0 +1,55 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+{{template "pinned" .}}
+<div class="head head-start">
+<nav class="crumbs" aria-label="{{.T "user.path"}}">{{template "crumbs" .Crumbs}}</nav>
+<h1>{{.Heading}}</h1>
+<span class="muted">{{.T "capp.edit.lead"}}</span>
+</div>
+{{if .Alert}}{{template "alert" .Alert}}{{end}}
+<form class="form-wide" method="post" action="/apps/edit" data-once>
+{{template "csrf" .}}
+<input type="hidden" name="name" value="{{.Name}}">
+<section class="form-part" aria-labelledby="nm-h">
+<h2 id="nm-h">{{.T "capp.edit.name_part"}}</h2>
+<div class="form-grid">
+<div class="field grid-full">
+<label for="title">{{.T "capp.field.title"}}</label>
+<span class="hint" id="title-hint">{{.AppTitle.Hint}}</span>
+<input class="input" id="title" name="title" type="text" value="{{.AppTitle.Value}}" autocomplete="off" maxlength="128" aria-describedby="title-hint{{with index .Errors "title"}} title-error{{end}}"{{with index .Errors "title"}} aria-invalid="true"{{end}}{{if eq .FirstError "title"}} autofocus{{end}}>
+{{with index .Errors "title"}}<span class="field-error" id="title-error">{{.}}</span>{{end}}
+{{if .AppTitle.Set}}<div><button class="btn-plain btn-small" type="submit" name="reset" value="title">{{.T "capp.reset"}}</button></div>
+{{end}}</div>
+</div>
+</section>
+{{if or .Group .Second}}<section class="form-part" aria-labelledby="wh-h">
+<h2 id="wh-h">{{.T "capp.form.who_part"}}</h2>
+<div class="form-grid">
+{{with .Group}}<div class="field grid-full">
+<label for="group">{{$.T "capp.field.group_file"}}</label>
+<span class="hint" id="group-hint">{{.Hint}}</span>
+<input class="input mono" id="group" name="group" type="text" value="{{.Value}}" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="1024" aria-describedby="group-hint{{with index $.Errors "group"}} group-error{{end}}"{{with index $.Errors "group"}} aria-invalid="true"{{end}}{{if eq $.FirstError "group"}} autofocus{{end}}>
+{{with index $.Errors "group"}}<span class="field-error" id="group-error">{{.}}</span>{{end}}
+{{if .Set}}<div><button class="btn-plain btn-small" type="submit" name="reset" value="group">{{$.T "capp.reset"}}</button></div>
+{{end}}</div>
+{{end}}{{with .Second}}<div class="field grid-full">
+<label class="choice"><input class="check" type="checkbox" name="second_factor" value="1"{{if $.SecondFactor}} checked{{end}} aria-describedby="second-hint"> {{$.T "capp.field.second"}}</label>
+<span class="hint" id="second-hint">{{.Hint}}</span>
+{{if .Set}}<div><button class="btn-plain btn-small" type="submit" name="reset" value="second_factor">{{$.T "capp.reset"}}</button></div>
+{{end}}</div>
+{{end}}</div>
+</section>
+{{end}}{{if .SecretInFile}}<section class="form-part" aria-labelledby="tl-h">
+<h2 id="tl-h">{{.T "capp.form.tech_part"}}</h2>
+<span class="muted">{{.T "capp.edit.secret_in_file"}}</span>
+</section>
+{{end}}<div class="actions">
+<button class="btn" type="submit">{{.T "capp.form.save"}}</button>
+<a class="btn-plain btn-quiet" href="{{.Back}}">{{.T "action.cancel"}}</a>
+</div>
+</form>
+</main>
+</div>
+{{template "foot" .}}{{end}}

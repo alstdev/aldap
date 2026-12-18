@@ -30,6 +30,7 @@ type AppPage struct {
 	Selection Selection    `json:"selection"`
 	Fields    []FieldRule  `json:"fields"`
 	TechLogin *TechLogin   `json:"tech_login,omitempty"`
+	Console   AppConsole   `json:"console"`
 }
 
 // AppSetting is one key of an application.

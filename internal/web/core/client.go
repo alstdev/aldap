@@ -82,6 +82,9 @@ var (
 	// ErrStopped: the sign-in is stopped while the directory refuses the
 	// service account of ALDAP (SPEC §32.4).
 	ErrStopped = errors.New("core: sign-in stopped, the directory refuses the service account")
+	// ErrNotAllowed refuses a change the configuration file does not let
+	// the console make (SPEC §32.11).
+	ErrNotAllowed = errors.New("core: not allowed by the configuration file")
 )
 
 // Error is a refusal of the core.
@@ -125,7 +128,7 @@ var codeErrors = map[string]error{
 	"notice_required": ErrNoticeRequired, "notice_changed": ErrNoticeChanged, "unchanged": ErrUnchanged,
 	"controller_required": ErrControllerRequired, "request_open": ErrRequestOpen, "request_closed": ErrRequestClosed,
 	"no_copy": ErrNoCopy, "breach_closed": ErrBreachClosed, "link_step": ErrStep, "totp_required": ErrTOTPRequired,
-	"service_refused": ErrStopped,
+	"service_refused": ErrStopped, "not_allowed": ErrNotAllowed,
 	// A refused token or source is a fault of the deployment, not of the
 	// person: the page says the service is not available.
 	"unauthorized": ErrUnavailable, "forbidden_source": ErrUnavailable, "wrong_role": ErrUnavailable,

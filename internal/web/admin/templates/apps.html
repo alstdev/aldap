@@ -2,20 +2,24 @@
 <div class="frame">
 {{template "nav" .}}
 <main class="main" id="main">
+{{template "pinned" .}}
 <div class="head">
 <h1>{{.T "apps.title"}}</h1>
-<span class="muted">{{.T "overview.apps.lead"}}</span>
+<span class="muted">{{.T .Lead}}</span>
 </div>
 {{if .Notice}}{{template "notice" .Notice}}{{end}}
-{{template "app-tabs" .}}
+{{if .Create}}<div><a class="btn" href="/apps/new">{{.T "capp.list.create"}}</a></div>
+{{end}}{{template "app-tabs" .}}
 <div class="table-box">
 {{if .Apps}}<table class="table-wide">
-<thead><tr><th scope="col">{{.T "apps.col.app"}}</th><th scope="col">{{.T "overview.apps.port"}}</th><th scope="col" class="right">{{.T "apps.col.people"}}</th><th scope="col">{{.T "apps.col.copy"}}</th>{{if .Dates}}<th scope="col">{{.T "apps.date.title"}}</th>{{end}}</tr></thead>
+<thead><tr><th scope="col">{{.T "apps.col.app"}}</th>{{if .Console}}<th scope="col">{{.T "capp.col.from"}}</th>{{end}}<th scope="col">{{.T "overview.apps.port"}}</th><th scope="col" class="right">{{.T "apps.col.people"}}</th><th scope="col">{{.T "apps.col.copy"}}</th>{{if .Dates}}<th scope="col">{{.T "apps.date.title"}}</th>{{end}}{{if .Console}}<th scope="col">{{.T "capp.col.changes"}}</th>{{end}}</tr></thead>
 <tbody>
-{{range .Apps}}<tr><td><a class="cell-name mono" href="{{.Href}}">{{.Name}}</a>{{if .Title}}<span class="cell-sub">{{.Title}}</span>{{end}}</td><td>{{.Port}}</td><td class="right">{{.People}}</td><td>{{.Copy}}{{if .Sync}}<form method="post" action="/apps/sync">{{template "csrf" $}}<input type="hidden" name="app" value="{{.Name}}"><button class="btn-plain btn-small" type="submit" aria-label="{{.SyncLabel}}">{{$.T "apps.copy.sync"}}</button></form>{{end}}</td>{{if $.Dates}}<td>{{.Transition}}</td>{{end}}</tr>
+{{range .Apps}}<tr><td><a class="cell-name mono" href="{{.Href}}">{{.Name}}</a>{{if .Title}}<span class="cell-sub">{{.Title}}</span>{{end}}</td>{{if $.Console}}<td>{{.From}}</td>{{end}}<td>{{.Port}}</td><td class="right">{{.People}}</td><td>{{.Copy}}{{if .Sync}}<form method="post" action="/apps/sync">{{template "csrf" $}}<input type="hidden" name="app" value="{{.Name}}"><button class="btn-plain btn-small" type="submit" aria-label="{{.SyncLabel}}">{{$.T "apps.copy.sync"}}</button></form>{{end}}</td>{{if $.Dates}}<td>{{.Transition}}</td>{{end}}{{if $.Console}}<td>{{.Changes}}</td>{{end}}</tr>
 {{end}}</tbody>
 </table>{{else}}<div class="empty">{{.T "overview.apps.none"}}</div>{{end}}
 </div>
+{{if .Hint}}<span class="small muted">{{template "parts" .Hint}}</span>
+{{end}}
 </main>
 </div>
 {{template "foot" .}}{{end}}

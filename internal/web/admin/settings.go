@@ -76,6 +76,8 @@ type settingView struct {
 	Mono bool
 	// Error says what value the field takes, when it was refused.
 	Error string
+	// Saved is a value saved in the console that does not apply.
+	Saved string
 }
 
 // settingsPage is the data of the settings page (SPEC §21.3).
@@ -91,11 +93,21 @@ type settingsPage struct {
 	// Breached warns that new passwords are not compared with the list
 	// of leaked ones.
 	Breached string
-	// Form is true for an administrator who may change the values.
+	// Form is true for an administrator who may change values: the
+	// configuration file lets the console change at least one group.
 	Form bool
 	// NT is the state of the NT hashes; nil without own passwords.
 	NT *ntView
+	// editable names the groups the console may change.
+	editable map[string]bool
 }
+
+// Editable reports a group of values the administrator may change here.
+func (p settingsPage) Editable(group string) bool { return p.Admin() && p.editable[group] }
+
+// ReadOnly reports a group an administrator sees but the configuration
+// file does not let the console change.
+func (p settingsPage) ReadOnly(group string) bool { return p.Admin() && !p.editable[group] }
 
 // ntView is the state of the NT hashes, set in the configuration file.
 type ntView struct {
@@ -111,7 +123,9 @@ type partView struct {
 }
 
 // Part joins a group of values with the way the page shows them.
-func (p settingsPage) Part(items []settingView) partView { return partView{Form: p.Form, Items: items} }
+func (p settingsPage) Part(group string, items []settingView) partView {
+	return partView{Form: p.Editable(group), Items: items}
+}
 
 // settingsForm holds the values of the settings form.
 type settingsForm struct {
@@ -121,6 +135,7 @@ type settingsForm struct {
 	linkMinutes                           string
 	generatorKind, generatorWords, genLen string
 	orgName, support, terms               string
+	subtitleUK, subtitleEN                string
 	controller, contact                   string
 	// days holds the numbers of personal data by their key.
 	days map[string]string
@@ -138,6 +153,7 @@ func formOf(s core.Settings) settingsForm {
 		e := pg.Effective
 		f.generatorKind, f.generatorWords, f.genLen = e.Generator.Kind, strconv.Itoa(e.Generator.Words), strconv.Itoa(e.Generator.Length)
 		f.orgName, f.support, f.terms = e.OrgName, e.SupportContacts, e.TermsURL
+		f.subtitleUK, f.subtitleEN = e.SubtitleUK, e.SubtitleEN
 	}
 	if pr := s.Privacy; pr != nil {
 		e := pr.Effective
@@ -164,7 +180,7 @@ func formFrom(r *http.Request) settingsForm {
 		linkMinutes:   get("link_minutes"),
 		generatorKind: get("generator_kind"), generatorWords: get("generator_words"), genLen: get("generator_length"),
 		orgName: get("org_name"), support: strings.TrimSpace(strings.ReplaceAll(r.PostForm.Get("support_contacts"), "\r\n", "\n")),
-		terms:      get("terms_url"),
+		terms: get("terms_url"), subtitleUK: get("subtitle_uk"), subtitleEN: get("subtitle_en"),
 		controller: get(fieldController), contact: get(fieldContact), days: days,
 	}
 }
@@ -185,8 +201,25 @@ func (h *Handler) settings(w http.ResponseWriter, r *http.Request) {
 // settingsPage writes the settings page. form holds the values of the
 // fields; refused names the fields whose values were not accepted.
 func (h *Handler) settingsPage(w http.ResponseWriter, base *panelPage, s core.Settings, form settingsForm, refused map[string]bool, status int) {
-	p := settingsPage{panelPage: base, Form: base.Admin()}
-	f := settingFields{p: &p, refused: refused}
+	p := settingsPage{panelPage: base, editable: map[string]bool{}}
+	for _, g := range s.Editable {
+		p.editable[g] = true
+	}
+	p.Form = base.Admin() && len(p.editable) > 0
+	p.fill(s, form, refused)
+	p.saved(s, form)
+	if status != http.StatusOK {
+		p.Error = p.T("settings.error")
+	}
+	if nt := s.NTHash; nt != nil {
+		p.NT = &ntView{Enabled: nt.Enabled, Group: nt.Group, Accounts: p.Num(nt.Accounts)}
+	}
+	h.render.Render(w, status, "settings", p)
+}
+
+// fill builds the values of the page from the settings.
+func (p *settingsPage) fill(s core.Settings, form settingsForm, refused map[string]bool) {
+	f := settingFields{p: p, refused: refused}
 	cat := p.Catalog()
 	link := f.number("settings.link.", "link_minutes", cat.Span(time.Duration(s.Link.EffectiveS)*time.Second), form.linkMinutes,
 		int(s.Link.MinS/60), int(s.Link.MaxS/60), p.T("settings.unit.minutes"))
@@ -243,18 +276,119 @@ func (h *Handler) settingsPage(w http.ResponseWriter, base *panelPage, s core.Se
 			f.text("settings.org_name.", "org_name", e.OrgName, form.orgName, fieldText, core.OrgNameMaxLen),
 			f.text("settings.support.", "support_contacts", e.SupportContacts, form.support, fieldArea, core.SupportMaxLen),
 			f.terms(f.text("settings.terms.", "terms_url", e.TermsURL, form.terms, fieldURL, core.TermsMaxLen)),
+			f.subtitle("settings.subtitle_uk.", "subtitle_uk", e.SubtitleUK, form.subtitleUK),
+			f.subtitle("settings.subtitle_en.", "subtitle_en", e.SubtitleEN, form.subtitleEN),
 		}
 	}
 	if pr := s.Privacy; pr != nil && p.Vault() {
 		p.Privacy = f.privacy(pr, form)
 	}
-	if status != http.StatusOK {
-		p.Error = p.T("settings.error")
+}
+
+// saved marks the values saved in the console of the groups the file
+// does not let it change: they are kept, but the file applies.
+func (p *settingsPage) saved(s core.Settings, form settingsForm) {
+	kept := s
+	kept.Link.EffectiveS = s.Link.ConfiguredS
+	if v := s.Link.StoredS; v != nil {
+		kept.Link.EffectiveS = *v
 	}
-	if nt := s.NTHash; nt != nil {
-		p.NT = &ntView{Enabled: nt.Enabled, Group: nt.Group, Accounts: p.Num(nt.Accounts)}
+	if pol := s.Policy; pol != nil {
+		c := *pol
+		c.Effective, c.Warnings = policyWith(pol.Configured, pol.Stored), nil
+		kept.Policy = &c
 	}
-	h.render.Render(w, status, "settings", p)
+	if pg := s.Page; pg != nil {
+		c := *pg
+		c.Effective = pageWith(pg.Configured, pg.Stored)
+		kept.Page = &c
+	}
+	if pr := s.Privacy; pr != nil {
+		c := *pr
+		c.Effective = privacyWith(pr.Configured, pr.Stored)
+		kept.Privacy = &c
+	}
+	shadow := settingsPage{panelPage: p.panelPage}
+	shadow.fill(kept, form, nil)
+	for _, part := range []struct {
+		group     string
+		in, saved []settingView
+	}{
+		{core.GroupLink, p.Links, shadow.Links}, {core.GroupPolicy, p.Policy, shadow.Policy},
+		{core.GroupGenerator, p.Generator, shadow.Generator}, {core.GroupPortal, p.Page, shadow.Page},
+		{core.GroupPrivacy, p.Privacy, shadow.Privacy},
+	} {
+		if p.editable[part.group] || len(part.in) != len(part.saved) {
+			continue
+		}
+		for i := range part.in {
+			if part.in[i].Value != part.saved[i].Value {
+				part.in[i].Saved = p.T("settings.saved_here", "value", part.saved[i].Value)
+			}
+		}
+	}
+}
+
+// policyWith is the policy the values saved in the console would make.
+func policyWith(c core.Policy, o core.PolicyOverride) core.Policy {
+	setInt(&c.MinLength, o.MinLength)
+	setInt(&c.MaxLength, o.MaxLength)
+	setInt(&c.History, o.History)
+	setBool(&c.RequireUpper, o.RequireUpper)
+	setBool(&c.RequireLower, o.RequireLower)
+	setBool(&c.RequireDigit, o.RequireDigit)
+	setBool(&c.RequireSymbol, o.RequireSymbol)
+	setBool(&c.ASCIIOnly, o.ASCIIOnly)
+	setBool(&c.DenyUsername, o.DenyUsername)
+	return c
+}
+
+// pageWith is the password page the values saved in the console would
+// make.
+func pageWith(c core.UserPageSettings, o core.UserPageOverride) core.UserPageSettings {
+	setString(&c.Generator.Kind, o.Generator.Kind)
+	setInt(&c.Generator.Words, o.Generator.Words)
+	setInt(&c.Generator.Length, o.Generator.Length)
+	setString(&c.OrgName, o.OrgName)
+	setString(&c.SupportContacts, o.SupportContacts)
+	setString(&c.TermsURL, o.TermsURL)
+	setString(&c.SubtitleUK, o.SubtitleUK)
+	setString(&c.SubtitleEN, o.SubtitleEN)
+	return c
+}
+
+// privacyWith is the terms of personal data the values saved in the
+// console would make.
+func privacyWith(c core.PrivacyTerms, o core.PrivacyOverride) core.PrivacyTerms {
+	setString(&c.ControllerName, o.ControllerName)
+	setString(&c.Contact, o.Contact)
+	days := make(map[string]int, len(c.Days))
+	for k, v := range c.Days {
+		days[k] = v
+	}
+	for k, v := range o.Days {
+		days[k] = v
+	}
+	c.Days = days
+	return c
+}
+
+func setInt(dst *int, v *int) {
+	if v != nil {
+		*dst = *v
+	}
+}
+
+func setBool(dst *bool, v *bool) {
+	if v != nil {
+		*dst = *v
+	}
+}
+
+func setString(dst *string, v *string) {
+	if v != nil {
+		*dst = *v
+	}
 }
 
 // settingFields builds the views of the values of the settings page.
@@ -295,6 +429,16 @@ func (f settingFields) text(prefix, name, effective, input, kind string, limit i
 	v.Kind, v.Input, v.Max = kind, input, limit
 	if f.refused[name] {
 		v.Error = f.p.N("settings.text_error", limit)
+	}
+	return v
+}
+
+// subtitle is a line of the header of the password page; empty: the
+// line of the mode.
+func (f settingFields) subtitle(prefix, name, effective, input string) settingView {
+	v := f.text(prefix, name, effective, input, fieldText, core.OrgNameMaxLen)
+	if effective == "" {
+		v.Value = f.p.T(prefix + "empty")
 	}
 	return v
 }
@@ -369,7 +513,7 @@ func intField(value string, minValue, maxValue int) (int, bool) {
 
 // update turns the form into the set of values the storage keeps. It
 // returns the names of the fields whose values are out of bounds.
-func (f settingsForm) update(s core.Settings, vault bool) (core.SettingsUpdate, map[string]bool) {
+func (f settingsForm) update(s core.Settings, vault bool, editable map[string]bool) (core.SettingsUpdate, map[string]bool) {
 	var up core.SettingsUpdate
 	bad := map[string]bool{}
 	num := func(name, value string, minValue, maxValue int) int {
@@ -379,59 +523,103 @@ func (f settingsForm) update(s core.Settings, vault bool) (core.SettingsUpdate, 
 		}
 		return n
 	}
-	minutes := int64(num("link_minutes", f.linkMinutes, int(s.Link.MinS/60), int(s.Link.MaxS/60)))
-	switch {
-	case minutes == s.Link.EffectiveS/60:
-		up.LinkTTLS = s.Link.StoredS
-	case minutes*60 != s.Link.ConfiguredS:
-		ttl := minutes * 60
-		up.LinkTTLS = &ttl
+	// A group the console may not change keeps what is stored: the form
+	// has no fields for it.
+	up.LinkTTLS = s.Link.StoredS
+	if editable[core.GroupLink] {
+		minutes := int64(num("link_minutes", f.linkMinutes, int(s.Link.MinS/60), int(s.Link.MaxS/60)))
+		switch {
+		case minutes == s.Link.EffectiveS/60:
+		case minutes*60 != s.Link.ConfiguredS:
+			ttl := minutes * 60
+			up.LinkTTLS = &ttl
+		default:
+			up.LinkTTLS = nil
+		}
 	}
 	if pol := s.Policy; pol != nil && vault {
-		e, c, st := pol.Effective, pol.Configured, pol.Stored
-		minLength := num("min_length", f.minLength, core.PolicyMinLength, core.PolicyMaxMinLength)
-		maxLength := num("max_length", f.maxLength, core.PolicyMinLength, core.PolicyMaxLength)
-		if !bad["min_length"] && !bad["max_length"] && maxLength < minLength {
-			bad[fieldOrder] = true
-		}
-		history := num("history", f.history, 0, core.PolicyMaxHistory)
-		up.Policy = &core.PolicyOverride{
-			MinLength: pick(minLength, e.MinLength, c.MinLength, st.MinLength), MaxLength: pick(maxLength, e.MaxLength, c.MaxLength, st.MaxLength),
-			RequireUpper: pick(f.upper, e.RequireUpper, c.RequireUpper, st.RequireUpper), RequireLower: pick(f.lower, e.RequireLower, c.RequireLower, st.RequireLower),
-			RequireDigit: pick(f.digit, e.RequireDigit, c.RequireDigit, st.RequireDigit), RequireSymbol: pick(f.symbol, e.RequireSymbol, c.RequireSymbol, st.RequireSymbol),
-			ASCIIOnly: pick(f.ascii, e.ASCIIOnly, c.ASCIIOnly, st.ASCIIOnly), DenyUsername: pick(f.denyUsername, e.DenyUsername, c.DenyUsername, st.DenyUsername),
-			History: pick(history, e.History, c.History, st.History),
+		st := pol.Stored
+		up.Policy = &st
+		if editable[core.GroupPolicy] {
+			up.Policy = f.policy(pol, num, bad)
 		}
 	}
 	if pg := s.Page; pg != nil && vault {
-		e, c, st := pg.Effective, pg.Configured, pg.Stored
-		kind := f.generatorKind
-		if kind != core.GeneratorWords && kind != core.GeneratorChars {
-			bad["generator_kind"] = true
+		out := pg.Stored
+		if editable[core.GroupGenerator] {
+			out.Generator = f.generator(pg, num, bad)
 		}
-		words := num("generator_words", f.generatorWords, core.GeneratorMinWords, core.GeneratorMaxWords)
-		length := num("generator_length", f.genLen, core.GeneratorMinLength, core.GeneratorMaxLength)
-		if utf8.RuneCountInString(f.orgName) > core.OrgNameMaxLen || strings.ContainsAny(f.orgName, "\r\n") {
-			bad["org_name"] = true
+		if editable[core.GroupPortal] {
+			f.portal(pg, &out, bad)
 		}
-		if utf8.RuneCountInString(f.support) > core.SupportMaxLen {
-			bad["support_contacts"] = true
-		}
-		if f.terms != "" && !termsURL(f.terms) {
-			bad["terms_url"] = true
-		}
-		up.Page = &core.UserPageOverride{
-			Generator: core.GeneratorOverride{Kind: pick(kind, e.Generator.Kind, c.Generator.Kind, st.Generator.Kind),
-				Words: pick(words, e.Generator.Words, c.Generator.Words, st.Generator.Words), Length: pick(length, e.Generator.Length, c.Generator.Length, st.Generator.Length)},
-			OrgName:         pick(f.orgName, e.OrgName, c.OrgName, st.OrgName),
-			SupportContacts: pick(f.support, e.SupportContacts, c.SupportContacts, st.SupportContacts),
-			TermsURL:        pick(f.terms, e.TermsURL, c.TermsURL, st.TermsURL),
-		}
+		up.Page = &out
 	}
 	if pr := s.Privacy; pr != nil && vault {
-		up.Privacy = f.privacy(pr, num, bad)
+		st := pr.Stored
+		up.Privacy = &st
+		if editable[core.GroupPrivacy] {
+			up.Privacy = f.privacy(pr, num, bad)
+		}
 	}
 	return up, bad
+}
+
+// policy turns the fields of the password policy into the values the
+// storage keeps.
+func (f settingsForm) policy(pol *core.PolicySettings, num func(name, value string, minValue, maxValue int) int, bad map[string]bool) *core.PolicyOverride {
+	e, c, st := pol.Effective, pol.Configured, pol.Stored
+	minLength := num("min_length", f.minLength, core.PolicyMinLength, core.PolicyMaxMinLength)
+	maxLength := num("max_length", f.maxLength, core.PolicyMinLength, core.PolicyMaxLength)
+	if !bad["min_length"] && !bad["max_length"] && maxLength < minLength {
+		bad[fieldOrder] = true
+	}
+	history := num("history", f.history, 0, core.PolicyMaxHistory)
+	return &core.PolicyOverride{
+		MinLength: pick(minLength, e.MinLength, c.MinLength, st.MinLength), MaxLength: pick(maxLength, e.MaxLength, c.MaxLength, st.MaxLength),
+		RequireUpper: pick(f.upper, e.RequireUpper, c.RequireUpper, st.RequireUpper), RequireLower: pick(f.lower, e.RequireLower, c.RequireLower, st.RequireLower),
+		RequireDigit: pick(f.digit, e.RequireDigit, c.RequireDigit, st.RequireDigit), RequireSymbol: pick(f.symbol, e.RequireSymbol, c.RequireSymbol, st.RequireSymbol),
+		ASCIIOnly: pick(f.ascii, e.ASCIIOnly, c.ASCIIOnly, st.ASCIIOnly), DenyUsername: pick(f.denyUsername, e.DenyUsername, c.DenyUsername, st.DenyUsername),
+		History: pick(history, e.History, c.History, st.History),
+	}
+}
+
+// generator turns the fields of the password generator into the values
+// the storage keeps.
+func (f settingsForm) generator(pg *core.PageSettings, num func(name, value string, minValue, maxValue int) int, bad map[string]bool) core.GeneratorOverride {
+	e, c, st := pg.Effective.Generator, pg.Configured.Generator, pg.Stored.Generator
+	kind := f.generatorKind
+	if kind != core.GeneratorWords && kind != core.GeneratorChars {
+		bad["generator_kind"] = true
+	}
+	words := num("generator_words", f.generatorWords, core.GeneratorMinWords, core.GeneratorMaxWords)
+	length := num("generator_length", f.genLen, core.GeneratorMinLength, core.GeneratorMaxLength)
+	return core.GeneratorOverride{Kind: pick(kind, e.Kind, c.Kind, st.Kind),
+		Words: pick(words, e.Words, c.Words, st.Words), Length: pick(length, e.Length, c.Length, st.Length)}
+}
+
+// portal turns the fields of the password page into the values the
+// storage keeps.
+func (f settingsForm) portal(pg *core.PageSettings, out *core.UserPageOverride, bad map[string]bool) {
+	e, c, st := pg.Effective, pg.Configured, pg.Stored
+	if utf8.RuneCountInString(f.orgName) > core.OrgNameMaxLen || strings.ContainsAny(f.orgName, "\r\n") {
+		bad["org_name"] = true
+	}
+	if utf8.RuneCountInString(f.support) > core.SupportMaxLen {
+		bad["support_contacts"] = true
+	}
+	if f.terms != "" && !termsURL(f.terms) {
+		bad["terms_url"] = true
+	}
+	for name, v := range map[string]string{"subtitle_uk": f.subtitleUK, "subtitle_en": f.subtitleEN} {
+		if !oneLine(v, core.OrgNameMaxLen) {
+			bad[name] = true
+		}
+	}
+	out.OrgName = pick(f.orgName, e.OrgName, c.OrgName, st.OrgName)
+	out.SupportContacts = pick(f.support, e.SupportContacts, c.SupportContacts, st.SupportContacts)
+	out.TermsURL = pick(f.terms, e.TermsURL, c.TermsURL, st.TermsURL)
+	out.SubtitleUK = pick(f.subtitleUK, e.SubtitleUK, c.SubtitleUK, st.SubtitleUK)
+	out.SubtitleEN = pick(f.subtitleEN, e.SubtitleEN, c.SubtitleEN, st.SubtitleEN)
 }
 
 // privacy turns the fields of personal data into the values the storage
@@ -483,7 +671,15 @@ func (h *Handler) settingsSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	form := formFrom(r)
-	up, bad := form.update(s, p.Vault())
+	editable := map[string]bool{}
+	for _, g := range s.Editable {
+		editable[g] = true
+	}
+	if len(editable) == 0 && p.Admin() {
+		web.Redirect(w, withNotice(pathSettings, "not-allowed"))
+		return
+	}
+	up, bad := form.update(s, p.Vault(), editable)
 	if len(bad) > 0 {
 		h.settingsPage(w, p, s, form, bad, http.StatusUnprocessableEntity)
 		return
@@ -529,4 +725,16 @@ func orDash(s string) string {
 		return "—"
 	}
 	return s
+}
+
+// headView is the heading of a group of values: a group the console may
+// not change says so to an administrator.
+type headView struct {
+	ID, Title, Chip string
+	ReadOnly        bool
+}
+
+// Head describes the heading of the group of values.
+func (p settingsPage) Head(id, titleKey, group string) headView {
+	return headView{ID: id, Title: p.T(titleKey), Chip: p.T("settings.read_only"), ReadOnly: p.ReadOnly(group)}
 }

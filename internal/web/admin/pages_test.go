@@ -776,10 +776,10 @@ func TestApps_States(t *testing.T) {
 	})
 	r := e.get(pathApps)
 	for _, want := range []string{
-		`<td><a class="cell-name mono" href="/apps/app?name=chat">chat</a><span class="cell-sub">Chat</span></td><td>6636</td><td class="right">1,108</td><td>Kept and updated<form method="post" action="/apps/sync">`,
-		`<input type="hidden" name="app" value="chat"><button class="btn-plain btn-small" type="submit" aria-label="Update the directory copy now: chat">Update now</button></form></td><td>9 Jan 2027</td></tr>`,
-		`<td>6637</td><td class="right">212</td><td>Answers kept for a while</td><td>Ended</td>`,
-		`<td>6638</td><td class="right">—</td><td>Not kept</td><td>—</td>`,
+		`<td><a class="cell-name mono" href="/apps/app?name=chat">chat</a><span class="cell-sub">Chat</span></td><td>File</td><td>6636</td><td class="right">1,108</td><td>Kept and updated<form method="post" action="/apps/sync">`,
+		`<input type="hidden" name="app" value="chat"><button class="btn-plain btn-small" type="submit" aria-label="Update the directory copy now: chat">Update now</button></form></td><td>9 Jan 2027</td><td>Allowed</td></tr>`,
+		`<td>File</td><td>6637</td><td class="right">212</td><td>Answers kept for a while</td><td>Ended</td><td>Allowed</td>`,
+		`<td>File</td><td>6638</td><td class="right">—</td><td>Not kept</td><td>—</td><td>Read only</td>`,
 		`<a href="/apps" aria-current="page">Applications</a>`, `<a href="/apps/logins">Technical accounts</a>`,
 	} {
 		if !strings.Contains(r.body, want) {

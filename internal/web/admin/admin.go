@@ -66,6 +66,14 @@ type Core interface {
 	AdminLearn(ctx context.Context, who core.Caller, d time.Duration) (time.Time, error)
 	AdminSync(ctx context.Context, who core.Caller, profile string) error
 	AdminTransition(ctx context.Context, who core.Caller, profile string, until *time.Time) error
+	AdminAppForm(ctx context.Context, who core.Caller) (core.AppForm, error)
+	AdminAppCreate(ctx context.Context, who core.Caller, req core.AppRequest) (core.AppPassword, error)
+	AdminAppUpdate(ctx context.Context, who core.Caller, name string, req core.AppRequest) (core.App, error)
+	AdminAppEdit(ctx context.Context, who core.Caller, name string, req core.AppValues) (core.App, error)
+	AdminAppDelete(ctx context.Context, who core.Caller, name string) error
+	AdminAppPassword(ctx context.Context, who core.Caller, name string) (core.AppPassword, error)
+	AdminAppExport(ctx context.Context, who core.Caller, name string) (core.AppExport, error)
+	AdminNoticeClose(ctx context.Context, who core.Caller, fingerprint string) error
 	AdminAdminLink(ctx context.Context, who core.Caller, account string) (core.Link, error)
 	AdminSettingsPut(ctx context.Context, who core.Caller, in core.SettingsUpdate) (core.Settings, error)
 	AdminHeldDecide(ctx context.Context, who core.Caller, profile, decision, id string) error
@@ -258,6 +266,7 @@ func New(o Options) (*Handler, error) {
 	h.fieldRoutes()
 	h.importRoutes()
 	h.privacyRoutes()
+	h.consoleRoutes()
 	return h, nil
 }
 
@@ -377,6 +386,9 @@ type panelPage struct {
 	// Timer counts down the time a deletion or a mass action of the own
 	// directory needs no 2FA code; nil when one is needed.
 	Timer *timerView
+	// Pinned lists the values saved in the console that do not apply
+	// (SPEC §32.11); nil when there are none or the notice is closed.
+	Pinned *pinnedView
 
 	who  core.Caller
 	sess core.SessionInfo
@@ -450,6 +462,7 @@ func (h *Handler) panel(w http.ResponseWriter, r *http.Request, titleKey string)
 		p.Nav = append(p.Nav, navItem{Href: n.href, Label: p.T(n.key), Current: current})
 	}
 	p.startTimer()
+	p.pinned(r)
 	return p, true
 }
 

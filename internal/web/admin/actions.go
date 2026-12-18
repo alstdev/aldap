@@ -41,8 +41,10 @@ var doneKeys = map[string]string{
 	"link-canceled": "done.link_canceled", "app-disconnected": "done.app_disconnected",
 	"approved": "done.approved", "rejected": "done.rejected", "transition": "done.transition", "saved": "done.saved",
 	"capture": "done.capture",
-	"changed": "done.changed", "no-storage": "done.no_storage",
-	"notice-saved": "done.notice_saved", "notice-published": "done.notice_published",
+	"changed": "done.changed", "no-storage": "done.no_storage", "not-allowed": "done.not_allowed",
+	"app-saved": "done.app_saved", "app-deleted": "done.app_deleted", "notice-closed": "done.notice_closed",
+	"confirm-needed": "done.confirm_needed",
+	"notice-saved":   "done.notice_saved", "notice-published": "done.notice_published",
 	"request-closed": "done.request_closed", "request-registered": "done.request_registered", "copy-formed": "done.copy_formed",
 	"postponed": "done.postponed", "deletion-done": "done.deletion_done", "deletion-partial": "done.deletion_partial",
 	"breach-recorded": "done.breach_recorded", "breach-saved": "done.breach_saved", "breach-closed": "done.breach_closed",
@@ -158,6 +160,9 @@ func (h *Handler) run(w http.ResponseWriter, r *http.Request, p *panelPage, back
 		h.Fail(w, r, http.StatusForbidden)
 	case errors.As(err, &refusal) && (refusal.Code == "no_store" || refusal.Code == "not_vault"):
 		web.Redirect(w, withNotice(back, "no-storage"))
+	case errors.Is(err, core.ErrNotAllowed):
+		// The configuration file changed since the page was shown.
+		web.Redirect(w, withNotice(back, "not-allowed"))
 	case errors.Is(err, core.ErrConflict), errors.Is(err, core.ErrNotFound):
 		// Somebody else was faster, or the form was sent twice: the page
 		// shows what is true now.

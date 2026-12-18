@@ -62,6 +62,9 @@ type appRow struct {
 	Sync       bool
 	SyncLabel  string
 	Transition string
+	// From says where the application comes from; Changes what the
+	// console may change in it.
+	From, Changes string
 }
 
 // appsPage is the data of the list of applications (SPEC §21.3, §32.9).
@@ -72,6 +75,14 @@ type appsPage struct {
 	// Dates is true where applications have a transition period: in
 	// vault.
 	Dates bool
+	// Console shows where each application comes from and what the
+	// console may change: where the service keeps values (vault and
+	// standalone). Create offers a new application.
+	Console bool
+	Create  bool
+	Hint    []textPart
+	// Lead is the key of the line under the heading.
+	Lead string
 }
 
 var cacheKeys = map[string]string{"replica": "apps.copy.replica", "ttl": "apps.copy.ttl", "none": "apps.copy.none"}
@@ -86,11 +97,22 @@ func (h *Handler) apps(w http.ResponseWriter, r *http.Request) {
 		h.refused(w, r, err)
 		return
 	}
-	p := appsPage{panelPage: base, Tabs: appTabs(base, false), Dates: base.Vault()}
+	p := appsPage{panelPage: base, Tabs: appTabs(base, false), Dates: base.Vault(), Console: base.Vault(), Lead: "overview.apps.lead"}
+	if p.Console && base.sess.Console != nil && base.sess.Console.Apps {
+		p.Lead = "capp.list.lead"
+	}
+	if p.Console {
+		p.Create = p.Admin() && base.sess.Console != nil && base.sess.Console.Apps && !base.sess.Console.ReadOnly
+		p.Hint = p.codeText("capp.list.hint", map[string]string{"apps": "console_apps = true", "edit": `console = "edit"`})
+	}
 	cat := p.Catalog()
 	for _, a := range list {
 		row := appRow{Name: a.Name, Title: a.Title, Href: appHref(a.Name), Port: ports(a.Listen), People: "—",
 			Copy: copyText(cat, a.Cache), Transition: transitionEnd(cat, a, p.Now)}
+		row.From, row.Changes = consoleColumns(p.panelPage, a)
+		if a.NotApplied {
+			row.Copy = "—"
+		}
 		if a.People != nil {
 			row.People = p.Num(*a.People)
 		}
@@ -100,6 +122,20 @@ func (h *Handler) apps(w http.ResponseWriter, r *http.Request) {
 		p.Apps = append(p.Apps, row)
 	}
 	h.render.Render(w, http.StatusOK, "apps", p)
+}
+
+// consoleColumns say where an application comes from and what the console
+// may change in it.
+func consoleColumns(p *panelPage, a core.App) (from, changes string) {
+	switch {
+	case a.NotApplied:
+		return p.T("capp.from.console"), p.T("capp.changes.unapplied")
+	case a.Origin == core.AppFromConsole:
+		return p.T("capp.from.console"), p.T("capp.changes.created")
+	case a.Editable:
+		return p.T("capp.from.file"), p.T("capp.changes.allowed")
+	}
+	return p.T("capp.from.file"), p.T("capp.changes.read_only")
 }
 
 // copyText says whether an application keeps a copy of the directory.
@@ -283,6 +319,11 @@ type appPage struct {
 	// Test is the check of what the application sees; nil for a role
 	// other than admin.
 	Test *testView
+	// Console is what the console may do with the application; nil when
+	// nothing. NotApplied marks an application of the console that does
+	// not apply: the page shows little more than the card.
+	Console    *consoleCard
+	NotApplied bool
 }
 
 // appState is what an action adds to the page of an application.
@@ -335,6 +376,12 @@ func (h *Handler) appPage(w http.ResponseWriter, r *http.Request, base *panelPag
 	}
 	p.Title = p.Heading + " · " + p.T("brand.name")
 	p.Crumbs = []crumb{{Href: pathApps, Text: p.T("apps.title")}, {Text: p.Heading}}
+	p.Console = cardOf(p.panelPage, &a)
+	if a.NotApplied {
+		p.NotApplied = true
+		h.render.Render(w, status, "app", p)
+		return
+	}
 	p.Who = whoText(p.panelPage, &a.Selection)
 	if p.Kept {
 		if !h.appPeople(w, r, &p, q, page) {
@@ -517,7 +564,7 @@ func transitionOf(p *panelPage, a core.App, refused bool, r *http.Request) *tran
 		return nil
 	}
 	v := &transitionView{Stored: t.Overridden, Label: p.T("apps.date.label", "app", a.Name), Last: p.T("apps.date.none"),
-		Edit: p.Vault() && p.Admin()}
+		Edit: p.Vault() && p.Admin() && a.Editable}
 	if t.Until != nil {
 		v.Date = dateValue(*t.Until)
 		v.Last = p.T("apps.date.last", "date", p.Catalog().DayYear(*t.Until))

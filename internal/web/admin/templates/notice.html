@@ -2,6 +2,7 @@
 <div class="frame">
 {{template "nav" .}}
 <main class="main" id="main">
+{{template "pinned" .}}
 {{template "privacy-head" .}}
 {{if .Error}}{{template "alert" .Error}}{{end}}
 {{if .Notice}}{{template "notice" .Notice}}{{end}}
@@ -20,24 +21,26 @@
 {{end}}<form class="form-wide" method="post" action="/privacy/notice/draft" data-once>
 {{template "csrf" .}}
 <h2>{{.T "privacy.notice.draft"}}</h2>
-{{if .DraftError}}{{template "alert" .DraftError}}
+{{if .Fixed}}<div class="warn-box">{{template "icon-warning"}}<span>{{template "parts" .FixedText}}</span></div>
+{{end}}{{if .DraftError}}{{template "alert" .DraftError}}
 {{end}}{{range .Texts}}<fieldset class="set">
 <legend>{{.Legend}}</legend>
 {{if .Note}}<span class="hint">{{.Note}}</span>
 {{end}}<div class="form-grid">
 <div class="field">
 <label class="strong" for="{{.Name}}-uk">{{$.T "privacy.notice.lang_uk"}}</label>
-<textarea class="input input-area" id="{{.Name}}-uk" name="{{.Name}}-uk" rows="{{.Rows}}" maxlength="{{$.Max}}" lang="uk">{{.UK}}</textarea>
+<textarea class="input input-area" id="{{.Name}}-uk" name="{{.Name}}-uk" rows="{{.Rows}}" maxlength="{{$.Max}}" lang="uk"{{if $.Fixed}} readonly{{end}}>{{.UK}}</textarea>
 </div>
 <div class="field">
 <label class="strong" for="{{.Name}}-en">{{$.T "privacy.notice.lang_en"}}</label>
-<textarea class="input input-area" id="{{.Name}}-en" name="{{.Name}}-en" rows="{{.Rows}}" maxlength="{{$.Max}}" lang="en">{{.EN}}</textarea>
+<textarea class="input input-area" id="{{.Name}}-en" name="{{.Name}}-en" rows="{{.Rows}}" maxlength="{{$.Max}}" lang="en"{{if $.Fixed}} readonly{{end}}>{{.EN}}</textarea>
 </div>
 </div>
 </fieldset>
-{{end}}<div class="actions">
+{{end}}{{if not .Fixed}}<div class="actions">
 <button class="btn-plain" type="submit">{{.T "privacy.notice.save"}}</button>
 </div>
+{{end}}
 </form>
 <section class="section" aria-labelledby="au-h">
 <h2 id="au-h">{{.T "privacy.notice.auto"}}</h2>

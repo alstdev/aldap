@@ -2,6 +2,7 @@
 <div class="frame">
 {{template "nav" .}}
 <main class="main" id="main">
+{{template "pinned" .}}
 {{template "privacy-head" .}}
 {{if .Notice}}{{template "notice" .Notice}}{{end}}
 {{with .Held}}<section class="box box-warn box-full" aria-labelledby="hd-h">

@@ -69,6 +69,8 @@ type SessionInfo struct {
 	// Privacy tells that the section of personal data exists (vault and
 	// standalone).
 	Privacy bool `json:"privacy,omitempty"`
+	// Console is what the configuration file lets the console change.
+	Console *ConsoleInfo `json:"console,omitempty"`
 }
 
 // Login is a new session; Session and CSRF are returned once.
@@ -237,6 +239,12 @@ type App struct {
 	LoginsToday int `json:"logins_today"`
 	// People is the number of people in the copy; nil without a copy.
 	People *int `json:"people,omitempty"`
+	// Origin is file or console; Editable: the console may change it.
+	Origin   string `json:"origin"`
+	Editable bool   `json:"editable"`
+	// NotApplied marks an application of the console that does not
+	// apply; it has no page.
+	NotApplied bool `json:"not_applied,omitempty"`
 }
 
 // Transition is the transition period of an application.
