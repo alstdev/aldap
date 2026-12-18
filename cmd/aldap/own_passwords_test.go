@@ -349,7 +349,7 @@ func storeKeysOf(t *testing.T, st *store.Store) map[string][]string {
 // is refused.
 func TestDirectoryPasswordNeverStored(t *testing.T) {
 	until := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
-	r, ctl := startLocal(t, "", "transition_until = \""+until+"\"\n")
+	r, ctl := startLocal(t, "", "transition_until = \""+until+"\"\nconsole = \"edit\"\n")
 	ctx := context.Background()
 	r.setOwnPassword(t, "alice.adams", aliceOwn)
 	st := r.d.state.vault.st
@@ -397,8 +397,8 @@ func TestDirectoryPasswordNeverStored(t *testing.T) {
 	r.wantBind(t, "alice.adams", "local")
 
 	// After the date (here: an end kept in the store, which wins over the
-	// configuration) the directory password is refused without asking the
-	// upstream.
+	// configuration while console = "edit") the directory password is
+	// refused without asking the upstream.
 	if err := r.d.state.vault.pw.SetTransition("app", time.Now().Add(-time.Minute)); err != nil {
 		t.Fatal(err)
 	}
