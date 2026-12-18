@@ -128,7 +128,7 @@ func TestAudit25e_Panel2FAReconnect_EndsSessions(t *testing.T) {
 // policy in force stays; otherwise no password could be set until an
 // administrator found the conflict (finding E-24).
 func TestAudit25e_Reload_KeepsStoredPolicyValid(t *testing.T) {
-	r, _ := startLocal(t, "", "")
+	r, _ := startLocal(t, "[web.admin]\nconsole_edit = [\"policy\"]\n", "")
 	pw := r.d.state.vault.pw
 	maxLen := 20
 	if err := pw.SetPolicyOverride(vault.PolicyOverride{MaxLength: &maxLen}); err != nil {

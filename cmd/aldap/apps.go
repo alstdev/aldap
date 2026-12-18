@@ -154,7 +154,7 @@ func (d *daemon) peopleOf(name string) *int {
 // period set in the console replaces the one of the file.
 func (d *daemon) profileSettings(name string, p *config.Profile) []api.Setting {
 	var console *api.Setting
-	if v := d.state.vault; v != nil && v.pw != nil && v.own == nil && !v.Locked() && p.Auth == "local" {
+	if v := d.state.vault; v != nil && v.pw != nil && v.own == nil && !v.Locked() && p.Auth == "local" && d.fileConfig().ConsoleMayEdit(name) {
 		if t, ok, err := v.pw.TransitionOverride(name); err == nil && ok {
 			console = &api.Setting{Key: "transition_until", Value: fmt.Sprintf("%q", t.UTC().Format(time.DateOnly)), Origin: api.OriginConsole}
 		}
@@ -367,6 +367,13 @@ func fieldNames(fs []api.UserField) []string {
 func (c *controller) AppPage(name string) (webapi.AppPage, error) {
 	view, err := c.ProfileView(name)
 	if err != nil {
+		// An application of the console that does not apply has a page
+		// of its own, so that it can be changed or deleted.
+		for _, a := range c.daemon().unappliedApps() {
+			if a.Name == name {
+				return webapi.AppPage{App: a, Console: c.daemon().appConsole(name)}, nil
+			}
+		}
 		return webapi.AppPage{}, err
 	}
 	var app webapi.App
@@ -375,7 +382,8 @@ func (c *controller) AppPage(name string) (webapi.AppPage, error) {
 			app = a
 		}
 	}
-	return webapi.AppPage{App: app, Settings: view.Settings, Selection: view.Selection, Fields: view.Fields, TechLogin: view.TechLogin}, nil
+	return webapi.AppPage{App: app, Settings: view.Settings, Selection: view.Selection, Fields: view.Fields, TechLogin: view.TechLogin,
+		Console: c.daemon().appConsole(name)}, nil
 }
 
 // TestProfile implements webapi.Panel.

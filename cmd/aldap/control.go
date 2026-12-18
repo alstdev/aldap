@@ -63,6 +63,7 @@ func newController(path string, required bool, o daemonOptions, d *daemon) *cont
 		f := basisFunc(c.privacyBasis)
 		v.basis.Store(&f)
 		v.planned.Store(&plannedHooks{lost: c.lostAccounts, web: d.state.web.Load})
+		c.watchUnlock(v)
 	}
 	return c
 }
@@ -135,7 +136,8 @@ func (c *controller) Sync(_ context.Context, profile string) error {
 // ConfigTOML implements api.Backend: the effective configuration (file,
 // includes, environment, defaults) with every secret.Inline rendered "***".
 func (c *controller) ConfigTOML() ([]byte, error) {
-	cfg := c.daemon().cfg
+	// The values of the console are not of the file: they stay out.
+	cfg := c.daemon().fileConfig()
 	var b bytes.Buffer
 	enc := toml.NewEncoder(&b)
 	if err := enc.Encode(cfg); err != nil {
@@ -367,6 +369,12 @@ func apiOptions(d *daemon, ctl *controller, emergency api.EmergencyAdmin) api.Op
 	if st.vault != nil && st.vault.priv != nil {
 		// Only vault and standalone have the personal data section.
 		o.Privacy = ctl
+	}
+	if st.vault != nil && st.vault.pw != nil {
+		o.Transition = func(profile string, until *time.Time) error {
+			_, err := ctl.SetTransition(profile, until)
+			return err
+		}
 	}
 	if st.vault != nil && st.vault.dir != nil {
 		// Only server.mode = standalone has the own directory: elsewhere

@@ -35,12 +35,19 @@ func (v *vaultState) openPrivacy(cfg *config.Config) error {
 		return nil
 	}
 	p, err := privacy.New(privacy.Options{Store: v.st, Events: v.ev, Logger: v.log, Now: vaultClock, Basis: v.privacyBasis, Log: v.plog},
-		privacy.Config{Mode: cfg.Server.Mode, Terms: cfg.Privacy})
+		privacyConfig(cfg))
 	if err != nil {
 		return fmt.Errorf("privacy: %w", err)
 	}
 	v.priv = p
 	return nil
+}
+
+// privacyConfig maps the configuration to the section: without the
+// group privacy of [web.admin] console_edit the values kept in the store
+// do not apply (SPEC §32.11).
+func privacyConfig(cfg *config.Config) privacy.Config {
+	return privacy.Config{Mode: cfg.Server.Mode, Terms: cfg.Privacy, Fixed: !cfg.ConsoleMayEditGroup(config.GroupPrivacy)}
 }
 
 // privacyBasis builds the basis with the function the controller set.
@@ -168,10 +175,15 @@ func (c *controller) NoticeAdmin(ctx context.Context) (api.PrivacyNotice, error)
 }
 
 // SetNoticeDraft implements webapi.Privacy.
+// Without the group privacy of console_edit the texts are only shown
+// (SPEC §32.11).
 func (c *controller) SetNoticeDraft(t privacy.Texts) error {
 	p, err := c.privacyService()
 	if err != nil {
 		return err
+	}
+	if cfg := c.daemon().cfg; !cfg.ConsoleMayEditGroup(config.GroupPrivacy) {
+		return notAllowed(cfg, `[web.admin] console_edit with "privacy"`)
 	}
 	_, err = p.SetDraft(t)
 	return privacyAPIError(err)
@@ -213,7 +225,7 @@ func (c *controller) PrivacySettings() (api.PrivacySettings, error) {
 	if err != nil {
 		return api.PrivacySettings{}, privacyAPIError(err)
 	}
-	return api.NewPrivacySettings(c.daemon().cfg.Privacy, stored), nil
+	return api.NewPrivacySettings(c.daemon().cfg.Privacy, stored, c.daemon().cfg.ConsoleMayEditGroup(config.GroupPrivacy)), nil
 }
 
 // SetPrivacySettings implements api.Privacy: the request is the full set
@@ -228,6 +240,9 @@ func (c *controller) SetPrivacySettings(o privacy.TermsOverride) (api.PrivacySet
 	}
 	keys, err := checkPrivacySettings(v, o)
 	if err != nil {
+		return api.PrivacySettings{}, nil, err
+	}
+	if err := notAllowedGroups(c.daemon().cfg, keys); err != nil {
 		return api.PrivacySettings{}, nil, err
 	}
 	if len(keys) > 0 {

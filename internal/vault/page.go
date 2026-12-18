@@ -51,6 +51,11 @@ type Page struct {
 	SupportContacts string    `json:"support_contacts"`
 	// TermsURL is the address of the terms of use; empty = no link.
 	TermsURL string `json:"terms_url"`
+	// SubtitleUK and SubtitleEN are the line under the name of the
+	// organization in the header of the user page (empty: the line of
+	// the mode).
+	SubtitleUK string `json:"subtitle_uk"`
+	SubtitleEN string `json:"subtitle_en"`
 }
 
 // GeneratorOverride holds the generator values kept in the store.
@@ -68,6 +73,10 @@ type PageOverride struct {
 	SupportContacts *string           `json:"support_contacts,omitempty"`
 	// TermsURL set to "" removes the link the configuration has.
 	TermsURL *string `json:"terms_url,omitempty"`
+	// SubtitleUK and SubtitleEN are the subtitle of the header; empty:
+	// the line of the mode.
+	SubtitleUK *string `json:"subtitle_uk,omitempty"`
+	SubtitleEN *string `json:"subtitle_en,omitempty"`
 }
 
 // pageText reports why s cannot be shown on the page: too long, not
@@ -114,6 +123,13 @@ func (o PageOverride) check() map[string]error {
 			out["terms_url"] = fmt.Errorf("terms_url %w", err)
 		}
 	}
+	for key, t := range map[string]*string{"subtitle_uk": o.SubtitleUK, "subtitle_en": o.SubtitleEN} {
+		if t != nil {
+			if err := pageText(key, *t, MaxOrgName, false); err != nil {
+				out[key] = err
+			}
+		}
+	}
 	return out
 }
 
@@ -121,7 +137,7 @@ func (o PageOverride) check() map[string]error {
 func (o PageOverride) Validate() error {
 	bad := o.check()
 	// A fixed order keeps the message the same from call to call.
-	for _, k := range []string{"generator.kind", "generator.words", "generator.length", "org_name", "support_contacts", "terms_url"} {
+	for _, k := range []string{"generator.kind", "generator.words", "generator.length", "org_name", "support_contacts", "terms_url", "subtitle_uk", "subtitle_en"} {
 		if err := bad[k]; err != nil {
 			return err
 		}
@@ -150,6 +166,12 @@ func (o PageOverride) valid() PageOverride {
 	if bad["terms_url"] != nil {
 		o.TermsURL = nil
 	}
+	if bad["subtitle_uk"] != nil {
+		o.SubtitleUK = nil
+	}
+	if bad["subtitle_en"] != nil {
+		o.SubtitleEN = nil
+	}
 	return o
 }
 
@@ -173,12 +195,41 @@ func (o PageOverride) Apply(base Page) Page {
 	if v := o.TermsURL; v != nil {
 		base.TermsURL = *v
 	}
+	if v := o.SubtitleUK; v != nil {
+		base.SubtitleUK = *v
+	}
+	if v := o.SubtitleEN; v != nil {
+		base.SubtitleEN = *v
+	}
 	return base
+}
+
+// Only returns o with the values of the groups that apply: the generator
+// and the page of the portal (SPEC §32.11).
+func (o PageOverride) Only(generator, portal bool) PageOverride {
+	var out PageOverride
+	if generator {
+		out.Generator = o.Generator
+	}
+	if portal {
+		out.OrgName, out.SupportContacts, out.TermsURL, out.SubtitleUK, out.SubtitleEN = o.OrgName, o.SupportContacts, o.TermsURL, o.SubtitleUK, o.SubtitleEN
+	}
+	return out
+}
+
+// GeneratorSet reports set values of the password generator.
+func (o PageOverride) GeneratorSet() bool {
+	return o.Generator.Kind != nil || o.Generator.Words != nil || o.Generator.Length != nil
+}
+
+// PortalSet reports set values of the page of the portal.
+func (o PageOverride) PortalSet() bool {
+	return o.OrgName != nil || o.SupportContacts != nil || o.TermsURL != nil || o.SubtitleUK != nil || o.SubtitleEN != nil
 }
 
 // Empty reports an override that changes nothing.
 func (o PageOverride) Empty() bool {
-	return o.Generator.Kind == nil && o.Generator.Words == nil && o.Generator.Length == nil && o.OrgName == nil && o.SupportContacts == nil && o.TermsURL == nil
+	return !o.GeneratorSet() && !o.PortalSet()
 }
 
 // Page returns the page settings in force: the configuration with the
@@ -188,7 +239,8 @@ func (v *Vault) Page() (Page, error) {
 	if err != nil {
 		return Page{}, err
 	}
-	return s.page.Apply(v.config().Page), nil
+	c := v.config()
+	return s.page.Only(c.Applies.Generator, c.Applies.Portal).Apply(c.Page), nil
 }
 
 // PageOverride returns the page settings kept in the store.

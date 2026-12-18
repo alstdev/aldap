@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -582,6 +583,29 @@ func (c *controller) Apps() []webapi.App {
 		app.People = d.peopleOf(info.Name)
 		out = append(out, app)
 	}
+	return append(out, d.unappliedApps()...)
+}
+
+// unappliedApps lists the applications of the console that do not apply
+// (SPEC §32.11): they are shown, not served.
+func (d *daemon) unappliedApps() []webapi.App {
+	v := d.state.vault
+	if v == nil || v.apps == nil || v.Locked() {
+		return nil
+	}
+	apps, err := v.apps.Apps()
+	if err != nil {
+		d.log.Warn("the applications of the console cannot be read", "err", err)
+		return nil
+	}
+	var out []webapi.App
+	for _, a := range apps {
+		if p := d.cfg.Profiles[a.Name]; p != nil && p.FromConsole() {
+			continue
+		}
+		out = append(out, webapi.App{ProfileInfo: api.ProfileInfo{Name: a.Name, Title: a.Title, Listen: []string{a.Listen}, Bases: []string{a.Base}},
+			Origin: webapi.OriginConsole, NotApplied: true})
+	}
 	return out
 }
 
@@ -605,7 +629,11 @@ func loginsToday(bus *events.Bus, now time.Time) map[string]int {
 // appView renders a profile for the panel.
 func (d *daemon) appView(v *vaultState, info api.ProfileInfo, passwords map[string]bool) webapi.App {
 	p := d.cfg.Profiles[info.Name]
-	app := webapi.App{ProfileInfo: info, Auth: p.Auth, SecondFactor: p.SecondFactor}
+	app := webapi.App{ProfileInfo: info, Auth: p.Auth, SecondFactor: p.SecondFactor, Origin: webapi.OriginFile,
+		Editable: v != nil && d.fileConfig().ConsoleMayEdit(info.Name)}
+	if p.FromConsole() {
+		app.Origin = webapi.OriginConsole
+	}
 	if p.Auth != "local" || v == nil || v.pw == nil {
 		return app
 	}
@@ -673,6 +701,9 @@ func (c *controller) SetTransition(profile string, until *time.Time) (webapi.App
 	}
 	if v.own != nil && until != nil {
 		return webapi.App{}, fmt.Errorf("%w: server.mode = standalone has no directory passwords, so no transition period applies", api.ErrBadRequest)
+	}
+	if !d.cfg.ConsoleMayEdit(profile) {
+		return webapi.App{}, notAllowed(d.cfg, editKey(profile, p))
 	}
 	if until == nil {
 		err = v.pw.ResetTransition(profile)
@@ -787,10 +818,11 @@ const (
 	keyOrgName         = "web.portal.org_name"
 	keySupportContacts = "web.portal.support_contacts"
 	keyTermsURL        = "web.portal.terms_url"
+	keySubtitleUK      = "web.portal.subtitle.uk"
+	keySubtitleEN      = "web.portal.subtitle.en"
 	keyPrivacyPrefix   = "privacy."
 )
 
-// Settings implements webapi.Panel.
 // DirInfo implements webapi.Panel.
 func (c *controller) DirInfo() webapi.DirInfo {
 	d := c.daemon()
@@ -800,12 +832,13 @@ func (c *controller) DirInfo() webapi.DirInfo {
 		Posix: webapi.DirPosix{Enabled: p.Enabled, PrimaryGroup: p.PrimaryGroup, Home: p.Home, Shell: p.Shell}}
 }
 
+// Settings implements webapi.Panel.
 func (c *controller) Settings() (webapi.Settings, error) {
 	d := c.daemon()
 	v := d.state.vault
 	configured := vaultSettings(d.cfg.Vault)
-	out := webapi.Settings{Mode: d.cfg.Server.Mode, Link: webapi.LinkSettings{ConfiguredS: seconds(configured.LinkTTL), EffectiveS: seconds(configured.LinkTTL),
-		MinS: seconds(vault.MinLinkTTL), MaxS: seconds(vault.MaxLinkTTL)}}
+	out := webapi.Settings{Mode: d.cfg.Server.Mode, Editable: editableGroups(d.cfg), Link: webapi.LinkSettings{ConfiguredS: seconds(configured.LinkTTL),
+		EffectiveS: seconds(configured.LinkTTL), MinS: seconds(vault.MinLinkTTL), MaxS: seconds(vault.MaxLinkTTL)}}
 	if v == nil {
 		return out, nil
 	}
@@ -818,8 +851,9 @@ func (c *controller) Settings() (webapi.Settings, error) {
 	}
 	if ok {
 		s := seconds(stored)
-		out.Link.StoredS, out.Link.EffectiveS = &s, s
+		out.Link.StoredS = &s
 	}
+	out.Link.EffectiveS = seconds(v.twofa.LinkTTL())
 	if v.pw == nil {
 		return out, nil
 	}
@@ -841,7 +875,9 @@ func (c *controller) Settings() (webapi.Settings, error) {
 	if page.Stored, err = v.pw.PageOverride(); err != nil {
 		return webapi.Settings{}, vaultAPIError(err)
 	}
-	page.Effective = page.Stored.Apply(page.Configured)
+	if page.Effective, err = v.pw.Page(); err != nil {
+		return webapi.Settings{}, vaultAPIError(err)
+	}
 	out.Page = page
 	nt := &webapi.NTHashSettings{Enabled: d.cfg.Vault.NTHash.Enabled}
 	if nt.Enabled {
@@ -856,13 +892,82 @@ func (c *controller) Settings() (webapi.Settings, error) {
 		if err != nil {
 			return webapi.Settings{}, privacyAPIError(err)
 		}
-		ps := api.NewPrivacySettings(d.cfg.Privacy, stored)
+		ps := api.NewPrivacySettings(d.cfg.Privacy, stored, d.cfg.ConsoleMayEditGroup(config.GroupPrivacy))
 		out.Privacy = &ps
 	}
 	return out, nil
 }
 
 func seconds(d time.Duration) int64 { return int64(d / time.Second) }
+
+// editableGroups names the groups of settings the console may change in
+// the mode of cfg (SPEC §32.11).
+func editableGroups(cfg *config.Config) []string {
+	out := []string{}
+	for _, g := range config.ConsoleGroups {
+		if cfg.ConsoleMayEditGroup(g) && config.GroupInMode(g, cfg.Server.Mode) {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+// settingGroup is the group of [web.admin] console_edit of a key of
+// settings_changed.
+func settingGroup(key string) string {
+	switch {
+	case strings.HasPrefix(key, keyPolicyPrefix):
+		return config.GroupPolicy
+	case strings.HasPrefix(key, keyGeneratorPrefix):
+		return config.GroupGenerator
+	case key == keyLinkTTL:
+		return config.GroupLink
+	case strings.HasPrefix(key, keyPrivacyPrefix):
+		return config.GroupPrivacy
+	}
+	return config.GroupPortal
+}
+
+// notAllowedGroups refuses the changed keys of groups the configuration
+// does not let the console change; the error names the key that would.
+func notAllowedGroups(cfg *config.Config, keys []string) error {
+	var missing []string
+	for _, k := range keys {
+		if g := settingGroup(k); !cfg.ConsoleMayEditGroup(g) && !slices.Contains(missing, g) {
+			missing = append(missing, g)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	return notAllowed(cfg, fmt.Sprintf("[web.admin] console_edit with %s", strings.Join(quoteAll(missing), ", ")))
+}
+
+// notAllowed is ErrNotAllowed naming the permission of the file that
+// would allow the change; console_read_only forbids everything.
+func notAllowed(cfg *config.Config, key string) error {
+	if cfg.Web.Admin.ConsoleReadOnly {
+		return fmt.Errorf("%w: [web.admin] console_read_only = true", api.ErrNotAllowed)
+	}
+	return fmt.Errorf("%w: set %s", api.ErrNotAllowed, key)
+}
+
+// editKey names the permission of the file that lets the console change
+// the profile name.
+func editKey(name string, p *config.Profile) string {
+	if p.FromConsole() {
+		return "[web.admin] console_apps = true"
+	}
+	return fmt.Sprintf("profile.%s.console = %q", name, config.ConsoleEdit)
+}
+
+func quoteAll(s []string) []string {
+	out := make([]string, len(s))
+	for i, v := range s {
+		out[i] = strconv.Quote(v)
+	}
+	return out
+}
 
 // policyDiff names the keys whose stored value differs between a and b.
 func policyDiff(a, b vault.PolicyOverride) []string {
@@ -905,6 +1010,8 @@ func pageDiff(a, b vault.PageOverride) []string {
 	differ(keyOrgName, text(a.OrgName, b.OrgName))
 	differ(keySupportContacts, text(a.SupportContacts, b.SupportContacts))
 	differ(keyTermsURL, text(a.TermsURL, b.TermsURL))
+	differ(keySubtitleUK, text(a.SubtitleUK, b.SubtitleUK))
+	differ(keySubtitleEN, text(a.SubtitleEN, b.SubtitleEN))
 	return out
 }
 
@@ -1022,6 +1129,13 @@ func (c *controller) SetSettings(req webapi.SettingsRequest) (webapi.Settings, [
 	}
 	wantTTL, linkChanged, err := linkTTLChange(v, req.LinkTTLS)
 	if err != nil {
+		return webapi.Settings{}, nil, err
+	}
+	changed := slices.Concat(keys, pageKeys, privacyKeys)
+	if linkChanged {
+		changed = append(changed, keyLinkTTL)
+	}
+	if err := notAllowedGroups(c.daemon().cfg, changed); err != nil {
 		return webapi.Settings{}, nil, err
 	}
 	if len(keys) > 0 {

@@ -213,13 +213,28 @@ type NoticeState struct {
 	Channels []string `json:"channels,omitempty"`
 	// Preview is the next version in every language, keyed by language.
 	Preview map[string]Doc `json:"preview"`
+	// Fixed tells that the configuration file does not allow the console
+	// to change the texts (SPEC §32.11): Draft is empty, the next version
+	// has the default texts, and Saved holds the texts kept in the store
+	// that do not apply.
+	Fixed bool   `json:"fixed,omitempty"`
+	Saved *Texts `json:"saved,omitempty"`
 }
 
 func versionKey(n int) string { return fmt.Sprintf("%s%08d", keyVersionPrefix, n) }
 
-// draft returns the texts being edited; none yet = the texts of the
-// current version, or no texts at all.
+// draft returns the texts the next version gets: the texts being edited
+// (none yet = the texts of the current version, or no texts at all), or
+// none while the texts of the administrator do not apply (SPEC §32.11).
 func (s *Service) draft(cur *Version) (Texts, error) {
+	if s.config().Fixed {
+		return Texts{}, nil
+	}
+	return s.savedDraft(cur)
+}
+
+// savedDraft returns the texts being edited as the store keeps them.
+func (s *Service) savedDraft(cur *Version) (Texts, error) {
 	raw, err := s.st.Get(store.BucketPrivacy, keyDraft)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
@@ -235,6 +250,22 @@ func (s *Service) draft(cur *Version) (Texts, error) {
 		return Texts{}, fmt.Errorf("privacy: draft: %w", store.ErrCorrupted)
 	}
 	return t, nil
+}
+
+// DraftSaved reports texts of the administrator kept in the store.
+func (s *Service) DraftSaved() (bool, error) {
+	raw, err := s.st.Get(store.BucketPrivacy, keyDraft)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return false, nil
+	case err != nil:
+		return false, err
+	}
+	var t Texts
+	if err := json.Unmarshal(raw, &t); err != nil {
+		return false, fmt.Errorf("privacy: draft: %w", store.ErrCorrupted)
+	}
+	return t != (Texts{}), nil
 }
 
 // SetDraft keeps the texts of the administrator; nothing changes for
@@ -378,6 +409,16 @@ func (s *Service) Notice(ctx context.Context) (NoticeState, error) {
 		return NoticeState{}, err
 	}
 	st := NoticeState{Draft: draft, Next: 1, People: b.People, Channels: b.Channels, Preview: map[string]Doc{}, NoController: in.Controller == ""}
+	if s.config().Fixed {
+		saved, err := s.savedDraft(cur)
+		if err != nil {
+			return NoticeState{}, err
+		}
+		st.Fixed = true
+		if saved != (Texts{}) {
+			st.Saved = &saved
+		}
+	}
 	if st.Channels == nil {
 		st.Channels = []string{}
 	}

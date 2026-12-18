@@ -187,6 +187,9 @@ type daemon struct {
 	state     *runtimeState
 	// warnings are the settings the validator finds weaker than recommended.
 	warnings []config.Issue
+	// console is what the values of the console did at the build: cfg is
+	// the file with those that apply (SPEC §32.11).
+	console consoleState
 
 	mu      sync.Mutex
 	cancel  context.CancelFunc
@@ -271,6 +274,8 @@ func buildDaemon(cfg *config.Config, o daemonOptions) (d *daemon, err error) {
 		}
 		state.ids.Reconfigure(cfg.Intrusion)
 	}
+	console := consoleState{file: cfg}
+	cfg, console.invalid = applyConsole(cfg, state.vault, o.Secrets, log)
 	state.lockdownAuto.Store(cfg.Ratelimit.Lockdown.Auto)
 	if err := state.bus.Configure(cfg.Events, events.ConfigureOptions{Stdout: o.EventsOut, Secrets: o.Secrets, UserAgent: "aldap/" + version, Logger: log}); err != nil {
 		return nil, err
@@ -278,7 +283,7 @@ func buildDaemon(cfg *config.Config, o daemonOptions) (d *daemon, err error) {
 	if err := state.notify.Configure(cfg.Notify); err != nil {
 		return nil, err
 	}
-	d = &daemon{cfg: cfg, log: log, events: state, opts: o, upstreams: map[string]*upstream.Upstream{}, state: state, warnings: rep.Warnings}
+	d = &daemon{cfg: cfg, log: log, events: state, opts: o, upstreams: map[string]*upstream.Upstream{}, state: state, warnings: rep.Warnings, console: console}
 	if err := d.buildUpstreams(); err != nil {
 		return nil, err
 	}

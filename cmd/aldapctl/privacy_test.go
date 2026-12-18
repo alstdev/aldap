@@ -54,7 +54,7 @@ func (p *cliPrivacy) Acknowledgements(ctx context.Context, version int, account 
 
 func (p *cliPrivacy) PrivacySettings() (api.PrivacySettings, error) {
 	stored, err := p.s.TermsOverride()
-	return api.NewPrivacySettings(p.cfg, stored), err
+	return api.NewPrivacySettings(p.cfg, stored, true), err
 }
 
 func (p *cliPrivacy) SetPrivacySettings(o privacy.TermsOverride) (api.PrivacySettings, []string, error) {

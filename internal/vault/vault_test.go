@@ -81,7 +81,7 @@ type fixture struct {
 
 func testConfig() Config {
 	return Config{Hash: Params{Memory: MinMemoryKiB, Time: MinTime, Threads: 1}, MaxParallel: 4, Policy: DefaultPolicy(),
-		LinkTTL: 30 * time.Minute, LinkMaxAttempts: 5}
+		LinkTTL: 30 * time.Minute, LinkMaxAttempts: 5, Applies: AllApply()}
 }
 
 func newStore(t *testing.T) (*store.Store, string, []byte, []byte) {

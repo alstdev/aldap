@@ -194,6 +194,15 @@ func (l Loader) decode(doc *document, path, data string) error {
 // elements, which the TOML decoder cannot pre-populate.
 func finalize(cfg *Config) {
 	for _, p := range cfg.Profiles {
+		finalizeProfile(cfg, p)
+	}
+	finalizeRest(cfg)
+}
+
+// finalizeProfile sets the defaults of one profile that depend on the
+// rest of the configuration.
+func finalizeProfile(cfg *Config, p *Profile) {
+	{
 		if cfg.Server.Mode == "standalone" && p.Mode == "proxy" {
 			// A profile of the own directory checks own passwords against
 			// the copy in memory (SPEC §25.7); explicit other values are
@@ -229,6 +238,10 @@ func finalize(cfg *Config) {
 			}
 		}
 	}
+}
+
+// finalizeRest sets the defaults outside the profiles.
+func finalizeRest(cfg *Config) {
 	for i := range cfg.Events.Webhooks {
 		w, def := &cfg.Events.Webhooks[i], DefaultWebhook()
 		setInt(&w.BatchSize, def.BatchSize)

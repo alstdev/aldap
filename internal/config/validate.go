@@ -125,6 +125,7 @@ func (v Validator) Validate(c *Config) *Report {
 	validateServiceRefusal(c, rep)
 	validateIncludeDisabled(c, rep)
 	warnUserFields(c, rep)
+	validateConsole(c, rep)
 	c.Privacy.validate("privacy", rep)
 	if c.Server.Mode != "vault" && c.Server.Mode != "standalone" && c.Privacy != DefaultPrivacy() {
 		rep.errorf("privacy", "needs server.mode = vault or standalone")

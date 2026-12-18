@@ -259,6 +259,7 @@ var commands = []command{
 	{name: "profile show", args: "<name>", summary: "one application: who it includes, the fields it gets, its technical login and every key with where it comes from", flags: []string{"json"}, min: 1, max: 1, run: cmdProfileShow},
 	{name: "profile users", args: "<name>", summary: "the people of the directory copy of an application and how each is included", flags: []string{"search", "page", "json"}, min: 1, max: 1, run: cmdProfileUsers},
 	{name: "app logins", summary: "technical logins of the applications: last sign-in and refused sign-ins of the last day; never a password", flags: []string{"json"}, run: cmdAppLogins},
+	{name: "app transition", args: "<profile> <day>|reset", summary: "end the transition period of an application with own passwords at the end of a day (YYYY-MM-DD), instead of transition_until; reset returns to it; needs profile.<name>.console = \"edit\"", mutating: true, min: 2, max: 2, run: cmdAppTransition},
 	{name: "locks", summary: "active IP and account locks", flags: []string{"json"}, run: cmdLocks},
 	{name: "unlock", args: "<ip|account>", summary: "remove a lock", mutating: true, flags: []string{"account"}, min: 1, max: 1, run: cmdUnlock},
 	{name: "lock", args: "<ip|account>", summary: "lock an IP address or an account", mutating: true, flags: []string{"for", "reason", "account"}, min: 1, max: 1, run: cmdLock},

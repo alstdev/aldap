@@ -49,6 +49,16 @@ var spec211 = map[string]roleRule{
 	// application reads the data of people (docs/DECISIONS.md, «Pages of
 	// the applications»).
 	"POST apps/{profile}/test": {admin, false},
+	// Not in the table of SPEC §21.1: every change of an application of
+	// the console is for the role admin with a fresh code (SPEC §32.11);
+	// closing the notice of the values that do not apply is for the role
+	// admin.
+	"POST apps":                    {admin, true},
+	"PUT apps/{profile}":           {admin, true},
+	"DELETE apps/{profile}":        {admin, true},
+	"PUT apps/{profile}/console":   {admin, true},
+	"POST apps/{profile}/password": {admin, true},
+	"POST console/notice/close":    {admin, false},
 }
 
 // concrete fills the {name} segments of a route.
@@ -77,6 +87,15 @@ func bodyOf(e *env, rt Route) any {
 	case strings.HasSuffix(rt.Path, "settings"):
 		ttl := int64(7200)
 		return SettingsRequest{LinkTTLS: &ttl}
+	case strings.HasSuffix(rt.Path, "notice/close"):
+		return NoticeCloseRequest{Fingerprint: "0123456789abcdef"}
+	case rt.Path == adminPrefix+"apps" && rt.Method == http.MethodPost:
+		return AppRequest{Name: "helpdesk", Title: "Help desk"}
+	case strings.HasSuffix(rt.Path, "/console") && rt.Method == http.MethodPut:
+		title := "Wiki"
+		return EditRequest{Title: &title}
+	case rt.Path == adminPrefix+"apps/{profile}" && rt.Method == http.MethodPut:
+		return AppRequest{Title: "Help desk"}
 	}
 	return nil
 }

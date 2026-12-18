@@ -214,7 +214,8 @@ func portalError(err error) error {
 func pageSettings(cfg *config.Config) vault.Page {
 	g := cfg.Vault.Generator
 	return vault.Page{Generator: vault.Generator{Kind: g.Kind, Words: g.Words, Length: g.Length},
-		OrgName: cfg.Web.Portal.OrgName, SupportContacts: cfg.Web.Portal.SupportContacts, TermsURL: cfg.Web.Portal.TermsURL}
+		OrgName: cfg.Web.Portal.OrgName, SupportContacts: cfg.Web.Portal.SupportContacts, TermsURL: cfg.Web.Portal.TermsURL,
+		SubtitleUK: cfg.Web.Portal.Subtitle.UK, SubtitleEN: cfg.Web.Portal.Subtitle.EN}
 }
 
 // PortalInfo implements webapi.Portal.
@@ -237,7 +238,7 @@ func (c *controller) PortalInfo() (webapi.PortalInfo, error) {
 	page.Generator.Length = min(max(page.Generator.Length, pol.MinLength), pol.MaxLength)
 	info := webapi.PortalInfo{OrgName: page.OrgName, SupportContacts: page.SupportContacts, TermsURL: page.TermsURL, Policy: pol, Symbols: vault.Symbols,
 		BreachedCheck: d.cfg.Vault.Policy.BreachedCheck != "off", Generator: page.Generator,
-		Standalone: d.cfg.Server.Mode == "standalone", Subtitle: d.cfg.Web.Portal.Subtitle.Map()}
+		Standalone: d.cfg.Server.Mode == "standalone", Subtitle: config.Subtitle{UK: page.SubtitleUK, EN: page.SubtitleEN}.Map()}
 	now := v.now()
 	for _, sp := range d.profiles {
 		if sp.cfg.Auth != authLocal {

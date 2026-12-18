@@ -596,6 +596,19 @@ func (c *client) SetCapture(ctx context.Context, until *time.Time) error {
 	return c.sendJSON(ctx, http.MethodPut, "/v1/dir/import/capture", in, nil)
 }
 
+// SetTransition keeps the end of the transition period of a profile in
+// the store; nil returns it to transition_until of the configuration.
+func (c *client) SetTransition(ctx context.Context, profile string, until *time.Time) error {
+	path := "/v1/profiles/" + url.PathEscape(profile) + "/transition"
+	if until == nil {
+		return c.sendJSON(ctx, http.MethodDelete, path, nil, nil)
+	}
+	in := struct {
+		Until time.Time `json:"until"`
+	}{until.UTC()}
+	return c.sendJSON(ctx, http.MethodPut, path, in, nil)
+}
+
 // Held returns the snapshot of a profile held by the sync guard.
 func (c *client) Held(ctx context.Context, profile string) (heldView, error) {
 	var v heldView

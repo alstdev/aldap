@@ -41,6 +41,12 @@ type Config struct {
 	Mode string
 	// Terms is [privacy] of the configuration.
 	Terms config.Privacy
+	// Fixed: the configuration file does not allow the console to change
+	// the settings of personal data ([web.admin] console_edit without
+	// privacy, SPEC §32.11). The values and the texts kept in the store
+	// then do not apply: the terms come from the configuration and a
+	// notice is published with the default texts.
+	Fixed bool
 }
 
 // Validate checks the configuration of the service.
@@ -294,11 +300,15 @@ func (s *Service) TermsOverride() (TermsOverride, error) {
 // Terms returns the values in force: the configuration with the values of
 // the store on top.
 func (s *Service) Terms() (config.Privacy, error) {
+	c := s.config()
+	if c.Fixed {
+		return c.Terms, nil
+	}
 	o, err := s.TermsOverride()
 	if err != nil {
 		return config.Privacy{}, err
 	}
-	return o.Apply(s.config().Terms), nil
+	return o.Apply(c.Terms), nil
 }
 
 // SetTermsOverride replaces the values kept in the store. An empty

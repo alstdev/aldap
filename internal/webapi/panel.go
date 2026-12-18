@@ -132,6 +132,7 @@ type Panel interface {
 	// Learn starts learning the baseline of the detectors again for d and
 	// returns the end of the learning; the baseline is one for the process.
 	Learn(d time.Duration) (time.Time, error)
+	Consoles
 }
 
 // Overview is the first page of the panel.
@@ -365,6 +366,13 @@ type App struct {
 	// People is the number of people in the copy of the profile; absent
 	// without a copy (SPEC §32.9).
 	People *int `json:"people,omitempty"`
+	// Origin is where the application comes from: file or console.
+	Origin string `json:"origin"`
+	// Editable: the configuration file lets the console change it.
+	Editable bool `json:"editable"`
+	// NotApplied marks an application of the console that does not apply
+	// (SPEC §32.11); it has no page.
+	NotApplied bool `json:"not_applied,omitempty"`
 }
 
 // AppPage is the page of one application (SPEC §32.9): its settings
@@ -376,6 +384,8 @@ type AppPage struct {
 	Selection api.Selection   `json:"selection"`
 	Fields    []api.FieldRule `json:"fields"`
 	TechLogin *api.TechLogin  `json:"tech_login,omitempty"`
+	// Console is what the console may do with the application.
+	Console AppConsole `json:"console"`
 }
 
 // Transition is the end of the transition period of a profile.
@@ -462,9 +472,16 @@ func (s *Server) panelError(w http.ResponseWriter, err error) {
 	case errors.Is(err, api.ErrUnavailable):
 		writeError(w, http.StatusServiceUnavailable, "unavailable", err.Error())
 	case errors.Is(err, api.ErrBadRequest):
+		var fe *FieldError
+		if errors.As(err, &fe) {
+			writeJSONStatus(w, http.StatusBadRequest, dirFieldError{Error: err.Error(), Code: "bad_request", Field: fe.Field})
+			return
+		}
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 	case errors.Is(err, api.ErrForbidden):
 		writeError(w, http.StatusForbidden, "forbidden", err.Error())
+	case errors.Is(err, api.ErrNotAllowed):
+		writeError(w, http.StatusForbidden, "not_allowed", err.Error())
 	default:
 		s.log.Error("panel call failed", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")

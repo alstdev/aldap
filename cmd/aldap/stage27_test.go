@@ -89,7 +89,7 @@ base_dn = "dc=example,dc=org"
 %s
 %s
 %s
-%s`, ipcPath(t), caDir, local, text, k.fileTOML(), extra)
+%s`, ipcPath(t), caDir, local, text+consoleEdit, k.fileTOML(), extra)
 	path := filepath.Join(t.TempDir(), "aldap.toml")
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)

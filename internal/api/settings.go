@@ -19,7 +19,9 @@ type SettingsPanel interface {
 	Settings() (Settings, error)
 	// SetSettings replaces the values kept in the store (an absent value
 	// goes back to the configuration) and names the changed keys.
-	// Everything is checked before anything is written.
+	// Everything is checked before anything is written; a change in a
+	// group the configuration does not let the console change is
+	// ErrNotAllowed.
 	SetSettings(req SettingsRequest) (Settings, []string, error)
 }
 
@@ -27,6 +29,10 @@ type SettingsPanel interface {
 // store and take precedence over the configuration.
 type Settings struct {
 	Mode string `json:"mode"`
+	// Editable names the groups of settings the console and aldapctl may
+	// change ([web.admin] console_edit, SPEC §32.11); the stored values of
+	// the other groups are kept but do not apply.
+	Editable []string `json:"editable"`
 	// Policy is the password policy (vault only).
 	Policy *PolicySettings `json:"policy,omitempty"`
 	Link   LinkSettings    `json:"link"`

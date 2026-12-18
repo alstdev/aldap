@@ -199,6 +199,7 @@ func DefaultProfile() *Profile {
 		Mode:               "proxy",
 		Auth:               "upstream",
 		SecondFactor:       "none",
+		Console:            ConsoleRead,
 		RDNAttr:            "cn",
 		UserBind:           UserBind{Allow: true},
 		NestedDepth:        10,

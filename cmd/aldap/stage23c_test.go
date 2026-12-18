@@ -56,7 +56,7 @@ func startPage(t *testing.T, appExtra string) *pageRun {
 // startPageWith is startPage with further keys of [web.portal].
 func startPageWith(t *testing.T, appExtra, portalExtra string) *pageRun {
 	t.Helper()
-	return &pageRun{panelRun: startPanelGroups(t, "vault", pageGroups, pageClient(t)+portalExtra, appExtra)}
+	return &pageRun{panelRun: startPanelGroups(t, "vault", pageGroups+consoleEdit, pageClient(t)+portalExtra, appExtra)}
 }
 
 // pageClient is the [[web.client]] of the user page and its [web.portal].
@@ -210,7 +210,7 @@ func TestStage23c_TokenRoles(t *testing.T) {
 // after a change of the password and a block (TESTING.md 84).
 func TestStage23c_UserPage(t *testing.T) {
 	until := time.Now().Add(24 * time.Hour).UTC().Format(time.RFC3339)
-	p := startPage(t, "transition_until = \""+until+"\"\n")
+	p := startPage(t, "transition_until = \""+until+"\"\nconsole = \"edit\"\n")
 	ctx := context.Background()
 	st := p.r.d.state.vault.st
 	var seen []string

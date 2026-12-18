@@ -55,7 +55,7 @@ func ipcCall(t *testing.T, h http.Handler, method, path string, in, out any) (in
 // set, refuse the same values, and a change gives settings_changed with
 // the same keys; a value changed by one client is in force for the other.
 func TestStage31_SettingsCoreMatchesConsole(t *testing.T) {
-	p := startPanel(t, "vault", "")
+	p := startPanel(t, "vault", consoleEdit)
 	srv := api.New(apiOptions(p.r.d, p.ctl, nil))
 	if err := srv.Configure(p.r.d.cfg.API, p.r.d.opts.Secrets); err != nil {
 		t.Fatal(err)

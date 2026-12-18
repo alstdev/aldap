@@ -112,7 +112,11 @@ func (v *Vault) Policy() (Policy, error) {
 	if err != nil {
 		return Policy{}, err
 	}
-	return s.policy.Apply(v.config().Policy), nil
+	c := v.config()
+	if !c.Applies.Policy {
+		return c.Policy, nil
+	}
+	return s.policy.Apply(c.Policy), nil
 }
 
 // CheckConfig reports whether a reloaded configuration can be applied: c
@@ -122,7 +126,7 @@ func (v *Vault) CheckConfig(c Config) error {
 	if err := c.Validate(); err != nil {
 		return err
 	}
-	if s, err := v.loaded(); err == nil {
+	if s, err := v.loaded(); err == nil && c.Applies.Policy {
 		if err := s.policy.Apply(c.Policy).Validate(); err != nil {
 			return fmt.Errorf("policy together with the values kept in the store: %w", err)
 		}
@@ -174,16 +178,16 @@ func (v *Vault) resetSetting(key string) error {
 }
 
 // Transition returns the end of the transition period of a profile: the
-// value of the store when one is set, else configured (the value of the
-// configuration). A zero time means there is no transition period. While
-// the settings cannot be read the answer is "none": the safe side, own
-// passwords only.
+// value of the store when one is set and applies, else configured (the
+// value of the configuration). A zero time means there is no transition
+// period. While the settings cannot be read the answer is "none": the
+// safe side, own passwords only.
 func (v *Vault) Transition(profile string, configured time.Time) time.Time {
 	s, err := v.loaded()
 	if err != nil {
 		return time.Time{}
 	}
-	if t, ok := s.transition[profile]; ok {
+	if t, ok := s.transition[profile]; ok && v.config().Applies.transition(profile) {
 		return t.Until
 	}
 	return configured
@@ -197,6 +201,19 @@ func (v *Vault) TransitionOverride(profile string) (time.Time, bool, error) {
 	}
 	t, ok := s.transition[profile]
 	return t.Until, ok, nil
+}
+
+// TransitionOverrides returns the ends kept in the store, by profile.
+func (v *Vault) TransitionOverrides() (map[string]time.Time, error) {
+	s, err := v.loaded()
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]time.Time, len(s.transition))
+	for name, t := range s.transition {
+		out[name] = t.Until
+	}
+	return out, nil
 }
 
 // SetTransition keeps an end of the transition period of a profile in
@@ -268,10 +285,10 @@ func (v *Vault) ResetCaptureUntil() error {
 }
 
 // LinkTTL returns the lifetime of a new link: the value of the store when
-// one is set, else [vault.link] ttl. While the settings cannot be read
-// the configuration applies.
+// one is set and applies, else [vault.link] ttl. While the settings
+// cannot be read the configuration applies.
 func (v *Vault) LinkTTL() time.Duration {
-	if d, ok, err := v.LinkTTLOverride(); err == nil && ok {
+	if d, ok, err := v.LinkTTLOverride(); err == nil && ok && v.config().Applies.Link {
 		return d
 	}
 	return v.config().LinkTTL

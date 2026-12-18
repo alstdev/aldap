@@ -12,6 +12,7 @@ Commands:
   profile show <name>            one application: who it includes, the fields it gets, its technical login and every key with where it comes from
   profile users <name>           the people of the directory copy of an application and how each is included
   app logins                     technical logins of the applications: last sign-in and refused sign-ins of the last day; never a password
+  app transition <profile> <day>|reset end the transition period of an application with own passwords at the end of a day (YYYY-MM-DD), instead of transition_until; reset returns to it; needs profile.<name>.console = "edit" *
   locks                          active IP and account locks
   unlock <ip|account>            remove a lock *
   lock <ip|account>              lock an IP address or an account *

@@ -31,7 +31,7 @@ components:
       properties:
         error: { type: string }
         code: { type: string }
-        field: { type: string, description: "the refused field of the own directory (uid, mail, parent, member…)" }
+        field: { type: string, description: "the refused field of the own directory (uid, mail, parent, member…), or of an application of the console (name, title, listen, base, group, filter, attrs, bind_dn, second_factor; config: the values fail the checks together with the configuration file)" }
         profiles: { type: array, items: { type: string }, description: "in_use of the panel calls: the profiles that search in the unit" }
         count: { type: integer, description: "confirm and conflict of the panel calls of custom fields: the number of entries with a value, or in the way of the change" }
     Lock:
@@ -315,6 +315,33 @@ components:
         version: { type: string, description: version of the core, shown in the bottom line of the panel }
         confirm_until: { type: string, format: date-time, description: "server.mode = standalone: until when a deletion or a mass action of the own directory needs no 2FA code; absent once that time passed" }
         privacy: { type: boolean, description: "the personal data section exists (server.mode = vault or standalone); its pages are for the role admin" }
+        console: { $ref: "#/components/schemas/WebConsoleInfo" }
+    WebConsoleInfo:
+      type: object
+      required: [apps, groups, read_only]
+      description: "What the configuration file lets the console change (SPEC §32.11)."
+      properties:
+        apps: { type: boolean, description: "[web.admin] console_apps: the console may create applications" }
+        groups: { type: array, items: { type: string, enum: [portal, policy, generator, link, privacy] }, description: "[web.admin] console_edit" }
+        read_only: { type: boolean, description: "[web.admin] console_read_only forbids every change" }
+        notice:
+          type: object
+          required: [items, fingerprint]
+          description: the values kept in the store that do not apply; absent once an administrator closed this set
+          properties:
+            items: { type: array, items: { $ref: "#/components/schemas/WebUnapplied" } }
+            fingerprint: { type: string, description: names the set; closing the notice closes this set only }
+    WebUnapplied:
+      type: object
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [group, transition, edit, app, app_name, app_listen, invalid] }
+        group: { type: string, description: the group of settings (kind group) }
+        profile: { type: string, description: the application (the other kinds but invalid) }
+        key: { type: string, description: "the setting of the configuration file that lets the value apply; with read_only, the setting to remove" }
+        value: { type: string, description: "what to add to the list key names (kinds group and app_listen), as TOML text" }
+        read_only: { type: boolean }
+        detail: { type: string, description: the error of the checks (kind invalid) }
     WebLogin:
       description: The only answer that carries the session identifier and its CSRF token.
       allOf:
@@ -483,6 +510,9 @@ components:
             no_password: { type: integer, description: accounts of the copy without an own password }
             logins_today: { type: integer, description: successful sign-ins of the current day still in the event buffer }
             people: { type: integer, description: people in the copy of the profile; absent without a copy }
+            origin: { type: string, enum: [file, console], description: where the application comes from }
+            editable: { type: boolean, description: "the configuration file lets the console change it now (profile.<name>.console = \"edit\", or console_apps for an application of the console)" }
+            not_applied: { type: boolean, description: an application of the console that does not apply; the notice of the console says why }
     ProfileSetting:
       type: object
       required: [key, value, origin]
@@ -553,6 +583,70 @@ components:
             selection: { $ref: "#/components/schemas/Selection" }
             fields: { type: array, items: { $ref: "#/components/schemas/FieldRule" } }
             tech_login: { $ref: "#/components/schemas/TechLogin" }
+            console: { $ref: "#/components/schemas/WebAppConsole" }
+    WebAppConsole:
+      type: object
+      required: [origin, editable, totp]
+      description: What the console may do with an application; never a password or its hash.
+      properties:
+        origin: { type: string, enum: [file, console] }
+        editable: { type: boolean }
+        key: { type: string, description: "the setting of the configuration file that would let the console change it; with read_only, the setting to remove" }
+        read_only: { type: boolean }
+        app: { $ref: "#/components/schemas/WebConsoleApp" }
+        file: { $ref: "#/components/schemas/WebAppValues" }
+        stored: { $ref: "#/components/schemas/WebAppValues" }
+        group_fixed: { type: boolean, description: "the filter of the file names several groups, or one inside OR or NOT: the console does not change the group" }
+        secret_in_file: { type: boolean, description: the technical password is set in the configuration file; the console never reissues it }
+        listen: { type: array, items: { type: string }, description: "the addresses an application of the console may take: its own and the free ones of [web.admin] console_listen" }
+        totp: { type: boolean, description: the application may ask for a 2FA code (vault and standalone modes) }
+    WebConsoleApp:
+      type: object
+      required: [name, title, listen, base, attrs, bind_dn, created, created_by, changed, changed_by]
+      description: An application created in the console; the technical password is never in it.
+      properties:
+        name: { type: string }
+        title: { type: string }
+        listen: { type: string }
+        base: { type: string }
+        group: { type: string }
+        filter: { type: string }
+        attrs: { type: array, items: { type: string } }
+        second_factor: { type: boolean }
+        bind_dn: { type: string }
+        created: { type: string, format: date-time }
+        created_by: { type: string }
+        changed: { type: string, format: date-time }
+        changed_by: { type: string }
+    WebAppValues:
+      type: object
+      description: "Values over an application of the file; in a request an absent value returns to the file."
+      properties:
+        title: { type: string }
+        group: { type: string }
+        second_factor: { type: boolean }
+    WebAppRequest:
+      type: object
+      required: [title, listen, base, attrs, bind_dn]
+      description: "Creates or changes an application of the console; the name is given at creation only and never changes."
+      properties:
+        name: { type: string, pattern: "^[a-z][a-z0-9-]*$", maxLength: 32 }
+        title: { type: string }
+        listen: { type: string, description: "one address of [web.admin] console_listen that no other application takes" }
+        base: { type: string }
+        group: { type: string }
+        filter: { type: string }
+        attrs: { type: array, items: { type: string }, description: "1 to 64 attributes; * is refused" }
+        second_factor: { type: boolean }
+        bind_dn: { type: string, description: the technical login of the application }
+    WebAppPassword:
+      type: object
+      required: [name, bind_dn, password]
+      description: "The technical password, 36 characters, given once: at creation and at a reissue; only its hash is kept."
+      properties:
+        name: { type: string }
+        bind_dn: { type: string }
+        password: { type: string }
     UserField:
       type: object
       required: [name, values]
@@ -645,10 +739,17 @@ components:
         history: { type: integer }
     WebSettings:
       type: object
-      required: [mode, link]
-      description: The values the panel may change; they are kept in the store and take precedence over the configuration.
+      required: [mode, editable, link]
+      description: >-
+        The values the panel may change; they are kept in the store and take precedence over the
+        configuration while their group is in [web.admin] console_edit (SPEC §32.11); the stored
+        values of the other groups are kept, and effective shows the configuration.
       properties:
         mode: { type: string, enum: [proxy, vault, standalone] }
+        editable:
+          type: array
+          items: { type: string, enum: [portal, policy, generator, link, privacy] }
+          description: the groups of settings the console and aldapctl may change now
         policy:
           type: object
           required: [configured, stored, effective, warnings]
@@ -791,6 +892,8 @@ components:
         preview: { type: object, description: the next version keyed by language, additionalProperties: { $ref: "#/components/schemas/PrivacyDoc" } }
         versions: { type: array, items: { $ref: "#/components/schemas/PrivacyVersion" }, description: the newest first }
         url: { type: string, description: "address of the notice without sign-in; absent without web.portal.base_url" }
+        fixed: { type: boolean, description: "the group privacy is not in [web.admin] console_edit (SPEC §32.11): the draft is empty, the next version gets the default texts and saving a draft answers 403 not_allowed" }
+        saved: { $ref: "#/components/schemas/PrivacyTexts", description: "with fixed: the texts kept in the store that do not apply" }
     PortalNotice:
       type: object
       required: [version, published, doc]
@@ -815,6 +918,8 @@ components:
         org_name: { type: string, maxLength: 128 }
         support_contacts: { type: string, maxLength: 512, description: line breaks allowed }
         terms_url: { type: string, maxLength: 2048, description: "address of the terms of use: https:// only; empty means no link" }
+        subtitle_uk: { type: string, maxLength: 128, description: "line under the name of the organization, Ukrainian; empty: the line of the mode" }
+        subtitle_en: { type: string, maxLength: 128, description: "line under the name of the organization, English; empty: the line of the mode" }
     WebPageStored:
       type: object
       description: Settings of the user page kept in the store; an absent value is the one of the configuration.
@@ -828,6 +933,8 @@ components:
         org_name: { type: string, maxLength: 128 }
         support_contacts: { type: string, maxLength: 512 }
         terms_url: { type: string, maxLength: 2048, description: "https:// only; an empty text removes the link of the configuration" }
+        subtitle_uk: { type: string, maxLength: 128 }
+        subtitle_en: { type: string, maxLength: 128 }
     PortalInfo:
       type: object
       required: [org_name, support_contacts, terms_url, policy, symbols, breached_check, generator, transition]
@@ -2289,6 +2396,37 @@ paths:
       description: The technical logins of the applications; the password is never returned.
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TechLogin" } } } } }
+  /v1/profiles/{name}/transition:
+    parameters:
+      - { name: name, in: path, required: true, schema: { type: string } }
+    put:
+      x-scope: admin
+      description: >-
+        Keeps the end of the transition period of a profile with own passwords in the store; it
+        takes precedence over transition_until. 403 not_allowed without profile.<name>.console =
+        "edit" (an application of the console: without [web.admin] console_apps = true) or with
+        console_read_only = true; the message names the key.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [until], properties: { until: { type: string, format: date-time } } }
+      responses:
+        "204": { description: kept }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    delete:
+      x-scope: admin
+      description: Returns the end of the transition period to transition_until; the same permission as put.
+      responses:
+        "204": { description: returned to the configuration }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/profiles/{name}/test:
     post:
       x-scope: admin
@@ -2322,11 +2460,13 @@ paths:
         Replaces the stored values with the same checks as the console; an absent value goes back
         to the configuration. Everything is checked before anything is written. Emits
         settings_changed with the names of the changed values, never the values. 404 no_store
-        without [store], not_vault for values of vault mode in proxy mode.
+        without [store], not_vault for values of vault mode in proxy mode; 403 not_allowed for a
+        change in a group outside [web.admin] console_edit (the message names the key).
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebSettingsRequest" } } } }
       responses:
         "200": { description: stored, content: { application/json: { schema: { $ref: "#/components/schemas/WebSettings" } } } }
         "400": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
   /v1/store:
@@ -3404,6 +3544,23 @@ paths:
         "400": { $ref: "#/components/responses/Err" }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/console/app-form:
+    get:
+      x-scope: web:admin
+      description: What the form of a new application offers. Role viewer.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [listen, totp]
+                properties:
+                  listen: { type: array, items: { type: string }, description: "the free addresses of [web.admin] console_listen" }
+                  totp: { type: boolean }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
   /v1/web/admin/apps:
     get:
       x-scope: web:admin
@@ -3412,6 +3569,22 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/WebApp" } } } } }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
+    post:
+      x-scope: web:admin
+      description: |
+        Creates an application of the console while [web.admin] console_apps = true (403
+        not_allowed otherwise, SPEC §32.11). The values are checked together with the
+        configuration file as aldap check does; a refusal names the field. The technical password
+        is generated and returned once. Role admin; sensitive action; emits admin_action
+        app_create.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebAppRequest" } } } }
+      responses:
+        "201": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/WebAppPassword" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "409": { description: "exists: the name is taken by the file or by the console", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/web/admin/apps/{profile}:
     get:
       x-scope: web:admin
@@ -3422,6 +3595,99 @@ paths:
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
+    put:
+      x-scope: web:admin
+      parameters: [{ name: profile, in: path, required: true, schema: { type: string } }]
+      description: |
+        Changes an application of the console; the name does not change, the technical password
+        stays. Checked as at creation. Role admin; sensitive action; emits admin_action
+        app_update.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebAppRequest" } } } }
+      responses:
+        "200": { description: changed, content: { application/json: { schema: { $ref: "#/components/schemas/WebApp" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    delete:
+      x-scope: web:admin
+      parameters: [{ name: profile, in: path, required: true, schema: { type: string } }]
+      description: |
+        Deletes an application of the console with its technical password. An application of the
+        file is not deleted (404). Role admin; sensitive action; emits admin_action app_delete.
+      responses:
+        "204": { description: deleted }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/apps/{profile}/console:
+    put:
+      x-scope: web:admin
+      parameters: [{ name: profile, in: path, required: true, schema: { type: string } }]
+      description: |
+        Sets the title, the directory group and the second factor of an application of the file
+        while profile.<name>.console = "edit" (403 not_allowed otherwise, SPEC §32.11); the full
+        set: an absent value returns to the file, a value equal to that of the file is not kept.
+        The group is refused when the filter of the file names it inside OR or NOT. Role admin;
+        sensitive action; emits admin_action app_edit.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebAppValues" } } } }
+      responses:
+        "200": { description: set, content: { application/json: { schema: { $ref: "#/components/schemas/WebApp" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/apps/{profile}/password:
+    post:
+      x-scope: web:admin
+      parameters: [{ name: profile, in: path, required: true, schema: { type: string } }]
+      description: |
+        Reissues the technical password of an application of the console; the old one stops at
+        once. A password set in the configuration file is never reissued (400). Role admin;
+        sensitive action; emits admin_action app_password.
+      responses:
+        "200": { description: reissued, content: { application/json: { schema: { $ref: "#/components/schemas/WebAppPassword" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/apps/{profile}/toml:
+    get:
+      x-scope: web:admin
+      parameters: [{ name: profile, in: path, required: true, schema: { type: string } }]
+      description: |
+        An application of the console as a table of the configuration file, to move it there; no
+        password and no hash. Role viewer.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, required: [name, toml], properties: { name: { type: string }, toml: { type: string } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/console/notice/close:
+    post:
+      x-scope: web:admin
+      description: |
+        Closes the notice of the values that do not apply, for the set the fingerprint names; a
+        changed set opens it again (400 bad_request for another fingerprint). Role admin; emits
+        admin_action notice_close.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [fingerprint], properties: { fingerprint: { type: string } } }
+      responses:
+        "204": { description: closed }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
   /v1/web/admin/apps/{profile}/test:
     post:
       x-scope: web:admin
@@ -3450,7 +3716,8 @@ paths:
       parameters: [{ name: profile, in: path, required: true, schema: { type: string } }]
       description: |
         Sets the end of the transition period of a profile with own passwords; the value is
-        kept in the store and takes precedence over the configuration. Role admin;
+        kept in the store and takes precedence over the configuration while
+        profile.<name>.console = "edit" (403 not_allowed otherwise, SPEC §32.11). Role admin;
         sensitive action.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebTransitionRequest" } } } }
       responses:
@@ -3522,7 +3789,8 @@ paths:
       x-scope: web:admin
       description: |
         Replaces the stored values. Emits settings_changed with the names of the changed
-        values, never the values. Role admin; sensitive action.
+        values, never the values. 403 not_allowed for a change in a group outside [web.admin]
+        console_edit (SPEC §32.11). Role admin; sensitive action.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebSettingsRequest" } } } }
       responses:
         "200": { description: stored, content: { application/json: { schema: { $ref: "#/components/schemas/WebSettings" } } } }

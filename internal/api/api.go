@@ -144,6 +144,12 @@ type Options struct {
 	// is not standalone). It returns migrate.ErrNoSource without a server
 	// in [migration].
 	Capture func(until *time.Time) error
+	// Transition keeps the end of the transition period of a profile in
+	// the store; nil returns it to transition_until (nil func = no own
+	// passwords: 404 not_vault). It returns ErrNotFound for an unknown
+	// profile and ErrNotAllowed without the permission of the file
+	// (SPEC §32.11).
+	Transition func(profile string, until *time.Time) error
 	// Privacy serves /v1/privacy (nil = server.mode is neither vault nor
 	// standalone).
 	Privacy Privacy
@@ -220,6 +226,8 @@ var routeTable = []route{
 	{Route{"GET", "/v1/sync/{profile}/held", ScopeAdmin}, (*Server).handleHeld},
 	{Route{"POST", "/v1/sync/{profile}/held", ScopeAdmin}, (*Server).handleHeldDecide},
 	{Route{"POST", "/v1/profiles/{name}/test", ScopeAdmin}, (*Server).handleTest},
+	{Route{"PUT", "/v1/profiles/{name}/transition", ScopeAdmin}, (*Server).handleTransitionSet},
+	{Route{"DELETE", "/v1/profiles/{name}/transition", ScopeAdmin}, (*Server).handleTransitionReset},
 	{Route{"POST", "/v1/profiles/{name}/record", ScopeAdmin}, (*Server).handleRecord},
 	{Route{"POST", "/v1/baseline/{profile}/learn", ScopeAdmin}, (*Server).handleLearn},
 	{Route{"GET", "/v1/admins", ScopeAdmin}, (*Server).handleAdmins},

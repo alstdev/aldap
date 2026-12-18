@@ -307,3 +307,36 @@ func cmdAppLogins(s *session, _ []string) error {
 	fmt.Fprintf(s.out(), "recorded since %s; the password is never shown\n", fmtTime(ls[0].Since))
 	return nil
 }
+
+// cmdAppTransition sets the last day of the transition period of an
+// application, as the console does: the day ends at 23:59:59 local time.
+func cmdAppTransition(s *session, args []string) error {
+	profile := args[0]
+	var until *time.Time
+	what := "return the end of the transition period of " + profile + " to transition_until of the configuration"
+	if args[1] != "reset" {
+		day, err := time.ParseInLocation(dayLayout, args[1], time.Local)
+		if err != nil {
+			return usagef("app transition: give a day as YYYY-MM-DD, or reset")
+		}
+		end := day.AddDate(0, 0, 1).Add(-time.Second)
+		until = &end
+		what = "end the transition period of " + profile + " with " + day.Format(dayLayout)
+	}
+	c, err := s.client()
+	if err != nil {
+		return err
+	}
+	if err := s.confirm(what); err != nil {
+		return err
+	}
+	if err := c.SetTransition(s.ctx(), profile, until); err != nil {
+		return err
+	}
+	if until == nil {
+		fmt.Fprintf(s.out(), "the end of the transition period of %s is transition_until again\n", profile)
+		return nil
+	}
+	fmt.Fprintf(s.out(), "the transition period of %s ends %s\n", profile, until.Format("2006-01-02 15:04:05 MST"))
+	return nil
+}

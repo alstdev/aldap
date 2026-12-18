@@ -32,6 +32,9 @@ var (
 	// password link for an account with a role in the panel without the
 	// role admin (SPEC §18.5).
 	ErrForbidden = errors.New("forbidden")
+	// ErrNotAllowed: the configuration file does not let the console
+	// change this (SPEC §32.11); the message names the key that would.
+	ErrNotAllowed = errors.New("not allowed by the configuration file")
 )
 
 // Vault is the store and the ALDAP blocks (SPEC §16, §17.4). It follows
@@ -155,6 +158,8 @@ func vaultError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 	case errors.Is(err, ErrForbidden):
 		writeError(w, http.StatusForbidden, "forbidden", err.Error())
+	case errors.Is(err, ErrNotAllowed):
+		writeError(w, http.StatusForbidden, "not_allowed", err.Error())
 	default:
 		backendError(w, err)
 	}

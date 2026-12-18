@@ -1,0 +1,876 @@
+package main
+
+// This file: the applications of the console and the values the console
+// sets over applications of the file (SPEC §32.11). They are kept in the
+// store; every build of a daemon puts the ones the configuration file
+// allows on top of the file, and the merged configuration passes the
+// checks of aldap check or the file applies alone.
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"aldap/internal/api"
+	"aldap/internal/appstore"
+	"aldap/internal/config"
+	"aldap/internal/secret"
+	"aldap/internal/webapi"
+)
+
+// consoleState is what the values of the console did at the build of a
+// daemon.
+type consoleState struct {
+	// file is the configuration of the file; the daemon serves it with
+	// the values of the console that apply.
+	file *config.Config
+	// invalid is why no value of the console applies: together with the
+	// file they fail the checks.
+	invalid string
+}
+
+// keyReadOnly is the setting that forbids every change in the console.
+const keyReadOnly = "[web.admin] console_read_only = true"
+
+// keyConsoleApps is the setting that allows the applications of the
+// console.
+const keyConsoleApps = "[web.admin] console_apps = true"
+
+// placeholderHash stands for the hash of a technical password not made
+// yet while a change is checked; it is never kept.
+const placeholderHash = "$argon2id$v=19$m=65536,t=3,p=4$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+
+// consoleSet is the values of the console a merge uses.
+type consoleSet struct {
+	apps  []appstore.App
+	edits map[string]appstore.Edit
+	// hash returns the hash of the technical password of an application.
+	hash func(name string) (string, error)
+}
+
+// consoleValues reads the values of the console; ok is false without a
+// store, while it is locked and when it keeps none.
+func consoleValues(v *vaultState) (set consoleSet, ok bool, err error) {
+	if v == nil || v.apps == nil || v.Locked() {
+		return consoleSet{}, false, nil
+	}
+	if set.apps, err = v.apps.Apps(); err != nil {
+		return consoleSet{}, false, err
+	}
+	if set.edits, err = v.apps.Edits(); err != nil {
+		return consoleSet{}, false, err
+	}
+	set.hash = func(name string) (string, error) {
+		h, _, err := v.apps.PasswordHash(name)
+		return h, err
+	}
+	return set, len(set.apps)+len(set.edits) > 0, nil
+}
+
+// applyConsole returns file with the values of the console that apply,
+// or file alone and the reason when the merged configuration fails the
+// checks.
+func applyConsole(file *config.Config, v *vaultState, secrets secret.Resolver, log *slog.Logger) (*config.Config, string) {
+	set, ok, err := consoleValues(v)
+	if err != nil {
+		log.Error("the values of the console cannot be read: the configuration file applies alone", "err", err)
+		return file, "the values of the console cannot be read from the store"
+	}
+	if !ok {
+		return file, ""
+	}
+	merged, err := mergeConsole(file, set)
+	if err == nil {
+		err = checkMerged(merged, secrets)
+	}
+	if err != nil {
+		log.Error("the values of the console do not apply: together with the configuration file they fail the checks", "err", err)
+		return file, err.Error()
+	}
+	return merged, ""
+}
+
+// checkMerged runs the checks of aldap check on a merged configuration.
+func checkMerged(cfg *config.Config, secrets secret.Resolver) error {
+	rep := config.Validator{StrictFiles: true, Secrets: secrets}.Validate(cfg)
+	if !rep.OK() {
+		return errors.New(strings.TrimSpace(rep.Error()))
+	}
+	return nil
+}
+
+// mergeConsole puts the values of set that the file allows on top of a
+// copy of file; file itself is not changed.
+func mergeConsole(file *config.Config, set consoleSet) (*config.Config, error) {
+	m := *file
+	changed := false
+	for _, name := range sortedKeys(set.edits) {
+		p := file.Profiles[name]
+		if p == nil || p.FromConsole() || !file.ConsoleMayEdit(name) {
+			continue
+		}
+		pe, err := profileEdit(p, set.edits[name])
+		if err != nil {
+			return nil, fmt.Errorf("profile.%s: %w", name, err)
+		}
+		if err := m.WithConsoleEdit(name, pe); err != nil {
+			return nil, err
+		}
+		changed = true
+	}
+	if file.ConsoleMayCreate() && len(set.apps) > 0 {
+		env, err := appEnv(file)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range set.apps {
+			if appUnapplied(file, a) != "" {
+				continue
+			}
+			text, err := appstore.Table(a, env)
+			if err != nil {
+				return nil, fmt.Errorf("profile.%s: %w", a.Name, err)
+			}
+			if err := m.AddConsoleProfile(a.Name, text); err != nil {
+				return nil, err
+			}
+			h, err := set.hash(a.Name)
+			if err != nil {
+				return nil, fmt.Errorf("profile.%s: the technical password: %w", a.Name, err)
+			}
+			m.Profiles[a.Name].SetConsolePasswordHash(h)
+			changed = true
+		}
+	}
+	if !changed {
+		return file, nil
+	}
+	return &m, nil
+}
+
+// profileEdit turns the values the console set over a profile of the
+// file into the values of the profile.
+func profileEdit(p *config.Profile, e appstore.Edit) (config.ProfileEdit, error) {
+	pe := config.ProfileEdit{Title: e.Title}
+	if e.Group != nil {
+		f, err := appstore.WithGroup(p.Filter, *e.Group)
+		if err != nil {
+			return pe, err
+		}
+		pe.Filter = &f
+	}
+	if e.SecondFactor != nil {
+		sf := "none"
+		if *e.SecondFactor {
+			sf = "totp"
+		}
+		pe.SecondFactor = &sf
+	}
+	return pe, nil
+}
+
+// appUnapplied returns the kind of webapi.Unapplied that keeps an
+// application of the console from applying with the file, "" when it
+// applies.
+func appUnapplied(file *config.Config, a appstore.App) string {
+	switch {
+	case !file.ConsoleMayCreate():
+		return webapi.UnappliedApp
+	case file.Profiles[a.Name] != nil && !file.Profiles[a.Name].FromConsole():
+		return webapi.UnappliedAppName
+	case !slices.Contains(file.Web.Admin.ConsoleListen, a.Listen):
+		return webapi.UnappliedAppListen
+	}
+	return ""
+}
+
+// appEnv describes the directory the applications of the console read.
+func appEnv(cfg *config.Config) (appstore.Env, error) {
+	env := appstore.Env{Mode: cfg.Server.Mode}
+	if env.Mode == "standalone" {
+		env.PersonFilter = config.DefaultOwnFilter
+		return env, nil
+	}
+	name := cfg.Web.Admin.UpstreamName(cfg)
+	u := cfg.Upstreams[name]
+	if u == nil {
+		return env, errors.New("the applications of the console need [web.admin] upstream: the configuration has several upstreams")
+	}
+	env.Upstream, env.Kind = name, u.Kind
+	if u.Kind == "ad" {
+		env.PersonFilter = config.DefaultADFilter
+	}
+	return env, nil
+}
+
+// fileConfig is the configuration of the file of the running daemon.
+func (d *daemon) fileConfig() *config.Config {
+	if d.console.file != nil {
+		return d.console.file
+	}
+	return d.cfg
+}
+
+// permKey is the setting that lets a stored value apply; with
+// console_read_only, the setting to remove.
+func permKey(file *config.Config, key string) (string, bool) {
+	if file.Web.Admin.ConsoleReadOnly {
+		return keyReadOnly, true
+	}
+	return key, false
+}
+
+// Console implements webapi.Panel.
+func (c *controller) Console() webapi.ConsoleInfo {
+	d := c.daemon()
+	file := d.fileConfig()
+	out := webapi.ConsoleInfo{Apps: file.ConsoleMayCreate(), Groups: editableGroups(file), ReadOnly: file.Web.Admin.ConsoleReadOnly}
+	items, err := c.unapplied(d)
+	if err != nil {
+		d.log.Warn("the values of the console that do not apply cannot be listed", "err", err)
+		return out
+	}
+	if len(items) == 0 {
+		return out
+	}
+	fp := fingerprint(items)
+	if closed, err := d.state.vault.apps.NoticeClosed(); err == nil && closed == fp {
+		return out
+	}
+	out.Notice = &webapi.ConsoleNotice{Items: items, Fingerprint: fp}
+	return out
+}
+
+// fingerprint names a set of values that do not apply.
+func fingerprint(items []webapi.Unapplied) string {
+	raw, err := json.Marshal(items)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:8])
+}
+
+// unapplied lists the values kept in the store that do not apply.
+func (c *controller) unapplied(d *daemon) ([]webapi.Unapplied, error) {
+	v := d.state.vault
+	if v == nil || v.Locked() {
+		return nil, nil
+	}
+	file := d.fileConfig()
+	out, err := unappliedGroups(v, file)
+	if err != nil {
+		return nil, err
+	}
+	apps, err := v.apps.Apps()
+	if err != nil {
+		return nil, err
+	}
+	known := func(name string) bool {
+		return file.Profiles[name] != nil || slices.ContainsFunc(apps, func(a appstore.App) bool { return a.Name == name })
+	}
+	if v.twofa != nil {
+		ends, err := v.twofa.TransitionOverrides()
+		if err != nil {
+			return nil, err
+		}
+		for _, name := range sortedKeys(ends) {
+			if known(name) && !file.ConsoleMayEdit(name) {
+				key, ro := permKey(file, appEditKey(file, name))
+				out = append(out, webapi.Unapplied{Kind: webapi.UnappliedTransition, Profile: name, Key: key, ReadOnly: ro})
+			}
+		}
+	}
+	edits, err := v.apps.Edits()
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range sortedKeys(edits) {
+		if p := file.Profiles[name]; p != nil && !file.ConsoleMayEdit(name) {
+			key, ro := permKey(file, editKey(name, p))
+			out = append(out, webapi.Unapplied{Kind: webapi.UnappliedEdit, Profile: name, Key: key, ReadOnly: ro})
+		}
+	}
+	out = append(out, unappliedApps(file, apps)...)
+	if d.console.invalid != "" {
+		out = append(out, webapi.Unapplied{Kind: webapi.UnappliedInvalid, Detail: d.console.invalid})
+	}
+	return out, nil
+}
+
+// unappliedGroups lists the groups of settings with values kept in the
+// store that the file does not let apply.
+func unappliedGroups(v *vaultState, file *config.Config) ([]webapi.Unapplied, error) {
+	var out []webapi.Unapplied
+	for _, g := range config.ConsoleGroups {
+		if !config.GroupInMode(g, file.Server.Mode) || file.ConsoleMayEditGroup(g) {
+			continue
+		}
+		stored, err := groupStored(v, g)
+		if err != nil {
+			return nil, err
+		}
+		if stored {
+			item := webapi.Unapplied{Kind: webapi.UnappliedGroup, Group: g, Key: "[web.admin] console_edit", Value: strconv.Quote(g)}
+			if file.Web.Admin.ConsoleReadOnly {
+				item.Key, item.Value, item.ReadOnly = keyReadOnly, "", true
+			}
+			out = append(out, item)
+		}
+	}
+	return out, nil
+}
+
+// unappliedApps lists the applications of the console that do not apply.
+func unappliedApps(file *config.Config, apps []appstore.App) []webapi.Unapplied {
+	out := make([]webapi.Unapplied, 0, len(apps))
+	for _, a := range apps {
+		item := webapi.Unapplied{Kind: appUnapplied(file, a), Profile: a.Name}
+		switch item.Kind {
+		case "":
+			continue
+		case webapi.UnappliedApp:
+			item.Key, item.ReadOnly = permKey(file, keyConsoleApps)
+		case webapi.UnappliedAppListen:
+			item.Key, item.Value = "[web.admin] console_listen", strconv.Quote(a.Listen)
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
+// appEditKey names the setting that lets the console change the
+// application name: of the file or of the console.
+func appEditKey(file *config.Config, name string) string {
+	if p := file.Profiles[name]; p != nil {
+		return editKey(name, p)
+	}
+	return keyConsoleApps
+}
+
+// groupStored reports values of the group g kept in the store.
+func groupStored(v *vaultState, g string) (bool, error) {
+	switch g {
+	case config.GroupLink:
+		_, ok, err := v.twofa.LinkTTLOverride()
+		return ok, err
+	case config.GroupPolicy:
+		if v.pw == nil {
+			return false, nil
+		}
+		o, err := v.pw.PolicyOverride()
+		return !o.Empty(), err
+	case config.GroupPortal, config.GroupGenerator:
+		if v.pw == nil {
+			return false, nil
+		}
+		o, err := v.pw.PageOverride()
+		if g == config.GroupPortal {
+			return o.PortalSet(), err
+		}
+		return o.GeneratorSet(), err
+	case config.GroupPrivacy:
+		if v.priv == nil {
+			return false, nil
+		}
+		o, err := v.priv.TermsOverride()
+		if err != nil || !o.Empty() {
+			return !o.Empty(), err
+		}
+		return v.priv.DraftSaved()
+	}
+	return false, nil
+}
+
+// CloseNotice implements webapi.Panel.
+func (c *controller) CloseNotice(fp, by string) error {
+	d := c.daemon()
+	v, err := c.consoleVault(d)
+	if err != nil {
+		return err
+	}
+	items, err := c.unapplied(d)
+	if err != nil {
+		return err
+	}
+	if len(items) == 0 || fingerprint(items) != fp {
+		return fmt.Errorf("%w: the notice changed; open the page again", api.ErrBadRequest)
+	}
+	return v.apps.CloseNotice(fp, by)
+}
+
+// consoleVault returns the store of the values of the console, unlocked.
+func (c *controller) consoleVault(d *daemon) (*vaultState, error) {
+	v := d.state.vault
+	switch {
+	case v == nil || v.apps == nil:
+		return nil, api.ErrNoStore
+	case v.Locked():
+		return nil, api.ErrStoreLocked
+	}
+	return v, nil
+}
+
+// AppForm implements webapi.Panel.
+func (c *controller) AppForm() (webapi.AppForm, error) {
+	d := c.daemon()
+	v, err := c.consoleVault(d)
+	if err != nil {
+		return webapi.AppForm{}, err
+	}
+	file := d.fileConfig()
+	if !file.ConsoleMayCreate() {
+		return webapi.AppForm{}, notAllowed(file, keyConsoleApps)
+	}
+	apps, err := v.apps.Apps()
+	if err != nil {
+		return webapi.AppForm{}, err
+	}
+	return webapi.AppForm{Listen: freeListen(file, apps, ""), TOTP: file.Server.Mode != "proxy"}, nil
+}
+
+// freeListen lists the addresses of console_listen no application of
+// the console takes, with the one of the application own.
+func freeListen(file *config.Config, apps []appstore.App, own string) []string {
+	out := []string{}
+	for _, addr := range file.Web.Admin.ConsoleListen {
+		taken := slices.ContainsFunc(apps, func(a appstore.App) bool { return a.Listen == addr && a.Name != own })
+		if !taken {
+			out = append(out, addr)
+		}
+	}
+	return out
+}
+
+// appFromRequest makes an application of the console of a request.
+func appFromRequest(name string, req webapi.AppRequest) appstore.App {
+	attrs := make([]string, 0, len(req.Attrs))
+	for _, a := range req.Attrs {
+		if a = strings.TrimSpace(a); a != "" {
+			attrs = append(attrs, a)
+		}
+	}
+	return appstore.App{Name: name, Title: strings.TrimSpace(req.Title), Listen: strings.TrimSpace(req.Listen), Base: strings.TrimSpace(req.Base),
+		Group: strings.TrimSpace(req.Group), Filter: strings.TrimSpace(req.Filter), Attrs: attrs, SecondFactor: req.SecondFactor,
+		BindDN: strings.TrimSpace(req.BindDN)}
+}
+
+// checkApp checks an application of the console against the file and
+// the other applications: the address, the name and the merged
+// configuration.
+func checkApp(file *config.Config, set consoleSet, a appstore.App, secrets secret.Resolver) error {
+	if err := a.Validate(); err != nil {
+		return badValue(err)
+	}
+	if a.SecondFactor && file.Server.Mode == "proxy" {
+		return &webapi.FieldError{Field: "second_factor", Err: fmt.Errorf("%w: a 2FA code is asked for only with server.mode vault or standalone", api.ErrBadRequest)}
+	}
+	if !slices.Contains(freeListen(file, set.apps, a.Name), a.Listen) {
+		return &webapi.FieldError{Field: "listen", Err: fmt.Errorf("%w: listen: %q is not a free address of [web.admin] console_listen", api.ErrBadRequest, a.Listen)}
+	}
+	merged, err := mergeConsole(file, set)
+	if err == nil {
+		err = checkMerged(merged, secrets)
+	}
+	if err != nil {
+		return withFile(err)
+	}
+	return nil
+}
+
+// withApp returns set with a in place of the application of its name, and
+// the hash of a new one standing in.
+func withApp(set consoleSet, a appstore.App) consoleSet {
+	out := consoleSet{edits: set.edits, apps: make([]appstore.App, 0, len(set.apps)+1)}
+	found := false
+	for _, x := range set.apps {
+		if x.Name == a.Name {
+			x, found = a, true
+		}
+		out.apps = append(out.apps, x)
+	}
+	if !found {
+		out.apps = append(out.apps, a)
+	}
+	out.hash = func(name string) (string, error) {
+		if h, err := set.hash(name); err == nil {
+			return h, nil
+		}
+		return placeholderHash, nil
+	}
+	return out
+}
+
+// consoleChange runs one change of the values of the console: under the
+// lock of configuration changes it checks, writes and reloads; when the
+// reload fails the records of the name are put back.
+func (c *controller) consoleChange(ctx context.Context, name string, write func(v *vaultState) error) error {
+	v, err := c.consoleVault(c.daemon())
+	if err != nil {
+		return err
+	}
+	snap, err := v.apps.Snapshot(name)
+	if err != nil {
+		return err
+	}
+	if err := write(v); err != nil {
+		return err
+	}
+	if err := c.Reload(ctx); err != nil {
+		if rerr := v.apps.Restore(snap); rerr != nil {
+			c.daemon().log.Error("a change of the console could not be undone", "profile", name, "err", rerr)
+		}
+		return fmt.Errorf("%w: the change could not be applied: %v", api.ErrUnavailable, err) //nolint:errorlint // one sentinel, the cause as text
+	}
+	return nil
+}
+
+// CreateApp implements webapi.Panel.
+func (c *controller) CreateApp(ctx context.Context, req webapi.AppRequest, by string) (webapi.AppPassword, error) {
+	c.cfgMu.Lock()
+	defer c.cfgMu.Unlock()
+	d := c.daemon()
+	file := d.fileConfig()
+	if !file.ConsoleMayCreate() {
+		return webapi.AppPassword{}, notAllowed(file, keyConsoleApps)
+	}
+	if err := appstore.ValidName(req.Name); err != nil {
+		return webapi.AppPassword{}, badValue(err)
+	}
+	if file.Profiles[req.Name] != nil {
+		return webapi.AppPassword{}, fmt.Errorf("%w: %q is a profile of the configuration file", api.ErrExists, req.Name)
+	}
+	set, err := c.currentSet(d)
+	if err != nil {
+		return webapi.AppPassword{}, err
+	}
+	if slices.ContainsFunc(set.apps, func(a appstore.App) bool { return a.Name == req.Name }) {
+		return webapi.AppPassword{}, fmt.Errorf("%w: %q is an application of the console", api.ErrExists, req.Name)
+	}
+	a := appFromRequest(req.Name, req)
+	if err := checkApp(file, withApp(set, a), a, c.o.Secrets); err != nil {
+		return webapi.AppPassword{}, err
+	}
+	var pw string
+	err = c.consoleChange(ctx, a.Name, func(v *vaultState) error {
+		var err error
+		pw, err = v.apps.Create(a, by)
+		return appstoreError(err)
+	})
+	if err != nil {
+		return webapi.AppPassword{}, err
+	}
+	return webapi.AppPassword{Name: a.Name, BindDN: a.BindDN, Password: pw}, nil
+}
+
+// UpdateApp implements webapi.Panel.
+func (c *controller) UpdateApp(ctx context.Context, name string, req webapi.AppRequest, by string) (webapi.App, error) {
+	c.cfgMu.Lock()
+	defer c.cfgMu.Unlock()
+	d := c.daemon()
+	file := d.fileConfig()
+	set, err := c.currentSet(d)
+	if err != nil {
+		return webapi.App{}, err
+	}
+	if !slices.ContainsFunc(set.apps, func(a appstore.App) bool { return a.Name == name }) {
+		return webapi.App{}, fmt.Errorf("application %q of the console: %w", name, api.ErrNotFound)
+	}
+	if !file.ConsoleMayCreate() {
+		return webapi.App{}, notAllowed(file, keyConsoleApps)
+	}
+	a := appFromRequest(name, req)
+	if err := checkApp(file, withApp(set, a), a, c.o.Secrets); err != nil {
+		return webapi.App{}, err
+	}
+	err = c.consoleChange(ctx, name, func(v *vaultState) error {
+		_, err := v.apps.Update(a, by)
+		return appstoreError(err)
+	})
+	if err != nil {
+		return webapi.App{}, err
+	}
+	return c.appByName(name), nil
+}
+
+// DeleteApp implements webapi.Panel. The technical password goes with
+// the application.
+func (c *controller) DeleteApp(ctx context.Context, name, by string) error {
+	c.cfgMu.Lock()
+	defer c.cfgMu.Unlock()
+	d := c.daemon()
+	file := d.fileConfig()
+	set, err := c.currentSet(d)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(set.apps, func(a appstore.App) bool { return a.Name == name }) {
+		return fmt.Errorf("application %q of the console: %w", name, api.ErrNotFound)
+	}
+	if !file.ConsoleMayCreate() {
+		return notAllowed(file, keyConsoleApps)
+	}
+	err = c.consoleChange(ctx, name, func(v *vaultState) error {
+		return appstoreError(v.apps.Delete(name))
+	})
+	if err == nil {
+		d.log.Info("application of the console deleted", "profile", name, "by", by)
+	}
+	return err
+}
+
+// ReissueApp implements webapi.Panel: the old password stops once the
+// new configuration serves. A secret of the file is never reissued.
+func (c *controller) ReissueApp(ctx context.Context, name, by string) (webapi.AppPassword, error) {
+	c.cfgMu.Lock()
+	defer c.cfgMu.Unlock()
+	d := c.daemon()
+	file := d.fileConfig()
+	set, err := c.currentSet(d)
+	if err != nil {
+		return webapi.AppPassword{}, err
+	}
+	i := slices.IndexFunc(set.apps, func(a appstore.App) bool { return a.Name == name })
+	if i < 0 {
+		if file.Profiles[name] != nil {
+			return webapi.AppPassword{}, fmt.Errorf("%w: the technical password of %q is set in the configuration file; the console does not change it", api.ErrBadRequest, name)
+		}
+		return webapi.AppPassword{}, fmt.Errorf("application %q of the console: %w", name, api.ErrNotFound)
+	}
+	if !file.ConsoleMayCreate() {
+		return webapi.AppPassword{}, notAllowed(file, keyConsoleApps)
+	}
+	var pw string
+	err = c.consoleChange(ctx, name, func(v *vaultState) error {
+		var err error
+		pw, err = v.apps.Reissue(name, by)
+		return appstoreError(err)
+	})
+	if err != nil {
+		return webapi.AppPassword{}, err
+	}
+	return webapi.AppPassword{Name: name, BindDN: set.apps[i].BindDN, Password: pw}, nil
+}
+
+// EditApp implements webapi.Panel: the values over an application of the
+// file. A value equal to the one of the file is not kept.
+func (c *controller) EditApp(ctx context.Context, name string, req webapi.EditRequest, by string) (webapi.App, error) {
+	c.cfgMu.Lock()
+	defer c.cfgMu.Unlock()
+	d := c.daemon()
+	file := d.fileConfig()
+	p := file.Profiles[name]
+	if p == nil {
+		return webapi.App{}, fmt.Errorf("application %q of the configuration file: %w", name, api.ErrNotFound)
+	}
+	if !file.ConsoleMayEdit(name) {
+		return webapi.App{}, notAllowed(file, editKey(name, p))
+	}
+	set, err := c.currentSet(d)
+	if err != nil {
+		return webapi.App{}, err
+	}
+	e, err := editOf(p, req)
+	if err != nil {
+		return webapi.App{}, err
+	}
+	if err := e.Validate(); err != nil {
+		return webapi.App{}, badValue(err)
+	}
+	edits := make(map[string]appstore.Edit, len(set.edits)+1)
+	for k, x := range set.edits {
+		edits[k] = x
+	}
+	if e.Empty() {
+		delete(edits, name)
+	} else {
+		edits[name] = e
+	}
+	set.edits = edits
+	merged, err := mergeConsole(file, set)
+	if err == nil {
+		err = checkMerged(merged, c.o.Secrets)
+	}
+	if err != nil {
+		return webapi.App{}, withFile(err)
+	}
+	err = c.consoleChange(ctx, name, func(v *vaultState) error {
+		return appstoreError(v.apps.SetEdit(name, e, by))
+	})
+	if err != nil {
+		return webapi.App{}, err
+	}
+	return c.appByName(name), nil
+}
+
+// editOf turns a request into the values kept: a value equal to the one
+// of the file is dropped.
+func editOf(p *config.Profile, req webapi.EditRequest) (appstore.Edit, error) {
+	var e appstore.Edit
+	if req.Title != nil {
+		if t := strings.TrimSpace(*req.Title); t != p.Title {
+			e.Title = &t
+		}
+	}
+	if req.Group != nil {
+		cur, ok := appstore.GroupOf(p.Filter)
+		g := strings.TrimSpace(*req.Group)
+		switch {
+		case !ok:
+			return e, &webapi.FieldError{Field: "group", Err: fmt.Errorf("%w: the filter of the configuration file names several groups or a group inside OR or NOT; the console does not change the group", api.ErrBadRequest)}
+		case !strings.EqualFold(g, cur):
+			e.Group = &g
+		}
+	}
+	if req.SecondFactor != nil && *req.SecondFactor != (p.SecondFactor == "totp") {
+		sf := *req.SecondFactor
+		e.SecondFactor = &sf
+	}
+	return e, nil
+}
+
+// currentSet reads the values of the console for a change.
+func (c *controller) currentSet(d *daemon) (consoleSet, error) {
+	v, err := c.consoleVault(d)
+	if err != nil {
+		return consoleSet{}, err
+	}
+	set, _, err := consoleValues(v)
+	return set, err
+}
+
+// badValue refuses a value of the console that does not pass the checks
+// of the store of applications, naming its field.
+func badValue(err error) error {
+	out := fmt.Errorf("%w: %v", api.ErrBadRequest, err) //nolint:errorlint // one sentinel, the cause as text
+	var fe *appstore.FieldError
+	if errors.As(err, &fe) {
+		return &webapi.FieldError{Field: fe.Field, Err: out}
+	}
+	return out
+}
+
+// withFile refuses values that do not pass the checks together with the
+// configuration file.
+func withFile(err error) error {
+	return &webapi.FieldError{Field: webapi.FieldConfig,
+		Err: fmt.Errorf("%w: together with the configuration file: %v", api.ErrBadRequest, err)} //nolint:errorlint // one sentinel, the cause as text
+}
+
+// appstoreError maps the errors of the store of applications.
+func appstoreError(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, appstore.ErrNotFound):
+		return fmt.Errorf("%w: %v", api.ErrNotFound, err) //nolint:errorlint // one sentinel, the cause as text
+	case errors.Is(err, appstore.ErrExists):
+		return fmt.Errorf("%w: %v", api.ErrExists, err) //nolint:errorlint // one sentinel, the cause as text
+	case errors.Is(err, appstore.ErrInvalid):
+		return badValue(err)
+	}
+	return err
+}
+
+// appByName returns the application name as the running daemon lists
+// it.
+func (c *controller) appByName(name string) webapi.App {
+	for _, a := range c.Apps() {
+		if a.Name == name {
+			return a
+		}
+	}
+	return webapi.App{ProfileInfo: api.ProfileInfo{Name: name}}
+}
+
+// ExportApp implements webapi.Panel: an application of the console as a
+// table of the configuration file, without its password.
+func (c *controller) ExportApp(name string) (webapi.AppExport, error) {
+	d := c.daemon()
+	v, err := c.consoleVault(d)
+	if err != nil {
+		return webapi.AppExport{}, err
+	}
+	a, err := v.apps.App(name)
+	if err != nil {
+		return webapi.AppExport{}, appstoreError(err)
+	}
+	env, err := appEnv(d.fileConfig())
+	if err != nil {
+		return webapi.AppExport{}, fmt.Errorf("%w: %v", api.ErrBadRequest, err) //nolint:errorlint // one sentinel, the cause as text
+	}
+	text, err := appstore.Export(a, env)
+	if err != nil {
+		return webapi.AppExport{}, err
+	}
+	return webapi.AppExport{Name: name, TOML: text}, nil
+}
+
+// appConsole describes what the console may do with an application.
+func (d *daemon) appConsole(name string) webapi.AppConsole {
+	file := d.fileConfig()
+	out := webapi.AppConsole{Origin: webapi.OriginFile, TOTP: file.Server.Mode != "proxy"}
+	v := d.state.vault
+	var apps []appstore.App
+	var edits map[string]appstore.Edit
+	if v != nil && v.apps != nil && !v.Locked() {
+		apps, _ = v.apps.Apps()   //nolint:errcheck // without them the page shows the file
+		edits, _ = v.apps.Edits() //nolint:errcheck // without them the page shows the file
+	}
+	if p := file.Profiles[name]; p != nil {
+		out.Editable = file.ConsoleMayEdit(name) && v != nil
+		if !out.Editable {
+			out.Key, out.ReadOnly = permKey(file, editKey(name, p))
+		}
+		group, ok := appstore.GroupOf(p.Filter)
+		totp := p.SecondFactor == "totp"
+		out.File = &webapi.AppValues{Title: &p.Title, Group: &group, SecondFactor: &totp}
+		out.GroupFixed = !ok
+		out.SecretInFile = p.ClientBind.PasswordSource().IsSet() || p.ClientBind.PasswordHash.IsSet()
+		if e, ok := edits[name]; ok {
+			out.Stored = &webapi.AppValues{Title: e.Title, Group: e.Group, SecondFactor: e.SecondFactor}
+		}
+		return out
+	}
+	out.Origin = webapi.OriginConsole
+	out.Editable = file.ConsoleMayCreate()
+	if !out.Editable {
+		out.Key, out.ReadOnly = permKey(file, keyConsoleApps)
+	}
+	if i := slices.IndexFunc(apps, func(a appstore.App) bool { return a.Name == name }); i >= 0 {
+		a := apps[i]
+		out.App = &a
+		out.Listen = freeListen(file, apps, name)
+	}
+	return out
+}
+
+// consoleReloadTimeout bounds the reload that applies the values of the
+// console once the store is unlocked.
+const consoleReloadTimeout = time.Minute
+
+// watchUnlock makes the controller reload once the store is unlocked
+// and keeps values of the console: before, the file applied alone.
+func (c *controller) watchUnlock(v *vaultState) {
+	f := func() {
+		if _, ok, err := consoleValues(v); err != nil || !ok {
+			return
+		}
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), consoleReloadTimeout)
+			defer cancel()
+			if err := c.Reload(ctx); err != nil {
+				c.daemon().log.Error("the values of the console are not applied after the unlock", "err", err)
+			}
+		}()
+	}
+	v.onUnlock.Store(&f)
+}

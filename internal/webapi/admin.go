@@ -85,6 +85,9 @@ type SessionInfo struct {
 	// Privacy tells that the personal data section exists (server.mode =
 	// vault or standalone); its pages are for the role admin.
 	Privacy bool `json:"privacy,omitempty"`
+	// Console is what the configuration file lets the console change and
+	// the notice of the values that do not apply (SPEC §32.11).
+	Console *ConsoleInfo `json:"console,omitempty"`
 }
 
 // Login is the answer to a sign-in: the only place the session identifier
@@ -120,6 +123,10 @@ func (s *Server) info(c *call, sess *session, now time.Time) SessionInfo {
 	if until := confirmUntil(c, sess); s.o.Own != nil && until.After(now) {
 		until = until.UTC()
 		out.ConfirmUntil = &until
+	}
+	if s.o.Panel != nil {
+		ci := s.o.Panel.Console()
+		out.Console = &ci
 	}
 	return out
 }

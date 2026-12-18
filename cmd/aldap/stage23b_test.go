@@ -29,6 +29,11 @@ import (
 	"aldap/internal/webapi"
 )
 
+// consoleEdit continues [web.admin]: the console may change every group
+// of settings (SPEC §32.11).
+const consoleEdit = `console_edit = ["portal", "policy", "generator", "link", "privacy"]
+`
+
 // roleGroups continues [web.admin] with the three role groups of the
 // fixture: Directors (alice.adams, frank.foster), Managers (bob.brown,
 // dan.davis, hank.hill, olga.owens) and Staff (grace.green, the disabled
@@ -292,7 +297,7 @@ func (p *panelRun) wantAction(t *testing.T, line string) {
 // link an administrator created; the password is checked by a bind to the
 // directory; the role bounds the actions; a block ends the session.
 func TestStage23b_DirectoryAdmins_Proxy(t *testing.T) {
-	p := startPanel(t, "proxy", "")
+	p := startPanel(t, "proxy", "console_edit = [\"link\"]\n")
 	status, raw := p.call(t, http.MethodGet, "/v1/web/admin/info", webCall{})
 	var info webapi.AdminInfo
 	if err := json.Unmarshal(raw, &info); status != http.StatusOK || err != nil || info.Password != webapi.PasswordDirectory || len(info.Kinds) != 2 {
@@ -568,7 +573,7 @@ func TestStage23b_DirectoryAdmins_Vault(t *testing.T) {
 // changes is kept in the store, is in force after a restart, and
 // settings_changed names the keys without their values.
 func TestStage23b_SettingsSurviveRestart(t *testing.T) {
-	p := startPanel(t, "vault", "")
+	p := startPanelApp(t, "vault", consoleEdit, "console = \"edit\"\n")
 	ctx := context.Background()
 	em := p.rescue(t)
 	var st webapi.Settings

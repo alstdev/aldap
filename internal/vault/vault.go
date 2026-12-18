@@ -61,6 +61,31 @@ type Config struct {
 	// Page holds the settings of the user page from the configuration
 	// ([vault.generator], [web.portal]); the store may override each.
 	Page Page
+	// Applies names the values kept in the store that apply.
+	Applies Applies
+}
+
+// Applies says which values kept in the store apply: those the
+// configuration file allows the console to change (SPEC §32.11). A value
+// that does not apply stays in the store.
+type Applies struct {
+	// Portal: the organization name, the subtitle, the IT contacts and
+	// the terms of use of the user page; Policy: the password rules;
+	// Generator: the password generator; Link: the lifetime of links.
+	Portal, Policy, Generator, Link bool
+	// Transition reports the profiles whose end of the transition period
+	// kept in the store applies; nil: none.
+	Transition func(profile string) bool
+}
+
+// AllApply is Applies with every value of the store in force.
+func AllApply() Applies {
+	return Applies{Portal: true, Policy: true, Generator: true, Link: true, Transition: func(string) bool { return true }}
+}
+
+// transition reports whether the stored end of the profile applies.
+func (a Applies) transition(profile string) bool {
+	return a.Transition != nil && a.Transition(profile)
 }
 
 // Bounds of [vault.link] (SPEC §18.5).

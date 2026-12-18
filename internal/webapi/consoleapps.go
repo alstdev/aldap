@@ -1,0 +1,342 @@
+package webapi
+
+// This file: the applications of the console and the values the console
+// keeps that do not apply (SPEC §32.11).
+
+import (
+	"context"
+	"net/http"
+	"strings"
+
+	"aldap/internal/appstore"
+)
+
+// Admin actions of the applications of the console (SPEC §32.11).
+const (
+	ActionAppCreate   = "app_create"
+	ActionAppUpdate   = "app_update"
+	ActionAppEdit     = "app_edit"
+	ActionAppDelete   = "app_delete"
+	ActionAppPassword = "app_password"
+	ActionNoticeClose = "notice_close"
+)
+
+// Origins of an application.
+const (
+	OriginFile    = "file"
+	OriginConsole = "console"
+)
+
+// Kinds of a value that does not apply.
+const (
+	// UnappliedGroup: a group of settings without console_edit.
+	UnappliedGroup = "group"
+	// UnappliedTransition: an end of the transition period of an
+	// application the console may not change.
+	UnappliedTransition = "transition"
+	// UnappliedEdit: values over an application of the file the console
+	// may not change.
+	UnappliedEdit = "edit"
+	// UnappliedApp: an application of the console while console_apps
+	// does not allow them.
+	UnappliedApp = "app"
+	// UnappliedAppName: an application of the console whose name the
+	// configuration file now uses.
+	UnappliedAppName = "app_name"
+	// UnappliedAppListen: an application of the console whose address is
+	// no longer in console_listen.
+	UnappliedAppListen = "app_listen"
+	// UnappliedInvalid: together with the configuration file the values
+	// of the console fail the checks of aldap check.
+	UnappliedInvalid = "invalid"
+)
+
+// ConsoleInfo is what the configuration file lets the console change and
+// the values the console keeps that do not apply.
+type ConsoleInfo struct {
+	// Apps: the console may create applications.
+	Apps bool `json:"apps"`
+	// Groups are the groups of settings the console may change.
+	Groups []string `json:"groups"`
+	// ReadOnly: [web.admin] console_read_only forbids every change.
+	ReadOnly bool `json:"read_only"`
+	// Notice lists the values that do not apply while an administrator
+	// has not closed it; absent otherwise.
+	Notice *ConsoleNotice `json:"notice,omitempty"`
+}
+
+// ConsoleNotice is the pinned notice of the console.
+type ConsoleNotice struct {
+	Items []Unapplied `json:"items"`
+	// Fingerprint names the set; closing the notice closes this set only.
+	Fingerprint string `json:"fingerprint"`
+}
+
+// Unapplied is a value kept in the store that does not apply.
+type Unapplied struct {
+	Kind    string `json:"kind"`
+	Group   string `json:"group,omitempty"`
+	Profile string `json:"profile,omitempty"`
+	// Key is the setting of the configuration file that lets the value
+	// apply; with ReadOnly it is the setting to remove. Value is what to
+	// add to the list Key names (kinds group and app_listen).
+	Key      string `json:"key,omitempty"`
+	Value    string `json:"value,omitempty"`
+	ReadOnly bool   `json:"read_only,omitempty"`
+	// Detail is the error of the checks (kind invalid).
+	Detail string `json:"detail,omitempty"`
+}
+
+// NoticeCloseRequest closes the notice of one set of values.
+type NoticeCloseRequest struct {
+	Fingerprint string `json:"fingerprint"`
+}
+
+// ConsoleApp is an application created in the console; the technical
+// password is never in it.
+type ConsoleApp = appstore.App
+
+// AppRequest creates or changes an application of the console. The name
+// is given at creation only.
+type AppRequest struct {
+	Name         string   `json:"name,omitempty"`
+	Title        string   `json:"title"`
+	Listen       string   `json:"listen"`
+	Base         string   `json:"base"`
+	Group        string   `json:"group"`
+	Filter       string   `json:"filter"`
+	Attrs        []string `json:"attrs"`
+	SecondFactor bool     `json:"second_factor"`
+	BindDN       string   `json:"bind_dn"`
+}
+
+// AppPassword is a technical password, given once: at creation and at a
+// reissue.
+type AppPassword struct {
+	Name     string `json:"name"`
+	BindDN   string `json:"bind_dn"`
+	Password string `json:"password"`
+}
+
+// AppValues are the values the console changes over an application of
+// the file; nil: not set.
+type AppValues struct {
+	Title        *string `json:"title,omitempty"`
+	Group        *string `json:"group,omitempty"`
+	SecondFactor *bool   `json:"second_factor,omitempty"`
+}
+
+// EditRequest sets the values of the console over an application of the
+// file; nil returns the value of the file.
+type EditRequest = AppValues
+
+// AppConsole is what the console may do with an application.
+type AppConsole struct {
+	Origin string `json:"origin"`
+	// Editable: the console may change the application now.
+	Editable bool `json:"editable"`
+	// Key is the setting of the configuration file that would let the
+	// console change it; ReadOnly: the setting to remove.
+	Key      string `json:"key,omitempty"`
+	ReadOnly bool   `json:"read_only,omitempty"`
+	// App is the application of the console (origin console).
+	App *ConsoleApp `json:"app,omitempty"`
+	// File holds the values of the file and Stored those the console set
+	// over them (origin file).
+	File   *AppValues `json:"file,omitempty"`
+	Stored *AppValues `json:"stored,omitempty"`
+	// GroupFixed: the filter of the file names several groups or one
+	// inside OR or NOT; the console does not change the group.
+	GroupFixed bool `json:"group_fixed,omitempty"`
+	// SecretInFile: the technical password is set in the configuration
+	// file; the console never changes it.
+	SecretInFile bool `json:"secret_in_file,omitempty"`
+	// Listen lists the addresses the application may take (origin
+	// console): its own and the free ones of console_listen.
+	Listen []string `json:"listen,omitempty"`
+	// TOTP: the application may ask for a 2FA code (server.mode vault or
+	// standalone).
+	TOTP bool `json:"totp"`
+}
+
+// AppForm is what the form of a new application offers.
+type AppForm struct {
+	// Listen are the free addresses of console_listen.
+	Listen []string `json:"listen"`
+	// TOTP: a 2FA code may be asked for.
+	TOTP bool `json:"totp"`
+}
+
+// AppExport is an application of the console as a table of the
+// configuration file.
+type AppExport struct {
+	Name string `json:"name"`
+	TOML string `json:"toml"`
+}
+
+// Consoles is what the daemon provides for the applications of the
+// console; the Panel implements it.
+type Consoles interface {
+	// Console reports what the configuration file lets the console
+	// change and the values kept that do not apply.
+	Console() ConsoleInfo
+	// CloseNotice closes the notice of the set fingerprint names.
+	CloseNotice(fingerprint, by string) error
+	AppForm() (AppForm, error)
+	CreateApp(ctx context.Context, req AppRequest, by string) (AppPassword, error)
+	UpdateApp(ctx context.Context, name string, req AppRequest, by string) (App, error)
+	EditApp(ctx context.Context, name string, req EditRequest, by string) (App, error)
+	DeleteApp(ctx context.Context, name, by string) error
+	ReissueApp(ctx context.Context, name, by string) (AppPassword, error)
+	ExportApp(name string) (AppExport, error)
+}
+
+func (s *Server) handleNoticeClose(w http.ResponseWriter, r *http.Request, c *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	var req NoticeCloseRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	if req.Fingerprint == "" || len(req.Fingerprint) > 64 {
+		writeError(w, http.StatusBadRequest, "bad_request", "fingerprint is required")
+		return
+	}
+	if err := p.CloseNotice(req.Fingerprint, c.sess.account); err != nil {
+		s.panelError(w, err)
+		return
+	}
+	s.action(c, ActionNoticeClose, "")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleAppForm(w http.ResponseWriter, _ *http.Request, _ *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	out, err := p.AppForm()
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	writeJSON(w, out)
+}
+
+func (s *Server) handleAppCreate(w http.ResponseWriter, r *http.Request, c *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	var req AppRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	req.Name = strings.TrimSpace(req.Name)
+	out, err := p.CreateApp(r.Context(), req, c.sess.account)
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	s.action(c, ActionAppCreate, out.Name)
+	writeJSONStatus(w, http.StatusCreated, out)
+}
+
+func (s *Server) handleAppUpdate(w http.ResponseWriter, r *http.Request, c *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	var req AppRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	if req.Name != "" && req.Name != c.params["profile"] {
+		writeError(w, http.StatusBadRequest, "bad_request", "the name of an application does not change")
+		return
+	}
+	out, err := p.UpdateApp(r.Context(), c.params["profile"], req, c.sess.account)
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	s.action(c, ActionAppUpdate, out.Name)
+	writeJSON(w, out)
+}
+
+func (s *Server) handleAppEdit(w http.ResponseWriter, r *http.Request, c *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	var req EditRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	out, err := p.EditApp(r.Context(), c.params["profile"], req, c.sess.account)
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	s.action(c, ActionAppEdit, out.Name)
+	writeJSON(w, out)
+}
+
+func (s *Server) handleAppDelete(w http.ResponseWriter, r *http.Request, c *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	name := c.params["profile"]
+	if err := p.DeleteApp(r.Context(), name, c.sess.account); err != nil {
+		s.panelError(w, err)
+		return
+	}
+	s.action(c, ActionAppDelete, name)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleAppPassword(w http.ResponseWriter, r *http.Request, c *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	out, err := p.ReissueApp(r.Context(), c.params["profile"], c.sess.account)
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	s.action(c, ActionAppPassword, out.Name)
+	writeJSON(w, out)
+}
+
+func (s *Server) handleAppExport(w http.ResponseWriter, _ *http.Request, c *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	out, err := p.ExportApp(c.params["profile"])
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	writeJSON(w, out)
+}
+
+// FieldConfig names a refusal of values that are valid on their own but
+// not together with the configuration file.
+const FieldConfig = "config"
+
+// FieldError is a refused value of a change of the console: Field names
+// its key in the request, or FieldConfig. Err wraps api.ErrBadRequest.
+type FieldError struct {
+	Field string
+	Err   error
+}
+
+func (e *FieldError) Error() string { return e.Err.Error() }
+
+// Unwrap returns the cause.
+func (e *FieldError) Unwrap() error { return e.Err }

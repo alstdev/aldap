@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"aldap/internal/api"
+	"aldap/internal/appstore"
 	"aldap/internal/config"
 	"aldap/internal/directory"
 	"aldap/internal/dirstate"
@@ -155,6 +156,11 @@ type vaultState struct {
 	// adminGroups its role groups (role → DN); guarded by adminMu.
 	adminUp     string
 	adminGroups map[string]string
+	// apps keeps the applications of the console and the values the
+	// console sets over applications of the file (SPEC §32.11);
+	// onUnlock, set by the controller, applies them once the store opens.
+	apps     *appstore.Service
+	onUnlock atomic.Pointer[func()]
 }
 
 // vaultClock is the clock of what the store checks by time: links and
@@ -176,6 +182,7 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 	v.blocks = dirstate.New(st, dirstate.Options{Events: ev, Logger: log})
 	v.plog = privacy.NewLog(st, vaultClock)
 	v.activity = dirstate.NewActivity(st, vaultClock)
+	v.apps = appstore.New(st, appstore.Options{Now: vaultClock})
 	fail := func(err error) (*vaultState, error) {
 		v.cancel()
 		_ = st.Close() //nolint:errcheck // the open error is the one to report
@@ -526,6 +533,10 @@ func (v *vaultState) unlocked() {
 	v.keys.load()
 	v.rebuildLost()
 	v.loadReplicas()
+	v.apps.Forget()
+	if f := v.onUnlock.Load(); f != nil {
+		(*f)()
+	}
 	select {
 	case v.adminKick <- struct{}{}:
 	default:
@@ -673,7 +684,7 @@ func (v *vaultState) commit(cfg *config.Config, log *slog.Logger) {
 		}
 	}
 	if v.priv != nil {
-		if err := v.priv.Reload(privacy.Config{Mode: cfg.Server.Mode, Terms: cfg.Privacy}); err != nil {
+		if err := v.priv.Reload(privacyConfig(cfg)); err != nil {
 			log.Error("[privacy] settings not applied", "err", err) // validated with the configuration
 		}
 	}
@@ -817,6 +828,7 @@ func (v *vaultState) loadBreached(path string) (*vault.Breached, error) {
 func (v *vaultState) vaultConfig(cfg *config.Config) (vault.Config, error) {
 	vc := vaultSettings(cfg.Vault)
 	vc.Page = pageSettings(cfg)
+	vc.Applies = vaultApplies(cfg)
 	if cfg.Server.Mode == "vault" || cfg.Server.Mode == "standalone" {
 		list, err := v.loadBreached(cfg.Vault.Policy.BreachedFile)
 		if err != nil {
@@ -828,6 +840,13 @@ func (v *vaultState) vaultConfig(cfg *config.Config) (vault.Config, error) {
 		return vc, fmt.Errorf("vault: %w", err)
 	}
 	return vc, nil
+}
+
+// vaultApplies names the values kept in the store that apply: the ones
+// the console may change now (SPEC §32.11).
+func vaultApplies(cfg *config.Config) vault.Applies {
+	return vault.Applies{Portal: cfg.ConsoleMayEditGroup(config.GroupPortal), Policy: cfg.ConsoleMayEditGroup(config.GroupPolicy),
+		Generator: cfg.ConsoleMayEditGroup(config.GroupGenerator), Link: cfg.ConsoleMayEditGroup(config.GroupLink), Transition: cfg.ConsoleMayEdit}
 }
 
 // vaultSettings maps [vault] without the breached list. Values outside

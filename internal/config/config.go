@@ -376,13 +376,21 @@ type WebAdmin struct {
 	AdminGroup    string `toml:"admin_group" doc:"DN of the directory group whose members (nested included) have the admin role; needs [store]."`
 	OperatorGroup string `toml:"operator_group" doc:"DN of the group of the operator role; needs [store]."`
 	ViewerGroup   string `toml:"viewer_group" doc:"DN of the group of the viewer role; needs [store]."`
+	// UserFields are the attributes of a person the console shows (SPEC
+	// §32.10), read from the directory copies only.
+	UserFields []string `toml:"user_fields" doc:"Attributes of a person the console shows, read from the directory copies only: the first two under the user name in the list of users, all of them on the card. An attribute no copy keeps is not shown (aldap check warns). Passwords and their hashes are never shown."`
 	// IncludeDisabled keeps in the selection the members of the role
 	// groups that the directory marks as disabled or whose end has passed
 	// (SPEC §32.3).
-	// UserFields are the attributes of a person the console shows (SPEC
-	// §32.10), read from the directory copies only.
-	UserFields      []string `toml:"user_fields" doc:"Attributes of a person the console shows, read from the directory copies only: the first two under the user name in the list of users, all of them on the card. An attribute no copy keeps is not shown (aldap check warns). Passwords and their hashes are never shown."`
-	IncludeDisabled bool     `toml:"include_disabled" doc:"Keep in the selection of administrators the members of the role groups that are disabled in the directory or whose end has passed. Default false: the selection neither reads nor keeps them."`
+	IncludeDisabled bool `toml:"include_disabled" doc:"Keep in the selection of administrators the members of the role groups that are disabled in the directory or whose end has passed. Default false: the selection neither reads nor keeps them."`
+
+	// ConsoleApps, ConsoleEdit and ConsoleReadOnly are what the console may
+	// change (SPEC §32.11); without them it only shows. ConsoleListen are
+	// the addresses an application created in the console may listen on.
+	ConsoleApps     bool     `toml:"console_apps" doc:"The console may create applications; they are kept in the store and apply only while this is true (needs [store])."`
+	ConsoleEdit     []string `toml:"console_edit" doc:"Groups of settings the console may change: portal (organization name, header subtitle, IT contacts, terms of use), policy (password rules), generator (password generator), link (lifetime of links), privacy (data controller, contact, terms of keeping data, texts of the data processing notice). A value of another group saved in the console earlier does not apply."`
+	ConsoleReadOnly bool     `toml:"console_read_only" doc:"The console only shows: it overrides console_apps, console_edit and profile.<name>.console, and no value saved in the console applies."`
+	ConsoleListen   []string `toml:"console_listen" doc:"Addresses (host:port) an application created in the console may listen on; each serves one application. Ports of the file are not offered."`
 
 	EmergencyUser             string        `toml:"emergency_user" doc:"Name of the emergency administrator (role admin); works without [store] and without the directory. Set together with the password hash and the 2FA secret."`
 	EmergencyPasswordHash     secret.Inline `toml:"emergency_password_hash" doc:"argon2id hash ($argon2id$...) of the emergency administrator's password, inline (warned). Rendered as *** like a secret."`
@@ -687,10 +695,13 @@ type Profile struct {
 	// IncludeDisabled is left out of the JSON form while false, so the
 	// copy on disk of an earlier version is read after an update and the
 	// first sync tells the accounts that left it (SPEC §32.3).
-	IncludeDisabled    bool              `toml:"include_disabled" json:",omitempty" doc:"Keep in the copy of the profile the accounts that are disabled in the directory or whose end has passed (needs server.mode = vault). Default false: the copy neither reads nor keeps them, and the application does not see them."`
+	IncludeDisabled bool `toml:"include_disabled" json:",omitempty" doc:"Keep in the copy of the profile the accounts that are disabled in the directory or whose end has passed (needs server.mode = vault). Default false: the copy neither reads nor keeps them, and the application does not see them."`
+	// Console is what the console may change of the profile (SPEC §32.11);
+	// left out of the JSON form, which names the copy of the profile.
+	Console            string            `toml:"console" json:"-" doc:"read or edit: with edit the console changes the title, the directory group, the second factor and the end of the transition period of the application; its values apply on top of the file. Default read."`
 	SecondFactor       string            `toml:"second_factor" doc:"none or totp: with totp the bind password is the own password followed by the six digits of the 2FA code, and an account without 2FA is refused (needs auth = local)."`
 	TOTPReuseWindow    Duration          `toml:"totp_reuse_window" doc:"With second_factor = totp: how long the same password and code is accepted again from the same client address, for applications that repeat the bind with stored credentials (0s-24h). 0s: every bind needs a fresh code."`
-	TransitionUntil    string            `toml:"transition_until" doc:"End of the transition period (RFC 3339, e.g. 2027-03-01T00:00:00Z; needs auth = local): until then an account without an own password is checked by the directory. Empty: no transition period. A date set in the administrator panel takes precedence."`
+	TransitionUntil    string            `toml:"transition_until" doc:"End of the transition period (RFC 3339, e.g. 2027-03-01T00:00:00Z; needs auth = local): until then an account without an own password is checked by the directory. Empty: no transition period. A date set in the console takes precedence while console = \"edit\"."`
 	Mock               Mock              `toml:"mock" doc:"Mock mode source."`
 	VirtualBase        string            `toml:"virtual_base" doc:"DN the client sees; all DNs are rewritten under it and bases outside it get noSuchObject."`
 	Bases              []string          `toml:"bases" doc:"Real upstream subtrees searched for users."`

@@ -87,6 +87,8 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 		"POST /v1/upstreams/":           `{"status":"check started"}`,
 		"PUT /v1/dir/import/capture":    ``,
 		"DELETE /v1/dir/import/capture": ``,
+		"PUT /v1/profiles/":             ``,
+		"DELETE /v1/profiles/":          ``,
 		"GET /healthz":                  `{"status":"ok"}`,
 		"GET /readyz":                   `{"status":"ready"}`,
 		"GET /metrics":                  "# HELP aldap_up 1\naldap_up 1\n",
@@ -304,6 +306,8 @@ func TestCLI_Mutating(t *testing.T) {
 		{"upstreams_check_all", []string{"upstreams", "check"}, "POST /v1/upstreams/ad/check", "", "check of ad started"},
 		{"capture", []string{"dir", "capture", "2027-03-31"}, "PUT /v1/dir/import/capture", "", "passwords are kept at sign-in until 2027-03-31 23:59:59"},
 		{"capture_reset", []string{"dir", "capture", "reset"}, "DELETE /v1/dir/import/capture", "", "is migration.capture_until again"},
+		{"transition", []string{"app", "transition", "app", "2027-03-31"}, "PUT /v1/profiles/app/transition", "", "the transition period of app ends 2027-03-31 23:59:59"},
+		{"transition_reset", []string{"app", "transition", "app", "reset"}, "DELETE /v1/profiles/app/transition", "", "of app is transition_until again"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFakeAPI(t)
@@ -431,6 +435,38 @@ func TestCLI_JSONOutput(t *testing.T) {
 
 // TestCLI_DirCapture: the day ends at 23:59:59 local time, as in the
 // console; anything but a day or reset is a usage error and sends nothing.
+// TestCLI_AppTransition: the day ends at 23:59:59 local time, as in the
+// console; a wrong day sends nothing; a refusal of the core is an error.
+func TestCLI_AppTransition(t *testing.T) {
+	f := newFakeAPI(t)
+	if r := f.run(t, "", false, "app", "transition", "app", "2027-03-31", "--yes"); r.code != 0 {
+		t.Fatalf("transition: %+v", r)
+	}
+	calls := f.calls("PUT /v1/profiles/app/transition")
+	if len(calls) != 1 {
+		t.Fatalf("calls %v", calls)
+	}
+	want := time.Date(2027, 3, 31, 23, 59, 59, 0, time.Local).UTC().Format(time.RFC3339)
+	if calls[0].body != `{"until":"`+want+`"}` {
+		t.Errorf("body %s, want until %s", calls[0].body, want)
+	}
+	for _, arg := range []string{"tomorrow", "2027-02-30", "31.03.2027", ""} {
+		if r := f.run(t, "", false, "app", "transition", "app", arg, "--yes"); r.code != exitUsage {
+			t.Errorf("%q: %+v", arg, r)
+		}
+	}
+	if r := f.run(t, "", false, "app", "transition", "app", "--yes"); r.code != exitUsage {
+		t.Errorf("without a day: %+v", r)
+	}
+	if n := len(f.calls("PUT /v1/profiles/app/transition")); n != 1 {
+		t.Errorf("a usage error sent %d calls", n-1)
+	}
+	f.status["PUT /v1/profiles/app/transition"] = http.StatusForbidden
+	if r := f.run(t, "", false, "app", "transition", "app", "2027-03-31", "--yes"); r.code != exitError {
+		t.Errorf("refused: %+v", r)
+	}
+}
+
 func TestCLI_DirCapture(t *testing.T) {
 	f := newFakeAPI(t)
 	if r := f.run(t, "", false, "dir", "capture", "2027-03-31", "--yes"); r.code != 0 {
