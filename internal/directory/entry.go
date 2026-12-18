@@ -66,21 +66,23 @@ type entry struct {
 // userData are the attributes of a user (SPEC §25.3); the login is
 // entry.Name.
 type userData struct {
-	GivenName         string     `json:"givenName,omitempty"`
-	SN                string     `json:"sn"`
-	CN                string     `json:"cn"`
-	DisplayName       string     `json:"displayName,omitempty"`
-	Mail              string     `json:"mail,omitempty"`
-	TelephoneNumber   []string   `json:"telephoneNumber,omitempty"`
-	Mobile            []string   `json:"mobile,omitempty"`
-	Title             string     `json:"title,omitempty"`
-	DepartmentNumber  string     `json:"departmentNumber,omitempty"`
-	O                 string     `json:"o,omitempty"`
-	EmployeeNumber    string     `json:"employeeNumber,omitempty"`
-	Description       string     `json:"description,omitempty"`
-	PreferredLanguage string     `json:"preferredLanguage,omitempty"`
-	Disabled          bool       `json:"disabled,omitempty"`
-	Expires           *time.Time `json:"expires,omitempty"`
+	GivenName         string   `json:"givenName,omitempty"`
+	SN                string   `json:"sn"`
+	CN                string   `json:"cn"`
+	DisplayName       string   `json:"displayName,omitempty"`
+	Mail              string   `json:"mail,omitempty"`
+	TelephoneNumber   []string `json:"telephoneNumber,omitempty"`
+	Mobile            []string `json:"mobile,omitempty"`
+	Title             string   `json:"title,omitempty"`
+	DepartmentNumber  string   `json:"departmentNumber,omitempty"`
+	O                 string   `json:"o,omitempty"`
+	EmployeeNumber    string   `json:"employeeNumber,omitempty"`
+	Description       string   `json:"description,omitempty"`
+	PreferredLanguage string   `json:"preferredLanguage,omitempty"`
+	// DateOfBirth is YYYY-MM-DD; the profiles show it as YYYYMMDD.
+	DateOfBirth string     `json:"dateOfBirth,omitempty"`
+	Disabled    bool       `json:"disabled,omitempty"`
+	Expires     *time.Time `json:"expires,omitempty"`
 	// UIDNumber is given once and never again to another user; empty
 	// HomeDirectory and LoginShell follow the templates of
 	// [directory.posix] (SPEC §25.6).
@@ -186,24 +188,26 @@ type OU struct {
 // User is a user as the API shows it. It carries no password, hash or
 // secret: those are not part of the directory.
 type User struct {
-	ID                string     `json:"id"`
-	DN                string     `json:"dn"`
-	UID               string     `json:"uid"`
-	GivenName         string     `json:"givenName,omitempty"`
-	SN                string     `json:"sn"`
-	CN                string     `json:"cn"`
-	DisplayName       string     `json:"displayName,omitempty"`
-	Mail              string     `json:"mail,omitempty"`
-	TelephoneNumber   []string   `json:"telephoneNumber,omitempty"`
-	Mobile            []string   `json:"mobile,omitempty"`
-	Title             string     `json:"title,omitempty"`
-	DepartmentNumber  string     `json:"departmentNumber,omitempty"`
-	O                 string     `json:"o,omitempty"`
-	EmployeeNumber    string     `json:"employeeNumber,omitempty"`
-	Description       string     `json:"description,omitempty"`
-	PreferredLanguage string     `json:"preferredLanguage,omitempty"`
-	Disabled          bool       `json:"disabled"`
-	Expires           *time.Time `json:"expires,omitempty"`
+	ID                string   `json:"id"`
+	DN                string   `json:"dn"`
+	UID               string   `json:"uid"`
+	GivenName         string   `json:"givenName,omitempty"`
+	SN                string   `json:"sn"`
+	CN                string   `json:"cn"`
+	DisplayName       string   `json:"displayName,omitempty"`
+	Mail              string   `json:"mail,omitempty"`
+	TelephoneNumber   []string `json:"telephoneNumber,omitempty"`
+	Mobile            []string `json:"mobile,omitempty"`
+	Title             string   `json:"title,omitempty"`
+	DepartmentNumber  string   `json:"departmentNumber,omitempty"`
+	O                 string   `json:"o,omitempty"`
+	EmployeeNumber    string   `json:"employeeNumber,omitempty"`
+	Description       string   `json:"description,omitempty"`
+	PreferredLanguage string   `json:"preferredLanguage,omitempty"`
+	// DateOfBirth is YYYY-MM-DD, empty without one.
+	DateOfBirth string     `json:"dateOfBirth,omitempty"`
+	Disabled    bool       `json:"disabled"`
+	Expires     *time.Time `json:"expires,omitempty"`
 	// UIDNumber is the number of the user; HomeDirectory and LoginShell
 	// are set for this user only, empty when they follow the templates
 	// of [directory.posix].
@@ -278,30 +282,32 @@ type OUInput struct {
 // hand; without it a new user gets the next free one. Fields sets the
 // custom fields it names; an empty list clears one.
 type UserInput struct {
-	UID               *string             `json:"uid,omitempty"`
-	GivenName         *string             `json:"givenName,omitempty"`
-	SN                *string             `json:"sn,omitempty"`
-	CN                *string             `json:"cn,omitempty"`
-	DisplayName       *string             `json:"displayName,omitempty"`
-	Mail              *string             `json:"mail,omitempty"`
-	TelephoneNumber   *[]string           `json:"telephoneNumber,omitempty"`
-	Mobile            *[]string           `json:"mobile,omitempty"`
-	Title             *string             `json:"title,omitempty"`
-	DepartmentNumber  *string             `json:"departmentNumber,omitempty"`
-	O                 *string             `json:"o,omitempty"`
-	EmployeeNumber    *string             `json:"employeeNumber,omitempty"`
-	Description       *string             `json:"description,omitempty"`
-	PreferredLanguage *string             `json:"preferredLanguage,omitempty"`
-	Disabled          *bool               `json:"disabled,omitempty"`
-	Expires           *string             `json:"expires,omitempty"`
-	UIDNumber         *int64              `json:"uidNumber,omitempty"`
-	HomeDirectory     *string             `json:"homeDirectory,omitempty"`
-	LoginShell        *string             `json:"loginShell,omitempty"`
-	SSHPublicKey      *[]string           `json:"sshPublicKey,omitempty"`
-	Fields            map[string][]string `json:"fields,omitempty"`
-	Parent            *string             `json:"parent,omitempty"`
-	Version           *int64              `json:"version,omitempty"`
-	source            string
+	UID               *string   `json:"uid,omitempty"`
+	GivenName         *string   `json:"givenName,omitempty"`
+	SN                *string   `json:"sn,omitempty"`
+	CN                *string   `json:"cn,omitempty"`
+	DisplayName       *string   `json:"displayName,omitempty"`
+	Mail              *string   `json:"mail,omitempty"`
+	TelephoneNumber   *[]string `json:"telephoneNumber,omitempty"`
+	Mobile            *[]string `json:"mobile,omitempty"`
+	Title             *string   `json:"title,omitempty"`
+	DepartmentNumber  *string   `json:"departmentNumber,omitempty"`
+	O                 *string   `json:"o,omitempty"`
+	EmployeeNumber    *string   `json:"employeeNumber,omitempty"`
+	Description       *string   `json:"description,omitempty"`
+	PreferredLanguage *string   `json:"preferredLanguage,omitempty"`
+	// DateOfBirth takes YYYY-MM-DD or YYYYMMDD; empty clears it.
+	DateOfBirth   *string             `json:"dateOfBirth,omitempty"`
+	Disabled      *bool               `json:"disabled,omitempty"`
+	Expires       *string             `json:"expires,omitempty"`
+	UIDNumber     *int64              `json:"uidNumber,omitempty"`
+	HomeDirectory *string             `json:"homeDirectory,omitempty"`
+	LoginShell    *string             `json:"loginShell,omitempty"`
+	SSHPublicKey  *[]string           `json:"sshPublicKey,omitempty"`
+	Fields        map[string][]string `json:"fields,omitempty"`
+	Parent        *string             `json:"parent,omitempty"`
+	Version       *int64              `json:"version,omitempty"`
+	source        string
 }
 
 // GroupInput creates or changes a group. On create CN and Parent are

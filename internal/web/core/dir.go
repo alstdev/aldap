@@ -120,37 +120,39 @@ type DirSSHKey struct {
 
 // DirUser is a user of the own directory; never a password.
 type DirUser struct {
-	ID                string              `json:"id"`
-	DN                string              `json:"dn"`
-	UID               string              `json:"uid"`
-	GivenName         string              `json:"givenName,omitempty"`
-	SN                string              `json:"sn"`
-	CN                string              `json:"cn"`
-	DisplayName       string              `json:"displayName,omitempty"`
-	Mail              string              `json:"mail,omitempty"`
-	TelephoneNumber   []string            `json:"telephoneNumber,omitempty"`
-	Mobile            []string            `json:"mobile,omitempty"`
-	Title             string              `json:"title,omitempty"`
-	DepartmentNumber  string              `json:"departmentNumber,omitempty"`
-	O                 string              `json:"o,omitempty"`
-	EmployeeNumber    string              `json:"employeeNumber,omitempty"`
-	Description       string              `json:"description,omitempty"`
-	PreferredLanguage string              `json:"preferredLanguage,omitempty"`
-	Disabled          bool                `json:"disabled"`
-	Expires           *time.Time          `json:"expires,omitempty"`
-	UIDNumber         int64               `json:"uidNumber"`
-	HomeDirectory     string              `json:"homeDirectory,omitempty"`
-	LoginShell        string              `json:"loginShell,omitempty"`
-	SSHPublicKey      []string            `json:"sshPublicKey,omitempty"`
-	SSHKeys           []DirSSHKey         `json:"sshKeys,omitempty"`
-	Fields            map[string][]string `json:"fields,omitempty"`
-	Parent            string              `json:"parent"`
-	Deleted           *time.Time          `json:"deleted,omitempty"`
-	Groups            []DirRef            `json:"groups"`
-	Created           time.Time           `json:"created"`
-	Modified          time.Time           `json:"modified"`
-	Version           int64               `json:"version"`
-	History           []DirChange         `json:"history,omitempty"`
+	ID                string   `json:"id"`
+	DN                string   `json:"dn"`
+	UID               string   `json:"uid"`
+	GivenName         string   `json:"givenName,omitempty"`
+	SN                string   `json:"sn"`
+	CN                string   `json:"cn"`
+	DisplayName       string   `json:"displayName,omitempty"`
+	Mail              string   `json:"mail,omitempty"`
+	TelephoneNumber   []string `json:"telephoneNumber,omitempty"`
+	Mobile            []string `json:"mobile,omitempty"`
+	Title             string   `json:"title,omitempty"`
+	DepartmentNumber  string   `json:"departmentNumber,omitempty"`
+	O                 string   `json:"o,omitempty"`
+	EmployeeNumber    string   `json:"employeeNumber,omitempty"`
+	Description       string   `json:"description,omitempty"`
+	PreferredLanguage string   `json:"preferredLanguage,omitempty"`
+	// DateOfBirth is YYYY-MM-DD, empty without one.
+	DateOfBirth   string              `json:"dateOfBirth,omitempty"`
+	Disabled      bool                `json:"disabled"`
+	Expires       *time.Time          `json:"expires,omitempty"`
+	UIDNumber     int64               `json:"uidNumber"`
+	HomeDirectory string              `json:"homeDirectory,omitempty"`
+	LoginShell    string              `json:"loginShell,omitempty"`
+	SSHPublicKey  []string            `json:"sshPublicKey,omitempty"`
+	SSHKeys       []DirSSHKey         `json:"sshKeys,omitempty"`
+	Fields        map[string][]string `json:"fields,omitempty"`
+	Parent        string              `json:"parent"`
+	Deleted       *time.Time          `json:"deleted,omitempty"`
+	Groups        []DirRef            `json:"groups"`
+	Created       time.Time           `json:"created"`
+	Modified      time.Time           `json:"modified"`
+	Version       int64               `json:"version"`
+	History       []DirChange         `json:"history,omitempty"`
 }
 
 // DirUserCard is a user with what its card shows besides the entry.
@@ -383,6 +385,7 @@ type DirUserInput struct {
 	EmployeeNumber    *string             `json:"employeeNumber,omitempty"`
 	Description       *string             `json:"description,omitempty"`
 	PreferredLanguage *string             `json:"preferredLanguage,omitempty"`
+	DateOfBirth       *string             `json:"dateOfBirth,omitempty"`
 	Disabled          *bool               `json:"disabled,omitempty"`
 	Expires           *string             `json:"expires,omitempty"`
 	UIDNumber         *int64              `json:"uidNumber,omitempty"`

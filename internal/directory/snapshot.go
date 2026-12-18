@@ -2,6 +2,7 @@ package directory
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"aldap/internal/dirstate"
@@ -95,6 +96,7 @@ func (d *Directory) userAttrs(e *entry, attrs map[string][]string) {
 		{"cn", u.CN}, {"sn", u.SN}, {"givenName", u.GivenName}, {"displayName", u.DisplayName},
 		{"mail", u.Mail}, {"title", u.Title}, {"departmentNumber", u.DepartmentNumber}, {"o", u.O},
 		{"employeeNumber", u.EmployeeNumber}, {"description", u.Description}, {"preferredLanguage", u.PreferredLanguage},
+		{"dateOfBirth", strings.ReplaceAll(u.DateOfBirth, "-", "")},
 	} {
 		put(attrs, f.name, f.v)
 	}

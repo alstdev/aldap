@@ -73,6 +73,7 @@ Commands:
   dir field add <name>           define a field: --attr kind=user|group, type=TYPE, label_en=, label_uk= are required *
   dir field set <name>           change a field (--attr); a new type of a field with values asks to convert them *
   dir field delete <name>        delete a field; with values it is marked deleted and can be restored *
+  dir field adopt <name>         move a custom field named dateOfBirth into the built-in field while aldap is stopped; values that are not dates keep a custom field under a new name and are listed (offline) *
   dir field restore <name>       bring back a field marked deleted with its values *
   dir import                     check a file against the own directory; --apply imports it, --update also changes existing entries *
   dir capture <day>|reset        keep passwords at sign-in until the end of a day (YYYY-MM-DD) while users move from the old directory, instead of migration.capture_until; reset returns to it *

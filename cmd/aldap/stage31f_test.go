@@ -10,7 +10,10 @@ import (
 	"time"
 
 	"aldap/internal/api"
+	"aldap/internal/directory"
 	"aldap/internal/privacy"
+	"aldap/internal/secret"
+	"aldap/internal/store"
 	"aldap/internal/webapi"
 )
 
@@ -185,5 +188,137 @@ func TestStage31f_CardFields(t *testing.T) {
 	}
 	if view == nil || !slices.Equal(view.What, []string{"displayName", "mail"}) || view.By != "admin.one" {
 		t.Fatalf("the view in the privacy log %+v", view)
+	}
+}
+
+// renameField renames the custom field from to to in the store, values
+// included, as a directory of an earlier version kept a field the API now
+// refuses to name so.
+func renameField(t *testing.T, k *storeKeys, from, to string) {
+	t.Helper()
+	st, err := store.Open(k.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	h1, err := store.ParseHalf(k.text1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h2, err := store.ParseHalf(k.text2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Unlock(h1, h2); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.OpenDirectory(); err != nil {
+		t.Fatal(err)
+	}
+	err = st.DirectoryUpdate(func(tx *store.DirTx) error {
+		b, err := tx.Get(store.BucketDirMeta, "fields")
+		if err != nil {
+			return err
+		}
+		b = []byte(strings.ReplaceAll(string(b), `"name":"`+from+`"`, `"name":"`+to+`"`))
+		if err := tx.Put(store.BucketDirMeta, "fields", b); err != nil {
+			return err
+		}
+		var keys []string
+		if err := tx.ForEach(store.BucketDirEntries, func(k string, v []byte) error {
+			if strings.Contains(string(v), `"`+from+`":[`) {
+				keys = append(keys, k)
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+		for _, key := range keys {
+			v, err := tx.Get(store.BucketDirEntries, key)
+			if err != nil {
+				return err
+			}
+			if err := tx.Put(store.BucketDirEntries, key, []byte(strings.Replace(string(v), `"`+from+`":[`, `"`+to+`":[`, 1))); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestStage31f_DateOfBirthOnStart covers scenario 244 in the core and the
+// copy of data of scenario 232: a custom field dateOfBirth stops the start
+// and names the command; adopted, the core starts and the copy of data of
+// the person has the date of birth.
+func TestStage31f_DateOfBirthOnStart(t *testing.T) {
+	k := newStoreKeys(t)
+	path := standaloneConfig(t, k, "")
+	r := startStandalone(t, path)
+	d := r.d.state.vault.dir
+	ous, err := d.OUs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	people := ""
+	for _, o := range ous {
+		if o.Name == "people" {
+			people = o.ID
+		}
+	}
+	s := func(v string) *string { return &v }
+	if _, err := d.CreateField(directory.FieldInput{Name: s("dob"), Kind: s(directory.KindUser), Type: s(directory.TypeString), Labels: &directory.Labels{EN: "Birthday", UK: "День народження"}}, "test"); err != nil {
+		t.Fatal(err)
+	}
+	u, err := d.CreateUser(directory.UserInput{UID: s("ivan"), SN: s("Melnyk"), Parent: &people, Fields: map[string][]string{"dob": {"1990-05-14"}}}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stopStandalone(r)
+	renameField(t, k, "dob", "dateOfBirth")
+
+	logs := &safeBuffer{}
+	dd, err := loadDaemon(path, true, daemonOptions{LogOut: logs, EventsOut: logs, Secrets: secret.Default, Argon2: fastArgon, Hostname: "aldap-test"})
+	if err == nil {
+		err = dd.start(context.Background())
+		dd.stop()
+		dd.state.close()
+	}
+	if err == nil || !strings.Contains(err.Error(), "aldapctl dir field adopt dateOfBirth") {
+		t.Fatalf("start with a custom field dateOfBirth: %v", err)
+	}
+
+	st, err := store.Open(k.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h1, _ := store.ParseHalf(k.text1)
+	h2, _ := store.ParseHalf(k.text2)
+	if err := st.Unlock(h1, h2); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.OpenDirectory(); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := directory.New(st, directory.Options{Settings: directory.Settings{BaseDN: "dc=example,dc=org"}}).AdoptField("dateOfBirth", "aldapctl")
+	_ = st.Close()
+	if err != nil || rep.Moved != 1 {
+		t.Fatalf("adopt = %+v, %v", rep, err)
+	}
+
+	r = startStandalone(t, path)
+	v := r.d.state.vault
+	got, err := v.dir.User(u.ID)
+	if err != nil || got.DateOfBirth != "1990-05-14" || len(got.Fields) != 0 {
+		t.Fatalf("after adopt: %q %v, %v", got.DateOfBirth, got.Fields, err)
+	}
+	var out privacy.CopyData
+	if err := r.d.ownCopyFields(v, u.ID, &out); err != nil {
+		t.Fatal(err)
+	}
+	if i := slices.IndexFunc(out.Fields, func(f privacy.CopyField) bool { return f.Attr == "dateOfBirth" }); i < 0 || !slices.Equal(out.Fields[i].Values, []string{"1990-05-14"}) {
+		t.Errorf("copy of data: %+v", out.Fields)
 	}
 }

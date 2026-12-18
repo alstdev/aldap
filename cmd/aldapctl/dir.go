@@ -155,7 +155,7 @@ func one(ids []string, what, ref string) (string, error) {
 var userAttrs = map[string]bool{
 	"uid": false, "givenName": false, "sn": false, "cn": false, "displayName": false, "mail": false,
 	"telephoneNumber": true, "mobile": true, "title": false, "departmentNumber": false, "o": false,
-	"employeeNumber": false, "description": false, "preferredLanguage": false, "disabled": false, "expires": false,
+	"employeeNumber": false, "description": false, "preferredLanguage": false, "dateOfBirth": false, "disabled": false, "expires": false,
 	"uidNumber": false, "homeDirectory": false, "loginShell": false, "sshPublicKey": true,
 }
 
@@ -530,7 +530,7 @@ func cmdDirUserShow(s *session, args []string) error {
 		{"telephoneNumber", dash(strings.Join(u.TelephoneNumber, ", "))}, {"mobile", dash(strings.Join(u.Mobile, ", "))},
 		{"title", dash(u.Title)}, {"departmentNumber", dash(u.DepartmentNumber)}, {"o", dash(u.O)},
 		{"employeeNumber", dash(u.EmployeeNumber)}, {"description", dash(u.Description)}, {"preferredLanguage", dash(u.PreferredLanguage)},
-		{"state", userState(u)},
+		{"dateOfBirth", dash(u.DateOfBirth)}, {"state", userState(u)},
 	}
 	if u.Expires != nil {
 		rows = append(rows, [2]string{"expires", fmtTime(*u.Expires)})

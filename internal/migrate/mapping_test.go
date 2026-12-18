@@ -364,3 +364,56 @@ func TestInputValue_Fields(t *testing.T) {
 		t.Errorf("clip: %d bytes, valid %v", len(got), utf8.ValidString(got))
 	}
 }
+
+// TestImport_DateOfBirth covers scenario 232 on import: dateOfBirth,
+// schacDateOfBirth and birthDate move into the date of birth, in this
+// order; a generalized time gives its day; a day that does not exist is
+// not moved and the user is.
+func TestImport_DateOfBirth(t *testing.T) {
+	f := newFixture(t)
+	data := `dn: uid=a,ou=people,dc=example,dc=org
+objectClass: person
+uid: a
+sn: A
+dateOfBirth: 19900514
+schacDateOfBirth: 19800101
+
+dn: uid=b,ou=people,dc=example,dc=org
+objectClass: person
+uid: b
+sn: B
+schacDateOfBirth: 19851231
+birthDate: 1970-01-01
+
+dn: uid=c,ou=people,dc=example,dc=org
+objectClass: person
+uid: c
+sn: C
+birthDate: 20000101000000Z
+
+dn: uid=d,ou=people,dc=example,dc=org
+objectClass: person
+uid: d
+sn: D
+dateOfBirth: 19900230
+
+dn: uid=e,ou=people,dc=example,dc=org
+objectClass: person
+uid: e
+sn: E
+birthDate: 1975-07-04
+`
+	rep := f.apply(t, data, Options{Format: FormatLDIF})
+	if rep.Users.Create != 5 {
+		t.Fatalf("counts: %+v %+v", rep.Users, rep.Skipped)
+	}
+	us := f.users(t)
+	for uid, want := range map[string]string{"a": "1990-05-14", "b": "1985-12-31", "c": "2000-01-01", "d": "", "e": "1975-07-04"} {
+		if got := us[uid].DateOfBirth; got != want {
+			t.Errorf("%s: %q, want %q", uid, got, want)
+		}
+	}
+	if len(rep.NotMoved) != 1 || rep.NotMoved[0].Attr != "dateOfBirth" || rep.NotMoved[0].Reason != ReasonBadValue {
+		t.Errorf("not moved: %+v", rep.NotMoved)
+	}
+}

@@ -243,7 +243,7 @@ func (c *controller) SetPrivacySettings(o privacy.TermsOverride) (api.PrivacySet
 // ownUserFields are the built-in fields of a user of the own directory,
 // in the order the notice names them.
 var ownUserFields = []string{"givenName", "sn", "cn", "displayName", "uid", "mail", "telephoneNumber", "mobile",
-	"title", "departmentNumber", "o", "employeeNumber", "preferredLanguage", "description", "parent", "memberOf"}
+	"title", "departmentNumber", "o", "employeeNumber", "preferredLanguage", "dateOfBirth", "description", "parent", "memberOf"}
 
 // privacyBasis builds the basis of the automatic sections (SPEC §27.2)
 // from the running configuration, the own directory and the copies.

@@ -228,3 +228,32 @@ func TestWhoText(t *testing.T) {
 		}
 	}
 }
+
+// TestDirectory_DateOfBirth: the form of a user sends the date of birth;
+// a date the core refuses is named at its field with what to enter, and
+// the value sent is kept (TESTING 232).
+func TestDirectory_DateOfBirth(t *testing.T) {
+	t.Parallel()
+	e := dirAs(t, core.RoleAdmin)
+	form := newUserForm()
+	form.Set("uid", "n.new")
+	form.Set("dob", "1990-02-30")
+	r := e.act(pathDirUserNew, form)
+	if r.Code != http.StatusUnprocessableEntity || !strings.Contains(r.body, `id="dob-error"`) || !strings.Contains(r.body, `value="1990-02-30"`) {
+		t.Fatalf("impossible date: %d", r.Code)
+	}
+	e.has(r, "dir.form.error.dob")
+	form.Set("dob", "1990-04-12")
+	if r := e.act(pathDirUserNew, form); r.Code != http.StatusSeeOther {
+		t.Fatalf("a date: %d", r.Code)
+	}
+	var got string
+	e.core.set(func(f *fakeCore) { got = deref(f.dir.userIn.DateOfBirth) })
+	if got != "1990-04-12" {
+		t.Errorf("the core got %q", got)
+	}
+	card := e.get(dirUserHref(idKoval))
+	if !strings.Contains(card.body, "12 Apr 1990") {
+		t.Error("the card lacks the date of birth")
+	}
+}

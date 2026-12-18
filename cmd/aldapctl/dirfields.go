@@ -6,6 +6,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"strings"
 
 	"aldap/internal/directory"
+	"aldap/internal/store"
 )
 
 // fieldAttrs are the --attr names of a field definition.
@@ -243,4 +245,84 @@ func cmdDirFieldRestore(s *session, args []string) error {
 	}
 	fmt.Fprintf(s.out(), "field %s restored with the values of %d entries\n", f.Name, f.Entries)
 	return nil
+}
+
+// cmdDirFieldAdopt moves the custom field dateOfBirth of a directory kept
+// before it became a built-in field into the built-in field (SPEC §25.3).
+// It works on the store while aldap is stopped: the core does not start
+// with such a field. Dates move; the other values stay in the custom field
+// under a new name and are listed; nothing is deleted; run again, it
+// changes nothing.
+func cmdDirFieldAdopt(s *session, args []string) error {
+	if !strings.EqualFold(args[0], "dateOfBirth") {
+		return usagef("only dateOfBirth takes the values of a custom field of the same name")
+	}
+	cfg, err := s.loadConfig(false)
+	if err != nil {
+		return err
+	}
+	if cfg.Server.Mode != "standalone" {
+		return errors.New("dir field adopt: the own directory exists in server.mode = standalone only")
+	}
+	exists, err := store.DirectoryExists(cfg.Store.Dir)
+	if err != nil {
+		return fmt.Errorf("dir field adopt: %w", err)
+	}
+	if !exists {
+		fmt.Fprintf(s.out(), "the store has no %s: nothing to adopt\n", store.DirectoryFile)
+		return nil
+	}
+	st, err := store.Open(cfg.Store.Dir)
+	if errors.Is(err, store.ErrInUse) {
+		return fmt.Errorf("dir field adopt: %w: stop aldap first", err)
+	}
+	if err != nil {
+		return fmt.Errorf("dir field adopt: %w", err)
+	}
+	defer func() { _ = st.Close() }() //nolint:errcheck // the change is committed or refused before
+	if err := s.confirm("move the values of the custom field dateOfBirth into the built-in field; the others keep a custom field under a new name"); err != nil {
+		return err
+	}
+	h1, h2, err := oldHalves(s.ctx(), cfg)
+	if err != nil {
+		return fmt.Errorf("dir field adopt: %w", err)
+	}
+	err = st.Unlock(h1, h2)
+	wipe(h1, h2)
+	if err != nil {
+		return fmt.Errorf("dir field adopt: %w", err)
+	}
+	if err := st.OpenDirectory(); err != nil {
+		return fmt.Errorf("dir field adopt: %w", err)
+	}
+	d := directory.New(st, directory.Options{Settings: directory.Settings{BaseDN: cfg.Directory.Local.BaseDN}, Now: s.app.now})
+	r, err := d.AdoptField(args[0], "aldapctl")
+	if err != nil {
+		return fmt.Errorf("dir field adopt: %w", err)
+	}
+	if s.o.json {
+		return s.printJSON(r)
+	}
+	writeAdoptReport(s.out(), r)
+	return nil
+}
+
+// writeAdoptReport prints what dir field adopt did.
+func writeAdoptReport(w io.Writer, r directory.AdoptReport) {
+	if !r.Found {
+		fmt.Fprintf(w, "no custom field is named %s: nothing to adopt\n", r.Field)
+		return
+	}
+	fmt.Fprintf(w, "moved into the built-in field %s: %d users\n", r.Field, r.Moved)
+	if r.Renamed == "" {
+		fmt.Fprintln(w, "every value moved; the custom field is removed")
+		return
+	}
+	fmt.Fprintf(w, "kept in the custom field %s: %d entries\n", r.Renamed, len(r.Kept))
+	tw := table(w)
+	fmt.Fprintln(tw, "ENTRY\tVALUES\tWHY\tDN")
+	for _, k := range r.Kept {
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", k.Entry, strings.Join(k.Values, "; "), k.Reason, k.DN)
+	}
+	_ = tw.Flush() //nolint:errcheck // the output of a terminal
 }

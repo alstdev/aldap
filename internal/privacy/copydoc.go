@@ -82,6 +82,7 @@ var copyFieldKeys = map[string]string{
 	"telephonenumber": "phones", "othertelephone": "phones", "mobile": "mobiles", "othermobile": "mobiles",
 	"title": "title", "departmentnumber": "dept", "department": "dept", "o": "org", "company": "org",
 	"employeenumber": "emp", "employeeid": "emp", "preferredlanguage": "lang", "description": "descr",
+	"dateofbirth": "birth", "schacdateofbirth": "birth", "birthdate": "birth",
 	"uidnumber": "uidn", "homedirectory": "home", "loginshell": "shell", "sshpublickey": "keys",
 	"parent": "unit", "ou": "unit", "memberof": "groups", "member": "groups",
 }

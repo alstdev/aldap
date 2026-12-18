@@ -174,7 +174,7 @@ func (d *daemon) ownCopyFields(v *vaultState, id string, out *privacy.CopyData) 
 		{Attr: "telephoneNumber", Values: u.TelephoneNumber}, {Attr: "mobile", Values: u.Mobile}, {Attr: "title", Values: one(u.Title)},
 		{Attr: "departmentNumber", Values: one(u.DepartmentNumber)}, {Attr: "o", Values: one(u.O)},
 		{Attr: "employeeNumber", Values: one(u.EmployeeNumber)}, {Attr: "preferredLanguage", Values: one(u.PreferredLanguage)},
-		{Attr: "description", Values: one(u.Description)},
+		{Attr: "dateOfBirth", Values: one(u.DateOfBirth)}, {Attr: "description", Values: one(u.Description)},
 	}
 	fields, err := v.dir.Fields(directory.KindUser)
 	if err != nil {

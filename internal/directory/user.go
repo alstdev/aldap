@@ -16,7 +16,7 @@ func defaultCN(u *userData) string {
 
 // applyUser sets the fields of in on u and returns the names of the fields
 // whose value changed.
-func applyUser(u *userData, in UserInput) ([]string, error) {
+func applyUser(u *userData, in UserInput, now time.Time) ([]string, error) {
 	var changed []string
 	str := func(name string, p *string, dst *string) {
 		if p == nil {
@@ -60,16 +60,11 @@ func applyUser(u *userData, in UserInput) ([]string, error) {
 	str("employeeNumber", in.EmployeeNumber, &u.EmployeeNumber)
 	str("description", in.Description, &u.Description)
 	str("preferredLanguage", in.PreferredLanguage, &u.PreferredLanguage)
-	if in.Expires != nil {
-		t, err := parseExpires(strings.TrimSpace(*in.Expires))
-		if err != nil {
-			return nil, err
-		}
-		if !sameTime(t, u.Expires) {
-			u.Expires = t
-			changed = append(changed, "expires")
-		}
+	dates, err := applyDates(u, in, now)
+	if err != nil {
+		return nil, err
 	}
+	changed = append(changed, dates...)
 	str("homeDirectory", in.HomeDirectory, &u.HomeDirectory)
 	str("loginShell", in.LoginShell, &u.LoginShell)
 	if in.SSHPublicKey != nil {
@@ -83,6 +78,33 @@ func applyUser(u *userData, in UserInput) ([]string, error) {
 				u.SSHPublicKey = nil
 			}
 			changed = append(changed, "sshPublicKey")
+		}
+	}
+	return changed, nil
+}
+
+// applyDates sets the date of birth and the end of access of in on u and
+// returns the names of those that changed.
+func applyDates(u *userData, in UserInput, now time.Time) ([]string, error) {
+	var changed []string
+	if in.DateOfBirth != nil {
+		v, err := parseBirth(strings.TrimSpace(*in.DateOfBirth), now)
+		if err != nil {
+			return nil, err
+		}
+		if v != u.DateOfBirth {
+			u.DateOfBirth = v
+			changed = append(changed, "dateOfBirth")
+		}
+	}
+	if in.Expires != nil {
+		t, err := parseExpires(strings.TrimSpace(*in.Expires))
+		if err != nil {
+			return nil, err
+		}
+		if !sameTime(t, u.Expires) {
+			u.Expires = t
+			changed = append(changed, "expires")
 		}
 	}
 	return changed, nil
@@ -133,7 +155,7 @@ func (d *Directory) createUser(in UserInput, by string) (User, []events.Event, e
 		return User{}, nil, err
 	}
 	u := &userData{}
-	if _, err := applyUser(u, in); err != nil {
+	if _, err := applyUser(u, in, d.o.Now()); err != nil {
 		return User{}, nil, err
 	}
 	stampKeys(u, nil, d.o.Now())
@@ -208,7 +230,7 @@ func (d *Directory) updateUser(id string, in UserInput, by string, confirm func(
 			return User{}, nil, err
 		}
 	}
-	updated, err := applyUser(n.User, in)
+	updated, err := applyUser(n.User, in, d.o.Now())
 	if err != nil {
 		return User{}, nil, err
 	}
@@ -281,7 +303,7 @@ func (d *Directory) userView(e *entry) User {
 		ID: e.ID, DN: d.dnOf(e), UID: e.Name, GivenName: u.GivenName, SN: u.SN, CN: u.CN, DisplayName: u.DisplayName,
 		Mail: u.Mail, TelephoneNumber: slices.Clone(u.TelephoneNumber), Mobile: slices.Clone(u.Mobile), Title: u.Title,
 		DepartmentNumber: u.DepartmentNumber, O: u.O, EmployeeNumber: u.EmployeeNumber, Description: u.Description,
-		PreferredLanguage: u.PreferredLanguage, Disabled: u.Disabled, Parent: e.Parent,
+		PreferredLanguage: u.PreferredLanguage, DateOfBirth: u.DateOfBirth, Disabled: u.Disabled, Parent: e.Parent,
 		UIDNumber: u.UIDNumber, HomeDirectory: u.HomeDirectory, LoginShell: u.LoginShell,
 		SSHPublicKey: slices.Clone(u.SSHPublicKey), SSHKeys: sshKeys(u), Fields: d.fieldValues(e),
 		Groups: d.refs(d.memberOf[e.ID]), Created: e.Created, Modified: e.Modified, Version: e.Version,

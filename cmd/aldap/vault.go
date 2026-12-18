@@ -227,7 +227,9 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 		log.Error("ALDAP blocks unreadable: their accounts stay blocked", "err", err)
 	}
 	if !st.Locked() {
-		v.loadDirectory()
+		if err := v.loadDirectory(); errors.Is(err, directory.ErrAdopt) {
+			return fail(err)
+		}
 		v.mergeTOTP()
 		v.rebuildLost()
 	}
@@ -312,14 +314,17 @@ func searchBases(cfg *config.Config) []directory.ProfileBase {
 
 // loadDirectory reads the own directory once the store is unlocked. A
 // directory that cannot be read stays unavailable: its calls answer 503.
-func (v *vaultState) loadDirectory() {
+// A custom field with the name of a built-in field (directory.ErrAdopt)
+// stops the start when the store opens with it; unlocked later, the
+// directory stays unavailable with the same message.
+func (v *vaultState) loadDirectory() error {
 	if v.dir == nil || v.dir.Loaded() {
-		return
+		return nil
 	}
 	log := v.logger()
 	if err := v.dir.Load(); err != nil {
 		log.Error("own directory unreadable: it stays unavailable", "err", err)
-		return
+		return err
 	}
 	v.applyDirTerms()
 	if n := v.dir.SharedMails(); n > 0 && v.dir.UniqueMail() {
@@ -329,6 +334,7 @@ func (v *vaultState) loadDirectory() {
 		log.Warn("directory.posix.primary_group names no group of the own directory: users get no posixAccount until it exists")
 	}
 	v.refreshOwn()
+	return nil
 }
 
 // readHalf reads and decodes a key half file.
@@ -515,7 +521,7 @@ func (v *vaultState) unlocked() {
 	}
 	v.ev.Emit(events.Event{Event: events.StoreUnlocked, Level: events.LevelLow, Data: map[string]any{"reason": reasonUnlocked}})
 	log.Info("store unlocked")
-	v.loadDirectory()
+	_ = v.loadDirectory() //nolint:errcheck // logged; the directory stays unavailable
 	v.mergeTOTP()
 	v.keys.load()
 	v.rebuildLost()

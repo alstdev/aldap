@@ -182,6 +182,37 @@ func checkLanguage(v string) error {
 }
 
 // parseExpires reads the end of an account: RFC 3339, "" for never.
+// The earliest date of birth taken (SPEC §25.3).
+var earliestBirth = time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// parseBirth reads a date of birth, YYYY-MM-DD or YYYYMMDD, and returns it
+// as YYYY-MM-DD; empty clears it. A day that does not exist, a day after
+// today and a day before 1900 are refused.
+func parseBirth(v string, now time.Time) (string, error) {
+	if v == "" {
+		return "", nil
+	}
+	t, ok := birthDay(v)
+	if !ok {
+		return "", invalid("dateOfBirth", "must be a real date such as 1990-05-14")
+	}
+	if t.Before(earliestBirth) || t.After(now.UTC()) {
+		return "", invalid("dateOfBirth", "must be a date from 1900-01-01 to today")
+	}
+	return t.Format(time.DateOnly), nil
+}
+
+// birthDay reads YYYY-MM-DD or YYYYMMDD; a day that does not exist is not
+// read.
+func birthDay(v string) (time.Time, bool) {
+	layout := time.DateOnly
+	if len(v) == len("20060102") {
+		layout = "20060102"
+	}
+	t, err := time.Parse(layout, v)
+	return t, err == nil
+}
+
 func parseExpires(v string) (*time.Time, error) {
 	if v == "" {
 		return nil, nil

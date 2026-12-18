@@ -251,38 +251,10 @@ func (d *Directory) Load() error {
 	err := func() error {
 		d.mu.Lock()
 		defer d.mu.Unlock()
-		entries := map[string]*entry{}
-		var st state
-		var defs []*Field
-		err := d.st.DirectoryView(func(tx *store.DirTx) error {
-			if err := tx.ForEach(store.BucketDirEntries, func(k string, v []byte) error {
-				var e entry
-				if err := json.Unmarshal(v, &e); err != nil || e.ID != k {
-					return fmt.Errorf("entry record: %w", store.ErrCorrupted)
-				}
-				entries[k] = &e
-				return nil
-			}); err != nil {
-				return err
-			}
-			if err := readMeta(tx, metaState, &st); err != nil {
-				return err
-			}
-			return readMeta(tx, metaFields, &defs)
-		})
+		st, err := d.read(false)
 		if err != nil {
-			return fmt.Errorf("own directory: %w", err)
+			return err
 		}
-		fields, err := indexFields(defs)
-		if err != nil {
-			return fmt.Errorf("own directory: %w", err)
-		}
-		if err := checkIntegrity(entries); err != nil {
-			return fmt.Errorf("own directory: %w", err)
-		}
-		d.entries, d.seq, d.nums, d.fields = entries, st.Seq, st.numbers, fields
-		d.reindex()
-		d.loaded = true
 		if !st.Seeded {
 			if evs, err = d.seed(); err != nil {
 				return fmt.Errorf("own directory: first start: %w", err)
@@ -297,6 +269,45 @@ func (d *Directory) Load() error {
 	}()
 	d.emit(evs)
 	return err
+}
+
+// read reads the entries, the state and the field definitions from the
+// store and marks the directory loaded. A custom field with the name of a
+// built-in field is ErrAdopt unless adopt is set. The caller holds mu.
+func (d *Directory) read(adopt bool) (state, error) {
+	entries := map[string]*entry{}
+	var st state
+	var defs []*Field
+	err := d.st.DirectoryView(func(tx *store.DirTx) error {
+		if err := tx.ForEach(store.BucketDirEntries, func(k string, v []byte) error {
+			var e entry
+			if err := json.Unmarshal(v, &e); err != nil || e.ID != k {
+				return fmt.Errorf("entry record: %w", store.ErrCorrupted)
+			}
+			entries[k] = &e
+			return nil
+		}); err != nil {
+			return err
+		}
+		if err := readMeta(tx, metaState, &st); err != nil {
+			return err
+		}
+		return readMeta(tx, metaFields, &defs)
+	})
+	if err != nil {
+		return st, fmt.Errorf("own directory: %w", err)
+	}
+	fields, err := indexFields(defs, adopt)
+	if err != nil {
+		return st, fmt.Errorf("own directory: %w", err)
+	}
+	if err := checkIntegrity(entries); err != nil {
+		return st, fmt.Errorf("own directory: %w", err)
+	}
+	d.entries, d.seq, d.nums, d.fields = entries, st.Seq, st.numbers, fields
+	d.reindex()
+	d.loaded = true
+	return st, nil
 }
 
 // readMeta reads the record key of BucketDirMeta into v; a missing record
@@ -315,11 +326,20 @@ func readMeta(tx *store.DirTx, key string, v any) error {
 	return nil
 }
 
-// indexFields indexes the stored field definitions by folded name.
-func indexFields(defs []*Field) (map[string]*Field, error) {
+// indexFields indexes the stored field definitions by folded name. A
+// custom field with the name of a built-in field added later is ErrAdopt,
+// naming the command that moves it, unless adopt is set.
+func indexFields(defs []*Field, adopt bool) (map[string]*Field, error) {
 	m := make(map[string]*Field, len(defs))
 	for _, f := range defs {
-		if f == nil || checkFieldName(f.Name) != nil || checkDef(f) != nil || m[fold(f.Name)] != nil {
+		if f == nil {
+			return nil, fmt.Errorf("field definition: %w", store.ErrCorrupted)
+		}
+		builtIn, clash := adoptable[fold(f.Name)]
+		if clash && !adopt {
+			return nil, fmt.Errorf("the custom field %s has the name of a built-in field: stop aldap and run `aldapctl dir field adopt %s`: %w", f.Name, builtIn, ErrAdopt)
+		}
+		if (!clash && checkFieldName(f.Name) != nil) || checkDef(f) != nil || m[fold(f.Name)] != nil {
 			return nil, fmt.Errorf("field definition: %w", store.ErrCorrupted)
 		}
 		m[fold(f.Name)] = f
@@ -777,7 +797,7 @@ func createdFields(e *entry) []string {
 			{"mail", u.Mail != ""}, {"telephoneNumber", len(u.TelephoneNumber) > 0}, {"mobile", len(u.Mobile) > 0},
 			{"title", u.Title != ""}, {"departmentNumber", u.DepartmentNumber != ""}, {"o", u.O != ""},
 			{"employeeNumber", u.EmployeeNumber != ""}, {"description", u.Description != ""},
-			{"preferredLanguage", u.PreferredLanguage != ""}, {"disabled", u.Disabled}, {"expires", u.Expires != nil},
+			{"preferredLanguage", u.PreferredLanguage != ""}, {"dateOfBirth", u.DateOfBirth != ""}, {"disabled", u.Disabled}, {"expires", u.Expires != nil},
 			{"uidNumber", u.UIDNumber != 0}, {"homeDirectory", u.HomeDirectory != ""}, {"loginShell", u.LoginShell != ""},
 			{"sshPublicKey", len(u.SSHPublicKey) > 0},
 		} {

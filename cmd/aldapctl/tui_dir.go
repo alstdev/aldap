@@ -26,7 +26,7 @@ import (
 // they are written.
 var userTextNames = []string{
 	"uid", "givenName", "sn", "cn", "displayName", "mail", "telephoneNumber", "mobile", "title", "departmentNumber", "o",
-	"employeeNumber", "description", "preferredLanguage", "disabled", "expires", "uidNumber", "homeDirectory", "loginShell", "sshPublicKey",
+	"employeeNumber", "description", "preferredLanguage", "dateOfBirth", "disabled", "expires", "uidNumber", "homeDirectory", "loginShell", "sshPublicKey",
 }
 
 // newUserNames are the lines of the text of a new user.
@@ -135,7 +135,7 @@ func userText(u directory.User, fields []string) string {
 	one := map[string]string{
 		"uid": u.UID, "givenName": u.GivenName, "sn": u.SN, "cn": u.CN, "displayName": u.DisplayName, "mail": u.Mail,
 		"title": u.Title, "departmentNumber": u.DepartmentNumber, "o": u.O, "employeeNumber": u.EmployeeNumber,
-		"description": u.Description, "preferredLanguage": u.PreferredLanguage, "disabled": strconv.FormatBool(u.Disabled),
+		"description": u.Description, "preferredLanguage": u.PreferredLanguage, "dateOfBirth": u.DateOfBirth, "disabled": strconv.FormatBool(u.Disabled),
 		"expires": expires, "uidNumber": strconv.FormatInt(u.UIDNumber, 10), "homeDirectory": u.HomeDirectory, "loginShell": u.LoginShell,
 	}
 	many := map[string][]string{"telephoneNumber": u.TelephoneNumber, "mobile": u.Mobile, "sshPublicKey": u.SSHPublicKey}

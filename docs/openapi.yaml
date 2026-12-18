@@ -1577,6 +1577,7 @@ components:
         employeeNumber: { type: string }
         description: { type: string }
         preferredLanguage: { type: string }
+        dateOfBirth: { type: string, format: date, description: "YYYY-MM-DD; the profiles show it as YYYYMMDD" }
         disabled: { type: boolean }
         expires: { type: string, format: date-time, description: "end of the account" }
         uidNumber: { type: integer, description: "given once and never again to another user" }
@@ -1649,6 +1650,7 @@ components:
         employeeNumber: { type: string, maxLength: 256 }
         description: { type: string, maxLength: 1024 }
         preferredLanguage: { type: string, description: "a language tag, e.g. uk or en-GB" }
+        dateOfBirth: { type: string, description: "YYYY-MM-DD or YYYYMMDD, from 1900-01-01 to today; empty clears it; personal data" }
         disabled: { type: boolean }
         expires: { type: string, description: "RFC 3339; empty: no end" }
         uidNumber: { type: integer, minimum: 1000, maximum: 2147483647, description: "by hand; not 65534 or 65535, not used by another user and never used before (409 exists). Without it a new user gets the next free number" }

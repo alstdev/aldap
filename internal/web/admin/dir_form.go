@@ -17,7 +17,7 @@ import (
 // the attributes they set.
 var formAttrs = []struct{ name, attr string }{
 	{"unit", "parent"}, {"uid", "uid"}, {"mail", "mail"}, {"given", "givenName"}, {"sn", "sn"}, {"cn", "cn"},
-	{"display", "displayName"}, {"phones", "telephoneNumber"}, {"mobiles", "mobile"}, {"title", "title"},
+	{"display", "displayName"}, {"dob", "dateOfBirth"}, {"phones", "telephoneNumber"}, {"mobiles", "mobile"}, {"title", "title"},
 	{"dept", "departmentNumber"}, {"org", "o"}, {"emp", "employeeNumber"}, {"lang", "preferredLanguage"},
 	{"descr", "description"}, {"state", "disabled"}, {"until", "expires"}, {"uidn", "uidNumber"},
 	{"home", "homeDirectory"}, {"shell", "loginShell"},
@@ -66,7 +66,7 @@ func liveFields(fields []core.DirField) []core.DirField {
 func valuesOf(u *core.DirUser, fields []core.DirField) map[string]string {
 	v := map[string]string{
 		"unit": u.Parent, "uid": u.UID, "mail": u.Mail, "given": u.GivenName, "sn": u.SN, "cn": u.CN,
-		"display": u.DisplayName, "phones": strings.Join(u.TelephoneNumber, "\n"), "mobiles": strings.Join(u.Mobile, "\n"),
+		"display": u.DisplayName, "dob": u.DateOfBirth, "phones": strings.Join(u.TelephoneNumber, "\n"), "mobiles": strings.Join(u.Mobile, "\n"),
 		"title": u.Title, "dept": u.DepartmentNumber, "org": u.O, "emp": u.EmployeeNumber, "lang": u.PreferredLanguage,
 		"descr": u.Description, "state": "enabled", "home": u.HomeDirectory, "shell": u.LoginShell,
 	}
@@ -162,7 +162,7 @@ func userInput(p *panelPage, v map[string]string, fields []core.DirField, posix,
 	list := func(name string) *[]string { l := lines(v[name]); return &l }
 	in := core.DirUserInput{
 		Parent: str("unit"), UID: str("uid"), Mail: str("mail"), GivenName: str("given"), SN: str("sn"), CN: str("cn"),
-		DisplayName: str("display"), TelephoneNumber: list("phones"), Mobile: list("mobiles"), Title: str("title"),
+		DisplayName: str("display"), DateOfBirth: str("dob"), TelephoneNumber: list("phones"), Mobile: list("mobiles"), Title: str("title"),
 		DepartmentNumber: str("dept"), O: str("org"), EmployeeNumber: str("emp"), PreferredLanguage: str("lang"),
 		Description: str("descr"),
 	}
@@ -231,6 +231,8 @@ func fieldError(p *panelPage, e *core.Error, name, value string) string {
 		return p.T("dir.form.error.taken")
 	case value == "" || value == "FALSE":
 		return p.T("dir.form.error.required")
+	case name == "dob":
+		return p.T("dir.form.error.dob")
 	case formLines[name] && len(lines(value)) > 10:
 		return p.T("dir.form.error.lines")
 	}
@@ -352,6 +354,7 @@ func (h *Handler) userForm(w http.ResponseWriter, r *http.Request, base *panelPa
 			f("mail", label("dir.form.mail"), p.T("dir.form.mail_hint"), "email"),
 			f("given", label("dir.form.given"), "", "text"), f("sn", required("dir.form.sn"), "", "text"),
 			f("cn", label("dir.form.cn"), p.T("dir.form.cn_hint"), "text"), f("display", label("dir.form.display"), "", "text"),
+			f("dob", label("dir.form.dob"), p.T("dir.form.dob_hint"), "date"),
 		}},
 		{ID: "ct", Title: label("dir.form.contacts"), Fields: []formFieldView{
 			area(f("phones", label("dir.form.phones"), p.T("dir.form.lines_hint"), "area")),

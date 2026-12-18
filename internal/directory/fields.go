@@ -141,7 +141,7 @@ var reservedNames = func() map[string]bool {
 		uid userid cn commonName sn surname givenName gn initials displayName name mail email rfc822Mailbox
 		telephoneNumber mobile title departmentNumber department company o organizationName ou
 		organizationalUnitName l localityName c countryName st street dc domainComponent manager
-		employeeNumber employeeType description preferredLanguage memberOf member uniqueMember memberUid
+		employeeNumber employeeType description preferredLanguage dateOfBirth memberOf member uniqueMember memberUid
 		groupType userPassword unicodePwd authPassword pwdLastSet pwdChangedTime lockoutTime accountExpires
 		userAccountControl sAMAccountName userPrincipalName nsAccountLock
 		uidNumber gidNumber homeDirectory loginShell gecos sshPublicKey

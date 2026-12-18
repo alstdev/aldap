@@ -224,7 +224,7 @@ func TestDirCommands_Usage(t *testing.T) {
 		{[]string{"mail=a@example.org", "mail=b@example.org"}, "given twice"},
 		{[]string{"noequals"}, "NAME=VALUE"},
 		{[]string{"uidNumber=x"}, "want a number"},
-		{[]string{"nope=1"}, "NAME one of: cn, departmentNumber"},
+		{[]string{"nope=1"}, "NAME one of: cn, dateOfBirth, departmentNumber"},
 		{[]string{"nope=1"}, "room"},
 	} {
 		if _, err := attrBody(tc.attrs, userAttrs, custom); err == nil || !strings.Contains(err.Error(), tc.want) {

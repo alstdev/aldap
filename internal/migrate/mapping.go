@@ -112,6 +112,7 @@ var optionalUserFields = map[string]func(*directory.UserInput){
 	"employeeNumber":    func(in *directory.UserInput) { in.EmployeeNumber = nil },
 	"description":       func(in *directory.UserInput) { in.Description = nil },
 	"preferredLanguage": func(in *directory.UserInput) { in.PreferredLanguage = nil },
+	"dateOfBirth":       func(in *directory.UserInput) { in.DateOfBirth = nil },
 	"expires":           func(in *directory.UserInput) { in.Expires = nil },
 	"uidNumber":         func(in *directory.UserInput) { in.UIDNumber = nil },
 	"homeDirectory":     func(in *directory.UserInput) { in.HomeDirectory = nil },
@@ -177,6 +178,20 @@ func login(p *planner, r *Record, k string, vs []string, u *userInput) {
 
 func handled(*planner, *Record, string, []string, *userInput) {}
 
+// birth maps a date of birth (SPEC §25.3): YYYYMMDD and YYYY-MM-DD as they
+// are, a generalized time by its day; the directory refuses a day that
+// does not exist and the user is moved without it.
+func birth(p *planner, r *Record, k string, vs []string, u *userInput) {
+	v := strings.TrimSpace(vs[0])
+	if len(v) >= len("2006010215") && strings.Trim(v[:len("2006010215")], "0123456789") == "" {
+		v = v[:len("20060102")]
+	}
+	u.in.DateOfBirth = &v
+	if len(vs) > 1 {
+		p.rep.notMoved(KindUser, r.written(k), ReasonMoreValues)
+	}
+}
+
 // userAttrs map the attributes of users by folded name; the rest are
 // custom fields, service attributes or not moved (planner.extra).
 var userAttrs = map[string]userAttr{
@@ -198,6 +213,9 @@ var userAttrs = map[string]userAttr{
 	"employeeid":        unless("employeeNumber", one(func(in *directory.UserInput) **string { return &in.EmployeeNumber })),
 	"description":       one(func(in *directory.UserInput) **string { return &in.Description }),
 	"preferredlanguage": one(func(in *directory.UserInput) **string { return &in.PreferredLanguage }),
+	"dateofbirth":       birth,
+	"schacdateofbirth":  unless("dateOfBirth", birth),
+	"birthdate":         unless("dateOfBirth", unless("schacDateOfBirth", birth)),
 	"homedirectory":     one(func(in *directory.UserInput) **string { return &in.HomeDirectory }),
 	"loginshell":        one(func(in *directory.UserInput) **string { return &in.LoginShell }),
 	"sshpublickey":      many(func(in *directory.UserInput) **[]string { return &in.SSHPublicKey }),

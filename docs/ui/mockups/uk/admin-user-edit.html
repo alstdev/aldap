@@ -95,7 +95,11 @@ th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
 <label for="display" style="font-weight: 600">Відображуване імʼя</label>
 <input id="display" name="display" type="text" autocomplete="off" style="box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 12px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--field); border-radius: 8px">
 </div>
-</div>
+<div style="display: flex; flex-direction: column; align-items: flex-start; gap: 6px">
+<label for="dob" style="font-weight: 600">Дата народження</label>
+<span id="dob-hint" style="font-size: 14px; color: var(--muted)">Необовʼязкова. Змінює лише адміністратор.</span>
+<input id="dob" name="dob" type="date" value="1990-04-12" autocomplete="off" aria-describedby="dob-hint" style="box-sizing: border-box; width: auto; min-height: 44px; padding: 0 12px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--field); border-radius: 8px">
+</div></div>
 </section>
 <section aria-labelledby="ct-h" style="box-sizing: border-box; padding: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; gap: 16px">
 <h2 id="ct-h" style="margin: 0; font-size: 18px">Контакти</h2>

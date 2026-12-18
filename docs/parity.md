@@ -124,6 +124,7 @@ request or adds a row with the reason.
 | Change a field | `PATCH /v1/dir/fields/{name}`, `PATCH /v1/web/admin/dir/fields/{name}` | `POST /fields/field` | `dir field set` | — | — |
 | Delete a field | `DELETE /v1/dir/fields/{name}`, `POST /v1/web/admin/dir/fields/{name}/delete` | `POST /fields/delete` | `dir field delete` | — | — |
 | Restore a deleted field | `POST /v1/dir/fields/{name}/restore`, `POST /v1/web/admin/dir/fields/{name}/restore` | `POST /fields/restore` | `dir field restore` | — | — |
+| Move a custom field named `dateOfBirth` into the built-in field (SPEC §25.3) | — | — | `dir field adopt` | — | The CLI only: the core does not start with such a field, so the command works on the store while aldap is stopped |
 | Import from a file or a directory server: check, then import | `POST /v1/dir/import`, `GET /v1/web/admin/dir/import`, `POST /v1/web/admin/dir/import/check`, `GET /v1/web/admin/dir/import/check/{id}`, `POST /v1/web/admin/dir/import` | `GET /import`, `POST /import/server`, `POST /import/file`, `GET /import/check`, `POST /import/run` | `dir import`, `dir apply` | — | — |
 | Set or reset the end of keeping passwords at sign-in | `PUT /v1/dir/import/capture`, `DELETE /v1/dir/import/capture`, `PUT /v1/web/admin/dir/import/capture`, `DELETE /v1/web/admin/dir/import/capture` | `POST /import/capture` | `dir capture` | — | — |
 

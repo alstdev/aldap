@@ -44,7 +44,7 @@ func getPage(target string) func(t *testing.T, e *env) resp {
 // newUserForm is the form of a new user in the unit people.
 func newUserForm() url.Values {
 	return url.Values{"unit": {ouPeople}, "uid": {"o.koval"}, "mail": {""}, "given": {""}, "sn": {"Koval"}, "cn": {""},
-		"display": {""}, "phones": {""}, "mobiles": {"+1 555 0107"}, "title": {""}, "dept": {""}, "org": {""}, "emp": {""},
+		"display": {""}, "dob": {""}, "phones": {""}, "mobiles": {"+1 555 0107"}, "title": {""}, "dept": {""}, "org": {""}, "emp": {""},
 		"lang": {""}, "descr": {""}, "state": {"enabled"}, "until": {""}, "uidn": {""}, "home": {""}, "shell": {""},
 		"f-room": {""}, "f-start": {""}, "f-skills": {""}}
 }

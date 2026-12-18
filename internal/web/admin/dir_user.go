@@ -266,6 +266,15 @@ func fieldLabel(lang string, f *core.DirField) string {
 	return label
 }
 
+// birthDate is a date of birth (YYYY-MM-DD) as the card shows it.
+func (p *dirUserPage) birthDate(v string) string {
+	t, err := time.Parse(time.DateOnly, v)
+	if err != nil {
+		return orDash(v)
+	}
+	return p.Catalog().DayYear(t)
+}
+
 // details lists the values of a user the card shows.
 func (p *dirUserPage) details(t *dirTree, u *core.DirUser, fields []core.DirField) []detailView {
 	out := []detailView{
@@ -275,6 +284,7 @@ func (p *dirUserPage) details(t *dirTree, u *core.DirUser, fields []core.DirFiel
 		{Label: p.T("dir.form.given"), Value: orDash(u.GivenName)},
 		{Label: p.T("dir.form.sn"), Value: orDash(u.SN)},
 		{Label: p.T("dir.form.display"), Value: orDash(u.DisplayName)},
+		{Label: p.T("dir.form.dob"), Value: p.birthDate(u.DateOfBirth)},
 		{Label: p.T("dir.form.phones"), Value: orDash(strings.Join(u.TelephoneNumber, ", "))},
 		{Label: p.T("dir.form.mobiles"), Value: orDash(strings.Join(u.Mobile, ", "))},
 		{Label: p.T("dir.form.title"), Value: orDash(u.Title)},
@@ -385,7 +395,7 @@ var attrKeys = map[string]string{
 	"uid": "dir.form.uid", "parent": "dir.form.unit", "mail": "dir.form.mail", "givenName": "dir.form.given",
 	"sn": "dir.form.sn", "cn": "dir.form.cn", "displayName": "dir.form.display", "telephoneNumber": "dir.form.phones",
 	"mobile": "dir.form.mobiles", "title": "dir.form.title", "departmentNumber": "dir.form.dept", "o": "dir.form.org",
-	"employeeNumber": "dir.form.emp", "preferredLanguage": "dir.form.lang", "description": "dir.form.descr",
+	"employeeNumber": "dir.form.emp", "preferredLanguage": "dir.form.lang", "description": "dir.form.descr", "dateOfBirth": "dir.form.dob",
 	"disabled": "dir.form.state", "expires": "dir.form.until", "uidNumber": "dir.form.uidn",
 	"homeDirectory": "dir.form.home", "loginShell": "dir.form.shell", "sshPublicKey": "dir.history.keys",
 	"member": "dir.history.groups",

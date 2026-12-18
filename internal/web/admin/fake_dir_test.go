@@ -271,7 +271,7 @@ func sampleDirCard() core.DirUserCard {
 	until := dirDay(12, 31, 23, 59).Add(59 * time.Second)
 	u := core.DirUser{ID: idKoval, DN: "uid=o.koval,ou=people," + testBaseDN, UID: "o.koval", GivenName: "Olena", SN: "Koval",
 		CN: "Olena Koval", Mail: "o.koval@example.org", TelephoneNumber: []string{"+1 555 0100"}, Mobile: []string{"+1 555 0101"},
-		Title: "Accountant", DepartmentNumber: "Finance", O: "Example Org", EmployeeNumber: "1047", PreferredLanguage: "uk",
+		Title: "Accountant", DepartmentNumber: "Finance", O: "Example Org", EmployeeNumber: "1047", PreferredLanguage: "uk", DateOfBirth: "1990-04-12",
 		Expires: &until, UIDNumber: 10042, HomeDirectory: "/data/koval",
 		SSHKeys: []core.DirSSHKey{
 			{Type: "ssh-ed25519", Comment: "olena@laptop", Fingerprint: "SHA256:Zk3uF0qL7c1m9yXo2bT4hVwR8sN6pDaE5gJiK0lMnQe", Added: ptr(dirDay(12, 2, 10, 15))},
@@ -483,6 +483,11 @@ func (f *fakeCore) AdminDirUserCreate(_ context.Context, who core.Caller, in cor
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.dir.userIn = in
+	if dob := deref(in.DateOfBirth); dob != "" {
+		if d, err := time.Parse(time.DateOnly, dob); err != nil || d.After(dirNow) {
+			return core.DirUser{}, &core.Error{Status: http.StatusBadRequest, Code: "invalid", Field: "dateOfBirth", Message: "invalid"}
+		}
+	}
 	for _, c := range f.dir.cards {
 		if c.UID == deref(in.UID) {
 			return core.DirUser{}, &core.Error{Status: http.StatusConflict, Code: "exists", Field: "uid", Message: "exists"}

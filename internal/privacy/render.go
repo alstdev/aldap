@@ -47,6 +47,7 @@ var fieldKeys = map[string]string{
 	"othertelephone": "phones", "othermobile": "phones", "title": "position",
 	"departmentnumber": "department", "department": "department", "o": "organization", "company": "organization",
 	"employeenumber": "employee", "employeeid": "employee", "preferredlanguage": "language",
+	"dateofbirth": "birth", "schacdateofbirth": "birth", "birthdate": "birth",
 	"description": "description", "parent": "unit", "ou": "unit", "member": "groups", "memberof": "groups",
 	"sshpublickey": "ssh", "uidnumber": "linux", "gidnumber": "linux", "homedirectory": "linux", "loginshell": "linux",
 	"manager": "manager", "physicaldeliveryofficename": "office", "streetaddress": "address", "l": "address",
