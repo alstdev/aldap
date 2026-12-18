@@ -64,6 +64,8 @@ type runtimeState struct {
 	// checked holds when each upstream was last checked on request
 	// («Check now», SPEC §32.4), by name.
 	checked sync.Map
+	// clientBinds records the binds of the technical logins (SPEC §32.9).
+	clientBinds *clientBindLog
 }
 
 // ipLimiter returns the per-IP connection limiter of a profile.
@@ -88,7 +90,7 @@ func newRuntimeState(cfg *config.Config, log *slog.Logger, host string, secrets 
 	if err != nil {
 		return nil, err
 	}
-	rs := &runtimeState{bus: bus, metrics: m, global: listener.NewLimiter(0), perIP: map[string]*listener.IPLimiter{}}
+	rs := &runtimeState{bus: bus, metrics: m, global: listener.NewLimiter(0), perIP: map[string]*listener.IPLimiter{}, clientBinds: newClientBindLog(time.Now())}
 	rs.limiter = ratelimit.New(ratelimit.Options{Events: rs, Logger: log, Metrics: m})
 	rs.ids = ids.New(cfg.Intrusion, ids.Options{Events: rs, Logger: log, OnAttack: rs.onAttack, OnAttackEnd: rs.onAttackEnd, Metrics: m})
 	rs.notify = notify.New(notify.Options{Hostname: host, Version: version, Secrets: secrets, Logger: log, Metrics: m, UserAgent: "aldap/" + version})
@@ -398,7 +400,7 @@ func (d *daemon) buildProfile(name string, pcfg *config.Profile) (*servedProfile
 		honeyLock = 0
 	}
 	dopts := d.withStore(name, pcfg, vdir.Options{Logger: d.log, Events: d.events, Version: version, StartTLS: offersStartTLS,
-		Guard: guard, Observer: d.state.ids, HoneytokenLock: honeyLock, Metrics: d.state.metrics})
+		Guard: guard, Observer: d.state.ids, HoneytokenLock: honeyLock, Metrics: d.state.metrics, ClientBinds: d.state.clientBinds})
 	if u, ok := up.(*upstream.Upstream); ok {
 		// A refusal of the service account by the directory (SPEC §32.4).
 		dopts.Service, dopts.UseCopy = u, d.cfg.UseCopyOnRefusal(pcfg)

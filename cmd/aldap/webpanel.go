@@ -253,8 +253,19 @@ func matchesText(row *webapi.UserRow, text string) bool {
 		return true
 	}
 	needle := strings.ToLower(text)
-	return strings.Contains(strings.ToLower(row.Account), needle) || strings.Contains(strings.ToLower(row.UPN), needle) ||
-		strings.Contains(strings.ToLower(row.DN), needle)
+	if strings.Contains(strings.ToLower(row.Account), needle) || strings.Contains(strings.ToLower(row.UPN), needle) ||
+		strings.Contains(strings.ToLower(row.DN), needle) {
+		return true
+	}
+	// A name of the person among the fields of user_fields (SPEC §32.10).
+	for _, f := range row.Fields {
+		for _, v := range f.Values {
+			if strings.Contains(strings.ToLower(v), needle) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // inFilter applies a filter of the list.
@@ -288,21 +299,24 @@ func (c *controller) UserList(_ context.Context, q webapi.UserQuery) (webapi.Use
 	if err != nil {
 		return webapi.UserPage{}, err
 	}
-	filters := []string{webapi.FilterAll, webapi.FilterBlocked, webapi.FilterDisabled, webapi.FilterLocked}
-	if st.ownPasswords {
-		filters = append(filters, webapi.FilterNoPassword)
+	filters, counts := listFilters(st.ownPasswords, standalone)
+	if q.App != "" {
+		if _, ok := d.cfg.Profiles[q.App]; !ok {
+			return webapi.UserPage{}, fmt.Errorf("application %q: %w", q.App, api.ErrNotFound)
+		}
 	}
-	if standalone {
-		filters = append(filters, webapi.FilterMovedNoPassword)
-	}
-	counts := make(map[string]int, len(filters))
-	for _, f := range filters {
-		counts[f] = 0
-	}
+	rc := d.newRowContext()
 	accts := d.listedAccounts()
 	rows := make([]webapi.UserRow, 0, len(accts))
+	listed := make([]*copyAccount, 0, len(accts))
 	for i := range accts {
+		if q.App != "" && !slices.Contains(accts[i].profiles, q.App) {
+			continue
+		}
 		row := d.userRow(&accts[i], st)
+		if q.Q != "" {
+			row.Fields = rc.userFields(&accts[i])
+		}
 		if !matchesText(&row, q.Q) {
 			continue
 		}
@@ -313,18 +327,48 @@ func (c *controller) UserList(_ context.Context, q webapi.UserQuery) (webapi.Use
 		}
 		if inFilter(&row, &accts[i], q.Filter) {
 			rows = append(rows, row)
+			listed = append(listed, &accts[i])
 		}
 	}
 	out := webapi.UserPage{Total: len(rows), Counts: counts, Page: q.Page, PerPage: q.PerPage, Users: []webapi.UserRow{}}
-	if from := (q.Page - 1) * q.PerPage; from >= 0 && from < len(rows) {
+	from := (q.Page - 1) * q.PerPage
+	if from >= 0 && from < len(rows) {
 		out.Users = rows[from:min(from+q.PerPage, len(rows))]
 	}
-	for i := range out.Users {
-		if err := d.passwordSet(&out.Users[i]); err != nil {
-			return webapi.UserPage{}, err
+	return out, d.fillPage(rc, out.Users, listed[min(max(from, 0), len(listed)):])
+}
+
+// listFilters returns the filters of the list of users and their counts
+// at zero: no password where passwords are kept here, moved users in
+// standalone.
+func listFilters(ownPasswords, standalone bool) ([]string, map[string]int) {
+	filters := []string{webapi.FilterAll, webapi.FilterBlocked, webapi.FilterDisabled, webapi.FilterLocked}
+	if ownPasswords {
+		filters = append(filters, webapi.FilterNoPassword)
+	}
+	if standalone {
+		filters = append(filters, webapi.FilterMovedNoPassword)
+	}
+	counts := make(map[string]int, len(filters))
+	for _, f := range filters {
+		counts[f] = 0
+	}
+	return filters, counts
+}
+
+// fillPage adds to the rows of a page what only the page shows: when the
+// password was set, the applications and the fields of user_fields.
+func (d *daemon) fillPage(rc *rowContext, rows []webapi.UserRow, accts []*copyAccount) error {
+	for i := range rows {
+		if err := d.passwordSet(&rows[i]); err != nil {
+			return err
+		}
+		rows[i].Apps = rc.apps(accts[i])
+		if rows[i].Fields == nil {
+			rows[i].Fields = rc.userFields(accts[i])
 		}
 	}
-	return out, nil
+	return nil
 }
 
 // lockView renders a temporary lock.
@@ -355,12 +399,15 @@ func (c *controller) UserCard(ctx context.Context, account string) (webapi.UserC
 	if err != nil {
 		return webapi.UserCard{}, err
 	}
-	d.recordData(ctx, ca.acct.Key(), privacy.LogEntry{Action: privacy.ActView})
 	st, err := c.panelState(d)
 	if err != nil {
 		return webapi.UserCard{}, err
 	}
 	out := webapi.UserCard{UserRow: d.userRow(&ca, st), Locks: []webapi.Lock{}, History: []events.Record{}}
+	rc := d.newRowContext()
+	out.Apps, out.Fields = rc.apps(&ca), rc.userFields(&ca)
+	// The view names the fields of the directory it showed (SPEC §32.10).
+	d.recordData(ctx, ca.acct.Key(), privacy.LogEntry{Action: privacy.ActView, What: fieldNames(out.Fields)})
 	if err := d.passwordSet(&out.UserRow); err != nil {
 		return webapi.UserCard{}, err
 	}
@@ -532,6 +579,7 @@ func (c *controller) Apps() []webapi.App {
 	for _, info := range infos {
 		app := d.appView(v, info, passwords)
 		app.LoginsToday = logins[info.Name]
+		app.People = d.peopleOf(info.Name)
 		out = append(out, app)
 	}
 	return out

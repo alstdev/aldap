@@ -423,7 +423,9 @@ func (s *Server) handleRecord(w http.ResponseWriter, r *http.Request, _ *call) {
 	writeJSON(w, http.StatusOK, map[string]string{"record": req.State})
 }
 
-type testRequest struct {
+// TestRequest is the body of POST /v1/profiles/{name}/test: a search as
+// a client of the profile would send it.
+type TestRequest struct {
 	Base      string   `json:"base"`
 	Scope     string   `json:"scope"`
 	Filter    string   `json:"filter"`
@@ -431,26 +433,30 @@ type testRequest struct {
 	SizeLimit int      `json:"size_limit"`
 }
 
-type testEntry struct {
+// TestEntry is one entry a client would get.
+type TestEntry struct {
 	DN    string              `json:"dn"`
 	Attrs map[string][]string `json:"attrs"`
 }
 
-type testResponse struct {
+// TestResponse is what a client of the profile would see, with the
+// diagnostics.
+type TestResponse struct {
 	ResultCode      int         `json:"result_code"`
-	Entries         []testEntry `json:"entries"`
+	Entries         []TestEntry `json:"entries"`
 	DeniedAttrs     []string    `json:"denied_attrs"`
 	DeniedTerms     []string    `json:"denied_terms"`
 	UpstreamQueries int         `json:"upstream_queries"`
 	EffectiveFilter string      `json:"effective_filter"`
 	// UpstreamRequests lists the search of every source (base, filter).
-	UpstreamRequests []testUpstreamRequest `json:"upstream_requests,omitempty"`
+	UpstreamRequests []TestUpstreamRequest `json:"upstream_requests,omitempty"`
 	PostFilter       string                `json:"post_filter,omitempty"`
 	Honeytoken       string                `json:"honeytoken,omitempty"`
 	DurationMS       float64               `json:"duration_ms"`
 }
 
-type testUpstreamRequest struct {
+// TestUpstreamRequest is one search sent to the directory.
+type TestUpstreamRequest struct {
 	Base   string `json:"base"`
 	Filter string `json:"filter"`
 }
@@ -467,34 +473,49 @@ func parseScope(s string) (listener.Scope, bool) {
 	return 0, false
 }
 
-func (s *Server) handleTest(w http.ResponseWriter, r *http.Request, _ *call) {
-	var req testRequest
-	if !decodeJSON(w, r, &req, false) {
-		return
-	}
+// ParseTest checks a TestRequest; false for a request without a filter,
+// with an unknown scope or a negative size limit.
+func ParseTest(req *TestRequest) (vdir.TestRequest, bool) {
 	scope, ok := parseScope(req.Scope)
 	if !ok || req.Filter == "" || req.SizeLimit < 0 {
-		writeError(w, http.StatusBadRequest, "bad_request", "filter is required, scope is base, one or sub, size_limit is not negative")
-		return
+		return vdir.TestRequest{}, false
 	}
-	res, err := s.o.Backend.Test(r.Context(), r.PathValue("name"), vdir.TestRequest{Base: req.Base, Scope: scope, Filter: req.Filter, Attrs: req.Attrs, SizeLimit: req.SizeLimit})
-	if err != nil {
-		backendError(w, err)
-		return
-	}
-	out := testResponse{ResultCode: res.Result.Code, Entries: []testEntry{}, DeniedAttrs: nonNil(res.DeniedAttrs), DeniedTerms: nonNil(res.DeniedTerms),
+	return vdir.TestRequest{Base: req.Base, Scope: scope, Filter: req.Filter, Attrs: req.Attrs, SizeLimit: req.SizeLimit}, true
+}
+
+// TestResponseOf renders the result of a test.
+func TestResponseOf(res *vdir.TestResult) TestResponse {
+	out := TestResponse{ResultCode: res.Result.Code, Entries: []TestEntry{}, DeniedAttrs: nonNil(res.DeniedAttrs), DeniedTerms: nonNil(res.DeniedTerms),
 		UpstreamQueries: res.UpstreamQueries, EffectiveFilter: res.UpstreamFilter, PostFilter: res.PostFilter, Honeytoken: res.Honeytoken, DurationMS: ms(res.Duration)}
 	for _, rq := range res.UpstreamRequests {
-		out.UpstreamRequests = append(out.UpstreamRequests, testUpstreamRequest{Base: rq.Base, Filter: rq.Filter})
+		out.UpstreamRequests = append(out.UpstreamRequests, TestUpstreamRequest{Base: rq.Base, Filter: rq.Filter})
 	}
 	for _, e := range res.Entries {
-		te := testEntry{DN: e.DN, Attrs: map[string][]string{}}
+		te := TestEntry{DN: e.DN, Attrs: map[string][]string{}}
 		for _, a := range e.Attrs {
 			te.Attrs[a.Name] = append(te.Attrs[a.Name], a.Values...)
 		}
 		out.Entries = append(out.Entries, te)
 	}
-	writeJSON(w, http.StatusOK, out)
+	return out
+}
+
+func (s *Server) handleTest(w http.ResponseWriter, r *http.Request, _ *call) {
+	var req TestRequest
+	if !decodeJSON(w, r, &req, false) {
+		return
+	}
+	tr, ok := ParseTest(&req)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "bad_request", "filter is required, scope is base, one or sub, size_limit is not negative")
+		return
+	}
+	res, err := s.o.Backend.Test(r.Context(), r.PathValue("name"), tr)
+	if err != nil {
+		backendError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, TestResponseOf(&res))
 }
 
 // nonNil makes an empty list encode as [] rather than null.

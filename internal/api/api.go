@@ -105,6 +105,8 @@ type ProfileInfo struct {
 	Bases       []string     `json:"bases"`
 	Sources     []SourceInfo `json:"sources,omitempty"`
 	Cache       string       `json:"cache"`
+	// Title is the name of the application for people (SPEC §32.9).
+	Title string `json:"title,omitempty"`
 }
 
 // SourceInfo is one profile.<name>.sources entry: its subtree and whether
@@ -193,6 +195,9 @@ var routeTable = []route{
 	{Route{"GET", "/v1/upstreams", ScopeStatusRead}, (*Server).handleUpstreams},
 	{Route{"POST", "/v1/upstreams/{name}/check", ScopeAdmin}, (*Server).handleUpstreamCheck},
 	{Route{"GET", "/v1/profiles", ScopeStatusRead}, (*Server).handleProfiles},
+	{Route{"GET", "/v1/profiles/{name}", ScopeAdmin}, (*Server).handleProfileView},
+	{Route{"GET", "/v1/profiles/{name}/users", ScopeAdmin}, (*Server).handleProfileUsers},
+	{Route{"GET", "/v1/apps/logins", ScopeAdmin}, (*Server).handleTechLogins},
 	{Route{"GET", "/v1/locks", ScopeLocksRead}, (*Server).handleLocks},
 	{Route{"POST", "/v1/locks", ScopeLocksWrite}, (*Server).handleLockCreate},
 	{Route{"DELETE", "/v1/locks/{target}/{key}", ScopeLocksWrite}, (*Server).handleLockDelete},

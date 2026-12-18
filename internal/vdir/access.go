@@ -245,6 +245,32 @@ func ReplicaUserAttrs(data any, key string) ([]listener.Attribute, bool) {
 	return out, true
 }
 
+// ReplicaUserFields returns the named attributes of the user of a copy of
+// the profile with this account key, for the console (SPEC §32.10): in
+// the order of names, compared without case, as the copy names them; an
+// attribute the copy does not keep for the user is left out. The values
+// are copies.
+func ReplicaUserFields(data any, key string, names []string) []listener.Attribute {
+	rd, ok := data.(*replicaData)
+	if !ok || rd == nil {
+		return nil
+	}
+	u := rd.lookup(key)
+	if u == nil || u.full == nil {
+		return nil
+	}
+	var out []listener.Attribute
+	for _, n := range names {
+		for _, a := range u.full.attrs {
+			if strings.EqualFold(a.Name, n) && len(a.Values) > 0 {
+				out = append(out, listener.Attribute{Name: a.Name, Values: slices.Clone(a.Values)})
+				break
+			}
+		}
+	}
+	return out
+}
+
 // GuardDiff compares a new copy of the profile with the current one
 // (SPEC §17.3): both are values SyncReplica or DecodeReplica returned.
 // The access state is read at now; respectLockout is

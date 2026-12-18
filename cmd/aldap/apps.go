@@ -1,0 +1,384 @@
+package main
+
+// This file: the applications for the console and aldapctl (SPEC §32.9):
+// the settings and the selection of a profile, the people of its copy,
+// how each person is included, the fields of [web.admin] user_fields and
+// the technical logins.
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"aldap/internal/api"
+	"aldap/internal/config"
+	"aldap/internal/vdir"
+	"aldap/internal/webapi"
+)
+
+// clientBindLog keeps in memory the binds of the technical login of each
+// profile that reached the check of its password: the last successful one
+// and the refused ones of the last day, counted per hour. It starts empty
+// with the process (docs/DECISIONS.md, «Technical logins»).
+type clientBindLog struct {
+	mu    sync.Mutex
+	since time.Time
+	by    map[string]*clientBinds
+}
+
+type clientBinds struct {
+	last  time.Time
+	fails [24]failHour
+}
+
+// failHour counts the refused binds of one hour (hour = Unix time / 3600).
+type failHour struct {
+	hour int64
+	n    int
+}
+
+func newClientBindLog(now time.Time) *clientBindLog {
+	return &clientBindLog{since: now.UTC(), by: map[string]*clientBinds{}}
+}
+
+// ClientBind implements vdir.ClientBindLog.
+func (l *clientBindLog) ClientBind(profile string, ok bool, at time.Time) {
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	b := l.by[profile]
+	if b == nil {
+		b = &clientBinds{}
+		l.by[profile] = b
+	}
+	if ok {
+		if at.After(b.last) {
+			b.last = at
+		}
+		return
+	}
+	h := at.Unix() / 3600
+	slot := &b.fails[h%24]
+	if slot.hour != h {
+		*slot = failHour{hour: h}
+	}
+	slot.n++
+}
+
+// get returns the last successful bind of the profile (zero: none) and
+// the refused binds of the last day at now.
+func (l *clientBindLog) get(profile string, now time.Time) (time.Time, int) {
+	if l == nil {
+		return time.Time{}, 0
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	b := l.by[profile]
+	if b == nil {
+		return time.Time{}, 0
+	}
+	cur, n := now.Unix()/3600, 0
+	for _, s := range b.fails {
+		if s.n > 0 && s.hour > cur-24 && s.hour <= cur {
+			n += s.n
+		}
+	}
+	return b.last, n
+}
+
+// served returns the served profile of a name (nil: none).
+func (d *daemon) served(name string) *servedProfile {
+	for _, sp := range d.profiles {
+		if sp.name == name {
+			return sp
+		}
+	}
+	return nil
+}
+
+// copyOf returns the current copy of a profile.
+func (d *daemon) copyOf(name string) (any, bool) {
+	sp := d.served(name)
+	if sp == nil || sp.cache == nil || sp.cache.replica == nil {
+		return nil, false
+	}
+	data, _, ok := sp.cache.replica.Current()
+	return data, ok
+}
+
+// ProfileView implements api.Apps.
+func (c *controller) ProfileView(name string) (api.ProfileView, error) {
+	d := c.daemon()
+	p, ok := d.cfg.Profiles[name]
+	if !ok {
+		return api.ProfileView{}, fmt.Errorf("profile %q: %w", name, api.ErrNotFound)
+	}
+	out := api.ProfileView{Title: p.Title, Settings: d.profileSettings(name, p), Fields: fieldRules(p), TechLogin: d.techLogin(name, p),
+		Selection: api.Selection{Searches: []vdir.SelectionSearch{}, Sources: []vdir.SelectionSearch{}}}
+	for _, info := range c.Profiles() {
+		if info.Name == name {
+			out.ProfileInfo = info
+		}
+	}
+	if sp := d.served(name); sp != nil && sp.dir != nil {
+		sel, err := sp.dir.Selection()
+		if err != nil {
+			return api.ProfileView{}, fmt.Errorf("profile %q: %w", name, err)
+		}
+		out.Selection = api.SelectionOf(&sel)
+	}
+	out.People = d.peopleOf(name)
+	return out, nil
+}
+
+// peopleOf counts the people of the copy of a profile (nil: no copy).
+func (d *daemon) peopleOf(name string) *int {
+	data, ok := d.copyOf(name)
+	if !ok {
+		return nil
+	}
+	n := 0
+	for _, a := range vdir.ReplicaAccounts(data) {
+		if !a.NoID {
+			n++
+		}
+	}
+	return &n
+}
+
+// profileSettings lists the keys of a profile; the end of the transition
+// period set in the console replaces the one of the file.
+func (d *daemon) profileSettings(name string, p *config.Profile) []api.Setting {
+	var console *api.Setting
+	if v := d.state.vault; v != nil && v.pw != nil && v.own == nil && !v.Locked() && p.Auth == "local" {
+		if t, ok, err := v.pw.TransitionOverride(name); err == nil && ok {
+			console = &api.Setting{Key: "transition_until", Value: fmt.Sprintf("%q", t.UTC().Format(time.DateOnly)), Origin: api.OriginConsole}
+		}
+	}
+	out := []api.Setting{}
+	for _, s := range p.Settings() {
+		if console != nil && s.Key == console.Key {
+			continue
+		}
+		origin := s.Origin
+		if origin == "" {
+			origin = api.OriginDefault
+		}
+		out = append(out, api.Setting{Key: s.Key, Value: s.Value, Origin: origin})
+	}
+	if console != nil {
+		out = append(out, *console)
+	}
+	return out
+}
+
+// fieldRules lists how the application gets each attribute of
+// attrs.allow: the rules, never the values.
+func fieldRules(p *config.Profile) []api.FieldRule {
+	out := make([]api.FieldRule, 0, len(p.Attrs.Allow))
+	for _, a := range p.Attrs.Allow {
+		r := api.FieldRule{Name: a, From: lookupFold(p.Attrs.Map, a), Mask: lookupFold(p.Attrs.Mask, a)}
+		_, r.Computed = findFold(p.Attrs.Computed, a)
+		if r.Computed {
+			r.From = ""
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+func lookupFold(m map[string]string, key string) string {
+	v, _ := findFold(m, key)
+	return v
+}
+
+func findFold(m map[string]string, key string) (string, bool) {
+	if v, ok := m[key]; ok {
+		return v, true
+	}
+	for k, v := range m {
+		if strings.EqualFold(k, key) {
+			return v, true
+		}
+	}
+	return "", false
+}
+
+// techLogin describes the technical login of a profile (nil: none). Its
+// password is never read here.
+func (d *daemon) techLogin(name string, p *config.Profile) *api.TechLogin {
+	if p.ClientBind.DN == "" {
+		return nil
+	}
+	origin := p.Origin("client_bind.dn")
+	if origin == "" {
+		origin = api.OriginFile
+	}
+	t := &api.TechLogin{Profile: name, Title: p.Title, DN: p.ClientBind.DN, Origin: origin}
+	now := time.Now()
+	last, fails := d.state.clientBinds.get(name, now)
+	if !last.IsZero() {
+		last = last.UTC()
+		t.LastLogin = &last
+	}
+	t.Failures = fails
+	if l := d.state.clientBinds; l != nil {
+		t.Since = l.since
+	}
+	return t
+}
+
+// TechLogins implements api.Apps.
+func (c *controller) TechLogins() []api.TechLogin {
+	d := c.daemon()
+	out := []api.TechLogin{}
+	for _, name := range sortedKeys(d.cfg.Profiles) {
+		if t := d.techLogin(name, d.cfg.Profiles[name]); t != nil {
+			out = append(out, *t)
+		}
+	}
+	return out
+}
+
+// ProfileUsers implements api.Apps.
+func (c *controller) ProfileUsers(ctx context.Context, name string, q api.PeopleQuery) (api.PeoplePage, error) {
+	d := c.daemon()
+	p, ok := d.cfg.Profiles[name]
+	if !ok {
+		return api.PeoplePage{}, fmt.Errorf("profile %q: %w", name, api.ErrNotFound)
+	}
+	if p.Cache.Mode != "replica" {
+		return api.PeoplePage{}, fmt.Errorf("profile %q: %w", name, api.ErrNotReplica)
+	}
+	page, err := c.UserList(ctx, webapi.UserQuery{Q: q.Q, Filter: webapi.FilterAll, App: name, Page: q.Page, PerPage: q.PerPage})
+	if err != nil {
+		return api.PeoplePage{}, err
+	}
+	out := api.PeoplePage{People: make([]api.Person, 0, len(page.Users)), Total: page.Total, Page: page.Page, PerPage: page.PerPage}
+	for i := range page.Users {
+		u := &page.Users[i]
+		pr := api.Person{Account: u.Account, Key: u.Key, DN: u.DN, UPN: u.UPN, Access: u.Access, Blocked: u.Blocked, Fields: u.Fields}
+		for _, a := range u.Apps {
+			if a.Profile == name {
+				pr.Via, pr.ViaDN = a.Via, a.ViaDN
+			}
+		}
+		out.People = append(out.People, pr)
+	}
+	return out, nil
+}
+
+// rowContext computes, once per list, what the rows show of the
+// applications and the copies: the selection of each profile and the
+// copies with user_fields.
+type rowContext struct {
+	d      *daemon
+	fields []string
+	sels   map[string]*vdir.Selection
+	copies map[string]any
+}
+
+func (d *daemon) newRowContext() *rowContext {
+	return &rowContext{d: d, fields: d.cfg.Web.Admin.UserFields, sels: map[string]*vdir.Selection{}, copies: map[string]any{}}
+}
+
+// selection returns the selection of a profile (nil: none).
+func (rc *rowContext) selection(name string) *vdir.Selection {
+	if s, ok := rc.sels[name]; ok {
+		return s
+	}
+	var out *vdir.Selection
+	if sp := rc.d.served(name); sp != nil && sp.dir != nil {
+		if s, err := sp.dir.Selection(); err == nil {
+			out = &s
+		}
+	}
+	rc.sels[name] = out
+	return out
+}
+
+func (rc *rowContext) copyOf(name string) any {
+	if data, ok := rc.copies[name]; ok {
+		return data
+	}
+	data, _ := rc.d.copyOf(name)
+	rc.copies[name] = data
+	return data
+}
+
+// apps lists the applications of an account and how it is included.
+func (rc *rowContext) apps(ca *copyAccount) []api.UserApp {
+	out := make([]api.UserApp, 0, len(ca.profiles))
+	for _, name := range ca.profiles {
+		a := api.UserApp{Profile: name, Via: api.ViaFilter}
+		if p := rc.d.cfg.Profiles[name]; p != nil {
+			a.Title = p.Title
+		}
+		if s := rc.selection(name); s != nil {
+			a.Via, a.ViaDN = s.Via(ca.acct.DN)
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
+// userFields reads [web.admin] user_fields of an account from its copies:
+// each field from the first copy that keeps it.
+func (rc *rowContext) userFields(ca *copyAccount) []api.UserField {
+	if len(rc.fields) == 0 || ca.lost != nil {
+		return nil
+	}
+	var out []api.UserField
+	seen := map[string]bool{}
+	for _, name := range ca.profiles {
+		for _, a := range vdir.ReplicaUserFields(rc.copyOf(name), ca.acct.Key(), rc.fields) {
+			if k := strings.ToLower(a.Name); !seen[k] {
+				seen[k] = true
+				out = append(out, api.UserField{Name: a.Name, Values: a.Values})
+			}
+		}
+	}
+	// In the order of user_fields.
+	ordered := make([]api.UserField, 0, len(out))
+	for _, f := range rc.fields {
+		for _, u := range out {
+			if strings.EqualFold(u.Name, f) {
+				ordered = append(ordered, u)
+			}
+		}
+	}
+	return ordered
+}
+
+// fieldNames names the fields a card shows, for the privacy log.
+func fieldNames(fs []api.UserField) []string {
+	out := make([]string, len(fs))
+	for i, f := range fs {
+		out[i] = f.Name
+	}
+	return out
+}
+
+// AppPage implements webapi.Panel.
+func (c *controller) AppPage(name string) (webapi.AppPage, error) {
+	view, err := c.ProfileView(name)
+	if err != nil {
+		return webapi.AppPage{}, err
+	}
+	var app webapi.App
+	for _, a := range c.Apps() {
+		if a.Name == name {
+			app = a
+		}
+	}
+	return webapi.AppPage{App: app, Settings: view.Settings, Selection: view.Selection, Fields: view.Fields, TechLogin: view.TechLogin}, nil
+}
+
+// TestProfile implements webapi.Panel.
+func (c *controller) TestProfile(ctx context.Context, profile string, req vdir.TestRequest) (vdir.TestResult, error) {
+	return c.Test(ctx, profile, req)
+}

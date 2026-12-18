@@ -783,7 +783,7 @@ func TestAdmin_ConfigReloadSyncTestLearn(t *testing.T) {
 	}
 	// Profile test.
 	w = e.do("POST", "/v1/profiles/app/test", tokAdmin, `{"base":"ou=users,dc=aldap","scope":"one","filter":"(uid=a)","attrs":["mail"],"size_limit":3}`)
-	tr := decode[testResponse](t, w)
+	tr := decode[TestResponse](t, w)
 	if w.Code != http.StatusOK || len(tr.Entries) != 1 || tr.Entries[0].Attrs["mail"][0] != "a@x" || tr.DeniedTerms[0] != "telephoneNumber" || tr.EffectiveFilter != "(sAMAccountName=a)" ||
 		tr.UpstreamQueries != 1 || tr.DeniedAttrs == nil || e.be.testReq.Scope != listener.ScopeOne || e.be.testReq.SizeLimit != 3 {
 		t.Errorf("test: %d %+v %+v", w.Code, tr, e.be.testReq)

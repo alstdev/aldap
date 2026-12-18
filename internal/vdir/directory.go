@@ -95,6 +95,15 @@ type Options struct {
 	// "use_copy"); otherwise binds of people and searches answer
 	// unavailable.
 	UseCopy bool
+	// ClientBinds records the binds of the technical login of the profile
+	// (client_bind, SPEC §32.9); nil: not recorded.
+	ClientBinds ClientBindLog
+}
+
+// ClientBindLog records the binds of the technical login of a profile
+// that reached the check of its password.
+type ClientBindLog interface {
+	ClientBind(profile string, ok bool, at time.Time)
 }
 
 // ServiceState reports a refusal of the service account by the directory

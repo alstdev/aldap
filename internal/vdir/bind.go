@@ -66,6 +66,9 @@ func (d *Directory) Bind(ctx context.Context, c *listener.Conn, name string, pas
 		return d.blocked(b, *b.blocked)
 	}
 	ok := res.Code == ldap.LDAPResultSuccess
+	if b.kind == listener.BindClient && d.o.ClientBinds != nil {
+		d.o.ClientBinds.ClientBind(d.rules.Name, ok, d.now())
+	}
 	elapsed := d.now().Sub(start)
 	guardReason := b.reason
 	if b.guardReason != "" {
