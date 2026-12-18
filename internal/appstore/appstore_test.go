@@ -321,3 +321,156 @@ func TestService_SnapshotRestore(t *testing.T) {
 		t.Fatalf("edits after restore: %+v %v", edits, err)
 	}
 }
+
+// failStore refuses every write, and the listing too with list, as a
+// store that fails.
+type failStore struct {
+	*memStore
+	err  error
+	list bool
+}
+
+func (f failStore) Put(string, string, []byte) error { return f.err }
+
+func (f failStore) Delete(string, string) error { return f.err }
+
+func (f failStore) ForEach(bucket string, fn func(string, []byte) error) error {
+	if f.list {
+		return f.err
+	}
+	return f.memStore.ForEach(bucket, fn)
+}
+
+// TestService_UnknownName: every call on a name the console did not
+// create is refused as not found, and nothing is written.
+func TestService_UnknownName(t *testing.T) {
+	t.Parallel()
+	s, m := newService(t)
+	if _, err := s.App("nothing"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("App: %v", err)
+	}
+	if err := s.Delete("nothing"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Delete: %v", err)
+	}
+	if _, err := s.Reissue("nothing", "j.smith"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Reissue: %v", err)
+	}
+	if _, _, err := s.PasswordHash("nothing"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("PasswordHash: %v", err)
+	}
+	if err := s.SetEdit("wiki", Edit{}, "j.smith"); err != nil {
+		t.Errorf("return to the file without values: %v", err)
+	}
+	if len(m.data) != 0 {
+		t.Fatalf("records written: %v", slices.Collect(maps.Keys(m.data)))
+	}
+}
+
+// TestService_Forget: after Forget the service reads the store again (an
+// unlocked or restored store).
+func TestService_Forget(t *testing.T) {
+	t.Parallel()
+	s, m := newService(t)
+	if _, err := s.Create(helpdesk(), "j.smith"); err != nil {
+		t.Fatal(err)
+	}
+	other := helpdesk()
+	other.Name, other.Listen = "wiki-console", "127.0.0.1:6641"
+	if _, err := New(m, Options{Hash: HashArgon2(cheap)}).Create(other, "o.koval"); err != nil {
+		t.Fatal(err)
+	}
+	if apps, _ := s.Apps(); len(apps) != 1 {
+		t.Fatalf("cached applications: %+v", apps)
+	}
+	s.Forget()
+	if apps, err := s.Apps(); err != nil || len(apps) != 2 || apps[1].Name != "wiki-console" {
+		t.Fatalf("applications after Forget: %+v %v", apps, err)
+	}
+}
+
+// TestService_Corrupted: a damaged record is reported as corrupted, never
+// read as an empty application, password or notice.
+func TestService_Corrupted(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name, key string
+		call      func(s *Service) error
+	}{
+		{"application", prefixApp + "helpdesk", func(s *Service) error { _, err := s.Apps(); return err }},
+		{"edit", prefixEdit + "wiki", func(s *Service) error { _, err := s.Edits(); return err }},
+		{"password", prefixPassword + "helpdesk", func(s *Service) error { _, _, err := s.PasswordHash("helpdesk"); return err }},
+		{"password without hash", prefixPassword + "helpdesk", func(s *Service) error { _, _, err := s.PasswordHash("helpdesk"); return err }},
+		{"notice", keyNotice, func(s *Service) error { _, err := s.NoticeClosed(); return err }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s, m := newService(t)
+			raw := []byte("{not json")
+			if tc.name == "password without hash" {
+				raw = []byte(`{"hash":""}`)
+			}
+			if err := m.Put(store.BucketConsoleApps, tc.key, raw); err != nil {
+				t.Fatal(err)
+			}
+			if err := tc.call(s); !errors.Is(err, store.ErrCorrupted) {
+				t.Fatalf("damaged record: %v", err)
+			}
+		})
+	}
+}
+
+// TestService_StoreFails: a failing store refuses the change and the
+// service does not report it as done.
+func TestService_StoreFails(t *testing.T) {
+	t.Parallel()
+	boom := errors.New("disk full")
+	s, m := newService(t)
+	if _, err := s.Create(helpdesk(), "j.smith"); err != nil {
+		t.Fatal(err)
+	}
+	unreadable := New(failStore{memStore: m, err: boom, list: true}, Options{Hash: HashArgon2(cheap)})
+	if _, err := unreadable.Apps(); !errors.Is(err, boom) {
+		t.Errorf("Apps: %v", err)
+	}
+	if _, err := unreadable.Reissue("helpdesk", "j.smith"); !errors.Is(err, boom) {
+		t.Errorf("Reissue, unreadable: %v", err)
+	}
+	broken := New(failStore{memStore: m, err: boom}, Options{Hash: HashArgon2(cheap)})
+	other := helpdesk()
+	other.Name = "wiki-console"
+	if _, err := broken.Create(other, "j.smith"); !errors.Is(err, boom) {
+		t.Errorf("Create: %v", err)
+	}
+	if _, err := broken.Reissue("helpdesk", "j.smith"); !errors.Is(err, boom) {
+		t.Errorf("Reissue: %v", err)
+	}
+	if err := broken.Delete("helpdesk"); !errors.Is(err, boom) {
+		t.Errorf("Delete: %v", err)
+	}
+	title := "Wiki"
+	if err := broken.SetEdit("wiki", Edit{Title: &title}, "j.smith"); !errors.Is(err, boom) {
+		t.Errorf("SetEdit: %v", err)
+	}
+	if err := broken.CloseNotice("fp-1", "j.smith"); !errors.Is(err, boom) {
+		t.Errorf("CloseNotice: %v", err)
+	}
+	if apps, _ := broken.Apps(); len(apps) != 1 || apps[0].Name != "helpdesk" {
+		t.Errorf("applications the failing service reports: %+v", apps)
+	}
+	if apps, err := s.Apps(); err != nil || len(apps) != 1 {
+		t.Fatalf("applications after the refused changes: %+v %v", apps, err)
+	}
+}
+
+// TestFieldError: a refused value names its field and matches ErrInvalid.
+func TestFieldError(t *testing.T) {
+	t.Parallel()
+	a := helpdesk()
+	a.Listen = ""
+	err := a.Validate()
+	var fe *FieldError
+	if !errors.As(err, &fe) || fe.Field != "listen" || !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "listen") {
+		t.Fatalf("refusal: %v", err)
+	}
+}
