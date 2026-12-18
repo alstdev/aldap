@@ -358,6 +358,8 @@ var commands = []command{
 	{name: "privacy settings set", summary: "change settings of [privacy] kept in the store (--set KEY=VALUE)", mutating: true, flags: []string{"set"}, run: cmdPrivacySettingsSet},
 	{name: "settings", summary: "settings of the admin console in force and where each comes from", flags: []string{"json"}, run: cmdSettings},
 	{name: "settings set", summary: "change settings kept in the store (--set KEY=VALUE, an empty value goes back to the configuration)", mutating: true, flags: []string{"set"}, run: cmdSettingsSet},
+	{name: "breached status", summary: "lists of breached passwords by link: each by its number and host, never the link; last download, entries, size, error", flags: []string{"json"}, run: cmdBreachedStatus},
+	{name: "breached update", summary: "download every list of breached passwords by link now", mutating: true, run: cmdBreachedUpdate},
 	{name: "admin init", summary: "create the password hash and 2FA secret files of the emergency administrator of the panel in --dir (offline)", flags: []string{"dir"}, run: cmdAdminInit},
 	{name: "admin totp-show", summary: "show the 2FA secret of the emergency administrator (IPC socket only)", run: cmdAdminTOTPShow},
 	{name: "bundle", summary: "support bundle: config without secrets, events, versions, health, metrics", flags: []string{"out", "force", "events"}, run: cmdBundle},

@@ -26,6 +26,7 @@ import (
 	"aldap/internal/totp"
 
 	"aldap/internal/ldapfilter"
+	"aldap/internal/netguard"
 )
 
 // Issue is one validation finding, located by the dotted key path.
@@ -1808,6 +1809,7 @@ func validatePathCollisions(c *Config, rep *Report) {
 	}
 	add(&secrets, c.Migration.BindPasswordFile, "migration.bind_password_file")
 	add(&inputs, c.Migration.TLSCAFile, "migration.tls_ca_file")
+	add(&inputs, c.Vault.Policy.BreachedCAFile, "vault.policy.breached_ca_file")
 	for _, name := range sortedKeys(c.Profiles) {
 		p := c.Profiles[name]
 		pp := "profile." + name
@@ -2207,17 +2209,83 @@ func (v Validator) validateVaultPolicy(path string, p *VaultPolicy, vault bool, 
 		rep.errorf(path+".history", "must be between 0 and 24")
 	}
 	oneOf(rep, path+".breached_check", p.BreachedCheck, "", "off")
+	lists := p.BreachedFile != "" || len(p.BreachedURLs) > 0
 	switch {
-	case p.BreachedFile != "" && p.BreachedCheck == "off":
-		rep.errorf(path+".breached_check", "set either breached_file or breached_check = \"off\", not both")
-	case p.BreachedFile == "" && p.BreachedCheck != "off" && vault:
-		rep.errorf(path+".breached_file", "required for server.mode = vault and standalone: set a list of breached passwords or breached_check = \"off\"")
+	case lists && p.BreachedCheck == "off":
+		rep.errorf(path+".breached_check", "set either breached_file or breached_urls, or breached_check = \"off\", not both")
+	case !lists && p.BreachedCheck != "off" && vault:
+		rep.errorf(path+".breached_file", "required for server.mode = vault and standalone: set a list of breached passwords (breached_file or breached_urls) or breached_check = \"off\"")
 	case p.BreachedCheck == "off" && vault:
 		rep.warnf(path+".breached_check", "off: new passwords are not compared with a list of breached ones")
 	}
 	if p.BreachedFile != "" {
 		v.validateBreachedFile(path+".breached_file", p.BreachedFile, rep)
 	}
+	ValidateBreachedURLs(path, p, rep)
+}
+
+// Limits of the lists of breached passwords by link (SPEC §31.8).
+const (
+	VaultMaxBreachedURLs   = 16
+	vaultMaxBreachedURLLen = 2048
+	VaultMinBreachedEvery  = time.Hour
+	VaultMaxBreachedEvery  = 8760 * time.Hour
+)
+
+// ValidateBreachedURLs checks breached_urls and the keys that go with
+// them, also for the values the console keeps. A message names a link by
+// its position only: a link may carry a token (SPEC §31.8).
+func ValidateBreachedURLs(path string, p *VaultPolicy, rep *Report) {
+	if len(p.BreachedURLs) > VaultMaxBreachedURLs {
+		rep.errorf(path+".breached_urls", "at most %d links", VaultMaxBreachedURLs)
+	}
+	for i, raw := range p.BreachedURLs {
+		if err := CheckBreachedURL(raw, p.BreachedAllowPrivate); err != nil {
+			rep.errorf(fmt.Sprintf("%s.breached_urls[%d]", path, i), "%v", err)
+		}
+		for j := range i {
+			if p.BreachedURLs[j] == raw {
+				rep.errorf(fmt.Sprintf("%s.breached_urls[%d]", path, i), "repeats breached_urls[%d]", j)
+				break
+			}
+		}
+	}
+	if r := p.BreachedRefresh.D(); r < VaultMinBreachedEvery || r > VaultMaxBreachedEvery {
+		rep.errorf(path+".breached_refresh", "must be between 1h and 8760h")
+	}
+	if p.BreachedMaxEntries < 0 {
+		rep.errorf(path+".breached_max_entries", "must be 0 (every entry) or more")
+	}
+	if p.BreachedCAFile != "" && !filepath.IsAbs(p.BreachedCAFile) {
+		rep.errorf(path+".breached_ca_file", "must be an absolute path")
+	}
+	if p.BreachedAllowPrivate {
+		rep.warnf(path+".breached_allow_private", "true: breached_urls may reach internal addresses of the network")
+	}
+}
+
+// CheckBreachedURL checks one link of breached_urls: https only, with a
+// host, no fragment; an address of the internal network written in the
+// link is refused unless allowPrivate. The error never quotes the link.
+func CheckBreachedURL(raw string, allowPrivate bool) error {
+	if len(raw) > vaultMaxBreachedURLLen {
+		return fmt.Errorf("a link is at most %d characters", vaultMaxBreachedURLLen)
+	}
+	u, err := url.Parse(raw)
+	switch {
+	case err != nil:
+		return errors.New("is not a link")
+	case u.Scheme != "https":
+		return errors.New("must start with https://")
+	case u.Hostname() == "":
+		return errors.New("has no host")
+	case u.Fragment != "" || strings.Contains(raw, "#"):
+		return errors.New("must not have a part after #")
+	}
+	if a, err := netip.ParseAddr(u.Hostname()); err == nil && !allowPrivate && netguard.Internal(a) {
+		return errors.New("names an address of the internal network (allowed only with breached_allow_private = true)")
+	}
+	return nil
 }
 
 // validateBreachedFile checks the list of breached passwords. The file

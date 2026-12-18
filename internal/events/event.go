@@ -62,6 +62,13 @@ const (
 	// StoreBackupFailed reports a scheduled copy that was not made, or a
 	// rotation that failed; the copies already there stay.
 	StoreBackupFailed = "store_backup_failed"
+	// BreachedListUpdated reports a new copy of a list of breached
+	// passwords by link (SPEC §31.8): the host of the link only, never the
+	// link, and the number of entries.
+	BreachedListUpdated = "breached_list_updated"
+	// BreachedListFailed reports a download that failed: the host and the
+	// reason; the previous copy stays.
+	BreachedListFailed = "breached_list_failed"
 
 	PasswordSet     = "password_set"
 	PasswordChanged = "password_changed"

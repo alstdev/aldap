@@ -349,3 +349,26 @@ func sleepCtx(ctx context.Context, d time.Duration) {
 	case <-ctx.Done():
 	}
 }
+
+// SetBreached replaces the list of breached passwords in force; the rest
+// of the configuration stays. The lists downloaded by link change while
+// the core runs (SPEC §31.8).
+func (v *Vault) SetBreached(b *Breached) {
+	for {
+		cur := v.cfg.Load()
+		next := *cur
+		next.Breached = b
+		if v.cfg.CompareAndSwap(cur, &next) {
+			return
+		}
+	}
+}
+
+// BreachedLen is the number of entries of the list of breached passwords
+// in force.
+func (v *Vault) BreachedLen() int {
+	if b := v.config().Breached; b != nil {
+		return b.Len()
+	}
+	return 0
+}

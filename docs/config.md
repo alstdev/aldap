@@ -160,7 +160,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `notify.channel[]` | array of tables |  | Channels ([[notify.channel]]). |
 | `notify.channel[].name` | string |  | Unique channel name. |
 | `notify.channel[].type` | string |  | telegram, virola or ntfy (webhook templates), email or webhook. |
-| `notify.channel[].events` | []string | `["attack_start", "attack_summary", "attack_end", "lock_account", "upstream_down", "upstream_up", "upstream_service_bind_suspended", "cert_expiring", "honeytoken", "lockdown", "store_locked", "local_block_set", "sync_held", "sync_expiry_warning", "store_backup_failed", "data_request_created", "data_request_reminder", "deletion_held", "deletion_planned", "breach_created", "breach_reminder"]` | Event types delivered; lock_account and lock_ip select lock events by target. |
+| `notify.channel[].events` | []string | `["attack_start", "attack_summary", "attack_end", "lock_account", "upstream_down", "upstream_up", "upstream_service_bind_suspended", "cert_expiring", "honeytoken", "lockdown", "store_locked", "local_block_set", "sync_held", "sync_expiry_warning", "store_backup_failed", "breached_list_failed", "data_request_created", "data_request_reminder", "deletion_held", "deletion_planned", "breach_created", "breach_reminder"]` | Event types delivered; lock_account and lock_ip select lock events by target. |
 | `notify.channel[].min_level` | string | `"low"` | Minimum event level delivered: low, medium or high. |
 | `notify.channel[].template_dir` | string |  | Directory overriding the built-in message templates. |
 | `notify.channel[].bot_token` | secret |  | telegram: bot token, inline (warned). |
@@ -261,8 +261,13 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `vault.policy.ascii_only` | bool | `true` | Only printable ASCII characters (0x20-0x7E). Off: any UTF-8 text, compared byte for byte as the client sends it. |
 | `vault.policy.deny_username` | bool | `true` | The password must not contain the user's name (account name, the part of the UPN or mail before @; names shorter than 3 characters are not looked for), ignoring case. |
 | `vault.policy.history` | int | `5` | A new password must differ from this many last ones (0-24; 0 = no check). |
-| `vault.policy.breached_file` | string |  | List of breached passwords a new password must not be in: one password or one SHA-1 (40 hex digits, optionally followed by :count) per line, at most 256MiB; held in memory. In vault mode either this or breached_check = "off" is required. |
-| `vault.policy.breached_check` | string |  | "off" states that new passwords are not compared with a list of breached ones; empty with breached_file. |
+| `vault.policy.breached_file` | string |  | List of breached passwords a new password must not be in: one password or one SHA-1 (40 hex digits, optionally followed by :count) per line, at most 256MiB; held in memory. In vault and standalone mode this, breached_urls or breached_check = "off" is required. |
+| `vault.policy.breached_check` | string |  | "off" states that new passwords are not compared with a list of breached ones; empty with breached_file or breached_urls. |
+| `vault.policy.breached_urls` | []string | `[]` | Links (https://, at most 16) to lists of breached passwords in the format of breached_file; the core downloads them, refreshes them every breached_refresh and keeps the last good copy of each in the store directory. With breached_file or instead of it. A link never appears in the log, the events or the errors: only its host. |
+| `vault.policy.breached_refresh` | duration | `168h0m0s` | How often the lists of breached_urls are downloaded again (1h-8760h); a failed download is tried again after an hour. |
+| `vault.policy.breached_max_entries` | int | `0` | Take only the first N entries of every list of breached_urls (0 = all); lists usually begin with the most frequent passwords. breached_file is always read whole. |
+| `vault.policy.breached_ca_file` | string |  | PEM file of the certificate authorities that sign the servers of breached_urls; empty: the system ones. Certificate verification cannot be turned off. |
+| `vault.policy.breached_allow_private` | bool | `false` | Allow breached_urls to reach internal addresses (loopback, private, link-local, shared, reserved, cloud metadata). Only in this file, never from the console; the configuration check warns. |
 | `vault.link` | table |  | Links for setting a password. |
 | `vault.link.ttl` | duration | `30m0s` | How long a link for setting a password is valid (5m-72h). |
 | `vault.link.max_attempts` | int | `5` | Wrong codes after which a link is revoked (1-20). |

@@ -371,6 +371,7 @@ func apiOptions(d *daemon, ctl *controller, emergency api.EmergencyAdmin) api.Op
 		o.Privacy = ctl
 	}
 	if st.vault != nil && st.vault.pw != nil {
+		o.Breached = ctl
 		o.Transition = func(profile string, until *time.Time) error {
 			_, err := ctl.SetTransition(profile, until)
 			return err

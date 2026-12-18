@@ -192,6 +192,11 @@ type PolicyOverride struct {
 	ASCIIOnly     *bool `json:"ascii_only,omitempty"`
 	DenyUsername  *bool `json:"deny_username,omitempty"`
 	History       *int  `json:"history,omitempty"`
+	// The lists of breached passwords by link (SPEC §31.8); the core
+	// applies them, not Apply.
+	BreachedURLs       *[]string `json:"breached_urls,omitempty"`
+	BreachedRefresh    *int64    `json:"breached_refresh_s,omitempty"`
+	BreachedMaxEntries *int      `json:"breached_max_entries,omitempty"`
 }
 
 // Apply returns base with the set values of o.
@@ -234,7 +239,7 @@ type Breached struct {
 }
 
 // errBreachedSize reports a list that is too large to hold in memory.
-var errBreachedSize = errors.New("breached_file is larger than 256 MiB")
+var errBreachedSize = errors.New("the list is larger than 256 MiB")
 
 // LoadBreached reads a list with one password or one SHA-1 (40 hex
 // digits, optionally followed by ":count") per line. A line of exactly 40
@@ -248,58 +253,130 @@ func LoadBreached(path string) (*Breached, error) {
 	}
 	defer f.Close() //nolint:errcheck // read-only
 	if st, err := f.Stat(); err == nil && st.Size() > MaxBreachedFile {
-		return nil, errBreachedSize
+		return nil, fmt.Errorf("breached_file: %w", errBreachedSize)
 	}
-	return readBreached(io.LimitReader(f, MaxBreachedFile+1))
+	b, err := readBreached(io.LimitReader(f, MaxBreachedFile+1), 0)
+	if err != nil {
+		return nil, fmt.Errorf("breached_file: %w", err)
+	}
+	return b, nil
 }
 
-func readBreached(r io.Reader) (*Breached, error) {
+// ReadBreached reads a list in the format of LoadBreached from r, at most
+// MaxBreachedFile bytes. maxEntries > 0 keeps the first maxEntries
+// entries: lists usually begin with the most frequent passwords.
+func ReadBreached(r io.Reader, maxEntries int) (*Breached, error) {
+	return readBreached(io.LimitReader(r, MaxBreachedFile+1), maxEntries)
+}
+
+// CheckBreached reads a list in the format of LoadBreached from r without
+// keeping it and returns the number of its entries, at most maxEntries
+// when maxEntries > 0.
+func CheckBreached(r io.Reader, maxEntries int) (int, error) {
+	n := 0
+	err := scanBreached(io.LimitReader(r, MaxBreachedFile+1), maxEntries, func([]byte) { n++ })
+	return n, err
+}
+
+func readBreached(r io.Reader, maxEntries int) (*Breached, error) {
 	b := &Breached{}
+	if err := scanBreached(r, maxEntries, func(sum []byte) { b.sums = append(b.sums, sum...) }); err != nil {
+		return nil, err
+	}
+	sort.Sort(b)
+	b.compact()
+	return b, nil
+}
+
+// scanBreached passes the SHA-1 digest of every entry of r to add, the
+// first maxEntries ones when maxEntries > 0.
+func scanBreached(r io.Reader, maxEntries int, add func(sum []byte)) error {
+	entries := 0
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, maxBreachedLine), maxBreachedLine)
 	var read int64
 	var n, foreign int
-	for sc.Scan() {
+	for (maxEntries <= 0 || entries < maxEntries) && sc.Scan() {
 		line := sc.Bytes()
 		n++
 		read += int64(len(line)) + 1
 		if read > MaxBreachedFile+1 {
-			return nil, errBreachedSize
+			return errBreachedSize
 		}
 		line = bytes.TrimRight(line, "\r")
 		if len(line) == 0 {
 			continue
 		}
 		if bytes.IndexByte(line, 0) >= 0 {
-			return nil, fmt.Errorf("breached_file: line %d holds a zero byte: the list must be plain text", n)
+			return fmt.Errorf("line %d holds a zero byte: the list must be plain text", n)
 		}
+		entries++
 		if sum, ok := parseSHA1(line); ok {
-			b.sums = append(b.sums, sum...)
+			add(sum)
 			continue
 		}
 		switch bare, counted := otherDigest(line); {
 		case counted:
-			return nil, fmt.Errorf("breached_file: line %d is a digest with a count in another form than <40 hex digits of SHA-1>:<count>", n)
+			return fmt.Errorf("line %d is a digest with a count in another form than <40 hex digits of SHA-1>:<count>", n)
 		case bare:
 			foreign++
 		}
 		sum := sha1.Sum(line) //nolint:gosec // see the import
-		b.sums = append(b.sums, sum[:]...)
+		add(sum[:])
 	}
 	if err := sc.Err(); err != nil {
 		if errors.Is(err, bufio.ErrTooLong) {
-			return nil, fmt.Errorf("breached_file: a line is longer than %d bytes", maxBreachedLine)
+			return fmt.Errorf("a line is longer than %d bytes", maxBreachedLine)
 		}
-		return nil, err
+		return err
 	}
 	switch {
-	case b.Len() == 0:
-		return nil, errors.New("breached_file: the list has no entries")
-	case 2*foreign > b.Len():
-		return nil, errors.New("breached_file: most lines are hex digests other than SHA-1; the list holds passwords or SHA-1 digests")
+	case entries == 0:
+		return errors.New("the list has no entries")
+	case 2*foreign > entries:
+		return errors.New("most lines are hex digests other than SHA-1; the list holds passwords or SHA-1 digests")
 	}
-	sort.Sort(b)
-	return b, nil
+	return nil
+}
+
+// compact drops the repeated digests of a sorted list.
+func (b *Breached) compact() {
+	n := b.Len()
+	if n < 2 {
+		return
+	}
+	w := 1
+	for i := 1; i < n; i++ {
+		if !bytes.Equal(b.at(i), b.at(w-1)) {
+			copy(b.at(w), b.at(i))
+			w++
+		}
+	}
+	b.sums = b.sums[:w*sha1.Size]
+}
+
+// MergeBreached joins lists into one without repeated entries; nil lists
+// are skipped, and the result is nil when every list is nil. The lists
+// are not changed.
+func MergeBreached(lists ...*Breached) *Breached {
+	size := 0
+	for _, l := range lists {
+		if l != nil {
+			size += len(l.sums)
+		}
+	}
+	if size == 0 {
+		return nil
+	}
+	out := &Breached{sums: make([]byte, 0, size)}
+	for _, l := range lists {
+		if l != nil {
+			out.sums = append(out.sums, l.sums...)
+		}
+	}
+	sort.Sort(out)
+	out.compact()
+	return out
 }
 
 // otherDigest tells the lines of digest lists in another form than the

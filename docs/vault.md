@@ -683,11 +683,12 @@ every broken one.
 | `history` | 5 (0–24): the new password differs from the last `history` passwords, the one in force included | `history` |
 | `breached_file` | — : a file with one password or one SHA-1 (40 hex digits, optionally `:count`) per line, at most 256 MiB, kept in memory as sorted digests | `breached` |
 | `breached_check` | `""`; `"off"` refuses the list explicitly (warned) | — |
+| `breached_urls` | `[]`: links to lists of breached passwords the core downloads itself (below) | `breached` |
 
 Lengths count characters. Symbols are the ASCII punctuation characters; a space is none. In vault
-mode exactly one of `breached_file` and `breached_check = "off"` is set; the file must exist at
-start (the offline check warns), and it is read again by a reload only when its size or time
-changed.
+and standalone mode `breached_file`, `breached_urls` (one of them or both) or
+`breached_check = "off"` is set; the file must exist at start (the offline check warns), and it
+is read again by a reload only when its size or time changed.
 
 #### List of breached passwords
 
@@ -714,6 +715,75 @@ accepts, and keeps it up to date.
   size or modification time changed.
 - The file is mounted read-only next to the configuration, for example `/etc/aldap/breached.txt`
   in `deploy/compose/vault.yml`.
+
+#### Lists of breached passwords by link
+
+`breached_urls` names lists the core downloads and refreshes itself (SPEC §31.8), with
+`breached_file` or instead of it. Every list has the format of `breached_file`; the entries of all
+lists and of the file are merged into one, without repeats.
+
+```toml
+[vault.policy]
+breached_urls = ["https://raw.githubusercontent.com/danielmiessler/SecLists/master/Passwords/Common-Credentials/100k-most-used-passwords-NCSC.txt"]
+breached_refresh = "168h"      # 1h-8760h
+breached_max_entries = 0       # 0: every entry; N: the first N entries of each list
+# breached_ca_file = "/etc/aldap/breached-ca.pem"   # instead of the system roots
+# breached_allow_private = false                     # only in this file
+```
+
+- Only `https://` with a verified certificate: the system roots, or `breached_ca_file` instead of
+  them. No key turns the verification off. A redirect is followed only to `https://`, at most three
+  times, and each target is checked again. A download is given 15 minutes.
+- The internal network is refused: loopback, private, link-local, shared (`100.64.0.0/10`) and
+  reserved addresses, cloud metadata (`169.254.169.254`, `fd00:ec2::254`, `100.100.100.200`,
+  `192.0.0.192`) and the IPv6 forms that carry such an IPv4 address (mapped, NAT64, 6to4). The
+  check applies to an address in the link, to every redirect and to every address the name
+  resolves to; the connection goes to the address checked, the name is not resolved again.
+  `breached_allow_private = true` allows the internal network; only the file sets it, never the
+  console, and `aldap check` warns.
+- `HTTPS_PROXY` (the standard variable) sends the downloads through a proxy. The core then cannot
+  see the address the proxy connects to: it resolves the name of the link and of each redirect
+  itself and refuses the download when any address is internal. A proxy that resolves the name to
+  another address is outside this check (`docs/limitations.md`). The proxy itself may have an
+  internal address.
+- The request is conditional (`If-None-Match`, `If-Modified-Since`): a list the server confirms
+  unchanged is not downloaded again.
+- Each list is written to `<store.dir>/breached/<digest>.txt.partial`, checked like `breached_file`
+  and only then renamed over the previous copy; a failure leaves the previous copy in force. The
+  file names are digests of the links. The copies of links no longer named are removed.
+- The start needs no network: the stored copies are read; a link without a copy is downloaded at
+  once. Afterwards every list is downloaded again each `breached_refresh`; a failed download is
+  tried again after an hour.
+- Limits: 256 MiB for each list and for all lists together with `breached_file`. A list that
+  would go over the total is left out (`too_large` in its state) until the others shrink;
+  `breached_max_entries` keeps the first N entries of each list by link (lists usually begin with
+  the most frequent passwords). `breached_file` is always read whole.
+- A link may carry a token. It never appears in the log, the events or the errors: they name the
+  host only. The console and `GET /v1/settings` show a link as `https://<host>/…`; a line left in
+  that form keeps the link in force at its position, so a list is changed without pasting the
+  tokens again.
+- Events: `breached_list_updated{source_host, entries}` for a new copy and
+  `breached_list_failed{source_host, reason}` for a failure (in the default `events` of
+  `[[notify.channel]]`). `aldap check` and the console overview warn when a list is older than
+  twice `breached_refresh`, or did not arrive in that time.
+- The console (group `policy` of `[web.admin] console_edit`) changes `breached_urls`,
+  `breached_refresh` and `breached_max_entries`, shows the state of every link (last successful
+  download, entries, size, error) and downloads them at once; `aldapctl breached status|update`
+  and `GET /v1/breached`, `POST /v1/breached/update` do the same.
+
+Examples of sources (the organisation accepts their terms; ALDAP ships no list):
+
+| Link (under `https://raw.githubusercontent.com/danielmiessler/SecLists/master/Passwords/Common-Credentials/`) | Size | Entries | 15 characters or more | Terms |
+|---|---|---|---|---|
+| `xato-net-10-million-passwords.txt` | about 46 MB | 5,189,454 | 141,033 | SecLists: MIT; the data set released to the public domain by its author |
+| `100k-most-used-passwords-NCSC.txt` | about 0.8 MB | 99,840 | 359 | the passwords most frequent in leaks published by the NCSC (United Kingdom): Open Government Licence v3.0 with attribution |
+
+The full Pwned Passwords set is larger than the 256 MiB limit: only a selected part of it fits.
+
+The policy already refuses passwords shorter than `min_length` (15 by default), so only the long
+entries of a list take part in the check: in the examples above 141,033 and 359 entries. They are
+the long passwords people actually reuse (phrases, keyboard runs, names with digits), which the
+length rule alone lets through.
 
 Without a list the check is refused explicitly with `breached_check = "off"`; the start and every
 offline check then warn. `deploy/compose/vault.yml` starts that way, so that the example runs

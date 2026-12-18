@@ -57,6 +57,8 @@ var notifyData = map[string][]string{
 	events.ConfigReload:                 {"ok"},
 	events.StoreBackupDone:              {"bytes", "keep"},
 	events.StoreBackupFailed:            {"reason"},
+	events.BreachedListUpdated:          {"source_host", "entries"},
+	events.BreachedListFailed:           {"source_host", "reason"},
 	// The own directory and personal data: the account, the name of an
 	// administrator (by) and a DN (target) stay in the console and the log.
 	events.DirChanged:          {"kind", "action"},

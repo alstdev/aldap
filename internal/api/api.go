@@ -153,6 +153,9 @@ type Options struct {
 	// Privacy serves /v1/privacy (nil = server.mode is neither vault nor
 	// standalone).
 	Privacy Privacy
+	// Breached serves /v1/breached (nil = server.mode is neither vault
+	// nor standalone).
+	Breached Breached
 	// Settings serves /v1/settings (nil = 404 no_store).
 	Settings SettingsPanel
 	// Admins serves /v1/admins (nil = 404 no_store).
@@ -218,6 +221,8 @@ var routeTable = []route{
 	{Route{"GET", "/v1/users/{account}/app-passwords", ScopeAdmin}, (*Server).handleUserAppPasswords},
 	{Route{"DELETE", "/v1/users/{account}/app-passwords", ScopeAdmin}, (*Server).handleUserAppPasswordsRevoke},
 	{Route{"DELETE", "/v1/users/{account}/app-passwords/{profile}", ScopeAdmin}, (*Server).handleUserAppPasswordRevoke},
+	{Route{"GET", "/v1/breached", ScopeAdmin}, (*Server).handleBreached},
+	{Route{"POST", "/v1/breached/update", ScopeAdmin}, (*Server).handleBreachedUpdate},
 	{Route{"GET", "/v1/indicators", ScopeLocksRead}, (*Server).handleIndicators},
 	{Route{"GET", "/v1/events", ScopeEventsRead}, (*Server).handleEvents},
 	{Route{"GET", "/v1/events/stream", ScopeEventsRead}, (*Server).handleStream},

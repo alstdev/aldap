@@ -50,13 +50,15 @@ var actionForms = []struct {
 	{pathLearn, url.Values{"for": {"72h0m0s"}}, "learn ", core.RoleAdmin},
 	{pathSyncNow, url.Values{"app": {"chat"}}, "sync ", core.RoleOperator},
 	{pathSettings, settingsValues(), "settings-put", core.RoleAdmin},
+	{pathBreachedUpdate, url.Values{}, "breached-update", core.RoleAdmin},
 	{pathAppTest, url.Values{"app": {"wiki"}, "filter": {"(uid=j.smith)"}}, "app-test ", core.RoleAdmin},
 }
 
 // settingsValues is the settings form with the sample values unchanged.
 func settingsValues() url.Values {
 	return url.Values{"min_length": {"15"}, "max_length": {"128"}, "history": {"5"}, "deny_username": {"1"}, "link_minutes": {"30"},
-		"generator_kind": {"words"}, "generator_words": {"5"}, "generator_length": {"20"}, "org_name": {"Example Org"}, "support_contacts": {"help@example.org"}}
+		"generator_kind": {"words"}, "generator_words": {"5"}, "generator_length": {"20"}, "org_name": {"Example Org"}, "support_contacts": {"help@example.org"},
+		"breached_urls": {sampleShownLinks[0] + "\r\n" + sampleShownLinks[1]}, "breached_refresh": {"168"}, "breached_max_entries": {"0"}}
 }
 
 func clone(form url.Values) url.Values {
@@ -77,6 +79,7 @@ func actionEnv(t *testing.T, role string) *env {
 	// The copy of chat is kept and updated: the page of applications
 	// offers to update it now.
 	e.core.apps[0].Cache = "replica"
+	withBreached(e)
 	e.signIn()
 	return e
 }
@@ -185,7 +188,7 @@ func TestActions_Offered(t *testing.T) {
 		core.RoleViewer:   nil,
 		core.RoleOperator: {pathBlock, pathUnblock, pathUserLink, pathLinkRevoke, pathTOTPReset, pathUnlock, pathLock, pathSyncNow},
 		core.RoleAdmin: {pathBlock, pathUnblock, pathUserLink, pathLinkRevoke, pathTOTPReset, pathUnlock, pathSync, pathTransition, pathAdminLink, pathSettings, pathCheck,
-			pathLock, pathLockdown, pathLearn, pathSyncNow, pathAppTest},
+			pathLock, pathLockdown, pathLearn, pathSyncNow, pathAppTest, pathBreachedUpdate},
 	}
 	for role, forms := range want {
 		e := actionEnv(t, role)
@@ -586,11 +589,12 @@ func TestStepUp_EveryAction(t *testing.T) {
 		e := actionEnv(t, core.RoleAdmin)
 		e.core.set(func(f *fakeCore) { f.stale = true })
 		r := e.act(a.path, clone(a.form))
-		if a.path == pathUnlock || a.path == pathCheck || a.path == pathSyncNow || a.path == pathAppTest {
+		if a.path == pathUnlock || a.path == pathCheck || a.path == pathSyncNow || a.path == pathAppTest || a.path == pathBreachedUpdate {
 			// Removing a temporary lock, checking the directory servers
-			// again, updating a directory copy and checking what an
-			// application sees are not sensitive actions; the check
-			// answers with its result on the page.
+			// again, updating a directory copy, checking what an
+			// application sees and downloading the lists of breached
+			// passwords are not sensitive actions; the check answers with
+			// its result on the page.
 			if r.Code != http.StatusSeeOther && (a.path != pathAppTest || r.Code != http.StatusOK) {
 				t.Errorf("%s: %d", a.path, r.Code)
 			}

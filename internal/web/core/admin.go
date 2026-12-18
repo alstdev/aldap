@@ -117,6 +117,9 @@ type Overview struct {
 	// CopyOnRefusal: the applications whose directory refuses the
 	// service account keep signing in from their copies.
 	CopyOnRefusal bool `json:"copy_on_refusal"`
+	// Breached is the state of the lists of breached passwords; nil
+	// without own passwords.
+	Breached *BreachedStatus `json:"breached,omitempty"`
 }
 
 // KeyNote is a state of the record keys of a directory: moving, held,

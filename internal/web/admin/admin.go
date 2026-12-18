@@ -60,6 +60,10 @@ type Core interface {
 	AdminAppPasswordRevoke(ctx context.Context, who core.Caller, account, profile string) error
 	AdminUnlock(ctx context.Context, who core.Caller, target, key string) error
 	AdminCheckUpstreams(ctx context.Context, who core.Caller) error
+	// AdminBreached reads the state of the lists of breached passwords;
+	// AdminBreachedUpdate downloads the lists by link now.
+	AdminBreached(ctx context.Context, who core.Caller) (core.BreachedStatus, error)
+	AdminBreachedUpdate(ctx context.Context, who core.Caller) error
 	AdminGuard(ctx context.Context, who core.Caller) (core.Guard, error)
 	AdminIndicators(ctx context.Context, who core.Caller) ([]core.Indicator, error)
 	AdminLock(ctx context.Context, who core.Caller, target, key string, d time.Duration, reason string) (core.Lock, error)
@@ -241,6 +245,7 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("GET "+pathSettings, h.settings)
 	h.mux.HandleFunc("GET "+pathLicenses, h.licenses)
 	h.mux.HandleFunc("POST "+pathSettings, h.settingsSave)
+	h.mux.HandleFunc("POST "+pathBreachedUpdate, h.breachedUpdate)
 	h.mux.HandleFunc("POST "+pathBlock, h.block)
 	h.mux.HandleFunc("POST "+pathUnblock, h.simple("unblocked", false, func(r *http.Request, who core.Caller, account string) error {
 		return h.core.AdminUnblock(r.Context(), who, account)

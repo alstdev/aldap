@@ -1,7 +1,7 @@
 {{define "settings-list"}}<dl class="settings table-box">
 {{range .}}<div class="setting">
 <dt><span class="strong">{{.Label}}</span><span class="small muted">{{.Hint}}</span></dt>
-<dd>{{.Value}}{{if .Saved}}<span class="small muted">{{.Saved}}</span>{{end}}{{if .Warning}}<span class="setting-warn">{{template "icon-warning"}}<span>{{.Warning}}</span></span>{{end}}</dd>
+<dd>{{if .Lines}}<span class="mono pre-line break">{{.Value}}</span>{{else}}{{.Value}}{{end}}{{if .Saved}}<span class="small muted{{if .Lines}} pre-line break{{end}}">{{.Saved}}</span>{{end}}{{if .Warning}}<span class="setting-warn">{{template "icon-warning"}}<span>{{.Warning}}</span></span>{{end}}</dd>
 </div>
 {{end}}</dl>{{end}}
 
@@ -20,6 +20,7 @@
 <div class="setting-input">
 {{if eq .Kind "number"}}<span class="with-unit"><input class="input input-number" id="s-{{.Name}}" name="{{.Name}}" type="number" inputmode="numeric" min="{{.Min}}" max="{{.Max}}" step="1" required value="{{.Input}}" aria-describedby="s-{{.Name}}-hint{{if .Error}} s-{{.Name}}-error{{end}}"{{if .Error}} aria-invalid="true"{{end}}>{{if .Unit}} <span class="muted">{{.Unit}}</span>{{end}}</span>
 {{else if eq .Kind "url"}}<input class="input" id="s-{{.Name}}" name="{{.Name}}" type="url" inputmode="url" autocomplete="off" spellcheck="false" maxlength="{{.Max}}" value="{{.Input}}" aria-describedby="s-{{.Name}}-hint{{if .Error}} s-{{.Name}}-error{{end}}"{{if .Error}} aria-invalid="true"{{end}}>
+{{else if eq .Kind "links"}}<textarea class="input input-area mono" id="s-{{.Name}}" name="{{.Name}}" rows="4" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="{{.Max}}" aria-describedby="s-{{.Name}}-hint{{if .Error}} s-{{.Name}}-error{{end}}"{{if .Error}} aria-invalid="true"{{end}}>{{.Input}}</textarea>
 {{else if eq .Kind "area"}}<textarea class="input input-area" id="s-{{.Name}}" name="{{.Name}}" rows="4" maxlength="{{.Max}}" aria-describedby="s-{{.Name}}-hint{{if .Error}} s-{{.Name}}-error{{end}}"{{if .Error}} aria-invalid="true"{{end}}>{{.Input}}</textarea>
 {{else}}<input class="input{{if .Mono}} mono{{end}}" id="s-{{.Name}}" name="{{.Name}}" type="text" autocomplete="off"{{if .Mono}} autocapitalize="none" spellcheck="false"{{end}} maxlength="{{.Max}}" value="{{.Input}}" aria-describedby="s-{{.Name}}-hint{{if .Error}} s-{{.Name}}-error{{end}}"{{if .Error}} aria-invalid="true"{{end}}>
 {{end}}{{if .Error}}<span class="field-error" id="s-{{.Name}}-error">{{.Error}}</span>{{end}}
@@ -73,7 +74,26 @@
 <a class="btn-plain btn-quiet" href="/settings">{{.T "settings.discard"}}</a>
 </div>
 </form>{{end}}
-{{with .NT}}<section class="section" aria-labelledby="nt-h">
+{{with .Lists}}<section class="section" aria-labelledby="bp-h">
+<div class="section-head">
+<h2 id="bp-h">{{$.T "settings.lists.title"}}</h2>
+<span class="small muted">{{$.T "settings.lists.lead"}}</span>
+</div>
+{{if .Stale}}<ul class="warnings"><li>{{template "icon-warning"}}<span>{{.Stale}}</span></li></ul>
+{{end}}<div class="table-box">
+{{if .Rows}}<table class="table-wide">
+<thead><tr><th scope="col">{{$.T "settings.lists.index"}}</th><th scope="col">{{$.T "settings.lists.site"}}</th><th scope="col">{{$.T "settings.lists.last"}}</th><th scope="col" class="right">{{$.T "settings.lists.entries_col"}}</th><th scope="col" class="right">{{$.T "settings.lists.size"}}</th><th scope="col">{{$.T "settings.lists.state"}}</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr><td>{{.Index}}</td><td class="mono">{{.Host}}</td><td>{{if .ISO}}<time datetime="{{.ISO}}">{{.Last}}</time>{{else}}{{.Last}}{{end}}</td><td class="right">{{.Entries}}</td><td class="right">{{.Size}}</td><td>{{template "chip" .State}}{{if .Error}}<span class="cell-sub">{{.Error}}</span>{{end}}</td></tr>
+{{end}}</tbody>
+</table>{{else}}<div class="empty">{{$.T "settings.lists.none"}}</div>{{end}}
+</div>
+{{if .File}}<span class="small muted">{{.File}}</span>
+{{end}}<span class="small muted">{{.Total}}</span>
+{{if .Updating}}<span class="small muted">{{.Updating}}</span>
+{{end}}{{if .Download}}<form method="post" action="/settings/breached/update">{{template "csrf" $}}<button class="btn" type="submit">{{$.T "settings.lists.download"}}</button></form>
+{{end}}</section>
+{{end}}{{with .NT}}<section class="section" aria-labelledby="nt-h">
 <h2 id="nt-h">{{$.T "settings.nt.title"}}</h2>
 <div class="box box-full">
 <dl class="values">

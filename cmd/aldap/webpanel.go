@@ -866,6 +866,8 @@ func (c *controller) Settings() (webapi.Settings, error) {
 	if ps.Stored, err = v.pw.PolicyOverride(); err != nil {
 		return webapi.Settings{}, vaultAPIError(err)
 	}
+	ps.Breached = v.breachedView(d.cfg, ps.Stored)
+	ps.Stored = shownOverride(ps.Stored)
 	if ps.Effective, err = v.pw.Policy(); err != nil {
 		return webapi.Settings{}, vaultAPIError(err)
 	}
@@ -996,6 +998,13 @@ func policyDiff(a, b vault.PolicyOverride) []string {
 	flag("ascii_only", a.ASCIIOnly, b.ASCIIOnly)
 	flag("deny_username", a.DenyUsername, b.DenyUsername)
 	num("history", a.History, b.History)
+	if (a.BreachedURLs == nil) != (b.BreachedURLs == nil) || (a.BreachedURLs != nil && !slices.Equal(*a.BreachedURLs, *b.BreachedURLs)) {
+		out = append(out, keyPolicyPrefix+"breached_urls")
+	}
+	if (a.BreachedRefresh == nil) != (b.BreachedRefresh == nil) || (a.BreachedRefresh != nil && *a.BreachedRefresh != *b.BreachedRefresh) {
+		out = append(out, keyPolicyPrefix+"breached_refresh")
+	}
+	num("breached_max_entries", a.BreachedMaxEntries, b.BreachedMaxEntries)
 	return out
 }
 
@@ -1079,8 +1088,16 @@ func (c *controller) checkVaultSettings(v *vaultState, want vault.PolicyOverride
 	if err != nil {
 		return nil, nil, vaultAPIError(err)
 	}
-	if err := want.Apply(vaultSettings(c.daemon().cfg.Vault).Policy).Validate(); err != nil {
+	cfg := c.daemon().cfg
+	if want.BreachedURLs != nil {
+		links := restoreLinks(*want.BreachedURLs, linkBases(cfg, cur)...)
+		want.BreachedURLs = &links
+	}
+	if err := want.Apply(vaultSettings(cfg.Vault).Policy).Validate(); err != nil {
 		return nil, nil, fmt.Errorf("%w: policy: %v", api.ErrBadRequest, err) //nolint:errorlint // one sentinel, the cause as text
+	}
+	if err := checkBreachedSettings(cfg, want, cur); err != nil {
+		return nil, nil, err
 	}
 	return policyDiff(cur, want), pageDiff(curPage, wantPage), nil
 }
@@ -1147,6 +1164,7 @@ func (c *controller) SetSettings(req webapi.SettingsRequest) (webapi.Settings, [
 		if err := v.pw.SetPolicyOverride(want); err != nil {
 			return webapi.Settings{}, nil, vaultAPIError(err)
 		}
+		v.rereadBreached()
 	}
 	if linkChanged {
 		if req.LinkTTLS == nil {

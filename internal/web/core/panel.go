@@ -271,6 +271,11 @@ type PolicyOverride struct {
 	ASCIIOnly     *bool `json:"ascii_only,omitempty"`
 	DenyUsername  *bool `json:"deny_username,omitempty"`
 	History       *int  `json:"history,omitempty"`
+	// The lists of breached passwords by link; a link is given as
+	// https://<host>/… (BreachedSettings).
+	BreachedURLs       *[]string `json:"breached_urls,omitempty"`
+	BreachedRefresh    *int64    `json:"breached_refresh_s,omitempty"`
+	BreachedMaxEntries *int      `json:"breached_max_entries,omitempty"`
 }
 
 // PolicySettings is the password policy: the configuration, the values
@@ -281,6 +286,8 @@ type PolicySettings struct {
 	Effective  Policy         `json:"effective"`
 	// Warnings names the values weaker than recommended.
 	Warnings []string `json:"warnings"`
+	// Breached are the lists of breached passwords by link.
+	Breached BreachedSettings `json:"breached"`
 }
 
 // LinkSettings is the lifetime of new links, in seconds.

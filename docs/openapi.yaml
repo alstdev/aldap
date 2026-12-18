@@ -561,6 +561,33 @@ components:
         last_login: { type: string, format: date-time, description: the last successful sign-in since the service started }
         failures_day: { type: integer, description: refused sign-ins of the last day }
         since: { type: string, format: date-time, description: the start of the record (the start of the service) }
+    BreachedStatus:
+      type: object
+      required: [off, entries, refresh, max_entries, sources, updating, stale]
+      properties:
+        off: { type: boolean, description: "breached_check = \"off\"" }
+        entries: { type: integer, description: entries in force, every source together without repeats }
+        refresh: { type: string, description: breached_refresh in force }
+        max_entries: { type: integer }
+        file:
+          type: object
+          required: [entries, size]
+          properties: { entries: { type: integer }, size: { type: integer } }
+        sources:
+          type: array
+          items:
+            type: object
+            required: [index, host, entries, size]
+            properties:
+              index: { type: integer, minimum: 1 }
+              host: { type: string }
+              last_success: { type: string, format: date-time }
+              last_attempt: { type: string, format: date-time }
+              entries: { type: integer }
+              size: { type: integer }
+              error: { type: string, enum: [address, redirect, tls, status, too_large, format, timeout, network, store] }
+        updating: { type: boolean }
+        stale: { type: boolean, description: a list is older than twice breached_refresh, or never arrived in that time }
     UserAppPassword:
       type: object
       required: [profile, title, kind, set, unused]
@@ -749,6 +776,15 @@ components:
         ascii_only: { type: boolean }
         deny_username: { type: boolean }
         history: { type: integer }
+        breached_urls:
+          type: array
+          maxItems: 16
+          items: { type: string, maxLength: 2048 }
+          description: >-
+            Only in stored and in a request. A link is shown as https://<host>/…; in a request a line
+            left in that form keeps the link in force at its position (SPEC §31.8).
+        breached_refresh_s: { type: integer, minimum: 3600, maximum: 31536000, description: only in stored and in a request }
+        breached_max_entries: { type: integer, minimum: 0, description: only in stored and in a request }
     WebSettings:
       type: object
       required: [mode, editable, link]
@@ -771,6 +807,22 @@ components:
             stored: { $ref: "#/components/schemas/WebPolicy" }
             effective: { $ref: "#/components/schemas/WebPolicy" }
             warnings: { type: array, items: { type: string }, description: values in force outside the recommended bounds }
+            breached:
+              type: object
+              description: the lists of breached passwords by link (SPEC §31.8); a link is shown as https://<host>/…
+              required: [file, off, configured_urls, configured_refresh_s, configured_max_entries, urls, refresh_s, max_entries, max_urls, min_refresh_s, max_refresh_s]
+              properties:
+                file: { type: boolean, description: breached_file is set }
+                off: { type: boolean, description: "breached_check = \"off\"" }
+                configured_urls: { type: array, items: { type: string } }
+                configured_refresh_s: { type: integer }
+                configured_max_entries: { type: integer }
+                urls: { type: array, items: { type: string }, description: in force }
+                refresh_s: { type: integer }
+                max_entries: { type: integer }
+                max_urls: { type: integer }
+                min_refresh_s: { type: integer }
+                max_refresh_s: { type: integer }
         link:
           type: object
           required: [configured_s, stored_s, effective_s, min_s, max_s]
@@ -1508,6 +1560,7 @@ components:
             post_quantum: { type: integer }
             classic: { type: integer }
         copy_on_refusal: { type: boolean, description: the applications whose directory refuses the service account keep signing in from their copies }
+        breached: { $ref: "#/components/schemas/BreachedStatus" }
     WebHeldDecision:
       type: object
       required: [decision]
@@ -2305,6 +2358,20 @@ paths:
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
+  /v1/breached:
+    get:
+      x-scope: admin
+      description: The lists of breached passwords by link (SPEC §31.8); a link is shown by its host only.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/BreachedStatus" } } } }
+        "404": { $ref: "#/components/responses/Err" }
+  /v1/breached/update:
+    post:
+      x-scope: admin
+      description: Starts the download of every list by link now; 404 when there is no link.
+      responses:
+        "202": { description: started, content: { application/json: { schema: { $ref: "#/components/schemas/BreachedStatus" } } } }
+        "404": { $ref: "#/components/responses/Err" }
   /v1/indicators:
     get:
       x-scope: locks:read
@@ -4190,6 +4257,31 @@ paths:
         "204": { description: check started }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/breached:
+    get:
+      x-scope: web:admin
+      description: |
+        The state of the lists of breached passwords, as GET /v1/breached (SPEC §31.8); a list is
+        named by its position and host, never by its link. server.mode = vault or standalone only.
+        Role viewer.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/BreachedStatus" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/breached/update:
+    post:
+      x-scope: web:admin
+      description: |
+        Downloads every list by link now, as POST /v1/breached/update («Download now»); 404 without
+        a link; 403 not_allowed under [web.admin] console_read_only = true. Emits admin_action
+        breached_update. Role admin, without a fresh 2FA code.
+      responses:
+        "202": { description: started, content: { application/json: { schema: { $ref: "#/components/schemas/BreachedStatus" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
   /v1/web/admin/sync/{profile}/held:
     get:
       x-scope: web:admin

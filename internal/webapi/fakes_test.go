@@ -28,6 +28,11 @@ func withPanel(p Panel) envOpt {
 	return func(_ *config.Web, _ *config.Ratelimit, o *Options) { o.Panel = p }
 }
 
+// withMode sets server.mode.
+func withMode(mode string) envOpt {
+	return func(_ *config.Web, _ *config.Ratelimit, o *Options) { o.Mode = mode }
+}
+
 // withLimits sets how many failed sign-ins lock an account and an address.
 func withLimits(account, ip int) envOpt {
 	return func(_ *config.Web, rl *config.Ratelimit, _ *Options) {
@@ -311,6 +316,10 @@ type fakePanel struct {
 	lastSet    SettingsRequest
 	// linkRole is the role of the last UserLinkAs call.
 	linkRole string
+	// readOnly is [web.admin] console_read_only; breached is the state of
+	// the lists of breached passwords.
+	readOnly bool
+	breached api.BreachedStatus
 }
 
 func (p *fakePanel) note(format string, args ...any) error {
@@ -1002,7 +1011,20 @@ func (p *fakePortal) PortalDetails(_ context.Context, key, password, code string
 	return nil
 }
 
-func (p *fakePanel) Console() ConsoleInfo { return ConsoleInfo{Groups: []string{}} }
+func (p *fakePanel) Console() ConsoleInfo {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return ConsoleInfo{Groups: []string{}, ReadOnly: p.readOnly}
+}
+
+func (p *fakePanel) BreachedStatus() api.BreachedStatus {
+	_ = p.note("breached")
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.breached
+}
+
+func (p *fakePanel) BreachedUpdate() error { return p.note("breached_update") }
 
 func (p *fakePanel) CloseNotice(fp, by string) error { return p.note("notice_close %s %s", fp, by) }
 

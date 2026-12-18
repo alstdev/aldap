@@ -254,6 +254,8 @@ var routeTable = []route{
 	{Route: Route{Method: "GET", Path: adminPrefix + "privacy/compliance", App: AppAdmin, Privacy: true, Session: true, MinRole: admin}, h: (*Server).handleCompliance},
 	{Route: Route{Method: "POST", Path: adminPrefix + "privacy/compliance/backup", App: AppAdmin, Privacy: true, Session: true, MinRole: admin}, h: (*Server).handleBackupMark},
 	{Route: Route{Method: "POST", Path: adminPrefix + "upstreams/check", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleUpstreamCheck},
+	{Route: Route{Method: "GET", Path: adminPrefix + "breached", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleBreached},
+	{Route: Route{Method: "POST", Path: adminPrefix + "breached/update", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleBreachedUpdate},
 	{Route: Route{Method: "GET", Path: adminPrefix + "sync/{profile}/held", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleHeld},
 	{Route: Route{Method: "POST", Path: adminPrefix + "sync/{profile}/held", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleHeldDecide},
 

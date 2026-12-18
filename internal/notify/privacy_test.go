@@ -34,7 +34,7 @@ func pdEvent(kind string) events.Event {
 		target = "account"
 	}
 	// data.reason is free text of a person in local_block_set and others;
-	// the server's error (upstream_*) or a code (store_*) where it is kept.
+	// the server's error (upstream_*) or a code (store_*, breached_*) where it is kept.
 	reason := pdText
 	switch kind {
 	case events.UpstreamDown, events.UpstreamUp:
@@ -43,6 +43,8 @@ func pdEvent(kind string) events.Event {
 		reason = "wrong_key"
 	case events.StoreBackupFailed:
 		reason = "write"
+	case events.BreachedListFailed:
+		reason = "timeout"
 	}
 	return events.Event{Event: kind, Level: events.LevelHigh, Profile: "app", ConnID: pdConn, ClientIP: pdIP, ClientPort: 40123,
 		Account: pdAccount, Reason: pdText, Upstream: "ad",

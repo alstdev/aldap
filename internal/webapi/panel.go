@@ -139,6 +139,12 @@ type Panel interface {
 	// Learn starts learning the baseline of the detectors again for d and
 	// returns the end of the learning; the baseline is one for the process.
 	Learn(d time.Duration) (time.Time, error)
+	// BreachedStatus is the state of the lists of breached passwords
+	// (SPEC §31.8); asked in server.mode = vault or standalone only.
+	BreachedStatus() api.BreachedStatus
+	// BreachedUpdate starts the download of every list by link now;
+	// ErrNotFound without a link.
+	BreachedUpdate() error
 	Consoles
 }
 
@@ -177,6 +183,9 @@ type Overview struct {
 	// account keep signing in from their copies (on_service_refusal =
 	// use_copy, SPEC §32.4).
 	CopyOnRefusal bool `json:"copy_on_refusal"`
+	// Breached is the state of the lists of breached passwords (SPEC
+	// §31.8); absent outside vault and standalone.
+	Breached *api.BreachedStatus `json:"breached,omitempty"`
 }
 
 // KeyExchangeDay counts client TLS handshakes of the last 24 hours with a
@@ -513,6 +522,12 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, _ *call)
 	if err != nil {
 		s.panelError(w, err)
 		return
+	}
+	if s.ownPasswords() {
+		// The overview warns about a list that is out of date (SPEC
+		// §31.8).
+		st := p.BreachedStatus()
+		out.Breached = &st
 	}
 	writeJSON(w, out)
 }

@@ -112,6 +112,8 @@ type fakeCore struct {
 	dir *fakeDir
 	// privacy is the personal data section; nil for a core without it.
 	privacy *fakePrivacy
+	// breached is the state of the lists of breached passwords.
+	breached core.BreachedStatus
 }
 
 func newFakeCore() *fakeCore {
@@ -711,6 +713,36 @@ func (f *fakeCore) AdminAppPasswordRevoke(_ context.Context, who core.Caller, ac
 
 func (f *fakeCore) AdminCheckUpstreams(_ context.Context, who core.Caller) error {
 	return f.act(who, "check-upstreams", core.RoleAdmin, false)
+}
+
+func (f *fakeCore) AdminBreached(_ context.Context, who core.Caller) (core.BreachedStatus, error) {
+	if err := f.read(who, "breached"); err != nil {
+		return core.BreachedStatus{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.mode == core.ModeProxy {
+		return core.BreachedStatus{}, coreError(http.StatusConflict, "not_vault")
+	}
+	return f.breached, nil
+}
+
+// AdminBreachedUpdate refuses as the core does: the console only shows
+// ([web.admin] console_read_only), or there is no link.
+func (f *fakeCore) AdminBreachedUpdate(_ context.Context, who core.Caller) error {
+	if err := f.act(who, "breached-update", core.RoleAdmin, false); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch {
+	case f.con.info != nil && f.con.info.ReadOnly:
+		return coreError(http.StatusForbidden, "not_allowed")
+	case len(f.breached.Sources) == 0:
+		return coreError(http.StatusNotFound, "not_found")
+	}
+	f.breached.Updating = true
+	return nil
 }
 
 func (f *fakeCore) AdminGuard(_ context.Context, who core.Caller) (core.Guard, error) {

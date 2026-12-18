@@ -144,11 +144,11 @@ func TestBreached(t *testing.T) {
 	if _, err := LoadBreached(filepath.Join(t.TempDir(), "absent")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("absent file: %v", err)
 	}
-	if _, err := readBreached(strings.NewReader(strings.Repeat("a", maxBreachedLine+1))); err == nil ||
+	if _, err := readBreached(strings.NewReader(strings.Repeat("a", maxBreachedLine+1)), 0); err == nil ||
 		!strings.Contains(err.Error(), "longer than") {
 		t.Fatalf("long line: %v", err)
 	}
-	if _, err := readBreached(errReader{}); err == nil {
+	if _, err := readBreached(errReader{}, 0); err == nil {
 		t.Fatal("read error lost")
 	}
 	// A file past the limit is refused before it is read.
@@ -165,8 +165,97 @@ func TestBreached(t *testing.T) {
 		t.Fatalf("large file: %v", err)
 	}
 	// A stream that grows past the limit while it is read.
-	if _, err := readBreached(&lineStream{left: MaxBreachedFile + 2}); !errors.Is(err, errBreachedSize) {
+	if _, err := readBreached(&lineStream{left: MaxBreachedFile + 2}, 0); !errors.Is(err, errBreachedSize) {
 		t.Fatalf("large stream: %v", err)
+	}
+}
+
+// TestReadBreached_MaxEntries checks that a list by link keeps its first
+// entries and that a check of a list keeps none of them.
+func TestReadBreached_MaxEntries(t *testing.T) {
+	t.Parallel()
+	list := "first-password-1\n\nsecond-password-2\n" + sha1hex("third-password-3") + ":7\nfourth-password-4\n"
+	tests := []struct {
+		name string
+		max  int
+		in   []string
+		out  []string
+	}{
+		{"all", 0, []string{"first-password-1", "second-password-2", "third-password-3", "fourth-password-4"}, nil},
+		{"two", 2, []string{"first-password-1", "second-password-2"}, []string{"third-password-3", "fourth-password-4"}},
+		{"more than the list", 10, []string{"first-password-1", "fourth-password-4"}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			b, err := ReadBreached(strings.NewReader(list), tt.max)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, p := range tt.in {
+				if !b.Contains([]byte(p)) {
+					t.Errorf("%q not found", p)
+				}
+			}
+			for _, p := range tt.out {
+				if b.Contains([]byte(p)) {
+					t.Errorf("%q found past the limit", p)
+				}
+			}
+			n, err := CheckBreached(strings.NewReader(list), tt.max)
+			if err != nil || n != b.Len() {
+				t.Errorf("check: %d entries, %v; read: %d", n, err, b.Len())
+			}
+		})
+	}
+	// The format is checked within the limit only, as it is read.
+	for _, bad := range []string{"", "\n\n", "pass\x00word\n"} {
+		if _, err := CheckBreached(strings.NewReader(bad), 5); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	if _, err := ReadBreached(&lineStream{left: MaxBreachedFile + 2}, 0); !errors.Is(err, errBreachedSize) {
+		t.Fatalf("large stream: %v", err)
+	}
+}
+
+// TestMergeBreached checks the list of SPEC §31.8 made of the file and the
+// copies of the lists by link.
+func TestMergeBreached(t *testing.T) {
+	t.Parallel()
+	read := func(s string) *Breached {
+		t.Helper()
+		b, err := ReadBreached(strings.NewReader(s), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	file := read("from-the-file-1\nshared-password-2\n")
+	link := read("shared-password-2\nfrom-a-link-3\nfrom-a-link-3\n")
+	if link.Len() != 2 {
+		t.Fatalf("repeated entry kept: %d", link.Len())
+	}
+	m := MergeBreached(file, nil, link)
+	if m.Len() != 3 {
+		t.Fatalf("%d entries, want 3", m.Len())
+	}
+	for _, p := range []string{"from-the-file-1", "shared-password-2", "from-a-link-3"} {
+		if !m.Contains([]byte(p)) {
+			t.Errorf("%q not found", p)
+		}
+	}
+	if m.Contains([]byte("not-in-any-list")) {
+		t.Error("a password outside the lists found")
+	}
+	if file.Len() != 2 || link.Len() != 2 {
+		t.Error("a merged list changed")
+	}
+	if MergeBreached() != nil || MergeBreached(nil, nil) != nil {
+		t.Error("no lists give a list")
+	}
+	if one := MergeBreached(nil, file); one.Len() != 2 || !one.Contains([]byte("from-the-file-1")) {
+		t.Error("one list changed by the merge")
 	}
 }
 

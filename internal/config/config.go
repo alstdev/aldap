@@ -277,8 +277,19 @@ type VaultPolicy struct {
 	ASCIIOnly     bool   `toml:"ascii_only" doc:"Only printable ASCII characters (0x20-0x7E). Off: any UTF-8 text, compared byte for byte as the client sends it."`
 	DenyUsername  bool   `toml:"deny_username" doc:"The password must not contain the user's name (account name, the part of the UPN or mail before @; names shorter than 3 characters are not looked for), ignoring case."`
 	History       int    `toml:"history" doc:"A new password must differ from this many last ones (0-24; 0 = no check)."`
-	BreachedFile  string `toml:"breached_file" doc:"List of breached passwords a new password must not be in: one password or one SHA-1 (40 hex digits, optionally followed by :count) per line, at most 256MiB; held in memory. In vault mode either this or breached_check = \"off\" is required."`
-	BreachedCheck string `toml:"breached_check" doc:"\"off\" states that new passwords are not compared with a list of breached ones; empty with breached_file."`
+	BreachedFile  string `toml:"breached_file" doc:"List of breached passwords a new password must not be in: one password or one SHA-1 (40 hex digits, optionally followed by :count) per line, at most 256MiB; held in memory. In vault and standalone mode this, breached_urls or breached_check = \"off\" is required."`
+	BreachedCheck string `toml:"breached_check" doc:"\"off\" states that new passwords are not compared with a list of breached ones; empty with breached_file or breached_urls."`
+	// BreachedURLs are links to lists of breached passwords the core
+	// downloads itself (SPEC §31.8).
+	BreachedURLs []string `toml:"breached_urls" doc:"Links (https://, at most 16) to lists of breached passwords in the format of breached_file; the core downloads them, refreshes them every breached_refresh and keeps the last good copy of each in the store directory. With breached_file or instead of it. A link never appears in the log, the events or the errors: only its host."`
+	// BreachedRefresh is the interval of the downloads.
+	BreachedRefresh Duration `toml:"breached_refresh" doc:"How often the lists of breached_urls are downloaded again (1h-8760h); a failed download is tried again after an hour."`
+	// BreachedMaxEntries keeps the first N entries of every list.
+	BreachedMaxEntries int `toml:"breached_max_entries" doc:"Take only the first N entries of every list of breached_urls (0 = all); lists usually begin with the most frequent passwords. breached_file is always read whole."`
+	// BreachedCAFile verifies the servers of BreachedURLs.
+	BreachedCAFile string `toml:"breached_ca_file" doc:"PEM file of the certificate authorities that sign the servers of breached_urls; empty: the system ones. Certificate verification cannot be turned off."`
+	// BreachedAllowPrivate allows internal addresses for BreachedURLs.
+	BreachedAllowPrivate bool `toml:"breached_allow_private" doc:"Allow breached_urls to reach internal addresses (loopback, private, link-local, shared, reserved, cloud metadata). Only in this file, never from the console; the configuration check warns."`
 }
 
 // VaultLink holds [vault.link] (SPEC §18.5).

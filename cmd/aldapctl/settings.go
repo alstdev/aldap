@@ -25,6 +25,7 @@ type settingsView struct {
 		Effective vault.Policy         `json:"effective"`
 		Stored    vault.PolicyOverride `json:"stored"`
 		Warnings  []string             `json:"warnings"`
+		Breached  breachedSettingsView `json:"breached"`
 	} `json:"policy,omitempty"`
 	Link struct {
 		StoredS    *int64 `json:"stored_s"`
@@ -150,6 +151,7 @@ func (v settingsView) rows() []settingRow {
 			ptr, eff := policyBool(&p.Stored, &p.Effective, k)
 			out = append(out, settingRow{key: setPolicy + k, value: strconv.FormatBool(eff), stored: *ptr != nil})
 		}
+		out = append(out, v.breachedRows()...)
 	}
 	out = append(out, settingRow{key: setLinkTTL, value: ttlText(v.Link.EffectiveS), stored: v.Link.StoredS != nil,
 		rng: ttlText(v.Link.MinS) + "-" + ttlText(v.Link.MaxS)})
@@ -347,16 +349,27 @@ func cmdSettingsSet(s *session, _ []string) error {
 	}
 	want := cur.request()
 	var keys []string
+	var links breachedLinks
 	for _, kv := range s.o.setList {
 		key, value, ok := strings.Cut(kv, "=")
 		key = strings.TrimSpace(key)
 		if !ok || key == "" {
 			return usagef("--set %q: expected KEY=VALUE", kv)
 		}
-		if err := cur.apply(&want, key, value); err != nil {
+		if strings.HasPrefix(key, setBreached) {
+			err = cur.applyBreached(&want, &links, key, value)
+		} else {
+			err = cur.apply(&want, key, value)
+		}
+		if err != nil {
 			return err
 		}
-		keys = append(keys, key)
+		if !slices.Contains(keys, key) {
+			keys = append(keys, key)
+		}
+	}
+	if err := links.into(&want, cur); err != nil {
+		return err
 	}
 	if want.Policy != nil && want.Policy.Empty() {
 		want.Policy = nil

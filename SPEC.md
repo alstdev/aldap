@@ -1007,7 +1007,7 @@ RFC 6238: SHA-1, 6 цифр, крок 30 с, приймається поточн
 ### 23.4 Сповіщення
 - Новий `channel.type = "ntfy"`: `server`, `topic`, `token[_file]` (необов'язковий), `priority`. Формат запиту — за офіційною документацією сервісу.
 - `telegram`, `virola`, `ntfy` описуються в документації як шаблони вебхука. Чинні конфігурації працюють без змін.
-- Перелік дефолтних подій каналу доповнюється `store_locked`, `sync_held`, `local_block_set`, `sync_expiry_warning` (§17.3), `store_backup_failed` (§16.1) і `upstream_service_bind_suspended` (§32.4).
+- Перелік дефолтних подій каналу доповнюється `store_locked`, `sync_held`, `local_block_set`, `sync_expiry_warning` (§17.3), `store_backup_failed` (§16.1), `breached_list_failed` (§31.8) і `upstream_service_bind_suspended` (§32.4).
 
 ---
 

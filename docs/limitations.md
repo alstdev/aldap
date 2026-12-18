@@ -225,6 +225,12 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
 - **Binds with own passwords are bound by the processor:** each computes one hash of `vault.hash`
   (64 MiB, at most `max_parallel` at once); on 4 CPUs about 12 per second. Further binds wait up to
   5 s and are then answered busy.
+- **Lists of breached passwords through `HTTPS_PROXY`:** the proxy, not the core, connects to the
+  server of a link. The core resolves the name of the link and of every redirect itself and
+  refuses an internal address, but a proxy whose name lookup answers differently (another DNS
+  server, a changed record) can still reach an internal address. Where the proxy may reach the
+  internal network, its own rules have to refuse it (docs/vault.md, «Lists of breached passwords
+  by link»).
 
 ## Agent build environment only
 

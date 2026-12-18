@@ -68,7 +68,7 @@ func TestAppPassword_Generated(t *testing.T) {
 // policy, the breached list and the history of its profile, and differs
 // from the own password.
 func TestAppPassword_Own(t *testing.T) {
-	breached, err := readBreached(strings.NewReader("Breached-password-long-1\n"))
+	breached, err := readBreached(strings.NewReader("Breached-password-long-1\n"), 0)
 	if err != nil {
 		t.Fatal(err)
 	}

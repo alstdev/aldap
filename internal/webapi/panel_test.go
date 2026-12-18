@@ -42,6 +42,10 @@ var spec211 = map[string]roleRule{
 	// account again (docs/DECISIONS.md, «Roles of the console actions of
 	// Stage 31e»).
 	"POST upstreams/check": {admin, false},
+	// Not in the table of SPEC §21.1: «Download now» of the lists of
+	// breached passwords (docs/DECISIONS.md, «Lists of breached passwords
+	// by link: details (Stage 32c)»).
+	"POST breached/update": {admin, false},
 	// The actions of the CLI the console does too (SPEC §29.9; the same
 	// record).
 	"POST locks":               {operator, true},
@@ -199,7 +203,8 @@ func TestRouteTable_SPEC211(t *testing.T) {
 // step_up_after. Every action that changed state is audited.
 func TestRoles_EveryAction(t *testing.T) {
 	p := &fakePanel{keys: []string{"vault.link.ttl"}}
-	e, dir := dirEnv(t, withPanel(p))
+	// The lists of breached passwords exist with own passwords only.
+	e, dir := dirEnv(t, withPanel(p), withMode("vault"))
 	secrets := map[string][]byte{}
 	sessions := map[string]Login{}
 	names := map[string]string{}
@@ -247,7 +252,7 @@ func TestRoles_EveryAction(t *testing.T) {
 						t.Errorf("%s: %d %s (ran %v), want step_up_required", name, r.status, r.code(), ran)
 					}
 				default:
-					if (r.status != http.StatusOK && r.status != http.StatusCreated && r.status != http.StatusNoContent) || !ran {
+					if (r.status != http.StatusOK && r.status != http.StatusCreated && r.status != http.StatusAccepted && r.status != http.StatusNoContent) || !ran {
 						t.Errorf("%s: %d %s (ran %v)", name, r.status, r.body, ran)
 					}
 					got := actions()[audited:]
@@ -434,7 +439,7 @@ func TestMatchSegments(t *testing.T) {
 // action is not audited and an internal error says nothing of its cause.
 func TestPanel_Errors(t *testing.T) {
 	p := &fakePanel{}
-	e, dir := dirEnv(t, withPanel(p))
+	e, dir := dirEnv(t, withPanel(p), withMode("vault"))
 	l := e.sessionOf(dir.admins["k-alice"])
 	for _, tc := range []struct {
 		err    error
@@ -457,7 +462,7 @@ func TestPanel_Errors(t *testing.T) {
 		p.err = fmt.Errorf("wrapped: %w", tc.err)
 		for _, rt := range panelRoutes() {
 			if rt.Method == http.MethodGet && (rt.Path == adminPrefix+"locks" || rt.Path == adminPrefix+"events" || rt.Path == adminPrefix+"apps" ||
-				rt.Path == adminPrefix+"guard" || rt.Path == adminPrefix+"indicators" || rt.Path == adminPrefix+"logins") {
+				rt.Path == adminPrefix+"guard" || rt.Path == adminPrefix+"indicators" || rt.Path == adminPrefix+"logins" || rt.Path == adminPrefix+"breached") {
 				continue // lists and states that cannot fail
 			}
 			r := e.as(l, rt.Method, concrete(rt.Path), bodyOf(e, rt))

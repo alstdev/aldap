@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -78,6 +79,8 @@ type settingView struct {
 	Error string
 	// Saved is a value saved in the console that does not apply.
 	Saved string
+	// Lines shows a value of several lines, one item per line.
+	Lines bool
 }
 
 // settingsPage is the data of the settings page (SPEC §21.3).
@@ -98,6 +101,9 @@ type settingsPage struct {
 	Form bool
 	// NT is the state of the NT hashes; nil without own passwords.
 	NT *ntView
+	// Lists is the state of the lists of breached passwords by link; nil
+	// without them.
+	Lists *breachedView
 	// editable names the groups the console may change.
 	editable map[string]bool
 }
@@ -139,6 +145,10 @@ type settingsForm struct {
 	controller, contact                   string
 	// days holds the numbers of personal data by their key.
 	days map[string]string
+	// The lists of breached passwords by link: the field of links as it
+	// was typed, the hours between downloads and the entries taken of
+	// each list.
+	breachedLinks, breachedHours, breachedMax string
 }
 
 // formOf fills the form with the values in force.
@@ -148,6 +158,9 @@ func formOf(s core.Settings) settingsForm {
 		e := pol.Effective
 		f.minLength, f.maxLength, f.history = strconv.Itoa(e.MinLength), strconv.Itoa(e.MaxLength), strconv.Itoa(e.History)
 		f.upper, f.lower, f.digit, f.symbol, f.ascii, f.denyUsername = e.RequireUpper, e.RequireLower, e.RequireDigit, e.RequireSymbol, e.ASCIIOnly, e.DenyUsername
+		if b := pol.Breached; breachedOn(pol) {
+			f.breachedLinks, f.breachedHours, f.breachedMax = strings.Join(b.URLs, "\n"), hoursOf(b.RefreshS), strconv.Itoa(b.MaxEntries)
+		}
 	}
 	if pg := s.Page; pg != nil {
 		e := pg.Effective
@@ -182,6 +195,8 @@ func formFrom(r *http.Request) settingsForm {
 		orgName: get("org_name"), support: strings.TrimSpace(strings.ReplaceAll(r.PostForm.Get("support_contacts"), "\r\n", "\n")),
 		terms: get("terms_url"), subtitleUK: get("subtitle_uk"), subtitleEN: get("subtitle_en"),
 		controller: get(fieldController), contact: get(fieldContact), days: days,
+		breachedLinks: strings.ReplaceAll(r.PostForm.Get(fieldBreachedURLs), "\r\n", "\n"),
+		breachedHours: get(fieldBreachedRefresh), breachedMax: get(fieldBreachedMax),
 	}
 }
 
@@ -195,12 +210,12 @@ func (h *Handler) settings(w http.ResponseWriter, r *http.Request) {
 		h.refused(w, r, err)
 		return
 	}
-	h.settingsPage(w, base, s, formOf(s), nil, http.StatusOK)
+	h.settingsPage(w, r, base, s, formOf(s), nil, http.StatusOK)
 }
 
 // settingsPage writes the settings page. form holds the values of the
 // fields; refused names the fields whose values were not accepted.
-func (h *Handler) settingsPage(w http.ResponseWriter, base *panelPage, s core.Settings, form settingsForm, refused map[string]bool, status int) {
+func (h *Handler) settingsPage(w http.ResponseWriter, r *http.Request, base *panelPage, s core.Settings, form settingsForm, refused map[string]bool, status int) {
 	p := settingsPage{panelPage: base, editable: map[string]bool{}}
 	for _, g := range s.Editable {
 		p.editable[g] = true
@@ -214,6 +229,7 @@ func (h *Handler) settingsPage(w http.ResponseWriter, base *panelPage, s core.Se
 	if nt := s.NTHash; nt != nil {
 		p.NT = &ntView{Enabled: nt.Enabled, Group: nt.Group, Accounts: p.Num(nt.Accounts)}
 	}
+	p.Lists = h.breachedState(r, &p, s)
 	h.render.Render(w, status, "settings", p)
 }
 
@@ -253,6 +269,9 @@ func (p *settingsPage) fill(s core.Settings, form settingsForm, refused map[stri
 			f.check("settings.ascii_only.", "ascii_only", e.ASCIIOnly, form.ascii),
 			f.check("settings.deny_username.", "deny_username", e.DenyUsername, form.denyUsername),
 			f.number("settings.history.", "history", history, form.history, 0, core.PolicyMaxHistory, ""),
+		}
+		if breachedOn(pol) {
+			p.Policy = append(p.Policy, f.breached(pol.Breached, form)...)
 		}
 	}
 	if pg := s.Page; pg != nil && p.Vault() {
@@ -296,6 +315,7 @@ func (p *settingsPage) saved(s core.Settings, form settingsForm) {
 	if pol := s.Policy; pol != nil {
 		c := *pol
 		c.Effective, c.Warnings = policyWith(pol.Configured, pol.Stored), nil
+		c.Breached = breachedWith(pol.Breached, pol.Stored)
 		kept.Policy = &c
 	}
 	if pg := s.Page; pg != nil {
@@ -574,13 +594,20 @@ func (f settingsForm) policy(pol *core.PolicySettings, num func(name, value stri
 		bad[fieldOrder] = true
 	}
 	history := num("history", f.history, 0, core.PolicyMaxHistory)
-	return &core.PolicyOverride{
+	out := &core.PolicyOverride{
 		MinLength: pick(minLength, e.MinLength, c.MinLength, st.MinLength), MaxLength: pick(maxLength, e.MaxLength, c.MaxLength, st.MaxLength),
 		RequireUpper: pick(f.upper, e.RequireUpper, c.RequireUpper, st.RequireUpper), RequireLower: pick(f.lower, e.RequireLower, c.RequireLower, st.RequireLower),
 		RequireDigit: pick(f.digit, e.RequireDigit, c.RequireDigit, st.RequireDigit), RequireSymbol: pick(f.symbol, e.RequireSymbol, c.RequireSymbol, st.RequireSymbol),
 		ASCIIOnly: pick(f.ascii, e.ASCIIOnly, c.ASCIIOnly, st.ASCIIOnly), DenyUsername: pick(f.denyUsername, e.DenyUsername, c.DenyUsername, st.DenyUsername),
 		History: pick(history, e.History, c.History, st.History),
+		// The lists by link keep what is stored unless the page has their
+		// fields.
+		BreachedURLs: st.BreachedURLs, BreachedRefresh: st.BreachedRefresh, BreachedMaxEntries: st.BreachedMaxEntries,
 	}
+	if breachedOn(pol) {
+		f.breached(pol, out, num, bad)
+	}
+	return out
 }
 
 // generator turns the fields of the password generator into the values
@@ -681,20 +708,39 @@ func (h *Handler) settingsSave(w http.ResponseWriter, r *http.Request) {
 	}
 	up, bad := form.update(s, p.Vault(), editable)
 	if len(bad) > 0 {
-		h.settingsPage(w, p, s, form, bad, http.StatusUnprocessableEntity)
+		h.settingsPage(w, r, p, s, form, bad, http.StatusUnprocessableEntity)
 		return
 	}
+	var putErr error
 	switch h.run(w, r, p, pathSettings, func() error {
-		_, err := h.core.AdminSettingsPut(r.Context(), p.who, up)
-		return err
+		_, putErr = h.core.AdminSettingsPut(r.Context(), p.who, up)
+		return putErr
 	}) {
 	case done:
 		web.Redirect(w, withNotice(pathSettings, "saved"))
 	case invalid:
 		// The core refused a value the form let through.
-		h.settingsPage(w, p, s, form, nil, http.StatusUnprocessableEntity)
+		h.settingsPage(w, r, p, s, form, refusedFields(putErr), http.StatusUnprocessableEntity)
 	case answered:
 	}
+}
+
+// refusedFields names the fields of the lists by link a refusal of the
+// core is about; only the core tells an address of the internal network
+// or a link that repeats another one after the shortened lines are put
+// back. The text of the core is never shown.
+func refusedFields(err error) map[string]bool {
+	var refusal *core.Error
+	if !errors.As(err, &refusal) {
+		return nil
+	}
+	out := map[string]bool{}
+	for key, field := range map[string]string{"breached_urls": fieldBreachedURLs, "breached_refresh": fieldBreachedRefresh, "breached_max_entries": fieldBreachedMax} {
+		if strings.Contains(refusal.Message, "vault.policy."+key) {
+			out[field] = true
+		}
+	}
+	return out
 }
 
 // termsURL reports an address the core takes for the terms of use: the

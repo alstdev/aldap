@@ -7,7 +7,6 @@ import (
 	"io"
 	"log/slog"
 	"math"
-	"os"
 	"reflect"
 	"sort"
 	"sync"
@@ -134,6 +133,9 @@ type vaultState struct {
 	pwMu      sync.Mutex
 	pendingPW *vault.Config
 	breached  breachedList
+	// bl downloads the lists of breached passwords by link (nil in proxy
+	// mode).
+	bl *breachedState
 
 	// bk runs the scheduled copies of the store (nil while
 	// [store.backup] is off).
@@ -259,6 +261,9 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 		}()
 	}
 	v.bk = v.startBackups(cfg)
+	if err := v.startBreached(cfg); err != nil {
+		return fail(err)
+	}
 	log.Info("store opened", "dir", cfg.Store.Dir, "schema", st.Schema(), "locked", st.Locked())
 	return v, nil
 }
@@ -533,6 +538,7 @@ func (v *vaultState) unlocked() {
 	v.keys.load()
 	v.rebuildLost()
 	v.loadReplicas()
+	v.rereadBreached()
 	if v.apps != nil {
 		v.apps.Forget()
 	}
@@ -691,6 +697,7 @@ func (v *vaultState) commit(cfg *config.Config, log *slog.Logger) {
 		}
 	}
 	v.configureDir(cfg)
+	v.configureBreached(cfg)
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if !reflect.DeepEqual(v.cfg.Key, cfg.Store.Key) {
@@ -791,39 +798,6 @@ func (d *daemon) withStore(name string, p *config.Profile, o vdir.Options) vdir.
 	return o
 }
 
-// breachedList is the list of breached passwords in memory with what
-// identifies its file, so that a reload reads an unchanged file once.
-type breachedList struct {
-	path string
-	size int64
-	mod  time.Time
-	list *vault.Breached
-}
-
-// loadBreached returns the list of path, read again only when the file
-// changed.
-func (v *vaultState) loadBreached(path string) (*vault.Breached, error) {
-	if path == "" {
-		return nil, nil
-	}
-	st, err := os.Stat(path)
-	if err != nil {
-		return nil, err
-	}
-	v.pwMu.Lock()
-	defer v.pwMu.Unlock()
-	if b := v.breached; b.list != nil && b.path == path && b.size == st.Size() && b.mod.Equal(st.ModTime()) {
-		return b.list, nil
-	}
-	list, err := vault.LoadBreached(path)
-	if err != nil {
-		return nil, err
-	}
-	v.breached = breachedList{path: path, size: st.Size(), mod: st.ModTime(), list: list}
-	v.logger().Info("list of breached passwords read", "entries", list.Len())
-	return list, nil
-}
-
 // vaultConfig maps [vault] to the settings of internal/vault and, in vault
 // and standalone mode, reads the list of breached passwords (in proxy
 // mode no password is ever set, so the list is not read).
@@ -837,6 +811,11 @@ func (v *vaultState) vaultConfig(cfg *config.Config) (vault.Config, error) {
 			return vc, fmt.Errorf("vault.policy.breached_file: %w", err)
 		}
 		vc.Breached = list
+		if v.pw != nil { // a reload: the copies by link stay merged
+			v.pwMu.Lock()
+			vc.Breached = v.composeBreachedLocked(list)
+			v.pwMu.Unlock()
+		}
 	}
 	if err := vc.Validate(); err != nil {
 		return vc, fmt.Errorf("vault: %w", err)

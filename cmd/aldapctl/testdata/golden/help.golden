@@ -107,6 +107,8 @@ Commands:
   privacy settings set           change settings of [privacy] kept in the store (--set KEY=VALUE) *
   settings                       settings of the admin console in force and where each comes from
   settings set                   change settings kept in the store (--set KEY=VALUE, an empty value goes back to the configuration) *
+  breached status                lists of breached passwords by link: each by its number and host, never the link; last download, entries, size, error
+  breached update                download every list of breached passwords by link now *
   admin init                     create the password hash and 2FA secret files of the emergency administrator of the panel in --dir (offline)
   admin totp-show                show the 2FA secret of the emergency administrator (IPC socket only)
   bundle                         support bundle: config without secrets, events, versions, health, metrics

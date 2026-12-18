@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -135,13 +136,14 @@ func TestValidate_VaultValid(t *testing.T) {
 	}
 	c := mustLoad(t, minimalTOML)
 	want := Vault{
-		Hash:   VaultHash{Memory: 64 << 20, Time: 3, Threads: 1, MaxParallel: 4},
-		Policy: VaultPolicy{MinLength: 15, MaxLength: 128, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSymbol: true, ASCIIOnly: true, DenyUsername: true, History: 5},
-		Link:   VaultLink{TTL: Duration(30 * time.Minute), MaxAttempts: 5},
+		Hash: VaultHash{Memory: 64 << 20, Time: 3, Threads: 1, MaxParallel: 4},
+		Policy: VaultPolicy{MinLength: 15, MaxLength: 128, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSymbol: true, ASCIIOnly: true, DenyUsername: true, History: 5,
+			BreachedRefresh: Duration(168 * time.Hour)}, // SPEC §31.8
+		Link: VaultLink{TTL: Duration(30 * time.Minute), MaxAttempts: 5},
 		// SPEC §18.6.
 		Generator: VaultGenerator{Kind: "words", Words: 4, Length: 20},
 	}
-	if c.Vault != want {
+	if !reflect.DeepEqual(c.Vault, want) {
 		t.Errorf("defaults = %+v, want %+v (SPEC §18.3-§18.6)", c.Vault, want)
 	}
 	if got, want := c.Web.Portal, (WebPortal{SessionIdle: Duration(10 * time.Minute), SessionMax: Duration(time.Hour)}); got != want {
@@ -257,5 +259,96 @@ func TestValidate_VaultEnv(t *testing.T) {
 	}
 	if _, err := loadString(t, "[vault.hash]\nmemroy = \"64MiB\"\n"+minimalTOML); err == nil {
 		t.Fatal("unknown key in [vault.hash] accepted")
+	}
+}
+
+// TestValidate_BreachedURLs covers the lists of breached passwords by link
+// (SPEC §31.8): the rules of a link, the bounds and the errors that never
+// quote a link.
+func TestValidate_BreachedURLs(t *testing.T) {
+	t.Parallel()
+	const token = "S3CR3T-link-token-Zq8Rk2Lw7Vx4"
+	urls := func(links ...string) string {
+		return "breached_urls = [\"" + strings.Join(links, "\", \"") + "\"]\n"
+	}
+	many := make([]string, 17)
+	for i := range many {
+		many[i] = "https://list.example.org/" + string(rune('a'+i)) + ".txt"
+	}
+	tests := []struct {
+		name string
+		keys string
+		path string
+		msg  string
+		warn bool
+	}{
+		{name: "http", keys: urls("http://list.example.org/l.txt?key=" + token), path: "vault.policy.breached_urls[0]", msg: "https://"},
+		{name: "no_host", keys: urls("https:///l.txt?key=" + token), path: "vault.policy.breached_urls[0]", msg: "no host"},
+		{name: "fragment", keys: urls("https://list.example.org/l.txt#" + token), path: "vault.policy.breached_urls[0]", msg: "after #"},
+		{name: "empty_fragment", keys: urls("https://list.example.org/l.txt?key=" + token + "#"), path: "vault.policy.breached_urls[0]", msg: "after #"},
+		{name: "loopback", keys: urls("https://127.0.0.1/l.txt?key=" + token), path: "vault.policy.breached_urls[0]", msg: "internal network"},
+		{name: "private", keys: urls("https://10.1.2.3/l.txt?key=" + token), path: "vault.policy.breached_urls[0]", msg: "internal network"},
+		{name: "link_local", keys: urls("https://[fe80::1]/l.txt?key=" + token), path: "vault.policy.breached_urls[0]", msg: "internal network"},
+		{name: "mapped", keys: urls("https://[::ffff:192.168.1.1]/l.txt?key=" + token), path: "vault.policy.breached_urls[0]", msg: "internal network"},
+		{name: "long", keys: urls("https://list.example.org/" + strings.Repeat("a", 2048)), path: "vault.policy.breached_urls[0]", msg: "at most 2048"},
+		{name: "repeated", keys: urls("https://list.example.org/l.txt?key="+token, "https://list.example.org/l.txt?key="+token),
+			path: "vault.policy.breached_urls[1]", msg: "repeats breached_urls[0]"},
+		{name: "too_many", keys: urls(many...), path: "vault.policy.breached_urls", msg: "at most 16"},
+		{name: "refresh_short", keys: urls("https://list.example.org/l.txt") + "breached_refresh = \"59m\"\n", path: "vault.policy.breached_refresh", msg: "between 1h and 8760h"},
+		{name: "refresh_long", keys: urls("https://list.example.org/l.txt") + "breached_refresh = \"8761h\"\n", path: "vault.policy.breached_refresh", msg: "between 1h and 8760h"},
+		{name: "max_entries", keys: urls("https://list.example.org/l.txt") + "breached_max_entries = -1\n", path: "vault.policy.breached_max_entries", msg: "0 (every entry) or more"},
+		{name: "ca_relative", keys: urls("https://list.example.org/l.txt") + "breached_ca_file = \"ca.pem\"\n", path: "vault.policy.breached_ca_file", msg: "absolute"},
+		{name: "off_with_links", keys: urls("https://list.example.org/l.txt") + "breached_check = \"off\"\n", path: "vault.policy.breached_check", msg: "not both"},
+		{name: "allow_private", keys: urls("https://10.1.2.3/l.txt") + "breached_allow_private = true\n", path: "vault.policy.breached_allow_private", msg: "internal addresses", warn: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			rep := validate(mustLoad(t, testVaultMode+"[vault.policy]\n"+tt.keys+minimalTOML))
+			list := rep.Errors
+			if tt.warn {
+				list = rep.Warnings
+			}
+			if !hasIssue(list, tt.path, tt.msg) {
+				t.Errorf("want %q at %s (warn=%v); errors=%v warnings=%v", tt.msg, tt.path, tt.warn, rep.Errors, rep.Warnings)
+			}
+			for _, i := range append(rep.Errors, rep.Warnings...) {
+				if strings.Contains(i.Msg, token) || strings.Contains(i.Msg, "example.org") {
+					t.Errorf("an issue quotes the link: %s: %s", i.Path, i.Msg)
+				}
+			}
+		})
+	}
+}
+
+// TestValidate_BreachedURLsValid checks that links alone serve the list of
+// vault and standalone mode, and the bounds that pass.
+func TestValidate_BreachedURLsValid(t *testing.T) {
+	t.Parallel()
+	for name, keys := range map[string]string{
+		"one":        "breached_urls = [\"https://list.example.org/l.txt\"]\n",
+		"floors":     "breached_urls = [\"https://list.example.org/l.txt\"]\nbreached_refresh = \"1h\"\nbreached_max_entries = 0\n",
+		"ceilings":   "breached_urls = [\"https://list.example.org/l.txt\"]\nbreached_refresh = \"8760h\"\nbreached_max_entries = 100000000\nbreached_ca_file = \"/etc/aldap/ca.pem\"\n",
+		"public_ip":  "breached_urls = [\"https://203.0.113.10:8443/l.txt?a=1\"]\n",
+		"private_ok": "breached_urls = [\"https://10.1.2.3/l.txt\"]\nbreached_allow_private = true\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			rep := validate(mustLoad(t, testVaultMode+"[vault.policy]\n"+keys+minimalTOML))
+			for _, i := range rep.Errors {
+				if strings.HasPrefix(i.Path, "vault.") {
+					t.Errorf("unexpected error %s: %s", i.Path, i.Msg)
+				}
+			}
+		})
+	}
+	if err := CheckBreachedURL("https://list.example.org/l.txt", false); err != nil {
+		t.Errorf("valid link: %v", err)
+	}
+	if err := CheckBreachedURL("https://[::1]/l.txt", true); err != nil {
+		t.Errorf("allowed internal link: %v", err)
+	}
+	if err := CheckBreachedURL("https://list.example.org/%zz", false); err == nil || err.Error() != "is not a link" {
+		t.Errorf("bad link: %v", err)
 	}
 }

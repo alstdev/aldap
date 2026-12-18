@@ -78,6 +78,8 @@ func TestSchema_EveryKindValidates(t *testing.T) {
 		events.BreachReminder:               {"id": "0123456789abcdef", "ends": "2026-12-16T10:30:00Z"},
 		events.StoreBackupDone:              {"file": "aldap-store-20261215T103000Z.tar", "bytes": 65536},
 		events.StoreBackupFailed:            {"reason": "write"},
+		events.BreachedListUpdated:          {"source_host": "lists.example.org", "entries": 99840},
+		events.BreachedListFailed:           {"source_host": "lists.example.org", "reason": "timeout"},
 		events.AppPasswordSet:               {"kind": "generated"},
 		events.AppPasswordRevoked:           {"by": "anna.admin"},
 		events.UpstreamDown:                 {"server": "ldaps://dc1:636", "reason": "service bind", "consecutive": 1, "state": "refused", "class": "service_bind", "reason_code": 49, "ad_data": "52e"},

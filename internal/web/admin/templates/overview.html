@@ -53,6 +53,17 @@
 </div>
 </section>
 {{end}}
+{{if .Breached}}<section class="banner" aria-labelledby="bp-w">
+<div class="banner-body">
+{{template "icon-warning"}}
+<div class="banner-text">
+<h2 id="bp-w">{{.T "overview.breached.title"}}</h2>
+<span>{{.Breached}}</span>
+</div>
+</div>
+<a class="btn" href="/settings#bp-h">{{.T "overview.breached.open"}}</a>
+</section>
+{{end}}
 {{if .Loaded}}<div class="cards">
 <section class="card card-gap" aria-labelledby="ds-h">
 <h2 id="ds-h">{{.T "overview.servers.title"}}</h2>

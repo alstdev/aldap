@@ -10,9 +10,11 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"sort"
 	"time"
 
+	"aldap/internal/breached"
 	"aldap/internal/config"
 	"aldap/internal/keyholder"
 	"aldap/internal/secret"
@@ -120,6 +122,9 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 		}
 		rep := config.Validator{StrictFiles: *online || *asClient}.Validate(cfg)
 		res.Errors, res.Warnings = rep.Errors, rep.Warnings
+		if len(res.Errors) == 0 {
+			res.Warnings = append(res.Warnings, staleBreached(cfg, time.Now())...)
+		}
 	}
 	if *online && len(res.Errors) == 0 {
 		ctx, cancel := context.WithTimeout(context.Background(), onlineTimeout)
@@ -290,4 +295,25 @@ func printReport(w io.Writer, res checkResult) {
 func fileExists(path string) bool {
 	_, err := os.Stat(path)
 	return !errors.Is(err, fs.ErrNotExist)
+}
+
+// staleBreached warns about the lists of breached_urls whose stored copy
+// is older than twice breached_refresh or missing (SPEC §31.8). Only the
+// links of the file are known here, and only when the store directory
+// can be read; the message names the host, never the link.
+func staleBreached(cfg *config.Config, now time.Time) []config.Issue {
+	p := cfg.Vault.Policy
+	if cfg.Server.Mode != "vault" && cfg.Server.Mode != "standalone" || len(p.BreachedURLs) == 0 || p.BreachedCheck == "off" {
+		return nil
+	}
+	dir := filepath.Join(cfg.Store.Dir, breachedDir)
+	if _, err := os.Stat(dir); err != nil {
+		return nil
+	}
+	var out []config.Issue
+	for _, host := range breached.Stale(dir, p.BreachedURLs, p.BreachedRefresh.D(), now) {
+		out = append(out, config.Issue{Path: "vault.policy.breached_urls",
+			Msg: fmt.Sprintf("the list from %s is older than twice breached_refresh or was never downloaded", host)})
+	}
+	return out
 }

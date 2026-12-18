@@ -85,6 +85,7 @@ request or adds a row with the reason.
 | Create a link to sign in to the console (console password and authenticator app) | `POST /v1/web/admin/admins/{account}/link` | `POST /admins/link` | — | — | The console only (SPEC §32.1): the link is created by an administrator with the role `admin` signed in with 2FA, and is given as the address of the link page of the console; the emergency administrator, who needs no link, is set up with `admin init` |
 | Settings of the console: password policy, generator, link lifetime, user page | `GET /v1/settings`, `PUT /v1/settings`, `GET /v1/web/admin/settings`, `PUT /v1/web/admin/settings` | `GET /settings`, `POST /settings` | `settings`, `settings set` | — | — |
 | Settings of personal data | `GET /v1/privacy/settings`, `PUT /v1/privacy/settings`, `GET /v1/settings`, `PUT /v1/settings` | `GET /settings`, `POST /settings` | `privacy settings`, `privacy settings set`, `settings`, `settings set` | — | — |
+| Lists of breached passwords: state and download now (SPEC §31.8) | `GET /v1/breached`, `POST /v1/breached/update`, `GET /v1/web/admin/breached`, `POST /v1/web/admin/breached/update` | `GET /settings`, `POST /settings/breached/update` | `breached status`, `breached update` | — | — |
 | Licences of the components of the console | — | `GET /licenses` | — | — | A page about the console itself, not an administrator action; the licences of the core are in `THIRD_PARTY_LICENSES.md` of the release |
 
 ## Events, configuration and diagnostics

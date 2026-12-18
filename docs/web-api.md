@@ -243,6 +243,8 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
 | `POST privacy/register` | admin | a 2FA code every time |
 | `GET privacy/compliance`, `POST privacy/compliance/backup` | admin | |
 | `POST upstreams/check` | admin | |
+| `GET breached` | viewer | |
+| `POST breached/update` | admin | |
 
 - The accounts come from the directory copies (`cache.mode = "replica"`), so the list and the card
   work without the directory. `filter` is `all`, `blocked`, `disabled` (the access state of the
@@ -278,6 +280,15 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
   (docs/vault.md «Disabled accounts and lost access»), the latest first.
 - `POST upstreams/check` checks every directory server at once with the service account (SPEC
   §32.4); a second check of the same upstream within 10 seconds does nothing → `204`.
+- `GET breached` is the state of the lists of breached passwords as `GET /v1/breached` gives it
+  (SPEC §31.8): a list is named by its position and host, never by its link; `GET overview`
+  carries the same state as `breached`. `POST breached/update` downloads every list by link now,
+  as `POST /v1/breached/update` → `202` with the state; `404 not_found` without a link; `403
+  not_allowed` while `[web.admin] console_read_only = true`; it records `admin_action`
+  `breached_update`. Both answer `409 not_vault` outside `server.mode = "vault"` or
+  `"standalone"`. The links themselves are settings of the group `policy` (`GET settings`, `PUT
+  settings`): a link is shown as `https://<host>/…`, and a line left in that form keeps the link in
+  force at its position.
 - `GET events` returns records oldest first; `tail=true` returns the newest `limit` records.
 - No answer carries a password hash or a 2FA secret. The code of a link is only in the answer of
   the call that creates it.

@@ -71,6 +71,30 @@ type PolicySettings struct {
 	Effective  vault.Policy         `json:"effective"`
 	// Warnings name the values in force outside the recommended bounds.
 	Warnings []string `json:"warnings"`
+	// Breached are the lists of breached passwords by link (SPEC §31.8).
+	Breached BreachedSettings `json:"breached"`
+}
+
+// BreachedSettings are the settings of the lists by link. A link is shown
+// as https://<host>/…: the rest may carry a token. In a request, a line
+// that is the shown form of the link in force at the same position keeps
+// that link.
+type BreachedSettings struct {
+	// File: breached_file is set; Off: breached_check = "off".
+	File bool `json:"file"`
+	Off  bool `json:"off"`
+	// The values of the configuration file.
+	ConfiguredURLs       []string `json:"configured_urls"`
+	ConfiguredRefreshS   int64    `json:"configured_refresh_s"`
+	ConfiguredMaxEntries int      `json:"configured_max_entries"`
+	// The values in force.
+	URLs       []string `json:"urls"`
+	RefreshS   int64    `json:"refresh_s"`
+	MaxEntries int      `json:"max_entries"`
+	// Bounds.
+	MaxURLs     int   `json:"max_urls"`
+	MinRefreshS int64 `json:"min_refresh_s"`
+	MaxRefreshS int64 `json:"max_refresh_s"`
 }
 
 // LinkSettings is the lifetime of new links, in seconds.
