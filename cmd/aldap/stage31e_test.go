@@ -90,8 +90,13 @@ func TestStage31e_DisabledOut(t *testing.T) {
 	if !inCopy(vq, carol) {
 		t.Fatal("include_disabled: the copy lacks the disabled account")
 	}
-	if !isAdmin(t, q.ctl, "carol.clark") {
-		t.Fatal("include_disabled: the disabled member of a role group is not listed")
+	// The store counts the selection before the cache of the API holds
+	// it: wait for the list.
+	eventually(t, "include_disabled: the disabled member of a role group listed", func() bool {
+		return isAdmin(t, q.ctl, "carol.clark")
+	})
+	if t.Failed() {
+		t.FailNow()
 	}
 	u, err := q.ctl.User(context.Background(), "carol.clark")
 	if err != nil || u.Access != api.AccessDisabled {
@@ -173,11 +178,15 @@ func TestStage31e_Traces(t *testing.T) {
 		has, err := v.plog.Has(dan)
 		return err == nil && !has
 	})
-	deleted := p.events(events.DataDeleted, func(e events.Record) bool {
-		return e.Data["kind"] == privacy.DeletedAccounts && e.Data["rule"] == privacy.RuleLeftSelection
+	var deleted []events.Record
+	eventually(t, "data_deleted event for the accounts that left the selection", func() bool {
+		deleted = p.events(events.DataDeleted, func(e events.Record) bool {
+			return e.Data["kind"] == privacy.DeletedAccounts && e.Data["rule"] == privacy.RuleLeftSelection
+		})
+		return len(deleted) > 0
 	})
-	if len(deleted) == 0 {
-		t.Fatal("no data_deleted event for the accounts that left the selection")
+	if t.Failed() {
+		t.FailNow()
 	}
 	for _, e := range deleted {
 		if e.Account != "" || e.AccountHash != "" || strings.Contains(fmt.Sprint(e.Data), "dan") {
