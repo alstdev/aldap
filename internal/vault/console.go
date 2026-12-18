@@ -50,7 +50,11 @@ func (v *Vault) putConsolePassword(key string, r *consoleRecord) error {
 	if err != nil {
 		return err
 	}
-	return v.st.Put(store.BucketConsolePasswords, key, raw)
+	if err := v.st.Put(store.BucketConsolePasswords, key, raw); err != nil {
+		return err
+	}
+	v.written.Store(true)
+	return nil
 }
 
 // ConsolePolicy is the policy of console passwords: [vault.policy] with a
@@ -100,8 +104,10 @@ func (v *Vault) ConsolePasswords() (map[string]time.Time, error) {
 // CheckConsolePassword compares password with the console password of the
 // account in constant time. Without a console password it computes
 // nothing and returns NoPassword: the caller spends the same work with
-// Dummy.
+// Dummy. A wrong password takes as long as the placeholder hash
+// (equalize).
 func (v *Vault) CheckConsolePassword(ctx context.Context, key string, password []byte) (Outcome, error) {
+	start := time.Now()
 	r, err := v.consolePassword(key)
 	if errors.Is(err, ErrNotFound) {
 		return NoPassword, nil
@@ -109,11 +115,13 @@ func (v *Vault) CheckConsolePassword(ctx context.Context, key string, password [
 	if err != nil {
 		return Wrong, err
 	}
+	v.learnCosts()
 	ok, _, err := v.h.verify(ctx, r.Hash, password)
 	switch {
 	case err != nil:
 		return Wrong, err
 	case !ok:
+		v.equalize(ctx, r.Hash, start)
 		return Wrong, nil
 	}
 	return OK, nil
@@ -211,7 +219,11 @@ func (v *Vault) PutConsolePassword(a Account, hash, by string) error {
 func (v *Vault) DeleteConsolePassword(key string) error {
 	v.pwMu.Lock()
 	defer v.pwMu.Unlock()
-	return storeErr(v.st.Delete(store.BucketConsolePasswords, key))
+	if err := v.st.Delete(store.BucketConsolePasswords, key); err != nil {
+		return storeErr(err)
+	}
+	v.written.Store(true)
+	return nil
 }
 
 // ConsoleRemovedRole is the reason of console_password_removed for an
@@ -255,6 +267,7 @@ func (v *Vault) DropConsole(keep func(key string) bool, name func(key string) st
 		if err := v.st.Delete(store.BucketConsolePasswords, k); err != nil && !errors.Is(err, store.ErrNotFound) {
 			return n, storeErr(err)
 		}
+		v.written.Store(true)
 		n++
 		v.ev.Emit(events.Event{Event: events.ConsolePasswordRemoved, Level: events.LevelMedium, Account: name(k),
 			Data: map[string]any{"reason": ConsoleRemovedRole}})

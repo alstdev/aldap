@@ -549,8 +549,16 @@ Every refusal after the lookup costs one hash computation, also for an unknown, 
 disabled account and for one without a password: a placeholder hash with the costs in force is
 computed, so the answer time does not tell these cases from a wrong password. When a stored hash
 still has higher costs than those in force (the costs were lowered and its owner has not signed
-in since), the placeholder uses the costs of the slowest stored hash; the stored hashes are read
-once after the start and after every reload. The password is
+in since), the placeholder uses the costs of the slowest stored hash: an own password, a console
+password or an imported `{ARGON2}` hash; the stored hashes are read
+after the start, after every reload and, while hashes are written, at most once a minute, so the
+placeholder comes down once the slower hashes were computed anew. A wrong password for a hash
+cheaper than the placeholder (after the costs are raised, a hash not yet computed anew; after they
+are lowered, one already computed anew) is answered no sooner than the placeholder: the core
+waits the average time of the placeholder and computes nothing more. The same holds for a wrong
+console password and for a wrong password of an imported hash (docs/standalone.md «Password
+hashes»): after the imported hash is checked, the core waits the rest of the time of the
+placeholder. The password is
 checked before the code, so a wrong password does not use up a code. A successful bind is
 `bind_ok` with `data.via = "local"`; the directory was not asked.
 

@@ -220,19 +220,10 @@ func TestDummy_CostsLikeVerify(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	best := func(fn func()) time.Duration {
-		m := time.Hour
-		for i := 0; i < 5; i++ {
-			s := time.Now()
-			fn()
-			if d := time.Since(s); d < m {
-				m = d
-			}
-		}
-		return m
-	}
-	wrong := best(func() { _, _, _ = h.verify(ctx, stored, []byte("not the password")) })
-	dummy := best(func() { _ = h.dummy(ctx, []byte("not the password")) })
+	// Timed in turns, so a change of the machine's load falls on both.
+	wrong, dummy := fastestOfPairs(
+		func() { _, _, _ = h.verify(ctx, stored, []byte("not the password")) },
+		func() { _ = h.dummy(ctx, []byte("not the password")) })
 	if r := float64(dummy) / float64(wrong); r < 0.5 || r > 2 {
 		t.Fatalf("placeholder %s, wrong password %s (ratio %.2f)", dummy, wrong, r)
 	}

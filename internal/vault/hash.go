@@ -140,7 +140,9 @@ func (h *hasher) configure(p Params, maxParallel int) error {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	before := h.placeholderLocked()
 	h.p, h.stored = p, Params{}
+	h.placeholderChanged(before)
 	if cap(h.sem) != maxParallel {
 		h.sem = make(chan struct{}, maxParallel)
 		h.web = make(chan struct{}, webShare(maxParallel))
@@ -240,24 +242,48 @@ func (h *hasher) verify(ctx context.Context, phc string, password []byte) (ok, s
 	return ok, stale, nil
 }
 
-// dummy spends one hash computation on password and discards the result
-// (SPEC §18.1: an unknown account costs as much as a wrong password). It
-// uses the current costs, or those of the slowest stored hash when they
-// take longer: a hash keeps its costs until its owner signs in, so after
-// the costs are lowered a wrong password for it costs more than the
-// current costs.
-func (h *hasher) dummy(ctx context.Context, password []byte) error {
+// placeholder returns the costs of the placeholder hash: the current
+// costs, or those of the slowest stored hash when they take longer. A
+// hash keeps its costs until its owner signs in, so after the costs are
+// lowered a wrong password for it costs more than the current costs.
+func (h *hasher) placeholder() Params {
 	h.mu.RLock()
-	p := h.p
-	if h.stored.work() > p.work() {
-		p = h.stored
+	defer h.mu.RUnlock()
+	return h.placeholderLocked()
+}
+
+// placeholderLocked is placeholder with mu held.
+func (h *hasher) placeholderLocked() Params {
+	if h.stored.work() > h.p.work() {
+		return h.stored
 	}
-	h.mu.RUnlock()
+	return h.p
+}
+
+// placeholderChanged forgets the average time of the placeholder when its
+// costs are no longer those of before: the average of other costs would
+// make a refusal wait too long or too briefly. mu is held.
+func (h *hasher) placeholderChanged(before Params) {
+	if h.placeholderLocked() != before {
+		h.dummyNS.Store(0)
+	}
+}
+
+// dummy spends one hash computation on password with the costs of the
+// placeholder and discards the result (SPEC §18.1: an unknown account
+// costs as much as a wrong password).
+func (h *hasher) dummy(ctx context.Context, password []byte) error {
+	p := h.placeholder()
 	start := time.Now()
 	if _, err := h.derive(ctx, password, h.dummySalt, p, keyBytes); err != nil {
 		return err
 	}
-	h.noteDummy(time.Since(start))
+	d := time.Since(start)
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	if h.placeholderLocked() == p { // not a time of costs changed meanwhile
+		h.noteDummy(d)
+	}
 	return nil
 }
 
@@ -278,13 +304,26 @@ func (h *hasher) dummyCost() time.Duration {
 	return time.Duration(h.dummyNS.Load())
 }
 
-// learn notes the costs of a stored hash for dummy.
+// learn notes the costs of a stored hash for dummy; it never lowers them
+// (a scan that stopped before the end).
 func (h *hasher) learn(p Params) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if p.work() > h.stored.work() {
+		before := h.placeholderLocked()
 		h.stored = p
+		h.placeholderChanged(before)
 	}
+}
+
+// setStored replaces the costs of the slowest stored hash with those of a
+// complete scan: lower ones once the slower hashes were recomputed.
+func (h *hasher) setStored(p Params) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	before := h.placeholderLocked()
+	h.stored = p
+	h.placeholderChanged(before)
 }
 
 // work estimates the time of a computation with p: memory times passes,

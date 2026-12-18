@@ -38,6 +38,7 @@ func (v *Vault) DeleteSecrets(keys ...string) (bool, error) {
 			switch {
 			case err == nil:
 				deleted = true
+				v.written.Store(true)
 			case errors.Is(err, store.ErrNotFound):
 			default:
 				return deleted, fmt.Errorf("vault: delete secrets: %w", err)

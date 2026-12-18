@@ -19,6 +19,7 @@ import (
 	"hash"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/crypto/argon2"
 	"golang.org/x/crypto/bcrypt"
@@ -334,17 +335,26 @@ func (v *Vault) MustChange(key string) (bool, error) {
 	return false, err
 }
 
-// checkImported is Check for an imported hash: a wrong password also
-// costs an own hash computation, as a right one does through the
-// replacement.
-func (v *Vault) checkImported(ctx context.Context, key string, r *passwordRecord, password []byte) (Outcome, error) {
+// checkImported is Check for an imported hash, which start began: a
+// wrong password takes as long as the placeholder hash of an unknown name
+// (SPEC §18.1). It waits the rest of the average time of the placeholder
+// and computes nothing more; before the first placeholder it computes
+// one, which also gives the average.
+func (v *Vault) checkImported(ctx context.Context, key string, r *passwordRecord, password []byte, start time.Time) (Outcome, error) {
 	ok, err := v.verifyImported(ctx, r.Hash, password)
 	if err != nil {
 		return Wrong, err
 	}
 	if !ok {
-		if err := v.h.dummy(ctx, password); err != nil {
-			return Wrong, err
+		target := v.h.dummyCost()
+		if target == 0 {
+			if err := v.h.dummy(ctx, password); err != nil {
+				return Wrong, err
+			}
+			return Wrong, nil
+		}
+		if wait := target - time.Since(start); wait > 0 {
+			v.sleep(ctx, wait)
 		}
 		return Wrong, nil
 	}

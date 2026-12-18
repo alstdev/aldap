@@ -430,6 +430,11 @@ whatever the file has for the user: the hash of the file is not moved («kept»)
 The report lists the accounts whose hash is not moved by scheme; they sign in after a link for
 setting a password. A hash is never in an answer, an event, a log or the backup in clear.
 
+A wrong password for a moved hash is answered after the time of the placeholder hash of an unknown
+name (docs/vault.md «Hash»). A moved `{CRYPT}` hash whose check takes longer than the placeholder
+(bcrypt with a high cost, SHA-crypt with many rounds) answers a wrong password later than an
+unknown name until its user signs in (docs/limitations.md).
+
 ### aldapctl
 
 ```
