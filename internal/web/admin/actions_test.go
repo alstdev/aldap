@@ -49,6 +49,7 @@ var actionForms = []struct {
 	{pathLearn, url.Values{"for": {"72h0m0s"}}, "learn ", core.RoleAdmin},
 	{pathSyncNow, url.Values{"app": {"chat"}}, "sync ", core.RoleOperator},
 	{pathSettings, settingsValues(), "settings-put", core.RoleAdmin},
+	{pathAppTest, url.Values{"app": {"wiki"}, "filter": {"(uid=j.smith)"}}, "app-test ", core.RoleAdmin},
 }
 
 // settingsValues is the settings form with the sample values unchanged.
@@ -178,12 +179,12 @@ func offered(body string) map[string]bool {
 func TestActions_Offered(t *testing.T) {
 	t.Parallel()
 	pages := []string{cardHref(dnKoval), cardHref(dnKoval) + "&open=block", cardHref(dnBlocked), cardHref(dnBlocked) + "&open=app", cardHref(dnLinked),
-		pathLocks, pathApps, pathAdmins, pathSettings, pathSync + "?app=chat", pathHome}
+		pathLocks, pathApps, appHref("chat"), appHref("wiki"), pathTechLogins, pathAdmins, pathSettings, pathSync + "?app=chat", pathHome}
 	want := map[string][]string{
 		core.RoleViewer:   nil,
 		core.RoleOperator: {pathBlock, pathUnblock, pathUserLink, pathLinkRevoke, pathTOTPReset, pathUnlock, pathLock, pathSyncNow},
 		core.RoleAdmin: {pathBlock, pathUnblock, pathUserLink, pathLinkRevoke, pathTOTPReset, pathUnlock, pathSync, pathTransition, pathAdminLink, pathSettings, pathCheck,
-			pathLock, pathLockdown, pathLearn, pathSyncNow},
+			pathLock, pathLockdown, pathLearn, pathSyncNow, pathAppTest},
 	}
 	for role, forms := range want {
 		e := actionEnv(t, role)
@@ -199,7 +200,7 @@ func TestActions_Offered(t *testing.T) {
 			}
 			if role == core.RoleViewer {
 				e.hasNot(r, "user.block.open", "user.unblock", "user.unlock", "user.link.create", "user.link.cancel", "user.app.disconnect",
-					"locks.remove", "apps.date.title", "admins.link.create", "admins.link.note", "settings.save", "sync.approve", "sync.decide.title",
+					"locks.remove", "apps.date.save", "apps.test.title", "admins.link.create", "admins.link.note", "settings.save", "sync.approve", "sync.decide.title",
 					"locks.add.title", "locks.mode.turn_on", "locks.mode.turn_off", "locks.learn.submit", "apps.copy.sync")
 				if strings.Contains(r.body, "#lh-h") {
 					t.Errorf("%s as viewer: the page offers to lock a suspect", pg)
@@ -254,8 +255,8 @@ func TestActions_Done(t *testing.T) {
 			"unlock account o.koval", cardHref(dnKoval) + "&notice=unlocked", "done.unlocked"},
 		{"approve", pathSync, url.Values{"app": {"chat"}, "id": {"h1"}, "decision": {"approve"}}, "decide chat approve h1", "/?notice=approved", "done.approved"},
 		{"reject", pathSync, url.Values{"app": {"chat"}, "id": {"h1"}, "decision": {"reject"}}, "decide chat reject h1", "/?notice=rejected", "done.rejected"},
-		{"transition", pathTransition, url.Values{"app": {"chat"}, "until": {"2027-02-01"}}, "transition chat " + untilText(&transition), "/apps?notice=transition", "done.transition"},
-		{"transition back", pathTransition, url.Values{"app": {"chat"}, "until": {"2027-02-01"}, "reset": {"1"}}, "transition chat -", "/apps?notice=transition", "done.transition"},
+		{"transition", pathTransition, url.Values{"app": {"chat"}, "until": {"2027-02-01"}}, "transition chat " + untilText(&transition), appHref("chat") + "&notice=transition", "done.transition"},
+		{"transition back", pathTransition, url.Values{"app": {"chat"}, "until": {"2027-02-01"}, "reset": {"1"}}, "transition chat -", appHref("chat") + "&notice=transition", "done.transition"},
 		{"settings", pathSettings, settingsValues(), "settings-put", "/settings?notice=saved", "done.saved"},
 	}
 	for _, lang := range []string{"en", "uk"} {
@@ -584,10 +585,12 @@ func TestStepUp_EveryAction(t *testing.T) {
 		e := actionEnv(t, core.RoleAdmin)
 		e.core.set(func(f *fakeCore) { f.stale = true })
 		r := e.act(a.path, clone(a.form))
-		if a.path == pathUnlock || a.path == pathCheck || a.path == pathSyncNow {
+		if a.path == pathUnlock || a.path == pathCheck || a.path == pathSyncNow || a.path == pathAppTest {
 			// Removing a temporary lock, checking the directory servers
-			// again and updating a directory copy are not sensitive actions.
-			if r.Code != http.StatusSeeOther {
+			// again, updating a directory copy and checking what an
+			// application sees are not sensitive actions; the check
+			// answers with its result on the page.
+			if r.Code != http.StatusSeeOther && (a.path != pathAppTest || r.Code != http.StatusOK) {
 				t.Errorf("%s: %d", a.path, r.Code)
 			}
 			continue
@@ -699,7 +702,7 @@ func TestActions_Proxy(t *testing.T) {
 	e.core.mode = core.ModeProxy
 	withCards(e)
 	e.signIn()
-	for _, pg := range []string{cardHref(dnKoval), cardHref(dnBlocked) + "&open=app", cardHref(dnLinked), pathApps} {
+	for _, pg := range []string{cardHref(dnKoval), cardHref(dnBlocked) + "&open=app", cardHref(dnLinked), pathApps, appHref("chat")} {
 		r := e.get(pg)
 		if r.Code != http.StatusOK {
 			t.Fatalf("%s: %d", pg, r.Code)
@@ -821,30 +824,36 @@ func TestSync_Page(t *testing.T) {
 	}
 }
 
-// TestTransition_Form: the page of applications sets the end of the
-// transition period of an application with own passwords.
+// TestTransition_Form: the page of an application with own passwords
+// sets the end of its transition period.
 func TestTransition_Form(t *testing.T) {
 	t.Parallel()
 	e := actionEnv(t, core.RoleAdmin)
-	r := e.get(pathApps)
-	e.has(r, "apps.date.title", "apps.date.lead", "apps.date.configured", "apps.date.save")
+	r := e.get(appHref("chat"))
+	e.has(r, "apps.date.title", "apps.date.configured", "apps.date.save")
 	e.hasNot(r, "apps.date.stored", "apps.date.reset", "apps.date.error")
-	if n := strings.Count(r.body, `action="/apps/transition"`); n != 2 {
-		t.Errorf("%d forms for 2 applications with own passwords", n)
+	if n := strings.Count(r.body, `action="/apps/transition"`); n != 1 {
+		t.Errorf("%d forms on the page of an application with own passwords", n)
 	}
-	for _, want := range []string{`name="app" value="chat"`, `name="app" value="wiki"`, `name="until" type="date" value="2027-01-09"`, e.text("apps.date.label", "app", "chat")} {
+	for _, want := range []string{`name="app" value="chat"`, `name="until" type="date" value="2027-01-09"`, e.text("apps.date.label", "app", "chat"),
+		e.text("apps.date.last", "date", "9 Jan 2027")} {
 		if !strings.Contains(r.body, want) {
 			t.Errorf("the page lacks %s", want)
 		}
 	}
-	if strings.Contains(r.body, `name="app" value="crm"`) {
+	// An ended period keeps its form: the date can be moved.
+	if r := e.get(appHref("wiki")); !strings.Contains(r.body, `name="until" type="date" value="2026-12-09"`) ||
+		!strings.Contains(r.body, e.text("apps.date.ended", "date", "9 Dec 2026")) {
+		t.Error("the ended period of wiki is not shown with its form")
+	}
+	if r := e.get(appHref("crm")); strings.Contains(r.body, `action="/apps/transition"`) || strings.Contains(r.body, e.text("apps.date.title")) {
 		t.Error("an application without own passwords has a date")
 	}
 
 	// A value that is not a day: the form again, and the core is not asked.
 	for _, value := range []string{"", "soon", "2027-13-40", strings.Repeat("9", 40)} {
 		r = e.act(pathTransition, url.Values{"app": {"chat"}, "until": {value}})
-		if r.Code != http.StatusUnprocessableEntity || strings.Count(r.body, e.text("apps.date.error")) != 1 {
+		if r.Code != http.StatusUnprocessableEntity || strings.Count(r.body, e.text("apps.date.error")) != 1 || !strings.Contains(r.body, `aria-invalid="true" autofocus`) {
 			t.Errorf("%q: %d", value, r.Code)
 		}
 	}
@@ -861,10 +870,20 @@ func TestTransition_Form(t *testing.T) {
 	if r := e.act(pathTransition, url.Values{"app": {"chat"}, "until": {"2027-02-01"}}); r.Code != http.StatusSeeOther {
 		t.Fatalf("%d", r.Code)
 	}
-	r = e.get(pathApps)
+	r = e.get(appHref("chat"))
 	e.has(r, "apps.date.stored", "apps.date.reset")
 	if !strings.Contains(r.body, `value="2027-02-01"`) || strings.Count(r.body, `name="reset" value="1"`) != 1 {
 		t.Error("the stored date is not shown with its button")
+	}
+
+	// An operator and a viewer see the date without the form.
+	for _, role := range []string{core.RoleOperator, core.RoleViewer} {
+		e := actionEnv(t, role)
+		r := e.get(appHref("chat"))
+		e.has(r, "apps.date.title")
+		if strings.Contains(r.body, `action="/apps/transition"`) {
+			t.Errorf("%s: the page offers the date", role)
+		}
 	}
 }
 

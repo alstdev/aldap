@@ -76,12 +76,18 @@ type User struct {
 	// ID is the entryUUID of a user of the own directory: the panel opens
 	// the card of the directory for it.
 	ID string `json:"id,omitempty"`
+	// Apps are the applications of the person and how the person is
+	// included; Fields the attributes of the copies the list shows.
+	Apps   []UserApp   `json:"apps,omitempty"`
+	Fields []UserField `json:"fields,omitempty"`
 }
 
 // UserQuery selects a page of the list of users.
 type UserQuery struct {
-	Q       string
-	Filter  string
+	Q      string
+	Filter string
+	// App keeps the people of one application; empty: all.
+	App     string
 	Page    int
 	PerPage int
 }
@@ -336,6 +342,9 @@ func (c *Client) AdminUsers(ctx context.Context, who Caller, q UserQuery) (UserP
 	}
 	if q.Filter != "" {
 		v.Set("filter", q.Filter)
+	}
+	if q.App != "" {
+		v.Set("app", q.App)
 	}
 	if q.Page > 0 {
 		v.Set("page", strconv.Itoa(q.Page))

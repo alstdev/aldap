@@ -83,6 +83,7 @@ func standaloneUsers() core.UserPage {
 	koval.Locked, koval.LockedUntil, koval.LastFailure, koval.LastLogin = false, nil, nil, ptr(day(12, 10, 8, 55))
 	lysenko := byName["m.bondar"]
 	lysenko.Account, lysenko.Key, lysenko.UPN = "n.lysenko", "key-n.lysenko", "n.lysenko@example.org"
+	lysenko.Fields = []core.UserField{{Name: "displayName", Values: []string{"Nadia Lysenko"}}, {Name: "mail", Values: []string{"n.lysenko@example.org"}}}
 	lysenko.DN = "uid=n.lysenko,ou=contractors,ou=people," + testBaseDN
 	page.Users = []core.User{byName["j.smith"], koval, lysenko, byName["s.lee"], byName["i.shevchenko"]}
 	for i := range page.Users {

@@ -16,8 +16,10 @@ import (
 	"aldap/internal/api"
 	"aldap/internal/config"
 	"aldap/internal/events"
+	"aldap/internal/listener"
 	"aldap/internal/privacy"
 	"aldap/internal/vault"
+	"aldap/internal/vdir"
 	"aldap/internal/web/core"
 )
 
@@ -106,6 +108,26 @@ type richPanel struct {
 	inds     []Indicator
 	query    UserQuery
 	eventQ   EventQuery
+	appPage  AppPage
+	logins   []api.TechLogin
+	testReq  vdir.TestRequest
+}
+
+func (p *richPanel) AppPage(name string) (AppPage, error) {
+	if name != p.appPage.Name {
+		return AppPage{}, api.ErrNotFound
+	}
+	return p.appPage, nil
+}
+
+func (p *richPanel) TechLogins() []api.TechLogin { return p.logins }
+
+func (p *richPanel) TestProfile(_ context.Context, _ string, req vdir.TestRequest) (vdir.TestResult, error) {
+	p.testReq = req
+	return vdir.TestResult{Result: listener.Result{Code: 4}, DeniedAttrs: []string{"userPassword"}, DeniedTerms: []string{"pwdLastSet"},
+		UpstreamFilter: "(&(uid=dan)(objectClass=user))", UpstreamRequests: []vdir.UpstreamRequest{{Base: "ou=staff,dc=example,dc=org", Filter: "(uid=dan)"}},
+		PostFilter: "(x=1)", UpstreamQueries: 1, Honeytoken: "trap", Duration: 1500 * time.Microsecond,
+		Entries: []listener.Entry{{DN: "uid=dan,ou=people,dc=example,dc=org", Attrs: []listener.Attribute{{Name: "mail", Values: []string{"dan@example.org"}}}}}}, nil
 }
 
 func (p *richPanel) UserList(_ context.Context, q UserQuery) (UserPage, error) {
@@ -170,7 +192,8 @@ func TestWebClient_AdminContract(t *testing.T) {
 	fill(reflect.ValueOf(&panel.overview).Elem(), &n)
 	fill(reflect.ValueOf(&panel.held).Elem(), &n)
 	panel.held.Profile = "chat"
-	for _, v := range []any{&panel.users, &panel.card, &panel.locks, &panel.blocks, &panel.events, &panel.apps, &panel.admins, &panel.settings, &panel.guard, &panel.inds} {
+	for _, v := range []any{&panel.users, &panel.card, &panel.locks, &panel.blocks, &panel.events, &panel.apps, &panel.admins, &panel.settings, &panel.guard, &panel.inds,
+		&panel.appPage, &panel.logins} {
 		fill(reflect.ValueOf(v).Elem(), &n)
 	}
 	panel.card.Account = "j.smith/../x"
@@ -275,6 +298,22 @@ func TestWebClient_AdminContract(t *testing.T) {
 	}
 	apps, err := c.AdminApps(ctx, who)
 	same("apps", apps, panel.apps, err)
+	app, err := c.AdminApp(ctx, who, panel.appPage.Name)
+	same("app", app, panel.appPage, err)
+	if a := panel.appPage; a.TechLogin == nil || a.People == nil || len(a.Settings) != 1 || len(a.Selection.Searches) != 1 || len(a.Fields) != 1 {
+		t.Fatalf("the sample application has empty fields: %+v", a)
+	}
+	if _, err := c.AdminApp(ctx, who, "nope/../x"); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("an unknown application: %v", err)
+	}
+	logins, err := c.AdminTechLogins(ctx, who)
+	same("logins", logins, panel.logins, err)
+	if _, err := c.AdminUsers(ctx, who, core.UserQuery{App: "chat & co", Filter: core.FilterAll}); err != nil || panel.query.App != "chat & co" {
+		t.Fatalf("the list of an application: %+v %v", panel.query, err)
+	}
+	if u := panel.users.Users[0]; len(u.Apps) != 1 || len(u.Fields) != 1 {
+		t.Fatalf("the sample list has no applications and fields: %+v", u)
+	}
 	admins, err := c.AdminAdmins(ctx, who)
 	same("admins", admins, panel.admins, err)
 	if panel.admins[0].Link == nil {
@@ -363,6 +402,20 @@ func TestWebClient_AdminContract(t *testing.T) {
 	}
 	if len(noted) != 18 {
 		t.Errorf("%d calls of the panel for 18 actions: %v", len(noted), panel.noted())
+	}
+	res, err := c.AdminAppTest(ctx, who, "chat", core.AppTest{Base: "ou=people,dc=example,dc=org", Scope: "one", Filter: "(uid=dan)", Attrs: []string{"mail"}, SizeLimit: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q := panel.testReq; q.Filter != "(uid=dan)" || q.Base != "ou=people,dc=example,dc=org" || q.SizeLimit != 5 || len(q.Attrs) != 1 {
+		t.Errorf("the test the core received: %+v", q)
+	}
+	if res.ResultCode != 4 || len(res.Entries) != 1 || res.Entries[0].Attrs["mail"][0] != "dan@example.org" || res.EffectiveFilter == "" || len(res.UpstreamRequests) != 1 ||
+		res.DurationMS != 1.5 || res.Honeytoken != "***" || len(res.DeniedAttrs) != 1 || len(res.DeniedTerms) != 1 || res.PostFilter == "" || res.UpstreamQueries != 1 {
+		t.Errorf("the test result: %+v", res)
+	}
+	if _, err := c.AdminAppTest(ctx, who, "chat", core.AppTest{}); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("a test without a filter: %v", err)
 	}
 	if userLink.Account != "alice" || userLink.Code != "AAAA-BBBB-CCCC" || userLink.Purpose != vault.PurposePassword ||
 		adminLink.Account != "bob" || adminLink.Code != "DDDD-EEEE-FFFF" || adminLink.Purpose != vault.PurposeConsole {

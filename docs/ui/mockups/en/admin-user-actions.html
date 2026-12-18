@@ -102,6 +102,29 @@ th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
 <button type="button" style="min-height: 44px; padding: 0 16px; font: inherit; font-weight: 600; color: var(--text); background: var(--surface); border: 1px solid var(--field); border-radius: 8px; cursor: pointer">Unlock now</button>
 </section>
 
+<section aria-labelledby="fd-h" style="flex: 1 1 420px; min-width: 0; box-sizing: border-box; padding: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px">
+<h2 id="fd-h" style="margin: 0; font-size: 18px">Data from the directory</h2>
+<dl style="align-self: stretch; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 24px">
+<div style="min-width: 0; display: flex; flex-direction: column; gap: 2px"><dt style="font-size: 14px; color: var(--muted)">Display name</dt><dd style="margin: 0; overflow-wrap: anywhere">Olena Koval</dd></div>
+<div style="min-width: 0; display: flex; flex-direction: column; gap: 2px"><dt style="font-size: 14px; color: var(--muted)">E-mail</dt><dd style="margin: 0; overflow-wrap: anywhere">o.koval@example.org</dd></div>
+</dl>
+<span style="font-size: 14px; color: var(--muted)">Which fields are shown is set by user_fields in the configuration file.</span>
+</section>
+
+<section aria-labelledby="ap-h" style="flex: 1 1 100%; min-width: 0; box-sizing: border-box; padding: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px">
+<h2 id="ap-h" style="margin: 0; font-size: 18px">Applications</h2>
+<div style="align-self: stretch; overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px">
+<table style="width: 100%; min-width: 640px; border-collapse: collapse">
+<thead><tr><th scope="col">Application</th><th scope="col">How the user is included</th></tr></thead>
+<tbody>
+<tr><td><a href="#top" style="display: block; font-weight: 600; color: var(--accent); font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace">chat</a><span style="display: block; font-size: 13px; color: var(--muted)">Chat</span></td><td><span style="display: block">Directory group</span><span style="display: block; font-size: 13px; color: var(--muted); font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace">CN=chat-users,OU=Groups,DC=example,DC=org</span></td></tr>
+<tr><td><a href="#top" style="display: block; font-weight: 600; color: var(--accent); font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace">wiki</a><span style="display: block; font-size: 13px; color: var(--muted)">Wiki</span></td><td><span style="display: block">Directory group</span><span style="display: block; font-size: 13px; color: var(--muted); font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace">CN=wiki-users,OU=Groups,DC=example,DC=org</span></td></tr>
+<tr><td style="border-bottom: 0"><a href="#top" style="display: block; font-weight: 600; color: var(--accent); font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace">crm</a><span style="display: block; font-size: 13px; color: var(--muted)">CRM</span></td><td style="border-bottom: 0"><span style="display: block">Filter of the application</span></td></tr>
+</tbody>
+</table>
+</div>
+</section>
+
 <section aria-labelledby="pw-h" style="flex: 1 1 420px; min-width: 0; box-sizing: border-box; padding: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px">
 <h2 id="pw-h" style="margin: 0; font-size: 18px">Password</h2>
 <span style="font-weight: 600">Set 3 months ago</span>

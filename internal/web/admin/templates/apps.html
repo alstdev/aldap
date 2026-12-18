@@ -7,32 +7,15 @@
 <span class="muted">{{.T "overview.apps.lead"}}</span>
 </div>
 {{if .Notice}}{{template "notice" .Notice}}{{end}}
+{{template "app-tabs" .}}
 <div class="table-box">
 {{if .Apps}}<table class="table-wide">
-<thead><tr><th scope="col">{{.T "overview.apps.name"}}</th><th scope="col">{{.T "overview.apps.port"}}</th><th scope="col">{{.T "apps.col.protocol"}}</th><th scope="col">{{.T "apps.col.directory"}}</th><th scope="col">{{.T "apps.col.base"}}</th><th scope="col">{{.T "apps.col.copy"}}</th>{{if .Vault}}<th scope="col">{{.T "overview.apps.passwords"}}</th><th scope="col">{{.T "overview.apps.second"}}</th><th scope="col">{{.T "overview.apps.transition"}}</th><th scope="col" class="right">{{.T "overview.apps.nopassword"}}</th>{{end}}<th scope="col" class="right">{{.T "overview.apps.logins"}}</th></tr></thead>
+<thead><tr><th scope="col">{{.T "apps.col.app"}}</th><th scope="col">{{.T "overview.apps.port"}}</th><th scope="col" class="right">{{.T "apps.col.people"}}</th><th scope="col">{{.T "apps.col.copy"}}</th>{{if .Dates}}<th scope="col">{{.T "apps.date.title"}}</th>{{end}}</tr></thead>
 <tbody>
-{{range .Apps}}<tr><td class="mono">{{.Name}}</td><td>{{.Port}}</td><td class="mono">{{.Protocol}}</td><td{{if .Directory}} class="mono"{{end}}>{{or .Directory "—"}}</td><td class="mono">{{.Base}}</td><td>{{.Copy}}{{if .Sync}}<form method="post" action="/apps/sync">{{template "csrf" $}}<input type="hidden" name="app" value="{{.Name}}"><button class="btn-plain btn-small" type="submit" aria-label="{{.SyncLabel}}">{{$.T "apps.copy.sync"}}</button></form>{{end}}</td>{{if $.Vault}}<td>{{.Passwords}}</td><td{{if .SecondOn}} class="strong"{{end}}>{{.Second}}</td><td>{{.Transition}}</td><td class="right">{{.NoPassword}}</td>{{end}}<td class="right">{{.Logins}}</td></tr>
+{{range .Apps}}<tr><td><a class="cell-name mono" href="{{.Href}}">{{.Name}}</a>{{if .Title}}<span class="cell-sub">{{.Title}}</span>{{end}}</td><td>{{.Port}}</td><td class="right">{{.People}}</td><td>{{.Copy}}{{if .Sync}}<form method="post" action="/apps/sync">{{template "csrf" $}}<input type="hidden" name="app" value="{{.Name}}"><button class="btn-plain btn-small" type="submit" aria-label="{{.SyncLabel}}">{{$.T "apps.copy.sync"}}</button></form>{{end}}</td>{{if $.Dates}}<td>{{.Transition}}</td>{{end}}</tr>
 {{end}}</tbody>
 </table>{{else}}<div class="empty">{{.T "overview.apps.none"}}</div>{{end}}
 </div>
-{{if .Dates}}<section class="section" aria-labelledby="tp-h">
-<h2 id="tp-h">{{.T "apps.date.title"}}</h2>
-<span class="muted">{{.T "apps.date.lead"}}</span>
-{{range $i, $a := .Apps}}{{if .Local}}<form class="card-form form-narrow" method="post" action="/apps/transition">
-{{template "csrf" $}}
-<input type="hidden" name="app" value="{{.Name}}">
-<div class="field field-start">
-<label for="td-{{$i}}">{{.Label}}</label>
-<span class="hint" id="td-{{$i}}-hint">{{if .Stored}}{{$.T "apps.date.stored"}}{{else}}{{$.T "apps.date.configured"}}{{end}}</span>
-<input class="input input-date" id="td-{{$i}}" name="until" type="date" value="{{.Date}}" aria-describedby="td-{{$i}}-hint{{if .DateError}} td-{{$i}}-error{{end}}"{{if .DateError}} aria-invalid="true" autofocus{{end}}>
-{{if .DateError}}<span class="field-error" id="td-{{$i}}-error">{{.DateError}}</span>{{end}}
-</div>
-<div class="actions">
-<button class="btn" type="submit">{{$.T "apps.date.save"}}</button>
-{{if .Stored}}<button class="btn-plain" type="submit" name="reset" value="1">{{$.T "apps.date.reset"}}</button>{{end}}
-</div>
-</form>
-{{end}}{{end}}</section>{{end}}
 </main>
 </div>
 {{template "foot" .}}{{end}}

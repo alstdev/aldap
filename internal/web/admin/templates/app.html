@@ -1,0 +1,142 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+<div class="head head-start">
+<nav class="crumbs" aria-label="{{.T "user.path"}}">{{template "crumbs" .Crumbs}}</nav>
+<h1>{{.Heading}}</h1>
+<span class="muted"><span class="mono">{{.Name}}</span> · {{.T "apps.port" "port" .Port}}</span>
+</div>
+{{if .Notice}}{{template "notice" .Notice}}{{end}}
+<div class="cards"><section class="card card-gap" aria-labelledby="wh-h">
+<h2 id="wh-h">{{.T "apps.who.title"}}</h2>
+<span>{{.Who}}</span>
+{{if .Searches}}<span class="small muted">{{.N "apps.who.filter" (len .Searches)}}</span>
+{{range .Searches}}{{if gt (len $.Searches) 1}}<span class="mono small">{{.Base}}</span>
+{{end}}<pre class="code-block">{{.Filter}}</pre>
+{{end}}{{end}}</section></div>
+<section class="section" aria-labelledby="pp-h">
+<div class="section-head"><h2 id="pp-h">{{if .Kept}}{{.Count}}{{else}}{{.T "apps.people.title"}}{{end}}</h2></div>
+{{if .Kept}}<div class="tools">
+<form class="field search" method="get" action="/apps/app" role="search">
+<label for="q">{{.T "users.search"}}</label>
+<input type="hidden" name="name" value="{{.Name}}">
+<input class="input" id="q" name="q" type="search" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="128" value="{{.Query}}">
+</form>
+</div>
+<div class="table-box">
+{{if .People}}<table>
+<thead><tr><th scope="col">{{.T "users.col.user"}}</th><th scope="col">{{.T "users.col.access"}}</th><th scope="col">{{.T "apps.people.via"}}</th></tr></thead>
+<tbody>
+{{range .People}}<tr><td><a class="cell-name mono" href="{{.Href}}">{{.Name}}</a>{{range $i, $l := .Lines}}<span class="{{if $i}}cell-sub{{else}}cell-line small{{end}}">{{$l}}</span>{{end}}</td><td>{{template "chip" .Access}}</td><td>{{.Via}}</td></tr>
+{{end}}</tbody>
+</table>{{else}}<div class="empty">{{.T "users.none"}}</div>{{end}}
+</div>
+{{if .Range}}<div class="pager">
+<span class="muted">{{.Range}}</span>
+<div class="pager-links">
+{{if .Prev}}<a class="btn-plain" href="{{.Prev}}">{{.T "users.prev"}}</a>{{else}}<span class="btn-plain" aria-disabled="true">{{.T "users.prev"}}</span>{{end}}
+{{if .Next}}<a class="btn-plain" href="{{.Next}}">{{.T "users.next"}}</a>{{else}}<span class="btn-plain" aria-disabled="true">{{.T "users.next"}}</span>{{end}}
+</div>
+</div>{{end}}
+{{else}}<span class="muted">{{.T "apps.people.no_copy"}}</span>{{end}}
+</section>
+{{if .Fields}}<div class="cards"><section class="card card-gap" aria-labelledby="fl-h">
+<h2 id="fl-h">{{.T "apps.field.title"}}</h2>
+<div class="table-box">
+<table>
+<thead><tr><th scope="col">{{.T "apps.field.name"}}</th><th scope="col">{{.T "apps.field.what"}}</th></tr></thead>
+<tbody>
+{{range .Fields}}<tr><td><span class="mono">{{.Name}}</span></td><td>{{.What}}{{if .Mask}} <span class="mono">{{.Mask}}</span>{{end}}</td></tr>
+{{end}}</tbody>
+</table>
+</div>
+<span class="small muted">{{.T "apps.field.note"}}</span>
+</section></div>
+{{end}}{{with .Transition}}<div class="cards"><section class="card card-gap" aria-labelledby="tr-h">
+<h2 id="tr-h">{{$.T "apps.date.title"}}</h2>
+<span>{{.Last}}</span>
+<span class="small muted" id="td-hint">{{if .Stored}}{{$.T "apps.date.stored"}}{{else}}{{$.T "apps.date.configured"}}{{end}}</span>
+{{if .Edit}}<form class="form-fill" method="post" action="/apps/transition">
+{{template "csrf" $}}
+<input type="hidden" name="app" value="{{$.Name}}">
+<div class="field field-start">
+<label for="td">{{.Label}}</label>
+<input class="input input-date" id="td" name="until" type="date" value="{{.Date}}" aria-describedby="td-hint{{if .Error}} td-error{{end}}"{{if .Error}} aria-invalid="true" autofocus{{end}}>
+{{if .Error}}<span class="field-error" id="td-error">{{.Error}}</span>{{end}}
+</div>
+<div class="actions">
+<button class="btn" type="submit">{{$.T "apps.date.save"}}</button>
+{{if .Stored}}<button class="btn-plain" type="submit" name="reset" value="1">{{$.T "apps.date.reset"}}</button>{{end}}
+</div>
+</form>{{end}}
+</section></div>
+{{end}}{{with .Tech}}<div class="cards"><section class="card card-gap" aria-labelledby="tl-h">
+<h2 id="tl-h">{{$.T "apps.tech.title"}}</h2>
+<dl class="values">
+<div><dt>{{$.T "apps.logins.dn"}}</dt><dd><span class="mono small">{{.DN}}</span></dd></div>
+<div><dt>{{$.T "apps.logins.origin"}}</dt><dd>{{.Origin}}</dd></div>
+<div><dt>{{$.T "apps.logins.last"}}</dt><dd>{{if .ISO}}<time datetime="{{.ISO}}">{{.Last}}</time>{{else}}{{.Last}}{{end}}</dd></div>
+<div><dt>{{$.T "apps.logins.failures"}}</dt><dd>{{if .Warn}}<span class="event-warn">{{.Failures}}</span>{{else}}{{.Failures}}{{end}}</dd></div>
+</dl>
+<span class="small muted">{{$.T "apps.tech.password"}}</span>
+</section></div>
+{{end}}{{with .Test}}<section class="section" aria-labelledby="ts-h">
+<div class="section-head"><h2 id="ts-h">{{$.T "apps.test.title"}}</h2><span class="small muted">{{$.T "apps.test.lead"}}</span></div>
+<form class="card-form form-medium" method="post" action="/apps/test" novalidate>
+{{template "csrf" $}}
+<input type="hidden" name="app" value="{{$.Name}}">
+<div class="field">
+<label for="tf">{{$.T "apps.test.filter"}}</label>
+<span class="hint" id="tf-hint">{{$.T "apps.test.filter_hint"}}</span>
+<input class="input mono" id="tf" name="filter" type="text" value="{{.Filter}}" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="4096" required aria-describedby="tf-hint{{with index .Errors "filter"}} tf-error{{end}}"{{with index .Errors "filter"}} aria-invalid="true" autofocus{{end}}>
+{{with index .Errors "filter"}}<span class="field-error" id="tf-error">{{.}}</span>{{end}}
+</div>
+<div class="field">
+<label for="tb">{{$.T "apps.test.base"}}</label>
+<span class="hint" id="tb-hint">{{$.T "apps.test.base_hint"}}</span>
+<input class="input mono" id="tb" name="base" type="text" value="{{.Base}}" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="1024" aria-describedby="tb-hint{{with index .Errors "base"}} tb-error{{end}}"{{with index .Errors "base"}} aria-invalid="true"{{end}}>
+{{with index .Errors "base"}}<span class="field-error" id="tb-error">{{.}}</span>{{end}}
+</div>
+<div class="field">
+<label for="tsc">{{$.T "apps.test.scope"}}</label>
+<select class="input" id="tsc" name="scope">{{range .Scopes}}<option value="{{.Value}}"{{if .Checked}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+</div>
+<div class="field">
+<label for="ta">{{$.T "apps.test.attrs"}}</label>
+<span class="hint" id="ta-hint">{{$.T "apps.test.attrs_hint"}}</span>
+<input class="input mono" id="ta" name="attrs" type="text" value="{{.Attrs}}" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="4096" aria-describedby="ta-hint{{with index .Errors "attrs"}} ta-error{{end}}"{{with index .Errors "attrs"}} aria-invalid="true"{{end}}>
+{{with index .Errors "attrs"}}<span class="field-error" id="ta-error">{{.}}</span>{{end}}
+</div>
+<div class="actions"><button class="btn" type="submit">{{$.T "apps.test.run"}}</button></div>
+</form>
+{{with .Result}}<div class="cards"><section class="card card-gap" aria-labelledby="tr-r" tabindex="-1">
+<h3 id="tr-r">{{$.T "apps.test.result"}}</h3>
+<span class="strong">{{.Summary}}</span>
+{{if .Refused}}<span>{{.Refused}}</span>
+{{end}}{{if .Decoy}}<span>{{$.T "apps.test.decoy"}}</span>
+{{end}}{{range .Entries}}<dl class="values values-one">
+<div><dt>{{$.T "apps.logins.dn"}}</dt><dd><span class="mono small">{{.DN}}</span></dd></div>
+{{range .Attrs}}<div><dt class="mono">{{.Key}}</dt><dd>{{.Value}}</dd></div>
+{{end}}</dl>
+{{end}}{{if .Denied}}<span>{{$.T "apps.test.denied" "attrs" .Denied}}</span>
+{{end}}{{if .Ignored}}<span>{{$.T "apps.test.ignored" "terms" .Ignored}}</span>
+{{end}}<span class="small muted">{{$.T "apps.test.sent"}}</span>
+<pre class="code-block">{{.Filter}}</pre>
+<span class="small muted">{{.Requests}}</span>
+</section></div>
+{{end}}</section>
+{{end}}<section class="section" aria-labelledby="st-h">
+<div class="section-head"><h2 id="st-h">{{.T "apps.settings.title"}}</h2><span class="small muted">{{.T "apps.settings.lead"}}</span></div>
+<div class="table-box">
+<table class="table-wide">
+<thead><tr><th scope="col">{{.T "apps.settings.key"}}</th><th scope="col">{{.T "apps.settings.value"}}</th><th scope="col">{{.T "apps.logins.origin"}}</th></tr></thead>
+<tbody>
+{{range .Settings}}<tr><td><code>{{.Key}}</code></td><td><code class="code-cell">{{.Value}}</code></td><td>{{.Origin}}</td></tr>
+{{end}}</tbody>
+</table>
+</div>
+</section>
+</main>
+</div>
+{{template "foot" .}}{{end}}

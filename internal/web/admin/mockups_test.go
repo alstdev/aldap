@@ -281,23 +281,11 @@ func TestOverview_States_MatchMockups(t *testing.T) {
 	}
 }
 
-// usersDiff lists how the list of users differs from its mockup. The
-// directory copy holds no display names (docs/DECISIONS.md), so a row
-// has the account name and the UPN where the mockup has a display name
-// and the account name.
+// usersDiff lists how the list of users differs from its mockup: the
+// page has the link that skips the menu.
 var usersDiff = map[string]struct{ mockup, page []string }{
-	"en": {
-		mockup: []string{"Jane Smithj.smith", "Olena Kovalo.koval", "Maria Bondarm.bondar", "Alex Marchenkoa.marchenko", "Sam Lees.lee", "Iryna Shevchenkoi.shevchenko",
-			"@Open: Jane Smith", "@Open: Olena Koval", "@Open: Maria Bondar", "@Open: Alex Marchenko", "@Open: Sam Lee", "@Open: Iryna Shevchenko"},
-		page: []string{"j.smithj.smith@example.org", "o.kovalo.koval@example.org", "m.bondarm.bondar@example.org", "a.marchenkoa.marchenko@example.org", "s.lees.lee@example.org", "i.shevchenkoi.shevchenko@example.org",
-			"@Open: j.smith", "@Open: o.koval", "@Open: m.bondar", "@Open: a.marchenko", "@Open: s.lee", "@Open: i.shevchenko", "Skip to content"},
-	},
-	"uk": {
-		mockup: []string{"Jane Smithj.smith", "Olena Kovalo.koval", "Maria Bondarm.bondar", "Alex Marchenkoa.marchenko", "Sam Lees.lee", "Iryna Shevchenkoi.shevchenko",
-			"@Відкрити: Jane Smith", "@Відкрити: Olena Koval", "@Відкрити: Maria Bondar", "@Відкрити: Alex Marchenko", "@Відкрити: Sam Lee", "@Відкрити: Iryna Shevchenko"},
-		page: []string{"j.smithj.smith@example.org", "o.kovalo.koval@example.org", "m.bondarm.bondar@example.org", "a.marchenkoa.marchenko@example.org", "s.lees.lee@example.org", "i.shevchenkoi.shevchenko@example.org",
-			"@Відкрити: j.smith", "@Відкрити: o.koval", "@Відкрити: m.bondar", "@Відкрити: a.marchenko", "@Відкрити: s.lee", "@Відкрити: i.shevchenko", "Перейти до вмісту"},
-	},
+	"en": {page: []string{"Skip to content"}},
+	"uk": {page: []string{"Перейти до вмісту"}},
 }
 
 // TestUsers_MatchesMockup compares the list of users with its mockup in

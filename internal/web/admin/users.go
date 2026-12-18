@@ -43,8 +43,11 @@ type filterView struct {
 // userView is one row of the list of users.
 type userView struct {
 	Name string
-	// Sub is the second line under the name, when it says more.
+	// Sub is the second line under the name, when it says more; Lines
+	// are the first two fields of user_fields in its place.
 	Sub    string
+	Lines  []string
+	Apps   string
 	Href   string
 	Access ui.Chip
 	// AccessNote says who blocked the account and when.
@@ -62,18 +65,25 @@ type usersPage struct {
 	Query   string
 	Filter  string
 	Filters []filterView
-	Users   []userView
-	Range   string
-	Prev    string
-	Next    string
+	// App is the application the list is narrowed to; AppOptions are
+	// the choices of the field.
+	App        string
+	AppOptions []optionView
+	Users      []userView
+	Range      string
+	Prev       string
+	Next       string
 }
 
-// usersHref writes the address of the list with a search, a filter and
-// a page; the defaults are left out.
-func usersHref(q, filter string, page int) string {
+// usersHref writes the address of the list with a search, a filter, an
+// application and a page; the defaults are left out.
+func usersHref(q, filter, app string, page int) string {
 	v := url.Values{}
 	if q != "" {
 		v.Set("q", q)
+	}
+	if app != "" {
+		v.Set("app", app)
 	}
 	if filter != "" && filter != core.FilterAll {
 		v.Set("filter", filter)
@@ -96,8 +106,8 @@ func cardHref(dn string) string {
 // userQuery reads the search, the filter and the page of the list from
 // its address; false for an address the page never links.
 func userQuery(in url.Values, vault, standalone bool) (core.UserQuery, bool) {
-	q := core.UserQuery{Q: strings.TrimSpace(in.Get("q")), Filter: in.Get("filter"), Page: 1, PerPage: usersPerPage}
-	if len(q.Q) > maxSearchLen {
+	q := core.UserQuery{Q: strings.TrimSpace(in.Get("q")), Filter: in.Get("filter"), App: in.Get("app"), Page: 1, PerPage: usersPerPage}
+	if len(q.Q) > maxSearchLen || len(q.App) > 128 {
 		return q, false
 	}
 	known := q.Filter == ""
@@ -132,6 +142,11 @@ func (h *Handler) users(w http.ResponseWriter, r *http.Request) {
 		h.Fail(w, r, http.StatusNotFound)
 		return
 	}
+	apps, err := h.core.AdminApps(r.Context(), base.who)
+	if err != nil {
+		h.refused(w, r, err)
+		return
+	}
 	list, err := h.core.AdminUsers(r.Context(), base.who, q)
 	if err != nil {
 		h.refused(w, r, err)
@@ -149,14 +164,14 @@ func (h *Handler) users(w http.ResponseWriter, r *http.Request) {
 			blocks[b.Key] = b
 		}
 	}
-	p := usersPage{panelPage: base, Query: q.Q, Filter: q.Filter}
+	p := usersPage{panelPage: base, Query: q.Q, Filter: q.Filter, App: q.App, AppOptions: appOptions(base, apps, q.App)}
 	for _, f := range filterKeys {
 		n, counted := list.Counts[f.value]
 		// Moved users without a password are a filter while there are any.
 		if !counted || (f.value == core.FilterMovedNoPassword && n == 0 && q.Filter != f.value) {
 			continue
 		}
-		p.Filters = append(p.Filters, filterView{Href: usersHref(q.Q, f.value, 1),
+		p.Filters = append(p.Filters, filterView{Href: usersHref(q.Q, f.value, q.App, 1),
 			Label: p.T("users.filter.count", "name", p.T(f.key), "n", p.Num(n)), Current: f.value == q.Filter})
 	}
 	for i := range list.Users {
@@ -171,19 +186,45 @@ func (h *Handler) users(w http.ResponseWriter, r *http.Request) {
 		from := (list.Page-1)*list.PerPage + 1
 		p.Range = p.T("users.range", "from", p.Num(from), "to", p.Num(from+n-1), "total", p.Num(list.Total))
 		if list.Page > 1 {
-			p.Prev = usersHref(q.Q, q.Filter, list.Page-1)
+			p.Prev = usersHref(q.Q, q.Filter, q.App, list.Page-1)
 		}
 		if from+n-1 < list.Total {
-			p.Next = usersHref(q.Q, q.Filter, list.Page+1)
+			p.Next = usersHref(q.Q, q.Filter, q.App, list.Page+1)
 		}
 	}
 	h.render.Render(w, http.StatusOK, "users", p)
 }
 
+// appOptions are the choices of the application of the list: all, then
+// each application by its name and its name for people.
+func appOptions(p *panelPage, apps []core.App, current string) []optionView {
+	out := make([]optionView, 0, len(apps)+1)
+	out = append(out, optionView{Label: p.T("users.app_all"), Checked: current == ""})
+	for _, a := range apps {
+		label := a.Name
+		if a.Title != "" {
+			label = p.T("users.app_option", "name", a.Name, "title", a.Title)
+		}
+		out = append(out, optionView{Value: a.Name, Label: label, Checked: a.Name == current})
+	}
+	return out
+}
+
 // row renders one account of the list.
 func (p *usersPage) row(u *core.User) userView {
 	cat := p.Catalog()
-	v := userView{Name: u.Account, Sub: userSub(u), Href: cardHref(u.DN), OpenLabel: p.T("users.open_label", "name", u.Account)}
+	v := userView{Name: u.Account, Sub: userSub(u), Lines: fieldLines(u), Href: cardHref(u.DN), OpenLabel: p.T("users.open_label", "name", u.Account),
+		Apps: "—"}
+	if len(v.Lines) > 0 {
+		v.Sub = ""
+	}
+	if len(u.Apps) > 0 {
+		names := make([]string, 0, len(u.Apps))
+		for _, a := range u.Apps {
+			names = append(names, a.Profile)
+		}
+		v.Apps = strings.Join(names, ", ")
+	}
 	if p.Standalone() && u.ID != "" {
 		v.Href = dirUserHref(u.ID)
 	}
@@ -401,6 +442,56 @@ type userPage struct {
 	Today string
 	// Log is the log of actions with personal data; nil without one.
 	Log *logView
+	// Fields are the attributes of user_fields from the directory
+	// copies; Apps the applications of the account and how it is
+	// included (SPEC §32.9, §32.10).
+	Fields []fieldValueView
+	Apps   []userAppView
+}
+
+// fieldValueView is one attribute of user_fields on the card; Raw marks
+// an attribute without a name for people, shown as it is called.
+type fieldValueView struct {
+	Label, Value string
+	Raw          bool
+}
+
+// userAppView is one application of an account.
+type userAppView struct {
+	Name, Title, Href string
+	Via, Detail       string
+}
+
+// fieldLabels name the common attributes of user_fields for people.
+var fieldLabels = map[string]string{
+	"displayname": "user.field.display_name", "mail": "user.field.mail", "givenname": "user.field.given_name",
+	"sn": "user.field.surname", "cn": "user.field.full_name", "title": "user.field.job_title",
+	"department": "user.field.department", "company": "user.field.company", "telephonenumber": "user.field.phone",
+	"mobile": "user.field.mobile", "employeeid": "user.field.employee_id", "employeenumber": "user.field.employee_id",
+	"physicaldeliveryofficename": "user.field.office", "manager": "user.field.manager",
+}
+
+// viaKeys say how an account is included in an application.
+var viaKeys = map[string]string{
+	core.ViaGroup: "user.via.group", core.ViaSubtree: "user.via.subtree", core.ViaSource: "user.via.source", core.ViaFilter: "user.via.filter",
+}
+
+// directoryData fills the attributes and the applications of a card.
+func (p *userPage) directoryData(u *core.User) {
+	for _, f := range u.Fields {
+		v := fieldValueView{Label: f.Name, Value: strings.Join(f.Values, ", "), Raw: true}
+		if key, ok := fieldLabels[strings.ToLower(f.Name)]; ok {
+			v.Label, v.Raw = p.T(key), false
+		}
+		p.Fields = append(p.Fields, v)
+	}
+	for _, a := range u.Apps {
+		v := userAppView{Name: a.Profile, Title: a.Title, Href: appHref(a.Profile), Via: p.T("user.via.filter"), Detail: a.ViaDN}
+		if key, ok := viaKeys[a.Via]; ok {
+			v.Via = p.T(key)
+		}
+		p.Apps = append(p.Apps, v)
+	}
 }
 
 // userEvents are the events an account causes itself.
@@ -453,6 +544,7 @@ func (h *Handler) card(w http.ResponseWriter, r *http.Request, base *panelPage, 
 		p.Checked = p.T("user.checked", "ago", cat.Ago(p.Now.Sub(*card.Checked)))
 	}
 	p.account(&card)
+	p.directoryData(u)
 	h.console(r, &p, &card)
 	h.cardLog(r, &p, u.Account, p.Href, st.LogPage, nil)
 	h.render.Render(w, status, "user", p)

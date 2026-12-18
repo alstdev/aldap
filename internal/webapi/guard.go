@@ -14,6 +14,9 @@ const (
 	ActionLockdownOff   = "lockdown_off"
 	ActionSyncStart     = "sync_start"
 	ActionBaselineLearn = "baseline_learn"
+	// ActionAppTest is a search run as a client of an application: it
+	// reads the data of people, so it is recorded like an action.
+	ActionAppTest = "app_test"
 )
 
 // LockRequest locks an address or an account by hand. Duration is a Go

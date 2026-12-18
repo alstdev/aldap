@@ -453,16 +453,17 @@ func (h *Handler) transition(w http.ResponseWriter, r *http.Request) {
 	if r.PostForm.Get("reset") == "" {
 		t, ok := endOfDay(strings.TrimSpace(r.PostForm.Get("until")))
 		if !ok {
-			h.appsPage(w, r, p, profile, http.StatusUnprocessableEntity)
+			h.appPage(w, r, p, profile, appState{DateError: true}, http.StatusUnprocessableEntity)
 			return
 		}
 		until = &t
 	}
+	// A vanished application leads back to the list.
 	switch h.run(w, r, p, pathApps, func() error { return h.core.AdminTransition(r.Context(), p.who, profile, until) }) {
 	case done:
-		web.Redirect(w, withNotice(pathApps, "transition"))
+		web.Redirect(w, withNotice(appHref(profile), "transition"))
 	case invalid:
-		h.appsPage(w, r, p, profile, http.StatusUnprocessableEntity)
+		h.appPage(w, r, p, profile, appState{DateError: true}, http.StatusUnprocessableEntity)
 	case answered:
 	}
 }

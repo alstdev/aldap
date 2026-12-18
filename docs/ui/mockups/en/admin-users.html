@@ -68,6 +68,11 @@ th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
 <label for="q" style="font-weight: 600">Search by name or user name</label>
 <input id="q" name="q" type="search" autocomplete="off" spellcheck="false" style="box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 12px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--field); border-radius: 8px">
 </div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="app" style="font-weight: 600">Application</label>
+<select id="app" name="app" style="box-sizing: border-box; min-height: 44px; padding: 0 12px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--field); border-radius: 8px"><option selected>All</option><option>chat — Chat</option><option>wiki — Wiki</option><option>crm — CRM</option></select>
+</div>
+<button type="button" style="min-height: 44px; padding: 0 16px; font: inherit; font-weight: 600; color: var(--text); background: var(--surface); border: 1px solid var(--field); border-radius: 8px; cursor: pointer">Show</button>
 <fieldset style="border: 0; padding: 0; margin: 0; min-width: 0">
 <legend style="padding: 0; margin-bottom: 6px; font-weight: 600">Show</legend>
 <div style="display: flex; flex-wrap: wrap; gap: 8px">
@@ -88,43 +93,49 @@ th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
 
 <div style="overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px">
 <table style="width: 100%; min-width: 900px; border-collapse: collapse">
-<thead><tr><th scope="col">User</th><th scope="col">Access</th><th scope="col">Password</th><th scope="col">Authenticator app</th><th scope="col">Last sign-in</th><th scope="col">Actions</th></tr></thead>
+<thead><tr><th scope="col">User</th><th scope="col">Applications</th><th scope="col">Access</th><th scope="col">Password</th><th scope="col">Authenticator app</th><th scope="col">Last sign-in</th><th scope="col">Actions</th></tr></thead>
 <tbody>
 <tr>
-<td><span style="display: block; font-weight: 600">Jane Smith</span><span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 13px; color: var(--muted)">j.smith</span></td>
+<td><span style="display: block; font-weight: 600">j.smith</span><span style="display: block; font-size: 14px">Jane Smith</span><span style="display: block; font-size: 13px; color: var(--muted)">j.smith@example.org</span></td>
+<td>chat, wiki</td>
 <td><span style="display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--ok-bg); color: var(--ok)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 5"/></svg>Active</span></td>
 <td>Set 12 days ago</td><td>Connected</td><td>Today, 09:12</td>
-<td><a href="#top" aria-label="Open: Jane Smith" style="font-weight: 600; color: var(--accent)">Open</a></td>
+<td><a href="#top" aria-label="Open: j.smith" style="font-weight: 600; color: var(--accent)">Open</a></td>
 </tr>
 <tr>
-<td><span style="display: block; font-weight: 600">Olena Koval</span><span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 13px; color: var(--muted)">o.koval</span></td>
+<td><span style="display: block; font-weight: 600">o.koval</span><span style="display: block; font-size: 14px">Olena Koval</span><span style="display: block; font-size: 13px; color: var(--muted)">o.koval@example.org</span></td>
+<td>chat, wiki, crm</td>
 <td><span style="display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--warn-bg); color: var(--warn)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><path d="M8 4.8V8l2 1.5"/></svg>Temporary lock until 10:46</span></td>
 <td>Set 3 months ago</td><td>—</td><td>Today, 10:31, failed</td>
-<td><a href="#top" aria-label="Open: Olena Koval" style="font-weight: 600; color: var(--accent)">Open</a></td>
+<td><a href="#top" aria-label="Open: o.koval" style="font-weight: 600; color: var(--accent)">Open</a></td>
 </tr>
 <tr>
-<td><span style="display: block; font-weight: 600">Maria Bondar</span><span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 13px; color: var(--muted)">m.bondar</span></td>
+<td><span style="display: block; font-weight: 600">m.bondar</span><span style="display: block; font-size: 14px">Maria Bondar</span><span style="display: block; font-size: 13px; color: var(--muted)">m.bondar@example.org</span></td>
+<td>chat</td>
 <td><span style="display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--ok-bg); color: var(--ok)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 5"/></svg>Active</span></td>
 <td>Password link created, valid until 10:35</td><td>—</td><td>Never</td>
-<td><a href="#top" aria-label="Open: Maria Bondar" style="font-weight: 600; color: var(--accent)">Open</a></td>
+<td><a href="#top" aria-label="Open: m.bondar" style="font-weight: 600; color: var(--accent)">Open</a></td>
 </tr>
 <tr>
-<td><span style="display: block; font-weight: 600">Alex Marchenko</span><span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 13px; color: var(--muted)">a.marchenko</span></td>
+<td><span style="display: block; font-weight: 600">a.marchenko</span><span style="display: block; font-size: 14px">Alex Marchenko</span><span style="display: block; font-size: 13px; color: var(--muted)">a.marchenko@example.org</span></td>
+<td>wiki</td>
 <td><span style="display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--bad-bg); color: var(--bad)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="7" width="9" height="6.5" rx="1"/><path d="M5.5 7V5a2.5 2.5 0 015 0v2"/></svg>Blocked here</span><span style="display: block; margin-top: 2px; font-size: 13px; color: var(--muted)">by j.smith, 2 Dec</span></td>
 <td>Set</td><td>Connected</td><td>1 Dec</td>
-<td><a href="#top" aria-label="Open: Alex Marchenko" style="font-weight: 600; color: var(--accent)">Open</a></td>
+<td><a href="#top" aria-label="Open: a.marchenko" style="font-weight: 600; color: var(--accent)">Open</a></td>
 </tr>
 <tr>
-<td><span style="display: block; font-weight: 600">Sam Lee</span><span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 13px; color: var(--muted)">s.lee</span></td>
+<td><span style="display: block; font-weight: 600">s.lee</span><span style="display: block; font-size: 14px">Sam Lee</span><span style="display: block; font-size: 13px; color: var(--muted)">s.lee@example.org</span></td>
+<td>chat, crm</td>
 <td><span style="display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--fill); color: var(--text)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><path d="M5 8h6"/></svg>Disabled in the directory</span></td>
 <td>Set</td><td>—</td><td>14 Nov</td>
-<td><a href="#top" aria-label="Open: Sam Lee" style="font-weight: 600; color: var(--accent)">Open</a></td>
+<td><a href="#top" aria-label="Open: s.lee" style="font-weight: 600; color: var(--accent)">Open</a></td>
 </tr>
 <tr>
-<td style="border-bottom: 0"><span style="display: block; font-weight: 600">Iryna Shevchenko</span><span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 13px; color: var(--muted)">i.shevchenko</span></td>
+<td style="border-bottom: 0"><span style="display: block; font-weight: 600">i.shevchenko</span><span style="display: block; font-size: 14px">Iryna Shevchenko</span><span style="display: block; font-size: 13px; color: var(--muted)">i.shevchenko@example.org</span></td>
+<td style="border-bottom: 0">chat</td>
 <td style="border-bottom: 0"><span style="display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--ok-bg); color: var(--ok)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 5"/></svg>Active</span></td>
 <td style="border-bottom: 0">Not set</td><td style="border-bottom: 0">—</td><td style="border-bottom: 0">Never</td>
-<td style="border-bottom: 0"><a href="#top" aria-label="Open: Iryna Shevchenko" style="font-weight: 600; color: var(--accent)">Open</a></td>
+<td style="border-bottom: 0"><a href="#top" aria-label="Open: i.shevchenko" style="font-weight: 600; color: var(--accent)">Open</a></td>
 </tr>
 </tbody>
 </table>

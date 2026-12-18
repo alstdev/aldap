@@ -1,0 +1,3 @@
+{{define "app-tabs"}}<nav class="tabs" aria-label="{{.T "apps.sections"}}">
+{{range .Tabs}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a>
+{{end}}</nav>{{end}}

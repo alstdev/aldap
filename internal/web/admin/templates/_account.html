@@ -113,3 +113,23 @@
 </table>{{else}}<div class="empty">{{.T "user.history.none"}}</div>{{end}}
 </div>
 </section>{{end}}
+
+{{define "card-data"}}{{if .Fields}}<section class="card" aria-labelledby="fd-h">
+<h2 id="fd-h">{{.T "user.fields.title"}}</h2>
+<dl class="values">
+{{range .Fields}}<div><dt{{if .Raw}} class="mono"{{end}}>{{.Label}}</dt><dd>{{.Value}}</dd></div>
+{{end}}</dl>
+<span class="small muted">{{.T "user.fields.note"}}</span>
+</section>
+{{end}}{{if .Apps}}<section class="card card-full" aria-labelledby="ap-h">
+<h2 id="ap-h">{{.T "user.apps.title"}}</h2>
+<div class="table-box">
+<table>
+<thead><tr><th scope="col">{{.T "user.apps.app"}}</th><th scope="col">{{.T "user.apps.via"}}</th></tr></thead>
+<tbody>
+{{range .Apps}}<tr><td><a class="cell-name mono" href="{{.Href}}">{{.Name}}</a>{{if .Title}}<span class="cell-sub">{{.Title}}</span>{{end}}</td><td><span class="cell-line">{{.Via}}</span>{{if .Detail}}<span class="cell-sub mono">{{.Detail}}</span>{{end}}</td></tr>
+{{end}}</tbody>
+</table>
+</div>
+</section>
+{{end}}{{end}}

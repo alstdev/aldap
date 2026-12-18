@@ -17,6 +17,7 @@ import (
 	"aldap/internal/events"
 	"aldap/internal/totp"
 	"aldap/internal/vault"
+	"aldap/internal/vdir"
 )
 
 func withDirectory(d Directory) envOpt {
@@ -392,6 +393,25 @@ func (p *fakePanel) Events(q EventQuery) []events.Record {
 func (p *fakePanel) Apps() []App {
 	_ = p.note("apps")
 	return nil
+}
+
+func (p *fakePanel) AppPage(name string) (AppPage, error) {
+	if err := p.note("app %s", name); err != nil {
+		return AppPage{}, err
+	}
+	if name == "nope" {
+		return AppPage{}, api.ErrNotFound
+	}
+	return AppPage{App: App{ProfileInfo: api.ProfileInfo{Name: name}}, Settings: []api.Setting{}}, nil
+}
+
+func (p *fakePanel) TechLogins() []api.TechLogin {
+	_ = p.note("logins")
+	return nil
+}
+
+func (p *fakePanel) TestProfile(_ context.Context, profile string, req vdir.TestRequest) (vdir.TestResult, error) {
+	return vdir.TestResult{}, p.note("test %s %s %d", profile, req.Filter, req.Scope)
 }
 
 func (p *fakePanel) SetTransition(profile string, until *time.Time) (App, error) {

@@ -10,19 +10,27 @@
 {{if and .Standalone .Operator}}<a class="btn" href="/directory/user/new">{{.T "users.create"}}</a>
 {{end}}</div>
 <div class="tools">
-<form class="field search" method="get" action="/users" role="search">
+<form class="tools" method="get" action="/users" role="search">
+<div class="field search">
 <label for="q">{{.T "users.search"}}</label>
 <input class="input" id="q" name="q" type="search" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="128" value="{{.Query}}">
+</div>
+<div class="field">
+<label for="app">{{.T "users.app_field"}}</label>
+<select class="input" id="app" name="app">{{range .AppOptions}}<option value="{{.Value}}"{{if .Checked}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+</div>
+<button class="btn-plain" type="submit">{{.T "users.app_show"}}</button>
 {{if ne .Filter "all"}}<input type="hidden" name="filter" value="{{.Filter}}">{{end}}
 </form>
 {{template "pills" (.Pills (.T "users.show") .Filters)}}
 </div>
 <div class="table-box">
 {{if .Users}}<table class="table-wide">
-<thead><tr><th scope="col">{{.T "users.col.user"}}</th><th scope="col">{{.T "users.col.access"}}</th>{{if .Vault}}<th scope="col">{{.T "users.col.password"}}</th><th scope="col">{{.T "users.col.app"}}</th>{{end}}<th scope="col">{{.T "users.col.last"}}</th><th scope="col">{{.T "users.col.actions"}}</th></tr></thead>
+<thead><tr><th scope="col">{{.T "users.col.user"}}</th><th scope="col">{{.T "users.col.apps"}}</th><th scope="col">{{.T "users.col.access"}}</th>{{if .Vault}}<th scope="col">{{.T "users.col.password"}}</th><th scope="col">{{.T "users.col.app"}}</th>{{end}}<th scope="col">{{.T "users.col.last"}}</th><th scope="col">{{.T "users.col.actions"}}</th></tr></thead>
 <tbody>
 {{range .Users}}<tr>
-<td><span class="cell-name">{{.Name}}</span>{{if .Sub}}<span class="cell-sub mono">{{.Sub}}</span>{{end}}</td>
+<td><span class="cell-name">{{.Name}}</span>{{range $i, $l := .Lines}}<span class="{{if $i}}cell-sub{{else}}cell-line small{{end}}">{{$l}}</span>{{end}}{{if .Sub}}<span class="cell-sub mono">{{.Sub}}</span>{{end}}</td>
+<td>{{.Apps}}</td>
 <td>{{template "chip" .Access}}{{if .AccessNote}}<span class="cell-sub">{{.AccessNote}}</span>{{end}}</td>
 {{if $.Vault}}<td>{{.Password}}</td><td>{{.App}}</td>{{end}}
 <td>{{if .LastISO}}<time datetime="{{.LastISO}}">{{.LastSignIn}}</time>{{else}}{{.LastSignIn}}{{end}}</td>

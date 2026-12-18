@@ -45,6 +45,10 @@ var spec211 = map[string]roleRule{
 	"POST lockdown":            {admin, true},
 	"POST apps/{profile}/sync": {operator, false},
 	"POST baseline/learn":      {admin, true},
+	// Not in the table of SPEC §21.1: a search as a client of an
+	// application reads the data of people (docs/DECISIONS.md, «Pages of
+	// the applications»).
+	"POST apps/{profile}/test": {admin, false},
 }
 
 // concrete fills the {name} segments of a route.
@@ -68,6 +72,8 @@ func bodyOf(e *env, rt Route) any {
 		return LockdownRequest{State: "on"}
 	case strings.HasSuffix(rt.Path, "baseline/learn"):
 		return LearnRequest{Duration: "2h"}
+	case strings.HasSuffix(rt.Path, "/test"):
+		return api.TestRequest{Filter: "(uid=dan)"}
 	case strings.HasSuffix(rt.Path, "settings"):
 		ttl := int64(7200)
 		return SettingsRequest{LinkTTLS: &ttl}
@@ -429,7 +435,7 @@ func TestPanel_Errors(t *testing.T) {
 		p.err = fmt.Errorf("wrapped: %w", tc.err)
 		for _, rt := range panelRoutes() {
 			if rt.Method == http.MethodGet && (rt.Path == adminPrefix+"locks" || rt.Path == adminPrefix+"events" || rt.Path == adminPrefix+"apps" ||
-				rt.Path == adminPrefix+"guard" || rt.Path == adminPrefix+"indicators") {
+				rt.Path == adminPrefix+"guard" || rt.Path == adminPrefix+"indicators" || rt.Path == adminPrefix+"logins") {
 				continue // lists and states that cannot fail
 			}
 			r := e.as(l, rt.Method, concrete(rt.Path), bodyOf(e, rt))

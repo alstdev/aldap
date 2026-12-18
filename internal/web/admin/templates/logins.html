@@ -1,0 +1,21 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+<div class="head">
+<h1>{{.T "apps.title"}}</h1>
+<span class="muted">{{.T "apps.logins.lead"}}</span>
+</div>
+{{template "app-tabs" .}}
+<div class="table-box">
+{{if .Logins}}<table class="table-wide">
+<thead><tr><th scope="col">{{.T "apps.col.app"}}</th><th scope="col">{{.T "apps.logins.dn"}}</th><th scope="col">{{.T "apps.logins.origin"}}</th><th scope="col">{{.T "apps.logins.last"}}</th><th scope="col" class="right">{{.T "apps.logins.failures"}}</th></tr></thead>
+<tbody>
+{{range .Logins}}<tr><td><a class="cell-name mono" href="{{.Href}}">{{.Name}}</a>{{if .Title}}<span class="cell-sub">{{.Title}}</span>{{end}}</td><td><span class="mono small">{{.DN}}</span></td><td>{{.Origin}}</td><td>{{if .ISO}}<time datetime="{{.ISO}}">{{.Last}}</time>{{else}}{{.Last}}{{end}}</td><td class="right">{{if .Warn}}<span class="event-warn">{{.Failures}}</span>{{else}}{{.Failures}}{{end}}</td></tr>
+{{end}}</tbody>
+</table>{{else}}<div class="empty">{{.T "apps.logins.none"}}</div>{{end}}
+</div>
+{{if .Since}}<span class="small muted">{{.Since}}</span>{{end}}
+</main>
+</div>
+{{template "foot" .}}{{end}}

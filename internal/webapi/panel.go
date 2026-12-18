@@ -15,6 +15,7 @@ import (
 	"aldap/internal/api"
 	"aldap/internal/events"
 	"aldap/internal/upstream"
+	"aldap/internal/vdir"
 )
 
 // Actions of admin_action (SPEC §21.1).
@@ -81,6 +82,13 @@ type Panel interface {
 	Blocks() ([]api.Block, error)
 	Events(q EventQuery) []events.Record
 	Apps() []App
+	// AppPage describes one application for its page (SPEC §32.9):
+	// ErrNotFound for an unknown name.
+	AppPage(name string) (AppPage, error)
+	// TechLogins lists the technical logins of the applications.
+	TechLogins() []api.TechLogin
+	// TestProfile runs a search as a client of the profile would.
+	TestProfile(ctx context.Context, profile string, req vdir.TestRequest) (vdir.TestResult, error)
 	// SetTransition keeps the end of the transition period of a profile
 	// in the store; nil removes it, so the configuration applies again.
 	SetTransition(profile string, until *time.Time) (App, error)
@@ -232,8 +240,10 @@ type Warning struct {
 // UserQuery selects a page of the list of users.
 type UserQuery struct {
 	// Q is a part of the account name, the UPN or the DN.
-	Q       string
-	Filter  string
+	Q      string
+	Filter string
+	// App keeps the accounts of one application (profile); empty: all.
+	App     string
 	Page    int
 	PerPage int
 }
@@ -255,6 +265,12 @@ type UserRow struct {
 	// ID is the entryUUID of a user of the own directory (server.mode =
 	// standalone): its card is the card of the directory.
 	ID string `json:"id,omitempty"`
+	// Apps are the applications of the account and how it is included
+	// (SPEC §32.9); Fields are the attributes of [web.admin] user_fields
+	// the copies keep (SPEC §32.10). The list answers them for the
+	// accounts of the returned page only.
+	Apps   []api.UserApp   `json:"apps,omitempty"`
+	Fields []api.UserField `json:"fields,omitempty"`
 }
 
 // UserPage is one page of the list of users.
@@ -346,6 +362,20 @@ type App struct {
 	// LoginsToday counts the successful sign-ins of the current day that
 	// are still in the event buffer.
 	LoginsToday int `json:"logins_today"`
+	// People is the number of people in the copy of the profile; absent
+	// without a copy (SPEC §32.9).
+	People *int `json:"people,omitempty"`
+}
+
+// AppPage is the page of one application (SPEC §32.9): its settings
+// with where each value comes from, who it includes, the rules of the
+// fields it sees and its technical login. No secret, no password.
+type AppPage struct {
+	App
+	Settings  []api.Setting   `json:"settings"`
+	Selection api.Selection   `json:"selection"`
+	Fields    []api.FieldRule `json:"fields"`
+	TechLogin *api.TechLogin  `json:"tech_login,omitempty"`
 }
 
 // Transition is the end of the transition period of a profile.
@@ -488,7 +518,11 @@ func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request, _ *call) {
 	if !ok {
 		return
 	}
-	q := UserQuery{Q: strings.TrimSpace(r.URL.Query().Get("q")), Filter: r.URL.Query().Get("filter")}
+	q := UserQuery{Q: strings.TrimSpace(r.URL.Query().Get("q")), Filter: r.URL.Query().Get("filter"), App: r.URL.Query().Get("app")}
+	if len(q.App) > maxParamLen {
+		writeError(w, http.StatusBadRequest, "bad_request", "app is too long")
+		return
+	}
 	if q.Filter == "" {
 		q.Filter = FilterAll
 	}
@@ -682,6 +716,69 @@ func (s *Server) handleApps(w http.ResponseWriter, _ *http.Request, _ *call) {
 	}
 	writeJSON(w, out)
 }
+
+func (s *Server) handleApp(w http.ResponseWriter, _ *http.Request, c *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	out, err := p.AppPage(c.params["profile"])
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	writeJSON(w, out)
+}
+
+func (s *Server) handleTechLogins(w http.ResponseWriter, _ *http.Request, _ *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	out := p.TechLogins()
+	if out == nil {
+		out = []api.TechLogin{}
+	}
+	writeJSON(w, out)
+}
+
+func (s *Server) handleAppTest(w http.ResponseWriter, r *http.Request, c *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	var req api.TestRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	tr, ok := api.ParseTest(&req)
+	if !ok || len(req.Filter) > maxFilterLen || len(req.Base) > maxParamLen || len(req.Attrs) > maxTestAttrs {
+		writeError(w, http.StatusBadRequest, "bad_request", "filter is required, scope is base, one or sub, size_limit is not negative")
+		return
+	}
+	res, err := p.TestProfile(r.Context(), c.params["profile"], tr)
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	s.action(c, ActionAppTest, c.params["profile"])
+	out := api.TestResponseOf(&res)
+	// The console says that a decoy entry was targeted; which one it is
+	// stays in the core, as the settings of an application hide it.
+	if out.Honeytoken != "" {
+		out.Honeytoken = hiddenValue
+	}
+	writeJSON(w, out)
+}
+
+// hiddenValue stands in place of a value the console does not show.
+const hiddenValue = "***"
+
+// Limits of a test of an application.
+const (
+	maxFilterLen = 4096
+	maxTestAttrs = 64
+)
 
 func (s *Server) handleTransitionSet(w http.ResponseWriter, r *http.Request, c *call) {
 	p, ok := s.panel(w)

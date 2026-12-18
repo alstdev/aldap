@@ -223,6 +223,8 @@ type App struct {
 	Bases       []string        `json:"bases"`
 	Sources     json.RawMessage `json:"sources,omitempty"`
 	Cache       string          `json:"cache"`
+	// Title is the name of the application for people.
+	Title string `json:"title,omitempty"`
 	// Auth is where passwords are checked: upstream or local.
 	Auth string `json:"auth"`
 	// SecondFactor is off, optional or required.
@@ -233,6 +235,8 @@ type App struct {
 	NoPassword *int `json:"no_password,omitempty"`
 	// LoginsToday counts the successful sign-ins of the current day.
 	LoginsToday int `json:"logins_today"`
+	// People is the number of people in the copy; nil without a copy.
+	People *int `json:"people,omitempty"`
 }
 
 // Transition is the transition period of an application.

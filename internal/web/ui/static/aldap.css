@@ -358,6 +358,9 @@ th.right,td.right{text-align:right}
 .box-ok h2,.box-bad h2{font-size:1.0625rem}
 .box-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
 .table-box-short{align-self:stretch;max-width:880px}
+.card>.table-box{align-self:stretch}
+.code-block{align-self:stretch;margin:0;padding:12px 14px;overflow-x:auto;font:.875rem/1.5 ui-monospace,'SF Mono',Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--fill);border-radius:8px}
+.code-cell{overflow-wrap:anywhere}
 .table-short{min-width:480px}
 th[scope="row"]{font-size:.9375rem;color:var(--text)}
 .nowrap{white-space:nowrap}

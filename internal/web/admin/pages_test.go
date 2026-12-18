@@ -25,6 +25,8 @@ var panelPages = []struct {
 	{pathLocks, "locks", "nav.locks"},
 	{pathEvents, "events", "nav.events"},
 	{pathApps, "apps", "nav.apps"},
+	{appHref("wiki"), "app", "nav.apps"},
+	{pathTechLogins, "logins", "nav.apps"},
 	{pathAdmins, "admins", "nav.admins"},
 	{pathSettings, "settings", "nav.settings"},
 }
@@ -90,7 +92,8 @@ func TestPages_Shown(t *testing.T) {
 			if !strings.Contains(r.body, `<html lang="`+lang+`"`) {
 				t.Errorf("%s: the page does not name its language", name)
 			}
-			if n := strings.Count(r.body, `aria-current="page"`); n != 1 {
+			menu, _, _ := strings.Cut(r.body, "</nav>")
+			if n := strings.Count(menu, `aria-current="page"`); n != 1 {
 				t.Errorf("%s: %d current items of the menu", name, n)
 			}
 			if !strings.Contains(r.body, `aria-current="page">`+template.HTMLEscapeString(e.text(pg.nav))+`</a>`) {
@@ -302,10 +305,22 @@ func TestUsers_States(t *testing.T) {
 	if e.core.called("blocks") != 1 {
 		t.Errorf("blocks were read %d times", e.core.called("blocks"))
 	}
+	// The first two fields of user_fields stand in place of the UPN, and
+	// the applications are named.
+	for _, want := range []string{`<span class="cell-name">j.smith</span><span class="cell-line small">Jane Smith</span><span class="cell-sub">j.smith@example.org</span></td>
+<td>chat, wiki</td>`, `<option value="wiki">wiki — Wiki</option>`, `<option value="" selected>All</option>`} {
+		if !strings.Contains(r.body, want) {
+			t.Errorf("the list lacks %s", want)
+		}
+	}
 
-	// Other states of an account.
+	// Other states of an account; without fields the second line is the
+	// UPN or the DN.
 	e.core.set(func(f *fakeCore) {
 		u := f.users.Users
+		for i := range u {
+			u[i].Fields, u[i].Apps = nil, nil
+		}
 		u[0].PasswordSet, u[0].Access = nil, core.AccessExpired
 		u[1].LockedUntil, u[1].LastFailure = nil, nil
 		u[2].Access = core.AccessLockedAD
@@ -757,27 +772,27 @@ func TestApps_States(t *testing.T) {
 	e := newEnv(t)
 	e.signIn()
 	e.core.set(func(f *fakeCore) {
-		f.apps[0].Transport, f.apps[0].Upstream, f.apps[0].VirtualBase, f.apps[0].Cache = "ldaps", "ad", "dc=chat,dc=example,dc=org", "replica"
-		f.apps[1].Transport, f.apps[1].VirtualBase, f.apps[1].Cache = "starttls", "dc=wiki,dc=example,dc=org", "ttl"
-		f.apps[2].Transport, f.apps[2].VirtualBase, f.apps[2].Cache = "ldaps", "dc=crm,dc=example,dc=org", "none"
+		f.apps[0].Cache, f.apps[1].Cache, f.apps[2].Cache = "replica", "ttl", "none"
 	})
 	r := e.get(pathApps)
 	for _, want := range []string{
-		`<td class="mono">chat</td><td>6636</td><td class="mono">ldaps</td><td class="mono">ad</td><td class="mono">dc=chat,dc=example,dc=org</td><td>Kept and updated<form method="post" action="/apps/sync">`,
-		`<input type="hidden" name="app" value="chat"><button class="btn-plain btn-small" type="submit" aria-label="Update the directory copy now: chat">Update now</button>`,
-		`<td class="mono">starttls</td><td>—</td><td class="mono">dc=wiki,dc=example,dc=org</td><td>Answers kept for a while</td>`,
-		`<td>Not kept</td>`,
+		`<td><a class="cell-name mono" href="/apps/app?name=chat">chat</a><span class="cell-sub">Chat</span></td><td>6636</td><td class="right">1,108</td><td>Kept and updated<form method="post" action="/apps/sync">`,
+		`<input type="hidden" name="app" value="chat"><button class="btn-plain btn-small" type="submit" aria-label="Update the directory copy now: chat">Update now</button></form></td><td>9 Jan 2027</td></tr>`,
+		`<td>6637</td><td class="right">212</td><td>Answers kept for a while</td><td>Ended</td>`,
+		`<td>6638</td><td class="right">—</td><td>Not kept</td><td>—</td>`,
+		`<a href="/apps" aria-current="page">Applications</a>`, `<a href="/apps/logins">Technical accounts</a>`,
 	} {
 		if !strings.Contains(r.body, want) {
 			t.Errorf("the page lacks %s", want)
 		}
 	}
-	e.has(r, "overview.apps.passwords", "overview.apps.second", "overview.apps.transition", "overview.apps.nopassword", "overview.apps.logins")
+	e.hasNot(r, "overview.apps.passwords", "overview.apps.second", "overview.apps.nopassword", "overview.apps.logins")
 
-	// A kind of copy the page does not know is shown as it came, escaped.
-	e.core.set(func(f *fakeCore) { f.apps[0].Cache = "<new>" })
-	if r = e.get(pathApps); !strings.Contains(r.body, "<td>&lt;new&gt;</td>") {
-		t.Error("an unknown kind of copy is not shown")
+	// A kind of copy the page does not know is shown as it came, escaped;
+	// so is a name for people.
+	e.core.set(func(f *fakeCore) { f.apps[0].Cache, f.apps[0].Title = "<new>", "<b>Chat</b>" })
+	if r = e.get(pathApps); !strings.Contains(r.body, "<td>&lt;new&gt;</td>") || !strings.Contains(r.body, "&lt;b&gt;Chat&lt;/b&gt;") {
+		t.Error("an unknown kind of copy or a name is not shown escaped")
 	}
 
 	e.core.set(func(f *fakeCore) { f.apps = nil })
@@ -788,7 +803,7 @@ func TestApps_States(t *testing.T) {
 	}
 }
 
-// TestApps_Proxy: in proxy mode the page of applications says nothing
+// TestApps_Proxy: in proxy mode the pages of applications say nothing
 // about own passwords (scenario 97).
 func TestApps_Proxy(t *testing.T) {
 	t.Parallel()
@@ -800,8 +815,14 @@ func TestApps_Proxy(t *testing.T) {
 		if r.Code != http.StatusOK {
 			t.Fatalf("%s: %d", lang, r.Code)
 		}
-		e.hasNot(r, "overview.apps.passwords", "overview.apps.second", "overview.apps.transition", "overview.apps.nopassword")
-		e.has(r, "overview.apps.name", "overview.apps.port", "apps.col.protocol", "apps.col.copy", "overview.apps.logins")
+		e.hasNot(r, "overview.apps.passwords", "overview.apps.second", "apps.date.title", "overview.apps.nopassword")
+		e.has(r, "apps.col.app", "overview.apps.port", "apps.col.people", "apps.col.copy")
+		r = e.get(appHref("chat"))
+		if r.Code != http.StatusOK {
+			t.Fatalf("%s: %d", lang, r.Code)
+		}
+		e.hasNot(r, "apps.date.title", "apps.tech.title")
+		e.has(r, "apps.who.title", "apps.field.title", "apps.settings.title")
 	}
 }
 

@@ -119,7 +119,7 @@ func newFakeCore() *fakeCore {
 			{Target: core.TargetAccount, Key: "o.koval", Until: day(12, 10, 10, 46), Failures: 10, Source: "auto", Profile: "chat"},
 			{Target: core.TargetIP, Key: "203.0.113.24", Until: day(12, 10, 11, 15), Source: "ids", Reason: "spray"},
 		},
-		events: sampleOverview().Events, apps: sampleOverview().Apps, settings: sampleSettings(),
+		events: sampleOverview().Events, apps: sampleApps(), settings: sampleSettings(),
 		guard: core.Guard{Anomaly: true},
 		indicators: []core.Indicator{
 			{Target: core.TargetIP, Key: "198.51.100.7", Score: 42.4, Reasons: []string{"bind_fail", "recon"}, FirstSeen: day(12, 10, 9, 0), LastSeen: day(12, 10, 10, 50)},
@@ -432,6 +432,9 @@ func (f *fakeCore) AdminUsers(_ context.Context, who core.Caller, q core.UserQue
 	f.userQuery = q
 	out := f.users
 	out.Page, out.PerPage = q.Page, q.PerPage
+	if q.App != "" {
+		out = f.appUsers(q)
+	}
 	if f.mode == core.ModeProxy {
 		counts := map[string]int{}
 		for k, v := range out.Counts {
@@ -841,7 +844,16 @@ func sampleUsers() core.UserPage {
 	lee := user("s.lee")
 	lee.Access, lee.OwnPassword, lee.LastLogin = core.AccessDisabled, true, ptr(day(11, 14, 11, 2))
 	shevchenko := user("i.shevchenko")
-	return core.UserPage{Users: []core.User{smith, koval, bondar, marchenko, lee, shevchenko}, Total: 1248,
+	users := []core.User{smith, koval, bondar, marchenko, lee, shevchenko}
+	names := []string{"Jane Smith", "Olena Koval", "Maria Bondar", "Alex Marchenko", "Sam Lee", "Iryna Shevchenko"}
+	apps := [][]string{{"chat", "wiki"}, {"chat", "wiki", "crm"}, {"chat"}, {"wiki"}, {"chat", "crm"}, {"chat"}}
+	for i := range users {
+		users[i].Fields = []core.UserField{{Name: "displayName", Values: []string{names[i]}}, {Name: "mail", Values: []string{users[i].Account + "@example.org"}}}
+		for _, a := range apps[i] {
+			users[i].Apps = append(users[i].Apps, sampleUserApp(a))
+		}
+	}
+	return core.UserPage{Users: users, Total: 1248,
 		Counts: map[string]int{core.FilterAll: 1248, core.FilterBlocked: 7, core.FilterDisabled: 31, core.FilterNoPassword: 146, core.FilterLocked: 3}}
 }
 

@@ -235,7 +235,7 @@ func (p *importPage) moved(info core.ImportInfo, st importState) *movedView {
 	v := &movedView{Moved: p.Num(pw.Moved), Own: p.Num(pw.Own), Without: p.Num(pw.Without), MustChange: p.Num(pw.MustChange),
 		Until: "—", Hint: p.T("import.moved.unset"), DateError: st.CaptureError}
 	if pw.Without > 0 {
-		v.ShowHref = usersHref("", core.FilterMovedNoPassword, 1)
+		v.ShowHref = usersHref("", core.FilterMovedNoPassword, "", 1)
 	}
 	s := info.Source
 	if s == nil {

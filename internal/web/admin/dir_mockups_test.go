@@ -72,27 +72,12 @@ var dirCommon = map[string]struct{ mockup, page []string }{
 // en and uk build the differences of a page in both languages.
 func langs(en, uk []string) map[string][]string { return map[string][]string{"en": en, "uk": uk} }
 
-// standaloneNames: the list of users reads the copy of the directory,
-// which holds no display names (docs/DECISIONS.md), as in vault.
-var standaloneNames = struct{ mockup, page map[string][]string }{
-	mockup: langs([]string{"Jane Smithj.smith", "@Open: Jane Smith", "Olena Kovalo.koval", "@Open: Olena Koval", "Nadia Lysenkon.lysenko",
-		"@Open: Nadia Lysenko", "Sam Lees.lee", "@Open: Sam Lee", "Iryna Shevchenkoi.shevchenko", "@Open: Iryna Shevchenko"},
-		[]string{"Jane Smithj.smith", "@Відкрити: Jane Smith", "Olena Kovalo.koval", "@Відкрити: Olena Koval", "Nadia Lysenkon.lysenko",
-			"@Відкрити: Nadia Lysenko", "Sam Lees.lee", "@Відкрити: Sam Lee", "Iryna Shevchenkoi.shevchenko", "@Відкрити: Iryna Shevchenko"}),
-	page: langs([]string{"j.smithj.smith@example.org", "@Open: j.smith", "o.kovalo.koval@example.org", "@Open: o.koval",
-		"n.lysenkon.lysenko@example.org", "@Open: n.lysenko", "s.lees.lee@example.org", "@Open: s.lee",
-		"i.shevchenkoi.shevchenko@example.org", "@Open: i.shevchenko"},
-		[]string{"j.smithj.smith@example.org", "@Відкрити: j.smith", "o.kovalo.koval@example.org", "@Відкрити: o.koval",
-			"n.lysenkon.lysenko@example.org", "@Відкрити: n.lysenko", "s.lees.lee@example.org", "@Відкрити: s.lee",
-			"i.shevchenkoi.shevchenko@example.org", "@Відкрити: i.shevchenko"}),
-}
-
 var dirMockups = []dirMockup{
 	{mockup: "admin-users-standalone.html", page: func(t *testing.T, e *env) resp {
 		t.Helper()
 		e.now = testNow
 		return e.get(pathUsers)
-	}, status: http.StatusOK, onlyMockup: standaloneNames.mockup, onlyPage: standaloneNames.page},
+	}, status: http.StatusOK},
 	{mockup: "admin-directory.html", page: func(t *testing.T, e *env) resp {
 		t.Helper()
 		e.core.confirmed(252 * time.Second)
