@@ -126,6 +126,7 @@
 | Information disclosure | токен бота в URL помилки | ✅ `url.Error.Err` без URL |
 | DoS | переповнення черг (T1 генерує події) | ✅ кільцевий буфер `buffer_size`, `queue_size`/`on_overflow`, notify 256/канал |
 | Spoofing | ін'єкція розмітки/заголовків у Telegram/email/Virola/webhook | ✅/⚠️ див. AUDIT A2 |
+| Information disclosure | персональні дані (ім'я акаунта, адреса клієнта, DN, ім'я адміністратора, вільний текст) у сповіщеннях через сторонній сервіс | ✅ `scrub` перед кожним шаблоном, дозволені поля `data` за типом події (`TestNotify_NoPersonalData`; AUDIT «Сповіщення: персональні дані») |
 
 ### 4.6 `internal/api` + IPC
 

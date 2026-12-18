@@ -193,9 +193,14 @@ func TestScenario39_CooldownAndDigest(t *testing.T) {
 		t.Fatalf("empty digest sent: tg=%d", tg.n())
 	}
 	digest := tg.field(t, 1, "text")
-	for _, want := range []string{`digest of 7 events`, `bind\_fail: 5`, `lock: 1`, `attack\_summary: 1`, `10\.0\.0\.5 \(5\)`, `Accounts involved: 5`} {
+	for _, want := range []string{`digest of 7 events`, `bind\_fail: 5`, `lock: 1`, `attack\_summary: 1`, `Sources: 2`, `Accounts involved: 5`} {
 		if !strings.Contains(digest, want) {
 			t.Errorf("telegram digest lacks %q:\n%s", want, digest)
+		}
+	}
+	for _, leak := range []string{`10\.0\.0`, `user`} {
+		if strings.Contains(digest, leak) {
+			t.Errorf("telegram digest carries %q (personal data):\n%s", leak, digest)
 		}
 	}
 	if c := vir.field(t, 1, "content"); !strings.Contains(c, "digest of 7 events") || !strings.Contains(c, "Attack spray (high)") {
@@ -229,7 +234,7 @@ func TestScenario39_CooldownAndDigest(t *testing.T) {
 		t.Errorf("ok count = %v, want 5", got)
 	}
 	// attack_start body.
-	if txt := tg.field(t, 0, "text"); !strings.Contains(txt, "attack started — spray \\(high\\)") || !strings.Contains(txt, "10\\.0\\.0\\.5, 10\\.0\\.0\\.6") {
+	if txt := tg.field(t, 0, "text"); !strings.Contains(txt, "attack started — spray \\(high\\)") || !strings.Contains(txt, "Sources: 2") || strings.Contains(txt, "10\\.0\\.0") {
 		t.Errorf("attack_start text:\n%s", txt)
 	}
 	if tg.paths[0] != "/bot"+tgToken+"/sendMessage" || tg.field(t, 0, "parse_mode") != "MarkdownV2" || tg.field(t, 0, "chat_id") != "-1001" {
@@ -381,7 +386,7 @@ func TestTemplateFuncsInSync(t *testing.T) {
 
 func TestTemplateDir_OverrideNotEscaped(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "lock.tmpl"), []byte(`*locked* {{md (get .Data "key")}} on {{.Hostname}} v{{.Version}}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "lock.tmpl"), []byte(`*locked* {{md (get .Data "target")}}{{md (get .Data "key")}} on {{.Hostname}} v{{.Version}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	tg := newMockHTTP(t, `{"ok":true}`, false)
@@ -390,13 +395,14 @@ func TestTemplateDir_OverrideNotEscaped(t *testing.T) {
 	c.TemplateDir = dir
 	e.configure(t, c)
 	e.n.Handle(e.record(lockAccount("j.doe")))
-	e.n.Handle(e.record(events.Event{Event: events.Honeytoken, Level: events.LevelHigh, Data: map[string]any{"account": "trap.user", "op": "bind"}}))
+	e.n.Handle(e.record(events.Event{Event: events.Honeytoken, Level: events.LevelHigh, Profile: "app.x", Data: map[string]any{"account": "trap.user", "op": "bind"}}))
 	waitFor(t, func() bool { return tg.n() == 2 })
-	if got := tg.field(t, 0, "text"); got != `*locked* j\.doe on aldap-test v1.2.3` {
+	// data.key (the account) never reaches a template, a custom one included.
+	if got := tg.field(t, 0, "text"); got != `*locked* account on aldap-test v1.2.3` {
 		t.Errorf("custom template: %q", got)
 	}
-	if got := tg.field(t, 1, "text"); !strings.Contains(got, `trap\.user`) {
-		t.Errorf("built-in template is escaped: %q", got)
+	if got := tg.field(t, 1, "text"); !strings.Contains(got, `app\.x`) || strings.Contains(got, "trap") {
+		t.Errorf("built-in template is escaped and has no account: %q", got)
 	}
 	for _, bad := range []string{filepath.Join(dir, "missing"), filepath.Join(dir, "lock.tmpl")} {
 		c.TemplateDir = bad
@@ -420,7 +426,7 @@ func TestTelegram_ParseModes(t *testing.T) {
 	h.Name, h.ParseMode = "html", "HTML"
 	n.Name, n.ParseMode = "plain", "none"
 	e.configure(t, h, n)
-	e.n.Handle(e.record(events.Event{Event: events.Honeytoken, Level: events.LevelHigh, Data: map[string]any{"account": "<b>x</b>", "op": "bind"}}))
+	e.n.Handle(e.record(events.Event{Event: events.Honeytoken, Level: events.LevelHigh, Profile: "<b>x</b>", Data: map[string]any{"account": "trap", "op": "bind"}}))
 	waitFor(t, func() bool { return tg.n() == 2 })
 	var html, plain string
 	for i := range 2 {
@@ -581,14 +587,14 @@ func TestWebhook_BodyTemplate(t *testing.T) {
 	e := newEnv(t, nil)
 	good, bad := webhookChannel(hook.srv.URL), webhookChannel(hook.srv.URL)
 	good.Name, good.HMACSecret = "good", ""
-	good.BodyTemplate = `{"text": {{json (printf "%s on %s" .Event .Hostname)}}, "ips": {{json (get .Data "ips")}}}`
+	good.BodyTemplate = `{"text": {{json (printf "%s on %s" .Event .Hostname)}}, "ips": {{json (get .Data "ips")}}, "sources": {{json (get .Data "sources_count")}}}`
 	good.Headers = config.Headers{"X-Team": "sec"}
 	good.Method = "PUT"
 	bad.Name, bad.BodyTemplate = "bad", `not json {{.Event}}`
 	e.configure(t, good, bad)
 	e.n.Handle(e.record(attack("spray", "a", events.AttackStart, events.LevelHigh)))
 	e.n.Close()
-	if hook.n() != 1 || string(hook.body(0)) != `{"text": "attack_start on aldap-test", "ips": ["10.0.0.5","10.0.0.6"]}` {
+	if hook.n() != 1 || string(hook.body(0)) != `{"text": "attack_start on aldap-test", "ips": "", "sources": 2}` {
 		t.Fatalf("body: %d %s", hook.n(), hook.body(0))
 	}
 	if hook.hdrs[0].Get("X-Team") != "sec" || hook.hdrs[0].Get(events.SignatureHeader) != "" {

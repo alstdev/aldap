@@ -34,7 +34,6 @@ const (
 	// max(minAttackExpiry, 4×digest_interval) is considered over (a lost
 	// attack_end must not keep the channels in digest mode forever).
 	minAttackExpiry = time.Hour
-	topIPs          = 10
 )
 
 // Options supply what the notifier needs from the process.
@@ -314,7 +313,7 @@ func (n *Notifier) data(r events.Record, dg *Digest) Data {
 	if r.Host == "" {
 		r.Host = host
 	}
-	return Data{Record: r, Hostname: host, Version: n.o.Version, Digest: dg}
+	return Data{Record: scrub(r), Hostname: host, Version: n.o.Version, Digest: dg}
 }
 
 // enqueue renders d for ch and queues it without blocking; mu is held.
@@ -622,14 +621,14 @@ func (g *digest) take(now time.Time) (*Digest, string) {
 	if g.total == 0 {
 		return nil, ""
 	}
-	dg := &Digest{From: g.from, To: now, Total: g.total, Counts: topCounts(g.counts, 0), IPs: topCounts(g.ips, topIPs), Accounts: len(g.accounts)}
+	dg := &Digest{From: g.from, To: now, Total: g.total, Counts: topCounts(g.counts, 0), Sources: len(g.ips), Accounts: len(g.accounts)}
 	ids := make([]string, 0, len(g.attacks))
 	for id := range g.attacks {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
 	for _, id := range ids {
-		dg.Attacks = append(dg.Attacks, g.attacks[id])
+		dg.Attacks = append(dg.Attacks, scrub(g.attacks[id]))
 	}
 	level := []string{events.LevelLow, events.LevelMedium, events.LevelHigh}[g.level]
 	*g = digest{}
