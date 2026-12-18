@@ -156,7 +156,7 @@ func Default() *Config {
 			Syslog:     SyslogSink{Enabled: false, Network: "udp", Facility: "auth"},
 		},
 		Web: Web{
-			Admin:  WebAdmin{SessionIdle: d(15 * time.Minute), SessionMax: d(8 * time.Hour), StepUpAfter: d(10 * time.Minute)},
+			Admin:  WebAdmin{SessionIdle: d(15 * time.Minute), SessionMax: d(8 * time.Hour), StepUpAfter: d(10 * time.Minute), UserFields: []string{"displayName", "mail"}},
 			Portal: WebPortal{SessionIdle: d(10 * time.Minute), SessionMax: d(time.Hour)},
 		},
 		Notify: Notify{

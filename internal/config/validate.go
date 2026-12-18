@@ -124,6 +124,7 @@ func (v Validator) Validate(c *Config) *Report {
 	c.Directory.validate("directory", rep)
 	validateServiceRefusal(c, rep)
 	validateIncludeDisabled(c, rep)
+	warnUserFields(c, rep)
 	c.Privacy.validate("privacy", rep)
 	if c.Server.Mode != "vault" && c.Server.Mode != "standalone" && c.Privacy != DefaultPrivacy() {
 		rep.errorf("privacy", "needs server.mode = vault or standalone")
@@ -646,6 +647,9 @@ func (p *Profile) Validate() error {
 
 func (v Validator) validateProfile(path, name string, p *Profile, c *Config, rep *Report) {
 	checkName(rep, path, name)
+	if msg := PageText(p.Title, MaxTitle, false); msg != "" {
+		rep.errorf(path+".title", "%s", msg)
+	}
 	v.validateProfileListen(path, p, rep)
 	v.validateTLSOverride(path+".tls", &p.TLS, rep)
 	v.validateProfileMode(path, p, c, rep)
@@ -1889,6 +1893,63 @@ func validateServiceRefusal(c *Config, rep *Report) {
 	}
 }
 
+// Bounds of the names of applications and of the fields of a person the
+// console shows (SPEC §32.9, §32.10).
+const (
+	MaxTitle      = 64
+	MaxUserFields = 16
+)
+
+// secretAttrs are attributes that hold passwords or their hashes: the
+// console never shows them, whatever user_fields says.
+var secretAttrs = []string{"userpassword", "unicodepwd", "authpassword", "sambantpassword", "sambalmpassword", "ntpassword", "dbcspwd", "supplementalcredentials"}
+
+// validateUserFields checks [web.admin] user_fields (SPEC §32.10).
+func validateUserFields(path string, fields []string, rep *Report) {
+	if len(fields) > MaxUserFields {
+		rep.errorf(path, "at most %d attributes", MaxUserFields)
+	}
+	seen := map[string]bool{}
+	for _, f := range fields {
+		k := strings.ToLower(f)
+		switch {
+		case !attrName.MatchString(f):
+			rep.errorf(path, "%q is not an attribute name", f)
+		case slices.Contains(secretAttrs, k):
+			rep.errorf(path, "%s holds a password or its hash and is never shown", f)
+		case seen[k]:
+			rep.errorf(path, "%s is listed twice", f)
+		}
+		seen[k] = true
+	}
+}
+
+// warnUserFields warns about an attribute of [web.admin] user_fields that
+// no directory copy keeps (SPEC §32.10): the console reads the copies only
+// and does not show it. Without copies there is no list of users.
+func warnUserFields(c *Config, rep *Report) {
+	kept := map[string]bool{}
+	copies := false
+	for _, name := range sortedKeys(c.Profiles) {
+		p := c.Profiles[name]
+		if p.Cache.Mode != "replica" {
+			continue
+		}
+		copies = true
+		for _, a := range p.Attrs.Allow {
+			kept[strings.ToLower(a)] = true
+		}
+	}
+	if !copies {
+		return
+	}
+	for _, f := range c.Web.Admin.UserFields {
+		if !kept[strings.ToLower(f)] {
+			rep.warnf("web.admin.user_fields", "%s is not kept in any directory copy (attrs.allow of a profile with cache.mode = replica): the console does not show it", f)
+		}
+	}
+}
+
 // validateIncludeDisabled checks profile.<name>.include_disabled and
 // [web.admin] include_disabled (SPEC §32.3): the profile key needs the
 // vault mode, where the copy keeps the access state; wherever either is
@@ -2932,6 +2993,7 @@ func (v Validator) validateWebAdmin(path string, c *Config, whole bool, rep *Rep
 	a := &c.Web.Admin
 	v.validateWebEmergency(path, a, rep)
 	a.validateSessions(path, rep)
+	validateUserFields(path+".user_fields", a.UserFields, rep)
 	groups := a.Groups()
 	for _, g := range groups {
 		if err := v.ParseDN(g.DN); err != nil {

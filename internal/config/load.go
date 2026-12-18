@@ -172,6 +172,11 @@ func (l Loader) decode(doc *document, path, data string) error {
 				p.markSet(key)
 			}
 		}
+		for _, k := range md.Keys() {
+			if len(k) > 2 && k[0] == "profile" && k[1] == name {
+				p.setOrigin(strings.Join(k[2:], "."), OriginFile)
+			}
+		}
 		doc.Profiles[name] = p
 	}
 	doc.Upstream, doc.Profile = nil, nil

@@ -235,3 +235,152 @@ func TestValidate_IncludeDisabled(t *testing.T) {
 		}
 	}
 }
+
+// TestValidate_UserFields covers TESTING.md 232 in aldap check: the
+// attributes of [web.admin] user_fields are attribute names, never a
+// password or its hash, each once; one that no copy keeps warns.
+func TestValidate_UserFields(t *testing.T) {
+	t.Parallel()
+	const path = "web.admin.user_fields"
+	withFields := func(body, list string) string { return body + "[web.admin]\nuser_fields = " + list + "\n" }
+	replica := strings.Replace(minimalTOML, "[profile.app.attrs]", "[profile.app.cache]\nmode = \"replica\"\n[profile.app.attrs]", 1)
+	tests := []struct {
+		name, body, msg string // msg "" = valid
+		warn            string
+	}{
+		{"default", minimalTOML, "", ""},
+		{"kept", withFields(replica, `["mail", "sAMAccountName"]`), "", ""},
+		{"not_kept", withFields(replica, `["mail", "telephoneNumber"]`), "", "telephoneNumber is not kept in any directory copy"},
+		{"default_not_kept", replica, "", "displayName is not kept in any directory copy"},
+		{"no_copies", withFields(minimalTOML, `["telephoneNumber"]`), "", ""},
+		{"empty", withFields(minimalTOML, `[]`), "", ""},
+		{"bad_name", withFields(minimalTOML, `["mail;binary"]`), "is not an attribute name", ""},
+		{"star", withFields(minimalTOML, `["*"]`), "is not an attribute name", ""},
+		{"password", withFields(minimalTOML, `["userPassword"]`), "never shown", ""},
+		{"nt_hash", withFields(minimalTOML, `["unicodePwd"]`), "never shown", ""},
+		{"twice", withFields(minimalTOML, `["mail", "Mail"]`), "listed twice", ""},
+		{"too_many", withFields(minimalTOML, `["a1","a2","a3","a4","a5","a6","a7","a8","a9","a10","a11","a12","a13","a14","a15","a16","a17"]`), "at most 16", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			rep := validate(mustLoad(t, tt.body))
+			switch {
+			case tt.msg == "" && !rep.OK():
+				t.Fatalf("want valid, got %v", rep.Errors)
+			case tt.msg != "" && !hasIssue(rep.Errors, path, tt.msg):
+				t.Fatalf("want error containing %q; got %v", tt.msg, rep.Errors)
+			}
+			if tt.warn != "" && !hasIssue(rep.Warnings, path, tt.warn) {
+				t.Errorf("want warning containing %q; got %v", tt.warn, rep.Warnings)
+			}
+			if tt.warn == "" && hasIssuePrefix(rep.Warnings, path) {
+				t.Errorf("unexpected warning: %v", rep.Warnings)
+			}
+		})
+	}
+	if got := mustLoad(t, minimalTOML).Web.Admin.UserFields; strings.Join(got, ",") != "displayName,mail" {
+		t.Errorf("default user_fields = %v", got)
+	}
+}
+
+// TestProfile_TitleAndOrigin covers SPEC §32.9: the title of an
+// application is plain text of at most 64 characters, and every key of a
+// profile tells whether the file, the environment or the default gave it.
+func TestProfile_TitleAndOrigin(t *testing.T) {
+	t.Parallel()
+	body := strings.Replace(minimalTOML, "[profile.app]\n", "[profile.app]\ntitle = \"Wiki\"\n", 1)
+	cfg := mustLoad(t, body, "ALDAP_PROFILE_APP_TRANSPORT=ldap")
+	if !validate(cfg).OK() {
+		t.Fatalf("invalid: %v", validate(cfg).Errors)
+	}
+	p := cfg.Profiles["app"]
+	if p.Title != "Wiki" {
+		t.Errorf("title = %q", p.Title)
+	}
+	for key, want := range map[string]string{
+		"title": OriginFile, "listen": OriginFile, "bases": OriginFile, "attrs.allow": OriginFile, "attrs": OriginFile,
+		"transport": OriginEnvironment, "cache.mode": "", "filter": "", "nested_depth": "",
+	} {
+		if got := p.Origin(key); got != want {
+			t.Errorf("origin of %s = %q, want %q", key, got, want)
+		}
+	}
+	for name, title := range map[string]string{
+		"long":    strings.Repeat("x", 65),
+		"control": "Wiki\\u0007",
+		"newline": "Wiki\\nTwo",
+	} {
+		rep := validate(mustLoad(t, strings.Replace(minimalTOML, "[profile.app]\n", "[profile.app]\ntitle = \""+title+"\"\n", 1)))
+		if !hasIssuePrefix(rep.Errors, "profile.app.title") {
+			t.Errorf("%s: title %q accepted", name, title)
+		}
+	}
+}
+
+// TestProfile_Settings covers the settings of an application (SPEC
+// §32.9): every key the file set with its origin, defaults that are not
+// empty, secrets and the trap accounts as ***, the keys of tables and
+// arrays of tables by name and index.
+func TestProfile_Settings(t *testing.T) {
+	t.Parallel()
+	body := `[upstream.corp]
+servers = ["ldaps://dc1.example.org:636"]
+bind_dn = "CN=svc,DC=example,DC=org"
+bind_password_file = "/run/secrets/svc"
+base_dn = "DC=example,DC=org"
+
+[profile.app]
+title = "Wiki"
+listen = [":6637"]
+upstream = "corp"
+virtual_base = "dc=example,dc=org"
+filter = "(memberOf=CN=wiki,DC=example,DC=org)"
+honeytokens = ["trap.user"]
+[[profile.app.sources]]
+base = "OU=Staff,DC=example,DC=org"
+filter = "(department=Sales)"
+[profile.app.attrs]
+allow = ["uid", "mail"]
+[profile.app.attrs.map]
+uid = "sAMAccountName"
+[profile.app.client_bind]
+dn = "cn=wiki-reader,ou=services,dc=example,dc=org"
+password = "inline-secret-value"
+[profile.app.cache]
+mode = "replica"
+`
+	cfg := mustLoad(t, body)
+	got := map[string]ProfileSetting{}
+	for _, s := range cfg.Profiles["app"].Settings() {
+		if strings.Contains(s.Value, "inline-secret-value") || strings.Contains(s.Value, "trap.user") {
+			t.Fatalf("%s shows a secret: %s", s.Key, s.Value)
+		}
+		got[s.Key] = s
+	}
+	want := map[string][2]string{
+		"title":                {`"Wiki"`, OriginFile},
+		"listen":               {`[":6637"]`, OriginFile},
+		"transport":            {`"ldaps"`, ""},
+		"honeytokens":          {`"***"`, OriginFile},
+		"sources[0].base":      {`"OU=Staff,DC=example,DC=org"`, OriginFile},
+		"sources[0].filter":    {`"(department=Sales)"`, OriginFile},
+		"attrs.allow":          {`["uid","mail"]`, OriginFile},
+		"attrs.map.uid":        {`"sAMAccountName"`, OriginFile},
+		"client_bind.password": {`"***"`, OriginFile},
+		"client_bind.dn":       {`"cn=wiki-reader,ou=services,dc=example,dc=org"`, OriginFile},
+		"cache.mode":           {`"replica"`, OriginFile},
+		"cache.ttl":            {got["cache.ttl"].Value, ""},
+	}
+	for k, w := range want {
+		s, ok := got[k]
+		if !ok || s.Value != w[0] || s.Origin != w[1] {
+			t.Errorf("%s = %+v, want %v", k, s, w)
+		}
+	}
+	for _, k := range []string{"exclude_filter", "client_bind.password_file", "mock.file"} {
+		if _, ok := got[k]; ok {
+			t.Errorf("%s: an empty default is not listed", k)
+		}
+	}
+}

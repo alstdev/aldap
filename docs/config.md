@@ -290,6 +290,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `web.admin.admin_group` | string |  | DN of the directory group whose members (nested included) have the admin role; needs [store]. |
 | `web.admin.operator_group` | string |  | DN of the group of the operator role; needs [store]. |
 | `web.admin.viewer_group` | string |  | DN of the group of the viewer role; needs [store]. |
+| `web.admin.user_fields` | []string | `["displayName", "mail"]` | Attributes of a person the console shows, read from the directory copies only: the first two under the user name in the list of users, all of them on the card. An attribute no copy keeps is not shown (aldap check warns). Passwords and their hashes are never shown. |
 | `web.admin.include_disabled` | bool | `false` | Keep in the selection of administrators the members of the role groups that are disabled in the directory or whose end has passed. Default false: the selection neither reads nor keeps them. |
 | `web.admin.emergency_user` | string |  | Name of the emergency administrator (role admin); works without [store] and without the directory. Set together with the password hash and the 2FA secret. |
 | `web.admin.emergency_password_hash` | secret |  | argon2id hash ($argon2id$...) of the emergency administrator's password, inline (warned). Rendered as *** like a secret. |
@@ -367,6 +368,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `upstream.<name>.timeouts.bind` | duration | `5s` | Bind timeout. |
 | `upstream.<name>.timeouts.search` | duration | `30s` | Search timeout. |
 | `profile.<name>` | table |  | Client-facing profiles, one table per name. |
+| `profile.<name>.title` | string |  | Name of the application for people in the admin console; without it the name of the profile. |
 | `profile.<name>.listen` | []string | `[]` | Listen addresses, e.g. ":636" or "10.0.0.5:636", or "systemd:<name>" for the sockets systemd passes with that FileDescriptorName= (socket activation). |
 | `profile.<name>.proxy_protocol` | table |  | PROXY protocol v1/v2 header from a trusted proxy in front of the listeners (client address from the header). |
 | `profile.<name>.proxy_protocol.enabled` | bool | `false` | Accept a PROXY protocol v1 or v2 header from trusted_cidrs; the header's source address becomes the client address. |

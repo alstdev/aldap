@@ -379,7 +379,10 @@ type WebAdmin struct {
 	// IncludeDisabled keeps in the selection the members of the role
 	// groups that the directory marks as disabled or whose end has passed
 	// (SPEC §32.3).
-	IncludeDisabled bool `toml:"include_disabled" doc:"Keep in the selection of administrators the members of the role groups that are disabled in the directory or whose end has passed. Default false: the selection neither reads nor keeps them."`
+	// UserFields are the attributes of a person the console shows (SPEC
+	// §32.10), read from the directory copies only.
+	UserFields      []string `toml:"user_fields" doc:"Attributes of a person the console shows, read from the directory copies only: the first two under the user name in the list of users, all of them on the card. An attribute no copy keeps is not shown (aldap check warns). Passwords and their hashes are never shown."`
+	IncludeDisabled bool     `toml:"include_disabled" doc:"Keep in the selection of administrators the members of the role groups that are disabled in the directory or whose end has passed. Default false: the selection neither reads nor keeps them."`
 
 	EmergencyUser             string        `toml:"emergency_user" doc:"Name of the emergency administrator (role admin); works without [store] and without the directory. Set together with the password hash and the 2FA secret."`
 	EmergencyPasswordHash     secret.Inline `toml:"emergency_password_hash" doc:"argon2id hash ($argon2id$...) of the emergency administrator's password, inline (warned). Rendered as *** like a secret."`
@@ -664,6 +667,10 @@ type Honeytoken struct {
 
 // Profile describes one client-facing profile ([profile.<name>]).
 type Profile struct {
+	// Title is the name of the application for people (SPEC §32.9). It is
+	// left out of the JSON form, which fingerprints the copy of the
+	// profile: the copy does not depend on it.
+	Title            string        `toml:"title" json:"-" doc:"Name of the application for people in the admin console; without it the name of the profile."`
 	Listen           []string      `toml:"listen" doc:"Listen addresses, e.g. \":636\" or \"10.0.0.5:636\", or \"systemd:<name>\" for the sockets systemd passes with that FileDescriptorName= (socket activation)."`
 	ProxyProtocol    ProxyProtocol `toml:"proxy_protocol" doc:"PROXY protocol v1/v2 header from a trusted proxy in front of the listeners (client address from the header)."`
 	Transport        string        `toml:"transport" doc:"ldaps, ldap, starttls or ldap+starttls (plain allowed, StartTLS optional)."`
@@ -713,6 +720,27 @@ type Profile struct {
 	// takes the only value the own directory works with, and an explicit
 	// other value is refused (SPEC §25.7).
 	set map[string]bool
+	// origin records, by dotted key, where every key the file or the
+	// environment gave comes from: OriginFile or OriginEnvironment (SPEC
+	// §32.9). A key it does not name has its default.
+	origin map[string]string
+}
+
+// Where the value of a profile key comes from (Profile.Origin).
+const (
+	OriginFile        = "file"
+	OriginEnvironment = "environment"
+)
+
+// Origin returns where the value of the dotted key of the profile comes
+// from: OriginFile, OriginEnvironment, or "" for a default.
+func (p *Profile) Origin(key string) string { return p.origin[key] }
+
+func (p *Profile) setOrigin(key, origin string) {
+	if p.origin == nil {
+		p.origin = map[string]string{}
+	}
+	p.origin[key] = origin
 }
 
 // profileExplicitKeys are the keys of a profile whose explicit setting

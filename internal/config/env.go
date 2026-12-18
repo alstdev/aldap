@@ -172,12 +172,13 @@ func markProfileEnv(cfg *Config, l envLeaf, tableName string) {
 		return
 	}
 	key := strings.Join(l.segs[2:], ".")
-	if !slices.Contains(profileExplicitKeys, key) {
-		return
-	}
+	explicit := slices.Contains(profileExplicitKeys, key)
 	for name, p := range cfg.Profiles {
 		if normalizeName(name) == tableName {
-			p.markSet(key)
+			p.setOrigin(key, OriginEnvironment)
+			if explicit {
+				p.markSet(key)
+			}
 		}
 	}
 }
