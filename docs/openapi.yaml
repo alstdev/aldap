@@ -270,6 +270,7 @@ components:
               base: { type: string }
               filtered: { type: boolean, description: the source has a filter of its own }
         cache: { type: string }
+        title: { type: string, description: "the name of the application for people (profile.<name>.title)" }
     ApplyResult:
       type: object
       properties:
@@ -420,6 +421,8 @@ components:
             last_failure: { type: string, format: date-time, description: the last refused bind found in the event buffer }
             password_set: { type: string, format: date-time, description: "when the own password was set; in the list only for the accounts of the returned page" }
             id: { type: string, format: uuid, description: "server.mode = standalone: the entryUUID of the user in the own directory" }
+            apps: { type: array, items: { $ref: "#/components/schemas/UserApp" }, description: "the applications of the account and how it is included; in the list only for the accounts of the returned page" }
+            fields: { type: array, items: { $ref: "#/components/schemas/UserField" }, description: "the attributes of [web.admin] user_fields the copies keep; in the list only for the accounts of the returned page" }
     WebUserPage:
       type: object
       required: [users, counts, total, page, per_page]
@@ -479,6 +482,112 @@ components:
             transition: { $ref: "#/components/schemas/WebTransition" }
             no_password: { type: integer, description: accounts of the copy without an own password }
             logins_today: { type: integer, description: successful sign-ins of the current day still in the event buffer }
+            people: { type: integer, description: people in the copy of the profile; absent without a copy }
+    ProfileSetting:
+      type: object
+      required: [key, value, origin]
+      properties:
+        key: { type: string, description: "a key of profile.<name>, dotted" }
+        value: { type: string, description: "the value as JSON text; a secret is \"***\"" }
+        origin: { type: string, enum: [file, environment, default, console] }
+    SelectionSearch:
+      type: object
+      required: [base]
+      properties:
+        base: { type: string }
+        filter: { type: string }
+    Selection:
+      type: object
+      required: [searches, sources, disabled_excluded]
+      description: who a profile includes
+      properties:
+        searches: { type: array, items: { $ref: "#/components/schemas/SelectionSearch" }, description: the searches a sync of the copy sends }
+        sources: { type: array, items: { $ref: "#/components/schemas/SelectionSearch" }, description: the subtrees, each with the filter of its own }
+        groups: { type: array, items: { type: string }, description: the person is in every group }
+        any_groups: { type: array, items: { type: string }, description: the person is in one of the groups }
+        nested: { type: boolean, description: nested groups count }
+        conditions: { type: array, items: { type: string }, description: the other terms of the filter }
+        exclude: { type: string }
+        disabled_excluded: { type: boolean, description: the accounts disabled in the directory are left out }
+    FieldRule:
+      type: object
+      required: [name]
+      description: how the application gets one attribute; never its values
+      properties:
+        name: { type: string }
+        from: { type: string, description: the attribute of the directory it is renamed from }
+        computed: { type: boolean, description: a template makes it }
+        mask: { type: string }
+    TechLogin:
+      type: object
+      required: [profile, dn, origin, failures_day, since]
+      description: the technical login of an application (client_bind); the password is never returned
+      properties:
+        profile: { type: string }
+        title: { type: string }
+        dn: { type: string }
+        origin: { type: string, enum: [file, environment] }
+        last_login: { type: string, format: date-time, description: the last successful sign-in since the service started }
+        failures_day: { type: integer, description: refused sign-ins of the last day }
+        since: { type: string, format: date-time, description: the start of the record (the start of the service) }
+    ProfileView:
+      description: The page of an application; no secret and no password.
+      allOf:
+        - $ref: "#/components/schemas/ProfileInfo"
+        - type: object
+          required: [settings, selection, fields]
+          properties:
+            settings: { type: array, items: { $ref: "#/components/schemas/ProfileSetting" } }
+            selection: { $ref: "#/components/schemas/Selection" }
+            fields: { type: array, items: { $ref: "#/components/schemas/FieldRule" } }
+            tech_login: { $ref: "#/components/schemas/TechLogin" }
+            people: { type: integer, description: people in the copy of the profile; absent without a copy }
+    WebAppPage:
+      description: The page of an application in the panel; no secret and no password.
+      allOf:
+        - $ref: "#/components/schemas/WebApp"
+        - type: object
+          required: [settings, selection, fields]
+          properties:
+            settings: { type: array, items: { $ref: "#/components/schemas/ProfileSetting" } }
+            selection: { $ref: "#/components/schemas/Selection" }
+            fields: { type: array, items: { $ref: "#/components/schemas/FieldRule" } }
+            tech_login: { $ref: "#/components/schemas/TechLogin" }
+    UserField:
+      type: object
+      required: [name, values]
+      properties:
+        name: { type: string }
+        values: { type: array, items: { type: string } }
+    UserApp:
+      type: object
+      required: [profile, via]
+      properties:
+        profile: { type: string }
+        title: { type: string }
+        via: { type: string, enum: [subtree, source, group, filter] }
+        via_dn: { type: string, description: the subtree, the source or the group }
+    Person:
+      type: object
+      required: [account, key, dn, access, blocked, via]
+      properties:
+        account: { type: string }
+        key: { type: string }
+        dn: { type: string }
+        upn: { type: string }
+        access: { type: string, enum: [ok, disabled, expired, locked_in_ad] }
+        blocked: { type: boolean }
+        via: { type: string, enum: [subtree, source, group, filter] }
+        via_dn: { type: string }
+        fields: { type: array, items: { $ref: "#/components/schemas/UserField" }, description: "the attributes of [web.admin] user_fields the copy keeps" }
+    PeoplePage:
+      type: object
+      required: [people, total, page, per_page]
+      properties:
+        people: { type: array, items: { $ref: "#/components/schemas/Person" } }
+        total: { type: integer }
+        page: { type: integer }
+        per_page: { type: integer }
     WebTransitionRequest:
       type: object
       required: [until]
@@ -2147,6 +2256,39 @@ paths:
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
         "500": { $ref: "#/components/responses/Err" }
+  /v1/profiles/{name}:
+    get:
+      x-scope: admin
+      parameters: [{ name: name, in: path, required: true, schema: { type: string } }]
+      description: |
+        The page of an application: every key of the profile with where its value comes from
+        (secrets are "***"), who it includes, the rules of the fields it sees, its technical
+        login and the number of people in its copy.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ProfileView" } } } }
+        "404": { $ref: "#/components/responses/Err" }
+  /v1/profiles/{name}/users:
+    get:
+      x-scope: admin
+      description: |
+        A page of the people of the copy of a profile with how each is included and the fields of
+        [web.admin] user_fields. 409 not_replica for a profile without a copy.
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string } }
+        - { name: q, in: query, schema: { type: string, maxLength: 256 }, description: "a part of the account name, the UPN, the DN or a field" }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PeoplePage" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /v1/apps/logins:
+    get:
+      x-scope: admin
+      description: The technical logins of the applications; the password is never returned.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TechLogin" } } } } }
   /v1/profiles/{name}/test:
     post:
       x-scope: admin
@@ -3268,6 +3410,38 @@ paths:
       description: The profiles. Role viewer.
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/WebApp" } } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/apps/{profile}:
+    get:
+      x-scope: web:admin
+      parameters: [{ name: profile, in: path, required: true, schema: { type: string } }]
+      description: The page of an application, as GET /v1/profiles/{name}. Role viewer.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebAppPage" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/apps/{profile}/test:
+    post:
+      x-scope: web:admin
+      parameters: [{ name: profile, in: path, required: true, schema: { type: string } }]
+      description: |
+        Runs a test search of an application, as POST /v1/profiles/{name}/test; a targeted decoy
+        entry is reported as "***". Role admin; emits admin_action app_test.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/TestRequest" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TestResponse" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/logins:
+    get:
+      x-scope: web:admin
+      description: The technical logins of the applications, as GET /v1/apps/logins. Role viewer.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TechLogin" } } } } }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
   /v1/web/admin/apps/{profile}/transition:

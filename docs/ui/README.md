@@ -132,7 +132,7 @@ user page follow it from Stage 31.
 ## Stage 31: pages not built yet
 
 `mockups/stage-31/en/` and `mockups/stage-31/uk/` hold the new and changed pages of Stage 31 (`SPEC.md` §32) under the same rules as the other mockups.
-The part that builds a page copies its file into `mockups/en/` and `mockups/uk/`, in place of the file of the same name where there is one, and the tests compare the page with it; the files of 31d and 31e are there. The overview of 31e is drawn there as `admin-overview-servers.html`, next to the overview with a held snapshot.
+The part that builds a page copies its file into `mockups/en/` and `mockups/uk/`, in place of the file of the same name where there is one, and the tests compare the page with it; the files of 31d, 31e and 31f are there. The pages of 31f are drawn into the existing mockups with their sample data (`admin-users.html`, `admin-users-standalone.html`, `admin-user.html`, `admin-user-actions.html`), and the date of birth is in every mockup of the form and of the card of a user of `standalone`. The overview of 31e is drawn there as `admin-overview-servers.html`, next to the overview with a held snapshot.
 In the Ukrainian texts the web interface of administrators is «консоль адміністратора» (§32.8).
 
 | File | Part | What it shows |

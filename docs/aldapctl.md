@@ -42,6 +42,9 @@ usage error.
 | `config get [--out FILE [--force]]` | `GET /v1/config` (secrets `***`) |
 | `config set <file>` * | `PUT /v1/config` (validate, backup, atomic write, reload) |
 | `config validate <file>` | `PUT /v1/config?dry_run=true` |
+| `profile show <profile> [--json]` | `GET /v1/profiles/{name}`: the name for people, every key with where its value comes from (`file`, `environment`, `default`, `console`; secrets `***`), who the application includes, the rules of the fields it sees, its technical login and the number of people in its copy |
+| `profile users <profile> [--search TEXT] [--page N] [--json]` | `GET /v1/profiles/{name}/users`: a page of 50 people of the copy with the access, the block, how each is included and the fields of `[web.admin] user_fields`; `409 not_replica` without a copy |
+| `app logins [--json]` | `GET /v1/apps/logins`: the technical logins of the applications with the DN, where it is set, the last login and the refusals of the last day, recorded since the start of the service; the password is never shown |
 | `test <profile> --filter F [--base DN] [--scope base\|one\|sub] [--attrs a,b] [--size-limit N]` | `POST /v1/profiles/{name}/test` |
 | `sync <profile>` * | `POST /v1/profiles/{name}/sync` |
 | `sync review <profile> [--json]` | `GET /v1/sync/{profile}/held` |
@@ -83,6 +86,7 @@ usage error.
 | `dir field set <name> --attr NAME=VALUE …` * | `PATCH /v1/dir/fields/{name}`; a new type of a field with values asks once more with the number of entries and sends it as `confirm` |
 | `dir field delete <name>` * | `DELETE /v1/dir/fields/{name}`; a field with values asks once more with the number of entries and is marked deleted |
 | `dir field restore <name>` * | `POST /v1/dir/fields/{name}/restore` |
+| `dir field adopt dateOfBirth [--config FILE] [--json]` * | offline, aldap stopped: moves the values of a custom field named `dateOfBirth` into the built-in field (docs/standalone.md «Date of birth») |
 | `dir import --file FILE [--file-format ldif\|csv] [--unit UNIT] [--update] [--apply] [--json]` * | `POST /v1/dir/import`: prints the check; with `--apply` asks to confirm what it does and sends the confirmation of the check |
 | `dir import --source [--update] [--apply] [--json]` * | the same for the server of `[migration]` |
 | `dir apply --file FILE [--file-format ldif\|csv] [--unit UNIT] [--json]`, `dir apply --source [--json]` * | `dir import --update --apply` |

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.41.0]
+- Stage 31f: applications and people (SPEC §32.9). `profile.<name>.title` names an application for people. The page of an application shows every key with where its value comes from (file, environment, default, console; secrets and decoy accounts hidden), who the application includes, the rules of the fields it sees, its technical login, the people of its copy with search and how each is included, and the test of a search (role `admin`, `admin_action` `app_test`). The tab «Technical logins» lists the DN, where it is set, the last login and the refusals of the last day; the password is never shown.
+- API `GET /v1/profiles/{name}`, `GET /v1/profiles/{name}/users`, `GET /v1/apps/logins`; web API `GET apps/{profile}`, `GET logins`, `POST apps/{profile}/test`; `aldapctl profile show`, `profile users`, `app logins`. The list and the card of users show the applications of each account.
+- `[web.admin] user_fields` (SPEC §32.10): the attributes of a person the console shows, read from the directory copies (default `displayName`, `mail`; at most 16; no attribute of a password); `aldap check` warns about one no copy keeps.
+- `standalone`: the date of birth `dateOfBirth` (SPEC §25.3) in the form and the card of a user, over LDAP as `YYYYMMDD`, in imports and in the copy of a person's data. A custom field of that name stops the start until `aldapctl dir field adopt dateOfBirth` moves its values.
+
 ## [0.40.0]
 - Stage 31e: disabled accounts and traces of activity (SPEC §32.3). The copies of `vault` and the selection of administrators leave out the accounts disabled in the directory or past their end; `include_disabled = true` of a profile or of `[web.admin]` keeps them. The default filter of a `kind = "ad"` profile selects enabled person accounts. The store keeps a mark of activity of each account (schema 10). An account that leaves every copy and the selection without traces leaves the store with the same sync (`data_deleted`, kind `accounts`); one with traces gets a record of lost access, looked up in the directory, and its binds are refused with `disabled` or `expired`.
 - «Administrators» shows one table per role with the last sign-in to the console and «Lost access»; «Users» lists the accounts that lost access with traces. API `GET /v1/admins/lost` and `aldapctl admins lost`; web API `GET admins/lost`.

@@ -218,7 +218,8 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
 | `POST baseline/learn` | admin | yes |
 | `GET blocks` | viewer | |
 | `GET events` (`since`, `limit`, `types`, `tail`) | viewer | |
-| `GET apps` | viewer | |
+| `GET apps`, `GET apps/{profile}`, `GET logins` | viewer | |
+| `POST apps/{profile}/test` | admin | |
 | `PUT apps/{profile}/transition`, `DELETE apps/{profile}/transition` | admin | yes |
 | `POST apps/{profile}/sync` | operator | |
 | `GET admins`, `GET admins/lost` | viewer | |
@@ -261,6 +262,13 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
 - `POST apps/{profile}/sync` asks the copy of the profile for a sync now → `204`; `409
   not_replica` without `cache.mode = "replica"`. The outcome is `replica_synced` or
   `replica_sync_failed`.
+- `GET apps/{profile}` is the page of an application as `GET /v1/profiles/{name}` gives it, with
+  the fields of `GET apps`; `GET logins` lists the technical logins as `GET /v1/apps/logins`.
+- `POST apps/{profile}/test` runs a test search as `POST /v1/profiles/{name}/test` and records
+  `admin_action` `app_test`; a targeted decoy entry is reported as `"***"`.
+- `GET users` and `GET users/{account}` add `apps` (the applications of the account and how it is
+  included) and `fields` (`[web.admin] user_fields`, read from the copies); the list has them for
+  the accounts of the returned page only.
 - `GET admins/lost` lists the accounts that lost their role and have traces of activity
   (docs/vault.md «Disabled accounts and lost access»), the latest first.
 - `POST upstreams/check` checks every directory server at once with the service account (SPEC

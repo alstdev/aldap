@@ -226,8 +226,9 @@ request downloaded), `deletion_postpone` (a step of the planned deletion postpon
 register of processing downloaded) and `backup_mark` (the backup of the store marked), and
 for the protection and the servers `upstream_check` (the directory servers checked at once),
 `lock` (an address or an account locked by hand), `lockdown_on` and `lockdown_off` (the
-protection mode turned on or off), `sync_start` (a sync of the copy of a profile started)
-and `baseline_learn` (the usual activity learned again).
+protection mode turned on or off), `sync_start` (a sync of the copy of a profile started),
+`baseline_learn` (the usual activity learned again) and `app_test` (a test search of an
+application run in the console; `target` is the profile).
 `target` is the account, `ip:<address>` or
 `account:<name>` of a lock, the profile, the changed keys, the time of learning of
 `baseline_learn` (`24h0m0s`), empty for `upstream_check`, `lockdown_on` and `lockdown_off`, the DN of a unit, user or group, for

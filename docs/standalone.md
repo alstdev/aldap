@@ -204,10 +204,23 @@ renaming change the DN, never the `entryUUID`.
 | `title`, `departmentNumber`, `o`, `employeeNumber` | up to 256 characters |
 | `description` | up to 1024 characters |
 | `preferredLanguage` | a language tag such as `uk` or `en-GB` |
+| `dateOfBirth` | a date from 1900-01-01 to today, given as `1990-05-14` or `19900514`; LDAP returns `19900514`; only an administrator changes it |
 | `disabled`, `expires` | the state of the account; `expires` in RFC 3339 form, empty for never |
 
 Texts are one line without control characters; spaces around values are removed. A new account has
 no password.
+
+#### Date of birth
+
+`dateOfBirth` is a built-in field (SPEC §25.3). A custom field of that name, described before the
+field became built-in, stops the start of `aldap` with the message to run
+`aldapctl dir field adopt dateOfBirth` (with `aldap` stopped; it opens the store itself). The
+command moves each single valid date into the built-in field; the values it cannot move — several
+values, not a date, out of range, a value of a group — stay in the custom field, renamed
+`dateOfBirth-old` (or `dateOfBirth-old-2` and so on when the name is taken), and the command lists
+them. The definition is removed when nothing is left in it. Every change is in the history of the
+entry. A second run finds nothing to do. When the store opens later with Keyholder, the directory
+stays unavailable with the same message until the command is run.
 
 ### Groups
 
@@ -367,7 +380,7 @@ custom fields and password hashes into the own directory. Files up to 10 MiB.
 | In the file | Here |
 |---|---|
 | `organizationalUnit` | a unit; the units of a DN follow its path without the root of the tree (the leading `dc`, `o`, `c`, `l`, `st`), so a container such as `cn=Users` becomes a unit of that name |
-| `inetOrgPerson`, `person`, `organizationalPerson`, `posixAccount`, `user`, `account`, `shadowAccount` | a user: `uid` (or `sAMAccountName`), names, `mail`, phones, `title`, `departmentNumber` (or `department`), `o` (or `company`), `employeeNumber` (or `employeeID`), `description`, `preferredLanguage`, `uidNumber`, `homeDirectory`, `loginShell`, `sshPublicKey` |
+| `inetOrgPerson`, `person`, `organizationalPerson`, `posixAccount`, `user`, `account`, `shadowAccount` | a user: `uid` (or `sAMAccountName`), names, `mail`, phones, `title`, `departmentNumber` (or `department`), `o` (or `company`), `employeeNumber` (or `employeeID`), `description`, `preferredLanguage`, `uidNumber`, `homeDirectory`, `loginShell`, `sshPublicKey`, `dateOfBirth` (or `schacDateOfBirth`, `birthDate`) |
 | `groupOfNames`, `groupOfUniqueNames`, `posixGroup`, `group`, `groupOfMembers` | a group: `cn`, `description`, `gidNumber`; members from `member`, `uniqueMember` and `memberUid`, nested groups included |
 | an attribute named like a custom field of the same kind | the custom field |
 | `nsAccountLock: true`, `userAccountControl` with the flag «disabled», `pwdAccountLockedTime: 000001010000Z` | the user is disabled |
