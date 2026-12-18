@@ -681,6 +681,34 @@ func (f *fakeCore) AdminTOTPReset(_ context.Context, who core.Caller, account st
 	return nil
 }
 
+func (f *fakeCore) AdminAppPasswordRevoke(_ context.Context, who core.Caller, account, profile string) error {
+	what := profile
+	if what == "" {
+		what = "all"
+	}
+	if err := f.act(who, "app-password-revoke "+account+" "+what, core.RoleOperator, true); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, ok := f.cards[account]
+	if !ok {
+		return coreError(http.StatusNotFound, "not_found")
+	}
+	kept := c.AppPasswords[:0:0]
+	for _, a := range c.AppPasswords {
+		if profile != "" && a.Profile != profile {
+			kept = append(kept, a)
+		}
+	}
+	if profile != "" && len(kept) == len(c.AppPasswords) {
+		return coreError(http.StatusNotFound, "not_found")
+	}
+	c.AppPasswords = kept
+	f.cards[account] = c
+	return nil
+}
+
 func (f *fakeCore) AdminCheckUpstreams(_ context.Context, who core.Caller) error {
 	return f.act(who, "check-upstreams", core.RoleAdmin, false)
 }

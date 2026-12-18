@@ -33,6 +33,9 @@ const (
 	ActionSyncApprove     = "sync_approve"
 	ActionSyncReject      = "sync_reject"
 	ActionUpstreamCheck   = "upstream_check"
+	// ActionAppPasswordRevoke revokes one or every password of
+	// applications of an account (SPEC §31.5).
+	ActionAppPasswordRevoke = "app_password_revoke"
 )
 
 // Filters of the list of users (SPEC §21.3).
@@ -77,6 +80,10 @@ type Panel interface {
 	// of the console with the given role: for an account with a role in
 	// the console only the role admin may (SPEC §32.1).
 	UserTOTPResetAs(ctx context.Context, account, by, role string) error
+	// UserAppPasswordRevoke revokes the password of the application of
+	// profile, or every one with profile "" (SPEC §31.5), and returns how
+	// many.
+	UserAppPasswordRevoke(ctx context.Context, account, profile, by string) (int, error)
 	Locks() []Lock
 	Unlock(target, key string) error
 	Blocks() ([]api.Block, error)
@@ -309,6 +316,9 @@ type UserCard struct {
 	// CaptureUntil is the end of keeping passwords at sign-in, for a moved
 	// user without a password while it runs.
 	CaptureUntil *time.Time `json:"capture_until,omitempty"`
+	// AppPasswords are the passwords of applications of the account
+	// (SPEC §31.5); never a password or a hash.
+	AppPasswords []api.UserAppPassword `json:"app_passwords,omitempty"`
 }
 
 // PasswordInfo is how the own password was set; never the hash.
@@ -645,6 +655,29 @@ func (s *Server) handleUserLinkRevoke(w http.ResponseWriter, r *http.Request, c 
 func (s *Server) handleUserTOTPReset(w http.ResponseWriter, r *http.Request, c *call) {
 	acct := c.params["account"]
 	s.change(w, c, ActionTOTPReset, acct, func(p Panel) error { return p.UserTOTPResetAs(r.Context(), acct, c.sess.account, c.sess.role) })
+}
+
+func (s *Server) handleUserAppPasswordRevoke(w http.ResponseWriter, r *http.Request, c *call) {
+	acct, profile := c.params["account"], c.params["profile"]
+	s.change(w, c, ActionAppPasswordRevoke, acct, func(p Panel) error {
+		_, err := p.UserAppPasswordRevoke(r.Context(), acct, profile, c.sess.account)
+		return err
+	})
+}
+
+func (s *Server) handleUserAppPasswordsRevoke(w http.ResponseWriter, r *http.Request, c *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	acct := c.params["account"]
+	n, err := p.UserAppPasswordRevoke(r.Context(), acct, "", c.sess.account)
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	s.action(c, ActionAppPasswordRevoke, acct)
+	writeJSON(w, api.AppPasswordsRevoked{Revoked: n})
 }
 
 func (s *Server) handleLocks(w http.ResponseWriter, _ *http.Request, _ *call) {

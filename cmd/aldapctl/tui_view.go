@@ -116,6 +116,9 @@ func (m *model) tabBar(w int) string {
 func (m *model) statusLine(w int) string {
 	style := lipgloss.NewStyle().MaxWidth(w)
 	switch {
+	case m.help:
+		// The help takes the whole body; how to close it is told here.
+		return m.st.dim.Render(fit("Keys: ? or esc closes the help", w))
 	case m.confirm != nil:
 		return style.Render(m.st.warn.Render(fit(m.confirm.prompt+" [y/n]", w)))
 	case m.inKind != inputNone:
@@ -133,7 +136,8 @@ func (m *model) statusLine(w int) string {
 	return m.st.dim.Render(fit(hint, w))
 }
 
-// helpView lists every key in two columns.
+// helpView lists every key in two columns from the first line of the
+// body; how to close the help is on the status line.
 func (m *model) helpView(w, h int) []string {
 	left, right := helpLayout()
 	// A title line is marked, so the sections need no blank lines between
@@ -165,7 +169,7 @@ func (m *model) helpView(w, h int) []string {
 	}
 	l, r := col(left), col(right)
 	half := w / 2
-	out := []string{m.st.header.Render(fit("Keys (? or esc closes the help)", w))}
+	out := make([]string, 0, max(len(l), len(r)))
 	for i := 0; i < max(len(l), len(r)); i++ {
 		a, aw := cell(l, i, half-1)
 		b, _ := cell(r, i, w-half)
@@ -357,7 +361,7 @@ func (m *model) lockRows() listRows {
 }
 
 func (m *model) userRows() listRows {
-	lr := listRows{title: "Accounts   enter show  n new  e edit  b block  u unblock  l/L link  t 2FA off", header: "ACCOUNT\tACCESS\tBLOCKED\tOWN PASSWORD\t2FA\tLINK UNTIL\tPROFILES",
+	lr := listRows{title: "Accounts  enter show  n/e new/edit  b/u (un)block  l/L link  t 2FA off  a app pw", header: "ACCOUNT\tACCESS\tBLOCKED\tOWN PASSWORD\t2FA\tLINK UNTIL\tPROFILES",
 		empty: "no accounts: no profile has a copy of the directory yet", tab: tabUsers}
 	if m.usersErr != "" {
 		lr.empty = "accounts are not available: " + m.usersErr

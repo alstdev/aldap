@@ -82,7 +82,7 @@ type dirUserPage struct {
 }
 
 // dirCardOpen are the forms of the card shown open.
-var dirCardOpen = map[string]bool{openBlock: true, openApp: true, openKey: true, openDelete: true}
+var dirCardOpen = map[string]bool{openBlock: true, openApp: true, openKey: true, openDelete: true, openAppPasswords: true}
 
 func (h *Handler) dirUser(w http.ResponseWriter, r *http.Request) {
 	p, ok := h.dirPanel(w, r)
@@ -92,11 +92,12 @@ func (h *Handler) dirUser(w http.ResponseWriter, r *http.Request) {
 	in := r.URL.Query()
 	id, open := in.Get("id"), in.Get("open")
 	logN, logOK := logPage(in)
-	if id == "" || !idOK(id) || (open != "" && !dirCardOpen[open]) || !logOK {
+	profile, profileOK := cardProfile(in, open)
+	if id == "" || !idOK(id) || (open != "" && !dirCardOpen[open]) || !logOK || !profileOK {
 		h.Fail(w, r, http.StatusNotFound)
 		return
 	}
-	h.dirCard(w, r, p, id, cardState{Open: open, LogPage: logN}, dirCardState{}, http.StatusOK)
+	h.dirCard(w, r, p, id, cardState{Open: open, LogPage: logN, Profile: profile}, dirCardState{}, http.StatusOK)
 }
 
 // rdnValue returns the value of the first part of a DN: developers for

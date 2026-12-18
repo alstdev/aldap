@@ -124,6 +124,9 @@ type opts struct {
 	source     bool
 	// The people of an application (profile users).
 	page int
+	// Every password of applications of an account (user
+	// app-password-revoke).
+	all bool
 	// Personal data (privacy commands).
 	texts         string
 	noticeVersion int
@@ -207,6 +210,7 @@ var optFlagDocs = map[string]flagDoc{
 	"search":        {"search", "TEXT", "only entries whose names or mail address contain TEXT"},
 	"deleted":       {"deleted", "", "only entries marked for deletion"},
 	"page":          {"page", "N", "page of the list, from 1 (default 1)"},
+	"all":           {"all", "", "every password of applications of the account instead of one profile"},
 	"file":          {"file", "FILE", "LDIF or CSV file to import, at most 10 MiB"},
 	"file-format":   {"file-format", "FMT", "ldif or csv (default: by the extension of --file)"},
 	"unit":          {"unit", "UNIT", "import every entry into this unit: name, DN or entryUUID (default: the units of the file)"},
@@ -269,6 +273,8 @@ var commands = []command{
 	{name: "user link", args: "<account>", summary: "create the link code for setting an own password; shown once", mutating: true, min: 1, max: 1, run: cmdUserLink},
 	{name: "user link-revoke", args: "<account>", summary: "revoke the valid link code of an account", mutating: true, min: 1, max: 1, run: cmdUserLinkRevoke},
 	{name: "user totp-reset", args: "<account>", summary: "disconnect the 2FA of an account", mutating: true, min: 1, max: 1, run: cmdUserTOTPReset},
+	{name: "user app-passwords", args: "<account>", summary: "passwords of applications of an account: application, how set, when set and last used; never a password", flags: []string{"json"}, min: 1, max: 1, run: cmdUserAppPasswords},
+	{name: "user app-password-revoke", args: "<account> [<profile>]", summary: "revoke the password of one application of an account, or of all with --all; one of the two is required", mutating: true, flags: []string{"all"}, min: 1, max: 2, run: cmdUserAppPasswordRevoke},
 	{name: "user block", args: "<account>", summary: "block an account in every profile until removed or --for has passed", mutating: true, flags: []string{"reason", "for"}, min: 1, max: 1, run: cmdUserBlock},
 	{name: "user unblock", args: "<account>", summary: "remove the ALDAP block of an account", mutating: true, min: 1, max: 1, run: cmdUserUnblock},
 	{name: "admins", summary: "administrators of the admin console from the directory: role, access, console password, 2FA, last sign-in", flags: []string{"json"}, run: cmdAdmins},
@@ -452,6 +458,7 @@ func newFlagSet(o *opts) *flag.FlagSet {
 	fs.StringVar(&o.parent, "parent", "", "")
 	fs.BoolVar(&o.deleted, "deleted", false, "")
 	fs.IntVar(&o.page, "page", 0, "")
+	fs.BoolVar(&o.all, "all", false, "")
 	fs.StringVar(&o.file, "file", "", "")
 	fs.StringVar(&o.fileFormat, "file-format", "", "")
 	fs.StringVar(&o.unit, "unit", "", "")

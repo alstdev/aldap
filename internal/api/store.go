@@ -61,6 +61,12 @@ type Vault interface {
 	UserLinkRevoke(ctx context.Context, account, by string) error
 	// UserTOTPReset disconnects the 2FA of an account.
 	UserTOTPReset(ctx context.Context, account, by string) error
+	// UserAppPasswords lists the passwords of applications of an account
+	// (SPEC §31.5), never a password or a hash.
+	UserAppPasswords(ctx context.Context, account string) ([]UserAppPassword, error)
+	// UserAppPasswordRevoke revokes the password of the application of
+	// profile, or every one with profile "", and returns how many.
+	UserAppPasswordRevoke(ctx context.Context, account, profile, by string) (int, error)
 	// UserLog returns a page of the log of actions with personal data of
 	// an account (SPEC §27.6).
 	UserLog(ctx context.Context, account string, offset, limit int) (PrivacyLog, error)

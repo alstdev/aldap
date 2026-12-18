@@ -245,6 +245,11 @@ func (d *daemon) passwordInfo(card *webapi.UserCard, ca *copyAccount) error {
 		until := c.Until().UTC()
 		card.CaptureUntil = &until
 	}
+	apps, err := d.appPasswordList(v, card.Key)
+	if err != nil {
+		return err
+	}
+	card.AppPasswords = apps
 	return nil
 }
 

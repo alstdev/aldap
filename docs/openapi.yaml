@@ -481,6 +481,7 @@ components:
                 must_change: { type: boolean, description: "it breaks the password policy or is breached; the user page asks for a new one" }
             moved: { type: boolean, description: "a user moved from another directory (standalone)" }
             capture_until: { type: string, format: date-time, description: "for a moved user without a password while passwords are kept at sign-in: until then" }
+            app_passwords: { type: array, items: { $ref: "#/components/schemas/UserAppPassword" }, description: "passwords of the applications of the account; absent without one (SPEC §31.5)" }
     WebBlockRequest:
       type: object
       required: [reason]
@@ -560,6 +561,17 @@ components:
         last_login: { type: string, format: date-time, description: the last successful sign-in since the service started }
         failures_day: { type: integer, description: refused sign-ins of the last day }
         since: { type: string, format: date-time, description: the start of the record (the start of the service) }
+    UserAppPassword:
+      type: object
+      required: [profile, title, kind, set, unused]
+      description: a password of an application of an account; never the password or its hash
+      properties:
+        profile: { type: string }
+        title: { type: string, description: the name of the application for people; the profile name without one }
+        kind: { type: string, enum: [generated, own] }
+        set: { type: string, format: date-time }
+        last: { type: string, format: date-time, description: the last sign-in with it; absent before the first }
+        unused: { type: boolean, description: the profile no longer takes passwords of applications or is gone }
     ProfileView:
       description: The page of an application; no secret and no password.
       allOf:
@@ -1026,6 +1038,33 @@ components:
         merged: { type: boolean, description: "show that the 2FA of the admin console and of this page became one; totp/merged closes the notice" }
         directory: { $ref: "#/components/schemas/PortalDirectory" }
         privacy: { $ref: "#/components/schemas/PortalPrivacy" }
+        app_passwords: { type: array, items: { $ref: "#/components/schemas/PortalAppPassword" }, description: "the applications of the person that take a password of their own; absent without one (SPEC §31.4)" }
+    PortalAppPassword:
+      type: object
+      required: [profile, title, mode, only]
+      description: An application of the person with a password of its own; never the password or its hash.
+      properties:
+        profile: { type: string }
+        title: { type: string, description: the name of the application for people }
+        mode: { type: string, enum: [generated, own], description: "generated: made by the core and shown once; own: chosen by the person" }
+        only: { type: boolean, description: "the application takes only this password, not the own one" }
+        set: { type: string, format: date-time, description: when the password was set; absent without one }
+        last: { type: string, format: date-time, description: the last sign-in with it; absent before the first }
+    PortalAppPasswordRequest:
+      type: object
+      required: [profile, current]
+      properties:
+        profile: { type: string }
+        current: { type: string, description: the current own password }
+        code: { type: string, description: 2FA code; needed when 2FA is connected }
+    PortalAppPasswordSetRequest:
+      type: object
+      required: [profile, current, password]
+      properties:
+        profile: { type: string }
+        current: { type: string, description: the current own password }
+        code: { type: string, description: 2FA code; needed when 2FA is connected }
+        password: { type: string, description: the password of the application the person chose }
     PortalPrivacy:
       type: object
       required: [requests, answered, changes, change_days]
@@ -1391,7 +1430,7 @@ components:
         code: { type: string, enum: [policy] }
         rules:
           type: array
-          items: { type: string, enum: [min_length, max_length, require_upper, require_lower, require_digit, require_symbol, ascii_only, encoding, deny_username, breached, history] }
+          items: { type: string, enum: [min_length, max_length, require_upper, require_lower, require_digit, require_symbol, ascii_only, encoding, deny_username, breached, history, main_password] }
     WebOverview:
       type: object
       required: [mode, version, upstreams, replicas, store, blocks, locks, lock_accounts, lock_addresses, users, guard_percent, apps, events, warnings]
@@ -2228,6 +2267,40 @@ paths:
       description: Disconnects the 2FA of an account; 404 when it has none.
       responses:
         "204": { description: reset }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/users/{account}/app-passwords:
+    parameters:
+      - { name: account, in: path, required: true, schema: { type: string }, description: "account name, UPN (mail), upstream DN or account key" }
+    get:
+      x-scope: admin
+      description: The passwords of applications of an account (SPEC §31.5); never a password or a hash.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/UserAppPassword" } } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    delete:
+      x-scope: admin
+      description: Revokes every password of applications of an account; app_password_revoked for each.
+      responses:
+        "200": { description: revoked, content: { application/json: { schema: { type: object, required: [revoked], properties: { revoked: { type: integer } } } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/users/{account}/app-passwords/{profile}:
+    parameters:
+      - { name: account, in: path, required: true, schema: { type: string }, description: "account name, UPN (mail), upstream DN or account key" }
+      - { name: profile, in: path, required: true, schema: { type: string, maxLength: 128 } }
+    delete:
+      x-scope: admin
+      description: Revokes the password of the application of a profile; 404 when the account has none.
+      responses:
+        "204": { description: revoked }
         "400": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
@@ -3420,6 +3493,32 @@ paths:
       description: Disconnects 2FA of the account. Role operator; sensitive action.
       responses:
         "204": { description: disconnected }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/users/{account}/app-passwords:
+    delete:
+      x-scope: web:admin
+      parameters: [{ name: account, in: path, required: true, schema: { type: string, maxLength: 512 }, description: "sAMAccountName, userPrincipalName, uid, mail or the upstream DN, percent-encoded" }]
+      description: Revokes every password of an application of the account (SPEC §31.5). Role operator; sensitive action.
+      responses:
+        "200": { description: revoked, content: { application/json: { schema: { type: object, required: [revoked], properties: { revoked: { type: integer } } } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/users/{account}/app-passwords/{profile}:
+    delete:
+      x-scope: web:admin
+      parameters:
+        - { name: account, in: path, required: true, schema: { type: string, maxLength: 512 }, description: "sAMAccountName, userPrincipalName, uid, mail or the upstream DN, percent-encoded" }
+        - { name: profile, in: path, required: true, schema: { type: string, maxLength: 128 } }
+      description: Revokes the password of one application of the account (SPEC §31.5); 404 when it has none. Role operator; sensitive action.
+      responses:
+        "204": { description: revoked }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
@@ -4824,6 +4923,53 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebEnrolment" } } } }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/app-passwords/generate:
+    post:
+      x-scope: web:portal
+      description: |
+        Makes a new password of an application with app_password = "generated" and returns it:
+        this answer is the only place it is shown (Cache-Control no-store). The current own
+        password and, with 2FA, a code confirm it; a wrong password and a wrong code are one
+        403 invalid_credentials and count as a failed sign-in. 404 for a profile that is not
+        one of the applications of the person, 400 for one that takes an own password.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalAppPasswordRequest" } } } }
+      responses:
+        "200": { description: the password, content: { application/json: { schema: { type: object, required: [password], properties: { password: { type: string } } } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/app-passwords/set:
+    post:
+      x-scope: web:portal
+      description: |
+        Keeps the password the person chose for an application with app_password = "own", by
+        the password policy; the own password is refused with the rule main_password. Confirmed
+        as generate; the code is used up only for a password that is kept.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalAppPasswordSetRequest" } } } }
+      responses:
+        "204": { description: kept }
+        "400": { $ref: "#/components/responses/Policy" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/app-passwords/revoke:
+    post:
+      x-scope: web:portal
+      description: Revokes the password of an application of the person; confirmed as generate. 404 when it has none.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalAppPasswordRequest" } } } }
+      responses:
+        "204": { description: revoked }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
   /v1/web/portal/totp/merged:

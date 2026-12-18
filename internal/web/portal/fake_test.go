@@ -821,3 +821,74 @@ func (f *fakeCore) PortalDetails(_ context.Context, who core.Caller, fields map[
 	d.Version++
 	return nil
 }
+
+// testAppPassword is the password the fake generates for an application.
+const testAppPassword = "Fake-app-words-staple-7"
+
+// appStep checks the own password and the code of a change of a password
+// of an application, then the application, as the core does.
+func (f *fakeCore) appStep(who core.Caller, call, profile, password, code string) (*core.PortalAppPassword, error) {
+	if err := f.note(who, call+" "+profile); err != nil {
+		return nil, err
+	}
+	if err := f.signedInStep(who); err != nil {
+		return nil, err
+	}
+	if password != f.password || (f.account.TOTP && code != testCode) {
+		return nil, coreError(http.StatusForbidden, "invalid_credentials")
+	}
+	for i := range f.account.AppPasswords {
+		if a := &f.account.AppPasswords[i]; a.Profile == profile {
+			return a, nil
+		}
+	}
+	return nil, coreError(http.StatusNotFound, "not_found")
+}
+
+func (f *fakeCore) PortalAppGenerate(_ context.Context, who core.Caller, profile, current, code string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	a, err := f.appStep(who, "app-generate", profile, current, code)
+	if err != nil {
+		return "", err
+	}
+	if a.Mode != core.AppGenerated {
+		return "", coreError(http.StatusBadRequest, "invalid")
+	}
+	a.Set, a.Last = ptr(testNow), nil
+	return testAppPassword, nil
+}
+
+func (f *fakeCore) PortalAppSet(_ context.Context, who core.Caller, profile, current, code, _ string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	a, err := f.appStep(who, "app-set", profile, current, code)
+	if err != nil {
+		return err
+	}
+	if a.Mode != core.AppOwn {
+		return coreError(http.StatusBadRequest, "invalid")
+	}
+	if len(f.broken) != 0 {
+		return &core.Error{Status: http.StatusBadRequest, Code: "policy", Message: "text of the core, never shown", Rules: f.broken}
+	}
+	a.Set, a.Last = ptr(testNow), nil
+	return nil
+}
+
+func (f *fakeCore) PortalAppRevoke(_ context.Context, who core.Caller, profile, current, code string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	a, err := f.appStep(who, "app-revoke", profile, current, code)
+	if err != nil {
+		return err
+	}
+	if a.Set == nil {
+		return coreError(http.StatusNotFound, "not_found")
+	}
+	a.Set, a.Last = nil, nil
+	return nil
+}
+
+// ptr returns a pointer to v.
+func ptr[T any](v T) *T { return &v }

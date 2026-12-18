@@ -22,6 +22,8 @@ Commands:
   user link <account>            create the link code for setting an own password; shown once *
   user link-revoke <account>     revoke the valid link code of an account *
   user totp-reset <account>      disconnect the 2FA of an account *
+  user app-passwords <account>   passwords of applications of an account: application, how set, when set and last used; never a password
+  user app-password-revoke <account> [<profile>] revoke the password of one application of an account, or of all with --all; one of the two is required *
   user block <account>           block an account in every profile until removed or --for has passed *
   user unblock <account>         remove the ALDAP block of an account *
   admins                         administrators of the admin console from the directory: role, access, console password, 2FA, last sign-in
@@ -123,6 +125,7 @@ Connection flags (default: the local IPC socket, no token):
 
 Command flags:
   --account              treat the key as an account even if it looks like an IP address
+  --all                  every password of applications of the account instead of one profile
   --answer TEXT          the answer the person sees, at most 2000 characters
   --apply                import after the check is confirmed (default: only the check)
   --attr NAME=VALUE      set an attribute of the entry; repeat for more; an empty value clears it

@@ -390,6 +390,9 @@ type cardState struct {
 	ReasonError, UntilError string
 	// LogPage is the page of the log of actions with personal data.
 	LogPage int
+	// Profile is the application whose password the open confirmation
+	// revokes; "" with openAppPasswords: every password.
+	Profile string
 }
 
 // userPage is the data of the card of an account (SPEC §21.3).
@@ -432,8 +435,14 @@ type userPage struct {
 	Console *consoleView
 	// Left reports an account with traces of activity that left every
 	// copy: its card offers no password or app actions.
-	Left    bool
-	History []historyView
+	Left bool
+	// AppPasswords are the passwords of the applications of the account;
+	// AppUnused reports one the application no longer takes, RevokeTitle
+	// names the application of the open confirmation.
+	AppPasswords []userAppPasswordView
+	AppUnused    bool
+	RevokeTitle  string
+	History      []historyView
 	// Created is the link this request created, shown once;
 	// ConsoleCreated the same for a console link.
 	Created        *linkView
@@ -509,11 +518,12 @@ func (h *Handler) user(w http.ResponseWriter, r *http.Request) {
 	in := r.URL.Query()
 	account, open := in.Get("account"), in.Get("open")
 	logN, logOK := logPage(in)
-	if account == "" || len(account) > maxAccountLen || (open != "" && open != openBlock && open != openApp) || !logOK {
+	profile, profileOK := cardProfile(in, open)
+	if account == "" || len(account) > maxAccountLen || (open != "" && open != openBlock && open != openApp && open != openAppPasswords) || !logOK || !profileOK {
 		h.Fail(w, r, http.StatusNotFound)
 		return
 	}
-	h.card(w, r, base, account, cardState{Open: open, LogPage: logN}, http.StatusOK)
+	h.card(w, r, base, account, cardState{Open: open, LogPage: logN, Profile: profile}, http.StatusOK)
 }
 
 // card writes the card of an account.
@@ -602,6 +612,7 @@ func (p *userPage) account(card *core.UserCard) {
 		}
 		p.History = append(p.History, v)
 	}
+	p.appPasswords(card.AppPasswords)
 }
 
 // dateValue writes a day as the value of a date field.

@@ -60,7 +60,7 @@ var (
 	keyCancel   = bind([]string{"esc"}, "esc", "cancel the input")
 
 	// The Users tab: the actions of `aldapctl user`.
-	keyUserShow    = bind([]string{"enter"}, "enter", "show the account")
+	keyUserShow    = bind([]string{"enter"}, "enter", "show account, app passwords")
 	keyUserNew     = bind([]string{"n"}, "n", "new user in $EDITOR")
 	keyUserEdit    = bind([]string{"e"}, "e", "edit the user in $EDITOR")
 	keyUserBlock   = bind([]string{"b"}, "b", "block here (confirm)")
@@ -68,6 +68,8 @@ var (
 	keyUserLink    = bind([]string{"l"}, "l", "password link (confirm)")
 	keyUserRevoke  = bind([]string{"L"}, "L", "revoke the password link (confirm)")
 	keyUserTOTP    = bind([]string{"t"}, "t", "disconnect 2FA (confirm)")
+	// keyUserAppPassword asks for a profile, or --all.
+	keyUserAppPassword = bind([]string{"a"}, "a", "revoke app password (confirm)")
 
 	// Lines of the help that stand for two keys each, so that the help
 	// fits 80×24.
@@ -97,7 +99,7 @@ var tabKeys = map[tab][]key.Binding{
 	tabEvents:     {keyPause, keyFilter, keySearch, keyClear},
 	tabIndicators: {keyLockInd},
 	tabConfig:     {keyEdit, keyValidate, keyApply, keyDiscard},
-	tabUsers:      {keyUserShow, helpUserEdit, helpUserBlock, helpUserLink, keyUserTOTP},
+	tabUsers:      {keyUserShow, helpUserEdit, helpUserBlock, helpUserLink, keyUserTOTP, keyUserAppPassword},
 }
 
 // helpLayout is the help screen: global keys, prompts and the first tabs

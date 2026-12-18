@@ -30,6 +30,8 @@ type accountPage struct {
 	// lists them.
 	ShowKeys bool
 	Keys     []keyView
+	// Apps are the applications with a password of their own.
+	Apps []appView
 	// Details are the values of the fields the person changes.
 	Details []detailView
 	// Privacy holds the data requests and the changes of the data; nil
@@ -41,6 +43,12 @@ type accountPage struct {
 // screen.
 var accountNotices = map[string]string{
 	"key_added": "portal.keys.new.added", "key_removed": "portal.keys.remove.removed", "details": "portal.details.saved",
+}
+
+// appNotices are the texts of the changes of the passwords of
+// applications.
+var appNotices = map[string]string{ //nolint:gosec // G101: keys of notices, not credentials
+	"app_password_set": "portal.apps.saved", "app_password_revoked": "portal.apps.revoked",
 }
 
 // account is the page after sign-in.
@@ -77,6 +85,12 @@ func (h *Handler) account(w http.ResponseWriter, r *http.Request) {
 		if key, ok := accountNotices[r.URL.Query().Get("notice")]; ok {
 			p.Notice = p.T(key)
 		}
+	}
+	for i := range acc.AppPasswords {
+		p.Apps = append(p.Apps, p.appView(&acc.AppPasswords[i]))
+	}
+	if key, ok := appNotices[r.URL.Query().Get("notice")]; ok {
+		p.Notice = p.T(key)
 	}
 	if acc.Privacy != nil {
 		p.privacy(acc.Privacy)

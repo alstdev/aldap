@@ -62,6 +62,8 @@ request or adds a row with the reason.
 | Create the link for setting an own password | `POST /v1/users/{account}/link`, `POST /v1/web/admin/users/{account}/link` | `POST /users/link` | `user link` | `Users:l L` | — |
 | Revoke the link | `DELETE /v1/users/{account}/link`, `DELETE /v1/web/admin/users/{account}/link` | `POST /users/link/revoke` | `user link-revoke` | `Users:l L` | — |
 | Disconnect the 2FA of an account (of an account with a role in the console: in the console by the role `admin` only, SPEC §32.1) | `DELETE /v1/users/{account}/totp`, `DELETE /v1/web/admin/users/{account}/totp` | `POST /users/app/disconnect` | `user totp-reset` | `Users:t` | — |
+| Passwords of the applications of an account: application, how set, when set and last used (SPEC §31.5) | `GET /v1/users/{account}/app-passwords`, `GET /v1/web/admin/users/{account}` | `GET /users/card` | `user app-passwords` | `Users:enter` | — |
+| Revoke the password of one application of an account, or of all (SPEC §31.5) | `DELETE /v1/users/{account}/app-passwords/{profile}`, `DELETE /v1/users/{account}/app-passwords`, `DELETE /v1/web/admin/users/{account}/app-passwords/{profile}`, `DELETE /v1/web/admin/users/{account}/app-passwords` | `POST /users/app-passwords/revoke` | `user app-password-revoke` | `Users:a` | — |
 
 ## Applications, administrators and settings
 
@@ -176,4 +178,5 @@ the TUI have no such actions.
 | Set a password by a link | `POST /v1/web/portal/link/check`, `POST /v1/web/portal/link/notice`, `POST /v1/web/portal/link/password` | — | — | — | One's own account: the user page only |
 | The notice: read and acknowledge | `GET /v1/web/portal/notice`, `POST /v1/web/portal/notice` | — | — | — | One's own account: the user page only |
 | One's own account, password, 2FA, keys and details | `GET /v1/web/portal/account`, `POST /v1/web/portal/password/set`, `POST /v1/web/portal/password/change`, `POST /v1/web/portal/totp/start`, `POST /v1/web/portal/totp/confirm`, `POST /v1/web/portal/totp/merged`, `POST /v1/web/portal/keys`, `POST /v1/web/portal/keys/remove`, `POST /v1/web/portal/details` | — | — | — | One's own account: the user page only |
+| One's own passwords of applications: create, set, revoke (SPEC §31.4) | `POST /v1/web/portal/app-passwords/generate`, `POST /v1/web/portal/app-passwords/set`, `POST /v1/web/portal/app-passwords/revoke` | — | — | — | One's own account: the user page only |
 | One's own data requests and the copy of data | `POST /v1/web/portal/requests`, `GET /v1/web/portal/requests/{id}`, `POST /v1/web/portal/requests/{id}/copy` | — | — | — | One's own account: the user page only |

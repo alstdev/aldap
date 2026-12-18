@@ -48,6 +48,9 @@ type Core interface {
 	PortalTOTPConfirm(ctx context.Context, who core.Caller, password, code string) error
 	PortalKeyAdd(ctx context.Context, who core.Caller, key, password, code string) error
 	PortalKeyRemove(ctx context.Context, who core.Caller, fp, password, code string) error
+	PortalAppGenerate(ctx context.Context, who core.Caller, profile, current, code string) (string, error)
+	PortalAppSet(ctx context.Context, who core.Caller, profile, current, code, password string) error
+	PortalAppRevoke(ctx context.Context, who core.Caller, profile, current, code string) error
 	PortalDetails(ctx context.Context, who core.Caller, fields map[string][]string, version int64, password, code string) error
 	PortalRequest(ctx context.Context, who core.Caller, id string) (core.PortalRequest, error)
 	PortalRequestCreate(ctx context.Context, who core.Caller, typ, comment, lang string) (core.PortalRequest, error)
@@ -164,6 +167,10 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("POST "+pathKeyNew, h.keyNew)
 	h.mux.HandleFunc("GET "+pathKeyRemove, h.keyRemovePage)
 	h.mux.HandleFunc("POST "+pathKeyRemove, h.keyRemove)
+	h.mux.HandleFunc("GET "+pathAppPasswordNew, h.appPasswordPage)
+	h.mux.HandleFunc("POST "+pathAppPasswordNew, h.appPassword)
+	h.mux.HandleFunc("GET "+pathAppPasswordRevoke, h.appRevokePage)
+	h.mux.HandleFunc("POST "+pathAppPasswordRevoke, h.appRevoke)
 	h.mux.HandleFunc("GET "+pathRequestNew, h.requestNewForm)
 	h.mux.HandleFunc("POST "+pathRequestNew, h.requestCreate)
 	h.mux.HandleFunc("GET "+pathRequest, h.requestView)

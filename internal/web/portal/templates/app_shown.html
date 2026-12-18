@@ -1,0 +1,10 @@
+{{define "content"}}{{template "top" .}}
+<main class="column column-card">
+<h1>{{.T "portal.apps.shown.title" "name" .App.Title}}</h1>
+<div class="generated">
+<span class="generated-value" id="app-password">{{.Password}}</span>
+<button class="btn-plain" type="button" data-copy="app-password" data-copied="{{.T "link.copied"}}" hidden>{{.T "portal.apps.shown.copy"}}</button>
+</div>
+<span>{{.T "portal.apps.shown.once"}}</span>
+<a class="btn btn-wide" href="/">{{.T "portal.apps.shown.done"}}</a>
+</main>{{template "foot" .}}{{end}}

@@ -1,0 +1,17 @@
+{{define "content"}}{{template "top" .}}
+<main class="column column-card">
+<h1>{{.T "portal.apps.revoke.title" "name" .App.Title}}</h1>
+{{if .Error}}{{template "alert" .Error}}{{end}}
+<div class="key key-box">
+<span class="strong">{{.App.Title}}</span>
+<span class="small muted">{{.App.State}}</span>
+</div>
+<span>{{if .Only}}{{.T "portal.apps.revoke.only"}}{{else}}{{.T "portal.apps.revoke.also"}}{{end}}</span>
+<form class="single-form" method="post" action="/app-passwords/revoke" data-once>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="profile" value="{{.App.Profile}}">
+{{template "confirm-self" .}}
+<button class="btn btn-bad btn-wide" type="submit">{{.T "portal.apps.revoke.submit"}}</button>
+</form>
+<a class="link link-start" href="/">{{.T "portal.back"}}</a>
+</main>{{template "foot" .}}{{end}}

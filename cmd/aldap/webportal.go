@@ -520,6 +520,9 @@ func (c *controller) PortalAccount(key string) (webapi.PortalAccount, error) {
 	if out.Directory, err = c.portalDirectory(v, u); err != nil {
 		return webapi.PortalAccount{}, err
 	}
+	if out.AppPasswords, err = portalApps(v, u); err != nil {
+		return webapi.PortalAccount{}, err
+	}
 	return out, nil
 }
 

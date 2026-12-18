@@ -91,7 +91,7 @@ var copyFieldKeys = map[string]string{
 // fields, as on the user card.
 var copyWhatKeys = map[string]string{
 	"collect/record": "collect_record", "collect/copy": "collect_copy",
-	"restrict/block": "block", "change/block": "unblock", "delete/totp": "totp",
+	"restrict/block": "block", "change/block": "unblock", "delete/totp": "totp", "delete/app_password": "app_password",
 	"restrict/disabled": "disabled", "change/disabled": "enabled",
 	"restrict/deletion": "deleted", "change/deletion": "restored",
 	"export/acknowledgements": "export_acks", "export/copy": "export_copy", "export/copy_download": "download_copy",

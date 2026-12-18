@@ -416,7 +416,8 @@ func (v *Vault) verifyLink(a *Account, code, purpose string) error {
 // succeeds the link is removed. a is nil for a name that denotes no
 // account: the answer and the work are the same as for a wrong code.
 // When action fails its error is returned and the link stays valid, so a
-// refused new password does not cost the link.
+// refused new password does not cost the link. A password link also
+// revokes the passwords of applications of the account.
 func (v *Vault) RedeemLink(a *Account, code, purpose string, action func() error) error {
 	if !validPurpose(purpose) {
 		return fmt.Errorf("vault: unknown link purpose %q", purpose)
@@ -433,6 +434,14 @@ func (v *Vault) RedeemLink(a *Account, code, purpose string, action func() error
 	rec, err := v.link(bucket, a.Key)
 	if err != nil {
 		return err
+	}
+	if purpose == PurposePassword {
+		// A password set with a link of an administrator is a reset: the
+		// passwords of applications stop too (SPEC §31.5). On a failure
+		// the link stays valid.
+		if _, err := v.RevokeAppPasswords(*a, rec.By); err != nil {
+			return err
+		}
 	}
 	if err := v.st.Delete(bucket, a.Key); err != nil {
 		return storeErr(err)

@@ -57,6 +57,7 @@ type Core interface {
 	AdminUserLink(ctx context.Context, who core.Caller, account string) (core.Link, error)
 	AdminUserLinkRevoke(ctx context.Context, who core.Caller, account string) error
 	AdminTOTPReset(ctx context.Context, who core.Caller, account string) error
+	AdminAppPasswordRevoke(ctx context.Context, who core.Caller, account, profile string) error
 	AdminUnlock(ctx context.Context, who core.Caller, target, key string) error
 	AdminCheckUpstreams(ctx context.Context, who core.Caller) error
 	AdminGuard(ctx context.Context, who core.Caller) (core.Guard, error)
@@ -251,6 +252,7 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("POST "+pathTOTPReset, h.simple("app-disconnected", true, func(r *http.Request, who core.Caller, account string) error {
 		return h.core.AdminTOTPReset(r.Context(), who, account)
 	}))
+	h.mux.HandleFunc("POST "+pathAppPasswordRevoke, h.appPasswordRevoke)
 	h.mux.HandleFunc("POST "+pathUnlock, h.unlock)
 	h.mux.HandleFunc("POST "+pathLock, h.lock)
 	h.mux.HandleFunc("POST "+pathLockdown, h.lockdown)

@@ -89,6 +89,25 @@ func TestClient_PortalCalls(t *testing.T) {
 			PortalAccount{Account: "o.koval", Access: "active", TOTP: true, Directory: &PortalDirectory{Name: "Olena Koval", Version: 7, Keys: true,
 				SSHKeys: []DirSSHKey{{Type: "ssh-ed25519", Comment: "olena@laptop", Fingerprint: "SHA256:Zk3u", Added: &at}},
 				Fields:  []PortalField{{Name: "room", Labels: DirLabels{EN: "Room", UK: "Кімната"}, Type: "string", MaxLength: 16, Values: []string{"214"}}}}}},
+		{"app generate", http.MethodPost, "/v1/web/portal/app-passwords/generate", `{"profile":"chat","current":"example password 1","code":"123456"}`,
+			`{"password":"example generated 1"}`,
+			func(c *Client) (any, error) {
+				return c.PortalAppGenerate(ctx, browser, "chat", "example password 1", "123456")
+			}, "example generated 1"},
+		{"app set", http.MethodPost, "/v1/web/portal/app-passwords/set",
+			`{"profile":"mail","current":"example password 1","code":"","password":"example password 3"}`, "",
+			func(c *Client) (any, error) {
+				return nil, c.PortalAppSet(ctx, browser, "mail", "example password 1", "", "example password 3")
+			}, nil},
+		{"app revoke", http.MethodPost, "/v1/web/portal/app-passwords/revoke", `{"profile":"chat","current":"example password 1","code":"123456"}`, "",
+			func(c *Client) (any, error) {
+				return nil, c.PortalAppRevoke(ctx, browser, "chat", "example password 1", "123456")
+			}, nil},
+		{"account, apps", http.MethodGet, "/v1/web/portal/account", "",
+			`{"account":"j.smith","access":"active","totp":true,"app_passwords":[{"profile":"chat","title":"Team chat","mode":"generated","set":"2026-12-10T11:00:00Z"},{"profile":"mail","title":"Mail","mode":"own"}]}`,
+			func(c *Client) (any, error) { return c.PortalAccount(ctx, browser) },
+			PortalAccount{Account: "j.smith", Access: "active", TOTP: true, AppPasswords: []PortalAppPassword{
+				{Profile: "chat", Title: "Team chat", Mode: AppGenerated, Set: &at}, {Profile: "mail", Title: "Mail", Mode: AppOwn}}}},
 		{"key add", http.MethodPost, "/v1/web/portal/keys", `{"key":"ssh-ed25519 AAAA olena@laptop","password":"example password 1","code":"123456"}`, "",
 			func(c *Client) (any, error) {
 				return nil, c.PortalKeyAdd(ctx, browser, "ssh-ed25519 AAAA olena@laptop", "example password 1", "123456")

@@ -46,6 +46,7 @@
 {{end}}{{if .Console}}{{template "card-console" .}}
 {{end}}{{if .HasAccount}}{{template "card-password" .}}
 {{if not .Console}}{{template "card-app" .}}{{end}}
+{{end}}{{if .AppPasswords}}{{template "card-app-passwords" .}}
 {{end}}<section class="card card-full" aria-labelledby="dt-h">
 <h2 id="dt-h">{{.T "dir.card.details"}}</h2>
 <dl class="values">

@@ -131,6 +131,9 @@ type PortalAccount struct {
 	// Privacy holds the data requests and the changes of the data of the
 	// person (server.mode = vault or standalone).
 	Privacy *PortalPrivacy `json:"privacy,omitempty"`
+	// AppPasswords are the applications of the person that take a
+	// password of their own (SPEC §31.4).
+	AppPasswords []PortalAppPassword `json:"app_passwords,omitempty"`
 }
 
 // Portal is what the daemon provides for the user page. It follows the
@@ -191,6 +194,7 @@ type Portal interface {
 	// §25.5), confirmed as PortalKeys; any other field is refused as
 	// invalid.
 	PortalDetails(ctx context.Context, key, password, code string, fields map[string][]string, version *int64) error
+	PortalAppPasswords
 }
 
 // PortalLoginRequest is the first step of the sign-in form.

@@ -33,6 +33,8 @@ type fakeVault struct {
 	panelRoles map[string]bool
 	reset      []string
 	revoked    []string
+	// apps are the passwords of applications by account.
+	apps map[string][]UserAppPassword
 	// viewed lists the cards of the own directory viewed.
 	viewed []string
 }
@@ -75,6 +77,41 @@ func (f *fakeVault) UserTOTPReset(ctx context.Context, account, by string) error
 	f.lastBy = by
 	f.reset = append(f.reset, u.Account)
 	return nil
+}
+
+func (f *fakeVault) UserAppPasswords(ctx context.Context, account string) ([]UserAppPassword, error) {
+	u, err := f.User(ctx, account)
+	if err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.apps[u.Account], nil
+}
+
+func (f *fakeVault) UserAppPasswordRevoke(ctx context.Context, account, profile, by string) (int, error) {
+	u, err := f.User(ctx, account)
+	if err != nil {
+		return 0, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastBy = by
+	var kept []UserAppPassword
+	for _, a := range f.apps[u.Account] {
+		if profile != "" && a.Profile != profile {
+			kept = append(kept, a)
+		}
+	}
+	n := len(f.apps[u.Account]) - len(kept)
+	if n == 0 && profile != "" {
+		return 0, fmt.Errorf("password of %q: %w", profile, ErrNotFound)
+	}
+	if f.apps == nil {
+		f.apps = map[string][]UserAppPassword{}
+	}
+	f.apps[u.Account] = kept
+	return n, nil
 }
 
 func (f *fakeVault) UserLinkRevoke(ctx context.Context, account, by string) error {

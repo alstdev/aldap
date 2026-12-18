@@ -373,6 +373,13 @@ func (p *fakePanel) UserTOTPResetAs(_ context.Context, account, by, role string)
 	return p.note("totp-reset %s by %s as %s", account, by, role)
 }
 
+func (p *fakePanel) UserAppPasswordRevoke(_ context.Context, account, profile, by string) (int, error) {
+	if profile == "" {
+		return 2, p.note("app-revoke %s all by %s", account, by)
+	}
+	return 1, p.note("app-revoke %s %s by %s", account, profile, by)
+}
+
 func (p *fakePanel) Locks() []Lock {
 	_ = p.note("locks")
 	return nil
@@ -525,6 +532,9 @@ type fakeUser struct {
 	// merged asks for the notice of one 2FA.
 	console bool
 	merged  bool
+	// apps are the passwords of the applications of the person by
+	// profile; fakeAppProfiles name the applications that take one.
+	apps map[string]string
 }
 
 // fakeMinLength is the one rule of the fake policy.
@@ -886,6 +896,82 @@ func (p *fakePortal) PortalKeys(_ context.Context, key, password, code string, c
 		u.sshKeys = slices.Delete(u.sshKeys, at, at+1)
 	}
 	u.version++
+	return nil
+}
+
+// fakeAppProfiles are the applications of the fake with a password of
+// their own and how it is set.
+var fakeAppProfiles = map[string]string{"chat": "generated", "mail": "own"}
+
+// fakeGenerated is the password the fake generates.
+const fakeGenerated = "Fake-generated-words-9"
+
+// appStep checks the own password and the code, then the profile, as the
+// daemon does: a profile that is not one of the person's applications
+// or takes the other mode is refused only after the check.
+func (p *fakePortal) appStep(key, profile, mode, current, code string) (*fakeUser, func() error, error) {
+	u, confirm, err := p.selfStep(key, current, code)
+	if err != nil {
+		return nil, nil, err
+	}
+	m, ok := fakeAppProfiles[profile]
+	switch {
+	case !ok:
+		return nil, nil, api.ErrNotFound
+	case mode != "" && m != mode:
+		return nil, nil, api.ErrBadRequest
+	}
+	if u.apps == nil {
+		u.apps = map[string]string{}
+	}
+	return u, confirm, nil
+}
+
+func (p *fakePortal) PortalAppPasswordGenerate(_ context.Context, key, profile, current, code string) (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	u, confirm, err := p.appStep(key, profile, "generated", current, code)
+	if err != nil {
+		return "", err
+	}
+	if err := confirm(); err != nil {
+		return "", err
+	}
+	u.apps[profile] = fakeGenerated
+	return fakeGenerated, nil
+}
+
+func (p *fakePortal) PortalAppPasswordSet(_ context.Context, key, profile, current, code, password string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	u, confirm, err := p.appStep(key, profile, "own", current, code)
+	if err != nil {
+		return err
+	}
+	if len(password) < fakeMinLength {
+		return &vault.PolicyError{Rules: []vault.Rule{vault.RuleMinLength}}
+	}
+	if err := confirm(); err != nil {
+		return err
+	}
+	u.apps[profile] = password
+	return nil
+}
+
+func (p *fakePortal) PortalAppPasswordRevoke(_ context.Context, key, profile, current, code string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	u, confirm, err := p.appStep(key, profile, "", current, code)
+	if err != nil {
+		return err
+	}
+	if _, ok := u.apps[profile]; !ok {
+		return api.ErrNotFound
+	}
+	if err := confirm(); err != nil {
+		return err
+	}
+	delete(u.apps, profile)
 	return nil
 }
 

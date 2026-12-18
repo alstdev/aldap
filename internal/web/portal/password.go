@@ -237,6 +237,16 @@ func spaced(s string) string {
 // page again and returns false when they are missing or differ. The
 // password is never written back into a page.
 func (h *Handler) typedPassword(w http.ResponseWriter, r *http.Request, p *newPage) (string, bool) {
+	password, ok := p.typed(r)
+	if !ok {
+		h.render.Render(w, http.StatusUnprocessableEntity, p.view, *p)
+	}
+	return password, ok
+}
+
+// typed reads the new password and its repeat; false, with the message
+// of the page set, when they are missing or differ.
+func (p *newPage) typed(r *http.Request) (string, bool) {
 	password, repeat := r.PostForm.Get("new-password"), r.PostForm.Get("repeat-password")
 	switch {
 	case password == "" || repeat == "":
@@ -248,7 +258,6 @@ func (h *Handler) typedPassword(w http.ResponseWriter, r *http.Request, p *newPa
 	default:
 		return password, true
 	}
-	h.render.Render(w, http.StatusUnprocessableEntity, p.view, *p)
 	return "", false
 }
 
@@ -257,12 +266,20 @@ func (h *Handler) typedPassword(w http.ResponseWriter, r *http.Request, p *newPa
 var refusalKeys = map[string]string{
 	core.RuleEncoding: "portal.new.error.encoding", core.RuleUsername: "portal.new.error.username",
 	core.RuleBreached: "portal.new.error.breached", core.RuleHistory: "portal.new.error.history",
+	core.RuleMainPassword: "portal.apps.own.error_main",
 }
 
 // policyRefused shows the «New password» page again after the core
 // refused the password: the rules it broke are marked, and the message
 // names what the list does not show.
 func (h *Handler) policyRefused(w http.ResponseWriter, p *newPage, err error) {
+	p.refusedBy(err)
+	h.render.Render(w, http.StatusUnprocessableEntity, p.view, *p)
+}
+
+// refusedBy marks the rules a refusal of the core names and sets the
+// message of the page.
+func (p *newPage) refusedBy(err error) {
 	var ce *core.Error
 	broken := map[string]bool{}
 	if errors.As(err, &ce) {
@@ -286,14 +303,13 @@ func (h *Handler) policyRefused(w http.ResponseWriter, p *newPage, err error) {
 		p.Error = p.N("portal.new.error.max_length", p.info.Policy.MaxLength)
 	default:
 		p.Error = p.T("portal.new.error.refused")
-		for _, name := range []string{core.RuleEncoding, core.RuleUsername, core.RuleBreached, core.RuleHistory} {
+		for _, name := range []string{core.RuleEncoding, core.RuleUsername, core.RuleBreached, core.RuleHistory, core.RuleMainPassword} {
 			if broken[name] {
 				p.Error = p.T(refusalKeys[name])
 				break
 			}
 		}
 	}
-	h.render.Render(w, http.StatusUnprocessableEntity, p.view, *p)
 }
 
 // newPasswordPage is the «New password» page of an account that signed

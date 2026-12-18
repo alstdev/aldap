@@ -649,6 +649,22 @@ hash; the copy of the person's data lists each password of an application with t
 set and last used, and the data processing notice and the register name them. Erasing the data of
 an account erases its passwords of applications with its own password.
 
+The person manages the passwords of applications on the account screen of the user page: an
+application with `app_password = "generated"` gets a new password that is shown once with a
+button to copy it; one with `"own"` takes the password the person types, checked by the policy
+(rule `main_password` for the own password). A revocation asks for confirmation. Each change is
+confirmed with the own password and, when 2FA is connected, a code, behind the limits of
+sign-in.
+
+An administrator with the role `operator` or `admin` sees the passwords of applications on the
+card of the account (application, how set, when set and last used; «Not used» for a profile that
+no longer takes them) and revokes one or all of them, with a fresh 2FA code; the same from the
+CLI (`aldapctl user app-passwords`, `aldapctl user app-password-revoke <account> <profile>` or
+`--all`) and the TUI (key `a` on the tab Users). A reset of the own password with a link from an
+administrator revokes every password of applications of the account when the link is used; a
+change of the own password by the person keeps them. A block, a disabled entry and the state of
+access apply to every password of the account.
+
 Events: `app_password_set` (`kind`: `generated` or `own`) and `app_password_revoked` (`by`), each
 with the profile; neither carries a password or a hash.
 

@@ -31,6 +31,11 @@ const (
 	adminCarol = `{"account":"carol.clark","key":"0000000000000000000000000000000c","role":"viewer","access":"disabled","blocked":true,"totp":true,"totp_origin":"self","console_password_applies":true,"link":{"purpose":"console","by":"alice.adams","created":"2026-10-23T11:45:00Z","expires":"2026-10-23T12:15:00Z"}}`
 )
 
+// The passwords of applications of alice: a generated one for mail, used,
+// and her own for vpn, never used, which the profile no longer takes.
+const appPasswordsAlice = `[{"profile":"mail","title":"Mail","kind":"generated","set":"2026-12-01T10:00:00Z","last":"2026-12-14T09:12:00Z","unused":false},` +
+	`{"profile":"vpn","title":"vpn","kind":"own","set":"2026-12-02T10:00:00Z","unused":true}]`
+
 func newUserAPI(t *testing.T) *userAPI {
 	t.Helper()
 	a := &userAPI{}
@@ -76,6 +81,17 @@ func newUserAPI(t *testing.T) *userAPI {
 			_, _ = io.WriteString(w, `[`+lostDan+`]`)
 		case "DELETE /v1/users/alice.adams/totp", "DELETE /v1/users/alice.adams/link":
 			w.WriteHeader(http.StatusNoContent)
+		case "GET /v1/users/alice.adams/app-passwords":
+			_, _ = io.WriteString(w, appPasswordsAlice)
+		case "GET /v1/users/carol.clark/app-passwords":
+			_, _ = io.WriteString(w, `[]`)
+		case "DELETE /v1/users/alice.adams/app-passwords/mail", "DELETE /v1/users/alice.adams/app-passwords/web mail/eu":
+			w.WriteHeader(http.StatusNoContent)
+		case "DELETE /v1/users/alice.adams/app-passwords/wiki":
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"error":"password of the application \"wiki\" of \"alice.adams\": not found","code":"not_found"}`)
+		case "DELETE /v1/users/alice.adams/app-passwords":
+			_, _ = io.WriteString(w, `{"revoked":2}`)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -186,6 +202,89 @@ func TestUserCommands_LinkAndReset(t *testing.T) {
 	}
 	want := []string{`POST /v1/users/TEST%5Calice.adams/link`, "POST /v1/users/carol.clark/link", "POST /v1/users/nobody/link", "DELETE /v1/users/alice.adams/totp", "DELETE /v1/users/nobody/totp",
 		"DELETE /v1/users/alice.adams/link", "DELETE /v1/users/nobody/link"}
+	if strings.Join(changed, "|") != strings.Join(want, "|") {
+		t.Fatalf("requests: %v", changed)
+	}
+}
+
+// TestUserCommands_AppPasswords: the list says which application, how and
+// when each password was set and last used; a revocation names one
+// profile or --all, never neither or both, and asks first.
+func TestUserCommands_AppPasswords(t *testing.T) {
+	a := newUserAPI(t)
+	r := a.run(t, "user", "app-passwords", "alice.adams")
+	if r.code != 0 {
+		t.Fatalf("app-passwords: %+v", r)
+	}
+	lines := strings.Split(strings.TrimSpace(r.stdout), "\n")
+	if len(lines) != 4 || !strings.HasPrefix(lines[0], "PROFILE") || !strings.Contains(lines[0], "APPLICATION") || !strings.Contains(lines[0], "LAST SIGN-IN") || !strings.HasSuffix(lines[0], "UNUSED") {
+		t.Fatalf("app-passwords: %q", r.stdout)
+	}
+	if f := strings.Fields(lines[1]); strings.Join(f, " ") != "mail Mail generated 2026-12-01T10:00:00Z 2026-12-14T09:12:00Z no" {
+		t.Errorf("mail: %q", lines[1])
+	}
+	if f := strings.Fields(lines[2]); strings.Join(f, " ") != "vpn vpn own 2026-12-02T10:00:00Z - yes" {
+		t.Errorf("vpn: %q", lines[2])
+	}
+	if !strings.HasPrefix(lines[3], "unused: the application no longer takes a password of its own") {
+		t.Errorf("no note on unused: %q", lines[3])
+	}
+	if r := a.run(t, "user", "app-passwords", "alice.adams", "--json"); r.code != 0 || !strings.Contains(r.stdout, `"unused": true`) || !strings.Contains(r.stdout, `"last": "2026-12-14T09:12:00Z"`) {
+		t.Fatalf("app-passwords --json: %+v", r)
+	}
+	if r := a.run(t, "user", "app-passwords", "carol.clark"); r.code != 0 || r.stdout != "carol.clark has no passwords of applications\n" {
+		t.Fatalf("empty list: %+v", r)
+	}
+	if r := a.run(t, "user", "app-passwords", "carol.clark", "--json"); r.code != 0 || strings.TrimSpace(r.stdout) != "[]" {
+		t.Fatalf("empty list --json: %+v", r)
+	}
+	if r := a.run(t, "user", "app-passwords", "nobody"); r.code != 1 || !strings.Contains(r.stderr, "not found") {
+		t.Fatalf("app-passwords of an unknown account: %+v", r)
+	}
+
+	for _, c := range []struct {
+		name   string
+		args   []string
+		code   int
+		stdout string
+		stderr string
+	}{
+		{"no_account", []string{"user", "app-passwords"}, exitUsage, "", "usage: aldapctl user app-passwords <account>"},
+		{"list_all", []string{"user", "app-passwords", "alice.adams", "--all"}, exitUsage, "", "flag --all does not apply"},
+		{"neither", []string{"user", "app-password-revoke", "alice.adams", "--yes"}, exitUsage, "", "give a profile or --all, one of them"},
+		{"both", []string{"user", "app-password-revoke", "alice.adams", "mail", "--all", "--yes"}, exitUsage, "", "give a profile or --all, one of them"},
+		{"blank", []string{"user", "app-password-revoke", "alice.adams", " ", "--yes"}, exitUsage, "", "the profile is empty"},
+		{"too_many", []string{"user", "app-password-revoke", "alice.adams", "mail", "vpn", "--yes"}, exitUsage, "", "usage: aldapctl user app-password-revoke <account> [<profile>] [--all] [--yes]"},
+		{"one_unconfirmed", []string{"user", "app-password-revoke", "alice.adams", "mail"}, exitAborted, "", "revoke the password of the application mail of alice.adams: not confirmed"},
+		{"all_unconfirmed", []string{"user", "app-password-revoke", "alice.adams", "--all"}, exitAborted, "", "revoke the passwords of all applications of alice.adams: not confirmed"},
+		{"one", []string{"user", "app-password-revoke", "alice.adams", "mail", "--yes"}, exitOK, "password of the application mail of alice.adams revoked\n", ""},
+		{"all", []string{"user", "app-password-revoke", "alice.adams", "--all", "--yes"}, exitOK, "passwords of the applications of alice.adams revoked: 2\n", ""},
+		{"not_found", []string{"user", "app-password-revoke", "alice.adams", "wiki", "--yes"}, exitError, "", `password of the application "wiki" of "alice.adams": not found (not_found, HTTP 404)`},
+		{"escaped", []string{"user", "app-password-revoke", "alice.adams", "web mail/eu", "-y"}, exitOK, "password of the application web mail/eu of alice.adams revoked\n", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := a.run(t, c.args...)
+			if r.code != c.code || r.stdout != c.stdout || !strings.Contains(r.stderr, c.stderr) {
+				t.Errorf("%+v", r)
+			}
+		})
+	}
+	// On a terminal the question names what is revoked; n sends nothing.
+	r = runApp(t, "n\n", true, "--url", a.srv.URL, "--token-file", tokenFile(t), "user", "app-password-revoke", "alice.adams", "--all")
+	if r.code != exitAborted || !strings.Contains(r.stderr, "Revoke the passwords of all applications of alice.adams? [y/N]") {
+		t.Fatalf("answered n: %+v", r)
+	}
+
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var changed []string
+	for _, q := range a.reqs {
+		if q.method != http.MethodGet {
+			changed = append(changed, q.method+" "+q.path)
+		}
+	}
+	want := []string{"DELETE /v1/users/alice.adams/app-passwords/mail", "DELETE /v1/users/alice.adams/app-passwords", "DELETE /v1/users/alice.adams/app-passwords/wiki",
+		"DELETE /v1/users/alice.adams/app-passwords/web%20mail%2Feu"}
 	if strings.Join(changed, "|") != strings.Join(want, "|") {
 		t.Fatalf("requests: %v", changed)
 	}

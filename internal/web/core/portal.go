@@ -30,6 +30,9 @@ const (
 	RuleUsername  = "deny_username"
 	RuleBreached  = "breached"
 	RuleHistory   = "history"
+	// RuleMainPassword refuses a password of an application that is the
+	// own password.
+	RuleMainPassword = "main_password"
 )
 
 // PortalInfo is what the user page shows before a session exists.
@@ -105,6 +108,30 @@ type PortalAccount struct {
 	// Privacy holds the data requests and the changes of the data; nil
 	// without the personal data section.
 	Privacy *PortalPrivacy `json:"privacy,omitempty"`
+	// AppPasswords are the applications of the person that take a
+	// password of their own.
+	AppPasswords []PortalAppPassword `json:"app_passwords,omitempty"`
+}
+
+// Ways an application sets its password.
+const (
+	AppGenerated = "generated"
+	AppOwn       = "own"
+)
+
+// PortalAppPassword is an application of the person that takes a
+// password of its own; never the password.
+type PortalAppPassword struct {
+	Profile string `json:"profile"`
+	Title   string `json:"title"`
+	// Mode is AppGenerated or AppOwn.
+	Mode string `json:"mode"`
+	// Only: the application does not take the own password.
+	Only bool `json:"only"`
+	// Set is when the password was set; nil without one.
+	Set *time.Time `json:"set,omitempty"`
+	// Last is the last sign-in with it; nil before the first.
+	Last *time.Time `json:"last,omitempty"`
 }
 
 // PortalDirectory is the own entry of a user of the own directory.
@@ -233,6 +260,44 @@ func (c *Client) PortalChangePassword(ctx context.Context, who Caller, current, 
 		Password string `json:"password"`
 	}{current, code, password}
 	return c.do(ctx, who, http.MethodPost, portalPrefix+"password/change", in, nil)
+}
+
+// PortalAppGenerate makes a new password for an application and returns
+// it: it is shown once. ErrCredentials: the current password or the 2FA
+// code was not accepted; ErrNotFound: no such application of the person.
+func (c *Client) PortalAppGenerate(ctx context.Context, who Caller, profile, current, code string) (string, error) {
+	in := struct {
+		Profile string `json:"profile"`
+		Current string `json:"current"`
+		Code    string `json:"code"`
+	}{profile, current, code}
+	var out struct {
+		Password string `json:"password"`
+	}
+	return out.Password, c.do(ctx, who, http.MethodPost, portalPrefix+"app-passwords/generate", in, &out)
+}
+
+// PortalAppSet keeps the password the person chose for an application.
+// ErrCredentials as PortalAppGenerate; ErrPolicy: the policy refuses it.
+func (c *Client) PortalAppSet(ctx context.Context, who Caller, profile, current, code, password string) error {
+	in := struct {
+		Profile  string `json:"profile"`
+		Current  string `json:"current"`
+		Code     string `json:"code"`
+		Password string `json:"password"`
+	}{profile, current, code, password}
+	return c.do(ctx, who, http.MethodPost, portalPrefix+"app-passwords/set", in, nil)
+}
+
+// PortalAppRevoke revokes the password of an application. ErrCredentials
+// as PortalAppGenerate.
+func (c *Client) PortalAppRevoke(ctx context.Context, who Caller, profile, current, code string) error {
+	in := struct {
+		Profile string `json:"profile"`
+		Current string `json:"current"`
+		Code    string `json:"code"`
+	}{profile, current, code}
+	return c.do(ctx, who, http.MethodPost, portalPrefix+"app-passwords/revoke", in, nil)
 }
 
 // PortalTOTPStart returns a new 2FA secret to confirm. ErrConflict: an

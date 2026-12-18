@@ -2,6 +2,7 @@ package portal
 
 import (
 	"net/http"
+	"net/url"
 	"os"
 	"regexp"
 	"strings"
@@ -99,6 +100,11 @@ var (
 	// The mockup draws the QR code as a drawing, and drawings are not
 	// read; the page shows an image, whose text is.
 	qrText = texts{"en": {"@QR code for the authenticator app"}, "uk": {"@QR-код для застосунку-автентифікатора"}}
+	// A generated password of an application is new every time: the
+	// mockup shows a sample of 24 characters, the page what the fake core
+	// generates.
+	appValueMockup = texts{"en": {"Vb6$Rk2#mQ9@xT4+Lw7=Hn3?"}, "uk": {"Vb6$Rk2#mQ9@xT4+Lw7=Hn3?"}}
+	appValuePage   = texts{"en": {testAppPassword}, "uk": {testAppPassword}}
 )
 
 // noticeLang is the language of the notice the browser of the test reads.
@@ -177,6 +183,35 @@ func TestPages_MatchMockups(t *testing.T) {
 		{mockup: "portal-set-password-notice.html", open: func(e *env) resp {
 			e.core.notice = loadNotice(e.t, e.noticeLang())
 			return e.post(pathLink, linkForm(testUser, testLink))
+		}},
+		{mockup: "portal-account-apps.html", open: func(e *env) resp {
+			e.signIn()
+			withApps(e)
+			return e.get(pathHome)
+		}, onlyMockup: accountMockup, onlyPage: accountOnly},
+		{mockup: "portal-app-password-new.html", open: func(e *env) resp {
+			e.core.account.TOTP = true
+			e.signIn()
+			withApps(e)
+			return e.get(pathAppPasswordNew + "?profile=chat")
+		}},
+		{mockup: "portal-app-password-shown.html", open: func(e *env) resp {
+			e.core.account.TOTP = true
+			e.signIn()
+			withApps(e)
+			return e.act(pathAppPasswordNew, url.Values{"profile": {"chat"}, "current": {testPassword}, "otp": {testCode}})
+		}, onlyMockup: appValueMockup, onlyPage: appValuePage},
+		{mockup: "portal-app-password-own.html", open: func(e *env) resp {
+			e.core.account.TOTP = true
+			e.signIn()
+			withApps(e)
+			return e.get(pathAppPasswordNew + "?profile=mail")
+		}, onlyPage: generated},
+		{mockup: "portal-app-password-revoke.html", open: func(e *env) resp {
+			e.core.account.TOTP = true
+			e.signIn()
+			withApps(e)
+			return e.get(pathAppPasswordRevoke + "?profile=chat")
 		}},
 	}
 	for _, lang := range []string{"en", "uk"} {

@@ -74,6 +74,16 @@ func (c *Client) AdminTOTPReset(ctx context.Context, who Caller, account string)
 	return c.do(ctx, who, http.MethodDelete, adminPrefix+"users/"+seg(account)+"/totp", nil, nil)
 }
 
+// AdminAppPasswordRevoke revokes the password of the application of
+// profile of an account, or every one with profile "".
+func (c *Client) AdminAppPasswordRevoke(ctx context.Context, who Caller, account, profile string) error {
+	path := adminPrefix + "users/" + seg(account) + "/app-passwords"
+	if profile != "" {
+		path += "/" + seg(profile)
+	}
+	return c.do(ctx, who, http.MethodDelete, path, nil, nil)
+}
+
 // AdminUnlock removes a temporary lock of an account or an address.
 func (c *Client) AdminUnlock(ctx context.Context, who Caller, target, key string) error {
 	return c.do(ctx, who, http.MethodDelete, adminPrefix+"locks/"+seg(target)+"/"+seg(key), nil, nil)

@@ -1,0 +1,23 @@
+{{define "content"}}{{template "top" .}}
+<main class="column column-card">
+<h1>{{.T "portal.apps.own.title" "name" .App.Title}}</h1>
+{{if .Error}}{{template "alert" .Error}}{{end}}
+{{if .Rotate}}<span>{{.T "portal.apps.own.rotate"}}</span>
+{{end}}<form class="single-form" method="post" action="/app-passwords/new" data-once>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="profile" value="{{.App.Profile}}">
+<div class="field">
+<label for="current">{{.T "portal.change.current"}}</label>
+<span class="hint" id="current-hint">{{.T "portal.password.yours"}}</span>
+<div class="pw">
+<input class="input" id="current" name="current" type="password" autocomplete="current-password" enterkeyhint="next" aria-describedby="current-hint" required>
+{{template "eye" (.Eye "current")}}
+</div>
+</div>
+{{if .TOTP}}{{template "otp" .}}
+{{end}}{{template "password-rules" .}}
+{{template "password-fields" .}}
+<button class="btn btn-wide" type="submit">{{.T "portal.apps.own.submit"}}</button>
+</form>
+<a class="link link-start" href="/">{{.T "portal.back"}}</a>
+</main>{{template "foot" .}}{{end}}

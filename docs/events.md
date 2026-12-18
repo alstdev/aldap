@@ -218,8 +218,9 @@ SPEC §21.1, §21.7 (docs/web-api.md). The address is the one of the administrat
 | `admin_action` | medium | `action`, `target`, `by` (the administrator), `role` (`viewer`, `operator`, `admin`) |
 | `settings_changed` | medium | `keys` (names of the changed values), `by` |
 
-`action` is one of `block`, `unblock`, `link_create`, `link_revoke`, `totp_reset`, `unlock`,
-`transition_set`, `transition_reset`, `admin_link_create`, `settings_change`, `sync_approve`,
+`action` is one of `block`, `unblock`, `link_create`, `link_revoke`, `totp_reset`,
+`app_password_revoke` (passwords of applications of an account revoked in the console; the
+event `app_password_revoked` names each), `unlock`, `transition_set`, `transition_reset`, `admin_link_create`, `settings_change`, `sync_approve`,
 `sync_reject`, and for the own directory (`server.mode = standalone`) `dir_create`, `dir_update`,
 `dir_delete`, `dir_restore`, `dir_bulk`, `dir_import`, `dir_capture_set`, `dir_capture_reset`,
 and for personal data (`server.mode = vault` or `standalone`) `notice_draft` (the draft of the data

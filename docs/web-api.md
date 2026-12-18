@@ -210,6 +210,7 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
 | `POST users/{account}/block`, `DELETE users/{account}/block` | operator | yes |
 | `POST users/{account}/link`, `DELETE users/{account}/link` | operator | yes |
 | `DELETE users/{account}/totp` | operator | yes |
+| `DELETE users/{account}/app-passwords`, `DELETE users/{account}/app-passwords/{profile}` | operator | yes |
 | `GET locks` | viewer | |
 | `POST locks` | operator | yes |
 | `DELETE locks/{target}/{key}` | operator | |
@@ -577,6 +578,7 @@ name of the sign-in form is the account name, `DOMAIN\name` or the UPN.
 | `POST totp/start`, `POST totp/confirm` | signed in | connects 2FA; `403` for an account with a role in the panel, whose app is connected with a console link only |
 | `POST totp/merged` | signed in | closes the notice of `merged` |
 | `POST keys`, `POST keys/remove` | signed in | adds or removes an own SSH key (`standalone`) |
+| `POST app-passwords/generate`, `POST app-passwords/set`, `POST app-passwords/revoke` | signed in | makes, keeps or revokes the password of an application of the person (`vault`, `standalone`) |
 | `POST details` | signed in | changes the fields the person changes (`standalone`) |
 | `GET notice` | none | the notice in force (`?lang=uk|en`); `404 no_notice` before the first version |
 | `POST notice` | step `notice` | records that the person read the version (`{"version": N}`) and opens the next step |
@@ -667,6 +669,26 @@ Own entry (`server.mode = "standalone"`, SPEC §25.5, §25.6):
 - The calls are `404` in other modes, for an account that is no live user of the own directory,
   and, for `keys` and `keys/remove`, with `self_service_keys` off; then nothing is checked.
 - The history of the entry and the event `dir_changed` name the account as the author.
+
+Passwords of applications (SPEC §31.4):
+
+- `GET account` has `app_passwords`: the applications of the person whose profile has
+  `password` ≠ `"main"` and `auth = "local"`, in the order of the configuration, each with its
+  title, `mode` (`generated` or `own`), `only` (`password = "per_profile"`) and the times the
+  password was set and last used. Never a password or a hash.
+- `app-passwords/generate` makes a password for an application with `app_password =
+  "generated"` and returns it in the answer (`Cache-Control: no-store`); no other call returns
+  it. `app-passwords/set` keeps the password the person chose for one with `app_password =
+  "own"`, by the password policy; the own password is refused with the rule `main_password`.
+  `app-passwords/revoke` revokes one.
+- Each is confirmed as `password/change`. A profile that is not one of the applications of the
+  person is `404`, a profile of the other `app_password` is `400`; a revocation without a
+  password is `404` and uses no code up.
+- The card of an account (`GET users/{account}` of the panel) has `app_passwords`: application,
+  how it was set, when it was set and last used, and `unused` for a profile that no longer takes
+  it. `DELETE users/{account}/app-passwords/{profile}` revokes one, `DELETE
+  users/{account}/app-passwords` every one (`{"revoked": N}`); the event `app_password_revoked`
+  names the administrator.
 
 End of sessions:
 

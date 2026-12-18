@@ -24,17 +24,20 @@ type roleRule struct {
 // spec211 is the table of SPEC §21.1 written out for every call that
 // changes state. Viewing is open to every role.
 var spec211 = map[string]roleRule{
-	"DELETE locks/{target}/{key}":      {operator, false},
-	"POST users/{account}/block":       {operator, true},
-	"DELETE users/{account}/block":     {operator, true},
-	"POST users/{account}/link":        {operator, true},
-	"DELETE users/{account}/link":      {operator, true},
-	"DELETE users/{account}/totp":      {operator, true},
-	"POST sync/{profile}/held":         {admin, true},
-	"PUT settings":                     {admin, true},
-	"PUT apps/{profile}/transition":    {admin, true},
-	"DELETE apps/{profile}/transition": {admin, true},
-	"POST admins/{account}/link":       {admin, true},
+	"DELETE locks/{target}/{key}":  {operator, false},
+	"POST users/{account}/block":   {operator, true},
+	"DELETE users/{account}/block": {operator, true},
+	"POST users/{account}/link":    {operator, true},
+	"DELETE users/{account}/link":  {operator, true},
+	"DELETE users/{account}/totp":  {operator, true},
+	// The passwords of applications (SPEC §31.5).
+	"DELETE users/{account}/app-passwords":           {operator, true},
+	"DELETE users/{account}/app-passwords/{profile}": {operator, true},
+	"POST sync/{profile}/held":                       {admin, true},
+	"PUT settings":                                   {admin, true},
+	"PUT apps/{profile}/transition":                  {admin, true},
+	"DELETE apps/{profile}/transition":               {admin, true},
+	"POST admins/{account}/link":                     {admin, true},
 	// Not in the table of SPEC §21.1: «Check now» binds the service
 	// account again (docs/DECISIONS.md, «Roles of the console actions of
 	// Stage 31e»).

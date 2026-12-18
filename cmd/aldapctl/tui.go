@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -45,6 +46,11 @@ type tuiAPI interface {
 	UserLink(ctx context.Context, account string) (userLink, error)
 	UserLinkRevoke(ctx context.Context, account string) error
 	UserTOTPReset(ctx context.Context, account string) error
+	// The passwords of applications of an account: enter shows them, a
+	// revokes one or all of them.
+	UserAppPasswords(ctx context.Context, account string) ([]appPasswordView, error)
+	UserAppPasswordRevoke(ctx context.Context, account, profile string) error
+	UserAppPasswordsRevoke(ctx context.Context, account string) (int, error)
 	// The own directory (server.mode = standalone): n and e on the Users
 	// tab.
 	DirUserFind(ctx context.Context, account, dn string) (directory.User, error)
@@ -106,6 +112,7 @@ const (
 	inputFilter
 	inputSearch
 	inputBlock
+	inputAppPassword
 )
 
 // overlay is a screen shown over the visible tab until it is closed: the
@@ -236,6 +243,9 @@ type model struct {
 	// user the API refused, kept for the next n or e.
 	userEditing *userEdit
 	userDraft   *userEdit
+	// appRevoke is the account whose password of an application the
+	// input line of a asks for.
+	appRevoke *appRevoke
 }
 
 // tuiOptions configures a model.
@@ -507,6 +517,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.editorDone(msg.err)
 	case userLoadedMsg:
 		return m, m.userLoaded(msg)
+	case appPasswordsMsg:
+		return m, m.appPasswordsLoaded(msg)
 	case tea.KeyMsg:
 		return m, m.key(msg)
 	}
@@ -749,7 +761,7 @@ func (m *model) usersKey(k tea.KeyMsg) tea.Cmd {
 	if key.Matches(k, keyUserNew) {
 		return m.loadUser(true)
 	}
-	if !key.Matches(k, keyUserShow, keyUserEdit, keyUserBlock, keyUserUnblock, keyUserLink, keyUserRevoke, keyUserTOTP) {
+	if !key.Matches(k, keyUserShow, keyUserEdit, keyUserBlock, keyUserUnblock, keyUserLink, keyUserRevoke, keyUserTOTP, keyUserAppPassword) {
 		return nil
 	}
 	if len(m.users) == 0 {
@@ -765,13 +777,22 @@ func (m *model) usersKey(k tea.KeyMsg) tea.Cmd {
 	case key.Matches(k, keyUserShow):
 		return func() tea.Msg {
 			var v userView
+			var apps []appPasswordView
+			var appsErr error
 			err := m.call(func(ctx context.Context) error {
 				var err error
-				v, err = api.User(ctx, u.Key)
-				return err
+				if v, err = api.User(ctx, u.Key); err != nil {
+					return err
+				}
+				// The account is shown without its passwords of
+				// applications when they cannot be read.
+				apps, appsErr = api.UserAppPasswords(ctx, u.Key)
+				return nil
 			})
-			return actionMsg{err: err, after: func(m *model) { m.over = userOverlay(v) }}
+			return actionMsg{err: err, after: func(m *model) { m.over = userOverlay(v, apps, appsErr) }}
 		}
+	case key.Matches(k, keyUserAppPassword):
+		return m.loadAppPasswords(u)
 	case key.Matches(k, keyUserBlock):
 		if u.Blocked {
 			m.msg, m.errMsg = "", u.Account+" is blocked here already"
@@ -816,9 +837,10 @@ func (m *model) usersKey(k tea.KeyMsg) tea.Cmd {
 	return nil
 }
 
-// userOverlay shows an account as `aldapctl user show` prints it.
-func userOverlay(u userView) *overlay {
-	return &overlay{title: "Account " + u.Account, rows: userRows(u), hint: "esc closes"}
+// userOverlay shows an account as `aldapctl user show` prints it, with
+// its passwords of applications (`aldapctl user app-passwords`).
+func userOverlay(u userView, apps []appPasswordView, appsErr error) *overlay {
+	return &overlay{title: "Account " + u.Account, rows: append(userRows(u), appPasswordRows(apps, appsErr)...), hint: "esc closes"}
 }
 
 // linkOverlay shows the code of a new link. It is kept nowhere else: not
@@ -830,6 +852,122 @@ func linkOverlay(l userLink) *overlay {
 		o.rows = append(o.rows, [2]string{"link", l.URL})
 	}
 	return o
+}
+
+// appPasswordRows are the lines of the passwords of applications on the
+// account screen, one each.
+func appPasswordRows(list []appPasswordView, err error) [][2]string {
+	const name = "app password"
+	switch {
+	case err != nil:
+		return [][2]string{{name, "not available: " + firstLine(err.Error())}}
+	case len(list) == 0:
+		return [][2]string{{name, "-"}}
+	}
+	rows := make([][2]string, 0, len(list))
+	for _, p := range list {
+		rows = append(rows, [2]string{name, appPasswordLine(p)})
+	}
+	return rows
+}
+
+// appPasswordLine tells of one password of an application: which one, how
+// and when it was set and last used; never the password.
+func appPasswordLine(p appPasswordView) string {
+	s := p.Profile
+	if p.Title != "" && p.Title != p.Profile {
+		s += " (" + p.Title + ")"
+	}
+	s += ": " + p.Kind + ", set " + fmtTime(p.Set)
+	if p.Last == nil {
+		s += ", not used yet"
+	} else {
+		s += ", last sign-in " + fmtTime(*p.Last)
+	}
+	if p.Unused {
+		s += "; the application no longer takes it"
+	}
+	return s
+}
+
+// appRevoke is the account whose password of an application the input
+// line of a names, with the profiles it has passwords for.
+type appRevoke struct {
+	u        userView
+	profiles []string
+}
+
+// appPasswordsMsg carries the passwords of applications of an account,
+// read before a asks which one to revoke.
+type appPasswordsMsg struct {
+	u    userView
+	list []appPasswordView
+	err  error
+}
+
+// loadAppPasswords reads the passwords of applications of u for a.
+func (m *model) loadAppPasswords(u userView) tea.Cmd {
+	api := m.api
+	return func() tea.Msg {
+		msg := appPasswordsMsg{u: u}
+		msg.err = m.call(func(ctx context.Context) error {
+			var err error
+			msg.list, err = api.UserAppPasswords(ctx, u.Key)
+			return err
+		})
+		return msg
+	}
+}
+
+// appPasswordsLoaded asks for the profile of the password to revoke, or
+// --all, as `aldapctl user app-password-revoke` takes them; an account
+// without such passwords says so and sends nothing.
+func (m *model) appPasswordsLoaded(msg appPasswordsMsg) tea.Cmd {
+	if msg.err != nil {
+		m.setErr(msg.err)
+		return nil
+	}
+	if len(msg.list) == 0 {
+		m.msg, m.errMsg = "", msg.u.Account+" has no passwords of applications"
+		return nil
+	}
+	r := &appRevoke{u: msg.u}
+	for _, p := range msg.list {
+		r.profiles = append(r.profiles, p.Profile)
+	}
+	m.appRevoke = r
+	value := ""
+	if len(r.profiles) == 1 {
+		value = r.profiles[0]
+	}
+	return m.startInput(inputAppPassword, "revoke app password of "+msg.u.Account+" - profile ("+fit(strings.Join(r.profiles, ", "), 30)+") or --all: ", value)
+}
+
+// submitAppPassword asks y/n for the revocation the input line names: a
+// profile the account has a password for, or --all. An empty line is
+// refused, so it never revokes every password.
+func (m *model) submitAppPassword(val string) {
+	r := m.appRevoke
+	m.appRevoke = nil
+	if r == nil {
+		return
+	}
+	u, api := r.u, m.api
+	switch {
+	case val == "":
+		m.setErr(errors.New("give a profile or --all"))
+	case val == "--all":
+		m.ask("Revoke the passwords of all applications of "+u.Account+"?", m.action(func(ctx context.Context) (string, error) {
+			n, err := api.UserAppPasswordsRevoke(ctx, u.Key)
+			return fmt.Sprintf("passwords of the applications of %s revoked: %d", u.Account, n), err
+		}))
+	case !slices.Contains(r.profiles, val):
+		m.setErr(fmt.Errorf("%s has no password of the application %q", u.Account, val))
+	default:
+		m.ask("Revoke the password of the application "+val+" of "+u.Account+"?", m.action(func(ctx context.Context) (string, error) {
+			return "password of the application " + val + " of " + u.Account + " revoked", api.UserAppPasswordRevoke(ctx, u.Key, val)
+		}))
+	}
 }
 
 // parseBlockInput reads "[duration] reason…": a first word that is a
@@ -980,6 +1118,8 @@ func (m *model) submit(kind inputKind, val string) tea.Cmd {
 			}
 			return "blocked " + u.Account + " until " + fmtTime(*b.Until), nil
 		}))
+	case inputAppPassword:
+		m.submitAppPassword(val)
 	case inputNone:
 	}
 	return nil

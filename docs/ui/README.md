@@ -106,6 +106,12 @@ The mockups use only features that work in the supported browsers (`SPEC.md` §2
 | `admin-privacy-notice-preview.html` | Personal data, preview of the next version of the notice as people will see it, with the choice of language (composed of `portal-notice-public.html` in the frame of the console) |
 | `admin-settings-privacy.html` | Settings with the section of personal data; of the editable sections only this one is shown |
 | `admin-user-log.html` | User card with the section «Log of actions with personal data»; of the card only the heading and this section are shown |
+| `portal-account-apps.html` | Account page with the section «Passwords of applications»: an application with a generated password that takes only it, and one with a password the user chooses, not set yet |
+| `portal-app-password-new.html` | A new generated password of an application that already has one: the current one stops working; confirmed with the password and the 2FA code |
+| `portal-app-password-shown.html` | The generated password, shown once, with «Copy» and «Done» |
+| `portal-app-password-own.html` | A password of an application the user chooses: the password and the 2FA code, the password rules, the generator, the new password and the repeat |
+| `portal-app-password-revoke.html` | Revocation of the password of an application, confirmed with the password and the 2FA code |
+| `admin-user-app-passwords.html` | User card with the section «Passwords of applications» as the role `operator` sees it: how each password was set, when it was set and last used, a password the application no longer takes, the revocation of one confirmed open |
 
 In `standalone` the menu of the panel has «Directory», «Groups», «Fields» and «Import» after «Users»; in `proxy` and
 `vault` these pages do not exist. The mockups show the role `admin`: an `operator` sees no actions on units, groups and
@@ -248,6 +254,8 @@ One set of CSS variables; the dark values apply when the system theme is dark or
 | data breach | інцидент з даними |
 | controller (of personal data) | володілець (персональних даних) |
 | written request | письмовий запит |
+| password of an application | пароль застосунку |
+| revoke (a password of an application) | відкликати |
 
 The bare word «code» is not used: it is always a 2FA code or the code from a password link.
 «Remove» takes away a key or a membership; «Delete» marks an entry for deletion or deletes it.

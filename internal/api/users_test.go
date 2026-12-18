@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestUsers_ListShow(t *testing.T) {
@@ -70,6 +71,7 @@ func TestUsers_LinkAndTOTPReset(t *testing.T) {
 func TestUsers_Refusals(t *testing.T) {
 	calls := []struct{ method, path string }{
 		{"GET", "/v1/users"}, {"GET", "/v1/users/alice"}, {"POST", "/v1/users/alice/link"}, {"DELETE", "/v1/users/alice/link"}, {"DELETE", "/v1/users/alice/totp"},
+		{"GET", "/v1/users/alice/app-passwords"}, {"DELETE", "/v1/users/alice/app-passwords"}, {"DELETE", "/v1/users/alice/app-passwords/mail"},
 	}
 	e, v := newVaultEnv(t)
 	v.users = []User{{Account: "alice"}}
@@ -122,5 +124,43 @@ func TestStage25f_LinkForPanelRole_Forbidden(t *testing.T) {
 	}
 	if w := e.do("POST", "/v1/users/alice/link", tokAdmin, ""); w.Code != http.StatusCreated {
 		t.Fatalf("link for an account without a panel role: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// TESTING 218 (API): the passwords of applications of an account are
+// listed without a password or a hash and revoked one by one or all.
+func TestUsers_AppPasswords(t *testing.T) {
+	e, v := newVaultEnv(t)
+	v.users = []User{{Account: "alice", Key: "k1"}, {Account: "bob", Key: "k2"}}
+	set := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	v.apps = map[string][]UserAppPassword{"alice": {
+		{Profile: "chat", Title: "Chat", Kind: "own", Set: set, Unused: true},
+		{Profile: "mail", Title: "Mail", Kind: "generated", Set: set, Last: &set}}}
+	w := e.do("GET", "/v1/users/alice/app-passwords", tokAdmin, "")
+	if list := decode[[]UserAppPassword](t, w); w.Code != http.StatusOK || len(list) != 2 || list[1].Last == nil || !list[0].Unused {
+		t.Fatalf("list: %d %s", w.Code, w.Body.String())
+	}
+	if w := e.do("GET", "/v1/users/bob/app-passwords", tokAdmin, ""); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != "[]" {
+		t.Fatalf("empty list: %d %s", w.Code, w.Body.String())
+	}
+	if w := e.do("DELETE", "/v1/users/alice/app-passwords/mail", tokAdmin, ""); w.Code != http.StatusNoContent || len(v.apps["alice"]) != 1 || v.lastBy != "t-"+ScopeAdmin {
+		t.Fatalf("revoke one: %d %v by %q", w.Code, v.apps["alice"], v.lastBy)
+	}
+	if w := e.do("DELETE", "/v1/users/alice/app-passwords/mail", tokAdmin, ""); w.Code != http.StatusNotFound {
+		t.Fatalf("revoke one twice: %d", w.Code)
+	}
+	if w := e.do("DELETE", "/v1/users/alice/app-passwords/"+strings.Repeat("p", 129), tokAdmin, ""); w.Code != http.StatusBadRequest {
+		t.Fatalf("long profile: %d", w.Code)
+	}
+	w = e.do("DELETE", "/v1/users/alice/app-passwords", tokAdmin, "")
+	if r := decode[AppPasswordsRevoked](t, w); w.Code != http.StatusOK || r.Revoked != 1 || len(v.apps["alice"]) != 0 {
+		t.Fatalf("revoke all: %d %s", w.Code, w.Body.String())
+	}
+	w = e.do("DELETE", "/v1/users/alice/app-passwords", tokAdmin, "")
+	if r := decode[AppPasswordsRevoked](t, w); w.Code != http.StatusOK || r.Revoked != 0 {
+		t.Fatalf("revoke all without any: %d %s", w.Code, w.Body.String())
+	}
+	if w := e.do("GET", "/v1/users/nobody/app-passwords", tokAdmin, ""); w.Code != http.StatusNotFound {
+		t.Fatalf("unknown account: %d", w.Code)
 	}
 }

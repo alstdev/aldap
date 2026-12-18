@@ -299,7 +299,7 @@ func (c *controller) privacyBasis(_ context.Context) (privacy.Basis, error) {
 // (SPEC §31.7): they are personal data of the notice and the register.
 func appPasswordsUsed(cfg *config.Config) bool {
 	for _, p := range cfg.Profiles {
-		if p.Auth == "local" && p.Password != "" && p.Password != config.PasswordMain {
+		if takesAppPasswords(p) {
 			return true
 		}
 	}

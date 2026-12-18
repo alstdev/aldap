@@ -166,6 +166,22 @@ type UserCard struct {
 	// CaptureUntil is the end of keeping passwords at sign-in, for a moved
 	// user without a password while it runs.
 	CaptureUntil *time.Time `json:"capture_until,omitempty"`
+	// AppPasswords are the passwords of applications of the account.
+	AppPasswords []UserAppPassword `json:"app_passwords,omitempty"`
+}
+
+// UserAppPassword is a password of an application of an account; never
+// the password or its hash.
+type UserAppPassword struct {
+	Profile string `json:"profile"`
+	Title   string `json:"title"`
+	// Kind is generated or own.
+	Kind string    `json:"kind"`
+	Set  time.Time `json:"set"`
+	// Last is the last sign-in with it; nil before the first.
+	Last *time.Time `json:"last,omitempty"`
+	// Unused: the application no longer takes it.
+	Unused bool `json:"unused"`
 }
 
 // Origins of an own password.

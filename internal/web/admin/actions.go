@@ -39,6 +39,7 @@ const (
 var doneKeys = map[string]string{
 	"blocked": "done.blocked", "unblocked": "done.unblocked", "unlocked": "done.unlocked",
 	"link-canceled": "done.link_canceled", "app-disconnected": "done.app_disconnected",
+	"app-password-revoked": "done.app_password_revoked", "app-passwords-revoked": "done.app_passwords_revoked",
 	"approved": "done.approved", "rejected": "done.rejected", "transition": "done.transition", "saved": "done.saved",
 	"capture": "done.capture",
 	"changed": "done.changed", "no-storage": "done.no_storage", "not-allowed": "done.not_allowed",

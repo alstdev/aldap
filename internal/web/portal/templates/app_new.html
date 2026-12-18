@@ -1,0 +1,14 @@
+{{define "content"}}{{template "top" .}}
+<main class="column column-card">
+<h1>{{.T "portal.apps.new.title" "name" .App.Title}}</h1>
+{{if .Error}}{{template "alert" .Error}}{{end}}
+<span>{{.T "portal.apps.new.text"}}</span>
+{{if .Rotate}}<span>{{.T "portal.apps.new.rotate"}}</span>
+{{end}}<form class="single-form" method="post" action="/app-passwords/new" data-once>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="profile" value="{{.App.Profile}}">
+{{template "confirm-self" .}}
+<button class="btn btn-wide" type="submit">{{.T "portal.apps.new.submit"}}</button>
+</form>
+<a class="link link-start" href="/">{{.T "portal.back"}}</a>
+</main>{{template "foot" .}}{{end}}

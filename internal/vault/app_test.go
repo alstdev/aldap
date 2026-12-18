@@ -323,3 +323,53 @@ func TestAppPassword_NoNTHash(t *testing.T) {
 		t.Fatalf("NTCount = %d %v", n, err)
 	}
 }
+
+// TestAppPassword_RevokedByReset covers TESTING 218 on the vault side: a
+// password set with a link of an administrator revokes the passwords of
+// applications (by the administrator); a change by the person and a
+// console link do not.
+func TestAppPassword_RevokedByReset(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	if err := f.v.SetPassword(ctx, alice, []byte(goodPW), ViaLink); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.v.GenerateAppPassword(ctx, alice, "mail"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.v.SetAppPassword(ctx, alice, "chat", []byte("Chat-staple-battery-3"), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.v.SetPassword(ctx, alice, []byte(goodPW2), ViaChange); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.v.CreateLink(alice, PurposeConsole, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := f.v.AppPasswords(alice.Key); len(list) != 2 || err != nil {
+		t.Fatalf("after a change by the person: %+v %v", list, err)
+	}
+	l, err := f.v.CreateLink(alice, PurposePassword, "anna.admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.ev.take()
+	if err := f.v.SetPasswordByLink(ctx, &alice, l.Code, []byte("Reset-staple-battery-4")); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := f.v.AppPasswords(alice.Key); len(list) != 0 || err != nil {
+		t.Fatalf("after a reset: %+v %v", list, err)
+	}
+	var revoked []string
+	for _, e := range f.ev.take() {
+		if e.Event == events.AppPasswordRevoked {
+			if e.Data["by"] != "anna.admin" {
+				t.Errorf("revoked by %v", e.Data["by"])
+			}
+			revoked = append(revoked, e.Profile)
+		}
+	}
+	if !slices.Equal(revoked, []string{"chat", "mail"}) {
+		t.Fatalf("revoked %v", revoked)
+	}
+}

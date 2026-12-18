@@ -29,6 +29,10 @@ type fakeTUI struct {
 	usersErr error
 	// dirErr makes the next change of the own directory fail.
 	dirErr error
+	// apps replaces the passwords of applications of tuiAppPasswords;
+	// appsErr makes reading them fail.
+	apps    map[string][]appPasswordView
+	appsErr error
 }
 
 // The accounts of the fake: kate has an own password and 2FA, leo is
@@ -91,6 +95,51 @@ func (f *fakeTUI) UserLinkRevoke(_ context.Context, account string) error {
 func (f *fakeTUI) UserTOTPReset(_ context.Context, account string) error {
 	f.record("totp-reset " + account)
 	return nil
+}
+
+// tuiKate is the key of kate.king.
+const tuiKate = "000000000000000000000000000000aa"
+
+// tuiAppPasswords are the passwords of applications of the fake: kate
+// has a generated one for mail, used an hour ago, and her own for vpn,
+// never used, which the profile no longer takes; leo has none.
+func tuiAppPasswords(account string) []appPasswordView {
+	if account != tuiKate {
+		return nil
+	}
+	last := fixedNow.Add(-time.Hour)
+	return []appPasswordView{
+		{Profile: "mail", Title: "Mail", Kind: "generated", Set: fixedNow.Add(-48 * time.Hour), Last: &last},
+		{Profile: "vpn", Title: "vpn", Kind: "own", Set: fixedNow.Add(-24 * time.Hour), Unused: true},
+	}
+}
+
+func (f *fakeTUI) appList(account string) ([]appPasswordView, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch {
+	case f.appsErr != nil:
+		return nil, f.appsErr
+	case f.apps != nil:
+		return f.apps[account], nil
+	}
+	return tuiAppPasswords(account), nil
+}
+
+func (f *fakeTUI) UserAppPasswords(_ context.Context, account string) ([]appPasswordView, error) {
+	f.record("app-passwords " + account)
+	return f.appList(account)
+}
+
+func (f *fakeTUI) UserAppPasswordRevoke(_ context.Context, account, profile string) error {
+	f.record("app-password-revoke " + account + " " + profile)
+	return nil
+}
+
+func (f *fakeTUI) UserAppPasswordsRevoke(_ context.Context, account string) (int, error) {
+	f.record("app-passwords-revoke " + account)
+	list, err := f.appList(account)
+	return len(list), err
 }
 
 func (f *fakeTUI) record(s string) {
@@ -835,7 +884,7 @@ func TestTUI_UsersNotAvailable(t *testing.T) {
 	if v := e.view(); !strings.Contains(v, "accounts are not available: aldapctl: not_vault") || strings.Contains(v, "loading") {
 		t.Fatalf("view:\n%s", v)
 	}
-	for _, k := range []string{"enter", "b", "u", "l", "t"} {
+	for _, k := range []string{"enter", "b", "u", "l", "t", "a"} {
 		e.press(k)
 		if e.m.confirm != nil || e.m.inKind != inputNone || e.m.over != nil || !strings.Contains(e.view(), "! no account selected") {
 			t.Fatalf("%s without accounts:\n%s", k, e.view())
@@ -850,6 +899,132 @@ func TestTUI_UsersNotAvailable(t *testing.T) {
 	}
 }
 
+// appCalls returns the recorded calls of the passwords of applications.
+func (e *tuiEnv) appCalls() []string {
+	var out []string
+	for _, c := range e.api.callList() {
+		if strings.HasPrefix(c, "app-password") {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// TestTUI_AppPasswords: enter shows the passwords of applications of the
+// account with the account; a asks for the profile of the one to revoke,
+// or --all, and then y/n. An empty line, an unknown profile, esc and n
+// revoke nothing.
+func TestTUI_AppPasswords(t *testing.T) {
+	e := newTUI(t, 80, 24)
+	e.press("8", "enter")
+	v := e.view()
+	for _, want := range []string{"Account kate.king", "own password  yes", "app password  mail (Mail): generated, set " + fmtTime(fixedNow.Add(-48*time.Hour)),
+		"last sign-in", fmtTime(fixedNow.Add(-time.Hour)), "app password  vpn: own, set " + fmtTime(fixedNow.Add(-24*time.Hour)) + ", not used yet", "no longer takes it"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("account screen lacks %q:\n%s", want, v)
+		}
+	}
+	e.checkFits(80, 24, "account with app passwords")
+	e.press("esc")
+
+	// a: the prompt names the account and its profiles; esc cancels.
+	e.press("a")
+	if e.m.inKind != inputAppPassword || !strings.Contains(e.m.input.Prompt, "kate.king") || !strings.Contains(e.m.input.Prompt, "(mail, vpn) or --all") || e.m.input.Value() != "" {
+		t.Fatalf("input %v %q %q", e.m.inKind, e.m.input.Prompt, e.m.input.Value())
+	}
+	e.checkFits(80, 24, "app password input")
+	e.press("esc")
+	if e.m.inKind != inputNone || e.m.confirm != nil || e.m.msg != "canceled" {
+		t.Fatalf("esc: %v %+v %q", e.m.inKind, e.m.confirm, e.m.msg)
+	}
+	for _, c := range []struct{ typed, err string }{
+		{"", "! give a profile or --all"},
+		{"wiki", `! kate.king has no password of the application "wiki"`},
+		{"all", `! kate.king has no password of the application "all"`},
+	} {
+		e.press("a")
+		e.typeText(c.typed)
+		e.press("enter")
+		if e.m.confirm != nil || e.m.inKind != inputNone || !strings.Contains(e.view(), c.err) {
+			t.Fatalf("%q:\n%s", c.typed, e.view())
+		}
+	}
+
+	// One profile: n cancels, y revokes.
+	e.press("a")
+	e.typeText("mail")
+	e.press("enter")
+	if e.m.confirm == nil || e.m.confirm.prompt != "Revoke the password of the application mail of kate.king?" {
+		t.Fatalf("prompt %+v", e.m.confirm)
+	}
+	before := len(e.appCalls())
+	e.press("n")
+	if e.m.msg != "canceled" || len(e.appCalls()) != before {
+		t.Fatalf("n: %q %v", e.m.msg, e.appCalls())
+	}
+	e.press("a")
+	e.typeText("mail")
+	e.press("enter", "y")
+	if !strings.Contains(e.view(), "password of the application mail of kate.king revoked") {
+		t.Errorf("no result line:\n%s", e.view())
+	}
+
+	// --all: the count of the answer.
+	e.press("a")
+	e.typeText("--all")
+	e.press("enter")
+	if e.m.confirm == nil || e.m.confirm.prompt != "Revoke the passwords of all applications of kate.king?" {
+		t.Fatalf("prompt %+v", e.m.confirm)
+	}
+	e.press("y")
+	if !strings.Contains(e.view(), "passwords of the applications of kate.king revoked: 2") {
+		t.Errorf("no result line:\n%s", e.view())
+	}
+
+	// leo has none: a says so and asks nothing.
+	e.press("down", "a")
+	if e.m.inKind != inputNone || e.m.confirm != nil || !strings.Contains(e.view(), "! leo.lane has no passwords of applications") {
+		t.Fatalf("an account without app passwords:\n%s", e.view())
+	}
+	e.press("enter")
+	if !strings.Contains(e.view(), "app password  -") {
+		t.Errorf("account screen without app passwords:\n%s", e.view())
+	}
+	e.press("esc", "up")
+
+	const kate = tuiKate
+	want := []string{"app-passwords " + kate, "app-passwords " + kate, "app-passwords " + kate, "app-passwords " + kate, "app-passwords " + kate, "app-passwords " + kate,
+		"app-passwords " + kate, "app-password-revoke " + kate + " mail", "app-passwords " + kate, "app-passwords-revoke " + kate,
+		"app-passwords 000000000000000000000000000000bb", "app-passwords 000000000000000000000000000000bb"}
+	if got := e.appCalls(); strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("calls\n%v\nwant\n%v", got, want)
+	}
+
+	// A single password is offered in the input line.
+	e.api.mu.Lock()
+	e.api.apps = map[string][]appPasswordView{kate: tuiAppPasswords(kate)[:1]}
+	e.api.mu.Unlock()
+	e.press("a")
+	if e.m.inKind != inputAppPassword || e.m.input.Value() != "mail" {
+		t.Fatalf("one password: %v %q", e.m.inKind, e.m.input.Value())
+	}
+	e.press("esc")
+
+	// Passwords that cannot be read: the account is shown without them,
+	// and a says why.
+	e.api.mu.Lock()
+	e.api.appsErr = errors.New("API: store is locked (store_locked, HTTP 503)")
+	e.api.mu.Unlock()
+	e.press("enter")
+	if v := e.view(); e.m.over == nil || !strings.Contains(v, "Account kate.king") || !strings.Contains(v, "app password  not available: API: store is locked") {
+		t.Fatalf("account screen without app passwords:\n%s", v)
+	}
+	e.press("esc", "a")
+	if e.m.inKind != inputNone || !strings.Contains(e.view(), "! API: store is locked") {
+		t.Fatalf("a without app passwords:\n%s", e.view())
+	}
+}
+
 // TestTUI_UsersMatchCLI: the Users tab has every action of `aldapctl
 // user` and the creation and change of users of the own directory
 // (SPEC §29.3), and nothing else.
@@ -857,7 +1032,7 @@ func TestTUI_UsersMatchCLI(t *testing.T) {
 	// The list is the tab itself; the help names n and e, b and u, on one
 	// line each.
 	keys := map[string]string{"user show": "enter", "user block": "b u", "user unblock": "b u", "user link": "l L", "user link-revoke": "l L", "user totp-reset": "t",
-		"dir user add": "n e", "dir user set": "n e"}
+		"user app-passwords": "enter", "user app-password-revoke": "a", "dir user add": "n e", "dir user set": "n e"}
 	seen := map[string]bool{}
 	for _, c := range commands {
 		if (!strings.HasPrefix(c.name, "user ") || c.name == "user list") && c.name != "dir user add" && c.name != "dir user set" {

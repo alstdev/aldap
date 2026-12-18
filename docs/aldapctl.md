@@ -61,6 +61,8 @@ usage error.
 | `user link <account>` * | `POST /v1/users/{account}/link`; prints the code once, and the link as a full address when the daemon knows the address of the user page (`[web.portal] base_url`) |
 | `user link-revoke <account>` * | `DELETE /v1/users/{account}/link`: the link code stops working |
 | `user totp-reset <account>` * | `DELETE /v1/users/{account}/totp`; `403` for an account with a role in the admin console: only an administrator with the role `admin` resets it in the console |
+| `user app-passwords <account> [--json]` | `GET /v1/users/{account}/app-passwords`: the passwords of applications of the account (SPEC §31.5) with the profile, the name of the application, how each was set (`generated`, `own`), when, the last sign-in with it (`-` before the first) and `UNUSED` (the application no longer takes a password of its own; the record stays until it is revoked); never a password or a hash |
+| `user app-password-revoke <account> <profile>\|--all` * | `DELETE /v1/users/{account}/app-passwords/{profile}`, with `--all` `DELETE /v1/users/{account}/app-passwords` (prints how many were revoked); sign-in with a revoked password stops at once. Exactly one of the profile and `--all` is required: neither or both is a usage error, so a forgotten profile never revokes every password; `404` when the account has no password for the profile |
 | `admins [--json]` | `GET /v1/admins`: the administrators of the admin console from the directory with role, access, block, when the console password was set (`vault`, `standalone`), the authenticator app and how it was connected (`link`, `self`), and the valid console link. A console link is created in the console only (`docs/parity.md`) |
 | `admins lost [--json]` | `GET /v1/admins/lost`: the accounts that lost their role and keep data here, with the role, the state in the directory, since when and when their data are deleted |
 | `store status [--json]` | `GET /v1/store` |
@@ -251,7 +253,7 @@ status line on the last. `?` lists every key.
 | Events `space`/`p`, `f`, `/`, `c` | pause/resume (new events are held and counted), filter `type=a,b profile=x ip=y account=z`, search text, clear |
 | Indicators `l` | lock the selected key (duration prompt, default 1h) * |
 | Config `e`, `v`, `a`, `x` | edit a draft in `$VISUAL`/`$EDITOR` (vi; Notepad on Windows), validate it on the daemon (dry run), apply it *, discard it |
-| Users `enter`, `n`, `e`, `b`, `u`, `l`, `L`, `t` | show the selected account, create a user or change the selected one in `$VISUAL`/`$EDITOR` (own directory), block it here (prompt `[duration] reason`) *, unblock it *, create the link for setting the password *, revoke that link *, disconnect its 2FA * |
+| Users `enter`, `n`, `e`, `b`, `u`, `l`, `L`, `t`, `a` | show the selected account with its passwords of applications, create a user or change the selected one in `$VISUAL`/`$EDITOR` (own directory), block it here (prompt `[duration] reason`) *, unblock it *, create the link for setting the password *, revoke that link *, disconnect its 2FA *, revoke a password of an application (prompt: the profile or `--all`) * |
 
 \* asks `[y/n]` on the status line; `y` runs it, `n`/`esc` cancels, other keys keep the prompt. Input
 prompts take `enter`/`esc`.
@@ -267,11 +269,15 @@ prompts take `enter`/`esc`.
   number without duplicates.
 - **Users:** the accounts of the directory copies with the columns of `user list` (vault mode); the
   actions are those of `aldapctl user` on the selected account. `enter` shows the account as
-  `user show` prints it. `b` asks for the reason, which is required; a first word that is a duration
-  (`24h left the company`) ends the block after it. `l` shows the code of the new link on a screen of
+  `user show` prints it, with one line for each password of an application as `user app-passwords`
+  lists it. `a` asks for the profile of the password to revoke (offered when the account has only
+  one) or `--all` for every one; an empty line or a profile the account has no password for is
+  refused before anything is sent. `b` asks for the reason, which is required; a first word that is a
+  duration (`24h left the company`) ends the block after it. `l` shows the code of the new link on a screen of
   its own, once: `esc` closes the screen, and the code is kept nowhere after that. An action that has
   nothing to do (unblocking an account that is not blocked, disconnecting 2FA that is not connected)
-  says so and sends nothing. Without a store the tab says that the accounts are not available.
+  says so and sends nothing; so does `a` for an account without passwords of applications. Without
+  a store the tab says that the accounts are not available.
   In `standalone`, `n` and `e` open a user of the own directory as `NAME=VALUE` lines in a temporary
   file (`0600`, removed afterwards); only what changed is sent, with the version read
   (docs/standalone.md, «TUI»).

@@ -1,8 +1,9 @@
 package main
 
 // This file: the accounts of the directory copies (server.mode = vault):
-// user list, user show, user link and user totp-reset; the administrators
-// of the admin console (docs/aldapctl.md).
+// user list, user show, user link, user totp-reset and the passwords of
+// applications; the administrators of the admin console
+// (docs/aldapctl.md).
 
 import (
 	"context"
@@ -68,6 +69,46 @@ func (c *client) UserTOTPReset(ctx context.Context, account string) error {
 
 func (c *client) UserLinkRevoke(ctx context.Context, account string) error {
 	return c.sendJSON(ctx, http.MethodDelete, "/v1/users/"+url.PathEscape(account)+"/link", nil, nil)
+}
+
+// appPasswordView mirrors api.UserAppPassword: never the password or its
+// hash.
+type appPasswordView struct {
+	Profile string `json:"profile"`
+	Title   string `json:"title"`
+	// Kind is generated or own.
+	Kind string    `json:"kind"`
+	Set  time.Time `json:"set"`
+	// Last is the last sign-in with it; nil before the first.
+	Last *time.Time `json:"last,omitempty"`
+	// Unused: the profile no longer takes passwords of applications (or
+	// is gone); the record stays until it is revoked.
+	Unused bool `json:"unused"`
+}
+
+func appPasswordsPath(account string) string {
+	return "/v1/users/" + url.PathEscape(account) + "/app-passwords"
+}
+
+func (c *client) UserAppPasswords(ctx context.Context, account string) ([]appPasswordView, error) {
+	var v []appPasswordView
+	return v, c.getJSON(ctx, appPasswordsPath(account), &v)
+}
+
+// UserAppPasswordRevoke revokes the password of the application of one
+// profile.
+func (c *client) UserAppPasswordRevoke(ctx context.Context, account, profile string) error {
+	return c.sendJSON(ctx, http.MethodDelete, appPasswordsPath(account)+"/"+url.PathEscape(profile), nil, nil)
+}
+
+// UserAppPasswordsRevoke revokes every password of applications of the
+// account and returns how many there were.
+func (c *client) UserAppPasswordsRevoke(ctx context.Context, account string) (int, error) {
+	var v struct {
+		Revoked int `json:"revoked"`
+	}
+	err := c.sendJSON(ctx, http.MethodDelete, appPasswordsPath(account), nil, &v)
+	return v.Revoked, err
 }
 
 // mark renders a boolean column.
@@ -190,6 +231,88 @@ func cmdUserTOTPReset(s *session, args []string) error {
 		return err
 	}
 	fmt.Fprintf(s.out(), "2FA of %s disconnected\n", args[0])
+	return nil
+}
+
+// lastSignIn renders the last sign-in with a password of an application;
+// "-" before the first.
+func lastSignIn(t *time.Time) string {
+	if t == nil {
+		return "-"
+	}
+	return fmtTime(*t)
+}
+
+func cmdUserAppPasswords(s *session, args []string) error {
+	c, err := s.client()
+	if err != nil {
+		return err
+	}
+	list, err := c.UserAppPasswords(s.ctx(), args[0])
+	if err != nil {
+		return err
+	}
+	if s.o.json {
+		if list == nil {
+			list = []appPasswordView{}
+		}
+		return s.printJSON(list)
+	}
+	if len(list) == 0 {
+		fmt.Fprintf(s.out(), "%s has no passwords of applications\n", args[0])
+		return nil
+	}
+	tw := table(s.out())
+	fmt.Fprintln(tw, "PROFILE\tAPPLICATION\tKIND\tSET\tLAST SIGN-IN\tUNUSED")
+	unused := false
+	for _, p := range list {
+		unused = unused || p.Unused
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", p.Profile, dash(p.Title), p.Kind, fmtTime(p.Set), lastSignIn(p.Last), mark(p.Unused))
+	}
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	if unused {
+		// UNUSED is not "never signed in" (that is LAST SIGN-IN "-").
+		fmt.Fprintln(s.out(), "unused: the application no longer takes a password of its own; the record stays until it is revoked")
+	}
+	return nil
+}
+
+// cmdUserAppPasswordRevoke revokes one password of an application, or
+// all of them with --all. One of the two is required, so a forgotten
+// profile never revokes every password.
+func cmdUserAppPasswordRevoke(s *session, args []string) error {
+	account, all := args[0], s.o.all
+	if all == (len(args) == 2) {
+		return usagef("user app-password-revoke: give a profile or --all, one of them")
+	}
+	if !all && strings.TrimSpace(args[1]) == "" {
+		return usagef("user app-password-revoke: the profile is empty")
+	}
+	c, err := s.client()
+	if err != nil {
+		return err
+	}
+	if all {
+		if err := s.confirm("revoke the passwords of all applications of " + account); err != nil {
+			return err
+		}
+		n, err := c.UserAppPasswordsRevoke(s.ctx(), account)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(s.out(), "passwords of the applications of %s revoked: %d\n", account, n)
+		return nil
+	}
+	profile := args[1]
+	if err := s.confirm("revoke the password of the application " + profile + " of " + account); err != nil {
+		return err
+	}
+	if err := c.UserAppPasswordRevoke(s.ctx(), account, profile); err != nil {
+		return err
+	}
+	fmt.Fprintf(s.out(), "password of the application %s of %s revoked\n", profile, account)
 	return nil
 }
 

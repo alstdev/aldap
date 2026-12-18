@@ -1,0 +1,109 @@
+package webapi
+
+import (
+	"context"
+	"net/http"
+	"time"
+)
+
+// PortalAppPassword is an application of the person that takes a password
+// of its own (SPEC §31.4): never the password or its hash.
+type PortalAppPassword struct {
+	Profile string `json:"profile"`
+	// Title is the name of the application for people.
+	Title string `json:"title"`
+	// Mode is how the password is set: generated (made by ALDAP, shown
+	// once) or own (chosen by the person).
+	Mode string `json:"mode"`
+	// Only: the application takes only this password, not the own one
+	// (password = "per_profile").
+	Only bool `json:"only"`
+	// Set is when the password was set; absent without one.
+	Set *time.Time `json:"set,omitempty"`
+	// Last is the last sign-in with it; absent before the first.
+	Last *time.Time `json:"last,omitempty"`
+}
+
+// PortalAppPasswords is the part of Portal for the passwords of
+// applications. Every call is confirmed with the current own password
+// and, with 2FA, a code: ErrPassword and ErrCode as in
+// PortalChangePassword; api.ErrNotFound for a profile that is not one of
+// the person's applications with a password of its own; the code is used
+// up only for a change that is made.
+type PortalAppPasswords interface {
+	// PortalAppPasswordGenerate makes a new password for the application
+	// (app_password = "generated") and returns it: it is shown once.
+	PortalAppPasswordGenerate(ctx context.Context, key, profile, current, code string) (string, error)
+	// PortalAppPasswordSet keeps the password the person chose
+	// (app_password = "own"); a *vault.PolicyError for one the policy
+	// refuses.
+	PortalAppPasswordSet(ctx context.Context, key, profile, current, code, password string) error
+	// PortalAppPasswordRevoke revokes the password of the application.
+	PortalAppPasswordRevoke(ctx context.Context, key, profile, current, code string) error
+}
+
+// PortalAppPasswordRequest generates or revokes the password of the
+// application of Profile.
+type PortalAppPasswordRequest struct {
+	Profile string `json:"profile"`
+	Current string `json:"current"`
+	Code    string `json:"code"`
+}
+
+// PortalAppPasswordSetRequest keeps the password the person chose for the
+// application of Profile.
+type PortalAppPasswordSetRequest struct {
+	Profile  string `json:"profile"`
+	Current  string `json:"current"`
+	Code     string `json:"code"`
+	Password string `json:"password"`
+}
+
+// GeneratedPassword is the answer of POST app-passwords/generate: the
+// password is in this answer and nowhere else.
+type GeneratedPassword struct {
+	Password string `json:"password"`
+}
+
+func (s *Server) handlePortalAppGenerate(w http.ResponseWriter, r *http.Request, c *call) {
+	var req PortalAppPasswordRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	var pw string
+	ok := s.userStep(w, c, true, func(p Portal) error {
+		var err error
+		pw, err = p.PortalAppPasswordGenerate(r.Context(), c.sess.key, bounded(req.Profile), bounded(req.Current), req.Code)
+		return err
+	})
+	if ok {
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, GeneratedPassword{Password: pw})
+	}
+}
+
+func (s *Server) handlePortalAppSet(w http.ResponseWriter, r *http.Request, c *call) {
+	var req PortalAppPasswordSetRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	ok := s.userStep(w, c, true, func(p Portal) error {
+		return p.PortalAppPasswordSet(r.Context(), c.sess.key, bounded(req.Profile), bounded(req.Current), req.Code, req.Password)
+	})
+	if ok {
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func (s *Server) handlePortalAppRevoke(w http.ResponseWriter, r *http.Request, c *call) {
+	var req PortalAppPasswordRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	ok := s.userStep(w, c, true, func(p Portal) error {
+		return p.PortalAppPasswordRevoke(r.Context(), c.sess.key, bounded(req.Profile), bounded(req.Current), req.Code)
+	})
+	if ok {
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
