@@ -97,7 +97,15 @@ func startPanelProfile(t *testing.T, mode, groups, extra, app string) *panelRun 
 	p := &panelRun{r: r, secrets: map[string][]byte{}}
 	p.webRun = &webRun{b: &webBench{dc: r.dc, path: r.path, caDir: r.caDir, tokenFile: tokenFile, secret: sec, clk: clk, logs: r.logs}}
 	p.serveWeb(t)
-	waitFor(t, func() bool { return copySynced(p.ctl, "app") && p.ctl.StoreStatus().Admins > 0 })
+	// StoreStatus counts the stored selection, while the list may still
+	// hold the one read before the first sync: wait for both.
+	waitFor(t, func() bool {
+		if !copySynced(p.ctl, "app") || p.ctl.StoreStatus().Admins == 0 {
+			return false
+		}
+		admins, err := p.ctl.Admins()
+		return err == nil && len(admins) > 0
+	})
 	return p
 }
 
