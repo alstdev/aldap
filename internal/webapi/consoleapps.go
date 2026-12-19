@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"aldap/internal/api"
 	"aldap/internal/appstore"
 )
 
@@ -96,27 +97,13 @@ type NoticeCloseRequest struct {
 // password is never in it.
 type ConsoleApp = appstore.App
 
-// AppRequest creates or changes an application of the console. The name
-// is given at creation only.
-type AppRequest struct {
-	Name         string   `json:"name,omitempty"`
-	Title        string   `json:"title"`
-	Listen       string   `json:"listen"`
-	Base         string   `json:"base"`
-	Group        string   `json:"group"`
-	Filter       string   `json:"filter"`
-	Attrs        []string `json:"attrs"`
-	SecondFactor bool     `json:"second_factor"`
-	BindDN       string   `json:"bind_dn"`
-}
+// AppRequest creates or changes an application of the console; the
+// API of the core takes the same for aldapctl app add.
+type AppRequest = api.AppRequest
 
 // AppPassword is a technical password, given once: at creation and at a
 // reissue.
-type AppPassword struct {
-	Name     string `json:"name"`
-	BindDN   string `json:"bind_dn"`
-	Password string `json:"password"`
-}
+type AppPassword = api.AppPassword
 
 // AppValues are the values the console changes over an application of
 // the file; nil: not set.
@@ -179,10 +166,7 @@ type AppForm struct {
 
 // AppExport is an application of the console as a table of the
 // configuration file.
-type AppExport struct {
-	Name string `json:"name"`
-	TOML string `json:"toml"`
-}
+type AppExport = api.AppExport
 
 // Consoles is what the daemon provides for the applications of the
 // console; the Panel implements it.

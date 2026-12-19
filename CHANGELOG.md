@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.50.0]
+- Stage 33b: the CLI does the actions of the console (SPEC §33.2). `aldapctl app add|set|password|delete|export` create, change, reissue the technical password of, delete and export the applications of the console with the same checks and the same permissions of the configuration file as the console (`[web.admin] console_apps`, `console_read_only`, `profile.<name>.console = "edit"`); the technical password is printed once and is in no event. `app set` sends only the values given, also for the title, the group, the 2FA code and the passwords of an application of the file.
+- `aldapctl admin link <account>` creates the link an administrator from the directory signs in to the admin console with, and `admin link-revoke <account>` revokes it, over the IPC socket only: a token, also of scope `admin`, gets `403 ipc_only`. The code is printed once with how to use it on the page `/connect` of the console; the events name `ipc`.
+- `aldapctl licenses [--text]`: the licence of ALDAP, the third-party parts of `aldapctl` and those of the admin console, each with its licence; `--text` prints every text and `NOTICE` in full. The page «Licences» of the console reads the same list.
+- API of the core: `POST /v1/profiles`, `PATCH`/`DELETE /v1/profiles/{name}`, `POST /v1/profiles/{name}/password`, `GET /v1/profiles/{name}/toml` (scope `admin`); `POST`/`DELETE /v1/admins/{account}/link` (IPC socket only).
+- Documentation: `docs/aldapctl.md` (the new commands and how to move an application of the console into the configuration file), `docs/api.md`, OpenAPI, `docs/web-api.md`, `docs/vault.md`, `docs/events.md`; `docs/parity.md` lists the new commands; «Revoke the link» is missing in the console until Stage 34.
+
 ## [0.49.0]
 - Stage 33a: the text interface of `aldapctl` is removed (SPEC §33.1); the admin console does the same. `aldapctl` without a command prints the help, as `aldapctl help`, with exit code 0; `aldapctl tui` is an unknown command.
 - The password prompt of `aldapctl admin init` shows neither the text nor a mask of its length; Backspace edits, Ctrl+C or Ctrl+D on an empty line stops the command with exit code 3, and the terminal is restored on every way out. Esc no longer stops the prompt. Without a terminal the command reads one line from standard input, as before.

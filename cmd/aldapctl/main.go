@@ -155,6 +155,17 @@ type opts struct {
 	// The age of passwords (passwords expiry).
 	kind   string
 	within time.Duration
+	// The applications of the console (app add, app set) and licenses.
+	title             string
+	listen            string
+	group             string
+	secondFactor      string
+	bindDN            string
+	passwordMode      string
+	appPasswordMode   string
+	appPasswordMaxAge time.Duration
+	reset             bool
+	text              bool
 }
 
 // stringList is a flag that may be given several times.
@@ -183,68 +194,78 @@ var connFlagDocs = []flagDoc{
 }
 
 var optFlagDocs = map[string]flagDoc{
-	"yes":           {"yes", "", "confirm without a prompt (scripts); -y for short"},
-	"json":          {"json", "", "print the API answer as JSON"},
-	"for":           {"for", "DURATION", "duration, e.g. 30m, 1h, 24h"},
-	"reason":        {"reason", "TEXT", "reason stored with the lock, the block or the postponement"},
-	"account":       {"account", "", "treat the key as an account even if it looks like an IP address"},
-	"follow":        {"follow", "", "keep streaming new events (Ctrl+C stops); -f for short"},
-	"types":         {"types", "LIST", "event types, comma separated (default: all)"},
-	"since":         {"since", "SEQ", "events after this sequence number"},
-	"limit":         {"limit", "N", "at most N events (1–10000)"},
-	"format":        {"format", "FMT", "table (default), json, stix-lite or plain"},
-	"min-score":     {"min-score", "N", "only indicators with at least this score"},
-	"base":          {"base", "DN", "search base (default: the profile's virtual base)"},
-	"filter":        {"filter", "FILTER", "LDAP filter (required), e.g. (uid=jdoe)"},
-	"attrs":         {"attrs", "LIST", "attributes, comma separated"},
-	"scope":         {"scope", "SCOPE", "base, one or sub (default sub)"},
-	"size-limit":    {"size-limit", "N", "size limit of the test search"},
-	"profile":       {"profile", "NAME", "profile to replay against (required)"},
-	"out":           {"out", "FILE", "output file"},
-	"force":         {"force", "", "overwrite an existing output file"},
-	"events":        {"events", "N", "number of recent events in the bundle (default 10000)"},
-	"dir":           {"dir", "DIR", "directory for the secret files (created 0700); existing files are never overwritten"},
-	"config":        {"config", "FILE", "configuration file (default $" + config.EnvConfigPath + " or " + config.DefaultConfigPath + ")"},
-	"attr":          {"attr", "NAME=VALUE", "set an attribute of the entry; repeat for more; an empty value clears it"},
-	"parent":        {"parent", "UNIT", "unit by name, DN or entryUUID; an empty value is the root of the directory"},
-	"member":        {"member", "ENTRY", "add a member: a user (uid) or a group (cn), its DN or entryUUID; repeat for more"},
-	"remove-member": {"remove-member", "ENTRY", "remove a member, named like --member; repeat for more"},
-	"search":        {"search", "TEXT", "only entries whose names or mail address contain TEXT"},
-	"deleted":       {"deleted", "", "only entries marked for deletion"},
-	"page":          {"page", "N", "page of the list, from 1 (default 1)"},
-	"all":           {"all", "", "every password of applications of the account instead of one profile"},
-	"file":          {"file", "FILE", "LDIF or CSV file to import, at most 10 MiB"},
-	"file-format":   {"file-format", "FMT", "ldif or csv (default: by the extension of --file)"},
-	"unit":          {"unit", "UNIT", "import every entry into this unit: name, DN or entryUUID (default: the units of the file)"},
-	"update":        {"update", "", "change existing entries that differ from the file"},
-	"apply":         {"apply", "", "import after the check is confirmed (default: only the check)"},
-	"source":        {"source", "", "import from the server of [migration] instead of a file"},
-	"texts":         {"texts", "FILE", "JSON file with the texts of the notice: intro, where, abroad, each with en and uk"},
-	"version":       {"version", "N", "the version of the data processing notice"},
-	"user":          {"user", "NAME", "the user name of a person"},
-	"set":           {"set", "KEY=VALUE", "set a value kept in the store; repeat for more; an empty value returns to the configuration"},
-	"closed":        {"closed", "", "closed requests instead of those waiting for an answer"},
-	"type":          {"type", "TYPE", "copy, rectify, erase or object"},
-	"note":          {"note", "TEXT", "how the request came, at most 256 characters"},
-	"received":      {"received", "DATE", "the day the request came, YYYY-MM-DD (default: today)"},
-	"comment":       {"comment", "TEXT", "what the person asks, at most 1000 characters"},
-	"outcome":       {"outcome", "done|refused", "the decision on the request"},
-	"answer":        {"answer", "TEXT", "the answer the person sees, at most 2000 characters"},
-	"lang":          {"lang", "en|uk", "the language of the document: the copy of data or the register"},
-	"days":          {"days", "N", "postpone by N days, at most privacy.postpone_max_days at a time"},
-	"what":          {"what", "TEXT", "what happened, at most 4000 characters"},
-	"found":         {"found", "TIME", "when you learned of it, local time YYYY-MM-DD HH:MM (default: now); the 72-hour countdown runs from it"},
-	"data":          {"data", "TEXT", "which data: the categories, one line"},
-	"whose":         {"whose", "TEXT", "whose data: the categories of people, one line"},
-	"people":        {"people", "N", "how many people; an estimate when not known exactly"},
-	"effects":       {"effects", "TEXT", "the effects"},
-	"measures":      {"measures", "TEXT", "the measures taken"},
-	"authority":     {"authority", "DECISION", "the authority: undecided, notified or not_notified"},
-	"subjects":      {"subjects", "DECISION", "the people whose data: undecided, notified or not_notified"},
-	"why":           {"why", "TEXT", "why the authority and the people were notified or not"},
-	"summary":       {"summary", "TEXT", "what was done and changed so that it does not happen again"},
-	"kind":          {"kind", "KIND", "main, console or app: only the passwords of this kind"},
-	"within":        {"within", "DURATION", "the passwords whose age ends within DURATION or ended (default: vault.policy.expire_warning), e.g. 720h"},
+	"yes":                  {"yes", "", "confirm without a prompt (scripts); -y for short"},
+	"json":                 {"json", "", "print the API answer as JSON"},
+	"for":                  {"for", "DURATION", "duration, e.g. 30m, 1h, 24h"},
+	"reason":               {"reason", "TEXT", "reason stored with the lock, the block or the postponement"},
+	"account":              {"account", "", "treat the key as an account even if it looks like an IP address"},
+	"follow":               {"follow", "", "keep streaming new events (Ctrl+C stops); -f for short"},
+	"types":                {"types", "LIST", "event types, comma separated (default: all)"},
+	"since":                {"since", "SEQ", "events after this sequence number"},
+	"limit":                {"limit", "N", "at most N events (1–10000)"},
+	"format":               {"format", "FMT", "table (default), json, stix-lite or plain"},
+	"min-score":            {"min-score", "N", "only indicators with at least this score"},
+	"base":                 {"base", "DN", "test: the search base (default: the virtual base of the profile); app: the subtree of the people of the application"},
+	"filter":               {"filter", "FILTER", "LDAP filter, e.g. (uid=jdoe); test: required; app: the people must match it too, empty: none"},
+	"attrs":                {"attrs", "LIST", "attributes, comma separated; app: those the application sees"},
+	"scope":                {"scope", "SCOPE", "base, one or sub (default sub)"},
+	"size-limit":           {"size-limit", "N", "size limit of the test search"},
+	"profile":              {"profile", "NAME", "profile to replay against (required)"},
+	"out":                  {"out", "FILE", "output file"},
+	"force":                {"force", "", "overwrite an existing output file"},
+	"events":               {"events", "N", "number of recent events in the bundle (default 10000)"},
+	"dir":                  {"dir", "DIR", "directory for the secret files (created 0700); existing files are never overwritten"},
+	"config":               {"config", "FILE", "configuration file (default $" + config.EnvConfigPath + " or " + config.DefaultConfigPath + ")"},
+	"attr":                 {"attr", "NAME=VALUE", "set an attribute of the entry; repeat for more; an empty value clears it"},
+	"parent":               {"parent", "UNIT", "unit by name, DN or entryUUID; an empty value is the root of the directory"},
+	"member":               {"member", "ENTRY", "add a member: a user (uid) or a group (cn), its DN or entryUUID; repeat for more"},
+	"remove-member":        {"remove-member", "ENTRY", "remove a member, named like --member; repeat for more"},
+	"search":               {"search", "TEXT", "only entries whose names or mail address contain TEXT"},
+	"deleted":              {"deleted", "", "only entries marked for deletion"},
+	"page":                 {"page", "N", "page of the list, from 1 (default 1)"},
+	"all":                  {"all", "", "every password of applications of the account instead of one profile"},
+	"file":                 {"file", "FILE", "LDIF or CSV file to import, at most 10 MiB"},
+	"file-format":          {"file-format", "FMT", "ldif or csv (default: by the extension of --file)"},
+	"unit":                 {"unit", "UNIT", "import every entry into this unit: name, DN or entryUUID (default: the units of the file)"},
+	"update":               {"update", "", "change existing entries that differ from the file"},
+	"apply":                {"apply", "", "import after the check is confirmed (default: only the check)"},
+	"source":               {"source", "", "import from the server of [migration] instead of a file"},
+	"texts":                {"texts", "FILE", "JSON file with the texts of the notice: intro, where, abroad, each with en and uk"},
+	"version":              {"version", "N", "the version of the data processing notice"},
+	"user":                 {"user", "NAME", "the user name of a person"},
+	"set":                  {"set", "KEY=VALUE", "set a value kept in the store; repeat for more; an empty value returns to the configuration"},
+	"closed":               {"closed", "", "closed requests instead of those waiting for an answer"},
+	"type":                 {"type", "TYPE", "copy, rectify, erase or object"},
+	"note":                 {"note", "TEXT", "how the request came, at most 256 characters"},
+	"received":             {"received", "DATE", "the day the request came, YYYY-MM-DD (default: today)"},
+	"comment":              {"comment", "TEXT", "what the person asks, at most 1000 characters"},
+	"outcome":              {"outcome", "done|refused", "the decision on the request"},
+	"answer":               {"answer", "TEXT", "the answer the person sees, at most 2000 characters"},
+	"lang":                 {"lang", "en|uk", "the language of the document: the copy of data or the register"},
+	"days":                 {"days", "N", "postpone by N days, at most privacy.postpone_max_days at a time"},
+	"what":                 {"what", "TEXT", "what happened, at most 4000 characters"},
+	"found":                {"found", "TIME", "when you learned of it, local time YYYY-MM-DD HH:MM (default: now); the 72-hour countdown runs from it"},
+	"data":                 {"data", "TEXT", "which data: the categories, one line"},
+	"whose":                {"whose", "TEXT", "whose data: the categories of people, one line"},
+	"people":               {"people", "N", "how many people; an estimate when not known exactly"},
+	"effects":              {"effects", "TEXT", "the effects"},
+	"measures":             {"measures", "TEXT", "the measures taken"},
+	"authority":            {"authority", "DECISION", "the authority: undecided, notified or not_notified"},
+	"subjects":             {"subjects", "DECISION", "the people whose data: undecided, notified or not_notified"},
+	"why":                  {"why", "TEXT", "why the authority and the people were notified or not"},
+	"summary":              {"summary", "TEXT", "what was done and changed so that it does not happen again"},
+	"kind":                 {"kind", "KIND", "main, console or app: only the passwords of this kind"},
+	"within":               {"within", "DURATION", "the passwords whose age ends within DURATION or ended (default: vault.policy.expire_warning), e.g. 720h"},
+	"title":                {"title", "TEXT", "app: the name of the application for people"},
+	"listen":               {"listen", "ADDR", "app: the address of an application of the console, one of [web.admin] console_listen"},
+	"group":                {"group", "DN", "app: the directory group the people must be members of; empty: none"},
+	"second-factor":        {"second-factor", "on|off", "app: ask for a 2FA code after the password (server.mode vault or standalone)"},
+	"bind-dn":              {"bind-dn", "DN", "app: the DN of the technical login of an application of the console"},
+	"password-mode":        {"password-mode", "MODE", "app set, auth = \"local\": the passwords the application takes: main, per_profile or main_or_per_profile"},
+	"app-password-mode":    {"app-password-mode", "MODE", "app set, auth = \"local\": how the password of the application is set: generated or own"},
+	"app-password-max-age": {"app-password-max-age", "DURATION", "app set, auth = \"local\": the age of the passwords of the application, 0 = no limit, otherwise 24h or more"},
+	"reset":                {"reset", "", "app set: return every value the console set over an application of the file to the file first"},
+	"text":                 {"text", "", "print the full license texts"},
 }
 
 // command is one CLI command (SPEC §8).
@@ -267,6 +288,11 @@ var commands = []command{
 	{name: "profile show", args: "<name>", summary: "one application: who it includes, the fields it gets, its technical login and every key with where it comes from", flags: []string{"json"}, min: 1, max: 1, run: cmdProfileShow},
 	{name: "profile users", args: "<name>", summary: "the people of the directory copy of an application and how each is included", flags: []string{"search", "page", "json"}, min: 1, max: 1, run: cmdProfileUsers},
 	{name: "app logins", summary: "technical logins of the applications: last sign-in and refused sign-ins of the last day; never a password", flags: []string{"json"}, run: cmdAppLogins},
+	{name: "app add", args: "<name>", summary: "create an application of the console (needs [web.admin] console_apps = true); its technical password is shown once", mutating: true, flags: []string{"title", "listen", "base", "group", "filter", "attrs", "second-factor", "bind-dn"}, min: 1, max: 1, run: cmdAppAdd},
+	{name: "app set", args: "<name>", summary: "change the values given of an application of the console, or the title, group, 2FA and passwords of an application of the file with profile.<name>.console = \"edit\"", mutating: true, flags: []string{"title", "listen", "base", "group", "filter", "attrs", "second-factor", "bind-dn", "password-mode", "app-password-mode", "app-password-max-age", "reset"}, min: 1, max: 1, run: cmdAppSet},
+	{name: "app password", args: "<name>", summary: "reissue the technical password of an application of the console; the old one stops at once, the new one is shown once", mutating: true, min: 1, max: 1, run: cmdAppPassword},
+	{name: "app delete", args: "<name>", summary: "delete an application of the console with its technical password", mutating: true, min: 1, max: 1, run: cmdAppDelete},
+	{name: "app export", args: "<name>", summary: "an application of the console as a table of the configuration file, to move it there; no password", flags: []string{"out", "force"}, min: 1, max: 1, run: cmdAppExport},
 	{name: "app transition", args: "<profile> <day>|reset", summary: "end the transition period of an application with own passwords at the end of a day (YYYY-MM-DD), instead of transition_until; reset returns to it; needs profile.<name>.console = \"edit\"", mutating: true, min: 2, max: 2, run: cmdAppTransition},
 	{name: "locks", summary: "active IP and account locks", flags: []string{"json"}, run: cmdLocks},
 	{name: "unlock", args: "<ip|account>", summary: "remove a lock", mutating: true, flags: []string{"account"}, min: 1, max: 1, run: cmdUnlock},
@@ -367,8 +393,11 @@ var commands = []command{
 	{name: "breached update", summary: "download every list of breached passwords by link now", mutating: true, run: cmdBreachedUpdate},
 	{name: "passwords expiry", args: "[<account>]", summary: "passwords whose age ends soon or ended and those that must be changed: account, id, kind, application, state, date; with an account, every password of it; never a password", flags: []string{"kind", "within", "json"}, max: 1, run: cmdPasswordsExpiry},
 	{name: "admin init", summary: "create the password hash and 2FA secret files of the emergency administrator of the panel in --dir (offline)", flags: []string{"dir"}, run: cmdAdminInit},
+	{name: "admin link", args: "<account>", summary: "create the link an administrator from the directory signs in to the admin console with; shown once (IPC socket only)", mutating: true, min: 1, max: 1, run: cmdAdminLink},
+	{name: "admin link-revoke", args: "<account>", summary: "revoke the valid link of an administrator for signing in to the admin console (IPC socket only)", mutating: true, min: 1, max: 1, run: cmdAdminLinkRevoke},
 	{name: "admin totp-show", summary: "show the 2FA secret of the emergency administrator (IPC socket only)", run: cmdAdminTOTPShow},
 	{name: "bundle", summary: "support bundle: config without secrets, events, versions, health, metrics", flags: []string{"out", "force", "events"}, run: cmdBundle},
+	{name: "licenses", summary: "the licenses of aldapctl and of the admin console with their third-party parts; --text prints the full texts", flags: []string{"text"}, run: cmdLicenses},
 	{name: "version", summary: "print build information", run: cmdVersion},
 	{name: "help", args: "[command]", summary: "print this help or the help of a command", max: 2, run: nil},
 }
@@ -498,6 +527,16 @@ func newFlagSet(o *opts) *flag.FlagSet {
 	fs.StringVar(&o.summary, "summary", "", "")
 	fs.StringVar(&o.kind, "kind", "", "")
 	fs.DurationVar(&o.within, "within", 0, "")
+	fs.StringVar(&o.title, "title", "", "")
+	fs.StringVar(&o.listen, "listen", "", "")
+	fs.StringVar(&o.group, "group", "", "")
+	fs.StringVar(&o.secondFactor, "second-factor", "", "")
+	fs.StringVar(&o.bindDN, "bind-dn", "", "")
+	fs.StringVar(&o.passwordMode, "password-mode", "", "")
+	fs.StringVar(&o.appPasswordMode, "app-password-mode", "", "")
+	fs.DurationVar(&o.appPasswordMaxAge, "app-password-max-age", 0, "")
+	fs.BoolVar(&o.reset, "reset", false, "")
+	fs.BoolVar(&o.text, "text", false, "")
 	return fs
 }
 

@@ -139,6 +139,7 @@
 | DoS | SSE без обмежень, `since=0`, тіло 1 GiB (T4) | ✅/⚠️ `MaxBytesReader`, ліміти підписок — див. AUDIT A7 |
 | Elevation | маршрут без scope, method confusion, нормалізація шляху | ✅ матриця маршрут × scope (тест Stage 14) |
 | Elevation | IPC-сокет ширше за 0600 | ✅ 0600, перевірка не-сокета |
+| Elevation | токен (зокрема з правом `admin`) створює посилання для входу в консоль і так відкриває консоль без людини з 2FA | ✅ `POST`/`DELETE /v1/admins/{account}/link` лише через IPC-сокет: токен отримує `403 ipc_only`, `aldapctl admin link` відмовляє з `--url` (SPEC §33.2; `TestAdminLinks_IPCOnly`, `TestStage33_AdminLinkIPC`, `TestAdminLinkCommands`) |
 | Repudiation | дія через IPC-сокет без пароля, журнал називає її `ipc`, а не людину | ⚠️ за дизайном: сокет доступний лише обліковому запису сервера, який і так читає конфігурацію, файли секретів і сховище; люди заходять на сервер іменними обліковими записами за ключами SSH і запускають `aldapctl` через `sudo -u`, що записує людину; щоденна робота — у консолі, де адміністратори іменні й мають 2FA (`security.md`, «Who has access to the server»; SPEC §33.1) |
 
 ### 4.7 `internal/tlsutil`, `internal/secret`, `internal/record`, файли

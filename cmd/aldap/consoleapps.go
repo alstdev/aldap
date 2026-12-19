@@ -580,17 +580,28 @@ func (c *controller) CreateApp(ctx context.Context, req webapi.AppRequest, by st
 func (c *controller) UpdateApp(ctx context.Context, name string, req webapi.AppRequest, by string) (webapi.App, error) {
 	c.cfgMu.Lock()
 	defer c.cfgMu.Unlock()
+	return c.updateApp(ctx, name, func(appstore.App) (webapi.AppRequest, error) { return req, nil }, by)
+}
+
+// updateApp changes an application of the console to the request build
+// makes of its current values; the caller holds cfgMu.
+func (c *controller) updateApp(ctx context.Context, name string, build func(cur appstore.App) (webapi.AppRequest, error), by string) (webapi.App, error) {
 	d := c.daemon()
 	file := d.fileConfig()
 	set, err := c.currentSet(d)
 	if err != nil {
 		return webapi.App{}, err
 	}
-	if !slices.ContainsFunc(set.apps, func(a appstore.App) bool { return a.Name == name }) {
+	i := slices.IndexFunc(set.apps, func(a appstore.App) bool { return a.Name == name })
+	if i < 0 {
 		return webapi.App{}, fmt.Errorf("application %q of the console: %w", name, api.ErrNotFound)
 	}
 	if !file.ConsoleMayCreate() {
 		return webapi.App{}, notAllowed(file, keyConsoleApps)
+	}
+	req, err := build(set.apps[i])
+	if err != nil {
+		return webapi.App{}, err
 	}
 	a := appFromRequest(name, req)
 	if err := checkApp(file, withApp(set, a), a, c.o.Secrets); err != nil {
@@ -670,6 +681,12 @@ func (c *controller) ReissueApp(ctx context.Context, name, by string) (webapi.Ap
 func (c *controller) EditApp(ctx context.Context, name string, req webapi.EditRequest, by string) (webapi.App, error) {
 	c.cfgMu.Lock()
 	defer c.cfgMu.Unlock()
+	return c.editApp(ctx, name, func(*appstore.Edit) webapi.EditRequest { return req }, by)
+}
+
+// editApp keeps the values over an application of the file that build
+// makes of those kept now (nil: none); the caller holds cfgMu.
+func (c *controller) editApp(ctx context.Context, name string, build func(stored *appstore.Edit) webapi.EditRequest, by string) (webapi.App, error) {
 	d := c.daemon()
 	file := d.fileConfig()
 	p := file.Profiles[name]
@@ -683,7 +700,11 @@ func (c *controller) EditApp(ctx context.Context, name string, req webapi.EditRe
 	if err != nil {
 		return webapi.App{}, err
 	}
-	e, err := editOf(p, req)
+	var stored *appstore.Edit
+	if x, ok := set.edits[name]; ok {
+		stored = &x
+	}
+	e, err := editOf(p, build(stored))
 	if err != nil {
 		return webapi.App{}, err
 	}
@@ -714,6 +735,59 @@ func (c *controller) EditApp(ctx context.Context, name string, req webapi.EditRe
 		return webapi.App{}, err
 	}
 	return c.appByName(name), nil
+}
+
+// PatchApp implements api.ConsoleApps (aldapctl app set): the values the
+// request gives change and the others stay, with the checks and the
+// permissions of UpdateApp and EditApp.
+func (c *controller) PatchApp(ctx context.Context, name string, req api.AppPatch, by string) error {
+	c.cfgMu.Lock()
+	defer c.cfgMu.Unlock()
+	if c.daemon().fileConfig().Profiles[name] != nil {
+		if req.Listen != nil || req.Base != nil || req.Filter != nil || req.Attrs != nil || req.BindDN != nil {
+			return fmt.Errorf("%w: %q is an application of the configuration file: the console changes only its title, group, 2FA code and passwords; the rest is set in the file", api.ErrBadRequest, name)
+		}
+		_, err := c.editApp(ctx, name, func(stored *appstore.Edit) webapi.EditRequest {
+			var out webapi.EditRequest
+			if stored != nil && !req.Reset {
+				out = webapi.EditRequest{Title: stored.Title, Group: stored.Group, SecondFactor: stored.SecondFactor,
+					Password: stored.Password, AppPassword: stored.AppPassword, AppPasswordMaxAgeS: stored.AppPasswordMaxAgeS}
+			}
+			out.Title = override(out.Title, req.Title)
+			out.Group = override(out.Group, req.Group)
+			out.SecondFactor = override(out.SecondFactor, req.SecondFactor)
+			out.Password = override(out.Password, req.Password)
+			out.AppPassword = override(out.AppPassword, req.AppPassword)
+			out.AppPasswordMaxAgeS = override(out.AppPasswordMaxAgeS, req.AppPasswordMaxAgeS)
+			return out
+		}, by)
+		return err
+	}
+	_, err := c.updateApp(ctx, name, func(cur appstore.App) (webapi.AppRequest, error) {
+		if req.Password != nil || req.AppPassword != nil || req.AppPasswordMaxAgeS != nil || req.Reset {
+			return webapi.AppRequest{}, fmt.Errorf("%w: %q is an application of the console: passwords of applications and a return to the file apply to an application of the configuration file", api.ErrBadRequest, name)
+		}
+		out := webapi.AppRequest{Title: cur.Title, Listen: cur.Listen, Base: cur.Base, Group: cur.Group, Filter: cur.Filter,
+			Attrs: cur.Attrs, SecondFactor: cur.SecondFactor, BindDN: cur.BindDN}
+		out.Title = *override(&out.Title, req.Title)
+		out.Listen = *override(&out.Listen, req.Listen)
+		out.Base = *override(&out.Base, req.Base)
+		out.Group = *override(&out.Group, req.Group)
+		out.Filter = *override(&out.Filter, req.Filter)
+		out.Attrs = *override(&out.Attrs, req.Attrs)
+		out.SecondFactor = *override(&out.SecondFactor, req.SecondFactor)
+		out.BindDN = *override(&out.BindDN, req.BindDN)
+		return out, nil
+	}, by)
+	return err
+}
+
+// override is v when it is set and cur otherwise.
+func override[T any](cur, v *T) *T {
+	if v != nil {
+		return v
+	}
+	return cur
 }
 
 // editOf turns a request into the values kept: a value equal to the one

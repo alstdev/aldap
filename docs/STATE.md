@@ -2,6 +2,15 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 33b: дії консолі в CLI, версія 0.50.0 (2026-12-19) — Stage 33 завершено
+- Маршрути ядра (`internal/api/consoleapps.go`): `POST /v1/profiles`, `PATCH`/`DELETE /v1/profiles/{name}`, `POST .../password`, `GET .../toml` (право `admin`); `POST`/`DELETE /v1/admins/{account}/link` — лише IPC-сокет.
+- `PATCH` бере лише передані поля, ядро зливає їх зі збереженими під замком конфігурації (`PatchApp`); перевірки й дозволи файлу ті самі, що в консолі.
+- `aldapctl app add|set|password|delete|export`, `admin link|link-revoke` (з `--url` — помилка використання), `licenses [--text]`.
+- Пакет `internal/licenses`: тексти й переліки для `aldap-web` і `aldapctl` (linux, windows) з `NOTICE`; тести звіряють тексти з джерелами, переліки — з `go list -deps`, ідентифікатори — з `THIRD_PARTY_LICENSES.md`. Сторінка «Ліцензії» читає той самий перелік.
+- Тести: `TestStage33_*` (`cmd/aldap`), `TestConsoleApps_*`, `TestAdminLinks_IPCOnly`, `TestAppCommands`, `TestAdminLinkCommands`, `TestLicensesCommand`, `TestLicenses_*`.
+- `docs/parity.md`: нові команди; «Відкликати посилання» в консолі — прогалина до Stage 34.
+- Далі: Stage 34 — консоль уміє все: дозвіл сервера, чернетки, захист сесії.
+
 ## Stage 33a: TUI прибрано, версія 0.49.0 (2026-12-19)
 - Вилучено TUI: шість файлів `cmd/aldapctl/tui*.go`, команду `tui`, хуки `runTUI`; `aldapctl` без команди друкує довідку (код 0), `aldapctl tui` — невідома команда (код 2).
 - Поле пароля `admin init` — `golang.org/x/term`: raw-режим і `Terminal.ReadPassword`, ні тексту, ні маски; Ctrl+C / Ctrl+D — код 3; стан термінала відновлюється на кожному виході. Тест на справжньому псевдотерміналі (`secret_linux_test.go`, лише стандартна бібліотека); тест ловить відлуння, якщо raw-режим прибрати.

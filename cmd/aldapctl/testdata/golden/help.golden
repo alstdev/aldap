@@ -12,6 +12,11 @@ Commands:
   profile show <name>            one application: who it includes, the fields it gets, its technical login and every key with where it comes from
   profile users <name>           the people of the directory copy of an application and how each is included
   app logins                     technical logins of the applications: last sign-in and refused sign-ins of the last day; never a password
+  app add <name>                 create an application of the console (needs [web.admin] console_apps = true); its technical password is shown once *
+  app set <name>                 change the values given of an application of the console, or the title, group, 2FA and passwords of an application of the file with profile.<name>.console = "edit" *
+  app password <name>            reissue the technical password of an application of the console; the old one stops at once, the new one is shown once *
+  app delete <name>              delete an application of the console with its technical password *
+  app export <name>              an application of the console as a table of the configuration file, to move it there; no password
   app transition <profile> <day>|reset end the transition period of an application with own passwords at the end of a day (YYYY-MM-DD), instead of transition_until; reset returns to it; needs profile.<name>.console = "edit" *
   locks                          active IP and account locks
   unlock <ip|account>            remove a lock *
@@ -112,8 +117,11 @@ Commands:
   breached update                download every list of breached passwords by link now *
   passwords expiry [<account>]   passwords whose age ends soon or ended and those that must be changed: account, id, kind, application, state, date; with an account, every password of it; never a password
   admin init                     create the password hash and 2FA secret files of the emergency administrator of the panel in --dir (offline)
+  admin link <account>           create the link an administrator from the directory signs in to the admin console with; shown once (IPC socket only) *
+  admin link-revoke <account>    revoke the valid link of an administrator for signing in to the admin console (IPC socket only) *
   admin totp-show                show the 2FA secret of the emergency administrator (IPC socket only)
   bundle                         support bundle: config without secrets, events, versions, health, metrics
+  licenses                       the licenses of aldapctl and of the admin console with their third-party parts; --text prints the full texts
   version                        print build information
   help [command]                 print this help or the help of a command
 
@@ -130,11 +138,14 @@ Command flags:
   --account              treat the key as an account even if it looks like an IP address
   --all                  every password of applications of the account instead of one profile
   --answer TEXT          the answer the person sees, at most 2000 characters
+  --app-password-max-age DURATION app set, auth = "local": the age of the passwords of the application, 0 = no limit, otherwise 24h or more
+  --app-password-mode MODE app set, auth = "local": how the password of the application is set: generated or own
   --apply                import after the check is confirmed (default: only the check)
   --attr NAME=VALUE      set an attribute of the entry; repeat for more; an empty value clears it
-  --attrs LIST           attributes, comma separated
+  --attrs LIST           attributes, comma separated; app: those the application sees
   --authority DECISION   the authority: undecided, notified or not_notified
-  --base DN              search base (default: the profile's virtual base)
+  --base DN              test: the search base (default: the virtual base of the profile); app: the subtree of the people of the application
+  --bind-dn DN           app: the DN of the technical login of an application of the console
   --closed               closed requests instead of those waiting for an answer
   --comment TEXT         what the person asks, at most 1000 characters
   --config FILE          configuration file (default $ALDAP_CONFIG or /etc/aldap/aldap.toml)
@@ -146,16 +157,18 @@ Command flags:
   --events N             number of recent events in the bundle (default 10000)
   --file FILE            LDIF or CSV file to import, at most 10 MiB
   --file-format FMT      ldif or csv (default: by the extension of --file)
-  --filter FILTER        LDAP filter (required), e.g. (uid=jdoe)
+  --filter FILTER        LDAP filter, e.g. (uid=jdoe); test: required; app: the people must match it too, empty: none
   --follow               keep streaming new events (Ctrl+C stops); -f for short
   --for DURATION         duration, e.g. 30m, 1h, 24h
   --force                overwrite an existing output file
   --format FMT           table (default), json, stix-lite or plain
   --found TIME           when you learned of it, local time YYYY-MM-DD HH:MM (default: now); the 72-hour countdown runs from it
+  --group DN             app: the directory group the people must be members of; empty: none
   --json                 print the API answer as JSON
   --kind KIND            main, console or app: only the passwords of this kind
   --lang en|uk           the language of the document: the copy of data or the register
   --limit N              at most N events (1–10000)
+  --listen ADDR          app: the address of an application of the console, one of [web.admin] console_listen
   --measures TEXT        the measures taken
   --member ENTRY         add a member: a user (uid) or a group (cn), its DN or entryUUID; repeat for more
   --min-score N          only indicators with at least this score
@@ -164,20 +177,25 @@ Command flags:
   --outcome done|refused the decision on the request
   --page N               page of the list, from 1 (default 1)
   --parent UNIT          unit by name, DN or entryUUID; an empty value is the root of the directory
+  --password-mode MODE   app set, auth = "local": the passwords the application takes: main, per_profile or main_or_per_profile
   --people N             how many people; an estimate when not known exactly
   --profile NAME         profile to replay against (required)
   --reason TEXT          reason stored with the lock, the block or the postponement
   --received DATE        the day the request came, YYYY-MM-DD (default: today)
   --remove-member ENTRY  remove a member, named like --member; repeat for more
+  --reset                app set: return every value the console set over an application of the file to the file first
   --scope SCOPE          base, one or sub (default sub)
   --search TEXT          only entries whose names or mail address contain TEXT
+  --second-factor on|off app: ask for a 2FA code after the password (server.mode vault or standalone)
   --set KEY=VALUE        set a value kept in the store; repeat for more; an empty value returns to the configuration
   --since SEQ            events after this sequence number
   --size-limit N         size limit of the test search
   --source               import from the server of [migration] instead of a file
   --subjects DECISION    the people whose data: undecided, notified or not_notified
   --summary TEXT         what was done and changed so that it does not happen again
+  --text                 print the full license texts
   --texts FILE           JSON file with the texts of the notice: intro, where, abroad, each with en and uk
+  --title TEXT           app: the name of the application for people
   --type TYPE            copy, rectify, erase or object
   --types LIST           event types, comma separated (default: all)
   --unit UNIT            import every entry into this unit: name, DN or entryUUID (default: the units of the file)

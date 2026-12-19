@@ -6,6 +6,7 @@ package api
 // web API.
 
 import (
+	"context"
 	"net/http"
 	"time"
 )
@@ -17,6 +18,17 @@ type AdminLister interface {
 	// LostAdmins lists the accounts that lost their role, or acted in
 	// the console and then left the selection (SPEC §32.3).
 	LostAdmins() ([]LostAdmin, error)
+}
+
+// AdminLinks creates and revokes the link an administrator from the
+// directory signs in to the console with (SPEC §32.1). The API serves it
+// on the IPC socket only: a token, admin included, never creates a
+// sign-in to the console (SPEC §33.2). The controller of the console
+// implements it.
+type AdminLinks interface {
+	AdminLink(ctx context.Context, account, by string) (UserLink, error)
+	// AdminLinkRevoke revokes the valid link; ErrNotFound without one.
+	AdminLinkRevoke(ctx context.Context, account, by string) error
 }
 
 // Admin is an administrator of the console from the directory: never a
@@ -101,4 +113,47 @@ func (s *Server) handleLostAdmins(w http.ResponseWriter, _ *http.Request, _ *cal
 		out = []LostAdmin{}
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) adminLinks(w http.ResponseWriter) (AdminLinks, bool) {
+	if s.o.AdminLinks == nil {
+		vaultError(w, ErrNoStore)
+		return nil, false
+	}
+	return s.o.AdminLinks, true
+}
+
+func (s *Server) handleAdminLink(w http.ResponseWriter, r *http.Request, c *call) {
+	a, ok := s.adminLinks(w)
+	if !ok {
+		return
+	}
+	account, ok := accountParam(w, r)
+	if !ok {
+		return
+	}
+	l, err := a.AdminLink(r.Context(), account, c.token)
+	if err != nil {
+		vaultError(w, err)
+		return
+	}
+	// The code is in this answer and nowhere else.
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusCreated, l)
+}
+
+func (s *Server) handleAdminLinkRevoke(w http.ResponseWriter, r *http.Request, c *call) {
+	a, ok := s.adminLinks(w)
+	if !ok {
+		return
+	}
+	account, ok := accountParam(w, r)
+	if !ok {
+		return
+	}
+	if err := a.AdminLinkRevoke(r.Context(), account, c.token); err != nil {
+		vaultError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

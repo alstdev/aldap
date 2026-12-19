@@ -157,8 +157,9 @@ A console link (SPEC §32.1):
    `POST /v1/web/admin/admins/{account}/link`. The code is in this answer only; a new link
    replaces the previous one. The lifetime is that of every link (`[vault] link_ttl`, or the value
    stored in the panel). The panel shows it as the address of its page `/connect` with the code
-   after `#`. There is no such call for an API token: an administrator signed in with 2FA creates
-   console links (`docs/parity.md`).
+   after `#`. On the host of aldap, `aldapctl admin link` creates one over the IPC socket
+   (`POST /v1/admins/{account}/link`) and `aldapctl admin link-revoke` revokes it; a token, also of
+   scope `admin`, gets `403 ipc_only`, so no token creates a sign-in to the console (docs/api.md).
 2. `POST /v1/web/admin/link/check` with `username` and `link` checks the pair without using it up
    and answers the steps: `password` (the link sets the console password: `vault` and
    `standalone`), `code` (an app connected with a link exists) and `min_length` of the console

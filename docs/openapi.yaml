@@ -739,6 +739,23 @@ components:
         attrs: { type: array, items: { type: string }, description: "1 to 64 attributes; * is refused" }
         second_factor: { type: boolean }
         bind_dn: { type: string, description: the technical login of the application }
+    AppPatch:
+      type: object
+      additionalProperties: false
+      description: "The values to change of an application; an absent value stays."
+      properties:
+        title: { type: string }
+        listen: { type: string, description: "an application of the console: one address of [web.admin] console_listen that no other application takes" }
+        base: { type: string, description: an application of the console }
+        group: { type: string }
+        filter: { type: string, description: an application of the console }
+        attrs: { type: array, items: { type: string }, description: "an application of the console: 1 to 64 attributes; * is refused" }
+        second_factor: { type: boolean }
+        bind_dn: { type: string, description: "an application of the console: the technical login" }
+        password: { type: string, enum: [main, per_profile, main_or_per_profile], description: "an application of the file with auth = \"local\": the passwords it takes" }
+        app_password: { type: string, enum: [generated, own], description: "an application of the file with auth = \"local\": how the password of the application is set" }
+        app_password_max_age_s: { type: integer, minimum: 0, maximum: 315360000, description: "an application of the file with auth = \"local\": the age of the passwords of the application in seconds, 0 = no limit, otherwise 86400 or more" }
+        reset: { type: boolean, description: "an application of the file: return every value the console set over it to the file first" }
     WebAppPassword:
       type: object
       required: [name, bind_dn, password]
@@ -2299,6 +2316,23 @@ paths:
       x-scope: status:read
       responses:
         "200": { description: profiles without secrets, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ProfileInfo" } } } } }
+    post:
+      x-scope: admin
+      description: |
+        Creates an application of the console while [web.admin] console_apps = true (403
+        not_allowed otherwise or with console_read_only = true; the message names the key, SPEC
+        §32.11, §33.2), for aldapctl app add. The checks are those of the console: the values
+        together with the configuration file as aldap check does. The technical password is
+        generated and returned once (Cache-Control: no-store); only its hash is kept.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebAppRequest" } } } }
+      responses:
+        "201": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/WebAppPassword" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { description: "exists: the name is taken by the file or by the console", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/locks:
     get:
       x-scope: locks:read
@@ -2658,6 +2692,69 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ProfileView" } } } }
         "404": { $ref: "#/components/responses/Err" }
+    patch:
+      x-scope: admin
+      parameters: [{ name: name, in: path, required: true, schema: { type: string } }]
+      description: |
+        Changes the values given of an application, for aldapctl app set; an absent value stays.
+        An application of the console takes every value but the passwords (403 not_allowed
+        without console_apps = true). An application of the file takes the title, the group, the
+        second factor and, with auth = "local", the passwords while profile.<name>.console =
+        "edit" (403 not_allowed otherwise); reset first returns every value the console set over
+        it to the file, and a value equal to that of the file is not kept. The checks are those
+        of the console (SPEC §32.11, §33.2). 400 for a request that changes nothing.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AppPatch" } } } }
+      responses:
+        "204": { description: changed }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    delete:
+      x-scope: admin
+      parameters: [{ name: name, in: path, required: true, schema: { type: string } }]
+      description: |
+        Deletes an application of the console with its technical password, for aldapctl app
+        delete. An application of the file is not deleted (404). The same permission as post.
+      responses:
+        "204": { description: deleted }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/profiles/{name}/password:
+    post:
+      x-scope: admin
+      parameters: [{ name: name, in: path, required: true, schema: { type: string } }]
+      description: |
+        Reissues the technical password of an application of the console, for aldapctl app
+        password; the old one stops at once, the new one is returned once (Cache-Control:
+        no-store). A password set in the configuration file is never reissued (400). The same
+        permission as post /v1/profiles.
+      responses:
+        "200": { description: reissued, content: { application/json: { schema: { $ref: "#/components/schemas/WebAppPassword" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/profiles/{name}/toml:
+    get:
+      x-scope: admin
+      parameters: [{ name: name, in: path, required: true, schema: { type: string } }]
+      description: |
+        An application of the console as a table of the configuration file, to move it there, for
+        aldapctl app export; no password and no hash.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, required: [name, toml], properties: { name: { type: string }, toml: { type: string } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/profiles/{name}/users:
     get:
       x-scope: admin
@@ -2778,6 +2875,38 @@ paths:
       responses:
         "200": { description: tar archive, content: { application/x-tar: {} } }
         "404": { $ref: "#/components/responses/Err" }
+  /v1/admins/{account}/link:
+    parameters:
+      - { name: account, in: path, required: true, schema: { type: string }, description: "account name, UPN (mail), upstream DN or account key" }
+    post:
+      x-scope: ipc
+      description: |
+        Creates the link an administrator from the directory sets the console password and
+        connects the authenticator app with (SPEC §32.1), for aldapctl admin link. IPC socket
+        only: no token opens it, admin included (403 ipc_only over TCP, SPEC §33.2); the events
+        name ipc. A link the account already has is revoked. The code is in this answer only
+        (Cache-Control: no-store); it is used on the link page of the console. 400 for an account
+        without access; 404 no_store without [store], 404 not_found for an account without a
+        role.
+      responses:
+        "201": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/UserLink" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    delete:
+      x-scope: ipc
+      description: |
+        Revokes the valid link of an administrator for signing in to the console, for aldapctl
+        admin link-revoke; 404 when it has none. IPC socket only, as post.
+      responses:
+        "204": { description: revoked }
+        "400": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/admin/totp:
     get:
       x-scope: ipc

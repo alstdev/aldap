@@ -922,7 +922,7 @@ Kinds, що **ніколи не емітуються/не спостерігаю
 | 21.3-9 | У `proxy` сторінки, колонки й дії власних паролів не показуються | `internal/web/admin/*.go` (перевірка режиму) | `TestOverview_Proxy`, `TestUsers_Proxy`, `TestApps_Proxy`, `TestSettings_Proxy`, `TestActions_Proxy` | виконано |
 | 21.3-10 | `standalone`: ролі, дії й сторінки власного каталогу, імпорту, персональних даних (останні й у `vault`) | — | — | поза етапом (Stage 26, 27, 30) |
 | 21.3-11 | Нижній рядок після входу: `ALDAP <версія ядра>` і «Ліцензії»; інша версія `aldap-web` — поруч і попередження на «Огляді»; на сторінці входу рядка немає | `internal/web/admin/templates/_frame.html` (`foot`), `internal/web/admin/admin.go` (`panel`), `internal/webapi/admin.go` (`SessionInfo.Version`) | `TestFooter_Panel`, `TestFooter_EveryPanelTemplate`, `TestStage25f_TermsURL` (версія лише після входу) | виконано |
-| 21.3-12 | Сторінка «Ліцензії»: сесія, будь-яка роль, перелік сторінки користувача, макет `admin-licenses.html` | `internal/web/admin/licenses.go`, `internal/web/ui/licenses.go`, `internal/web/ui/templates/licenses.html` | `TestLicenses_PanelPage`, `TestLicenses_MatchesMockup`, `TestLicenses_CoverWebBinary` | виконано |
+| 21.3-12 | Сторінка «Ліцензії»: сесія, будь-яка роль, перелік сторінки користувача, макет `admin-licenses.html` | `internal/web/admin/licenses.go`, `internal/web/ui/licenses.go`, `internal/web/ui/templates/licenses.html` | `TestLicenses_PanelPage`, `TestLicenses_MatchesMockup`, `TestLicenses_Page`, `TestLicenses_CoverBinaries` (`internal/licenses`) | виконано |
 
 ### §22 Сторінка користувача (`aldap-web portal`)
 
@@ -1173,3 +1173,15 @@ Kinds, що **ніколи не емітуються/не спостерігаю
 | 31.10-3 | Частина після `#` не доходить до сервера ні в адресі, ні в `Referer`; `autocomplete` полів | `internal/web/portal/templates/` | `TestBrowser_LoginLink` | виконано (32f) |
 | 31.10-4 | Документація: формат посилання, довірений канал | `docs/vault.md`, `docs/standalone.md`, `docs/web.md` | — | виконано (32f) |
 | 31.11-1 | Абзац «Не рекомендовано» про сторонні проксі, що розшифровують трафік; коду немає | `docs/vault.md`, `docs/standalone.md` | — | виконано (32f) |
+
+## Stage 33 — SPEC §33.1–§33.2 (без TUI; CLI отримує дії консолі)
+
+| ID | Вимога | Код | Тест | Статус |
+|---|---|---|---|---|
+| 33.1-1 | TUI прибрано разом із модулями, що потрібні лише йому; `aldapctl` без команди виводить довідку | `cmd/aldapctl/main.go`; `go.mod` | `TestNoTUIModules`, `TestCLI_NoCommand` | виконано (33a) |
+| 33.1-2 | Секрет вводиться без відлуння й без маски довжини; Ctrl+C і Ctrl+D повертають термінал | `cmd/aldapctl/admin.go` (`askSecret`, `readSecret`) | `TestReadSecret_Terminal`, `TestReadSecret_NotTerminal` | виконано (33a) |
+| 33.1-3 | Хто має доступ до сервера і як дія через IPC-сокет прив'язується до людини | `docs/security.md` «Who has access to the server»; `docs/THREAT_MODEL.md` §4.6 | — | виконано (33a) |
+| 33.2-1 | `aldapctl app add\|set\|password\|delete\|export`: ті самі перевірки й дозволи файлу, що в консолі; технічний пароль виводиться один раз і не потрапляє в події; об'єднана конфігурація проходить `aldap check` | `internal/api/consoleapps.go`; `cmd/aldap/consoleapps.go` (`PatchApp`); `cmd/aldapctl/consoleapps.go` | `TestStage33_ConsoleAppsCore`, `TestStage33_EditFileAppCore`, `TestConsoleApps_Routes`, `TestConsoleApps_Refusals`, `TestAppCommands`, `TestNoSecretsInOutput_ConsoleApps` | виконано (33b) |
+| 33.2-2 | `aldapctl admin link` і `link-revoke` лише через IPC-сокет; токен, зокрема з правом `admin`, — `403 ipc_only`; подія називає `ipc` | `internal/api/admins.go`; `cmd/aldap/webpanel.go` (`AdminLinkRevoke`); `cmd/aldapctl/consoleapps.go` | `TestStage33_AdminLinkIPC`, `TestAdminLinks_IPCOnly`, `TestAdminLinkCommands` | виконано (33b) |
+| 33.2-3 | `aldapctl licenses`: ліцензії `aldapctl` і перелік сторінки «Ліцензії» консолі з одного джерела, звіреного зі збіркою | `internal/licenses`; `cmd/aldapctl/licenses.go`; `internal/web/ui/licenses.go` | `TestLicenses_CoverBinaries`, `TestLicenses_NoStrayText`, `TestLicenses_OwnText`, `TestLicensesCommand`, `TestLicenses_Page` | виконано (33b) |
+| 33.2-4 | CLI не має лише власного входу в консоль, її мови й статичних файлів, закриття сповіщення консолі та сторінок, що лише ведуть на інші; «Відкликати посилання» в консолі — прогалина, яку закриває Stage 34 (§33.3) | `docs/parity.md` | `TestParityMatrix`, `TestParityMatrix_Fixtures` | виконано (33b) |

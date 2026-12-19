@@ -494,7 +494,8 @@ SPEC §32.1, §32.2.
 - After the upgrade the administrators from the directory have no console password yet and cannot
   sign in (`no_console_password`): the emergency administrator, or another administrator with the
   role `admin` who already has one, creates a console link for each of them in the console (card
-  of the user, «Console sign-in»). A console link of an account that has an app connected with a
+  of the user, «Console sign-in»), or `aldapctl admin link <account>` on the host of aldap over the
+  IPC socket (docs/aldapctl.md). A console link of an account that has an app connected with a
   link asks for a code of it and sets only the password.
 
 ## Own passwords

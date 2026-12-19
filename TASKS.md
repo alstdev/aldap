@@ -444,9 +444,9 @@
 - [x] Вилучити TUI (§33.1): команда `tui`, її файли й тести в `cmd/aldapctl`; `aldapctl` без команди показує довідку. (33a)
 - [x] Поле секрету без відлуння — `golang.org/x/term` (ліцензію перевірити `go-licenses report`, рядок у `THIRD_PARTY_LICENSES.md`); залежності `charmbracelet` і непрямі, що стали зайвими, прибрати (`go mod tidy`); тест, що їх немає. (33a)
 - [x] `docs/parity.md` без стовпця TUI; `TestParityMatrix` звіряє API, консоль і CLI. (33a)
-- [ ] CLI отримує дії консолі (§33.2): `aldapctl app add|set|password|delete|export`, `aldapctl admin link|link-revoke` (лише IPC-сокет), `aldapctl licenses`; рядки матриці без винятку.
-- [ ] Документація: `docs/aldapctl.md`, `docs/standalone.md`, `docs/podman.md`, `docs/api.md`, OpenAPI, `README`; `docs/security.md` — розділ «Хто має доступ до сервера»; рядок у `docs/THREAT_MODEL.md`. (33a — згадки TUI, розділ і рядок; 33b — нові команди й маршрути)
-- [ ] Версія — мінорне підвищення, `CHANGELOG.md`.
+- [x] CLI отримує дії консолі (§33.2): `aldapctl app add|set|password|delete|export`, `aldapctl admin link|link-revoke` (лише IPC-сокет), `aldapctl licenses`; рядки матриці без винятку. (33b; «Відкликати посилання» в консолі — Stage 34)
+- [x] Документація: `docs/aldapctl.md`, `docs/standalone.md`, `docs/podman.md`, `docs/api.md`, OpenAPI, `README`; `docs/security.md` — розділ «Хто має доступ до сервера»; рядок у `docs/THREAT_MODEL.md`. (33a — згадки TUI, розділ і рядок; 33b — нові команди й маршрути)
+- [x] Версія — мінорне підвищення, `CHANGELOG.md`. (33a — 0.49.0, 33b — 0.50.0)
 **КП:** `make ci` зелений; сценарії 259–264; у `go.mod` немає `charmbracelet`; golden `proxy` без змін; `TestParityMatrix` зелений.
 
 ## Stage 34 — Консоль уміє все: дозвіл сервера, чернетки, захист сесії

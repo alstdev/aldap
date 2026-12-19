@@ -822,6 +822,29 @@ func (c *controller) AdminLink(_ context.Context, account, by string) (api.UserL
 	return api.UserLink{Account: adm.Account.Name(), Code: l.Code, Purpose: l.Purpose, Expires: l.Expires}, nil
 }
 
+// AdminLinkRevoke implements api.AdminLinks: the valid link of an
+// administrator for signing in to the console stops (SPEC §32.1, §33.2).
+func (c *controller) AdminLinkRevoke(_ context.Context, account, by string) error {
+	_, v, err := c.adminStore()
+	if err != nil {
+		return err
+	}
+	adm, ok, err := v.findAdmin(account)
+	if err != nil {
+		return vaultAPIError(err)
+	}
+	if !ok {
+		return fmt.Errorf("administrator %q: %w", account, api.ErrNotFound)
+	}
+	if err := v.twofa.RevokeLink(vaultAccount(adm.Account), vault.PurposeConsole, by); err != nil {
+		if errors.Is(err, vault.ErrNotFound) {
+			return fmt.Errorf("link of %q: %w", adm.Account.Name(), api.ErrNotFound)
+		}
+		return vaultAPIError(err)
+	}
+	return nil
+}
+
 // Keys of settings_changed.
 const (
 	keyPolicyPrefix    = "vault.policy."

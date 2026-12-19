@@ -47,6 +47,12 @@ usage error.
 | `profile users <profile> [--search TEXT] [--page N] [--json]` | `GET /v1/profiles/{name}/users`: a page of 50 people of the copy with the access, the block, how each is included and the fields of `[web.admin] user_fields`; `409 not_replica` without a copy |
 | `app logins [--json]` | `GET /v1/apps/logins`: the technical logins of the applications with the DN, where it is set, the last login and the refusals of the last day, recorded since the start of the service; the password is never shown |
 | `app transition <profile> <day>\|reset` | `PUT`/`DELETE /v1/profiles/{name}/transition`: ends the transition period of an application with own passwords at the end of the day (local time), in place of `transition_until`; `reset` returns to it. Asks for confirmation; `403 not_allowed` without `profile.<name>.console = "edit"` (SPEC §32.11) |
+| `app add <name> --title TEXT --listen ADDR --base DN --attrs a,b --bind-dn DN [--group DN] [--filter F] [--second-factor on\|off]` * | `POST /v1/profiles`: creates an application of the console (SPEC §32.11); prints its technical login and password once |
+| `app set <name> [--title TEXT] [--listen ADDR] [--base DN] [--group DN] [--filter F] [--attrs a,b] [--second-factor on\|off] [--bind-dn DN]` * | `PATCH /v1/profiles/{name}`: changes only the values given of an application of the console; an empty `--group` or `--filter` removes it |
+| `app set <name> [--title TEXT] [--group DN] [--second-factor on\|off] [--password-mode MODE] [--app-password-mode MODE] [--app-password-max-age DURATION] [--reset]` * | `PATCH /v1/profiles/{name}`: the values of the console over an application of the file with `profile.<name>.console = "edit"`; the passwords only with `auth = "local"`; `--reset` returns every value to the file first, then applies the values given |
+| `app password <name>` * | `POST /v1/profiles/{name}/password`: a new technical password of an application of the console, printed once; the old one stops at once |
+| `app delete <name>` * | `DELETE /v1/profiles/{name}`: an application of the console with its technical password |
+| `app export <name> [--out FILE [--force]]` | `GET /v1/profiles/{name}/toml`: the table `[profile.<name>]` to move into the configuration file, without the password |
 | `test <profile> --filter F [--base DN] [--scope base\|one\|sub] [--attrs a,b] [--size-limit N]` | `POST /v1/profiles/{name}/test` |
 | `sync <profile>` * | `POST /v1/profiles/{name}/sync` |
 | `sync review <profile> [--json]` | `GET /v1/sync/{profile}/held` |
@@ -65,8 +71,10 @@ usage error.
 | `user app-passwords <account> [--json]` | `GET /v1/users/{account}/app-passwords`: the passwords of applications of the account (SPEC §31.5) with the profile, the name of the application, how each was set (`generated`, `own`), when, the last sign-in with it (`-` before the first) and `UNUSED` (the application no longer takes a password of its own; the record stays until it is revoked); never a password or a hash |
 | `user require-change <account> main\|console\|app [<profile>]` * | `POST /v1/users/{account}/require-change`: asks for a new password before its next use (SPEC §31.9); applications, the user page and the console accept the current password only to change it. `app` needs the profile of the application, and a profile with `main` or `console` is a usage error; `404` when the account has no such password |
 | `user app-password-revoke <account> <profile>\|--all` * | `DELETE /v1/users/{account}/app-passwords/{profile}`, with `--all` `DELETE /v1/users/{account}/app-passwords` (prints how many were revoked); sign-in with a revoked password stops at once. Exactly one of the profile and `--all` is required: neither or both is a usage error, so a forgotten profile never revokes every password; `404` when the account has no password for the profile |
-| `admins [--json]` | `GET /v1/admins`: the administrators of the admin console from the directory with role, access, block, when the console password was set (`vault`, `standalone`), the authenticator app and how it was connected (`link`, `self`), and the valid console link. A console link is created in the console only (`docs/parity.md`) |
+| `admins [--json]` | `GET /v1/admins`: the administrators of the admin console from the directory with role, access, block, when the console password was set (`vault`, `standalone`), the authenticator app and how it was connected (`link`, `self`), and the valid console link |
 | `admins lost [--json]` | `GET /v1/admins/lost`: the accounts that lost their role and keep data here, with the role, the state in the directory, since when and when their data are deleted |
+| `admin link <account>` * | `POST /v1/admins/{account}/link`, IPC socket only: the code to sign in to the admin console the first time, printed once with how to use it |
+| `admin link-revoke <account>` * | `DELETE /v1/admins/{account}/link`, IPC socket only: the code stops working |
 | `store status [--json]` | `GET /v1/store` |
 | `store unlock` * | `POST /v1/store/unlock` (one Keyholder release) |
 | `store backup --out FILE [--force]` | `GET /v1/store/backup`; in `standalone` the archive must hold `directory.db` |
@@ -129,6 +137,7 @@ usage error.
 | `admin totp-show` | `GET /v1/admin/totp`, IPC socket only; prints the 2FA secret after a warning |
 | `bundle [--out aldap-bundle.tgz] [--force] [--events N]` | read-only endpoints, see below |
 | `version` | — |
+| `licenses [--text]` | — (offline): the licence of ALDAP, the third-party parts of `aldapctl` and of the admin console with their licences; `--text` prints every text and `NOTICE` in full |
 
 `--attr` of `dir user` takes the built-in attributes (`uid`, names, `mail`, phones, `uidNumber`,
 `homeDirectory`, `loginShell`, `sshPublicKey`, `disabled`, `expires` and the others of SPEC §25.3) and
@@ -173,6 +182,32 @@ the terminal. Without a terminal it reads one line from standard input. The pass
 prints their paths and the `[web.admin]` keys, never the password, the hash or the secret.
 `admin totp-show` is refused with `--url`: the secret leaves aldap only over the IPC socket of
 its host (docs/web-api.md).
+
+The `app` commands for applications of the console make the same checks as the console, and the
+configuration file gives the same permissions (docs/web.md «Permissions of the console»): without
+`[web.admin] console_apps = true` creating, changing, reissuing, deleting and exporting are
+refused with `403 not_allowed` naming the key; `console_read_only = true` refuses them the same
+way; a change of an application of the file needs `profile.<name>.console = "edit"`. The values
+are checked together with the configuration file, as `aldap check` does, before anything is
+stored. The technical password is printed once and is in no event or log; `app password` makes a
+new one. They need the IPC socket or a token of scope `admin`.
+
+To move an application of the console into the configuration file:
+
+1. `aldapctl app export <name> --out <name>.toml`;
+2. `aldapctl app delete <name>`;
+3. in the configuration file, remove the address of the application from `[web.admin]
+   console_listen`, add the exported table and set `client_bind.password_file` to a file with a
+   new password: the password of the console is kept only as a hash and is not exported;
+4. `aldapctl config validate <file>`, then `aldapctl config set <file>` (or `aldap check` and
+   `aldapctl reload`); give the new password to the application.
+
+`admin link` and `admin link-revoke` are refused with `--url`, and the core answers a token with
+`403 ipc_only`, also a token of scope `admin`: a token never creates a sign-in to the console. The
+code of `admin link` is printed once: the administrator opens `/connect` of the admin console and
+enters the user name and the code, or opens `<address of the console>/connect#<code>`. A new link
+replaces the valid one. `link-revoke` answers `404` when the account has no valid link. The
+events name the caller `ipc`.
 
 ### Confirmation
 

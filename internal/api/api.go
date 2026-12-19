@@ -166,6 +166,11 @@ type Options struct {
 	Settings SettingsPanel
 	// Admins serves /v1/admins (nil = 404 no_store).
 	Admins AdminLister
+	// AdminLinks serves /v1/admins/{account}/link on the IPC socket
+	// (nil = 404 no_store).
+	AdminLinks AdminLinks
+	// Apps serves the applications of the console (nil = 404 no_store).
+	Apps ConsoleApps
 	// Emergency gives the 2FA secret of the emergency administrator for
 	// aldapctl admin totp-show (nil = no web API).
 	Emergency EmergencyAdmin
@@ -210,7 +215,12 @@ var routeTable = []route{
 	{Route{"GET", "/v1/upstreams", ScopeStatusRead}, (*Server).handleUpstreams},
 	{Route{"POST", "/v1/upstreams/{name}/check", ScopeAdmin}, (*Server).handleUpstreamCheck},
 	{Route{"GET", "/v1/profiles", ScopeStatusRead}, (*Server).handleProfiles},
+	{Route{"POST", "/v1/profiles", ScopeAdmin}, (*Server).handleAppCreate},
 	{Route{"GET", "/v1/profiles/{name}", ScopeAdmin}, (*Server).handleProfileView},
+	{Route{"PATCH", "/v1/profiles/{name}", ScopeAdmin}, (*Server).handleAppPatch},
+	{Route{"DELETE", "/v1/profiles/{name}", ScopeAdmin}, (*Server).handleAppDelete},
+	{Route{"POST", "/v1/profiles/{name}/password", ScopeAdmin}, (*Server).handleAppReissue},
+	{Route{"GET", "/v1/profiles/{name}/toml", ScopeAdmin}, (*Server).handleAppExport},
 	{Route{"GET", "/v1/profiles/{name}/users", ScopeAdmin}, (*Server).handleProfileUsers},
 	{Route{"GET", "/v1/apps/logins", ScopeAdmin}, (*Server).handleTechLogins},
 	{Route{"GET", "/v1/locks", ScopeLocksRead}, (*Server).handleLocks},
@@ -248,6 +258,8 @@ var routeTable = []route{
 	{Route{"POST", "/v1/baseline/{profile}/learn", ScopeAdmin}, (*Server).handleLearn},
 	{Route{"GET", "/v1/admins", ScopeAdmin}, (*Server).handleAdmins},
 	{Route{"GET", "/v1/admins/lost", ScopeAdmin}, (*Server).handleLostAdmins},
+	{Route{"POST", "/v1/admins/{account}/link", ScopeIPC}, (*Server).handleAdminLink},
+	{Route{"DELETE", "/v1/admins/{account}/link", ScopeIPC}, (*Server).handleAdminLinkRevoke},
 	{Route{"GET", "/v1/settings", ScopeAdmin}, (*Server).handleSettings},
 	{Route{"PUT", "/v1/settings", ScopeAdmin}, (*Server).handleSettingsPut},
 	{Route{"GET", "/v1/store", ScopeStatusRead}, (*Server).handleStore},
