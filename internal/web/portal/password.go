@@ -415,6 +415,12 @@ func (h *Handler) changeOf(w http.ResponseWriter, r *http.Request, who core.Call
 // changePage is the page where a signed-in person changes the own
 // password (SPEC §22.1).
 func (h *Handler) changePage(w http.ResponseWriter, r *http.Request) {
+	// Without a session the sign-in comes first and leads back here; the
+	// name a link carries after # stays with the address (SPEC §31.10).
+	if h.caller(r).Session == "" {
+		web.Redirect(w, pathSignIn+"?"+keyNext+"="+nextPassword)
+		return
+	}
 	who, _, ok := h.session(w, r, "")
 	if !ok {
 		return

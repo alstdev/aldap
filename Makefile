@@ -166,6 +166,10 @@ licenses: ## Check dependency licenses and regenerate THIRD_PARTY_LICENSES.md
 shellcheck: ## shellcheck all scripts
 	shellcheck -x build.sh $(wildcard scripts/*.sh) $(wildcard deploy/samba-dc/*.sh) $(wildcard deploy/linux-client/*.sh)
 
+.PHONY: browser
+browser: ## The link with the name after # in a real Chromium (ALDAP_CHROMIUM or chromium on PATH)
+	go test -tags browser -run '^TestBrowser_' -count=1 -timeout 5m ./internal/web/portal/
+
 .PHONY: web-compat
 web-compat: ## Browser compatibility of the web interface (SPEC §20.6), with a planted-sample self-test
 	scripts/check-web-compat.sh --self-test

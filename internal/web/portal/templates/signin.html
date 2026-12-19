@@ -5,9 +5,10 @@
 {{if .Error}}{{template "alert" .Error}}{{end}}
 {{if .Ready}}
 {{if .Transition}}<div class="tip">{{template "icon-info"}}<span>{{.T "portal.signin.transition"}}</span></div>{{end}}
-<form class="single-form" method="post" action="/sign-in" data-once>
+<form class="single-form" method="post" action="/sign-in" data-once data-login-hash>
 <input type="hidden" name="csrf" value="{{.FormToken}}">
-{{template "username" .}}
+{{if .Next}}<input type="hidden" name="next" value="{{.Next}}">
+{{end}}{{template "username" .}}
 <div class="field">
 <label for="p">{{.T "portal.password.label"}}</label>
 <span class="hint" id="p-hint">{{.T "portal.signin.password.hint"}}</span>

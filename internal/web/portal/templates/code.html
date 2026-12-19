@@ -5,7 +5,8 @@
 <div class="tip">{{template "icon-info"}}<span>{{.T "portal.code.info"}}</span></div>
 <form class="single-form" method="post" action="/sign-in/code" data-once>
 <input type="hidden" name="csrf" value="{{.CSRF}}">
-{{template "otp" .}}
+{{if .Next}}<input type="hidden" name="next" value="{{.Next}}">
+{{end}}{{template "otp" .}}
 <button class="btn btn-wide" type="submit">{{.T "signin.submit"}}</button>
 </form>
 <form class="top-form" method="post" action="/sign-out">

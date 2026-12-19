@@ -293,7 +293,7 @@ function run(source, c) {
       },
     };
   }
-  vm.runInNewContext(source, { window: window, document: document, navigator: navigator, Element: Element });
+  vm.runInNewContext(source, { window: window, document: document, navigator: navigator, Element: Element, TextEncoder: TextEncoder });
 
   // dispatch calls the listeners of the element, then of the elements
   // around it, then of the document, as a browser does for an event that

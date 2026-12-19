@@ -442,12 +442,12 @@ page, and on the steps of the sign-in to the sign-in page.
 
 | Page | Address | Shows |
 |---|---|---|
-| Sign-in | `/sign-in` | name and password; during a transition period, the hint about the current work password. An account with a role in the panel and no authenticator app connected with a console link gets, after a right password, the page «An authenticator app is needed», which asks to get a link from an administrator; it is not counted as a failed sign-in |
+| Sign-in | `/sign-in` | name and password; the name a link to «Change password» carries after `#` (docs/vault.md, «The link to «Change password»») is in its field; during a transition period, the hint about the current work password. An account with a role in the panel and no authenticator app connected with a console link gets, after a right password, the page «An authenticator app is needed», which asks to get a link from an administrator; it is not counted as a failed sign-in |
 | 2FA code | `/sign-in/code` | the second step of the sign-in of an account with an authenticator app: the code, «Sign in with another account», the contacts of the IT support |
 | Setting a password | `/set-password` | step 1: the name and the code of a password link; a password link leads here with its code after `#` |
 | New password | `/set-password/new`, `/new-password` | the rules of the password policy in force with the full list of symbols, the new password and its repeat. The first address is step 2 of a password link; the second one is for an account that signed in with its current work password during a transition period, or whose password must be changed (with the reason above the form) |
 | Account | `/` | access to the work applications, when the password was changed, whether an authenticator app is connected, the ways to the two pages below, sign-out; while a limit of the age of passwords is set (SPEC §31.9), until when the password is valid, and within `expire_warning` a banner with the date and the way to change it; for each password of an application, until when it is valid, a mark while its age ends soon, and once it ended a mark and the note that the application no longer accepts it; a banner while the own password is in the list of breached passwords, with the way to change it; for a password of an application «In the breached list» with the advice to set or create a new one, and «Must be changed» with the note that the application no longer accepts it; with `[store]` in `vault` and `standalone` also the banner «There is an answer to your request» until the answer is opened, «Data requests» (the requests of the person and «Send a request» while a type is free) and «Changes of your data» (one row per day and kind for the last `privacy.change_notice_days` days: changed, deleted, processing restricted; who made a change is not shown, and the actions of the person are not listed) |
-| Changing the password | `/password` | the current password, the 2FA code of an account with an authenticator app, the rules, the new password and its repeat |
+| Changing the password | `/password` | the current password, the 2FA code of an account with an authenticator app, the rules, the new password and its repeat; without a session the sign-in comes first and leads back here |
 | Connecting an authenticator app | `/app` | the QR code, the address for an application on the same device, the account name and the key to type; then the password and the first code of the application |
 | New SSH key | `/keys/new` | the public key (one line of a file ending in `.pub`), the accepted kinds, the current password and the 2FA code |
 | Removing an SSH key | `/keys/remove?key=<fingerprint>` | the key, the question, the current password and the 2FA code |
@@ -570,6 +570,16 @@ The script is tested as the pages use it: the tests load the HTML the server wro
 stand-in for a browser (`internal/web/webtest/dom.js`) and run the script in `node`, which
 `make test` therefore needs. `TestStage25b_GeneratorMeetsPolicy` generates passwords of both
 kinds for every combination of the rules and checks each with the policy code of the core.
+
+`make browser` runs the link to «Change password» with the name after `#` in a real Chromium
+(`TestBrowser_LoginLink`, build tag `browser`): the user page of a stand-in core over TLS, the
+browser driven over the DevTools protocol on a pipe, with no library. It checks that the name
+reaches the field and leaves the address through the redirect to the sign-in, that the password and
+the 2FA code lead to «Change password», that the server never sees what follows `#`, and the cases
+of a wrong name, markup, a password in the link, no scripts and the password link page.
+`ALDAP_CHROMIUM` names the browser when it is not on `PATH` as `chromium`, `chromium-browser` or
+`google-chrome`. It is not a step of `make ci`; it runs before every change of the script or of the
+sign-in pages.
 
 ## Running in containers
 

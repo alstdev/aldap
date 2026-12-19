@@ -14,6 +14,9 @@ type signInPage struct {
 	Username string
 	// Transition shows the hint of the transition period.
 	Transition bool
+	// Next is "password" when the sign-in started at «Change password»
+	// (nextOf).
+	Next string
 }
 
 // noticeKeys are the notices a redirect to the sign-in page may ask for.
@@ -43,6 +46,7 @@ func (h *Handler) signInPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	p := h.newSignIn(w, r)
+	p.Next = nextOf(r.URL.Query().Get(keyNext))
 	if key, ok := noticeKeys[r.URL.Query().Get("notice")]; ok && p.Error == "" {
 		p.Notice = p.T(key)
 	}
@@ -58,6 +62,7 @@ func (h *Handler) signIn(w http.ResponseWriter, r *http.Request) {
 	}
 	p := h.newSignIn(w, r)
 	p.Username = field(r, "username", maxName)
+	p.Next = nextOf(r.PostForm.Get(keyNext))
 	if !p.ready {
 		h.render.Render(w, http.StatusServiceUnavailable, "signin", p)
 		return
@@ -79,7 +84,7 @@ func (h *Handler) signIn(w http.ResponseWriter, r *http.Request) {
 		// A session that waits for the 2FA code or for the first own
 		// password opens the page of that step only.
 		h.cookies.SetSession(w, login.Session, login.CSRF)
-		web.Redirect(w, stepPath(login.Step))
+		web.Redirect(w, afterStep(login.Step, p.Next))
 	case errors.Is(err, core.ErrCredentials), errors.Is(err, core.ErrInvalid):
 		p.Error = p.T("portal.signin.failed")
 		h.render.Render(w, http.StatusUnauthorized, "signin", p)
@@ -134,10 +139,12 @@ func (h *Handler) signOut(w http.ResponseWriter, r *http.Request) {
 // codePage is the data of the second step of a sign-in.
 type codePage struct {
 	*page
+	// Next is "password" when the sign-in started at «Change password».
+	Next string
 }
 
-func (h *Handler) newCode(w http.ResponseWriter, r *http.Request, who core.Caller) codePage {
-	p := codePage{page: h.start(w, r, "signin.title")}
+func (h *Handler) newCode(w http.ResponseWriter, r *http.Request, who core.Caller, next string) codePage {
+	p := codePage{page: h.start(w, r, "signin.title"), Next: nextOf(next)}
 	p.Back = pathCode
 	p.CSRF = who.CSRF
 	return p
@@ -151,7 +158,7 @@ func (h *Handler) codePage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	h.render.Render(w, http.StatusOK, "code", h.newCode(w, r, who))
+	h.render.Render(w, http.StatusOK, "code", h.newCode(w, r, who, r.URL.Query().Get(keyNext)))
 }
 
 // code sends the 2FA code to the core. A right code replaces the session
@@ -162,7 +169,7 @@ func (h *Handler) code(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	p := h.newCode(w, r, who)
+	p := h.newCode(w, r, who, r.PostForm.Get(keyNext))
 	otp := otpField(r)
 	if otp == "" {
 		p.Error = p.T("portal.code.invalid")
@@ -173,7 +180,7 @@ func (h *Handler) code(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 		h.cookies.SetSession(w, login.Session, login.CSRF)
-		web.Redirect(w, stepPath(login.Step))
+		web.Redirect(w, afterStep(login.Step, p.Next))
 	case errors.Is(err, core.ErrCode), errors.Is(err, core.ErrCredentials), errors.Is(err, core.ErrInvalid):
 		p.Error = p.T("portal.code.invalid")
 		h.render.Render(w, http.StatusUnauthorized, "code", p)

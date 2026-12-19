@@ -797,8 +797,11 @@ settings in force stay.
 
 ### Password age
 
-By default a password has no age (NIST SP 800-63B-4: no periodic change; a change only on evidence
-of compromise). A limit is a setting per kind of password, in `vault` and `standalone` mode only:
+By default a password has no age. NIST SP 800-63B-4, section 3.1.1.2 «Password Verifiers»: «Verifiers
+and CSPs SHALL NOT require subscribers to change passwords periodically. However, verifiers SHALL
+force a change if there is evidence that the authenticator has been compromised.» A sign-in with a
+password of the list of breached passwords is such evidence (below, «Passwords that must be
+changed»). A limit is a setting per kind of password, in `vault` and `standalone` mode only:
 
 ```toml
 [vault.policy]
@@ -842,6 +845,34 @@ app_password_max_age = "0s"   # the passwords of this application
   password and no hash. Each account in an answer to a token is an entry of the log of actions
   with personal data (`export`, `password_age`); a token with `passwords:read` is a recipient in
   the processing notice and the register.
+
+### The link to «Change password»
+
+An external notification system (for example one that reads `GET /v1/passwords/expiry`) can give a
+person a link with the login name already in place; the person types only the password and the 2FA
+code. The format is stable:
+
+```text
+<base_url>/password#login=<name>
+```
+
+- `<base_url>` is `[web.portal] base_url`. `<name>` is any form the sign-in accepts (the UPN,
+  `sAMAccountName`, `DOMAIN\user`; in `standalone` `uid` or `mail`), percent-encoded as
+  `encodeURIComponent` does: `@` becomes `%40`, `\` becomes `%5C`, `+` becomes `%2B`.
+- What follows `#` never reaches the server or a `Referer`. The script of the page reads only the
+  key `login`: a name of at most 256 bytes (UTF-8) without control characters goes into the name
+  field of the sign-in as its value, never as markup, and what follows `#` leaves the address bar.
+  Other keys are ignored; a password or a code is never taken from a link; a name the person typed
+  is kept. The field stays visible and editable; without scripts it is empty and the name is typed.
+- Without a session `/password` leads to the sign-in, and after the password (and the 2FA code) to
+  «Change password»; a signed-in person gets the page at once.
+- The fields carry `autocomplete="username"`, `current-password` and `new-password`: a password
+  manager fills the password in only on the real address.
+- The limits, delays and events are those of every sign-in; failed attempts count by the name sent.
+- `/set-password#<code>` of a password link takes no name: the person types it.
+- Give the link only through a trusted channel of the organisation, such as its own mail or
+  messenger. Following a link and typing a password is the habit phishing relies on; the link
+  itself carries no secret.
 
 ### Passwords that must be changed
 
@@ -967,6 +998,18 @@ the breached list connected, the password policy and the hash costs not below th
 sign-in limits not raised; the events `web_blocked`, `web_login_fail` and `store_locked` watched;
 password links sent apart from the account name, with a short `[vault.link] ttl`; and the manual
 checklist of that section done on the host.
+
+**Not recommended:** opening the user page to the internet through a third-party proxy or CDN that
+decrypts the traffic, for example Cloudflare Tunnel or Cloudflare Access on a public hostname.
+Passwords, 2FA codes, the session cookie, personal data and generated passwords of applications
+pass through it in clear. Encrypting the password in the browser does not help, because the same
+proxy serves the page and its script. The intermediary becomes one more party that can change the
+page, and a processor of personal data with a transfer abroad (docs/privacy.md). The variants
+without decryption (a client of the proxy on every device, a TCP relay that does not end TLS) bring
+nothing over the VPN of the organisation. Recommended: the page in the internal network or behind
+the VPN of the organisation; from the internet only with TLS that ends at ALDAP or at a reverse
+proxy in the network of the organisation, under the conditions above. ALDAP neither detects nor
+blocks such proxies.
 
 The calls a user sets and changes the own password with, and connects 2FA with, are under
 `/v1/web/portal/` (docs/web-api.md, «User page»). The starting values of the password generator

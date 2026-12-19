@@ -275,9 +275,11 @@ func TestChange_WithApp(t *testing.T) {
 func TestChange_Refusals(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	for _, r := range []resp{e.get(pathChange), e.act(pathChange, changeForm(testPassword, "", newPassword))} {
-		if r.Code != http.StatusSeeOther || r.Header().Get("Location") != pathSignIn {
-			t.Errorf("without a session: %d %q", r.Code, r.Header().Get("Location"))
+	// The page leads to the sign-in and back (SPEC §31.10); a form sent
+	// without a session only to the sign-in.
+	for r, want := range map[*resp]string{ptr(e.get(pathChange)): pathSignIn + "?next=password", ptr(e.act(pathChange, changeForm(testPassword, "", newPassword))): pathSignIn} {
+		if r.Code != http.StatusSeeOther || r.Header().Get("Location") != want {
+			t.Errorf("without a session: %d %q, want %q", r.Code, r.Header().Get("Location"), want)
 		}
 	}
 	e.signIn()

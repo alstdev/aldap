@@ -128,6 +128,42 @@
     });
   }
 
+  // A link to «Change password» may carry the name of the account after
+  // # as login=<name>. Only that key is read, and never a password or a
+  // code: the name is checked (at most 256 bytes, no control characters)
+  // and put into the name field of the sign-in page as its value, and
+  // what follows # leaves the address. A name the person has typed is
+  // kept.
+  var loginParts = window.location.hash.slice(1).split('&');
+  var loginName = null;
+  for (var loginIndex = 0; loginIndex < loginParts.length && loginName === null; loginIndex++) {
+    if (loginParts[loginIndex].indexOf('login=') === 0) {
+      loginName = loginParts[loginIndex].slice('login='.length);
+    }
+  }
+  if (loginName !== null) {
+    try {
+      loginName = decodeURIComponent(loginName);
+    } catch (e) {
+      loginName = '';
+    }
+    if (loginName === '' || new TextEncoder().encode(loginName).length > 256 || /[\u0000-\u001f\u007f-\u009f]/.test(loginName)) {
+      loginName = '';
+    }
+    var loginForm = document.querySelector('form[data-login-hash]');
+    var loginField = loginForm && loginForm.querySelector('[name="username"]');
+    if (loginField && loginName !== '' && loginField.value === '') {
+      loginField.value = loginName;
+      var loginNext = loginForm.querySelector('[name="password"]');
+      if (loginNext) {
+        loginNext.focus();
+      }
+    }
+    if (window.history && window.history.replaceState) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  }
+
   // The button with an eye shows and hides what is typed in a password
   // field. A shown password is hidden again before its form is sent, so
   // the browser does not keep it as ordinary text.

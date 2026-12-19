@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.48.0]
+- Stage 32f: the link to «Change password» with the login name (SPEC §31.10): `<base_url>/password#login=<name>`, the name in any form the sign-in accepts, percent-encoded. Without a session the page leads to the sign-in with the name in its field and, after the password and the 2FA code, back to «Change password». The script of the page takes only the key `login` (at most 256 bytes, no control characters), sets it as the value of the field, never as markup, and removes what follows `#` from the address; a password or a code is never taken from a link, and the password link page takes no name.
+- `make browser` runs the link in a real Chromium (build tag `browser`), driven over the DevTools protocol on a pipe without a library; it is not a step of `make ci`.
+- Documentation: the format of the link and the advice to give it only through a trusted channel of the organisation; the paragraph «Not recommended» on third-party proxies that decrypt the traffic in front of the user page (SPEC §31.11) in `docs/vault.md` and `docs/standalone.md`; the exact requirement of NIST SP 800-63B-4, section 3.1.1.2, on the age of passwords.
+
 ## [0.47.0]
 - Stage 32e: passwords that must be changed (SPEC §31.9). A password in the state «must change» acts as one past its age: applications refuse it (`bind_fail` with the reason `must_change`, without locking the account), the user page and the console let the person in only to choose a new one, and a new password clears the state.
 - «Require a change» for the main password, the console password and each password of an application: on the card of a user in the console (roles `operator` and `admin`; for an account with a role in the console only `admin`; with a confirmation and a fresh 2FA code), `aldapctl user require-change <account> <main|console|app> [<profile>]`, `POST /v1/users/{account}/require-change` and `POST /v1/web/admin/users/{account}/require-change`. Event `password_must_change{kind, cause: admin, by}`; `admin_action` `require_change`.

@@ -130,6 +130,24 @@ The administrator selection is the users with access in the `[web.admin]` role g
 nested groups; it follows every change of the directory. There is no transition period: the own
 directory has no directory passwords, so the panel does not offer one and the API refuses it.
 
+The link to «Change password» with the login name after `#` (`<base_url>/password#login=<name>`,
+`<name>` being `uid` or `mail`, percent-encoded) works as in `vault` (docs/vault.md, «The link to
+«Change password»»): the name goes into the field of the sign-in and leaves the address, nothing
+else is taken from the link, and after the sign-in the person is on «Change password». Give it only
+through a trusted channel of the organisation.
+
+**Not recommended:** opening the user page to the internet through a third-party proxy or CDN that
+decrypts the traffic, for example Cloudflare Tunnel or Cloudflare Access on a public hostname.
+Passwords, 2FA codes, the session cookie, personal data and generated passwords of applications
+pass through it in clear. Encrypting the password in the browser does not help, because the same
+proxy serves the page and its script. The intermediary becomes one more party that can change the
+page, and a processor of personal data with a transfer abroad (docs/privacy.md). The variants
+without decryption (a client of the proxy on every device, a TCP relay that does not end TLS) bring
+nothing over the VPN of the organisation. Recommended: the page in the internal network or behind
+the VPN of the organisation; from the internet only with TLS that ends at ALDAP or at a reverse
+proxy in the network of the organisation, under the conditions of docs/vault.md, «User page».
+ALDAP neither detects nor blocks such proxies.
+
 ### Password change over LDAP
 
 With `directory.local.ldap_password_change = true` an account changes its own password through an

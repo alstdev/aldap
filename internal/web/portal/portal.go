@@ -78,6 +78,42 @@ const (
 	pathMerged = "/totp/merged"
 )
 
+// nextPassword is the one page a sign-in leads to instead of the home
+// page: «Change password», for the link to it (SPEC §31.10). The sign-in
+// and the 2FA code carry it as the value "password" of the field or
+// query key next; any other value is ignored, so the key names no
+// address.
+const (
+	keyNext      = "next"
+	nextPassword = "password"
+)
+
+// nextOf keeps the only value of next the pages know.
+func nextOf(v string) string {
+	if v == nextPassword {
+		return v
+	}
+	return ""
+}
+
+// afterStep is where a session that waits for step goes after the
+// sign-in or the 2FA code: a session that opened the account goes to
+// «Change password» when the sign-in started there, and the 2FA code
+// carries that on.
+func afterStep(step, next string) string {
+	path := stepPath(step)
+	if next != nextPassword {
+		return path
+	}
+	switch path {
+	case pathHome:
+		return pathChange
+	case pathCode:
+		return pathCode + "?" + keyNext + "=" + nextPassword
+	}
+	return path
+}
+
 // Bounds of the form values.
 const (
 	maxName     = 256

@@ -5,6 +5,7 @@ run:
   tests: true
   build-tags:
     - integration
+    - browser
 
 linters:
   default: none
