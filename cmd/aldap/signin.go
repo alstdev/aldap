@@ -70,8 +70,8 @@ func (v *vaultState) sendFound(n int) {
 	}
 }
 
-// foundLoop sends the count of a period at its end.
-func (v *vaultState) foundLoop() {
+// foundLoop sends the count of a period at its end, by the clock now.
+func (v *vaultState) foundLoop(now func() time.Time) {
 	t := time.NewTicker(foundTick)
 	defer t.Stop()
 	for {
@@ -79,17 +79,20 @@ func (v *vaultState) foundLoop() {
 		case <-v.ctx.Done():
 			return
 		case <-t.C:
-			v.sendFound(v.found.due(vaultClock()))
+			v.sendFound(v.found.due(now()))
 		}
 	}
 }
 
-// startFound starts foundLoop.
+// startFound starts foundLoop with the clock of the vault at its opening:
+// the loop never reads vaultClock again, which a test may replace while a
+// store opened earlier is still running.
 func (v *vaultState) startFound() {
+	now := vaultClock
 	v.wg.Add(1)
 	go func() {
 		defer v.wg.Done()
-		v.foundLoop()
+		v.foundLoop(now)
 	}()
 }
 
@@ -121,7 +124,7 @@ func (v *vaultState) checkSignIn(a vault.Account, kind string, password []byte, 
 			return
 		}
 		if marked {
-			v.sendFound(v.found.add(vaultClock()))
+			v.sendFound(v.found.add(at))
 		}
 	}
 	if wait {
