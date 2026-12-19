@@ -38,7 +38,7 @@ type locksPage struct {
 
 // handSources set the locks made by hand: their reason was written by an
 // administrator.
-var handSources = map[string]bool{"panel": true, "api": true, "tui": true}
+var handSources = map[string]bool{"panel": true, "api": true}
 
 func (h *Handler) locks(w http.ResponseWriter, r *http.Request) {
 	base, ok := h.panel(w, r, "locks.title")

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.49.0]
+- Stage 33a: the text interface of `aldapctl` is removed (SPEC §33.1); the admin console does the same. `aldapctl` without a command prints the help, as `aldapctl help`, with exit code 0; `aldapctl tui` is an unknown command.
+- The password prompt of `aldapctl admin init` shows neither the text nor a mask of its length; Backspace edits, Ctrl+C or Ctrl+D on an empty line stops the command with exit code 3, and the terminal is restored on every way out. Esc no longer stops the prompt. Without a terminal the command reads one line from standard input, as before.
+- Dependencies: `golang.org/x/term` (BSD-3-Clause) in place of `github.com/charmbracelet/bubbletea`, `bubbles`, `lipgloss` and about twenty modules they brought.
+- Events: the value `tui` of `lock.source` is no longer in the schema; no version emitted it.
+- Documentation: `docs/parity.md` compares the API, the console and the CLI; `docs/security.md` has «Who has access to the server» (the IPC socket needs no password; the log names its actions `ipc`, so people sign in to the server with named accounts and run `aldapctl` with `sudo -u`); the matching row in `docs/THREAT_MODEL.md`.
+
 ## [0.48.0]
 - Stage 32f: the link to «Change password» with the login name (SPEC §31.10): `<base_url>/password#login=<name>`, the name in any form the sign-in accepts, percent-encoded. Without a session the page leads to the sign-in with the name in its field and, after the password and the 2FA code, back to «Change password». The script of the page takes only the key `login` (at most 256 bytes, no control characters), sets it as the value of the field, never as markup, and removes what follows `#` from the address; a password or a code is never taken from a link, and the password link page takes no name.
 - `make browser` runs the link in a real Chromium (build tag `browser`), driven over the DevTools protocol on a pipe without a library; it is not a step of `make ci`.

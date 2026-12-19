@@ -17,8 +17,8 @@ import (
 type parityRow struct {
 	line   int
 	action string
-	// cols are the names of the API, the console, the CLI and the TUI;
-	// nil is «—», the client has no such action.
+	// cols are the names of the API, the console and the CLI; nil is
+	// «—», the client has no such action.
 	cols      [parityCols][]string
 	exception string
 }
@@ -27,11 +27,10 @@ const (
 	colAPI = iota
 	colConsole
 	colCLI
-	colTUI
 	parityCols
 )
 
-var parityColNames = [parityCols]string{"API", "Console", "CLI", "TUI"}
+var parityColNames = [parityCols]string{"API", "Console", "CLI"}
 
 var parityName = regexp.MustCompile("`([^`]+)`")
 
@@ -79,14 +78,12 @@ func parseParity(text string) ([]parityRow, error) {
 // parityCode is what the code has: the names each column may use and
 // must cover.
 type parityCode struct {
-	names [parityCols]map[string]bool
-	// required names the TUI keys every row set must cover; the other TUI
-	// names (global keys of navigation) may be named but need no row.
+	names    [parityCols]map[string]bool
 	required [parityCols]map[string]bool
 }
 
 // codeParity collects the routes of the API, of the web API and of the
-// console, the commands of the CLI and the keys of the TUI.
+// console and the commands of the CLI.
 func codeParity(t *testing.T) parityCode {
 	t.Helper()
 	var pc parityCode
@@ -115,22 +112,11 @@ func codeParity(t *testing.T) parityCode {
 	for _, c := range commands {
 		add(colCLI, c.name, true)
 	}
-	for tb := range numTabs {
-		add(colTUI, tb.String(), true)
-		for _, k := range tabKeys[tb] {
-			add(colTUI, tb.String()+":"+k.Help().Key, true)
-		}
-	}
-	for _, k := range globalKeys {
-		// Reloading the configuration is an action; the other global
-		// keys move around the TUI.
-		add(colTUI, k.Help().Key, k.Help().Key == keyReload.Help().Key)
-	}
 	return pc
 }
 
 // checkParity returns the errors of the matrix against the code and the
-// gaps of the TUI, which are reported until Stage 36 (SPEC §29.9).
+// gaps a row names, which are reported.
 func checkParity(rows []parityRow, pc parityCode) (errs, gaps []string) {
 	seen := [parityCols]map[string]bool{}
 	for c := range parityCols {
@@ -153,9 +139,6 @@ func checkParity(rows []parityRow, pc parityCode) (errs, gaps []string) {
 		if strings.HasPrefix(r.exception, "Gap") {
 			gaps = append(gaps, fmt.Sprintf("line %d (%s): %s", r.line, r.action, r.exception))
 		}
-		if r.cols[colTUI] == nil && r.exception == "" {
-			gaps = append(gaps, fmt.Sprintf("line %d (%s): no TUI (Stage 36)", r.line, r.action))
-		}
 	}
 	for c := range parityCols {
 		var missing []string
@@ -172,10 +155,10 @@ func checkParity(rows []parityRow, pc parityCode) (errs, gaps []string) {
 	return errs, gaps
 }
 
-// TestParityMatrix is TESTING.md 186: every route of the API and of the
-// console, every command of the CLI and every key of a tab of the TUI is
-// in docs/parity.md; every name of the matrix is in the code; a row
-// without the console or the CLI gives the reason. The gaps are reported.
+// TestParityMatrix is TESTING.md 186 and 262: every route of the API and
+// of the console and every command of the CLI is in docs/parity.md;
+// every name of the matrix is in the code; a row without the console or
+// the CLI gives the reason. The gaps are reported.
 func TestParityMatrix(t *testing.T) {
 	b, err := os.ReadFile("../../docs/parity.md")
 	if err != nil {
@@ -224,7 +207,7 @@ func TestParityMatrix_Fixtures(t *testing.T) {
 		t.Errorf("a row naming a command the CLI lacks passes: %v", errs)
 	}
 
-	extra := "| Fixture action | `GET /v1/settings` | `GET /settings` | — | — | — |\n"
+	extra := "| Fixture action | `GET /v1/settings` | `GET /settings` | — | — |\n"
 	more, err := parseParity(string(b) + extra)
 	if err != nil {
 		t.Fatal(err)
@@ -234,8 +217,11 @@ func TestParityMatrix_Fixtures(t *testing.T) {
 	}
 
 	for name, text := range map[string]string{
-		"no backticks":   "| A | GET /v1/status | — | — | — | x |\n",
-		"missing column": "| A | `GET /v1/status` | — | — | x |\n",
+		"no backticks":   "| A | GET /v1/status | — | — | x |\n",
+		"missing column": "| A | `GET /v1/status` | — | x |\n",
+		// The column of the TUI is gone (SPEC §33.1): a row with it
+		// does not parse.
+		"column of the TUI": "| A | `GET /v1/status` | `GET /{$}` | `status` | `Status` | — |\n",
 	} {
 		if _, err := parseParity(text); err == nil {
 			t.Errorf("%s: parsed", name)

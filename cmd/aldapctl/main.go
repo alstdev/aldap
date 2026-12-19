@@ -1,4 +1,4 @@
-// Command aldapctl is the ALDAP control client (CLI and TUI).
+// Command aldapctl is the ALDAP control client.
 // It talks to a running aldap instance over its API only: the IPC socket
 // (named pipe on Windows) without a token, or TCP with --url and a token
 // file. It never reads the daemon configuration or state files.
@@ -41,7 +41,7 @@ const (
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	a := &app{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, interactive: isTerminal(os.Stdin) && isTerminal(os.Stdout),
-		now: time.Now, runTUI: runTUI}
+		now: time.Now}
 	code := a.run(ctx, os.Args[1:])
 	stop()
 	os.Exit(code)
@@ -58,10 +58,9 @@ type app struct {
 	stdin  io.Reader
 	stdout io.Writer
 	stderr io.Writer
-	// interactive allows y/n prompts and the TUI.
+	// interactive allows y/n prompts and the secret prompt.
 	interactive bool
 	now         func() time.Time
-	runTUI      func(ctx context.Context, api tuiAPI, out io.Writer) error
 	// askSecret reads a line without echo (default: a terminal prompt).
 	askSecret func(ctx context.Context, prompt string, out io.Writer) (string, error)
 	// rekey re-keys the store (default: (*store.Store).Rekey).
@@ -370,7 +369,6 @@ var commands = []command{
 	{name: "admin init", summary: "create the password hash and 2FA secret files of the emergency administrator of the panel in --dir (offline)", flags: []string{"dir"}, run: cmdAdminInit},
 	{name: "admin totp-show", summary: "show the 2FA secret of the emergency administrator (IPC socket only)", run: cmdAdminTOTPShow},
 	{name: "bundle", summary: "support bundle: config without secrets, events, versions, health, metrics", flags: []string{"out", "force", "events"}, run: cmdBundle},
-	{name: "tui", summary: "interactive terminal UI (also: aldapctl without a command)", run: cmdTUI},
 	{name: "version", summary: "print build information", run: cmdVersion},
 	{name: "help", args: "[command]", summary: "print this help or the help of a command", max: 2, run: nil},
 }
@@ -562,11 +560,9 @@ func (a *app) run(ctx context.Context, args []string) int {
 		return a.fail(err)
 	}
 	if len(words) == 0 {
-		if o.help {
-			fmt.Fprint(a.stdout, usageText())
-			return exitOK
-		}
-		words = []string{"tui"}
+		// Without a command: the help, as aldapctl help (SPEC §8).
+		fmt.Fprint(a.stdout, usageText())
+		return exitOK
 	}
 	if words[0] == "help" {
 		return a.help(words[1:])
@@ -675,8 +671,8 @@ func usageText() string {
 	b.WriteString(`aldapctl - control client of a running aldap (API over the IPC socket or TCP)
 
 Usage:
-  aldapctl [connection flags]                  interactive TUI (needs a terminal)
   aldapctl [connection flags] <command> [args] [flags]
+  aldapctl help [command]
 
 Commands:
 `)

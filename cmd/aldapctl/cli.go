@@ -818,17 +818,6 @@ func setRecording(s *session, profile string, on bool) error {
 	return nil
 }
 
-func cmdTUI(s *session, _ []string) error {
-	if !s.app.interactive {
-		return usagef("the TUI needs a terminal; run a command instead (aldapctl help)")
-	}
-	c, err := s.client()
-	if err != nil {
-		return err
-	}
-	return s.app.runTUI(s.ctx(), c, s.out())
-}
-
 func cmdVersion(s *session, _ []string) error {
 	fmt.Fprintln(s.out(), versionLine())
 	return nil

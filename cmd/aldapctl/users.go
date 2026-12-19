@@ -161,8 +161,7 @@ func cmdUserShow(s *session, args []string) error {
 	return tw.Flush()
 }
 
-// userRows are the lines of `user show` and of the account screen of the
-// TUI: a name and its value.
+// userRows are the lines of `user show`: a name and its value.
 func userRows(u userView) [][2]string {
 	rows := [][2]string{
 		{"account", u.Account},

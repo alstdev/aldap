@@ -39,7 +39,7 @@ Honeytoken hits (`honeytokenHit`) call `Guard.LockIP(ip, now+lock_duration,
 | IP failures | sliding window `ip.window`; `ip.max_failures` → lock for `ip.lock_duration`, `lock{target=ip, source=ratelimit, failures}` |
 | account failures | `account.window` / `account.max_failures` (default 3, **below the directory lockout**) → `lock{target=account}`; `allow_accounts` never lock |
 | lock expiry | lazily on the next check or by `Sweep` (daemon ticker, 1 s) → `unlock{source=expiry}`; a lock consumes the failure window, counting restarts after expiry |
-| manual unlock | `Unlock(target, key, source)` (API/TUI in later stages) → `unlock{source=api|tui}`; clears the window and the delay |
+| manual unlock | `Unlock(target, key, source)` (API, console) → `unlock{source=api|panel}`; clears the window and the delay |
 | negative cache | `(account, sha256(salt‖password))` after a failure whose reason cannot change with a retry (`invalid_password`, `unknown_account`, `disabled`, `locked_in_ad`, `expired`, `must_change`, `not_member`) for `negative_cache_ttl`; the pair is answered `invalidCredentials` without upstream (`bind_blocked{negative_cache}`); `upstream_error` is never cached |
 | token buckets | per IP: `ip.bind_rps`/`bind_burst`, `ip.search_rps`/`search_burst` → `busy` + `bind_blocked{rate_limited}` / `rate_limited` |
 | progressive delay | per source IP: `delay.base × 2^(n−1)` up to `delay.max` after each failure, reset on success |
@@ -166,6 +166,26 @@ TLS mandatory beyond loopback (validated in the configuration and on the bound a
 socket `0600`, never reachable with wider permissions; `api_call` for every `locks:write`/`admin` call,
 refused ones included; `GET /v1/config` masks inline secrets; `PUT /v1/config` never leaves a half-written
 file (atomic rename) and keeps a backup of the previous one.
+
+## Who has access to the server
+
+- `aldapctl` over the IPC socket works without a password or a token. The socket (`0600`; on
+  Windows the pipe ACL of SYSTEM and Administrators) is open only to the account the core runs
+  under, in a container the account that runs the container on the host. That account already reads
+  the configuration, the secret files and the store, so a password on the socket would stop nobody
+  who can reach it, and a CLI that needed the store would be unusable exactly when the store is
+  locked.
+- The log names an action over the socket `ipc` (`api_call` with `token_name` `ipc`), not a person.
+  The person is recorded on the server itself:
+  - people sign in to the server with their own named accounts and SSH keys, never with a shared
+    account;
+  - the container and `aldapctl` are run with `sudo -u <account of the server>`, which writes the
+    person to the system log of the host;
+  - nobody works in a shell of the account of the server.
+- Day-to-day work belongs in the admin console: its administrators are named, sign in with 2FA, and
+  the log names them.
+- A call over TCP is named in the log by the name of its token. Each system gets its own token with
+  the narrowest scope and `allow_cidrs` (docs/api.md).
 
 ## The `vault` mode and the web containers (Stages 18–25, audited in Stage 25e)
 

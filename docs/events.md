@@ -39,7 +39,7 @@ its history, only the sinks are rebuilt (`Bus.Configure`).
   (`buffer_size`, default 100 000) and offered to every sink queue and
   subscription.
 - `include` / `exclude` filter by event type before anything else.
-- `Since(seq, max)` / `Last(n)` read the ring buffer (API, TUI).
+- `Since(seq, max)` / `Last(n)` read the ring buffer (API).
 - `Subscribe(n)` returns a channel for in-process consumers (SSE, notify);
   a lagging consumer loses records (counted in `Subscription.Dropped`).
 - `Flush()` is a barrier: it returns once every record emitted before the

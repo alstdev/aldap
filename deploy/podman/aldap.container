@@ -52,7 +52,7 @@ Tmpfs=/run/aldap:rw,size=8m,mode=0700,U
 
 # Configuration: mount the DIRECTORY, read-only. A single-file bind mount
 # breaks when an editor saves by writing a new file and renaming it (the
-# container keeps the old inode). With :ro the API/TUI can show the
+# container keeps the old inode). With :ro the API and aldapctl can show the
 # configuration but cannot apply changes: edit on the host, then reload.
 Volume=%h/.config/aldap:/etc/aldap:ro,Z
 # State: built-in CA, issued certificates, event files.

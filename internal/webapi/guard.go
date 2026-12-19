@@ -32,7 +32,7 @@ type LockRequest struct {
 // Guard is the state of the protection of the sign-ins: the protection
 // mode (lockdown) and the learning of the usual activity.
 type Guard struct {
-	// Lockdown is on; Source switched it last (api, tui, panel, or ids
+	// Lockdown is on; Source switched it last (api, panel, or ids
 	// when an attack switched it on).
 	Lockdown bool   `json:"lockdown"`
 	Source   string `json:"source,omitempty"`

@@ -14,7 +14,7 @@ stores, keys and panels.
 
 | Works | Not yet available |
 |---|---|
-| organizational units, users and groups through the API (`/v1/dir`) and `aldapctl dir`; the history of every entry; the event `dir_changed`; the encrypted `directory.db`, its backup and restore; profiles (LDAP search and bind of applications), `memberOf`, own passwords, links for setting a password, the user page, 2FA, ALDAP blocks, the panel sign-in from the groups of the own directory; Linux fields and SSH keys; custom fields; marking users and groups for deletion and restoring them; mass actions with a confirmation; creating and changing users in the TUI; the pages Directory, Groups and Fields of the panel; own SSH keys and details on the user page; the import of LDIF and CSV files with the password hashes they hold; the import from an LDAP or AD server (`[migration]`) and keeping its passwords at sign-in; changing the own password over LDAP; NT hashes for the members of one group (docs/vault.md); the Import page of the panel with the passwords of moved users; the states of moved passwords on the card of a user; the state of the NT hashes in the settings of the panel; the personal data section: the data processing notice, the data requests of people and the log of actions with personal data, which reads the history of the own directory (docs/api.md «Privacy»); the planned deletion: the secrets of a disabled user after `privacy.grace_days`, a user or group marked for deletion deleted for good after `privacy.grace_days`, a disabled user anonymised after `privacy.anonymise_after_days`, with «Postpone» and the hold of a mass deletion; the journal of data breaches, the register of processing and the compliance page (docs/privacy.md) | — |
+| organizational units, users and groups through the API (`/v1/dir`) and `aldapctl dir`; the history of every entry; the event `dir_changed`; the encrypted `directory.db`, its backup and restore; profiles (LDAP search and bind of applications), `memberOf`, own passwords, links for setting a password, the user page, 2FA, ALDAP blocks, the panel sign-in from the groups of the own directory; Linux fields and SSH keys; custom fields; marking users and groups for deletion and restoring them; mass actions with a confirmation; the pages Directory, Groups and Fields of the panel; own SSH keys and details on the user page; the import of LDIF and CSV files with the password hashes they hold; the import from an LDAP or AD server (`[migration]`) and keeping its passwords at sign-in; changing the own password over LDAP; NT hashes for the members of one group (docs/vault.md); the Import page of the panel with the passwords of moved users; the states of moved passwords on the card of a user; the state of the NT hashes in the settings of the panel; the personal data section: the data processing notice, the data requests of people and the log of actions with personal data, which reads the history of the own directory (docs/api.md «Privacy»); the planned deletion: the secrets of a disabled user after `privacy.grace_days`, a user or group marked for deletion deleted for good after `privacy.grace_days`, a disabled user anonymised after `privacy.anonymise_after_days`, with «Postpone» and the hold of a mass deletion; the journal of data breaches, the register of processing and the compliance page (docs/privacy.md) | — |
 
 Without profiles the daemon starts with no LDAP listener; the API and the IPC socket work.
 
@@ -666,21 +666,6 @@ aldapctl dir group restore staff
 ```
 
 The full list of commands is in docs/aldapctl.md.
-
-## TUI
-
-On the Users tab, `n` creates a user and `e` changes the selected one in `$VISUAL` / `$EDITOR`
-(`vi` by default). The user is a text of `NAME=VALUE` lines with the names of
-`aldapctl dir user add|set --attr`, custom fields included; a name is repeated for several values.
-The text is the whole user: a removed line or an empty value clears the attribute. A new user also
-has the line `parent` (a unit by name, DN or entryUUID; empty for the root).
-
-- Only what changed is sent, with the version that was read: a user changed by someone else in
-  between is not overwritten (`409 changed`).
-- The text is in a temporary file readable only by its owner, removed when the editor closes.
-- A text the API refuses is kept in memory: `n` or `e` opens it again. It is dropped when the
-  user changed in between.
-- Restoring and mass actions are done with `aldapctl` or the API.
 
 ## Running in containers
 

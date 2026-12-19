@@ -440,11 +440,12 @@
 ## Stage 33 — Прибрати TUI; CLI отримує дії консолі
 Читати: `SPEC.md` §33.1, §33.2, §29.9, §8, §2.2; `TESTING.md` 259–264; `docs/parity.md`; `CLAUDE.md` (заборона 17); `docs/DECISIONS.md` (рядки 2026-12-19 «TUI removed», «Stage order 33–48», «Access to the server and the IPC socket», «The CLI gets the actions of the console»).
 Нових можливостей для людей етап не додає; поведінка ядра, консолі й сторінки користувача не змінюється.
-- [ ] Вилучити TUI (§33.1): команда `tui`, її файли й тести в `cmd/aldapctl`; `aldapctl` без команди показує довідку.
-- [ ] Поле секрету без відлуння — `golang.org/x/term` (ліцензію перевірити `go-licenses report`, рядок у `THIRD_PARTY_LICENSES.md`); залежності `charmbracelet` і непрямі, що стали зайвими, прибрати (`go mod tidy`); тест, що їх немає.
-- [ ] `docs/parity.md` без стовпця TUI; `TestParityMatrix` звіряє API, консоль і CLI.
+Поділено на 33a–33b (`docs/DECISIONS.md`, 2026-12-19, «Splitting Stage 33»): 33a — вилучення TUI, поле секрету на `golang.org/x/term`, матриця без стовпця TUI, «Хто має доступ до сервера» (§33.1); 33b — дії консолі в CLI й маршрути API для них (§33.2). Кожна частина — окремий PR у `develop` з мінорною версією.
+- [x] Вилучити TUI (§33.1): команда `tui`, її файли й тести в `cmd/aldapctl`; `aldapctl` без команди показує довідку. (33a)
+- [x] Поле секрету без відлуння — `golang.org/x/term` (ліцензію перевірити `go-licenses report`, рядок у `THIRD_PARTY_LICENSES.md`); залежності `charmbracelet` і непрямі, що стали зайвими, прибрати (`go mod tidy`); тест, що їх немає. (33a)
+- [x] `docs/parity.md` без стовпця TUI; `TestParityMatrix` звіряє API, консоль і CLI. (33a)
 - [ ] CLI отримує дії консолі (§33.2): `aldapctl app add|set|password|delete|export`, `aldapctl admin link|link-revoke` (лише IPC-сокет), `aldapctl licenses`; рядки матриці без винятку.
-- [ ] Документація: `docs/aldapctl.md`, `docs/standalone.md`, `docs/podman.md`, `docs/api.md`, OpenAPI, `README`; `docs/security.md` — розділ «Хто має доступ до сервера»; рядок у `docs/THREAT_MODEL.md`.
+- [ ] Документація: `docs/aldapctl.md`, `docs/standalone.md`, `docs/podman.md`, `docs/api.md`, OpenAPI, `README`; `docs/security.md` — розділ «Хто має доступ до сервера»; рядок у `docs/THREAT_MODEL.md`. (33a — згадки TUI, розділ і рядок; 33b — нові команди й маршрути)
 - [ ] Версія — мінорне підвищення, `CHANGELOG.md`.
 **КП:** `make ci` зелений; сценарії 259–264; у `go.mod` немає `charmbracelet`; golden `proxy` без змін; `TestParityMatrix` зелений.
 

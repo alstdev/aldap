@@ -2,6 +2,15 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 33a: TUI прибрано, версія 0.49.0 (2026-12-19)
+- Вилучено TUI: шість файлів `cmd/aldapctl/tui*.go`, команду `tui`, хуки `runTUI`; `aldapctl` без команди друкує довідку (код 0), `aldapctl tui` — невідома команда (код 2).
+- Поле пароля `admin init` — `golang.org/x/term`: raw-режим і `Terminal.ReadPassword`, ні тексту, ні маски; Ctrl+C / Ctrl+D — код 3; стан термінала відновлюється на кожному виході. Тест на справжньому псевдотерміналі (`secret_linux_test.go`, лише стандартна бібліотека); тест ловить відлуння, якщо raw-режим прибрати.
+- `go.mod` без `charmbracelet` і ~20 непрямих модулів (`TestNoTUIModules`); `THIRD_PARTY_LICENSES.md`: рядки bbolt, yaml, protobuf, qr і go-ldap узято з попередньої версії — їхні хости в сесії заблоковані.
+- `docs/parity.md` без стовпця TUI; `TestParityMatrix` звіряє API, консоль і CLI. `ratelimit.SourceTUI` і значення `tui` у схемі подій прибрано (його ніхто не надсилав).
+- Документація: `aldapctl.md`, `standalone.md`, `vault.md`, `podman.md`, `api.md`, `windows.md`, `limitations.md`, `events.md`, OpenAPI, `TRACEABILITY.md`; `security.md` — «Who has access to the server»; рядок у `THREAT_MODEL.md`.
+- Рішення власника щодо 33b записано в `DECISIONS.md`: токен `admin` для `app`, код посилання для `/connect`, прогалина «Revoke the link» у консолі — Stage 34, `licenses` — два переліки.
+- Далі: 33b — дії консолі в CLI (`app`, `admin link|link-revoke`, `licenses`) і маршрути API.
+
 ## ТЗ: етапи 36, 37 і 39 (2026-12-19)
 - Лише документація: `SPEC.md` §35 (2FA для паролів каталогу, сторінка користувача в `proxy`), §36 (підтвердження входу), §37 (RADIUS); правки §1, §19.3, §26.5, §28.2, §29.8.
 - `TASKS.md`: пункти й критерії приймання Stage 36, 37, 39, 40; аудит Stage 38 доповнено. ТЗ ще не записано лише для Stage 45–48.

@@ -42,7 +42,7 @@ components:
         key: { type: string }
         until: { type: string, format: date-time }
         failures: { type: integer }
-        source: { type: string, enum: [ratelimit, ids, api, honeytoken, tui] }
+        source: { type: string, enum: [ratelimit, ids, api, honeytoken] }
         reason: { type: string }
         profile: { type: string }
     LockRequest:
@@ -429,7 +429,7 @@ components:
       required: [lockdown, anomaly]
       properties:
         lockdown: { type: boolean }
-        source: { type: string, description: "who switched the lockdown last: api, tui, panel, or ids when an attack switched it on" }
+        source: { type: string, description: "who switched the lockdown last: api, panel, or ids when an attack switched it on" }
         anomaly: { type: boolean, description: the detector of unusual activity is on (ids.anomaly.enabled) }
         learning_until: { type: string, format: date-time, description: the end of the learning of the baseline; absent when it does not learn }
     WebIndicator:

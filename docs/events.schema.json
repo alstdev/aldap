@@ -793,7 +793,7 @@
               "key": { "type": "string" },
               "until": { "type": "string", "format": "date-time" },
               "failures": { "type": "integer" },
-              "source": { "enum": ["ratelimit", "ids", "api", "honeytoken", "tui"] }
+              "source": { "enum": ["ratelimit", "ids", "api", "honeytoken"] }
             }
           }
         }

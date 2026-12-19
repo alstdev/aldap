@@ -45,7 +45,6 @@ const (
 	SourceRatelimit  = "ratelimit"
 	SourceIDs        = "ids"
 	SourceAPI        = "api"
-	SourceTUI        = "tui"
 	SourcePanel      = "panel"
 	SourceHoneytoken = "honeytoken"
 	SourceExpiry     = "expiry"
@@ -335,12 +334,12 @@ func (l *Limiter) LockIP(ip string, until time.Time, source string) {
 	l.lock(TargetIP, ip, until, source, 0, "", "")
 }
 
-// LockAccount locks an account (API, TUI, IDS).
+// LockAccount locks an account (API, console, IDS).
 func (l *Limiter) LockAccount(account string, until time.Time, source string) {
 	l.lock(TargetAccount, normAccount(account), until, source, 0, "", "")
 }
 
-// Lock locks an IP or an account with a free-text reason (API, TUI); it
+// Lock locks an IP or an account with a free-text reason (API, console); it
 // reports false for an unknown target. An existing lock that lasts longer
 // is kept.
 func (l *Limiter) Lock(target, key string, until time.Time, source, reason string) bool {
@@ -438,7 +437,7 @@ func (l *Limiter) emitUnlock(target, key, source string) {
 	l.ev.Emit(ev)
 }
 
-// Unlock removes a lock (API/TUI); it reports whether one existed. The
+// Unlock removes a lock (API, console); it reports whether one existed. The
 // failure window of the key is cleared too.
 func (l *Limiter) Unlock(target, key, source string) bool {
 	if target == TargetAccount {

@@ -57,7 +57,7 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
   the next sync that sees it cleared.
 - **A held snapshot is lost on restart:** the next sync is checked again.
 - **A profile named `review`, `approve` or `reject`** cannot use the short form `aldapctl sync
-  <profile>`; use the API (`POST /v1/profiles/{name}/sync`) or the TUI.
+  <profile>`; use the API (`POST /v1/profiles/{name}/sync`) or the console.
 - **A link created in the panel is shown as its code alone:** the panel does not know the
   address of the user page, so the administrator passes the code on and the user types it
   (docs/web.md, «Actions»).

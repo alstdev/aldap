@@ -169,8 +169,7 @@ func (f *fakeAPI) run(t *testing.T, stdin string, interactive bool, args ...stri
 func runApp(t *testing.T, stdin string, interactive bool, args ...string) cliResult {
 	t.Helper()
 	var out, errb bytes.Buffer
-	a := &app{stdin: strings.NewReader(stdin), stdout: &out, stderr: &errb, interactive: interactive, now: func() time.Time { return fixedNow },
-		runTUI: func(context.Context, tuiAPI, io.Writer) error { return nil }}
+	a := &app{stdin: strings.NewReader(stdin), stdout: &out, stderr: &errb, interactive: interactive, now: func() time.Time { return fixedNow }}
 	code := a.run(context.Background(), args)
 	return cliResult{code, out.String(), errb.String()}
 }
@@ -278,6 +277,39 @@ func TestCLI_Help(t *testing.T) {
 	}
 }
 
+// TestCLI_NoCommand is TESTING.md 259: aldapctl without a command prints
+// the help, as aldapctl help, with exit 0, on a terminal and without one,
+// with connection flags too; nothing is asked of the daemon.
+func TestCLI_NoCommand(t *testing.T) {
+	want := runApp(t, "", false, "help")
+	if want.code != exitOK || !strings.Contains(want.stdout, "Usage:") {
+		t.Fatalf("help: %+v", want)
+	}
+	f := newFakeAPI(t)
+	for _, tc := range []struct {
+		name        string
+		interactive bool
+		args        []string
+	}{
+		{"no_terminal", false, nil},
+		{"terminal", true, nil},
+		{"connection_flags", true, []string{"--url", f.srv.URL, "--token-file", tokenFile(t)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := runApp(t, "", tc.interactive, tc.args...)
+			if r.code != exitOK || r.stdout != want.stdout || r.stderr != "" {
+				t.Errorf("exit %d, stderr %q, stdout equal to the help: %v", r.code, r.stderr, r.stdout == want.stdout)
+			}
+		})
+	}
+	if n := len(f.calls("")); n != 0 {
+		t.Errorf("%d calls to the API, want none", n)
+	}
+	if strings.Contains(strings.ToLower(want.stdout), "tui") {
+		t.Error("the help names the TUI")
+	}
+}
+
 // TestCLI_Mutating checks y/n and --yes for every state-changing command:
 // no request leaves before the confirmation.
 func TestCLI_Mutating(t *testing.T) {
@@ -364,8 +396,8 @@ func TestCLI_ErrorsAndUsage(t *testing.T) {
 		{"bad_flag", []string{"status", "--nope"}, exitUsage, "flag provided but not defined"},
 		{"indicators_conflict", []string{"indicators", "--json", "--format", "plain"}, exitUsage, "conflict"},
 		{"not_implemented", []string{"record", "stop", "app", "--yes"}, exitError, "not implemented (not_implemented, HTTP 501)"},
-		{"tui_needs_terminal", []string{"tui"}, exitUsage, "needs a terminal"},
-		{"no_command_no_terminal", nil, exitUsage, "needs a terminal"},
+		// The TUI is removed (SPEC §33.1, TESTING.md 259).
+		{"tui_removed", []string{"tui"}, exitUsage, `unknown command "tui"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := f.run(t, "", false, tc.args...)

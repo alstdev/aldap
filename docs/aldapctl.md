@@ -1,4 +1,4 @@
-# aldapctl — CLI and TUI
+# aldapctl — CLI
 
 `aldapctl` controls a running `aldap` through the management API only (SPEC §7, §8). It never reads
 the daemon's configuration file, state or secrets on disk; the only thing it knows about the daemon
@@ -19,13 +19,14 @@ is the platform default of `[server].ipc_socket` (`config.DefaultIPCSocket`).
   the host named in `--url`).
 - `--ca-file` adds the CA of the API certificate (e.g. the built-in CA, `[api].tls.builtin`);
   `--client-cert`/`--client-key` for `[api].client_auth`. TLS ≥ 1.2, verification is always on.
-- `--timeout` bounds every API call (default 30 s); `events --follow` and the TUI stream have no
-  timeout and reconnect with `Last-Event-ID` (backoff 1 s … 30 s).
+- `--timeout` bounds every API call (default 30 s); `events --follow` has no timeout and reconnects
+  with `Last-Event-ID` (backoff 1 s … 30 s).
 - `--socket` together with `--url`, or TCP-only flags without `--url`, are usage errors.
 
 ## CLI
 
-`aldapctl help` lists every command and flag; `aldapctl <command> --help` shows one. Flags may come
+`aldapctl help` lists every command and flag; `aldapctl` without a command prints the same help;
+`aldapctl <command> --help` shows one. Flags may come
 before or after the command (`--` ends the flags). A flag that does not belong to the command is a
 usage error.
 
@@ -127,7 +128,6 @@ usage error.
 | `admin init --dir DIR` | offline: creates the password hash and 2FA secret files of the emergency administrator of the panel |
 | `admin totp-show` | `GET /v1/admin/totp`, IPC socket only; prints the 2FA secret after a warning |
 | `bundle [--out aldap-bundle.tgz] [--force] [--events N]` | read-only endpoints, see below |
-| `tui` (or no command) | all of the above |
 | `version` | — |
 
 `--attr` of `dir user` takes the built-in attributes (`uid`, names, `mail`, phones, `uidNumber`,
@@ -166,8 +166,9 @@ is `dir import --update --apply`: run again with the same file it changes nothin
 a file and takes no `--file`, `--file-format` or `--unit` (docs/standalone.md «Import from a
 server»).
 
-`admin init` asks for the new password twice without echo on a terminal; without a terminal it
-reads one line from standard input. The password has at least 12 characters. The command writes
+`admin init` asks for the new password twice on a terminal, which shows neither the text nor a mask
+of its length; Ctrl+C, or Ctrl+D on an empty line, stops the command with exit code 3 and restores
+the terminal. Without a terminal it reads one line from standard input. The password has at least 12 characters. The command writes
 `web_admin_password_hash` and `web_admin_totp_secret` into `--dir` (`0600`, never overwritten) and
 prints their paths and the `[web.admin]` keys, never the password, the hash or the secret.
 `admin totp-show` is refused with `--url`: the secret leaves aldap only over the IPC socket of
@@ -237,55 +238,3 @@ sent with the test request; without `dns` only the count is compared, without `e
 result code. Reader and comparison are `internal/record` (`Read`, `Compare`), shared with the recorder,
 so both sides keep one format. `replay` searches go to the upstream like client searches, so replaying a
 large file loads the directory. Rotated files (`app.jsonl.1` …) are replayed one by one.
-
-## TUI
-
-`aldapctl` without a command (on a terminal) opens the TUI: tabs
-`Status | Upstreams | Profiles | Locks | Events | Indicators | Config | Users`, a tab bar on the first line, a
-status line on the last. `?` lists every key.
-
-| Keys | Action |
-|---|---|
-| `q`, `Ctrl+C` | quit |
-| `tab`/`→`, `shift+tab`/`←`, `1`–`8` | switch tabs |
-| `↑`/`k`, `↓`/`j`, `pgup`, `pgdn`, `g`/`home`, `G`/`end` | move the selection / scroll |
-| `r` | refresh now (the visible tab also refreshes every 3 s) |
-| `R` | reload the configuration * |
-| Status `d` | lockdown on/off * |
-| Profiles `s`, `b` | replica sync *, baseline learning (duration prompt, default 24h) * |
-| Locks `u`, `l` | unlock the selected lock *, lock `<ip\|account> [duration] [reason]` (default 1h; `ip …`/`account …` forces the target) * |
-| Events `space`/`p`, `f`, `/`, `c` | pause/resume (new events are held and counted), filter `type=a,b profile=x ip=y account=z`, search text, clear |
-| Indicators `l` | lock the selected key (duration prompt, default 1h) * |
-| Config `e`, `v`, `a`, `x` | edit a draft in `$VISUAL`/`$EDITOR` (vi; Notepad on Windows), validate it on the daemon (dry run), apply it *, discard it |
-| Users `enter`, `n`, `e`, `b`, `u`, `l`, `L`, `t`, `a` | show the selected account with its passwords of applications, create a user or change the selected one in `$VISUAL`/`$EDITOR` (own directory), block it here (prompt `[duration] reason`) *, unblock it *, create the link for setting the password *, revoke that link *, disconnect its 2FA *, revoke a password of an application (prompt: the profile or `--all`) * |
-
-\* asks `[y/n]` on the status line; `y` runs it, `n`/`esc` cancels, other keys keep the prompt. Input
-prompts take `enter`/`esc`.
-
-- **80×24 and up:** every line is cut to the width, the body to the height; the help fits in two
-  columns. Lists keep the selection visible and show the full text of the selected row (last error of
-  a server, reason of a lock, hits of an indicator) under the table.
-- **Without 256 colors:** only the 16 ANSI colors are used (lipgloss `AdaptiveColor` for light and
-  dark backgrounds), and nothing depends on color: the active tab is `[bracketed]`, the selected row
-  starts with `>`, errors with `!`, lockdown is spelled out. `NO_COLOR` or `TERM=dumb` turns colors off.
-- **Events:** the tab starts with the last 500 buffered events and follows `/v1/events/stream`; it keeps
-  2000 events in memory; a lost stream is shown (`disconnected: …`) and resumed from the last sequence
-  number without duplicates.
-- **Users:** the accounts of the directory copies with the columns of `user list` (vault mode); the
-  actions are those of `aldapctl user` on the selected account. `enter` shows the account as
-  `user show` prints it, with one line for each password of an application as `user app-passwords`
-  lists it. `a` asks for the profile of the password to revoke (offered when the account has only
-  one) or `--all` for every one; an empty line or a profile the account has no password for is
-  refused before anything is sent. `b` asks for the reason, which is required; a first word that is a
-  duration (`24h left the company`) ends the block after it. `l` shows the code of the new link on a screen of
-  its own, once: `esc` closes the screen, and the code is kept nowhere after that. An action that has
-  nothing to do (unblocking an account that is not blocked, disconnecting 2FA that is not connected)
-  says so and sends nothing; so does `a` for an account without passwords of applications. Without
-  a store the tab says that the accounts are not available.
-  In `standalone`, `n` and `e` open a user of the own directory as `NAME=VALUE` lines in a temporary
-  file (`0600`, removed afterwards); only what changed is sent, with the version read
-  (docs/standalone.md, «TUI»).
-- **Config drafts:** `e` writes the running configuration (or the current draft) to a temporary file
-  (`0600`), opens the editor and removes the file afterwards. Inline secrets appear as `***`; the daemon
-  refuses a draft that still contains the placeholder, so give the secret or use `*_file`/`*_env`.
-  `a` replaces the whole configuration file with the draft (backup `aldap.toml.bak.<ts>`, as `config set`).

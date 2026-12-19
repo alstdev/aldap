@@ -194,7 +194,7 @@ keep  = 14                     # 1–365
 - Each copy sends `store_backup_done{file, bytes}`; a failure sends `store_backup_failed{reason}`
   (`dir`, `write`, `rotate`, docs/events.md), which is in the default events of a notification
   channel.
-- `aldapctl store status`, the Status tab of the TUI and `GET /v1/store` (`backup`) show the
+- `aldapctl store status` and `GET /v1/store` (`backup`) show the
   interval, the number kept, the last successful copy and the reason of a failure after it. When
   the last successful copy is older than twice `every` (with none, twice `every` after the start),
   they warn, and the item «The store is backed up» of the compliance page asks for an action
@@ -660,7 +660,7 @@ An administrator with the role `operator` or `admin` sees the passwords of appli
 card of the account (application, how set, when set and last used; «Not used» for a profile that
 no longer takes them) and revokes one or all of them, with a fresh 2FA code; the same from the
 CLI (`aldapctl user app-passwords`, `aldapctl user app-password-revoke <account> <profile>` or
-`--all`) and the TUI (key `a` on the tab Users). A reset of the own password with a link from an
+`--all`). A reset of the own password with a link from an
 administrator revokes every password of applications of the account when the link is used; a
 change of the own password by the person keeps them. A block, a disabled entry and the state of
 access apply to every password of the account.
@@ -927,7 +927,7 @@ name and the code of the link. `[vault.link]`: `ttl` (30 minutes; 5 minutes–72
 - A link is created only for an account that a profile with `auth = "local"` serves.
 - A link for an account that holds a role in the panel is created only by an administrator with the
   role `admin`: the panel offers an operator no link for it, and `POST /v1/users/{account}/link`
-  (an API token, `aldapctl user link`, the TUI) answers `403` for it. The link sets the password the
+  (an API token, `aldapctl user link`) answers `403` for it. The link sets the password the
   account also signs in to the panel with.
 
 ### 2FA for applications

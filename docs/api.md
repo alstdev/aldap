@@ -362,7 +362,7 @@ the buffer are lost; compare the first `id` with `N+1` to detect that.
   (`[[events.webhook]]`, `[[notify.channel]]`) is `"***"` too, names stay; a `headers` value equal to
   `"***"` is refused the same way — keep credentials in `headers_file`, which is rendered as its path.
 - `PUT /v1/config?dry_run=true` — step 1 below only: `{"ok": true, "dry_run": true}` or `400`; no backup,
-  no write, no reload (`aldapctl config validate`, TUI `v`).
+  no write, no reload (`aldapctl config validate`).
 - `PUT /v1/config` (TOML body, ≤ 4 MiB):
   1. the body is loaded and validated in memory as if it were the file (includes and environment
      apply, strict file checks) → `400 invalid_config`, **the file is not touched**;

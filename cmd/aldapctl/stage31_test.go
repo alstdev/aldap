@@ -1,36 +1,10 @@
 package main
 
 import (
-	"strings"
 	"testing"
 
 	"aldap/internal/upstream"
 )
-
-// TestTUI_UpstreamRefused: a server that refuses the service account is an
-// alert like a server that does not answer, and its cause names the
-// refusal and the stop of the binds (SPEC §32.4).
-func TestTUI_UpstreamRefused(t *testing.T) {
-	e := newTUI(t, 200, 24)
-	e.press("2")
-	lr := e.m.upstreamRows()
-	if len(lr.rows) != 3 || len(lr.alert) != 3 {
-		t.Fatalf("rows %d, alerts %d", len(lr.rows), len(lr.alert))
-	}
-	if lr.alert[0] || !lr.alert[1] || !lr.alert[2] {
-		t.Errorf("alerts %v, want up false, down and refused true", lr.alert)
-	}
-	if !strings.Contains(lr.rows[1], "the server refused the connection") {
-		t.Errorf("down row: %q", lr.rows[1])
-	}
-	want := "the directory refuses the service account: invalid password (AD 52e); binds of the service account suspended"
-	if !strings.Contains(lr.rows[2], want) || !strings.Contains(lr.detail[2], "cause: "+want) {
-		t.Errorf("refused row: %q\ndetail: %q", lr.rows[2], lr.detail[2])
-	}
-	if v := e.view(); !strings.Contains(v, "refused") {
-		t.Errorf("view:\n%s", v)
-	}
-}
 
 // TestCauseText: no cause is a dash; a refusal without a stop has no
 // suffix.

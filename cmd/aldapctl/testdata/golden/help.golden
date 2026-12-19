@@ -1,8 +1,8 @@
 aldapctl - control client of a running aldap (API over the IPC socket or TCP)
 
 Usage:
-  aldapctl [connection flags]                  interactive TUI (needs a terminal)
   aldapctl [connection flags] <command> [args] [flags]
+  aldapctl help [command]
 
 Commands:
   status                         version, uptime, lockdown, profiles and upstream states
@@ -114,7 +114,6 @@ Commands:
   admin init                     create the password hash and 2FA secret files of the emergency administrator of the panel in --dir (offline)
   admin totp-show                show the 2FA secret of the emergency administrator (IPC socket only)
   bundle                         support bundle: config without secrets, events, versions, health, metrics
-  tui                            interactive terminal UI (also: aldapctl without a command)
   version                        print build information
   help [command]                 print this help or the help of a command
 

@@ -290,8 +290,8 @@ func TestPolicy_BucketsLockdownTarpit(t *testing.T) {
 	if v := p.PreSearch("10.0.0.7", ""); v.Allowed || v.Reason != ReasonLockdown || v.Code != ldap.LDAPResultUnwillingToPerform {
 		t.Errorf("lockdown search: %+v", v)
 	}
-	l.SetLockdown(false, SourceTUI)
-	if ev.count(events.Lockdown, func(e events.Event) bool { return e.Data["state"] == "on" }) != 1 || ev.count(events.Lockdown, func(e events.Event) bool { return e.Data["state"] == "off" && e.Data["source"] == "tui" }) != 1 {
+	l.SetLockdown(false, SourcePanel)
+	if ev.count(events.Lockdown, func(e events.Event) bool { return e.Data["state"] == "on" }) != 1 || ev.count(events.Lockdown, func(e events.Event) bool { return e.Data["state"] == "off" && e.Data["source"] == "panel" }) != 1 {
 		t.Error("lockdown events")
 	}
 	// Tarpit: attacking IPs wait tarpit.delay; beyond max_conns they are refused.

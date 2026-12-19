@@ -276,8 +276,8 @@ guarantee — protect the account and the host disk accordingly. Never put passw
   *"Mount a dir instead of a file."* — kernel behaviour, the same for Podman). Mounting
   `~/.config/aldap` as `/etc/aldap` always shows the current files.
 - **`:ro` means view-only from inside.** With the configuration mounted read-only,
-  `GET /v1/config`, `aldapctl config get` and the TUI Config tab show it, `aldapctl config validate` works, but
-  `PUT /v1/config` / `aldapctl config set` / TUI apply cannot write the file and answer `409 config_read_only`. Edit on
+  `GET /v1/config` and `aldapctl config get` show it, `aldapctl config validate` works, but
+  `PUT /v1/config` / `aldapctl config set` cannot write the file and answer `409 config_read_only`. Edit on
   the host and reload (`systemctl --user reload aldap`, `aldapctl reload`, `POST /v1/reload`).
   Making the mount writable to allow API edits weakens the container hardening; keep `:ro` unless
   you need remote edits.

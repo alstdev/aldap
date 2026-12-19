@@ -67,7 +67,7 @@ func TestCacheFingerprint_Sources(t *testing.T) {
 	}
 }
 
-// TestSources_ProfilesViewHidesFilter: /v1/profiles (and aldapctl, the TUI)
+// TestSources_ProfilesViewHidesFilter: /v1/profiles (and aldapctl)
 // show a source's subtree and that it is filtered, never the filter text.
 func TestSources_ProfilesViewHidesFilter(t *testing.T) {
 	r := startDaemonApp(t, "", srcSources)

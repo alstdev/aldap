@@ -10,9 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/charmbracelet/bubbles/cursor"
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
+	"golang.org/x/term"
 
 	"aldap/internal/profile"
 	"aldap/internal/totp"
@@ -79,58 +77,54 @@ func checkAdminPassword(p string) ([]byte, error) {
 	return []byte(p), nil
 }
 
-// secretPrompt is a one-line prompt that does not show what is typed.
-type secretPrompt struct {
-	input textinput.Model
-	done  bool
-}
-
-func (m secretPrompt) Init() tea.Cmd { return nil }
-
-func (m secretPrompt) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if k, ok := msg.(tea.KeyMsg); ok {
-		switch k.Type { //nolint:exhaustive // every other key edits the line
-		case tea.KeyEnter:
-			m.done = true
-			return m, tea.Quit
-		case tea.KeyCtrlC, tea.KeyEsc:
-			return m, tea.Quit
-		}
-	}
-	var cmd tea.Cmd
-	m.input, cmd = m.input.Update(msg)
-	return m, cmd
-}
-
-func (m secretPrompt) View() string {
-	if m.done {
-		return m.input.Prompt + "\n"
-	}
-	return m.input.View()
-}
-
-func newSecretPrompt(prompt string) secretPrompt {
-	ti := textinput.New()
-	ti.Prompt = prompt
-	ti.EchoMode = textinput.EchoNone
-	ti.CharLimit = adminPasswordMax
-	// A steady cursor: no blink timer running behind the prompt.
-	ti.Cursor.SetMode(cursor.CursorStatic)
-	ti.Focus()
-	return secretPrompt{input: ti}
-}
-
 // askSecret reads one line from the terminal without showing it.
 func askSecret(ctx context.Context, prompt string, out io.Writer) (string, error) {
-	res, err := tea.NewProgram(newSecretPrompt(prompt), tea.WithContext(ctx), tea.WithOutput(out)).Run()
+	return readSecret(ctx, os.Stdin, prompt, out)
+}
+
+// readSecret puts the terminal in into raw mode and reads one line with
+// golang.org/x/term, which shows neither the text nor a mask of its
+// length. Ctrl+C, Ctrl+D on an empty line and the end of ctx abort; the
+// terminal state is restored on every way out.
+func readSecret(ctx context.Context, in *os.File, prompt string, out io.Writer) (line string, err error) {
+	fd := int(in.Fd())
+	old, err := term.MakeRaw(fd)
 	if err != nil {
 		return "", errPasswordRead
 	}
-	m, ok := res.(secretPrompt)
-	if !ok || !m.done {
+	defer func() {
+		if rerr := term.Restore(fd, old); rerr != nil && err == nil {
+			line, err = "", errPasswordRead
+		}
+	}()
+	t := term.NewTerminal(struct {
+		io.Reader
+		io.Writer
+	}{in, out}, "")
+	type result struct {
+		line string
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		l, err := t.ReadPassword(prompt)
+		done <- result{l, err}
+	}()
+	select {
+	case r := <-done:
+		switch {
+		case errors.Is(r.err, io.EOF):
+			// Ctrl+C or Ctrl+D: the terminal printed no line end.
+			fmt.Fprint(out, "\r\n")
+			return "", abortedError{"admin init: aborted"}
+		case r.err != nil:
+			return "", errPasswordRead
+		}
+		return r.line, nil
+	case <-ctx.Done():
+		fmt.Fprint(out, "\r\n")
 		return "", abortedError{"admin init: aborted"}
 	}
-	return m.input.Value(), nil
 }
 
 // cmdAdminInit creates the two secret files of the emergency

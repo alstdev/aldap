@@ -9,7 +9,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,8 +22,7 @@ import (
 func runAppRekey(t *testing.T, rekey func(st *store.Store, oldHalf1, oldHalf2, newHalf1, newHalf2 []byte) error, args ...string) cliResult {
 	t.Helper()
 	var out, errb bytes.Buffer
-	a := &app{stdin: strings.NewReader(""), stdout: &out, stderr: &errb, now: func() time.Time { return fixedNow },
-		runTUI: func(context.Context, tuiAPI, io.Writer) error { return nil }, rekey: rekey}
+	a := &app{stdin: strings.NewReader(""), stdout: &out, stderr: &errb, now: func() time.Time { return fixedNow }, rekey: rekey}
 	code := a.run(context.Background(), args)
 	return cliResult{code, out.String(), errb.String()}
 }

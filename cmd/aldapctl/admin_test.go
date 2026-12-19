@@ -16,8 +16,6 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-
 	"aldap/internal/api"
 	"aldap/internal/config"
 	"aldap/internal/events"
@@ -43,7 +41,6 @@ func runAppAsk(t *testing.T, answers []string, args ...string) (cliResult, []str
 	var out, errb bytes.Buffer
 	var prompts []string
 	a := &app{stdin: strings.NewReader(""), stdout: &out, stderr: &errb, interactive: true, now: func() time.Time { return fixedNow },
-		runTUI: func(context.Context, tuiAPI, io.Writer) error { return nil },
 		askSecret: func(_ context.Context, prompt string, _ io.Writer) (string, error) {
 			prompts = append(prompts, prompt)
 			if len(answers) == 0 {
@@ -199,35 +196,6 @@ func TestAdminInit_Terminal(t *testing.T) {
 	}
 	if h, err := profile.ParsePasswordHash(strings.TrimSpace(string(text))); err != nil || !h.Verify([]byte(adminTestPassword)) {
 		t.Fatalf("hash file: %v", err)
-	}
-}
-
-// TestSecretPrompt drives the hidden prompt itself: the typed text never
-// reaches the view.
-func TestSecretPrompt(t *testing.T) {
-	var m tea.Model = newSecretPrompt("Password: ")
-	for i, r := range adminTestPassword {
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
-		// Neither the text typed so far nor a mask that gives its length.
-		if v := m.View(); (i >= 1 && strings.Contains(v, adminTestPassword[:i+1])) || strings.Contains(v, "*") || len(v) > len("Password: ")+2 {
-			t.Fatalf("the view shows the input: %q", v)
-		}
-	}
-	m, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	p := m.(secretPrompt)
-	if cmd == nil || !p.done || p.input.Value() != adminTestPassword {
-		t.Fatalf("enter: done=%v", p.done)
-	}
-	if v := p.View(); strings.Contains(v, "S3CR3T") || !strings.HasPrefix(v, "Password: ") {
-		t.Errorf("final view %q", v)
-	}
-	var c tea.Model = newSecretPrompt("Password: ")
-	c, cmd = c.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
-	if cmd == nil || c.(secretPrompt).done {
-		t.Error("Ctrl+C must end the prompt without a value")
-	}
-	if newSecretPrompt("x").Init() != nil {
-		t.Error("the prompt starts no timer")
 	}
 }
 
