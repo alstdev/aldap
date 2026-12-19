@@ -114,6 +114,11 @@ type fakeCore struct {
 	privacy *fakePrivacy
 	// breached is the state of the lists of breached passwords.
 	breached core.BreachedStatus
+	// ages is the list of the age of passwords and ageQuery the last
+	// query of it; step is the step of the session.
+	ages     core.PasswordExpiryList
+	ageQuery core.ExpiryQuery
+	step     string
 }
 
 func newFakeCore() *fakeCore {
@@ -231,7 +236,8 @@ func (f *fakeCore) AdminLogin(_ context.Context, who core.Caller, kind, username
 func (f *fakeCore) sessionInfo(kind string) core.SessionInfo {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	s := core.SessionInfo{Mode: f.mode, Account: testUser, Kind: kind, Role: f.role, Expires: testNow.Add(time.Hour), Version: f.version, Privacy: f.privacy != nil}
+	s := core.SessionInfo{Mode: f.mode, Account: testUser, Kind: kind, Role: f.role, Expires: testNow.Add(time.Hour), Version: f.version, Privacy: f.privacy != nil,
+		Step: f.step}
 	if f.con.info != nil {
 		info := *f.con.info
 		s.Console = &info
@@ -725,6 +731,28 @@ func (f *fakeCore) AdminBreached(_ context.Context, who core.Caller) (core.Breac
 		return core.BreachedStatus{}, coreError(http.StatusConflict, "not_vault")
 	}
 	return f.breached, nil
+}
+
+// AdminPasswordExpiry answers as the core does: the list of the age of
+// passwords exists with own passwords only.
+func (f *fakeCore) AdminPasswordExpiry(_ context.Context, who core.Caller, q core.ExpiryQuery) (core.PasswordExpiryList, error) {
+	if err := f.read(who, "password-expiry "+q.Kind); err != nil {
+		return core.PasswordExpiryList{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ageQuery = q
+	if f.mode == core.ModeProxy {
+		return core.PasswordExpiryList{}, coreError(http.StatusConflict, "not_vault")
+	}
+	out := f.ages
+	out.Passwords = nil
+	for _, e := range f.ages.Passwords {
+		if q.Kind == "" || e.Kind == q.Kind {
+			out.Passwords = append(out.Passwords, e)
+		}
+	}
+	return out, nil
 }
 
 // AdminBreachedUpdate refuses as the core does: the console only shows

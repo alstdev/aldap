@@ -186,6 +186,7 @@ finish = "Connect and finish"
 
 [account]
 title = "Your console sign-in"
+expired = "Your console password has expired. Change it to continue working in the console."
 [account.password]
 title = "Console password"
 changed = "Changed {ago}"
@@ -529,6 +530,7 @@ prev = "Previous"
 next = "Next"
 none = "No user matches."
 create = "Create a user"
+age = "Password age"
 [users.filter]
 all = "All"
 blocked = "Blocked here"
@@ -1186,6 +1188,7 @@ count = "(now {n})"
 repeat = "Repeat the password"
 hint = "Several unrelated words are easy to remember and hard to guess. Do not use a quote, a song line or a well-known phrase."
 submit = "Save the password"
+expired = "Your password has expired: work applications no longer accept it. Choose a new one to continue."
 [portal.new.rule]
 upper = "An uppercase Latin letter (A–Z)"
 lower = "A lowercase Latin letter (a–z)"
@@ -1235,6 +1238,8 @@ until = "Access ends on {day}"
 [portal.account.password]
 changed = "Changed {ago}"
 change = "Change the password"
+until = "Valid until {day}"
+expiring = "Your password expires on {day}. After that, work applications stop accepting it."
 [portal.account.app]
 title = "Authenticator app"
 none = "Not connected. Some applications ask for a 2FA code from it after the password."
@@ -2546,6 +2551,7 @@ crumb = "Changes"
 lead = "Values set here apply on top of the configuration file."
 name_part = "Name"
 secret_in_file = "The password of the technical login is set in the configuration file; the console does not change it."
+passwords_part = "Passwords"
 [capp.form]
 lead = "The service keeps it. Every save is checked together with the configuration file."
 name_part = "Name and port"
@@ -2571,6 +2577,11 @@ attrs = "Fields the application sees"
 attrs_hint = "Separated by commas; «*» is not allowed."
 second = "Ask for a 2FA code after the password"
 bind_dn = "DN"
+password = "Passwords the application accepts"
+app_password = "Password of the application"
+app_password_hint = "How a person gets the password of the application on the password page."
+app_password_max_age = "Age of the passwords of the application"
+app_password_max_age_hint = "After this many days the application stops accepting the password, and the person sets or creates a new one on the password page. 0 means no limit."
 [capp.error]
 name = "Use Latin lowercase letters, digits and hyphens, starting with a letter; at most 32 characters."
 name_taken = "This name is taken. Choose another one."
@@ -2584,6 +2595,7 @@ attrs = "List the names of the fields separated by commas; «*» is not allowed.
 bind_dn = "Enter the DN of the technical login."
 second_factor = "A 2FA code cannot be asked for in this mode."
 config = "These values do not pass the check together with the configuration file. Check the subtree, the filter, the fields and the technical login."
+app_password_max_age = "Enter a whole number of days from 0 to {max}; 0 means no limit."
 [capp.password]
 created = "Application {app} is created"
 reissued = "New password of application {app}"
@@ -2606,6 +2618,7 @@ delete = "Delete the application"
 unapplied = "The application does not apply: the configuration file has an application with the same name, or its port is not in the list."
 unapplied_key = "The application does not apply: the configuration file does not allow applications from the console. To apply it, set {key}."
 unapplied_ro = "The application does not apply: the console only shows values: {key}."
+file_passwords = "The title, the group, the 2FA code and the passwords can be changed here; the values apply on top of the configuration file."
 [capp.list]
 create = "Create an application"
 lead = "Applications from the configuration file and those created here."
@@ -2685,3 +2698,62 @@ mib = "{n} MiB"
 title = "A list of breached passwords is out of date"
 text = "A list by link has not been downloaded for a long time. New passwords are compared with older entries."
 open = "Open the settings"
+
+[age]
+title = "Password age"
+lead = "Passwords whose age ends soon or has ended. Applications do not accept a password whose age has ended; its owner can only change it."
+none = "No password expires soon or has expired."
+none_expiring = "No password expires soon."
+none_expired = "No password has expired."
+none_off = "No password has an age limit."
+settings = "Set a limit in the settings"
+[age.kind]
+field = "Kind of password"
+all = "All passwords"
+main = "Main passwords"
+console = "Console passwords"
+app = "Passwords of applications"
+main_one = "Main password"
+console_one = "Console password"
+app_one = "Password of the application"
+[age.filter]
+all = "All"
+expiring = "Expire soon"
+expired = "Expired"
+[age.col]
+password = "Password"
+state = "State"
+date = "Valid until"
+[age.state]
+expiring = "Expires soon"
+expired = "Expired"
+never = "No limit"
+[overview.age]
+title = "Password age"
+expiring = "Expire soon: {n}"
+expired = "Expired: {n}"
+all = "Show the list"
+[settings.age]
+none = "No limit"
+warning = "NIST SP 800-63B-4 advises against regular password changes: ask for a new password only when the current one may be known to someone else."
+[settings.max_age]
+label = "Age of the main password"
+hint = "After this many days applications stop accepting the password, and the person changes it on the password page. 0 means no limit."
+[settings.console_max_age]
+label = "Age of the console password"
+hint = "After this many days the administrator can sign in to the console only to change this password. 0 means no limit."
+[settings.expire_warning]
+label = "Warn before the age ends"
+hint = "How many days before the end the password page warns the person and the console lists the password."
+[capp.takes]
+main = "Main password only"
+per_profile = "Password of the application only"
+main_or_per_profile = "Main password or password of the application"
+[capp.set_by]
+generated = "The service creates it and shows it once"
+own = "The person chooses it"
+[portal.apps.age]
+until = "Valid until {day}"
+expiring = "Expires on {day}"
+expired = "Expired on {day}"
+gone = "The application no longer accepts this password."

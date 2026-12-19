@@ -867,6 +867,7 @@ func (c *controller) Settings() (webapi.Settings, error) {
 		return webapi.Settings{}, vaultAPIError(err)
 	}
 	ps.Breached = v.breachedView(d.cfg, ps.Stored)
+	ps.Age = ageView(d.cfg, ps.Stored)
 	ps.Stored = shownOverride(ps.Stored)
 	if ps.Effective, err = v.pw.Policy(); err != nil {
 		return webapi.Settings{}, vaultAPIError(err)
@@ -876,6 +877,12 @@ func (c *controller) Settings() (webapi.Settings, error) {
 	}
 	if d.cfg.Vault.Policy.BreachedCheck == "off" {
 		ps.Warnings = append(ps.Warnings, "breached_check")
+	}
+	if ps.Age.MaxS > 0 {
+		ps.Warnings = append(ps.Warnings, "max_age")
+	}
+	if ps.Age.ConsoleMaxS > 0 {
+		ps.Warnings = append(ps.Warnings, "console_max_age")
 	}
 	out.Policy = ps
 	page := &webapi.PageSettings{Configured: pageSettings(d.cfg)}
@@ -1005,6 +1012,14 @@ func policyDiff(a, b vault.PolicyOverride) []string {
 		out = append(out, keyPolicyPrefix+"breached_refresh")
 	}
 	num("breached_max_entries", a.BreachedMaxEntries, b.BreachedMaxEntries)
+	secs := func(key string, x, y *int64) {
+		if (x == nil) != (y == nil) || (x != nil && *x != *y) {
+			out = append(out, keyPolicyPrefix+key)
+		}
+	}
+	secs("max_age", a.MaxAge, b.MaxAge)
+	secs("console_max_age", a.ConsoleMaxAge, b.ConsoleMaxAge)
+	secs("expire_warning", a.ExpireWarning, b.ExpireWarning)
 	return out
 }
 
@@ -1099,6 +1114,9 @@ func (c *controller) checkVaultSettings(v *vaultState, want vault.PolicyOverride
 	if err := checkBreachedSettings(cfg, want, cur); err != nil {
 		return nil, nil, err
 	}
+	if err := checkAgeSettings(want); err != nil {
+		return nil, nil, err
+	}
 	return policyDiff(cur, want), pageDiff(curPage, wantPage), nil
 }
 
@@ -1165,6 +1183,7 @@ func (c *controller) SetSettings(req webapi.SettingsRequest) (webapi.Settings, [
 			return webapi.Settings{}, nil, vaultAPIError(err)
 		}
 		v.rereadBreached()
+		v.noteAges()
 	}
 	if linkChanged {
 		if req.LinkTTLS == nil {

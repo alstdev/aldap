@@ -5,7 +5,8 @@
 {{if .Name}}<span>{{.Name}} · <span class="mono">{{.Account}}</span></span>{{else}}<span class="mono">{{.Account}}</span>{{end}}
 </div>
 {{if .Notice}}{{template "notice" .Notice}}{{end}}
-{{if .Merged}}<section class="panel panel-note" aria-labelledby="mg-h">
+{{if .Expiring}}<div class="alert alert-warn" role="status">{{template "icon-warning"}}<span>{{.Expiring}} <a class="link" href="/password">{{.T "portal.account.password.change"}}</a></span></div>
+{{end}}{{if .Merged}}<section class="panel panel-note" aria-labelledby="mg-h">
 {{template "icon-info"}}<div class="key">
 <h2 id="mg-h">{{.T "portal.merged.title"}}</h2>
 <span>{{.T "portal.merged.text"}}</span>
@@ -29,13 +30,14 @@
 <section class="panel" aria-labelledby="pw-h">
 <h2 id="pw-h">{{.T "portal.password.label"}}</h2>
 {{if .Password}}<span class="lead muted">{{.Password}}</span>{{end}}
+{{if .PasswordUntil}}<span class="lead muted">{{.PasswordUntil}}</span>{{end}}
 <a class="btn-plain panel-action" href="/password">{{.T "portal.account.password.change"}}</a>
 </section>
 {{if .Apps}}<section class="panel" aria-labelledby="ap-h">
 <h2 id="ap-h">{{.T "portal.apps.title"}}</h2>
 <span class="lead muted">{{.T "portal.apps.text"}}</span>
 <ul class="rows rows-end">
-{{range .Apps}}<li><div class="key"><span class="strong">{{.Title}}</span><span class="small muted">{{.State}}</span><span class="small muted">{{.Note}}</span></div><div class="actions"><a class="btn-plain" href="{{.Href}}" aria-label="{{.ActionLabel}}">{{.Action}}</a>{{if .RevokeHref}}<a class="btn-plain" href="{{.RevokeHref}}" aria-label="{{.RevokeLabel}}">{{$.T "portal.apps.revoke_action"}}</a>{{end}}</div></li>
+{{range .Apps}}<li><div class="key"><span class="strong">{{.Title}}</span><span class="small muted">{{.State}}</span>{{if .Age.Text}}{{template "chip" .Age}}{{end}}{{if .Until}}<span class="small muted">{{.Until}}</span>{{end}}{{if .Gone}}<span class="small">{{.Gone}}</span>{{end}}<span class="small muted">{{.Note}}</span></div><div class="actions"><a class="btn-plain" href="{{.Href}}" aria-label="{{.ActionLabel}}">{{.Action}}</a>{{if .RevokeHref}}<a class="btn-plain" href="{{.RevokeHref}}" aria-label="{{.RevokeLabel}}">{{$.T "portal.apps.revoke_action"}}</a>{{end}}</div></li>
 {{end}}</ul>
 </section>
 {{end}}<section class="panel" aria-labelledby="au-h">

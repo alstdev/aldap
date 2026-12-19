@@ -14,7 +14,8 @@
 {{if .Unapplied}}<span>{{template "parts" .Unapplied}}</span>
 {{end}}{{if .Console}}<span>{{$.T "capp.card.console"}}</span>
 {{if .Created}}<span class="small muted">{{.Created}}</span>
-{{end}}{{else}}<span>{{$.T "capp.card.file"}}</span>
+{{end}}{{else if .Passwords}}<span>{{$.T "capp.card.file_passwords"}}</span>
+{{else}}<span>{{$.T "capp.card.file"}}</span>
 {{end}}<div class="actions">
 {{if .Edit}}<a class="btn-plain" href="{{.Edit}}">{{$.T "capp.card.edit"}}</a>
 {{end}}{{if .Export}}<a class="btn-plain" href="{{.Export}}" download>{{$.T "capp.card.export"}}</a>

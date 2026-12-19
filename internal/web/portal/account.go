@@ -15,8 +15,12 @@ type accountPage struct {
 	Access  ui.Chip
 	// Until says when the account expires; empty when it does not.
 	Until string
-	// Password says when the own password was set.
-	Password string
+	// Password says when the own password was set; PasswordUntil until
+	// when it is valid, empty without a limit; Expiring warns that its
+	// age ends soon.
+	Password      string
+	PasswordUntil string
+	Expiring      string
 	// App reports a connected authenticator application. Console marks
 	// an account with a role in the admin console: its app is connected
 	// only with a link (SPEC §32.1). Merged shows the notice that the 2FA
@@ -73,6 +77,13 @@ func (h *Handler) account(w http.ResponseWriter, r *http.Request) {
 	}
 	if acc.PasswordSet != nil {
 		p.Password = p.T("portal.account.password.changed", "ago", cat.Ago(p.Now.Sub(*acc.PasswordSet)))
+	}
+	if acc.PasswordExpires != nil {
+		day := cat.Day(*acc.PasswordExpires, p.Now)
+		p.PasswordUntil = p.T("portal.account.password.until", "day", day)
+		if acc.PasswordAge == core.AgeExpiring {
+			p.Expiring = p.T("portal.account.password.expiring", "day", day)
+		}
 	}
 	if acc.TOTP {
 		p.App = ui.Chip{Kind: "ok", Text: p.T("portal.account.app.on")}

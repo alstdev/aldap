@@ -186,10 +186,10 @@ var routeTable = []route{
 	{Route: Route{Method: "POST", Path: adminPrefix + "link/password", App: AppAdmin}, h: (*Server).handleLinkPassword},
 	{Route: Route{Method: "POST", Path: adminPrefix + "link/app/start", App: AppAdmin}, h: (*Server).handleLinkAppStart},
 	{Route: Route{Method: "POST", Path: adminPrefix + "link/app/confirm", App: AppAdmin}, h: (*Server).handleLinkAppConfirm},
-	{Route: Route{Method: "GET", Path: adminPrefix + "session", App: AppAdmin, Session: true}, h: (*Server).handleSession},
-	{Route: Route{Method: "GET", Path: adminPrefix + "account", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleConsoleAccount},
-	{Route: Route{Method: "POST", Path: adminPrefix + "account/password", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleConsolePassword},
-	{Route: Route{Method: "POST", Path: adminPrefix + "logout", App: AppAdmin, Session: true}, h: (*Server).handleLogout},
+	{Route: Route{Method: "GET", Path: adminPrefix + "session", App: AppAdmin, Session: true, Step: stepAny}, h: (*Server).handleSession},
+	{Route: Route{Method: "GET", Path: adminPrefix + "account", App: AppAdmin, Session: true, Step: stepAny, MinRole: viewer}, h: (*Server).handleConsoleAccount},
+	{Route: Route{Method: "POST", Path: adminPrefix + "account/password", App: AppAdmin, Session: true, Step: stepAny, MinRole: viewer}, h: (*Server).handleConsolePassword},
+	{Route: Route{Method: "POST", Path: adminPrefix + "logout", App: AppAdmin, Session: true, Step: stepAny}, h: (*Server).handleLogout},
 	{Route: Route{Method: "POST", Path: adminPrefix + "step-up", App: AppAdmin, Session: true}, h: (*Server).handleStepUp},
 
 	{Route: Route{Method: "GET", Path: adminPrefix + "overview", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleOverview},
@@ -256,6 +256,7 @@ var routeTable = []route{
 	{Route: Route{Method: "POST", Path: adminPrefix + "upstreams/check", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleUpstreamCheck},
 	{Route: Route{Method: "GET", Path: adminPrefix + "breached", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleBreached},
 	{Route: Route{Method: "POST", Path: adminPrefix + "breached/update", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleBreachedUpdate},
+	{Route: Route{Method: "GET", Path: adminPrefix + "passwords/expiry", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handlePasswordExpiry},
 	{Route: Route{Method: "GET", Path: adminPrefix + "sync/{profile}/held", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleHeld},
 	{Route: Route{Method: "POST", Path: adminPrefix + "sync/{profile}/held", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleHeldDecide},
 

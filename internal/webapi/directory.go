@@ -61,6 +61,9 @@ type SignIn struct {
 	// Checked reports that a password check ran; its duration becomes the
 	// least time a refusal takes.
 	Checked bool
+	// Expired: the console password is past its age (SPEC §31.9); the
+	// session opens only the change of it.
+	Expired bool
 }
 
 // Enrolment is what the page for connecting 2FA shows once: the secret as

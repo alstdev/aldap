@@ -57,6 +57,8 @@ type fakeAdmin struct {
 	// pendingPassword is the console password of the first step of a
 	// link.
 	pendingPassword string
+	// expired: the console password is past its age.
+	expired bool
 }
 
 // fakeDir is a Directory that follows the order of SPEC §19.2 over a map
@@ -145,7 +147,7 @@ func (d *fakeDir) AdminSignIn(_ context.Context, name, password, code string) (S
 		return SignIn{Reason: ReasonTOTPInvalid, Checked: true}, nil
 	}
 	a.last = step
-	return SignIn{Admin: DirAdmin{Key: a.key, Name: a.name, Role: a.role}, Checked: true}, nil
+	return SignIn{Admin: DirAdmin{Key: a.key, Name: a.name, Role: a.role}, Checked: true, Expired: a.expired}, nil
 }
 
 func (d *fakeDir) AdminCode(key, code string) bool {
@@ -297,7 +299,7 @@ func (d *fakeDir) ConsolePasswordChange(_ context.Context, key, current, code, p
 	if !ok {
 		return ErrCode
 	}
-	a.password, a.last = password, step
+	a.password, a.last, a.expired = password, step, false
 	return nil
 }
 
@@ -320,6 +322,8 @@ type fakePanel struct {
 	// the lists of breached passwords.
 	readOnly bool
 	breached api.BreachedStatus
+	// ages is the answer of PasswordExpiry.
+	ages api.PasswordExpiryList
 }
 
 func (p *fakePanel) note(format string, args ...any) error {
@@ -523,8 +527,10 @@ type fakeUser struct {
 	password    string
 	dirPassword string
 	transition  bool
-	// required marks a password that must be changed.
+	// required marks a password that must be changed; expired, one past
+	// its age.
 	required bool
+	expired  bool
 	noAccess bool
 	secret   []byte
 	enrolled bool
@@ -639,9 +645,9 @@ func (p *fakePortal) PortalSignIn(ctx context.Context, name, password string) (U
 	case u.console && !u.enrolled:
 		return UserSignIn{Reason: ReasonTOTPRequired, Checked: true}, nil
 	case u.enrolled:
-		return UserSignIn{User: user, Checked: true, Step: StepTOTP, Required: u.required}, nil
+		return UserSignIn{User: user, Checked: true, Step: StepTOTP, Required: u.required, Expired: u.required && u.expired}, nil
 	case u.required:
-		return UserSignIn{User: user, Checked: true, Step: StepSetPassword, Required: true}, nil
+		return UserSignIn{User: user, Checked: true, Step: StepSetPassword, Required: true, Expired: u.expired}, nil
 	}
 	if p.onSignIn != nil {
 		p.onSignIn(u.key)
@@ -1025,6 +1031,17 @@ func (p *fakePanel) BreachedStatus() api.BreachedStatus {
 }
 
 func (p *fakePanel) BreachedUpdate() error { return p.note("breached_update") }
+
+func (p *fakePanel) PasswordExpiry(q api.ExpiryQuery) (api.PasswordExpiryList, error) {
+	err := p.note("password_expiry %s %s %v", q.Account, q.Kind, q.Within)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := p.ages
+	if out.Passwords == nil {
+		out.Passwords = []api.PasswordExpiry{}
+	}
+	return out, err
+}
 
 func (p *fakePanel) CloseNotice(fp, by string) error { return p.note("notice_close %s %s", fp, by) }
 

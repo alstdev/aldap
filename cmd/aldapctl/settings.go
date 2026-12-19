@@ -26,6 +26,7 @@ type settingsView struct {
 		Stored    vault.PolicyOverride `json:"stored"`
 		Warnings  []string             `json:"warnings"`
 		Breached  breachedSettingsView `json:"breached"`
+		Age       ageSettingsView      `json:"age"`
 	} `json:"policy,omitempty"`
 	Link struct {
 		StoredS    *int64 `json:"stored_s"`
@@ -152,6 +153,7 @@ func (v settingsView) rows() []settingRow {
 			out = append(out, settingRow{key: setPolicy + k, value: strconv.FormatBool(eff), stored: *ptr != nil})
 		}
 		out = append(out, v.breachedRows()...)
+		out = append(out, v.ageRows()...)
 	}
 	out = append(out, settingRow{key: setLinkTTL, value: ttlText(v.Link.EffectiveS), stored: v.Link.StoredS != nil,
 		rng: ttlText(v.Link.MinS) + "-" + ttlText(v.Link.MaxS)})
@@ -188,8 +190,11 @@ func writeSettings(w io.Writer, v settingsView) {
 		fmt.Fprintf(t, "%s\t%s\t%s\t%s\n", r.key, r.value, yesNo(r.stored, "store", "configuration"), dash(r.rng))
 	}
 	_ = t.Flush() //nolint:errcheck // terminal output
-	if v.Policy != nil && len(v.Policy.Warnings) > 0 {
-		fmt.Fprintf(w, "outside the recommended bounds: %s\n", strings.Join(v.Policy.Warnings, ", "))
+	if v.Policy == nil {
+		return
+	}
+	if rest := writeAgeWarnings(w, v.Policy.Warnings); len(rest) > 0 {
+		fmt.Fprintf(w, "outside the recommended bounds: %s\n", strings.Join(rest, ", "))
 	}
 }
 
@@ -356,9 +361,12 @@ func cmdSettingsSet(s *session, _ []string) error {
 		if !ok || key == "" {
 			return usagef("--set %q: expected KEY=VALUE", kv)
 		}
-		if strings.HasPrefix(key, setBreached) {
+		switch {
+		case strings.HasPrefix(key, setBreached):
 			err = cur.applyBreached(&want, &links, key, value)
-		} else {
+		case slices.Contains(ageKeys, key):
+			err = cur.applyAge(&want, key, value)
+		default:
 			err = cur.apply(&want, key, value)
 		}
 		if err != nil {

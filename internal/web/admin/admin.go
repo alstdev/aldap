@@ -64,6 +64,9 @@ type Core interface {
 	// AdminBreachedUpdate downloads the lists by link now.
 	AdminBreached(ctx context.Context, who core.Caller) (core.BreachedStatus, error)
 	AdminBreachedUpdate(ctx context.Context, who core.Caller) error
+	// AdminPasswordExpiry lists the passwords whose age ends soon or
+	// ended.
+	AdminPasswordExpiry(ctx context.Context, who core.Caller, q core.ExpiryQuery) (core.PasswordExpiryList, error)
 	AdminGuard(ctx context.Context, who core.Caller) (core.Guard, error)
 	AdminIndicators(ctx context.Context, who core.Caller) ([]core.Indicator, error)
 	AdminLock(ctx context.Context, who core.Caller, target, key string, d time.Duration, reason string) (core.Lock, error)
@@ -235,6 +238,7 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("GET "+pathHome+"{$}", h.overview)
 	h.mux.HandleFunc("GET "+pathUsers, h.users)
 	h.mux.HandleFunc("GET "+pathUser, h.user)
+	h.mux.HandleFunc("GET "+pathPasswordAge, h.passwordAge)
 	h.mux.HandleFunc("GET "+pathLocks, h.locks)
 	h.mux.HandleFunc("GET "+pathEvents, h.events)
 	h.mux.HandleFunc("GET "+pathApps, h.apps)
@@ -396,6 +400,9 @@ type panelPage struct {
 	// Pinned lists the values saved in the console that do not apply
 	// (SPEC §32.11); nil when there are none or the notice is closed.
 	Pinned *pinnedView
+	// Restricted marks a session whose console password is past its age
+	// (SPEC §31.9): the page of the own console sign-in, without the menu.
+	Restricted bool
 
 	who  core.Caller
 	sess core.SessionInfo
@@ -449,6 +456,12 @@ func (h *Handler) panel(w http.ResponseWriter, r *http.Request, titleKey string)
 		h.refused(w, r, err)
 		return nil, false
 	}
+	if restricted(sess) && !restrictedPath(r.URL.Path) {
+		// The console password is past its age: the session opens the
+		// change of it only.
+		toAccount(w)
+		return nil, false
+	}
 	p := &panelPage{Page: h.render.NewPage(r, h.cookies.FormToken(w, r)), Mode: sess.Mode, Account: sess.Account, Own: sess.Kind == core.KindDirectory, CSRF: who.CSRF, who: who, sess: sess,
 		Version: shownVersion(sess.Version)}
 	if p.Version != h.version {
@@ -460,6 +473,11 @@ func (h *Handler) panel(w http.ResponseWriter, r *http.Request, titleKey string)
 	}
 	if key, ok := doneKeys[r.URL.Query().Get("notice")]; ok && r.Method == http.MethodGet {
 		p.Notice = p.T(key)
+	}
+	if restricted(sess) {
+		// No menu, countdown or pinned notice: nothing else opens.
+		p.Restricted = true
+		return p, true
 	}
 	for _, n := range navKeys {
 		if (n.own && !p.Standalone()) || (n.privacy && (!sess.Privacy || sess.Role != core.RoleAdmin)) {

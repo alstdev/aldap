@@ -149,6 +149,9 @@ type settingsForm struct {
 	// was typed, the hours between downloads and the entries taken of
 	// each list.
 	breachedLinks, breachedHours, breachedMax string
+	// The age of passwords in days: the main password, the console
+	// password and the warning before the end.
+	maxAge, consoleMaxAge, expireWarning string
 }
 
 // formOf fills the form with the values in force.
@@ -160,6 +163,9 @@ func formOf(s core.Settings) settingsForm {
 		f.upper, f.lower, f.digit, f.symbol, f.ascii, f.denyUsername = e.RequireUpper, e.RequireLower, e.RequireDigit, e.RequireSymbol, e.ASCIIOnly, e.DenyUsername
 		if b := pol.Breached; breachedOn(pol) {
 			f.breachedLinks, f.breachedHours, f.breachedMax = strings.Join(b.URLs, "\n"), hoursOf(b.RefreshS), strconv.Itoa(b.MaxEntries)
+		}
+		if a := pol.Age; ageOn(pol) {
+			f.maxAge, f.consoleMaxAge, f.expireWarning = daysOf(a.MaxS), daysOf(a.ConsoleMaxS), daysOf(a.WarningS)
 		}
 	}
 	if pg := s.Page; pg != nil {
@@ -197,6 +203,7 @@ func formFrom(r *http.Request) settingsForm {
 		controller: get(fieldController), contact: get(fieldContact), days: days,
 		breachedLinks: strings.ReplaceAll(r.PostForm.Get(fieldBreachedURLs), "\r\n", "\n"),
 		breachedHours: get(fieldBreachedRefresh), breachedMax: get(fieldBreachedMax),
+		maxAge: get(fieldMaxAge), consoleMaxAge: get(fieldConsoleMaxAge), expireWarning: get(fieldExpireWarning),
 	}
 }
 
@@ -273,6 +280,9 @@ func (p *settingsPage) fill(s core.Settings, form settingsForm, refused map[stri
 		if breachedOn(pol) {
 			p.Policy = append(p.Policy, f.breached(pol.Breached, form)...)
 		}
+		if ageOn(pol) {
+			p.Policy = append(p.Policy, f.ageFields(pol, form)...)
+		}
 	}
 	if pg := s.Page; pg != nil && p.Vault() {
 		e := pg.Effective
@@ -316,6 +326,7 @@ func (p *settingsPage) saved(s core.Settings, form settingsForm) {
 		c := *pol
 		c.Effective, c.Warnings = policyWith(pol.Configured, pol.Stored), nil
 		c.Breached = breachedWith(pol.Breached, pol.Stored)
+		c.Age = ageWith(pol.Age, pol.Stored)
 		kept.Policy = &c
 	}
 	if pg := s.Page; pg != nil {
@@ -603,9 +614,14 @@ func (f settingsForm) policy(pol *core.PolicySettings, num func(name, value stri
 		// The lists by link keep what is stored unless the page has their
 		// fields.
 		BreachedURLs: st.BreachedURLs, BreachedRefresh: st.BreachedRefresh, BreachedMaxEntries: st.BreachedMaxEntries,
+		// So does the age of passwords.
+		MaxAge: st.MaxAge, ConsoleMaxAge: st.ConsoleMaxAge, ExpireWarning: st.ExpireWarning,
 	}
 	if breachedOn(pol) {
 		f.breached(pol, out, num, bad)
+	}
+	if ageOn(pol) {
+		f.age(pol, out, num, bad)
 	}
 	return out
 }
@@ -725,17 +741,19 @@ func (h *Handler) settingsSave(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// refusedFields names the fields of the lists by link a refusal of the
-// core is about; only the core tells an address of the internal network
-// or a link that repeats another one after the shortened lines are put
-// back. The text of the core is never shown.
+// refusedFields names the fields of the lists by link and of the age of
+// passwords a refusal of the core is about; only the core tells an
+// address of the internal network or a link that repeats another one
+// after the shortened lines are put back. The text of the core is never
+// shown.
 func refusedFields(err error) map[string]bool {
 	var refusal *core.Error
 	if !errors.As(err, &refusal) {
 		return nil
 	}
 	out := map[string]bool{}
-	for key, field := range map[string]string{"breached_urls": fieldBreachedURLs, "breached_refresh": fieldBreachedRefresh, "breached_max_entries": fieldBreachedMax} {
+	for key, field := range map[string]string{"breached_urls": fieldBreachedURLs, "breached_refresh": fieldBreachedRefresh, "breached_max_entries": fieldBreachedMax,
+		fieldMaxAge: fieldMaxAge, fieldConsoleMaxAge: fieldConsoleMaxAge, fieldExpireWarning: fieldExpireWarning} {
 		if strings.Contains(refusal.Message, "vault.policy."+key) {
 			out[field] = true
 		}

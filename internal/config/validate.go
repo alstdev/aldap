@@ -2021,6 +2021,14 @@ const (
 // password is refused.
 func validateProfilePassword(path string, p *Profile, rep *Report) {
 	oneOf(rep, path+".app_password", p.AppPassword, AppPasswordGenerated, AppPasswordOwn)
+	if p.AppPasswordMaxAge.D() != 0 {
+		checkMaxAge(rep, path+".app_password_max_age", p.AppPasswordMaxAge)
+		if p.Password != PasswordPerProfile && p.Password != PasswordMainOrProfile {
+			rep.errorf(path+".app_password_max_age", "needs password = per_profile or main_or_per_profile")
+		} else {
+			rep.warnf(path+".app_password_max_age", nistAge)
+		}
+	}
 	if !oneOf(rep, path+".password", p.Password, PasswordMain, PasswordPerProfile, PasswordMainOrProfile) || p.Password == PasswordMain {
 		return
 	}
@@ -2154,7 +2162,20 @@ func (p *VaultPolicy) Validate() error {
 // validateVault checks [vault] (SPEC §18.3-§18.5).
 func (v Validator) validateVault(path string, c *Config, rep *Report) {
 	c.Vault.Hash.validate(path+".hash", rep)
-	v.validateVaultPolicy(path+".policy", &c.Vault.Policy, c.Server.Mode == "vault" || c.Server.Mode == "standalone", rep)
+	own := c.Server.Mode == "vault" || c.Server.Mode == "standalone"
+	v.validateVaultPolicy(path+".policy", &c.Vault.Policy, own, rep)
+	for _, a := range []struct {
+		key string
+		d   Duration
+	}{{"max_age", c.Vault.Policy.MaxAge}, {"console_max_age", c.Vault.Policy.ConsoleMaxAge}} {
+		switch {
+		case a.d.D() == 0:
+		case !own:
+			rep.errorf(path+".policy."+a.key, "needs server.mode = vault or standalone")
+		default:
+			rep.warnf(path+".policy."+a.key, nistAge)
+		}
+	}
 	c.Vault.Link.validate(path+".link", rep)
 	c.Vault.Generator.validate(path+".generator", rep)
 	v.validateNTHash(path+".nt_hash", c, rep)
@@ -2222,7 +2243,36 @@ func (v Validator) validateVaultPolicy(path string, p *VaultPolicy, vault bool, 
 		v.validateBreachedFile(path+".breached_file", p.BreachedFile, rep)
 	}
 	ValidateBreachedURLs(path, p, rep)
+	ValidatePasswordAge(path, p, rep)
 }
+
+// Bounds of the age of passwords (SPEC §31.9).
+const (
+	VaultMinMaxAge        = 24 * time.Hour
+	VaultMaxMaxAge        = 87600 * time.Hour
+	VaultMinExpireWarning = 24 * time.Hour
+	VaultMaxExpireWarning = 2160 * time.Hour
+)
+
+// ValidatePasswordAge checks max_age, console_max_age and expire_warning,
+// also for the values the console keeps.
+func ValidatePasswordAge(path string, p *VaultPolicy, rep *Report) {
+	checkMaxAge(rep, path+".max_age", p.MaxAge)
+	checkMaxAge(rep, path+".console_max_age", p.ConsoleMaxAge)
+	if w := p.ExpireWarning.D(); w < VaultMinExpireWarning || w > VaultMaxExpireWarning {
+		rep.errorf(path+".expire_warning", "must be between 24h and 2160h")
+	}
+}
+
+// checkMaxAge checks one limit of the age: 0s (none) or 24h-87600h.
+func checkMaxAge(rep *Report, path string, d Duration) {
+	if a := d.D(); a != 0 && (a < VaultMinMaxAge || a > VaultMaxMaxAge) {
+		rep.errorf(path, "must be 0s (no limit) or between 24h and 87600h")
+	}
+}
+
+// nistAge is the warning about a limit of the age of passwords.
+const nistAge = "a password age limit is on: NIST SP 800-63B-4 asks not to require periodic changes, only a change on evidence of compromise"
 
 // Limits of the lists of breached passwords by link (SPEC §31.8).
 const (

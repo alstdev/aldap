@@ -4,7 +4,8 @@
 {{if .Link}}<span class="small muted">{{.T "portal.step.of" "n" 2 "total" 2}}</span>{{end}}
 <h1>{{.T "portal.new.title"}}</h1>
 </div>
-{{if .Required}}<div class="alert alert-warn" role="status">{{template "icon-warning"}}<span>{{.T "portal.new.required"}}</span></div>
+{{if .Expired}}<div class="alert alert-warn" role="status">{{template "icon-warning"}}<span>{{.T "portal.new.expired"}}</span></div>
+{{else if .Required}}<div class="alert alert-warn" role="status">{{template "icon-warning"}}<span>{{.T "portal.new.required"}}</span></div>
 {{end}}{{if .Error}}{{template "alert" .Error}}{{end}}
 {{template "password-rules" .}}
 <form class="single-form" method="post" action="{{.Action}}" data-once>

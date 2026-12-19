@@ -174,6 +174,11 @@ func profileEdit(p *config.Profile, e appstore.Edit) (config.ProfileEdit, error)
 		}
 		pe.SecondFactor = &sf
 	}
+	pe.Password, pe.AppPassword = e.Password, e.AppPassword
+	if e.AppPasswordMaxAgeS != nil {
+		d := config.Duration(time.Duration(*e.AppPasswordMaxAgeS) * time.Second)
+		pe.AppPasswordMaxAge = &d
+	}
 	return pe, nil
 }
 
@@ -734,7 +739,38 @@ func editOf(p *config.Profile, req webapi.EditRequest) (appstore.Edit, error) {
 		sf := *req.SecondFactor
 		e.SecondFactor = &sf
 	}
+	if (req.Password != nil || req.AppPassword != nil || req.AppPasswordMaxAgeS != nil) && p.Auth != "local" {
+		return e, &webapi.FieldError{Field: "password", Err: fmt.Errorf("%w: the application checks passwords in the directory (auth = \"upstream\"); passwords of applications need auth = \"local\"", api.ErrBadRequest)}
+	}
+	if req.Password != nil && *req.Password != passwordOf(p) {
+		v := *req.Password
+		e.Password = &v
+	}
+	if req.AppPassword != nil && *req.AppPassword != appPasswordOf(p) {
+		v := *req.AppPassword
+		e.AppPassword = &v
+	}
+	if req.AppPasswordMaxAgeS != nil && *req.AppPasswordMaxAgeS != seconds(p.AppPasswordMaxAge.D()) {
+		v := *req.AppPasswordMaxAgeS
+		e.AppPasswordMaxAgeS = &v
+	}
 	return e, nil
+}
+
+// passwordOf and appPasswordOf are password and app_password of p with
+// their defaults.
+func passwordOf(p *config.Profile) string {
+	if p.Password == "" {
+		return config.PasswordMain
+	}
+	return p.Password
+}
+
+func appPasswordOf(p *config.Profile) string {
+	if p.AppPassword == "" {
+		return config.AppPasswordGenerated
+	}
+	return p.AppPassword
 }
 
 // currentSet reads the values of the console for a change.
@@ -833,10 +869,17 @@ func (d *daemon) appConsole(name string) webapi.AppConsole {
 		group, ok := appstore.GroupOf(p.Filter)
 		totp := p.SecondFactor == "totp"
 		out.File = &webapi.AppValues{Title: &p.Title, Group: &group, SecondFactor: &totp}
+		if p.Auth == "local" {
+			// The passwords the application takes (SPEC §31.2, §31.9).
+			pw, app, age := passwordOf(p), appPasswordOf(p), seconds(p.AppPasswordMaxAge.D())
+			out.File.Password, out.File.AppPassword, out.File.AppPasswordMaxAgeS = &pw, &app, &age
+			out.Passwords = true
+		}
 		out.GroupFixed = !ok
 		out.SecretInFile = p.ClientBind.PasswordSource().IsSet() || p.ClientBind.PasswordHash.IsSet()
 		if e, ok := edits[name]; ok {
-			out.Stored = &webapi.AppValues{Title: e.Title, Group: e.Group, SecondFactor: e.SecondFactor}
+			out.Stored = &webapi.AppValues{Title: e.Title, Group: e.Group, SecondFactor: e.SecondFactor,
+				Password: e.Password, AppPassword: e.AppPassword, AppPasswordMaxAgeS: e.AppPasswordMaxAgeS}
 		}
 		return out
 	}

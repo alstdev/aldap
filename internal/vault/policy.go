@@ -197,6 +197,11 @@ type PolicyOverride struct {
 	BreachedURLs       *[]string `json:"breached_urls,omitempty"`
 	BreachedRefresh    *int64    `json:"breached_refresh_s,omitempty"`
 	BreachedMaxEntries *int      `json:"breached_max_entries,omitempty"`
+	// The age of passwords in seconds (SPEC §31.9; 0 = no limit); the
+	// core applies them, not Apply.
+	MaxAge        *int64 `json:"max_age_s,omitempty"`
+	ConsoleMaxAge *int64 `json:"console_max_age_s,omitempty"`
+	ExpireWarning *int64 `json:"expire_warning_s,omitempty"`
 }
 
 // Apply returns base with the set values of o.

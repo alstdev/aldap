@@ -307,6 +307,7 @@ func (d *Directory) replicaUsers(sc *searchCtx, rdn string) ([]listener.Entry, l
 	}
 	sc.replica = true
 	var out []listener.Entry
+	shadow := d.shadowWanted(sc)
 	keep := func(full *entry) {
 		if !full.matches(sc.filter) {
 			return
@@ -317,6 +318,10 @@ func (d *Directory) replicaUsers(sc *searchCtx, rdn string) ([]listener.Entry, l
 	}
 	for _, u := range rd.users {
 		if (rdn == "" || strings.EqualFold(u.rdn, rdn)) && !d.blockedUser(&u) && !d.ownRefused(&u) {
+			if shadow {
+				keep(d.withShadow(u.full, &u))
+				continue
+			}
 			keep(u.full)
 		}
 	}

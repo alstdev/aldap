@@ -99,9 +99,12 @@ type overviewPage struct {
 	ShowStore bool
 	Blocks    string
 	Locks     string
-	Apps      []appView
-	Events    []eventView
-	Weaker    []weakerView
+	// Age counts the passwords whose age ends soon or ended; nil without
+	// a limit (SPEC §31.9).
+	Age    *ageView
+	Apps   []appView
+	Events []eventView
+	Weaker []weakerView
 }
 
 func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
@@ -144,6 +147,7 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
 	p.Backup, p.KX, p.Weaker = backupOf(cat, ov.Store.Backup, p.Now), kxOf(cat, ov.KeyExchange), weakerOf(cat, ov)
 	p.Store, p.ShowStore = storeOf(cat, ov), p.Vault() || ov.Store.Configured
 	p.Blocks = p.Num(ov.Blocks)
+	p.Age = ageTile(base, ov.PasswordAge)
 	p.Locks = p.T("overview.blocks.locks", "accounts", p.N("count.accounts", ov.LockAccounts), "addresses", p.N("count.addresses", ov.LockAddresses))
 
 	for _, a := range ov.Apps {

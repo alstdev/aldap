@@ -37,6 +37,8 @@ type settings struct {
 	// capture is the stored end of keeping passwords at sign-in; nil
 	// without one.
 	capture *transitionRecord
+	// age holds the limits of the age last seen, by kind (age.go).
+	age map[string]ageRecord
 }
 
 // linkSetting is the stored lifetime of new links, in seconds (0 = the
@@ -59,7 +61,7 @@ func (v *Vault) loaded() (*settings, error) {
 	if v.settings != nil {
 		return v.settings, nil
 	}
-	s := &settings{transition: map[string]transitionRecord{}}
+	s := &settings{transition: map[string]transitionRecord{}, age: map[string]ageRecord{}}
 	err := v.st.ForEach(store.BucketSettings, func(k string, raw []byte) error {
 		switch {
 		case k == settingPolicy:
@@ -82,6 +84,12 @@ func (v *Vault) loaded() (*settings, error) {
 				return fmt.Errorf("vault: setting %s: %w", k, store.ErrCorrupted)
 			}
 			s.capture = &t
+		case strings.HasPrefix(k, settingAgePrefix):
+			var a ageRecord
+			if err := json.Unmarshal(raw, &a); err != nil {
+				return fmt.Errorf("vault: setting %s: %w", k, store.ErrCorrupted)
+			}
+			s.age[strings.TrimPrefix(k, settingAgePrefix)] = a
 		case strings.HasPrefix(k, settingTransitionPrefix):
 			var t transitionRecord
 			if err := json.Unmarshal(raw, &t); err != nil {

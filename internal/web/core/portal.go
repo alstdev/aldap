@@ -71,8 +71,10 @@ type PortalSession struct {
 	Step string `json:"step"`
 	// Required marks a StepSetPassword of a password that must be
 	// changed: the page says why.
-	Required bool      `json:"required,omitempty"`
-	Expires  time.Time `json:"expires"`
+	Required bool `json:"required,omitempty"`
+	// Expired marks a Required password whose age ended.
+	Expired bool      `json:"expired,omitempty"`
+	Expires time.Time `json:"expires"`
 }
 
 // PortalLogin is a new session of the user page; Session and CSRF are
@@ -93,6 +95,11 @@ type PortalAccount struct {
 	Expires *time.Time `json:"expires,omitempty"`
 	// PasswordSet is when the own password was set.
 	PasswordSet *time.Time `json:"password_set,omitempty"`
+	// PasswordExpires is when the age of the own password ends and
+	// PasswordAge its state (AgeOK, AgeExpiring, AgeOver); both empty
+	// without a limit.
+	PasswordExpires *time.Time `json:"password_expires,omitempty"`
+	PasswordAge     string     `json:"password_age,omitempty"`
 	// TOTP reports a connected authenticator application, TOTPOrigin how
 	// it was connected: link (with a link from an administrator) or self.
 	TOTP       bool   `json:"totp"`
@@ -132,6 +139,10 @@ type PortalAppPassword struct {
 	Set *time.Time `json:"set,omitempty"`
 	// Last is the last sign-in with it; nil before the first.
 	Last *time.Time `json:"last,omitempty"`
+	// PasswordExpires is when the age of the password ends and Age its
+	// state (AgeOK, AgeExpiring, AgeOver); both empty without a limit.
+	PasswordExpires *time.Time `json:"password_expires,omitempty"`
+	Age             string     `json:"age,omitempty"`
 }
 
 // PortalDirectory is the own entry of a user of the own directory.

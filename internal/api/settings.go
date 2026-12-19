@@ -73,6 +73,26 @@ type PolicySettings struct {
 	Warnings []string `json:"warnings"`
 	// Breached are the lists of breached passwords by link (SPEC §31.8).
 	Breached BreachedSettings `json:"breached"`
+	// Age is the age of passwords (SPEC §31.9).
+	Age AgeSettings `json:"age"`
+}
+
+// AgeSettings is the age of passwords in seconds (0 = no limit): the
+// values of the configuration file, those in force and the bounds. The
+// stored values are PolicySettings.Stored (max_age_s, console_max_age_s,
+// expire_warning_s).
+type AgeSettings struct {
+	ConfiguredMaxS        int64 `json:"configured_max_s"`
+	ConfiguredConsoleMaxS int64 `json:"configured_console_max_s"`
+	ConfiguredWarningS    int64 `json:"configured_warning_s"`
+	MaxS                  int64 `json:"max_s"`
+	ConsoleMaxS           int64 `json:"console_max_s"`
+	WarningS              int64 `json:"warning_s"`
+	// A limit is 0 or MinMaxS-MaxMaxS; the warning MinWarningS-MaxWarningS.
+	MinMaxS     int64 `json:"min_max_s"`
+	MaxMaxS     int64 `json:"max_max_s"`
+	MinWarningS int64 `json:"min_warning_s"`
+	MaxWarningS int64 `json:"max_warning_s"`
 }
 
 // BreachedSettings are the settings of the lists by link. A link is shown

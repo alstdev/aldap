@@ -141,6 +141,11 @@ func (h *Handler) signIn(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 		h.cookies.SetSession(w, login.Session, login.CSRF)
+		if restricted(login.SessionInfo) {
+			// The console password is past its age: its change comes first.
+			toAccount(w)
+			return
+		}
 		web.Redirect(w, pathHome)
 	case errors.Is(err, core.ErrCredentials), errors.Is(err, core.ErrInvalid):
 		p.Error = p.T("signin.failed")

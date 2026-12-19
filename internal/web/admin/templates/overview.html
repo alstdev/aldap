@@ -96,6 +96,12 @@
 {{if .Keep}}<span>{{.Keep}}</span>{{end}}
 {{if .Note}}<span class="small muted">{{.Note}}</span>{{end}}
 </section>{{end}}
+{{with .Age}}<section class="card" aria-labelledby="pa-h">
+<h2 id="pa-h">{{$.T "overview.age.title"}}</h2>
+<span>{{.Expiring}}</span>
+<span{{if .Bad}} class="strong"{{end}}>{{.Expired}}</span>
+<a class="link" href="/users/password-age">{{$.T "overview.age.all"}}</a>
+</section>{{end}}
 <section class="card" aria-labelledby="bl-h">
 <h2 id="bl-h">{{.T "overview.blocks.title"}}</h2>
 <span><span class="big">{{.Blocks}}</span> {{.T "overview.blocks.here"}}</span>

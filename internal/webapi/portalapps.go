@@ -22,6 +22,11 @@ type PortalAppPassword struct {
 	Set *time.Time `json:"set,omitempty"`
 	// Last is the last sign-in with it; absent before the first.
 	Last *time.Time `json:"last,omitempty"`
+	// PasswordExpires is when the age of the password ends and Age its
+	// state (ok, expiring, expired); both absent without a limit (SPEC
+	// §31.9).
+	PasswordExpires *time.Time `json:"password_expires,omitempty"`
+	Age             string     `json:"age,omitempty"`
 }
 
 // PortalAppPasswords is the part of Portal for the passwords of

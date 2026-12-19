@@ -35,6 +35,9 @@ const (
 	// ReasonNoAppPassword: a profile with password = "per_profile" and
 	// no password of the application (SPEC §31.3).
 	ReasonNoAppPassword Reason = "no_app_password"
+	// ReasonPasswordExpired: the own password or the password of the
+	// application the profile takes is past its age (SPEC §31.9).
+	ReasonPasswordExpired Reason = "password_expired"
 	// ReasonTOTPNotEnrolled: a second_factor = "totp" profile and an
 	// account without 2FA (SPEC §19.3).
 	ReasonTOTPNotEnrolled Reason = "totp_not_enrolled"

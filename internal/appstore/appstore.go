@@ -113,15 +113,24 @@ type App struct {
 // Edit holds the values the console set over an application of the
 // configuration file; a nil field keeps the value of the file.
 type Edit struct {
-	Title        *string   `json:"title,omitempty"`
-	Group        *string   `json:"group,omitempty"`
-	SecondFactor *bool     `json:"second_factor,omitempty"`
-	Changed      time.Time `json:"changed"`
-	ChangedBy    string    `json:"changed_by"`
+	Title        *string `json:"title,omitempty"`
+	Group        *string `json:"group,omitempty"`
+	SecondFactor *bool   `json:"second_factor,omitempty"`
+	// Password, AppPassword and AppPasswordMaxAgeS are the passwords an
+	// application with auth = "local" takes (SPEC §31.2, §31.9): the
+	// values of profile.<name>.password, app_password and
+	// app_password_max_age (seconds, 0 = no limit).
+	Password           *string   `json:"password,omitempty"`
+	AppPassword        *string   `json:"app_password,omitempty"`
+	AppPasswordMaxAgeS *int64    `json:"app_password_max_age_s,omitempty"`
+	Changed            time.Time `json:"changed"`
+	ChangedBy          string    `json:"changed_by"`
 }
 
 // Empty reports an edit that sets nothing.
-func (e Edit) Empty() bool { return e.Title == nil && e.Group == nil && e.SecondFactor == nil }
+func (e Edit) Empty() bool {
+	return e.Title == nil && e.Group == nil && e.SecondFactor == nil && e.Password == nil && e.AppPassword == nil && e.AppPasswordMaxAgeS == nil
+}
 
 // password is the record of the technical password of an application.
 type password struct {
@@ -570,10 +579,28 @@ func (e Edit) Validate() error {
 		}
 	}
 	if e.Group != nil {
-		return validDN("group", *e.Group, true)
+		if err := validDN("group", *e.Group, true); err != nil {
+			return err
+		}
+	}
+	if e.Password != nil && !slices.Contains([]string{"main", "per_profile", "main_or_per_profile"}, *e.Password) {
+		return invalid("password", "main, per_profile or main_or_per_profile")
+	}
+	if e.AppPassword != nil && *e.AppPassword != "generated" && *e.AppPassword != "own" {
+		return invalid("app_password", "generated or own")
+	}
+	if s := e.AppPasswordMaxAgeS; s != nil && *s != 0 && (*s < MinAppPasswordMaxAgeS || *s > MaxAppPasswordMaxAgeS) {
+		return invalid("app_password_max_age", "0 (no limit) or %d to %d seconds", MinAppPasswordMaxAgeS, MaxAppPasswordMaxAgeS)
 	}
 	return nil
 }
+
+// Bounds of app_password_max_age in seconds: 24h to 87600h, as
+// config.ValidatePasswordAge has them.
+const (
+	MinAppPasswordMaxAgeS = 24 * 3600
+	MaxAppPasswordMaxAgeS = 87600 * 3600
+)
 
 func validTitle(t string) error {
 	if strings.TrimSpace(t) == "" || utf8.RuneCountInString(t) > MaxTitle || !utf8.ValidString(t) ||

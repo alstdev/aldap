@@ -306,11 +306,13 @@ func (c *controller) PortalSignIn(ctx context.Context, name, password string) (w
 		}
 		return c.portalDirectorySignIn(ctx, d, v, u, user, password)
 	}
-	must, err := v.pw.MustChange(user.Key)
+	must, expired, err := v.mustChange(user.Key)
 	if err != nil {
 		return webapi.UserSignIn{}, vaultAPIError(err)
 	}
-	return portalSignedIn(v, user, must, "")
+	res, err := portalSignedIn(v, user, must, "")
+	res.Expired = res.Required && expired
+	return res, err
 }
 
 // portalSignedIn is the answer to a right password: the 2FA step first
@@ -508,6 +510,7 @@ func (c *controller) PortalAccount(key string) (webapi.PortalAccount, error) {
 	}
 	if has {
 		out.PasswordSet = &set
+		out.PasswordExpires, out.PasswordAge = v.ageOf(vault.AgeMain, set)
 	}
 	t, enrolled, err := v.pw.TOTPOf(key)
 	if err != nil {
@@ -637,7 +640,7 @@ func (c *controller) PortalSetPassword(ctx context.Context, key, password string
 	if err != nil {
 		return webapi.ErrRefused
 	}
-	must, err := v.pw.MustChange(key)
+	must, _, err := v.mustChange(key)
 	if err != nil {
 		return vaultAPIError(err)
 	}
@@ -646,7 +649,7 @@ func (c *controller) PortalSetPassword(ctx context.Context, key, password string
 		// the record it replaces: a password changed meanwhile closes
 		// the step.
 		still := func() error {
-			if must, err := v.pw.MustChange(key); err != nil || !must {
+			if must, _, err := v.mustChange(key); err != nil || !must {
 				return webapi.ErrRefused
 			}
 			return nil

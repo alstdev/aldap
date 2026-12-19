@@ -56,6 +56,10 @@ var errUnlocked = errors.New("store already unlocked")
 // is opened once per process and survives reloads; the key sources may
 // change on a reload only to ones that open this very store.
 type vaultState struct {
+	// ageCfg is the configuration the age of passwords follows and
+	// ageNow the limits in force (age.go).
+	ageCfg  atomic.Pointer[config.Config]
+	ageNow  atomic.Pointer[ageLimits]
 	ev      events.Sink
 	secrets secret.Resolver
 	now     func() time.Time
@@ -264,6 +268,7 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 	if err := v.startBreached(cfg); err != nil {
 		return fail(err)
 	}
+	v.configureAges(cfg)
 	log.Info("store opened", "dir", cfg.Store.Dir, "schema", st.Schema(), "locked", st.Locked())
 	return v, nil
 }
@@ -539,6 +544,7 @@ func (v *vaultState) unlocked() {
 	v.rebuildLost()
 	v.loadReplicas()
 	v.rereadBreached()
+	v.noteAges()
 	if v.apps != nil {
 		v.apps.Forget()
 	}
@@ -698,6 +704,7 @@ func (v *vaultState) commit(cfg *config.Config, log *slog.Logger) {
 	}
 	v.configureDir(cfg)
 	v.configureBreached(cfg)
+	v.configureAges(cfg)
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if !reflect.DeepEqual(v.cfg.Key, cfg.Store.Key) {
@@ -781,7 +788,7 @@ func (d *daemon) withStore(name string, p *config.Profile, o vdir.Options) vdir.
 			// until migration.capture_until (SPEC §26.3).
 			o.Access = &vdir.AccessOptions{Own: true, Keys: ownKeys}
 			o.Local = &vdir.LocalOptions{Passwords: v.pw, Transition: func() time.Time { return time.Time{} }, Capture: d.capturer(), Change: d.passwordChanger(),
-				Activity: func(key string) { v.touch(key, false) }}
+				Activity: func(key string) { v.touch(key, false) }, Expired: v.passwordExpired, Shadow: v.shadowAge(name, p.Password)}
 			return o
 		case v.vaultMode():
 			up, keys := p.Upstream, v.keys
@@ -792,7 +799,7 @@ func (d *daemon) withStore(name string, p *config.Profile, o vdir.Options) vdir.
 		if v.pw != nil && p.Auth == "local" {
 			pw, configured := v.pw, p.Transition()
 			o.Local = &vdir.LocalOptions{Passwords: pw, Transition: func() time.Time { return pw.Transition(name, configured) },
-				Activity: func(key string) { v.touch(key, false) }}
+				Activity: func(key string) { v.touch(key, false) }, Expired: v.passwordExpired, Shadow: v.shadowAge(name, p.Password)}
 		}
 	}
 	return o

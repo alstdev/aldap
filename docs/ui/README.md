@@ -49,11 +49,11 @@ The mockups use only features that work in the supported browsers (`SPEC.md` §2
 | `admin-overview-menu.html` | Overview with the language and theme menu open |
 | `admin-overview-servers.html` | Overview with the cause of each server state and «Check now», backups and the TLS key exchange of the last day |
 | `admin-overview-refused.html` | Overview of the emergency administrator while the directory refuses the service account |
-| `admin-users.html` | Users list |
+| `admin-users.html` | Users list with the link to the list of the age of passwords |
 | `admin-user.html` | User card |
 | `admin-user-actions.html` | User card with the block form open and a created password link |
 | `admin-licenses.html` | Licences of the panel, opened from the bottom line; no menu item is current |
-| `admin-users-standalone.html` | Users list in mode `standalone`: the button to create a user |
+| `admin-users-standalone.html` | Users list in mode `standalone`: the link to the list of the age of passwords and the button to create a user |
 | `admin-directory.html` | Directory (`standalone`): the tree of units, the entries of the chosen unit, actions on the selected users |
 | `admin-directory-unit.html` | The same page with the form to rename or move a unit and the warning about the change of the DN |
 | `admin-user-new.html` | New user of the own directory |
@@ -256,6 +256,9 @@ One set of CSS variables; the dark values apply when the system theme is dark or
 | written request | письмовий запит |
 | password of an application | пароль застосунку |
 | revoke (a password of an application) | відкликати |
+| password age | строк дії пароля |
+| expires soon (the age of a password) | строк дії спливає |
+| expired (the age of a password) | строк дії сплив |
 
 The bare word «code» is not used: it is always a 2FA code or the code from a password link.
 «Remove» takes away a key or a membership; «Delete» marks an entry for deletion or deletes it.

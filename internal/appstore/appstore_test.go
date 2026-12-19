@@ -474,3 +474,40 @@ func TestFieldError(t *testing.T) {
 		t.Fatalf("refusal: %v", err)
 	}
 }
+
+// TestEdit_Passwords (SPEC §31.2, §31.9): the passwords an application
+// of the file takes are one of the values of the file keys, and the
+// limit of the age is 0 or within its bounds.
+func TestEdit_Passwords(t *testing.T) {
+	t.Parallel()
+	s := func(v string) *string { return &v }
+	n := func(v int64) *int64 { return &v }
+	tests := []struct {
+		name string
+		e    Edit
+		ok   bool
+	}{
+		{"main", Edit{Password: s("main")}, true},
+		{"per profile", Edit{Password: s("per_profile"), AppPassword: s("own"), AppPasswordMaxAgeS: n(MinAppPasswordMaxAgeS)}, true},
+		{"either", Edit{Password: s("main_or_per_profile"), AppPassword: s("generated"), AppPasswordMaxAgeS: n(MaxAppPasswordMaxAgeS)}, true},
+		{"no limit", Edit{AppPasswordMaxAgeS: n(0)}, true},
+		{"unknown password", Edit{Password: s("both")}, false},
+		{"empty password", Edit{Password: s("")}, false},
+		{"unknown app_password", Edit{AppPassword: s("random")}, false},
+		{"limit too short", Edit{AppPasswordMaxAgeS: n(MinAppPasswordMaxAgeS - 1)}, false},
+		{"limit too long", Edit{AppPasswordMaxAgeS: n(MaxAppPasswordMaxAgeS + 1)}, false},
+		{"negative limit", Edit{AppPasswordMaxAgeS: n(-1)}, false},
+	}
+	for _, tc := range tests {
+		err := tc.e.Validate()
+		if (err == nil) != tc.ok || (err != nil && !errors.Is(err, ErrInvalid)) {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+		if tc.e.Empty() {
+			t.Errorf("%s: an edit with a value is empty", tc.name)
+		}
+	}
+	if !(Edit{}).Empty() {
+		t.Error("an edit without values is not empty")
+	}
+}

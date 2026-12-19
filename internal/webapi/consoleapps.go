@@ -124,6 +124,13 @@ type AppValues struct {
 	Title        *string `json:"title,omitempty"`
 	Group        *string `json:"group,omitempty"`
 	SecondFactor *bool   `json:"second_factor,omitempty"`
+	// Password, AppPassword and AppPasswordMaxAgeS are the passwords an
+	// application with auth = "local" takes (SPEC §31.2, §31.9):
+	// password, app_password and app_password_max_age in seconds (0 = no
+	// limit).
+	Password           *string `json:"password,omitempty"`
+	AppPassword        *string `json:"app_password,omitempty"`
+	AppPasswordMaxAgeS *int64  `json:"app_password_max_age_s,omitempty"`
 }
 
 // EditRequest sets the values of the console over an application of the
@@ -157,6 +164,9 @@ type AppConsole struct {
 	// TOTP: the application may ask for a 2FA code (server.mode vault or
 	// standalone).
 	TOTP bool `json:"totp"`
+	// Passwords: the application checks the passwords itself (auth =
+	// "local"); the console may set which passwords it takes.
+	Passwords bool `json:"passwords,omitempty"`
 }
 
 // AppForm is what the form of a new application offers.

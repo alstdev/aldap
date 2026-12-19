@@ -138,7 +138,7 @@ func TestValidate_VaultValid(t *testing.T) {
 	want := Vault{
 		Hash: VaultHash{Memory: 64 << 20, Time: 3, Threads: 1, MaxParallel: 4},
 		Policy: VaultPolicy{MinLength: 15, MaxLength: 128, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSymbol: true, ASCIIOnly: true, DenyUsername: true, History: 5,
-			BreachedRefresh: Duration(168 * time.Hour)}, // SPEC §31.8
+			BreachedRefresh: Duration(168 * time.Hour), ExpireWarning: Duration(336 * time.Hour)}, // SPEC §31.8
 		Link: VaultLink{TTL: Duration(30 * time.Minute), MaxAttempts: 5},
 		// SPEC §18.6.
 		Generator: VaultGenerator{Kind: "words", Words: 4, Length: 20},
@@ -350,5 +350,66 @@ func TestValidate_BreachedURLsValid(t *testing.T) {
 	}
 	if err := CheckBreachedURL("https://list.example.org/%zz", false); err == nil || err.Error() != "is not a link" {
 		t.Errorf("bad link: %v", err)
+	}
+}
+
+// TestValidate_PasswordAge covers the age of passwords (SPEC §31.9,
+// TESTING 249): off by default, bounds, vault and standalone only, a
+// password of an application only, and the warning about NIST.
+func TestValidate_PasswordAge(t *testing.T) {
+	t.Parallel()
+	// aged is a vault-mode configuration with policy keys and keys of a
+	// local profile "app".
+	aged := func(policy, app string) string {
+		return testVaultMode + "[vault.policy]\nbreached_check = \"off\"\n" + policy + withProfile("auth = \"local\"\n"+app) + "[profile.app.cache]\nmode = \"replica\"\n"
+	}
+	perProfile := func(keys string) string { return aged("", "password = \"per_profile\"\n"+keys) }
+	tests := []struct {
+		name string
+		body string
+		path string
+		msg  string
+		warn bool
+	}{
+		{name: "short", body: aged("max_age = \"23h\"\n", ""), path: "vault.policy.max_age", msg: "between 24h and 87600h"},
+		{name: "long", body: aged("max_age = \"87601h\"\n", ""), path: "vault.policy.max_age", msg: "between 24h and 87600h"},
+		{name: "negative", body: aged("max_age = \"-24h\"\n", ""), path: "vault.policy.max_age", msg: "between 24h and 87600h"},
+		{name: "console_short", body: aged("console_max_age = \"1h\"\n", ""), path: "vault.policy.console_max_age", msg: "between 24h and 87600h"},
+		{name: "warning_short", body: aged("expire_warning = \"23h\"\n", ""), path: "vault.policy.expire_warning", msg: "between 24h and 2160h"},
+		{name: "warning_long", body: aged("expire_warning = \"2161h\"\n", ""), path: "vault.policy.expire_warning", msg: "between 24h and 2160h"},
+		{name: "proxy", body: "[vault.policy]\nmax_age = \"2160h\"\n" + minimalTOML, path: "vault.policy.max_age", msg: "vault or standalone"},
+		{name: "proxy_console", body: "[vault.policy]\nconsole_max_age = \"2160h\"\n" + minimalTOML, path: "vault.policy.console_max_age", msg: "vault or standalone"},
+		{name: "app_main", body: aged("", "app_password_max_age = \"2160h\"\n"), path: "profile.app.app_password_max_age", msg: "per_profile or main_or_per_profile"},
+		{name: "app_short", body: perProfile("app_password_max_age = \"1h\"\n"), path: "profile.app.app_password_max_age", msg: "between 24h and 87600h"},
+		{name: "nist_main", body: aged("max_age = \"2160h\"\n", ""), path: "vault.policy.max_age", msg: "NIST SP 800-63B-4", warn: true},
+		{name: "nist_console", body: aged("console_max_age = \"2160h\"\n", ""), path: "vault.policy.console_max_age", msg: "NIST SP 800-63B-4", warn: true},
+		{name: "nist_app", body: perProfile("app_password_max_age = \"2160h\"\n"), path: "profile.app.app_password_max_age", msg: "NIST SP 800-63B-4", warn: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			rep := validate(mustLoad(t, tt.body))
+			list := rep.Errors
+			if tt.warn {
+				list = rep.Warnings
+			}
+			if !hasIssue(list, tt.path, tt.msg) {
+				t.Errorf("want %q at %s (warn=%v); errors=%v warnings=%v", tt.msg, tt.path, tt.warn, rep.Errors, rep.Warnings)
+			}
+		})
+	}
+	// Off by default: no issue names a key of the age.
+	rep := validate(mustLoad(t, perProfile("")))
+	for _, i := range append(rep.Errors, rep.Warnings...) {
+		if strings.Contains(i.Path, "max_age") || strings.Contains(i.Path, "expire_warning") {
+			t.Errorf("default: %s: %s", i.Path, i.Msg)
+		}
+	}
+	// The bounds pass.
+	rep = validate(mustLoad(t, aged("max_age = \"24h\"\nconsole_max_age = \"87600h\"\nexpire_warning = \"2160h\"\n", "password = \"per_profile\"\napp_password_max_age = \"87600h\"\n")))
+	for _, i := range rep.Errors {
+		if strings.Contains(i.Path, "max_age") || strings.Contains(i.Path, "expire_warning") {
+			t.Errorf("bounds: %s: %s", i.Path, i.Msg)
+		}
 	}
 }

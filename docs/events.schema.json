@@ -499,7 +499,7 @@
       "then": {
         "properties": {
           "reason": {
-            "enum": ["invalid_password", "unknown_account", "disabled", "locked_in_ad", "expired", "must_change", "anonymous", "not_member", "upstream_error", "service_refused", "blocked_local", "store_locked", "no_local_password", "no_app_password", "totp_not_enrolled", "totp_invalid", "busy", "store_error", "keys_moving"]
+            "enum": ["invalid_password", "unknown_account", "disabled", "locked_in_ad", "expired", "must_change", "anonymous", "not_member", "upstream_error", "service_refused", "blocked_local", "store_locked", "no_local_password", "no_app_password", "password_expired", "totp_not_enrolled", "totp_invalid", "busy", "store_error", "keys_moving"]
           }
         },
         "required": ["reason"]

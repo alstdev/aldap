@@ -689,15 +689,22 @@ func TestPortal_Answers(t *testing.T) {
 
 // TestPortal_Routes: the shape of the calls of the page: only the first
 // screens work without a session, and no call of the page asks for an
-// administrator role.
+// administrator role. A session of the panel whose console password is
+// past its age opens only its account page, the change of the password
+// and the sign-out (SPEC §31.9).
 func TestPortal_Routes(t *testing.T) {
 	open := map[string]bool{"GET info": true, "POST login": true, "POST link/check": true, "POST link/password": true,
 		"POST link/notice": true, "GET notice": true}
+	anyStep := map[string]bool{"GET session": true, "GET account": true, "POST account/password": true, "POST logout": true}
 	n := 0
 	for _, rt := range Routes() {
 		if rt.App != AppPortal {
-			if rt.Step != "" {
-				t.Errorf("%s %s: a step on a call of the panel", rt.Method, rt.Path)
+			want := ""
+			if anyStep[rt.Method+" "+strings.TrimPrefix(rt.Path, adminPrefix)] {
+				want = stepAny
+			}
+			if rt.Step != want {
+				t.Errorf("%s %s: step %q, want %q", rt.Method, rt.Path, rt.Step, want)
 			}
 			continue
 		}

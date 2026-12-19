@@ -62,8 +62,10 @@ type newPage struct {
 	// account has an authenticator application: the form asks for a code.
 	TOTP bool
 	// Required is true on the page of a password that must be changed:
-	// the page says why.
+	// the page says why. Expired marks a Required password whose age
+	// ended: work applications no longer accept it.
 	Required bool
+	Expired  bool
 	// view is the template of the page: the new password or its change.
 	view string
 }
@@ -338,7 +340,7 @@ func (h *Handler) firstPassword(w http.ResponseWriter, r *http.Request, who core
 	}
 	base.CSRF = who.CSRF
 	p := h.buildNew(base, pathNew, sess.Account, "")
-	p.Required = sess.Required
+	p.Required, p.Expired = sess.Required, sess.Expired
 	return p, true
 }
 

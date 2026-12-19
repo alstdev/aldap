@@ -124,6 +124,7 @@ func portalApps(v *vaultState, u *portalUser) ([]webapi.PortalAppPassword, error
 		if a, ok := have[sp.name]; ok {
 			set := a.Set
 			p.Set = &set
+			p.PasswordExpires, p.Age = v.ageOf(vault.AgeApp(sp.name), set)
 			if !a.Last.IsZero() {
 				last := a.Last
 				p.Last = &last

@@ -7,7 +7,8 @@
 <h1>{{.T "account.title"}}</h1>
 <span class="muted">{{.Account}} · {{.Role}}</span>
 </div>
-{{if .Error}}{{template "alert" .Error}}{{end}}
+{{if .Restricted}}<div class="alert alert-warn" role="status">{{template "icon-warning"}}<span>{{.T "account.expired"}}</span></div>
+{{end}}{{if .Error}}{{template "alert" .Error}}{{end}}
 <div class="cards cards-wide">
 {{if .Password}}<section class="card" aria-labelledby="pw-h">
 <h2 id="pw-h">{{.T "account.password.title"}}</h2>
@@ -38,12 +39,12 @@
 </div>
 </form>
 </section>
-{{end}}<section class="card" aria-labelledby="au-h">
+{{end}}{{if not .Restricted}}<section class="card" aria-labelledby="au-h">
 <h2 id="au-h">{{.T "connect.key.title"}}</h2>
 {{if .Linked}}<span class="chip chip-ok">{{template "icon-check"}}{{.T "account.app.linked"}}</span><span>{{if .Password}}{{.T "account.app.linked_note"}}{{else}}{{.T "account.app.linked_note_proxy"}}{{end}}</span>
 {{else}}<span>{{.T "account.app.none"}}</span>
 {{end}}</section>
-</div>
+{{end}}</div>
 </main>
 </div>
 {{template "foot" .}}{{end}}

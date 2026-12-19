@@ -795,6 +795,48 @@ returns to the configuration. An override that would make the policy invalid is 
 is a reload whose `[vault.policy]` would make it invalid together with the stored values; the
 settings in force stay.
 
+### Password age
+
+By default a password has no age (NIST SP 800-63B-4: no periodic change; a change only on evidence
+of compromise). A limit is a setting per kind of password, in `vault` and `standalone` mode only:
+
+```toml
+[vault.policy]
+max_age = "0s"            # the own password; 24h-87600h, 0s = no limit
+console_max_age = "0s"    # the password of the console
+expire_warning = "336h"   # how long before the end people are warned; 24h-2160h
+
+[profile.wiki]
+app_password_max_age = "0s"   # the passwords of this application
+```
+
+- Every limit turned on is a warning of `aldap check` and of the console Settings page, with a
+  reference to NIST. A limit outside `vault` and `standalone`, or `app_password_max_age` of a
+  profile without `password = "per_profile"` or `"main_or_per_profile"`, is an error.
+- The age counts from the time the password was set. The store records, for each kind, the limit
+  in force and since when; a limit turned on or shortened ends no password earlier than
+  `expire_warning` after that record. A longer limit keeps the earlier record.
+- The console (group `policy` of `[web.admin] console_edit`, `aldapctl settings set
+  vault.policy.max_age=…`) changes `max_age`, `console_max_age` and `expire_warning`; the page of
+  an application with `console = "edit"` changes `password`, `app_password` and
+  `app_password_max_age`.
+- Within `expire_warning` of the end: a banner on the user page and the date beside each password
+  of an application; in the console the list «Password age» under Users (`/users/password-age`,
+  filters by kind and state; `aldapctl passwords expiry`) and the tile of the overview; in profiles `auth = "local"`
+  that name them in `attrs.allow`, the attributes `shadowLastChange`, `shadowMax` and
+  `shadowWarning` (days, shadow(5)) of the password the profile accepts, so SSSD with
+  `ldap_pwd_policy = shadow` warns the person at sign-in. With `main_or_per_profile` they follow
+  the password that stays valid longer. ALDAP sends no mail to people.
+- After the end: an application refuses the password (`invalidCredentials`,
+  `bind_fail{reason=password_expired}` with `data.password`); the user page lets the person in
+  with the password and the 2FA code, but only to change the password; the console lets an
+  administrator in only to change the password of the console. A password of an application past
+  its age is set or generated anew on the user page.
+- `GET /v1/passwords/expiry` (scope `admin`) lists the end of every password of the accounts of
+  the directory copy: `account=<name>` for one account, `within=<duration>` (default
+  `expire_warning`) for those that end within it, `kind=main|console|app`. A password has the
+  state `date` (with its date), `never` or `expired`; the answer holds no password and no hash.
+
 ### Links for setting a password
 
 An administrator creates a link for an account; the user sets the own password with the account

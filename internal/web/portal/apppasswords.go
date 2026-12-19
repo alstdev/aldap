@@ -13,6 +13,7 @@ import (
 
 	"aldap/internal/web"
 	"aldap/internal/web/core"
+	"aldap/internal/web/ui"
 )
 
 // Addresses of the passwords of applications.
@@ -36,6 +37,11 @@ type appView struct {
 	Href, Action, ActionLabel string
 	// RevokeHref opens the revocation; empty without a password.
 	RevokeHref, RevokeLabel string
+	// Age marks a password whose age ends soon or has ended; Until says
+	// until when a password is valid; Gone that the application no
+	// longer accepts it.
+	Age         ui.Chip
+	Until, Gone string
 }
 
 // appNewPage asks to confirm a generated password of an application.
@@ -102,9 +108,29 @@ func (p *page) appView(a *core.PortalAppPassword) appView {
 		}
 		v.RevokeHref = pathAppPasswordRevoke + q
 		v.RevokeLabel = p.T("portal.apps.revoke_label", "name", a.Title)
+		p.appAge(&v, a)
 	}
 	v.Action, v.ActionLabel = p.T(action.text), p.T(action.label, "name", a.Title)
 	return v
+}
+
+// appAge describes the age of the password of an application (SPEC
+// §31.9): until when it is valid, a mark while it ends soon and, once it
+// has ended, that the application no longer accepts it.
+func (p *page) appAge(v *appView, a *core.PortalAppPassword) {
+	if a.PasswordExpires == nil {
+		return
+	}
+	day := p.Catalog().Day(*a.PasswordExpires, p.Now)
+	switch a.Age {
+	case core.AgeExpiring:
+		v.Age = ui.Chip{Kind: "warn", Icon: "clock", Text: p.T("portal.apps.age.expiring", "day", day)}
+	case core.AgeOver:
+		v.Age = ui.Chip{Kind: "bad", Icon: "warning", Text: p.T("portal.apps.age.expired", "day", day)}
+		v.Gone = p.T("portal.apps.age.gone")
+	default:
+		v.Until = p.T("portal.apps.age.until", "day", day)
+	}
 }
 
 // appOf returns the account and its application of profile; it answers

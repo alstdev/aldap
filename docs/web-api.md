@@ -188,6 +188,11 @@ The console sign-in of the signed-in account of the directory:
   `403 invalid_credentials` and counts as a failed sign-in; a refused new password is
   `400 policy`. Every web session of the account ends, this one included. Event
   `console_password_set`.
+- A console password past its age (`[vault.policy] console_max_age`, SPEC §31.9) still signs in,
+  but the session has `"step": "set_password"` in the answer of the sign-in and of
+  `GET session`: it makes only `GET session`, `GET account`, `POST account/password` and
+  `POST logout`; any other call is `403 wrong_step`. The change of the password ends the session
+  as above.
 - An account that loses its role loses its console password and its console link at the next
   sync of the selection (`console_password_removed`); a role given again needs a new console link.
 
@@ -245,6 +250,7 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
 | `POST upstreams/check` | admin | |
 | `GET breached` | viewer | |
 | `POST breached/update` | admin | |
+| `GET passwords/expiry` | viewer | |
 
 - The accounts come from the directory copies (`cache.mode = "replica"`), so the list and the card
   work without the directory. `filter` is `all`, `blocked`, `disabled` (the access state of the
@@ -289,6 +295,13 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
   `"standalone"`. The links themselves are settings of the group `policy` (`GET settings`, `PUT
   settings`): a link is shown as `https://<host>/…`, and a line left in that form keeps the link in
   force at its position.
+- `GET passwords/expiry` (`account`, `kind`, `within`) is the age of passwords as
+  `GET /v1/passwords/expiry` gives it (SPEC §31.9): `on`, the counts `expiring` and `expired` of
+  every account, and per password the account, `kind` (`main`, `console`, `app` with `profile`),
+  `state` (`date`, `never`, `expired`) and `date`; never a password or a hash. `400` for a value
+  of the query that is not valid, `409 not_vault` outside `server.mode = "vault"` or
+  `"standalone"`, `503 store_locked` while the store is locked. While a limit is set, `GET
+  overview` has `password_age` with the two counts.
 - `GET events` returns records oldest first; `tail=true` returns the newest `limit` records.
 - No answer carries a password hash or a 2FA secret. The code of a link is only in the answer of
   the call that creates it.
@@ -342,7 +355,14 @@ back to the configuration. Everything is checked before anything is written.
   most 2048 characters, without spaces; anything else answers `400`. An empty stored address removes
   the link of the configuration.
 - `policy.warnings` names the values in force that are weaker than recommended (`min_length`
-  below 15, `breached_check = "off"`).
+  below 15, `breached_check = "off"`, and `max_age` or `console_max_age` while that limit is on:
+  NIST SP 800-63B-4 advises against regular changes).
+- `policy.age` is the age of passwords in seconds (SPEC §31.9): the values of the configuration
+  (`configured_max_s`, `configured_console_max_s`, `configured_warning_s`), those in force
+  (`max_s`, `console_max_s`, `warning_s`) and the bounds (`min_max_s`–`max_max_s` for a limit, 0
+  for none; `min_warning_s`–`max_warning_s`). The stored values are `max_age_s`,
+  `console_max_age_s` and `expire_warning_s` of `policy`; a value out of bounds is `400` that
+  names the key.
 
 ### Permissions of the console
 
@@ -383,7 +403,10 @@ administrator has not closed it, `notice`.
   the file while `profile.<name>.console = "edit"`; the request is the whole set, an absent value
   returns to the file and a value equal to that of the file is not kept. The group is refused
   (`400`, `field` `group`) when the filter of the file names several groups or one inside OR or
-  NOT.
+  NOT. For an application with `auth = "local"` (`passwords` in `console` of `GET
+  apps/{profile}`) it also sets `password` (`main`, `per_profile`, `main_or_per_profile`),
+  `app_password` (`generated`, `own`) and `app_password_max_age_s` (0 for no limit, SPEC §31.9);
+  for any other application these values are `400` with `field` `password`.
 - The console never changes its own permissions, `[store]`, `[[upstream]]`, TLS, paths of files
   or ports outside `console_listen`: no call exists for them.
 - Every change emits `admin_action` (`app_create`, `app_update`, `app_delete`, `app_password`,
@@ -584,7 +607,7 @@ name of the sign-in form is the account name, `DOMAIN\name` or the UPN.
 | `POST link/check` | none | checks the name and the code of a link, without using it up; `code`: the account has a role in the panel and an app connected with a link, so `link/password` asks for its code |
 | `POST link/password` | none | sets the own password with a link (and a `code` when `link/check` answered `code`; `403 invalid_code` for a wrong one) |
 | `POST password/set` | step `set_password` | the first own password in the transition period, or the new password of an account whose password must be changed |
-| `GET account` | signed in | access state, password, 2FA and its origin (`totp_origin`), `console` (a role in the panel), `merged` (show once that the app of the panel became the one app); with `[store]` in `vault` and `standalone` also `privacy`: the requests of the person, whether an answer waits to be opened, the changes of the data in the last `change_days` days (day and kind) |
+| `GET account` | signed in | access state, password, 2FA and its origin (`totp_origin`), `console` (a role in the panel), `merged` (show once that the app of the panel became the one app); while a limit of the age is set, `password_expires` and `password_age` (`ok`, `expiring`, `expired`) of the own password and `password_expires` and `age` of each password of an application (SPEC §31.9); with `[store]` in `vault` and `standalone` also `privacy`: the requests of the person, whether an answer waits to be opened, the changes of the data in the last `change_days` days (day and kind) |
 | `POST password/change` | signed in | current password, 2FA code when connected, new password |
 | `POST totp/start`, `POST totp/confirm` | signed in | connects 2FA; `403` for an account with a role in the panel, whose app is connected with a console link only |
 | `POST totp/merged` | signed in | closes the notice of `merged` |
@@ -646,6 +669,9 @@ First own password:
   the policy and the history apply. Its applications keep working with the old password until
   then. A user moved from that server without an own password signs in with the password of the
   server until `migration.capture_until`; the password is kept (event `password_captured`).
+- An own password past its age (`[vault.policy] max_age`, SPEC §31.9) signs in the same way: the
+  session has the step `set_password` with `"required": true` and `"expired": true`. The
+  applications no longer accept that password.
 - A password the policy refuses is `400 policy` with `rules`: the names of the broken rules
   (`min_length`, `max_length`, `require_upper`, `require_lower`, `require_digit`,
   `require_symbol`, `ascii_only`, `encoding`, `deny_username`, `breached`, `history`). The link

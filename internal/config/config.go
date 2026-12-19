@@ -290,6 +290,11 @@ type VaultPolicy struct {
 	BreachedCAFile string `toml:"breached_ca_file" doc:"PEM file of the certificate authorities that sign the servers of breached_urls; empty: the system ones. Certificate verification cannot be turned off."`
 	// BreachedAllowPrivate allows internal addresses for BreachedURLs.
 	BreachedAllowPrivate bool `toml:"breached_allow_private" doc:"Allow breached_urls to reach internal addresses (loopback, private, link-local, shared, reserved, cloud metadata). Only in this file, never from the console; the configuration check warns."`
+	// MaxAge, ConsoleMaxAge and ExpireWarning are the age of passwords
+	// (SPEC §31.9).
+	MaxAge        Duration `toml:"max_age" doc:"Age after which the own password is no longer accepted (24h-87600h; 0s = no limit, the default). NIST SP 800-63B-4 asks not to require periodic changes, only a change on evidence of compromise; the configuration check warns about a limit."`
+	ConsoleMaxAge Duration `toml:"console_max_age" doc:"Age after which a password of the console is no longer accepted (24h-87600h; 0s = no limit, the default); after it the console lets the administrator in only to change it."`
+	ExpireWarning Duration `toml:"expire_warning" doc:"How long before the end of the age the user page, the console and the attributes shadow* warn (24h-2160h). A limit turned on or shortened ends no password earlier than this after the change."`
 }
 
 // VaultLink holds [vault.link] (SPEC §18.5).
@@ -712,8 +717,9 @@ type Profile struct {
 	Console string `toml:"console" json:"-" doc:"read or edit: with edit the console changes the title, the directory group, the second factor and the end of the transition period of the application; its values apply on top of the file. Default read."`
 	// Password and AppPassword are left out of the JSON form, which names
 	// the copy of the profile: the copy does not depend on them.
-	Password           string            `toml:"password" json:"-" doc:"Which passwords a bind accepts (needs auth = local): main (the own password), per_profile (only the password of this application; the own password is refused) or main_or_per_profile (either; every bind computes two hashes). Default main."`
-	AppPassword        string            `toml:"app_password" json:"-" doc:"Who sets the password of the application: generated (the core draws 24 random characters and shows them once) or own (the person chooses one under [vault.policy], different from the own password). Default generated."`
+	Password           string            `toml:"password" json:"-" doc:"Which passwords a bind accepts (needs auth = local): main (the own password), per_profile (only the password of this application; the own password is refused) or main_or_per_profile (either; every bind computes two hashes). Default main. A value set in the console takes precedence while console = \"edit\"."`
+	AppPassword        string            `toml:"app_password" json:"-" doc:"Who sets the password of the application: generated (the core draws 24 random characters and shows them once) or own (the person chooses one under [vault.policy], different from the own password). Default generated. A value set in the console takes precedence while console = \"edit\"."`
+	AppPasswordMaxAge  Duration          `toml:"app_password_max_age" json:"-" doc:"Age after which a password of this application is no longer accepted (24h-87600h; 0s = no limit, the default; needs password = per_profile or main_or_per_profile). A value set in the console takes precedence while console = \"edit\"."`
 	SecondFactor       string            `toml:"second_factor" doc:"none or totp: with totp the bind password is the own password followed by the six digits of the 2FA code, and an account without 2FA is refused (needs auth = local)."`
 	TOTPReuseWindow    Duration          `toml:"totp_reuse_window" doc:"With second_factor = totp: how long the same password and code is accepted again from the same client address, for applications that repeat the bind with stored credentials (0s-24h). 0s: every bind needs a fresh code."`
 	TransitionUntil    string            `toml:"transition_until" doc:"End of the transition period (RFC 3339, e.g. 2027-03-01T00:00:00Z; needs auth = local): until then an account without an own password is checked by the directory. Empty: no transition period. A date set in the console takes precedence while console = \"edit\"."`

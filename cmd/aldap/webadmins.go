@@ -247,7 +247,8 @@ func (c *controller) AdminSignIn(ctx context.Context, name, password, code strin
 		// admin-sign-in-stopped).
 		return webapi.SignIn{Checked: true}, api.ErrServiceRefused
 	}
-	return webapi.SignIn{Admin: webapi.DirAdmin{Key: acct.Key(), Name: acct.Name(), Role: adm.Role}, Checked: true}, nil
+	return webapi.SignIn{Admin: webapi.DirAdmin{Key: acct.Key(), Name: acct.Name(), Role: adm.Role}, Checked: true,
+		Expired: v.passwordExpired(acct.Key(), vault.AgeConsole)}, nil
 }
 
 // linkedTOTP reports whether the account has a 2FA connected with a link

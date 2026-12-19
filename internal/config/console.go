@@ -220,9 +220,12 @@ func (p *Profile) SetConsolePasswordHash(h string) {
 // ProfileEdit holds the values the console sets over a profile of the
 // file; nil keeps the value of the file.
 type ProfileEdit struct {
-	Title        *string
-	Filter       *string
-	SecondFactor *string
+	Title             *string
+	Filter            *string
+	SecondFactor      *string
+	Password          *string
+	AppPassword       *string
+	AppPasswordMaxAge *Duration
 }
 
 // WithConsoleEdit puts in place of the profile name a copy with the
@@ -234,7 +237,7 @@ func (c *Config) WithConsoleEdit(name string, e ProfileEdit) error {
 		return fmt.Errorf("profile.%s: no such profile", name)
 	}
 	q := *p
-	q.origin = make(map[string]string, len(p.origin)+3)
+	q.origin = make(map[string]string, len(p.origin)+6)
 	for k, v := range p.origin {
 		q.origin[k] = v
 	}
@@ -249,6 +252,18 @@ func (c *Config) WithConsoleEdit(name string, e ProfileEdit) error {
 	if e.SecondFactor != nil {
 		q.SecondFactor = *e.SecondFactor
 		q.origin["second_factor"] = OriginConsole
+	}
+	if e.Password != nil {
+		q.Password = *e.Password
+		q.origin["password"] = OriginConsole
+	}
+	if e.AppPassword != nil {
+		q.AppPassword = *e.AppPassword
+		q.origin["app_password"] = OriginConsole
+	}
+	if e.AppPasswordMaxAge != nil {
+		q.AppPasswordMaxAge = *e.AppPasswordMaxAge
+		q.origin["app_password_max_age"] = OriginConsole
 	}
 	profiles := make(map[string]*Profile, len(c.Profiles))
 	for k, v := range c.Profiles {

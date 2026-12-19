@@ -100,6 +100,8 @@ type UserSignIn struct {
 	// session sets a new one before anything else, after the code when
 	// 2FA is connected.
 	Required bool
+	// Expired marks a Required password whose age ended (SPEC §31.9).
+	Expired bool
 	// Then is the step after StepTOTP: StepSetPassword for the first own
 	// password of an account with a role in the console (SPEC §32.1);
 	// "" otherwise.
@@ -115,6 +117,11 @@ type PortalAccount struct {
 	Expires *time.Time `json:"expires,omitempty"`
 	// PasswordSet is when the own password was set.
 	PasswordSet *time.Time `json:"password_set,omitempty"`
+	// PasswordExpires is when the age of the own password ends and
+	// PasswordAge its state (ok, expiring, expired); both absent without
+	// a limit (SPEC §31.9).
+	PasswordExpires *time.Time `json:"password_expires,omitempty"`
+	PasswordAge     string     `json:"password_age,omitempty"`
 	// TOTP reports connected 2FA, TOTPOrigin how it was connected: link
 	// (with a link from an administrator) or self.
 	TOTP       bool   `json:"totp"`
@@ -212,6 +219,8 @@ type PortalSession struct {
 	// Required marks a set_password step of a password that must be
 	// changed, not of a first own password.
 	Required bool `json:"required,omitempty"`
+	// Expired marks a required password whose age ended (SPEC §31.9).
+	Expired bool `json:"expired,omitempty"`
 	// Expires is when the session ends if no further call is made.
 	Expires time.Time `json:"expires"`
 }
@@ -296,7 +305,8 @@ func bounded(password string) string {
 }
 
 func (s *Server) portalSession(sess *session) PortalSession {
-	return PortalSession{Account: sess.account, Step: sess.step, Required: sess.required && sess.step == StepSetPassword, Expires: s.sessions.expiry(sess).UTC()}
+	required := sess.required && sess.step == StepSetPassword
+	return PortalSession{Account: sess.account, Step: sess.step, Required: required, Expired: required && sess.expired, Expires: s.sessions.expiry(sess).UTC()}
 }
 
 // endAccount ends every web session of a directory account, in the page
@@ -441,7 +451,7 @@ func (s *Server) handlePortalLogin(w http.ResponseWriter, r *http.Request, c *ca
 		fail(res.Reason, true)
 		return
 	}
-	sess := &session{app: c.app, kind: KindUser, account: res.User.Name, key: res.User.Key, ip: c.ip, step: res.Step, required: res.Required, then: res.Then}
+	sess := &session{app: c.app, kind: KindUser, account: res.User.Name, key: res.User.Key, ip: c.ip, step: res.Step, required: res.Required, expired: res.Expired, then: res.Then}
 	if sess.step != StepTOTP {
 		// With 2FA the notice comes after the code.
 		if err := s.withNotice(sess); err != nil {
@@ -505,7 +515,7 @@ func (s *Server) handlePortalCode(w http.ResponseWriter, r *http.Request, c *cal
 		writeError(w, http.StatusForbidden, "invalid_code", "the code was not accepted")
 		return
 	}
-	next := &session{app: c.app, kind: KindUser, account: c.sess.account, key: c.sess.key, ip: c.ip, required: c.sess.required}
+	next := &session{app: c.app, kind: KindUser, account: c.sess.account, key: c.sess.key, ip: c.ip, required: c.sess.required, expired: c.sess.expired}
 	if next.required || c.sess.then == StepSetPassword {
 		// A password that must be changed, or the first own password of an
 		// account with a role in the console, is set before anything else

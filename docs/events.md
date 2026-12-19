@@ -190,6 +190,10 @@ free hash slot in time; the client sees LDAP `busy`) and `store_error` (a record
 `totp_invalid` counts like a wrong password; `totp_not_enrolled` and `no_local_password` follow
 docs/vault.md. `no_app_password`: a profile with `password = "per_profile"`, the account has no
 password of the application yet; it counts like `no_local_password`.
+`password_expired`: the password is past its age (`[vault.policy] max_age`,
+`profile.<name>.app_password_max_age`; docs/vault.md, «Password age»), with `data.password`. It does
+not lock the account, so an application that keeps sending the old password does not keep the
+person from changing it on the user page.
 
 ## Web sign-in events
 

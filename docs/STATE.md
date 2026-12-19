@@ -2,6 +2,14 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 32d: строк дії паролів, версія 0.46.0 (2026-12-19)
+- Ключі `max_age`, `console_max_age`, `expire_warning`, `profile.<name>.app_password_max_age`; дефолт — без строку; попередження NIST у `aldap check` і налаштуваннях консолі.
+- `internal/vault/age.go`: записи `age/` (межа й час увімкнення чи скорочення), `Expires` не дає пароля простроченим раніше за `expire_warning` від зміни; `SetTimes` без хешів. `cmd/aldap/age.go`: межі в силі (файл і значення консолі), перевірка bind, перелік, атрибути `shadow*`.
+- Bind: `password_expired` без блокування акаунта; портал і консоль після строку — лише зміна пароля (крок `set_password` у вебсесії).
+- Перелік «Строк дії паролів» і плитка в консолі, банер і дати на сторінці паролів, `aldapctl passwords expiry`, `GET /v1/passwords/expiry` (поки scope `admin`), налаштування в групі `policy` і на сторінці застосунку.
+- Нестабільний `TestAudit25e_Panel2FAReconnect_EndsSessions` (32c): помічник панелі чекає самого переліку адміністраторів.
+- Далі: 32e — «треба змінити», звірка зі списком зламаних після входу, `breached_passwords_found`, scope `passwords:read` з журналом дій з персональними даними.
+
 ## Stage 32c: списки зламаних паролів за посиланням, версія 0.45.0 (2026-12-18)
 - Пакети `internal/netguard` (внутрішня мережа, перевірка адреси під час зʼєднання й через `HTTPS_PROXY`) і `internal/breached` (завантаження HTTPS, переспрямування, межі, копії в теці `breached` сховища, розклад, умовний запит); поріг покриття обох — 85 %.
 - Ключі `breached_urls`, `breached_refresh`, `breached_max_entries`, `breached_ca_file`, `breached_allow_private`; посилань без `breached_file` досить для `vault` і `standalone`; попередження `aldap check` про застарілий список.

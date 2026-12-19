@@ -62,8 +62,9 @@ type fakeCore struct {
 	password string
 	step     string
 	// required marks a set_password step of a password that must be
-	// changed.
+	// changed; expired, of one whose age ended.
 	required bool
+	expired  bool
 	// signedIn is true while the session exists.
 	signedIn bool
 	account  core.PortalAccount
@@ -286,7 +287,8 @@ func (f *fakeCore) PortalSession(_ context.Context, who core.Caller) (core.Porta
 	if err := f.held(who); err != nil {
 		return core.PortalSession{}, err
 	}
-	return core.PortalSession{Account: testUser, Step: f.step, Required: f.required && f.step == core.StepSetPassword, Expires: testNow.Add(15 * time.Minute)}, nil
+	return core.PortalSession{Account: testUser, Step: f.step, Required: f.required && f.step == core.StepSetPassword,
+		Expired: f.expired && f.required && f.step == core.StepSetPassword, Expires: testNow.Add(15 * time.Minute)}, nil
 }
 
 func (f *fakeCore) PortalLogout(_ context.Context, who core.Caller) error {
@@ -389,7 +391,8 @@ func (f *fakeCore) PortalNoticeAck(_ context.Context, who core.Caller, version i
 		return core.PortalSession{}, coreError(http.StatusConflict, "notice_changed")
 	}
 	f.read, f.step, f.next = version, f.next, ""
-	return core.PortalSession{Account: testUser, Step: f.step, Required: f.required && f.step == core.StepSetPassword, Expires: testNow.Add(15 * time.Minute)}, nil
+	return core.PortalSession{Account: testUser, Step: f.step, Required: f.required && f.step == core.StepSetPassword,
+		Expired: f.expired && f.required && f.step == core.StepSetPassword, Expires: testNow.Add(15 * time.Minute)}, nil
 }
 
 func (f *fakeCore) PortalLinkPassword(_ context.Context, who core.Caller, username, link, password, code string) error {

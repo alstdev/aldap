@@ -118,7 +118,7 @@ func Default() *Config {
 		Vault: Vault{
 			Hash: VaultHash{Memory: 64 << 20, Time: 3, Threads: 1, MaxParallel: 4},
 			Policy: VaultPolicy{MinLength: 15, MaxLength: 128, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSymbol: true,
-				ASCIIOnly: true, DenyUsername: true, History: 5, BreachedRefresh: d(168 * time.Hour)},
+				ASCIIOnly: true, DenyUsername: true, History: 5, BreachedRefresh: d(168 * time.Hour), ExpireWarning: d(336 * time.Hour)},
 			Link:      VaultLink{TTL: d(30 * time.Minute), MaxAttempts: 5},
 			Generator: VaultGenerator{Kind: "words", Words: 4, Length: 20},
 		},

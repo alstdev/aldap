@@ -104,6 +104,10 @@ How it works:
   link (docs/vault.md «Password links»). A wrong password, an unknown name and an account without
   a password get the same answer. `password` and `app_password` give a profile passwords of
   applications as in `vault` (docs/vault.md «Passwords of applications»).
+- Password age: `max_age`, `console_max_age`, `expire_warning` and
+  `profile.<name>.app_password_max_age` as in `vault` (docs/vault.md «Password age»); off by
+  default. A password past its age is refused with `password_expired`, which is not the end of the
+  account (`expired`).
 - Access: a disabled account, an account past its `expires` and an account with an ALDAP block are
   not in any search answer and not in the members of any group, and their binds are refused
   (`bind_fail` with the reasons `disabled`, `expired`, `blocked_local`). The end of an account takes

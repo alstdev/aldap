@@ -276,6 +276,10 @@ type PolicyOverride struct {
 	BreachedURLs       *[]string `json:"breached_urls,omitempty"`
 	BreachedRefresh    *int64    `json:"breached_refresh_s,omitempty"`
 	BreachedMaxEntries *int      `json:"breached_max_entries,omitempty"`
+	// The age of passwords in seconds; 0 = no limit (AgeSettings).
+	MaxAge        *int64 `json:"max_age_s,omitempty"`
+	ConsoleMaxAge *int64 `json:"console_max_age_s,omitempty"`
+	ExpireWarning *int64 `json:"expire_warning_s,omitempty"`
 }
 
 // PolicySettings is the password policy: the configuration, the values
@@ -288,6 +292,8 @@ type PolicySettings struct {
 	Warnings []string `json:"warnings"`
 	// Breached are the lists of breached passwords by link.
 	Breached BreachedSettings `json:"breached"`
+	// Age is the age of passwords.
+	Age AgeSettings `json:"age"`
 }
 
 // LinkSettings is the lifetime of new links, in seconds.

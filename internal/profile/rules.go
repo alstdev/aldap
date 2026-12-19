@@ -294,7 +294,36 @@ func (r *Rules) IsVirtualAttr(client string) bool {
 	if _, ok := r.byName[l]; ok {
 		return true
 	}
-	return l == strings.ToLower(AttrMemberOf)
+	return l == strings.ToLower(AttrMemberOf) || r.IsShadowAttr(l)
+}
+
+// Attributes of the age of the password an auth = "local" profile
+// accepts, as shadow(5) has them (SPEC §31.9).
+const (
+	AttrShadowLastChange = "shadowLastChange"
+	AttrShadowMax        = "shadowMax"
+	AttrShadowWarning    = "shadowWarning"
+)
+
+// ShadowAttrs lists the attributes of the age of the password.
+var ShadowAttrs = []string{AttrShadowLastChange, AttrShadowMax, AttrShadowWarning}
+
+// IsShadowAttr reports an attribute of the age of the password that
+// ALDAP produces: one of ShadowAttrs that a profile with auth = "local"
+// allows in attrs.allow. Elsewhere such a name is an attribute of the
+// upstream like any other.
+func (r *Rules) IsShadowAttr(client string) bool {
+	if r.Auth != "local" {
+		return false
+	}
+	l := strings.ToLower(client)
+	for _, a := range ShadowAttrs {
+		if l == strings.ToLower(a) {
+			_, ok := r.allow[l]
+			return ok
+		}
+	}
+	return false
 }
 
 // compileAttrs builds the allow and rename tables.

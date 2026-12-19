@@ -153,6 +153,9 @@ type opts struct {
 	subjects  string
 	why       string
 	summary   string
+	// The age of passwords (passwords expiry).
+	kind   string
+	within time.Duration
 }
 
 // stringList is a flag that may be given several times.
@@ -241,6 +244,8 @@ var optFlagDocs = map[string]flagDoc{
 	"subjects":      {"subjects", "DECISION", "the people whose data: undecided, notified or not_notified"},
 	"why":           {"why", "TEXT", "why the authority and the people were notified or not"},
 	"summary":       {"summary", "TEXT", "what was done and changed so that it does not happen again"},
+	"kind":          {"kind", "KIND", "main, console or app: only the passwords of this kind"},
+	"within":        {"within", "DURATION", "the passwords whose age ends within DURATION or ended (default: vault.policy.expire_warning), e.g. 720h"},
 }
 
 // command is one CLI command (SPEC §8).
@@ -360,6 +365,7 @@ var commands = []command{
 	{name: "settings set", summary: "change settings kept in the store (--set KEY=VALUE, an empty value goes back to the configuration)", mutating: true, flags: []string{"set"}, run: cmdSettingsSet},
 	{name: "breached status", summary: "lists of breached passwords by link: each by its number and host, never the link; last download, entries, size, error", flags: []string{"json"}, run: cmdBreachedStatus},
 	{name: "breached update", summary: "download every list of breached passwords by link now", mutating: true, run: cmdBreachedUpdate},
+	{name: "passwords expiry", args: "[<account>]", summary: "passwords whose age ends soon or ended: account, kind, application, state, date; with an account, every password of it; never a password", flags: []string{"kind", "within", "json"}, max: 1, run: cmdPasswordsExpiry},
 	{name: "admin init", summary: "create the password hash and 2FA secret files of the emergency administrator of the panel in --dir (offline)", flags: []string{"dir"}, run: cmdAdminInit},
 	{name: "admin totp-show", summary: "show the 2FA secret of the emergency administrator (IPC socket only)", run: cmdAdminTOTPShow},
 	{name: "bundle", summary: "support bundle: config without secrets, events, versions, health, metrics", flags: []string{"out", "force", "events"}, run: cmdBundle},
@@ -491,6 +497,8 @@ func newFlagSet(o *opts) *flag.FlagSet {
 	fs.StringVar(&o.subjects, "subjects", "", "")
 	fs.StringVar(&o.why, "why", "", "")
 	fs.StringVar(&o.summary, "summary", "", "")
+	fs.StringVar(&o.kind, "kind", "", "")
+	fs.DurationVar(&o.within, "within", 0, "")
 	return fs
 }
 

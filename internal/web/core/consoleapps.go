@@ -117,6 +117,14 @@ type AppValues struct {
 	Title        *string `json:"title,omitempty"`
 	Group        *string `json:"group,omitempty"`
 	SecondFactor *bool   `json:"second_factor,omitempty"`
+	// Password is the password the application takes (AppTakesMain,
+	// AppTakesPerProfile, AppTakesMainOrProfile), AppPassword how its own
+	// password is set (AppGenerated, AppOwn) and AppPasswordMaxAgeS the
+	// age of that password in seconds (0 = no limit): an application that
+	// checks the passwords itself (AppConsole.Passwords).
+	Password           *string `json:"password,omitempty"`
+	AppPassword        *string `json:"app_password,omitempty"`
+	AppPasswordMaxAgeS *int64  `json:"app_password_max_age_s,omitempty"`
 }
 
 // AppConsole is what the console may do with an application.
@@ -132,6 +140,9 @@ type AppConsole struct {
 	SecretInFile bool        `json:"secret_in_file,omitempty"`
 	Listen       []string    `json:"listen,omitempty"`
 	TOTP         bool        `json:"totp"`
+	// Passwords: the application checks the passwords itself; the console
+	// may set which passwords it takes.
+	Passwords bool `json:"passwords,omitempty"`
 }
 
 // AppForm is what the form of a new application offers.

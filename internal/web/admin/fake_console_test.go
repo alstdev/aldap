@@ -24,6 +24,9 @@ type fakeConsole struct {
 	edits  map[string]core.AppValues
 	// issued counts the technical passwords given.
 	issued int
+	// passwords holds the passwords of the file of the applications that
+	// check them themselves (auth = "local").
+	passwords map[string]core.AppValues
 }
 
 // consoleApps lets the console create applications on two addresses.
@@ -78,6 +81,10 @@ func (f *fakeCore) consoleOf(a core.App) core.AppConsole {
 		File: &core.AppValues{Title: &title, Group: &group, SecondFactor: &on}}
 	if !c.Editable {
 		c.Key = "profile." + a.Name + `.console = "edit"`
+	}
+	if pw, ok := f.con.passwords[a.Name]; ok {
+		c.Passwords = true
+		c.File.Password, c.File.AppPassword, c.File.AppPasswordMaxAgeS = pw.Password, pw.AppPassword, pw.AppPasswordMaxAgeS
 	}
 	if e, ok := f.con.edits[a.Name]; ok {
 		c.Stored = &e
@@ -187,6 +194,20 @@ func (f *fakeCore) AdminAppEdit(_ context.Context, who core.Caller, name string,
 	}
 	if req.SecondFactor != nil && *req.SecondFactor != *file.SecondFactor {
 		kept.SecondFactor = req.SecondFactor
+	}
+	if req.Password != nil || req.AppPassword != nil || req.AppPasswordMaxAgeS != nil {
+		if file.Password == nil {
+			return core.App{}, appFieldRefusal("password")
+		}
+		if req.Password != nil && *req.Password != *file.Password {
+			kept.Password = req.Password
+		}
+		if req.AppPassword != nil && *req.AppPassword != *file.AppPassword {
+			kept.AppPassword = req.AppPassword
+		}
+		if req.AppPasswordMaxAgeS != nil && *req.AppPasswordMaxAgeS != *file.AppPasswordMaxAgeS {
+			kept.AppPasswordMaxAgeS = req.AppPasswordMaxAgeS
+		}
 	}
 	if kept == (core.AppValues{}) {
 		delete(f.con.edits, name)

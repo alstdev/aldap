@@ -384,3 +384,44 @@ mode = "replica"
 		}
 	}
 }
+
+// TestProfile_ConsoleEditPasswords (SPEC §31.2, §31.9): the console sets
+// the passwords of an application and the limit of the age of its
+// separate passwords over a copy of the profile; each key changed is of
+// origin console, the others keep their origin, and the profile of the
+// file is not changed.
+func TestProfile_ConsoleEditPasswords(t *testing.T) {
+	t.Parallel()
+	cfg := mustLoad(t, minimalTOML)
+	file := cfg.Profiles["app"]
+	before := *file
+	pw, app := "per_profile", "own"
+	limit := Duration(90 * 24 * time.Hour)
+	if err := cfg.WithConsoleEdit("app", ProfileEdit{Password: &pw, AppPassword: &app, AppPasswordMaxAge: &limit}); err != nil {
+		t.Fatal(err)
+	}
+	p := cfg.Profiles["app"]
+	if p == file {
+		t.Fatal("the profile of the file was edited in place")
+	}
+	if p.Password != pw || p.AppPassword != app || p.AppPasswordMaxAge != limit {
+		t.Errorf("edited = %q %q %v", p.Password, p.AppPassword, p.AppPasswordMaxAge)
+	}
+	for _, key := range []string{"password", "app_password", "app_password_max_age"} {
+		if got := p.Origin(key); got != OriginConsole {
+			t.Errorf("origin of %s = %q", key, got)
+		}
+		if got := file.Origin(key); got == OriginConsole {
+			t.Errorf("origin of %s in the file profile = %q", key, got)
+		}
+	}
+	if got := p.Origin("listen"); got != OriginFile {
+		t.Errorf("origin of listen = %q", got)
+	}
+	if file.Password != before.Password || file.AppPassword != before.AppPassword || file.AppPasswordMaxAge != before.AppPasswordMaxAge {
+		t.Error("the profile of the file changed")
+	}
+	if err := cfg.WithConsoleEdit("missing", ProfileEdit{Password: &pw}); err == nil {
+		t.Error("an edit of a missing profile accepted")
+	}
+}

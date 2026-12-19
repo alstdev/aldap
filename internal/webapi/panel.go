@@ -145,6 +145,9 @@ type Panel interface {
 	// BreachedUpdate starts the download of every list by link now;
 	// ErrNotFound without a link.
 	BreachedUpdate() error
+	// PasswordExpiry lists the passwords whose age ends soon or ended
+	// (SPEC §31.9); asked in server.mode = vault or standalone only.
+	PasswordExpiry(q api.ExpiryQuery) (api.PasswordExpiryList, error)
 	Consoles
 }
 
@@ -186,6 +189,15 @@ type Overview struct {
 	// Breached is the state of the lists of breached passwords (SPEC
 	// §31.8); absent outside vault and standalone.
 	Breached *api.BreachedStatus `json:"breached,omitempty"`
+	// PasswordAge counts the passwords whose age ends soon or ended
+	// (SPEC §31.9); absent without a limit.
+	PasswordAge *OverviewAge `json:"password_age,omitempty"`
+}
+
+// OverviewAge counts the passwords by the state of their age.
+type OverviewAge struct {
+	Expiring int `json:"expiring"`
+	Expired  int `json:"expired"`
 }
 
 // KeyExchangeDay counts client TLS handshakes of the last 24 hours with a
@@ -528,6 +540,9 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, _ *call)
 		// §31.8).
 		st := p.BreachedStatus()
 		out.Breached = &st
+		if ages, err := p.PasswordExpiry(api.ExpiryQuery{}); err == nil && ages.On {
+			out.PasswordAge = &OverviewAge{Expiring: ages.Expiring, Expired: ages.Expired}
+		}
 	}
 	writeJSON(w, out)
 }

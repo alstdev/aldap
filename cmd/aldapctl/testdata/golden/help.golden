@@ -109,6 +109,7 @@ Commands:
   settings set                   change settings kept in the store (--set KEY=VALUE, an empty value goes back to the configuration) *
   breached status                lists of breached passwords by link: each by its number and host, never the link; last download, entries, size, error
   breached update                download every list of breached passwords by link now *
+  passwords expiry [<account>]   passwords whose age ends soon or ended: account, kind, application, state, date; with an account, every password of it; never a password
   admin init                     create the password hash and 2FA secret files of the emergency administrator of the panel in --dir (offline)
   admin totp-show                show the 2FA secret of the emergency administrator (IPC socket only)
   bundle                         support bundle: config without secrets, events, versions, health, metrics
@@ -152,6 +153,7 @@ Command flags:
   --format FMT           table (default), json, stix-lite or plain
   --found TIME           when you learned of it, local time YYYY-MM-DD HH:MM (default: now); the 72-hour countdown runs from it
   --json                 print the API answer as JSON
+  --kind KIND            main, console or app: only the passwords of this kind
   --lang en|uk           the language of the document: the copy of data or the register
   --limit N              at most N events (1–10000)
   --measures TEXT        the measures taken
@@ -185,6 +187,7 @@ Command flags:
   --what TEXT            what happened, at most 4000 characters
   --whose TEXT           whose data: the categories of people, one line
   --why TEXT             why the authority and the people were notified or not
+  --within DURATION      the passwords whose age ends within DURATION or ended (default: vault.policy.expire_warning), e.g. 720h
   --yes                  confirm without a prompt (scripts); -y for short
   --help, -h             help of a command (aldapctl <command> --help)
 
