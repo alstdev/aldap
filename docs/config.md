@@ -160,7 +160,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `notify.channel[]` | array of tables |  | Channels ([[notify.channel]]). |
 | `notify.channel[].name` | string |  | Unique channel name. |
 | `notify.channel[].type` | string |  | telegram, virola or ntfy (webhook templates), email or webhook. |
-| `notify.channel[].events` | []string | `["attack_start", "attack_summary", "attack_end", "lock_account", "upstream_down", "upstream_up", "upstream_service_bind_suspended", "cert_expiring", "honeytoken", "lockdown", "store_locked", "local_block_set", "sync_held", "sync_expiry_warning", "store_backup_failed", "breached_list_failed", "data_request_created", "data_request_reminder", "deletion_held", "deletion_planned", "breach_created", "breach_reminder"]` | Event types delivered; lock_account and lock_ip select lock events by target. |
+| `notify.channel[].events` | []string | `["attack_start", "attack_summary", "attack_end", "lock_account", "upstream_down", "upstream_up", "upstream_service_bind_suspended", "cert_expiring", "honeytoken", "lockdown", "store_locked", "local_block_set", "sync_held", "sync_expiry_warning", "store_backup_failed", "breached_list_failed", "breached_passwords_found", "data_request_created", "data_request_reminder", "deletion_held", "deletion_planned", "breach_created", "breach_reminder"]` | Event types delivered; lock_account and lock_ip select lock events by target. |
 | `notify.channel[].min_level` | string | `"low"` | Minimum event level delivered: low, medium or high. |
 | `notify.channel[].template_dir` | string |  | Directory overriding the built-in message templates. |
 | `notify.channel[].bot_token` | secret |  | telegram: bot token, inline (warned). |
@@ -225,7 +225,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `api.token[].token` | secret |  | Token value (at least 32 bytes), inline (warned). |
 | `api.token[].token_file` | string |  | File holding the token. |
 | `api.token[].token_env` | string |  | Environment variable holding the token. |
-| `api.token[].scopes` | []string | `[]` | Granted scopes: events:read, locks:read, locks:write, status:read, dir:read, dir:write (the own directory of server.mode = standalone), admin. |
+| `api.token[].scopes` | []string | `[]` | Granted scopes: events:read, locks:read, locks:write, status:read, dir:read, dir:write (the own directory of server.mode = standalone), passwords:read (the age of passwords for an external notification system; needs allow_cidrs), admin. |
 | `api.token[].allow_cidrs` | []string | `[]` | Source networks allowed to use the token. |
 | `directory` | table |  | Directory copy on disk, access state and the sync guard (server.mode = vault); the own directory (server.mode = standalone). |
 | `directory.guard_percent` | int | `20` | A sync that removes or disables more than this percentage of the accounts of the current copy is held for review (0-100; 100 never holds). |
@@ -271,6 +271,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `vault.policy.max_age` | duration | `0s` | Age after which the own password is no longer accepted (24h-87600h; 0s = no limit, the default). NIST SP 800-63B-4 asks not to require periodic changes, only a change on evidence of compromise; the configuration check warns about a limit. |
 | `vault.policy.console_max_age` | duration | `0s` | Age after which a password of the console is no longer accepted (24h-87600h; 0s = no limit, the default); after it the console lets the administrator in only to change it. |
 | `vault.policy.expire_warning` | duration | `336h0m0s` | How long before the end of the age the user page, the console and the attributes shadow* warn (24h-2160h). A limit turned on or shortened ends no password earlier than this after the change. |
+| `vault.policy.breached_on_sign_in` | string | `"warn"` | What a successful sign-in with a password of the list of breached passwords does: warn (default: the password is marked once, the person sees a banner and the console shows it, the sign-in is accepted), must_change (the password must be changed before anything else; only from this file, and the console cannot change it then) or off (no check). The console sets warn or off (group policy). |
 | `vault.link` | table |  | Links for setting a password. |
 | `vault.link.ttl` | duration | `30m0s` | How long a link for setting a password is valid (5m-72h). |
 | `vault.link.max_attempts` | int | `5` | Wrong codes after which a link is revoked (1-20). |

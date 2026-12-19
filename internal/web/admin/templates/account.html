@@ -7,7 +7,7 @@
 <h1>{{.T "account.title"}}</h1>
 <span class="muted">{{.Account}} · {{.Role}}</span>
 </div>
-{{if .Restricted}}<div class="alert alert-warn" role="status">{{template "icon-warning"}}<span>{{.T "account.expired"}}</span></div>
+{{if .Restricted}}<div class="alert alert-warn" role="status">{{template "icon-warning"}}<span>{{.RestrictedText}}</span></div>
 {{end}}{{if .Error}}{{template "alert" .Error}}{{end}}
 <div class="cards cards-wide">
 {{if .Password}}<section class="card" aria-labelledby="pw-h">

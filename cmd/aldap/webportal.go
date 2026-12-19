@@ -306,12 +306,17 @@ func (c *controller) PortalSignIn(ctx context.Context, name, password string) (w
 		}
 		return c.portalDirectorySignIn(ctx, d, v, u, user, password)
 	}
-	must, expired, err := v.mustChange(user.Key)
+	// Checked before the state is read: under must_change a breached
+	// password asks for a new one in this very session (SPEC §31.9).
+	v.checkSignIn(vaultAccount(u.acct), vault.AgeMain, []byte(password), true)
+	must, cause, err := v.mustChange(user.Key)
 	if err != nil {
 		return webapi.UserSignIn{}, vaultAPIError(err)
 	}
 	res, err := portalSignedIn(v, user, must, "")
-	res.Expired = res.Required && expired
+	if res.Required {
+		res.Cause, res.Expired = cause, cause == webapi.CauseExpired
+	}
 	return res, err
 }
 
@@ -511,6 +516,11 @@ func (c *controller) PortalAccount(key string) (webapi.PortalAccount, error) {
 	if has {
 		out.PasswordSet = &set
 		out.PasswordExpires, out.PasswordAge = v.ageOf(vault.AgeMain, set)
+		f, err := v.pw.FlagsOf(key, vault.AgeMain)
+		if err != nil && !errors.Is(err, vault.ErrNotFound) {
+			return webapi.PortalAccount{}, vaultAPIError(err)
+		}
+		out.PasswordBreached = f.Breached
 	}
 	t, enrolled, err := v.pw.TOTPOf(key)
 	if err != nil {

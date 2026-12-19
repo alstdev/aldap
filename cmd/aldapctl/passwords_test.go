@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"sync"
@@ -18,7 +19,7 @@ type cliAges struct {
 	last api.ExpiryQuery
 }
 
-func (f *cliAges) PasswordExpiry(q api.ExpiryQuery) (api.PasswordExpiryList, error) {
+func (f *cliAges) PasswordExpiry(_ context.Context, q api.ExpiryQuery) (api.PasswordExpiryList, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.last = q
@@ -49,9 +50,10 @@ func (f *cliAges) query() api.ExpiryQuery {
 // password (SPEC §31.9, §29.9).
 func TestPasswordsExpiry_Cases(t *testing.T) {
 	soon, gone := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC), time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
-	f := &cliAges{list: api.PasswordExpiryList{On: true, Expiring: 1, Expired: 1, Passwords: []api.PasswordExpiry{
-		{Account: "o.koval", Kind: api.AgeKindApp, Profile: "wiki", State: api.AgeExpired, Date: &gone},
+	f := &cliAges{list: api.PasswordExpiryList{On: true, Expiring: 1, Expired: 1, MustChange: 1, Passwords: []api.PasswordExpiry{
+		{Account: "o.koval", ID: "5f1c9e2a-4b7d-4c1e-9a3f-2d6b8e0c7a14", Kind: api.AgeKindApp, Profile: "wiki", State: api.AgeExpired, Date: &gone},
 		{Account: "j.doe", Kind: api.AgeKindMain, State: api.AgeDate, Date: &soon},
+		{Account: "m.bondar", ID: "m.bondar", Kind: api.AgeKindApp, Profile: "chat", State: api.AgeMustChange},
 	}}}
 	r := newRealAPIWith(t, func(o *api.Options) { o.Ages = f })
 	conn := r.conns(t)["ipc"]
@@ -72,10 +74,11 @@ func TestPasswordsExpiry_Cases(t *testing.T) {
 		lacks []string
 	}{
 		{"all", nil, api.ExpiryQuery{}, map[string]string{
-			"ACCOUNT": "KIND PROFILE STATE DATE", "o.koval": "app wiki expired 2026-12-01T09:00:00Z", "j.doe": "main - date 2026-12-20T09:00:00Z"}, nil},
-		{"kind", []string{"--kind", "main"}, api.ExpiryQuery{Kind: api.AgeKindMain}, map[string]string{"j.doe": "main - date 2026-12-20T09:00:00Z"}, []string{"o.koval"}},
+			"ACCOUNT": "ID KIND PROFILE STATE DATE", "o.koval": "5f1c9e2a-4b7d-4c1e-9a3f-2d6b8e0c7a14 app wiki expired 2026-12-01T09:00:00Z",
+			"j.doe": "- main - date 2026-12-20T09:00:00Z", "m.bondar": "m.bondar app chat must_change -"}, nil},
+		{"kind", []string{"--kind", "main"}, api.ExpiryQuery{Kind: api.AgeKindMain}, map[string]string{"j.doe": "- main - date 2026-12-20T09:00:00Z"}, []string{"o.koval", "m.bondar"}},
 		{"account and within", []string{"o.koval", "--within", "168h"}, api.ExpiryQuery{Account: "o.koval", Within: &week},
-			map[string]string{"o.koval": "app wiki expired 2026-12-01T09:00:00Z"}, []string{"j.doe"}},
+			map[string]string{"o.koval": "5f1c9e2a-4b7d-4c1e-9a3f-2d6b8e0c7a14 app wiki expired 2026-12-01T09:00:00Z"}, []string{"j.doe"}},
 	}
 	for _, tc := range cases {
 		out := run(0, append([]string{"passwords", "expiry"}, tc.args...)...)
@@ -94,11 +97,15 @@ func TestPasswordsExpiry_Cases(t *testing.T) {
 				t.Errorf("%s: %s is listed\n%s", tc.name, key, out)
 			}
 		}
-		if !strings.Contains(out, "every account: 1 expire within the warning period, 1 expired") {
+		if !strings.Contains(out, "every account: 1 expire within the warning period, 1 expired, 1 must be changed") {
 			t.Errorf("%s: no counts\n%s", tc.name, out)
 		}
+		if got := strings.Contains(out, "must_change: the password must be changed before its next use"); got != (settingRowOf(out, "m.bondar") != "") {
+			t.Errorf("%s: the note of must_change shown %v\n%s", tc.name, got, out)
+		}
 	}
-	if out := run(0, "passwords", "expiry", "--json"); !strings.Contains(out, `"state": "expired"`) || !strings.Contains(out, `"on": true`) {
+	if out := run(0, "passwords", "expiry", "--json"); !strings.Contains(out, `"state": "expired"`) || !strings.Contains(out, `"on": true`) ||
+		!strings.Contains(out, `"must_change": 1`) || !strings.Contains(out, `"id": "m.bondar"`) {
 		t.Errorf("--json:\n%s", out)
 	}
 	if out := run(0, "passwords", "expiry", "--kind", "console"); !strings.Contains(out, "no passwords match") {
@@ -257,5 +264,122 @@ func TestSettingsCommands_Age(t *testing.T) {
 	}
 	if out := run(exitError, "settings", "set", "--set", "vault.policy.max_age=1h", "--yes"); !strings.Contains(out, "vault.policy.max_age") {
 		t.Errorf("a limit the API refused:\n%s", out)
+	}
+}
+
+// cliOnSignInSettings is the settings panel with the lists of breached
+// passwords and what a sign-in with one does: the file sets file, the
+// store keeps warn or off and the API refuses a change while the file
+// sets must_change.
+type cliOnSignInSettings struct {
+	cliSettings
+	file string
+}
+
+func (f *cliOnSignInSettings) Settings() (api.Settings, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.withOnSignIn(f.view()), nil
+}
+
+func (f *cliOnSignInSettings) withOnSignIn(s api.Settings) api.Settings {
+	b := api.BreachedSettings{File: true, ConfiguredOnSignIn: f.file, OnSignIn: f.file}
+	if o := f.stored.Policy; o != nil && o.BreachedOnSignIn != nil && f.file != "must_change" {
+		b.OnSignIn = *o.BreachedOnSignIn
+	}
+	s.Policy.Breached = b
+	return s
+}
+
+func (f *cliOnSignInSettings) SetSettings(req api.SettingsRequest) (api.Settings, []string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.last = &req
+	if p := req.Policy; p != nil && p.BreachedOnSignIn != nil && f.file == "must_change" {
+		return api.Settings{}, nil, fmt.Errorf("%w: vault.policy.breached_on_sign_in = \"must_change\" in the file: the console cannot change it", api.ErrBadRequest)
+	}
+	f.stored = req
+	return f.withOnSignIn(f.view()), []string{"changed"}, nil
+}
+
+// TestSettingsCommands_OnSignIn: aldapctl settings shows what a sign-in
+// with a breached password does and where it comes from; settings set
+// takes warn or off, an empty value goes back to the file, and
+// must_change is set only in the file.
+func TestSettingsCommands_OnSignIn(t *testing.T) {
+	f := &cliOnSignInSettings{file: "warn"}
+	r := newRealAPIWith(t, func(o *api.Options) { o.Settings = f })
+	conn := r.conns(t)["ipc"]
+	run := func(code int, args ...string) string {
+		t.Helper()
+		out := runApp(t, "", false, append(append([]string{}, conn...), args...)...)
+		if out.code != code {
+			t.Fatalf("%v: exit %d, want %d\n%s%s", args, out.code, code, out.stdout, out.stderr)
+		}
+		return out.stdout + out.stderr
+	}
+	const key = "vault.policy.breached_on_sign_in"
+	if got := settingRowOf(run(0, "settings"), key); got != "warn configuration warn, off; must_change only in the configuration" {
+		t.Errorf("settings: %q", got)
+	}
+	set := func(code int, values ...string) *api.SettingsRequest {
+		t.Helper()
+		f.mu.Lock()
+		f.last = nil
+		f.mu.Unlock()
+		args := make([]string, 0, 2*len(values)+3)
+		args = append(args, "settings", "set")
+		for _, v := range values {
+			args = append(args, "--set", v)
+		}
+		run(code, append(args, "--yes")...)
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.last
+	}
+	q := set(0, key+"=off")
+	if q == nil || q.Policy == nil || q.Policy.BreachedOnSignIn == nil || *q.Policy.BreachedOnSignIn != "off" {
+		t.Fatalf("request: %+v", q)
+	}
+	if got := settingRowOf(run(0, "settings"), key); got != "off store warn, off; must_change only in the configuration" {
+		t.Errorf("after the change: %q", got)
+	}
+	// Another key keeps the stored value; an empty value goes back to the
+	// file.
+	q = set(0, "vault.policy.history=3")
+	if q.Policy == nil || q.Policy.BreachedOnSignIn == nil || *q.Policy.BreachedOnSignIn != "off" {
+		t.Errorf("the stored value is dropped: %+v", q.Policy)
+	}
+	q = set(0, key+"=")
+	if q.Policy == nil || q.Policy.BreachedOnSignIn != nil {
+		t.Errorf("back to the configuration: %+v", q.Policy)
+	}
+	// Values the store never keeps do not reach the API.
+	for _, v := range []string{"must_change", "block", "WARN"} {
+		if q := set(exitUsage, key+"="+v); q != nil {
+			t.Errorf("%s reached the API", v)
+		}
+	}
+
+	// The file asks for a change at once: shown, not changed here.
+	f.mu.Lock()
+	f.file = "must_change"
+	f.mu.Unlock()
+	if got := settingRowOf(run(0, "settings"), key); got != "must_change configuration must_change in the configuration: not changed here" {
+		t.Errorf("settings with the file: %q", got)
+	}
+	if out := run(exitError, "settings", "set", "--set", key+"=off", "--yes"); !strings.Contains(out, key) {
+		t.Errorf("a change the API refused:\n%s", out)
+	}
+
+	// Without the lists of breached passwords there is no key.
+	g := &cliSettings{}
+	r = newRealAPIWith(t, func(o *api.Options) { o.Settings = g })
+	out := runApp(t, "", false, append(append([]string{}, r.conns(t)["ipc"]...), "settings")...)
+	if settingRowOf(out.stdout, key) != "" {
+		t.Errorf("a key without the comparison:\n%s", out.stdout)
+	}
+	if out := runApp(t, "", false, append(append([]string{}, r.conns(t)["ipc"]...), "settings", "set", "--set", key+"=off", "--yes")...); out.code != exitUsage {
+		t.Errorf("set without the comparison: exit %d", out.code)
 	}
 }

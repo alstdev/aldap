@@ -295,6 +295,9 @@ type VaultPolicy struct {
 	MaxAge        Duration `toml:"max_age" doc:"Age after which the own password is no longer accepted (24h-87600h; 0s = no limit, the default). NIST SP 800-63B-4 asks not to require periodic changes, only a change on evidence of compromise; the configuration check warns about a limit."`
 	ConsoleMaxAge Duration `toml:"console_max_age" doc:"Age after which a password of the console is no longer accepted (24h-87600h; 0s = no limit, the default); after it the console lets the administrator in only to change it."`
 	ExpireWarning Duration `toml:"expire_warning" doc:"How long before the end of the age the user page, the console and the attributes shadow* warn (24h-2160h). A limit turned on or shortened ends no password earlier than this after the change."`
+	// BreachedOnSignIn is what a sign-in with a breached password does
+	// (SPEC §31.9).
+	BreachedOnSignIn string `toml:"breached_on_sign_in" doc:"What a successful sign-in with a password of the list of breached passwords does: warn (default: the password is marked once, the person sees a banner and the console shows it, the sign-in is accepted), must_change (the password must be changed before anything else; only from this file, and the console cannot change it then) or off (no check). The console sets warn or off (group policy)."`
 }
 
 // VaultLink holds [vault.link] (SPEC §18.5).
@@ -1178,7 +1181,7 @@ type APIToken struct {
 	Token      secret.Inline `toml:"token" doc:"Token value (at least 32 bytes), inline (warned)."`
 	TokenFile  string        `toml:"token_file" doc:"File holding the token."`
 	TokenEnv   string        `toml:"token_env" doc:"Environment variable holding the token."`
-	Scopes     []string      `toml:"scopes" doc:"Granted scopes: events:read, locks:read, locks:write, status:read, dir:read, dir:write (the own directory of server.mode = standalone), admin."`
+	Scopes     []string      `toml:"scopes" doc:"Granted scopes: events:read, locks:read, locks:write, status:read, dir:read, dir:write (the own directory of server.mode = standalone), passwords:read (the age of passwords for an external notification system; needs allow_cidrs), admin."`
 	AllowCIDRs []string      `toml:"allow_cidrs" doc:"Source networks allowed to use the token."`
 }
 

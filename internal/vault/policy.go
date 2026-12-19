@@ -202,6 +202,9 @@ type PolicyOverride struct {
 	MaxAge        *int64 `json:"max_age_s,omitempty"`
 	ConsoleMaxAge *int64 `json:"console_max_age_s,omitempty"`
 	ExpireWarning *int64 `json:"expire_warning_s,omitempty"`
+	// BreachedOnSignIn is warn or off (SPEC §31.9; must_change comes only
+	// from the configuration file); the core applies it, not Apply.
+	BreachedOnSignIn *string `json:"breached_on_sign_in,omitempty"`
 }
 
 // Apply returns base with the set values of o.

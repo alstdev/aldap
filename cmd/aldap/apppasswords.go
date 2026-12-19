@@ -28,7 +28,7 @@ func (d *daemon) appPasswordList(v *vaultState, key string) ([]api.UserAppPasswo
 	}
 	out := make([]api.UserAppPassword, 0, len(list))
 	for _, a := range list {
-		u := api.UserAppPassword{Profile: a.Profile, Title: a.Profile, Kind: a.Kind, Set: a.Set, Unused: true}
+		u := api.UserAppPassword{Profile: a.Profile, Title: a.Profile, Kind: a.Kind, Set: a.Set, Unused: true, PasswordMarks: marksOf(a.Flags)}
 		if p := d.cfg.Profiles[a.Profile]; p != nil {
 			if p.Title != "" {
 				u.Title = p.Title
@@ -42,6 +42,11 @@ func (d *daemon) appPasswordList(v *vaultState, key string) ([]api.UserAppPasswo
 		out = append(out, u)
 	}
 	return out, nil
+}
+
+// marksOf is the API form of the marks of a password (SPEC §31.9).
+func marksOf(f vault.Flags) api.PasswordMarks {
+	return api.PasswordMarks{Breached: f.Breached, Required: f.Required}
 }
 
 // takesAppPasswords tells that a profile takes passwords of applications.
@@ -125,6 +130,7 @@ func portalApps(v *vaultState, u *portalUser) ([]webapi.PortalAppPassword, error
 			set := a.Set
 			p.Set = &set
 			p.PasswordExpires, p.Age = v.ageOf(vault.AgeApp(sp.name), set)
+			p.PasswordMarks = marksOf(a.Flags)
 			if !a.Last.IsZero() {
 				last := a.Last
 				p.Last = &last

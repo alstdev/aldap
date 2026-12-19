@@ -164,6 +164,31 @@ func mdBlock(s string) string {
 	return strings.Join(out, "\n\n")
 }
 
+// registerRecipients are the lines of the recipients of the register:
+// the applications with their fields, then the external notification
+// systems.
+func registerRecipients(c *catalog, n *Inputs) []string {
+	var out []string
+	if len(n.Recipients) == 0 {
+		out = append(out, c.t("notice.recipients_none"))
+	}
+	for _, r := range n.Recipients {
+		labels := c.labels(r.Fields)
+		for i := range labels {
+			labels[i] = md(labels[i])
+		}
+		key := "register.recipient"
+		if r.Disabled {
+			key = "register.recipient_disabled"
+		}
+		out = append(out, c.t(key, "app", md(r.Name), "fields", strings.Join(labels, ", ")))
+	}
+	for _, name := range n.Notifiers {
+		out = append(out, c.t("register.recipient_notifier", "name", md(name)))
+	}
+	return out
+}
+
 // renderRegister writes the register as Markdown.
 func renderRegister(lang string, in *registerInputs, now time.Time) ([]byte, error) {
 	c, err := textsOf(lang)
@@ -222,19 +247,8 @@ func renderRegister(lang string, in *registerInputs, now time.Time) ([]byte, err
 	b.WriteString("\n" + c.t("register.source", "source", c.t(source)) + "\n")
 
 	sec("recipients")
-	if len(n.Recipients) == 0 {
-		item(c.t("notice.recipients_none"))
-	}
-	for _, r := range n.Recipients {
-		labels := c.labels(r.Fields)
-		for i := range labels {
-			labels[i] = md(labels[i])
-		}
-		key := "register.recipient"
-		if r.Disabled {
-			key = "register.recipient_disabled"
-		}
-		item(c.t(key, "app", md(r.Name), "fields", strings.Join(labels, ", ")))
+	for _, s := range registerRecipients(c, n) {
+		item(s)
 	}
 	if abroad := mdBlock(in.Abroad.In(c.lang)); abroad != "" {
 		b.WriteString("\n" + c.t("register.abroad") + "\n\n" + abroad + "\n")

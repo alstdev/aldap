@@ -1,7 +1,8 @@
 package main
 
 // This file: aldapctl passwords expiry, when the age of each password
-// ends (/v1/passwords/expiry, SPEC §31.9), and the keys of the age in
+// ends and which passwords must be changed (/v1/passwords/expiry, SPEC
+// §31.9), aldapctl user require-change, and the keys of the age in
 // aldapctl settings. Never a password or a hash: the account, the kind of
 // the password, its state and the date.
 
@@ -9,8 +10,10 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"time"
 
 	"aldap/internal/vault"
@@ -28,20 +31,26 @@ const maxWithin = 87600 * time.Hour
 
 // expiryView mirrors api.PasswordExpiryList.
 type expiryView struct {
-	On        bool          `json:"on"`
-	Expiring  int           `json:"expiring"`
-	Expired   int           `json:"expired"`
-	Passwords []expiryEntry `json:"passwords"`
+	On         bool          `json:"on"`
+	Expiring   int           `json:"expiring"`
+	Expired    int           `json:"expired"`
+	MustChange int           `json:"must_change"`
+	Passwords  []expiryEntry `json:"passwords"`
 }
 
 // expiryEntry mirrors api.PasswordExpiry.
 type expiryEntry struct {
 	Account string     `json:"account"`
+	ID      string     `json:"id,omitempty"`
 	Kind    string     `json:"kind"`
 	Profile string     `json:"profile,omitempty"`
 	State   string     `json:"state"`
 	Date    *time.Time `json:"date,omitempty"`
 }
+
+// ageStateMustChange is the state of a password that must be changed
+// before its next use.
+const ageStateMustChange = "must_change"
 
 // PasswordExpiry reads the list; an empty account, kind or a nil within
 // leaves the filter out.
@@ -70,7 +79,7 @@ func writeExpiry(w io.Writer, v expiryView, account string) error {
 	if !v.On {
 		fmt.Fprintln(w, "no limit of the age of passwords is set (vault.policy.max_age, vault.policy.console_max_age, profile.<name>.app_password_max_age)")
 	}
-	fmt.Fprintf(w, "every account: %d expire within the warning period, %d expired\n", v.Expiring, v.Expired)
+	fmt.Fprintf(w, "every account: %d expire within the warning period, %d expired, %d must be changed\n", v.Expiring, v.Expired, v.MustChange)
 	if len(v.Passwords) == 0 {
 		if account != "" {
 			fmt.Fprintf(w, "%s has no passwords with an age\n", account)
@@ -80,20 +89,28 @@ func writeExpiry(w io.Writer, v expiryView, account string) error {
 		return nil
 	}
 	t := table(w)
-	fmt.Fprintln(t, "ACCOUNT\tKIND\tPROFILE\tSTATE\tDATE")
+	fmt.Fprintln(t, "ACCOUNT\tID\tKIND\tPROFILE\tSTATE\tDATE")
+	must := false
 	for _, e := range v.Passwords {
 		date := "-"
 		if e.Date != nil {
 			date = fmtTime(*e.Date)
 		}
-		fmt.Fprintf(t, "%s\t%s\t%s\t%s\t%s\n", e.Account, e.Kind, dash(e.Profile), e.State, date)
+		must = must || e.State == ageStateMustChange
+		fmt.Fprintf(t, "%s\t%s\t%s\t%s\t%s\t%s\n", e.Account, dash(e.ID), e.Kind, dash(e.Profile), e.State, date)
 	}
-	return t.Flush()
+	if err := t.Flush(); err != nil {
+		return err
+	}
+	if must {
+		fmt.Fprintln(w, "must_change: the password must be changed before its next use; DATE is the end of its age, if a limit is set")
+	}
+	return nil
 }
 
 // cmdPasswordsExpiry lists the passwords whose age ends within the
-// warning period (or --within) or ended; with an account, every password
-// of it.
+// warning period (or --within) or ended and those that must be changed;
+// with an account, every password of it.
 func cmdPasswordsExpiry(s *session, args []string) error {
 	kind := s.o.kind
 	if kind != "" && !slices.Contains([]string{ageKindMain, ageKindConsole, ageKindApp}, kind) {
@@ -126,6 +143,54 @@ func cmdPasswordsExpiry(s *session, args []string) error {
 		return s.printJSON(v)
 	}
 	return writeExpiry(s.out(), v, account)
+}
+
+// requireKinds are the kinds of password a change is required of.
+var requireKinds = []string{ageKindMain, ageKindConsole, ageKindApp}
+
+// UserRequireChange asks for a new password of the account before its
+// next use: kind main, console or app with the profile of the
+// application.
+func (c *client) UserRequireChange(ctx context.Context, account, kind, profile string) error {
+	body := struct {
+		Kind    string `json:"kind"`
+		Profile string `json:"profile,omitempty"`
+	}{kind, profile}
+	return c.sendJSON(ctx, http.MethodPost, "/v1/users/"+url.PathEscape(account)+"/require-change", body, nil)
+}
+
+// cmdUserRequireChange asks for a new password of an account before its
+// next use (SPEC §31.9): the main password, the console password or the
+// password of one application, which then needs the profile.
+func cmdUserRequireChange(s *session, args []string) error {
+	account, kind, profile := args[0], args[1], ""
+	if len(args) == 3 {
+		profile = args[2]
+	}
+	switch {
+	case !slices.Contains(requireKinds, kind):
+		return usagef("user require-change: the kind of password is main, console or app")
+	case kind == ageKindApp && strings.TrimSpace(profile) == "":
+		return usagef("user require-change: app needs the profile of the application")
+	case kind != ageKindApp && len(args) == 3:
+		return usagef("user require-change: a profile goes with app only")
+	}
+	c, err := s.client()
+	if err != nil {
+		return err
+	}
+	what := "the " + kind + " password of " + account
+	if kind == ageKindApp {
+		what = "the password of the application " + profile + " of " + account
+	}
+	if err := s.confirm("require a change of " + what + "; it stops working for anything but the change"); err != nil {
+		return err
+	}
+	if err := c.UserRequireChange(s.ctx(), account, kind, profile); err != nil {
+		return err
+	}
+	fmt.Fprintf(s.out(), "a change of %s is required\n", what)
+	return nil
 }
 
 // Keys of the age of passwords in aldapctl settings.

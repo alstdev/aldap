@@ -192,6 +192,9 @@ func validate(schema map[string]any, v any, path string) []error {
 			errs = append(errs, validate(els, v, path)...)
 		}
 	}
+	if not, ok := schema["not"].(map[string]any); ok && len(validate(not, v, path)) == 0 {
+		errs = append(errs, fmt.Errorf("%s: matches a schema it must not match", path))
+	}
 	return errs
 }
 

@@ -57,9 +57,10 @@ type session struct {
 	// required marks a password that must be changed: after the code the
 	// session waits for a new one.
 	required bool
-	// expired marks a required password whose age ended (SPEC §31.9):
-	// the page says why a new one is due.
-	expired bool
+	// cause is why a new password is due (CauseExpired, CauseAdmin,
+	// CauseBreached; SPEC §31.9), "" for one that breaks the policy: the
+	// page says why.
+	cause string
 	// next is the step after StepNotice ("" = signed in).
 	next string
 	// then is the step after StepTOTP besides required (UserSignIn.Then).

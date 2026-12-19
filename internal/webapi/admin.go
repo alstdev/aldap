@@ -89,6 +89,9 @@ type SessionInfo struct {
 	// (SPEC §31.9): the session opens the account page, the change of
 	// the password and the sign-out only.
 	Step string `json:"step,omitempty"`
+	// Cause tells why with the step set_password: expired, admin or
+	// breached.
+	Cause string `json:"cause,omitempty"`
 	// Console is what the configuration file lets the console change and
 	// the notice of the values that do not apply (SPEC §32.11).
 	Console *ConsoleInfo `json:"console,omitempty"`
@@ -124,6 +127,9 @@ func (s *Server) handleAdminInfo(w http.ResponseWriter, _ *http.Request, c *call
 func (s *Server) info(c *call, sess *session, now time.Time) SessionInfo {
 	out := SessionInfo{Mode: s.o.Mode, Account: sess.account, Kind: sess.kind, Role: sess.role,
 		Expires: s.sessions.expiry(sess).UTC(), StepUpRequired: now.Sub(sess.verified) > c.st.stepUp, Version: s.o.Version, Privacy: s.o.Privacy != nil, Step: sess.step}
+	if sess.step == StepSetPassword {
+		out.Cause = sess.cause
+	}
 	if until := confirmUntil(c, sess); s.o.Own != nil && until.After(now) {
 		until = until.UTC()
 		out.ConfirmUntil = &until
@@ -163,9 +169,10 @@ func (s *Server) directoryLogin(r *http.Request, c *call, req *LoginRequest) (se
 		return nil, res.Reason, true
 	}
 	sess = &session{app: c.app, kind: KindDirectory, account: res.Admin.Name, key: res.Admin.Key, role: res.Admin.Role, ip: c.ip}
-	if res.Expired {
-		// The console password is past its age (SPEC §31.9): the session
-		// opens the account page and the change of the password only.
+	if sess.cause = causeOf(res.Expired, res.Cause); sess.cause != "" {
+		// The console password is past its age or must be changed (SPEC
+		// §31.9): the session opens the account page and the change of
+		// the password only.
 		sess.step = StepSetPassword
 	}
 	return sess, "", false

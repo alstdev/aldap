@@ -237,8 +237,15 @@ func (d *daemon) passwordInfo(card *webapi.UserCard, ca *copyAccount) error {
 			return vaultAPIError(err)
 		}
 		if ok {
-			card.Password = &webapi.PasswordInfo{Via: ps.Via, Imported: ps.Imported, MustChange: ps.MustChange}
+			card.Password = &webapi.PasswordInfo{Via: ps.Via, Imported: ps.Imported, MustChange: ps.MustChange, PasswordMarks: marksOf(ps.Flags)}
 		}
+	}
+	switch f, err := v.pw.FlagsOf(card.Key, vault.AgeConsole); {
+	case err == nil:
+		m := marksOf(f)
+		card.ConsolePassword = &m
+	case !errors.Is(err, vault.ErrNotFound):
+		return vaultAPIError(err)
 	}
 	card.Moved = ca.moved
 	if c := d.captureOf(); ca.moved && !card.OwnPassword && c.Applies(ca.acct.ID) {
@@ -1020,6 +1027,9 @@ func policyDiff(a, b vault.PolicyOverride) []string {
 	secs("max_age", a.MaxAge, b.MaxAge)
 	secs("console_max_age", a.ConsoleMaxAge, b.ConsoleMaxAge)
 	secs("expire_warning", a.ExpireWarning, b.ExpireWarning)
+	if (a.BreachedOnSignIn == nil) != (b.BreachedOnSignIn == nil) || (a.BreachedOnSignIn != nil && *a.BreachedOnSignIn != *b.BreachedOnSignIn) {
+		out = append(out, keyPolicyPrefix+"breached_on_sign_in")
+	}
 	return out
 }
 
@@ -1115,6 +1125,9 @@ func (c *controller) checkVaultSettings(v *vaultState, want vault.PolicyOverride
 		return nil, nil, err
 	}
 	if err := checkAgeSettings(want); err != nil {
+		return nil, nil, err
+	}
+	if err := checkOnSignIn(cfg, want, cur); err != nil {
 		return nil, nil, err
 	}
 	return policyDiff(cur, want), pageDiff(curPage, wantPage), nil

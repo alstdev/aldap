@@ -35,11 +35,16 @@ type userAppPasswordView struct {
 	// Last is the last sign-in with the password, or the text that there
 	// was none; LastISO is empty then.
 	Last, LastISO string
-	// Unused marks a password the application no longer takes.
+	// Unused marks a password the application no longer takes; Marks a
+	// password that must be changed and one found in the list of
+	// breached passwords.
 	Unused *ui.Chip
+	Marks  []ui.Chip
 	// RevokeHref opens the confirmation of its revocation; RevokeLabel
-	// names the application for screen readers.
-	RevokeHref, RevokeLabel string
+	// names the application for screen readers. RequireHref opens the
+	// confirmation of «Require a change»; empty when the card offers none.
+	RevokeHref, RevokeLabel   string
+	RequireHref, RequireLabel string
 }
 
 // appPasswords fills the passwords of the applications of the card and
@@ -62,6 +67,13 @@ func (p *userPage) appPasswords(list []core.UserAppPassword) {
 			v.Unused = &ui.Chip{Text: p.T("user.app_passwords.unused")}
 			p.AppUnused = true
 		}
+		v.Marks = markChips(p.panelPage, a.PasswordMarks, false)
+		p.AppRequired = p.AppRequired || a.Required != ""
+		p.AppBreached = p.AppBreached || (a.Breached && a.Required == "")
+		if p.mayRequire() && a.Required == "" && !a.Unused {
+			v.RequireHref = requireHref(p.Href, core.AgeKindApp, a.Profile)
+			v.RequireLabel = p.T("user.require.label", "name", a.Title)
+		}
 		if a.Profile == p.Profile {
 			found, p.RevokeTitle = true, a.Title
 		}
@@ -79,10 +91,18 @@ func (p *userPage) appPasswords(list []core.UserAppPassword) {
 }
 
 // cardProfile reads the application the confirmation of an address
-// revokes the password of; false for an address the card never links.
-func cardProfile(in url.Values, open string) (string, bool) {
-	profile := in.Get("profile")
-	return profile, profile == "" || (open == openAppPasswords && len(profile) <= maxProfileLen)
+// revokes the password of, or the kind of the password and the
+// application whose change it requires; false for an address the card
+// never links.
+func cardProfile(in url.Values, open string) (profile, kind string, ok bool) {
+	profile, kind = in.Get("profile"), in.Get("kind")
+	switch open {
+	case openAppPasswords:
+		return profile, kind, kind == "" && len(profile) <= maxProfileLen
+	case openRequire:
+		return profile, kind, requireKinds[kind] && (kind == core.AgeKindApp) == (profile != "") && len(profile) <= maxProfileLen
+	}
+	return profile, kind, profile == "" && kind == ""
 }
 
 // appPasswordRevoke revokes the password of the application of the form

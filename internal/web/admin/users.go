@@ -314,8 +314,11 @@ func passwordNote(cat *ui.Catalog, card *core.UserCard, now time.Time) string {
 	if key, ok := passwordOrigins[pw.Via]; ok {
 		parts = append(parts, cat.T(key))
 	}
-	if pw.MustChange {
+	if pw.MustChange && pw.Required == "" {
 		parts = append(parts, cat.T("user.password.must_note"))
+	}
+	if note := markNote(cat, pw.PasswordMarks); note != "" {
+		parts = append(parts, note)
 	}
 	return strings.Join(parts, " ")
 }
@@ -391,8 +394,12 @@ type cardState struct {
 	// LogPage is the page of the log of actions with personal data.
 	LogPage int
 	// Profile is the application whose password the open confirmation
-	// revokes; "" with openAppPasswords: every password.
+	// revokes; "" with openAppPasswords: every password. With
+	// openRequire it is the application of RequireKind core.AgeKindApp.
 	Profile string
+	// RequireKind is the kind of the password whose change the open
+	// confirmation requires (openRequire).
+	RequireKind string
 }
 
 // userPage is the data of the card of an account (SPEC §21.3).
@@ -414,8 +421,14 @@ type userPage struct {
 	Blocked     bool
 	Locks       []lockView
 	Password    string
-	// MustChange marks a password the user must change.
-	MustChange *ui.Chip
+	// PasswordMarks mark a password the user must change and one found
+	// in the list of breached passwords.
+	PasswordMarks []ui.Chip
+	// RequireMain opens the confirmation of «Require a change» of the
+	// own password; empty when the card offers none. RequireForm is the
+	// confirmation open on the card (SPEC §31.9).
+	RequireMain string
+	RequireForm *requireForm
 	// PasswordNote says where the password came from.
 	PasswordNote string
 	// HasLink reports a valid link for setting the password.
@@ -443,6 +456,10 @@ type userPage struct {
 	AppUnused    bool
 	RevokeTitle  string
 	History      []historyView
+	// AppRequired and AppBreached report a password of an application
+	// that must be changed and one found in the list of breached
+	// passwords: the section explains the marks.
+	AppRequired, AppBreached bool
 	// Created is the link this request created, shown once;
 	// ConsoleCreated the same for a console link.
 	Created        *linkView
@@ -518,12 +535,13 @@ func (h *Handler) user(w http.ResponseWriter, r *http.Request) {
 	in := r.URL.Query()
 	account, open := in.Get("account"), in.Get("open")
 	logN, logOK := logPage(in)
-	profile, profileOK := cardProfile(in, open)
-	if account == "" || len(account) > maxAccountLen || (open != "" && open != openBlock && open != openApp && open != openAppPasswords) || !logOK || !profileOK {
+	profile, kind, profileOK := cardProfile(in, open)
+	if account == "" || len(account) > maxAccountLen || (open != "" && open != openBlock && open != openApp && open != openAppPasswords && open != openRequire) ||
+		!logOK || !profileOK {
 		h.Fail(w, r, http.StatusNotFound)
 		return
 	}
-	h.card(w, r, base, account, cardState{Open: open, LogPage: logN, Profile: profile}, http.StatusOK)
+	h.card(w, r, base, account, cardState{Open: open, LogPage: logN, Profile: profile, RequireKind: kind}, http.StatusOK)
 }
 
 // card writes the card of an account.
@@ -556,6 +574,7 @@ func (h *Handler) card(w http.ResponseWriter, r *http.Request, base *panelPage, 
 	p.account(&card)
 	p.directoryData(u)
 	h.console(r, &p, &card)
+	p.requireConfirm()
 	h.cardLog(r, &p, u.Account, p.Href, st.LogPage, nil)
 	h.render.Render(w, status, "user", p)
 }
@@ -584,12 +603,10 @@ func (p *userPage) account(card *core.UserCard) {
 	}
 	p.Password, p.App = passwordText(cat, u, p.Now), p.T("user.app.none")
 	p.PasswordNote = passwordNote(cat, card, p.Now)
-	if pw := card.Password; pw != nil && pw.MustChange && u.OwnPassword {
-		p.MustChange = &ui.Chip{Kind: "warn", Icon: "warning", Text: p.T("user.password.must_change")}
-	}
 	p.HasLink = u.Link != nil && u.Link.Purpose == purposePassword
 	p.LinkAdminOnly = card.PanelRole != "" && !p.Admin()
 	p.AppAdminOnly = p.LinkAdminOnly
+	p.ownPassword(card)
 	if u.TOTP {
 		p.App = p.T("users.app.connected")
 	}
@@ -624,9 +641,13 @@ func historyText(cat *ui.Catalog, e core.Event) string {
 	if e.Event == "lock" && e.Failures != nil && *e.Failures > 0 && e.ClientIP != "" {
 		return cat.N("event.lock_failures_from", *e.Failures, "address", e.ClientIP)
 	}
-	// Who created a link is in the column of its own.
-	if e.Event == "password_link_created" {
+	// Who created a link or asked for a change is in the column of its
+	// own.
+	switch e.Event {
+	case "password_link_created":
 		return cat.T("event.password_link_created")
+	case "password_must_change":
+		return cat.T(markKey(e))
 	}
 	return eventText(cat, e)
 }

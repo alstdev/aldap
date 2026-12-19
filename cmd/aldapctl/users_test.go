@@ -92,6 +92,11 @@ func newUserAPI(t *testing.T) *userAPI {
 			_, _ = io.WriteString(w, `{"error":"password of the application \"wiki\" of \"alice.adams\": not found","code":"not_found"}`)
 		case "DELETE /v1/users/alice.adams/app-passwords":
 			_, _ = io.WriteString(w, `{"revoked":2}`)
+		case "POST /v1/users/alice.adams/require-change":
+			w.WriteHeader(http.StatusNoContent)
+		case "POST /v1/users/carol.clark/require-change":
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"error":"console password of \"carol.clark\": not found","code":"not_found"}`)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -347,5 +352,55 @@ func TestAdmins_Lost(t *testing.T) {
 	a.mu.Unlock()
 	if r := a.run(t, "admins", "lost"); r.code != 0 || !strings.HasPrefix(r.stdout, "no account lost") {
 		t.Fatalf("empty list: %+v", r)
+	}
+}
+
+// TestUserCommands_RequireChange: aldapctl user require-change asks for a
+// new password of one kind, the application by its profile; a kind and a
+// profile that do not go together never reach the API (SPEC §31.9).
+func TestUserCommands_RequireChange(t *testing.T) {
+	a := newUserAPI(t)
+	for _, c := range []struct {
+		name   string
+		args   []string
+		code   int
+		stdout string
+		stderr string
+	}{
+		{"few", []string{"user", "require-change", "alice.adams", "--yes"}, exitUsage, "", "usage: aldapctl user require-change <account> <main|console|app> [<profile>]"},
+		{"kind", []string{"user", "require-change", "alice.adams", "ldap", "--yes"}, exitUsage, "", "the kind of password is main, console or app"},
+		{"app_without_profile", []string{"user", "require-change", "alice.adams", "app", "--yes"}, exitUsage, "", "app needs the profile of the application"},
+		{"app_blank_profile", []string{"user", "require-change", "alice.adams", "app", " ", "--yes"}, exitUsage, "", "app needs the profile of the application"},
+		{"main_with_profile", []string{"user", "require-change", "alice.adams", "main", "mail", "--yes"}, exitUsage, "", "a profile goes with app only"},
+		{"unconfirmed", []string{"user", "require-change", "alice.adams", "main"}, exitAborted, "", "require a change of the main password of alice.adams; it stops working for anything but the change: not confirmed"},
+		{"main", []string{"user", "require-change", "alice.adams", "main", "--yes"}, exitOK, "a change of the main password of alice.adams is required\n", ""},
+		{"console", []string{"user", "require-change", "alice.adams", "console", "--yes"}, exitOK, "a change of the console password of alice.adams is required\n", ""},
+		{"app", []string{"user", "require-change", "alice.adams", "app", "mail", "--yes"}, exitOK,
+			"a change of the password of the application mail of alice.adams is required\n", ""},
+		{"not_found", []string{"user", "require-change", "carol.clark", "console", "--yes"}, exitError, "", `console password of "carol.clark": not found (not_found, HTTP 404)`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := a.run(t, c.args...)
+			if r.code != c.code || r.stdout != c.stdout || !strings.Contains(r.stderr, c.stderr) {
+				t.Errorf("%+v", r)
+			}
+		})
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var sent []string
+	for _, q := range a.reqs {
+		if q.method != http.MethodGet {
+			sent = append(sent, q.method+" "+q.path+" "+q.body)
+		}
+	}
+	want := []string{
+		`POST /v1/users/alice.adams/require-change {"kind":"main"}`,
+		`POST /v1/users/alice.adams/require-change {"kind":"console"}`,
+		`POST /v1/users/alice.adams/require-change {"kind":"app","profile":"mail"}`,
+		`POST /v1/users/carol.clark/require-change {"kind":"console"}`,
+	}
+	if strings.Join(sent, "|") != strings.Join(want, "|") {
+		t.Fatalf("requests: %v", sent)
 	}
 }

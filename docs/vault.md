@@ -832,10 +832,46 @@ app_password_max_age = "0s"   # the passwords of this application
   with the password and the 2FA code, but only to change the password; the console lets an
   administrator in only to change the password of the console. A password of an application past
   its age is set or generated anew on the user page.
-- `GET /v1/passwords/expiry` (scope `admin`) lists the end of every password of the accounts of
-  the directory copy: `account=<name>` for one account, `within=<duration>` (default
-  `expire_warning`) for those that end within it, `kind=main|console|app`. A password has the
-  state `date` (with its date), `never` or `expired`; the answer holds no password and no hash.
+- `GET /v1/passwords/expiry` (scope `passwords:read`, which needs `allow_cidrs`; `admin` includes
+  it) lists the end of every password of the accounts of the directory copy for an external
+  notification system: `account=<name>` for one account, `within=<duration>` (default
+  `expire_warning`) for those that end within it, have ended or must be changed,
+  `kind=main|console|app`. Each password carries the login name, the identifier of the account
+  (`objectGUID` for `ad`, `entryUUID` in `standalone`, else the value of `id_attribute`), the kind,
+  the state `date` (with its date), `never`, `must_change` or `expired`; the answer holds no
+  password and no hash. Each account in an answer to a token is an entry of the log of actions
+  with personal data (`export`, `password_age`); a token with `passwords:read` is a recipient in
+  the processing notice and the register.
+
+### Passwords that must be changed
+
+A password in the state «must change» acts as one past its age (above): applications refuse it
+(`bind_fail{reason=must_change}`, the account is not locked), the user page and the console let the
+person in only to change it, and a new password clears the state. Two things put a password in it:
+
+- «Require a change» on the card of a user in the console (roles `operator` and `admin`; for an
+  account with a role in the console only `admin`), `aldapctl user require-change <account>
+  <main|console|app> [<profile>]` or `POST /v1/users/{account}/require-change`: event
+  `password_must_change{kind, cause: admin, by}`; a repeated request changes nothing.
+- A sign-in with a password of the list of breached passwords. After each accepted sign-in (a bind
+  of an application, the user page after the password, the console after the 2FA code) the core
+  compares the password with the list in force; a generated password of an application is not
+  compared. A match marks the password once (`password_breached{kind}`, no password or hash), and
+  `[vault.policy] breached_on_sign_in` decides what follows:
+  - `"warn"` (default): nothing is refused. The person sees a banner on the user page; the console
+    shows the mark on the card, the filter «In the breached list» of the list of passwords and a
+    tile on the overview; «Require a change» then puts the password in the state «must change». The
+    default warns because a person may not open the user page while the applications work.
+  - `"must_change"`: the password is put in the state «must change» at once
+    (`password_must_change{cause: breached}`); the sign-in of the user page or the console that
+    found it opens only the change, a bind is refused from the next one. Only from the
+    configuration file: the console cannot set it, and cannot change it while the file sets it.
+  - `"off"`: no comparison.
+
+  The channels of `[notify]` get only `breached_passwords_found{count}` (first match at once, the
+  rest of the hour at its end); `password_breached` and `password_must_change` name a person and
+  are an error of `aldap check` in the `events` of a channel.
+- The console changes `breached_on_sign_in` (`warn` or `off`) in the group `policy`.
 
 ### Links for setting a password
 

@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -285,12 +286,27 @@ func (c *controller) privacyBasis(_ context.Context) (privacy.Basis, error) {
 	}
 	labelRecipients(b.Recipients, b.Fields)
 	b.AppPasswords = appPasswordsUsed(d.cfg)
+	b.Notifiers = notifiersOf(d.cfg)
 	for _, ca := range d.copyAccounts() {
 		if ca.local && d.portalAllowed(v, &ca.acct) {
 			b.People++
 		}
 	}
 	return b, nil
+}
+
+// notifiersOf lists the API tokens of an external notification system:
+// those granted passwords:read (SPEC §31.9). An admin token is an
+// administrator's tool, not a recipient.
+func notifiersOf(cfg *config.Config) []string {
+	var out []string
+	for _, t := range cfg.API.Tokens {
+		if slices.Contains(t.Scopes, config.ScopePasswordsRead) {
+			out = append(out, t.Name)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // recipientsOf lists the profiles that give data to applications, by

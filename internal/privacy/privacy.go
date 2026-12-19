@@ -74,6 +74,11 @@ type Basis struct {
 	// AppPasswords tells that a profile takes passwords of applications
 	// (profile password other than "main", SPEC §31.7).
 	AppPasswords bool
+	// Notifiers are the names of the API tokens of an external
+	// notification system (scope passwords:read, SPEC §31.9): each
+	// receives the login name, the identifier of the account and the age
+	// of its passwords.
+	Notifiers []string
 	// People counts the people who can read the notice; -1 = unknown.
 	People int
 	// BackupDays is how long the data of a deleted person stays in the

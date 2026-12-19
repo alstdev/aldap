@@ -153,6 +153,7 @@ func (v settingsView) rows() []settingRow {
 			out = append(out, settingRow{key: setPolicy + k, value: strconv.FormatBool(eff), stored: *ptr != nil})
 		}
 		out = append(out, v.breachedRows()...)
+		out = append(out, v.onSignInRows()...)
 		out = append(out, v.ageRows()...)
 	}
 	out = append(out, settingRow{key: setLinkTTL, value: ttlText(v.Link.EffectiveS), stored: v.Link.StoredS != nil,
@@ -362,6 +363,8 @@ func cmdSettingsSet(s *session, _ []string) error {
 			return usagef("--set %q: expected KEY=VALUE", kv)
 		}
 		switch {
+		case key == setOnSignIn:
+			err = cur.applyOnSignIn(&want, key, value)
 		case strings.HasPrefix(key, setBreached):
 			err = cur.applyBreached(&want, &links, key, value)
 		case slices.Contains(ageKeys, key):

@@ -92,6 +92,17 @@ type LocalOptions struct {
 	// §31.9): kind is vault.AgeMain or vault.AgeApp(profile); nil =
 	// passwords have no age.
 	Expired func(key, kind string) bool
+	// MustChange reports a password of the account key that must be
+	// changed before anything else (SPEC §31.9), refused as an expired
+	// one; nil = none must.
+	MustChange func(key, kind string) bool
+	// SignedIn is called after a successful bind of the account key with
+	// the name name, with the password of kind (vault.AgeMain,
+	// vault.AgeApp(profile)) the bind presented,
+	// without the 2FA code, while the bind still holds it: the core
+	// checks it against the breached list (SPEC §31.9). It must not keep
+	// password; nil = no check.
+	SignedIn func(key, name, kind string, password []byte)
 	// Shadow returns the age of the password the profile accepts for
 	// the account key, for the attributes of shadow(5) (SPEC §31.9);
 	// false without a password; nil = no such attributes.
@@ -176,7 +187,7 @@ func (d *Directory) localBind(ctx context.Context, b *bindCtx, bn profile.BindNa
 		// Counted and cached as a refusal of an unknown name, under the
 		// key of the state; the event keeps the reason (SPEC §18.1).
 		b.guardReason = upstream.ReasonUnknownAccount
-		if state == upstream.ReasonPasswordExpired {
+		if state == upstream.ReasonPasswordExpired || state == upstream.ReasonMustChange {
 			b.password = d.ageKind(u.acct.Key())
 		}
 		return d.localRefuse(ctx, b, password, state)
@@ -251,20 +262,41 @@ func (d *Directory) localState(u *replicaUser, password []byte) (upstream.Reason
 	return upstream.ReasonNoLocalPassword, nil
 }
 
-// ageState is ReasonPasswordExpired when every password of the account
-// the profile takes is past its age (SPEC §31.9), else "": the refusals
-// are counted under the key of the state, so an application that keeps
-// sending the old password does not lock the account the person needs
-// to change it.
+// ageState is ReasonPasswordExpired or ReasonMustChange when every
+// password of the account the profile takes is past its age or must be
+// changed (SPEC §31.9), the reason of the first of them; else "": the
+// refusals are counted under the key of the state, so an application that
+// keeps sending the old password does not lock the account the person
+// needs to change it.
 func (d *Directory) ageState(key string, hasMain, hasApp bool) upstream.Reason {
-	expired := d.o.Local.Expired
-	if expired == nil {
-		return ""
+	var first upstream.Reason
+	for _, k := range []struct {
+		has  bool
+		kind string
+	}{{hasMain, vault.AgeMain}, {hasApp, vault.AgeApp(d.rules.Name)}} {
+		if !k.has {
+			continue
+		}
+		r := d.stale(key, k.kind)
+		if r == "" {
+			return ""
+		}
+		if first == "" {
+			first = r
+		}
 	}
-	mainOut := !hasMain || expired(key, vault.AgeMain)
-	appOut := !hasApp || expired(key, vault.AgeApp(d.rules.Name))
-	if mainOut && appOut {
+	return first
+}
+
+// stale is why the password of kind of the account key is refused
+// although it matches: ReasonPasswordExpired past its age,
+// ReasonMustChange when it must be changed, "" when it is accepted.
+func (d *Directory) stale(key, kind string) upstream.Reason {
+	if d.o.Local.Expired != nil && d.o.Local.Expired(key, kind) {
 		return upstream.ReasonPasswordExpired
+	}
+	if d.o.Local.MustChange != nil && d.o.Local.MustChange(key, kind) {
+		return upstream.ReasonMustChange
 	}
 	return ""
 }
@@ -391,10 +423,25 @@ func (d *Directory) localPassword(ctx context.Context, b *bindCtx, u *replicaUse
 			return res
 		}
 	}
-	if d.passwordExpired(key, which) {
-		// The state was read before the hash: the age ended since, or
-		// the profile takes either password and this one is past it.
-		b.password, b.reason = which, upstream.ReasonPasswordExpired
+	return d.localAccepted(b, u, which, pw)
+}
+
+// localAccepted finishes a bind whose password (and code) matched: the
+// state read before the hash is looked at again, then the activity is
+// recorded and the password is handed to SignedIn, which compares it with
+// the list of breached passwords (SPEC §31.9).
+func (d *Directory) localAccepted(b *bindCtx, u *replicaUser, which string, pw []byte) listener.Result {
+	key := u.acct.Key()
+	kind := vault.AgeMain
+	if which == vault.PasswordApp {
+		kind = vault.AgeApp(d.rules.Name)
+	}
+	if r := d.stale(key, kind); r != "" {
+		// The state was read before the hash: the age ended or a change
+		// was asked for since, or the profile takes either password and
+		// this one is refused. The guard counts it as an expired one:
+		// the account is not locked.
+		b.password, b.reason, b.guardReason = which, r, upstream.ReasonPasswordExpired
 		return invalidCredentials
 	}
 	b.upstreamDN, b.via = u.up, viaLocal
@@ -402,22 +449,12 @@ func (d *Directory) localPassword(ctx context.Context, b *bindCtx, u *replicaUse
 		d.o.Local.Activity(key)
 	}
 	if which == vault.PasswordApp {
-		lp.TouchApp(key, d.rules.Name)
+		d.o.Local.Passwords.TouchApp(key, d.rules.Name)
+	}
+	if d.o.Local.SignedIn != nil {
+		d.o.Local.SignedIn(key, u.acct.Name(), kind, pw)
 	}
 	return listener.Success
-}
-
-// passwordExpired reports the password which (vault.PasswordMain or
-// vault.PasswordApp) of the account key past its age.
-func (d *Directory) passwordExpired(key, which string) bool {
-	expired := d.o.Local.Expired
-	switch {
-	case expired == nil:
-		return false
-	case which == vault.PasswordApp:
-		return expired(key, vault.AgeApp(d.rules.Name))
-	}
-	return expired(key, vault.AgeMain)
 }
 
 // checkPassword checks pw against the passwords the profile takes (SPEC

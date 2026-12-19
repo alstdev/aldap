@@ -5,6 +5,7 @@ package main
 // the end of the age of each password.
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -13,9 +14,12 @@ import (
 
 	"aldap/internal/api"
 	"aldap/internal/config"
+	"aldap/internal/dirstate"
+	"aldap/internal/privacy"
 	"aldap/internal/store"
 	"aldap/internal/vault"
 	"aldap/internal/vdir"
+	"aldap/internal/webapi"
 )
 
 // ageLimits are the limits of the age in force; 0 = no limit.
@@ -23,6 +27,8 @@ type ageLimits struct {
 	Main, Console, Warning time.Duration
 	// Apps holds every profile that takes a password of its application.
 	Apps map[string]time.Duration
+	// OnSignIn is breached_on_sign_in in force (SPEC §31.9).
+	OnSignIn string
 }
 
 // age returns the limit of kind.
@@ -59,7 +65,33 @@ func withAgeOverride(l ageLimits, o vault.PolicyOverride) ageLimits {
 	if o.ExpireWarning != nil {
 		l.Warning = time.Duration(*o.ExpireWarning) * time.Second
 	}
+	if o.BreachedOnSignIn != nil && consoleOnSignIn(l.OnSignIn, *o.BreachedOnSignIn) {
+		l.OnSignIn = *o.BreachedOnSignIn
+	}
 	return l
+}
+
+// consoleOnSignIn reports whether the console may put stored in place of
+// file for breached_on_sign_in: only warn or off, and never in place of
+// must_change, which comes only from the configuration file (SPEC §31.9).
+func consoleOnSignIn(file, stored string) bool {
+	return file != config.BreachedOnSignInMustChange &&
+		(stored == config.BreachedOnSignInWarn || stored == config.BreachedOnSignInOff)
+}
+
+// checkOnSignIn checks breached_on_sign_in the console keeps; cur is the
+// value stored now. A value sent back unchanged passes.
+func checkOnSignIn(cfg *config.Config, o, cur vault.PolicyOverride) error {
+	if o.BreachedOnSignIn == nil || (cur.BreachedOnSignIn != nil && *cur.BreachedOnSignIn == *o.BreachedOnSignIn) {
+		return nil
+	}
+	if cfg.Vault.Policy.BreachedOnSignIn == config.BreachedOnSignInMustChange {
+		return fmt.Errorf("%w: vault.policy.breached_on_sign_in = \"must_change\" in the file: the console cannot change it", api.ErrBadRequest)
+	}
+	if !consoleOnSignIn("", *o.BreachedOnSignIn) {
+		return fmt.Errorf("%w: vault.policy.breached_on_sign_in: must be warn or off; must_change is set only in the file", api.ErrBadRequest)
+	}
+	return nil
 }
 
 // ageLimitsOf are the limits in force under cfg; false when the values
@@ -67,11 +99,11 @@ func withAgeOverride(l ageLimits, o vault.PolicyOverride) ageLimits {
 // Outside vault and standalone passwords have no age.
 func (v *vaultState) ageLimitsOf(cfg *config.Config) (ageLimits, bool) {
 	p := cfg.Vault.Policy
-	l := ageLimits{Warning: p.ExpireWarning.D(), Apps: map[string]time.Duration{}}
+	l := ageLimits{Warning: p.ExpireWarning.D(), Apps: map[string]time.Duration{}, OnSignIn: config.BreachedOnSignInOff}
 	if cfg.Server.Mode != "vault" && cfg.Server.Mode != "standalone" {
 		return l, true
 	}
-	l.Main, l.Console = p.MaxAge.D(), p.ConsoleMaxAge.D()
+	l.Main, l.Console, l.OnSignIn = p.MaxAge.D(), p.ConsoleMaxAge.D(), p.BreachedOnSignIn
 	for name, prof := range cfg.Profiles {
 		if prof.Password == config.PasswordPerProfile || prof.Password == config.PasswordMainOrProfile {
 			l.Apps[name] = prof.AppPasswordMaxAge.D()
@@ -175,15 +207,21 @@ func (v *vaultState) setAt(key, kind string) (time.Time, error) {
 }
 
 // mustChange reports that the own password of the account must be
-// changed before anything else: it breaks the policy, is breached
-// (vault.MustChange) or is past its age (expired).
-func (v *vaultState) mustChange(key string) (must, expired bool, err error) {
+// changed before anything else and why: webapi.CauseExpired past its age,
+// CauseAdmin or CauseBreached (SPEC §31.9), "" when it breaks the policy
+// or is breached as an imported or kept password (vault.MustChange).
+func (v *vaultState) mustChange(key string) (must bool, cause string, err error) {
 	must, err = v.pw.MustChange(key)
 	if err != nil {
-		return false, false, err
+		return false, "", err
 	}
-	expired = v.passwordExpired(key, vault.AgeMain)
-	return must || expired, expired, nil
+	if v.passwordExpired(key, vault.AgeMain) {
+		return true, webapi.CauseExpired, nil
+	}
+	if f, err := v.pw.FlagsOf(key, vault.AgeMain); err == nil && f.Required != "" {
+		return true, f.Required, nil
+	}
+	return must, "", nil
 }
 
 // ageOf is when the age of a password of kind set at set ends and its
@@ -238,9 +276,11 @@ func checkAgeSettings(o vault.PolicyOverride) error {
 }
 
 // PasswordExpiry implements api.PasswordAges: when the age of each
-// password ends (SPEC §31.9). Only the accounts of the copy: another one
-// has no access to sign in with.
-func (c *controller) PasswordExpiry(q api.ExpiryQuery) (api.PasswordExpiryList, error) {
+// password ends and which must be changed (SPEC §31.9). Only the accounts
+// of the copy: another one has no access to sign in with. Each account a
+// client of the API receives is an entry of the log of actions with
+// personal data (SPEC §27.6).
+func (c *controller) PasswordExpiry(ctx context.Context, q api.ExpiryQuery) (api.PasswordExpiryList, error) {
 	out := api.PasswordExpiryList{Passwords: []api.PasswordExpiry{}}
 	d := c.daemon()
 	v, l, err := d.ageStore()
@@ -252,46 +292,80 @@ func (c *controller) PasswordExpiry(q api.ExpiryQuery) (api.PasswordExpiryList, 
 		kinds[kind] = true
 		out.On = out.On || limit > 0
 	}
-	key := ""
+	now := vaultClock()
+	f := expiryFilter{q: q, limit: now.Add(l.Warning)}
+	if q.Within != nil {
+		f.limit = now.Add(*q.Within)
+	}
 	if q.Account != "" {
 		ca, err := d.findCopyAccount(q.Account)
 		if err != nil {
 			return out, err
 		}
-		key = ca.acct.Key()
+		f.key = ca.acct.Key()
 	}
 	set, err := v.pw.SetTimes(kinds)
 	if err != nil {
 		return out, vaultAPIError(err)
 	}
-	names := d.copyNames()
-	now := vaultClock()
-	within := l.Warning
-	if q.Within != nil {
-		within = *q.Within
-	}
+	refs := d.copyRefs()
+	sent := map[string]bool{}
 	for _, s := range set {
-		name, ok := names[s.Key]
+		ref, ok := refs[s.Key]
 		if !ok {
 			continue
 		}
-		e, state := v.expiryOf(l, s, name, now)
-		switch state {
-		case vault.AgeExpired:
-			out.Expired++
-		case vault.AgeExpiring:
-			out.Expiring++
+		e, state := v.expiryOf(l, s, ref, now, q.Console)
+		countExpiry(&out, e, state)
+		if f.keeps(s.Key, e) {
+			out.Passwords = append(out.Passwords, e)
+			sent[s.Key] = true
 		}
-		if (q.Kind != "" && q.Kind != e.Kind) || (key != "" && s.Key != key) {
-			continue
-		}
-		if (key == "" || q.Within != nil) && !endsWithin(e, now.Add(within)) {
-			continue
-		}
-		out.Passwords = append(out.Passwords, e)
 	}
 	slices.SortFunc(out.Passwords, comparePasswordExpiry)
+	if privacy.ActorOf(ctx).Role == privacy.RoleAPI {
+		for key := range sent {
+			d.recordData(ctx, key, privacy.LogEntry{Action: privacy.ActExport, What: []string{whatPasswordAge}})
+		}
+	}
 	return out, nil
+}
+
+// expiryFilter keeps the entries an api.ExpiryQuery asks for: key is the
+// account it names, limit the end of the period.
+type expiryFilter struct {
+	q     api.ExpiryQuery
+	key   string
+	limit time.Time
+}
+
+func (f expiryFilter) keeps(key string, e api.PasswordExpiry) bool {
+	if (f.q.Kind != "" && f.q.Kind != e.Kind) || (f.key != "" && key != f.key) {
+		return false
+	}
+	if f.q.Breached {
+		return e.Breached
+	}
+	if f.key != "" && f.q.Within == nil {
+		return true
+	}
+	return endsWithin(e, f.limit)
+}
+
+// countExpiry counts e in out by its state: an ended age first, then a
+// change asked for, then an age that ends within the warning period.
+func countExpiry(out *api.PasswordExpiryList, e api.PasswordExpiry, state string) {
+	switch {
+	case e.State == api.AgeExpired:
+		out.Expired++
+	case e.State == api.AgeMustChange:
+		out.MustChange++
+	case state == vault.AgeExpiring:
+		out.Expiring++
+	}
+	if e.Breached {
+		out.Breached++
+	}
 }
 
 // ageStore is the store of own passwords and the limits of the age in
@@ -311,40 +385,61 @@ func (d *daemon) ageStore() (*vaultState, ageLimits, error) {
 	return v, l, nil
 }
 
-// copyNames are the names of the accounts of the directory copy by key.
-func (d *daemon) copyNames() map[string]string {
-	names := map[string]string{}
+// accountRef names an account of the copy in the list of the age: its
+// name and its identifier in the directory.
+type accountRef struct {
+	name, id string
+}
+
+// copyRefs are the accounts of the directory copy by key.
+func (d *daemon) copyRefs() map[string]accountRef {
+	refs := map[string]accountRef{}
 	for _, ca := range d.copyAccounts() {
 		if k := ca.acct.Key(); k != "" {
-			names[k] = ca.acct.Name()
+			refs[k] = accountRef{name: ca.acct.Name(), id: accountID(ca.acct)}
 		}
 	}
-	return names
+	return refs
+}
+
+// accountID is the identifier of the account in the directory:
+// objectGUID as a UUID (ad), else the value of id_attribute, entryUUID in
+// the own directory (standalone); "" for an account keyed by its DN.
+func accountID(a dirstate.Account) string {
+	if len(a.GUID) == 16 {
+		return dirstate.GUIDString([]byte(a.GUID))
+	}
+	return a.ID
 }
 
 // expiryOf is the entry of the list for the password s of the account
-// name and the state of its age (vault.AgeOK without a limit).
-func (v *vaultState) expiryOf(l ageLimits, s vault.SetTime, name string, now time.Time) (api.PasswordExpiry, string) {
-	e := api.PasswordExpiry{Account: name, Kind: s.Kind, State: api.AgeNever}
+// ref and the state of its age (vault.AgeOK without a limit). The mark of
+// a breached password is shown to the console only.
+func (v *vaultState) expiryOf(l ageLimits, s vault.SetTime, ref accountRef, now time.Time, console bool) (api.PasswordExpiry, string) {
+	e := api.PasswordExpiry{Account: ref.name, ID: ref.id, Kind: s.Kind, State: api.AgeNever, Breached: console && s.Flags.Breached}
 	if p, ok := vault.AgeProfile(s.Kind); ok {
 		e.Kind, e.Profile = api.AgeKindApp, p
 	}
-	if l.age(s.Kind).Max == 0 {
-		return e, vault.AgeOK
+	state := vault.AgeOK
+	if l.age(s.Kind).Max > 0 {
+		end, st := v.expires(l, s.Kind, s.Set, now)
+		end = end.UTC()
+		e.Date, e.State, state = &end, api.AgeDate, st
+		if st == vault.AgeExpired {
+			e.State = api.AgeExpired
+		}
 	}
-	end, state := v.expires(l, s.Kind, s.Set, now)
-	end = end.UTC()
-	e.Date, e.State = &end, api.AgeDate
-	if state == vault.AgeExpired {
-		e.State = api.AgeExpired
+	if e.State != api.AgeExpired && s.Flags.Required != "" {
+		e.State = api.AgeMustChange
 	}
 	return e, state
 }
 
-// endsWithin reports a password past its age or ending by limit.
+// endsWithin reports a password past its age, one that must be changed
+// or one whose age ends by limit.
 func endsWithin(e api.PasswordExpiry, limit time.Time) bool {
 	switch e.State {
-	case api.AgeExpired:
+	case api.AgeExpired, api.AgeMustChange:
 		return true
 	case api.AgeDate:
 		return !e.Date.After(limit)

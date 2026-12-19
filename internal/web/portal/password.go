@@ -61,11 +61,11 @@ type newPage struct {
 	// TOTP is true on the page of a change of the password when the
 	// account has an authenticator application: the form asks for a code.
 	TOTP bool
-	// Required is true on the page of a password that must be changed:
-	// the page says why. Expired marks a Required password whose age
-	// ended: work applications no longer accept it.
-	Required bool
-	Expired  bool
+	// Why is set on the page of a password that must be changed and says
+	// why: its age ended, an administrator asked for a change, it was
+	// found in the list of breached passwords or it does not meet the
+	// password rules.
+	Why string
 	// view is the template of the page: the new password or its change.
 	view string
 }
@@ -340,8 +340,29 @@ func (h *Handler) firstPassword(w http.ResponseWriter, r *http.Request, who core
 	}
 	base.CSRF = who.CSRF
 	p := h.buildNew(base, pathNew, sess.Account, "")
-	p.Required, p.Expired = sess.Required, sess.Expired
+	if sess.Required {
+		p.Why = p.T(requiredKey(sess))
+	}
 	return p, true
+}
+
+// requiredKeys say why a password must be changed, by the cause the core
+// gives.
+var requiredKeys = map[string]string{
+	core.CauseExpired: "portal.new.expired", core.CauseAdmin: "portal.new.required_admin", core.CauseBreached: "portal.new.required_breached",
+}
+
+// requiredKey is the text of why a password must be changed; without a
+// known cause, a password whose age ended or one that does not meet the
+// password rules.
+func requiredKey(sess core.PortalSession) string {
+	if key, ok := requiredKeys[sess.Cause]; ok {
+		return key
+	}
+	if sess.Expired {
+		return "portal.new.expired"
+	}
+	return "portal.new.required"
 }
 
 func (h *Handler) newPassword(w http.ResponseWriter, r *http.Request) {

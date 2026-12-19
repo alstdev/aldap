@@ -171,6 +171,9 @@ account is the envelope field `account`.
 | `self_enrolled` | medium | `profile`: the profile whose transition period let the account sign in to the user page with the password of the directory and set its own |
 | `app_password_set` | low | `kind`: `generated` (made by ALDAP and shown once) or `own` (chosen by the person); envelope `profile`: the application (SPEC §31) |
 | `app_password_revoked` | medium | `by`: who revoked the password of the application; envelope `profile` |
+| `password_breached` | medium | `kind`: `main`, `console` or `app` (envelope `profile`): a sign-in that was accepted found the password in the list of breached passwords; once per password, a new password clears the mark (SPEC §31.9). Never the password or its hash. Not for channels of `[notify]` |
+| `password_must_change` | medium | `kind`, `cause`: `admin` (with `by`, «Require a change» in the console, `aldapctl user require-change` or the API) or `breached` (`breached_on_sign_in = "must_change"`); the password must be changed before its next use. Not for channels of `[notify]` |
+| `breached_passwords_found` | medium | `count`: passwords newly found in the list of breached passwords; no account. The first one is sent at once, the others of the hour in one event at its end. The only one of the three for channels of `[notify]` |
 
 A refused change of the own password over LDAP sends `op_denied` with `data.op` (`password_modify`,
 `modify`) and `data.reason`: `totp` (a profile with 2FA), `no_tls`, `service_account`, `not_bound`,
@@ -193,7 +196,8 @@ password of the application yet; it counts like `no_local_password`.
 `password_expired`: the password is past its age (`[vault.policy] max_age`,
 `profile.<name>.app_password_max_age`; docs/vault.md, «Password age»), with `data.password`. It does
 not lock the account, so an application that keeps sending the old password does not keep the
-person from changing it on the user page.
+person from changing it on the user page. `must_change`, also with `data.password`: the password must
+be changed before its next use (`password_must_change`); it does not lock the account either.
 
 ## Web sign-in events
 
@@ -227,7 +231,8 @@ SPEC §21.1, §21.7 (docs/web-api.md). The address is the one of the administrat
 
 `action` is one of `block`, `unblock`, `link_create`, `link_revoke`, `totp_reset`,
 `app_password_revoke` (passwords of applications of an account revoked in the console; the
-event `app_password_revoked` names each), `unlock`, `transition_set`, `transition_reset`, `admin_link_create`, `settings_change`, `sync_approve`,
+event `app_password_revoked` names each), `require_change` (a new password of an account asked
+for before its next use; the event `password_must_change` names the kind), `unlock`, `transition_set`, `transition_reset`, `admin_link_create`, `settings_change`, `sync_approve`,
 `sync_reject`, and for the own directory (`server.mode = standalone`) `dir_create`, `dir_update`,
 `dir_delete`, `dir_restore`, `dir_bulk`, `dir_import`, `dir_capture_set`, `dir_capture_reset`,
 and for personal data (`server.mode = vault` or `standalone`) `notice_draft` (the draft of the data

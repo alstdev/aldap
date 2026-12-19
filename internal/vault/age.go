@@ -144,6 +144,8 @@ type SetTime struct {
 	// Kind is AgeMain, AgeConsole or AgeApp(profile).
 	Kind string
 	Set  time.Time
+	// Flags are the marks of the password.
+	Flags Flags
 }
 
 // SetTimes lists when every password of a kind in kinds was set, by
@@ -153,6 +155,7 @@ func (v *Vault) SetTimes(kinds map[string]bool) ([]SetTime, error) {
 	var out []SetTime
 	type setOnly struct {
 		Set time.Time `json:"set"`
+		passwordFlags
 	}
 	walk := func(bucket, kind string) error {
 		if !kinds[kind] {
@@ -161,7 +164,7 @@ func (v *Vault) SetTimes(kinds map[string]bool) ([]SetTime, error) {
 		return v.st.ForEach(bucket, func(key string, raw []byte) error {
 			var r setOnly
 			if json.Unmarshal(raw, &r) == nil && !r.Set.IsZero() {
-				out = append(out, SetTime{Key: key, Kind: kind, Set: r.Set})
+				out = append(out, SetTime{Key: key, Kind: kind, Set: r.Set, Flags: r.public()})
 			}
 			return nil
 		})
@@ -179,7 +182,7 @@ func (v *Vault) SetTimes(kinds map[string]bool) ([]SetTime, error) {
 		if json.Unmarshal(raw, &r) == nil {
 			for name, p := range r.Profiles {
 				if kind := AgeApp(name); kinds[kind] && !p.Set.IsZero() {
-					out = append(out, SetTime{Key: key, Kind: kind, Set: p.Set})
+					out = append(out, SetTime{Key: key, Kind: kind, Set: p.Set, Flags: p.public()})
 				}
 			}
 		}

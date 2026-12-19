@@ -216,3 +216,108 @@ func first(e listener.Entry, name string) string {
 	}
 	return ""
 }
+
+// TestMustChange_Bind covers TESTING 252: a password that must be changed
+// is refused as an expired one (bind_fail{reason=must_change} with the
+// password), under the key of the state, so the account is not locked; the
+// other password of main_or_per_profile still works.
+func TestMustChange_Bind(t *testing.T) {
+	tests := []struct {
+		name     string
+		password string
+		must     []string
+		send     string
+		reason   upstream.Reason
+		data     string
+	}{
+		{"main", config.PasswordMain, []string{vault.AgeMain}, ownPW, upstream.ReasonMustChange, vault.PasswordMain},
+		{"per_profile", config.PasswordPerProfile, []string{vault.AgeApp("app")}, appPW, upstream.ReasonMustChange, vault.PasswordApp},
+		{"either, main must, app sent", config.PasswordMainOrProfile, []string{vault.AgeMain}, appPW, "", ""},
+		{"either, main must, main sent", config.PasswordMainOrProfile, []string{vault.AgeMain}, ownPW, upstream.ReasonMustChange, vault.PasswordMain},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			f, fl := localFixture(t, func(p *config.Profile) { p.Password = tc.password })
+			must := &expiredSet{set: map[string]bool{}}
+			f.d.o.Local.MustChange = must.expired
+			alice := f.key(t, "alice.adams")
+			fl.pw[alice] = ownPW
+			if tc.password != config.PasswordMain {
+				fl.app[alice+"/app"] = appPW
+			}
+			for _, k := range tc.must {
+				must.mark(alice, k, true)
+			}
+			for range 12 { // more than the failures that lock an account
+				res, reason, _ := f.bindAs(t, "alice.adams", tc.send)
+				if tc.reason == "" {
+					if res.Code != ldap.LDAPResultSuccess {
+						t.Fatalf("refused: %v %q", res, reason)
+					}
+					return
+				}
+				if res.Code != ldap.LDAPResultInvalidCredentials || (reason != string(tc.reason) && reason != "") {
+					t.Fatalf("result %v, reason %q, want %q", res, reason, tc.reason)
+				}
+			}
+			ev := f.ev.last(events.BindFail)
+			if got, _ := ev.Data["password"].(string); ev.Reason != string(tc.reason) || got != tc.data {
+				t.Errorf("event %q, data.password = %q; want %q, %q", ev.Reason, got, tc.reason, tc.data)
+			}
+			// Changed: accepted at once, the account was not locked.
+			for _, k := range tc.must {
+				must.mark(alice, k, false)
+			}
+			if res, reason, _ := f.bindAs(t, "alice.adams", tc.send); res.Code != ldap.LDAPResultSuccess {
+				t.Fatalf("after the change: %v %q", res, reason)
+			}
+		})
+	}
+}
+
+// TestSignedIn_Bind: the core gets the password of a successful bind,
+// without the 2FA code and with its kind, to check it against the breached
+// list (SPEC §31.9); a refused bind is never passed.
+func TestSignedIn_Bind(t *testing.T) {
+	type call struct{ key, kind, pw string }
+	tests := []struct {
+		name     string
+		password string
+		totp     bool
+		send     string
+		want     []call
+	}{
+		{"main", config.PasswordMain, false, ownPW, []call{{kind: vault.AgeMain, pw: ownPW}}},
+		{"main with a code", config.PasswordMain, true, ownPW + "123456", []call{{kind: vault.AgeMain, pw: ownPW}}},
+		{"wrong code", config.PasswordMain, true, ownPW + "654321", nil},
+		{"wrong password", config.PasswordMain, false, "not-the-password", nil},
+		{"application", config.PasswordMainOrProfile, false, appPW, []call{{kind: vault.AgeApp("app"), pw: appPW}}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			f, fl := localFixture(t, func(p *config.Profile) {
+				p.Password = tc.password
+				if tc.totp {
+					p.SecondFactor = "totp"
+				}
+			})
+			var got []call
+			f.d.o.Local.SignedIn = func(key, name, kind string, password []byte) {
+				if name != "alice.adams" {
+					t.Errorf("name %q", name)
+				}
+				got = append(got, call{key, kind, string(password)})
+			}
+			alice := f.key(t, "alice.adams")
+			fl.pw[alice], fl.code[alice] = ownPW, "123456"
+			fl.app[alice+"/app"] = appPW
+			f.bindAs(t, "alice.adams", tc.send)
+			for i := range tc.want {
+				tc.want[i].key = alice
+			}
+			if len(got) != len(tc.want) || (len(got) == 1 && got[0] != tc.want[0]) {
+				t.Fatalf("calls %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}

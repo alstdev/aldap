@@ -58,8 +58,11 @@ var errUnlocked = errors.New("store already unlocked")
 type vaultState struct {
 	// ageCfg is the configuration the age of passwords follows and
 	// ageNow the limits in force (age.go).
-	ageCfg  atomic.Pointer[config.Config]
-	ageNow  atomic.Pointer[ageLimits]
+	ageCfg atomic.Pointer[config.Config]
+	ageNow atomic.Pointer[ageLimits]
+	// found counts the breached passwords found at sign-ins for the
+	// channels (signin.go).
+	found   breachedFound
 	ev      events.Sink
 	secrets secret.Resolver
 	now     func() time.Time
@@ -269,6 +272,7 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 		return fail(err)
 	}
 	v.configureAges(cfg)
+	v.startFound()
 	log.Info("store opened", "dir", cfg.Store.Dir, "schema", st.Schema(), "locked", st.Locked())
 	return v, nil
 }
@@ -788,7 +792,8 @@ func (d *daemon) withStore(name string, p *config.Profile, o vdir.Options) vdir.
 			// until migration.capture_until (SPEC §26.3).
 			o.Access = &vdir.AccessOptions{Own: true, Keys: ownKeys}
 			o.Local = &vdir.LocalOptions{Passwords: v.pw, Transition: func() time.Time { return time.Time{} }, Capture: d.capturer(), Change: d.passwordChanger(),
-				Activity: func(key string) { v.touch(key, false) }, Expired: v.passwordExpired, Shadow: v.shadowAge(name, p.Password)}
+				Activity: func(key string) { v.touch(key, false) }, Expired: v.passwordExpired, MustChange: v.passwordRequired,
+				SignedIn: v.signedIn, Shadow: v.shadowAge(name, p.Password)}
 			return o
 		case v.vaultMode():
 			up, keys := p.Upstream, v.keys
@@ -799,7 +804,8 @@ func (d *daemon) withStore(name string, p *config.Profile, o vdir.Options) vdir.
 		if v.pw != nil && p.Auth == "local" {
 			pw, configured := v.pw, p.Transition()
 			o.Local = &vdir.LocalOptions{Passwords: pw, Transition: func() time.Time { return pw.Transition(name, configured) },
-				Activity: func(key string) { v.touch(key, false) }, Expired: v.passwordExpired, Shadow: v.shadowAge(name, p.Password)}
+				Activity: func(key string) { v.touch(key, false) }, Expired: v.passwordExpired, MustChange: v.passwordRequired,
+				SignedIn: v.signedIn, Shadow: v.shadowAge(name, p.Password)}
 		}
 	}
 	return o

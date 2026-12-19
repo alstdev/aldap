@@ -78,6 +78,17 @@ const (
 	// AppPasswordRevoked reports a password of an application revoked by
 	// the person, an administrator or a reset of the own password.
 	AppPasswordRevoked = "app_password_revoked"
+	// PasswordBreached reports a password found in the list of breached
+	// passwords at a sign-in (SPEC §31.9): the account, the kind and the
+	// profile, never the password; once per password.
+	PasswordBreached = "password_breached"
+	// PasswordMustChange reports a password that must be changed before
+	// anything else: the kind, the cause (admin, breached) and the
+	// administrator.
+	PasswordMustChange = "password_must_change"
+	// BreachedPasswordsFound is the only notice of breached passwords for
+	// the channels: how many were found, without names.
+	BreachedPasswordsFound = "breached_passwords_found"
 	// PasswordCaptured reports a password the directory an account was
 	// moved from accepted at a sign-in, kept as its own password (SPEC
 	// §26.3).

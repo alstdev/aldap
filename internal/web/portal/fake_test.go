@@ -65,6 +65,8 @@ type fakeCore struct {
 	// changed; expired, of one whose age ended.
 	required bool
 	expired  bool
+	// cause says why a required password must be changed.
+	cause string
 	// signedIn is true while the session exists.
 	signedIn bool
 	account  core.PortalAccount
@@ -288,7 +290,7 @@ func (f *fakeCore) PortalSession(_ context.Context, who core.Caller) (core.Porta
 		return core.PortalSession{}, err
 	}
 	return core.PortalSession{Account: testUser, Step: f.step, Required: f.required && f.step == core.StepSetPassword,
-		Expired: f.expired && f.required && f.step == core.StepSetPassword, Expires: testNow.Add(15 * time.Minute)}, nil
+		Expired: f.expired && f.required && f.step == core.StepSetPassword, Expires: testNow.Add(15 * time.Minute), Cause: f.causeOf()}, nil
 }
 
 func (f *fakeCore) PortalLogout(_ context.Context, who core.Caller) error {
@@ -392,7 +394,7 @@ func (f *fakeCore) PortalNoticeAck(_ context.Context, who core.Caller, version i
 	}
 	f.read, f.step, f.next = version, f.next, ""
 	return core.PortalSession{Account: testUser, Step: f.step, Required: f.required && f.step == core.StepSetPassword,
-		Expired: f.expired && f.required && f.step == core.StepSetPassword, Expires: testNow.Add(15 * time.Minute)}, nil
+		Expired: f.expired && f.required && f.step == core.StepSetPassword, Expires: testNow.Add(15 * time.Minute), Cause: f.causeOf()}, nil
 }
 
 func (f *fakeCore) PortalLinkPassword(_ context.Context, who core.Caller, username, link, password, code string) error {
@@ -895,3 +897,12 @@ func (f *fakeCore) PortalAppRevoke(_ context.Context, who core.Caller, profile, 
 
 // ptr returns a pointer to v.
 func ptr[T any](v T) *T { return &v }
+
+// causeOf is the cause of a set_password step of a password that must be
+// changed; "" otherwise.
+func (f *fakeCore) causeOf() string {
+	if !f.required || f.step != core.StepSetPassword {
+		return ""
+	}
+	return f.cause
+}

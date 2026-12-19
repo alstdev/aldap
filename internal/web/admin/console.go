@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"aldap/internal/web/core"
+	"aldap/internal/web/ui"
 )
 
 // consoleView is the console sign-in of an account with a role, on its
@@ -20,6 +21,14 @@ type consoleView struct {
 	Link string
 	// CanLink: the role admin creates console links.
 	CanLink bool
+	// Marks mark a console password that must be changed and one found
+	// in the list of breached passwords; RequireHref opens the
+	// confirmation of «Require a change», empty when the card offers
+	// none (the role admin only, SPEC §31.9). MarkNote says what the
+	// marks mean.
+	Marks       []ui.Chip
+	MarkNote    string
+	RequireHref string
 }
 
 // Origins of a 2FA secret.
@@ -65,6 +74,18 @@ func (h *Handler) console(r *http.Request, p *userPage, card *core.UserCard) {
 	}
 	if a.Link != nil {
 		v.Link = p.T("admins.app.link", "time", cat.ClockOrDay(a.Link.Expires, p.Now))
+	}
+	if m := card.ConsolePassword; m != nil && a.ConsolePasswordApplies {
+		v.Marks = markChips(p.panelPage, *m, false)
+		switch {
+		case m.Required != "":
+			v.MarkNote = p.T("console.password.required_note")
+		case m.Breached:
+			v.MarkNote = p.T("console.password.breached_note")
+		}
+		if p.Vault() && p.Admin() && !p.Left && m.Required == "" {
+			v.RequireHref = requireHref(p.Href, core.AgeKindConsole, "")
+		}
 	}
 	p.Console = v
 }

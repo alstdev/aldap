@@ -168,6 +168,18 @@ type UserCard struct {
 	CaptureUntil *time.Time `json:"capture_until,omitempty"`
 	// AppPasswords are the passwords of applications of the account.
 	AppPasswords []UserAppPassword `json:"app_passwords,omitempty"`
+	// ConsolePassword holds the marks of the console password; nil
+	// without one.
+	ConsolePassword *PasswordMarks `json:"console_password,omitempty"`
+}
+
+// PasswordMarks are the marks of one password.
+type PasswordMarks struct {
+	// Breached: found in the list of breached passwords at a sign-in.
+	Breached bool `json:"breached,omitempty"`
+	// Required is CauseAdmin or CauseBreached: the password must be
+	// changed before its next use.
+	Required string `json:"required,omitempty"`
 }
 
 // UserAppPassword is a password of an application of an account; never
@@ -182,6 +194,7 @@ type UserAppPassword struct {
 	Last *time.Time `json:"last,omitempty"`
 	// Unused: the application no longer takes it.
 	Unused bool `json:"unused"`
+	PasswordMarks
 }
 
 // Origins of an own password.
@@ -195,6 +208,7 @@ type PasswordInfo struct {
 	Via        string `json:"via,omitempty"`
 	Imported   bool   `json:"imported,omitempty"`
 	MustChange bool   `json:"must_change,omitempty"`
+	PasswordMarks
 }
 
 // EventQuery selects records of the event buffer.
@@ -280,6 +294,8 @@ type PolicyOverride struct {
 	MaxAge        *int64 `json:"max_age_s,omitempty"`
 	ConsoleMaxAge *int64 `json:"console_max_age_s,omitempty"`
 	ExpireWarning *int64 `json:"expire_warning_s,omitempty"`
+	// BreachedOnSignIn is warn or off (BreachedSettings.OnSignIn).
+	BreachedOnSignIn *string `json:"breached_on_sign_in,omitempty"`
 }
 
 // PolicySettings is the password policy: the configuration, the values

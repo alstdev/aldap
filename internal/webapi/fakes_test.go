@@ -57,8 +57,10 @@ type fakeAdmin struct {
 	// pendingPassword is the console password of the first step of a
 	// link.
 	pendingPassword string
-	// expired: the console password is past its age.
+	// expired: the console password is past its age; cause: it must be
+	// changed for another reason (CauseAdmin, CauseBreached).
 	expired bool
+	cause   string
 }
 
 // fakeDir is a Directory that follows the order of SPEC §19.2 over a map
@@ -147,7 +149,7 @@ func (d *fakeDir) AdminSignIn(_ context.Context, name, password, code string) (S
 		return SignIn{Reason: ReasonTOTPInvalid, Checked: true}, nil
 	}
 	a.last = step
-	return SignIn{Admin: DirAdmin{Key: a.key, Name: a.name, Role: a.role}, Checked: true, Expired: a.expired}, nil
+	return SignIn{Admin: DirAdmin{Key: a.key, Name: a.name, Role: a.role}, Checked: true, Expired: a.expired, Cause: a.cause}, nil
 }
 
 func (d *fakeDir) AdminCode(key, code string) bool {
@@ -299,7 +301,7 @@ func (d *fakeDir) ConsolePasswordChange(_ context.Context, key, current, code, p
 	if !ok {
 		return ErrCode
 	}
-	a.password, a.last, a.expired = password, step, false
+	a.password, a.last, a.expired, a.cause = password, step, false, ""
 	return nil
 }
 
@@ -391,6 +393,10 @@ func (p *fakePanel) UserAppPasswordRevoke(_ context.Context, account, profile, b
 		return 2, p.note("app-revoke %s all by %s", account, by)
 	}
 	return 1, p.note("app-revoke %s %s by %s", account, profile, by)
+}
+
+func (p *fakePanel) UserRequireChangeAs(_ context.Context, account, kind, profile, by, role string) error {
+	return p.note("require-change %s %s %s by %s as %s", account, kind, profile, by, role)
 }
 
 func (p *fakePanel) Locks() []Lock {
@@ -528,9 +534,10 @@ type fakeUser struct {
 	dirPassword string
 	transition  bool
 	// required marks a password that must be changed; expired, one past
-	// its age.
+	// its age; cause, why else (CauseAdmin, CauseBreached).
 	required bool
 	expired  bool
+	cause    string
 	noAccess bool
 	secret   []byte
 	enrolled bool
@@ -645,9 +652,9 @@ func (p *fakePortal) PortalSignIn(ctx context.Context, name, password string) (U
 	case u.console && !u.enrolled:
 		return UserSignIn{Reason: ReasonTOTPRequired, Checked: true}, nil
 	case u.enrolled:
-		return UserSignIn{User: user, Checked: true, Step: StepTOTP, Required: u.required, Expired: u.required && u.expired}, nil
+		return UserSignIn{User: user, Checked: true, Step: StepTOTP, Required: u.required, Expired: u.required && u.expired, Cause: u.cause}, nil
 	case u.required:
-		return UserSignIn{User: user, Checked: true, Step: StepSetPassword, Required: true, Expired: u.expired}, nil
+		return UserSignIn{User: user, Checked: true, Step: StepSetPassword, Required: true, Expired: u.expired, Cause: u.cause}, nil
 	}
 	if p.onSignIn != nil {
 		p.onSignIn(u.key)
@@ -1032,8 +1039,8 @@ func (p *fakePanel) BreachedStatus() api.BreachedStatus {
 
 func (p *fakePanel) BreachedUpdate() error { return p.note("breached_update") }
 
-func (p *fakePanel) PasswordExpiry(q api.ExpiryQuery) (api.PasswordExpiryList, error) {
-	err := p.note("password_expiry %s %s %v", q.Account, q.Kind, q.Within)
+func (p *fakePanel) PasswordExpiry(_ context.Context, q api.ExpiryQuery) (api.PasswordExpiryList, error) {
+	err := p.note("password_expiry %s %s %v console=%v breached=%v", q.Account, q.Kind, q.Within, q.Console, q.Breached)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	out := p.ages

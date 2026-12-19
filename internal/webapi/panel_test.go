@@ -33,11 +33,13 @@ var spec211 = map[string]roleRule{
 	// The passwords of applications (SPEC §31.5).
 	"DELETE users/{account}/app-passwords":           {operator, true},
 	"DELETE users/{account}/app-passwords/{profile}": {operator, true},
-	"POST sync/{profile}/held":                       {admin, true},
-	"PUT settings":                                   {admin, true},
-	"PUT apps/{profile}/transition":                  {admin, true},
-	"DELETE apps/{profile}/transition":               {admin, true},
-	"POST admins/{account}/link":                     {admin, true},
+	// Require a change of a password (SPEC §31.9).
+	"POST users/{account}/require-change": {operator, true},
+	"POST sync/{profile}/held":            {admin, true},
+	"PUT settings":                        {admin, true},
+	"PUT apps/{profile}/transition":       {admin, true},
+	"DELETE apps/{profile}/transition":    {admin, true},
+	"POST admins/{account}/link":          {admin, true},
 	// Not in the table of SPEC §21.1: «Check now» binds the service
 	// account again (docs/DECISIONS.md, «Roles of the console actions of
 	// Stage 31e»).

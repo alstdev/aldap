@@ -342,3 +342,42 @@ func TestNotice_AppPasswords(t *testing.T) {
 		t.Errorf("a notice without them names them:\n%s", text)
 	}
 }
+
+// SPEC §31.9: a token of an external notification system (passwords:read)
+// is a recipient of the notice and the register, and granting one makes a
+// published notice out of date.
+func TestNotice_Notifiers(t *testing.T) {
+	t.Parallel()
+	in := Inputs{Mode: ModeVault, Controller: "Example Org", Fields: sampleBasis().Fields, Notifiers: []string{"reminders"}}
+	for _, c := range []struct{ lang, notice, register string }{
+		{LangEN, "The external notification system «reminders» receives the login name", "External notification system «reminders»: login name"},
+		{LangUK, "Зовнішня система сповіщень «reminders» отримує імʼя входу", "Зовнішня система сповіщень «reminders»: імʼя входу"},
+	} {
+		doc, err := render(c.lang, in, Texts{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if text := docText(doc); !strings.Contains(text, c.notice) {
+			t.Errorf("%s notice lacks %q:\n%s", c.lang, c.notice, text)
+		}
+		reg, err := renderRegister(c.lang, &registerInputs{Notice: in, People: -1}, copyDay(2026, 12, 19))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(reg), c.register) {
+			t.Errorf("%s register lacks %q:\n%s", c.lang, c.register, reg)
+		}
+	}
+	off := in
+	off.Notifiers = nil
+	if got := changed(off, in); !slices.Contains(got, ReasonRecipients) {
+		t.Errorf("changed = %v, want %s", got, ReasonRecipients)
+	}
+	doc, err := render(LangEN, off, Texts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := docText(doc); strings.Contains(text, "notification system") {
+		t.Errorf("a notice without a token names one:\n%s", text)
+	}
+}

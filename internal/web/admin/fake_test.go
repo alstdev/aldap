@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -115,10 +116,14 @@ type fakeCore struct {
 	// breached is the state of the lists of breached passwords.
 	breached core.BreachedStatus
 	// ages is the list of the age of passwords and ageQuery the last
-	// query of it; step is the step of the session.
-	ages     core.PasswordExpiryList
-	ageQuery core.ExpiryQuery
-	step     string
+	// query of it; breachedAges the passwords found in the list of
+	// breached passwords, which the query with Breached lists. step is
+	// the step of the session and cause why it must change the password.
+	ages         core.PasswordExpiryList
+	ageQuery     core.ExpiryQuery
+	breachedAges []core.PasswordExpiry
+	step         string
+	cause        string
 }
 
 func newFakeCore() *fakeCore {
@@ -237,7 +242,7 @@ func (f *fakeCore) sessionInfo(kind string) core.SessionInfo {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	s := core.SessionInfo{Mode: f.mode, Account: testUser, Kind: kind, Role: f.role, Expires: testNow.Add(time.Hour), Version: f.version, Privacy: f.privacy != nil,
-		Step: f.step}
+		Step: f.step, Cause: f.cause}
 	if f.con.info != nil {
 		info := *f.con.info
 		s.Console = &info
@@ -717,6 +722,53 @@ func (f *fakeCore) AdminAppPasswordRevoke(_ context.Context, who core.Caller, ac
 	return nil
 }
 
+// AdminRequireChange answers as the core does: the role operator does
+// not act on an account with a role in the console, and an account
+// without such a password is not found.
+func (f *fakeCore) AdminRequireChange(_ context.Context, who core.Caller, account, kind, profile string) error {
+	if err := f.act(who, strings.TrimSpace("require-change "+account+" "+kind+" "+profile), core.RoleOperator, true); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, ok := f.cards[account]
+	if !ok {
+		return coreError(http.StatusNotFound, "not_found")
+	}
+	if c.PanelRole != "" && f.role != core.RoleAdmin {
+		return coreError(http.StatusForbidden, "forbidden")
+	}
+	switch kind {
+	case core.AgeKindMain:
+		if !c.OwnPassword {
+			return coreError(http.StatusNotFound, "not_found")
+		}
+		pw := core.PasswordInfo{}
+		if c.Password != nil {
+			pw = *c.Password
+		}
+		pw.Required = core.CauseAdmin
+		c.Password = &pw
+	case core.AgeKindConsole:
+		if c.ConsolePassword == nil {
+			return coreError(http.StatusNotFound, "not_found")
+		}
+		m := *c.ConsolePassword
+		m.Required = core.CauseAdmin
+		c.ConsolePassword = &m
+	default:
+		apps := slices.Clone(c.AppPasswords)
+		i := slices.IndexFunc(apps, func(a core.UserAppPassword) bool { return a.Profile == profile })
+		if i < 0 {
+			return coreError(http.StatusNotFound, "not_found")
+		}
+		apps[i].Required = core.CauseAdmin
+		c.AppPasswords = apps
+	}
+	f.cards[account] = c
+	return nil
+}
+
 func (f *fakeCore) AdminCheckUpstreams(_ context.Context, who core.Caller) error {
 	return f.act(who, "check-upstreams", core.RoleAdmin, false)
 }
@@ -741,13 +793,19 @@ func (f *fakeCore) AdminPasswordExpiry(_ context.Context, who core.Caller, q cor
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.ageQuery = q
+	if !q.Breached {
+		f.ageQuery = q
+	}
 	if f.mode == core.ModeProxy {
 		return core.PasswordExpiryList{}, coreError(http.StatusConflict, "not_vault")
 	}
 	out := f.ages
 	out.Passwords = nil
-	for _, e := range f.ages.Passwords {
+	list := f.ages.Passwords
+	if q.Breached {
+		list = f.breachedAges
+	}
+	for _, e := range list {
 		if q.Kind == "" || e.Kind == q.Kind {
 			out.Passwords = append(out.Passwords, e)
 		}

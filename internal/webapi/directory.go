@@ -64,6 +64,26 @@ type SignIn struct {
 	// Expired: the console password is past its age (SPEC §31.9); the
 	// session opens only the change of it.
 	Expired bool
+	// Cause is why the console password must be changed when it is not
+	// expired: CauseAdmin or CauseBreached; the session opens only the
+	// change of it as well.
+	Cause string
+}
+
+// Causes of a password that must be changed before anything else (SPEC
+// §31.9).
+const (
+	CauseExpired  = "expired"
+	CauseAdmin    = "admin"
+	CauseBreached = "breached"
+)
+
+// causeOf is the cause of a sign-in result: CauseExpired when expired.
+func causeOf(expired bool, cause string) string {
+	if expired {
+		return CauseExpired
+	}
+	return cause
 }
 
 // Enrolment is what the page for connecting 2FA shows once: the secret as

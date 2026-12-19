@@ -82,6 +82,9 @@ func TestSchema_EveryKindValidates(t *testing.T) {
 		events.BreachedListFailed:           {"source_host": "lists.example.org", "reason": "timeout"},
 		events.AppPasswordSet:               {"kind": "generated"},
 		events.AppPasswordRevoked:           {"by": "anna.admin"},
+		events.PasswordBreached:             {"kind": "app"},
+		events.PasswordMustChange:           {"kind": "main", "cause": "admin", "by": "anna.admin"},
+		events.BreachedPasswordsFound:       {"count": 3},
 		events.UpstreamDown:                 {"server": "ldaps://dc1:636", "reason": "service bind", "consecutive": 1, "state": "refused", "class": "service_bind", "reason_code": 49, "ad_data": "52e"},
 		events.UpstreamServiceBindSuspended: {"server": "ldaps://dc1:636", "reason_code": 49, "ad_data": "52e"},
 		events.ShadowDiff: {"base": "ou=users,dc=x", "scope": "sub", "filter_norm": "(uid=a)", "added": []string{"cn=b,ou=users,dc=x"}, "removed": []string{},
@@ -99,6 +102,9 @@ func TestSchema_EveryKindValidates(t *testing.T) {
 		}
 		if kind == events.WebLoginFail {
 			e.Reason = "invalid_credentials"
+		}
+		if kind == events.BreachedPasswordsFound {
+			e.Account = "" // names nobody
 		}
 		CheckEvents(t, e)
 	}
@@ -137,6 +143,11 @@ func TestSchema_RejectsInvalid(t *testing.T) {
 		"local_block account": `{"schema":"aldap.event.v1","ts":"2026-10-19T10:00:00.000Z","id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","seq":1,"event":"local_block_set","level":"medium","host":"h","data":{"by":"x","reason":"r","until":null,"source":"cli"}}`,
 		"sync_held lost":      `{"schema":"aldap.event.v1","ts":"2026-10-19T10:00:00.000Z","id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","seq":1,"event":"sync_held","level":"high","host":"h","profile":"p","data":{"profile":"p","before":40,"percent":25}}`,
 		"data not object":     `{"schema":"aldap.event.v1","ts":"2026-10-19T10:00:00.000Z","id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","seq":1,"event":"startup","level":"low","host":"h","data":[]}`,
+		// The count of breached passwords names nobody (SPEC §31.9).
+		"found account": `{"schema":"aldap.event.v1","ts":"2026-10-19T10:00:00.000Z","id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","seq":1,"event":"breached_passwords_found","level":"medium","host":"h","account":"a","data":{"count":1}}`,
+		"found count":   `{"schema":"aldap.event.v1","ts":"2026-10-19T10:00:00.000Z","id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","seq":1,"event":"breached_passwords_found","level":"medium","host":"h","data":{"count":0}}`,
+		"breached kind": `{"schema":"aldap.event.v1","ts":"2026-10-19T10:00:00.000Z","id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","seq":1,"event":"password_breached","level":"medium","host":"h","account":"a","data":{"kind":"other"}}`,
+		"must cause":    `{"schema":"aldap.event.v1","ts":"2026-10-19T10:00:00.000Z","id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","seq":1,"event":"password_must_change","level":"medium","host":"h","account":"a","data":{"kind":"main","cause":"policy"}}`,
 	}
 	for name, raw := range cases {
 		var doc any

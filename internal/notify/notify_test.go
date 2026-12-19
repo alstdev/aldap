@@ -300,6 +300,31 @@ func TestCooldown_PerKeyAndExpiry(t *testing.T) {
 	}
 }
 
+// TestCooldown_BreachedPasswordsFound (SPEC §31.9): the core sends the
+// count at most once an hour after the first one; the cooldown never holds
+// one back, and the message carries the count only.
+func TestCooldown_BreachedPasswordsFound(t *testing.T) {
+	hook := newMockHTTP(t, `{}`, false)
+	e := newEnv(t, nil)
+	c := webhookChannel(hook.srv.URL)
+	c.Events = []string{events.BreachedPasswordsFound}
+	if err := e.n.Configure(config.Notify{Cooldown: config.Duration(24 * time.Hour), DigestInterval: config.Duration(15 * time.Minute), Channels: []config.Channel{c}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []int{1, 3} {
+		e.n.Handle(e.record(events.Event{Event: events.BreachedPasswordsFound, Level: events.LevelMedium, Account: "alice", Data: map[string]any{"count": n}}))
+		e.clk.add(time.Hour)
+	}
+	waitFor(t, func() bool { return hook.n() == 2 })
+	if got := e.count("hook", ResultCooldown); got != 0 {
+		t.Errorf("cooldown = %v", got)
+	}
+	var r events.Record
+	if err := json.Unmarshal(hook.body(1), &r); err != nil || r.Account != "" || len(r.Data) != 1 || r.Data["count"] != float64(3) {
+		t.Fatalf("the second message: %v %s", err, hook.body(1))
+	}
+}
+
 func TestMatches_LevelsAndAliases(t *testing.T) {
 	cases := []struct {
 		name   string

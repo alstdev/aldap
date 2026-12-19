@@ -15,7 +15,10 @@
 <div class="choices">{{$name := .Name}}
 {{range .Options}}<label class="choice"><input type="radio" name="{{$name}}" value="{{.Value}}"{{if .Checked}} checked{{end}}> {{.Label}}</label>
 {{end}}</div>
+{{if .Error}}<span class="field-error">{{.Error}}</span>{{end}}
 </fieldset>
+{{else if eq .Kind "fixed"}}<div class="setting-text"><span class="strong">{{.Label}}</span><span class="small muted">{{.Hint}}</span></div>
+<div class="setting-input"><span>{{.Value}}</span></div>
 {{else}}<div class="setting-text"><label class="strong" for="s-{{.Name}}">{{.Label}}</label><span class="small muted" id="s-{{.Name}}-hint">{{.Hint}}</span></div>
 <div class="setting-input">
 {{if eq .Kind "number"}}<span class="with-unit"><input class="input input-number" id="s-{{.Name}}" name="{{.Name}}" type="number" inputmode="numeric" min="{{.Min}}" max="{{.Max}}" step="1" required value="{{.Input}}" aria-describedby="s-{{.Name}}-hint{{if .Error}} s-{{.Name}}-error{{end}}"{{if .Error}} aria-invalid="true"{{end}}>{{if .Unit}} <span class="muted">{{.Unit}}</span>{{end}}</span>

@@ -26,7 +26,7 @@
         "password_set", "password_changed", "password_captured",
         "password_link_created", "password_link_used", "password_link_revoked",
         "totp_enrolled", "totp_reset", "totp_merged", "self_enrolled", "console_password_set", "console_password_removed",
-        "app_password_set", "app_password_revoked",
+        "app_password_set", "app_password_revoked", "password_breached", "password_must_change", "breached_passwords_found",
         "web_login_ok", "web_login_fail", "web_blocked",
         "admin_action", "settings_changed",
         "dir_changed", "dir_import", "notice_published", "notice_acknowledged",
@@ -561,6 +561,53 @@
       }
     },
     {
+      "if": { "properties": { "event": { "const": "password_breached" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["kind"],
+            "additionalProperties": false,
+            "properties": { "kind": { "enum": ["main", "console", "app"] } }
+          }
+        },
+        "required": ["account", "data"]
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "password_must_change" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["kind", "cause"],
+            "additionalProperties": false,
+            "properties": {
+              "kind": { "enum": ["main", "console", "app"] },
+              "cause": { "enum": ["admin", "breached"] },
+              "by": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "required": ["account", "data"]
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "breached_passwords_found" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["count"],
+            "additionalProperties": false,
+            "properties": { "count": { "type": "integer", "minimum": 1 } }
+          }
+        },
+        "required": ["data"],
+        "not": { "required": ["account"] }
+      }
+    },
+    {
       "if": { "properties": { "event": { "const": "password_captured" } } },
       "then": {
         "properties": {
@@ -700,7 +747,7 @@
             "required": ["action", "target", "by", "role"],
             "additionalProperties": false,
             "properties": {
-              "action": { "enum": ["block", "unblock", "link_create", "link_revoke", "totp_reset", "unlock", "transition_set", "transition_reset", "admin_link_create", "settings_change", "sync_approve", "sync_reject", "dir_create", "dir_update", "dir_delete", "dir_restore", "dir_bulk", "dir_import", "dir_capture_set", "dir_capture_reset", "notice_draft", "acks_export", "request_register", "request_close", "copy_form", "copy_download", "deletion_postpone", "deletion_confirm", "breach_create", "breach_update", "breach_close", "register_export", "backup_mark", "upstream_check", "lock", "lockdown_on", "lockdown_off", "sync_start", "baseline_learn", "app_test", "app_create", "app_update", "app_edit", "app_delete", "app_password", "app_password_revoke", "notice_close", "breached_update"] },
+              "action": { "enum": ["block", "unblock", "link_create", "link_revoke", "totp_reset", "unlock", "transition_set", "transition_reset", "admin_link_create", "settings_change", "sync_approve", "sync_reject", "dir_create", "dir_update", "dir_delete", "dir_restore", "dir_bulk", "dir_import", "dir_capture_set", "dir_capture_reset", "notice_draft", "acks_export", "request_register", "request_close", "copy_form", "copy_download", "deletion_postpone", "deletion_confirm", "breach_create", "breach_update", "breach_close", "register_export", "backup_mark", "upstream_check", "lock", "lockdown_on", "lockdown_off", "sync_start", "baseline_learn", "app_test", "app_create", "app_update", "app_edit", "app_delete", "app_password", "app_password_revoke", "notice_close", "breached_update", "require_change"] },
               "target": { "type": "string" },
               "by": { "type": "string" },
               "role": { "enum": ["viewer", "operator", "admin"] }

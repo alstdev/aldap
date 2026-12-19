@@ -27,7 +27,16 @@ func (s *Server) handlePasswordExpiry(w http.ResponseWriter, r *http.Request, _ 
 		s.panelError(w, err)
 		return
 	}
-	out, err := p.PasswordExpiry(q)
+	q.Console = true
+	switch r.URL.Query().Get("breached") {
+	case "":
+	case "1":
+		q.Breached = true
+	default:
+		s.panelError(w, fmt.Errorf("%w: breached must be 1", api.ErrBadRequest))
+		return
+	}
+	out, err := p.PasswordExpiry(r.Context(), q)
 	if err != nil {
 		s.panelError(w, err)
 		return

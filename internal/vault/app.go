@@ -73,6 +73,7 @@ type appPassword struct {
 	// Last is the time of the last sign-in with it, at most appTouchEvery
 	// late; zero before the first.
 	Last time.Time `json:"last,omitzero"`
+	passwordFlags
 }
 
 // AppPassword is the password of an application as the lists show it:
@@ -84,6 +85,8 @@ type AppPassword struct {
 	Kind string
 	// Last is the last sign-in with it; zero before the first.
 	Last time.Time
+	// Flags are the marks of SPEC §31.9.
+	Flags Flags
 }
 
 // appTouches remembers when the last sign-in of each password was
@@ -168,7 +171,7 @@ func (v *Vault) AppPasswords(key string) ([]AppPassword, error) {
 	}
 	out := make([]AppPassword, 0, len(r.Profiles))
 	for name, p := range r.Profiles {
-		out = append(out, AppPassword{Profile: name, Set: p.Set, Kind: p.Kind, Last: p.Last})
+		out = append(out, AppPassword{Profile: name, Set: p.Set, Kind: p.Kind, Last: p.Last, Flags: p.public()})
 	}
 	slices.SortFunc(out, func(a, b AppPassword) int { return strings.Compare(a.Profile, b.Profile) })
 	return out, nil

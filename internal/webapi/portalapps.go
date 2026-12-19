@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"time"
+
+	"aldap/internal/api"
 )
 
 // PortalAppPassword is an application of the person that takes a password
@@ -27,6 +29,9 @@ type PortalAppPassword struct {
 	// §31.9).
 	PasswordExpires *time.Time `json:"password_expires,omitempty"`
 	Age             string     `json:"age,omitempty"`
+	// The marks of the password (SPEC §31.9): found in the list of
+	// breached passwords, must be changed.
+	api.PasswordMarks
 }
 
 // PortalAppPasswords is the part of Portal for the passwords of

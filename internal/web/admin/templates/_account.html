@@ -41,7 +41,7 @@
 
 {{define "card-password"}}<section class="card" aria-labelledby="pw-h">
 <h2 id="pw-h">{{.T "user.password.title"}}</h2>
-{{if .MustChange}}<div class="title-row"><span class="strong">{{.Password}}</span>{{template "chip" .MustChange}}</div>{{else}}<span class="strong">{{.Password}}</span>{{end}}
+{{if .PasswordMarks}}<div class="title-row"><span class="strong">{{.Password}}</span>{{range .PasswordMarks}}{{template "chip" .}}{{end}}</div>{{else}}<span class="strong">{{.Password}}</span>{{end}}
 {{if .PasswordNote}}<span class="small muted">{{.PasswordNote}}</span>
 {{end}}{{if and .Console .Console.Password}}<span class="small muted">{{.T "console.password.not_here"}}</span>
 {{end}}{{if .Operator}}<span class="small muted">{{if .LinkAdminOnly}}{{.T "user.link.admin_only"}}{{else}}{{.T "user.link.text"}}{{end}}</span>
@@ -56,12 +56,18 @@
 <input type="hidden" name="account" value="{{.DN}}">
 <button class="btn-plain" type="submit">{{.T "user.link.cancel"}}</button>
 </form>{{end}}
-</div>{{end}}{{end}}
+</div>{{end}}{{end}}{{if .RequireMain}}
+{{if and .RequireForm (eq .RequireForm.Kind "main")}}<a class="btn-plain btn-danger" href="{{.Href}}" aria-expanded="true">{{.T "user.require.open"}}</a>
+{{template "require-form" .RequireForm}}{{else}}<a class="btn-plain btn-danger" href="{{.RequireMain}}" aria-expanded="false">{{.T "user.require.open"}}</a>{{end}}{{end}}
 </section>{{end}}
 
 {{define "card-console"}}<section class="card" aria-labelledby="cs-h">
 <h2 id="cs-h">{{.T "console.title"}}</h2>
 {{with .Console}}{{if .Password}}<span><span class="muted">{{$.T "account.password.title"}}</span> <span class="strong">{{.Password}}</span></span>
+{{end}}{{if .Marks}}<div class="title-row">{{range .Marks}}{{template "chip" .}}{{end}}</div>
+<span class="small muted">{{.MarkNote}}</span>
+{{end}}{{if .RequireHref}}{{if and $.RequireForm (eq $.RequireForm.Kind "console")}}<a class="btn-plain btn-danger" href="{{$.Href}}" aria-expanded="true">{{$.T "console.require"}}</a>
+{{template "require-form" $.RequireForm}}{{else}}<a class="btn-plain btn-danger" href="{{.RequireHref}}" aria-expanded="false">{{$.T "console.require"}}</a>{{end}}
 {{end}}<span><span class="muted">{{$.T "connect.key.title"}}</span> <span class="strong">{{.App}}</span></span>
 {{if .Link}}<span class="small">{{.Link}}</span>
 {{end}}{{if $.ConsoleCreated}}{{template "created" $.ConsoleCreated}}{{else if .CanLink}}<form method="post" action="/admins/link">
@@ -109,11 +115,14 @@
 <table>
 <thead><tr><th scope="col">{{.T "user.app_passwords.app"}}</th><th scope="col">{{.T "user.app_passwords.kind"}}</th><th scope="col">{{.T "user.app_passwords.set"}}</th><th scope="col">{{.T "user.app_passwords.last"}}</th>{{if .Operator}}<th scope="col">{{.T "users.col.actions"}}</th>{{end}}</tr></thead>
 <tbody>
-{{range .AppPasswords}}<tr><td><span class="cell-name">{{.Title}}</span><span class="cell-sub mono">{{.Profile}}</span>{{if .Unused}}{{template "chip" .Unused}}{{end}}</td><td>{{.Kind}}</td><td><time datetime="{{.SetISO}}">{{.Set}}</time></td><td>{{if .LastISO}}<time datetime="{{.LastISO}}">{{.Last}}</time>{{else}}{{.Last}}{{end}}</td>{{if $.Operator}}<td><a class="btn-plain btn-small btn-danger" href="{{.RevokeHref}}" aria-label="{{.RevokeLabel}}">{{$.T "user.app_passwords.revoke"}}</a></td>{{end}}</tr>
+{{range .AppPasswords}}<tr><td><span class="cell-name">{{.Title}}</span><span class="cell-sub mono">{{.Profile}}</span>{{if .Unused}}{{template "chip" .Unused}}{{end}}{{range .Marks}}{{template "chip" .}}{{end}}</td><td>{{.Kind}}</td><td><time datetime="{{.SetISO}}">{{.Set}}</time></td><td>{{if .LastISO}}<time datetime="{{.LastISO}}">{{.Last}}</time>{{else}}{{.Last}}{{end}}</td>{{if $.Operator}}<td>{{if .RequireHref}}<div class="actions"><a class="btn-plain btn-small btn-danger" href="{{.RequireHref}}" aria-label="{{.RequireLabel}}">{{$.T "user.require.open"}}</a><a class="btn-plain btn-small btn-danger" href="{{.RevokeHref}}" aria-label="{{.RevokeLabel}}">{{$.T "user.app_passwords.revoke"}}</a></div>{{else}}<a class="btn-plain btn-small btn-danger" href="{{.RevokeHref}}" aria-label="{{.RevokeLabel}}">{{$.T "user.app_passwords.revoke"}}</a>{{end}}</td>{{end}}</tr>
 {{end}}</tbody>
 </table>
 </div>
 {{if .AppUnused}}<span class="small muted">{{.T "user.app_passwords.unused_note"}}</span>
+{{end}}{{if .AppRequired}}<span class="small muted">{{.T "user.app_passwords.required_note"}}</span>
+{{end}}{{if .AppBreached}}<span class="small muted">{{.T "user.app_passwords.breached_note"}}</span>
+{{end}}{{if and .RequireForm (eq .RequireForm.Kind "app")}}{{template "require-form" .RequireForm}}
 {{end}}{{if .Operator}}{{if eq .Open "app-passwords"}}<form class="card-form" method="post" action="/users/app-passwords/revoke" aria-labelledby="apr-h">
 <span class="strong" id="apr-h">{{if .Profile}}{{.T "user.app_passwords.confirm_one" "name" .RevokeTitle}}{{else}}{{.T "user.app_passwords.confirm_all"}}{{end}}</span>
 {{template "csrf" .}}
@@ -126,6 +135,19 @@
 </div>
 </form>{{else if gt (len .AppPasswords) 1}}<a class="btn-plain btn-danger" href="{{.Href}}&amp;open=app-passwords" aria-expanded="false">{{.T "user.app_passwords.revoke_all"}}</a>{{end}}{{end}}
 </section>{{end}}
+
+{{define "require-form"}}<form class="card-form" method="post" action="/users/require-change" aria-labelledby="rq-h">
+<span class="strong" id="rq-h">{{.Confirm}}</span>
+{{template "csrf" .}}
+<input type="hidden" name="account" value="{{.DN}}">
+<input type="hidden" name="kind" value="{{.Kind}}">
+{{if .Profile}}<input type="hidden" name="profile" value="{{.Profile}}">
+{{end}}<span class="small">{{.Warning}}</span>
+<div class="actions">
+<button class="btn btn-bad" type="submit">{{.Submit}}</button>
+<a class="btn-plain btn-quiet" href="{{.Back}}">{{.Cancel}}</a>
+</div>
+</form>{{end}}
 
 {{define "card-history"}}<section class="section" aria-labelledby="hs-h">
 <h2 id="hs-h">{{.T "user.history.title"}}</h2>

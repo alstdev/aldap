@@ -40,6 +40,7 @@ var actionForms = []struct {
 	{pathLinkRevoke, url.Values{"account": {dnLinked}}, "link-revoke ", core.RoleOperator},
 	{pathTOTPReset, url.Values{"account": {dnBlocked}}, "totp-reset ", core.RoleOperator},
 	{pathAppPasswordRevoke, url.Values{"account": {dnKoval}, "profile": {"chat"}}, "app-password-revoke ", core.RoleOperator},
+	{pathRequireChange, url.Values{"account": {dnKoval}, "kind": {core.AgeKindMain}}, "require-change ", core.RoleOperator},
 	{pathUnlock, url.Values{"target": {core.TargetAccount}, "key": {"o.koval"}}, "unlock ", core.RoleOperator},
 	{pathSync, url.Values{"app": {"chat"}, "id": {"h1"}, "decision": {core.DecisionApprove}}, "decide ", core.RoleAdmin},
 	{pathTransition, url.Values{"app": {"chat"}, "until": {"2027-02-01"}}, "transition ", core.RoleAdmin},
@@ -722,7 +723,7 @@ func TestActions_Proxy(t *testing.T) {
 	}
 	for _, a := range actionForms {
 		switch a.path {
-		case pathUserLink, pathLinkRevoke, pathTOTPReset, pathTransition, pathAppPasswordRevoke:
+		case pathUserLink, pathLinkRevoke, pathTOTPReset, pathTransition, pathAppPasswordRevoke, pathRequireChange:
 			if r := e.act(a.path, clone(a.form)); r.Code != http.StatusNotFound || e.core.called(a.call) != 0 {
 				t.Errorf("%s: %d", a.path, r.Code)
 			}

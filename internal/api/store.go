@@ -67,6 +67,9 @@ type Vault interface {
 	// UserAppPasswordRevoke revokes the password of the application of
 	// profile, or every one with profile "", and returns how many.
 	UserAppPasswordRevoke(ctx context.Context, account, profile, by string) (int, error)
+	// UserRequireChange asks for a new password of kind (main, console,
+	// app with profile) of an account before anything else (SPEC §31.9).
+	UserRequireChange(ctx context.Context, account, kind, profile, by string) error
 	// UserLog returns a page of the log of actions with personal data of
 	// an account (SPEC §27.6).
 	UserLog(ctx context.Context, account string, offset, limit int) (PrivacyLog, error)

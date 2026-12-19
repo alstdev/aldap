@@ -119,6 +119,7 @@ type Inputs struct {
 	Recipients         []Recipient `json:"recipients"`
 	Linux              bool        `json:"linux,omitempty"`
 	AppPasswords       bool        `json:"app_passwords,omitempty"`
+	Notifiers          []string    `json:"notifiers,omitempty"`
 	GraceDays          int         `json:"grace_days"`
 	AnonymiseAfterDays int         `json:"anonymise_after_days"`
 	ChangeNoticeDays   int         `json:"change_notice_days"`
@@ -153,7 +154,7 @@ func changed(a, b Inputs) []string {
 	add(a.Mode != b.Mode, ReasonSource)
 	add(!slices.EqualFunc(a.Recipients, b.Recipients, func(x, y Recipient) bool {
 		return x.Name == y.Name && slices.Equal(x.Fields, y.Fields)
-	}), ReasonRecipients)
+	}) || !slices.Equal(a.Notifiers, b.Notifiers), ReasonRecipients)
 	add(a.GraceDays != b.GraceDays, ReasonGrace)
 	add(a.AnonymiseAfterDays != b.AnonymiseAfterDays, ReasonAnonymise)
 	add(a.ChangeNoticeDays != b.ChangeNoticeDays, ReasonChanges)
@@ -380,7 +381,7 @@ func (s *Service) inputs(ctx context.Context) (Inputs, Basis, error) {
 	}
 	in := Inputs{
 		Mode: s.config().Mode, Controller: controller, Contact: t.Contact,
-		Fields: b.Fields, Recipients: b.Recipients, Linux: b.Linux, AppPasswords: b.AppPasswords,
+		Fields: b.Fields, Recipients: b.Recipients, Linux: b.Linux, AppPasswords: b.AppPasswords, Notifiers: b.Notifiers,
 		GraceDays: t.GraceDays, AnonymiseAfterDays: t.AnonymiseAfterDays, ChangeNoticeDays: t.ChangeNoticeDays,
 		BackupDays: b.BackupDays,
 	}

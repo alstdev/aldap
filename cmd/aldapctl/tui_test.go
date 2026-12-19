@@ -1033,9 +1033,12 @@ func TestTUI_UsersMatchCLI(t *testing.T) {
 	// line each.
 	keys := map[string]string{"user show": "enter", "user block": "b u", "user unblock": "b u", "user link": "l L", "user link-revoke": "l L", "user totp-reset": "t",
 		"user app-passwords": "enter", "user app-password-revoke": "a", "dir user add": "n e", "dir user set": "n e"}
+	// The TUI catches up with these commands in Stage 36; docs/parity.md
+	// lists them as gaps.
+	later := map[string]bool{"user require-change": true}
 	seen := map[string]bool{}
 	for _, c := range commands {
-		if (!strings.HasPrefix(c.name, "user ") || c.name == "user list") && c.name != "dir user add" && c.name != "dir user set" {
+		if (!strings.HasPrefix(c.name, "user ") || c.name == "user list") && c.name != "dir user add" && c.name != "dir user set" || later[c.name] {
 			continue
 		}
 		k, ok := keys[c.name]

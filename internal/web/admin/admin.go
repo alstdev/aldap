@@ -58,6 +58,9 @@ type Core interface {
 	AdminUserLinkRevoke(ctx context.Context, who core.Caller, account string) error
 	AdminTOTPReset(ctx context.Context, who core.Caller, account string) error
 	AdminAppPasswordRevoke(ctx context.Context, who core.Caller, account, profile string) error
+	// AdminRequireChange asks for a new password of an account before its
+	// next use (SPEC §31.9).
+	AdminRequireChange(ctx context.Context, who core.Caller, account, kind, profile string) error
 	AdminUnlock(ctx context.Context, who core.Caller, target, key string) error
 	AdminCheckUpstreams(ctx context.Context, who core.Caller) error
 	// AdminBreached reads the state of the lists of breached passwords;
@@ -262,6 +265,7 @@ func New(o Options) (*Handler, error) {
 		return h.core.AdminTOTPReset(r.Context(), who, account)
 	}))
 	h.mux.HandleFunc("POST "+pathAppPasswordRevoke, h.appPasswordRevoke)
+	h.mux.HandleFunc("POST "+pathRequireChange, h.requireChange)
 	h.mux.HandleFunc("POST "+pathUnlock, h.unlock)
 	h.mux.HandleFunc("POST "+pathLock, h.lock)
 	h.mux.HandleFunc("POST "+pathLockdown, h.lockdown)
@@ -401,8 +405,10 @@ type panelPage struct {
 	// (SPEC §32.11); nil when there are none or the notice is closed.
 	Pinned *pinnedView
 	// Restricted marks a session whose console password is past its age
-	// (SPEC §31.9): the page of the own console sign-in, without the menu.
-	Restricted bool
+	// or must be changed (SPEC §31.9): the page of the own console
+	// sign-in, without the menu. RestrictedText says why.
+	Restricted     bool
+	RestrictedText string
 
 	who  core.Caller
 	sess core.SessionInfo
@@ -476,7 +482,7 @@ func (h *Handler) panel(w http.ResponseWriter, r *http.Request, titleKey string)
 	}
 	if restricted(sess) {
 		// No menu, countdown or pinned notice: nothing else opens.
-		p.Restricted = true
+		p.Restricted, p.RestrictedText = true, restrictedText(p, sess.Cause)
 		return p, true
 	}
 	for _, n := range navKeys {

@@ -82,7 +82,7 @@ type dirUserPage struct {
 }
 
 // dirCardOpen are the forms of the card shown open.
-var dirCardOpen = map[string]bool{openBlock: true, openApp: true, openKey: true, openDelete: true, openAppPasswords: true}
+var dirCardOpen = map[string]bool{openBlock: true, openApp: true, openKey: true, openDelete: true, openAppPasswords: true, openRequire: true}
 
 func (h *Handler) dirUser(w http.ResponseWriter, r *http.Request) {
 	p, ok := h.dirPanel(w, r)
@@ -92,12 +92,12 @@ func (h *Handler) dirUser(w http.ResponseWriter, r *http.Request) {
 	in := r.URL.Query()
 	id, open := in.Get("id"), in.Get("open")
 	logN, logOK := logPage(in)
-	profile, profileOK := cardProfile(in, open)
+	profile, kind, profileOK := cardProfile(in, open)
 	if id == "" || !idOK(id) || (open != "" && !dirCardOpen[open]) || !logOK || !profileOK {
 		h.Fail(w, r, http.StatusNotFound)
 		return
 	}
-	h.dirCard(w, r, p, id, cardState{Open: open, LogPage: logN, Profile: profile}, dirCardState{}, http.StatusOK)
+	h.dirCard(w, r, p, id, cardState{Open: open, LogPage: logN, Profile: profile, RequireKind: kind}, dirCardState{}, http.StatusOK)
 }
 
 // rdnValue returns the value of the first part of a DN: developers for
@@ -172,6 +172,7 @@ func (h *Handler) dirCard(w http.ResponseWriter, r *http.Request, base *panelPag
 			p.Open = ""
 		}
 	}
+	p.requireConfirm()
 	p.Details = p.details(t, u, fields)
 	p.groups(u, card.GroupInfo, card.Nested, groups.Items)
 	p.ShowKeys = t.info.Posix.Enabled || len(u.SSHKeys) > 0

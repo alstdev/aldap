@@ -247,8 +247,22 @@ func (c *controller) AdminSignIn(ctx context.Context, name, password, code strin
 		// admin-sign-in-stopped).
 		return webapi.SignIn{Checked: true}, api.ErrServiceRefused
 	}
-	return webapi.SignIn{Admin: webapi.DirAdmin{Key: acct.Key(), Name: acct.Name(), Role: adm.Role}, Checked: true,
-		Expired: v.passwordExpired(acct.Key(), vault.AgeConsole)}, nil
+	return v.adminSignedIn(acct, adm.Role, password), nil
+}
+
+// adminSignedIn is the answer to a right console password and code. It is
+// compared with the breached list after the code: under must_change a
+// breached console password opens only its change in this very session;
+// the answer says when the password is past its age or must be changed
+// (SPEC §31.9).
+func (v *vaultState) adminSignedIn(acct *dirstate.Account, role, password string) webapi.SignIn {
+	v.checkSignIn(vaultAccount(*acct), vault.AgeConsole, []byte(password), true)
+	res := webapi.SignIn{Admin: webapi.DirAdmin{Key: acct.Key(), Name: acct.Name(), Role: role}, Checked: true,
+		Expired: v.passwordExpired(acct.Key(), vault.AgeConsole)}
+	if f, err := v.consoleFlags(acct.Key()); err == nil && !res.Expired {
+		res.Cause = f.Required
+	}
+	return res
 }
 
 // linkedTOTP reports whether the account has a 2FA connected with a link

@@ -22,6 +22,16 @@ type UserAppPassword struct {
 	// Unused: the profile no longer takes passwords of applications (or
 	// is gone); the record stays until it is revoked.
 	Unused bool `json:"unused"`
+	PasswordMarks
+}
+
+// PasswordMarks are the marks of one password (SPEC §31.9).
+type PasswordMarks struct {
+	// Breached: found in the list of breached passwords at a sign-in.
+	Breached bool `json:"breached,omitempty"`
+	// Required is admin or breached: the password must be changed before
+	// its next use.
+	Required string `json:"required,omitempty"`
 }
 
 // AppPasswordsRevoked is the answer of DELETE

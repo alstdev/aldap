@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"strings"
@@ -16,7 +17,7 @@ type fakeAges struct {
 	err  error
 }
 
-func (f *fakeAges) PasswordExpiry(q ExpiryQuery) (PasswordExpiryList, error) {
+func (f *fakeAges) PasswordExpiry(_ context.Context, q ExpiryQuery) (PasswordExpiryList, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.last = q

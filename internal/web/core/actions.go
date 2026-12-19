@@ -84,6 +84,19 @@ func (c *Client) AdminAppPasswordRevoke(ctx context.Context, who Caller, account
 	return c.do(ctx, who, http.MethodDelete, path, nil, nil)
 }
 
+// AdminRequireChange asks for a new password of an account before its
+// next use: kind is AgeKindMain, AgeKindConsole or AgeKindApp with the
+// profile of the application. ErrNotFound: the account has no such
+// password; ErrForbidden: the role of the session does not act on an
+// account with a role in the console.
+func (c *Client) AdminRequireChange(ctx context.Context, who Caller, account, kind, profile string) error {
+	in := struct {
+		Kind    string `json:"kind"`
+		Profile string `json:"profile,omitempty"`
+	}{kind, profile}
+	return c.do(ctx, who, http.MethodPost, adminPrefix+"users/"+seg(account)+"/require-change", in, nil)
+}
+
 // AdminUnlock removes a temporary lock of an account or an address.
 func (c *Client) AdminUnlock(ctx context.Context, who Caller, target, key string) error {
 	return c.do(ctx, who, http.MethodDelete, adminPrefix+"locks/"+seg(target)+"/"+seg(key), nil, nil)

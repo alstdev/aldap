@@ -41,6 +41,7 @@ type passwordRecord struct {
 	// NT is the NT hash of the password in force, hex, for a member of
 	// the group of [vault.nt_hash] (SPEC §26.5).
 	NT string `json:"nt,omitempty"`
+	passwordFlags
 }
 
 func (v *Vault) password(key string) (*passwordRecord, error) {
@@ -103,6 +104,9 @@ type PasswordState struct {
 	// MustChange: it breaks the policy or is breached, and the user page
 	// asks for a new one.
 	MustChange bool
+	// Flags are the marks of SPEC §31.9: found in the breached list at a
+	// sign-in, must be changed before anything else.
+	Flags Flags
 }
 
 // PasswordStateOf returns the own password of the account; ok is false
@@ -115,7 +119,7 @@ func (v *Vault) PasswordStateOf(key string) (PasswordState, bool, error) {
 	if err != nil {
 		return PasswordState{}, false, err
 	}
-	return PasswordState{Set: r.Set, Via: r.Via, Imported: r.Imported, MustChange: r.MustChange}, true, nil
+	return PasswordState{Set: r.Set, Via: r.Via, Imported: r.Imported, MustChange: r.MustChange, Flags: r.public()}, true, nil
 }
 
 // MustChangeKeys lists the keys of the accounts whose password must be

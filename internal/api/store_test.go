@@ -89,6 +89,22 @@ func (f *fakeVault) UserAppPasswords(ctx context.Context, account string) ([]Use
 	return f.apps[u.Account], nil
 }
 
+// UserRequireChange notes the call in revoked as require:<account>/<kind>/<profile>.
+func (f *fakeVault) UserRequireChange(ctx context.Context, account, kind, profile, by string) error {
+	u, err := f.User(ctx, account)
+	if err != nil {
+		return err
+	}
+	if kind == "" {
+		return fmt.Errorf("%w: kind", ErrBadRequest)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastBy = by
+	f.revoked = append(f.revoked, "require:"+u.Account+"/"+kind+"/"+profile)
+	return nil
+}
+
 func (f *fakeVault) UserAppPasswordRevoke(ctx context.Context, account, profile, by string) (int, error) {
 	u, err := f.User(ctx, account)
 	if err != nil {

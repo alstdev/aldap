@@ -69,10 +69,13 @@ type SessionInfo struct {
 	// Privacy tells that the section of personal data exists (vault and
 	// standalone).
 	Privacy bool `json:"privacy,omitempty"`
-	// Step is StepSetPassword when the console password is past its age:
-	// the session opens the page of the own console sign-in, the change
-	// of the password and the sign-out only.
+	// Step is StepSetPassword when the console password is past its age
+	// or must be changed: the session opens the page of the own console
+	// sign-in, the change of the password and the sign-out only.
 	Step string `json:"step,omitempty"`
+	// Cause says why with StepSetPassword: CauseExpired, CauseAdmin or
+	// CauseBreached.
+	Cause string `json:"cause,omitempty"`
 	// Console is what the configuration file lets the console change.
 	Console *ConsoleInfo `json:"console,omitempty"`
 }
@@ -127,6 +130,10 @@ type Overview struct {
 	// PasswordAge counts the passwords whose age ends soon or ended; nil
 	// without a limit of the age.
 	PasswordAge *OverviewAge `json:"password_age,omitempty"`
+	// PasswordMarks counts the passwords that must be changed and those
+	// found in the list of breached passwords; nil outside vault and
+	// standalone.
+	PasswordMarks *OverviewMarks `json:"password_marks,omitempty"`
 }
 
 // KeyNote is a state of the record keys of a directory: moving, held,

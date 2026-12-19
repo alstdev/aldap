@@ -36,6 +36,9 @@ const (
 	// ActionAppPasswordRevoke revokes one or every password of
 	// applications of an account (SPEC §31.5).
 	ActionAppPasswordRevoke = "app_password_revoke"
+	// ActionRequireChange asks for a new password of an account before
+	// its next use (SPEC §31.8, §31.9).
+	ActionRequireChange = "require_change"
 )
 
 // Filters of the list of users (SPEC §21.3).
@@ -84,6 +87,11 @@ type Panel interface {
 	// profile, or every one with profile "" (SPEC §31.5), and returns how
 	// many.
 	UserAppPasswordRevoke(ctx context.Context, account, profile, by string) (int, error)
+	// UserRequireChangeAs asks for a new password of kind (main, console,
+	// app with profile) before its next use, for an administrator of the
+	// console with the given role: for an account with a role in the
+	// console only the role admin may (SPEC §31.9, §32.1).
+	UserRequireChangeAs(ctx context.Context, account, kind, profile, by, role string) error
 	Locks() []Lock
 	Unlock(target, key string) error
 	Blocks() ([]api.Block, error)
@@ -147,7 +155,7 @@ type Panel interface {
 	BreachedUpdate() error
 	// PasswordExpiry lists the passwords whose age ends soon or ended
 	// (SPEC §31.9); asked in server.mode = vault or standalone only.
-	PasswordExpiry(q api.ExpiryQuery) (api.PasswordExpiryList, error)
+	PasswordExpiry(ctx context.Context, q api.ExpiryQuery) (api.PasswordExpiryList, error)
 	Consoles
 }
 
@@ -192,12 +200,22 @@ type Overview struct {
 	// PasswordAge counts the passwords whose age ends soon or ended
 	// (SPEC §31.9); absent without a limit.
 	PasswordAge *OverviewAge `json:"password_age,omitempty"`
+	// PasswordMarks counts the passwords that must be changed and those
+	// found in the list of breached passwords (SPEC §31.9); absent
+	// outside vault and standalone.
+	PasswordMarks *OverviewMarks `json:"password_marks,omitempty"`
 }
 
 // OverviewAge counts the passwords by the state of their age.
 type OverviewAge struct {
 	Expiring int `json:"expiring"`
 	Expired  int `json:"expired"`
+}
+
+// OverviewMarks counts the passwords by their marks.
+type OverviewMarks struct {
+	MustChange int `json:"must_change"`
+	Breached   int `json:"breached"`
 }
 
 // KeyExchangeDay counts client TLS handshakes of the last 24 hours with a
@@ -340,6 +358,9 @@ type UserCard struct {
 	// AppPasswords are the passwords of applications of the account
 	// (SPEC §31.5); never a password or a hash.
 	AppPasswords []api.UserAppPassword `json:"app_passwords,omitempty"`
+	// ConsolePassword holds the marks of the console password (SPEC
+	// §31.9); absent without one.
+	ConsolePassword *api.PasswordMarks `json:"console_password,omitempty"`
 }
 
 // PasswordInfo is how the own password was set; never the hash.
@@ -352,6 +373,8 @@ type PasswordInfo struct {
 	// MustChange: it breaks the password policy or is breached, and the
 	// user page asks for a new one.
 	MustChange bool `json:"must_change,omitempty"`
+	// The marks of SPEC §31.9.
+	api.PasswordMarks
 }
 
 // BlockRequest is the form for blocking an account here.
@@ -540,8 +563,11 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, _ *call)
 		// §31.8).
 		st := p.BreachedStatus()
 		out.Breached = &st
-		if ages, err := p.PasswordExpiry(api.ExpiryQuery{}); err == nil && ages.On {
-			out.PasswordAge = &OverviewAge{Expiring: ages.Expiring, Expired: ages.Expired}
+		if ages, err := p.PasswordExpiry(r.Context(), api.ExpiryQuery{Console: true}); err == nil {
+			if ages.On {
+				out.PasswordAge = &OverviewAge{Expiring: ages.Expiring, Expired: ages.Expired}
+			}
+			out.PasswordMarks = &OverviewMarks{MustChange: ages.MustChange, Breached: ages.Breached}
 		}
 	}
 	writeJSON(w, out)
@@ -692,6 +718,17 @@ func (s *Server) handleUserAppPasswordRevoke(w http.ResponseWriter, r *http.Requ
 	s.change(w, c, ActionAppPasswordRevoke, acct, func(p Panel) error {
 		_, err := p.UserAppPasswordRevoke(r.Context(), acct, profile, c.sess.account)
 		return err
+	})
+}
+
+func (s *Server) handleUserRequireChange(w http.ResponseWriter, r *http.Request, c *call) {
+	var body api.RequireChange
+	if !decode(w, r, &body) {
+		return
+	}
+	acct := c.params["account"]
+	s.change(w, c, ActionRequireChange, acct, func(p Panel) error {
+		return p.UserRequireChangeAs(r.Context(), acct, body.Kind, body.Profile, c.sess.account, c.sess.role)
 	})
 }
 

@@ -53,6 +53,7 @@ Before any template runs, the record passes `scrub` (`internal/notify/privacy.go
 | `store_backup_failed` | `reason` (`dir`, `write`, `rotate`) |
 | `breached_list_updated` | `source_host`, `entries` |
 | `breached_list_failed` | `source_host`, `reason` |
+| `breached_passwords_found` | `count` |
 | `dir_changed` | `kind`, `action` |
 | `dir_import` | `format`, `created`, `updated`, `unchanged`, `skipped`, `passwords` |
 | `notice_published` | `version` |
@@ -64,6 +65,13 @@ Before any template runs, the record passes `scrub` (`internal/notify/privacy.go
 | `deletion_planned` | `count`, `at` |
 | `breach_created`, `breach_updated`, `breach_closed` | `id` |
 | `breach_reminder` | `id`, `ends` |
+
+Events that exist only to name a person, `password_breached` and `password_must_change` (SPEC §31.9),
+are refused in `events` of a channel: `aldap check` reports an error. A channel learns about breached
+passwords from `breached_passwords_found`, which counts them: the first one is sent at once, the others of
+the hour in one message at its end (`cmd/aldap/signin.go`). Each such message has its own cooldown key, so
+`cooldown` never holds one back. The names are in the console (the overview tile and the filter of the
+list of passwords) and in the event log.
 
 The same holds for the templates of `template_dir`, `subject_template`, `body_template` and the default
 webhook body: none of them can reach the removed fields (`TestNotify_NoPersonalData`). The event log and

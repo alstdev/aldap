@@ -320,9 +320,10 @@ components:
           type: string
           enum: [set_password]
           description: >-
-            The console password is past its age (SPEC §31.9): the session makes the calls session,
-            account, account/password and logout only; any other call is refused with 403
-            wrong_step. Absent otherwise.
+            The console password is past its age or must be changed (SPEC §31.9): the session makes
+            the calls session, account, account/password and logout only; any other call is refused
+            with 403 wrong_step. Absent otherwise.
+        cause: { type: string, enum: [expired, admin, breached], description: "with step set_password: the age ended, an administrator asked for a change, or the password was found in the list of breached passwords" }
     WebConsoleInfo:
       type: object
       required: [apps, groups, read_only]
@@ -486,9 +487,12 @@ components:
                 via: { type: string, enum: [link, self_enroll, change, ldap, capture, import] }
                 imported: { type: boolean, description: "still the hash of another directory, replaced at the first sign-in" }
                 must_change: { type: boolean, description: "it breaks the password policy or is breached; the user page asks for a new one" }
+                breached: { type: boolean, description: found in the list of breached passwords at a sign-in (SPEC §31.9) }
+                required: { type: string, enum: [admin, breached], description: the password must be changed before its next use }
             moved: { type: boolean, description: "a user moved from another directory (standalone)" }
             capture_until: { type: string, format: date-time, description: "for a moved user without a password while passwords are kept at sign-in: until then" }
             app_passwords: { type: array, items: { $ref: "#/components/schemas/UserAppPassword" }, description: "passwords of the applications of the account; absent without one (SPEC §31.5)" }
+            console_password: { $ref: "#/components/schemas/PasswordMarks" }
     WebBlockRequest:
       type: object
       required: [reason]
@@ -595,6 +599,19 @@ components:
               error: { type: string, enum: [address, redirect, tls, status, too_large, format, timeout, network, store] }
         updating: { type: boolean }
         stale: { type: boolean, description: a list is older than twice breached_refresh, or never arrived in that time }
+    PasswordMarks:
+      type: object
+      description: "the marks of one password (SPEC §31.9); console_password of a card is absent without a console password"
+      properties:
+        breached: { type: boolean, description: found in the list of breached passwords at a sign-in; a new password clears it }
+        required: { type: string, enum: [admin, breached], description: "the password must be changed before its next use: asked for by an administrator or found in the list of breached passwords" }
+    RequireChange:
+      type: object
+      required: [kind]
+      additionalProperties: false
+      properties:
+        kind: { type: string, enum: [main, console, app] }
+        profile: { type: string, maxLength: 128, description: the application of a password of kind app }
     PasswordExpiryList:
       type: object
       required: [on, expiring, expired, passwords]
@@ -603,6 +620,8 @@ components:
         on: { type: boolean, description: a limit of the age is set for at least one kind of password }
         expiring: { type: integer, description: "passwords whose age ends within expire_warning; every account, whatever the filter" }
         expired: { type: integer, description: "passwords whose age ended; every account, whatever the filter" }
+        must_change: { type: integer, description: "passwords that must be changed and whose age has not ended; every account, whatever the filter" }
+        breached: { type: integer, description: "passwords found in the list of breached passwords, every account; the console only, never a token of the API" }
         passwords:
           type: array
           description: the passwords that match the filter, the earliest end first
@@ -611,10 +630,19 @@ components:
             required: [account, kind, state]
             properties:
               account: { type: string }
+              id: { type: string, description: "the identifier of the account in the directory: objectGUID as a UUID (ad), entryUUID (standalone) or the value of id_attribute; absent when the account has none" }
               kind: { type: string, enum: [main, console, app] }
               profile: { type: string, description: the application of a password of kind app }
-              state: { type: string, enum: [date, never, expired], description: "date: the age ends at date; never: no limit; expired: the age ended at date" }
-              date: { type: string, format: date-time, description: absent for never }
+              state:
+                type: string
+                enum: [date, never, must_change, expired]
+                description: >-
+                  date: the age ends at date; never: no limit; must_change: the password must be
+                  changed before its next use (asked for by an administrator or found in the list of
+                  breached passwords), date is the end of the age if a limit is set; expired: the age
+                  ended at date
+              date: { type: string, format: date-time, description: absent without a limit }
+              breached: { type: boolean, description: "found in the list of breached passwords; the console only, never a token of the API" }
     UserAppPassword:
       type: object
       required: [profile, title, kind, set, unused]
@@ -626,6 +654,8 @@ components:
         set: { type: string, format: date-time }
         last: { type: string, format: date-time, description: the last sign-in with it; absent before the first }
         unused: { type: boolean, description: the profile no longer takes passwords of applications or is gone }
+        breached: { type: boolean, description: found in the list of breached passwords at a sign-in (SPEC §31.9) }
+        required: { type: string, enum: [admin, breached], description: the password must be changed before its next use }
     ProfileView:
       description: The page of an application; no secret and no password.
       allOf:
@@ -819,6 +849,7 @@ components:
         max_age_s: { type: integer, minimum: 0, maximum: 315360000, description: "the age of the main password in seconds, 0 = no limit, otherwise 86400 or more (SPEC §31.9); only in stored and in a request" }
         console_max_age_s: { type: integer, minimum: 0, maximum: 315360000, description: "the age of the console password in seconds, 0 = no limit, otherwise 86400 or more; only in stored and in a request" }
         expire_warning_s: { type: integer, minimum: 86400, maximum: 7776000, description: "how long before the end of the age a password is listed and the user page warns, in seconds; only in stored and in a request" }
+        breached_on_sign_in: { type: string, enum: [warn, off], description: "what a sign-in with a breached password does (SPEC §31.9); must_change is set only in the configuration file, and the console cannot change it then; only in stored and in a request" }
     WebSettings:
       type: object
       required: [mode, editable, link]
@@ -859,7 +890,7 @@ components:
             breached:
               type: object
               description: the lists of breached passwords by link (SPEC §31.8); a link is shown as https://<host>/…
-              required: [file, off, configured_urls, configured_refresh_s, configured_max_entries, urls, refresh_s, max_entries, max_urls, min_refresh_s, max_refresh_s]
+              required: [file, off, configured_urls, configured_refresh_s, configured_max_entries, urls, refresh_s, max_entries, configured_on_sign_in, on_sign_in, max_urls, min_refresh_s, max_refresh_s]
               properties:
                 file: { type: boolean, description: breached_file is set }
                 off: { type: boolean, description: "breached_check = \"off\"" }
@@ -869,6 +900,8 @@ components:
                 urls: { type: array, items: { type: string }, description: in force }
                 refresh_s: { type: integer }
                 max_entries: { type: integer }
+                configured_on_sign_in: { type: string, enum: [warn, must_change, off], description: breached_on_sign_in of the configuration file }
+                on_sign_in: { type: string, enum: [warn, must_change, off], description: breached_on_sign_in in force }
                 max_urls: { type: integer }
                 min_refresh_s: { type: integer }
                 max_refresh_s: { type: integer }
@@ -1080,6 +1113,7 @@ components:
         step: { type: string, enum: ["", totp, set_password, notice], description: "what the session waits for; empty when it is signed in" }
         required: { type: boolean, description: "a set_password step of a password that must be changed, not of a first own password" }
         expired: { type: boolean, description: "a required password whose age ended (SPEC §31.9): applications no longer accept it" }
+        cause: { type: string, enum: [expired, admin, breached], description: "with required: the age ended, an administrator asked for a change, or the password was found in the list of breached passwords; applications no longer accept it in each case; absent for a password that must be changed after it was moved (SPEC §26.3)" }
         expires: { type: string, format: date-time, description: when the session ends if no further call is made }
     PortalLogin:
       description: The only answers that carry the session identifier and its CSRF token.
@@ -1137,6 +1171,7 @@ components:
         password_set: { type: string, format: date-time, description: when the own password was set }
         password_expires: { type: string, format: date-time, description: "when the age of the own password ends; absent without a limit (SPEC §31.9)" }
         password_age: { type: string, enum: [ok, expiring, expired], description: "expiring: within expire_warning, the page shows a banner; absent without a limit" }
+        password_breached: { type: boolean, description: "the own password was found in the list of breached passwords at a sign-in; the page shows a banner (SPEC §31.9)" }
         totp: { type: boolean, description: 2FA is connected }
         totp_origin: { type: string, enum: [link, self], description: "how 2FA was connected: with a link from an administrator or on this page; absent without 2FA" }
         console: { type: boolean, description: "the account has a role in the admin console: its 2FA is connected with a link only" }
@@ -1157,6 +1192,8 @@ components:
         last: { type: string, format: date-time, description: the last sign-in with it; absent before the first }
         password_expires: { type: string, format: date-time, description: "when the age of the password ends; absent without a password or a limit (SPEC §31.9)" }
         age: { type: string, enum: [ok, expiring, expired], description: "expired: the application no longer accepts the password; a new one is set or generated" }
+        breached: { type: boolean, description: found in the list of breached passwords at a sign-in (SPEC §31.9) }
+        required: { type: string, enum: [admin, breached], description: "the application no longer accepts the password; a new one is set or generated" }
     PortalAppPasswordRequest:
       type: object
       required: [profile, current]
@@ -1623,6 +1660,13 @@ components:
           properties:
             expiring: { type: integer }
             expired: { type: integer }
+        password_marks:
+          type: object
+          description: "the passwords that must be changed and those found in the list of breached passwords, every account (SPEC §31.9); absent outside server.mode = vault or standalone"
+          required: [must_change, breached]
+          properties:
+            must_change: { type: integer }
+            breached: { type: integer }
     WebHeldDecision:
       type: object
       required: [decision]
@@ -2420,6 +2464,25 @@ paths:
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
+  /v1/users/{account}/require-change:
+    parameters:
+      - { name: account, in: path, required: true, schema: { type: string }, description: "account name, UPN (mail), upstream DN or account key" }
+    post:
+      x-scope: admin
+      description: >-
+        Asks for a new password of the account before its next use (SPEC §31.9): applications,
+        the user page and the console accept the password only to change it. Repeating it
+        changes nothing. 404 when the account has no such password; 404 not_vault outside
+        server.mode = vault or standalone.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/RequireChange" } } }
+      responses:
+        "204": { description: asked for }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/breached:
     get:
       x-scope: admin
@@ -2429,17 +2492,19 @@ paths:
         "404": { $ref: "#/components/responses/Err" }
   /v1/passwords/expiry:
     get:
-      x-scope: admin
+      x-scope: passwords:read
       parameters:
         - { name: account, in: query, schema: { type: string, maxLength: 256 }, description: "every password of this account, a limit or not; 404 for an account not in the directory copies" }
         - { name: kind, in: query, schema: { type: string, enum: [main, console, app] } }
-        - { name: within, in: query, schema: { type: string }, description: "a duration from 0s to 87600h: the passwords whose age ends within it or ended; default expire_warning in force" }
+        - { name: within, in: query, schema: { type: string }, description: "a duration from 0s to 87600h: the passwords whose age ends within it or ended and those that must be changed; default expire_warning in force" }
       description: |
-        When the age of each password ends (SPEC §31.9): the account, the kind, the application of
-        a password of an application, the state and the date; never a password or a hash. Without
-        account the list holds the passwords whose age ends within the period or ended. 404
-        not_vault outside server.mode = vault or standalone; 503 store_locked while the store is
-        locked.
+        When the age of each password ends (SPEC §31.9): the account, its identifier in the
+        directory, the kind, the application of a password of an application, the state and the
+        date; never a password or a hash. Without account the list holds the passwords whose age
+        ends within the period or ended and those that must be changed. Each account in the answer
+        is an entry of the log of actions with personal data (SPEC §27.6). The token needs
+        allow_cidrs. 404 not_vault outside server.mode = vault or standalone; 503 store_locked while
+        the store is locked.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PasswordExpiryList" } } } }
         "400": { $ref: "#/components/responses/Err" }
@@ -3671,6 +3736,27 @@ paths:
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/users/{account}/require-change:
+    post:
+      x-scope: web:admin
+      parameters:
+        - { name: account, in: path, required: true, schema: { type: string, maxLength: 512 }, description: "sAMAccountName, userPrincipalName, uid, mail or the upstream DN, percent-encoded" }
+      description: >-
+        Asks for a new password of the account before its next use, as POST
+        /v1/users/{account}/require-change (SPEC §31.9). Role operator, for an account with a role
+        in the console admin (403 forbidden); sensitive action (403 step_up_required without a
+        fresh 2FA code).
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/RequireChange" } } }
+      responses:
+        "204": { description: asked for }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/web/admin/locks:
     get:
       x-scope: web:admin
@@ -4358,9 +4444,12 @@ paths:
         - { name: account, in: query, schema: { type: string, maxLength: 256 } }
         - { name: kind, in: query, schema: { type: string, enum: [main, console, app] } }
         - { name: within, in: query, schema: { type: string }, description: a duration from 0s to 87600h }
+        - { name: breached, in: query, schema: { type: string, enum: ["1"] }, description: "only the passwords found in the list of breached passwords, whatever their age" }
       description: |
-        The passwords whose age ends soon or ended, as GET /v1/passwords/expiry (SPEC §31.9).
-        server.mode = vault or standalone only (409 not_vault otherwise). Role viewer.
+        The passwords whose age ends soon or ended and those that must be changed, as GET
+        /v1/passwords/expiry (SPEC §31.9), with the mark of a password found in the list of
+        breached passwords. server.mode = vault or standalone only (409 not_vault otherwise). Role
+        viewer.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PasswordExpiryList" } } } }
         "400": { $ref: "#/components/responses/Err" }

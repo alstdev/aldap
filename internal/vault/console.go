@@ -31,6 +31,7 @@ type consoleRecord struct {
 	History []string  `json:"history,omitempty"`
 	Set     time.Time `json:"set"`
 	By      string    `json:"by,omitempty"`
+	passwordFlags
 }
 
 func (v *Vault) consolePassword(key string) (*consoleRecord, error) {

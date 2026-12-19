@@ -52,7 +52,7 @@ func expiredBinds(t *testing.T, logs, kind string) int {
 // expiry lists the passwords of the age with the query q.
 func expiry(t *testing.T, ctl *controller, q api.ExpiryQuery) api.PasswordExpiryList {
 	t.Helper()
-	out, err := ctl.PasswordExpiry(q)
+	out, err := ctl.PasswordExpiry(context.Background(), q)
 	if err != nil {
 		t.Fatal(err)
 	}

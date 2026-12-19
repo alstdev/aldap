@@ -431,7 +431,12 @@ func (v *vaultState) breachedView(cfg *config.Config, stored vault.PolicyOverrid
 	if p.BreachedCheck != "off" && cfg.ConsoleMayEditGroup(config.GroupPolicy) {
 		eff = withBreachedOverride(file, stored)
 	}
+	onSignIn := p.BreachedOnSignIn
+	if cfg.ConsoleMayEditGroup(config.GroupPolicy) && stored.BreachedOnSignIn != nil && consoleOnSignIn(onSignIn, *stored.BreachedOnSignIn) {
+		onSignIn = *stored.BreachedOnSignIn
+	}
 	return api.BreachedSettings{File: p.BreachedFile != "", Off: p.BreachedCheck == "off",
+		ConfiguredOnSignIn: p.BreachedOnSignIn, OnSignIn: onSignIn,
 		ConfiguredURLs: shownLinks(file.URLs), ConfiguredRefreshS: seconds(file.Refresh), ConfiguredMaxEntries: file.MaxEntries,
 		URLs: shownLinks(eff.URLs), RefreshS: seconds(eff.Refresh), MaxEntries: eff.MaxEntries,
 		MaxURLs: config.VaultMaxBreachedURLs, MinRefreshS: seconds(config.VaultMinBreachedEvery), MaxRefreshS: seconds(config.VaultMaxBreachedEvery)}

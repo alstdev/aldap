@@ -22,10 +22,12 @@ const (
 // States of the age of one password in the list.
 const (
 	// AgeDate: the age ends at the date; AgeNever: no limit; AgeExpired:
-	// the age ended at the date.
-	AgeDate    = "date"
-	AgeNever   = "never"
-	AgeExpired = "expired"
+	// the age ended at the date; AgeMustChange: the password must be
+	// changed before its next use.
+	AgeDate       = "date"
+	AgeNever      = "never"
+	AgeExpired    = "expired"
+	AgeMustChange = "must_change"
 )
 
 // States of the age of a password on the user page.
@@ -37,13 +39,16 @@ const (
 
 // ExpiryQuery filters the list of the age of passwords. Account names one
 // account: every password of it, a limit or not. Within keeps the
-// passwords whose age ends within it or ended; without Account and Within
-// the core takes the warning period in force. Kind is one of the AgeKind
-// values or "" (every kind).
+// passwords whose age ends within it or ended and those that must be
+// changed; without Account and Within the core takes the warning period
+// in force. Kind is one of the AgeKind values or "" (every kind).
+// Breached keeps only the passwords found in the list of breached
+// passwords, whatever their age.
 type ExpiryQuery struct {
-	Account string
-	Kind    string
-	Within  *time.Duration
+	Account  string
+	Kind     string
+	Within   *time.Duration
+	Breached bool
 }
 
 // PasswordExpiryList is the list of the age of passwords.
@@ -54,6 +59,10 @@ type PasswordExpiryList struct {
 	// warning period or ended: every account, whatever the filter.
 	Expiring int `json:"expiring"`
 	Expired  int `json:"expired"`
+	// MustChange counts the passwords that must be changed, Breached
+	// those found in the list of breached passwords: every account.
+	MustChange int `json:"must_change"`
+	Breached   int `json:"breached,omitempty"`
 	// Passwords match the filter, the earliest end first.
 	Passwords []PasswordExpiry `json:"passwords"`
 }
@@ -61,18 +70,29 @@ type PasswordExpiryList struct {
 // PasswordExpiry is the age of one password.
 type PasswordExpiry struct {
 	Account string `json:"account"`
-	Kind    string `json:"kind"`
+	// ID is the identifier of the account in the directory, if any.
+	ID   string `json:"id,omitempty"`
+	Kind string `json:"kind"`
 	// Profile is the application of a password of kind AgeKindApp.
 	Profile string `json:"profile,omitempty"`
 	State   string `json:"state"`
-	// Date is when the age ends or ended; nil for AgeNever.
+	// Date is when the age ends or ended; nil without a limit.
 	Date *time.Time `json:"date,omitempty"`
+	// Breached marks a password found in the list of breached passwords.
+	Breached bool `json:"breached,omitempty"`
 }
 
 // OverviewAge counts the passwords whose age ends soon or ended.
 type OverviewAge struct {
 	Expiring int `json:"expiring"`
 	Expired  int `json:"expired"`
+}
+
+// OverviewMarks counts the passwords that must be changed and those found
+// in the list of breached passwords.
+type OverviewMarks struct {
+	MustChange int `json:"must_change"`
+	Breached   int `json:"breached"`
 }
 
 // AgeSettings are the limits of the age in seconds (0 = no limit): the
@@ -121,6 +141,9 @@ func (c *Client) AdminPasswordExpiry(ctx context.Context, who Caller, q ExpiryQu
 	}
 	if q.Within != nil {
 		v.Set("within", q.Within.String())
+	}
+	if q.Breached {
+		v.Set("breached", "1")
 	}
 	var out PasswordExpiryList
 	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"passwords/expiry"+query(v), nil, &out)

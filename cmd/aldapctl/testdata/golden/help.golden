@@ -24,6 +24,7 @@ Commands:
   user totp-reset <account>      disconnect the 2FA of an account *
   user app-passwords <account>   passwords of applications of an account: application, how set, when set and last used; never a password
   user app-password-revoke <account> [<profile>] revoke the password of one application of an account, or of all with --all; one of the two is required *
+  user require-change <account> <main|console|app> [<profile>] require a new password before its next use: the main, the console or an application password (app needs the profile) *
   user block <account>           block an account in every profile until removed or --for has passed *
   user unblock <account>         remove the ALDAP block of an account *
   admins                         administrators of the admin console from the directory: role, access, console password, 2FA, last sign-in
@@ -109,7 +110,7 @@ Commands:
   settings set                   change settings kept in the store (--set KEY=VALUE, an empty value goes back to the configuration) *
   breached status                lists of breached passwords by link: each by its number and host, never the link; last download, entries, size, error
   breached update                download every list of breached passwords by link now *
-  passwords expiry [<account>]   passwords whose age ends soon or ended: account, kind, application, state, date; with an account, every password of it; never a password
+  passwords expiry [<account>]   passwords whose age ends soon or ended and those that must be changed: account, id, kind, application, state, date; with an account, every password of it; never a password
   admin init                     create the password hash and 2FA secret files of the emergency administrator of the panel in --dir (offline)
   admin totp-show                show the 2FA secret of the emergency administrator (IPC socket only)
   bundle                         support bundle: config without secrets, events, versions, health, metrics

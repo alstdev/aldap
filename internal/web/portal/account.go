@@ -21,6 +21,9 @@ type accountPage struct {
 	Password      string
 	PasswordUntil string
 	Expiring      string
+	// Breached warns that the own password was found in the list of
+	// breached passwords; it takes the place of Expiring.
+	Breached string
 	// App reports a connected authenticator application. Console marks
 	// an account with a role in the admin console: its app is connected
 	// only with a link (SPEC §32.1). Merged shows the notice that the 2FA
@@ -84,6 +87,9 @@ func (h *Handler) account(w http.ResponseWriter, r *http.Request) {
 		if acc.PasswordAge == core.AgeExpiring {
 			p.Expiring = p.T("portal.account.password.expiring", "day", day)
 		}
+	}
+	if acc.PasswordBreached {
+		p.Breached = p.T("portal.account.password.breached")
 	}
 	if acc.TOTP {
 		p.App = ui.Chip{Kind: "ok", Text: p.T("portal.account.app.on")}

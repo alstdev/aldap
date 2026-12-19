@@ -203,6 +203,7 @@ var routeTable = []route{
 	{Route: Route{Method: "DELETE", Path: adminPrefix + "users/{account}/totp", App: AppAdmin, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleUserTOTPReset},
 	{Route: Route{Method: "DELETE", Path: adminPrefix + "users/{account}/app-passwords", App: AppAdmin, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleUserAppPasswordsRevoke},
 	{Route: Route{Method: "DELETE", Path: adminPrefix + "users/{account}/app-passwords/{profile}", App: AppAdmin, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleUserAppPasswordRevoke},
+	{Route: Route{Method: "POST", Path: adminPrefix + "users/{account}/require-change", App: AppAdmin, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleUserRequireChange},
 	{Route: Route{Method: "GET", Path: adminPrefix + "locks", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleLocks},
 	{Route: Route{Method: "DELETE", Path: adminPrefix + "locks/{target}/{key}", App: AppAdmin, Session: true, MinRole: operator}, h: (*Server).handleUnlock},
 	{Route: Route{Method: "POST", Path: adminPrefix + "locks", App: AppAdmin, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleLock},

@@ -100,8 +100,11 @@ type overviewPage struct {
 	Blocks    string
 	Locks     string
 	// Age counts the passwords whose age ends soon or ended; nil without
-	// a limit (SPEC §31.9).
+	// a limit. Marks counts the passwords that must be changed and those
+	// found in the list of breached passwords; nil while there are none
+	// (SPEC §31.9).
 	Age    *ageView
+	Marks  *marksView
 	Apps   []appView
 	Events []eventView
 	Weaker []weakerView
@@ -148,6 +151,7 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
 	p.Store, p.ShowStore = storeOf(cat, ov), p.Vault() || ov.Store.Configured
 	p.Blocks = p.Num(ov.Blocks)
 	p.Age = ageTile(base, ov.PasswordAge)
+	p.Marks = marksTile(base, ov.PasswordMarks)
 	p.Locks = p.T("overview.blocks.locks", "accounts", p.N("count.accounts", ov.LockAccounts), "addresses", p.N("count.addresses", ov.LockAddresses))
 
 	for _, a := range ov.Apps {
@@ -303,7 +307,9 @@ var eventKeys = map[string]string{ //nolint:gosec // G101: catalog keys of the e
 	"sync_expiry_warning": "event.sync_expiry_warning", "store_keys_migrated": "event.store_keys_migrated",
 	"store_backup_done": "event.store_backup_done", "store_backup_failed": "event.store_backup_failed",
 	"breached_list_updated": "event.breached_list_updated", "breached_list_failed": "event.breached_list_failed",
-	"password_set": "event.password_set", "password_changed": "event.password_changed", "password_captured": "event.password_captured",
+	"breached_passwords_found": "event.breached_passwords_found", "password_breached": "event.password_breached",
+	"password_must_change": "event.password_must_change",
+	"password_set":         "event.password_set", "password_changed": "event.password_changed", "password_captured": "event.password_captured",
 	"password_link_created": "event.password_link_created", "password_link_used": "event.password_link_used",
 	"password_link_revoked": "event.password_link_revoked",
 	"totp_enrolled":         "event.totp_enrolled", "totp_reset": "event.totp_reset", "self_enrolled": "event.self_enrolled",
@@ -405,7 +411,59 @@ var eventTexts = map[string]func(*ui.Catalog, core.Event) string{
 		}
 		return ""
 	},
-	"attack_start": sprayText,
+	"attack_start":         sprayText,
+	"password_breached":    markText,
+	"password_must_change": markText,
+	"breached_passwords_found": func(cat *ui.Catalog, e core.Event) string {
+		if n, ok := e.Data["count"].(float64); ok && n >= 1 {
+			return cat.N("event.breached_passwords_found_n", int(n))
+		}
+		return ""
+	},
+}
+
+// markKeys are the texts of a password of the console or of an
+// application found in the list of breached passwords or that must be
+// changed; the main password has the text of the type.
+var markKeys = map[string]string{
+	"password_breached/" + core.AgeKindConsole: "event.password_breached_console", "password_breached/" + core.AgeKindApp: "event.password_breached_app",
+	"password_must_change/" + core.AgeKindConsole: "event.password_must_change_console",
+	"password_must_change/" + core.AgeKindApp:     "event.password_must_change_app",
+}
+
+// changeByKeys name the administrator who asked for a change, by the kind
+// of the password.
+var changeByKeys = map[string]string{
+	core.AgeKindMain: "event.password_must_change_by", core.AgeKindConsole: "event.password_must_change_console_by",
+	core.AgeKindApp: "event.password_must_change_app_by",
+}
+
+// markText describes a password found in the list of breached passwords
+// or that must be changed by its kind, and the administrator who asked
+// for the change.
+func markText(cat *ui.Catalog, e core.Event) string {
+	if by, ok := e.Data["by"].(string); ok && by != "" && e.Event == "password_must_change" {
+		if key, ok := changeByKeys[markKind(e)]; ok {
+			return cat.T(key, "by", by)
+		}
+	}
+	return cat.T(markKey(e))
+}
+
+// markKey is the text of a marked password by its kind.
+func markKey(e core.Event) string {
+	if key, ok := markKeys[e.Event+"/"+markKind(e)]; ok {
+		return key
+	}
+	return eventKeys[e.Event]
+}
+
+// markKind is the kind of the password an event names; "" without one.
+func markKind(e core.Event) string {
+	if kind, ok := e.Data["kind"].(string); ok {
+		return kind
+	}
+	return ""
 }
 
 // upstreamDownText describes a server that went down: refused, or with

@@ -54,6 +54,8 @@ type breachedSettingsView struct {
 	URLs                 []string `json:"urls"`
 	RefreshS             int64    `json:"refresh_s"`
 	MaxEntries           int      `json:"max_entries"`
+	ConfiguredOnSignIn   string   `json:"configured_on_sign_in"`
+	OnSignIn             string   `json:"on_sign_in"`
 	MaxURLs              int      `json:"max_urls"`
 	MinRefreshS          int64    `json:"min_refresh_s"`
 	MaxRefreshS          int64    `json:"max_refresh_s"`
@@ -151,6 +153,7 @@ func cmdBreachedUpdate(s *session, _ []string) error {
 // Keys of the lists by link in aldapctl settings.
 const (
 	setBreached        = setPolicy + "breached_"
+	setOnSignIn        = setPolicy + "breached_on_sign_in"
 	setBreachedURLs    = setPolicy + "breached_urls"
 	setBreachedRefresh = setPolicy + "breached_refresh"
 	setBreachedMax     = setPolicy + "breached_max_entries"
@@ -182,6 +185,56 @@ func (v settingsView) breachedRows() []settingRow {
 		{key: setBreachedRefresh, value: ttlText(b.RefreshS), stored: st.BreachedRefresh != nil, rng: ttlText(b.MinRefreshS) + "-" + ttlText(b.MaxRefreshS)},
 		{key: setBreachedMax, value: strconv.Itoa(b.MaxEntries), stored: st.BreachedMaxEntries != nil, rng: "0 = all"},
 	}
+}
+
+// What a sign-in with a breached password does (breached_on_sign_in);
+// the store keeps only warn or off.
+const (
+	onSignInWarn       = "warn"
+	onSignInOff        = "off"
+	onSignInMustChange = "must_change"
+)
+
+// onSignInOn reports settings that say what a sign-in with a breached
+// password does and do not turn the comparison off.
+func (v settingsView) onSignInOn() bool {
+	return v.Policy != nil && v.Policy.Breached.OnSignIn != "" && !v.Policy.Breached.Off
+}
+
+// onSignInRows is the key of a sign-in with a breached password; while
+// the file asks for a change at once the store cannot change it.
+func (v settingsView) onSignInRows() []settingRow {
+	if !v.onSignInOn() {
+		return nil
+	}
+	b, st := v.Policy.Breached, v.Policy.Stored
+	row := settingRow{key: setOnSignIn, value: b.OnSignIn, stored: st.BreachedOnSignIn != nil && b.ConfiguredOnSignIn != onSignInMustChange,
+		rng: onSignInWarn + ", " + onSignInOff + "; " + onSignInMustChange + " only in the configuration"}
+	if b.ConfiguredOnSignIn == onSignInMustChange {
+		row.rng = onSignInMustChange + " in the configuration: not changed here"
+	}
+	return []settingRow{row}
+}
+
+// applyOnSignIn sets what a sign-in with a breached password does: warn
+// or off; an empty value goes back to the configuration. must_change is
+// set only in the configuration file, and the server refuses a change
+// while the file sets it.
+func (v settingsView) applyOnSignIn(r *settingsRequest, key, value string) error {
+	if !v.onSignInOn() {
+		return usagef("--set %s: the comparison with the lists of breached passwords is off or not kept here", key)
+	}
+	if value != "" && value != onSignInWarn && value != onSignInOff {
+		return usagef("--set %s: warn or off (must_change is set only in the configuration file)", key)
+	}
+	if r.Policy == nil {
+		r.Policy = &vault.PolicyOverride{}
+	}
+	r.Policy.BreachedOnSignIn = nil
+	if value != "" {
+		r.Policy.BreachedOnSignIn = &value
+	}
+	return nil
 }
 
 // breachedLinks collects the values of --set vault.policy.breached_urls:

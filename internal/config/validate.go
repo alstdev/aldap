@@ -1321,7 +1321,10 @@ func (v Validator) validateNotify(path string, n *Notify, rep *Report) {
 		names[c.Name] = true
 		oneOf(rep, p+".min_level", c.MinLevel, "low", "medium", "high")
 		for j, e := range c.Events {
-			if !slices.Contains(EventKinds, e) && NotifyLockAliases[e] == "" {
+			switch {
+			case slices.Contains(PersonalEvents, e):
+				rep.errorf(fmt.Sprintf("%s.events[%d]", p, j), "%q names a person and stays in the event log; a channel gets breached_passwords_found, without names", e)
+			case !slices.Contains(EventKinds, e) && NotifyLockAliases[e] == "":
 				rep.errorf(fmt.Sprintf("%s.events[%d]", p, j), "unknown event type %q", e)
 			}
 		}
@@ -1643,9 +1646,14 @@ func (v Validator) validateAPIToken(p string, t *APIToken, rep *Report) {
 		rep.errorf(p+".scopes", "at least one scope is required")
 	}
 	for j, s := range t.Scopes {
-		oneOf(rep, fmt.Sprintf("%s.scopes[%d]", p, j), s, "events:read", "locks:read", "locks:write", "status:read", "dir:read", "dir:write", "admin")
+		oneOf(rep, fmt.Sprintf("%s.scopes[%d]", p, j), s, "events:read", "locks:read", "locks:write", "status:read", "dir:read", "dir:write", ScopePasswordsRead, "admin")
 	}
 	checkCIDRs(rep, p+".allow_cidrs", t.AllowCIDRs)
+	// The age of the passwords of people leaves the core for one system
+	// only: the addresses it calls from are named (SPEC §31.9).
+	if slices.Contains(t.Scopes, ScopePasswordsRead) && len(t.AllowCIDRs) == 0 {
+		rep.errorf(p+".allow_cidrs", "required with the scope passwords:read: the addresses of the external notification system")
+	}
 }
 
 // sectionError adapts a path-based validate function to the Validate() error form.
@@ -2006,6 +2014,17 @@ func validateProfileAuth(path string, p *Profile, c *Config, rep *Report) {
 	}
 }
 
+// ScopePasswordsRead is the scope of the age of passwords for an external
+// notification system (SPEC §31.9).
+const ScopePasswordsRead = "passwords:read"
+
+// Values of [vault.policy] breached_on_sign_in (SPEC §31.9).
+const (
+	BreachedOnSignInWarn       = "warn"
+	BreachedOnSignInMustChange = "must_change"
+	BreachedOnSignInOff        = "off"
+)
+
 // Values of profile.<name>.password and app_password (SPEC §31.2).
 const (
 	PasswordMain          = "main"
@@ -2230,6 +2249,7 @@ func (v Validator) validateVaultPolicy(path string, p *VaultPolicy, vault bool, 
 		rep.errorf(path+".history", "must be between 0 and 24")
 	}
 	oneOf(rep, path+".breached_check", p.BreachedCheck, "", "off")
+	oneOf(rep, path+".breached_on_sign_in", p.BreachedOnSignIn, BreachedOnSignInWarn, BreachedOnSignInMustChange, BreachedOnSignInOff)
 	lists := p.BreachedFile != "" || len(p.BreachedURLs) > 0
 	switch {
 	case lists && p.BreachedCheck == "off":

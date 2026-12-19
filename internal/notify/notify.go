@@ -365,6 +365,10 @@ func cooldownKey(r events.Record) string {
 		return get("account") + " " + r.ClientIP
 	case events.Lockdown:
 		return get("state")
+	case events.BreachedPasswordsFound:
+		// The core sends at most one an hour after the first: each one
+		// counts new passwords, none repeats another.
+		return r.ID
 	}
 	return r.Profile + " " + r.ClientIP + " " + r.Account + r.AccountHash + " " + r.Reason + " " + r.Upstream
 }

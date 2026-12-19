@@ -69,11 +69,25 @@ type BreachedSettings struct {
 	URLs       []string `json:"urls"`
 	RefreshS   int64    `json:"refresh_s"`
 	MaxEntries int      `json:"max_entries"`
+	// What a sign-in with a breached password does: warn, must_change or
+	// off, of the configuration file and in force. The console stores
+	// only warn or off, and never in place of must_change of the file.
+	ConfiguredOnSignIn string `json:"configured_on_sign_in"`
+	OnSignIn           string `json:"on_sign_in"`
 	// Bounds: MaxURLs is 0 for a core that does not describe the lists.
 	MaxURLs     int   `json:"max_urls"`
 	MinRefreshS int64 `json:"min_refresh_s"`
 	MaxRefreshS int64 `json:"max_refresh_s"`
 }
+
+// What a sign-in with a password found in the list of breached passwords
+// does (BreachedSettings.OnSignIn): warn, ask for a change at once (the
+// configuration file only) or nothing.
+const (
+	OnSignInWarn       = "warn"
+	OnSignInMustChange = "must_change"
+	OnSignInOff        = "off"
+)
 
 // BreachedLinkMaxLen bounds one link, in bytes, as the core does.
 const BreachedLinkMaxLen = 2048

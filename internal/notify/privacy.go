@@ -59,6 +59,9 @@ var notifyData = map[string][]string{
 	events.StoreBackupFailed:            {"reason"},
 	events.BreachedListUpdated:          {"source_host", "entries"},
 	events.BreachedListFailed:           {"source_host", "reason"},
+	// The count only: password_breached and password_must_change name
+	// a person and are refused in the events of a channel (SPEC §31.9).
+	events.BreachedPasswordsFound: {"count"},
 	// The own directory and personal data: the account, the name of an
 	// administrator (by) and a DN (target) stay in the console and the log.
 	events.DirChanged:          {"kind", "action"},

@@ -111,6 +111,11 @@ type BreachedSettings struct {
 	URLs       []string `json:"urls"`
 	RefreshS   int64    `json:"refresh_s"`
 	MaxEntries int      `json:"max_entries"`
+	// breached_on_sign_in of the configuration file and in force (SPEC
+	// §31.9): warn, must_change or off; the console stores only warn or
+	// off, and never in place of must_change of the file.
+	ConfiguredOnSignIn string `json:"configured_on_sign_in"`
+	OnSignIn           string `json:"on_sign_in"`
 	// Bounds.
 	MaxURLs     int   `json:"max_urls"`
 	MinRefreshS int64 `json:"min_refresh_s"`

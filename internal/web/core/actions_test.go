@@ -49,6 +49,12 @@ func TestClient_ActionCalls(t *testing.T) {
 			func(c *Client) (any, error) { return nil, c.AdminAppPasswordRevoke(ctx, browser, dn, "") }, nil},
 		{"app password revoke", http.MethodDelete, "users/" + dnPath + "/app-passwords/team%2Fchat", ``, ``,
 			func(c *Client) (any, error) { return nil, c.AdminAppPasswordRevoke(ctx, browser, dn, "team/chat") }, nil},
+		{"require a change of the main password", http.MethodPost, "users/" + dnPath + "/require-change", `{"kind":"main"}`, ``,
+			func(c *Client) (any, error) { return nil, c.AdminRequireChange(ctx, browser, dn, AgeKindMain, "") }, nil},
+		{"require a change of an application password", http.MethodPost, "users/" + dnPath + "/require-change", `{"kind":"app","profile":"team/chat"}`, ``,
+			func(c *Client) (any, error) {
+				return nil, c.AdminRequireChange(ctx, browser, dn, AgeKindApp, "team/chat")
+			}, nil},
 		{"unlock", http.MethodDelete, "locks/account/o.koval%2F..%2Fx", ``, ``,
 			func(c *Client) (any, error) { return nil, c.AdminUnlock(ctx, browser, TargetAccount, "o.koval/../x") }, nil},
 		{"transition", http.MethodPut, "apps/chat/transition", `{"until":"2026-12-31T23:59:59Z"}`, `{}`,
@@ -172,6 +178,7 @@ func TestClient_ActionRefusals(t *testing.T) {
 			"unblock":     func() error { return c.AdminUnblock(ctx, browser, "x") },
 			"link revoke": func() error { return c.AdminUserLinkRevoke(ctx, browser, "x") },
 			"totp reset":  func() error { return c.AdminTOTPReset(ctx, browser, "x") },
+			"require":     func() error { return c.AdminRequireChange(ctx, browser, "x", AgeKindConsole, "") },
 			"unlock":      func() error { return c.AdminUnlock(ctx, browser, TargetIP, "203.0.113.24") },
 			"transition":  func() error { return c.AdminTransition(ctx, browser, "chat", &until) },
 			"reset":       func() error { return c.AdminTransition(ctx, browser, "chat", nil) },

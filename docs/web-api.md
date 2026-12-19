@@ -188,9 +188,10 @@ The console sign-in of the signed-in account of the directory:
   `403 invalid_credentials` and counts as a failed sign-in; a refused new password is
   `400 policy`. Every web session of the account ends, this one included. Event
   `console_password_set`.
-- A console password past its age (`[vault.policy] console_max_age`, SPEC §31.9) still signs in,
-  but the session has `"step": "set_password"` in the answer of the sign-in and of
-  `GET session`: it makes only `GET session`, `GET account`, `POST account/password` and
+- A console password past its age (`[vault.policy] console_max_age`, SPEC §31.9) or one that must
+  be changed still signs in, but the session has `"step": "set_password"` and `cause` (`expired`,
+  `admin`: an administrator asked for a change, `breached`: found in the list of breached
+  passwords) in the answer of the sign-in and of `GET session`: it makes only `GET session`, `GET account`, `POST account/password` and
   `POST logout`; any other call is `403 wrong_step`. The change of the password ends the session
   as above.
 - An account that loses its role loses its console password and its console link at the next
@@ -216,6 +217,7 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
 | `POST users/{account}/link`, `DELETE users/{account}/link` | operator | yes |
 | `DELETE users/{account}/totp` | operator | yes |
 | `DELETE users/{account}/app-passwords`, `DELETE users/{account}/app-passwords/{profile}` | operator | yes |
+| `POST users/{account}/require-change` | operator | yes |
 | `GET locks` | viewer | |
 | `POST locks` | operator | yes |
 | `DELETE locks/{target}/{key}` | operator | |
@@ -301,7 +303,17 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
   `state` (`date`, `never`, `expired`) and `date`; never a password or a hash. `400` for a value
   of the query that is not valid, `409 not_vault` outside `server.mode = "vault"` or
   `"standalone"`, `503 store_locked` while the store is locked. While a limit is set, `GET
-  overview` has `password_age` with the two counts.
+  overview` has `password_age` with the two counts. The list also holds the passwords that must
+  be changed (`state` `must_change`, count `must_change`); `breached` counts the passwords found in
+  the list of breached passwords, and `breached=1` lists only them, whatever their age, each with
+  `"breached": true`. `GET overview` has `password_marks` with `must_change` and `breached`.
+- `POST users/{account}/require-change` with `{"kind": "main"|"console"|"app", "profile": …}`
+  asks for a new password before its next use, as `POST /v1/users/{account}/require-change`
+  (SPEC §31.9): `204`; `400` for a kind and a profile that do not go together, `404` when the
+  account has no such password, `403 forbidden` for the role operator on an account with a role
+  in the console. The card (`GET users/{account}`) marks each password: `password` and each entry
+  of `app_passwords` have `breached` and `required` (`admin` or `breached`), and
+  `console_password` has the same marks for the console password.
 - `GET events` returns records oldest first; `tail=true` returns the newest `limit` records.
 - No answer carries a password hash or a 2FA secret. The code of a link is only in the answer of
   the call that creates it.
@@ -671,7 +683,12 @@ First own password:
   server until `migration.capture_until`; the password is kept (event `password_captured`).
 - An own password past its age (`[vault.policy] max_age`, SPEC §31.9) signs in the same way: the
   session has the step `set_password` with `"required": true` and `"expired": true`. The
-  applications no longer accept that password.
+  applications no longer accept that password. A password that must be changed (an administrator
+  asked for a change, or `breached_on_sign_in = "must_change"` found it in the list of breached
+  passwords) does the same; `cause` says why: `expired`, `admin` or `breached`.
+- `GET account` has `password_breached` while the own password is in the list of breached
+  passwords (`breached_on_sign_in = "warn"`), and each password of an application has `breached`
+  and `required` (`admin` or `breached`): the application no longer accepts a required one.
 - A password the policy refuses is `400 policy` with `rules`: the names of the broken rules
   (`min_length`, `max_length`, `require_upper`, `require_lower`, `require_digit`,
   `require_symbol`, `ascii_only`, `encoding`, `deny_username`, `breached`, `history`). The link

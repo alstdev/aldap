@@ -73,9 +73,20 @@ type PortalSession struct {
 	// changed: the page says why.
 	Required bool `json:"required,omitempty"`
 	// Expired marks a Required password whose age ended.
-	Expired bool      `json:"expired,omitempty"`
+	Expired bool `json:"expired,omitempty"`
+	// Cause says why a Required password must be changed: CauseExpired,
+	// CauseAdmin or CauseBreached; "" for a password moved from another
+	// directory.
+	Cause   string    `json:"cause,omitempty"`
 	Expires time.Time `json:"expires"`
 }
+
+// Why a password must be changed (PortalSession.Cause, Session.Cause).
+const (
+	CauseExpired  = "expired"
+	CauseAdmin    = "admin"
+	CauseBreached = "breached"
+)
 
 // PortalLogin is a new session of the user page; Session and CSRF are
 // returned once.
@@ -100,6 +111,9 @@ type PortalAccount struct {
 	// without a limit.
 	PasswordExpires *time.Time `json:"password_expires,omitempty"`
 	PasswordAge     string     `json:"password_age,omitempty"`
+	// PasswordBreached: the own password was found in the list of
+	// breached passwords; the page asks for a new one.
+	PasswordBreached bool `json:"password_breached,omitempty"`
 	// TOTP reports a connected authenticator application, TOTPOrigin how
 	// it was connected: link (with a link from an administrator) or self.
 	TOTP       bool   `json:"totp"`
@@ -143,6 +157,9 @@ type PortalAppPassword struct {
 	// state (AgeOK, AgeExpiring, AgeOver); both empty without a limit.
 	PasswordExpires *time.Time `json:"password_expires,omitempty"`
 	Age             string     `json:"age,omitempty"`
+	// The marks of the password: found in the list of breached
+	// passwords, must be changed.
+	PasswordMarks
 }
 
 // PortalDirectory is the own entry of a user of the own directory.

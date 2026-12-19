@@ -30,6 +30,9 @@ const (
 	ScopeLocksWrite = "locks:write"
 	ScopeStatusRead = "status:read"
 	ScopeAdmin      = "admin"
+	// ScopePasswordsRead reads the age of passwords for an external
+	// notification system (SPEC §31.9).
+	ScopePasswordsRead = "passwords:read"
 	// ScopePublic marks routes served without a token.
 	ScopePublic = ""
 	// ScopeMetrics is status:read, or public with [api.metrics].public.
@@ -224,9 +227,10 @@ var routeTable = []route{
 	{Route{"GET", "/v1/users/{account}/app-passwords", ScopeAdmin}, (*Server).handleUserAppPasswords},
 	{Route{"DELETE", "/v1/users/{account}/app-passwords", ScopeAdmin}, (*Server).handleUserAppPasswordsRevoke},
 	{Route{"DELETE", "/v1/users/{account}/app-passwords/{profile}", ScopeAdmin}, (*Server).handleUserAppPasswordRevoke},
+	{Route{"POST", "/v1/users/{account}/require-change", ScopeAdmin}, (*Server).handleUserRequireChange},
 	{Route{"GET", "/v1/breached", ScopeAdmin}, (*Server).handleBreached},
 	{Route{"POST", "/v1/breached/update", ScopeAdmin}, (*Server).handleBreachedUpdate},
-	{Route{"GET", "/v1/passwords/expiry", ScopeAdmin}, (*Server).handlePasswordExpiry},
+	{Route{"GET", "/v1/passwords/expiry", ScopePasswordsRead}, (*Server).handlePasswordExpiry},
 	{Route{"GET", "/v1/indicators", ScopeLocksRead}, (*Server).handleIndicators},
 	{Route{"GET", "/v1/events", ScopeEventsRead}, (*Server).handleEvents},
 	{Route{"GET", "/v1/events/stream", ScopeEventsRead}, (*Server).handleStream},
@@ -445,7 +449,7 @@ type call struct {
 // wrap applies the rate limit, authentication, scope and audit to a route.
 func (s *Server) wrap(k kind, rt route) http.Handler {
 	// The own directory holds people's data: reading it is audited too.
-	audited := rt.Scope == ScopeLocksWrite || rt.Scope == ScopeAdmin || rt.Scope == ScopeIPC || isDirScope(rt.Scope)
+	audited := rt.Scope == ScopeLocksWrite || rt.Scope == ScopeAdmin || rt.Scope == ScopeIPC || rt.Scope == ScopePasswordsRead || isDirScope(rt.Scope)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c := &call{kind: k, ip: remoteIP(r)}
 		rec := &recorder{ResponseWriter: w, status: http.StatusOK}

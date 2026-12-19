@@ -42,6 +42,10 @@ type appView struct {
 	// longer accepts it.
 	Age         ui.Chip
 	Until, Gone string
+	// Mark marks a password that must be changed or that was found in
+	// the list of breached passwords, and Advice says what to do.
+	Mark   ui.Chip
+	Advice string
 }
 
 // appNewPage asks to confirm a generated password of an application.
@@ -109,6 +113,7 @@ func (p *page) appView(a *core.PortalAppPassword) appView {
 		v.RevokeHref = pathAppPasswordRevoke + q
 		v.RevokeLabel = p.T("portal.apps.revoke_label", "name", a.Title)
 		p.appAge(&v, a)
+		p.appMarks(&v, a)
 	}
 	v.Action, v.ActionLabel = p.T(action.text), p.T(action.label, "name", a.Title)
 	return v
@@ -130,6 +135,21 @@ func (p *page) appAge(v *appView, a *core.PortalAppPassword) {
 		v.Gone = p.T("portal.apps.age.gone")
 	default:
 		v.Until = p.T("portal.apps.age.until", "day", day)
+	}
+}
+
+// appMarks describes a password of an application that must be changed
+// or that was found in the list of breached passwords (SPEC §31.9). The
+// application no longer accepts a password that must be changed: the
+// advice says so in place of the end of the age.
+func (p *page) appMarks(v *appView, a *core.PortalAppPassword) {
+	switch {
+	case a.Required != "":
+		v.Mark = ui.Chip{Kind: "bad", Icon: "warning", Text: p.T("portal.apps.mark.required")}
+		v.Advice, v.Gone = p.T("portal.apps.mark.required_note"), ""
+	case a.Breached:
+		v.Mark = ui.Chip{Kind: "warn", Icon: "warning", Text: p.T("portal.apps.mark.breached")}
+		v.Advice = p.T("portal.apps.mark.breached_note")
 	}
 }
 

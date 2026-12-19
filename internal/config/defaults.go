@@ -43,7 +43,7 @@ var EventKinds = []string{
 	"store_backup_done", "store_backup_failed", "breached_list_updated", "breached_list_failed",
 	"password_set", "password_changed", "password_captured", "password_link_created", "password_link_used", "password_link_revoked",
 	"totp_enrolled", "totp_reset", "totp_merged", "self_enrolled", "console_password_set", "console_password_removed",
-	"app_password_set", "app_password_revoked",
+	"app_password_set", "app_password_revoked", "password_breached", "password_must_change", "breached_passwords_found",
 	"web_login_ok", "web_login_fail", "web_blocked", "admin_action", "settings_changed",
 	"dir_changed", "dir_import", "notice_published", "notice_acknowledged",
 	"data_request_created", "data_request_reminder", "data_request_closed", "data_copy_prepared", "data_copy_downloaded", "data_deleted",
@@ -68,12 +68,16 @@ var NotifyTemplateFuncs = []string{"get", "join", "json", "md", "html", "upper",
 // keeps the list equal to the implementation.
 var ProfileTemplateFuncs = []string{"lower", "upper", "trim", "default", "first", "join", "regexReplace"}
 
+// PersonalEvents name a person and stay in the event log and the console:
+// a notification channel never lists them (SPEC §3.4, §31.9).
+var PersonalEvents = []string{"password_breached", "password_must_change"}
+
 // DefaultChannelEvents is the event list of a notification channel without an explicit one.
 var DefaultChannelEvents = []string{
 	"attack_start", "attack_summary", "attack_end", "lock_account",
 	"upstream_down", "upstream_up", "upstream_service_bind_suspended", "cert_expiring", "honeytoken", "lockdown",
 	"store_locked", "local_block_set", "sync_held", "sync_expiry_warning", "store_backup_failed", "breached_list_failed",
-	"data_request_created", "data_request_reminder", "deletion_held", "deletion_planned",
+	"breached_passwords_found", "data_request_created", "data_request_reminder", "deletion_held", "deletion_planned",
 	"breach_created", "breach_reminder",
 }
 
@@ -118,7 +122,8 @@ func Default() *Config {
 		Vault: Vault{
 			Hash: VaultHash{Memory: 64 << 20, Time: 3, Threads: 1, MaxParallel: 4},
 			Policy: VaultPolicy{MinLength: 15, MaxLength: 128, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSymbol: true,
-				ASCIIOnly: true, DenyUsername: true, History: 5, BreachedRefresh: d(168 * time.Hour), ExpireWarning: d(336 * time.Hour)},
+				ASCIIOnly: true, DenyUsername: true, History: 5, BreachedRefresh: d(168 * time.Hour), ExpireWarning: d(336 * time.Hour),
+				BreachedOnSignIn: BreachedOnSignInWarn},
 			Link:      VaultLink{TTL: d(30 * time.Minute), MaxAttempts: 5},
 			Generator: VaultGenerator{Kind: "words", Words: 4, Length: 20},
 		},

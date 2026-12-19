@@ -27,6 +27,8 @@ const (
 	fieldBreachedURLs    = "breached_urls"
 	fieldBreachedRefresh = "breached_refresh"
 	fieldBreachedMax     = "breached_max_entries"
+	// fieldOnSignIn is what a sign-in with a breached password does.
+	fieldOnSignIn = "breached_on_sign_in"
 	// fieldLinks is the kind of the field of links: one per line.
 	fieldLinks = "links"
 )
@@ -42,6 +44,12 @@ const shortSuffix = "…"
 // turn the comparison off.
 func breachedOn(pol *core.PolicySettings) bool {
 	return pol != nil && pol.Breached.MaxURLs > 0 && !pol.Breached.Off
+}
+
+// onSignInOn reports settings that say what a sign-in with a breached
+// password does and do not turn the comparison off.
+func onSignInOn(pol *core.PolicySettings) bool {
+	return pol != nil && pol.Breached.OnSignIn != "" && !pol.Breached.Off
 }
 
 // linkLines are the lines of the field of links without spaces around
@@ -145,6 +153,31 @@ func (f settingFields) breached(b core.BreachedSettings, form settingsForm) []se
 	return []settingView{links, refresh, most}
 }
 
+// onSignIn is the field of what a sign-in with a breached password does:
+// a warning or nothing. While the configuration file asks for a change
+// of the password, the page shows the value without a field.
+func (f settingFields) onSignIn(b core.BreachedSettings, form settingsForm) settingView {
+	p := f.p
+	labels := map[string]string{
+		core.OnSignInWarn: p.T("settings.breached_on_sign_in.warn"), core.OnSignInOff: p.T("settings.breached_on_sign_in.off"),
+		core.OnSignInMustChange: p.T("settings.breached_on_sign_in.must_change"),
+	}
+	v := f.item("settings.breached_on_sign_in.", fieldOnSignIn, orDash(labels[b.OnSignIn]))
+	if b.ConfiguredOnSignIn == core.OnSignInMustChange {
+		v.Kind, v.Hint = fieldFixed, p.T("settings.breached_on_sign_in.fixed")
+		return v
+	}
+	v.Kind = fieldChoice
+	v.Options = []optionView{
+		{Value: core.OnSignInWarn, Label: labels[core.OnSignInWarn], Checked: form.onSignIn != core.OnSignInOff},
+		{Value: core.OnSignInOff, Label: labels[core.OnSignInOff], Checked: form.onSignIn == core.OnSignInOff},
+	}
+	if f.refused[fieldOnSignIn] {
+		v.Error = p.T("settings.breached_on_sign_in.error")
+	}
+	return v
+}
+
 // linkError says what is wrong with the field of links, without the
 // link itself.
 func linkError(cat *ui.Catalog, pr linkProblem, b core.BreachedSettings) string {
@@ -174,7 +207,29 @@ func breachedWith(b core.BreachedSettings, o core.PolicyOverride) core.BreachedS
 	if o.BreachedMaxEntries != nil {
 		b.MaxEntries = *o.BreachedMaxEntries
 	}
+	if b.OnSignIn != "" {
+		b.OnSignIn = b.ConfiguredOnSignIn
+		if o.BreachedOnSignIn != nil && b.ConfiguredOnSignIn != core.OnSignInMustChange {
+			b.OnSignIn = *o.BreachedOnSignIn
+		}
+	}
 	return b
+}
+
+// onSignInOf turns the choice for a sign-in with a breached password into
+// the value the storage keeps: a warning or nothing. While the
+// configuration file asks for a change of the password, the stored value
+// stays.
+func (f settingsForm) onSignInOf(pol *core.PolicySettings, out *core.PolicyOverride, bad map[string]bool) {
+	b := pol.Breached
+	if b.ConfiguredOnSignIn == core.OnSignInMustChange {
+		return
+	}
+	if f.onSignIn != core.OnSignInWarn && f.onSignIn != core.OnSignInOff {
+		bad[fieldOnSignIn] = true
+		return
+	}
+	out.BreachedOnSignIn = pick(f.onSignIn, b.OnSignIn, b.ConfiguredOnSignIn, pol.Stored.BreachedOnSignIn)
 }
 
 // breached turns the fields of the lists by link into the values the
