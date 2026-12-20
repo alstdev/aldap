@@ -39,7 +39,7 @@ ifdef GITHUB_ACTIONS
 GOTESTSUM_FLAGS += --format github-actions --post-run-command scripts/ci-annotate.sh
 endif
 
-ALLOWED_LICENSES := MIT,BSD-2-Clause,BSD-3-Clause,ISC,Apache-2.0,Zlib,MPL-2.0,Unlicense
+ALLOWED_LICENSES := MIT,BSD-2-Clause,BSD-3-Clause,ISC,Apache-2.0,Zlib,Unlicense
 
 .PHONY: help
 help: ## Show targets

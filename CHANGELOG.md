@@ -5,6 +5,7 @@
 - `aldapctl admin link <account>` creates the link an administrator from the directory signs in to the admin console with, and `admin link-revoke <account>` revokes it, over the IPC socket only: a token, also of scope `admin`, gets `403 ipc_only`. The code is printed once with how to use it on the page `/connect` of the console; the events name `ipc`.
 - `aldapctl licenses [--text]`: the licence of ALDAP, the third-party parts of `aldapctl` and those of the admin console, each with its licence; `--text` prints every text and `NOTICE` in full. The page «Licences» of the console reads the same list.
 - API of the core: `POST /v1/profiles`, `PATCH`/`DELETE /v1/profiles/{name}`, `POST /v1/profiles/{name}/password`, `GET /v1/profiles/{name}/toml` (scope `admin`); `POST`/`DELETE /v1/admins/{account}/link` (IPC socket only).
+- Checks: the check of e-mail addresses of `make privacy` skips only the licence texts of `internal/licenses/texts/`, which keep the copyright lines of third-party authors verbatim as their licences require; `MPL-2.0` is no longer an allowed licence of `make licenses`.
 - Documentation: `docs/aldapctl.md` (the new commands and how to move an application of the console into the configuration file), `docs/api.md`, OpenAPI, `docs/web-api.md`, `docs/vault.md`, `docs/events.md`; `docs/parity.md` lists the new commands; «Revoke the link» is missing in the console until Stage 34.
 
 ## [0.49.0]

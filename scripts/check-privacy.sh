@@ -68,6 +68,11 @@ grep_tree -E "$branch_re" | report "session branch name"
 #    .test, .invalid, .local, example.com/net/org; the test domain test.aldap)
 #    and other than the allowed commit identities. Go module versions
 #    (x@v1.2.3) and systemd instance units (user@1001.service) are not addresses.
+#    Exception: the licence texts of internal/licenses/texts/*.txt keep the
+#    copyright lines of third-party authors verbatim, as their licences require;
+#    the tests of internal/licenses hold each file byte for byte equal to the
+#    licence of a module linked into a binary (docs/DECISIONS.md «Licence texts
+#    and the privacy check»). Only this check skips them.
 allowed="$work/allowed"
 printf '%s\n' "$allowed_emails" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | tr '[:upper:]' '[:lower:]' | grep -v '^$' > "$allowed" || true
 { grep -rnIoiE --exclude-dir=.git --exclude=.git '[[:alnum:]._%+-]+@[[:alnum:].-]+\.[[:alpha:]]{2,}' . 2>/dev/null || true; } |
@@ -81,7 +86,9 @@ printf '%s\n' "$allowed_emails" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:spa
     if (dom ~ /(^|\.)(example|test|invalid|local)$/) next
     if (dom ~ /(^|\.)example\.(com|net|org)$/) next
     if (dom == "test.aldap" || dom ~ /\.test\.aldap$/) next
-    sub(/^\.\//, "", $1); print $1 ":" $2
+    sub(/^\.\//, "", $1)
+    if ($1 ~ /^internal\/licenses\/texts\/[^\/]+\.txt$/) next
+    print $1 ":" $2
   }' | sort -u | report "e-mail address outside reserved domains"
 
 # 5. Home directories other than generic examples (case-sensitive: /users/ in

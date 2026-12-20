@@ -112,6 +112,52 @@ func TestCheckPrivacy_Tree(t *testing.T) {
 	}
 }
 
+// TestCheckPrivacy_LicenseTexts: the check of e-mail addresses skips only
+// the license texts directly in internal/licenses/texts (*.txt), which keep
+// the copyright lines of third-party authors verbatim; an address anywhere
+// else, also next to them, is reported, and the other checks still read the
+// license texts.
+func TestCheckPrivacy_LicenseTexts(t *testing.T) {
+	notice := "Copyright (c) 2011 Some Author (" + plantedMail + ")\n"
+	t.Run("skipped", func(t *testing.T) {
+		dir := writeTree(t, map[string]string{"internal/licenses/texts/ldap.txt": "The MIT License\n\n" + notice})
+		if r := runPrivacy(t, dir); r.code != 0 {
+			t.Fatalf("exit %d: %s", r.code, r.out)
+		}
+	})
+	for name, file := range map[string]string{
+		"subdirectory":     "internal/licenses/texts/sub/ldap.txt",
+		"not a text file":  "internal/licenses/texts/ldap.go",
+		"package":          "internal/licenses/ldap.txt",
+		"another root":     "vendor/internal/licenses/texts/ldap.txt",
+		"similar name":     "internal/licenses/texts2/ldap.txt",
+		"prefix of folder": "internal/licenses/textsx/ldap.txt",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := writeTree(t, map[string]string{file: "line one\n" + notice})
+			r := runPrivacy(t, dir)
+			if r.code != 1 || !strings.Contains(r.out, file+":2: e-mail address outside reserved domains") {
+				t.Fatalf("exit %d, want the address of %s reported: %s", r.code, file, r.out)
+			}
+		})
+	}
+	t.Run("other checks", func(t *testing.T) {
+		dir := writeTree(t, map[string]string{"internal/licenses/texts/ldap.txt": notice + plantedHome + "\n" + plantedSession + "\n"})
+		r := runPrivacy(t, dir)
+		for _, want := range []string{
+			"internal/licenses/texts/ldap.txt:2: home directory path",
+			"internal/licenses/texts/ldap.txt:3: session link or marker",
+		} {
+			if !strings.Contains(r.out, want) {
+				t.Errorf("output %q lacks %s", r.out, want)
+			}
+		}
+		if r.code != 1 || strings.Contains(r.out, "ldap.txt:1:") {
+			t.Errorf("exit %d, want 1 and no finding of line 1: %s", r.code, r.out)
+		}
+	})
+}
+
 // TestCheckPrivacy_WorktreeGitFile: in a git worktree .git is a file holding
 // the absolute path of the main repository; like the .git directory it is not
 // part of the tree and is not reported.

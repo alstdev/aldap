@@ -9,6 +9,7 @@
 - Пакет `internal/licenses`: тексти й переліки для `aldap-web` і `aldapctl` (linux, windows) з `NOTICE`; тести звіряють тексти з джерелами, переліки — з `go list -deps`, ідентифікатори — з `THIRD_PARTY_LICENSES.md`. Сторінка «Ліцензії» читає той самий перелік.
 - Тести: `TestStage33_*` (`cmd/aldap`), `TestConsoleApps_*`, `TestAdminLinks_IPCOnly`, `TestAppCommands`, `TestAdminLinkCommands`, `TestLicensesCommand`, `TestLicenses_*`.
 - `docs/parity.md`: нові команди; «Відкликати посилання» в консолі — прогалина до Stage 34.
+- `make privacy`: перевірка пошти пропускає лише тексти ліцензій `internal/licenses/texts/*.txt` (рішення власника 2026-12-20, `TestCheckPrivacy_LicenseTexts`); `MPL-2.0` прибрано з `ALLOWED_LICENSES`.
 - Далі: Stage 34 — консоль уміє все: дозвіл сервера, чернетки, захист сесії.
 
 ## Stage 33a: TUI прибрано, версія 0.49.0 (2026-12-19)
