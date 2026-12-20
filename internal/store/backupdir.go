@@ -312,11 +312,7 @@ func (s *Schedule) Next(now time.Time) time.Time {
 // ends. A failed copy is retried at the next interval; the copies already
 // there stay.
 func (s *Schedule) Run(ctx context.Context) {
-	if removed, err := RemoveStalePartials(s.Dir); err != nil {
-		s.Log.Warn("scheduled store copies: stale partial files", "dir", s.Dir, "err", err)
-	} else if len(removed) > 0 {
-		s.Log.Info("scheduled store copies: removed partial files of an interrupted copy", "files", removed)
-	}
+	s.removeStalePartials()
 	next := s.Next(s.Now())
 	for {
 		wait := max(next.Sub(s.Now()), 0)
@@ -327,6 +323,19 @@ func (s *Schedule) Run(ctx context.Context) {
 		}
 		s.runOnce(ctx)
 		next = s.Now().Add(s.Every)
+	}
+}
+
+// removeStalePartials removes the partial files a stopped core left. It
+// holds mu: a copy asked for at once may already be writing its own
+// partial file when the loop starts.
+func (s *Schedule) removeStalePartials() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if removed, err := RemoveStalePartials(s.Dir); err != nil {
+		s.Log.Warn("scheduled store copies: stale partial files", "dir", s.Dir, "err", err)
+	} else if len(removed) > 0 {
+		s.Log.Info("scheduled store copies: removed partial files of an interrupted copy", "files", removed)
 	}
 }
 

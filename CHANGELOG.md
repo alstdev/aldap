@@ -6,6 +6,7 @@
 - «Settings» says under every value where it comes from: the configuration file, an environment variable, the console or the default.
 - The hints of the keys of the configuration are in both catalogs; a test checks that every key has one in English and Ukrainian.
 - API: `GET /v1/web/admin/config` gives every key with `pattern` and `empty`; `GET /v1/web/admin/apps/{profile}` gives every key of the profile with `pattern`, `empty` and `hidden`; `GET settings` gives `origins`.
+- Fixed: a copy of the store asked for at once while the core was starting could fail, because the start removed its unfinished file as one left by a stopped core. The start now waits for such a copy.
 
 ## [0.55.0]
 - Stage 34e: the remaining actions of the admin console (SPEC §33.3, §33.8). «Settings» can read the configuration file again and download the diagnostic file; «Overview» can make a copy of the store now and ask for the second key half of the store once more; «Administrators» can cancel a console link that is not used yet.

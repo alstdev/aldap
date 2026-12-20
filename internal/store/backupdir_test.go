@@ -299,6 +299,82 @@ func TestSchedule_RunNow(t *testing.T) {
 	}
 }
 
+// TestSchedule_RunNowAtStart: a copy asked for at once while the loop of
+// scheduled copies starts keeps its partial file. The loop removes the
+// partial files of a stopped core only while no copy is written, so it
+// cannot remove the file of a copy in progress and fail it.
+func TestSchedule_RunNowAtStart(t *testing.T) {
+	t.Parallel()
+	s, _, _, _ := newStore(t)
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+	writing, release := make(chan struct{}), make(chan struct{})
+	waits := make(chan struct{}, 1)
+	sched := &Schedule{
+		Dir: dir, Every: 24 * time.Hour, Keep: 2,
+		Write: func(ctx context.Context, d string, at time.Time) (BackupFile, error) {
+			// The partial file of this copy exists while it is written.
+			partial := filepath.Join(d, BackupName(at)+partialExt)
+			if err := os.WriteFile(partial, nil, 0o600); err != nil {
+				return BackupFile{}, err
+			}
+			close(writing)
+			<-release
+			if _, err := os.Stat(partial); err != nil {
+				return BackupFile{}, err
+			}
+			if err := os.Remove(partial); err != nil {
+				return BackupFile{}, err
+			}
+			return s.WriteBackup(ctx, d, at)
+		},
+		Done:   func(BackupFile, []string) {},
+		Failed: func(reason string, err error) { t.Errorf("failed: %s %v", reason, err) },
+		Now:    func() time.Time { return now },
+		After: func(time.Duration) <-chan time.Time {
+			waits <- struct{}{}
+			return nil
+		},
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	type result struct {
+		b   BackupFile
+		err error
+	}
+	got := make(chan result, 1)
+	go func() {
+		b, err := sched.RunNow(ctx)
+		got <- result{b, err}
+	}()
+	<-writing
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		sched.Run(ctx)
+	}()
+	select {
+	case <-waits:
+		t.Error("the loop cleaned the directory while a copy was written")
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(release)
+	r := <-got
+	if r.err != nil || r.b.Name != BackupName(now) {
+		t.Fatalf("copy now at the start: %+v, %v", r.b, r.err)
+	}
+	if err := CheckBackup(filepath.Join(dir, r.b.Name)); err != nil {
+		t.Fatalf("the copy: %v", err)
+	}
+	select {
+	case <-waits:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the loop of scheduled copies does not wait after the copy")
+	}
+	cancel()
+	<-stopped
+}
+
 // TestSchedule_Next: a recent copy moves the first one to an interval
 // after it; an old one, or none, to 5 minutes after the start.
 func TestSchedule_Next(t *testing.T) {
