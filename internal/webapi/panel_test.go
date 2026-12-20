@@ -118,7 +118,7 @@ func panelRoutes() []Route {
 		// (SPEC §27.6, TestRouteTable_UserLog); the own console sign-in is
 		// no action on others (TestRouteTable_ConsoleAccount).
 		if rt.MinRole != "" && !strings.HasPrefix(rt.Path, adminPrefix+"dir/") && !rt.Privacy && rt.Path != adminPrefix+"users/{account}/log" &&
-			!ownConsoleRoutes[rt.Path] && !permitRoutes[rt.Path] {
+			!ownConsoleRoutes[rt.Path] && !permitRoutes[rt.Path] && !isDraftRoute(rt) {
 			out = append(out, rt)
 		}
 	}
@@ -129,6 +129,12 @@ func panelRoutes() []Route {
 // views of level 3: the role admin and the permission (SPEC §33.3,
 // §33.4; TestRouteTable_Permit, requests_test.go).
 var permitRoutes = map[string]bool{adminPrefix + "requests": true, adminPrefix + "config": true}
+
+// isDraftRoute reports a call of the draft (drafts_test.go).
+func isDraftRoute(rt Route) bool {
+	_, ok := draftRoutes[draftRoute(rt)]
+	return ok
+}
 
 // TestRouteTable_Permit: a request for the permission is for the role
 // admin, signed by the browser and not sensitive; a view of level 3 is

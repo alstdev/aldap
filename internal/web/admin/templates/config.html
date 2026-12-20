@@ -8,20 +8,16 @@
 <h1>{{.T "config.title"}}</h1>
 <span class="muted">{{.T "config.lead"}}</span>
 </div>
-{{if .Locked}}<div class="cards"><section class="card card-gap" aria-labelledby="lk-h">
-<h2 id="lk-h">{{.T "permit.need.title"}}</h2>
-<span>{{.T "permit.need.text"}}</span>
-{{with .Permit}}{{if .NoStore}}<span class="small muted">{{$.T "permit.need.no_store"}}</span>
-{{end}}{{if .Rejected}}<span>{{$.T "permit.need.rejected"}}</span>
-{{end}}{{if not .Pending}}<form method="post" action="/permit" data-sign="request" data-sign-digest="session">
-{{template "csrf" $}}
-<input type="hidden" name="back" value="{{.Back}}">
-<input type="hidden" name="challenge" value="">
-<input type="hidden" name="signature" value="">
-<div class="actions"><button class="btn" type="submit">{{$.T "permit.need.ask"}}</button></div>
+{{if .Notice}}{{template "notice" .Notice}}{{end}}
+{{if .Locked}}{{template "permit-need" .}}
+{{else}}<div class="tools">
+<form class="field search" method="get" action="/settings/config/edit">
+<label for="ek">{{.T "draft.edit.key_label"}}</label>
+<input class="input mono" id="ek" name="key" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="512" required>
 </form>
-{{end}}{{end}}</section></div>
-{{else}}<section class="section" aria-labelledby="ck-h">
+<a class="btn-plain" href="/settings/draft">{{.T "draft.open"}}</a>
+</div>
+<section class="section" aria-labelledby="ck-h">
 <h2 id="ck-h">{{.T "config.check.title"}}</h2>
 {{if .Errors}}<span class="strong">{{.T "config.check.errors"}}</span>
 <ul class="warnings">{{range .Errors}}<li>{{template "icon-alert"}}<span class="mono break">{{.}}</span></li>
@@ -35,9 +31,9 @@
 <h2 id="{{.ID}}"><code>{{.Name}}</code></h2>
 <div class="table-box">
 <table class="table-wide">
-<thead><tr><th scope="col">{{$.T "apps.settings.key"}}</th><th scope="col">{{$.T "apps.settings.value"}}</th><th scope="col">{{$.T "apps.logins.origin"}}</th></tr></thead>
+<thead><tr><th scope="col">{{$.T "apps.settings.key"}}</th><th scope="col">{{$.T "apps.settings.value"}}</th><th scope="col">{{$.T "apps.logins.origin"}}</th><th scope="col">{{$.T "dir.col.actions"}}</th></tr></thead>
 <tbody>
-{{range .Keys}}<tr><td><code>{{.Key}}</code></td><td>{{if .Secret}}<span class="muted">{{$.T "apps.settings.set"}}</span>{{else}}<code class="code-cell">{{.Value}}</code>{{end}}</td><td>{{.Origin}}</td></tr>
+{{range .Keys}}<tr><td><code>{{.Key}}</code></td><td>{{if .Secret}}<span class="muted">{{$.T "apps.settings.set"}}</span>{{else}}<code class="code-cell">{{.Value}}</code>{{end}}</td><td>{{.Origin}}</td><td>{{if .EditHref}}<a class="link" href="{{.EditHref}}" aria-label="{{$.T "draft.edit.link_label" "key" .Key}}">{{$.T "draft.edit.link"}}</a>{{end}}</td></tr>
 {{end}}</tbody>
 </table>
 </div>

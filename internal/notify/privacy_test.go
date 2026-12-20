@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -150,6 +151,24 @@ func TestScrub(t *testing.T) {
 		Data: map[string]any{"server": "ldaps://dc1.example.org:636", "reason": "timeout", "consecutive": 3}})
 	if s := scrub(u); s.Data["server"] != "ldaps://dc1.example.org:636" || s.Data["reason"] != "timeout" || s.Upstream != "ad" {
 		t.Errorf("upstream_down: %+v", s)
+	}
+	c := e.record(events.Event{Event: events.ConfigChanged, Level: events.LevelMedium, Account: pdAccount, ClientIP: pdIP,
+		Data: map[string]any{"origin": "console", "keys": []string{"ratelimit.ip.window", "server.trusted_proxies"}, "by": pdAccount,
+			"changes": []map[string]any{{"key": "ratelimit.ip.window", "from": `"15m0s"`, "to": `"20m0s"`}}}})
+	if s := scrub(c); s.Data["origin"] != "console" || fmt.Sprint(s.Data["keys"]) != "[ratelimit.ip.window server.trusted_proxies]" ||
+		s.Data["by"] != nil || s.Data["changes"] != nil || s.Account != "" || s.ClientIP != "" {
+		t.Errorf("config_changed: %+v", s)
+	}
+	// A string that is not the name of a key is dropped; the list is
+	// bounded.
+	many := make([]string, 0, 42)
+	many = append(many, pdAccount+" "+pdIP, `"debug"`)
+	for i := range 40 {
+		many = append(many, fmt.Sprintf("profile.p%d.cache.ttl", i))
+	}
+	c.Data = map[string]any{"origin": "file", "keys": many}
+	if keys, _ := scrub(c).Data["keys"].([]string); len(keys) != maxNotifyKeys || keys[0] != "profile.p0.cache.ttl" {
+		t.Errorf("config_changed keys: %v", keys)
 	}
 	// An unlisted type keeps no data at all.
 	if s := scrub(e.record(pdEvent(events.AdminAction))); len(s.Data) != 0 {

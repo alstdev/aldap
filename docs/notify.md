@@ -28,6 +28,8 @@ Before any template runs, the record passes `scrub` (`internal/notify/privacy.go
 - `.Data` keeps only the keys listed for the event type below, and only single values (a list or a map is
   dropped); every other type keeps no data;
 - the addresses of an attack (`data.ips`) become their number, `data.sources_count`.
+- `config_changed` keeps the names of the keys (`data.keys`, at most 32, each only when it has the form of a
+  key); the difference and the values stay in the event log.
 
 | Event | Data kept |
 |---|---|
@@ -67,6 +69,7 @@ Before any template runs, the record passes `scrub` (`internal/notify/privacy.go
 | `breach_reminder` | `id`, `ends` |
 | `web_session_ended` | `app`, `kind`; the reason is the code at the top level |
 | `server_request` | `action`, `kind`; never `by` or the code |
+| `config_changed` | `origin`, `keys` (the names, at most 32); never `by`, `changes` or a value |
 
 A channel gets `web_session_ended` only at level `high`, whatever its `min_level`: a console session that
 ended for want of a signature (`proof_expired`, level `low`) stays in the event log (SPEC §33.7).

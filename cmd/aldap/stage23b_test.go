@@ -1096,6 +1096,9 @@ func TestStage23b_Panel_NoStore(t *testing.T) {
 		{http.MethodDelete, "users/alice.adams/block", nil},
 		{http.MethodPost, "admins/alice.adams/link", nil},
 		{http.MethodPut, "settings", webapi.SettingsRequest{LinkTTLS: &ttl}},
+		// The draft of the console is kept in the store (TESTING.md 278).
+		{http.MethodGet, "draft", nil},
+		{http.MethodPut, "draft", api.DraftValue{Key: "ratelimit.ip.window", Value: `"20m"`}},
 	} {
 		status, body := call(c.method, c.path, c.body)
 		want(t, c.method+" "+c.path, status, body, http.StatusConflict, "no_store")

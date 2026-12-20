@@ -38,6 +38,17 @@ type Core interface {
 	// (SPEC §33.3, §33.4).
 	AdminPermitRequest(ctx context.Context, who core.Caller, kind, challenge, signature string) (core.Permit, error)
 	AdminConfig(ctx context.Context, who core.Caller) (core.ConfigView, error)
+	// AdminConfigKey reads one key for the page that changes it; the
+	// draft calls keep what the administrator types and apply it; and
+	// AdminConfigReset returns a key to the value of the file (SPEC
+	// §33.6).
+	AdminConfigKey(ctx context.Context, who core.Caller, key string) (core.KeyInfo, error)
+	AdminDraft(ctx context.Context, who core.Caller) (core.Draft, error)
+	AdminDraftSave(ctx context.Context, who core.Caller, key, value string, drop bool) (core.Draft, error)
+	AdminDraftDelete(ctx context.Context, who core.Caller) error
+	AdminDraftReview(ctx context.Context, who core.Caller) (core.Draft, error)
+	AdminDraftApply(ctx context.Context, who core.Caller, digest, challenge, signature string) (core.DraftApplied, error)
+	AdminConfigReset(ctx context.Context, who core.Caller, key string) error
 	AdminSession(ctx context.Context, who core.Caller) (core.SessionInfo, error)
 	AdminLogout(ctx context.Context, who core.Caller) error
 	AdminLinkCheck(ctx context.Context, who core.Caller, username, link string) (core.LinkSteps, error)
@@ -262,6 +273,13 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("GET "+pathAdmins, h.admins)
 	h.mux.HandleFunc("GET "+pathSettings, h.settings)
 	h.mux.HandleFunc("GET "+pathConfig, h.config)
+	h.mux.HandleFunc("GET "+pathConfigEdit, h.configEdit)
+	h.mux.HandleFunc("POST "+pathConfigReset, h.configReset)
+	h.mux.HandleFunc("GET "+pathDraft, h.draft)
+	h.mux.HandleFunc("POST "+pathDraftSave, h.draftSave)
+	h.mux.HandleFunc("POST "+pathDraftReview, h.draftReview)
+	h.mux.HandleFunc("POST "+pathDraftApply, h.draftApply)
+	h.mux.HandleFunc("POST "+pathDraftDelete, h.draftDelete)
 	h.mux.HandleFunc("POST "+pathPermit, h.permitRequest)
 	h.mux.HandleFunc("GET "+pathLicenses, h.licenses)
 	h.mux.HandleFunc("POST "+pathSettings, h.settingsSave)

@@ -264,6 +264,13 @@ One set of CSS variables; the dark values apply when the system theme is dark or
 | extend (the server permission) | продовжити |
 | configuration of the service | конфігурація сервісу |
 | set (a secret, without its value) | задано |
+| draft (of changes of the configuration) | чернетка |
+| apply (a draft) | застосувати |
+| value of the console | значення консолі |
+| value of the file | значення файлу |
+| return to the value of the file | повернути значення файлу |
+| diverged (a key of a draft) | розійшовся |
+| works after a restart | діє після перезапуску |
 
 The bare word «code» is not used: it is always a 2FA code, the code from a password link or the
 request code.

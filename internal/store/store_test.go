@@ -678,3 +678,35 @@ func TestParseHalf(t *testing.T) {
 		t.Fatal("IsKeyError")
 	}
 }
+
+// TestUpdate_OneTransaction: Update stores and removes records in one
+// transaction, and a locked store refuses it.
+func TestUpdate_OneTransaction(t *testing.T) {
+	t.Parallel()
+	s, _, _, _ := newStore(t)
+	if err := s.PutMany(BucketConsoleConfig, map[string][]byte{"value/a": []byte("1"), "draft/x": []byte("d")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Update(BucketConsoleConfig, map[string][]byte{"value/b": []byte("2"), "value/a": []byte("3")}, []string{"draft/x", "value/a", "absent"}); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	if err := s.ForEach(BucketConsoleConfig, func(k string, v []byte) error {
+		got[k] = string(v)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got["value/a"] != "3" || got["value/b"] != "2" {
+		t.Errorf("records = %v", got)
+	}
+	if err := s.Update(BucketConsoleConfig, map[string][]byte{"": []byte("x")}, nil); err == nil {
+		t.Error("an empty key is stored")
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Update(BucketConsoleConfig, nil, []string{"value/a"}); err == nil {
+		t.Error("a closed store is changed")
+	}
+}

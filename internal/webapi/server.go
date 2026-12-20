@@ -92,6 +92,9 @@ type Options struct {
 	// Panel serves the calls of the administrator panel (nil = they answer
 	// 503 unavailable).
 	Panel Panel
+	// Drafts keeps the drafts of the console and its values over keys of
+	// the configuration file (nil = their calls answer 409 no_store).
+	Drafts Drafts
 	// Portal serves the calls of the user page (nil = sign-ins are refused
 	// and the other calls answer 503 unavailable).
 	Portal Portal
@@ -230,6 +233,13 @@ var routeTable = []route{
 	{Route: Route{Method: "POST", Path: adminPrefix + "session/proof", App: AppAdmin, Session: true, Step: stepAny, Quiet: true}, h: (*Server).handleProof},
 	{Route: Route{Method: "POST", Path: adminPrefix + "requests", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleRequestCreate},
 	{Route: Route{Method: "GET", Path: adminPrefix + "config", App: AppAdmin, Session: true, MinRole: admin, Permit: true}, h: (*Server).handleConfigView},
+	{Route: Route{Method: "GET", Path: adminPrefix + "config/key", App: AppAdmin, Session: true, MinRole: admin, Permit: true}, h: (*Server).handleConfigKey},
+	{Route: Route{Method: "POST", Path: adminPrefix + "config/reset", App: AppAdmin, Session: true, MinRole: admin, Permit: true, Sensitive: true}, h: (*Server).handleValueReset},
+	{Route: Route{Method: "GET", Path: adminPrefix + "draft", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleDraft},
+	{Route: Route{Method: "PUT", Path: adminPrefix + "draft", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleDraftSave},
+	{Route: Route{Method: "DELETE", Path: adminPrefix + "draft", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleDraftDelete},
+	{Route: Route{Method: "POST", Path: adminPrefix + "draft/review", App: AppAdmin, Session: true, MinRole: admin, Permit: true}, h: (*Server).handleDraftReview},
+	{Route: Route{Method: "POST", Path: adminPrefix + "draft/apply", App: AppAdmin, Session: true, MinRole: admin, Permit: true, Sensitive: true}, h: (*Server).handleDraftApply},
 
 	{Route: Route{Method: "GET", Path: adminPrefix + "overview", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleOverview},
 	{Route: Route{Method: "GET", Path: adminPrefix + "users", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleUsers},

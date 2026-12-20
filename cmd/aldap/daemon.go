@@ -272,10 +272,10 @@ func buildDaemon(cfg *config.Config, o daemonOptions) (d *daemon, err error) {
 		if err := reloadVault(state, cfg); err != nil {
 			return nil, err
 		}
-		state.ids.Reconfigure(cfg.Intrusion)
 	}
 	console := consoleState{file: cfg}
 	cfg, console.invalid = applyConsole(cfg, state.vault, o.Secrets, log)
+	state.ids.Reconfigure(cfg.Intrusion)
 	state.lockdownAuto.Store(cfg.Ratelimit.Lockdown.Auto)
 	if err := state.bus.Configure(cfg.Events, events.ConfigureOptions{Stdout: o.EventsOut, Secrets: o.Secrets, UserAgent: "aldap/" + version, Logger: log}); err != nil {
 		return nil, err

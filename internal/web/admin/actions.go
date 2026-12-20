@@ -112,7 +112,15 @@ type stepUpPage struct {
 	Action string
 	Fields []hiddenField
 	Back   string
+	// Sign and SignDigest: the action is confirmed with the key of the
+	// session; the page signs a new challenge, since the one of the first
+	// form may expire while the code is typed.
+	Sign, SignDigest string
 }
+
+// signedPaths are the actions confirmed with the key of the session,
+// with the name of the action the challenge carries.
+var signedPaths = map[string]string{pathDraftApply: core.ActionApply}
 
 // outcome is how an action ended.
 type outcome int
@@ -193,9 +201,13 @@ func codeLooksValid(code string) bool {
 func (h *Handler) stepUp(w http.ResponseWriter, r *http.Request, base *panelPage, back string, refusedCode bool) {
 	p := stepUpPage{panelPage: base, Action: r.URL.Path, Back: back}
 	p.Title = p.T("stepup.title") + " · " + p.T("brand.name")
+	signed := false
+	if action, ok := signedPaths[r.URL.Path]; ok {
+		p.Sign, p.SignDigest, signed = action, r.PostForm.Get("digest"), true
+	}
 	names := make([]string, 0, len(r.PostForm))
 	for name := range r.PostForm {
-		if name != "csrf" && name != "otp" {
+		if name != "csrf" && name != "otp" && (!signed || name != "challenge" && name != "signature") {
 			names = append(names, name)
 		}
 	}

@@ -733,4 +733,73 @@
       }
     });
   }
+  // A form with data-autosave keeps what is typed in the draft of the
+  // console while the administrator types (SPEC §33.6): the form goes to
+  // the panel a moment after the last change, and the line under the
+  // field says whether the draft took it. A page that is left with a
+  // change not sent yet sends it on its way out.
+  var autoForms = window.fetch && window.URLSearchParams ? document.querySelectorAll('form[data-autosave]') : [];
+  var autoSetUp = function (form) {
+    var status = form.querySelector('[data-autosave-status]');
+    var timer = 0;
+    var body = function () {
+      var data = new URLSearchParams(new FormData(form));
+      data.set('autosave', '1');
+      return data;
+    };
+    var sent = body().toString();
+    var say = function (attr) {
+      if (status) {
+        status.textContent = form.getAttribute(attr) || '';
+      }
+    };
+    var save = function () {
+      window.clearTimeout(timer);
+      timer = 0;
+      var data = body();
+      var text = data.toString();
+      if (text === sent) {
+        return;
+      }
+      window.fetch(form.action, {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        redirect: 'error',
+        body: data
+      }).then(function (answer) {
+        if (answer.status === 204) {
+          sent = text;
+          say('data-saved');
+        } else {
+          say('data-failed');
+        }
+      }, function () {
+        say('data-failed');
+      });
+    };
+    var changed = function () {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(save, 1500);
+    };
+    form.addEventListener('input', changed);
+    form.addEventListener('change', changed);
+    form.addEventListener('submit', function () {
+      window.clearTimeout(timer);
+      timer = 0;
+    });
+    window.addEventListener('pagehide', function () {
+      if (timer && navigator.sendBeacon) {
+        window.clearTimeout(timer);
+        timer = 0;
+        var data = body();
+        if (data.toString() !== sent && navigator.sendBeacon(form.action, data)) {
+          sent = data.toString();
+        }
+      }
+    });
+  };
+  for (var a = 0; a < autoForms.length; a++) {
+    autoSetUp(autoForms[a]);
+  }
 })();

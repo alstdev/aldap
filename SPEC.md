@@ -1742,6 +1742,7 @@ RFC 6238: SHA-1, 6 цифр, крок 30 с, приймається поточн
 - `docs/parity.md` після етапу 34: винятки — лише §33.9 і сторінки самої консолі.
 - Ключі `[web.admin] permit_max`, `session_proof` задаються лише у файлі.
 - `web_session_ended` — рівень high, для `proof_expired` — low; входить до дефолтного переліку подій каналу, і канали отримують лише рівень high (`docs/events.md`).
+- `config_changed` — рівень medium; входить до дефолтного переліку подій каналу; сповіщення називає лише ключі, без облікового запису й значень. «Повернути значення файлу» дає `config_changed{origin: file, keys, by}`.
 
 ### 33.9 Що лишається лише на сервері
 - Команди, що працюють без ядра або створюють те, на чому тримається консоль: `store init`, `store rekey`, `store keyholder-slot`, `admin init`, `admin totp-show`, `dir field adopt`.

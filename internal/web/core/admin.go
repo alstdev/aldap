@@ -138,6 +138,9 @@ type ConfigKey struct {
 	Value  string `json:"value,omitempty"`
 	Origin string `json:"origin,omitempty"`
 	Secret bool   `json:"secret,omitempty"`
+	// Edit is the key the console changes for this one; empty when it
+	// cannot.
+	Edit string `json:"edit,omitempty"`
 }
 
 // ConfigIssue is one finding of the check of the configuration.

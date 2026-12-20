@@ -1,0 +1,623 @@
+package main
+
+// This file: the drafts of the console and its values over keys of the
+// configuration file (SPEC §33.6, §33.9). A draft is kept in the store
+// whatever it holds; applying it checks the configuration with the draft
+// on top the way aldap check does, stores the values that differ from
+// the file and reloads. A critical change applies only with a confirmed
+// request of the kind change (SPEC §33.5).
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"aldap/internal/api"
+	"aldap/internal/cfgstore"
+	"aldap/internal/config"
+	"aldap/internal/events"
+	"aldap/internal/webapi"
+)
+
+// Origins of the event config_changed.
+const (
+	changedByConsole = "console"
+	changedToFile    = "file"
+)
+
+// draftVault returns the store of the drafts: there is none without
+// [store] and while the store is locked.
+func (c *controller) draftVault(d *daemon) (*vaultState, error) {
+	v := d.state.vault
+	switch {
+	case v == nil || v.cfgs == nil:
+		return nil, fmt.Errorf("%w: the drafts and the values of the console are kept in the store", api.ErrNoStore)
+	case v.Locked():
+		return nil, api.ErrStoreLocked
+	}
+	return v, nil
+}
+
+// configVersion names the configuration in force: the keys and values
+// of its view.
+func configVersion(cfg *config.Config) string {
+	raw, err := json.Marshal(cfg.View())
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:8])
+}
+
+// keyDigest is the digest of the value of key in force and of where it
+// comes from, as a draft keeps it.
+func keyDigest(cfg *config.Config, key string) string {
+	v, err := cfg.KeyValue(key)
+	if err != nil {
+		v = "!" + err.Error()
+	}
+	return cfgstore.ValueDigest(cfg.KeyOrigin(key) + "\x00" + v)
+}
+
+// storedValues returns the values of the console by key as JSON text.
+func storedValues(v *vaultState) (map[string]string, error) {
+	vals, err := v.cfgs.Values()
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(vals))
+	for k, val := range vals {
+		out[k] = val.Value
+	}
+	return out, nil
+}
+
+// draftView renders a draft against the configuration in force: every
+// key with its value in force, whether it changed since it entered the
+// draft, and the findings of the checks over the configuration with the
+// draft on top.
+func (c *controller) draftView(d *daemon, v *vaultState, dr cfgstore.Draft) (api.DraftView, error) {
+	started, changed := dr.Started.UTC(), dr.Changed.UTC()
+	out := api.DraftView{Exists: true, Account: dr.Account, Name: dr.Name, Changes: len(dr.Values), Started: &started, Changed: &changed,
+		Digest: dr.Digest(), Stale: dr.Version != configVersion(d.cfg)}
+	file := d.fileConfig()
+	values, err := storedValues(v)
+	if err != nil {
+		return api.DraftView{}, err
+	}
+	var issues []config.Issue
+	for _, key := range dr.Keys() {
+		text := dr.Values[key]
+		e := api.DraftEntry{Key: key, Value: text, Remove: text == "", Origin: d.cfg.KeyOrigin(key)}
+		if cur, err := d.cfg.KeyValue(key); err == nil {
+			// A table the file no longer has shows no value in force.
+			e.Current = cur
+		}
+		k, err := file.ConsoleKey(key)
+		if err != nil {
+			issues = append(issues, config.Issue{Path: key, Msg: err.Error()})
+		} else {
+			e.Type, e.Secret, e.Critical, e.Restart = k.Type, k.Secret, k.Critical, k.Restart
+		}
+		if e.Secret {
+			e.Value, e.Current = "", ""
+		}
+		e.Diverged = dr.Base[key] != keyDigest(d.cfg, key)
+		out.Critical = out.Critical || e.Critical
+		out.Entries = append(out.Entries, e)
+		if text == "" {
+			delete(values, key)
+			continue
+		}
+		if err == nil {
+			if derr := file.DecodeConsoleValue(key, text); derr != nil {
+				issues = append(issues, config.Issue{Path: key, Msg: derr.Error()})
+			}
+		}
+		values[key] = text
+	}
+	if len(issues) == 0 {
+		issues = c.checkWithValues(d, v, values)
+	}
+	out.Errors = issues
+	return out, nil
+}
+
+// checkWithValues runs the checks of aldap check over the file with
+// values and with the applications and values of §32.11 on top.
+func (c *controller) checkWithValues(d *daemon, v *vaultState, values map[string]string) []config.Issue {
+	file := d.fileConfig()
+	merged, err := file.WithConsoleValues(values)
+	if err != nil {
+		return []config.Issue{{Msg: err.Error()}}
+	}
+	if set, ok, err := consoleValues(v); err != nil {
+		return []config.Issue{{Msg: "the values of the console cannot be read from the store"}}
+	} else if ok {
+		if merged, err = mergeConsole(merged, set); err != nil {
+			return []config.Issue{{Msg: err.Error()}}
+		}
+	}
+	return config.Validator{StrictFiles: true, Secrets: c.o.Secrets}.Validate(merged).Errors
+}
+
+// ConfigKey implements webapi.Drafts.
+func (c *controller) ConfigKey(key string) (api.KeyInfo, error) {
+	d := c.daemon()
+	key = strings.TrimSpace(key)
+	k, err := d.fileConfig().ConsoleKey(key)
+	if err != nil {
+		return api.KeyInfo{}, &webapi.FieldError{Field: "key", Err: fmt.Errorf("%w: %s: %v", api.ErrBadRequest, key, err)} //nolint:errorlint // one sentinel, the cause as text
+	}
+	out := api.KeyInfo{Key: key, Type: k.Type, Origin: d.cfg.KeyOrigin(key), Secret: k.Secret, Critical: k.Critical, Restart: k.Restart}
+	if v, err := d.cfg.KeyValue(key); err == nil && !k.Secret {
+		out.Value = v
+	}
+	return out, nil
+}
+
+// Draft implements webapi.Drafts.
+func (c *controller) Draft(account string) (api.DraftView, error) {
+	d := c.daemon()
+	v, err := c.draftVault(d)
+	if err != nil {
+		return api.DraftView{}, err
+	}
+	dr, ok, err := v.cfgs.Draft(account)
+	if err != nil || !ok {
+		return api.DraftView{}, err
+	}
+	return c.draftView(d, v, dr)
+}
+
+// SaveDraft implements webapi.Drafts: the key enters the draft whatever
+// its value; a key of the start or of a group of console_edit, a table
+// and a table the file does not have are refused.
+func (c *controller) SaveDraft(account, name string, dv api.DraftValue) (api.DraftView, error) {
+	c.draftMu.Lock()
+	defer c.draftMu.Unlock()
+	d := c.daemon()
+	v, err := c.draftVault(d)
+	if err != nil {
+		return api.DraftView{}, err
+	}
+	key := strings.TrimSpace(dv.Key)
+	if _, err := d.fileConfig().ConsoleKey(key); err != nil {
+		return api.DraftView{}, &webapi.FieldError{Field: "key", Err: fmt.Errorf("%w: %s: %v", api.ErrBadRequest, key, err)} //nolint:errorlint // one sentinel, the cause as text
+	}
+	switch {
+	case dv.Drop || dv.Remove:
+	case len(dv.Value) > config.MaxConsoleValue || !json.Valid([]byte(dv.Value)):
+		return api.DraftView{}, &webapi.FieldError{Field: "value", Err: fmt.Errorf("%w: the value is not JSON text of at most %d bytes", api.ErrBadRequest, config.MaxConsoleValue)}
+	}
+	dr, ok, err := v.cfgs.Draft(account)
+	if err != nil {
+		return api.DraftView{}, err
+	}
+	now := vaultClock().UTC()
+	if !ok {
+		dr = cfgstore.Draft{Account: account, Started: now, Version: configVersion(d.cfg), Values: map[string]string{}, Base: map[string]string{}}
+	}
+	switch {
+	case dv.Drop:
+		delete(dr.Values, key)
+		delete(dr.Base, key)
+	case dv.Remove:
+		values, err := storedValues(v)
+		if err != nil {
+			return api.DraftView{}, err
+		}
+		if _, had := values[key]; !had {
+			return api.DraftView{}, &webapi.FieldError{Field: "key", Err: fmt.Errorf("%w: %s has no value of the console", api.ErrBadRequest, key)}
+		}
+		dr.Values[key] = ""
+	default:
+		dr.Values[key] = dv.Value
+	}
+	if _, had := dr.Base[key]; !had && !dv.Drop {
+		dr.Base[key] = keyDigest(d.cfg, key)
+	}
+	dr.Name, dr.Changed = name, now
+	if len(dr.Values) == 0 {
+		if err := v.cfgs.DeleteDraft(account); err != nil && !errors.Is(err, cfgstore.ErrNotFound) {
+			return api.DraftView{}, err
+		}
+		return api.DraftView{}, nil
+	}
+	if err := v.cfgs.PutDraft(dr); err != nil {
+		if errors.Is(err, cfgstore.ErrTooMany) {
+			return api.DraftView{}, fmt.Errorf("%w: %v", api.ErrBadRequest, err) //nolint:errorlint // one sentinel, the cause as text
+		}
+		return api.DraftView{}, err
+	}
+	return c.draftView(d, v, dr)
+}
+
+// DeleteDraft implements webapi.Drafts.
+func (c *controller) DeleteDraft(account string) error {
+	c.draftMu.Lock()
+	defer c.draftMu.Unlock()
+	v, err := c.draftVault(c.daemon())
+	if err != nil {
+		return err
+	}
+	if err := v.cfgs.DeleteDraft(account); errors.Is(err, cfgstore.ErrNotFound) {
+		return fmt.Errorf("%w: no draft", api.ErrNotFound)
+	} else if err != nil {
+		return err
+	}
+	return nil
+}
+
+// ReviewDraft implements webapi.Drafts.
+func (c *controller) ReviewDraft(account string) (api.DraftView, error) {
+	c.draftMu.Lock()
+	defer c.draftMu.Unlock()
+	d := c.daemon()
+	v, err := c.draftVault(d)
+	if err != nil {
+		return api.DraftView{}, err
+	}
+	dr, ok, err := v.cfgs.Draft(account)
+	if err != nil {
+		return api.DraftView{}, err
+	}
+	if !ok {
+		return api.DraftView{}, fmt.Errorf("%w: no draft", api.ErrNotFound)
+	}
+	for _, key := range dr.Keys() {
+		dr.Base[key] = keyDigest(d.cfg, key)
+	}
+	dr.Version = configVersion(d.cfg)
+	if err := v.cfgs.PutDraft(dr); err != nil {
+		return api.DraftView{}, err
+	}
+	return c.draftView(d, v, dr)
+}
+
+// ApplyDraft implements webapi.Drafts: the draft the page showed, no key
+// changed in force since it entered the draft, no critical change, the
+// checks pass; the values that differ from the file are stored, the ones
+// equal to it removed, and the configuration reloads. When the reload
+// fails, the values and the draft are put back.
+func (c *controller) ApplyDraft(ctx context.Context, account, digest, by, ip string) (webapi.DraftApplied, error) {
+	c.cfgMu.Lock()
+	defer c.cfgMu.Unlock()
+	c.draftMu.Lock()
+	defer c.draftMu.Unlock()
+	d := c.daemon()
+	file := d.fileConfig()
+	if file.Web.Admin.ConsoleReadOnly {
+		return webapi.DraftApplied{}, notAllowed(file, "")
+	}
+	v, err := c.draftVault(d)
+	if err != nil {
+		return webapi.DraftApplied{}, err
+	}
+	dr, ok, err := v.cfgs.Draft(account)
+	if err != nil {
+		return webapi.DraftApplied{}, err
+	}
+	switch {
+	case !ok:
+		return webapi.DraftApplied{}, fmt.Errorf("%w: no draft", api.ErrNotFound)
+	case dr.Digest() != digest:
+		return webapi.DraftApplied{}, api.ErrDraftChanged
+	}
+	view, err := c.draftView(d, v, dr)
+	if err != nil {
+		return webapi.DraftApplied{}, err
+	}
+	if err := applicable(view); err != nil {
+		return webapi.DraftApplied{}, err
+	}
+	old, err := v.cfgs.Values()
+	if err != nil {
+		return webapi.DraftApplied{}, err
+	}
+	now := vaultClock().UTC()
+	var set []cfgstore.Value
+	var drop, restart []string
+	for _, e := range view.Entries {
+		text := dr.Values[e.Key]
+		if text == "" || file.SameConsoleValue(e.Key, text) {
+			drop = append(drop, e.Key)
+		} else {
+			set = append(set, cfgstore.Value{Key: e.Key, Value: text, Changed: now, By: by})
+		}
+		if e.Restart {
+			restart = append(restart, e.Key)
+		}
+	}
+	if err := v.cfgs.Apply(account, set, drop); err != nil {
+		return webapi.DraftApplied{}, err
+	}
+	if err := c.Reload(ctx); err != nil {
+		c.restoreValues(v, old, dr)
+		return webapi.DraftApplied{}, fmt.Errorf("%w: the draft could not be applied: %v", api.ErrUnavailable, err) //nolint:errorlint // one sentinel, the cause as text
+	}
+	keys := dr.Keys()
+	before := make(map[string]string, len(view.Entries))
+	secret := map[string]bool{}
+	for _, e := range view.Entries {
+		before[e.Key], secret[e.Key] = e.Current, e.Secret
+	}
+	c.configChanged(changedByConsole, c.configDiff(keys, before, secret, true), by, ip)
+	return webapi.DraftApplied{Keys: keys, Restart: restart}, nil
+}
+
+// applicable refuses a draft that cannot apply as it is.
+func applicable(view api.DraftView) error {
+	if view.Critical {
+		return api.ErrChangeRequired
+	}
+	var diverged []string
+	for _, e := range view.Entries {
+		if e.Diverged {
+			diverged = append(diverged, e.Key)
+		}
+	}
+	if len(diverged) > 0 {
+		return fmt.Errorf("%w: %s", api.ErrDraftDiverged, strings.Join(diverged, ", "))
+	}
+	if len(view.Errors) > 0 {
+		return fmt.Errorf("%w: %s", api.ErrDraftInvalid, view.Errors[0])
+	}
+	return nil
+}
+
+// restoreValues puts back the values of the console and the draft after a
+// reload that failed.
+func (c *controller) restoreValues(v *vaultState, old map[string]cfgstore.Value, dr cfgstore.Draft) {
+	var set []cfgstore.Value
+	var drop []string
+	for _, key := range dr.Keys() {
+		if val, ok := old[key]; ok {
+			set = append(set, val)
+		} else {
+			drop = append(drop, key)
+		}
+	}
+	err := v.cfgs.Apply("", set, drop)
+	if err == nil {
+		err = v.cfgs.PutDraft(dr)
+	}
+	if err != nil {
+		c.daemon().log.Error("a draft of the console could not be put back", "err", err)
+	}
+}
+
+// ResetValue implements webapi.Drafts: «Return the value of the file».
+func (c *controller) ResetValue(ctx context.Context, key, by, ip string) error {
+	file := c.daemon().fileConfig()
+	if file.Web.Admin.ConsoleReadOnly {
+		return notAllowed(file, "")
+	}
+	_, err := c.resetValues(ctx, []string{strings.TrimSpace(key)}, false, by, ip)
+	return err
+}
+
+// resetValues removes values of the console, reloads and reports them.
+func (c *controller) resetValues(ctx context.Context, keys []string, all bool, by, ip string) ([]string, error) {
+	c.cfgMu.Lock()
+	defer c.cfgMu.Unlock()
+	v, err := c.draftVault(c.daemon())
+	if err != nil {
+		return nil, err
+	}
+	var had []string
+	if all {
+		had, err = v.cfgs.ResetAll()
+	} else {
+		had, err = v.cfgs.Reset(keys)
+	}
+	if errors.Is(err, cfgstore.ErrNotFound) {
+		return nil, fmt.Errorf("%w: no value of the console for %s", api.ErrNotFound, strings.Join(keys, ", "))
+	}
+	if err != nil || len(had) == 0 {
+		return had, err
+	}
+	d := c.daemon()
+	before := make(map[string]string, len(had))
+	secret := map[string]bool{}
+	for _, k := range had {
+		if v, err := d.cfg.KeyValue(k); err == nil {
+			before[k] = v
+		}
+		if ck, err := d.fileConfig().ConsoleKey(k); err == nil {
+			secret[k] = ck.Secret
+		}
+	}
+	err = c.Reload(ctx)
+	c.configChanged(changedToFile, c.configDiff(had, before, secret, err == nil), by, ip)
+	if err != nil {
+		return had, fmt.Errorf("%w: the values were removed, the configuration did not reload: %v", api.ErrUnavailable, err) //nolint:errorlint // one sentinel, the cause as text
+	}
+	return had, nil
+}
+
+// maxDiffValue bounds the text of a value in the difference of
+// config_changed: a value of the console may be 64 KiB.
+const maxDiffValue = 1024
+
+// configDiff is the difference of config_changed (SPEC §33.4): each key
+// with the value in force before and, after a reload, the value in force
+// now; a secret names only that it changed.
+func (c *controller) configDiff(keys []string, before map[string]string, secret map[string]bool, reloaded bool) []map[string]any {
+	d := c.daemon()
+	out := make([]map[string]any, 0, len(keys))
+	for _, k := range keys {
+		ch := map[string]any{"key": k}
+		if secret[k] {
+			ch["secret"] = true
+			out = append(out, ch)
+			continue
+		}
+		cut := false
+		if v, ok := before[k]; ok && v != "" {
+			ch["from"], cut = clipValue(v)
+		}
+		if reloaded {
+			if v, err := d.cfg.KeyValue(k); err == nil && v != "" {
+				var c2 bool
+				ch["to"], c2 = clipValue(v)
+				cut = cut || c2
+			}
+		}
+		if cut {
+			ch["truncated"] = true
+		}
+		out = append(out, ch)
+	}
+	return out
+}
+
+// clipValue cuts the text of a value to maxDiffValue bytes on a boundary
+// of a character.
+func clipValue(s string) (string, bool) {
+	if len(s) <= maxDiffValue {
+		return s, false
+	}
+	n := maxDiffValue
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n], true
+}
+
+// configChanged reports keys the console changed or returned to the
+// file, with the difference without secrets.
+func (c *controller) configChanged(origin string, changes []map[string]any, by, ip string) {
+	keys := make([]string, 0, len(changes))
+	for _, ch := range changes {
+		if k, ok := ch["key"].(string); ok {
+			keys = append(keys, k)
+		}
+	}
+	d := c.daemon()
+	d.events.Emit(events.Event{Event: events.ConfigChanged, Level: events.LevelMedium, ClientIP: ip, Account: by,
+		Data: map[string]any{"origin": origin, "keys": keys, "changes": changes, "by": by}})
+}
+
+// findDraft returns the draft of the account named by its key or by the
+// name it was saved with.
+func findDraft(v *vaultState, account string) (cfgstore.Draft, error) {
+	if dr, ok, err := v.cfgs.Draft(account); err != nil || ok {
+		return dr, err
+	}
+	all, err := v.cfgs.Drafts()
+	if err != nil {
+		return cfgstore.Draft{}, err
+	}
+	var found []cfgstore.Draft
+	for _, dr := range all {
+		if strings.EqualFold(dr.Name, account) {
+			found = append(found, dr)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return cfgstore.Draft{}, fmt.Errorf("%w: no draft of %q", api.ErrNotFound, account)
+	case 1:
+		return found[0], nil
+	}
+	return cfgstore.Draft{}, fmt.Errorf("%w: give the key of the account", api.ErrAmbiguous)
+}
+
+// DraftList implements api.Drafts.
+func (c *controller) DraftList() ([]api.DraftView, error) {
+	v, err := c.draftVault(c.daemon())
+	if err != nil {
+		return nil, err
+	}
+	all, err := v.cfgs.Drafts()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]api.DraftView, 0, len(all))
+	for _, dr := range all {
+		started, changed := dr.Started.UTC(), dr.Changed.UTC()
+		out = append(out, api.DraftView{Exists: true, Account: dr.Account, Name: dr.Name, Changes: len(dr.Values), Started: &started, Changed: &changed})
+	}
+	return out, nil
+}
+
+// DraftShow implements api.Drafts.
+func (c *controller) DraftShow(account string) (api.DraftView, error) {
+	d := c.daemon()
+	v, err := c.draftVault(d)
+	if err != nil {
+		return api.DraftView{}, err
+	}
+	dr, err := findDraft(v, account)
+	if err != nil {
+		return api.DraftView{}, err
+	}
+	return c.draftView(d, v, dr)
+}
+
+// DraftDelete implements api.Drafts.
+func (c *controller) DraftDelete(account, by string) error {
+	c.draftMu.Lock()
+	defer c.draftMu.Unlock()
+	d := c.daemon()
+	v, err := c.draftVault(d)
+	if err != nil {
+		return err
+	}
+	dr, err := findDraft(v, account)
+	if err != nil {
+		return err
+	}
+	if err := v.cfgs.DeleteDraft(dr.Account); err != nil {
+		return err
+	}
+	d.events.Emit(events.Event{Event: events.AdminAction, Level: events.LevelMedium,
+		Data: map[string]any{"action": webapi.ActionDraftDelete, "target": dr.Name, "by": by, "role": config.RoleAdmin}})
+	return nil
+}
+
+// ConsoleValues implements api.Drafts.
+func (c *controller) ConsoleValues() ([]api.ConsoleValue, error) {
+	d := c.daemon()
+	v, err := c.draftVault(d)
+	if err != nil {
+		return nil, err
+	}
+	vals, err := v.cfgs.Values()
+	if err != nil {
+		return nil, err
+	}
+	file := d.fileConfig()
+	keys := make([]string, 0, len(vals))
+	for k := range vals {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	out := make([]api.ConsoleValue, 0, len(keys))
+	for _, key := range keys {
+		val := vals[key]
+		cv := api.ConsoleValue{Key: key, Value: val.Value, Changed: val.Changed.UTC(), By: val.By}
+		k, err := file.ConsoleKey(key)
+		cv.Applies = err == nil && !file.Web.Admin.ConsoleReadOnly && d.console.invalid == ""
+		if err == nil && k.Secret {
+			cv.Value, cv.Secret = "", true
+		}
+		out = append(out, cv)
+	}
+	return out, nil
+}
+
+// ResetConsoleValues implements api.Drafts: on the server even
+// console_read_only does not keep a value.
+func (c *controller) ResetConsoleValues(keys []string, all bool, by string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), reloadTimeout)
+	defer cancel()
+	return c.resetValues(ctx, keys, all, by, "")
+}

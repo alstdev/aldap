@@ -230,7 +230,14 @@ permission of the session (Stage 34) ends with it. Channels of `[notify]` get th
 
 | `event` | level | `data` |
 |---|---|---|
+| `config_changed` | medium | `origin` (`console`: the console applied values; `file`: values of the console were removed and the value of the file applies again), `keys` (the keys), `changes` (the difference: each `key` with `from`, the JSON text in force before, and `to`, the JSON text in force after; a secret has `secret: true` and no value; a text over 1 KiB is cut and the entry has `truncated: true`), `by` (the administrator, `ipc` on the IPC socket) |
 | `server_request` | high for `approved`; low for `expired`; medium otherwise | `action` (`created`, `approved`, `rejected`, `revoked`, `expired`), `kind` (`session`), `by` (the administrator who asked for `created`, `ipc` for an answer on the IPC socket; absent for `expired`) |
+
+`config_changed` follows a draft of the admin console that was applied (`origin` `console`) and
+«Return to the value of the file» or `aldapctl console reset` (`origin` `file`) (SPEC §33.6). The
+envelope names the account and the address of the session; the reset on the IPC socket has no
+address; after a failed reload `to` is absent. A secret is named by its key only. Channels of
+`[notify]` get the origin and the names of the keys.
 
 A request of the admin console for the permission of the server (SPEC §33.4) names in the
 envelope the account and the address of the session that asked, never the code. `expired` follows
@@ -267,7 +274,10 @@ for the protection and the servers `upstream_check` (the directory servers check
 protection mode turned on or off), `sync_start` (a sync of the copy of a profile started),
 `baseline_learn` (the usual activity learned again) and `app_test` (a test search of an
 application run in the console; `target` is the profile), `config_view` (the configuration in
-force viewed with the permission of the server; `target` is empty), and for the permissions of the console
+force viewed with the permission of the server; `target` is empty), `draft_delete` (a draft of
+the console deleted: the own one in the console with an empty `target`, any one with `aldapctl
+draft delete` with `target` naming its account) and `draft_review` (the keys that changed in force
+since they entered the draft taken as its new base; `target` is empty), and for the permissions of the console
 (SPEC §32.11) `app_create`, `app_update`, `app_delete` (an application of the console created,
 changed or deleted), `app_password` (its technical password reissued), `app_edit` (the values of
 the console over an application of the file set; `target` is the profile) and `notice_close` (the

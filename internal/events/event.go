@@ -119,6 +119,9 @@ const (
 	// ServerRequest reports a request of the admin console for a
 	// permission of the server and its answer (SPEC §33.4, §33.8).
 	ServerRequest = "server_request"
+	// ConfigChanged reports keys of the configuration the console changed
+	// at level 3 or returned to the file (SPEC §33.6, §33.8).
+	ConfigChanged = "config_changed"
 
 	AdminAction     = "admin_action"
 	SettingsChanged = "settings_changed"

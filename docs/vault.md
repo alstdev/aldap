@@ -38,7 +38,8 @@ checks:
 - the schema version is not newer than the binary knows (no downgrade); an older schema is
   migrated on open (schema 2 adds the administrator selection, schema 3 the buckets of own
   passwords, schema 10 the marks of activity and the records of lost access, schema 11 the
-  applications of the console, schema 12 the passwords of applications); a migration only adds.
+  applications of the console, schema 12 the passwords of applications, schema 13 the drafts and the
+  values of the admin console in the bucket `console_config`); a migration only adds.
 
 A damaged `replica.db` is never replaced: aldap does not start and names the file. Move it aside;
 the copies are rebuilt from the directory by the next syncs.

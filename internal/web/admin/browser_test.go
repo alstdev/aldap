@@ -2,8 +2,8 @@
 
 package admin
 
-// This file: the key of the console session in a real browser (SPEC
-// §33.7, TESTING 280, 283), driven by webtest.Browser against a fake
+// This file: the key of the console session and the draft in a real
+// browser (SPEC §33.6, §33.7; TESTING 271, 280, 283), driven by webtest.Browser against a fake
 // core that checks the key as the core does. Run it with `make browser`.
 
 import (
@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"aldap/internal/web"
+	"aldap/internal/web/core"
 	"aldap/internal/web/webtest"
 )
 
@@ -278,5 +279,78 @@ func TestBrowser_ConsolePermitRequest(t *testing.T) {
 	})
 	if got := b.Eval(`location.pathname + location.search`); got != pathConfig+"?permit=unsigned" || !shows(t, b, e.text("permit.error.unsigned")) {
 		t.Fatalf("an unsigned request: %s\n%s", got, b.Eval(`document.body.innerText`))
+	}
+}
+
+// draftValue is the value of key in the draft of the fake core.
+func draftValue(e *env, key string) string {
+	e.core.mu.Lock()
+	defer e.core.mu.Unlock()
+	return e.core.drafts.values[key]
+}
+
+// TestBrowser_ConsoleDraft: the page of a key keeps what is typed in the
+// draft while the administrator types; "Save" after the permission of
+// the server ended keeps the draft and every field, and the request
+// asked from there returns to the page with its code (SPEC §33.6;
+// TESTING 271).
+func TestBrowser_ConsoleDraft(t *testing.T) {
+	const key = "ratelimit.ip.window"
+	e, base, spki := consoleSite(t)
+	e.core.realKeys(60)
+	e.core.set(func(f *fakeCore) {
+		f.drafts.keys = sampleDraftKeys()
+		f.permit = fakePermit{state: core.PermitActive, until: testNow.Add(30 * time.Minute), config: samplePermitConfig()}
+	})
+	b := webtest.StartBrowser(t, testHost, spki)
+	b.Open(base + pathSignIn)
+	fillSignIn(b)
+	b.Submit("otp")
+	b.Open(base + editHref(key))
+	if got := b.Field("value"); got != "1m" {
+		t.Fatalf("the field: %q\n%s", got, b.Eval(`document.body.innerText`))
+	}
+	saved := `document.querySelector('[data-autosave-status]').textContent === ` + jsString(t, e.text("draft.edit.autosaved"))
+	b.Fill("value", "2m")
+	b.Wait("the autosave", saved)
+	if got := draftValue(e, key); got != `"2m"` {
+		t.Fatalf("the draft after the autosave: %q", got)
+	}
+
+	// The permission ends; the button keeps the draft and the field, and
+	// the page offers the request.
+	e.core.set(func(f *fakeCore) { f.permit = fakePermit{config: samplePermitConfig()} })
+	b.Fill("value", "3m")
+	b.Submit("value")
+	if got := b.Eval(`location.pathname`); got != pathDraftSave {
+		t.Fatalf("after the button: %s", got)
+	}
+	if got := b.Field("value"); got != "3m" || !shows(t, b, e.text("draft.edit.saved_permit")) || !shows(t, b, e.text("permit.need.ask")) {
+		t.Fatalf("the page after the button: %q\n%s", got, b.Eval(`document.body.innerText`))
+	}
+	if got := draftValue(e, key); got != `"3m"` {
+		t.Fatalf("the draft after the button: %q", got)
+	}
+	b.Fill("value", "4m")
+	b.Wait("the autosave without the permission", saved)
+	if got := draftValue(e, key); got != `"4m"` {
+		t.Fatalf("the draft after the autosave without the permission: %q", got)
+	}
+
+	// The request returns to the page of the key and shows its code.
+	b.Loaded(func() {
+		b.Eval(`(function(){document.querySelector('form[data-sign] button[type="submit"]').click();return ''})()`)
+	})
+	if got := b.Eval(`location.pathname + location.search`); got != editHref(key) || !shows(t, b, "ABCD-2345") {
+		t.Fatalf("after the request: %s\n%s", got, b.Eval(`document.body.innerText`))
+	}
+
+	// With the permission the page shows the value of the draft.
+	e.core.set(func(f *fakeCore) {
+		f.permit = fakePermit{state: core.PermitActive, until: testNow.Add(30 * time.Minute), config: samplePermitConfig()}
+	})
+	b.Open(base + editHref(key))
+	if got := b.Field("value"); got != "4m" {
+		t.Fatalf("the field with the permission: %q\n%s", got, b.Eval(`document.body.innerText`))
 	}
 }

@@ -401,12 +401,92 @@ components:
         value: { type: string, description: the value as JSON text; absent for a secret }
         origin: { type: string, enum: [file, environment, console], description: absent for a default }
         secret: { type: boolean, description: "a secret: only that it is set is shown, never the value" }
+        edit: { type: string, description: "the key the console gives a value to change this one: the key itself or the whole array of tables of an element (SPEC §33.6); absent when the console cannot change it" }
     ConfigIssue:
       type: object
       required: [path, msg]
       properties:
         path: { type: string }
         msg: { type: string }
+    DraftEntry:
+      type: object
+      required: [key, type]
+      description: One key of a draft of the console (SPEC §33.6).
+      properties:
+        key: { type: string }
+        type: { type: string, description: the type of the key as docs/config.md names it }
+        value: { type: string, description: the JSON text of the draft; absent for a secret }
+        current: { type: string, description: the JSON text of the value in force; absent for a secret }
+        origin: { type: string, enum: [file, environment, console], description: where the value in force comes from; absent for a default }
+        remove: { type: boolean, description: the draft returns a value of the console to the value of the file }
+        secret: { type: boolean }
+        critical: { type: boolean, description: "a change confirmed with a request of the kind change (SPEC §33.5)" }
+        restart: { type: boolean, description: the key takes effect after a restart of the core }
+        diverged: { type: boolean, description: the value in force changed since the key entered the draft }
+    DraftView:
+      type: object
+      required: [exists, changes]
+      description: |
+        The draft of an account. Without the permission of the server the console gets exists,
+        changes, started and changed only.
+      properties:
+        exists: { type: boolean }
+        account: { type: string, description: the key of the account (IPC only) }
+        name: { type: string, description: the name of the account (IPC only) }
+        changes: { type: integer }
+        started: { type: string, format: date-time }
+        changed: { type: string, format: date-time }
+        digest: { type: string, description: the digest of the values of the draft; the signature that applies it covers it }
+        entries: { type: array, items: { $ref: "#/components/schemas/DraftEntry" } }
+        errors: { type: array, items: { $ref: "#/components/schemas/ConfigIssue" }, description: the findings of aldap check over the configuration with the draft }
+        stale: { type: boolean, description: the configuration changed since the draft started }
+        critical: { type: boolean }
+    KeyInfo:
+      type: object
+      required: [key, type]
+      description: One key the console can change, for the page that changes it.
+      properties:
+        key: { type: string }
+        type: { type: string }
+        value: { type: string, description: the JSON text of the value in force; absent for a secret }
+        origin: { type: string, enum: [file, environment, console] }
+        secret: { type: boolean }
+        critical: { type: boolean }
+        restart: { type: boolean }
+    DraftValue:
+      type: object
+      required: [key]
+      description: One key of the draft of the session.
+      properties:
+        key: { type: string }
+        value: { type: string, description: "the JSON text of the value, at most 64 KiB; it is checked as the configuration file would be" }
+        remove: { type: boolean, description: return a value of the console to the value of the file }
+        drop: { type: boolean, description: take the key out of the draft }
+    DraftApply:
+      type: object
+      required: [digest, challenge, signature]
+      description: 'The digest of the draft the page showed and the signature of the browser over a challenge asked with action "apply" and that digest.'
+      properties:
+        digest: { type: string }
+        challenge: { type: string }
+        signature: { type: string }
+    DraftApplied:
+      type: object
+      required: [keys, restart]
+      properties:
+        keys: { type: array, items: { type: string }, description: the keys the draft changed }
+        restart: { type: array, items: { type: string }, description: the keys that take effect after a restart }
+    ConsoleValue:
+      type: object
+      required: [key, changed, by, applies]
+      description: A value of the console over a key of the configuration file.
+      properties:
+        key: { type: string }
+        value: { type: string, description: the JSON text; absent for a secret }
+        secret: { type: boolean }
+        changed: { type: string, format: date-time }
+        by: { type: string }
+        applies: { type: boolean, description: "false while it does not apply: console_read_only, a table the file no longer has, or a configuration that fails the checks with it" }
     ServerRequest:
       type: object
       required: [prefix, kind, state, account, role, client_ip, signed_in, created, expires]
@@ -3012,6 +3092,70 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AdminTOTP" } } } }
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
+  /v1/drafts:
+    get:
+      x-scope: ipc
+      description: |
+        The drafts of the console of every account without their values (SPEC §33.6), for
+        aldapctl draft list. IPC socket only (403 ipc_only over TCP); 404 no_store without the
+        store.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/DraftView" } } } } }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+  /v1/drafts/{account}:
+    parameters:
+      - { name: account, in: path, required: true, schema: { type: string }, description: "the key or the name of the account, case ignored; 409 ambiguous for a name of two accounts" }
+    get:
+      x-scope: ipc
+      description: The draft of an account with its values and the findings of the check; never the value of a secret. For aldapctl draft show. IPC socket only.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DraftView" } } } }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+    delete:
+      x-scope: ipc
+      description: Deletes the draft of an account, for aldapctl draft delete. IPC socket only; event admin_action draft_delete.
+      responses:
+        "204": { description: deleted }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /v1/console/values:
+    get:
+      x-scope: ipc
+      description: |
+        The values of the console over keys of the configuration file (SPEC §33.6) with who set
+        them and whether they apply; never the value of a secret. For aldapctl console values.
+        IPC socket only.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ConsoleValue" } } } } }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+  /v1/console/values/reset:
+    post:
+      x-scope: ipc
+      description: |
+        Returns the keys, or every key with all, to the values of the file and reloads; for
+        aldapctl console reset. IPC socket only; event config_changed with origin file. 400 for
+        both keys and all or neither; 404 when no key has a value of the console.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                keys: { type: array, items: { type: string } }
+                all: { type: boolean }
+      responses:
+        "200":
+          description: reset
+          content: { application/json: { schema: { type: object, required: [keys], properties: { keys: { type: array, items: { type: string } } } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
   /v1/requests:
     get:
       x-scope: ipc
@@ -3868,6 +4012,96 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebConfigView" } } } }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/config/key:
+    get:
+      x-scope: web:admin
+      parameters:
+        - { name: key, in: query, required: true, schema: { type: string } }
+      description: |
+        One key the console can change (SPEC §33.6): its type, the value in force (never of a
+        secret) and whether its change is critical or takes effect after a restart. Role admin
+        and the permission of the server; 400 for a key set only in the file or unknown; 409
+        no_store without the store.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/KeyInfo" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/config/reset:
+    post:
+      x-scope: web:admin
+      description: |
+        Returns a key to the value of the configuration file and reloads. Role admin, the
+        permission of the server and a fresh 2FA code; 403 not_allowed with console_read_only;
+        404 when the key has no value of the console; event config_changed with origin file.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [key], properties: { key: { type: string } } } } } }
+      responses:
+        "204": { description: reset }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/draft:
+    get:
+      x-scope: web:admin
+      description: |
+        The draft of the account of the session (SPEC §33.6). Role admin; without the
+        permission of the server only exists, changes, started and changed; the value of a
+        secret never. 409 no_store without the store.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DraftView" } } } }
+        "403": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+    put:
+      x-scope: web:admin
+      description: |
+        Puts one key into the draft of the account, or takes it out (drop). Role admin; needs
+        no permission of the server and no fresh code: what is typed is never lost. A key set
+        only in the file, an unknown key or a value the configuration cannot take is 400; at
+        most 256 keys. The answer is the draft as GET shows it.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DraftValue" } } } }
+      responses:
+        "200": { description: saved, content: { application/json: { schema: { $ref: "#/components/schemas/DraftView" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+    delete:
+      x-scope: web:admin
+      description: Deletes the draft of the account. Role admin and a fresh 2FA code; event admin_action draft_delete.
+      responses:
+        "204": { description: deleted }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/draft/review:
+    post:
+      x-scope: web:admin
+      description: |
+        Takes the values in force of the keys that diverged as the new base of the draft, after
+        the administrator looked at them. Role admin and the permission of the server; event
+        admin_action draft_review.
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DraftView" } } } }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/draft/apply:
+    post:
+      x-scope: web:admin
+      description: |
+        Applies the draft whose digest the page showed: the values are kept as values of the
+        console and the configuration reloads; the draft is deleted. Role admin, the permission
+        of the server, a fresh 2FA code and the signature of the browser (403 action_unsigned).
+        409 draft_changed (another digest), draft_diverged (keys changed since), draft_invalid
+        (the check fails), change_required (a critical key, SPEC §33.5); 403 not_allowed with
+        console_read_only. Event config_changed with origin console.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DraftApply" } } } }
+      responses:
+        "200": { description: applied, content: { application/json: { schema: { $ref: "#/components/schemas/DraftApplied" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
   /v1/web/admin/link/check:
     post:
       x-scope: web:admin

@@ -1,0 +1,136 @@
+package cfgstore
+
+import (
+	"errors"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"aldap/internal/store"
+)
+
+// openStore initializes a store in a fresh directory and opens it
+// unlocked.
+func openStore(t *testing.T) *store.Store {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "store")
+	half := func() []byte {
+		text, err := store.NewHalf()
+		if err != nil {
+			t.Fatal(err)
+		}
+		h, err := store.ParseHalf(text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	h1, h2 := half(), half()
+	if err := store.Init(dir, h1, h2); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if err := st.Unlock(h1, h2); err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
+// TestDrafts_PerAccount: one draft per account, kept until it is deleted,
+// dropped or applied; the digest names exactly its values.
+func TestDrafts_PerAccount(t *testing.T) {
+	t.Parallel()
+	c := New(openStore(t))
+	now := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	a := Draft{Account: "key-a", Name: "a.admin", Started: now, Changed: now, Version: "v1",
+		Values: map[string]string{"ratelimit.ip.window": `"20m"`}, Base: map[string]string{"ratelimit.ip.window": ValueDigest(`"10m0s"`)}}
+	b := Draft{Account: "emergency", Name: "rescue", Started: now, Changed: now, Values: map[string]string{"server.max_connections": `5`}}
+	for _, d := range []Draft{a, b} {
+		if err := c.PutDraft(d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, ok, err := c.Draft("key-a")
+	if err != nil || !ok || got.Values["ratelimit.ip.window"] != `"20m"` || got.Digest() != a.Digest() {
+		t.Fatalf("draft = %+v, %v, %v", got, ok, err)
+	}
+	if _, ok, err := c.Draft("key-c"); ok || err != nil {
+		t.Errorf("a draft of another account: %v, %v", ok, err)
+	}
+	changed := a
+	changed.Values = map[string]string{"ratelimit.ip.window": `"21m"`}
+	if changed.Digest() == a.Digest() {
+		t.Error("the digest does not name the values")
+	}
+	swapped := Draft{Values: map[string]string{"a": `"b:1"`, "a:1": `"b"`}}
+	other := Draft{Values: map[string]string{"a": `"b"`, "a:1:\"b": `"`}}
+	if swapped.Digest() == other.Digest() {
+		t.Error("two drafts share a digest")
+	}
+	all, err := c.Drafts()
+	if err != nil || len(all) != 2 {
+		t.Fatalf("drafts = %v, %v", all, err)
+	}
+	gone, err := c.DropDrafts(func(acct string) bool { return acct == "emergency" })
+	if err != nil || len(gone) != 1 || gone[0].Account != "key-a" {
+		t.Fatalf("dropped = %v, %v", gone, err)
+	}
+	if err := c.DeleteDraft("key-a"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("delete of a dropped draft: %v", err)
+	}
+	big := Draft{Account: "key-b", Values: map[string]string{}}
+	for i := range MaxDraftKeys + 1 {
+		big.Values[string(rune('a'+i%26))+time.Duration(i).String()] = "1"
+	}
+	if err := c.PutDraft(big); !errors.Is(err, ErrTooMany) {
+		t.Errorf("a draft over the bound: %v", err)
+	}
+	if err := c.PutDraft(Draft{}); err == nil {
+		t.Error("a draft without an account is stored")
+	}
+}
+
+// TestValues_ApplyAndReset: applying stores the values and removes the
+// draft at once; a reset removes the values of the console only.
+func TestValues_ApplyAndReset(t *testing.T) {
+	t.Parallel()
+	c := New(openStore(t))
+	now := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	if err := c.PutDraft(Draft{Account: "key-a", Values: map[string]string{"x": "1"}}); err != nil {
+		t.Fatal(err)
+	}
+	set := []Value{{Key: "ratelimit.ip.window", Value: `"20m0s"`, Changed: now, By: "a.admin"}, {Key: "server.max_connections", Value: "5", Changed: now, By: "a.admin"}}
+	if err := c.Apply("key-a", set, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := c.Draft("key-a"); ok {
+		t.Error("the draft is kept after it was applied")
+	}
+	vals, err := c.Values()
+	if err != nil || len(vals) != 2 || vals["ratelimit.ip.window"].By != "a.admin" {
+		t.Fatalf("values = %v, %v", vals, err)
+	}
+	if err := c.Apply("", nil, []string{"server.max_connections"}); err != nil {
+		t.Fatal(err)
+	}
+	if had, err := c.Reset([]string{"absent"}); !errors.Is(err, ErrNotFound) || had != nil {
+		t.Errorf("reset of no value: %v, %v", had, err)
+	}
+	if had, err := c.Reset([]string{"ratelimit.ip.window", "absent"}); err != nil || len(had) != 1 {
+		t.Errorf("reset = %v, %v", had, err)
+	}
+	if err := c.Apply("", set, nil); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := c.ResetAll()
+	if err != nil || len(keys) != 2 || keys[0] != "ratelimit.ip.window" {
+		t.Errorf("reset all = %v, %v", keys, err)
+	}
+	if keys, err := c.ResetAll(); err != nil || keys != nil {
+		t.Errorf("reset all of nothing = %v, %v", keys, err)
+	}
+}

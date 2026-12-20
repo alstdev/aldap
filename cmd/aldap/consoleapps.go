@@ -77,17 +77,26 @@ func consoleValues(v *vaultState) (set consoleSet, ok bool, err error) {
 
 // applyConsole returns file with the values of the console that apply,
 // or file alone and the reason when the merged configuration fails the
-// checks.
+// checks. The values of level 3 go on the file first (SPEC §33.6), the
+// applications and the values of §32.11 on top.
 func applyConsole(file *config.Config, v *vaultState, secrets secret.Resolver, log *slog.Logger) (*config.Config, string) {
+	values, err := levelValues(file, v, log)
+	if err != nil {
+		log.Error("the values of the console cannot be read: the configuration file applies alone", "err", err)
+		return file, "the values of the console cannot be read from the store"
+	}
 	set, ok, err := consoleValues(v)
 	if err != nil {
 		log.Error("the values of the console cannot be read: the configuration file applies alone", "err", err)
 		return file, "the values of the console cannot be read from the store"
 	}
-	if !ok {
+	if !ok && len(values) == 0 {
 		return file, ""
 	}
-	merged, err := mergeConsole(file, set)
+	merged, err := file.WithConsoleValues(values)
+	if err == nil && ok {
+		merged, err = mergeConsole(merged, set)
+	}
 	if err == nil {
 		err = checkMerged(merged, secrets)
 	}
@@ -96,6 +105,28 @@ func applyConsole(file *config.Config, v *vaultState, secrets secret.Resolver, l
 		return file, err.Error()
 	}
 	return merged, ""
+}
+
+// levelValues reads the values of the console of level 3 that the file
+// lets apply: none with console_read_only, none of a key the file no
+// longer lets the console set; such a value is kept, not removed.
+func levelValues(file *config.Config, v *vaultState, log *slog.Logger) (map[string]string, error) {
+	if v == nil || v.cfgs == nil || v.Locked() || file.Web.Admin.ConsoleReadOnly {
+		return nil, nil
+	}
+	stored, err := v.cfgs.Values()
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(stored))
+	for key, val := range stored {
+		if _, err := file.ConsoleKey(key); err != nil {
+			log.Warn("a value of the console does not apply", "key", key, "err", err)
+			continue
+		}
+		out[key] = val.Value
+	}
+	return out, nil
 }
 
 // checkMerged runs the checks of aldap check on a merged configuration.

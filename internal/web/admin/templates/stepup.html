@@ -8,9 +8,11 @@
 <span class="muted">{{.T "stepup.lead"}}</span>
 </div>
 {{if .Error}}{{template "alert" .Error}}{{end}}
-<form class="card-form form-narrow" method="post" action="{{.Action}}">
+<form class="card-form form-narrow" method="post" action="{{.Action}}"{{if .Sign}} data-sign="{{.Sign}}" data-sign-digest="{{.SignDigest}}"{{end}}>
 {{template "csrf" .}}
-{{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">
+{{if .Sign}}<input type="hidden" name="challenge" value="">
+<input type="hidden" name="signature" value="">
+{{end}}{{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">
 {{end}}<div class="field">
 <label for="c">{{.T "signin.otp.label"}}</label>
 <span class="hint" id="c-hint">{{.T "signin.otp.hint"}}</span>

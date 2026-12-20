@@ -49,7 +49,7 @@ const (
 
 // SchemaVersion is the newest schema this binary reads and writes.
 // Migrations only add; a newer schema is refused.
-const SchemaVersion = 12
+const SchemaVersion = 13
 
 // Buckets of vault.db known to this schema.
 const (
@@ -121,13 +121,17 @@ const (
 	// per account key, the argon2id hash, the history and the times of
 	// each profile's password (schema 12).
 	BucketAppPasswords = "app_passwords"
+	// BucketConsoleConfig holds the drafts of the console, one per
+	// account key, and the values of the console over keys of the
+	// configuration file (SPEC §33.6); keyed by kind and name (schema 13).
+	BucketConsoleConfig = "console_config"
 	// BucketReplica holds the directory copy of each profile, keyed by
 	// profile name. It lives in replica.db.
 	BucketReplica = "replica"
 )
 
 // dataBuckets are created by Init and by the migrations.
-var dataBuckets = []string{BucketBlocks, BucketAdmins, BucketPasswords, BucketLinks, BucketTOTP, BucketSettings, BucketWebCounters, BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords}
+var dataBuckets = []string{BucketBlocks, BucketAdmins, BucketPasswords, BucketLinks, BucketTOTP, BucketSettings, BucketWebCounters, BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig}
 
 // Sentinel errors, matched with errors.Is. None of them carries a value
 // of a record or a key.
@@ -643,6 +647,42 @@ func (s *Store) ReplaceBucket(bucket string, records map[string][]byte) error {
 		b, err := tx.CreateBucket([]byte(bucket))
 		if err != nil {
 			return err
+		}
+		for k, v := range sealed {
+			if err := b.Put([]byte(k), v); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// Update seals and stores puts and removes deletes in bucket in one
+// transaction: a reader sees every change or none. A key in both is
+// stored.
+func (s *Store) Update(bucket string, puts map[string][]byte, deletes []string) error {
+	aead, err := s.key()
+	if err != nil {
+		return err
+	}
+	sealed := make(map[string][]byte, len(puts))
+	for k, v := range puts {
+		if k == "" {
+			return errors.New("empty record key")
+		}
+		if sealed[k], err = seal(aead, bucket, k, v); err != nil {
+			return err
+		}
+	}
+	return s.updateIn(bucket, func(tx *bolt.Tx) error {
+		b, err := tx.CreateBucketIfNotExists([]byte(bucket))
+		if err != nil {
+			return err
+		}
+		for _, k := range deletes {
+			if err := b.Delete([]byte(k)); err != nil {
+				return err
+			}
 		}
 		for k, v := range sealed {
 			if err := b.Put([]byte(k), v); err != nil {

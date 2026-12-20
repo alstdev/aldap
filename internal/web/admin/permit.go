@@ -132,6 +132,11 @@ type configKeyView struct {
 	Key, Value, Origin string
 	// Secret shows that the key is set, never its value.
 	Secret bool
+	// EditHref leads to the page that changes the key; empty when the
+	// console cannot. Console marks a value given in the console, which
+	// can return to the value of the file.
+	EditHref string
+	Console  bool
 }
 
 // configGroup is the keys of one section of the configuration.
@@ -165,6 +170,9 @@ func (h *Handler) config(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := configPage{panelPage: base, Crumbs: []crumb{{Href: pathSettings, Text: base.T("settings.title")}, {Text: base.T("config.title")}}}
+	if key, ok := draftNotices[r.URL.Query().Get("notice")]; ok {
+		p.Notice = p.T(key)
+	}
 	if !base.Permit.Active() {
 		p.Locked = true
 		h.render.Render(w, http.StatusOK, "config", p)
@@ -188,7 +196,10 @@ func (h *Handler) config(w http.ResponseWriter, r *http.Request) {
 		p.Warnings = append(p.Warnings, issueText(is))
 	}
 	for _, k := range view.Keys {
-		v := configKeyView{Key: k.Key, Value: k.Value, Secret: k.Secret, Origin: p.T("apps.origin.default")}
+		v := configKeyView{Key: k.Key, Value: k.Value, Secret: k.Secret, Origin: p.T("apps.origin.default"), Console: k.Origin == core.OriginConsole && k.Edit == k.Key}
+		if k.Edit != "" {
+			v.EditHref = editHref(k.Edit)
+		}
 		if v.Secret {
 			v.Value = ""
 		}

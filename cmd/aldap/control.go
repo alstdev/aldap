@@ -47,6 +47,9 @@ type controller struct {
 	reqs chan reloadRequest
 	// cfgMu serializes PUT /v1/config (validate, write, reload, rollback).
 	cfgMu sync.Mutex
+	// draftMu serializes the changes of the drafts of the console; taken
+	// after cfgMu when both are needed.
+	draftMu sync.Mutex
 	// pending holds the console links administrators are taking.
 	pending enrolments
 	// ownTOTP holds the 2FA secrets people confirm on the user page.
@@ -365,7 +368,7 @@ func apiListenOf(cfg *config.Config) apiListen {
 // apiOptions wire the API to the controller and the state of d.
 func apiOptions(d *daemon, ctl *controller, emergency api.EmergencyAdmin) api.Options {
 	st := d.state
-	o := api.Options{Backend: ctl, Vault: ctl, Settings: ctl, Admins: ctl, AdminLinks: ctl, Requests: ctl, Apps: ctl, Emergency: emergency, Bus: st.bus, Limiter: st.limiter, IDs: st.ids, Metrics: st.metrics, Events: st, Logger: d.log, Version: version}
+	o := api.Options{Backend: ctl, Vault: ctl, Settings: ctl, Admins: ctl, AdminLinks: ctl, Requests: ctl, Drafts: ctl, Apps: ctl, Emergency: emergency, Bus: st.bus, Limiter: st.limiter, IDs: st.ids, Metrics: st.metrics, Events: st, Logger: d.log, Version: version}
 	if st.vault != nil && st.vault.priv != nil {
 		// Only vault and standalone have the personal data section.
 		o.Privacy = ctl

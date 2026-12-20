@@ -452,8 +452,10 @@ administrator has not closed it, `notice`.
   apps/{profile}`) it also sets `password` (`main`, `per_profile`, `main_or_per_profile`),
   `app_password` (`generated`, `own`) and `app_password_max_age_s` (0 for no limit, SPEC §31.9);
   for any other application these values are `400` with `field` `password`.
-- The console never changes its own permissions, `[store]`, `[[upstream]]`, TLS, paths of files
-  or ports outside `console_listen`: no call exists for them.
+- These calls never change the permissions of the console, `[store]`, `[[upstream]]`, TLS, paths
+  of files or ports outside `console_listen`. Other keys of the configuration are changed through
+  the draft of the console with the permission of the server («Draft of the console» below); the
+  keys of the start never are (SPEC §33.9).
 - Every change emits `admin_action` (`app_create`, `app_update`, `app_delete`, `app_password`,
   `app_edit`, `notice_close`); the configuration is applied again at once.
 
@@ -495,6 +497,60 @@ the server for the session, role `admin`. A call of level 3 without it is `403 p
   the application, with `by` naming the administrator. With the permission the decoy entry is
   reported and the test raises no alarm; the test is `admin_action` `app_test` either way.
 - Every creation, approval, rejection, revocation and end is `server_request` (docs/events.md).
+
+### Draft of the console
+
+SPEC §33.6, §33.9. Everything an administrator of the role `admin` types for the configuration is
+kept by the core as the draft of that account, in the store (bucket `console_config`). One account
+has one draft of at most 256 keys; the emergency administrator has one too. The draft does not
+depend on the permission or the session: it survives the end of the permission, the sign-out, a
+restart of the core and a rejected request.
+
+- `GET config/key?key=<key>` (level 3) gives one key: `type`, `value` (JSON text; absent for a
+  secret), `origin`, `secret`, `critical` and `restart`. A key of the start (`[store]`,
+  `server.mode`, the IPC socket, `server.include`, the listener and TLS of the web, the link to
+  the web containers, the emergency administrator, `console_read_only`, `permit_max`,
+  `session_proof`) and a group of `console_edit` are `400`: the console never sets the first and
+  sets the second on «Settings». `GET config` names in `edit` the key the console changes: the key
+  itself, or the whole array of tables it belongs to.
+- `PUT draft {"key", "value"}` puts a key into the draft; `value` is JSON text of at most 64 KiB
+  of the type of the key. `{"key", "remove": true}` returns a value of the console to the value of
+  the file; `{"key", "drop": true}` takes the key out of the draft. Saving needs neither the permission
+  of the server nor a fresh code (level 1), so «Save» after the permission ended keeps what was
+  typed. A key of the start, a key unknown to the file or a table the file does not have is `400`
+  with `field` `key`. A value that fails the checks is kept: the checks are those of `aldap
+  check` over the configuration with the draft on top.
+- `GET draft` without the permission gives `exists`, `changes`, `started` and `changed` only. With
+  it the answer has `digest`, `entries` (each key with the value typed, the value in force, its
+  origin and the marks `secret`, `critical`, `restart`, `diverged`), `errors`, `stale` (the
+  configuration changed since the draft started) and `critical`. A secret has neither value.
+- `diverged` marks a key whose value in force changed since it entered the draft; such a draft is
+  not applied (`409 draft_diverged`) and nothing is overwritten. `POST draft/review` (level 3)
+  takes the values in force as the new base of the draft once the administrator has seen them.
+- `POST draft/apply {"digest", "challenge", "signature"}` (level 3, fresh 2FA code) applies the
+  draft the page showed. The signature of the key of the browser is over a challenge asked with
+  `action` `apply` and the digest of the draft; without it the answer is `403 action_unsigned`.
+  The core refuses a draft that changed since the page (`409 draft_changed`), with keys that
+  diverged, with findings of the checks (`409 draft_invalid`), with a critical change (`409
+  change_required`, until the requests `change` exist) and with `console_read_only = true` (`403
+  not_allowed`). The values go to the store, the configuration is applied again and the draft is
+  removed; when the reload fails the previous values and the draft are put back. The answer names
+  the keys and, in `restart`, those that apply after a restart of the core. A value equal to the
+  value of the file is not kept.
+- `DELETE draft` removes the own draft (level 2: a fresh 2FA code). `POST config/reset {"key"}`
+  (level 3, fresh 2FA code) is «Return to the value of the file»: it removes the value of the console
+  and applies the configuration again.
+- Values of the console apply over the file in the order: the file, the values of the console,
+  the values of «Settings» and of the applications. With `console_read_only = true` none of them
+  applies and none is removed. A value of the console over a named table that the file no longer
+  has does not apply.
+- Applying and returning a value emit `config_changed` with the difference without secrets
+  (docs/events.md); deleting and reviewing
+  the draft emit `admin_action` `draft_delete` and `draft_review`. The server administrator sees
+  and removes the drafts of every account and the values of the console with `aldapctl draft` and
+  `aldapctl console` (docs/aldapctl.md).
+- Without `[store]` every call of the draft answers `409 no_store`; the permission still opens
+  the view of the configuration.
 
 ### Privacy notice
 

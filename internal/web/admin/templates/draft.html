@@ -1,0 +1,72 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+{{template "pinned" .}}
+<div class="head head-start">
+<nav class="crumbs" aria-label="{{.T "user.path"}}">{{template "crumbs" .Crumbs}}</nav>
+<h1>{{.T "draft.title"}}</h1>
+<span class="muted">{{.T "draft.lead"}}</span>
+</div>
+{{if .Notice}}{{template "notice" .Notice}}
+{{end}}{{if .Error}}{{template "alert" .Error}}
+{{else if not .Draft.Exists}}<div class="empty">{{.T "draft.empty"}}</div>
+<div class="actions"><a class="btn-plain" href="/settings/config">{{.T "draft.to_config"}}</a></div>
+{{else if .Summary}}<section class="section" aria-labelledby="sm-h">
+<h2 id="sm-h">{{.T "draft.summary.title"}}</h2>
+<span>{{.N "draft.summary.changes" .Draft.Changes}}</span>
+{{if .Changed}}<span class="muted">{{.T "draft.summary.changed" "time" .Changed}}</span>
+{{end}}</section>
+{{if not .Permit.Active}}{{template "permit-need" .}}
+{{end}}{{template "draft-delete" .}}
+{{else}}{{if .Draft.Stale}}<div class="alert alert-warn" role="status">{{template "icon-warning"}}<span>{{.T "draft.stale"}}</span></div>
+{{end}}{{if .Diverged}}<section class="banner" aria-labelledby="dv-h">
+<div class="banner-body">{{template "icon-warning"}}<div class="banner-text">
+<h2 id="dv-h">{{.T "draft.diverged.title"}}</h2>
+<span>{{.T "draft.diverged.text"}}</span>
+</div></div>
+<form method="post" action="/settings/draft/review" data-once>
+{{template "csrf" .}}
+<button class="btn-plain" type="submit">{{.T "draft.diverged.review"}}</button>
+</form>
+</section>
+{{end}}{{if .Draft.Critical}}<div class="alert alert-warn" role="status">{{template "icon-warning"}}<span>{{.T "draft.critical"}}</span></div>
+{{end}}{{if .Errors}}<section class="section" aria-labelledby="er-h">
+<h2 id="er-h">{{.T "draft.errors"}}</h2>
+<ul class="warnings">{{range .Errors}}<li>{{template "icon-alert"}}<span class="mono break">{{.}}</span></li>
+{{end}}</ul>
+</section>
+{{end}}<section class="section" aria-labelledby="ch-h">
+<h2 id="ch-h">{{.N "draft.summary.changes" .Draft.Changes}}</h2>
+{{if .Changed}}<span class="muted">{{.T "draft.summary.changed" "time" .Changed}}</span>
+{{end}}<div class="table-box">
+<table class="table-wide">
+<thead><tr><th scope="col">{{.T "apps.settings.key"}}</th><th scope="col">{{.T "draft.col.new"}}</th><th scope="col">{{.T "draft.col.current"}}</th><th scope="col">{{.T "dir.col.actions"}}</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr><td><span class="cell-line"><code>{{.Key}}</code></span>{{if .Diverged}}<span class="cell-sub">{{$.T "draft.row.diverged"}}</span>{{end}}{{if .Critical}}<span class="cell-sub">{{$.T "draft.row.critical"}}</span>{{end}}{{if .Restart}}<span class="cell-sub">{{$.T "draft.restart"}}</span>{{end}}</td>
+<td>{{if .Secret}}<span class="muted">{{$.T "draft.row.secret"}}</span>{{else if .Remove}}<span class="muted">{{$.T "draft.row.remove"}}</span>{{else if .Text}}<code class="code-cell">{{.Text}}</code>{{else}}<span class="muted">{{$.T "draft.edit.empty"}}</span>{{end}}</td>
+<td>{{if .Secret}}<span class="muted">{{$.T "draft.edit.secret_hidden"}}</span>{{else if .CurrentText}}<code class="code-cell">{{.CurrentText}}</code>{{else}}<span class="muted">{{$.T "draft.edit.empty"}}</span>{{end}}</td>
+<td><a class="link" href="{{.EditHref}}" aria-label="{{$.T "draft.edit.link_label" "key" .Key}}">{{$.T "draft.edit.link"}}</a></td></tr>
+{{end}}</tbody>
+</table>
+</div>
+</section>
+{{if .CanApply}}<form method="post" action="/settings/draft/apply" data-sign="apply" data-sign-digest="{{.Draft.Digest}}">
+{{template "csrf" .}}
+<input type="hidden" name="digest" value="{{.Draft.Digest}}">
+<input type="hidden" name="challenge" value="">
+<input type="hidden" name="signature" value="">
+<div class="actions"><button class="btn" type="submit">{{.T "draft.apply"}}</button></div>
+</form>
+{{else}}<span class="muted">{{.T "draft.cannot_apply"}}</span>
+{{end}}{{template "draft-delete" .}}
+{{end}}</main>
+</div>
+{{template "foot" .}}{{end}}
+
+{{define "draft-delete"}}<form class="inline-form" method="post" action="/settings/draft/delete" data-once>
+{{template "csrf" .}}
+<span class="muted">{{.T "draft.delete.text"}}</span>
+<button class="btn-plain btn-danger" type="submit">{{.T "draft.delete.button"}}</button>
+</form>
+{{end}}

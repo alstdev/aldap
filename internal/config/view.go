@@ -23,6 +23,11 @@ type KeyView struct {
 	// Secret marks a secret given in the file or the environment: only
 	// that it is set is shown.
 	Secret bool `json:"secret,omitempty"`
+	// Edit is the key the console gives a value to change this one (SPEC
+	// §33.6): the key itself, or the whole array of tables of an element;
+	// empty when the console cannot change it. The view itself leaves it
+	// empty.
+	Edit string `json:"edit,omitempty"`
 }
 
 // View lists the keys of the configuration in the order of the model:

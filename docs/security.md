@@ -229,6 +229,14 @@ findings of the audit and their tests are in [`AUDIT.md`](AUDIT.md), «Stage 25e
   permit_max` (1 h) and ends with the session, a change of address, a refused signature, `revoke`
   and a restart. Without it the console does not show that secrets, files of secrets and trap
   accounts exist; with it a secret still shows only that it is set. Every step is `server_request`.
+- **The draft of the console keeps what was typed, not the right to apply it** (SPEC §33.6, §33.9,
+  Stage 34). Saving needs a session of the role `admin` only; applying needs the permission of the
+  server, a fresh 2FA code and the signature of the key of the browser over the digest of the
+  draft, so a draft changed after the page was shown is refused. The keys of the start are never
+  set from the console, and a critical change is refused until it can be confirmed on the server.
+  The value of a secret typed into a draft never comes back: not to the console, not to
+  `aldapctl draft show`, not to an event. `console_read_only = true` switches off every value of
+  the console without deleting it, and `aldapctl console reset` on the IPC socket removes them.
 - **The web container** accepts at most 256 connections, 64 from one address outside `trusted_proxies`
   (IPv6: one `/64`); a PROXY protocol header is read on the goroutine of its own connection; every
   request, `OPTIONS *` included, passes the Host check and gets the security headers of

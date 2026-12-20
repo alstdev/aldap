@@ -136,6 +136,8 @@ type fakeCore struct {
 	// permit is the permission of the server of the session of the role
 	// admin and the configuration it shows.
 	permit fakePermit
+	// drafts is the draft of the session and the values of the console.
+	drafts fakeDrafts
 	// extraSettings are added to the keys of every application.
 	extraSettings []core.AppSetting
 }
@@ -1265,10 +1267,15 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	e.srv = srv.Handler()
+	// The testing package keeps a cleanup that ran until every parallel
+	// test has ended, so the cleanup drops its hold on the environment:
+	// otherwise the templates of every environment stay in memory.
+	ref := e
 	t.Cleanup(func() {
-		if n := h.Renderer().Bundle().Missing(); n != 0 {
-			t.Errorf("%d lookups of texts that no catalog has:\n%s", n, e.logs.String())
+		if n := ref.h.Renderer().Bundle().Missing(); n != 0 {
+			t.Errorf("%d lookups of texts that no catalog has:\n%s", n, ref.logs.String())
 		}
+		ref = nil
 	})
 	return e
 }

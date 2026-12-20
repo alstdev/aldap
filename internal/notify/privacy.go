@@ -58,8 +58,11 @@ var notifyData = map[string][]string{
 	events.StoreBackupDone:              {"bytes", "keep"},
 	// The application and the kind of the account; the reason stays
 	// as the code at the top level.
-	events.WebSessionEnded:     {"app", "kind"},
-	events.ServerRequest:       {"action", "kind"},
+	events.WebSessionEnded: {"app", "kind"},
+	events.ServerRequest:   {"action", "kind"},
+	// Where the values now come from and the names of the keys (SPEC
+	// §33.4); never a value or who changed them.
+	events.ConfigChanged:       {"origin"},
 	events.StoreBackupFailed:   {"reason"},
 	events.BreachedListUpdated: {"source_host", "entries"},
 	events.BreachedListFailed:  {"source_host", "reason"},
@@ -88,6 +91,9 @@ var notifyData = map[string][]string{
 // reason in another form may be free text and is dropped.
 var codeRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 
+// keyNameRe matches the name of a key of the configuration.
+var keyNameRe = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.\-\[\]]{0,255}$`)
+
 // scrub returns the record a notification may carry: the event without
 // personal data (see the file comment). The original record is not changed.
 func scrub(r events.Record) events.Record {
@@ -110,6 +116,10 @@ func scrub(r events.Record) events.Record {
 		if n, ok := count(r.Data["ips"]); ok {
 			out.Data["sources_count"] = n
 		}
+	case events.ConfigChanged:
+		if keys := keyNames(r.Data["keys"]); len(keys) > 0 {
+			out.Data["keys"] = keys
+		}
 	}
 	return out
 }
@@ -119,6 +129,29 @@ func scrub(r events.Record) events.Record {
 func scalar(v any) bool {
 	k := reflect.ValueOf(v).Kind()
 	return k == reflect.String || k == reflect.Bool || (k >= reflect.Int && k <= reflect.Float64)
+}
+
+// maxNotifyKeys bounds the names of keys of config_changed in one
+// message; the event log has them all.
+const maxNotifyKeys = 32
+
+// keyNames returns the names of the keys of the configuration in v: the
+// strings that look like a key (letters, digits, "_", "-", "." and the
+// brackets of an array), at most maxNotifyKeys; anything else is
+// dropped, so the list cannot carry a value.
+func keyNames(v any) []string {
+	rv := reflect.ValueOf(v)
+	if !rv.IsValid() || rv.Kind() != reflect.Slice {
+		return nil
+	}
+	out := make([]string, 0, min(rv.Len(), maxNotifyKeys))
+	for i := 0; i < rv.Len() && len(out) < maxNotifyKeys; i++ {
+		s, ok := rv.Index(i).Interface().(string)
+		if ok && keyNameRe.MatchString(s) {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // count returns the length of a list.

@@ -247,6 +247,29 @@ Level 3 of the console opens with the permission of the server (SPEC §33.3, §3
 - Without the permission the page of an application has no row of secrets, files of secrets and
   trap accounts.
 
+### Draft of the console
+
+Everything typed for the configuration goes into the draft of the account, kept by the core
+(SPEC §33.6; docs/web-api.md «Draft of the console»).
+
+- «Configuration of the service» has «Change» on each key the console sets, and a field that opens
+  any key by its name. A key of an array of tables opens the whole array.
+- The page of a key shows a field for its type: a line, a number, «On»/«Off», one value per line
+  for a list, `name = value` per line for a table of texts, and JSON for the other tables and
+  arrays of tables. A secret has an empty password field and its value is never shown. Under the
+  field the page says when the key is critical and when it applies after a restart of the core.
+- While the administrator types, the script sends the form a moment after the last change and
+  when the page is left; the line under the field says whether the draft took it. «Save» does the
+  same without the script and shows the page again with what was typed. After the permission
+  ended «Save» still keeps the draft, says so and offers the request; nothing typed is lost.
+- «Draft of changes» (`/settings/draft`) shows, without the permission, only the number of changes and when
+  the draft changed, with «Delete the draft». With the permission it shows each key with the value
+  typed and the value in force, the findings of the check, the keys that changed in force since
+  they entered the draft (with «Keep the values of the draft»), and «Apply». Applying asks for a fresh
+  2FA code, and the script signs the digest of the draft with the key of the browser; without the
+  script the draft is not applied. A critical change is not applied from the console.
+- A key set by the console shows the origin «Console» and «Return to the value of the file».
+
 | Page | Address | Shows |
 |---|---|---|
 | Sign-in | `/sign-in` | name, password and 2FA code in one form; the answer to a refused sign-in is the same whatever the cause. An administrator from the directory types the console password in `vault` and `standalone` and the work password in `proxy` |
@@ -266,7 +289,9 @@ Level 3 of the console opens with the permission of the server (SPEC §33.3, §3
 | Technical logins | `/apps/logins` | the technical login of each application: DN, where it is set, the last login and the refusals of the last day, recorded since the start of the service; the password is never shown |
 | Administrators | `/admins` | the accounts with a role in the panel, one table per role: access, the console password (in `vault` and `standalone`: set or not), whether an authenticator app is connected with a link or a console link is valid, the last sign-in to the console; «Lost access»: the accounts that lost their role and keep traces of activity, with what happened (removed from the role group, disabled, ended or deleted in the directory), when, and the day their data are deleted |
 | Settings | `/settings` | the values in force, for the role `admin` as a form: lifetime of one-time links; in `vault` and `standalone` also the password policy, the password generator, the texts of the password page and the address of its terms of use (`https://` only), and the state of the NT hashes, read-only (`docs/vault.md` «NT hashes»); in `vault` and `standalone`, unless `breached_check = "off"`, the policy also has the links to the lists of breached passwords (one per line), the hours between downloads and the entries taken of each list, and under the form the state of each list by its number and site, never its link, with «Download now» for the role `admin` (`docs/vault.md`); the policy also has what a sign-in with a password from the list of breached passwords does (accept it and ask for a new password, or accept it without a warning; while the configuration file asks for a new password at once, the page shows that without a field), the age of the main password and of the console password and how long before the end the warning starts, in days (0 for no limit), and a limit that is on carries the warning of NIST SP 800-63B-4 against regular changes; in `vault` and `standalone` also «Personal data»: the name of the data controller, the contact for questions about personal data and the terms in days, each with its bounds |
-| Configuration of the service | `/settings/config` | for the role `admin`, with the server permission only: the findings of the check of the configuration (errors and warnings), then every key by its table with its value and its origin (file, environment, console, default when absent); a secret shows «Set». Without the permission the page explains it and asks for it |
+| Configuration of the service | `/settings/config` | for the role `admin`, with the server permission only: the findings of the check of the configuration (errors and warnings), then every key by its table with its value, its origin (file, environment, console, default when absent) and «Change» for a key the console sets; a secret shows «Set». Without the permission the page explains it and asks for it |
+| Change of a key | `/settings/config/edit?key=<key>` | for the role `admin`, with the server permission: the field of the value with its hint, whether the key is critical or applies after a restart, the value in force and its origin, «Save», «Take out of the draft» and, for a value of the console, «Return to the value of the file». After «Save» without the permission: the field with what was typed and the request |
+| Draft of changes | `/settings/draft` | for the role `admin`: without the permission the number of changes, when the draft changed and «Delete the draft»; with it each key with the value typed and in force, the findings of the check, the keys changed in force since, and «Apply» |
 | Data processing notice | `/privacy/notice` | in `vault` and `standalone`, for the role `admin`, under the menu item «Personal data»: the version in force and how many people read it, why it is out of date, the draft texts in Ukrainian and English, the parts that the service fills in itself, the publication of the next version and the export of the records of who read which version |
 | Preview of the notice | `/privacy/notice/preview?lang=uk\|en` | the next version of the notice as people will see it, in the chosen language |
 | Data requests | `/privacy/requests`, `?state=closed` | in `vault` and `standalone`, for the role `admin`, the first tab of «Personal data»: the requests waiting for an answer with the terms to consider and to fulfill (a term that is near or passed is marked), or the closed ones with the decision; the button to register a written request |

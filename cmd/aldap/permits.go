@@ -7,6 +7,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"aldap/internal/api"
@@ -81,7 +82,15 @@ func (c *controller) RevokeAll(by string) int {
 // the origin of every key and the findings of the check aldap check makes
 // (SPEC §33.3). A secret shows only that it is set.
 func (c *controller) ConfigView() (webapi.ConfigView, error) {
-	cfg := c.daemon().cfg
+	d := c.daemon()
+	cfg, file := d.cfg, d.fileConfig()
 	rep := config.Validator{Secrets: c.o.Secrets}.Validate(cfg)
-	return webapi.ConfigView{Keys: cfg.View(), Errors: rep.Errors, Warnings: rep.Warnings}, nil
+	keys := cfg.View()
+	for i := range keys {
+		key, _, _ := strings.Cut(keys[i].Key, "[")
+		if _, err := file.ConsoleKey(key); err == nil {
+			keys[i].Edit = key
+		}
+	}
+	return webapi.ConfigView{Keys: keys, Errors: rep.Errors, Warnings: rep.Warnings}, nil
 }

@@ -1,0 +1,59 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+{{template "pinned" .}}
+<div class="head head-start">
+<nav class="crumbs" aria-label="{{.T "user.path"}}">{{template "crumbs" .Crumbs}}</nav>
+<h1>{{.T "draft.edit.title"}}</h1>
+<span class="muted mono break">{{.Key}}</span>
+</div>
+{{if .Saved}}{{if .NeedPermit}}{{template "notice" (.T "draft.edit.saved_permit")}}{{else}}{{template "notice" (.T "draft.edit.saved")}}{{end}}
+{{end}}{{if .Error}}{{template "alert" .Error}}
+{{end}}{{if .Refused}}<div class="cards"><section class="card card-gap" aria-labelledby="rf-h">
+<h2 id="rf-h">{{.T "draft.edit.refused_title"}}</h2>
+<span>{{.Refused}}</span>
+<div class="actions"><a class="btn-plain" href="/settings/config">{{.T "draft.edit.back"}}</a></div>
+</section></div>
+{{else}}{{if .Locked}}{{template "permit-need" .}}
+{{end}}{{if .Kind}}<form class="form-wide" method="post" action="/settings/draft/save" data-autosave data-saved="{{.T "draft.edit.autosaved"}}" data-failed="{{.T "draft.edit.autosave_failed"}}">
+{{template "csrf" .}}
+<input type="hidden" name="key" value="{{.Key}}">
+<input type="hidden" name="kind" value="{{.Kind}}">
+<section class="form-part" aria-labelledby="vl-h">
+<h2 id="vl-h">{{.T "draft.edit.value_part"}}</h2>
+<div class="field">
+<label for="v">{{.T "draft.edit.value"}}</label>
+<span class="hint" id="v-hint">{{if eq .Kind "lines"}}{{.T "draft.edit.hint.lines"}}{{else if eq .Kind "pairs"}}{{.T "draft.edit.hint.pairs"}}{{else if eq .Kind "json"}}{{.T "draft.edit.hint.json"}}{{else if eq .Kind "number"}}{{.T "draft.edit.hint.number"}}{{else if eq .Kind "secret"}}{{.T "draft.edit.hint.secret"}}{{else}}{{.T "draft.edit.hint.text"}}{{end}}</span>
+{{if eq .Kind "bool"}}<select class="input" id="v" name="value" aria-describedby="v-hint"><option value="true"{{if eq .Text "true"}} selected{{end}}>{{.T "draft.edit.on"}}</option><option value="false"{{if ne .Text "true"}} selected{{end}}>{{.T "draft.edit.off"}}</option></select>
+{{else if eq .Kind "secret"}}<input class="input mono" id="v" name="value" type="password" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="65536" aria-describedby="v-hint">
+{{else if or (eq .Kind "lines") (eq .Kind "pairs") (eq .Kind "json")}}<textarea class="input input-area mono" id="v" name="value" rows="8" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="65536" aria-describedby="v-hint">{{.Text}}</textarea>
+{{else}}<input class="input mono" id="v" name="value" type="text"{{if eq .Kind "number"}} inputmode="decimal"{{end}} value="{{.Text}}" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="65536" aria-describedby="v-hint">
+{{end}}<span class="small muted" role="status" aria-live="polite" data-autosave-status></span>
+</div>
+{{with .Info}}{{if or .Critical .Restart}}<ul class="warnings">{{if .Critical}}<li>{{template "icon-warning"}}<span>{{$.T "draft.edit.critical"}}</span></li>
+{{end}}{{if .Restart}}<li>{{template "icon-warning"}}<span>{{$.T "draft.restart"}}</span></li>
+{{end}}</ul>
+{{end}}{{end}}</section>
+{{with .Info}}<section class="form-part" aria-labelledby="cr-h">
+<h2 id="cr-h">{{$.T "draft.edit.current_part"}}</h2>
+<dl class="values">
+<dt>{{$.T "apps.settings.value"}}</dt><dd>{{if .Secret}}<span class="muted">{{$.T "draft.edit.secret_hidden"}}</span>{{else if $.Current}}<code class="code-cell">{{$.Current}}</code>{{else}}<span class="muted">{{$.T "draft.edit.empty"}}</span>{{end}}</dd>
+<dt>{{$.T "apps.logins.origin"}}</dt><dd>{{$.Origin}}</dd>
+</dl>
+</section>
+{{end}}<div class="actions">
+<button class="btn" type="submit">{{.T "draft.edit.save"}}</button>
+{{if .InDraft}}<button class="btn-plain" type="submit" name="drop" value="1">{{.T "draft.edit.drop"}}</button>
+{{end}}<a class="btn-plain btn-quiet" href="/settings/draft">{{.T "draft.open"}}</a>
+</div>
+</form>
+{{with .Info}}{{if eq .Origin "console"}}<form class="inline-form" method="post" action="/settings/config/reset" data-once>
+{{template "csrf" $}}
+<input type="hidden" name="key" value="{{$.Key}}">
+<span class="muted">{{$.T "draft.edit.console_value"}}</span>
+<button class="btn-plain" type="submit">{{$.T "draft.edit.reset"}}</button>
+</form>
+{{end}}{{end}}{{end}}{{end}}</main>
+</div>
+{{template "foot" .}}{{end}}

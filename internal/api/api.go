@@ -172,6 +172,9 @@ type Options struct {
 	// Requests answers the requests of the admin console for a
 	// permission of the server on the IPC socket (nil = 404).
 	Requests ServerRequests
+	// Drafts answers the drafts and the values of the console on the IPC
+	// socket (nil = 404 no_store).
+	Drafts Drafts
 	// Apps serves the applications of the console (nil = 404 no_store).
 	Apps ConsoleApps
 	// Emergency gives the 2FA secret of the emergency administrator for
@@ -275,6 +278,11 @@ var routeTable = []route{
 	{Route{"POST", "/v1/requests/{code}/approve", ScopeIPC}, (*Server).handleRequestApprove},
 	{Route{"POST", "/v1/requests/{code}/reject", ScopeIPC}, (*Server).handleRequestReject},
 	{Route{"POST", "/v1/requests/{code}/revoke", ScopeIPC}, (*Server).handleRequestRevoke},
+	{Route{"GET", "/v1/drafts", ScopeIPC}, (*Server).handleDrafts},
+	{Route{"GET", "/v1/drafts/{account}", ScopeIPC}, (*Server).handleDraft},
+	{Route{"DELETE", "/v1/drafts/{account}", ScopeIPC}, (*Server).handleDraftDelete},
+	{Route{"GET", "/v1/console/values", ScopeIPC}, (*Server).handleConsoleValues},
+	{Route{"POST", "/v1/console/values/reset", ScopeIPC}, (*Server).handleConsoleReset},
 	{Route{"GET", "/v1/privacy/notice", ScopeAdmin}, (*Server).handlePrivacyNotice},
 	{Route{"PUT", "/v1/privacy/notice", ScopeAdmin}, (*Server).handlePrivacyDraft},
 	{Route{"POST", "/v1/privacy/notice/publish", ScopeAdmin}, (*Server).handlePrivacyPublish},

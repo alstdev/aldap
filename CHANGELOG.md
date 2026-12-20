@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.53.0]
+- Stage 34c: the draft of the admin console and the values of the console over the configuration file (SPEC §33.6, §33.9). «Configuration of the service» has «Change» on each key the console sets; the page of a key shows a field for its type and keeps what is typed in the draft of the account while the administrator types. «Save» after the permission of the server ended keeps the draft and offers the request. The draft survives the end of the permission, the sign-out, a restart of the core and a rejected request.
+- «Draft of changes» shows, without the permission, the number of changes and when the draft changed; with it, each key with the value typed and the value in force, the findings of `aldap check` over the configuration with the draft, and the keys that changed in force since they entered the draft. «Apply» needs the permission, a fresh 2FA code and the signature of the key of the browser over the digest of the draft; a failed reload puts the previous values back. A critical change is refused until it can be confirmed on the server (Stage 34d).
+- An applied value has the origin «Console» and «Return to the value of the file». The keys of the start are never set from the console; `console_read_only = true` switches off every value without deleting it. A value for an array of tables covers the whole array.
+- The value of a secret is never shown and never returned: not in the console, not in `aldapctl`, not in an event.
+- `aldapctl draft list|show|delete` and `aldapctl console values|reset <key>...|--all`, on the IPC socket only.
+- Critical keys also include the addresses and accounts taken out of the limits, the lockdown and the reports of the detector, and `profile.<name>.attrs.allow`.
+- Event `config_changed{origin, keys, changes, by}` with the difference of the values in force before and after, a secret only as changed; it is among the default events of a channel of `[notify]`, which gets the origin and the names of the keys. `admin_action` `draft_delete` and `draft_review`.
+- Store schema 13: bucket `console_config`; the migration only adds.
+- API: `GET /v1/web/admin/config/key`, `POST /v1/web/admin/config/reset`, `GET`/`PUT`/`DELETE /v1/web/admin/draft`, `POST /v1/web/admin/draft/review`, `POST /v1/web/admin/draft/apply`; `edit` in the keys of `GET /v1/web/admin/config`; `/v1/drafts...` and `/v1/console/values...` on the IPC socket.
+- `make browser` also runs the draft of the console in Chromium.
+- Documentation: `docs/web-api.md` («Draft of the console»), `docs/web.md`, `docs/aldapctl.md`, `docs/api.md`, `docs/events.md`, `docs/notify.md`, `docs/vault.md`, `docs/security.md`, `docs/THREAT_MODEL.md` (3.11), `docs/parity.md`, OpenAPI.
+
 ## [0.52.0]
 - Stage 34b: the permission of the server for the admin console (SPEC §33.3, §33.4). A page of level 3 asks for it with a request signed by the key of the browser; the console shows the request code (8 characters without look-alikes) on every page with the command for the server, and the person on the server answers with `aldapctl request list|show|approve|reject|revoke` over the IPC socket only. A request without an answer disappears after 10 minutes; at most 3 wait per account and 20 in all.
 - The permission belongs to one session and lasts at most `[web.admin] permit_max` (default and limit `"1h"`, set in the file only; `approve --for` for less). It ends with the sign-out, the end of the session, a call from another address, a refused signature of the key, `revoke` and a restart of the core. The top line of the console shows how long it still lasts and «Extend».

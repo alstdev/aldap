@@ -4,8 +4,10 @@ import (
 	"context"
 	"time"
 
+	"aldap/internal/config"
 	"aldap/internal/dirstate"
 	"aldap/internal/store"
+	"aldap/internal/webapi"
 )
 
 // Intervals of the administrator selection sync (SPEC §17.1): the default
@@ -151,6 +153,7 @@ func (v *vaultState) clearAdmins(ctx context.Context) {
 // again later needs a new console link. before names the accounts of the
 // selection that the sync replaced.
 func (v *vaultState) dropConsole(before, now []dirstate.Admin) {
+	v.dropDrafts(now)
 	if v.twofa == nil {
 		return
 	}
@@ -176,6 +179,29 @@ func (v *vaultState) dropConsole(before, now []dirstate.Admin) {
 	}
 	if n > 0 {
 		v.logger().Info("console passwords of accounts without a role removed", "accounts", n)
+	}
+}
+
+// dropDrafts removes the drafts of the console of the accounts without
+// the role admin now (SPEC §33.6): only that role changes the
+// configuration. The draft of the emergency administrator stays.
+func (v *vaultState) dropDrafts(now []dirstate.Admin) {
+	if v.cfgs == nil {
+		return
+	}
+	admins := make(map[string]bool, len(now))
+	for i := range now {
+		if now[i].Role == config.RoleAdmin {
+			admins[now[i].Account.Key()] = true
+		}
+	}
+	gone, err := v.cfgs.DropDrafts(func(account string) bool { return account == webapi.KindEmergency || admins[account] })
+	if err != nil {
+		v.logger().Warn("drafts of the console of accounts without the role admin not removed", "err", err)
+		return
+	}
+	if len(gone) > 0 {
+		v.logger().Info("drafts of the console of accounts without the role admin removed", "accounts", len(gone))
 	}
 }
 

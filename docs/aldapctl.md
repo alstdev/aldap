@@ -140,6 +140,11 @@ usage error.
 | `request approve <code> [--for 30m]` * | `POST /v1/requests/{code}/approve`, IPC socket only: shows the request, asks to confirm and gives the session the permission of the server for `--for` (at least `1m`), up to `[web.admin] permit_max` |
 | `request reject <code>` * | `POST /v1/requests/{code}/reject`, IPC socket only |
 | `request revoke <code>\|--all` * | `POST /v1/requests/{code}/revoke` or `/v1/requests/revoke-all`, IPC socket only: ends a permission; `--all` ends every permission and every request without an answer |
+| `draft list [--json]` | `GET /v1/drafts`, IPC socket only: the drafts of the admin console with the account, the number of changes and when each started and changed |
+| `draft show <account> [--json]` | `GET /v1/drafts/{account}`, IPC socket only: each key of the draft with the value in force and the value typed, the findings of the check; a secret shows `(secret)` and `(replaced)` |
+| `draft delete <account>` * | `DELETE /v1/drafts/{account}`, IPC socket only: shows the account and the number of changes, asks to confirm and removes the draft |
+| `console values [--json]` | `GET /v1/console/values`, IPC socket only: the values the admin console set over keys of the configuration file, when, by whom and whether each applies; a secret shows `(secret)` |
+| `console reset <key>...\|--all` * | `POST /v1/console/values/reset`, IPC socket only: returns the keys, or with `--all` every key the console set, to the value of the configuration file and applies the configuration again |
 | `bundle [--out aldap-bundle.tgz] [--force] [--events N]` | read-only endpoints, see below |
 | `version` | — |
 | `licenses [--text]` | — (offline): the licence of ALDAP, the third-party parts of `aldapctl` and of the admin console with their licences; `--text` prints every text and `NOTICE` in full |
@@ -219,6 +224,14 @@ and is refused with `--url`; the core answers a token with `403 ipc_only`. `show
 `reject` and `revoke` take the full code of 8 characters as the console shows it (case, spaces and
 hyphens do not matter); there is no «approve all». An unknown code means the request was answered,
 expired, its session ended or the code is mistyped. The events name the caller `ipc`.
+
+`draft` and `console` show and remove what the admin console keeps for the configuration (SPEC
+§33.6, §33.9) and are refused with `--url`; the core answers a token with `403 ipc_only`. `draft
+show` and `draft delete` take the account as the list shows it, its key or its name; a name that
+several drafts share asks for the key. The value of a secret is never printed, `--json` included.
+`console reset` works also with `console_read_only = true`: it is the way back when a value of the
+console broke the service. `draft delete` is `admin_action` `draft_delete` and `console reset` is
+`config_changed` with the caller `ipc`.
 
 ### Confirmation
 

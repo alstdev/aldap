@@ -15,6 +15,7 @@ import (
 
 	"aldap/internal/api"
 	"aldap/internal/appstore"
+	"aldap/internal/cfgstore"
 	"aldap/internal/config"
 	"aldap/internal/directory"
 	"aldap/internal/dirstate"
@@ -170,6 +171,9 @@ type vaultState struct {
 	// onUnlock, set by the controller, applies them once the store opens.
 	apps     *appstore.Service
 	onUnlock atomic.Pointer[func()]
+	// cfgs keeps the drafts of the console and its values over keys of
+	// the configuration file (SPEC §33.6).
+	cfgs *cfgstore.Configs
 }
 
 // vaultClock is the clock of what the store checks by time: links and
@@ -192,6 +196,7 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 	v.plog = privacy.NewLog(st, vaultClock)
 	v.activity = dirstate.NewActivity(st, vaultClock)
 	v.apps = appstore.New(st, appstore.Options{Now: vaultClock})
+	v.cfgs = cfgstore.New(st)
 	fail := func(err error) (*vaultState, error) {
 		v.cancel()
 		_ = st.Close() //nolint:errcheck // the open error is the one to report

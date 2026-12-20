@@ -167,7 +167,7 @@ shellcheck: ## shellcheck all scripts
 	shellcheck -x build.sh $(wildcard scripts/*.sh) $(wildcard deploy/samba-dc/*.sh) $(wildcard deploy/linux-client/*.sh)
 
 .PHONY: browser
-browser: ## The user page link and the key of the console session in a real Chromium (ALDAP_CHROMIUM or chromium on PATH)
+browser: ## The user page link, the key of the console session and the draft in a real Chromium (ALDAP_CHROMIUM or chromium on PATH)
 	go test -tags browser -run '^TestBrowser_' -count=1 -timeout 5m ./internal/web/portal/ ./internal/web/admin/
 
 .PHONY: web-compat
