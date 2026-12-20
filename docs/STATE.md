@@ -9,7 +9,7 @@
 - Консоль: спільні клітинки ключа (`key-cells`, `keyrows.go`), підказка таблиці в «Конфігурації сервісу», походження під кожним полем «Налаштувань»; макети `admin-app`, `admin-settings-privacy` оновлено.
 - Каталоги: 449 підказок `[keyhint]` en/uk за шаблоном ключа.
 - Тести: `TestKeyHints_Complete`, `TestView_AllKeys`, `TestProfile_AllSettings`, `TestSettings_Origins`, `TestSettingOrigins`, `TestConfigPage_Hints`, оновлено `TestAppPage_Level3`, `TestStage34b_ServerPermission`.
-- Stage 34 завершено; лишається BLOCKED: перевірка захисту сесії на Chrome 109, Firefox 115, Safari 16 і в приватних вікнах (ручний чекліст `docs/web.md`, кроки 14–17).
+- Stage 34 завершено. Ключ сесії в IndexedDB на браузерах §20.6 — за баг-трекерами браузерів (DECISIONS, DECIDED 2026-12-20; рядок OPEN закрито); приватні вікна й Safari 16 не перевірено — кроки 14 і 15 ручного чекліста `docs/web.md`.
 - Далі: Stage 35 — блокування за неактивність і в межах застосунку.
 
 ## Stage 34e: решта дій консолі, версія 0.55.0 (2026-12-20)

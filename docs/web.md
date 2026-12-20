@@ -1042,7 +1042,8 @@ State of the checks:
 | Firefox 115 | by hand | not checked: this version is not available where the project is built |
 | Safari 16 | by hand | not checked |
 
-Steps 14 and 15 are open for Firefox 115 and Safari 16: whether these browsers keep a key that
-cannot be exported in IndexedDB, in a private window included, is not checked
-(`docs/DECISIONS.md`, «Non-extractable key in IndexedDB on the supported browsers», OPEN). A
-browser that cannot keep the key cannot sign in to the panel; the page says so.
+Chrome 109, Firefox 115 and Safari 16 keep a key that cannot be exported in IndexedDB according
+to the bug trackers of the browsers, without a check by hand (`docs/DECISIONS.md`,
+«Non-extractable key in IndexedDB on the supported browsers», DECIDED). Private windows and
+Safari 16 are not checked: steps 14 and 15 stay for the check by hand. A browser that cannot
+keep the key cannot sign in to the panel; the page says so.
