@@ -135,6 +135,11 @@ usage error.
 | `privacy compliance mark-backup` * | `POST /v1/privacy/compliance/backup`: records that the store is backed up and encrypted; the application cannot see it |
 | `admin init --dir DIR` | offline: creates the password hash and 2FA secret files of the emergency administrator of the panel |
 | `admin totp-show` | `GET /v1/admin/totp`, IPC socket only; prints the 2FA secret after a warning |
+| `request list [--json]` | `GET /v1/requests`, IPC socket only: the requests of the admin console without an answer and the permissions in force, with the first two characters of the code, the account, the address and the kind |
+| `request show <code> [--json]` | `GET /v1/requests/{code}`, IPC socket only: who asks, from which address, when the session signed in and what the request opens |
+| `request approve <code> [--for 30m]` * | `POST /v1/requests/{code}/approve`, IPC socket only: shows the request, asks to confirm and gives the session the permission of the server for `--for` (at least `1m`), up to `[web.admin] permit_max` |
+| `request reject <code>` * | `POST /v1/requests/{code}/reject`, IPC socket only |
+| `request revoke <code>\|--all` * | `POST /v1/requests/{code}/revoke` or `/v1/requests/revoke-all`, IPC socket only: ends a permission; `--all` ends every permission and every request without an answer |
 | `bundle [--out aldap-bundle.tgz] [--force] [--events N]` | read-only endpoints, see below |
 | `version` | — |
 | `licenses [--text]` | — (offline): the licence of ALDAP, the third-party parts of `aldapctl` and of the admin console with their licences; `--text` prints every text and `NOTICE` in full |
@@ -208,6 +213,12 @@ code of `admin link` is printed once: the administrator opens `/connect` of the 
 enters the user name and the code, or opens `<address of the console>/connect#<code>`. A new link
 replaces the valid one. `link-revoke` answers `404` when the account has no valid link. The
 events name the caller `ipc`.
+
+`request` answers the requests of the admin console for the permission of the server (SPEC §33.4)
+and is refused with `--url`; the core answers a token with `403 ipc_only`. `show`, `approve`,
+`reject` and `revoke` take the full code of 8 characters as the console shows it (case, spaces and
+hyphens do not matter); there is no «approve all». An unknown code means the request was answered,
+expired, its session ended or the code is mistyped. The events name the caller `ipc`.
 
 ### Confirmation
 

@@ -226,6 +226,27 @@ change.
   notification.
 - When the session ended, the script leads to the sign-in page with «Your session has ended».
 
+### Permission of the server
+
+Level 3 of the console opens with the permission of the server (SPEC §33.3, §33.4; docs/web-api.md
+«Permission of the server»).
+
+- A page of level 3 without the permission shows why it is needed and the button «Ask for
+  permission». The form carries the signature of the key of the browser: the script asks for a
+  challenge for the action `request` and signs it before the form is sent. Without the script the
+  form is sent unsigned and the console says that the browser could not sign the request.
+- While the request waits, every page shows its code in groups of four (`ABCD-2345`), the command
+  for the server (`aldapctl request approve ABCD2345`) with a button that copies it, until when the
+  request waits, and the link «Check the answer». A rejected request is shown on the page of level 3.
+- While the permission is in force, the top line shows how long it still lasts and «Extend»,
+  which asks for a new permission without leaving the page.
+- Without `[store]` the page says that the permission opens the views only.
+- «Configuration of the service» (`/settings/config`, role `admin`, link on «Settings») shows the
+  findings of the check of the configuration and every key by its table with its value and where it
+  comes from; a secret shows «Set».
+- Without the permission the page of an application has no row of secrets, files of secrets and
+  trap accounts.
+
 | Page | Address | Shows |
 |---|---|---|
 | Sign-in | `/sign-in` | name, password and 2FA code in one form; the answer to a refused sign-in is the same whatever the cause. An administrator from the directory types the console password in `vault` and `standalone` and the work password in `proxy` |
@@ -245,6 +266,7 @@ change.
 | Technical logins | `/apps/logins` | the technical login of each application: DN, where it is set, the last login and the refusals of the last day, recorded since the start of the service; the password is never shown |
 | Administrators | `/admins` | the accounts with a role in the panel, one table per role: access, the console password (in `vault` and `standalone`: set or not), whether an authenticator app is connected with a link or a console link is valid, the last sign-in to the console; «Lost access»: the accounts that lost their role and keep traces of activity, with what happened (removed from the role group, disabled, ended or deleted in the directory), when, and the day their data are deleted |
 | Settings | `/settings` | the values in force, for the role `admin` as a form: lifetime of one-time links; in `vault` and `standalone` also the password policy, the password generator, the texts of the password page and the address of its terms of use (`https://` only), and the state of the NT hashes, read-only (`docs/vault.md` «NT hashes»); in `vault` and `standalone`, unless `breached_check = "off"`, the policy also has the links to the lists of breached passwords (one per line), the hours between downloads and the entries taken of each list, and under the form the state of each list by its number and site, never its link, with «Download now» for the role `admin` (`docs/vault.md`); the policy also has what a sign-in with a password from the list of breached passwords does (accept it and ask for a new password, or accept it without a warning; while the configuration file asks for a new password at once, the page shows that without a field), the age of the main password and of the console password and how long before the end the warning starts, in days (0 for no limit), and a limit that is on carries the warning of NIST SP 800-63B-4 against regular changes; in `vault` and `standalone` also «Personal data»: the name of the data controller, the contact for questions about personal data and the terms in days, each with its bounds |
+| Configuration of the service | `/settings/config` | for the role `admin`, with the server permission only: the findings of the check of the configuration (errors and warnings), then every key by its table with its value and its origin (file, environment, console, default when absent); a secret shows «Set». Without the permission the page explains it and asks for it |
 | Data processing notice | `/privacy/notice` | in `vault` and `standalone`, for the role `admin`, under the menu item «Personal data»: the version in force and how many people read it, why it is out of date, the draft texts in Ukrainian and English, the parts that the service fills in itself, the publication of the next version and the export of the records of who read which version |
 | Preview of the notice | `/privacy/notice/preview?lang=uk\|en` | the next version of the notice as people will see it, in the chosen language |
 | Data requests | `/privacy/requests`, `?state=closed` | in `vault` and `standalone`, for the role `admin`, the first tab of «Personal data»: the requests waiting for an answer with the terms to consider and to fulfill (a term that is near or passed is marked), or the closed ones with the decision; the button to register a written request |
@@ -611,7 +633,8 @@ password link page. The same target runs the key of the console session (`TestBr
 against a stand-in core that checks the key as the core does: the key in IndexedDB is private and
 cannot be exported, the pages sign and get a new cookie, a refused signature leads to the sign-in,
 a cookie carried to another profile cannot extend the session, the sign-in without scripts and in a
-browser without IndexedDB.
+browser without IndexedDB, and the request for the server permission signed by the page and, without
+scripts, refused as unsigned.
 `ALDAP_CHROMIUM` names the browser when it is not on `PATH` as `chromium`, `chromium-browser` or
 `google-chrome`. It is not a step of `make ci`; it runs before every change of the script or of the
 sign-in pages.

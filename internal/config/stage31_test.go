@@ -353,8 +353,13 @@ mode = "replica"
 	cfg := mustLoad(t, body)
 	got := map[string]ProfileSetting{}
 	for _, s := range cfg.Profiles["app"].Settings() {
-		if strings.Contains(s.Value, "inline-secret-value") || strings.Contains(s.Value, "trap.user") {
+		if strings.Contains(s.Value, "inline-secret-value") {
 			t.Fatalf("%s shows a secret: %s", s.Key, s.Value)
+		}
+		// A decoy keeps its value, marked: the daemon shows it with the
+		// permission of the server only (SPEC §33.3).
+		if strings.Contains(s.Value, "trap.user") && (!s.Decoy || !s.Level3) {
+			t.Fatalf("%s shows a decoy unmarked: %+v", s.Key, s)
 		}
 		got[s.Key] = s
 	}
@@ -362,7 +367,7 @@ mode = "replica"
 		"title":                {`"Wiki"`, OriginFile},
 		"listen":               {`[":6637"]`, OriginFile},
 		"transport":            {`"ldaps"`, ""},
-		"honeytokens":          {`"***"`, OriginFile},
+		"honeytokens":          {`["trap.user"]`, OriginFile},
 		"sources[0].base":      {`"OU=Staff,DC=example,DC=org"`, OriginFile},
 		"sources[0].filter":    {`"(department=Sales)"`, OriginFile},
 		"attrs.allow":          {`["uid","mail"]`, OriginFile},
@@ -382,6 +387,13 @@ mode = "replica"
 		if _, ok := got[k]; ok {
 			t.Errorf("%s: an empty default is not listed", k)
 		}
+	}
+	// Level 3: the secret, the decoys; an ordinary key is not.
+	if s := got["client_bind.password"]; !s.Secret || !s.Level3 {
+		t.Errorf("client_bind.password: %+v", s)
+	}
+	if s := got["listen"]; s.Secret || s.Level3 || s.Decoy {
+		t.Errorf("listen: %+v", s)
 	}
 }
 
@@ -423,5 +435,47 @@ func TestProfile_ConsoleEditPasswords(t *testing.T) {
 	}
 	if err := cfg.WithConsoleEdit("missing", ProfileEdit{Password: &pw}); err == nil {
 		t.Error("an edit of a missing profile accepted")
+	}
+}
+
+// TestProfile_Level3Keys is TESTING.md 265 for the keys of an
+// application: secrets, the files and the variables that hold them, other
+// paths to files and the decoys are of level 3; the other keys are not.
+func TestProfile_Level3Keys(t *testing.T) {
+	t.Parallel()
+	body := `[upstream.corp]
+servers = ["ldaps://dc1.example.org:636"]
+bind_dn = "CN=svc,DC=example,DC=org"
+bind_password_file = "/run/secrets/svc"
+base_dn = "DC=example,DC=org"
+
+[profile.app]
+listen = [":6637"]
+upstream = "corp"
+virtual_base = "dc=example,dc=org"
+[profile.app.tls]
+cert = "/etc/aldap/app.crt"
+key = "/etc/aldap/app.key"
+ca_dir = "/var/lib/aldap/ca"
+[profile.app.attrs]
+allow = ["uid"]
+[profile.app.client_bind]
+dn = "cn=wiki-reader,ou=services,dc=example,dc=org"
+password_env = "APP_BIND_PASSWORD"
+`
+	cfg := mustLoad(t, body)
+	got := map[string]ProfileSetting{}
+	for _, s := range cfg.Profiles["app"].Settings() {
+		got[s.Key] = s
+	}
+	for _, k := range []string{"tls.cert", "tls.key", "tls.ca_dir", "client_bind.password_env"} {
+		if s, ok := got[k]; !ok || !s.Level3 || s.Secret {
+			t.Errorf("%s: %+v, want level 3", k, s)
+		}
+	}
+	for _, k := range []string{"listen", "client_bind.dn", "virtual_base", "attrs.allow"} {
+		if s, ok := got[k]; !ok || s.Level3 {
+			t.Errorf("%s: %+v, want level 1", k, s)
+		}
 	}
 }

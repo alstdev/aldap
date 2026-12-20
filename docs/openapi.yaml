@@ -343,6 +343,7 @@ components:
         privacy: { type: boolean, description: "the personal data section exists (server.mode = vault or standalone); its pages are for the role admin" }
         proof_in: { type: integer, description: "seconds before the session needs a new signature of the key of the browser (SPEC §33.7)" }
         console: { $ref: "#/components/schemas/WebConsoleInfo" }
+        permit: { $ref: "#/components/schemas/WebPermit" }
         step:
           type: string
           enum: [set_password]
@@ -366,6 +367,71 @@ components:
           properties:
             items: { type: array, items: { $ref: "#/components/schemas/WebUnapplied" } }
             fingerprint: { type: string, description: names the set; closing the notice closes this set only }
+    WebPermit:
+      type: object
+      required: [state, store]
+      description: "The permission of the server of the session (SPEC §33.4); role admin only."
+      properties:
+        state: { type: string, enum: [none, pending, rejected, active] }
+        code: { type: string, description: "the code of the request of the session while it waits for an answer or after it was rejected: eight characters of A-Z without I, L, O and of 2-9" }
+        expires: { type: string, format: date-time, description: when a request without an answer disappears }
+        until: { type: string, format: date-time, description: when an active permission ends }
+        store: { type: boolean, description: "the store is configured: without it a permission opens the views and the actions that keep nothing" }
+    WebRequestCreate:
+      type: object
+      required: [kind, challenge, signature]
+      description: 'The request and the signature of the browser over a challenge asked with action "request" and digest the kind.'
+      properties:
+        kind: { type: string, enum: [session] }
+        challenge: { type: string }
+        signature: { type: string, description: "ECDSA with SHA-256 over \"aldap console action\\n\", the challenge, \"\\n\", the action, \"\\n\" and the digest: r and s, 32 bytes each, in base64url without padding" }
+    WebConfigView:
+      type: object
+      required: [keys, errors, warnings]
+      description: The configuration in force and the findings of aldap check (SPEC §33.3).
+      properties:
+        keys: { type: array, items: { $ref: "#/components/schemas/ConfigKey" } }
+        errors: { type: array, items: { $ref: "#/components/schemas/ConfigIssue" } }
+        warnings: { type: array, items: { $ref: "#/components/schemas/ConfigIssue" } }
+    ConfigKey:
+      type: object
+      required: [key]
+      properties:
+        key: { type: string, description: "the dotted key; an element of an array of tables is key[i]" }
+        value: { type: string, description: the value as JSON text; absent for a secret }
+        origin: { type: string, enum: [file, environment, console], description: absent for a default }
+        secret: { type: boolean, description: "a secret: only that it is set is shown, never the value" }
+    ConfigIssue:
+      type: object
+      required: [path, msg]
+      properties:
+        path: { type: string }
+        msg: { type: string }
+    ServerRequest:
+      type: object
+      required: [prefix, kind, state, account, role, client_ip, signed_in, created, expires]
+      description: A request of the admin console for the permission of the server (SPEC §33.4).
+      properties:
+        code: { type: string, description: the full code; absent in the list }
+        prefix: { type: string, description: the first two characters of the code }
+        kind: { type: string, enum: [session] }
+        state: { type: string, enum: [pending, approved, rejected] }
+        account: { type: string }
+        role: { type: string, enum: [viewer, operator, admin] }
+        client_ip: { type: string }
+        signed_in: { type: string, format: date-time, description: when the session that asks signed in }
+        created: { type: string, format: date-time }
+        expires: { type: string, format: date-time, description: when a request without an answer disappears }
+        until: { type: string, format: date-time, description: when the permission ends, once approved }
+    ApproveRequest:
+      type: object
+      properties:
+        for: { type: string, description: "how long the permission lasts, a duration such as \"30m\", up to [web.admin] permit_max; absent: permit_max" }
+    RevokedPermits:
+      type: object
+      required: [revoked]
+      properties:
+        revoked: { type: integer, description: the permissions and the requests without an answer that ended }
     WebUnapplied:
       type: object
       required: [kind]
@@ -557,8 +623,10 @@ components:
       required: [key, value, origin]
       properties:
         key: { type: string, description: "a key of profile.<name>, dotted" }
-        value: { type: string, description: "the value as JSON text; a secret is \"***\"" }
+        value: { type: string, description: "the value as JSON text; a secret is \"***\" (the web API: empty), the trap accounts are \"***\" outside the web API" }
         origin: { type: string, enum: [file, environment, default, console] }
+        secret: { type: boolean, description: a secret; its value is never shown }
+        level3: { type: boolean, description: "the admin console shows the key with the permission of the server only (SPEC §33.3): a secret, the file or the variable that holds one, another path to a file, the trap accounts" }
     SelectionSearch:
       type: object
       required: [base]
@@ -2944,6 +3012,81 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AdminTOTP" } } } }
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
+  /v1/requests:
+    get:
+      x-scope: ipc
+      description: |
+        The requests of the admin console without an answer and the permissions in force
+        (SPEC §33.4), for aldapctl request list; the first two characters of each code only.
+        IPC socket only: no token opens it, admin included (403 ipc_only over TCP).
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ServerRequest" } } } } }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+  /v1/requests/revoke-all:
+    post:
+      x-scope: ipc
+      description: |
+        Ends every permission of the server and every request without an answer, for aldapctl
+        request revoke --all. IPC socket only; events server_request revoked by ipc.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RevokedPermits" } } } }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+  /v1/requests/{code}:
+    parameters:
+      - { name: code, in: path, required: true, schema: { type: string }, description: "the full code; case and the hyphen do not matter" }
+    get:
+      x-scope: ipc
+      description: One request with its full code, for aldapctl request show. IPC socket only; 404 for an unknown code.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ServerRequest" } } } }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+  /v1/requests/{code}/approve:
+    parameters:
+      - { name: code, in: path, required: true, schema: { type: string } }
+    post:
+      x-scope: ipc
+      description: |
+        Approves the request: the session gets the permission of the server for "for", up to
+        [web.admin] permit_max (400 beyond it); a permission the session had ends. For aldapctl
+        request approve. IPC socket only; event server_request approved by ipc; 409 answered
+        for a request with an answer.
+      requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/ApproveRequest" } } } }
+      responses:
+        "200": { description: approved, content: { application/json: { schema: { $ref: "#/components/schemas/ServerRequest" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /v1/requests/{code}/reject:
+    parameters:
+      - { name: code, in: path, required: true, schema: { type: string } }
+    post:
+      x-scope: ipc
+      description: |
+        Rejects a request without an answer, for aldapctl request reject. IPC socket only;
+        event server_request rejected by ipc; 409 answered for a request with an answer.
+      responses:
+        "204": { description: rejected }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /v1/requests/{code}/revoke:
+    parameters:
+      - { name: code, in: path, required: true, schema: { type: string } }
+    post:
+      x-scope: ipc
+      description: |
+        Ends the permission of an approved request, for aldapctl request revoke. IPC socket
+        only; event server_request revoked by ipc; 400 for a request without a permission
+        (reject it instead).
+      responses:
+        "204": { description: revoked }
+        "400": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
   /v1/privacy/notice:
     get:
       x-scope: admin
@@ -3696,6 +3839,35 @@ paths:
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/requests:
+    post:
+      x-scope: web:admin
+      description: |
+        Asks for the permission of the server for the session (SPEC §33.4), signed by the key
+        of the browser. A pending request of the session is answered again, no second one is
+        made; with a permission in force the new request, once approved, replaces it. The
+        code goes to the server administrator,
+        who answers with aldapctl request approve on the IPC socket. 403 action_unsigned
+        without a valid signature; 429 too_many_requests with three pending requests of the
+        account or twenty in all. Role admin; event server_request created.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebRequestCreate" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebPermit" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "429": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/config:
+    get:
+      x-scope: web:admin
+      description: |
+        The configuration in force with the origin of every key and the findings of aldap
+        check (SPEC §33.3). A secret shows only that it is set. Needs the permission of the
+        server: 403 permit_required without it. Role admin; emits admin_action config_view.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebConfigView" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
   /v1/web/admin/link/check:
     post:
       x-scope: web:admin
@@ -4108,7 +4280,10 @@ paths:
     get:
       x-scope: web:admin
       parameters: [{ name: profile, in: path, required: true, schema: { type: string } }]
-      description: The page of an application, as GET /v1/profiles/{name}. Role viewer.
+      description: |
+        The page of an application, as GET /v1/profiles/{name}. Without the permission of the
+        server the settings of level 3 are absent (SPEC §33.3); with it the trap accounts are
+        shown as they are. A secret never has a value. Role viewer.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebAppPage" } } } }
         "401": { $ref: "#/components/responses/Err" }
@@ -4214,8 +4389,10 @@ paths:
       x-scope: web:admin
       parameters: [{ name: profile, in: path, required: true, schema: { type: string } }]
       description: |
-        Runs a test search of an application, as POST /v1/profiles/{name}/test; a targeted decoy
-        entry is reported as "***". Role admin; emits admin_action app_test.
+        Runs a test search of an application, as POST /v1/profiles/{name}/test. Without the
+        permission of the server a decoy entry is not reported (honeytoken absent) and the trap
+        raises the alarm with by naming the administrator; with it the decoy entry is reported
+        and the test raises no alarm (SPEC §33.3). Role admin; emits admin_action app_test.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/TestRequest" } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TestResponse" } } } }

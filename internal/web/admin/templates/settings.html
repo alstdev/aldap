@@ -45,7 +45,11 @@
 <h1>{{.T "settings.title"}}</h1>
 <span class="muted">{{.T "settings.lead"}}</span>
 </div>
-{{if .Error}}{{template "alert" .Error}}{{end}}
+{{if .Admin}}<div class="head-row">
+<span class="muted">{{.T "config.link_lead"}}</span>
+<a class="btn-plain" href="/settings/config">{{.T "config.link"}}</a>
+</div>
+{{end}}{{if .Error}}{{template "alert" .Error}}{{end}}
 {{if .Notice}}{{template "notice" .Notice}}{{end}}
 {{if .Form}}<form class="settings-form" method="post" action="/settings">
 {{template "csrf" .}}{{end}}

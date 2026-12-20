@@ -259,6 +259,12 @@ One set of CSS variables; the dark values apply when the system theme is dark or
 | password age | строк дії пароля |
 | expires soon (the age of a password) | строк дії спливає |
 | expired (the age of a password) | строк дії сплив |
+| server permission | дозвіл сервера |
+| request code (of the server permission) | код запиту |
+| extend (the server permission) | продовжити |
+| configuration of the service | конфігурація сервісу |
+| set (a secret, without its value) | задано |
 
-The bare word «code» is not used: it is always a 2FA code or the code from a password link.
+The bare word «code» is not used: it is always a 2FA code, the code from a password link or the
+request code.
 «Remove» takes away a key or a membership; «Delete» marks an entry for deletion or deletes it.

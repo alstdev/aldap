@@ -16,7 +16,15 @@
 </div>
 <div class="top-tools">
 {{if .Timer}}<span class="chip chip-ok timer" role="timer" data-left="{{.Timer.Left}}">{{template "icon-check"}}{{.Timer.Before}}<span class="timer-time">{{.Timer.Time}}</span>{{.Timer.After}}</span>
-{{end}}<span class="who">{{if .Own}}<a class="who-name" href="/account">{{.Account}}</a>{{else}}<span class="who-name">{{.Account}}</span>{{end}} <span class="who-role">· {{.Role}}</span></span>
+{{end}}{{with .Permit}}{{if .Active}}<span class="chip chip-ok timer" role="timer" data-left="{{.Timer.Left}}">{{template "icon-lock"}}{{.Timer.Before}}<span class="timer-time">{{.Timer.Time}}</span>{{.Timer.After}}</span>
+{{if not .Pending}}<form class="top-form" method="post" action="/permit" data-sign="request" data-sign-digest="session">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="back" value="{{.Back}}">
+<input type="hidden" name="challenge" value="">
+<input type="hidden" name="signature" value="">
+<button class="link" type="submit">{{$.T "permit.extend"}}</button>
+</form>
+{{end}}{{end}}{{end}}<span class="who">{{if .Own}}<a class="who-name" href="/account">{{.Account}}</a>{{else}}<span class="who-name">{{.Account}}</span>{{end}} <span class="who-role">· {{.Role}}</span></span>
 <form class="top-form" method="post" action="/sign-out" data-proof="{{.ProofIn}}">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <button class="link" type="submit">{{.T "top.signout"}}</button>
@@ -69,7 +77,21 @@
 
 {{define "parts"}}{{range .}}{{if .Code}}<code>{{.Text}}</code>{{else}}{{.Text}}{{end}}{{end}}{{end}}
 
-{{define "pinned"}}{{with .Pinned}}<section class="banner" aria-labelledby="pn-h">
+{{define "permit"}}{{with .Permit}}{{if .Error}}<div class="alert" role="alert">{{template "icon-alert"}}<span>{{.Error}}</span></div>
+{{end}}{{if .Pending}}<section class="created" aria-labelledby="pm-h">
+<h2 class="strong" id="pm-h">{{$.T "permit.pending.title"}}</h2>
+<span class="created-code">{{.Grouped}}</span>
+<span>{{$.T "permit.pending.text"}}</span>
+<code class="code-block" id="permit-command">{{.Command}}</code>
+<span class="small muted">{{.Until}}</span>
+<div class="actions">
+<button class="btn-plain" type="button" data-copy="permit-command" data-copied="{{$.T "permit.pending.copied"}}" hidden>{{$.T "permit.pending.copy"}}</button>
+<a class="btn-plain btn-quiet" href="{{.Back}}">{{$.T "permit.pending.check"}}</a>
+</div>
+</section>
+{{end}}{{end}}{{end}}
+
+{{define "pinned"}}{{template "permit" .}}{{with .Pinned}}<section class="banner" aria-labelledby="pn-h">
 <div class="banner-body">{{template "icon-warning"}}<div class="banner-text">
 <h2 id="pn-h">{{$.T "console.pinned.title"}}</h2>
 {{range .Items}}<span>{{template "parts" .}}</span>

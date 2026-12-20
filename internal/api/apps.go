@@ -65,6 +65,13 @@ type Setting struct {
 	Value string `json:"value"`
 	// Origin is file, environment, default or console.
 	Origin string `json:"origin"`
+	// Secret marks a secret: Value is "***" (the web API sends it empty),
+	// never the value.
+	Secret bool `json:"secret,omitempty"`
+	// Level3 marks a key the admin console shows with the permission of
+	// the server only (SPEC §33.3): a secret, the file or the variable
+	// that holds one, another path to a file, the trap accounts.
+	Level3 bool `json:"level3,omitempty"`
 }
 
 // Selection describes who a profile includes (vdir.Selection).

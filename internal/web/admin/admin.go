@@ -33,6 +33,11 @@ type Core interface {
 	// browser (SPEC §33.7).
 	AdminChallenge(ctx context.Context, who core.Caller, action, digest string) (core.Challenge, error)
 	AdminProof(ctx context.Context, who core.Caller, challenge, signature string) (core.Proof, error)
+	// AdminPermitRequest asks for the permission of the server for the
+	// session and AdminConfig shows the configuration in force with it
+	// (SPEC §33.3, §33.4).
+	AdminPermitRequest(ctx context.Context, who core.Caller, kind, challenge, signature string) (core.Permit, error)
+	AdminConfig(ctx context.Context, who core.Caller) (core.ConfigView, error)
 	AdminSession(ctx context.Context, who core.Caller) (core.SessionInfo, error)
 	AdminLogout(ctx context.Context, who core.Caller) error
 	AdminLinkCheck(ctx context.Context, who core.Caller, username, link string) (core.LinkSteps, error)
@@ -256,6 +261,8 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("POST "+pathAppTest, h.appTest)
 	h.mux.HandleFunc("GET "+pathAdmins, h.admins)
 	h.mux.HandleFunc("GET "+pathSettings, h.settings)
+	h.mux.HandleFunc("GET "+pathConfig, h.config)
+	h.mux.HandleFunc("POST "+pathPermit, h.permitRequest)
 	h.mux.HandleFunc("GET "+pathLicenses, h.licenses)
 	h.mux.HandleFunc("POST "+pathSettings, h.settingsSave)
 	h.mux.HandleFunc("POST "+pathBreachedUpdate, h.breachedUpdate)
@@ -419,6 +426,9 @@ type panelPage struct {
 	// sign-in, without the menu. RestrictedText says why.
 	Restricted     bool
 	RestrictedText string
+	// Permit is the permission of the server of a session of the role
+	// admin (SPEC §33.4); nil for the other roles.
+	Permit *permitView
 
 	who  core.Caller
 	sess core.SessionInfo
@@ -504,6 +514,7 @@ func (h *Handler) panel(w http.ResponseWriter, r *http.Request, titleKey string)
 	}
 	p.startTimer()
 	p.pinned(r)
+	p.permitOf(r)
 	return p, true
 }
 

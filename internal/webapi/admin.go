@@ -102,6 +102,9 @@ type SessionInfo struct {
 	// ProofIn is how many seconds the page may wait before it signs a
 	// challenge with the key of the session (SPEC §33.7).
 	ProofIn int `json:"proof_in"`
+	// Permit is the permission of the server of a session of the role
+	// admin (SPEC §33.4); absent for the other roles.
+	Permit *Permit `json:"permit,omitempty"`
 }
 
 // Login is the answer to a sign-in: the only place the session identifier
@@ -148,6 +151,7 @@ func (s *Server) info(c *call, sess *session, now time.Time) SessionInfo {
 		ci := s.o.Panel.Console()
 		out.Console = &ci
 	}
+	out.Permit = s.permitOf(sess, c.sid, now)
 	return out
 }
 

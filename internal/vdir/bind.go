@@ -388,7 +388,7 @@ func (d *Directory) bind(ctx context.Context, b *bindCtx, password []byte) liste
 		// The whole profile is a trap (SPEC §4.5): every bind is a hit.
 		b.kind = listener.BindUser
 		b.reason = upstream.ReasonUnknownAccount
-		d.honeytokenHit(b.conn, "bind", name)
+		d.honeytokenHit(b.conn, "bind", name, "")
 		return invalidCredentials
 	}
 	if dn, err := ldapfilter.ParseDN(name); err == nil && d.rules.IsClientBindDN(dn) {
@@ -408,7 +408,7 @@ func (d *Directory) bind(ctx context.Context, b *bindCtx, password []byte) liste
 	b.form, b.account = bn.Form, bn.Account
 	if h := d.rules.MatchHoneytoken(bn.Account); h != nil && bn.Form != profile.FormOtherDN {
 		b.reason = upstream.ReasonUnknownAccount
-		d.honeytokenHit(b.conn, "bind", h.Account)
+		d.honeytokenHit(b.conn, "bind", h.Account, "")
 		return invalidCredentials
 	}
 	if d.serviceRefused() {
@@ -456,10 +456,10 @@ func (d *Directory) probeTrap(b *bindCtx, name string, password []byte) {
 	}
 	switch bn := d.rules.NormalizeBindName(name); {
 	case d.rules.Mode == "honeypot":
-		d.honeytokenHit(b.conn, "bind", name)
+		d.honeytokenHit(b.conn, "bind", name, "")
 	case bn.Form != profile.FormOtherDN:
 		if h := d.rules.MatchHoneytoken(bn.Account); h != nil {
-			d.honeytokenHit(b.conn, "bind", h.Account)
+			d.honeytokenHit(b.conn, "bind", h.Account, "")
 		}
 	}
 }

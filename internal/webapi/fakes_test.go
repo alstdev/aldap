@@ -326,6 +326,13 @@ type fakePanel struct {
 	breached api.BreachedStatus
 	// ages is the answer of PasswordExpiry.
 	ages api.PasswordExpiryList
+	// lastTest is the last test of an application and trap the decoy it
+	// reports; settings are the keys of every application; config is the
+	// configuration in force.
+	lastTest vdir.TestRequest
+	trap     string
+	settings []api.Setting
+	config   ConfigView
 }
 
 func (p *fakePanel) note(format string, args ...any) error {
@@ -428,7 +435,9 @@ func (p *fakePanel) AppPage(name string) (AppPage, error) {
 	if name == "nope" {
 		return AppPage{}, api.ErrNotFound
 	}
-	return AppPage{App: App{ProfileInfo: api.ProfileInfo{Name: name}}, Settings: []api.Setting{}}, nil
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return AppPage{App: App{ProfileInfo: api.ProfileInfo{Name: name}}, Settings: append([]api.Setting{}, p.settings...)}, nil
 }
 
 func (p *fakePanel) TechLogins() []api.TechLogin {
@@ -437,7 +446,19 @@ func (p *fakePanel) TechLogins() []api.TechLogin {
 }
 
 func (p *fakePanel) TestProfile(_ context.Context, profile string, req vdir.TestRequest) (vdir.TestResult, error) {
-	return vdir.TestResult{}, p.note("test %s %s %d", profile, req.Filter, req.Scope)
+	p.mu.Lock()
+	p.lastTest = req
+	trap := p.trap
+	p.mu.Unlock()
+	return vdir.TestResult{Honeytoken: trap}, p.note("test %s %s %d", profile, req.Filter, req.Scope)
+}
+
+func (p *fakePanel) ConfigView() (ConfigView, error) {
+	p.mu.Lock()
+	out := p.config
+	out.Keys = slices.Clone(out.Keys)
+	p.mu.Unlock()
+	return out, p.note("config")
 }
 
 func (p *fakePanel) SetTransition(profile string, until *time.Time) (App, error) {

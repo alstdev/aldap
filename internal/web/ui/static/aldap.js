@@ -84,12 +84,13 @@
     });
   }
 
-  // The countdown of the header: how long a deletion or a mass action
-  // needs no 2FA code. At zero it disappears; the core checks either way.
-  var timer = document.querySelector('[role="timer"][data-left]');
-  if (timer) {
+  // The countdowns of the header: how long a deletion or a mass action
+  // needs no 2FA code and how long the server permission lasts. At zero
+  // a countdown disappears; the core checks either way.
+  function countDown(timer) {
     var timerText = timer.querySelector('.timer-time');
     var timerEnd = Date.now() + parseInt(timer.getAttribute('data-left'), 10) * 1000;
+    var timerID = 0;
     var timerTick = function () {
       var left = Math.ceil((timerEnd - Date.now()) / 1000);
       if (!(left > 0) || !timerText) {
@@ -100,8 +101,12 @@
       var seconds = left % 60;
       timerText.textContent = Math.floor(left / 60) + ':' + (seconds < 10 ? '0' : '') + seconds;
     };
-    var timerID = window.setInterval(timerTick, 1000);
+    timerID = window.setInterval(timerTick, 1000);
     timerTick();
+  }
+  var timers = document.querySelectorAll('[role="timer"][data-left]');
+  for (var t = 0; t < timers.length; t++) {
+    countDown(timers[t]);
   }
 
   // The code of a password link comes after # in the address. It is put
@@ -660,6 +665,65 @@
         work();
       }
     };
+
+    // A form with data-sign confirms its action with the key of the
+    // session: the page asks the core for a challenge that names the
+    // action and the digest of its object, signs it and sends the form
+    // with the signature. A form the browser cannot sign goes without
+    // one, and the core refuses it with a reason the page shows.
+    var signForms = document.querySelectorAll('form[data-sign]');
+    var signSubmit = function (event) {
+      var form = event.currentTarget;
+      var challenge = form.querySelector('[name="challenge"]');
+      var signature = form.querySelector('[name="signature"]');
+      if (!challenge || !signature || signature.value !== '') {
+        return;
+      }
+      event.preventDefault();
+      if (form.hasAttribute('data-sent')) {
+        return;
+      }
+      form.setAttribute('data-sent', '');
+      var action = form.getAttribute('data-sign');
+      var digest = form.getAttribute('data-sign-digest');
+      proofCall('/session/challenge', { action: action, digest: digest }).then(function (data) {
+        if (data.status === 401) {
+          proofAnswer(data);
+          return;
+        }
+        if (data.status !== 200 || typeof data.challenge !== 'string') {
+          throw new Error('no challenge');
+        }
+        return keyStore('readonly', function (store) {
+          return store.get(data.key);
+        }).then(function (saved) {
+          if (!saved || !saved.key) {
+            throw new Error('no key of the session');
+          }
+          var message = new TextEncoder().encode('aldap console action\n' + data.challenge + '\n' + action + '\n' + digest);
+          return window.crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, saved.key, message);
+        }).then(function (signed) {
+          challenge.value = data.challenge;
+          signature.value = base64url(signed);
+          form.submit();
+        });
+      }).then(null, function () {
+        form.submit();
+      });
+    };
+    for (var f = 0; f < signForms.length; f++) {
+      signForms[f].addEventListener('submit', signSubmit);
+    }
+    // A page taken from the history of the browser signs anew.
+    window.addEventListener('pageshow', function () {
+      for (var g = 0; g < signForms.length; g++) {
+        signForms[g].removeAttribute('data-sent');
+        var used = signForms[g].querySelectorAll('[name="challenge"], [name="signature"]');
+        for (var u = 0; u < used.length; u++) {
+          used[u].value = '';
+        }
+      }
+    });
 
     proofSchedule(parseInt(proofForm.getAttribute('data-proof'), 10) || 1);
     // A tab that was asleep checks at once when it is shown again.

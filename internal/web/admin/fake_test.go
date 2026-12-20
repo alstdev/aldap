@@ -133,6 +133,11 @@ type fakeCore struct {
 	// keys makes the fake check the key of the browser as the core does
 	// (the tests in Chromium); nil takes testBrowserKey and fixed answers.
 	keys *fakeKeys
+	// permit is the permission of the server of the session of the role
+	// admin and the configuration it shows.
+	permit fakePermit
+	// extraSettings are added to the keys of every application.
+	extraSettings []core.AppSetting
 }
 
 // fakeKeys is the key of the browser the core keeps with the session:
@@ -394,6 +399,9 @@ func (f *fakeCore) sessionInfo(kind string) core.SessionInfo {
 	if f.dir != nil && f.dir.confirmUntil != nil {
 		until := *f.dir.confirmUntil
 		s.ConfirmUntil = &until
+	}
+	if f.role == core.RoleAdmin {
+		s.Permit = f.permit.info()
 	}
 	return s
 }

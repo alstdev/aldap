@@ -127,6 +127,9 @@ type Options struct {
 	// §32.3): a sign-in, with console set for the admin console, and an
 	// action that changes state; nil keeps no marks.
 	Activity func(key string, console bool)
+	// Store tells that the store is configured (SPEC §33.4: without it a
+	// permission of the server opens only what keeps nothing).
+	Store bool
 }
 
 // Route is one call of the web API (docs/openapi.yaml).
@@ -163,6 +166,34 @@ type Route struct {
 	// of the session fresh: it does not count as activity for
 	// session_idle (SPEC §33.7).
 	Quiet bool
+	// Permit marks a call of level 3: it needs the permission of the
+	// server for the session (SPEC §33.3, §33.4) and the role admin.
+	Permit bool
+}
+
+// Levels of the actions of the console (SPEC §33.3).
+const (
+	// Level1 needs the session.
+	Level1 = 1
+	// Level2 needs a fresh 2FA code and, where the file has one, its
+	// permission (SPEC §32.11).
+	Level2 = 2
+	// Level3 needs the permission of the server.
+	Level3 = 3
+)
+
+// Level is the level of protection of the call (SPEC §33.3); 0 for a
+// call without a signed-in session.
+func (r Route) Level() int {
+	switch {
+	case !r.Session:
+		return 0
+	case r.Permit:
+		return Level3
+	case r.Sensitive || r.Confirm:
+		return Level2
+	}
+	return Level1
 }
 
 type handlerFunc func(s *Server, w http.ResponseWriter, r *http.Request, c *call)
@@ -197,6 +228,8 @@ var routeTable = []route{
 	{Route: Route{Method: "POST", Path: adminPrefix + "step-up", App: AppAdmin, Session: true}, h: (*Server).handleStepUp},
 	{Route: Route{Method: "POST", Path: adminPrefix + "session/challenge", App: AppAdmin, Session: true, Step: stepAny, Quiet: true}, h: (*Server).handleChallenge},
 	{Route: Route{Method: "POST", Path: adminPrefix + "session/proof", App: AppAdmin, Session: true, Step: stepAny, Quiet: true}, h: (*Server).handleProof},
+	{Route: Route{Method: "POST", Path: adminPrefix + "requests", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleRequestCreate},
+	{Route: Route{Method: "GET", Path: adminPrefix + "config", App: AppAdmin, Session: true, MinRole: admin, Permit: true}, h: (*Server).handleConfigView},
 
 	{Route: Route{Method: "GET", Path: adminPrefix + "overview", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleOverview},
 	{Route: Route{Method: "GET", Path: adminPrefix + "users", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleUsers},
@@ -366,7 +399,10 @@ type state struct {
 	stepUp     time.Duration
 	// proof is session_proof: a console session without a signature of
 	// its key for longer ends (SPEC §33.7).
-	proof     time.Duration
+	proof time.Duration
+	// permitMax is permit_max: the longest permission of the server
+	// (SPEC §33.4).
+	permitMax time.Duration
 	emergency *emergency
 }
 
@@ -455,7 +491,7 @@ func sleep(ctx context.Context, d time.Duration) {
 // its name, hash or secret changes.
 func (s *Server) Configure(w config.Web, rl config.Ratelimit, res SecretResolver) error {
 	st := &state{
-		idle: w.Admin.SessionIdle.D(), full: w.Admin.SessionMax.D(), stepUp: w.Admin.StepUpAfter.D(), proof: w.Admin.SessionProof.D(),
+		idle: w.Admin.SessionIdle.D(), full: w.Admin.SessionMax.D(), stepUp: w.Admin.StepUpAfter.D(), proof: w.Admin.SessionProof.D(), permitMax: w.Admin.PermitMax.D(),
 		portalIdle: w.Portal.SessionIdle.D(), portalFull: w.Portal.SessionMax.D(),
 		lim: limits{
 			ip:      limit{max: rl.IP.MaxFailures, window: rl.IP.Window.D(), lock: rl.IP.LockDuration.D()},
@@ -689,22 +725,32 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, c *call, rt *
 		writeError(w, http.StatusForbidden, "csrf_failed", "the request does not carry the token of the session")
 		return false
 	}
-	if rt.Step != stepAny && rt.Step != sess.step {
-		writeError(w, http.StatusForbidden, "wrong_step", "the session does not open this call")
-		return false
-	}
-	if rt.MinRole != "" && roleRank[sess.role] < roleRank[rt.MinRole] {
-		writeError(w, http.StatusForbidden, "forbidden", "the role does not allow this action")
-		return false
-	}
-	if rt.Sensitive && now.Sub(sess.verified) > c.st.stepUp {
-		writeError(w, http.StatusForbidden, "step_up_required", "a fresh 2FA code is required")
+	if !routeAllows(w, c, rt, &sess, now) {
 		return false
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead && sess.step == "" {
 		s.touch(&sess, false)
 	}
 	return true
+}
+
+// routeAllows checks the step, the role, the permission of the server and
+// the fresh 2FA code a route needs; it writes the refusal.
+func routeAllows(w http.ResponseWriter, c *call, rt *route, sess *session, now time.Time) bool {
+	switch {
+	case rt.Step != stepAny && rt.Step != sess.step:
+		writeError(w, http.StatusForbidden, "wrong_step", "the session does not open this call")
+	case rt.MinRole != "" && roleRank[sess.role] < roleRank[rt.MinRole]:
+		writeError(w, http.StatusForbidden, "forbidden", "the role does not allow this action")
+	case rt.Permit && !sess.permitted(now):
+		// Nothing of what the call would show or change leaves the core.
+		writeError(w, http.StatusForbidden, "permit_required", "a permission of the server is required")
+	case rt.Sensitive && now.Sub(sess.verified) > c.st.stepUp:
+		writeError(w, http.StatusForbidden, "step_up_required", "a fresh 2FA code is required")
+	default:
+		return true
+	}
+	return false
 }
 
 // touch marks an action of a person from the directory; the emergency
@@ -925,6 +971,7 @@ func (s *Server) sweepLoop() {
 func (s *Server) Sweep() {
 	now := s.o.Now()
 	s.sessions.sweep(now)
+	s.emitRequests(s.sessions.expireRequests(now))
 	s.counters.sweep(s.state.Load().lim, now)
 	s.imports.sweep(now)
 }

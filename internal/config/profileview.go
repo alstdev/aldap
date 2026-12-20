@@ -17,19 +17,75 @@ type ProfileSetting struct {
 	Value string
 	// Origin is OriginFile, OriginEnvironment, or "" for a default.
 	Origin string
+	// Secret marks a secret: Value is "***".
+	Secret bool
+	// Decoy marks the trap accounts and their templates: Value is the
+	// value itself, which only the permission of the server may show.
+	Decoy bool
+	// Level3 marks what only the permission of the server shows in the
+	// admin console (SPEC §33.3): secrets, the files and variables that
+	// hold them, other paths to files and the trap accounts.
+	Level3 bool
 }
 
-// hiddenSettings are the keys whose values are not shown: the trap
-// accounts must not be told to whoever reads the settings.
-var hiddenSettings = map[string]bool{"honeytokens": true, "honeytoken_template": true}
+// decoySettings are the keys of the trap accounts: whoever reads the
+// settings without the permission of the server must not learn them.
+var decoySettings = map[string]bool{"honeytokens": true, "honeytoken_template": true}
 
 // Settings lists the keys of the profile in the order of the model: every
 // key the file or the environment set, and every other key whose value
-// is not empty. Secrets and the trap accounts render as "***".
+// is not empty. Secrets render as "***"; the trap accounts are marked
+// Decoy and keep their values for the caller to hide.
 func (p *Profile) Settings() []ProfileSetting {
 	var out []ProfileSetting
 	p.walkSettings(reflect.ValueOf(p).Elem(), "", &out)
+	for i := range out {
+		s := &out[i]
+		s.Level3 = s.Secret || s.Decoy || isFileKey(s.Key) || isSecretSource(p, s.Key)
+	}
 	return out
+}
+
+// isFileKey reports a key that names a file or a directory on the server
+// (SPEC §33.3: shown with the permission of the server only).
+func isFileKey(key string) bool {
+	last := key[strings.LastIndex(key, ".")+1:]
+	switch {
+	case last == "file", strings.HasSuffix(last, "_file"), strings.HasSuffix(last, "_dir"):
+		return true
+	case strings.HasPrefix(key, "tls."):
+		return last == "cert" || last == "key" || last == "client_ca"
+	}
+	return false
+}
+
+// isSecretSource reports the variable that holds a secret: the _env
+// sibling of a secret.Inline key.
+func isSecretSource(p *Profile, key string) bool {
+	base, ok := strings.CutSuffix(key, "_env")
+	if !ok {
+		return false
+	}
+	v, ok := settingValue(reflect.ValueOf(p).Elem(), stripIndexes(base))
+	return ok && v.Type() == inlineType
+}
+
+// settingValue finds the field of a dotted key without indexes.
+func settingValue(v reflect.Value, key string) (reflect.Value, bool) {
+	for _, seg := range strings.Split(key, ".") {
+		if v.Kind() != reflect.Struct {
+			return reflect.Value{}, false
+		}
+		f, ok := fieldByKey(v, seg)
+		if !ok {
+			return reflect.Value{}, false
+		}
+		v = f
+		if v.Kind() == reflect.Slice && v.Type().Elem().Kind() == reflect.Struct {
+			v = reflect.New(v.Type().Elem()).Elem()
+		}
+	}
+	return v, true
 }
 
 func (p *Profile) walkSettings(v reflect.Value, prefix string, out *[]ProfileSetting) {
@@ -43,9 +99,12 @@ func (p *Profile) walkSettings(v reflect.Value, prefix string, out *[]ProfileSet
 		path := prefix + key
 		fv := v.Field(i)
 		switch {
-		case hiddenSettings[path]:
+		case decoySettings[path]:
 			if !fv.IsZero() {
-				*out = append(*out, ProfileSetting{Key: path, Value: strconv.Quote("***"), Origin: p.originOf(path)})
+				b, err := json.Marshal(fv.Interface())
+				if err == nil {
+					*out = append(*out, ProfileSetting{Key: path, Value: string(b), Origin: p.originOf(path), Decoy: true})
+				}
 			}
 		case fv.Kind() == reflect.Map && fv.Type().Key().Kind() == reflect.String:
 			p.walkMap(fv, path, out)
@@ -97,7 +156,7 @@ func (p *Profile) leaf(v reflect.Value, path string, out *[]ProfileSetting) {
 	if err != nil {
 		return
 	}
-	*out = append(*out, ProfileSetting{Key: path, Value: string(b), Origin: origin})
+	*out = append(*out, ProfileSetting{Key: path, Value: string(b), Origin: origin, Secret: v.Type() == inlineType})
 }
 
 // originOf is the origin of a key; the file names the keys of an array

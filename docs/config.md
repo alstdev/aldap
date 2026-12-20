@@ -314,6 +314,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `web.admin.session_max` | duration | `8h0m0s` | A panel session ends this long after the sign-in, whatever the activity (up to 24h). |
 | `web.admin.step_up_after` | duration | `10m0s` | A sensitive action asks for a fresh 2FA code when the last check is older than this (1m-1h). |
 | `web.admin.session_proof` | duration | `5m0s` | A console session ends when its browser has not signed a challenge of the core with the key created at sign-in for this long (1m-15m); the page signs at half of it. Set in the file only. |
+| `web.admin.permit_max` | duration | `1h0m0s` | Longest a permission of the server approved with aldapctl request approve lasts for one console session (1m-1h); it ends earlier with the session. Set in the file only. |
 | `web.portal` | table |  | User page (vault mode): sessions and the texts shown to users. |
 | `web.portal.session_idle` | duration | `10m0s` | A session of the user page ends after this time without a call (1m-1h). |
 | `web.portal.session_max` | duration | `1h0m0s` | A session of the user page ends this long after the sign-in, whatever the activity (up to 24h). |

@@ -120,6 +120,11 @@ Commands:
   admin link <account>           create the link an administrator from the directory signs in to the admin console with; shown once (IPC socket only) *
   admin link-revoke <account>    revoke the valid link of an administrator for signing in to the admin console (IPC socket only) *
   admin totp-show                show the 2FA secret of the emergency administrator (IPC socket only)
+  request list                   requests of the admin console for a permission of the server and the permissions in force, without full codes (IPC socket only)
+  request show <code>            who asks, from which address, since when signed in and for what (IPC socket only)
+  request approve <code>         approve the request whose full code the admin console shows; the permission lasts until the session ends, at most [web.admin] permit_max or --for (IPC socket only) *
+  request reject <code>          reject a request without an answer (IPC socket only) *
+  request revoke <code>          end the permission of an approved request, or with --all every permission and every request without an answer (IPC socket only) *
   bundle                         support bundle: config without secrets, events, versions, health, metrics
   licenses                       the licenses of aldapctl and of the admin console with their third-party parts; --text prints the full texts
   version                        print build information
@@ -136,7 +141,7 @@ Connection flags (default: the local IPC socket, no token):
 
 Command flags:
   --account              treat the key as an account even if it looks like an IP address
-  --all                  every password of applications of the account instead of one profile
+  --all                  user app-password-revoke: every password of applications of the account instead of one profile; request revoke: every permission of the server and every request without an answer
   --answer TEXT          the answer the person sees, at most 2000 characters
   --app-password-max-age DURATION app set, auth = "local": the age of the passwords of the application, 0 = no limit, otherwise 24h or more
   --app-password-mode MODE app set, auth = "local": how the password of the application is set: generated or own

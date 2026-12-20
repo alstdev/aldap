@@ -77,11 +77,15 @@ func (d *Directory) Guard() Guard { return d.o.Guard }
 
 // honeytokenHit records a trap hit (SPEC §4.5): a honeytoken event of level
 // high and an IP lock for honeytoken_lock, reported as a lock event.
-func (d *Directory) honeytokenHit(c *listener.Conn, op, account string) {
+// by names the administrator whose test from the console hit the trap.
+func (d *Directory) honeytokenHit(c *listener.Conn, op, account, by string) {
 	ev := c.Event(events.Honeytoken, events.LevelHigh)
 	ev.Account = account
 	ev.Upstream = d.upstreamName()
 	ev.Data = map[string]any{"account": account, "op": op}
+	if by != "" {
+		ev.Data["by"] = by
+	}
 	d.ev.Emit(ev)
 	d.log.Warn("honeytoken hit", "conn_id", c.ID(), "client_ip", c.ClientIP(), "account", account, "op", op)
 	ip := c.ClientIP()

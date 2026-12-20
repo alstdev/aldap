@@ -34,6 +34,23 @@ type Config struct {
 	// Upstreams and Profiles are keyed by name ([upstream.<name>], [profile.<name>]).
 	Upstreams map[string]*Upstream `toml:"-" env:"upstream" doc:"Upstream LDAP directories, one table per name."`
 	Profiles  map[string]*Profile  `toml:"-" env:"profile" doc:"Client-facing profiles, one table per name."`
+
+	// origins records, by dotted key without the indexes of arrays of
+	// tables, where every key the file or the environment gave comes
+	// from: OriginFile or OriginEnvironment (SPEC §33.3).
+	origins map[string]string
+}
+
+// Origin returns where the dotted key comes from: OriginFile,
+// OriginEnvironment, or "" for a default. The keys of an array of tables
+// are named without their indexes.
+func (c *Config) Origin(key string) string { return c.origins[key] }
+
+func (c *Config) setOrigin(key, origin string) {
+	if c.origins == nil {
+		c.origins = map[string]string{}
+	}
+	c.origins[key] = origin
 }
 
 // Server holds process-wide settings ([server]).
@@ -423,6 +440,9 @@ type WebAdmin struct {
 	// SessionProof is how long a console session lives without a signature
 	// of the key its browser created at sign-in (SPEC §33.7).
 	SessionProof Duration `toml:"session_proof" doc:"A console session ends when its browser has not signed a challenge of the core with the key created at sign-in for this long (1m-15m); the page signs at half of it. Set in the file only."`
+	// PermitMax bounds a permission of the server for a console session
+	// (SPEC §33.4).
+	PermitMax Duration `toml:"permit_max" doc:"Longest a permission of the server approved with aldapctl request approve lasts for one console session (1m-1h); it ends earlier with the session. Set in the file only."`
 }
 
 // EmergencyHashSource returns the source of the password hash.

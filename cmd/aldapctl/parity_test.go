@@ -5,6 +5,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -17,6 +18,10 @@ import (
 type parityRow struct {
 	line   int
 	action string
+	// level is the cell «Level»: the level of protection of the action
+	// in the console (SPEC §33.3), «—» for an action without a call of
+	// the console in the core.
+	level string
 	// cols are the names of the API, the console and the CLI; nil is
 	// «—», the client has no such action.
 	cols      [parityCols][]string
@@ -42,8 +47,8 @@ func parseParity(text string) ([]parityRow, error) {
 			continue
 		}
 		cells := strings.Split(strings.Trim(line, "|"), " | ")
-		if len(cells) != parityCols+2 {
-			return nil, fmt.Errorf("line %d: %d cells, want %d", i+1, len(cells), parityCols+2)
+		if len(cells) != parityCols+3 {
+			return nil, fmt.Errorf("line %d: %d cells, want %d", i+1, len(cells), parityCols+3)
 		}
 		for j := range cells {
 			cells[j] = strings.TrimSpace(cells[j])
@@ -51,7 +56,8 @@ func parseParity(text string) ([]parityRow, error) {
 		if cells[0] == "Action" {
 			continue
 		}
-		r := parityRow{line: i + 1, action: cells[0], exception: cells[parityCols+1]}
+		r := parityRow{line: i + 1, action: cells[0], level: cells[1], exception: cells[parityCols+2]}
+		cells = append(cells[:1], cells[2:]...)
 		if r.exception == "—" {
 			r.exception = ""
 		}
@@ -80,6 +86,8 @@ func parseParity(text string) ([]parityRow, error) {
 type parityCode struct {
 	names    [parityCols]map[string]bool
 	required [parityCols]map[string]bool
+	// levels are the levels of the calls of the console in the core.
+	levels map[string]int
 }
 
 // codeParity collects the routes of the API, of the web API and of the
@@ -90,6 +98,7 @@ func codeParity(t *testing.T) parityCode {
 	for c := range parityCols {
 		pc.names[c], pc.required[c] = map[string]bool{}, map[string]bool{}
 	}
+	pc.levels = map[string]int{}
 	add := func(c int, name string, required bool) {
 		pc.names[c][name] = true
 		if required {
@@ -101,6 +110,9 @@ func codeParity(t *testing.T) parityCode {
 	}
 	for _, r := range webapi.Routes() {
 		add(colAPI, r.Method+" "+r.Path, true)
+		if r.App == webapi.AppAdmin {
+			pc.levels[r.Method+" "+r.Path] = r.Level()
+		}
 	}
 	h, err := admin.New(admin.Options{})
 	if err != nil {
@@ -131,6 +143,9 @@ func checkParity(rows []parityRow, pc parityCode) (errs, gaps []string) {
 				seen[c][n] = true
 			}
 		}
+		if want := rowLevel(r, pc.levels); r.level != want {
+			errs = append(errs, fmt.Sprintf("line %d (%s): level %s, the code has %s", r.line, r.action, r.level, want))
+		}
 		for _, c := range []int{colConsole, colCLI} {
 			if r.cols[c] == nil && r.exception == "" {
 				errs = append(errs, fmt.Sprintf("line %d (%s): the %s has no such action and the row gives no exception", r.line, r.action, parityColNames[c]))
@@ -153,6 +168,21 @@ func checkParity(rows []parityRow, pc parityCode) (errs, gaps []string) {
 		}
 	}
 	return errs, gaps
+}
+
+// rowLevel is the level of the action of a row: the highest level of the
+// calls of the console it names (SPEC §33.3), «—» without one.
+func rowLevel(r parityRow, levels map[string]int) string {
+	best := -1
+	for _, n := range r.cols[colAPI] {
+		if l, ok := levels[n]; ok && l > best {
+			best = l
+		}
+	}
+	if best < 0 {
+		return "—"
+	}
+	return strconv.Itoa(best)
 }
 
 // TestParityMatrix is TESTING.md 186 and 262: every route of the API and
@@ -207,7 +237,7 @@ func TestParityMatrix_Fixtures(t *testing.T) {
 		t.Errorf("a row naming a command the CLI lacks passes: %v", errs)
 	}
 
-	extra := "| Fixture action | `GET /v1/settings` | `GET /settings` | — | — |\n"
+	extra := "| Fixture action | — | `GET /v1/settings` | `GET /settings` | — | — |\n"
 	more, err := parseParity(string(b) + extra)
 	if err != nil {
 		t.Fatal(err)
@@ -217,11 +247,13 @@ func TestParityMatrix_Fixtures(t *testing.T) {
 	}
 
 	for name, text := range map[string]string{
-		"no backticks":   "| A | GET /v1/status | — | — | x |\n",
-		"missing column": "| A | `GET /v1/status` | — | x |\n",
+		"no backticks":   "| A | — | GET /v1/status | — | — | x |\n",
+		"missing column": "| A | — | `GET /v1/status` | — | x |\n",
 		// The column of the TUI is gone (SPEC §33.1): a row with it
 		// does not parse.
-		"column of the TUI": "| A | `GET /v1/status` | `GET /{$}` | `status` | `Status` | — |\n",
+		"column of the TUI": "| A | — | `GET /v1/status` | `GET /{$}` | `status` | `Status` | — |\n",
+		// A row without the level does not parse (SPEC §33.3).
+		"no level": "| A | `GET /v1/status` | `GET /{$}` | `status` | — |\n",
 	} {
 		if _, err := parseParity(text); err == nil {
 			t.Errorf("%s: parsed", name)

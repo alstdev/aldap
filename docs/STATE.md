@@ -2,6 +2,15 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 34b: запити й дозвіл сервера, версія 0.52.0 (2026-12-20)
+- Ядро (`internal/webapi/requests.go`): запити `session` у пам'яті, коди з 8 знаків, 10 хв, 3/обліковий запис і 20 разом; дозвіл на сесії до `[web.admin] permit_max` (1 год); кінець із виходом, сесією, адресою, відмовою ключа, `revoke`, перезапуском. Подія `server_request`.
+- Рівні: `Route.Level()`, `Route.Permit` → `403 permit_required`; стовпець «Level» у `docs/parity.md` з кодом (`TestParityMatrix`).
+- IPC: `/v1/requests...` (`internal/api/requests.go`), `aldapctl request list|show|approve|reject|revoke`.
+- Рівень 3: `GET /v1/web/admin/config` (`config.View()` з походженням, секрет — лише «задано»); сторінка застосунку без рядків рівня 3; перевірка застосунку без дозволу — тривога з `by`, з дозволом — приманку позначено.
+- Консоль: «Конфігурація сервісу» (`/settings/config`), код запиту на кожній сторінці, лічильник і «Продовжити», підписані форми (`form[data-sign]`).
+- Тести: `TestStage34b_ServerPermission`, `TestRequests_*`, `TestPermit_*`, `TestBrowser_ConsolePermitRequest`, `TestRequestCommands`.
+- Далі: 34c — чернетки й значення консолі.
+
 ## Stage 34a: захист сесії консолі, версія 0.51.0 (2026-12-20)
 - Поділ Stage 34 на 34a–34f — `TASKS.md`, `docs/DECISIONS.md` «Splitting Stage 34»; пояснення режимів підтвердження (сценарій 343) перенесено в Stage 37.
 - Ядро (`internal/webapi/sessionkey.go`, `session.go`): ключ ECDSA P-256 браузера при вході консолі, прив'язка до адреси (IPv6 — `/64`), виклик і підпис кожні пів `session_proof`, заміна cookie з 30 с для старої, підпис дії (`checkAction`) для 34b–34c; сесія консолі без ключа не діє.

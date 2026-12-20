@@ -117,7 +117,7 @@ func (c *controller) ProfileView(name string) (api.ProfileView, error) {
 	if !ok {
 		return api.ProfileView{}, fmt.Errorf("profile %q: %w", name, api.ErrNotFound)
 	}
-	out := api.ProfileView{Title: p.Title, Settings: d.profileSettings(name, p), Fields: fieldRules(p), TechLogin: d.techLogin(name, p),
+	out := api.ProfileView{Title: p.Title, Settings: d.profileSettings(name, p, false), Fields: fieldRules(p), TechLogin: d.techLogin(name, p),
 		Selection: api.Selection{Searches: []vdir.SelectionSearch{}, Sources: []vdir.SelectionSearch{}}}
 	for _, info := range c.Profiles() {
 		if info.Name == name {
@@ -151,8 +151,11 @@ func (d *daemon) peopleOf(name string) *int {
 }
 
 // profileSettings lists the keys of a profile; the end of the transition
-// period set in the console replaces the one of the file.
-func (d *daemon) profileSettings(name string, p *config.Profile) []api.Setting {
+// period set in the console replaces the one of the file. The trap
+// accounts render as "***" unless decoys is set: only the console asks
+// for them, and the web API shows them with the permission of the server
+// only (SPEC §33.3).
+func (d *daemon) profileSettings(name string, p *config.Profile, decoys bool) []api.Setting {
 	var console *api.Setting
 	if v := d.state.vault; v != nil && v.pw != nil && v.own == nil && !v.Locked() && p.Auth == "local" && d.fileConfig().ConsoleMayEdit(name) {
 		if t, ok, err := v.pw.TransitionOverride(name); err == nil && ok {
@@ -168,7 +171,11 @@ func (d *daemon) profileSettings(name string, p *config.Profile) []api.Setting {
 		if origin == "" {
 			origin = api.OriginDefault
 		}
-		out = append(out, api.Setting{Key: s.Key, Value: s.Value, Origin: origin})
+		value := s.Value
+		if s.Decoy && !decoys {
+			value = `"***"`
+		}
+		out = append(out, api.Setting{Key: s.Key, Value: value, Origin: origin, Secret: s.Secret, Level3: s.Level3})
 	}
 	if console != nil {
 		out = append(out, *console)
@@ -382,7 +389,13 @@ func (c *controller) AppPage(name string) (webapi.AppPage, error) {
 			app = a
 		}
 	}
-	return webapi.AppPage{App: app, Settings: view.Settings, Selection: view.Selection, Fields: view.Fields, TechLogin: view.TechLogin,
+	settings := view.Settings
+	if p, ok := c.daemon().cfg.Profiles[name]; ok {
+		// The web API drops the rows of level 3 without the permission
+		// of the server.
+		settings = c.daemon().profileSettings(name, p, true)
+	}
+	return webapi.AppPage{App: app, Settings: settings, Selection: view.Selection, Fields: view.Fields, TechLogin: view.TechLogin,
 		Console: c.daemon().appConsole(name)}, nil
 }
 

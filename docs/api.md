@@ -102,6 +102,7 @@ All answers are JSON except `GET /v1/config` (`application/toml`), `/metrics` (P
 | `GET/POST /v1/privacy/breaches`, `GET/PATCH /v1/privacy/breaches/{id}`, `GET /v1/privacy/register?lang=en\|uk`, `GET /v1/privacy/compliance`, `POST /v1/privacy/compliance/backup` (`admin`) | the journal of data breaches, the register of processing and the compliance page ([below](#privacy)); `404 not_vault` in `proxy` |
 | `GET /v1/privacy/log?account=NAME` (`admin`) | the log of actions with personal data of one person ([below](#privacy)); with any `[store]`, `proxy` included |
 | `GET /v1/admin/totp` (IPC socket only) | name, 2FA secret and `otpauth` URI of the emergency administrator of the panel for `aldapctl admin totp-show` (`Cache-Control: no-store`); `404` when none is configured (docs/web-api.md) |
+| `GET /v1/requests`, `GET /v1/requests/{code}`, `POST /v1/requests/{code}/approve`, `.../reject`, `.../revoke`, `POST /v1/requests/revoke-all` (IPC socket only) | the requests of the admin console for the permission of the server (SPEC §33.4) for `aldapctl request`: the list gives the first two characters of each code, the other calls take the full code; `approve {"for": "30m"}` up to `[web.admin] permit_max` (`400` beyond it), `409 answered` for a request with an answer; `revoke-all` answers how many ended. `404` without the web API. The events `server_request` name `ipc` (docs/web-api.md «Permission of the server») |
 | `GET /metrics` | `metrics.Handler` |
 | `GET /healthz`, `/readyz` | process alive; every `proxy` profile has an upstream server `up` |
 

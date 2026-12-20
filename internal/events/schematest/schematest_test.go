@@ -55,6 +55,7 @@ func TestSchema_EveryKindValidates(t *testing.T) {
 		events.WebLoginOK:                   {"app": "admin", "kind": "emergency"},
 		events.WebLoginFail:                 {"app": "portal", "kind": "user"},
 		events.WebSessionEnded:              {"app": "admin", "kind": "directory"},
+		events.ServerRequest:                {"action": "approved", "kind": "session", "by": "ipc"},
 		events.WebBlocked:                   {"app": "admin", "target": "account", "key": "alice", "until": "2026-10-19T10:15:00Z"},
 		events.AdminAction:                  {"action": "block", "target": "dan", "by": "alice", "role": "operator"},
 		events.SettingsChanged:              {"keys": []string{"vault.link.ttl"}, "by": "alice"},

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"aldap/internal/api"
+	"aldap/internal/config"
 	"aldap/internal/events"
 	"aldap/internal/upstream"
 	"aldap/internal/vdir"
@@ -104,6 +105,9 @@ type Panel interface {
 	TechLogins() []api.TechLogin
 	// TestProfile runs a search as a client of the profile would.
 	TestProfile(ctx context.Context, profile string, req vdir.TestRequest) (vdir.TestResult, error)
+	// ConfigView is the configuration in force with the origin of every
+	// key and the result of its check (SPEC §33.3, level 3).
+	ConfigView() (ConfigView, error)
 	// SetTransition keeps the end of the transition period of a profile
 	// in the store; nil removes it, so the configuration applies again.
 	SetTransition(profile string, until *time.Time) (App, error)
@@ -844,7 +848,25 @@ func (s *Server) handleApp(w http.ResponseWriter, _ *http.Request, c *call) {
 		s.panelError(w, err)
 		return
 	}
+	out.Settings = settingsFor(out.Settings, c.sess.permitted(s.o.Now()))
 	writeJSON(w, out)
+}
+
+// settingsFor keeps the keys of level 3 for a session with the
+// permission of the server only: without it the page does not show that
+// secrets, their files and the trap accounts exist (SPEC §33.3).
+func settingsFor(in []api.Setting, permitted bool) []api.Setting {
+	out := make([]api.Setting, 0, len(in))
+	for _, x := range in {
+		if x.Level3 && !permitted {
+			continue
+		}
+		if x.Secret {
+			x.Value = ""
+		}
+		out = append(out, x)
+	}
+	return out
 }
 
 func (s *Server) handleTechLogins(w http.ResponseWriter, _ *http.Request, _ *call) {
@@ -873,6 +895,8 @@ func (s *Server) handleAppTest(w http.ResponseWriter, r *http.Request, c *call) 
 		writeError(w, http.StatusBadRequest, "bad_request", "filter is required, scope is base, one or sub, size_limit is not negative")
 		return
 	}
+	permitted := c.sess.permitted(s.o.Now())
+	tr.By, tr.Quiet = c.sess.account, permitted
 	res, err := p.TestProfile(r.Context(), c.params["profile"], tr)
 	if err != nil {
 		s.panelError(w, err)
@@ -880,16 +904,14 @@ func (s *Server) handleAppTest(w http.ResponseWriter, r *http.Request, c *call) 
 	}
 	s.action(c, ActionAppTest, c.params["profile"])
 	out := api.TestResponseOf(&res)
-	// The console says that a decoy entry was targeted; which one it is
-	// stays in the core, as the settings of an application hide it.
-	if out.Honeytoken != "" {
-		out.Honeytoken = hiddenValue
+	if !permitted {
+		// Without the permission of the server the test does not tell a
+		// decoy entry from another: the alarm went off as for an
+		// application (SPEC §33.3).
+		out.Honeytoken = ""
 	}
 	writeJSON(w, out)
 }
-
-// hiddenValue stands in place of a value the console does not show.
-const hiddenValue = "***"
 
 // Limits of a test of an application.
 const (
@@ -1072,4 +1094,42 @@ func (s *Server) handleUpstreamCheck(w http.ResponseWriter, _ *http.Request, c *
 	}
 	s.action(c, ActionUpstreamCheck, "")
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// ConfigView is the configuration of the core in force, for the
+// permission of the server only (SPEC §33.3): every key with its value
+// and origin, a secret without its value, and the findings of the check
+// that aldap check makes.
+type ConfigView struct {
+	Keys     []config.KeyView `json:"keys"`
+	Errors   []config.Issue   `json:"errors"`
+	Warnings []config.Issue   `json:"warnings"`
+}
+
+func (s *Server) handleConfigView(w http.ResponseWriter, _ *http.Request, c *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	out, err := p.ConfigView()
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	for i := range out.Keys {
+		if out.Keys[i].Secret {
+			out.Keys[i].Value = ""
+		}
+	}
+	if out.Keys == nil {
+		out.Keys = []config.KeyView{}
+	}
+	if out.Errors == nil {
+		out.Errors = []config.Issue{}
+	}
+	if out.Warnings == nil {
+		out.Warnings = []config.Issue{}
+	}
+	s.action(c, ActionConfigView, "")
+	writeJSON(w, out)
 }

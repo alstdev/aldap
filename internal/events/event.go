@@ -116,6 +116,9 @@ const (
 	// protection (SPEC §33.7): another address, a missing, wrong or
 	// foreign signature, a replaced cookie used again.
 	WebSessionEnded = "web_session_ended"
+	// ServerRequest reports a request of the admin console for a
+	// permission of the server and its answer (SPEC §33.4, §33.8).
+	ServerRequest = "server_request"
 
 	AdminAction     = "admin_action"
 	SettingsChanged = "settings_changed"

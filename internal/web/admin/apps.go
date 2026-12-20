@@ -255,6 +255,8 @@ type fieldView struct {
 // value comes from.
 type appKeyView struct {
 	Key, Value, Origin string
+	// Secret shows that the key is set, never its value.
+	Secret bool
 }
 
 // transitionView is the form of the end of the transition period.
@@ -397,7 +399,10 @@ func (h *Handler) appPage(w http.ResponseWriter, r *http.Request, base *panelPag
 		p.Tech = &v
 	}
 	for _, s := range a.Settings {
-		v := appKeyView{Key: s.Key, Value: s.Value, Origin: s.Origin}
+		v := appKeyView{Key: s.Key, Value: s.Value, Origin: s.Origin, Secret: s.Secret}
+		if s.Secret {
+			v.Value = ""
+		}
 		if key, ok := originKeys[s.Origin]; ok {
 			v.Origin = p.T(key)
 		}

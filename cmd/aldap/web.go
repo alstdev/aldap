@@ -45,6 +45,7 @@ func startWeb(ctx context.Context, d *daemon, ctl *controller) (*webRuntime, err
 	st := d.state
 	o := webapi.Options{Mode: d.cfg.Server.Mode, Version: version, Directory: ctl, Panel: ctl, Portal: ctl, Events: st, Logger: d.log, Now: d.opts.WebNow}
 	if st.vault != nil {
+		o.Store = true
 		o.Counters = st.vault.st
 		o.Activity = st.vault.touch
 		if st.vault.priv != nil {

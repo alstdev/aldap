@@ -68,6 +68,15 @@ var (
 	// ErrChallenge: the challenge is unknown, used or too old; the page
 	// asks for a new one.
 	ErrChallenge = errors.New("core: ask for a new challenge")
+	// ErrUnsigned: the action came without the signature of the browser
+	// over a challenge that names it.
+	ErrUnsigned = errors.New("core: the action needs a signature of the browser")
+	// ErrPermit: the call needs the permission of the server (SPEC
+	// §33.4).
+	ErrPermit = errors.New("core: permission of the server required")
+	// ErrTooManyRequests: too many requests for a permission of the
+	// server wait for an answer.
+	ErrTooManyRequests = errors.New("core: too many requests wait for an answer")
 	// ErrCSRF: the call did not carry the token of the session.
 	ErrCSRF = errors.New("core: session token mismatch")
 	// ErrNotFound: the object of the call does not exist.
@@ -139,6 +148,7 @@ var codeErrors = map[string]error{
 	"no_copy": ErrNoCopy, "breach_closed": ErrBreachClosed, "link_step": ErrStep, "totp_required": ErrTOTPRequired,
 	"service_refused": ErrStopped, "not_allowed": ErrNotAllowed,
 	"no_session_key": ErrSessionKey, "old_cookie": ErrOldCookie, "challenge_invalid": ErrChallenge,
+	"action_unsigned": ErrUnsigned, "permit_required": ErrPermit, "too_many_requests": ErrTooManyRequests,
 	// A refused token or source is a fault of the deployment, not of the
 	// person: the page says the service is not available.
 	"unauthorized": ErrUnavailable, "forbidden_source": ErrUnavailable, "wrong_role": ErrUnavailable,

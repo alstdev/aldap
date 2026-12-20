@@ -39,7 +39,7 @@ Before any template runs, the record passes `scrub` (`internal/notify/privacy.go
 | `upstream_service_bind_suspended` | `server`, `reason_code`, `ad_data` |
 | `cert_expiring` | `days_left`, `not_after` |
 | `cert_renewed` | `not_after` |
-| `honeytoken` | `op` |
+| `honeytoken` | `op`; never `by`, the administrator whose test from the console hit the trap |
 | `store_locked`, `store_unlocked` | `reason` |
 | `local_block_set` | `until`, `source` |
 | `local_block_removed` | `source` |
@@ -66,6 +66,7 @@ Before any template runs, the record passes `scrub` (`internal/notify/privacy.go
 | `breach_created`, `breach_updated`, `breach_closed` | `id` |
 | `breach_reminder` | `id`, `ends` |
 | `web_session_ended` | `app`, `kind`; the reason is the code at the top level |
+| `server_request` | `action`, `kind`; never `by` or the code |
 
 A channel gets `web_session_ended` only at level `high`, whatever its `min_level`: a console session that
 ended for want of a signature (`proof_expired`, level `low`) stays in the event log (SPEC §33.7).

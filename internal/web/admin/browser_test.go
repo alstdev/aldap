@@ -238,3 +238,45 @@ func TestBrowser_ConsoleNoKeyStorage(t *testing.T) {
 		t.Errorf("the typed password was lost: %q", got)
 	}
 }
+
+// TestBrowser_ConsolePermitRequest: the form of a request for the
+// permission of the server is signed with the key of the session over a
+// challenge that names the request; the core takes the signature and the
+// page shows the code. Without scripts the form goes unsigned and the
+// page says why (SPEC §33.4, §33.7; TESTING 282).
+func TestBrowser_ConsolePermitRequest(t *testing.T) {
+	e, base, spki := consoleSite(t)
+	e.core.realKeys(60)
+	b := webtest.StartBrowser(t, testHost, spki)
+	b.Open(base + pathSignIn)
+	fillSignIn(b)
+	b.Submit("otp")
+	b.Open(base + pathConfig)
+	if !shows(t, b, e.text("permit.need.ask")) {
+		t.Fatalf("no request form:\n%s", b.Eval(`document.body.innerText`))
+	}
+	b.Loaded(func() {
+		b.Eval(`(function(){document.querySelector('form[data-sign] button[type="submit"]').click();return ''})()`)
+	})
+	if got := b.Eval(`location.pathname + location.search`); got != pathConfig {
+		t.Fatalf("after the request: %s\n%s", got, b.Eval(`document.body.innerText`))
+	}
+	if !shows(t, b, "ABCD-2345") || !shows(t, b, "aldapctl request approve "+testRequestCode) {
+		t.Fatalf("the page does not show the code:\n%s", b.Eval(`document.body.innerText`))
+	}
+	if n := e.core.called("challenge request session"); n != 1 {
+		t.Errorf("%d challenges of the request", n)
+	}
+
+	// Without scripts nothing signs the form: the core refuses it and the
+	// page says why.
+	e.core.set(func(f *fakeCore) { f.permit = fakePermit{} })
+	b.Scripts(false)
+	b.Open(base + pathConfig)
+	b.Loaded(func() {
+		b.Eval(`(function(){document.querySelector('form[data-sign] button[type="submit"]').click();return ''})()`)
+	})
+	if got := b.Eval(`location.pathname + location.search`); got != pathConfig+"?permit=unsigned" || !shows(t, b, e.text("permit.error.unsigned")) {
+		t.Fatalf("an unsigned request: %s\n%s", got, b.Eval(`document.body.innerText`))
+	}
+}

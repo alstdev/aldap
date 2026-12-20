@@ -59,6 +59,7 @@ var notifyData = map[string][]string{
 	// The application and the kind of the account; the reason stays
 	// as the code at the top level.
 	events.WebSessionEnded:     {"app", "kind"},
+	events.ServerRequest:       {"action", "kind"},
 	events.StoreBackupFailed:   {"reason"},
 	events.BreachedListUpdated: {"source_host", "entries"},
 	events.BreachedListFailed:  {"source_host", "reason"},

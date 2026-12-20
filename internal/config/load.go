@@ -149,6 +149,9 @@ func (l Loader) decode(doc *document, path, data string) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, sanitizeTOMLError(err))
 	}
+	for _, k := range md.Keys() {
+		doc.setOrigin(strings.Join(k, "."), OriginFile)
+	}
 	for name, prim := range doc.Upstream {
 		if _, dup := doc.Upstreams[name]; dup {
 			return fmt.Errorf("%s: upstream.%s: %w", path, name, ErrDuplicateName)

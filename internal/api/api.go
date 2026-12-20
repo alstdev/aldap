@@ -169,6 +169,9 @@ type Options struct {
 	// AdminLinks serves /v1/admins/{account}/link on the IPC socket
 	// (nil = 404 no_store).
 	AdminLinks AdminLinks
+	// Requests answers the requests of the admin console for a
+	// permission of the server on the IPC socket (nil = 404).
+	Requests ServerRequests
 	// Apps serves the applications of the console (nil = 404 no_store).
 	Apps ConsoleApps
 	// Emergency gives the 2FA secret of the emergency administrator for
@@ -266,6 +269,12 @@ var routeTable = []route{
 	{Route{"POST", "/v1/store/unlock", ScopeAdmin}, (*Server).handleStoreUnlock},
 	{Route{"GET", "/v1/store/backup", ScopeAdmin}, (*Server).handleStoreBackup},
 	{Route{"GET", "/v1/admin/totp", ScopeIPC}, (*Server).handleAdminTOTP},
+	{Route{"GET", "/v1/requests", ScopeIPC}, (*Server).handleRequests},
+	{Route{"POST", "/v1/requests/revoke-all", ScopeIPC}, (*Server).handleRequestRevokeAll},
+	{Route{"GET", "/v1/requests/{code}", ScopeIPC}, (*Server).handleRequest},
+	{Route{"POST", "/v1/requests/{code}/approve", ScopeIPC}, (*Server).handleRequestApprove},
+	{Route{"POST", "/v1/requests/{code}/reject", ScopeIPC}, (*Server).handleRequestReject},
+	{Route{"POST", "/v1/requests/{code}/revoke", ScopeIPC}, (*Server).handleRequestRevoke},
 	{Route{"GET", "/v1/privacy/notice", ScopeAdmin}, (*Server).handlePrivacyNotice},
 	{Route{"PUT", "/v1/privacy/notice", ScopeAdmin}, (*Server).handlePrivacyDraft},
 	{Route{"POST", "/v1/privacy/notice/publish", ScopeAdmin}, (*Server).handlePrivacyPublish},

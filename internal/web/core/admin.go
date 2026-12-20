@@ -81,6 +81,83 @@ type SessionInfo struct {
 	// ProofIn is how many seconds the page may wait before it signs a
 	// challenge with the key of the session (SPEC §33.7).
 	ProofIn int `json:"proof_in"`
+	// Permit is the permission of the server of a session of the role
+	// admin (SPEC §33.4); nil for the other roles.
+	Permit *Permit `json:"permit,omitempty"`
+}
+
+// States of a permission of the server.
+const (
+	PermitNone     = "none"
+	PermitPending  = "pending"
+	PermitRejected = "rejected"
+	PermitActive   = "active"
+)
+
+// Permit is the permission of the server of the session (SPEC §33.4).
+type Permit struct {
+	// State is none, pending, rejected or active.
+	State string `json:"state"`
+	// Code is the code of the request of the session while it waits for
+	// an answer or after it was rejected.
+	Code    string     `json:"code,omitempty"`
+	Expires *time.Time `json:"expires,omitempty"`
+	// Until is when an active permission ends.
+	Until *time.Time `json:"until,omitempty"`
+	// Store tells that the store is configured.
+	Store bool `json:"store"`
+}
+
+// Active reports a permission in force.
+func (p *Permit) Active() bool { return p != nil && p.State == PermitActive }
+
+// RequestSession is the kind of a request for the permission of the
+// server for the session that asks.
+const RequestSession = "session"
+
+// ActionRequest is the action the browser signs to create a request; the
+// digest is its kind.
+const ActionRequest = "request"
+
+// AdminPermitRequest asks the core for a permission of the server for the
+// session, with the signature of the browser over a challenge that names
+// the action (ActionRequest) and the kind.
+func (c *Client) AdminPermitRequest(ctx context.Context, who Caller, kind, challenge, signature string) (Permit, error) {
+	in := struct {
+		Kind      string `json:"kind"`
+		Challenge string `json:"challenge"`
+		Signature string `json:"signature"`
+	}{kind, challenge, signature}
+	var out Permit
+	return out, c.do(ctx, who, http.MethodPost, adminPrefix+"requests", in, &out)
+}
+
+// ConfigKey is one key of the configuration in force.
+type ConfigKey struct {
+	Key    string `json:"key"`
+	Value  string `json:"value,omitempty"`
+	Origin string `json:"origin,omitempty"`
+	Secret bool   `json:"secret,omitempty"`
+}
+
+// ConfigIssue is one finding of the check of the configuration.
+type ConfigIssue struct {
+	Path string `json:"path"`
+	Msg  string `json:"msg"`
+}
+
+// ConfigView is the configuration of the core in force (level 3).
+type ConfigView struct {
+	Keys     []ConfigKey   `json:"keys"`
+	Errors   []ConfigIssue `json:"errors"`
+	Warnings []ConfigIssue `json:"warnings"`
+}
+
+// AdminConfig returns the configuration in force with the origin of every
+// key; ErrPermit without the permission of the server.
+func (c *Client) AdminConfig(ctx context.Context, who Caller) (ConfigView, error) {
+	var out ConfigView
+	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"config", nil, &out)
 }
 
 // Login is a new session; Session and CSRF are returned once.

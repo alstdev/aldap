@@ -290,6 +290,12 @@ type searchCtx struct {
 	req    *listener.SearchRequest
 	start  time.Time
 	filter *ldapfilter.Filter
+	// by names the administrator who runs a test from the admin console
+	// ("" for a search of an application); quiet marks a test run with
+	// the permission of the server, which raises no alarm on a trap
+	// (SPEC §33.3).
+	by    string
+	quiet bool
 	// post is the part of the filter evaluated on the transformed entries
 	// (nil = none); upstream is the client part sent to the directory
 	// (attribute names mapped), reqs the requests built from it per
@@ -508,8 +514,8 @@ func (d *Directory) detectTrap(sc *searchCtx, kind profile.BaseKind, rdn string)
 			sc.trap = "anonymous"
 		}
 	}
-	if sc.trap != "" {
-		d.honeytokenHit(sc.conn, "search", sc.trap)
+	if sc.trap != "" && !sc.quiet {
+		d.honeytokenHit(sc.conn, "search", sc.trap, sc.by)
 	}
 }
 

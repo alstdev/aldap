@@ -44,7 +44,7 @@ var EventKinds = []string{
 	"password_set", "password_changed", "password_captured", "password_link_created", "password_link_used", "password_link_revoked",
 	"totp_enrolled", "totp_reset", "totp_merged", "self_enrolled", "console_password_set", "console_password_removed",
 	"app_password_set", "app_password_revoked", "password_breached", "password_must_change", "breached_passwords_found",
-	"web_login_ok", "web_login_fail", "web_blocked", "web_session_ended", "admin_action", "settings_changed",
+	"web_login_ok", "web_login_fail", "web_blocked", "web_session_ended", "server_request", "admin_action", "settings_changed",
 	"dir_changed", "dir_import", "notice_published", "notice_acknowledged",
 	"data_request_created", "data_request_reminder", "data_request_closed", "data_copy_prepared", "data_copy_downloaded", "data_deleted",
 	"data_anonymised", "deletion_postponed", "deletion_held", "deletion_planned",
@@ -162,7 +162,7 @@ func Default() *Config {
 			Syslog:     SyslogSink{Enabled: false, Network: "udp", Facility: "auth"},
 		},
 		Web: Web{
-			Admin:  WebAdmin{SessionIdle: d(15 * time.Minute), SessionMax: d(8 * time.Hour), StepUpAfter: d(10 * time.Minute), SessionProof: d(5 * time.Minute), UserFields: []string{"displayName", "mail"}},
+			Admin:  WebAdmin{SessionIdle: d(15 * time.Minute), SessionMax: d(8 * time.Hour), StepUpAfter: d(10 * time.Minute), SessionProof: d(5 * time.Minute), PermitMax: d(time.Hour), UserFields: []string{"displayName", "mail"}},
 			Portal: WebPortal{SessionIdle: d(10 * time.Minute), SessionMax: d(time.Hour)},
 		},
 		Notify: Notify{

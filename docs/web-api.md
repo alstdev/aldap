@@ -457,6 +457,45 @@ administrator has not closed it, `notice`.
 - Every change emits `admin_action` (`app_create`, `app_update`, `app_delete`, `app_password`,
   `app_edit`, `notice_close`); the configuration is applied again at once.
 
+### Permission of the server
+
+SPEC §33.3, §33.4. Every call of the panel has a level, written in the code (`webapi.Routes`) and
+in the column «Level» of `docs/parity.md`: 1 — a session (views and the daily actions of the roles);
+2 — a fresh 2FA code (`step_up_after`) or the confirmation of a mass action; 3 — the permission of
+the server for the session, role `admin`. A call of level 3 without it is `403 permit_required`.
+
+- `POST requests {"kind": "session", "challenge", "signature"}` asks for the permission. The
+  signature is over a challenge asked with `action` `request` and `digest` `session`; without it
+  the answer is `403 action_unsigned`. A request of the session that waits for an answer is given
+  again, no second one is made. The answer is `permit`: `state` (`none`, `pending`, `rejected`,
+  `active`), `code` while the request waits or after it was rejected, `expires`, `until` and
+  `store`.
+- The code has 8 characters of `ABCDEFGHJKMNPQRSTUVWXYZ23456789` (no `I`, `L`, `O`, `0`, `1`),
+  every character equally likely. A request without an answer disappears after 10 minutes; at
+  most 3 wait per account and 20 in all (`429 too_many_requests`).
+- The server administrator answers on the IPC socket only (`aldapctl request`, docs/aldapctl.md);
+  no token opens these calls, `admin` included. Approval takes the full code only.
+- `GET session` of the role `admin` carries `permit`. The permission lasts until `[web.admin]
+  permit_max` (1 h; 1 m–1 h, set in the file only) or less (`--for`); it ends with the sign-out,
+  the end of the session, a call from another address, a refused signature of the key, `revoke`
+  and a restart of the core. A new request while the permission is in force replaces it once
+  approved.
+- Without `[store]` (`store` false) the permission opens the views and the actions that keep
+  nothing; the console says why.
+- `GET config` (level 3) gives the configuration in force: every key with `value` (JSON text) and
+  `origin` (`file`, `environment`, `console`; absent for a default), and the findings of `aldap
+  check` (`errors`, `warnings`). A secret has `secret: true` and no value; the names of the
+  variables and the paths of the files that hold secrets are shown. Each view is
+  `admin_action` `config_view`.
+- Without the permission the page of an application (`GET apps/{profile}`) has no row of level 3:
+  secrets, the variables and files that hold them, other paths of files, the trap accounts. A
+  secret never has a value, with the permission too.
+- The test of an application (`POST apps/{profile}/test`) without the permission does not tell a
+  decoy entry from another (`honeytoken` absent): the trap raises the same alarm as in the work of
+  the application, with `by` naming the administrator. With the permission the decoy entry is
+  reported and the test raises no alarm; the test is `admin_action` `app_test` either way.
+- Every creation, approval, rejection, revocation and end is `server_request` (docs/events.md).
+
 ### Privacy notice
 
 SPEC §27.1, §27.2; docs/api.md «Privacy». The calls exist in `server.mode = "vault"` and

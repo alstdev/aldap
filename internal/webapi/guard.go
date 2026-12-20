@@ -17,6 +17,9 @@ const (
 	// ActionAppTest is a search run as a client of an application: it
 	// reads the data of people, so it is recorded like an action.
 	ActionAppTest = "app_test"
+	// ActionConfigView is the view of the configuration in force with
+	// the permission of the server (SPEC §33.3).
+	ActionConfigView = "config_view"
 )
 
 // LockRequest locks an address or an account by hand. Duration is a Go

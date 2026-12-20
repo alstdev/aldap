@@ -18,6 +18,11 @@ type TestRequest struct {
 	Attrs  []string
 	// SizeLimit caps the entries (0 = profile limit).
 	SizeLimit int
+	// By names the administrator of the admin console who runs the test:
+	// a trap the test hits raises the alarm with that name. Quiet, set
+	// with the permission of the server, raises none (SPEC §33.3).
+	By    string
+	Quiet bool
 }
 
 // UpstreamRequest is one directory search of a test: the subtree and the
@@ -53,7 +58,8 @@ type TestResult struct {
 func (d *Directory) Test(ctx context.Context, req TestRequest) TestResult {
 	c := listener.NewConn("c-test", d.rules.Name, &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	c.SetBound(listener.Bound{Kind: listener.BindClient}) // simulates the application's bound session
-	sc := &searchCtx{conn: c, start: d.now(), req: &listener.SearchRequest{Base: req.Base, Scope: req.Scope, Filter: req.Filter, Attrs: req.Attrs, SizeLimit: req.SizeLimit}}
+	sc := &searchCtx{conn: c, start: d.now(), req: &listener.SearchRequest{Base: req.Base, Scope: req.Scope, Filter: req.Filter, Attrs: req.Attrs, SizeLimit: req.SizeLimit},
+		by: req.By, quiet: req.Quiet}
 	res, entries := d.search(ctx, sc)
 	d.emitSearch(sc, res, len(entries))
 	out := TestResult{Result: res, Entries: entries, DeniedAttrs: sc.denied, DeniedTerms: sc.terms, UpstreamQueries: sc.queries,

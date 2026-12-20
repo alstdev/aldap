@@ -3035,6 +3035,9 @@ const (
 	// §33.7): the page signs at half of it.
 	WebMinSessionProof = time.Minute
 	WebMaxSessionProof = 15 * time.Minute
+	// WebMinPermitMax and WebMaxPermitMax bound permit_max (SPEC §33.4).
+	WebMinPermitMax = time.Minute
+	WebMaxPermitMax = time.Hour
 	// WebMinTokenBytes is the shortest token of a web client.
 	WebMinTokenBytes = 32
 	// WebMaxNameLen bounds the names of web clients and of the emergency
@@ -3155,6 +3158,9 @@ func (a *WebAdmin) validateSessions(path string, rep *Report) {
 	}
 	if proof := a.SessionProof.D(); proof < WebMinSessionProof || proof > WebMaxSessionProof {
 		rep.errorf(path+".session_proof", "must be between %s and %s", WebMinSessionProof, WebMaxSessionProof)
+	}
+	if pm := a.PermitMax.D(); pm < WebMinPermitMax || pm > WebMaxPermitMax {
+		rep.errorf(path+".permit_max", "must be between %s and %s", WebMinPermitMax, WebMaxPermitMax)
 	}
 }
 

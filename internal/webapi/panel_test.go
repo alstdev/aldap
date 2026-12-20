@@ -118,11 +118,35 @@ func panelRoutes() []Route {
 		// (SPEC §27.6, TestRouteTable_UserLog); the own console sign-in is
 		// no action on others (TestRouteTable_ConsoleAccount).
 		if rt.MinRole != "" && !strings.HasPrefix(rt.Path, adminPrefix+"dir/") && !rt.Privacy && rt.Path != adminPrefix+"users/{account}/log" &&
-			!ownConsoleRoutes[rt.Path] {
+			!ownConsoleRoutes[rt.Path] && !permitRoutes[rt.Path] {
 			out = append(out, rt)
 		}
 	}
 	return out
+}
+
+// permitRoutes are the request for the permission of the server and the
+// views of level 3: the role admin and the permission (SPEC §33.3,
+// §33.4; TestRouteTable_Permit, requests_test.go).
+var permitRoutes = map[string]bool{adminPrefix + "requests": true, adminPrefix + "config": true}
+
+// TestRouteTable_Permit: a request for the permission is for the role
+// admin, signed by the browser and not sensitive; a view of level 3 is
+// for the role admin with the permission.
+func TestRouteTable_Permit(t *testing.T) {
+	n := 0
+	for _, rt := range Routes() {
+		if !permitRoutes[rt.Path] {
+			continue
+		}
+		n++
+		if rt.MinRole != admin || !rt.Session || rt.Sensitive || rt.App != AppAdmin || rt.Permit != (rt.Method == http.MethodGet) {
+			t.Errorf("%+v", rt)
+		}
+	}
+	if n != 2 {
+		t.Errorf("%d routes of the permission", n)
+	}
 }
 
 // ownConsoleRoutes are the calls of the own console sign-in.

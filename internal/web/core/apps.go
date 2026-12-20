@@ -36,9 +36,14 @@ type AppPage struct {
 // AppSetting is one key of an application.
 type AppSetting struct {
 	Key string `json:"key"`
-	// Value is the value as JSON text; a secret is "***".
+	// Value is the value as JSON text; empty for a secret.
 	Value  string `json:"value"`
 	Origin string `json:"origin"`
+	// Secret marks a secret: only that it is set is shown.
+	Secret bool `json:"secret,omitempty"`
+	// Level3 marks a key the core shows only with the permission of the
+	// server (SPEC §33.3).
+	Level3 bool `json:"level3,omitempty"`
 }
 
 // Selection describes who an application includes.

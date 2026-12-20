@@ -228,6 +228,16 @@ session with `web_session_ended` and the account and address in the envelope; th
 permission of the session (Stage 34) ends with it. Channels of `[notify]` get the event at level
 `high` only: `proof_expired` stays in the log. The user page never emits it.
 
+| `event` | level | `data` |
+|---|---|---|
+| `server_request` | high for `approved`; low for `expired`; medium otherwise | `action` (`created`, `approved`, `rejected`, `revoked`, `expired`), `kind` (`session`), `by` (the administrator who asked for `created`, `ipc` for an answer on the IPC socket; absent for `expired`) |
+
+A request of the admin console for the permission of the server (SPEC §33.4) names in the
+envelope the account and the address of the session that asked, never the code. `expired` follows
+a request without an answer past 10 minutes and a permission that ended with its time or its
+session; the core finds both at its next call or its sweep, so the event can come up to a minute
+late.
+
 ## Panel events
 
 SPEC §21.1, §21.7 (docs/web-api.md). The address is the one of the administrator's browser
@@ -256,7 +266,8 @@ for the protection and the servers `upstream_check` (the directory servers check
 `lock` (an address or an account locked by hand), `lockdown_on` and `lockdown_off` (the
 protection mode turned on or off), `sync_start` (a sync of the copy of a profile started),
 `baseline_learn` (the usual activity learned again) and `app_test` (a test search of an
-application run in the console; `target` is the profile), and for the permissions of the console
+application run in the console; `target` is the profile), `config_view` (the configuration in
+force viewed with the permission of the server; `target` is empty), and for the permissions of the console
 (SPEC §32.11) `app_create`, `app_update`, `app_delete` (an application of the console created,
 changed or deleted), `app_password` (its technical password reissued), `app_edit` (the values of
 the console over an application of the file set; `target` is the profile) and `notice_close` (the

@@ -89,6 +89,11 @@ type session struct {
 	hasNewer   bool
 	// olds counts the replaced cookies kept in sessions.old.
 	olds int
+	// permit is the end of the permission of the server of a console
+	// session and permitCode the code of the request it answers ("" =
+	// none; SPEC §33.4).
+	permit     time.Time
+	permitCode string
 }
 
 // challenge is a one-time challenge of a console session: a signature
@@ -151,10 +156,13 @@ type sessions struct {
 	// is too old to compare.
 	seq, floor uint64
 	ended      map[string]uint64
+	// reqs are the requests of the console for a permission of the
+	// server by their codes (requests.go).
+	reqs map[string]*serverRequest
 }
 
 func newSessions(r io.Reader, timeouts func(app string) (idle, full time.Duration)) *sessions {
-	return &sessions{rand: r, timeouts: timeouts, m: map[[sha256.Size]byte]*session{}, old: map[[sha256.Size]byte]oldCookie{}, ended: map[string]uint64{}}
+	return &sessions{rand: r, timeouts: timeouts, m: map[[sha256.Size]byte]*session{}, old: map[[sha256.Size]byte]oldCookie{}, ended: map[string]uint64{}, reqs: map[string]*serverRequest{}}
 }
 
 // token returns tokenBytes random bytes in the URL-safe text form.

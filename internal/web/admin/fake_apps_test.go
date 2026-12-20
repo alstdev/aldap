@@ -20,6 +20,7 @@ func (f *fakeCore) AdminApp(_ context.Context, who core.Caller, name string) (co
 	for _, a := range f.apps {
 		if a.Name == name {
 			page := sampleAppPage(a)
+			page.Settings = append(page.Settings, f.extraSettings...)
 			if f.mode == core.ModeProxy {
 				page.TechLogin = nil
 			}

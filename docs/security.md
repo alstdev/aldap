@@ -221,6 +221,14 @@ findings of the audit and their tests are in [`AUDIT.md`](AUDIT.md), «Stage 25e
   container passes the signature on. A cookie taken out of the browser thus stops working at the
   next signature at the latest. What this does not cover is in [`THREAT_MODEL.md`](THREAT_MODEL.md),
   «3.9 Викрадено сесію консолі».
+- **Level 3 of the console opens with the permission of the server only** (SPEC §33.3, §33.4, Stage
+  34): the console asks with a request signed by the key of the browser, and the server
+  administrator answers it with `aldapctl request approve <code>` on the IPC socket. No token, role
+  or setting replaces this; the core takes the full code of 8 characters only and keeps requests and
+  permissions in memory. The permission belongs to one session, lasts at most `[web.admin]
+  permit_max` (1 h) and ends with the session, a change of address, a refused signature, `revoke`
+  and a restart. Without it the console does not show that secrets, files of secrets and trap
+  accounts exist; with it a secret still shows only that it is set. Every step is `server_request`.
 - **The web container** accepts at most 256 connections, 64 from one address outside `trusted_proxies`
   (IPv6: one `/64`); a PROXY protocol header is read on the goroutine of its own connection; every
   request, `OPTIONS *` included, passes the Host check and gets the security headers of

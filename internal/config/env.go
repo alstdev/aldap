@@ -217,11 +217,15 @@ func setLeaf(cfg *Config, l envLeaf, tableName, value string) (err error) {
 	v := reflect.ValueOf(cfg).Elem()
 	var parent reflect.Value
 	var lastKey string
+	path := make([]string, 0, len(l.segs))
 	for _, seg := range l.segs {
 		if seg == "*" {
-			v = namedEntry(v, tableName)
+			var name string
+			v, name = namedEntry(v, tableName)
+			path = append(path, name)
 			continue
 		}
+		path = append(path, seg)
 		parent, lastKey = v, seg
 		f, ok := fieldByKey(v, seg)
 		if !ok {
@@ -233,6 +237,7 @@ func setLeaf(cfg *Config, l envLeaf, tableName, value string) (err error) {
 		return err
 	}
 	clearSecretSiblings(parent, lastKey)
+	cfg.setOrigin(strings.Join(path, "."), OriginEnvironment)
 	return nil
 }
 
@@ -286,10 +291,10 @@ func envIsSecretBase(name string) bool {
 	return false
 }
 
-// namedEntry returns the entry of a named table, creating it with defaults;
-// it panics (caught as an error by the caller) when several existing tables
-// share the environment spelling.
-func namedEntry(m reflect.Value, tableName string) reflect.Value {
+// namedEntry returns the entry of a named table and its name, creating it
+// with defaults; it panics (caught as an error by the caller) when several
+// existing tables share the environment spelling.
+func namedEntry(m reflect.Value, tableName string) (reflect.Value, string) {
 	if m.IsNil() {
 		m.Set(reflect.MakeMap(m.Type()))
 	}
@@ -308,7 +313,7 @@ func namedEntry(m reflect.Value, tableName string) reflect.Value {
 		panic(ambiguousTable{tableName: tableName, names: names})
 	}
 	if len(found) == 1 {
-		return m.MapIndex(found[0]).Elem()
+		return m.MapIndex(found[0]).Elem(), found[0].String()
 	}
 	var entry reflect.Value
 	switch m.Type().Elem() {
@@ -319,8 +324,9 @@ func namedEntry(m reflect.Value, tableName string) reflect.Value {
 	default:
 		entry = reflect.New(m.Type().Elem().Elem())
 	}
-	m.SetMapIndex(reflect.ValueOf(envToName(tableName)), entry)
-	return entry.Elem()
+	name := envToName(tableName)
+	m.SetMapIndex(reflect.ValueOf(name), entry)
+	return entry.Elem(), name
 }
 
 func fieldByKey(v reflect.Value, key string) (reflect.Value, bool) {

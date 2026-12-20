@@ -197,6 +197,14 @@ func TestWebClient_AdminContract(t *testing.T) {
 		fill(reflect.ValueOf(v).Elem(), &n)
 	}
 	panel.card.Account = "j.smith/../x"
+	// The session of the test has no permission of the server: a key of
+	// level 3 is not on the page, and a secret shows no value (SPEC
+	// §33.3); TestAppPage_Level3 covers the permission.
+	for i := range panel.appPage.Settings {
+		if panel.appPage.Settings[i].Secret {
+			panel.appPage.Settings[i].Value, panel.appPage.Settings[i].Level3 = "", false
+		}
+	}
 	if ov := panel.overview; ov.Users == 0 || ov.WithPassword == nil || len(ov.Apps) != 1 || ov.Apps[0].Transition == nil || len(ov.Events) != 1 || ov.Upstreams[0].Servers[0].Since == nil {
 		t.Fatalf("the sample overview has empty fields: %+v", ov)
 	}
@@ -407,11 +415,13 @@ func TestWebClient_AdminContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if q := panel.testReq; q.Filter != "(uid=dan)" || q.Base != "ou=people,dc=example,dc=org" || q.SizeLimit != 5 || len(q.Attrs) != 1 {
+	// Without the permission of the server the decoy is not marked and
+	// the alarm names the administrator (SPEC §33.3).
+	if q := panel.testReq; q.Filter != "(uid=dan)" || q.Base != "ou=people,dc=example,dc=org" || q.SizeLimit != 5 || len(q.Attrs) != 1 || q.By == "" || q.Quiet {
 		t.Errorf("the test the core received: %+v", q)
 	}
 	if res.ResultCode != 4 || len(res.Entries) != 1 || res.Entries[0].Attrs["mail"][0] != "dan@example.org" || res.EffectiveFilter == "" || len(res.UpstreamRequests) != 1 ||
-		res.DurationMS != 1.5 || res.Honeytoken != "***" || len(res.DeniedAttrs) != 1 || len(res.DeniedTerms) != 1 || res.PostFilter == "" || res.UpstreamQueries != 1 {
+		res.DurationMS != 1.5 || res.Honeytoken != "" || len(res.DeniedAttrs) != 1 || len(res.DeniedTerms) != 1 || res.PostFilter == "" || res.UpstreamQueries != 1 {
 		t.Errorf("the test result: %+v", res)
 	}
 	if _, err := c.AdminAppTest(ctx, who, "chat", core.AppTest{}); !errors.Is(err, core.ErrInvalid) {
@@ -426,6 +436,36 @@ func TestWebClient_AdminContract(t *testing.T) {
 	}
 	if sent.Policy == nil || sent.Policy.History == nil || sent.LinkTTLS == nil || sent.Page == nil || sent.Page.Generator.Kind == nil || sent.Page.SupportContacts == nil {
 		t.Fatalf("the sample settings have empty fields: %+v", sent)
+	}
+
+	// The permission of the server: the configuration is refused without
+	// it, a request without the signature of the browser too; a signed
+	// request shows its code, and once approved the configuration comes.
+	if _, err := c.AdminConfig(ctx, who); !errors.Is(err, core.ErrPermit) {
+		t.Fatalf("config without the permission: %v", err)
+	}
+	if _, err := c.AdminPermitRequest(ctx, who, core.RequestSession, "", ""); !errors.Is(err, core.ErrUnsigned) {
+		t.Fatalf("an unsigned request: %v", err)
+	}
+	ch, err := c.AdminChallenge(ctx, who, core.ActionRequest, core.RequestSession)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pm, err := c.AdminPermitRequest(ctx, who, core.RequestSession, ch.Challenge, testKey.sign(t, ActionMessage(ch.Challenge, core.ActionRequest, core.RequestSession)))
+	if err != nil || pm.State != core.PermitPending || len(pm.Code) != requestCodeLen || pm.Expires == nil || pm.Store {
+		t.Fatalf("request: %+v %v", pm, err)
+	}
+	if _, err := e.s.ApproveRequest(pm.Code, 0, "ipc"); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := c.AdminSession(ctx, who); err != nil || !s.Permit.Active() || s.Permit.Until == nil {
+		t.Fatalf("session with the permission: %+v %v", s.Permit, err)
+	}
+	panel.config = ConfigView{Keys: []config.KeyView{{Key: "server.mode", Value: `"proxy"`, Origin: config.OriginFile}, {Key: "web.admin.emergency_password_hash", Secret: true}},
+		Errors: []config.Issue{{Path: "server.listen", Msg: "bad"}}}
+	cv, err := c.AdminConfig(ctx, who)
+	if err != nil || len(cv.Keys) != 2 || cv.Keys[0].Origin != config.OriginFile || !cv.Keys[1].Secret || len(cv.Errors) != 1 || cv.Errors[0].Path != "server.listen" {
+		t.Fatalf("config: %+v %v", cv, err)
 	}
 
 	// A write without the token of the session is refused.
