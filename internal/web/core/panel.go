@@ -380,6 +380,10 @@ type Settings struct {
 	NTHash   *NTHash         `json:"nt_hash,omitempty"`
 	// Privacy is nil outside vault and standalone.
 	Privacy *PrivacySettings `json:"privacy,omitempty"`
+	// Origins says where the value of each key of the groups comes from:
+	// OriginConsole, OriginFile or OriginEnvironment by the key of the
+	// configuration; a key that is not in it has its default.
+	Origins map[string]string `json:"origins,omitempty"`
 }
 
 // NTHash is the state of the NT hashes, set in the configuration file.

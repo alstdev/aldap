@@ -72,6 +72,14 @@ type Setting struct {
 	// the server only (SPEC §33.3): a secret, the file or the variable
 	// that holds one, another path to a file, the trap accounts.
 	Level3 bool `json:"level3,omitempty"`
+	// Pattern is the key as docs/config.md names it,
+	// profile.<name>.cache.ttl: the key of its hint (the web API only).
+	Pattern string `json:"pattern,omitempty"`
+	// Empty marks a key with no value in force (the web API only).
+	Empty bool `json:"empty,omitempty"`
+	// Hidden marks a key of level 3 without the permission of the
+	// server: the web API sends its name and pattern only (SPEC §33.10).
+	Hidden bool `json:"hidden,omitempty"`
 }
 
 // Selection describes who a profile includes (vdir.Selection).

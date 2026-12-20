@@ -242,10 +242,16 @@ Level 3 of the console opens with the permission of the server (SPEC §33.3, §3
   which asks for a new permission without leaving the page.
 - Without `[store]` the page says that the permission opens the views only.
 - «Configuration of the service» (`/settings/config`, role `admin`, link on «Settings») shows the
-  findings of the check of the configuration and every key by its table with its value and where it
-  comes from; a secret shows «Set».
-- Without the permission the page of an application has no row of secrets, files of secrets and
-  trap accounts.
+  findings of the check of the configuration and every key by its table, set or not, with its
+  value, where it comes from and a short hint of what it means; each table has its hint too. A
+  secret shows «Set» or «Not set», an empty value «Not set».
+- The page of an application lists every key of the application the same way. Without the
+  permission a key of secrets, files of secrets and trap accounts shows its name and hint and
+  «Shown with the server permission», whether it is set or not.
+- «Settings» says under every value where it comes from: the configuration file, an environment
+  variable, the console or the default.
+- The hints of the keys are in the catalogs (`[keyhint]`, by the key as docs/config.md names it);
+  `TestKeyHints_Complete` checks that every key of the configuration has one in both languages.
 
 ### Draft of the console
 
@@ -295,7 +301,7 @@ Everything typed for the configuration goes into the draft of the account, kept 
 | Technical logins | `/apps/logins` | the technical login of each application: DN, where it is set, the last login and the refusals of the last day, recorded since the start of the service; the password is never shown |
 | Administrators | `/admins` | the accounts with a role in the panel, one table per role: access, the console password (in `vault` and `standalone`: set or not), whether an authenticator app is connected with a link or a console link is valid, the last sign-in to the console; «Lost access»: the accounts that lost their role and keep traces of activity, with what happened (removed from the role group, disabled, ended or deleted in the directory), when, and the day their data are deleted |
 | Settings | `/settings` | the values in force, for the role `admin` as a form: lifetime of one-time links; in `vault` and `standalone` also the password policy, the password generator, the texts of the password page and the address of its terms of use (`https://` only), and the state of the NT hashes, read-only (`docs/vault.md` «NT hashes»); in `vault` and `standalone`, unless `breached_check = "off"`, the policy also has the links to the lists of breached passwords (one per line), the hours between downloads and the entries taken of each list, and under the form the state of each list by its number and site, never its link, with «Download now» for the role `admin` (`docs/vault.md`); the policy also has what a sign-in with a password from the list of breached passwords does (accept it and ask for a new password, or accept it without a warning; while the configuration file asks for a new password at once, the page shows that without a field), the age of the main password and of the console password and how long before the end the warning starts, in days (0 for no limit), and a limit that is on carries the warning of NIST SP 800-63B-4 against regular changes; in `vault` and `standalone` also «Personal data»: the name of the data controller, the contact for questions about personal data and the terms in days, each with its bounds |
-| Configuration of the service | `/settings/config` | for the role `admin`, with the server permission only: the findings of the check of the configuration (errors and warnings), then every key by its table with its value, its origin (file, environment, console, default when absent) and «Change» for a key the console sets; a secret shows «Set». Without the permission the page explains it and asks for it |
+| Configuration of the service | `/settings/config` | for the role `admin`, with the server permission only: the findings of the check of the configuration (errors and warnings), then every key by its table, set or not, with its hint, its value, its origin (file, environment, console, default when absent) and «Change» for a key the console sets; a secret shows «Set» or «Not set». Without the permission the page explains it and asks for it |
 | Change of a key | `/settings/config/edit?key=<key>` | for the role `admin`, with the server permission: the field of the value with its hint, whether the key is critical or applies after a restart, the value in force and its origin, «Save», «Take out of the draft» and, for a value of the console, «Return to the value of the file». After «Save» without the permission: the field with what was typed and the request |
 | Draft of changes | `/settings/draft` | for the role `admin`: without the permission the number of changes, when the draft changed, «Ask to apply on the server» and «Delete the draft»; with it each key with the value typed and in force, the findings of the check, the keys changed in force since, and «Apply» or, with a critical change, «Ask to apply on the server»; the code of a request and the command for the server while it waits, then its answer |
 | Data processing notice | `/privacy/notice` | in `vault` and `standalone`, for the role `admin`, under the menu item «Personal data»: the version in force and how many people read it, why it is out of date, the draft texts in Ukrainian and English, the parts that the service fills in itself, the publication of the next version and the export of the records of who read which version |

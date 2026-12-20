@@ -895,14 +895,16 @@ func (s *Server) handleApp(w http.ResponseWriter, _ *http.Request, c *call) {
 	writeJSON(w, out)
 }
 
-// settingsFor keeps the keys of level 3 for a session with the
-// permission of the server only: without it the page does not show that
-// secrets, their files and the trap accounts exist (SPEC §33.3).
+// settingsFor gives the values of the keys of level 3 to a session with
+// the permission of the server only. Without it such a key keeps its
+// name and pattern, the same whether it is set or not: the page does not
+// show that secrets, their files and the trap accounts exist (SPEC §33.3,
+// §33.10).
 func settingsFor(in []api.Setting, permitted bool) []api.Setting {
 	out := make([]api.Setting, 0, len(in))
 	for _, x := range in {
 		if x.Level3 && !permitted {
-			continue
+			x = api.Setting{Key: x.Key, Pattern: x.Pattern, Level3: true, Hidden: true}
 		}
 		if x.Secret {
 			x.Value = ""

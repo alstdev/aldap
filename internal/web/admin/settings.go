@@ -84,6 +84,8 @@ type settingView struct {
 	Saved string
 	// Lines shows a value of several lines, one item per line.
 	Lines bool
+	// Origin says where the value in force comes from (SPEC §33.10).
+	Origin string
 }
 
 // settingsPage is the data of the settings page (SPEC §21.3).
@@ -239,6 +241,7 @@ func (h *Handler) settingsPage(w http.ResponseWriter, r *http.Request, base *pan
 	p.Form = base.Admin() && len(p.editable) > 0
 	p.fill(s, form, refused)
 	p.saved(s, form)
+	p.origins(s)
 	if status != http.StatusOK {
 		p.Error = p.T("settings.error")
 	}
@@ -247,6 +250,49 @@ func (h *Handler) settingsPage(w http.ResponseWriter, r *http.Request, base *pan
 	}
 	p.Lists = h.breachedState(r, &p, s)
 	h.render.Render(w, status, "settings", p)
+}
+
+// fieldKeys are the keys of the configuration of the fields of the page.
+var fieldKeys = map[string]string{
+	"link_minutes": "vault.link.ttl",
+	"min_length":   "vault.policy.min_length", "max_length": "vault.policy.max_length",
+	"require_upper": "vault.policy.require_upper", "require_lower": "vault.policy.require_lower",
+	"require_digit": "vault.policy.require_digit", "require_symbol": "vault.policy.require_symbol",
+	"ascii_only": "vault.policy.ascii_only", "deny_username": "vault.policy.deny_username", "history": "vault.policy.history",
+	fieldBreachedURLs: "vault.policy.breached_urls", fieldBreachedRefresh: "vault.policy.breached_refresh",
+	fieldBreachedMax: "vault.policy.breached_max_entries", fieldOnSignIn: "vault.policy.breached_on_sign_in",
+	fieldMaxAge: "vault.policy.max_age", fieldConsoleMaxAge: "vault.policy.console_max_age", fieldExpireWarning: "vault.policy.expire_warning",
+	"generator_kind": "vault.generator.kind", "generator_words": "vault.generator.words", "generator_length": "vault.generator.length",
+	"org_name": "web.portal.org_name", "support_contacts": "web.portal.support_contacts", "terms_url": "web.portal.terms_url",
+	"subtitle_uk": "web.portal.subtitle.uk", "subtitle_en": "web.portal.subtitle.en",
+	fieldController: "privacy.controller_name", fieldContact: "privacy.contact",
+	"grace_days": "privacy.grace_days", "anonymise_after_days": "privacy.anonymise_after_days",
+	"copy_available_days": "privacy.copy_available_days", "postpone_max_days": "privacy.postpone_max_days",
+	"mass_guard": "privacy.mass_guard", "breach_log_days": "privacy.breach_log_days", "change_notice_days": "privacy.change_notice_days",
+}
+
+// fieldOrigins name where the value of a field comes from.
+var fieldOrigins = map[string]string{
+	core.OriginFile: "settings.origin.file", core.OriginEnvironment: "settings.origin.environment",
+	core.OriginConsole: "settings.origin.console",
+}
+
+// origins says under every field where its value in force comes from
+// (SPEC §33.10).
+func (p *settingsPage) origins(s core.Settings) {
+	for _, part := range [][]settingView{p.Links, p.Policy, p.Generator, p.Page, p.Privacy} {
+		for i := range part {
+			key, ok := fieldKeys[part[i].Name]
+			if !ok {
+				continue
+			}
+			text, ok := fieldOrigins[s.Origins[key]]
+			if !ok {
+				text = "settings.origin.default"
+			}
+			part[i].Origin = p.T(text)
+		}
+	}
 }
 
 // fill builds the values of the page from the settings.

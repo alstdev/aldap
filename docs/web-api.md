@@ -376,7 +376,9 @@ Refusals of these calls:
 ### Settings
 
 `GET settings` shows, for each value, what the configuration says, what is stored and what is in
-force. `PUT settings` replaces the whole stored set: a value that is absent from the request goes
+force; `origins` names, by the key of the configuration, where each value in force comes from:
+`console` for a value stored in a group the console may change, else `file` or `environment`; a
+key that is not in it has its default. `PUT settings` replaces the whole stored set: a value that is absent from the request goes
 back to the configuration. Everything is checked before anything is written.
 
 | Value | Request field | Mode |
@@ -488,14 +490,19 @@ the server for the session, role `admin`. A call of level 3 without it is `403 p
   approved.
 - Without `[store]` (`store` false) the permission opens the views and the actions that keep
   nothing; the console says why.
-- `GET config` (level 3) gives the configuration in force: every key with `value` (JSON text) and
-  `origin` (`file`, `environment`, `console`; absent for a default), and the findings of `aldap
-  check` (`errors`, `warnings`). A secret has `secret: true` and no value; the names of the
-  variables and the paths of the files that hold secrets are shown. Each view is
-  `admin_action` `config_view`.
-- Without the permission the page of an application (`GET apps/{profile}`) has no row of level 3:
-  secrets, the variables and files that hold them, other paths of files, the trap accounts. A
-  secret never has a value, with the permission too.
+- `GET config` (level 3) gives every key of the configuration, set or not (SPEC §33.10), with
+  `pattern` (the key as docs/config.md names it, `profile.<name>.cache.ttl`; the key of its hint),
+  `value` (JSON text) and `origin` (`file`, `environment`, `console`; absent for a default), and
+  the findings of `aldap check` (`errors`, `warnings`). `empty: true` marks a key with no value in
+  force: an empty text or list, a key of a table the file does not have, an empty array of tables
+  or table of names (one key for the whole of it). A secret has `secret: true` and no value, and
+  `empty: true` when it is not set; the names of the variables and the paths of the files that
+  hold secrets are shown. Each view is `admin_action` `config_view`.
+- The page of an application (`GET apps/{profile}`) lists every key of the profile, set or not,
+  each with `pattern` and `empty` as above. Without the permission a key of level 3 (secrets, the
+  variables and files that hold them, other paths of files, the trap accounts) has its `key`,
+  `pattern`, `level3` and `hidden: true` only, the same whether it is set or not: no value and no
+  origin. A secret never has a value, with the permission too.
 - The test of an application (`POST apps/{profile}/test`) without the permission does not tell a
   decoy entry from another (`honeytoken` absent): the trap raises the same alarm as in the work of
   the application, with `by` naming the administrator. With the permission the decoy entry is

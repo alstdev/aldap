@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -576,44 +577,69 @@ func TestConfigView(t *testing.T) {
 	}
 }
 
-// TestAppPage_Level3 is TESTING.md 266: without the permission the page
-// of an application has no rows of secrets, their sources, paths of
-// files and decoys; with it they are there and a secret has no value.
+// TestAppPage_Level3 is TESTING.md 266 and 342: without the permission
+// a key of level 3 is on the page of an application by its name and
+// pattern only, the same whether it is set or not: no value, no origin,
+// no trace of the secrets, their sources, paths of files and decoys.
+// With the permission the values are there and a secret has no value.
 func TestAppPage_Level3(t *testing.T) {
 	e, p, ls := permitEnv(t, 1)
-	p.settings = []api.Setting{
-		{Key: "listen", Value: `[":6636"]`, Origin: api.OriginFile},
-		{Key: "client_bind.password", Value: `"***"`, Origin: api.OriginFile, Secret: true, Level3: true},
-		{Key: "client_bind.password_file", Value: `"/run/secrets/x"`, Origin: api.OriginFile, Level3: true},
-		{Key: "honeytokens", Value: `["cn=trap,dc=example,dc=org"]`, Origin: api.OriginFile, Level3: true},
+	set := []api.Setting{
+		{Key: "listen", Pattern: "profile.<name>.listen", Value: `[":6636"]`, Origin: api.OriginFile},
+		{Key: "client_bind.password", Pattern: "profile.<name>.client_bind.password", Value: `"***"`, Origin: api.OriginFile, Secret: true, Level3: true},
+		{Key: "client_bind.password_file", Pattern: "profile.<name>.client_bind.password_file", Value: `"/run/secrets/x"`, Origin: api.OriginFile, Level3: true},
+		{Key: "honeytokens", Pattern: "profile.<name>.honeytokens", Value: `["cn=trap,dc=example,dc=org"]`, Origin: api.OriginFile, Level3: true},
 	}
-	page := func() string {
+	unset := []api.Setting{
+		set[0],
+		{Key: "client_bind.password", Pattern: "profile.<name>.client_bind.password", Origin: api.OriginDefault, Secret: true, Level3: true, Empty: true},
+		{Key: "client_bind.password_file", Pattern: "profile.<name>.client_bind.password_file", Origin: api.OriginDefault, Level3: true, Empty: true},
+		{Key: "honeytokens", Pattern: "profile.<name>.honeytokens", Origin: api.OriginDefault, Level3: true, Empty: true},
+	}
+	page := func() (string, []api.Setting) {
 		r := e.as(ls[0], http.MethodGet, "apps/chat", nil)
 		if r.status != http.StatusOK {
 			t.Fatalf("app: %d %s", r.status, r.body)
 		}
-		return string(r.body)
+		var out struct {
+			Settings []api.Setting `json:"settings"`
+		}
+		if err := json.Unmarshal(r.body, &out); err != nil {
+			t.Fatal(err)
+		}
+		return string(r.body), out.Settings
 	}
-	body := page()
-	for _, leak := range []string{"client_bind.password", "/run/secrets", "honeytokens", "cn=trap", "***"} {
+	p.settings = set
+	body, withValues := page()
+	for _, leak := range []string{"/run/secrets", "cn=trap", "***", api.OriginFile + `","secret`} {
 		if strings.Contains(body, leak) {
 			t.Errorf("without the permission the page has %s", leak)
 		}
 	}
-	if !strings.Contains(body, `"listen"`) {
-		t.Errorf("the page lost an ordinary key: %s", body)
+	want := []api.Setting{set[0],
+		{Key: "client_bind.password", Pattern: "profile.<name>.client_bind.password", Level3: true, Hidden: true},
+		{Key: "client_bind.password_file", Pattern: "profile.<name>.client_bind.password_file", Level3: true, Hidden: true},
+		{Key: "honeytokens", Pattern: "profile.<name>.honeytokens", Level3: true, Hidden: true},
 	}
+	if !reflect.DeepEqual(withValues, want) {
+		t.Errorf("without the permission:\n got %+v\nwant %+v", withValues, want)
+	}
+	p.settings = unset
+	if _, without := page(); !reflect.DeepEqual(without, withValues) {
+		t.Errorf("the page tells a set key from a key that is not set:\n set %+v\nunset %+v", withValues, without)
+	}
+	p.settings = set
 	if _, err := e.s.ApproveRequest(context.Background(), e.askCode(ls[0]), 0, "ipc"); err != nil {
 		t.Fatal(err)
 	}
-	body = page()
+	body, _ = page()
 	for _, want := range []string{"client_bind.password_file", "/run/secrets/x", "cn=trap"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("with the permission the page lacks %s", want)
 		}
 	}
-	if strings.Contains(body, "***") {
-		t.Error("a secret has a value")
+	if strings.Contains(body, "***") || strings.Contains(body, `"hidden"`) {
+		t.Error("with the permission a secret has a value or a key is hidden")
 	}
 }
 

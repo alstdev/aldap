@@ -127,22 +127,11 @@ func withPermit(target, why string) string {
 	return target + sep + "permit=" + why
 }
 
-// configKeyView is one key of the configuration in force.
-type configKeyView struct {
-	Key, Value, Origin string
-	// Secret shows that the key is set, never its value.
-	Secret bool
-	// EditHref leads to the page that changes the key; empty when the
-	// console cannot. Console marks a value given in the console, which
-	// can return to the value of the file.
-	EditHref string
-	Console  bool
-}
-
-// configGroup is the keys of one section of the configuration.
+// configGroup is the keys of one section of the configuration with the
+// hint of the section.
 type configGroup struct {
-	ID, Name string
-	Keys     []configKeyView
+	ID, Name, Hint string
+	Keys           []keyRow
 }
 
 // configPage is the data of the page of the configuration in force
@@ -196,25 +185,31 @@ func (h *Handler) config(w http.ResponseWriter, r *http.Request) {
 		p.Warnings = append(p.Warnings, issueText(is))
 	}
 	for _, k := range view.Keys {
-		v := configKeyView{Key: k.Key, Value: k.Value, Secret: k.Secret, Origin: p.T("apps.origin.default"), Console: k.Origin == core.OriginConsole && k.Edit == k.Key}
+		v := p.keyRowOf(k.Key, k.Pattern, k.Value, k.Origin, k.Secret, k.Empty, false)
+		v.Console = k.Origin == core.OriginConsole && k.Edit == k.Key
 		if k.Edit != "" {
 			v.EditHref = editHref(k.Edit)
-		}
-		if v.Secret {
-			v.Value = ""
-		}
-		if key, ok := originKeys[k.Origin]; ok {
-			v.Origin = p.T(key)
 		}
 		name, _, _ := strings.Cut(k.Key, ".")
 		name, _, _ = strings.Cut(name, "[")
 		if n := len(p.Groups); n == 0 || p.Groups[n-1].Name != name {
-			p.Groups = append(p.Groups, configGroup{ID: fmt.Sprintf("cg-%d", n), Name: name})
+			p.Groups = append(p.Groups, configGroup{ID: fmt.Sprintf("cg-%d", n), Name: name, Hint: p.keyHint(sectionPattern(k.Pattern))})
 		}
 		g := &p.Groups[len(p.Groups)-1]
 		g.Keys = append(g.Keys, v)
 	}
 	h.render.Render(w, http.StatusOK, "config", p)
+}
+
+// sectionPattern is the pattern of the section of a key: server for
+// server.mode, profile.<name> for profile.<name>.cache.ttl.
+func sectionPattern(pattern string) string {
+	head, rest, _ := strings.Cut(pattern, ".")
+	head, _, _ = strings.Cut(head, "[")
+	if strings.HasPrefix(rest, "<name>") {
+		return head + ".<name>"
+	}
+	return head
 }
 
 // issueText is one finding of the check as aldap check prints it.

@@ -134,10 +134,15 @@ func (c *Client) AdminPermitRequest(ctx context.Context, who Caller, kind, chall
 
 // ConfigKey is one key of the configuration in force.
 type ConfigKey struct {
-	Key    string `json:"key"`
-	Value  string `json:"value,omitempty"`
-	Origin string `json:"origin,omitempty"`
-	Secret bool   `json:"secret,omitempty"`
+	Key string `json:"key"`
+	// Pattern is the key as the documentation of the configuration names
+	// it: the key of its hint.
+	Pattern string `json:"pattern,omitempty"`
+	Value   string `json:"value,omitempty"`
+	Origin  string `json:"origin,omitempty"`
+	Secret  bool   `json:"secret,omitempty"`
+	// Empty marks a key with no value in force; a secret that is not set.
+	Empty bool `json:"empty,omitempty"`
 	// Edit is the key the console changes for this one; empty when it
 	// cannot.
 	Edit string `json:"edit,omitempty"`

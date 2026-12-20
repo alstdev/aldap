@@ -7,6 +7,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -869,6 +870,90 @@ func (c *controller) DirInfo() webapi.DirInfo {
 
 // Settings implements webapi.Panel.
 func (c *controller) Settings() (webapi.Settings, error) {
+	out, err := c.settings()
+	if err == nil {
+		out.Origins = settingOrigins(c.daemon().cfg, out)
+	}
+	return out, err
+}
+
+// settingOrigins says where the value in force of each key of the groups
+// of console_edit comes from (SPEC §33.10): the console for a value it
+// saved in a group it may change, else the file or the environment; a
+// key that is not named has its default.
+func settingOrigins(cfg *config.Config, s webapi.Settings) map[string]string {
+	out := map[string]string{}
+	for _, k := range cfg.ViewAll() {
+		if k.Origin == "" {
+			continue
+		}
+		if ck, err := cfg.LookupKey(k.Key); err == nil && ck.Class == config.KeyGroup {
+			out[k.Key] = k.Origin
+		}
+	}
+	editable := map[string]bool{}
+	for _, g := range s.Editable {
+		editable[g] = true
+	}
+	stored := func(group, key string) {
+		if editable[group] {
+			out[key] = config.OriginConsole
+		}
+	}
+	if s.Link.StoredS != nil {
+		stored(config.GroupLink, keyLinkTTL)
+	}
+	if p := s.Policy; p != nil {
+		for k := range jsonKeys(p.Stored) {
+			stored(config.GroupPolicy, keyPolicyPrefix+strings.TrimSuffix(k, "_s"))
+		}
+	}
+	if p := s.Page; p != nil {
+		for k := range jsonKeys(p.Stored.Generator) {
+			stored(config.GroupGenerator, keyGeneratorPrefix+k)
+		}
+		for k := range jsonKeys(p.Stored) {
+			switch k {
+			case "generator":
+			case "subtitle_uk", "subtitle_en":
+				stored(config.GroupPortal, "web.portal.subtitle."+strings.TrimPrefix(k, "subtitle_"))
+			default:
+				stored(config.GroupPortal, "web.portal."+k)
+			}
+		}
+	}
+	if p := s.Privacy; p != nil {
+		for k := range jsonKeys(p.Stored) {
+			if k != "days" {
+				stored(config.GroupPrivacy, keyPrivacyPrefix+k)
+			}
+		}
+		for k := range p.Stored.Days {
+			stored(config.GroupPrivacy, keyPrivacyPrefix+k)
+		}
+	}
+	return out
+}
+
+// jsonKeys are the names of the fields v sends in JSON: the values saved
+// in the console.
+func jsonKeys(v any) map[string]bool {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil
+	}
+	var m map[string]json.RawMessage
+	if json.Unmarshal(b, &m) != nil {
+		return nil
+	}
+	out := make(map[string]bool, len(m))
+	for k := range m {
+		out[k] = true
+	}
+	return out
+}
+
+func (c *controller) settings() (webapi.Settings, error) {
 	d := c.daemon()
 	v := d.state.vault
 	configured := vaultSettings(d.cfg.Vault)

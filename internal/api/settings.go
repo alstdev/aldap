@@ -44,6 +44,11 @@ type Settings struct {
 	// Privacy holds the settings of personal data (vault and standalone,
 	// SPEC §27).
 	Privacy *PrivacySettings `json:"privacy,omitempty"`
+	// Origins says where the value in force of each key of the groups
+	// comes from (SPEC §33.10): console for a value saved in a group the
+	// console may change, else file or environment; a key that is not in
+	// it has its default.
+	Origins map[string]string `json:"origins,omitempty"`
 }
 
 // NTHashSettings is the state of [vault.nt_hash]; never a hash.

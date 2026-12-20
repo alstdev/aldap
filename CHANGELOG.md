@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.56.0]
+- Stage 34f: the settings pages show every key (SPEC §33.10). «Configuration of the service» and the page of an application list every key, set or not, with its value, where it comes from and a short hint of what it means; a key with no value is «Not set», a secret «Set» or «Not set». Each table of «Configuration of the service» has its hint too.
+- Without the permission of the server a key of secrets, files of secrets or trap accounts on the page of an application shows its name and hint only, the same whether it is set or not.
+- «Settings» says under every value where it comes from: the configuration file, an environment variable, the console or the default.
+- The hints of the keys of the configuration are in both catalogs; a test checks that every key has one in English and Ukrainian.
+- API: `GET /v1/web/admin/config` gives every key with `pattern` and `empty`; `GET /v1/web/admin/apps/{profile}` gives every key of the profile with `pattern`, `empty` and `hidden`; `GET settings` gives `origins`.
+
 ## [0.55.0]
 - Stage 34e: the remaining actions of the admin console (SPEC §33.3, §33.8). «Settings» can read the configuration file again and download the diagnostic file; «Overview» can make a copy of the store now and ask for the second key half of the store once more; «Administrators» can cancel a console link that is not used yet.
 - «Recording of requests», opened from the page of an application, starts and stops the recording, lists its files by number, downloads a file and replays it against the application, showing what differs. The recording, its files and the replay need the permission of the server; a download also needs a fresh 2FA code.

@@ -936,7 +936,7 @@ func TestSettings_States(t *testing.T) {
 	e.signIn()
 	r := e.get(pathSettings)
 	for _, want := range []string{
-		`<dt><span class="strong">Shortest password</span><span class="small muted">A new password must have at least this many characters.</span></dt>`,
+		`<dt><span class="strong">Shortest password</span><span class="small muted">A new password must have at least this many characters.</span><span class="small muted">Default value</span></dt>`,
 		`<dd>15 characters</dd>`, `<dd>128 characters</dd>`, `<dd>5 previous passwords</dd>`, `<dd>30 minutes</dd>`,
 		`<dd>Words</dd>`, `<dd>5</dd>`, `<dd>20 characters</dd>`, `<dd>Example Org</dd>`, `<dd>help@example.org</dd>`,
 	} {

@@ -2,6 +2,16 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 34f: сторінки налаштувань з усіма ключами, версія 0.56.0 (2026-12-20)
+- Конфіг: `Config.ViewAll` і `Profile.AllSettings` — усі ключі з шаблоном docs/config.md (`pattern`) і позначкою `empty`; `View` і `Settings` без змін (версія конфігурації чернеток, `GET /v1/profiles/{name}`).
+- Ядро: «Конфігурація сервісу» на `ViewAll`; сторінка застосунку на `AllSettings`; `GET settings` додає `origins` (`settingOrigins`).
+- Веб API: без дозволу ключ рівня 3 на сторінці застосунку — лише `key`, `pattern`, `level3`, `hidden`, однаково для заданого й незаданого.
+- Консоль: спільні клітинки ключа (`key-cells`, `keyrows.go`), підказка таблиці в «Конфігурації сервісу», походження під кожним полем «Налаштувань»; макети `admin-app`, `admin-settings-privacy` оновлено.
+- Каталоги: 449 підказок `[keyhint]` en/uk за шаблоном ключа.
+- Тести: `TestKeyHints_Complete`, `TestView_AllKeys`, `TestProfile_AllSettings`, `TestSettings_Origins`, `TestSettingOrigins`, `TestConfigPage_Hints`, оновлено `TestAppPage_Level3`, `TestStage34b_ServerPermission`.
+- Stage 34 завершено; лишається BLOCKED: перевірка захисту сесії на Chrome 109, Firefox 115, Safari 16 і в приватних вікнах (ручний чекліст `docs/web.md`, кроки 14–17).
+- Далі: Stage 35 — блокування за неактивність і в межах застосунку.
+
 ## Stage 34e: решта дій консолі, версія 0.55.0 (2026-12-20)
 - Дії над сервісом (`internal/webapi/service.go`, консоль `internal/web/admin/service.go`): перезавантаження конфігурації, копія сховища зараз (`store.RunNow`, `aldapctl store backup-now`, `POST /v1/store/backup`), повторний запит половини ключа сховища (рівень 3), скасування посилання адміністратора.
 - Запис запитів (`internal/webapi/recording.go`, `cmd/aldap/recording.go`, сторінка `/apps/record`): стан, файли за номером, завантаження (свіжий код 2FA), відтворення до 500 пошуків; журнал дій з персональними даними — `export` і `view`.

@@ -79,14 +79,14 @@ func (c *controller) RevokeAll(by string) int {
 	return w.RevokeAll(by)
 }
 
-// ConfigView implements webapi.Panel: the configuration in force with
-// the origin of every key and the findings of the check aldap check makes
-// (SPEC §33.3). A secret shows only that it is set.
+// ConfigView implements webapi.Panel: every key of the configuration in
+// force with its origin and the findings of the check aldap check makes
+// (SPEC §33.3, §33.10). A secret shows only whether it is set.
 func (c *controller) ConfigView() (webapi.ConfigView, error) {
 	d := c.daemon()
 	cfg, file := d.cfg, d.fileConfig()
 	rep := config.Validator{Secrets: c.o.Secrets}.Validate(cfg)
-	keys := cfg.View()
+	keys := cfg.ViewAll()
 	for i := range keys {
 		key, _, _ := strings.Cut(keys[i].Key, "[")
 		if _, err := file.ConsoleKey(key); err == nil {

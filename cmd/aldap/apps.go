@@ -156,6 +156,17 @@ func (d *daemon) peopleOf(name string) *int {
 // for them, and the web API shows them with the permission of the server
 // only (SPEC §33.3).
 func (d *daemon) profileSettings(name string, p *config.Profile, decoys bool) []api.Setting {
+	return d.settingsOf(name, p, decoys, p.Settings())
+}
+
+// consoleSettings lists every key of the profile for the page of the
+// application in the console (SPEC §33.10); the web API hides the keys of
+// level 3 without the permission of the server.
+func (d *daemon) consoleSettings(name string, p *config.Profile) []api.Setting {
+	return d.settingsOf(name, p, true, p.AllSettings())
+}
+
+func (d *daemon) settingsOf(name string, p *config.Profile, decoys bool, settings []config.ProfileSetting) []api.Setting {
 	var console *api.Setting
 	if v := d.state.vault; v != nil && v.pw != nil && v.own == nil && !v.Locked() && p.Auth == "local" && d.fileConfig().ConsoleMayEdit(name) {
 		if t, ok, err := v.pw.TransitionOverride(name); err == nil && ok {
@@ -163,8 +174,12 @@ func (d *daemon) profileSettings(name string, p *config.Profile, decoys bool) []
 		}
 	}
 	out := []api.Setting{}
-	for _, s := range p.Settings() {
+	for _, s := range settings {
 		if console != nil && s.Key == console.Key {
+			// The value of the console takes the place of the key.
+			console.Pattern = s.Pattern
+			out = append(out, *console)
+			console = nil
 			continue
 		}
 		origin := s.Origin
@@ -175,7 +190,7 @@ func (d *daemon) profileSettings(name string, p *config.Profile, decoys bool) []
 		if s.Decoy && !decoys {
 			value = `"***"`
 		}
-		out = append(out, api.Setting{Key: s.Key, Value: value, Origin: origin, Secret: s.Secret, Level3: s.Level3})
+		out = append(out, api.Setting{Key: s.Key, Value: value, Origin: origin, Secret: s.Secret, Level3: s.Level3, Pattern: s.Pattern, Empty: s.Empty})
 	}
 	if console != nil {
 		out = append(out, *console)
@@ -393,7 +408,7 @@ func (c *controller) AppPage(name string) (webapi.AppPage, error) {
 	if p, ok := c.daemon().cfg.Profiles[name]; ok {
 		// The web API drops the rows of level 3 without the permission
 		// of the server.
-		settings = c.daemon().profileSettings(name, p, true)
+		settings = c.daemon().consoleSettings(name, p)
 	}
 	return webapi.AppPage{App: app, Settings: settings, Selection: view.Selection, Fields: view.Fields, TechLogin: view.TechLogin,
 		Console: c.daemon().appConsole(name)}, nil

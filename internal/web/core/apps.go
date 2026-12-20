@@ -44,6 +44,14 @@ type AppSetting struct {
 	// Level3 marks a key the core shows only with the permission of the
 	// server (SPEC §33.3).
 	Level3 bool `json:"level3,omitempty"`
+	// Pattern is the key as the documentation of the configuration names
+	// it: the key of its hint.
+	Pattern string `json:"pattern,omitempty"`
+	// Empty marks a key with no value in force.
+	Empty bool `json:"empty,omitempty"`
+	// Hidden marks a key of level 3 without the permission of the server:
+	// only its name is known (SPEC §33.10).
+	Hidden bool `json:"hidden,omitempty"`
 }
 
 // Selection describes who an application includes.

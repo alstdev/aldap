@@ -15,14 +15,23 @@ type KeyView struct {
 	// Key is the dotted key; an array of tables names its elements
 	// key[i].
 	Key string `json:"key"`
+	// Pattern is the key as docs/config.md names it
+	// (profile.<name>.cache.ttl, events.webhook[].url): the key of its
+	// hint. Only ViewAll fills it.
+	Pattern string `json:"pattern,omitempty"`
 	// Value is the value as JSON text; empty for a secret.
 	Value string `json:"value,omitempty"`
 	// Origin is OriginFile, OriginEnvironment, OriginConsole, or "" for a
 	// default.
 	Origin string `json:"origin,omitempty"`
 	// Secret marks a secret given in the file or the environment: only
-	// that it is set is shown.
+	// that it is set is shown. In ViewAll it marks every key of the type
+	// secret, and Empty a secret that is not set.
 	Secret bool `json:"secret,omitempty"`
+	// Empty marks a key with no value in force (ViewAll only): an empty
+	// text or list, a key of a table the configuration does not have, an
+	// empty array of tables or table of names.
+	Empty bool `json:"empty,omitempty"`
 	// Edit is the key the console gives a value to change this one (SPEC
 	// §33.6): the key itself, or the whole array of tables of an element;
 	// empty when the console cannot change it. The view itself leaves it
@@ -36,12 +45,40 @@ type KeyView struct {
 // names of secret files and variables, the trap accounts and the
 // networks are shown as they are, for the permission of the server only.
 func (c *Config) View() []KeyView {
-	var out []KeyView
-	c.viewStruct(reflect.ValueOf(c).Elem(), "", &out)
-	return out
+	w := viewWalk{c: c}
+	w.structKeys(reflect.ValueOf(c).Elem(), "", "", false)
+	return w.out
 }
 
-func (c *Config) viewStruct(v reflect.Value, prefix string, out *[]KeyView) {
+// ViewAll lists every key of the configuration in the order of the model
+// (SPEC §33.10), each with its pattern: View's keys and the keys with an
+// empty default, the secrets that are not set, the keys of the tables the
+// configuration does not have, and one key for an empty array of tables
+// or table of names.
+func (c *Config) ViewAll() []KeyView {
+	w := viewWalk{c: c, all: true}
+	w.structKeys(reflect.ValueOf(c).Elem(), "", "", false)
+	return w.out
+}
+
+// viewWalk is one walk of View or ViewAll.
+type viewWalk struct {
+	c   *Config
+	all bool
+	out []KeyView
+}
+
+func (w *viewWalk) add(k KeyView) {
+	if !w.all {
+		k.Pattern = ""
+	}
+	w.out = append(w.out, k)
+}
+
+// structKeys lists the keys of the struct v; path and pattern are the
+// key and its pattern so far. absent marks a table the configuration
+// does not have: every key of it is empty.
+func (w *viewWalk) structKeys(v reflect.Value, path, pattern string, absent bool) {
 	t := v.Type()
 	for i := range t.NumField() {
 		f := t.Field(i)
@@ -56,36 +93,58 @@ func (c *Config) viewStruct(v reflect.Value, prefix string, out *[]KeyView) {
 		if key == "" || key == "-" {
 			continue
 		}
-		c.viewValue(v.Field(i), prefix+key, out)
+		w.value(v.Field(i), path+key, pattern+key, absent)
 	}
 }
 
-func (c *Config) viewValue(v reflect.Value, path string, out *[]KeyView) {
+func (w *viewWalk) value(v reflect.Value, path, pattern string, absent bool) {
 	switch {
 	case v.Type() == inlineType:
-		if v.String() != "" || c.originOf(path) != "" {
-			*out = append(*out, KeyView{Key: path, Origin: c.originOf(path), Secret: true})
+		origin := w.origin(path, absent)
+		switch {
+		case v.String() != "" || origin != "":
+			w.add(KeyView{Key: path, Pattern: pattern, Origin: origin, Secret: true})
+		case w.all:
+			w.add(KeyView{Key: path, Pattern: pattern, Secret: true, Empty: true})
 		}
 	case v.Kind() == reflect.Pointer && v.Type().Elem().Kind() == reflect.Struct && !envSettable(v.Type().Elem()):
-		if !v.IsNil() {
-			c.viewStruct(v.Elem(), path+".", out)
+		switch {
+		case !v.IsNil():
+			w.structKeys(v.Elem(), path+".", pattern+".", absent)
+		case w.all:
+			w.structKeys(reflect.Zero(v.Type().Elem()), path+".", pattern+".", true)
 		}
 	case v.Kind() == reflect.Map && v.Type().Key().Kind() == reflect.String:
-		c.viewMap(v, path, out)
+		w.mapKeys(v, path, pattern, absent)
 	case v.Kind() == reflect.Slice && v.Type().Elem().Kind() == reflect.Struct && !envSettable(v.Type().Elem()):
 		for j := range v.Len() {
-			c.viewStruct(v.Index(j), path+"["+strconv.Itoa(j)+"].", out)
+			w.structKeys(v.Index(j), path+"["+strconv.Itoa(j)+"].", pattern+"[].", absent)
+		}
+		if v.Len() == 0 && w.all {
+			w.add(KeyView{Key: path, Pattern: pattern + "[]", Origin: w.origin(path, absent), Empty: true})
 		}
 	case v.Kind() == reflect.Struct && !envSettable(v.Type()):
-		c.viewStruct(v, path+".", out)
+		w.structKeys(v, path+".", pattern+".", absent)
 	default:
-		c.viewLeaf(v, path, out)
+		w.leaf(v, path, pattern, absent)
 	}
 }
 
-// viewMap lists a map of named tables or values in the order of the
-// names.
-func (c *Config) viewMap(v reflect.Value, path string, out *[]KeyView) {
+// mapKeys lists a map of named tables or values in the order of the
+// names. An entry of a table of values has the pattern of the table.
+func (w *viewWalk) mapKeys(v reflect.Value, path, pattern string, absent bool) {
+	et := v.Type().Elem()
+	named := et.Kind() == reflect.Pointer && et.Elem().Kind() == reflect.Struct && !envSettable(et.Elem()) ||
+		et.Kind() == reflect.Struct && !envSettable(et)
+	if v.Len() == 0 {
+		switch {
+		case named && w.all:
+			w.add(KeyView{Key: path, Pattern: pattern + ".<name>", Empty: true})
+		case !named && w.all:
+			w.leaf(v, path, pattern, absent)
+		}
+		return
+	}
 	names := make([]string, 0, v.Len())
 	for _, k := range v.MapKeys() {
 		names = append(names, k.String())
@@ -96,19 +155,25 @@ func (c *Config) viewMap(v reflect.Value, path string, out *[]KeyView) {
 		switch {
 		case e.Kind() == reflect.Pointer && e.Type().Elem().Kind() == reflect.Struct && !envSettable(e.Type().Elem()):
 			if !e.IsNil() {
-				c.viewStruct(e.Elem(), path+"."+n+".", out)
+				w.structKeys(e.Elem(), path+"."+n+".", pattern+".<name>.", absent)
 			}
 		case e.Kind() == reflect.Struct && !envSettable(e.Type()):
-			c.viewStruct(e, path+"."+n+".", out)
+			w.structKeys(e, path+"."+n+".", pattern+".<name>.", absent)
+		case e.Type() == inlineType && w.all:
+			w.value(e, path+"."+n, pattern, absent)
 		default:
-			c.viewLeaf(e, path+"."+n, out)
+			w.leaf(e, path+"."+n, pattern, absent)
 		}
 	}
 }
 
-// viewLeaf adds one key unless it has an empty default.
-func (c *Config) viewLeaf(v reflect.Value, path string, out *[]KeyView) {
-	origin := c.originOf(path)
+// leaf adds one key; View leaves out a key with an empty default.
+func (w *viewWalk) leaf(v reflect.Value, path, pattern string, absent bool) {
+	origin := w.origin(path, absent)
+	if w.all {
+		w.leafAll(v, path, pattern, origin, absent)
+		return
+	}
 	if origin == "" && (v.IsZero() || (v.Kind() == reflect.Slice || v.Kind() == reflect.Map) && v.Len() == 0) {
 		return
 	}
@@ -118,11 +183,53 @@ func (c *Config) viewLeaf(v reflect.Value, path string, out *[]KeyView) {
 		}
 		v = v.Elem()
 	}
-	b, err := json.Marshal(v.Interface())
-	if err != nil {
+	if text := jsonText(v); text != "" {
+		w.add(KeyView{Key: path, Value: text, Origin: origin})
+	}
+}
+
+// leafAll adds one key of ViewAll: a key with no value in force is
+// empty.
+func (w *viewWalk) leafAll(v reflect.Value, path, pattern, origin string, absent bool) {
+	if absent || emptyValue(v) {
+		w.add(KeyView{Key: path, Pattern: pattern, Origin: origin, Empty: true})
 		return
 	}
-	*out = append(*out, KeyView{Key: path, Value: string(b), Origin: origin})
+	if v.Kind() == reflect.Pointer {
+		v = v.Elem()
+	}
+	if text := jsonText(v); text != "" {
+		w.add(KeyView{Key: path, Pattern: pattern, Value: text, Origin: origin})
+	}
+}
+
+// emptyValue reports a value that holds nothing: a nil pointer, an empty
+// text, list or table.
+func emptyValue(v reflect.Value) bool {
+	if k := v.Kind(); k == reflect.Pointer {
+		return v.IsNil()
+	} else if k == reflect.String || k == reflect.Slice || k == reflect.Map {
+		return v.Len() == 0
+	}
+	return false
+}
+
+// jsonText is v as JSON text; empty when it does not encode.
+func jsonText(v reflect.Value) string {
+	b, err := json.Marshal(v.Interface())
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+// origin is the origin of a key of the walk; a key of a table the
+// configuration does not have has none.
+func (w *viewWalk) origin(path string, absent bool) string {
+	if absent {
+		return ""
+	}
+	return w.c.originOf(path)
 }
 
 // originOf is the origin of a key of the view: a profile knows the keys

@@ -75,6 +75,8 @@
 {{if .CodeError}}<span class="field-error" id="code-error">{{.CodeError}}</span>{{end}}
 </div>{{end}}
 
+{{define "key-cells"}}<td><code>{{.Key}}</code>{{if .Hint}}<span class="cell-sub">{{.Hint}}</span>{{end}}</td><td>{{if .Note}}<span class="muted">{{.Note}}</span>{{else}}<code class="code-cell">{{.Value}}</code>{{end}}</td><td>{{.Origin}}</td>{{end}}
+
 {{define "parts"}}{{range .}}{{if .Code}}<code>{{.Text}}</code>{{else}}{{.Text}}{{end}}{{end}}{{end}}
 
 {{define "permit"}}{{with .Permit}}{{if .Error}}<div class="alert" role="alert">{{template "icon-alert"}}<span>{{.Error}}</span></div>

@@ -26,6 +26,14 @@ type ProfileSetting struct {
 	// admin console (SPEC §33.3): secrets, the files and variables that
 	// hold them, other paths to files and the trap accounts.
 	Level3 bool
+	// Pattern is the key as docs/config.md names it,
+	// profile.<name>.cache.ttl: the key of its hint. Only AllSettings
+	// fills it.
+	Pattern string
+	// Empty marks a key with no value in force (AllSettings only): an
+	// empty text or list, a secret that is not set, an empty array of
+	// tables or table of names.
+	Empty bool
 }
 
 // decoySettings are the keys of the trap accounts: whoever reads the
@@ -37,13 +45,38 @@ var decoySettings = map[string]bool{"honeytokens": true, "honeytoken_template": 
 // is not empty. Secrets render as "***"; the trap accounts are marked
 // Decoy and keep their values for the caller to hide.
 func (p *Profile) Settings() []ProfileSetting {
-	var out []ProfileSetting
-	p.walkSettings(reflect.ValueOf(p).Elem(), "", &out)
-	for i := range out {
-		s := &out[i]
-		s.Level3 = s.Secret || s.Decoy || isFileKey(s.Key) || isSecretSource(p, s.Key)
+	w := settingsWalk{p: p}
+	w.structKeys(reflect.ValueOf(p).Elem(), "", "")
+	return w.marked()
+}
+
+// AllSettings lists every key of the profile in the order of the model
+// (SPEC §33.10), each with its pattern: the keys Settings lists, the keys
+// with an empty default and the secrets that are not set, and one key
+// for an empty array of tables or table of names. A secret has no value.
+func (p *Profile) AllSettings() []ProfileSetting {
+	w := settingsWalk{p: p, all: true}
+	w.structKeys(reflect.ValueOf(p).Elem(), "", profilePattern)
+	return w.marked()
+}
+
+// profilePattern is the pattern of the keys of a profile.
+const profilePattern = "profile.<name>."
+
+// settingsWalk is one walk of Settings or AllSettings.
+type settingsWalk struct {
+	p   *Profile
+	all bool
+	out []ProfileSetting
+}
+
+// marked sets the marks of level 3 on the keys of the walk.
+func (w *settingsWalk) marked() []ProfileSetting {
+	for i := range w.out {
+		s := &w.out[i]
+		s.Level3 = s.Secret || s.Decoy || isFileKey(s.Key) || isSecretSource(w.p, s.Key)
 	}
-	return out
+	return w.out
 }
 
 // isFileKey reports a key that names a file or a directory on the server
@@ -88,7 +121,7 @@ func settingValue(v reflect.Value, key string) (reflect.Value, bool) {
 	return v, true
 }
 
-func (p *Profile) walkSettings(v reflect.Value, prefix string, out *[]ProfileSetting) {
+func (w *settingsWalk) structKeys(v reflect.Value, prefix, pattern string) {
 	t := v.Type()
 	for i := range t.NumField() {
 		f := t.Field(i)
@@ -100,28 +133,61 @@ func (p *Profile) walkSettings(v reflect.Value, prefix string, out *[]ProfileSet
 		fv := v.Field(i)
 		switch {
 		case decoySettings[path]:
-			if !fv.IsZero() {
-				b, err := json.Marshal(fv.Interface())
-				if err == nil {
-					*out = append(*out, ProfileSetting{Key: path, Value: string(b), Origin: p.originOf(path), Decoy: true})
-				}
-			}
+			w.decoy(fv, path, pattern+key)
 		case fv.Kind() == reflect.Map && fv.Type().Key().Kind() == reflect.String:
-			p.walkMap(fv, path, out)
+			w.mapKeys(fv, path, pattern+key)
 		case fv.Kind() == reflect.Slice && fv.Type().Elem().Kind() == reflect.Struct:
 			for j := range fv.Len() {
-				p.walkSettings(fv.Index(j), path+"["+strconv.Itoa(j)+"].", out)
+				w.structKeys(fv.Index(j), path+"["+strconv.Itoa(j)+"].", pattern+key+"[].")
+			}
+			if fv.Len() == 0 && w.all {
+				w.add(ProfileSetting{Key: path, Pattern: pattern + key + "[]", Origin: w.p.originOf(path), Empty: true})
 			}
 		case fv.Kind() == reflect.Struct && !envSettable(fv.Type()):
-			p.walkSettings(fv, path+".", out)
+			w.structKeys(fv, path+".", pattern+key+".")
 		default:
-			p.leaf(fv, path, out)
+			w.leaf(fv, path, pattern+key)
 		}
 	}
 }
 
-// walkMap lists a table by its sorted names.
-func (p *Profile) walkMap(m reflect.Value, path string, out *[]ProfileSetting) {
+func (w *settingsWalk) add(s ProfileSetting) {
+	if !w.all {
+		s.Pattern = ""
+	}
+	w.out = append(w.out, s)
+}
+
+// decoy adds a key of the trap accounts with its value, which only the
+// permission of the server may show.
+func (w *settingsWalk) decoy(v reflect.Value, path, pattern string) {
+	if v.IsZero() || w.all && (v.Kind() == reflect.Slice || v.Kind() == reflect.Map) && v.Len() == 0 {
+		if w.all {
+			w.add(ProfileSetting{Key: path, Pattern: pattern, Origin: w.p.originOf(path), Decoy: true, Empty: true})
+		}
+		return
+	}
+	b, err := json.Marshal(v.Interface())
+	if err == nil {
+		w.add(ProfileSetting{Key: path, Pattern: pattern, Value: string(b), Origin: w.p.originOf(path), Decoy: true})
+	}
+}
+
+// mapKeys lists a table by its sorted names. An entry of a table of
+// values has the pattern of the table.
+func (w *settingsWalk) mapKeys(m reflect.Value, path, pattern string) {
+	if m.Len() == 0 && w.all {
+		et := m.Type().Elem()
+		if et.Kind() == reflect.Pointer {
+			et = et.Elem()
+		}
+		s := ProfileSetting{Key: path, Pattern: pattern, Origin: w.p.originOf(path), Empty: true}
+		if et.Kind() == reflect.Struct && !envSettable(et) {
+			s.Pattern += ".<name>"
+		}
+		w.add(s)
+		return
+	}
 	names := make([]string, 0, m.Len())
 	for _, k := range m.MapKeys() {
 		names = append(names, k.String())
@@ -133,17 +199,23 @@ func (p *Profile) walkMap(m reflect.Value, path string, out *[]ProfileSetting) {
 			e = e.Elem()
 		}
 		if e.Kind() == reflect.Struct && !envSettable(e.Type()) {
-			p.walkSettings(e, path+"."+n+".", out)
+			w.structKeys(e, path+"."+n+".", pattern+".<name>.")
 			continue
 		}
-		p.leaf(e, path+"."+n, out)
+		w.leaf(e, path+"."+n, pattern)
 	}
 }
 
-// leaf adds one key unless it has an empty default.
-func (p *Profile) leaf(v reflect.Value, path string, out *[]ProfileSetting) {
-	origin := p.originOf(path)
-	if origin == "" && (v.IsZero() || (v.Kind() == reflect.Slice || v.Kind() == reflect.Map) && v.Len() == 0) {
+// leaf adds one key; Settings leaves out a key with an empty default.
+func (w *settingsWalk) leaf(v reflect.Value, path, pattern string) {
+	origin := w.p.originOf(path)
+	secret := v.Type() == inlineType
+	empty := emptyValue(v)
+	if w.all && (empty || secret) {
+		w.add(ProfileSetting{Key: path, Pattern: pattern, Origin: origin, Secret: secret, Empty: empty})
+		return
+	}
+	if !w.all && origin == "" && (v.IsZero() || (v.Kind() == reflect.Slice || v.Kind() == reflect.Map) && v.Len() == 0) {
 		return
 	}
 	if v.Kind() == reflect.Pointer {
@@ -156,7 +228,7 @@ func (p *Profile) leaf(v reflect.Value, path string, out *[]ProfileSetting) {
 	if err != nil {
 		return
 	}
-	*out = append(*out, ProfileSetting{Key: path, Value: string(b), Origin: origin, Secret: v.Type() == inlineType})
+	w.add(ProfileSetting{Key: path, Pattern: pattern, Value: string(b), Origin: origin, Secret: secret})
 }
 
 // originOf is the origin of a key; the file names the keys of an array

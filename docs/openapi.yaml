@@ -453,9 +453,11 @@ components:
       required: [key]
       properties:
         key: { type: string, description: "the dotted key; an element of an array of tables is key[i]" }
+        pattern: { type: string, description: "the key as docs/config.md names it (profile.<name>.cache.ttl, events.webhook[].url): the key of its hint (SPEC §33.10)" }
         value: { type: string, description: the value as JSON text; absent for a secret }
         origin: { type: string, enum: [file, environment, console], description: absent for a default }
-        secret: { type: boolean, description: "a secret: only that it is set is shown, never the value" }
+        secret: { type: boolean, description: "a secret: only whether it is set is shown, never the value" }
+        empty: { type: boolean, description: "no value in force: an empty text or list, a key of a table the file does not have, an empty array of tables or table of names; a secret that is not set" }
         edit: { type: string, description: "the key the console gives a value to change this one: the key itself or the whole array of tables of an element (SPEC §33.6); absent when the console cannot change it" }
     ConfigIssue:
       type: object
@@ -799,9 +801,12 @@ components:
       properties:
         key: { type: string, description: "a key of profile.<name>, dotted" }
         value: { type: string, description: "the value as JSON text; a secret is \"***\" (the web API: empty), the trap accounts are \"***\" outside the web API" }
-        origin: { type: string, enum: [file, environment, default, console] }
+        origin: { type: string, enum: [file, environment, default, console], description: "empty for a hidden key of the web API" }
         secret: { type: boolean, description: a secret; its value is never shown }
         level3: { type: boolean, description: "the admin console shows the key with the permission of the server only (SPEC §33.3): a secret, the file or the variable that holds one, another path to a file, the trap accounts" }
+        pattern: { type: string, description: "the web API only: the key as docs/config.md names it (profile.<name>.cache.ttl), the key of its hint" }
+        empty: { type: boolean, description: "the web API only: the key has no value in force" }
+        hidden: { type: boolean, description: "the web API only: a key of level 3 without the permission of the server; key, pattern and level3 only, value and origin empty (SPEC §33.10)" }
     SelectionSearch:
       type: object
       required: [base]
@@ -1219,6 +1224,10 @@ components:
             group: { type: string, description: the group whose members get an NT hash }
             accounts: { type: integer, description: accounts with an NT hash }
         privacy: { $ref: "#/components/schemas/PrivacySettings" }
+        origins:
+          type: object
+          additionalProperties: { type: string, enum: [console, file, environment] }
+          description: "where the value in force of each key of the groups comes from, by the key of the configuration (vault.policy.min_length): console for a value stored in a group the console may change, else file or environment; a key that is not in it has its default (SPEC §33.10)"
     WebSettingsRequest:
       type: object
       description: The full set of stored values; an absent value goes back to the configuration.

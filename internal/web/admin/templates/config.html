@@ -28,12 +28,12 @@
 {{end}}{{if not (or .Errors .Warnings)}}<span class="muted">{{.T "config.check.clean"}}</span>
 {{end}}</section>
 {{range .Groups}}<section class="section" aria-labelledby="{{.ID}}">
-<h2 id="{{.ID}}"><code>{{.Name}}</code></h2>
+<div class="section-head"><h2 id="{{.ID}}"><code>{{.Name}}</code></h2>{{if .Hint}}<span class="small muted">{{.Hint}}</span>{{end}}</div>
 <div class="table-box">
 <table class="table-wide">
 <thead><tr><th scope="col">{{$.T "apps.settings.key"}}</th><th scope="col">{{$.T "apps.settings.value"}}</th><th scope="col">{{$.T "apps.logins.origin"}}</th><th scope="col">{{$.T "dir.col.actions"}}</th></tr></thead>
 <tbody>
-{{range .Keys}}<tr><td><code>{{.Key}}</code></td><td>{{if .Secret}}<span class="muted">{{$.T "apps.settings.set"}}</span>{{else}}<code class="code-cell">{{.Value}}</code>{{end}}</td><td>{{.Origin}}</td><td>{{if .EditHref}}<a class="link" href="{{.EditHref}}" aria-label="{{$.T "draft.edit.link_label" "key" .Key}}">{{$.T "draft.edit.link"}}</a>{{end}}</td></tr>
+{{range .Keys}}<tr>{{template "key-cells" .}}<td>{{if .EditHref}}<a class="link" href="{{.EditHref}}" aria-label="{{$.T "draft.edit.link_label" "key" .Key}}">{{$.T "draft.edit.link"}}</a>{{end}}</td></tr>
 {{end}}</tbody>
 </table>
 </div>

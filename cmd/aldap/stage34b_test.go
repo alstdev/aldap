@@ -39,8 +39,9 @@ func TestStage34b_ServerPermission(t *testing.T) {
 	status, raw := p.do(t, http.MethodGet, "config", em, nil, nil)
 	want(t, "view without the permission", status, raw, http.StatusForbidden, "permit_required")
 
-	// Without the permission: no row of level 3, and the test of the
-	// application raises the alarm of the trap with the name of the
+	// Without the permission: a key of level 3 is there by its name and
+	// pattern only, whether it is set or not (SPEC §33.10), and the test
+	// of the application raises the alarm of the trap with the name of the
 	// administrator without telling the decoy.
 	var page webapi.AppPage
 	status, raw = p.do(t, http.MethodGet, "apps/app", em, nil, &page)
@@ -49,9 +50,16 @@ func TestStage34b_ServerPermission(t *testing.T) {
 	if strings.Contains(raw, "h.petrenko") || strings.Contains(raw, "ALDAP_TEST_CLIENT_PW") {
 		t.Fatalf("level 3 on the page without the permission:\n%s", raw)
 	}
+	hidden := map[string]bool{}
 	for _, s := range page.Settings {
-		if s.Level3 || s.Secret {
+		if s.Level3 != s.Hidden || s.Hidden && (s.Value != "" || s.Origin != "" || s.Secret || s.Empty || s.Pattern == "") {
 			t.Fatalf("row of level 3 without the permission: %+v", s)
+		}
+		hidden[s.Key] = s.Hidden
+	}
+	for _, key := range []string{"honeytokens", "honeytoken_template", "client_bind.password", "client_bind.password_file", "client_bind.password_env"} {
+		if !hidden[key] {
+			t.Errorf("%s is not on the page by its name only", key)
 		}
 	}
 	probe := api.TestRequest{Base: "ou=app,dc=aldap", Filter: "(userPrincipalName=" + trap + ")", Attrs: []string{"mail"}}

@@ -162,7 +162,7 @@
 <table class="table-wide">
 <thead><tr><th scope="col">{{.T "apps.settings.key"}}</th><th scope="col">{{.T "apps.settings.value"}}</th><th scope="col">{{.T "apps.logins.origin"}}</th></tr></thead>
 <tbody>
-{{range .Settings}}<tr><td><code>{{.Key}}</code></td><td>{{if .Secret}}<span class="muted">{{$.T "apps.settings.set"}}</span>{{else}}<code class="code-cell">{{.Value}}</code>{{end}}</td><td>{{.Origin}}</td></tr>
+{{range .Settings}}<tr>{{template "key-cells" .}}</tr>
 {{end}}</tbody>
 </table>
 </div>

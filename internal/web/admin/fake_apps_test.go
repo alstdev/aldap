@@ -89,16 +89,16 @@ func sampleAppPage(a core.App) core.AppPage {
 		Fields: []core.FieldRule{{Name: "uid"}, {Name: "mail"}, {Name: "displayName", From: "cn"}, {Name: "uidNumber", Computed: true},
 			{Name: "telephoneNumber", Mask: "***{last4}"}},
 		Settings: []core.AppSetting{
-			{Key: "listen", Value: `[":6637"]`, Origin: core.OriginFile}, {Key: "transport", Value: `"ldaps"`, Origin: core.OriginDefault},
-			{Key: "upstream", Value: `"corp"`, Origin: core.OriginFile}, {Key: "auth", Value: `"local"`, Origin: core.OriginFile},
-			{Key: "second_factor", Value: `"totp"`, Origin: core.OriginFile}, {Key: "transition_until", Value: `"2027-06-30"`, Origin: core.OriginConsole},
-			{Key: "virtual_base", Value: `"dc=example,dc=org"`, Origin: core.OriginFile},
-			{Key: "bases", Value: `["OU=Staff,DC=example,DC=org"]`, Origin: core.OriginFile},
-			{Key: "filter", Value: `"(memberOf=` + group + `)"`, Origin: core.OriginFile},
-			{Key: "attrs.allow", Value: `["uid", "mail", "displayName", "uidNumber", "telephoneNumber"]`, Origin: core.OriginFile},
-			{Key: "cache.mode", Value: `"replica"`, Origin: core.OriginFile},
-			{Key: "client_bind.dn", Value: `"` + tech[a.Name] + `"`, Origin: core.OriginFile},
-			{Key: "client_bind.password_file", Value: `"/run/secrets/` + a.Name + `_bind"`, Origin: core.OriginFile},
+			{Key: "listen", Pattern: "profile.<name>.listen", Value: `[":6637"]`, Origin: core.OriginFile}, {Key: "transport", Pattern: "profile.<name>.transport", Value: `"ldaps"`, Origin: core.OriginDefault},
+			{Key: "upstream", Pattern: "profile.<name>.upstream", Value: `"corp"`, Origin: core.OriginFile}, {Key: "auth", Pattern: "profile.<name>.auth", Value: `"local"`, Origin: core.OriginFile},
+			{Key: "second_factor", Pattern: "profile.<name>.second_factor", Value: `"totp"`, Origin: core.OriginFile}, {Key: "transition_until", Pattern: "profile.<name>.transition_until", Value: `"2027-06-30"`, Origin: core.OriginConsole},
+			{Key: "virtual_base", Pattern: "profile.<name>.virtual_base", Value: `"dc=example,dc=org"`, Origin: core.OriginFile},
+			{Key: "bases", Pattern: "profile.<name>.bases", Value: `["OU=Staff,DC=example,DC=org"]`, Origin: core.OriginFile},
+			{Key: "filter", Pattern: "profile.<name>.filter", Value: `"(memberOf=` + group + `)"`, Origin: core.OriginFile},
+			{Key: "attrs.allow", Pattern: "profile.<name>.attrs.allow", Value: `["uid", "mail", "displayName", "uidNumber", "telephoneNumber"]`, Origin: core.OriginFile},
+			{Key: "cache.mode", Pattern: "profile.<name>.cache.mode", Value: `"replica"`, Origin: core.OriginFile},
+			{Key: "client_bind.dn", Pattern: "profile.<name>.client_bind.dn", Value: `"` + tech[a.Name] + `"`, Origin: core.OriginFile},
+			{Key: "client_bind.password_file", Pattern: "profile.<name>.client_bind.password_file", Value: `"/run/secrets/` + a.Name + `_bind"`, Origin: core.OriginFile},
 		}}
 	if dn, ok := tech[a.Name]; ok {
 		at := last[a.Name]

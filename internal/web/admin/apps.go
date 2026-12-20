@@ -253,12 +253,6 @@ type fieldView struct {
 
 // appKeyView is one key of an application with its value and where the
 // value comes from.
-type appKeyView struct {
-	Key, Value, Origin string
-	// Secret shows that the key is set, never its value.
-	Secret bool
-}
-
 // transitionView is the form of the end of the transition period.
 type transitionView struct {
 	Last   string
@@ -291,6 +285,11 @@ type testResultView struct {
 	Decoy    bool
 }
 
+// appKeyView is one attribute of an entry of the answer of a test.
+type appKeyView struct {
+	Key, Value string
+}
+
 // testEntryView is one entry of the answer.
 type testEntryView struct {
 	DN    string
@@ -317,7 +316,7 @@ type appPage struct {
 	// Transition is nil for an application without own passwords.
 	Transition *transitionView
 	Tech       *loginView
-	Settings   []appKeyView
+	Settings   []keyRow
 	// Test is the check of what the application sees; nil for a role
 	// other than admin.
 	Test *testView
@@ -401,16 +400,7 @@ func (h *Handler) appPage(w http.ResponseWriter, r *http.Request, base *panelPag
 		v := loginOf(p.panelPage, a.TechLogin)
 		p.Tech = &v
 	}
-	for _, s := range a.Settings {
-		v := appKeyView{Key: s.Key, Value: s.Value, Origin: s.Origin, Secret: s.Secret}
-		if s.Secret {
-			v.Value = ""
-		}
-		if key, ok := originKeys[s.Origin]; ok {
-			v.Origin = p.T(key)
-		}
-		p.Settings = append(p.Settings, v)
-	}
+	p.Settings = p.appKeyRows(a.Settings)
 	if p.Admin() {
 		p.Record = recordHref(p.Name)
 		p.Test = st.Test
