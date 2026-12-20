@@ -9,6 +9,7 @@
 - Пакет `internal/licenses`: тексти й переліки для `aldap-web` і `aldapctl` (linux, windows) з `NOTICE`; тести звіряють тексти з джерелами, переліки — з `go list -deps`, ідентифікатори — з `THIRD_PARTY_LICENSES.md`. Сторінка «Ліцензії» читає той самий перелік.
 - Тести: `TestStage33_*` (`cmd/aldap`), `TestConsoleApps_*`, `TestAdminLinks_IPCOnly`, `TestAppCommands`, `TestAdminLinkCommands`, `TestLicensesCommand`, `TestLicenses_*`.
 - `docs/parity.md`: нові команди; «Відкликати посилання» в консолі — прогалина до Stage 34.
+- Виправлено тест `TestStage30e_Standalone`: «перший рік» брався з дати створення облікового запису, і з 2026-12-20 (годинник тесту переходить через Новий рік до першого запису журналу) тест падав і на `develop`. `TestWebBinary_NoCorePackages` знає пакет `internal/licenses` (лише тексти).
 - `make privacy`: перевірка пошти пропускає лише тексти ліцензій `internal/licenses/texts/*.txt` (рішення власника 2026-12-20, `TestCheckPrivacy_LicenseTexts`); `MPL-2.0` прибрано з `ALLOWED_LICENSES`.
 - Далі: Stage 34 — консоль уміє все: дозвіл сервера, чернетки, захист сесії.
 

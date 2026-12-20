@@ -438,7 +438,10 @@ func TestAdmin_TokenOnlyToCore(t *testing.T) {
 
 // TestWebBinary_NoCorePackages: the web container links neither the
 // store, nor the keys, nor the directory code: everything goes through
-// the API of the core (hard rule 11).
+// the API of the core (hard rule 11). The list holds every package of the
+// project the binary links, also those linked through another one;
+// internal/licenses holds the license texts and imports nothing of the
+// project.
 func TestWebBinary_NoCorePackages(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
@@ -450,7 +453,7 @@ func TestWebBinary_NoCorePackages(t *testing.T) {
 	allowed := map[string]bool{
 		"aldap/cmd/aldap-web": true, "aldap/internal/secret": true, "aldap/internal/web": true,
 		"aldap/internal/web/admin": true, "aldap/internal/web/core": true, "aldap/internal/web/portal": true,
-		"aldap/internal/web/ui": true,
+		"aldap/internal/web/ui": true, "aldap/internal/licenses": true,
 	}
 	n := 0
 	for _, pkg := range strings.Fields(string(out)) {

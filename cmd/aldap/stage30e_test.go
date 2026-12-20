@@ -346,10 +346,15 @@ mass_guard = 2
 	}
 
 	// TESTING 236: the records of the first year go on 1 January of the
-	// year after next.
-	first := p.clk.now().In(time.Local).Year()
-	if t0 := koval.Created.In(time.Local).Year(); t0 < first {
-		first = t0
+	// year after next. The first year is that of the earliest entry: the
+	// clock of the test starts now, and near the end of a year the first
+	// entry is written in the next one.
+	if len(kept) == 0 {
+		t.Fatal("the log of the person is empty before its term")
+	}
+	first := kept[0].Time.In(time.Local).Year()
+	for _, e := range kept {
+		first = min(first, e.Time.In(time.Local).Year())
 	}
 	cut := time.Date(first+2, 1, 1, privacy.PassHour, 0, 0, 0, time.Local)
 	p.clk.add(cut.Sub(p.clk.now()) + time.Minute)
