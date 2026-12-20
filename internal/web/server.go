@@ -48,6 +48,8 @@ type Server struct {
 	fail func(w http.ResponseWriter, r *http.Request, status int)
 	// bodyLimits are the larger bodies of single forms, by "METHOD path".
 	bodyLimits map[string]int64
+	// csp is the Content-Security-Policy of every answer.
+	csp string
 }
 
 // Options wire a Server.
@@ -63,6 +65,10 @@ type Options struct {
 	// (the file of the Import page). Every other request keeps
 	// MaxBodyBytes.
 	BodyLimits map[string]int64
+	// CSP is the Content-Security-Policy of every answer: empty is
+	// ContentSecurityPolicy; the admin console sets
+	// ConsoleContentSecurityPolicy.
+	CSP string
 }
 
 // NewServer checks the configuration and returns a server.
@@ -79,7 +85,14 @@ func NewServer(o Options) (*Server, error) {
 		return nil, fmt.Errorf("base_url: %w", err)
 	}
 	s := &Server{cfg: o.Config, trusted: trusted, origin: "https://" + host, host: host, log: o.Logger, app: o.App, fail: o.Fail,
-		bodyLimits: o.BodyLimits}
+		bodyLimits: o.BodyLimits, csp: o.CSP}
+	switch s.csp {
+	case "":
+		s.csp = ContentSecurityPolicy
+	case ContentSecurityPolicy, ConsoleContentSecurityPolicy:
+	default:
+		return nil, errors.New("content security policy: not one of the policies of the web interface")
+	}
 	if s.log == nil {
 		s.log = slog.Default()
 	}

@@ -36,6 +36,16 @@ th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
 </header>
 <main style="width: calc(100% - 32px); max-width: 480px; box-sizing: border-box; margin: 32px 16px 48px; padding: 32px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; display: flex; flex-direction: column; gap: 20px">
 <h1 style="margin: 0; font-size: 28px; line-height: 1.2">Sign in</h1>
+<!-- Shown only without JavaScript. -->
+<noscript><div role="alert" style="display: flex; gap: 10px; padding: 12px 14px; background: var(--bad-bg); border: 1px solid var(--bad); border-radius: 8px">
+<svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none; margin-top: 2px; color: var(--bad)"><path d="M11 3l9 16H2z"/><path d="M11 9v4.5M11 16v.5"/></svg>
+<span>The admin console needs JavaScript. Turn it on in the browser settings for this site and reload the page.</span>
+</div></noscript>
+<!-- Shown when the browser cannot create or keep the key of the session. -->
+<div role="alert" hidden style="display: flex; gap: 10px; padding: 12px 14px; background: var(--bad-bg); border: 1px solid var(--bad); border-radius: 8px">
+<svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none; margin-top: 2px; color: var(--bad)"><path d="M11 3l9 16H2z"/><path d="M11 9v4.5M11 16v.5"/></svg>
+<span>This browser cannot sign in to the console securely. Try another browser or a normal (not private) window.</span>
+</div>
 <fieldset style="border: 0; padding: 0; margin: 0; min-width: 0">
 <legend style="padding: 0; margin-bottom: 6px; font-weight: 600">Account</legend>
 <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1px solid var(--field); border-radius: 8px; overflow: hidden">

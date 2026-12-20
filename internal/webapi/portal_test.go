@@ -293,7 +293,7 @@ func TestPortal_SetPassword(t *testing.T) {
 	if e.alive(l) || e.alive(other) {
 		t.Error("the sessions of the page must end after the password is set")
 	}
-	if _, _, ok := e.s.sessions.get(AppAdmin, panel.Session, e.clk.now()); ok {
+	if e.s.sessions.get(AppAdmin, panel.Session, e.clk.now(), true).ok {
 		t.Error("the panel session of the account must end after the password is set")
 	}
 	if got := e.signIn("wendy", newPass); got.Step != "" {
@@ -362,7 +362,7 @@ func TestPortal_Link(t *testing.T) {
 	if e.alive(l) || !e.alive(bystander) {
 		t.Error("exactly the sessions of the account must end after the password is set")
 	}
-	if _, _, ok := e.s.sessions.get(AppAdmin, panel.Session, e.clk.now()); ok {
+	if e.s.sessions.get(AppAdmin, panel.Session, e.clk.now(), true).ok {
 		t.Error("the panel session of the account must end after the password is set")
 	}
 	if r := set("uma", linkCode, "Another-Own-Password-6"); r.status != http.StatusForbidden || !bytes.Equal(first, r.body) {
@@ -419,7 +419,7 @@ func TestPortal_ChangePassword(t *testing.T) {
 	if e.alive(l) || e.alive(other) {
 		t.Error("the sessions of the page must end after the change")
 	}
-	if _, _, ok := e.s.sessions.get(AppAdmin, panel.Session, e.clk.now()); ok {
+	if e.s.sessions.get(AppAdmin, panel.Session, e.clk.now(), true).ok {
 		t.Error("the panel session of the account must end after the change")
 	}
 	e.signIn("uma", newPass)
@@ -695,7 +695,10 @@ func TestPortal_Answers(t *testing.T) {
 func TestPortal_Routes(t *testing.T) {
 	open := map[string]bool{"GET info": true, "POST login": true, "POST link/check": true, "POST link/password": true,
 		"POST link/notice": true, "GET notice": true}
-	anyStep := map[string]bool{"GET session": true, "GET account": true, "POST account/password": true, "POST logout": true}
+	// The signatures of the key of the session keep any console session
+	// alive (SPEC §33.7); they open nothing.
+	anyStep := map[string]bool{"GET session": true, "GET account": true, "POST account/password": true, "POST logout": true,
+		"POST session/challenge": true, "POST session/proof": true}
 	n := 0
 	for _, rt := range Routes() {
 		if rt.App != AppPortal {

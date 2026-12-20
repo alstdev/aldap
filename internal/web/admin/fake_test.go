@@ -2,10 +2,16 @@ package admin
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
 	"html/template"
 	"io"
 	"log/slog"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -124,6 +130,43 @@ type fakeCore struct {
 	breachedAges []core.PasswordExpiry
 	step         string
 	cause        string
+	// keys makes the fake check the key of the browser as the core does
+	// (the tests in Chromium); nil takes testBrowserKey and fixed answers.
+	keys *fakeKeys
+}
+
+// fakeKeys is the key of the browser the core keeps with the session:
+// the public half sent at sign-in, the open one-time challenges, the
+// signatures it took and the identifier of the session now.
+type fakeKeys struct {
+	pub        *ecdsa.PublicKey
+	id         string
+	challenges map[string]bool
+	proofs     int
+	// proofIn is the time to the next signature the core gives; refuse
+	// makes it refuse every signature as one of another key.
+	proofIn int
+	refuse  bool
+	sid     string
+}
+
+// realKeys makes the fake check the key of the browser.
+func (f *fakeCore) realKeys(proofIn int) {
+	f.set(func(f *fakeCore) { f.keys = &fakeKeys{challenges: map[string]bool{}, proofIn: proofIn} })
+}
+
+// proofs returns the number of signatures the fake took.
+func (f *fakeCore) proofs() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.keys.proofs
+}
+
+// randomText returns n random bytes in base64url.
+func randomText(n int) string {
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+	return base64.RawURLEncoding.EncodeToString(b)
 }
 
 func newFakeCore() *fakeCore {
@@ -199,11 +242,27 @@ func (f *fakeCore) called(prefix string) int {
 	return n
 }
 
+// calledWith reports whether the core got exactly this call.
+func (f *fakeCore) calledWith(call string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, c := range f.calls {
+		if c == call {
+			return true
+		}
+	}
+	return false
+}
+
 // session checks the session of a caller as the core does.
 func (f *fakeCore) session(who core.Caller, write bool) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if !f.signedIn || who.Session != testSession {
+	want := testSession
+	if f.keys != nil {
+		want = f.keys.sid
+	}
+	if !f.signedIn || who.Session != want {
 		return &core.Error{Status: http.StatusUnauthorized, Code: "session_required", Message: "sign in again"}
 	}
 	if write && who.CSRF != testCSRF {
@@ -225,24 +284,109 @@ func (f *fakeCore) AdminInfo(_ context.Context, who core.Caller) (core.Info, err
 	return core.Info{Kinds: f.kinds, Password: password}, nil
 }
 
-func (f *fakeCore) AdminLogin(_ context.Context, who core.Caller, kind, username, password, code string) (core.Login, error) {
+func (f *fakeCore) AdminLogin(_ context.Context, who core.Caller, kind, username, password, code, key string) (core.Login, error) {
 	if err := f.note(who, "login "+kind+" "+username); err != nil {
 		return core.Login{}, err
+	}
+	f.mu.Lock()
+	keys := f.keys
+	f.mu.Unlock()
+	var pub *ecdsa.PublicKey
+	if keys == nil && key != testBrowserKey {
+		return core.Login{}, &core.Error{Status: http.StatusBadRequest, Code: "no_session_key", Message: "no key"}
+	}
+	if keys != nil {
+		raw, err := base64.RawURLEncoding.DecodeString(key)
+		if err == nil {
+			pub, err = ecdsa.ParseUncompressedPublicKey(elliptic.P256(), raw)
+		}
+		if err != nil {
+			return core.Login{}, &core.Error{Status: http.StatusBadRequest, Code: "no_session_key", Message: "no key"}
+		}
 	}
 	if username != testUser || password != testPassword || code != testCode {
 		return core.Login{}, &core.Error{Status: http.StatusUnauthorized, Code: "invalid_credentials", Message: "sign-in failed"}
 	}
 	f.mu.Lock()
 	f.signedIn, f.kind = true, kind
+	if keys != nil {
+		raw, _ := pub.Bytes()
+		sum := sha256.Sum256(raw)
+		keys.pub, keys.id, keys.sid = pub, base64.RawURLEncoding.EncodeToString(sum[:]), randomText(32)
+	}
 	f.mu.Unlock()
-	return core.Login{Session: testSession, CSRF: testCSRF, SessionInfo: f.sessionInfo(kind)}, nil
+	sid := testSession
+	if keys != nil {
+		sid = keys.sid
+	}
+	return core.Login{Session: sid, CSRF: testCSRF, SessionInfo: f.sessionInfo(kind)}, nil
+}
+
+// testBrowserKey is the public key the page of the tests sends at sign-in.
+const testBrowserKey = "BGtlee-of-the-browser-of-the-tests"
+
+// testProofIn is the number of seconds before the next signature the
+// sessions of the fake have.
+const testProofIn = 120
+
+// testNewSession is the session identifier a signature gives.
+const testNewSession = "bmV3LXNlc3Npb24taWQtZm9yLXRlc3RzLTAxMjM0NTY3ODlhYmNkZWY"
+
+func (f *fakeCore) AdminChallenge(_ context.Context, who core.Caller, action, digest string) (core.Challenge, error) {
+	if err := f.note(who, "challenge "+action+" "+digest); err != nil {
+		return core.Challenge{}, err
+	}
+	if err := f.session(who, true); err != nil {
+		return core.Challenge{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.keys != nil {
+		c := randomText(32)
+		f.keys.challenges[c] = true
+		return core.Challenge{Challenge: c, Key: f.keys.id, Expires: time.Now().Add(time.Minute)}, nil
+	}
+	return core.Challenge{Challenge: "challenge-1", Key: "key-id", Expires: testNow.Add(time.Minute)}, nil
+}
+
+func (f *fakeCore) AdminProof(_ context.Context, who core.Caller, challenge, signature string) (core.Proof, error) {
+	if err := f.note(who, "proof "+challenge+" "+signature); err != nil {
+		return core.Proof{}, err
+	}
+	if err := f.session(who, true); err != nil {
+		return core.Proof{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if k := f.keys; k != nil {
+		if !k.challenges[challenge] {
+			return core.Proof{}, &core.Error{Status: http.StatusForbidden, Code: "challenge_invalid", Message: "ask again"}
+		}
+		delete(k.challenges, challenge)
+		raw, err := base64.RawURLEncoding.DecodeString(signature)
+		h := sha256.Sum256([]byte("aldap console proof\n" + challenge))
+		if k.refuse || err != nil || len(raw) != 64 || !ecdsa.Verify(k.pub, h[:], new(big.Int).SetBytes(raw[:32]), new(big.Int).SetBytes(raw[32:])) {
+			f.signedIn = false
+			return core.Proof{}, &core.Error{Status: http.StatusUnauthorized, Code: "session_required", Message: "sign in again"}
+		}
+		k.proofs++
+		k.sid = randomText(32)
+		return core.Proof{Session: k.sid, ProofIn: k.proofIn}, nil
+	}
+	if signature != "signature-1" {
+		return core.Proof{}, &core.Error{Status: http.StatusConflict, Code: "old_cookie", Message: "replaced"}
+	}
+	return core.Proof{Session: testNewSession, ProofIn: 150}, nil
 }
 
 func (f *fakeCore) sessionInfo(kind string) core.SessionInfo {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	s := core.SessionInfo{Mode: f.mode, Account: testUser, Kind: kind, Role: f.role, Expires: testNow.Add(time.Hour), Version: f.version, Privacy: f.privacy != nil,
-		Step: f.step, Cause: f.cause}
+		Step: f.step, Cause: f.cause, ProofIn: testProofIn}
+	if f.keys != nil {
+		s.ProofIn = f.keys.proofIn
+	}
 	if f.con.info != nil {
 		info := *f.con.info
 		s.Console = &info
@@ -1108,7 +1252,7 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	e.h = h
-	srv, err := web.NewServer(web.Options{Config: testConfig(), App: h, Fail: h.Fail, Logger: log, BodyLimits: BodyLimits})
+	srv, err := web.NewServer(web.Options{Config: testConfig(), App: h, Fail: h.Fail, Logger: log, BodyLimits: BodyLimits, CSP: web.ConsoleContentSecurityPolicy})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1204,7 +1348,7 @@ func (e *env) formToken() string {
 func (e *env) signIn() {
 	e.t.Helper()
 	r := e.do(http.MethodPost, pathSignIn, url.Values{"csrf": {e.formToken()}, "account": {core.KindDirectory},
-		"username": {testUser}, "password": {testPassword}, "otp": {testCode}})
+		"username": {testUser}, "password": {testPassword}, "otp": {testCode}, "key": {testBrowserKey}})
 	if r.Code != http.StatusSeeOther || r.Header().Get("Location") != pathHome {
 		e.t.Fatalf("sign-in: %d %q\n%s", r.Code, r.Header().Get("Location"), r.body)
 	}

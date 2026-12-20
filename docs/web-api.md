@@ -71,7 +71,8 @@ A token of one role opens no call of the other: the role is checked before the c
 - A sign-in answers with `session` and `csrf`: 32 random bytes each, from the system's
   cryptographic source. This answer is the only place they appear; the core keeps their SHA-256.
 - `[web.admin] session_idle` (15 m; 1 m–1 h) ends a session without calls; `session_max` (8 h; up
-  to 24 h) ends it regardless of activity. Every call with the session counts as activity.
+  to 24 h) ends it regardless of activity. Every call with the session counts as activity, except
+  `session/challenge` and `session/proof`.
 - The sessions of the user page have their own lifetimes: `[web.portal] session_idle` (10 m) and
   `session_max` (1 h), within the same bounds. A reload applies new lifetimes to the sessions
   that exist.
@@ -82,9 +83,40 @@ A token of one role opens no call of the other: the role is checked before the c
 - The CSRF token belongs to one session. The web container checks its own token for the sign-in
   form, where no session exists yet.
 
+### Key of the browser
+
+A session of the panel is bound to the browser (SPEC §33.7); the sessions of the user page are not.
+
+- The sign-in carries `key`: the public half of an ECDSA P-256 key the page created, the
+  uncompressed point (65 bytes) in base64url without padding. Without a valid key the answer is
+  `400 no_session_key` and `web_login_fail` with that reason; it is not counted as a failure. The
+  core keeps the key and the address of the browser (`X-Aldap-Client-Addr`; IPv6 as its `/64`
+  network) with the session.
+- Every call of the session from another address ends it: `401 session_required` and
+  `web_session_ended` with the reason `address_changed`.
+- `POST /v1/web/admin/session/challenge` gives a one-time `challenge` (60 seconds, at most four
+  open per session), the thumbprint `key` of the public key by which the page finds its key, and
+  `proof_in`: the seconds before the session needs a signature (0: now). With `action` and `digest`
+  the challenge confirms an action instead (a request to the server, the application of a draft).
+- `POST /v1/web/admin/session/proof` takes the challenge and its `signature`: ECDSA with SHA-256
+  over `aldap console proof\n` and the challenge, `r` and `s` of 32 bytes each in base64url. The
+  answer is the new `session` identifier and `proof_in` (half of `session_proof`); the CSRF token
+  does not change. The previous identifier stays in force until the new one is first used (an
+  answer lost on the way), then works for 30 seconds and never extends the session; its use after
+  that ends the session (`old_cookie`). A proof with the previous identifier is `409 old_cookie`; a
+  used, expired or unknown challenge is `403 challenge_invalid`. A wrong signature or a signature
+  of another key ends the session (`proof_failed`).
+- A session without a valid signature for `[web.admin] session_proof` (5 m; 1 m–15 m, set in the
+  file only) ends at its next call (`proof_expired`, an event of level `low`).
+- An action that needs the signature of the browser carries `challenge` and `signature` over
+  `aldap console action\n`, the challenge, the name of the action and the digest, each on its own
+  line. A missing signature, or one for another action or digest, refuses the action; a signature
+  the key did not make ends the session.
+- `GET /v1/web/admin/session` carries `proof_in`.
+
 ## Sign-in of an administrator
 
-`POST /v1/web/admin/login` takes `kind`, `username`, `password` and `code` at once.
+`POST /v1/web/admin/login` takes `kind`, `username`, `password`, `code` and `key` at once.
 `GET /v1/web/admin/info` tells the sign-in page which kinds of account can sign in and what an
 administrator from the directory signs in with (`password`: `console` in `vault` and `standalone`,
 `directory` in `proxy`). The session (`GET /v1/web/admin/session`) carries the mode.

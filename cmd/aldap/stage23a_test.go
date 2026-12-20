@@ -236,7 +236,7 @@ func (r *webRun) login(t *testing.T, password, addr string) (int, webapi.Login) 
 	r.b.clk.add(totp.Period)
 	code := totp.Code(r.b.secret, totp.Step(r.b.clk.now()))
 	status, raw := r.call(t, http.MethodPost, "/v1/web/admin/login", webCall{addr: addr,
-		body: webapi.LoginRequest{Kind: webapi.KindEmergency, Username: tRescueUser, Password: password, Code: code}})
+		body: webapi.LoginRequest{Kind: webapi.KindEmergency, Username: tRescueUser, Password: password, Code: code, Key: consoleKey.text}})
 	var l webapi.Login
 	if status == http.StatusOK {
 		if err := json.Unmarshal(raw, &l); err != nil {

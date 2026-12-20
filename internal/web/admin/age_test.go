@@ -470,7 +470,7 @@ func TestRestricted_Session(t *testing.T) {
 	e := newEnv(t)
 	e.core.step = core.StepSetPassword
 	r := e.do(http.MethodPost, pathSignIn, url.Values{"csrf": {e.formToken()}, "account": {core.KindDirectory},
-		"username": {testUser}, "password": {testPassword}, "otp": {testCode}})
+		"username": {testUser}, "password": {testPassword}, "otp": {testCode}, "key": {testBrowserKey}})
 	if r.Code != http.StatusSeeOther || r.Header().Get("Location") != pathAccount {
 		t.Fatalf("sign-in: %d %q", r.Code, r.Header().Get("Location"))
 	}

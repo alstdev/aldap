@@ -28,7 +28,11 @@ var templates embed.FS
 // Core is what the panel needs from the core (core.Client implements it).
 type Core interface {
 	AdminInfo(ctx context.Context, who core.Caller) (core.Info, error)
-	AdminLogin(ctx context.Context, who core.Caller, kind, username, password, code string) (core.Login, error)
+	AdminLogin(ctx context.Context, who core.Caller, kind, username, password, code, key string) (core.Login, error)
+	// AdminChallenge and AdminProof keep the session with the key of the
+	// browser (SPEC §33.7).
+	AdminChallenge(ctx context.Context, who core.Caller, action, digest string) (core.Challenge, error)
+	AdminProof(ctx context.Context, who core.Caller, challenge, signature string) (core.Proof, error)
 	AdminSession(ctx context.Context, who core.Caller) (core.SessionInfo, error)
 	AdminLogout(ctx context.Context, who core.Caller) error
 	AdminLinkCheck(ctx context.Context, who core.Caller, username, link string) (core.LinkSteps, error)
@@ -232,6 +236,8 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("GET "+pathSignIn, h.signInPage)
 	h.mux.HandleFunc("POST "+pathSignIn, h.signIn)
 	h.mux.HandleFunc("POST "+pathSignOut, h.signOut)
+	h.mux.HandleFunc("POST "+pathChallenge, h.sessionChallenge)
+	h.mux.HandleFunc("POST "+pathProof, h.sessionProof)
 	h.mux.HandleFunc("GET "+pathConnect, h.connectPage)
 	h.mux.HandleFunc("POST "+pathConnect, h.connectStart)
 	h.mux.HandleFunc("POST "+pathLinkPass, h.connectPassword)
@@ -384,7 +390,11 @@ type panelPage struct {
 	Role string
 	// CSRF is the hidden field of the forms of the session.
 	CSRF string
-	Nav  []navItem
+	// ProofIn is the number of seconds after which the script of the
+	// page signs the next challenge of the core with the key of the
+	// browser (SPEC §33.7).
+	ProofIn int
+	Nav     []navItem
 	// Error is a message above the content.
 	Error string
 	// Notice says what the action that led to the page did.
@@ -469,7 +479,7 @@ func (h *Handler) panel(w http.ResponseWriter, r *http.Request, titleKey string)
 		return nil, false
 	}
 	p := &panelPage{Page: h.render.NewPage(r, h.cookies.FormToken(w, r)), Mode: sess.Mode, Account: sess.Account, Own: sess.Kind == core.KindDirectory, CSRF: who.CSRF, who: who, sess: sess,
-		Version: shownVersion(sess.Version)}
+		ProofIn: sess.ProofIn, Version: shownVersion(sess.Version)}
 	if p.Version != h.version {
 		p.WebVersion, p.otherVersion = h.version, true
 	}

@@ -341,6 +341,12 @@ func TestMatches_LevelsAndAliases(t *testing.T) {
 		{"lock_account ip", []string{"lock_account"}, "low", events.Event{Event: events.Lock, Data: map[string]any{"target": "ip"}}, false},
 		{"lock_ip", []string{"lock_ip"}, "low", events.Event{Event: events.Lock, Data: map[string]any{"target": "ip"}}, true},
 		{"lock all", []string{"lock"}, "low", events.Event{Event: events.Lock, Data: map[string]any{"target": "ip"}}, true},
+		// A console session ended by another address, a wrong signature or
+		// an old cookie is told; one without a signature for too long (a
+		// closed laptop) stays in the log (SPEC §33.7).
+		{"console session ended", []string{"web_session_ended"}, "low", events.Event{Event: events.WebSessionEnded, Level: events.LevelHigh, Reason: "address_changed"}, true},
+		{"console session expired", []string{"web_session_ended"}, "low", events.Event{Event: events.WebSessionEnded, Level: events.LevelLow, Reason: "proof_expired"}, false},
+		{"console session medium", []string{"web_session_ended"}, "low", events.Event{Event: events.WebSessionEnded, Level: events.LevelMedium, Reason: "proof_expired"}, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

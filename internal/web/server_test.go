@@ -159,6 +159,42 @@ func TestHandler_HeadersOnEveryAnswer(t *testing.T) {
 	}
 }
 
+// TestHandler_ConsolePolicy: the admin console lets its script call its
+// own server and nothing else; the user page keeps the policy without
+// connect-src, and a policy of another kind is refused (SPEC §20.3,
+// §33.7).
+func TestHandler_ConsolePolicy(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		csp, want string
+	}{
+		"user page": {"", ContentSecurityPolicy},
+		"console":   {ConsoleContentSecurityPolicy, ConsoleContentSecurityPolicy},
+	} {
+		srv, err := NewServer(Options{Config: validConfig(), App: &seen{}, CSP: tc.csp, Logger: slog.New(slog.DiscardHandler)})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		ts := &testServer{Server: srv, app: &seen{}, logs: &strings.Builder{}}
+		for _, q := range []request{{}, {host: "evil.example.org"}, {method: http.MethodPut}} {
+			if got := ts.do(q).Header().Get("Content-Security-Policy"); got != tc.want {
+				t.Errorf("%s: %q", name, got)
+			}
+		}
+	}
+	if strings.Contains(ContentSecurityPolicy, "connect-src") {
+		t.Error("the user page lets scripts call servers")
+	}
+	if !strings.Contains(ConsoleContentSecurityPolicy, "connect-src 'self';") || strings.Contains(ConsoleContentSecurityPolicy, "*") {
+		t.Error("the console policy is not limited to its own server")
+	}
+	for _, csp := range []string{"default-src *", ContentSecurityPolicy + "; connect-src *"} {
+		if _, err := NewServer(Options{Config: validConfig(), App: &seen{}, CSP: csp}); err == nil {
+			t.Errorf("policy %q accepted", csp)
+		}
+	}
+}
+
 func TestHandler_Host(t *testing.T) {
 	t.Parallel()
 	ts := newTestServer(t, func(c *Config) {

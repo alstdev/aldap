@@ -90,7 +90,7 @@ func TestClient_RequestHeaders(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"session":"s","csrf":"c","account":"j.smith","kind":"directory","role":"admin","expires":"2026-12-10T11:00:00Z","step_up_required":false}`))
 	})
-	login, err := c.AdminLogin(context.Background(), browser, KindDirectory, "j.smith", "example password 1", "123456")
+	login, err := c.AdminLogin(context.Background(), browser, KindDirectory, "j.smith", "example password 1", "123456", "a-key")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestClient_RequestHeaders(t *testing.T) {
 			t.Errorf("%s = %q, want %q", k, got.Get(k), v)
 		}
 	}
-	if body != `{"kind":"directory","username":"j.smith","password":"example password 1","code":"123456"}` {
+	if body != `{"kind":"directory","username":"j.smith","password":"example password 1","code":"123456","key":"a-key"}` {
 		t.Fatalf("body %s", body)
 	}
 }

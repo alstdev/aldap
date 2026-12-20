@@ -78,7 +78,7 @@ func TestWebClient_PrivacyContract(t *testing.T) {
 
 	// The console.
 	ac := liveClient(t, e, adminToken)
-	login, err := ac.AdminLogin(ctx, who, core.KindEmergency, rescueUser, rescuePass, e.code())
+	login, err := ac.AdminLogin(ctx, who, core.KindEmergency, rescueUser, rescuePass, e.code(), testKey.text)
 	if err != nil {
 		t.Fatal(err)
 	}

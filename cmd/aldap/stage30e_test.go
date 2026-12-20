@@ -246,7 +246,7 @@ mass_guard = 2
 	}
 	signIn := func() {
 		p.do(http.MethodGet, "/sign-in?account=emergency", nil)
-		p.must("sign-in", p.do(http.MethodPost, "/sign-in", url.Values{"csrf": {p.cookies["__Host-aldap-admin-form"]}, "account": {"emergency"},
+		p.must("sign-in", p.do(http.MethodPost, "/sign-in", url.Values{"csrf": {p.cookies["__Host-aldap-admin-form"]}, "account": {"emergency"}, "key": {consoleKey.text},
 			"username": {tRescueUser}, "password": {tRescuePass}, "otp": {p.code()}}), http.StatusSeeOther)
 	}
 	signIn()

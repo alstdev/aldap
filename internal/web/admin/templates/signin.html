@@ -4,15 +4,18 @@
 {{if .Notice}}{{template "notice" .Notice}}{{end}}
 {{if .Error}}{{template "alert" .Error}}{{end}}
 {{if .Kind}}
+<noscript><div class="alert" role="alert">{{template "icon-alert"}}<span>{{.T "signin.noscript"}}</span></div></noscript>
+<div class="alert" role="alert" data-key-error hidden>{{template "icon-alert"}}<span>{{.T "signin.key_failed"}}</span></div>
 {{if .Kinds}}<div class="group">
 <span class="group-label" id="k-label">{{.T "signin.account"}}</span>
 <div class="seg" role="group" aria-labelledby="k-label">
 {{range .Kinds}}<a class="seg-item" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}}>{{.Label}}</a>
 {{end}}</div>
 </div>{{end}}
-<form class="single-form" method="post" action="/sign-in">
+<form class="single-form" method="post" action="/sign-in" data-session-key>
 <input type="hidden" name="csrf" value="{{.FormToken}}">
 <input type="hidden" name="account" value="{{.Kind}}">
+<input type="hidden" name="key">
 <div class="field">
 <label for="u">{{.T "signin.username.label"}}</label>
 <span class="hint" id="u-hint">{{.UsernameHint}}</span>

@@ -505,10 +505,11 @@ func (p *fakePanel) DirInfo() DirInfo {
 		Posix: DirPosix{PrimaryGroup: "users", Home: "/home/{uid}", Shell: "/bin/bash"}}
 }
 
-// sessionOf creates a session of a directory account without a sign-in.
+// sessionOf creates a session of a directory account without a sign-in;
+// it keeps the key of the browser of the tests, as a sign-in does.
 func (e *env) sessionOf(a *fakeAdmin) Login {
 	e.t.Helper()
-	id, csrf, err := e.s.sessions.create(&session{app: AppAdmin, kind: KindDirectory, account: a.name, key: a.key, role: a.role, ip: browserIP}, e.clk.now())
+	id, csrf, err := e.s.sessions.create(withTestKey(&session{app: AppAdmin, kind: KindDirectory, account: a.name, key: a.key, role: a.role, ip: browserIP}), e.clk.now())
 	if err != nil {
 		e.t.Fatal(err)
 	}

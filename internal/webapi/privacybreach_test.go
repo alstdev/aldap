@@ -246,7 +246,7 @@ func TestWebClient_BreachContract(t *testing.T) {
 	ctx := context.Background()
 	who := core.Caller{Addr: netip.MustParseAddr(browserIP)}
 	ac := liveClient(t, e, adminToken)
-	login, err := ac.AdminLogin(ctx, who, core.KindEmergency, rescueUser, rescuePass, e.code())
+	login, err := ac.AdminLogin(ctx, who, core.KindEmergency, rescueUser, rescuePass, e.code(), testKey.text)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -420,6 +420,9 @@ type WebAdmin struct {
 	SessionIdle Duration `toml:"session_idle" doc:"A panel session ends after this time without a call (1m-1h)."`
 	SessionMax  Duration `toml:"session_max" doc:"A panel session ends this long after the sign-in, whatever the activity (up to 24h)."`
 	StepUpAfter Duration `toml:"step_up_after" doc:"A sensitive action asks for a fresh 2FA code when the last check is older than this (1m-1h)."`
+	// SessionProof is how long a console session lives without a signature
+	// of the key its browser created at sign-in (SPEC §33.7).
+	SessionProof Duration `toml:"session_proof" doc:"A console session ends when its browser has not signed a challenge of the core with the key created at sign-in for this long (1m-15m); the page signs at half of it. Set in the file only."`
 }
 
 // EmergencyHashSource returns the source of the password hash.

@@ -224,7 +224,7 @@ func (p *panelRun) connect2FA(t *testing.T, name string) {
 func (p *panelRun) signIn(t *testing.T, name, password string) (int, webapi.Login) {
 	t.Helper()
 	status, raw := p.call(t, http.MethodPost, "/v1/web/admin/login", webCall{
-		body: webapi.LoginRequest{Kind: webapi.KindDirectory, Username: name, Password: password, Code: p.code(directorySAM(name))}})
+		body: webapi.LoginRequest{Kind: webapi.KindDirectory, Username: name, Password: password, Code: p.code(directorySAM(name)), Key: consoleKey.text}})
 	var l webapi.Login
 	if status == http.StatusOK {
 		if err := json.Unmarshal(raw, &l); err != nil {
@@ -541,7 +541,7 @@ func TestStage23b_DirectoryAdmins_Vault(t *testing.T) {
 		t.Fatalf("sign-in of dan.davis: %d %+v", status, dan.SessionInfo)
 	}
 	// A sensitive action after a while asks for a fresh code of the panel.
-	p.b.clk.add(config.Default().Web.Admin.StepUpAfter.D() + time.Second)
+	p.pass(t, config.Default().Web.Admin.StepUpAfter.D()+time.Second, &dan, &alice)
 	status, body := p.do(t, http.MethodPost, "users/kate.king/block", dan, webapi.BlockRequest{Reason: "test"}, nil)
 	want(t, "sensitive action without a fresh code", status, body, http.StatusForbidden, "step_up_required")
 	status, body = p.do(t, http.MethodPost, "step-up", dan, webapi.StepUpRequest{Code: totp.Code(userSec, totp.Step(p.b.clk.now()))}, nil)

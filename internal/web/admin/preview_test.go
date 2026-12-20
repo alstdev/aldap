@@ -67,7 +67,7 @@ func TestPreview(t *testing.T) {
 	cfg := testConfig()
 	cfg.TLS.Cert, cfg.TLS.Key = webtest.Certificate(t, host)
 	cfg.Listen, cfg.AllowedHosts, cfg.BaseURL = addr, []string{addr}, "https://"+addr
-	srv, err := web.NewServer(web.Options{Config: cfg, App: h, Fail: h.Fail})
+	srv, err := web.NewServer(web.Options{Config: cfg, App: h, Fail: h.Fail, CSP: web.ConsoleContentSecurityPolicy})
 	if err != nil {
 		t.Fatal(err)
 	}

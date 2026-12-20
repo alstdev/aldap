@@ -77,6 +77,9 @@ func (s *sink) count(kind, reason string) int {
 type clock struct {
 	mu sync.Mutex
 	t  time.Time
+	// after runs once the clock moved forward (env: the script of the
+	// console pages signs while the time passes).
+	after func(now time.Time)
 }
 
 func (c *clock) now() time.Time {
@@ -88,7 +91,11 @@ func (c *clock) now() time.Time {
 func (c *clock) add(d time.Duration) {
 	c.mu.Lock()
 	c.t = c.t.Add(d)
+	now, after := c.t, c.after
 	c.mu.Unlock()
+	if after != nil {
+		after(now)
+	}
 }
 
 // env is a configured server with its collaborators.
@@ -102,6 +109,9 @@ type env struct {
 	rl   config.Ratelimit
 	// slept collects the paddings of failed sign-ins.
 	slept []time.Duration
+	// lazyBrowser stops the browser of the tests from signing while the
+	// clock moves: the tests of the key of the session set it.
+	lazyBrowser bool
 }
 
 type envOpt func(*config.Web, *config.Ratelimit, *Options)
@@ -140,6 +150,11 @@ func newEnv(t *testing.T, opts ...envOpt) *env {
 	e.s = New(o)
 	if err := e.s.Configure(e.web, e.rl, secret.Resolver{}); err != nil {
 		t.Fatal(err)
+	}
+	e.clk.after = func(now time.Time) {
+		if !e.lazyBrowser {
+			e.s.sessions.signAll(now)
+		}
 	}
 	t.Cleanup(func() {
 		e.s.Shutdown(context.Background())
@@ -186,6 +201,11 @@ func (r resp) code() string {
 
 func (e *env) do(q req) resp {
 	e.t.Helper()
+	if l, ok := q.body.(LoginRequest); ok && l.Key == "" {
+		// The browser of the tests creates its key like the page does.
+		l.Key = testKey.text
+		q.body = l
+	}
 	var body io.Reader
 	ct := q.contentType
 	switch {
@@ -432,7 +452,7 @@ func TestSession_Lifetime(t *testing.T) {
 		t.Errorf("a session survived a new process: %d", r.status)
 	}
 	// A session of the panel is not a session of the user page.
-	if _, _, ok := e.s.sessions.get(AppPortal, l.Session, e.clk.now()); ok {
+	if e.s.sessions.get(AppPortal, l.Session, e.clk.now(), true).ok {
 		t.Error("an admin session opened the user page")
 	}
 }

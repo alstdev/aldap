@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"aldap/internal/web"
 	"aldap/internal/web/webtest"
 )
 
@@ -213,7 +214,7 @@ func TestAdmin_ServesAndStops(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `name="password"`) || !strings.Contains(string(body), "Admin console password") || strings.Contains(string(body), "vault") {
 		t.Fatalf("sign-in page: %d\n%.300s", resp.StatusCode, body)
 	}
-	if resp.Header.Get("Content-Security-Policy") == "" || resp.Header.Get("Strict-Transport-Security") == "" {
+	if resp.Header.Get("Content-Security-Policy") != web.ConsoleContentSecurityPolicy || resp.Header.Get("Strict-Transport-Security") == "" {
 		t.Fatalf("headers: %v", resp.Header)
 	}
 	// The health check is not for the outside: another Host gets nothing.
@@ -274,7 +275,7 @@ func TestPortal_ServesAndStops(t *testing.T) {
 		if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), want) || !strings.Contains(string(body), "Example Org") {
 			t.Fatalf("%s: %d\n%.300s", target, resp.StatusCode, body)
 		}
-		if resp.Header.Get("Content-Security-Policy") == "" || resp.Header.Get("Strict-Transport-Security") == "" {
+		if resp.Header.Get("Content-Security-Policy") != web.ContentSecurityPolicy || resp.Header.Get("Strict-Transport-Security") == "" {
 			t.Fatalf("headers: %v", resp.Header)
 		}
 		for _, ck := range resp.Cookies() {

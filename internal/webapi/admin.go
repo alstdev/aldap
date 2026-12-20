@@ -62,6 +62,10 @@ type LoginRequest struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
 	Code     string `json:"code"`
+	// Key is the public key the page created in the browser: an
+	// uncompressed P-256 point in base64url (SPEC §33.7). A sign-in
+	// without it is refused.
+	Key string `json:"key"`
 }
 
 // SessionInfo describes a session without its secrets.
@@ -95,6 +99,9 @@ type SessionInfo struct {
 	// Console is what the configuration file lets the console change and
 	// the notice of the values that do not apply (SPEC §32.11).
 	Console *ConsoleInfo `json:"console,omitempty"`
+	// ProofIn is how many seconds the page may wait before it signs a
+	// challenge with the key of the session (SPEC §33.7).
+	ProofIn int `json:"proof_in"`
 }
 
 // Login is the answer to a sign-in: the only place the session identifier
@@ -129,6 +136,9 @@ func (s *Server) info(c *call, sess *session, now time.Time) SessionInfo {
 		Expires: s.sessions.expiry(sess).UTC(), StepUpRequired: now.Sub(sess.verified) > c.st.stepUp, Version: s.o.Version, Privacy: s.o.Privacy != nil, Step: sess.step}
 	if sess.step == StepSetPassword {
 		out.Cause = sess.cause
+	}
+	if sess.guarded() {
+		out.ProofIn = seconds(proofDue(sess, c.st.proof, now))
 	}
 	if until := confirmUntil(c, sess); s.o.Own != nil && until.After(now) {
 		until = until.UTC()
@@ -187,6 +197,15 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request, c *cal
 		writeError(w, http.StatusBadRequest, "bad_request", "kind must be emergency or directory")
 		return
 	}
+	pub, keyID, err := parseSessionKey(req.Key)
+	if err != nil {
+		// Decided before the password is looked at, so the answer tells
+		// nothing about the account; not counted as a failure.
+		s.o.Events.Emit(events.Event{Event: events.WebLoginFail, Level: events.LevelMedium, ClientIP: c.ip, Account: cleanName(req.Username), Reason: ReasonNoSessionKey,
+			Data: map[string]any{"app": c.app, "kind": req.Kind}})
+		writeError(w, http.StatusBadRequest, ReasonNoSessionKey, "the browser did not create the key of the session")
+		return
+	}
 	started := time.Now()
 	now := s.o.Now()
 	name, floor := normalizeName(req.Username), &s.floor
@@ -240,6 +259,7 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request, c *cal
 		fail(ReasonUnavailable, true)
 		return
 	}
+	sess.pub, sess.keyID, sess.bound = pub, keyID, boundOf(c.addr)
 	id, csrf, err := s.sessions.createSince(sess, now, mark)
 	if errors.Is(err, errStale) {
 		// The password changed while this one was being checked.

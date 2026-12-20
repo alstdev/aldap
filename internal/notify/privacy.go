@@ -56,9 +56,12 @@ var notifyData = map[string][]string{
 	events.OpDenied:                     {"op"},
 	events.ConfigReload:                 {"ok"},
 	events.StoreBackupDone:              {"bytes", "keep"},
-	events.StoreBackupFailed:            {"reason"},
-	events.BreachedListUpdated:          {"source_host", "entries"},
-	events.BreachedListFailed:           {"source_host", "reason"},
+	// The application and the kind of the account; the reason stays
+	// as the code at the top level.
+	events.WebSessionEnded:     {"app", "kind"},
+	events.StoreBackupFailed:   {"reason"},
+	events.BreachedListUpdated: {"source_host", "entries"},
+	events.BreachedListFailed:  {"source_host", "reason"},
 	// The count only: password_breached and password_must_change name
 	// a person and are refused in the events of a channel (SPEC §31.9).
 	events.BreachedPasswordsFound: {"count"},

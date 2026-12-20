@@ -129,6 +129,9 @@ type role struct {
 	probe func(ctx context.Context, client *core.Client, c core.Caller) error
 	// bodyLimits are the larger bodies of single forms of the role.
 	bodyLimits map[string]int64
+	// csp is the Content-Security-Policy of the role; empty is that of
+	// the user page.
+	csp string
 }
 
 var adminRole = role{
@@ -146,6 +149,7 @@ var adminRole = role{
 		return err
 	},
 	bodyLimits: admin.BodyLimits,
+	csp:        web.ConsoleContentSecurityPolicy,
 }
 
 var portalRole = role{
@@ -198,7 +202,7 @@ func serve(ctx context.Context, role role, args, environ []string, stderr io.Wri
 		log.Error(role.title+" not built", "err", err)
 		return 1
 	}
-	srv, err := web.NewServer(web.Options{Config: cfg, App: app, Fail: fail, Logger: log, BodyLimits: role.bodyLimits})
+	srv, err := web.NewServer(web.Options{Config: cfg, App: app, Fail: fail, Logger: log, BodyLimits: role.bodyLimits, CSP: role.csp})
 	if err != nil {
 		log.Error("server not built", "err", err)
 		return 1

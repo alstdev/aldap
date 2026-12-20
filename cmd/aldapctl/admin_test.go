@@ -3,6 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -251,10 +255,24 @@ func newAdminDaemon(t *testing.T, w config.Web) *adminDaemon {
 	return d
 }
 
+// browserKey is the public key a console sign-in page sends (SPEC §33.7);
+// it is created for every run.
+var browserKey = func() string {
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		panic(err)
+	}
+	raw, err := k.PublicKey.Bytes()
+	if err != nil {
+		panic(err)
+	}
+	return base64.RawURLEncoding.EncodeToString(raw)
+}()
+
 // login signs the emergency administrator in through the web API.
 func (d *adminDaemon) login(t *testing.T, user, password, code string) int {
 	t.Helper()
-	body, err := json.Marshal(webapi.LoginRequest{Kind: webapi.KindEmergency, Username: user, Password: password, Code: code})
+	body, err := json.Marshal(webapi.LoginRequest{Kind: webapi.KindEmergency, Username: user, Password: password, Code: code, Key: browserKey})
 	if err != nil {
 		t.Fatal(err)
 	}

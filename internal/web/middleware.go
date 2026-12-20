@@ -15,11 +15,21 @@ import (
 // inline scripts or styles and no third-party resources.
 const ContentSecurityPolicy = "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 
-// SecurityHeaders sets the headers of every answer. Pages are never
-// stored; the handler of the static files replaces Cache-Control.
+// ConsoleContentSecurityPolicy is the policy of the admin console: the
+// same, and the script may call its own server, which keeps the session
+// with the key of the browser (SPEC §33.7).
+const ConsoleContentSecurityPolicy = "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+
+// SecurityHeaders sets the headers of every answer with the policy of
+// the user page. Pages are never stored; the handler of the static files
+// replaces Cache-Control.
 func SecurityHeaders(h http.Header) {
+	securityHeaders(h, ContentSecurityPolicy)
+}
+
+func securityHeaders(h http.Header, csp string) {
 	h.Set("Strict-Transport-Security", "max-age=31536000")
-	h.Set("Content-Security-Policy", ContentSecurityPolicy)
+	h.Set("Content-Security-Policy", csp)
 	h.Set("Referrer-Policy", "same-origin")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Cross-Origin-Opener-Policy", "same-origin")
@@ -58,7 +68,7 @@ func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		tw := &trackWriter{ResponseWriter: w}
 		defer s.recover(tw, r)
-		SecurityHeaders(tw.Header())
+		securityHeaders(tw.Header(), s.csp)
 		s.serve(tw, r)
 	})
 }

@@ -51,6 +51,12 @@ func (c Cookies) SetSession(w http.ResponseWriter, id, csrf string) {
 	setCookie(w, c.csrf, csrf, 0, false)
 }
 
+// SetSessionID replaces the session cookie after the core extended the
+// session (SPEC §33.7); the CSRF token stays, so open forms keep working.
+func (c Cookies) SetSessionID(w http.ResponseWriter, id string) {
+	setCookie(w, c.session, id, 0, false)
+}
+
 // ClearSession removes the session from the browser.
 func (c Cookies) ClearSession(w http.ResponseWriter) {
 	setCookie(w, c.session, "", -1, false)

@@ -491,6 +491,11 @@ func (ch *channel) matches(r events.Record) bool {
 	if levelRank(r.Level) < ch.minLevel {
 		return false
 	}
+	if r.Event == events.WebSessionEnded && r.Level != events.LevelHigh {
+		// A console session that ended for want of a signature (a
+		// closed laptop) is in the log only (SPEC §33.7).
+		return false
+	}
 	if ch.kinds[r.Event] {
 		return true
 	}

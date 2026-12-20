@@ -11,7 +11,7 @@ import (
 )
 
 func signInForm(username, password, code string) url.Values {
-	return url.Values{"account": {core.KindDirectory}, "username": {username}, "password": {password}, "otp": {code}}
+	return url.Values{"account": {core.KindDirectory}, "username": {username}, "password": {password}, "otp": {code}, "key": {testBrowserKey}}
 }
 
 func coreError(status int, code string) error {

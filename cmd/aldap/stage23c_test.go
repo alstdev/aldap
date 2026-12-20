@@ -633,7 +633,7 @@ func TestStage23c_NameForms(t *testing.T) {
 	p.connect2FA(t, "frank.foster")
 	panel := func(name, password, account string) int {
 		status, _ := p.call(t, http.MethodPost, "/v1/web/admin/login", webCall{
-			body: webapi.LoginRequest{Kind: webapi.KindDirectory, Username: name, Password: password, Code: p.code(account)}})
+			body: webapi.LoginRequest{Kind: webapi.KindDirectory, Username: name, Password: password, Code: p.code(account), Key: consoleKey.text}})
 		return status
 	}
 	for i := 0; i < limit-1; i++ {

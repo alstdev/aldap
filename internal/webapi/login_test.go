@@ -47,16 +47,16 @@ func TestEmergencyLogin(t *testing.T) {
 		l      LoginRequest
 		reason string
 	}{
-		{"wrong password", LoginRequest{KindEmergency, rescueUser, "wrong", code}, ReasonInvalid},
-		{"wrong name", LoginRequest{KindEmergency, "someone", rescuePass, code}, ReasonInvalid},
-		{"empty name", LoginRequest{KindEmergency, "", rescuePass, code}, ReasonInvalid},
-		{"empty password", LoginRequest{KindEmergency, rescueUser, "", code}, ReasonInvalid},
-		{"huge password", LoginRequest{KindEmergency, rescueUser, strings.Repeat("p", maxPasswordBytes+1), code}, ReasonInvalid},
-		{"no code", LoginRequest{KindEmergency, rescueUser, rescuePass, ""}, ReasonTOTPInvalid},
-		{"wrong code", LoginRequest{KindEmergency, rescueUser, rescuePass, "000000"}, ReasonTOTPInvalid},
-		{"code of a far step", LoginRequest{KindEmergency, rescueUser, rescuePass, totp.Code(rescueSecret, totp.Step(e.clk.now())+5)}, ReasonTOTPInvalid},
-		{"code with the password in it", LoginRequest{KindEmergency, rescueUser, rescuePass + code, ""}, ReasonInvalid},
-		{"directory account", LoginRequest{KindDirectory, rescueUser, rescuePass, code}, ReasonUnavailable},
+		{"wrong password", LoginRequest{KindEmergency, rescueUser, "wrong", code, ""}, ReasonInvalid},
+		{"wrong name", LoginRequest{KindEmergency, "someone", rescuePass, code, ""}, ReasonInvalid},
+		{"empty name", LoginRequest{KindEmergency, "", rescuePass, code, ""}, ReasonInvalid},
+		{"empty password", LoginRequest{KindEmergency, rescueUser, "", code, ""}, ReasonInvalid},
+		{"huge password", LoginRequest{KindEmergency, rescueUser, strings.Repeat("p", maxPasswordBytes+1), code, ""}, ReasonInvalid},
+		{"no code", LoginRequest{KindEmergency, rescueUser, rescuePass, "", ""}, ReasonTOTPInvalid},
+		{"wrong code", LoginRequest{KindEmergency, rescueUser, rescuePass, "000000", ""}, ReasonTOTPInvalid},
+		{"code of a far step", LoginRequest{KindEmergency, rescueUser, rescuePass, totp.Code(rescueSecret, totp.Step(e.clk.now())+5), ""}, ReasonTOTPInvalid},
+		{"code with the password in it", LoginRequest{KindEmergency, rescueUser, rescuePass + code, "", ""}, ReasonInvalid},
+		{"directory account", LoginRequest{KindDirectory, rescueUser, rescuePass, code, ""}, ReasonUnavailable},
 	} {
 		before := e.ev.count(events.WebLoginFail, tc.reason)
 		r := e.tryLogin(tc.l, "")
@@ -76,7 +76,7 @@ func TestEmergencyLogin(t *testing.T) {
 		t.Fatalf("%d sessions after refusals", n)
 	}
 	// The name is matched without regard to case and outer spaces.
-	r := e.tryLogin(LoginRequest{KindEmergency, "  Rescue ", rescuePass, code}, "")
+	r := e.tryLogin(LoginRequest{KindEmergency, "  Rescue ", rescuePass, code, ""}, "")
 	if r.status != http.StatusOK {
 		t.Fatalf("sign-in: %d %s", r.status, r.body)
 	}
@@ -85,16 +85,16 @@ func TestEmergencyLogin(t *testing.T) {
 		t.Errorf("web_login_ok = %+v", ok)
 	}
 	// A code works once, for a second sign-in too.
-	if r := e.tryLogin(LoginRequest{KindEmergency, rescueUser, rescuePass, code}, ""); r.status != http.StatusUnauthorized {
+	if r := e.tryLogin(LoginRequest{KindEmergency, rescueUser, rescuePass, code, ""}, ""); r.status != http.StatusUnauthorized {
 		t.Errorf("a used code was accepted: %d", r.status)
 	}
 	e.clk.add(totp.Period)
-	if r := e.tryLogin(LoginRequest{KindEmergency, rescueUser, rescuePass, e.code()}, ""); r.status != http.StatusOK {
+	if r := e.tryLogin(LoginRequest{KindEmergency, rescueUser, rescuePass, e.code(), ""}, ""); r.status != http.StatusOK {
 		t.Errorf("the next code: %d %s", r.status, r.body)
 	}
 	// An IPv4-mapped address of the browser is the same address.
 	e.clk.add(totp.Period)
-	e.tryLogin(LoginRequest{KindEmergency, rescueUser, "wrong", e.code()}, "::ffff:"+browserIP)
+	e.tryLogin(LoginRequest{KindEmergency, rescueUser, "wrong", e.code(), ""}, "::ffff:"+browserIP)
 	if last := e.ev.all()[len(e.ev.all())-1]; last.ClientIP != browserIP {
 		t.Errorf("client_ip = %q", last.ClientIP)
 	}
@@ -107,7 +107,7 @@ func TestEmergencyLogin_NotConfigured(t *testing.T) {
 	if r := e.do(req{method: "GET", path: adminPrefix + "info", token: adminToken}); string(bytes.TrimSpace(r.body)) != `{"kinds":[],"password":"directory"}` {
 		t.Fatalf("info: %s", r.body)
 	}
-	r := e.tryLogin(LoginRequest{KindEmergency, rescueUser, rescuePass, "123456"}, "")
+	r := e.tryLogin(LoginRequest{KindEmergency, rescueUser, rescuePass, "123456", ""}, "")
 	if r.status != http.StatusUnauthorized || r.code() != ReasonInvalid || e.ev.count(events.WebLoginFail, ReasonUnavailable) != 1 {
 		t.Errorf("%d %s", r.status, r.body)
 	}
@@ -123,11 +123,11 @@ func TestLoginLimits(t *testing.T) {
 	acct, ipl := e.rl.Account, e.rl.IP
 	wrong := func(user, addr string) resp {
 		e.clk.add(totp.Period)
-		return e.tryLogin(LoginRequest{KindEmergency, user, "wrong", e.code()}, addr)
+		return e.tryLogin(LoginRequest{KindEmergency, user, "wrong", e.code(), ""}, addr)
 	}
 	right := func(addr string) resp {
 		e.clk.add(totp.Period)
-		return e.tryLogin(LoginRequest{KindEmergency, rescueUser, rescuePass, e.code()}, addr)
+		return e.tryLogin(LoginRequest{KindEmergency, rescueUser, rescuePass, e.code(), ""}, addr)
 	}
 	var refusal []byte
 	for i := 0; i < acct.MaxFailures; i++ {
@@ -177,7 +177,7 @@ func TestLoginLimits(t *testing.T) {
 	e2 := newEnv(t)
 	for i := 0; i < ipl.MaxFailures; i++ {
 		e2.clk.add(time.Second)
-		if r := e2.tryLogin(LoginRequest{KindEmergency, "user" + strings.Repeat("x", i), "wrong", "000000"}, "198.51.100.50"); !bytes.Equal(r.body, refusal) {
+		if r := e2.tryLogin(LoginRequest{KindEmergency, "user" + strings.Repeat("x", i), "wrong", "000000", ""}, "198.51.100.50"); !bytes.Equal(r.body, refusal) {
 			t.Fatalf("refusal differs: %s", r.body)
 		}
 	}
@@ -186,17 +186,17 @@ func TestLoginLimits(t *testing.T) {
 		t.Fatalf("web_blocked = %+v", last)
 	}
 	e2.clk.add(totp.Period)
-	if r := e2.tryLogin(LoginRequest{KindEmergency, rescueUser, rescuePass, e2.code()}, "198.51.100.50"); r.status != http.StatusUnauthorized || !bytes.Equal(r.body, refusal) {
+	if r := e2.tryLogin(LoginRequest{KindEmergency, rescueUser, rescuePass, e2.code(), ""}, "198.51.100.50"); r.status != http.StatusUnauthorized || !bytes.Equal(r.body, refusal) {
 		t.Fatalf("locked address: %d %s", r.status, r.body)
 	}
-	if r := e2.tryLogin(LoginRequest{KindEmergency, rescueUser, rescuePass, e2.code()}, ""); r.status != http.StatusOK {
+	if r := e2.tryLogin(LoginRequest{KindEmergency, rescueUser, rescuePass, e2.code(), ""}, ""); r.status != http.StatusOK {
 		t.Fatalf("another address: %d %s", r.status, r.body)
 	}
 	// The window: failures further apart than the window never add up.
 	e3 := newEnv(t)
 	for i := 0; i < acct.MaxFailures*3; i++ {
 		e3.clk.add(acct.Window.D())
-		e3.tryLogin(LoginRequest{KindEmergency, rescueUser, "wrong", "000000"}, "")
+		e3.tryLogin(LoginRequest{KindEmergency, rescueUser, "wrong", "000000", ""}, "")
 	}
 	if n := e3.ev.count(events.WebBlocked, ""); n != 0 {
 		t.Errorf("%d locks from failures spread over windows", n)
@@ -205,7 +205,7 @@ func TestLoginLimits(t *testing.T) {
 	e4 := newEnv(t)
 	for i, name := range []string{"Rescue", " rescue", "RESCUE ", "rescue"} {
 		e4.clk.add(time.Second)
-		e4.tryLogin(LoginRequest{KindEmergency, name, "wrong", "000000"}, "")
+		e4.tryLogin(LoginRequest{KindEmergency, name, "wrong", "000000", ""}, "")
 		if want := i >= acct.MaxFailures-1; (e4.ev.count(events.WebBlocked, "") == 1) != want {
 			t.Fatalf("after %d spellings: locked = %v", i+1, !want)
 		}
@@ -290,7 +290,7 @@ func TestCounters_Persist(t *testing.T) {
 	maxFail := e.rl.Account.MaxFailures
 	for i := 0; i < maxFail-1; i++ {
 		e.clk.add(time.Second)
-		e.tryLogin(LoginRequest{KindEmergency, rescueUser, "wrong", "000000"}, "")
+		e.tryLogin(LoginRequest{KindEmergency, rescueUser, "wrong", "000000", ""}, "")
 	}
 	if len(st.m) != 2 {
 		t.Fatalf("stored counters: %d, want the address and the account", len(st.m))
@@ -306,14 +306,14 @@ func TestCounters_Persist(t *testing.T) {
 	// A new process continues the count: one more failure locks.
 	e2 := newEnv(t, withCounters(st))
 	e2.clk.t = e.clk.now().Add(time.Second)
-	e2.tryLogin(LoginRequest{KindEmergency, rescueUser, "wrong", "000000"}, "")
+	e2.tryLogin(LoginRequest{KindEmergency, rescueUser, "wrong", "000000", ""}, "")
 	if e2.ev.count(events.WebBlocked, "") != 1 {
 		t.Fatal("the count did not survive the restart")
 	}
 	// And the lock itself survives the next one.
 	e3 := newEnv(t, withCounters(st))
 	e3.clk.t = e2.clk.now().Add(totp.Period)
-	if r := e3.tryLogin(LoginRequest{KindEmergency, rescueUser, rescuePass, e3.code()}, "203.0.113.200"); r.status != http.StatusUnauthorized || e3.ev.count(events.WebLoginFail, ReasonBlocked) != 1 {
+	if r := e3.tryLogin(LoginRequest{KindEmergency, rescueUser, rescuePass, e3.code(), ""}, "203.0.113.200"); r.status != http.StatusUnauthorized || e3.ev.count(events.WebLoginFail, ReasonBlocked) != 1 {
 		t.Fatalf("the lock did not survive the restart: %d", r.status)
 	}
 	// Expired records leave the store.
@@ -327,14 +327,14 @@ func TestCounters_Persist(t *testing.T) {
 	e4 := newEnv(t, withCounters(lst))
 	for i := 0; i < maxFail; i++ {
 		e4.clk.add(time.Second)
-		e4.tryLogin(LoginRequest{KindEmergency, rescueUser, "wrong", "000000"}, "")
+		e4.tryLogin(LoginRequest{KindEmergency, rescueUser, "wrong", "000000", ""}, "")
 	}
 	if e4.ev.count(events.WebBlocked, "") != 1 || len(lst.m) != 0 {
 		t.Fatalf("locked store: %d locks, %d records", e4.ev.count(events.WebBlocked, ""), len(lst.m))
 	}
 	lst.locked = false
 	e4.clk.add(time.Second)
-	e4.tryLogin(LoginRequest{KindEmergency, "other", "wrong", "000000"}, "")
+	e4.tryLogin(LoginRequest{KindEmergency, "other", "wrong", "000000", ""}, "")
 	if len(lst.m) != 3 {
 		t.Errorf("after the store opened: %d records, want the address and two accounts", len(lst.m))
 	}
@@ -342,7 +342,7 @@ func TestCounters_Persist(t *testing.T) {
 	bad := &memStore{m: map[string][]byte{"admin/account/rescue": []byte("{"), "x": []byte(`{"failures":99}`)}}
 	e5 := newEnv(t, withCounters(bad))
 	e5.clk.add(totp.Period)
-	if r := e5.tryLogin(LoginRequest{KindEmergency, rescueUser, rescuePass, e5.code()}, ""); r.status != http.StatusOK {
+	if r := e5.tryLogin(LoginRequest{KindEmergency, rescueUser, rescuePass, e5.code(), ""}, ""); r.status != http.StatusOK {
 		t.Errorf("a damaged record refused the sign-in: %d", r.status)
 	}
 }
@@ -425,7 +425,7 @@ func TestRolesAndStepUp(t *testing.T) {
 	byRole := map[string]Login{}
 	for _, role := range []string{config.RoleViewer, config.RoleOperator, config.RoleAdmin} {
 		dir.add(&fakeAdmin{key: "k-" + role, name: role, role: role, enrolled: true})
-		id, csrf, err := e.s.sessions.create(&session{app: AppAdmin, kind: KindDirectory, account: role, key: "k-" + role, role: role}, e.clk.now())
+		id, csrf, err := e.s.sessions.create(withTestKey(&session{app: AppAdmin, kind: KindDirectory, account: role, key: "k-" + role, role: role}), e.clk.now())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -456,7 +456,7 @@ func TestRolesAndStepUp(t *testing.T) {
 	// An account with an unknown role, or with none any more, has no session.
 	for _, role := range []string{"root", ""} {
 		dir.add(&fakeAdmin{key: "k-x", name: "x", role: role, enrolled: true})
-		id, csrf, _ := e.s.sessions.create(&session{app: AppAdmin, kind: KindDirectory, account: "x", key: "k-x", role: config.RoleAdmin}, e.clk.now())
+		id, csrf, _ := e.s.sessions.create(withTestKey(&session{app: AppAdmin, kind: KindDirectory, account: "x", key: "k-x", role: config.RoleAdmin}), e.clk.now())
 		if r := call("GET", "t/view", Login{Session: id, CSRF: csrf}); r.status != http.StatusUnauthorized || r.code() != "session_required" {
 			t.Errorf("role %q: %d %s", role, r.status, r.code())
 		}
@@ -682,14 +682,14 @@ func TestNoSecretsInOutput_Web(t *testing.T) {
 	add(e.do(req{method: "GET", path: adminPrefix + "info", token: adminToken}))
 	add(e.do(req{method: "GET", path: adminPrefix + "session", token: adminToken, session: l.Session}))
 	add(e.do(req{method: "POST", path: adminPrefix + "step-up", token: adminToken, session: l.Session, csrf: l.CSRF, body: StepUpRequest{Code: "135790"}}))
-	add(e.tryLogin(LoginRequest{KindEmergency, rescueUser, typed, "246802"}, ""))
-	add(e.tryLogin(LoginRequest{KindDirectory, "someone", typed, "246802"}, ""))
+	add(e.tryLogin(LoginRequest{KindEmergency, rescueUser, typed, "246802", ""}, ""))
+	add(e.tryLogin(LoginRequest{KindDirectory, "someone", typed, "246802", ""}, ""))
 	add(e.do(req{method: "GET", path: adminPrefix + "info", token: typed + strings.Repeat("t", 32)}))
 	add(e.do(req{method: "GET", path: portalPrefix + "x", token: adminToken}))
 	add(e.do(req{method: "POST", path: adminPrefix + "login", token: adminToken, raw: `{"kind":"emergency","password":"` + typed + `"`}))
 	add(e.do(req{method: "POST", path: adminPrefix + "logout", token: adminToken, session: l.Session, csrf: "wrong-" + typed}))
 	for i := 0; i < e.rl.Account.MaxFailures; i++ {
-		add(e.tryLogin(LoginRequest{KindEmergency, rescueUser, typed, "246802"}, ""))
+		add(e.tryLogin(LoginRequest{KindEmergency, rescueUser, typed, "246802", ""}, ""))
 	}
 	add(e.do(req{method: "POST", path: adminPrefix + "logout", token: adminToken, session: l.Session, csrf: l.CSRF}))
 	e.s.routes = append(append([]route(nil), routeTable...), testRoute(Route{Method: "GET", Path: adminPrefix + "t/panic", App: AppAdmin},

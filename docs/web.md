@@ -105,7 +105,7 @@ The core limits sign-ins per address of the browser, so the web container must k
 | Header | Value |
 |---|---|
 | `Strict-Transport-Security` | `max-age=31536000` |
-| `Content-Security-Policy` | `default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'` |
+| `Content-Security-Policy` | user page: `default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`; administrator panel: the same with `connect-src 'self'` (the script keeps the session, see «Session of the console») |
 | `Referrer-Policy` | `same-origin` |
 | `X-Content-Type-Options` | `nosniff` |
 | `Cross-Origin-Opener-Policy` | `same-origin` |
@@ -129,7 +129,8 @@ The user page has the same three cookies under its own names: `__Host-aldap-port
 
 The web container keeps nothing between requests: the session lives in the core and ends there by
 its own clock (`session_idle` and `session_max` of `[web.admin]` or `[web.portal]`), whatever the
-browser holds.
+browser holds. The panel replaces `__Host-aldap-admin-session` at every signature of the key of the
+browser (see «Session of the console»); the token of the session does not change.
 
 ## Forms
 
@@ -195,6 +196,35 @@ the panel starts, writes a warning to the log and shows «The service is not ava
 The pages and the role each of them needs are in SPEC §21.3; the calls behind them are in
 `docs/web-api.md`. In `server.mode = "proxy"` everything that concerns own passwords is absent
 from the pages, not merely disabled.
+
+### Session of the console
+
+A session of the panel is kept with a key of the browser (SPEC §33.7); the user page does not
+change.
+
+- The panel needs JavaScript. Without it the sign-in page says so, and the form does not sign in.
+- When the sign-in form is sent, the script creates an ECDSA P-256 key whose private half cannot be
+  exported, keeps it in IndexedDB (database `aldap-console`) and sends the public half with the
+  form. A browser that cannot create or keep the key gets an explanation above the form and sends
+  nothing; the core refuses a sign-in without a valid key (`web_login_fail` with the reason
+  `no_session_key`, not counted as a failure). Keys older than the longest session (`session_max`
+  is at most 24 hours) are removed at the next sign-in.
+- The session keeps the address of the browser at sign-in, an IPv6 address as its `/64` network. A
+  call from another address ends the session (`web_session_ended`, reason `address_changed`).
+  Another network — a mobile network, a VPN, a NAT with several outside addresses — means signing
+  in again.
+- Every page after sign-in carries the time of the next signature on the sign-out form
+  (`data-proof`). At half of `[web.admin] session_proof` the script asks the panel for a one-time
+  challenge (`POST /session/challenge`), signs it and sends the signature
+  (`POST /session/proof`); the panel passes both on and sets the new session cookie. Several tabs
+  take turns (`navigator.locks`); the core tells a tab that the session is fresh. These calls do not
+  count as activity, so an open page does not keep an idle session beyond `session_idle`.
+- A session without a valid signature for `session_proof` ends (`proof_expired`, level `low`, no
+  notification): a sleeping computer or a closed browser. A wrong signature or a signature of
+  another key (`proof_failed`) and the use of a replaced cookie more than 30 seconds after the
+  browser used the new one (`old_cookie`) end the session with an event of level `high` and a
+  notification.
+- When the session ended, the script leads to the sign-in page with «Your session has ended».
 
 | Page | Address | Shows |
 |---|---|---|
@@ -573,10 +603,15 @@ kinds for every combination of the rules and checks each with the policy code of
 
 `make browser` runs the link to «Change password» with the name after `#` in a real Chromium
 (`TestBrowser_LoginLink`, build tag `browser`): the user page of a stand-in core over TLS, the
-browser driven over the DevTools protocol on a pipe, with no library. It checks that the name
-reaches the field and leaves the address through the redirect to the sign-in, that the password and
-the 2FA code lead to «Change password», that the server never sees what follows `#`, and the cases
-of a wrong name, markup, a password in the link, no scripts and the password link page.
+browser driven over the DevTools protocol on a pipe, with no library (`internal/web/webtest`). It
+checks that the name reaches the field and leaves the address through the redirect to the sign-in,
+that the password and the 2FA code lead to «Change password», that the server never sees what
+follows `#`, and the cases of a wrong name, markup, a password in the link, no scripts and the
+password link page. The same target runs the key of the console session (`TestBrowser_Console*`)
+against a stand-in core that checks the key as the core does: the key in IndexedDB is private and
+cannot be exported, the pages sign and get a new cookie, a refused signature leads to the sign-in,
+a cookie carried to another profile cannot extend the session, the sign-in without scripts and in a
+browser without IndexedDB.
 `ALDAP_CHROMIUM` names the browser when it is not on `PATH` as `chromium`, `chromium-browser` or
 `google-chrome`. It is not a step of `make ci`; it runs before every change of the script or of the
 sign-in pages.
@@ -904,10 +939,14 @@ administrator. Every step is done in English and in Ukrainian, at a window width
 | 7 | On «Administrators» create a link for connecting 2FA and press «Copy the code». | The link code is shown; the button says «Copied» and the clipboard holds the code. After the page is opened again the code is gone. |
 | 8 | On «Settings» change a number and save. Then enter a number outside the bounds. | First the message that the settings are saved; then a message under that field, and the other fields keep what was typed. |
 | 9 | After step 6 or 8 press Back, then reload. | Nothing is done twice; the browser does not ask to send the form again. |
-| 10 | Switch scripts off in the browser and repeat steps 2, 3, 4, 6 and 8. | Everything works. Only «Copy the code» is absent, and the menu closes by a click on the three dots. |
+| 10 | Switch scripts off in the browser, open the sign-in page and sign in. Switch scripts on again. | The page says that the console needs JavaScript; the sign-in does not finish and says why the browser cannot sign in. |
 | 11 | Set the text size of the browser to 200 %. Open every page. | No text is cut or covered; no horizontal scrolling of the page. |
 | 12 | Open the developer console and repeat step 4. | No errors and no blocked resources. |
 | 13 | Sign out, then press Back. | The sign-in page; no page of the panel is shown. |
+| 14 | Sign in. In the developer tools open the storage of the site: IndexedDB, `aldap-console`, `keys`. | One key per sign-in, of the type `private`, not extractable. |
+| 15 | Sign in in a private window. | Either the panel opens, or the sign-in page says that this browser cannot sign in securely; nothing in between. |
+| 16 | Leave a page of the panel open for longer than `session_proof` (by default 5 minutes), then open another page. | The page opens; the session cookie has changed. |
+| 17 | Put the computer to sleep for longer than `session_proof`, then wake it and open a page. | The sign-in page with «Your session has ended». |
 
 State of the checks:
 
@@ -920,6 +959,12 @@ State of the checks:
 | current Chromium, Import (`standalone`) | a refused kind of file next to the field, choosing «All entries into one unit» through its list, the check of a file, the report, a double click on «Import» (one import), Back after the import; both languages, both themes, widths 1280, 360 and 320 | passed |
 | current Chromium, passwords of moved users (`standalone`) | the section of the Import page, a refused and a saved last day, a double click on «Save the date» (one change), the return to the configuration file, «Show» to the filtered list of users, the card of a moved user without a password and of a password that must be changed, the NT hashes in Settings; both languages, both themes, widths 1280, 360 and 320 | passed |
 | current Chromium, own entry (`standalone`) | the account page with the SSH keys and the details, adding a key with a refused code, a key that is not accepted and a key that is already added, the removal of a key, the change of the details, Back after a change, the same without the script; the check «The user changes it» in the forms of a field; both languages, both themes, widths 1280, 360 and 320 | passed |
+| current Chromium, session of the console | `make browser`: steps 10, 14 and 16 by a script, a refused signature, a cookie carried to another profile, a browser without IndexedDB | passed |
 | Chrome 109 | by hand | not checked: this version is not available where the project is built |
 | Firefox 115 | by hand | not checked: this version is not available where the project is built |
 | Safari 16 | by hand | not checked |
+
+Steps 14 and 15 are open for Firefox 115 and Safari 16: whether these browsers keep a key that
+cannot be exported in IndexedDB, in a private window included, is not checked
+(`docs/DECISIONS.md`, «Non-extractable key in IndexedDB on the supported browsers», OPEN). A
+browser that cannot keep the key cannot sign in to the panel; the page says so.

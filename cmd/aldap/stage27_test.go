@@ -40,6 +40,16 @@ type ownPanel struct {
 	srv     http.Handler
 	logs    *strings.Builder
 	cookies map[string]string
+	// from is the address of the browser; empty is tBrowserAddr.
+	from string
+}
+
+// browser is the address of the browser of the test.
+func (p *ownPanel) browser() string {
+	if p.from != "" {
+		return p.from
+	}
+	return tBrowserAddr
 }
 
 // startOwnPanel starts a standalone daemon with its web API and the panel
@@ -119,7 +129,7 @@ base_dn = "dc=example,dc=org"
 	cfg.CoreURL, cfg.CoreCAFile, cfg.TokenFile = "https://"+rt.addr, "/run/secrets/core-ca.pem", "/run/secrets/web-token"
 	cfg.TLS = web.TLS{Cert: "/run/secrets/tls.crt", Key: "/run/secrets/tls.key"}
 	cfg.AllowedHosts, cfg.BaseURL = []string{"admin.example.org"}, tPanelOrigin
-	srv, err := web.NewServer(web.Options{Config: cfg, App: h, Fail: h.Fail, Logger: log, BodyLimits: admin.BodyLimits})
+	srv, err := web.NewServer(web.Options{Config: cfg, App: h, Fail: h.Fail, Logger: log, BodyLimits: admin.BodyLimits, CSP: web.ConsoleContentSecurityPolicy})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +152,7 @@ func (p *ownPanel) do(method, target string, form url.Values) answer {
 		body = strings.NewReader(form.Encode())
 	}
 	r := httptest.NewRequestWithContext(context.Background(), method, tPanelOrigin+target, body)
-	r.RemoteAddr = tBrowserAddr + ":40000"
+	r.RemoteAddr = p.browser() + ":40000"
 	r.Header.Set("Accept-Language", "en")
 	if form != nil {
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -212,7 +222,7 @@ func formOf(t *testing.T, body, action string) url.Values {
 func TestStage27_PanelOverStandalone(t *testing.T) {
 	p := startOwnPanel(t)
 	p.do(http.MethodGet, "/sign-in?account=emergency", nil)
-	p.must("sign-in", p.do(http.MethodPost, "/sign-in", url.Values{"csrf": {p.cookies["__Host-aldap-admin-form"]}, "account": {"emergency"},
+	p.must("sign-in", p.do(http.MethodPost, "/sign-in", url.Values{"csrf": {p.cookies["__Host-aldap-admin-form"]}, "account": {"emergency"}, "key": {consoleKey.text},
 		"username": {tRescueUser}, "password": {tRescuePass}, "otp": {p.code()}}), http.StatusSeeOther)
 
 	page := p.must("directory", p.do(http.MethodGet, "/directory", nil), http.StatusOK)
@@ -282,7 +292,7 @@ func TestStage27_PanelOverStandalone(t *testing.T) {
 
 	// Five minutes later the confirmation asks for a code; without it the
 	// core refuses, with it the user is deleted.
-	p.clk.add(6 * time.Minute)
+	p.pass(6 * time.Minute)
 	card = p.must("card", p.do(http.MethodGet, "/directory/user?id="+url.QueryEscape(id)+"&open=delete", nil), http.StatusOK)
 	if strings.Contains(card.body, `role="timer"`) || !strings.Contains(card.body, `name="code"`) {
 		t.Fatalf("the confirmation after five minutes:\n%s", card.body)
@@ -319,7 +329,7 @@ func TestStage27_PanelOverStandalone(t *testing.T) {
 func TestStage27_GroupsAndFields(t *testing.T) {
 	p := startOwnPanel(t)
 	p.do(http.MethodGet, "/sign-in?account=emergency", nil)
-	p.must("sign-in", p.do(http.MethodPost, "/sign-in", url.Values{"csrf": {p.cookies["__Host-aldap-admin-form"]}, "account": {"emergency"},
+	p.must("sign-in", p.do(http.MethodPost, "/sign-in", url.Values{"csrf": {p.cookies["__Host-aldap-admin-form"]}, "account": {"emergency"}, "key": {consoleKey.text},
 		"username": {tRescueUser}, "password": {tRescuePass}, "otp": {p.code()}}), http.StatusSeeOther)
 
 	// A field of users, then a user with a value of it.
@@ -394,7 +404,7 @@ func TestStage27_GroupsAndFields(t *testing.T) {
 	}
 
 	// Five minutes later the deletions ask for the code.
-	p.clk.add(6 * time.Minute)
+	p.pass(6 * time.Minute)
 	page = p.must("delete field", p.do(http.MethodGet, "/fields/field?name=room&open=delete", nil), http.StatusOK)
 	if !strings.Contains(page.body, `name="code"`) || !strings.Contains(page.body, `name="confirm" value="1"`) {
 		t.Fatalf("the deletion of the field:\n%s", page.body)
@@ -474,7 +484,7 @@ role = "portal"
 token_file = %q
 `, tokenFile))
 	p.do(http.MethodGet, "/sign-in?account=emergency", nil)
-	p.must("sign-in", p.do(http.MethodPost, "/sign-in", url.Values{"csrf": {p.cookies["__Host-aldap-admin-form"]}, "account": {"emergency"},
+	p.must("sign-in", p.do(http.MethodPost, "/sign-in", url.Values{"csrf": {p.cookies["__Host-aldap-admin-form"]}, "account": {"emergency"}, "key": {consoleKey.text},
 		"username": {tRescueUser}, "password": {tRescuePass}, "otp": {p.code()}}), http.StatusSeeOther)
 
 	// A field the person changes, a field only administrators change, and

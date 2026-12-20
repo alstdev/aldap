@@ -208,7 +208,7 @@ password, 2FA code, session identifier or token is ever part of an event.
 | `event` | level | `data` |
 |---|---|---|
 | `web_login_ok` | low | `app` (`admin`, `portal`), `kind` (`emergency`, `directory`, `user`) |
-| `web_login_fail` | medium | `app`, `kind`; envelope `reason`: `invalid_credentials`, `totp_invalid`, `blocked`, `unavailable` (this kind of account cannot sign in here, or the directory or the store could not be asked), `step_up_invalid` (a wrong code for a sensitive action), `totp_not_enrolled` (an administrator from the directory without the 2FA of the admin console), `no_access` (disabled or expired in the directory, or blocked here), `link_invalid` (a wrong name or code of a link: for connecting the 2FA of the admin console, or for setting a password on the user page), `no_local_password` (user page: the account has no own password and no transition period runs), `no_console_password` (admin console in `vault` and `standalone`: the administrator has no console password yet), `totp_required` (user page: the password was right, but an account with a role in the admin console has no 2FA connected with a link; not counted as a failure), `service_refused` (the directory refuses the service account of ALDAP: on the user page for every name, in the admin console in `vault` and `standalone` after a right console password and code; not counted as a failure) |
+| `web_login_fail` | medium | `app`, `kind`; envelope `reason`: `invalid_credentials`, `totp_invalid`, `blocked`, `unavailable` (this kind of account cannot sign in here, or the directory or the store could not be asked), `step_up_invalid` (a wrong code for a sensitive action), `totp_not_enrolled` (an administrator from the directory without the 2FA of the admin console), `no_access` (disabled or expired in the directory, or blocked here), `link_invalid` (a wrong name or code of a link: for connecting the 2FA of the admin console, or for setting a password on the user page), `no_local_password` (user page: the account has no own password and no transition period runs), `no_console_password` (admin console in `vault` and `standalone`: the administrator has no console password yet), `totp_required` (user page: the password was right, but an account with a role in the admin console has no 2FA connected with a link; not counted as a failure), `service_refused` (the directory refuses the service account of ALDAP: on the user page for every name, in the admin console in `vault` and `standalone` after a right console password and code; not counted as a failure), `no_session_key` (admin console: the browser sent no key of the session; not counted as a failure) |
 | `web_blocked` | medium | `app`, `target` (`ip`, `account`), `key` (for `ip`: the address; an IPv6 address as its `/64` network; for `account`: `name/key` — the account name and the account key — when the typed name denotes an account, otherwise the name as typed), `until` (RFC 3339) |
 
 A sign-in to the user page with 2FA emits `web_login_ok` after the code, not after the password.
@@ -218,6 +218,15 @@ Checks inside a session of the page (the current password, a 2FA code) that fail
 `account` of `web_login_fail` is the name as typed into the form. Failed sign-ins of the web
 applications are counted apart from the LDAP limits: `web_blocked` never comes with a `lock` event
 and does not stop a bind.
+
+| `event` | level | `data` |
+|---|---|---|
+| `web_session_ended` | high; low for `proof_expired` | `app` (`admin`), `kind` (`directory`, `emergency`); envelope `reason`: `address_changed` (a call from another address than at sign-in; IPv6: another `/64` network), `proof_failed` (a wrong signature, or the signature of another key), `old_cookie` (the cookie replaced at the last signature was used after 30 seconds), `proof_expired` (no signature of the key of the browser for `[web.admin] session_proof`: a closed laptop or a page that was not open) |
+
+A session of the admin console is kept with a key of the browser (SPEC §33.7). The core ends the
+session with `web_session_ended` and the account and address in the envelope; the server
+permission of the session (Stage 34) ends with it. Channels of `[notify]` get the event at level
+`high` only: `proof_expired` stays in the log. The user page never emits it.
 
 ## Panel events
 

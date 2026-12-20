@@ -160,7 +160,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `notify.channel[]` | array of tables |  | Channels ([[notify.channel]]). |
 | `notify.channel[].name` | string |  | Unique channel name. |
 | `notify.channel[].type` | string |  | telegram, virola or ntfy (webhook templates), email or webhook. |
-| `notify.channel[].events` | []string | `["attack_start", "attack_summary", "attack_end", "lock_account", "upstream_down", "upstream_up", "upstream_service_bind_suspended", "cert_expiring", "honeytoken", "lockdown", "store_locked", "local_block_set", "sync_held", "sync_expiry_warning", "store_backup_failed", "breached_list_failed", "breached_passwords_found", "data_request_created", "data_request_reminder", "deletion_held", "deletion_planned", "breach_created", "breach_reminder"]` | Event types delivered; lock_account and lock_ip select lock events by target. |
+| `notify.channel[].events` | []string | `["attack_start", "attack_summary", "attack_end", "lock_account", "upstream_down", "upstream_up", "upstream_service_bind_suspended", "cert_expiring", "honeytoken", "lockdown", "store_locked", "local_block_set", "sync_held", "sync_expiry_warning", "store_backup_failed", "breached_list_failed", "breached_passwords_found", "data_request_created", "data_request_reminder", "deletion_held", "deletion_planned", "breach_created", "breach_reminder", "web_session_ended"]` | Event types delivered; lock_account and lock_ip select lock events by target. |
 | `notify.channel[].min_level` | string | `"low"` | Minimum event level delivered: low, medium or high. |
 | `notify.channel[].template_dir` | string |  | Directory overriding the built-in message templates. |
 | `notify.channel[].bot_token` | secret |  | telegram: bot token, inline (warned). |
@@ -313,6 +313,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `web.admin.session_idle` | duration | `15m0s` | A panel session ends after this time without a call (1m-1h). |
 | `web.admin.session_max` | duration | `8h0m0s` | A panel session ends this long after the sign-in, whatever the activity (up to 24h). |
 | `web.admin.step_up_after` | duration | `10m0s` | A sensitive action asks for a fresh 2FA code when the last check is older than this (1m-1h). |
+| `web.admin.session_proof` | duration | `5m0s` | A console session ends when its browser has not signed a challenge of the core with the key created at sign-in for this long (1m-15m); the page signs at half of it. Set in the file only. |
 | `web.portal` | table |  | User page (vault mode): sessions and the texts shown to users. |
 | `web.portal.session_idle` | duration | `10m0s` | A session of the user page ends after this time without a call (1m-1h). |
 | `web.portal.session_max` | duration | `1h0m0s` | A session of the user page ends this long after the sign-in, whatever the activity (up to 24h). |

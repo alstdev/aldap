@@ -464,7 +464,7 @@ func TestAudit25e_StoredCounters_NoPlainNames(t *testing.T) {
 	const addr = "203.0.113.77"
 	st := &memStore{m: map[string][]byte{}}
 	e := newEnv(t, withCounters(st))
-	e.tryLogin(LoginRequest{KindEmergency, typed, "wrong", "000000"}, addr)
+	e.tryLogin(LoginRequest{KindEmergency, typed, "wrong", "000000", ""}, addr)
 	if len(st.m) != 2 {
 		t.Fatalf("stored counters: %d, want the address and the name", len(st.m))
 	}
@@ -482,7 +482,7 @@ func TestAudit25e_StoredCounters_NoPlainNames(t *testing.T) {
 	st.m[counterID(AppAdmin, TargetAccount, "legacy")] = b
 	e2 := newEnv(t, withCounters(st))
 	e2.clk.t = e.clk.now().Add(time.Second)
-	e2.tryLogin(LoginRequest{KindEmergency, "legacy", "wrong", "000000"}, "203.0.113.78")
+	e2.tryLogin(LoginRequest{KindEmergency, "legacy", "wrong", "000000", ""}, "203.0.113.78")
 	if e2.ev.count(events.WebBlocked, "") != 1 {
 		t.Fatal("the count kept under the plain id was lost")
 	}

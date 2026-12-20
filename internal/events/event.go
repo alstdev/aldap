@@ -112,6 +112,10 @@ const (
 	WebLoginOK   = "web_login_ok"
 	WebLoginFail = "web_login_fail"
 	WebBlocked   = "web_blocked"
+	// WebSessionEnded reports a console session the core ended for its
+	// protection (SPEC §33.7): another address, a missing, wrong or
+	// foreign signature, a replaced cookie used again.
+	WebSessionEnded = "web_session_ended"
 
 	AdminAction     = "admin_action"
 	SettingsChanged = "settings_changed"

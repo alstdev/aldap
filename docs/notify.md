@@ -65,6 +65,10 @@ Before any template runs, the record passes `scrub` (`internal/notify/privacy.go
 | `deletion_planned` | `count`, `at` |
 | `breach_created`, `breach_updated`, `breach_closed` | `id` |
 | `breach_reminder` | `id`, `ends` |
+| `web_session_ended` | `app`, `kind`; the reason is the code at the top level |
+
+A channel gets `web_session_ended` only at level `high`, whatever its `min_level`: a console session that
+ended for want of a signature (`proof_expired`, level `low`) stays in the event log (SPEC §33.7).
 
 Events that exist only to name a person, `password_breached` and `password_must_change` (SPEC §31.9),
 are refused in `events` of a channel: `aldap check` reports an error. A channel learns about breached

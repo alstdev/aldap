@@ -1,5 +1,6 @@
-// The one script of the web containers (SPEC §20.3). Every action works
-// without it; it only adds comfort.
+// The one script of the web containers (SPEC §20.3). Every action of the
+// user page works without it. The admin console needs it for the key that
+// keeps its session (SPEC §33.7); everything else only adds comfort.
 (function () {
   'use strict';
 
@@ -425,5 +426,247 @@
   }
   if (gen && random) {
     setUpGenerator();
+  }
+
+  // The session of the admin console is kept with a key of this browser
+  // (SPEC §33.7). The sign-in page creates an ECDSA P-256 key whose
+  // private half cannot be exported, keeps it in IndexedDB and sends the
+  // public half with the form; without the key the sign-in does not
+  // finish. The pages after sign-in sign a one-time challenge of the
+  // core with it before the session needs a new signature.
+  var keyLife = 25 * 60 * 60 * 1000;
+
+  function base64url(buffer) {
+    var bytes = new Uint8Array(buffer);
+    var text = '';
+    for (var i = 0; i < bytes.length; i++) {
+      text += String.fromCharCode(bytes[i]);
+    }
+    return window.btoa(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  // keyStore runs work on the store of the keys in one transaction and
+  // gives the result of the request work returns.
+  function keyStore(mode, work) {
+    return new Promise(function (resolve, reject) {
+      var open = window.indexedDB.open('aldap-console', 1);
+      open.onupgradeneeded = function () {
+        open.result.createObjectStore('keys', { keyPath: 'id' });
+      };
+      open.onerror = function () {
+        reject(open.error);
+      };
+      open.onsuccess = function () {
+        var db = open.result;
+        var done = false;
+        var tx = db.transaction('keys', mode);
+        var request = work(tx.objectStore('keys'));
+        tx.oncomplete = function () {
+          db.close();
+          resolve(request ? request.result : null);
+        };
+        tx.onerror = tx.onabort = function () {
+          if (!done) {
+            done = true;
+            db.close();
+            reject(tx.error);
+          }
+        };
+      };
+    });
+  }
+
+  // createKey creates the key of a new session, keeps it, reads it back
+  // and gives the public half; keys older than the longest session go.
+  function createKey() {
+    var subtle = window.crypto && window.crypto.subtle;
+    if (!subtle || !window.indexedDB) {
+      return Promise.reject(new Error('no Web Crypto or IndexedDB'));
+    }
+    var pair, raw, id;
+    return subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']).then(function (p) {
+      pair = p;
+      return subtle.exportKey('raw', pair.publicKey);
+    }).then(function (r) {
+      raw = r;
+      return subtle.digest('SHA-256', raw);
+    }).then(function (hash) {
+      id = base64url(hash);
+      var now = Date.now();
+      return keyStore('readwrite', function (store) {
+        var all = store.openCursor();
+        all.onsuccess = function () {
+          var cursor = all.result;
+          if (cursor) {
+            if (!(now - cursor.value.created < keyLife)) {
+              cursor['delete']();
+            }
+            cursor['continue']();
+          }
+        };
+        store.put({ id: id, key: pair.privateKey, created: now });
+        return null;
+      });
+    }).then(function () {
+      return keyStore('readonly', function (store) {
+        return store.get(id);
+      });
+    }).then(function (saved) {
+      if (!saved || !saved.key || saved.key.extractable || saved.key.type !== 'private') {
+        throw new Error('the key was not kept');
+      }
+      return base64url(raw);
+    });
+  }
+
+  var keyForm = document.querySelector('form[data-session-key]');
+  var keyField = keyForm && keyForm.querySelector('[name="key"]');
+  if (keyField) {
+    var keyError = document.querySelector('[data-key-error]');
+    keyField.value = '';
+    keyForm.addEventListener('submit', function (event) {
+      if (keyField.value !== '') {
+        return;
+      }
+      event.preventDefault();
+      if (keyForm.hasAttribute('data-sent')) {
+        return;
+      }
+      keyForm.setAttribute('data-sent', '');
+      if (keyError) {
+        keyError.hidden = true;
+      }
+      createKey().then(function (key) {
+        keyField.value = key;
+        keyForm.submit();
+      }, function () {
+        keyForm.removeAttribute('data-sent');
+        if (keyError) {
+          keyError.hidden = false;
+          keyError.scrollIntoView({ block: 'nearest' });
+        }
+      });
+    });
+    // A page taken from the history of the browser creates a new key.
+    window.addEventListener('pageshow', function () {
+      keyField.value = '';
+      keyForm.removeAttribute('data-sent');
+    });
+  }
+
+  // The proof of the session: the sign-out form of the header carries
+  // the seconds until the next one and the token of the session. One tab
+  // proves at a time; the others learn from the core that the session is
+  // fresh.
+  var proofForm = document.querySelector('form[data-proof]');
+  var proofToken = proofForm && proofForm.querySelector('[name="csrf"]');
+  if (proofToken && window.fetch) {
+    var proofTimer = 0;
+    var proofStopped = false;
+    var proofRefused = 0;
+
+    var proofCall = function (path, body) {
+      body.csrf = proofToken.value;
+      return window.fetch(path, {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        redirect: 'error',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      }).then(function (answer) {
+        return answer.json().then(function (data) {
+          data.status = answer.status;
+          return data;
+        }, function () {
+          return { status: answer.status };
+        });
+      });
+    };
+
+    var proofSign = function (keyID, challenge) {
+      return keyStore('readonly', function (store) {
+        return store.get(keyID);
+      }).then(function (saved) {
+        if (!saved || !saved.key) {
+          throw new Error('no key of the session');
+        }
+        var message = new TextEncoder().encode('aldap console proof\n' + challenge);
+        return window.crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, saved.key, message);
+      });
+    };
+
+    var proofSchedule = function (seconds) {
+      window.clearTimeout(proofTimer);
+      if (!proofStopped) {
+        proofTimer = window.setTimeout(proofRun, Math.max(1, seconds) * 1000);
+      }
+    };
+
+    // proofAnswer acts on an answer: the sign-in page for an ended
+    // session, a new try soon for a replaced cookie or a used challenge,
+    // a stop for a session that this page no longer belongs to.
+    var proofAnswer = function (data) {
+      if (data.status === 200) {
+        proofRefused = 0;
+        return true;
+      }
+      if (data.status === 401) {
+        proofStopped = true;
+        window.location.assign(typeof data.signin === 'string' && data.signin.charAt(0) === '/' && data.signin.charAt(1) !== '/' ? data.signin : '/sign-in?notice=ended');
+        return false;
+      }
+      if (data.status === 403 || data.status === 415) {
+        proofStopped = true;
+        return false;
+      }
+      proofRefused++;
+      proofSchedule(data.status === 409 && proofRefused < 4 ? 2 : 15);
+      return false;
+    };
+
+    var proofOnce = function () {
+      return proofCall('/session/challenge', {}).then(function (data) {
+        if (!proofAnswer(data)) {
+          return null;
+        }
+        if (data.proof_in > 0) {
+          proofSchedule(data.proof_in);
+          return null;
+        }
+        return proofSign(data.key, data.challenge).then(function (signature) {
+          return proofCall('/session/proof', { challenge: data.challenge, signature: base64url(signature) });
+        }).then(function (proof) {
+          if (proofAnswer(proof)) {
+            proofSchedule(proof.proof_in);
+          }
+        });
+      });
+    };
+
+    var proofRun = function () {
+      window.clearTimeout(proofTimer);
+      if (proofStopped) {
+        return;
+      }
+      var work = function () {
+        return proofOnce().then(null, function () {
+          proofSchedule(15);
+        });
+      };
+      if (navigator.locks && navigator.locks.request) {
+        navigator.locks.request('aldap-console-proof', work);
+      } else {
+        work();
+      }
+    };
+
+    proofSchedule(parseInt(proofForm.getAttribute('data-proof'), 10) || 1);
+    // A tab that was asleep checks at once when it is shown again.
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') {
+        proofRun();
+      }
+    });
   }
 })();

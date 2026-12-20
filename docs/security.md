@@ -212,6 +212,15 @@ findings of the audit and their tests are in [`AUDIT.md`](AUDIT.md), «Stage 25e
 - **Sessions** of the panel and the user page share one table of 10 000 in the core. One account holds
   at most 8 sessions of an app, and 8 more that wait for the second step of the sign-in; a new session
   ends the oldest.
+- **A session of the panel is bound to its browser** (SPEC §33.7, Stage 34): to the address at sign-in
+  (IPv6: its `/64`) and to an ECDSA P-256 key the page created and cannot export. The session lives
+  only while the browser signs one-time challenges of the core with that key, at least every
+  `[web.admin] session_proof`; each signature replaces the session cookie. A call from another
+  address, a wrong signature or the late use of a replaced cookie ends the session with
+  `web_session_ended` of level `high` and a notification. The core checks everything; the web
+  container passes the signature on. A cookie taken out of the browser thus stops working at the
+  next signature at the latest. What this does not cover is in [`THREAT_MODEL.md`](THREAT_MODEL.md),
+  «3.9 Викрадено сесію консолі».
 - **The web container** accepts at most 256 connections, 64 from one address outside `trusted_proxies`
   (IPv6: one `/64`); a PROXY protocol header is read on the goroutine of its own connection; every
   request, `OPTIONS *` included, passes the Host check and gets the security headers of

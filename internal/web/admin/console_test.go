@@ -96,7 +96,7 @@ func TestAccount_Page(t *testing.T) {
 	e = newEnv(t)
 	e.get(pathSignIn)
 	r = e.do(http.MethodPost, pathSignIn, url.Values{"csrf": {e.formToken()}, "account": {core.KindEmergency},
-		"username": {testUser}, "password": {testPassword}, "otp": {testCode}})
+		"username": {testUser}, "password": {testPassword}, "otp": {testCode}, "key": {testBrowserKey}})
 	if r.Code != http.StatusSeeOther {
 		t.Fatalf("emergency sign-in: %d", r.Code)
 	}

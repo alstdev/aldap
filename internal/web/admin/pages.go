@@ -121,7 +121,7 @@ var eventGroups = []struct {
 	types      []string
 }{
 	{"", "events.show.all", nil},
-	{"sign-ins", "events.show.signins", []string{"bind_ok", "bind_fail", "bind_blocked", "web_login_ok", "web_login_fail", "web_blocked"}},
+	{"sign-ins", "events.show.signins", []string{"bind_ok", "bind_fail", "bind_blocked", "web_login_ok", "web_login_fail", "web_blocked", "web_session_ended"}},
 	{"blocks", "events.show.blocks", []string{"lock", "unlock", "local_block_set", "local_block_removed", "lockdown", "rate_limited", "tarpit"}},
 	{"attacks", "events.show.attacks", []string{"attack_start", "attack_summary", "attack_end", "recon", "anomaly", "honeytoken"}},
 	{"passwords", "events.show.passwords", []string{"password_set", "password_changed", "password_captured", "password_link_created", "password_link_used",

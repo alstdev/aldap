@@ -78,6 +78,9 @@ type SessionInfo struct {
 	Cause string `json:"cause,omitempty"`
 	// Console is what the configuration file lets the console change.
 	Console *ConsoleInfo `json:"console,omitempty"`
+	// ProofIn is how many seconds the page may wait before it signs a
+	// challenge with the key of the session (SPEC §33.7).
+	ProofIn int `json:"proof_in"`
 }
 
 // Login is a new session; Session and CSRF are returned once.
@@ -342,15 +345,54 @@ func (c *Client) AdminInfo(ctx context.Context, who Caller) (Info, error) {
 }
 
 // AdminLogin signs an administrator in. Every refusal is ErrCredentials.
-func (c *Client) AdminLogin(ctx context.Context, who Caller, kind, username, password, code string) (Login, error) {
+func (c *Client) AdminLogin(ctx context.Context, who Caller, kind, username, password, code, key string) (Login, error) {
 	in := struct {
 		Kind     string `json:"kind"`
 		Username string `json:"username"`
 		Password string `json:"password"`
 		Code     string `json:"code"`
-	}{kind, username, password, code}
+		Key      string `json:"key"`
+	}{kind, username, password, code, key}
 	var out Login
 	return out, c.do(ctx, who, http.MethodPost, adminPrefix+"login", in, &out)
+}
+
+// Challenge is a one-time challenge for the key of the session; Key is
+// the thumbprint of that key.
+type Challenge struct {
+	Challenge string    `json:"challenge"`
+	Key       string    `json:"key"`
+	Expires   time.Time `json:"expires"`
+	ProofIn   int       `json:"proof_in"`
+}
+
+// Proof is the answer to a valid signature: the new session identifier
+// and the seconds until the next signature.
+type Proof struct {
+	Session string `json:"session"`
+	ProofIn int    `json:"proof_in"`
+}
+
+// AdminChallenge asks for a one-time challenge: action and digest empty
+// to extend the session, or the action and the digest of its object.
+func (c *Client) AdminChallenge(ctx context.Context, who Caller, action, digest string) (Challenge, error) {
+	in := struct {
+		Action string `json:"action,omitempty"`
+		Digest string `json:"digest,omitempty"`
+	}{action, digest}
+	var out Challenge
+	return out, c.do(ctx, who, http.MethodPost, adminPrefix+"session/challenge", in, &out)
+}
+
+// AdminProof extends the session with a signature over a challenge; the
+// answer carries the new session identifier.
+func (c *Client) AdminProof(ctx context.Context, who Caller, challenge, signature string) (Proof, error) {
+	in := struct {
+		Challenge string `json:"challenge"`
+		Signature string `json:"signature"`
+	}{challenge, signature}
+	var out Proof
+	return out, c.do(ctx, who, http.MethodPost, adminPrefix+"session/proof", in, &out)
 }
 
 // AdminSession returns the session of the caller; the call counts as

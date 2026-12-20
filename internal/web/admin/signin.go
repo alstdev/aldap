@@ -131,13 +131,20 @@ func (h *Handler) signIn(w http.ResponseWriter, r *http.Request) {
 		h.render.Render(w, http.StatusForbidden, "signin", p)
 		return
 	}
-	password, code := r.PostForm.Get("password"), field(r, "otp")
+	password, code, key := r.PostForm.Get("password"), field(r, "otp"), field(r, "key")
 	if p.Username == "" || password == "" || code == "" || p.Kind != r.PostForm.Get("account") {
 		p.Error = p.T("signin.failed")
 		h.render.Render(w, http.StatusUnauthorized, "signin", p)
 		return
 	}
-	login, err := h.core.AdminLogin(r.Context(), h.anonymous(r), p.Kind, p.Username, password, code)
+	if key == "" || len(key) > maxSessionKeyLen {
+		// The script of the page did not create the key of the session:
+		// no JavaScript, or a browser that cannot keep the key.
+		p.Error = p.T("signin.key_failed")
+		h.render.Render(w, http.StatusBadRequest, "signin", p)
+		return
+	}
+	login, err := h.core.AdminLogin(r.Context(), h.anonymous(r), p.Kind, p.Username, password, code, key)
 	switch {
 	case err == nil:
 		h.cookies.SetSession(w, login.Session, login.CSRF)
@@ -150,6 +157,9 @@ func (h *Handler) signIn(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, core.ErrCredentials), errors.Is(err, core.ErrInvalid):
 		p.Error = p.T("signin.failed")
 		h.render.Render(w, http.StatusUnauthorized, "signin", p)
+	case errors.Is(err, core.ErrSessionKey):
+		p.Error = p.T("signin.key_failed")
+		h.render.Render(w, http.StatusBadRequest, "signin", p)
 	case errors.Is(err, core.ErrBusy):
 		p.Error = p.T("signin.busy")
 		h.render.Render(w, http.StatusServiceUnavailable, "signin", p)

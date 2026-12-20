@@ -79,7 +79,7 @@ func TestStage31d_PortalRoleAccount(t *testing.T) {
 	now := func() string { return totp.Code(p.secrets["alice.adams"], totp.Step(p.b.clk.now())) }
 	console := func(code string) int {
 		status, _ := p.call(t, http.MethodPost, "/v1/web/admin/login", webCall{body: webapi.LoginRequest{
-			Kind: webapi.KindDirectory, Username: "alice.adams", Password: consolePass("alice.adams"), Code: code}})
+			Kind: webapi.KindDirectory, Username: "alice.adams", Password: consolePass("alice.adams"), Code: code, Key: consoleKey.text}})
 		return status
 	}
 	p.refused(t, "a code the page used, at the console", "alice.adams", console(now()), webapi.ReasonTOTPInvalid)

@@ -219,13 +219,13 @@ func TestWebClient_AdminContract(t *testing.T) {
 		"wrong code":     {rescueUser, rescuePass, "000000"},
 		"unknown name":   {"nobody", rescuePass, e.code()},
 	} {
-		if _, err := c.AdminLogin(ctx, who, core.KindEmergency, try[0], try[1], try[2]); !errors.Is(err, core.ErrCredentials) {
+		if _, err := c.AdminLogin(ctx, who, core.KindEmergency, try[0], try[1], try[2], testKey.text); !errors.Is(err, core.ErrCredentials) {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
 	e.clk.add(31 * time.Second) // the code of the refused attempts is spent
 
-	login, err := c.AdminLogin(ctx, who, core.KindEmergency, rescueUser, rescuePass, e.code())
+	login, err := c.AdminLogin(ctx, who, core.KindEmergency, rescueUser, rescuePass, e.code(), testKey.text)
 	if err != nil {
 		t.Fatal(err)
 	}

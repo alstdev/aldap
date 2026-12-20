@@ -159,6 +159,10 @@ type Route struct {
 	// in server.mode = vault or standalone and answers 404 elsewhere,
 	// whatever the session (SPEC §27.1).
 	Privacy bool
+	// Quiet marks a call of the script of the console that keeps the key
+	// of the session fresh: it does not count as activity for
+	// session_idle (SPEC §33.7).
+	Quiet bool
 }
 
 type handlerFunc func(s *Server, w http.ResponseWriter, r *http.Request, c *call)
@@ -191,6 +195,8 @@ var routeTable = []route{
 	{Route: Route{Method: "POST", Path: adminPrefix + "account/password", App: AppAdmin, Session: true, Step: stepAny, MinRole: viewer}, h: (*Server).handleConsolePassword},
 	{Route: Route{Method: "POST", Path: adminPrefix + "logout", App: AppAdmin, Session: true, Step: stepAny}, h: (*Server).handleLogout},
 	{Route: Route{Method: "POST", Path: adminPrefix + "step-up", App: AppAdmin, Session: true}, h: (*Server).handleStepUp},
+	{Route: Route{Method: "POST", Path: adminPrefix + "session/challenge", App: AppAdmin, Session: true, Step: stepAny, Quiet: true}, h: (*Server).handleChallenge},
+	{Route: Route{Method: "POST", Path: adminPrefix + "session/proof", App: AppAdmin, Session: true, Step: stepAny, Quiet: true}, h: (*Server).handleProof},
 
 	{Route: Route{Method: "GET", Path: adminPrefix + "overview", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleOverview},
 	{Route: Route{Method: "GET", Path: adminPrefix + "users", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleUsers},
@@ -358,7 +364,10 @@ type state struct {
 	portalIdle time.Duration
 	portalFull time.Duration
 	stepUp     time.Duration
-	emergency  *emergency
+	// proof is session_proof: a console session without a signature of
+	// its key for longer ends (SPEC §33.7).
+	proof     time.Duration
+	emergency *emergency
 }
 
 // Server serves the web API.
@@ -418,7 +427,7 @@ func New(o Options) *Server {
 	s := &Server{o: o, log: o.Logger, routes: routeTable, slots: make(chan struct{}, hashSlots)}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	s.state.Store(&state{idle: config.WebMinSessionIdle, full: config.WebMinSessionIdle, stepUp: config.WebMinStepUpAfter,
-		portalIdle: config.WebMinSessionIdle, portalFull: config.WebMinSessionIdle})
+		proof: config.WebMinSessionProof, portalIdle: config.WebMinSessionIdle, portalFull: config.WebMinSessionIdle})
 	s.sessions = newSessions(o.Rand, func(app string) (time.Duration, time.Duration) {
 		st := s.state.Load()
 		if app == AppPortal {
@@ -446,7 +455,7 @@ func sleep(ctx context.Context, d time.Duration) {
 // its name, hash or secret changes.
 func (s *Server) Configure(w config.Web, rl config.Ratelimit, res SecretResolver) error {
 	st := &state{
-		idle: w.Admin.SessionIdle.D(), full: w.Admin.SessionMax.D(), stepUp: w.Admin.StepUpAfter.D(),
+		idle: w.Admin.SessionIdle.D(), full: w.Admin.SessionMax.D(), stepUp: w.Admin.StepUpAfter.D(), proof: w.Admin.SessionProof.D(),
 		portalIdle: w.Portal.SessionIdle.D(), portalFull: w.Portal.SessionMax.D(),
 		lim: limits{
 			ip:      limit{max: rl.IP.MaxFailures, window: rl.IP.Window.D(), lock: rl.IP.LockDuration.D()},
@@ -579,13 +588,17 @@ type call struct {
 	client string
 	app    string
 	// ip and agent describe the person's browser as the web container
-	// reports them.
+	// reports them; addr is ip parsed.
 	ip    string
+	addr  netip.Addr
 	agent string
-	// sess is a copy of the session; sid is its key in the table.
-	sess *session
-	sid  [sha256.Size]byte
-	st   *state
+	// sess is a copy of the session; sid is the key of its cookie in
+	// force. grace marks a call with a replaced cookie inside its 30
+	// seconds (SPEC §33.7).
+	sess  *session
+	sid   [sha256.Size]byte
+	grace bool
+	st    *state
 	// params are the {name} values of the path.
 	params map[string]string
 }
@@ -635,7 +648,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", HeaderClientAddr+" must be the address of the person's browser")
 		return
 	}
-	c.ip = addr.Unmap().String()
+	c.addr = addr.Unmap()
+	c.ip = c.addr.String()
 	if rt.Session && !s.authorize(w, r, c, rt) {
 		return
 	}
@@ -653,12 +667,20 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 // authorize checks the session rules of a route; it writes the refusal.
 func (s *Server) authorize(w http.ResponseWriter, r *http.Request, c *call, rt *route) bool {
 	now := s.o.Now()
-	sess, sid, ok := s.sessions.get(c.app, r.Header.Get(HeaderSession), now)
-	if !ok {
+	f := s.sessions.get(c.app, r.Header.Get(HeaderSession), now, rt.Quiet)
+	if f.ended != "" {
+		// A replaced cookie came back after its 30 seconds.
+		s.reportEnded(c, &f.sess, f.ended)
+	}
+	if !f.ok {
 		writeError(w, http.StatusUnauthorized, "session_required", "sign in again")
 		return false
 	}
-	c.sess, c.sid = &sess, sid
+	sess := f.sess
+	c.sess, c.sid, c.grace = &sess, f.sid, f.grace
+	if !s.checkGuard(w, c, now) {
+		return false
+	}
 	if (sess.kind == KindDirectory && !s.stillAdmin(c)) || (sess.kind == KindUser && !s.stillUser(c)) {
 		writeError(w, http.StatusUnauthorized, "session_required", "sign in again")
 		return false
