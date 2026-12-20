@@ -450,7 +450,7 @@
 **КП:** `make ci` зелений; сценарії 259–264; у `go.mod` немає `charmbracelet`; golden `proxy` без змін; `TestParityMatrix` зелений.
 
 ## Stage 34 — Консоль уміє все: дозвіл сервера, чернетки, захист сесії
-Читати: `SPEC.md` §33.3–§33.9, §20, §21, §27.6, §29.9, §32.11; `TESTING.md` 265–287; `CLAUDE.md` (заборони 8, 10, 11, 12, 15, 17, 18); `.claude/rules/security.md`; `docs/THREAT_MODEL.md`; `docs/DECISIONS.md` (рядки 2026-12-19 «The console does everything: three levels», «Server permission: a request with a code», «Critical changes are approved on the server», «Drafts of the console», «Secrets in the console», «Console session bound to the address and to a browser key», «Server-only actions», «Decoys in the console»).
+Читати: `SPEC.md` §33.3–§33.10, §36.5, §20, §21, §27.6, §29.9, §32.11; `TESTING.md` 265–287, 342–343; `CLAUDE.md` (заборони 8, 10, 11, 12, 15, 17, 18); `.claude/rules/security.md`; `docs/THREAT_MODEL.md`; `docs/DECISIONS.md` (рядки 2026-12-19 «The console does everything: three levels», «Server permission: a request with a code», «Critical changes are approved on the server», «Drafts of the console», «Secrets in the console», «Console session bound to the address and to a browser key», «Server-only actions», «Decoys in the console»).
 Режим `proxy` без `[store]` і сторінка користувача не змінюються. Нові сторінки — за наявним дизайном (заборона 16). Поділ на частини сесія обирає сама (робочий цикл, пункт 9); порядок: спершу захист сесії, потім запити й дозвіл, чернетки, критичні зміни, решта дій.
 - [ ] Захист сесії консолі (§33.7): адреса; ключ сесії в браузері, продовження лише підписом, заміна cookie; підпис дії для запиту й застосування; перевірка в ядрі; сторінка входу без JavaScript пояснює вимогу; перевірка на браузерах §20.6 і запис у ручному чеклісті.
 - [ ] Запити й дозвіл сервера (§33.4): види `session` і `change`, коди, ліміти, строк; `aldapctl request list|show|approve|reject|revoke` лише через IPC-сокет; прив'язка дозволу до сесії, адреси й ключа; `permit_max`.
@@ -459,14 +459,15 @@
 - [ ] Значення консолі для будь-якого ключа поза ключами запуску (§33.6, §33.9): походження `console`, «Повернути значення файлу», `aldapctl console values|reset`; `console_read_only` вимикає всі значення, не видаляючи.
 - [ ] Критичні зміни (§33.5): один список у коді; застосування лише підтвердженим запитом `change` з точною різницею; заміна секрету без показу значення.
 - [ ] Решта дій (§33.3, §33.8): перезавантаження конфігурації, «Зробити копію сховища зараз», запис запитів застосунку, архів діагностики й файл запису (журнал дій з персональними даними), «Повторити отримання ключа сховища».
+- [ ] Сторінки налаштувань (§33.10): усі ключі розділу зі значенням, походженням і підказкою; підказки `en` і `uk` для кожного ключа з тестом; пояснення режимів підтвердження до «Зрозуміло» окремо для кожного адміністратора.
 - [ ] Події (§33.8) у `docs/events.schema.json`; сповіщення без персональних даних.
 - [ ] `TestNoSecretsInOutput` охоплює сторінки й відповіді рівня 3, чернетки, `request show`.
 - [ ] `docs/THREAT_MODEL.md`: украдена сесія, захоплений вебконтейнер, шкідлива програма в браузері адміністратора — що стримує і що лишається (§33.7); `docs/security.md`, `docs/web.md`, `docs/web-api.md`, `docs/aldapctl.md`, `docs/config.md`, `docs/parity.md`, OpenAPI.
 - [ ] Версія — мінорне підвищення в кожній частині, `CHANGELOG.md`.
-**КП:** `make ci` зелений; сценарії 265–287; `make browser` — сценарії ключа сесії й чернетки; golden і `TestProxyModeNoStore` без змін; `TestParityMatrix` зелений, винятки — лише §33.9 і сторінки самої консолі; `TestNoSecretsInOutput` зелений.
+**КП:** `make ci` зелений; сценарії 265–287, 342–343; `make browser` — сценарії ключа сесії й чернетки; golden і `TestProxyModeNoStore` без змін; `TestParityMatrix` зелений, винятки — лише §33.9 і сторінки самої консолі; `TestNoSecretsInOutput` зелений.
 
-## Stage 35 — Блокування за неактивність
-Читати: `SPEC.md` §34, §31.9, §32.3, §27.7, §29.9, §32.11; `TESTING.md` 288–296; `docs/DECISIONS.md` (рядок 2026-12-19 «Lock for inactivity»).
+## Stage 35 — Блокування за неактивність і в межах застосунку
+Читати: `SPEC.md` §34, §38, §9 (`[ratelimit]`), §10, §31.9, §32.3, §27.7, §29.9, §32.11; `TESTING.md` 288–296, 344–349; `docs/app-stack.md`; `CLAUDE.md` (заборони 5, 8); `docs/DECISIONS.md` (рядки 2026-12-19 «Lock for inactivity», 2026-12-20 «Lock scope per application»).
 Лише `vault` і `standalone`; без нових ключів не змінюється нічого. Нові сторінки й елементи — за наявним дизайном (заборона 16).
 - [ ] Ключі (§34.1, §34.3, §34.4): `[vault.policy] inactive_lock_after`, `app_inactive_after`, `inactive_warning`; `profile.<name>.inactive_after`, `inactive_warning`, `inactive_restore`; перевірки `aldap check`; місце в дозволах консолі (§34.5).
 - [ ] Блокування облікового запису й зняття доступу до застосунку за позначкою діяльності (§34.1, §34.2); винятки для технічних логінів, службового облікового запису й аварійного адміністратора; відлік після ввімкнення.
@@ -474,7 +475,10 @@
 - [ ] Повернення доступу (§34.4): консоль, CLI, сторінка користувача з кодом 2FA.
 - [ ] Події, фільтр і перелік у консолі, CLI (§34.5); реєстр обробки й копія даних.
 - [ ] Документація (`docs/vault.md`, `docs/standalone.md`, `docs/config.md`, `docs/api.md`, OpenAPI, `docs/parity.md`, `docs/events.schema.json`, `docs/privacy.md`), версія — мінорне підвищення, `CHANGELOG.md`.
-**КП:** `make ci` зелений; сценарії 288–296; golden `proxy` без змін; `TestParityMatrix` зелений.
+- [ ] Лічильники облікового запису (§38.1): у застосунку, усього, у каталозі; ключі `account_total.*`, `account_directory.*`; попередження `aldap check` переходить на `account_directory.max_failures`.
+- [ ] Адреса (§38.2): різні облікові записи в одному застосунку, новий дефолт; блокування лише в застосунку.
+- [ ] Події, консоль, CLI, сторінка користувача (§38.3); сумісність наявних файлів (§38.4); `docs/app-stack.md`, `docs/security.md`, `docs/config.md`, `docs/TRACEABILITY.md` (G-05, K-R4, V-07).
+**КП:** `make ci` зелений; сценарії 288–296, 344–349; golden `proxy` без змін; `TestParityMatrix` зелений.
 
 ## Stage 36 — 2FA для `proxy` і паролів каталогу у `vault`
 Читати: `SPEC.md` §35, §4.3, §15.1, §18.1, §18.4, §18.5, §19, §22, §27.7, §31.9, §32.3; `TESTING.md` 297–309; `CLAUDE.md` (заборони 8, 9, 11, 15, 19); `docs/DECISIONS.md` (рядки 2026-12-19 «2FA for directory passwords», «Separator of the password and the code», «Enrolling 2FA without an ALDAP password», «User page in `proxy`»).
@@ -490,7 +494,7 @@
 **КП:** `make ci` зелений; сценарії 297–309; golden і `TestProxyModeNoStore` без змін; `TestDirectoryPasswordNeverStored` і `TestParityMatrix` зелені.
 
 ## Stage 37 — Підтвердження входу
-Читати: `SPEC.md` §36, §35, §9, §19, §22, §23.4, §27.3, §27.7, §29.9, §31.9; `TESTING.md` 310–324; `CLAUDE.md` (заборони 5, 9, 11, 15, 19); `docs/DECISIONS.md` (рядки 2026-12-19 «Sign-in approval», «Who approves a sign-in», «Approval link», «ALDAP sends nothing to people», «Approval fatigue»).
+Читати: `SPEC.md` §36, §33.10, §35, §9, §19, §22, §23.4, §27.3, §27.7, §29.9, §31.9; `TESTING.md` 310–324, 350–351; `CLAUDE.md` (заборони 5, 9, 11, 15, 19); `docs/DECISIONS.md` (рядки 2026-12-19 «Sign-in approval», «Who approves a sign-in», «Approval link», «ALDAP sends nothing to people», «Approval fatigue»).
 Профілі без нових значень `second_factor` не змінюються. Нові сторінки й елементи — за наявним дизайном (заборона 16).
 - [ ] Значення `approve` і `totp_or_approve` (§36.1): утримання відповіді bind, строк, повтор протягом 30 секунд, `approve_by`, `approve_timeout`, розпізнавання коду для паролів каталогу.
 - [ ] Захист від «втоми» (§36.2): ліміти, пауза, «Це не я», межа одночасних очікувань, скасування за розривом з'єднання.
@@ -499,7 +503,8 @@
 - [ ] Події (§36.4) у `docs/events.schema.json`; сповіщення адміністраторам без персональних даних.
 - [ ] Персональні дані (§36.4): реєстр обробки, повідомлення про обробку, копія даних.
 - [ ] `docs/web.md`, `docs/web-api.md`, `docs/api.md`, OpenAPI, `docs/config.md`, `docs/parity.md`, `docs/privacy.md`, `docs/THREAT_MODEL.md`; версія — мінорне підвищення, `CHANGELOG.md`.
-**КП:** `make ci` зелений; сценарії 310–324; golden `proxy` без змін; `TestParityMatrix` і `TestNoSecretsInOutput` зелені.
+- [ ] Режими «після» і «наперед» (§36.5): `approve_mode`, `approve_ahead`, вікно для одного застосунку, входи у вікно на сторінці користувача, «Це не я», відмова без вікна з записом «Була спроба входу».
+**КП:** `make ci` зелений; сценарії 310–324, 350–351; golden `proxy` без змін; `TestParityMatrix` і `TestNoSecretsInOutput` зелені.
 
 ## Stage 38 — Аудит безпеки версії 2.1
 Читати: `SPEC.md` §15–§29, §31–§36, `docs/THREAT_MODEL.md`, `docs/AUDIT.md`, `.claude/rules/security.md`, `docs/DECISIONS.md` (рядки 2026-12-14 «Critical request controls», «Shared-rule gaps»; 2026-12-19 «Stage order 33–48»).
@@ -515,7 +520,8 @@
 - [ ] Перелік усього, що показує консоль на кожному рівні: для кожного пункту — потрібен для роботи чи допомагає нападникові; зайве прибрати або підняти рівень.
 - [ ] Блокування за неактивність (Stage 35): обхід блокування, відновлення без 2FA, блокування службових записів.
 - [ ] 2FA для паролів каталогу (Stage 36): пароль каталогу ніде не лишається; хибний код не доходить до каталогу; один bind на вхід; вікно самопідключення; сторінка користувача в `proxy` — що вона відкриває з інтернету.
-- [ ] Підтвердження входу (Stage 37): підтвердження без 2FA, чужий запит, рішення токена поза `approve_by`, рішення від `admin` чи IPC, підміна акаунта в API, завал запитами, вичерпання ядра утриманими bind.
+- [ ] Блокування в межах застосунку (Stage 35): обхід лічильника «усього» через різні форми імені й застосунки; блокування людини в каталозі раніше за ALDAP.
+- [ ] Підтвердження входу (Stage 37): вікно «наперед» — відкриття без 2FA, чужим токеном, для іншого застосунку; підтвердження без 2FA, чужий запит, рішення токена поза `approve_by`, рішення від `admin` чи IPC, підміна акаунта в API, завал запитами, вичерпання ядра утриманими bind.
 - [ ] Повторна перевірка Stage 25e і 25f: кожна знахідка закрита, її тест на місці й падає без виправлення; зміни у `vault` після 25e переглянуто так само, як нові.
 - [ ] Модель загроз: викрадений вебконтейнер, викрадена сесія консолі, викрадений файл сховища, викрадена одна половина ключа, адміністратор нижчої ролі, перебір на сторінці користувача, зловмисне джерело перенесення, зловмисний файл імпорту, людина, що читає чужі дані через «Мої дані».
 - [ ] Критичні службові поля запиту: прогнати клієнтів, що їх надсилають; `unavailableCriticalExtension` або записана причина; зміна відповідей `proxy` — спершу в `main`.
@@ -525,9 +531,9 @@
 **КП:** `SPEC.md` §24.4 і §29.7; жодної відкритої знахідки рівня High і вище; після нього — злиття `develop` у `main` за командою власника.
 
 ## Stage 39 — RADIUS
-Читати: `SPEC.md` §37, §35, §36, §26.5, §28.2, §33.3, §33.5, §27.7, §29.9; `TESTING.md` 325–341; `CLAUDE.md` (заборони 2, 5, 6, 8, 9, 15, 17, 18, 19); `.claude/rules/security.md`, `licensing.md`; `docs/DECISIONS.md` (рядки «RADIUS transport», OPEN «RADIUS method of network equipment», 2026-12-19 «RADIUS: modes and methods», «RADIUS: own implementation», «RADIUS reply»).
+Читати: `SPEC.md` §37, §35, §36, §26.5, §28.2, §33.3, §33.5, §27.7, §29.9; `TESTING.md` 325–341, 352–353; `CLAUDE.md` (заборони 2, 5, 6, 8, 9, 15, 17, 18, 19); `.claude/rules/security.md`, `licensing.md`; `docs/DECISIONS.md` (рядки «RADIUS transport», 2026-12-20 «RADIUS method of network equipment», 2026-12-19 «RADIUS: modes and methods», «RADIUS: own implementation», «RADIUS reply»).
 Без секції `[radius]` нічого не змінюється.
-- [ ] Перший крок, до коду (§37.6): перевірка на пристрої власника; результати — рядком DECIDED у `docs/DECISIONS.md`, що закриває OPEN «RADIUS method of network equipment». Якщо перевірка потребує дій власника — запитати й чекати; код методу, якого пристрій не вживає, не писати.
+- [ ] Відомості про пристрої (§37.6) — вихідні дані, перевірки на пристрої немає; ручний чекліст першого підключення в `docs/radius.md`; попередження `aldap check` для клієнта з `approve_mode = "after"`.
 - [ ] Пакет `internal/radius` (§37.7): розбір і складання пакета, Message-Authenticator, виявлення повторів, ліміти; fuzz.
 - [ ] Транспорт і клієнти (§37.2): RadSec, UDP лише явно, `[[radius.client]]`, перевірки валідації й попередження.
 - [ ] PAP (§37.3): власний пароль і bind у каталозі, код у паролі; `proxy` — лише PAP.
@@ -537,7 +543,7 @@
 - [ ] Консоль і CLI (§37.8): клієнти, стан, останні входи; рівень 3 і критичні зміни для секретів клієнтів.
 - [ ] Тести сумісності з `radclient` (лише в тестах; у продукт і образ не входить).
 - [ ] Реєстр обробки; `docs/radius.md` з обмеженнями (§37.8), `docs/config.md`, `docs/api.md`, OpenAPI, `docs/parity.md`, `docs/events.schema.json`, `docs/THREAT_MODEL.md`, приклад compose; версія — мінорне підвищення, `CHANGELOG.md`.
-**КП:** `make ci` зелений; сценарії 325–341; golden `proxy` без змін; `TestParityMatrix` і `TestNoSecretsInOutput` зелені; OPEN «RADIUS method of network equipment» закрито.
+**КП:** `make ci` зелений; сценарії 325–341, 352–353; golden `proxy` без змін; `TestParityMatrix` і `TestNoSecretsInOutput` зелені.
 
 ## Stage 40 — Аудит RADIUS
 Читати: `SPEC.md` §37, §36, §35, §26.5; `docs/THREAT_MODEL.md`, `docs/AUDIT.md`, `.claude/rules/security.md`; формат розділів аудитів 25e і 38.
