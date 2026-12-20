@@ -54,6 +54,9 @@ type controller struct {
 	pending enrolments
 	// ownTOTP holds the 2FA secrets people confirm on the user page.
 	ownTOTP enrolments
+	// apiSrv is the API server, which collects the diagnostic bundle of
+	// the console.
+	apiSrv atomic.Pointer[api.Server]
 }
 
 func newController(path string, required bool, o daemonOptions, d *daemon) *controller {
@@ -399,6 +402,7 @@ func startAPI(ctx context.Context, d *daemon, ctl *controller, web *webRuntime) 
 	if err := rt.srv.Configure(d.cfg.API, d.opts.Secrets); err != nil {
 		return nil, err
 	}
+	ctl.apiSrv.Store(rt.srv)
 	ctx, rt.cancel = context.WithCancel(ctx)
 	if err := rt.open(ctx, d); err != nil {
 		rt.stop()

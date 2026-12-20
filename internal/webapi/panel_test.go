@@ -68,6 +68,11 @@ var spec211 = map[string]roleRule{
 	"PUT apps/{profile}/console":   {admin, true},
 	"POST apps/{profile}/password": {admin, true},
 	"POST console/notice/close":    {admin, false},
+	// Not in the table of SPEC §21.1: the actions of level 2 on the
+	// service and the console links (SPEC §33.3).
+	"DELETE admins/{account}/link": {admin, true},
+	"POST reload":                  {admin, true},
+	"POST store/backup":            {admin, true},
 }
 
 // concrete fills the {name} segments of a route.
@@ -116,9 +121,10 @@ func panelRoutes() []Route {
 		// The own directory and personal data have tests of their own;
 		// the log of actions with personal data is for the role admin
 		// (SPEC §27.6, TestRouteTable_UserLog); the own console sign-in is
-		// no action on others (TestRouteTable_ConsoleAccount).
+		// no action on others (TestRouteTable_ConsoleAccount); an action
+		// of level 3 needs the permission of the server (service_test.go).
 		if rt.MinRole != "" && !strings.HasPrefix(rt.Path, adminPrefix+"dir/") && !rt.Privacy && rt.Path != adminPrefix+"users/{account}/log" &&
-			!ownConsoleRoutes[rt.Path] && !permitRoutes[rt.Path] && !isDraftRoute(rt) {
+			!ownConsoleRoutes[rt.Path] && !permitRoutes[rt.Path] && !isDraftRoute(rt) && !rt.Permit {
 			out = append(out, rt)
 		}
 	}
@@ -498,8 +504,13 @@ func TestPanel_Errors(t *testing.T) {
 				continue // lists and states that cannot fail
 			}
 			r := e.as(l, rt.Method, concrete(rt.Path), bodyOf(e, rt))
-			if r.status != tc.status || r.code() != tc.code {
-				t.Errorf("%v on %s %s: %d %s, want %d %s", tc.err, rt.Method, rt.Path, r.status, r.code(), tc.status, tc.code)
+			code := tc.code
+			if errors.Is(tc.err, api.ErrUnavailable) && rt.Path == adminPrefix+"store/backup" {
+				// A copy that failed on the server has a code of its own.
+				code = "backup_failed"
+			}
+			if r.status != tc.status || r.code() != code {
+				t.Errorf("%v on %s %s: %d %s, want %d %s", tc.err, rt.Method, rt.Path, r.status, r.code(), tc.status, code)
 			}
 			if tc.code == "internal" && strings.Contains(string(r.body), "bolt") {
 				t.Errorf("%s %s: the answer names the cause: %s", rt.Method, rt.Path, r.body)

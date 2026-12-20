@@ -248,6 +248,15 @@ findings of the audit and their tests are in [`AUDIT.md`](AUDIT.md), «Stage 25e
   The value of a secret typed into a draft never comes back: not to the console, not to
   `aldapctl draft show`, not to an event. `console_read_only = true` switches off every value of
   the console without deleting it, and `aldapctl console reset` on the IPC socket removes them.
+- **Files that leave the server through the console are of level 3** (SPEC §33.3, §33.8, Stage
+  34). A file of the recording of requests and the diagnostic bundle need the permission of the
+  server and a fresh 2FA code. The core reads only a regular file of the recording, never a link,
+  and cuts it at its last whole line; the console picks a file by its number and never sends a
+  path. The bundle is masked by the rules of `aldapctl bundle` (`internal/diag`). Before either is
+  sent, every person it names gets an export entry of the log of actions with personal data; a
+  replay is a view of the people it shows. Both come as an attachment under `Content-Security-Policy:
+  sandbox`, `no-store` and `nosniff`. Reading the configuration file again and a copy of the store
+  at once need a fresh 2FA code; a failure names no path of the server.
 - **The web container** accepts at most 256 connections, 64 from one address outside `trusted_proxies`
   (IPv6: one `/64`); a PROXY protocol header is read on the goroutine of its own connection; every
   request, `OPTIONS *` included, passes the Host check and gets the security headers of

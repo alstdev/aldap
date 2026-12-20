@@ -86,7 +86,7 @@ or adds a row with the reason.
 | List the administrators of the console: role, access, console password, authenticator app, valid link, last sign-in | 1 | `GET /v1/admins`, `GET /v1/web/admin/admins` | `GET /admins` | `admins` | — |
 | List the accounts that lost their role and keep data here (SPEC §32.3) | 1 | `GET /v1/admins/lost`, `GET /v1/web/admin/admins/lost` | `GET /admins` | `admins lost` | — |
 | Create a link to sign in to the console (console password and authenticator app) | 2 | `POST /v1/admins/{account}/link`, `POST /v1/web/admin/admins/{account}/link` | `POST /admins/link` | `admin link` | — |
-| Revoke the link to sign in to the console | — | `DELETE /v1/admins/{account}/link` | — | `admin link-revoke` | Gap — Stage 34 (SPEC §33.3): the console gets it with the other actions of the CLI; until then a new link replaces the valid one |
+| Revoke the link to sign in to the console | 2 | `DELETE /v1/admins/{account}/link`, `DELETE /v1/web/admin/admins/{account}/link` | `POST /admins/link/revoke` | `admin link-revoke` | — |
 | Settings of the console: password policy, age of passwords, sign-in with a breached password, generator, link lifetime, user page | 2 | `GET /v1/settings`, `PUT /v1/settings`, `GET /v1/web/admin/settings`, `PUT /v1/web/admin/settings` | `GET /settings`, `POST /settings` | `settings`, `settings set` | — |
 | Settings of personal data | — | `GET /v1/privacy/settings`, `PUT /v1/privacy/settings`, `GET /v1/settings`, `PUT /v1/settings` | `GET /settings`, `POST /settings` | `privacy settings`, `privacy settings set`, `settings`, `settings set` | — |
 | Lists of breached passwords: state and download now (SPEC §31.8) | 1 | `GET /v1/breached`, `POST /v1/breached/update`, `GET /v1/web/admin/breached`, `POST /v1/web/admin/breached/update` | `GET /settings`, `POST /settings/breached/update` | `breached status`, `breached update` | — |
@@ -102,19 +102,23 @@ or adds a row with the reason.
 | Delete the own draft | 2 | `DELETE /v1/web/admin/draft` | `POST /settings/draft/delete` | — | The console only (SPEC §33.6): the draft belongs to the account of the session; on the server `draft delete` deletes the draft of any account |
 | See and delete the drafts of every account | — | `GET /v1/drafts`, `GET /v1/drafts/{account}`, `DELETE /v1/drafts/{account}` | — | `draft list`, `draft show`, `draft delete` | The server only (SPEC §33.6, §33.9): the console sees the own draft only |
 | List the values of the console and return a key to the value of the file | 3 | `GET /v1/console/values`, `POST /v1/console/values/reset`, `POST /v1/web/admin/config/reset` | `GET /settings/config`, `POST /settings/config/reset` | `console values`, `console reset` | — |
-| Reload the configuration file | — | `POST /v1/reload` | — | `reload` | Gap — Stage 34e (SPEC §33.3): the reload in the console |
+| Reload the configuration file | 2 | `POST /v1/reload`, `POST /v1/web/admin/reload` | `POST /settings/reload` | `reload` | — |
 | What a client of a profile would see, with diagnostics | 1 | `POST /v1/profiles/{name}/test`, `POST /v1/web/admin/apps/{profile}/test` | `POST /apps/test` | `test` | — |
 | Force a sync of a directory copy | 1 | `POST /v1/profiles/{name}/sync`, `POST /v1/web/admin/apps/{profile}/sync` | `POST /apps/sync` | `sync` | — |
 | Review a held sync and approve or reject it | 2 | `GET /v1/sync/{profile}/held`, `POST /v1/sync/{profile}/held`, `GET /v1/web/admin/sync/{profile}/held`, `POST /v1/web/admin/sync/{profile}/held` | `GET /sync`, `POST /sync` | `sync review`, `sync approve`, `sync reject` | — |
 | Learn the baseline again (one baseline window for the process) | 2 | `POST /v1/baseline/{profile}/learn`, `POST /v1/web/admin/baseline/learn` | `POST /locks/learn` | `baseline learn` | — |
-| Record and replay the requests of a profile | — | `POST /v1/profiles/{name}/record` | — | `record start`, `record stop`, `replay` | The CLI only until Stage 34 (SPEC §29.9): diagnostics on the server |
-| Diagnostic bundle | — | — | — | `bundle` | The CLI only until Stage 34 (SPEC §29.9): diagnostics on the server |
+| Start and stop the recording of the requests of an application | 3 | `POST /v1/profiles/{name}/record`, `GET /v1/web/admin/apps/{profile}/record`, `POST /v1/web/admin/apps/{profile}/record` | `GET /apps/record`, `POST /apps/record/state` | `record start`, `record stop` | — |
+| Download a file of the recording of an application | 3 | `GET /v1/web/admin/apps/{profile}/record/{index}` | `POST /apps/record/file` | — | The CLI runs on the server and reads the file of `record.file` there |
+| Replay a recording against an application | 3 | `POST /v1/web/admin/apps/{profile}/replay` | `POST /apps/record/replay` | `replay` | — |
+| Diagnostic bundle: the configuration without secrets, the last events, the versions, the health, the upstream servers, the profiles and the metrics | 3 | `GET /v1/web/admin/diagnostics` | `POST /settings/diagnostics` | `bundle` | — |
 
 ## Store and the emergency administrator
 
 | Action | Level | API | Console | CLI | Exception |
 |---|---|---|---|---|---|
-| Create, open and re-key the store; its backup; the second key half | — | `POST /v1/store/unlock`, `GET /v1/store/backup` | — | `store init`, `store unlock`, `store backup`, `store rekey`, `store keyholder-slot` | The CLI only (SPEC §29.9): it needs access to the server |
+| Create and re-key the store; download a copy of the store | — | `GET /v1/store/backup` | — | `store init`, `store backup`, `store rekey`, `store keyholder-slot` | The CLI only (SPEC §29.9): it needs access to the server; the console makes a copy that stays on the server (the next row) |
+| Make a copy of the store into the directory of the scheduled copies now | 2 | `POST /v1/store/backup`, `POST /v1/web/admin/store/backup` | `POST /store/backup` | `store backup-now` | — |
+| Ask for the second key half of the store once more | 3 | `POST /v1/store/unlock`, `POST /v1/web/admin/store/unlock` | `POST /store/unlock` | `store unlock` | — |
 | The emergency administrator | — | `GET /v1/admin/totp` | — | `admin init`, `admin totp-show` | The CLI only (SPEC §29.9): it needs access to the server |
 
 ## Own directory (standalone)

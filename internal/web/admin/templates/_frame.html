@@ -96,15 +96,17 @@
 <span>{{.T "permit.need.text"}}</span>
 {{with .Permit}}{{if .NoStore}}<span class="small muted">{{$.T "permit.need.no_store"}}</span>
 {{end}}{{if .Rejected}}<span>{{$.T "permit.need.rejected"}}</span>
-{{end}}{{if not .Pending}}<form method="post" action="/permit" data-sign="request" data-sign-digest="session">
+{{end}}{{end}}{{template "permit-ask" .}}</section></div>
+{{end}}
+
+{{define "permit-ask"}}{{with .Permit}}{{if not .Pending}}<form method="post" action="/permit" data-sign="request" data-sign-digest="session">
 {{template "csrf" $}}
 <input type="hidden" name="back" value="{{.Back}}">
 <input type="hidden" name="challenge" value="">
 <input type="hidden" name="signature" value="">
 <div class="actions"><button class="btn" type="submit">{{$.T "permit.need.ask"}}</button></div>
 </form>
-{{end}}{{end}}</section></div>
-{{end}}
+{{end}}{{end}}{{end}}
 
 {{define "pinned"}}{{template "permit" .}}{{with .Pinned}}<section class="banner" aria-labelledby="pn-h">
 <div class="banner-body">{{template "icon-warning"}}<div class="banner-text">

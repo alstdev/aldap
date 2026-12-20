@@ -169,6 +169,54 @@ func (c *Client) AdminAdminLink(ctx context.Context, who Caller, account string)
 	return out, c.do(ctx, who, http.MethodPost, adminPrefix+"admins/"+seg(account)+"/link", nil, &out)
 }
 
+// AdminAdminLinkRevoke cancels the console link of an administrator
+// that is not used yet.
+func (c *Client) AdminAdminLinkRevoke(ctx context.Context, who Caller, account string) error {
+	return c.do(ctx, who, http.MethodDelete, adminPrefix+"admins/"+seg(account)+"/link", nil, nil)
+}
+
+// Codes of the refusals of the actions on the service.
+const (
+	// CodeInvalidConfig: the configuration file has errors; nothing
+	// changed.
+	CodeInvalidConfig = "invalid_config"
+	// CodeNoBackupDir: the scheduled copies of the store are off.
+	CodeNoBackupDir = "no_backup_dir"
+	// CodeBackupRecent: a copy was written a moment ago.
+	CodeBackupRecent = "backup_recent"
+	// CodeBackupFailed: the copy failed on the server.
+	CodeBackupFailed = "backup_failed"
+)
+
+// AdminReload reads the configuration file again; a refusal with
+// CodeInvalidConfig leaves the configuration in force as it was.
+func (c *Client) AdminReload(ctx context.Context, who Caller) error {
+	return c.do(ctx, who, http.MethodPost, adminPrefix+"reload", nil, nil)
+}
+
+// BackupCopy is a copy of the store written on the server; File is its
+// name in the directory of the scheduled copies.
+type BackupCopy struct {
+	File  string    `json:"file"`
+	Taken time.Time `json:"taken"`
+	Bytes int64     `json:"bytes"`
+}
+
+// AdminBackupNow writes a copy of the store into the directory of the
+// scheduled copies at once; refusals with CodeNoBackupDir,
+// CodeBackupRecent and CodeBackupFailed.
+func (c *Client) AdminBackupNow(ctx context.Context, who Caller) (BackupCopy, error) {
+	var out BackupCopy
+	return out, c.do(ctx, who, http.MethodPost, adminPrefix+"store/backup", nil, &out)
+}
+
+// AdminStoreUnlock asks for the second key half of the store once more
+// and returns the state of the store: locked when the half did not come.
+func (c *Client) AdminStoreUnlock(ctx context.Context, who Caller) (Store, error) {
+	var out Store
+	return out, c.do(ctx, who, http.MethodPost, adminPrefix+"store/unlock", nil, &out)
+}
+
 // AdminSettingsPut replaces the values kept in the storage and returns
 // the settings in force. ErrInvalid: a value is out of bounds and nothing
 // was written.

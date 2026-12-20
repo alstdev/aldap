@@ -285,13 +285,56 @@ func (c *Client) sendJSON(ctx context.Context, hc *http.Client, who Caller, meth
 
 // send sends one call with body of contentType ("" for none) through hc.
 func (c *Client) send(ctx context.Context, hc *http.Client, who Caller, method, path, contentType string, body []byte, out any) error {
+	resp, err := c.open(ctx, hc, who, method, path, contentType, body)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close() //nolint:errcheck // nothing to do with a close error of a read body
+	data, err := readAnswer(resp, method, path)
+	if err != nil {
+		return err
+	}
+	if out == nil || resp.StatusCode == http.StatusNoContent {
+		return nil
+	}
+	if raw, ok := out.(*[]byte); ok {
+		// A file the page hands over as it is (an export).
+		*raw = data
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if c.strict {
+		dec.DisallowUnknownFields()
+	}
+	if err := dec.Decode(out); err != nil {
+		return fmt.Errorf("%w: %s %s: decode the answer: %w", ErrUnavailable, method, path, err)
+	}
+	return nil
+}
+
+// readAnswer reads an answer of at most maxResponse bytes.
+func readAnswer(resp *http.Response, method, path string) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s %s: read the answer: %w", ErrUnavailable, method, path, err)
+	}
+	if len(data) > maxResponse {
+		return nil, fmt.Errorf("%w: %s %s: the answer is too large", ErrUnavailable, method, path)
+	}
+	return data, nil
+}
+
+// open sends one call and returns the answer of a success with its body
+// unread: the caller closes it. An answer of 300 or more is read and
+// returned as the error.
+func (c *Client) open(ctx context.Context, hc *http.Client, who Caller, method, path, contentType string, body []byte) (*http.Response, error) {
 	var rd io.Reader
 	if contentType != "" {
 		rd = bytes.NewReader(body)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.base+path, rd)
 	if err != nil {
-		return fmt.Errorf("core: build the request: %w", err)
+		return nil, fmt.Errorf("core: build the request: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("Accept", "application/json")
@@ -313,50 +356,32 @@ func (c *Client) send(ctx context.Context, hc *http.Client, who Caller, method, 
 	resp, err := hc.Do(req)
 	if err != nil {
 		// The error of net/http names the URL, never the token.
-		return fmt.Errorf("%w: %s %s: %w", ErrUnavailable, method, path, unwrapURL(err))
+		return nil, fmt.Errorf("%w: %s %s: %w", ErrUnavailable, method, path, unwrapURL(err))
+	}
+	if resp.StatusCode < 300 {
+		return resp, nil
 	}
 	defer resp.Body.Close() //nolint:errcheck // nothing to do with a close error of a read body
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
+	data, err := readAnswer(resp, method, path)
 	if err != nil {
-		return fmt.Errorf("%w: %s %s: read the answer: %w", ErrUnavailable, method, path, err)
+		return nil, err
 	}
-	if len(data) > maxResponse {
-		return fmt.Errorf("%w: %s %s: the answer is too large", ErrUnavailable, method, path)
+	var e struct {
+		Error    string        `json:"error"`
+		Code     string        `json:"code"`
+		Rules    []string      `json:"rules"`
+		Field    string        `json:"field"`
+		Profiles []string      `json:"profiles"`
+		Check    *DirBulkCheck `json:"check"`
+		Count    *int          `json:"count"`
+		Import   *ImportCheck  `json:"import"`
+		Line     int           `json:"line"`
 	}
-	if resp.StatusCode >= 300 {
-		var e struct {
-			Error    string        `json:"error"`
-			Code     string        `json:"code"`
-			Rules    []string      `json:"rules"`
-			Field    string        `json:"field"`
-			Profiles []string      `json:"profiles"`
-			Check    *DirBulkCheck `json:"check"`
-			Count    *int          `json:"count"`
-			Import   *ImportCheck  `json:"import"`
-			Line     int           `json:"line"`
-		}
-		if json.Unmarshal(data, &e) != nil || e.Code == "" {
-			return fmt.Errorf("%w: %s %s: status %d", ErrUnavailable, method, path, resp.StatusCode)
-		}
-		return &Error{Status: resp.StatusCode, Code: e.Code, Message: e.Error, Rules: e.Rules, Field: e.Field, Profiles: e.Profiles, Check: e.Check, Count: e.Count,
-			Import: e.Import, Line: e.Line}
+	if json.Unmarshal(data, &e) != nil || e.Code == "" {
+		return nil, fmt.Errorf("%w: %s %s: status %d", ErrUnavailable, method, path, resp.StatusCode)
 	}
-	if out == nil || resp.StatusCode == http.StatusNoContent {
-		return nil
-	}
-	if raw, ok := out.(*[]byte); ok {
-		// A file the page hands over as it is (an export).
-		*raw = data
-		return nil
-	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	if c.strict {
-		dec.DisallowUnknownFields()
-	}
-	if err := dec.Decode(out); err != nil {
-		return fmt.Errorf("%w: %s %s: decode the answer: %w", ErrUnavailable, method, path, err)
-	}
-	return nil
+	return nil, &Error{Status: resp.StatusCode, Code: e.Code, Message: e.Error, Rules: e.Rules, Field: e.Field, Profiles: e.Profiles, Check: e.Check, Count: e.Count,
+		Import: e.Import, Line: e.Line}
 }
 
 // unwrapURL drops the *url.Error wrapper, which repeats the method and

@@ -385,6 +385,14 @@ role again with every call.
 | Create the link that connects the 2FA of an administrator | page of administrators | `POST /admins/link` | admin |
 | Change the settings | settings page | `POST /settings` | admin |
 | Download the lists of breached passwords by link now (`vault`, `standalone`) | settings page | `POST /settings/breached/update` | admin |
+| Read the configuration file again | settings page | `POST /settings/reload` | admin |
+| Download the diagnostic file, with the permission of the server and a 2FA code | settings page | `POST /settings/diagnostics` | admin |
+| Make a copy of the store now (`[store.backup] dir`) | overview | `POST /store/backup` | admin |
+| Ask for the second key half of the store once more, with the permission of the server | overview, while the store is locked | `POST /store/unlock` | admin |
+| Cancel the console link of an administrator that is not used yet | page of administrators | `POST /admins/link/revoke` | admin |
+| Start or stop the recording of the requests of an application, with the permission of the server | recording of requests (`GET /apps/record?app=<profile>`, from the page of an application) | `POST /apps/record/state` | admin |
+| Download a file of the recording, with the permission of the server and a 2FA code | recording of requests | `POST /apps/record/file` | admin |
+| Replay a file of the recording against its application, with the permission of the server | recording of requests | `POST /apps/record/replay` | admin |
 | Save the draft of the notice | data processing notice (`vault`, `standalone`) | `POST /privacy/notice/draft` | admin |
 | Publish the next version of the notice, with a 2FA code | data processing notice (`vault`, `standalone`) | `POST /privacy/notice/publish` | admin |
 | Download who read a version, or which versions a person read (CSV), with a 2FA code | data processing notice (`vault`, `standalone`) | `POST /privacy/notice/acknowledgements` | admin |
@@ -456,6 +464,16 @@ role again with every call.
   A message under the field names the line, never the link.
 - In `server.mode = "proxy"` the forms about own passwords do not exist: their addresses answer
   «not found».
+- The recording of requests lists the files by their number (0 is the file being written) with
+  the size and the time of the last change; no page shows a path. Without `record.file` the page
+  says so and offers nothing to start. A replay shows how many searches were answered as
+  recorded and, for each other one, the search and what differs.
+- A file of the recording and the diagnostic file come as an attachment, not kept by the browser
+  (`Cache-Control: no-store`), under `Content-Security-Policy: sandbox`. The people they name get an
+  entry «Export to a file» in the log of actions with their data (docs/web-api.md «Service,
+  recording and diagnostics»); the page of the recording says so under the list of files.
+- A form of level 3 sent without the permission, from a page opened earlier, changes nothing: the
+  page says that the action needs the permission of the server.
 
 Permissions of the console (SPEC §32.11, docs/web-api.md «Permissions of the console»):
 

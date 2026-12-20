@@ -3,6 +3,7 @@ package vdir
 import (
 	"fmt"
 	"runtime"
+	"strings"
 	"testing"
 
 	"aldap/internal/dirstate"
@@ -86,6 +87,15 @@ func TestReplicaLookup_Names(t *testing.T) {
 	}
 	if _, ok := ReplicaAccount(rd, "no-such-key"); ok {
 		t.Error("ReplicaAccount found an unknown key")
+	}
+	if a, ok := ReplicaAccountByDN(rd, strings.ToUpper(rd.users[1].full.dn)); !ok || a.SAM != "u1" {
+		t.Errorf("ReplicaAccountByDN: %+v %v", a, ok)
+	}
+	if _, ok := ReplicaAccountByDN(rd, "cn=nobody,ou=users,dc=example,dc=org"); ok {
+		t.Error("ReplicaAccountByDN found an unknown DN")
+	}
+	if _, ok := ReplicaAccountByDN(rd, "not a DN"); ok {
+		t.Error("ReplicaAccountByDN found a value that is not a DN")
 	}
 	if got := ReplicaAccountsNamed("not a copy", "u0", ""); got != nil {
 		t.Errorf("a value that is not a copy: %v", got)

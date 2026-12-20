@@ -268,7 +268,11 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
 | `POST console/notice/close` | admin | |
 | `POST apps/{profile}/sync` | operator | |
 | `GET admins`, `GET admins/lost` | viewer | |
-| `POST admins/{account}/link` | admin | yes |
+| `POST admins/{account}/link`, `DELETE admins/{account}/link` | admin | yes |
+| `POST reload`, `POST store/backup` | admin | yes |
+| `POST store/unlock` | admin, permission of the server | |
+| `GET apps/{profile}/record`, `POST apps/{profile}/record`, `POST apps/{profile}/replay` | admin, permission of the server | |
+| `GET apps/{profile}/record/{index}`, `GET diagnostics` | admin, permission of the server | yes |
 | `GET settings` | viewer | |
 | `PUT settings` | admin | yes |
 | `GET sync/{profile}/held` | viewer | |
@@ -497,6 +501,47 @@ the server for the session, role `admin`. A call of level 3 without it is `403 p
   the application, with `by` naming the administrator. With the permission the decoy entry is
   reported and the test raises no alarm; the test is `admin_action` `app_test` either way.
 - Every creation, approval, rejection, revocation and end is `server_request` (docs/events.md).
+
+### Service, recording and diagnostics
+
+SPEC §33.3, §33.8. The console does what `aldapctl reload`, `store backup-now`, `record`, `replay`
+and `bundle` do; every call is `admin_action` (docs/events.md).
+
+- `POST reload` reads the configuration file again → `204`. A file with errors changes nothing:
+  `409 invalid_config`, with no detail of the file; `aldap check` on the server names the errors.
+- `POST store/backup` writes a copy of the store into `[store.backup] dir` at once, as the
+  scheduled copies, and removes the oldest past `keep` → `200` with `file` (the name of the copy,
+  never a path), `taken` and `bytes`. `409 no_backup_dir` without `[store.backup] dir`; `409
+  backup_recent` within a minute of the newest copy; `503 backup_failed` when the
+  copy failed, with no path (the event `store_backup_failed` names the reason).
+- `DELETE admins/{account}/link` cancels the console link of an administrator that is not used
+  yet → `204`; `404` without one.
+- `POST store/unlock` asks for the second key half of the store once more → `200` with the state
+  of the store (`GET /v1/store` of docs/api.md): a half that does not come leaves it `locked`, and
+  the answer is still `200`. Every call is `admin_action` `store_unlock`.
+- `GET apps/{profile}/record` gives `on` (the recording runs), `file` (`record.file` is set) and
+  `files`: the files of the recording that exist, each with `index` (0 is the file being written,
+  `i` the i-th older one), `bytes` and `modified`; never a path. `POST apps/{profile}/record
+  {"state": "on"|"off"}` starts or stops it → `204`; `409 no_record_file` without `record.file`.
+- `GET apps/{profile}/record/{index}` gives a file of the recording as it is (`application/x-ndjson`,
+  an attachment), cut at the end of its last whole line. Only a regular file is read, never a link.
+  Each person whose DN the file holds gets an `export` entry of the log of actions with personal
+  data before the file is sent: the account of the directory copy of the profile with that DN,
+  else the account named by the first part of a DN under the base of the users of the profile; a
+  DN of a group or a DN no account has is not logged.
+- `POST apps/{profile}/replay {"index"}` replays a file of the recording against its application:
+  at most 500 searches, each a quiet test of the administrator. The answer has `total`, `same`
+  (searches answered as recorded), `more` (the file holds more searches), `hidden` (differences
+  past the first 50) and `diffs`: the line, the search, the result codes and numbers of entries
+  recorded and now (or `refused` when the search could not run now), and at most five DNs missing and five extra, with their counts. The people of
+  the DNs shown get a `view` entry of the log. `409 recording_invalid`: the file does not parse.
+- `GET diagnostics` gives the diagnostic bundle of `aldapctl bundle` (`application/gzip`,
+  `aldap-bundle.tgz`): the configuration without secrets, the last 10000 events with the secret
+  fields masked, the versions, the health, the upstream servers, the profiles and the metrics,
+  with `manifest.json` (`transport` `console`) naming the parts left out. Each account the events
+  name (`account`, `target`, `user`, `by`, `other_account`, `unknown_account`, `accounts`) gets an
+  `export` entry of the log of actions with personal data before the bundle is sent; a name that
+  denotes several accounts logs each of them.
 
 ### Draft of the console
 

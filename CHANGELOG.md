@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.55.0]
+- Stage 34e: the remaining actions of the admin console (SPEC §33.3, §33.8). «Settings» can read the configuration file again and download the diagnostic file; «Overview» can make a copy of the store now and ask for the second key half of the store once more; «Administrators» can cancel a console link that is not used yet.
+- «Recording of requests», opened from the page of an application, starts and stops the recording, lists its files by number, downloads a file and replays it against the application, showing what differs. The recording, its files and the replay need the permission of the server; a download also needs a fresh 2FA code.
+- The diagnostic file is the bundle of `aldapctl bundle`, collected by the core with the same masking; it needs the permission of the server and a fresh 2FA code.
+- Every person a downloaded file of the recording or a diagnostic file names gets an entry «Export to a file» in the log of actions with their data; a replay is an entry «View» for the people it shows.
+- `aldapctl store backup-now` and `POST /v1/store/backup` write a copy of the store into `[store.backup] dir` at once.
+- Events: `admin_action` gets `config_reload`, `store_backup`, `store_unlock`, `admin_link_revoke`, `record_start`, `record_stop`, `record_download`, `record_replay` and `diagnostics_download`.
+
 ## [0.54.0]
 - Stage 34d: critical changes are approved on the server (SPEC §33.5). «Draft of changes» has «Ask to apply on the server»: for a draft with a critical change instead of «Apply», and for any draft without the permission of the server. The browser signs the digest of the draft; the page shows the code and the command for the server administrator, then whether the draft was applied, the request was rejected or the draft changed after it.
 - `aldapctl request show` gives the exact difference of a request of the kind `change`: each key with the value in force, its origin and the value after; a secret only as set or replaced. `aldapctl request approve` applies exactly that difference, once; a change of the draft makes the request invalid, and `show` names why a request cannot be approved.

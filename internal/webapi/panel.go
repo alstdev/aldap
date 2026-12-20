@@ -7,6 +7,7 @@ package webapi
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -30,6 +31,8 @@ const (
 	ActionTransitionSet   = "transition_set"
 	ActionTransitionReset = "transition_reset"
 	ActionAdminLink       = "admin_link_create"
+	// ActionAdminLinkRevoke ends the valid link of an administrator.
+	ActionAdminLinkRevoke = "admin_link_revoke"
 	ActionSettings        = "settings_change"
 	ActionSyncApprove     = "sync_approve"
 	ActionSyncReject      = "sync_reject"
@@ -105,6 +108,26 @@ type Panel interface {
 	TechLogins() []api.TechLogin
 	// TestProfile runs a search as a client of the profile would.
 	TestProfile(ctx context.Context, profile string, req vdir.TestRequest) (vdir.TestResult, error)
+	// Recording is the recording of the client searches of a profile:
+	// ErrNotFound for an unknown profile.
+	Recording(ctx context.Context, profile string) (Recording, error)
+	// Record starts or stops the recording of a profile; ErrNoRecordFile
+	// without record.file.
+	Record(ctx context.Context, profile string, on bool) error
+	// RecordingOpen opens a file of the recording of a profile: index 0
+	// is the file being written, i the rotated file i; ErrNotFound when
+	// there is no such file.
+	RecordingOpen(ctx context.Context, profile string, index int) (io.ReadSeekCloser, error)
+	// RecordingPeople writes the action act (privacy.ActExport,
+	// privacy.ActView) into the log of actions with personal data of
+	// every person whose entry of the profile one of dns names.
+	RecordingPeople(ctx context.Context, profile string, dns []string, act string)
+	// Diagnostics collects the diagnostic bundle with the last n events
+	// (SPEC §33.3, level 3); DiagnosticsPeople writes an export into the
+	// log of actions with personal data of every person one of names
+	// denotes.
+	Diagnostics(ctx context.Context, n int) (api.Bundle, error)
+	DiagnosticsPeople(ctx context.Context, names []string)
 	// ConfigView is the configuration in force with the origin of every
 	// key and the result of its check (SPEC §33.3, level 3).
 	ConfigView() (ConfigView, error)
@@ -118,6 +141,15 @@ type Panel interface {
 	// AdminLink creates the link an administrator from the directory
 	// connects 2FA with.
 	AdminLink(ctx context.Context, account, by string) (api.UserLink, error)
+	// AdminLinkRevoke ends the valid link of an administrator.
+	AdminLinkRevoke(ctx context.Context, account, by string) error
+	// Reload reads the configuration file again; ErrInvalidConfig keeps
+	// the configuration in force.
+	Reload(ctx context.Context) error
+	// BackupNow writes a copy of the store into store.backup.dir at once.
+	BackupNow(ctx context.Context) (api.BackupCopy, error)
+	// StoreUnlock asks for the second key half of the store once more.
+	StoreUnlock(ctx context.Context) (api.StoreStatus, error)
 	Settings() (Settings, error)
 	// SetSettings replaces the values kept in the store and returns the
 	// keys whose stored value changed.
@@ -540,6 +572,17 @@ func (s *Server) panelError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusForbidden, "forbidden", err.Error())
 	case errors.Is(err, api.ErrNotAllowed):
 		writeError(w, http.StatusForbidden, "not_allowed", err.Error())
+	case errors.Is(err, api.ErrNoRecordFile):
+		writeError(w, http.StatusConflict, "no_record_file", err.Error())
+	case errors.Is(err, api.ErrNoBackupDir):
+		writeError(w, http.StatusConflict, "no_backup_dir", err.Error())
+	case errors.Is(err, api.ErrBackupRecent):
+		writeError(w, http.StatusConflict, "backup_recent", err.Error())
+	case errors.Is(err, api.ErrInvalidConfig):
+		// The findings name files and values: the console sends the
+		// administrator to aldap check on the server instead.
+		s.log.Warn("panel reload refused", "err", err)
+		writeError(w, http.StatusConflict, "invalid_config", "the configuration file has errors: the configuration in force stays; run aldap check on the server")
 	default:
 		s.log.Error("panel call failed", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
@@ -999,6 +1042,11 @@ func (s *Server) handleAdminLink(w http.ResponseWriter, r *http.Request, c *call
 	}
 	s.action(c, ActionAdminLink, l.Account)
 	writeJSON(w, l)
+}
+
+func (s *Server) handleAdminLinkRevoke(w http.ResponseWriter, r *http.Request, c *call) {
+	acct := c.params["account"]
+	s.change(w, c, ActionAdminLinkRevoke, acct, func(p Panel) error { return p.AdminLinkRevoke(r.Context(), acct, c.sess.account) })
 }
 
 func (s *Server) handleSettings(w http.ResponseWriter, _ *http.Request, _ *call) {

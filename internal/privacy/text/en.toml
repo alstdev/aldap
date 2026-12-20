@@ -156,6 +156,9 @@ export_copy = "Copy of data formed"
 download_copy = "Copy of data downloaded"
 must_change = "Restriction: a change of the password required"
 export_password_age = "Export: the age of the password to the external notification system"
+export_recording = "Export to a file: the recorded requests of an application"
+view_recording = "View: a replay of the recorded requests of an application"
+export_diagnostics = "Export to a file: the diagnostic file of the service"
 
 [copy.purpose]
 records = "Record of employees"

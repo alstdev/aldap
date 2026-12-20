@@ -50,7 +50,13 @@ var doneKeys = map[string]string{
 	"postponed": "done.postponed", "deletion-done": "done.deletion_done", "deletion-partial": "done.deletion_partial",
 	"breach-recorded": "done.breach_recorded", "breach-saved": "done.breach_saved", "breach-closed": "done.breach_closed",
 	"backup-marked": "done.backup_marked", "checked": "done.checked",
-	"locked": "done.locked", "mode-on": "done.mode_on", "mode-off": "done.mode_off", "learning": "done.learning",
+	// The actions on the service (SPEC §33.3).
+	"reloaded": "done.reloaded", "reload-invalid": "done.reload_invalid",
+	"backup-made": "done.backup_made", "backup-recent": "done.backup_recent", "backup-off": "done.backup_off", "backup-failed": "done.backup_failed",
+	"store-opened": "done.store_opened", "store-locked": "done.store_locked", "permit-needed": "done.permit_needed",
+	"record-on": "done.record_on", "record-off": "done.record_off", "record-no-file": "done.record_no_file", "record-invalid": "done.record_invalid",
+	"admin-link-canceled": "done.admin_link_canceled",
+	"locked":              "done.locked", "mode-on": "done.mode_on", "mode-off": "done.mode_off", "learning": "done.learning",
 	"sync-started": "done.sync_started", "breached-started": "done.breached_started",
 	// The own directory.
 	"unit-created": "dir.done.unit_created", "unit-changed": "dir.done.unit_changed", "unit-deleted": "dir.done.unit_deleted",

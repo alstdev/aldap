@@ -41,8 +41,13 @@ type Search struct {
 // Read parses a recording. It returns the searches and the line number of
 // each (for reports).
 func Read(r io.Reader) ([]Search, []int, error) {
-	var recs []Search
-	var lines []int
+	recs, lines, _, err := ReadLimit(r, 0)
+	return recs, lines, err
+}
+
+// ReadLimit parses at most limit searches of a recording (0: all); more
+// reports that the recording holds further searches, which are not read.
+func ReadLimit(r io.Reader, limit int) (recs []Search, lines []int, more bool, err error) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64<<10), MaxLine+1)
 	n := 0
@@ -52,23 +57,59 @@ func Read(r io.Reader) ([]Search, []int, error) {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
+		if limit > 0 && len(recs) == limit {
+			return recs, lines, true, nil
+		}
 		var rec Search
 		if err := json.Unmarshal([]byte(line), &rec); err != nil {
-			return nil, nil, fmt.Errorf("line %d: %w", n, err)
+			return nil, nil, false, fmt.Errorf("line %d: %w", n, err)
 		}
 		if rec.Filter == "" {
-			return nil, nil, fmt.Errorf("line %d: filter is required", n)
+			return nil, nil, false, fmt.Errorf("line %d: filter is required", n)
 		}
 		if rec.SizeLimit < 0 {
-			return nil, nil, fmt.Errorf("line %d: size_limit is negative", n)
+			return nil, nil, false, fmt.Errorf("line %d: size_limit is negative", n)
 		}
 		recs = append(recs, rec)
 		lines = append(lines, n)
 	}
 	if err := sc.Err(); err != nil {
-		return nil, nil, fmt.Errorf("line %d: %w", n+1, err)
+		return nil, nil, false, fmt.Errorf("line %d: %w", n+1, err)
 	}
-	return recs, lines, nil
+	return recs, lines, false, nil
+}
+
+// DNList returns the distinct entry DNs a recording names, compared without
+// case and spacing, each once in the form first seen. Lines that do not
+// parse are skipped: the DNs serve the log of actions with personal data,
+// which must not miss a person because of one broken line.
+func DNList(r io.Reader) ([]string, error) {
+	seen := map[string]bool{}
+	var out []string
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 64<<10), MaxLine+1)
+	for sc.Scan() {
+		var rec struct {
+			DNList []string `json:"dns"`
+		}
+		if json.Unmarshal(sc.Bytes(), &rec) != nil {
+			continue
+		}
+		for _, dn := range rec.DNList {
+			k := dnKey(dn)
+			if p, err := ldapfilter.ParseDN(dn); err == nil {
+				k = p.Canonical()
+			}
+			if k != "" && !seen[k] {
+				seen[k] = true
+				out = append(out, dn)
+			}
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return out, fmt.Errorf("read the recording: %w", err)
+	}
+	return out, nil
 }
 
 // Redacted replaces password-like values in recorded filters.

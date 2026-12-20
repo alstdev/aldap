@@ -308,6 +308,13 @@ func newStoreAPI(t *testing.T) *storeAPI {
 		case "GET /v1/store/backup":
 			w.Header().Set("Content-Type", "application/x-tar")
 			_, _ = w.Write(backup)
+		case "POST /v1/store/backup":
+			if mode == "recent" {
+				w.WriteHeader(http.StatusConflict)
+				_, _ = io.WriteString(w, `{"error":"a copy was taken less than a minute ago: wait a minute","code":"backup_recent"}`)
+				return
+			}
+			_, _ = io.WriteString(w, `{"file":"aldap-store-20261220T090000Z.tar","taken":"2026-12-20T09:00:00Z","bytes":4096}`)
 		case "GET /v1/blocks":
 			_, _ = io.WriteString(w, `[{"account":"alice.adams","key":"0000000000000000000000000000000a","upstream":"ad","reason":"left the\ncompany","by":"admin","source":"cli","created":"2026-10-23T11:00:00Z","until":null},
 				{"account":"bob.brown","key":"0000000000000000000000000000000b","upstream":"ad","reason":"leave","by":"ops","source":"api","created":"2026-10-23T11:30:00Z","until":"2026-10-24T11:30:00Z"}]`)
@@ -435,6 +442,21 @@ func TestStoreAndBlockCommands(t *testing.T) {
 	if r := a.run(t, "store", "unlock", "--yes"); r.code != 0 || !strings.Contains(r.stdout, "store: unlocked") {
 		t.Fatalf("unlock: %+v", r)
 	}
+	if r := a.run(t, "store", "backup-now"); r.code != 3 || !strings.Contains(r.stderr, "keep") {
+		t.Fatalf("backup-now without --yes: %+v", r)
+	}
+	if r := a.run(t, "store", "backup-now", "--yes"); r.code != 0 || r.stdout != "copy aldap-store-20261220T090000Z.tar written, 4096 bytes\n" {
+		t.Fatalf("backup-now: %+v", r)
+	}
+	a.mu.Lock()
+	a.mode = "recent"
+	a.mu.Unlock()
+	if r := a.run(t, "store", "backup-now", "--yes"); r.code != 1 || !strings.Contains(r.stderr, "less than a minute") {
+		t.Fatalf("backup-now a moment later: %+v", r)
+	}
+	a.mu.Lock()
+	a.mode = ""
+	a.mu.Unlock()
 	r = a.run(t, "blocks")
 	if r.code != 0 || !strings.Contains(r.stdout, "left the company") || !strings.Contains(r.stdout, "2026-10-24") || strings.Contains(r.stdout, "000000000a") {
 		t.Fatalf("blocks: %+v", r)

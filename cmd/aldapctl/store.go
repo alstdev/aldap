@@ -77,6 +77,18 @@ func (c *client) StoreUnlock(ctx context.Context) (storeView, error) {
 	return v, c.sendJSON(ctx, http.MethodPost, "/v1/store/unlock", nil, &v)
 }
 
+// backupCopy is a copy of the store written on the server.
+type backupCopy struct {
+	File  string    `json:"file"`
+	Taken time.Time `json:"taken"`
+	Bytes int64     `json:"bytes"`
+}
+
+func (c *client) BackupNow(ctx context.Context) (backupCopy, error) {
+	var v backupCopy
+	return v, c.sendJSON(ctx, http.MethodPost, "/v1/store/backup", nil, &v)
+}
+
 func (c *client) Blocks(ctx context.Context) ([]blockView, error) {
 	var v []blockView
 	return v, c.getJSON(ctx, "/v1/blocks", &v)
@@ -177,6 +189,25 @@ func cmdStoreUnlock(s *session, _ []string) error {
 		return err
 	}
 	writeStore(s.out(), st)
+	return nil
+}
+
+// cmdStoreBackupNow writes a copy into store.backup.dir on the server at
+// once (SPEC §16.1, §33.3): the same copy the schedule writes, and keep
+// applies, so the oldest copy may go.
+func cmdStoreBackupNow(s *session, _ []string) error {
+	c, err := s.client()
+	if err != nil {
+		return err
+	}
+	if err := s.confirm("write a copy of the store into store.backup.dir now (the oldest copy beyond keep is removed)"); err != nil {
+		return err
+	}
+	cp, err := c.BackupNow(s.ctx())
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(s.out(), "copy %s written, %d bytes\n", cp.File, cp.Bytes)
 	return nil
 }
 

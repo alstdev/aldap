@@ -198,6 +198,10 @@ type adminView struct {
 	Last, ISO string
 	// Label names the administrator for the button that creates a link.
 	Label string
+	// Linked: the administrator has a link not used yet; CancelLabel
+	// names the administrator for the button that cancels it.
+	Linked      bool
+	CancelLabel string
 }
 
 // roleView is the section of one role on the page of administrators.
@@ -327,6 +331,7 @@ func adminOf(p *adminsPage, a core.Admin) adminView {
 	linkText := ""
 	if a.Link != nil {
 		linkText = p.T("admins.app.link", "time", cat.ClockOrDay(a.Link.Expires, p.Now))
+		v.Linked, v.CancelLabel = true, p.T("admins.link.cancel_label", "name", a.Account)
 	}
 	switch {
 	case !p.Passwords:

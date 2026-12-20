@@ -46,6 +46,7 @@ var tokenOf = map[string]string{
 type fakeBackend struct {
 	mu        sync.Mutex
 	ready     bool
+	cfgTOML   string
 	applied   [][]byte
 	applyErr  error
 	reloadErr error
@@ -89,7 +90,14 @@ func (f *fakeBackend) Test(_ context.Context, profile string, req vdir.TestReque
 		DeniedTerms: []string{"telephoneNumber"}, UpstreamFilter: "(sAMAccountName=a)", UpstreamQueries: 1, Duration: time.Millisecond}, nil
 }
 
-func (f *fakeBackend) ConfigTOML() ([]byte, error) { return []byte("[api]\nenabled = true\n"), nil }
+func (f *fakeBackend) ConfigTOML() ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.cfgTOML != "" {
+		return []byte(f.cfgTOML), nil
+	}
+	return []byte("[api]\nenabled = true\n"), nil
+}
 
 func (f *fakeBackend) ApplyConfig(_ context.Context, body []byte) (ApplyResult, error) {
 	f.mu.Lock()

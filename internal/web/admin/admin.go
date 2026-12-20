@@ -8,6 +8,7 @@ import (
 	"context"
 	"embed"
 	"errors"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -84,6 +85,23 @@ type Core interface {
 	AdminRequireChange(ctx context.Context, who core.Caller, account, kind, profile string) error
 	AdminUnlock(ctx context.Context, who core.Caller, target, key string) error
 	AdminCheckUpstreams(ctx context.Context, who core.Caller) error
+	// AdminReload, AdminBackupNow and AdminStoreUnlock are the actions on
+	// the service (SPEC §33.3); AdminAdminLinkRevoke cancels a console
+	// link.
+	AdminReload(ctx context.Context, who core.Caller) error
+	AdminBackupNow(ctx context.Context, who core.Caller) (core.BackupCopy, error)
+	AdminStoreUnlock(ctx context.Context, who core.Caller) (core.Store, error)
+	AdminAdminLinkRevoke(ctx context.Context, who core.Caller, account string) error
+	// AdminRecording, AdminRecord, AdminRecordingFile and AdminReplay
+	// serve the recording of the client searches of an application
+	// (level 3; the file also asks for a fresh code).
+	AdminRecording(ctx context.Context, who core.Caller, app string) (core.Recording, error)
+	AdminRecord(ctx context.Context, who core.Caller, app string, on bool) error
+	AdminRecordingFile(ctx context.Context, who core.Caller, app string, index int) (io.ReadCloser, error)
+	AdminReplay(ctx context.Context, who core.Caller, app string, index int) (core.ReplayReport, error)
+	// AdminDiagnostics opens the diagnostic bundle of the core (level 3
+	// with a fresh code).
+	AdminDiagnostics(ctx context.Context, who core.Caller) (io.ReadCloser, error)
 	// AdminBreached reads the state of the lists of breached passwords;
 	// AdminBreachedUpdate downloads the lists by link now.
 	AdminBreached(ctx context.Context, who core.Caller) (core.BreachedStatus, error)
@@ -309,6 +327,8 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("POST "+pathSync, h.syncDecide)
 	h.mux.HandleFunc("POST "+pathTransition, h.transition)
 	h.mux.HandleFunc("POST "+pathAdminLink, h.adminLink)
+	h.serviceRoutes()
+	h.recordRoutes()
 	h.dirRoutes()
 	h.groupRoutes()
 	h.fieldRoutes()

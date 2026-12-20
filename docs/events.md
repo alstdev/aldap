@@ -100,7 +100,7 @@ SPEC §23.4 (docs/vault.md).
 | `sync_approved`, `sync_rejected` | medium | `profile`, `before`, `lost`, `percent`, `by` |
 | `sync_expiry_warning` | high | `profile`, `before`, `changed`, `percent`, `earliest` (RFC 3339): an applied sync set an end date, or moved one earlier, for more than `directory.guard_percent` of at least `directory.guard_min_users` accounts; the sync is not held, `earliest` is the nearest new date |
 | `store_keys_migrated` | medium | `upstream`, `moved`, `left`: the records of the accounts of a `kind = "generic"` upstream moved to the keys of its `id_attribute` in one transaction; `left` counts the records whose account the copy no longer has (they keep the old key and are shown on the overview) |
-| `store_backup_done` | low | `file` (the name of the copy in `[store.backup] dir`), `bytes`, `keep` (how many copies `[store.backup] keep` keeps): a scheduled copy was written, checked and renamed (SPEC §16.1) |
+| `store_backup_done` | low | `file` (the name of the copy in `[store.backup] dir`), `bytes`, `keep` (how many copies `[store.backup] keep` keeps): a scheduled copy, or one asked for at once (`aldapctl store backup-now`, the console), was written, checked and renamed (SPEC §16.1, §33.3) |
 | `store_backup_failed` | high | `reason`: `dir` (the directory of copies is missing or not a directory), `write` (the copy was not written or did not pass the check; nothing is left of it), `rotate` (the copy was made, an older one was not removed). The copies already there stay |
 | `breached_list_updated` | low | `source_host` (the host of the link, never the link: it may carry a token), `entries` (the entries the copy gives, after `breached_max_entries`): a list of `[vault.policy] breached_urls` was downloaded, checked and replaced the previous copy (SPEC §31.8). A list the server confirms unchanged (HTTP 304) sends nothing |
 | `breached_list_failed` | high | `source_host`, `reason`: `address` (an address of the internal network, in the link, a redirect or the answer of the name lookup), `redirect` (to another scheme than `https`, or more than three), `tls` (the certificate is not trusted), `status` (the server answered with an error), `too_large` (more than 256 MiB, alone or with the other lists), `format` (not in the format of `breached_file`), `timeout`, `network`, `store` (the copy was not written). The previous copy stays in force; the download is tried again after an hour |
@@ -282,7 +282,16 @@ since they entered the draft taken as its new base; `target` is empty), and for 
 changed or deleted), `app_password` (its technical password reissued), `app_edit` (the values of
 the console over an application of the file set; `target` is the profile) and `notice_close` (the
 notice of the values that do not apply closed; `target` is empty), and for the lists of breached
-passwords (SPEC §31.8) `breached_update` (the lists by link downloaded now; `target` is empty).
+passwords (SPEC §31.8) `breached_update` (the lists by link downloaded now; `target` is empty),
+and for the service (SPEC §33.3) `config_reload` (the configuration file read again; `target` is
+empty), `store_backup` (a copy of the store made at once; `target` is the name of the copy),
+`store_unlock` (the second key half of the store asked for once more, whatever the result;
+`target` is empty), `admin_link_revoke` (the console link of an administrator canceled; `target`
+is the account), `record_start` and `record_stop` (the recording of the requests of an
+application started or stopped; `target` is the profile), `record_download` (a file of the
+recording downloaded) and `record_replay` (a file of the recording replayed against its
+application), both with `target` `<profile> <index>` (0 is the file being written), and
+`diagnostics_download` (the diagnostic bundle downloaded; `target` is empty).
 `target` is the account, `ip:<address>` or
 `account:<name>` of a lock, the profile, the changed keys, the time of learning of
 `baseline_learn` (`24h0m0s`), empty for `upstream_check`, `lockdown_on` and `lockdown_off`, the DN of a unit, user or group, for

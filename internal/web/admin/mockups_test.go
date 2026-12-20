@@ -349,14 +349,14 @@ var adminsDiff = map[string]struct{ mockup, page []string }{
 		mockup: []string{"j.smithJane Smith", "i.shevchenkoIryna Shevchenko", "s.leeSam Lee", "a.marchenkoAlex Marchenko", "m.bondarMaria Bondar",
 			"Roles are set by directory groups in the configuration file. The emergency administrator is not listed."},
 		page: []string{"j.smith", "i.shevchenko", "s.lee", "a.marchenko", "m.bondar", "Skip to content",
-			"@Create a link: j.smith", "@Create a link: i.shevchenko", "@Create a link: s.lee", "@Create a link: a.marchenko",
+			"@Create a link: j.smith", "@Create a link: i.shevchenko", "@Cancel the link: i.shevchenko", "@Create a link: s.lee", "@Create a link: a.marchenko",
 			"Roles are set by directory groups in the configuration file. The emergency administrator is not listed. With a link an administrator signs in to the console for the first time, or after a lost console password or phone. A new link replaces the previous one."},
 	},
 	"uk": {
 		mockup: []string{"j.smithJane Smith", "i.shevchenkoIryna Shevchenko", "s.leeSam Lee", "a.marchenkoAlex Marchenko", "m.bondarMaria Bondar",
 			"Ролі задаються групами каталогу в конфігураційному файлі. Аварійного адміністратора в переліку немає."},
 		page: []string{"j.smith", "i.shevchenko", "s.lee", "a.marchenko", "m.bondar", "Перейти до вмісту",
-			"@Створити посилання: j.smith", "@Створити посилання: i.shevchenko", "@Створити посилання: s.lee", "@Створити посилання: a.marchenko",
+			"@Створити посилання: j.smith", "@Створити посилання: i.shevchenko", "@Скасувати посилання: i.shevchenko", "@Створити посилання: s.lee", "@Створити посилання: a.marchenko",
 			"Ролі задаються групами каталогу в конфігураційному файлі. Аварійного адміністратора в переліку немає. За посиланням адміністратор уперше входить у консоль або входить після втрати пароля консолі чи телефона. Нове посилання замінює попереднє."},
 	},
 }

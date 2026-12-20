@@ -53,6 +53,13 @@ var actionForms = []struct {
 	{pathSettings, settingsValues(), "settings-put", core.RoleAdmin},
 	{pathBreachedUpdate, url.Values{}, "breached-update", core.RoleAdmin},
 	{pathAppTest, url.Values{"app": {"wiki"}, "filter": {"(uid=j.smith)"}}, "app-test ", core.RoleAdmin},
+	{pathAdminLinkRevoke, url.Values{"account": {"m.bondar"}}, "admin-link-revoke ", core.RoleAdmin},
+	{pathReload, url.Values{}, "reload", core.RoleAdmin},
+	{pathBackupNow, url.Values{}, "backup-now", core.RoleAdmin},
+	{pathRecordState, url.Values{"app": {"wiki"}, "state": {"on"}}, "record wiki", core.RoleAdmin},
+	{pathRecordFile, url.Values{"app": {"wiki"}, "index": {"0"}}, "recording-file ", core.RoleAdmin},
+	{pathRecordReplay, url.Values{"app": {"wiki"}, "index": {"0"}}, "replay ", core.RoleAdmin},
+	{pathDiagnostics, url.Values{}, "diagnostics", core.RoleAdmin},
 }
 
 // settingsValues is the settings form with the sample values unchanged.
@@ -80,6 +87,8 @@ func actionEnv(t *testing.T, role string) *env {
 	// The copy of chat is kept and updated: the page of applications
 	// offers to update it now.
 	e.core.apps[0].Cache = "replica"
+	// The scheduled copies are on: the overview offers a copy now.
+	e.core.overview.Store.Backup = &core.StoreBackup{Every: "24h0m0s", Keep: 7, Last: ptr(day(12, 10, 3, 0))}
 	withBreached(e)
 	e.signIn()
 	return e
@@ -189,7 +198,7 @@ func TestActions_Offered(t *testing.T) {
 		core.RoleViewer:   nil,
 		core.RoleOperator: {pathBlock, pathUnblock, pathUserLink, pathLinkRevoke, pathTOTPReset, pathUnlock, pathLock, pathSyncNow},
 		core.RoleAdmin: {pathBlock, pathUnblock, pathUserLink, pathLinkRevoke, pathTOTPReset, pathUnlock, pathSync, pathTransition, pathAdminLink, pathSettings, pathCheck,
-			pathLock, pathLockdown, pathLearn, pathSyncNow, pathAppTest, pathBreachedUpdate},
+			pathLock, pathLockdown, pathLearn, pathSyncNow, pathAppTest, pathBreachedUpdate, pathAdminLinkRevoke, pathReload, pathBackupNow},
 	}
 	for role, forms := range want {
 		e := actionEnv(t, role)
@@ -263,6 +272,9 @@ func TestActions_Done(t *testing.T) {
 		{"transition", pathTransition, url.Values{"app": {"chat"}, "until": {"2027-02-01"}}, "transition chat " + untilText(&transition), appHref("chat") + "&notice=transition", "done.transition"},
 		{"transition back", pathTransition, url.Values{"app": {"chat"}, "until": {"2027-02-01"}, "reset": {"1"}}, "transition chat -", appHref("chat") + "&notice=transition", "done.transition"},
 		{"settings", pathSettings, settingsValues(), "settings-put", "/settings?notice=saved", "done.saved"},
+		{"cancel a console link", pathAdminLinkRevoke, url.Values{"account": {"m.bondar"}}, "admin-link-revoke m.bondar", "/admins?notice=admin-link-canceled", "done.admin_link_canceled"},
+		{"reload", pathReload, url.Values{}, "reload", "/settings?notice=reloaded", "done.reloaded"},
+		{"copy now", pathBackupNow, url.Values{}, "backup-now", "/?notice=backup-made", "done.backup_made"},
 	}
 	for _, lang := range []string{"en", "uk"} {
 		for _, tc := range cases {
@@ -590,12 +602,14 @@ func TestStepUp_EveryAction(t *testing.T) {
 		e := actionEnv(t, core.RoleAdmin)
 		e.core.set(func(f *fakeCore) { f.stale = true })
 		r := e.act(a.path, clone(a.form))
-		if a.path == pathUnlock || a.path == pathCheck || a.path == pathSyncNow || a.path == pathAppTest || a.path == pathBreachedUpdate {
+		if a.path == pathUnlock || a.path == pathCheck || a.path == pathSyncNow || a.path == pathAppTest || a.path == pathBreachedUpdate ||
+			a.path == pathRecordState || a.path == pathRecordReplay {
 			// Removing a temporary lock, checking the directory servers
 			// again, updating a directory copy, checking what an
-			// application sees and downloading the lists of breached
-			// passwords are not sensitive actions; the check answers with
-			// its result on the page.
+			// application sees, downloading the lists of breached
+			// passwords and starting, stopping or replaying the recording
+			// of an application are not sensitive actions; the check
+			// answers with its result on the page.
 			if r.Code != http.StatusSeeOther && (a.path != pathAppTest || r.Code != http.StatusOK) {
 				t.Errorf("%s: %d", a.path, r.Code)
 			}

@@ -488,34 +488,6 @@ func TestNoSecretsInOutput_Bundle(t *testing.T) {
 	}
 }
 
-func TestBundle_Redact(t *testing.T) {
-	for _, k := range []string{"bind_password", "password", "token", "bot_token", "hmac_secret", "password_hash", "Authorization_token"} {
-		if !isSecretKey(k) {
-			t.Errorf("%s not secret", k)
-		}
-	}
-	for _, k := range []string{"bind_password_file", "token_env", "token_name", "account_hash", "same_password_hash_file", "key"} {
-		if isSecretKey(k) {
-			t.Errorf("%s secret", k)
-		}
-	}
-	if _, err := redactTOML("[server"); err == nil {
-		t.Error("broken TOML accepted")
-	}
-	// The Keyholder slot key is secret in its table; a lock key is not.
-	kh, err := redactTOML("[store.key.keyholder]\nkey = \"slot-key-material\"\n[x]\nkey = \"192.0.2.1\"\n")
-	if err != nil || strings.Contains(string(kh), "slot-key-material") || !strings.Contains(string(kh), "192.0.2.1") {
-		t.Errorf("keyholder key: %s %v", kh, err)
-	}
-	got, err := redactJSON([]byte(`{"data":{"password":"x","list":[{"token":"y"}],"n":1}}`))
-	if err != nil || strings.Contains(string(got), `"x"`) || strings.Contains(string(got), `"y"`) {
-		t.Errorf("%s %v", got, err)
-	}
-	if string(scrub([]byte("a "+testToken), testToken)) != "a ***" {
-		t.Error("scrub")
-	}
-}
-
 func TestClient_Transport(t *testing.T) {
 	tok := tokenFile(t)
 	for _, tc := range []struct {

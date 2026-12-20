@@ -247,13 +247,15 @@ func diffOf(t *testing.T, e events.Record) string {
 	return string(b)
 }
 
-// ipcOf is the IPC socket of the controller of p.
+// ipcOf is the IPC socket of the controller of p; like startAPI, it
+// gives the controller its API server.
 func ipcOf(t *testing.T, r *running, ctl *controller) http.Handler {
 	t.Helper()
 	srv := api.New(apiOptions(r.d, ctl, nil))
 	if err := srv.Configure(r.d.cfg.API, r.d.opts.Secrets); err != nil {
 		t.Fatal(err)
 	}
+	ctl.apiSrv.Store(srv)
 	return srv.IPCHandler()
 }
 

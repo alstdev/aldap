@@ -326,6 +326,9 @@ type appPage struct {
 	// not apply: the page shows little more than the card.
 	Console    *consoleCard
 	NotApplied bool
+	// Record is the address of the recording of the requests of the
+	// application: for the role admin.
+	Record string
 }
 
 // appState is what an action adds to the page of an application.
@@ -409,6 +412,7 @@ func (h *Handler) appPage(w http.ResponseWriter, r *http.Request, base *panelPag
 		p.Settings = append(p.Settings, v)
 	}
 	if p.Admin() {
+		p.Record = recordHref(p.Name)
 		p.Test = st.Test
 		if p.Test == nil {
 			p.Test = &testView{Scope: "sub"}

@@ -1,0 +1,55 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+{{template "pinned" .}}
+<div class="head head-start">
+<nav class="crumbs" aria-label="{{.T "user.path"}}">{{template "crumbs" .Crumbs}}</nav>
+<h1>{{.T "record.title"}}</h1>
+<span class="muted">{{.T "record.lead"}}</span>
+</div>
+{{if .Notice}}{{template "notice" .Notice}}{{end}}
+{{if .Locked}}{{template "permit-need" .}}
+{{else}}<div class="cards"><section class="card card-gap" aria-labelledby="rs-h">
+<h2 id="rs-h">{{.T "record.state.title"}}</h2>
+{{if .File}}<span>{{if .On}}{{.T "record.state.on"}}{{else}}{{.T "record.state.off"}}{{end}}</span>
+<form method="post" action="/apps/record/state">
+{{template "csrf" .}}
+<input type="hidden" name="app" value="{{.Name}}">
+{{if .On}}<input type="hidden" name="state" value="off">
+<div class="actions"><button class="btn-plain" type="submit">{{.T "record.action.stop"}}</button></div>
+{{else}}<input type="hidden" name="state" value="on">
+<div class="actions"><button class="btn" type="submit">{{.T "record.action.start"}}</button></div>
+{{end}}</form>
+{{else}}<span>{{template "parts" .NoFile}}</span>
+{{end}}</section></div>
+<section class="section" aria-labelledby="rf-h">
+<div class="section-head"><h2 id="rf-h">{{.T "record.files.title"}}</h2><span class="small muted">{{.T "record.files.lead"}}</span></div>
+<div class="table-box">
+{{if .Files}}<table>
+<thead><tr><th scope="col">{{.T "record.col.file"}}</th><th scope="col">{{.T "record.col.size"}}</th><th scope="col">{{.T "record.col.changed"}}</th><th scope="col">{{.T "users.col.actions"}}</th></tr></thead>
+<tbody>
+{{range .Files}}<tr><td>{{.Name}}</td><td>{{.Size}}</td><td><time datetime="{{.ISO}}">{{.Changed}}</time></td><td><form method="post" action="/apps/record/replay">{{template "csrf" $}}<input type="hidden" name="app" value="{{$.Name}}"><input type="hidden" name="index" value="{{.Index}}"><button class="btn-plain btn-small" type="submit" aria-label="{{.ReplayLabel}}">{{$.T "record.action.replay"}}</button></form><form method="post" action="/apps/record/file">{{template "csrf" $}}<input type="hidden" name="app" value="{{$.Name}}"><input type="hidden" name="index" value="{{.Index}}"><button class="btn-plain btn-small btn-quiet" type="submit" aria-label="{{.DownloadLabel}}">{{$.T "record.action.download"}}</button></form></td></tr>
+{{end}}</tbody>
+</table>{{else}}<div class="empty">{{.T "record.files.none"}}</div>{{end}}
+</div>
+<span class="small muted">{{.T "record.files.people"}}</span>
+</section>
+{{with .Report}}<div class="cards"><section class="card card-gap" aria-labelledby="rr-h" tabindex="-1">
+<h2 id="rr-h">{{$.T "record.replay.title" "file" .File}}</h2>
+<span class="strong">{{.Summary}}</span>
+{{if .More}}<span>{{.More}}</span>
+{{end}}{{range .Diffs}}<dl class="values values-one">
+<div><dt>{{.Line}}</dt><dd><span class="mono small break">{{.Filter}}</span></dd></div>
+{{if .Base}}<div><dt>{{$.T "record.diff.base"}}</dt><dd><span class="mono small break">{{.Base}}</span></dd></div>
+{{end}}{{range .Notes}}<div><dt>{{$.T "record.diff.what"}}</dt><dd>{{.}}</dd></div>
+{{end}}{{if .Missing}}<div><dt>{{$.T "record.diff.missing"}}</dt><dd>{{range .Missing}}<span class="mono small break">{{.}}</span>
+{{end}}{{if .MissingMore}}<span class="small muted">{{.MissingMore}}</span>{{end}}</dd></div>
+{{end}}{{if .Extra}}<div><dt>{{$.T "record.diff.extra"}}</dt><dd>{{range .Extra}}<span class="mono small break">{{.}}</span>
+{{end}}{{if .ExtraMore}}<span class="small muted">{{.ExtraMore}}</span>{{end}}</dd></div>
+{{end}}</dl>
+{{end}}{{if .Hidden}}<span class="small muted">{{.Hidden}}</span>
+{{end}}</section></div>
+{{end}}{{end}}</main>
+</div>
+{{template "foot" .}}{{end}}

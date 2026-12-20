@@ -504,3 +504,36 @@ func TestSearchJSON(t *testing.T) {
 		t.Errorf("%s %v", b, err)
 	}
 }
+
+// TestReadLimit: at most limit searches are read, and more says the
+// recording holds others; comments and blank lines do not count.
+func TestReadLimit(t *testing.T) {
+	in := "# head\n" + `{"filter":"(uid=a)","base":"","scope":"sub","attrs":[]}` + "\n\n" +
+		`{"filter":"(uid=b)","base":"","scope":"sub","attrs":[]}` + "\n" + `{"filter":"(uid=c)","base":"","scope":"sub","attrs":[]}` + "\n"
+	for _, tc := range []struct {
+		limit int
+		n     int
+		more  bool
+	}{{0, 3, false}, {2, 2, true}, {3, 3, false}, {5, 3, false}} {
+		recs, lines, more, err := ReadLimit(strings.NewReader(in), tc.limit)
+		if err != nil || len(recs) != tc.n || len(lines) != tc.n || more != tc.more {
+			t.Errorf("limit %d: %d searches, more %v, %v", tc.limit, len(recs), more, err)
+		}
+	}
+	if _, _, _, err := ReadLimit(strings.NewReader(`{"base":""}`+"\n"), 1); err == nil {
+		t.Error("a search without a filter is read")
+	}
+}
+
+// TestDNList: every DN once, whatever its case and spacing; a broken line
+// does not hide the DNs of the others.
+func TestDNList(t *testing.T) {
+	in := `{"filter":"(uid=a)","dns":["uid=a,ou=people,dc=example,dc=org","uid=b,ou=people,dc=example,dc=org"]}` + "\n" +
+		"not json\n" +
+		`{"filter":"(uid=a)","dns":["UID=A, ou=people,dc=example,dc=org","uid=c,ou=people,dc=example,dc=org"]}` + "\n" +
+		`{"filter":"(uid=d)"}` + "\n"
+	got, err := DNList(strings.NewReader(in))
+	if err != nil || len(got) != 3 || got[0] != "uid=a,ou=people,dc=example,dc=org" || got[2] != "uid=c,ou=people,dc=example,dc=org" {
+		t.Fatalf("%q %v", got, err)
+	}
+}

@@ -56,6 +56,15 @@ func (c *controller) StoreBackup(ctx context.Context, w io.Writer) error {
 	return v.backup(ctx, w)
 }
 
+// BackupNow implements api.Vault.
+func (c *controller) BackupNow(ctx context.Context) (api.BackupCopy, error) {
+	v, err := c.vault()
+	if err != nil {
+		return api.BackupCopy{}, err
+	}
+	return v.backupNow(ctx)
+}
+
 // Blocks implements api.Vault.
 func (c *controller) Blocks() ([]api.Block, error) {
 	v, err := c.vault()

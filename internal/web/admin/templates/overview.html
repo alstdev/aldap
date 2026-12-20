@@ -88,14 +88,17 @@
 {{template "chip" .Store.State}}
 {{if .Store.Passwords}}<span>{{.Store.Passwords}}</span>{{end}}
 {{if .Store.Note}}<span class="small muted">{{.Store.Note}}</span>{{end}}
-</section>{{end}}
+{{if .Store.Retry}}{{if .Permit.Active}}<form method="post" action="/store/unlock">{{template "csrf" .}}<button class="btn-plain" type="submit">{{.T "overview.store.retry"}}</button></form>
+{{else}}<span class="small muted">{{.T "overview.store.retry_permit"}}</span>
+{{template "permit-ask" .}}{{end}}{{end}}</section>{{end}}
 {{with .Backup}}<section class="card" aria-labelledby="bk-h">
 <h2 id="bk-h">{{$.T "overview.backup.title"}}</h2>
 {{template "chip" .State}}
 {{if .Last}}<span>{{.Last}}</span>{{end}}
 {{if .Keep}}<span>{{.Keep}}</span>{{end}}
 {{if .Note}}<span class="small muted">{{.Note}}</span>{{end}}
-</section>{{end}}
+{{if $.Admin}}<form method="post" action="/store/backup">{{template "csrf" $}}<button class="btn-plain" type="submit">{{$.T "overview.backup.now"}}</button></form>
+{{end}}</section>{{end}}
 {{with .Age}}<section class="card" aria-labelledby="pa-h">
 <h2 id="pa-h">{{$.T "overview.age.title"}}</h2>
 <span>{{.Expiring}}</span>

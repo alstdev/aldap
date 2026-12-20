@@ -37,6 +37,9 @@ type fakeVault struct {
 	apps map[string][]UserAppPassword
 	// viewed lists the cards of the own directory viewed.
 	viewed []string
+	// copyErr refuses a copy at once; copies counts them.
+	copyErr error
+	copies  int
 }
 
 func (f *fakeVault) Users(context.Context) ([]User, error) { return f.users, f.userErr }
@@ -158,6 +161,14 @@ func (f *fakeVault) StoreBackup(_ context.Context, w io.Writer) error {
 	}
 	_, err := io.WriteString(w, "tar-bytes")
 	return err
+}
+
+func (f *fakeVault) BackupNow(context.Context) (BackupCopy, error) {
+	if f.copyErr != nil {
+		return BackupCopy{}, f.copyErr
+	}
+	f.copies++
+	return BackupCopy{File: "aldap-store-20261220T090000Z.tar", Taken: time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC), Bytes: 4096}, nil
 }
 
 func (f *fakeVault) Blocks() ([]Block, error) {
@@ -290,7 +301,7 @@ func TestStore_StatusUnlockBackup(t *testing.T) {
 	if w := plain.do("GET", "/v1/store", tokStatus, ""); w.Code != http.StatusOK || decode[StoreStatus](t, w).State != StoreNone {
 		t.Fatalf("no vault: %d %s", w.Code, w.Body.String())
 	}
-	for _, rt := range []struct{ method, path string }{{"POST", "/v1/store/unlock"}, {"GET", "/v1/store/backup"}, {"GET", "/v1/blocks"}, {"DELETE", "/v1/blocks/a"}} {
+	for _, rt := range []struct{ method, path string }{{"POST", "/v1/store/unlock"}, {"GET", "/v1/store/backup"}, {"POST", "/v1/store/backup"}, {"GET", "/v1/blocks"}, {"DELETE", "/v1/blocks/a"}} {
 		if w := plain.do(rt.method, rt.path, tokAdmin, ""); w.Code != http.StatusNotFound || decode[apiError](t, w).Code != "no_store" {
 			t.Errorf("%s %s without store: %d", rt.method, rt.path, w.Code)
 		}
@@ -322,6 +333,24 @@ func TestStore_StatusUnlockBackup(t *testing.T) {
 	v.status.Configured = false
 	if w := e.do("GET", "/v1/store/backup", tokAdmin, ""); w.Code != http.StatusNotFound {
 		t.Fatalf("backup without store: %d", w.Code)
+	}
+
+	// A copy at once stays on the server: the answer names it only.
+	if w := e.do("POST", "/v1/store/backup", tokStatus, ""); w.Code != http.StatusForbidden {
+		t.Fatalf("copy now without admin: %d", w.Code)
+	}
+	w = e.do("POST", "/v1/store/backup", tokAdmin, "")
+	if c := decode[BackupCopy](t, w); w.Code != http.StatusOK || c.File != "aldap-store-20261220T090000Z.tar" || c.Bytes != 4096 || v.copies != 1 {
+		t.Fatalf("copy now: %d %s", w.Code, w.Body.String())
+	}
+	for _, tc := range []struct {
+		err  error
+		code string
+	}{{ErrNoBackupDir, "no_backup_dir"}, {ErrBackupRecent, "backup_recent"}} {
+		v.copyErr = tc.err
+		if w := e.do("POST", "/v1/store/backup", tokAdmin, ""); w.Code != http.StatusConflict || decode[apiError](t, w).Code != tc.code {
+			t.Errorf("copy now refused: %d %s", w.Code, w.Body.String())
+		}
 	}
 }
 

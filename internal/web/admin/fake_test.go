@@ -51,6 +51,14 @@ var testNow = time.Date(2026, 12, 10, 10, 45, 0, 0, time.UTC)
 // with the data of the mockups.
 type fakeCore struct {
 	mu sync.Mutex
+	// storeStays keeps the store locked after AdminStoreUnlock.
+	storeStays bool
+	// rec is the recording of the applications: nil files for an
+	// application without a file for it; replay is the report of a
+	// replay; recBroken marks files that are not recordings.
+	rec       map[string]*fakeRecording
+	replay    core.ReplayReport
+	recBroken map[int]bool
 	// linkURL is the address the core gives with a password link; empty
 	// for a core that does not know the address of the user page.
 	linkURL string
@@ -925,6 +933,154 @@ func (f *fakeCore) AdminRequireChange(_ context.Context, who core.Caller, accoun
 
 func (f *fakeCore) AdminCheckUpstreams(_ context.Context, who core.Caller) error {
 	return f.act(who, "check-upstreams", core.RoleAdmin, false)
+}
+
+func (f *fakeCore) AdminReload(_ context.Context, who core.Caller) error {
+	return f.act(who, "reload", core.RoleAdmin, true)
+}
+
+func (f *fakeCore) AdminBackupNow(_ context.Context, who core.Caller) (core.BackupCopy, error) {
+	if err := f.act(who, "backup-now", core.RoleAdmin, true); err != nil {
+		return core.BackupCopy{}, err
+	}
+	return core.BackupCopy{File: "aldap-store-20261210T110000Z.tar", Taken: testNow, Bytes: 4096}, nil
+}
+
+// AdminStoreUnlock is of level 3: it needs the permission of the server.
+// The store opens unless storeStays.
+func (f *fakeCore) AdminStoreUnlock(_ context.Context, who core.Caller) (core.Store, error) {
+	if err := f.act(who, "store-unlock", core.RoleAdmin, false); err != nil {
+		return core.Store{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.permit.state != core.PermitActive {
+		return core.Store{}, &core.Error{Status: http.StatusForbidden, Code: "permit_required", Message: "permission"}
+	}
+	if f.storeStays {
+		return core.Store{Mode: core.ModeVault, Configured: true, State: "locked", Reason: "keyholder_unreachable"}, nil
+	}
+	return core.Store{Mode: core.ModeVault, Configured: true, State: "unlocked"}, nil
+}
+
+func (f *fakeCore) AdminAdminLinkRevoke(_ context.Context, who core.Caller, account string) error {
+	return f.act(who, "admin-link-revoke "+account, core.RoleAdmin, true)
+}
+
+// fakeRecording is the recording of one application of the fake.
+type fakeRecording struct {
+	on    bool
+	files map[int]string
+}
+
+// permitted answers as the core does without the permission of the
+// server; f.mu is held.
+func (f *fakeCore) permitted() error {
+	if f.permit.state != core.PermitActive {
+		return &core.Error{Status: http.StatusForbidden, Code: "permit_required", Message: "permission"}
+	}
+	return nil
+}
+
+func (f *fakeCore) AdminRecording(_ context.Context, who core.Caller, app string) (core.Recording, error) {
+	if err := f.act(who, "recording "+app, core.RoleAdmin, false); err != nil {
+		return core.Recording{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.permitted(); err != nil {
+		return core.Recording{}, err
+	}
+	r, ok := f.rec[app]
+	if !ok {
+		return core.Recording{}, coreError(http.StatusNotFound, "not_found")
+	}
+	out := core.Recording{Profile: app, File: r.files != nil, On: r.on, Files: []core.RecordingFile{}}
+	for i := range 10 {
+		if body, ok := r.files[i]; ok {
+			out.Files = append(out.Files, core.RecordingFile{Index: i, Bytes: int64(len(body)), Modified: testNow.Add(-time.Duration(i) * time.Hour)})
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeCore) AdminRecord(_ context.Context, who core.Caller, app string, on bool) error {
+	if err := f.act(who, fmt.Sprintf("record %s %v", app, on), core.RoleAdmin, false); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.permitted(); err != nil {
+		return err
+	}
+	r, ok := f.rec[app]
+	switch {
+	case !ok:
+		return coreError(http.StatusNotFound, "not_found")
+	case r.files == nil:
+		return coreError(http.StatusConflict, core.CodeNoRecordFile)
+	}
+	r.on = on
+	return nil
+}
+
+func (f *fakeCore) AdminRecordingFile(_ context.Context, who core.Caller, app string, index int) (io.ReadCloser, error) {
+	if err := f.act(who, fmt.Sprintf("recording-file %s %d", app, index), core.RoleAdmin, true); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.permitted(); err != nil {
+		return nil, err
+	}
+	r, ok := f.rec[app]
+	if !ok {
+		return nil, coreError(http.StatusNotFound, "not_found")
+	}
+	body, ok := r.files[index]
+	if !ok {
+		return nil, coreError(http.StatusNotFound, "not_found")
+	}
+	return io.NopCloser(strings.NewReader(body)), nil
+}
+
+func (f *fakeCore) AdminDiagnostics(_ context.Context, who core.Caller) (io.ReadCloser, error) {
+	if err := f.act(who, "diagnostics", core.RoleAdmin, true); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.permitted(); err != nil {
+		return nil, err
+	}
+	return io.NopCloser(strings.NewReader(fakeBundle)), nil
+}
+
+// fakeBundle stands for the gzip tar archive of the core.
+const fakeBundle = "\x1f\x8b a bundle"
+
+func (f *fakeCore) AdminReplay(_ context.Context, who core.Caller, app string, index int) (core.ReplayReport, error) {
+	if err := f.act(who, fmt.Sprintf("replay %s %d", app, index), core.RoleAdmin, false); err != nil {
+		return core.ReplayReport{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.permitted(); err != nil {
+		return core.ReplayReport{}, err
+	}
+	r, ok := f.rec[app]
+	if !ok {
+		return core.ReplayReport{}, coreError(http.StatusNotFound, "not_found")
+	}
+	if _, ok := r.files[index]; !ok {
+		return core.ReplayReport{}, coreError(http.StatusNotFound, "not_found")
+	}
+	if f.recBroken[index] {
+		return core.ReplayReport{}, coreError(http.StatusConflict, core.CodeRecordingInvalid)
+	}
+	out := f.replay
+	out.Profile, out.Index = app, index
+	return out, nil
 }
 
 func (f *fakeCore) AdminBreached(_ context.Context, who core.Caller) (core.BreachedStatus, error) {

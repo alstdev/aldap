@@ -271,6 +271,7 @@ var routeTable = []route{
 	{Route{"GET", "/v1/store", ScopeStatusRead}, (*Server).handleStore},
 	{Route{"POST", "/v1/store/unlock", ScopeAdmin}, (*Server).handleStoreUnlock},
 	{Route{"GET", "/v1/store/backup", ScopeAdmin}, (*Server).handleStoreBackup},
+	{Route{"POST", "/v1/store/backup", ScopeAdmin}, (*Server).handleStoreBackupNow},
 	{Route{"GET", "/v1/admin/totp", ScopeIPC}, (*Server).handleAdminTOTP},
 	{Route{"GET", "/v1/requests", ScopeIPC}, (*Server).handleRequests},
 	{Route{"POST", "/v1/requests/revoke-all", ScopeIPC}, (*Server).handleRequestRevokeAll},

@@ -78,6 +78,7 @@ usage error.
 | `store status [--json]` | `GET /v1/store` |
 | `store unlock` * | `POST /v1/store/unlock` (one Keyholder release) |
 | `store backup --out FILE [--force]` | `GET /v1/store/backup`; in `standalone` the archive must hold `directory.db` |
+| `store backup-now` * | `POST /v1/store/backup`: a copy into `[store.backup] dir` on the server at once, `keep` applies; prints the name of the copy |
 | `store init --dir DIR [--config FILE]` * | offline: creates the store and the two key half files |
 | `store rekey --dir DIR [--config FILE]` * | offline, aldap stopped: new key half files |
 | `store keyholder-slot --dir DIR [--config FILE]` | offline: slot key file and Keyholder settings |
@@ -286,6 +287,13 @@ No secret leaves through the bundle, even if the daemon's rendering missed one (
 
 A part that fails (e.g. metrics disabled) is listed under `errors` in the manifest; an unreachable daemon
 fails the bundle.
+
+The admin console downloads the same bundle with the permission of the server and a fresh 2FA
+code (`GET /v1/web/admin/diagnostics`, docs/web-api.md «Service, recording and diagnostics»): the
+core reads the parts in the process and masks them by the same rules; `manifest.json` has the
+transport `console` and the aldap version instead of the aldapctl version, and `version.json` has
+no aldapctl version. Every account the events of that bundle name gets an export entry of the log
+of actions with personal data.
 
 ## Replay
 

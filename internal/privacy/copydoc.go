@@ -96,6 +96,8 @@ var copyWhatKeys = map[string]string{
 	"restrict/deletion": "deleted", "change/deletion": "restored",
 	"export/acknowledgements": "export_acks", "export/copy": "export_copy", "export/copy_download": "download_copy",
 	"restrict/password": "must_change", "export/password_age": "export_password_age",
+	"export/recording": "export_recording", "view/recording": "view_recording",
+	"export/diagnostics": "export_diagnostics",
 }
 
 // copyKeyTypes are the texts of the types of SSH keys, by the type

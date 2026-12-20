@@ -6,6 +6,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"net/http/httptest"
 	"net/netip"
 	"reflect"
@@ -15,6 +16,7 @@ import (
 
 	"aldap/internal/api"
 	"aldap/internal/config"
+	"aldap/internal/diag"
 	"aldap/internal/events"
 	"aldap/internal/listener"
 	"aldap/internal/privacy"
@@ -358,19 +360,28 @@ func TestWebClient_AdminContract(t *testing.T) {
 	fill(reflect.ValueOf(&sent).Elem(), &n)
 	var userLink, adminLink core.Link
 	for name, call := range map[string]func() error{
-		"block":            func() error { return c.AdminBlock(ctx, who, "j.smith/../x", "left & gone", &until) },
-		"block for good":   func() error { return c.AdminBlock(ctx, who, "alice", "left", nil) },
-		"unblock":          func() error { return c.AdminUnblock(ctx, who, "alice") },
-		"link":             func() (err error) { userLink, err = c.AdminUserLink(ctx, who, "alice"); return err },
-		"link revoke":      func() error { return c.AdminUserLinkRevoke(ctx, who, "alice") },
-		"totp reset":       func() error { return c.AdminTOTPReset(ctx, who, "alice") },
-		"unlock":           func() error { return c.AdminUnlock(ctx, who, core.TargetIP, "203.0.113.24") },
-		"transition":       func() error { return c.AdminTransition(ctx, who, "chat", &until) },
-		"transition reset": func() error { return c.AdminTransition(ctx, who, "chat", nil) },
-		"admin link":       func() (err error) { adminLink, err = c.AdminAdminLink(ctx, who, "bob"); return err },
-		"settings":         func() error { _, err := c.AdminSettingsPut(ctx, who, sent); return err },
-		"approve":          func() error { return c.AdminHeldDecide(ctx, who, "chat", core.DecisionApprove, "h1") },
-		"reject":           func() error { return c.AdminHeldDecide(ctx, who, "chat", core.DecisionReject, "h1") },
+		"block":             func() error { return c.AdminBlock(ctx, who, "j.smith/../x", "left & gone", &until) },
+		"block for good":    func() error { return c.AdminBlock(ctx, who, "alice", "left", nil) },
+		"unblock":           func() error { return c.AdminUnblock(ctx, who, "alice") },
+		"link":              func() (err error) { userLink, err = c.AdminUserLink(ctx, who, "alice"); return err },
+		"link revoke":       func() error { return c.AdminUserLinkRevoke(ctx, who, "alice") },
+		"totp reset":        func() error { return c.AdminTOTPReset(ctx, who, "alice") },
+		"unlock":            func() error { return c.AdminUnlock(ctx, who, core.TargetIP, "203.0.113.24") },
+		"transition":        func() error { return c.AdminTransition(ctx, who, "chat", &until) },
+		"transition reset":  func() error { return c.AdminTransition(ctx, who, "chat", nil) },
+		"admin link":        func() (err error) { adminLink, err = c.AdminAdminLink(ctx, who, "bob"); return err },
+		"admin link revoke": func() error { return c.AdminAdminLinkRevoke(ctx, who, "bob/../x") },
+		"reload":            func() error { return c.AdminReload(ctx, who) },
+		"backup now": func() error {
+			cp, err := c.AdminBackupNow(ctx, who)
+			if err == nil && (cp.File == "" || cp.Taken.IsZero() || cp.Bytes == 0) {
+				err = fmt.Errorf("the copy: %+v", cp)
+			}
+			return err
+		},
+		"settings": func() error { _, err := c.AdminSettingsPut(ctx, who, sent); return err },
+		"approve":  func() error { return c.AdminHeldDecide(ctx, who, "chat", core.DecisionApprove, "h1") },
+		"reject":   func() error { return c.AdminHeldDecide(ctx, who, "chat", core.DecisionReject, "h1") },
 		"lock": func() error {
 			l, err := c.AdminLock(ctx, who, core.TargetAccount, "j.smith/../x", 90*time.Minute, "ticket & 42")
 			if err == nil && (l.Key != "j.smith/../x" || l.Reason != "ticket & 42" || l.Source != "panel") {
@@ -403,13 +414,14 @@ func TestWebClient_AdminContract(t *testing.T) {
 		"transition chat " + until.Format(time.RFC3339), "transition chat reset", "admin-link bob by " + rescueUser, "set-settings",
 		"decide chat true by " + rescueUser, "decide chat false by " + rescueUser,
 		`lock account j.smith/../x 1h30m0s "ticket & 42"`, "set-lockdown true", "set-lockdown false", "sync chat", "learn 36h0m0s",
+		"admin-link-revoke bob/../x by " + rescueUser, "reload", "backup-now",
 	} {
 		if !noted[want] {
 			t.Errorf("the core was not asked %q; calls: %v", want, panel.noted())
 		}
 	}
-	if len(noted) != 18 {
-		t.Errorf("%d calls of the panel for 18 actions: %v", len(noted), panel.noted())
+	if len(noted) != 21 {
+		t.Errorf("%d calls of the panel for 21 actions: %v", len(noted), panel.noted())
 	}
 	res, err := c.AdminAppTest(ctx, who, "chat", core.AppTest{Base: "ou=people,dc=example,dc=org", Scope: "one", Filter: "(uid=dan)", Attrs: []string{"mail"}, SizeLimit: 5})
 	if err != nil {
@@ -444,6 +456,9 @@ func TestWebClient_AdminContract(t *testing.T) {
 	if _, err := c.AdminConfig(ctx, who); !errors.Is(err, core.ErrPermit) {
 		t.Fatalf("config without the permission: %v", err)
 	}
+	if _, err := c.AdminStoreUnlock(ctx, who); !errors.Is(err, core.ErrPermit) {
+		t.Fatalf("the key of the store without the permission: %v", err)
+	}
 	if _, err := c.AdminPermitRequest(ctx, who, core.RequestSession, "", ""); !errors.Is(err, core.ErrUnsigned) {
 		t.Fatalf("an unsigned request: %v", err)
 	}
@@ -460,6 +475,57 @@ func TestWebClient_AdminContract(t *testing.T) {
 	}
 	if s, err := c.AdminSession(ctx, who); err != nil || !s.Permit.Active() || s.Permit.Until == nil {
 		t.Fatalf("session with the permission: %+v %v", s.Permit, err)
+	}
+	if st, err := c.AdminStoreUnlock(ctx, who); err != nil || st.State != "unlocked" || !st.Configured {
+		t.Fatalf("the key of the store: %+v %v", st, err)
+	}
+	if _, err := c.AdminRecording(ctx, who, "chat"); err != nil {
+		t.Fatalf("the recording without a file: %v", err)
+	}
+	var refusal *core.Error
+	if err := c.AdminRecord(ctx, who, "chat", true); !errors.As(err, &refusal) || refusal.Code != core.CodeNoRecordFile {
+		t.Fatalf("a start without a file: %v", err)
+	}
+	panel.mu.Lock()
+	panel.recFiles = map[int]string{0: sampleRecording, 1: "{\"base\":\"\"}\n"}
+	panel.mu.Unlock()
+	if err := c.AdminRecord(ctx, who, "chat", true); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	rec, err := c.AdminRecording(ctx, who, "chat")
+	if err != nil || !rec.File || !rec.On || len(rec.Files) != 2 || rec.Files[0].Bytes != int64(len(sampleRecording)) || rec.Files[1].Index != 1 || rec.Files[1].Modified.IsZero() {
+		t.Fatalf("the recording: %+v %v", rec, err)
+	}
+	file, err := c.AdminRecordingFile(ctx, who, "chat", 0)
+	if err != nil {
+		t.Fatalf("download: %v", err)
+	}
+	got, err := io.ReadAll(file)
+	if cerr := file.Close(); err != nil || cerr != nil || string(got) != sampleRecording {
+		t.Fatalf("the file: %q %v %v", got, err, cerr)
+	}
+	if _, err := c.AdminRecordingFile(ctx, who, "chat", 7); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("no such file: %v", err)
+	}
+	rep, err := c.AdminReplay(ctx, who, "chat", 0)
+	// The rich panel answers every search with one entry.
+	if err != nil || rep.Total != 3 || rep.Same != 0 || len(rep.Diffs) != 3 || rep.Diffs[0].Line != 2 || rep.Diffs[0].ExtraCount != 1 || len(rep.Diffs[0].Extra) != 1 ||
+		len(rep.Diffs[2].ResultCode) != 2 || rep.Diffs[2].ResultCode[0] != 32 {
+		t.Fatalf("replay: %+v %v", rep, err)
+	}
+	if _, err := c.AdminReplay(ctx, who, "chat", 1); !errors.As(err, &refusal) || refusal.Code != core.CodeRecordingInvalid {
+		t.Fatalf("a file that does not parse: %v", err)
+	}
+	bundle, err := c.AdminDiagnostics(ctx, who)
+	if err != nil {
+		t.Fatalf("the diagnostic bundle: %v", err)
+	}
+	gz, err := io.ReadAll(bundle)
+	if cerr := bundle.Close(); err != nil || cerr != nil || len(gz) < 2 || gz[0] != 0x1f || gz[1] != 0x8b {
+		t.Fatalf("the diagnostic bundle: %d bytes %v %v", len(gz), err, cerr)
+	}
+	if core.DiagnosticsFileName != diag.FileName {
+		t.Errorf("the console names the bundle %q, aldapctl %q", core.DiagnosticsFileName, diag.FileName)
 	}
 	panel.config = ConfigView{Keys: []config.KeyView{{Key: "server.mode", Value: `"proxy"`, Origin: config.OriginFile}, {Key: "web.admin.emergency_password_hash", Secret: true}},
 		Errors: []config.Issue{{Path: "server.listen", Msg: "bad"}}}

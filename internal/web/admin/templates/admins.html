@@ -7,6 +7,7 @@
 <h1>{{.T "admins.title"}}</h1>
 <span class="muted">{{.T "admins.lead"}}</span>
 </div>
+{{if .Notice}}{{template "notice" .Notice}}{{end}}
 {{if .Created}}{{template "created" .Created}}{{end}}
 {{range .Roles}}<section class="section" aria-labelledby="{{.ID}}">
 <h2 id="{{.ID}}">{{.Title}}</h2>
@@ -14,7 +15,7 @@
 <table class="table-wide">
 <thead><tr><th scope="col">{{$.T "admins.col.account"}}</th>{{if $.Passwords}}<th scope="col">{{$.T "admins.col.password"}}</th>{{end}}<th scope="col">{{$.T "admins.col.app"}}</th><th scope="col">{{$.T "admins.col.last"}}</th>{{if $.Admin}}<th scope="col">{{$.T "users.col.actions"}}</th>{{end}}</tr></thead>
 <tbody>
-{{range .Admins}}<tr><td><span class="cell-name mono">{{.Name}}</span>{{if .Access}}<span class="cell-sub">{{template "chip" .Access}}</span>{{end}}</td>{{if $.Passwords}}<td>{{.Password}}</td>{{end}}<td>{{.App}}</td><td>{{if .ISO}}<time datetime="{{.ISO}}">{{.Last}}</time>{{else}}{{.Last}}{{end}}</td>{{if $.Admin}}<td><form method="post" action="/admins/link">{{template "csrf" $}}<input type="hidden" name="account" value="{{.Name}}"><button class="btn-plain btn-small" type="submit" aria-label="{{.Label}}">{{$.T "admins.link.create"}}</button></form></td>{{end}}</tr>
+{{range .Admins}}<tr><td><span class="cell-name mono">{{.Name}}</span>{{if .Access}}<span class="cell-sub">{{template "chip" .Access}}</span>{{end}}</td>{{if $.Passwords}}<td>{{.Password}}</td>{{end}}<td>{{.App}}</td><td>{{if .ISO}}<time datetime="{{.ISO}}">{{.Last}}</time>{{else}}{{.Last}}{{end}}</td>{{if $.Admin}}<td><form method="post" action="/admins/link">{{template "csrf" $}}<input type="hidden" name="account" value="{{.Name}}"><button class="btn-plain btn-small" type="submit" aria-label="{{.Label}}">{{$.T "admins.link.create"}}</button></form>{{if .Linked}}<form method="post" action="/admins/link/revoke">{{template "csrf" $}}<input type="hidden" name="account" value="{{.Name}}"><button class="btn-plain btn-small btn-quiet" type="submit" aria-label="{{.CancelLabel}}">{{$.T "admins.link.cancel"}}</button></form>{{end}}</td>{{end}}</tr>
 {{end}}</tbody>
 </table>
 </div>

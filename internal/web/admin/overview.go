@@ -51,6 +51,9 @@ type storeView struct {
 	State     ui.Chip
 	Passwords string
 	Note      string
+	// Retry offers to ask for the second key half once more: the store
+	// is locked and the role is admin (SPEC §33.3).
+	Retry bool
 }
 
 type appView struct {
@@ -149,6 +152,7 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
 	}
 	p.Backup, p.KX, p.Weaker = backupOf(cat, ov.Store.Backup, p.Now), kxOf(cat, ov.KeyExchange), weakerOf(cat, ov)
 	p.Store, p.ShowStore = storeOf(cat, ov), p.Vault() || ov.Store.Configured
+	p.Store.Retry = ov.Store.State == "locked" && p.Admin()
 	p.Blocks = p.Num(ov.Blocks)
 	p.Age = ageTile(base, ov.PasswordAge)
 	p.Marks = marksTile(base, ov.PasswordMarks)

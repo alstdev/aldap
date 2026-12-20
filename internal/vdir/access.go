@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"aldap/internal/dirstate"
+	"aldap/internal/ldapfilter"
 	"aldap/internal/listener"
 	"aldap/internal/upstream"
 )
@@ -222,6 +223,25 @@ func ReplicaAccount(data any, key string) (dirstate.Account, bool) {
 	}
 	if u := rd.lookup(key); u != nil {
 		return u.acct, true
+	}
+	return dirstate.Account{}, false
+}
+
+// ReplicaAccountByDN returns the service fields of the one user of a copy
+// of the profile whose virtual DN is dn (compared canonically); false for
+// a DN of no user, of several users, of a user without a key, or a value
+// that is not a copy.
+func ReplicaAccountByDN(data any, dn string) (dirstate.Account, bool) {
+	rd, ok := data.(*replicaData)
+	if !ok || rd == nil {
+		return dirstate.Account{}, false
+	}
+	p, err := ldapfilter.ParseDN(dn)
+	if err != nil {
+		return dirstate.Account{}, false
+	}
+	if idx := rd.byDN[p.Canonical()]; len(idx) == 1 {
+		return rd.users[idx[0]].acct, true
 	}
 	return dirstate.Account{}, false
 }

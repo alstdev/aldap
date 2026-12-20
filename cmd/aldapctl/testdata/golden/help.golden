@@ -54,6 +54,7 @@ Commands:
   store status                   state of the store, never a key
   store unlock                   request the second key half once more *
   store backup                   consistent copy of the store while aldap runs (useless without both key halves)
+  store backup-now               write a copy of the store into store.backup.dir on the server now (keep applies) *
   store rekey                    new key halves in --dir for a stopped store; the data stays as it is (offline) *
   store keyholder-slot           slot key file in --dir and the settings that move the second half to a Keyholder
   dir ou list                    units of the own directory (standalone mode)

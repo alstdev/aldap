@@ -35,7 +35,21 @@ var (
 	// ErrNotAllowed: the configuration file does not let the console
 	// change this (SPEC §32.11); the message names the key that would.
 	ErrNotAllowed = errors.New("not allowed by the configuration file")
+	// ErrNoBackupDir: a copy at once needs the scheduled copies
+	// ([store.backup] dir).
+	ErrNoBackupDir = errors.New("scheduled copies are off: set store.backup.dir")
+	// ErrBackupRecent: the newest copy is younger than a minute.
+	ErrBackupRecent = errors.New("a copy was taken less than a minute ago: wait a minute")
 )
+
+// BackupCopy is a copy of the store written into store.backup.dir at
+// once (POST /v1/store/backup).
+type BackupCopy struct {
+	// File is the name of the copy in the directory.
+	File  string    `json:"file"`
+	Taken time.Time `json:"taken"`
+	Bytes int64     `json:"bytes"`
+}
 
 // Vault is the store and the ALDAP blocks (SPEC §16, §17.4). It follows
 // the running configuration; without [store] its methods return
@@ -46,6 +60,10 @@ type Vault interface {
 	StoreUnlock(ctx context.Context) (StoreStatus, error)
 	// StoreBackup writes a consistent copy of the store (tar).
 	StoreBackup(ctx context.Context, w io.Writer) error
+	// BackupNow writes a copy into store.backup.dir at once, next to the
+	// scheduled ones (keep applies): ErrNoBackupDir without the
+	// directory, ErrBackupRecent within a minute of the newest copy.
+	BackupNow(ctx context.Context) (BackupCopy, error)
 	Blocks() ([]Block, error)
 	BlockSet(ctx context.Context, req BlockRequest, by, source string) (Block, error)
 	BlockRemove(ctx context.Context, account, by, source string) error
@@ -169,6 +187,10 @@ func vaultError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusForbidden, "forbidden", err.Error())
 	case errors.Is(err, ErrNotAllowed):
 		writeError(w, http.StatusForbidden, "not_allowed", err.Error())
+	case errors.Is(err, ErrNoBackupDir):
+		writeError(w, http.StatusConflict, "no_backup_dir", err.Error())
+	case errors.Is(err, ErrBackupRecent):
+		writeError(w, http.StatusConflict, "backup_recent", err.Error())
 	default:
 		backendError(w, err)
 	}
@@ -210,6 +232,21 @@ func (s *Server) handleStoreUnlock(w http.ResponseWriter, r *http.Request, _ *ca
 		return
 	}
 	writeJSON(w, http.StatusOK, st)
+}
+
+// handleStoreBackupNow writes a copy into store.backup.dir at once (SPEC
+// §16.1, §33.3; aldapctl store backup-now). The copy stays on the server.
+func (s *Server) handleStoreBackupNow(w http.ResponseWriter, r *http.Request, _ *call) {
+	v, ok := s.vault(w)
+	if !ok {
+		return
+	}
+	out, err := v.BackupNow(r.Context())
+	if err != nil {
+		vaultError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) handleStoreBackup(w http.ResponseWriter, r *http.Request, _ *call) {

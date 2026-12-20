@@ -49,6 +49,14 @@
 <span class="muted">{{.T "config.link_lead"}}</span>
 <a class="btn-plain" href="/settings/config">{{.T "config.link"}}</a>
 </div>
+<div class="head-row">
+<span class="muted">{{.T "settings.reload.lead"}}</span>
+<form method="post" action="/settings/reload">{{template "csrf" .}}<button class="btn-plain" type="submit">{{.T "settings.reload.button"}}</button></form>
+</div>
+<div class="head-row">
+<span class="muted">{{.T "settings.diagnostics.lead"}}</span>
+{{if .Permit.Active}}<form method="post" action="/settings/diagnostics">{{template "csrf" .}}<button class="btn-plain" type="submit">{{.T "settings.diagnostics.button"}}</button></form>
+{{else}}{{template "permit-ask" .}}{{end}}</div>
 {{end}}{{if .Error}}{{template "alert" .Error}}{{end}}
 {{if .Notice}}{{template "notice" .Notice}}{{end}}
 {{if .Form}}<form class="settings-form" method="post" action="/settings">

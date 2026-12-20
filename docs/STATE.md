@@ -2,6 +2,13 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 34e: решта дій консолі, версія 0.55.0 (2026-12-20)
+- Дії над сервісом (`internal/webapi/service.go`, консоль `internal/web/admin/service.go`): перезавантаження конфігурації, копія сховища зараз (`store.RunNow`, `aldapctl store backup-now`, `POST /v1/store/backup`), повторний запит половини ключа сховища (рівень 3), скасування посилання адміністратора.
+- Запис запитів (`internal/webapi/recording.go`, `cmd/aldap/recording.go`, сторінка `/apps/record`): стан, файли за номером, завантаження (свіжий код 2FA), відтворення до 500 пошуків; журнал дій з персональними даними — `export` і `view`.
+- Архів діагностики: маскування `aldapctl bundle` винесено в `internal/diag`; ядро збирає ті самі частини (`api.Server.Bundle`), консоль — `/settings/diagnostics`; люди з подій архіву — `export`.
+- Тести: `TestStage34e_*`, `TestService_*`, `TestRecord_*`, `TestRecording_*`, `TestDiagnostics_Download`, `TestNoSecretsInOutput_ConsoleBundle`, `TestRedact`.
+- Далі: 34f — сторінки налаштувань з усіма ключами розділу, підказки `en` і `uk` (§33.10).
+
 ## Stage 34d: критичні зміни, версія 0.54.0 (2026-12-20)
 - Запит `change` (`internal/webapi/requests.go`): браузер підписує геш чернетки; ядро зберігає точну різницю (чинне значення з походженням і нове для кожного ключа) і застосовує лише її, один раз; зміна чернетки чи відмова роблять запит `invalid`; відповідь видно сесії 10 хв.
 - Ядро (`cmd/aldap/drafts.go`): `PrepareChange`, `ChangeDiff`, `ApplyChange`; критичну чернетку застосовує лише підтверджений запит; сіль чернетки (`cfgstore.Draft.Salt`) для гешу в зведенні.

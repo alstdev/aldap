@@ -5,7 +5,9 @@ package main
 // show of them.
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -25,6 +27,8 @@ type backupState struct {
 	cfg     config.StoreBackup
 	now     func() time.Time
 	started time.Time
+	// sched also takes the copies asked for at once.
+	sched *store.Schedule
 
 	mu     sync.Mutex
 	last   time.Time // the last successful copy; zero while there is none
@@ -51,6 +55,7 @@ func (v *vaultState) startBackups(cfg *config.Config) *backupState {
 		},
 		Now: vaultClock, After: backupAfter, Log: v.log,
 	}
+	b.sched = sched
 	v.wg.Add(1)
 	go func() {
 		defer v.wg.Done()
@@ -75,6 +80,24 @@ func (v *vaultState) backupFailed(b *backupState, reason string, err error) {
 	v.logger().Error("scheduled store copy failed: the copies already there stay", "reason", reason, "err", err)
 	v.ev.Emit(events.Event{Event: events.StoreBackupFailed, Level: events.LevelHigh,
 		Data: map[string]any{"reason": reason}})
+}
+
+// backupNow writes a copy into store.backup.dir at once (SPEC §33.3).
+func (v *vaultState) backupNow(ctx context.Context) (api.BackupCopy, error) {
+	b := v.bk
+	if b == nil {
+		return api.BackupCopy{}, api.ErrNoBackupDir
+	}
+	f, err := b.sched.RunNow(ctx)
+	switch {
+	case errors.Is(err, store.ErrBackupRecent):
+		return api.BackupCopy{}, api.ErrBackupRecent
+	case err != nil:
+		// The reason, with the paths, is in the log and in
+		// store_backup_failed; the answer names neither.
+		return api.BackupCopy{}, fmt.Errorf("%w: the copy of the store failed: see the event store_backup_failed", api.ErrUnavailable)
+	}
+	return api.BackupCopy{File: f.Name, Taken: f.Taken, Bytes: f.Bytes}, nil
 }
 
 // staleFactor: a copy older than this many intervals is reported stale.

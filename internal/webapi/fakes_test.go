@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"slices"
@@ -13,8 +14,10 @@ import (
 
 	"aldap/internal/api"
 	"aldap/internal/config"
+	"aldap/internal/diag"
 	"aldap/internal/directory"
 	"aldap/internal/events"
+	"aldap/internal/listener"
 	"aldap/internal/totp"
 	"aldap/internal/vault"
 	"aldap/internal/vdir"
@@ -333,6 +336,18 @@ type fakePanel struct {
 	trap     string
 	settings []api.Setting
 	config   ConfigView
+	// reloadErr, copyErr and unlockErr are the refusals of Reload,
+	// BackupNow and StoreUnlock; locked makes StoreUnlock answer a store
+	// that stays locked.
+	reloadErr, copyErr, unlockErr error
+	locked                        bool
+	// recFiles are the files of the recording by their index (nil: no
+	// record.file); recOn is its state; people are the calls of
+	// RecordingPeople; found are the DNs a test finds.
+	recFiles map[int]string
+	recOn    bool
+	people   []string
+	found    []string
 }
 
 func (p *fakePanel) note(format string, args ...any) error {
@@ -450,7 +465,79 @@ func (p *fakePanel) TestProfile(_ context.Context, profile string, req vdir.Test
 	p.lastTest = req
 	trap := p.trap
 	p.mu.Unlock()
-	return vdir.TestResult{Honeytoken: trap}, p.note("test %s %s %d", profile, req.Filter, req.Scope)
+	res := vdir.TestResult{Honeytoken: trap}
+	p.mu.Lock()
+	for _, dn := range p.found {
+		res.Entries = append(res.Entries, listener.Entry{DN: dn})
+	}
+	p.mu.Unlock()
+	return res, p.note("test %s %s %d", profile, req.Filter, req.Scope)
+}
+
+func (p *fakePanel) Recording(_ context.Context, profile string) (Recording, error) {
+	if err := p.note("recording %s", profile); err != nil {
+		return Recording{}, err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := Recording{Profile: profile, File: p.recFiles != nil, On: p.recOn}
+	for i := range 10 {
+		if body, ok := p.recFiles[i]; ok {
+			out.Files = append(out.Files, RecordingFile{Index: i, Bytes: int64(len(body)), Modified: time.Date(2026, 12, 20, 9, i, 0, 0, time.UTC)})
+		}
+	}
+	return out, nil
+}
+
+func (p *fakePanel) Record(_ context.Context, profile string, on bool) error {
+	if err := p.note("record %s %v", profile, on); err != nil {
+		return err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.recFiles == nil {
+		return fmt.Errorf("profile %q: %w", profile, api.ErrNoRecordFile)
+	}
+	p.recOn = on
+	return nil
+}
+
+// seekNopCloser is a file of the recording of the fake.
+type seekNopCloser struct{ *strings.Reader }
+
+func (seekNopCloser) Close() error { return nil }
+
+func (p *fakePanel) RecordingOpen(_ context.Context, profile string, index int) (io.ReadSeekCloser, error) {
+	if err := p.note("recording-open %s %d", profile, index); err != nil {
+		return nil, err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	body, ok := p.recFiles[index]
+	if !ok {
+		return nil, fmt.Errorf("file %d: %w", index, api.ErrNotFound)
+	}
+	return seekNopCloser{strings.NewReader(body)}, nil
+}
+
+func (p *fakePanel) Diagnostics(_ context.Context, n int) (api.Bundle, error) {
+	if err := p.note("diagnostics %d", n); err != nil {
+		return api.Bundle{}, err
+	}
+	return api.Bundle{Files: []diag.File{{Name: "status.json", Data: []byte("{}\n")}, {Name: "events.jsonl", Data: []byte(`{"account":"dan"}` + "\n")}},
+		Errors: map[string]string{"metrics.txt": "metrics are disabled"}, Names: []string{"dan", "admin0"}}, nil
+}
+
+func (p *fakePanel) DiagnosticsPeople(_ context.Context, names []string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.people = append(p.people, "export diagnostics "+strings.Join(names, "|"))
+}
+
+func (p *fakePanel) RecordingPeople(_ context.Context, profile string, dns []string, act string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.people = append(p.people, act+" "+profile+" "+strings.Join(dns, "|"))
 }
 
 func (p *fakePanel) ConfigView() (ConfigView, error) {
@@ -501,6 +588,46 @@ func (p *fakePanel) Learn(d time.Duration) (time.Time, error) {
 
 func (p *fakePanel) AdminLink(_ context.Context, account, by string) (api.UserLink, error) {
 	return api.UserLink{Account: account, Code: "DDDD-EEEE-FFFF", Purpose: vault.PurposeConsole}, p.note("admin-link %s by %s", account, by)
+}
+
+func (p *fakePanel) AdminLinkRevoke(_ context.Context, account, by string) error {
+	return p.note("admin-link-revoke %s by %s", account, by)
+}
+
+func (p *fakePanel) Reload(context.Context) error {
+	if err := p.note("reload"); err != nil {
+		return err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.reloadErr
+}
+
+func (p *fakePanel) BackupNow(context.Context) (api.BackupCopy, error) {
+	if err := p.note("backup-now"); err != nil {
+		return api.BackupCopy{}, err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.copyErr != nil {
+		return api.BackupCopy{}, p.copyErr
+	}
+	return api.BackupCopy{File: "aldap-store-20261220T090000Z.tar", Taken: time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC), Bytes: 4096}, nil
+}
+
+func (p *fakePanel) StoreUnlock(context.Context) (api.StoreStatus, error) {
+	if err := p.note("store-unlock"); err != nil {
+		return api.StoreStatus{}, err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.locked {
+		return api.StoreStatus{Mode: "vault", State: api.StoreLocked, Configured: true, Reason: "keyholder_unreachable"}, p.unlockErr
+	}
+	if p.unlockErr != nil {
+		return api.StoreStatus{}, p.unlockErr
+	}
+	return api.StoreStatus{Mode: "vault", State: api.StoreUnlocked, Configured: true}, nil
 }
 
 func (p *fakePanel) Settings() (Settings, error) { return Settings{Mode: "vault"}, p.note("settings") }

@@ -162,6 +162,57 @@ components:
         last: { type: string, format: date-time, description: the last successful copy; absent while there is none }
         stale: { type: boolean, description: "the last successful copy is older than twice every (with none, twice every passed since the start)" }
         failed: { type: string, enum: [dir, write, rotate], description: the reason of the last run when it failed after the last successful copy }
+    BackupCopy:
+      type: object
+      required: [file, taken, bytes]
+      description: "A copy of the store written into the directory of the scheduled copies; it stays on the server. Never the directory itself."
+      properties:
+        file: { type: string, description: the name of the copy in the directory }
+        taken: { type: string, format: date-time }
+        bytes: { type: integer, format: int64 }
+    Recording:
+      type: object
+      required: [profile, file, "on", files]
+      description: "The recording of the client searches of an application; never a path."
+      properties:
+        profile: { type: string }
+        file: { type: boolean, description: the application has record.file }
+        "on": { type: boolean, description: it records now }
+        files:
+          type: array
+          items:
+            type: object
+            required: [index, bytes, modified]
+            properties:
+              index: { type: integer, description: "0 is the file being written, i the i-th older one" }
+              bytes: { type: integer, format: int64 }
+              modified: { type: string, format: date-time }
+    ReplayReport:
+      type: object
+      required: [profile, index, total, same, more, diffs, hidden]
+      properties:
+        profile: { type: string }
+        index: { type: integer }
+        total: { type: integer, description: the searches replayed }
+        same: { type: integer, description: those answered as recorded }
+        more: { type: boolean, description: the file holds further searches }
+        hidden: { type: integer, description: the differences beyond those shown }
+        diffs:
+          type: array
+          items:
+            type: object
+            required: [line, filter, missing_count, extra_count]
+            properties:
+              line: { type: integer, description: the line of the file }
+              filter: { type: string }
+              base: { type: string }
+              refused: { type: string, enum: [bad_request, unavailable] }
+              result_code: { type: array, items: { type: integer }, description: "[recorded, now] when they differ" }
+              entries: { type: array, items: { type: integer }, description: "[recorded, now] when they differ" }
+              missing: { type: array, items: { type: string }, maxItems: 5 }
+              extra: { type: array, items: { type: string }, maxItems: 5 }
+              missing_count: { type: integer }
+              extra_count: { type: integer }
     Block:
       type: object
       required: [account, key, reason, by, source, created, until]
@@ -3094,6 +3145,19 @@ paths:
       responses:
         "200": { description: tar archive, content: { application/x-tar: {} } }
         "404": { $ref: "#/components/responses/Err" }
+    post:
+      x-scope: admin
+      description: |
+        Writes a copy of the store into store.backup.dir at once (aldapctl store backup-now), named and
+        rotated like the scheduled copies (keep applies). The copy stays on the server; the answer names
+        it. 409 no_backup_dir without store.backup.dir; 409 backup_recent within a minute of the newest
+        copy, so a repeated call writes no second one; 503 when the copy failed (the event
+        store_backup_failed says why).
+      responses:
+        "200": { description: written, content: { application/json: { schema: { $ref: "#/components/schemas/BackupCopy" } } } }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/admins/{account}/link:
     parameters:
       - { name: account, in: path, required: true, schema: { type: string }, description: "account name, UPN (mail), upstream DN or account key" }
@@ -4696,6 +4760,102 @@ paths:
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/apps/{profile}/record:
+    get:
+      x-scope: web:admin
+      parameters: [{ name: profile, in: path, required: true, schema: { type: string } }]
+      description: |
+        The recording of the client searches of an application (SPEC §33.3): whether it has a
+        record.file, whether it records now, and its files by number, the one being written first;
+        never a path. Level 3: role admin with the permission of the server (403 permit_required).
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Recording" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+    post:
+      x-scope: web:admin
+      parameters: [{ name: profile, in: path, required: true, schema: { type: string } }]
+      description: |
+        Starts (on) or stops (off) the recording of an application, as POST
+        /v1/profiles/{name}/record. Level 3. 409 no_record_file: the application has no
+        record.file. Emits admin_action record_start or record_stop.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [state]
+              properties:
+                state: { type: string, enum: ["on", "off"] }
+      responses:
+        "204": { description: Done }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/apps/{profile}/record/{index}:
+    get:
+      x-scope: web:admin
+      parameters:
+        - { name: profile, in: path, required: true, schema: { type: string } }
+        - { name: index, in: path, required: true, schema: { type: integer, minimum: 0, maximum: 1000 }, description: "0 is the file being written, i the i-th older one" }
+      description: |
+        A file of the recording of an application as it is (JSON Lines), cut at the end of its last
+        whole line, as an attachment. Level 3 and a fresh 2FA code (403 step_up_required). Each
+        person whose DN the file holds gets an export in the log of actions with personal data
+        before the file is sent. Emits admin_action record_download. 404: no such file, or a path
+        that is not a regular file.
+      responses:
+        "200": { description: The file, content: { application/x-ndjson: { schema: { type: string } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/apps/{profile}/replay:
+    post:
+      x-scope: web:admin
+      parameters: [{ name: profile, in: path, required: true, schema: { type: string } }]
+      description: |
+        Replays a file of the recording of an application against it, as aldapctl replay: at most
+        500 searches, each a quiet test of the administrator. The answer counts the searches
+        answered as recorded and shows at most 50 others with at most five DNs each; the people of
+        the DNs shown get a view in the log of actions with personal data. Level 3. 409
+        recording_invalid: the file does not parse. Emits admin_action record_replay.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [index]
+              properties:
+                index: { type: integer, minimum: 0, maximum: 1000 }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ReplayReport" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/diagnostics:
+    get:
+      x-scope: web:admin
+      description: |
+        The diagnostic bundle of aldapctl bundle as an attachment (gzip tar, aldap-bundle.tgz): the
+        configuration without secrets, the last 10000 events with secret fields masked, the
+        versions, the health, the upstream servers, the profiles and the metrics, with a manifest
+        of transport console that names the parts left out. Level 3 and a fresh 2FA code (403
+        step_up_required). Each account the events name gets an export in the log of actions with
+        personal data before the bundle is sent. Emits admin_action diagnostics_download.
+      responses:
+        "200": { description: The bundle, content: { application/gzip: { schema: { type: string, format: binary } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/web/admin/logins:
     get:
       x-scope: web:admin
@@ -4764,6 +4924,20 @@ paths:
         sensitive action.
       responses:
         "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/UserLink" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    delete:
+      x-scope: web:admin
+      parameters: [{ name: account, in: path, required: true, schema: { type: string, maxLength: 512 }, description: "sAMAccountName, userPrincipalName, uid, mail or the upstream DN, percent-encoded" }]
+      description: |
+        Cancels the console link of the administrator that is not used yet, as aldapctl admin
+        link-revoke. Emits admin_action admin_link_revoke. 404 when the account has no link. Role
+        admin; sensitive action.
+      responses:
+        "204": { description: canceled }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
@@ -5086,6 +5260,49 @@ paths:
         "204": { description: check started }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/reload:
+    post:
+      x-scope: web:admin
+      description: |
+        Reads the configuration file again, as POST /v1/reload (SPEC §33.3). Emits admin_action
+        config_reload; the outcome is the config_reload event. 409 invalid_config when the file
+        has errors: the configuration in force stays, and the answer names no file, line or value
+        (aldap check on the server shows them). Role admin; sensitive action.
+      responses:
+        "204": { description: reloaded }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "500": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/store/backup:
+    post:
+      x-scope: web:admin
+      description: |
+        Writes a copy of the store into the directory of the scheduled copies at once, as POST
+        /v1/store/backup (SPEC §33.3); the copy stays on the server. Emits admin_action store_backup
+        with the name of the copy. 409 no_backup_dir, backup_recent, no_store; 503 backup_failed when
+        the copy failed (the event store_backup_failed says why). Role admin; sensitive action.
+      responses:
+        "200": { description: written, content: { application/json: { schema: { $ref: "#/components/schemas/BackupCopy" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/store/unlock:
+    post:
+      x-scope: web:admin
+      description: |
+        Asks for the second key half of the store once more, as POST /v1/store/unlock (SPEC §33.3).
+        Level 3: role admin with the permission of the server (403 permit_required without it).
+        Every attempt emits admin_action store_unlock. 200 with the state of the store, also when
+        the half did not come: the state stays locked and reason says why. 409 no_store, not_vault.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/StoreStatus" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/web/admin/breached:
     get:
       x-scope: web:admin

@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -262,6 +263,31 @@ type Schedule struct {
 	Now   func() time.Time
 	After func(d time.Duration) <-chan time.Time
 	Log   *slog.Logger
+
+	// mu keeps a copy asked for at once apart from a scheduled one.
+	mu sync.Mutex
+}
+
+// ErrBackupRecent refuses a copy asked for at once while the newest copy
+// is younger than BackupNowGap.
+var ErrBackupRecent = errors.New("backup: a copy was taken less than a minute ago")
+
+// BackupNowGap is the shortest time between the newest copy and one
+// asked for at once: copies are named by the second, and a repeated click
+// makes no second copy.
+const BackupNowGap = time.Minute
+
+// RunNow takes one copy at once into Dir and rotates the directory, as a
+// scheduled run does and with the same reports; the schedule keeps its
+// time. ErrBackupRecent while the newest copy is younger than
+// BackupNowGap.
+func (s *Schedule) RunNow(ctx context.Context) (BackupFile, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if list, err := ListBackups(s.Dir); err == nil && len(list) > 0 && s.Now().Sub(list[0].Taken) < BackupNowGap {
+		return BackupFile{}, ErrBackupRecent
+	}
+	return s.runLocked(ctx)
 }
 
 // Failure reasons of store_backup_failed.
@@ -306,24 +332,32 @@ func (s *Schedule) Run(ctx context.Context) {
 
 // runOnce takes one copy and rotates the directory.
 func (s *Schedule) runOnce(ctx context.Context) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, _ = s.runLocked(ctx) //nolint:errcheck // reported by Done and Failed
+}
+
+// runLocked takes one copy and rotates the directory; a failed rotation
+// after the copy is reported but the copy stands.
+func (s *Schedule) runLocked(ctx context.Context) (BackupFile, error) {
 	if info, err := os.Stat(s.Dir); err != nil || !info.IsDir() {
 		if err == nil {
 			err = errors.New("not a directory")
 		}
 		s.Failed(BackupReasonDir, err)
-		return
+		return BackupFile{}, fmt.Errorf("backup: %s: %w", s.Dir, err)
 	}
 	b, err := s.Write(ctx, s.Dir, s.Now())
 	if err != nil {
-		if ctx.Err() != nil {
-			return // stopping: not a failure of the copy
-		}
-		s.Failed(BackupReasonWrite, err)
-		return
+		if ctx.Err() == nil {
+			s.Failed(BackupReasonWrite, err)
+		} // else stopping: not a failure of the copy
+		return BackupFile{}, err
 	}
 	removed, err := RotateBackups(s.Dir, s.Keep)
 	s.Done(b, removed)
 	if err != nil {
 		s.Failed(BackupReasonRotate, err)
 	}
+	return b, nil
 }

@@ -330,6 +330,7 @@ var commands = []command{
 	{name: "store status", summary: "state of the store, never a key", flags: []string{"json"}, run: cmdStoreStatus},
 	{name: "store unlock", summary: "request the second key half once more", mutating: true, run: cmdStoreUnlock},
 	{name: "store backup", summary: "consistent copy of the store while aldap runs (useless without both key halves)", flags: []string{"out", "force"}, run: cmdStoreBackup},
+	{name: "store backup-now", summary: "write a copy of the store into store.backup.dir on the server now (keep applies)", mutating: true, run: cmdStoreBackupNow},
 	{name: "store rekey", summary: "new key halves in --dir for a stopped store; the data stays as it is (offline)", mutating: true, flags: []string{"dir", "config"}, run: cmdStoreRekey},
 	{name: "store keyholder-slot", summary: "slot key file in --dir and the settings that move the second half to a Keyholder", flags: []string{"dir", "config"}, run: cmdStoreKeyholderSlot},
 	{name: "dir ou list", summary: "units of the own directory (standalone mode)", flags: []string{"json"}, run: cmdDirOUList},

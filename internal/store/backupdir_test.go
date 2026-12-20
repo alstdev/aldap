@@ -260,6 +260,45 @@ func TestSchedule(t *testing.T) {
 	}
 }
 
+// TestSchedule_RunNow: a copy asked for at once is written and reported
+// like a scheduled one; another within a minute is refused and writes
+// nothing (TESTING 287).
+func TestSchedule_RunNow(t *testing.T) {
+	t.Parallel()
+	s, _, _, _ := newStore(t)
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+	var done []BackupFile
+	sched := &Schedule{
+		Dir: dir, Every: 24 * time.Hour, Keep: 2, Write: s.WriteBackup,
+		Done:   func(b BackupFile, _ []string) { done = append(done, b) },
+		Failed: func(reason string, err error) { t.Errorf("failed: %s %v", reason, err) },
+		Now:    func() time.Time { return now },
+		Log:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	ctx := context.Background()
+	b, err := sched.RunNow(ctx)
+	if err != nil || !b.Taken.Equal(now) || len(done) != 1 {
+		t.Fatalf("copy now: %+v %v %v", b, err, done)
+	}
+	now = now.Add(BackupNowGap - time.Second)
+	if _, err := sched.RunNow(ctx); !errors.Is(err, ErrBackupRecent) {
+		t.Fatalf("a second copy within a minute: %v", err)
+	}
+	if list, _ := ListBackups(dir); len(list) != 1 || len(done) != 1 {
+		t.Fatalf("the refused copy wrote: %v %v", list, done)
+	}
+	now = now.Add(time.Second)
+	if _, err := sched.RunNow(ctx); err != nil {
+		t.Fatal(err)
+	}
+	sched.Dir = filepath.Join(dir, "missing")
+	sched.Failed = func(string, error) {}
+	if _, err := sched.RunNow(ctx); err == nil {
+		t.Fatal("a copy into a missing directory")
+	}
+}
+
 // TestSchedule_Next: a recent copy moves the first one to an interval
 // after it; an old one, or none, to 5 minutes after the start.
 func TestSchedule_Next(t *testing.T) {

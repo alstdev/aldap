@@ -105,6 +105,11 @@ type status struct {
 func ms(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
 
 func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request, _ *call) {
+	writeJSON(w, http.StatusOK, s.statusView())
+}
+
+// statusView is the answer of GET /v1/status.
+func (s *Server) statusView() status {
 	st := status{Version: s.o.Version, GoVersion: runtime.Version(), UptimeS: int64(s.o.Now().Sub(s.started) / time.Second), Profiles: []string{}, Upstreams: map[string][]upstreamServer{}}
 	for _, p := range s.o.Backend.Profiles() {
 		st.Profiles = append(st.Profiles, p.Name)
@@ -135,7 +140,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request, _ *call) {
 	if st.Replicas = s.o.Backend.Replicas(); st.Replicas == nil {
 		st.Replicas = []ReplicaStatus{}
 	}
-	writeJSON(w, http.StatusOK, st)
+	return st
 }
 
 func (s *Server) handleUpstreams(w http.ResponseWriter, _ *http.Request, _ *call) {
