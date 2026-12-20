@@ -7,7 +7,9 @@ package webapi
 // that the draft exists, how many changes it holds and when it changed.
 // Applying needs the permission, a fresh 2FA code and the signature of
 // the browser over the digest of the draft; deleting needs a fresh 2FA
-// code.
+// code. A draft with a critical change applies only by a request of the
+// kind change approved on the server (requests.go); a change of the
+// draft makes such a request invalid.
 
 import (
 	"context"
@@ -46,6 +48,17 @@ type Drafts interface {
 	ApplyDraft(ctx context.Context, account, digest, by, ip string) (DraftApplied, error)
 	// ResetValue returns the value of key to the value of the file.
 	ResetValue(ctx context.Context, key, by, ip string) error
+	// PrepareChange checks that the draft of account whose digest is
+	// digest can apply on the server and returns the print of its
+	// difference, which a request of the kind change keeps.
+	PrepareChange(account, digest string) (string, error)
+	// ChangeDiff makes the difference of the draft of account; its
+	// Problem is api.ProblemDraftChanged when the print of the
+	// difference is no longer diffSum.
+	ChangeDiff(account, diffSum string) (api.ChangeDiff, error)
+	// ApplyChange applies the draft of account whose difference has the
+	// print diffSum, critical changes included.
+	ApplyChange(ctx context.Context, account, diffSum, by, ip string) (DraftApplied, error)
 }
 
 // DraftApplied is the answer to applying a draft.
@@ -78,9 +91,12 @@ func (s *Server) drafts(w http.ResponseWriter) (Drafts, bool) {
 }
 
 // draftOut keeps what the session may see of a draft: the whole draft
-// with the permission of the server, the summary without it.
+// with the permission of the server, the summary without it; both with
+// the request of the kind change of the session.
 func (s *Server) draftOut(c *call, d api.DraftView) api.DraftView {
-	if !c.sess.permitted(s.o.Now()) {
+	now := s.o.Now()
+	d.Request = s.sessions.changeOf(c.sid, now)
+	if !c.sess.permitted(now) {
 		return d.Summary()
 	}
 	for i := range d.Entries {
@@ -134,6 +150,7 @@ func (s *Server) handleDraftSave(w http.ResponseWriter, r *http.Request, c *call
 		s.draftError(w, err)
 		return
 	}
+	s.draftChanged(c, out.Digest)
 	writeJSON(w, s.draftOut(c, out))
 }
 
@@ -146,6 +163,7 @@ func (s *Server) handleDraftDelete(w http.ResponseWriter, _ *http.Request, c *ca
 		s.draftError(w, err)
 		return
 	}
+	s.draftChanged(c, "")
 	s.action(c, ActionDraftDelete, "")
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -186,6 +204,7 @@ func (s *Server) handleDraftApply(w http.ResponseWriter, r *http.Request, c *cal
 		s.draftError(w, err)
 		return
 	}
+	s.draftChanged(c, "")
 	if out.Restart == nil {
 		out.Restart = []string{}
 	}
@@ -206,6 +225,13 @@ func (s *Server) handleValueReset(w http.ResponseWriter, r *http.Request, c *cal
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// draftChanged makes invalid the requests of the kind change of the
+// account of the session made for another draft than the one of digest
+// (empty: every one).
+func (s *Server) draftChanged(c *call, digest string) {
+	s.emitRequests(s.sessions.invalidateChanges(c.sess.key, digest, s.o.Now()))
 }
 
 // draftError maps the errors of the drafts.

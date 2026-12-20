@@ -6,8 +6,9 @@ package admin
 // account at once, by the script while typing and by the button, with or
 // without the permission of the server. The page of the draft shows the
 // changes and applies them with the permission, a fresh 2FA code and the
-// signature of the browser. The panel decides nothing: the core checks
-// every call.
+// signature of the browser; a draft with a critical change, or any draft
+// without the permission, it asks to apply on the server (SPEC §33.5).
+// The panel decides nothing: the core checks every call.
 
 import (
 	"encoding/json"
@@ -31,6 +32,7 @@ const (
 	pathDraftSave    = "/settings/draft/save"
 	pathDraftReview  = "/settings/draft/review"
 	pathDraftApply   = "/settings/draft/apply"
+	pathDraftChange  = "/settings/draft/change"
 	pathDraftDelete  = "/settings/draft/delete"
 	maxConfigKeyLen  = 512
 	maxDraftFieldLen = 64 << 10
@@ -53,6 +55,7 @@ var draftNotices = map[string]string{
 	"reviewed": "draft.done.reviewed", "draft-changed": "draft.refused.changed", "diverged": "draft.refused.diverged",
 	"invalid": "draft.refused.invalid", "critical": "draft.refused.critical", "unsigned": "permit.error.unsigned",
 	"permit": "draft.refused.permit", "reset": "draft.done.reset", "read-only": "draft.refused.read_only",
+	"many": "permit.error.too_many", "no-storage": "draft.edit.no_store",
 }
 
 // fieldKind is the field of a value of the type typ.
@@ -351,6 +354,38 @@ type draftPage struct {
 	Diverged bool
 	Changed  string
 	CanApply bool
+	// Asked is the request to apply the draft on the server; AskPending
+	// reports it waits for an answer, and CanAsk offers to make one.
+	Asked      *askView
+	AskPending bool
+	CanAsk     bool
+}
+
+// askView is the request of the kind change of the session.
+type askView struct {
+	// State is one of core.Change*.
+	State string
+	// Code, Grouped, Command and Until describe a request that waits for
+	// an answer, as the permission of the server does.
+	Code, Grouped, Command, Until string
+}
+
+// Pending reports a request that waits for an answer.
+func (v *askView) Pending() bool { return v != nil && v.State == core.ChangePending }
+
+// askOf is what the page shows of the request to apply the draft on the
+// server; nil without one.
+func askOf(p *panelPage, rq *core.ChangeRequest) *askView {
+	if rq == nil {
+		return nil
+	}
+	v := &askView{State: rq.State}
+	if v.Pending() {
+		v.Code, v.Grouped = rq.Code, groupCode(rq.Code)
+		v.Command = "aldapctl request approve " + rq.Code
+		v.Until = p.T("permit.pending.until", "time", p.Catalog().Clock(rq.Expires))
+	}
+	return v
 }
 
 // draft shows the draft of the administrator.
@@ -377,7 +412,14 @@ func (h *Handler) draft(w http.ResponseWriter, r *http.Request) {
 		h.refused(w, r, err)
 		return
 	}
-	p.Draft, p.Summary = d, !base.Permit.Active() || d.Digest == ""
+	p.fill(d, base.Permit.Active())
+	h.render.Render(w, http.StatusOK, "draft", p)
+}
+
+// fill puts the draft on the page: the summary without the permission
+// of the server, every key with it, and what the page offers.
+func (p *draftPage) fill(d core.Draft, permitted bool) {
+	p.Draft, p.Summary = d, !permitted || d.Summary()
 	if d.Changed != nil {
 		p.Changed = p.Catalog().DayTime(*d.Changed, p.Now)
 	}
@@ -391,7 +433,56 @@ func (h *Handler) draft(w http.ResponseWriter, r *http.Request) {
 		p.Errors = append(p.Errors, issueText(is))
 	}
 	p.CanApply = !p.Summary && d.Exists && !p.Diverged && !d.Critical && len(p.Errors) == 0
-	h.render.Render(w, http.StatusOK, "draft", p)
+	p.Asked = askOf(p.panelPage, d.Request)
+	// Without the permission any draft is asked for on the server; with
+	// it, a draft with a critical change that can apply otherwise.
+	p.AskPending = p.Asked.Pending()
+	p.CanAsk = d.Exists && d.Digest != "" && !p.AskPending && (p.Summary || d.Critical && !p.Diverged && len(p.Errors) == 0)
+}
+
+// draftChange asks to apply the draft the page showed on the server: the
+// form carries its digest and the signature of the browser over a
+// challenge that names it. No permission of the server is needed.
+func (h *Handler) draftChange(w http.ResponseWriter, r *http.Request) {
+	p, ok := h.action(w, r, "draft.title")
+	if !ok {
+		return
+	}
+	digest := r.PostForm.Get("digest")
+	if digest == "" || len(digest) > 128 {
+		h.Fail(w, r, http.StatusBadRequest)
+		return
+	}
+	_, err := h.core.AdminChangeRequest(r.Context(), p.who, digest, field(r, "challenge"), field(r, "signature"))
+	notice := ""
+	switch {
+	case err == nil, errors.Is(err, core.ErrNotFound):
+	case errors.Is(err, core.ErrUnsigned):
+		notice = "unsigned"
+	case errors.Is(err, core.ErrTooManyRequests):
+		notice = "many"
+	case errors.Is(err, core.ErrNotAllowed):
+		notice = "read-only"
+	default:
+		switch refusalCode(err) {
+		case core.CodeDraftChanged:
+			notice = "draft-changed"
+		case core.CodeDraftDiverged:
+			notice = "diverged"
+		case core.CodeDraftInvalid:
+			notice = "invalid"
+		case core.CodeNoStore:
+			notice = "no-storage"
+		default:
+			h.refused(w, r, err)
+			return
+		}
+	}
+	if notice == "" {
+		web.Redirect(w, pathDraft)
+		return
+	}
+	web.Redirect(w, withNotice(pathDraft, notice))
 }
 
 // draftReview takes the values in force of the keys that changed since

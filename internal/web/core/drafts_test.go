@@ -48,6 +48,13 @@ func TestClient_DraftCalls(t *testing.T) {
 			`{"keys":["ratelimit.ip.window"],"restart":[]}`,
 			func(c *Client) (any, error) { return c.AdminDraftApply(ctx, browser, "d1", "c1", "s1") },
 			DraftApplied{Keys: []string{"ratelimit.ip.window"}, Restart: []string{}}},
+		{"change", http.MethodPost, "/v1/web/admin/requests", `{"kind":"change","digest":"d1","challenge":"c1","signature":"s1"}`,
+			`{"state":"pending","code":"WXYZ6789","expires":"2026-12-20T10:10:00Z"}`,
+			func(c *Client) (any, error) { return c.AdminChangeRequest(ctx, browser, "d1", "c1", "s1") },
+			ChangeRequest{State: ChangePending, Code: "WXYZ6789", Expires: changed.Add(10 * time.Minute)}},
+		{"asked", http.MethodGet, "/v1/web/admin/draft", "", `{"exists":false,"changes":0,"request":{"state":"approved","code":"WXYZ6789","expires":"2026-12-20T10:10:00Z"}}`,
+			func(c *Client) (any, error) { return c.AdminDraft(ctx, browser) },
+			Draft{Request: &ChangeRequest{State: ChangeApproved, Code: "WXYZ6789", Expires: changed.Add(10 * time.Minute)}}},
 		{"reset", http.MethodPost, "/v1/web/admin/config/reset", `{"key":"ratelimit.ip.window"}`, "",
 			func(c *Client) (any, error) { return nil, c.AdminConfigReset(ctx, browser, "ratelimit.ip.window") }, nil},
 	}

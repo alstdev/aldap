@@ -748,8 +748,8 @@
             "required": ["action", "kind"],
             "additionalProperties": false,
             "properties": {
-              "action": { "enum": ["created", "approved", "rejected", "revoked", "expired"] },
-              "kind": { "enum": ["session"] },
+              "action": { "enum": ["created", "approved", "rejected", "revoked", "expired", "invalidated"] },
+              "kind": { "enum": ["session", "change"] },
               "by": { "type": "string" }
             }
           }

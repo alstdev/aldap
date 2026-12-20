@@ -380,9 +380,13 @@ components:
     WebRequestCreate:
       type: object
       required: [kind, challenge, signature]
-      description: 'The request and the signature of the browser over a challenge asked with action "request" and digest the kind.'
+      description: |
+        The request and the signature of the browser over a challenge: for the kind session asked
+        with action "request" and digest the kind; for the kind change with action "change" and
+        the digest of the draft.
       properties:
-        kind: { type: string, enum: [session] }
+        kind: { type: string, enum: [session, change] }
+        digest: { type: string, description: "the digest of the draft the page showed; the kind change only" }
         challenge: { type: string }
         signature: { type: string, description: "ECDSA with SHA-256 over \"aldap console action\\n\", the challenge, \"\\n\", the action, \"\\n\" and the digest: r and s, 32 bytes each, in base64url without padding" }
     WebConfigView:
@@ -428,7 +432,7 @@ components:
       required: [exists, changes]
       description: |
         The draft of an account. Without the permission of the server the console gets exists,
-        changes, started and changed only.
+        changes, started, changed, digest and request only.
       properties:
         exists: { type: boolean }
         account: { type: string, description: the key of the account (IPC only) }
@@ -441,6 +445,17 @@ components:
         errors: { type: array, items: { $ref: "#/components/schemas/ConfigIssue" }, description: the findings of aldap check over the configuration with the draft }
         stale: { type: boolean, description: the configuration changed since the draft started }
         critical: { type: boolean }
+        request: { $ref: "#/components/schemas/ChangeRequest" }
+    ChangeRequest:
+      type: object
+      required: [state, code, expires]
+      description: |
+        The request of the kind change of the session (SPEC §33.5): one at a time; an answer stays
+        visible for ten minutes.
+      properties:
+        state: { type: string, enum: [pending, approved, rejected, invalid], description: "invalid: the draft changed after the request, or applying it failed" }
+        code: { type: string, description: the full code the server administrator approves }
+        expires: { type: string, format: date-time, description: when the request or its answer disappears }
     KeyInfo:
       type: object
       required: [key, type]
@@ -490,12 +505,15 @@ components:
     ServerRequest:
       type: object
       required: [prefix, kind, state, account, role, client_ip, signed_in, created, expires]
-      description: A request of the admin console for the permission of the server (SPEC §33.4).
+      description: |
+        A request of the admin console for the permission of the server (SPEC §33.4): of the
+        kind session for the session, of the kind change to apply the draft of the account
+        (SPEC §33.5).
       properties:
         code: { type: string, description: the full code; absent in the list }
         prefix: { type: string, description: the first two characters of the code }
-        kind: { type: string, enum: [session] }
-        state: { type: string, enum: [pending, approved, rejected] }
+        kind: { type: string, enum: [session, change] }
+        state: { type: string, enum: [pending, approved, rejected, invalid] }
         account: { type: string }
         role: { type: string, enum: [viewer, operator, admin] }
         client_ip: { type: string }
@@ -503,6 +521,32 @@ components:
         created: { type: string, format: date-time }
         expires: { type: string, format: date-time, description: when a request without an answer disappears }
         until: { type: string, format: date-time, description: when the permission ends, once approved }
+        diff: { $ref: "#/components/schemas/ChangeDiff" }
+        applied: { type: array, items: { type: string }, description: the keys an approved request of the kind change changed }
+        restart: { type: array, items: { type: string }, description: the keys of applied that take effect after a restart }
+    ChangeDiff:
+      type: object
+      required: [changes]
+      description: |
+        The difference a pending request of the kind change applies, as the core made it when the
+        request was created; request show only. Approving applies exactly it, once.
+      properties:
+        changes: { type: array, items: { $ref: "#/components/schemas/ChangeEntry" } }
+        problem: { type: string, enum: [draft_changed, draft_invalid, read_only, no_store], description: why the request cannot be approved; absent when it can }
+        errors: { type: array, items: { type: string }, description: the findings of the checks for draft_invalid }
+    ChangeEntry:
+      type: object
+      required: [key]
+      properties:
+        key: { type: string }
+        from: { type: string, description: the JSON text of the value in force; absent for a secret }
+        to: { type: string, description: "the JSON text of the value after; absent for a secret; a secret inside shows as ***" }
+        origin: { type: string, enum: [file, environment, console], description: where the value in force comes from; absent for a default }
+        remove: { type: boolean, description: the key returns to the value of the file }
+        secret: { type: string, enum: [set, replaced], description: "a secret: set when it had no value, replaced otherwise; never the value" }
+        secrets: { type: boolean, description: "the value holds secrets, shown as ***" }
+        critical: { type: boolean }
+        restart: { type: boolean }
     ApproveRequest:
       type: object
       properties:
@@ -3193,10 +3237,13 @@ paths:
     post:
       x-scope: ipc
       description: |
-        Approves the request: the session gets the permission of the server for "for", up to
-        [web.admin] permit_max (400 beyond it); a permission the session had ends. For aldapctl
-        request approve. IPC socket only; event server_request approved by ipc; 409 answered
-        for a request with an answer.
+        Approves the request. Of the kind session: the session gets the permission of the server
+        for "for", up to [web.admin] permit_max (400 beyond it); a permission the session had
+        ends. Of the kind change: the core applies exactly the difference request show gave, once
+        ("for" gives 400); 409 draft_changed when the draft changed since, draft_diverged,
+        draft_invalid, 403 not_allowed with console_read_only; any refusal makes the request
+        invalid. For aldapctl request approve. IPC socket only; event server_request approved by
+        ipc, config_changed for an applied draft; 409 answered for a request with an answer.
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/ApproveRequest" } } } }
       responses:
         "200": { description: approved, content: { application/json: { schema: { $ref: "#/components/schemas/ServerRequest" } } } }
@@ -3223,9 +3270,9 @@ paths:
     post:
       x-scope: ipc
       description: |
-        Ends the permission of an approved request, for aldapctl request revoke. IPC socket
-        only; event server_request revoked by ipc; 400 for a request without a permission
-        (reject it instead).
+        Ends the permission of an approved request of the kind session, for aldapctl request
+        revoke. IPC socket only; event server_request revoked by ipc; 400 for a request without
+        a permission and for the kind change (reject it instead).
       responses:
         "204": { description: revoked }
         "400": { $ref: "#/components/responses/Err" }
@@ -3994,12 +4041,27 @@ paths:
         who answers with aldapctl request approve on the IPC socket. 403 action_unsigned
         without a valid signature; 429 too_many_requests with three pending requests of the
         account or twenty in all. Role admin; event server_request created.
+
+        The kind change asks to apply the draft of the account with the digest the page showed
+        (SPEC §33.5) and needs no permission of the server; the answer is a ChangeRequest. The
+        core keeps the exact difference; a change of the draft makes the request invalid. 404
+        without a draft; 409 draft_changed, draft_diverged, draft_invalid, no_store; 403
+        not_allowed with console_read_only.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebRequestCreate" } } } }
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebPermit" } } } }
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - { $ref: "#/components/schemas/WebPermit" }
+                  - { $ref: "#/components/schemas/ChangeRequest" }
         "400": { $ref: "#/components/responses/Err" }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
         "429": { $ref: "#/components/responses/Err" }
   /v1/web/admin/config:
     get:

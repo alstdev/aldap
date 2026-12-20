@@ -11,8 +11,16 @@ import (
 	"aldap/internal/api"
 )
 
-// ctlRequestCode is the code of the request the fake core knows.
-const ctlRequestCode = "ABCD2345"
+// Codes of the requests the fake core knows: of the kind session, of the
+// kind change and of the kind change that can no longer be approved.
+const (
+	ctlRequestCode = "ABCD2345"
+	ctlChangeCode  = "CHGE2345"
+	ctlStaleCode   = "STLE2345"
+)
+
+// ctlChangeSecret is a secret of the draft: the core never sends it.
+const ctlChangeSecret = "replaced-secret-never-shown"
 
 // fakeServerRequests answers the requests of the admin console as the
 // web API of the daemon does.
@@ -37,10 +45,26 @@ func (f *fakeServerRequests) view(full bool) api.ServerRequest {
 }
 
 func (f *fakeServerRequests) known(code string) error {
-	if code != ctlRequestCode {
+	if code != ctlRequestCode && code != ctlChangeCode && code != ctlStaleCode {
 		return fmt.Errorf("request: %w", api.ErrNotFound)
 	}
 	return nil
+}
+
+// change is the request of the kind change of code as the core shows it.
+func (f *fakeServerRequests) change(code string) api.ServerRequest {
+	v := f.view(true)
+	v.Code, v.Prefix, v.Kind = code, code[:2], api.RequestChange
+	v.Diff = &api.ChangeDiff{Changes: []api.ChangeEntry{
+		{Key: "ratelimit.ip.window", From: `"10m0s"`, To: `"20m"`, Origin: "file"},
+		{Key: "upstream.corp.bind_password", Secret: api.SecretReplaced, Critical: true},
+		{Key: "notify.channel[]", From: `[{"type":"email"}]`, To: `[]`, Origin: "console", Remove: true, Critical: true, Restart: true},
+		{Key: "events.webhook[]", From: `[]`, To: `[{"secret":"***"}]`, Secrets: true, Critical: true},
+	}}
+	if code == ctlStaleCode {
+		v.Diff = &api.ChangeDiff{Problem: api.ProblemDraftChanged}
+	}
+	return v
 }
 
 func (f *fakeServerRequests) ServerRequests() []api.ServerRequest {
@@ -50,13 +74,22 @@ func (f *fakeServerRequests) ServerRequests() []api.ServerRequest {
 
 func (f *fakeServerRequests) ServerRequest(code string) (api.ServerRequest, error) {
 	f.note("show " + code)
+	if code == ctlChangeCode || code == ctlStaleCode {
+		return f.change(code), nil
+	}
 	return f.view(true), f.known(code)
 }
 
-func (f *fakeServerRequests) ApproveRequest(code string, d time.Duration, by string) (api.ServerRequest, error) {
+func (f *fakeServerRequests) ApproveRequest(_ context.Context, code string, d time.Duration, by string) (api.ServerRequest, error) {
 	f.note(fmt.Sprintf("approve %s %s %s", code, d, by))
 	if err := f.known(code); err != nil {
 		return api.ServerRequest{}, err
+	}
+	if code != ctlRequestCode {
+		v := f.change(code)
+		v.Diff, v.State = nil, api.RequestApproved
+		v.Applied, v.Restart = []string{"ratelimit.ip.window", "upstream.corp.bind_password", "notify.channel[]"}, []string{"notify.channel[]"}
+		return v, nil
 	}
 	v := f.view(true)
 	until := fixedNow.Add(d)
@@ -160,5 +193,63 @@ func TestRequestCommands(t *testing.T) {
 		"show ZZZZ2345", "reject " + ctlRequestCode + " ipc", "revoke " + ctlRequestCode + " ipc", "revoke-all ipc"}
 	if strings.Join(f.calls, "|") != strings.Join(want, "|") {
 		t.Errorf("calls:\n%v\nwant\n%v", f.calls, want)
+	}
+}
+
+// TestRequestCommands_Change is TESTING.md 274 and 275 in the CLI:
+// request show prints the difference the core made, a secret only as
+// replaced; approve shows it before it asks, refuses --for and a request
+// that can no longer be approved, and names the keys it applied.
+func TestRequestCommands_Change(t *testing.T) {
+	f := &fakeServerRequests{}
+	r := newRealAPIWith(t, func(o *api.Options) { o.Requests = f })
+	if r.socket == "" {
+		t.Skip("no IPC socket on this platform in the test")
+	}
+	run := func(want int, args ...string) cliResult {
+		t.Helper()
+		res := runApp(t, "", false, append([]string{"--socket", r.socket}, args...)...)
+		if res.code != want {
+			t.Fatalf("%v: exit %d (want %d) %+v", args, res.code, want, res)
+		}
+		if strings.Contains(res.stdout+res.stderr, ctlChangeSecret) {
+			t.Fatalf("%v printed a secret", args)
+		}
+		return res
+	}
+	res := run(0, "request", "show", ctlChangeCode)
+	for _, want := range []string{
+		"what:       apply the draft of the account to the configuration",
+		`  ratelimit.ip.window: "10m0s" (file) -> "20m"`,
+		"  upstream.corp.bind_password: secret, replaced [critical]",
+		`  notify.channel[]: [{"type":"email"}] (console) -> [] (the value of the file) [critical, applies after a restart]`,
+		`  events.webhook[]: [] (default) -> [{"secret":"***"}] [secrets inside show as ***, critical]`,
+	} {
+		if !strings.Contains(res.stdout, want) {
+			t.Errorf("show lacks %q:\n%s", want, res.stdout)
+		}
+	}
+	res = run(0, "request", "show", ctlChangeCode, "--json")
+	if !strings.Contains(res.stdout, `"secret": "replaced"`) || !strings.Contains(res.stdout, `"kind": "change"`) {
+		t.Errorf("show --json: %s", res.stdout)
+	}
+	if res := run(exitUsage, "request", "approve", ctlChangeCode, "--for", "30m", "--yes"); !strings.Contains(res.stderr, "--for applies to a request of the kind session") {
+		t.Errorf("--for on a change: %+v", res)
+	}
+	if res := run(exitAborted, "request", "approve", ctlChangeCode); !strings.Contains(res.stdout, "secret, replaced") {
+		t.Errorf("approve without a confirmation does not show the difference: %+v", res)
+	}
+	res = run(exitError, "request", "approve", ctlStaleCode, "--yes")
+	if !strings.Contains(res.stdout, "cannot be approved: the draft, or a value in force of one of its keys, changed") || !strings.Contains(res.stderr, "cannot be approved") {
+		t.Errorf("a stale request: %+v", res)
+	}
+	res = run(0, "request", "approve", ctlChangeCode, "--yes")
+	if !strings.Contains(res.stdout, "applied: 3 keys of the draft of alice") || !strings.Contains(res.stdout, "after a restart of the core: notify.channel[]") {
+		t.Errorf("approve: %+v", res)
+	}
+	for _, c := range f.calls {
+		if c == "approve "+ctlStaleCode+" 0s ipc" {
+			t.Error("a stale request reached approve")
+		}
 	}
 }

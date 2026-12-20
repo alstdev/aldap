@@ -80,7 +80,7 @@ func TestStage34c_Draft(t *testing.T) {
 	var d api.DraftView
 	status, raw := p.do(t, http.MethodPut, "draft", em, api.DraftValue{Key: "ratelimit.ip.window", Value: `"20m"`}, &d)
 	want(t, "save without the permission", status, raw, http.StatusOK, "")
-	if !d.Exists || d.Changes != 1 || d.Digest != "" || d.Entries != nil || strings.Contains(raw, "20m") {
+	if !d.Exists || d.Changes != 1 || d.Digest == "" || d.Entries != nil || strings.Contains(raw, "20m") {
 		t.Fatalf("saved draft without the permission: %s", raw)
 	}
 	// A key of the start, a group of console_edit and a value that is no

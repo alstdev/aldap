@@ -353,4 +353,26 @@ func TestBrowser_ConsoleDraft(t *testing.T) {
 	if got := b.Field("value"); got != "4m" {
 		t.Fatalf("the field with the permission: %q\n%s", got, b.Eval(`document.body.innerText`))
 	}
+
+	// A critical key: the draft is asked for on the server, signed by the
+	// browser over its digest (SPEC §33.5; TESTING 282).
+	e.core.set(func(f *fakeCore) {
+		f.drafts.values["api.enabled"] = "false"
+		f.drafts.version++
+	})
+	b.Open(base + pathDraft)
+	if strings.Contains(b.Eval(`document.body.innerHTML`), pathDraftApply) {
+		t.Fatal("the page offers to apply a critical change in the console")
+	}
+	b.Loaded(func() {
+		b.Eval(`(function(){document.querySelector('form[data-sign="change"] button[type="submit"]').click();return ''})()`)
+	})
+	if got := b.Eval(`location.pathname + location.search`); got != pathDraft || !shows(t, b, "WXYZ-6789") || !shows(t, b, "aldapctl request approve "+testChangeCode) {
+		t.Fatalf("after the request to apply: %s\n%s", got, b.Eval(`document.body.innerText`))
+	}
+	var asked *core.ChangeRequest
+	e.core.set(func(f *fakeCore) { asked = f.drafts.change })
+	if asked == nil || asked.State != core.ChangePending {
+		t.Fatalf("the request to apply: %+v", asked)
+	}
 }

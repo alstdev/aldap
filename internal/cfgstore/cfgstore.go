@@ -10,6 +10,7 @@
 package cfgstore
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -66,6 +67,24 @@ type Draft struct {
 	// Base maps a key to the digest of the value the key had in force
 	// when it entered the draft or was last reviewed.
 	Base map[string]string `json:"base"`
+	// Salt is random and never leaves the core: the digest of the draft,
+	// which the console signs without seeing the values, tells nothing
+	// about them.
+	Salt string `json:"salt,omitempty"`
+}
+
+// EnsureSalt gives a draft without a salt a new one; it reports whether
+// it did.
+func (d *Draft) EnsureSalt() (bool, error) {
+	if d.Salt != "" {
+		return false, nil
+	}
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return false, fmt.Errorf("cfgstore: salt of a draft: %w", err)
+	}
+	d.Salt = hex.EncodeToString(b)
+	return true, nil
 }
 
 // Keys returns the keys of the draft in order.
@@ -79,9 +98,11 @@ func (d Draft) Keys() []string {
 }
 
 // Digest names exactly the values of the draft: the signature of the
-// browser that applies the draft covers it.
+// browser that applies the draft or asks to apply it covers it. The salt
+// comes first, so the digest tells nothing about the values.
 func (d Draft) Digest() string {
 	h := sha256.New()
+	fmt.Fprintf(h, "%d:%s", len(d.Salt), d.Salt)
 	for _, k := range d.Keys() {
 		fmt.Fprintf(h, "%d:%s%d:%s", len(k), k, len(d.Values[k]), d.Values[k])
 	}

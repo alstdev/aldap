@@ -231,7 +231,7 @@ permission of the session (Stage 34) ends with it. Channels of `[notify]` get th
 | `event` | level | `data` |
 |---|---|---|
 | `config_changed` | medium | `origin` (`console`: the console applied values; `file`: values of the console were removed and the value of the file applies again), `keys` (the keys), `changes` (the difference: each `key` with `from`, the JSON text in force before, and `to`, the JSON text in force after; a secret has `secret: true` and no value; a text over 1 KiB is cut and the entry has `truncated: true`), `by` (the administrator, `ipc` on the IPC socket) |
-| `server_request` | high for `approved`; low for `expired`; medium otherwise | `action` (`created`, `approved`, `rejected`, `revoked`, `expired`), `kind` (`session`), `by` (the administrator who asked for `created`, `ipc` for an answer on the IPC socket; absent for `expired`) |
+| `server_request` | high for `approved`; low for `expired`; medium otherwise | `action` (`created`, `approved`, `rejected`, `revoked`, `expired`, `invalidated`), `kind` (`session`, `change`), `by` (the administrator who asked for `created`, `ipc` for an answer on the IPC socket; absent for `expired` and for a request of the kind `change` that a change of its draft made invalid). `invalidated`: the draft of a request of the kind `change` changed, or applying it was refused |
 
 `config_changed` follows a draft of the admin console that was applied (`origin` `console`) and
 «Return to the value of the file» or `aldapctl console reset` (`origin` `file`) (SPEC §33.6). The

@@ -136,8 +136,8 @@ usage error.
 | `admin init --dir DIR` | offline: creates the password hash and 2FA secret files of the emergency administrator of the panel |
 | `admin totp-show` | `GET /v1/admin/totp`, IPC socket only; prints the 2FA secret after a warning |
 | `request list [--json]` | `GET /v1/requests`, IPC socket only: the requests of the admin console without an answer and the permissions in force, with the first two characters of the code, the account, the address and the kind |
-| `request show <code> [--json]` | `GET /v1/requests/{code}`, IPC socket only: who asks, from which address, when the session signed in and what the request opens |
-| `request approve <code> [--for 30m]` * | `POST /v1/requests/{code}/approve`, IPC socket only: shows the request, asks to confirm and gives the session the permission of the server for `--for` (at least `1m`), up to `[web.admin] permit_max` |
+| `request show <code> [--json]` | `GET /v1/requests/{code}`, IPC socket only: who asks, from which address, when the session signed in and what the request opens; for the kind `change`, the exact difference it applies |
+| `request approve <code> [--for 30m]` * | `POST /v1/requests/{code}/approve`, IPC socket only: shows the request, asks to confirm and gives the session the permission of the server for `--for` (at least `1m`), up to `[web.admin] permit_max`; for the kind `change`, applies the draft (without `--for`) and names the keys changed |
 | `request reject <code>` * | `POST /v1/requests/{code}/reject`, IPC socket only |
 | `request revoke <code>\|--all` * | `POST /v1/requests/{code}/revoke` or `/v1/requests/revoke-all`, IPC socket only: ends a permission; `--all` ends every permission and every request without an answer |
 | `draft list [--json]` | `GET /v1/drafts`, IPC socket only: the drafts of the admin console with the account, the number of changes and when each started and changed |
@@ -224,6 +224,14 @@ and is refused with `--url`; the core answers a token with `403 ipc_only`. `show
 `reject` and `revoke` take the full code of 8 characters as the console shows it (case, spaces and
 hyphens do not matter); there is no «approve all». An unknown code means the request was answered,
 expired, its session ended or the code is mistyped. The events name the caller `ipc`.
+
+A request of the kind `change` asks to apply the draft of the account of the session (SPEC §33.5).
+`request show` prints each key as `key: value in force (origin) -> value after`, with the marks
+`critical` and `applies after a restart`; a secret is printed as `secret, set` or `secret,
+replaced`, never its value, and a secret inside a value as `***`. `request approve` applies exactly
+the difference shown, once; the core refuses it when the draft changed since (the request becomes
+`invalid`), when its keys diverged or the checks find errors with the draft, and with
+`console_read_only = true`. `request show` names such a reason, and `approve` then asks nothing.
 
 `draft` and `console` show and remove what the admin console keeps for the configuration (SPEC
 §33.6, §33.9) and are refused with `--url`; the core answers a token with `403 ipc_only`. `draft

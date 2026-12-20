@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.54.0]
+- Stage 34d: critical changes are approved on the server (SPEC §33.5). «Draft of changes» has «Ask to apply on the server»: for a draft with a critical change instead of «Apply», and for any draft without the permission of the server. The browser signs the digest of the draft; the page shows the code and the command for the server administrator, then whether the draft was applied, the request was rejected or the draft changed after it.
+- `aldapctl request show` gives the exact difference of a request of the kind `change`: each key with the value in force, its origin and the value after; a secret only as set or replaced. `aldapctl request approve` applies exactly that difference, once; a change of the draft makes the request invalid, and `show` names why a request cannot be approved.
+- The list of critical keys also covers what an application gives (its directory, bases, sources, filters, attributes and the members of its groups) and how a person signs in to it.
+- A secret inside a value, such as the token of a notification channel, shows as `***` in the draft, in the values of the console and in the difference; `***` is refused as a secret. Values show with the names of the keys of the file.
+- The draft without the permission carries its digest, made with a random salt kept in the core, and the state of its request.
+- Events: `server_request` gets the kind `change` and the action `invalidated`.
+
 ## [0.53.0]
 - Stage 34c: the draft of the admin console and the values of the console over the configuration file (SPEC §33.6, §33.9). «Configuration of the service» has «Change» on each key the console sets; the page of a key shows a field for its type and keeps what is typed in the draft of the account while the administrator types. «Save» after the permission of the server ended keeps the draft and offers the request. The draft survives the end of the permission, the sign-out, a restart of the core and a rejected request.
 - «Draft of changes» shows, without the permission, the number of changes and when the draft changed; with it, each key with the value typed and the value in force, the findings of `aldap check` over the configuration with the draft, and the keys that changed in force since they entered the draft. «Apply» needs the permission, a fresh 2FA code and the signature of the key of the browser over the digest of the draft; a failed reload puts the previous values back. A critical change is refused until it can be confirmed on the server (Stage 34d).

@@ -9,7 +9,7 @@
 <span class="muted">{{.T "draft.lead"}}</span>
 </div>
 {{if .Notice}}{{template "notice" .Notice}}
-{{end}}{{if .Error}}{{template "alert" .Error}}
+{{end}}{{template "draft-asked" .}}{{if .Error}}{{template "alert" .Error}}
 {{else if not .Draft.Exists}}<div class="empty">{{.T "draft.empty"}}</div>
 <div class="actions"><a class="btn-plain" href="/settings/config">{{.T "draft.to_config"}}</a></div>
 {{else if .Summary}}<section class="section" aria-labelledby="sm-h">
@@ -17,7 +17,7 @@
 <span>{{.N "draft.summary.changes" .Draft.Changes}}</span>
 {{if .Changed}}<span class="muted">{{.T "draft.summary.changed" "time" .Changed}}</span>
 {{end}}</section>
-{{if not .Permit.Active}}{{template "permit-need" .}}
+{{template "draft-ask" .}}{{if not .Permit.Active}}{{template "permit-need" .}}
 {{end}}{{template "draft-delete" .}}
 {{else}}{{if .Draft.Stale}}<div class="alert alert-warn" role="status">{{template "icon-warning"}}<span>{{.T "draft.stale"}}</span></div>
 {{end}}{{if .Diverged}}<section class="banner" aria-labelledby="dv-h">
@@ -58,11 +58,40 @@
 <input type="hidden" name="signature" value="">
 <div class="actions"><button class="btn" type="submit">{{.T "draft.apply"}}</button></div>
 </form>
-{{else}}<span class="muted">{{.T "draft.cannot_apply"}}</span>
+{{else if .CanAsk}}{{template "draft-ask" .}}{{else if not .AskPending}}<span class="muted">{{.T "draft.cannot_apply"}}</span>
 {{end}}{{template "draft-delete" .}}
 {{end}}</main>
 </div>
 {{template "foot" .}}{{end}}
+
+{{define "draft-asked"}}{{with .Asked}}{{if .Pending}}<section class="created" aria-labelledby="ca-h">
+<h2 class="strong" id="ca-h">{{$.T "draft.change.pending_title"}}</h2>
+<span class="created-code">{{.Grouped}}</span>
+<span>{{$.T "draft.change.pending_text"}}</span>
+<code class="code-block" id="change-command">{{.Command}}</code>
+<span class="small muted">{{.Until}}</span>
+<div class="actions">
+<button class="btn-plain" type="button" data-copy="change-command" data-copied="{{$.T "permit.pending.copied"}}" hidden>{{$.T "permit.pending.copy"}}</button>
+<a class="btn-plain btn-quiet" href="/settings/draft">{{$.T "permit.pending.check"}}</a>
+</div>
+</section>
+{{else if eq .State "approved"}}{{template "notice" ($.T "draft.change.approved")}}
+{{else if eq .State "rejected"}}<div class="alert" role="alert">{{template "icon-alert"}}<span>{{$.T "draft.change.rejected"}}</span></div>
+{{else if eq .State "invalid"}}<div class="alert alert-warn" role="status">{{template "icon-warning"}}<span>{{$.T "draft.change.invalid"}}</span></div>
+{{end}}{{end}}{{end}}
+
+{{define "draft-ask"}}{{if .CanAsk}}<section class="section" aria-labelledby="ask-h">
+<h2 id="ask-h">{{.T "draft.change.title"}}</h2>
+<span class="muted">{{.T "draft.change.text"}}</span>
+<form method="post" action="/settings/draft/change" data-sign="change" data-sign-digest="{{.Draft.Digest}}">
+{{template "csrf" .}}
+<input type="hidden" name="digest" value="{{.Draft.Digest}}">
+<input type="hidden" name="challenge" value="">
+<input type="hidden" name="signature" value="">
+<div class="actions"><button class="btn" type="submit">{{.T "draft.change.ask"}}</button></div>
+</form>
+</section>
+{{end}}{{end}}
 
 {{define "draft-delete"}}<form class="inline-form" method="post" action="/settings/draft/delete" data-once>
 {{template "csrf" .}}

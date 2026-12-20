@@ -58,7 +58,8 @@ type DraftView struct {
 	Started *time.Time `json:"started,omitempty"`
 	Changed *time.Time `json:"changed,omitempty"`
 	// Digest names the values of the draft: the signature of the browser
-	// that applies it covers it.
+	// that applies it, or asks to apply it, covers it. It is salted and
+	// tells nothing about the values, so the summary keeps it.
 	Digest  string       `json:"digest,omitempty"`
 	Entries []DraftEntry `json:"entries,omitempty"`
 	// Errors are the findings of the checks of aldap check over the
@@ -68,12 +69,26 @@ type DraftView struct {
 	Stale bool `json:"stale,omitempty"`
 	// Critical marks a draft with a critical change.
 	Critical bool `json:"critical,omitempty"`
+	// Request is the request of the kind change the console session made
+	// for this draft; the console only.
+	Request *ChangeRequest `json:"request,omitempty"`
+}
+
+// ChangeRequest is what the console session sees of its request of the
+// kind change.
+type ChangeRequest struct {
+	// State is pending, approved, rejected or invalid.
+	State string `json:"state"`
+	// Code is the full code, which the console shows to its session.
+	Code string `json:"code"`
+	// Expires is when the request and its answer disappear.
+	Expires time.Time `json:"expires"`
 }
 
 // Summary keeps what the console sees without the permission of the
 // server.
 func (d DraftView) Summary() DraftView {
-	return DraftView{Exists: d.Exists, Changes: d.Changes, Started: d.Started, Changed: d.Changed}
+	return DraftView{Exists: d.Exists, Changes: d.Changes, Started: d.Started, Changed: d.Changed, Digest: d.Digest, Request: d.Request}
 }
 
 // KeyInfo is one key of the configuration as the page that changes it

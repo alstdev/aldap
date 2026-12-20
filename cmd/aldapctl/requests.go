@@ -1,8 +1,10 @@
 package main
 
 // This file: the answers to the requests of the admin console for a
-// permission of the server (SPEC §33.4). They work over the IPC socket
-// only: the person on the server types the code seen in the own console.
+// permission of the server (SPEC §33.4) and for applying a draft with
+// critical changes (SPEC §33.5). They work over the IPC socket only: the
+// person on the server types the code seen in the own console and, for a
+// request of the kind change, sees the exact difference the core applies.
 
 import (
 	"context"
@@ -16,17 +18,55 @@ import (
 
 // serverRequestView mirrors api.ServerRequest.
 type serverRequestView struct {
-	Code     string     `json:"code,omitempty"`
-	Prefix   string     `json:"prefix"`
-	Kind     string     `json:"kind"`
-	State    string     `json:"state"`
-	Account  string     `json:"account"`
-	Role     string     `json:"role"`
-	ClientIP string     `json:"client_ip"`
-	SignedIn time.Time  `json:"signed_in"`
-	Created  time.Time  `json:"created"`
-	Expires  time.Time  `json:"expires"`
-	Until    *time.Time `json:"until,omitempty"`
+	Code     string      `json:"code,omitempty"`
+	Prefix   string      `json:"prefix"`
+	Kind     string      `json:"kind"`
+	State    string      `json:"state"`
+	Account  string      `json:"account"`
+	Role     string      `json:"role"`
+	ClientIP string      `json:"client_ip"`
+	SignedIn time.Time   `json:"signed_in"`
+	Created  time.Time   `json:"created"`
+	Expires  time.Time   `json:"expires"`
+	Until    *time.Time  `json:"until,omitempty"`
+	Diff     *changeDiff `json:"diff,omitempty"`
+	Applied  []string    `json:"applied,omitempty"`
+	Restart  []string    `json:"restart,omitempty"`
+}
+
+// changeDiff mirrors api.ChangeDiff.
+type changeDiff struct {
+	Changes []changeEntry `json:"changes"`
+	Problem string        `json:"problem,omitempty"`
+	Errors  []string      `json:"errors,omitempty"`
+}
+
+// changeEntry mirrors api.ChangeEntry.
+type changeEntry struct {
+	Key      string `json:"key"`
+	From     string `json:"from,omitempty"`
+	To       string `json:"to,omitempty"`
+	Origin   string `json:"origin,omitempty"`
+	Remove   bool   `json:"remove,omitempty"`
+	Secret   string `json:"secret,omitempty"`
+	Secrets  bool   `json:"secrets,omitempty"`
+	Critical bool   `json:"critical,omitempty"`
+	Restart  bool   `json:"restart,omitempty"`
+}
+
+// Kinds of a request.
+const (
+	kindSession = "session"
+	kindChange  = "change"
+)
+
+// problemText explains why a request of the kind change cannot be
+// approved.
+var problemText = map[string]string{
+	"draft_changed": "the draft, or a value in force of one of its keys, changed since the request; the admin console has to ask again",
+	"draft_invalid": "the configuration with the draft fails the checks of aldap check",
+	"read_only":     "[web.admin] console_read_only is set in the configuration file: no value of the console applies",
+	"no_store":      "the store is closed or locked: the draft cannot be read",
 }
 
 func (c *client) ServerRequests(ctx context.Context) ([]serverRequestView, error) {
@@ -152,9 +192,80 @@ func writeServerRequest(s *session, r serverRequestView) {
 	case r.State == "pending":
 		fmt.Fprintf(out, "expires:    %s\n", fmtTime(r.Expires))
 	}
-	if r.Kind == "session" {
+	switch r.Kind {
+	case kindSession:
 		fmt.Fprintln(out, "what:       level 3 of the admin console for this session: the configuration with the origin of every key, the API tokens, the trap accounts")
+	case kindChange:
+		fmt.Fprintln(out, "what:       apply the draft of the account to the configuration")
+		writeChangeDiff(s, r.Diff)
 	}
+}
+
+// writeChangeDiff prints the difference of a request of the kind change
+// as the core made it: a secret shows only whether it is set or
+// replaced.
+func writeChangeDiff(s *session, d *changeDiff) {
+	if d == nil {
+		return
+	}
+	out := s.out()
+	if len(d.Changes) > 0 {
+		fmt.Fprintln(out, "difference:")
+	}
+	for _, c := range d.Changes {
+		var line string
+		switch {
+		case c.Secret == "set":
+			line = "secret, set"
+		case c.Secret != "":
+			line = "secret, replaced"
+		default:
+			line = diffValue(c.From) + originNote(c.Origin) + " -> " + diffValue(c.To)
+		}
+		if c.Remove {
+			line += " (the value of the file)"
+		}
+		var marks []string
+		if c.Secrets {
+			marks = append(marks, "secrets inside show as ***")
+		}
+		if c.Critical {
+			marks = append(marks, "critical")
+		}
+		if c.Restart {
+			marks = append(marks, "applies after a restart")
+		}
+		if len(marks) > 0 {
+			line += " [" + strings.Join(marks, ", ") + "]"
+		}
+		fmt.Fprintf(out, "  %s: %s\n", safeField(c.Key), line)
+	}
+	if d.Problem != "" {
+		text, ok := problemText[d.Problem]
+		if !ok {
+			text = safeField(d.Problem)
+		}
+		fmt.Fprintf(out, "cannot be approved: %s\n", text)
+		for _, e := range d.Errors {
+			fmt.Fprintf(out, "  %s\n", safeField(e))
+		}
+	}
+}
+
+// diffValue prints the JSON text of a value; "" is a value not set.
+func diffValue(text string) string {
+	if text == "" {
+		return "(not set)"
+	}
+	return safeField(text)
+}
+
+// originNote names where a value in force comes from.
+func originNote(origin string) string {
+	if origin == "" {
+		origin = "default"
+	}
+	return " (" + safeField(origin) + ")"
 }
 
 func cmdRequestApprove(s *session, args []string) error {
@@ -178,17 +289,45 @@ func cmdRequestApprove(s *session, args []string) error {
 		return requestNotFound(err, code)
 	}
 	writeServerRequest(s, r)
-	if err := s.confirm("approve request " + code + " of " + r.Account + " from " + r.ClientIP); err != nil {
+	what := "approve request "
+	if r.Kind == kindChange {
+		switch {
+		case s.o.forDur != 0:
+			return usagef("request approve: --for applies to a request of the kind session")
+		case r.State != "pending":
+			return fmt.Errorf("request %s is %s: it cannot be approved", code, safeField(r.State))
+		case r.Diff == nil || r.Diff.Problem != "":
+			return fmt.Errorf("request %s cannot be approved; the admin console has to ask again once the draft can apply", code)
+		}
+		what = "apply the difference above: request "
+	}
+	if err := s.confirm(what + code + " of " + r.Account + " from " + r.ClientIP); err != nil {
 		return err
 	}
 	r, err = c.ApproveRequest(s.ctx(), code, s.o.forDur)
 	if err != nil {
 		return requestNotFound(err, code)
 	}
-	if r.Until != nil {
-		fmt.Fprintf(s.out(), "approved: the permission of %s lasts until %s or the end of the session\n", safeField(r.Account), fmtTime(*r.Until))
+	out := s.out()
+	switch {
+	case r.Until != nil:
+		fmt.Fprintf(out, "approved: the permission of %s lasts until %s or the end of the session\n", safeField(r.Account), fmtTime(*r.Until))
+	case r.Kind == kindChange:
+		fmt.Fprintf(out, "applied: %d keys of the draft of %s\n", len(r.Applied), safeField(r.Account))
+		if len(r.Restart) > 0 {
+			fmt.Fprintf(out, "after a restart of the core: %s\n", strings.Join(safeFields(r.Restart), ", "))
+		}
 	}
 	return nil
+}
+
+// safeFields applies safeField to each item.
+func safeFields(items []string) []string {
+	out := make([]string, len(items))
+	for i, v := range items {
+		out[i] = safeField(v)
+	}
+	return out
 }
 
 func cmdRequestReject(s *session, args []string) error {

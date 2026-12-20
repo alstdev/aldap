@@ -398,3 +398,146 @@ func TestDraft_Roles(t *testing.T) {
 	e2.has(e2.get(pathDraft), "draft.edit.no_store")
 	e2.has(e2.get(editHref("ratelimit.ip.window")), "draft.edit.no_store")
 }
+
+// TestDraft_Change: a draft with a key confirmed on the server is asked
+// for on the server with the signature of the browser over its digest;
+// without the permission any draft is. A pending request shows its code
+// and the command, and no second form.
+func TestDraft_Change(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		permit bool
+		key    string
+		kind   string
+		value  string
+	}{
+		{name: "critical", permit: true, key: "api.enabled", kind: kindBool, value: "false"},
+		{name: "summary", key: "ratelimit.ip.window", kind: kindText, value: "5m"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := draftEnv(t, true)
+			e.act(pathDraftSave, url.Values{"key": {tc.key}, "kind": {tc.kind}, "value": {tc.value}})
+			if !tc.permit {
+				e.core.set(func(f *fakeCore) { f.permit.state = core.PermitNone })
+			}
+			digest := e.core.drafts.digest()
+			r := e.get(pathDraft)
+			for _, want := range []string{`action="/settings/draft/change" data-sign="change" data-sign-digest="` + digest + `"`, `name="digest" value="` + digest + `"`} {
+				if !strings.Contains(r.body, want) {
+					t.Errorf("the draft page lacks %s", want)
+				}
+			}
+			e.has(r, "draft.change.title", "draft.change.text", "draft.change.ask")
+			e.hasNot(r, "draft.cannot_apply")
+			if strings.Contains(r.body, pathDraftApply) {
+				t.Error("the page offers to apply the draft in the console")
+			}
+			r = e.act(pathDraftChange, url.Values{"digest": {digest}, "challenge": {"challenge-1"}, "signature": {testActionSignature}})
+			if r.Code != http.StatusSeeOther || r.Header().Get("Location") != pathDraft {
+				t.Fatalf("ask: %d %q", r.Code, r.Header().Get("Location"))
+			}
+			r = e.get(pathDraft)
+			e.has(r, "draft.change.pending_title", "draft.change.pending_text", "permit.pending.copy", "permit.pending.check")
+			for _, want := range []string{"WXYZ-6789", "aldapctl request approve " + testChangeCode} {
+				if !strings.Contains(r.body, want) {
+					t.Errorf("the pending request lacks %s", want)
+				}
+			}
+			if strings.Contains(r.body, pathDraftChange) {
+				t.Error("the page offers a second request")
+			}
+			e.hasNot(r, "draft.cannot_apply")
+			if len(e.core.drafts.values) != 1 {
+				t.Error("asking changed the draft")
+			}
+		})
+	}
+}
+
+// TestDraft_ChangeAnswered: the page says how the server answered; an
+// answered request lets the draft be asked for again.
+func TestDraft_ChangeAnswered(t *testing.T) {
+	for _, tc := range []struct {
+		state string
+		key   string
+		form  bool
+	}{
+		{state: core.ChangeApproved, key: "draft.change.approved"},
+		{state: core.ChangeRejected, key: "draft.change.rejected", form: true},
+		{state: core.ChangeInvalid, key: "draft.change.invalid", form: true},
+	} {
+		t.Run(tc.state, func(t *testing.T) {
+			e := draftEnv(t, true)
+			e.act(pathDraftSave, url.Values{"key": {"api.enabled"}, "kind": {kindBool}, "value": {"false"}})
+			e.core.set(func(f *fakeCore) {
+				f.drafts.change = &core.ChangeRequest{State: tc.state}
+				if !tc.form {
+					f.drafts.values = nil
+				}
+			})
+			r := e.get(pathDraft)
+			e.has(r, tc.key)
+			e.hasNot(r, "draft.change.pending_title")
+			if got := strings.Contains(r.body, pathDraftChange); got != tc.form {
+				t.Errorf("the form to ask: %t, want %t", got, tc.form)
+			}
+			if !tc.form {
+				e.has(r, "draft.empty")
+			}
+		})
+	}
+}
+
+// TestDraft_ChangeRefused: the core refuses a request without the
+// signature, for a draft that changed since the page, one whose keys
+// changed in the file, an invalid one, one the file does not allow and
+// one past the limit of requests; the page says why and keeps the draft.
+func TestDraft_ChangeRefused(t *testing.T) {
+	cases := []struct {
+		name   string
+		set    func(*fakeCore)
+		form   func(digest string) url.Values
+		notice string
+	}{
+		{name: "unsigned", form: func(d string) url.Values {
+			return url.Values{"digest": {d}, "challenge": {"challenge-1"}, "signature": {"forged"}}
+		}, notice: "unsigned"},
+		{name: "changed", form: func(string) url.Values {
+			return url.Values{"digest": {"digest-0"}, "challenge": {"challenge-1"}, "signature": {testActionSignature}}
+		}, notice: "draft-changed"},
+		{name: "diverged", set: func(f *fakeCore) { f.drafts.diverged = true }, notice: "diverged"},
+		{name: "invalid", set: func(f *fakeCore) {
+			f.drafts.invalid = []core.ConfigIssue{{Path: "api.listen", Msg: "is required"}}
+		}, notice: "invalid"},
+		{name: "read only", set: func(f *fakeCore) { f.drafts.readOnly = true }, notice: "read-only"},
+		{name: "many", set: func(f *fakeCore) {
+			f.fail = map[string]error{"draft-change": coreError(http.StatusTooManyRequests, "too_many_requests")}
+		}, notice: "many"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			e := draftEnv(t, true)
+			e.act(pathDraftSave, url.Values{"key": {"api.enabled"}, "kind": {kindBool}, "value": {"false"}})
+			if tc.set != nil {
+				e.core.set(tc.set)
+			}
+			digest := e.core.drafts.digest()
+			form := url.Values{"digest": {digest}, "challenge": {"challenge-1"}, "signature": {testActionSignature}}
+			if tc.form != nil {
+				form = tc.form(digest)
+			}
+			r := e.act(pathDraftChange, form)
+			if r.Code != http.StatusSeeOther || r.Header().Get("Location") != pathDraft+"?notice="+tc.notice {
+				t.Fatalf("ask: %d %q", r.Code, r.Header().Get("Location"))
+			}
+			if e.core.drafts.change != nil || len(e.core.drafts.values) != 1 {
+				t.Errorf("the request was made or the draft was lost: %v %v", e.core.drafts.change, e.core.drafts.values)
+			}
+			e.has(e.get(r.Header().Get("Location")), draftNotices[tc.notice])
+		})
+	}
+	e := draftEnv(t, true)
+	if r := e.act(pathDraftChange, url.Values{"challenge": {"challenge-1"}}); r.Code != http.StatusBadRequest {
+		t.Errorf("a request without the digest: %d", r.Code)
+	}
+}

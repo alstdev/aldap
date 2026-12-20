@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -48,7 +49,7 @@ func (f *fakeRequests) ServerRequest(code string) (ServerRequest, error) {
 	return ServerRequest{Code: code, Prefix: code[:2], Kind: RequestSession, State: RequestPending, Account: "alice"}, nil
 }
 
-func (f *fakeRequests) ApproveRequest(code string, d time.Duration, by string) (ServerRequest, error) {
+func (f *fakeRequests) ApproveRequest(_ context.Context, code string, d time.Duration, by string) (ServerRequest, error) {
 	f.note(fmt.Sprintf("approve %s %s %s", code, d, by))
 	if err := f.find(code); err != nil {
 		return ServerRequest{}, err

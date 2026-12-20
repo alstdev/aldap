@@ -520,10 +520,13 @@ restart of the core and a rejected request.
   typed. A key of the start, a key unknown to the file or a table the file does not have is `400`
   with `field` `key`. A value that fails the checks is kept: the checks are those of `aldap
   check` over the configuration with the draft on top.
-- `GET draft` without the permission gives `exists`, `changes`, `started` and `changed` only. With
-  it the answer has `digest`, `entries` (each key with the value typed, the value in force, its
+- `GET draft` without the permission gives `exists`, `changes`, `started`, `changed`, `digest` and
+  `request` only. With it the answer adds `entries` (each key with the value typed, the value in force, its
   origin and the marks `secret`, `critical`, `restart`, `diverged`), `errors`, `stale` (the
-  configuration changed since the draft started) and `critical`. A secret has neither value.
+  configuration changed since the draft started) and `critical`. A secret has neither value, and
+  a secret inside a value, such as the token of a channel in an array of tables, shows as `***`;
+  `***` typed for a secret is refused. The digest is made with a random salt the core keeps with
+  the draft, so it tells nothing of the values.
 - `diverged` marks a key whose value in force changed since it entered the draft; such a draft is
   not applied (`409 draft_diverged`) and nothing is overwritten. `POST draft/review` (level 3)
   takes the values in force as the new base of the draft once the administrator has seen them.
@@ -532,11 +535,24 @@ restart of the core and a rejected request.
   `action` `apply` and the digest of the draft; without it the answer is `403 action_unsigned`.
   The core refuses a draft that changed since the page (`409 draft_changed`), with keys that
   diverged, with findings of the checks (`409 draft_invalid`), with a critical change (`409
-  change_required`, until the requests `change` exist) and with `console_read_only = true` (`403
-  not_allowed`). The values go to the store, the configuration is applied again and the draft is
+  change_required`: such a draft is applied by a request of the kind `change`, below) and with
+  `console_read_only = true` (`403 not_allowed`). The values go to the store, the configuration is applied again and the draft is
   removed; when the reload fails the previous values and the draft are put back. The answer names
   the keys and, in `restart`, those that apply after a restart of the core. A value equal to the
   value of the file is not kept.
+- `POST requests {"kind": "change", "digest", "challenge", "signature"}` (level 1, role `admin`)
+  asks to apply the own draft on the server (SPEC §33.5); any draft that applies but for its
+  critical changes can be asked for, and a draft with a critical change applies only so. The
+  signature is over a challenge asked with `action` `change` and the digest of the draft; without
+  it the answer is `403 action_unsigned`. No permission of the server is needed. The core keeps
+  the exact difference the draft makes (every key with the value in force and the value after);
+  `aldapctl request show` shows it and `request approve` applies exactly it, once, with no other
+  check of the console. Saving, deleting or applying the draft, a new request of the session and
+  a draft that no longer gives the same difference make the request `invalid`. Refusals: no draft
+  (`404`), `409 draft_changed`, `draft_diverged`, `draft_invalid`, `no_store`, `403 not_allowed`
+  with `console_read_only = true`, and the limits of the requests (`429 too_many_requests`). The
+  answer and `request` of `GET draft` give `state` (`pending`, `approved`, `rejected`,
+  `invalid`), `code` and `expires`; an answer stays visible for 10 minutes.
 - `DELETE draft` removes the own draft (level 2: a fresh 2FA code). `POST config/reset {"key"}`
   (level 3, fresh 2FA code) is «Return to the value of the file»: it removes the value of the console
   and applies the configuration again.

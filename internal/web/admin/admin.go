@@ -48,6 +48,7 @@ type Core interface {
 	AdminDraftDelete(ctx context.Context, who core.Caller) error
 	AdminDraftReview(ctx context.Context, who core.Caller) (core.Draft, error)
 	AdminDraftApply(ctx context.Context, who core.Caller, digest, challenge, signature string) (core.DraftApplied, error)
+	AdminChangeRequest(ctx context.Context, who core.Caller, digest, challenge, signature string) (core.ChangeRequest, error)
 	AdminConfigReset(ctx context.Context, who core.Caller, key string) error
 	AdminSession(ctx context.Context, who core.Caller) (core.SessionInfo, error)
 	AdminLogout(ctx context.Context, who core.Caller) error
@@ -279,6 +280,7 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("POST "+pathDraftSave, h.draftSave)
 	h.mux.HandleFunc("POST "+pathDraftReview, h.draftReview)
 	h.mux.HandleFunc("POST "+pathDraftApply, h.draftApply)
+	h.mux.HandleFunc("POST "+pathDraftChange, h.draftChange)
 	h.mux.HandleFunc("POST "+pathDraftDelete, h.draftDelete)
 	h.mux.HandleFunc("POST "+pathPermit, h.permitRequest)
 	h.mux.HandleFunc("GET "+pathLicenses, h.licenses)

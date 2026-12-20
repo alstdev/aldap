@@ -45,7 +45,8 @@ type DraftEntry struct {
 }
 
 // Draft is the draft of the session; without the permission of the
-// server only Exists, Changes, Started and Changed are set.
+// server only Exists, Changes, Started, Changed, Digest and Request are
+// set.
 type Draft struct {
 	Exists   bool          `json:"exists"`
 	Changes  int           `json:"changes"`
@@ -56,6 +57,51 @@ type Draft struct {
 	Errors   []ConfigIssue `json:"errors,omitempty"`
 	Stale    bool          `json:"stale,omitempty"`
 	Critical bool          `json:"critical,omitempty"`
+	// Request is the request of the kind change of the session.
+	Request *ChangeRequest `json:"request,omitempty"`
+}
+
+// Summary reports a draft shown without its values: the session has no
+// permission of the server.
+func (d Draft) Summary() bool { return d.Exists && len(d.Entries) == 0 }
+
+// ChangeRequest is the request of the kind change of the session: it
+// asks to apply the draft on the server (SPEC §33.5).
+type ChangeRequest struct {
+	// State is pending, approved, rejected or invalid.
+	State   string    `json:"state"`
+	Code    string    `json:"code"`
+	Expires time.Time `json:"expires"`
+}
+
+// States of a request of the kind change.
+const (
+	ChangePending  = "pending"
+	ChangeApproved = "approved"
+	ChangeRejected = "rejected"
+	ChangeInvalid  = "invalid"
+)
+
+// RequestChange is the kind of a request to apply the draft on the
+// server; ActionChange is the action the browser signs for it, over the
+// digest of the draft.
+const (
+	RequestChange = "change"
+	ActionChange  = "change"
+)
+
+// AdminChangeRequest asks the core to apply the draft of digest on the
+// server, with the signature of the browser over a challenge that names
+// the action (ActionChange) and the digest.
+func (c *Client) AdminChangeRequest(ctx context.Context, who Caller, digest, challenge, signature string) (ChangeRequest, error) {
+	in := struct {
+		Kind      string `json:"kind"`
+		Digest    string `json:"digest"`
+		Challenge string `json:"challenge"`
+		Signature string `json:"signature"`
+	}{RequestChange, digest, challenge, signature}
+	var out ChangeRequest
+	return out, c.do(ctx, who, http.MethodPost, adminPrefix+"requests", in, &out)
 }
 
 // DraftApplied names the keys a draft changed.

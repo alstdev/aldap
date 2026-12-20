@@ -56,6 +56,17 @@ type fakeDrafts struct {
 	mu    sync.Mutex
 	err   error
 	calls []string
+	// applyErr refuses ApplyChange only.
+	applyErr error
+	// digest is the digest of the draft ("" = "d1").
+	digest string
+}
+
+// setDigest changes the digest the draft has from now on.
+func (f *fakeDrafts) setDigest(d string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.digest = d
 }
 
 func (f *fakeDrafts) note(call string) error {
@@ -77,7 +88,13 @@ const draftTestSecret = "draft-secret-never-shown"
 
 func (f *fakeDrafts) view() api.DraftView {
 	at := time.Date(2026, 3, 2, 10, 0, 0, 0, time.UTC)
-	return api.DraftView{Exists: true, Changes: 2, Started: &at, Changed: &at, Digest: "d1", Entries: []api.DraftEntry{
+	f.mu.Lock()
+	digest := f.digest
+	f.mu.Unlock()
+	if digest == "" {
+		digest = "d1"
+	}
+	return api.DraftView{Exists: true, Changes: 2, Started: &at, Changed: &at, Digest: digest, Entries: []api.DraftEntry{
 		{Key: "ratelimit.ip.window", Type: "duration", Value: `"5m"`, Current: `"1m"`},
 		{Key: "upstream.corp.bind_password", Type: "secret", Value: `"` + draftTestSecret + `"`, Current: `"` + draftTestSecret + `"`, Secret: true, Critical: true},
 	}}
@@ -109,6 +126,27 @@ func (f *fakeDrafts) ResetValue(_ context.Context, key, by, ip string) error {
 	return f.note(fmt.Sprintf("reset %s %s %s", key, by, ip))
 }
 
+func (f *fakeDrafts) PrepareChange(account, digest string) (string, error) {
+	return "print-" + digest, f.note(fmt.Sprintf("prepare %s %s", account, digest))
+}
+
+func (f *fakeDrafts) ChangeDiff(account, diffSum string) (api.ChangeDiff, error) {
+	return api.ChangeDiff{Changes: []api.ChangeEntry{
+		{Key: "ratelimit.ip.window", From: `"1m"`, To: `"5m"`},
+		{Key: "upstream.corp.bind_password", Secret: api.SecretReplaced, Critical: true},
+	}}, f.note(fmt.Sprintf("diff %s %s", account, diffSum))
+}
+
+func (f *fakeDrafts) ApplyChange(_ context.Context, account, diffSum, by, ip string) (DraftApplied, error) {
+	err := f.note(fmt.Sprintf("change %s %s %s %s", account, diffSum, by, ip))
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err == nil {
+		err = f.applyErr
+	}
+	return DraftApplied{Keys: []string{"ratelimit.ip.window", "upstream.corp.bind_password"}, Restart: []string{}}, err
+}
+
 func withDrafts(d Drafts) envOpt {
 	return func(_ *config.Web, _ *config.Ratelimit, o *Options) { o.Drafts = d }
 }
@@ -136,13 +174,15 @@ func TestDrafts_Permit(t *testing.T) {
 	l := ls[0]
 	r := e.as(l, http.MethodPut, "draft", api.DraftValue{Key: "ratelimit.ip.window", Value: `"5m"`})
 	got := draftOf(t, r)
-	if !got.Exists || got.Changes != 2 || got.Changed == nil || got.Digest != "" || got.Entries != nil || strings.Contains(string(r.body), "ratelimit") {
+	// The salted digest stays: the browser signs a request of the kind
+	// change over it.
+	if !got.Exists || got.Changes != 2 || got.Changed == nil || got.Digest != "d1" || got.Entries != nil || strings.Contains(string(r.body), "ratelimit") {
 		t.Fatalf("saved without the permission: %s", r.body)
 	}
 	if calls := d.noted(); len(calls) != 1 || calls[0] != `save k-admin0 admin0 ratelimit.ip.window "5m"` {
 		t.Fatalf("calls: %v", calls)
 	}
-	if got := draftOf(t, e.as(l, http.MethodGet, "draft", nil)); got.Digest != "" || got.Entries != nil {
+	if got := draftOf(t, e.as(l, http.MethodGet, "draft", nil)); got.Entries != nil || got.Errors != nil || got.Critical {
 		t.Fatalf("draft without the permission: %+v", got)
 	}
 	for _, c := range []struct{ method, path string }{{http.MethodGet, "config/key?key=ratelimit.ip.window"}, {http.MethodPost, "draft/review"},
@@ -153,7 +193,7 @@ func TestDrafts_Permit(t *testing.T) {
 	}
 
 	code := e.askCode(l)
-	if _, err := e.s.ApproveRequest(code, 0, "ipc"); err != nil {
+	if _, err := e.s.ApproveRequest(context.Background(), code, 0, "ipc"); err != nil {
 		t.Fatal(err)
 	}
 	r = e.as(l, http.MethodGet, "draft", nil)
@@ -179,7 +219,7 @@ func TestDrafts_Apply(t *testing.T) {
 	e, _, ls := permitEnv(t, 1, withDrafts(d))
 	l := ls[0]
 	code := e.askCode(l)
-	if _, err := e.s.ApproveRequest(code, 0, "ipc"); err != nil {
+	if _, err := e.s.ApproveRequest(context.Background(), code, 0, "ipc"); err != nil {
 		t.Fatal(err)
 	}
 	signed := func(action, digest string) ActionProof {

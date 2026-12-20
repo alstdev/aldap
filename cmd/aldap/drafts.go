@@ -5,7 +5,9 @@ package main
 // whatever it holds; applying it checks the configuration with the draft
 // on top the way aldap check does, stores the values that differ from
 // the file and reloads. A critical change applies only with a confirmed
-// request of the kind change (SPEC §33.5).
+// request of the kind change (SPEC §33.5): the core makes the difference
+// of the draft, the request keeps its print, and approving it applies the
+// draft only while the difference is still the same.
 
 import (
 	"context"
@@ -16,6 +18,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"aldap/internal/api"
@@ -94,7 +97,10 @@ func (c *controller) draftView(d *daemon, v *vaultState, dr cfgstore.Draft) (api
 	var issues []config.Issue
 	for _, key := range dr.Keys() {
 		text := dr.Values[key]
-		e := api.DraftEntry{Key: key, Value: text, Remove: text == "", Origin: d.cfg.KeyOrigin(key)}
+		// A secret inside a value shows as ***; a value of a key the file
+		// no longer has shows nothing.
+		shown, _ := file.ShownValue(key, text)
+		e := api.DraftEntry{Key: key, Value: shown, Remove: text == "", Origin: d.cfg.KeyOrigin(key)}
 		if cur, err := d.cfg.KeyValue(key); err == nil {
 			// A table the file no longer has shows no value in force.
 			e.Current = cur
@@ -173,7 +179,29 @@ func (c *controller) Draft(account string) (api.DraftView, error) {
 	if err != nil || !ok {
 		return api.DraftView{}, err
 	}
+	if dr.Salt == "" {
+		if dr, err = c.saltDraft(v, account); err != nil {
+			return api.DraftView{}, err
+		}
+	}
 	return c.draftView(d, v, dr)
+}
+
+// saltDraft gives a draft kept without a salt its salt.
+func (c *controller) saltDraft(v *vaultState, account string) (cfgstore.Draft, error) {
+	c.draftMu.Lock()
+	defer c.draftMu.Unlock()
+	dr, ok, err := v.cfgs.Draft(account)
+	switch {
+	case err != nil:
+		return cfgstore.Draft{}, err
+	case !ok:
+		return cfgstore.Draft{}, fmt.Errorf("%w: no draft", api.ErrNotFound)
+	}
+	if added, err := dr.EnsureSalt(); err != nil || !added {
+		return dr, err
+	}
+	return dr, v.cfgs.PutDraft(dr)
 }
 
 // SaveDraft implements webapi.Drafts: the key enters the draft whatever
@@ -196,13 +224,10 @@ func (c *controller) SaveDraft(account, name string, dv api.DraftValue) (api.Dra
 	case len(dv.Value) > config.MaxConsoleValue || !json.Valid([]byte(dv.Value)):
 		return api.DraftView{}, &webapi.FieldError{Field: "value", Err: fmt.Errorf("%w: the value is not JSON text of at most %d bytes", api.ErrBadRequest, config.MaxConsoleValue)}
 	}
-	dr, ok, err := v.cfgs.Draft(account)
+	now := vaultClock().UTC()
+	dr, err := openDraft(d, v, account, now)
 	if err != nil {
 		return api.DraftView{}, err
-	}
-	now := vaultClock().UTC()
-	if !ok {
-		dr = cfgstore.Draft{Account: account, Started: now, Version: configVersion(d.cfg), Values: map[string]string{}, Base: map[string]string{}}
 	}
 	switch {
 	case dv.Drop:
@@ -237,6 +262,20 @@ func (c *controller) SaveDraft(account, name string, dv api.DraftValue) (api.Dra
 		return api.DraftView{}, err
 	}
 	return c.draftView(d, v, dr)
+}
+
+// openDraft returns the draft of the account with its salt, or a new
+// one started at now.
+func openDraft(d *daemon, v *vaultState, account string, now time.Time) (cfgstore.Draft, error) {
+	dr, ok, err := v.cfgs.Draft(account)
+	if err != nil {
+		return cfgstore.Draft{}, err
+	}
+	if !ok {
+		dr = cfgstore.Draft{Account: account, Started: now, Version: configVersion(d.cfg), Values: map[string]string{}, Base: map[string]string{}}
+	}
+	_, err = dr.EnsureSalt()
+	return dr, err
 }
 
 // DeleteDraft implements webapi.Drafts.
@@ -275,6 +314,9 @@ func (c *controller) ReviewDraft(account string) (api.DraftView, error) {
 		dr.Base[key] = keyDigest(d.cfg, key)
 	}
 	dr.Version = configVersion(d.cfg)
+	if _, err := dr.EnsureSalt(); err != nil {
+		return api.DraftView{}, err
+	}
 	if err := v.cfgs.PutDraft(dr); err != nil {
 		return api.DraftView{}, err
 	}
@@ -287,6 +329,37 @@ func (c *controller) ReviewDraft(account string) (api.DraftView, error) {
 // equal to it removed, and the configuration reloads. When the reload
 // fails, the values and the draft are put back.
 func (c *controller) ApplyDraft(ctx context.Context, account, digest, by, ip string) (webapi.DraftApplied, error) {
+	return c.applyDraft(ctx, account, by, ip, func(_ *daemon, dr cfgstore.Draft, view api.DraftView) error {
+		switch {
+		case dr.Digest() != digest:
+			return api.ErrDraftChanged
+		case view.Critical:
+			return api.ErrChangeRequired
+		}
+		return nil
+	})
+}
+
+// ApplyChange implements webapi.Drafts: the draft of a request of the
+// kind change, critical changes included, while its difference is the
+// one the request was made for (SPEC §33.5).
+func (c *controller) ApplyChange(ctx context.Context, account, diffSum, by, ip string) (webapi.DraftApplied, error) {
+	out, err := c.applyDraft(ctx, account, by, ip, func(d *daemon, dr cfgstore.Draft, view api.DraftView) error {
+		if _, p := changeOf(d, dr, view); p != diffSum {
+			return api.ErrDraftChanged
+		}
+		return nil
+	})
+	if errors.Is(err, api.ErrNotFound) {
+		// The draft was applied or deleted since the request.
+		return out, fmt.Errorf("%w: the draft is gone", api.ErrDraftChanged)
+	}
+	return out, err
+}
+
+// applyDraft applies the draft of account once check accepts it; see
+// ApplyDraft.
+func (c *controller) applyDraft(ctx context.Context, account, by, ip string, check func(*daemon, cfgstore.Draft, api.DraftView) error) (webapi.DraftApplied, error) {
 	c.cfgMu.Lock()
 	defer c.cfgMu.Unlock()
 	c.draftMu.Lock()
@@ -304,14 +377,14 @@ func (c *controller) ApplyDraft(ctx context.Context, account, digest, by, ip str
 	if err != nil {
 		return webapi.DraftApplied{}, err
 	}
-	switch {
-	case !ok:
+	if !ok {
 		return webapi.DraftApplied{}, fmt.Errorf("%w: no draft", api.ErrNotFound)
-	case dr.Digest() != digest:
-		return webapi.DraftApplied{}, api.ErrDraftChanged
 	}
 	view, err := c.draftView(d, v, dr)
 	if err != nil {
+		return webapi.DraftApplied{}, err
+	}
+	if err := check(d, dr, view); err != nil {
 		return webapi.DraftApplied{}, err
 	}
 	if err := applicable(view); err != nil {
@@ -352,11 +425,9 @@ func (c *controller) ApplyDraft(ctx context.Context, account, digest, by, ip str
 	return webapi.DraftApplied{Keys: keys, Restart: restart}, nil
 }
 
-// applicable refuses a draft that cannot apply as it is.
+// applicable refuses a draft that cannot apply as it is: a key that
+// changed in force since it entered the draft, a check that fails.
 func applicable(view api.DraftView) error {
-	if view.Critical {
-		return api.ErrChangeRequired
-	}
 	var diverged []string
 	for _, e := range view.Entries {
 		if e.Diverged {
@@ -370,6 +441,118 @@ func applicable(view api.DraftView) error {
 		return fmt.Errorf("%w: %s", api.ErrDraftInvalid, view.Errors[0])
 	}
 	return nil
+}
+
+// changeOf makes the difference of a draft as a request of the kind
+// change shows it, and its print: the digest of the draft, the value in
+// force of each key with where it comes from, and the value of the file
+// a removed key returns to. The same print means the same difference.
+func changeOf(d *daemon, dr cfgstore.Draft, view api.DraftView) ([]api.ChangeEntry, string) {
+	file := d.fileConfig()
+	h := sha256.New()
+	fmt.Fprintf(h, "%s\n", dr.Digest())
+	out := make([]api.ChangeEntry, 0, len(view.Entries))
+	for _, e := range view.Entries {
+		ce := api.ChangeEntry{Key: e.Key, Origin: e.Origin, Remove: e.Remove, Critical: e.Critical, Restart: e.Restart}
+		cur, err := d.cfg.KeyValue(e.Key)
+		if err != nil {
+			cur = ""
+		}
+		to, holds := file.ShownValue(e.Key, dr.Values[e.Key])
+		if e.Remove {
+			if to, err = file.KeyValue(e.Key); err != nil {
+				to = ""
+			}
+		}
+		// The print covers the value typed, secrets included, and the
+		// value of the file a removed key returns to.
+		fmt.Fprintf(h, "%d:%s%s:%s\n", len(e.Key), e.Key, keyDigest(d.cfg, e.Key), cfgstore.ValueDigest(dr.Values[e.Key]+"\x00"+to))
+		ce.Secrets = holds && !e.Secret
+		if e.Secret {
+			ce.Secret = api.SecretSet
+			if d.cfg.SecretSet(e.Key) {
+				ce.Secret = api.SecretReplaced
+			}
+		} else {
+			ce.From, ce.To = cur, to
+		}
+		out = append(out, ce)
+	}
+	return out, hex.EncodeToString(h.Sum(nil))
+}
+
+// PrepareChange implements webapi.Drafts: the draft the browser signed,
+// no key changed in force since it entered the draft, the checks pass.
+// Any draft may apply this way; a draft with a critical change only this
+// way.
+func (c *controller) PrepareChange(account, digest string) (string, error) {
+	c.draftMu.Lock()
+	defer c.draftMu.Unlock()
+	d := c.daemon()
+	file := d.fileConfig()
+	if file.Web.Admin.ConsoleReadOnly {
+		return "", notAllowed(file, "")
+	}
+	v, err := c.draftVault(d)
+	if err != nil {
+		return "", err
+	}
+	dr, ok, err := v.cfgs.Draft(account)
+	switch {
+	case err != nil:
+		return "", err
+	case !ok:
+		return "", fmt.Errorf("%w: no draft", api.ErrNotFound)
+	case dr.Digest() != digest:
+		return "", api.ErrDraftChanged
+	}
+	view, err := c.draftView(d, v, dr)
+	if err != nil {
+		return "", err
+	}
+	if err := applicable(view); err != nil {
+		return "", err
+	}
+	_, diffSum := changeOf(d, dr, view)
+	return diffSum, nil
+}
+
+// ChangeDiff implements webapi.Drafts. A difference that is no longer
+// the one of the request is not shown: the person on the server sees
+// only a difference that approving it would apply.
+func (c *controller) ChangeDiff(account, diffSum string) (api.ChangeDiff, error) {
+	d := c.daemon()
+	v, err := c.draftVault(d)
+	if err != nil {
+		return api.ChangeDiff{Problem: api.ProblemNoStore}, nil //nolint:nilerr // the store is closed: the answer says so
+	}
+	dr, ok, err := v.cfgs.Draft(account)
+	if err != nil {
+		return api.ChangeDiff{}, err
+	}
+	if !ok {
+		return api.ChangeDiff{Problem: api.ProblemDraftChanged}, nil
+	}
+	view, err := c.draftView(d, v, dr)
+	if err != nil {
+		return api.ChangeDiff{}, err
+	}
+	changes, p := changeOf(d, dr, view)
+	diverged := slices.ContainsFunc(view.Entries, func(e api.DraftEntry) bool { return e.Diverged })
+	if p != diffSum || diverged {
+		return api.ChangeDiff{Problem: api.ProblemDraftChanged}, nil
+	}
+	out := api.ChangeDiff{Changes: changes}
+	switch {
+	case d.fileConfig().Web.Admin.ConsoleReadOnly:
+		out.Problem = api.ProblemReadOnly
+	case len(view.Errors) > 0:
+		out.Problem = api.ProblemDraftInvalid
+		for _, is := range view.Errors {
+			out.Errors = append(out.Errors, is.String())
+		}
+	}
+	return out, nil
 }
 
 // restoreValues puts back the values of the console and the draft after a
@@ -603,7 +786,8 @@ func (c *controller) ConsoleValues() ([]api.ConsoleValue, error) {
 	out := make([]api.ConsoleValue, 0, len(keys))
 	for _, key := range keys {
 		val := vals[key]
-		cv := api.ConsoleValue{Key: key, Value: val.Value, Changed: val.Changed.UTC(), By: val.By}
+		shown, _ := file.ShownValue(key, val.Value)
+		cv := api.ConsoleValue{Key: key, Value: shown, Changed: val.Changed.UTC(), By: val.By}
 		k, err := file.ConsoleKey(key)
 		cv.Applies = err == nil && !file.Web.Admin.ConsoleReadOnly && d.console.invalid == ""
 		if err == nil && k.Secret {

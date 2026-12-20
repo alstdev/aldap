@@ -66,6 +66,22 @@ func TestDrafts_PerAccount(t *testing.T) {
 	if changed.Digest() == a.Digest() {
 		t.Error("the digest does not name the values")
 	}
+	salted := a
+	if ok, err := salted.EnsureSalt(); !ok || err != nil || len(salted.Salt) != 32 {
+		t.Fatalf("salt = %q, %v, %v", salted.Salt, ok, err)
+	}
+	if ok, err := salted.EnsureSalt(); ok || err != nil {
+		t.Errorf("a second salt: %v, %v", ok, err)
+	}
+	if salted.Digest() == a.Digest() {
+		t.Error("the digest does not depend on the salt")
+	}
+	if err := c.PutDraft(salted); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, err := c.Draft("key-a"); err != nil || got.Salt != salted.Salt || got.Digest() != salted.Digest() {
+		t.Errorf("the salt is not kept: %q, %v", got.Salt, err)
+	}
 	swapped := Draft{Values: map[string]string{"a": `"b:1"`, "a:1": `"b"`}}
 	other := Draft{Values: map[string]string{"a": `"b"`, "a:1:\"b": `"`}}
 	if swapped.Digest() == other.Digest() {

@@ -455,7 +455,7 @@ func TestWebClient_AdminContract(t *testing.T) {
 	if err != nil || pm.State != core.PermitPending || len(pm.Code) != requestCodeLen || pm.Expires == nil || pm.Store {
 		t.Fatalf("request: %+v %v", pm, err)
 	}
-	if _, err := e.s.ApproveRequest(pm.Code, 0, "ipc"); err != nil {
+	if _, err := e.s.ApproveRequest(context.Background(), pm.Code, 0, "ipc"); err != nil {
 		t.Fatal(err)
 	}
 	if s, err := c.AdminSession(ctx, who); err != nil || !s.Permit.Active() || s.Permit.Until == nil {

@@ -33,6 +33,8 @@ type fakeDrafts struct {
 	// to the file.
 	applied map[string]string
 	reset   []string
+	// change is the request to apply the draft on the server.
+	change *core.ChangeRequest
 }
 
 // sampleDraftKeys are the keys of the tests of the draft.
@@ -56,14 +58,14 @@ func (d *fakeDrafts) digest() string { return fmt.Sprintf("digest-%d", d.version
 func (f *fakeCore) draftView() core.Draft {
 	d := &f.drafts
 	if len(d.values) == 0 {
-		return core.Draft{}
+		return core.Draft{Request: d.change}
 	}
 	c := d.changed
-	out := core.Draft{Exists: true, Changes: len(d.values), Started: &c, Changed: &c}
+	out := core.Draft{Exists: true, Changes: len(d.values), Started: &c, Changed: &c, Digest: d.digest(), Request: d.change}
 	if f.permit.state != core.PermitActive {
 		return out
 	}
-	out.Digest, out.Errors = d.digest(), d.invalid
+	out.Errors = d.invalid
 	for _, k := range slices.Sorted(maps.Keys(d.values)) {
 		info := d.keys[k]
 		e := core.DraftEntry{Key: k, Type: info.Type, Value: d.values[k], Current: info.Value, Origin: info.Origin, Secret: info.Secret,
@@ -232,6 +234,37 @@ func (f *fakeCore) AdminDraftApply(_ context.Context, who core.Caller, digest, c
 	d.applied, d.values = d.values, nil
 	return out, nil
 }
+
+func (f *fakeCore) AdminChangeRequest(_ context.Context, who core.Caller, digest, challenge, signature string) (core.ChangeRequest, error) {
+	if err := f.act(who, "draft-change "+digest, core.RoleAdmin, false); err != nil {
+		return core.ChangeRequest{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	d := &f.drafts
+	if !f.signedAction(challenge, signature, core.ActionChange, digest) {
+		return core.ChangeRequest{}, coreError(http.StatusForbidden, "action_unsigned")
+	}
+	switch {
+	case d.readOnly:
+		return core.ChangeRequest{}, coreError(http.StatusForbidden, "not_allowed")
+	case len(d.values) == 0:
+		return core.ChangeRequest{}, coreError(http.StatusNotFound, "not_found")
+	case digest != d.digest():
+		return core.ChangeRequest{}, coreError(http.StatusConflict, core.CodeDraftChanged)
+	case d.diverged:
+		return core.ChangeRequest{}, coreError(http.StatusConflict, core.CodeDraftDiverged)
+	case len(d.invalid) > 0:
+		return core.ChangeRequest{}, coreError(http.StatusConflict, core.CodeDraftInvalid)
+	}
+	if d.change == nil || d.change.State != core.ChangePending {
+		d.change = &core.ChangeRequest{State: core.ChangePending, Code: testChangeCode, Expires: testNow.Add(10 * time.Minute)}
+	}
+	return *d.change, nil
+}
+
+// testChangeCode is the code of the request to apply the draft.
+const testChangeCode = "WXYZ6789"
 
 func (f *fakeCore) AdminConfigReset(_ context.Context, who core.Caller, key string) error {
 	if err := f.act(who, "config-reset "+key, core.RoleAdmin, true); err != nil {

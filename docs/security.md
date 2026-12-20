@@ -233,7 +233,18 @@ findings of the audit and their tests are in [`AUDIT.md`](AUDIT.md), «Stage 25e
   Stage 34). Saving needs a session of the role `admin` only; applying needs the permission of the
   server, a fresh 2FA code and the signature of the key of the browser over the digest of the
   draft, so a draft changed after the page was shown is refused. The keys of the start are never
-  set from the console, and a critical change is refused until it can be confirmed on the server.
+  set from the console.
+- **A critical change is approved on the server** (SPEC §33.5, Stage 34). The keys that decide
+  where the directory is and how it is reached, what an application gives and how a person signs
+  in, the channels of events and notifications, TLS, the permissions of the console and the keys
+  of the vault are one list in the code (`internal/config`, `criticalKeys`). A draft with such a
+  key applies only by a request of the kind `change`: the browser signs the digest of the draft,
+  the core keeps the exact difference (the value in force and the value after for every key), and
+  `aldapctl request approve` on the IPC socket applies exactly it, once. A change of the draft
+  makes the request invalid; neither the permission of the session nor a token replaces it. A
+  secret appears in the difference as «set» or «replaced» only; a secret inside a value shows as
+  `***`, and `***` is never taken for a secret. The digest the console sees without the
+  permission is made with a random salt kept in the core, so it reveals no value.
   The value of a secret typed into a draft never comes back: not to the console, not to
   `aldapctl draft show`, not to an event. `console_read_only = true` switches off every value of
   the console without deleting it, and `aldapctl console reset` on the IPC socket removes them.

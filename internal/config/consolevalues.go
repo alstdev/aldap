@@ -11,6 +11,7 @@ package config
 // change.
 
 import (
+	"encoding"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +24,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/BurntSushi/toml"
+
+	"aldap/internal/secret"
 )
 
 // Classes of a key for the console.
@@ -129,12 +132,23 @@ var criticalKeys = []string{
 	"profile.<name>.proxy_protocol.*", "profile.<name>.listen", "profile.<name>.anonymous_bind",
 	"profile.<name>.client_bind.*",
 	// The addresses and accounts taken out of the limits, the lockdown
-	// and the reports of the detector, and the attributes an application
-	// gives: each lets an attacker work or read on after the session.
+	// and the reports of the detector: each lets an attacker work on
+	// after the session.
 	"ratelimit.allow_cidrs", "ratelimit.allow_accounts", "ratelimit.lockdown.allow_cidrs", "ratelimit.lockdown.allow_accounts",
 	"profile.<name>.ratelimit.allow_cidrs", "profile.<name>.ratelimit.allow_accounts",
 	"profile.<name>.ratelimit.lockdown.allow_cidrs", "profile.<name>.ratelimit.lockdown.allow_accounts",
-	"ids.client_ip_masked.ignore_cidrs", "profile.<name>.attrs.allow",
+	"ids.client_ip_masked.ignore_cidrs",
+	// What an application gives: the directory and the entries it reads,
+	// the attributes and how they are named, masked and made, and the
+	// members of its groups, by which applications grant access.
+	"profile.<name>.upstream", "profile.<name>.mock.file", "profile.<name>.bases", "profile.<name>.sources[]",
+	"profile.<name>.sources[].*", "profile.<name>.filter", "profile.<name>.exclude_filter", "profile.<name>.attrs.*",
+	"profile.<name>.groups.<name>.members.*",
+	// How a person signs in to an application: the mode, the passwords
+	// it takes, the second factor and who may bind.
+	"profile.<name>.mode", "profile.<name>.auth", "profile.<name>.password", "profile.<name>.app_password",
+	"profile.<name>.second_factor", "profile.<name>.totp_reuse_window", "profile.<name>.transition_until",
+	"profile.<name>.user_bind.*",
 	// Where ALDAP sends data: channels of notifications, receivers of
 	// events, the address in the links it sends to people.
 	"notify.channel[]", "notify.channel[].*", "events.webhook[]", "events.webhook[].*", "events.syslog.*",
@@ -390,18 +404,91 @@ func (c *Config) KeyValue(key string) (string, error) {
 	var w keyWalk
 	var out []byte
 	err = w.walk(reflect.ValueOf(c).Elem(), key, "", func(v reflect.Value) error {
-		if v.Kind() == reflect.Pointer {
-			if v.IsNil() {
-				out = []byte("null")
-				return nil
-			}
-			v = v.Elem()
-		}
 		var err error
-		out, err = json.Marshal(v.Interface())
+		out, err = valueJSON(v)
 		return err
 	})
 	return string(out), err
+}
+
+// valueJSON is the JSON text of a value with the names of the file: a
+// table has the keys of TOML, without the ones left at their zero value,
+// and every secret is secret.Redacted.
+func valueJSON(v reflect.Value) ([]byte, error) {
+	tree, err := jsonTree(v, 0)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(tree)
+}
+
+// textMarshaler is the type of a value that writes itself as text.
+var textMarshaler = reflect.TypeFor[encoding.TextMarshaler]()
+
+func jsonTree(v reflect.Value, depth int) (any, error) {
+	if depth > 16 {
+		return nil, fmt.Errorf("%w: nested too deep", ErrValue)
+	}
+	if v.Kind() == reflect.Pointer {
+		if v.IsNil() {
+			return nil, nil
+		}
+		v = v.Elem()
+	}
+	if v.Type().Implements(textMarshaler) || v.Type().Implements(reflect.TypeFor[json.Marshaler]()) {
+		b, err := json.Marshal(v.Interface())
+		return json.RawMessage(b), err
+	}
+	switch v.Kind() {
+	case reflect.Struct:
+		return jsonStruct(v, depth)
+	case reflect.Slice, reflect.Array:
+		if v.Kind() == reflect.Slice && v.IsNil() {
+			return []any{}, nil
+		}
+		out := make([]any, v.Len())
+		for i := range v.Len() {
+			e, err := jsonTree(v.Index(i), depth+1)
+			if err != nil {
+				return nil, err
+			}
+			out[i] = e
+		}
+		return out, nil
+	case reflect.Map:
+		out := make(map[string]any, v.Len())
+		for iter := v.MapRange(); iter.Next(); {
+			e, err := jsonTree(iter.Value(), depth+1)
+			if err != nil {
+				return nil, err
+			}
+			out[fmt.Sprint(iter.Key().Interface())] = e
+		}
+		return out, nil
+	default:
+		b, err := json.Marshal(v.Interface())
+		return json.RawMessage(b), err
+	}
+}
+
+// jsonStruct is the tree of a table: its keys by the names of the file,
+// without the keys that are not set.
+func jsonStruct(v reflect.Value, depth int) (any, error) {
+	out := map[string]any{}
+	t := v.Type()
+	for i := range t.NumField() {
+		f := t.Field(i)
+		name, _, _ := strings.Cut(f.Tag.Get("toml"), ",")
+		if !f.IsExported() || name == "" || name == "-" || v.Field(i).IsZero() {
+			continue
+		}
+		e, err := jsonTree(v.Field(i), depth+1)
+		if err != nil {
+			return nil, err
+		}
+		out[name] = e
+	}
+	return out, nil
 }
 
 // WithConsoleValues returns a copy of c with the values of the console on
@@ -459,6 +546,115 @@ func (c *Config) DecodeConsoleValue(key, text string) error {
 		_, err := decodeConsoleValue(v.Type(), text)
 		return err
 	})
+}
+
+// holdsSecret reports a type that is a secret or has one inside: a
+// table, a list or an array of tables with a key of the type secret.
+func holdsSecret(t reflect.Type) bool { return holdsSecretAt(t, 0) }
+
+func holdsSecretAt(t reflect.Type, depth int) bool {
+	if t == inlineType {
+		return true
+	}
+	if depth > 8 {
+		return false
+	}
+	switch t.Kind() {
+	case reflect.Pointer, reflect.Slice, reflect.Array, reflect.Map:
+		return holdsSecretAt(t.Elem(), depth+1)
+	case reflect.Struct:
+		for i := range t.NumField() {
+			if f := t.Field(i); f.IsExported() && holdsSecretAt(f.Type, depth+1) {
+				return true
+			}
+		}
+		return false
+	default:
+		return false
+	}
+}
+
+// redactedSecret reports a secret in v given as secret.Redacted: the
+// text that stands for a hidden secret is never a secret.
+func redactedSecret(v reflect.Value, depth int) bool {
+	if v.Type() == inlineType {
+		return v.String() == secret.Redacted
+	}
+	if depth > 8 {
+		return false
+	}
+	switch v.Kind() {
+	case reflect.Pointer:
+		return !v.IsNil() && redactedSecret(v.Elem(), depth+1)
+	case reflect.Slice, reflect.Array:
+		for i := range v.Len() {
+			if redactedSecret(v.Index(i), depth+1) {
+				return true
+			}
+		}
+	case reflect.Map:
+		for iter := v.MapRange(); iter.Next(); {
+			if redactedSecret(iter.Value(), depth+1) {
+				return true
+			}
+		}
+	case reflect.Struct:
+		for i := range v.NumField() {
+			if v.Type().Field(i).IsExported() && redactedSecret(v.Field(i), depth+1) {
+				return true
+			}
+		}
+	default:
+	}
+	return false
+}
+
+// SecretSet reports whether the secret key has a value in c: given
+// inline, or by its _file or _env key.
+func (c *Config) SecretSet(key string) bool {
+	set := false
+	var w keyWalk
+	if err := w.walk(reflect.ValueOf(c).Elem(), key, "", func(v reflect.Value) error {
+		set = !v.IsZero() && (v.Kind() != reflect.Map || v.Len() > 0)
+		return nil
+	}); err != nil {
+		return false
+	}
+	for _, suffix := range []string{"_file", "_env"} {
+		if v, err := c.KeyValue(key + suffix); err == nil && v != "" && v != `""` && v != "null" {
+			set = true
+		}
+	}
+	return set
+}
+
+// ShownValue is the text of a value of the console of key as the console
+// and the server may see it. A value that is a secret or holds secrets
+// inside is decoded and written again, every secret as secret.Redacted;
+// holds reports it. A value that cannot be decoded, or of a key c does
+// not have, shows nothing.
+func (c *Config) ShownValue(key, text string) (shown string, holds bool) {
+	var w keyWalk
+	err := w.walk(reflect.ValueOf(c).Elem(), key, "", func(v reflect.Value) error {
+		if holds = holdsSecret(v.Type()); !holds {
+			shown = text
+			return nil
+		}
+		nv, err := decodeConsoleValue(v.Type(), text)
+		if err != nil {
+			return err
+		}
+		b, err := valueJSON(nv)
+		if err != nil {
+			return err
+		}
+		shown = string(b)
+		return nil
+	})
+	if err != nil {
+		return "", holds
+	}
+	return shown, holds
 }
 
 // SameConsoleValue reports whether text is the value key has in c: a
@@ -519,6 +715,9 @@ func decodeConsoleValue(t reflect.Type, text string) (reflect.Value, error) {
 			keys = append(keys, strings.TrimPrefix(k.String(), "v."))
 		}
 		return reflect.Value{}, fmt.Errorf("%w: %s", ErrUnknownKey, strings.Join(keys, ", "))
+	}
+	if holdsSecret(t) && redactedSecret(holder.Elem().Field(0), 0) {
+		return reflect.Value{}, fmt.Errorf("%w: %s stands for a hidden secret: type the secret itself, or give it by its _file or _env key", ErrValue, secret.Redacted)
 	}
 	return holder.Elem().Field(0), nil
 }

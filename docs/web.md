@@ -263,11 +263,17 @@ Everything typed for the configuration goes into the draft of the account, kept 
   same without the script and shows the page again with what was typed. After the permission
   ended «Save» still keeps the draft, says so and offers the request; nothing typed is lost.
 - «Draft of changes» (`/settings/draft`) shows, without the permission, only the number of changes and when
-  the draft changed, with «Delete the draft». With the permission it shows each key with the value
+  the draft changed, with «Ask to apply on the server» and «Delete the draft». With the permission it shows each key with the value
   typed and the value in force, the findings of the check, the keys that changed in force since
   they entered the draft (with «Keep the values of the draft»), and «Apply». Applying asks for a fresh
   2FA code, and the script signs the digest of the draft with the key of the browser; without the
-  script the draft is not applied. A critical change is not applied from the console.
+  script the draft is not applied. A draft with a critical change has «Ask to apply on the server»
+  instead of «Apply» (SPEC §33.5).
+- «Ask to apply on the server» needs no permission: the script signs the digest of the draft, and
+  the page shows the code of the request and the command `aldapctl request approve <code>` for the
+  server administrator, who sees the exact difference with `request show`. Then the page says
+  whether the draft was applied, the request was rejected, or the draft changed after the request
+  and it is no longer valid; a changed draft is asked for again.
 - A key set by the console shows the origin «Console» and «Return to the value of the file».
 
 | Page | Address | Shows |
@@ -291,7 +297,7 @@ Everything typed for the configuration goes into the draft of the account, kept 
 | Settings | `/settings` | the values in force, for the role `admin` as a form: lifetime of one-time links; in `vault` and `standalone` also the password policy, the password generator, the texts of the password page and the address of its terms of use (`https://` only), and the state of the NT hashes, read-only (`docs/vault.md` «NT hashes»); in `vault` and `standalone`, unless `breached_check = "off"`, the policy also has the links to the lists of breached passwords (one per line), the hours between downloads and the entries taken of each list, and under the form the state of each list by its number and site, never its link, with «Download now» for the role `admin` (`docs/vault.md`); the policy also has what a sign-in with a password from the list of breached passwords does (accept it and ask for a new password, or accept it without a warning; while the configuration file asks for a new password at once, the page shows that without a field), the age of the main password and of the console password and how long before the end the warning starts, in days (0 for no limit), and a limit that is on carries the warning of NIST SP 800-63B-4 against regular changes; in `vault` and `standalone` also «Personal data»: the name of the data controller, the contact for questions about personal data and the terms in days, each with its bounds |
 | Configuration of the service | `/settings/config` | for the role `admin`, with the server permission only: the findings of the check of the configuration (errors and warnings), then every key by its table with its value, its origin (file, environment, console, default when absent) and «Change» for a key the console sets; a secret shows «Set». Without the permission the page explains it and asks for it |
 | Change of a key | `/settings/config/edit?key=<key>` | for the role `admin`, with the server permission: the field of the value with its hint, whether the key is critical or applies after a restart, the value in force and its origin, «Save», «Take out of the draft» and, for a value of the console, «Return to the value of the file». After «Save» without the permission: the field with what was typed and the request |
-| Draft of changes | `/settings/draft` | for the role `admin`: without the permission the number of changes, when the draft changed and «Delete the draft»; with it each key with the value typed and in force, the findings of the check, the keys changed in force since, and «Apply» |
+| Draft of changes | `/settings/draft` | for the role `admin`: without the permission the number of changes, when the draft changed, «Ask to apply on the server» and «Delete the draft»; with it each key with the value typed and in force, the findings of the check, the keys changed in force since, and «Apply» or, with a critical change, «Ask to apply on the server»; the code of a request and the command for the server while it waits, then its answer |
 | Data processing notice | `/privacy/notice` | in `vault` and `standalone`, for the role `admin`, under the menu item «Personal data»: the version in force and how many people read it, why it is out of date, the draft texts in Ukrainian and English, the parts that the service fills in itself, the publication of the next version and the export of the records of who read which version |
 | Preview of the notice | `/privacy/notice/preview?lang=uk\|en` | the next version of the notice as people will see it, in the chosen language |
 | Data requests | `/privacy/requests`, `?state=closed` | in `vault` and `standalone`, for the role `admin`, the first tab of «Personal data»: the requests waiting for an answer with the terms to consider and to fulfill (a term that is near or passed is marked), or the closed ones with the decision; the button to register a written request |

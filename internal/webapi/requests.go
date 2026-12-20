@@ -1,15 +1,19 @@
 package webapi
 
 // This file: the requests of the admin console for a permission of the
-// server and the permissions themselves (SPEC §33.4). A console session
-// of the role admin asks; the core gives the request a code; only
-// aldapctl request approve <code> on the IPC socket answers it. The
-// permission belongs to the session that asked: its address and its key
-// of the browser come with it, and it ends with the session, with
-// permit_max, with revoke and with the process. Requests and permissions
-// live in memory only.
+// server and the permissions themselves (SPEC §33.4, §33.5). A console
+// session of the role admin asks; the core gives the request a code; only
+// aldapctl request approve <code> on the IPC socket answers it. A request
+// of the kind session gives a permission that belongs to the session
+// that asked: its address and its key of the browser come with it, and
+// it ends with the session, with permit_max, with revoke and with the
+// process. A request of the kind change applies the draft of the account
+// exactly as the core shows its difference, once; a change of the draft
+// or of a value in force of one of its keys makes it invalid. Requests
+// and permissions live in memory only.
 
 import (
+	"context"
 	"crypto/subtle"
 	"errors"
 	"fmt"
@@ -47,11 +51,19 @@ const (
 	RequestRejected = "rejected"
 	RequestRevoked  = "revoked"
 	RequestExpired  = "expired"
+	// RequestInvalidated: the draft of a request of the kind change, or
+	// a value in force of one of its keys, changed, or applying it
+	// failed; it can no longer be approved.
+	RequestInvalidated = "invalidated"
 )
 
-// actionRequest is the action the browser signs to create a request; the
-// digest names its kind.
+// actionRequest is the action the browser signs to create a request of
+// the kind session; the digest names the kind.
 const actionRequest = "request"
+
+// actionChange is the action the browser signs to create a request of
+// the kind change; the digest is the digest of the draft.
+const actionChange = "change"
 
 // serverRequest is one request of a console session.
 type serverRequest struct {
@@ -66,10 +78,16 @@ type serverRequest struct {
 	signedIn time.Time
 	created  time.Time
 	expires  time.Time
-	// state is api.RequestPending, RequestApproved or RequestRejected.
+	// state is api.RequestPending, RequestApproved, RequestRejected or,
+	// for a request of the kind change, RequestInvalid.
 	state string
 	// until is the end of the permission of an approved request.
 	until time.Time
+	// digest is the digest of the draft of a request of the kind change
+	// the browser signed; print names its difference (Drafts).
+	digest, diffSum string
+	// busy marks a request of the kind change being applied.
+	busy bool
 }
 
 // view renders r for the IPC socket; full names the whole code.
@@ -79,7 +97,7 @@ func (r *serverRequest) view(full bool) api.ServerRequest {
 	if full {
 		v.Code = r.code
 	}
-	if r.state == api.RequestApproved {
+	if r.state == api.RequestApproved && r.kind == api.RequestSession {
 		u := r.until.UTC()
 		v.Until = &u
 	}
@@ -139,8 +157,10 @@ func (t *sessions) findLocked(code string) *serverRequest {
 }
 
 // ask creates a request of kind for the session of sid or returns the
-// one it waits for already: a second click makes no second request.
-func (t *sessions) ask(sid [32]byte, kind string, now time.Time) (*serverRequest, []requestNote, error) {
+// one it waits for already: a second click makes no second request. A
+// request of the kind change names the digest of the draft and the print
+// of its difference; one for another print makes the earlier one invalid.
+func (t *sessions) ask(sid [32]byte, kind, digest, diffSum string, now time.Time) (*serverRequest, []requestNote, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	notes := t.expireLocked(now)
@@ -154,7 +174,12 @@ func (t *sessions) ask(sid [32]byte, kind string, now time.Time) (*serverRequest
 			continue
 		}
 		if r.s == s && r.kind == kind {
-			return r, notes, nil
+			if r.diffSum == diffSum || r.busy {
+				return r, notes, nil
+			}
+			r.state, r.expires = api.RequestInvalid, now.Add(requestTTL)
+			notes = append(notes, requestNote{action: RequestInvalidated, kind: r.kind, account: r.account, ip: r.ip})
+			continue
 		}
 		if r.key == s.key {
 			pending++
@@ -163,23 +188,38 @@ func (t *sessions) ask(sid [32]byte, kind string, now time.Time) (*serverRequest
 	if pending >= maxRequestsPerAccount || t.pendingLocked() >= maxRequests {
 		return nil, notes, errTooManyRequests
 	}
-	// A rejected request of the session makes way for the new one.
+	t.answeredLocked(s, kind)
+	code, err := t.codeLocked()
+	if err != nil {
+		return nil, notes, err
+	}
+	r := &serverRequest{code: code, kind: kind, s: s, account: s.account, key: s.key, role: s.role, ip: s.ip,
+		signedIn: s.created, created: now, expires: now.Add(requestTTL), state: api.RequestPending, digest: digest, diffSum: diffSum}
+	t.reqs[code] = r
+	return r, append(notes, requestNote{action: RequestCreated, kind: kind, account: r.account, ip: r.ip, by: r.account}), nil
+}
+
+// answeredLocked removes the answers that make way for a new request of
+// the session: a rejected request, and any answered request of the kind
+// change.
+func (t *sessions) answeredLocked(s *session, kind string) {
 	for code, r := range t.reqs {
-		if r.s == s && r.state == api.RequestRejected {
+		if r.s == s && r.kind == kind && (r.state == api.RequestRejected || kind == api.RequestChange && r.state != api.RequestPending) {
 			delete(t.reqs, code)
 		}
 	}
+}
+
+// codeLocked returns a code no request has.
+func (t *sessions) codeLocked() (string, error) {
 	code, err := newCode(t.rand)
 	for err == nil && t.reqs[code] != nil {
 		code, err = newCode(t.rand)
 	}
 	if err != nil {
-		return nil, notes, fmt.Errorf("webapi: code of a request: %w", err)
+		return "", fmt.Errorf("webapi: code of a request: %w", err)
 	}
-	r := &serverRequest{code: code, kind: kind, s: s, account: s.account, key: s.key, role: s.role, ip: s.ip,
-		signedIn: s.created, created: now, expires: now.Add(requestTTL), state: api.RequestPending}
-	t.reqs[code] = r
-	return r, append(notes, requestNote{action: RequestCreated, kind: kind, account: r.account, ip: r.ip, by: r.account}), nil
+	return code, nil
 }
 
 func (t *sessions) pendingLocked() int {
@@ -198,18 +238,23 @@ func (t *sessions) pendingLocked() int {
 func (t *sessions) expireLocked(now time.Time) []requestNote {
 	var notes []requestNote
 	for code, r := range t.reqs {
+		if r.busy {
+			// A request being applied ends with its answer.
+			continue
+		}
 		live := t.live(r.s) && !t.expired(r.s, now)
-		switch r.state {
-		case api.RequestPending:
+		switch {
+		case r.state == api.RequestPending:
 			if !now.Before(r.expires) || !live {
 				delete(t.reqs, code)
 				notes = append(notes, requestNote{action: RequestExpired, kind: r.kind, account: r.account, ip: r.ip})
 			}
-		case api.RequestRejected:
+		case r.state == api.RequestRejected || r.state == api.RequestInvalid || r.kind == api.RequestChange:
+			// An answer stays for the session to see until its time.
 			if !now.Before(r.expires) || !live {
 				delete(t.reqs, code)
 			}
-		case api.RequestApproved:
+		case r.state == api.RequestApproved:
 			if !now.Before(r.until) || !live {
 				t.endPermitLocked(r)
 				notes = append(notes, requestNote{action: RequestExpired, kind: r.kind, account: r.account, ip: r.ip})
@@ -236,8 +281,10 @@ func (t *sessions) approve(code string, d, maxPermit time.Duration, now time.Tim
 	switch {
 	case r == nil:
 		return nil, notes, fmt.Errorf("request: %w", api.ErrNotFound)
-	case r.state != api.RequestPending:
+	case r.state != api.RequestPending || r.busy:
 		return nil, notes, fmt.Errorf("request %s…: %w", r.code[:requestCodeShown], api.ErrAnswered)
+	case r.kind != api.RequestSession:
+		return nil, notes, fmt.Errorf("%w: request %s… is not of the kind session", api.ErrBadRequest, r.code[:requestCodeShown])
 	case d > maxPermit:
 		return nil, notes, fmt.Errorf("%w: for is longer than [web.admin] permit_max (%s)", api.ErrBadRequest, maxPermit)
 	}
@@ -262,7 +309,7 @@ func (t *sessions) reject(code string, now time.Time) (*serverRequest, []request
 	switch {
 	case r == nil:
 		return nil, notes, fmt.Errorf("request: %w", api.ErrNotFound)
-	case r.state != api.RequestPending:
+	case r.state != api.RequestPending || r.busy:
 		return nil, notes, fmt.Errorf("request %s…: %w", r.code[:requestCodeShown], api.ErrAnswered)
 	}
 	// The session sees the answer until the request would have expired.
@@ -279,8 +326,8 @@ func (t *sessions) revoke(code string, now time.Time) (*serverRequest, []request
 	switch {
 	case r == nil:
 		return nil, notes, fmt.Errorf("request: %w", api.ErrNotFound)
-	case r.state != api.RequestApproved:
-		return nil, notes, fmt.Errorf("%w: request %s… has no permission to revoke; reject it", api.ErrBadRequest, r.code[:requestCodeShown])
+	case r.state != api.RequestApproved || r.kind != api.RequestSession:
+		return nil, notes, fmt.Errorf("%w: request %s… has no permission to revoke; reject it while it waits for an answer", api.ErrBadRequest, r.code[:requestCodeShown])
 	}
 	t.endPermitLocked(r)
 	return r, append(notes, requestNote{action: RequestRevoked, kind: r.kind, account: r.account, ip: r.ip}), nil
@@ -292,10 +339,12 @@ func (t *sessions) revokeAll(now time.Time) []requestNote {
 	defer t.mu.Unlock()
 	notes := t.expireLocked(now)
 	for _, r := range t.reqs {
-		switch r.state {
-		case api.RequestApproved:
+		switch {
+		case r.busy:
+			continue
+		case r.state == api.RequestApproved && r.kind == api.RequestSession:
 			t.endPermitLocked(r)
-		case api.RequestPending:
+		case r.state == api.RequestPending:
 			delete(t.reqs, r.code)
 		default:
 			continue
@@ -329,20 +378,98 @@ func (t *sessions) requestList(now time.Time) ([]api.ServerRequest, []requestNot
 	return out, notes
 }
 
-// request returns the request of the full code.
-func (t *sessions) request(code string, now time.Time) (api.ServerRequest, []requestNote, error) {
+// request returns a copy of the request of the full code.
+func (t *sessions) request(code string, now time.Time) (serverRequest, []requestNote, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	notes := t.expireLocked(now)
 	r := t.findLocked(code)
 	if r == nil {
-		return api.ServerRequest{}, notes, fmt.Errorf("request: %w", api.ErrNotFound)
+		return serverRequest{}, notes, fmt.Errorf("request: %w", api.ErrNotFound)
 	}
-	return r.view(true), notes, nil
+	return *r, notes, nil
 }
 
-// ownRequest returns the newest request of the session of sid that is
-// not approved: the console shows its code or its refusal.
+// claimChange marks the request of the kind change of code as being
+// applied and returns a copy of it: a second approve or a reject waits
+// for nothing and is refused.
+func (t *sessions) claimChange(code string, now time.Time) (serverRequest, []requestNote, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	notes := t.expireLocked(now)
+	r := t.findLocked(code)
+	switch {
+	case r == nil:
+		return serverRequest{}, notes, fmt.Errorf("request: %w", api.ErrNotFound)
+	case r.state != api.RequestPending || r.busy:
+		return serverRequest{}, notes, fmt.Errorf("request %s…: %w", r.code[:requestCodeShown], api.ErrAnswered)
+	case r.kind != api.RequestChange:
+		return serverRequest{}, notes, fmt.Errorf("%w: request %s… is not of the kind change", api.ErrBadRequest, r.code[:requestCodeShown])
+	}
+	r.busy = true
+	return *r, notes, nil
+}
+
+// finishChange answers the request of the kind change of code after it
+// was applied (ok) or refused: either way it is answered, and the session
+// sees the answer for requestTTL.
+func (t *sessions) finishChange(code string, ok bool, now time.Time) (api.ServerRequest, []requestNote) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	r := t.reqs[code]
+	if r == nil {
+		return api.ServerRequest{}, nil
+	}
+	r.busy, r.expires = false, now.Add(requestTTL)
+	action := RequestApproved
+	r.state = api.RequestApproved
+	if !ok {
+		action, r.state = RequestInvalidated, api.RequestInvalid
+	}
+	return r.view(true), []requestNote{{action: action, kind: r.kind, account: r.account, ip: r.ip}}
+}
+
+// invalidateChanges makes the requests of the kind change of the account
+// of key that wait for an answer invalid, but those for the draft of
+// digest (empty: every one): the draft changed.
+func (t *sessions) invalidateChanges(key, digest string, now time.Time) []requestNote {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var notes []requestNote
+	for _, r := range t.reqs {
+		if r.kind != api.RequestChange || r.key != key || r.state != api.RequestPending || r.busy || digest != "" && r.digest == digest {
+			continue
+		}
+		r.state, r.expires = api.RequestInvalid, now.Add(requestTTL)
+		notes = append(notes, requestNote{action: RequestInvalidated, kind: r.kind, account: r.account, ip: r.ip})
+	}
+	return notes
+}
+
+// changeOf returns what the session of sid sees of its newest request of
+// the kind change; nil without one.
+func (t *sessions) changeOf(sid [32]byte, now time.Time) *api.ChangeRequest {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	s, ok := t.m[sid]
+	if !ok {
+		return nil
+	}
+	var out *serverRequest
+	for _, r := range t.reqs {
+		if r.s == s && r.kind == api.RequestChange && now.Before(r.expires) && (out == nil || r.created.After(out.created)) {
+			out = r
+		}
+	}
+	if out == nil {
+		return nil
+	}
+	return &api.ChangeRequest{State: out.state, Code: out.code, Expires: out.expires.UTC()}
+}
+
+// ownRequest returns the newest request of the kind session of the
+// session of sid that is not approved: the console shows its code or its
+// refusal.
 func (t *sessions) ownRequest(sid [32]byte) *serverRequest {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -352,7 +479,7 @@ func (t *sessions) ownRequest(sid [32]byte) *serverRequest {
 	}
 	var out *serverRequest
 	for _, r := range t.reqs {
-		if r.s == s && r.state != api.RequestApproved && (out == nil || r.created.After(out.created)) {
+		if r.s == s && r.kind == api.RequestSession && r.state != api.RequestApproved && (out == nil || r.created.After(out.created)) {
 			out = r
 		}
 	}
@@ -443,9 +570,12 @@ func (s *Server) permitOf(sess *session, sid [32]byte, now time.Time) *Permit {
 
 // RequestCreate is the body of POST /v1/web/admin/requests: the kind of
 // the request and the signature of the browser over a challenge that
-// names it (action "request", digest the kind).
+// names it: for the kind session the action "request" and the digest
+// "session", for the kind change the action "change" and the digest of
+// the draft, which Digest repeats.
 type RequestCreate struct {
-	Kind string `json:"kind"`
+	Kind   string `json:"kind"`
+	Digest string `json:"digest,omitempty"`
 	ActionProof
 }
 
@@ -454,26 +584,66 @@ func (s *Server) handleRequestCreate(w http.ResponseWriter, r *http.Request, c *
 	if !decode(w, r, &req) {
 		return
 	}
-	if req.Kind != api.RequestSession {
-		writeError(w, http.StatusBadRequest, "bad_request", "kind must be session")
+	switch req.Kind {
+	case api.RequestSession:
+		if err := s.checkAction(c, actionRequest, req.Kind, req.ActionProof); err != nil {
+			s.actionRefused(w, err)
+			return
+		}
+		now := s.o.Now()
+		if !s.askOK(w, c, req.Kind, "", "", now) {
+			return
+		}
+		writeJSON(w, s.permitOf(c.sess, c.sid, now))
+	case api.RequestChange:
+		s.askChange(w, c, req)
+	default:
+		writeError(w, http.StatusBadRequest, "bad_request", "kind must be session or change")
+	}
+}
+
+// askChange creates a request of the kind change for the draft of the
+// session's account: the draft the browser signed, applicable as it is
+// but for its critical changes (SPEC §33.5). No permission of the server
+// is needed for it.
+func (s *Server) askChange(w http.ResponseWriter, c *call, req RequestCreate) {
+	dr, ok := s.drafts(w)
+	if !ok {
 		return
 	}
-	if err := s.checkAction(c, actionRequest, req.Kind, req.ActionProof); err != nil {
+	if req.Digest == "" || len(req.Digest) > maxDigestLen {
+		writeError(w, http.StatusBadRequest, "bad_request", "digest is required")
+		return
+	}
+	if err := s.checkAction(c, actionChange, req.Digest, req.ActionProof); err != nil {
 		s.actionRefused(w, err)
 		return
 	}
+	diffSum, err := dr.PrepareChange(c.sess.key, req.Digest)
+	if err != nil {
+		s.draftError(w, err)
+		return
+	}
 	now := s.o.Now()
-	_, notes, err := s.sessions.ask(c.sid, req.Kind, now)
+	if !s.askOK(w, c, api.RequestChange, req.Digest, diffSum, now) {
+		return
+	}
+	writeJSON(w, s.sessions.changeOf(c.sid, now))
+}
+
+// askOK creates the request and answers a refusal.
+func (s *Server) askOK(w http.ResponseWriter, c *call, kind, digest, diffSum string, now time.Time) bool {
+	_, notes, err := s.sessions.ask(c.sid, kind, digest, diffSum, now)
 	s.emitRequests(notes)
 	switch {
 	case errors.Is(err, errTooManyRequests):
 		writeError(w, http.StatusTooManyRequests, "too_many_requests", "too many requests wait for an answer; ask again later")
-		return
+		return false
 	case err != nil:
 		writeError(w, http.StatusUnauthorized, "session_required", "sign in again")
-		return
+		return false
 	}
-	writeJSON(w, s.permitOf(c.sess, c.sid, now))
+	return true
 }
 
 // actionRefused answers a refused signature of an action.
@@ -492,22 +662,72 @@ func (s *Server) ServerRequests() []api.ServerRequest {
 	return out
 }
 
-// ServerRequest implements api.ServerRequests.
+// ServerRequest implements api.ServerRequests: a request of the kind
+// change that waits for an answer comes with the difference the core
+// makes of its draft now, and why it cannot be approved, if it cannot.
 func (s *Server) ServerRequest(code string) (api.ServerRequest, error) {
-	out, notes, err := s.sessions.request(code, s.o.Now())
+	r, notes, err := s.sessions.request(code, s.o.Now())
 	s.emitRequests(notes)
-	return out, err
+	if err != nil {
+		return api.ServerRequest{}, err
+	}
+	out := r.view(true)
+	if r.kind != api.RequestChange || r.state != api.RequestPending || r.busy {
+		return out, nil
+	}
+	diff := api.ChangeDiff{Problem: api.ProblemNoStore}
+	if s.o.Drafts != nil {
+		if diff, err = s.o.Drafts.ChangeDiff(r.key, r.diffSum); err != nil {
+			return api.ServerRequest{}, err
+		}
+	}
+	out.Diff = &diff
+	return out, nil
 }
 
 // ApproveRequest implements api.ServerRequests.
-func (s *Server) ApproveRequest(code string, d time.Duration, by string) (api.ServerRequest, error) {
-	st := s.state.Load()
-	r, notes, err := s.sessions.approve(code, d, st.permitMax, s.o.Now())
+func (s *Server) ApproveRequest(ctx context.Context, code string, d time.Duration, by string) (api.ServerRequest, error) {
+	now := s.o.Now()
+	r, notes, err := s.sessions.request(code, now)
 	s.emitBy(notes, by)
 	if err != nil {
 		return api.ServerRequest{}, err
 	}
-	return r.view(true), nil
+	if r.kind == api.RequestChange {
+		return s.approveChange(ctx, code, d, by)
+	}
+	st := s.state.Load()
+	got, notes, err := s.sessions.approve(code, d, st.permitMax, now)
+	s.emitBy(notes, by)
+	if err != nil {
+		return api.ServerRequest{}, err
+	}
+	return got.view(true), nil
+}
+
+// approveChange applies the draft of a request of the kind change, once:
+// the draft and the values in force of its keys must be the ones its
+// difference was made of; a refusal makes the request invalid.
+func (s *Server) approveChange(ctx context.Context, code string, d time.Duration, by string) (api.ServerRequest, error) {
+	if d != 0 {
+		return api.ServerRequest{}, fmt.Errorf("%w: for applies to a request of the kind session", api.ErrBadRequest)
+	}
+	if s.o.Drafts == nil {
+		return api.ServerRequest{}, api.ErrNoStore
+	}
+	r, notes, err := s.sessions.claimChange(code, s.o.Now())
+	s.emitBy(notes, by)
+	if err != nil {
+		return api.ServerRequest{}, err
+	}
+	applied, aerr := s.o.Drafts.ApplyChange(ctx, r.key, r.diffSum, r.account, r.ip)
+	out, notes := s.sessions.finishChange(r.code, aerr == nil, s.o.Now())
+	s.emitBy(notes, by)
+	if aerr != nil {
+		return api.ServerRequest{}, aerr
+	}
+	out.Applied, out.Restart = applied.Keys, applied.Restart
+	return out, nil
 }
 
 // RejectRequest implements api.ServerRequests.

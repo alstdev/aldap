@@ -196,8 +196,11 @@ func TestRequests_Unsigned(t *testing.T) {
 			t.Errorf("%s: %d %s", name, r.status, r.body)
 		}
 	}
-	if r := e.as(l, http.MethodPost, "requests", RequestCreate{Kind: "change", ActionProof: signed(actionRequest, "change")}); r.status != http.StatusBadRequest {
-		t.Errorf("kind change: %d %s", r.status, r.body)
+	if r := e.as(l, http.MethodPost, "requests", RequestCreate{Kind: "change", Digest: "d1", ActionProof: signed(actionRequest, "change")}); r.status != http.StatusConflict || r.code() != "no_store" {
+		t.Errorf("kind change without the store: %d %s", r.status, r.body)
+	}
+	if r := e.as(l, http.MethodPost, "requests", RequestCreate{Kind: "other", ActionProof: signed(actionRequest, "other")}); r.status != http.StatusBadRequest {
+		t.Errorf("kind other: %d %s", r.status, r.body)
 	}
 	if n := len(e.requestEvents(RequestCreated)); n != 0 {
 		t.Fatalf("%d requests created", n)
@@ -267,7 +270,7 @@ func TestRequests_Expire(t *testing.T) {
 	if n := len(e.s.ServerRequests()); n != 0 {
 		t.Fatalf("%d requests after the time", n)
 	}
-	if _, err := e.s.ApproveRequest(code, 0, "ipc"); !errors.Is(err, api.ErrNotFound) {
+	if _, err := e.s.ApproveRequest(context.Background(), code, 0, "ipc"); !errors.Is(err, api.ErrNotFound) {
 		t.Fatalf("approve an expired request: %v", err)
 	}
 	if p := e.permitOfSession(ls[0]); p.State != PermitNone || p.Code != "" {
@@ -287,19 +290,19 @@ func TestRequests_Approve(t *testing.T) {
 	}
 	for name, c := range map[string]string{"prefix": code[:requestCodeShown], "seven": code[:7], "unknown": strings.Repeat("A", 8),
 		"longer": code + "A", "empty": ""} {
-		if _, err := e.s.ApproveRequest(c, 0, "ipc"); !errors.Is(err, api.ErrNotFound) {
+		if _, err := e.s.ApproveRequest(context.Background(), c, 0, "ipc"); !errors.Is(err, api.ErrNotFound) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if _, err := e.s.ApproveRequest(code, time.Hour+time.Second, "ipc"); !errors.Is(err, api.ErrBadRequest) {
+	if _, err := e.s.ApproveRequest(context.Background(), code, time.Hour+time.Second, "ipc"); !errors.Is(err, api.ErrBadRequest) {
 		t.Fatalf("--for beyond permit_max: %v", err)
 	}
 	typed := strings.ToLower(code[:4] + "-" + code[4:])
-	v, err := e.s.ApproveRequest(typed, 20*time.Minute, "ipc")
+	v, err := e.s.ApproveRequest(context.Background(), typed, 20*time.Minute, "ipc")
 	if err != nil || v.State != api.RequestApproved || v.Until == nil || !v.Until.Equal(e.clk.now().Add(20*time.Minute)) {
 		t.Fatalf("approve: %+v %v", v, err)
 	}
-	if _, err := e.s.ApproveRequest(code, 0, "ipc"); !errors.Is(err, api.ErrAnswered) {
+	if _, err := e.s.ApproveRequest(context.Background(), code, 0, "ipc"); !errors.Is(err, api.ErrAnswered) {
 		t.Fatalf("approve twice: %v", err)
 	}
 	if err := e.s.RejectRequest(code, "ipc"); !errors.Is(err, api.ErrAnswered) {
@@ -342,7 +345,7 @@ func TestRequests_Approve(t *testing.T) {
 func TestRequests_ExtendWhileActive(t *testing.T) {
 	e, _, ls := permitEnv(t, 1)
 	first := e.askCode(ls[0])
-	if _, err := e.s.ApproveRequest(first, 30*time.Minute, "ipc"); err != nil {
+	if _, err := e.s.ApproveRequest(context.Background(), first, 30*time.Minute, "ipc"); err != nil {
 		t.Fatal(err)
 	}
 	e.pass(ls[0], 25*time.Minute)
@@ -351,7 +354,7 @@ func TestRequests_ExtendWhileActive(t *testing.T) {
 	if pm.State != PermitActive || pm.Code != second {
 		t.Fatalf("permit while a request waits: %+v", pm)
 	}
-	if _, err := e.s.ApproveRequest(second, 0, "ipc"); err != nil {
+	if _, err := e.s.ApproveRequest(context.Background(), second, 0, "ipc"); err != nil {
 		t.Fatal(err)
 	}
 	pm = e.permitOfSession(ls[0])
@@ -370,7 +373,7 @@ func TestRequests_PermitEnds(t *testing.T) {
 		t.Helper()
 		e, _, ls := permitEnv(t, 1)
 		code := e.askCode(ls[0])
-		if _, err := e.s.ApproveRequest(code, 0, "ipc"); err != nil {
+		if _, err := e.s.ApproveRequest(context.Background(), code, 0, "ipc"); err != nil {
 			t.Fatal(err)
 		}
 		return e, ls[0], code
@@ -454,7 +457,7 @@ func TestRequests_Reject(t *testing.T) {
 	if err := e.s.RejectRequest(code, "ipc"); !errors.Is(err, api.ErrAnswered) {
 		t.Fatalf("reject twice: %v", err)
 	}
-	if _, err := e.s.ApproveRequest(code, 0, "ipc"); !errors.Is(err, api.ErrAnswered) {
+	if _, err := e.s.ApproveRequest(context.Background(), code, 0, "ipc"); !errors.Is(err, api.ErrAnswered) {
 		t.Fatalf("approve a rejected request: %v", err)
 	}
 	if pm := e.permitOfSession(ls[0]); pm.State != PermitRejected || pm.Code != code {
@@ -548,7 +551,7 @@ func TestConfigView(t *testing.T) {
 		{Key: "server.mode", Value: `"proxy"`, Origin: config.OriginFile},
 		{Key: "web.admin.emergency_password_hash", Value: "fixture-hash-value", Secret: true, Origin: config.OriginFile},
 	}}
-	if _, err := e.s.ApproveRequest(e.askCode(ls[0]), 0, "ipc"); err != nil {
+	if _, err := e.s.ApproveRequest(context.Background(), e.askCode(ls[0]), 0, "ipc"); err != nil {
 		t.Fatal(err)
 	}
 	r := e.as(ls[0], http.MethodGet, "config", nil)
@@ -600,7 +603,7 @@ func TestAppPage_Level3(t *testing.T) {
 	if !strings.Contains(body, `"listen"`) {
 		t.Errorf("the page lost an ordinary key: %s", body)
 	}
-	if _, err := e.s.ApproveRequest(e.askCode(ls[0]), 0, "ipc"); err != nil {
+	if _, err := e.s.ApproveRequest(context.Background(), e.askCode(ls[0]), 0, "ipc"); err != nil {
 		t.Fatal(err)
 	}
 	body = page()
@@ -636,7 +639,7 @@ func TestAppTest_Decoy(t *testing.T) {
 	if out := test(); out.Honeytoken != "" || p.lastTest.By != "admin0" || p.lastTest.Quiet {
 		t.Fatalf("without the permission: %+v by %q quiet %v", out, p.lastTest.By, p.lastTest.Quiet)
 	}
-	if _, err := e.s.ApproveRequest(e.askCode(ls[0]), 0, "ipc"); err != nil {
+	if _, err := e.s.ApproveRequest(context.Background(), e.askCode(ls[0]), 0, "ipc"); err != nil {
 		t.Fatal(err)
 	}
 	if out := test(); out.Honeytoken != p.trap || !p.lastTest.Quiet {

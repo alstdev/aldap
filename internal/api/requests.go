@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -13,6 +14,9 @@ import (
 const (
 	// RequestSession asks for level 3 for the session that asks.
 	RequestSession = "session"
+	// RequestChange asks to apply the draft of the account that asks,
+	// exactly as the core shows its difference (SPEC §33.5).
+	RequestChange = "change"
 )
 
 // States of a request of the admin console.
@@ -20,7 +24,65 @@ const (
 	RequestPending  = "pending"
 	RequestApproved = "approved"
 	RequestRejected = "rejected"
+	// RequestInvalid is a request of the kind change whose draft or keys
+	// in force changed since it was made: it can no longer be approved.
+	RequestInvalid = "invalid"
 )
+
+// Why a request of the kind change cannot be approved as it is.
+const (
+	// ProblemDraftChanged: the draft, or a value in force of one of its
+	// keys, changed since the request was made.
+	ProblemDraftChanged = "draft_changed"
+	// ProblemDraftInvalid: the configuration with the draft on top fails
+	// the checks of aldap check.
+	ProblemDraftInvalid = "draft_invalid"
+	// ProblemReadOnly: console_read_only is set in the file.
+	ProblemReadOnly = "read_only"
+	// ProblemNoStore: the store is closed or locked.
+	ProblemNoStore = "no_store"
+)
+
+// Values of ChangeEntry.Secret.
+const (
+	// SecretSet: the secret had no value and gets one.
+	SecretSet = "set"
+	// SecretReplaced: the secret had a value and gets another one.
+	SecretReplaced = "replaced"
+)
+
+// ChangeEntry is one key of the difference of a request of the kind
+// change, as the core makes it: the value in force and the value after.
+// A secret shows neither: only whether it is set or replaced.
+type ChangeEntry struct {
+	Key string `json:"key"`
+	// From is the JSON text of the value in force; empty for a secret.
+	From string `json:"from,omitempty"`
+	// To is the JSON text of the value after; empty for a secret.
+	To string `json:"to,omitempty"`
+	// Origin is where the value in force comes from: file, environment,
+	// console or "" for a default.
+	Origin string `json:"origin,omitempty"`
+	// Remove marks a key returned to the value of the file.
+	Remove bool `json:"remove,omitempty"`
+	// Secret is SecretSet or SecretReplaced for a secret.
+	Secret string `json:"secret,omitempty"`
+	// Secrets marks a value with secrets inside, such as an array of
+	// tables: they show as ***.
+	Secrets  bool `json:"secrets,omitempty"`
+	Critical bool `json:"critical,omitempty"`
+	Restart  bool `json:"restart,omitempty"`
+}
+
+// ChangeDiff is the difference a request of the kind change applies.
+type ChangeDiff struct {
+	Changes []ChangeEntry `json:"changes"`
+	// Problem is why the request cannot be approved: one of Problem*;
+	// empty when it can.
+	Problem string `json:"problem,omitempty"`
+	// Errors are the findings of the checks for ProblemDraftInvalid.
+	Errors []string `json:"errors,omitempty"`
+}
 
 // ServerRequest is a request of the admin console for a permission of
 // the server, as the IPC socket shows it (SPEC §33.4).
@@ -30,7 +92,8 @@ type ServerRequest struct {
 	// Prefix is the first two characters of the code.
 	Prefix string `json:"prefix"`
 	Kind   string `json:"kind"`
-	// State is pending, approved or rejected.
+	// State is pending, approved, rejected or, for the kind change,
+	// invalid.
 	State    string `json:"state"`
 	Account  string `json:"account"`
 	Role     string `json:"role"`
@@ -42,6 +105,13 @@ type ServerRequest struct {
 	Expires time.Time `json:"expires"`
 	// Until is when the permission ends, once approved.
 	Until *time.Time `json:"until,omitempty"`
+	// Diff is the difference of a request of the kind change; only one
+	// request shown by its full code has it.
+	Diff *ChangeDiff `json:"diff,omitempty"`
+	// Applied are the keys an approved request of the kind change
+	// changed; Restart those of them that apply after a restart.
+	Applied []string `json:"applied,omitempty"`
+	Restart []string `json:"restart,omitempty"`
 }
 
 // ApproveRequest is the body of POST /v1/requests/{code}/approve.
@@ -66,9 +136,11 @@ type ServerRequests interface {
 	ServerRequests() []ServerRequest
 	// ServerRequest shows one request by its full code.
 	ServerRequest(code string) (ServerRequest, error)
-	// ApproveRequest approves the request of the full code for d (0 =
-	// permit_max); d beyond permit_max is ErrBadRequest.
-	ApproveRequest(code string, d time.Duration, by string) (ServerRequest, error)
+	// ApproveRequest approves the request of the full code: a request of
+	// the kind session for d (0 = permit_max; d beyond permit_max is
+	// ErrBadRequest); a request of the kind change applies its draft
+	// exactly as ServerRequest shows it, and d must be 0.
+	ApproveRequest(ctx context.Context, code string, d time.Duration, by string) (ServerRequest, error)
 	// RejectRequest refuses a request without an answer.
 	RejectRequest(code, by string) error
 	// RevokePermit ends the permission of an approved request.
@@ -87,7 +159,7 @@ func requestError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "answered", err.Error())
 		return
 	}
-	vaultError(w, err)
+	draftError(w, err)
 }
 
 func (s *Server) requests(w http.ResponseWriter) (ServerRequests, bool) {
@@ -141,7 +213,7 @@ func (s *Server) handleRequestApprove(w http.ResponseWriter, r *http.Request, c 
 		}
 		d = v
 	}
-	out, err := rq.ApproveRequest(r.PathValue("code"), d, c.token)
+	out, err := rq.ApproveRequest(r.Context(), r.PathValue("code"), d, c.token)
 	if err != nil {
 		requestError(w, err)
 		return

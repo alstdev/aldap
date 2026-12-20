@@ -6,6 +6,7 @@ package main
 // comes from the configuration in force.
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -43,12 +44,12 @@ func (c *controller) ServerRequest(code string) (api.ServerRequest, error) {
 }
 
 // ApproveRequest implements api.ServerRequests.
-func (c *controller) ApproveRequest(code string, d time.Duration, by string) (api.ServerRequest, error) {
+func (c *controller) ApproveRequest(ctx context.Context, code string, d time.Duration, by string) (api.ServerRequest, error) {
 	w, err := c.webRequests()
 	if err != nil {
 		return api.ServerRequest{}, err
 	}
-	return w.ApproveRequest(code, d, by)
+	return w.ApproveRequest(ctx, code, d, by)
 }
 
 // RejectRequest implements api.ServerRequests.

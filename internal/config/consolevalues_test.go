@@ -81,7 +81,17 @@ func TestConsoleKeys_Classes(t *testing.T) {
 		{"profile.<name>.ratelimit.allow_accounts", KeyLevel3, true, false},
 		{"ids.client_ip_masked.ignore_cidrs", KeyLevel3, true, false},
 		{"profile.<name>.attrs.allow", KeyLevel3, true, false},
+		{"profile.<name>.attrs.map", KeyLevel3, true, false},
+		{"profile.<name>.attrs.mask", KeyLevel3, true, false},
+		{"profile.<name>.sources[].filter", KeyLevel3, true, false},
+		{"profile.<name>.groups.<name>.members.include", KeyLevel3, true, false},
+		{"profile.<name>.second_factor", KeyLevel3, true, false},
+		{"profile.<name>.user_bind.allow", KeyLevel3, true, false},
+		{"profile.<name>.upstream", KeyLevel3, true, false},
 		{"ratelimit.ip.max_failures", KeyLevel3, false, false},
+		{"profile.<name>.cache.ttl", KeyLevel3, false, false},
+		{"profile.<name>.groups.<name>.description", KeyLevel3, false, false},
+		{"ids.spray.enabled", KeyLevel3, false, false},
 	} {
 		k, ok := byPattern[tc.pattern]
 		if !ok {
@@ -247,5 +257,65 @@ func TestWriteTOML(t *testing.T) {
 	}
 	if err := cfg.DecodeConsoleValue("ratelimit.ip.window", strings.Repeat(" ", MaxConsoleValue+1)); !errors.Is(err, ErrValue) {
 		t.Errorf("a long value: %v", err)
+	}
+}
+
+// TestShownValue is TESTING.md 270 and 275 for a value with secrets
+// inside: an array of tables shows its secrets as ***, a secret shows
+// only ***, a value of a key the file does not have shows nothing; the
+// text that stands for a hidden secret is never taken as a secret.
+func TestShownValue(t *testing.T) {
+	t.Parallel()
+	cfg := loadConsoleFile(t)
+	const token = "tg-token-never-shown-9f2c"
+	channels := `[{"name":"ops","type":"telegram","bot_token":"` + token + `","chat_id":"1"}]`
+	for _, tc := range []struct {
+		key, text, want string
+		holds           bool
+	}{
+		{"ratelimit.ip.window", `"20m"`, `"20m"`, false},
+		{"notify.channel", channels, `"bot_token":"***"`, true},
+		{"upstream.ad.bind_password", `"` + token + `"`, `"***"`, true},
+		{"notify.channel", `[{"name":`, "", true},
+		{"profile.other.cache.ttl", `"1m"`, "", false},
+	} {
+		got, holds := cfg.ShownValue(tc.key, tc.text)
+		if holds != tc.holds || strings.Contains(got, token) || (tc.want == "") != (got == "") || !strings.Contains(got, tc.want) {
+			t.Errorf("%s %s: %q, %v", tc.key, tc.text, got, holds)
+		}
+	}
+	for key, text := range map[string]string{
+		"notify.channel":            `[{"name":"ops","type":"telegram","bot_token":"***","chat_id":"1"}]`,
+		"upstream.ad.bind_password": `"***"`,
+	} {
+		if err := cfg.DecodeConsoleValue(key, text); !errors.Is(err, ErrValue) || !strings.Contains(err.Error(), "hidden secret") {
+			t.Errorf("%s with ***: %v", key, err)
+		}
+	}
+	if err := cfg.DecodeConsoleValue("notify.channel", channels); err != nil {
+		t.Errorf("a channel with its token: %v", err)
+	}
+	if got, err := cfg.KeyValue("events.webhook"); err != nil || strings.Contains(got, `"URL"`) {
+		t.Errorf("an array of tables with the names of Go: %s, %v", got, err)
+	}
+}
+
+// TestSecretSet: a secret is set inline or by its file or variable.
+func TestSecretSet(t *testing.T) {
+	t.Parallel()
+	cfg := loadConsoleFile(t)
+	merged, err := cfg.WithConsoleValues(map[string]string{"upstream.ad.bind_password_file": `""`, "upstream.ad.bind_password": `"s3cr3t-value-x"`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !merged.SecretSet("upstream.ad.bind_password") {
+		t.Error("an inline secret is not set")
+	}
+	empty, err := cfg.WithConsoleValues(map[string]string{"upstream.ad.bind_password_file": `""`, "upstream.ad.bind_password_env": `""`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if empty.SecretSet("upstream.ad.bind_password") || empty.SecretSet("no.such.key") {
+		t.Error("a secret without a value is set")
 	}
 }
