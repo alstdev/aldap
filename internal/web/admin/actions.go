@@ -347,7 +347,8 @@ func (h *Handler) unlock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	target, key := r.PostForm.Get("target"), r.PostForm.Get("key")
-	if (target != core.TargetAccount && target != core.TargetIP) || key == "" || len(key) > maxAccountLen {
+	scope, profile := r.PostForm.Get("scope"), r.PostForm.Get("profile")
+	if (target != core.TargetAccount && target != core.TargetIP) || key == "" || len(key) > maxAccountLen || !unlockScope(scope, profile) {
 		h.Fail(w, r, http.StatusBadRequest)
 		return
 	}
@@ -356,13 +357,28 @@ func (h *Handler) unlock(w http.ResponseWriter, r *http.Request) {
 	if account, ok := accountField(r); ok {
 		back = cardHref(account)
 	}
-	switch h.run(w, r, p, back, func() error { return h.core.AdminUnlock(r.Context(), p.who, target, key) }) {
+	switch h.run(w, r, p, back, func() error { return h.core.AdminUnlock(r.Context(), p.who, target, key, scope, profile) }) {
 	case done:
 		web.Redirect(w, withNotice(back, "unlocked"))
 	case invalid:
 		h.Fail(w, r, http.StatusBadRequest)
 	case answered:
 	}
+}
+
+// unlockScope reports whether the form names every lock (no scope) or
+// one lock: of an application with its name, of all applications or of
+// the directory.
+func unlockScope(scope, profile string) bool {
+	switch scope {
+	case "":
+		return profile == ""
+	case core.ScopeApp:
+		return profile != "" && len(profile) <= maxAccountLen
+	case core.ScopeAll, core.ScopeDirectory:
+		return profile == ""
+	}
+	return false
 }
 
 // changeView is one account a held update removes or disables.

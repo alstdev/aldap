@@ -106,8 +106,9 @@ func TestPolicy_AccountLock(t *testing.T) {
 	if v := p.PreBind("10.0.0.1", "ALICE", l.HashPassword([]byte("right"))); v.Allowed || v.Reason != ReasonAccountLocked || v.Code != ldap.LDAPResultInvalidCredentials {
 		t.Errorf("locked account: %+v", v)
 	}
-	// The lock consumed the account window; the IP window keeps counting.
-	if ip, acct := p.Failures("10.0.0.1", "alice"); ip != 3 || acct != 0 {
+	// The lock consumed the account window; the IP window counts the
+	// account once (SPEC §38.2).
+	if ip, acct := p.Failures("10.0.0.1", "alice"); ip != 1 || acct != 0 {
 		t.Errorf("failures = %d %d", ip, acct)
 	}
 	locks := l.Locks()
@@ -166,6 +167,7 @@ func TestPolicy_IPLockAndAllowlists(t *testing.T) {
 		c.AllowCIDRs = []string{"192.168.1.0/24", "fd00::1"}
 		c.Account.MaxFailures = 100
 		c.AccountTotal.MaxFailures = 100
+		c.IP.MaxFailures = 20 // 20 different accounts (the default is 100, SPEC §38.2)
 	})
 	for i := 0; i < 20; i++ {
 		p.PostBind("10.0.0.3", "user"+string(rune('a'+i)), "h", false, "unknown_account", 0)

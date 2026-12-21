@@ -77,8 +77,13 @@ func (s *Server) checkBind(e *Entry, password string) (code int, data string) {
 		}
 	}
 	if !ok {
+		s.badPassword(e)
 		return gldap.ResultInvalidCredentials, ADDataBadPassword
 	}
+	if s.lockedOut(e) {
+		return gldap.ResultInvalidCredentials, ADDataLocked
+	}
+	s.goodPassword(e)
 	if uac, err := strconv.ParseInt(e.First("userAccountControl"), 10, 64); err == nil && uac&uacAccountDisable != 0 {
 		return gldap.ResultInvalidCredentials, ADDataDisabled
 	}

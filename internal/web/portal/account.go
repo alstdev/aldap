@@ -15,6 +15,8 @@ type accountPage struct {
 	Access  ui.Chip
 	// Until says when the account expires; empty when it does not.
 	Until string
+	// Locks say where sign-in is locked and until when (SPEC §38.3).
+	Locks []string
 	// Password says when the own password was set; PasswordUntil until
 	// when it is valid, empty without a limit; Expiring warns that its
 	// age ends soon.
@@ -77,6 +79,9 @@ func (h *Handler) account(w http.ResponseWriter, r *http.Request) {
 	cat := p.Catalog()
 	if acc.Expires != nil {
 		p.Until = p.T("portal.account.access.until", "day", cat.Day(*acc.Expires, p.Now))
+	}
+	for _, l := range acc.Locks {
+		p.Locks = append(p.Locks, lockText(p.page, l))
 	}
 	if acc.PasswordSet != nil {
 		p.Password = p.T("portal.account.password.changed", "ago", cat.Ago(p.Now.Sub(*acc.PasswordSet)))
@@ -142,4 +147,17 @@ func (h *Handler) closeMerged(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	web.Redirect(w, pathHome)
+}
+
+// lockText says where a lock applies and until when; nothing about the
+// attempts or their addresses.
+func lockText(p *page, l core.PortalLock) string {
+	until := p.Catalog().DayTime(l.Until, p.Now)
+	switch l.Scope {
+	case core.ScopeApp:
+		return p.T("portal.account.lock.app", "name", l.Title, "until", until)
+	case core.ScopeDirectory:
+		return p.T("portal.account.lock.directory", "until", until)
+	}
+	return p.T("portal.account.lock.all", "until", until)
 }

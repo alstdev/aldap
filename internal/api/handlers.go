@@ -256,7 +256,13 @@ func (s *Server) handleLockDelete(w http.ResponseWriter, r *http.Request, _ *cal
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	if !s.o.Limiter.Unlock(target, key, ratelimit.SourceAPI) {
+	q := r.URL.Query()
+	ok, err := s.o.Limiter.UnlockScope(target, key, q.Get("scope"), q.Get("profile"), ratelimit.SourceAPI)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	if !ok {
 		writeError(w, http.StatusNotFound, "not_found", "no active lock for "+target+" "+key)
 		return
 	}

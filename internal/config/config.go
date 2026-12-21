@@ -605,9 +605,9 @@ type Ratelimit struct {
 
 // IPLimits holds per-IP limits ([ratelimit.ip]).
 type IPLimits struct {
-	MaxFailures  int      `toml:"max_failures" doc:"Failed binds from one IP within window that trigger a lock."`
+	MaxFailures  int      `toml:"max_failures" doc:"Different accounts (unknown names included) with a wrong password from one IP in one application within window that lock the IP in that application. Repeated wrong passwords of one account do not count again."`
 	Window       Duration `toml:"window" doc:"Failure counting window."`
-	LockDuration Duration `toml:"lock_duration" doc:"How long a locked IP stays locked."`
+	LockDuration Duration `toml:"lock_duration" doc:"How long a locked IP stays locked in the application."`
 	BindRPS      int      `toml:"bind_rps" doc:"Sustained binds per second (token bucket)."`
 	BindBurst    int      `toml:"bind_burst" doc:"Bind burst size."`
 	SearchRPS    int      `toml:"search_rps" doc:"Sustained searches per second."`

@@ -10,9 +10,16 @@ import (
 // directory is 5, and ALDAP must lock before it (SPEC §38.1, G-05).
 const DirectoryLockoutWarn = 5
 
-// lockScopeKeys are the keys whose meaning changed with the lock scope
-// per application (SPEC §38.4).
-var lockScopeKeys = []string{"ratelimit.account.max_failures"}
+// lockScopeNotes are the keys whose meaning changed with the lock scope
+// per application and what aldap check tells about each (SPEC §38.4).
+var lockScopeNotes = []struct{ key, note string }{
+	{"ratelimit.account.max_failures", "now counts wrong passwords in one application only and locks sign-in to that application; " +
+		"ratelimit.account_total.* (default 10 in 10m) locks everywhere and ratelimit.account_directory.* (default 4 in 10m) locks the auth = upstream profiles; " +
+		"set either section to confirm and silence this note (CHANGELOG 0.57.0)"},
+	{"ratelimit.ip.max_failures", "now counts different accounts with a wrong password from one address in one application (default 100) " +
+		"and locks the address in that application only; repeated wrong passwords of one account do not lock the address; " +
+		"set ratelimit.account_total or ratelimit.account_directory to confirm and silence this note (CHANGELOG 0.58.0)"},
+}
 
 // lockScopeNewTables are the sections added with it.
 var lockScopeNewTables = []string{"ratelimit.account_total", "ratelimit.account_directory"}
@@ -29,24 +36,21 @@ func explainLockScope(c *Config, rep *Report) {
 			}
 		}
 	}
-	var paths []string
-	for _, k := range lockScopeKeys {
-		if c.Origin(k) == OriginFile {
-			paths = append(paths, k)
+	type note struct{ path, text string }
+	var notes []note
+	for _, n := range lockScopeNotes {
+		if c.Origin(n.key) == OriginFile {
+			notes = append(notes, note{n.key, n.note})
 		}
-	}
-	for name, p := range c.Profiles {
-		for _, k := range lockScopeKeys {
-			if p.Origin(k) == OriginFile {
-				paths = append(paths, "profile."+name+"."+k)
+		for name, p := range c.Profiles {
+			if p.Origin(n.key) == OriginFile {
+				notes = append(notes, note{"profile." + name + "." + n.key, n.note})
 			}
 		}
 	}
-	sort.Strings(paths)
-	for _, path := range paths {
-		rep.warnf(path, "now counts wrong passwords in one application only and locks sign-in to that application; "+
-			"ratelimit.account_total.* (default 10 in 10m) locks everywhere and ratelimit.account_directory.* (default 4 in 10m) locks the auth = upstream profiles; "+
-			"set either section to confirm and silence this note (CHANGELOG 0.57.0)")
+	sort.Slice(notes, func(i, j int) bool { return notes[i].path < notes[j].path })
+	for _, n := range notes {
+		rep.warnf(n.path, "%s", n.text)
 	}
 }
 

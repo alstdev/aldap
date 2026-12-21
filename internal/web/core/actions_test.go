@@ -56,7 +56,13 @@ func TestClient_ActionCalls(t *testing.T) {
 				return nil, c.AdminRequireChange(ctx, browser, dn, AgeKindApp, "team/chat")
 			}, nil},
 		{"unlock", http.MethodDelete, "locks/account/o.koval%2F..%2Fx", ``, ``,
-			func(c *Client) (any, error) { return nil, c.AdminUnlock(ctx, browser, TargetAccount, "o.koval/../x") }, nil},
+			func(c *Client) (any, error) {
+				return nil, c.AdminUnlock(ctx, browser, TargetAccount, "o.koval/../x", "", "")
+			}, nil},
+		{"unlock in an application", http.MethodDelete, "locks/account/o.koval", ``, ``,
+			func(c *Client) (any, error) {
+				return nil, c.AdminUnlock(ctx, browser, TargetAccount, "o.koval", ScopeApp, "team/chat")
+			}, nil},
 		{"transition", http.MethodPut, "apps/chat/transition", `{"until":"2026-12-31T23:59:59Z"}`, `{}`,
 			func(c *Client) (any, error) { return nil, c.AdminTransition(ctx, browser, "chat", &until) }, nil},
 		{"transition back", http.MethodDelete, "apps/chat/transition", ``, `{}`,
@@ -179,7 +185,7 @@ func TestClient_ActionRefusals(t *testing.T) {
 			"link revoke": func() error { return c.AdminUserLinkRevoke(ctx, browser, "x") },
 			"totp reset":  func() error { return c.AdminTOTPReset(ctx, browser, "x") },
 			"require":     func() error { return c.AdminRequireChange(ctx, browser, "x", AgeKindConsole, "") },
-			"unlock":      func() error { return c.AdminUnlock(ctx, browser, TargetIP, "203.0.113.24") },
+			"unlock":      func() error { return c.AdminUnlock(ctx, browser, TargetIP, "203.0.113.24", "", "") },
 			"transition":  func() error { return c.AdminTransition(ctx, browser, "chat", &until) },
 			"reset":       func() error { return c.AdminTransition(ctx, browser, "chat", nil) },
 			"decide":      func() error { return c.AdminHeldDecide(ctx, browser, "chat", DecisionReject, "h1") },

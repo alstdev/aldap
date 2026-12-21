@@ -7,7 +7,7 @@ import (
 
 func TestRatelimit_With(t *testing.T) {
 	base := Default().Ratelimit
-	if got := base.With(RatelimitPatch{}); got.IP.MaxFailures != 20 || got.LockResponse != "invalidCredentials" || got.Account.MaxFailures != 3 {
+	if got := base.With(RatelimitPatch{}); got.IP.MaxFailures != 100 || got.LockResponse != "invalidCredentials" || got.Account.MaxFailures != 3 {
 		t.Fatalf("empty patch changed values: %+v", got)
 	}
 	f, d, s, b, l := 7, Duration(time.Minute), "busy", true, []string{"10.0.0.0/8"}
@@ -25,7 +25,7 @@ func TestRatelimit_With(t *testing.T) {
 	if got.AllowCIDRs[0] == "changed" {
 		t.Error("list aliased")
 	}
-	if base.IP.MaxFailures != 20 {
+	if base.IP.MaxFailures != 100 {
 		t.Error("base mutated")
 	}
 }

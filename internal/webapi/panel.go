@@ -97,7 +97,10 @@ type Panel interface {
 	// console only the role admin may (SPEC §31.9, §32.1).
 	UserRequireChangeAs(ctx context.Context, account, kind, profile, by, role string) error
 	Locks() []Lock
-	Unlock(target, key string) error
+	// Unlock removes the locks of an address or an account: every lock
+	// when scope is empty, otherwise the one in scope (app with profile,
+	// all, directory).
+	Unlock(target, key, scope, profile string) error
 	Blocks() ([]api.Block, error)
 	Events(q EventQuery) []events.Record
 	Apps() []App
@@ -433,6 +436,13 @@ type Lock struct {
 	// application that checks the directory password).
 	Scope string `json:"scope,omitempty"`
 }
+
+// Scopes of a lock (Lock.Scope, the scope query of an unlock).
+const (
+	ScopeApp       = "app"
+	ScopeAll       = "all"
+	ScopeDirectory = "directory"
+)
 
 // EventQuery selects records of the event buffer.
 type EventQuery struct {
@@ -810,13 +820,41 @@ func (s *Server) handleLocks(w http.ResponseWriter, _ *http.Request, _ *call) {
 	writeJSON(w, out)
 }
 
-func (s *Server) handleUnlock(w http.ResponseWriter, _ *http.Request, c *call) {
+func (s *Server) handleUnlock(w http.ResponseWriter, r *http.Request, c *call) {
 	target, key := c.params["target"], c.params["key"]
 	if target != TargetIP && target != TargetAccount {
 		writeError(w, http.StatusBadRequest, "bad_request", "target must be ip or account")
 		return
 	}
-	s.change(w, c, ActionUnlock, target+":"+key, func(p Panel) error { return p.Unlock(target, key) })
+	q := r.URL.Query()
+	scope, profile := q.Get("scope"), q.Get("profile")
+	if !unlockScopeValid(scope, profile) {
+		writeError(w, http.StatusBadRequest, "bad_request", "scope must be app with a profile, all or directory")
+		return
+	}
+	what := target + ":" + key
+	if scope != "" {
+		what += ":" + scope
+	}
+	if profile != "" {
+		what += ":" + profile
+	}
+	s.change(w, c, ActionUnlock, what, func(p Panel) error { return p.Unlock(target, key, scope, profile) })
+}
+
+// unlockScopeValid reports whether scope and profile name every lock of a
+// key (both empty), the lock in one application (app and its profile), or
+// the lock in all applications or in the directory (no profile).
+func unlockScopeValid(scope, profile string) bool {
+	switch scope {
+	case "":
+		return profile == ""
+	case ScopeApp:
+		return profile != "" && len(profile) <= maxParamLen
+	case ScopeAll, ScopeDirectory:
+		return profile == ""
+	}
+	return false
 }
 
 func (s *Server) handleBlocks(w http.ResponseWriter, _ *http.Request, _ *call) {

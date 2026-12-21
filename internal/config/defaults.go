@@ -133,7 +133,7 @@ func Default() *Config {
 			ConstantTimeBindFail: true,
 			LockResponse:         "invalidCredentials",
 			IP: IPLimits{
-				MaxFailures: 20, Window: d(5 * time.Minute), LockDuration: d(15 * time.Minute),
+				MaxFailures: 100, Window: d(5 * time.Minute), LockDuration: d(15 * time.Minute),
 				BindRPS: 10, BindBurst: 20, SearchRPS: 50, SearchBurst: 100,
 			},
 			Account:          AccountLimits{MaxFailures: 3, Window: d(10 * time.Minute), LockDuration: d(15 * time.Minute)},

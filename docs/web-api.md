@@ -302,7 +302,9 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
 - `last_login` and `last_failure` of an account and the history of its card are read from the
   event buffer (`[events] buffer_size`): they reach as far back as the buffer does.
 - `GET locks` and `DELETE locks/{target}/{key}` are the temporary locks of LDAP. The locks of the
-  web sign-in are not listed and end by themselves.
+  web sign-in are not listed and end by themselves. `DELETE` takes the `scope` and `profile` of
+  `DELETE /v1/locks/{target}/{key}` (`docs/api.md`): without them it removes every lock of the
+  key, with them one lock; another combination is `400` before the core is asked.
 - `POST locks {"target": "ip"|"account", "key", "duration", "reason"}` locks an address or an
   account by hand (`source = panel`): `duration` a positive duration up to `8760h`, `15m` without
   it; `reason` at most 512 bytes → `201` with the lock. `GET guard` gives the protection mode
@@ -926,6 +928,9 @@ Passwords of applications (SPEC §31.4):
   `password` ≠ `"main"` and `auth = "local"`, in the order of the configuration, each with its
   title, `mode` (`generated` or `own`), `only` (`password = "per_profile"`) and the times the
   password was set and last used. Never a password or a hash.
+- `GET account` has `locks`: the active locks of the account, each with `scope` (`app` with
+  `profile` and `title`, `all` or `directory`) and `until` (SPEC §38.3). Never the addresses, the
+  number of attempts, the source or the reason.
 - `app-passwords/generate` makes a password for an application with `app_password =
   "generated"` and returns it in the answer (`Cache-Control: no-store`); no other call returns
   it. `app-passwords/set` keeps the password the person chose for one with `app_password =

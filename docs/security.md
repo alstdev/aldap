@@ -36,13 +36,13 @@ Honeytoken hits (`honeytokenHit`) call `Guard.LockIP(ip, now+lock_duration,
 
 | mechanism | behaviour |
 |---|---|
-| IP failures | sliding window `ip.window`; `ip.max_failures` → lock for `ip.lock_duration`, `lock{target=ip, source=ratelimit, failures}` |
+| IP failures | sliding window `ip.window` per address and profile; it counts the **different accounts** with a wrong password from the address in that profile (repeated wrong passwords of one account count once, SPEC §38.2). `ip.max_failures` (default 100) → lock for `ip.lock_duration` in that profile only, `lock{target=ip, scope=app, profile, source=ratelimit, failures}`; the same address keeps working in the other profiles. Locks by hand and by the detectors stay `scope=all` |
 | account failures in one application | `account.window` / `account.max_failures` (default 3) count the wrong passwords of an account in one profile → `lock{target=account, scope=app, profile}`; the lock closes that profile only. A profile may override the keys in `[profile.<name>.ratelimit.account]`; `allow_accounts` never lock |
 | account failures in all applications | `account_total.*` (default 10 in 10 min, lock 15 min, global only) count the wrong passwords of an account in every profile and on the user page → `lock{scope=all}`; the lock closes every profile and the user page |
 | account failures in the directory | `account_directory.*` (default 4 in 10 min, lock 35 min, global only) count the wrong directory passwords (`invalid_password`, `locked_in_ad` from the directory, profiles with `auth = "upstream"`, transition and capture sign-ins, the directory sign-in of the user page) → `lock{scope=directory}`; the lock closes every sign-in that checks the directory password, **below the directory lockout** (`aldap check` warns at 5 or more). The lock lasts longer than the lockout observation window of the directory (30 min) plus a margin, so the directory never sees 5 wrong passwords in its window |
 | scopes | a refused bind names the scope that refused it: `bind_blocked{reason=account_locked, scope, profile}`. A success clears the counter of its application only; the counters of all applications and of the directory end with their window. Escalation of repeated locks (doubling, at most 24 h) runs per counter |
 | lock expiry | lazily on the next check or by `Sweep` (daemon ticker, 1 s) → `unlock{source=expiry}`; a lock consumes the failure window, counting restarts after expiry |
-| manual unlock | `Unlock(target, key, source)` (API, console) → one `unlock{scope, source=api|panel}` per lock; removes every lock of the account and clears the windows and the delay |
+| manual unlock | `Unlock(target, key, source)` (API, console, CLI) → one `unlock{scope, source=api|panel}` per lock; removes every lock of the key and clears the windows and the delay. `UnlockScope` with a scope (and the profile for `app`) removes that one lock and the counter behind it; the other locks stay |
 | negative cache | `(profile, account, sha256(salt‖password))` after a failure whose reason cannot change with a retry (`invalid_password`, `unknown_account`, `disabled`, `locked_in_ad`, `expired`, `must_change`, `not_member`) for `negative_cache_ttl`; the pair is answered `invalidCredentials` without upstream (`bind_blocked{negative_cache}`); `upstream_error` is never cached |
 | token buckets | per IP: `ip.bind_rps`/`bind_burst`, `ip.search_rps`/`search_burst` → `busy` + `bind_blocked{rate_limited}` / `rate_limited` |
 | progressive delay | per source IP: `delay.base × 2^(n−1)` up to `delay.max` after each failure, reset on success |
@@ -204,7 +204,8 @@ findings of the audit and their tests are in [`AUDIT.md`](AUDIT.md), «Stage 25e
   for web containers take at most half of them (at least one), so a flood of sign-ins on the pages
   leaves room for the binds of applications.
 - **Sign-ins of the panel and the user page** are limited by the core, not by the web containers: per
-  address (IPv4 as itself, IPv6 by its `/64`; 20 failures in 5 minutes by default) and per account
+  address (IPv4 as itself, IPv6 by its `/64`; 20 different accounts with a failure in 5 minutes by
+  default, each name counted once) and per account
   (name and account key; 3 failures in 10 minutes), with a 15-minute lock. Every check of a password,
   a 2FA code or a link code reserves its place in both counters before it runs, so parallel requests
   cannot pass the limit. A full table of counters drops the counters that can no longer lock first and

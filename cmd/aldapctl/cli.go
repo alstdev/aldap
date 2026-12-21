@@ -316,17 +316,30 @@ func cmdLocks(s *session, _ []string) error {
 func cmdUnlock(s *session, args []string) error {
 	key := args[0]
 	target := targetOf(key, s.o.account)
+	scope, where := s.o.scope, ""
+	switch {
+	case s.o.profile != "" && scope != "":
+		return usagef("unlock: give --profile or --scope, not both")
+	case s.o.profile != "":
+		scope, where = "app", " in "+s.o.profile
+	case scope == "all":
+		where = " in all applications"
+	case scope == "directory":
+		where = " in the directory"
+	case scope != "":
+		return usagef("unlock: --scope must be all or directory")
+	}
 	c, err := s.client()
 	if err != nil {
 		return err
 	}
-	if err := s.confirm(fmt.Sprintf("unlock %s %s", target, key)); err != nil {
+	if err := s.confirm(fmt.Sprintf("unlock %s %s%s", target, key, where)); err != nil {
 		return err
 	}
-	if err := c.Unlock(s.ctx(), target, key); err != nil {
+	if err := c.Unlock(s.ctx(), target, key, scope, s.o.profile); err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "unlocked %s %s\n", target, key)
+	fmt.Fprintf(s.out(), "unlocked %s %s%s\n", target, key, where)
 	return nil
 }
 

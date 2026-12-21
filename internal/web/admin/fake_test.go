@@ -1201,17 +1201,22 @@ func (f *fakeCore) AdminSync(_ context.Context, who core.Caller, profile string)
 	return coreError(http.StatusNotFound, "not_found")
 }
 
-func (f *fakeCore) AdminUnlock(_ context.Context, who core.Caller, target, key string) error {
-	if err := f.act(who, "unlock "+target+" "+key, core.RoleOperator, false); err != nil {
+func (f *fakeCore) AdminUnlock(_ context.Context, who core.Caller, target, key, scope, profile string) error {
+	what := "unlock " + target + " " + key
+	if scope != "" {
+		what += " " + scope + " " + profile
+	}
+	if err := f.act(who, what, core.RoleOperator, false); err != nil {
 		return err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	for i, l := range f.locks {
-		if l.Target == target && l.Key == key {
-			f.locks = append(f.locks[:i:i], f.locks[i+1:]...)
-			return nil
-		}
+	n := len(f.locks)
+	f.locks = slices.DeleteFunc(f.locks, func(l core.Lock) bool {
+		return l.Target == target && l.Key == key && (scope == "" || l.Scope == scope && l.Profile == profile)
+	})
+	if len(f.locks) < n {
+		return nil
 	}
 	return coreError(http.StatusNotFound, "not_found")
 }

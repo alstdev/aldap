@@ -132,6 +132,19 @@ type PortalAccount struct {
 	// AppPasswords are the applications of the person that take a
 	// password of their own.
 	AppPasswords []PortalAppPassword `json:"app_passwords,omitempty"`
+	// Locks are the active locks of the account: where each applies and
+	// until when, without addresses, attempts or reasons.
+	Locks []PortalLock `json:"locks,omitempty"`
+}
+
+// PortalLock is a lock of the account as the person sees it.
+type PortalLock struct {
+	// Scope is ScopeApp (the application Profile, named Title), ScopeAll
+	// or ScopeDirectory.
+	Scope   string    `json:"scope"`
+	Profile string    `json:"profile,omitempty"`
+	Title   string    `json:"title,omitempty"`
+	Until   time.Time `json:"until"`
 }
 
 // Ways an application sets its password.

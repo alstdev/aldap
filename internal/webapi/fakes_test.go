@@ -426,7 +426,9 @@ func (p *fakePanel) Locks() []Lock {
 	return nil
 }
 
-func (p *fakePanel) Unlock(target, key string) error { return p.note("unlock %s %s", target, key) }
+func (p *fakePanel) Unlock(target, key, scope, profile string) error {
+	return p.note("%s", strings.Join(slices.DeleteFunc([]string{"unlock", target, key, scope, profile}, func(s string) bool { return s == "" }), " "))
+}
 
 func (p *fakePanel) Blocks() ([]api.Block, error) { return nil, p.note("blocks") }
 

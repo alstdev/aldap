@@ -34,7 +34,7 @@ usage error.
 |---|---|
 | `status`, `upstreams`, `profiles`, `locks` (`--json`) | `GET /v1/status`, `/v1/upstreams`, `/v1/profiles`, `/v1/locks` |
 | `upstreams check [upstream]` * | `POST /v1/upstreams/{name}/check` for the upstream or for every upstream: the servers are checked at once with the service account, also after the directory refused it (SPEC §32.4) |
-| `unlock <ip\|account> [--account]` * | `DELETE /v1/locks/{target}/{key}` |
+| `unlock <ip\|account> [--account] [--profile NAME \| --scope all\|directory]` * | `DELETE /v1/locks/{target}/{key}` (`?scope=app&profile=NAME`, `?scope=all`, `?scope=directory`) |
 | `lock <ip\|account> --for 1h [--reason TEXT] [--account]` * | `POST /v1/locks` |
 | `lockdown on\|off` * | `POST /v1/lockdown` |
 | `events [--follow] [--types a,b] [--since SEQ] [--limit N] [--json]` | `GET /v1/events`, then `/v1/events/stream` |
@@ -160,7 +160,10 @@ clears the attribute. `--attr` of `dir field` takes `kind`, `type`, `label_en`, 
 user page; fields of users only).
 
 `unlock`/`lock` decide the target from the key: an IP address (v4/v6) is `ip`, anything else an
-`account`; `--account` forces `account`.
+`account`; `--account` forces `account`. `unlock` without `--profile` and `--scope` removes every
+lock of the key; `--profile NAME` removes the lock in that application, `--scope all` the lock in
+all applications, `--scope directory` the lock in the directory (SPEC §38.3). Both flags at once
+are a usage error.
 
 The offline `store` commands read the configuration (`--config`, `$ALDAP_CONFIG` or the default
 path) and the files themselves; they never overwrite a file and print the paths to put into

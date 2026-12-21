@@ -2,6 +2,15 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 35b: адреса в межах застосунку, зняття одного блокування, сторінка користувача, версія 0.58.0 (2026-12-21)
+- `internal/ratelimit`: вікно адреси — за адресою й профілем, рахує різні облікові записи (`distinct`); блокування адреси `scope=app` лише в своєму профілі; `UnlockIn`, `UnlockScope`; дефолт `ip.max_failures` — 100, пояснення зміни в `aldap check`.
+- Вхід у вебі: лічильник адреси рахує кожне ім'я один раз (імена — в запечатаному значенні запису).
+- Зняття одного блокування: `DELETE /v1/locks/{target}/{key}?scope=&profile=`, той самий виклик консолі, кнопка на кожне блокування на картці, `aldapctl unlock --profile|--scope`.
+- Сторінка користувача: `GET account` → `locks` (область, застосунок, до коли), рядки в розділі «Доступ до робочих застосунків».
+- `testdir.WithLockout` — поріг блокування каталогу; `TestStage35b_DirectoryBeforeLockout` (сценарій 346), `TestStage35b_AddressPerApplication` (347), `TestStage35b_PageShowsLocks` (348).
+- Документація: `docs/app-stack.md` (порада §38.2), `docs/security.md`, `docs/api.md`, `docs/web-api.md`, OpenAPI, `docs/aldapctl.md`, `docs/parity.md`, `docs/TRACEABILITY.md` (розділ Stage 35).
+- Далі: 35c — блокування за неактивність у ядрі.
+
 ## Stage 35a: три лічильники облікового запису, версія 0.57.0 (2026-12-21)
 - Конфіг: `ratelimit.account_total.*` (10/10m/15m), `ratelimit.account_directory.*` (4/10m/35m), лише глобальні; попередження ≥ 5 — на `account_directory.max_failures`; пояснення зміни значення `account.max_failures` (`internal/config/lockscope.go`).
 - `internal/ratelimit`: області `app`/`all`/`directory`, ключі лічильників з областю й профілем, негативний кеш за профілем, ескалація окремо для кожного лічильника, `Record(Outcome)`, `UserPage`, `PageLocked`, `PageFailed`; `Unlock` знімає всі блокування облікового запису.

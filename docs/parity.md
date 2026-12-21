@@ -45,7 +45,7 @@ or adds a row with the reason.
 | Action | Level | API | Console | CLI | Exception |
 |---|---|---|---|---|---|
 | List the locks of addresses and accounts | 1 | `GET /v1/locks`, `GET /v1/web/admin/locks` | `GET /locks` | `locks` | — |
-| Remove a lock | 1 | `DELETE /v1/locks/{target}/{key}`, `DELETE /v1/web/admin/locks/{target}/{key}` | `POST /locks/remove` | `unlock` | — |
+| Remove a lock (all of a key, or one by scope and application) | 1 | `DELETE /v1/locks/{target}/{key}`, `DELETE /v1/web/admin/locks/{target}/{key}` | `POST /locks/remove` | `unlock` | — |
 | Lock an address or an account by hand | 2 | `POST /v1/locks`, `POST /v1/web/admin/locks` | `POST /locks/add` | `lock` | — |
 | Lockdown on and off | 2 | `POST /v1/lockdown`, `GET /v1/web/admin/guard`, `POST /v1/web/admin/lockdown` | `GET /locks`, `POST /locks/mode` | `lockdown`, `status` | — |
 | Suspicious addresses and accounts (indicators) | 1 | `GET /v1/indicators`, `GET /v1/web/admin/indicators` | `GET /locks` | `indicators` | — |

@@ -535,7 +535,7 @@ func (c *controller) Locks() []webapi.Lock {
 
 // Unlock implements webapi.Panel: the key is taken in any form of the
 // name, like DELETE /v1/locks/{target}/{key}.
-func (c *controller) Unlock(target, key string) error {
+func (c *controller) Unlock(target, key, scope, profile string) error {
 	key = strings.TrimSpace(key)
 	switch target {
 	case ratelimit.TargetIP:
@@ -551,7 +551,11 @@ func (c *controller) Unlock(target, key string) error {
 	default:
 		return fmt.Errorf("%w: target must be ip or account", api.ErrBadRequest)
 	}
-	if !c.daemon().state.limiter.Unlock(target, key, ratelimit.SourcePanel) {
+	ok, err := c.daemon().state.limiter.UnlockScope(target, key, scope, profile, ratelimit.SourcePanel)
+	if err != nil {
+		return fmt.Errorf("%w: %w", api.ErrBadRequest, err)
+	}
+	if !ok {
 		return fmt.Errorf("lock of %s %s: %w", target, key, api.ErrNotFound)
 	}
 	return nil

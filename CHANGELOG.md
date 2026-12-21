@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.58.0]
+- Stage 35b: the address of a client in one application (SPEC §38.2). `ratelimit.ip.max_failures` now counts the **different accounts** with a wrong password from one address in one application; repeated wrong passwords of one account never lock the address. The lock of an address closes that application only; the same address keeps working in the others. **Changed meaning and default:** the default is 100; an existing value is accepted as a number of different accounts (20 means «20 different accounts», not «20 attempts»), and `aldap check` explains the change. The sign-in of the console and the user page counts each name once per address in the same way.
+- One lock can be removed (SPEC §38.3): the card of a user with several locks has a button per lock and «Remove all locks»; «Locks» removes the lock of its row. `aldapctl unlock` takes `--profile NAME` or `--scope all|directory`; `DELETE /v1/locks/{target}/{key}` and the call of the console take `scope` and `profile`.
+- The user page shows where sign-in is locked and until when: in one application, in all of them or with the password of the directory server. It never shows addresses, attempts or the reason of a lock by hand.
+- `docs/app-stack.md`: an application server that checks the passwords of its users through ALDAP goes into `allow_cidrs` or raises `ip.max_failures` of its profile.
+
 ## [0.57.0]
 - Stage 35a: three counters of wrong passwords for an account (SPEC §38.1). `ratelimit.account.*` now counts the wrong passwords of an account in one application, and its lock closes that application only; the other applications of the person keep working. **Changed meaning:** an existing value of `account.max_failures` is accepted with the new meaning; `aldap check` explains the change until the file sets a key of the new sections.
 - New keys, global only: `ratelimit.account_total.*` (10 wrong passwords in 10 minutes in all applications and on the user page lock all of them for 15 minutes) and `ratelimit.account_directory.*` (4 wrong directory passwords in 10 minutes in all applications that check the directory password lock all of them for 35 minutes). The warning of `aldap check` about the directory lockout moved from `account.max_failures` to `account_directory.max_failures`.

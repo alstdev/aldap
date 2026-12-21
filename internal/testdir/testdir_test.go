@@ -505,3 +505,61 @@ func TestNew_Errors(t *testing.T) {
 		t.Fatal("extra entries not merged")
 	}
 }
+
+// TestBind_Lockout: the lockout policy of the domain counts wrong
+// passwords of one account in any form of its name, forgets them after
+// the observation window or a right password, and locks the account out
+// at the threshold.
+func TestBind_Lockout(t *testing.T) {
+	fx := StartFixture(t)
+	s := Start(t, WithDirectory(fx.Dir), WithLockout(3, time.Hour))
+	const dn = "CN=Alice Adams,OU=Office," + base
+	wrong := func(name string) {
+		t.Helper()
+		if err := dial(t, s).Bind(name, "nope"); !ldap.IsErrorWithCode(err, ldap.LDAPResultInvalidCredentials) {
+			t.Fatalf("wrong password as %s: %v", name, err)
+		}
+	}
+	wrong("alice.adams")
+	wrong("alice.adams@test.aldap")
+	if n, locked := s.BadPasswords(dn); n != 2 || locked {
+		t.Fatalf("after two wrong passwords: %d %v", n, locked)
+	}
+	if err := dial(t, s).Bind("alice.adams", "alice.adams-pass"); err != nil {
+		t.Fatalf("right password before the threshold: %v", err)
+	}
+	if n, _ := s.BadPasswords(dn); n != 0 {
+		t.Fatalf("a right password kept the count %d", n)
+	}
+	for range 3 {
+		wrong(`TEST\alice.adams`)
+	}
+	if n, locked := s.BadPasswords(dn); n != 3 || !locked {
+		t.Fatalf("at the threshold: %d %v", n, locked)
+	}
+	err := dial(t, s).Bind("alice.adams", "alice.adams-pass")
+	if err == nil || !strings.Contains(err.Error(), diagAD+ADDataLocked) {
+		t.Fatalf("right password of a locked-out account: %v", err)
+	}
+	s.ResetLockout()
+	if err := dial(t, s).Bind("alice.adams", "alice.adams-pass"); err != nil {
+		t.Fatalf("after the reset: %v", err)
+	}
+
+	// The observation window: a wrong password after it starts anew.
+	w := Start(t, WithDirectory(fx.Dir), WithLockout(2, 50*time.Millisecond))
+	if err := dial(t, w).Bind("alice.adams", "nope"); err == nil {
+		t.Fatal("a wrong password passed")
+	}
+	time.Sleep(100 * time.Millisecond)
+	if err := dial(t, w).Bind("alice.adams", "nope"); err == nil {
+		t.Fatal("a wrong password passed")
+	}
+	if n, locked := w.BadPasswords(dn); n != 1 || locked {
+		t.Fatalf("after the window: %d %v", n, locked)
+	}
+	// Without the policy nothing is counted.
+	if n, locked := fx.BadPasswords(dn); n != 0 || locked {
+		t.Fatalf("without a policy: %d %v", n, locked)
+	}
+}

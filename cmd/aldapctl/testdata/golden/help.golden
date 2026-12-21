@@ -19,7 +19,7 @@ Commands:
   app export <name>              an application of the console as a table of the configuration file, to move it there; no password
   app transition <profile> <day>|reset end the transition period of an application with own passwords at the end of a day (YYYY-MM-DD), instead of transition_until; reset returns to it; needs profile.<name>.console = "edit" *
   locks                          active IP and account locks
-  unlock <ip|account>            remove a lock *
+  unlock <ip|account>            remove the locks of an IP address or an account (all, or one with --profile or --scope) *
   lock <ip|account>              lock an IP address or an account *
   blocks                         ALDAP blocks (accounts blocked here in every profile)
   user list                      accounts of the directory copies: access state, own password, 2FA (vault mode)
@@ -190,12 +190,12 @@ Command flags:
   --parent UNIT          unit by name, DN or entryUUID; an empty value is the root of the directory
   --password-mode MODE   app set, auth = "local": the passwords the application takes: main, per_profile or main_or_per_profile
   --people N             how many people; an estimate when not known exactly
-  --profile NAME         profile to replay against (required)
+  --profile NAME         replay: profile to replay against (required); unlock: only the lock in this application
   --reason TEXT          reason stored with the lock, the block or the postponement
   --received DATE        the day the request came, YYYY-MM-DD (default: today)
   --remove-member ENTRY  remove a member, named like --member; repeat for more
   --reset                app set: return every value the console set over an application of the file to the file first
-  --scope SCOPE          base, one or sub (default sub)
+  --scope SCOPE          test: base, one or sub (default sub); unlock: all or directory, only the lock of all applications or of the directory
   --search TEXT          only entries whose names or mail address contain TEXT
   --second-factor on|off app: ask for a 2FA code after the password (server.mode vault or standalone)
   --set KEY=VALUE        set a value kept in the store; repeat for more; an empty value returns to the configuration

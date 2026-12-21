@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/netip"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -59,6 +60,9 @@ type counter struct {
 	Failures int       `json:"failures"`
 	First    time.Time `json:"first"`
 	Until    time.Time `json:"until,omitzero"`
+	// Names are the distinct names that failed from an address: the
+	// counter of an address counts different accounts (SPEC §38.2).
+	Names []string `json:"names,omitempty"`
 	// pending counts the attempts that passed begin and have not ended:
 	// they count against the limit until their outcome is known.
 	pending int
@@ -301,18 +305,20 @@ func (c *counters) fail(app, ip, account string, lim limits, now time.Time) []Bl
 	defer c.mu.Unlock()
 	c.loadLocked()
 	var out []Block
-	if b, ok := c.failLocked(app, TargetIP, ipKey(ip), lim, now); ok {
+	if b, ok := c.failLocked(app, TargetIP, ipKey(ip), account, lim, now); ok {
 		out = append(out, b)
 	}
 	if account != "" {
-		if b, ok := c.failLocked(app, TargetAccount, account, lim, now); ok {
+		if b, ok := c.failLocked(app, TargetAccount, account, "", lim, now); ok {
 			out = append(out, b)
 		}
 	}
 	return out
 }
 
-func (c *counters) failLocked(app, target, key string, lim limits, now time.Time) (Block, bool) {
+// failLocked counts a failure of a target; name is the account that
+// failed from an address: an address counts each account once.
+func (c *counters) failLocked(app, target, key, name string, lim limits, now time.Time) (Block, bool) {
 	l := lim.of(target)
 	id := counterID(app, target, key)
 	r := c.liveLocked(id, l, now)
@@ -325,6 +331,12 @@ func (c *counters) failLocked(app, target, key string, lim limits, now time.Time
 	}
 	if now.Before(r.Until) {
 		return Block{}, false
+	}
+	if target == TargetIP {
+		if slices.Contains(r.Names, name) {
+			return Block{}, false
+		}
+		r.Names = append(r.Names, name)
 	}
 	r.Failures++
 	locked := r.Failures >= l.max
@@ -492,6 +504,13 @@ func (c *counters) forgetAccount(names ...string) int {
 	for id, r := range c.m {
 		if r.Target == TargetAccount && want[r.Key] && r.pending == 0 {
 			ids = append(ids, id)
+		}
+		if r.Target == TargetIP {
+			// The address keeps its count, not the names.
+			if n := slices.DeleteFunc(slices.Clone(r.Names), func(s string) bool { return want[s] }); len(n) != len(r.Names) {
+				r.Names = n
+				c.saveLocked(id, r)
+			}
 		}
 	}
 	for _, id := range ids {

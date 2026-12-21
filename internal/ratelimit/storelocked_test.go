@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"testing"
 	"time"
+
+	"aldap/internal/config"
 )
 
 // An auth = "local" profile answers unavailable while the store is locked
@@ -15,7 +17,7 @@ func TestPostBind_StoreLockedNotCounted(t *testing.T) {
 		lock   bool
 	}{{"store_locked", false}, {"no_local_password", true}, {"no_app_password", true}, {"blocked_local", true}} {
 		t.Run(c.reason, func(t *testing.T) {
-			l, p, _, cl := newTest(t, nil)
+			l, p, _, cl := newTest(t, func(c *config.Ratelimit) { c.IP.MaxFailures = 20 })
 			for i := 0; i < 40; i++ {
 				h := l.HashPassword([]byte(fmt.Sprintf("pw-%d", i)))
 				acct := fmt.Sprintf("user%d", i)

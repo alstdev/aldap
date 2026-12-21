@@ -1,6 +1,8 @@
 package admin
 
 import (
+	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -46,7 +48,51 @@ func TestStage35a_LockScope(t *testing.T) {
 			t.Errorf("the card lacks %s", want)
 		}
 	}
-	if n := strings.Count(r.body, `<input type="hidden" name="key" value="o.koval">`); n != 1 {
-		t.Errorf("the card has %d buttons that remove the locks of one account, want 1", n)
+	// One button per lock and one for all of them (SPEC §38.3).
+	for _, want := range []string{
+		`<input type="hidden" name="scope" value="app">
+<input type="hidden" name="profile" value="chat">
+<button class="btn-plain btn-small" type="submit" aria-label="Remove the lock: In the application chat">Remove this lock</button>`,
+		`<input type="hidden" name="scope" value="all">
+<button class="btn-plain btn-small" type="submit" aria-label="Remove the lock: All applications">Remove this lock</button>`,
+		`<input type="hidden" name="scope" value="directory">
+<button class="btn-plain btn-small" type="submit" aria-label="Remove the lock: Applications that check the directory password">Remove this lock</button>`,
+	} {
+		if !strings.Contains(r.body, want) {
+			t.Errorf("the card lacks %s", want)
+		}
+	}
+	if n := strings.Count(r.body, `>Remove all locks</button>`); n != 1 {
+		t.Errorf("the card has %d buttons that remove every lock, want 1", n)
+	}
+	if n := strings.Count(r.body, `<input type="hidden" name="key" value="o.koval">`); n != 4 {
+		t.Errorf("the card has %d forms that remove locks, want 4", n)
+	}
+}
+
+// TestStage35b_UnlockForm: a form names every lock or one lock of a
+// scope; any other scope is refused before the core. Not parallel: each
+// case builds its own environment (memory, CLAUDE.md «Lessons»).
+func TestStage35b_UnlockForm(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		scope, prof string
+		wantCode    int
+	}{
+		{"app without its name", core.ScopeApp, "", http.StatusBadRequest},
+		{"all with a name", core.ScopeAll, "chat", http.StatusBadRequest},
+		{"unknown", "everywhere", "", http.StatusBadRequest},
+		{"name without a scope", "", "chat", http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := actionEnv(t, core.RoleAdmin)
+			r := e.act(pathUnlock, url.Values{"target": {core.TargetAccount}, "key": {"o.koval"}, "scope": {tc.scope}, "profile": {tc.prof}})
+			if r.Code != tc.wantCode {
+				t.Errorf("%d, want %d", r.Code, tc.wantCode)
+			}
+			if e.core.called("unlock account o.koval") != 0 {
+				t.Error("the core was asked")
+			}
+		})
 	}
 }

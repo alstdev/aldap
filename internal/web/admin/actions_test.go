@@ -267,6 +267,8 @@ func TestActions_Done(t *testing.T) {
 		{"unlock on the list", pathUnlock, url.Values{"target": {core.TargetIP}, "key": {"203.0.113.24"}}, "unlock ip 203.0.113.24", "/locks?notice=unlocked", "done.unlocked"},
 		{"unlock on a card", pathUnlock, url.Values{"account": {dnKoval}, "target": {core.TargetAccount}, "key": {"o.koval"}},
 			"unlock account o.koval", cardHref(dnKoval) + "&notice=unlocked", "done.unlocked"},
+		{"unlock in an application", pathUnlock, url.Values{"account": {dnKoval}, "target": {core.TargetAccount}, "key": {"o.koval"}, "scope": {core.ScopeApp}, "profile": {"chat"}},
+			"unlock account o.koval app chat", cardHref(dnKoval) + "&notice=unlocked", "done.unlocked"},
 		{"approve", pathSync, url.Values{"app": {"chat"}, "id": {"h1"}, "decision": {"approve"}}, "decide chat approve h1", "/?notice=approved", "done.approved"},
 		{"reject", pathSync, url.Values{"app": {"chat"}, "id": {"h1"}, "decision": {"reject"}}, "decide chat reject h1", "/?notice=rejected", "done.rejected"},
 		{"transition", pathTransition, url.Values{"app": {"chat"}, "until": {"2027-02-01"}}, "transition chat " + untilText(&transition), appHref("chat") + "&notice=transition", "done.transition"},

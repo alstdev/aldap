@@ -147,10 +147,11 @@ func startDaemon(t *testing.T, extra string) *running {
 	return startDaemonApp(t, extra, "")
 }
 
-// startDaemonApp starts a daemon with extra keys in [profile.app].
-func startDaemonApp(t *testing.T, extra, appExtra string) *running {
+// startDaemonApp starts a daemon with extra keys in [profile.app]; opts
+// configure the directory fixture.
+func startDaemonApp(t *testing.T, extra, appExtra string, opts ...testdir.Option) *running {
 	t.Helper()
-	dc := testdir.StartFixture(t)
+	dc := testdir.StartFixture(t, opts...)
 	caDir := filepath.Join(t.TempDir(), "ca")
 	path, lp, pp := daemonConfigApp(t, dc, caDir, extra, appExtra)
 	logs := &safeBuffer{}

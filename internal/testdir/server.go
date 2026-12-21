@@ -61,6 +61,10 @@ type options struct {
 	anonSearch  bool
 	noStartTLS  bool
 	hostName    string
+	// lockoutAt and lockoutWindow: the account lockout policy of the
+	// domain (lockoutThreshold, lockOutObservationWindow); 0 turns it off.
+	lockoutAt     int
+	lockoutWindow time.Duration
 }
 
 // WithEntries seeds the directory with entries.
@@ -98,6 +102,14 @@ func WithoutStartTLS() Option { return func(o *options) { o.noStartTLS = true } 
 // WithHostName sets dnsHostName in the RootDSE.
 func WithHostName(h string) Option { return func(o *options) { o.hostName = h } }
 
+// WithLockout counts wrong passwords like the account lockout policy of a
+// domain: threshold wrong passwords of one account, each within window
+// of the one before, lock the account out until ResetLockout; a right
+// password clears the count. A locked account answers data 775.
+func WithLockout(threshold int, window time.Duration) Option {
+	return func(o *options) { o.lockoutAt, o.lockoutWindow = threshold, window }
+}
+
 // Server is one in-memory LDAP server with test hooks. Clients connect to a
 // front listener that proxies bytes to the gldap backend; Kill closes the
 // front listener and every client connection while the backend keeps
@@ -120,6 +132,10 @@ type Server struct {
 
 	bound   map[int]string
 	boundMu sync.Mutex
+
+	// bad counts wrong passwords per canonical DN (WithLockout).
+	bad   map[string]*badPasswords
+	badMu sync.Mutex
 
 	conns64   atomic.Int64
 	binds     atomic.Int64
@@ -175,7 +191,7 @@ func New(opts ...Option) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{Dir: dir, opts: o, certs: certs, conns: map[net.Conn]net.Conn{}, bound: map[int]string{}, scheme: "ldap"}
+	s := &Server{Dir: dir, opts: o, certs: certs, conns: map[net.Conn]net.Conn{}, bound: map[int]string{}, bad: map[string]*badPasswords{}, scheme: "ldap"}
 	if o.tls {
 		s.scheme = "ldaps"
 	}

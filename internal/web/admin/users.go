@@ -368,6 +368,11 @@ type lockView struct {
 	// Unlock marks the first lock of an account on the card: one
 	// button removes every lock of the account.
 	Unlock bool
+	// Scope is where the lock applies (app, all, directory; empty for an
+	// older lock of an address); PlaceLabel names the button that
+	// removes this lock alone on the card.
+	Scope      string
+	PlaceLabel string
 }
 
 // historyView is one row of the history of an account.
@@ -665,10 +670,14 @@ func historyText(cat *ui.Catalog, e core.Event) string {
 
 // lockOf renders a temporary lock.
 func lockOf(cat *ui.Catalog, l core.Lock, now time.Time) lockView {
-	v := lockView{Kind: cat.T("locks.kind.address"), Target: l.Target, Key: l.Key, ISO: ui.ISO(l.Until), Until: cat.ClockOrDay(l.Until, now), App: l.Profile, Reason: l.Reason,
+	v := lockView{Kind: cat.T("locks.kind.address"), Target: l.Target, Key: l.Key, ISO: ui.ISO(l.Until), Until: cat.ClockOrDay(l.Until, now), Reason: l.Reason,
 		Label: cat.T("locks.remove_label", "name", l.Key)}
 	if l.Target == core.TargetAccount {
 		v.Kind = cat.T("locks.kind.account")
+	}
+	v.Scope = l.Scope
+	if l.Scope == core.ScopeApp || l.Scope == "" {
+		v.App = l.Profile
 	}
 	switch {
 	case l.Scope == core.ScopeAll:
@@ -679,6 +688,10 @@ func lockOf(cat *ui.Catalog, l core.Lock, now time.Time) lockView {
 		v.Place = v.Where
 	case l.Profile != "":
 		v.Place = cat.T("user.lock.app", "app", l.Profile)
+	}
+	if v.Place != "" {
+		v.Label = cat.T("locks.remove_label_in", "name", l.Key, "where", v.Place)
+		v.PlaceLabel = cat.T("user.unlock_label", "where", v.Place)
 	}
 	v.Summary = cat.T("user.lock.until", "time", v.Until)
 	if l.Failures > 0 {

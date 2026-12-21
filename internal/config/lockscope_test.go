@@ -57,6 +57,10 @@ func TestLockScope_Explained(t *testing.T) {
 		{"window only", "[ratelimit.account]\nwindow = \"5m\"\n", nil},
 		{"silenced by total", "[ratelimit.account]\nmax_failures = 3\n[ratelimit.account_total]\nmax_failures = 10\n", nil},
 		{"silenced by directory", "[ratelimit.account]\nmax_failures = 3\n[ratelimit.account_directory]\nwindow = \"10m\"\n", nil},
+		{"address", "[ratelimit.ip]\nmax_failures = 20\n", []string{"ratelimit.ip.max_failures"}},
+		{"address of a profile", "[profile.p]\nlisten = [\":1\"]\n[profile.p.ratelimit.ip]\nmax_failures = 50\n", []string{"profile.p.ratelimit.ip.max_failures"}},
+		{"both", "[ratelimit.ip]\nmax_failures = 20\n[ratelimit.account]\nmax_failures = 3\n", []string{"ratelimit.account.max_failures", "ratelimit.ip.max_failures"}},
+		{"address silenced", "[ratelimit.ip]\nmax_failures = 20\n[ratelimit.account_total]\nmax_failures = 10\n", nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -64,7 +68,7 @@ func TestLockScope_Explained(t *testing.T) {
 			rep := validate(mustLoad(t, tt.body))
 			var got []string
 			for _, w := range rep.Warnings {
-				if strings.Contains(w.Msg, "one application only") {
+				if strings.Contains(w.Msg, "one application only") || strings.Contains(w.Msg, "in that application only") {
 					got = append(got, w.Path)
 				}
 			}

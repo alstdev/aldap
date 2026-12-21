@@ -27,7 +27,9 @@
 <h2 id="acc-h">{{.T "portal.account.access.title"}}</h2>
 {{template "chip" .Access}}
 {{if .Until}}<span class="lead muted">{{.Until}}</span>{{end}}
-</section>
+{{range .Locks}}<span class="lead">{{.}}</span>
+{{end}}{{if .Locks}}<span class="small muted">{{.T "portal.account.lock.hint"}}</span>
+{{end}}</section>
 <section class="panel" aria-labelledby="pw-h">
 <h2 id="pw-h">{{.T "portal.password.label"}}</h2>
 {{if .Password}}<span class="lead muted">{{.Password}}</span>{{end}}

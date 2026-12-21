@@ -504,7 +504,7 @@ func TestAudit14_A10_DefaultsMatchSpec(t *testing.T) {
 	want := map[string]any{
 		"server.log_level": "info", "server.log_format": "text", "server.max_connections": 1024, "server.shutdown_timeout": d(30 * time.Second), "server.ipc_socket": "/run/aldap/aldap.sock",
 		"tls.mode": "builtin-ca", "tls.min_version": "1.2", "tls.client_auth": "none", "tls.auto_renew_before": d(720 * time.Hour), "tls.expiry_alert_before": d(336 * time.Hour), "tls.key_type": "ecdsa-p256",
-		"ratelimit.enabled": true, "ratelimit.ip.max_failures": 20, "ratelimit.ip.window": d(5 * time.Minute), "ratelimit.ip.lock_duration": d(15 * time.Minute),
+		"ratelimit.enabled": true, "ratelimit.ip.max_failures": 100, "ratelimit.ip.window": d(5 * time.Minute), "ratelimit.ip.lock_duration": d(15 * time.Minute),
 		"ratelimit.ip.bind_rps": 10, "ratelimit.ip.bind_burst": 20, "ratelimit.ip.search_rps": 50, "ratelimit.ip.search_burst": 100,
 		"ratelimit.account.max_failures": 3, "ratelimit.account.window": d(10 * time.Minute), "ratelimit.account.lock_duration": d(15 * time.Minute), "ratelimit.negative_cache_ttl": d(60 * time.Second),
 		"ratelimit.delay.base": d(250 * time.Millisecond), "ratelimit.delay.max": d(4 * time.Second), "ratelimit.constant_time_bind_fail": true, "ratelimit.lock_response": "invalidCredentials",

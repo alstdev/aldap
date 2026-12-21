@@ -55,9 +55,9 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `ratelimit.allow_cidrs` | []string | `[]` | Source networks exempt from limits. |
 | `ratelimit.allow_accounts` | []string | `[]` | Accounts exempt from locking. |
 | `ratelimit.ip` | table |  | Per-source-IP limits. |
-| `ratelimit.ip.max_failures` | int | `20` | Failed binds from one IP within window that trigger a lock. |
+| `ratelimit.ip.max_failures` | int | `100` | Different accounts (unknown names included) with a wrong password from one IP in one application within window that lock the IP in that application. Repeated wrong passwords of one account do not count again. |
 | `ratelimit.ip.window` | duration | `5m0s` | Failure counting window. |
-| `ratelimit.ip.lock_duration` | duration | `15m0s` | How long a locked IP stays locked. |
+| `ratelimit.ip.lock_duration` | duration | `15m0s` | How long a locked IP stays locked in the application. |
 | `ratelimit.ip.bind_rps` | int | `10` | Sustained binds per second (token bucket). |
 | `ratelimit.ip.bind_burst` | int | `20` | Bind burst size. |
 | `ratelimit.ip.search_rps` | int | `50` | Sustained searches per second. |

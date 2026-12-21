@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"time"
 )
 
@@ -97,9 +98,19 @@ func (c *Client) AdminRequireChange(ctx context.Context, who Caller, account, ki
 	return c.do(ctx, who, http.MethodPost, adminPrefix+"users/"+seg(account)+"/require-change", in, nil)
 }
 
-// AdminUnlock removes a temporary lock of an account or an address.
-func (c *Client) AdminUnlock(ctx context.Context, who Caller, target, key string) error {
-	return c.do(ctx, who, http.MethodDelete, adminPrefix+"locks/"+seg(target)+"/"+seg(key), nil, nil)
+// AdminUnlock removes the temporary locks of an account or an address:
+// every lock when scope is empty, otherwise the one in scope (ScopeApp
+// with profile, ScopeAll, ScopeDirectory).
+func (c *Client) AdminUnlock(ctx context.Context, who Caller, target, key, scope, profile string) error {
+	path := adminPrefix + "locks/" + seg(target) + "/" + seg(key)
+	if scope != "" {
+		q := url.Values{"scope": {scope}}
+		if profile != "" {
+			q.Set("profile", profile)
+		}
+		path += "?" + q.Encode()
+	}
+	return c.do(ctx, who, http.MethodDelete, path, nil, nil)
 }
 
 // AdminLock locks an address or an account by hand for d; the reason is

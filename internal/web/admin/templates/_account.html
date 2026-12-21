@@ -26,11 +26,30 @@
 
 {{define "card-locks"}}<section class="card" aria-labelledby="lk-h">
 <h2 id="lk-h">{{.T "user.locks.title"}}</h2>
-{{range .Locks}}<span class="strong">{{.Summary}}</span>
+{{if gt (len .Locks) 1}}{{range .Locks}}<span class="strong">{{.Summary}}</span>
+{{if .Place}}<span class="small">{{.Place}}</span>
+{{end}}{{if $.Operator}}<form method="post" action="/locks/remove">
+{{template "csrf" $}}
+<input type="hidden" name="account" value="{{$.DN}}">
+<input type="hidden" name="target" value="{{.Target}}">
+<input type="hidden" name="key" value="{{.Key}}">
+<input type="hidden" name="scope" value="{{.Scope}}">
+{{if .App}}<input type="hidden" name="profile" value="{{.App}}">
+{{end}}<button class="btn-plain btn-small" type="submit" aria-label="{{.PlaceLabel}}">{{$.T "user.unlock_one"}}</button>
+</form>
+{{end}}{{end}}<span class="small muted">{{.T "user.locks.note"}}</span>
+{{if .Operator}}{{range .Locks}}{{if .Unlock}}<form method="post" action="/locks/remove">
+{{template "csrf" $}}
+<input type="hidden" name="account" value="{{$.DN}}">
+<input type="hidden" name="target" value="{{.Target}}">
+<input type="hidden" name="key" value="{{.Key}}">
+<button class="btn-plain" type="submit">{{$.T "user.unlock_all"}}</button>
+</form>
+{{end}}{{end}}{{end}}{{else}}{{range .Locks}}<span class="strong">{{.Summary}}</span>
 {{if .Place}}<span class="small">{{.Place}}</span>
 {{end}}{{else}}<span>{{.T "user.locks.none"}}</span>
 {{end}}<span class="small muted">{{.T "user.locks.note"}}</span>
-{{if .Operator}}{{range .Locks}}{{if .Unlock}}<form method="post" action="/locks/remove">
+{{if .Operator}}{{range .Locks}}<form method="post" action="/locks/remove">
 {{template "csrf" $}}
 <input type="hidden" name="account" value="{{$.DN}}">
 <input type="hidden" name="target" value="{{.Target}}">

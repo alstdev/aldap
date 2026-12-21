@@ -83,7 +83,7 @@ type Core interface {
 	// AdminRequireChange asks for a new password of an account before its
 	// next use (SPEC §31.9).
 	AdminRequireChange(ctx context.Context, who core.Caller, account, kind, profile string) error
-	AdminUnlock(ctx context.Context, who core.Caller, target, key string) error
+	AdminUnlock(ctx context.Context, who core.Caller, target, key, scope, profile string) error
 	AdminCheckUpstreams(ctx context.Context, who core.Caller) error
 	// AdminReload, AdminBackupNow and AdminStoreUnlock are the actions on
 	// the service (SPEC §33.3); AdminAdminLinkRevoke cancels a console

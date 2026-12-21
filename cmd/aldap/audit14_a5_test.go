@@ -184,8 +184,8 @@ func TestAudit14_A5_ReloadKeepsLimiterState(t *testing.T) {
 // SPEC §38.1) a lock of the account counter closes one application only,
 // but the counter of the directory counts the wrong passwords of both
 // profiles that check them in the directory: alternating ports gives no
-// extra guesses against the directory. The address counter is shared
-// until Stage 35b. Expected to pass.
+// extra guesses against the directory. The address counter counts the
+// accounts of one application (SPEC §38.2). Expected to pass.
 func TestAudit14_A5_ProfilesShareCounters(t *testing.T) {
 	r := startDaemon(t, strings.Replace(audit14Config, "auto = true", "auto = false", 1))
 	a := r.ldaps(t)
@@ -218,12 +218,17 @@ func TestAudit14_A5_ProfilesShareCounters(t *testing.T) {
 	if err := b.Bind("bob.brown@test.aldap", "bob.brown-pass"); !ldap.IsErrorWithCode(err, ldap.LDAPResultInvalidCredentials) || r.dc.Calls().UserBinds() != before {
 		t.Errorf("FINDING: an account locked in the directory admitted on the other profile: %v", err)
 	}
-	// IP window: failures split over both ports lock the shared address.
-	for i := 0; i < 4; i++ {
+	// IP window: eight accounts in one application lock the address
+	// there; the other application from the same address keeps working.
+	for i := 0; i < 8; i++ {
 		_ = a.Bind(fmt.Sprintf("x%d@test.aldap", i), "p")
-		_ = b.Bind(fmt.Sprintf("y%d@test.aldap", i), "p")
 	}
-	waitEvents(t, r, "shared IP lock", events.Lock, func(e events.Record) bool { return e.Data["target"] == "ip" && e.Data["key"] == "127.0.0.1" })
+	waitEvents(t, r, "IP lock in one application", events.Lock, func(e events.Record) bool {
+		return e.Data["target"] == "ip" && e.Data["key"] == "127.0.0.1" && e.Data["scope"] == ratelimit.ScopeApp && e.Data["profile"] == "app"
+	})
+	if err := b.Bind("alice.adams@test.aldap", "alice.adams-pass"); err != nil {
+		t.Errorf("an address locked in one application is refused in the other: %v", err)
+	}
 }
 
 // Check 8: a honeytoken bind from the application server address locks that

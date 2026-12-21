@@ -49,6 +49,14 @@ nothing else (`docs/DECISIONS.md`):
 | lockdown | **applies** unless the address is also in `ratelimit.lockdown.allow_cidrs` (see below) |
 | `[ids.client_ip_masked]` | the address is **not counted**: one private address carrying many accounts is expected here |
 
+Without `allow_cidrs` the address counter still spares the application server: `ip.max_failures`
+(default 100 in `ip.window`) counts the **different accounts** with a wrong password from one
+address in one profile, so repeated typos of one person never lock the address, and a lock closes
+that profile only (SPEC §38.2). The server is locked as a whole only by a mass guess across many
+accounts. An application server that checks the passwords of its users through ALDAP goes into
+`ratelimit.allow_cidrs`, or its profile raises `[profile.<name>.ratelimit.ip] max_failures`; the
+lock by the real address of an attacker is the job of the application itself, which sees it.
+
 Lockdown: with `lockdown.auto = true` a high-level attack switches lockdown on, and the
 application's address is refused like everyone else — all logins through the application stop
 until lockdown is switched off. Put the address into `lockdown.allow_cidrs` only if the

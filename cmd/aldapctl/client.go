@@ -487,8 +487,18 @@ func (c *client) Lock(ctx context.Context, target, key string, d time.Duration, 
 	return v, c.sendJSON(ctx, http.MethodPost, "/v1/locks", req, &v)
 }
 
-func (c *client) Unlock(ctx context.Context, target, key string) error {
-	return c.sendJSON(ctx, http.MethodDelete, "/v1/locks/"+url.PathEscape(target)+"/"+url.PathEscape(key), nil, nil)
+// Unlock removes the locks of a key: every lock when scope is empty,
+// otherwise the one in scope (app with profile, all, directory).
+func (c *client) Unlock(ctx context.Context, target, key, scope, profile string) error {
+	path := "/v1/locks/" + url.PathEscape(target) + "/" + url.PathEscape(key)
+	if scope != "" {
+		q := url.Values{"scope": {scope}}
+		if profile != "" {
+			q.Set("profile", profile)
+		}
+		path += "?" + q.Encode()
+	}
+	return c.sendJSON(ctx, http.MethodDelete, path, nil, nil)
 }
 
 func (c *client) Lockdown(ctx context.Context, on bool) (bool, error) {

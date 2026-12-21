@@ -2628,9 +2628,16 @@ paths:
   /v1/locks/{target}/{key}:
     delete:
       x-scope: locks:write
+      description: |
+        Removes the locks of a key: every lock without scope and profile, the lock in one
+        application with scope=app and its profile, the lock in all applications with scope=all,
+        the lock in the directory with scope=directory (SPEC §38.3). 400 for any other
+        combination, 404 when no such lock is active.
       parameters:
         - { name: target, in: path, required: true, schema: { type: string, enum: [ip, account] } }
         - { name: key, in: path, required: true, schema: { type: string } }
+        - { name: scope, in: query, required: false, schema: { type: string, enum: [app, all, directory] } }
+        - { name: profile, in: query, required: false, schema: { type: string }, description: the application of scope=app }
       responses: { "204": { description: unlocked }, "400": { $ref: "#/components/responses/Err" }, "404": { $ref: "#/components/responses/Err" } }
   /v1/blocks:
     get:
@@ -4513,7 +4520,11 @@ paths:
       parameters:
         - { name: target, in: path, required: true, schema: { type: string, enum: [ip, account] } }
         - { name: key, in: path, required: true, schema: { type: string }, description: percent-encoded }
-      description: Lifts a temporary lock. Role operator.
+        - { name: scope, in: query, required: false, schema: { type: string, enum: [app, all, directory] } }
+        - { name: profile, in: query, required: false, schema: { type: string }, description: the application of scope=app }
+      description: |
+        Lifts the temporary locks of a key, or one of them named by scope (and profile for
+        scope=app), as DELETE /v1/locks/{target}/{key}. Role operator.
       responses:
         "204": { description: lifted }
         "400": { $ref: "#/components/responses/Err" }

@@ -567,7 +567,36 @@ func (c *controller) PortalAccount(key string) (webapi.PortalAccount, error) {
 	if out.AppPasswords, err = portalApps(v, u); err != nil {
 		return webapi.PortalAccount{}, err
 	}
+	out.Locks = c.daemon().portalLocks(&u.acct)
 	return out, nil
+}
+
+// portalLocks lists the active locks of an account for the person: where
+// each applies and until when (SPEC §38.3).
+func (d *daemon) portalLocks(a *dirstate.Account) []webapi.PortalLock {
+	names := map[string]bool{}
+	for _, n := range accountNames(a) {
+		names[n] = true
+	}
+	var out []webapi.PortalLock
+	for _, l := range d.state.limiter.Locks() {
+		if l.Target != ratelimit.TargetAccount || !names[l.Key] {
+			continue
+		}
+		pl := webapi.PortalLock{Scope: l.Scope, Until: l.Until.UTC()}
+		switch {
+		case l.Scope == "" && l.Profile == "":
+			// A lock kept from before the scopes: every application.
+			pl.Scope = webapi.ScopeAll
+		case l.Scope == ratelimit.ScopeApp || l.Scope == "":
+			pl.Scope, pl.Profile, pl.Title = webapi.ScopeApp, l.Profile, l.Profile
+			if p := d.cfg.Profiles[l.Profile]; p != nil && p.Title != "" {
+				pl.Title = p.Title
+			}
+		}
+		out = append(out, pl)
+	}
+	return out
 }
 
 // portalLinkAccount resolves the account of a password link: nil for a

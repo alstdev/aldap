@@ -360,13 +360,16 @@ func TestWebClient_AdminContract(t *testing.T) {
 	fill(reflect.ValueOf(&sent).Elem(), &n)
 	var userLink, adminLink core.Link
 	for name, call := range map[string]func() error{
-		"block":             func() error { return c.AdminBlock(ctx, who, "j.smith/../x", "left & gone", &until) },
-		"block for good":    func() error { return c.AdminBlock(ctx, who, "alice", "left", nil) },
-		"unblock":           func() error { return c.AdminUnblock(ctx, who, "alice") },
-		"link":              func() (err error) { userLink, err = c.AdminUserLink(ctx, who, "alice"); return err },
-		"link revoke":       func() error { return c.AdminUserLinkRevoke(ctx, who, "alice") },
-		"totp reset":        func() error { return c.AdminTOTPReset(ctx, who, "alice") },
-		"unlock":            func() error { return c.AdminUnlock(ctx, who, core.TargetIP, "203.0.113.24") },
+		"block":          func() error { return c.AdminBlock(ctx, who, "j.smith/../x", "left & gone", &until) },
+		"block for good": func() error { return c.AdminBlock(ctx, who, "alice", "left", nil) },
+		"unblock":        func() error { return c.AdminUnblock(ctx, who, "alice") },
+		"link":           func() (err error) { userLink, err = c.AdminUserLink(ctx, who, "alice"); return err },
+		"link revoke":    func() error { return c.AdminUserLinkRevoke(ctx, who, "alice") },
+		"totp reset":     func() error { return c.AdminTOTPReset(ctx, who, "alice") },
+		"unlock":         func() error { return c.AdminUnlock(ctx, who, core.TargetIP, "203.0.113.24", "", "") },
+		"unlock in an app": func() error {
+			return c.AdminUnlock(ctx, who, core.TargetAccount, "j.smith/../x", core.ScopeApp, "chat")
+		},
 		"transition":        func() error { return c.AdminTransition(ctx, who, "chat", &until) },
 		"transition reset":  func() error { return c.AdminTransition(ctx, who, "chat", nil) },
 		"admin link":        func() (err error) { adminLink, err = c.AdminAdminLink(ctx, who, "bob"); return err },
@@ -411,6 +414,7 @@ func TestWebClient_AdminContract(t *testing.T) {
 	for _, want := range []string{
 		"block j.smith/../x by " + rescueUser, "block alice by " + rescueUser, "unblock alice by " + rescueUser, "link alice by " + rescueUser,
 		"link-revoke alice by " + rescueUser, "totp-reset alice by " + rescueUser + " as admin", "unlock ip 203.0.113.24",
+		"unlock account j.smith/../x app chat",
 		"transition chat " + until.Format(time.RFC3339), "transition chat reset", "admin-link bob by " + rescueUser, "set-settings",
 		"decide chat true by " + rescueUser, "decide chat false by " + rescueUser,
 		`lock account j.smith/../x 1h30m0s "ticket & 42"`, "set-lockdown true", "set-lockdown false", "sync chat", "learn 36h0m0s",
@@ -420,8 +424,8 @@ func TestWebClient_AdminContract(t *testing.T) {
 			t.Errorf("the core was not asked %q; calls: %v", want, panel.noted())
 		}
 	}
-	if len(noted) != 21 {
-		t.Errorf("%d calls of the panel for 21 actions: %v", len(noted), panel.noted())
+	if len(noted) != 22 {
+		t.Errorf("%d calls of the panel for 22 actions: %v", len(noted), panel.noted())
 	}
 	res, err := c.AdminAppTest(ctx, who, "chat", core.AppTest{Base: "ou=people,dc=example,dc=org", Scope: "one", Filter: "(uid=dan)", Attrs: []string{"mail"}, SizeLimit: 5})
 	if err != nil {
