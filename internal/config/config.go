@@ -142,6 +142,7 @@ type Privacy struct {
 	PostponeMaxDays    int    `toml:"postpone_max_days" doc:"Days (1-90) an administrator may postpone a planned deletion at a time."`
 	MassGuard          int    `toml:"mass_guard" doc:"An action or a pass of deletion that disables, marks for deletion or deletes more accounts than this at once (1-1000) runs only after a separate confirmation of the list."`
 	ChangeNoticeDays   int    `toml:"change_notice_days" doc:"Days (1-90) the user page shows a line about a change of the person's data."`
+	SigninHistoryDays  int    `toml:"signin_history_days" doc:"Days (1-365) the store keeps the sign-in history: sign-ins, refusals, locks and their removal. 0: no history is kept and the history kept goes at the next pass of deletion. The only key of [privacy] in proxy, where it needs [store]; without [store] only the buffer of events in memory exists."`
 }
 
 // Migration holds [migration] (SPEC §26.2, §26.3): the directory server

@@ -49,7 +49,7 @@ const (
 
 // SchemaVersion is the newest schema this binary reads and writes.
 // Migrations only add; a newer schema is refused.
-const SchemaVersion = 14
+const SchemaVersion = 15
 
 // Buckets of vault.db known to this schema.
 const (
@@ -131,13 +131,17 @@ const (
 	// and since when each limit is in force; keyed by kind, profile and
 	// account key (schema 14).
 	BucketInactivity = "inactivity"
+	// BucketSigninHistory holds the sign-in history (SPEC §38.5): sign-ins,
+	// refusals, locks and their removal; keyed by the time of the record
+	// and a random suffix, so the keys name nobody (schema 15).
+	BucketSigninHistory = "signin_history"
 	// BucketReplica holds the directory copy of each profile, keyed by
 	// profile name. It lives in replica.db.
 	BucketReplica = "replica"
 )
 
 // dataBuckets are created by Init and by the migrations.
-var dataBuckets = []string{BucketBlocks, BucketAdmins, BucketPasswords, BucketLinks, BucketTOTP, BucketSettings, BucketWebCounters, BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity}
+var dataBuckets = []string{BucketBlocks, BucketAdmins, BucketPasswords, BucketLinks, BucketTOTP, BucketSettings, BucketWebCounters, BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory}
 
 // Sentinel errors, matched with errors.Is. None of them carries a value
 // of a record or a key.
@@ -790,6 +794,95 @@ func (s *Store) ForEachPrefix(bucket, prefix string, fn func(key string, value [
 		}
 		return nil
 	})
+}
+
+// ErrStop ends a walk of ForEachRange without an error.
+var ErrStop = errors.New("store: stop the walk")
+
+// ForEachRange calls fn with every record of bucket whose key is at least
+// from and less than to (an empty to: no upper bound), in key order or,
+// with reverse, from the last. fn returning ErrStop ends the walk with no
+// error. A record that does not open stops the walk with ErrCorrupted.
+func (s *Store) ForEachRange(bucket, from, to string, reverse bool, fn func(key string, value []byte) error) error {
+	aead, err := s.key()
+	if err != nil {
+		return err
+	}
+	err = s.viewIn(bucket, func(tx *bolt.Tx) error {
+		b := tx.Bucket([]byte(bucket))
+		if b == nil {
+			return nil
+		}
+		c := b.Cursor()
+		lo, hi := []byte(from), []byte(to)
+		inside := func(k []byte) bool {
+			return k != nil && bytes.Compare(k, lo) >= 0 && (len(hi) == 0 || bytes.Compare(k, hi) < 0)
+		}
+		var k, v []byte
+		switch {
+		case !reverse:
+			k, v = c.Seek(lo)
+		case len(hi) == 0:
+			k, v = c.Last()
+		default:
+			// The last key before hi.
+			if sk, _ := c.Seek(hi); sk == nil {
+				k, v = c.Last()
+			} else {
+				k, v = c.Prev()
+			}
+		}
+		for ; inside(k); k, v = step(c, reverse) {
+			if v == nil {
+				continue // nested bucket
+			}
+			pt, err := unseal(aead, bucket, string(k), v)
+			if err != nil {
+				return err
+			}
+			if err := fn(string(k), pt); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if errors.Is(err, ErrStop) {
+		return nil
+	}
+	return err
+}
+
+func step(c *bolt.Cursor, reverse bool) ([]byte, []byte) {
+	if reverse {
+		return c.Prev()
+	}
+	return c.Next()
+}
+
+// DeleteBefore deletes the records of bucket whose key is less than key,
+// at most limit of them (limit <= 0: all), and returns how many went;
+// it opens no record.
+func (s *Store) DeleteBefore(bucket, key string, limit int) (int, error) {
+	if _, err := s.key(); err != nil {
+		return 0, err
+	}
+	n := 0
+	err := s.updateIn(bucket, func(tx *bolt.Tx) error {
+		b := tx.Bucket([]byte(bucket))
+		if b == nil {
+			return nil
+		}
+		c := b.Cursor()
+		end := []byte(key)
+		for k, _ := c.First(); k != nil && bytes.Compare(k, end) < 0 && (limit <= 0 || n < limit); k, _ = c.First() {
+			if err := c.Delete(); err != nil {
+				return err
+			}
+			n++
+		}
+		return nil
+	})
+	return n, err
 }
 
 // HasPrefix reports whether bucket holds a key that starts with prefix;

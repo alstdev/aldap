@@ -107,7 +107,7 @@ var groupKeys = []string{
 	"vault.generator.kind", "vault.generator.words", "vault.generator.length",
 	"web.portal.org_name", "web.portal.support_contacts", "web.portal.terms_url", "web.portal.subtitle.uk", "web.portal.subtitle.en",
 	"privacy.controller_name", "privacy.contact", "privacy.grace_days", "privacy.anonymise_after_days", "privacy.copy_available_days",
-	"privacy.breach_log_days", "privacy.postpone_max_days", "privacy.mass_guard", "privacy.change_notice_days",
+	"privacy.breach_log_days", "privacy.postpone_max_days", "privacy.mass_guard", "privacy.change_notice_days", "privacy.signin_history_days",
 }
 
 // criticalKeys are the critical keys (SPEC §33.5), besides every secret

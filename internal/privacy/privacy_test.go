@@ -166,7 +166,9 @@ func TestTerms_Bounds(t *testing.T) {
 		{Days: map[string]int{"grace_days": 91}},
 		{Days: map[string]int{"change_notice_days": 0}},
 		{Days: map[string]int{"copy_available_days": 31}},
-		{Days: map[string]int{"signin_history_days": 180}},
+		{Days: map[string]int{"login_history_days": 180}},
+		{Days: map[string]int{"signin_history_days": 366}},
+		{Days: map[string]int{"signin_history_days": -1}},
 		{Contact: &long},
 		{ControllerName: &ctl},
 	} {

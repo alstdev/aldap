@@ -250,6 +250,7 @@ func (c *controller) SetPrivacySettings(o privacy.TermsOverride) (api.PrivacySet
 			return api.PrivacySettings{}, nil, privacyAPIError(err)
 		}
 		v.applyDirTerms()
+		v.noteSigninDays()
 	}
 	out, err := c.PrivacySettings()
 	return out, keys, err

@@ -9,7 +9,7 @@ company are in [legal.md](legal.md). This file describes how the section works.
 | Mode | The section |
 |---|---|
 | `proxy` without `[store]` | nothing: no route, page or file |
-| `proxy` with `[store]` | only the log of actions with personal data, which records the views of the card of a user |
+| `proxy` with `[store]` | only the log of actions with personal data, which records the views of the card of a user, and the term of the sign-in history (`signin_history_days`, the only key of `[privacy]` there) |
 | `vault`, `standalone` | everything below |
 
 Every page and call of the section is for the role `admin` only. In the console it is the menu
@@ -57,8 +57,9 @@ of a written request is downloaded by the administrator.
 
 ## Log of actions with personal data
 
-The core records collecting, changes, views of the card of a user, exports, forming and
-downloading a copy, deletion and anonymisation: when, who, the role, the purpose and the ground.
+The core records collecting, changes, views of the card of a user, selections of the sign-in
+history by a person (`view`, `signin_history`), exports, forming and downloading a copy, deletion and
+anonymisation: when, who, the role, the purpose and the ground.
 A record cannot be changed or deleted. Only an administrator sees the full record, on the card
 of a user; the person sees the date, the action and the purpose in the copy of their data. The
 log is kept until the end of the year after the year of the record.
@@ -72,6 +73,10 @@ identifies the person goes; the `entryUUID` and the numbers stay. The tab «Plan
 shows the next seven days; «Postpone» puts a step off with a reason. A pass that touches more
 than `mass_guard` accounts waits for a confirmation with a 2FA code. Every deletion emits
 `data_deleted` or `data_anonymised`, and the store files are rewritten after it.
+
+The sign-in history is kept for `signin_history_days` (`0`: none); the same pass deletes the
+records past the term, and anonymisation removes the names of the account from it
+([vault.md](vault.md) «Sign-in history»).
 
 ## Data breaches
 
@@ -96,7 +101,7 @@ notifying the supervisory authority and the people, and why.
 
 The register of processing activities is a Markdown document built from the settings: the
 controller and the contact, the purposes and the ground, the categories of people and data, the
-recipients, the transfer abroad, the terms (the scheduled copies of the store included), the log of actions with personal data and how it is
+recipients, the transfer abroad, the terms (the scheduled copies of the store and the sign-in history while it is kept included), the log of actions with personal data and how it is
 kept, the administrators of the console with their roles (the emergency administrator
 included), the security measures. It is exported in the console (in the language of the page,
 with a 2FA code) or with `aldapctl privacy register --lang en|uk`. Every export is recorded;

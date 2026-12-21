@@ -480,7 +480,7 @@ func a7BigEnv(t *testing.T, ringSize int) (*Server, *events.Bus) {
 
 // TestAudit14_A7_Finding_EventsFullRingCopy: GET /v1/events copies the whole
 // ring buffer (Bus.Since(since, 0)) on every request before applying limit,
-// and GET /v1/events/stream?since=0 replays and JSON-encodes the whole ring
+// and GET /v1/events/stream?after=0 replays and JSON-encodes the whole ring
 // to a client that can reconnect as often as the rate limit allows.
 func TestAudit14_A7_Finding_EventsFullRingCopy(t *testing.T) {
 	const ring = 100000
@@ -508,7 +508,7 @@ func TestAudit14_A7_Finding_EventsFullRingCopy(t *testing.T) {
 
 	// SSE replay from seq 0: bytes written before the first heartbeat.
 	ln := a7Listen(t, s)
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, ln+"/v1/events/stream?since=0", nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, ln+"/v1/events/stream?after=0", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -532,7 +532,7 @@ func TestAudit14_A7_Finding_EventsFullRingCopy(t *testing.T) {
 			break
 		}
 	}
-	t.Logf("GET /v1/events/stream?since=0: %d records, %d bytes replayed in %s per connection (reconnect allowed %d/s)", ids, bytesOut, time.Since(start), 50)
+	t.Logf("GET /v1/events/stream?after=0: %d records, %d bytes replayed in %s per connection (reconnect allowed %d/s)", ids, bytesOut, time.Since(start), 50)
 	if ids != ring {
 		t.Errorf("replay returned %d of %d", ids, ring)
 	}
@@ -592,13 +592,14 @@ func TestAudit14_A7_LocksAndStreamInputs(t *testing.T) {
 			t.Errorf("POST /v1/locks %.60s: %d, want %d: %s", c.body, w.Code, c.want, w.Body.String())
 		}
 	}
-	for _, q := range []string{"limit=0", "limit=10001", "limit=-1", "since=-1", "since=x", "since=18446744073709551616"} {
+	for _, q := range []string{"limit=0", "limit=10001", "limit=-1", "after=-1", "after=x", "after=18446744073709551616", "since=-1", "since=x", "since=1",
+		"since=18446744073709551616"} {
 		if w := e.do("GET", "/v1/events?"+q, tokEvents, ""); w.Code != 400 {
 			t.Errorf("GET /v1/events?%s: %d", q, w.Code)
 		}
 	}
-	if w := e.do("GET", "/v1/events?since=18446744073709551615&limit=10000", tokEvents, ""); w.Code != 200 {
-		t.Errorf("max since: %d", w.Code)
+	if w := e.do("GET", "/v1/events?after=18446744073709551615&limit=10000", tokEvents, ""); w.Code != 200 {
+		t.Errorf("max after: %d", w.Code)
 	}
 	for _, h := range []string{"-1", "abc", "18446744073709551616", "1e3"} {
 		r := request("GET", "/v1/events/stream", tokEvents, "")

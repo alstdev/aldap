@@ -346,6 +346,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `privacy.postpone_max_days` | int | `30` | Days (1-90) an administrator may postpone a planned deletion at a time. |
 | `privacy.mass_guard` | int | `20` | An action or a pass of deletion that disables, marks for deletion or deletes more accounts than this at once (1-1000) runs only after a separate confirmation of the list. |
 | `privacy.change_notice_days` | int | `7` | Days (1-90) the user page shows a line about a change of the person's data. |
+| `privacy.signin_history_days` | int | `90` | Days (1-365) the store keeps the sign-in history: sign-ins, refusals, locks and their removal. 0: no history is kept and the history kept goes at the next pass of deletion. The only key of [privacy] in proxy, where it needs [store]; without [store] only the buffer of events in memory exists. |
 | `migration` | table |  | Directory server the own directory is moved from (server.mode = standalone): it is only read, for the import and for keeping passwords at sign-in. |
 | `migration.url` | string |  | Server to move from: ldaps://host:636, or ldap://host:389 upgraded with StartTLS (required). Empty: no import from a server and no keeping of passwords. |
 | `migration.kind` | string | `"generic"` | ad (Active Directory) or generic. |

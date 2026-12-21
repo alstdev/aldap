@@ -407,8 +407,8 @@ func complianceNote(it *complianceItem) string {
 			return "changed since the version in force: " + strings.Join(it.Reasons, ", ") + "; publish a new version"
 		}
 	case "terms":
-		return fmt.Sprintf("grace_days %d, anonymise_after_days %d, copy_available_days %d, breach_log_days %d",
-			it.Terms["grace_days"], it.Terms["anonymise_after_days"], it.Terms["copy_available_days"], it.Terms["breach_log_days"])
+		return fmt.Sprintf("grace_days %d, anonymise_after_days %d, copy_available_days %d, breach_log_days %d, signin_history_days %d",
+			it.Terms["grace_days"], it.Terms["anonymise_after_days"], it.Terms["copy_available_days"], it.Terms["breach_log_days"], it.Terms["signin_history_days"])
 	case "breached_list":
 		if it.State != "done" {
 			return "vault.policy.breached_check = \"off\" in the configuration"

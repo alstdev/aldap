@@ -44,7 +44,7 @@ var privacyNumbers = []struct{ key, prefix string }{
 	{"grace_days", "settings.privacy.grace."}, {"anonymise_after_days", "settings.privacy.anonymise."},
 	{"copy_available_days", "settings.privacy.copy."}, {"postpone_max_days", "settings.privacy.postpone."},
 	{"mass_guard", "settings.privacy.mass_guard."}, {"breach_log_days", "settings.privacy.breach."},
-	{"change_notice_days", "settings.privacy.changes."},
+	{"change_notice_days", "settings.privacy.changes."}, {"signin_history_days", "settings.privacy.signin_history."},
 }
 
 // privacyAccounts is the number of personal data counted in accounts; the
@@ -278,6 +278,7 @@ var fieldKeys = map[string]string{
 	"grace_days": "privacy.grace_days", "anonymise_after_days": "privacy.anonymise_after_days",
 	"copy_available_days": "privacy.copy_available_days", "postpone_max_days": "privacy.postpone_max_days",
 	"mass_guard": "privacy.mass_guard", "breach_log_days": "privacy.breach_log_days", "change_notice_days": "privacy.change_notice_days",
+	"signin_history_days": "privacy.signin_history_days",
 }
 
 // fieldOrigins name where the value of a field comes from.

@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"net/netip"
+	"net/url"
 	"os"
 	"slices"
 	"sort"
@@ -408,7 +409,12 @@ func eventLine(r events.Record, layout string) string {
 	if t, err := time.Parse(time.RFC3339Nano, r.TS); err == nil {
 		ts = t.UTC().Format(layout)
 	}
-	fmt.Fprintf(&b, "%s #%d %s %s", ts, r.Seq, safeField(r.Event), safeField(r.Level))
+	b.WriteString(ts)
+	if r.Seq > 0 {
+		// The records of the sign-in history have no sequence number.
+		fmt.Fprintf(&b, " #%d", r.Seq)
+	}
+	fmt.Fprintf(&b, " %s %s", safeField(r.Event), safeField(r.Level))
 	add := func(k, v string) {
 		if v != "" {
 			fmt.Fprintf(&b, " %s=%s", k, safeField(v))
@@ -451,21 +457,66 @@ func safeField(s string) string {
 	return s
 }
 
-func cmdEvents(s *session, _ []string) error {
-	c, err := s.client()
-	if err != nil {
-		return err
+// signinFlags are the flags of a selection of sign-ins (SPEC §38.5).
+var signinFlags = []string{"account", "address", "app", "result", "since", "until"}
+
+// eventsQuery is the query of aldapctl events; sel reports a selection
+// of sign-ins.
+func (s *session) eventsQuery(types []string) (q url.Values, sel bool, err error) {
+	if _, e := strconv.ParseUint(s.o.since, 10, 64); e == nil {
+		return nil, false, usagef("events: --since takes a time (RFC 3339) or a duration back from now, such as 24h or 7d; the sequence number of an event is --after N")
 	}
+	vals := map[string]string{"account": s.o.accountName, "address": s.o.address, "app": s.o.app,
+		"result": s.o.result, "since": s.o.since, "until": s.o.until}
+	q = afterQuery(s.o.after, s.o.limit, types)
+	q.Del("after")
+	for _, f := range signinFlags {
+		if !slices.Contains(s.set, f) {
+			continue
+		}
+		v := strings.TrimSpace(vals[f])
+		if v == "" {
+			return nil, false, usagef("events: --%s needs a value", f)
+		}
+		q.Set(f, v)
+		sel = true
+	}
+	switch {
+	case !sel:
+		q.Set("after", strconv.FormatUint(s.o.after, 10))
+	case s.o.follow:
+		return nil, false, usagef("events: --follow streams new events; it does not go with --%s", strings.Join(signinFlags, ", --"))
+	case slices.Contains(s.set, "after"):
+		return nil, false, usagef("events: --after does not go with --%s", strings.Join(signinFlags, ", --"))
+	}
+	return q, sel, nil
+}
+
+func cmdEvents(s *session, _ []string) error {
 	types := splitList(s.o.types)
 	if s.o.limit < 0 || s.o.limit > 10000 {
 		return usagef("events: --limit must be 1–10000")
 	}
-	last := s.o.since
+	q, sel, err := s.eventsQuery(types)
+	if err != nil {
+		return err
+	}
+	c, err := s.client()
+	if err != nil {
+		return err
+	}
+	note := func(source string) {
+		if sel && source == eventsFromBuffer {
+			fmt.Fprintln(s.app.stderr, "aldapctl: no sign-in history is kept; the selection covers the recent events in memory only")
+		}
+	}
+	last := s.o.after
 	if s.o.json {
-		raw, err := c.EventsRaw(s.ctx(), s.o.since, s.o.limit, types)
+		raw, source, err := c.EventsRaw(s.ctx(), q)
 		if err != nil {
 			return err
 		}
+		note(source)
 		for _, r := range raw {
 			var seq struct {
 				Seq uint64 `json:"seq"`
@@ -475,10 +526,11 @@ func cmdEvents(s *session, _ []string) error {
 			fmt.Fprintln(s.out(), string(r))
 		}
 	} else {
-		recs, err := c.Events(s.ctx(), s.o.since, s.o.limit, types)
+		recs, source, err := c.Events(s.ctx(), q)
 		if err != nil {
 			return err
 		}
+		note(source)
 		for _, r := range recs {
 			last = max(last, r.Seq)
 			fmt.Fprintln(s.out(), eventLine(r, time.RFC3339))

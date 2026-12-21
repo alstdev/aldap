@@ -345,8 +345,20 @@ data is in `vault.db` (buckets `privacy`, `notice_acks`, `privacy_log`, `data_re
 
 ### Events and SSE
 
-`GET /v1/events?since=<seq>&limit=1000&types=a,b` returns the records with `seq > since` from the ring
+`GET /v1/events?after=<seq>&limit=1000&types=a,b` returns the records with `seq > after` from the ring
 buffer (`[events].buffer_size`).
+
+A selection of sign-ins (SPEC §38.5) takes any of `account`, `address` (an IP address or a network,
+`192.0.2.0/24`), `app` (the profile), `result` (`ok`, `fail`, `blocked`, `lock`, `unlock`), `since`
+and `until` (RFC 3339, or a duration back from now: `30m`, `24h`, `7d`; at most ten years), with
+`types` (sign-in types only) and `limit`. It answers from the sign-in history in the store, or from
+the buffer without one (no `[store]`, the store locked, `privacy.signin_history_days = 0`); the
+header `ALDAP-Events-Source` says `history` or `buffer`. The answer holds the newest `limit` records,
+oldest first; the records of the history have `seq` `0`, and the successes of one hour joined in one
+record carry `data.count` and `data.last`. A selection by a person takes every name of the account
+and is an entry of the log of actions with personal data (`docs/vault.md`, «Sign-in history»).
+`after` does not go with a selection; a number in `since` is refused with a hint to `after`; `since`
+must be before `until`.
 
 `GET /v1/events/stream` sends every record as
 
@@ -357,7 +369,7 @@ data: <aldap.event.v1 JSON>
 
 ```
 
-and a `: ping` comment every 15 s. A client that reconnects with `Last-Event-ID: N` (or `?since=N`) gets
+and a `: ping` comment every 15 s. A client that reconnects with `Last-Event-ID: N` (or `?after=N`) gets
 `N+1…` from the ring buffer first, then live records, without gaps or duplicates. When the client lags and
 its queue overflows, the missing records are read back from the ring buffer by `seq`. Records older than
 the buffer are lost; compare the first `id` with `N+1` to detect that.

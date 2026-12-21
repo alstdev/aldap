@@ -165,6 +165,9 @@ type Options struct {
 	// Inactivity serves /v1/inactivity and the return of access (nil =
 	// server.mode is neither vault nor standalone).
 	Inactivity Inactivity
+	// SigninHistory answers the selections of sign-ins of /v1/events from the
+	// history kept in the store (nil = the buffer of events answers).
+	SigninHistory SigninHistory
 	// Settings serves /v1/settings (nil = 404 no_store).
 	Settings SettingsPanel
 	// Admins serves /v1/admins (nil = 404 no_store).

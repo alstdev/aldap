@@ -21,7 +21,7 @@ COVER_PKGS  ?= internal/ldapfilter=90 internal/vdir=85 internal/config=85 intern
 	internal/store=85 internal/keyholder=85 internal/dirstate=85 internal/vault=85 internal/totp=85 internal/webapi=85 \
 	internal/web=85 internal/web/core=85 internal/web/ui=85 internal/web/admin=85 internal/web/portal=85 \
 	internal/directory=85 internal/migrate=85 internal/privacy=85 internal/appstore=85 \
-	internal/breached=85 internal/netguard=85 internal/inactivity=85
+	internal/breached=85 internal/netguard=85 internal/inactivity=85 internal/signin=85
 
 GOLANGCI    := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
 # govulncheck is pinned (docs/DECISIONS.md); v1.8.0+ requires Go >= 1.26.

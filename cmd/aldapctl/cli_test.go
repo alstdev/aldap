@@ -231,7 +231,7 @@ func TestCLI_Golden(t *testing.T) {
 			golden(t, "cli_"+tc.name, r.stdout)
 		})
 	}
-	if q := f.calls("GET /v1/events"); len(q) < 2 || q[1].query != "since=0&types=lock" {
+	if q := f.calls("GET /v1/events"); len(q) < 2 || q[1].query != "after=0&types=lock" {
 		t.Errorf("events query: %+v", q)
 	}
 	if b := f.calls("POST /v1/profiles/app/test"); len(b) == 0 || !strings.Contains(b[0].body, `"attrs":["mail","cn"]`) {

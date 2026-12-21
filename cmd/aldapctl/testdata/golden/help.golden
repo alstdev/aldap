@@ -36,7 +36,7 @@ Commands:
   admins                         administrators of the admin console from the directory: role, access, console password, 2FA, last sign-in
   admins lost                    accounts that lost their role in the admin console and keep data here
   lockdown on|off                switch the global lockdown *
-  events                         buffered events; --follow streams new ones
+  events                         buffered events, or the sign-ins selected by --account, --address, --app, --result, --since or --until; --follow streams new ones
   indicators                     suspicious IPs and accounts with scores
   reload                         reload the configuration file *
   config get                     print the running configuration (secrets masked)
@@ -148,9 +148,13 @@ Connection flags (default: the local IPC socket, no token):
   --timeout DURATION     timeout of one API call (default 30s)
 
 Command flags:
-  --account              treat the key as an account even if it looks like an IP address
+  --account              lock, unlock: treat the key as an account even if it looks like an IP address
+  --account NAME         events: sign-ins of this person, by any name of the account
+  --address IP           events: sign-ins from this IP address or network (CIDR)
+  --after SEQ            events after this sequence number
   --all                  user app-password-revoke: every password of applications of the account instead of one profile; request revoke: every permission of the server and every request without an answer
   --answer TEXT          the answer the person sees, at most 2000 characters
+  --app NAME             events: sign-ins to this application (profile)
   --app-password-max-age DURATION app set, auth = "local": the age of the passwords of the application, 0 = no limit, otherwise 24h or more
   --app-password-mode MODE app set, auth = "local": how the password of the application is set: generated or own
   --apply                import after the check is confirmed (default: only the check)
@@ -200,11 +204,12 @@ Command flags:
   --received DATE        the day the request came, YYYY-MM-DD (default: today)
   --remove-member ENTRY  remove a member, named like --member; repeat for more
   --reset                app set: return every value the console set over an application of the file to the file first
+  --result RESULT        events: sign-ins with this result: ok, fail, blocked, lock or unlock
   --scope SCOPE          test: base, one or sub (default sub); unlock: all or directory, only the lock of all applications or of the directory
   --search TEXT          only entries whose names or mail address contain TEXT
   --second-factor on|off app: ask for a 2FA code after the password (server.mode vault or standalone)
   --set KEY=VALUE        set a value kept in the store; repeat for more; an empty value returns to the configuration
-  --since SEQ            events after this sequence number
+  --since TIME           events: sign-ins from this time, RFC 3339 or a duration back from now (30m, 24h, 7d)
   --size-limit N         size limit of the test search
   --source               import from the server of [migration] instead of a file
   --state STATE          inactivity: inactive_soon or inactive_locked: only the entries in this state
@@ -216,6 +221,7 @@ Command flags:
   --type TYPE            copy, rectify, erase or object
   --types LIST           event types, comma separated (default: all)
   --unit UNIT            import every entry into this unit: name, DN or entryUUID (default: the units of the file)
+  --until TIME           events: sign-ins before this time, RFC 3339 or a duration back from now
   --update               change existing entries that differ from the file
   --user NAME            the user name of a person
   --version N            the version of the data processing notice

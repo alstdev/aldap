@@ -53,7 +53,7 @@
 | T1 | Зовнішній у LAN | TB1, без облікових даних | перебір/spray паролів AD, розвідка каталогу, DoS ALDAP або AD (lockout) | довільні LDAP-пакети, тисячі з'єднань, підробка IP лише якщо PROXY protocol неправильно налаштований |
 | T2 | Скомпрометований застосунок | TB1 з `client_bind` і/або валідними user bind, з IP в `allow_cidrs` | викачати більше даних, ніж дозволяє профіль; перебір паролів через довірену IP; обійти per-IP ліміти | легітимні bind/search у великій кількості, знає схему профілю |
 | T3 | Скомпрометований Traefik/reverse proxy | TB1 як довірений PROXY-пір | підробити client_ip (отримати exempt `allow_cidrs`, сховати джерело атаки від IDS/IPS), MITM TLS passthrough неможливий без ключа | довільні PROXY-заголовки, спостереження за трафіком |
-| T4 | Зловмисний/скомпрометований власник токена `events:read` (ITSM/IPS-інтеграція) | TB3 | читати події (містять акаунти, IP, фільтри), DoS API через SSE/`since=0`, спроба ескалації до `locks:write`/`admin` | HTTP-запити з токеном; можливо `allow_cidrs` обходиться з довіреної мережі |
+| T4 | Зловмисний/скомпрометований власник токена `events:read` (ITSM/IPS-інтеграція) | TB3 | читати події (містять акаунти, IP, фільтри), DoS API через SSE/`after=0`, спроба ескалації до `locks:write`/`admin` | HTTP-запити з токеном; можливо `allow_cidrs` обходиться з довіреної мережі |
 | T5 | Власник токена `locks:write` (IPS) | TB3 | помилкові або зловмисні блокування (DoS застосунку), lockdown | API locks/lockdown |
 | T6 | Скомпрометований DC / MITM до upstream | TB2 | підсунути referrals (SSRF), шкідливі значення атрибутів (ін'єкції у DN/шаблони/події), фальшиві коди bind | довільні LDAP-відповіді |
 | T7 | Користувач AD, що редагує власні атрибути (`mail`, `displayName`) | TB2 (дані) | потрапити у віртуальну групу через `include` за `mail`, зіткнення RDN з жертвою, ламання шаблонів notify | зміна власних атрибутів |
@@ -136,7 +136,7 @@
 | Spoofing | `X-Forwarded-For` для `allow_cidrs` | ✅ не читається |
 | Tampering | `PUT /v1/config` з `include`/`*_file` на довільні шляхи (admin) | ⚠️ admin = оператор; обмеження шляхів — див. AUDIT A7/A10 |
 | Information disclosure | `GET /v1/config` секрети | ✅ `***` за типом (`secret.Inline`, `Headers`) |
-| DoS | SSE без обмежень, `since=0`, тіло 1 GiB (T4) | ✅/⚠️ `MaxBytesReader`, ліміти підписок — див. AUDIT A7 |
+| DoS | SSE без обмежень, `after=0`, тіло 1 GiB (T4) | ✅/⚠️ `MaxBytesReader`, ліміти підписок — див. AUDIT A7 |
 | Elevation | маршрут без scope, method confusion, нормалізація шляху | ✅ матриця маршрут × scope (тест Stage 14) |
 | Elevation | IPC-сокет ширше за 0600 | ✅ 0600, перевірка не-сокета |
 | Elevation | токен (зокрема з правом `admin`) створює посилання для входу в консоль і так відкриває консоль без людини з 2FA | ✅ `POST`/`DELETE /v1/admins/{account}/link` лише через IPC-сокет: токен отримує `403 ipc_only`, `aldapctl admin link` відмовляє з `--url` (SPEC §33.2; `TestAdminLinks_IPCOnly`, `TestStage33_AdminLinkIPC`, `TestAdminLinkCommands`) |

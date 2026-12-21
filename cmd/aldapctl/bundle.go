@@ -89,7 +89,7 @@ func bundleEvents(s *session, c *client, seq uint64, n int) ([]byte, error) {
 	if seq > uint64(n) { //nolint:gosec // n is 1..10000
 		since = seq - uint64(n) //nolint:gosec // see above
 	}
-	raw, err := c.EventsRaw(s.ctx(), since, n, nil)
+	raw, _, err := c.EventsRaw(s.ctx(), afterQuery(since, n, nil))
 	if err != nil {
 		return nil, err
 	}

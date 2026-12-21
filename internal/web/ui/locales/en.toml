@@ -2264,6 +2264,9 @@ hint = "From the day the breach is closed."
 [settings.privacy.changes]
 label = "How long to show changes of data"
 hint = "The block «Changes of your data» on the user page."
+[settings.privacy.signin_history]
+label = "How long to keep the sign-in history"
+hint = "0: do not keep it; the kept history is deleted the next night."
 
 [privacy]
 title = "Personal data"
@@ -3372,6 +3375,7 @@ read_only = "The configuration file does not allow the console to change the con
 "privacy.postpone_max_days" = "Days (1-90) an administrator may postpone a planned deletion at a time."
 "privacy.mass_guard" = "An action or deletion pass that disables, marks for deletion or deletes more accounts than this at once (1-1000) needs a separate confirmation of the list."
 "privacy.change_notice_days" = "Days (1-90) the user page shows a line about a change to the person's data."
+"privacy.signin_history_days" = "Days (0-365) the storage keeps the sign-in history. 0: no history is kept, and the kept history is deleted at the next nightly pass."
 "migration" = "Directory server the own directory is moved from in standalone mode. It is only read: for the import and to keep passwords at sign-in."
 "migration.url" = "Server to move from: ldaps://host:636, or ldap://host:389 upgraded with StartTLS. Empty: no import from a server and no keeping of passwords."
 "migration.kind" = "Type of the server to move from: ad for Active Directory, or generic."

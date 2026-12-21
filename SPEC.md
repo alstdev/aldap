@@ -496,7 +496,7 @@ SIGTERM/`aldapctl stop`: закрити listener'и, дочекатись акт
 
 Правила:
 - Паролі, токени, cookie — ніколи. Фільтр логується нормалізованим (без значень? — ні: значення лишаються, бо потрібні IDS; але значення атрибутів `unicodePwd`/`userPassword` у фільтрі редагуються у `***`).
-- `seq` монотонний у межах процесу; `GET /v1/events?since=<seq>`.
+- `seq` монотонний у межах процесу; `GET /v1/events?after=<seq>`; `since` і `until` — лише час (§38.5).
 - Схема описана у `docs/events.schema.json` (JSON Schema draft 2020-12); тест перевіряє всі події проти схеми.
 
 ---
@@ -514,7 +514,7 @@ OpenAPI 3.1 у `docs/openapi.yaml` (нормативний; код і тести
 | POST | `/v1/locks` | locks:write | `{target: ip|account, key, duration, reason}` |
 | DELETE | `/v1/locks/{target}/{key}` | locks:write | розблокувати |
 | GET | `/v1/indicators` | locks:read | підозрілі IP/акаунти зі score, причинами, `first_seen/last_seen`; `?format=json|stix-lite|plain` |
-| GET | `/v1/events` | events:read | `?since=<seq>&limit=1000&types=a,b` з буфера |
+| GET | `/v1/events` | events:read | `?after=<seq>&limit=1000&types=a,b` з буфера; відбір входів `account`, `address`, `app`, `result`, `since`, `until` — з історії входів (§38.5) |
 | GET | `/v1/events/stream` | events:read | SSE, `Last-Event-ID` = seq |
 | POST | `/v1/lockdown` | locks:write | `{state: on|off}` |
 | GET | `/v1/config` | admin | конфіг з `***` замість секретів |

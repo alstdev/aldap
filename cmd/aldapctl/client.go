@@ -205,13 +205,20 @@ func (e *apiError) Error() string {
 
 // request performs one call and returns the body of a 2xx answer.
 func (c *client) request(ctx context.Context, method, path, ctype string, body []byte) ([]byte, error) {
+	b, _, err := c.do(ctx, method, path, ctype, body)
+	return b, err
+}
+
+// do performs one call and returns the body and the header of a 2xx
+// answer.
+func (c *client) do(ctx context.Context, method, path, ctype string, body []byte) ([]byte, http.Header, error) {
 	var rd io.Reader
 	if body != nil {
 		rd = bytes.NewReader(body)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.base+path, rd)
 	if err != nil {
-		return nil, fmt.Errorf("request %s: %w", path, err)
+		return nil, nil, fmt.Errorf("request %s: %w", path, err)
 	}
 	if ctype != "" {
 		req.Header.Set("Content-Type", ctype)
@@ -219,17 +226,17 @@ func (c *client) request(ctx context.Context, method, path, ctype string, body [
 	c.authorize(req)
 	resp, err := c.hc.Do(req)
 	if err != nil {
-		return nil, c.connError(err)
+		return nil, nil, c.connError(err)
 	}
 	defer func() { _ = resp.Body.Close() }() //nolint:errcheck // read-only body
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", path, err)
+		return nil, nil, fmt.Errorf("read %s: %w", path, err)
 	}
 	if resp.StatusCode/100 != 2 {
-		return b, decodeAPIError(resp.StatusCode, b)
+		return b, nil, decodeAPIError(resp.StatusCode, b)
 	}
-	return b, nil
+	return b, resp.Header, nil
 }
 
 func (c *client) authorize(req *http.Request) {
@@ -528,33 +535,52 @@ func (c *client) IndicatorsRaw(ctx context.Context, format string, minScore floa
 	return b, err
 }
 
-// EventsRaw returns the buffered events after since as raw JSON objects.
-func (c *client) EventsRaw(ctx context.Context, since uint64, limit int, types []string) ([]json.RawMessage, error) {
-	q := url.Values{"since": {strconv.FormatUint(since, 10)}}
+// eventsSourceHeader names where the answer to a selection of sign-ins
+// comes from: eventsFromBuffer without a kept history.
+const (
+	eventsSourceHeader = "ALDAP-Events-Source"
+	eventsFromBuffer   = "buffer"
+)
+
+// afterQuery is the query of the buffered events after a sequence number.
+func afterQuery(after uint64, limit int, types []string) url.Values {
+	q := url.Values{"after": {strconv.FormatUint(after, 10)}}
 	if limit > 0 {
 		q.Set("limit", strconv.Itoa(limit))
 	}
 	if len(types) > 0 {
 		q.Set("types", strings.Join(types, ","))
 	}
-	var v []json.RawMessage
-	return v, c.getJSON(ctx, "/v1/events?"+q.Encode(), &v)
+	return q
 }
 
-func (c *client) Events(ctx context.Context, since uint64, limit int, types []string) ([]events.Record, error) {
-	raw, err := c.EventsRaw(ctx, since, limit, types)
+// EventsRaw returns the events of the query q of GET /v1/events as raw
+// JSON objects, and where a selection of sign-ins comes from.
+func (c *client) EventsRaw(ctx context.Context, q url.Values) ([]json.RawMessage, string, error) {
+	path := "/v1/events?" + q.Encode()
+	b, h, err := c.do(ctx, http.MethodGet, path, "", nil)
 	if err != nil {
-		return nil, err
+		return nil, "", err
+	}
+	var v []json.RawMessage
+	return v, h.Get(eventsSourceHeader), decodeInto(path, b, &v)
+}
+
+// Events is EventsRaw decoded.
+func (c *client) Events(ctx context.Context, q url.Values) ([]events.Record, string, error) {
+	raw, source, err := c.EventsRaw(ctx, q)
+	if err != nil {
+		return nil, "", err
 	}
 	out := make([]events.Record, 0, len(raw))
 	for _, r := range raw {
 		var rec events.Record
 		if err := json.Unmarshal(r, &rec); err != nil {
-			return nil, fmt.Errorf("decode event: %w", err)
+			return nil, "", fmt.Errorf("decode event: %w", err)
 		}
 		out = append(out, rec)
 	}
-	return out, nil
+	return out, source, nil
 }
 
 func (c *client) Reload(ctx context.Context) error {

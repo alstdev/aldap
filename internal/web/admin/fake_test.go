@@ -1411,14 +1411,14 @@ func samplePrivacySettings() *core.PrivacySettings {
 	terms := func() core.PrivacyTerms {
 		return core.PrivacyTerms{ControllerName: "Example Org", Contact: "privacy@example.org", Days: map[string]int{
 			"grace_days": 30, "anonymise_after_days": 1095, "copy_available_days": 7, "breach_log_days": 1095,
-			"postpone_max_days": 30, "mass_guard": 20, "change_notice_days": 7,
+			"postpone_max_days": 30, "mass_guard": 20, "change_notice_days": 7, "signin_history_days": 90,
 		}}
 	}
 	return &core.PrivacySettings{Configured: terms(), Effective: terms(), Stored: core.PrivacyOverride{Days: map[string]int{}},
 		Ranges: []core.PrivacyRange{
 			{Key: "grace_days", Min: 7, Max: 90}, {Key: "anonymise_after_days", Min: 90, Max: 3650}, {Key: "copy_available_days", Min: 1, Max: 30},
 			{Key: "breach_log_days", Min: 365, Max: 3650}, {Key: "postpone_max_days", Min: 1, Max: 90}, {Key: "mass_guard", Min: 1, Max: 1000},
-			{Key: "change_notice_days", Min: 1, Max: 90},
+			{Key: "change_notice_days", Min: 1, Max: 90}, {Key: "signin_history_days", Min: 0, Max: 365},
 		}}
 }
 

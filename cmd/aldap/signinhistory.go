@@ -1,0 +1,221 @@
+package main
+
+// This file: the sign-in history (SPEC §38.5). With [store] the core
+// keeps the sign-ins, their refusals, the locks and their removal for
+// privacy.signin_history_days days; the history reads the event bus
+// outside the path of a bind. The pass of deletion (planned.go) deletes
+// the records past the term, with data_deleted and a rewrite of the
+// files of the store; in proxy, without the section of personal data,
+// the same pass runs for the history alone. Anonymisation removes the
+// names of the person from the history.
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"aldap/internal/api"
+	"aldap/internal/config"
+	"aldap/internal/dirstate"
+	"aldap/internal/events"
+	"aldap/internal/privacy"
+	"aldap/internal/signin"
+	"aldap/internal/store"
+)
+
+// The controller answers the selections of sign-ins of the API.
+var _ api.SigninHistory = (*controller)(nil)
+
+// signinQueue is the bus subscription size of the history.
+const signinQueue = 8192
+
+// signinState is the history of a store.
+type signinState struct {
+	h    *signin.History
+	days atomic.Int64
+	cfg  atomic.Pointer[config.Config]
+	// passAt is the last pass of proxy (without the section).
+	passAt time.Time
+}
+
+// openSignins starts the history of the store over the records of bus.
+func (v *vaultState) openSignins(bus *events.Bus) {
+	s := &signinState{}
+	s.days.Store(-1) // unknown until the configuration is committed
+	s.h = signin.New(v.st, signin.Options{Now: v.now, Days: func() int { return int(max(s.days.Load(), 0)) }, Logger: v.log})
+	v.history = s
+	sub := bus.Subscribe(signinQueue)
+	v.wg.Add(1)
+	go func() {
+		defer v.wg.Done()
+		defer sub.Close()
+		s.h.Run(v.ctx, sub.C)
+	}()
+	if v.priv == nil {
+		// Without the section the pass of deletion runs for the history.
+		v.wg.Add(1)
+		go func() {
+			defer v.wg.Done()
+			v.plannedLoop(v.ctx)
+		}()
+	}
+}
+
+// configureSignins follows cfg.
+func (v *vaultState) configureSignins(cfg *config.Config) {
+	if v.history == nil {
+		return
+	}
+	v.history.cfg.Store(cfg)
+	v.noteSigninDays()
+}
+
+// noteSigninDays reads privacy.signin_history_days in force: after the
+// start, an unlock, a reload and a change in the console or the API.
+func (v *vaultState) noteSigninDays() {
+	if v.history == nil {
+		return
+	}
+	cfg := v.history.cfg.Load()
+	if cfg == nil {
+		return
+	}
+	v.history.days.Store(int64(v.privacyTerms(cfg).SigninHistoryDays))
+}
+
+// signinDays is privacy.signin_history_days in force; -1 before the
+// configuration is known.
+func (v *vaultState) signinDays() int {
+	if v.history == nil {
+		return 0
+	}
+	return int(v.history.days.Load())
+}
+
+// pruneSignins deletes the records of the history past the term; with 0
+// days every record (a task of the pass of deletion).
+func (v *vaultState) pruneSignins(now time.Time) (int, error) {
+	days := v.signinDays()
+	if days < 0 {
+		return 0, nil
+	}
+	return v.history.h.Prune(now, days)
+}
+
+// signinPass is the pass of deletion of the history without the section
+// of personal data (proxy with [store]): once after each 03:00 local
+// time, and once at the start.
+func (v *vaultState) signinPass(now time.Time) {
+	s := v.history
+	if s == nil || (!s.passAt.IsZero() && privacy.NextPass(s.passAt.Add(time.Second)).After(now)) {
+		return
+	}
+	n, err := v.pruneSignins(now)
+	if err != nil {
+		v.logger().Warn("sign-in history: pass of deletion not run", "err", err)
+		return
+	}
+	s.passAt = now
+	if n > 0 {
+		v.ev.Emit(events.Event{Event: events.DataDeleted, Level: events.LevelMedium,
+			Data: map[string]any{"kind": privacy.DeletedSigninHistory, "count": n, "rule": privacy.RuleSigninHistory}})
+		v.compact()
+	}
+}
+
+// forgetSignins removes the names of an anonymised account from the
+// history; names are the names it signed in with.
+func (v *vaultState) forgetSignins(names []string) error {
+	if v.history == nil {
+		return nil
+	}
+	q := signin.Query{Accounts: names}
+	for _, n := range names {
+		if h, ok := v.accountHash(n); ok {
+			q.Hashes = append(q.Hashes, h)
+		}
+	}
+	_, err := v.history.h.Forget(q)
+	return err
+}
+
+// signinNames are the names an account to anonymise signed in with: the
+// login of the plan, the names of its record of lost access and of its
+// entry of the own directory.
+func (v *vaultState) signinNames(p privacy.Planned) []string {
+	var names []string
+	add := func(ns ...string) {
+		for _, n := range ns {
+			if n != "" && !slices.ContainsFunc(names, func(x string) bool { return strings.EqualFold(x, n) }) {
+				names = append(names, n)
+			}
+		}
+	}
+	add(p.Account)
+	if l, ok, err := dirstate.LoadLost(v.st, p.ID); err == nil && ok {
+		add(l.Account.Name(), l.Account.SAM, l.Account.UPN, l.Account.DN)
+	}
+	if v.dir != nil && p.DirID != "" {
+		if u, err := v.dir.User(p.DirID); err == nil {
+			add(u.UID, u.Mail, u.DN)
+		}
+	}
+	return names
+}
+
+// accountHash is the name as events.hash_accounts writes it.
+func (v *vaultState) accountHash(name string) (string, bool) {
+	if v.bus == nil {
+		return "", false
+	}
+	return v.bus.AccountHash(name)
+}
+
+// PrepareSignins implements api.SigninHistory: a selection by a person
+// takes every name of the account found in the copies of the directory,
+// and their hashes with events.hash_accounts; it is an entry of the log
+// of actions with personal data of the account (SPEC §27.6).
+func (c *controller) PrepareSignins(ctx context.Context, q signin.Query) (signin.Query, error) {
+	if !q.Person() {
+		return q, nil
+	}
+	d := c.daemon()
+	names := slices.Clone(q.Accounts)
+	if ca, err := d.findCopyAccount(q.Accounts[0]); err == nil {
+		a := ca.acct
+		for _, n := range []string{a.Name(), a.SAM, a.UPN, a.DN} {
+			if n != "" && !slices.ContainsFunc(names, func(x string) bool { return strings.EqualFold(x, n) }) {
+				names = append(names, n)
+			}
+		}
+		d.recordData(ctx, a.Key(), privacy.LogEntry{Action: privacy.ActView, What: []string{whatSigninHistory}})
+	}
+	q.Accounts = names
+	for _, n := range names {
+		if h, ok := d.state.bus.AccountHash(n); ok {
+			q.Hashes = append(q.Hashes, h)
+		}
+	}
+	return q, nil
+}
+
+// whatSigninHistory names the sign-in history in the log of actions with
+// personal data.
+const whatSigninHistory = "signin_history"
+
+// FindSignins implements api.SigninHistory: the records of the history
+// kept in the store; kept is false without one.
+func (c *controller) FindSignins(q signin.Query) ([]events.Record, bool, error) {
+	v := c.daemon().state.vault
+	if v == nil || v.history == nil || !v.history.h.Kept() {
+		return nil, false, nil
+	}
+	recs, err := v.history.h.Find(q)
+	if errors.Is(err, store.ErrLocked) {
+		return nil, false, nil
+	}
+	return recs, err == nil, err
+}

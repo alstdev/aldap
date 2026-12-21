@@ -85,29 +85,37 @@ func (e abortedError) Error() string { return e.msg }
 type opts struct {
 	conn connOpts
 
-	yes      bool
-	json     bool
-	help     bool
-	forDur   time.Duration
-	reason   string
-	account  bool
-	follow   bool
-	types    string
-	since    uint64
-	limit    int
-	format   string
-	minScore float64
-	base     string
-	filter   string
-	attrs    string
-	scope    string
-	size     int
-	profile  string
-	out      string
-	force    bool
-	nEvents  int
-	dir      string
-	config   string
+	yes     bool
+	json    bool
+	help    bool
+	forDur  time.Duration
+	reason  string
+	account bool
+	follow  bool
+	types   string
+	after   uint64
+	limit   int
+	// The selection of sign-ins (events, SPEC §38.5); --account takes a
+	// name there.
+	accountName string
+	address     string
+	app         string
+	result      string
+	since       string
+	until       string
+	format      string
+	minScore    float64
+	base        string
+	filter      string
+	attrs       string
+	scope       string
+	size        int
+	profile     string
+	out         string
+	force       bool
+	nEvents     int
+	dir         string
+	config      string
 	// The own directory (dir commands).
 	attrList   stringList
 	memberList stringList
@@ -203,10 +211,15 @@ var optFlagDocs = map[string]flagDoc{
 	"json":                 {"json", "", "print the API answer as JSON"},
 	"for":                  {"for", "DURATION", "duration, e.g. 30m, 1h, 24h"},
 	"reason":               {"reason", "TEXT", "reason stored with the lock, the block or the postponement"},
-	"account":              {"account", "", "treat the key as an account even if it looks like an IP address"},
+	"account":              {"account", "", "lock, unlock: treat the key as an account even if it looks like an IP address"},
 	"follow":               {"follow", "", "keep streaming new events (Ctrl+C stops); -f for short"},
 	"types":                {"types", "LIST", "event types, comma separated (default: all)"},
-	"since":                {"since", "SEQ", "events after this sequence number"},
+	"after":                {"after", "SEQ", "events after this sequence number"},
+	"since":                {"since", "TIME", "events: sign-ins from this time, RFC 3339 or a duration back from now (30m, 24h, 7d)"},
+	"until":                {"until", "TIME", "events: sign-ins before this time, RFC 3339 or a duration back from now"},
+	"address":              {"address", "IP", "events: sign-ins from this IP address or network (CIDR)"},
+	"app":                  {"app", "NAME", "events: sign-ins to this application (profile)"},
+	"result":               {"result", "RESULT", "events: sign-ins with this result: ok, fail, blocked, lock or unlock"},
 	"limit":                {"limit", "N", "at most N events (1–10000)"},
 	"format":               {"format", "FMT", "table (default), json, stix-lite or plain"},
 	"min-score":            {"min-score", "N", "only indicators with at least this score"},
@@ -321,7 +334,7 @@ var commands = []command{
 	{name: "admins", summary: "administrators of the admin console from the directory: role, access, console password, 2FA, last sign-in", flags: []string{"json"}, run: cmdAdmins},
 	{name: "admins lost", summary: "accounts that lost their role in the admin console and keep data here", flags: []string{"json"}, run: cmdAdminsLost},
 	{name: "lockdown", args: "on|off", summary: "switch the global lockdown", mutating: true, min: 1, max: 1, run: cmdLockdown},
-	{name: "events", summary: "buffered events; --follow streams new ones", flags: []string{"follow", "types", "since", "limit", "json"}, run: cmdEvents},
+	{name: "events", summary: "buffered events, or the sign-ins selected by --account, --address, --app, --result, --since or --until; --follow streams new ones", flags: []string{"follow", "types", "after", "limit", "account", "address", "app", "result", "since", "until", "json"}, run: cmdEvents},
 	{name: "indicators", summary: "suspicious IPs and accounts with scores", flags: []string{"format", "min-score", "json"}, run: cmdIndicators},
 	{name: "reload", summary: "reload the configuration file", mutating: true, run: cmdReload},
 	{name: "config get", summary: "print the running configuration (secrets masked)", flags: []string{"out", "force"}, run: cmdConfigGet},
@@ -473,7 +486,47 @@ func familyOf(words []string) string {
 }
 
 // newFlagSet registers every flag; parse checks which ones a command accepts.
-func newFlagSet(o *opts) *flag.FlagSet {
+func newFlagSet(o *opts) *flag.FlagSet { return flagSet(o, false) }
+
+// newEventsFlagSet is the flag set of aldapctl events: --account takes the
+// name of a person there (SPEC §38.5), while lock and unlock take it
+// alone, to mark the key as an account.
+func newEventsFlagSet(o *opts) *flag.FlagSet { return flagSet(o, true) }
+
+// parseLine parses the command line with the flag set of its command.
+func parseLine(args []string) (*opts, []string, []string, error) {
+	o := &opts{}
+	words, set, err := parseArgs(newFlagSet(o), args)
+	isEvents := func(w []string) bool { return len(w) > 0 && w[0] == "events" }
+	if err == nil && !isEvents(words) && !slices.Contains(set, "account") {
+		return o, words, set, nil
+	}
+	e := &opts{}
+	ew, es, eerr := parseArgs(newEventsFlagSet(e), args)
+	switch {
+	case eerr == nil && isEvents(ew):
+		return e, ew, es, nil
+	case eerr != nil && err == nil && isEvents(words):
+		return nil, nil, nil, eerr
+	}
+	return o, words, set, err
+}
+
+// eventsFlagDocs describes the flags whose meaning differs in aldapctl
+// events.
+var eventsFlagDocs = map[string]flagDoc{
+	"account": {"account", "NAME", "events: sign-ins of this person, by any name of the account"},
+}
+
+// docOf is the help of the flag f of the command c.
+func docOf(c *command, f string) flagDoc {
+	if d, ok := eventsFlagDocs[f]; ok && c.name == "events" {
+		return d
+	}
+	return optFlagDocs[f]
+}
+
+func flagSet(o *opts, events bool) *flag.FlagSet {
 	fs := flag.NewFlagSet("aldapctl", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&o.conn.socket, "socket", "", "")
@@ -490,11 +543,20 @@ func newFlagSet(o *opts) *flag.FlagSet {
 	fs.BoolVar(&o.help, "h", false, "")
 	fs.DurationVar(&o.forDur, "for", 0, "")
 	fs.StringVar(&o.reason, "reason", "", "")
-	fs.BoolVar(&o.account, "account", false, "")
+	if events {
+		fs.StringVar(&o.accountName, "account", "", "")
+	} else {
+		fs.BoolVar(&o.account, "account", false, "")
+	}
 	fs.BoolVar(&o.follow, "follow", false, "")
 	fs.BoolVar(&o.follow, "f", false, "")
 	fs.StringVar(&o.types, "types", "", "")
-	fs.Uint64Var(&o.since, "since", 0, "")
+	fs.Uint64Var(&o.after, "after", 0, "")
+	fs.StringVar(&o.since, "since", "", "")
+	fs.StringVar(&o.until, "until", "", "")
+	fs.StringVar(&o.address, "address", "", "")
+	fs.StringVar(&o.app, "app", "", "")
+	fs.StringVar(&o.result, "result", "", "")
 	fs.IntVar(&o.limit, "limit", 0, "")
 	fs.StringVar(&o.format, "format", "", "")
 	fs.Float64Var(&o.minScore, "min-score", 0, "")
@@ -618,9 +680,7 @@ func (a *app) run(ctx context.Context, args []string) int {
 		a.now = time.Now
 	}
 	a.in = bufio.NewReader(a.stdin)
-	o := &opts{}
-	fs := newFlagSet(o)
-	words, set, err := parseArgs(fs, args)
+	o, words, set, err := parseLine(args)
 	if err != nil {
 		return a.fail(err)
 	}
@@ -708,7 +768,7 @@ func synopsis(c *command) string {
 		parts = append(parts, c.args)
 	}
 	for _, f := range c.flags {
-		d := optFlagDocs[f]
+		d := docOf(c, f)
 		if d.arg != "" {
 			parts = append(parts, "[--"+d.name+" "+d.arg+"]")
 		} else {
@@ -764,6 +824,9 @@ Commands:
 	docs := make([]flagDoc, 0, len(names))
 	for _, n := range names {
 		docs = append(docs, optFlagDocs[n])
+		if d, ok := eventsFlagDocs[n]; ok {
+			docs = append(docs, d)
+		}
 	}
 	writeFlags(&b, docs)
 	b.WriteString(`  --help, -h             help of a command (aldapctl <command> --help)
@@ -787,7 +850,7 @@ func commandHelp(c *command) string {
 		b.WriteString("\nFlags:\n")
 		var docs []flagDoc
 		for _, f := range c.flags {
-			docs = append(docs, optFlagDocs[f])
+			docs = append(docs, docOf(c, f))
 		}
 		if c.mutating {
 			docs = append(docs, optFlagDocs["yes"])

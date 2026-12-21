@@ -158,6 +158,10 @@ type vaultState struct {
 	inactive     *inactivity.Tracker
 	inactiveCfg  atomic.Pointer[config.Config]
 	inactiveKick chan struct{}
+	// history is the sign-in history (SPEC §38.5, signinhistory.go); bus
+	// the event bus it reads, nil until the runtime state starts it.
+	history *signinState
+	bus     *events.Bus
 	// lostMu serializes the passes over the accounts that left the copies
 	// or the selection (lost.go); seen holds the accounts of the copies
 	// the last pass saw, and of the copies on disk read since; lost is
@@ -565,6 +569,7 @@ func (v *vaultState) unlocked() {
 	v.rereadBreached()
 	v.noteAges()
 	v.noteInactive()
+	v.noteSigninDays()
 	if v.apps != nil {
 		v.apps.Forget()
 	}
@@ -726,6 +731,7 @@ func (v *vaultState) commit(cfg *config.Config, log *slog.Logger) {
 	v.configureBreached(cfg)
 	v.configureAges(cfg)
 	v.configureInactive(cfg)
+	v.configureSignins(cfg)
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if !reflect.DeepEqual(v.cfg.Key, cfg.Store.Key) {

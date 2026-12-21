@@ -56,6 +56,7 @@ type deletionTask struct {
 var deletionTasks = []deletionTask{
 	{privacy.DeletedHistory, privacy.RuleRetention, (*vaultState).pruneDirHistory},
 	{privacy.DeletedGroup, privacy.RuleGrace, (*vaultState).purgeMarkedGroups},
+	{privacy.DeletedSigninHistory, privacy.RuleSigninHistory, (*vaultState).pruneSignins},
 }
 
 // plannedLoop reads the accounts without access and runs the pass.
@@ -74,7 +75,13 @@ func (v *vaultState) plannedLoop(ctx context.Context) {
 
 // plannedTick is one turn of plannedLoop.
 func (v *vaultState) plannedTick(ctx context.Context) {
-	if v.priv == nil || v.st.Locked() {
+	if v.st.Locked() {
+		return
+	}
+	if v.priv == nil {
+		v.passMu.Lock()
+		v.signinPass(v.now())
+		v.passMu.Unlock()
 		return
 	}
 	h := v.planned.Load()
@@ -192,6 +199,11 @@ func (e eraser) Anonymise(ctx context.Context, p privacy.Planned) error {
 		if _, err := e.v.blocks.Forget(p.ID); err != nil {
 			return err
 		}
+	}
+	// The sign-in history names the account by the names it signed in
+	// with (SPEC §38.5); the record of lost access still holds them.
+	if err := e.v.forgetSignins(e.v.signinNames(p)); err != nil {
+		return err
 	}
 	// The record of lost access and the mark of activity name the
 	// account too (SPEC §32.3).

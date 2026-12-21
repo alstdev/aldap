@@ -40,7 +40,8 @@ checks:
   passwords, schema 10 the marks of activity and the records of lost access, schema 11 the
   applications of the console, schema 12 the passwords of applications, schema 13 the drafts and the
   values of the admin console in the bucket `console_config`, schema 14 the lock for inactivity in
-  the bucket `inactivity`); a migration only adds.
+  the bucket `inactivity`, schema 15 the sign-in history in the bucket `signin_history`); a migration only
+  adds.
 
 A damaged `replica.db` is never replaced: aldap does not start and names the file. Move it aside;
 the copies are rebuilt from the directory by the next syncs.
@@ -457,6 +458,45 @@ SPEC §34.3–§34.5.
   token with `inactivity:read` as a recipient.
 
 Store: bucket `inactivity` (schema 14).
+
+## Sign-in history
+
+SPEC §38.5.
+
+- With `[store]`, in every mode, the core keeps the sign-ins and their refusals through LDAP, the
+  user page and the admin console, the locks and their removal (`bind_ok`, `bind_fail`,
+  `bind_blocked`, `web_login_ok`, `web_login_fail`, `web_blocked`, `lock`, `unlock`) for
+  `privacy.signin_history_days` days (default `90`, `1`–`365`). The history reads the event bus
+  outside the path of a bind: `[events] include`, `exclude` and `hash_accounts` apply to it as to
+  every receiver. Without `[store]` only the buffer of events in memory exists
+  (`[events] buffer_size`); `proxy` without `[store]` does not change.
+- The successful sign-ins of one name, application and address within one clock hour are one
+  record with `data.count` and `data.last` (the time of the last one); a failure, a refusal, a lock
+  and its removal are a record each. The records of the history have no sequence number
+  (`seq` = `0`).
+- The pass of deletion (03:00 local time) deletes the records past the term, with
+  `data_deleted{kind = signin_history, rule = signin_history_days}` and a rewrite of the files of the
+  store. `0` keeps nothing: new records are not written and the next pass deletes the kept ones. In
+  `proxy` with `[store]` `privacy.signin_history_days` is the only key of `[privacy]`, and the pass
+  runs for the history alone.
+- While the store is locked the records wait in memory (at most 10 000; the rest are lost) and a
+  selection answers from the buffer.
+- **Selection.** `GET /v1/events` with `account`, `address` (an IP address or a network),
+  `app` (the profile), `result` (`ok`, `fail`, `blocked`, `lock`, `unlock`), `since` and `until`
+  (RFC 3339, or a duration back from now: `30m`, `24h`, `7d`), with `types` and `limit`;
+  `aldapctl events` with the same flags (`docs/api.md`, `docs/aldapctl.md`). The answer holds the
+  newest `limit` records, oldest first; the header `ALDAP-Events-Source` says `history` or
+  `buffer` (no history kept). A sign-in to the user page or the console has no application: it is
+  found by the person, the address, the result or `types`.
+- **Personal data.** A selection by a person takes every name of the account found in the copies
+  of the directory (the login, sAMAccountName, UPN, DN) and their hashes, and is an entry of the
+  log of actions with personal data of the account (`view`, `signin_history`); in `proxy`, without copies,
+  it compares the given name only. Anonymisation of an account removes its names and their hashes
+  from the history; the rest of each record stays. The register of processing names the history,
+  its purpose and its term while it is kept. The notice to people does not change: logs outside
+  its page follow the rules of the organisation. The copy of data does not hold the history.
+
+Store: bucket `signin_history` (schema 15); a key is the time and a random suffix and names nobody.
 
 ## Refusal of the service account
 

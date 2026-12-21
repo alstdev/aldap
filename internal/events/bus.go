@@ -136,6 +136,15 @@ func (b *Bus) Wrap(e Event) Record {
 	return r
 }
 
+// AccountHash is the account as the records of the bus name it with
+// events.hash_accounts; ok is false when the bus keeps the names.
+func (b *Bus) AccountHash(account string) (hash string, ok bool) {
+	if b == nil || !b.o.HashAccounts {
+		return "", false
+	}
+	return HashAccount(b.o.Salt, account), true
+}
+
 // HashAccount returns hex(sha256(salt || account)) (events.hash_accounts).
 func HashAccount(salt []byte, account string) string {
 	h := sha256.New()

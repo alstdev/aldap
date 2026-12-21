@@ -691,7 +691,7 @@ func TestIndicators_Formats(t *testing.T) {
 	}
 }
 
-func TestEvents_SinceLimitTypes(t *testing.T) {
+func TestEvents_AfterLimitTypes(t *testing.T) {
 	e := newEnv(t, nil)
 	for i := range 5 {
 		e.bus.Emit(events.Event{Event: events.BindFail, Reason: "invalid_password", ClientIP: fmt.Sprintf("192.0.2.%d", i)})
@@ -701,17 +701,21 @@ func TestEvents_SinceLimitTypes(t *testing.T) {
 	if len(all) != 10 || all[0].Seq != 1 {
 		t.Fatalf("all: %d", len(all))
 	}
-	got := decode[[]events.Record](t, e.do("GET", "/v1/events?since=4&limit=2&types=bind_fail,%20lock", tokEvents, ""))
+	got := decode[[]events.Record](t, e.do("GET", "/v1/events?after=4&limit=2&types=bind_fail,%20lock", tokEvents, ""))
 	if len(got) != 2 || got[0].Seq != 5 || got[1].Seq != 7 || got[0].Event != events.BindFail {
 		t.Errorf("filtered: %+v", got)
 	}
-	if got := decode[[]events.Record](t, e.do("GET", "/v1/events?since=100", tokEvents, "")); len(got) != 0 {
+	if got := decode[[]events.Record](t, e.do("GET", "/v1/events?after=100", tokEvents, "")); len(got) != 0 {
 		t.Errorf("beyond: %d", len(got))
 	}
-	for _, q := range []string{"?since=-1", "?limit=0", "?limit=10001", "?limit=x"} {
+	for _, q := range []string{"?after=-1", "?limit=0", "?limit=10001", "?limit=x", "?since=4"} {
 		if w := e.do("GET", "/v1/events"+q, tokEvents, ""); w.Code != http.StatusBadRequest {
 			t.Errorf("%s: %d", q, w.Code)
 		}
+	}
+	// A sequence number in since names the parameter that takes it.
+	if w := e.do("GET", "/v1/events?since=4", tokEvents, ""); !strings.Contains(w.Body.String(), "after") {
+		t.Errorf("since=4: %s", w.Body.String())
 	}
 }
 

@@ -32,6 +32,12 @@ type stage35cRun struct {
 // the service account of the upstream lives.
 func startStage35c(t *testing.T, env map[string]string, app string) *stage35cRun {
 	t.Helper()
+	return startStage35cWith(t, env, app, "")
+}
+
+// startStage35cWith is startStage35c with extra keys of the configuration.
+func startStage35cWith(t *testing.T, env map[string]string, app, extra string) *stage35cRun {
+	t.Helper()
 	clk := &webClock{t: time.Now().UTC().Truncate(time.Second)}
 	orig := vaultClock
 	vaultClock = clk.now
@@ -46,7 +52,7 @@ func startStage35c(t *testing.T, env map[string]string, app string) *stage35cRun
 			"bases = [\"OU=Office,DC=test,DC=aldap\", \"CN=Users,DC=test,DC=aldap\"]\nrdn_attr = \"sAMAccountName\"\n"+
 				"cache.mode = \"replica\"\ncache.sync_interval = \"1h\"\n[profile.plain.user_bind]", 1)
 	}
-	r, err := startDaemonWith(t, k.fileTOML(), app, plain, nil)
+	r, err := startDaemonWith(t, k.fileTOML()+extra, app, plain, nil)
 	if err != nil {
 		t.Fatalf("start: %v\n%s", err, r.logs.String())
 	}

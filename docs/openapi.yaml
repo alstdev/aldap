@@ -2974,25 +2974,45 @@ paths:
   /v1/events:
     get:
       x-scope: events:read
+      description: |
+        Without a selection: the records of the ring buffer after the sequence number after.
+        With any of account, address, app, result, since or until: a selection of sign-ins
+        (SPEC §38.5) from the sign-in history in the store, or from the buffer without one;
+        the header ALDAP-Events-Source names the source. The newest limit records, oldest
+        first; the records of the history have seq 0, and the successes of one hour joined in
+        one record carry data.count and data.last. A selection by a person takes every name of
+        the account and is an entry of the log of actions with personal data. after does not go
+        with a selection; a number in since is refused (400) with a hint to after.
       parameters:
-        - { name: since, in: query, schema: { type: integer }, description: "seq, exclusive" }
-        - { name: limit, in: query, schema: { type: integer, default: 1000, maximum: 10000 } }
-        - { name: types, in: query, schema: { type: string }, description: "comma-separated event types" }
+        - { name: after, in: query, schema: { type: integer, minimum: 0 }, description: "seq, exclusive" }
+        - { name: limit, in: query, schema: { type: integer, default: 1000, minimum: 1, maximum: 10000 } }
+        - { name: types, in: query, schema: { type: string }, description: "comma-separated event types; in a selection, sign-in types only" }
+        - { name: account, in: query, schema: { type: string, maxLength: 256 }, description: "any name of the person" }
+        - { name: address, in: query, schema: { type: string }, description: "an IP address or a network (CIDR)" }
+        - { name: app, in: query, schema: { type: string, maxLength: 256 }, description: "the profile" }
+        - { name: result, in: query, schema: { type: string, enum: [ok, fail, blocked, lock, unlock] } }
+        - { name: since, in: query, schema: { type: string }, description: "RFC 3339, or a duration back from now: 30m, 24h, 7d" }
+        - { name: until, in: query, schema: { type: string }, description: "RFC 3339, or a duration back from now; after since" }
       responses:
-        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Event" } } } } }
+        "200":
+          description: OK
+          headers:
+            ALDAP-Events-Source: { description: "a selection of sign-ins: history or buffer", schema: { type: string, enum: [history, buffer] } }
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Event" } } } }
         "400": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/events/stream:
     get:
       x-scope: events:read
       description: |
         Server-Sent Events: "id: <seq>", "event: <type>", "data: <record JSON>"; a ": ping"
-        comment every 15 s. Resumes after Last-Event-ID (= seq) or ?since=, from the ring buffer;
+        comment every 15 s. Resumes after Last-Event-ID (= seq) or ?after=, from the ring buffer;
         without either the stream starts with the last 1000 buffered records. At most
         api.max_streams (default 64) streams are open at once; further requests get 503
         too_many_streams.
       parameters:
         - { name: Last-Event-ID, in: header, schema: { type: integer } }
-        - { name: since, in: query, schema: { type: integer } }
+        - { name: after, in: query, schema: { type: integer } }
         - { name: types, in: query, schema: { type: string } }
       responses: { "200": { description: text/event-stream }, "400": { $ref: "#/components/responses/Err" }, "503": { $ref: "#/components/responses/Err" } }
   /v1/lockdown:

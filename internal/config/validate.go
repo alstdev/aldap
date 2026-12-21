@@ -129,9 +129,7 @@ func (v Validator) Validate(c *Config) *Report {
 	explainLockScope(c, rep)
 	validateConsole(c, rep)
 	c.Privacy.validate("privacy", rep)
-	if c.Server.Mode != "vault" && c.Server.Mode != "standalone" && c.Privacy != DefaultPrivacy() {
-		rep.errorf("privacy", "needs server.mode = vault or standalone")
-	}
+	validateProxyPrivacy(c, rep)
 	v.validateMigration("migration", &c.Migration, rep)
 	v.validateVault("vault", c, rep)
 	v.validateWeb("web", c, true, rep)
@@ -1885,6 +1883,23 @@ const (
 	OnServiceRefusalUseCopy = "use_copy"
 )
 
+// validateProxyPrivacy: outside vault and standalone [privacy] holds only
+// the term of the sign-in history, and that one only with [store]: the
+// history is kept in the store (SPEC §38.5).
+func validateProxyPrivacy(c *Config, rep *Report) {
+	if c.Server.Mode == "vault" || c.Server.Mode == "standalone" {
+		return
+	}
+	p := c.Privacy
+	p.SigninHistoryDays = DefaultSigninHistoryDays
+	switch {
+	case p != DefaultPrivacy():
+		rep.errorf("privacy", "needs server.mode = vault or standalone")
+	case c.Privacy.SigninHistoryDays != DefaultSigninHistoryDays && !c.Store.Enabled():
+		rep.errorf("privacy.signin_history_days", "[store] is required: without it only the buffer of events in memory is kept")
+	}
+}
+
 // validateServiceRefusal checks [directory] on_service_refusal and
 // profile.<name>.on_service_refusal (SPEC §32.4): use_copy needs
 // server.mode = vault and, in a profile, auth = local; wherever it is
@@ -2583,7 +2598,7 @@ type PrivacyRange struct {
 var PrivacyRanges = []PrivacyRange{
 	{"grace_days", 7, 90}, {"anonymise_after_days", 90, 3650}, {"copy_available_days", 1, 30},
 	{"breach_log_days", 365, 3650}, {"postpone_max_days", 1, 90}, {"mass_guard", 1, 1000},
-	{"change_notice_days", 1, 90},
+	{"change_notice_days", 1, 90}, {"signin_history_days", 0, 365},
 }
 
 // Bounds of the texts of [privacy] in characters.
@@ -2609,6 +2624,8 @@ func (p *Privacy) Number(key string) int {
 		return p.MassGuard
 	case "change_notice_days":
 		return p.ChangeNoticeDays
+	case "signin_history_days":
+		return p.SigninHistoryDays
 	}
 	return 0
 }

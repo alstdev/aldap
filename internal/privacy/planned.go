@@ -57,6 +57,9 @@ const (
 	// copy of the directory and the selection of administrators (SPEC
 	// §32.3).
 	RuleLeftSelection = "left_selection"
+	// RuleSigninHistory: older than privacy.signin_history_days (SPEC
+	// §38.5); with 0 every record.
+	RuleSigninHistory = "signin_history_days"
 )
 
 // Kinds of data_deleted and data_anonymised.
@@ -67,6 +70,8 @@ const (
 	DeletedHistory  = "history"
 	DeletedGroup    = "group"
 	DeletedNTHash   = "nt_hash"
+	// DeletedSigninHistory counts the records of the sign-in history.
+	DeletedSigninHistory = "signin_history"
 	// DeletedAccounts counts the accounts whose records left the store
 	// by RuleLeftSelection.
 	DeletedAccounts   = "accounts"

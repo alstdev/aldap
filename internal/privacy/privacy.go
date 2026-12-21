@@ -289,6 +289,8 @@ func (o TermsOverride) Apply(base config.Privacy) config.Privacy {
 			base.MassGuard = v
 		case "change_notice_days":
 			base.ChangeNoticeDays = v
+		case "signin_history_days":
+			base.SigninHistoryDays = v
 		}
 	}
 	return base

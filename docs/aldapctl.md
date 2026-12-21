@@ -37,7 +37,8 @@ usage error.
 | `unlock <ip\|account> [--account] [--profile NAME \| --scope all\|directory]` * | `DELETE /v1/locks/{target}/{key}` (`?scope=app&profile=NAME`, `?scope=all`, `?scope=directory`) |
 | `lock <ip\|account> --for 1h [--reason TEXT] [--account]` * | `POST /v1/locks` |
 | `lockdown on\|off` * | `POST /v1/lockdown` |
-| `events [--follow] [--types a,b] [--since SEQ] [--limit N] [--json]` | `GET /v1/events`, then `/v1/events/stream` |
+| `events [--follow] [--types a,b] [--after SEQ] [--limit N] [--json]` | `GET /v1/events?after=SEQ`, then `/v1/events/stream` |
+| `events [--account NAME] [--address IP\|CIDR] [--app NAME] [--result ok\|fail\|blocked\|lock\|unlock] [--since TIME] [--until TIME] [--types a,b] [--limit N] [--json]` | `GET /v1/events` with the same parameters: a selection of sign-ins from the history in the store (`docs/vault.md`, «Sign-in history»); without a kept history the selection covers the buffer, and a note on stderr says so. `TIME` is RFC 3339 or a duration back from now (`30m`, `24h`, `7d`); a number in `--since` is a usage error that names `--after`. A selection goes with neither `--after` nor `--follow`. In `events`, `--account` takes a name; in `lock` and `unlock` it marks the key as an account |
 | `indicators [--format table\|json\|stix-lite\|plain] [--min-score N]` | `GET /v1/indicators` |
 | `reload` * | `POST /v1/reload` |
 | `config get [--out FILE [--force]]` | `GET /v1/config` (secrets `***`) |

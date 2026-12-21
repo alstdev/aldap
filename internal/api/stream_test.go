@@ -146,12 +146,12 @@ func TestStream_LastEventID(t *testing.T) {
 	}
 }
 
-func TestStream_SinceTypesErrorsAndGaps(t *testing.T) {
+func TestStream_AfterTypesErrorsAndGaps(t *testing.T) {
 	e := newEnv(t, nil)
 	base := serveTCP(t, e)
 	emitN(e.bus, 2)
 	e.bus.Emit(events.Event{Event: events.Lockdown, Data: map[string]any{"state": "on", "source": "api"}}) // seq 3
-	c := openStream(t, base+"/v1/events/stream?since=1&types=lockdown", tokEvents, nil)
+	c := openStream(t, base+"/v1/events/stream?after=1&types=lockdown", tokEvents, nil)
 	if got := c.next(t); got != 3 {
 		t.Fatalf("types filter: %d", got)
 	}
@@ -159,6 +159,12 @@ func TestStream_SinceTypesErrorsAndGaps(t *testing.T) {
 	bad := openStream(t, base+"/v1/events/stream", tokEvents, map[string]string{"Last-Event-ID": "x"})
 	if bad.resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("bad Last-Event-ID: %d", bad.resp.StatusCode)
+	}
+	bad.close()
+	// The sequence number of an event is after: since is refused.
+	bad = openStream(t, base+"/v1/events/stream?since=1", tokEvents, nil)
+	if bad.resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("since on the stream: %d", bad.resp.StatusCode)
 	}
 	bad.close()
 	noScope := openStream(t, base+"/v1/events/stream", tokLocksR, nil)
@@ -172,7 +178,7 @@ func TestStream_SinceTypesErrorsAndGaps(t *testing.T) {
 	e = newEnvQueue(t, 1)
 	base = serveTCP(t, e)
 	emitN(e.bus, 3)
-	c = openStream(t, base+"/v1/events/stream?since=3", tokEvents, nil)
+	c = openStream(t, base+"/v1/events/stream?after=3", tokEvents, nil)
 	defer c.close()
 	emitN(e.bus, 1)
 	if got := c.next(t); got != 4 {

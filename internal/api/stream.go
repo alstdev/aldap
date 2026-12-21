@@ -11,12 +11,16 @@ import (
 )
 
 // handleStream serves GET /v1/events/stream (SSE). The id of every event is
-// its seq; a client that reconnects with Last-Event-ID (or ?since=) gets
+// its seq; a client that reconnects with Last-Event-ID (or ?after=) gets
 // every record after it that the ring buffer still holds.
 func (s *Server) handleStream(w http.ResponseWriter, r *http.Request, _ *call) {
+	if r.URL.Query().Has("since") {
+		writeError(w, http.StatusBadRequest, "bad_request", "the stream takes the sequence number of an event as after or Last-Event-ID")
+		return
+	}
 	last, given, ok := resumeFrom(r)
 	if !ok {
-		writeError(w, http.StatusBadRequest, "bad_request", "Last-Event-ID and since must be a sequence number")
+		writeError(w, http.StatusBadRequest, "bad_request", "Last-Event-ID and after must be a sequence number")
 		return
 	}
 	if n := s.streams.Add(1); n > s.maxStreams.Load() {
@@ -139,7 +143,7 @@ func (st *streamer) ping() bool {
 func resumeFrom(r *http.Request) (seq uint64, given, ok bool) {
 	v := strings.TrimSpace(r.Header.Get("Last-Event-ID"))
 	if v == "" {
-		v = r.URL.Query().Get("since")
+		v = r.URL.Query().Get("after")
 	}
 	if v == "" {
 		return 0, false, true

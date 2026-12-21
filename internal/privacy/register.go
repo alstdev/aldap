@@ -62,6 +62,8 @@ type registerInputs struct {
 	Admins []RegisterAdmin `json:"admins"`
 	// Inactivity: a rule of the lock for inactivity is in force.
 	Inactivity bool `json:"inactivity,omitempty"`
+	// SigninDays is the term of the sign-in history in days; 0: none kept.
+	SigninDays int `json:"signin_history_days,omitempty"`
 }
 
 func (r *registerInputs) sum() string {
@@ -99,7 +101,7 @@ func (s *Service) registerInputsOf(ctx context.Context, rb RegisterBasis) (regis
 		admins = []RegisterAdmin{}
 	}
 	return registerInputs{Notice: in, Abroad: draft.Abroad, People: b.People, Copy: t.CopyAvailableDays,
-		Breach: t.BreachLogDays, Admins: admins, Inactivity: b.InactivityLock}, nil
+		Breach: t.BreachLogDays, Admins: admins, Inactivity: b.InactivityLock, SigninDays: t.SigninHistoryDays}, nil
 }
 
 // RegisterExported returns the last export of the register; nil before
@@ -225,6 +227,9 @@ func renderRegister(lang string, in *registerInputs, now time.Time) ([]byte, err
 	if in.Inactivity {
 		b.WriteString("\n" + c.t("register.purpose_inactivity") + "\n")
 	}
+	if in.SigninDays > 0 {
+		b.WriteString("\n" + c.t("register.purpose_signin_history") + "\n")
+	}
 
 	sec("people")
 	people := "register.people_vault"
@@ -271,6 +276,9 @@ func renderRegister(lang string, in *registerInputs, now time.Time) ([]byte, err
 	item(c.t("register.terms_copy", "period", c.period(in.Copy)))
 	item(c.t("register.terms_log"))
 	item(c.t("register.terms_breach", "period", c.period(in.Breach)))
+	if in.SigninDays > 0 {
+		item(c.t("register.terms_signin_history", "period", c.period(in.SigninDays)))
+	}
 	if n.BackupDays > 0 {
 		item(c.t("register.terms_backup", "period", c.period(n.BackupDays)))
 	}

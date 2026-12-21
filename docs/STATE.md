@@ -2,6 +2,15 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 35e: історія входів у сховищі, відбори API і CLI, версія 0.61.0 (2026-12-21)
+- `internal/signin`: історія з шини подій (успіхи години — один запис із `count`/`last`), відбори `Query`, `Find`, `Prune`, `Forget`; сховище — схема 15, кошик `signin_history`; `store.ForEachRange`, `DeleteBefore`.
+- `cmd/aldap/signinhistory.go`: підписка на шину, строк `privacy.signin_history_days` (0 — нічого не пишеться), завдання проходу видалення з `data_deleted{kind=signin_history}`; у `proxy` з `[store]` — окремий щоденний прохід (ключ дозволено лише там); знеособлення прибирає імена; `PrepareSignins` доповнює імена з копій і пише `view`/`signin_history` у журнал.
+- API: `GET /v1/events` — `after` (номер), відбори `account`, `address`, `app`, `result`, `since`, `until`, заголовок `ALDAP-Events-Source`; `?since=` стріму відхиляється. CLI: `aldapctl events --after`, ті самі прапорці відбору (`--account` у `events` — ім'я, окремий набір прапорців).
+- Консоль: рядок строку історії в «Налаштуваннях» (група `privacy`); реєстр обробки — мета й строк історії; перевірка відповідності показує строк.
+- Тести: `TestHistory_*`, `TestForEachRange_Cases`, `TestDeleteBefore_Cases`, `TestEvents_SigninQuery*`, `TestParseEventTime_Cases`, `TestEvents_SigninSelection`, `TestEvents_SelectionUsage`, `TestParseLine_Account`, `TestRegister_*`, `TestStage35e_ProxyStore`, `TestStage35e_ProxyStoreOff`, `TestStage35e_VaultPerson`.
+- OPEN: чи потрібна історія в копії даних (`docs/DECISIONS.md`).
+- Далі: 35f — розділ «Входи» на картці, відбори на «Подіях» (і `since` внутрішнього виклику консолі → `after`), вивантаження CSV для `admin`, сторінки кажуть, коли є лише буфер.
+
 ## Stage 35d: попередження, повернення доступу, консоль, CLI, сторінка користувача, версія 0.60.0 (2026-12-21)
 - `internal/inactivity/states.go`: стани `inactive_soon`/`inactive_locked` з датою за обрію (`States`, `LocksOf`); `cmd/aldap/inactivelist.go` — перелік, повернення (`InactivityRestoreAs`, `PortalRestoreAccess`), копія даних.
 - API: `GET /v1/inactivity` (право `inactivity:read` з `allow_cidrs`, запис у журналі дій з персональними даними), `POST /v1/users/{account}/restore-access`; 503, поки копії не поточні.

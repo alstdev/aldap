@@ -1379,6 +1379,7 @@ func (c *controller) SetSettings(req webapi.SettingsRequest) (webapi.Settings, [
 		}
 		keys = append(keys, privacyKeys...)
 		v.applyDirTerms()
+		v.noteSigninDays()
 	}
 	out, err := c.Settings()
 	return out, keys, err

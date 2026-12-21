@@ -302,34 +302,25 @@ func eventFilter(r *http.Request) map[string]bool {
 
 func keep(types map[string]bool, r events.Record) bool { return types == nil || types[r.Event] }
 
+// handleEvents serves GET /v1/events: the records of the buffer after
+// the sequence number after, or a selection of sign-ins (SPEC §38.5).
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, _ *call) {
-	q := r.URL.Query()
-	var since uint64
-	if v := q.Get("since"); v != "" {
-		n, err := strconv.ParseUint(v, 10, 64)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "bad_request", "since must be a sequence number")
-			return
-		}
-		since = n
+	q, msg := parseEventQuery(r, s.o.Now())
+	if msg != "" {
+		writeError(w, http.StatusBadRequest, "bad_request", msg)
+		return
 	}
-	limit := defaultEventLimit
-	if v := q.Get("limit"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > maxEventLimit {
-			writeError(w, http.StatusBadRequest, "bad_request", fmt.Sprintf("limit must be 1–%d", maxEventLimit))
-			return
-		}
-		limit = n
+	if q.signin != nil {
+		s.handleSignins(w, r, q.signin)
+		return
 	}
-	types := eventFilter(r)
 	out := []events.Record{}
 	// Walk the ring in place: only the records answered are copied.
-	s.o.Bus.Each(since, func(rec events.Record) bool {
-		if keep(types, rec) {
+	s.o.Bus.Each(q.after, func(rec events.Record) bool {
+		if keep(q.types, rec) {
 			out = append(out, rec)
 		}
-		return len(out) < limit
+		return len(out) < q.limit
 	})
 	writeJSON(w, http.StatusOK, out)
 }

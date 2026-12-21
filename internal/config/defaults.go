@@ -14,9 +14,13 @@ const DefaultADFilter = "(&(objectCategory=person)(objectClass=user)(!(userAccou
 // person accounts, enabled or not.
 const DefaultADPersonFilter = "(&(objectCategory=person)(objectClass=user))"
 
+// DefaultSigninHistoryDays is the default of privacy.signin_history_days
+// (SPEC §38.5).
+const DefaultSigninHistoryDays = 90
+
 // DefaultPrivacy returns the defaults of [privacy] (SPEC §29.4).
 func DefaultPrivacy() Privacy {
-	return Privacy{GraceDays: 30, AnonymiseAfterDays: 1095, CopyAvailableDays: 7, BreachLogDays: 1095, PostponeMaxDays: 30, MassGuard: 20, ChangeNoticeDays: 7}
+	return Privacy{GraceDays: 30, AnonymiseAfterDays: 1095, CopyAvailableDays: 7, BreachLogDays: 1095, PostponeMaxDays: 30, MassGuard: 20, ChangeNoticeDays: 7, SigninHistoryDays: DefaultSigninHistoryDays}
 }
 
 // DefaultMigration returns the defaults of [migration] (SPEC §26.2).

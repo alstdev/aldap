@@ -237,9 +237,9 @@
             "required": ["kind", "count", "rule"],
             "additionalProperties": false,
             "properties": {
-              "kind": { "enum": ["copy", "secrets", "log", "requests", "history", "group", "nt_hash", "breaches", "accounts"] },
+              "kind": { "enum": ["copy", "secrets", "log", "requests", "history", "group", "nt_hash", "breaches", "accounts", "signin_history"] },
               "count": { "type": "integer", "minimum": 1 },
-              "rule": { "enum": ["downloaded", "copy_available_days", "grace_days", "retention", "nt_hash", "breach_log_days", "left_selection"] }
+              "rule": { "enum": ["downloaded", "copy_available_days", "grace_days", "retention", "nt_hash", "breach_log_days", "left_selection", "signin_history_days"] }
             }
           }
         }

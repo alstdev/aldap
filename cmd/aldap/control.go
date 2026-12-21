@@ -379,6 +379,7 @@ func apiOptions(d *daemon, ctl *controller, emergency api.EmergencyAdmin) api.Op
 	if st.vault != nil && st.vault.inactive != nil {
 		o.Inactivity = ctl
 	}
+	o.SigninHistory = ctl
 	if st.vault != nil && st.vault.pw != nil {
 		o.Breached = ctl
 		o.Ages = ctl

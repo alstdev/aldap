@@ -357,6 +357,15 @@ mass_guard = 2
 		first = min(first, e.Time.In(time.Local).Year())
 	}
 	cut := time.Date(first+2, 1, 1, privacy.PassHour, 0, 0, 0, time.Local)
+	// The sign-ins to the console are in the history (SPEC §38.5): the
+	// pass after its term deletes them with an event of their own.
+	waitFor(t, func() bool {
+		if err := v.history.h.Flush(); err != nil {
+			return false
+		}
+		keys, err := v.st.Keys(store.BucketSigninHistory)
+		return err == nil && len(keys) > 0
+	})
 	p.clk.add(cut.Sub(p.clk.now()) + time.Minute)
 	v.plannedTick(ctx)
 	kept, err = v.plog.Entries(key)
