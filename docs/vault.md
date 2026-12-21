@@ -39,7 +39,8 @@ checks:
   migrated on open (schema 2 adds the administrator selection, schema 3 the buckets of own
   passwords, schema 10 the marks of activity and the records of lost access, schema 11 the
   applications of the console, schema 12 the passwords of applications, schema 13 the drafts and the
-  values of the admin console in the bucket `console_config`); a migration only adds.
+  values of the admin console in the bucket `console_config`, schema 14 the lock for inactivity in
+  the bucket `inactivity`); a migration only adds.
 
 A damaged `replica.db` is never replaced: aldap does not start and names the file. Move it aside;
 the copies are rebuilt from the directory by the next syncs.
@@ -334,9 +335,9 @@ on the user page or in the console mark it; reads do not. The time of the last a
 at most once an hour.
 
 An account has traces of activity when the store keeps any record of it: an own password, 2FA, a
-link or a console password, an ALDAP block, an acknowledgement of the notice, a mark of activity,
-a request about personal data, or an entry of the log of actions with personal data other than
-the automatic collection.
+link or a console password, an ALDAP block, a lock for inactivity, an acknowledgement of the
+notice, a mark of activity, a request about personal data, or an entry of the log of actions with
+personal data other than the automatic collection.
 
 After every sync of a copy and of the selection of administrators the core compares the accounts
 of every copy and of the selection with the previous ones. It waits while a copy is missing or
@@ -358,6 +359,57 @@ the records of an upstream move to new keys (`id_attribute`): then no absence is
   in the directory.
 
 `server.mode = standalone` keeps its own accounts: nothing leaves its store this way.
+
+## Lock for inactivity
+
+SPEC §34. `server.mode = vault` and `standalone`; off by default. Nothing is written to the
+directory: the lock is ALDAP's, for `auth = "upstream"` profiles too.
+
+```toml
+[vault.policy]
+inactive_lock_after = "2160h"   # the account: no action anywhere for 90 days
+app_inactive_after  = "720h"    # an application: no sign-in to it for 30 days
+inactive_warning    = "336h"    # empty = 336h; "off" = no warning, only the event
+
+[profile.wiki]
+inactive_after   = "off"        # empty = app_inactive_after; a duration = its own limit
+inactive_restore = "self"       # self (default) or admin
+```
+
+| level | activity | what is locked |
+|---|---|---|
+| account | any action of the mark of activity, and a successful bind in any application | every application and the user page |
+| application | a successful bind in that application | binds in that profile and its own password; the other applications work |
+
+- Limits are 24h–87600h; `inactive_warning` is 24h–2160h and shorter than every limit in force.
+  The value of an application overrides only `app_inactive_after`: an application with `"off"`
+  still refuses an account locked whole.
+- An application under a rule needs `cache.mode = "replica"`: the copy lists who has access.
+  `aldap check` refuses a profile with `mode = proxy` without a copy under a limit in force; set
+  `inactive_after = "off"` there. Profiles with `mode = honeypot` or `mock` have no rule.
+- Not counted and never locked: the technical logins of the applications (`client_bind`), the
+  service account of an upstream (`bind_dn`, when a copy holds it) and the emergency
+  administrator (not an account of the directory; the console is not locked).
+- The counting starts no earlier than the account got access: an account present when a limit is
+  turned on counts from its last action, or from the change without one; an account that enters a
+  selection later, or comes back to it, counts from then. A limit turned on or shortened locks
+  nobody earlier than `inactive_warning` after the change (as the age of passwords); a longer limit
+  keeps the time of the earlier change.
+- The core looks at the accounts of every copy every 15 minutes, while every copy is in force. A
+  lock sends `account_inactive_locked{after}` or `app_access_inactive{after}` (envelope `account`,
+  `profile`).
+- A bind of a locked account is refused before the password goes to the directory:
+  `invalidCredentials` and `bind_blocked{reason=account_inactive|app_inactive}`. It counts against
+  the address like an ALDAP block, not against the account. In an `auth = "local"` profile the
+  refusal costs the time of an unknown name, as the other states of an account (SPEC §18.1). The
+  user page refuses an account locked whole.
+- The locks stay when a rule is turned off; the records of the last binds and of the start of the
+  counting are deleted with the rule that needed them. The last bind of an account in an
+  application is written at most once an hour, only while a rule is in force.
+- A lock is a trace of activity: an account that left the copies with a lock gets a record of lost
+  access, and the planned deletion removes its records when it anonymises the account.
+
+Store: bucket `inactivity` (schema 14).
 
 ## Refusal of the service account
 

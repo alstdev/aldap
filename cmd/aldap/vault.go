@@ -20,6 +20,7 @@ import (
 	"aldap/internal/directory"
 	"aldap/internal/dirstate"
 	"aldap/internal/events"
+	"aldap/internal/inactivity"
 	"aldap/internal/keyholder"
 	"aldap/internal/privacy"
 	"aldap/internal/secret"
@@ -151,6 +152,12 @@ type vaultState struct {
 
 	// activity keeps the marks of activity of the accounts (SPEC §32.3).
 	activity *dirstate.Activity
+	// inactive keeps the lock for inactivity (SPEC §34; nil outside vault
+	// and standalone); inactiveCfg is the configuration it follows and
+	// inactiveKick asks for a pass over the accounts (inactive.go).
+	inactive     *inactivity.Tracker
+	inactiveCfg  atomic.Pointer[config.Config]
+	inactiveKick chan struct{}
 	// lostMu serializes the passes over the accounts that left the copies
 	// or the selection (lost.go); seen holds the accounts of the copies
 	// the last pass saw, and of the copies on disk read since; lost is
@@ -195,6 +202,7 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 	v.blocks = dirstate.New(st, dirstate.Options{Events: ev, Logger: log})
 	v.plog = privacy.NewLog(st, vaultClock)
 	v.activity = dirstate.NewActivity(st, vaultClock)
+	v.inactive, v.inactiveKick = newInactive(cfg, st)
 	v.apps = appstore.New(st, appstore.Options{Now: vaultClock})
 	v.cfgs = cfgstore.New(st)
 	fail := func(err error) (*vaultState, error) {
@@ -247,6 +255,7 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 	if err := v.blocks.Load(); err != nil {
 		log.Error("ALDAP blocks unreadable: their accounts stay blocked", "err", err)
 	}
+	v.loadInactive()
 	if !st.Locked() {
 		if err := v.loadDirectory(); errors.Is(err, directory.ErrAdopt) {
 			return fail(err)
@@ -545,6 +554,7 @@ func (v *vaultState) unlocked() {
 	if err := v.blocks.Load(); err != nil {
 		log.Error("ALDAP blocks unreadable: their accounts stay blocked", "err", err)
 	}
+	v.loadInactive()
 	v.ev.Emit(events.Event{Event: events.StoreUnlocked, Level: events.LevelLow, Data: map[string]any{"reason": reasonUnlocked}})
 	log.Info("store unlocked")
 	_ = v.loadDirectory() //nolint:errcheck // logged; the directory stays unavailable
@@ -554,6 +564,7 @@ func (v *vaultState) unlocked() {
 	v.loadReplicas()
 	v.rereadBreached()
 	v.noteAges()
+	v.noteInactive()
 	if v.apps != nil {
 		v.apps.Forget()
 	}
@@ -714,6 +725,7 @@ func (v *vaultState) commit(cfg *config.Config, log *slog.Logger) {
 	v.configureDir(cfg)
 	v.configureBreached(cfg)
 	v.configureAges(cfg)
+	v.configureInactive(cfg)
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if !reflect.DeepEqual(v.cfg.Key, cfg.Store.Key) {
@@ -789,6 +801,7 @@ func wipe(bs ...[]byte) {
 func (d *daemon) withStore(name string, p *config.Profile, o vdir.Options) vdir.Options {
 	if v := d.state.vault; v != nil {
 		o.Blocks, o.Store = v.blocks, v
+		v.inactiveOptions(p, &o)
 		switch {
 		case v.own != nil:
 			// The own directory has no directory passwords: no transition

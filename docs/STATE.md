@@ -2,6 +2,14 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 35c: блокування за неактивність у ядрі, версія 0.59.0 (2026-12-21)
+- Конфіг: `[vault.policy] inactive_lock_after`, `app_inactive_after`, `inactive_warning`; `profile.<name>.inactive_after`, `inactive_warning`, `inactive_restore` (`internal/config/inactive.go`); лише `vault` і `standalone`; правило застосунку для `mode = "proxy"` потребує `cache.mode = "replica"`.
+- `internal/inactivity`: облік (початки відліку, bind щогодини, блокування), прохід `Sweep`, `Restore`, `Forget`; сховище — схема 14, кошик `inactivity`.
+- `internal/vdir`: відмова до перевірки пароля без звернення до каталогу (`inactiveCheck`, `localLock`), подія `bind_blocked{account_inactive|app_inactive}`; успішний bind записується (`markBound`).
+- `cmd/aldap/inactive.go`: прохід кожні 15 хв, лише коли всі копії поточні; події `account_inactive_locked`, `app_access_inactive`; винятки — службовий обліковий запис підключення, технічні логіни, аварійний адміністратор; сторінка користувача відмовляє заблокованому.
+- Тести: `TestTracker_*`, `TestInactive_*`, `TestValidate_Inactive`, `TestStage35c_Off`, `TestStage35c_Locks`.
+- Далі: 35d — попередження, повернення доступу, консоль, CLI, сторінка користувача, `GET /v1/inactivity`.
+
 ## Stage 35b: адреса в межах застосунку, зняття одного блокування, сторінка користувача, версія 0.58.0 (2026-12-21)
 - `internal/ratelimit`: вікно адреси — за адресою й профілем, рахує різні облікові записи (`distinct`); блокування адреси `scope=app` лише в своєму профілі; `UnlockIn`, `UnlockScope`; дефолт `ip.max_failures` — 100, пояснення зміни в `aldap check`.
 - Вхід у вебі: лічильник адреси рахує кожне ім'я один раз (імена — в запечатаному значенні запису).

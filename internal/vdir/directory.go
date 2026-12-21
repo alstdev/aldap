@@ -98,6 +98,18 @@ type Options struct {
 	// ClientBinds records the binds of the technical login of the profile
 	// (client_bind, SPEC §32.9); nil: not recorded.
 	ClientBinds ClientBindLog
+	// Inactive is the lock for inactivity (SPEC §34); nil outside vault
+	// and standalone.
+	Inactive Inactivity
+}
+
+// Inactivity is the lock for inactivity (*inactivity.Tracker): Refusal is
+// the reason a bind of the account key in the profile is refused
+// (account_inactive, app_inactive; "" for none), Bound marks a successful
+// bind of it.
+type Inactivity interface {
+	Refusal(key, profile string) string
+	Bound(key, profile string) error
 }
 
 // ClientBindLog records the binds of the technical login of a profile

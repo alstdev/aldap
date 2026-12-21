@@ -113,6 +113,11 @@ The blocked account is the envelope field `account` (hashed to `account_hash` wi
 profile, the account has no own password). `blocked_local` and `no_local_password` count against the
 client address, not against the account; `store_locked` is not counted, like `upstream_error`.
 
+`bind_blocked` reasons of the lock for inactivity (SPEC §34): `account_inactive` (the account is
+locked whole) and `app_inactive` (its access to this application was taken away). The password is
+not checked and does not go to the directory; the attempt counts against the client address, not
+against the account, like `blocked_local`.
+
 `keys_moving` refuses a bind of an `auth = "local"` profile whose upstream moves its records to the
 keys of a new `id_attribute`; it is answered `unavailable`, is not counted against the account or
 the address, and ends with `store_keys_migrated`.
@@ -174,6 +179,8 @@ account is the envelope field `account`.
 | `password_breached` | medium | `kind`: `main`, `console` or `app` (envelope `profile`): a sign-in that was accepted found the password in the list of breached passwords; once per password, a new password clears the mark (SPEC §31.9). Never the password or its hash. Not for channels of `[notify]` |
 | `password_must_change` | medium | `kind`, `cause`: `admin` (with `by`, «Require a change» in the console, `aldapctl user require-change` or the API) or `breached` (`breached_on_sign_in = "must_change"`); the password must be changed before its next use. Not for channels of `[notify]` |
 | `breached_passwords_found` | medium | `count`: passwords newly found in the list of breached passwords; no account. The first one is sent at once, the others of the hour in one event at its end. The only one of the three for channels of `[notify]` |
+| `account_inactive_locked` | medium | `after`: the limit in force (`2160h`); envelope `account`. The account had no action for longer than `[vault.policy] inactive_lock_after`: every application and the user page refuse it (SPEC §34, docs/vault.md) |
+| `app_access_inactive` | medium | `after`: the limit in force; envelope `account`, `profile`. The account did not sign in to the application for longer than its limit: binds in that profile are refused |
 
 A refused change of the own password over LDAP sends `op_denied` with `data.op` (`password_modify`,
 `modify`) and `data.reason`: `totp` (a profile with 2FA), `no_tls`, `service_account`, `not_bound`,

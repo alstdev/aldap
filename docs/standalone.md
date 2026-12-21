@@ -130,6 +130,9 @@ The administrator selection is the users with access in the `[web.admin]` role g
 nested groups; it follows every change of the directory. There is no transition period: the own
 directory has no directory passwords, so the panel does not offer one and the API refuses it.
 
+The lock for inactivity works as in `vault` (docs/vault.md, «Lock for inactivity») on the accounts
+of the profiles: every profile has a copy of the own directory.
+
 The link to «Change password» with the login name after `#` (`<base_url>/password#login=<name>`,
 `<name>` being `uid` or `mail`, percent-encoded) works as in `vault` (docs/vault.md, «The link to
 «Change password»»): the name goes into the field of the sign-in and leaves the address, nothing

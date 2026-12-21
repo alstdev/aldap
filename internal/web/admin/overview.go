@@ -332,6 +332,7 @@ var eventKeys = map[string]string{ //nolint:gosec // G101: catalog keys of the e
 	"deletion_held": "event.deletion_held", "deletion_planned": "event.deletion_planned",
 	"breach_created": "event.breach_created", "breach_updated": "event.breach_updated",
 	"breach_closed": "event.breach_closed", "breach_reminder": "event.breach_reminder",
+	"account_inactive_locked": "event.account_inactive_locked", "app_access_inactive": "event.app_access_inactive",
 }
 
 // heldViews lists the updates of the copies that the sync guard holds.
@@ -398,6 +399,7 @@ var eventTexts = map[string]func(*ui.Catalog, core.Event) string{
 	"upstream_service_bind_suspended": suspendedText,
 	"web_login_fail":                  refusedLoginText,
 	"bind_fail":                       refusedLoginText,
+	"bind_blocked":                    blockedLoginText,
 	"store_backup_done": func(cat *ui.Catalog, e core.Event) string {
 		if keep, ok := e.Data["keep"].(float64); ok && keep >= 1 {
 			return cat.N("event.store_backup_kept", int(keep))
@@ -521,6 +523,20 @@ func suspendedText(cat *ui.Catalog, e core.Event) string {
 func refusedLoginText(cat *ui.Catalog, e core.Event) string {
 	if e.Reason == "service_refused" {
 		return cat.T("event.login_service_refused")
+	}
+	return ""
+}
+
+// blockedKeys are the texts of a sign-in refused for inactivity; other
+// refusals have the text of the type.
+var blockedKeys = map[string]string{
+	"account_inactive": "event.bind_blocked_account_inactive", "app_inactive": "event.bind_blocked_app_inactive",
+}
+
+// blockedLoginText describes a sign-in refused for inactivity.
+func blockedLoginText(cat *ui.Catalog, e core.Event) string {
+	if key, ok := blockedKeys[e.Reason]; ok {
+		return cat.T(key)
 	}
 	return ""
 }

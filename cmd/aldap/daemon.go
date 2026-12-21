@@ -612,6 +612,13 @@ func (d *daemon) startStoreLoops(ctx context.Context) {
 		defer d.wg.Done()
 		d.ntLoop(ctx)
 	}()
+	if v.inactive != nil {
+		d.wg.Add(1)
+		go func() {
+			defer d.wg.Done()
+			d.inactiveLoop(ctx)
+		}()
+	}
 	if v.vaultMode() || len(d.cfg.Web.Admin.Groups()) > 0 {
 		fn := lookupFunc(d.lookupState)
 		v.lookup.Store(&fn)
@@ -667,7 +674,7 @@ func (d *daemon) takeOver(ctx context.Context, pool *socketPool, old *daemon) er
 		var own []ownReplica
 		for _, sp := range d.profiles {
 			if sp.cache != nil && sp.cache.replica != nil {
-				own = append(own, ownReplica{rep: sp.cache.replica, fn: sp.dir.SyncReplica})
+				own = append(own, ownReplica{rep: sp.cache.replica, fn: sp.dir.SyncReplica, profile: sp.name})
 			}
 		}
 		v.registerOwnReplicas(own)

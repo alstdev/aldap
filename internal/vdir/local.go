@@ -167,7 +167,7 @@ func (d *Directory) localBind(ctx context.Context, b *bindCtx, bn profile.BindNa
 		}
 		return d.localRefuse(ctx, b, password, upstream.ReasonUnknownAccount)
 	}
-	state, err := d.localState(u, password)
+	state, err := d.localState(b, u, password)
 	if err != nil {
 		return d.localError(b, err)
 	}
@@ -200,6 +200,22 @@ func (d *Directory) localBind(ctx context.Context, b *bindCtx, bn profile.BindNa
 	return d.localPassword(ctx, b, u, password)
 }
 
+// localLock is the state of an account that ALDAP locked: an ALDAP block
+// or a lock for inactivity; decided is also true for an account the
+// access state refuses (refused under its own key, no state).
+func (d *Directory) localLock(b *bindCtx, u *replicaUser) (r upstream.Reason, decided bool) {
+	if d.blocksActive() && d.o.Blocks.BlockedAccount(&u.acct) {
+		return upstream.ReasonBlockedLocal, true
+	}
+	if d.o.Access != nil && u.acct.Refusal(d.now(), d.o.Access.RespectLockout) != "" {
+		return "", true
+	}
+	if r := d.localInactive(b, u); r != "" {
+		return r, true
+	}
+	return "", false
+}
+
 // stateKey is the key the guard counts the refusals of an account in a
 // state under (SPEC §18.1: <account>:<reason>). A change of the state
 // changes the key, so a pair refused in one state is not refused in the
@@ -209,17 +225,15 @@ func stateKey(account string, state upstream.Reason) string {
 }
 
 // localState is the state of a resolved account that refuses every
-// password (SPEC §18.1): an ALDAP block, no 2FA connected in a profile
-// with 2FA, no own password outside the transition period; "" for none.
+// password (SPEC §18.1): an ALDAP block, a lock for inactivity (SPEC
+// §34), no 2FA connected in a profile with 2FA, no own password outside
+// the transition period; "" for none.
 // It reads the store and computes no hash: the guard sees the key of the
 // state before a hash is spent. An account the access state refuses is
 // refused under its own key.
-func (d *Directory) localState(u *replicaUser, password []byte) (upstream.Reason, error) {
-	if d.blocksActive() && d.o.Blocks.BlockedAccount(&u.acct) {
-		return upstream.ReasonBlockedLocal, nil
-	}
-	if d.o.Access != nil && u.acct.Refusal(d.now(), d.o.Access.RespectLockout) != "" {
-		return "", nil
+func (d *Directory) localState(b *bindCtx, u *replicaUser, password []byte) (upstream.Reason, error) {
+	if r, decided := d.localLock(b, u); decided {
+		return r, nil
 	}
 	lp := d.o.Local.Passwords
 	key := u.acct.Key()

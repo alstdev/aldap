@@ -168,10 +168,15 @@ func (d *daemon) ownPortalUser(a dirstate.Account, ok bool) *portalUser {
 	return &portalUser{acct: a, profiles: d.ownServed(a.Key())}
 }
 
-// portalAllowed reports whether the directory and the blocks here let
-// the account use the page (SPEC §17.2, §22.2).
+// portalAllowed reports whether the directory, the blocks and the lock
+// for inactivity here let the account use the page (SPEC §17.2, §22.2,
+// §34.1).
 func (d *daemon) portalAllowed(v *vaultState, a *dirstate.Account) bool {
-	return a.Refusal(v.now(), d.cfg.Directory.RespectLockout) == "" && !v.blocks.BlockedAccount(a)
+	if a.Refusal(v.now(), d.cfg.Directory.RespectLockout) != "" || v.blocks.BlockedAccount(a) {
+		return false
+	}
+	_, inactive := v.inactive.AccountLocked(a.Key())
+	return !inactive
 }
 
 // portalMoving reports whether the records of the accounts of a profile

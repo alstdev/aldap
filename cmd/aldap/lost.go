@@ -155,6 +155,9 @@ func (v *vaultState) traceKeys() (traces, logged map[string]bool, err error) {
 			traces[k] = true
 		}
 	}
+	for k := range v.inactive.LockedKeys() {
+		traces[k] = true
+	}
 	if v.priv != nil {
 		reqs, err := v.priv.Requests()
 		if err != nil {
@@ -349,6 +352,14 @@ func (v *vaultState) forgetGone(gone []string) {
 	if _, err := v.plog.ForgetCollected(gone); err != nil {
 		log.Warn("records of accounts that left the copies not deleted", "err", err)
 		return
+	}
+	if v.inactive != nil {
+		for _, k := range gone {
+			if err := v.inactive.Forget(k); err != nil {
+				log.Warn("records of accounts that left the copies not deleted", "err", err)
+				return
+			}
+		}
 	}
 	// The accounts left the copy with the same sync: no names.
 	if v.priv != nil {
@@ -607,6 +618,11 @@ func (v *vaultState) forgetLost(key string) error {
 	}
 	if v.activity != nil {
 		if err := v.activity.Forget(key); err != nil {
+			return err
+		}
+	}
+	if v.inactive != nil {
+		if err := v.inactive.Forget(key); err != nil {
 			return err
 		}
 	}

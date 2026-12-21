@@ -95,8 +95,22 @@ func (d *Directory) Bind(ctx context.Context, c *listener.Conn, name string, pas
 	if ok {
 		c.SetBound(listener.Bound{Kind: b.kind, Name: name, UpstreamDN: b.upstreamDN})
 		d.bindOK(b, start)
+		d.markBound(b)
 		return res
 	}
+	d.bindFail(b, res, start)
+	return res
+}
+
+// bindFail sends bind_fail and logs the failed bind; a bind refused for
+// inactivity before the password is counted like an ALDAP block and told
+// as a refusal before the check: bind_blocked (SPEC §34).
+func (d *Directory) bindFail(b *bindCtx, res listener.Result, start time.Time) {
+	if inactiveReason(b.reason) {
+		d.blockedEvent(b, ratelimit.Verdict{Reason: string(b.reason)})
+		return
+	}
+	c := b.conn
 	level := events.LevelLow
 	if b.reason == upstream.ReasonLockedInAD {
 		level = events.LevelMedium // the attacker reached the directory's lockout
@@ -115,7 +129,6 @@ func (d *Directory) Bind(ctx context.Context, c *listener.Conn, name string, pas
 	}
 	d.ev.Emit(ev)
 	d.log.Info("bind failed", "conn_id", c.ID(), "client_ip", c.ClientIP(), "account", b.account, "reason", string(b.reason), "result", res.Code)
-	return res
 }
 
 // bindOK sends bind_ok and logs the successful bind.
@@ -173,6 +186,17 @@ func (d *Directory) guardAccount(name string) string {
 func (d *Directory) blocked(b *bindCtx, v ratelimit.Verdict) listener.Result {
 	c := b.conn
 	d.o.Metrics.Bind(d.rules.Name, "blocked", d.now().Sub(b.start))
+	d.blockedEvent(b, v)
+	if d.o.Observer != nil && b.key != "" {
+		// The detectors see the attempt even though it was refused.
+		d.o.Observer.Bind(ids.BindObs{Profile: d.rules.Name, IP: b.ip, KnownSource: d.knownSource(c), ConnID: c.ID(), Account: b.key, PwHash: b.pwHash, OK: false, Reason: v.Reason})
+	}
+	return listener.Result{Code: v.Code}
+}
+
+// blockedEvent sends bind_blocked and logs the refusal.
+func (d *Directory) blockedEvent(b *bindCtx, v ratelimit.Verdict) {
+	c := b.conn
 	ev := c.Event(events.BindBlocked, events.LevelMedium)
 	ev.Account = strings.TrimSpace(b.name)
 	ev.Reason = v.Reason
@@ -185,11 +209,6 @@ func (d *Directory) blocked(b *bindCtx, v ratelimit.Verdict) listener.Result {
 	}
 	d.ev.Emit(ev)
 	d.log.Info("bind blocked", "conn_id", c.ID(), "client_ip", b.ip, "reason", v.Reason, "scope", v.Scope)
-	if d.o.Observer != nil && b.key != "" {
-		// The detectors see the attempt even though it was refused.
-		d.o.Observer.Bind(ids.BindObs{Profile: d.rules.Name, IP: b.ip, KnownSource: d.knownSource(c), ConnID: c.ID(), Account: b.key, PwHash: b.pwHash, OK: false, Reason: v.Reason})
-	}
-	return listener.Result{Code: v.Code}
 }
 
 // identityAttr is the upstream attribute whose value is the canonical
@@ -376,6 +395,9 @@ type bindCtx struct {
 	// an account moves from): its failure counts towards
 	// account_directory (SPEC §38.1).
 	directory bool
+	// inactiveKey is the account key the lock for inactivity knows the
+	// resolved account by (SPEC §34); "" when it is not known.
+	inactiveKey string
 }
 
 // anonymousBind handles empty names or passwords: an anonymous bind is
@@ -674,7 +696,10 @@ func (d *Directory) localChecks(b *bindCtx) *listener.Result {
 			return refusal()
 		}
 	}
-	return d.accessCheck(b)
+	if res := d.accessCheck(b); res != nil {
+		return res
+	}
+	return d.inactiveCheck(b)
 }
 
 // disabledCheck applies [upstream] disabled_filter (kind = generic, SPEC

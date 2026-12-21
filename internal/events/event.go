@@ -89,6 +89,13 @@ const (
 	// BreachedPasswordsFound is the only notice of breached passwords for
 	// the channels: how many were found, without names.
 	BreachedPasswordsFound = "breached_passwords_found"
+	// AccountInactiveLocked reports an account locked in ALDAP for
+	// inactivity (SPEC §34): the account and the limit (after).
+	AccountInactiveLocked = "account_inactive_locked"
+	// AppAccessInactive reports access of an account to an application
+	// taken away for inactivity (SPEC §34): the account, the profile and
+	// the limit (after).
+	AppAccessInactive = "app_access_inactive"
 	// PasswordCaptured reports a password the directory an account was
 	// moved from accepted at a sign-in, kept as its own password (SPEC
 	// §26.3).

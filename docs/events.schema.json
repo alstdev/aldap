@@ -33,7 +33,8 @@
         "data_request_created", "data_request_reminder", "data_request_closed",
         "data_copy_prepared", "data_copy_downloaded", "data_deleted",
         "data_anonymised", "deletion_postponed", "deletion_held", "deletion_planned",
-        "breach_created", "breach_updated", "breach_closed", "breach_reminder"
+        "breach_created", "breach_updated", "breach_closed", "breach_reminder",
+        "account_inactive_locked", "app_access_inactive"
       ]
     },
     "level": { "type": "string", "enum": ["low", "medium", "high"] },
@@ -593,6 +594,34 @@
       }
     },
     {
+      "if": { "properties": { "event": { "const": "account_inactive_locked" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["after"],
+            "additionalProperties": false,
+            "properties": { "after": { "type": "string", "pattern": "^[0-9]+h([0-9]+m)?([0-9]+s)?$" } }
+          }
+        },
+        "required": ["account", "data"]
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "app_access_inactive" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["after"],
+            "additionalProperties": false,
+            "properties": { "after": { "type": "string", "pattern": "^[0-9]+h([0-9]+m)?([0-9]+s)?$" } }
+          }
+        },
+        "required": ["account", "profile", "data"]
+      }
+    },
+    {
       "if": { "properties": { "event": { "const": "breached_passwords_found" } } },
       "then": {
         "properties": {
@@ -849,7 +878,7 @@
       "if": { "properties": { "event": { "const": "bind_blocked" } } },
       "then": {
         "properties": {
-          "reason": { "enum": ["ip_locked", "account_locked", "negative_cache", "lockdown", "rate_limited"] },
+          "reason": { "enum": ["ip_locked", "account_locked", "negative_cache", "lockdown", "rate_limited", "account_inactive", "app_inactive"] },
           "data": {
             "type": "object",
             "properties": {

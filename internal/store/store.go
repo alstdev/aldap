@@ -49,7 +49,7 @@ const (
 
 // SchemaVersion is the newest schema this binary reads and writes.
 // Migrations only add; a newer schema is refused.
-const SchemaVersion = 13
+const SchemaVersion = 14
 
 // Buckets of vault.db known to this schema.
 const (
@@ -125,13 +125,19 @@ const (
 	// account key, and the values of the console over keys of the
 	// configuration file (SPEC §33.6); keyed by kind and name (schema 13).
 	BucketConsoleConfig = "console_config"
+	// BucketInactivity holds the lock for inactivity (SPEC §34): the locks
+	// of accounts and of their access to applications, the last bind of
+	// an account in each application, when an account first had access
+	// and since when each limit is in force; keyed by kind, profile and
+	// account key (schema 14).
+	BucketInactivity = "inactivity"
 	// BucketReplica holds the directory copy of each profile, keyed by
 	// profile name. It lives in replica.db.
 	BucketReplica = "replica"
 )
 
 // dataBuckets are created by Init and by the migrations.
-var dataBuckets = []string{BucketBlocks, BucketAdmins, BucketPasswords, BucketLinks, BucketTOTP, BucketSettings, BucketWebCounters, BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig}
+var dataBuckets = []string{BucketBlocks, BucketAdmins, BucketPasswords, BucketLinks, BucketTOTP, BucketSettings, BucketWebCounters, BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity}
 
 // Sentinel errors, matched with errors.Is. None of them carries a value
 // of a record or a key.

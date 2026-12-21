@@ -665,6 +665,7 @@ func (v Validator) validateProfile(path, name string, p *Profile, c *Config, rep
 	validateProfileAuth(path, p, c, rep)
 	validateProfileSecondFactor(path, p, rep)
 	validateProfilePassword(path, p, rep)
+	validateProfileInactive(path, p, c, rep)
 	v.validateProfileDirectory(path, p, rep)
 	v.validateProfileSources(path, p, c, rep)
 	v.validateProfileBind(path, p, rep)
@@ -2187,6 +2188,9 @@ func (v Validator) validateVault(path string, c *Config, rep *Report) {
 	c.Vault.Hash.validate(path+".hash", rep)
 	own := c.Server.Mode == "vault" || c.Server.Mode == "standalone"
 	v.validateVaultPolicy(path+".policy", &c.Vault.Policy, own, rep)
+	if !own {
+		inactiveOutsideVault(path+".policy", &c.Vault.Policy, rep)
+	}
 	for _, a := range []struct {
 		key string
 		d   Duration
@@ -2268,6 +2272,7 @@ func (v Validator) validateVaultPolicy(path string, p *VaultPolicy, vault bool, 
 	}
 	ValidateBreachedURLs(path, p, rep)
 	ValidatePasswordAge(path, p, rep)
+	validateInactivePolicy(path, p, rep)
 }
 
 // Bounds of the age of passwords (SPEC §31.9).

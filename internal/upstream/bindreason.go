@@ -54,6 +54,12 @@ const (
 	// the upstream, and nobody signs in through it (SPEC §32.4); the
 	// password was not checked.
 	ReasonServiceRefused Reason = "service_refused"
+	// ReasonAccountInactive: the account is locked in ALDAP for
+	// inactivity (SPEC §34); the password was not checked.
+	ReasonAccountInactive Reason = "account_inactive"
+	// ReasonAppInactive: access of the account to the application was
+	// taken away for inactivity (SPEC §34); the password was not checked.
+	ReasonAppInactive Reason = "app_inactive"
 )
 
 // adDataRe extracts the data code of an AcceptSecurityContext diagnostic.

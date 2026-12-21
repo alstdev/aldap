@@ -55,8 +55,9 @@ type ownState struct {
 
 // ownReplica is the copy of one profile with its sync.
 type ownReplica struct {
-	rep *cache.Replica
-	fn  cache.SyncFunc
+	rep     *cache.Replica
+	fn      cache.SyncFunc
+	profile string
 }
 
 // ownIndex holds the accounts and the groups of one snapshot.
@@ -279,6 +280,26 @@ func (v *vaultState) registerOwnReplicas(reps []ownReplica) {
 	v.own.repMu.Lock()
 	v.own.reps = reps
 	v.own.repMu.Unlock()
+}
+
+// copiesNow returns the accounts of the copies of the profiles of the
+// running generation; ok is false while a copy is missing.
+func (o *ownState) copiesNow() (map[string]seenAccount, bool) {
+	o.repMu.Lock()
+	reps := append([]ownReplica(nil), o.reps...)
+	o.repMu.Unlock()
+	if len(reps) == 0 {
+		return nil, false
+	}
+	out := map[string]seenAccount{}
+	for _, r := range reps {
+		data, _, ok := r.rep.Current()
+		if !ok {
+			return nil, false
+		}
+		addSeen(out, "", r.profile, data)
+	}
+	return out, true
 }
 
 // ownExpiryLoop takes a new snapshot when an account reaches its end: it

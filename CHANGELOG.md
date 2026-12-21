@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.59.0]
+- Stage 35c: the lock for inactivity in the core (SPEC §34.1, §34.2), in `vault` and `standalone`. New keys: `[vault.policy] inactive_lock_after` (an account without activity locks entirely), `app_inactive_after` (access to an application goes without a sign-in into it), `inactive_warning` (14 days by default); `profile.<name>.inactive_after`, `inactive_warning`, `inactive_restore`. Without the keys nobody is locked and nothing is recorded.
+- Activity is the activity mark and a sign-in into any application; technical logins, the service account of the connection and the emergency administrator are never locked. The counting starts no earlier than the rule came into force, and nobody is locked earlier than the warning period after that.
+- A sign-in of a locked account is refused before the password check, without a request to the directory: event `bind_blocked` with `reason` `account_inactive` or `app_inactive`. New events `account_inactive_locked` and `app_access_inactive`. The user page refuses sign-in of an account locked for inactivity.
+- A rule of an application in force for a profile of `mode = "proxy"` needs `cache.mode = "replica"`; the configuration is refused otherwise.
+- Store schema 14 (bucket `inactivity`).
+
 ## [0.58.0]
 - Stage 35b: the address of a client in one application (SPEC §38.2). `ratelimit.ip.max_failures` now counts the **different accounts** with a wrong password from one address in one application; repeated wrong passwords of one account never lock the address. The lock of an address closes that application only; the same address keeps working in the others. **Changed meaning and default:** the default is 100; an existing value is accepted as a number of different accounts (20 means «20 different accounts», not «20 attempts»), and `aldap check` explains the change. The sign-in of the console and the user page counts each name once per address in the same way.
 - One lock can be removed (SPEC §38.3): the card of a user with several locks has a button per lock and «Remove all locks»; «Locks» removes the lock of its row. `aldapctl unlock` takes `--profile NAME` or `--scope all|directory`; `DELETE /v1/locks/{target}/{key}` and the call of the console take `scope` and `profile`.
