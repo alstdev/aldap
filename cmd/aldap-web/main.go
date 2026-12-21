@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"flag"
 	"fmt"
@@ -243,6 +244,56 @@ func runHealthcheck(ctx context.Context, args, environ []string, stderr io.Write
 	return 0
 }
 
+// ownCertificate is the TLS configuration that accepts one server: the
+// one that presents the first certificate of file, byte for byte. The
+// name to check comes from that certificate (its first DNS name, else its
+// first IP address), so base_url and the name a reverse proxy uses play no
+// part (SPEC §24.1).
+func ownCertificate(file string) (*tls.Config, error) {
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	pool := x509.NewCertPool()
+	var own *x509.Certificate
+	for rest := raw; ; {
+		var block *pem.Block
+		if block, rest = pem.Decode(rest); block == nil {
+			break
+		}
+		if block.Type != "CERTIFICATE" {
+			continue
+		}
+		c, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			return nil, err
+		}
+		if own == nil {
+			own = c
+		}
+		pool.AddCert(c)
+	}
+	if own == nil {
+		return nil, errors.New("the file holds no certificate")
+	}
+	var name string
+	switch {
+	case len(own.DNSNames) > 0:
+		// A wildcard is no name of a server: any one label stands for it.
+		name = strings.Replace(own.DNSNames[0], "*", "healthcheck", 1)
+	case len(own.IPAddresses) > 0:
+		name = own.IPAddresses[0].String()
+	default:
+		return nil, errors.New("the certificate names no DNS name and no IP address (subjectAltName)")
+	}
+	return &tls.Config{RootCAs: pool, ServerName: name, MinVersion: tls.VersionTLS12, VerifyConnection: func(cs tls.ConnectionState) error {
+		if len(cs.PeerCertificates) == 0 || !cs.PeerCertificates[0].Equal(own) {
+			return errors.New("the server presents another certificate than tls.cert")
+		}
+		return nil
+	}}, nil
+}
+
 func healthcheck(ctx context.Context, cfg web.Config) error {
 	host, port, err := net.SplitHostPort(cfg.Listen)
 	if err != nil {
@@ -292,23 +343,12 @@ func healthcheck(ctx context.Context, cfg web.Config) error {
 		},
 	}
 	scheme := "http"
-	u := cfg.Origin()
-	name := strings.TrimPrefix(u, "https://")
-	if h, _, err := net.SplitHostPort(name); err == nil {
-		name = h
-	}
 	if cfg.OwnTLS() {
-		// The certificate of the listener itself is the only trusted one.
-		pem, err := os.ReadFile(cfg.TLS.Cert)
+		tc, err := ownCertificate(cfg.TLS.Cert)
 		if err != nil {
 			return fmt.Errorf("tls.cert: %w", err)
 		}
-		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM(pem) {
-			return errors.New("tls.cert holds no certificate")
-		}
-		scheme = "https"
-		tr.TLSClientConfig = &tls.Config{RootCAs: pool, ServerName: name, MinVersion: tls.VersionTLS12}
+		scheme, tr.TLSClientConfig = "https", tc
 	}
 	ctx, cancel := context.WithTimeout(ctx, healthTimeout)
 	defer cancel()

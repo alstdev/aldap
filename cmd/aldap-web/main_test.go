@@ -8,12 +8,14 @@ import (
 	"encoding/pem"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -342,6 +344,106 @@ func TestHealthcheck_Modes(t *testing.T) {
 				t.Fatalf("wrong port: code %d, %s", code, stderr)
 			}
 		})
+	}
+}
+
+// TestHealthcheck_OwnCertificate is TESTING.md 402: the name to check
+// comes from the certificate of the server, not from base_url, and the
+// server must present exactly that certificate.
+func TestHealthcheck_OwnCertificate(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		host  string // of the certificate the server presents
+		check string // of another certificate the health check reads; "" = the same file
+		want  string // of the error; "" = passes
+	}{
+		"name of the container": {"aldap-web", "", ""},
+		"IP address only":       {"192.0.2.10", "", ""},
+		"IPv6 address only":     {"2001:db8::10", "", ""},
+		"wildcard":              {"*.internal.example.org", "", ""},
+		"another certificate":   {"aldap-web", "aldap-web", "certificate"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			cert, key := webtest.Certificate(t, tc.host)
+			pair, err := tls.LoadX509KeyPair(cert, key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+			srv.TLS = &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12}
+			srv.Config.ErrorLog = log.New(io.Discard, "", 0)
+			srv.StartTLS()
+			t.Cleanup(srv.Close)
+			if tc.check != "" {
+				cert, _ = webtest.Certificate(t, tc.check)
+			}
+			cfg := web.Config{Listen: srv.Listener.Addr().String(), BaseURL: "https://admin.example.org"}
+			cfg.TLS.Cert, cfg.TLS.Key = cert, key
+			err = healthcheck(context.Background(), cfg)
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Fatalf("health check: %v", err)
+			}
+		})
+	}
+}
+
+// ownCertificate compares the certificate itself: one of the same name
+// signed by a certificate in the same file is another one.
+func TestOwnCertificate(t *testing.T) {
+	t.Parallel()
+	first, _ := webtest.Certificate(t, "aldap-web")
+	second, _ := webtest.Certificate(t, "ca.example.org")
+	a, err := os.ReadFile(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	write := func(name string, data []byte) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	tc, err := ownCertificate(write("chain.pem", append(slices.Clone(a), b...)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tc.InsecureSkipVerify || tc.ServerName != "aldap-web" {
+		t.Fatalf("configuration: %+v", tc)
+	}
+	peer := func(pemData []byte) tls.ConnectionState {
+		block, _ := pem.Decode(pemData)
+		c, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tls.ConnectionState{PeerCertificates: []*x509.Certificate{c}}
+	}
+	if err := tc.VerifyConnection(peer(a)); err != nil {
+		t.Errorf("own certificate: %v", err)
+	}
+	if err := tc.VerifyConnection(peer(b)); err == nil {
+		t.Error("the second certificate of the file passed as the own one")
+	}
+	if err := tc.VerifyConnection(tls.ConnectionState{}); err == nil {
+		t.Error("no certificate passed")
+	}
+	for name, data := range map[string][]byte{
+		"empty": nil, "text": []byte("no certificate"),
+		"damaged": pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("x")}),
+	} {
+		if _, err := ownCertificate(write(name, data)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if _, err := ownCertificate(filepath.Join(dir, "absent")); err == nil {
+		t.Error("absent file: accepted")
 	}
 }
 
