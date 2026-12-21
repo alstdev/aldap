@@ -137,8 +137,11 @@ type Server struct {
 	bad   map[string]*badPasswords
 	badMu sync.Mutex
 
-	conns64   atomic.Int64
-	binds     atomic.Int64
+	conns64 atomic.Int64
+	// A bind is counted once, as one of a user or of the service account:
+	// two counters of the same bind would show a service bind among the
+	// user binds between them.
+	userBinds atomic.Int64
 	svcBinds  atomic.Int64
 	searches  atomic.Int64
 	rootDSE   atomic.Int64
@@ -419,13 +422,14 @@ func (s *Server) SetDelay(d time.Duration) { s.delayNano.Store(int64(d)) }
 
 // Calls returns a snapshot of the call counters.
 func (s *Server) Calls() Counts {
-	return Counts{Conns: s.conns64.Load(), Binds: s.binds.Load(), ServiceBinds: s.svcBinds.Load(), Searches: s.searches.Load(), RootDSE: s.rootDSE.Load(), Others: s.others.Load()}
+	svc := s.svcBinds.Load()
+	return Counts{Conns: s.conns64.Load(), Binds: s.userBinds.Load() + svc, ServiceBinds: svc, Searches: s.searches.Load(), RootDSE: s.rootDSE.Load(), Others: s.others.Load()}
 }
 
 // ResetCalls zeroes the call counters.
 func (s *Server) ResetCalls() {
 	s.conns64.Store(0)
-	s.binds.Store(0)
+	s.userBinds.Store(0)
 	s.svcBinds.Store(0)
 	s.searches.Store(0)
 	s.rootDSE.Store(0)

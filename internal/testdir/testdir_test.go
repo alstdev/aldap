@@ -563,3 +563,40 @@ func TestBind_Lockout(t *testing.T) {
 		t.Fatalf("without a policy: %d %v", n, locked)
 	}
 }
+
+// TestCalls_ServiceBindsApart: a bind of the service account (a health
+// probe, a pool that opens a connection) never shows among the user binds,
+// not even for a moment, whenever the counters are read.
+func TestCalls_ServiceBindsApart(t *testing.T) {
+	s := StartFixture(t)
+	stop, seen := make(chan struct{}), make(chan int64, 1)
+	go func() {
+		var most int64
+		for {
+			select {
+			case <-stop:
+				seen <- most
+				return
+			default:
+				most = max(most, s.Calls().UserBinds())
+			}
+		}
+	}()
+	c := dial(t, s)
+	const n = 2000
+	for range n {
+		if err := c.Bind(svcDN, svcPW); err != nil {
+			t.Fatal(err)
+		}
+	}
+	close(stop)
+	if most := <-seen; most != 0 {
+		t.Errorf("%d user binds were seen among the binds of the service account", most)
+	}
+	if err := c.Bind("alice.adams", "alice.adams-pass"); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Calls(); got.Binds != n+1 || got.ServiceBinds != n || got.UserBinds() != 1 {
+		t.Errorf("counts: %+v", got)
+	}
+}

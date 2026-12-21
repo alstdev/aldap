@@ -102,15 +102,16 @@ func (s *Server) checkBind(e *Entry, password string) (code int, data string) {
 }
 
 func (s *Server) handleBind(w *gldap.ResponseWriter, r *gldap.Request) {
-	s.binds.Add(1)
-	s.sleep()
 	m, err := r.GetSimpleBindMessage()
+	if err == nil && s.opts.serviceDN != "" && strings.EqualFold(m.UserName, s.opts.serviceDN) {
+		s.svcBinds.Add(1)
+	} else {
+		s.userBinds.Add(1)
+	}
+	s.sleep()
 	if err != nil {
 		_ = w.Write(r.NewBindResponse(gldap.WithResponseCode(gldap.ResultProtocolError)))
 		return
-	}
-	if s.opts.serviceDN != "" && strings.EqualFold(m.UserName, s.opts.serviceDN) {
-		s.svcBinds.Add(1)
 	}
 	pw := string(m.Password)
 	if m.UserName == "" && pw == "" {
