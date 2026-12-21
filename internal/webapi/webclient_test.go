@@ -20,6 +20,7 @@ import (
 	"aldap/internal/events"
 	"aldap/internal/listener"
 	"aldap/internal/privacy"
+	"aldap/internal/signin"
 	"aldap/internal/vault"
 	"aldap/internal/vdir"
 	"aldap/internal/web/core"
@@ -157,6 +158,10 @@ func (p *richPanel) Settings() (Settings, error) { return p.settings, nil }
 func (p *richPanel) Events(q EventQuery) []events.Record {
 	p.eventQ = q
 	return p.events
+}
+
+func (p *richPanel) SignIns(context.Context, signin.Query, bool) (SigninList, error) {
+	return SigninList{Source: api.EventsFromBuffer, Records: []events.Record{}}, nil
 }
 
 func (p *richPanel) Overview(context.Context) (Overview, error) { return p.overview, nil }

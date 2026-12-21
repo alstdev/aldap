@@ -3,8 +3,10 @@ package core
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -55,6 +57,16 @@ func TestClient_PanelCalls(t *testing.T) {
 				return c.AdminEvents(ctx, browser, EventQuery{Limit: 200, Types: []string{"lock", "unlock"}})
 			},
 			[]Event{{TS: "2026-12-10T10:46:00Z", Event: "unlock", Account: "o.koval"}}},
+		{"sign-ins, defaults", "/v1/web/admin/sign-ins", `{"source":"buffer","records":[]}`,
+			func(c *Client) (any, error) { return c.AdminSignins(ctx, browser, SigninQuery{}) },
+			SigninList{Source: SourceBuffer, Records: []Event{}}},
+		{"sign-ins, a query", "/v1/web/admin/sign-ins?account=o.koval&address=198.51.100.0%2F24&app=chat&limit=20&result=fail&since=2026-12-01T00%3A00%3A00Z&until=2026-12-10T00%3A00%3A00Z",
+			`{"source":"history","records":[{"ts":"2026-12-10T10:46:00Z","event":"bind_fail","account":"o.koval","reason":"invalid_password"}]}`,
+			func(c *Client) (any, error) {
+				return c.AdminSignins(ctx, browser, SigninQuery{Account: "o.koval", Address: "198.51.100.0/24", App: "chat", Result: "fail",
+					Since: "2026-12-01T00:00:00Z", Until: "2026-12-10T00:00:00Z", Limit: 20})
+			},
+			SigninList{Source: SourceHistory, Records: []Event{{TS: "2026-12-10T10:46:00Z", Event: "bind_fail", Account: "o.koval", Reason: "invalid_password"}}}},
 		{"apps", "/v1/web/admin/apps",
 			`[{"name":"chat","mode":"vault","transport":"ldaps","listen":[":6636"],"virtual_base":"dc=chat","bases":[],"cache":"replica","auth":"local","second_factor":"none","logins_today":3}]`,
 			func(c *Client) (any, error) { return c.AdminApps(ctx, browser) },
@@ -127,3 +139,35 @@ func TestClient_PanelRefusals(t *testing.T) {
 }
 
 func ptrTo[T any](v T) *T { return &v }
+
+// TestClient_SigninExport: the export sends the selection and the code in
+// the body, never the limit of a list, and returns the records; a refused
+// code is ErrCode.
+func TestClient_SigninExport(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	var method, path, body string
+	_, c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		method, path, body = r.Method, r.URL.Path, string(data)
+		if strings.Contains(body, `"code":"000000"`) {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":"the code was not accepted","code":"invalid_code"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"source":"history","records":[{"ts":"2026-12-10T10:46:00Z","event":"bind_ok","account":"o.koval"}]}`))
+	})
+	out, err := c.AdminSigninExport(ctx, browser, SigninQuery{Account: "o.koval", Result: "ok", Limit: 5}, "123456")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if method != http.MethodPost || path != "/v1/web/admin/sign-ins/export" || body != `{"account":"o.koval","result":"ok","code":"123456"}` {
+		t.Errorf("request: %s %s %s", method, path, body)
+	}
+	if out.Source != SourceHistory || len(out.Records) != 1 || out.Records[0].Event != "bind_ok" {
+		t.Errorf("answer: %+v", out)
+	}
+	if _, err := c.AdminSigninExport(ctx, browser, SigninQuery{}, "000000"); !errors.Is(err, ErrCode) {
+		t.Errorf("a refused code: %v", err)
+	}
+}

@@ -107,6 +107,11 @@ type fakeCore struct {
 	// userQuery and eventQuery are the last queries of the lists.
 	userQuery  core.UserQuery
 	eventQuery core.EventQuery
+	// signIns is the answer of a selection of sign-ins, signinQuery the
+	// last selection and signinExports the selections exported.
+	signIns       core.SigninList
+	signinQuery   core.SigninQuery
+	signinExports []core.SigninQuery
 	// calls lists the calls in order: "name arg ...".
 	calls []string
 	// callers lists the caller of every call.
@@ -666,6 +671,33 @@ func (f *fakeCore) AdminEvents(_ context.Context, who core.Caller, q core.EventQ
 	defer f.mu.Unlock()
 	f.eventQuery = q
 	return f.events, nil
+}
+
+func (f *fakeCore) AdminSignins(_ context.Context, who core.Caller, q core.SigninQuery) (core.SigninList, error) {
+	if err := f.read(who, "sign-ins"); err != nil {
+		return core.SigninList{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.signinQuery = q
+	out := f.signIns
+	if out.Source == "" {
+		out.Source = core.SourceHistory
+	}
+	return out, nil
+}
+
+func (f *fakeCore) AdminSigninExport(_ context.Context, who core.Caller, q core.SigninQuery, code string) (core.SigninList, error) {
+	if err := f.act(who, "signin export", core.RoleAdmin, false); err != nil {
+		return core.SigninList{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if code != testCode {
+		return core.SigninList{}, coreError(http.StatusForbidden, "invalid_code")
+	}
+	f.signinExports = append(f.signinExports, q)
+	return f.signIns, nil
 }
 
 func (f *fakeCore) AdminApps(_ context.Context, who core.Caller) ([]core.App, error) {
@@ -1386,7 +1418,16 @@ func sampleCard() core.UserCard {
 			{TS: day(9, 12, 9, 31).Format(time.RFC3339Nano), Event: "password_link_created", Account: "o.koval", Data: map[string]any{"by": "j.smith"}},
 			{TS: day(9, 12, 9, 40).Format(time.RFC3339Nano), Event: "password_changed", Account: "o.koval"},
 			{TS: day(12, 10, 10, 31).Format(time.RFC3339Nano), Event: "lock", Account: "o.koval", ClientIP: "198.51.100.7", Failures: ptr(10)},
-		}}
+		},
+		SignIns: []core.Event{
+			{TS: day(9, 12, 9, 38).Format(time.RFC3339Nano), Event: "web_login_ok", Account: "o.koval", ClientIP: "192.0.2.15", Data: map[string]any{"app": "portal"}},
+			{TS: day(12, 10, 9, 5).Format(time.RFC3339Nano), Event: "bind_ok", Account: "o.koval", ClientIP: "192.0.2.15", Profile: "chat",
+				Data: map[string]any{"count": 4.0, "last": day(12, 10, 9, 52).Format(time.RFC3339Nano)}},
+			{TS: day(12, 10, 10, 30).Format(time.RFC3339Nano), Event: "bind_fail", Account: "o.koval", ClientIP: "198.51.100.7", Profile: "chat", Reason: "invalid_password"},
+			{TS: day(12, 10, 10, 31).Format(time.RFC3339Nano), Event: "lock", Account: "o.koval", ClientIP: "198.51.100.7", Profile: "chat", Failures: ptr(10),
+				Data: map[string]any{"scope": "app"}},
+		},
+		SignInsFrom: core.SourceHistory}
 }
 
 // sampleBlocks holds the block of the blocked sample account.

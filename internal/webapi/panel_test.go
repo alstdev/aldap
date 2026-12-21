@@ -124,8 +124,11 @@ func panelRoutes() []Route {
 		// the log of actions with personal data is for the role admin
 		// (SPEC §27.6, TestRouteTable_UserLog); the own console sign-in is
 		// no action on others (TestRouteTable_ConsoleAccount); an action
-		// of level 3 needs the permission of the server (service_test.go).
+		// of level 3 needs the permission of the server (service_test.go);
+		// the export of sign-ins asks for a code every time
+		// (TestSigninExport_Code).
 		if rt.MinRole != "" && !strings.HasPrefix(rt.Path, adminPrefix+"dir/") && !rt.Privacy && rt.Path != adminPrefix+"users/{account}/log" &&
+			rt.Path != adminPrefix+"sign-ins/export" &&
 			!ownConsoleRoutes[rt.Path] && !permitRoutes[rt.Path] && !isDraftRoute(rt) && !rt.Permit {
 			out = append(out, rt)
 		}
@@ -361,7 +364,12 @@ func TestPanel_Requests(t *testing.T) {
 		{"unlock with a profile and no scope", "DELETE", "locks/account/x?profile=chat", nil, http.StatusBadRequest},
 		{"unlock in all with a profile", "DELETE", "locks/account/x?scope=all&profile=chat", nil, http.StatusBadRequest},
 		{"unlock with a long profile", "DELETE", "locks/account/x?scope=app&profile=" + strings.Repeat("p", maxParamLen+1), nil, http.StatusBadRequest},
-		{"events since", "GET", "events?since=x", nil, http.StatusBadRequest},
+		{"events after", "GET", "events?after=x", nil, http.StatusBadRequest},
+		{"sign-ins address", "GET", "sign-ins?address=x", nil, http.StatusBadRequest},
+		{"sign-ins since a number", "GET", "sign-ins?since=12", nil, http.StatusBadRequest},
+		{"sign-ins result", "GET", "sign-ins?result=maybe", nil, http.StatusBadRequest},
+		{"sign-ins limit", "GET", "sign-ins?limit=1001", nil, http.StatusBadRequest},
+		{"sign-ins long account", "GET", "sign-ins?account=" + strings.Repeat("a", 257), nil, http.StatusBadRequest},
 		{"events limit", "GET", "events?limit=1001", nil, http.StatusBadRequest},
 		{"events tail", "GET", "events?tail=yes", nil, http.StatusBadRequest},
 		{"events types", "GET", "events?types=" + strings.Repeat("a,", maxEventTypes+1), nil, http.StatusBadRequest},
@@ -398,12 +406,12 @@ func TestPanel_Requests(t *testing.T) {
 	if p.lastQuery != (UserQuery{Filter: FilterAll, Page: 1, PerPage: DefaultPerPage}) {
 		t.Errorf("default query: %+v", p.lastQuery)
 	}
-	e.as(l, "GET", "events?since=12&limit=5&types=bind_fail,+lock,&tail=true", nil)
-	if q := p.lastEvents; q.Since != 12 || q.Limit != 5 || !q.Tail || !slices.Equal(q.Types, []string{"bind_fail", "lock"}) {
+	e.as(l, "GET", "events?after=12&limit=5&types=bind_fail,+lock,&tail=true", nil)
+	if q := p.lastEvents; q.After != 12 || q.Limit != 5 || !q.Tail || !slices.Equal(q.Types, []string{"bind_fail", "lock"}) {
 		t.Errorf("event query: %+v", q)
 	}
 	e.as(l, "GET", "events", nil)
-	if q := p.lastEvents; q.Since != 0 || q.Limit != DefaultEventLimit || q.Tail || q.Types != nil {
+	if q := p.lastEvents; q.After != 0 || q.Limit != DefaultEventLimit || q.Tail || q.Types != nil {
 		t.Errorf("default event query: %+v", q)
 	}
 	// A name with a slash is one escaped segment.

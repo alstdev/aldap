@@ -259,7 +259,9 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
 | `POST lockdown` | admin | yes |
 | `POST baseline/learn` | admin | yes |
 | `GET blocks` | viewer | |
-| `GET events` (`since`, `limit`, `types`, `tail`) | viewer | |
+| `GET events` (`after`, `limit`, `types`, `tail`) | viewer | |
+| `GET sign-ins` (`account`, `address`, `app`, `result`, `since`, `until`, `limit`) | viewer | |
+| `POST sign-ins/export` | admin | a 2FA code every time |
 | `GET apps`, `GET apps/{profile}`, `GET logins` | viewer | |
 | `POST apps/{profile}/test` | admin | |
 | `PUT apps/{profile}/transition`, `DELETE apps/{profile}/transition` | admin | yes |
@@ -367,7 +369,18 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
   account with a role in the console. The settings of the group `policy` carry
   `inactive_lock_after_s`, `app_inactive_after_s` and `inactive_warning_s`; the console values of
   an application of the file carry `inactive_after`, `inactive_warning` and `inactive_restore`.
-- `GET events` returns records oldest first; `tail=true` returns the newest `limit` records.
+- `GET events` returns records oldest first, with `seq > after`; `tail=true` returns the newest
+  `limit` records.
+- `GET sign-ins` answers a selection of sign-ins (SPEC §38.5) with the parameters of `GET /v1/events`
+  (docs/api.md «Events and SSE»), `limit` 1–1000 (200 by default): `{"source": "history"|"buffer",
+  "records": [...]}`, the newest records oldest first. A selection by a person is an entry `view`
+  of the log of actions with personal data. `POST sign-ins/export` takes the same selection in the
+  body (`account`, `address`, `app`, `result`, `since`, `until`) with `code`, a fresh 2FA code: at
+  most 10000 records, `Cache-Control: no-store`, `403 invalid_code` for a code that is not
+  accepted (counted like a failed sign-in). Every person in the answer gets an entry `export` of
+  the log; emits `admin_action` with `signin_export` and the account of the selection.
+- The card (`GET users/{account}`) has `sign_ins`, the newest 20 sign-ins of the account oldest
+  first, and `sign_ins_from` (`history` or `buffer`), where they were read.
 - No answer carries a password hash or a 2FA secret. The code of a link is only in the answer of
   the call that creates it.
 - Every change of state emits `admin_action` with the action, its target, the account and the

@@ -174,6 +174,10 @@ type UserCard struct {
 	Block   *Block     `json:"block,omitempty"`
 	Locks   []Lock     `json:"locks"`
 	History []Event    `json:"history"`
+	// SignIns are the newest sign-ins of the account, oldest first;
+	// SignInsFrom is SourceHistory or SourceBuffer.
+	SignIns     []Event `json:"sign_ins"`
+	SignInsFrom string  `json:"sign_ins_from"`
 	// PanelRole is the role of the account in the panel ("" for none).
 	PanelRole string `json:"panel_role,omitempty"`
 	// Password is how the own password was set, if there is one.
@@ -486,6 +490,64 @@ func (c *Client) AdminEvents(ctx context.Context, who Caller, q EventQuery) ([]E
 	}
 	var out []Event
 	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"events"+query(v), nil, &out)
+}
+
+// Sources of sign-ins: the history kept in the store, or the recent
+// events in memory only.
+const (
+	SourceHistory = "history"
+	SourceBuffer  = "buffer"
+)
+
+// SigninQuery is a selection of sign-ins (SPEC §38.5); empty fields
+// select nothing. Since and Until are RFC 3339 times.
+type SigninQuery struct {
+	Account string `json:"account,omitempty"`
+	Address string `json:"address,omitempty"`
+	App     string `json:"app,omitempty"`
+	Result  string `json:"result,omitempty"`
+	Since   string `json:"since,omitempty"`
+	Until   string `json:"until,omitempty"`
+	// Limit bounds the records of a list; an export has its own bound.
+	Limit int `json:"-"`
+}
+
+// values writes the selection as query parameters.
+func (q SigninQuery) values() url.Values {
+	v := url.Values{}
+	for k, s := range map[string]string{"account": q.Account, "address": q.Address, "app": q.App, "result": q.Result, "since": q.Since, "until": q.Until} {
+		if s != "" {
+			v.Set(k, s)
+		}
+	}
+	if q.Limit > 0 {
+		v.Set("limit", strconv.Itoa(q.Limit))
+	}
+	return v
+}
+
+// SigninList is the answer of a selection of sign-ins.
+type SigninList struct {
+	Source  string  `json:"source"`
+	Records []Event `json:"records"`
+}
+
+// AdminSignins returns a selection of sign-ins, the newest q.Limit of
+// them, oldest first.
+func (c *Client) AdminSignins(ctx context.Context, who Caller, q SigninQuery) (SigninList, error) {
+	var out SigninList
+	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"sign-ins"+query(q.values()), nil, &out)
+}
+
+// AdminSigninExport returns a selection of sign-ins for a file after the
+// 2FA code of the administrator.
+func (c *Client) AdminSigninExport(ctx context.Context, who Caller, q SigninQuery, code string) (SigninList, error) {
+	in := struct {
+		SigninQuery
+		Code string `json:"code"`
+	}{q, code}
+	var out SigninList
+	return out, c.do(ctx, who, http.MethodPost, adminPrefix+"sign-ins/export", in, &out)
 }
 
 // AdminApps returns the applications without secrets.

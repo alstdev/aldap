@@ -941,11 +941,11 @@ func TestStage23b_PanelCalls(t *testing.T) {
 		}
 	}
 	var after []events.Record
-	get(fmt.Sprintf("events?since=%d&limit=1", recs[0].Seq), &after)
+	get(fmt.Sprintf("events?after=%d&limit=1", recs[0].Seq), &after)
 	if len(after) != 1 || after[0].Seq <= recs[0].Seq {
-		t.Fatalf("events since %d: %+v", recs[0].Seq, after)
+		t.Fatalf("events after %d: %+v", recs[0].Seq, after)
 	}
-	refuse(http.MethodGet, "events?since=x", nil, http.StatusBadRequest, "bad_request")
+	refuse(http.MethodGet, "events?after=x", nil, http.StatusBadRequest, "bad_request")
 	refuse(http.MethodGet, "events?tail=1", nil, http.StatusBadRequest, "bad_request")
 	get("users?per_page=200", nil)
 

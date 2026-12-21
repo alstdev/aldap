@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.62.0]
+- Stage 35f: the sign-in history in the admin console (SPEC §38.5). The card of a user has the section «Sign-ins»: the 20 newest sign-ins with the time, the application, the address, the result, the reason of a refusal and where a lock applies, and a link to all of them. Every view of the card is an entry of the log of actions with personal data.
+- «Events» selects the sign-ins by the person, the address, the application, the result and the dates; a row of the events links to the sign-ins of its person and of its address. The pages say when the history is not kept and only the recent events in the memory of the server answer.
+- The administrator downloads the selected sign-ins as a CSV file (at most 10 000 records) with a fresh 2FA code for every file. Every person in the file gets an entry of the export in the log of actions with personal data; the event `admin_action` has the action `signin_export`. A cell that would start a formula in a spreadsheet is written as text.
+- **Breaking (internal API of the console):** `GET /v1/web/admin/events` takes the sequence number in `after` instead of `since`. New internal calls `GET /v1/web/admin/sign-ins` and `POST /v1/web/admin/sign-ins/export`; the card (`GET /v1/web/admin/users/{account}`) has `sign_ins` and `sign_ins_from`.
+
 ## [0.61.0]
 - Stage 35e: the sign-in history in the store (SPEC §38.5). With `[store]` the core keeps the sign-ins and their refusals through LDAP, the user page and the admin console, the locks and their removal for `privacy.signin_history_days` days (90 by default, `0` keeps nothing). The successful sign-ins of one name, application and address within an hour are one record with a count. The daily pass of deletion removes the records past the term with `data_deleted{kind=signin_history}`; in `proxy` with `[store]` the key is the only one of `[privacy]`. The console sets the term in «Settings» (group `privacy`).
 - **Breaking:** the sequence number of an event moved from `since` to `after`: `GET /v1/events?after=N`, `GET /v1/events/stream?after=N`, `aldapctl events --after N`. `since` and `until` take a time (RFC 3339 or a duration back from now, such as `24h` or `7d`); a number in `since` is refused with a hint to `after`.

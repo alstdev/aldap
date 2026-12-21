@@ -358,7 +358,11 @@ mass_guard = 2
 	}
 	cut := time.Date(first+2, 1, 1, privacy.PassHour, 0, 0, 0, time.Local)
 	// The sign-ins to the console are in the history (SPEC §38.5): the
-	// pass after its term deletes them with an event of their own.
+	// pass after its term deletes them with an event of their own. The
+	// bus stamps a record with the real time and the passes above run on
+	// the clock of the test, so one of them may have deleted the first
+	// sign-in already: the console is signed in to once more.
+	signIn()
 	waitFor(t, func() bool {
 		if err := v.history.h.Flush(); err != nil {
 			return false

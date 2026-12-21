@@ -457,8 +457,10 @@ func (c *controller) UserCard(ctx context.Context, account string) (webapi.UserC
 	out := webapi.UserCard{UserRow: d.userRow(&ca, st), Locks: []webapi.Lock{}, History: []events.Record{}}
 	rc := d.newRowContext()
 	out.Apps, out.Fields = rc.apps(&ca), rc.userFields(&ca)
-	// The view names the fields of the directory it showed (SPEC §32.10).
-	d.recordData(ctx, ca.acct.Key(), privacy.LogEntry{Action: privacy.ActView, What: fieldNames(out.Fields)})
+	out.SignIns, out.SignInsFrom = c.cardSignins(&ca)
+	// The view names the fields of the directory it showed (SPEC §32.10)
+	// and the sign-ins (SPEC §38.5).
+	d.recordData(ctx, ca.acct.Key(), privacy.LogEntry{Action: privacy.ActView, What: append(fieldNames(out.Fields), whatSigninHistory)})
 	if err := d.passwordSet(&out.UserRow); err != nil {
 		return webapi.UserCard{}, err
 	}
@@ -609,7 +611,7 @@ func (c *controller) Events(q webapi.EventQuery) []events.Record {
 		}
 	}
 	out := []events.Record{}
-	c.daemon().state.bus.Each(q.Since, func(r events.Record) bool {
+	c.daemon().state.bus.Each(q.After, func(r events.Record) bool {
 		if types == nil || types[r.Event] {
 			out = append(out, r)
 		}

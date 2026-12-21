@@ -705,7 +705,8 @@ func TestEvents_States(t *testing.T) {
 	for _, want := range []string{
 		`<a class="pill-link" href="/events" aria-current="true">All</a>`, `<a class="pill-link" href="/events?show=sign-ins">Sign-ins</a>`,
 		`<td><time datetime="2026-12-10T10:42:00Z">10:42</time></td><td><span class="event-warn">`,
-		`<td class="mono">o.koval</td><td class="mono">198.51.100.7</td><td class="mono">chat</td>`,
+		`<td><span class="mono">o.koval</span><a class="cell-sub" href="/events?account=o.koval&amp;show=sign-ins" aria-label="All sign-ins of o.koval">All sign-ins of the person</a></td>` +
+			`<td><span class="mono">198.51.100.7</span><a class="cell-sub" href="/events?address=198.51.100.7&amp;show=sign-ins" aria-label="All sign-ins from 198.51.100.7">All sign-ins from the address</a></td><td class="mono">chat</td>`,
 		`<td>—</td><td>—</td><td>—</td>`,
 	} {
 		if !strings.Contains(r.body, want) {
@@ -723,6 +724,9 @@ func TestEvents_States(t *testing.T) {
 	// Every filter asks the core for its own types and marks itself.
 	seen := map[string]bool{}
 	for _, g := range eventGroups[1:] {
+		if g.value == showSignins {
+			continue // a selection of the history: TestEvents_SignIns
+		}
 		r = e.get(pathEvents + "?show=" + g.value)
 		if r.Code != http.StatusOK || !reflect.DeepEqual(e.core.eventQuery.Types, g.types) || e.core.eventQuery.Limit != eventsShown {
 			t.Errorf("show=%s: %d %+v", g.value, r.Code, e.core.eventQuery)

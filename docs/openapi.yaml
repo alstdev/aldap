@@ -747,12 +747,14 @@ components:
       allOf:
         - $ref: "#/components/schemas/WebUser"
         - type: object
-          required: [locks, history]
+          required: [locks, history, sign_ins, sign_ins_from]
           properties:
             checked: { type: string, format: date-time, description: when the newest directory copy that holds the account was synced }
             block: { $ref: "#/components/schemas/Block" }
             locks: { type: array, items: { $ref: "#/components/schemas/WebLock" } }
             history: { type: array, items: { $ref: "#/components/schemas/Event" }, description: events of the account in the event buffer }
+            sign_ins: { type: array, items: { $ref: "#/components/schemas/Event" }, description: "the newest 20 sign-ins of the account, its refusals, locks and their removal (SPEC §38.5), oldest first" }
+            sign_ins_from: { type: string, enum: [history, buffer], description: "history: the sign-in history kept in the store; buffer: the recent events in memory only" }
             inactivity: { type: array, items: { $ref: "#/components/schemas/InactiveEntry" }, description: "the locks for inactivity of the account and those that come within the warning period (SPEC §34); absent without one" }
             password:
               type: object
@@ -1872,6 +1874,23 @@ components:
       required: [items]
       properties:
         items: { type: array, items: { $ref: "#/components/schemas/ComplianceItem" } }
+    WebSigninList:
+      type: object
+      required: [source, records]
+      properties:
+        source: { type: string, enum: [history, buffer], description: "history: the sign-in history kept in the store; buffer: the recent events in memory only" }
+        records: { type: array, items: { $ref: "#/components/schemas/Event" }, description: "oldest first; a joined record of successful sign-ins carries data.count and data.last" }
+    WebSigninExport:
+      type: object
+      required: [code]
+      properties:
+        account: { type: string, maxLength: 256, description: "any name of the person" }
+        address: { type: string, description: "an IP address or a network (CIDR)" }
+        app: { type: string, maxLength: 256, description: "the profile" }
+        result: { type: string, enum: [ok, fail, blocked, lock, unlock] }
+        since: { type: string, description: "RFC 3339, or a duration back from now: 30m, 24h, 7d" }
+        until: { type: string, description: "RFC 3339, or a duration back from now; after since" }
+        code: { type: string, description: the 2FA code of the administrator }
     WebRegister:
       type: object
       required: [lang, code]
@@ -4784,7 +4803,7 @@ paths:
       x-scope: web:admin
       description: Records of the event buffer, oldest first. Role viewer.
       parameters:
-        - { name: since, in: query, schema: { type: integer, minimum: 0 }, description: only records with a greater sequence number }
+        - { name: after, in: query, schema: { type: integer, minimum: 0 }, description: only records with a greater sequence number }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 1000, default: 200 } }
         - { name: types, in: query, schema: { type: string }, description: "event names, comma-separated" }
         - { name: tail, in: query, schema: { type: boolean }, description: the newest records instead of the oldest }
@@ -4793,6 +4812,44 @@ paths:
         "400": { $ref: "#/components/responses/Err" }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/sign-ins:
+    get:
+      x-scope: web:admin
+      description: |
+        A selection of sign-ins (SPEC §38.5), as the selection of GET /v1/events: from the sign-in
+        history kept in the store, else from the recent events in memory (source). The newest limit
+        records, oldest first. A selection by a person is an entry of the log of actions with
+        personal data of the account. Role viewer.
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 1000, default: 200 } }
+        - { name: account, in: query, schema: { type: string, maxLength: 256 }, description: "any name of the person" }
+        - { name: address, in: query, schema: { type: string }, description: "an IP address or a network (CIDR)" }
+        - { name: app, in: query, schema: { type: string, maxLength: 256 }, description: "the profile" }
+        - { name: result, in: query, schema: { type: string, enum: [ok, fail, blocked, lock, unlock] } }
+        - { name: since, in: query, schema: { type: string }, description: "RFC 3339, or a duration back from now: 30m, 24h, 7d" }
+        - { name: until, in: query, schema: { type: string }, description: "RFC 3339, or a duration back from now; after since" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebSigninList" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/sign-ins/export:
+    post:
+      x-scope: web:admin
+      description: |
+        The selection of GET /v1/web/admin/sign-ins for a file, up to 10000 records, after the 2FA
+        code of the administrator, every time (403 invalid_code, counted like a failed sign-in).
+        Every account of the answer gets an entry of the export in the log of actions with personal
+        data. Emits admin_action signin_export with the account of a selection by a person. Role
+        admin.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebSigninExport" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebSigninList" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/web/admin/console/app-form:
     get:
       x-scope: web:admin

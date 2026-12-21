@@ -327,11 +327,9 @@ func TestWeb_EmergencyLogin_NoStoreNoUpstream(t *testing.T) {
 	if opened != 0 {
 		t.Errorf("[web] in proxy mode opened the store %d times", opened)
 	}
-	logs := b.logs.String()
+	// The events reach the log after the answers (the queue of the sink).
 	for _, want := range []string{`"event":"web_login_ok"`, `"event":"web_login_fail"`, `"client_ip":"` + tBrowserAddr + `"`} {
-		if !strings.Contains(logs, want) {
-			t.Errorf("log lacks %s", want)
-		}
+		eventually(t, "the log has "+want, func() bool { return strings.Contains(b.logs.String(), want) })
 	}
 	b.noWebSecrets(t, l.Session, l.CSRF)
 }

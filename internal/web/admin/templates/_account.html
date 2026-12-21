@@ -183,6 +183,20 @@
 </div>
 </form>{{end}}
 
+{{define "card-signins"}}<section class="section" aria-labelledby="si-h">
+<h2 id="si-h">{{.T "user.signins.title"}}</h2>
+{{if .SignInsBuffer}}<div class="alert alert-warn" role="status">{{template "icon-warning"}}<span>{{.T "events.signins.buffer"}}</span></div>
+{{end}}<div class="table-box">
+{{if .SignIns}}<table class="table-wide">
+<thead><tr><th scope="col">{{.T "user.signins.when"}}</th><th scope="col">{{.T "user.signins.app"}}</th><th scope="col">{{.T "user.signins.address"}}</th><th scope="col">{{.T "user.signins.result"}}</th><th scope="col">{{.T "user.signins.detail"}}</th><th scope="col">{{.T "user.signins.where"}}</th></tr></thead>
+<tbody>
+{{range .SignIns}}<tr><td>{{if .ISO}}<time datetime="{{.ISO}}">{{.Time}}</time>{{else}}—{{end}}</td><td{{if .Profile}} class="mono"{{end}}>{{or .App "—"}}</td><td{{if .Address}} class="mono"{{end}}>{{or .Address "—"}}</td><td>{{if .Class}}<span class="{{.Class}}">{{.Result}}</span>{{else}}{{.Result}}{{end}}</td><td>{{or .Detail "—"}}</td><td>{{or .Where "—"}}</td></tr>
+{{end}}</tbody>
+</table>{{else}}<div class="empty">{{.T "user.signins.none"}}</div>{{end}}
+</div>
+<a class="small" href="{{.SignInsHref}}">{{.T "user.signins.all"}}</a>
+</section>{{end}}
+
 {{define "card-history"}}<section class="section" aria-labelledby="hs-h">
 <h2 id="hs-h">{{.T "user.history.title"}}</h2>
 <div class="table-box">

@@ -133,7 +133,8 @@
 </form>{{else}}<a class="btn-plain btn-danger" href="{{.Href}}&amp;open=delete" aria-expanded="false">{{.T "dir.card.delete"}}</a>{{end}}
 </section>
 {{end}}</div>
-{{template "card-history" .}}
+{{if .HasAccount}}{{template "card-signins" .}}
+{{end}}{{template "card-history" .}}
 {{template "card-log" .}}
 </main>
 </div>

@@ -98,7 +98,8 @@ or adds a row with the reason.
 
 | Action | Level | API | Console | CLI | Exception |
 |---|---|---|---|---|---|
-| Events: list, filter, follow | 1 | `GET /v1/events`, `GET /v1/events/stream`, `GET /v1/web/admin/events` | `GET /events` | `events` | — |
+| Events: list, filter, follow; the sign-ins of a person, an address, an application, a result and a period (SPEC §38.5) | 1 | `GET /v1/events`, `GET /v1/events/stream`, `GET /v1/web/admin/events`, `GET /v1/web/admin/sign-ins` | `GET /events` | `events` | — |
+| Download the selected sign-ins as a file, with a fresh 2FA code for every file (SPEC §38.5); the role `admin`. The console gives a CSV file, the CLI the same selection with `--json` | 1 | `POST /v1/web/admin/sign-ins/export` | `POST /events/export` | `events` | — |
 | View the configuration in force with the origin of every key and the result of its check (SPEC §33.3) | 3 | `GET /v1/config`, `GET /v1/web/admin/config` | `GET /settings/config` | `config get`, `config validate` | — |
 | Change the configuration: in the console, keys in the draft of the own account, applied with the server permission (SPEC §33.6) or, with critical keys, by a confirmed request of the kind change (SPEC §33.5); in the CLI, the whole file | 3 | `PUT /v1/config`, `GET /v1/web/admin/config/key`, `GET /v1/web/admin/draft`, `PUT /v1/web/admin/draft`, `POST /v1/web/admin/draft/review`, `POST /v1/web/admin/draft/apply` | `GET /settings/config/edit`, `POST /settings/draft/save`, `GET /settings/draft`, `POST /settings/draft/review`, `POST /settings/draft/apply` | `config set` | — |
 | Delete the own draft | 2 | `DELETE /v1/web/admin/draft` | `POST /settings/draft/delete` | — | The console only (SPEC §33.6): the draft belongs to the account of the session; on the server `draft delete` deletes the draft of any account |

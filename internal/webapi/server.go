@@ -263,6 +263,10 @@ var routeTable = []route{
 	{Route: Route{Method: "POST", Path: adminPrefix + "baseline/learn", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleLearn},
 	{Route: Route{Method: "GET", Path: adminPrefix + "blocks", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleBlocks},
 	{Route: Route{Method: "GET", Path: adminPrefix + "events", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleEvents},
+	// The sign-in history (SPEC §38.5): every role selects, the role
+	// admin exports with a fresh code for each file.
+	{Route: Route{Method: "GET", Path: adminPrefix + "sign-ins", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleSignins},
+	{Route: Route{Method: "POST", Path: adminPrefix + "sign-ins/export", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleSigninExport},
 	{Route: Route{Method: "GET", Path: adminPrefix + "apps", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleApps},
 	{Route: Route{Method: "GET", Path: adminPrefix + "apps/{profile}", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleApp},
 	{Route: Route{Method: "POST", Path: adminPrefix + "apps/{profile}/test", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleAppTest},

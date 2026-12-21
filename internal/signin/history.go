@@ -376,6 +376,29 @@ func span(r *events.Record) (first, last time.Time) {
 // a joined record: within an hour of the clock.
 const joinSpan = time.Hour
 
+// Recent answers q from the buffer of events b: the newest q.Limit
+// records that match, oldest first. A limit of 0 is 1000, as in Find.
+func Recent(b *events.Bus, q *Query) []events.Record {
+	out := []events.Record{}
+	if b == nil {
+		return out
+	}
+	limit := q.Limit
+	if limit <= 0 {
+		limit = 1000
+	}
+	b.Each(0, func(rec events.Record) bool {
+		if q.Match(&rec) {
+			out = append(out, rec)
+			if len(out) > limit {
+				out = out[1:]
+			}
+		}
+		return true
+	})
+	return out
+}
+
 // Find answers q from the store: the newest q.Limit records, oldest
 // first. The records not yet written are included.
 func (h *History) Find(q Query) ([]events.Record, error) {

@@ -279,7 +279,9 @@ closed), `copy_form` (a copy of data formed), `copy_download` (the copy of data 
 request downloaded), `deletion_postpone` (a step of the planned deletion postponed),
 `deletion_confirm` (a held deletion confirmed), `breach_create`, `breach_update` and
 `breach_close` (a record of a data breach made, changed or closed), `register_export` (the
-register of processing downloaded) and `backup_mark` (the backup of the store marked), and
+register of processing downloaded), `signin_export` (the selected sign-ins downloaded; `target`
+is the account of the selection, empty without one) and `backup_mark` (the backup of the store
+marked), and
 for the protection and the servers `upstream_check` (the directory servers checked at once),
 `lock` (an address or an account locked by hand), `lockdown_on` and `lockdown_off` (the
 protection mode turned on or off), `sync_start` (a sync of the copy of a profile started),

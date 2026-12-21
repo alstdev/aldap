@@ -18,6 +18,7 @@ import (
 	"aldap/internal/directory"
 	"aldap/internal/events"
 	"aldap/internal/listener"
+	"aldap/internal/signin"
 	"aldap/internal/totp"
 	"aldap/internal/vault"
 	"aldap/internal/vdir"
@@ -319,8 +320,13 @@ type fakePanel struct {
 	// lastQuery and lastEvents keep the parsed queries.
 	lastQuery  UserQuery
 	lastEvents EventQuery
-	lastBlock  BlockRequest
-	lastSet    SettingsRequest
+	// lastSignins is the last selection of sign-ins and signIns its
+	// answer.
+	lastSignins signin.Query
+	lastExport  bool
+	signIns     SigninList
+	lastBlock   BlockRequest
+	lastSet     SettingsRequest
 	// linkRole is the role of the last UserLinkAs call.
 	linkRole string
 	// readOnly is [web.admin] console_read_only; breached is the state of
@@ -440,6 +446,14 @@ func (p *fakePanel) Events(q EventQuery) []events.Record {
 	p.mu.Unlock()
 	_ = p.note("events")
 	return nil
+}
+
+func (p *fakePanel) SignIns(_ context.Context, q signin.Query, export bool) (SigninList, error) {
+	p.mu.Lock()
+	p.lastSignins, p.lastExport = q, export
+	out := p.signIns
+	p.mu.Unlock()
+	return out, p.note("sign-ins %v", export)
 }
 
 func (p *fakePanel) Apps() []App {

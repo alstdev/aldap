@@ -16,6 +16,7 @@ import (
 	"aldap/internal/api"
 	"aldap/internal/config"
 	"aldap/internal/events"
+	"aldap/internal/signin"
 	"aldap/internal/upstream"
 	"aldap/internal/vdir"
 )
@@ -109,6 +110,12 @@ type Panel interface {
 	Unlock(target, key, scope, profile string) error
 	Blocks() ([]api.Block, error)
 	Events(q EventQuery) []events.Record
+	// SignIns answers a selection of sign-ins (SPEC §38.5): from the
+	// history kept in the store, else from the buffer of events. A
+	// selection by a person is an entry of the log of actions with
+	// personal data of the account; an export is an entry of every
+	// account in the answer.
+	SignIns(ctx context.Context, q signin.Query, export bool) (SigninList, error)
 	Apps() []App
 	// AppPage describes one application for its page (SPEC §32.9):
 	// ErrNotFound for an unknown name.
@@ -410,6 +417,11 @@ type UserCard struct {
 	Locks []Lock `json:"locks"`
 	// History holds the events of the account in the event buffer.
 	History []events.Record `json:"history"`
+	// SignIns are the newest sign-ins of the account, its refusals, locks
+	// and their removal (SPEC §38.5), oldest first; SignInsFrom names
+	// where they come from, like SigninList.Source.
+	SignIns     []events.Record `json:"sign_ins"`
+	SignInsFrom string          `json:"sign_ins_from"`
 	// PanelRole is the role the account has in the panel by the groups of
 	// the directory ("" without one): a password link for it needs the
 	// role admin (SPEC §18.5).
@@ -478,7 +490,8 @@ const (
 
 // EventQuery selects records of the event buffer.
 type EventQuery struct {
-	Since uint64
+	// After is the sequence number the records come after.
+	After uint64
 	Limit int
 	Types []string
 	// Tail returns the newest Limit records instead of the oldest.
@@ -669,8 +682,9 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, _ *call)
 	writeJSON(w, out)
 }
 
-// intParam reads a whole number of the query within bounds.
-func intParam(w http.ResponseWriter, r *http.Request, name string, def, lo, hi int) (int, bool) {
+// intParam reads a whole number of the query from 1 to hi.
+func intParam(w http.ResponseWriter, r *http.Request, name string, def, hi int) (int, bool) {
+	const lo = 1
 	v := r.URL.Query().Get(name)
 	if v == "" {
 		return def, true
@@ -685,10 +699,10 @@ func intParam(w http.ResponseWriter, r *http.Request, name string, def, lo, hi i
 
 // pageParams reads the page and the size of a page of a list.
 func pageParams(w http.ResponseWriter, r *http.Request) (page, perPage int, ok bool) {
-	if page, ok = intParam(w, r, "page", 1, 1, 1<<20); !ok {
+	if page, ok = intParam(w, r, "page", 1, 1<<20); !ok {
 		return 0, 0, false
 	}
-	perPage, ok = intParam(w, r, "per_page", DefaultPerPage, 1, MaxPerPage)
+	perPage, ok = intParam(w, r, "per_page", DefaultPerPage, MaxPerPage)
 	return page, perPage, ok
 }
 
@@ -959,15 +973,15 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, _ *call) {
 		writeError(w, http.StatusBadRequest, "bad_request", "tail must be true or false")
 		return
 	}
-	if v := q.Get("since"); v != "" {
+	if v := q.Get("after"); v != "" {
 		n, err := strconv.ParseUint(v, 10, 64)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "bad_request", "since must be a sequence number")
+			writeError(w, http.StatusBadRequest, "bad_request", "after must be a sequence number")
 			return
 		}
-		eq.Since = n
+		eq.After = n
 	}
-	if eq.Limit, ok = intParam(w, r, "limit", DefaultEventLimit, 1, MaxEventLimit); !ok {
+	if eq.Limit, ok = intParam(w, r, "limit", DefaultEventLimit, MaxEventLimit); !ok {
 		return
 	}
 	for _, t := range strings.Split(q.Get("types"), ",") {

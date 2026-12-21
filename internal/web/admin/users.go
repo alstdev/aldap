@@ -481,6 +481,12 @@ type userPage struct {
 	AppUnused    bool
 	RevokeTitle  string
 	History      []historyView
+	// SignIns are the newest sign-ins of the account (SPEC §38.5);
+	// SignInsBuffer: the history is not kept, they are the recent events
+	// in memory; SignInsHref lists every sign-in of the account.
+	SignIns       []signinRow
+	SignInsBuffer bool
+	SignInsHref   string
 	// AppRequired and AppBreached report a password of an application
 	// that must be changed and one found in the list of breached
 	// passwords: the section explains the marks.
@@ -660,6 +666,7 @@ func (p *userPage) account(card *core.UserCard) {
 	}
 	p.appPasswords(card.AppPasswords)
 	p.inactivity(card)
+	p.cardSignins(card)
 }
 
 // dateValue writes a day as the value of a date field.

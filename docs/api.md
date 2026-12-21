@@ -59,7 +59,7 @@ All answers are JSON except `GET /v1/config` (`application/toml`), `/metrics` (P
 | `GET/POST /v1/locks`, `DELETE /v1/locks/{target}/{key}` | `ratelimit.Limiter` (`source = api`, optional `reason`) |
 | `POST /v1/lockdown` | `Limiter.SetLockdown(…, "api")` |
 | `GET /v1/indicators` | `ids.Engine.Indicators` + active locks |
-| `GET /v1/events` | `Bus.Since(since)`, then `types` filter and `limit` (≤ 10000) |
+| `GET /v1/events` | `Bus.Since(after)`, then `types` filter and `limit` (≤ 10000); a selection of sign-ins from `signin.History.Find` or `signin.Recent` |
 | `GET /v1/events/stream` | `Bus.Subscribe` + `Bus.Since(Last-Event-ID)` |
 | `GET/PUT /v1/config`, `POST /v1/reload` | the configuration file and the serve loop |
 | `POST /v1/profiles/{name}/test` | `vdir.Directory.Test` (same pipeline as `aldap check --as-client`) |

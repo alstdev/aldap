@@ -24,6 +24,7 @@ import (
 	"aldap/internal/privacy"
 	"aldap/internal/signin"
 	"aldap/internal/store"
+	"aldap/internal/webapi"
 )
 
 // The controller answers the selections of sign-ins of the API.
@@ -146,21 +147,13 @@ func (v *vaultState) forgetSignins(names []string) error {
 // login of the plan, the names of its record of lost access and of its
 // entry of the own directory.
 func (v *vaultState) signinNames(p privacy.Planned) []string {
-	var names []string
-	add := func(ns ...string) {
-		for _, n := range ns {
-			if n != "" && !slices.ContainsFunc(names, func(x string) bool { return strings.EqualFold(x, n) }) {
-				names = append(names, n)
-			}
-		}
-	}
-	add(p.Account)
+	names := addNames(nil, p.Account)
 	if l, ok, err := dirstate.LoadLost(v.st, p.ID); err == nil && ok {
-		add(l.Account.Name(), l.Account.SAM, l.Account.UPN, l.Account.DN)
+		names = addNames(names, signinNamesOf(&l.Account)...)
 	}
 	if v.dir != nil && p.DirID != "" {
 		if u, err := v.dir.User(p.DirID); err == nil {
-			add(u.UID, u.Mail, u.DN)
+			names = addNames(names, u.UID, u.Mail, u.DN)
 		}
 	}
 	return names
@@ -179,27 +172,126 @@ func (v *vaultState) accountHash(name string) (string, bool) {
 // and their hashes with events.hash_accounts; it is an entry of the log
 // of actions with personal data of the account (SPEC §27.6).
 func (c *controller) PrepareSignins(ctx context.Context, q signin.Query) (signin.Query, error) {
+	q, _ = c.prepareSignins(ctx, q, privacy.ActView)
+	return q, nil
+}
+
+// prepareSignins completes a selection by a person like PrepareSignins
+// and records act in the log of the account; key is that account, empty
+// when the name is in no copy.
+func (c *controller) prepareSignins(ctx context.Context, q signin.Query, act string) (signin.Query, string) {
 	if !q.Person() {
-		return q, nil
+		return q, ""
 	}
 	d := c.daemon()
+	key := ""
 	names := slices.Clone(q.Accounts)
 	if ca, err := d.findCopyAccount(q.Accounts[0]); err == nil {
-		a := ca.acct
-		for _, n := range []string{a.Name(), a.SAM, a.UPN, a.DN} {
-			if n != "" && !slices.ContainsFunc(names, func(x string) bool { return strings.EqualFold(x, n) }) {
-				names = append(names, n)
-			}
-		}
-		d.recordData(ctx, a.Key(), privacy.LogEntry{Action: privacy.ActView, What: []string{whatSigninHistory}})
+		names = addNames(names, signinNamesOf(&ca.acct)...)
+		key = ca.acct.Key()
+		d.recordData(ctx, key, privacy.LogEntry{Action: act, What: []string{whatSigninHistory}})
 	}
 	q.Accounts = names
-	for _, n := range names {
-		if h, ok := d.state.bus.AccountHash(n); ok {
-			q.Hashes = append(q.Hashes, h)
+	q.Hashes = d.signinHashes(names)
+	return q, key
+}
+
+// signinNamesOf are the names an account of a copy signs in with.
+func signinNamesOf(a *dirstate.Account) []string {
+	return addNames(nil, a.Name(), a.SAM, a.UPN, a.DN)
+}
+
+// addNames adds the names not empty and not yet in names, case ignored.
+func addNames(names []string, more ...string) []string {
+	for _, n := range more {
+		if n != "" && !slices.ContainsFunc(names, func(x string) bool { return strings.EqualFold(x, n) }) {
+			names = append(names, n)
 		}
 	}
-	return q, nil
+	return names
+}
+
+// signinHashes are the names as events.hash_accounts writes them.
+func (d *daemon) signinHashes(names []string) []string {
+	var out []string
+	for _, n := range names {
+		if h, ok := d.state.bus.AccountHash(n); ok {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+// SignIns implements webapi.Panel: the selection of the console, from
+// the history kept in the store or from the buffer of events.
+func (c *controller) SignIns(ctx context.Context, q signin.Query, export bool) (webapi.SigninList, error) {
+	act := privacy.ActView
+	if export {
+		act = privacy.ActExport
+	}
+	q, key := c.prepareSignins(ctx, q, act)
+	recs, kept, err := c.FindSignins(q)
+	if err != nil {
+		return webapi.SigninList{}, err
+	}
+	out := webapi.SigninList{Source: api.EventsFromHistory, Records: recs}
+	if !kept {
+		out.Source, out.Records = api.EventsFromBuffer, signin.Recent(c.daemon().state.bus, &q)
+	}
+	if out.Records == nil {
+		out.Records = []events.Record{}
+	}
+	if export {
+		c.daemon().recordSigninExport(ctx, out.Records, key)
+	}
+	return out, nil
+}
+
+// recordSigninExport writes an entry of the export of the sign-in
+// history in the log of every account of recs found in the copies of the
+// directory (SPEC §38.5); done is the account already recorded.
+func (d *daemon) recordSigninExport(ctx context.Context, recs []events.Record, done string) {
+	if v := d.state.vault; v == nil || v.plog == nil {
+		return
+	}
+	seen, names := map[string]bool{done: true}, map[string]bool{}
+	for i := range recs {
+		n := strings.ToLower(recs[i].Account)
+		if n == "" || names[n] {
+			continue
+		}
+		names[n] = true
+		ca, err := d.findCopyAccount(recs[i].Account)
+		if err != nil {
+			continue
+		}
+		if k := ca.acct.Key(); !seen[k] {
+			seen[k] = true
+			d.recordData(ctx, k, privacy.LogEntry{Action: privacy.ActExport, What: []string{whatSigninHistory}})
+		}
+	}
+}
+
+// cardSignins is how many sign-ins the card of an account shows.
+const cardSignins = 20
+
+// cardSignins are the newest sign-ins of an account for its card and
+// where they come from; the view of the card records them.
+func (c *controller) cardSignins(ca *copyAccount) ([]events.Record, string) {
+	d := c.daemon()
+	names := signinNamesOf(&ca.acct)
+	q := signin.Query{Accounts: names, Hashes: d.signinHashes(names), Limit: cardSignins}
+	recs, kept, err := c.FindSignins(q)
+	if err != nil {
+		d.log.Warn("sign-in history: the card shows the recent events", "err", err)
+	}
+	if !kept || err != nil {
+		return signin.Recent(d.state.bus, &q), api.EventsFromBuffer
+	}
+	if recs == nil {
+		recs = []events.Record{}
+	}
+	return recs, api.EventsFromHistory
 }
 
 // whatSigninHistory names the sign-in history in the log of actions with

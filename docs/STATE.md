@@ -2,6 +2,16 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 35f: історія входів у консолі й вивантаження, версія 0.62.0 (2026-12-21) — Stage 35 завершено
+- Ядро: `signin.Recent` (відбір із буфера), `controller.Signins` (історія або буфер; вивантаження — запис `export`/`signin_history` у журналі кожної людини з копій), картка — 20 найновіших входів і `sign_ins_from`; перегляд картки називає `signin_history`.
+- Внутрішній API консолі: `GET /v1/web/admin/sign-ins`, `POST /v1/web/admin/sign-ins/export` (лише `admin`, код 2FA в тілі щоразу, `admin_action` `signin_export`); `GET /v1/web/admin/events` — `after` замість `since`.
+- Консоль: розділ «Входи» на картці користувача (зокрема на сторінці власного каталогу), відбори на «Подіях» (людина, адреса, застосунок, результат, дати) з посиланнями з рядка, примітка про буфер, вивантаження CSV (BOM, заголовки мовою консолі, машинні значення, захист від формул).
+- Паритет: вивантаження — рівень 1, у CLI — `aldapctl events --json` з тими самими відборами (`docs/parity.md`).
+- Макети: розділ «Входи» на картці (`admin-user*`, en/uk).
+- Тести: `TestBrowser_ConsoleSigninExport` (Chromium), `TestClient_SigninExport`, `TestRecent_Buffer`, `TestRouteTable_SignIns`, `TestSignins_Selection`, `TestSigninExport_Code`, `TestEvents_SignIns`, `TestEventsExport_CSV`, `TestCSVCell_Formula`, `TestUser_SignIns`, `TestStage35f_CardAndExport`, `TestStage35f_ConsolePages`; `TestWeb_EmergencyLogin_NoStoreNoUpstream` чекає рядків журналу.
+- OPEN лишається: чи потрібна історія в копії даних (35e).
+- Далі: Stage 36 — 2FA для `proxy` і паролів каталогу у `vault`.
+
 ## Stage 35e: історія входів у сховищі, відбори API і CLI, версія 0.61.0 (2026-12-21)
 - `internal/signin`: історія з шини подій (успіхи години — один запис із `count`/`last`), відбори `Query`, `Find`, `Prune`, `Forget`; сховище — схема 15, кошик `signin_history`; `store.ForEachRange`, `DeleteBefore`.
 - `cmd/aldap/signinhistory.go`: підписка на шину, строк `privacy.signin_history_days` (0 — нічого не пишеться), завдання проходу видалення з `data_deleted{kind=signin_history}`; у `proxy` з `[store]` — окремий щоденний прохід (ключ дозволено лише там); знеособлення прибирає імена; `PrepareSignins` доповнює імена з копій і пише `view`/`signin_history` у журнал.

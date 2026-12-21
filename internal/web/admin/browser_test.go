@@ -2,12 +2,14 @@
 
 package admin
 
-// This file: the key of the console session and the draft in a real
-// browser (SPEC §33.6, §33.7; TESTING 271, 280, 283), driven by webtest.Browser against a fake
+// This file: the key of the console session, the draft and the export
+// of sign-ins in a real browser (SPEC §33.6, §33.7, §38.5; TESTING 271,
+// 280, 283, 357), driven by webtest.Browser against a fake
 // core that checks the key as the core does. Run it with `make browser`.
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -374,5 +376,47 @@ func TestBrowser_ConsoleDraft(t *testing.T) {
 	e.core.set(func(f *fakeCore) { asked = f.drafts.change })
 	if asked == nil || asked.State != core.ChangePending {
 		t.Fatalf("the request to apply: %+v", asked)
+	}
+}
+
+// TestBrowser_ConsoleSigninExport: the form of the export of sign-ins
+// goes from a real browser past the checks of the origin and the form: a
+// refused code shows the error on the page, an accepted one downloads the
+// file and the page stays (SPEC §38.5; TESTING 357).
+func TestBrowser_ConsoleSigninExport(t *testing.T) {
+	e, base, spki := consoleSite(t)
+	e.core.realKeys(60)
+	b := webtest.StartBrowser(t, testHost, spki)
+	b.Open(base + pathSignIn)
+	fillSignIn(b)
+	b.Submit("otp")
+	page := pathEvents + "?show=" + showSignins + "&account=dan"
+	b.Open(base + page)
+	b.Fill("code", "000000")
+	b.Submit("code")
+	if got := b.Eval(`location.pathname`); got != pathEventsExport || !shows(t, b, e.text("dir.code.refused")) {
+		t.Fatalf("a refused code: %s\n%s", got, b.Eval(`document.body.innerText`))
+	}
+
+	exports := func() []core.SigninQuery {
+		e.core.mu.Lock()
+		defer e.core.mu.Unlock()
+		return slices.Clone(e.core.signinExports)
+	}
+	b.Open(base + page)
+	b.Fill("code", testCode)
+	b.Eval(`(function(){document.querySelector('[name="code"]').form.querySelector('button[type="submit"]').click();return ''})()`)
+	deadline := time.Now().Add(webtest.BrowserTimeout)
+	for len(exports()) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("the export did not reach the core:\n%s", b.Eval(`document.body.innerText`))
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if got := exports(); len(got) != 1 || got[0].Account != "dan" {
+		t.Errorf("exports: %+v", got)
+	}
+	if got := b.Eval(`location.pathname + location.search`); got != page {
+		t.Errorf("the page after the download: %s", got)
 	}
 }

@@ -58,7 +58,8 @@ of a written request is downloaded by the administrator.
 ## Log of actions with personal data
 
 The core records collecting, changes, views of the card of a user, selections of the sign-in
-history by a person (`view`, `signin_history`), exports, forming and downloading a copy, deletion and
+history by a person (`view`, `signin_history`), exports (of the sign-in history: an entry
+`export` of every person in the file), forming and downloading a copy, deletion and
 anonymisation: when, who, the role, the purpose and the ground.
 A record cannot be changed or deleted. Only an administrator sees the full record, on the card
 of a user; the person sees the date, the action and the purpose in the copy of their data. The

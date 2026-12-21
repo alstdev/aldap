@@ -5,18 +5,63 @@
 {{template "pinned" .}}
 <div class="head">
 <h1>{{.T "events.title"}}</h1>
-<span class="muted">{{.T "events.lead"}}</span>
+<span class="muted">{{if .Signin}}{{.T "events.signins.lead"}}{{else}}{{.T "events.lead"}}{{end}}</span>
 </div>
 {{template "pills" (.Pills (.T "users.show") .Filters)}}
+{{with .Signin}}<form class="tools" method="get" action="/events" role="search">
+<input type="hidden" name="show" value="sign-ins">
+<div class="field">
+<label for="sf-account">{{$.T "events.signins.account"}}</label>
+<input class="input" id="sf-account" name="account" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="256" value="{{.Form.Account}}"{{if eq .Field "account"}} aria-invalid="true" aria-describedby="sf-error"{{end}}>
+</div>
+<div class="field">
+<label for="sf-address">{{$.T "events.signins.address"}}</label>
+<input class="input" id="sf-address" name="address" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="256" value="{{.Form.Address}}"{{if eq .Field "address"}} aria-invalid="true" aria-describedby="sf-error"{{end}}>
+</div>
+<div class="field">
+<label for="sf-app">{{$.T "events.signins.app"}}</label>
+<select class="input" id="sf-app" name="app"{{if eq .Field "app"}} aria-invalid="true" aria-describedby="sf-error"{{end}}>{{range .Apps}}<option value="{{.Value}}"{{if .Checked}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+</div>
+<div class="field">
+<label for="sf-result">{{$.T "events.signins.result"}}</label>
+<select class="input" id="sf-result" name="result"{{if eq .Field "result"}} aria-invalid="true" aria-describedby="sf-error"{{end}}>{{range .Results}}<option value="{{.Value}}"{{if .Checked}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+</div>
+<div class="field">
+<label for="sf-from">{{$.T "events.signins.from"}}</label>
+<input class="input" id="sf-from" name="from" type="date" value="{{.Form.From}}"{{if eq .Field "from"}} aria-invalid="true" aria-describedby="sf-error"{{end}}>
+</div>
+<div class="field">
+<label for="sf-to">{{$.T "events.signins.to"}}</label>
+<input class="input" id="sf-to" name="to" type="date" value="{{.Form.To}}"{{if eq .Field "to"}} aria-invalid="true" aria-describedby="sf-error"{{end}}>
+</div>
+<button class="btn-plain" type="submit">{{$.T "events.signins.submit"}}</button>
+{{if .Fields}}<a class="btn-plain" href="{{.Reset}}">{{$.T "events.signins.reset"}}</a>{{end}}
+</form>
+{{if .Error}}<div class="alert" role="alert" id="sf-error">{{template "icon-alert"}}<span>{{.Error}}</span></div>
+{{end}}{{if .Buffer}}<div class="alert alert-warn" role="status">{{template "icon-warning"}}<span>{{$.T "events.signins.buffer"}}</span></div>
+{{end}}{{end}}
 <div class="table-box">
 {{if .Events}}<table class="table-wide">
 <thead><tr><th scope="col">{{.T "overview.events.time"}}</th><th scope="col">{{.T "overview.events.event"}}</th><th scope="col">{{.T "overview.events.account"}}</th><th scope="col">{{.T "overview.events.address"}}</th><th scope="col">{{.T "events.col.app"}}</th></tr></thead>
 <tbody>
-{{range .Events}}<tr><td><time datetime="{{.ISO}}">{{.Time}}</time></td><td>{{if .Class}}<span class="{{.Class}}">{{.Text}}</span>{{else}}{{.Text}}{{end}}</td><td{{if .Account}} class="mono"{{end}}>{{or .Account "—"}}</td><td{{if .Address}} class="mono"{{end}}>{{or .Address "—"}}</td><td{{if .App}} class="mono"{{end}}>{{or .App "—"}}</td></tr>
+{{range .Events}}<tr><td><time datetime="{{.ISO}}">{{.Time}}</time></td><td>{{if .Class}}<span class="{{.Class}}">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{if .Count}}<span class="cell-sub">{{.Count}}</span>{{end}}</td><td>{{if .Account}}<span class="mono">{{.Account}}</span>{{else}}—{{end}}{{if .PersonHref}}<a class="cell-sub" href="{{.PersonHref}}" aria-label="{{.PersonLabel}}">{{$.T "events.row.person"}}</a>{{end}}</td><td>{{if .Address}}<span class="mono">{{.Address}}</span>{{else}}—{{end}}{{if .AddressHref}}<a class="cell-sub" href="{{.AddressHref}}" aria-label="{{.AddressLabel}}">{{$.T "events.row.address"}}</a>{{end}}</td><td{{if .App}} class="mono"{{end}}>{{or .App "—"}}</td></tr>
 {{end}}</tbody>
-</table>{{else}}<div class="empty">{{.T "overview.events.none"}}</div>{{end}}
+</table>{{else}}<div class="empty">{{if .Signin}}{{.T "events.signins.none"}}{{else}}{{.T "overview.events.none"}}{{end}}</div>{{end}}
 </div>
 {{if .Note}}<span class="small muted">{{.Note}}</span>{{end}}
+{{with .Signin}}{{if .Export}}<section class="box box-mid" aria-labelledby="ex-h">
+<h2 id="ex-h">{{$.T "events.export.title"}}</h2>
+<span>{{$.T "events.export.text"}}</span>
+<form class="form-fill" method="post" action="/events/export">
+{{template "csrf" $}}
+{{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">
+{{end}}{{template "code-field" $}}
+<div class="actions">
+<button class="btn" type="submit">{{$.T "events.export.submit"}}</button>
+</div>
+</form>
+</section>{{end}}{{end}}
 </main>
 </div>
 {{template "foot" .}}{{end}}
+

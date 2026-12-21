@@ -72,7 +72,7 @@ func parseEventQuery(r *http.Request, now time.Time) (eventQuery, string) {
 		}
 		q.limit = n
 	}
-	sq, given, msg := parseSigninQuery(v, now)
+	sq, given, msg := ParseSigninQuery(v, now)
 	if msg != "" {
 		return q, msg
 	}
@@ -94,9 +94,10 @@ func parseEventQuery(r *http.Request, now time.Time) (eventQuery, string) {
 	return q, ""
 }
 
-// parseSigninQuery reads the selection of sign-ins: account, address,
-// app, result, since and until; given reports any of them.
-func parseSigninQuery(v map[string][]string, now time.Time) (q signin.Query, given bool, msg string) {
+// ParseSigninQuery reads the selection of sign-ins: account, address,
+// app, result, since and until; given reports any of them, msg is the
+// text of a refusal.
+func ParseSigninQuery(v map[string][]string, now time.Time) (q signin.Query, given bool, msg string) {
 	get := func(k string) string {
 		if s := v[k]; len(s) > 0 {
 			given = true
@@ -197,22 +198,6 @@ func parseAddress(s string) (netip.Prefix, error) {
 	return netip.PrefixFrom(a, a.BitLen()), nil
 }
 
-// signinsFromBuffer answers a selection from the buffer of events: the
-// newest q.Limit records, oldest first.
-func (s *Server) signinsFromBuffer(q *signin.Query) []events.Record {
-	out := []events.Record{}
-	s.o.Bus.Each(0, func(rec events.Record) bool {
-		if q.Match(&rec) {
-			out = append(out, rec)
-			if len(out) > q.Limit {
-				out = out[1:]
-			}
-		}
-		return true
-	})
-	return out
-}
-
 // handleSignins answers a selection of sign-ins: from the history kept
 // in the store, else from the buffer of events.
 func (s *Server) handleSignins(w http.ResponseWriter, r *http.Request, q *signin.Query) {
@@ -237,5 +222,5 @@ func (s *Server) handleSignins(w http.ResponseWriter, r *http.Request, q *signin
 		}
 	}
 	w.Header().Set(EventsSourceHeader, EventsFromBuffer)
-	writeJSON(w, http.StatusOK, s.signinsFromBuffer(q))
+	writeJSON(w, http.StatusOK, signin.Recent(s.o.Bus, q))
 }

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"time"
 
 	"aldap/internal/web/core"
@@ -121,7 +120,7 @@ var eventGroups = []struct {
 	types      []string
 }{
 	{"", "events.show.all", nil},
-	{"sign-ins", "events.show.signins", []string{"bind_ok", "bind_fail", "bind_blocked", "web_login_ok", "web_login_fail", "web_blocked", "web_session_ended"}},
+	{showSignins, "events.show.signins", nil}, // a selection of the sign-in history (signins.go)
 	{"blocks", "events.show.blocks", []string{"lock", "unlock", "local_block_set", "local_block_removed", "lockdown", "rate_limited", "tarpit"}},
 	{"attacks", "events.show.attacks", []string{"attack_start", "attack_summary", "attack_end", "recon", "anomaly", "honeytoken"}},
 	{"passwords", "events.show.passwords", []string{"password_set", "password_changed", "password_captured", "password_link_created", "password_link_used",
@@ -137,14 +136,25 @@ var eventGroups = []struct {
 type eventRow struct {
 	eventView
 	App string
+	// Count describes joined successful sign-ins.
+	Count string
+	// PersonHref and AddressHref list the sign-ins of the person and of
+	// the address of the row; the labels name them for a screen reader.
+	PersonHref, PersonLabel   string
+	AddressHref, AddressLabel string
 }
 
-// eventsPage is the data of the page of events (SPEC §21.3).
+// eventsPage is the data of the page of events (SPEC §21.3, §38.5).
 type eventsPage struct {
 	*panelPage
 	Filters []filterView
 	Events  []eventRow
 	Note    string
+	// Signin is the selection of the sign-in history; nil for another
+	// filter.
+	Signin *signinView
+	// CodeError is a refused code of the export.
+	CodeError string
 }
 
 func (h *Handler) events(w http.ResponseWriter, r *http.Request) {
@@ -153,15 +163,14 @@ func (h *Handler) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	show := r.URL.Query().Get("show")
-	p := eventsPage{panelPage: base}
+	p := h.eventsPageOf(base, show)
+	if show == showSignins {
+		h.signIns(w, r, p, r.URL.Query(), http.StatusOK)
+		return
+	}
 	q := core.EventQuery{Limit: eventsShown}
 	known := false
 	for _, g := range eventGroups {
-		href := pathEvents
-		if g.value != "" {
-			href += "?" + url.Values{"show": {g.value}}.Encode()
-		}
-		p.Filters = append(p.Filters, filterView{Href: href, Label: p.T(g.key), Current: g.value == show})
 		if g.value == show {
 			known, q.Types = true, g.types
 		}
@@ -177,7 +186,9 @@ func (h *Handler) events(w http.ResponseWriter, r *http.Request) {
 	}
 	cat := p.Catalog()
 	for i := len(list) - 1; i >= 0; i-- {
-		p.Events = append(p.Events, eventRow{eventView: eventOf(cat, list[i], p.Now), App: list[i].Profile})
+		row := eventRow{eventView: eventOf(cat, list[i], p.Now), App: list[i].Profile}
+		rowLinks(base, &row, list[i])
+		p.Events = append(p.Events, row)
 	}
 	if len(list) >= eventsShown {
 		p.Note = p.N("events.newest", eventsShown)

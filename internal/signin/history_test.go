@@ -345,3 +345,48 @@ func TestResultOf_Kinds(t *testing.T) {
 		t.Error("a kind outside the history has a result")
 	}
 }
+
+// TestRecent_Buffer: the buffer answers the newest matching sign-ins,
+// oldest first; without a bus the answer is empty, not nil.
+func TestRecent_Buffer(t *testing.T) {
+	t.Parallel()
+	if got := Recent(nil, &Query{Limit: 5}); got == nil || len(got) != 0 {
+		t.Fatalf("without a bus: %#v", got)
+	}
+	bus := events.NewBus(events.Options{Host: "h", BufferSize: 100})
+	for i, ev := range []events.Event{
+		{Event: events.BindOK, Account: "alice", ClientIP: "192.0.2.10"},
+		{Event: events.Lockdown},
+		{Event: events.BindFail, Account: "alice", ClientIP: "192.0.2.11", Reason: "invalid_password"},
+		{Event: events.BindOK, Account: "bob", ClientIP: "192.0.2.12"},
+		{Event: events.BindOK, Account: "alice", ClientIP: "192.0.2.13"},
+	} {
+		ev.Profile = fmt.Sprintf("app%d", i)
+		bus.Emit(ev)
+	}
+	ips := func(recs []events.Record) string {
+		s := make([]string, 0, len(recs))
+		for _, r := range recs {
+			s = append(s, r.ClientIP)
+		}
+		return strings.Join(s, " ")
+	}
+	for _, tc := range []struct {
+		name string
+		q    Query
+		want string
+	}{
+		{"all", Query{}, "192.0.2.10 192.0.2.11 192.0.2.12 192.0.2.13"},
+		{"newest two", Query{Limit: 2}, "192.0.2.12 192.0.2.13"},
+		{"person", Query{Accounts: []string{"alice"}, Limit: 10}, "192.0.2.10 192.0.2.11 192.0.2.13"},
+		{"failures", Query{Result: ResultFail, Limit: 10}, "192.0.2.11"},
+		{"none", Query{Accounts: []string{"carol"}, Limit: 10}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := ips(Recent(bus, &tc.q)); got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

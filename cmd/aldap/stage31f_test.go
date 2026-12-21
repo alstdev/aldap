@@ -186,7 +186,8 @@ func TestStage31f_CardFields(t *testing.T) {
 			view = &entries[i]
 		}
 	}
-	if view == nil || !slices.Equal(view.What, []string{"displayName", "mail"}) || view.By != "admin.one" {
+	// The card shows the sign-ins of the account too (SPEC §38.5).
+	if view == nil || !slices.Equal(view.What, []string{"displayName", "mail", whatSigninHistory}) || view.By != "admin.one" {
 		t.Fatalf("the view in the privacy log %+v", view)
 	}
 }
