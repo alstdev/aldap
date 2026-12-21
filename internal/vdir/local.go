@@ -103,6 +103,11 @@ type LocalOptions struct {
 	// checks it against the breached list (SPEC §31.9). It must not keep
 	// password; nil = no check.
 	SignedIn func(key, name, kind string, password []byte)
+	// EndsWithSeparator is called after a successful bind of the account
+	// key with the name name in a profile with 2FA whose password of kind
+	// itself ends with the separator of the code (SPEC §35.3): it must be
+	// changed; nil = nothing.
+	EndsWithSeparator func(key, name, kind string)
 	// Shadow returns the age of the password the profile accepts for
 	// the account key, for the attributes of shadow(5) (SPEC §31.9);
 	// false without a password; nil = no such attributes.
@@ -368,7 +373,7 @@ func (d *Directory) rekeyLocal(b *bindCtx, account, key string) bool {
 // the presented name and the address like that of an unknown name.
 func (d *Directory) localStay(ctx context.Context, b *bindCtx, password []byte) listener.Result {
 	lp := d.o.Local.Passwords
-	n := d.refusalHashes()
+	n := d.refusalHashes(password)
 	if cost := lp.DummyCost(); cost > 0 {
 		d.o.Sleep(ctx, time.Duration(n)*cost)
 		return invalidCredentials
@@ -382,15 +387,32 @@ func (d *Directory) localStay(ctx context.Context, b *bindCtx, password []byte) 
 	return invalidCredentials
 }
 
-// refusalHashes is how many hash computations a refusal costs: as many as
-// a wrong password, two in a main_or_per_profile profile (SPEC §31.3), so
-// the time tells an account with a password from neither an account
-// without one nor an unknown name.
-func (d *Directory) refusalHashes() int {
+// refusalHashes is how many hash computations a refusal of password costs:
+// as many as a wrong password, so the time tells an account with a
+// password from neither an account without one nor an unknown name.
+func (d *Directory) refusalHashes(password []byte) int {
+	return d.readingHashes() * len(d.readings(password))
+}
+
+// readingHashes is how many hash computations one reading of a password
+// costs: two in a main_or_per_profile profile (SPEC §31.3).
+func (d *Directory) readingHashes() int {
 	if d.rules.Password == config.PasswordMainOrProfile {
 		return 2
 	}
 	return 1
+}
+
+// readings are the own passwords the string of a bind may stand for
+// (SPEC §35.3): in a profile with 2FA, without the code, both without and
+// with a separator at the end; else the string itself.
+func (d *Directory) readings(password []byte) [][]byte {
+	if d.rules.SecondFactor == secondFactorTOTP {
+		if p, _, ok := totp.SplitPassword(password); ok {
+			return totp.Readings(p)
+		}
+	}
+	return [][]byte{password}
 }
 
 // directoryFallback checks the password of an account without an own
@@ -410,11 +432,14 @@ func (d *Directory) directoryFallback(ctx context.Context, b *bindCtx, u *replic
 
 // localPassword checks the own password of a resolved account and, with
 // second_factor = "totp", the code after it (SPEC §19.3). The password is
-// checked before the code: a wrong password does not spend a code.
+// checked before the code: a wrong password does not spend a code. A
+// password that ends with the separator of the code is read without it,
+// then with it (SPEC §35.3), as one attempt; every refusal costs the
+// hashes of both readings.
 func (d *Directory) localPassword(ctx context.Context, b *bindCtx, u *replicaUser, password []byte) listener.Result {
 	lp := d.o.Local.Passwords
 	key := u.acct.Key()
-	pw, code := password, ""
+	code := ""
 	withTOTP := d.rules.SecondFactor == secondFactorTOTP
 	if withTOTP {
 		enrolled, err := lp.TOTPEnrolled(key)
@@ -426,31 +451,74 @@ func (d *Directory) localPassword(ctx context.Context, b *bindCtx, u *replicaUse
 			// accepts a bind without a code.
 			return d.localRefuse(ctx, b, password, upstream.ReasonTOTPNotEnrolled)
 		}
-		p, c, ok := totp.SplitPassword(password)
+		_, c, ok := totp.SplitPassword(password)
 		if !ok {
 			return d.localRefuse(ctx, b, password, upstream.ReasonTOTPInvalid)
 		}
-		pw, code = p, c
+		code = c
 	}
-	out, which, res, done := d.checkPassword(ctx, b, u, pw, password)
-	if done {
-		return res
-	}
+	m, res, done := d.checkReadings(ctx, b, u, password)
 	switch {
-	case out == vault.NoPassword && !withTOTP && (d.inTransition() || d.capturing(u)):
+	case done:
+		return res
+	case m.out == vault.NoPassword && !withTOTP && (d.inTransition() || d.capturing(u)):
 		return d.directoryFallback(ctx, b, u, password)
-	case out == vault.NoPassword:
+	case m.out == vault.NoPassword:
 		return d.localRefuse(ctx, b, password, upstream.ReasonNoLocalPassword)
-	case out != vault.OK:
+	case m.out != vault.OK:
 		b.reason = upstream.ReasonInvalidPassword
 		return invalidCredentials
 	}
 	if withTOTP {
 		if res, done := d.checkCode(b, key, password, code); done {
+			// A wrong code after the first reading must not answer sooner
+			// than a wrong password after both.
+			for range m.unread * d.readingHashes() {
+				if err := lp.Dummy(ctx, password); err != nil {
+					return d.localError(b, err)
+				}
+			}
 			return res
 		}
 	}
-	return d.localAccepted(b, u, which, pw)
+	res = d.localAccepted(b, u, m.which, m.pw)
+	if res.Code == ldap.LDAPResultSuccess && m.separator && d.o.Local.EndsWithSeparator != nil {
+		d.o.Local.EndsWithSeparator(key, u.acct.Name(), passwordKind(m.which, d.rules.Name))
+	}
+	return res
+}
+
+// match is what the readings of a password came to: the outcome and the
+// password that gave it, which password of the account it was, whether it
+// ends with the separator of the code, and how many readings were left.
+type match struct {
+	pw        []byte
+	out       vault.Outcome
+	which     string
+	separator bool
+	unread    int
+}
+
+// checkReadings checks the readings of password in turn, up to the first
+// that is not refused as wrong; done with res is a final answer.
+func (d *Directory) checkReadings(ctx context.Context, b *bindCtx, u *replicaUser, password []byte) (m match, res listener.Result, done bool) {
+	readings := d.readings(password)
+	for i, pw := range readings {
+		m = match{pw: pw, separator: i > 0, unread: len(readings) - i - 1}
+		if m.out, m.which, res, done = d.checkPassword(ctx, b, u, pw, password); done || m.out != vault.Wrong {
+			break
+		}
+	}
+	return m, res, done
+}
+
+// passwordKind is the kind of the password (vault.AgeMain,
+// vault.AgeApp(profile)) that matched.
+func passwordKind(which, profile string) string {
+	if which == vault.PasswordApp {
+		return vault.AgeApp(profile)
+	}
+	return vault.AgeMain
 }
 
 // localAccepted finishes a bind whose password (and code) matched: the
@@ -459,10 +527,7 @@ func (d *Directory) localPassword(ctx context.Context, b *bindCtx, u *replicaUse
 // the list of breached passwords (SPEC §31.9).
 func (d *Directory) localAccepted(b *bindCtx, u *replicaUser, which string, pw []byte) listener.Result {
 	key := u.acct.Key()
-	kind := vault.AgeMain
-	if which == vault.PasswordApp {
-		kind = vault.AgeApp(d.rules.Name)
-	}
+	kind := passwordKind(which, d.rules.Name)
 	if r := d.stale(key, kind); r != "" {
 		// The state was read before the hash: the age ended or a change
 		// was asked for since, or the profile takes either password and
@@ -610,7 +675,7 @@ func (d *Directory) captureBind(ctx context.Context, b *bindCtx, u *replicaUser,
 // localRefuse refuses a bind of a local profile after one hash
 // computation.
 func (d *Directory) localRefuse(ctx context.Context, b *bindCtx, password []byte, reason upstream.Reason) listener.Result {
-	for range d.refusalHashes() {
+	for range d.refusalHashes(password) {
 		if err := d.o.Local.Passwords.Dummy(ctx, password); err != nil {
 			return d.localError(b, err)
 		}

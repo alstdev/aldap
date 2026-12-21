@@ -49,7 +49,8 @@
 </section>
 {{end}}<section class="panel" aria-labelledby="au-h">
 <h2 id="au-h">{{.T "portal.account.app.title"}}</h2>
-{{if .App.Text}}{{template "chip" .App}}{{if .Console}}<span class="lead">{{.T "portal.account.app.linked"}}</span>{{end}}{{else if .Console}}<span class="lead muted">{{.T "portal.account.app.none"}}</span>{{else}}<span class="lead muted">{{.T "portal.account.app.none"}}</span>
+{{if .App.Text}}{{template "chip" .App}}{{if .Console}}<span class="lead">{{.T "portal.account.app.linked"}}</span>{{end}}
+<span class="lead muted">{{.T "portal.app.write"}}</span>{{else if .Console}}<span class="lead muted">{{.T "portal.account.app.none"}}</span>{{else}}<span class="lead muted">{{.T "portal.account.app.none"}}</span>
 <form class="top-form" method="post" action="/app">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <button class="btn panel-action" type="submit">{{.T "portal.account.app.connect"}}</button>

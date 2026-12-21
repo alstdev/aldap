@@ -326,7 +326,7 @@ func (v *Vault) SetAppPassword(ctx context.Context, a Account, profile string, p
 	if err != nil {
 		return err
 	}
-	rules := pol.Check(password, append([]string{a.Name}, a.Names...))
+	rules := pol.CheckOwn(password, append([]string{a.Name}, a.Names...))
 	if v.config().Breached.Contains(password) {
 		rules = append(rules, RuleBreached)
 	}
@@ -488,8 +488,9 @@ func (v *Vault) appRevoked(a Account, profile, by string) {
 
 // generateChars returns n characters of the generator alphabet with every
 // class among them, drawn uniformly from crypto/rand. A draw that lacks a
-// class is thrown away as a whole, so no position is more predictable
-// than another.
+// class or ends with the separator of the 2FA code (SPEC §35.3) is thrown
+// away as a whole, so no position is more predictable than the rules make
+// it.
 func generateChars(n int) (string, error) {
 	all := genUpper + genLower + genDigits + genSymbols
 	for {
@@ -502,7 +503,7 @@ func generateChars(n int) (string, error) {
 			out[i] = c
 		}
 		s := string(out)
-		if strings.ContainsAny(s, genUpper) && strings.ContainsAny(s, genLower) && strings.ContainsAny(s, genDigits) && strings.ContainsAny(s, genSymbols) {
+		if strings.ContainsAny(s, genUpper) && strings.ContainsAny(s, genLower) && strings.ContainsAny(s, genDigits) && strings.ContainsAny(s, genSymbols) && !endsWithSeparator(out) {
 			return s, nil
 		}
 	}

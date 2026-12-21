@@ -355,7 +355,7 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
   (SPEC §31.9): `204`; `400` for a kind and a profile that do not go together, `404` when the
   account has no such password, `403 forbidden` for the role operator on an account with a role
   in the console. The card (`GET users/{account}`) marks each password: `password` and each entry
-  of `app_passwords` have `breached` and `required` (`admin` or `breached`), and
+  of `app_passwords` have `breached` and `required` (`admin`, `breached` or `separator`), and
   `console_password` has the same marks for the console password.
 - `GET inactivity` (`account`, `kind`, `state`, `profile`, `within`) is the lock for inactivity as
   `GET /v1/inactivity` gives it (SPEC §34.3); `409 not_vault` outside `server.mode = "vault"` or
@@ -911,13 +911,16 @@ First own password:
   session has the step `set_password` with `"required": true` and `"expired": true`. The
   applications no longer accept that password. A password that must be changed (an administrator
   asked for a change, or `breached_on_sign_in = "must_change"` found it in the list of breached
-  passwords) does the same; `cause` says why: `expired`, `admin` or `breached`.
+  passwords, or it ends with `@`, the separator of the 2FA code) does the same; `cause` says why:
+  `expired`, `admin`, `breached` or `separator`.
 - `GET account` has `password_breached` while the own password is in the list of breached
   passwords (`breached_on_sign_in = "warn"`), and each password of an application has `breached`
-  and `required` (`admin` or `breached`): the application no longer accepts a required one.
+  and `required` (`admin`, `breached` or `separator`): the application no longer accepts a required
+  one.
 - A password the policy refuses is `400 policy` with `rules`: the names of the broken rules
   (`min_length`, `max_length`, `require_upper`, `require_lower`, `require_digit`,
-  `require_symbol`, `ascii_only`, `encoding`, `deny_username`, `breached`, `history`). The link
+  `require_symbol`, `ascii_only`, `encoding`, `deny_username`, `separator`, `breached`, `history`).
+  The link
   and the step stay open.
 
 Signed-in user:

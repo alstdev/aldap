@@ -3,6 +3,7 @@ package vault
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -171,6 +172,60 @@ func TestRequireChange(t *testing.T) {
 	}
 	if got, _ := f.v.FlagsOf(alice.Key, AgeApp("chat")); got != (Flags{}) {
 		t.Fatalf("a new generated password: %+v", got)
+	}
+}
+
+// TestSeparator is TESTING.md 302 for the vault: a new password work
+// applications take does not end with the separator of the 2FA code, a
+// generated one never does; an older one is marked «must be changed»
+// after a sign-in, unless it was replaced meanwhile.
+func TestSeparator(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	bad := []byte(goodPW + "@")
+	if got := rules(f.v.SetPassword(ctx, alice, bad, ViaLink)); !reflect.DeepEqual(got, []Rule{RuleSeparator}) {
+		t.Fatalf("own password: %v", got)
+	}
+	if got := rules(f.v.SetAppPassword(ctx, alice, "mail", bad, nil)); !reflect.DeepEqual(got, []Rule{RuleSeparator}) {
+		t.Fatalf("password of an application: %v", got)
+	}
+	// The console has a field of its own for the code.
+	if _, err := f.v.ConsoleHash(ctx, alice, bad); err != nil {
+		t.Fatalf("console password: %v", err)
+	}
+	for range 200 {
+		pw, err := generateChars(12)
+		if err != nil || strings.HasSuffix(pw, "@") {
+			t.Fatalf("generated %q, %v", pw, err)
+		}
+	}
+	// A kept password of the directory must be changed.
+	if must, err := f.v.CapturePassword(ctx, bob, bad); !must || err != nil {
+		t.Fatalf("kept password: %v %v", must, err)
+	}
+
+	if err := f.v.SetPassword(ctx, alice, []byte(goodPW), ViaLink); err != nil {
+		t.Fatal(err)
+	}
+	f.ev.take()
+	if err := f.v.RequireSeparatorChange(alice, AgeMain, f.clk.now().Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := f.v.FlagsOf(alice.Key, AgeMain); got != (Flags{}) || len(f.ev.take()) != 0 {
+		t.Fatalf("a password set after the sign-in: %+v", got)
+	}
+	for range 2 {
+		if err := f.v.RequireSeparatorChange(alice, AgeMain, f.clk.now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	evs := f.ev.take()
+	schematestCheck(t, evs)
+	if len(evs) != 1 || evs[0].Event != events.PasswordMustChange || evs[0].Data["cause"] != RequiredSeparator || evs[0].Data["by"] != nil {
+		t.Fatalf("events: %+v", evs)
+	}
+	if got, _ := f.v.FlagsOf(alice.Key, AgeMain); got != (Flags{Required: RequiredSeparator}) {
+		t.Fatalf("flags: %+v", got)
 	}
 }
 

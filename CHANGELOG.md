@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.63.0]
+- Stage 36a: in applications with a 2FA code after the password, `password@123456` and `password123456` are the same sign-in (SPEC §35.3). The page «Connect the authenticator app» and the account page show how to type it.
+- A new own password or password of an application must not end with `@` (rule `separator`); the generators never make one. An older password that ends with `@` signs in once and must then be changed: event `password_must_change` with the cause `separator`, `cause` and `required` of the API have the value `separator`.
+- The copy of data of a person has the section «Your sign-ins»: the sign-in history of this person within `privacy.signin_history_days` (SPEC §27.3, §38.5).
+- `aldap-web healthcheck` with an own certificate takes the name to check from that certificate and requires the server to present exactly it; `base_url` plays no part (SPEC §24.1). The container behind a reverse proxy with a certificate for its own name is no longer reported as unhealthy. `docs/web.md` says which name the certificate needs.
+
 ## [0.62.0]
 - Stage 35f: the sign-in history in the admin console (SPEC §38.5). The card of a user has the section «Sign-ins»: the 20 newest sign-ins with the time, the application, the address, the result, the reason of a refusal and where a lock applies, and a link to all of them. Every view of the card is an entry of the log of actions with personal data.
 - «Events» selects the sign-ins by the person, the address, the application, the result and the dates; a row of the events links to the sign-ins of its person and of its address. The pages say when the history is not kept and only the recent events in the memory of the server answer.

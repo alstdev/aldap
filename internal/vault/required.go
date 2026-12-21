@@ -16,6 +16,9 @@ import (
 const (
 	RequiredAdmin    = "admin"
 	RequiredBreached = "breached"
+	// RequiredSeparator: the password ends with the separator of the 2FA
+	// code (SPEC §35.3).
+	RequiredSeparator = "separator"
 )
 
 // Kinds of passwords in events.
@@ -30,7 +33,8 @@ type passwordFlags struct {
 	// Breached: a sign-in found the password in the breached list.
 	Breached bool `json:"breached,omitempty"`
 	// Required is why the password must be changed before anything else
-	// (RequiredAdmin, RequiredBreached); "" when it need not.
+	// (RequiredAdmin, RequiredBreached, RequiredSeparator); "" when it
+	// need not.
 	Required string `json:"required,omitempty"`
 }
 
@@ -157,19 +161,33 @@ func (v *Vault) MarkBreached(a Account, kind string, before time.Time, must bool
 // administrator. A password that already must be changed is left as it
 // is. ErrNotFound without the password.
 func (v *Vault) RequireChange(a Account, kind, by string) error {
+	return v.require(a, kind, RequiredAdmin, by, time.Time{})
+}
+
+// RequireSeparatorChange asks for a new password of kind of the account
+// after a sign-in with a password that ends with the separator of the 2FA
+// code (cause RequiredSeparator, SPEC §35.3), as RequireChange. A password
+// set after before, the time of that sign-in, is left as it is.
+func (v *Vault) RequireSeparatorChange(a Account, kind string, before time.Time) error {
+	return v.require(a, kind, RequiredSeparator, "", before)
+}
+
+// require marks the password of kind as one that must be changed; with
+// before, only a password set no later.
+func (v *Vault) require(a Account, kind, cause, by string, before time.Time) error {
 	required := false
-	err := v.editFlags(a.Key, kind, func(f *passwordFlags, _ time.Time, _ bool) bool {
-		if f.Required != "" {
+	err := v.editFlags(a.Key, kind, func(f *passwordFlags, set time.Time, _ bool) bool {
+		if f.Required != "" || !before.IsZero() && set.After(before) {
 			return false
 		}
-		f.Required, required = RequiredAdmin, true
+		f.Required, required = cause, true
 		return true
 	})
 	if err != nil {
 		return err
 	}
 	if required {
-		v.mustChange(a, kind, RequiredAdmin, by)
+		v.mustChange(a, kind, cause, by)
 	}
 	return nil
 }

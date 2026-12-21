@@ -2,6 +2,15 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 36a: роздільник `@`, перевірка стану вебконтейнера, «Ваші входи», версія 0.63.0 (2026-12-21)
+- Рішення власника за етапом 36 записано: `SPEC.md` §27.1, §35.1, §35.4, §35.5, §35.7; `docs/DECISIONS.md` 2026-12-21; поділ 36a–36f — у `TASKS.md`.
+- `totp.Readings`: рядок із `@` перед кодом має два прочитання; `vdir.localPassword` перебирає їх як одну спробу, відмова коштує хешів обох.
+- `vault.Policy.CheckOwn` — правило `separator` для власних паролів і паролів застосунків; наявний пароль із `@` наприкінці приймається раз і позначається «треба змінити» (`vault.RequiredSeparator`, `vaultState.endsWithSeparator`).
+- `aldap-web healthcheck` бере ім'я з власного сертифіката (`ownCertificate`), `base_url` не впливає.
+- Копія даних: `copySignins` (`cmd/aldap/privacycopy.go`) і `signinsTable` (`internal/privacy/copydoc.go`), записи дня зведено, до 5000 рядків.
+- Тести: `TestStage36a_Separator`, `TestStage36a_CopySignins`, `TestLocal_Separator`, `TestHealthcheck_OwnCertificate`, `TestCopy_SignIns`.
+- Далі: 36b — `second_factor` для `auth = "upstream"` (`internal/vdir/bind.go`, `internal/config/validate.go`).
+
 ## ТЗ після Stage 35 (2026-12-21) — лише документація
 - `SPEC.md` §35.7: сторінка користувача `vault` паролем каталогу (`[web.portal] password`); §18.2, §22.2, §31.2 — посилання на неї.
 - `SPEC.md` §27.3, §38.5: власна історія входів — у копії даних (закрито OPEN 35e).

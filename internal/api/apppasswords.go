@@ -29,7 +29,7 @@ type UserAppPassword struct {
 type PasswordMarks struct {
 	// Breached: found in the list of breached passwords at a sign-in.
 	Breached bool `json:"breached,omitempty"`
-	// Required is admin or breached: the password must be changed before
+	// Required is admin, breached or separator: the password must be changed before
 	// its next use.
 	Required string `json:"required,omitempty"`
 }

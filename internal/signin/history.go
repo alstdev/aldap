@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/netip"
 	"slices"
 	"sort"
@@ -342,7 +343,7 @@ func (q *Query) Match(r *events.Record) bool {
 	if q.Person() && !q.matchPerson(r) {
 		return false
 	}
-	first, last := span(r)
+	first, last := Span(r)
 	return (q.Since.IsZero() || !last.Before(q.Since)) && (q.Until.IsZero() || first.Before(q.Until))
 }
 
@@ -357,8 +358,8 @@ func (q *Query) matchPerson(r *events.Record) bool {
 	return r.AccountHash != "" && slices.Contains(q.Hashes, r.AccountHash)
 }
 
-// span is the time of the first and the last sign-in of a record.
-func span(r *events.Record) (first, last time.Time) {
+// Span is the time of the first and the last sign-in of a record.
+func Span(r *events.Record) (first, last time.Time) {
 	first = r.Time
 	if first.IsZero() {
 		first, _ = time.Parse(time.RFC3339Nano, r.TS) //nolint:errcheck // a record without a time matches no period
@@ -405,6 +406,22 @@ func (h *History) Find(q Query) ([]events.Record, error) {
 	if q.Limit <= 0 {
 		q.Limit = 1000
 	}
+	var out []events.Record
+	err := h.Each(q, func(r *events.Record) bool {
+		out = append(out, *r)
+		return len(out) < q.Limit
+	})
+	if err != nil {
+		return nil, err
+	}
+	slices.Reverse(out)
+	return out, nil
+}
+
+// Each calls fn with every record that matches q, the newest first, until
+// fn returns false; q.Limit does not apply. The records not yet written
+// are included. fn may keep the record.
+func (h *History) Each(q Query, fn func(r *events.Record) bool) error {
 	from, to := "", ""
 	if !q.Since.IsZero() {
 		from = timeKey(q.Since.Add(-joinSpan))
@@ -415,17 +432,11 @@ func (h *History) Find(q Query) ([]events.Record, error) {
 	h.mu.Lock()
 	pending := make(map[string]events.Record, len(h.pending))
 	for k, r := range h.pending {
-		pending[k] = *r
+		c := *r
+		c.Data = maps.Clone(r.Data) // Note counts on in the record
+		pending[k] = c
 	}
 	h.mu.Unlock()
-	var out []events.Record
-	seen := map[string]bool{}
-	take := func(key string, r events.Record) {
-		if q.Match(&r) {
-			out = append(out, r)
-		}
-		seen[key] = true
-	}
 	// The records waiting for the store are the newest: they go first.
 	keys := make([]string, 0, len(pending))
 	for k := range pending {
@@ -436,33 +447,25 @@ func (h *History) Find(q Query) ([]events.Record, error) {
 	slices.Sort(keys)
 	slices.Reverse(keys)
 	for _, k := range keys {
-		if len(out) >= q.Limit {
-			break
-		}
-		take(k, pending[k])
-	}
-	if len(out) < q.Limit {
-		err := h.st.ForEachRange(store.BucketSigninHistory, from, to, true, func(key string, v []byte) error {
-			if _, ok := pending[key]; ok || seen[key] {
-				return nil
-			}
-			var r events.Record
-			if err := json.Unmarshal(v, &r); err != nil {
-				return fmt.Errorf("sign-in history: record %s: %w", key, err)
-			}
-			r.Time, _ = time.Parse(time.RFC3339Nano, r.TS) //nolint:errcheck // a record without a time matches no period
-			take(key, r)
-			if len(out) >= q.Limit {
-				return store.ErrStop
-			}
+		r := pending[k]
+		if q.Match(&r) && !fn(&r) {
 			return nil
-		})
-		if err != nil {
-			return nil, err
 		}
 	}
-	slices.Reverse(out)
-	return out, nil
+	return h.st.ForEachRange(store.BucketSigninHistory, from, to, true, func(key string, v []byte) error {
+		if _, ok := pending[key]; ok {
+			return nil
+		}
+		var r events.Record
+		if err := json.Unmarshal(v, &r); err != nil {
+			return fmt.Errorf("sign-in history: record %s: %w", key, err)
+		}
+		r.Time, _ = time.Parse(time.RFC3339Nano, r.TS) //nolint:errcheck // a record without a time matches no period
+		if q.Match(&r) && !fn(&r) {
+			return store.ErrStop
+		}
+		return nil
+	})
 }
 
 // pruneBatch bounds the records one transaction deletes.

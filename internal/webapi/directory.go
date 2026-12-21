@@ -76,6 +76,9 @@ const (
 	CauseExpired  = "expired"
 	CauseAdmin    = "admin"
 	CauseBreached = "breached"
+	// CauseSeparator: it ends with the separator of the 2FA code (SPEC
+	// §35.3); never a console password.
+	CauseSeparator = "separator"
 )
 
 // causeOf is the cause of a sign-in result: CauseExpired when expired.

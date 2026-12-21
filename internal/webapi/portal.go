@@ -113,7 +113,7 @@ type UserSignIn struct {
 	// Expired marks a Required password whose age ended (SPEC §31.9).
 	Expired bool
 	// Cause is why a Required password must be changed (CauseExpired,
-	// CauseAdmin, CauseBreached; SPEC §31.9); "" for a password that
+	// CauseAdmin, CauseBreached, CauseSeparator; SPEC §31.9); "" for a password that
 	// breaks the policy (SPEC §26.3). Expired implies CauseExpired.
 	Cause string
 	// Then is the step after StepTOTP: StepSetPassword for the first own

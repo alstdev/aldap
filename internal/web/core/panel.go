@@ -201,7 +201,7 @@ type UserCard struct {
 type PasswordMarks struct {
 	// Breached: found in the list of breached passwords at a sign-in.
 	Breached bool `json:"breached,omitempty"`
-	// Required is CauseAdmin or CauseBreached: the password must be
+	// Required is CauseAdmin, CauseBreached or CauseSeparator: the password must be
 	// changed before its next use.
 	Required string `json:"required,omitempty"`
 }

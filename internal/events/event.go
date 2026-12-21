@@ -83,7 +83,7 @@ const (
 	// profile, never the password; once per password.
 	PasswordBreached = "password_breached"
 	// PasswordMustChange reports a password that must be changed before
-	// anything else: the kind, the cause (admin, breached) and the
+	// anything else: the kind, the cause (admin, breached, separator) and the
 	// administrator.
 	PasswordMustChange = "password_must_change"
 	// BreachedPasswordsFound is the only notice of breached passwords for

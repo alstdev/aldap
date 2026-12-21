@@ -764,7 +764,7 @@ components:
                 imported: { type: boolean, description: "still the hash of another directory, replaced at the first sign-in" }
                 must_change: { type: boolean, description: "it breaks the password policy or is breached; the user page asks for a new one" }
                 breached: { type: boolean, description: found in the list of breached passwords at a sign-in (SPEC §31.9) }
-                required: { type: string, enum: [admin, breached], description: the password must be changed before its next use }
+                required: { type: string, enum: [admin, breached, separator], description: the password must be changed before its next use }
             moved: { type: boolean, description: "a user moved from another directory (standalone)" }
             capture_until: { type: string, format: date-time, description: "for a moved user without a password while passwords are kept at sign-in: until then" }
             app_passwords: { type: array, items: { $ref: "#/components/schemas/UserAppPassword" }, description: "passwords of the applications of the account; absent without one (SPEC §31.5)" }
@@ -885,7 +885,7 @@ components:
       description: "the marks of one password (SPEC §31.9); console_password of a card is absent without a console password"
       properties:
         breached: { type: boolean, description: found in the list of breached passwords at a sign-in; a new password clears it }
-        required: { type: string, enum: [admin, breached], description: "the password must be changed before its next use: asked for by an administrator or found in the list of breached passwords" }
+        required: { type: string, enum: [admin, breached, separator], description: "the password must be changed before its next use: asked for by an administrator, found in the list of breached passwords, or it ends with the separator of the 2FA code" }
     RequireChange:
       type: object
       required: [kind]
@@ -962,7 +962,7 @@ components:
         last: { type: string, format: date-time, description: the last sign-in with it; absent before the first }
         unused: { type: boolean, description: the profile no longer takes passwords of applications or is gone }
         breached: { type: boolean, description: found in the list of breached passwords at a sign-in (SPEC §31.9) }
-        required: { type: string, enum: [admin, breached], description: the password must be changed before its next use }
+        required: { type: string, enum: [admin, breached, separator], description: the password must be changed before its next use }
     ProfileView:
       description: The page of an application; no secret and no password.
       allOf:
@@ -1466,7 +1466,7 @@ components:
         step: { type: string, enum: ["", totp, set_password, notice], description: "what the session waits for; empty when it is signed in" }
         required: { type: boolean, description: "a set_password step of a password that must be changed, not of a first own password" }
         expired: { type: boolean, description: "a required password whose age ended (SPEC §31.9): applications no longer accept it" }
-        cause: { type: string, enum: [expired, admin, breached], description: "with required: the age ended, an administrator asked for a change, or the password was found in the list of breached passwords; applications no longer accept it in each case; absent for a password that must be changed after it was moved (SPEC §26.3)" }
+        cause: { type: string, enum: [expired, admin, breached, separator], description: "with required: the age ended, an administrator asked for a change, the password was found in the list of breached passwords, or it ends with the separator of the 2FA code; applications no longer accept it in each case; absent for a password that must be changed after it was moved (SPEC §26.3)" }
         expires: { type: string, format: date-time, description: when the session ends if no further call is made }
     PortalLogin:
       description: The only answers that carry the session identifier and its CSRF token.
@@ -1563,7 +1563,7 @@ components:
         password_expires: { type: string, format: date-time, description: "when the age of the password ends; absent without a password or a limit (SPEC §31.9)" }
         age: { type: string, enum: [ok, expiring, expired], description: "expired: the application no longer accepts the password; a new one is set or generated" }
         breached: { type: boolean, description: found in the list of breached passwords at a sign-in (SPEC §31.9) }
-        required: { type: string, enum: [admin, breached], description: "the application no longer accepts the password; a new one is set or generated" }
+        required: { type: string, enum: [admin, breached, separator], description: "the application no longer accepts the password; a new one is set or generated" }
     PortalAppPasswordRequest:
       type: object
       required: [profile, current]
@@ -1961,7 +1961,7 @@ components:
         code: { type: string, enum: [policy] }
         rules:
           type: array
-          items: { type: string, enum: [min_length, max_length, require_upper, require_lower, require_digit, require_symbol, ascii_only, encoding, deny_username, breached, history, main_password] }
+          items: { type: string, enum: [min_length, max_length, require_upper, require_lower, require_digit, require_symbol, ascii_only, encoding, deny_username, separator, breached, history, main_password] }
     WebOverview:
       type: object
       required: [mode, version, upstreams, replicas, store, blocks, locks, lock_accounts, lock_addresses, users, guard_percent, apps, events, warnings]

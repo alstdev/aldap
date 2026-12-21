@@ -70,7 +70,10 @@ key  = "/run/secrets/web_key.pem"
 The pages are served over HTTPS only. There are two ways.
 
 **Own certificate.** With `tls.cert` and `tls.key` the listener speaks TLS itself (TLS 1.2 and
-later). `trusted_proxies` may stay empty.
+later). `trusted_proxies` may stay empty. The certificate needs the name its clients connect to: the
+host of `base_url` when browsers connect to the container directly, or the name of the container or
+service when a reverse proxy connects to it. The name is in `subjectAltName`; a certificate with
+neither a DNS name nor an IP address there fails the health check.
 
 **Behind a reverse proxy.** Without `tls.*` the listener speaks HTTP and `trusted_proxies` is
 required. A request is served only when its connection comes from an address of `trusted_proxies`
@@ -173,7 +176,10 @@ container adds none and removes none.
 address the listener is bound to when `listen` names one address. Every other address gets 404.
 `aldap-web healthcheck` reads the same configuration as the server, makes this request and ends
 with 0 or 1; it needs no shell and no other program, so it is the health check of the image. With
-an own certificate it trusts only the certificate of `tls.cert`.
+an own certificate it accepts only a server that presents the certificate of `tls.cert`, byte for
+byte. The name to check comes from that certificate (its first DNS name, else its first IP
+address); `base_url` and `allowed_hosts` play no part. After the certificate file is replaced, the
+check fails until the server is restarted with the new one.
 
 The answer says that the listener works. It does not say that the core answers: without the core
 the panel starts, writes a warning to the log and shows «The service is not available right now» on its pages.

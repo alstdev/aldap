@@ -143,6 +143,14 @@ func (v *vaultState) signedIn(key, name, kind string, password []byte) {
 	v.checkSignIn(vault.Account{Key: key, Name: name}, kind, password, false)
 }
 
+// endsWithSeparator is vdir.LocalOptions.EndsWithSeparator: the password
+// must be changed before its next use (SPEC §35.3).
+func (v *vaultState) endsWithSeparator(key, name, kind string) {
+	if err := v.pw.RequireSeparatorChange(vault.Account{Key: key, Name: name}, kind, vaultClock()); err != nil {
+		v.logger().Warn("password that ends with the separator of the 2FA code not marked", "kind", kind, "err", err)
+	}
+}
+
 // passwordRequired reports that the password of kind of the account key
 // must be changed before anything else (SPEC §31.9); a password that
 // cannot be read is not: its check answers for it.

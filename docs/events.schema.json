@@ -585,7 +585,7 @@
             "additionalProperties": false,
             "properties": {
               "kind": { "enum": ["main", "console", "app"] },
-              "cause": { "enum": ["admin", "breached"] },
+              "cause": { "enum": ["admin", "breached", "separator"] },
               "by": { "type": "string", "minLength": 1 }
             }
           }

@@ -55,6 +55,12 @@ is one HTML file without scripts, styles or external resources, kept encrypted i
 `copy_available_days`. The person downloads it once with the password and the 2FA code; the copy
 of a written request is downloaded by the administrator.
 
+The section «Your sign-ins» of the copy lists the sign-in history of this person within
+`privacy.signin_history_days`: the time, the application, the address, the result, the reason of a
+refusal and where a lock applied. Equal records of one day are one line with their count. With `0`
+the section says that the history is not kept. A copy holds at most 5000 lines, the newest ones;
+the others are found with `aldapctl events --account <name>`.
+
 ## Log of actions with personal data
 
 The core records collecting, changes, views of the card of a user, selections of the sign-in

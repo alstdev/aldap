@@ -211,6 +211,7 @@ func (h *Handler) buildNew(base *page, action, username, code string) newPage {
 	if pol.DenyUsername {
 		p.Notes = append(p.Notes, p.T("portal.new.note.username"))
 	}
+	p.Notes = append(p.Notes, p.T("portal.new.note.separator"))
 	if pol.History > 0 {
 		p.Notes = append(p.Notes, p.N("portal.new.note.history", pol.History))
 	}
@@ -266,7 +267,7 @@ func (p *newPage) typed(r *http.Request) (string, bool) {
 // refusalKeys are the messages for the rules the page does not list as
 // items.
 var refusalKeys = map[string]string{
-	core.RuleEncoding: "portal.new.error.encoding", core.RuleUsername: "portal.new.error.username",
+	core.RuleEncoding: "portal.new.error.encoding", core.RuleUsername: "portal.new.error.username", core.RuleSeparator: "portal.new.error.separator",
 	core.RuleBreached: "portal.new.error.breached", core.RuleHistory: "portal.new.error.history",
 	core.RuleMainPassword: "portal.apps.own.error_main",
 }
@@ -305,7 +306,7 @@ func (p *newPage) refusedBy(err error) {
 		p.Error = p.N("portal.new.error.max_length", p.info.Policy.MaxLength)
 	default:
 		p.Error = p.T("portal.new.error.refused")
-		for _, name := range []string{core.RuleEncoding, core.RuleUsername, core.RuleBreached, core.RuleHistory, core.RuleMainPassword} {
+		for _, name := range []string{core.RuleEncoding, core.RuleUsername, core.RuleSeparator, core.RuleBreached, core.RuleHistory, core.RuleMainPassword} {
 			if broken[name] {
 				p.Error = p.T(refusalKeys[name])
 				break
@@ -350,6 +351,7 @@ func (h *Handler) firstPassword(w http.ResponseWriter, r *http.Request, who core
 // gives.
 var requiredKeys = map[string]string{
 	core.CauseExpired: "portal.new.expired", core.CauseAdmin: "portal.new.required_admin", core.CauseBreached: "portal.new.required_breached",
+	core.CauseSeparator: "portal.new.required_separator",
 }
 
 // requiredKey is the text of why a password must be changed; without a

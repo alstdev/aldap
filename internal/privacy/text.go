@@ -133,8 +133,15 @@ func (c *catalog) t(key string, args ...string) string {
 	return fill(text, args)
 }
 
-// n returns the plural form of a key for n; {n} is the number.
-func (c *catalog) n(key string, n int) string {
+// has reports a text of the key.
+func (c *catalog) has(key string) bool {
+	_, ok := c.texts[key]
+	return ok
+}
+
+// n returns the plural form of a key for n; {n} is the number, args fill
+// the other placeholders as in t.
+func (c *catalog) n(key string, n int, args ...string) string {
 	forms, ok := c.plurals[key]
 	if !ok {
 		return "⟦" + key + "⟧"
@@ -143,7 +150,7 @@ func (c *catalog) n(key string, n int) string {
 	if !ok {
 		text = forms["other"]
 	}
-	return fill(text, []string{"n", strconv.Itoa(n)})
+	return fill(text, append([]string{"n", strconv.Itoa(n)}, args...))
 }
 
 // period writes a number of days, in years when it is a whole number of

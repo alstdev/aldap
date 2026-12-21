@@ -183,7 +183,7 @@ func renderCopy(lang string, d *CopyData, r *Request, reqs []Request, acks []Ack
 		}
 		v.Lists = append(v.Lists, t)
 	}
-	v.Lists = append(v.Lists, c.requestsTable(r, reqs), c.acksTable(acks), c.logTable(d.Entries, labels))
+	v.Lists = append(v.Lists, c.requestsTable(r, reqs), c.acksTable(acks), c.signinsTable(d), c.logTable(d.Entries, labels))
 	var buf bytes.Buffer
 	if err := copyTemplate.Execute(&buf, &v); err != nil {
 		return nil, err
@@ -274,6 +274,69 @@ func (c *catalog) acksTable(acks []Ack) copyTable {
 	}
 	return t
 }
+
+// signinsTable lists the sign-ins of the person within the term of the
+// history, the oldest first; without a history it says so.
+func (c *catalog) signinsTable(d *CopyData) copyTable {
+	t := copyTable{Title: c.t("copy.signins"), None: c.t("copy.signins_none")}
+	if d.SigninDays <= 0 {
+		t.None = c.t("copy.signins_off")
+		return t
+	}
+	t.Note = c.t("copy.signins_text", "period", c.period(d.SigninDays))
+	if d.SigninsCut {
+		t.Note += " " + c.t("copy.signins_cut")
+	}
+	for _, k := range []string{"when", "app", "address", "result", "details", "scope"} {
+		t.Cols = append(t.Cols, c.t("copy.col."+k))
+	}
+	sorted := slices.Clone(d.SignIns)
+	slices.SortStableFunc(sorted, func(a, b CopySignin) int { return a.First.Compare(b.First) })
+	for i := range sorted {
+		s := &sorted[i]
+		app := s.App
+		if app == "" && (s.Page == SigninPagePortal || s.Page == SigninPageConsole) {
+			app = c.t("copy.signin_page." + s.Page)
+		}
+		t.Rows = append(t.Rows, copyRow{Cells: []string{c.dayTime(s.First), app, s.Address, c.t("copy.signin_result." + s.Result), c.signinDetails(s), c.signinScope(s)}})
+	}
+	return t
+}
+
+// signinDetails is why a sign-in was refused, the end of a lock and how
+// many equal records of the day the entry joins.
+func (c *catalog) signinDetails(s *CopySignin) string {
+	var parts []string
+	if s.Reason != "" {
+		text := s.Reason
+		if key := "copy.signin_reason." + s.Reason; c.has(key) {
+			text = c.t(key)
+		}
+		parts = append(parts, text)
+	}
+	if s.Until != nil {
+		parts = append(parts, c.t("copy.signins_until", "time", c.dayTime(*s.Until)))
+	}
+	if s.Count > 1 {
+		parts = append(parts, c.n("copy.signins_count", s.Count, "time", clock(s.Last)))
+	}
+	return strings.Join(parts, "; ")
+}
+
+func (c *catalog) signinScope(s *CopySignin) string {
+	switch s.Scope {
+	case SigninScopeAll, SigninScopeDirectory:
+		return c.t("copy.signin_scope." + s.Scope)
+	case SigninScopeApp:
+		return s.App
+	}
+	return ""
+}
+
+// clock writes the time of the day, dayTime the day and the time.
+func clock(t time.Time) string { return t.Local().Format("15:04") }
+
+func (c *catalog) dayTime(t time.Time) string { return c.date(t) + ", " + clock(t) }
 
 // logTable lists the actions with the data of the person, the oldest
 // first: the day, the action and the purpose, never who acted.

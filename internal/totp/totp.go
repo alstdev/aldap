@@ -166,10 +166,29 @@ func Verify(secret []byte, code string, now time.Time, last uint64) (step uint64
 	return step, ok
 }
 
+// Separator may stand between the password and the code of a bind
+// password (SPEC §35.3): «password@123456» reads as «password123456». It
+// is fixed, not a setting.
+const Separator = '@'
+
+// Readings returns the own passwords the part before the code may stand
+// for (SPEC §35.3), in the order they are tried: without the separator at
+// its end, then as typed, for a password that itself ends with it. One
+// reading without a separator, or when nothing is left before it. The
+// readings alias password.
+func Readings(password []byte) [][]byte {
+	n := len(password) - 1
+	if n < 1 || password[n] != Separator {
+		return [][]byte{password}
+	}
+	return [][]byte{password[:n], password}
+}
+
 // SplitPassword splits the bind password of a profile with second_factor =
-// "totp" (SPEC §19.3): the own password followed by the six digits of the
-// code, without a separator. ok is false when the string does not end in
-// six digits or leaves no password. password aliases b.
+// "totp" (SPEC §19.3): the password followed by the six digits of the
+// code; a separator between them stays with the password (Readings). ok is
+// false when the string does not end in six digits or leaves no password.
+// password aliases b.
 func SplitPassword(b []byte) (password []byte, code string, ok bool) {
 	if len(b) <= Digits {
 		return nil, "", false

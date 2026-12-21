@@ -134,6 +134,26 @@ func TestNewSecret(t *testing.T) {
 	}
 }
 
+// SPEC §35.3: a separator before the code may be part of the password.
+func TestReadings(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string][]string{
+		"secret": {"secret"}, "secret@": {"secret", "secret@"}, "secret@@": {"secret@", "secret@@"},
+		"a@b": {"a@b"}, "@": {"@"}, "": {""}, "@x": {"@x"}, "пароль@": {"пароль", "пароль@"},
+	} {
+		got := Readings([]byte(in))
+		if len(got) != len(want) {
+			t.Errorf("Readings(%q) = %q, want %q", in, got, want)
+			continue
+		}
+		for i := range got {
+			if string(got[i]) != want[i] {
+				t.Errorf("Readings(%q)[%d] = %q, want %q", in, i, got[i], want[i])
+			}
+		}
+	}
+}
+
 func TestSplitPassword(t *testing.T) {
 	tests := []struct {
 		in       string

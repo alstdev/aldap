@@ -817,7 +817,7 @@ func (d *daemon) withStore(name string, p *config.Profile, o vdir.Options) vdir.
 			o.Access = &vdir.AccessOptions{Own: true, Keys: ownKeys}
 			o.Local = &vdir.LocalOptions{Passwords: v.pw, Transition: func() time.Time { return time.Time{} }, Capture: d.capturer(), Change: d.passwordChanger(),
 				Activity: func(key string) { v.touch(key, false) }, Expired: v.passwordExpired, MustChange: v.passwordRequired,
-				SignedIn: v.signedIn, Shadow: v.shadowAge(name, p.Password)}
+				SignedIn: v.signedIn, EndsWithSeparator: v.endsWithSeparator, Shadow: v.shadowAge(name, p.Password)}
 			return o
 		case v.vaultMode():
 			up, keys := p.Upstream, v.keys
@@ -829,7 +829,7 @@ func (d *daemon) withStore(name string, p *config.Profile, o vdir.Options) vdir.
 			pw, configured := v.pw, p.Transition()
 			o.Local = &vdir.LocalOptions{Passwords: pw, Transition: func() time.Time { return pw.Transition(name, configured) },
 				Activity: func(key string) { v.touch(key, false) }, Expired: v.passwordExpired, MustChange: v.passwordRequired,
-				SignedIn: v.signedIn, Shadow: v.shadowAge(name, p.Password)}
+				SignedIn: v.signedIn, EndsWithSeparator: v.endsWithSeparator, Shadow: v.shadowAge(name, p.Password)}
 		}
 	}
 	return o

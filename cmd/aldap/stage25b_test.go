@@ -146,7 +146,7 @@ func TestStage25b_GeneratorMeetsPolicy(t *testing.T) {
 				t.Errorf("%s: the fields hold %q and %q", name, p, repeat)
 				continue
 			}
-			if broken := c.pol.Check([]byte(p), []string{username}); len(broken) != 0 {
+			if broken := c.pol.CheckOwn([]byte(p), []string{username}); len(broken) != 0 {
 				t.Errorf("%s: the core refuses the generated password %q: %v", name, p, broken)
 			}
 			switch {

@@ -16,6 +16,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"aldap/internal/totp"
 )
 
 // Policy is the password policy in force.
@@ -87,6 +89,7 @@ const (
 	RuleASCII     Rule = "ascii_only"
 	RuleEncoding  Rule = "encoding"
 	RuleUsername  Rule = "deny_username"
+	RuleSeparator Rule = "separator"
 	RuleBreached  Rule = "breached"
 	RuleHistory   Rule = "history"
 )
@@ -141,6 +144,21 @@ func (p Policy) Check(password []byte, names []string) []Rule {
 		out = append(out, RuleUsername)
 	}
 	return out
+}
+
+// CheckOwn is Check for a password work applications take: besides the
+// policy it must not end with the separator of the password and the 2FA
+// code (RuleSeparator, SPEC §35.3), whatever the policy says.
+func (p Policy) CheckOwn(password []byte, names []string) []Rule {
+	out := p.Check(password, names)
+	if endsWithSeparator(password) {
+		out = append(out, RuleSeparator)
+	}
+	return out
+}
+
+func endsWithSeparator(password []byte) bool {
+	return len(password) > 0 && password[len(password)-1] == totp.Separator
 }
 
 // classes reports which kinds of characters the password has and whether

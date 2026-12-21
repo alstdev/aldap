@@ -374,7 +374,7 @@ func (v *Vault) replaceImported(ctx context.Context, key string, r *passwordReco
 	}
 	must := false
 	if pol, err := v.Policy(); err == nil {
-		must = len(pol.Check(password, r.Names)) > 0
+		must = len(pol.CheckOwn(password, r.Names)) > 0
 	} else {
 		must = true
 	}

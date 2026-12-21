@@ -72,6 +72,8 @@ func markNote(cat *ui.Catalog, m core.PasswordMarks) string {
 		return cat.T("user.password.required_admin")
 	case m.Required == core.CauseBreached:
 		return cat.T("user.password.required_breached")
+	case m.Required == core.CauseSeparator:
+		return cat.T("user.password.required_separator")
 	case m.Breached:
 		return cat.T("user.password.breached_note")
 	}

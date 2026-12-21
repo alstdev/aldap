@@ -28,6 +28,7 @@ const (
 	RuleASCII     = "ascii_only"
 	RuleEncoding  = "encoding"
 	RuleUsername  = "deny_username"
+	RuleSeparator = "separator"
 	RuleBreached  = "breached"
 	RuleHistory   = "history"
 	// RuleMainPassword refuses a password of an application that is the
@@ -75,7 +76,7 @@ type PortalSession struct {
 	// Expired marks a Required password whose age ended.
 	Expired bool `json:"expired,omitempty"`
 	// Cause says why a Required password must be changed: CauseExpired,
-	// CauseAdmin or CauseBreached; "" for a password moved from another
+	// CauseAdmin, CauseBreached or CauseSeparator; "" for a password moved from another
 	// directory.
 	Cause   string    `json:"cause,omitempty"`
 	Expires time.Time `json:"expires"`
@@ -86,6 +87,8 @@ const (
 	CauseExpired  = "expired"
 	CauseAdmin    = "admin"
 	CauseBreached = "breached"
+	// CauseSeparator: it ends with the separator of the 2FA code.
+	CauseSeparator = "separator"
 )
 
 // PortalLogin is a new session of the user page; Session and CSRF are

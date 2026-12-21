@@ -297,8 +297,8 @@
     return false;
   }
   // chars returns length characters with every class among them. A draw
-  // that lacks a class is thrown away as a whole, so no position is
-  // more predictable than another.
+  // that lacks a class or ends with @, the separator of a password and a
+  // 2FA code, is thrown away as a whole.
   function generateChars(length) {
     var all = genUpper + genLower + genDigits + genSymbols;
     for (;;) {
@@ -306,7 +306,7 @@
       for (var i = 0; i < length; i++) {
         out += pick(all);
       }
-      if (hasOneOf(out, genUpper) && hasOneOf(out, genLower) && hasOneOf(out, genDigits) && hasOneOf(out, genSymbols)) {
+      if (hasOneOf(out, genUpper) && hasOneOf(out, genLower) && hasOneOf(out, genDigits) && hasOneOf(out, genSymbols) && out.charAt(out.length - 1) !== '@') {
         return out;
       }
     }

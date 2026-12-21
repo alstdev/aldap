@@ -821,6 +821,7 @@ every broken one.
 | `require_upper`, `require_lower`, `require_digit`, `require_symbol` | `true` | same as the key |
 | `ascii_only` | `true`: printable ASCII only. `false`: any valid UTF-8 (`encoding` for invalid bytes) | `ascii_only` |
 | `deny_username` | `true`: the password must not contain the account name or the part of the UPN (mail) before `@`, ignoring case; names shorter than three characters are not looked for | `deny_username` |
+| — | always: the password does not end with `@`, the separator of the 2FA code | `separator` |
 | `history` | 5 (0–24): the new password differs from the last `history` passwords, the one in force included | `history` |
 | `breached_file` | — : a file with one password or one SHA-1 (40 hex digits, optionally `:count`) per line, at most 256 MiB, kept in memory as sorted digests | `breached` |
 | `breached_check` | `""`; `"off"` refuses the list explicitly (warned) | — |
@@ -1074,7 +1075,11 @@ name and the code of the link. `[vault.link]`: `ttl` (30 minutes; 5 minutes–72
 ### 2FA for applications
 
 `profile.<name>.second_factor = "totp"` (needs `auth = "local"`): the client sends the password
-followed by the six digits of the code as the bind password. Codes follow RFC 6238 (HMAC-SHA1, six
+followed by the six digits of the code as the bind password, with or without the sign `@` between
+them: `password@123456` and `password123456` are the same sign-in. The sign is fixed in the code. A
+password that itself ends with `@` is no longer accepted as a new one; an older one signs in once
+and must then be changed (event `password_must_change`, cause `separator`). Both readings are one
+attempt for the limits, and a refusal costs the hashes of both. Codes follow RFC 6238 (HMAC-SHA1, six
 digits, 30-second steps); the steps before and after the current one are accepted, and a step is
 accepted once (the last used step is kept in the store, so a restart does not bring a code back).
 

@@ -3,6 +3,7 @@ package vdir
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -439,6 +440,100 @@ func TestLocal_TOTP(t *testing.T) {
 	defer fl.mu.Unlock()
 	if fl.scope != "app\x00"+c.ClientIP() || fl.bound != ownPW+"123456" || fl.window != 5*time.Minute {
 		t.Fatalf("code check: scope %q bound %q window %s", fl.scope, fl.bound, fl.window)
+	}
+}
+
+// TestLocal_Separator is TESTING.md 302: with 2FA both ways to write the
+// password and the code are accepted; a password that ends with the
+// separator is accepted and reported as one to change; every refusal
+// costs the same hashes, and the readings are one attempt.
+func TestLocal_Separator(t *testing.T) {
+	const atPW = ownPW + "@"
+	type marked struct{ key, name, kind string }
+	for _, tc := range []struct {
+		mode  string
+		kind  string
+		own   bool
+		costs int // hash computations of one reading
+	}{
+		{config.PasswordMain, vault.AgeMain, true, 1},
+		{config.PasswordPerProfile, vault.AgeApp("app"), false, 1},
+		{config.PasswordMainOrProfile, vault.AgeApp("app"), false, 2},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			f, fl := localFixture(t, func(p *config.Profile) { p.SecondFactor, p.Password = "totp", tc.mode })
+			var got []marked
+			f.d.o.Local.EndsWithSeparator = func(key, name, kind string) { got = append(got, marked{key, name, kind}) }
+			alice, bob := f.key(t, "alice.adams"), f.key(t, "bob.brown")
+			set := func(key, pw string) {
+				if tc.own {
+					fl.pw[key] = pw
+				} else {
+					fl.app[key+"/app"] = pw
+				}
+			}
+			set(alice, ownPW)
+			set(bob, atPW)
+			fl.code[alice], fl.code[bob] = "123456", "123456"
+			fl.hashes()
+			one, both := tc.costs, 2*tc.costs
+			for _, c := range []struct {
+				name, bind, pw string
+				reason         upstream.Reason
+				hashes         int // of a refusal; 0 = accepted
+				marked         bool
+			}{
+				{"no separator", "alice.adams", ownPW + "123456", "", 0, false},
+				{"separator", "alice.adams", ownPW + "@123456", "", 0, false},
+				{"two separators", "alice.adams", ownPW + "@@123456", upstream.ReasonInvalidPassword, both, false},
+				{"wrong password", "alice.adams", "wrong123456", upstream.ReasonInvalidPassword, one, false},
+				{"wrong password, separator", "alice.adams", "wrong@123456", upstream.ReasonInvalidPassword, both, false},
+				{"separator, wrong code", "alice.adams", ownPW + "@654321", upstream.ReasonTOTPInvalid, both, false},
+				{"unknown name, separator", "nobody", ownPW + "@123456", upstream.ReasonUnknownAccount, both, false},
+				{"no 2FA, separator", "dan.davis", ownPW + "@123456", upstream.ReasonTOTPNotEnrolled, both, false},
+				{"ends with it, no separator", "bob.brown", atPW + "123456", "", 0, true},
+				{"ends with it, separator", "bob.brown", atPW + "@123456", "", 0, false},
+				{"ends with it, wrong code", "bob.brown", atPW + "654321", upstream.ReasonTOTPInvalid, both, false},
+				{"ends with it, typed without it", "bob.brown", ownPW + "123456", upstream.ReasonInvalidPassword, one, false},
+			} {
+				got = nil
+				res, reason, _ := f.bindAs(t, c.bind, c.pw)
+				if (res.Code == ldap.LDAPResultSuccess) != (c.hashes == 0) || reason != string(c.reason) {
+					t.Errorf("%s: %v %q, want %q", c.name, res, reason, c.reason)
+				}
+				checks, dummies := fl.hashes()
+				if c.hashes != 0 && checks+dummies != c.hashes {
+					t.Errorf("%s: %d hashes and %d placeholders, want %d together", c.name, checks, dummies, c.hashes)
+				}
+				if want := []marked{{bob, "bob.brown", tc.kind}}; c.marked && !slices.Equal(got, want) || !c.marked && len(got) != 0 {
+					t.Errorf("%s: marked %+v", c.name, got)
+				}
+			}
+		})
+	}
+	// Without 2FA the sign belongs to the password: one reading.
+	f, fl := localFixture(t)
+	fl.pw[f.key(t, "alice.adams")] = ownPW
+	if _, reason, _ := f.bindAs(t, "alice.adams", ownPW+"@"); reason != string(upstream.ReasonInvalidPassword) {
+		t.Errorf("a profile without 2FA took a separator: %q", reason)
+	}
+	if c, d := fl.hashes(); c+d != 1 {
+		t.Errorf("a profile without 2FA: %d hashes", c+d)
+	}
+	// Two readings of one bind are one failure of the account.
+	f, fl = localFixture(t, func(p *config.Profile) { p.SecondFactor = "totp" })
+	alice := f.key(t, "alice.adams")
+	fl.pw[alice], fl.code[alice] = ownPW, "123456"
+	f.d.o.Guard = testGuard(t, f.ev, func(c *config.Ratelimit) {
+		c.NegativeCacheTTL = 0
+		c.Account.MaxFailures = 3
+		c.IP.MaxFailures = 1000
+	})
+	for i := range 2 {
+		f.bindAs(t, "alice.adams", "wrong-"+strconv.Itoa(i)+"@123456")
+	}
+	if res := f.d.Bind(context.Background(), &listener.Conn{}, "alice.adams", []byte(ownPW+"@123456")); res.Code != ldap.LDAPResultSuccess {
+		t.Errorf("two failed binds locked the account at 3 failures: %v", res)
 	}
 }
 

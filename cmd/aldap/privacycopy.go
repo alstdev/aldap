@@ -10,10 +10,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"aldap/internal/api"
 	"aldap/internal/directory"
+	"aldap/internal/events"
 	"aldap/internal/privacy"
+	"aldap/internal/ratelimit"
+	"aldap/internal/signin"
 	"aldap/internal/vdir"
 )
 
@@ -135,7 +139,111 @@ func (d *daemon) copyData(_ context.Context, v *vaultState, r *privacy.Request) 
 	if out.Entries, err = d.dataEntries(v, p); err != nil {
 		return privacy.CopyData{}, err
 	}
+	if err := d.copySignins(v, &p, &out); err != nil {
+		return privacy.CopyData{}, vaultAPIError(err)
+	}
 	return out, nil
+}
+
+// maxCopySignins bounds the entries of the sign-in history in a copy, so
+// that the page can hand the file over.
+const maxCopySignins = 5000
+
+// copySignins fills the section «Your sign-ins» of the copy (SPEC §27.3,
+// §38.5): the records of the history of this person only, within
+// privacy.signin_history_days; the records of a day that differ in the
+// time only are one entry.
+func (d *daemon) copySignins(v *vaultState, p *person, out *privacy.CopyData) error {
+	if v.history == nil || !v.history.h.Kept() {
+		return nil
+	}
+	out.SigninDays = v.signinDays()
+	names := v.signinNames(privacy.Planned{Account: p.account, ID: p.key, DirID: p.dirID})
+	if ca := d.copyAccountOf(p.key); ca != nil {
+		names = addNames(names, signinNamesOf(&ca.acct)...)
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	q := signin.Query{Accounts: names, Hashes: d.signinHashes(names), Since: v.now().Add(-time.Duration(out.SigninDays) * 24 * time.Hour)}
+	type entryKey struct {
+		day string
+		privacy.CopySignin
+	}
+	seen := map[entryKey]int{}
+	return v.history.h.Each(q, func(r *events.Record) bool {
+		s, first, last, n := d.copySignin(r)
+		k := entryKey{day: first.Local().Format(time.DateOnly), CopySignin: s}
+		// A lock is an entry of its own: its end tells it from another.
+		if i, ok := seen[k]; ok && s.Until == nil {
+			e := &out.SignIns[i]
+			e.Count += n
+			if first.Before(e.First) {
+				e.First = first
+			}
+			if last.After(e.Last) {
+				e.Last = last
+			}
+			return true
+		}
+		if len(out.SignIns) >= maxCopySignins {
+			out.SigninsCut = true
+			return false
+		}
+		seen[k] = len(out.SignIns)
+		s.First, s.Last, s.Count = first, last, n
+		out.SignIns = append(out.SignIns, s)
+		return true
+	})
+}
+
+// copySignin is the entry of a record of the history without its times
+// and count, which it returns apart.
+func (d *daemon) copySignin(r *events.Record) (s privacy.CopySignin, first, last time.Time, n int) {
+	text := func(key string) string {
+		t, _ := r.Data[key].(string) //nolint:errcheck // "" for another type
+		return t
+	}
+	s = privacy.CopySignin{App: r.Profile, Address: r.ClientIP, Result: signin.ResultOf(r.Event)}
+	if p := d.cfg.Profiles[r.Profile]; p != nil && p.Title != "" {
+		s.App = p.Title
+	}
+	if r.Profile == "" {
+		s.Page = text("app")
+	}
+	switch s.Result {
+	case signin.ResultFail, signin.ResultBlocked:
+		s.Reason = r.Reason
+	case signin.ResultLock:
+		if t, err := time.Parse(time.RFC3339Nano, text("until")); err == nil {
+			s.Until = &t
+		}
+	}
+	switch scope := text("scope"); scope {
+	case ratelimit.ScopeAll, ratelimit.ScopeDirectory, ratelimit.ScopeApp:
+		s.Scope = scope
+	}
+	first, last = signin.Span(r)
+	n = 1
+	switch c := r.Data[signin.DataCount].(type) {
+	case int:
+		n = c
+	case float64:
+		n = int(c)
+	}
+	return s, first, last, n
+}
+
+// copyAccountOf is the account of the copies of the directory with this
+// key; nil for none.
+func (d *daemon) copyAccountOf(key string) *copyAccount {
+	accts := d.copyAccounts()
+	for i := range accts {
+		if accts[i].acct.Key() == key {
+			return &accts[i]
+		}
+	}
+	return nil
 }
 
 // copyAppPasswords lists the passwords of applications of the account for
@@ -254,14 +362,7 @@ func rdnOf(dn string) string {
 // directory: the account name, the sign-in name and the entry, and the
 // attributes the profiles give to applications, in their order.
 func (d *daemon) vaultCopyFields(key string, out *privacy.CopyData) {
-	var ca *copyAccount
-	accts := d.copyAccounts()
-	for i := range accts {
-		if accts[i].acct.Key() == key {
-			ca = &accts[i]
-			break
-		}
-	}
+	ca := d.copyAccountOf(key)
 	if ca == nil {
 		return
 	}

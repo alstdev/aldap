@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BurntSushi/toml"
 	"golang.org/x/crypto/ssh"
 
 	"aldap/internal/events"
@@ -56,6 +57,16 @@ func mockupCopy(lang string) (CopyData, *Request, []Request, []Ack) {
 		{Time: copyDay(2026, 12, 12), Action: ActChange, What: []string{"title"}, By: "a.admin", Purpose: PurposeRequest,
 			Request: &RequestRef{ID: "r2", Type: ReqRectify, Created: rectify}},
 		{Time: copyDay(2026, 12, 14), Action: ActView, By: "a.admin", Role: "admin", Purpose: PurposeAccount},
+	}
+	at := func(d, h, m int) time.Time { return time.Date(2026, 12, d, h, m, 0, 0, time.Local) }
+	end := at(15, 18, 22)
+	d.SigninDays = 90
+	d.SignIns = []CopySignin{ // the newest first, as the history gives them
+		{First: end, Last: end, Count: 1, App: "VPN", Result: "unlock", Scope: SigninScopeApp},
+		{First: at(15, 18, 7), Last: at(15, 18, 7), Count: 1, App: "VPN", Result: "lock", Scope: SigninScopeApp, Until: &end},
+		{First: at(15, 18, 5), Last: at(15, 18, 7), Count: 5, App: "VPN", Address: "198.51.100.7", Result: "fail", Reason: "invalid_password"},
+		{First: at(15, 8, 10), Last: at(15, 17, 40), Count: 12, App: "Mail", Address: "192.0.2.15", Result: "ok"},
+		{First: at(14, 9, 2), Last: at(14, 9, 2), Count: 1, Page: SigninPagePortal, Address: "192.0.2.15", Result: "ok"},
 	}
 	acks := []Ack{{Version: 4, At: copyDay(2026, 12, 14)}, {Version: 3, At: copyDay(2026, 10, 2)}}
 	return d, this, reqs, acks
@@ -183,6 +194,74 @@ func TestCopy_AppPasswords(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TESTING.md 401: without a history the section says so; one cut short
+// says that too; a reason and a scope read as texts.
+func TestCopy_SignIns(t *testing.T) {
+	t.Parallel()
+	at := copyDay(2026, 12, 10)
+	one := CopySignin{First: at, Last: at, Count: 1, Page: SigninPageConsole, Result: "blocked", Reason: "account_locked", Scope: SigninScopeAll}
+	for _, c := range []struct {
+		name, lang string
+		d          CopyData
+		want, not  []string
+	}{
+		{"not kept", LangEN, CopyData{SignIns: []CopySignin{one}}, []string{"Your sign-ins\nThe sign-in history is not kept."}, []string{"Lock scope", "Admin console"}},
+		{"none", LangUK, CopyData{SigninDays: 1}, []string{"строк зберігання — 1 день", "Входів немає."}, []string{"Де діє блокування"}},
+		{"cut", LangEN, CopyData{SigninDays: 365, SigninsCut: true, SignIns: []CopySignin{one}},
+			[]string{"kept for 1 year", "only the latest are listed", "10 Dec 2026, 10:00\nAdmin console\nSign-in refused\nThe account is locked\nAll applications"}, nil},
+		{"unknown reason", LangEN, CopyData{SigninDays: 90, SignIns: []CopySignin{{First: at, Last: at, Count: 1, App: "Mail", Result: "fail", Reason: "newer_reason"}}},
+			[]string{"Mail\nFailed sign-in\nnewer_reason"}, []string{"only the latest"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			this := &Request{ID: "r1", Account: "o.koval", Type: ReqCopy, Created: copyDay(2026, 12, 14)}
+			out, err := renderCopy(c.lang, &c.d, this, []Request{*this}, nil, Doc{}, copyDay(2026, 12, 16))
+			if err != nil {
+				t.Fatal(err)
+			}
+			text := strings.Join(copyLines(string(out)), "\n")
+			for _, want := range c.want {
+				if !strings.Contains(text, want) {
+					t.Errorf("no %q in\n%s", want, text)
+				}
+			}
+			for _, not := range append(c.not, "⟦") {
+				if strings.Contains(text, not) {
+					t.Errorf("%q in\n%s", not, text)
+				}
+			}
+		})
+	}
+}
+
+// The reasons of a refused sign-in read the same in the copy as in the
+// console: a reason added to one catalog is added to the other.
+func TestCopy_SigninReasons(t *testing.T) {
+	t.Parallel()
+	for _, lang := range Langs {
+		var web struct {
+			SignIns struct {
+				Reason map[string]string `toml:"reason"`
+			}
+		}
+		if _, err := toml.DecodeFile(filepath.Join("..", "web", "ui", "locales", lang+".toml"), &web); err != nil {
+			t.Fatal(err)
+		}
+		c, err := textsOf(lang)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(web.SignIns.Reason) == 0 {
+			t.Fatalf("%s: no reasons in the catalog of the console", lang)
+		}
+		for reason := range web.SignIns.Reason {
+			if !c.has("copy.signin_reason." + reason) {
+				t.Errorf("%s: no text of the reason %s in the copy", lang, reason)
+			}
+		}
 	}
 }
 

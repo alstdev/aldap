@@ -42,7 +42,7 @@ func (v *Vault) CapturePassword(ctx context.Context, a Account, password []byte)
 	}
 	must := true
 	if pol, err := v.Policy(); err == nil {
-		must = len(pol.Check(password, append([]string{a.Name}, a.Names...))) > 0
+		must = len(pol.CheckOwn(password, append([]string{a.Name}, a.Names...))) > 0
 	}
 	if v.config().Breached.Contains(password) {
 		must = true

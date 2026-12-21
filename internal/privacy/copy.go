@@ -74,6 +74,12 @@ type CopyData struct {
 	// SSH tells that the record keeps SSH keys; Keys lists them.
 	SSH  bool
 	Keys []CopyKey
+	// SigninDays is how many days the sign-in history is kept (SPEC
+	// §38.5), 0 when it is not; SignIns are the records of the person
+	// within them. SigninsCut tells that older ones did not fit.
+	SigninDays int
+	SignIns    []CopySignin
+	SigninsCut bool
 	// Entries are the entries of the log of the person, the history of
 	// the own directory included, with the requests they answer.
 	Entries []LogEntry
@@ -112,6 +118,39 @@ type CopyInactive struct {
 	Locked bool
 	Date   time.Time
 }
+
+// CopySignin is an entry of the sign-in history of the person: the
+// records of one day that differ in the time only. It never names who set
+// or removed a lock.
+type CopySignin struct {
+	// First and Last are the times of the first and the last of Count.
+	First, Last time.Time
+	Count       int
+	// App is the name of the application for people; empty for a sign-in
+	// to a page, which Page names.
+	App string
+	// Page is SigninPagePortal or SigninPageConsole.
+	Page    string
+	Address string
+	// Result is ok, fail, blocked, lock or unlock (signin.Results).
+	Result string
+	// Reason is why the sign-in was refused, a code of the events.
+	Reason string
+	// Until is the end of a lock.
+	Until *time.Time
+	// Scope is where a lock acts: SigninScopeAll, SigninScopeDirectory,
+	// SigninScopeApp (App names it), or empty.
+	Scope string
+}
+
+// Pages a person signs in to and the scopes of a lock.
+const (
+	SigninPagePortal     = "portal"
+	SigninPageConsole    = "admin"
+	SigninScopeAll       = "all"
+	SigninScopeDirectory = "directory"
+	SigninScopeApp       = "app"
+)
 
 // CopyKey is an SSH key: the type, the comment and when it was added.
 type CopyKey struct {

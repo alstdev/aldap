@@ -287,7 +287,7 @@ func (v *Vault) SetPasswordAfter(ctx context.Context, a Account, password []byte
 		return err
 	}
 	c := v.config()
-	rules := pol.Check(password, append([]string{a.Name}, a.Names...))
+	rules := pol.CheckOwn(password, append([]string{a.Name}, a.Names...))
 	if c.Breached.Contains(password) {
 		rules = append(rules, RuleBreached)
 	}
