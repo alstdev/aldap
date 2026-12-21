@@ -117,11 +117,10 @@ func accountNames(a *dirstate.Account) []string {
 // panelState is what the store, the limiter and the event buffer know
 // about the accounts at one moment.
 type panelState struct {
-	passwords, totps map[string]bool
-	links            map[string]vault.LinkInfo
-	locks            map[string]time.Time
-	logins           map[string]time.Time
-	failures         map[string]time.Time
+	userRecords
+	locks    map[string]time.Time
+	logins   map[string]time.Time
+	failures map[string]time.Time
 	// inactive holds the locks for inactivity by account key: "" for the
 	// account, else the profiles (SPEC §34).
 	inactive map[string][]string
@@ -137,22 +136,22 @@ type panelState struct {
 // panelState reads the state for the list of users. Without own
 // passwords (proxy mode, no store) those columns stay empty.
 func (c *controller) panelState(d *daemon) (*panelState, error) {
-	st := &panelState{passwords: map[string]bool{}, totps: map[string]bool{}, links: map[string]vault.LinkInfo{}, locks: map[string]time.Time{}, logins: map[string]time.Time{}, failures: map[string]time.Time{}}
+	st := &panelState{locks: map[string]time.Time{}, logins: map[string]time.Time{}, failures: map[string]time.Time{}}
 	if v := d.state.vault; v != nil && v.pw != nil {
 		if v.Locked() {
 			return nil, api.ErrStoreLocked
 		}
 		st.ownPasswords = true
 		var err error
-		if st.passwords, st.totps, st.links, err = userState(v); err != nil {
+		if st.userRecords, err = userState(v); err != nil {
 			return nil, err
 		}
 	}
 	if v := d.state.vault; v != nil && v.twofa != nil && d.asksCode() && !v.Locked() {
 		if v.pw == nil {
 			var err error
-			if st.totps, err = v.twofa.TOTPKeys(); err != nil {
-				return nil, vaultAPIError(err)
+			if st.userRecords, err = userState(v); err != nil {
+				return nil, err
 			}
 		}
 		st.codes = true
@@ -187,7 +186,8 @@ func (d *daemon) userRow(ca *copyAccount, st *panelState) webapi.UserRow {
 	a := &ca.acct
 	now := time.Now()
 	u := api.User{Account: a.Name(), Key: a.Key(), DN: a.DN, UPN: a.UPN, Profiles: ca.profiles, Access: api.AccessOK,
-		OwnPassword: st.passwords[a.Key()], TOTP: st.totps[a.Key()]}
+		OwnPassword: st.passwords[a.Key()], TOTP: st.totps[a.Key()],
+		Link: linkInfo(st.links, a.Key()), TOTPLink: linkInfo(st.totpLinks, a.Key())}
 	if v := d.state.vault; v != nil {
 		now = v.now()
 		u.Blocked = v.blocks.BlockedAccount(a)
@@ -202,9 +202,6 @@ func (d *daemon) userRow(ca *copyAccount, st *panelState) webapi.UserRow {
 	}
 	if t, ok := a.ExpiresAt(); ok {
 		u.Expires = &t
-	}
-	if l, ok := st.links[a.Key()]; ok {
-		u.Link = &api.UserLinkInfo{Purpose: l.Purpose, By: l.By, Created: l.Created, Expires: l.Expires}
 	}
 	row := webapi.UserRow{User: u, NoTOTP: st.codes && !u.TOTP && ca.lost == nil && d.needsCode(ca.profiles)}
 	if d.cfg.Server.Mode == "standalone" {
@@ -492,6 +489,9 @@ func (c *controller) UserCard(ctx context.Context, account string) (webapi.UserC
 		return webapi.UserCard{}, err
 	}
 	if err := d.passwordInfo(&out, &ca); err != nil {
+		return webapi.UserCard{}, err
+	}
+	if out.TOTPByLink, err = d.totpByLink(&ca); err != nil {
 		return webapi.UserCard{}, err
 	}
 	out.Checked = d.copyChecked(ca.profiles)

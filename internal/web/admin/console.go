@@ -35,6 +35,9 @@ type consoleView struct {
 const (
 	originLink = "link"
 	originSelf = "self"
+	// originUserLink is a link for connecting 2FA to an account without a
+	// role in the console.
+	originUserLink = "user_link"
 )
 
 // console fills the console sign-in of an account with a role. Without
@@ -71,6 +74,8 @@ func (h *Handler) console(r *http.Request, p *userPage, card *core.UserCard) {
 		v.App = p.T("account.app.linked")
 	case originSelf:
 		v.App = p.T("console.app.self")
+	case originUserLink:
+		v.App = p.T("console.app.user_link")
 	}
 	if a.Link != nil {
 		v.Link = p.T("admins.app.link", "time", cat.ClockOrDay(a.Link.Expires, p.Now))

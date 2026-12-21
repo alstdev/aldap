@@ -3,8 +3,9 @@ package webapi
 // This file: the calls of the user page (SPEC §22): the sign-in in two
 // steps, the first own password with a link or with the password of the
 // directory in the transition period, the change of the password and the
-// connection of 2FA. The page exists in vault mode only; standalone adds
-// the changes of the own entry (portaldir.go).
+// connection of 2FA. Without own passwords (server.mode = proxy) the page
+// connects the 2FA of the passwords of the directory (portaltotp.go);
+// standalone adds the changes of the own entry (portaldir.go).
 
 import (
 	"context"
@@ -79,6 +80,10 @@ type PortalInfo struct {
 	// Notice is the version of the data processing notice in force; 0
 	// when none is published (the page has no link to it).
 	Notice int `json:"notice"`
+	// OwnPasswords: people have own passwords here (vault, standalone).
+	// Without them the page only connects the 2FA of the passwords of the
+	// directory (SPEC §35.5).
+	OwnPasswords bool `json:"own_passwords"`
 	// Standalone: the accounts are those of the own directory. Subtitle
 	// is the line under the name of the organization by language
 	// ([web.portal] subtitle); without one the page writes its own
@@ -222,6 +227,20 @@ type Portal interface {
 	// otherwise (the link stays valid after a refused password). The code
 	// is used up only for a password that is accepted.
 	PortalLinkPassword(ctx context.Context, name, link, password, code string) (string, error)
+	// PortalTOTPLinkCheck checks the name and the code of a link for
+	// connecting 2FA (SPEC §35.4) without using it up; ErrRefused for
+	// every wrong pair and for an account that connects 2FA another way.
+	PortalTOTPLinkCheck(ctx context.Context, name, link string) error
+	// PortalTOTPLinkStart checks the password of the directory with one
+	// bind after a right pair and returns a new 2FA secret to confirm:
+	// ErrRefused, ErrPassword, ErrLocked or ErrDirectoryDown otherwise.
+	// The password is kept nowhere.
+	PortalTOTPLinkStart(ctx context.Context, name, link, password string) (Enrolment, error)
+	// PortalTOTPLinkConfirm connects the secret of PortalTOTPLinkStart
+	// with its first code, uses the link up and returns the key of the
+	// account; ErrStep without a secret that waits, ErrCode for a wrong
+	// code (the link stays valid).
+	PortalTOTPLinkConfirm(ctx context.Context, name, link, code string) (string, error)
 	// PortalSetPassword sets the first own password of an account that
 	// signed in with the password of the directory; ErrRefused when the
 	// step is not open any more (a password exists, the period ended).
@@ -308,6 +327,21 @@ type LinkPasswordRequest struct {
 	Link     string `json:"link"`
 	Password string `json:"password"`
 	Code     string `json:"code,omitempty"`
+}
+
+// TOTPLinkStartRequest takes the password of the directory for a link for
+// connecting 2FA.
+type TOTPLinkStartRequest struct {
+	Username string `json:"username"`
+	Link     string `json:"link"`
+	Password string `json:"password"`
+}
+
+// TOTPLinkConfirmRequest confirms the 2FA secret of such a link.
+type TOTPLinkConfirmRequest struct {
+	Username string `json:"username"`
+	Link     string `json:"link"`
+	Code     string `json:"code"`
 }
 
 // SetPasswordRequest sets the first own password.

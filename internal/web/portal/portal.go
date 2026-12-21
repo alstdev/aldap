@@ -37,10 +37,13 @@ type Core interface {
 	PortalLogout(ctx context.Context, who core.Caller) error
 	PortalAccount(ctx context.Context, who core.Caller) (core.PortalAccount, error)
 	PortalLinkCheck(ctx context.Context, who core.Caller, username, link string) (core.PortalLink, error)
-	PortalLinkNotice(ctx context.Context, who core.Caller, username, link string, version int) error
+	PortalLinkNotice(ctx context.Context, who core.Caller, purpose, username, link string, version int) error
 	PortalNotice(ctx context.Context, who core.Caller, lang string) (core.Notice, error)
 	PortalNoticeAck(ctx context.Context, who core.Caller, version int) (core.PortalSession, error)
 	PortalLinkPassword(ctx context.Context, who core.Caller, username, link, password, code string) error
+	PortalTOTPLinkCheck(ctx context.Context, who core.Caller, username, link string) (core.PortalLink, error)
+	PortalTOTPLinkStart(ctx context.Context, who core.Caller, username, link, password string) (core.Enrolment, error)
+	PortalTOTPLinkConfirm(ctx context.Context, who core.Caller, username, link, code string) error
 	PortalCloseMerged(ctx context.Context, who core.Caller) error
 	PortalSetPassword(ctx context.Context, who core.Caller, password string) error
 	PortalChangePassword(ctx context.Context, who core.Caller, current, code, password string) error
@@ -187,6 +190,11 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("POST "+pathLink, h.linkCheck)
 	h.mux.HandleFunc("POST "+pathLinkNew, h.linkPassword)
 	h.mux.HandleFunc("POST "+pathLinkNotice, h.linkNoticeAck)
+	h.mux.HandleFunc("GET "+pathAppLink, h.appLinkPage)
+	h.mux.HandleFunc("POST "+pathAppLink, h.appLinkCheck)
+	h.mux.HandleFunc("POST "+pathAppLinkNotice, h.appLinkNoticeAck)
+	h.mux.HandleFunc("POST "+pathAppLinkPassword, h.appLinkPassword)
+	h.mux.HandleFunc("POST "+pathAppLinkConfirm, h.appLinkConfirm)
 	h.mux.HandleFunc("GET "+pathNotice, h.noticePublicPage)
 	h.mux.HandleFunc("GET "+pathNoticeStep, h.noticeStepPage)
 	h.mux.HandleFunc("POST "+pathNoticeStep, h.noticeAck)

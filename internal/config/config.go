@@ -242,7 +242,7 @@ type DirectoryLocal struct {
 type Vault struct {
 	Hash   VaultHash   `toml:"hash" doc:"Costs of the argon2id hash of an own password."`
 	Policy VaultPolicy `toml:"policy" doc:"Password policy: the starting values; values changed in the administrator panel are kept in the store and take precedence."`
-	Link   VaultLink   `toml:"link" doc:"Links for setting a password."`
+	Link   VaultLink   `toml:"link" doc:"Links for setting a password and for connecting 2FA."`
 	// Generator holds the starting values of the password generator of
 	// the user page.
 	Generator VaultGenerator `toml:"generator" doc:"Password generator of the user page: the starting values; values changed in the administrator panel are kept in the store and take precedence."`
@@ -327,7 +327,7 @@ type VaultPolicy struct {
 
 // VaultLink holds [vault.link] (SPEC §18.5).
 type VaultLink struct {
-	TTL         Duration `toml:"ttl" doc:"How long a link for setting a password is valid (5m-72h)."`
+	TTL         Duration `toml:"ttl" doc:"How long a link for setting a password or connecting 2FA is valid (5m-72h)."`
 	MaxAttempts int      `toml:"max_attempts" doc:"Wrong codes after which a link is revoked (1-20)."`
 }
 
@@ -346,7 +346,7 @@ type Web struct {
 	TLS     WebTLS      `toml:"tls" doc:"TLS of the listener; mandatory with listen."`
 	Clients []WebClient `toml:"client" doc:"Web containers allowed to call the API ([[web.client]])."`
 	Admin   WebAdmin    `toml:"admin" doc:"Administrator panel: administrators and their sessions."`
-	Portal  WebPortal   `toml:"portal" doc:"User page (vault mode): sessions and the texts shown to users."`
+	Portal  WebPortal   `toml:"portal" doc:"User page: sessions and the texts shown to users."`
 }
 
 // WebPortal holds [web.portal] (SPEC §22). The two texts are the starting
@@ -357,7 +357,7 @@ type WebPortal struct {
 	SessionMax      Duration `toml:"session_max" doc:"A session of the user page ends this long after the sign-in, whatever the activity (up to 24h)."`
 	OrgName         string   `toml:"org_name" doc:"Name of the organization shown on the user page (at most 128 characters)."`
 	SupportContacts string   `toml:"support_contacts" doc:"Whom a user asks for help, shown on the user page (at most 512 characters; line breaks allowed)."`
-	BaseURL         string   `toml:"base_url" doc:"Address of the user page as people open it: https://host or https://host:port. When set, a created password link is given as a full address; without it, as its code alone."`
+	BaseURL         string   `toml:"base_url" doc:"Address of the user page as people open it: https://host or https://host:port. When set, a created link for setting a password or connecting 2FA is given as a full address; without it, as its code alone."`
 	TermsURL        string   `toml:"terms_url" doc:"Address of the terms of use, linked at the bottom of the user page (https:// only, at most 2048 characters). Without it the page has no such link."`
 	Subtitle        Subtitle `toml:"subtitle" doc:"Line under the name of the organization in the header of the user page, by language; a language without one gets the line of the mode."`
 }
@@ -400,7 +400,7 @@ const (
 // WebClient holds one web container ([[web.client]]).
 type WebClient struct {
 	Name       string        `toml:"name" doc:"Unique client name."`
-	Role       string        `toml:"role" doc:"admin (administrator panel) or portal (user page, vault and standalone modes only); a token opens the calls of its role only."`
+	Role       string        `toml:"role" doc:"admin (administrator panel) or portal (user page: vault and standalone modes, and proxy mode with a profile that checks a 2FA code before the password of the directory); a token opens the calls of its role only."`
 	Token      secret.Inline `toml:"token" doc:"Token value (at least 32 bytes), inline (warned)."`
 	TokenFile  string        `toml:"token_file" doc:"File holding the token."`
 	AllowCIDRs []string      `toml:"allow_cidrs" doc:"Source networks the web container calls from; empty: any source with the token."`

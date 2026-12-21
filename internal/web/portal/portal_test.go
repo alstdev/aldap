@@ -208,7 +208,7 @@ func TestNoSecretsInOutput(t *testing.T) {
 		}
 	}
 	logs := e.logs.String()
-	for _, want := range []string{"sign-in not checked", "password link not checked", "the core did not describe the user page", "the core did not serve a call"} {
+	for _, want := range []string{"sign-in not checked", "link not checked", "the core did not describe the user page", "the core did not serve a call"} {
 		if !strings.Contains(logs, want) {
 			t.Fatalf("the flows were not logged (%q):\n%s", want, logs)
 		}

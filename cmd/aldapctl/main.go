@@ -323,6 +323,8 @@ var commands = []command{
 	{name: "user list", summary: "accounts of the directory copies: access state, own password, 2FA (vault mode)", flags: []string{"json"}, run: cmdUserList},
 	{name: "user show", args: "<account>", summary: "one account of the directory copies", flags: []string{"json"}, min: 1, max: 1, run: cmdUserShow},
 	{name: "user link", args: "<account>", summary: "create the link code for setting an own password; shown once", mutating: true, min: 1, max: 1, run: cmdUserLink},
+	{name: "user totp-link", args: "<account>", summary: "create the link code for connecting 2FA to an account that signs in with the password of the directory; shown once", mutating: true, min: 1, max: 1, run: cmdUserTOTPLink},
+	{name: "user totp-link-revoke", args: "<account>", summary: "revoke the valid link code for connecting 2FA of an account", mutating: true, min: 1, max: 1, run: cmdUserTOTPLinkRevoke},
 	{name: "user link-revoke", args: "<account>", summary: "revoke the valid link code of an account", mutating: true, min: 1, max: 1, run: cmdUserLinkRevoke},
 	{name: "user totp-reset", args: "<account>", summary: "disconnect the 2FA of an account", mutating: true, min: 1, max: 1, run: cmdUserTOTPReset},
 	{name: "user app-passwords", args: "<account>", summary: "passwords of applications of an account: application, how set, when set and last used; never a password", flags: []string{"json"}, min: 1, max: 1, run: cmdUserAppPasswords},

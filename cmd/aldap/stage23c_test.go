@@ -142,7 +142,7 @@ func (p *pageRun) wantEvent(t *testing.T, kind, account string, match func(event
 func storeDump(t *testing.T, st *store.Store) string {
 	t.Helper()
 	var b strings.Builder
-	for _, bucket := range []string{store.BucketBlocks, store.BucketAdmins, store.BucketPasswords, store.BucketLinks, store.BucketTOTP, store.BucketSettings, store.BucketWebCounters} {
+	for _, bucket := range []string{store.BucketBlocks, store.BucketAdmins, store.BucketPasswords, store.BucketLinks, store.BucketTOTP, store.BucketTOTPLinks, store.BucketSettings, store.BucketWebCounters} {
 		if err := st.ForEach(bucket, func(k string, v []byte) error {
 			b.WriteString(k)
 			b.Write(v)

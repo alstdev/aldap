@@ -36,7 +36,7 @@ receives when access ends for inactivity, `docs/vault.md`; the notification chan
 receive no personal data, see `docs/notify.md`), the terms (with scheduled copies of the store, also how long data stays in them:
 `keep` × `every` of `[store.backup]`). The administrator writes the introduction, «Where the data are kept» and
 «Transfer abroad» in Ukrainian and English. Each publication is a new version. A person reads
-the version in force once, after the sign-in to the user page or in the password link flow;
+the version in force once, after the sign-in to the user page or in the flow of a link (for a password or for connecting 2FA);
 the record of acknowledgement is kept until the account is anonymised. `/notice` shows the
 version in force without a sign-in.
 

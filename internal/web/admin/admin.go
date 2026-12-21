@@ -80,6 +80,8 @@ type Core interface {
 	AdminUnblock(ctx context.Context, who core.Caller, account string) error
 	AdminUserLink(ctx context.Context, who core.Caller, account string) (core.Link, error)
 	AdminUserLinkRevoke(ctx context.Context, who core.Caller, account string) error
+	AdminUserTOTPLink(ctx context.Context, who core.Caller, account string) (core.Link, error)
+	AdminUserTOTPLinkRevoke(ctx context.Context, who core.Caller, account string) error
 	AdminTOTPReset(ctx context.Context, who core.Caller, account string) error
 	AdminAppPasswordRevoke(ctx context.Context, who core.Caller, account, profile string) error
 	// AdminRequireChange asks for a new password of an account before its
@@ -320,7 +322,11 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("POST "+pathLinkRevoke, h.simple("link-canceled", true, func(r *http.Request, who core.Caller, account string) error {
 		return h.core.AdminUserLinkRevoke(r.Context(), who, account)
 	}))
-	h.mux.HandleFunc("POST "+pathTOTPReset, h.simple("app-disconnected", true, func(r *http.Request, who core.Caller, account string) error {
+	h.mux.HandleFunc("POST "+pathTOTPLink, h.userTOTPLink)
+	h.mux.HandleFunc("POST "+pathTOTPLinkRevoke, h.simple("link-canceled", false, func(r *http.Request, who core.Caller, account string) error {
+		return h.core.AdminUserTOTPLinkRevoke(r.Context(), who, account)
+	}))
+	h.mux.HandleFunc("POST "+pathTOTPReset, h.simple("app-disconnected", false, func(r *http.Request, who core.Caller, account string) error {
 		return h.core.AdminTOTPReset(r.Context(), who, account)
 	}))
 	h.mux.HandleFunc("POST "+pathAppPasswordRevoke, h.appPasswordRevoke)

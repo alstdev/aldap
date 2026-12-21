@@ -165,11 +165,11 @@ account is the envelope field `account`.
 | `password_set` | low | `via`: `link`, `self_enroll` |
 | `password_changed` | low | `via`: `change` (the user page), `ldap` (Password Modify or a replace of `userPassword`, SPEC §26.4) |
 | `password_captured` | low | `via`: `ldap` (a bind of an application; `profile` names its profile), `web` (the user page). A password the directory the account was moved from accepted, kept as its own password until `migration.capture_until` (SPEC §26.3) |
-| `password_link_created` | medium | `purpose` (`password`; `console`: a console link, SPEC §32.1), `by` (`ipc` for a console link of `aldapctl admin link`, SPEC §33.2), `expires` (RFC 3339) |
+| `password_link_created` | medium | `purpose` (`password`; `console`: a console link, SPEC §32.1; `totp`: a link for connecting 2FA, SPEC §35.4), `by` (`ipc` for a console link of `aldapctl admin link`, SPEC §33.2), `expires` (RFC 3339) |
 | `password_link_used` | low | `purpose`, `by` (who created the link), `expires` |
 | `password_link_revoked` | low; medium for `attempts` | `purpose`, `by`, `expires`, `reason`: `replaced`, `attempts`, `expired`, `revoked`, `upgrade` (a link for the 2FA of the admin console made before one 2FA per account), `role` (a console link of an account that lost its role in the admin console) |
-| `totp_enrolled` | low | `by`; `origin`: `link` (a console link) or `self` (the user page) |
-| `totp_reset` | medium | `by` |
+| `totp_enrolled` | low | `by`; `origin`: `link` (a console link), `self` (the user page) or `user_link` (a link for connecting 2FA, SPEC §35.4) |
+| `totp_reset` | medium | `by`; `origin`: how the 2FA that ended was connected |
 | `totp_merged` | low | `kept`: `link`; `both`: the account had an app of the admin console and one of the user page. At an upgrade the record of the 2FA of the admin console became the one record of the account, connected with a link (SPEC §32.1) |
 | `console_password_set` | medium | `by`: the administrator who created the console link (`ipc` for a link of `aldapctl admin link`), or the account itself on the page «Your console sign-in» (SPEC §32.2) |
 | `console_password_removed` | medium | `reason`: `role` — the account left the role groups of `[web.admin]`; a role given again needs a new console link (SPEC §32.2) |
@@ -270,6 +270,8 @@ SPEC §21.1, §21.7 (docs/web-api.md). The address is the one of the administrat
 | `settings_changed` | medium | `keys` (names of the changed values), `by` |
 
 `action` is one of `block`, `unblock`, `link_create`, `link_revoke`, `totp_reset`,
+`totp_link_create` and `totp_link_revoke` (the link for connecting the 2FA of an account made or
+canceled, SPEC §35.4),
 `app_password_revoke` (passwords of applications of an account revoked in the console; the
 event `app_password_revoked` names each), `require_change` (a new password of an account asked
 for before its next use; the event `password_must_change` names the kind), `unlock`, `transition_set`, `transition_reset`, `admin_link_create`, `settings_change`, `sync_approve`,

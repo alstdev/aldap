@@ -25,18 +25,21 @@ const (
 	noticePublic = "public"
 	noticeStep   = "step"
 	noticeLink   = "link"
+	// noticeAppLink: on the way of a link for connecting 2FA.
+	noticeAppLink = "app"
 )
 
 // noticePage is the data of a page of the notice.
 type noticePage struct {
 	*page
-	// Kind is noticePublic, noticeStep or noticeLink.
+	// Kind is noticePublic, noticeStep, noticeLink or noticeAppLink.
 	Kind string
 	// Version is the number of the version shown; Date its date.
 	Version int
 	Date    string
 	Doc     core.NoticeDoc
-	// Username and Code are the pair of a password link (noticeLink).
+	// Username and Code are the pair of a link (noticeLink,
+	// noticeAppLink).
 	Username string
 	Code     string
 }
@@ -117,11 +120,18 @@ func (h *Handler) noticeAck(w http.ResponseWriter, r *http.Request) {
 // linkNotice shows the notice in the password link flow, after a right
 // pair: the form carries the pair on.
 func (h *Handler) linkNotice(w http.ResponseWriter, r *http.Request, lp linkPage) {
-	p := noticePage{page: lp.page, Kind: noticeLink, Username: lp.Username, Code: lp.Code}
-	p.Back = pathLink
+	h.pairNotice(w, r, lp, noticeLink, func(err error) {
+		h.linkRefused(w, lp, err, "portal.link.invalid")
+	})
+}
+
+// pairNotice shows the notice on the way of a link; refused answers when
+// it cannot be read.
+func (h *Handler) pairNotice(w http.ResponseWriter, r *http.Request, lp linkPage, kind string, refused func(error)) {
+	p := noticePage{page: lp.page, Kind: kind, Username: lp.Username, Code: lp.Code}
 	p.setTitle(p.T("portal.notice.title"))
 	if err := h.loadNotice(r, &p); err != nil {
-		h.linkRefused(w, lp, err, "portal.link.invalid")
+		refused(err)
 		return
 	}
 	h.render.Render(w, http.StatusOK, "notice", p)
@@ -139,7 +149,7 @@ func (h *Handler) linkNoticeAck(w http.ResponseWriter, r *http.Request) {
 		h.Fail(w, r, http.StatusBadRequest)
 		return
 	}
-	err = h.core.PortalLinkNotice(r.Context(), h.anonymous(r), p.Username, p.Code, version)
+	err = h.core.PortalLinkNotice(r.Context(), h.anonymous(r), core.LinkPassword, p.Username, p.Code, version)
 	switch {
 	case err == nil:
 		h.render.Render(w, http.StatusOK, "new", h.buildNew(p.page, pathLinkNew, p.Username, p.Code))

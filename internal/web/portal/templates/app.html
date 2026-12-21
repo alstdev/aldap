@@ -7,16 +7,7 @@
 <li>{{.T "portal.app.step2"}}</li>
 <li>{{.T "portal.app.step3"}}</li>
 </ol>
-<img class="qr" src="{{.QR}}" alt="{{.T "portal.app.qr"}}" width="{{.QRSize}}" height="{{.QRSize}}">
-<a class="link link-center" href="{{.URI}}">{{.T "portal.app.open"}}</a>
-<div class="note note-key">
-<span class="strong">{{.T "portal.app.manual"}}</span>
-<span class="hint">{{.T "connect.key.account"}}</span>
-<span class="mono key-account">{{.Label}}</span>
-<span class="hint">{{.T "connect.key.secret"}}</span>
-<span class="mono key-secret">{{.Secret}}</span>
-</div>
-<span class="hint">{{.T "portal.app.once"}}</span>
+{{template "app-secret" .}}
 {{else}}<div class="note note-gap">
 <span class="lead">{{.T "portal.app.again"}}</span>
 <form class="top-form" method="post" action="/app">

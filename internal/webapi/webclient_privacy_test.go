@@ -69,7 +69,7 @@ func TestWebClient_PrivacyContract(t *testing.T) {
 	if err := pc.PortalLinkPassword(ctx, who, "wendy", linkCode, newPass, ""); !errors.Is(err, core.ErrNoticeRequired) {
 		t.Errorf("password before the notice: %v", err)
 	}
-	if err := pc.PortalLinkNotice(ctx, who, "wendy", linkCode, 1); err != nil {
+	if err := pc.PortalLinkNotice(ctx, who, core.LinkPassword, "wendy", linkCode, 1); err != nil {
 		t.Fatalf("link notice: %v", err)
 	}
 	if n, err := pc.PortalLinkCheck(ctx, who, "wendy", linkCode); err != nil || n.Notice != 0 {

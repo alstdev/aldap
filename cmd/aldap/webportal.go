@@ -30,24 +30,31 @@ import (
 // authLocal is profile.<name>.auth of a profile with own passwords.
 const authLocal = "local"
 
-// portalUser is an account of the copies of the profiles with own
-// passwords.
+// onUserPage reports whether the people of a profile use the user page:
+// those with own passwords, and those who connect 2FA for the password of
+// the directory (SPEC §35.4).
+func onUserPage(p *config.Profile) bool {
+	return p.Auth == authLocal || p.DirectoryCode()
+}
+
+// portalUser is an account of the copies of the profiles whose people use
+// the user page.
 type portalUser struct {
 	acct dirstate.Account
-	// profiles are the auth = "local" profiles that hold it, in the order
+	// profiles are those profiles that hold it (onUserPage), in the order
 	// of the configuration.
 	profiles []*servedProfile
 }
 
 // portalUsers returns the accounts find returns from the copies of the
-// auth = "local" profiles, merged by account key. find looks in the
+// profiles whose people use the page, merged by account key. find looks in the
 // indexes of a copy, so a request of the page costs the same whatever the
 // size of the copies (every copy is asked).
 func (d *daemon) portalUsers(find func(data any) []dirstate.Account) []portalUser {
 	var out []portalUser
 	index := map[string]int{}
 	for _, sp := range d.profiles {
-		if sp.cfg.Auth != authLocal || sp.cache == nil || sp.cache.replica == nil {
+		if !onUserPage(sp.cfg) || sp.cache == nil || sp.cache.replica == nil {
 			continue
 		}
 		data, _, ok := sp.cache.replica.Current()
@@ -180,12 +187,12 @@ func (d *daemon) portalAllowed(v *vaultState, a *dirstate.Account) bool {
 }
 
 // portalMoving reports whether the records of the accounts of a profile
-// with own passwords are moving to new keys (SPEC §16.1). The page then
+// whose people use the page are moving to new keys (SPEC §16.1). The page then
 // answers unavailable to everyone, so the answer does not tell whose
 // records move.
 func (d *daemon) portalMoving(v *vaultState) bool {
 	for _, sp := range d.profiles {
-		if sp.cfg.Auth == authLocal && v.keys.moving(sp.cfg.Upstream) {
+		if onUserPage(sp.cfg) && v.keys.moving(sp.cfg.Upstream) {
 			return true
 		}
 	}
@@ -197,6 +204,9 @@ func (d *daemon) portalMoving(v *vaultState) bool {
 func (u *portalUser) transitionOf(v *vaultState) *servedProfile {
 	now := v.now()
 	for _, sp := range u.profiles {
+		if sp.cfg.Auth != authLocal {
+			continue // its people keep the password of the directory
+		}
 		if t := v.pw.Transition(sp.name, sp.cfg.Transition()); !t.IsZero() && now.Before(t) {
 			return sp
 		}
@@ -226,25 +236,31 @@ func pageSettings(cfg *config.Config) vault.Page {
 
 // PortalInfo implements webapi.Portal.
 func (c *controller) PortalInfo() (webapi.PortalInfo, error) {
-	v, err := c.ownPasswords()
+	v, err := c.accountStore()
 	if err != nil {
 		return webapi.PortalInfo{}, err
 	}
 	d := c.daemon()
-	pol, err := v.pw.Policy()
+	page, err := v.twofa.Page()
 	if err != nil {
 		return webapi.PortalInfo{}, vaultAPIError(err)
 	}
-	page, err := v.pw.Page()
+	texts := webapi.PortalInfo{OrgName: page.OrgName, SupportContacts: page.SupportContacts, TermsURL: page.TermsURL,
+		Subtitle: config.Subtitle{UK: page.SubtitleUK, EN: page.SubtitleEN}.Map()}
+	if v.pw == nil {
+		return texts, nil
+	}
+	pol, err := v.pw.Policy()
 	if err != nil {
 		return webapi.PortalInfo{}, vaultAPIError(err)
 	}
 	// A password of random characters is never shorter or longer than
 	// the policy allows, whatever the generator is set to.
 	page.Generator.Length = min(max(page.Generator.Length, pol.MinLength), pol.MaxLength)
-	info := webapi.PortalInfo{OrgName: page.OrgName, SupportContacts: page.SupportContacts, TermsURL: page.TermsURL, Policy: pol, Symbols: vault.Symbols,
-		BreachedCheck: d.cfg.Vault.Policy.BreachedCheck != "off", Generator: page.Generator,
-		Standalone: d.cfg.Server.Mode == "standalone", Subtitle: config.Subtitle{UK: page.SubtitleUK, EN: page.SubtitleEN}.Map()}
+	info := texts
+	info.OwnPasswords, info.Policy, info.Symbols, info.Generator = true, pol, vault.Symbols, page.Generator
+	info.BreachedCheck = d.cfg.Vault.Policy.BreachedCheck != "off"
+	info.Standalone = d.cfg.Server.Mode == "standalone"
 	now := v.now()
 	for _, sp := range d.profiles {
 		if sp.cfg.Auth != authLocal {

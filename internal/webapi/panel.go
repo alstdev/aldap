@@ -23,11 +23,15 @@ import (
 
 // Actions of admin_action (SPEC §21.1).
 const (
-	ActionBlock           = "block"
-	ActionUnblock         = "unblock"
-	ActionLinkCreate      = "link_create"
-	ActionLinkRevoke      = "link_revoke"
-	ActionTOTPReset       = "totp_reset"
+	ActionBlock      = "block"
+	ActionUnblock    = "unblock"
+	ActionLinkCreate = "link_create"
+	ActionLinkRevoke = "link_revoke"
+	ActionTOTPReset  = "totp_reset"
+	// ActionTOTPLinkCreate and ActionTOTPLinkRevoke make and end the link
+	// for connecting 2FA of an account (SPEC §35.4).
+	ActionTOTPLinkCreate  = "totp_link_create"
+	ActionTOTPLinkRevoke  = "totp_link_revoke"
 	ActionUnlock          = "unlock"
 	ActionTransitionSet   = "transition_set"
 	ActionTransitionReset = "transition_reset"
@@ -93,6 +97,11 @@ type Panel interface {
 	// §32.5).
 	UserLinkAs(ctx context.Context, account, by, role string) (api.UserLink, error)
 	UserLinkRevoke(ctx context.Context, account, by string) error
+	// UserTOTPLink creates the link for connecting 2FA to an account that
+	// signs in with the password of the directory; UserTOTPLinkRevoke
+	// ends the valid one (SPEC §35.4).
+	UserTOTPLink(ctx context.Context, account, by string) (api.UserLink, error)
+	UserTOTPLinkRevoke(ctx context.Context, account, by string) error
 	// UserTOTPResetAs resets the 2FA of an account for an administrator
 	// of the console with the given role: for an account with a role in
 	// the console only the role admin may (SPEC §32.1).
@@ -444,6 +453,9 @@ type UserCard struct {
 	// AppPasswords are the passwords of applications of the account
 	// (SPEC §31.5); never a password or a hash.
 	AppPasswords []api.UserAppPassword `json:"app_passwords,omitempty"`
+	// TOTPByLink: the person connects 2FA with a link for it, not after a
+	// sign-in with an own password (SPEC §35.4).
+	TOTPByLink bool `json:"totp_by_link,omitempty"`
 	// ConsolePassword holds the marks of the console password (SPEC
 	// §31.9); absent without one.
 	ConsolePassword *api.PasswordMarks `json:"console_password,omitempty"`
@@ -821,6 +833,25 @@ func (s *Server) handleUserLink(w http.ResponseWriter, r *http.Request, c *call)
 	}
 	s.action(c, ActionLinkCreate, l.Account)
 	writeJSON(w, l)
+}
+
+func (s *Server) handleUserTOTPLink(w http.ResponseWriter, r *http.Request, c *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	l, err := p.UserTOTPLink(r.Context(), c.params["account"], c.sess.account)
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	s.action(c, ActionTOTPLinkCreate, l.Account)
+	writeJSON(w, l)
+}
+
+func (s *Server) handleUserTOTPLinkRevoke(w http.ResponseWriter, r *http.Request, c *call) {
+	acct := c.params["account"]
+	s.change(w, c, ActionTOTPLinkRevoke, acct, func(p Panel) error { return p.UserTOTPLinkRevoke(r.Context(), acct, c.sess.account) })
 }
 
 func (s *Server) handleUserLinkRevoke(w http.ResponseWriter, r *http.Request, c *call) {

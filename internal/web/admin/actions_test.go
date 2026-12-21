@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"aldap/internal/web/core"
 	"aldap/internal/web/webtest"
@@ -20,11 +21,19 @@ func withCards(e *env) {
 		linked := users[2]
 		linked.OwnPassword = true
 		f.cards[linked.DN] = core.UserCard{User: linked}
+		byLink := users[3]
+		byLink.Account, byLink.DN, byLink.TOTP = "k.doe", dnAppLinked, false
+		byLink.TOTPLink = &core.LinkInfo{Purpose: core.LinkTOTP, By: testUser, Created: testNow, Expires: testNow.Add(30 * time.Minute)}
+		f.cards[dnAppLinked] = core.UserCard{User: byLink, TOTPByLink: true}
 	})
 }
 
-// dnLinked is the sample account with a valid password link.
-const dnLinked = "CN=m.bondar,OU=Office,DC=example,DC=org"
+// dnLinked is the sample account with a valid password link, dnAppLinked
+// the one with a link for connecting 2FA.
+const (
+	dnLinked    = "CN=m.bondar,OU=Office,DC=example,DC=org"
+	dnAppLinked = "CN=k.doe,OU=Office,DC=example,DC=org"
+)
 
 // actionForms lists every form of the panel with values the panel
 // accepts, the call of the core it leads to and the lowest role.
@@ -39,6 +48,8 @@ var actionForms = []struct {
 	{pathUserLink, url.Values{"account": {dnKoval}}, "link ", core.RoleOperator},
 	{pathLinkRevoke, url.Values{"account": {dnLinked}}, "link-revoke ", core.RoleOperator},
 	{pathTOTPReset, url.Values{"account": {dnBlocked}}, "totp-reset ", core.RoleOperator},
+	{pathTOTPLink, url.Values{"account": {dnAppLinked}}, "totp-link ", core.RoleOperator},
+	{pathTOTPLinkRevoke, url.Values{"account": {dnAppLinked}}, "totp-link-revoke ", core.RoleOperator},
 	{pathAppPasswordRevoke, url.Values{"account": {dnKoval}, "profile": {"chat"}}, "app-password-revoke ", core.RoleOperator},
 	{pathRequireChange, url.Values{"account": {dnKoval}, "kind": {core.AgeKindMain}}, "require-change ", core.RoleOperator},
 	{pathUnlock, url.Values{"target": {core.TargetAccount}, "key": {"o.koval"}}, "unlock ", core.RoleOperator},
@@ -723,6 +734,12 @@ func TestActions_Proxy(t *testing.T) {
 	e := newEnv(t)
 	e.core.mode = core.ModeProxy
 	withCards(e)
+	// No application of this proxy asks for a 2FA code.
+	delete(e.core.cards, dnAppLinked)
+	for dn, c := range e.core.cards {
+		c.TOTP = false
+		e.core.cards[dn] = c
+	}
 	e.signIn()
 	for _, pg := range []string{cardHref(dnKoval), cardHref(dnBlocked) + "&open=app", cardHref(dnLinked), pathApps, appHref("chat")} {
 		r := e.get(pg)
@@ -730,18 +747,24 @@ func TestActions_Proxy(t *testing.T) {
 			t.Fatalf("%s: %d", pg, r.Code)
 		}
 		got := offered(r.body)
-		for _, path := range []string{pathUserLink, pathLinkRevoke, pathTOTPReset, pathTransition} {
+		for _, path := range []string{pathUserLink, pathLinkRevoke, pathTOTPReset, pathTOTPLink, pathTOTPLinkRevoke, pathTransition} {
 			if got[path] {
 				t.Errorf("%s offers %s", pg, path)
 			}
 		}
-		e.hasNot(r, "user.link.create", "user.link.text", "user.app.disconnect", "apps.date.title")
+		e.hasNot(r, "user.link.create", "user.link.text", "user.app.title", "user.app.disconnect", "apps.date.title")
 	}
 	for _, a := range actionForms {
 		switch a.path {
-		case pathUserLink, pathLinkRevoke, pathTOTPReset, pathTransition, pathAppPasswordRevoke, pathRequireChange:
+		case pathUserLink, pathLinkRevoke, pathTransition, pathAppPasswordRevoke, pathRequireChange:
 			if r := e.act(a.path, clone(a.form)); r.Code != http.StatusNotFound || e.core.called(a.call) != 0 {
 				t.Errorf("%s: %d", a.path, r.Code)
+			}
+		case pathTOTPReset, pathTOTPLink, pathTOTPLinkRevoke:
+			// Whether an account signs in with a code only the core knows,
+			// and it refuses here.
+			if r := e.act(a.path, clone(a.form)); r.Code != http.StatusSeeOther || !strings.HasSuffix(r.Header().Get("Location"), "notice=no-storage") {
+				t.Errorf("%s: %d %q", a.path, r.Code, r.Header().Get("Location"))
 			}
 		}
 	}
@@ -752,6 +775,81 @@ func TestActions_Proxy(t *testing.T) {
 	if r := e.act(pathUnlock, url.Values{"target": {core.TargetAccount}, "key": {"o.koval"}}); r.Code != http.StatusSeeOther || e.core.called("unlock ") != 1 {
 		t.Errorf("unlock: %d", r.Code)
 	}
+}
+
+// TestAppLink_Card: the card of an account that signs in with the password
+// of the directory and a 2FA code offers a link for connecting the app, in
+// vault and in proxy mode; the code is shown once, the link is canceled,
+// and an account with a role in the console has no such card (SPEC §35.4).
+func TestAppLink_Card(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{core.ModeVault, core.ModeProxy} {
+		for _, lang := range []string{"en", "uk"} {
+			t.Run(mode+"/"+lang, func(t *testing.T) {
+				t.Parallel()
+				e := actionEnv(t, core.RoleOperator)
+				e.lang = langHeader[lang]
+				e.core.set(func(f *fakeCore) { f.mode = mode })
+				r := e.get(cardHref(dnAppLinked))
+				e.has(r, "user.app.title", "user.app.none", "user.app.note_link", "user.app.link.create")
+				if !strings.Contains(r.body, `action="`+pathTOTPLinkRevoke+`"`) || !strings.Contains(r.body, e.text("user.app.link.valid", "time", "11:15")) {
+					t.Error("the card does not show the valid link")
+				}
+				r = e.act(pathTOTPLinkRevoke, url.Values{"account": {dnAppLinked}})
+				if r.Code != http.StatusSeeOther || e.core.called("totp-link-revoke "+dnAppLinked) != 1 {
+					t.Fatalf("revoke: %d", r.Code)
+				}
+				if r = e.get(cardHref(dnAppLinked)); strings.Contains(r.body, `action="`+pathTOTPLinkRevoke+`"`) {
+					t.Error("the canceled link is still offered")
+				}
+				// A second click: the link is gone already.
+				if r = e.act(pathTOTPLinkRevoke, url.Values{"account": {dnAppLinked}}); r.Code != http.StatusSeeOther {
+					t.Errorf("a second cancel: %d", r.Code)
+				}
+
+				r = e.act(pathTOTPLink, url.Values{"account": {dnAppLinked}})
+				e.has(r, "user.app.link.hint", "link.done")
+				if r.Code != http.StatusOK || strings.Count(r.body, testLinkCode) != 1 || !strings.Contains(r.body, e.text("user.app.link.title", "name", "k.doe")) {
+					t.Fatalf("the created link: %d", r.Code)
+				}
+				if strings.Contains(r.body, `action="`+pathTOTPLink+`"`) {
+					t.Error("the form is offered next to the created link")
+				}
+				if r = e.get(cardHref(dnAppLinked)); strings.Contains(r.body, testLinkCode) || strings.Contains(e.logs.String(), testLinkCode) {
+					t.Error("the code is shown again or logged")
+				}
+
+				// Connected: nothing to create, the reset names the link.
+				e.core.set(func(f *fakeCore) {
+					c := f.cards[dnAppLinked]
+					c.TOTP, c.TOTPLink = true, nil
+					f.cards[dnAppLinked] = c
+				})
+				r = e.get(cardHref(dnAppLinked) + "&open=app")
+				e.has(r, "user.app.warning_link")
+				if strings.Contains(r.body, `action="`+pathTOTPLink+`"`) || !strings.Contains(r.body, `action="`+pathTOTPReset+`"`) {
+					t.Error("the card of a connected app")
+				}
+
+				// A role in the console: the app is connected with the link of
+				// the console alone.
+				e.core.set(func(f *fakeCore) {
+					c := f.cards[dnAppLinked]
+					c.PanelRole = core.RoleViewer
+					f.cards[dnAppLinked] = c
+				})
+				e.hasNot(e.get(cardHref(dnAppLinked)), "user.app.note_link", "user.app.link.create")
+			})
+		}
+	}
+	// A viewer sees the state and no action.
+	e := actionEnv(t, core.RoleViewer)
+	r := e.get(cardHref(dnAppLinked))
+	e.has(r, "user.app.title")
+	e.hasNot(r, "user.app.link.create", "user.link.cancel")
+	// Accounts of the other kinds are offered no such link.
+	e = actionEnv(t, core.RoleAdmin)
+	e.hasNot(e.get(cardHref(dnKoval)), "user.app.link.create", "user.app.note_link")
 }
 
 // TestApp_Confirm: disconnecting the authenticator app of a user is

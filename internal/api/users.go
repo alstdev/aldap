@@ -2,7 +2,8 @@ package api
 
 // This file: the accounts of the directory copies and their own passwords
 // (SPEC §23.2): GET /v1/users, GET /v1/users/{account},
-// POST /v1/users/{account}/link, DELETE /v1/users/{account}/totp.
+// POST /v1/users/{account}/link, POST /v1/users/{account}/totp-link,
+// DELETE /v1/users/{account}/totp.
 
 import (
 	"errors"
@@ -55,8 +56,10 @@ type User struct {
 	// connected.
 	OwnPassword bool `json:"own_password"`
 	TOTP        bool `json:"totp"`
-	// Link describes the valid link for setting a password, if any.
-	Link *UserLinkInfo `json:"link,omitempty"`
+	// Link describes the valid link for setting a password, if any, and
+	// TOTPLink the one for connecting 2FA (SPEC §35.4).
+	Link     *UserLinkInfo `json:"link,omitempty"`
+	TOTPLink *UserLinkInfo `json:"totp_link,omitempty"`
 }
 
 // UserLinkInfo describes a link without its code.
@@ -67,10 +70,11 @@ type UserLinkInfo struct {
 	Expires time.Time `json:"expires"`
 }
 
-// UserLink is the answer of POST /v1/users/{account}/link. Code is shown
-// once and kept nowhere. URL is the address of the user page with the
-// code after "#"; it is set for a password link when web.portal.base_url
-// is configured.
+// UserLink is the answer of POST /v1/users/{account}/link and of
+// POST /v1/users/{account}/totp-link. Code is shown once and kept
+// nowhere. URL is the address of the page the link opens with the code
+// after "#"; it is set for a password link and a link for connecting 2FA
+// when web.portal.base_url is configured.
 type UserLink struct {
 	Account string    `json:"account"`
 	Code    string    `json:"code"`
@@ -134,7 +138,12 @@ func (s *Server) handleUserLink(w http.ResponseWriter, r *http.Request, c *call)
 	if !ok {
 		return
 	}
-	l, err := v.UserLink(r.Context(), account, c.token)
+	writeLink(w, func() (UserLink, error) { return v.UserLink(r.Context(), account, c.token) })
+}
+
+// writeLink answers with a new link.
+func writeLink(w http.ResponseWriter, create func() (UserLink, error)) {
+	l, err := create()
 	if err != nil {
 		vaultError(w, err)
 		return
@@ -154,6 +163,34 @@ func (s *Server) handleUserLinkRevoke(w http.ResponseWriter, r *http.Request, c 
 		return
 	}
 	if err := v.UserLinkRevoke(r.Context(), account, c.token); err != nil {
+		vaultError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleUserTOTPLink(w http.ResponseWriter, r *http.Request, c *call) {
+	v, ok := s.vault(w)
+	if !ok {
+		return
+	}
+	account, ok := accountParam(w, r)
+	if !ok {
+		return
+	}
+	writeLink(w, func() (UserLink, error) { return v.UserTOTPLink(r.Context(), account, c.token) })
+}
+
+func (s *Server) handleUserTOTPLinkRevoke(w http.ResponseWriter, r *http.Request, c *call) {
+	v, ok := s.vault(w)
+	if !ok {
+		return
+	}
+	account, ok := accountParam(w, r)
+	if !ok {
+		return
+	}
+	if err := v.UserTOTPLinkRevoke(r.Context(), account, c.token); err != nil {
 		vaultError(w, err)
 		return
 	}

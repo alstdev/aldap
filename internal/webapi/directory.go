@@ -41,6 +41,13 @@ var (
 	// ErrStep reports a step of a link taken out of order: the first step
 	// is to be taken again.
 	ErrStep = errors.New("webapi: start the link again")
+	// ErrLocked reports an account locked for too many wrong passwords:
+	// the password was not checked. Only a right pair gets this far, and
+	// the answer is that of a wrong password.
+	ErrLocked = errors.New("webapi: the account is locked")
+	// ErrDirectoryDown reports, after a right pair, that the directory
+	// could not check the password.
+	ErrDirectoryDown = errors.New("webapi: the directory cannot be asked")
 )
 
 // DirAdmin is an administrator from the directory.
@@ -324,6 +331,19 @@ func (s *Server) linkStep(w http.ResponseWriter, c *call, kind string, enabled b
 		event(ReasonTOTPInvalid)
 		s.countFailure(c, name, now)
 		writeError(w, http.StatusForbidden, "invalid_code", "the code was not accepted")
+	case errors.Is(err, ErrPassword):
+		// The pair was right, the password of the directory was not.
+		event(ReasonInvalid)
+		s.countFailure(c, name, now)
+		refuseDirectoryPassword(w)
+	case errors.Is(err, ErrLocked):
+		event(ReasonBlocked)
+		refuseDirectoryPassword(w)
+	case errors.Is(err, ErrDirectoryDown):
+		s.log.Warn("password of the directory not checked", "err", err)
+		event(ReasonUnavailable)
+		w.Header().Set("Retry-After", "1")
+		writeError(w, http.StatusServiceUnavailable, "directory_unavailable", "the directory cannot be asked, try again later")
 	case errors.Is(err, ErrRefused):
 		event(ReasonLinkInvalid)
 		s.countFailure(c, name, now)
@@ -342,6 +362,12 @@ func (s *Server) linkStep(w http.ResponseWriter, c *call, kind string, enabled b
 		refuseLink(w)
 	}
 	return name, false
+}
+
+// refuseDirectoryPassword answers a wrong password of the directory and a
+// locked account alike.
+func refuseDirectoryPassword(w http.ResponseWriter) {
+	writeError(w, http.StatusForbidden, ReasonInvalid, "the password was not accepted")
 }
 
 func (s *Server) handleLinkCheck(w http.ResponseWriter, r *http.Request, c *call) {

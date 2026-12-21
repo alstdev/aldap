@@ -402,10 +402,10 @@ func enrolError(err error) error {
 	return err
 }
 
-// probeLink checks the pair of name and code of a console link and runs
-// check with the account, leaving the link valid.
-func probeLink(v *vaultState, acct *vault.Account, link string, check func() error) error {
-	err := v.twofa.RedeemLink(acct, link, vault.PurposeConsole, func() error {
+// probeLink checks the pair of name and code of a link of a purpose and
+// runs check with the account, leaving the link valid.
+func probeLink(v *vaultState, acct *vault.Account, link, purpose string, check func() error) error {
+	err := v.twofa.RedeemLink(acct, link, purpose, func() error {
 		if err := check(); err != nil {
 			return err
 		}
@@ -420,10 +420,10 @@ func probeLink(v *vaultState, acct *vault.Account, link string, check func() err
 	return enrolError(err)
 }
 
-// linkBy is who made the console link of the account: the events of the
-// new console password and 2FA name that administrator.
-func linkBy(v *vaultState, key string) string {
-	if l, ok, err := v.twofa.LinkOf(key, vault.PurposeConsole); err == nil && ok {
+// linkBy is who made the link of a purpose of the account: the events of
+// the new console password and 2FA name that administrator.
+func linkBy(v *vaultState, key, purpose string) string {
+	if l, ok, err := v.twofa.LinkOf(key, purpose); err == nil && ok {
 		return l.By
 	}
 	return ""
@@ -437,7 +437,7 @@ func (c *controller) LinkCheck(_ context.Context, name, link string) (webapi.Lin
 		return webapi.LinkSteps{}, err
 	}
 	var steps webapi.LinkSteps
-	err = probeLink(v, acct, link, func() error {
+	err = probeLink(v, acct, link, vault.PurposeConsole, func() error {
 		steps.Account = acct.Name
 		steps.Password = v.pw != nil
 		if !steps.Password {
@@ -470,12 +470,12 @@ func (c *controller) LinkPassword(ctx context.Context, name, link, password, cod
 	if v.pw == nil {
 		// Proxy mode signs in with the password of the directory: the link
 		// takes the step of the app only.
-		err = probeLink(v, acct, link, func() error { return webapi.ErrStep })
+		err = probeLink(v, acct, link, vault.PurposeConsole, func() error { return webapi.ErrStep })
 		return "", err
 	}
 	if acct == nil {
 		// A name that denotes no account: the answer of a wrong code.
-		return "", probeLink(v, nil, link, func() error { return nil })
+		return "", probeLink(v, nil, link, vault.PurposeConsole, func() error { return nil })
 	}
 	linked, err := v.linkedTOTP(acct.Key)
 	if err != nil {
@@ -498,7 +498,7 @@ func (c *controller) LinkPassword(ctx context.Context, name, link, password, cod
 		case !ok:
 			return webapi.ErrCode
 		}
-		return v.pw.PutConsolePassword(*acct, h, linkBy(v, acct.Key))
+		return v.pw.PutConsolePassword(*acct, h, linkBy(v, acct.Key, vault.PurposeConsole))
 	})
 	switch {
 	case errors.Is(err, errProbe):
@@ -519,7 +519,7 @@ func (c *controller) LinkAppStart(_ context.Context, name, link string) (webapi.
 	if err != nil {
 		return webapi.Enrolment{}, err
 	}
-	err = probeLink(v, acct, link, func() error {
+	err = probeLink(v, acct, link, vault.PurposeConsole, func() error {
 		if v.pw == nil {
 			return nil
 		}
@@ -562,7 +562,7 @@ func (c *controller) LinkAppConfirm(_ context.Context, name, link, code string) 
 		if _, ok := totp.Verify(p.secret, code, v.now(), 0); !ok {
 			return webapi.ErrCode
 		}
-		by := linkBy(v, acct.Key)
+		by := linkBy(v, acct.Key, vault.PurposeConsole)
 		if v.pw != nil {
 			if err := v.pw.PutConsolePassword(*acct, p.hash, by); err != nil {
 				return err

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.65.0]
+- Stage 36c: a person who signs in to applications with the password of the directory and a 2FA code connects the authenticator app with a link (SPEC §35.4), in `vault` and in `proxy`. An operator or an administrator creates it on the card of the user, with `aldapctl user totp-link` or `POST /v1/users/{account}/totp-link`; `totp-link-revoke` and `DELETE` cancel it. It lives as long as a password link and works once.
+- The page `/connect-app` of the user page takes the name and the code of the link, shows the data processing notice when the person has not read it, checks the password of the directory with one bind and connects the app with its first code. The password is kept nowhere. Refused passwords count together with the refused binds for the lock before the directory locks the account (`[ratelimit.account_directory]`).
+- In `proxy` with a profile that checks a 2FA code the console, `/v1/users` and `aldapctl user list|show` show the 2FA of people, and `user totp-reset` disconnects it. The calls about own passwords stay `404 not_vault`. The sign-in to the user page in `proxy` comes in a later version.
+- The new 2FA has the origin `user_link`; the admin console still accepts only an app connected with a console link. The event `totp_reset` names the `origin` of the 2FA that ended, `password_link_created` has the purpose `totp`.
+- The store moves to schema 16 (one new bucket, nothing changes in the old ones): a version before 0.65.0 does not open it.
+
 ## [0.64.0]
 - Stage 36b: a 2FA code for the passwords of the directory (SPEC §35.1–§35.3). `profile.<name>.second_factor = "totp"` works with `auth = "upstream"`, in `vault` and in `proxy` with `[store]`. The code is checked first: without a good one the directory gets nothing, and one sign-in is at most one bind there. The step of a code is used only after the directory accepted the password. `password@123456` and `password123456` are the same sign-in; a password of the directory that ends with `@` is typed as `password@@123456`.
 - Such a profile needs `cache.mode = "replica"`, `totp_reuse_window = "0s"` and a client of the user page; `aldap check` says what to add. In `proxy` a `[[web.client]]` with `role = "portal"` is accepted together with such a profile; the user page itself comes to `proxy` in a later version, and until then nobody can connect 2FA there: do not turn the code on in `proxy` yet.

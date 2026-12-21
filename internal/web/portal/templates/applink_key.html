@@ -1,0 +1,32 @@
+{{define "content"}}{{template "top" .}}
+<main class="column column-card">
+<div class="head">
+<span class="small muted">{{.T "portal.step.of" "n" 3 "total" 3}}</span>
+<h1>{{.T "portal.app.title"}}</h1>
+</div>
+{{if .Error}}{{template "alert" .Error}}{{end}}
+{{if .Secret}}<ol class="steps">
+<li>{{.T "portal.app.step1"}}</li>
+<li>{{.T "portal.app.step2"}}</li>
+<li>{{.T "portal.applink.step3"}}</li>
+</ol>
+{{template "app-secret" .}}
+{{else}}<div class="note note-gap">
+<span class="lead">{{.T "portal.app.again"}}</span>
+<form class="top-form" method="post" action="/connect-app">
+<input type="hidden" name="csrf" value="{{.FormToken}}">
+<input type="hidden" name="username" value="{{.Username}}">
+<input type="hidden" name="code" value="{{.Code}}">
+<button class="link" type="submit">{{.T "connect.restart"}}</button>
+</form>
+</div>
+{{end}}<form class="single-form" method="post" action="/connect-app/confirm" data-once>
+<input type="hidden" name="csrf" value="{{.FormToken}}">
+<input type="hidden" name="username" value="{{.Username}}">
+<input type="hidden" name="code" value="{{.Code}}">
+{{template "otp" .}}
+<button class="btn btn-wide" type="submit">{{.T "connect.key.submit"}}</button>
+</form>
+<span class="hint">{{.T "portal.app.write"}}</span>
+<a class="link link-start" href="/sign-in">{{.T "connect.back"}}</a>
+</main>{{template "foot" .}}{{end}}

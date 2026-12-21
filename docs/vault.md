@@ -40,8 +40,8 @@ checks:
   passwords, schema 10 the marks of activity and the records of lost access, schema 11 the
   applications of the console, schema 12 the passwords of applications, schema 13 the drafts and the
   values of the admin console in the bucket `console_config`, schema 14 the lock for inactivity in
-  the bucket `inactivity`, schema 15 the sign-in history in the bucket `signin_history`); a migration only
-  adds.
+  the bucket `inactivity`, schema 15 the sign-in history in the bucket `signin_history`, schema 16 the
+  links for connecting 2FA in the bucket `totp_links`); a migration only adds.
 
 A damaged `replica.db` is never replaced: aldap does not start and names the file. Move it aside;
 the copies are rebuilt from the directory by the next syncs.
@@ -609,8 +609,9 @@ and the console link are described in `docs/web-api.md`.
 
 SPEC §32.1, §32.2.
 
-- An account has one 2FA record with its origin: `link` (connected with a console link) or `self`
-  (connected on the user page). The admin console accepts only `link`. The user page, the
+- An account has one 2FA record with its origin: `link` (connected with a console link), `self`
+  (connected on the user page) or `user_link` (connected with a link for connecting 2FA). The admin
+  console accepts only `link`. The user page, the
   applications with `second_factor = "totp"` and the console take the codes of the same app.
 - An account with a role in the console gets its app with a console link only: the user page
   connects none for it, refuses its sign-in without one (`totp_required`) and asks for its code
@@ -1131,7 +1132,34 @@ application and `aldapctl profile show` say so: give it a profile without `secon
 
 A 2FA secret is 20 random bytes, sealed in the store like every record. It is connected once a code
 confirms it and removed by a reset (`DELETE /v1/users/{account}/totp`,
-`aldapctl user totp-reset`).
+`aldapctl user totp-reset`), in `proxy` too while a profile checks a code.
+
+#### Connecting 2FA without an own password
+
+An account of a profile with `auth = "upstream"` and `second_factor = "totp"` that has no own
+password connects 2FA with a link of the purpose `totp` (SPEC §35.4): the card of the user in the
+console, `aldapctl user totp-link <account>` or `POST /v1/users/{account}/totp-link`. The link lives
+as long as a password link (`[vault.link] ttl`), works once and does nothing where a link of another
+purpose is asked for. The page `/connect-app` of the user page takes four steps:
+
+1. the name and the code of the link; every wrong pair, an unknown name and an account without access
+   get the same answer;
+2. the data processing notice, when a version is published that the person has not read
+   (`vault` and `standalone`);
+3. the password of the directory. Only a right pair gets this far, so nobody tries passwords without a
+   link. One attempt is one bind; a refused password counts for the limits of the page and, together
+   with the refused binds, for the lock before the directory locks the account
+   (`[ratelimit.account_directory]`). While that lock is in force the directory is not asked and the
+   answer is the one of a wrong password. A directory that does not answer is told apart and counts
+   for nothing;
+4. the secret as a QR code and as text, once, and the first code of the app. A right code connects 2FA
+   and uses the link up. The secret waits in memory for that code, sealed nowhere and shown in no other
+   answer; after a restart, or when it waited too long, the person types the password again.
+
+The password is used for that one bind and kept nowhere. An account with a role in the console gets no
+such link (`403`): its app is connected with a console link. An account with an own password gets none
+either (`400`): it connects 2FA on the user page. While 2FA is connected the link is refused (`409`):
+reset 2FA first. The new secret has the origin `user_link`, which the console does not accept.
 
 ### NT hash
 
@@ -1170,9 +1198,14 @@ profiles, access state (`ok`, `disabled`, `expired`, `locked_in_ad`), ALDAP bloc
 password and 2FA exist, and the valid link without its code. `{account}` is the account name, the
 UPN, the upstream DN or the account key. `POST /v1/users/{account}/link` creates a link and returns
 its code once (`Cache-Control: no-store`); with `[web.portal] base_url` the answer also has the
-link as a full address of the user page (`url`), which `aldapctl user link` prints. The calls need the scope `admin`, vault mode
+link as a full address of the user page (`url`), which `aldapctl user link` prints.
+`POST /v1/users/{account}/totp-link` does the same for a link for connecting 2FA (`totp_link` of the
+account while one is valid). The calls need the scope `admin`, a mode with own passwords
 (`404 not_vault` otherwise) and the open store (`503 store_locked`); they read the copies, so they
-work without the upstream. `aldapctl user list|show|link|totp-reset` call them (docs/aldapctl.md).
+work without the upstream. In `proxy` with a profile that checks a 2FA code the lists, the links for
+connecting 2FA and the reset of 2FA work too, for the accounts of the copies; the calls about own
+passwords stay `404 not_vault`. `aldapctl user list|show|link|totp-link|totp-reset` call them
+(docs/aldapctl.md).
 
 ### User page
 

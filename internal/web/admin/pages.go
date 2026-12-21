@@ -336,6 +336,8 @@ func adminOf(p *adminsPage, a core.Admin) adminView {
 	switch {
 	case a.TOTPOrigin == originLink:
 		v.App = p.T("users.app.connected")
+	case a.TOTPOrigin == originUserLink:
+		v.App = p.T("admins.app.user_link")
 	case a.TOTP:
 		v.App = p.T("admins.app.self")
 	}

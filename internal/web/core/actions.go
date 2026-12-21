@@ -70,6 +70,18 @@ func (c *Client) AdminUserLinkRevoke(ctx context.Context, who Caller, account st
 	return c.do(ctx, who, http.MethodDelete, adminPrefix+"users/"+seg(account)+"/link", nil, nil)
 }
 
+// AdminUserTOTPLink creates the link for connecting 2FA of an account; a
+// new link replaces the previous one. ErrConflict: 2FA is connected.
+func (c *Client) AdminUserTOTPLink(ctx context.Context, who Caller, account string) (Link, error) {
+	var out Link
+	return out, c.do(ctx, who, http.MethodPost, adminPrefix+"users/"+seg(account)+"/totp-link", nil, &out)
+}
+
+// AdminUserTOTPLinkRevoke cancels that link.
+func (c *Client) AdminUserTOTPLinkRevoke(ctx context.Context, who Caller, account string) error {
+	return c.do(ctx, who, http.MethodDelete, adminPrefix+"users/"+seg(account)+"/totp-link", nil, nil)
+}
+
 // AdminTOTPReset disconnects the 2FA an account uses for applications.
 func (c *Client) AdminTOTPReset(ctx context.Context, who Caller, account string) error {
 	return c.do(ctx, who, http.MethodDelete, adminPrefix+"users/"+seg(account)+"/totp", nil, nil)

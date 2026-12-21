@@ -57,6 +57,9 @@ type PortalInfo struct {
 	// Notice is the version of the data processing notice in force; 0
 	// when none, and the page shows no link to it.
 	Notice int `json:"notice"`
+	// OwnPasswords: people have own passwords here. Without them the page
+	// only connects the 2FA of the passwords of the directory.
+	OwnPasswords bool `json:"own_passwords"`
 	// Standalone: the accounts are those of the own directory; the line
 	// under the name of the organization says so unless Subtitle sets
 	// one for the language of the page.
@@ -253,10 +256,18 @@ func (c *Client) PortalAccount(ctx context.Context, who Caller) (PortalAccount, 
 	return out, c.do(ctx, who, http.MethodGet, portalPrefix+"account", nil, &out)
 }
 
-// PortalLink is what the check of a password link tells.
+// Purposes of the links of the user page.
+const (
+	LinkPassword = "password"
+	// LinkTOTP connects 2FA to an account that signs in with the password
+	// of the directory.
+	LinkTOTP = "totp"
+)
+
+// PortalLink is what the check of a link tells.
 type PortalLink struct {
 	// Notice is the version of the notice the person reads before the
-	// new password, 0 when none.
+	// next step, 0 when none.
 	Notice int `json:"notice"`
 	// Code tells that the new password needs a 2FA code.
 	Code bool `json:"code"`
@@ -285,6 +296,43 @@ func (c *Client) PortalLinkPassword(ctx context.Context, who Caller, username, l
 		Code     string `json:"code,omitempty"`
 	}{username, link, password, code}
 	return c.do(ctx, who, http.MethodPost, portalPrefix+"link/password", in, nil)
+}
+
+// PortalTOTPLinkCheck checks the name and the code of a link for
+// connecting 2FA without using it up. ErrLink for every wrong pair.
+func (c *Client) PortalTOTPLinkCheck(ctx context.Context, who Caller, username, link string) (PortalLink, error) {
+	in := struct {
+		Username string `json:"username"`
+		Link     string `json:"link"`
+	}{username, link}
+	var out PortalLink
+	return out, c.do(ctx, who, http.MethodPost, portalPrefix+"totp-link/check", in, &out)
+}
+
+// PortalTOTPLinkStart sends the current work password of the person and
+// returns a new 2FA secret, once. ErrLink for a wrong pair,
+// ErrCredentials for a password the directory refused, ErrNoticeRequired
+// while the notice is not read.
+func (c *Client) PortalTOTPLinkStart(ctx context.Context, who Caller, username, link, password string) (Enrolment, error) {
+	in := struct {
+		Username string `json:"username"`
+		Link     string `json:"link"`
+		Password string `json:"password"`
+	}{username, link, password}
+	var out Enrolment
+	return out, c.do(ctx, who, http.MethodPost, portalPrefix+"totp-link/start", in, &out)
+}
+
+// PortalTOTPLinkConfirm connects the secret of PortalTOTPLinkStart with
+// its first code and uses the link up. ErrCode for a wrong code, ErrStep
+// when the secret waited too long.
+func (c *Client) PortalTOTPLinkConfirm(ctx context.Context, who Caller, username, link, code string) error {
+	in := struct {
+		Username string `json:"username"`
+		Link     string `json:"link"`
+		Code     string `json:"code"`
+	}{username, link, code}
+	return c.do(ctx, who, http.MethodPost, portalPrefix+"totp-link/confirm", in, nil)
 }
 
 // PortalSetPassword sets the first own password of a session that waits

@@ -248,7 +248,16 @@ components:
           required: [purpose, by, created, expires]
           description: the valid link for setting a password or for signing in to the admin console
           properties:
-            purpose: { type: string, enum: [password, console] }
+            purpose: { type: string, enum: [password, console, totp] }
+            by: { type: string }
+            created: { type: string, format: date-time }
+            expires: { type: string, format: date-time }
+        totp_link:
+          type: object
+          required: [purpose, by, created, expires]
+          description: the valid link for connecting 2FA to an account that signs in with the password of the directory (SPEC §35.4)
+          properties:
+            purpose: { type: string, enum: [totp] }
             by: { type: string }
             created: { type: string, format: date-time }
             expires: { type: string, format: date-time }
@@ -258,9 +267,9 @@ components:
       properties:
         account: { type: string }
         code: { type: string, pattern: "^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){2}$", description: "returned once; kept nowhere" }
-        purpose: { type: string, enum: [password, console] }
+        purpose: { type: string, enum: [password, console, totp] }
         expires: { type: string, format: date-time }
-        url: { type: string, format: uri, description: "the address of the user page with the code after #; present for a password link when web.portal.base_url is set" }
+        url: { type: string, format: uri, description: "the address of the page the link opens with the code after #; present for a password link and a link for connecting 2FA when web.portal.base_url is set" }
     BlockRequest:
       type: object
       required: [account, reason]
@@ -658,7 +667,7 @@ components:
       properties:
         password_applies: { type: boolean, description: "the console asks for a console password (server.mode = vault or standalone)" }
         password_set: { type: string, format: date-time, description: when the console password was set }
-        totp_origin: { type: string, enum: [link, self], description: "how the authenticator app was connected; absent without one" }
+        totp_origin: { type: string, enum: [link, self, user_link], description: "how the authenticator app was connected; absent without one" }
         min_length: { type: integer, description: the least length of a console password }
     WebConsolePasswordRequest:
       type: object
@@ -769,6 +778,7 @@ components:
             moved: { type: boolean, description: "a user moved from another directory (standalone)" }
             capture_until: { type: string, format: date-time, description: "for a moved user without a password while passwords are kept at sign-in: until then" }
             app_passwords: { type: array, items: { $ref: "#/components/schemas/UserAppPassword" }, description: "passwords of the applications of the account; absent without one (SPEC §31.5)" }
+            totp_by_link: { type: boolean, description: "the person connects 2FA with a link for it (POST users/{account}/totp-link), not on the user page after signing in with an own password (SPEC §35.4)" }
             console_password: { $ref: "#/components/schemas/PasswordMarks" }
     WebBlockRequest:
       type: object
@@ -1141,7 +1151,7 @@ components:
         access: { type: string, enum: [ok, disabled, expired, locked_in_ad] }
         blocked: { type: boolean }
         totp: { type: boolean, description: an authenticator app is connected }
-        totp_origin: { type: string, enum: [link, self], description: "link: connected with a link from an administrator, the only one the admin console accepts; self: connected on the user page" }
+        totp_origin: { type: string, enum: [link, self, user_link], description: "link: connected with a console link, the only one the admin console accepts; self: connected on the user page; user_link: connected with a link for connecting 2FA (SPEC §35.4)" }
         console_password: { type: string, format: date-time, description: "when the console password was set (server.mode = vault or standalone); absent without one" }
         console_password_applies: { type: boolean, description: "the admin console asks for a console password (server.mode = vault or standalone)" }
         last_console: { type: string, format: date-time, description: "the last sign-in to the admin console; absent without one" }
@@ -1447,12 +1457,13 @@ components:
         subtitle_en: { type: string, maxLength: 128 }
     PortalInfo:
       type: object
-      required: [org_name, support_contacts, terms_url, policy, symbols, breached_check, generator, transition]
+      required: [org_name, support_contacts, terms_url, own_passwords, policy, symbols, breached_check, generator, transition]
       description: What the user page shows before a session exists.
       properties:
         org_name: { type: string }
         support_contacts: { type: string }
         terms_url: { type: string, description: address of the terms of use; empty means no link }
+        own_passwords: { type: boolean, description: "people have own passwords here (server.mode = vault or standalone); without them the page only connects 2FA with a link" }
         policy: { $ref: "#/components/schemas/WebPolicy" }
         symbols: { type: string, description: the characters require_symbol accepts }
         breached_check: { type: boolean, description: new passwords are compared with a list of breached ones }
@@ -1538,7 +1549,7 @@ components:
         password_age: { type: string, enum: [ok, expiring, expired], description: "expiring: within expire_warning, the page shows a banner; absent without a limit" }
         password_breached: { type: boolean, description: "the own password was found in the list of breached passwords at a sign-in; the page shows a banner (SPEC §31.9)" }
         totp: { type: boolean, description: 2FA is connected }
-        totp_origin: { type: string, enum: [link, self], description: "how 2FA was connected: with a link from an administrator or on this page; absent without 2FA" }
+        totp_origin: { type: string, enum: [link, self, user_link], description: "how 2FA was connected: with a console link, on this page or with a link for connecting 2FA; absent without 2FA" }
         console: { type: boolean, description: "the account has a role in the admin console: its 2FA is connected with a link only" }
         merged: { type: boolean, description: "show that the 2FA of the admin console and of this page became one; totp/merged closes the notice" }
         directory: { $ref: "#/components/schemas/PortalDirectory" }
@@ -2842,6 +2853,37 @@ paths:
       parameters:
         - { name: account, in: path, required: true, schema: { type: string }, description: "account name, UPN (mail), upstream DN or account key" }
       description: Revokes the valid link for setting an own password of an account; 404 when it has none.
+      responses:
+        "204": { description: revoked }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/users/{account}/totp-link:
+    post:
+      x-scope: admin
+      parameters:
+        - { name: account, in: path, required: true, schema: { type: string }, description: "account name, UPN (mail), upstream DN or account key" }
+      description: |
+        Creates the link for connecting 2FA to an account that signs in with the password of the
+        directory and a code (a profile with auth = "upstream" and second_factor = "totp", SPEC
+        §35.4). Such a link the account already has is revoked. The code is in this answer only
+        (Cache-Control: no-store). 400 when no such profile serves the account or it has an own
+        password and connects 2FA on the user page; 403 (forbidden) for an account with a role
+        in the console, whose 2FA a console link connects; 409 (exists) while 2FA is connected:
+        reset it first.
+      responses:
+        "201": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/UserLink" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    delete:
+      x-scope: admin
+      parameters:
+        - { name: account, in: path, required: true, schema: { type: string }, description: "account name, UPN (mail), upstream DN or account key" }
+      description: Revokes the valid link for connecting 2FA of an account; 404 when it has none.
       responses:
         "204": { description: revoked }
         "400": { $ref: "#/components/responses/Err" }
@@ -4602,6 +4644,34 @@ paths:
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/users/{account}/totp-link:
+    post:
+      x-scope: web:admin
+      parameters: [{ name: account, in: path, required: true, schema: { type: string, maxLength: 512 }, description: "sAMAccountName, userPrincipalName, uid, mail or the upstream DN, percent-encoded" }]
+      description: |
+        Creates the one-time link for connecting 2FA to an account that signs in with the
+        password of the directory and a code (SPEC §35.4). The code is in this answer only. 409
+        exists while 2FA is connected; 403 forbidden for an account with a role in the console.
+        Role operator; sensitive action.
+      responses:
+        "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/UserLink" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    delete:
+      x-scope: web:admin
+      parameters: [{ name: account, in: path, required: true, schema: { type: string, maxLength: 512 }, description: "sAMAccountName, userPrincipalName, uid, mail or the upstream DN, percent-encoded" }]
+      description: Revokes the link for connecting 2FA of the account. Role operator; sensitive action.
+      responses:
+        "204": { description: revoked }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/web/admin/users/{account}/totp:
     delete:
       x-scope: web:admin
@@ -6208,8 +6278,9 @@ paths:
     post:
       x-scope: web:portal
       description: |
-        Records that the person read the data processing notice in the password link flow; no
-        session. The name and the code of the link are checked as by link/check and the link
+        Records that the person read the data processing notice on the way of a link; no
+        session. purpose names the link: password (the default) or totp, a link for connecting
+        2FA. The name and the code of the link are checked as by its first step and the link
         stays valid. 409 notice_changed when another version is in force. vault and standalone
         modes only (404 elsewhere).
       requestBody:
@@ -6223,11 +6294,77 @@ paths:
                 username: { type: string }
                 link: { type: string }
                 version: { type: integer }
+                purpose: { type: string, enum: [password, totp] }
       responses:
         "204": { description: recorded }
         "400": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/totp-link/check:
+    post:
+      x-scope: web:portal
+      description: |
+        First step of a link for connecting 2FA to an account that signs in with the password of
+        the directory (SPEC §35.4); no session. Checks the name and the code of the link without
+        using it up. A wrong pair is 403 invalid_link, the same for every reason, and counts as a
+        failed sign-in and against the link.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalLinkCheckRequest" } } } }
+      responses:
+        "200":
+          description: "the pair is valid; notice is the version of the data processing notice the person reads before the next step, 0 when none"
+          content: { application/json: { schema: { type: object, required: [notice], properties: { notice: { type: integer } } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/totp-link/start:
+    post:
+      x-scope: web:portal
+      description: |
+        Second step: after a right name and code of the link checks the password of the directory
+        with one bind and returns a new 2FA secret, once. The password is kept nowhere. 403
+        invalid_credentials for a password the directory refused and for a locked account; it
+        counts as a failed sign-in with the directory. 409 notice_required while the person has
+        not read the data processing notice in force; 503 directory_unavailable when the
+        directory did not answer (nothing is counted, the link stays valid).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, link, password]
+              properties:
+                username: { type: string }
+                link: { type: string }
+                password: { type: string }
+      responses:
+        "200": { description: the secret to confirm, content: { application/json: { schema: { $ref: "#/components/schemas/WebEnrolment" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/totp-link/confirm:
+    post:
+      x-scope: web:portal
+      description: |
+        Last step: the first code of the new secret connects 2FA and uses the link up. 403
+        invalid_code for a wrong code, the link stays valid; 409 link_step when the secret waited
+        longer than 10 minutes or the second step was not taken.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, link, code]
+              properties:
+                username: { type: string }
+                link: { type: string }
+                code: { type: string }
+      responses:
+        "204": { description: connected }
+        "400": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
   /v1/web/portal/notice:
     get:

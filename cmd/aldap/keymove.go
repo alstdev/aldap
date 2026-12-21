@@ -53,7 +53,7 @@ const keyLen = 64
 // link not yet moved to one 2FA per account carry adminKeyPrefix before
 // it.
 var keyBuckets = []string{store.BucketPasswords, store.BucketTOTP, store.BucketLinks, store.BucketBlocks, store.BucketNoticeAcks,
-	store.BucketConsolePasswords, store.BucketConsoleLinks, store.BucketActivity, store.BucketAccessLost, store.BucketAppPasswords}
+	store.BucketConsolePasswords, store.BucketConsoleLinks, store.BucketActivity, store.BucketAccessLost, store.BucketAppPasswords, store.BucketTOTPLinks}
 
 // keySource is what the running generation knows about the accounts of an
 // upstream: the accounts of every copy and of the administrator
@@ -361,7 +361,7 @@ func (k *keyMover) plan(upstream string, pairs map[string]string, everyone map[s
 			switch {
 			case ok && to != base:
 				m := store.Move{Bucket: bucket, From: key, To: prefix + to}
-				if bucket == store.BucketLinks || bucket == store.BucketConsoleLinks {
+				if linkBucket(bucket) {
 					m.Edit = vault.MovedLink(key)
 				}
 				moves = append(moves, m)
@@ -376,6 +376,11 @@ func (k *keyMover) plan(upstream string, pairs map[string]string, everyone map[s
 	}
 	sort.Strings(out)
 	return moves, out, nil
+}
+
+// linkBucket reports a bucket of links: their records name their key.
+func linkBucket(bucket string) bool {
+	return bucket == store.BucketLinks || bucket == store.BucketConsoleLinks || bucket == store.BucketTOTPLinks
 }
 
 // splitKey splits the prefix of a console 2FA or link not yet moved to

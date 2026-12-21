@@ -77,6 +77,9 @@ type fakeCore struct {
 	// linkCode: the link asks for a code of the app connected with a
 	// link (an account with a role in the console).
 	linkCode bool
+	// appLinkUsed is true once a link for connecting 2FA was used;
+	// appSecret while its secret waits for the first code.
+	appLinkUsed, appSecret bool
 	// broken names the rules the next new password breaks.
 	broken []string
 	// session is the identifier of the open session: the one of the
@@ -349,13 +352,17 @@ func (f *fakeCore) PortalLinkCheck(_ context.Context, who core.Caller, username,
 	return out, nil
 }
 
-func (f *fakeCore) PortalLinkNotice(_ context.Context, who core.Caller, username, link string, version int) error {
+func (f *fakeCore) PortalLinkNotice(_ context.Context, who core.Caller, purpose, username, link string, version int) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.note(who, "link-notice "+username); err != nil {
+	check, name := f.link, "link-notice "
+	if purpose == core.LinkTOTP {
+		check, name = f.appLink, "app-link-notice "
+	}
+	if err := f.note(who, name+username); err != nil {
 		return err
 	}
-	if err := f.link(username, link); err != nil {
+	if err := check(username, link); err != nil {
 		return err
 	}
 	if f.notice == nil || version != f.notice.Version {
@@ -416,6 +423,72 @@ func (f *fakeCore) PortalLinkPassword(_ context.Context, who core.Caller, userna
 		return coreError(http.StatusForbidden, "invalid_code")
 	}
 	f.linkUsed = true
+	return nil
+}
+
+// appLink checks a pair of a name and a code of a link for connecting
+// 2FA.
+func (f *fakeCore) appLink(username, code string) error {
+	if username != f.linkUser || code != testLink || f.appLinkUsed {
+		return coreError(http.StatusForbidden, "invalid_link")
+	}
+	return nil
+}
+
+func (f *fakeCore) PortalTOTPLinkCheck(_ context.Context, who core.Caller, username, link string) (core.PortalLink, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.note(who, "app-link-check "+username); err != nil {
+		return core.PortalLink{}, err
+	}
+	if err := f.appLink(username, link); err != nil {
+		return core.PortalLink{}, err
+	}
+	var out core.PortalLink
+	if f.pendingNotice() {
+		out.Notice = f.notice.Version
+	}
+	return out, nil
+}
+
+func (f *fakeCore) PortalTOTPLinkStart(_ context.Context, who core.Caller, username, link, password string) (core.Enrolment, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.note(who, "app-link-start "+username); err != nil {
+		return core.Enrolment{}, err
+	}
+	if err := f.appLink(username, link); err != nil {
+		return core.Enrolment{}, err
+	}
+	if f.pendingNotice() {
+		return core.Enrolment{}, coreError(http.StatusConflict, "notice_required")
+	}
+	if password != f.password {
+		return core.Enrolment{}, coreError(http.StatusForbidden, "invalid_credentials")
+	}
+	f.appSecret = true
+	if f.enrolment != nil {
+		return *f.enrolment, nil
+	}
+	return core.Enrolment{Account: testUser, Secret: testKey, URI: testKeyURI}, nil
+}
+
+func (f *fakeCore) PortalTOTPLinkConfirm(_ context.Context, who core.Caller, username, link, code string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.note(who, "app-link-confirm "+username); err != nil {
+		return err
+	}
+	if err := f.appLink(username, link); err != nil {
+		return err
+	}
+	switch {
+	case !f.appSecret:
+		return coreError(http.StatusConflict, "link_step")
+	case code != testCode:
+		return coreError(http.StatusForbidden, "invalid_code")
+	}
+	f.appSecret, f.appLinkUsed = false, true
 	return nil
 }
 

@@ -14,7 +14,7 @@ import (
 // password with its history and NT hash, the 2FA secret, the console
 // password with its history, the links and the passwords of applications
 // (SPEC §31.7).
-var secretBuckets = []string{store.BucketPasswords, store.BucketTOTP, store.BucketLinks, store.BucketConsolePasswords, store.BucketConsoleLinks, store.BucketAppPasswords}
+var secretBuckets = []string{store.BucketPasswords, store.BucketTOTP, store.BucketLinks, store.BucketConsolePasswords, store.BucketConsoleLinks, store.BucketAppPasswords, store.BucketTOTPLinks}
 
 // DeleteSecrets deletes the own password with its history and NT hash,
 // the 2FA secret, the console password, the links and the passwords of

@@ -66,11 +66,37 @@ func TestUsers_LinkAndTOTPReset(t *testing.T) {
 	}
 }
 
+// TestUsers_TOTPLink: the link for connecting 2FA is created and canceled
+// as the link for a password, under its own purpose.
+func TestUsers_TOTPLink(t *testing.T) {
+	e, v := newVaultEnv(t)
+	v.users = []User{{Account: "alice", Key: "k1"}}
+	w := e.do("POST", "/v1/users/alice/totp-link", tokAdmin, "")
+	if l := decode[UserLink](t, w); w.Code != http.StatusCreated || l.Code == "" || l.Account != "alice" || l.Purpose != "totp" || v.lastBy != "t-"+ScopeAdmin {
+		t.Fatalf("link: %d %s by %q", w.Code, w.Body.String(), v.lastBy)
+	}
+	if cc := w.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Errorf("Cache-Control = %q", cc)
+	}
+	for _, method := range []string{"POST", "DELETE"} {
+		if w := e.do(method, "/v1/users/nobody/totp-link", tokAdmin, ""); w.Code != http.StatusNotFound {
+			t.Errorf("%s of an unknown account: %d", method, w.Code)
+		}
+		if w := e.do(method, "/v1/users/%20/totp-link", tokAdmin, ""); w.Code != http.StatusBadRequest {
+			t.Errorf("%s of a blank account: %d", method, w.Code)
+		}
+	}
+	if w := e.do("DELETE", "/v1/users/alice/totp-link", tokAdmin, ""); w.Code != http.StatusNoContent {
+		t.Fatalf("revoke: %d %s", w.Code, w.Body.String())
+	}
+}
+
 // TestUsers_Refusals: every call needs the admin scope, a store and the
 // vault mode.
 func TestUsers_Refusals(t *testing.T) {
 	calls := []struct{ method, path string }{
 		{"GET", "/v1/users"}, {"GET", "/v1/users/alice"}, {"POST", "/v1/users/alice/link"}, {"DELETE", "/v1/users/alice/link"}, {"DELETE", "/v1/users/alice/totp"},
+		{"POST", "/v1/users/alice/totp-link"}, {"DELETE", "/v1/users/alice/totp-link"},
 		{"GET", "/v1/users/alice/app-passwords"}, {"DELETE", "/v1/users/alice/app-passwords"}, {"DELETE", "/v1/users/alice/app-passwords/mail"},
 	}
 	e, v := newVaultEnv(t)

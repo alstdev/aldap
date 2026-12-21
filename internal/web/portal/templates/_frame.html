@@ -63,6 +63,24 @@
 </div>
 <span class="hint">{{.T "portal.new.hint"}}</span>{{end}}
 
+{{define "app-secret"}}<img class="qr" src="{{.QR}}" alt="{{.T "portal.app.qr"}}" width="{{.QRSize}}" height="{{.QRSize}}">
+<a class="link link-center" href="{{.URI}}">{{.T "portal.app.open"}}</a>
+<div class="note note-key">
+<span class="strong">{{.T "portal.app.manual"}}</span>
+<span class="hint">{{.T "connect.key.account"}}</span>
+<span class="mono key-account">{{.Label}}</span>
+<span class="hint">{{.T "connect.key.secret"}}</span>
+<span class="mono key-secret">{{.Secret}}</span>
+</div>
+<span class="hint">{{.T "portal.app.once"}}</span>{{end}}
+
+{{define "link-code"}}<div class="field">
+<label for="c">{{.T "connect.link.label"}}</label>
+<span class="hint" id="c-hint">{{.T "portal.link.code.hint"}}</span>
+<input class="input input-link" id="c" name="code" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-describedby="c-hint" maxlength="64" required value="{{.Code}}" data-link-code="c-got">
+<span class="got" id="c-got" hidden>{{template "icon-check"}}{{.T "portal.link.code.filled"}}</span>
+</div>{{end}}
+
 {{define "otp"}}<div class="field">
 <label for="c">{{.T "signin.otp.label"}}</label>
 <span class="hint" id="c-hint">{{.T "signin.otp.hint"}}</span>

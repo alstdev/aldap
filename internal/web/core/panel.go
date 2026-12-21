@@ -79,6 +79,9 @@ type User struct {
 	OwnPassword bool      `json:"own_password"`
 	TOTP        bool      `json:"totp"`
 	Link        *LinkInfo `json:"link,omitempty"`
+	// TOTPLink is the valid link for connecting 2FA to an account that
+	// signs in with the password of the directory.
+	TOTPLink *LinkInfo `json:"totp_link,omitempty"`
 	// Locked reports a temporary lock.
 	Locked      bool       `json:"locked"`
 	LockedUntil *time.Time `json:"locked_until,omitempty"`
@@ -199,6 +202,9 @@ type UserCard struct {
 	// Inactivity is where the account stands under the lock for
 	// inactivity: the locks set and those that come soon.
 	Inactivity []InactiveEntry `json:"inactivity,omitempty"`
+	// TOTPByLink: the person connects the app with a link for it, not
+	// after a sign-in with an own password.
+	TOTPByLink bool `json:"totp_by_link,omitempty"`
 }
 
 // PasswordMarks are the marks of one password.

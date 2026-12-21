@@ -93,7 +93,7 @@ func TestTOTP_Enroll(t *testing.T) {
 	evs = f.ev.take()
 	schematestCheck(t, evs)
 	if len(evs) != 1 || evs[0].Event != events.TOTPReset || evs[0].Level != events.LevelMedium ||
-		!reflect.DeepEqual(evs[0].Data, map[string]any{"by": "admin"}) {
+		!reflect.DeepEqual(evs[0].Data, map[string]any{"by": "admin", "origin": OriginSelf}) {
 		t.Fatalf("events of a reset: %+v", evs)
 	}
 	if ok, _ := f.v.TOTPEnrolled(alice.Key); ok {

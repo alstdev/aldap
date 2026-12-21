@@ -26,6 +26,10 @@ const (
 	OriginLink = "link"
 	// OriginSelf: connected by the person on the user page.
 	OriginSelf = "self"
+	// OriginUserLink: connected with a link for connecting 2FA and the
+	// password of the directory (SPEC §35.4). Not only the role admin
+	// makes these links, so the admin console does not accept it.
+	OriginUserLink = "user_link"
 )
 
 // totpRecord is the value of one account in the totp bucket: one secret
@@ -116,12 +120,14 @@ func (v *Vault) TOTPOrigins() (map[string]string, error) {
 	return out, storeErr(err)
 }
 
-func validOrigin(o string) bool { return o == OriginLink || o == OriginSelf }
+func validOrigin(o string) bool {
+	return o == OriginLink || o == OriginSelf || o == OriginUserLink
+}
 
 // EnrollTOTP connects 2FA: the secret is kept once code confirms it
 // (ErrCode otherwise). by names who did it: the account itself or an
-// administrator; origin is OriginLink or OriginSelf. A secret the
-// account already has is replaced.
+// administrator; origin is one of the Origin values. A secret the account
+// already has is replaced.
 func (v *Vault) EnrollTOTP(a Account, secret []byte, code, by, origin string) error {
 	if a.Key == "" {
 		return errors.New("vault: account key is required")
@@ -168,11 +174,15 @@ func (v *Vault) CloseMerged(key string) error {
 func (v *Vault) ResetTOTP(a Account, by string) error {
 	v.totpMu.Lock()
 	defer v.totpMu.Unlock()
+	data := map[string]any{"by": by}
+	if r, err := v.totpRecord(a.Key); err == nil && r.Origin != "" {
+		data["origin"] = r.Origin // how the 2FA that ends was connected (SPEC §35.6)
+	}
 	if err := v.st.Delete(store.BucketTOTP, a.Key); err != nil {
 		return storeErr(err)
 	}
 	v.reuse.drop(a.Key)
-	v.ev.Emit(events.Event{Event: events.TOTPReset, Level: events.LevelMedium, Account: a.Name, Data: map[string]any{"by": by}})
+	v.ev.Emit(events.Event{Event: events.TOTPReset, Level: events.LevelMedium, Account: a.Name, Data: data})
 	return nil
 }
 

@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -19,10 +20,14 @@ const (
 	pathUserLink   = "/users/link"
 	pathLinkRevoke = "/users/link/revoke"
 	pathTOTPReset  = "/users/app/disconnect"
-	pathUnlock     = "/locks/remove"
-	pathSync       = "/sync"
-	pathTransition = "/apps/transition"
-	pathAdminLink  = "/admins/link"
+	// pathTOTPLink creates a link for connecting 2FA, pathTOTPLinkRevoke
+	// cancels it (SPEC §35.4).
+	pathTOTPLink       = "/users/app/link"
+	pathTOTPLinkRevoke = "/users/app/link/revoke"
+	pathUnlock         = "/locks/remove"
+	pathSync           = "/sync"
+	pathTransition     = "/apps/transition"
+	pathAdminLink      = "/admins/link"
 )
 
 // Bounds of the values of the forms.
@@ -297,7 +302,8 @@ func (h *Handler) simple(notice string, vaultOnly bool, do func(r *http.Request,
 			h.Fail(w, r, http.StatusBadRequest)
 			return
 		}
-		// Without own passwords the action does not exist (SPEC §21.3).
+		// Without own passwords the action does not exist (SPEC §21.3);
+		// the core refuses the actions with 2FA where nobody connects it.
 		if vaultOnly && !p.Vault() {
 			h.Fail(w, r, http.StatusNotFound)
 			return
@@ -327,9 +333,29 @@ func (h *Handler) userLink(w http.ResponseWriter, r *http.Request) {
 		h.Fail(w, r, http.StatusNotFound)
 		return
 	}
+	h.newLink(w, r, p, account, h.core.AdminUserLink)
+}
+
+// userTOTPLink creates a link for connecting 2FA to an account that signs
+// in with the password of the directory.
+func (h *Handler) userTOTPLink(w http.ResponseWriter, r *http.Request) {
+	p, ok := h.action(w, r, "users.title")
+	if !ok {
+		return
+	}
+	account, ok := accountField(r)
+	if !ok {
+		h.Fail(w, r, http.StatusBadRequest)
+		return
+	}
+	h.newLink(w, r, p, account, h.core.AdminUserTOTPLink)
+}
+
+// newLink creates a link for an account and shows it on the card.
+func (h *Handler) newLink(w http.ResponseWriter, r *http.Request, p *panelPage, account string, create func(context.Context, core.Caller, string) (core.Link, error)) {
 	var link core.Link
 	switch h.run(w, r, p, cardHref(account), func() (err error) {
-		link, err = h.core.AdminUserLink(r.Context(), p.who, account)
+		link, err = create(r.Context(), p.who, account)
 		return err
 	}) {
 	case done:

@@ -694,7 +694,8 @@ func TestPortal_Answers(t *testing.T) {
 // and the sign-out (SPEC §31.9).
 func TestPortal_Routes(t *testing.T) {
 	open := map[string]bool{"GET info": true, "POST login": true, "POST link/check": true, "POST link/password": true,
-		"POST link/notice": true, "GET notice": true}
+		"POST link/notice": true, "GET notice": true,
+		"POST totp-link/check": true, "POST totp-link/start": true, "POST totp-link/confirm": true}
 	// The signatures of the key of the session keep any console session
 	// alive (SPEC §33.7); they open nothing.
 	anyStep := map[string]bool{"GET session": true, "GET account": true, "POST account/password": true, "POST logout": true,
@@ -723,8 +724,8 @@ func TestPortal_Routes(t *testing.T) {
 			t.Errorf("%s: a step without a session", name)
 		}
 	}
-	if n != 26 {
-		t.Errorf("%d calls of the page, want 26", n)
+	if n != 29 {
+		t.Errorf("%d calls of the page, want 29", n)
 	}
 }
 
@@ -876,6 +877,11 @@ func TestPortalRoutes_NoDirectoryChanges(t *testing.T) {
 		// the directory.
 		"POST " + portalPrefix + "link/notice",
 		"POST " + portalPrefix + "notice",
+		// The 2FA a link connects is kept by the core; the password is
+		// checked with one bind (SPEC §35.4).
+		"POST " + portalPrefix + "totp-link/check",
+		"POST " + portalPrefix + "totp-link/start",
+		"POST " + portalPrefix + "totp-link/confirm",
 		// A data request is kept by the core and changes nothing by
 		// itself (SPEC §27.4).
 		"POST " + portalPrefix + "requests",

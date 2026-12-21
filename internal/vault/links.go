@@ -1,7 +1,8 @@
 package vault
 
-// This file: the links for setting a password (SPEC §18.5) and for
-// signing in to the admin console (SPEC §32.1, §32.2).
+// This file: the links for setting a password (SPEC §18.5), for signing
+// in to the admin console (SPEC §32.1, §32.2) and for connecting 2FA
+// (SPEC §35.4).
 
 import (
 	"context"
@@ -27,6 +28,9 @@ const (
 	// account with a role and connects its 2FA when no 2FA is connected
 	// with a link (SPEC §32.1, §32.2).
 	PurposeConsole = "console"
+	// PurposeTOTP connects 2FA to an account that signs in with the
+	// password of the directory (SPEC §35.4).
+	PurposeTOTP = "totp"
 )
 
 // Reasons a link is revoked (event data.reason).
@@ -160,19 +164,24 @@ type LinkInfo struct {
 	Expires time.Time
 }
 
-func validPurpose(p string) bool { return p == PurposePassword || p == PurposeConsole }
+func validPurpose(p string) bool {
+	return p == PurposePassword || p == PurposeConsole || p == PurposeTOTP
+}
 
 // linkBucket returns the bucket of the links of a purpose: an account
 // has at most one link of each purpose.
 func linkBucket(purpose string) string {
-	if purpose == PurposeConsole {
+	switch purpose {
+	case PurposeConsole:
 		return store.BucketConsoleLinks
+	case PurposeTOTP:
+		return store.BucketTOTPLinks
 	}
 	return store.BucketLinks
 }
 
 // linkBuckets are the buckets of every purpose.
-var linkBuckets = []string{store.BucketLinks, store.BucketConsoleLinks}
+var linkBuckets = []string{store.BucketLinks, store.BucketConsoleLinks, store.BucketTOTPLinks}
 
 // linkMAC is what the store keeps of a code: bound to the account and the
 // purpose, so a code moved to another record does not match.

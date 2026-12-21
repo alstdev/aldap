@@ -170,8 +170,9 @@ viewer_group = "CN=ALDAP Viewers,OU=Groups,DC=example,DC=org"
   directory do not open the panel there, and the sign-in needs no directory. An account without a
   console password is refused like any other refusal (`web_login_fail` with reason
   `no_console_password`), after the same work as a wrong password.
-- An account has one authenticator app: connected with a console link (`origin` `link`) or on the
-  user page (`self`). Only one connected with a link opens the panel. A console link replaces an
+- An account has one authenticator app: connected with a console link (`origin` `link`), on the
+  user page (`self`) or with a link for connecting 2FA (`user_link`). Only one connected with a
+  console link opens the panel. A console link replaces an
   app connected on the user page, and the user page then asks for the code of the new one. The
   store kept two apart before: at the first unlock after the upgrade the app of the panel becomes
   the one app of the account (`totp_merged`), and the user page says so once.
@@ -249,6 +250,7 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
 | `POST users/{account}/block`, `DELETE users/{account}/block` | operator | yes |
 | `POST users/{account}/link`, `DELETE users/{account}/link` | operator | yes |
 | `DELETE users/{account}/totp` | operator | yes |
+| `POST users/{account}/totp-link`, `DELETE users/{account}/totp-link` | operator | yes |
 | `DELETE users/{account}/app-passwords`, `DELETE users/{account}/app-passwords/{profile}` | operator | yes |
 | `POST users/{account}/require-change` | operator | yes |
 | `POST users/{account}/restore-access` | operator | yes |
@@ -840,17 +842,22 @@ words = 4                 # 3-8
 length = 20               # 8-128
 ```
 
-The users of the page are the accounts of the copies of the profiles with `auth = "local"`. A
+The users of the page are the accounts of the copies of the profiles with `auth = "local"` and of
+those that check a 2FA code before the password of the directory (`auth = "upstream"` with
+`second_factor = "totp"`, also in `proxy`). A
 name of the sign-in form is the account name, `DOMAIN\name` or the UPN.
 
 | Call | Session | Purpose |
 |---|---|---|
-| `GET info` | none | texts, password policy in force, generator, whether a transition period runs, `standalone`, and `subtitle` (`[web.portal] subtitle` by language) |
+| `GET info` | none | texts, password policy in force, generator, whether a transition period runs, `standalone`, `own_passwords` (whether people have own passwords here; in `proxy` `false`, without the policy and the generator) and `subtitle` (`[web.portal] subtitle` by language) |
 | `POST login` | none | first step: name and password |
 | `POST login/code` | step `totp` | second step: the 2FA code |
 | `GET session`, `POST logout` | any step | the session of the caller |
 | `POST link/check` | none | checks the name and the code of a link, without using it up; `code`: the account has a role in the panel and an app connected with a link, so `link/password` asks for its code |
 | `POST link/password` | none | sets the own password with a link (and a `code` when `link/check` answered `code`; `403 invalid_code` for a wrong one) |
+| `POST totp-link/check` | none | checks the name and the code of a link for connecting 2FA (SPEC §35.4), without using it up; `notice` as in `link/check` |
+| `POST totp-link/start` | none | the password of the directory, one bind: answers with the account, the 2FA secret and its `otpauth` URI, once |
+| `POST totp-link/confirm` | none | the first code of that secret connects 2FA and uses the link up: `204` |
 | `POST password/set` | step `set_password` | the first own password in the transition period, or the new password of an account whose password must be changed |
 | `GET account` | signed in | access state, password, 2FA and its origin (`totp_origin`), `console` (a role in the panel), `merged` (show once that the app of the panel became the one app); while a limit of the age is set, `password_expires` and `password_age` (`ok`, `expiring`, `expired`) of the own password and `password_expires` and `age` of each password of an application (SPEC §31.9); with `[store]` in `vault` and `standalone` also `privacy`: the requests of the person, whether an answer waits to be opened, the changes of the data in the last `change_days` days (day and kind) |
 | `POST password/change` | signed in | current password, 2FA code when connected, new password |
@@ -862,7 +869,7 @@ name of the sign-in form is the account name, `DOMAIN\name` or the UPN.
 | `POST details` | signed in | changes the fields the person changes (`standalone`) |
 | `GET notice` | none | the notice in force (`?lang=uk|en`); `404 no_notice` before the first version |
 | `POST notice` | step `notice` | records that the person read the version (`{"version": N}`) and opens the next step |
-| `POST link/notice` | none | the same in the password link flow, with the name and the code of the link |
+| `POST link/notice` | none | the same with the name and the code of a link; `purpose` `totp` for a link for connecting 2FA, `password` or none for a password link |
 | `POST requests` | signed in | sends a data request (`type`, `comment`, `lang`); `409 request_open` while a request of the type waits for an answer |
 | `GET requests/{id}` | signed in | one request of the person; opening an answer marks it as seen. A request of another person is `404 not_found` |
 | `POST requests/{id}/copy` | signed in | downloads the copy of data of the request once: current `password` and the 2FA `code` when connected; `403 invalid_credentials` for a wrong one (counted as a failed sign-in), `404 no_copy` when there is no copy to download |
@@ -894,6 +901,18 @@ Sign-in:
   `web_login_fail` only.
 - A wrong code counts like a wrong password; once the account is locked its sessions of the page
   end.
+
+A link for connecting 2FA (`POST users/{account}/totp-link` of the panel, `aldapctl user totp-link`):
+
+- `totp-link/check`, then `totp-link/start`, then `totp-link/confirm`; each carries the name and the
+  code of the link. Every wrong pair is the same `403 invalid_link`, counts as a failed sign-in and
+  against the link, and is the answer of a locked name or address and of a locked store too.
+- `totp-link/start` asks the directory only after the pair was right. A refused password and an account
+  locked by the limits of ALDAP are the same `403 invalid_credentials`; a directory that does not
+  answer is `503 directory_unavailable` and counts for nothing. `409 notice_required` until
+  `link/notice` with `purpose` `totp` has recorded the notice.
+- `totp-link/confirm`: `403 invalid_code` for a wrong code (counted), `409 link_step` when no password
+  was checked or the secret waited too long: the page starts again from the password.
 
 First own password:
 

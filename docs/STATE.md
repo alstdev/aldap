@@ -2,6 +2,16 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 36c: посилання «підключити 2FA», версія 0.65.0 (2026-12-21)
+- Призначення посилання `totp` (`vault.PurposeTOTP`, схема сховища 16, кошик `totp_links`), походження 2FA `user_link` (`vault.OriginUserLink`); консоль приймає лише `link`.
+- Ядро: `cmd/aldap/totplinks.go` — створення, скасування, три кроки сторінки; пароль каталогу перевіряє один `UserBind` після правильної пари (`directoryPassword`), відмови рахує `limiter.UserPage`. `accountStore` відкриває сховище і в `proxy`, коли профіль перевіряє код (`cfg.DirectoryCodes`).
+- Вебконтейнер: `/connect-app`, `/notice`, `/password`, `/confirm` (`internal/web/portal/applink.go`); виклики `totp-link/check|start|confirm` (`internal/webapi/portaltotp.go`).
+- Консоль, API і CLI: картка «Застосунок-автентифікатор» у `vault` і `proxy`, `POST/DELETE /v1/users/{account}/totp-link`, `aldapctl user totp-link|totp-link-revoke`; скидання 2FA і `/v1/users` працюють у `proxy` із профілем, що перевіряє код.
+- У `proxy` сторінка користувача поки що обслуговує лише посилання: вхід — у 36d.
+- Тести: `TestStage36c_*`, `TestDirectoryPasswordNeverStored_Link`, `TestPortalTOTPLink_*`, `TestAppLink_*`, `TestUsers_TOTPLink`, `TestUserCommands_TOTPLink`, `TestLink_Purpose`.
+- Виправлено лічильник bind тестового каталогу (`internal/testdir`): службовий bind на мить виглядав як bind людини.
+- Далі: 36d — вхід на сторінку користувача паролем каталогу й кодом на одному екрані (`proxy`), вікно `self_enroll_until` / `self_enroll_cidrs`.
+
 ## Stage 36b: код 2FA для паролів каталогу, версія 0.64.0 (2026-12-21)
 - `second_factor = "totp"` для `auth = "upstream"` у `vault` і `proxy` зі `[store]`: перевірки конфігурації (`validateDirectoryCode`, `validateDirectoryCodes`), два попередження `aldap check` (застосунок із збереженим паролем; повідомлення про обробку даних).
 - Bind: `internal/vdir/code.go` — `lookCode` до каталогу, `useCode` після вдалого bind; `vault.LookTOTP`, `vault.UseTOTP`; причина `totp_replayed`; обмежувач знає рядок лише за хешем коду (`guardHash`), `Outcome.Forget`.

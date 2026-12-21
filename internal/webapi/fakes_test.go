@@ -414,6 +414,14 @@ func (p *fakePanel) UserLinkRevoke(_ context.Context, account, by string) error 
 	return p.note("link-revoke %s by %s", account, by)
 }
 
+func (p *fakePanel) UserTOTPLink(_ context.Context, account, by string) (api.UserLink, error) {
+	return api.UserLink{Account: account, Code: "AAAA-BBBB-CCCC", Purpose: vault.PurposeTOTP}, p.note("totp-link %s by %s", account, by)
+}
+
+func (p *fakePanel) UserTOTPLinkRevoke(_ context.Context, account, by string) error {
+	return p.note("totp-link-revoke %s by %s", account, by)
+}
+
 func (p *fakePanel) UserTOTPResetAs(_ context.Context, account, by, role string) error {
 	return p.note("totp-reset %s by %s as %s", account, by, role)
 }
@@ -711,6 +719,8 @@ type fakeUser struct {
 	last     uint64
 	link     string
 	pending  []byte
+	// appLink is a link for connecting 2FA; the password is dirPassword.
+	appLink string
 	// sshKeys are the fingerprints of the own SSH keys and fields the
 	// values of the custom fields of the own entry at version.
 	sshKeys []string
@@ -750,6 +760,10 @@ type fakePortal struct {
 	onSignIn, onCode func(key string)
 	// keys is [directory.posix] self_service_keys.
 	keys bool
+	// binds counts the checks of a password of the directory with a link
+	// for connecting 2FA; bindErr answers them.
+	binds   int
+	bindErr error
 }
 
 func newFakePortal(now func() time.Time) *fakePortal {
@@ -909,6 +923,62 @@ func (p *fakePortal) PortalLinkCheck(_ context.Context, name, link string) (bool
 		return false, err
 	}
 	return u.console && u.enrolled, nil
+}
+
+// appLinked is linked for a link for connecting 2FA (appLink).
+func (p *fakePortal) appLinked(name, link string) (*fakeUser, error) {
+	if p.down {
+		return nil, api.ErrStoreLocked
+	}
+	u := p.byName(name)
+	if u == nil || u.noAccess || u.enrolled || u.appLink == "" || u.appLink != link {
+		return nil, ErrRefused
+	}
+	return u, nil
+}
+
+func (p *fakePortal) PortalTOTPLinkCheck(_ context.Context, name, link string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	_, err := p.appLinked(name, link)
+	return err
+}
+
+func (p *fakePortal) PortalTOTPLinkStart(_ context.Context, name, link, password string) (Enrolment, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	u, err := p.appLinked(name, link)
+	if err != nil {
+		return Enrolment{}, err
+	}
+	p.binds++
+	if p.bindErr != nil {
+		return Enrolment{}, p.bindErr
+	}
+	if password == "" || password != u.dirPassword {
+		return Enrolment{}, ErrPassword
+	}
+	u.pending = []byte("KLMNOPQRST0123456789")
+	text := totp.EncodeSecret(u.pending)
+	return Enrolment{Account: u.name, Secret: text, URI: totp.KeyURI("ALDAP", u.name, text)}, nil
+}
+
+func (p *fakePortal) PortalTOTPLinkConfirm(_ context.Context, name, link, code string) (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	u, err := p.appLinked(name, link)
+	switch {
+	case err != nil:
+		return "", err
+	case u.pending == nil:
+		return "", ErrStep
+	}
+	step, ok := totp.Verify(u.pending, code, p.now(), 0)
+	if !ok {
+		return "", ErrCode
+	}
+	u.secret, u.pending, u.last, u.enrolled, u.appLink = u.pending, nil, step, true, ""
+	return u.key, nil
 }
 
 func fakePolicy(password string) error {

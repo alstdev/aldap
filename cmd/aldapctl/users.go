@@ -1,7 +1,7 @@
 package main
 
-// This file: the accounts of the directory copies (server.mode = vault):
-// user list, user show, user link, user totp-reset and the passwords of
+// This file: the accounts of the directory copies: user list, user show,
+// user link, user totp-link, user totp-reset and the passwords of
 // applications; the administrators of the admin console
 // (docs/aldapctl.md).
 
@@ -27,6 +27,8 @@ type userView struct {
 	OwnPassword bool          `json:"own_password"`
 	TOTP        bool          `json:"totp"`
 	Link        *userLinkInfo `json:"link,omitempty"`
+	// TOTPLink is the valid link for connecting 2FA.
+	TOTPLink *userLinkInfo `json:"totp_link,omitempty"`
 }
 
 // userLinkInfo mirrors api.UserLinkInfo.
@@ -69,6 +71,17 @@ func (c *client) UserTOTPReset(ctx context.Context, account string) error {
 
 func (c *client) UserLinkRevoke(ctx context.Context, account string) error {
 	return c.sendJSON(ctx, http.MethodDelete, "/v1/users/"+url.PathEscape(account)+"/link", nil, nil)
+}
+
+// UserTOTPLink creates the link for connecting 2FA to an account that
+// signs in with the password of the directory.
+func (c *client) UserTOTPLink(ctx context.Context, account string) (userLink, error) {
+	var v userLink
+	return v, c.sendJSON(ctx, http.MethodPost, "/v1/users/"+url.PathEscape(account)+"/totp-link", nil, &v)
+}
+
+func (c *client) UserTOTPLinkRevoke(ctx context.Context, account string) error {
+	return c.sendJSON(ctx, http.MethodDelete, "/v1/users/"+url.PathEscape(account)+"/totp-link", nil, nil)
 }
 
 // appPasswordView mirrors api.UserAppPassword: never the password or its
@@ -175,10 +188,15 @@ func userRows(u userView) [][2]string {
 		rows = append(rows, [2]string{"expires", fmtTime(*u.Expires)})
 	}
 	rows = append(rows, [2]string{"blocked here", mark(u.Blocked)}, [2]string{"own password", mark(u.OwnPassword)}, [2]string{"2FA", mark(u.TOTP)})
-	if u.Link != nil {
-		return append(rows, [2]string{"link", fmt.Sprintf("valid until %s, created by %s", fmtTime(u.Link.Expires), dash(u.Link.By))})
+	return append(rows, [2]string{"link", linkRow(u.Link)}, [2]string{"2FA link", linkRow(u.TOTPLink)})
+}
+
+// linkRow describes a valid link of an account; "-" without one.
+func linkRow(l *userLinkInfo) string {
+	if l == nil {
+		return "-"
 	}
-	return append(rows, [2]string{"link", "-"})
+	return fmt.Sprintf("valid until %s, created by %s", fmtTime(l.Expires), dash(l.By))
 }
 
 func cmdUserLink(s *session, args []string) error {
@@ -193,6 +211,11 @@ func cmdUserLink(s *session, args []string) error {
 	if err != nil {
 		return err
 	}
+	return s.printLink(l)
+}
+
+// printLink writes a new link of the user page.
+func (s *session) printLink(l userLink) error {
 	// The code is printed once and kept nowhere: not in the store, not in
 	// the events, not in the logs.
 	fmt.Fprintf(s.out(), "code for %s: %s\n", l.Account, l.Code)
@@ -215,6 +238,36 @@ func cmdUserLinkRevoke(s *session, args []string) error {
 		return err
 	}
 	fmt.Fprintf(s.out(), "link code of %s revoked\n", args[0])
+	return nil
+}
+
+func cmdUserTOTPLink(s *session, args []string) error {
+	c, err := s.client()
+	if err != nil {
+		return err
+	}
+	if err := s.confirm("create a link for connecting the 2FA of " + args[0] + " (such a link the account already has stops working)"); err != nil {
+		return err
+	}
+	l, err := c.UserTOTPLink(s.ctx(), args[0])
+	if err != nil {
+		return err
+	}
+	return s.printLink(l)
+}
+
+func cmdUserTOTPLinkRevoke(s *session, args []string) error {
+	c, err := s.client()
+	if err != nil {
+		return err
+	}
+	if err := s.confirm("revoke the link code for connecting the 2FA of " + args[0]); err != nil {
+		return err
+	}
+	if err := c.UserTOTPLinkRevoke(s.ctx(), args[0]); err != nil {
+		return err
+	}
+	fmt.Fprintf(s.out(), "link code for connecting the 2FA of %s revoked\n", args[0])
 	return nil
 }
 

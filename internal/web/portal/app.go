@@ -2,6 +2,7 @@ package portal
 
 import (
 	"errors"
+	"fmt"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -16,6 +17,11 @@ import (
 // application (SPEC §19.4, §22.1).
 type appPage struct {
 	*page
+	secretView
+}
+
+// secretView is a new 2FA secret as a page shows it, once.
+type secretView struct {
 	// Secret is the key in groups of four characters, Label the name of
 	// the entry and URI the address an application on the same device
 	// opens. They are shown once, in the answer that created the secret;
@@ -63,22 +69,29 @@ func (h *Handler) appStart(w http.ResponseWriter, r *http.Request) {
 		h.refused(w, r, err)
 		return
 	}
+	p := h.newApp(w, r, who)
+	if p.secretView, err = h.secret(en); err != nil {
+		h.log.Error("2FA secret not shown", "err", err)
+		h.Fail(w, r, http.StatusInternalServerError)
+		return
+	}
+	h.render.Render(w, http.StatusOK, "app", p)
+}
+
+// secret prepares a new 2FA secret of the core for a page: the QR code,
+// the address for an application on the same device and the key to type.
+func (h *Handler) secret(en core.Enrolment) (v secretView, err error) {
 	u, err := url.Parse(en.URI)
 	if err != nil || !strings.HasPrefix(en.URI, keyAddress) || en.Secret == "" {
-		h.log.Error("the core gave no usable 2FA secret")
-		h.Fail(w, r, http.StatusInternalServerError)
-		return
+		return v, errors.New("the core gave no usable 2FA secret")
 	}
-	p := h.newApp(w, r, who)
-	if p.QR, p.QRSize, err = ui.QR(en.URI); err != nil {
-		h.log.Error("QR code not drawn", "err", err)
-		h.Fail(w, r, http.StatusInternalServerError)
-		return
+	if v.QR, v.QRSize, err = ui.QR(en.URI); err != nil {
+		return secretView{}, fmt.Errorf("QR code not drawn: %w", err)
 	}
 	//nolint:gosec // G203: the address comes from the core and has the scheme of a 2FA secret
-	p.URI = template.URL(en.URI)
-	p.Label, p.Secret = strings.TrimPrefix(u.Path, "/"), groupKey(en.Secret)
-	h.render.Render(w, http.StatusOK, "app", p)
+	v.URI = template.URL(en.URI)
+	v.Label, v.Secret = strings.TrimPrefix(u.Path, "/"), groupKey(en.Secret)
+	return v, nil
 }
 
 // appConfirm connects the secret with the password and the first code of

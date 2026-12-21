@@ -8,8 +8,8 @@ import (
 	"aldap/internal/web/core"
 )
 
-// linkPage is the data of the first step of setting a password with a
-// password link: the user name and the code of the link.
+// linkPage is the data of the first step of a link of the page: the user
+// name and the code of the link.
 type linkPage struct {
 	*page
 	Username string
@@ -85,21 +85,26 @@ func (h *Handler) linkPage(w http.ResponseWriter, r *http.Request) {
 
 // linkForm reads the name and the code of a password link from a form
 // and checks the form token. ok is false when the answer is written.
-func (h *Handler) linkForm(w http.ResponseWriter, r *http.Request) (p linkPage, ok bool) {
+func (h *Handler) linkForm(w http.ResponseWriter, r *http.Request) (linkPage, bool) {
+	return h.pairForm(w, r, "link", h.newLinkPage)
+}
+
+// pairForm is linkForm for the link whose first page is view.
+func (h *Handler) pairForm(w http.ResponseWriter, r *http.Request, view string, start func(http.ResponseWriter, *http.Request) linkPage) (p linkPage, ok bool) {
 	if !h.form(w, r) {
 		return p, false
 	}
-	p = h.newLinkPage(w, r)
+	p = start(w, r)
 	p.Username, p.Code = field(r, "username", maxName), field(r, "code", maxLinkCode)
 	switch {
 	case !p.ready:
-		h.render.Render(w, http.StatusServiceUnavailable, "link", p)
+		h.render.Render(w, http.StatusServiceUnavailable, view, p)
 	case !h.cookies.CheckFormToken(r, r.PostForm.Get("csrf")):
 		p.Error = p.T("error.form")
-		h.render.Render(w, http.StatusForbidden, "link", p)
+		h.render.Render(w, http.StatusForbidden, view, p)
 	case p.Username == "" || p.Code == "":
 		p.Error = p.T("portal.link.invalid")
-		h.render.Render(w, http.StatusUnauthorized, "link", p)
+		h.render.Render(w, http.StatusUnauthorized, view, p)
 	default:
 		return p, true
 	}
@@ -110,17 +115,22 @@ func (h *Handler) linkForm(w http.ResponseWriter, r *http.Request) (p linkPage, 
 // the same: the page does not tell whether the account exists (SPEC
 // §22.2).
 func (h *Handler) linkRefused(w http.ResponseWriter, p linkPage, err error, textKey string) {
+	h.pairRefused(w, "link", p, err, textKey)
+}
+
+// pairRefused is linkRefused for the link whose first page is view.
+func (h *Handler) pairRefused(w http.ResponseWriter, view string, p linkPage, err error, textKey string) {
 	switch {
 	case errors.Is(err, core.ErrLink), errors.Is(err, core.ErrInvalid):
 		p.Error = p.T(textKey)
-		h.render.Render(w, http.StatusUnauthorized, "link", p)
+		h.render.Render(w, http.StatusUnauthorized, view, p)
 	case errors.Is(err, core.ErrBusy):
 		p.Error = p.T("signin.busy")
-		h.render.Render(w, http.StatusServiceUnavailable, "link", p)
+		h.render.Render(w, http.StatusServiceUnavailable, view, p)
 	default:
-		h.log.Warn("password link not checked", "err", err)
+		h.log.Warn("link not checked", "err", err)
 		p.Error = p.T("portal.down")
-		h.render.Render(w, http.StatusServiceUnavailable, "link", p)
+		h.render.Render(w, http.StatusServiceUnavailable, view, p)
 	}
 }
 

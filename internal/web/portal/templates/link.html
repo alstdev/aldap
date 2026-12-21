@@ -9,12 +9,7 @@
 {{if .Ready}}<form class="single-form" method="post" action="/set-password" data-once>
 <input type="hidden" name="csrf" value="{{.FormToken}}">
 {{template "username" .}}
-<div class="field">
-<label for="c">{{.T "connect.link.label"}}</label>
-<span class="hint" id="c-hint">{{.T "portal.link.code.hint"}}</span>
-<input class="input input-link" id="c" name="code" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-describedby="c-hint" maxlength="64" required value="{{.Code}}" data-link-code="c-got">
-<span class="got" id="c-got" hidden>{{template "icon-check"}}{{.T "portal.link.code.filled"}}</span>
-</div>
+{{template "link-code" .}}
 <button class="btn btn-wide" type="submit">{{.T "portal.link.submit"}}</button>
 </form>{{end}}
 <a class="link link-start" href="/sign-in">{{.T "connect.back"}}</a>

@@ -6,6 +6,7 @@
 </div>
 {{if eq .Kind "step"}}<p class="strong">{{.T "portal.notice.lead.step"}}</p>
 {{else if eq .Kind "link"}}<p class="strong">{{.T "portal.notice.lead.link"}}</p>
+{{else if eq .Kind "app"}}<p class="strong">{{.T "portal.notice.lead.app"}}</p>
 {{end}}{{template "notice-doc" .Doc}}
 {{if eq .Kind "step"}}<form class="single-form" method="post" action="/sign-in/notice" data-once>
 <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -23,5 +24,13 @@
 <input type="hidden" name="version" value="{{.Version}}">
 <button class="btn btn-wide" type="submit">{{.T "portal.notice.read"}}</button>
 <span class="lead">{{.T "portal.notice.next"}}</span>
+</form>
+{{else if eq .Kind "app"}}<form class="single-form" method="post" action="/connect-app/notice" data-once>
+<input type="hidden" name="csrf" value="{{.FormToken}}">
+<input type="hidden" name="username" value="{{.Username}}">
+<input type="hidden" name="code" value="{{.Code}}">
+<input type="hidden" name="version" value="{{.Version}}">
+<button class="btn btn-wide" type="submit">{{.T "portal.notice.read"}}</button>
+<span class="lead">{{.T "portal.notice.next_app"}}</span>
 </form>
 {{end}}</main>{{template "foot" .}}{{end}}

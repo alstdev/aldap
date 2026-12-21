@@ -476,6 +476,13 @@ type userPage struct {
 	// role admin resets its app (SPEC §32.1).
 	Connected    bool
 	AppAdminOnly bool
+	// AppCard shows the authenticator app of an account without a role:
+	// always with own passwords, in proxy mode only for an account that
+	// signs in with a 2FA code. AppByLink: the app is connected with a
+	// link, HasAppLink reports a valid one and AppLink how long it works
+	// (SPEC §35.4).
+	AppCard, AppByLink, HasAppLink bool
+	AppLink                        string
 	// Console is the console sign-in of an account with a role; nil for
 	// another account.
 	Console *consoleView
@@ -500,9 +507,11 @@ type userPage struct {
 	// passwords: the section explains the marks.
 	AppRequired, AppBreached bool
 	// Created is the link this request created, shown once;
-	// ConsoleCreated the same for a console link.
+	// ConsoleCreated the same for a console link, AppCreated for a link
+	// for connecting the app.
 	Created        *linkView
 	ConsoleCreated *linkView
+	AppCreated     *linkView
 	// Today is the earliest day the block form takes.
 	Today string
 	// Log is the log of actions with personal data; nil without one.
@@ -644,23 +653,47 @@ func (p *userPage) account(card *core.UserCard) {
 		unlock[l.Target+"\x00"+l.Key] = true
 		p.Locks = append(p.Locks, v)
 	}
-	p.Password, p.App = passwordText(cat, u, p.Now), p.T("user.app.none")
+	p.Password = passwordText(cat, u, p.Now)
 	p.PasswordNote = passwordNote(cat, card, p.Now)
 	p.HasLink = u.Link != nil && u.Link.Purpose == purposePassword
 	p.LinkAdminOnly = card.PanelRole != "" && !p.Admin()
 	p.AppAdminOnly = p.LinkAdminOnly
 	p.ownPassword(card)
-	if u.TOTP {
-		p.App = p.T("users.app.connected")
-	}
+	p.app(card)
 	switch {
+	case p.Link != nil && p.Link.Purpose == core.LinkTOTP:
+		p.AppCreated = linkOf(p.panelPage, "user.app.link.title", "user.app.link.hint", p.Link, p.Href)
 	case p.Link != nil && p.Link.Purpose == purposeConsole:
 		p.ConsoleCreated = linkOf(p.panelPage, "admins.link.title", "admins.link.hint", p.Link, p.Href)
 	case p.Link != nil:
 		p.Created = linkOf(p.panelPage, "user.link.title", "user.link.hint", p.Link, p.Href)
 	}
-	for i := len(card.History) - 1; i >= 0; i-- {
-		e := card.History[i]
+	p.history(card.History)
+	p.appPasswords(card.AppPasswords)
+	p.inactivity(card)
+	p.cardSignins(card)
+}
+
+// app fills the authenticator app of an account without a role in the
+// console.
+func (p *userPage) app(card *core.UserCard) {
+	u := &card.User
+	p.App = p.T("user.app.none")
+	if u.TOTP {
+		p.App = p.T("users.app.connected")
+	}
+	p.AppByLink, p.HasAppLink = card.TOTPByLink, u.TOTPLink != nil
+	p.AppCard = !p.Left && card.PanelRole == "" && (p.Vault() || p.AppByLink || p.HasAppLink || u.TOTP || u.NoTOTP)
+	if u.TOTPLink != nil {
+		p.AppLink = p.T("user.app.link.valid", "time", p.Catalog().ClockOrDay(u.TOTPLink.Expires, p.Now))
+	}
+}
+
+// history fills the history of an account, the newest event first.
+func (p *userPage) history(events []core.Event) {
+	cat := p.Catalog()
+	for i := len(events) - 1; i >= 0; i-- {
+		e := events[i]
 		v := historyView{Text: historyText(cat, e), Who: p.T("user.history.system")}
 		if by, ok := e.Data["by"].(string); ok && by != "" {
 			v.Who, v.Account = by, true
@@ -672,9 +705,6 @@ func (p *userPage) account(card *core.UserCard) {
 		}
 		p.History = append(p.History, v)
 	}
-	p.appPasswords(card.AppPasswords)
-	p.inactivity(card)
-	p.cardSignins(card)
 }
 
 // dateValue writes a day as the value of a date field.
@@ -690,6 +720,9 @@ func historyText(cat *ui.Catalog, e core.Event) string {
 	// own.
 	switch e.Event {
 	case "password_link_created":
+		if text := appLinkText(cat, e); text != "" {
+			return text
+		}
 		return cat.T("event.password_link_created")
 	case "password_must_change":
 		return cat.T(markKey(e))

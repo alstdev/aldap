@@ -68,7 +68,8 @@ type Vault interface {
 	BlockSet(ctx context.Context, req BlockRequest, by, source string) (Block, error)
 	BlockRemove(ctx context.Context, account, by, source string) error
 	// Users lists the accounts of the directory copies (server.mode =
-	// vault) with their access state, never a hash or a secret.
+	// vault, or proxy with a profile that asks for a 2FA code) with their
+	// access state, never a hash or a secret.
 	Users(ctx context.Context) ([]User, error)
 	// User finds one account by its name, UPN, DN or key.
 	User(ctx context.Context, account string) (User, error)
@@ -77,6 +78,11 @@ type Vault interface {
 	UserLink(ctx context.Context, account, by string) (UserLink, error)
 	// UserLinkRevoke revokes the valid link of an account.
 	UserLinkRevoke(ctx context.Context, account, by string) error
+	// UserTOTPLink creates the link for connecting 2FA to an account that
+	// signs in with the password of the directory (SPEC §35.4); the code
+	// is returned once. UserTOTPLinkRevoke revokes the valid one.
+	UserTOTPLink(ctx context.Context, account, by string) (UserLink, error)
+	UserTOTPLinkRevoke(ctx context.Context, account, by string) error
 	// UserTOTPReset disconnects the 2FA of an account.
 	UserTOTPReset(ctx context.Context, account, by string) error
 	// UserAppPasswords lists the passwords of applications of an account

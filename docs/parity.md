@@ -64,6 +64,8 @@ or adds a row with the reason.
 | Log of actions with the personal data of a person | 1 | `GET /v1/privacy/log`, `GET /v1/web/admin/users/{account}/log` | `GET /users/card` | `privacy log` | — |
 | Create the link for setting an own password | 2 | `POST /v1/users/{account}/link`, `POST /v1/web/admin/users/{account}/link` | `POST /users/link` | `user link` | — |
 | Revoke the link | 2 | `DELETE /v1/users/{account}/link`, `DELETE /v1/web/admin/users/{account}/link` | `POST /users/link/revoke` | `user link-revoke` | — |
+| Create the link for connecting 2FA to an account that signs in with the password of the directory | 2 | `POST /v1/users/{account}/totp-link`, `POST /v1/web/admin/users/{account}/totp-link` | `POST /users/app/link` | `user totp-link` | — |
+| Revoke the link for connecting 2FA | 2 | `DELETE /v1/users/{account}/totp-link`, `DELETE /v1/web/admin/users/{account}/totp-link` | `POST /users/app/link/revoke` | `user totp-link-revoke` | — |
 | Disconnect the 2FA of an account (of an account with a role in the console: in the console by the role `admin` only, SPEC §32.1) | 2 | `DELETE /v1/users/{account}/totp`, `DELETE /v1/web/admin/users/{account}/totp` | `POST /users/app/disconnect` | `user totp-reset` | — |
 | Passwords of the applications of an account: application, how set, when set and last used (SPEC §31.5) | 1 | `GET /v1/users/{account}/app-passwords`, `GET /v1/web/admin/users/{account}` | `GET /users/card` | `user app-passwords` | — |
 | Revoke the password of one application of an account, or of all (SPEC §31.5) | 2 | `DELETE /v1/users/{account}/app-passwords/{profile}`, `DELETE /v1/users/{account}/app-passwords`, `DELETE /v1/web/admin/users/{account}/app-passwords/{profile}`, `DELETE /v1/web/admin/users/{account}/app-passwords` | `POST /users/app-passwords/revoke` | `user app-password-revoke` | — |
@@ -194,6 +196,7 @@ have no such actions.
 | Action | Level | API | Console | CLI | Exception |
 |---|---|---|---|---|---|
 | Sign-in and session of a person | — | `GET /v1/web/portal/info`, `POST /v1/web/portal/login`, `POST /v1/web/portal/login/code`, `GET /v1/web/portal/session`, `POST /v1/web/portal/logout` | — | — | One's own account: the user page only |
+| Connect 2FA by a link with the password of the directory | — | `POST /v1/web/portal/totp-link/check`, `POST /v1/web/portal/totp-link/start`, `POST /v1/web/portal/totp-link/confirm` | — | — | One's own account: the user page only |
 | Set a password by a link | — | `POST /v1/web/portal/link/check`, `POST /v1/web/portal/link/notice`, `POST /v1/web/portal/link/password` | — | — | One's own account: the user page only |
 | The notice: read and acknowledge | — | `GET /v1/web/portal/notice`, `POST /v1/web/portal/notice` | — | — | One's own account: the user page only |
 | One's own account, password, 2FA, keys and details | — | `GET /v1/web/portal/account`, `POST /v1/web/portal/password/set`, `POST /v1/web/portal/password/change`, `POST /v1/web/portal/totp/start`, `POST /v1/web/portal/totp/confirm`, `POST /v1/web/portal/totp/merged`, `POST /v1/web/portal/keys`, `POST /v1/web/portal/keys/remove`, `POST /v1/web/portal/details` | — | — | One's own account: the user page only |

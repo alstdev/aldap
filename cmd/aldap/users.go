@@ -31,6 +31,9 @@ type copyAccount struct {
 	upstream string
 	// local reports a profile with auth = "local" among them.
 	local bool
+	// codes reports a profile among them that checks a 2FA code before
+	// the password of the directory (SPEC §35.1).
+	codes bool
 	// moved reports a user moved from another directory (server.mode =
 	// standalone, SPEC §26.3).
 	moved bool
@@ -86,6 +89,7 @@ func (d *daemon) copyAccounts() []copyAccount {
 			}
 			ca.profiles = append(ca.profiles, sp.name)
 			ca.local = ca.local || sp.cfg.Auth == "local"
+			ca.codes = ca.codes || sp.cfg.DirectoryCode()
 		}
 	}
 	d.addSelection(byKey)
@@ -248,11 +252,28 @@ func vaultAccount(a dirstate.Account) vault.Account {
 	return vault.Account{Key: a.Key(), Name: a.Name(), Names: []string{a.SAM, a.UPN}}
 }
 
+// userRecords is what the store knows about the accounts, by account key.
+type userRecords struct {
+	passwords, totps map[string]bool
+	// links set a password, totpLinks connect 2FA (SPEC §35.4).
+	links, totpLinks map[string]vault.LinkInfo
+}
+
+// linkInfo describes the link of an account among links; nil without one.
+func linkInfo(links map[string]vault.LinkInfo, key string) *api.UserLinkInfo {
+	l, ok := links[key]
+	if !ok {
+		return nil
+	}
+	return &api.UserLinkInfo{Purpose: l.Purpose, By: l.By, Created: l.Created, Expires: l.Expires}
+}
+
 // userView renders an account for the API.
-func (d *daemon) userView(v *vaultState, ca copyAccount, passwords, totps map[string]bool, links map[string]vault.LinkInfo) api.User {
+func (d *daemon) userView(v *vaultState, ca copyAccount, rec userRecords) api.User {
 	a := ca.acct
 	u := api.User{Account: a.Name(), Key: a.Key(), DN: a.DN, UPN: a.UPN, Profiles: ca.profiles, Access: api.AccessOK,
-		Blocked: v.blocks.BlockedAccount(&a), OwnPassword: passwords[a.Key()], TOTP: totps[a.Key()]}
+		Blocked: v.blocks.BlockedAccount(&a), OwnPassword: rec.passwords[a.Key()], TOTP: rec.totps[a.Key()],
+		Link: linkInfo(rec.links, a.Key()), TOTPLink: linkInfo(rec.totpLinks, a.Key())}
 	if r := a.Refusal(v.now(), d.cfg.Directory.RespectLockout); r != "" {
 		u.Access = r
 	}
@@ -264,24 +285,27 @@ func (d *daemon) userView(v *vaultState, ca copyAccount, passwords, totps map[st
 	if t, ok := a.ExpiresAt(); ok {
 		u.Expires = &t
 	}
-	if l, ok := links[a.Key()]; ok {
-		u.Link = &api.UserLinkInfo{Purpose: l.Purpose, By: l.By, Created: l.Created, Expires: l.Expires}
-	}
 	return u
 }
 
-// userState reads what the store knows about the accounts.
-func userState(v *vaultState) (passwords, totps map[string]bool, links map[string]vault.LinkInfo, err error) {
-	if passwords, err = v.pw.PasswordKeys(); err != nil {
-		return nil, nil, nil, vaultAPIError(err)
+// userState reads what the store knows about the accounts; in proxy mode
+// there are no own passwords and no links for them.
+func userState(v *vaultState) (rec userRecords, err error) {
+	if v.pw != nil {
+		if rec.passwords, err = v.pw.PasswordKeys(); err != nil {
+			return userRecords{}, vaultAPIError(err)
+		}
+		if rec.links, err = v.pw.Links(vault.PurposePassword); err != nil {
+			return userRecords{}, vaultAPIError(err)
+		}
 	}
-	if totps, err = v.pw.TOTPKeys(); err != nil {
-		return nil, nil, nil, vaultAPIError(err)
+	if rec.totps, err = v.twofa.TOTPKeys(); err != nil {
+		return userRecords{}, vaultAPIError(err)
 	}
-	if links, err = v.pw.Links(vault.PurposePassword); err != nil {
-		return nil, nil, nil, vaultAPIError(err)
+	if rec.totpLinks, err = v.twofa.Links(vault.PurposeTOTP); err != nil {
+		return userRecords{}, vaultAPIError(err)
 	}
-	return passwords, totps, links, nil
+	return rec, nil
 }
 
 // vaultAPIError maps the errors of internal/vault and the store.
@@ -299,11 +323,11 @@ func vaultAPIError(err error) error {
 
 // Users implements api.Vault.
 func (c *controller) Users(context.Context) ([]api.User, error) {
-	v, err := c.ownPasswords()
+	v, err := c.accountStore()
 	if err != nil {
 		return nil, err
 	}
-	passwords, totps, links, err := userState(v)
+	rec, err := userState(v)
 	if err != nil {
 		return nil, err
 	}
@@ -311,14 +335,14 @@ func (c *controller) Users(context.Context) ([]api.User, error) {
 	accts := d.listedAccounts()
 	out := make([]api.User, 0, len(accts))
 	for _, ca := range accts {
-		out = append(out, d.userView(v, ca, passwords, totps, links))
+		out = append(out, d.userView(v, ca, rec))
 	}
 	return out, nil
 }
 
 // User implements api.Vault.
 func (c *controller) User(ctx context.Context, account string) (api.User, error) {
-	v, err := c.ownPasswords()
+	v, err := c.accountStore()
 	if err != nil {
 		return api.User{}, err
 	}
@@ -328,11 +352,11 @@ func (c *controller) User(ctx context.Context, account string) (api.User, error)
 		return api.User{}, err
 	}
 	d.recordData(ctx, ca.acct.Key(), privacy.LogEntry{Action: privacy.ActView})
-	passwords, totps, links, err := userState(v)
+	rec, err := userState(v)
 	if err != nil {
 		return api.User{}, err
 	}
-	return d.userView(v, ca, passwords, totps, links), nil
+	return d.userView(v, ca, rec), nil
 }
 
 // UserLink implements api.Vault. A client of the API (aldapctl, a
@@ -401,7 +425,7 @@ func (c *controller) UserTOTPReset(ctx context.Context, account, by string) erro
 // role in the console is reset only by the role admin (SPEC §32.1): it
 // opens the console.
 func (c *controller) UserTOTPResetAs(ctx context.Context, account, by, role string) error {
-	v, err := c.ownPasswords()
+	v, err := c.accountStore()
 	if err != nil {
 		return err
 	}
@@ -419,7 +443,7 @@ func (c *controller) UserTOTPResetAs(ctx context.Context, account, by, role stri
 			return fmt.Errorf("%w: account %q has a role in the console; only an administrator with the role admin resets its 2FA in the console", api.ErrForbidden, ca.acct.Name())
 		}
 	}
-	if err := v.pw.ResetTOTP(vaultAccount(ca.acct), by); err != nil {
+	if err := v.twofa.ResetTOTP(vaultAccount(ca.acct), by); err != nil {
 		if errors.Is(err, vault.ErrNotFound) {
 			return fmt.Errorf("2FA of %q: %w", ca.acct.Name(), api.ErrNotFound)
 		}

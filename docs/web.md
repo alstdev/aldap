@@ -384,7 +384,9 @@ role again with every call.
 | Remove a temporary lock | card of a user, page of locks | `POST /locks/remove` | operator |
 | Create a password link | card of a user (`vault`) | `POST /users/link` | operator |
 | Cancel the valid password link | card of a user (`vault`) | `POST /users/link/revoke` | operator |
-| Disconnect the authenticator app of a user | card of a user (`vault`) | `POST /users/app/disconnect` | operator |
+| Disconnect the authenticator app of a user | card of a user | `POST /users/app/disconnect` | operator |
+| Create a link for connecting the authenticator app | card of a user who signs in with the work password and a 2FA code (SPEC §35.4) | `POST /users/app/link` | operator |
+| Cancel the valid link for connecting the app | card of a user | `POST /users/app/link/revoke` | operator |
 | Require a change of the main password, the console password or the password of an application, with a confirmation (the applications stop accepting the current password at once; on an account with a role in the console, the role `admin` only) | card of a user (`vault`, `standalone`) | `POST /users/require-change` | operator |
 | Approve or reject a held update | page of the held update | `POST /sync` | admin |
 | Set the end of the transition period, or return it to the configuration file | page of applications (`vault`) | `POST /apps/transition` | admin |
@@ -545,7 +547,8 @@ Own directory (`standalone`):
 
 ## User page
 
-SPEC §22. The user page works in `server.mode = "vault"` and `"standalone"`; the calls behind it are in
+SPEC §22. The user page works in `server.mode = "vault"` and `"standalone"`; in `proxy` with a profile
+that checks a 2FA code only the page of a link for connecting the app does. The calls behind it are in
 `docs/web-api.md`. The pages show the name of the organisation and the contacts of the IT support
 from the settings of the panel, and never the name of the product.
 
@@ -560,6 +563,7 @@ page, and on the steps of the sign-in to the sign-in page.
 | 2FA code | `/sign-in/code` | the second step of the sign-in of an account with an authenticator app: the code, «Sign in with another account», the contacts of the IT support |
 | Setting a password | `/set-password` | step 1: the name and the code of a password link; a password link leads here with its code after `#` |
 | New password | `/set-password/new`, `/new-password` | the rules of the password policy in force with the full list of symbols, the new password and its repeat. The first address is step 2 of a password link; the second one is for an account that signed in with its current work password during a transition period, or whose password must be changed (with the reason above the form) |
+| Connecting the authenticator app with a link | `/connect-app` | three steps for a person who signs in to applications with the work password: the name and the code of the link (a link leads here with its code after `#`), the work password (`/connect-app/password`), the QR code, the key and the first code (`/connect-app/confirm`). The data processing notice the person has not read comes after the first step (`/connect-app/notice`). A repeated «Connect» says that the link is used up and what to do |
 | Account | `/` | access to the work applications, when the password was changed, whether an authenticator app is connected, the ways to the two pages below, sign-out; while a limit of the age of passwords is set (SPEC §31.9), until when the password is valid, and within `expire_warning` a banner with the date and the way to change it; for each password of an application, until when it is valid, a mark while its age ends soon, and once it ended a mark and the note that the application no longer accepts it; a banner while the own password is in the list of breached passwords, with the way to change it; for a password of an application «In the breached list» with the advice to set or create a new one, and «Must be changed» with the note that the application no longer accepts it; with `[store]` in `vault` and `standalone` also the banner «There is an answer to your request» until the answer is opened, «Data requests» (the requests of the person and «Send a request» while a type is free) and «Changes of your data» (one row per day and kind for the last `privacy.change_notice_days` days: changed, deleted, processing restricted; who made a change is not shown, and the actions of the person are not listed) |
 | Changing the password | `/password` | the current password, the 2FA code of an account with an authenticator app, the rules, the new password and its repeat; without a session the sign-in comes first and leads back here |
 | Connecting an authenticator app | `/app` | the QR code, the address for an application on the same device, the account name and the key to type; then the password and the first code of the application |

@@ -20,7 +20,8 @@ type signInPage struct {
 }
 
 // noticeKeys are the notices a redirect to the sign-in page may ask for.
-var noticeKeys = map[string]string{"out": "signin.notice.out", "ended": "signin.notice.ended", "saved": "portal.signin.saved"}
+var noticeKeys = map[string]string{"out": "signin.notice.out", "ended": "signin.notice.ended", "saved": "portal.signin.saved",
+	"app-connected": "portal.applink.connected"}
 
 func (h *Handler) newSignIn(w http.ResponseWriter, r *http.Request) signInPage {
 	p := signInPage{page: h.start(w, r, "signin.title")}

@@ -25,6 +25,8 @@ Commands:
   user list                      accounts of the directory copies: access state, own password, 2FA (vault mode)
   user show <account>            one account of the directory copies
   user link <account>            create the link code for setting an own password; shown once *
+  user totp-link <account>       create the link code for connecting 2FA to an account that signs in with the password of the directory; shown once *
+  user totp-link-revoke <account> revoke the valid link code for connecting 2FA of an account *
   user link-revoke <account>     revoke the valid link code of an account *
   user totp-reset <account>      disconnect the 2FA of an account *
   user app-passwords <account>   passwords of applications of an account: application, how set, when set and last used; never a password

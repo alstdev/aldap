@@ -52,9 +52,22 @@ func TestClient_PortalCalls(t *testing.T) {
 			func(c *Client) (any, error) { return c.PortalAccount(ctx, browser) }, PortalAccount{Account: "j.smith", Access: "active"}},
 		{"link check", http.MethodPost, "/v1/web/portal/link/check", `{"username":"j.smith","link":"7KQ4-M2XD-9TPA"}`, `{"notice":2,"code":true}`,
 			func(c *Client) (any, error) { return c.PortalLinkCheck(ctx, browser, "j.smith", "7KQ4-M2XD-9TPA") }, PortalLink{Notice: 2, Code: true}},
-		{"link notice", http.MethodPost, "/v1/web/portal/link/notice", `{"username":"j.smith","link":"7KQ4-M2XD-9TPA","version":2}`, "",
+		{"link notice", http.MethodPost, "/v1/web/portal/link/notice", `{"username":"j.smith","link":"7KQ4-M2XD-9TPA","version":2,"purpose":"password"}`, "",
 			func(c *Client) (any, error) {
-				return nil, c.PortalLinkNotice(ctx, browser, "j.smith", "7KQ4-M2XD-9TPA", 2)
+				return nil, c.PortalLinkNotice(ctx, browser, LinkPassword, "j.smith", "7KQ4-M2XD-9TPA", 2)
+			}, nil},
+		{"totp link check", http.MethodPost, "/v1/web/portal/totp-link/check", `{"username":"j.smith","link":"7KQ4-M2XD-9TPA"}`, `{"notice":2}`,
+			func(c *Client) (any, error) {
+				return c.PortalTOTPLinkCheck(ctx, browser, "j.smith", "7KQ4-M2XD-9TPA")
+			}, PortalLink{Notice: 2}},
+		{"totp link start", http.MethodPost, "/v1/web/portal/totp-link/start", `{"username":"j.smith","link":"7KQ4-M2XD-9TPA","password":"example password 1"}`,
+			`{"account":"j.smith","secret":"KVKFKRCPNZQUYMLX","uri":"otpauth://totp/x"}`,
+			func(c *Client) (any, error) {
+				return c.PortalTOTPLinkStart(ctx, browser, "j.smith", "7KQ4-M2XD-9TPA", "example password 1")
+			}, Enrolment{Account: "j.smith", Secret: "KVKFKRCPNZQUYMLX", URI: "otpauth://totp/x"}},
+		{"totp link confirm", http.MethodPost, "/v1/web/portal/totp-link/confirm", `{"username":"j.smith","link":"7KQ4-M2XD-9TPA","code":"123456"}`, "",
+			func(c *Client) (any, error) {
+				return nil, c.PortalTOTPLinkConfirm(ctx, browser, "j.smith", "7KQ4-M2XD-9TPA", "123456")
 			}, nil},
 		{"notice", http.MethodGet, "/v1/web/portal/notice?lang=uk", "",
 			`{"version":2,"published":"2026-12-10T11:00:00Z","doc":{"lang":"uk","sections":[{"id":"who","heading":"Хто обробляє","blocks":[{"para":[{"text":"Example Org. "},{"text":"privacy@example.org","code":true}]}]}]}}`,

@@ -69,6 +69,8 @@ usage error.
 | `user show <account> [--json]` | `GET /v1/users/{account}` |
 | `user link <account>` * | `POST /v1/users/{account}/link`; prints the code once, and the link as a full address when the daemon knows the address of the user page (`[web.portal] base_url`) |
 | `user link-revoke <account>` * | `DELETE /v1/users/{account}/link`: the link code stops working |
+| `user totp-link <account>` * | `POST /v1/users/{account}/totp-link`; prints the code of a link for connecting 2FA once, and the link as a full address (`[web.portal] base_url`); for an account that signs in with the password of the directory and a 2FA code, in `proxy` too |
+| `user totp-link-revoke <account>` * | `DELETE /v1/users/{account}/totp-link`: the code stops working |
 | `user totp-reset <account>` * | `DELETE /v1/users/{account}/totp`; `403` for an account with a role in the admin console: only an administrator with the role `admin` resets it in the console |
 | `user app-passwords <account> [--json]` | `GET /v1/users/{account}/app-passwords`: the passwords of applications of the account (SPEC §31.5) with the profile, the name of the application, how each was set (`generated`, `own`), when, the last sign-in with it (`-` before the first) and `UNUSED` (the application no longer takes a password of its own; the record stays until it is revoked); never a password or a hash |
 | `user require-change <account> main\|console\|app [<profile>]` * | `POST /v1/users/{account}/require-change`: asks for a new password before its next use (SPEC §31.9); applications, the user page and the console accept the current password only to change it. `app` needs the profile of the application, and a profile with `main` or `console` is a usage error; `404` when the account has no such password |

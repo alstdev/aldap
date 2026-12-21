@@ -70,6 +70,34 @@ func (f *fakeVault) UserLink(ctx context.Context, account, by string) (UserLink,
 	return UserLink{Account: u.Account, Code: "0123-4567-89AB", Purpose: "password", Expires: time.Date(2026, 10, 23, 12, 30, 0, 0, time.UTC)}, nil
 }
 
+func (f *fakeVault) UserTOTPLink(ctx context.Context, account, by string) (UserLink, error) {
+	u, err := f.User(ctx, account)
+	switch {
+	case err != nil:
+		return UserLink{}, err
+	case f.panelRoles[u.Account]:
+		return UserLink{}, fmt.Errorf("%w: account %q has a role in the console", ErrForbidden, account)
+	case u.TOTP:
+		return UserLink{}, fmt.Errorf("%w: 2FA of account %q is connected; reset it first", ErrExists, account)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastBy = by
+	return UserLink{Account: u.Account, Code: "0123-4567-89AB", Purpose: "totp", Expires: time.Date(2026, 10, 23, 12, 30, 0, 0, time.UTC)}, nil
+}
+
+func (f *fakeVault) UserTOTPLinkRevoke(ctx context.Context, account, by string) error {
+	u, err := f.User(ctx, account)
+	if err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastBy = by
+	f.revoked = append(f.revoked, "totp:"+u.Account)
+	return nil
+}
+
 func (f *fakeVault) UserTOTPReset(ctx context.Context, account, by string) error {
 	u, err := f.User(ctx, account)
 	if err != nil {

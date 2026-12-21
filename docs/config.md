@@ -283,8 +283,8 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `vault.policy.inactive_lock_after` | duration | `0s` | Lock the account in ALDAP (every application and the user page) after this long without any action of the person (24h-87600h; 0s = off, the default; server.mode = vault or standalone). Nothing is written to the directory. An operator or administrator gives access back. |
 | `vault.policy.app_inactive_after` | duration | `0s` | Take away access to one application after this long without a sign-in to it (24h-87600h; 0s = off, the default; server.mode = vault or standalone). profile.<name>.inactive_after overrides it for one application. A profile with mode = proxy under the rule needs cache.mode = replica or inactive_after = off. |
 | `vault.policy.inactive_warning` | string |  | How long before a lock for inactivity the person and the console are warned (24h-2160h; empty = 336h) or off (no warning, only the event). A limit turned on or shortened locks nobody earlier than this after the change. |
-| `vault.link` | table |  | Links for setting a password. |
-| `vault.link.ttl` | duration | `30m0s` | How long a link for setting a password is valid (5m-72h). |
+| `vault.link` | table |  | Links for setting a password and for connecting 2FA. |
+| `vault.link.ttl` | duration | `30m0s` | How long a link for setting a password or connecting 2FA is valid (5m-72h). |
 | `vault.link.max_attempts` | int | `5` | Wrong codes after which a link is revoked (1-20). |
 | `vault.generator` | table |  | Password generator of the user page: the starting values; values changed in the administrator panel are kept in the store and take precedence. |
 | `vault.generator.kind` | string | `"words"` | Kind offered first: words (words of a list, a separator, two digits) or chars (random characters). |
@@ -301,7 +301,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `web.tls.key` | string |  | Private key path. |
 | `web.client[]` | array of tables |  | Web containers allowed to call the API ([[web.client]]). |
 | `web.client[].name` | string |  | Unique client name. |
-| `web.client[].role` | string |  | admin (administrator panel) or portal (user page, vault and standalone modes only); a token opens the calls of its role only. |
+| `web.client[].role` | string |  | admin (administrator panel) or portal (user page: vault and standalone modes, and proxy mode with a profile that checks a 2FA code before the password of the directory); a token opens the calls of its role only. |
 | `web.client[].token` | secret |  | Token value (at least 32 bytes), inline (warned). |
 | `web.client[].token_file` | string |  | File holding the token. |
 | `web.client[].allow_cidrs` | []string | `[]` | Source networks the web container calls from; empty: any source with the token. |
@@ -326,12 +326,12 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `web.admin.step_up_after` | duration | `10m0s` | A sensitive action asks for a fresh 2FA code when the last check is older than this (1m-1h). |
 | `web.admin.session_proof` | duration | `5m0s` | A console session ends when its browser has not signed a challenge of the core with the key created at sign-in for this long (1m-15m); the page signs at half of it. Set in the file only. |
 | `web.admin.permit_max` | duration | `1h0m0s` | Longest a permission of the server approved with aldapctl request approve lasts for one console session (1m-1h); it ends earlier with the session. Set in the file only. |
-| `web.portal` | table |  | User page (vault mode): sessions and the texts shown to users. |
+| `web.portal` | table |  | User page: sessions and the texts shown to users. |
 | `web.portal.session_idle` | duration | `10m0s` | A session of the user page ends after this time without a call (1m-1h). |
 | `web.portal.session_max` | duration | `1h0m0s` | A session of the user page ends this long after the sign-in, whatever the activity (up to 24h). |
 | `web.portal.org_name` | string |  | Name of the organization shown on the user page (at most 128 characters). |
 | `web.portal.support_contacts` | string |  | Whom a user asks for help, shown on the user page (at most 512 characters; line breaks allowed). |
-| `web.portal.base_url` | string |  | Address of the user page as people open it: https://host or https://host:port. When set, a created password link is given as a full address; without it, as its code alone. |
+| `web.portal.base_url` | string |  | Address of the user page as people open it: https://host or https://host:port. When set, a created link for setting a password or connecting 2FA is given as a full address; without it, as its code alone. |
 | `web.portal.terms_url` | string |  | Address of the terms of use, linked at the bottom of the user page (https:// only, at most 2048 characters). Without it the page has no such link. |
 | `web.portal.subtitle` | table |  | Line under the name of the organization in the header of the user page, by language; a language without one gets the line of the mode. |
 | `web.portal.subtitle.uk` | string |  | Ukrainian line (at most 128 characters). |

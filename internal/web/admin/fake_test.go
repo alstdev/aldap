@@ -833,24 +833,32 @@ const (
 	testLinkURL  = "https://password.example.org/set-password#" + testLinkCode
 )
 
+// noCodes reports a proxy core where nobody signs in with a 2FA code.
+func (f *fakeCore) noCodes(c core.UserCard) bool { return f.mode == core.ModeProxy && !c.TOTPByLink }
+
 func (f *fakeCore) link(account, purpose string) (core.Link, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	switch {
 	case f.noStore:
 		return core.Link{}, coreError(http.StatusConflict, "no_store")
-	case f.mode != core.ModeVault && purpose == purposePassword:
+	case f.mode != core.ModeVault && purpose == purposePassword, purpose == core.LinkTOTP && f.noCodes(f.cards[account]):
 		return core.Link{}, coreError(http.StatusConflict, "not_vault")
 	}
 	l := core.Link{Account: account, Code: testLinkCode, Purpose: purpose, Expires: testNow.Add(30 * time.Minute)}
-	if purpose == purposePassword {
+	if purpose == purposePassword || purpose == core.LinkTOTP {
 		l.URL = f.linkURL
 		c, ok := f.cards[account]
 		if !ok {
 			return core.Link{}, coreError(http.StatusNotFound, "not_found")
 		}
 		l.Account = c.Account
-		c.Link = &core.LinkInfo{Purpose: purpose, By: testUser, Created: testNow, Expires: l.Expires}
+		info := &core.LinkInfo{Purpose: purpose, By: testUser, Created: testNow, Expires: l.Expires}
+		if purpose == core.LinkTOTP {
+			c.TOTPLink = info
+		} else {
+			c.Link = info
+		}
 		f.cards[account] = c
 	}
 	return l, nil
@@ -878,6 +886,31 @@ func (f *fakeCore) AdminUserLinkRevoke(_ context.Context, who core.Caller, accou
 	return nil
 }
 
+func (f *fakeCore) AdminUserTOTPLink(_ context.Context, who core.Caller, account string) (core.Link, error) {
+	if err := f.act(who, "totp-link "+account, core.RoleOperator, true); err != nil {
+		return core.Link{}, err
+	}
+	return f.link(account, core.LinkTOTP)
+}
+
+func (f *fakeCore) AdminUserTOTPLinkRevoke(_ context.Context, who core.Caller, account string) error {
+	if err := f.act(who, "totp-link-revoke "+account, core.RoleOperator, true); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, ok := f.cards[account]
+	if f.noCodes(c) {
+		return coreError(http.StatusConflict, "not_vault")
+	}
+	if !ok || c.TOTPLink == nil {
+		return coreError(http.StatusNotFound, "not_found")
+	}
+	c.TOTPLink = nil
+	f.cards[account] = c
+	return nil
+}
+
 func (f *fakeCore) AdminTOTPReset(_ context.Context, who core.Caller, account string) error {
 	if err := f.act(who, "totp-reset "+account, core.RoleOperator, true); err != nil {
 		return err
@@ -885,6 +918,9 @@ func (f *fakeCore) AdminTOTPReset(_ context.Context, who core.Caller, account st
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	c, ok := f.cards[account]
+	if f.noCodes(c) {
+		return coreError(http.StatusConflict, "not_vault")
+	}
 	if !ok || !c.TOTP {
 		return coreError(http.StatusNotFound, "not_found")
 	}

@@ -15,6 +15,7 @@ import (
 
 	"aldap/internal/api"
 	"aldap/internal/privacy"
+	"aldap/internal/vault"
 )
 
 // StepNotice is the step of a session that waits until the person reads the data
@@ -124,11 +125,14 @@ type NoticeAckRequest struct {
 	Version int `json:"version"`
 }
 
-// LinkNoticeRequest acknowledges the notice in the password link flow.
+// LinkNoticeRequest acknowledges the notice on the way of a link of the
+// user page.
 type LinkNoticeRequest struct {
 	Username string `json:"username"`
 	Link     string `json:"link"`
 	Version  int    `json:"version"`
+	// Purpose is what the link is for: password (the default) or totp.
+	Purpose string `json:"purpose,omitempty"`
 }
 
 // LinkCheck is the answer to a right name and code of a link.
@@ -261,9 +265,9 @@ func (s *Server) handleNoticeAck(w http.ResponseWriter, r *http.Request, c *call
 	writeJSON(w, s.portalSession(c.sess))
 }
 
-// handleLinkNotice records the acknowledgement of the notice in the
-// password link flow: the name and the code of the link prove the person,
-// and the link stays valid for the password.
+// handleLinkNotice records the acknowledgement of the notice on the way
+// of a password link or a link for connecting 2FA: the name and the code
+// of the link prove the person, and the link stays valid for its step.
 func (s *Server) handleLinkNotice(w http.ResponseWriter, r *http.Request, c *call) {
 	var req LinkNoticeRequest
 	if !decode(w, r, &req) {
@@ -272,10 +276,14 @@ func (s *Server) handleLinkNotice(w http.ResponseWriter, r *http.Request, c *cal
 	if _, ok := s.privacyOn(w); !ok {
 		return
 	}
+	if req.Purpose != "" && req.Purpose != vault.PurposePassword && req.Purpose != vault.PurposeTOTP {
+		writeError(w, http.StatusBadRequest, "bad_request", "purpose is password or totp")
+		return
+	}
 	var ackErr error
 	_, ok := s.linkStep(w, c, KindUser, s.o.Portal != nil, req.Username, s.userName, func() error {
 		name := strings.TrimSpace(req.Username)
-		if _, err := s.o.Portal.PortalLinkCheck(r.Context(), name, req.Link); err != nil {
+		if err := s.checkLinkOf(r.Context(), req.Purpose, name, req.Link); err != nil {
 			return err
 		}
 		account, key := s.o.Portal.PortalName(name)

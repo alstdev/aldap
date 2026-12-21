@@ -128,13 +128,27 @@
 {{define "card-app"}}<section class="card" aria-labelledby="au-h">
 <h2 id="au-h">{{.T "user.app.title"}}</h2>
 <span class="strong">{{.App}}</span>
-<span class="small muted">{{.T "user.app.note"}}</span>
-{{if and .Operator .Connected}}{{if eq .Open "app"}}<a class="btn-plain btn-danger" href="{{.Href}}" aria-expanded="true">{{.T "user.app.disconnect"}}</a>
+<span class="small muted">{{if .AppByLink}}{{.T "user.app.note_link"}}{{else}}{{.T "user.app.note"}}{{end}}</span>
+{{if .AppLink}}<span class="small">{{.AppLink}}</span>
+{{end}}{{if .Operator}}{{if .AppCreated}}{{template "created" .AppCreated}}
+{{else if or .HasAppLink (and .AppByLink (not .Connected))}}<div class="actions">
+{{if and .AppByLink (not .Connected)}}<form method="post" action="/users/app/link">
+{{template "csrf" .}}
+<input type="hidden" name="account" value="{{.DN}}">
+<button class="btn" type="submit">{{.T "user.app.link.create"}}</button>
+</form>{{end}}
+{{if .HasAppLink}}<form method="post" action="/users/app/link/revoke">
+{{template "csrf" .}}
+<input type="hidden" name="account" value="{{.DN}}">
+<button class="btn-plain" type="submit">{{.T "user.link.cancel"}}</button>
+</form>{{end}}
+</div>
+{{end}}{{end}}{{if and .Operator .Connected}}{{if eq .Open "app"}}<a class="btn-plain btn-danger" href="{{.Href}}" aria-expanded="true">{{.T "user.app.disconnect"}}</a>
 <form class="card-form" method="post" action="/users/app/disconnect" aria-labelledby="af-h">
 <span class="strong" id="af-h">{{.T "user.app.confirm"}}</span>
 {{template "csrf" .}}
 <input type="hidden" name="account" value="{{.DN}}">
-<span class="small">{{.T "user.app.warning"}}</span>
+<span class="small">{{if .AppByLink}}{{.T "user.app.warning_link"}}{{else}}{{.T "user.app.warning"}}{{end}}</span>
 <div class="actions">
 <button class="btn btn-bad" type="submit">{{.T "user.app.submit"}}</button>
 <a class="btn-plain btn-quiet" href="{{.Href}}">{{.T "action.cancel"}}</a>

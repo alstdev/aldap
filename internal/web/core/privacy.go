@@ -191,14 +191,16 @@ func (c *Client) PortalNoticeAck(ctx context.Context, who Caller, version int) (
 	return out, c.do(ctx, who, http.MethodPost, portalPrefix+"notice", in, &out)
 }
 
-// PortalLinkNotice records, in the password link flow, that the person
-// read version n. ErrLink for a wrong pair; the link stays valid.
-func (c *Client) PortalLinkNotice(ctx context.Context, who Caller, username, link string, version int) error {
+// PortalLinkNotice records, on the way of a link of purpose
+// (LinkPassword, LinkTOTP), that the person read version n. ErrLink for a
+// wrong pair; the link stays valid.
+func (c *Client) PortalLinkNotice(ctx context.Context, who Caller, purpose, username, link string, version int) error {
 	in := struct {
 		Username string `json:"username"`
 		Link     string `json:"link"`
 		Version  int    `json:"version"`
-	}{username, link, version}
+		Purpose  string `json:"purpose"`
+	}{username, link, version, purpose}
 	return c.do(ctx, who, http.MethodPost, portalPrefix+"link/notice", in, nil)
 }
 

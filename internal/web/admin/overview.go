@@ -379,9 +379,29 @@ func serversOf(cat *ui.Catalog, ov core.Overview, now time.Time) (out []serverVi
 	return out, down
 }
 
+// appLinkKeys are the texts of the events of a link for connecting the
+// authenticator app; the same events of a password link have their own.
+var appLinkKeys = map[string]string{ //nolint:gosec // G101: catalog keys of the event texts, no credentials
+	"password_link_created": "event.app_link_created", "password_link_used": "event.app_link_used",
+	"password_link_revoked": "event.app_link_revoked",
+}
+
+// appLinkText describes an event of a link for connecting the app; ""
+// for any other event.
+func appLinkText(cat *ui.Catalog, e core.Event) string {
+	key, ok := appLinkKeys[e.Event]
+	if !ok || e.Data["purpose"] != core.LinkTOTP {
+		return ""
+	}
+	return cat.T(key)
+}
+
 // eventText describes an event in the language of the page. A type the
 // panel does not know is shown by its name.
 func eventText(cat *ui.Catalog, e core.Event) string {
+	if text := appLinkText(cat, e); text != "" {
+		return text
+	}
 	if f, ok := eventTexts[e.Event]; ok {
 		if text := f(cat, e); text != "" {
 			return text

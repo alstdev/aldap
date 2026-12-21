@@ -224,6 +224,14 @@ func TestCard_ConsoleSignIn(t *testing.T) {
 		t.Errorf("operator creates a console link: %d", r.Code)
 	}
 
+	// Nor does an app connected with a link for users.
+	e = newEnv(t)
+	role(e, "user_link")
+	e.signIn()
+	r = e.get(cardHref(dnKoval))
+	e.has(r, "console.title", "console.app.user_link")
+	e.hasNot(r, "account.app.linked")
+
 	// Proxy: no console password; the link connects the app.
 	e = newEnv(t)
 	e.core.mode = core.ModeProxy

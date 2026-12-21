@@ -19,7 +19,7 @@ type userAPI struct {
 
 const (
 	userAlice = `{"account":"alice.adams","key":"0000000000000000000000000000000a","dn":"CN=Alice Adams,OU=Office,DC=example,DC=org","upn":"alice.adams@example.org","profiles":["app","mail"],"access":"ok","blocked":false,"own_password":true,"totp":true,"link":{"purpose":"password","by":"ipc","created":"2026-10-23T11:45:00Z","expires":"2026-10-23T12:15:00Z"}}`
-	userCarol = `{"account":"carol.clark","key":"0000000000000000000000000000000c","dn":"CN=Carol Clark,OU=Office,DC=example,DC=org","profiles":["app"],"access":"disabled","expires":"2026-12-31T00:00:00Z","blocked":true,"own_password":false,"totp":false}`
+	userCarol = `{"account":"carol.clark","key":"0000000000000000000000000000000c","dn":"CN=Carol Clark,OU=Office,DC=example,DC=org","profiles":["app"],"access":"disabled","expires":"2026-12-31T00:00:00Z","blocked":true,"own_password":false,"totp":false,"totp_link":{"purpose":"totp","by":"ipc","created":"2026-10-23T11:45:00Z","expires":"2026-10-23T12:16:00Z"}}`
 )
 
 // The administrators of the console: alice signs in with a console
@@ -79,7 +79,10 @@ func newUserAPI(t *testing.T) *userAPI {
 				return
 			}
 			_, _ = io.WriteString(w, `[`+lostDan+`]`)
-		case "DELETE /v1/users/alice.adams/totp", "DELETE /v1/users/alice.adams/link":
+		case "POST /v1/users/alice.adams/totp-link":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, `{"account":"alice.adams","code":"0123-4567-89AB","purpose":"totp","expires":"2026-10-23T12:30:00Z","url":"https://password.example.org/connect-app#0123-4567-89AB"}`)
+		case "DELETE /v1/users/alice.adams/totp", "DELETE /v1/users/alice.adams/link", "DELETE /v1/users/alice.adams/totp-link":
 			w.WriteHeader(http.StatusNoContent)
 		case "GET /v1/users/alice.adams/app-passwords":
 			_, _ = io.WriteString(w, appPasswordsAlice)
@@ -136,7 +139,7 @@ func TestUserCommands_ListShow(t *testing.T) {
 		}
 	}
 	r = a.run(t, "user", "show", "carol.clark")
-	if r.code != 0 || !strings.Contains(r.stdout, "disabled") || !strings.Contains(r.stdout, "expires") || !strings.Contains(r.stdout, "2026-12-31") {
+	if r.code != 0 || !strings.Contains(r.stdout, "2FA link") || !strings.Contains(r.stdout, "12:16") || !strings.Contains(r.stdout, "disabled") || !strings.Contains(r.stdout, "expires") || !strings.Contains(r.stdout, "2026-12-31") {
 		t.Fatalf("show carol: %+v", r)
 	}
 	if r := a.run(t, "user", "show", "carol.clark", "--json"); r.code != 0 || !strings.Contains(r.stdout, `"access": "disabled"`) {
@@ -209,6 +212,30 @@ func TestUserCommands_LinkAndReset(t *testing.T) {
 		"DELETE /v1/users/alice.adams/link", "DELETE /v1/users/nobody/link"}
 	if strings.Join(changed, "|") != strings.Join(want, "|") {
 		t.Fatalf("requests: %v", changed)
+	}
+}
+
+// TestUserCommands_TOTPLink: the link for connecting 2FA is created and
+// canceled after a confirmation; its code goes to standard output only.
+func TestUserCommands_TOTPLink(t *testing.T) {
+	a := newUserAPI(t)
+	for _, cmd := range []string{"totp-link", "totp-link-revoke"} {
+		if r := a.run(t, "user", cmd, "alice.adams"); r.code != 3 || strings.Contains(r.stdout+r.stderr, "0123-4567-89AB") {
+			t.Fatalf("%s without --yes: %+v", cmd, r)
+		}
+		if r := a.run(t, "user", cmd, "nobody", "--yes"); r.code != 1 {
+			t.Fatalf("%s of an unknown account: %+v", cmd, r)
+		}
+		if r := a.run(t, "user", cmd); r.code != 2 {
+			t.Fatalf("%s without an account: %+v", cmd, r)
+		}
+	}
+	r := a.run(t, "user", "totp-link", "alice.adams", "--yes")
+	if r.code != 0 || !strings.Contains(r.stdout, "code for alice.adams: 0123-4567-89AB\nlink: https://password.example.org/connect-app#0123-4567-89AB\n") || strings.Contains(r.stderr, "0123") {
+		t.Fatalf("link: %+v", r)
+	}
+	if r := a.run(t, "user", "totp-link-revoke", "alice.adams", "--yes"); r.code != 0 || !strings.Contains(r.stdout, "alice.adams revoked") {
+		t.Fatalf("revoke: %+v", r)
 	}
 }
 

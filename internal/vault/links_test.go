@@ -440,6 +440,32 @@ func TestLink_Purpose(t *testing.T) {
 		t.Fatalf("link after a failed action: %v", err)
 	}
 
+	// The three links of an account live side by side, and none of them
+	// passes for another.
+	codes := map[string]string{}
+	for _, purpose := range []string{PurposePassword, PurposeConsole, PurposeTOTP} {
+		l, err := f.v.CreateLink(alice, purpose, "admin")
+		if err != nil {
+			t.Fatal(err)
+		}
+		codes[purpose] = l.Code
+	}
+	for own, code := range codes {
+		for purpose := range codes {
+			if purpose == own {
+				continue
+			}
+			if err := f.v.RedeemLink(&alice, code, purpose, func() error { t.Error("action ran"); return nil }); !errors.Is(err, ErrLink) {
+				t.Fatalf("a link for %s used for %s: %v", own, purpose, err)
+			}
+		}
+	}
+	for own, code := range codes {
+		if err := f.v.RedeemLink(&alice, code, own, func() error { return nil }); err != nil {
+			t.Fatalf("a link for %s: %v", own, err)
+		}
+	}
+
 	if _, err := f.v.CreateLink(alice, "login", "admin"); err == nil {
 		t.Fatal("unknown purpose accepted")
 	}
