@@ -283,3 +283,13 @@ func TestKeyURI(t *testing.T) {
 		t.Errorf("issuer of two words = %q", u.String())
 	}
 }
+
+// TestWithoutSeparator covers TESTING 301: a directory password has one
+// reading; one that ends with the separator is typed with two.
+func TestWithoutSeparator(t *testing.T) {
+	for in, want := range map[string]string{"": "", "@": "", "@@": "@", "secret": "secret", "secret@": "secret", "secret@@": "secret@", "@secret": "@secret"} {
+		if got := string(WithoutSeparator([]byte(in))); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+}

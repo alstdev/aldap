@@ -29,6 +29,7 @@ var filterKeys = []struct{ value, key string }{
 	{core.FilterBlocked, "users.filter.blocked"},
 	{core.FilterDisabled, "users.filter.disabled"},
 	{core.FilterNoPassword, "users.filter.no_password"},
+	{core.FilterNoTOTP, "users.filter.no_totp"},
 	{core.FilterLocked, "users.filter.locked"},
 	{core.FilterMovedNoPassword, "users.filter.moved_no_password"},
 	{core.FilterInactive, "users.filter.inactive"},
@@ -71,9 +72,12 @@ type usersPage struct {
 	App        string
 	AppOptions []optionView
 	Users      []userView
-	Range      string
-	Prev       string
-	Next       string
+	// Codes: an application asks for a 2FA code, so the list shows who
+	// has connected 2FA in every mode.
+	Codes bool
+	Range string
+	Prev  string
+	Next  string
 }
 
 // usersHref writes the address of the list with a search, a filter, an
@@ -166,6 +170,7 @@ func (h *Handler) users(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	p := usersPage{panelPage: base, Query: q.Q, Filter: q.Filter, App: q.App, AppOptions: appOptions(base, apps, q.App)}
+	_, p.Codes = list.Counts[core.FilterNoTOTP]
 	p.filters(q, list.Counts)
 	for i := range list.Users {
 		u := &list.Users[i]
@@ -238,8 +243,11 @@ func (p *usersPage) row(u *core.User) userView {
 	}
 	v.Access = accessChip(cat, u, p.Now)
 	v.Password, v.App = passwordText(cat, u, p.Now), "—"
-	if u.TOTP {
+	switch {
+	case u.TOTP:
 		v.App = p.T("users.app.connected")
+	case u.NoTOTP:
+		v.App = p.T("users.app.needed")
 	}
 	v.LastSignIn, v.LastISO = lastSignIn(cat, u, p.Now)
 	return v

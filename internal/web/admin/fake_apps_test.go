@@ -24,7 +24,7 @@ func (f *fakeCore) AdminApp(_ context.Context, who core.Caller, name string) (co
 			if f.mode == core.ModeProxy {
 				page.TechLogin = nil
 			}
-			page.Console = f.consoleOf(a)
+			page.Console, page.RepeatedCodes = f.consoleOf(a), f.repeats
 			if a.Origin == core.AppFromConsole {
 				page.Settings, page.Fields, page.TechLogin = nil, nil, nil
 			}

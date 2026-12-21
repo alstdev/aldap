@@ -132,6 +132,7 @@ func (c *controller) ProfileView(name string) (api.ProfileView, error) {
 		out.Selection = api.SelectionOf(&sel)
 	}
 	out.People = d.peopleOf(name)
+	out.RepeatedCodes = d.repeatedCodes(name)
 	return out, nil
 }
 
@@ -283,7 +284,7 @@ func (c *controller) ProfileUsers(ctx context.Context, name string, q api.People
 	out := api.PeoplePage{People: make([]api.Person, 0, len(page.Users)), Total: page.Total, Page: page.Page, PerPage: page.PerPage}
 	for i := range page.Users {
 		u := &page.Users[i]
-		pr := api.Person{Account: u.Account, Key: u.Key, DN: u.DN, UPN: u.UPN, Access: u.Access, Blocked: u.Blocked, Fields: u.Fields}
+		pr := api.Person{Account: u.Account, Key: u.Key, DN: u.DN, UPN: u.UPN, Access: u.Access, Blocked: u.Blocked, NoTOTP: u.NoTOTP && asksCode(p), Fields: u.Fields}
 		for _, a := range u.Apps {
 			if a.Profile == name {
 				pr.Via, pr.ViaDN = a.Via, a.ViaDN
@@ -411,7 +412,7 @@ func (c *controller) AppPage(name string) (webapi.AppPage, error) {
 		settings = c.daemon().consoleSettings(name, p)
 	}
 	return webapi.AppPage{App: app, Settings: settings, Selection: view.Selection, Fields: view.Fields, TechLogin: view.TechLogin,
-		Console: c.daemon().appConsole(name)}, nil
+		RepeatedCodes: view.RepeatedCodes, Console: c.daemon().appConsole(name)}, nil
 }
 
 // TestProfile implements webapi.Panel.

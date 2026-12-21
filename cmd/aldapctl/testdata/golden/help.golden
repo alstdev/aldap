@@ -207,7 +207,7 @@ Command flags:
   --result RESULT        events: sign-ins with this result: ok, fail, blocked, lock or unlock
   --scope SCOPE          test: base, one or sub (default sub); unlock: all or directory, only the lock of all applications or of the directory
   --search TEXT          only entries whose names or mail address contain TEXT
-  --second-factor on|off app: ask for a 2FA code after the password (server.mode vault or standalone)
+  --second-factor on|off app: ask for a 2FA code after the password (for passwords of the directory the file must have the user page and cache.mode = "replica")
   --set KEY=VALUE        set a value kept in the store; repeat for more; an empty value returns to the configuration
   --since TIME           events: sign-ins from this time, RFC 3339 or a duration back from now (30m, 24h, 7d)
   --size-limit N         size limit of the test search

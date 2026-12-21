@@ -44,6 +44,8 @@ func appSample() api.ProfileView {
 		Fields:    []api.FieldRule{{Name: "uid", From: "sAMAccountName"}, {Name: "mail"}, {Name: "phone", Mask: "+380*****##"}},
 		TechLogin: &api.TechLogin{Profile: "wiki", Title: "Wiki", DN: "cn=wiki,ou=apps,dc=aldap", Origin: api.OriginFile, LastLogin: &last, Failures: 2, Since: appSince},
 		People:    &people,
+
+		RepeatedCodes: &api.RepeatedCodes{Refusals: 4, People: 2, Last: last},
 	}
 }
 
@@ -69,7 +71,7 @@ func newAppAPI(t *testing.T) *appAPI {
 			page := api.PeoplePage{Total: 52, Page: 2, PerPage: 50, People: []api.Person{
 				{Account: "ann.lee", Key: "0000000000000000000000000000000a", DN: "CN=Ann Lee,OU=Staff,DC=example,DC=org", Access: "ok", Via: api.ViaGroup, ViaDN: "CN=Wiki,OU=Groups,DC=example,DC=org",
 					Fields: []api.UserField{{Name: "displayName", Values: []string{"Ann Lee"}}, {Name: "mail", Values: []string{"ann.lee@example.org"}}}},
-				{Account: "bob.ray", Key: "0000000000000000000000000000000b", DN: "CN=Bob Ray,OU=Staff,DC=example,DC=org", Access: "disabled", Blocked: true, Via: api.ViaFilter},
+				{Account: "bob.ray", Key: "0000000000000000000000000000000b", DN: "CN=Bob Ray,OU=Staff,DC=example,DC=org", Access: "disabled", Blocked: true, NoTOTP: true, Via: api.ViaFilter},
 			}}
 			if r.URL.Query().Get("q") == "nobody" {
 				page = api.PeoplePage{Total: 0, Page: 1, PerPage: 50, People: []api.Person{}}
@@ -111,6 +113,7 @@ func TestProfileShow(t *testing.T) {
 		"cn=wiki,ou=apps,dc=aldap", "2026-12-12T09:30:00Z", "refused, last day",
 		"FIELD", "sAMAccountName", "+380*****##",
 		"KEY", "client_bind.password", `"***"`, "environment",
+		"used 2FA codes", "4 refused right after a sign-in from the same address, people: 2, last 2026-12-12T09:30:00Z",
 	} {
 		if !strings.Contains(r.stdout, want) {
 			t.Errorf("profile show lacks %q:\n%s", want, r.stdout)
@@ -137,7 +140,7 @@ func TestProfileShow_NoCopyNoLogin(t *testing.T) {
 	for _, r := range appRows(appView{profileView: profileView{Name: v.Name, Mode: v.Mode, Cache: "none"}}) {
 		rows[r[0]] = r[1]
 	}
-	if rows["people"] != "- (no copy of the directory)" || rows["technical login"] != "-" || rows["disabled accounts"] != "included" {
+	if _, ok := rows["used 2FA codes"]; ok || rows["people"] != "- (no copy of the directory)" || rows["technical login"] != "-" || rows["disabled accounts"] != "included" {
 		t.Errorf("rows: %v", rows)
 	}
 }
@@ -153,13 +156,13 @@ func TestProfileUsers(t *testing.T) {
 		t.Fatalf("profile users: %+v", r)
 	}
 	lines := strings.Split(strings.TrimSpace(r.stdout), "\n")
-	if len(lines) != 4 || !strings.HasPrefix(lines[0], "ACCOUNT") || !strings.Contains(lines[0], "INCLUDED BY") {
+	if len(lines) != 4 || !strings.HasPrefix(lines[0], "ACCOUNT") || !strings.Contains(lines[0], "WITHOUT 2FA") || !strings.Contains(lines[0], "INCLUDED BY") {
 		t.Fatalf("profile users: %q", r.stdout)
 	}
 	if !strings.Contains(lines[1], "ann.lee") || !strings.Contains(lines[1], "group CN=Wiki,OU=Groups,DC=example,DC=org") || !strings.Contains(lines[1], "displayName=Ann Lee, mail=ann.lee@example.org") {
 		t.Errorf("ann: %q", lines[1])
 	}
-	if f := strings.Fields(lines[2]); len(f) != 5 || f[0] != "bob.ray" || f[1] != "disabled" || f[2] != "yes" || f[3] != "filter" || f[4] != "-" {
+	if f := strings.Fields(lines[2]); len(f) != 6 || f[0] != "bob.ray" || f[1] != "disabled" || f[2] != "yes" || f[3] != "yes" || f[4] != "filter" || f[5] != "-" {
 		t.Errorf("bob: %q", lines[2])
 	}
 	if lines[3] != "51–52 of 52, page 2 of 2" {

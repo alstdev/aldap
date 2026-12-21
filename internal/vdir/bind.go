@@ -37,7 +37,7 @@ func (d *Directory) Bind(ctx context.Context, c *listener.Conn, name string, pas
 	// without touching the upstream.
 	ip := c.ClientIP()
 	acct := d.guardAccount(name)
-	pwHash := d.o.Guard.HashPassword(password)
+	pwHash := d.guardHash(name, password)
 	b := &bindCtx{conn: c, name: name, start: start, ip: ip, key: acct, pwHash: pwHash}
 	v := d.o.Guard.PreBind(ip, acct, pwHash)
 	if v.Done != nil {
@@ -60,7 +60,7 @@ func (d *Directory) Bind(ctx context.Context, c *listener.Conn, name string, pas
 		if b.blocked.Scope == ratelimit.ScopeDirectory {
 			reason = upstream.Reason(ratelimit.ReasonAccountLocked)
 		}
-		wait := d.failWait(ip, b.key, pwHash, false, false, reason, d.now().Sub(start))
+		wait := d.failWait(ratelimit.Outcome{IP: ip, Account: b.key, PwHash: pwHash, Reason: string(reason), Elapsed: d.now().Sub(start)})
 		if wait > 0 {
 			d.o.Sleep(ctx, wait)
 		}
@@ -80,7 +80,8 @@ func (d *Directory) Bind(ctx context.Context, c *listener.Conn, name string, pas
 	if b.guardReason != "" {
 		guardReason = b.guardReason
 	}
-	wait := d.failWait(ip, b.key, pwHash, ok, b.directory, guardReason, elapsed)
+	wait := d.failWait(ratelimit.Outcome{IP: ip, Account: b.key, PwHash: pwHash, OK: ok, Reason: string(guardReason), Directory: b.directory,
+		Forget: b.directory && d.codeFirst(), Elapsed: elapsed})
 	if ok {
 		d.o.Metrics.Bind(d.rules.Name, "ok", elapsed)
 	} else {
@@ -156,11 +157,11 @@ func (d *Directory) bindOK(b *bindCtx, start time.Time) {
 // returns how long to delay the answer. A failed bind on client_bind.dn
 // costs one argon2id verification; every other failure is padded to it so
 // timing does not tell the service DN from an unknown one (SPEC §9).
-func (d *Directory) failWait(ip, key, pwHash string, ok, directory bool, reason upstream.Reason, elapsed time.Duration) time.Duration {
-	wait := d.o.Guard.Record(ratelimit.Outcome{IP: ip, Account: key, PwHash: pwHash, OK: ok, Reason: string(reason), Directory: directory, Elapsed: elapsed})
-	if !ok {
-		if floor := d.rules.ClientVerifyCost(); floor > 0 && elapsed+wait < floor {
-			wait = floor - elapsed
+func (d *Directory) failWait(o ratelimit.Outcome) time.Duration {
+	wait := d.o.Guard.Record(o)
+	if !o.OK {
+		if floor := d.rules.ClientVerifyCost(); floor > 0 && o.Elapsed+wait < floor {
+			wait = floor - o.Elapsed
 		}
 	}
 	return wait
@@ -458,6 +459,12 @@ func (d *Directory) bind(ctx context.Context, b *bindCtx, password []byte) liste
 	if d.rules.Auth == "local" {
 		return d.localBind(ctx, b, bn, password)
 	}
+	return d.directoryBind(ctx, b, bn, password)
+}
+
+// directoryBind checks a user bind in the upstream (auth = "upstream");
+// in a profile with a second factor the 2FA code comes first (SPEC §35.2).
+func (d *Directory) directoryBind(ctx context.Context, b *bindCtx, bn profile.BindName, password []byte) listener.Result {
 	if d.up == nil {
 		b.reason = upstream.ReasonUnknownAccount
 		return invalidCredentials
@@ -472,10 +479,21 @@ func (d *Directory) bind(ctx context.Context, b *bindCtx, password []byte) liste
 	if res := d.disabledCheck(ctx, b); res != nil {
 		return *res
 	}
+	var code goodCode
+	if d.codeFirst() {
+		if password, code, res = d.lookCode(b, password); res != nil {
+			return *res
+		}
+	}
 	b.directory = true
 	err := d.up.UserBind(ctx, bn.Upstream, string(password))
 	if err != nil {
 		return d.bindError(b, err)
+	}
+	if d.codeFirst() {
+		if res := d.useCode(b, code); res != nil {
+			return *res
+		}
 	}
 	b.upstreamDN = realDN
 	if d.rules.UserBind.RequireMembership {
@@ -527,11 +545,11 @@ func (d *Directory) bindTarget(ctx context.Context, b *bindCtx, bn *profile.Bind
 		if !d.rekey(b, e) {
 			return "", refusal()
 		}
-		if !d.blocksActive() && !d.accessActive() && d.rules.Disabled == nil {
+		if !d.blocksActive() && !d.accessActive() && d.rules.Disabled == nil && !d.codeFirst() {
 			return "", nil
 		}
-		// With ALDAP blocks, the access state or disabled_filter in force
-		// the bind goes to the one account they were checked on, like
+		// With ALDAP blocks, the access state, disabled_filter or a 2FA
+		// code in force the bind goes to the one account they were checked on, like
 		// DOMAIN\user and bare names: a UPN that resolves to none or
 		// several is refused.
 		if e == nil {

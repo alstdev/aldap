@@ -7,6 +7,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -192,6 +193,62 @@ func (v *Vault) TOTPValid(key, code string) (bool, error) {
 	}
 	_, ok := totp.Verify(rec.Secret, code, v.now(), rec.Last)
 	return ok, nil
+}
+
+// CodeState is what LookTOTP found about a code.
+type CodeState int
+
+// What a code is (SPEC §35.2): wrong, of a step already used, or good for
+// one sign-in.
+const (
+	CodeWrong CodeState = iota
+	CodeUsed
+	CodeGood
+)
+
+// LookTOTP looks at a code whose password the directory checks next (SPEC
+// §35.2), without marking its step as used: UseTOTP does it with step once
+// the directory accepted the password. A code of the last used step is
+// CodeUsed however long ago that was, so an application that repeats a
+// saved string is told from a wrong code. An account without 2FA is
+// ErrNotFound.
+func (v *Vault) LookTOTP(key, code string) (state CodeState, step uint64, err error) {
+	v.totpMu.Lock()
+	defer v.totpMu.Unlock()
+	rec, err := v.totpRecord(key)
+	if err != nil {
+		return CodeWrong, 0, err
+	}
+	now := v.now()
+	if step, ok := totp.Verify(rec.Secret, code, now, rec.Last); ok {
+		return CodeGood, step, nil
+	}
+	_, used := totp.Verify(rec.Secret, code, now, 0)
+	last := rec.Last > 0 && subtle.ConstantTimeCompare([]byte(totp.Code(rec.Secret, rec.Last)), []byte(code)) == 1
+	if used || last {
+		return CodeUsed, 0, nil
+	}
+	return CodeWrong, 0, nil
+}
+
+// UseTOTP marks the step LookTOTP returned as used; false when a sign-in
+// used it, or a later one, meanwhile. An account whose 2FA was reset since
+// is ErrNotFound.
+func (v *Vault) UseTOTP(key string, step uint64) (bool, error) {
+	v.totpMu.Lock()
+	defer v.totpMu.Unlock()
+	rec, err := v.totpRecord(key)
+	if err != nil {
+		return false, err
+	}
+	if step <= rec.Last {
+		return false, nil
+	}
+	rec.Last = step
+	if err := v.putTOTP(key, rec); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // CheckTOTPReuse checks the code an application sent with the password

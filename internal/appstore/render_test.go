@@ -118,6 +118,27 @@ func TestTable_Merged(t *testing.T) {
 	}
 }
 
+// TestTable_Code: the 2FA code brings the copy of the directory it needs
+// (SPEC §35.1); in proxy mode an application without it asks the directory
+// as before.
+func TestTable_Code(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		mode       string
+		code, copy bool
+	}{{"proxy", false, false}, {"proxy", true, true}, {"vault", false, true}, {"vault", true, true}} {
+		a := helpdesk()
+		a.SecondFactor = tc.code
+		text, err := Table(a, Env{Mode: tc.mode, Upstream: "ad", Kind: "ad", PersonFilter: config.DefaultADFilter})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(text, `mode = "replica"`); got != tc.copy {
+			t.Errorf("%s, code %v: copy %v, want %v\n%s", tc.mode, tc.code, got, tc.copy, text)
+		}
+	}
+}
+
 // baseConfig is a valid configuration of mode without profiles.
 func baseConfig(t *testing.T, mode string) *config.Config {
 	t.Helper()

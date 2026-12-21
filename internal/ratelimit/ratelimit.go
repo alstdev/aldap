@@ -102,6 +102,10 @@ type Outcome struct {
 	// server an account moves from. Its wrong passwords count towards
 	// account_directory (SPEC §38.1).
 	Directory bool
+	// Forget keeps PwHash out of the negative cache: it does not stand
+	// for what was refused (a profile that checks a 2FA code before the
+	// directory password hashes the code alone, SPEC §35.2).
+	Forget bool
 	// Elapsed is how long the bind already took.
 	Elapsed time.Duration
 }
@@ -1380,8 +1384,10 @@ func (p *Policy) take(key string, now time.Time, rps, burst int) bool {
 // bind (reason anonymous) never leaves ALDAP and an upstream outage
 // (upstream_error) is not the account's fault, so neither locks it.
 //
-// A wrong 2FA code after the right password (totp_invalid, SPEC §19.1)
-// counts like a wrong password.
+// A wrong 2FA code (totp_invalid, SPEC §19.1, §35.2) counts like a wrong
+// password. A code used already (totp_replayed) counts towards the address
+// only: an application that repeats a saved string must not lock the
+// person, and a used code opens nothing whatever the password is.
 var cacheableReasons = map[string]bool{"invalid_password": true, "unknown_account": true, "disabled": true, "locked_in_ad": true, "expired": true, "must_change": true, "not_member": true,
 	"totp_invalid": true}
 
@@ -1510,7 +1516,7 @@ func (p *Policy) recordFailure(o Outcome, acct string, now time.Time) failureCou
 	if acct != "" && !p.allowAccts[acct] && cacheableReasons[reason] {
 		p.countAccount(o, acct, now, &f)
 	}
-	if acct != "" && o.PwHash != "" && cacheableReasons[reason] && p.cfg.NegativeCacheTTL > 0 {
+	if acct != "" && o.PwHash != "" && !o.Forget && cacheableReasons[reason] && p.cfg.NegativeCacheTTL > 0 {
 		if len(l.negative) >= l.o.MaxEntries {
 			evictBatch(l.negative, func(a, b time.Time) bool { return a.Before(b) })
 		}

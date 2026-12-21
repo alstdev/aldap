@@ -52,6 +52,10 @@ func Table(a App, env Env) (string, error) {
 	}
 	if env.Mode != "proxy" {
 		kv(&b, "auth", quote("local"))
+	}
+	if env.Mode != "proxy" || a.SecondFactor {
+		// In proxy mode the 2FA code needs a copy of the directory (SPEC
+		// §35.1); without the code the application asks the directory.
 		kv(&b, "cache.mode", quote("replica"))
 	}
 	if a.SecondFactor {

@@ -56,6 +56,19 @@ type ProfileView struct {
 	// People is the number of people in the copy of the profile; absent
 	// without a copy.
 	People *int `json:"people,omitempty"`
+	// RepeatedCodes tells of an application that repeats a sign-in with a
+	// used 2FA code (absent: none seen).
+	RepeatedCodes *RepeatedCodes `json:"repeated_codes,omitempty"`
+}
+
+// RepeatedCodes counts the refusals of a used 2FA code right after a
+// successful sign-in of the same person from the same address: an
+// application signs in again with a saved password (SPEC §35.1). It
+// reaches as far back as the event buffer.
+type RepeatedCodes struct {
+	Refusals int       `json:"refusals"`
+	People   int       `json:"people"`
+	Last     time.Time `json:"last"`
 }
 
 // Setting is one key of a profile.
@@ -167,6 +180,9 @@ type Person struct {
 	// Access is the state of the access, as in User.
 	Access  string `json:"access"`
 	Blocked bool   `json:"blocked"`
+	// NoTOTP: the application asks for a 2FA code and the person has not
+	// connected 2FA, so it refuses the person.
+	NoTOTP bool `json:"no_totp,omitempty"`
 	// Via is how the person is included: subtree, source, group or
 	// filter; ViaDN names the subtree, the source or the group.
 	Via   string `json:"via"`

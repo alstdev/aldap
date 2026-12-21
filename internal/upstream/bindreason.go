@@ -44,6 +44,10 @@ const (
 	// ReasonTOTPInvalid: the 2FA code after the password is wrong, used
 	// or missing.
 	ReasonTOTPInvalid Reason = "totp_invalid"
+	// ReasonTOTPReplayed: the 2FA code was used already in a profile
+	// whose passwords the directory checks (SPEC §35.2); the password was
+	// not checked.
+	ReasonTOTPReplayed Reason = "totp_replayed"
 	// ReasonBusy: no hash slot became free in time (vault.hash.max_parallel);
 	// the password was not checked.
 	ReasonBusy Reason = "busy"

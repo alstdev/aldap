@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.64.0]
+- Stage 36b: a 2FA code for the passwords of the directory (SPEC §35.1–§35.3). `profile.<name>.second_factor = "totp"` works with `auth = "upstream"`, in `vault` and in `proxy` with `[store]`. The code is checked first: without a good one the directory gets nothing, and one sign-in is at most one bind there. The step of a code is used only after the directory accepted the password. `password@123456` and `password123456` are the same sign-in; a password of the directory that ends with `@` is typed as `password@@123456`.
+- Such a profile needs `cache.mode = "replica"`, `totp_reuse_window = "0s"` and a client of the user page; `aldap check` says what to add. In `proxy` a `[[web.client]]` with `role = "portal"` is accepted together with such a profile; the user page itself comes to `proxy` in a later version, and until then nobody can connect 2FA there: do not turn the code on in `proxy` yet.
+- New `bind_fail` reason `totp_replayed`: the code was used already. It counts for the address only, so an application with a saved string does not lock the person.
+- The console and `aldapctl profile users` mark the people an application refuses for the lack of 2FA: the filter `no_totp` and `no_totp` of `Person` and `WebUser`. The page of an application and `aldapctl profile show` tell when it signs in again with a used code (`repeated_codes`).
+- The console turns the code of an application on in `proxy` too, while the configuration file has a client of the user page and a profile with a code; the last code cannot be turned off there.
+
 ## [0.63.0]
 - Stage 36a: in applications with a 2FA code after the password, `password@123456` and `password123456` are the same sign-in (SPEC §35.3). The page «Connect the authenticator app» and the account page show how to type it.
 - A new own password or password of an application must not end with `@` (rule `separator`); the generators never make one. An older password that ends with `@` signs in once and must then be changed: event `password_must_change` with the cause `separator`, `cause` and `required` of the API have the value `separator`.

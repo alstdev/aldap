@@ -56,7 +56,7 @@ func TestValidate_VaultRules(t *testing.T) {
 		{"attempts_zero", "[vault.link]\nmax_attempts = 0\n", "vault.link.max_attempts", "between 1 and 20"},
 		{"attempts_high", "[vault.link]\nmax_attempts = 21\n", "vault.link.max_attempts", "between 1 and 20"},
 		{"second_factor_unknown", vaultLocal("second_factor = \"sms\"\n"), "profile.app.second_factor", "not one of"},
-		{"totp_without_local", withProfile("second_factor = \"totp\"\n"), "profile.app.second_factor", "needs auth = local"},
+		{"totp_without_store", withProfile("second_factor = \"totp\"\n"), "profile.app.second_factor", "needs [store]"},
 		{"window_without_totp", vaultLocal("totp_reuse_window = \"8h\"\n"), "profile.app.totp_reuse_window", "needs second_factor = totp"},
 		{"window_negative", vaultLocal("second_factor = \"totp\"\ntotp_reuse_window = \"-1s\"\n"), "profile.app.totp_reuse_window", "between 0s and 24h0m0s"},
 		{"window_long", vaultLocal("second_factor = \"totp\"\ntotp_reuse_window = \"25h\"\n"), "profile.app.totp_reuse_window", "between 0s and 24h0m0s"},

@@ -2,6 +2,14 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 36b: код 2FA для паролів каталогу, версія 0.64.0 (2026-12-21)
+- `second_factor = "totp"` для `auth = "upstream"` у `vault` і `proxy` зі `[store]`: перевірки конфігурації (`validateDirectoryCode`, `validateDirectoryCodes`), два попередження `aldap check` (застосунок із збереженим паролем; повідомлення про обробку даних).
+- Bind: `internal/vdir/code.go` — `lookCode` до каталогу, `useCode` після вдалого bind; `vault.LookTOTP`, `vault.UseTOTP`; причина `totp_replayed`; обмежувач знає рядок лише за хешем коду (`guardHash`), `Outcome.Forget`.
+- Консоль у `proxy`: код можна ввімкнути, коли у файлі є клієнт `portal` і профіль із кодом (`mayAskCode`), останній код не вимикається (`codeRefused`); застосунок консолі з кодом дістає копію (`internal/appstore/render.go`).
+- Списки людей: `no_totp` (консоль, API, `aldapctl profile users`); підказка `repeated_codes` (`cmd/aldap/directorycodes.go`) на сторінці застосунку й у `aldapctl profile show`.
+- Тести: `TestCode_*` (`internal/vdir`), `TestStage36b_*`, `TestDirectoryPasswordNeverStored_Code`, `TestRepeatedCodes`, `TestValidate_DirectoryCode*`.
+- Далі: 36c — посилання «підключити 2FA», вікно `self_enroll_until` / `self_enroll_cidrs`, скидання 2FA в `proxy`.
+
 ## Stage 36a: роздільник `@`, перевірка стану вебконтейнера, «Ваші входи», версія 0.63.0 (2026-12-21)
 - Рішення власника за етапом 36 записано: `SPEC.md` §27.1, §35.1, §35.4, §35.5, §35.7; `docs/DECISIONS.md` 2026-12-21; поділ 36a–36f — у `TASKS.md`.
 - `totp.Readings`: рядок із `@` перед кодом має два прочитання; `vdir.localPassword` перебирає їх як одну спробу, відмова коштує хешів обох.

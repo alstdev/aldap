@@ -254,13 +254,16 @@ func storeOf(cat *ui.Catalog, ov core.Overview) storeView {
 	return storeView{State: ui.Chip{Text: cat.T("overview.store.none")}}
 }
 
+// codeTOTP is second_factor of an application that asks for a 2FA code.
+const codeTOTP = "totp"
+
 func appOf(cat *ui.Catalog, a core.App, now time.Time) appView {
 	v := appView{Name: a.Name, Port: ports(a.Listen), Passwords: cat.T("overview.apps.directory"), Second: cat.T("overview.apps.off"),
 		Transition: "—", NoPassword: "—", Logins: cat.Num(a.LoginsToday)}
 	if a.Auth == "local" {
 		v.Passwords = cat.T("overview.apps.stored")
 	}
-	if a.SecondFactor == "totp" {
+	if a.SecondFactor == codeTOTP {
 		v.Second, v.SecondOn = cat.T("overview.apps.on"), true
 	}
 	if t := a.Transition; t != nil && t.Until != nil {

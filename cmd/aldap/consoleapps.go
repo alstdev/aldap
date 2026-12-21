@@ -471,7 +471,7 @@ func (c *controller) AppForm() (webapi.AppForm, error) {
 	if err != nil {
 		return webapi.AppForm{}, err
 	}
-	return webapi.AppForm{Listen: freeListen(file, apps, ""), TOTP: file.Server.Mode != "proxy"}, nil
+	return webapi.AppForm{Listen: freeListen(file, apps, ""), TOTP: mayAskCode(file, nil)}, nil
 }
 
 // freeListen lists the addresses of console_listen no application of
@@ -507,13 +507,16 @@ func checkApp(file *config.Config, set consoleSet, a appstore.App, secrets secre
 	if err := a.Validate(); err != nil {
 		return badValue(err)
 	}
-	if a.SecondFactor && file.Server.Mode == "proxy" {
-		return &webapi.FieldError{Field: "second_factor", Err: fmt.Errorf("%w: a 2FA code is asked for only with server.mode vault or standalone", api.ErrBadRequest)}
+	if a.SecondFactor && !mayAskCode(file, nil) {
+		return codeRefused("a 2FA code in server.mode = proxy needs a profile with second_factor = \"totp\" and a [[web.client]] with role = \"portal\" in the configuration file: people connect 2FA on the user page")
 	}
 	if !slices.Contains(freeListen(file, set.apps, a.Name), a.Listen) {
 		return &webapi.FieldError{Field: "listen", Err: fmt.Errorf("%w: listen: %q is not a free address of [web.admin] console_listen", api.ErrBadRequest, a.Listen)}
 	}
 	merged, err := mergeConsole(file, set)
+	if err == nil && lastCode(file, merged) {
+		return codeRefused(lastCodeText)
+	}
 	if err == nil {
 		err = checkMerged(merged, secrets)
 	}
@@ -521,6 +524,37 @@ func checkApp(file *config.Config, set consoleSet, a appstore.App, secrets secre
 		return withFile(err)
 	}
 	return nil
+}
+
+// mayAskCode reports whether the console may turn on the 2FA code of an
+// application: always for own passwords; for passwords of the directory
+// (p, or nil for an application of the console) where the file gives the
+// copy of the directory and the user page the code needs (SPEC §35.1,
+// §35.5).
+func mayAskCode(file *config.Config, p *config.Profile) bool {
+	if p != nil && p.Auth != "local" {
+		return p.Mode == "proxy" && p.Cache.Mode == "replica" && file.Store.Enabled() && hasPortal(file)
+	}
+	return file.Server.Mode != "proxy" || file.DirectoryCodes() && hasPortal(file)
+}
+
+// hasPortal reports whether the file names a client of the user page.
+func hasPortal(file *config.Config) bool {
+	return slices.ContainsFunc(file.Web.Clients, func(c config.WebClient) bool { return c.Role == config.WebRolePortal })
+}
+
+// lastCodeText refuses to switch off the last 2FA code in proxy mode.
+const lastCodeText = "at least one application keeps the 2FA code: in server.mode = proxy the user page works for such applications only; to switch the code off everywhere, change second_factor and remove the [[web.client]] with role = \"portal\" in the configuration file"
+
+// lastCode reports whether the values of the console leave the user page
+// of the proxy mode without an application that asks for a 2FA code.
+func lastCode(file, merged *config.Config) bool {
+	return file.Server.Mode == "proxy" && hasPortal(file) && !merged.DirectoryCodes()
+}
+
+// codeRefused is a refusal of the value of the 2FA code.
+func codeRefused(why string) error {
+	return &webapi.FieldError{Field: "second_factor", Err: fmt.Errorf("%w: %s", api.ErrBadRequest, why)}
 }
 
 // withApp returns set with a in place of the application of its name, and
@@ -740,6 +774,9 @@ func (c *controller) editApp(ctx context.Context, name string, build func(stored
 	if err != nil {
 		return webapi.App{}, err
 	}
+	if e.SecondFactor != nil && *e.SecondFactor && !mayAskCode(file, p) {
+		return webapi.App{}, codeRefused("a 2FA code before a password of the directory needs cache.mode = \"replica\" in the profile, [store] and a [[web.client]] with role = \"portal\": set them in the configuration file")
+	}
 	if err := e.Validate(); err != nil {
 		return webapi.App{}, badValue(err)
 	}
@@ -754,6 +791,9 @@ func (c *controller) editApp(ctx context.Context, name string, build func(stored
 	}
 	set.edits = edits
 	merged, err := mergeConsole(file, set)
+	if err == nil && lastCode(file, merged) {
+		return webapi.App{}, codeRefused(lastCodeText)
+	}
 	if err == nil {
 		err = checkMerged(merged, c.o.Secrets)
 	}
@@ -1025,7 +1065,7 @@ func (c *controller) ExportApp(name string) (webapi.AppExport, error) {
 // appConsole describes what the console may do with an application.
 func (d *daemon) appConsole(name string) webapi.AppConsole {
 	file := d.fileConfig()
-	out := webapi.AppConsole{Origin: webapi.OriginFile, TOTP: file.Server.Mode != "proxy"}
+	out := webapi.AppConsole{Origin: webapi.OriginFile, TOTP: mayAskCode(file, file.Profiles[name])}
 	v := d.state.vault
 	var apps []appstore.App
 	var edits map[string]appstore.Edit

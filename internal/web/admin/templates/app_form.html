@@ -46,8 +46,9 @@
 <h2 id="fl-h">{{.T "capp.form.fields_part"}}</h2>
 <div class="form-grid">
 {{template "capp-input" (.In "attrs")}}
-{{if .TOTP}}<label class="choice grid-full"><input class="check" type="checkbox" name="second_factor" value="1"{{if .SecondFactor}} checked{{end}}> {{.T "capp.field.second"}}</label>
-{{end}}</div>
+{{if .TOTP}}<label class="choice grid-full"><input class="check" type="checkbox" name="second_factor" value="1"{{if .SecondFactor}} checked{{end}}{{with index .Errors "second_factor"}} aria-describedby="second-error" aria-invalid="true"{{end}}{{if eq .FirstError "second_factor"}} autofocus{{end}}> {{.T "capp.field.second"}}</label>
+{{with index .Errors "second_factor"}}<span class="field-error grid-full" id="second-error">{{.}}</span>
+{{end}}{{end}}</div>
 </section>
 <section class="form-part" aria-labelledby="tl-h">
 <h2 id="tl-h">{{.T "capp.form.tech_part"}}</h2>

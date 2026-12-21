@@ -1227,3 +1227,18 @@ Kinds, що **ніколи не емітуються/не спостерігаю
 | 38.5-5 | Налаштування строку в консолі (група `privacy`) | `internal/web/admin/settings.go` | `TestPrivacySettings_MatchesMockup`, `TestKeyHints_Complete` | виконано (35e) |
 | 38.5-6 | Картка користувача — розділ «Входи»: 20 найновіших входів (час, застосунок, адреса, результат, причина, де діє блокування) з посиланням на всі; перегляд — запис у журналі; сторінки кажуть, коли є лише буфер | `cmd/aldap/signinhistory.go` (`cardSignins`), `webpanel.go`; `internal/web/admin/signins.go`, `templates/_account.html` | `TestUser_SignIns`, `TestStage35f_CardAndExport`, `TestStage35f_ConsolePages` | виконано (35f) |
 | 38.5-7 | Вивантаження входів у CSV лише для `admin` зі свіжим кодом 2FA; запис `export` у журналі кожної людини у файлі; захист від формул; `admin_action` `signin_export` | `internal/webapi/signins.go`; `cmd/aldap/signinhistory.go` (`recordSigninExport`); `internal/web/admin/signins.go` (`eventsExport`, `csvCell`) | `TestSigninExport_Code`, `TestEventsExport_CSV`, `TestCSVCell_Formula`, `TestStage35f_CardAndExport`, `TestStage35f_ConsolePages` | виконано (35f) |
+
+## Stage 36 — SPEC §35 (2FA для `proxy` і паролів каталогу)
+
+| ID | Вимога | Код | Тест | Статус |
+|---|---|---|---|---|
+| 35.1-1 | `second_factor = "totp"` для `auth = "upstream"` у `vault` і `proxy` зі `[store]`; без `[store]` — помилка; профілі без ключа не змінюються | `internal/config/validate.go` (`validateDirectoryCode`, `validateDirectoryCodes`) | `TestValidate_DirectoryCode`, `TestUpstreamRequestsGolden`, `TestProxyModeNoStore` | виконано (36b) |
+| 35.1-2 | Потрібна копія `cache.mode = "replica"`; у списках людей — позначка, хто без 2FA | `validate.go`; `cmd/aldap/webpanel.go`; `internal/web/admin/users.go`; `cmd/aldapctl/apps.go` | `TestValidate_DirectoryCode`, `TestStage36b_Lists`, `TestProfileUsers` | виконано (36b) |
+| 35.1-3 | Попередження про повідомлення про обробку даних і про застосунок, що повторює вхід | `internal/config/validate.go` | `TestValidate_DirectoryCode` | виконано (36b) |
+| 35.1-4 | Пароль каталогу не зберігається й похідним значенням; `totp_reuse_window` — лише `"0s"` | `internal/vdir/code.go` (`guardHash`); `validate.go` | `TestDirectoryPasswordNeverStored_Code`, `TestCode_NothingOfThePassword` | виконано для bind (36b) |
+| 35.1-5 | Підказка на сторінці застосунку: `totp_replayed` одразу після вдалого входу з тієї самої адреси | `cmd/aldap/directorycodes.go`; `internal/web/admin/apps.go`; `cmd/aldapctl/apps.go` | `TestRepeatedCodes`, `TestStage36b_Lists`, `TestProfileShow` | виконано (36b) |
+| 35.2-1 | Код перевіряється до каталогу; хибний, використаний код чи акаунт без 2FA — каталог не отримує нічого | `internal/vdir/code.go` (`lookCode`) | `TestCode_DirectoryBind`, `TestCode_StateFirst`, `TestStage36b_Bind` | виконано (36b) |
+| 35.2-2 | Один bind у каталозі на вхід; крок використано лише після вдалого bind | `internal/vdir/bind.go` (`directoryBind`), `code.go` (`useCode`); `internal/vault/totp.go` (`LookTOTP`, `UseTOTP`) | `TestCode_UsedMeanwhile`, `TestCode_Concurrent`, `TestStage36b_Bind` | виконано (36b) |
+| 35.2-3 | Технічні логіни другого фактора не мають | `internal/vdir/code.go` (`clientBindName`) | `TestCode_ClientBind` | виконано (36b) |
+| 35.3-1 | Роздільник `@`, власні паролі: обидва прочитання — одна спроба; правило `separator`; наявний пароль — «треба змінити» | `internal/totp/totp.go` (`Readings`); `internal/vdir/local.go`; `internal/vault/policy.go` | `TestStage36a_Separator`, `TestLocal_Separator` | виконано (36a) |
+| 35.3-2 | Роздільник `@`, паролі каталогу: одне прочитання | `internal/totp/totp.go` (`WithoutSeparator`) | `TestCode_SeparatorPassword`, `TestWithoutSeparator` | виконано (36b) |

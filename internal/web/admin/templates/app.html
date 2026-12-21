@@ -35,6 +35,11 @@
 <div class="actions"><button class="btn-plain btn-danger" type="submit">{{$.T "capp.card.delete"}}</button></div>
 </form>
 {{end}}</section></div>
+{{end}}{{if .Repeats}}<div class="cards"><section class="card card-gap" aria-labelledby="rc-h">
+<h2 id="rc-h">{{.T "apps.repeats.title"}}</h2>
+<span>{{.Repeats}}</span>
+<span>{{if .Vault}}{{.T "apps.repeats.advice_vault"}}{{else}}{{.T "apps.repeats.advice"}}{{end}}</span>
+</section></div>
 {{end}}{{if not .NotApplied}}<div class="cards"><section class="card card-gap" aria-labelledby="wh-h">
 <h2 id="wh-h">{{.T "apps.who.title"}}</h2>
 <span>{{.Who}}</span>
@@ -50,7 +55,8 @@
 <input type="hidden" name="name" value="{{.Name}}">
 <input class="input" id="q" name="q" type="search" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="128" value="{{.Query}}">
 </form>
-{{if .InactiveHref}}<a class="btn-plain" href="{{.InactiveHref}}">{{.Inactive}}</a>
+{{if .NoTOTPHref}}<a class="btn-plain" href="{{.NoTOTPHref}}">{{.NoTOTP}}</a>
+{{end}}{{if .InactiveHref}}<a class="btn-plain" href="{{.InactiveHref}}">{{.Inactive}}</a>
 {{end}}</div>
 <div class="table-box">
 {{if .People}}<table>

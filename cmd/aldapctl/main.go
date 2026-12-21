@@ -278,7 +278,7 @@ var optFlagDocs = map[string]flagDoc{
 	"title":                {"title", "TEXT", "app: the name of the application for people"},
 	"listen":               {"listen", "ADDR", "app: the address of an application of the console, one of [web.admin] console_listen"},
 	"group":                {"group", "DN", "app: the directory group the people must be members of; empty: none"},
-	"second-factor":        {"second-factor", "on|off", "app: ask for a 2FA code after the password (server.mode vault or standalone)"},
+	"second-factor":        {"second-factor", "on|off", "app: ask for a 2FA code after the password (for passwords of the directory the file must have the user page and cache.mode = \"replica\")"},
 	"bind-dn":              {"bind-dn", "DN", "app: the DN of the technical login of an application of the console"},
 	"password-mode":        {"password-mode", "MODE", "app set, auth = \"local\": the passwords the application takes: main, per_profile or main_or_per_profile"},
 	"app-password-mode":    {"app-password-mode", "MODE", "app set, auth = \"local\": how the password of the application is set: generated or own"},

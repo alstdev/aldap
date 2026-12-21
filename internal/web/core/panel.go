@@ -16,6 +16,7 @@ const (
 	FilterDisabled   = "disabled"
 	FilterNoPassword = "no_password"
 	FilterLocked     = "locked"
+	FilterNoTOTP     = "no_totp"
 	// FilterMovedNoPassword: users moved from another directory without a
 	// password here (standalone).
 	FilterMovedNoPassword = "moved_no_password"
@@ -83,11 +84,14 @@ type User struct {
 	LockedUntil *time.Time `json:"locked_until,omitempty"`
 	// InactiveAccount: the account is locked for inactivity;
 	// InactiveApps: the applications whose access was taken away.
-	InactiveAccount bool       `json:"inactive_account,omitempty"`
-	InactiveApps    []string   `json:"inactive_apps,omitempty"`
-	LastLogin       *time.Time `json:"last_login,omitempty"`
-	LastFailure     *time.Time `json:"last_failure,omitempty"`
-	PasswordSet     *time.Time `json:"password_set,omitempty"`
+	InactiveAccount bool     `json:"inactive_account,omitempty"`
+	InactiveApps    []string `json:"inactive_apps,omitempty"`
+	// NoTOTP: an application of the person asks for a 2FA code and the
+	// person has not connected 2FA.
+	NoTOTP      bool       `json:"no_totp,omitempty"`
+	LastLogin   *time.Time `json:"last_login,omitempty"`
+	LastFailure *time.Time `json:"last_failure,omitempty"`
+	PasswordSet *time.Time `json:"password_set,omitempty"`
 	// ID is the entryUUID of a user of the own directory: the panel opens
 	// the card of the directory for it.
 	ID string `json:"id,omitempty"`

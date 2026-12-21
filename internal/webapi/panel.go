@@ -62,6 +62,9 @@ const (
 	// FilterInactive: locked for inactivity, the account or (with App)
 	// its access to the application (SPEC §34.5).
 	FilterInactive = "inactive"
+	// FilterNoTOTP: people of the applications that ask for a 2FA code
+	// who have not connected 2FA (SPEC §35.1).
+	FilterNoTOTP = "no_totp"
 )
 
 // Bounds of the lists.
@@ -376,6 +379,9 @@ type UserRow struct {
 	// §34).
 	InactiveAccount bool     `json:"inactive_account,omitempty"`
 	InactiveApps    []string `json:"inactive_apps,omitempty"`
+	// NoTOTP reports an account of an application that asks for a 2FA code
+	// without 2FA connected: the application refuses it (SPEC §35.1).
+	NoTOTP bool `json:"no_totp,omitempty"`
 	// LastLogin is the last successful bind found in the event buffer.
 	LastLogin *time.Time `json:"last_login,omitempty"`
 	// LastFailure is the last refused bind found in the event buffer.
@@ -398,7 +404,8 @@ type UserRow struct {
 type UserPage struct {
 	Users []UserRow `json:"users"`
 	// Counts holds, per filter, how many accounts match the search text.
-	// The filter no_password is counted only with own passwords.
+	// The filter no_password is counted only with own passwords, no_totp
+	// only with an application that asks for a 2FA code.
 	Counts  map[string]int `json:"counts"`
 	Total   int            `json:"total"`
 	Page    int            `json:"page"`
@@ -533,6 +540,9 @@ type AppPage struct {
 	Selection api.Selection   `json:"selection"`
 	Fields    []api.FieldRule `json:"fields"`
 	TechLogin *api.TechLogin  `json:"tech_login,omitempty"`
+	// RepeatedCodes tells of an application that repeats a sign-in with a
+	// used 2FA code (SPEC §35.1).
+	RepeatedCodes *api.RepeatedCodes `json:"repeated_codes,omitempty"`
 	// Console is what the console may do with the application.
 	Console AppConsole `json:"console"`
 }
@@ -720,9 +730,9 @@ func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request, _ *call) {
 		q.Filter = FilterAll
 	}
 	switch q.Filter {
-	case FilterAll, FilterBlocked, FilterDisabled, FilterNoPassword, FilterLocked, FilterMovedNoPassword, FilterInactive:
+	case FilterAll, FilterBlocked, FilterDisabled, FilterNoPassword, FilterLocked, FilterMovedNoPassword, FilterInactive, FilterNoTOTP:
 	default:
-		writeError(w, http.StatusBadRequest, "bad_request", "filter must be all, blocked, disabled, no_password, locked, moved_no_password or inactive")
+		writeError(w, http.StatusBadRequest, "bad_request", "filter must be all, blocked, disabled, no_password, locked, moved_no_password, inactive or no_totp")
 		return
 	}
 	if len(q.Q) > maxQueryLen {

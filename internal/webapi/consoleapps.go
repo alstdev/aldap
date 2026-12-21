@@ -155,8 +155,9 @@ type AppConsole struct {
 	// Listen lists the addresses the application may take (origin
 	// console): its own and the free ones of console_listen.
 	Listen []string `json:"listen,omitempty"`
-	// TOTP: the application may ask for a 2FA code (server.mode vault or
-	// standalone).
+	// TOTP: the application may ask for a 2FA code: it checks own
+	// passwords, or the file has what a code before a password of the
+	// directory needs (SPEC §35.1).
 	TOTP bool `json:"totp"`
 	// Passwords: the application checks the passwords itself (auth =
 	// "local"); the console may set which passwords it takes.

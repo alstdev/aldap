@@ -345,3 +345,52 @@ func TestTOTP_Valid(t *testing.T) {
 		t.Fatalf("a used code: %v %v", ok, err)
 	}
 }
+
+// TestTOTP_LookAndUse covers TESTING 299 and 300: looking at a code does
+// not use its step; a used one is told from a wrong one however long ago
+// it was used; a step is marked once, also after a restart.
+func TestTOTP_LookAndUse(t *testing.T) {
+	f := newFixture(t)
+	if _, _, err := f.v.LookTOTP(alice.Key, "000000"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a code of an account without 2FA: %v", err)
+	}
+	if _, err := f.v.UseTOTP(alice.Key, 1); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a step of an account without 2FA: %v", err)
+	}
+	secret := f.enroll(t, alice)
+	f.clk.add(5 * time.Minute)
+	now := totp.Step(f.clk.now())
+	look := func(what, code string, want CodeState) uint64 {
+		t.Helper()
+		state, step, err := f.v.LookTOTP(alice.Key, code)
+		if err != nil || state != want {
+			t.Fatalf("%s: state %d, %v, want %d", what, state, err, want)
+		}
+		return step
+	}
+	code := totp.Code(secret, now)
+	for range 2 {
+		if step := look("a fresh code", code, CodeGood); step != now {
+			t.Fatalf("step %d, want %d", step, now)
+		}
+	}
+	look("a short code", code[:5], CodeWrong)
+	look("a code of long ago", totp.Code(secret, now-5), CodeWrong)
+	if ok, err := f.v.UseTOTP(alice.Key, now); !ok || err != nil {
+		t.Fatalf("the first use: %v %v", ok, err)
+	}
+	if ok, err := f.v.UseTOTP(alice.Key, now); ok || err != nil {
+		t.Fatalf("the second use: %v %v", ok, err)
+	}
+	if ok, err := f.v.UseTOTP(alice.Key, now-1); ok || err != nil {
+		t.Fatalf("an older step: %v %v", ok, err)
+	}
+	look("the used code", code, CodeUsed)
+	look("the step before it", totp.Code(secret, now-1), CodeUsed)
+	look("the next code", totp.Code(secret, now+1), CodeGood)
+	f.clk.add(3 * time.Hour)
+	look("the used code hours later", code, CodeUsed)
+	if state, _, err := f.open(t, f.st).LookTOTP(alice.Key, code); err != nil || state != CodeUsed {
+		t.Fatalf("after a restart: %d %v", state, err)
+	}
+}

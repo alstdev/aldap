@@ -22,6 +22,15 @@ type appView struct {
 	Fields    []appField   `json:"fields"`
 	TechLogin *techLogin   `json:"tech_login,omitempty"`
 	People    *int         `json:"people,omitempty"`
+
+	RepeatedCodes *repeatedCodes `json:"repeated_codes,omitempty"`
+}
+
+// repeatedCodes mirrors api.RepeatedCodes.
+type repeatedCodes struct {
+	Refusals int       `json:"refusals"`
+	People   int       `json:"people"`
+	Last     time.Time `json:"last"`
 }
 
 // appSetting mirrors api.Setting.
@@ -84,6 +93,7 @@ type person struct {
 	UPN     string        `json:"upn,omitempty"`
 	Access  string        `json:"access"`
 	Blocked bool          `json:"blocked"`
+	NoTOTP  bool          `json:"no_totp,omitempty"`
 	Via     string        `json:"via"`
 	ViaDN   string        `json:"via_dn,omitempty"`
 	Fields  []personField `json:"fields,omitempty"`
@@ -183,6 +193,10 @@ func appRows(v appView) [][2]string {
 	} else {
 		rows = append(rows, [2]string{"technical login", "-"})
 	}
+	if x := v.RepeatedCodes; x != nil {
+		rows = append(rows, [2]string{"used 2FA codes", fmt.Sprintf("%d refused right after a sign-in from the same address, people: %d, last %s; an application that signs in again with a saved password needs a profile without second_factor",
+			x.Refusals, x.People, fmtTime(x.Last))})
+	}
 	return rows
 }
 
@@ -244,9 +258,9 @@ func cmdProfileUsers(s *session, args []string) error {
 		return nil
 	}
 	tw := table(s.out())
-	fmt.Fprintln(tw, "ACCOUNT\tACCESS\tBLOCKED\tINCLUDED BY\tFIELDS")
+	fmt.Fprintln(tw, "ACCOUNT\tACCESS\tBLOCKED\tWITHOUT 2FA\tINCLUDED BY\tFIELDS")
 	for _, u := range p.People {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", u.Account, u.Access, mark(u.Blocked), viaText(u.Via, u.ViaDN), fieldsText(u.Fields))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", u.Account, u.Access, mark(u.Blocked), mark(u.NoTOTP), viaText(u.Via, u.ViaDN), fieldsText(u.Fields))
 	}
 	if err := tw.Flush(); err != nil {
 		return err

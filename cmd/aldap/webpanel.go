@@ -129,6 +129,9 @@ type panelState struct {
 	ownPasswords bool
 	// inactivity reports the lock for inactivity (vault and standalone).
 	inactivity bool
+	// codes reports an application that asks for a 2FA code, with totps
+	// read.
+	codes bool
 }
 
 // panelState reads the state for the list of users. Without own
@@ -144,6 +147,15 @@ func (c *controller) panelState(d *daemon) (*panelState, error) {
 		if st.passwords, st.totps, st.links, err = userState(v); err != nil {
 			return nil, err
 		}
+	}
+	if v := d.state.vault; v != nil && v.twofa != nil && d.asksCode() && !v.Locked() {
+		if v.pw == nil {
+			var err error
+			if st.totps, err = v.twofa.TOTPKeys(); err != nil {
+				return nil, vaultAPIError(err)
+			}
+		}
+		st.codes = true
 	}
 	if v := d.state.vault; v != nil && v.inactive != nil {
 		st.inactivity = true
@@ -194,7 +206,7 @@ func (d *daemon) userRow(ca *copyAccount, st *panelState) webapi.UserRow {
 	if l, ok := st.links[a.Key()]; ok {
 		u.Link = &api.UserLinkInfo{Purpose: l.Purpose, By: l.By, Created: l.Created, Expires: l.Expires}
 	}
-	row := webapi.UserRow{User: u}
+	row := webapi.UserRow{User: u, NoTOTP: st.codes && !u.TOTP && ca.lost == nil && d.needsCode(ca.profiles)}
 	if d.cfg.Server.Mode == "standalone" {
 		row.ID = a.ID
 	}
@@ -206,20 +218,26 @@ func (d *daemon) userRow(ca *copyAccount, st *panelState) webapi.UserRow {
 		}
 	}
 	for _, n := range accountNames(a) {
-		if t, ok := st.locks[n]; ok {
-			row.Locked = true
-			if row.LockedUntil == nil || t.After(*row.LockedUntil) {
-				row.LockedUntil = &t
-			}
-		}
-		if t, ok := st.logins[n]; ok && (row.LastLogin == nil || t.After(*row.LastLogin)) {
-			row.LastLogin = &t
-		}
-		if t, ok := st.failures[n]; ok && (row.LastFailure == nil || t.After(*row.LastFailure)) {
-			row.LastFailure = &t
-		}
+		st.nameActivity(&row, n)
 	}
 	return row
+}
+
+// nameActivity adds to a row the lock and the latest sign-ins of one name
+// of its account.
+func (st *panelState) nameActivity(row *webapi.UserRow, name string) {
+	if t, ok := st.locks[name]; ok {
+		row.Locked = true
+		if row.LockedUntil == nil || t.After(*row.LockedUntil) {
+			row.LockedUntil = &t
+		}
+	}
+	if t, ok := st.logins[name]; ok && (row.LastLogin == nil || t.After(*row.LastLogin)) {
+		row.LastLogin = &t
+	}
+	if t, ok := st.failures[name]; ok && (row.LastFailure == nil || t.After(*row.LastFailure)) {
+		row.LastFailure = &t
+	}
 }
 
 // passwordSet fills when the own password of a row was set. It reads the
@@ -317,6 +335,8 @@ func inFilter(row *webapi.UserRow, ca *copyAccount, filter, app string) bool {
 			return row.InactiveAccount || slices.Contains(row.InactiveApps, app)
 		}
 		return row.InactiveAccount || len(row.InactiveApps) > 0
+	case webapi.FilterNoTOTP:
+		return row.NoTOTP
 	}
 	return true
 }
@@ -337,6 +357,9 @@ func (c *controller) userListState(d *daemon, q webapi.UserQuery) (st *panelStat
 	if q.Filter == webapi.FilterInactive && !st.inactivity {
 		return nil, false, api.ErrNotVault
 	}
+	if q.Filter == webapi.FilterNoTOTP && !st.codes {
+		return nil, false, fmt.Errorf("no application asks for a 2FA code: %w", api.ErrNotFound)
+	}
 	if q.App != "" {
 		if _, ok := d.cfg.Profiles[q.App]; !ok {
 			return nil, false, fmt.Errorf("application %q: %w", q.App, api.ErrNotFound)
@@ -352,7 +375,7 @@ func (c *controller) UserList(_ context.Context, q webapi.UserQuery) (webapi.Use
 	if err != nil {
 		return webapi.UserPage{}, err
 	}
-	filters, counts := listFilters(st.ownPasswords, standalone, st.inactivity)
+	filters, counts := listFilters(st, standalone)
 	rc := d.newRowContext()
 	accts := d.listedAccounts()
 	rows := make([]webapi.UserRow, 0, len(accts))
@@ -388,13 +411,17 @@ func (c *controller) UserList(_ context.Context, q webapi.UserQuery) (webapi.Use
 
 // listFilters returns the filters of the list of users and their counts
 // at zero: no password where passwords are kept here, moved users in
-// standalone, the lock for inactivity in vault and standalone.
-func listFilters(ownPasswords, standalone, inactivity bool) ([]string, map[string]int) {
+// standalone, the lock for inactivity in vault and standalone, no 2FA
+// where an application asks for a code.
+func listFilters(st *panelState, standalone bool) ([]string, map[string]int) {
 	filters := []string{webapi.FilterAll, webapi.FilterBlocked, webapi.FilterDisabled, webapi.FilterLocked}
-	if ownPasswords {
+	if st.ownPasswords {
 		filters = append(filters, webapi.FilterNoPassword)
 	}
-	if inactivity {
+	if st.codes {
+		filters = append(filters, webapi.FilterNoTOTP)
+	}
+	if st.inactivity {
 		filters = append(filters, webapi.FilterInactive)
 	}
 	if standalone {

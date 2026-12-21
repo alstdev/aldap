@@ -100,7 +100,7 @@ type App struct {
 	Filter string `json:"filter,omitempty"`
 	// Attrs are the attributes the application sees.
 	Attrs []string `json:"attrs"`
-	// SecondFactor asks for a 2FA code after the own password.
+	// SecondFactor asks for a 2FA code after the password.
 	SecondFactor bool `json:"second_factor,omitempty"`
 	// BindDN is the DN of the technical login of the application.
 	BindDN    string    `json:"bind_dn"`

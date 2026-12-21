@@ -731,6 +731,7 @@ components:
             fields: { type: array, items: { $ref: "#/components/schemas/UserField" }, description: "the attributes of [web.admin] user_fields the copies keep; in the list only for the accounts of the returned page" }
             inactive_account: { type: boolean, description: the account is locked for inactivity (SPEC §34) }
             inactive_apps: { type: array, items: { type: string }, description: the applications whose access was taken away for inactivity }
+            no_totp: { type: boolean, description: "an application of the account asks for a 2FA code and the account has not connected 2FA: the application refuses it" }
     WebUserPage:
       type: object
       required: [users, counts, total, page, per_page]
@@ -738,7 +739,7 @@ components:
         users: { type: array, items: { $ref: "#/components/schemas/WebUser" } }
         counts:
           type: object
-          description: "per filter (all, blocked, disabled, locked; no_password only with own passwords; moved_no_password only in standalone; inactive only with the lock for inactivity), how many accounts match the search text"
+          description: "per filter (all, blocked, disabled, locked; no_password only with own passwords; moved_no_password only in standalone; inactive only with the lock for inactivity; no_totp only where an application asks for a 2FA code), how many accounts match the search text"
           additionalProperties: { type: integer }
         total: { type: integer }
         page: { type: integer }
@@ -975,6 +976,15 @@ components:
             fields: { type: array, items: { $ref: "#/components/schemas/FieldRule" } }
             tech_login: { $ref: "#/components/schemas/TechLogin" }
             people: { type: integer, description: people in the copy of the profile; absent without a copy }
+            repeated_codes: { $ref: "#/components/schemas/RepeatedCodes" }
+    RepeatedCodes:
+      type: object
+      required: [refusals, people, last]
+      description: "refusals of a used 2FA code within 10 minutes after a successful sign-in of the same person from the same address: an application signs in again with a saved password (SPEC §35.1); read from the event buffer, absent when there are none"
+      properties:
+        refusals: { type: integer }
+        people: { type: integer }
+        last: { type: string, format: date-time }
     WebAppPage:
       description: The page of an application in the panel; no secret and no password.
       allOf:
@@ -987,6 +997,7 @@ components:
             fields: { type: array, items: { $ref: "#/components/schemas/FieldRule" } }
             tech_login: { $ref: "#/components/schemas/TechLogin" }
             console: { $ref: "#/components/schemas/WebAppConsole" }
+            repeated_codes: { $ref: "#/components/schemas/RepeatedCodes" }
     WebAppConsole:
       type: object
       required: [origin, editable, totp]
@@ -1002,7 +1013,7 @@ components:
         group_fixed: { type: boolean, description: "the filter of the file names several groups, or one inside OR or NOT: the console does not change the group" }
         secret_in_file: { type: boolean, description: the technical password is set in the configuration file; the console never reissues it }
         listen: { type: array, items: { type: string }, description: "the addresses an application of the console may take: its own and the free ones of [web.admin] console_listen" }
-        totp: { type: boolean, description: the application may ask for a 2FA code (vault and standalone modes) }
+        totp: { type: boolean, description: "the application may ask for a 2FA code: it checks own passwords, or the configuration file has what a code before a password of the directory needs (SPEC §35.1)" }
         passwords: { type: boolean, description: "the application checks the passwords itself (auth = \"local\"): the console sets password, app_password and app_password_max_age_s" }
         inactivity: { type: boolean, description: "an application of the file with mode = \"proxy\" in server.mode vault or standalone: the console sets inactive_after, inactive_warning and inactive_restore (SPEC §34)" }
     WebConsoleApp:
@@ -1102,6 +1113,7 @@ components:
         upn: { type: string }
         access: { type: string, enum: [ok, disabled, expired, locked_in_ad] }
         blocked: { type: boolean }
+        no_totp: { type: boolean, description: "the application asks for a 2FA code and the person has not connected 2FA: it refuses the person" }
         via: { type: string, enum: [subtree, source, group, filter] }
         via_dn: { type: string }
         fields: { type: array, items: { $ref: "#/components/schemas/UserField" }, description: "the attributes of [web.admin] user_fields the copy keeps" }
@@ -4501,7 +4513,7 @@ paths:
       description: A page of the accounts of the directory copies. Role viewer.
       parameters:
         - { name: q, in: query, schema: { type: string, maxLength: 256 }, description: "a part of the account name, the UPN or the DN" }
-        - { name: filter, in: query, schema: { type: string, enum: [all, blocked, disabled, no_password, locked, moved_no_password, inactive], default: all }, description: "inactive: locked for inactivity, with app the access to that application or the whole account; 409 not_vault outside server.mode = vault or standalone" }
+        - { name: filter, in: query, schema: { type: string, enum: [all, blocked, disabled, no_password, locked, moved_no_password, inactive, no_totp], default: all }, description: "inactive: locked for inactivity, with app the access to that application or the whole account; 409 not_vault outside server.mode = vault or standalone" }
         - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
         - { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
       responses:

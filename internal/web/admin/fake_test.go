@@ -156,6 +156,7 @@ type fakeCore struct {
 	// drafts is the draft of the session and the values of the console.
 	drafts fakeDrafts
 	// extraSettings are added to the keys of every application.
+	repeats       *core.RepeatedCodes
 	extraSettings []core.AppSetting
 }
 

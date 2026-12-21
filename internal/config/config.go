@@ -104,7 +104,9 @@ func (s *Store) Enabled() bool { return s.Dir != "" }
 
 // Directory holds [directory]: the access state of directory accounts and
 // the guard of replica syncs (SPEC §17.2, §17.3). It applies in
-// server.mode = vault; proxy mode keeps its behavior.
+// server.mode = vault; proxy mode keeps its behavior, except that
+// respect_lockout applies to the profiles that check a 2FA code there
+// (SPEC §35.1).
 type Directory struct {
 	GuardPercent   int  `toml:"guard_percent" doc:"A sync that removes or disables more than this percentage of the accounts of the current copy is held for review (0-100; 100 never holds)."`
 	GuardMinUsers  int  `toml:"guard_min_users" doc:"The guard applies only when the current copy has at least this many accounts."`
@@ -774,8 +776,8 @@ type Profile struct {
 	InactiveAfter      string            `toml:"inactive_after" json:"-" doc:"Take away access to this application after this long without a sign-in to it (24h-87600h) or off (no rule for this application; server.mode = vault or standalone, mode = proxy). Empty: [vault.policy] app_inactive_after. A limit in force needs cache.mode = replica: the copy lists who has access. The lock of the whole account still applies. A value set in the console takes precedence while console = \"edit\"."`
 	InactiveWarning    string            `toml:"inactive_warning" json:"-" doc:"How long before access to this application is taken away for inactivity the person and the console are warned (24h-2160h) or off. Empty: [vault.policy] inactive_warning. A value set in the console takes precedence while console = \"edit\"."`
 	InactiveRestore    string            `toml:"inactive_restore" json:"-" doc:"Who gives access to this application back after it was taken away for inactivity: self (the person on the user page with a 2FA code; without 2FA, an operator or administrator) or admin (an operator or administrator only). Empty: self. A value set in the console takes precedence while console = \"edit\"."`
-	SecondFactor       string            `toml:"second_factor" doc:"none or totp: with totp the bind password is the own password followed by the six digits of the 2FA code, with or without the sign @ between them, and an account without 2FA is refused (needs auth = local)."`
-	TOTPReuseWindow    Duration          `toml:"totp_reuse_window" doc:"With second_factor = totp: how long the same password and code is accepted again from the same client address, for applications that repeat the bind with stored credentials (0s-24h). 0s: every bind needs a fresh code."`
+	SecondFactor       string            `toml:"second_factor" doc:"none or totp: with totp the bind password is the password followed by the six digits of the 2FA code, with or without the sign @ between them, and an account without 2FA is refused. With auth = upstream the code is checked before the directory sees the password; this needs [store], cache.mode = replica and a [[web.client]] with role = portal, where people connect 2FA."`
+	TOTPReuseWindow    Duration          `toml:"totp_reuse_window" doc:"With second_factor = totp: how long the same password and code is accepted again from the same client address, for applications that repeat the bind with stored credentials (0s-24h; auth = local only). 0s: every bind needs a fresh code."`
 	TransitionUntil    string            `toml:"transition_until" doc:"End of the transition period (RFC 3339, e.g. 2027-03-01T00:00:00Z; needs auth = local): until then an account without an own password is checked by the directory. Empty: no transition period. A date set in the console takes precedence while console = \"edit\"."`
 	Mock               Mock              `toml:"mock" doc:"Mock mode source."`
 	VirtualBase        string            `toml:"virtual_base" doc:"DN the client sees; all DNs are rewritten under it and bases outside it get noSuchObject."`

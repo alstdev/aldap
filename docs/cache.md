@@ -9,7 +9,7 @@
 | `ttl` | upstream results are kept for `ttl` and served from memory; stale results while every server is down | upstream |
 | `replica` | only from the in-memory copy of the profile, synced in the background | upstream |
 
-**User binds never use the cache or the replica**: the credential check, the lookup of a virtual DN and
+**User binds never use the cache or the replica** (a profile with a 2FA code for passwords of the directory takes the account from the replica, docs/vault.md): the credential check, the lookup of a virtual DN and
 `require_membership` always go to the upstream, so a bind with the upstream down is answered `unavailable` (52)
 in every mode. Passwords are never stored (the negative cache of the rate limiter keeps only salted hashes,
 `docs/security.md`).

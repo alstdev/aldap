@@ -35,9 +35,10 @@
 {{if .Set}}<div><button class="btn-plain btn-small" type="submit" name="reset" value="group">{{$.T "capp.reset"}}</button></div>
 {{end}}</div>
 {{end}}{{with .Second}}<div class="field grid-full">
-<label class="choice"><input class="check" type="checkbox" name="second_factor" value="1"{{if $.SecondFactor}} checked{{end}} aria-describedby="second-hint"> {{$.T "capp.field.second"}}</label>
+<label class="choice"><input class="check" type="checkbox" name="second_factor" value="1"{{if $.SecondFactor}} checked{{end}} aria-describedby="second-hint{{with index $.Errors "second_factor"}} second-error{{end}}"{{with index $.Errors "second_factor"}} aria-invalid="true"{{end}}{{if eq $.FirstError "second_factor"}} autofocus{{end}}> {{$.T "capp.field.second"}}</label>
 <span class="hint" id="second-hint">{{.Hint}}</span>
-{{if .Set}}<div><button class="btn-plain btn-small" type="submit" name="reset" value="second_factor">{{$.T "capp.reset"}}</button></div>
+{{with index $.Errors "second_factor"}}<span class="field-error" id="second-error">{{.}}</span>
+{{end}}{{if .Set}}<div><button class="btn-plain btn-small" type="submit" name="reset" value="second_factor">{{$.T "capp.reset"}}</button></div>
 {{end}}</div>
 {{end}}</div>
 </section>

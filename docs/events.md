@@ -200,7 +200,10 @@ application); a `bind_fail` of `main_or_per_profile` where neither matched has n
 free hash slot in time; the client sees LDAP `busy`) and `store_error` (a record cannot be read;
 `unavailable`). `busy` and `store_error` are service failures and count against nobody;
 `totp_invalid` counts like a wrong password; `totp_not_enrolled` and `no_local_password` follow
-docs/vault.md. `no_app_password`: a profile with `password = "per_profile"`, the account has no
+docs/vault.md. In a profile with `auth = "upstream"` and `second_factor = "totp"` (SPEC §35.2) the
+reasons of the code are `totp_not_enrolled`, `totp_invalid` and `totp_replayed` (the code was used
+already): the directory got nothing; `totp_not_enrolled` and `totp_replayed` count for the address
+only. `no_app_password`: a profile with `password = "per_profile"`, the account has no
 password of the application yet; it counts like `no_local_password`.
 `password_expired`: the password is past its age (`[vault.policy] max_age`,
 `profile.<name>.app_password_max_age`; docs/vault.md, «Password age»), with `data.password`. It does

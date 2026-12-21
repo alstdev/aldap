@@ -802,7 +802,9 @@ func wipe(bs ...[]byte) {
 // withStore gives a profile the ALDAP blocks and the store state (none
 // without [store]) and, in vault mode, the access state of the directory
 // copy (SPEC §17.2) and, for an auth = "local" profile, the own passwords
-// (SPEC §18). In server.mode = standalone every profile reads the own
+// (SPEC §18). A profile that checks a 2FA code before the directory
+// password gets the codes, in proxy mode with the access state it needs
+// (SPEC §35). In server.mode = standalone every profile reads the own
 // directory with its access state and checks own passwords (SPEC §25.7).
 func (d *daemon) withStore(name string, p *config.Profile, o vdir.Options) vdir.Options {
 	if v := d.state.vault; v != nil {
@@ -824,6 +826,14 @@ func (d *daemon) withStore(name string, p *config.Profile, o vdir.Options) vdir.
 			o.Access = &vdir.AccessOptions{RespectLockout: d.cfg.Directory.RespectLockout,
 				Keys:            func() dirstate.KeyScheme { return keys.scheme(up) },
 				IncludeDisabled: p.IncludeDisabled, Lost: v.lostReason}
+		case p.DirectoryCode():
+			// The copy names the account the 2FA is kept under and knows its
+			// access state (SPEC §35.1). Searches answer as without them: the
+			// disabled accounts stay in the copy.
+			o.Access = &vdir.AccessOptions{RespectLockout: d.cfg.Directory.RespectLockout, IncludeDisabled: true, Lost: v.lostReason}
+		}
+		if p.DirectoryCode() {
+			o.Codes = v.twofa
 		}
 		if v.pw != nil && p.Auth == "local" {
 			pw, configured := v.pw, p.Transition()

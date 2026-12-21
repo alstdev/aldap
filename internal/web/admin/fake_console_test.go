@@ -123,6 +123,8 @@ func (f *fakeCore) checkConsoleApp(req core.AppRequest, own string) error {
 		return appFieldRefusal("listen")
 	case strings.HasPrefix(req.Base, "OU=Clash"):
 		return appFieldRefusal("config")
+	case strings.HasPrefix(req.Base, "OU=NoCodes"):
+		return appFieldRefusal("second_factor")
 	}
 	return nil
 }

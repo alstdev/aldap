@@ -184,6 +184,18 @@ func Readings(password []byte) [][]byte {
 	return [][]byte{password[:n], password}
 }
 
+// WithoutSeparator returns the directory password the part before the code
+// stands for (SPEC §35.3): one separator at its end is dropped, so a
+// password that itself ends with it is typed with two. There is no other
+// reading: a sign-in is at most one bind in the directory. The result is
+// empty when nothing but the separator is left; it aliases password.
+func WithoutSeparator(password []byte) []byte {
+	if n := len(password) - 1; n >= 0 && password[n] == Separator {
+		return password[:n]
+	}
+	return password
+}
+
 // SplitPassword splits the bind password of a profile with second_factor =
 // "totp" (SPEC §19.3): the password followed by the six digits of the
 // code; a separator between them stays with the password (Readings). ok is

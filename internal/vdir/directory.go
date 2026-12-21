@@ -82,11 +82,16 @@ type Options struct {
 	Store StoreState
 	// Access applies the access state of the directory copy to binds and
 	// keeps the service fields with the copy (SPEC §17.1, §17.2);
-	// server.mode = vault only, nil otherwise.
+	// server.mode = vault, and in proxy a profile that checks 2FA codes
+	// (SPEC §35.1); nil otherwise.
 	Access *AccessOptions
 	// Local checks the own passwords of an auth = "local" profile (SPEC
 	// §18); nil otherwise.
 	Local *LocalOptions
+	// Codes checks the 2FA codes of an auth = "upstream" profile with
+	// second_factor = "totp" before the directory sees the password (SPEC
+	// §35.2); nil otherwise.
+	Codes AccountCodes
 	// Service reports whether the directory refuses the service account
 	// of the upstream of the profile (SPEC §32.4); nil without an upstream.
 	Service ServiceState

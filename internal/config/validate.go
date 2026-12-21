@@ -119,6 +119,7 @@ func (v Validator) Validate(c *Config) *Report {
 	}
 	v.validateProfilesCross(c, rep)
 	validateStandalone(c, rep)
+	validateDirectoryCodes(c, rep)
 	v.validateEvents("events", &c.Events, rep)
 	v.validateNotify("notify", &c.Notify, rep)
 	v.validateAPI("api", &c.API, rep)
@@ -661,7 +662,7 @@ func (v Validator) validateProfile(path, name string, p *Profile, c *Config, rep
 	v.validateTLSOverride(path+".tls", &p.TLS, rep)
 	v.validateProfileMode(path, p, c, rep)
 	validateProfileAuth(path, p, c, rep)
-	validateProfileSecondFactor(path, p, rep)
+	validateProfileSecondFactor(path, p, c, rep)
 	validateProfilePassword(path, p, rep)
 	validateProfileInactive(path, p, c, rep)
 	v.validateProfileDirectory(path, p, rep)
@@ -2090,11 +2091,75 @@ func validateProfilePassword(path string, p *Profile, rep *Report) {
 // MaxTOTPReuseWindow bounds profile.<name>.totp_reuse_window.
 const MaxTOTPReuseWindow = 24 * time.Hour
 
+// DirectoryCode reports whether the profile checks a 2FA code before the
+// password of the directory (SPEC §35.1).
+func (p *Profile) DirectoryCode() bool {
+	return p.SecondFactor == "totp" && p.Auth != "local"
+}
+
+// DirectoryCodes reports whether people connect 2FA for the passwords of
+// the directory: a store and at least one profile with DirectoryCode. In
+// server.mode = proxy the user page exists for them alone (SPEC §35.5).
+func (c *Config) DirectoryCodes() bool {
+	if !c.Store.Enabled() {
+		return false
+	}
+	for _, p := range c.Profiles {
+		if p != nil && p.DirectoryCode() {
+			return true
+		}
+	}
+	return false
+}
+
+// validateDirectoryCode checks second_factor = totp of a profile whose
+// passwords the directory checks (SPEC §35.1).
+func validateDirectoryCode(path string, p *Profile, c *Config, rep *Report) {
+	if p.Mode != "" && p.Mode != "proxy" {
+		rep.errorf(path+".second_factor", "totp needs mode = proxy")
+		return
+	}
+	if p.Cache.Mode != "replica" {
+		rep.errorf(path+".second_factor", "totp with auth = upstream needs a copy of the directory: add cache.mode = \"replica\" to this profile")
+	}
+	if p.TOTPReuseWindow.D() != 0 {
+		rep.errorf(path+".totp_reuse_window", "must be 0s with auth = upstream: nothing derived from a password of the directory is kept, so a repeated sign-in needs a fresh code")
+	}
+	if c == nil {
+		return
+	}
+	if !c.Store.Enabled() {
+		rep.errorf(path+".second_factor", "totp needs [store]: the 2FA of people is kept there")
+	}
+	hint := "give such an application a profile without second_factor"
+	if c.Server.Mode == "vault" {
+		hint += " or a password of the application (auth = local with password = per_profile)"
+	}
+	rep.warnf(path+".second_factor", "an application that signs in again with a saved password (a mail client, a synchronization) does not work with a 2FA code, which is good for one sign-in: %s", hint)
+}
+
+// validateDirectoryCodes checks what the profiles with DirectoryCode need
+// together: a user page to connect 2FA on (SPEC §35.5), and people told
+// about the data ALDAP keeps before they connect it (SPEC §27.2).
+func validateDirectoryCodes(c *Config, rep *Report) {
+	if !c.DirectoryCodes() {
+		return
+	}
+	page := false
+	for i := range c.Web.Clients {
+		page = page || c.Web.Clients[i].Role == WebRolePortal
+	}
+	if !page {
+		rep.errorf("web.client", "second_factor = totp with auth = upstream needs a [[web.client]] with role = \"portal\": people connect 2FA on the user page")
+	}
+	rep.warnf("privacy", "ALDAP keeps the 2FA of the people who connect it: before you ask them to, tell them how their data are processed and publish the notice in the admin console")
+}
+
 // validateProfileSecondFactor checks second_factor, totp_reuse_window and
-// transition_until (SPEC §18.2, §19.3): each needs auth = local.
-func validateProfileSecondFactor(path string, p *Profile, rep *Report) {
-	if oneOf(rep, path+".second_factor", p.SecondFactor, "none", "totp") && p.SecondFactor == "totp" && p.Auth != "local" {
-		rep.errorf(path+".second_factor", "totp needs auth = local")
+// transition_until (SPEC §18.2, §19.3, §35.1).
+func validateProfileSecondFactor(path string, p *Profile, c *Config, rep *Report) {
+	if oneOf(rep, path+".second_factor", p.SecondFactor, "none", "totp") && p.DirectoryCode() {
+		validateDirectoryCode(path, p, c, rep)
 	}
 	switch w := p.TOTPReuseWindow.D(); {
 	case w < 0 || w > MaxTOTPReuseWindow:
@@ -3111,8 +3176,8 @@ func (v Validator) validateWeb(path string, c *Config, whole bool, rep *Report) 
 		switch {
 		case cl.Role == WebRoleAdmin:
 			admins++
-		case cl.Role == WebRolePortal && whole && c.Server.Mode != "vault" && c.Server.Mode != "standalone":
-			rep.errorf(p+".role", "the user page works in server.mode = \"vault\" or \"standalone\" only")
+		case cl.Role == WebRolePortal && whole && c.Server.Mode != "vault" && c.Server.Mode != "standalone" && !c.DirectoryCodes():
+			rep.errorf(p+".role", "the user page works in server.mode = \"vault\" or \"standalone\"; in proxy it needs [store] and a profile with second_factor = \"totp\"")
 		}
 	}
 	v.validateWebAdmin(path+".admin", c, whole, rep)

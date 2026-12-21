@@ -375,8 +375,10 @@ func (p *panelPage) checkApp(v map[string]string, isNew bool, listen []string) m
 
 // refusedField turns a refusal of the values by the core into the message
 // of its field; false for any other refusal (the role, the 2FA check, a
-// missing application), which the page handles as it is.
-func (p *panelPage) refusedField(err error, errs map[string]string) bool {
+// missing application), which the page handles as it is. second is the
+// value of the 2FA code that was sent: switching off the last one is
+// refused for another reason than switching it on.
+func (p *panelPage) refusedField(err error, second bool, errs map[string]string) bool {
 	var refusal *core.Error
 	if !errors.As(err, &refusal) {
 		return false
@@ -388,6 +390,8 @@ func (p *panelPage) refusedField(err error, errs map[string]string) bool {
 		return false
 	case refusal.Field == fieldConfig:
 		errs[fieldConfig] = p.T("capp.error.config")
+	case refusal.Field == fSecond && !second:
+		errs[fSecond] = p.T("capp.error.second_factor_last")
 	case slices.Contains(appFields, refusal.Field):
 		errs[refusal.Field] = p.T("capp.error." + refusal.Field)
 	default:
@@ -423,7 +427,7 @@ func (h *Handler) appCreate(w http.ResponseWriter, r *http.Request) {
 	switch h.run(w, r, p, pathAppNew, func() error {
 		var err error
 		pw, err = h.core.AdminAppCreate(r.Context(), p.who, requestOf(v, second))
-		if p.refusedField(err, errs) {
+		if p.refusedField(err, second, errs) {
 			return core.ErrInvalid
 		}
 		return err
@@ -676,7 +680,7 @@ func (h *Handler) consoleSave(w http.ResponseWriter, r *http.Request, p *panelPa
 	errs := map[string]string{}
 	switch h.run(w, r, p, appHref(c.App.Name), func() error {
 		_, err := h.core.AdminAppUpdate(r.Context(), p.who, c.App.Name, requestOf(v, second))
-		if p.refusedField(err, errs) {
+		if p.refusedField(err, second, errs) {
 			return core.ErrInvalid
 		}
 		return err
@@ -721,7 +725,7 @@ func (h *Handler) fileSave(w http.ResponseWriter, r *http.Request, p *panelPage,
 	}
 	switch h.run(w, r, p, appHref(a.Name), func() error {
 		_, err := h.core.AdminAppEdit(r.Context(), p.who, a.Name, req)
-		if p.refusedField(err, errs) {
+		if p.refusedField(err, req.SecondFactor != nil && *req.SecondFactor, errs) {
 			if errs[fGroup] != "" {
 				errs[fGroup] = p.T("capp.error.group_required")
 			}

@@ -31,6 +31,17 @@ type AppPage struct {
 	Fields    []FieldRule  `json:"fields"`
 	TechLogin *TechLogin   `json:"tech_login,omitempty"`
 	Console   AppConsole   `json:"console"`
+	// RepeatedCodes tells of an application that repeats a sign-in with a
+	// used 2FA code; nil: none seen.
+	RepeatedCodes *RepeatedCodes `json:"repeated_codes,omitempty"`
+}
+
+// RepeatedCodes counts the refusals of a used 2FA code right after a
+// successful sign-in of the same person from the same address.
+type RepeatedCodes struct {
+	Refusals int       `json:"refusals"`
+	People   int       `json:"people"`
+	Last     time.Time `json:"last"`
 }
 
 // AppSetting is one key of an application.

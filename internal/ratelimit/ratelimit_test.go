@@ -161,6 +161,32 @@ func TestPolicy_NegativeCache(t *testing.T) {
 	}
 }
 
+// TestPolicy_CodeBeforePassword covers TESTING 299 and 300: a refusal by
+// the directory of a string the guard knows by its code counts, but the
+// same code is let through again; a used code never locks the account.
+func TestPolicy_CodeBeforePassword(t *testing.T) {
+	l, p, _, _ := newTest(t, nil)
+	code := l.HashPassword([]byte("code"))
+	p.Record(Outcome{IP: "10.0.0.2", Account: "bob", PwHash: code, Reason: "invalid_password", Directory: true, Forget: true})
+	if v := p.PreBind("10.0.0.2", "bob", code); !v.Allowed {
+		t.Fatalf("the same code after a mistyped password: %+v", v)
+	}
+	p.Record(Outcome{IP: "10.0.0.2", Account: "bob", PwHash: code, Reason: "invalid_password", Directory: true, Forget: true})
+	if v := p.PreBind("10.0.0.2", "bob", l.HashPassword([]byte("third"))); !v.Allowed {
+		t.Fatal(v)
+	}
+	p.Record(Outcome{IP: "10.0.0.2", Account: "bob", PwHash: l.HashPassword([]byte("third")), Reason: "invalid_password", Directory: true, Forget: true})
+	if v := p.PreBind("10.0.0.2", "bob", l.HashPassword([]byte("fourth"))); v.Allowed || v.Reason != ReasonAccountLocked {
+		t.Fatalf("after three wrong passwords: %+v", v)
+	}
+	for range 10 {
+		if v := p.PreBind("10.0.0.3", "carl", code); !v.Allowed {
+			t.Fatalf("a repeated used code: %+v", v)
+		}
+		p.Record(Outcome{IP: "10.0.0.3", Account: "carl", PwHash: code, Reason: "totp_replayed"})
+	}
+}
+
 func TestPolicy_IPLockAndAllowlists(t *testing.T) {
 	l, p, ev, cl := newTest(t, func(c *config.Ratelimit) {
 		c.AllowAccounts = []string{"svc-monitor"}

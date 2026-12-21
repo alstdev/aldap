@@ -64,9 +64,9 @@ type Rules struct {
 	// Auth is who checks user passwords: "local" for ALDAP's own
 	// passwords (SPEC §15.1); anything else means the upstream.
 	Auth string
-	// SecondFactor is "totp" when the bind password of an auth = "local"
-	// profile carries a 2FA code (SPEC §19.3); TOTPReuseWindow is how
-	// long the same password and code is accepted again.
+	// SecondFactor is "totp" when the bind password carries a 2FA code
+	// (SPEC §19.3, §35.2); TOTPReuseWindow is how long an auth = "local"
+	// profile accepts the same password and code again.
 	SecondFactor    string
 	TOTPReuseWindow time.Duration
 	// Password is which passwords a user bind of an auth = "local"

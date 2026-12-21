@@ -1074,7 +1074,7 @@ name and the code of the link. `[vault.link]`: `ttl` (30 minutes; 5 minutes–72
 
 ### 2FA for applications
 
-`profile.<name>.second_factor = "totp"` (needs `auth = "local"`): the client sends the password
+`profile.<name>.second_factor = "totp"`: the client sends the password
 followed by the six digits of the code as the bind password, with or without the sign `@` between
 them: `password@123456` and `password123456` are the same sign-in. The sign is fixed in the code. A
 password that itself ends with `@` is no longer accepted as a new one; an older one signs in once
@@ -1088,6 +1088,46 @@ string the user typed: the same string of password and code, sent again from the
 address to the same profile within the window after it was accepted, is accepted without a fresh
 code. A shortened window applies at once, also to strings accepted before. Only an HMAC of the string is kept, in memory; a restart, a 2FA reset or another address ask
 for a fresh code. With `0s` a repeated string is refused.
+
+#### Passwords of the directory
+
+`second_factor = "totp"` also works in a profile with `auth = "upstream"`, in `vault` and in `proxy`
+with `[store]` (SPEC §35.1–§35.3). The code is checked first; the rest of the string goes to the
+directory in one bind:
+
+- without a good code the directory gets nothing: its count of wrong passwords does not grow, and
+  nobody can try the passwords of the directory through ALDAP;
+- the step of a code is used only after the directory accepted the password: after a mistyped
+  password the same code still works;
+- the sign `@` before the code is always the separator. A password of the directory that itself ends
+  with `@` is typed with it: `password@@123456`;
+- nothing of the password is kept, not even a hash in memory. `totp_reuse_window` must be `"0s"`,
+  and the limits know a refused attempt by its code, not by its password.
+
+`aldap check` requires `cache.mode = "replica"` for such a profile (the account, its 2FA and the list
+of people come from the copy), `totp_reuse_window = "0s"` and a `[[web.client]]` with
+`role = "portal"`: people connect 2FA on the user page. It warns that an application that signs in
+again by itself with a saved password, such as a mail client, does not work with a code, and that the
+notice about the processing of data comes before 2FA is turned on for people. In `proxy` such a
+profile reads the state of accounts into its copy, so `[directory] respect_lockout` applies to it.
+
+| Step | `bind_fail` reason | Counted by the rate limiter |
+|---|---|---|
+| no store, no copy yet, or the keys of accounts are moving → `unavailable` | `store_locked`, `upstream_error`, `keys_moving` | no |
+| the name denotes no account of the copy | `unknown_account` | address and account |
+| no 2FA connected | `totp_not_enrolled` | address |
+| the string has no code or no password, or the code is wrong | `totp_invalid` | address and account |
+| the code was used already | `totp_replayed` | address |
+| the answer of the directory | as without a code | as without a code |
+
+The console and the CLI show who still has no 2FA: the filter «Without 2FA» on «Users»
+(`no_totp`), a link with the number of people on the page of the application and the column
+`WITHOUT 2FA` of `aldapctl profile users`. When an application repeats a sign-in with a used code
+within 10 minutes after a successful one of the same person from the same address, the page of the
+application and `aldapctl profile show` say so: give it a profile without `second_factor` or, in
+`vault`, separate passwords of the application. The count reaches as far back as the event buffer.
+
+#### The secret
 
 A 2FA secret is 20 random bytes, sealed in the store like every record. It is connected once a code
 confirms it and removed by a reset (`DELETE /v1/users/{account}/totp`,

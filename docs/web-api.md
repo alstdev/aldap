@@ -297,10 +297,13 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
 
 - The accounts come from the directory copies (`cache.mode = "replica"`), so the list and the card
   work without the directory. `filter` is `all`, `blocked`, `disabled` (the access state of the
-  copy is not `ok`), `no_password` (profiles with own passwords) or `locked` (a temporary lock).
+  copy is not `ok`), `no_password` (profiles with own passwords), `locked` (a temporary lock) or
+  `no_totp` (an application of the account asks for a 2FA code and the account has not connected 2FA;
+  `404` when no application asks for one).
   A page holds 50 accounts unless `per_page` (at most 200) says otherwise.
 - The answer of `GET users` has `counts`: for every filter, how many accounts match the search
-  text (`no_password` only with own passwords). An account has `locked_until` while a temporary
+  text (`no_password` only with own passwords, `no_totp` only where an application asks for a 2FA
+  code). An account has `locked_until` while a temporary
   lock holds and, on the returned page and in the card, `password_set` — when its own password was
   set. The card has `checked`: when the newest directory copy with the account was synced.
 - `last_login` and `last_failure` of an account and the history of its card are read from the
@@ -467,7 +470,9 @@ administrator has not closed it, `notice`.
 - `POST apps` creates an application of the console while `console_apps = true`: `name` (Latin
   lowercase letters, digits and hyphens, at most 32, not a name of the file), `title`, `listen`
   (one free address of `console_listen`; no other port is accepted), `base`, `group`, `filter`,
-  `attrs` (1 to 64 attributes, never `*`), `second_factor` (`vault` and `standalone`) and
+  `attrs` (1 to 64 attributes, never `*`), `second_factor` (with passwords of the directory the
+  configuration file needs a client of the user page, SPEC §35.1; the application then gets
+  `cache.mode = "replica"`) and
   `bind_dn` of its technical login. The values are checked together with the configuration file
   as `aldap check` does before anything is written; a refusal is `400` with `field` naming the
   value (`config` when the file and the values fail together), a taken name `409 exists`. The
@@ -479,6 +484,9 @@ administrator has not closed it, `notice`.
   `DELETE apps/{profile}` deletes it with its password (`204`). A password set in the
   configuration file is never reissued: `400`. `GET apps/{profile}/toml` gives the application of
   the console as a table of the configuration file (`name`, `toml`), without a password.
+- `repeated_codes` of `GET apps/{profile}` (`refusals`, `people`, `last`) counts the sign-ins refused
+  for a used 2FA code within 10 minutes after a successful one of the same person from the same
+  address, as far back as the event buffer reaches; absent when there are none.
 - `PUT apps/{profile}/console` sets `title`, `group` and `second_factor` over an application of
   the file while `profile.<name>.console = "edit"`; the request is the whole set, an absent value
   returns to the file and a value equal to that of the file is not kept. The group is refused

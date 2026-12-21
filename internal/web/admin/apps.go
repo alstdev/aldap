@@ -312,10 +312,18 @@ type appPage struct {
 	// Inactive leads to the people of the application without access
 	// for inactivity (SPEC §34.5); empty when there are none.
 	Inactive, InactiveHref string
-	Range                  string
-	Prev                   string
-	Next                   string
-	Fields                 []fieldView
+	// NoTOTP leads to the people without 2FA the application refuses;
+	// empty when there are none.
+	NoTOTP, NoTOTPHref string
+	// Code: the application asks for a 2FA code.
+	Code bool
+	// Repeats tells of an application that repeats a sign-in with a used
+	// 2FA code; empty when none was seen.
+	Repeats string
+	Range   string
+	Prev    string
+	Next    string
+	Fields  []fieldView
 	// Transition is nil for an application without own passwords.
 	Transition *transitionView
 	Tech       *loginView
@@ -390,6 +398,10 @@ func (h *Handler) appPage(w http.ResponseWriter, r *http.Request, base *panelPag
 		return
 	}
 	p.Who = whoText(p.panelPage, &a.Selection)
+	p.Code = a.SecondFactor == codeTOTP
+	if x := a.RepeatedCodes; x != nil {
+		p.Repeats = p.T("apps.repeats.seen", "refusals", p.Num(x.Refusals), "people", p.Num(x.People), "time", p.Catalog().DayTime(x.Last, p.Now))
+	}
 	if p.Kept {
 		if !h.appPeople(w, r, &p, q, page) {
 			return
@@ -427,6 +439,9 @@ func (h *Handler) appPeople(w http.ResponseWriter, r *http.Request, p *appPage, 
 	p.Count = p.T("apps.people.count", "n", p.Num(list.Total))
 	if n := list.Counts[core.FilterInactive]; n > 0 {
 		p.Inactive, p.InactiveHref = p.T("apps.people.inactive", "n", p.Num(n)), usersHref(q, core.FilterInactive, p.Name, 1)
+	}
+	if n := list.Counts[core.FilterNoTOTP]; n > 0 && p.Code {
+		p.NoTOTP, p.NoTOTPHref = p.T("apps.people.no_totp", "n", p.Num(n)), usersHref(q, core.FilterNoTOTP, p.Name, 1)
 	}
 	for i := range list.Users {
 		u := &list.Users[i]
