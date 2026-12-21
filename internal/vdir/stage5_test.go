@@ -16,6 +16,7 @@ import (
 	"aldap/internal/events"
 	"aldap/internal/listener"
 	"aldap/internal/profile"
+	"aldap/internal/ratelimit"
 	"aldap/internal/testdir"
 	"aldap/internal/upstream"
 )
@@ -724,7 +725,7 @@ func TestTestAndLocks(t *testing.T) {
 	if _, ok := g.IPLocked("1.1.1.1", time.Now()); ok {
 		t.Error("noGuard locked")
 	}
-	if v := g.PreBind("1.1.1.1", "a", g.HashPassword([]byte("x"))); !v.Allowed || g.PostBind("1.1.1.1", "a", "h", false, "invalid_password", 0) != 0 || !g.PreSearch("1.1.1.1", "").Allowed {
+	if v := g.PreBind("1.1.1.1", "a", g.HashPassword([]byte("x"))); !v.Allowed || g.Record(ratelimit.Outcome{IP: "1.1.1.1", Account: "a", PwHash: "h", Reason: "invalid_password", Directory: true}) != 0 || g.DirectoryLocked("a") || !g.PreSearch("1.1.1.1", "").Allowed {
 		t.Error("noGuard limited")
 	}
 	if g.HashPassword([]byte("a")) == g.HashPassword([]byte("b")) {

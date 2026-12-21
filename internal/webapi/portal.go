@@ -465,7 +465,9 @@ func (s *Server) handlePortalLogin(w http.ResponseWriter, r *http.Request, c *ca
 		if res.Reason == "" {
 			res.Reason = ReasonInvalid
 		}
-		fail(res.Reason, true)
+		// A lock of the core (all applications or the directory, SPEC
+		// §38.1) is not one more failure of the page.
+		fail(res.Reason, res.Reason != ReasonBlocked)
 		return
 	}
 	sess := &session{app: c.app, kind: KindUser, account: res.User.Name, key: res.User.Key, ip: c.ip, step: res.Step, required: res.Required, cause: causeOf(res.Expired, res.Cause), then: res.Then}

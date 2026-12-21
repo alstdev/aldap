@@ -36,8 +36,12 @@ type Guard interface {
 	// keeps the presented key, and the bind is answered as for an unknown
 	// name and recorded with PostBind.
 	RekeyOrStay(ip, from, to, pwHash string) ratelimit.Verdict
-	// PostBind records the outcome and returns how long to delay the answer.
-	PostBind(ip, account, pwHash string, ok bool, reason string, elapsed time.Duration) time.Duration
+	// Record records the outcome and returns how long to delay the answer.
+	Record(o ratelimit.Outcome) time.Duration
+	// DirectoryLocked reports whether the account_directory lock of the
+	// account is in force (SPEC §38.1): a password is then not sent to
+	// the directory.
+	DirectoryLocked(account string) bool
 	// PreSearch decides whether a search may be served.
 	PreSearch(ip, account string) ratelimit.Verdict
 	// Exempt reports whether ip is a service source of ratelimit.allow_cidrs.
@@ -68,9 +72,10 @@ func (noGuard) Rekey(string, string, string, string) ratelimit.Verdict {
 func (noGuard) RekeyOrStay(string, string, string, string) ratelimit.Verdict {
 	return ratelimit.Verdict{Allowed: true}
 }
-func (noGuard) PostBind(string, string, string, bool, string, time.Duration) time.Duration { return 0 }
-func (noGuard) PreSearch(string, string) ratelimit.Verdict                                 { return ratelimit.Verdict{Allowed: true} }
-func (noGuard) Exempt(string) bool                                                         { return false }
+func (noGuard) Record(ratelimit.Outcome) time.Duration     { return 0 }
+func (noGuard) DirectoryLocked(string) bool                { return false }
+func (noGuard) PreSearch(string, string) ratelimit.Verdict { return ratelimit.Verdict{Allowed: true} }
+func (noGuard) Exempt(string) bool                         { return false }
 
 // Guard returns the guard of the directory.
 func (d *Directory) Guard() Guard { return d.o.Guard }

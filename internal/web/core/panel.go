@@ -40,6 +40,14 @@ const (
 	TargetIP      = "ip"
 )
 
+// Scopes of a temporary lock of an account: one application, every
+// application, or every application that checks the directory password.
+const (
+	ScopeApp       = "app"
+	ScopeAll       = "all"
+	ScopeDirectory = "directory"
+)
+
 // LinkInfo describes a valid one-time link without its code.
 type LinkInfo struct {
 	Purpose string    `json:"purpose"`
@@ -124,6 +132,8 @@ type Lock struct {
 	Source   string    `json:"source"`
 	Reason   string    `json:"reason,omitempty"`
 	Profile  string    `json:"profile,omitempty"`
+	// Scope is where the lock applies: app, all or directory.
+	Scope string `json:"scope,omitempty"`
 }
 
 // Guard is the state of the protection of the sign-ins: the protection

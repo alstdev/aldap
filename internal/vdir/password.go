@@ -161,7 +161,7 @@ func (d *Directory) checkOld(ctx context.Context, c *listener.Conn, req *listene
 	}
 	out, err := d.o.Local.Passwords.Check(ctx, key, req.Old)
 	if err != nil {
-		d.failWait(ip, guard, pwHash, false, upstream.ReasonStoreError, d.now().Sub(start))
+		d.failWait(ip, guard, pwHash, false, false, upstream.ReasonStoreError, d.now().Sub(start))
 		return d.changeError(c, err), false
 	}
 	ok := out == vault.OK
@@ -169,7 +169,7 @@ func (d *Directory) checkOld(ctx context.Context, c *listener.Conn, req *listene
 	if !ok {
 		reason = upstream.ReasonInvalidPassword
 	}
-	if wait := d.failWait(ip, guard, pwHash, ok, reason, d.now().Sub(start)); wait > 0 {
+	if wait := d.failWait(ip, guard, pwHash, ok, false, reason, d.now().Sub(start)); wait > 0 {
 		d.o.Sleep(ctx, wait)
 	}
 	if !ok {

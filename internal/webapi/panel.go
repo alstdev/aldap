@@ -428,6 +428,10 @@ type Lock struct {
 	Source   string    `json:"source"`
 	Reason   string    `json:"reason,omitempty"`
 	Profile  string    `json:"profile,omitempty"`
+	// Scope is where a lock of an account applies: app (the application
+	// in Profile), all (every application) or directory (every
+	// application that checks the directory password).
+	Scope string `json:"scope,omitempty"`
 }
 
 // EventQuery selects records of the event buffer.

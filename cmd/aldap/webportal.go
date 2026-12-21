@@ -18,6 +18,7 @@ import (
 	"aldap/internal/dirstate"
 	"aldap/internal/events"
 	"aldap/internal/migrate"
+	"aldap/internal/ratelimit"
 	"aldap/internal/store"
 	"aldap/internal/totp"
 	"aldap/internal/upstream"
@@ -286,12 +287,30 @@ func (c *controller) PortalSignIn(ctx context.Context, name, password string) (w
 		}
 		return webapi.UserSignIn{Reason: reason, Checked: true}, nil
 	}
+	// The counters of all applications and of the directory close the
+	// page too (SPEC §38.1); a lock is answered like any refusal, after
+	// one hash computation.
+	page, err := d.state.limiter.UserPage(d.cfg.Ratelimit)
+	if err != nil {
+		return webapi.UserSignIn{}, fmt.Errorf("%w: %v", api.ErrUnavailable, err) //nolint:errorlint // one sentinel, the cause as text
+	}
+	key := ratelimit.AccountKey(name)
+	if _, locked := page.PageLocked(key, false); locked {
+		return refuse(webapi.ReasonBlocked)
+	}
 	u := d.portalByName(name)
 	switch {
 	case u == nil, password == "":
+		page.PageFailed(key, false)
 		return refuse(webapi.ReasonInvalid)
 	case !d.portalAllowed(v, &u.acct):
 		return refuse(webapi.ReasonNoAccess)
+	}
+	if k := ratelimit.AccountKey(u.acct.Name()); k != key {
+		if _, locked := page.PageLocked(k, false); locked {
+			return refuse(webapi.ReasonBlocked)
+		}
+		key = k
 	}
 	user := webapi.PortalUser{Key: u.acct.Key(), Name: u.acct.Name()}
 	out, err := v.pw.Check(ctx, user.Key, []byte(password))
@@ -299,12 +318,24 @@ func (c *controller) PortalSignIn(ctx context.Context, name, password string) (w
 	case err != nil:
 		return webapi.UserSignIn{}, portalError(err)
 	case out == vault.Wrong:
+		page.PageFailed(key, false)
 		return webapi.UserSignIn{Reason: webapi.ReasonInvalid, Checked: true}, nil
 	case out == vault.NoPassword:
-		if capture := d.captureOf(); capture.Applies(u.acct.ID) {
-			return portalCaptureSignIn(ctx, capture, v, u, user, password)
+		// The password goes to the directory (or to the server the
+		// account moves from): the directory lock keeps it there.
+		if _, locked := page.PageLocked(key, true); locked {
+			return refuse(webapi.ReasonBlocked)
 		}
-		return c.portalDirectorySignIn(ctx, d, v, u, user, password)
+		var res webapi.UserSignIn
+		if capture := d.captureOf(); capture.Applies(u.acct.ID) {
+			res, err = portalCaptureSignIn(ctx, capture, v, u, user, password)
+		} else {
+			res, err = c.portalDirectorySignIn(ctx, d, v, u, user, password)
+		}
+		if err == nil && res.Reason == webapi.ReasonInvalid {
+			page.PageFailed(key, true)
+		}
+		return res, err
 	}
 	// Checked before the state is read: under must_change a breached
 	// password asks for a new one in this very session (SPEC §31.9).

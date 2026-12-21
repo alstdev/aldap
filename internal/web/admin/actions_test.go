@@ -1159,8 +1159,8 @@ var actionsDiff = map[string]struct {
 	set, linked string
 }{
 	"en": {
-		names:  []string{"/ Olena Koval", "Olena Koval", "Olena Koval", "o.koval Temporary lock until 10:46", "Until 10:46, after 10 failed sign-ins. Last address: 198.51.100.7 A temporary lock ends by itself."},
-		noName: []string{"/ o.koval", "o.koval", "o.koval", "o.koval@example.org Temporary lock until 10:46", "Until 10:46, after 10 failed sign-ins. A temporary lock ends by itself.", "Skip to content"},
+		names:  []string{"/ Olena Koval", "Olena Koval", "Olena Koval", "o.koval Temporary lock until 10:46", "Until 10:46, after 10 failed sign-ins. Last address: 198.51.100.7 In the application chat A temporary lock ends by itself."},
+		noName: []string{"/ o.koval", "o.koval", "o.koval", "o.koval@example.org Temporary lock until 10:46", "Until 10:46, after 10 failed sign-ins. In the application chat A temporary lock ends by itself.", "Skip to content"},
 		form:   []string{"Reason", "Recorded in the history and sent with the event", "Until (optional)", "Empty: until an administrator removes the block", "Block", "Cancel"},
 		link: []string{"Password link for Olena Koval https://password.example.org/set-password#7KQ4-M2XD-9TPA Shown only once. Works once, valid for 30 minutes, until 11:12. " +
 			"Send it to the user, or dictate the part after #. The user enters their user name themselves."},
@@ -1170,8 +1170,8 @@ var actionsDiff = map[string]struct {
 		linked: "Password link created, valid until 11:15 With a password link the user sets a new password on the password page. The current password works until then.",
 	},
 	"uk": {
-		names:  []string{"/ Olena Koval", "Olena Koval", "Olena Koval", "o.koval Тимчасове блокування до 10:46", "До 10:46, після 10 невдалих входів. Остання адреса: 198.51.100.7 Тимчасове блокування минає саме."},
-		noName: []string{"/ o.koval", "o.koval", "o.koval", "o.koval@example.org Тимчасове блокування до 10:46", "До 10:46, після 10 невдалих входів. Тимчасове блокування минає саме.", "Перейти до вмісту"},
+		names:  []string{"/ Olena Koval", "Olena Koval", "Olena Koval", "o.koval Тимчасове блокування до 10:46", "До 10:46, після 10 невдалих входів. Остання адреса: 198.51.100.7 У застосунку chat Тимчасове блокування минає саме."},
+		noName: []string{"/ o.koval", "o.koval", "o.koval", "o.koval@example.org Тимчасове блокування до 10:46", "До 10:46, після 10 невдалих входів. У застосунку chat Тимчасове блокування минає саме.", "Перейти до вмісту"},
 		form:   []string{"Причина", "Записується в історію і надсилається разом із подією", "До (необовʼязково)", "Порожньо: доки адміністратор не зніме блокування", "Заблокувати", "Скасувати"},
 		link: []string{"Посилання для встановлення пароля: Olena Koval https://password.example.org/set-password#7KQ4-M2XD-9TPA Показується лише один раз. Діє один раз, 30 хвилин, до 11:12. " +
 			"Надішліть його користувачеві або продиктуйте частину після #. Імʼя користувача людина вводить сама."},

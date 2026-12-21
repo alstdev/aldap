@@ -140,7 +140,7 @@ func TestAudit14_A10_ImplementedRules(t *testing.T) {
 		{"virola_insecure_warn", "[[notify.channel]]\nname=\"c\"\ntype=\"virola\"\nbase_url=\"https://v\"\ntoken_env=\"T\"\nroom_id=1\ntls_insecure_skip_verify=true\n", "notify.channel[0].tls_insecure_skip_verify", "disabled", true},
 		{"inline_secret_warn", "[upstream.u]\nservers=[\"ldaps://a\"]\nbind_dn=\"cn=a\"\nbind_password=\"x\"\n", "upstream.u.bind_password", "inline", true},
 		{"inline_api_token_warn", "[[api.token]]\nname=\"t\"\ntoken=\"0123456789abcdef0123456789abcdef\"\nscopes=[\"admin\"]\n", "api.token[0].token", "inline", true},
-		{"account_max_failures_5_warn", "[ratelimit.account]\nmax_failures = 5\n", "ratelimit.account.max_failures", "lockout", true},
+		{"directory_max_failures_5_warn", "[ratelimit.account_directory]\nmax_failures = 5\n", "ratelimit.account_directory.max_failures", "lockout", true},
 		{"account_max_failures_0_err", "[ratelimit.account]\nmax_failures = 0\n", "ratelimit.account.max_failures", "at least 1", false},
 		{"account_max_failures_neg_err", "[ratelimit.account]\nmax_failures = -1\n", "ratelimit.account.max_failures", "at least 1", false},
 		{"ip_max_failures_0_err", "[ratelimit.ip]\nmax_failures = 0\n", "ratelimit.ip.max_failures", "at least 1", false},

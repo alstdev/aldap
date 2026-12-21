@@ -53,8 +53,14 @@ func (d *Directory) Bind(ctx context.Context, c *listener.Conn, name string, pas
 	if b.blocked != nil && b.blocked.Stay {
 		// Another name of a locked account in an auth = "local" profile:
 		// counted under the presented name and the address and answered
-		// after the delay of an unknown name (SPEC §18.1).
-		wait := d.failWait(ip, b.key, pwHash, false, upstream.ReasonUnknownAccount, d.now().Sub(start))
+		// after the delay of an unknown name (SPEC §18.1). A password the
+		// directory lock kept from the directory is counted for the
+		// address only: the account is locked already (SPEC §38.1).
+		reason := upstream.ReasonUnknownAccount
+		if b.blocked.Scope == ratelimit.ScopeDirectory {
+			reason = upstream.Reason(ratelimit.ReasonAccountLocked)
+		}
+		wait := d.failWait(ip, b.key, pwHash, false, false, reason, d.now().Sub(start))
 		if wait > 0 {
 			d.o.Sleep(ctx, wait)
 		}
@@ -74,7 +80,7 @@ func (d *Directory) Bind(ctx context.Context, c *listener.Conn, name string, pas
 	if b.guardReason != "" {
 		guardReason = b.guardReason
 	}
-	wait := d.failWait(ip, b.key, pwHash, ok, guardReason, elapsed)
+	wait := d.failWait(ip, b.key, pwHash, ok, b.directory, guardReason, elapsed)
 	if ok {
 		d.o.Metrics.Bind(d.rules.Name, "ok", elapsed)
 	} else {
@@ -137,8 +143,8 @@ func (d *Directory) bindOK(b *bindCtx, start time.Time) {
 // returns how long to delay the answer. A failed bind on client_bind.dn
 // costs one argon2id verification; every other failure is padded to it so
 // timing does not tell the service DN from an unknown one (SPEC §9).
-func (d *Directory) failWait(ip, key, pwHash string, ok bool, reason upstream.Reason, elapsed time.Duration) time.Duration {
-	wait := d.o.Guard.PostBind(ip, key, pwHash, ok, string(reason), elapsed)
+func (d *Directory) failWait(ip, key, pwHash string, ok, directory bool, reason upstream.Reason, elapsed time.Duration) time.Duration {
+	wait := d.o.Guard.Record(ratelimit.Outcome{IP: ip, Account: key, PwHash: pwHash, OK: ok, Reason: string(reason), Directory: directory, Elapsed: elapsed})
 	if !ok {
 		if floor := d.rules.ClientVerifyCost(); floor > 0 && elapsed+wait < floor {
 			wait = floor - elapsed
@@ -171,8 +177,14 @@ func (d *Directory) blocked(b *bindCtx, v ratelimit.Verdict) listener.Result {
 	ev.Account = strings.TrimSpace(b.name)
 	ev.Reason = v.Reason
 	ev.Data = map[string]any{"reason": v.Reason}
+	if v.Scope != "" {
+		ev.Data["scope"] = v.Scope
+		if v.Scope == ratelimit.ScopeApp {
+			ev.Data["profile"] = d.rules.Name
+		}
+	}
 	d.ev.Emit(ev)
-	d.log.Info("bind blocked", "conn_id", c.ID(), "client_ip", b.ip, "reason", v.Reason)
+	d.log.Info("bind blocked", "conn_id", c.ID(), "client_ip", b.ip, "reason", v.Reason, "scope", v.Scope)
 	if d.o.Observer != nil && b.key != "" {
 		// The detectors see the attempt even though it was refused.
 		d.o.Observer.Bind(ids.BindObs{Profile: d.rules.Name, IP: b.ip, KnownSource: d.knownSource(c), ConnID: c.ID(), Account: b.key, PwHash: b.pwHash, OK: false, Reason: v.Reason})
@@ -360,6 +372,10 @@ type bindCtx struct {
 	// password ≠ "main" was checked against (SPEC §31.3): main or app;
 	// empty otherwise.
 	password string
+	// directory marks a password sent to the directory (or to the server
+	// an account moves from): its failure counts towards
+	// account_directory (SPEC §38.1).
+	directory bool
 }
 
 // anonymousBind handles empty names or passwords: an anonymous bind is
@@ -434,6 +450,7 @@ func (d *Directory) bind(ctx context.Context, b *bindCtx, password []byte) liste
 	if res := d.disabledCheck(ctx, b); res != nil {
 		return *res
 	}
+	b.directory = true
 	err := d.up.UserBind(ctx, bn.Upstream, string(password))
 	if err != nil {
 		return d.bindError(b, err)

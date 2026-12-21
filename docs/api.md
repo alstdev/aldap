@@ -114,6 +114,10 @@ All answers are JSON except `GET /v1/config` (`application/toml`), `/metrics` (P
 lock. IP keys are stored canonically (`::ffff:192.0.2.7` → `192.0.2.7`), accounts under the key binds are counted under (`ratelimit.AccountKey`: lower-case, realm of a UPN and domain of `DOMAIN\user` removed — `Alice@corp.local`, `CORP\alice` and `alice` are one lock, for `POST` and `DELETE` alike); `duration`
 defaults to `15m`, at most `8760h`. An existing lock that lasts longer is kept. `DELETE` → `204` or `404`.
 
+Every lock has `scope`: `app` (an account locked in the application named by `profile`), `all` (every
+application and the user page; locks of addresses and locks by hand) or `directory` (every application that
+checks the directory password). `DELETE` of an account removes every lock of it, in every scope.
+
 ### Blocks
 
 `POST /v1/blocks {"account": "...", "reason": "...", "until": "2026-12-31T00:00:00Z"}` → `201` with the

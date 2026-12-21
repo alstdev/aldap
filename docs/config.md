@@ -62,10 +62,18 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `ratelimit.ip.bind_burst` | int | `20` | Bind burst size. |
 | `ratelimit.ip.search_rps` | int | `50` | Sustained searches per second. |
 | `ratelimit.ip.search_burst` | int | `100` | Search burst size. |
-| `ratelimit.account` | table |  | Per-account limits. |
-| `ratelimit.account.max_failures` | int | `3` | Failed binds per account within window that trigger a lock. Keep it below the directory lockout threshold. |
+| `ratelimit.account` | table |  | Per-account limits in one application (profile). |
+| `ratelimit.account.max_failures` | int | `3` | Wrong passwords of one account in one application within window that lock sign-in to that application only. |
 | `ratelimit.account.window` | duration | `10m0s` | Failure counting window. |
-| `ratelimit.account.lock_duration` | duration | `15m0s` | How long a locked account stays locked. |
+| `ratelimit.account.lock_duration` | duration | `15m0s` | How long sign-in to the application stays locked for the account. |
+| `ratelimit.account_total` | table |  | Per-account limits in all applications together, the user page included; global only. |
+| `ratelimit.account_total.max_failures` | int | `10` | Wrong passwords of one account in all applications together, the user page included, within window that lock sign-in everywhere. |
+| `ratelimit.account_total.window` | duration | `10m0s` | Failure counting window. |
+| `ratelimit.account_total.lock_duration` | duration | `15m0s` | How long sign-in stays locked everywhere for the account. |
+| `ratelimit.account_directory` | table |  | Per-account limits of wrong directory passwords in all auth = upstream profiles together; global only. |
+| `ratelimit.account_directory.max_failures` | int | `4` | Wrong directory passwords of one account in all auth = upstream profiles together within window that lock every such profile. Keep it below the lockout threshold of the directory. |
+| `ratelimit.account_directory.window` | duration | `10m0s` | Failure counting window. |
+| `ratelimit.account_directory.lock_duration` | duration | `35m0s` | How long the auth = upstream profiles stay locked for the account. Keep it longer than the lockout observation window of the directory (default 30m plus 5m for clock differences). |
 | `ratelimit.delay` | table |  | Progressive delay after failures. |
 | `ratelimit.delay.base` | duration | `250ms` | Delay after the first failure; doubles on each next failure. |
 | `ratelimit.delay.max` | duration | `4s` | Upper bound of the delay. |

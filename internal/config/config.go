@@ -588,17 +588,19 @@ type Timeouts struct {
 
 // Ratelimit holds limits and locking ([ratelimit]).
 type Ratelimit struct {
-	Enabled              bool          `toml:"enabled" doc:"Enable rate limiting and locks."`
-	NegativeCacheTTL     Duration      `toml:"negative_cache_ttl" doc:"Remember a failed (account, password hash) pair this long and do not retry it upstream."`
-	ConstantTimeBindFail bool          `toml:"constant_time_bind_fail" doc:"Pad every failed bind to the p95 latency of successful binds (anti-enumeration)."`
-	LockResponse         string        `toml:"lock_response" doc:"LDAP result for locked clients: invalidCredentials or busy."`
-	AllowCIDRs           []string      `toml:"allow_cidrs" doc:"Source networks exempt from limits."`
-	AllowAccounts        []string      `toml:"allow_accounts" doc:"Accounts exempt from locking."`
-	IP                   IPLimits      `toml:"ip" doc:"Per-source-IP limits."`
-	Account              AccountLimits `toml:"account" doc:"Per-account limits."`
-	Delay                DelayLimits   `toml:"delay" doc:"Progressive delay after failures."`
-	Tarpit               Tarpit        `toml:"tarpit" doc:"Tarpit for sources in attack state."`
-	Lockdown             Lockdown      `toml:"lockdown" doc:"Lockdown mode."`
+	Enabled              bool            `toml:"enabled" doc:"Enable rate limiting and locks."`
+	NegativeCacheTTL     Duration        `toml:"negative_cache_ttl" doc:"Remember a failed (account, password hash) pair this long and do not retry it upstream."`
+	ConstantTimeBindFail bool            `toml:"constant_time_bind_fail" doc:"Pad every failed bind to the p95 latency of successful binds (anti-enumeration)."`
+	LockResponse         string          `toml:"lock_response" doc:"LDAP result for locked clients: invalidCredentials or busy."`
+	AllowCIDRs           []string        `toml:"allow_cidrs" doc:"Source networks exempt from limits."`
+	AllowAccounts        []string        `toml:"allow_accounts" doc:"Accounts exempt from locking."`
+	IP                   IPLimits        `toml:"ip" doc:"Per-source-IP limits."`
+	Account              AccountLimits   `toml:"account" doc:"Per-account limits in one application (profile)."`
+	AccountTotal         TotalLimits     `toml:"account_total" doc:"Per-account limits in all applications together, the user page included; global only."`
+	AccountDirectory     DirectoryLimits `toml:"account_directory" doc:"Per-account limits of wrong directory passwords in all auth = upstream profiles together; global only."`
+	Delay                DelayLimits     `toml:"delay" doc:"Progressive delay after failures."`
+	Tarpit               Tarpit          `toml:"tarpit" doc:"Tarpit for sources in attack state."`
+	Lockdown             Lockdown        `toml:"lockdown" doc:"Lockdown mode."`
 }
 
 // IPLimits holds per-IP limits ([ratelimit.ip]).
@@ -612,11 +614,28 @@ type IPLimits struct {
 	SearchBurst  int      `toml:"search_burst" doc:"Search burst size."`
 }
 
-// AccountLimits holds per-account limits ([ratelimit.account]).
+// AccountLimits holds per-account limits in one application
+// ([ratelimit.account], SPEC §38.1).
 type AccountLimits struct {
-	MaxFailures  int      `toml:"max_failures" doc:"Failed binds per account within window that trigger a lock. Keep it below the directory lockout threshold."`
+	MaxFailures  int      `toml:"max_failures" doc:"Wrong passwords of one account in one application within window that lock sign-in to that application only."`
 	Window       Duration `toml:"window" doc:"Failure counting window."`
-	LockDuration Duration `toml:"lock_duration" doc:"How long a locked account stays locked."`
+	LockDuration Duration `toml:"lock_duration" doc:"How long sign-in to the application stays locked for the account."`
+}
+
+// TotalLimits holds the per-account limits of all applications together
+// ([ratelimit.account_total], SPEC §38.1).
+type TotalLimits struct {
+	MaxFailures  int      `toml:"max_failures" doc:"Wrong passwords of one account in all applications together, the user page included, within window that lock sign-in everywhere."`
+	Window       Duration `toml:"window" doc:"Failure counting window."`
+	LockDuration Duration `toml:"lock_duration" doc:"How long sign-in stays locked everywhere for the account."`
+}
+
+// DirectoryLimits holds the per-account limits of wrong directory
+// passwords ([ratelimit.account_directory], SPEC §38.1).
+type DirectoryLimits struct {
+	MaxFailures  int      `toml:"max_failures" doc:"Wrong directory passwords of one account in all auth = upstream profiles together within window that lock every such profile. Keep it below the lockout threshold of the directory."`
+	Window       Duration `toml:"window" doc:"Failure counting window."`
+	LockDuration Duration `toml:"lock_duration" doc:"How long the auth = upstream profiles stay locked for the account. Keep it longer than the lockout observation window of the directory (default 30m plus 5m for clock differences)."`
 }
 
 // DelayLimits holds progressive delay settings ([ratelimit.delay]).

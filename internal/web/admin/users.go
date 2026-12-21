@@ -350,17 +350,24 @@ func sameDay(a, b time.Time) bool {
 
 // lockView is one temporary lock.
 type lockView struct {
-	Kind    string
-	Target  string
-	Key     string
-	Href    string
-	Until   string
-	ISO     string
-	Reason  string
-	App     string
+	Kind   string
+	Target string
+	Key    string
+	Href   string
+	Until  string
+	ISO    string
+	Reason string
+	App    string
+	// Where names where a lock of every application applies; Place
+	// names where any lock of an account applies, for the card.
+	Where   string
+	Place   string
 	Summary string
 	// Label names the lock for the button that removes it.
 	Label string
+	// Unlock marks the first lock of an account on the card: one
+	// button removes every lock of the account.
+	Unlock bool
 }
 
 // historyView is one row of the history of an account.
@@ -598,8 +605,12 @@ func (p *userPage) account(card *core.UserCard) {
 			p.BlockNote = p.T("user.block.note", "by", b.By, "date", cat.DayTime(b.Created, p.Now), "reason", b.Reason, "until", until)
 		}
 	}
+	unlock := map[string]bool{}
 	for _, l := range card.Locks {
-		p.Locks = append(p.Locks, lockOf(cat, l, p.Now))
+		v := lockOf(cat, l, p.Now)
+		v.Unlock = !unlock[l.Target+"\x00"+l.Key]
+		unlock[l.Target+"\x00"+l.Key] = true
+		p.Locks = append(p.Locks, v)
 	}
 	p.Password, p.App = passwordText(cat, u, p.Now), p.T("user.app.none")
 	p.PasswordNote = passwordNote(cat, card, p.Now)
@@ -658,6 +669,16 @@ func lockOf(cat *ui.Catalog, l core.Lock, now time.Time) lockView {
 		Label: cat.T("locks.remove_label", "name", l.Key)}
 	if l.Target == core.TargetAccount {
 		v.Kind = cat.T("locks.kind.account")
+	}
+	switch {
+	case l.Scope == core.ScopeAll:
+		v.Where = cat.T("locks.scope.all")
+		v.Place = v.Where
+	case l.Scope == core.ScopeDirectory:
+		v.Where = cat.T("locks.scope.directory")
+		v.Place = v.Where
+	case l.Profile != "":
+		v.Place = cat.T("user.lock.app", "app", l.Profile)
 	}
 	v.Summary = cat.T("user.lock.until", "time", v.Until)
 	if l.Failures > 0 {

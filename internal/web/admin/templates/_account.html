@@ -27,16 +27,17 @@
 {{define "card-locks"}}<section class="card" aria-labelledby="lk-h">
 <h2 id="lk-h">{{.T "user.locks.title"}}</h2>
 {{range .Locks}}<span class="strong">{{.Summary}}</span>
-{{else}}<span>{{.T "user.locks.none"}}</span>
+{{if .Place}}<span class="small">{{.Place}}</span>
+{{end}}{{else}}<span>{{.T "user.locks.none"}}</span>
 {{end}}<span class="small muted">{{.T "user.locks.note"}}</span>
-{{if .Operator}}{{range .Locks}}<form method="post" action="/locks/remove">
+{{if .Operator}}{{range .Locks}}{{if .Unlock}}<form method="post" action="/locks/remove">
 {{template "csrf" $}}
 <input type="hidden" name="account" value="{{$.DN}}">
 <input type="hidden" name="target" value="{{.Target}}">
 <input type="hidden" name="key" value="{{.Key}}">
 <button class="btn-plain" type="submit">{{$.T "user.unlock"}}</button>
 </form>
-{{end}}{{end}}
+{{end}}{{end}}{{end}}
 </section>{{end}}
 
 {{define "card-password"}}<section class="card" aria-labelledby="pw-h">

@@ -165,6 +165,7 @@ func TestPolicy_IPLockAndAllowlists(t *testing.T) {
 		c.AllowAccounts = []string{"svc-monitor"}
 		c.AllowCIDRs = []string{"192.168.1.0/24", "fd00::1"}
 		c.Account.MaxFailures = 100
+		c.AccountTotal.MaxFailures = 100
 	})
 	for i := 0; i < 20; i++ {
 		p.PostBind("10.0.0.3", "user"+string(rune('a'+i)), "h", false, "unknown_account", 0)

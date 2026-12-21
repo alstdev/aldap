@@ -848,7 +848,16 @@
     {
       "if": { "properties": { "event": { "const": "bind_blocked" } } },
       "then": {
-        "properties": { "reason": { "enum": ["ip_locked", "account_locked", "negative_cache", "lockdown", "rate_limited"] } },
+        "properties": {
+          "reason": { "enum": ["ip_locked", "account_locked", "negative_cache", "lockdown", "rate_limited"] },
+          "data": {
+            "type": "object",
+            "properties": {
+              "scope": { "enum": ["app", "all", "directory"] },
+              "profile": { "type": "string" }
+            }
+          }
+        },
         "required": ["reason"]
       }
     },
@@ -858,13 +867,33 @@
         "properties": {
           "data": {
             "type": "object",
-            "required": ["target", "key", "until", "source"],
+            "required": ["target", "key", "scope", "until", "source"],
             "properties": {
               "target": { "enum": ["ip", "account"] },
               "key": { "type": "string" },
+              "scope": { "enum": ["app", "all", "directory"] },
+              "profile": { "type": "string" },
               "until": { "type": "string", "format": "date-time" },
               "failures": { "type": "integer" },
               "source": { "enum": ["ratelimit", "ids", "api", "honeytoken"] }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "unlock" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["target", "key", "source"],
+            "properties": {
+              "target": { "enum": ["ip", "account"] },
+              "key": { "type": "string" },
+              "scope": { "enum": ["app", "all", "directory"] },
+              "profile": { "type": "string" },
+              "source": { "type": "string" }
             }
           }
         }

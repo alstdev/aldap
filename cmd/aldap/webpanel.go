@@ -387,7 +387,7 @@ func (d *daemon) fillPage(rc *rowContext, rows []webapi.UserRow, accts []*copyAc
 
 // lockView renders a temporary lock.
 func lockView(l ratelimit.LockInfo) webapi.Lock {
-	return webapi.Lock{Target: l.Target, Key: l.Key, Until: l.Until.UTC(), Failures: l.Failures, Source: l.Source, Reason: l.Reason, Profile: l.Profile}
+	return webapi.Lock{Target: l.Target, Key: l.Key, Until: l.Until.UTC(), Failures: l.Failures, Source: l.Source, Reason: l.Reason, Profile: l.Profile, Scope: l.Scope}
 }
 
 // copyChecked returns when the newest directory copy of the given

@@ -42,6 +42,13 @@ const (
 	TargetIP      = "ip"
 	TargetAccount = "account"
 
+	// ScopeApp closes sign-in to one application (profile), ScopeAll to
+	// every application and the user page, ScopeDirectory to every
+	// profile whose passwords the directory checks (SPEC §38.1, §38.3).
+	ScopeApp       = "app"
+	ScopeAll       = "all"
+	ScopeDirectory = "directory"
+
 	SourceRatelimit  = "ratelimit"
 	SourceIDs        = "ids"
 	SourceAPI        = "api"
@@ -79,12 +86,31 @@ type Verdict struct {
 	// presented key, the bind is answered as for an unknown name and the
 	// caller calls PostBind with the presented key.
 	Stay bool
+	// Scope is where the lock that refused the bind applies (ScopeApp,
+	// ScopeAll, ScopeDirectory); empty for other refusals.
+	Scope string
 }
 
-// LockInfo describes one active lock.
+// Outcome is the result of an admitted bind (Policy.Record).
+type Outcome struct {
+	IP, Account, PwHash string
+	OK                  bool
+	Reason              string
+	// Directory marks a password the directory checked: a user bind of
+	// an auth = "upstream" profile, of the transition period or of the
+	// server an account moves from. Its wrong passwords count towards
+	// account_directory (SPEC §38.1).
+	Directory bool
+	// Elapsed is how long the bind already took.
+	Elapsed time.Duration
+}
+
+// LockInfo describes one active lock. Profile is the application of a
+// lock with ScopeApp, or the profile an address lock was triggered in.
 type LockInfo struct {
 	Target   string    `json:"target"`
 	Key      string    `json:"key"`
+	Scope    string    `json:"scope"`
 	Until    time.Time `json:"until"`
 	Source   string    `json:"source"`
 	Failures int       `json:"failures"`
@@ -93,11 +119,39 @@ type LockInfo struct {
 }
 
 type lockEntry struct {
+	key      string // the address or the account key
+	scope    string
 	until    time.Time
 	source   string
 	failures int
 	profile  string
 	reason   string
+}
+
+// lockReq is one lock to set.
+type lockReq struct {
+	target, scope, profile, key, source, reason string
+	until                                       time.Time
+	failures                                    int
+}
+
+// scopeKey names the failure window, the lock and the lock history of an
+// account in a scope: the profile counts only in ScopeApp. A profile
+// name never holds a NUL, so the account is everything after the second.
+func scopeKey(scope, profile, acct string) string {
+	if scope != ScopeApp {
+		profile = ""
+	}
+	return scope + "\x00" + profile + "\x00" + acct
+}
+
+// splitScopeKey is the inverse of scopeKey.
+func splitScopeKey(k string) (scope, profile, acct string) {
+	parts := strings.SplitN(k, "\x00", 3)
+	if len(parts) != 3 {
+		return "", "", k
+	}
+	return parts[0], parts[1], parts[2]
 }
 
 // window holds the timestamps of failures within a sliding window.
@@ -183,21 +237,29 @@ type Limiter struct {
 	now  func() time.Time
 	salt []byte
 
-	mu        sync.Mutex
-	ipFails   map[string]*window
+	mu      sync.Mutex
+	ipFails map[string]*window
+	// acctFails and acctLocks are keyed by scopeKey: an account has a
+	// window and a lock per application, one for all applications and
+	// one for the directory (SPEC §38.1).
 	acctFails map[string]*window
 	ipLocks   map[string]lockEntry
 	acctLocks map[string]lockEntry
 	buckets   map[string]*bucket
-	negative  map[string]time.Time
-	delays    map[string]int
+	// negative is keyed by profile, account and password hash: a password
+	// wrong in one application may be the separate password of another
+	// (SPEC §31.3).
+	negative map[string]time.Time
+	delays   map[string]int
 	// pending counts the binds admitted to the upstream whose outcome is
-	// not recorded yet, per account ("a:"), source address ("i:") and
-	// (account, password) pair ("p:"), so that parallel attempts cannot
-	// exceed the failure budget before the first answer arrives.
+	// not recorded yet, per account and scope ("a:" + scopeKey), source
+	// address ("i:") and (profile, account, password) ("p:"), so that
+	// parallel attempts cannot exceed a failure budget before the first
+	// answer arrives.
 	pending map[string]*pending
-	// relocks remembers recent account locks: a re-lock doubles the
-	// duration and one failure right after an expiry locks again.
+	// relocks remembers recent account locks per scopeKey: a re-lock
+	// doubles the duration and one failure right after an expiry locks
+	// again.
 	relocks   map[string]relock
 	lat       latencies
 	lockdown  bool
@@ -331,132 +393,199 @@ func windowLast(w *window) time.Time {
 // LockIP implements the directory's Locker: a later expiry replaces an
 // earlier one; a lock event is emitted.
 func (l *Limiter) LockIP(ip string, until time.Time, source string) {
-	l.lock(TargetIP, ip, until, source, 0, "", "")
+	l.lock(lockReq{target: TargetIP, scope: ScopeAll, key: ip, until: until, source: source})
 }
 
-// LockAccount locks an account (API, console, IDS).
+// LockAccount locks an account everywhere (API, console, IDS).
 func (l *Limiter) LockAccount(account string, until time.Time, source string) {
-	l.lock(TargetAccount, normAccount(account), until, source, 0, "", "")
+	l.lock(lockReq{target: TargetAccount, scope: ScopeAll, key: normAccount(account), until: until, source: source})
 }
 
-// Lock locks an IP or an account with a free-text reason (API, console); it
-// reports false for an unknown target. An existing lock that lasts longer
-// is kept.
+// Lock locks an IP or an account everywhere with a free-text reason (API,
+// console); it reports false for an unknown target. An existing lock that
+// lasts longer is kept.
 func (l *Limiter) Lock(target, key string, until time.Time, source, reason string) bool {
 	switch target {
 	case TargetIP:
-		l.lock(TargetIP, key, until, source, 0, "", reason)
 	case TargetAccount:
-		l.lock(TargetAccount, normAccount(key), until, source, 0, "", reason)
+		key = normAccount(key)
 	default:
 		return false
 	}
+	l.lock(lockReq{target: target, scope: ScopeAll, key: key, until: until, source: source, reason: reason})
 	return true
 }
 
-func (l *Limiter) lock(target, key string, until time.Time, source string, failures int, profile, reason string) {
-	if key == "" {
+// lockMap returns the table of a target and the key of r in it; the
+// caller holds mu.
+func (l *Limiter) lockMap(r lockReq) (map[string]lockEntry, map[string]*window, string) {
+	if r.target == TargetIP {
+		return l.ipLocks, l.ipFails, r.key
+	}
+	return l.acctLocks, l.acctFails, scopeKey(r.scope, r.profile, r.key)
+}
+
+func (l *Limiter) lock(r lockReq) {
+	if r.key == "" {
 		return
 	}
-	l.mu.Lock()
-	m := l.ipLocks
-	if target == TargetAccount {
-		m = l.acctLocks
+	if r.scope == "" {
+		r.scope = ScopeAll
 	}
-	cur, ok := m[key]
-	if ok && !until.After(cur.until) {
+	l.mu.Lock()
+	m, w, id := l.lockMap(r)
+	cur, ok := m[id]
+	if ok && !r.until.After(cur.until) {
 		l.mu.Unlock()
 		return
 	}
 	if !ok && len(m) >= l.o.MaxEntries {
 		// Never drop a lock: make room by dropping the locks that expire
 		// first (expired ones among them).
-		l.log.Warn("ratelimit: lock table full, evicting the locks that expire first", "target", target)
+		l.log.Warn("ratelimit: lock table full, evicting the locks that expire first", "target", r.target)
 		evictBatch(m, func(a, b lockEntry) bool { return a.until.Before(b.until) })
 	}
-	m[key] = lockEntry{until: until, source: source, failures: failures, profile: profile, reason: reason}
+	m[id] = lockEntry{key: r.key, scope: r.scope, until: r.until, source: r.source, failures: r.failures, profile: r.profile, reason: r.reason}
 	// The failures are consumed by the lock: counting restarts after expiry.
-	if target == TargetIP {
-		delete(l.ipFails, key)
-		delete(l.delays, key)
-	} else {
-		delete(l.acctFails, key)
+	delete(w, id)
+	if r.target == TargetIP {
+		delete(l.delays, r.key)
 	}
 	l.mu.Unlock()
-	ev := events.Event{Event: events.Lock, Level: events.LevelMedium, Profile: profile, Failures: failures,
-		Data: map[string]any{"target": target, "key": key, "until": until.UTC().Format(time.RFC3339Nano), "source": source, "failures": failures}}
-	if reason != "" {
-		ev.Data["reason"] = reason
+	ev := events.Event{Event: events.Lock, Level: events.LevelMedium, Profile: r.profile, Failures: r.failures,
+		Data: map[string]any{"target": r.target, "key": r.key, "scope": r.scope, "until": r.until.UTC().Format(time.RFC3339Nano), "source": r.source, "failures": r.failures}}
+	if r.scope == ScopeApp {
+		ev.Data["profile"] = r.profile
 	}
-	if target == TargetIP {
-		ev.ClientIP = key
+	if r.reason != "" {
+		ev.Data["reason"] = r.reason
+	}
+	if r.target == TargetIP {
+		ev.ClientIP = r.key
 	} else {
-		ev.Account = key
+		ev.Account = r.key
 	}
 	l.ev.Emit(ev)
-	l.log.Warn("lock", "target", target, "key", key, "until", until.UTC().Format(time.RFC3339), "source", source, "failures", failures)
+	l.log.Warn("lock", "target", r.target, "key", r.key, "scope", r.scope, "profile", r.profile, "until", r.until.UTC().Format(time.RFC3339), "source", r.source, "failures", r.failures)
 }
 
 // IPLocked implements Locker; an expired lock is removed and reported as unlock{expiry}.
 func (l *Limiter) IPLocked(ip string, now time.Time) (time.Time, bool) {
-	return l.locked(TargetIP, ip, now)
+	e, ok := l.lockedEntry(l.ipLocks, TargetIP, ip, now)
+	return e.until, ok
 }
 
-// AccountLocked reports whether the account is locked at now.
+// AccountLocked reports whether the account is locked in any scope at now
+// and until when the longest of its locks lasts.
 func (l *Limiter) AccountLocked(account string, now time.Time) (time.Time, bool) {
-	return l.locked(TargetAccount, normAccount(account), now)
+	var until time.Time
+	for _, e := range l.AccountLocks(account, now) {
+		if e.Until.After(until) {
+			until = e.Until
+		}
+	}
+	return until, !until.IsZero()
 }
 
-func (l *Limiter) locked(target, key string, now time.Time) (time.Time, bool) {
+// TotalLocked reports whether the account is locked everywhere (ScopeAll)
+// at now: the user page refuses it (SPEC §38.1).
+func (l *Limiter) TotalLocked(account string, now time.Time) (time.Time, bool) {
+	e, ok := l.lockedEntry(l.acctLocks, TargetAccount, scopeKey(ScopeAll, "", AccountKey(account)), now)
+	return e.until, ok
+}
+
+// AccountLocks lists the active locks of an account (every scope and
+// application), longest first.
+func (l *Limiter) AccountLocks(account string, now time.Time) []LockInfo {
+	acct := normAccount(account)
+	var out []LockInfo
+	var expired []lockEntry
 	l.mu.Lock()
-	m := l.ipLocks
-	if target == TargetAccount {
-		m = l.acctLocks
-	}
-	e, ok := m[key]
-	if ok && !now.Before(e.until) {
-		delete(m, key)
-		l.mu.Unlock()
-		l.emitUnlock(target, key, SourceExpiry)
-		return time.Time{}, false
+	for id, e := range l.acctLocks {
+		if e.key != acct {
+			continue
+		}
+		if !now.Before(e.until) {
+			delete(l.acctLocks, id)
+			expired = append(expired, e)
+			continue
+		}
+		out = append(out, e.info(TargetAccount))
 	}
 	l.mu.Unlock()
-	if !ok {
-		return time.Time{}, false
+	for _, e := range expired {
+		l.emitUnlock(TargetAccount, e, SourceExpiry)
 	}
-	return e.until, true
+	sort.Slice(out, func(i, j int) bool { return out[i].Until.After(out[j].Until) })
+	return out
 }
 
-func (l *Limiter) emitUnlock(target, key, source string) {
-	ev := events.Event{Event: events.Unlock, Level: events.LevelLow, Data: map[string]any{"target": target, "key": key, "source": source}}
+func (e lockEntry) info(target string) LockInfo {
+	return LockInfo{Target: target, Key: e.key, Scope: e.scope, Until: e.until, Source: e.source, Failures: e.failures, Profile: e.profile, Reason: e.reason}
+}
+
+// lockedEntry returns the lock id of m holds at now; an expired lock is
+// removed and reported as unlock{expiry}.
+func (l *Limiter) lockedEntry(m map[string]lockEntry, target, id string, now time.Time) (lockEntry, bool) {
+	l.mu.Lock()
+	e, ok := m[id]
+	if ok && !now.Before(e.until) {
+		delete(m, id)
+		l.mu.Unlock()
+		l.emitUnlock(target, e, SourceExpiry)
+		return lockEntry{}, false
+	}
+	l.mu.Unlock()
+	return e, ok
+}
+
+func (l *Limiter) emitUnlock(target string, e lockEntry, source string) {
+	ev := events.Event{Event: events.Unlock, Level: events.LevelLow, Data: map[string]any{"target": target, "key": e.key, "scope": e.scope, "source": source}}
+	if e.scope == ScopeApp {
+		ev.Data["profile"] = e.profile
+		ev.Profile = e.profile
+	}
 	if target == TargetIP {
-		ev.ClientIP = key
+		ev.ClientIP = e.key
 	} else {
-		ev.Account = key
+		ev.Account = e.key
 	}
 	l.ev.Emit(ev)
 }
 
-// Unlock removes a lock (API, console); it reports whether one existed. The
-// failure window of the key is cleared too.
+// Unlock removes the locks of an address or of an account in every scope
+// and application (API, console); it reports whether one existed. The
+// failure windows of the key are cleared too.
 func (l *Limiter) Unlock(target, key, source string) bool {
+	var removed []lockEntry
+	l.mu.Lock()
 	if target == TargetAccount {
 		key = normAccount(key)
+		for id, e := range l.acctLocks {
+			if e.key == key {
+				delete(l.acctLocks, id)
+				removed = append(removed, e)
+			}
+		}
+		for id := range l.acctFails {
+			if _, _, a := splitScopeKey(id); a == key {
+				delete(l.acctFails, id)
+			}
+		}
+	} else {
+		if e, ok := l.ipLocks[key]; ok {
+			removed = append(removed, e)
+		}
+		delete(l.ipLocks, key)
+		delete(l.ipFails, key)
+		delete(l.delays, key)
 	}
-	l.mu.Lock()
-	m, w := l.ipLocks, l.ipFails
-	if target == TargetAccount {
-		m, w = l.acctLocks, l.acctFails
-	}
-	_, ok := m[key]
-	delete(m, key)
-	delete(w, key)
-	delete(l.delays, key)
 	l.mu.Unlock()
-	if ok {
-		l.emitUnlock(target, key, source)
+	sort.Slice(removed, func(i, j int) bool { return removed[i].scope+removed[i].profile < removed[j].scope+removed[j].profile })
+	for _, e := range removed {
+		l.emitUnlock(target, e, source)
 	}
-	return ok
+	return len(removed) > 0
 }
 
 // Locks lists the active locks, oldest expiry first.
@@ -465,16 +594,16 @@ func (l *Limiter) Locks() []LockInfo {
 	l.mu.Lock()
 	var out []LockInfo
 	for target, m := range map[string]map[string]lockEntry{TargetIP: l.ipLocks, TargetAccount: l.acctLocks} {
-		for k, e := range m {
+		for _, e := range m {
 			if now.Before(e.until) {
-				out = append(out, LockInfo{Target: target, Key: k, Until: e.until, Source: e.source, Failures: e.failures, Profile: e.profile, Reason: e.reason})
+				out = append(out, e.info(target))
 			}
 		}
 	}
 	l.mu.Unlock()
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Until.Equal(out[j].Until) {
-			return out[i].Target+out[i].Key < out[j].Target+out[j].Key
+			return out[i].Target+out[i].Key+out[i].Scope+out[i].Profile < out[j].Target+out[j].Key+out[j].Scope+out[j].Profile
 		}
 		return out[i].Until.Before(out[j].Until)
 	})
@@ -531,19 +660,22 @@ func (l *Limiter) Attacking(ip string) bool {
 // windows, expired negative-cache entries and idle buckets. Call it
 // periodically.
 func (l *Limiter) Sweep(now time.Time, maxWindow time.Duration) {
-	type expired struct{ target, key string }
+	type expired struct {
+		target string
+		e      lockEntry
+	}
 	var exp []expired
 	l.mu.Lock()
 	for k, e := range l.ipLocks {
 		if !now.Before(e.until) {
 			delete(l.ipLocks, k)
-			exp = append(exp, expired{TargetIP, k})
+			exp = append(exp, expired{TargetIP, e})
 		}
 	}
 	for k, e := range l.acctLocks {
 		if !now.Before(e.until) {
 			delete(l.acctLocks, k)
-			exp = append(exp, expired{TargetAccount, k})
+			exp = append(exp, expired{TargetAccount, e})
 		}
 	}
 	for _, m := range []map[string]*window{l.ipFails, l.acctFails} {
@@ -577,7 +709,7 @@ func (l *Limiter) Sweep(now time.Time, maxWindow time.Duration) {
 	l.o.Metrics.SetLocks(len(l.ipLocks), len(l.acctLocks))
 	l.mu.Unlock()
 	for _, e := range exp {
-		l.emitUnlock(e.target, e.key, SourceExpiry)
+		l.emitUnlock(e.target, e.e, SourceExpiry)
 	}
 }
 
@@ -591,8 +723,85 @@ type Policy struct {
 	lockdownNets  []*net.IPNet
 	lockdownAccts map[string]bool
 	lockCode      int
+	// dir marks a profile that may send user passwords to the
+	// directory (auth = "upstream", or the transition period and the
+	// capture of a password of auth = "local"): its binds reserve and
+	// count in the account_directory counter. dirLock marks one whose
+	// user passwords the directory checks (auth = "upstream"): the
+	// account_directory lock closes it.
+	dir, dirLock bool
 	// Sleep performs the delays; replaced in tests.
 	Sleep func(time.Duration)
+}
+
+// SetDirectory sets how the profile meets the directory counter
+// (SPEC §38.1): count, when the profile may send user passwords to the
+// directory; lock, when the directory checks every user password of it
+// (auth = "upstream") and the directory lock closes it. A profile that
+// counts without the lock checks DirectoryLocked itself before it sends
+// a password to the directory. Call it before the policy serves binds.
+func (p *Policy) SetDirectory(count, lock bool) *Policy {
+	p.dir, p.dirLock = count || lock, lock
+	return p
+}
+
+// scopeLimit is the limit of an account counter: ScopeApp is the
+// profile's [ratelimit.account], the others are global.
+type scopeLimit struct {
+	max          int
+	window, lock time.Duration
+}
+
+func (p *Policy) limit(scope string) scopeLimit {
+	switch scope {
+	case ScopeAll:
+		return scopeLimit{p.cfg.AccountTotal.MaxFailures, p.cfg.AccountTotal.Window.D(), p.cfg.AccountTotal.LockDuration.D()}
+	case ScopeDirectory:
+		return scopeLimit{p.cfg.AccountDirectory.MaxFailures, p.cfg.AccountDirectory.Window.D(), p.cfg.AccountDirectory.LockDuration.D()}
+	}
+	return scopeLimit{p.cfg.Account.MaxFailures, p.cfg.Account.Window.D(), p.cfg.Account.LockDuration.D()}
+}
+
+// scopes are the account counters a bind of this profile is checked and
+// counted against: its application, all applications and, for a profile
+// the directory checks, the directory.
+func (p *Policy) scopes() []string {
+	if p.dir {
+		return []string{ScopeApp, ScopeAll, ScopeDirectory}
+	}
+	return []string{ScopeApp, ScopeAll}
+}
+
+// accountLocked returns the refusal of the first lock of acct that closes
+// this profile (everywhere, the directory, the application).
+func (p *Policy) accountLocked(acct string, now time.Time) (Verdict, bool) {
+	order := []string{ScopeAll, ScopeApp}
+	if p.dirLock {
+		order = []string{ScopeAll, ScopeDirectory, ScopeApp}
+	}
+	for _, sc := range order {
+		if _, ok := p.l.lockedEntry(p.l.acctLocks, TargetAccount, scopeKey(sc, p.profile, acct), now); ok {
+			v := p.refuse(ReasonAccountLocked, p.lockCode)
+			v.Scope = sc
+			return v, true
+		}
+	}
+	return Verdict{}, false
+}
+
+// DirectoryLocked reports whether the account_directory lock of the
+// account is in force: a bind of the transition period or of the server
+// an account moves from does not go to the directory then.
+func (p *Policy) DirectoryLocked(account string) bool {
+	if !p.cfg.Enabled {
+		return false
+	}
+	acct := normAccount(account)
+	if acct == "" || p.allowAccts[acct] {
+		return false
+	}
+	_, ok := p.l.lockedEntry(p.l.acctLocks, TargetAccount, scopeKey(ScopeDirectory, "", acct), p.l.now())
+	return ok
 }
 
 // Policy builds the policy of a profile; cfg is the merged configuration
@@ -724,11 +933,13 @@ func (p *Policy) PreBind(ip, account, pwHash string) Verdict {
 	// users must not turn into a way around account locks.
 	exempt := p.Exempt(ip)
 	if _, locked := p.l.IPLocked(ip, now); locked && !exempt {
-		return p.refuse(ReasonIPLocked, p.lockCode)
+		v := p.refuse(ReasonIPLocked, p.lockCode)
+		v.Scope = ScopeAll
+		return v
 	}
 	if acct != "" && !p.allowAccts[acct] {
-		if _, locked := p.l.AccountLocked(acct, now); locked {
-			return p.refuse(ReasonAccountLocked, p.lockCode)
+		if v, locked := p.accountLocked(acct, now); locked {
+			return v
 		}
 	}
 	if acct != "" && pwHash != "" && p.cfg.NegativeCacheTTL > 0 && p.negativeHit(acct, pwHash, now) {
@@ -753,31 +964,41 @@ func (p *Policy) PreBind(ip, account, pwHash string) Verdict {
 	return Verdict{Allowed: true}
 }
 
-// negativeHit reports whether (account, password) failed recently; an
-// expired entry is dropped.
+// negKey is the negative-cache key of a (profile, account, password).
+func (p *Policy) negKey(acct, pwHash string) string {
+	return p.profile + "\x00" + acct + "\x00" + pwHash
+}
+
+// negativeHit reports whether (account, password) failed recently in this
+// application; an expired entry is dropped.
 func (p *Policy) negativeHit(acct, pwHash string, now time.Time) bool {
 	p.l.mu.Lock()
 	defer p.l.mu.Unlock()
-	until, ok := p.l.negative[acct+"\x00"+pwHash]
+	k := p.negKey(acct, pwHash)
+	until, ok := p.l.negative[k]
 	if ok && !now.Before(until) {
-		delete(p.l.negative, acct+"\x00"+pwHash)
+		delete(p.l.negative, k)
 		return false
 	}
 	return ok
 }
 
-// pendingKeys are the reservation keys of one bind (empty when not kept).
-func (p *Policy) pendingKeys(ip, acct, pwHash string, exempt bool) (acctKey, pairKey, ipKey string) {
+// pendingKeys are the reservation keys of one bind (empty when not kept):
+// one per account scope, the (profile, account, password) pair and the
+// address.
+func (p *Policy) pendingKeys(ip, acct, pwHash string, exempt bool) (acctKeys []string, pairKey, ipKey string) {
 	if acct != "" && !p.allowAccts[acct] {
-		acctKey = "a:" + acct
+		for _, sc := range p.scopes() {
+			acctKeys = append(acctKeys, "a:"+scopeKey(sc, p.profile, acct))
+		}
 		if pwHash != "" && p.cfg.NegativeCacheTTL > 0 {
-			pairKey = "p:" + acct + "\x00" + pwHash
+			pairKey = "p:" + p.negKey(acct, pwHash)
 		}
 	}
 	if ip != "" && !exempt {
 		ipKey = "i:" + ip
 	}
-	return acctKey, pairKey, ipKey
+	return acctKeys, pairKey, ipKey
 }
 
 // reserve admits a bind to the upstream only while the failures already
@@ -786,29 +1007,14 @@ func (p *Policy) pendingKeys(ip, acct, pwHash string, exempt bool) (acctKey, pai
 // once at a time. The caller must release the reservation through PostBind
 // (or release on a later refusal). It fails closed when the table is full.
 func (p *Policy) reserve(ip, acct, pwHash string, exempt bool, now time.Time) (Verdict, bool) {
-	acctKey, pairKey, ipKey := p.pendingKeys(ip, acct, pwHash, exempt)
+	acctKeys, pairKey, ipKey := p.pendingKeys(ip, acct, pwHash, exempt)
 	l := p.l
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	count := func(k string) int {
-		if k == "" {
-			return 0
-		}
-		if pe := l.pending[k]; pe != nil {
-			return pe.count(now)
-		}
-		return 0
+	if len(acctKeys) > 0 && p.accountFull(acctKeys, acct, now) {
+		return p.refuse(ReasonRateLimited, p.lockCode), false
 	}
-	if acctKey != "" && p.cfg.Account.MaxFailures > 0 {
-		w := l.acctFails[acct]
-		if w != nil {
-			w.prune(now, p.cfg.Account.Window.D())
-		}
-		if len(windowTS(w))+count(acctKey) >= p.accountBudget(acct, now) {
-			return p.refuse(ReasonRateLimited, p.lockCode), false
-		}
-	}
-	if pairKey != "" && count(pairKey) > 0 {
+	if pairKey != "" && l.pendingCount(pairKey, now) > 0 {
 		return p.refuse(ReasonNegativeCache, ldap.LDAPResultInvalidCredentials), false
 	}
 	if ipKey != "" && p.cfg.IP.MaxFailures > 0 {
@@ -816,11 +1022,57 @@ func (p *Policy) reserve(ip, acct, pwHash string, exempt bool, now time.Time) (V
 		if w != nil {
 			w.prune(now, p.cfg.IP.Window.D())
 		}
-		if len(windowTS(w))+count(ipKey) >= p.cfg.IP.MaxFailures {
+		if len(windowTS(w))+l.pendingCount(ipKey, now) >= p.cfg.IP.MaxFailures {
 			return p.refuse(ReasonRateLimited, p.lockCode), false
 		}
 	}
-	for _, k := range []string{acctKey, pairKey, ipKey} {
+	if !l.addPending(append(acctKeys, pairKey, ipKey), now) {
+		// Fail closed: an unknown key with no room is refused.
+		l.log.Warn("ratelimit: in-flight table full, bind refused")
+		return p.refuse(ReasonRateLimited, p.lockCode), false
+	}
+	return Verdict{Allowed: true}, true
+}
+
+// pendingCount is the number of binds in flight under the key k; l.mu
+// must be held.
+func (l *Limiter) pendingCount(k string, now time.Time) int {
+	if k == "" {
+		return 0
+	}
+	if pe := l.pending[k]; pe != nil {
+		return pe.count(now)
+	}
+	return 0
+}
+
+// accountFull reports whether a counter of the account has no budget
+// left for one more bind: the failures recorded plus the binds in flight
+// reach it. acctKeys are the keys in flight of the scopes, in the order
+// of scopes; l.mu must be held.
+func (p *Policy) accountFull(acctKeys []string, acct string, now time.Time) bool {
+	l := p.l
+	for i, sc := range p.scopes() {
+		lim := p.limit(sc)
+		if lim.max <= 0 {
+			continue
+		}
+		w := l.acctFails[scopeKey(sc, p.profile, acct)]
+		if w != nil {
+			w.prune(now, lim.window)
+		}
+		if len(windowTS(w))+l.pendingCount(acctKeys[i], now) >= p.accountBudget(sc, acct, now) {
+			return true
+		}
+	}
+	return false
+}
+
+// addPending records one bind in flight under every key that is not
+// empty; false, with nothing recorded for the key without room, when the
+// table is full. l.mu must be held.
+func (l *Limiter) addPending(keys []string, now time.Time) bool {
+	for _, k := range keys {
 		if k == "" {
 			continue
 		}
@@ -833,9 +1085,7 @@ func (p *Policy) reserve(ip, acct, pwHash string, exempt bool, now time.Time) (V
 					}
 				}
 				if len(l.pending) >= l.o.MaxEntries {
-					// Fail closed: an unknown key with no room is refused.
-					l.log.Warn("ratelimit: in-flight table full, bind refused")
-					return p.refuse(ReasonRateLimited, p.lockCode), false
+					return false
 				}
 			}
 			pe = &pending{}
@@ -843,7 +1093,7 @@ func (p *Policy) reserve(ip, acct, pwHash string, exempt bool, now time.Time) (V
 		}
 		pe.ts = append(pe.ts, now)
 	}
-	return Verdict{Allowed: true}, true
+	return true
 }
 
 func windowTS(w *window) []time.Time {
@@ -855,11 +1105,11 @@ func windowTS(w *window) []time.Time {
 
 // release gives back the reservation of one bind; the caller holds no lock.
 func (p *Policy) release(ip, acct, pwHash string, exempt bool) {
-	acctKey, pairKey, ipKey := p.pendingKeys(ip, acct, pwHash, exempt)
+	acctKeys, pairKey, ipKey := p.pendingKeys(ip, acct, pwHash, exempt)
 	l := p.l
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	for _, k := range []string{acctKey, pairKey, ipKey} {
+	for _, k := range append(acctKeys, pairKey, ipKey) {
 		if pe := l.pending[k]; k != "" && pe != nil && len(pe.ts) > 0 {
 			pe.ts = pe.ts[1:]
 			if len(pe.ts) == 0 {
@@ -869,16 +1119,17 @@ func (p *Policy) release(ip, acct, pwHash string, exempt bool) {
 	}
 }
 
-// accountBudget is the number of failures that locks acct now: the
-// configured maximum, or one while the account is on probation right after
-// a lock expired (2 × lock_duration), so that an attacker who waits for the
-// expiry cannot restart with a full budget inside the directory's lockout
-// observation window. The caller holds mu.
-func (p *Policy) accountBudget(acct string, now time.Time) int {
-	if r, ok := p.l.relocks[acct]; ok && now.Before(r.until.Add(2*p.cfg.Account.LockDuration.D())) {
+// accountBudget is the number of failures that locks acct in a scope now:
+// the configured maximum, or one while the counter is on probation right
+// after its lock expired (2 × lock_duration), so that an attacker who
+// waits for the expiry cannot restart with a full budget inside the
+// directory's lockout observation window. The caller holds mu.
+func (p *Policy) accountBudget(scope, acct string, now time.Time) int {
+	lim := p.limit(scope)
+	if r, ok := p.l.relocks[scopeKey(scope, p.profile, acct)]; ok && now.Before(r.until.Add(2*lim.lock)) {
 		return 1
 	}
-	return p.cfg.Account.MaxFailures
+	return lim.max
 }
 
 // Rekey moves the reservation of an admitted bind from the presented
@@ -905,8 +1156,8 @@ func (p *Policy) Rekey(ip, from, to, pwHash string) Verdict {
 		return refuse(p.refuse(ReasonLockdown, p.lockCode))
 	}
 	if !p.allowAccts[t] {
-		if _, locked := p.l.AccountLocked(t, now); locked {
-			return refuse(p.refuse(ReasonAccountLocked, p.lockCode))
+		if v, locked := p.accountLocked(t, now); locked {
+			return refuse(v)
 		}
 	}
 	if pwHash != "" && p.cfg.NegativeCacheTTL > 0 && p.negativeHit(t, pwHash, now) {
@@ -944,8 +1195,10 @@ func (p *Policy) RekeyOrStay(ip, from, to, pwHash string) Verdict {
 		return Verdict{Reason: reason, Code: ldap.LDAPResultInvalidCredentials, Stay: true}
 	}
 	if !p.allowAccts[t] {
-		if _, locked := p.l.AccountLocked(t, now); locked {
-			return stay(ReasonAccountLocked)
+		if v, locked := p.accountLocked(t, now); locked {
+			st := stay(ReasonAccountLocked)
+			st.Scope = v.Scope
+			return st
 		}
 	}
 	if pwHash != "" && p.cfg.NegativeCacheTTL > 0 && p.negativeHit(t, pwHash, now) {
@@ -1000,39 +1253,60 @@ var cacheableReasons = map[string]bool{"invalid_password": true, "unknown_accoun
 // time. They count against neither the address nor the account.
 var serviceReasons = map[string]bool{"upstream_error": true, "service_refused": true, "store_locked": true, "store_error": true, "busy": true, "keys_moving": true}
 
-// PostBind records the outcome of a bind and returns how long the answer
-// must be delayed (progressive delay and constant-time failure); elapsed is
-// the time the bind already took. It releases the reservation of PreBind
-// (or Rekey), so it must be called exactly once per admitted bind.
+// directoryReasons are the bind failures the directory counts towards its
+// own lockout: a wrong password, and an account the directory already
+// locked (SPEC §38.1).
+var directoryReasons = map[string]bool{"invalid_password": true, "locked_in_ad": true}
+
+// PostBind records the outcome of a bind (Record without the directory
+// mark).
 func (p *Policy) PostBind(ip, account, pwHash string, ok bool, reason string, elapsed time.Duration) time.Duration {
+	return p.Record(Outcome{IP: ip, Account: account, PwHash: pwHash, OK: ok, Reason: reason, Elapsed: elapsed})
+}
+
+// Record records the outcome of a bind and returns how long the answer
+// must be delayed (progressive delay and constant-time failure). It
+// releases the reservation of PreBind (or Rekey), so it must be called
+// exactly once per admitted bind.
+func (p *Policy) Record(o Outcome) time.Duration {
 	if !p.cfg.Enabled {
 		return 0
 	}
-	acct := normAccount(account)
-	p.release(ip, acct, pwHash, p.Exempt(ip))
-	if ok {
-		p.recordSuccess(ip, acct, elapsed)
+	acct := normAccount(o.Account)
+	p.release(o.IP, acct, o.PwHash, p.Exempt(o.IP))
+	if o.OK {
+		p.recordSuccess(o.IP, acct, o.Elapsed)
 		return 0
 	}
 	now := p.l.now()
-	ipCount, acctCount, delayN, p95, budget := p.recordFailure(ip, acct, pwHash, reason, now)
-	if ipCount >= p.cfg.IP.MaxFailures && p.cfg.IP.MaxFailures > 0 {
-		p.l.lock(TargetIP, ip, now.Add(p.cfg.IP.LockDuration.D()), SourceRatelimit, ipCount, p.profile, "")
+	f := p.recordFailure(o, acct, now)
+	if f.ip >= p.cfg.IP.MaxFailures && p.cfg.IP.MaxFailures > 0 {
+		p.l.lock(lockReq{target: TargetIP, scope: ScopeAll, key: o.IP, until: now.Add(p.cfg.IP.LockDuration.D()), source: SourceRatelimit, failures: f.ip, profile: p.profile})
 	}
-	if acctCount >= budget && p.cfg.Account.MaxFailures > 0 && cacheableReasons[reason] {
-		p.l.lock(TargetAccount, acct, now.Add(p.accountLockDuration(acct, now)), SourceRatelimit, acctCount, p.profile, "")
+	for _, sc := range p.scopes() {
+		n, counted := f.acct[sc]
+		if !counted || p.limit(sc).max <= 0 || n < f.budget[sc] {
+			continue
+		}
+		prof := ""
+		if sc == ScopeApp {
+			prof = p.profile
+		}
+		p.l.lock(lockReq{target: TargetAccount, scope: sc, profile: prof, key: acct, until: now.Add(p.accountLockDuration(sc, acct, now)), source: SourceRatelimit, failures: n})
 	}
-	return p.failureDelay(delayN, p95, elapsed)
+	return p.failureDelay(f.delayN, f.p95, o.Elapsed)
 }
 
-// accountLockDuration doubles the configured lock for every lock of the
-// account within relockMemory (capped at maxLockDuration) and records it.
-func (p *Policy) accountLockDuration(acct string, now time.Time) time.Duration {
+// accountLockDuration doubles the configured lock of a scope for every
+// lock of the account in it within relockMemory (capped at
+// maxLockDuration) and records it.
+func (p *Policy) accountLockDuration(scope, acct string, now time.Time) time.Duration {
 	l := p.l
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	d := p.cfg.Account.LockDuration.D()
-	r, ok := l.relocks[acct]
+	d := p.limit(scope).lock
+	id := scopeKey(scope, p.profile, acct)
+	r, ok := l.relocks[id]
 	if ok && now.After(r.until.Add(relockMemory)) {
 		r, ok = relock{}, false
 	}
@@ -1047,12 +1321,14 @@ func (p *Policy) accountLockDuration(acct string, now time.Time) time.Duration {
 	}
 	r.n++
 	r.until = now.Add(d)
-	l.relocks[acct] = r
+	l.relocks[id] = r
 	return d
 }
 
 // recordSuccess keeps the latency sample and clears the counters of the
-// source and the account.
+// source and of the account in this application. The counters of all
+// applications and of the directory are not cleared by a success: their
+// failures expire with their window (SPEC §38.1).
 func (p *Policy) recordSuccess(ip, acct string, elapsed time.Duration) {
 	l := p.l
 	l.mu.Lock()
@@ -1060,38 +1336,76 @@ func (p *Policy) recordSuccess(ip, acct string, elapsed time.Duration) {
 	l.lat.add(elapsed)
 	delete(l.delays, ip)
 	if acct != "" {
-		delete(l.acctFails, acct)
+		delete(l.acctFails, scopeKey(ScopeApp, p.profile, acct))
 	}
 }
 
+// failureCounts are what recordFailure returns: the address count, the
+// count per account scope that counted the failure and the budget of each
+// scope in force before it.
+type failureCounts struct {
+	ip, delayN int
+	p95        time.Duration
+	acct       map[string]int
+	budget     map[string]int
+}
+
 // recordFailure updates the failure windows, the progressive-delay counter
-// and the negative cache; it returns the counts the caller locks on and the
-// account budget in force.
-func (p *Policy) recordFailure(ip, acct, pwHash, reason string, now time.Time) (ipCount, acctCount, delayN int, p95 time.Duration, budget int) {
+// and the negative cache; it returns the counts the caller locks on.
+func (p *Policy) recordFailure(o Outcome, acct string, now time.Time) failureCounts {
 	l := p.l
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	f := failureCounts{acct: map[string]int{}, budget: map[string]int{}}
+	ip, reason := o.IP, o.Reason
 	if ip != "" && !p.Exempt(ip) && !serviceReasons[reason] {
-		ipCount = addFailure(l.ipFails, ip, now, p.cfg.IP.Window.D(), l.o.MaxEntries)
+		f.ip = addFailure(l.ipFails, ip, now, p.cfg.IP.Window.D(), l.o.MaxEntries)
 		if len(l.delays) >= l.o.MaxEntries {
 			if _, ok := l.delays[ip]; !ok {
 				evictBatch(l.delays, func(int, int) bool { return true })
 			}
 		}
 		l.delays[ip]++
-		delayN = l.delays[ip]
+		f.delayN = l.delays[ip]
 	}
-	budget = p.accountBudget(acct, now)
 	if acct != "" && !p.allowAccts[acct] && cacheableReasons[reason] {
-		acctCount = addFailure(l.acctFails, acct, now, p.cfg.Account.Window.D(), l.o.MaxEntries)
+		p.countAccount(o, acct, now, &f)
 	}
-	if acct != "" && pwHash != "" && cacheableReasons[reason] && p.cfg.NegativeCacheTTL > 0 {
+	if acct != "" && o.PwHash != "" && cacheableReasons[reason] && p.cfg.NegativeCacheTTL > 0 {
 		if len(l.negative) >= l.o.MaxEntries {
 			evictBatch(l.negative, func(a, b time.Time) bool { return a.Before(b) })
 		}
-		l.negative[acct+"\x00"+pwHash] = now.Add(p.cfg.NegativeCacheTTL.D())
+		l.negative[p.negKey(acct, o.PwHash)] = now.Add(p.cfg.NegativeCacheTTL.D())
 	}
-	return ipCount, acctCount, delayN, l.lat.p95(), budget
+	f.p95 = l.lat.p95()
+	return f
+}
+
+// countAccount records the failure of the account in every scope that
+// counts it: the directory counts only a wrong password the directory
+// checked. l.mu must be held.
+func (p *Policy) countAccount(o Outcome, acct string, now time.Time, f *failureCounts) {
+	l := p.l
+	var scopes []string
+	fresh := 0
+	for _, sc := range p.scopes() {
+		if sc == ScopeDirectory && (!o.Directory || !directoryReasons[o.Reason]) {
+			continue
+		}
+		scopes = append(scopes, sc)
+		if l.acctFails[scopeKey(sc, p.profile, acct)] == nil {
+			fresh++
+		}
+	}
+	// Room for every new window of this failure first: a window just
+	// created must not be the one evicted for the next.
+	for len(l.acctFails) > 0 && len(l.acctFails)+fresh > l.o.MaxEntries {
+		evictBatch(l.acctFails, func(a, b *window) bool { return windowLast(a).Before(windowLast(b)) })
+	}
+	for _, sc := range scopes {
+		f.budget[sc] = p.accountBudget(sc, acct, now)
+		f.acct[sc] = addFailure(l.acctFails, scopeKey(sc, p.profile, acct), now, p.limit(sc).window, l.o.MaxEntries)
+	}
 }
 
 // addFailure records one failure in the window of key and returns the
@@ -1124,8 +1438,15 @@ func (p *Policy) failureDelay(delayN int, p95, elapsed time.Duration) time.Durat
 	return wait
 }
 
-// Failures returns the current failure counts of an IP and an account.
+// Failures returns the current failure counts of an IP and of an account
+// in this application.
 func (p *Policy) Failures(ip, account string) (ipCount, acctCount int) {
+	return p.FailuresIn(ScopeApp, ip, account)
+}
+
+// FailuresIn returns the current failure counts of an IP and of an
+// account in a scope.
+func (p *Policy) FailuresIn(scope, ip, account string) (ipCount, acctCount int) {
 	now := p.l.now()
 	p.l.mu.Lock()
 	defer p.l.mu.Unlock()
@@ -1133,8 +1454,8 @@ func (p *Policy) Failures(ip, account string) (ipCount, acctCount int) {
 		w.prune(now, p.cfg.IP.Window.D())
 		ipCount = len(w.ts)
 	}
-	if w := p.l.acctFails[normAccount(account)]; w != nil {
-		w.prune(now, p.cfg.Account.Window.D())
+	if w := p.l.acctFails[scopeKey(scope, p.profile, normAccount(account))]; w != nil {
+		w.prune(now, p.limit(scope).window)
 		acctCount = len(w.ts)
 	}
 	return ipCount, acctCount
@@ -1179,3 +1500,68 @@ func (p *Policy) LockIP(ip string, until time.Time, source string) { p.l.LockIP(
 
 // IPLocked delegates to the shared limiter (vdir.Guard).
 func (p *Policy) IPLocked(ip string, now time.Time) (time.Time, bool) { return p.l.IPLocked(ip, now) }
+
+// UserPage returns the policy the user page checks and counts wrong
+// passwords with: only the counters of all applications and of the
+// directory (SPEC §38.1). The page keeps its own counters for itself
+// (SPEC §20.2); cfg is the global [ratelimit].
+func (l *Limiter) UserPage(cfg config.Ratelimit) (*Policy, error) {
+	return l.Policy("", cfg)
+}
+
+// PageLocked reports the lock that closes the user page for an account
+// key: everywhere, or, for a password the directory would check, the
+// directory.
+func (p *Policy) PageLocked(account string, directory bool) (LockInfo, bool) {
+	acct := normAccount(account)
+	if !p.cfg.Enabled || acct == "" || p.allowAccts[acct] {
+		return LockInfo{}, false
+	}
+	scopes := []string{ScopeAll}
+	if directory {
+		scopes = append(scopes, ScopeDirectory)
+	}
+	now := p.l.now()
+	for _, sc := range scopes {
+		if e, ok := p.l.lockedEntry(p.l.acctLocks, TargetAccount, scopeKey(sc, "", acct), now); ok {
+			return e.info(TargetAccount), true
+		}
+	}
+	return LockInfo{}, false
+}
+
+// PageFailed counts a wrong password typed on the user page towards
+// account_total and, when the directory checked it, account_directory,
+// and locks the account when a budget is reached.
+func (p *Policy) PageFailed(account string, directory bool) {
+	acct := normAccount(account)
+	if !p.cfg.Enabled || acct == "" || p.allowAccts[acct] {
+		return
+	}
+	scopes := []string{ScopeAll}
+	if directory {
+		scopes = append(scopes, ScopeDirectory)
+	}
+	now := p.l.now()
+	counts, budgets := map[string]int{}, map[string]int{}
+	p.l.mu.Lock()
+	fresh := 0
+	for _, sc := range scopes {
+		if p.l.acctFails[scopeKey(sc, "", acct)] == nil {
+			fresh++
+		}
+	}
+	for len(p.l.acctFails) > 0 && len(p.l.acctFails)+fresh > p.l.o.MaxEntries {
+		evictBatch(p.l.acctFails, func(a, b *window) bool { return windowLast(a).Before(windowLast(b)) })
+	}
+	for _, sc := range scopes {
+		budgets[sc] = p.accountBudget(sc, acct, now)
+		counts[sc] = addFailure(p.l.acctFails, scopeKey(sc, "", acct), now, p.limit(sc).window, p.l.o.MaxEntries)
+	}
+	p.l.mu.Unlock()
+	for _, sc := range scopes {
+		if p.limit(sc).max > 0 && counts[sc] >= budgets[sc] {
+			p.l.lock(lockReq{target: TargetAccount, scope: sc, key: acct, until: now.Add(p.accountLockDuration(sc, acct, now)), source: SourceRatelimit, failures: counts[sc]})
+		}
+	}
+}

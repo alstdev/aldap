@@ -179,9 +179,13 @@ func TestAudit14_A5_ReloadKeepsLimiterState(t *testing.T) {
 	waitEvents(t, r, "window kept", events.Lock, func(e events.Record) bool { return e.Data["target"] == "account" && e.Data["key"] == "mia.moore" })
 }
 
-// Check 3: two profiles (ldaps "app", starttls "plain") on one process
-// share the account and IP counters; alternating ports gives no extra
-// guesses. Expected to pass.
+// Check 3: two profiles (ldaps "app", starttls "plain") on one process.
+// Since the owner's decision of 2026-12-20 ("Lock scope per application",
+// SPEC §38.1) a lock of the account counter closes one application only,
+// but the counter of the directory counts the wrong passwords of both
+// profiles that check them in the directory: alternating ports gives no
+// extra guesses against the directory. The address counter is shared
+// until Stage 35b. Expected to pass.
 func TestAudit14_A5_ProfilesShareCounters(t *testing.T) {
 	r := startDaemon(t, strings.Replace(audit14Config, "auto = true", "auto = false", 1))
 	a := r.ldaps(t)
@@ -190,17 +194,31 @@ func TestAudit14_A5_ProfilesShareCounters(t *testing.T) {
 		t.Fatalf("StartTLS on the plain profile: %v", err)
 	}
 	_ = a.Bind("bob.brown@test.aldap", "p1")
-	_ = b.Bind("bob.brown@test.aldap", "p2")
-	_ = a.Bind(`TEST\bob.brown`, "p3")
-	lock := waitEvents(t, r, "shared account lock", events.Lock, func(e events.Record) bool { return e.Data["target"] == "account" && e.Data["key"] == "bob.brown" })
-	if lock.Data["failures"] != float64(3) {
-		t.Errorf("lock after %v failures", lock.Data["failures"])
+	_ = a.Bind(`TEST\bob.brown`, "p2")
+	_ = a.Bind("bob.brown@test.aldap", "p3")
+	lock := waitEvents(t, r, "account lock in one application", events.Lock, func(e events.Record) bool {
+		return e.Data["target"] == "account" && e.Data["key"] == "bob.brown" && e.Data["scope"] == ratelimit.ScopeApp
+	})
+	if lock.Data["failures"] != float64(3) || lock.Data["profile"] != "app" {
+		t.Errorf("lock after %v failures in %v", lock.Data["failures"], lock.Data["profile"])
+	}
+	if err := b.Bind("bob.brown@test.aldap", "bob.brown-pass"); err != nil {
+		t.Errorf("an account locked in one application is refused in the other: %v", err)
+	}
+	// The fourth wrong password of the directory, in the other profile,
+	// locks the account in every profile that checks the directory.
+	_ = b.Bind("bob.brown@test.aldap", "p4")
+	lock = waitEvents(t, r, "account lock in the directory", events.Lock, func(e events.Record) bool {
+		return e.Data["target"] == "account" && e.Data["key"] == "bob.brown" && e.Data["scope"] == ratelimit.ScopeDirectory
+	})
+	if lock.Data["failures"] != float64(4) {
+		t.Errorf("directory lock after %v failures", lock.Data["failures"])
 	}
 	before := r.dc.Calls().UserBinds()
 	if err := b.Bind("bob.brown@test.aldap", "bob.brown-pass"); !ldap.IsErrorWithCode(err, ldap.LDAPResultInvalidCredentials) || r.dc.Calls().UserBinds() != before {
-		t.Errorf("FINDING: locked account admitted on the other profile: %v", err)
+		t.Errorf("FINDING: an account locked in the directory admitted on the other profile: %v", err)
 	}
-	// IP window: eight failures split over both ports lock the shared address.
+	// IP window: failures split over both ports lock the shared address.
 	for i := 0; i < 4; i++ {
 		_ = a.Bind(fmt.Sprintf("x%d@test.aldap", i), "p")
 		_ = b.Bind(fmt.Sprintf("y%d@test.aldap", i), "p")

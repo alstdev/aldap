@@ -970,6 +970,11 @@ End of sessions:
 - The calls of a console link are counted the same way, and so are the calls
   of the user page that check a password, a 2FA code or the code of a link. The page and the
   panel count apart: a lock in one does not lock the other.
+- A wrong password on the user page also counts in the core against the counters of the account
+  in all applications (`account_total`) and, for a password checked in the directory, in the
+  directory (`account_directory`, docs/security.md); while either locks the account, the page
+  refuses the sign-in like a locked one. Wrong 2FA codes and the admin console do not count
+  there.
 - With `[store]` the counters and locks are kept in the store and survive a restart. A stored
   counter is named by a keyed MAC of the app, the target and the name or address; the name and
   the address are only in its encrypted value. Without `[store]`, or while the store is locked,

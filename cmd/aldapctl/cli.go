@@ -306,9 +306,9 @@ func cmdLocks(s *session, _ []string) error {
 		return nil
 	}
 	tw := table(s.out())
-	fmt.Fprintln(tw, "TARGET\tKEY\tUNTIL\tREMAINING\tFAILURES\tSOURCE\tPROFILE\tREASON")
+	fmt.Fprintln(tw, "TARGET\tKEY\tUNTIL\tREMAINING\tFAILURES\tSOURCE\tSCOPE\tPROFILE\tREASON")
 	for _, l := range locks {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\n", l.Target, l.Key, fmtTime(l.Until), fmtDur(l.Until.Sub(s.app.now())), l.Failures, l.Source, dash(l.Profile), dash(l.Reason))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\t%s\n", l.Target, l.Key, fmtTime(l.Until), fmtDur(l.Until.Sub(s.app.now())), l.Failures, l.Source, dash(l.Scope), dash(l.Profile), dash(l.Reason))
 	}
 	return tw.Flush()
 }

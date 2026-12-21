@@ -36,15 +36,16 @@ components:
         count: { type: integer, description: "confirm and conflict of the panel calls of custom fields: the number of entries with a value, or in the way of the change" }
     Lock:
       type: object
-      required: [target, key, until, source]
+      required: [target, key, scope, until, source]
       properties:
         target: { type: string, enum: [ip, account] }
         key: { type: string }
+        scope: { type: string, enum: [app, all, directory], description: "where the lock closes sign-in: one application (profile), every application and the user page, or every application whose passwords the directory checks" }
         until: { type: string, format: date-time }
         failures: { type: integer }
         source: { type: string, enum: [ratelimit, ids, api, honeytoken] }
         reason: { type: string }
-        profile: { type: string }
+        profile: { type: string, description: "the application of a lock with scope app; the profile an address lock was triggered in" }
     LockRequest:
       type: object
       required: [target, key]

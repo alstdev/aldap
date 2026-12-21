@@ -356,7 +356,9 @@ func cooldownKey(r events.Record) string {
 	case events.AttackStart, events.AttackSummary, events.AttackEnd:
 		return attackID(r)
 	case events.Lock, events.Unlock:
-		return get("target") + ":" + get("key")
+		// A lock of one application and a lock everywhere are two
+		// incidents (SPEC §38.3).
+		return get("target") + ":" + get("key") + ":" + get("scope") + ":" + get("profile")
 	case events.UpstreamDown, events.UpstreamUp:
 		return r.Upstream + " " + get("server")
 	case events.CertExpiring, events.CertRenewed:

@@ -126,6 +126,7 @@ func (v Validator) Validate(c *Config) *Report {
 	validateServiceRefusal(c, rep)
 	validateIncludeDisabled(c, rep)
 	warnUserFields(c, rep)
+	explainLockScope(c, rep)
 	validateConsole(c, rep)
 	c.Privacy.validate("privacy", rep)
 	if c.Server.Mode != "vault" && c.Server.Mode != "standalone" && c.Privacy != DefaultPrivacy() {
@@ -422,11 +423,17 @@ func (r *Ratelimit) validate(path string, rep *Report) {
 	atLeast(rep, path+".ip.search_rps", r.IP.SearchRPS, 1)
 	atLeast(rep, path+".ip.search_burst", r.IP.SearchBurst, 1)
 	atLeast(rep, path+".account.max_failures", r.Account.MaxFailures, 1)
-	if r.Account.MaxFailures >= 5 {
-		rep.warnf(path+".account.max_failures", "%d may reach the directory lockout threshold; keep it below", r.Account.MaxFailures)
-	}
 	positive(rep, path+".account.window", r.Account.Window)
 	positive(rep, path+".account.lock_duration", r.Account.LockDuration)
+	atLeast(rep, path+".account_total.max_failures", r.AccountTotal.MaxFailures, 1)
+	positive(rep, path+".account_total.window", r.AccountTotal.Window)
+	positive(rep, path+".account_total.lock_duration", r.AccountTotal.LockDuration)
+	atLeast(rep, path+".account_directory.max_failures", r.AccountDirectory.MaxFailures, 1)
+	if r.AccountDirectory.MaxFailures >= DirectoryLockoutWarn {
+		rep.warnf(path+".account_directory.max_failures", "%d may reach the directory lockout threshold; keep it below", r.AccountDirectory.MaxFailures)
+	}
+	positive(rep, path+".account_directory.window", r.AccountDirectory.Window)
+	positive(rep, path+".account_directory.lock_duration", r.AccountDirectory.LockDuration)
 	positive(rep, path+".delay.base", r.Delay.Base)
 	positive(rep, path+".delay.max", r.Delay.Max)
 	if r.Delay.Base > r.Delay.Max {
@@ -1153,9 +1160,6 @@ func (r *RatelimitPatch) validate(path string, rep *Report) {
 		if p != nil {
 			atLeast(rep, path+k, *p, 1)
 		}
-	}
-	if r.Account.MaxFailures != nil && *r.Account.MaxFailures >= 5 {
-		rep.warnf(path+".account.max_failures", "%d may reach the directory lockout threshold; keep it below", *r.Account.MaxFailures)
 	}
 	for k, p := range map[string]*Duration{
 		".ip.window": r.IP.Window, ".ip.lock_duration": r.IP.LockDuration,

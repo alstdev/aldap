@@ -189,7 +189,7 @@ func newFakeCore() *fakeCore {
 		overview: sampleOverview(), held: map[string]core.HeldSnapshot{},
 		users: sampleUsers(), cards: map[string]core.UserCard{dnKoval: sampleCard()}, blocks: sampleBlocks(),
 		locks: []core.Lock{
-			{Target: core.TargetAccount, Key: "o.koval", Until: day(12, 10, 10, 46), Failures: 10, Source: "auto", Profile: "chat"},
+			{Target: core.TargetAccount, Key: "o.koval", Until: day(12, 10, 10, 46), Failures: 10, Source: "auto", Profile: "chat", Scope: core.ScopeApp},
 			{Target: core.TargetIP, Key: "203.0.113.24", Until: day(12, 10, 11, 15), Source: "ids", Reason: "spray"},
 		},
 		events: sampleOverview().Events, apps: sampleApps(), settings: sampleSettings(),

@@ -163,6 +163,7 @@ func (s *Server) handleProfiles(w http.ResponseWriter, _ *http.Request, _ *call)
 type lock struct {
 	Target   string    `json:"target"`
 	Key      string    `json:"key"`
+	Scope    string    `json:"scope"`
 	Until    time.Time `json:"until"`
 	Failures int       `json:"failures"`
 	Source   string    `json:"source"`
@@ -171,7 +172,7 @@ type lock struct {
 }
 
 func lockOf(l ratelimit.LockInfo) lock {
-	return lock{Target: l.Target, Key: l.Key, Until: l.Until.UTC(), Failures: l.Failures, Source: l.Source, Reason: l.Reason, Profile: l.Profile}
+	return lock{Target: l.Target, Key: l.Key, Scope: l.Scope, Until: l.Until.UTC(), Failures: l.Failures, Source: l.Source, Reason: l.Reason, Profile: l.Profile}
 }
 
 func (s *Server) handleLocks(w http.ResponseWriter, _ *http.Request, _ *call) {

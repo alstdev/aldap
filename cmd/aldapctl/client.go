@@ -405,6 +405,7 @@ type lockView struct {
 	Source   string    `json:"source"`
 	Reason   string    `json:"reason,omitempty"`
 	Profile  string    `json:"profile,omitempty"`
+	Scope    string    `json:"scope,omitempty"`
 }
 
 type indicatorView struct {

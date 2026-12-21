@@ -379,6 +379,13 @@ func (d *daemon) profileUpstream(pcfg *config.Profile) *config.Upstream {
 	return d.cfg.Upstreams[pcfg.Upstream]
 }
 
+// checksDirectory reports whether the directory checks the user
+// passwords of the profile: the account_directory lock closes it
+// (SPEC §38.1).
+func checksDirectory(p *config.Profile) bool {
+	return p.Mode == "proxy" && p.Auth == "upstream"
+}
+
 func (d *daemon) buildProfile(name string, pcfg *config.Profile) (*servedProfile, error) {
 	up, err := d.profileSearcher(name, pcfg)
 	if err != nil {
@@ -400,6 +407,7 @@ func (d *daemon) buildProfile(name string, pcfg *config.Profile) (*servedProfile
 	if err != nil {
 		return nil, fmt.Errorf("profile.%s: %w", name, err)
 	}
+	guard.SetDirectory(pcfg.Mode == "proxy", checksDirectory(pcfg))
 	honeyLock := d.cfg.Intrusion.Honeytoken.LockDuration.D()
 	if !d.cfg.Intrusion.Honeytoken.Enabled {
 		honeyLock = 0
@@ -766,9 +774,11 @@ func (d *daemon) certLoop(ctx context.Context, m *tlsutil.Manager) {
 func (d *daemon) sweepLoop(ctx context.Context) {
 	t := time.NewTicker(sweepInterval)
 	defer t.Stop()
-	window := d.cfg.Ratelimit.IP.Window.D()
-	if w := d.cfg.Ratelimit.Account.Window.D(); w > window {
-		window = w
+	window := d.cfg.Ratelimit.MaxWindow()
+	for _, p := range d.cfg.Profiles {
+		if w := d.cfg.Ratelimit.With(p.Ratelimit).MaxWindow(); w > window {
+			window = w
+		}
 	}
 	for {
 		select {

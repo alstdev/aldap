@@ -216,8 +216,10 @@ Checks inside a session of the page (the current password, a 2FA code) that fail
 `web_login_fail` too.
 
 `account` of `web_login_fail` is the name as typed into the form. Failed sign-ins of the web
-applications are counted apart from the LDAP limits: `web_blocked` never comes with a `lock` event
-and does not stop a bind.
+applications are counted apart from the LDAP limits of one application: `web_blocked` does not
+stop a bind. A wrong password on the user page also counts against the account counters of all
+applications and of the directory (`account_total`, `account_directory`, docs/security.md); a lock
+of those comes as a `lock` event with `scope = "all"` or `"directory"` and closes the page too.
 
 | `event` | level | `data` |
 |---|---|---|

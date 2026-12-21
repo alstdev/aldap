@@ -34,8 +34,8 @@ Before any template runs, the record passes `scrub` (`internal/notify/privacy.go
 | Event | Data kept |
 |---|---|
 | `attack_start`, `attack_summary`, `attack_end` | `kind`, `attack_id`, `accounts_count`, `failures`, `rate_per_min`, `first_seen`, `last_seen`, `sources_count` |
-| `lock` | `target` (`account` or `ip`), `until`, `source`, `failures` |
-| `unlock` | `target`, `source` |
+| `lock` | `target` (`account` or `ip`), `scope` (`app`, `all`, `directory`), `profile` (with `scope = "app"`), `until`, `source`, `failures` |
+| `unlock` | `target`, `scope`, `profile`, `source` |
 | `lockdown` | `state`, `source` |
 | `upstream_down`, `upstream_up` | `server`, `state`, `reason`, `consecutive`, `class`, `reason_code`, `ad_data` |
 | `upstream_service_bind_suspended` | `server`, `reason_code`, `ad_data` |
@@ -118,7 +118,7 @@ A message with the same (channel, event type, key) as one delivered less than `c
 | Event | Key |
 |---|---|
 | `attack_*` | `data.attack_id` |
-| `lock` / `unlock` | `data.target` + `data.key` |
+| `lock` / `unlock` | `data.target` + `data.key` + `data.scope` + `data.profile` |
 | `upstream_down` / `upstream_up` | upstream + `data.server` |
 | `cert_expiring` / `cert_renewed` | profile + `data.subject` |
 | `honeytoken` | `data.account` + client IP |

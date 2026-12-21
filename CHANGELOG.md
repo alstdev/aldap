@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.57.0]
+- Stage 35a: three counters of wrong passwords for an account (SPEC §38.1). `ratelimit.account.*` now counts the wrong passwords of an account in one application, and its lock closes that application only; the other applications of the person keep working. **Changed meaning:** an existing value of `account.max_failures` is accepted with the new meaning; `aldap check` explains the change until the file sets a key of the new sections.
+- New keys, global only: `ratelimit.account_total.*` (10 wrong passwords in 10 minutes in all applications and on the user page lock all of them for 15 minutes) and `ratelimit.account_directory.*` (4 wrong directory passwords in 10 minutes in all applications that check the directory password lock all of them for 35 minutes). The warning of `aldap check` about the directory lockout moved from `account.max_failures` to `account_directory.max_failures`.
+- Events: `lock`, `unlock` and `bind_blocked` carry `scope` (`app`, `all`, `directory`) and, for one application, `profile`; notifications keep both. `GET /v1/locks` gives `scope`.
+- The console shows where each lock applies on «Locks» and on the card of a user; the card has one button that removes every lock of the account. `aldapctl locks` has the column `SCOPE`.
+- A successful sign-in clears the counter of its application only. The negative cache is kept per application.
+
 ## [0.56.0]
 - Stage 34f: the settings pages show every key (SPEC §33.10). «Configuration of the service» and the page of an application list every key, set or not, with its value, where it comes from and a short hint of what it means; a key with no value is «Not set», a secret «Set» or «Not set». Each table of «Configuration of the service» has its hint too.
 - Without the permission of the server a key of secrets, files of secrets or trap accounts on the page of an application shows its name and hint only, the same whether it is set or not.

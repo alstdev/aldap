@@ -379,6 +379,21 @@ func (d *Directory) refusalHashes() int {
 	return 1
 }
 
+// directoryFallback checks the password of an account without an own
+// password in the directory: in the transition period, or to capture it.
+// The directory lock keeps the password from the directory; the refusal
+// looks like that of an unknown name (SPEC §18.1, §38.1).
+func (d *Directory) directoryFallback(ctx context.Context, b *bindCtx, u *replicaUser, password []byte) listener.Result {
+	if d.o.Guard.DirectoryLocked(b.key) {
+		b.blocked = &ratelimit.Verdict{Reason: ratelimit.ReasonAccountLocked, Code: ldap.LDAPResultInvalidCredentials, Stay: true, Scope: ratelimit.ScopeDirectory}
+		return invalidCredentials
+	}
+	if d.inTransition() {
+		return d.transitionBind(ctx, b, u, password)
+	}
+	return d.captureBind(ctx, b, u, password)
+}
+
 // localPassword checks the own password of a resolved account and, with
 // second_factor = "totp", the code after it (SPEC §19.3). The password is
 // checked before the code: a wrong password does not spend a code.
@@ -408,10 +423,8 @@ func (d *Directory) localPassword(ctx context.Context, b *bindCtx, u *replicaUse
 		return res
 	}
 	switch {
-	case out == vault.NoPassword && !withTOTP && d.inTransition():
-		return d.transitionBind(ctx, b, u, password)
-	case out == vault.NoPassword && !withTOTP && d.capturing(u):
-		return d.captureBind(ctx, b, u, password)
+	case out == vault.NoPassword && !withTOTP && (d.inTransition() || d.capturing(u)):
+		return d.directoryFallback(ctx, b, u, password)
 	case out == vault.NoPassword:
 		return d.localRefuse(ctx, b, password, upstream.ReasonNoLocalPassword)
 	case out != vault.OK:
@@ -546,6 +559,7 @@ func (d *Directory) transitionBind(ctx context.Context, b *bindCtx, u *replicaUs
 		b.reason = upstream.ReasonNoLocalPassword
 		return invalidCredentials
 	}
+	b.directory = true
 	if err := d.up.UserBind(ctx, u.up, string(password)); err != nil {
 		return d.bindError(b, err)
 	}
@@ -564,6 +578,7 @@ func (d *Directory) capturing(u *replicaUser) bool {
 // negative cache, lockdown and the access state have been applied before.
 // The password exists in memory only for the check.
 func (d *Directory) captureBind(ctx context.Context, b *bindCtx, u *replicaUser, password []byte) listener.Result {
+	b.directory = true
 	err := d.o.Local.Capture.Capture(ctx, &u.acct, password, d.rules.Name)
 	switch {
 	case errors.Is(err, ErrNotCaptured):

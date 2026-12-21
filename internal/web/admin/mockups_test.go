@@ -311,15 +311,15 @@ func TestUsers_MatchesMockup(t *testing.T) {
 var userDiff = map[string]struct{ mockup, page []string }{
 	"en": {
 		mockup: []string{"/ Olena Koval", "Olena Koval", "Olena Koval", "o.koval Temporary lock until 10:46",
-			"Until 10:46, after 10 failed sign-ins. Last address: 198.51.100.7 A temporary lock ends by itself."},
+			"Until 10:46, after 10 failed sign-ins. Last address: 198.51.100.7 In the application chat A temporary lock ends by itself."},
 		page: []string{"/ o.koval", "o.koval", "o.koval", "o.koval@example.org Temporary lock until 10:46",
-			"Until 10:46, after 10 failed sign-ins. A temporary lock ends by itself.", "Skip to content"},
+			"Until 10:46, after 10 failed sign-ins. In the application chat A temporary lock ends by itself.", "Skip to content"},
 	},
 	"uk": {
 		mockup: []string{"/ Olena Koval", "Olena Koval", "Olena Koval", "o.koval Тимчасове блокування до 10:46",
-			"До 10:46, після 10 невдалих входів. Остання адреса: 198.51.100.7 Тимчасове блокування минає саме."},
+			"До 10:46, після 10 невдалих входів. Остання адреса: 198.51.100.7 У застосунку chat Тимчасове блокування минає саме."},
 		page: []string{"/ o.koval", "o.koval", "o.koval", "o.koval@example.org Тимчасове блокування до 10:46",
-			"До 10:46, після 10 невдалих входів. Тимчасове блокування минає саме.", "Перейти до вмісту"},
+			"До 10:46, після 10 невдалих входів. У застосунку chat Тимчасове блокування минає саме.", "Перейти до вмісту"},
 	},
 }
 
