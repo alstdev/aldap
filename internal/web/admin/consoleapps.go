@@ -2,6 +2,7 @@ package admin
 
 import (
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -475,7 +476,10 @@ type appEditView struct {
 	SecretInFile bool
 	// Passwords are the passwords an application that checks them itself
 	// takes; nil for any other application.
-	Passwords  *passwordsView
+	Passwords *passwordsView
+	// Inactive is the lock for inactivity of the application; nil where
+	// the console does not set it.
+	Inactive   *appInactiveView
 	Errors     map[string]string
 	FirstError string
 	Alert      string
@@ -534,13 +538,14 @@ func consoleValues(a *core.ConsoleApp) map[string]string {
 // editPage writes the form of the values over an application of the
 // file. sent holds the values a refused form carried.
 func (h *Handler) editPage(w http.ResponseWriter, base *panelPage, a *core.AppPage, sent *core.AppValues, errs map[string]string, status int) {
-	h.editPageAge(w, base, a, sent, "", errs, status)
+	h.editPageTyped(w, base, a, sent, nil, errs, status)
 }
 
-// editPageAge writes the form of the values over an application of the
-// file; age is the age of the passwords of the application as it was
-// typed, "" for the value of sent or in force.
-func (h *Handler) editPageAge(w http.ResponseWriter, base *panelPage, a *core.AppPage, sent *core.AppValues, age string, errs map[string]string, status int) {
+// editPageTyped writes the form of the values over an application of the
+// file; typed holds the fields of days as they were typed (the age of
+// the passwords of the application, the lock for inactivity), the others
+// take the value of sent or in force.
+func (h *Handler) editPageTyped(w http.ResponseWriter, base *panelPage, a *core.AppPage, sent *core.AppValues, typed map[string]string, errs map[string]string, status int) {
 	c := a.Console
 	heading := orName(a.Title, a.Name)
 	p := appEditView{panelPage: base, Name: a.Name, Back: appHref(a.Name), SecretInFile: c.SecretInFile, Errors: errs}
@@ -572,12 +577,15 @@ func (h *Handler) editPageAge(w http.ResponseWriter, base *panelPage, a *core.Ap
 		p.Second, p.SecondFactor = &v, on
 	}
 	if c.Passwords {
-		p.Passwords = p.passwordsOf(file, stored, *sent, age)
+		p.Passwords = p.passwordsOf(file, stored, *sent, typed[fAppAge])
+	}
+	if c.Inactivity {
+		p.Inactive = p.inactiveOf(file, stored, *sent, typed)
 	}
 	if errs[fieldConfig] != "" {
 		p.Alert = errs[fieldConfig]
 	}
-	for _, f := range []string{fTitle, fGroup, fSecond, fPassword, fAppPassword, fAppAge} {
+	for _, f := range []string{fTitle, fGroup, fSecond, fPassword, fAppPassword, fAppAge, fInactiveAfter, fInactiveWarning, fInactiveRestore} {
 		if errs[f] != "" {
 			p.FirstError = f
 			break
@@ -686,33 +694,18 @@ func (h *Handler) consoleSave(w http.ResponseWriter, r *http.Request, p *panelPa
 func (h *Handler) fileSave(w http.ResponseWriter, r *http.Request, p *panelPage, a *core.AppPage) {
 	c := a.Console
 	file := valuesOr(c.File)
-	title := strings.TrimSpace(r.PostForm.Get(fTitle))
-	req := core.AppValues{Title: &title}
-	if !c.GroupFixed {
-		g := strings.TrimSpace(r.PostForm.Get(fGroup))
-		req.Group = &g
-	}
-	if c.TOTP {
-		on := r.PostForm.Get(fSecond) != ""
-		req.SecondFactor = &on
-	}
-	age := ""
-	if c.Passwords {
-		var ok bool
-		if age, ok = passwordsFrom(r, &req); !ok {
-			h.Fail(w, r, http.StatusBadRequest)
-			return
-		}
-	}
-	reset := r.PostForm.Get("reset")
-	if !resetValue(reset, &req, file, c.Passwords) {
+	req, typed, errs, ok := p.fileValues(r, &c, file)
+	if !ok {
 		h.Fail(w, r, http.StatusBadRequest)
 		return
 	}
-	if reset == fAppAge {
-		age = ""
+	reset := r.PostForm.Get("reset")
+	if !resetValue(reset, &req, file, c.Passwords, c.Inactivity) {
+		h.Fail(w, r, http.StatusBadRequest)
+		return
 	}
-	errs := map[string]string{}
+	delete(typed, reset)
+	delete(errs, reset)
 	if t := strOr(req.Title); t == "" || !oneLine(t, maxAppTitle) {
 		errs[fTitle] = p.T("capp.error.title")
 	}
@@ -723,7 +716,7 @@ func (h *Handler) fileSave(w http.ResponseWriter, r *http.Request, p *panelPage,
 		errs[fAppAge] = p.T("capp.error.app_password_max_age", "max", p.Num(appAgeMaxDays))
 	}
 	if len(errs) > 0 {
-		h.editPageAge(w, p, a, &req, age, errs, http.StatusUnprocessableEntity)
+		h.editPageTyped(w, p, a, &req, typed, errs, http.StatusUnprocessableEntity)
 		return
 	}
 	switch h.run(w, r, p, appHref(a.Name), func() error {
@@ -739,14 +732,46 @@ func (h *Handler) fileSave(w http.ResponseWriter, r *http.Request, p *panelPage,
 	case done:
 		web.Redirect(w, withNotice(appHref(a.Name), "app-saved"))
 	case invalid:
-		h.editPageAge(w, p, a, &req, age, errs, http.StatusUnprocessableEntity)
+		h.editPageTyped(w, p, a, &req, typed, errs, http.StatusUnprocessableEntity)
 	case answered:
 	}
 }
 
+// fileValues reads the form of an application of the file: the values,
+// what was typed and the errors found so far; false for a form the page
+// does not send.
+func (p *panelPage) fileValues(r *http.Request, c *core.AppConsole, file core.AppValues) (req core.AppValues, typed, errs map[string]string, ok bool) {
+	title := strings.TrimSpace(r.PostForm.Get(fTitle))
+	req = core.AppValues{Title: &title}
+	if !c.GroupFixed {
+		g := strings.TrimSpace(r.PostForm.Get(fGroup))
+		req.Group = &g
+	}
+	if c.TOTP {
+		on := r.PostForm.Get(fSecond) != ""
+		req.SecondFactor = &on
+	}
+	typed, errs = map[string]string{}, map[string]string{}
+	if c.Passwords {
+		age, ok := passwordsFrom(r, &req)
+		if !ok {
+			return req, nil, nil, false
+		}
+		typed[fAppAge] = age
+	}
+	if c.Inactivity {
+		in, ok := p.inactiveFrom(r, &req, overValues(file, valuesOr(c.Stored)), errs)
+		if !ok {
+			return req, nil, nil, false
+		}
+		maps.Copy(typed, in)
+	}
+	return req, typed, errs, true
+}
+
 // resetValue returns one value of req to that of the file; false for a
 // field the form has no such button for.
-func resetValue(field string, req *core.AppValues, file core.AppValues, passwords bool) bool {
+func resetValue(field string, req *core.AppValues, file core.AppValues, passwords, inactivity bool) bool {
 	switch field {
 	case "":
 	case fTitle:
@@ -764,6 +789,11 @@ func resetValue(field string, req *core.AppValues, file core.AppValues, password
 			return false
 		}
 		resetPasswords(field, req, file)
+	case fInactiveAfter, fInactiveWarning, fInactiveRestore:
+		if !inactivity {
+			return false
+		}
+		resetInactive(field, req, file)
 	default:
 		return false
 	}
@@ -861,12 +891,14 @@ type consoleCard struct {
 	// Console: an application created in the console; else one of the
 	// file the console may change.
 	Console bool
-	// Editable: the file lets the console change it now. Passwords: the
-	// change takes the passwords of the application too.
-	Editable  bool
-	Passwords bool
-	Edit      string
-	Export    string
+	// Editable: the file lets the console change it now. Passwords and
+	// Inactivity: the change takes the passwords of the application and
+	// its lock for inactivity too.
+	Editable   bool
+	Passwords  bool
+	Inactivity bool
+	Edit       string
+	Export     string
 	// Created says who created it and when.
 	Created string
 	// Unapplied says why an application of the console does not apply.
@@ -881,7 +913,7 @@ func cardOf(p *panelPage, a *core.AppPage) *consoleCard {
 		if !c.Editable || !p.Admin() {
 			return nil
 		}
-		return &consoleCard{Editable: true, Passwords: c.Passwords, Edit: pathAppEdit + "?" + url.Values{"name": {a.Name}}.Encode()}
+		return &consoleCard{Editable: true, Passwords: c.Passwords, Inactivity: c.Inactivity, Edit: pathAppEdit + "?" + url.Values{"name": {a.Name}}.Encode()}
 	}
 	card := &consoleCard{Console: true, Editable: c.Editable && p.Admin(),
 		Export: pathAppExport + "?" + url.Values{"name": {a.Name}}.Encode()}

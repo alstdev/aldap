@@ -8,13 +8,16 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
+	"aldap/internal/api"
 	"aldap/internal/config"
 	"aldap/internal/events"
 	"aldap/internal/inactivity"
 	"aldap/internal/store"
+	"aldap/internal/vault"
 	"aldap/internal/vdir"
 )
 
@@ -45,6 +48,88 @@ func inactiveLimits(cfg *config.Config) inactivity.Limits {
 	return l
 }
 
+// inactiveConfig is cfg with the values the console keeps for the lock
+// for inactivity; false while they cannot be read (the store is locked).
+func (v *vaultState) inactiveConfig(cfg *config.Config) (*config.Config, bool) {
+	if v.pw == nil || !cfg.ConsoleMayEditGroup(config.GroupPolicy) {
+		return cfg, true
+	}
+	o, err := v.pw.PolicyOverride()
+	if err != nil {
+		return cfg, false
+	}
+	return withInactiveOverride(cfg, o), true
+}
+
+// withInactiveOverride returns cfg with the stored values of the lock for
+// inactivity on top of [vault.policy] (SPEC §34.5), as a copy: cfg does
+// not change. The caller checks that the console may change the group
+// policy.
+func withInactiveOverride(cfg *config.Config, o vault.PolicyOverride) *config.Config {
+	if o.InactiveLockAfter == nil && o.AppInactiveAfter == nil && o.InactiveWarning == nil {
+		return cfg
+	}
+	c := *cfg
+	p := &c.Vault.Policy
+	if s := o.InactiveLockAfter; s != nil {
+		p.InactiveLockAfter = config.Duration(time.Duration(*s) * time.Second)
+	}
+	if s := o.AppInactiveAfter; s != nil {
+		p.AppInactiveAfter = config.Duration(time.Duration(*s) * time.Second)
+	}
+	if s := o.InactiveWarning; s != nil {
+		p.InactiveWarning = config.InactiveWarningText(*s)
+	}
+	return &c
+}
+
+// inactivityView is the lock for inactivity in the settings: the stored
+// values are in force while the console may change the group policy.
+func inactivityView(cfg *config.Config, stored vault.PolicyOverride) api.InactivitySettings {
+	eff := cfg
+	if cfg.ConsoleMayEditGroup(config.GroupPolicy) {
+		eff = withInactiveOverride(cfg, stored)
+	}
+	warning := func(c *config.Config) int64 { return seconds(c.Vault.Policy.InactiveWarningOf()) }
+	return api.InactivitySettings{
+		ConfiguredAccountS: seconds(cfg.Vault.Policy.InactiveLockAfter.D()), ConfiguredAppS: seconds(cfg.Vault.Policy.AppInactiveAfter.D()),
+		ConfiguredWarningS: warning(cfg),
+		AccountS:           seconds(eff.Vault.Policy.InactiveLockAfter.D()), AppS: seconds(eff.Vault.Policy.AppInactiveAfter.D()), WarningS: warning(eff),
+		MinS: seconds(config.InactiveMin), MaxS: seconds(config.InactiveMax),
+		MinWarningS: seconds(config.InactiveWarningMin), MaxWarningS: seconds(config.InactiveWarningMax),
+	}
+}
+
+// checkInactivitySettings checks the stored lock for inactivity as aldap
+// check does (in seconds, so that no value overflows a time.Duration):
+// the bounds, a warning shorter than each limit in force, and the copy
+// each application under a rule needs.
+func checkInactivitySettings(cfg *config.Config, o vault.PolicyOverride) error {
+	limit := func(key string, s *int64, lo, hi time.Duration) error {
+		if s == nil || *s == 0 || (*s >= seconds(lo) && *s <= seconds(hi)) {
+			return nil
+		}
+		return fmt.Errorf("%w: vault.policy.%s: must be 0 (off) or between %d and %d seconds", api.ErrBadRequest, key, seconds(lo), seconds(hi))
+	}
+	for _, k := range []struct {
+		key    string
+		s      *int64
+		lo, hi time.Duration
+	}{
+		{"inactive_lock_after", o.InactiveLockAfter, config.InactiveMin, config.InactiveMax},
+		{"app_inactive_after", o.AppInactiveAfter, config.InactiveMin, config.InactiveMax},
+		{"inactive_warning", o.InactiveWarning, config.InactiveWarningMin, config.InactiveWarningMax},
+	} {
+		if err := limit(k.key, k.s, k.lo, k.hi); err != nil {
+			return err
+		}
+	}
+	if err := withInactiveOverride(cfg, o).CheckInactive(); err != nil {
+		return fmt.Errorf("%w: %v", api.ErrBadRequest, err) //nolint:errorlint // one sentinel, the cause as text
+	}
+	return nil
+}
+
 // newInactive returns the lock for inactivity of vault and standalone
 // mode (nil otherwise) and the channel that asks for a pass.
 func newInactive(cfg *config.Config, st *store.Store) (*inactivity.Tracker, chan struct{}) {
@@ -63,11 +148,16 @@ func (v *vaultState) configureInactive(cfg *config.Config) {
 	v.noteInactive()
 }
 
-// noteInactive records the limits in force: after the start, an unlock
-// and a reload. While the store is locked the limits seen last stay.
+// noteInactive records the limits in force: after the start, an unlock,
+// a reload and a change in the console. While the store is locked the
+// limits seen last stay.
 func (v *vaultState) noteInactive() {
 	cfg := v.inactiveCfg.Load()
 	if v.inactive == nil || cfg == nil {
+		return
+	}
+	cfg, ok := v.inactiveConfig(cfg)
+	if !ok {
 		return
 	}
 	if err := v.inactive.Note(inactiveLimits(cfg)); err != nil && !errors.Is(err, store.ErrLocked) {
@@ -122,9 +212,10 @@ func (d *daemon) inactiveLoop(ctx context.Context) {
 }
 
 // inactiveAccounts lists the accounts of every copy with their profiles,
-// their last action and whether they are exempt; false while a copy is
-// missing (nobody's activity is known then).
-func (v *vaultState) inactiveAccounts() ([]inactivity.Account, bool) {
+// their last action and whether they are exempt; only, when set, keeps
+// that account alone. false while a copy is missing (nobody's activity is
+// known then).
+func (v *vaultState) inactiveAccounts(only string) ([]inactivity.Account, bool) {
 	var copies map[string]seenAccount
 	var ok bool
 	if v.own != nil {
@@ -142,6 +233,9 @@ func (v *vaultState) inactiveAccounts() ([]inactivity.Account, bool) {
 	service := v.serviceAccounts()
 	out := make([]inactivity.Account, 0, len(copies))
 	for key, s := range copies {
+		if only != "" && key != only {
+			continue
+		}
 		a := inactivity.Account{Key: key, Name: accountName(s), Profiles: s.profiles}
 		if dn := service[s.upstream]; dn != "" && canonDN(s.acct.DN) == dn {
 			a.Exempt = true
@@ -192,7 +286,7 @@ func (v *vaultState) sweepInactive() {
 	if v.inactive == nil || v.st.Locked() {
 		return
 	}
-	accounts, ok := v.inactiveAccounts()
+	accounts, ok := v.inactiveAccounts("")
 	if !ok {
 		return
 	}

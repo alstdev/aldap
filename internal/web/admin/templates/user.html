@@ -22,7 +22,8 @@
 {{template "account-block" .}}
 </section>
 {{template "card-locks" .}}
-{{template "card-data" .}}
+{{if .Inactivity}}{{template "card-inactivity" .}}
+{{end}}{{template "card-data" .}}
 {{if .Console}}{{template "card-console" .}}
 {{end}}{{if and .Vault (not .Left)}}{{template "card-password" .}}
 {{if not .Console}}{{template "card-app" .}}{{end}}{{end}}{{if .AppPasswords}}{{template "card-app-passwords" .}}

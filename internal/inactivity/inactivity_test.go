@@ -23,11 +23,14 @@ type fixture struct {
 	st           *store.Store
 	now          time.Time
 	tr           *Tracker
+	// horizon is the horizon of the states: ByWarning unless a test
+	// sets its own.
+	horizon time.Duration
 }
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	f := &fixture{dir: filepath.Join(t.TempDir(), "store"), now: time.Date(2026, 3, 1, 9, 0, 0, 0, time.UTC)}
+	f := &fixture{dir: filepath.Join(t.TempDir(), "store"), now: time.Date(2026, 3, 1, 9, 0, 0, 0, time.UTC), horizon: ByWarning}
 	f.half1, f.half2 = make([]byte, 32), make([]byte, 32)
 	for i := range f.half1 {
 		f.half1[i], f.half2[i] = byte(i), byte(100+i)

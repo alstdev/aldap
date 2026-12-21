@@ -47,6 +47,16 @@ const ReasonTOTPRequired = "totp_required"
 // ErrPassword reports a wrong current password of a signed-in user.
 var ErrPassword = errors.New("webapi: the current password is not valid")
 
+// Refusals of the return of access on the user page (SPEC §34.4).
+var (
+	// ErrRestoreByAdmin: only an operator or an administrator gives
+	// access to this application back.
+	ErrRestoreByAdmin = errors.New("webapi: access to this application is given back by IT")
+	// ErrNoTOTP: the return of access needs a 2FA code and the account
+	// has no 2FA connected.
+	ErrNoTOTP = errors.New("webapi: a 2FA code is needed and 2FA is not connected")
+)
+
 // PortalInfo is what the user page shows before a session exists.
 type PortalInfo struct {
 	OrgName         string `json:"org_name"`
@@ -153,6 +163,22 @@ type PortalAccount struct {
 	// set by an administrator: where each applies and until when, never
 	// the addresses, the number of attempts or the reason (SPEC §38.3).
 	Locks []PortalLock `json:"locks,omitempty"`
+	// Inactivity is the lock for inactivity of the account and of its
+	// access to applications (SPEC §34.3): set or coming, with the date
+	// and who gives access back.
+	Inactivity []PortalInactive `json:"inactivity,omitempty"`
+}
+
+// PortalInactive is a lock for inactivity as the person sees it: Profile
+// (named Title) is empty for the whole account; Locked tells a lock set,
+// else the lock comes at Date. Restore is who gives access to the
+// application back: self (the person with a 2FA code) or admin.
+type PortalInactive struct {
+	Profile string    `json:"profile,omitempty"`
+	Title   string    `json:"title,omitempty"`
+	Locked  bool      `json:"locked"`
+	Date    time.Time `json:"date"`
+	Restore string    `json:"restore,omitempty"`
 }
 
 // PortalLock is a lock of the account as the person sees it.
@@ -224,6 +250,11 @@ type Portal interface {
 	// invalid.
 	PortalDetails(ctx context.Context, key, password, code string, fields map[string][]string, version *int64) error
 	PortalAppPasswords
+	// PortalRestoreAccess gives the access of the signed-in person to the
+	// application profile back after a lock for inactivity, with a code
+	// of 2FA (SPEC §34.4): ErrRestoreByAdmin, ErrNoTOTP, ErrCode, or
+	// api.ErrNotFound when it is not locked.
+	PortalRestoreAccess(ctx context.Context, key, profile, code string) error
 }
 
 // PortalLoginRequest is the first step of the sign-in form.
@@ -730,6 +761,10 @@ func (s *Server) userStep(w http.ResponseWriter, c *call, uniform bool, step fun
 		s.userEvent(c, c.sess.account, ReasonInvalid)
 		s.countUser(c, name, now)
 		refuse()
+	case errors.Is(err, ErrRestoreByAdmin):
+		writeError(w, http.StatusForbidden, "restore_by_admin", "access to this application is given back by IT")
+	case errors.Is(err, ErrNoTOTP):
+		writeError(w, http.StatusForbidden, "no_totp", "a 2FA code is needed and 2FA is not connected")
 	case errors.Is(err, ErrCode):
 		s.userEvent(c, c.sess.account, ReasonTOTPInvalid)
 		s.countUser(c, name, now)

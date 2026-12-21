@@ -79,6 +79,14 @@ type Basis struct {
 	// receives the login name, the identifier of the account and the age
 	// of its passwords.
 	Notifiers []string
+	// InactivityNotifiers are the names of the API tokens of an external
+	// notification system of the lock for inactivity (scope
+	// inactivity:read, SPEC §34.3): each receives the login name, the
+	// identifier of the account and when its access ends or ended.
+	InactivityNotifiers []string
+	// InactivityLock tells that a rule of the lock for inactivity is in
+	// force (SPEC §34.5): the last action of a person also serves it.
+	InactivityLock bool
 	// People counts the people who can read the notice; -1 = unknown.
 	People int
 	// BackupDays is how long the data of a deleted person stays in the

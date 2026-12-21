@@ -106,11 +106,13 @@ type overviewPage struct {
 	// a limit. Marks counts the passwords that must be changed and those
 	// found in the list of breached passwords; nil while there are none
 	// (SPEC §31.9).
-	Age    *ageView
-	Marks  *marksView
-	Apps   []appView
-	Events []eventView
-	Weaker []weakerView
+	Age   *ageView
+	Marks *marksView
+	// Inactive is the tile of the lock for inactivity.
+	Inactive *inactiveTileView
+	Apps     []appView
+	Events   []eventView
+	Weaker   []weakerView
 }
 
 func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
@@ -156,6 +158,7 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
 	p.Blocks = p.Num(ov.Blocks)
 	p.Age = ageTile(base, ov.PasswordAge)
 	p.Marks = marksTile(base, ov.PasswordMarks)
+	p.Inactive = inactiveTile(base, ov.Inactivity)
 	p.Locks = p.T("overview.blocks.locks", "accounts", p.N("count.accounts", ov.LockAccounts), "addresses", p.N("count.addresses", ov.LockAddresses))
 
 	for _, a := range ov.Apps {
@@ -333,6 +336,7 @@ var eventKeys = map[string]string{ //nolint:gosec // G101: catalog keys of the e
 	"breach_created": "event.breach_created", "breach_updated": "event.breach_updated",
 	"breach_closed": "event.breach_closed", "breach_reminder": "event.breach_reminder",
 	"account_inactive_locked": "event.account_inactive_locked", "app_access_inactive": "event.app_access_inactive",
+	"account_inactive_restored": "event.account_inactive_restored", "app_access_restored": "event.app_access_restored",
 }
 
 // heldViews lists the updates of the copies that the sync guard holds.

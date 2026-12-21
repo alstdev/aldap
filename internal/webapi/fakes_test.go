@@ -327,8 +327,10 @@ type fakePanel struct {
 	// the lists of breached passwords.
 	readOnly bool
 	breached api.BreachedStatus
-	// ages is the answer of PasswordExpiry.
-	ages api.PasswordExpiryList
+	// ages is the answer of PasswordExpiry; inactive is the answer of
+	// Inactivity.
+	ages     api.PasswordExpiryList
+	inactive api.InactivityList
 	// lastTest is the last test of an application and trap the decoy it
 	// reports; settings are the keys of every application; config is the
 	// configuration in force.
@@ -708,6 +710,10 @@ type fakeUser struct {
 	// apps are the passwords of the applications of the person by
 	// profile; fakeAppProfiles name the applications that take one.
 	apps map[string]string
+	// inactive are the applications locked for inactivity; adminRestore
+	// gives them back only through an administrator.
+	inactive     map[string]bool
+	adminRestore bool
 }
 
 // fakeMinLength is the one rule of the fake policy.
@@ -1148,6 +1154,28 @@ func (p *fakePortal) PortalAppPasswordRevoke(_ context.Context, key, profile, cu
 	return nil
 }
 
+// PortalRestoreAccess of the fake: the code alone gives back an
+// application of inactive.
+func (p *fakePortal) PortalRestoreAccess(_ context.Context, key, profile, code string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	u := p.users[key]
+	switch {
+	case p.down:
+		return api.ErrStoreLocked
+	case u == nil || !u.inactive[profile]:
+		return api.ErrNotFound
+	case u.adminRestore:
+		return ErrRestoreByAdmin
+	case !u.enrolled:
+		return ErrNoTOTP
+	case !p.code(u, code):
+		return ErrCode
+	}
+	delete(u.inactive, profile)
+	return nil
+}
+
 // PortalDetails of the fake: only fakeFieldRoom is changed by the user.
 func (p *fakePortal) PortalDetails(_ context.Context, key, password, code string, fields map[string][]string, version *int64) error {
 	p.mu.Lock()
@@ -1199,6 +1227,21 @@ func (p *fakePanel) PasswordExpiry(_ context.Context, q api.ExpiryQuery) (api.Pa
 		out.Passwords = []api.PasswordExpiry{}
 	}
 	return out, err
+}
+
+func (p *fakePanel) Inactivity(_ context.Context, q api.InactivityQuery) (api.InactivityList, error) {
+	err := p.note("inactivity %s %v %s %s %s", q.Account, q.Within, q.Kind, q.State, q.Profile)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := p.inactive
+	if out.Entries == nil {
+		out.Entries = []api.InactiveEntry{}
+	}
+	return out, err
+}
+
+func (p *fakePanel) InactivityRestoreAs(_ context.Context, account, profile, by, source, role string) error {
+	return p.note("restore %s %s by %s from %s as %s", account, profile, by, source, role)
 }
 
 func (p *fakePanel) CloseNotice(fp, by string) error { return p.note("notice_close %s %s", fp, by) }

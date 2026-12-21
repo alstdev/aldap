@@ -222,6 +222,9 @@ type Overview struct {
 	// found in the list of breached passwords; nil outside vault and
 	// standalone.
 	PasswordMarks *OverviewMarks `json:"password_marks,omitempty"`
+	// Inactivity counts the accounts and accesses that lose access soon
+	// or lost it for inactivity; absent without a rule and a lock.
+	Inactivity *OverviewInactive `json:"inactivity,omitempty"`
 }
 
 // KeyNote is a state of the record keys of a directory: moving, held,

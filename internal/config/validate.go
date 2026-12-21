@@ -1651,13 +1651,17 @@ func (v Validator) validateAPIToken(p string, t *APIToken, rep *Report) {
 		rep.errorf(p+".scopes", "at least one scope is required")
 	}
 	for j, s := range t.Scopes {
-		oneOf(rep, fmt.Sprintf("%s.scopes[%d]", p, j), s, "events:read", "locks:read", "locks:write", "status:read", "dir:read", "dir:write", ScopePasswordsRead, "admin")
+		oneOf(rep, fmt.Sprintf("%s.scopes[%d]", p, j), s, "events:read", "locks:read", "locks:write", "status:read", "dir:read", "dir:write",
+			ScopePasswordsRead, ScopeInactivityRead, "admin")
 	}
 	checkCIDRs(rep, p+".allow_cidrs", t.AllowCIDRs)
-	// The age of the passwords of people leaves the core for one system
-	// only: the addresses it calls from are named (SPEC §31.9).
-	if slices.Contains(t.Scopes, ScopePasswordsRead) && len(t.AllowCIDRs) == 0 {
-		rep.errorf(p+".allow_cidrs", "required with the scope passwords:read: the addresses of the external notification system")
+	// The age of the passwords of people and the lock for inactivity leave
+	// the core for one system only: the addresses it calls from are named
+	// (SPEC §31.9, §34.3).
+	for _, s := range []string{ScopePasswordsRead, ScopeInactivityRead} {
+		if slices.Contains(t.Scopes, s) && len(t.AllowCIDRs) == 0 {
+			rep.errorf(p+".allow_cidrs", "required with the scope %s: the addresses of the external notification system", s)
+		}
 	}
 }
 
@@ -2022,6 +2026,10 @@ func validateProfileAuth(path string, p *Profile, c *Config, rep *Report) {
 // ScopePasswordsRead is the scope of the age of passwords for an external
 // notification system (SPEC §31.9).
 const ScopePasswordsRead = "passwords:read"
+
+// ScopeInactivityRead is the scope of the lock for inactivity for an
+// external notification system (SPEC §34.3).
+const ScopeInactivityRead = "inactivity:read"
 
 // Values of [vault.policy] breached_on_sign_in (SPEC §31.9).
 const (

@@ -181,6 +181,8 @@ account is the envelope field `account`.
 | `breached_passwords_found` | medium | `count`: passwords newly found in the list of breached passwords; no account. The first one is sent at once, the others of the hour in one event at its end. The only one of the three for channels of `[notify]` |
 | `account_inactive_locked` | medium | `after`: the limit in force (`2160h`); envelope `account`. The account had no action for longer than `[vault.policy] inactive_lock_after`: every application and the user page refuse it (SPEC §34, docs/vault.md) |
 | `app_access_inactive` | medium | `after`: the limit in force; envelope `account`, `profile`. The account did not sign in to the application for longer than its limit: binds in that profile are refused |
+| `account_inactive_restored` | medium | `by`, `source` (`panel`, `api`, `cli`); envelope `account`. The account locked for inactivity was given back; the time counts again from now (SPEC §34.4) |
+| `app_access_restored` | medium | `by`, `source` (`panel`, `api`, `cli`, `portal`: the person with a 2FA code); envelope `account`, `profile`. The access to the application was given back |
 
 A refused change of the own password over LDAP sends `op_denied` with `data.op` (`password_modify`,
 `modify`) and `data.reason`: `totp` (a profile with 2FA), `no_tls`, `service_account`, `not_bound`,
@@ -300,7 +302,9 @@ is the account), `record_start` and `record_stop` (the recording of the requests
 application started or stopped; `target` is the profile), `record_download` (a file of the
 recording downloaded) and `record_replay` (a file of the recording replayed against its
 application), both with `target` `<profile> <index>` (0 is the file being written), and
-`diagnostics_download` (the diagnostic bundle downloaded; `target` is empty).
+`diagnostics_download` (the diagnostic bundle downloaded; `target` is empty), and for the
+lock for inactivity (SPEC §34.4) `restore_access` (an account or its access to an application
+given back; `target` is the account, or `<account>@<profile>` for an application).
 `target` is the account, `ip:<address>` or
 `account:<name>` of a lock, the profile, the changed keys, the time of learning of
 `baseline_learn` (`24h0m0s`), empty for `upstream_check`, `lockdown_on` and `lockdown_off`, the DN of a unit, user or group, for

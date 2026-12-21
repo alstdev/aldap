@@ -59,6 +59,20 @@
 {{end}}{{end}}{{end}}
 </section>{{end}}
 
+{{define "card-inactivity"}}<section class="card" aria-labelledby="in-h">
+<h2 id="in-h">{{.T "user.inactive.title"}}</h2>
+{{range .Inactivity}}<div class="title-row"><span class="strong">{{.What}}</span>{{template "chip" .Chip}}</div>
+{{if .Text}}<span class="small"><time datetime="{{.ISO}}">{{.Text}}</time></span>
+{{end}}{{if .Note}}<span class="small muted">{{.Note}}</span>
+{{end}}{{if .Restore}}<form method="post" action="/users/restore-access">
+{{template "csrf" $}}
+<input type="hidden" name="account" value="{{$.DN}}">
+{{if .Profile}}<input type="hidden" name="profile" value="{{.Profile}}">
+{{end}}<button class="btn-plain btn-small" type="submit" aria-label="{{.Label}}">{{$.T "user.inactive.restore"}}</button>
+</form>
+{{end}}{{end}}<span class="small muted">{{.T "user.inactive.note"}}</span>
+</section>{{end}}
+
 {{define "card-password"}}<section class="card" aria-labelledby="pw-h">
 <h2 id="pw-h">{{.T "user.password.title"}}</h2>
 {{if .PasswordMarks}}<div class="title-row"><span class="strong">{{.Password}}</span>{{range .PasswordMarks}}{{template "chip" .}}{{end}}</div>{{else}}<span class="strong">{{.Password}}</span>{{end}}

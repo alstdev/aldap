@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.60.0]
+- Stage 35d: warnings and giving access back after the lock for inactivity (SPEC §34.3–§34.5), in `vault` and `standalone`. The user page shows a banner with the date of each coming lock and of each lock set; the console has the list «Inactivity» with its tile on «Overview», the filter «Locked for inactivity» on «Users», a link to the people without access for inactivity on the page of an application and the locks on the card of a user.
+- Giving access back: the console (operator and administrator; an account with a console role — administrator only), `aldapctl user restore-access <account> [<profile>]` and `POST /v1/users/{account}/restore-access`. An application with `inactive_restore = "self"` is given back by the person on the user page with a code of 2FA. New events `account_inactive_restored` and `app_access_restored` with `by` and `source`; the counting starts again from the restore.
+- `GET /v1/inactivity` (filters `account`, `kind`, `state`, `profile`, `within`) and `aldapctl inactivity` list the locks set and those that come within the warning period. New scope of API tokens `inactivity:read` for an external system of notices; it needs `allow_cidrs`, and every account in its answer is an entry of the log of actions with personal data.
+- The keys of the lock for inactivity are in «Settings» (`[vault.policy]`) and `aldapctl settings set`, and those of an application of the configuration file on its page and in `aldapctl app set` (`--inactive-after`, `--inactive-warning`, `--inactive-restore`).
+- The copy of data of a person holds the locks for inactivity and the coming ones; the data notice and the register name the purpose and the tokens `inactivity:read` while a rule is in force.
+
 ## [0.59.0]
 - Stage 35c: the lock for inactivity in the core (SPEC §34.1, §34.2), in `vault` and `standalone`. New keys: `[vault.policy] inactive_lock_after` (an account without activity locks entirely), `app_inactive_after` (access to an application goes without a sign-in into it), `inactive_warning` (14 days by default); `profile.<name>.inactive_after`, `inactive_warning`, `inactive_restore`. Without the keys nobody is locked and nothing is recorded.
 - Activity is the activity mark and a sign-in into any application; technical logins, the service account of the connection and the emergency administrator are never locked. The counting starts no earlier than the rule came into force, and nobody is locked earlier than the warning period after that.

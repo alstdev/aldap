@@ -34,7 +34,7 @@
         "data_copy_prepared", "data_copy_downloaded", "data_deleted",
         "data_anonymised", "deletion_postponed", "deletion_held", "deletion_planned",
         "breach_created", "breach_updated", "breach_closed", "breach_reminder",
-        "account_inactive_locked", "app_access_inactive"
+        "account_inactive_locked", "app_access_inactive", "account_inactive_restored", "app_access_restored"
       ]
     },
     "level": { "type": "string", "enum": ["low", "medium", "high"] },
@@ -622,6 +622,34 @@
       }
     },
     {
+      "if": { "properties": { "event": { "const": "account_inactive_restored" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["by", "source"],
+            "additionalProperties": false,
+            "properties": { "by": { "type": "string" }, "source": { "enum": ["panel", "api", "cli", "portal"] } }
+          }
+        },
+        "required": ["account", "data"]
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "app_access_restored" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["by", "source"],
+            "additionalProperties": false,
+            "properties": { "by": { "type": "string" }, "source": { "enum": ["panel", "api", "cli", "portal"] } }
+          }
+        },
+        "required": ["account", "profile", "data"]
+      }
+    },
+    {
       "if": { "properties": { "event": { "const": "breached_passwords_found" } } },
       "then": {
         "properties": {
@@ -847,7 +875,7 @@
             "required": ["action", "target", "by", "role"],
             "additionalProperties": false,
             "properties": {
-              "action": { "enum": ["block", "unblock", "link_create", "link_revoke", "totp_reset", "unlock", "transition_set", "transition_reset", "admin_link_create", "settings_change", "sync_approve", "sync_reject", "dir_create", "dir_update", "dir_delete", "dir_restore", "dir_bulk", "dir_import", "dir_capture_set", "dir_capture_reset", "notice_draft", "acks_export", "request_register", "request_close", "copy_form", "copy_download", "deletion_postpone", "deletion_confirm", "breach_create", "breach_update", "breach_close", "register_export", "backup_mark", "upstream_check", "lock", "lockdown_on", "lockdown_off", "sync_start", "baseline_learn", "app_test", "app_create", "app_update", "app_edit", "app_delete", "app_password", "app_password_revoke", "notice_close", "breached_update", "require_change", "config_view", "draft_delete", "draft_review", "admin_link_revoke", "config_reload", "store_backup", "store_unlock", "record_start", "record_stop", "record_download", "record_replay", "diagnostics_download"] },
+              "action": { "enum": ["block", "unblock", "link_create", "link_revoke", "totp_reset", "unlock", "transition_set", "transition_reset", "admin_link_create", "settings_change", "sync_approve", "sync_reject", "dir_create", "dir_update", "dir_delete", "dir_restore", "dir_bulk", "dir_import", "dir_capture_set", "dir_capture_reset", "notice_draft", "acks_export", "request_register", "request_close", "copy_form", "copy_download", "deletion_postpone", "deletion_confirm", "breach_create", "breach_update", "breach_close", "register_export", "backup_mark", "upstream_check", "lock", "lockdown_on", "lockdown_off", "sync_start", "baseline_learn", "app_test", "app_create", "app_update", "app_edit", "app_delete", "app_password", "app_password_revoke", "notice_close", "breached_update", "require_change", "config_view", "draft_delete", "draft_review", "admin_link_revoke", "config_reload", "store_backup", "store_unlock", "record_start", "record_stop", "record_download", "record_replay", "diagnostics_download", "restore_access"] },
               "target": { "type": "string" },
               "by": { "type": "string" },
               "role": { "enum": ["viewer", "operator", "admin"] }

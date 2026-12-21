@@ -42,6 +42,9 @@ type appPatch struct {
 	Password           *string   `json:"password,omitempty"`
 	AppPassword        *string   `json:"app_password,omitempty"`
 	AppPasswordMaxAgeS *int64    `json:"app_password_max_age_s,omitempty"`
+	InactiveAfter      *string   `json:"inactive_after,omitempty"`
+	InactiveWarning    *string   `json:"inactive_warning,omitempty"`
+	InactiveRestore    *string   `json:"inactive_restore,omitempty"`
 	Reset              bool      `json:"reset,omitempty"`
 }
 
@@ -158,7 +161,7 @@ func cmdAppAdd(s *session, args []string) error {
 }
 
 // appValueFlags are the flags of app set, in the order of the help.
-var appValueFlags = []string{"title", "listen", "base", "group", "filter", "attrs", "second-factor", "bind-dn", "password-mode", "app-password-mode", "app-password-max-age"}
+var appValueFlags = []string{"title", "listen", "base", "group", "filter", "attrs", "second-factor", "bind-dn", "password-mode", "app-password-mode", "app-password-max-age", "inactive-after", "inactive-warning", "inactive-restore"}
 
 func cmdAppSet(s *session, args []string) error {
 	var req appPatch
@@ -171,6 +174,11 @@ func cmdAppSet(s *session, args []string) error {
 	req.Title, req.Listen, req.Base, req.Group = str("title", s.o.title), str("listen", s.o.listen), str("base", s.o.base), str("group", s.o.group)
 	req.Filter, req.BindDN = str("filter", s.o.filter), str("bind-dn", s.o.bindDN)
 	req.Password, req.AppPassword = str("password-mode", s.o.passwordMode), str("app-password-mode", s.o.appPasswordMode)
+	req.InactiveAfter, req.InactiveWarning = str("inactive-after", s.o.inactiveAfter), str("inactive-warning", s.o.inactiveWarning)
+	req.InactiveRestore = str("inactive-restore", s.o.inactiveRestore)
+	if r := req.InactiveRestore; r != nil && *r != "self" && *r != "admin" {
+		return usagef("--inactive-restore: self or admin")
+	}
 	if s.isSet("attrs") {
 		a := attrsList(s.o.attrs)
 		req.Attrs = &a

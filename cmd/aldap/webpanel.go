@@ -122,8 +122,13 @@ type panelState struct {
 	locks            map[string]time.Time
 	logins           map[string]time.Time
 	failures         map[string]time.Time
+	// inactive holds the locks for inactivity by account key: "" for the
+	// account, else the profiles (SPEC §34).
+	inactive map[string][]string
 	// ownPasswords reports a configuration with own passwords.
 	ownPasswords bool
+	// inactivity reports the lock for inactivity (vault and standalone).
+	inactivity bool
 }
 
 // panelState reads the state for the list of users. Without own
@@ -139,6 +144,10 @@ func (c *controller) panelState(d *daemon) (*panelState, error) {
 		if st.passwords, st.totps, st.links, err = userState(v); err != nil {
 			return nil, err
 		}
+	}
+	if v := d.state.vault; v != nil && v.inactive != nil {
+		st.inactivity = true
+		st.inactive = v.inactive.LockIndex()
 	}
 	for _, l := range d.state.limiter.Locks() {
 		if l.Target == ratelimit.TargetAccount {
@@ -188,6 +197,13 @@ func (d *daemon) userRow(ca *copyAccount, st *panelState) webapi.UserRow {
 	row := webapi.UserRow{User: u}
 	if d.cfg.Server.Mode == "standalone" {
 		row.ID = a.ID
+	}
+	for _, p := range st.inactive[a.Key()] {
+		if p == "" {
+			row.InactiveAccount = true
+		} else {
+			row.InactiveApps = append(row.InactiveApps, p)
+		}
 	}
 	for _, n := range accountNames(a) {
 		if t, ok := st.locks[n]; ok {
@@ -282,8 +298,9 @@ func matchesText(row *webapi.UserRow, text string) bool {
 	return false
 }
 
-// inFilter applies a filter of the list.
-func inFilter(row *webapi.UserRow, ca *copyAccount, filter string) bool {
+// inFilter applies a filter of the list; app is the application the list
+// keeps, if any.
+func inFilter(row *webapi.UserRow, ca *copyAccount, filter, app string) bool {
 	switch filter {
 	case webapi.FilterBlocked:
 		return row.Blocked
@@ -295,30 +312,47 @@ func inFilter(row *webapi.UserRow, ca *copyAccount, filter string) bool {
 		return row.Locked
 	case webapi.FilterMovedNoPassword:
 		return ca.moved && !row.OwnPassword
+	case webapi.FilterInactive:
+		if app != "" {
+			return row.InactiveAccount || slices.Contains(row.InactiveApps, app)
+		}
+		return row.InactiveAccount || len(row.InactiveApps) > 0
 	}
 	return true
+}
+
+// userListState checks the filter and the application of q against what
+// the core serves; standalone reports the own directory.
+func (c *controller) userListState(d *daemon, q webapi.UserQuery) (st *panelState, standalone bool, err error) {
+	if q.Filter == webapi.FilterNoPassword && (d.state.vault == nil || d.state.vault.pw == nil) {
+		return nil, false, api.ErrNotVault
+	}
+	standalone = d.state.vault.ownIndex() != nil
+	if q.Filter == webapi.FilterMovedNoPassword && !standalone {
+		return nil, false, api.ErrNotStandalone
+	}
+	if st, err = c.panelState(d); err != nil {
+		return nil, false, err
+	}
+	if q.Filter == webapi.FilterInactive && !st.inactivity {
+		return nil, false, api.ErrNotVault
+	}
+	if q.App != "" {
+		if _, ok := d.cfg.Profiles[q.App]; !ok {
+			return nil, false, fmt.Errorf("application %q: %w", q.App, api.ErrNotFound)
+		}
+	}
+	return st, standalone, nil
 }
 
 // UserList implements webapi.Panel.
 func (c *controller) UserList(_ context.Context, q webapi.UserQuery) (webapi.UserPage, error) {
 	d := c.daemon()
-	if q.Filter == webapi.FilterNoPassword && (d.state.vault == nil || d.state.vault.pw == nil) {
-		return webapi.UserPage{}, api.ErrNotVault
-	}
-	standalone := d.state.vault.ownIndex() != nil
-	if q.Filter == webapi.FilterMovedNoPassword && !standalone {
-		return webapi.UserPage{}, api.ErrNotStandalone
-	}
-	st, err := c.panelState(d)
+	st, standalone, err := c.userListState(d, q)
 	if err != nil {
 		return webapi.UserPage{}, err
 	}
-	filters, counts := listFilters(st.ownPasswords, standalone)
-	if q.App != "" {
-		if _, ok := d.cfg.Profiles[q.App]; !ok {
-			return webapi.UserPage{}, fmt.Errorf("application %q: %w", q.App, api.ErrNotFound)
-		}
-	}
+	filters, counts := listFilters(st.ownPasswords, standalone, st.inactivity)
 	rc := d.newRowContext()
 	accts := d.listedAccounts()
 	rows := make([]webapi.UserRow, 0, len(accts))
@@ -335,11 +369,11 @@ func (c *controller) UserList(_ context.Context, q webapi.UserQuery) (webapi.Use
 			continue
 		}
 		for _, f := range filters {
-			if inFilter(&row, &accts[i], f) {
+			if inFilter(&row, &accts[i], f, q.App) {
 				counts[f]++
 			}
 		}
-		if inFilter(&row, &accts[i], q.Filter) {
+		if inFilter(&row, &accts[i], q.Filter, q.App) {
 			rows = append(rows, row)
 			listed = append(listed, &accts[i])
 		}
@@ -354,11 +388,14 @@ func (c *controller) UserList(_ context.Context, q webapi.UserQuery) (webapi.Use
 
 // listFilters returns the filters of the list of users and their counts
 // at zero: no password where passwords are kept here, moved users in
-// standalone.
-func listFilters(ownPasswords, standalone bool) ([]string, map[string]int) {
+// standalone, the lock for inactivity in vault and standalone.
+func listFilters(ownPasswords, standalone, inactivity bool) ([]string, map[string]int) {
 	filters := []string{webapi.FilterAll, webapi.FilterBlocked, webapi.FilterDisabled, webapi.FilterLocked}
 	if ownPasswords {
 		filters = append(filters, webapi.FilterNoPassword)
+	}
+	if inactivity {
+		filters = append(filters, webapi.FilterInactive)
 	}
 	if standalone {
 		filters = append(filters, webapi.FilterMovedNoPassword)
@@ -437,6 +474,7 @@ func (c *controller) UserCard(ctx context.Context, account string) (webapi.UserC
 			view := blockView(b)
 			out.Block = &view
 		}
+		out.Inactivity = d.accountInactivity(v, ca.acct.Key())
 	}
 	names := map[string]bool{}
 	for _, n := range accountNames(&ca.acct) {
@@ -987,6 +1025,7 @@ func (c *controller) settings() (webapi.Settings, error) {
 	}
 	ps.Breached = v.breachedView(d.cfg, ps.Stored)
 	ps.Age = ageView(d.cfg, ps.Stored)
+	ps.Inactivity = inactivityView(d.cfg, ps.Stored)
 	ps.Stored = shownOverride(ps.Stored)
 	if ps.Effective, err = v.pw.Policy(); err != nil {
 		return webapi.Settings{}, vaultAPIError(err)
@@ -1139,6 +1178,9 @@ func policyDiff(a, b vault.PolicyOverride) []string {
 	secs("max_age", a.MaxAge, b.MaxAge)
 	secs("console_max_age", a.ConsoleMaxAge, b.ConsoleMaxAge)
 	secs("expire_warning", a.ExpireWarning, b.ExpireWarning)
+	secs("inactive_lock_after", a.InactiveLockAfter, b.InactiveLockAfter)
+	secs("app_inactive_after", a.AppInactiveAfter, b.AppInactiveAfter)
+	secs("inactive_warning", a.InactiveWarning, b.InactiveWarning)
 	if (a.BreachedOnSignIn == nil) != (b.BreachedOnSignIn == nil) || (a.BreachedOnSignIn != nil && *a.BreachedOnSignIn != *b.BreachedOnSignIn) {
 		out = append(out, keyPolicyPrefix+"breached_on_sign_in")
 	}
@@ -1239,6 +1281,9 @@ func (c *controller) checkVaultSettings(v *vaultState, want vault.PolicyOverride
 	if err := checkAgeSettings(want); err != nil {
 		return nil, nil, err
 	}
+	if err := checkInactivitySettings(cfg, want); err != nil {
+		return nil, nil, err
+	}
 	if err := checkOnSignIn(cfg, want, cur); err != nil {
 		return nil, nil, err
 	}
@@ -1309,6 +1354,7 @@ func (c *controller) SetSettings(req webapi.SettingsRequest) (webapi.Settings, [
 		}
 		v.rereadBreached()
 		v.noteAges()
+		v.noteInactive()
 	}
 	if linkChanged {
 		if req.LinkTTLS == nil {

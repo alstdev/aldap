@@ -105,6 +105,11 @@
 <span{{if .Bad}} class="strong"{{end}}>{{.Expired}}</span>
 <a class="link" href="/users/password-age">{{$.T "overview.age.all"}}</a>
 </section>{{end}}
+{{with .Inactive}}<section class="card" aria-labelledby="ia-h">
+<h2 id="ia-h">{{$.T "overview.inactive.title"}}</h2>
+<a class="link" href="{{.SoonHref}}">{{.Soon}}</a>
+<a class="link{{if .Bad}} strong{{end}}" href="{{.LockedHref}}">{{.Locked}}</a>
+</section>{{end}}
 {{with .Marks}}<section class="card" aria-labelledby="pm-h">
 <h2 id="pm-h">{{$.T "overview.marks.title"}}</h2>
 <a class="link{{if .Bad}} strong{{end}}" href="{{.MustChangeHref}}">{{.MustChange}}</a>

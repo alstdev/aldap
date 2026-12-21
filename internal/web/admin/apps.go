@@ -309,10 +309,13 @@ type appPage struct {
 	Query  string
 	People []personView
 	Count  string
-	Range  string
-	Prev   string
-	Next   string
-	Fields []fieldView
+	// Inactive leads to the people of the application without access
+	// for inactivity (SPEC §34.5); empty when there are none.
+	Inactive, InactiveHref string
+	Range                  string
+	Prev                   string
+	Next                   string
+	Fields                 []fieldView
 	// Transition is nil for an application without own passwords.
 	Transition *transitionView
 	Tech       *loginView
@@ -422,9 +425,12 @@ func (h *Handler) appPeople(w http.ResponseWriter, r *http.Request, p *appPage, 
 	}
 	cat := p.Catalog()
 	p.Count = p.T("apps.people.count", "n", p.Num(list.Total))
+	if n := list.Counts[core.FilterInactive]; n > 0 {
+		p.Inactive, p.InactiveHref = p.T("apps.people.inactive", "n", p.Num(n)), usersHref(q, core.FilterInactive, p.Name, 1)
+	}
 	for i := range list.Users {
 		u := &list.Users[i]
-		v := personView{Name: u.Account, Lines: fieldLines(u), Href: cardHref(u.DN), Access: accessChip(cat, u, p.Now)}
+		v := personView{Name: u.Account, Lines: fieldLines(u), Href: cardHref(u.DN), Access: inactiveAccess(cat, u, p.Name, accessChip(cat, u, p.Now))}
 		if p.Standalone() && u.ID != "" {
 			v.Href = dirUserHref(u.ID)
 		}

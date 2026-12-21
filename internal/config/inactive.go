@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 )
@@ -179,4 +180,33 @@ func validateProfileInactive(path string, p *Profile, c *Config, rep *Report) {
 	if p.Cache.Mode != "replica" {
 		rep.errorf(path+".inactive_after", "the limit in force (%s) needs cache.mode = replica: the copy lists who has access; set \"off\" to keep this application out of the rule", after)
 	}
+}
+
+// CheckInactive checks the keys of the lock for inactivity as aldap check
+// does, [vault.policy] and every profile: the values the console keeps
+// pass the same checks. The errors are joined, one per line.
+func (c *Config) CheckInactive() error {
+	rep := &Report{}
+	validateInactivePolicy("vault.policy", &c.Vault.Policy, rep)
+	names := make([]string, 0, len(c.Profiles))
+	for name := range c.Profiles {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		validateProfileInactive("profile."+name, c.Profiles[name], c, rep)
+	}
+	if rep.OK() {
+		return nil
+	}
+	return rep
+}
+
+// InactiveWarningText writes a warning period in seconds as the key
+// inactive_warning takes it: 0 is "off".
+func InactiveWarningText(s int64) string {
+	if s <= 0 {
+		return InactiveOff
+	}
+	return (time.Duration(s) * time.Second).String()
 }

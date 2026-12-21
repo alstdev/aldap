@@ -60,6 +60,8 @@ type registerInputs struct {
 	Copy   int             `json:"copy_available_days"`
 	Breach int             `json:"breach_log_days"`
 	Admins []RegisterAdmin `json:"admins"`
+	// Inactivity: a rule of the lock for inactivity is in force.
+	Inactivity bool `json:"inactivity,omitempty"`
 }
 
 func (r *registerInputs) sum() string {
@@ -97,7 +99,7 @@ func (s *Service) registerInputsOf(ctx context.Context, rb RegisterBasis) (regis
 		admins = []RegisterAdmin{}
 	}
 	return registerInputs{Notice: in, Abroad: draft.Abroad, People: b.People, Copy: t.CopyAvailableDays,
-		Breach: t.BreachLogDays, Admins: admins}, nil
+		Breach: t.BreachLogDays, Admins: admins, Inactivity: b.InactivityLock}, nil
 }
 
 // RegisterExported returns the last export of the register; nil before
@@ -186,6 +188,9 @@ func registerRecipients(c *catalog, n *Inputs) []string {
 	for _, name := range n.Notifiers {
 		out = append(out, c.t("register.recipient_notifier", "name", md(name)))
 	}
+	for _, name := range n.InactivityNotifiers {
+		out = append(out, c.t("register.recipient_inactivity", "name", md(name)))
+	}
 	return out
 }
 
@@ -217,6 +222,9 @@ func renderRegister(lang string, in *registerInputs, now time.Time) ([]byte, err
 
 	sec("purpose")
 	b.WriteString(c.t("register.purpose_text", "controller", md(n.Controller)) + "\n")
+	if in.Inactivity {
+		b.WriteString("\n" + c.t("register.purpose_inactivity") + "\n")
+	}
 
 	sec("people")
 	people := "register.people_vault"

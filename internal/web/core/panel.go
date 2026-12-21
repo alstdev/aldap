@@ -19,6 +19,9 @@ const (
 	// FilterMovedNoPassword: users moved from another directory without a
 	// password here (standalone).
 	FilterMovedNoPassword = "moved_no_password"
+	// FilterInactive: locked for inactivity, the account or (with the
+	// application) its access to it.
+	FilterInactive = "inactive"
 )
 
 // Access states of an account in the directory.
@@ -78,9 +81,13 @@ type User struct {
 	// Locked reports a temporary lock.
 	Locked      bool       `json:"locked"`
 	LockedUntil *time.Time `json:"locked_until,omitempty"`
-	LastLogin   *time.Time `json:"last_login,omitempty"`
-	LastFailure *time.Time `json:"last_failure,omitempty"`
-	PasswordSet *time.Time `json:"password_set,omitempty"`
+	// InactiveAccount: the account is locked for inactivity;
+	// InactiveApps: the applications whose access was taken away.
+	InactiveAccount bool       `json:"inactive_account,omitempty"`
+	InactiveApps    []string   `json:"inactive_apps,omitempty"`
+	LastLogin       *time.Time `json:"last_login,omitempty"`
+	LastFailure     *time.Time `json:"last_failure,omitempty"`
+	PasswordSet     *time.Time `json:"password_set,omitempty"`
 	// ID is the entryUUID of a user of the own directory: the panel opens
 	// the card of the directory for it.
 	ID string `json:"id,omitempty"`
@@ -181,6 +188,9 @@ type UserCard struct {
 	// ConsolePassword holds the marks of the console password; nil
 	// without one.
 	ConsolePassword *PasswordMarks `json:"console_password,omitempty"`
+	// Inactivity is where the account stands under the lock for
+	// inactivity: the locks set and those that come soon.
+	Inactivity []InactiveEntry `json:"inactivity,omitempty"`
 }
 
 // PasswordMarks are the marks of one password.
@@ -306,6 +316,11 @@ type PolicyOverride struct {
 	ExpireWarning *int64 `json:"expire_warning_s,omitempty"`
 	// BreachedOnSignIn is warn or off (BreachedSettings.OnSignIn).
 	BreachedOnSignIn *string `json:"breached_on_sign_in,omitempty"`
+	// The lock for inactivity in seconds; 0 = off, for the warning too
+	// (InactivitySettings).
+	InactiveLockAfter *int64 `json:"inactive_lock_after_s,omitempty"`
+	AppInactiveAfter  *int64 `json:"app_inactive_after_s,omitempty"`
+	InactiveWarning   *int64 `json:"inactive_warning_s,omitempty"`
 }
 
 // PolicySettings is the password policy: the configuration, the values
@@ -320,6 +335,8 @@ type PolicySettings struct {
 	Breached BreachedSettings `json:"breached"`
 	// Age is the age of passwords.
 	Age AgeSettings `json:"age"`
+	// Inactivity is the lock for inactivity.
+	Inactivity InactivitySettings `json:"inactivity"`
 }
 
 // LinkSettings is the lifetime of new links, in seconds.

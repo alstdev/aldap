@@ -7,6 +7,7 @@
 {{if .Notice}}{{template "notice" .Notice}}{{end}}
 {{if .Breached}}<div class="alert alert-warn" role="status">{{template "icon-warning"}}<span>{{.Breached}} <a class="link" href="/password">{{.T "portal.account.password.change"}}</a></span></div>
 {{else if .Expiring}}<div class="alert alert-warn" role="status">{{template "icon-warning"}}<span>{{.Expiring}} <a class="link" href="/password">{{.T "portal.account.password.change"}}</a></span></div>
+{{end}}{{if .InactiveSoon}}<div class="alert alert-warn" role="status">{{template "icon-warning"}}<span>{{.InactiveSoon}}</span></div>
 {{end}}{{if .Merged}}<section class="panel panel-note" aria-labelledby="mg-h">
 {{template "icon-info"}}<div class="key">
 <h2 id="mg-h">{{.T "portal.merged.title"}}</h2>
@@ -29,7 +30,10 @@
 {{if .Until}}<span class="lead muted">{{.Until}}</span>{{end}}
 {{range .Locks}}<span class="lead">{{.}}</span>
 {{end}}{{if .Locks}}<span class="small muted">{{.T "portal.account.lock.hint"}}</span>
-{{end}}</section>
+{{end}}{{range .Inactive}}<span class="lead">{{.Text}}</span>
+{{if .Advice}}<span class="small muted">{{.Advice}}</span>
+{{end}}{{if .Restore}}<a class="btn-plain panel-action" href="{{.Restore}}" aria-label="{{.Label}}">{{$.T "portal.inactive.restore"}}</a>
+{{end}}{{end}}</section>
 <section class="panel" aria-labelledby="pw-h">
 <h2 id="pw-h">{{.T "portal.password.label"}}</h2>
 {{if .Password}}<span class="lead muted">{{.Password}}</span>{{end}}

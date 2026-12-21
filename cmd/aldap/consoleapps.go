@@ -210,6 +210,7 @@ func profileEdit(p *config.Profile, e appstore.Edit) (config.ProfileEdit, error)
 		d := config.Duration(time.Duration(*e.AppPasswordMaxAgeS) * time.Second)
 		pe.AppPasswordMaxAge = &d
 	}
+	pe.InactiveAfter, pe.InactiveWarning, pe.InactiveRestore = e.InactiveAfter, e.InactiveWarning, e.InactiveRestore
 	return pe, nil
 }
 
@@ -781,8 +782,7 @@ func (c *controller) PatchApp(ctx context.Context, name string, req api.AppPatch
 		_, err := c.editApp(ctx, name, func(stored *appstore.Edit) webapi.EditRequest {
 			var out webapi.EditRequest
 			if stored != nil && !req.Reset {
-				out = webapi.EditRequest{Title: stored.Title, Group: stored.Group, SecondFactor: stored.SecondFactor,
-					Password: stored.Password, AppPassword: stored.AppPassword, AppPasswordMaxAgeS: stored.AppPasswordMaxAgeS}
+				out = editValues(*stored)
 			}
 			out.Title = override(out.Title, req.Title)
 			out.Group = override(out.Group, req.Group)
@@ -790,6 +790,9 @@ func (c *controller) PatchApp(ctx context.Context, name string, req api.AppPatch
 			out.Password = override(out.Password, req.Password)
 			out.AppPassword = override(out.AppPassword, req.AppPassword)
 			out.AppPasswordMaxAgeS = override(out.AppPasswordMaxAgeS, req.AppPasswordMaxAgeS)
+			out.InactiveAfter = override(out.InactiveAfter, req.InactiveAfter)
+			out.InactiveWarning = override(out.InactiveWarning, req.InactiveWarning)
+			out.InactiveRestore = override(out.InactiveRestore, req.InactiveRestore)
 			return out
 		}, by)
 		return err
@@ -797,6 +800,9 @@ func (c *controller) PatchApp(ctx context.Context, name string, req api.AppPatch
 	_, err := c.updateApp(ctx, name, func(cur appstore.App) (webapi.AppRequest, error) {
 		if req.Password != nil || req.AppPassword != nil || req.AppPasswordMaxAgeS != nil || req.Reset {
 			return webapi.AppRequest{}, fmt.Errorf("%w: %q is an application of the console: passwords of applications and a return to the file apply to an application of the configuration file", api.ErrBadRequest, name)
+		}
+		if req.InactiveAfter != nil || req.InactiveWarning != nil || req.InactiveRestore != nil {
+			return webapi.AppRequest{}, fmt.Errorf("%w: %q is an application of the console: it follows [vault.policy] app_inactive_after and inactive_warning; an own rule of the lock for inactivity applies to an application of the configuration file", api.ErrBadRequest, name)
 		}
 		out := webapi.AppRequest{Title: cur.Title, Listen: cur.Listen, Base: cur.Base, Group: cur.Group, Filter: cur.Filter,
 			Attrs: cur.Attrs, SecondFactor: cur.SecondFactor, BindDN: cur.BindDN}
@@ -859,7 +865,68 @@ func editOf(p *config.Profile, req webapi.EditRequest) (appstore.Edit, error) {
 		v := *req.AppPasswordMaxAgeS
 		e.AppPasswordMaxAgeS = &v
 	}
+	if err := inactiveEdit(p, req, &e); err != nil {
+		return e, err
+	}
 	return e, nil
+}
+
+// inactiveEdit keeps the keys of the lock for inactivity of the request
+// that differ from the file (SPEC §34.5): a profile with mode = proxy
+// only; the checks of aldap check run over the merged configuration.
+func inactiveEdit(p *config.Profile, req webapi.EditRequest, e *appstore.Edit) error {
+	if req.InactiveAfter == nil && req.InactiveWarning == nil && req.InactiveRestore == nil {
+		return nil
+	}
+	if p.Mode != "proxy" {
+		return &webapi.FieldError{Field: "inactive_after", Err: fmt.Errorf("%w: the lock for inactivity applies to a profile with mode = proxy", api.ErrBadRequest)}
+	}
+	for _, k := range []struct {
+		req  *string
+		file string
+		to   **string
+	}{{req.InactiveAfter, p.InactiveAfter, &e.InactiveAfter}, {req.InactiveWarning, p.InactiveWarning, &e.InactiveWarning}} {
+		if k.req != nil && normInactive(*k.req) != normInactive(k.file) {
+			v := normInactive(*k.req)
+			*k.to = &v
+		}
+	}
+	if r := req.InactiveRestore; r != nil && restoreOf(*r) != p.InactiveRestoreBy() {
+		v := restoreOf(*r)
+		e.InactiveRestore = &v
+	}
+	return nil
+}
+
+// normInactive writes a value of inactive_after or inactive_warning in
+// one form: empty, off or a duration as Go writes it ("720h0m0s"); a
+// value that does not parse stays as it is, for the checks to refuse.
+func normInactive(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" || s == config.InactiveOff {
+		return s
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		return s
+	}
+	return d.String()
+}
+
+// restoreOf is a value of inactive_restore with its default.
+func restoreOf(s string) string {
+	if s = strings.TrimSpace(s); s == "" {
+		return config.InactiveRestoreSelf
+	}
+	return s
+}
+
+// editValues are the values the console keeps over an application of
+// the file.
+func editValues(e appstore.Edit) webapi.AppValues {
+	return webapi.AppValues{Title: e.Title, Group: e.Group, SecondFactor: e.SecondFactor,
+		Password: e.Password, AppPassword: e.AppPassword, AppPasswordMaxAgeS: e.AppPasswordMaxAgeS,
+		InactiveAfter: e.InactiveAfter, InactiveWarning: e.InactiveWarning, InactiveRestore: e.InactiveRestore}
 }
 
 // passwordOf and appPasswordOf are password and app_password of p with
@@ -982,9 +1049,15 @@ func (d *daemon) appConsole(name string) webapi.AppConsole {
 		}
 		out.GroupFixed = !ok
 		out.SecretInFile = p.ClientBind.PasswordSource().IsSet() || p.ClientBind.PasswordHash.IsSet()
+		if p.Mode == "proxy" && (file.Server.Mode == "vault" || file.Server.Mode == "standalone") {
+			// The lock for inactivity of the application (SPEC §34.5).
+			after, warning, restore := p.InactiveAfter, p.InactiveWarning, p.InactiveRestoreBy()
+			out.File.InactiveAfter, out.File.InactiveWarning, out.File.InactiveRestore = &after, &warning, &restore
+			out.Inactivity = true
+		}
 		if e, ok := edits[name]; ok {
-			out.Stored = &webapi.AppValues{Title: e.Title, Group: e.Group, SecondFactor: e.SecondFactor,
-				Password: e.Password, AppPassword: e.AppPassword, AppPasswordMaxAgeS: e.AppPasswordMaxAgeS}
+			sv := editValues(e)
+			out.Stored = &sv
 		}
 		return out
 	}

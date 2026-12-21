@@ -17,6 +17,11 @@ type accountPage struct {
 	Until string
 	// Locks say where sign-in is locked and until when (SPEC §38.3).
 	Locks []string
+	// Inactive are the locks for inactivity of the account and of its
+	// applications and those that come; InactiveSoon is the banner of a
+	// coming one (SPEC §34.3).
+	Inactive     []inactiveLine
+	InactiveSoon string
 	// Password says when the own password was set; PasswordUntil until
 	// when it is valid, empty without a limit; Expiring warns that its
 	// age ends soon.
@@ -52,6 +57,7 @@ type accountPage struct {
 // screen.
 var accountNotices = map[string]string{
 	"key_added": "portal.keys.new.added", "key_removed": "portal.keys.remove.removed", "details": "portal.details.saved",
+	"access_restored": "portal.inactive.restored",
 }
 
 // appNotices are the texts of the changes of the passwords of
@@ -83,6 +89,7 @@ func (h *Handler) account(w http.ResponseWriter, r *http.Request) {
 	for _, l := range acc.Locks {
 		p.Locks = append(p.Locks, lockText(p.page, l))
 	}
+	p.inactivity(&acc)
 	if acc.PasswordSet != nil {
 		p.Password = p.T("portal.account.password.changed", "ago", cat.Ago(p.Now.Sub(*acc.PasswordSet)))
 	}
@@ -104,9 +111,9 @@ func (h *Handler) account(w http.ResponseWriter, r *http.Request) {
 	}
 	if d := acc.Directory; d != nil {
 		p.own(d)
-		if key, ok := accountNotices[r.URL.Query().Get("notice")]; ok {
-			p.Notice = p.T(key)
-		}
+	}
+	if key, ok := accountNotices[r.URL.Query().Get("notice")]; ok && (acc.Directory != nil || key == "portal.inactive.restored") {
+		p.Notice = p.T(key)
 	}
 	for i := range acc.AppPasswords {
 		p.Apps = append(p.Apps, p.appView(&acc.AppPasswords[i]))

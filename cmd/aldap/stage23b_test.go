@@ -765,7 +765,7 @@ func TestStage23b_PanelCalls(t *testing.T) {
 	// The disabled carol.clark has no traces of activity: neither the copy
 	// nor the list keeps her (SPEC §32.3).
 	if c := page.Counts; c[webapi.FilterAll] != total || c[webapi.FilterLocked] != 1 || c[webapi.FilterBlocked] != 0 ||
-		c[webapi.FilterNoPassword] == 0 || c[webapi.FilterNoPassword] >= total || c[webapi.FilterDisabled] != 0 || len(c) != 5 {
+		c[webapi.FilterNoPassword] == 0 || c[webapi.FilterNoPassword] >= total || c[webapi.FilterDisabled] != 0 || c[webapi.FilterInactive] != 0 || len(c) != 6 {
 		t.Fatalf("counts: %+v (total %d)", c, total)
 	}
 	// Only the own directory has moved users.

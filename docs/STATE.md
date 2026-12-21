@@ -2,6 +2,16 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 35d: попередження, повернення доступу, консоль, CLI, сторінка користувача, версія 0.60.0 (2026-12-21)
+- `internal/inactivity/states.go`: стани `inactive_soon`/`inactive_locked` з датою за обрію (`States`, `LocksOf`); `cmd/aldap/inactivelist.go` — перелік, повернення (`InactivityRestoreAs`, `PortalRestoreAccess`), копія даних.
+- API: `GET /v1/inactivity` (право `inactivity:read` з `allow_cidrs`, запис у журналі дій з персональними даними), `POST /v1/users/{account}/restore-access`; 503, поки копії не поточні.
+- Консоль: перелік «Неактивність», плитка огляду, фільтр і позначки на «Користувачах», блок на картці, повернення (свіжа 2FA; обліковий запис із роллю — лише адміністратор), ключі в «Налаштуваннях» і на сторінці застосунку (дні).
+- Сторінка користувача: банер із датами, повернення застосунку `inactive_restore = "self"` кодом 2FA (`/restore`).
+- CLI: `aldapctl inactivity`, `user restore-access`, `settings set` (ключі неактивності), `app set --inactive-*`; паритет у `docs/parity.md`.
+- Події `account_inactive_restored`, `app_access_restored` з `by` і `source`; реєстр обробки, повідомлення про дані й копія даних.
+- Тести: `TestInactivity_*` (api, webapi, admin, aldapctl), `TestPortal_RestoreAccess`, `TestInactive_Account`, `TestInactive_Restore`, `TestAppEdit_Inactivity`, `TestStage35d_WarningAndRestore`, `TestStage35d_WarningOff`.
+- Далі: 35e — історія входів у сховищі, відбори в API і CLI (`--after`).
+
 ## Stage 35c: блокування за неактивність у ядрі, версія 0.59.0 (2026-12-21)
 - Конфіг: `[vault.policy] inactive_lock_after`, `app_inactive_after`, `inactive_warning`; `profile.<name>.inactive_after`, `inactive_warning`, `inactive_restore` (`internal/config/inactive.go`); лише `vault` і `standalone`; правило застосунку для `mode = "proxy"` потребує `cache.mode = "replica"`.
 - `internal/inactivity`: облік (початки відліку, bind щогодини, блокування), прохід `Sweep`, `Restore`, `Forget`; сховище — схема 14, кошик `inactivity`.

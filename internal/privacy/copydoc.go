@@ -221,6 +221,17 @@ func (c *catalog) accessTable(d *CopyData) copyTable {
 		totp = c.t("copy.totp_on")
 	}
 	t.Rows = append(t.Rows, copyRow{Head: c.t("copy.totp"), Cells: []string{totp}})
+	for _, x := range d.Inactivity {
+		head := c.t("copy.inactive_account")
+		if x.App != "" {
+			head = c.t("copy.inactive_app", "app", x.App)
+		}
+		cell := c.t("copy.inactive_soon", "date", c.date(x.Date))
+		if x.Locked {
+			cell = c.t("copy.inactive_locked", "date", c.date(x.Date))
+		}
+		t.Rows = append(t.Rows, copyRow{Head: head, Cells: []string{cell}})
+	}
 	for _, a := range d.AppPasswords {
 		cell := c.t("copy.app_password_unused", "set", c.date(a.Set))
 		if a.Last != nil {

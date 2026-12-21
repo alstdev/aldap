@@ -14,7 +14,9 @@
 {{if .Unapplied}}<span>{{template "parts" .Unapplied}}</span>
 {{end}}{{if .Console}}<span>{{$.T "capp.card.console"}}</span>
 {{if .Created}}<span class="small muted">{{.Created}}</span>
-{{end}}{{else if .Passwords}}<span>{{$.T "capp.card.file_passwords"}}</span>
+{{end}}{{else if and .Passwords .Inactivity}}<span>{{$.T "capp.card.file_passwords_inactive"}}</span>
+{{else if .Passwords}}<span>{{$.T "capp.card.file_passwords"}}</span>
+{{else if .Inactivity}}<span>{{$.T "capp.card.file_inactive"}}</span>
 {{else}}<span>{{$.T "capp.card.file"}}</span>
 {{end}}<div class="actions">
 {{if .Edit}}<a class="btn-plain" href="{{.Edit}}">{{$.T "capp.card.edit"}}</a>
@@ -48,7 +50,8 @@
 <input type="hidden" name="name" value="{{.Name}}">
 <input class="input" id="q" name="q" type="search" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="128" value="{{.Query}}">
 </form>
-</div>
+{{if .InactiveHref}}<a class="btn-plain" href="{{.InactiveHref}}">{{.Inactive}}</a>
+{{end}}</div>
 <div class="table-box">
 {{if .People}}<table>
 <thead><tr><th scope="col">{{.T "users.col.user"}}</th><th scope="col">{{.T "users.col.access"}}</th><th scope="col">{{.T "apps.people.via"}}</th></tr></thead>

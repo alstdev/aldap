@@ -723,8 +723,8 @@ func TestPortal_Routes(t *testing.T) {
 			t.Errorf("%s: a step without a session", name)
 		}
 	}
-	if n != 25 {
-		t.Errorf("%d calls of the page, want 25", n)
+	if n != 26 {
+		t.Errorf("%d calls of the page, want 26", n)
 	}
 }
 
@@ -893,6 +893,8 @@ func TestPortalRoutes_NoDirectoryChanges(t *testing.T) {
 		"POST " + portalPrefix + "app-passwords/generate",
 		"POST " + portalPrefix + "app-passwords/set",
 		"POST " + portalPrefix + "app-passwords/revoke",
+		// The lock for inactivity is kept by the core (SPEC §34.4).
+		"POST " + portalPrefix + "restore-access",
 	}
 	seen := map[string]bool{}
 	for _, r := range Routes() {

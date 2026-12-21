@@ -573,6 +573,7 @@ func (c *controller) PortalAccount(key string) (webapi.PortalAccount, error) {
 		return webapi.PortalAccount{}, err
 	}
 	out.Locks = c.daemon().portalLocks(&u.acct)
+	out.Inactivity = c.daemon().portalInactivity(v, key)
 	return out, nil
 }
 

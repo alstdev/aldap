@@ -895,6 +895,35 @@ func (f *fakeCore) PortalAppRevoke(_ context.Context, who core.Caller, profile, 
 	return nil
 }
 
+// PortalRestoreAccess of the fake: the code alone gives the access to an
+// application back where the person may do it.
+func (f *fakeCore) PortalRestoreAccess(_ context.Context, who core.Caller, profile, code string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.note(who, "restore "+profile); err != nil {
+		return err
+	}
+	if err := f.signedInStep(who); err != nil {
+		return err
+	}
+	for i, in := range f.account.Inactivity {
+		if in.Profile == "" || in.Profile != profile || !in.Locked {
+			continue
+		}
+		switch {
+		case in.Restore != core.RestoreSelf:
+			return coreError(http.StatusForbidden, "restore_by_admin")
+		case !f.account.TOTP:
+			return coreError(http.StatusForbidden, "no_totp")
+		case code != testCode:
+			return coreError(http.StatusForbidden, "invalid_code")
+		}
+		f.account.Inactivity = append(f.account.Inactivity[:i:i], f.account.Inactivity[i+1:]...)
+		return nil
+	}
+	return coreError(http.StatusNotFound, "not_found")
+}
+
 // ptr returns a pointer to v.
 func ptr[T any](v T) *T { return &v }
 

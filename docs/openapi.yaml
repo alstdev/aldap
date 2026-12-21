@@ -729,6 +729,8 @@ components:
             id: { type: string, format: uuid, description: "server.mode = standalone: the entryUUID of the user in the own directory" }
             apps: { type: array, items: { $ref: "#/components/schemas/UserApp" }, description: "the applications of the account and how it is included; in the list only for the accounts of the returned page" }
             fields: { type: array, items: { $ref: "#/components/schemas/UserField" }, description: "the attributes of [web.admin] user_fields the copies keep; in the list only for the accounts of the returned page" }
+            inactive_account: { type: boolean, description: the account is locked for inactivity (SPEC §34) }
+            inactive_apps: { type: array, items: { type: string }, description: the applications whose access was taken away for inactivity }
     WebUserPage:
       type: object
       required: [users, counts, total, page, per_page]
@@ -736,7 +738,7 @@ components:
         users: { type: array, items: { $ref: "#/components/schemas/WebUser" } }
         counts:
           type: object
-          description: "per filter (all, blocked, disabled, locked; no_password only with own passwords; moved_no_password only in standalone), how many accounts match the search text"
+          description: "per filter (all, blocked, disabled, locked; no_password only with own passwords; moved_no_password only in standalone; inactive only with the lock for inactivity), how many accounts match the search text"
           additionalProperties: { type: integer }
         total: { type: integer }
         page: { type: integer }
@@ -751,6 +753,7 @@ components:
             block: { $ref: "#/components/schemas/Block" }
             locks: { type: array, items: { $ref: "#/components/schemas/WebLock" } }
             history: { type: array, items: { $ref: "#/components/schemas/Event" }, description: events of the account in the event buffer }
+            inactivity: { type: array, items: { $ref: "#/components/schemas/InactiveEntry" }, description: "the locks for inactivity of the account and those that come within the warning period (SPEC §34); absent without one" }
             password:
               type: object
               description: how the own password was set, when there is one; never a hash
@@ -888,6 +891,32 @@ components:
       properties:
         kind: { type: string, enum: [main, console, app] }
         profile: { type: string, maxLength: 128, description: the application of a password of kind app }
+    InactiveEntry:
+      type: object
+      required: [account, kind, state]
+      description: Where one account stands under one rule of the lock for inactivity (SPEC §34).
+      properties:
+        account: { type: string }
+        id: { type: string, description: "the identifier of the account in the directory: objectGUID as a UUID (ad), entryUUID (standalone) or the value of id_attribute; absent when the account has none" }
+        kind: { type: string, enum: [account, app], description: "account: the whole account; app: its access to the application of profile" }
+        profile: { type: string, description: the application of kind app }
+        state: { type: string, enum: [inactive_soon, inactive_locked], description: "inactive_soon: the lock comes at date; inactive_locked: it was set at date" }
+        date: { type: string, format: date-time, description: "when the lock comes or was set; absent for a lock read while the copies of the directory are not ready" }
+        restore: { type: string, enum: [self, admin], description: "who gives the access to the application back: the person on the user page with a 2FA code, or an administrator (kind app)" }
+    InactivityList:
+      type: object
+      required: [on, soon, locked, entries]
+      description: The lock for inactivity (SPEC §34.3); never a password or a hash.
+      properties:
+        on: { type: boolean, description: a rule of the lock for inactivity is in force }
+        soon: { type: integer, description: "the accounts and accesses whose lock comes within the warning period of the rule; every account, whatever the filter" }
+        locked: { type: integer, description: "the accounts and accesses locked for inactivity; every account, whatever the filter" }
+        entries: { type: array, items: { $ref: "#/components/schemas/InactiveEntry" }, description: "the entries that match the filter: the locks first, then the earliest coming lock" }
+    RestoreAccess:
+      type: object
+      additionalProperties: false
+      properties:
+        profile: { type: string, maxLength: 256, description: "the application whose access is given back; absent for the whole account" }
     PasswordExpiryList:
       type: object
       required: [on, expiring, expired, passwords]
@@ -973,6 +1002,7 @@ components:
         listen: { type: array, items: { type: string }, description: "the addresses an application of the console may take: its own and the free ones of [web.admin] console_listen" }
         totp: { type: boolean, description: the application may ask for a 2FA code (vault and standalone modes) }
         passwords: { type: boolean, description: "the application checks the passwords itself (auth = \"local\"): the console sets password, app_password and app_password_max_age_s" }
+        inactivity: { type: boolean, description: "an application of the file with mode = \"proxy\" in server.mode vault or standalone: the console sets inactive_after, inactive_warning and inactive_restore (SPEC §34)" }
     WebConsoleApp:
       type: object
       required: [name, title, listen, base, attrs, bind_dn, created, created_by, changed, changed_by]
@@ -1001,6 +1031,9 @@ components:
         password: { type: string, enum: [main, per_profile, main_or_per_profile], description: "the passwords the application takes; auth = \"local\" only (400 field password otherwise)" }
         app_password: { type: string, enum: [generated, own], description: "how the password of the application is set; auth = \"local\" only" }
         app_password_max_age_s: { type: integer, minimum: 0, maximum: 315360000, description: "the age of the passwords of the application in seconds, 0 = no limit, otherwise 86400 or more (SPEC §31.9); auth = \"local\" only" }
+        inactive_after: { type: string, description: "lock the access of a person who has not signed in to the application for this time: a duration from 24h to 87600h, \"off\", or empty for vault.policy.app_inactive_after (SPEC §34); mode = \"proxy\" only (400 field inactive_after otherwise)" }
+        inactive_warning: { type: string, description: "warn the person this long before the lock: a duration from 24h to 2160h, \"off\", or empty for vault.policy.inactive_warning" }
+        inactive_restore: { type: string, enum: [self, admin], description: "who gives the access back: the person on the user page with a 2FA code, or an administrator" }
     WebAppRequest:
       type: object
       required: [title, listen, base, attrs, bind_dn]
@@ -1031,6 +1064,9 @@ components:
         password: { type: string, enum: [main, per_profile, main_or_per_profile], description: "an application of the file with auth = \"local\": the passwords it takes" }
         app_password: { type: string, enum: [generated, own], description: "an application of the file with auth = \"local\": how the password of the application is set" }
         app_password_max_age_s: { type: integer, minimum: 0, maximum: 315360000, description: "an application of the file with auth = \"local\": the age of the passwords of the application in seconds, 0 = no limit, otherwise 86400 or more" }
+        inactive_after: { type: string, description: "an application of the file with mode = \"proxy\": a duration from 24h to 87600h, \"off\", or empty for vault.policy.app_inactive_after (SPEC §34)" }
+        inactive_warning: { type: string, description: "an application of the file with mode = \"proxy\": a duration from 24h to 2160h, \"off\", or empty for vault.policy.inactive_warning" }
+        inactive_restore: { type: string, enum: [self, admin], description: "an application of the file with mode = \"proxy\": who gives the access back" }
         reset: { type: boolean, description: "an application of the file: return every value the console set over it to the file first" }
     WebAppPassword:
       type: object
@@ -1143,6 +1179,9 @@ components:
         console_max_age_s: { type: integer, minimum: 0, maximum: 315360000, description: "the age of the console password in seconds, 0 = no limit, otherwise 86400 or more; only in stored and in a request" }
         expire_warning_s: { type: integer, minimum: 86400, maximum: 7776000, description: "how long before the end of the age a password is listed and the user page warns, in seconds; only in stored and in a request" }
         breached_on_sign_in: { type: string, enum: [warn, off], description: "what a sign-in with a breached password does (SPEC §31.9); must_change is set only in the configuration file, and the console cannot change it then; only in stored and in a request" }
+        inactive_lock_after_s: { type: integer, minimum: 0, maximum: 315360000, description: "the lock of an account for inactivity in seconds, 0 = off, otherwise 86400 or more (SPEC §34.1); only in stored and in a request" }
+        app_inactive_after_s: { type: integer, minimum: 0, maximum: 315360000, description: "the lock of the access to an application for inactivity in seconds, 0 = off, otherwise 86400 or more; profile.<name>.inactive_after takes precedence; only in stored and in a request" }
+        inactive_warning_s: { type: integer, minimum: 0, maximum: 7776000, description: "how long before the lock for inactivity the account is listed and the user page warns, in seconds, 0 = off, otherwise 86400 or more and shorter than each limit in force; only in stored and in a request" }
     WebSettings:
       type: object
       required: [mode, editable, link]
@@ -1198,6 +1237,21 @@ components:
                 max_urls: { type: integer }
                 min_refresh_s: { type: integer }
                 max_refresh_s: { type: integer }
+            inactivity:
+              type: object
+              description: the lock for inactivity in seconds, 0 = off (SPEC §34); the stored values are in stored
+              required: [configured_account_s, configured_app_s, configured_warning_s, account_s, app_s, warning_s, min_s, max_s, min_warning_s, max_warning_s]
+              properties:
+                configured_account_s: { type: integer, description: inactive_lock_after of the configuration file }
+                configured_app_s: { type: integer, description: app_inactive_after of the configuration file }
+                configured_warning_s: { type: integer, description: inactive_warning of the configuration file }
+                account_s: { type: integer, description: in force }
+                app_s: { type: integer, description: in force }
+                warning_s: { type: integer, description: in force }
+                min_s: { type: integer, description: a limit is 0 or from min_s to max_s }
+                max_s: { type: integer }
+                min_warning_s: { type: integer, description: the warning is 0 or from min_warning_s to max_warning_s }
+                max_warning_s: { type: integer }
         link:
           type: object
           required: [configured_s, stored_s, effective_s, min_s, max_s]
@@ -1476,6 +1530,23 @@ components:
         directory: { $ref: "#/components/schemas/PortalDirectory" }
         privacy: { $ref: "#/components/schemas/PortalPrivacy" }
         app_passwords: { type: array, items: { $ref: "#/components/schemas/PortalAppPassword" }, description: "the applications of the person that take a password of their own; absent without one (SPEC §31.4)" }
+        inactivity: { type: array, items: { $ref: "#/components/schemas/PortalInactive" }, description: "the locks for inactivity of the account and of its applications and those that come within the warning period (SPEC §34); absent without one" }
+    PortalInactive:
+      type: object
+      required: [locked, date]
+      description: A lock for inactivity as the person sees it.
+      properties:
+        profile: { type: string, description: the application; absent for the whole account }
+        title: { type: string, description: the name of the application for people }
+        locked: { type: boolean, description: "the lock was set at date; otherwise it comes at date" }
+        date: { type: string, format: date-time }
+        restore: { type: string, enum: [self, admin], description: "self: the person gives the access to the application back with a 2FA code (restore-access); admin: only an administrator does" }
+    PortalRestoreRequest:
+      type: object
+      required: [profile, code]
+      properties:
+        profile: { type: string, maxLength: 256 }
+        code: { type: string, description: 2FA code }
     PortalAppPassword:
       type: object
       required: [profile, title, mode, only]
@@ -1964,6 +2035,13 @@ components:
           properties:
             must_change: { type: integer }
             breached: { type: integer }
+        inactivity:
+          type: object
+          description: "the lock for inactivity, every account (SPEC §34.3); absent while no rule is in force and nothing is locked"
+          required: [soon, locked]
+          properties:
+            soon: { type: integer, description: the accounts and accesses whose lock comes within the warning period }
+            locked: { type: integer, description: the accounts and accesses locked for inactivity }
     WebHeldDecision:
       type: object
       required: [decision]
@@ -2804,6 +2882,24 @@ paths:
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
+  /v1/users/{account}/restore-access:
+    parameters:
+      - { name: account, in: path, required: true, schema: { type: string }, description: "account name, UPN (mail), upstream DN or account key" }
+    post:
+      x-scope: admin
+      description: >-
+        Gives the account, or with profile its access to that application, back after a lock for
+        inactivity (SPEC §34.4); the account counts from now again. 404 when it is not locked for
+        inactivity or the profile does not exist; 404 not_vault outside server.mode = vault or
+        standalone.
+      requestBody:
+        required: false
+        content: { application/json: { schema: { $ref: "#/components/schemas/RestoreAccess" } } }
+      responses:
+        "204": { description: given back }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/breached:
     get:
       x-scope: admin
@@ -2828,6 +2924,26 @@ paths:
         the store is locked.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PasswordExpiryList" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/inactivity:
+    get:
+      x-scope: inactivity:read
+      parameters:
+        - { name: account, in: query, schema: { type: string, maxLength: 256 }, description: "every lock and coming lock of this account, whatever the period; 404 for an account not in the directory copies" }
+        - { name: within, in: query, schema: { type: string }, description: "a duration from 0s to 87600h: the locks that come within it and those set; default the warning period of each rule (none with inactive_warning = \"off\")" }
+        - { name: kind, in: query, schema: { type: string, enum: [account, app] } }
+        - { name: state, in: query, schema: { type: string, enum: [inactive_soon, inactive_locked] } }
+        - { name: profile, in: query, schema: { type: string, maxLength: 256 }, description: only the access to this application }
+      description: |
+        The lock for inactivity (SPEC §34.3): the account, its identifier in the directory, the
+        kind, the application, the state and the date. Each account in the answer is an entry of
+        the log of actions with personal data (SPEC §27.6). The token needs allow_cidrs. 404
+        not_vault outside server.mode = vault or standalone; 503 store_locked while the store is
+        locked; 503 unavailable while the copies of the directory are not ready.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/InactivityList" } } } }
         "400": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
@@ -4346,7 +4462,7 @@ paths:
       description: A page of the accounts of the directory copies. Role viewer.
       parameters:
         - { name: q, in: query, schema: { type: string, maxLength: 256 }, description: "a part of the account name, the UPN or the DN" }
-        - { name: filter, in: query, schema: { type: string, enum: [all, blocked, disabled, no_password, locked, moved_no_password], default: all } }
+        - { name: filter, in: query, schema: { type: string, enum: [all, blocked, disabled, no_password, locked, moved_no_password, inactive], default: all }, description: "inactive: locked for inactivity, with app the access to that application or the whole account; 409 not_vault outside server.mode = vault or standalone" }
         - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
         - { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
       responses:
@@ -4488,6 +4604,47 @@ paths:
         content: { application/json: { schema: { $ref: "#/components/schemas/RequireChange" } } }
       responses:
         "204": { description: asked for }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/users/{account}/restore-access:
+    post:
+      x-scope: web:admin
+      parameters:
+        - { name: account, in: path, required: true, schema: { type: string, maxLength: 512 }, description: "sAMAccountName, userPrincipalName, uid, mail or the upstream DN, percent-encoded" }
+      description: >-
+        Gives the account or its access to an application back after a lock for inactivity, as
+        POST /v1/users/{account}/restore-access (SPEC §34.4). Role operator; the whole account
+        with a role in the console admin only (403 forbidden); sensitive action (403
+        step_up_required without a fresh 2FA code).
+      requestBody:
+        required: false
+        content: { application/json: { schema: { $ref: "#/components/schemas/RestoreAccess" } } }
+      responses:
+        "204": { description: given back }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/inactivity:
+    get:
+      x-scope: web:admin
+      parameters:
+        - { name: account, in: query, schema: { type: string, maxLength: 256 } }
+        - { name: within, in: query, schema: { type: string }, description: a duration from 0s to 87600h }
+        - { name: kind, in: query, schema: { type: string, enum: [account, app] } }
+        - { name: state, in: query, schema: { type: string, enum: [inactive_soon, inactive_locked] } }
+        - { name: profile, in: query, schema: { type: string, maxLength: 256 } }
+      description: |
+        The lock for inactivity, as GET /v1/inactivity (SPEC §34.3). server.mode = vault or
+        standalone only (409 not_vault otherwise). Role viewer.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/InactivityList" } } } }
         "400": { $ref: "#/components/responses/Err" }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
@@ -6146,6 +6303,23 @@ paths:
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalAppPasswordRequest" } } } }
       responses:
         "204": { description: revoked }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/restore-access:
+    post:
+      x-scope: web:portal
+      description: >-
+        Gives the access of the person to an application back after a lock for inactivity with a
+        2FA code (SPEC §34.4). 404 when it is not locked for inactivity; 403 restore_by_admin when
+        only an administrator gives it back; 403 no_totp without 2FA (for an account with a role
+        in the console, without 2FA connected with a link); 403 invalid_code for a wrong code.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalRestoreRequest" } } } }
+      responses:
+        "204": { description: given back }
         "400": { $ref: "#/components/responses/Err" }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }

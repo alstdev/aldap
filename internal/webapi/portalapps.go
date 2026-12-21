@@ -105,6 +105,30 @@ func (s *Server) handlePortalAppSet(w http.ResponseWriter, r *http.Request, c *c
 	}
 }
 
+// PortalRestoreRequest gives the access to the application of Profile
+// back with a code of 2FA (SPEC §34.4).
+type PortalRestoreRequest struct {
+	Profile string `json:"profile"`
+	Code    string `json:"code"`
+}
+
+func (s *Server) handlePortalRestore(w http.ResponseWriter, r *http.Request, c *call) {
+	var req PortalRestoreRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	if len(req.Profile) > maxParamLen {
+		writeError(w, http.StatusBadRequest, "bad_request", "profile is too long")
+		return
+	}
+	ok := s.userStep(w, c, false, func(p Portal) error {
+		return p.PortalRestoreAccess(r.Context(), c.sess.key, req.Profile, bounded(req.Code))
+	})
+	if ok {
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
 func (s *Server) handlePortalAppRevoke(w http.ResponseWriter, r *http.Request, c *call) {
 	var req PortalAppPasswordRequest
 	if !decode(w, r, &req) {

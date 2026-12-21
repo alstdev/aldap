@@ -287,6 +287,8 @@ func (c *controller) privacyBasis(_ context.Context) (privacy.Basis, error) {
 	labelRecipients(b.Recipients, b.Fields)
 	b.AppPasswords = appPasswordsUsed(d.cfg)
 	b.Notifiers = notifiersOf(d.cfg)
+	b.InactivityNotifiers = inactivityNotifiersOf(d.cfg)
+	b.InactivityLock = v.inactive.On()
 	for _, ca := range d.copyAccounts() {
 		if ca.local && d.portalAllowed(v, &ca.acct) {
 			b.People++
@@ -302,6 +304,20 @@ func notifiersOf(cfg *config.Config) []string {
 	var out []string
 	for _, t := range cfg.API.Tokens {
 		if slices.Contains(t.Scopes, config.ScopePasswordsRead) {
+			out = append(out, t.Name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// inactivityNotifiersOf lists the API tokens of an external notification
+// system of the lock for inactivity: those granted inactivity:read (SPEC
+// §34.3).
+func inactivityNotifiersOf(cfg *config.Config) []string {
+	var out []string
+	for _, t := range cfg.API.Tokens {
+		if slices.Contains(t.Scopes, config.ScopeInactivityRead) {
 			out = append(out, t.Name)
 		}
 	}

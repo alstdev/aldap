@@ -118,6 +118,7 @@ func (d *daemon) copyData(_ context.Context, v *vaultState, r *privacy.Request) 
 		}
 		out.Blocks = append(out.Blocks, blk)
 	}
+	out.Inactivity = d.copyInactivity(v, r.Key)
 	t, ok, err := v.pw.PasswordSetAt(r.Key)
 	if err != nil {
 		return privacy.CopyData{}, vaultAPIError(err)

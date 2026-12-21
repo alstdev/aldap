@@ -31,7 +31,8 @@ version is published.
 The notice is built from the settings: the controller and the contact, the data, the source, the
 purpose and the ground, the recipients (the applications with their fields; each API token with
 the scope `passwords:read` as an external notification system that receives the login name, the
-identifier of the account and the age of its passwords, `docs/vault.md`; the notification channels
+identifier of the account and the age of its passwords, and each token with `inactivity:read` that
+receives when access ends for inactivity, `docs/vault.md`; the notification channels
 receive no personal data, see `docs/notify.md`), the terms (with scheduled copies of the store, also how long data stays in them:
 `keep` × `every` of `[store.backup]`). The administrator writes the introduction, «Where the data are kept» and
 «Transfer abroad» in Ukrainian and English. Each publication is a new version. A person reads

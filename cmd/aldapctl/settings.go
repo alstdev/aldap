@@ -22,11 +22,12 @@ import (
 type settingsView struct {
 	Mode   string `json:"mode"`
 	Policy *struct {
-		Effective vault.Policy         `json:"effective"`
-		Stored    vault.PolicyOverride `json:"stored"`
-		Warnings  []string             `json:"warnings"`
-		Breached  breachedSettingsView `json:"breached"`
-		Age       ageSettingsView      `json:"age"`
+		Effective  vault.Policy           `json:"effective"`
+		Stored     vault.PolicyOverride   `json:"stored"`
+		Warnings   []string               `json:"warnings"`
+		Breached   breachedSettingsView   `json:"breached"`
+		Age        ageSettingsView        `json:"age"`
+		Inactivity inactivitySettingsView `json:"inactivity"`
 	} `json:"policy,omitempty"`
 	Link struct {
 		StoredS    *int64 `json:"stored_s"`
@@ -155,6 +156,7 @@ func (v settingsView) rows() []settingRow {
 		out = append(out, v.breachedRows()...)
 		out = append(out, v.onSignInRows()...)
 		out = append(out, v.ageRows()...)
+		out = append(out, v.inactiveRows()...)
 	}
 	out = append(out, settingRow{key: setLinkTTL, value: ttlText(v.Link.EffectiveS), stored: v.Link.StoredS != nil,
 		rng: ttlText(v.Link.MinS) + "-" + ttlText(v.Link.MaxS)})
@@ -369,6 +371,8 @@ func cmdSettingsSet(s *session, _ []string) error {
 			err = cur.applyBreached(&want, &links, key, value)
 		case slices.Contains(ageKeys, key):
 			err = cur.applyAge(&want, key, value)
+		case slices.Contains(inactiveKeys, key):
+			err = cur.applyInactive(&want, key, value)
 		default:
 			err = cur.apply(&want, key, value)
 		}

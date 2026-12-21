@@ -409,6 +409,53 @@ inactive_restore = "self"       # self (default) or admin
 - A lock is a trace of activity: an account that left the copies with a lock gets a record of lost
   access, and the planned deletion removes its records when it anonymises the account.
 
+### Warning, list and giving access back
+
+SPEC §34.3–§34.5.
+
+- **Warning.** For `inactive_warning` before the lock the account or its access to an application
+  is in the state `inactive_soon`: the user page shows a banner and the date on the account screen;
+  the console lists it on «Users → Lock for inactivity», counts it on the tile of the overview and
+  shows it on the card. The value of an application (`profile.<name>.inactive_warning`: a duration,
+  `"off"`, or empty for the general value) overrides the general one for that application. With
+  `"off"` nobody is listed before the lock, and the lock comes at the next pass with its event only.
+- **List.** `GET /v1/inactivity` (scope `admin`, or `inactivity:read` with `allow_cidrs` for an
+  external notification system), `aldapctl inactivity`, the console list: the account, its
+  identifier in the directory, the kind (`account`, `app` with the profile), the state
+  (`inactive_soon`, `inactive_locked`), the date and who gives the access to the application back.
+  Without a filter, the coming locks within the warning period of each rule and the locks set;
+  `within` sets the horizon; `account` lists every coming lock of one account. The counts `soon`
+  and `locked` are of every account, whatever the filter. Each account in an answer to a token is
+  an entry of the log of actions with personal data (`export`, `inactivity`); the answer holds no
+  password. While a copy of the directory is not in
+  force the list answers `503`; the card, the user page and the copy of data then show the locks
+  set only.
+- **Giving access back.** The time of inactivity counts again from the moment of the return.
+
+  | what | who |
+  |---|---|
+  | the whole account | an operator or an administrator in the console (a fresh 2FA code), `aldapctl user restore-access`, `POST /v1/users/{account}/restore-access`; an account with a role in the console — only the role `admin` in the console |
+  | access to an application, `inactive_restore = "self"` | the person on the user page with a 2FA code (no password), and an operator or an administrator |
+  | access to an application, `inactive_restore = "admin"` | an operator or an administrator only |
+
+  The user page offers the return only to a person with 2FA connected (an account with a role in
+  the console: connected with a link); otherwise it says to connect an authenticator app or to
+  contact IT. A wrong code counts as a failed attempt of the user page. Each return sends
+  `account_inactive_restored{by,source}` or `app_access_restored{by,source}` (`source`: `panel`,
+  `api`, `cli`, `portal`) and an entry of the log of actions with personal data.
+- **Console.** The keys `inactive_lock_after`, `app_inactive_after` and `inactive_warning` are in
+  the group `policy` of the Settings page (in days, `0` = off) while the console may change it.
+  An application of the file with `console = "edit"` and `mode = "proxy"` has its own days without a
+  sign-in, its warning (an empty field takes the general value, `0` turns it off) and who gives the
+  access back on its change form; `aldapctl app set --inactive-after`, `--inactive-warning`,
+  `--inactive-restore` set the same. An application created in the console follows the general
+  rule. The users list has the filter «Locked for inactivity» while it counts someone; the people
+  of an application show an access taken away, and its page links to the users list with that
+  filter and the application while it counts someone.
+- **Personal data.** The copy of data holds each lock and coming lock with its date. The register
+  of processing names the purpose while a rule is in force; the notice and the register name each
+  token with `inactivity:read` as a recipient.
+
 Store: bucket `inactivity` (schema 14).
 
 ## Refusal of the service account

@@ -135,6 +135,9 @@ type PortalAccount struct {
 	// Locks are the active locks of the account: where each applies and
 	// until when, without addresses, attempts or reasons.
 	Locks []PortalLock `json:"locks,omitempty"`
+	// Inactivity is the lock for inactivity of the account and of its
+	// access to applications: set or coming, with the date.
+	Inactivity []PortalInactive `json:"inactivity,omitempty"`
 }
 
 // PortalLock is a lock of the account as the person sees it.

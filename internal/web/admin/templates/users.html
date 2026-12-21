@@ -10,6 +10,7 @@
 </div>
 {{if .Vault}}<div class="actions">
 <a class="btn-plain" href="/users/password-age">{{.T "users.age"}}</a>
+<a class="btn-plain" href="/users/inactivity">{{.T "users.inactive"}}</a>
 {{if and .Standalone .Operator}}<a class="btn" href="/directory/user/new">{{.T "users.create"}}</a>
 {{end}}</div>
 {{end}}</div>

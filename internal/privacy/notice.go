@@ -112,18 +112,20 @@ type Recipient struct {
 // Inputs are what the automatic sections of a version were built from.
 // Comparing them with the current ones tells why a notice is out of date.
 type Inputs struct {
-	Mode               string      `json:"mode"`
-	Controller         string      `json:"controller"`
-	Contact            string      `json:"contact"`
-	Fields             []Field     `json:"fields"`
-	Recipients         []Recipient `json:"recipients"`
-	Linux              bool        `json:"linux,omitempty"`
-	AppPasswords       bool        `json:"app_passwords,omitempty"`
-	Notifiers          []string    `json:"notifiers,omitempty"`
-	GraceDays          int         `json:"grace_days"`
-	AnonymiseAfterDays int         `json:"anonymise_after_days"`
-	ChangeNoticeDays   int         `json:"change_notice_days"`
-	BackupDays         int         `json:"backup_days,omitempty"`
+	Mode         string      `json:"mode"`
+	Controller   string      `json:"controller"`
+	Contact      string      `json:"contact"`
+	Fields       []Field     `json:"fields"`
+	Recipients   []Recipient `json:"recipients"`
+	Linux        bool        `json:"linux,omitempty"`
+	AppPasswords bool        `json:"app_passwords,omitempty"`
+	Notifiers    []string    `json:"notifiers,omitempty"`
+	// InactivityNotifiers receive when access ends for inactivity.
+	InactivityNotifiers []string `json:"inactivity_notifiers,omitempty"`
+	GraceDays           int      `json:"grace_days"`
+	AnonymiseAfterDays  int      `json:"anonymise_after_days"`
+	ChangeNoticeDays    int      `json:"change_notice_days"`
+	BackupDays          int      `json:"backup_days,omitempty"`
 }
 
 // Reasons a notice is out of date (NoticeState.Reasons), in this order.
@@ -154,7 +156,7 @@ func changed(a, b Inputs) []string {
 	add(a.Mode != b.Mode, ReasonSource)
 	add(!slices.EqualFunc(a.Recipients, b.Recipients, func(x, y Recipient) bool {
 		return x.Name == y.Name && slices.Equal(x.Fields, y.Fields)
-	}) || !slices.Equal(a.Notifiers, b.Notifiers), ReasonRecipients)
+	}) || !slices.Equal(a.Notifiers, b.Notifiers) || !slices.Equal(a.InactivityNotifiers, b.InactivityNotifiers), ReasonRecipients)
 	add(a.GraceDays != b.GraceDays, ReasonGrace)
 	add(a.AnonymiseAfterDays != b.AnonymiseAfterDays, ReasonAnonymise)
 	add(a.ChangeNoticeDays != b.ChangeNoticeDays, ReasonChanges)
@@ -382,7 +384,8 @@ func (s *Service) inputs(ctx context.Context) (Inputs, Basis, error) {
 	in := Inputs{
 		Mode: s.config().Mode, Controller: controller, Contact: t.Contact,
 		Fields: b.Fields, Recipients: b.Recipients, Linux: b.Linux, AppPasswords: b.AppPasswords, Notifiers: b.Notifiers,
-		GraceDays: t.GraceDays, AnonymiseAfterDays: t.AnonymiseAfterDays, ChangeNoticeDays: t.ChangeNoticeDays,
+		InactivityNotifiers: b.InactivityNotifiers,
+		GraceDays:           t.GraceDays, AnonymiseAfterDays: t.AnonymiseAfterDays, ChangeNoticeDays: t.ChangeNoticeDays,
 		BackupDays: b.BackupDays,
 	}
 	if in.Fields == nil {

@@ -157,6 +157,9 @@ type settingsForm struct {
 	// The age of passwords in days: the main password, the console
 	// password and the warning before the end.
 	maxAge, consoleMaxAge, expireWarning string
+	// The lock for inactivity in days: the account, the access to an
+	// application and the warning before the lock.
+	inactiveAccount, inactiveApp, inactiveWarning string
 	// onSignIn is what a sign-in with a breached password does.
 	onSignIn string
 }
@@ -173,6 +176,9 @@ func formOf(s core.Settings) settingsForm {
 		}
 		if a := pol.Age; ageOn(pol) {
 			f.maxAge, f.consoleMaxAge, f.expireWarning = daysOf(a.MaxS), daysOf(a.ConsoleMaxS), daysOf(a.WarningS)
+		}
+		if in := pol.Inactivity; inactiveOn(pol) {
+			f.inactiveAccount, f.inactiveApp, f.inactiveWarning = daysOf(in.AccountS), daysOf(in.AppS), daysOf(in.WarningS)
 		}
 		if onSignInOn(pol) {
 			f.onSignIn = pol.Breached.OnSignIn
@@ -214,6 +220,7 @@ func formFrom(r *http.Request) settingsForm {
 		breachedLinks: strings.ReplaceAll(r.PostForm.Get(fieldBreachedURLs), "\r\n", "\n"),
 		breachedHours: get(fieldBreachedRefresh), breachedMax: get(fieldBreachedMax),
 		maxAge: get(fieldMaxAge), consoleMaxAge: get(fieldConsoleMaxAge), expireWarning: get(fieldExpireWarning),
+		inactiveAccount: get(fieldInactiveAccount), inactiveApp: get(fieldInactiveApp), inactiveWarning: get(fieldInactiveWarning),
 		onSignIn: get(fieldOnSignIn),
 	}
 }
@@ -262,7 +269,9 @@ var fieldKeys = map[string]string{
 	fieldBreachedURLs: "vault.policy.breached_urls", fieldBreachedRefresh: "vault.policy.breached_refresh",
 	fieldBreachedMax: "vault.policy.breached_max_entries", fieldOnSignIn: "vault.policy.breached_on_sign_in",
 	fieldMaxAge: "vault.policy.max_age", fieldConsoleMaxAge: "vault.policy.console_max_age", fieldExpireWarning: "vault.policy.expire_warning",
-	"generator_kind": "vault.generator.kind", "generator_words": "vault.generator.words", "generator_length": "vault.generator.length",
+	fieldInactiveAccount: "vault.policy.inactive_lock_after", fieldInactiveApp: "vault.policy.app_inactive_after",
+	fieldInactiveWarning: "vault.policy.inactive_warning",
+	"generator_kind":     "vault.generator.kind", "generator_words": "vault.generator.words", "generator_length": "vault.generator.length",
 	"org_name": "web.portal.org_name", "support_contacts": "web.portal.support_contacts", "terms_url": "web.portal.terms_url",
 	"subtitle_uk": "web.portal.subtitle.uk", "subtitle_en": "web.portal.subtitle.en",
 	fieldController: "privacy.controller_name", fieldContact: "privacy.contact",
@@ -341,6 +350,9 @@ func (p *settingsPage) fill(s core.Settings, form settingsForm, refused map[stri
 		if ageOn(pol) {
 			p.Policy = append(p.Policy, f.ageFields(pol, form)...)
 		}
+		if inactiveOn(pol) {
+			p.Policy = append(p.Policy, f.inactiveFields(pol, form)...)
+		}
 	}
 	if pg := s.Page; pg != nil && p.Vault() {
 		e := pg.Effective
@@ -385,6 +397,7 @@ func (p *settingsPage) saved(s core.Settings, form settingsForm) {
 		c.Effective, c.Warnings = policyWith(pol.Configured, pol.Stored), nil
 		c.Breached = breachedWith(pol.Breached, pol.Stored)
 		c.Age = ageWith(pol.Age, pol.Stored)
+		c.Inactivity = inactiveWith(pol.Inactivity, pol.Stored)
 		kept.Policy = &c
 	}
 	if pg := s.Page; pg != nil {
@@ -676,6 +689,8 @@ func (f settingsForm) policy(pol *core.PolicySettings, num func(name, value stri
 		// password does.
 		MaxAge: st.MaxAge, ConsoleMaxAge: st.ConsoleMaxAge, ExpireWarning: st.ExpireWarning,
 		BreachedOnSignIn: st.BreachedOnSignIn,
+		// And the lock for inactivity.
+		InactiveLockAfter: st.InactiveLockAfter, AppInactiveAfter: st.AppInactiveAfter, InactiveWarning: st.InactiveWarning,
 	}
 	if breachedOn(pol) {
 		f.breached(pol, out, num, bad)
@@ -685,6 +700,9 @@ func (f settingsForm) policy(pol *core.PolicySettings, num func(name, value stri
 	}
 	if ageOn(pol) {
 		f.age(pol, out, num, bad)
+	}
+	if inactiveOn(pol) {
+		f.inactive(pol, out, num, bad)
 	}
 	return out
 }
@@ -817,7 +835,8 @@ func refusedFields(err error) map[string]bool {
 	}
 	out := map[string]bool{}
 	for key, field := range map[string]string{"breached_urls": fieldBreachedURLs, "breached_refresh": fieldBreachedRefresh, "breached_max_entries": fieldBreachedMax,
-		fieldMaxAge: fieldMaxAge, fieldConsoleMaxAge: fieldConsoleMaxAge, fieldExpireWarning: fieldExpireWarning, fieldOnSignIn: fieldOnSignIn} {
+		fieldMaxAge: fieldMaxAge, fieldConsoleMaxAge: fieldConsoleMaxAge, fieldExpireWarning: fieldExpireWarning, fieldOnSignIn: fieldOnSignIn,
+		fieldInactiveAccount: fieldInactiveAccount, fieldInactiveApp: fieldInactiveApp, fieldInactiveWarning: fieldInactiveWarning} {
 		if strings.Contains(refusal.Message, "vault.policy."+key) {
 			out[field] = true
 		}

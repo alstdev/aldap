@@ -142,6 +142,24 @@ func TestAppCommands(t *testing.T) {
 				p.Listen != nil || p.Base != nil || p.Attrs != nil || p.SecondFactor != nil || p.Reset {
 				t.Errorf("set request %+v", p)
 			}
+			run(0, "app", "set", "wiki", "--inactive-after", "2160h", "--inactive-warning", "off", "--inactive-restore", "admin", "--yes")
+			f.mu.Lock()
+			p = f.patches["wiki"]
+			f.mu.Unlock()
+			if p.InactiveAfter == nil || *p.InactiveAfter != "2160h" || p.InactiveWarning == nil || *p.InactiveWarning != "off" ||
+				p.InactiveRestore == nil || *p.InactiveRestore != "admin" || p.Title != nil || p.AppPasswordMaxAgeS != nil {
+				t.Errorf("set request of the lock for inactivity %+v", p)
+			}
+			run(0, "app", "set", "wiki", "--inactive-after", "", "--yes")
+			f.mu.Lock()
+			p = f.patches["wiki"]
+			f.mu.Unlock()
+			if p.InactiveAfter == nil || *p.InactiveAfter != "" || p.InactiveWarning != nil || p.InactiveRestore != nil {
+				t.Errorf("an empty --inactive-after: %+v", p)
+			}
+			if res := run(exitUsage, "app", "set", "wiki", "--inactive-restore", "user", "--yes"); !strings.Contains(res.stderr, "--inactive-restore: self or admin") {
+				t.Errorf("--inactive-restore user: %+v", res)
+			}
 			run(0, "app", "set", "wiki", "--reset", "--yes")
 			if f.patches["wiki"] != (api.AppPatch{Reset: true}) {
 				t.Errorf("reset request %+v", f.patches["wiki"])

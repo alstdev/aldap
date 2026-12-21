@@ -205,6 +205,11 @@ type PolicyOverride struct {
 	// BreachedOnSignIn is warn or off (SPEC §31.9; must_change comes only
 	// from the configuration file); the core applies it, not Apply.
 	BreachedOnSignIn *string `json:"breached_on_sign_in,omitempty"`
+	// The lock for inactivity in seconds (SPEC §34; 0 = off, for the
+	// warning too); the core applies them, not Apply.
+	InactiveLockAfter *int64 `json:"inactive_lock_after_s,omitempty"`
+	AppInactiveAfter  *int64 `json:"app_inactive_after_s,omitempty"`
+	InactiveWarning   *int64 `json:"inactive_warning_s,omitempty"`
 }
 
 // Apply returns base with the set values of o.

@@ -1,0 +1,17 @@
+{{define "content"}}{{template "top" .}}
+<main class="column column-card">
+<h1>{{.T "portal.inactive.restore_title" "name" .Name}}</h1>
+{{if .Error}}{{template "alert" .Error}}{{end}}
+<div class="key key-box">
+<span class="strong">{{.Name}}</span>
+<span class="small muted">{{.Since}}</span>
+</div>
+<span>{{.T "portal.inactive.restore_text"}}</span>
+<form class="single-form" method="post" action="/restore" data-once>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="profile" value="{{.Profile}}">
+{{template "otp" .}}
+<button class="btn btn-wide" type="submit">{{.T "portal.inactive.restore"}}</button>
+</form>
+<a class="link link-start" href="/">{{.T "portal.back"}}</a>
+</main>{{template "foot" .}}{{end}}

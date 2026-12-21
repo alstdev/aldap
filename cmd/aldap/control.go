@@ -376,6 +376,9 @@ func apiOptions(d *daemon, ctl *controller, emergency api.EmergencyAdmin) api.Op
 		// Only vault and standalone have the personal data section.
 		o.Privacy = ctl
 	}
+	if st.vault != nil && st.vault.inactive != nil {
+		o.Inactivity = ctl
+	}
 	if st.vault != nil && st.vault.pw != nil {
 		o.Breached = ctl
 		o.Ages = ctl

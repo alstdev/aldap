@@ -421,6 +421,25 @@ func lockAt(last time.Time, rule Rule, since time.Time) time.Time {
 	return at
 }
 
+// due is when the account whose counting is kept under startKey locks
+// under rule, the limit recorded as rec, with its last action last. The
+// start of an account seen for the first time is now (Initial while the
+// limit has not seen every account yet); found is false then.
+func (r records) due(startKey string, last time.Time, rule Rule, rec limitRecord, now time.Time) (at time.Time, st start, found bool) {
+	st, found = r.starts[startKey]
+	if !found {
+		st = start{At: now, Initial: !rec.Swept}
+	}
+	from := last
+	if !st.Initial && st.At.After(from) {
+		from = st.At
+	}
+	if from.IsZero() {
+		from = rec.Since
+	}
+	return lockAt(from, rule, rec.Since), st, found
+}
+
 // lastBinds returns the last bind of each account in any application.
 func lastBinds(binds map[string]time.Time) map[string]time.Time {
 	out := make(map[string]time.Time, len(binds))
@@ -506,23 +525,15 @@ func (s *sweep) put(key string, v any) error {
 // action, and the lock it gets past the limit.
 func (s *sweep) check(a Account, startKey, profile string, last time.Time, rule Rule, rec limitRecord) error {
 	s.visited[startKey] = true
-	st, ok := s.r.starts[startKey]
-	if !ok {
-		st = start{At: s.now, Initial: !rec.Swept}
+	at, st, found := s.r.due(startKey, last, rule, rec, s.now)
+	if !found {
 		s.r.starts[startKey] = st
 		if err := s.put(startKey, st); err != nil {
 			return err
 		}
 	}
-	from := last
-	if !st.Initial && st.At.After(from) {
-		from = st.At
-	}
-	if from.IsZero() {
-		from = rec.Since
-	}
 	lk := lockKey(a.Key, profile)
-	if _, locked := s.r.locks[lk]; locked || s.now.Before(lockAt(from, rule, rec.Since)) {
+	if _, locked := s.r.locks[lk]; locked || s.now.Before(at) {
 		return nil
 	}
 	lock := Lock{At: s.now, After: int64(rule.After / time.Second)}

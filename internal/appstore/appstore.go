@@ -120,16 +120,24 @@ type Edit struct {
 	// application with auth = "local" takes (SPEC §31.2, §31.9): the
 	// values of profile.<name>.password, app_password and
 	// app_password_max_age (seconds, 0 = no limit).
-	Password           *string   `json:"password,omitempty"`
-	AppPassword        *string   `json:"app_password,omitempty"`
-	AppPasswordMaxAgeS *int64    `json:"app_password_max_age_s,omitempty"`
-	Changed            time.Time `json:"changed"`
-	ChangedBy          string    `json:"changed_by"`
+	Password           *string `json:"password,omitempty"`
+	AppPassword        *string `json:"app_password,omitempty"`
+	AppPasswordMaxAgeS *int64  `json:"app_password_max_age_s,omitempty"`
+	// InactiveAfter, InactiveWarning and InactiveRestore are the keys of
+	// the lock for inactivity of the application (SPEC §34.5) as the
+	// file writes them: empty (the value of [vault.policy]), off or a
+	// duration; self or admin.
+	InactiveAfter   *string   `json:"inactive_after,omitempty"`
+	InactiveWarning *string   `json:"inactive_warning,omitempty"`
+	InactiveRestore *string   `json:"inactive_restore,omitempty"`
+	Changed         time.Time `json:"changed"`
+	ChangedBy       string    `json:"changed_by"`
 }
 
 // Empty reports an edit that sets nothing.
 func (e Edit) Empty() bool {
-	return e.Title == nil && e.Group == nil && e.SecondFactor == nil && e.Password == nil && e.AppPassword == nil && e.AppPasswordMaxAgeS == nil
+	return e.Title == nil && e.Group == nil && e.SecondFactor == nil && e.Password == nil && e.AppPassword == nil && e.AppPasswordMaxAgeS == nil &&
+		e.InactiveAfter == nil && e.InactiveWarning == nil && e.InactiveRestore == nil
 }
 
 // password is the record of the technical password of an application.
@@ -592,7 +600,38 @@ func (e Edit) Validate() error {
 	if s := e.AppPasswordMaxAgeS; s != nil && *s != 0 && (*s < MinAppPasswordMaxAgeS || *s > MaxAppPasswordMaxAgeS) {
 		return invalid("app_password_max_age", "0 (no limit) or %d to %d seconds", MinAppPasswordMaxAgeS, MaxAppPasswordMaxAgeS)
 	}
+	return e.validInactivity()
+}
+
+// validInactivity checks the keys of the lock for inactivity of an edit.
+func (e Edit) validInactivity() error {
+	if e.InactiveAfter != nil && !validInactive(*e.InactiveAfter, minInactive, maxInactive) {
+		return invalid("inactive_after", "empty, off or a duration from 24h to 87600h")
+	}
+	if e.InactiveWarning != nil && !validInactive(*e.InactiveWarning, minInactive, maxInactiveWarning) {
+		return invalid("inactive_warning", "empty, off or a duration from 24h to 2160h")
+	}
+	if e.InactiveRestore != nil && *e.InactiveRestore != "" && *e.InactiveRestore != "self" && *e.InactiveRestore != "admin" {
+		return invalid("inactive_restore", "self or admin")
+	}
 	return nil
+}
+
+// Bounds of the keys of the lock for inactivity, as aldap check has them.
+const (
+	minInactive        = 24 * time.Hour
+	maxInactive        = 87600 * time.Hour
+	maxInactiveWarning = 2160 * time.Hour
+)
+
+// validInactive reports a value of inactive_after or inactive_warning:
+// empty, off or a duration within the bounds.
+func validInactive(s string, lo, hi time.Duration) bool {
+	if s == "" || s == "off" {
+		return true
+	}
+	d, err := time.ParseDuration(s)
+	return err == nil && d >= lo && d <= hi
 }
 
 // Bounds of app_password_max_age in seconds: 24h to 87600h, as

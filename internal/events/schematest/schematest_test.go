@@ -91,6 +91,8 @@ func TestSchema_EveryKindValidates(t *testing.T) {
 		events.BreachedPasswordsFound:       {"count": 3},
 		events.AccountInactiveLocked:        {"after": "2160h"},
 		events.AppAccessInactive:            {"after": "720h"},
+		events.AccountInactiveRestored:      {"by": "anna.admin", "source": "panel"},
+		events.AppAccessRestored:            {"by": "alice", "source": "portal"},
 		events.UpstreamDown:                 {"server": "ldaps://dc1:636", "reason": "service bind", "consecutive": 1, "state": "refused", "class": "service_bind", "reason_code": 49, "ad_data": "52e"},
 		events.UpstreamServiceBindSuspended: {"server": "ldaps://dc1:636", "reason_code": 49, "ad_data": "52e"},
 		events.ShadowDiff: {"base": "ou=users,dc=x", "scope": "sub", "filter_norm": "(uid=a)", "added": []string{"cn=b,ou=users,dc=x"}, "removed": []string{},

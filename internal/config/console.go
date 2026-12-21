@@ -226,6 +226,12 @@ type ProfileEdit struct {
 	Password          *string
 	AppPassword       *string
 	AppPasswordMaxAge *Duration
+	// InactiveAfter, InactiveWarning and InactiveRestore are the keys of
+	// the lock for inactivity of the application (SPEC §34.5), as the
+	// file writes them.
+	InactiveAfter   *string
+	InactiveWarning *string
+	InactiveRestore *string
 }
 
 // WithConsoleEdit puts in place of the profile name a copy with the
@@ -264,6 +270,16 @@ func (c *Config) WithConsoleEdit(name string, e ProfileEdit) error {
 	if e.AppPasswordMaxAge != nil {
 		q.AppPasswordMaxAge = *e.AppPasswordMaxAge
 		q.origin["app_password_max_age"] = OriginConsole
+	}
+	for _, k := range []struct {
+		key string
+		v   *string
+		to  *string
+	}{{"inactive_after", e.InactiveAfter, &q.InactiveAfter}, {"inactive_warning", e.InactiveWarning, &q.InactiveWarning}, {"inactive_restore", e.InactiveRestore, &q.InactiveRestore}} {
+		if k.v != nil {
+			*k.to = *k.v
+			q.origin[k.key] = OriginConsole
+		}
 	}
 	profiles := make(map[string]*Profile, len(c.Profiles))
 	for k, v := range c.Profiles {

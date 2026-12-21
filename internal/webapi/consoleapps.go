@@ -118,6 +118,13 @@ type AppValues struct {
 	Password           *string `json:"password,omitempty"`
 	AppPassword        *string `json:"app_password,omitempty"`
 	AppPasswordMaxAgeS *int64  `json:"app_password_max_age_s,omitempty"`
+	// InactiveAfter, InactiveWarning and InactiveRestore are the keys of
+	// the lock for inactivity of the application (SPEC §34.5) as the
+	// file writes them: empty (the value of [vault.policy]), off or a
+	// duration such as "720h"; self or admin.
+	InactiveAfter   *string `json:"inactive_after,omitempty"`
+	InactiveWarning *string `json:"inactive_warning,omitempty"`
+	InactiveRestore *string `json:"inactive_restore,omitempty"`
 }
 
 // EditRequest sets the values of the console over an application of the
@@ -154,6 +161,9 @@ type AppConsole struct {
 	// Passwords: the application checks the passwords itself (auth =
 	// "local"); the console may set which passwords it takes.
 	Passwords bool `json:"passwords,omitempty"`
+	// Inactivity: the application takes the keys of the lock for
+	// inactivity (SPEC §34.5): mode = proxy in vault or standalone.
+	Inactivity bool `json:"inactivity,omitempty"`
 }
 
 // AppForm is what the form of a new application offers.

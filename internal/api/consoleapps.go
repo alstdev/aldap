@@ -61,7 +61,13 @@ type AppPatch struct {
 	Password           *string `json:"password,omitempty"`
 	AppPassword        *string `json:"app_password,omitempty"`
 	AppPasswordMaxAgeS *int64  `json:"app_password_max_age_s,omitempty"`
-	Reset              bool    `json:"reset,omitempty"`
+	// InactiveAfter, InactiveWarning and InactiveRestore are the keys of
+	// the lock for inactivity of the application as the file writes
+	// them (SPEC §34.5).
+	InactiveAfter   *string `json:"inactive_after,omitempty"`
+	InactiveWarning *string `json:"inactive_warning,omitempty"`
+	InactiveRestore *string `json:"inactive_restore,omitempty"`
+	Reset           bool    `json:"reset,omitempty"`
 }
 
 // ConsoleApps serves the applications of the console: the controller of

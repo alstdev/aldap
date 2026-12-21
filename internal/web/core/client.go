@@ -97,6 +97,12 @@ var (
 	// console was right, but no authenticator app is connected with a
 	// link from an administrator.
 	ErrTOTPRequired = errors.New("core: authenticator app connected with a link required")
+	// ErrRestoreByAdmin: access to the application is given back by an
+	// operator or an administrator only (SPEC §34.4).
+	ErrRestoreByAdmin = errors.New("core: access is given back by IT")
+	// ErrNoTOTP: the action needs a 2FA code and no authenticator app is
+	// connected.
+	ErrNoTOTP = errors.New("core: no authenticator app connected")
 	// ErrStopped: the sign-in is stopped while the directory refuses the
 	// service account of ALDAP (SPEC §32.4).
 	ErrStopped = errors.New("core: sign-in stopped, the directory refuses the service account")
@@ -146,7 +152,7 @@ var codeErrors = map[string]error{
 	"notice_required": ErrNoticeRequired, "notice_changed": ErrNoticeChanged, "unchanged": ErrUnchanged,
 	"controller_required": ErrControllerRequired, "request_open": ErrRequestOpen, "request_closed": ErrRequestClosed,
 	"no_copy": ErrNoCopy, "breach_closed": ErrBreachClosed, "link_step": ErrStep, "totp_required": ErrTOTPRequired,
-	"service_refused": ErrStopped, "not_allowed": ErrNotAllowed,
+	"service_refused": ErrStopped, "not_allowed": ErrNotAllowed, "restore_by_admin": ErrRestoreByAdmin, "no_totp": ErrNoTOTP,
 	"no_session_key": ErrSessionKey, "old_cookie": ErrOldCookie, "challenge_invalid": ErrChallenge,
 	"action_unsigned": ErrUnsigned, "permit_required": ErrPermit, "too_many_requests": ErrTooManyRequests,
 	// A refused token or source is a fault of the deployment, not of the

@@ -43,6 +43,7 @@
 {{end}}{{end}}
 </section>
 {{if .Locks}}{{template "card-locks" .}}
+{{end}}{{if .Inactivity}}{{template "card-inactivity" .}}
 {{end}}{{if .Console}}{{template "card-console" .}}
 {{end}}{{if .HasAccount}}{{template "card-password" .}}
 {{if not .Console}}{{template "card-app" .}}{{end}}

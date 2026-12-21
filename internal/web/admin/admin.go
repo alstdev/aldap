@@ -109,6 +109,10 @@ type Core interface {
 	// AdminPasswordExpiry lists the passwords whose age ends soon or
 	// ended.
 	AdminPasswordExpiry(ctx context.Context, who core.Caller, q core.ExpiryQuery) (core.PasswordExpiryList, error)
+	// AdminInactivity lists the lock for inactivity; AdminRestoreAccess
+	// gives an account or its access to an application back.
+	AdminInactivity(ctx context.Context, who core.Caller, q core.InactivityQuery) (core.InactivityList, error)
+	AdminRestoreAccess(ctx context.Context, who core.Caller, account, profile string) error
 	AdminGuard(ctx context.Context, who core.Caller) (core.Guard, error)
 	AdminIndicators(ctx context.Context, who core.Caller) ([]core.Indicator, error)
 	AdminLock(ctx context.Context, who core.Caller, target, key string, d time.Duration, reason string) (core.Lock, error)
@@ -283,6 +287,7 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("GET "+pathUsers, h.users)
 	h.mux.HandleFunc("GET "+pathUser, h.user)
 	h.mux.HandleFunc("GET "+pathPasswordAge, h.passwordAge)
+	h.mux.HandleFunc("GET "+pathInactivity, h.inactivity)
 	h.mux.HandleFunc("GET "+pathLocks, h.locks)
 	h.mux.HandleFunc("GET "+pathEvents, h.events)
 	h.mux.HandleFunc("GET "+pathApps, h.apps)
@@ -317,6 +322,7 @@ func New(o Options) (*Handler, error) {
 	}))
 	h.mux.HandleFunc("POST "+pathAppPasswordRevoke, h.appPasswordRevoke)
 	h.mux.HandleFunc("POST "+pathRequireChange, h.requireChange)
+	h.mux.HandleFunc("POST "+pathRestoreAccess, h.restoreAccess)
 	h.mux.HandleFunc("POST "+pathUnlock, h.unlock)
 	h.mux.HandleFunc("POST "+pathLock, h.lock)
 	h.mux.HandleFunc("POST "+pathLockdown, h.lockdown)

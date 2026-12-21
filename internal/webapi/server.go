@@ -253,6 +253,7 @@ var routeTable = []route{
 	{Route: Route{Method: "DELETE", Path: adminPrefix + "users/{account}/app-passwords", App: AppAdmin, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleUserAppPasswordsRevoke},
 	{Route: Route{Method: "DELETE", Path: adminPrefix + "users/{account}/app-passwords/{profile}", App: AppAdmin, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleUserAppPasswordRevoke},
 	{Route: Route{Method: "POST", Path: adminPrefix + "users/{account}/require-change", App: AppAdmin, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleUserRequireChange},
+	{Route: Route{Method: "POST", Path: adminPrefix + "users/{account}/restore-access", App: AppAdmin, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleRestoreAccess},
 	{Route: Route{Method: "GET", Path: adminPrefix + "locks", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleLocks},
 	{Route: Route{Method: "DELETE", Path: adminPrefix + "locks/{target}/{key}", App: AppAdmin, Session: true, MinRole: operator}, h: (*Server).handleUnlock},
 	{Route: Route{Method: "POST", Path: adminPrefix + "locks", App: AppAdmin, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleLock},
@@ -318,6 +319,7 @@ var routeTable = []route{
 	{Route: Route{Method: "GET", Path: adminPrefix + "breached", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleBreached},
 	{Route: Route{Method: "POST", Path: adminPrefix + "breached/update", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleBreachedUpdate},
 	{Route: Route{Method: "GET", Path: adminPrefix + "passwords/expiry", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handlePasswordExpiry},
+	{Route: Route{Method: "GET", Path: adminPrefix + "inactivity", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleInactivity},
 	{Route: Route{Method: "GET", Path: adminPrefix + "sync/{profile}/held", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleHeld},
 	{Route: Route{Method: "POST", Path: adminPrefix + "sync/{profile}/held", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleHeldDecide},
 
@@ -377,6 +379,7 @@ var routeTable = []route{
 	{Route: Route{Method: "POST", Path: portalPrefix + "app-passwords/generate", App: AppPortal, Session: true}, h: (*Server).handlePortalAppGenerate},
 	{Route: Route{Method: "POST", Path: portalPrefix + "app-passwords/set", App: AppPortal, Session: true}, h: (*Server).handlePortalAppSet},
 	{Route: Route{Method: "POST", Path: portalPrefix + "app-passwords/revoke", App: AppPortal, Session: true}, h: (*Server).handlePortalAppRevoke},
+	{Route: Route{Method: "POST", Path: portalPrefix + "restore-access", App: AppPortal, Session: true}, h: (*Server).handlePortalRestore},
 	{Route: Route{Method: "POST", Path: portalPrefix + "keys", App: AppPortal, Own: true, Session: true}, h: (*Server).handlePortalKeyAdd},
 	{Route: Route{Method: "POST", Path: portalPrefix + "keys/remove", App: AppPortal, Own: true, Session: true}, h: (*Server).handlePortalKeyRemove},
 	{Route: Route{Method: "POST", Path: portalPrefix + "details", App: AppPortal, Own: true, Session: true}, h: (*Server).handlePortalDetails},

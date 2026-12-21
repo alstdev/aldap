@@ -136,8 +136,12 @@ type fakeCore struct {
 	ages         core.PasswordExpiryList
 	ageQuery     core.ExpiryQuery
 	breachedAges []core.PasswordExpiry
-	step         string
-	cause        string
+	// inactive is the list of the lock for inactivity and inactiveQuery
+	// the last query of it.
+	inactive      core.InactivityList
+	inactiveQuery core.InactivityQuery
+	step          string
+	cause         string
 	// keys makes the fake check the key of the browser as the core does
 	// (the tests in Chromium); nil takes testBrowserKey and fixed answers.
 	keys *fakeKeys
@@ -1093,6 +1097,54 @@ func (f *fakeCore) AdminBreached(_ context.Context, who core.Caller) (core.Breac
 		return core.BreachedStatus{}, coreError(http.StatusConflict, "not_vault")
 	}
 	return f.breached, nil
+}
+
+// AdminInactivity answers as the core does: the lock for inactivity
+// exists with own passwords only.
+func (f *fakeCore) AdminInactivity(_ context.Context, who core.Caller, q core.InactivityQuery) (core.InactivityList, error) {
+	if err := f.read(who, "inactivity "+q.Kind); err != nil {
+		return core.InactivityList{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.inactiveQuery = q
+	if f.mode == core.ModeProxy {
+		return core.InactivityList{}, coreError(http.StatusConflict, "not_vault")
+	}
+	out := f.inactive
+	out.Entries = nil
+	for _, e := range f.inactive.Entries {
+		if (q.Kind == "" || e.Kind == q.Kind) && (q.Account == "" || e.Account == q.Account) {
+			out.Entries = append(out.Entries, e)
+		}
+	}
+	return out, nil
+}
+
+// AdminRestoreAccess of the fake: an operator gives back an account with
+// a role in the console only through an administrator; a lock that is
+// not there is not found.
+func (f *fakeCore) AdminRestoreAccess(_ context.Context, who core.Caller, account, profile string) error {
+	if err := f.act(who, strings.TrimSpace("restore-access "+account+" "+profile), core.RoleOperator, true); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, ok := f.cards[account]
+	if !ok {
+		return coreError(http.StatusNotFound, "not_found")
+	}
+	if profile == "" && c.PanelRole != "" && f.role != core.RoleAdmin {
+		return coreError(http.StatusForbidden, "forbidden")
+	}
+	for i, e := range c.Inactivity {
+		if e.State == core.InactiveLocked && e.Profile == profile {
+			c.Inactivity = append(c.Inactivity[:i:i], c.Inactivity[i+1:]...)
+			f.cards[account] = c
+			return nil
+		}
+	}
+	return coreError(http.StatusNotFound, "not_found")
 }
 
 // AdminPasswordExpiry answers as the core does: the list of the age of

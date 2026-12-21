@@ -49,7 +49,7 @@ var EventKinds = []string{
 	"data_request_created", "data_request_reminder", "data_request_closed", "data_copy_prepared", "data_copy_downloaded", "data_deleted",
 	"data_anonymised", "deletion_postponed", "deletion_held", "deletion_planned",
 	"breach_created", "breach_updated", "breach_closed", "breach_reminder",
-	"account_inactive_locked", "app_access_inactive",
+	"account_inactive_locked", "app_access_inactive", "account_inactive_restored", "app_access_restored",
 }
 
 // NotifyLockAliases are the [[notify.channel]].events names that select

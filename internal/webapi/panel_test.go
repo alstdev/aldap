@@ -35,6 +35,8 @@ var spec211 = map[string]roleRule{
 	"DELETE users/{account}/app-passwords/{profile}": {operator, true},
 	// Require a change of a password (SPEC §31.9).
 	"POST users/{account}/require-change": {operator, true},
+	// Give back after a lock for inactivity (SPEC §34.4).
+	"POST users/{account}/restore-access": {operator, true},
 	"POST sync/{profile}/held":            {admin, true},
 	"PUT settings":                        {admin, true},
 	"PUT apps/{profile}/transition":       {admin, true},

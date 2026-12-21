@@ -251,6 +251,7 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
 | `DELETE users/{account}/totp` | operator | yes |
 | `DELETE users/{account}/app-passwords`, `DELETE users/{account}/app-passwords/{profile}` | operator | yes |
 | `POST users/{account}/require-change` | operator | yes |
+| `POST users/{account}/restore-access` | operator | yes |
 | `GET locks` | viewer | |
 | `POST locks` | operator | yes |
 | `DELETE locks/{target}/{key}` | operator | |
@@ -290,6 +291,7 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
 | `GET breached` | viewer | |
 | `POST breached/update` | admin | |
 | `GET passwords/expiry` | viewer | |
+| `GET inactivity` | viewer | |
 
 - The accounts come from the directory copies (`cache.mode = "replica"`), so the list and the card
   work without the directory. `filter` is `all`, `blocked`, `disabled` (the access state of the
@@ -353,6 +355,18 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
   in the console. The card (`GET users/{account}`) marks each password: `password` and each entry
   of `app_passwords` have `breached` and `required` (`admin` or `breached`), and
   `console_password` has the same marks for the console password.
+- `GET inactivity` (`account`, `kind`, `state`, `profile`, `within`) is the lock for inactivity as
+  `GET /v1/inactivity` gives it (SPEC §34.3); `409 not_vault` outside `server.mode = "vault"` or
+  `"standalone"`. `GET overview` has `inactivity` with `soon` and `locked` while a rule is in
+  force or something is locked. `filter` of `GET users` takes `inactive` (the account or, with
+  `app`, its access to the application locked for inactivity); each row has `inactive_account`
+  and `inactive_apps`, and the card has `inactivity` (the locks and the coming locks).
+- `POST users/{account}/restore-access` with `{"profile": …}` (empty for the whole account) gives
+  the access back, as `POST /v1/users/{account}/restore-access` (SPEC §34.4), with `source`
+  `panel`: `204`; `404` when it is not locked, `403 forbidden` for the role operator on a whole
+  account with a role in the console. The settings of the group `policy` carry
+  `inactive_lock_after_s`, `app_inactive_after_s` and `inactive_warning_s`; the console values of
+  an application of the file carry `inactive_after`, `inactive_warning` and `inactive_restore`.
 - `GET events` returns records oldest first; `tail=true` returns the newest `limit` records.
 - No answer carries a password hash or a 2FA secret. The code of a link is only in the answer of
   the call that creates it.
@@ -823,6 +837,7 @@ name of the sign-in form is the account name, `DOMAIN\name` or the UPN.
 | `POST totp/merged` | signed in | closes the notice of `merged` |
 | `POST keys`, `POST keys/remove` | signed in | adds or removes an own SSH key (`standalone`) |
 | `POST app-passwords/generate`, `POST app-passwords/set`, `POST app-passwords/revoke` | signed in | makes, keeps or revokes the password of an application of the person (`vault`, `standalone`) |
+| `POST restore-access` | signed in | gives the access of the person to an application locked for inactivity back with a 2FA code, body `{"profile", "code"}` (SPEC §34.4): `204`; `403 restore_by_admin` (the application is given back by IT), `403 no_totp` (2FA is not connected), `403 invalid_code` (counted like a wrong code), `404` when it is not locked. `GET account` has `inactivity` with each lock and coming lock |
 | `POST details` | signed in | changes the fields the person changes (`standalone`) |
 | `GET notice` | none | the notice in force (`?lang=uk|en`); `404 no_notice` before the first version |
 | `POST notice` | step `notice` | records that the person read the version (`{"version": N}`) and opens the next step |

@@ -157,6 +157,10 @@ func render(lang string, in Inputs, t Texts) (Doc, error) {
 		last := &d.Sections[len(d.Sections)-1]
 		last.Blocks = append(last.Blocks, para(plain(c.t("notice.recipients_notifier", "name", name))...))
 	}
+	for _, name := range in.InactivityNotifiers {
+		last := &d.Sections[len(d.Sections)-1]
+		last.Blocks = append(last.Blocks, para(plain(c.t("notice.recipients_inactivity", "name", name))...))
+	}
 
 	if abroad := adminText(t.Abroad.In(c.lang)); len(abroad) > 0 {
 		sec("abroad", abroad...)

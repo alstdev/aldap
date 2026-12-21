@@ -31,6 +31,7 @@ var filterKeys = []struct{ value, key string }{
 	{core.FilterNoPassword, "users.filter.no_password"},
 	{core.FilterLocked, "users.filter.locked"},
 	{core.FilterMovedNoPassword, "users.filter.moved_no_password"},
+	{core.FilterInactive, "users.filter.inactive"},
 }
 
 // filterView is one filter of the list with its count.
@@ -116,7 +117,7 @@ func userQuery(in url.Values, vault, standalone bool) (core.UserQuery, bool) {
 	}
 	// Without own passwords nothing tells who has none; only the own
 	// directory has moved users.
-	if !known || (q.Filter == core.FilterNoPassword && !vault) || (q.Filter == core.FilterMovedNoPassword && !standalone) {
+	if !known || ((q.Filter == core.FilterNoPassword || q.Filter == core.FilterInactive) && !vault) || (q.Filter == core.FilterMovedNoPassword && !standalone) {
 		return q, false
 	}
 	if q.Filter == "" {
@@ -165,18 +166,11 @@ func (h *Handler) users(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	p := usersPage{panelPage: base, Query: q.Q, Filter: q.Filter, App: q.App, AppOptions: appOptions(base, apps, q.App)}
-	for _, f := range filterKeys {
-		n, counted := list.Counts[f.value]
-		// Moved users without a password are a filter while there are any.
-		if !counted || (f.value == core.FilterMovedNoPassword && n == 0 && q.Filter != f.value) {
-			continue
-		}
-		p.Filters = append(p.Filters, filterView{Href: usersHref(q.Q, f.value, q.App, 1),
-			Label: p.T("users.filter.count", "name", p.T(f.key), "n", p.Num(n)), Current: f.value == q.Filter})
-	}
+	p.filters(q, list.Counts)
 	for i := range list.Users {
 		u := &list.Users[i]
 		v := p.row(u)
+		v.Access = inactiveAccess(p.Catalog(), u, q.App, v.Access)
 		if b, ok := blocks[u.Key]; ok && u.Blocked {
 			v.AccessNote = p.T("users.blocked_by", "by", b.By, "date", p.Catalog().Day(b.Created, p.Now))
 		}
@@ -193,6 +187,20 @@ func (h *Handler) users(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	h.render.Render(w, http.StatusOK, "users", p)
+}
+
+// filters are the filters of the list with their counts.
+func (p *usersPage) filters(q core.UserQuery, counts map[string]int) {
+	for _, f := range filterKeys {
+		n, counted := counts[f.value]
+		// Moved users without a password and the accounts locked for
+		// inactivity are a filter while there are any.
+		if !counted || ((f.value == core.FilterMovedNoPassword || f.value == core.FilterInactive) && n == 0 && q.Filter != f.value) {
+			continue
+		}
+		p.Filters = append(p.Filters, filterView{Href: usersHref(q.Q, f.value, q.App, 1),
+			Label: p.T("users.filter.count", "name", p.T(f.key), "n", p.Num(n)), Current: f.value == q.Filter})
+	}
 }
 
 // appOptions are the choices of the application of the list: all, then
@@ -270,6 +278,8 @@ func accessChip(cat *ui.Catalog, u *core.User, now time.Time) ui.Chip {
 			key = "users.access.disabled"
 		}
 		return ui.Chip{Text: cat.T(key)}
+	case u.InactiveAccount:
+		return ui.Chip{Kind: "bad", Text: cat.T("users.access.inactive")}
 	case u.Locked && u.LockedUntil != nil:
 		return ui.Chip{Kind: "warn", Icon: "clock", Text: cat.T("users.access.locked_until", "time", cat.ClockOrDay(*u.LockedUntil, now))}
 	case u.Locked:
@@ -432,7 +442,10 @@ type userPage struct {
 	BlockNote   string
 	Blocked     bool
 	Locks       []lockView
-	Password    string
+	// Inactivity are the locks for inactivity of the account and its
+	// applications and those that come within the warning period.
+	Inactivity []cardInactiveView
+	Password   string
 	// PasswordMarks mark a password the user must change and one found
 	// in the list of breached passwords.
 	PasswordMarks []ui.Chip
@@ -646,6 +659,7 @@ func (p *userPage) account(card *core.UserCard) {
 		p.History = append(p.History, v)
 	}
 	p.appPasswords(card.AppPasswords)
+	p.inactivity(card)
 }
 
 // dateValue writes a day as the value of a date field.

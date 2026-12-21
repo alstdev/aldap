@@ -52,6 +52,8 @@ or adds a row with the reason.
 | List the ALDAP blocks | 1 | `GET /v1/blocks`, `GET /v1/web/admin/blocks` | `GET /users` | `blocks` | — |
 | Block an account here | 2 | `POST /v1/blocks`, `POST /v1/web/admin/users/{account}/block` | `POST /users/block` | `user block` | — |
 | Remove an ALDAP block | 2 | `DELETE /v1/blocks/{account}`, `DELETE /v1/web/admin/users/{account}/block` | `POST /users/unblock` | `user unblock` | — |
+| Accounts and accesses to applications locked for inactivity or that lose access soon, by kind and state; every coming lock of one account (SPEC §34.3) | 1 | `GET /v1/inactivity`, `GET /v1/web/admin/inactivity` | `GET /users/inactivity` | `inactivity` | — |
+| Give back an account locked for inactivity or its access to one application (of an account with a role in the console: in the console by the role `admin` only; SPEC §34.4) | 2 | `POST /v1/users/{account}/restore-access`, `POST /v1/web/admin/users/{account}/restore-access` | `POST /users/restore-access` | `user restore-access` | — |
 
 ## Accounts, own passwords and 2FA
 
@@ -78,7 +80,7 @@ or adds a row with the reason.
 | Technical logins of the applications: last sign-in, refused sign-ins; never a password | 1 | `GET /v1/apps/logins`, `GET /v1/web/admin/logins` | `GET /apps/logins` | `app logins` | — |
 | Set or reset the end of the transition period of an application (`profile.<name>.console = "edit"`, SPEC §32.11) | 2 | `PUT /v1/profiles/{name}/transition`, `DELETE /v1/profiles/{name}/transition`, `PUT /v1/web/admin/apps/{profile}/transition`, `DELETE /v1/web/admin/apps/{profile}/transition` | `POST /apps/transition` | `app transition` | — |
 | Create an application of the console (`[web.admin] console_apps = true`, SPEC §32.11, §33.2); the technical password is shown once | 2 | `POST /v1/profiles`, `GET /v1/web/admin/console/app-form`, `POST /v1/web/admin/apps` | `GET /apps/new`, `POST /apps/new` | `app add` | — |
-| Change an application of the console, or the title, group, 2FA and passwords (`password`, `app_password`, `app_password_max_age`) of an application of the file (`profile.<name>.console = "edit"`); return them to the file | 2 | `PATCH /v1/profiles/{name}`, `PUT /v1/web/admin/apps/{profile}`, `PUT /v1/web/admin/apps/{profile}/console` | `GET /apps/edit`, `POST /apps/edit` | `app set` | — |
+| Change an application of the console, or the title, group, 2FA, passwords (`password`, `app_password`, `app_password_max_age`) and lock for inactivity (`inactive_after`, `inactive_warning`, `inactive_restore`) of an application of the file (`profile.<name>.console = "edit"`); return them to the file | 2 | `PATCH /v1/profiles/{name}`, `PUT /v1/web/admin/apps/{profile}`, `PUT /v1/web/admin/apps/{profile}/console` | `GET /apps/edit`, `POST /apps/edit` | `app set` | — |
 | Reissue the technical password of an application of the console; the old one stops at once | 2 | `POST /v1/profiles/{name}/password`, `POST /v1/web/admin/apps/{profile}/password` | `POST /apps/password` | `app password` | — |
 | Delete an application of the console | 2 | `DELETE /v1/profiles/{name}`, `DELETE /v1/web/admin/apps/{profile}` | `POST /apps/delete` | `app delete` | — |
 | Export an application of the console as TOML, to move it into the configuration file | 1 | `GET /v1/profiles/{name}/toml`, `GET /v1/web/admin/apps/{profile}/toml` | `GET /apps/toml` | `app export` | — |
@@ -87,7 +89,7 @@ or adds a row with the reason.
 | List the accounts that lost their role and keep data here (SPEC §32.3) | 1 | `GET /v1/admins/lost`, `GET /v1/web/admin/admins/lost` | `GET /admins` | `admins lost` | — |
 | Create a link to sign in to the console (console password and authenticator app) | 2 | `POST /v1/admins/{account}/link`, `POST /v1/web/admin/admins/{account}/link` | `POST /admins/link` | `admin link` | — |
 | Revoke the link to sign in to the console | 2 | `DELETE /v1/admins/{account}/link`, `DELETE /v1/web/admin/admins/{account}/link` | `POST /admins/link/revoke` | `admin link-revoke` | — |
-| Settings of the console: password policy, age of passwords, sign-in with a breached password, generator, link lifetime, user page | 2 | `GET /v1/settings`, `PUT /v1/settings`, `GET /v1/web/admin/settings`, `PUT /v1/web/admin/settings` | `GET /settings`, `POST /settings` | `settings`, `settings set` | — |
+| Settings of the console: password policy, age of passwords, lock for inactivity, sign-in with a breached password, generator, link lifetime, user page | 2 | `GET /v1/settings`, `PUT /v1/settings`, `GET /v1/web/admin/settings`, `PUT /v1/web/admin/settings` | `GET /settings`, `POST /settings` | `settings`, `settings set` | — |
 | Settings of personal data | — | `GET /v1/privacy/settings`, `PUT /v1/privacy/settings`, `GET /v1/settings`, `PUT /v1/settings` | `GET /settings`, `POST /settings` | `privacy settings`, `privacy settings set`, `settings`, `settings set` | — |
 | Lists of breached passwords: state and download now (SPEC §31.8) | 1 | `GET /v1/breached`, `POST /v1/breached/update`, `GET /v1/web/admin/breached`, `POST /v1/web/admin/breached/update` | `GET /settings`, `POST /settings/breached/update` | `breached status`, `breached update` | — |
 | Licences of the components of the console | — | — | `GET /licenses` | `licenses` | — |
@@ -195,4 +197,5 @@ have no such actions.
 | The notice: read and acknowledge | — | `GET /v1/web/portal/notice`, `POST /v1/web/portal/notice` | — | — | One's own account: the user page only |
 | One's own account, password, 2FA, keys and details | — | `GET /v1/web/portal/account`, `POST /v1/web/portal/password/set`, `POST /v1/web/portal/password/change`, `POST /v1/web/portal/totp/start`, `POST /v1/web/portal/totp/confirm`, `POST /v1/web/portal/totp/merged`, `POST /v1/web/portal/keys`, `POST /v1/web/portal/keys/remove`, `POST /v1/web/portal/details` | — | — | One's own account: the user page only |
 | One's own passwords of applications: create, set, revoke (SPEC §31.4) | — | `POST /v1/web/portal/app-passwords/generate`, `POST /v1/web/portal/app-passwords/set`, `POST /v1/web/portal/app-passwords/revoke` | — | — | One's own account: the user page only |
+| One's own access to an application locked for inactivity: give it back with a 2FA code (SPEC §34.4) | — | `POST /v1/web/portal/restore-access` | — | — | One's own account: the user page only |
 | One's own data requests and the copy of data | — | `POST /v1/web/portal/requests`, `GET /v1/web/portal/requests/{id}`, `POST /v1/web/portal/requests/{id}/copy` | — | — | One's own account: the user page only |

@@ -61,6 +61,9 @@ type CopyData struct {
 	Access string
 	// Blocks are the blocks of the account with their reason.
 	Blocks []CopyBlock
+	// Inactivity is the lock for inactivity of the account and of its
+	// access to applications (SPEC §34.5): set or coming, with the date.
+	Inactivity []CopyInactive
 	// PasswordSet is when the own password was set; nil without one.
 	PasswordSet *time.Time
 	// TOTP tells that an authenticator app is connected.
@@ -99,6 +102,15 @@ type CopyBlock struct {
 	Reason string
 	From   time.Time
 	Until  *time.Time
+}
+
+// CopyInactive is a lock for inactivity: App names the application for
+// people, empty for the whole account; Locked tells a lock set at Date,
+// else the lock comes at Date.
+type CopyInactive struct {
+	App    string
+	Locked bool
+	Date   time.Time
 }
 
 // CopyKey is an SSH key: the type, the comment and when it was added.

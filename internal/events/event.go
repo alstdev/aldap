@@ -96,6 +96,13 @@ const (
 	// taken away for inactivity (SPEC §34): the account, the profile and
 	// the limit (after).
 	AppAccessInactive = "app_access_inactive"
+	// AccountInactiveRestored reports an account locked for inactivity
+	// given back (SPEC §34.4): who (by) and where (source).
+	AccountInactiveRestored = "account_inactive_restored"
+	// AppAccessRestored reports access to an application given back
+	// after a lock for inactivity (SPEC §34.4): the profile, who (by) and
+	// where (source: panel, api, cli or portal).
+	AppAccessRestored = "app_access_restored"
 	// PasswordCaptured reports a password the directory an account was
 	// moved from accepted at a sign-in, kept as its own password (SPEC
 	// §26.3).

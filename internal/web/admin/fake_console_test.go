@@ -27,6 +27,9 @@ type fakeConsole struct {
 	// passwords holds the passwords of the file of the applications that
 	// check them themselves (auth = "local").
 	passwords map[string]core.AppValues
+	// inactive holds the lock for inactivity of the file of the
+	// applications with mode = "proxy" in vault and standalone.
+	inactive map[string]core.AppValues
 }
 
 // consoleApps lets the console create applications on two addresses.
@@ -85,6 +88,10 @@ func (f *fakeCore) consoleOf(a core.App) core.AppConsole {
 	if pw, ok := f.con.passwords[a.Name]; ok {
 		c.Passwords = true
 		c.File.Password, c.File.AppPassword, c.File.AppPasswordMaxAgeS = pw.Password, pw.AppPassword, pw.AppPasswordMaxAgeS
+	}
+	if in, ok := f.con.inactive[a.Name]; ok {
+		c.Inactivity = true
+		c.File.InactiveAfter, c.File.InactiveWarning, c.File.InactiveRestore = in.InactiveAfter, in.InactiveWarning, in.InactiveRestore
 	}
 	if e, ok := f.con.edits[a.Name]; ok {
 		c.Stored = &e
@@ -207,6 +214,20 @@ func (f *fakeCore) AdminAppEdit(_ context.Context, who core.Caller, name string,
 		}
 		if req.AppPasswordMaxAgeS != nil && *req.AppPasswordMaxAgeS != *file.AppPasswordMaxAgeS {
 			kept.AppPasswordMaxAgeS = req.AppPasswordMaxAgeS
+		}
+	}
+	if req.InactiveAfter != nil || req.InactiveWarning != nil || req.InactiveRestore != nil {
+		if file.InactiveRestore == nil {
+			return core.App{}, appFieldRefusal("inactive_after")
+		}
+		for _, k := range []struct{ req, file, kept **string }{
+			{&req.InactiveAfter, &file.InactiveAfter, &kept.InactiveAfter},
+			{&req.InactiveWarning, &file.InactiveWarning, &kept.InactiveWarning},
+			{&req.InactiveRestore, &file.InactiveRestore, &kept.InactiveRestore},
+		} {
+			if *k.req != nil && **k.req != strOr(*k.file) {
+				*k.kept = *k.req
+			}
 		}
 	}
 	if kept == (core.AppValues{}) {

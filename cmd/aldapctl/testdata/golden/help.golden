@@ -31,6 +31,7 @@ Commands:
   user app-password-revoke <account> [<profile>] revoke the password of one application of an account, or of all with --all; one of the two is required *
   user require-change <account> <main|console|app> [<profile>] require a new password before its next use: the main, the console or an application password (app needs the profile) *
   user block <account>           block an account in every profile until removed or --for has passed *
+  user restore-access <account> [<profile>] give back an account locked for inactivity or, with a profile, its access to one application; the time of inactivity counts again from now *
   user unblock <account>         remove the ALDAP block of an account *
   admins                         administrators of the admin console from the directory: role, access, console password, 2FA, last sign-in
   admins lost                    accounts that lost their role in the admin console and keep data here
@@ -117,6 +118,7 @@ Commands:
   breached status                lists of breached passwords by link: each by its number and host, never the link; last download, entries, size, error
   breached update                download every list of breached passwords by link now *
   passwords expiry [<account>]   passwords whose age ends soon or ended and those that must be changed: account, id, kind, application, state, date; with an account, every password of it; never a password
+  inactivity [<account>]         accounts and accesses to applications locked for inactivity or that lose access within the warning period: account, id, kind, application, state, date, who gives access back; with an account, every coming lock of it
   admin init                     create the password hash and 2FA secret files of the emergency administrator of the panel in --dir (offline)
   admin link <account>           create the link an administrator from the directory signs in to the admin console with; shown once (IPC socket only) *
   admin link-revoke <account>    revoke the valid link of an administrator for signing in to the admin console (IPC socket only) *
@@ -175,8 +177,11 @@ Command flags:
   --format FMT           table (default), json, stix-lite or plain
   --found TIME           when you learned of it, local time YYYY-MM-DD HH:MM (default: now); the 72-hour countdown runs from it
   --group DN             app: the directory group the people must be members of; empty: none
+  --inactive-after DURATION app set, mode = "proxy": lock the access of a person who has not signed in to the application for DURATION (24h-87600h); off: no lock; empty: vault.policy.app_inactive_after
+  --inactive-restore self|admin app set: who gives the access to the application back: self (the person, with a 2FA code) or admin
+  --inactive-warning DURATION app set: warn the person DURATION before the lock (24h-2160h); off: no warning; empty: vault.policy.inactive_warning
   --json                 print the API answer as JSON
-  --kind KIND            main, console or app: only the passwords of this kind
+  --kind KIND            only this kind: main, console or app (passwords expiry); account or app (inactivity)
   --lang en|uk           the language of the document: the copy of data or the register
   --limit N              at most N events (1–10000)
   --listen ADDR          app: the address of an application of the console, one of [web.admin] console_listen
@@ -190,7 +195,7 @@ Command flags:
   --parent UNIT          unit by name, DN or entryUUID; an empty value is the root of the directory
   --password-mode MODE   app set, auth = "local": the passwords the application takes: main, per_profile or main_or_per_profile
   --people N             how many people; an estimate when not known exactly
-  --profile NAME         replay: profile to replay against (required); unlock: only the lock in this application
+  --profile NAME         replay: profile to replay against (required); unlock: only the lock in this application; inactivity: only this application
   --reason TEXT          reason stored with the lock, the block or the postponement
   --received DATE        the day the request came, YYYY-MM-DD (default: today)
   --remove-member ENTRY  remove a member, named like --member; repeat for more
@@ -202,6 +207,7 @@ Command flags:
   --since SEQ            events after this sequence number
   --size-limit N         size limit of the test search
   --source               import from the server of [migration] instead of a file
+  --state STATE          inactivity: inactive_soon or inactive_locked: only the entries in this state
   --subjects DECISION    the people whose data: undecided, notified or not_notified
   --summary TEXT         what was done and changed so that it does not happen again
   --text                 print the full license texts
@@ -216,7 +222,7 @@ Command flags:
   --what TEXT            what happened, at most 4000 characters
   --whose TEXT           whose data: the categories of people, one line
   --why TEXT             why the authority and the people were notified or not
-  --within DURATION      the passwords whose age ends within DURATION or ended (default: vault.policy.expire_warning), e.g. 720h
+  --within DURATION      passwords expiry: the passwords whose age ends within DURATION or ended (default: vault.policy.expire_warning); inactivity: the locks that come within DURATION or came (default: vault.policy.inactive_warning), e.g. 720h
   --yes                  confirm without a prompt (scripts); -y for short
   --help, -h             help of a command (aldapctl <command> --help)
 

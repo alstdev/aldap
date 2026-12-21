@@ -152,9 +152,11 @@ type opts struct {
 	subjects  string
 	why       string
 	summary   string
-	// The age of passwords (passwords expiry).
+	// The age of passwords (passwords expiry) and the lock for inactivity
+	// (inactivity).
 	kind   string
 	within time.Duration
+	state  string
 	// The applications of the console (app add, app set) and licenses.
 	title             string
 	listen            string
@@ -164,6 +166,9 @@ type opts struct {
 	passwordMode      string
 	appPasswordMode   string
 	appPasswordMaxAge time.Duration
+	inactiveAfter     string
+	inactiveWarning   string
+	inactiveRestore   string
 	reset             bool
 	text              bool
 }
@@ -210,7 +215,7 @@ var optFlagDocs = map[string]flagDoc{
 	"attrs":                {"attrs", "LIST", "attributes, comma separated; app: those the application sees"},
 	"scope":                {"scope", "SCOPE", "test: base, one or sub (default sub); unlock: all or directory, only the lock of all applications or of the directory"},
 	"size-limit":           {"size-limit", "N", "size limit of the test search"},
-	"profile":              {"profile", "NAME", "replay: profile to replay against (required); unlock: only the lock in this application"},
+	"profile":              {"profile", "NAME", "replay: profile to replay against (required); unlock: only the lock in this application; inactivity: only this application"},
 	"out":                  {"out", "FILE", "output file"},
 	"force":                {"force", "", "overwrite an existing output file"},
 	"events":               {"events", "N", "number of recent events in the bundle (default 10000)"},
@@ -254,8 +259,9 @@ var optFlagDocs = map[string]flagDoc{
 	"subjects":             {"subjects", "DECISION", "the people whose data: undecided, notified or not_notified"},
 	"why":                  {"why", "TEXT", "why the authority and the people were notified or not"},
 	"summary":              {"summary", "TEXT", "what was done and changed so that it does not happen again"},
-	"kind":                 {"kind", "KIND", "main, console or app: only the passwords of this kind"},
-	"within":               {"within", "DURATION", "the passwords whose age ends within DURATION or ended (default: vault.policy.expire_warning), e.g. 720h"},
+	"kind":                 {"kind", "KIND", "only this kind: main, console or app (passwords expiry); account or app (inactivity)"},
+	"within":               {"within", "DURATION", "passwords expiry: the passwords whose age ends within DURATION or ended (default: vault.policy.expire_warning); inactivity: the locks that come within DURATION or came (default: vault.policy.inactive_warning), e.g. 720h"},
+	"state":                {"state", "STATE", "inactivity: inactive_soon or inactive_locked: only the entries in this state"},
 	"title":                {"title", "TEXT", "app: the name of the application for people"},
 	"listen":               {"listen", "ADDR", "app: the address of an application of the console, one of [web.admin] console_listen"},
 	"group":                {"group", "DN", "app: the directory group the people must be members of; empty: none"},
@@ -264,6 +270,9 @@ var optFlagDocs = map[string]flagDoc{
 	"password-mode":        {"password-mode", "MODE", "app set, auth = \"local\": the passwords the application takes: main, per_profile or main_or_per_profile"},
 	"app-password-mode":    {"app-password-mode", "MODE", "app set, auth = \"local\": how the password of the application is set: generated or own"},
 	"app-password-max-age": {"app-password-max-age", "DURATION", "app set, auth = \"local\": the age of the passwords of the application, 0 = no limit, otherwise 24h or more"},
+	"inactive-after":       {"inactive-after", "DURATION", "app set, mode = \"proxy\": lock the access of a person who has not signed in to the application for DURATION (24h-87600h); off: no lock; empty: vault.policy.app_inactive_after"},
+	"inactive-warning":     {"inactive-warning", "DURATION", "app set: warn the person DURATION before the lock (24h-2160h); off: no warning; empty: vault.policy.inactive_warning"},
+	"inactive-restore":     {"inactive-restore", "self|admin", "app set: who gives the access to the application back: self (the person, with a 2FA code) or admin"},
 	"reset":                {"reset", "", "app set: return every value the console set over an application of the file to the file first"},
 	"text":                 {"text", "", "print the full license texts"},
 }
@@ -289,7 +298,7 @@ var commands = []command{
 	{name: "profile users", args: "<name>", summary: "the people of the directory copy of an application and how each is included", flags: []string{"search", "page", "json"}, min: 1, max: 1, run: cmdProfileUsers},
 	{name: "app logins", summary: "technical logins of the applications: last sign-in and refused sign-ins of the last day; never a password", flags: []string{"json"}, run: cmdAppLogins},
 	{name: "app add", args: "<name>", summary: "create an application of the console (needs [web.admin] console_apps = true); its technical password is shown once", mutating: true, flags: []string{"title", "listen", "base", "group", "filter", "attrs", "second-factor", "bind-dn"}, min: 1, max: 1, run: cmdAppAdd},
-	{name: "app set", args: "<name>", summary: "change the values given of an application of the console, or the title, group, 2FA and passwords of an application of the file with profile.<name>.console = \"edit\"", mutating: true, flags: []string{"title", "listen", "base", "group", "filter", "attrs", "second-factor", "bind-dn", "password-mode", "app-password-mode", "app-password-max-age", "reset"}, min: 1, max: 1, run: cmdAppSet},
+	{name: "app set", args: "<name>", summary: "change the values given of an application of the console, or the title, group, 2FA and passwords of an application of the file with profile.<name>.console = \"edit\"", mutating: true, flags: []string{"title", "listen", "base", "group", "filter", "attrs", "second-factor", "bind-dn", "password-mode", "app-password-mode", "app-password-max-age", "inactive-after", "inactive-warning", "inactive-restore", "reset"}, min: 1, max: 1, run: cmdAppSet},
 	{name: "app password", args: "<name>", summary: "reissue the technical password of an application of the console; the old one stops at once, the new one is shown once", mutating: true, min: 1, max: 1, run: cmdAppPassword},
 	{name: "app delete", args: "<name>", summary: "delete an application of the console with its technical password", mutating: true, min: 1, max: 1, run: cmdAppDelete},
 	{name: "app export", args: "<name>", summary: "an application of the console as a table of the configuration file, to move it there; no password", flags: []string{"out", "force"}, min: 1, max: 1, run: cmdAppExport},
@@ -307,6 +316,7 @@ var commands = []command{
 	{name: "user app-password-revoke", args: "<account> [<profile>]", summary: "revoke the password of one application of an account, or of all with --all; one of the two is required", mutating: true, flags: []string{"all"}, min: 1, max: 2, run: cmdUserAppPasswordRevoke},
 	{name: "user require-change", args: "<account> <main|console|app> [<profile>]", summary: "require a new password before its next use: the main, the console or an application password (app needs the profile)", mutating: true, min: 2, max: 3, run: cmdUserRequireChange},
 	{name: "user block", args: "<account>", summary: "block an account in every profile until removed or --for has passed", mutating: true, flags: []string{"reason", "for"}, min: 1, max: 1, run: cmdUserBlock},
+	{name: "user restore-access", args: "<account> [<profile>]", summary: "give back an account locked for inactivity or, with a profile, its access to one application; the time of inactivity counts again from now", mutating: true, min: 1, max: 2, run: cmdUserRestoreAccess},
 	{name: "user unblock", args: "<account>", summary: "remove the ALDAP block of an account", mutating: true, min: 1, max: 1, run: cmdUserUnblock},
 	{name: "admins", summary: "administrators of the admin console from the directory: role, access, console password, 2FA, last sign-in", flags: []string{"json"}, run: cmdAdmins},
 	{name: "admins lost", summary: "accounts that lost their role in the admin console and keep data here", flags: []string{"json"}, run: cmdAdminsLost},
@@ -393,6 +403,7 @@ var commands = []command{
 	{name: "breached status", summary: "lists of breached passwords by link: each by its number and host, never the link; last download, entries, size, error", flags: []string{"json"}, run: cmdBreachedStatus},
 	{name: "breached update", summary: "download every list of breached passwords by link now", mutating: true, run: cmdBreachedUpdate},
 	{name: "passwords expiry", args: "[<account>]", summary: "passwords whose age ends soon or ended and those that must be changed: account, id, kind, application, state, date; with an account, every password of it; never a password", flags: []string{"kind", "within", "json"}, max: 1, run: cmdPasswordsExpiry},
+	{name: "inactivity", args: "[<account>]", summary: "accounts and accesses to applications locked for inactivity or that lose access within the warning period: account, id, kind, application, state, date, who gives access back; with an account, every coming lock of it", flags: []string{"kind", "state", "profile", "within", "json"}, max: 1, run: cmdInactivity},
 	{name: "admin init", summary: "create the password hash and 2FA secret files of the emergency administrator of the panel in --dir (offline)", flags: []string{"dir"}, run: cmdAdminInit},
 	{name: "admin link", args: "<account>", summary: "create the link an administrator from the directory signs in to the admin console with; shown once (IPC socket only)", mutating: true, min: 1, max: 1, run: cmdAdminLink},
 	{name: "admin link-revoke", args: "<account>", summary: "revoke the valid link of an administrator for signing in to the admin console (IPC socket only)", mutating: true, min: 1, max: 1, run: cmdAdminLinkRevoke},
@@ -538,6 +549,7 @@ func newFlagSet(o *opts) *flag.FlagSet {
 	fs.StringVar(&o.summary, "summary", "", "")
 	fs.StringVar(&o.kind, "kind", "", "")
 	fs.DurationVar(&o.within, "within", 0, "")
+	fs.StringVar(&o.state, "state", "", "")
 	fs.StringVar(&o.title, "title", "", "")
 	fs.StringVar(&o.listen, "listen", "", "")
 	fs.StringVar(&o.group, "group", "", "")
@@ -546,6 +558,9 @@ func newFlagSet(o *opts) *flag.FlagSet {
 	fs.StringVar(&o.passwordMode, "password-mode", "", "")
 	fs.StringVar(&o.appPasswordMode, "app-password-mode", "", "")
 	fs.DurationVar(&o.appPasswordMaxAge, "app-password-max-age", 0, "")
+	fs.StringVar(&o.inactiveAfter, "inactive-after", "", "")
+	fs.StringVar(&o.inactiveWarning, "inactive-warning", "", "")
+	fs.StringVar(&o.inactiveRestore, "inactive-restore", "", "")
 	fs.BoolVar(&o.reset, "reset", false, "")
 	fs.BoolVar(&o.text, "text", false, "")
 	return fs

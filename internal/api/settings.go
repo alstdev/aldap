@@ -80,6 +80,8 @@ type PolicySettings struct {
 	Breached BreachedSettings `json:"breached"`
 	// Age is the age of passwords (SPEC §31.9).
 	Age AgeSettings `json:"age"`
+	// Inactivity is the lock for inactivity (SPEC §34).
+	Inactivity InactivitySettings `json:"inactivity"`
 }
 
 // AgeSettings is the age of passwords in seconds (0 = no limit): the

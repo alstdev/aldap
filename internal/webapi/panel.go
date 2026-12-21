@@ -43,6 +43,9 @@ const (
 	// ActionRequireChange asks for a new password of an account before
 	// its next use (SPEC §31.8, §31.9).
 	ActionRequireChange = "require_change"
+	// ActionRestoreAccess gives an account or its access to an
+	// application back after a lock for inactivity (SPEC §34.4).
+	ActionRestoreAccess = "restore_access"
 )
 
 // Filters of the list of users (SPEC §21.3).
@@ -55,6 +58,9 @@ const (
 	// FilterMovedNoPassword: users moved from another directory without
 	// a password here (server.mode = standalone, SPEC §26.3).
 	FilterMovedNoPassword = "moved_no_password"
+	// FilterInactive: locked for inactivity, the account or (with App)
+	// its access to the application (SPEC §34.5).
+	FilterInactive = "inactive"
 )
 
 // Bounds of the lists.
@@ -195,6 +201,13 @@ type Panel interface {
 	// PasswordExpiry lists the passwords whose age ends soon or ended
 	// (SPEC §31.9); asked in server.mode = vault or standalone only.
 	PasswordExpiry(ctx context.Context, q api.ExpiryQuery) (api.PasswordExpiryList, error)
+	// Inactivity lists the accounts that lose access soon or lost it for
+	// inactivity (SPEC §34.3); ErrNotVault outside vault and standalone.
+	Inactivity(ctx context.Context, q api.InactivityQuery) (api.InactivityList, error)
+	// InactivityRestoreAs gives an account (profile "") or its access to
+	// an application back (SPEC §34.4); the role operator does not give
+	// back an account with a role in the console (ErrForbidden).
+	InactivityRestoreAs(ctx context.Context, account, profile, by, source, role string) error
 	Consoles
 }
 
@@ -243,6 +256,16 @@ type Overview struct {
 	// found in the list of breached passwords (SPEC §31.9); absent
 	// outside vault and standalone.
 	PasswordMarks *OverviewMarks `json:"password_marks,omitempty"`
+	// Inactivity counts the accounts and accesses that lose access soon
+	// or lost it for inactivity (SPEC §34.3); absent without a rule and a
+	// lock.
+	Inactivity *OverviewInactive `json:"inactivity,omitempty"`
+}
+
+// OverviewInactive counts the lock for inactivity.
+type OverviewInactive struct {
+	Soon   int `json:"soon"`
+	Locked int `json:"locked"`
 }
 
 // OverviewAge counts the passwords by the state of their age.
@@ -341,6 +364,11 @@ type UserRow struct {
 	Locked bool `json:"locked"`
 	// LockedUntil is the end of the temporary lock.
 	LockedUntil *time.Time `json:"locked_until,omitempty"`
+	// InactiveAccount reports the account locked for inactivity,
+	// InactiveApps the applications whose access was taken away (SPEC
+	// §34).
+	InactiveAccount bool     `json:"inactive_account,omitempty"`
+	InactiveApps    []string `json:"inactive_apps,omitempty"`
 	// LastLogin is the last successful bind found in the event buffer.
 	LastLogin *time.Time `json:"last_login,omitempty"`
 	// LastFailure is the last refused bind found in the event buffer.
@@ -400,6 +428,10 @@ type UserCard struct {
 	// ConsolePassword holds the marks of the console password (SPEC
 	// §31.9); absent without one.
 	ConsolePassword *api.PasswordMarks `json:"console_password,omitempty"`
+	// Inactivity is where the account stands under the lock for
+	// inactivity (SPEC §34): the locks set and those that come within
+	// the warning period.
+	Inactivity []api.InactiveEntry `json:"inactivity,omitempty"`
 }
 
 // PasswordInfo is how the own password was set; never the hash.
@@ -631,6 +663,9 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, _ *call)
 			out.PasswordMarks = &OverviewMarks{MustChange: ages.MustChange, Breached: ages.Breached}
 		}
 	}
+	if in, err := p.Inactivity(r.Context(), api.InactivityQuery{}); err == nil && (in.On || in.Locked > 0) {
+		out.Inactivity = &OverviewInactive{Soon: in.Soon, Locked: in.Locked}
+	}
 	writeJSON(w, out)
 }
 
@@ -671,9 +706,9 @@ func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request, _ *call) {
 		q.Filter = FilterAll
 	}
 	switch q.Filter {
-	case FilterAll, FilterBlocked, FilterDisabled, FilterNoPassword, FilterLocked, FilterMovedNoPassword:
+	case FilterAll, FilterBlocked, FilterDisabled, FilterNoPassword, FilterLocked, FilterMovedNoPassword, FilterInactive:
 	default:
-		writeError(w, http.StatusBadRequest, "bad_request", "filter must be all, blocked, disabled, no_password, locked or moved_no_password")
+		writeError(w, http.StatusBadRequest, "bad_request", "filter must be all, blocked, disabled, no_password, locked, moved_no_password or inactive")
 		return
 	}
 	if len(q.Q) > maxQueryLen {
@@ -791,6 +826,46 @@ func (s *Server) handleUserRequireChange(w http.ResponseWriter, r *http.Request,
 	s.change(w, c, ActionRequireChange, acct, func(p Panel) error {
 		return p.UserRequireChangeAs(r.Context(), acct, body.Kind, body.Profile, c.sess.account, c.sess.role)
 	})
+}
+
+// handleRestoreAccess gives an account or its access to an application
+// back after a lock for inactivity (SPEC §34.4).
+func (s *Server) handleRestoreAccess(w http.ResponseWriter, r *http.Request, c *call) {
+	var body api.RestoreAccess
+	if !decode(w, r, &body) {
+		return
+	}
+	if len(body.Profile) > maxParamLen {
+		writeError(w, http.StatusBadRequest, "bad_request", "profile is too long")
+		return
+	}
+	acct := c.params["account"]
+	target := acct
+	if body.Profile != "" {
+		target = acct + "@" + body.Profile
+	}
+	s.change(w, c, ActionRestoreAccess, target, func(p Panel) error {
+		return p.InactivityRestoreAs(r.Context(), acct, body.Profile, c.sess.account, api.RestoreSourcePanel, c.sess.role)
+	})
+}
+
+// handleInactivity lists the lock for inactivity (SPEC §34.3).
+func (s *Server) handleInactivity(w http.ResponseWriter, r *http.Request, _ *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	q, err := api.ParseInactivityQuery(r)
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	out, err := p.Inactivity(r.Context(), q)
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	writeJSON(w, out)
 }
 
 func (s *Server) handleUserAppPasswordsRevoke(w http.ResponseWriter, r *http.Request, c *call) {

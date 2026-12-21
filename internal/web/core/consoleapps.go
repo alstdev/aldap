@@ -125,6 +125,13 @@ type AppValues struct {
 	Password           *string `json:"password,omitempty"`
 	AppPassword        *string `json:"app_password,omitempty"`
 	AppPasswordMaxAgeS *int64  `json:"app_password_max_age_s,omitempty"`
+	// InactiveAfter, InactiveWarning and InactiveRestore are the keys of
+	// the lock for inactivity of the application as the file writes them:
+	// empty (the general value), "off" or a duration; RestoreSelf or
+	// RestoreAdmin (AppConsole.Inactivity).
+	InactiveAfter   *string `json:"inactive_after,omitempty"`
+	InactiveWarning *string `json:"inactive_warning,omitempty"`
+	InactiveRestore *string `json:"inactive_restore,omitempty"`
 }
 
 // AppConsole is what the console may do with an application.
@@ -143,6 +150,9 @@ type AppConsole struct {
 	// Passwords: the application checks the passwords itself; the console
 	// may set which passwords it takes.
 	Passwords bool `json:"passwords,omitempty"`
+	// Inactivity: the console may set the lock for inactivity of the
+	// application.
+	Inactivity bool `json:"inactivity,omitempty"`
 }
 
 // AppForm is what the form of a new application offers.
