@@ -24,7 +24,8 @@
 <div><dt>{{$.T "portal.approvals.asked"}}</dt><dd><time datetime="{{.AskedISO}}">{{.Asked}}</time></dd></div>
 <div><dt>{{$.T "portal.approvals.until"}}</dt><dd><time datetime="{{.UntilISO}}">{{.Until}}</time></dd></div>
 </dl>
-{{if .Answers}}<div class="actions">
+{{if .Where}}<span>{{.Where}}</span>
+{{end}}{{if .Answers}}<div class="actions">
 {{$id := .ID}}{{range .Answers}}<form class="top-form" method="post" action="/approve" data-page-sign="approval" data-sign-digest="{{.Digest}}" data-sign-key="{{$.Sign.Key}}">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <input type="hidden" name="id" value="{{$id}}">
@@ -39,7 +40,7 @@
 <h2 id="wn-h">{{.T "portal.approvals.ahead.title"}}</h2>
 <span class="lead muted">{{.T "portal.approvals.ahead.text"}}</span>
 <ul class="rows rows-end">
-{{range .Windows}}<li><div class="key"><span class="strong">{{.Title}}</span><span class="small{{if not .Open}} muted{{end}}">{{.State}}</span></div>{{if .Text}}<form class="top-form" method="post" action="/approve/window" data-page-sign="approval-window" data-sign-digest="{{.Digest}}" data-sign-key="{{$.Sign.Key}}">
+{{range .Windows}}<li><div class="key"><span class="strong">{{.Title}}</span><span class="small{{if not .Open}} muted{{end}}">{{.State}}</span>{{if .Where}}<span class="small">{{.Where}}</span>{{end}}</div>{{if .Text}}<form class="top-form" method="post" action="/approve/window" data-page-sign="approval-window" data-sign-digest="{{.Digest}}" data-sign-key="{{$.Sign.Key}}">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <input type="hidden" name="app" value="{{.App}}">
 <input type="hidden" name="set" value="{{if .Open}}closed{{else}}opened{{end}}">

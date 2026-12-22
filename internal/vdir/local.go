@@ -251,10 +251,13 @@ func (d *Directory) localState(b *bindCtx, u *replicaUser, password []byte) (ups
 		if err != nil {
 			return "", err
 		}
-		if !enrolled {
+		_, _, coded := totp.SplitPassword(password)
+		switch none, err := d.noSecond(key, enrolled, coded); {
+		case err != nil:
+			return "", err
+		case none:
 			return d.notEnrolled(), nil
-		}
-		if _, _, ok := totp.SplitPassword(password); !ok && !d.asksPerson() {
+		case !coded && !d.asksPerson():
 			return "", nil // a wrong code: refused under the account
 		}
 	}
@@ -529,12 +532,15 @@ func (d *Directory) typedSecond(ctx context.Context, b *bindCtx, u *replicaUser,
 	if err != nil {
 		return d.localError(b, err), true
 	}
-	if !enrolled {
+	_, _, coded := totp.SplitPassword(password)
+	switch none, err := d.noSecond(key, enrolled, coded); {
+	case err != nil:
+		return d.localError(b, err), true
+	case none:
 		// Also in the transition period: a profile with 2FA never accepts a
 		// bind without it.
 		return d.localRefuse(ctx, b, password, d.notEnrolled()), true
-	}
-	if _, _, ok := totp.SplitPassword(password); !ok && !d.asksPerson() {
+	case !coded && !d.asksPerson():
 		return d.localRefuse(ctx, b, password, upstream.ReasonTOTPInvalid), true
 	}
 	if d.fromDirectory(true) {

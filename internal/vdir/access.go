@@ -227,6 +227,39 @@ func ReplicaAccount(data any, key string) (dirstate.Account, bool) {
 	return dirstate.Account{}, false
 }
 
+// ReplicaAccountsWithMail returns the service fields of the users of a copy
+// of the profile with this mail address, compared without case; none when
+// the copy keeps no attribute mail.
+func ReplicaAccountsWithMail(data any, mail string) []dirstate.Account {
+	rd, ok := data.(*replicaData)
+	if !ok || rd == nil || mail == "" {
+		return nil
+	}
+	rd.mailOnce.Do(func() {
+		rd.byMail = map[string][]int{}
+		for i := range rd.users {
+			u := &rd.users[i]
+			if u.full == nil || u.acct.NoID {
+				continue
+			}
+			for _, a := range u.full.attrs {
+				if !strings.EqualFold(a.Name, "mail") {
+					continue
+				}
+				for _, v := range a.Values {
+					k := strings.ToLower(v)
+					rd.byMail[k] = append(rd.byMail[k], i)
+				}
+			}
+		}
+	})
+	var out []dirstate.Account
+	for _, i := range rd.byMail[strings.ToLower(mail)] {
+		out = append(out, rd.users[i].acct)
+	}
+	return out
+}
+
 // ReplicaAccountByDN returns the service fields of the one user of a copy
 // of the profile whose virtual DN is dn (compared canonically); false for
 // a DN of no user, of several users, of a user without a key, or a value

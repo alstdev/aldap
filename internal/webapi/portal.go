@@ -226,6 +226,10 @@ type PortalAccount struct {
 	// ApprovalsAhead are the titles of the applications the person opens
 	// sign-in to ahead (SPEC §36.5).
 	ApprovalsAhead []string `json:"approvals_ahead,omitempty"`
+	// Systems are the trusted systems that show the person the requests to
+	// confirm sign-ins, or that the person may connect for it (SPEC
+	// §36.7).
+	Systems []PortalSystem `json:"systems,omitempty"`
 }
 
 // PortalInactive is a lock for inactivity as the person sees it: Profile
@@ -341,6 +345,7 @@ type Portal interface {
 	PortalDetails(ctx context.Context, key, password, code string, fields map[string][]string, version *int64) error
 	PortalAppPasswords
 	PortalApprover
+	PortalSystems
 	// PortalRestoreAccess gives the access of the signed-in person to the
 	// application profile back after a lock for inactivity, with a code
 	// of 2FA (SPEC §34.4): ErrRestoreByAdmin, ErrNoTOTP, ErrCode, or

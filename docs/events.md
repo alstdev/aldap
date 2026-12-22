@@ -221,11 +221,14 @@ the address of the sign-in are the envelope fields `account`, `profile` and `cli
 | `event` | level | `data` |
 |---|---|---|
 | `approval_requested` | low | `id`: a sign-in with the right password waits for the person |
-| `approval_decided` | low; medium for `denied`, high for `not_me` | `id`; `decision`: `approved`, `denied`, `not_me` («This was not me»), `timeout` or `canceled`; `by`: `portal` (the user page) or `admin` (a request canceled in the console, with `aldapctl` or over the API); absent when nobody decided: the term ended, the application closed the connection or the service stopped |
+| `approval_decided` | low; medium for `denied`, high for `not_me` | `id`; `decision`: `approved`, `denied`, `not_me` («This was not me»), `timeout` or `canceled`; `by`: `portal` (the user page), `api:<name>` (a trusted system, `docs/trusted-system.md`) or `admin` (a request canceled in the console, with `aldapctl` or over the API); absent when nobody decided: the term ended, the application closed the connection or the service stopped |
 | `approval_paused` | high | `until` (RFC 3339), `cause`: `unanswered` or `denied`. The requests of the account stopped: its sign-ins that need a confirmation are refused until then |
-| `approval_window_opened` | low | `until` (RFC 3339), `by`: `portal`. The person opened sign-in to an application with `approve_mode = "ahead"`; opened again, the time starts anew |
+| `approval_window_opened` | low | `until` (RFC 3339), `by`: `portal` or `api:<name>`. The person opened sign-in to an application with `approve_mode = "ahead"`; opened again, the time starts anew |
 | `approval_window_used` | low | none: the application let the person in because its sign-in was open |
 | `approval_window_closed` | low | `reason`: `expired` (the time ended), `person` (the person closed it) or `not_me` («This was not me» about a sign-in to the application) |
+| `approval_refused` | medium | `id` (the request; absent for sign-in opened ahead), `by`: `api:<name>`, `cause`: `application` (the application does not name the system in `approve_by`) or `person` (the person the system named is not the one of the request, or is not known). The answer was not taken; the account is that of the request |
+| `system_connected` | low | `system` (the name of the API token): the person connected a trusted system with the code of the user page (`identify_by = "pairing"`) |
+| `system_disconnected` | low | `system`, `reason`: `person` (disconnected on the user page), `totp` (the 2FA it was connected with is no longer in force) or `removed` (the system left the configuration) |
 
 A restart of the service closes every open sign-in without an event. `approval_decided` with `not_me`
 also reports «This was not me» about a sign-in to an application with `approve_mode = "ahead"`; its `id`

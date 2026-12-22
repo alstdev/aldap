@@ -2,6 +2,16 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 37e: довірена система, версія 0.73.0 (2026-12-22); етап 37 завершено
+- `internal/api/trusted.go` — права `approvals:read`, `approvals:decide`: `GET /v1/approvals?wait=`, `/approve`, `/deny`, `/v1/approval-windows`, `/v1/pairings`; `admin` та IPC рішень не приймають. `cmd/aldap/trusted.go` — впізнання людини, `portalsystems.go` — перелік для сторінки й персональних даних.
+- Конфігурація: `approve_by`, `api.token[].identify_by`, `api.token[].fields` (критичні, рівень 3); попередження `warnTrustedSystems`.
+- `internal/pairing` — код і прив'язки, кошик `systems`, схема 18; прив'язка діє з чинною 2FA і токеном `identify_by = "pairing"`.
+- Сторінка користувача: перелік систем, «Підключити» (код), «Відключити»; запити застосунків без `portal` — без кнопок.
+- Персональні дані: системи — одержувачі в повідомленні й реєстрі, перелік у копії даних.
+- `docs/trusted-system.md`; `TestTrustedSystemDoc` звіряє його з API й OpenAPI.
+- Тести: `TestStage37e_*`, `TestSystem_*`, `TestSystems_*`, `TestBrowser_Systems`. У Firefox і Safari сторінки перевіряти вручну (`docs/web.md`).
+- Далі: Stage 38 — аудит безпеки окремою сесією; відкрите — події перших мілісекунд старту (`docs/DECISIONS.md`, OPEN).
+
 ## Stage 37d: режим «наперед» і пояснення режимів, версія 0.72.0 (2026-12-22)
 - `internal/approve/windows.go` — вікна й перелік входів у пам'яті; `internal/vdir/approve.go` — вхід лише у відкрите вікно, причина `approve_window_closed`; `bind_ok data.approval = "window"`.
 - Конфігурація: `approve_mode`, `approve_ahead` (критичні, рівень 3); `validateProfileApproval` у `internal/config`.

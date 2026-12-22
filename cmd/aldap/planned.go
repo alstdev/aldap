@@ -182,12 +182,16 @@ type eraser struct {
 
 // DeleteSecrets deletes the own password with its history and NT hash,
 // the 2FA secrets of the account and of the panel, the links, the trusted
-// browsers, the web sessions and the sign-in counters.
+// browsers, the connected systems, the web sessions and the sign-in
+// counters.
 func (e eraser) DeleteSecrets(_ context.Context, p privacy.Planned) error {
 	if _, err := e.v.twofa.DeleteSecrets(p.ID, adminKeyPrefix+p.ID); err != nil {
 		return err
 	}
 	if _, err := e.v.browsers.Forget(p.ID); err != nil {
+		return err
+	}
+	if err := e.v.systems.Forget(p.ID); err != nil {
 		return err
 	}
 	if e.web != nil {

@@ -42,7 +42,8 @@ checks:
   values of the admin console in the bucket `console_config`, schema 14 the lock for inactivity in
   the bucket `inactivity`, schema 15 the sign-in history in the bucket `signin_history`, schema 16 the
   links for connecting 2FA in the bucket `totp_links`, schema 17 the trusted browsers in the bucket
-  `browsers`); a migration only adds.
+  `browsers`, schema 18 the systems people connected to their accounts in the bucket `systems`); a
+  migration only adds.
 
 A damaged `replica.db` is never replaced: aldap does not start and names the file. Move it aside;
 the copies are rebuilt from the directory by the next syncs.
@@ -1141,7 +1142,8 @@ application and `aldapctl profile show` say so: give it a profile without `secon
 #### Confirmation of sign-ins by the person
 
 SPEC §36. `second_factor = "approve"`: after the right password ALDAP does not answer the application
-until the person confirms the sign-in on the user page, declines it or the term ends.
+until the person confirms the sign-in on the user page or in a trusted system, declines it or the term
+ends.
 `"totp_or_approve"`: a password with a code is accepted at once, a password without one makes a request.
 It is for applications where a code cannot be typed after the password. It works with `auth = "local"`
 and `auth = "upstream"`, in `vault`, `standalone` and `proxy` with `[store]`; with
@@ -1152,6 +1154,7 @@ and `auth = "upstream"`, in `vault`, `standalone` and `proxy` with `[store]`; wi
 [profile.chat]
 second_factor = "approve"
 approve_timeout = "30s"     # 10s-5m; without it [approve] timeout
+approve_by = ["portal"]     # where the answer is taken from; also "api:<name of a token>"
 # approve_mode = "ahead"    # instead of approve_timeout: the person opens sign-in first
 # approve_ahead = "2m"      # 30s-15m
 
@@ -1164,9 +1167,15 @@ pause = "15m"
 
 - **The term must be shorter than the application waits for an answer.** An application that gives up
   after 10 seconds needs a shorter term or a code; a closed connection ends its request.
-- **Who confirms**: only the person, on the user page, in a session with a 2FA code. Nobody else can:
-  the console, `aldapctl` and the scope `admin` see the requests and cancel them, which refuses the
-  sign-in.
+- **Who confirms**: only the person, on the user page, in a session with a 2FA code, or in a trusted
+  system that passes the answer on. Nobody else can: the console, `aldapctl` and the scope `admin` see
+  the requests and cancel them, which refuses the sign-in.
+- **Where the answer is taken from** is `approve_by`: `portal` is the user page, `api:<name>` the system
+  with the API token of that name and the scope `approvals:decide` ([trusted-system.md](trusted-system.md)).
+  An answer from anywhere else is refused. Without `portal` the user page shows the request without
+  buttons and names the systems.
+- **People learn of a request** from the open user page, or from a system with the scope `approvals:read`.
+  ALDAP sends them nothing itself.
 - **One sign-in, one request.** For 30 seconds after an approval the same password from the same address
   to the same application is accepted without a request: applications often check a sign-in twice.
   Behind an application whose server is the client address this holds for everyone who knows the
@@ -1188,7 +1197,7 @@ pause = "15m"
 
 | Step | `bind_fail` reason | Counted by the rate limiter |
 |---|---|---|
-| no 2FA connected | `approve_not_enrolled` | address |
+| nowhere to answer: no 2FA connected and no system of `approve_by` that knows the person | `approve_not_enrolled` | address |
 | three requests of the account, or 128 in all, wait | `approve_busy` | no |
 | the requests of the account are stopped | `approve_paused` | no |
 | nobody answered in time | `approve_timeout` | no |
@@ -1209,7 +1218,8 @@ application on the user page and then signs in.
   application can wait.
 - Without an open sign-in the right password is refused with `approve_window_closed`, after the delay of a wrong one; nothing
   waits, so `approve_timeout` cannot be set together with `ahead`.
-- Sign-in is opened by the person only, in a session with a 2FA code, with the signature of the browser.
+- Sign-in is opened by the person only: on the user page, in a session with a 2FA code, with the signature
+  of the browser, or in a trusted system named in `approve_by`. The page closes a sign-in opened anywhere.
   It is open for one application, ends after `approve_ahead`, when the person closes it, after «This was
   not me» and with a restart of the service. A sign-in opened before the 2FA in force was connected lets
   nobody in.

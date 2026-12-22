@@ -159,6 +159,14 @@ const (
 	ApprovalWindowOpened = "approval_window_opened"
 	ApprovalWindowUsed   = "approval_window_used"
 	ApprovalWindowClosed = "approval_window_closed"
+	// ApprovalRefused reports that an answer of a trusted system was not
+	// taken: the application does not take answers from it, or the person
+	// it named is not the one of the request (SPEC §36.3).
+	ApprovalRefused = "approval_refused"
+	// SystemConnected reports a trusted system a person connected with a
+	// code of the user page, SystemDisconnected the end of it (SPEC §36.7).
+	SystemConnected    = "system_connected"
+	SystemDisconnected = "system_disconnected"
 	// ServerRequest reports a request of the admin console for a
 	// permission of the server and its answer (SPEC §33.4, §33.8).
 	ServerRequest = "server_request"

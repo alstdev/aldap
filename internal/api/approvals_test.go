@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -15,6 +16,12 @@ import (
 type fakeApprovals struct {
 	mu   sync.Mutex
 	list []Approval
+	// asks, changed, err and calls serve the trusted systems
+	// (trusted_test.go).
+	asks    []SystemApproval
+	changed chan struct{}
+	err     error
+	calls   []string
 }
 
 func (f *fakeApprovals) Approvals() []Approval {
@@ -66,15 +73,19 @@ func TestApprovals(t *testing.T) {
 			}
 		}
 	}
-	// There is no call that approves, whoever asks.
-	for _, path := range []string{"/approve", "/decide", "/answer", "/confirm", ""} {
-		w := e.do("POST", "/v1/approvals/"+id+path, tokAdmin, `{"decision":"approve"}`)
-		e.ipc.ServeHTTP(w, request("POST", "/v1/approvals/"+id+path, "", `{"decision":"approve"}`))
-		if w.Code != http.StatusNotFound && w.Code != http.StatusMethodNotAllowed {
-			t.Errorf("POST %s: %d", path, w.Code)
+	// There is no call that approves for an administrator.
+	for _, path := range []string{"/approve", "/deny", "/decide", "/answer", "/confirm", ""} {
+		for _, body := range []string{`{"decision":"approve"}`, `{"person":"kate"}`} {
+			ipc := httptest.NewRecorder()
+			e.ipc.ServeHTTP(ipc, request("POST", "/v1/approvals/"+id+path, "", body))
+			for _, w := range []*httptest.ResponseRecorder{e.do("POST", "/v1/approvals/"+id+path, tokAdmin, body), ipc} {
+				if w.Code != http.StatusNotFound && w.Code != http.StatusMethodNotAllowed && w.Code != http.StatusForbidden {
+					t.Errorf("POST %s: %d", path, w.Code)
+				}
+			}
 		}
 	}
-	if len(f.Approvals()) != 1 {
+	if len(f.Approvals()) != 1 || len(f.calls) != 0 {
 		t.Fatal("a refused call ended the request")
 	}
 	if w := e.do("POST", "/v1/approvals/"+id+"/cancel", tokAdmin, ""); w.Code != http.StatusNoContent {

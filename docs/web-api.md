@@ -880,6 +880,7 @@ name of the sign-in form is the account name, `DOMAIN\name` or the UPN.
 | `POST keys`, `POST keys/remove` | signed in | adds or removes an own SSH key (`standalone`) |
 | `POST session/challenge` | signed in | a one-time `challenge` for the actions the browser signs, the thumbprint `key` of its key and `expires`; `409 no_session_key`, `409 address_changed` («Session of the user page») |
 | `GET approvals`, `POST approvals/answer`, `POST approvals/window`, `POST approvals/not-me` | signed in with a 2FA code | the own sign-ins to applications that wait for a confirmation, and the answer to one, signed by the browser («Requests to confirm a sign-in») |
+| `POST systems/code`, `POST systems/disconnect` | signed in | makes the code that connects a trusted system, with a 2FA code and the signature of the browser; ends a connection («Connected systems») |
 | `POST app-passwords/generate`, `POST app-passwords/set`, `POST app-passwords/revoke` | signed in | makes, keeps or revokes the password of an application of the person (`vault`, `standalone`); the first two need the signature of the browser |
 | `POST restore-access` | signed in | gives the access of the person to an application locked for inactivity back with a 2FA code, body `{"profile", "code"}` (SPEC §34.4): `204`; `403 restore_by_admin` (the application is given back by IT), `403 no_totp` (2FA is not connected), `403 invalid_code` (counted like a wrong code), `404` when it is not locked. `GET account` has `inactivity` with each lock and coming lock |
 | `POST details` | signed in | changes the fields the person changes (`standalone`) |
@@ -959,9 +960,26 @@ SPEC §36.1–§36.3, for the applications with `second_factor = "approve"` or `
   close.
 - `POST approvals/not-me`: the `id` of a listed sign-in and a signature of the action `approval` over
   `not_me:` and the id, as an answer to a request. `409 approval_gone` for one that is not listed.
+- `elsewhere: true` marks a request, and an application of `windows`, whose `approve_by` does not name
+  `portal`; `systems` are the trusted systems where the person can answer. `POST approvals/answer` is
+  `409 approval_gone` and `POST approvals/window` with `open: true` is `404 not_found` for it.
 - No call extends the session, so a page left open and asking for the list does not keep it.
 - The panel has `GET approvals` (role `viewer`) and `POST approvals/{id}/cancel` (role `operator`,
   `admin_action` with `approval_cancel`). It has no call that approves.
+
+### Connected systems
+
+SPEC §36.7. `GET account` has `systems` when an application of the person asks for a confirmation: the
+trusted systems that can name the person and those the person may connect. `name`, `decides` (an
+application of the person takes the answer from it), `fields` (what it is told besides the request:
+`login`, `name`, `mail`), `pairs` (the person connects it with a code) and `since` while it is connected.
+
+- `POST systems/code`: `system`, `code` (2FA) and a signature of the action `system` over the name of the
+  system. `200` with `code`, which connects the system once within 10 minutes, and `expires`. `404
+  not_found` for a system that is not connected with a code, `403 invalid_code` (counted like a wrong
+  code), `403 no_totp`.
+- `POST systems/disconnect`: `system`. `204`, `404 not_found` when it is not connected. No code and no
+  signature: it only takes access away.
 
 Sign-in:
 

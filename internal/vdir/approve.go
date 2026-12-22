@@ -21,8 +21,10 @@ import (
 // ApprovalOptions serve the approvals of a profile.
 type ApprovalOptions struct {
 	Queue *approve.Queue
-	// By lists the channels the application takes an approval from.
-	By []string
+	// Channels returns where the person of an account may answer now: the
+	// user page with 2FA connected, a trusted system that knows the person
+	// (SPEC §36.1, §36.7). None: a sign-in without a code is refused.
+	Channels func(key string) ([]string, error)
 	// Timeout is how long a request waits.
 	Timeout time.Duration
 	// Ahead: people open sign-in beforehand (approve_mode = "ahead", SPEC
@@ -54,8 +56,23 @@ var approveReasons = map[approve.Decision]upstream.Reason{
 func (d *Directory) asksSecond() bool { return config.HasSecondFactor(d.rules.SecondFactor) }
 func (d *Directory) asksPerson() bool { return config.TakesApproval(d.rules.SecondFactor) }
 
-// notEnrolled is the reason of an account without 2FA in a profile with a
-// second factor: without a code no page takes an approval from the person.
+// noSecond reports whether the account has no way to pass the second factor
+// of the profile: no 2FA for a code, and nowhere to confirm a sign-in.
+// coded: the string of the bind ends like a password with a code, so the
+// code may decide.
+func (d *Directory) noSecond(key string, enrolled, coded bool) (bool, error) {
+	if !d.asksPerson() || d.o.Approvals == nil {
+		return !enrolled, nil
+	}
+	if enrolled && coded && config.TakesCode(d.rules.SecondFactor) {
+		return false, nil
+	}
+	by, err := d.o.Approvals.Channels(key)
+	return len(by) == 0, err
+}
+
+// notEnrolled is the reason of an account that cannot pass the second
+// factor of the profile (noSecond).
 func (d *Directory) notEnrolled() upstream.Reason {
 	if d.asksPerson() {
 		return upstream.ReasonApproveNotEnrolled
@@ -75,7 +92,16 @@ func (d *Directory) approval(ctx context.Context, b *bindCtx, password []byte, k
 		res := unavailable()
 		return &res
 	}
-	ask := approve.Ask{Key: key, Account: account, Profile: d.rules.Name, IP: b.ip, Conn: b.conn.ID(), By: a.By, Timeout: a.Timeout}
+	by, err := a.Channels(key)
+	if err != nil {
+		res := d.localError(b, err)
+		return &res
+	}
+	if len(by) == 0 {
+		b.reason = d.notEnrolled()
+		return refusal()
+	}
+	ask := approve.Ask{Key: key, Account: account, Profile: d.rules.Name, IP: b.ip, Conn: b.conn.ID(), By: by, Timeout: a.Timeout}
 	if a.Ahead {
 		return d.enter(b, a, ask)
 	}

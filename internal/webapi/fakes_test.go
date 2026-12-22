@@ -798,6 +798,11 @@ type fakePortal struct {
 	// ahead is the application whose sign-in people open ahead; empty
 	// without one.
 	ahead string
+	// system is a system people connect with a code, paired who did; codes
+	// counts the codes that were made.
+	system string
+	paired map[string]bool
+	codes  int
 }
 
 // mayAnswer is the rule of the daemon: the code of the session was that of
@@ -864,6 +869,37 @@ func (p *fakePortal) PortalDisown(key, id string, since time.Time) error {
 	if _, err := p.queue.Disown(id, key, approve.ByPortal); err != nil {
 		return ErrApprovalGone
 	}
+	return nil
+}
+
+func (p *fakePortal) PortalSystemCode(key, system, code string) (PairingCode, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	u := p.users[key]
+	switch {
+	case p.down:
+		return PairingCode{}, api.ErrStoreLocked
+	case p.system == "" || system != p.system || u == nil:
+		return PairingCode{}, api.ErrNotFound
+	case !u.enrolled:
+		return PairingCode{}, ErrNoTOTP
+	case !p.code(u, code):
+		return PairingCode{}, ErrCode
+	}
+	p.codes++
+	return PairingCode{Code: fmt.Sprintf("FAKE-%04d", p.codes), Expires: p.now().Add(10 * time.Minute)}, nil
+}
+
+func (p *fakePortal) PortalSystemDisconnect(key, system string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	switch {
+	case p.down:
+		return api.ErrStoreLocked
+	case system != p.system || !p.paired[key]:
+		return api.ErrNotFound
+	}
+	delete(p.paired, key)
 	return nil
 }
 

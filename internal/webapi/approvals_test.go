@@ -256,7 +256,7 @@ func (e *env) disownOf(l PortalLogin, k browserKey, id string) PortalDisown {
 // address: the decision of the queue.
 func enters(t *testing.T, q *approve.Queue, key, app string) approve.Decision {
 	t.Helper()
-	d, err := q.Enter(approve.Ask{Key: key, Account: strings.TrimPrefix(key, "k-"), Profile: app, IP: "198.51.100.20"}, time.Time{})
+	d, err := q.Enter(approve.Ask{Key: key, Account: strings.TrimPrefix(key, "k-"), Profile: app, IP: "198.51.100.20", By: []string{approve.ByPortal}}, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}

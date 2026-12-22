@@ -134,6 +134,8 @@ func (v Validator) Validate(c *Config) *Report {
 	c.Trusted.validate("trusted_browsers", rep)
 	c.Approve.validate("approve", rep)
 	validateApprovals(c, rep)
+	validateApproveBy(c, rep)
+	warnTrustedSystems(c, rep)
 	v.validateMigration("migration", &c.Migration, rep)
 	v.validateVault("vault", c, rep)
 	v.validateWeb("web", c, true, rep)
@@ -1654,7 +1656,7 @@ func (v Validator) validateAPIToken(p string, t *APIToken, rep *Report) {
 	}
 	for j, s := range t.Scopes {
 		oneOf(rep, fmt.Sprintf("%s.scopes[%d]", p, j), s, "events:read", "locks:read", "locks:write", "status:read", "dir:read", "dir:write",
-			ScopePasswordsRead, ScopeInactivityRead, "admin")
+			ScopePasswordsRead, ScopeInactivityRead, ScopeApprovalsRead, ScopeApprovalsDecide, "admin")
 	}
 	checkCIDRs(rep, p+".allow_cidrs", t.AllowCIDRs)
 	// The age of the passwords of people and the lock for inactivity leave
@@ -1664,6 +1666,151 @@ func (v Validator) validateAPIToken(p string, t *APIToken, rep *Report) {
 		if slices.Contains(t.Scopes, s) && len(t.AllowCIDRs) == 0 {
 			rep.errorf(p+".allow_cidrs", "required with the scope %s: the addresses of the external notification system", s)
 		}
+	}
+	validateTrustedToken(p, t, rep)
+}
+
+// validateTrustedToken checks the token of a system that sees the requests
+// of people to confirm sign-ins or passes their answers on (SPEC §36.3,
+// §36.7).
+func validateTrustedToken(p string, t *APIToken, rep *Report) {
+	admin := slices.Contains(t.Scopes, "admin")
+	known := oneOf(rep, p+".identify_by", t.Identify(), IdentifyID, IdentifyPairing, IdentifyLogin, IdentifyMail)
+	seen := map[string]bool{}
+	for i, f := range t.Fields {
+		at := fmt.Sprintf("%s.fields[%d]", p, i)
+		if oneOf(rep, at, f, FieldLogin, FieldName, FieldMail) && seen[f] {
+			rep.errorf(at, "%q is named twice", f)
+		}
+		seen[f] = true
+	}
+	if t.Decides() && admin {
+		rep.errorf(p+".scopes", "approvals:decide passes the answer of a person on, and admin is for an administrator: give the trusted system a token of its own")
+	}
+	if !t.Trusted() {
+		if t.Identify() != IdentifyID {
+			rep.errorf(p+".identify_by", "needs the scope approvals:read or approvals:decide")
+		}
+		if len(t.Fields) > 0 {
+			rep.errorf(p+".fields", "needs the scope approvals:read or approvals:decide")
+		}
+		return
+	}
+	if len(t.AllowCIDRs) == 0 {
+		rep.errorf(p+".allow_cidrs", "required with the scopes approvals:read and approvals:decide: the addresses of the trusted system")
+	}
+	if t.Decides() && !slices.Contains(t.Scopes, ScopeApprovalsRead) {
+		rep.warnf(p+".scopes", "without approvals:read the system does not see the requests it may answer")
+	}
+	if known && (t.Identify() == IdentifyLogin || t.Identify() == IdentifyMail) {
+		rep.warnf(p+".identify_by", "%s changes and may be given to somebody else, who then answers for the person: use id, or pairing", t.Identify())
+	}
+}
+
+// warnTrustedSystems warns about trusted systems that cannot name the
+// people of an application, or are told less than their token says: the
+// directory gives no constant identifier, or no directory copy keeps the
+// attribute (SPEC §36.7).
+func warnTrustedSystems(c *Config, rep *Report) {
+	bare := noIdentifier(c)
+	kept, copies := keptAttrs(c)
+	for i := range c.API.Tokens {
+		t := &c.API.Tokens[i]
+		if !t.Trusted() {
+			continue
+		}
+		path := fmt.Sprintf("api.token[%d].", i)
+		if by := t.Identify(); by == IdentifyID || by == IdentifyPairing {
+			for _, name := range bare {
+				how := "set upstream." + name + ".id_attribute"
+				if c.Server.Mode != "vault" {
+					how = "id_attribute has effect only with server.mode = vault, and login is what is left"
+				}
+				rep.warnf(path+"identify_by", "the accounts of upstream.%s have no constant identifier: this system sees no requests of them and answers for nobody: %s", name, how)
+			}
+		}
+		if !copies {
+			continue
+		}
+		if t.Identify() == IdentifyMail && !kept["mail"] {
+			rep.warnf(path+"identify_by", "mail is not kept in any directory copy (attrs.allow of a profile with cache.mode = replica): this system sees no requests and answers for nobody")
+		}
+		for _, f := range t.Fields {
+			if f == FieldMail && !kept["mail"] || f == FieldName && !kept["displayname"] && !kept["cn"] {
+				rep.warnf(path+"fields", "%s is not kept in any directory copy (attrs.allow of a profile with cache.mode = replica): the system does not get it", f)
+			}
+		}
+	}
+}
+
+// noIdentifier lists the upstreams of the applications that ask for
+// approvals whose accounts have no constant identifier: id_attribute has
+// effect in vault mode only (validateIDAttributes).
+func noIdentifier(c *Config) []string {
+	var out []string
+	for _, name := range sortedKeys(c.Profiles) {
+		p := c.Profiles[name]
+		u := c.Upstreams[p.Upstream]
+		if !p.Approval() || u == nil || u.Kind != "generic" || c.Server.Mode == "vault" && u.IDAttribute != "" || slices.Contains(out, p.Upstream) {
+			continue
+		}
+		out = append(out, p.Upstream)
+	}
+	return out
+}
+
+// validateApproveBy checks the channels of the answers of every profile
+// against the tokens (SPEC §36.1, §36.3).
+func validateApproveBy(c *Config, rep *Report) {
+	used := map[string]bool{}
+	told := false
+	for _, t := range c.ApprovalTokens() {
+		told = told || slices.Contains(t.Scopes, ScopeApprovalsRead)
+	}
+	for _, name := range sortedKeys(c.Profiles) {
+		p := c.Profiles[name]
+		path := "profile." + name + ".approve_by"
+		pageOnly := slices.Equal(p.ApproveBy, []string{ChannelPortal})
+		switch {
+		case len(p.ApproveBy) == 0:
+			rep.errorf(path, "must name at least one of portal and api:<name>")
+		case !p.Approval() && !pageOnly:
+			rep.errorf(path, "needs second_factor = approve or totp_or_approve")
+		default:
+			validateChannels(c, path, p.ApproveBy, used, rep)
+		}
+		if p.Approval() && !p.Ahead() && !told && pageOnly {
+			rep.warnf(path, "people learn of a request only while the user page is open: a system with the scope approvals:read can tell them, or answer with approvals:decide (docs/trusted-system.md)")
+		}
+	}
+	for i := range c.API.Tokens {
+		if t := &c.API.Tokens[i]; t.Decides() && t.Trusted() && !used[t.Name] {
+			rep.warnf(fmt.Sprintf("api.token[%d].scopes", i), "no profile takes answers from this system: name it in approve_by as \"api:%s\"", t.Name)
+		}
+	}
+}
+
+// validateChannels checks the values of one approve_by and marks the
+// systems it names in used.
+func validateChannels(c *Config, path string, channels []string, used map[string]bool, rep *Report) {
+	seen := map[string]bool{}
+	for i, ch := range channels {
+		at := fmt.Sprintf("%s[%d]", path, i)
+		system, isAPI := apiChannel(ch)
+		switch {
+		case seen[ch]:
+			rep.errorf(at, "%q is named twice", ch)
+		case ch == ChannelPortal:
+		case !isAPI:
+			rep.errorf(at, "must be portal or api:<name of a token>, got %q", ch)
+		case !c.API.Enabled:
+			rep.errorf(at, "needs api.enabled = true")
+		case c.ApprovalToken(system) == nil || !c.ApprovalToken(system).Decides():
+			rep.errorf(at, "no [[api.token]] called %q has the scope approvals:decide", system)
+		default:
+			used[system] = true
+		}
+		seen[ch] = true
 	}
 }
 
@@ -1968,18 +2115,7 @@ func validateUserFields(path string, fields []string, rep *Report) {
 // no directory copy keeps (SPEC §32.10): the console reads the copies only
 // and does not show it. Without copies there is no list of users.
 func warnUserFields(c *Config, rep *Report) {
-	kept := map[string]bool{}
-	copies := false
-	for _, name := range sortedKeys(c.Profiles) {
-		p := c.Profiles[name]
-		if p.Cache.Mode != "replica" {
-			continue
-		}
-		copies = true
-		for _, a := range p.Attrs.Allow {
-			kept[strings.ToLower(a)] = true
-		}
-	}
+	kept, copies := keptAttrs(c)
 	if !copies {
 		return
 	}
@@ -1988,6 +2124,22 @@ func warnUserFields(c *Config, rep *Report) {
 			rep.warnf("web.admin.user_fields", "%s is not kept in any directory copy (attrs.allow of a profile with cache.mode = replica): the console does not show it", f)
 		}
 	}
+}
+
+// keptAttrs are the attributes, in lower case, the directory copies keep;
+// copies is false without a copy.
+func keptAttrs(c *Config) (kept map[string]bool, copies bool) {
+	kept = map[string]bool{}
+	for _, p := range c.Profiles {
+		if p.Cache.Mode != "replica" {
+			continue
+		}
+		copies = true
+		for _, a := range p.Attrs.Allow {
+			kept[strings.ToLower(a)] = true
+		}
+	}
+	return kept, copies
 }
 
 // validateIncludeDisabled checks profile.<name>.include_disabled and

@@ -1,0 +1,17 @@
+{{define "content"}}{{template "top" .}}
+<main class="column column-card">
+<h1>{{.T "portal.systems.remove.title" "name" .System.Name}}</h1>
+{{if .Error}}{{template "alert" .Error}}{{end}}
+<div class="key key-box">
+<span class="strong">{{.System.Name}}</span>
+<span class="small muted">{{.System.State}}</span>
+</div>
+<span>{{.T "portal.systems.remove.text"}}</span>
+{{if .Decides}}<span>{{.T "portal.systems.remove.decides"}}</span>
+{{end}}<form class="single-form" method="post" action="/systems/remove" data-once>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="system" value="{{.System.Name}}">
+<button class="btn btn-bad btn-wide" type="submit">{{.T "portal.systems.remove.submit"}}</button>
+</form>
+<a class="link link-start" href="/">{{.T "portal.back"}}</a>
+</main>{{template "foot" .}}{{end}}

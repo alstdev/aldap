@@ -746,6 +746,9 @@ SPEC §36.3. The page «Sign-in requests» (`/approve`) exists for people with a
   worker there), and in a tab that has been in the background for long the timers of the browser are
   slow, so a notification may come late or after the request ended.
 
+- A request of an application whose `approve_by` does not name `portal` has no buttons: the page names the
+  systems that take the answer. The same holds for sign-in opened ahead; a sign-in that is open can be
+  closed on the page always.
 - **Sign-in opened ahead** (`approve_mode = "ahead"`, SPEC §36.5). The page has every such application
   with the button «Open sign-in» and for how long it opens, then until when it is open and the button
   «Close»; below them the sign-ins of the last 24 hours with «This was not me», also those refused because
@@ -756,6 +759,25 @@ SPEC §36.3. The page «Sign-in requests» (`/approve`) exists for people with a
 `TestBrowser_ApprovalsWithoutScripts` in Chromium. To check by hand in Firefox and Safari before a
 release: open the page, sign in to the application, see the request appear within a few seconds,
 confirm it; then the same with «This was not me» and with a request that expires on the open page.
+
+### Connected systems
+
+SPEC §36.7. The home page of a person whose applications ask for a confirmation lists the systems of the
+organization that show them the requests ([trusted-system.md](trusted-system.md)): the name of the API
+token, whether the system also takes the answer, and what it is told about the person besides the
+request.
+
+- A system the administrator connected (`identify_by` is not `pairing`) is listed without buttons.
+- «Connect» asks for a 2FA code, signs the name of the system with the key of the browser and shows an
+  8-character code once, with a button that copies it. The person types the code in the system within 10
+  minutes. A newer code for the same system replaces the older one.
+- «Disconnect» asks to confirm and needs neither a code nor a signature: it only takes something away.
+  From then on the system sees no requests of the person, and its answers are refused.
+- Without 2FA the page says to connect the authenticator app first. A person whose account has no
+  constant identifier is not offered to connect a system.
+
+`make browser` runs `TestBrowser_Systems` in Chromium. To check by hand in Firefox and Safari before a
+release: connect a system with a code, see the system listed with today's date, disconnect it.
 
 ### What the script adds
 

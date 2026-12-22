@@ -68,6 +68,11 @@ var notifyData = map[string][]string{
 	// in the console and the log (SPEC §36.3).
 	events.ApprovalDecided: {"decision"},
 	events.ApprovalPaused:  {"cause", "until"},
+	// The name of a trusted system is that of an API token. by and reason
+	// carry a person or free text in other events: no channel gets them.
+	events.ApprovalRefused:    {"cause"},
+	events.SystemConnected:    {"system"},
+	events.SystemDisconnected: {"system"},
 	// Where the values now come from and the names of the keys (SPEC
 	// §33.4); never a value or who changed them.
 	events.ConfigChanged:       {"origin"},

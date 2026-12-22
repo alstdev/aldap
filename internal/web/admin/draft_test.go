@@ -136,15 +136,17 @@ func TestDraft_EditForm(t *testing.T) {
 func TestDraft_SaveWithoutPermit(t *testing.T) {
 	t.Parallel()
 	e := draftEnv(t, false)
-	r := e.act(pathDraftSave, url.Values{"key": {"ratelimit.ip.window"}, "kind": {kindText}, "value": {"5m"}})
+	// The value has a character no random token of a form has: a shorter
+	// one is found in a token now and then.
+	r := e.act(pathDraftSave, url.Values{"key": {"ratelimit.ip.window"}, "kind": {kindText}, "value": {"1.5m"}})
 	if r.Code != http.StatusOK {
 		t.Fatalf("save: %d", r.Code)
 	}
 	e.has(r, "draft.edit.saved_permit", "permit.need.ask")
-	if !strings.Contains(r.body, `value="5m"`) {
+	if !strings.Contains(r.body, `value="1.5m"`) {
 		t.Error("the typed value is not in the field")
 	}
-	if !slicesHas(e.core.calls, `draft-save ratelimit.ip.window "5m" false`) {
+	if !slicesHas(e.core.calls, `draft-save ratelimit.ip.window "1.5m" false`) {
 		t.Errorf("calls: %v", e.core.calls)
 	}
 	if strings.Contains(r.body, `"1m"`) || strings.Contains(r.body, ">1m<") {
@@ -156,7 +158,7 @@ func TestDraft_SaveWithoutPermit(t *testing.T) {
 	if !strings.Contains(r.body, e.text("draft.summary.title")) || !strings.Contains(r.body, html.EscapeString(e.h.Renderer().Bundle().Catalog("en").N("draft.summary.changes", 1))) {
 		t.Errorf("summary missing:\n%s", r.body)
 	}
-	if strings.Contains(r.body, "5m") || strings.Contains(r.body, "ratelimit.ip.window") {
+	if strings.Contains(r.body, "1.5m") || strings.Contains(r.body, "ratelimit.ip.window") {
 		t.Error("the summary shows the draft")
 	}
 	e.has(r, "permit.need.ask", "draft.delete.button")

@@ -45,6 +45,38 @@ components:
         client_ip: { type: string, description: "the address the sign-in came from: that of the server of the application where people sign in on it" }
         requested: { type: string, format: date-time }
         expires: { type: string, format: date-time, description: when the sign-in is refused without an answer }
+    SystemPerson:
+      type: object
+      required: [person]
+      description: A person as a trusted system knows them.
+      properties:
+        person: { type: string, description: "names the person as identify_by of the token says: the constant identifier of the account, the account name or the mail address" }
+        login: { type: string, description: the account name; only when fields of the token lists it }
+        name: { type: string, description: the name for people; only when fields of the token lists it }
+        mail: { type: string, description: the mail address; only when fields of the token lists it }
+    SystemApproval:
+      description: A request of a person to confirm the own sign-in, as a trusted system sees it.
+      allOf:
+        - $ref: "#/components/schemas/SystemPerson"
+        - type: object
+          required: [id, profile, title, client_ip, requested, expires, decide]
+          properties:
+            id: { type: string, pattern: "^[0-9a-f]{32}$" }
+            profile: { type: string, description: the application }
+            title: { type: string, description: the name of the application for people }
+            client_ip: { type: string, description: "the address the sign-in came from: that of the server of the application where people sign in on it" }
+            requested: { type: string, format: date-time }
+            expires: { type: string, format: date-time, description: when the sign-in is refused without an answer }
+            decide: { type: boolean, description: "the application takes the answer from this system; without it the system only tells the person about the request" }
+    SystemWindow:
+      type: object
+      required: [profile, title, person, until]
+      description: Sign-in a person opened ahead.
+      properties:
+        profile: { type: string }
+        title: { type: string }
+        person: { type: string }
+        until: { type: string, format: date-time }
     PortalApproval:
       type: object
       required: [id, title, client_ip, requested, expires]
@@ -55,6 +87,8 @@ components:
         client_ip: { type: string }
         requested: { type: string, format: date-time }
         expires: { type: string, format: date-time }
+        elsewhere: { type: boolean, description: "the application takes no answer from the user page (approve_by); absent otherwise" }
+        systems: { type: array, items: { type: string }, description: "with elsewhere: the trusted systems where the person can answer" }
     PortalApprovals:
       type: object
       required: [coded, asks, requests]
@@ -73,6 +107,33 @@ components:
         title: { type: string, description: "the application as the person knows it" }
         open_for_s: { type: integer, description: "for how many seconds sign-in opens" }
         open_until: { type: string, format: date-time, description: "absent while sign-in is not open" }
+        elsewhere: { type: boolean, description: "sign-in is not opened on the user page (approve_by); one that is open closes here all the same; absent otherwise" }
+        systems: { type: array, items: { type: string }, description: "with elsewhere: the trusted systems where the person can open it" }
+    PortalSystem:
+      type: object
+      required: [name, decides]
+      description: A trusted system as the person sees it (SPEC §36.7).
+      properties:
+        name: { type: string, description: "the name of the API token" }
+        decides: { type: boolean, description: "the person can answer the requests there" }
+        fields: { type: array, items: { type: string, enum: [login, name, mail] }, description: "what the system is told about the person besides the requests" }
+        pairs: { type: boolean, description: "the person connects the system with a code; any other is set up by the administrator" }
+        since: { type: string, format: date-time, description: "when the person connected it; absent while it is not connected" }
+    PortalSystemCode:
+      type: object
+      required: [system, code, challenge, signature]
+      additionalProperties: false
+      properties:
+        system: { type: string, description: "the name of the system" }
+        code: { type: string, description: "a fresh 2FA code" }
+        challenge: { type: string, description: "as in PageActionProof" }
+        signature: { type: string, description: "as in PageActionProof: the action system, the object is the name of the system" }
+    PairingCode:
+      type: object
+      required: [code, expires]
+      properties:
+        code: { type: string, description: "eight characters in two groups; works once" }
+        expires: { type: string, format: date-time }
     PortalSignIn:
       type: object
       required: [id, title, client_ip, at, count]
@@ -1671,6 +1732,7 @@ components:
         app_passwords: { type: array, items: { $ref: "#/components/schemas/PortalAppPassword" }, description: "the applications of the person that take a password of their own; absent without one (SPEC §31.4)" }
         approvals: { type: integer, minimum: 0, description: "how many requests to confirm a sign-in wait; absent when no application of the person asks for it" }
         approvals_ahead: { type: array, items: { type: string }, description: "the titles of the applications whose sign-in the person opens ahead (SPEC §36.5); absent without one" }
+        systems: { type: array, items: { $ref: "#/components/schemas/PortalSystem" }, description: "the trusted systems that show the person the requests and those the person may connect (SPEC §36.7); absent without an application that asks for a confirmation" }
         inactivity: { type: array, items: { $ref: "#/components/schemas/PortalInactive" }, description: "the locks for inactivity of the account and of its applications and those that come within the warning period (SPEC §34); absent without one" }
     PortalInactive:
       type: object
@@ -2863,14 +2925,127 @@ paths:
         "503": { $ref: "#/components/responses/Err" }
   /v1/approvals:
     get:
-      x-scope: admin
+      x-scope: approvals:read
       description: |
         The requests of people to confirm their own sign-ins that wait, oldest first (SPEC
-        §36.3). 404 no_store without a store. There is no call that approves a request with
-        the scope admin or on the IPC socket: only the person confirms the sign-in.
+        §36.3). The scope admin and the IPC socket get them as Approval; a trusted system gets
+        as SystemApproval those of the people it can name (identify_by of its token). A person
+        it cannot name is not in the list. With wait the answer comes as soon as the list
+        differs from the one of If-None-Match, or, without that header, as soon as it is not
+        empty. 404 no_store without a store, 503 store_locked while the store is locked, 503
+        too_many_streams over api.max_streams.
+      parameters:
+        - { name: wait, in: query, required: false, schema: { type: integer, minimum: 0, maximum: 30, default: 0 }, description: for how many seconds the answer may wait for a change }
+        - { name: If-None-Match, in: header, required: false, schema: { type: string }, description: the ETag of the list the client already has }
       responses:
-        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Approval" } } } } }
+        "200":
+          description: OK
+          headers: { ETag: { schema: { type: string }, description: changes with the list } }
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - { type: array, items: { $ref: "#/components/schemas/Approval" } }
+                  - { type: array, items: { $ref: "#/components/schemas/SystemApproval" } }
+        "304": { description: the list is the one of If-None-Match }
+        "400": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/approvals/{id}/approve:
+    post:
+      x-scope: approvals:decide
+      description: |
+        The person confirms the sign-in in the trusted system. Taken only when the application
+        names the token in approve_by and person is the one of the request: otherwise 403
+        application_refuses or wrong_person with the event approval_refused. 404 not_found when
+        no such request waits. The scope admin and the IPC socket do not open the call: 403.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [person], properties: { person: { type: string, description: the value the system names the person by } } }
+      responses:
+        "204": { description: the sign-in goes on }
+        "400": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/approvals/{id}/deny:
+    post:
+      x-scope: approvals:decide
+      description: |
+        The person denies the sign-in in the trusted system; checked as approve. With not_me
+        the denial also counts as a failed sign-in of the address and is reported at level high.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [person]
+              properties:
+                person: { type: string, description: the value the system names the person by }
+                not_me: { type: boolean, default: false, description: the person did not sign in }
+      responses:
+        "204": { description: the sign-in is refused }
+        "400": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/approval-windows:
+    post:
+      x-scope: approvals:decide
+      description: |
+        The person opens sign-in ahead to an application with approve_mode = "ahead" (SPEC
+        §36.5), or closes it. 404 not_found for another application, and for closing sign-in
+        that is not open; 403 application_refuses or wrong_person as approve; 409
+        approvals_paused while the approvals of the account are paused.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [profile, person, open]
+              properties:
+                profile: { type: string, description: the application }
+                person: { type: string, description: the value the system names the person by }
+                open: { type: boolean }
+      responses:
+        "200": { description: open, content: { application/json: { schema: { $ref: "#/components/schemas/SystemWindow" } } } }
+        "204": { description: closed }
+        "400": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/pairings:
+    post:
+      x-scope: approvals:read
+      description: |
+        Connects the trusted system to the account whose person got the code on the user page
+        (identify_by = "pairing", SPEC §36.7) and tells the constant identifier of the account.
+        A code works once, for ten minutes and for the system it was made for: anything else is
+        403 invalid_code. 409 no_pairing for a token without identify_by = "pairing". The scope
+        admin and the IPC socket do not open the call: 403.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [code], properties: { code: { type: string, description: "in any case, with or without the hyphen" } } }
+      responses:
+        "200": { description: connected, content: { application/json: { schema: { $ref: "#/components/schemas/SystemPerson" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/approvals/{id}/cancel:
     post:
       x-scope: admin
@@ -6575,6 +6750,42 @@ paths:
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/systems/code:
+    post:
+      x-scope: web:portal
+      description: |
+        A one-time code that connects a trusted system to the account of the session (SPEC §36.7,
+        identify_by = pairing); the system sends it to POST /v1/pairings within ten minutes. Takes
+        a fresh 2FA code and is signed by the key of the browser (action system, the object is the
+        name of the system), only from the address of the sign-in. A newer code for the same system
+        replaces the former one. 404 not_found for a system the person does not connect; 403
+        invalid_code for a wrong 2FA code, 403 no_totp without 2FA.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalSystemCode" } } } }
+      responses:
+        "200": { description: the code, content: { application/json: { schema: { $ref: "#/components/schemas/PairingCode" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "429": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/systems/disconnect:
+    post:
+      x-scope: web:portal
+      description: |
+        Ends the connection of a trusted system: it no longer sees the requests of the person and
+        its answers are refused. 404 not_found when it is not connected.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [system], additionalProperties: false, properties: { system: { type: string } } } } }
+      responses:
+        "204": { description: disconnected }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
   /v1/web/portal/approvals/not-me:
     post:

@@ -21,6 +21,10 @@ type PortalApproval struct {
 	ClientIP  string    `json:"client_ip"`
 	Requested time.Time `json:"requested"`
 	Expires   time.Time `json:"expires"`
+	// Elsewhere: this page may not answer it; Systems are the systems where
+	// the person can.
+	Elsewhere bool     `json:"elsewhere,omitempty"`
+	Systems   []string `json:"systems,omitempty"`
 }
 
 // PortalApprovals are the requests of the person that wait.
@@ -47,6 +51,10 @@ type PortalWindow struct {
 	// end while it is open.
 	OpenForS  int64      `json:"open_for_s"`
 	OpenUntil *time.Time `json:"open_until,omitempty"`
+	// Elsewhere and Systems as PortalApproval; an open window closes here
+	// all the same.
+	Elsewhere bool     `json:"elsewhere,omitempty"`
+	Systems   []string `json:"systems,omitempty"`
 }
 
 // PortalSignIn is a sign-in to such an application; repeats from the same

@@ -28,19 +28,21 @@ import (
 
 // Test tokens: 32+ bytes, one per scope plus admin.
 const (
-	tokAdmin   = "S3CR3T-admin-0123456789abcdef0123456789"
-	tokEvents  = "S3CR3T-events-0123456789abcdef012345678"
-	tokLocksR  = "S3CR3T-locksr-0123456789abcdef012345678"
-	tokLocksW  = "S3CR3T-locksw-0123456789abcdef012345678"
-	tokStatus  = "S3CR3T-status-0123456789abcdef012345678"
-	tokNetOnly = "S3CR3T-netonly-0123456789abcdef01234567"
-	tokDirR    = "S3CR3T-dirread-0123456789abcdef01234567"
-	tokDirW    = "S3CR3T-dirwrite-0123456789abcdef0123456"
+	tokApprovalsR = "S3CR3T-approvalsr-0123456789abcdef01234"
+	tokApprovalsD = "S3CR3T-approvalsd-0123456789abcdef01234"
+	tokAdmin      = "S3CR3T-admin-0123456789abcdef0123456789"
+	tokEvents     = "S3CR3T-events-0123456789abcdef012345678"
+	tokLocksR     = "S3CR3T-locksr-0123456789abcdef012345678"
+	tokLocksW     = "S3CR3T-locksw-0123456789abcdef012345678"
+	tokStatus     = "S3CR3T-status-0123456789abcdef012345678"
+	tokNetOnly    = "S3CR3T-netonly-0123456789abcdef01234567"
+	tokDirR       = "S3CR3T-dirread-0123456789abcdef01234567"
+	tokDirW       = "S3CR3T-dirwrite-0123456789abcdef0123456"
 )
 
 var tokenOf = map[string]string{
 	ScopeAdmin: tokAdmin, ScopeEventsRead: tokEvents, ScopeLocksRead: tokLocksR, ScopeLocksWrite: tokLocksW, ScopeStatusRead: tokStatus,
-	ScopeDirRead: tokDirR, ScopeDirWrite: tokDirW,
+	ScopeDirRead: tokDirR, ScopeDirWrite: tokDirW, ScopeApprovalsRead: tokApprovalsR, ScopeApprovalsDecide: tokApprovalsD,
 }
 
 type fakeBackend struct {
@@ -213,7 +215,7 @@ func apiConfig() config.API {
 	a := config.Default().API
 	a.Enabled = true
 	a.RateLimitRPS = 0
-	for _, sc := range []string{ScopeAdmin, ScopeEventsRead, ScopeLocksRead, ScopeLocksWrite, ScopeStatusRead, ScopeDirRead, ScopeDirWrite} {
+	for _, sc := range []string{ScopeAdmin, ScopeEventsRead, ScopeLocksRead, ScopeLocksWrite, ScopeStatusRead, ScopeDirRead, ScopeDirWrite, ScopeApprovalsRead, ScopeApprovalsDecide} {
 		a.Tokens = append(a.Tokens, config.APIToken{Name: "t-" + sc, Token: secret.Inline(tokenOf[sc]), Scopes: []string{sc}})
 	}
 	a.Tokens = append(a.Tokens, config.APIToken{Name: "netonly", Token: secret.Inline(tokNetOnly), Scopes: []string{ScopeAdmin}, AllowCIDRs: []string{"10.9.0.0/16"}})
@@ -342,6 +344,14 @@ func TestScopes_EveryRoute(t *testing.T) {
 					// No token opens an IPC-only call, admin included.
 					if er := decode[apiError](t, w); w.Code != http.StatusForbidden || er.Code != "ipc_only" {
 						t.Errorf("scope %s on an IPC-only call: %d %+v", sc, w.Code, er)
+					}
+					continue
+				}
+				if systemOnly(rt) && sc == ScopeAdmin {
+					// An administrator neither answers for a person nor
+					// connects a system to one.
+					if w.Code != http.StatusForbidden {
+						t.Errorf("scope admin on a call of a trusted system: %d", w.Code)
 					}
 					continue
 				}

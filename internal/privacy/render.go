@@ -4,6 +4,7 @@ package privacy
 // texts of the administrator (SPEC §27.2).
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -109,6 +110,29 @@ func adminText(s string) []Block {
 	return out
 }
 
+// system writes the line of a system that shows people their sign-in
+// requests; write quotes its name for the document.
+func (c *catalog) system(key string, s *System, write func(string) string) string {
+	if s.Paired {
+		key += "_paired"
+	}
+	return c.t(key, "name", write(s.Name), "fields", c.systemFields(s.Fields))
+}
+
+// systemFields names what a system is told about a person.
+func (c *catalog) systemFields(fields []string) string {
+	out := make([]string, 0, len(fields))
+	for _, f := range fields {
+		out = append(out, c.t("system."+f))
+	}
+	return strings.Join(out, ", ")
+}
+
+// paired reports whether people connect a system themselves.
+func (in *Inputs) paired() bool {
+	return slices.ContainsFunc(in.Systems, func(s System) bool { return s.Paired })
+}
+
 // render builds the document of a language.
 func render(lang string, in Inputs, t Texts) (Doc, error) {
 	c, err := textsOf(lang)
@@ -167,6 +191,10 @@ func render(lang string, in Inputs, t Texts) (Doc, error) {
 	for _, name := range in.InactivityNotifiers {
 		last := &d.Sections[len(d.Sections)-1]
 		last.Blocks = append(last.Blocks, para(plain(c.t("notice.recipients_inactivity", "name", name))...))
+	}
+	for i := range in.Systems {
+		last := &d.Sections[len(d.Sections)-1]
+		last.Blocks = append(last.Blocks, para(plain(c.system("notice.recipients_system", &in.Systems[i], func(s string) string { return s }))...))
 	}
 
 	if abroad := adminText(t.Abroad.In(c.lang)); len(abroad) > 0 {

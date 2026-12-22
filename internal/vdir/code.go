@@ -135,13 +135,19 @@ func (d *Directory) checkSecondFirst(b *bindCtx, u *replicaUser, password []byte
 	if err != nil {
 		return nil, next, d.codeError(b, err)
 	}
-	if !enrolled {
+	pw, digits, ok := d.splitDirectory(password)
+	if !enrolled && d.asksPerson() {
+		ok = false // no code can be meant: all of it is the password
+	}
+	switch none, err := d.noSecond(key, enrolled, ok); {
+	case err != nil:
+		return nil, next, d.codeError(b, err)
+	case none:
 		// Counted for the address only: applications with a saved
 		// password must not lock a person who has not connected 2FA yet.
 		b.reason = d.notEnrolled()
 		return nil, next, refusal()
 	}
-	pw, digits, ok := d.splitDirectory(password)
 	if !ok && d.asksPerson() {
 		return password, secondStep{ask: true, key: key, account: u.acct.Name()}, nil
 	}

@@ -1,0 +1,22 @@
+{{define "content"}}{{template "top" .}}
+<main class="column column-card">
+<h1>{{.T "portal.systems.new.title" "name" .System.Name}}</h1>
+{{if .Sign.Trouble}}{{template "alert" .Sign.Trouble}}
+{{template "sign-again" .}}
+{{else}}{{if .Error}}{{template "alert" .Error}}{{end}}
+{{template "sign-help" .}}
+<span>{{.T "portal.systems.new.text"}}</span>
+<div class="key key-box">
+<span class="strong">{{.System.Name}}</span>
+<span class="small muted">{{.System.Does}}</span>
+{{if .System.Gets}}<span class="small muted">{{.System.Gets}}</span>
+{{end}}</div>
+<form class="single-form" method="post" action="/systems/new" data-page-sign="system" data-sign-digest="{{.System.Name}}" data-sign-key="{{.Sign.Key}}">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="system" value="{{.System.Name}}">
+{{template "sign-fields" .}}
+{{template "otp" .}}
+<button class="btn btn-wide" type="submit">{{.T "portal.systems.new.submit"}}</button>
+</form>
+{{end}}<a class="link link-start" href="/">{{.T "portal.back"}}</a>
+</main>{{template "foot" .}}{{end}}

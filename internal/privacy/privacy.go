@@ -101,6 +101,9 @@ type Basis struct {
 	// Approvals: an application asks people to confirm their sign-ins on
 	// the user page (SPEC §36.4).
 	Approvals bool
+	// Systems are the trusted systems that get the requests to confirm a
+	// sign-in (SPEC §36.7), by name.
+	Systems []System
 }
 
 // Options are the dependencies of the service.

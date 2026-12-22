@@ -84,6 +84,9 @@ type CopyData struct {
 	// BrowserDays is how long one without sign-ins is kept.
 	Browsers    []CopyBrowser
 	BrowserDays int
+	// Systems show the person the requests to confirm a sign-in (SPEC
+	// §36.7).
+	Systems []CopySystem
 	// Entries are the entries of the log of the person, the history of
 	// the own directory included, with the requests they answer.
 	Entries []LogEntry
@@ -133,6 +136,17 @@ type CopyBrowser struct {
 	Added, Used  time.Time
 	// Days are the days of its sign-ins, ascending.
 	Days []time.Time
+}
+
+// CopySystem is a system that shows the person the sign-in requests.
+type CopySystem struct {
+	Name string
+	// Fields are what it is told about the person (SystemID and the
+	// others).
+	Fields []string
+	// Since is when the person connected it; nil for one the
+	// administrator set up.
+	Since *time.Time
 }
 
 // CopySignin is an entry of the sign-in history of the person: the

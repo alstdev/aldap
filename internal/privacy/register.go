@@ -193,6 +193,9 @@ func registerRecipients(c *catalog, n *Inputs) []string {
 	for _, name := range n.InactivityNotifiers {
 		out = append(out, c.t("register.recipient_inactivity", "name", md(name)))
 	}
+	for i := range n.Systems {
+		out = append(out, c.system("register.recipient_system", &n.Systems[i], md))
+	}
 	return out
 }
 
@@ -234,6 +237,9 @@ func registerTerms(c *catalog, in *registerInputs) []string {
 	}
 	if n.Approvals {
 		item(c.t("register.terms_approvals"))
+	}
+	if n.paired() {
+		item(c.t("register.terms_systems"))
 	}
 	if n.BackupDays > 0 {
 		item(c.t("register.terms_backup", "period", c.period(n.BackupDays)))
@@ -296,6 +302,9 @@ func renderRegister(lang string, in *registerInputs, now time.Time) ([]byte, err
 	}
 	if n.Approvals {
 		b.WriteString("\n" + c.t("register.data_approvals") + "\n")
+	}
+	if n.paired() {
+		b.WriteString("\n" + c.t("register.data_systems") + "\n")
 	}
 	source := "notice.source_vault"
 	if n.Mode == ModeStandalone {

@@ -137,6 +137,9 @@ func (d *daemon) copyData(_ context.Context, v *vaultState, r *privacy.Request) 
 	if err := v.copyBrowsers(r.Key, &out); err != nil {
 		return privacy.CopyData{}, vaultAPIError(err)
 	}
+	if err := d.copySystems(v, r.Key, &out); err != nil {
+		return privacy.CopyData{}, err
+	}
 	if err := d.copySignins(v, &p, &out); err != nil {
 		return privacy.CopyData{}, vaultAPIError(err)
 	}

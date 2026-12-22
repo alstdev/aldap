@@ -287,7 +287,11 @@ var routeTable = []route{
 	{Route{"GET", "/v1/store/backup", ScopeAdmin}, (*Server).handleStoreBackup},
 	{Route{"POST", "/v1/store/backup", ScopeAdmin}, (*Server).handleStoreBackupNow},
 	{Route{"GET", "/v1/admin/totp", ScopeIPC}, (*Server).handleAdminTOTP},
-	{Route{"GET", "/v1/approvals", ScopeAdmin}, (*Server).handleApprovals},
+	{Route{"GET", "/v1/approvals", ScopeApprovalsRead}, (*Server).handleApprovals},
+	{Route{"POST", "/v1/approvals/{id}/approve", ScopeApprovalsDecide}, (*Server).handleSystemApprove},
+	{Route{"POST", "/v1/approvals/{id}/deny", ScopeApprovalsDecide}, (*Server).handleSystemDeny},
+	{Route{"POST", "/v1/approval-windows", ScopeApprovalsDecide}, (*Server).handleSystemWindow},
+	{Route{"POST", "/v1/pairings", ScopeApprovalsRead}, (*Server).handlePairing},
 	{Route{"POST", "/v1/approvals/{id}/cancel", ScopeAdmin}, (*Server).handleApprovalCancel},
 	{Route{"GET", "/v1/requests", ScopeIPC}, (*Server).handleRequests},
 	{Route{"POST", "/v1/requests/revoke-all", ScopeIPC}, (*Server).handleRequestRevokeAll},
@@ -490,18 +494,36 @@ type call struct {
 	kind  kind
 	ip    string
 	token string
+	// system names the token of a trusted system in the calls of
+	// approvals:read and approvals:decide; empty for a token with admin
+	// and on the IPC socket.
+	system string
+}
+
+// audited reports whether the log of events has an api_call of the call.
+// The own directory holds people's data: reading it is audited too.
+func (c *call) audited(rt route, status int) bool {
+	switch rt.Scope {
+	case ScopeLocksWrite, ScopeAdmin, ScopeIPC, ScopePasswordsRead, ScopeInactivityRead, ScopeApprovalsDecide:
+		return true
+	case ScopeApprovalsRead:
+		// A trusted system reads the requests all the time: only a refusal
+		// is worth an event.
+		return rt.Method != http.MethodGet || c.system == "" || status >= http.StatusBadRequest
+	}
+	return isDirScope(rt.Scope)
 }
 
 // wrap applies the rate limit, authentication, scope and audit to a route.
 func (s *Server) wrap(k kind, rt route) http.Handler {
-	// The own directory holds people's data: reading it is audited too.
-	audited := rt.Scope == ScopeLocksWrite || rt.Scope == ScopeAdmin || rt.Scope == ScopeIPC || rt.Scope == ScopePasswordsRead || rt.Scope == ScopeInactivityRead || isDirScope(rt.Scope)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c := &call{kind: k, ip: remoteIP(r)}
 		rec := &recorder{ResponseWriter: w, status: http.StatusOK}
-		if audited {
-			defer func() { s.audit(r, c, rec.status) }()
-		}
+		defer func() {
+			if c.audited(rt, rec.status) {
+				s.audit(r, c, rec.status)
+			}
+		}()
 		if s.authorize(rec, r, c, rt.Scope) {
 			// The log of actions with personal data names the token
 			// (SPEC §27.6).
@@ -520,6 +542,10 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, c *call, scop
 			return false
 		}
 		c.token = "ipc"
+		if scope == ScopeApprovalsDecide {
+			writeError(w, http.StatusForbidden, "system_only", "only a trusted system passes answers of people on")
+			return false
+		}
 		return true
 	}
 	if !st.buckets.take(c.ip, s.o.Now()) {
@@ -559,6 +585,9 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, c *call, scop
 	if !t.has(scope) {
 		writeError(w, http.StatusForbidden, "insufficient_scope", "the token lacks scope "+scope)
 		return false
+	}
+	if (scope == ScopeApprovalsRead || scope == ScopeApprovalsDecide) && !t.scopes[ScopeAdmin] {
+		c.system = t.name
 	}
 	return true
 }

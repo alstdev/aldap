@@ -408,6 +408,8 @@ var routeTable = []route{
 	{Route: Route{Method: "GET", Path: portalPrefix + "approvals", App: AppPortal, Session: true}, h: (*Server).handlePortalApprovals, noPassword: true},
 	{Route: Route{Method: "POST", Path: portalPrefix + "approvals/answer", App: AppPortal, Session: true}, h: (*Server).handlePortalAnswer, noPassword: true},
 	{Route: Route{Method: "POST", Path: portalPrefix + "approvals/window", App: AppPortal, Session: true}, h: (*Server).handlePortalWindow, noPassword: true},
+	{Route: Route{Method: "POST", Path: portalPrefix + "systems/code", App: AppPortal, Session: true}, h: (*Server).handlePortalSystemCode, noPassword: true},
+	{Route: Route{Method: "POST", Path: portalPrefix + "systems/disconnect", App: AppPortal, Session: true}, h: (*Server).handlePortalSystemDisconnect, noPassword: true},
 	{Route: Route{Method: "POST", Path: portalPrefix + "approvals/not-me", App: AppPortal, Session: true}, h: (*Server).handlePortalDisown, noPassword: true},
 	{Route: Route{Method: "POST", Path: portalPrefix + "requests", App: AppPortal, Privacy: true, Session: true}, h: (*Server).handlePortalRequestNew},
 	{Route: Route{Method: "GET", Path: portalPrefix + "requests/{id}", App: AppPortal, Privacy: true, Session: true}, h: (*Server).handlePortalRequest},

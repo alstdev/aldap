@@ -190,6 +190,24 @@ type PortalAccount struct {
 	// ApprovalsAhead are the titles of the applications the person opens
 	// sign-in to ahead.
 	ApprovalsAhead []string `json:"approvals_ahead,omitempty"`
+	// Systems are the systems that show the person the requests, or that
+	// the person may connect for it.
+	Systems []PortalSystem `json:"systems,omitempty"`
+}
+
+// PortalSystem is a system outside that shows the person the own sign-in
+// requests.
+type PortalSystem struct {
+	Name string `json:"name"`
+	// Decides: the person can answer the requests there.
+	Decides bool `json:"decides"`
+	// Fields are what the system is told about the person besides the
+	// requests: login, name, mail.
+	Fields []string `json:"fields,omitempty"`
+	// Pairs: the person connects the system with a code; Since is when it
+	// was connected, nil while it is not.
+	Pairs bool       `json:"pairs,omitempty"`
+	Since *time.Time `json:"since,omitempty"`
 }
 
 // PortalLock is a lock of the account as the person sees it.
@@ -475,6 +493,35 @@ func (c *Client) PortalAppRevoke(ctx context.Context, who Caller, profile, curre
 		Code    string `json:"code"`
 	}{profile, current, code}
 	return c.do(ctx, who, http.MethodPost, portalPrefix+"app-passwords/revoke", in, nil)
+}
+
+// PairingCode is a code that connects a system, shown once.
+type PairingCode struct {
+	Code    string    `json:"code"`
+	Expires time.Time `json:"expires"`
+}
+
+// PortalSystemCode makes the code that connects a system. ErrCode: the 2FA
+// code was not accepted; ErrNoTOTP: no authenticator application is
+// connected; ErrNotFound: no such system to connect; the refusals of the
+// signature as PortalAppGenerate.
+func (c *Client) PortalSystemCode(ctx context.Context, who Caller, system, code string, sign ActionProof) (PairingCode, error) {
+	in := struct {
+		System string `json:"system"`
+		Code   string `json:"code"`
+		ActionProof
+	}{system, code, sign}
+	var out PairingCode
+	return out, c.do(ctx, who, http.MethodPost, portalPrefix+"systems/code", in, &out)
+}
+
+// PortalSystemDisconnect ends the connection of a system. ErrNotFound: it is
+// not connected.
+func (c *Client) PortalSystemDisconnect(ctx context.Context, who Caller, system string) error {
+	in := struct {
+		System string `json:"system"`
+	}{system}
+	return c.do(ctx, who, http.MethodPost, portalPrefix+"systems/disconnect", in, nil)
 }
 
 // PortalTOTPStart returns a new 2FA secret to confirm. ErrConflict: an

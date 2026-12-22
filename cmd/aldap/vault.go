@@ -24,6 +24,7 @@ import (
 	"aldap/internal/events"
 	"aldap/internal/inactivity"
 	"aldap/internal/keyholder"
+	"aldap/internal/pairing"
 	"aldap/internal/privacy"
 	"aldap/internal/secret"
 	"aldap/internal/store"
@@ -155,6 +156,10 @@ type vaultState struct {
 
 	// browsers are the trusted browsers of people (SPEC §39.2).
 	browsers *browsers.Service
+	// systems are the trusted systems people connected with a code (SPEC
+	// §36.7), pairedNames the ones that connect people so now.
+	systems     *pairing.Service
+	pairedNames atomic.Pointer[[]string]
 
 	// approvals are the sign-ins that wait for the person (SPEC §36).
 	approvals *approve.Queue
@@ -216,6 +221,7 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 	v.plog = privacy.NewLog(st, vaultClock)
 	v.activity = dirstate.NewActivity(st, vaultClock)
 	v.browsers = browsers.New(st, ev, vaultClock)
+	v.systems = pairing.New(st, pairing.Options{Events: ev, Now: vaultClock})
 	v.approvals = approve.New(approve.Options{Events: ev, Now: vaultClock})
 	v.inactive, v.inactiveKick = newInactive(cfg, st)
 	v.apps = appstore.New(st, appstore.Options{Now: vaultClock})
@@ -579,6 +585,7 @@ func (v *vaultState) unlocked() {
 	v.noteAges()
 	v.noteInactive()
 	v.noteSigninDays()
+	v.keepSystems()
 	if v.apps != nil {
 		v.apps.Forget()
 	}
@@ -739,6 +746,7 @@ func (v *vaultState) commit(cfg *config.Config, log *slog.Logger) {
 	v.configureSignins(cfg)
 	v.configureBrowsers(cfg)
 	v.configureApprovals(cfg)
+	v.configureSystems(cfg)
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if !reflect.DeepEqual(v.cfg.Key, cfg.Store.Key) {

@@ -148,8 +148,18 @@ reason of a refused sign-in, in the sign-in history, for their terms. With `appr
 last ten sign-ins of a person to such applications (application, address, time) are kept in memory for
 24 hours, only for the user page of that person.
 
-**Turning it on for the first application, or off for the last one, puts the published notice out of
-date**: publish the next one on the page «Personal data».
+The systems of the organization that show people the requests (tokens with `approvals:read` or
+`approvals:decide`, [trusted-system.md](trusted-system.md)) are recipients of personal data. The notice and
+the register name each of them with what it gets: what it knows the person by, the `fields` of its token,
+the application, the address and the time of the sign-in. The copy of data lists those that show the
+requests of that person, and since when a system the person connected is connected. The connections are
+kept in the store until the person ends them, the 2FA is reset, the system leaves the configuration or the
+data of the account are deleted. Requests handed to a system are not written to the journal of actions
+with personal data, as sign-ins to applications are not: the system is a recipient of the notice.
+
+**Turning the confirmation on for the first application, or off for the last one, a new system, a system
+that is gone and other data for one put the published notice out of date**: publish the next one on the
+page «Personal data».
 
 ## Data breaches
 

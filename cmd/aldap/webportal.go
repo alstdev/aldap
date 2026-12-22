@@ -627,6 +627,9 @@ func (c *controller) PortalAccount(key string) (webapi.PortalAccount, error) {
 	if out.Directory, err = c.portalDirectory(v, u); err != nil {
 		return webapi.PortalAccount{}, err
 	}
+	if out.Systems, err = c.daemon().portalSystems(v, u); err != nil {
+		return webapi.PortalAccount{}, err
+	}
 	out.Locks = c.daemon().portalLocks(&u.acct)
 	out.Inactivity = c.daemon().portalInactivity(v, key)
 	return out, nil

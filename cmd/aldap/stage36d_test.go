@@ -120,11 +120,13 @@ func TestStage36d_SignIn(t *testing.T) {
 					continue // the personal data section, TestStage36e_Page
 				}
 				// The person answers the requests of the own sign-ins here
-				// too (SPEC §36.3); nothing is signed without the key of the
+				// too (SPEC §36.3), and connects the systems that show them
+				// (SPEC §36.7); nothing is signed without the key of the
 				// browser, which this session has not.
 				if in, ok := map[string]any{"session/challenge": struct{}{},
 					"approvals/answer": webapi.PortalApprovalAnswer{ID: "x", Answer: webapi.AnswerApprove},
-					"approvals/window": webapi.PortalWindowSet{App: "x", Open: true}, "approvals/not-me": webapi.PortalDisown{ID: "x"}}[path]; ok {
+					"approvals/window": webapi.PortalWindowSet{App: "x", Open: true}, "approvals/not-me": webapi.PortalDisown{ID: "x"},
+					"systems/code": webapi.PortalSystemCodeRequest{System: "x", Code: "000000"}}[path]; ok {
 					status, body := p.page(t, rt.Method, path, l, in, nil)
 					want(t, rt.Method+" "+path, status, body, http.StatusConflict, webapi.ReasonNoSessionKey)
 					continue

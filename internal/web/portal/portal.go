@@ -63,6 +63,8 @@ type Core interface {
 	PortalAnswer(ctx context.Context, who core.Caller, id, answer string, sign core.ActionProof) error
 	PortalWindowSet(ctx context.Context, who core.Caller, app string, open bool, sign core.ActionProof) error
 	PortalDisown(ctx context.Context, who core.Caller, id string, sign core.ActionProof) error
+	PortalSystemCode(ctx context.Context, who core.Caller, system, code string, sign core.ActionProof) (core.PairingCode, error)
+	PortalSystemDisconnect(ctx context.Context, who core.Caller, system string) error
 	PortalDetails(ctx context.Context, who core.Caller, fields map[string][]string, version int64, password, code string) error
 	PortalRequest(ctx context.Context, who core.Caller, id string) (core.PortalRequest, error)
 	PortalRequestCreate(ctx context.Context, who core.Caller, typ, comment, lang string) (core.PortalRequest, error)
@@ -229,6 +231,10 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("POST "+pathAppPasswordNew, h.appPassword)
 	h.mux.HandleFunc("GET "+pathAppPasswordRevoke, h.appRevokePage)
 	h.mux.HandleFunc("POST "+pathAppPasswordRevoke, h.appRevoke)
+	h.mux.HandleFunc("GET "+pathSystemNew, h.systemNewPage)
+	h.mux.HandleFunc("POST "+pathSystemNew, h.systemNew)
+	h.mux.HandleFunc("GET "+pathSystemRemove, h.systemRemovePage)
+	h.mux.HandleFunc("POST "+pathSystemRemove, h.systemRemove)
 	h.mux.HandleFunc("GET "+pathRestore, h.restoreForm)
 	h.mux.HandleFunc("POST "+pathRestore, h.restore)
 	h.mux.HandleFunc("GET "+pathApprove, h.approvalsPage)
@@ -444,8 +450,9 @@ func stepPath(step string) string {
 // the whole page (SPEC §35.7) lacks only the page that connects 2FA: it is
 // connected, or there would be no session.
 var (
-	directoryPaths = map[string]bool{pathHome: true, pathMerged: true, pathNoticeStep: true, pathApprove: true, pathWindow: true, pathNotMe: true}
-	dataPaths      = map[string]bool{pathRequestNew: true, pathRequest: true, pathCopy: true}
+	directoryPaths = map[string]bool{pathHome: true, pathMerged: true, pathNoticeStep: true, pathApprove: true, pathWindow: true, pathNotMe: true,
+		pathSystemNew: true, pathSystemRemove: true}
+	dataPaths = map[string]bool{pathRequestNew: true, pathRequest: true, pathCopy: true}
 )
 
 // opens reports whether the page at path exists for a session.

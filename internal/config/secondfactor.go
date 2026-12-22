@@ -1,5 +1,10 @@
 package config
 
+import (
+	"slices"
+	"strings"
+)
+
 // Values of profile.<name>.second_factor (SPEC §19.3, §36.1).
 const (
 	SecondFactorNone = "none"
@@ -18,6 +23,36 @@ const (
 	ApproveAfter = "after"
 	// ApproveAhead: the person opens sign-in for a short time beforehand.
 	ApproveAhead = "ahead"
+)
+
+// Channels of profile.<name>.approve_by (SPEC §36.1): the user page, or
+// ChannelAPI followed by the name of an API token.
+const (
+	ChannelPortal = "portal"
+	ChannelAPI    = "api:"
+)
+
+// Scopes of a trusted system (SPEC §36.3): it sees the requests of people to
+// confirm sign-ins, and passes their answers on.
+const (
+	ScopeApprovalsRead   = "approvals:read"
+	ScopeApprovalsDecide = "approvals:decide"
+)
+
+// Values of api.token identify_by (SPEC §36.7): how a trusted system names
+// a person.
+const (
+	IdentifyID      = "id"
+	IdentifyLogin   = "login"
+	IdentifyMail    = "mail"
+	IdentifyPairing = "pairing"
+)
+
+// Values of api.token fields: what a request tells about the person.
+const (
+	FieldLogin = "login"
+	FieldName  = "name"
+	FieldMail  = "mail"
 )
 
 // SecondFactors lists the values of profile.<name>.second_factor.
@@ -44,3 +79,51 @@ func (p *Profile) Approval() bool { return TakesApproval(p.SecondFactor) }
 
 // Ahead reports whether people open sign-in to the profile beforehand.
 func (p *Profile) Ahead() bool { return p.Approval() && p.ApproveMode == ApproveAhead }
+
+// TakesAnswer reports whether the profile takes the answer of the person
+// from the channel.
+func (p *Profile) TakesAnswer(channel string) bool { return slices.Contains(p.ApproveBy, channel) }
+
+// Identify is identify_by with its default.
+func (t *APIToken) Identify() string {
+	if t.IdentifyBy == "" {
+		return IdentifyID
+	}
+	return t.IdentifyBy
+}
+
+// Trusted reports whether the token is of a system that sees the requests
+// of people or passes their answers on. A token with admin is a tool of an
+// administrator, not such a system.
+func (t *APIToken) Trusted() bool {
+	return !slices.Contains(t.Scopes, "admin") && (slices.Contains(t.Scopes, ScopeApprovalsRead) || t.Decides())
+}
+
+// Decides reports whether the token passes answers of people on.
+func (t *APIToken) Decides() bool { return slices.Contains(t.Scopes, ScopeApprovalsDecide) }
+
+// ApprovalTokens returns the tokens of trusted systems, in the order of the
+// configuration.
+func (c *Config) ApprovalTokens() []*APIToken {
+	var out []*APIToken
+	for i := range c.API.Tokens {
+		if t := &c.API.Tokens[i]; t.Trusted() {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// ApprovalToken returns the token of the trusted system called name; nil
+// when there is none.
+func (c *Config) ApprovalToken(name string) *APIToken {
+	for _, t := range c.ApprovalTokens() {
+		if t.Name == name {
+			return t
+		}
+	}
+	return nil
+}
+
+// apiChannel returns the name of the token of a channel of the API.
+func apiChannel(channel string) (string, bool) { return strings.CutPrefix(channel, ChannelAPI) }

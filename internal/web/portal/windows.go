@@ -33,8 +33,9 @@ type windowView struct {
 	App, Title, State string
 	Open              bool
 	// Digest is what the browser signs; Text and Label name the button,
-	// empty when the browser cannot sign.
-	Digest, Text, Label string
+	// empty when the browser cannot sign or sign-in opens elsewhere, and
+	// Where says where then.
+	Digest, Text, Label, Where string
 }
 
 // signInView is a listed sign-in.
@@ -63,7 +64,10 @@ func (p *approvalsPage) windowViews(list *core.PortalApprovals, buttons bool) {
 			text, label = "portal.approvals.ahead.close", "portal.approvals.ahead.close_label"
 			v.Digest = "close:" + w.App
 		}
-		if buttons {
+		switch {
+		case w.Elsewhere && !v.Open:
+			v.Where = p.elsewhere("portal.approvals.ahead.elsewhere", w.Systems)
+		case buttons:
 			v.Text, v.Label = p.T(text), p.T(label, "name", w.Title)
 		}
 		p.Windows = append(p.Windows, v)

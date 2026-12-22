@@ -727,8 +727,8 @@ func TestPortal_Routes(t *testing.T) {
 			t.Errorf("%s: a step without a session", name)
 		}
 	}
-	if n != 36 {
-		t.Errorf("%d calls of the page, want 36", n)
+	if n != 38 {
+		t.Errorf("%d calls of the page, want 38", n)
 	}
 }
 
@@ -910,6 +910,9 @@ func TestPortalRoutes_NoDirectoryChanges(t *testing.T) {
 		// So does the sign-in opened ahead (SPEC §36.5).
 		"POST " + portalPrefix + "approvals/window",
 		"POST " + portalPrefix + "approvals/not-me",
+		// The connected systems are kept by the core (SPEC §36.7).
+		"POST " + portalPrefix + "systems/code",
+		"POST " + portalPrefix + "systems/disconnect",
 		// The passwords of applications are kept by the core, not in the
 		// directory (SPEC §31.6).
 		"POST " + portalPrefix + "app-passwords/generate",

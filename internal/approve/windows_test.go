@@ -274,3 +274,26 @@ func TestWindow_Close(t *testing.T) {
 		}
 	})
 }
+
+// TestWindow_Channel: a window lets the account in only while the
+// application still takes the answers of the channel it was opened from
+// and the person may use it (TESTING 350).
+func TestWindow_Channel(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		q, _ := newQueue(defaults)
+		a := askOf("kate")
+		a.By = []string{ByPortal, ByAPI + "messenger"}
+		if _, err := q.OpenWindow(a.Key, a.Account, a.Profile, ByAPI+"messenger", ahead); err != nil {
+			t.Fatal(err)
+		}
+		enter(t, q, a, Approved)
+		a.By = []string{ByPortal}
+		enter(t, q, a, WindowClosed)
+		a.By = nil
+		enter(t, q, a, WindowClosed)
+		if err := q.CloseWindow(a.Key, a.Profile); err != nil {
+			t.Errorf("the person closes it: %v", err)
+		}
+	})
+}

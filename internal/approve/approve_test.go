@@ -521,3 +521,44 @@ func TestQueue_ID(t *testing.T) {
 		t.Error("two requests share an identifier")
 	}
 }
+
+// TestQueue_Changed covers TESTING 314: whoever waits for the next change
+// of the list hears of a new request and of the end of one, and of nothing
+// else; a request is read by its identifier while it waits.
+func TestQueue_Changed(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		q, _ := newQueue(defaults)
+		told := func(ch <-chan struct{}) bool {
+			select {
+			case <-ch:
+				return true
+			default:
+				return false
+			}
+		}
+		ch := q.Changed()
+		if _, err := q.Get("0"); !errors.Is(err, ErrGone) || told(ch) {
+			t.Fatalf("no request: %v", err)
+		}
+		a := askOf("kate")
+		w := open(t, q, a)
+		if r, err := q.Get(w.ID); err != nil || r.Key != a.Key || !told(ch) {
+			t.Fatalf("a new request: %+v %v", r, err)
+		}
+		if ch = q.Changed(); told(ch) {
+			t.Error("a change nobody made")
+		}
+		if _, err := q.Decide(w.ID, a.Key, Approved, ByPortal); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := q.Get(w.ID); !errors.Is(err, ErrGone) || !told(ch) {
+			t.Errorf("the end of a request: %v", err)
+		}
+		other := open(t, q, askOf("tom"))
+		time.Sleep(a.Timeout)
+		if _, err := q.Get(other.ID); !errors.Is(err, ErrGone) {
+			t.Errorf("a request after its time: %v", err)
+		}
+	})
+}

@@ -46,6 +46,8 @@ var a7Principals = []struct{ name, token string }{
 	{ScopeStatusRead, tokStatus},
 	{ScopeDirRead, tokDirR},
 	{ScopeDirWrite, tokDirW},
+	{ScopeApprovalsRead, tokApprovalsR},
+	{ScopeApprovalsDecide, tokApprovalsD},
 	{ScopeAdmin, tokAdmin},
 }
 
@@ -63,8 +65,15 @@ func a7Do(h http.Handler, method, path, token, body string) *httptest.ResponseRe
 	return w
 }
 
-// a7Expect is the expected answer class of principal p on a route with scope sc.
-func a7Expect(sc, p string) string {
+// systemOnly reports a call of a trusted system: neither the scope admin
+// nor the IPC socket opens it (SPEC §36.3).
+func systemOnly(rt Route) bool {
+	return rt.Scope == ScopeApprovalsDecide || rt.Path == "/v1/pairings"
+}
+
+// a7Expect is the expected answer class of principal p on the route rt.
+func a7Expect(rt Route, p string) string {
+	sc := rt.Scope
 	if sc == ScopePublic {
 		return "2xx"
 	}
@@ -77,6 +86,9 @@ func a7Expect(sc, p string) string {
 	}
 	if sc == ScopeIPC {
 		return "403" // no token opens an IPC-only call, admin included
+	}
+	if p == ScopeAdmin && systemOnly(rt) {
+		return "403"
 	}
 	if p == ScopeAdmin || p == sc {
 		return "ok" // anything but 401/403
@@ -126,7 +138,7 @@ func TestAudit14_A7_Matrix(t *testing.T) {
 		for _, p := range a7Principals {
 			w := a7Do(e.api, rt.Method, path, p.token, body)
 			got := a7Class(w.Code)
-			want := a7Expect(rt.Scope, p.name)
+			want := a7Expect(rt, p.name)
 			switch want {
 			case "ok":
 				if got == "401" || got == "403" {
@@ -152,7 +164,7 @@ func TestAudit14_A7_Matrix(t *testing.T) {
 		}
 		// IPC: no token, scope admin.
 		w := a7Do(e.ipc, rt.Method, path, "", body)
-		if w.Code == 401 || w.Code == 403 {
+		if refused := w.Code == 401 || w.Code == 403; refused != systemOnly(rt) {
 			t.Errorf("IPC %s %s: %d", rt.Method, rt.Path, w.Code)
 		}
 		fmt.Fprintf(&table, " | %d\n", w.Code)

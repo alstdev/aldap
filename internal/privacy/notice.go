@@ -109,6 +109,25 @@ type Recipient struct {
 	Disabled bool `json:"disabled,omitempty"`
 }
 
+// What a System is told about a person.
+const (
+	SystemID    = "id"
+	SystemLogin = "login"
+	SystemName  = "name"
+	SystemMail  = "mail"
+)
+
+// System is a system outside that shows people the requests to confirm
+// their sign-ins (SPEC §36.7).
+type System struct {
+	Name string `json:"name"`
+	// Fields are what it is told about the person besides the requests:
+	// SystemID and the others, in this order.
+	Fields []string `json:"fields"`
+	// Paired: only for the people who connected it on the user page.
+	Paired bool `json:"paired,omitempty"`
+}
+
 // Inputs are what the automatic sections of a version were built from.
 // Comparing them with the current ones tells why a notice is out of date.
 type Inputs struct {
@@ -134,6 +153,8 @@ type Inputs struct {
 	// Approvals: an application asks people to confirm their sign-ins
 	// (SPEC §36.4).
 	Approvals bool `json:"approvals,omitempty"`
+	// Systems get the requests to confirm a sign-in (SPEC §36.7).
+	Systems []System `json:"systems,omitempty"`
 }
 
 // Reasons a notice is out of date (NoticeState.Reasons), in this order.
@@ -166,7 +187,10 @@ func changed(a, b Inputs) []string {
 	add(a.Mode != b.Mode, ReasonSource)
 	add(!slices.EqualFunc(a.Recipients, b.Recipients, func(x, y Recipient) bool {
 		return x.Name == y.Name && slices.Equal(x.Fields, y.Fields)
-	}) || !slices.Equal(a.Notifiers, b.Notifiers) || !slices.Equal(a.InactivityNotifiers, b.InactivityNotifiers), ReasonRecipients)
+	}) || !slices.Equal(a.Notifiers, b.Notifiers) || !slices.Equal(a.InactivityNotifiers, b.InactivityNotifiers) ||
+		!slices.EqualFunc(a.Systems, b.Systems, func(x, y System) bool {
+			return x.Name == y.Name && x.Paired == y.Paired && slices.Equal(x.Fields, y.Fields)
+		}), ReasonRecipients)
 	add(a.GraceDays != b.GraceDays, ReasonGrace)
 	add(a.AnonymiseAfterDays != b.AnonymiseAfterDays, ReasonAnonymise)
 	add(a.ChangeNoticeDays != b.ChangeNoticeDays, ReasonChanges)
@@ -398,7 +422,7 @@ func (s *Service) inputs(ctx context.Context) (Inputs, Basis, error) {
 		Fields: b.Fields, Recipients: b.Recipients, Linux: b.Linux, AppPasswords: b.AppPasswords, Notifiers: b.Notifiers,
 		InactivityNotifiers: b.InactivityNotifiers,
 		GraceDays:           t.GraceDays, AnonymiseAfterDays: t.AnonymiseAfterDays, ChangeNoticeDays: t.ChangeNoticeDays,
-		BackupDays: b.BackupDays, BrowserDays: b.BrowserDays, Approvals: b.Approvals,
+		BackupDays: b.BackupDays, BrowserDays: b.BrowserDays, Approvals: b.Approvals, Systems: b.Systems,
 	}
 	if in.Fields == nil {
 		in.Fields = []Field{}

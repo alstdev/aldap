@@ -183,7 +183,11 @@ func renderCopy(lang string, d *CopyData, r *Request, reqs []Request, acks []Ack
 		}
 		v.Lists = append(v.Lists, t)
 	}
-	v.Lists = append(v.Lists, c.requestsTable(r, reqs), c.acksTable(acks), c.browsersTable(d), c.signinsTable(d), c.logTable(d.Entries, labels))
+	v.Lists = append(v.Lists, c.requestsTable(r, reqs), c.acksTable(acks), c.browsersTable(d))
+	if len(d.Systems) > 0 {
+		v.Lists = append(v.Lists, c.systemsTable(d))
+	}
+	v.Lists = append(v.Lists, c.signinsTable(d), c.logTable(d.Entries, labels))
 	var buf bytes.Buffer
 	if err := copyTemplate.Execute(&buf, &v); err != nil {
 		return nil, err
@@ -294,6 +298,24 @@ func (c *catalog) browsersTable(d *CopyData) copyTable {
 			days = append(days, c.date(day))
 		}
 		t.Rows = append(t.Rows, copyRow{Cells: []string{c.t("copy.signin_page." + b.Page), c.browser(b), c.date(b.Added), c.date(b.Used), strings.Join(days, ", ")}})
+	}
+	return t
+}
+
+// systemsTable lists the systems that show the person the sign-in
+// requests.
+func (c *catalog) systemsTable(d *CopyData) copyTable {
+	t := copyTable{Title: c.t("copy.systems"), Note: c.t("copy.systems_text"), None: c.t("copy.none")}
+	for _, k := range []string{"name", "gets", "connected"} {
+		t.Cols = append(t.Cols, c.t("copy.col."+k))
+	}
+	for i := range d.Systems {
+		s := &d.Systems[i]
+		since := c.t("copy.systems_admin")
+		if s.Since != nil {
+			since = c.date(*s.Since)
+		}
+		t.Rows = append(t.Rows, copyRow{Cells: []string{s.Name, upperFirst(c.systemFields(s.Fields)), since}})
 	}
 	return t
 }

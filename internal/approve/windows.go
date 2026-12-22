@@ -78,7 +78,8 @@ type Entry struct {
 // sign-in is opened ahead: Approved while the window is open, else
 // WindowClosed, Paused, or Canceled while the core stops. Nobody is asked
 // and nothing waits. since is when the 2FA of the account was connected: a
-// window from before it, opened with another 2FA, opens nothing.
+// window from before it, opened with another 2FA, opens nothing, as one
+// opened from a channel the application no longer takes answers from.
 func (q *Queue) Enter(a Ask, since time.Time) (Decision, error) {
 	id, err := q.newID()
 	if err != nil {
@@ -96,7 +97,7 @@ func (q *Queue) Enter(a Ask, since time.Time) (Decision, error) {
 	}
 	e := Entry{ID: id, Key: a.Key, Account: a.Account, Profile: a.Profile, IP: a.IP, At: now, Count: 1}
 	w := q.windows[spot{a.Key, a.Profile}]
-	if w == nil || w.Opened.Before(since) {
+	if w == nil || w.Opened.Before(since) || !slices.Contains(a.By, w.By) {
 		e.Refused = true
 		q.noteLocked(e)
 		return WindowClosed, nil

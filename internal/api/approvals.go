@@ -1,9 +1,10 @@
 package api
 
 // This file: the requests of people to confirm their own sign-ins (SPEC
-// §36.3). An administrator sees the ones that wait and cancels them; the
-// API has no call that approves one with the scope admin or on the IPC
-// socket: that would go around the second factor of the person.
+// §36.3). An administrator sees the ones that wait and cancels them; no
+// call approves one with the scope admin or on the IPC socket: that would
+// go around the second factor of the person. The calls of trusted systems
+// are in trusted.go.
 
 import (
 	"net/http"
@@ -23,13 +24,15 @@ type Approval struct {
 	Expires time.Time `json:"expires"`
 }
 
-// Approvals lists and cancels the requests that wait.
+// Approvals lists and cancels the requests that wait, and serves the
+// trusted systems.
 type Approvals interface {
 	// Approvals returns the requests that wait, oldest first.
 	Approvals() []Approval
 	// ApprovalCancel ends the request id, so the sign-in is refused, and
 	// returns it; ErrNotFound when it does not wait.
 	ApprovalCancel(id string) (Approval, error)
+	TrustedSystems
 }
 
 func (s *Server) approvals(w http.ResponseWriter) (Approvals, bool) {
@@ -38,18 +41,6 @@ func (s *Server) approvals(w http.ResponseWriter) (Approvals, bool) {
 		return nil, false
 	}
 	return s.o.Approvals, true
-}
-
-func (s *Server) handleApprovals(w http.ResponseWriter, _ *http.Request, _ *call) {
-	a, ok := s.approvals(w)
-	if !ok {
-		return
-	}
-	out := a.Approvals()
-	if out == nil {
-		out = []Approval{}
-	}
-	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) handleApprovalCancel(w http.ResponseWriter, r *http.Request, _ *call) {

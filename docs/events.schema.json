@@ -30,6 +30,7 @@
         "web_login_ok", "web_login_fail", "web_blocked", "web_session_ended", "browser_learned", "browser_removed", "server_request", "config_changed",
         "approval_requested", "approval_decided", "approval_paused",
         "approval_window_opened", "approval_window_used", "approval_window_closed",
+        "approval_refused", "system_connected", "system_disconnected",
         "admin_action", "settings_changed",
         "dir_changed", "dir_import", "notice_published", "notice_acknowledged",
         "data_request_created", "data_request_reminder", "data_request_closed",
@@ -850,7 +851,7 @@
             "properties": {
               "id": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
               "decision": { "enum": ["approved", "denied", "not_me", "timeout", "canceled"] },
-              "by": { "enum": ["portal", "admin"] }
+              "by": { "type": "string", "pattern": "^(portal|admin|api:.+)$" }
             }
           }
         }
@@ -886,7 +887,7 @@
             "additionalProperties": false,
             "properties": {
               "until": { "type": "string", "format": "date-time" },
-              "by": { "enum": ["portal"] }
+              "by": { "type": "string", "pattern": "^(portal|api:.+)$" }
             }
           }
         }
@@ -911,6 +912,44 @@
             "additionalProperties": false,
             "properties": {
               "reason": { "enum": ["expired", "person", "not_me"] }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "approval_refused" } } },
+      "then": {
+        "required": ["profile", "data"],
+        "properties": {
+          "level": { "const": "medium" },
+          "data": {
+            "type": "object",
+            "required": ["by", "cause"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+              "by": { "type": "string", "pattern": "^api:.+$" },
+              "cause": { "enum": ["application", "person"] }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event": { "enum": ["system_connected", "system_disconnected"] } } },
+      "then": {
+        "required": ["account", "data"],
+        "properties": {
+          "level": { "const": "low" },
+          "account": { "type": "string", "minLength": 1 },
+          "data": {
+            "type": "object",
+            "required": ["system"],
+            "additionalProperties": false,
+            "properties": {
+              "system": { "type": "string", "minLength": 1 },
+              "reason": { "enum": ["person", "totp", "removed"] }
             }
           }
         }

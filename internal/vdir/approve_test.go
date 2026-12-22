@@ -3,7 +3,9 @@ package vdir
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -31,6 +33,10 @@ type approver struct {
 	pw string
 	fl *fakeLocal
 	fc *fakeCodes
+	// known are the account keys the trusted system can name; noPage takes
+	// answers from it alone.
+	known  []string
+	noPage bool
 }
 
 // approveFixture is a profile with second_factor = second whose passwords
@@ -50,9 +56,34 @@ func approveFixture(t *testing.T, auth, second string, muts ...func(p *config.Pr
 	}
 	a.q = approve.New(approve.Options{Events: a.ev})
 	a.q.Configure(approve.Settings{UnansweredLimit: 5, DeniedLimit: 3, Pause: time.Hour})
-	a.d.o.Approvals = &ApprovalOptions{Queue: a.q, By: []string{approve.ByPortal}, Timeout: 5 * time.Second}
+	a.d.o.Approvals = &ApprovalOptions{Queue: a.q, Channels: a.channels, Timeout: 5 * time.Second}
 	return a
 }
+
+// channels are where the person of an account may answer: the user page
+// with 2FA connected, and the system the fixture knows them by.
+func (a *approver) channels(key string) ([]string, error) {
+	var has bool
+	var err error
+	if a.d.o.Local != nil {
+		has, err = a.d.o.Local.Passwords.TOTPEnrolled(key)
+	} else {
+		has, err = a.d.o.Codes.TOTPEnrolled(key)
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	if has && !a.noPage {
+		out = append(out, approve.ByPortal)
+	}
+	if slices.Contains(a.known, key) {
+		out = append(out, systemChannel)
+	}
+	return out, nil
+}
+
+const systemChannel = approve.ByAPI + "messenger"
 
 // outcome is what a bind came to.
 type outcome struct {
@@ -504,7 +535,7 @@ func TestApprove_Transition(t *testing.T) {
 	f, _, _ := pageFixture(t, func(p *config.Profile) { p.SecondFactor = config.SecondFactorEither })
 	a := &approver{fixture: f, q: approve.New(approve.Options{Events: f.ev}), alice: f.key(t, "alice.adams"), pw: alicePW}
 	a.q.Configure(approve.Settings{UnansweredLimit: 5, DeniedLimit: 3, Pause: time.Hour})
-	f.d.o.Approvals = &ApprovalOptions{Queue: a.q, By: []string{approve.ByPortal}, Timeout: 5 * time.Second}
+	f.d.o.Approvals = &ApprovalOptions{Queue: a.q, Channels: a.channels, Timeout: 5 * time.Second}
 	before := a.userBinds()
 	c := a.signIn(approveIP, alicePW)
 	a.decide(t, approve.Approved)
@@ -592,4 +623,84 @@ func TestApprove_Ahead(t *testing.T) {
 			t.Errorf("a locked store: %d %q", res.Code, failed)
 		}
 	})
+}
+
+// TestApprove_System covers TESTING 364: a person without 2FA confirms in
+// the trusted system that knows them; whatever they type is the password,
+// as no code can be meant. The page has no request to answer for them.
+func TestApprove_System(t *testing.T) {
+	t.Parallel()
+	for _, auth := range bothAuths {
+		for _, second := range []string{config.SecondFactorApprove, config.SecondFactorEither} {
+			t.Run(auth+"/"+second, func(t *testing.T) {
+				t.Parallel()
+				a := approveFixture(t, auth, second)
+				bob := a.key(t, "bob.brown")
+				a.known = []string{bob}
+				pw := "bob.brown-pass"
+				if auth == "local" {
+					pw = ownPW
+				}
+				before := a.userBinds()
+				c := make(chan outcome, 1)
+				go func() {
+					res, failed, blocked := a.bindFrom(approveIP, "bob.brown", pw)
+					c <- outcome{res, failed, blocked}
+				}()
+				r := a.request(t)
+				if r.Key != bob || !slices.Equal(r.By, []string{systemChannel}) {
+					t.Fatalf("request %+v", r)
+				}
+				if _, err := a.q.Decide(r.ID, bob, approve.Approved, approve.ByPortal); !errors.Is(err, approve.ErrChannel) {
+					t.Errorf("an answer from the page: %v", err)
+				}
+				if _, err := a.q.Decide(r.ID, bob, approve.Approved, systemChannel); err != nil {
+					t.Fatal(err)
+				}
+				if o := <-c; o.res.Code != ldap.LDAPResultSuccess {
+					t.Fatalf("approved: %s", o)
+				}
+				asked := a.countEvents(events.ApprovalRequested, "")
+				if _, failed, _ := a.bindFrom(approveIP, "bob.brown", pw+"@111111"); failed != string(upstream.ReasonInvalidPassword) && failed != string(upstream.ReasonApproveNotEnrolled) {
+					t.Errorf("a code without 2FA: %q", failed)
+				}
+				want := int64(2)
+				if auth == "local" {
+					want = 0
+				}
+				if n := a.userBinds() - before; n != want || a.countEvents(events.ApprovalRequested, "") != asked {
+					t.Errorf("%d binds, want %d; %d requests", n, want, a.countEvents(events.ApprovalRequested, "")-asked)
+				}
+			})
+		}
+	}
+}
+
+// TestApprove_SystemAlone covers TESTING 364: an application that takes
+// answers from the system alone refuses at once the person it does not
+// know, 2FA or not; a password with a good code still opens an application
+// that takes both.
+func TestApprove_SystemAlone(t *testing.T) {
+	t.Parallel()
+	for _, auth := range bothAuths {
+		for _, second := range []string{config.SecondFactorApprove, config.SecondFactorEither} {
+			t.Run(auth+"/"+second, func(t *testing.T) {
+				t.Parallel()
+				a := approveFixture(t, auth, second)
+				a.noPage = true
+				before := a.userBinds()
+				if _, failed, _ := a.bindFrom(approveIP, "alice.adams", a.pw); failed != string(upstream.ReasonApproveNotEnrolled) {
+					t.Errorf("a person the system does not know: %q", failed)
+				}
+				if a.userBinds() != before || a.countEvents(events.ApprovalRequested, "") != 0 {
+					t.Error("the refused sign-in went on")
+				}
+				if second == config.SecondFactorEither {
+					if res, failed, _ := a.bindFrom(approveIP, "alice.adams", a.pw+"@111111"); res.Code != ldap.LDAPResultSuccess {
+						t.Errorf("a password with a code: %q", failed)
+					}
+				}
+			})
+		}
+	}
 }

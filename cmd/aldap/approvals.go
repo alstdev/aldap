@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"aldap/internal/api"
@@ -32,7 +33,7 @@ func (d *daemon) approvalsOf(p *config.Profile) *vdir.ApprovalOptions {
 		return nil
 	}
 	v := d.state.vault
-	return &vdir.ApprovalOptions{Queue: v.approvals, By: []string{approve.ByPortal}, Timeout: d.cfg.ApproveTimeoutOf(p), Ahead: p.Ahead(),
+	return &vdir.ApprovalOptions{Queue: v.approvals, Channels: d.answerChannels(p), Timeout: d.cfg.ApproveTimeoutOf(p), Ahead: p.Ahead(),
 		Connected: func(key string) (time.Time, error) {
 			t, _, err := v.twofa.TOTPOf(key)
 			return t.Enrolled, err
@@ -78,13 +79,7 @@ func (c *controller) PortalApprovals(key string, since time.Time) (webapi.Portal
 	if out.Coded, err = v.mayAnswer(key, since); err != nil {
 		return webapi.PortalApprovals{}, err
 	}
-	cfg := c.daemon().cfg
-	title := func(profile string) string {
-		if p := cfg.Profiles[profile]; p != nil && p.Title != "" {
-			return p.Title
-		}
-		return profile
-	}
+	d := c.daemon()
 	open := map[string]time.Time{}
 	if out.Coded {
 		for _, w := range v.approvals.Windows(key) {
@@ -95,9 +90,16 @@ func (c *controller) PortalApprovals(key string, since time.Time) (webapi.Portal
 		if !sp.cfg.Ahead() {
 			continue
 		}
-		w := webapi.PortalWindow{App: sp.name, Title: title(sp.name), OpenForS: int64(sp.cfg.ApproveAhead.D() / time.Second)}
+		w := webapi.PortalWindow{App: sp.name, Title: d.titleOf(sp.name), OpenForS: int64(sp.cfg.ApproveAhead.D() / time.Second)}
 		if until, ok := open[sp.name]; ok {
 			w.OpenUntil = &until
+		}
+		if out.Coded {
+			channels, err := d.answerChannels(sp.cfg)(key)
+			if err != nil {
+				return webapi.PortalApprovals{}, vaultAPIError(err)
+			}
+			w.Elsewhere, w.Systems = elsewhere(channels)
 		}
 		out.Windows = append(out.Windows, w)
 	}
@@ -108,16 +110,33 @@ func (c *controller) PortalApprovals(key string, since time.Time) (webapi.Portal
 		return out, nil
 	}
 	for _, r := range v.approvals.List(key) {
-		out.Requests = append(out.Requests, webapi.PortalApproval{ID: r.ID, Title: title(r.Profile), ClientIP: r.IP, Requested: r.At.UTC(), Expires: r.Until.UTC()})
+		a := webapi.PortalApproval{ID: r.ID, Title: d.titleOf(r.Profile), ClientIP: r.IP, Requested: r.At.UTC(), Expires: r.Until.UTC()}
+		a.Elsewhere, a.Systems = elsewhere(r.By)
+		out.Requests = append(out.Requests, a)
 	}
 	for _, e := range v.approvals.Entries(key) {
-		out.SignIns = append(out.SignIns, webapi.PortalSignIn{ID: e.ID, Title: title(e.Profile), ClientIP: e.IP, At: e.At.UTC(), Count: e.Count, Refused: e.Refused})
+		out.SignIns = append(out.SignIns, webapi.PortalSignIn{ID: e.ID, Title: d.titleOf(e.Profile), ClientIP: e.IP, At: e.At.UTC(), Count: e.Count, Refused: e.Refused})
 	}
 	if until, _ := v.approvals.PausedUntil(key); !until.IsZero() {
 		until = until.UTC()
 		out.PausedUntil = &until
 	}
 	return out, nil
+}
+
+// elsewhere tells whether the channels leave out the user page, and names
+// the systems among them then.
+func elsewhere(channels []string) (bool, []string) {
+	if slices.Contains(channels, config.ChannelPortal) {
+		return false, nil
+	}
+	var systems []string
+	for _, ch := range channels {
+		if name, ok := strings.CutPrefix(ch, config.ChannelAPI); ok {
+			systems = append(systems, name)
+		}
+	}
+	return true, systems
 }
 
 // mayAct refuses a session of the person that may not answer (mayAnswer).
@@ -151,7 +170,8 @@ func (c *controller) PortalAnswer(key, id string, d approve.Decision, since time
 
 // PortalWindow implements webapi.Portal: sign-in is opened to an
 // application of the person that takes it ahead (SPEC §36.5), and closed
-// whatever the application takes now.
+// whatever the application takes now. An application that takes no answers
+// from the page opens nothing here.
 func (c *controller) PortalWindow(key, app string, open bool, since time.Time) error {
 	v, u, err := c.mayAct(key, since)
 	if err != nil {
@@ -163,7 +183,9 @@ func (c *controller) PortalWindow(key, app string, open bool, since time.Time) e
 		}
 		return nil
 	}
-	i := slices.IndexFunc(u.profiles, func(sp *servedProfile) bool { return sp.name == app && sp.cfg.Ahead() })
+	i := slices.IndexFunc(u.profiles, func(sp *servedProfile) bool {
+		return sp.name == app && sp.cfg.Ahead() && sp.cfg.TakesAnswer(config.ChannelPortal)
+	})
 	if i < 0 {
 		return fmt.Errorf("sign-in opened ahead in application %q: %w", app, api.ErrNotFound)
 	}

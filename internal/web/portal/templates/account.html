@@ -31,6 +31,13 @@
 {{end}}{{if .Ahead}}<span class="lead">{{.Ahead}}</span>
 <a class="btn-plain panel-action" href="/approve#open">{{.T "portal.approvals.home.ahead_open"}}</a>
 {{end}}</section>
+{{end}}{{if .Systems}}<section class="panel" id="systems" aria-labelledby="sy-h">
+<h2 id="sy-h">{{.T "portal.systems.title"}}</h2>
+<span class="lead muted">{{.T "portal.systems.text"}}</span>
+<ul class="rows rows-end">
+{{range .Systems}}<li><div class="key"><span class="strong">{{.Name}}</span><span class="small">{{.State}}</span><span class="small muted">{{.Does}}</span>{{if .Gets}}<span class="small muted">{{.Gets}}</span>{{end}}{{if .Hint}}<span class="small">{{.Hint}}</span>{{end}}</div>{{if .Href}}<a class="btn-plain" href="{{.Href}}" aria-label="{{.Label}}">{{.Action}}</a>{{end}}</li>
+{{end}}</ul>
+</section>
 {{end}}<section class="panel" aria-labelledby="acc-h">
 <h2 id="acc-h">{{.T "portal.account.access.title"}}</h2>
 {{template "chip" .Access}}

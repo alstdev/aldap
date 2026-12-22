@@ -1,0 +1,11 @@
+{{define "content"}}{{template "top" .}}
+<main class="column column-card">
+<h1>{{.T "portal.systems.shown.title" "name" .Name}}</h1>
+<div class="generated">
+<span class="generated-value" id="system-code">{{.Code}}</span>
+<button class="btn-plain" type="button" data-copy="system-code" data-copied="{{.T "link.copied"}}" hidden>{{.T "portal.systems.shown.copy"}}</button>
+</div>
+<span>{{.T "portal.systems.shown.text" "until" .Until}}</span>
+<div class="alert alert-warn" role="note">{{template "icon-warning"}}<span>{{if .Decides}}{{.T "portal.systems.shown.warning_decides"}}{{else}}{{.T "portal.systems.shown.warning"}}{{end}}</span></div>
+<a class="btn btn-wide" href="/">{{.T "portal.systems.shown.done"}}</a>
+</main>{{template "foot" .}}{{end}}

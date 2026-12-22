@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.73.0]
+- Stage 37e: a system of the organization shows people their requests to confirm a sign-in and passes their answers on over the API (SPEC §36.7). `profile.<name>.approve_by` tells where the answer is taken from: `portal`, the user page (the default), or `api:<name>`, the system with the API token of that name. Requirements and an example: `docs/trusted-system.md`. Nothing changes without the new settings.
+- New scopes `approvals:read` (the requests, `GET /v1/approvals` that waits up to 30 seconds) and `approvals:decide` (the answer, and sign-in opened ahead); both need `allow_cidrs`. **The scope `admin` and the IPC socket still confirm nothing**, and `admin` together with `approvals:decide` in one token is an error.
+- `api.token[].identify_by` tells how the system names a person: the constant identifier of the account (`id`), the same after the person connected the system with a code (`pairing`), or `login` and `mail`, which change and give a warning. `api.token[].fields` names what else the system is told; nothing by default.
+- The user page lists the systems that show the requests of the person. A system with `pairing` is connected there with a one-time code, which needs a 2FA code, and disconnected at any time.
+- New events `approval_refused`, `system_connected` and `system_disconnected`; `by` of `approval_decided` and `approval_window_opened` may be `api:<name>`.
+- The data processing notice, the register of processing and the copy of data name the systems. **A new system, or more data for it, puts the published notice out of date: publish the next version.**
+- The store has schema 18 (a migration that only adds); an older version of ALDAP does not open it.
+
 ## [0.72.0]
 - Stage 37d: sign-in opened ahead (SPEC §36.5), for applications that wait for an answer only a few seconds. `profile.<name>.approve_mode = "ahead"`: the person opens the sign-in to the application on the user page, and until it closes a sign-in with the right password gets in at once; without it the sign-in is refused. The term is `approve_ahead` (default `2m`, from `30s` to `15m`), for one application; the person may close it earlier. The default stays `after`, a request for every sign-in. **While the sign-in is open, the password alone is enough: anyone who knows it gets in.**
 - The page «Sign-in requests» lists the sign-ins of the last day to these applications, also the refused ones («There was an attempt to sign in»). «This was not me» closes the sign-in and is an event of level `high` with a notification. Opening, closing and «This was not me» need a sign-in to the page with a 2FA code, the key of that browser and the address of that sign-in.

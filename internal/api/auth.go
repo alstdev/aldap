@@ -110,7 +110,15 @@ func (st *authState) match(presented string) *token {
 	return &st.tokens[found]
 }
 
-func (t *token) has(scope string) bool { return t.scopes[ScopeAdmin] || t.scopes[scope] }
+// has reports whether the token opens a call of scope. The scope admin opens
+// every call but the answers of people: an administrator does not confirm
+// the sign-in of another person (SPEC §36.3).
+func (t *token) has(scope string) bool {
+	if scope == ScopeApprovalsDecide {
+		return t.scopes[scope] && !t.scopes[ScopeAdmin]
+	}
+	return t.scopes[ScopeAdmin] || t.scopes[scope]
+}
 
 // allowedFrom applies allow_cidrs (empty = any source).
 func (t *token) allowedFrom(ip string) bool {

@@ -46,8 +46,10 @@ type approvalView struct {
 	ID, Title, Address string
 	// Asked and Until are the times of the request and of its end.
 	Asked, AskedISO, Until, UntilISO string
-	// Answers are the buttons; empty when the browser cannot sign.
+	// Answers are the buttons; empty when the browser cannot sign or the
+	// person answers elsewhere, and Where says where then.
 	Answers []answerView
+	Where   string
 }
 
 // answerView is one button of a request with what the browser signs.
@@ -185,6 +187,10 @@ func (p *approvalsPage) approvalView(a *core.PortalApproval, buttons bool) appro
 	const clock, iso = "15:04:05", "2006-01-02T15:04:05Z"
 	v := approvalView{ID: a.ID, Title: a.Title, Address: a.ClientIP, Asked: a.Requested.Local().Format(clock), AskedISO: a.Requested.UTC().Format(iso),
 		Until: a.Expires.Local().Format(clock), UntilISO: a.Expires.UTC().Format(iso)}
+	if a.Elsewhere {
+		v.Where = p.elsewhere("portal.approvals.elsewhere", a.Systems)
+		return v
+	}
 	if !buttons {
 		return v
 	}
@@ -198,6 +204,15 @@ func (p *approvalsPage) approvalView(a *core.PortalApproval, buttons bool) appro
 		v.Answers = append(v.Answers, b)
 	}
 	return v
+}
+
+// elsewhere names the systems where the person does what this page may not;
+// key is the text for them.
+func (p *page) elsewhere(key string, systems []string) string {
+	if len(systems) == 0 {
+		return p.T("portal.approvals.nowhere")
+	}
+	return p.T(key, "systems", strings.Join(systems, ", "))
 }
 
 // answer passes the answer of the person on. Every answer leads back to the

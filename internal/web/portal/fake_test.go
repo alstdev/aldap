@@ -58,6 +58,8 @@ type fakeCore struct {
 	info core.PortalInfo
 	// trusted is what the core says of the key of the session.
 	trusted *core.TrustedBrowser
+	// gone: a system left the configuration after its page was shown.
+	gone bool
 	// err, when set, is returned by every call (the core is down).
 	err error
 	// fail holds the error of one call by its name ("login", "account").
@@ -1240,6 +1242,50 @@ func (f *fakeCore) PortalDisown(_ context.Context, who core.Caller, id string, s
 	f.approvals.SignIns = slices.Delete(slices.Clone(f.approvals.SignIns), i, i+1)
 	f.answers = append(f.answers, "disown:"+id)
 	return nil
+}
+
+// systemCode is the code the fake makes for the connection of a system.
+const systemCode = "FAKE-4321"
+
+// PortalSystemCode of the fake: a code for a system that is not connected.
+func (f *fakeCore) PortalSystemCode(_ context.Context, who core.Caller, system, code string, sign core.ActionProof) (core.PairingCode, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.note(who, "system-code "+system); err != nil {
+		return core.PairingCode{}, err
+	}
+	if err := f.signedInStep(who); err != nil {
+		return core.PairingCode{}, err
+	}
+	if err := f.checkSign(sign); err != nil {
+		return core.PairingCode{}, err
+	}
+	switch {
+	case f.gone || !slices.ContainsFunc(f.account.Systems, func(s core.PortalSystem) bool { return s.Name == system && s.Pairs }):
+		return core.PairingCode{}, coreError(http.StatusNotFound, "not_found")
+	case code != testCode:
+		return core.PairingCode{}, coreError(http.StatusForbidden, "invalid_code")
+	}
+	return core.PairingCode{Code: systemCode, Expires: testNow.Add(10 * time.Minute)}, nil
+}
+
+// PortalSystemDisconnect of the fake ends the connection.
+func (f *fakeCore) PortalSystemDisconnect(_ context.Context, who core.Caller, system string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.note(who, "system-end "+system); err != nil {
+		return err
+	}
+	if err := f.signedInStep(who); err != nil {
+		return err
+	}
+	for i := range f.account.Systems {
+		if s := &f.account.Systems[i]; s.Name == system && s.Since != nil {
+			s.Since = nil
+			return nil
+		}
+	}
+	return coreError(http.StatusNotFound, "not_found")
 }
 
 // PortalAnswer of the fake: the first answer to a request ends it.

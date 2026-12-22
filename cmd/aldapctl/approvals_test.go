@@ -12,11 +12,17 @@ import (
 )
 
 // cliApprovals are the requests to confirm a sign-in behind the real API
-// of the tests.
+// of the tests. The CLI has no call of a trusted system, so those stay
+// without an implementation.
 type cliApprovals struct {
+	api.TrustedSystems
+
 	mu   sync.Mutex
 	list []api.Approval
 }
+
+// ApprovalsChanged: no change wakes a call, and the CLI waits for none.
+func (*cliApprovals) ApprovalsChanged() <-chan struct{} { return nil }
 
 func (f *cliApprovals) Approvals() []api.Approval {
 	f.mu.Lock()

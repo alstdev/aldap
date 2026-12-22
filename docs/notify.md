@@ -72,6 +72,8 @@ Before any template runs, the record passes `scrub` (`internal/notify/privacy.go
 | `browser_learned`, `browser_removed` | `place` |
 | `approval_decided` | `decision`; never the identifier, which opens the request on the user page |
 | `approval_paused` | `cause`, `until` |
+| `approval_refused` | `cause`; never the identifier or `by` |
+| `system_connected`, `system_disconnected` | `system` (the name of the API token) |
 | `server_request` | `action`, `kind`; never `by` or the code |
 | `config_changed` | `origin`, `keys` (the names, at most 32); never `by`, `changes` or a value |
 
@@ -80,7 +82,8 @@ the user page (`app`): a console session that
 ended for want of a signature (`proof_expired`, level `low`) stays in the event log (SPEC §33.7).
 
 A channel gets `approval_decided` only at level `high`, that is «This was not me» (SPEC §36.2); the other
-answers are everyday sign-ins and stay in the event log.
+answers are everyday sign-ins and stay in the event log. Channels are for administrators: a system that
+tells people about their requests reads them over the API ([trusted-system.md](trusted-system.md)).
 
 Events that exist only to name a person, `password_breached` and `password_must_change` (SPEC §31.9),
 are refused in `events` of a channel: `aldap check` reports an error. A channel learns about breached

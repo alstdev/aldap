@@ -23,6 +23,7 @@ read_by_code=(
   'docs/standalone.md'       # TestLinuxClient_DocsInSync (deploy/linux-client)
   'docs/events.schema.json'  # event schema tests (internal/events)
   'docs/ui/*'                # web pages are compared with the mockups
+  'docs/trusted-system.md'   # TestTrustedSystemDoc (internal/api)
   'docs/web.md'              # TestWebConfigDocsInSync
 )
 

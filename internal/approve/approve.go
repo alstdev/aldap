@@ -45,6 +45,8 @@ const (
 const (
 	ByPortal = "portal"
 	ByAdmin  = "admin"
+	// ByAPI and the name of a token is a trusted system.
+	ByAPI = "api:"
 	// byCore is a request the core ended itself; the event does not name
 	// it.
 	byCore = "core"
@@ -133,6 +135,8 @@ type Queue struct {
 	// shown of the sign-ins to such applications, oldest first.
 	windows map[spot]*window
 	entries map[string][]Entry
+	// changed is closed when a request appears or ends.
+	changed chan struct{}
 }
 
 // pass is what an approval covers.
@@ -159,7 +163,20 @@ func New(o Options) *Queue {
 		o.Rand = rand.Reader
 	}
 	return &Queue{o: o, reqs: map[string]*Waiting{}, people: map[string]*person{}, passes: map[pass]time.Time{},
-		windows: map[spot]*window{}, entries: map[string][]Entry{}}
+		windows: map[spot]*window{}, entries: map[string][]Entry{}, changed: make(chan struct{})}
+}
+
+// Changed returns a channel that is closed when the list of the requests
+// that wait changes next. A caller takes it before it reads the list.
+func (q *Queue) Changed() <-chan struct{} {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.changed
+}
+
+func (q *Queue) changeLocked() {
+	close(q.changed)
+	q.changed = make(chan struct{})
 }
 
 // Configure sets the limits; the requests that wait stay.
@@ -214,6 +231,7 @@ func (q *Queue) Open(a Ask) (*Waiting, Decision, error) {
 		Profile: a.Profile, IP: a.IP, By: slices.Clone(a.By), At: now, Until: now.Add(a.Timeout)}}
 	q.reqs[w.ID] = w
 	p.waiting++
+	q.changeLocked()
 	// The sink only queues the event, so it is called with the lock held:
 	// the request is reported before its answer.
 	q.emitLocked(events.ApprovalRequested, events.LevelLow, w, nil)
@@ -259,6 +277,7 @@ func (q *Queue) finishLocked(w *Waiting, d Decision, by string) {
 	}
 	w.over = true
 	delete(q.reqs, w.ID)
+	q.changeLocked()
 	now := q.o.Now()
 	p := q.people[w.Key]
 	if p == nil {
@@ -374,6 +393,17 @@ func (q *Queue) list(keep func(*Request) bool) []Request {
 	}
 	slices.SortFunc(out, func(a, b Request) int { return cmp.Or(a.At.Compare(b.At), cmp.Compare(a.ID, b.ID)) })
 	return out
+}
+
+// Get returns the request id while it waits.
+func (q *Queue) Get(id string) (Request, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	w := q.reqs[id]
+	if w == nil || !q.o.Now().Before(w.Until) {
+		return Request{}, ErrGone
+	}
+	return w.Request, nil
 }
 
 // PausedUntil returns the end of the pause of the account key and its

@@ -143,6 +143,13 @@ func TestScrub(t *testing.T) {
 	if d.Data["decision"] != "not_me" || len(d.Data) != 1 || d.Profile != "app" || d.Account != "" || d.ClientIP != "" {
 		t.Errorf("approval_decided: %+v", d)
 	}
+	// A refused answer tells why, never the person or the request (TESTING
+	// 321); the system is in the console and the log.
+	d = scrub(e.record(events.Event{Event: events.ApprovalRefused, Level: events.LevelMedium, Profile: "app", Account: pdAccount, ClientIP: pdIP,
+		Data: map[string]any{"id": "0123456789abcdef0123456789abcdef", "by": "api:chat", "cause": "person"}}))
+	if d.Data["cause"] != "person" || len(d.Data) != 1 || d.Profile != "app" || d.Account != "" || d.ClientIP != "" {
+		t.Errorf("approval_refused: %+v", d)
+	}
 	l := scrub(e.record(pdEvent(events.Lock)))
 	if l.Data["target"] != "account" || l.Data["until"] == nil || l.Data["source"] != "ratelimit" || l.Data["key"] != nil {
 		t.Errorf("lock: %v", l.Data)

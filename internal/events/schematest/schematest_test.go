@@ -66,6 +66,9 @@ func TestSchema_EveryKindValidates(t *testing.T) {
 		events.ApprovalPaused:               {"until": "2026-10-19T10:15:00Z", "cause": "unanswered"},
 		events.ApprovalWindowOpened:         {"until": "2026-12-22T10:00:00Z", "by": "portal"},
 		events.ApprovalWindowClosed:         {"reason": "expired"},
+		events.ApprovalRefused:              {"id": "0123456789abcdef0123456789abcdef", "by": "api:messenger", "cause": "person"},
+		events.SystemConnected:              {"system": "messenger"},
+		events.SystemDisconnected:           {"system": "messenger", "reason": "person"},
 		events.ServerRequest:                {"action": "approved", "kind": "session", "by": "ipc"},
 		events.ConfigChanged:                {"origin": "console", "keys": []string{"ratelimit.ip.window", "upstream.ad.bind_password"}, "by": "a.admin", "changes": []map[string]any{{"key": "ratelimit.ip.window", "from": `"15m0s"`, "to": `"20m0s"`}, {"key": "upstream.ad.bind_password", "secret": true}}},
 		events.WebBlocked:                   {"app": "admin", "target": "account", "key": "alice", "until": "2026-10-19T10:15:00Z"},
@@ -130,7 +133,8 @@ func TestSchema_EveryKindValidates(t *testing.T) {
 		if kind == events.BrowserRemoved {
 			e.Reason = "idle"
 		}
-		if slices.Contains([]string{events.ApprovalRequested, events.ApprovalWindowOpened, events.ApprovalWindowUsed, events.ApprovalWindowClosed}, kind) {
+		if slices.Contains([]string{events.ApprovalRequested, events.ApprovalWindowOpened, events.ApprovalWindowUsed, events.ApprovalWindowClosed,
+			events.SystemConnected, events.SystemDisconnected}, kind) {
 			e.Level = events.LevelLow
 		}
 		if kind == events.ApprovalPaused {

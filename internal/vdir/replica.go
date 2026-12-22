@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"aldap/internal/dirstate"
@@ -39,6 +40,10 @@ type replicaData struct {
 	// uid), the lower-cased userPrincipalName (mail) and the canonical
 	// virtual DN. A name several users share lists them all.
 	byName, byAlias, byDN map[string][]int
+	// byMail indexes users by the lower-cased mail addresses the copy
+	// keeps; built when somebody is looked up by one first.
+	byMail   map[string][]int
+	mailOnce sync.Once
 	// keys is the key scheme the copy was read with; synced is set for a
 	// copy read from the directory in this process (not from replica.db).
 	keys   dirstate.KeyScheme
