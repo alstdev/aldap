@@ -18,6 +18,8 @@ type cliSettings struct {
 	mu     sync.Mutex
 	stored api.SettingsRequest
 	last   *api.SettingsRequest
+	// password is [web.portal] password; "" = no choice, as outside vault.
+	password string
 }
 
 func (f *cliSettings) Settings() (api.Settings, error) {
@@ -28,7 +30,7 @@ func (f *cliSettings) Settings() (api.Settings, error) {
 
 func (f *cliSettings) view() api.Settings {
 	pol := vault.DefaultPolicy()
-	page := vault.Page{Generator: vault.Generator{Kind: "words", Words: 4, Length: 20}}
+	page := vault.Page{Generator: vault.Generator{Kind: "words", Words: 4, Length: 20}, Password: f.password}
 	out := api.Settings{Mode: "vault", Link: api.LinkSettings{ConfiguredS: 1800, EffectiveS: 1800, MinS: 300, MaxS: 259200},
 		Policy: &api.PolicySettings{Configured: pol, Effective: pol}, Page: &api.PageSettings{Configured: page, Effective: page}}
 	if o := f.stored.Policy; o != nil {
@@ -130,6 +132,51 @@ func TestSettingsCommands(t *testing.T) {
 	}
 	if out := run(exitError, "settings", "set", "--set", "vault.link.ttl=1m", "--yes"); !strings.Contains(out, "link_ttl_s must be") {
 		t.Errorf("a refused value: %s", out)
+	}
+}
+
+// TestSettings_PagePassword: the choice of the password that opens the
+// user page is a setting like the others where there is one; its risk is
+// shown before the confirmation, when it is made (SPEC §35.7).
+func TestSettings_PagePassword(t *testing.T) {
+	t.Parallel()
+	const key, risk = "web.portal.password", "whoever knows the directory password"
+	f := &cliSettings{}
+	r := newRealAPIWith(t, func(o *api.Options) { o.Settings = f })
+	conn := r.conns(t)["ipc"]
+	run := func(code int, args ...string) cliResult {
+		t.Helper()
+		out := runApp(t, "", false, append(append([]string{}, conn...), args...)...)
+		if out.code != code {
+			t.Fatalf("%v: exit %d, want %d\n%s%s", args, out.code, code, out.stdout, out.stderr)
+		}
+		return out
+	}
+	if out := run(0, "settings"); strings.Contains(out.stdout, key) {
+		t.Errorf("a key without a choice is shown:\n%s", out.stdout)
+	}
+	f.password = config.PortalPasswordAldap
+	if got := settingRowOf(run(0, "settings").stdout, key); got != "aldap configuration -" {
+		t.Errorf("settings: %q", got)
+	}
+	if out := run(exitAborted, "settings", "set", "--set", key+"=directory"); !strings.Contains(out.stderr, risk) || f.last != nil {
+		t.Errorf("before the confirmation: %q, request %+v", out.stderr, f.last)
+	}
+	out := run(0, "settings", "set", "--set", key+"=directory", "--yes")
+	if q := f.last; !strings.Contains(out.stderr, risk) || strings.Contains(out.stdout, risk) || q == nil || q.Page == nil || q.Page.Password == nil || *q.Page.Password != config.PortalPasswordDirectory {
+		t.Fatalf("setting: %+v, %+v", out, q)
+	}
+	if got := settingRowOf(out.stdout, key); got != "directory store -" {
+		t.Errorf("after the change: %q", got)
+	}
+	// Another key, or the way back, needs no warning.
+	for _, set := range []string{"vault.link.ttl=2h", key + "="} {
+		if out := run(0, "settings", "set", "--set", set, "--yes"); strings.Contains(out.stderr, risk) {
+			t.Errorf("%s: %q", set, out.stderr)
+		}
+	}
+	if f.last.Page != nil && f.last.Page.Password != nil {
+		t.Errorf("after the way back: %q", *f.last.Page.Password)
 	}
 }
 

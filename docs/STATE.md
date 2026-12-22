@@ -2,6 +2,15 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 36f: сторінка користувача `vault` паролем каталогу, версія 0.68.0 (2026-12-22)
+- Ключ `web.portal.password` (`aldap` — дефолт, `directory`) — у файлі, «Налаштуваннях» консолі й CLI; чинне значення в ядрі — `v.directoryPage()`, лише `vault`.
+- Вхід і підтвердження змін паролем каталогу — `cmd/aldap/pagepassword.go` (код, один bind, крок коду); сесія `whole_page` відкриває всю сторінку, крім підключення 2FA; власний пароль лише пропонується (`create_password`).
+- Перехідний період за `directory`: `per_profile` і профілі з кодом (`internal/vdir/local.go`, `fromDirectory`, `codeFallback`, `checkCodeFirst`); за `aldap` усе, як було (`transitionApplies`).
+- Прибирання власного пароля: `vault.RemovePassword`, `DELETE /v1/users/{account}/password`, консоль, `aldapctl user password-remove`; подія `password_removed`.
+- Порти тестів `cmd/aldap` — випадкові, 20000–31999, без повторів (`cmd/aldap/ports_test.go`): усунуто `address already in use`.
+- Тести: `TestStage36f_*`, `TestDirectoryPasswordNeverStored_OwnPage`, `TestDirectoryPage_*`, `TestTransition_*`, `TestValidate_PortalPassword`, `TestRemovePassword`, `TestSettings_PagePassword`, `TestUser_PasswordRemove`.
+- Етап 36 завершено (36a–36f). Далі: Stage 37 — підтвердження входу (§36, §39.2).
+
 ## Stage 36e: розділ персональних даних у `proxy`, версія 0.67.0 (2026-12-22)
 - Розділ діє там, де `(*config.Config).PrivacySection()`: `vault`, `standalone` і `proxy`, поки профіль перевіряє код перед паролем каталогу. У ядрі — `v.section()` (nil, поки вимкнено), перемикається разом із перечитуванням конфігурації (`configureSection`); у маршрутах — `PrivacyOn`.
 - Втрата доступу в `proxy`: `followsLoss`, `tracked` (лише профілі з кодом), копія в пам'яті (`replicaDisk.memory`); блокування знеособлення не чіпає, поки акаунт є в каталозі (`forgetsBlock`).

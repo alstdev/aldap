@@ -28,6 +28,9 @@ const (
 	ActionLinkCreate = "link_create"
 	ActionLinkRevoke = "link_revoke"
 	ActionTOTPReset  = "totp_reset"
+	// ActionPasswordRemove removes the own password of an account (SPEC
+	// §35.7).
+	ActionPasswordRemove = "password_remove"
 	// ActionTOTPLinkCreate and ActionTOTPLinkRevoke make and end the link
 	// for connecting 2FA of an account (SPEC §35.4).
 	ActionTOTPLinkCreate  = "totp_link_create"
@@ -106,6 +109,10 @@ type Panel interface {
 	// of the console with the given role: for an account with a role in
 	// the console only the role admin may (SPEC §32.1).
 	UserTOTPResetAs(ctx context.Context, account, by, role string) error
+	// UserPasswordRemove removes the own password of an account: the
+	// person signs in to the user page with the password of the directory
+	// again (SPEC §35.7).
+	UserPasswordRemove(ctx context.Context, account, by string) error
 	// UserAppPasswordRevoke revokes the password of the application of
 	// profile, or every one with profile "" (SPEC §31.5), and returns how
 	// many.
@@ -444,6 +451,10 @@ type UserCard struct {
 	PanelRole string `json:"panel_role,omitempty"`
 	// Password describes the own password, if any (vault and standalone).
 	Password *PasswordInfo `json:"password,omitempty"`
+	// PasswordRemovable: an administrator with the role admin may remove
+	// the own password, and the person signs in to the user page with the
+	// password of the directory again (SPEC §35.7).
+	PasswordRemovable bool `json:"password_removable,omitempty"`
 	// Moved reports a user moved from another directory (server.mode =
 	// standalone, SPEC §26.3).
 	Moved bool `json:"moved,omitempty"`
@@ -862,6 +873,11 @@ func (s *Server) handleUserLinkRevoke(w http.ResponseWriter, r *http.Request, c 
 func (s *Server) handleUserTOTPReset(w http.ResponseWriter, r *http.Request, c *call) {
 	acct := c.params["account"]
 	s.change(w, c, ActionTOTPReset, acct, func(p Panel) error { return p.UserTOTPResetAs(r.Context(), acct, c.sess.account, c.sess.role) })
+}
+
+func (s *Server) handleUserPasswordRemove(w http.ResponseWriter, r *http.Request, c *call) {
+	acct := c.params["account"]
+	s.change(w, c, ActionPasswordRemove, acct, func(p Panel) error { return p.UserPasswordRemove(r.Context(), acct, c.sess.account) })
 }
 
 func (s *Server) handleUserAppPasswordRevoke(w http.ResponseWriter, r *http.Request, c *call) {

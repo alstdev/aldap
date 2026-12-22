@@ -85,6 +85,10 @@ type Vault interface {
 	UserTOTPLinkRevoke(ctx context.Context, account, by string) error
 	// UserTOTPReset disconnects the 2FA of an account.
 	UserTOTPReset(ctx context.Context, account, by string) error
+	// UserPasswordRemove removes the own password of an account: the
+	// person signs in to the user page with the password of the directory
+	// again (SPEC §35.7).
+	UserPasswordRemove(ctx context.Context, account, by string) error
 	// UserAppPasswords lists the passwords of applications of an account
 	// (SPEC §31.5), never a password or a hash.
 	UserAppPasswords(ctx context.Context, account string) ([]UserAppPassword, error)

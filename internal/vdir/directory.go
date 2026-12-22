@@ -90,7 +90,9 @@ type Options struct {
 	Local *LocalOptions
 	// Codes checks the 2FA codes of an auth = "upstream" profile with
 	// second_factor = "totp" before the directory sees the password (SPEC
-	// §35.2); nil otherwise.
+	// §35.2), and of an auth = "local" one that takes the password of the
+	// directory with a code in its transition period (SPEC §35.7); nil
+	// otherwise.
 	Codes AccountCodes
 	// Service reports whether the directory refuses the service account
 	// of the upstream of the profile (SPEC §32.4); nil without an upstream.

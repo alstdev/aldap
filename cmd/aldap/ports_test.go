@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"math/rand/v2"
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"testing"
 )
@@ -14,32 +16,34 @@ var (
 	portsUsed = map[int]bool{}
 )
 
-// freePort returns a loopback TCP port chosen by the kernel at run time.
-// The kernel may hand a just-closed port out again, so a port is never
-// returned twice within the test binary: two profiles of one configuration
+// The ports of freePort lie below the range the kernel gives to a listener
+// on port 0 and to outgoing connections (32768 on Linux, 49152 elsewhere),
+// so a fixture started later never takes one of them.
+const (
+	portsFrom  = 20000
+	portsCount = 12000
+)
+
+// freePort returns a loopback TCP port nothing listens on, never the same
+// one twice within the test binary: two profiles of one configuration
 // cannot collide. Nothing listens on the port when it is returned, so it
 // also serves as a dead upstream address.
 func freePort(t *testing.T) int {
 	t.Helper()
 	portsMu.Lock()
 	defer portsMu.Unlock()
-	var held []net.Listener
-	defer func() {
-		for _, ln := range held {
-			_ = ln.Close()
+	for range 1000 {
+		port := portsFrom + rand.IntN(portsCount)
+		if portsUsed[port] {
+			continue
 		}
-	}()
-	for range 64 {
-		ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
+		portsUsed[port] = true
+		ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 		if err != nil {
-			t.Fatal(err)
+			continue // taken by another program
 		}
-		held = append(held, ln)
-		port := ln.Addr().(*net.TCPAddr).Port
-		if !portsUsed[port] {
-			portsUsed[port] = true
-			return port
-		}
+		_ = ln.Close()
+		return port
 	}
 	t.Fatal("no unused loopback port")
 	return 0

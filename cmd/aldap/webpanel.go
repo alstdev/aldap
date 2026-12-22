@@ -131,37 +131,22 @@ type panelState struct {
 	ownPasswords bool
 	// inactivity reports the lock for inactivity (vault and standalone).
 	inactivity bool
-	// codes reports an application that asks for a 2FA code, with totps
-	// read.
+	// codes reports that people sign in with a 2FA code, to an
+	// application or to the user page, with totps read.
 	codes bool
+	// directoryPage: the user page takes the password of the directory
+	// from everyone without an own password (SPEC §35.7).
+	directoryPage bool
 }
 
 // panelState reads the state for the list of users. Without own
 // passwords (proxy mode, no store) those columns stay empty.
 func (c *controller) panelState(d *daemon) (*panelState, error) {
 	st := &panelState{locks: map[string]time.Time{}, logins: map[string]time.Time{}, failures: map[string]time.Time{}}
-	if v := d.state.vault; v != nil && v.pw != nil {
-		if v.Locked() {
-			return nil, api.ErrStoreLocked
-		}
-		st.ownPasswords = true
-		var err error
-		if st.userRecords, err = userState(v); err != nil {
+	if v := d.state.vault; v != nil {
+		if err := d.storeColumns(v, st); err != nil {
 			return nil, err
 		}
-	}
-	if v := d.state.vault; v != nil && v.twofa != nil && d.asksCode() && !v.Locked() {
-		if v.pw == nil {
-			var err error
-			if st.userRecords, err = userState(v); err != nil {
-				return nil, err
-			}
-		}
-		st.codes = true
-	}
-	if v := d.state.vault; v != nil && v.inactive != nil {
-		st.inactivity = true
-		st.inactive = v.inactive.LockIndex()
 	}
 	for _, l := range d.state.limiter.Locks() {
 		if l.Target == ratelimit.TargetAccount {
@@ -182,6 +167,29 @@ func (c *controller) panelState(d *daemon) (*panelState, error) {
 		return true
 	})
 	return st, nil
+}
+
+// storeColumns reads the columns of the store: own passwords, 2FA and the
+// locks for inactivity.
+func (d *daemon) storeColumns(v *vaultState, st *panelState) error {
+	st.ownPasswords = v.pw != nil
+	if st.ownPasswords && v.Locked() {
+		return api.ErrStoreLocked
+	}
+	if v.twofa != nil && !v.Locked() && (d.asksCode() || v.directoryPage()) {
+		st.codes, st.directoryPage = true, v.directoryPage()
+	}
+	if st.ownPasswords || st.codes {
+		var err error
+		if st.userRecords, err = userState(v); err != nil {
+			return err
+		}
+	}
+	if v.inactive != nil {
+		st.inactivity = true
+		st.inactive = v.inactive.LockIndex()
+	}
+	return nil
 }
 
 // userRow renders an account for the panel.
@@ -206,7 +214,8 @@ func (d *daemon) userRow(ca *copyAccount, st *panelState) webapi.UserRow {
 	if t, ok := a.ExpiresAt(); ok {
 		u.Expires = &t
 	}
-	row := webapi.UserRow{User: u, NoTOTP: st.codes && !u.TOTP && ca.lost == nil && d.needsCode(ca.profiles)}
+	row := webapi.UserRow{User: u, NoTOTP: st.codes && !u.TOTP && ca.lost == nil &&
+		(d.needsCode(ca.profiles) || st.directoryPage && ca.local && !u.OwnPassword)}
 	if d.cfg.Server.Mode == "standalone" {
 		row.ID = a.ID
 	}
@@ -502,11 +511,7 @@ func (c *controller) UserCard(ctx context.Context, account string) (webapi.UserC
 		out.PanelRole = role
 	}
 	if v := d.state.vault; v != nil {
-		if b, ok := v.blocks.Find(ca.acct.Key()); ok {
-			view := blockView(b)
-			out.Block = &view
-		}
-		out.Inactivity = d.accountInactivity(v, ca.acct.Key())
+		d.cardStore(v, &out, ca.acct.Key())
 	}
 	names := map[string]bool{}
 	for _, n := range accountNames(&ca.acct) {
@@ -528,6 +533,16 @@ func (c *controller) UserCard(ctx context.Context, account string) (webapi.UserC
 		out.History = out.History[n-historyEvents:]
 	}
 	return out, nil
+}
+
+// cardStore fills what the store knows about the account of a card.
+func (d *daemon) cardStore(v *vaultState, out *webapi.UserCard, key string) {
+	out.PasswordRemovable = out.OwnPassword && out.Left == nil && out.PanelRole == "" && v.directoryPage()
+	if b, ok := v.blocks.Find(key); ok {
+		view := blockView(b)
+		out.Block = &view
+	}
+	out.Inactivity = d.accountInactivity(v, key)
 }
 
 // UserBlock implements webapi.Panel. An account of the copies is blocked
@@ -656,10 +671,10 @@ func (c *controller) Events(q webapi.EventQuery) []events.Record {
 // Apps implements webapi.Panel.
 func (c *controller) Apps() []webapi.App {
 	d := c.daemon()
-	var passwords map[string]bool
+	var passwords *passwordKeys
 	v := d.state.vault
 	if v != nil && v.pw != nil && !v.Locked() {
-		passwords, _ = v.pw.PasswordKeys() //nolint:errcheck // without them the count is left out
+		passwords, _ = v.passwordKeys() //nolint:errcheck // without them the count is left out
 	}
 	infos := c.Profiles()
 	logins := loginsToday(d.state.bus, time.Now())
@@ -714,7 +729,7 @@ func loginsToday(bus *events.Bus, now time.Time) map[string]int {
 }
 
 // appView renders a profile for the panel.
-func (d *daemon) appView(v *vaultState, info api.ProfileInfo, passwords map[string]bool) webapi.App {
+func (d *daemon) appView(v *vaultState, info api.ProfileInfo, passwords *passwordKeys) webapi.App {
 	p := d.cfg.Profiles[info.Name]
 	app := webapi.App{ProfileInfo: info, Auth: p.Auth, SecondFactor: p.SecondFactor, Origin: webapi.OriginFile,
 		Editable: v != nil && d.fileConfig().ConsoleMayEdit(info.Name)}
@@ -724,9 +739,10 @@ func (d *daemon) appView(v *vaultState, info api.ProfileInfo, passwords map[stri
 	if p.Auth != "local" || v == nil || v.pw == nil {
 		return app
 	}
-	if v.own != nil {
-		// The own directory has no directory passwords: no transition
-		// period, and every account of the copy is counted.
+	if v.own != nil || !v.transitionApplies(p) {
+		// No transition period: the own directory has no directory
+		// passwords, or the application takes none. Every account of the
+		// copy is counted.
 		d.noPassword(&app, info.Name, passwords)
 		return app
 	}
@@ -743,16 +759,38 @@ func (d *daemon) appView(v *vaultState, info api.ProfileInfo, passwords map[stri
 	if stored, ok, err := v.pw.TransitionOverride(info.Name); err == nil && ok {
 		tr.Overridden, tr.Stored = true, ptr(stored)
 	}
-	until := v.pw.Transition(info.Name, configured)
+	until := v.transitionUntil(info.Name, p)
 	tr.Until, tr.Active = ptr(until), v.now().Before(until)
 	app.Transition = tr
 	d.noPassword(&app, info.Name, passwords)
 	return app
 }
 
-// noPassword counts the accounts of the copy of a profile that have no
-// own password yet.
-func (d *daemon) noPassword(app *webapi.App, name string, passwords map[string]bool) {
+// passwordKeys are the keys of the accounts that have a password: the own
+// one, and those of applications by profile.
+type passwordKeys struct {
+	own  map[string]bool
+	apps map[string]map[string]bool
+}
+
+// passwordKeys reads which accounts have which passwords.
+func (v *vaultState) passwordKeys() (*passwordKeys, error) {
+	own, err := v.pw.PasswordKeys()
+	if err != nil {
+		return nil, vaultAPIError(err)
+	}
+	apps, err := v.pw.AppPasswordKeys()
+	return &passwordKeys{own: own, apps: apps}, vaultAPIError(err)
+}
+
+// has reports whether the account has a password the profile name takes.
+func (k *passwordKeys) has(name string, p *config.Profile, key string) bool {
+	return p.Password != config.PasswordPerProfile && k.own[key] || takesAppPasswords(p) && k.apps[name][key]
+}
+
+// noPassword counts the accounts of the copy of a profile that have none
+// of the passwords the profile takes.
+func (d *daemon) noPassword(app *webapi.App, name string, passwords *passwordKeys) {
 	if passwords == nil {
 		return
 	}
@@ -763,7 +801,7 @@ func (d *daemon) noPassword(app *webapi.App, name string, passwords map[string]b
 		if data, _, ok := sp.cache.replica.Current(); ok {
 			n := 0
 			for _, a := range vdir.ReplicaAccounts(data) {
-				if !passwords[a.Key()] {
+				if !passwords.has(name, sp.cfg, a.Key()) {
 					n++
 				}
 			}
@@ -789,6 +827,9 @@ func (c *controller) SetTransition(profile string, until *time.Time) (webapi.App
 	if v.own != nil && until != nil {
 		return webapi.App{}, fmt.Errorf("%w: server.mode = standalone has no directory passwords, so no transition period applies", api.ErrBadRequest)
 	}
+	if until != nil && !v.transitionApplies(p) {
+		return webapi.App{}, fmt.Errorf("%w: profile %q takes passwords of the application alone (password = \"per_profile\"): a transition period applies there only while [web.portal] password is \"directory\"", api.ErrBadRequest, profile)
+	}
 	if !d.cfg.ConsoleMayEdit(profile) {
 		return webapi.App{}, notAllowed(d.cfg, editKey(profile, p))
 	}
@@ -802,7 +843,7 @@ func (c *controller) SetTransition(profile string, until *time.Time) (webapi.App
 	}
 	for _, info := range c.Profiles() {
 		if info.Name == profile {
-			passwords, _ := v.pw.PasswordKeys() //nolint:errcheck // without them the count is left out
+			passwords, _ := v.passwordKeys() //nolint:errcheck // without them the count is left out
 			return d.appView(v, info, passwords), nil
 		}
 	}
@@ -925,6 +966,7 @@ const (
 	keyPolicyPrefix    = "vault.policy."
 	keyLinkTTL         = "vault.link.ttl"
 	keyGeneratorPrefix = "vault.generator."
+	keyPagePassword    = config.KeyPortalPassword
 	keyOrgName         = "web.portal.org_name"
 	keySupportContacts = "web.portal.support_contacts"
 	keyTermsURL        = "web.portal.terms_url"
@@ -1242,6 +1284,7 @@ func pageDiff(a, b vault.PageOverride) []string {
 	differ(keyGeneratorPrefix+"kind", text(a.Generator.Kind, b.Generator.Kind))
 	differ(keyGeneratorPrefix+"words", num(a.Generator.Words, b.Generator.Words))
 	differ(keyGeneratorPrefix+"length", num(a.Generator.Length, b.Generator.Length))
+	differ(keyPagePassword, text(a.Password, b.Password))
 	differ(keyOrgName, text(a.OrgName, b.OrgName))
 	differ(keySupportContacts, text(a.SupportContacts, b.SupportContacts))
 	differ(keyTermsURL, text(a.TermsURL, b.TermsURL))
@@ -1302,6 +1345,9 @@ func (c *controller) checkVaultSettings(v *vaultState, want vault.PolicyOverride
 	curPage, err := v.pw.PageOverride()
 	if err != nil {
 		return nil, nil, vaultAPIError(err)
+	}
+	if wantPage.Password != nil && v.own != nil {
+		return nil, nil, fmt.Errorf("%w: page: password: server.mode = standalone has no passwords of a directory", api.ErrBadRequest)
 	}
 	if err := wantPage.Validate(); err != nil {
 		return nil, nil, fmt.Errorf("%w: page: %v", api.ErrBadRequest, err) //nolint:errorlint // one sentinel, the cause as text

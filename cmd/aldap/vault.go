@@ -827,12 +827,11 @@ func (d *daemon) withStore(name string, p *config.Profile, o vdir.Options) vdir.
 			// disabled accounts stay in the copy.
 			o.Access = &vdir.AccessOptions{RespectLockout: d.cfg.Directory.RespectLockout, IncludeDisabled: true, Lost: v.lostReason}
 		}
-		if p.DirectoryCode() {
+		if p.SecondFactor == "totp" {
 			o.Codes = v.twofa
 		}
 		if v.pw != nil && p.Auth == "local" {
-			pw, configured := v.pw, p.Transition()
-			o.Local = &vdir.LocalOptions{Passwords: pw, Transition: func() time.Time { return pw.Transition(name, configured) },
+			o.Local = &vdir.LocalOptions{Passwords: v.pw, Transition: func() time.Time { return v.transitionUntil(name, p) }, DirectoryPage: v.directoryPage,
 				Activity: func(key string) { v.touch(key, false) }, Expired: v.passwordExpired, MustChange: v.passwordRequired,
 				SignedIn: v.signedIn, EndsWithSeparator: v.endsWithSeparator, Shadow: v.shadowAge(name, p.Password)}
 		}

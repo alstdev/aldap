@@ -173,8 +173,9 @@ account is the envelope field `account`.
 | `totp_merged` | low | `kept`: `link`; `both`: the account had an app of the admin console and one of the user page. At an upgrade the record of the 2FA of the admin console became the one record of the account, connected with a link (SPEC §32.1) |
 | `console_password_set` | medium | `by`: the administrator who created the console link (`ipc` for a link of `aldapctl admin link`), or the account itself on the page «Your console sign-in» (SPEC §32.2) |
 | `console_password_removed` | medium | `reason`: `role` — the account left the role groups of `[web.admin]`; a role given again needs a new console link (SPEC §32.2) |
-| `self_enrolled` | medium | `profile`: the profile whose transition period let the account sign in to the user page with the password of the directory and set its own |
-| `totp_self_enrolled` | medium | `profile`: the application that checks a code before the password of the directory. A person connected an authenticator app after a sign-in with that password alone, in the window of `[web.portal] self_enroll_until`; sent next to `totp_enrolled`, with the address of the browser in `client_ip`. In the default events of a channel of `[notify]` (SPEC §35.6) |
+| `self_enrolled` | medium | `profile`: the profile whose transition period let the account sign in to the user page with the password of the directory and set its own; with `[web.portal] password = "directory"` (SPEC §35.7) the first profile of the account with own passwords |
+| `password_removed` | medium | `by`: the administrator who removed the own password of the account; the person signs in to the user page with the password of the directory again (SPEC §35.7) |
+| `totp_self_enrolled` | medium | `profile`: the application that checks a code before the password of the directory; with `[web.portal] password = "directory"` the first one of the account. A person connected an authenticator app after a sign-in with that password alone, in the window of `[web.portal] self_enroll_until`; sent next to `totp_enrolled`, with the address of the browser in `client_ip`. In the default events of a channel of `[notify]` (SPEC §35.6) |
 | `app_password_set` | low | `kind`: `generated` (made by ALDAP and shown once) or `own` (chosen by the person); envelope `profile`: the application (SPEC §31) |
 | `app_password_revoked` | medium | `by`: who revoked the password of the application; envelope `profile` |
 | `password_breached` | medium | `kind`: `main`, `console` or `app` (envelope `profile`): a sign-in that was accepted found the password in the list of breached passwords; once per password, a new password clears the mark (SPEC §31.9). Never the password or its hash. Not for channels of `[notify]` |
@@ -272,7 +273,7 @@ SPEC §21.1, §21.7 (docs/web-api.md). The address is the one of the administrat
 
 `action` is one of `block`, `unblock`, `link_create`, `link_revoke`, `totp_reset`,
 `totp_link_create` and `totp_link_revoke` (the link for connecting the 2FA of an account made or
-canceled, SPEC §35.4),
+canceled, SPEC §35.4), `password_remove` (the own password of an account removed, SPEC §35.7),
 `app_password_revoke` (passwords of applications of an account revoked in the console; the
 event `app_password_revoked` names each), `require_change` (a new password of an account asked
 for before its next use; the event `password_must_change` names the kind), `unlock`, `transition_set`, `transition_reset`, `admin_link_create`, `settings_change`, `sync_approve`,

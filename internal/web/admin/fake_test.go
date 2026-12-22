@@ -911,6 +911,21 @@ func (f *fakeCore) AdminUserTOTPLinkRevoke(_ context.Context, who core.Caller, a
 	return nil
 }
 
+func (f *fakeCore) AdminPasswordRemove(_ context.Context, who core.Caller, account string) error {
+	if err := f.act(who, "password-remove "+account, core.RoleAdmin, true); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, ok := f.cards[account]
+	if !ok || !c.OwnPassword {
+		return coreError(http.StatusNotFound, "not_found")
+	}
+	c.OwnPassword, c.PasswordSet, c.Password, c.PasswordRemovable = false, nil, nil, false
+	f.cards[account] = c
+	return nil
+}
+
 func (f *fakeCore) AdminTOTPReset(_ context.Context, who core.Caller, account string) error {
 	if err := f.act(who, "totp-reset "+account, core.RoleOperator, true); err != nil {
 		return err

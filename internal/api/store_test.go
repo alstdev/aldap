@@ -98,6 +98,18 @@ func (f *fakeVault) UserTOTPLinkRevoke(ctx context.Context, account, by string) 
 	return nil
 }
 
+func (f *fakeVault) UserPasswordRemove(ctx context.Context, account, by string) error {
+	u, err := f.User(ctx, account)
+	if err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastBy = by
+	f.reset = append(f.reset, "password:"+u.Account)
+	return nil
+}
+
 func (f *fakeVault) UserTOTPReset(ctx context.Context, account, by string) error {
 	u, err := f.User(ctx, account)
 	if err != nil {

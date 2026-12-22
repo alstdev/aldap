@@ -40,6 +40,12 @@
 {{if .PasswordUntil}}<span class="lead muted">{{.PasswordUntil}}</span>{{end}}
 <a class="btn-plain panel-action" href="/password">{{.T "portal.account.password.change"}}</a>
 </section>
+{{else if .CreatePassword}}<section class="panel" aria-labelledby="pw-h">
+<h2 id="pw-h">{{.T "portal.password.label"}}</h2>
+<span class="lead muted">{{.T "portal.account.password.work"}}</span>
+<span class="lead muted">{{.T "portal.account.password.offer"}}</span>
+<a class="btn-plain panel-action" href="/password">{{.T "portal.account.password.create"}}</a>
+</section>
 {{end}}{{if .Apps}}<section class="panel" aria-labelledby="ap-h">
 <h2 id="ap-h">{{.T "portal.apps.title"}}</h2>
 <span class="lead muted">{{.T "portal.apps.text"}}</span>

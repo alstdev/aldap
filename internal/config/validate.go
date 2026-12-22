@@ -663,7 +663,7 @@ func (v Validator) validateProfile(path, name string, p *Profile, c *Config, rep
 	v.validateProfileMode(path, p, c, rep)
 	validateProfileAuth(path, p, c, rep)
 	validateProfileSecondFactor(path, p, c, rep)
-	validateProfilePassword(path, p, rep)
+	validateProfilePassword(path, p, c, rep)
 	validateProfileInactive(path, p, c, rep)
 	v.validateProfileDirectory(path, p, rep)
 	v.validateProfileSources(path, p, c, rep)
@@ -2067,7 +2067,7 @@ const (
 // a password of the application needs auth = local, and the transition
 // period, which concerns the own password, makes no sense where the own
 // password is refused.
-func validateProfilePassword(path string, p *Profile, rep *Report) {
+func validateProfilePassword(path string, p *Profile, c *Config, rep *Report) {
 	oneOf(rep, path+".app_password", p.AppPassword, AppPasswordGenerated, AppPasswordOwn)
 	if p.AppPasswordMaxAge.D() != 0 {
 		checkMaxAge(rep, path+".app_password_max_age", p.AppPasswordMaxAge)
@@ -2083,8 +2083,8 @@ func validateProfilePassword(path string, p *Profile, rep *Report) {
 	if p.Auth != "local" {
 		rep.errorf(path+".password", "%s needs auth = local (server.mode = vault or standalone)", p.Password)
 	}
-	if p.Password == PasswordPerProfile && p.TransitionUntil != "" {
-		rep.errorf(path+".transition_until", "the transition period concerns the own password, which password = per_profile refuses")
+	if p.Password == PasswordPerProfile && p.TransitionUntil != "" && (c == nil || !c.Web.Portal.DirectoryPassword()) {
+		rep.errorf(path+".transition_until", "the transition period concerns the own password, which password = per_profile refuses; it applies there only with web.portal.password = directory")
 	}
 }
 
@@ -2142,9 +2142,13 @@ func validateDirectoryCode(path string, p *Profile, c *Config, rep *Report) {
 // together: a user page to connect 2FA on (SPEC §35.5), and people told
 // about the data ALDAP keeps before they connect it (SPEC §27.2).
 func (v Validator) validateDirectoryCodes(c *Config, rep *Report) {
-	if !c.DirectoryCodes() {
+	page := c.Web.Portal.DirectoryPassword()
+	if page {
+		validateDirectoryPage(c, rep)
+	}
+	if !page && !c.DirectoryCodes() {
 		if c.Web.Portal.SelfEnrollUntil != "" {
-			rep.errorf(KeySelfEnrollUntil, "needs a profile with auth = upstream and second_factor = totp")
+			rep.errorf(KeySelfEnrollUntil, "needs a profile with auth = upstream and second_factor = totp, or web.portal.password = directory")
 		}
 		return
 	}
@@ -2154,15 +2158,48 @@ func (v Validator) validateDirectoryCodes(c *Config, rep *Report) {
 			rep.warnf("notify.channel", "no channel delivers totp_self_enrolled: administrators learn about the apps people connect themselves only from the event log")
 		}
 	}
-	page := false
-	for i := range c.Web.Clients {
-		page = page || c.Web.Clients[i].Role == WebRolePortal
+	if !c.DirectoryCodes() {
+		return // people of vault mode connected 2FA before as well
 	}
-	if !page {
+	if !c.portalServed() {
 		rep.errorf("web.client", "second_factor = totp with auth = upstream needs a [[web.client]] with role = \"portal\": people connect 2FA on the user page")
 	}
 	rep.warnf("privacy", "ALDAP keeps the 2FA of the people who connect it: before you ask them to, tell them how their data are processed and publish the notice in the admin console")
 }
+
+// portalServed reports a web container of the user page.
+func (c *Config) portalServed() bool {
+	return slices.ContainsFunc(c.Web.Clients, func(cl WebClient) bool { return cl.Role == WebRolePortal })
+}
+
+// validateDirectoryPage checks web.portal.password = directory (SPEC
+// §35.7) with the whole configuration.
+func validateDirectoryPage(c *Config, rep *Report) {
+	if c.Server.Mode != "vault" {
+		rep.errorf(KeyPortalPassword, "directory needs server.mode = vault: only there people have both an own password and the password of the directory")
+		return
+	}
+	if !c.portalServed() {
+		rep.warnf(KeyPortalPassword, "directory has no effect without a [[web.client]] with role = \"portal\"")
+	}
+	rep.warnf(KeyPortalPassword, "whoever knows the directory password of a person without an own ALDAP password and has the 2FA of that person creates a password for an application on the user page")
+}
+
+// KeyPortalPassword is the key of the password the user page takes.
+const KeyPortalPassword = "web.portal.password"
+
+// Values of web.portal.password (SPEC §35.7).
+const (
+	// PortalPasswordAldap: the own ALDAP password opens the user page.
+	PortalPasswordAldap = "aldap"
+	// PortalPasswordDirectory: a person without one signs in with the
+	// password of the directory and a 2FA code.
+	PortalPasswordDirectory = "directory"
+)
+
+// DirectoryPassword reports password = directory in the file; the value
+// kept in the store may differ (vault.Page).
+func (p *WebPortal) DirectoryPassword() bool { return p.Password == PortalPasswordDirectory }
 
 // KeySelfEnrollUntil is the key of the warning about an open window in
 // which people connect 2FA themselves: it holds while the window is open.
@@ -2201,7 +2238,7 @@ func validateProfileSecondFactor(path string, p *Profile, c *Config, rep *Report
 	if p.Auth != "local" {
 		rep.errorf(path+".transition_until", "needs auth = local")
 	}
-	if p.SecondFactor == "totp" {
+	if p.SecondFactor == "totp" && (c == nil || !c.Web.Portal.DirectoryPassword()) {
 		rep.warnf(path+".transition_until", "with second_factor = totp an account without an own password is refused in the transition period too: a bind without a 2FA code is never accepted")
 	}
 }
@@ -3060,6 +3097,7 @@ func (p *WebPortal) validate(path string, rep *Report) {
 	if full < idle || full > WebMaxSessionMax {
 		rep.errorf(path+".session_max", "must be between session_idle and %s", WebMaxSessionMax)
 	}
+	oneOf(rep, path+".password", p.Password, PortalPasswordAldap, PortalPasswordDirectory)
 	if msg := PageText(p.OrgName, WebMaxOrgName, false); msg != "" {
 		rep.errorf(path+".org_name", "%s", msg)
 	}

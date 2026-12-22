@@ -427,6 +427,10 @@ func (p *fakePanel) UserTOTPResetAs(_ context.Context, account, by, role string)
 	return p.note("totp-reset %s by %s as %s", account, by, role)
 }
 
+func (p *fakePanel) UserPasswordRemove(_ context.Context, account, by string) error {
+	return p.note("password-remove %s by %s", account, by)
+}
+
 func (p *fakePanel) UserAppPasswordRevoke(_ context.Context, account, profile, by string) (int, error) {
 	if profile == "" {
 		return 2, p.note("app-revoke %s all by %s", account, by)
@@ -772,6 +776,8 @@ type fakePortal struct {
 	// the browser of the last call that is asked for it.
 	window bool
 	addr   netip.Addr
+	// directoryPage is [web.portal] password = "directory".
+	directoryPage bool
 }
 
 func newFakePortal(now func() time.Time) *fakePortal {
@@ -888,6 +894,12 @@ func (p *fakePortal) code(u *fakeUser, code string) bool {
 		u.last = step
 	}
 	return ok
+}
+
+func (p *fakePortal) PortalDirectoryPage() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.directoryPage
 }
 
 func (p *fakePortal) PortalCode(key, code string) (bool, error) {

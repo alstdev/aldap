@@ -81,7 +81,7 @@ func (d *Directory) Bind(ctx context.Context, c *listener.Conn, name string, pas
 		guardReason = b.guardReason
 	}
 	wait := d.failWait(ratelimit.Outcome{IP: ip, Account: b.key, PwHash: pwHash, OK: ok, Reason: string(guardReason), Directory: b.directory,
-		Forget: b.directory && d.codeFirst(), Elapsed: elapsed})
+		Forget: b.directory && d.rules.SecondFactor == secondFactorTOTP, Elapsed: elapsed})
 	if ok {
 		d.o.Metrics.Bind(d.rules.Name, "ok", elapsed)
 	} else {

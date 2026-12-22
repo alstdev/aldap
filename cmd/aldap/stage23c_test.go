@@ -510,7 +510,7 @@ func TestStage23c_PageSettings(t *testing.T) {
 	s = webapi.Settings{}
 	status, body = p.do(t, http.MethodPut, "settings", em, req, &s)
 	want(t, "settings with the page", status, body, http.StatusOK, "")
-	if s.Page.Effective != (vault.Page{Generator: vault.Generator{Kind: kind, Words: words, Length: length}, OrgName: org}) || s.Page.Configured.OrgName != "Example Org" {
+	if s.Page.Effective != (vault.Page{Generator: vault.Generator{Kind: kind, Words: words, Length: length}, OrgName: org, Password: config.PortalPasswordAldap}) || s.Page.Configured.OrgName != "Example Org" {
 		t.Fatalf("settings after the change: %s", body)
 	}
 	var changed events.Record

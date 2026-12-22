@@ -45,7 +45,7 @@ var EventKinds = []string{
 	"startup", "shutdown", "store_locked", "store_unlocked", "local_block_set", "local_block_removed",
 	"sync_held", "sync_approved", "sync_rejected", "sync_expiry_warning", "store_keys_migrated",
 	"store_backup_done", "store_backup_failed", "breached_list_updated", "breached_list_failed",
-	"password_set", "password_changed", "password_captured", "password_link_created", "password_link_used", "password_link_revoked",
+	"password_set", "password_changed", "password_captured", "password_removed", "password_link_created", "password_link_used", "password_link_revoked",
 	"totp_enrolled", "totp_reset", "totp_merged", "self_enrolled", "totp_self_enrolled", "console_password_set", "console_password_removed",
 	"app_password_set", "app_password_revoked", "password_breached", "password_must_change", "breached_passwords_found",
 	"web_login_ok", "web_login_fail", "web_blocked", "web_session_ended", "server_request", "config_changed", "admin_action", "settings_changed",
@@ -171,7 +171,7 @@ func Default() *Config {
 		},
 		Web: Web{
 			Admin:  WebAdmin{SessionIdle: d(15 * time.Minute), SessionMax: d(8 * time.Hour), StepUpAfter: d(10 * time.Minute), SessionProof: d(5 * time.Minute), PermitMax: d(time.Hour), UserFields: []string{"displayName", "mail"}},
-			Portal: WebPortal{SessionIdle: d(10 * time.Minute), SessionMax: d(time.Hour)},
+			Portal: WebPortal{SessionIdle: d(10 * time.Minute), SessionMax: d(time.Hour), Password: PortalPasswordAldap},
 		},
 		Notify: Notify{
 			Cooldown:       d(10 * time.Minute),

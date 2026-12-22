@@ -18,9 +18,7 @@ import (
 	"aldap/internal/privacy"
 	"aldap/internal/ratelimit"
 	"aldap/internal/signin"
-	"aldap/internal/vault"
 	"aldap/internal/vdir"
-	"aldap/internal/webapi"
 )
 
 // FormCopy implements api.Privacy and webapi.Privacy.
@@ -82,41 +80,17 @@ func (c *controller) PortalCopy(ctx context.Context, key, id, password, code str
 }
 
 // copyConfirm checks the password and the 2FA code of the person a copy
-// of data is handed over to and uses the code up. Where nobody has an own
-// password it is the password of the directory: the code is checked
-// first, then the directory with one bind (SPEC §35.5).
+// of data is handed over to and uses the code up.
 func (c *controller) copyConfirm(ctx context.Context, v *vaultState, key, password, code string) error {
-	if v.pw != nil {
-		confirm, err := portalConfirm(ctx, v, key, password, code)
-		if err != nil || confirm == nil {
-			return err
-		}
-		return confirm()
-	}
 	_, u, err := c.portalPerson(key)
 	if err != nil {
 		return err
 	}
-	step, reason, err := v.goodCode(key, code)
-	switch {
-	case err != nil:
-		return vaultAPIError(err)
-	case reason != "":
-		return webapi.ErrCode
-	case password == "":
-		return webapi.ErrPassword
-	}
-	if err := c.directoryPassword(ctx, u, password); err != nil {
+	confirm, err := c.confirmSelf(ctx, v, u, password, code)
+	if err != nil || confirm == nil {
 		return err
 	}
-	ok, err := v.twofa.UseTOTP(key, step)
-	switch {
-	case err != nil && !errors.Is(err, vault.ErrNotFound):
-		return vaultAPIError(err)
-	case !ok:
-		return webapi.ErrCode // used or reset meanwhile
-	}
-	return nil
+	return confirm()
 }
 
 // copyData reads what the copy of the person of a request holds besides

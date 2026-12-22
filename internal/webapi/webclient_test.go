@@ -372,6 +372,7 @@ func TestWebClient_AdminContract(t *testing.T) {
 		"link revoke":      func() error { return c.AdminUserLinkRevoke(ctx, who, "alice") },
 		"totp link":        func() (err error) { appLink, err = c.AdminUserTOTPLink(ctx, who, "alice"); return err },
 		"totp link revoke": func() error { return c.AdminUserTOTPLinkRevoke(ctx, who, "alice") },
+		"password remove":  func() error { return c.AdminPasswordRemove(ctx, who, "alice") },
 		"totp reset":       func() error { return c.AdminTOTPReset(ctx, who, "alice") },
 		"unlock":           func() error { return c.AdminUnlock(ctx, who, core.TargetIP, "203.0.113.24", "", "") },
 		"unlock in an app": func() error {
@@ -420,7 +421,7 @@ func TestWebClient_AdminContract(t *testing.T) {
 	}
 	for _, want := range []string{
 		"block j.smith/../x by " + rescueUser, "block alice by " + rescueUser, "unblock alice by " + rescueUser, "link alice by " + rescueUser,
-		"totp-link alice by " + rescueUser, "totp-link-revoke alice by " + rescueUser,
+		"totp-link alice by " + rescueUser, "totp-link-revoke alice by " + rescueUser, "password-remove alice by " + rescueUser,
 		"link-revoke alice by " + rescueUser, "totp-reset alice by " + rescueUser + " as admin", "unlock ip 203.0.113.24",
 		"unlock account j.smith/../x app chat",
 		"transition chat " + until.Format(time.RFC3339), "transition chat reset", "admin-link bob by " + rescueUser, "set-settings",
@@ -432,8 +433,8 @@ func TestWebClient_AdminContract(t *testing.T) {
 			t.Errorf("the core was not asked %q; calls: %v", want, panel.noted())
 		}
 	}
-	if len(noted) != 24 {
-		t.Errorf("%d calls of the panel for 24 actions: %v", len(noted), panel.noted())
+	if len(noted) != 25 {
+		t.Errorf("%d calls of the panel for 25 actions: %v", len(noted), panel.noted())
 	}
 	res, err := c.AdminAppTest(ctx, who, "chat", core.AppTest{Base: "ou=people,dc=example,dc=org", Scope: "one", Filter: "(uid=dan)", Attrs: []string{"mail"}, SizeLimit: 5})
 	if err != nil {

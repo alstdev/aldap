@@ -409,6 +409,9 @@ type historyView struct {
 const (
 	openBlock = "block"
 	openApp   = "app"
+	// openPassword shows the confirmation of the removal of the own
+	// password.
+	openPassword = "password"
 )
 
 // cardState is what an action adds to the card of an account.
@@ -461,7 +464,9 @@ type userPage struct {
 	// own password; empty when the card offers none. RequireForm is the
 	// confirmation open on the card (SPEC §31.9).
 	RequireMain string
-	RequireForm *requireForm
+	// RemovePassword offers to remove the own password (SPEC §35.7).
+	RemovePassword bool
+	RequireForm    *requireForm
 	// PasswordNote says where the password came from.
 	PasswordNote string
 	// HasLink reports a valid link for setting the password.
@@ -584,7 +589,7 @@ func (h *Handler) user(w http.ResponseWriter, r *http.Request) {
 	account, open := in.Get("account"), in.Get("open")
 	logN, logOK := logPage(in)
 	profile, kind, profileOK := cardProfile(in, open)
-	if account == "" || len(account) > maxAccountLen || (open != "" && open != openBlock && open != openApp && open != openAppPasswords && open != openRequire) ||
+	if account == "" || len(account) > maxAccountLen || (open != "" && open != openBlock && open != openApp && open != openAppPasswords && open != openRequire && open != openPassword) ||
 		!logOK || !profileOK {
 		h.Fail(w, r, http.StatusNotFound)
 		return

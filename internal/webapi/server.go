@@ -211,8 +211,12 @@ type route struct {
 	// with own passwords: a session opened with the password of the
 	// directory makes only these and, where nobody has an own password,
 	// those of the personal data section; the others answer 404 (SPEC
-	// §35.4, §35.5).
+	// §35.4, §35.5). While the page takes that password from everyone it
+	// makes every call but those of ownPassword (SPEC §35.7).
 	noPassword bool
+	// ownPassword marks a call that only a session opened with an own
+	// password makes.
+	ownPassword bool
 	// segs are the segments of Path.
 	segs []string
 }
@@ -260,6 +264,7 @@ var routeTable = []route{
 	{Route: Route{Method: "DELETE", Path: adminPrefix + "users/{account}/link", App: AppAdmin, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleUserLinkRevoke},
 	{Route: Route{Method: "POST", Path: adminPrefix + "users/{account}/totp-link", App: AppAdmin, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleUserTOTPLink},
 	{Route: Route{Method: "DELETE", Path: adminPrefix + "users/{account}/totp-link", App: AppAdmin, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleUserTOTPLinkRevoke},
+	{Route: Route{Method: "DELETE", Path: adminPrefix + "users/{account}/password", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleUserPasswordRemove},
 	{Route: Route{Method: "DELETE", Path: adminPrefix + "users/{account}/totp", App: AppAdmin, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleUserTOTPReset},
 	{Route: Route{Method: "DELETE", Path: adminPrefix + "users/{account}/app-passwords", App: AppAdmin, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleUserAppPasswordsRevoke},
 	{Route: Route{Method: "DELETE", Path: adminPrefix + "users/{account}/app-passwords/{profile}", App: AppAdmin, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleUserAppPasswordRevoke},
@@ -393,8 +398,8 @@ var routeTable = []route{
 	{Route: Route{Method: "POST", Path: portalPrefix + "requests/{id}/copy", App: AppPortal, Privacy: true, Session: true}, h: (*Server).handlePortalCopy},
 	{Route: Route{Method: "POST", Path: portalPrefix + "password/set", App: AppPortal, Session: true, Step: StepSetPassword}, h: (*Server).handlePortalSetPassword},
 	{Route: Route{Method: "POST", Path: portalPrefix + "password/change", App: AppPortal, Session: true}, h: (*Server).handlePortalChangePassword},
-	{Route: Route{Method: "POST", Path: portalPrefix + "totp/start", App: AppPortal, Session: true}, h: (*Server).handlePortalTOTPStart},
-	{Route: Route{Method: "POST", Path: portalPrefix + "totp/confirm", App: AppPortal, Session: true}, h: (*Server).handlePortalTOTPConfirm},
+	{Route: Route{Method: "POST", Path: portalPrefix + "totp/start", App: AppPortal, Session: true}, h: (*Server).handlePortalTOTPStart, ownPassword: true},
+	{Route: Route{Method: "POST", Path: portalPrefix + "totp/confirm", App: AppPortal, Session: true}, h: (*Server).handlePortalTOTPConfirm, ownPassword: true},
 	{Route: Route{Method: "POST", Path: portalPrefix + "totp/merged", App: AppPortal, Session: true}, h: (*Server).handlePortalTOTPMerged, noPassword: true},
 	{Route: Route{Method: "POST", Path: portalPrefix + "app-passwords/generate", App: AppPortal, Session: true}, h: (*Server).handlePortalAppGenerate},
 	{Route: Route{Method: "POST", Path: portalPrefix + "app-passwords/set", App: AppPortal, Session: true}, h: (*Server).handlePortalAppSet},
@@ -782,7 +787,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, c *call, rt *
 // the fresh 2FA code a route needs; it writes the refusal.
 func (s *Server) routeAllows(w http.ResponseWriter, c *call, rt *route, sess *session, now time.Time) bool {
 	switch {
-	case sess.dirPassword && !rt.noPassword && (!rt.Privacy || !s.personalData(sess)):
+	case sess.dirPassword && !s.dirPasswordAllows(rt, sess):
 		writeError(w, http.StatusNotFound, "not_found", "no such call")
 	case rt.Step != stepAny && rt.Step != sess.step:
 		writeError(w, http.StatusForbidden, "wrong_step", "the session does not open this call")
@@ -797,6 +802,12 @@ func (s *Server) routeAllows(w http.ResponseWriter, c *call, rt *route, sess *se
 		return true
 	}
 	return false
+}
+
+// dirPasswordAllows reports whether a session the password of the
+// directory opened makes the call.
+func (s *Server) dirPasswordAllows(rt *route, sess *session) bool {
+	return rt.noPassword || rt.Privacy && s.personalData(sess) || !rt.ownPassword && s.wholePage(sess)
 }
 
 // touch marks an action of a person from the directory; the emergency

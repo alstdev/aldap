@@ -56,6 +56,10 @@ type Page struct {
 	// the mode).
 	SubtitleUK string `json:"subtitle_uk"`
 	SubtitleEN string `json:"subtitle_en"`
+	// Password is which password opens the page (SPEC §35.7):
+	// config.PortalPasswordAldap or config.PortalPasswordDirectory; ""
+	// where there is no choice (outside vault mode).
+	Password string `json:"password,omitempty"`
 }
 
 // GeneratorOverride holds the generator values kept in the store.
@@ -77,6 +81,8 @@ type PageOverride struct {
 	// the line of the mode.
 	SubtitleUK *string `json:"subtitle_uk,omitempty"`
 	SubtitleEN *string `json:"subtitle_en,omitempty"`
+	// Password is which password opens the page.
+	Password *string `json:"password,omitempty"`
 }
 
 // pageText reports why s cannot be shown on the page: too long, not
@@ -96,17 +102,25 @@ func pageText(key, s string, limit int, multiline bool) error {
 	return nil
 }
 
+// check adds the errors of the set values to out, one per value.
+func (o GeneratorOverride) check(out map[string]error) {
+	if k := o.Kind; k != nil && *k != GeneratorWords && *k != GeneratorChars {
+		out["generator.kind"] = fmt.Errorf("generator.kind must be %s or %s", GeneratorWords, GeneratorChars)
+	}
+	if n := o.Words; n != nil && (*n < MinGeneratorWords || *n > MaxGeneratorWords) {
+		out["generator.words"] = fmt.Errorf("generator.words must be %d-%d", MinGeneratorWords, MaxGeneratorWords)
+	}
+	if n := o.Length; n != nil && (*n < MinGeneratorLength || *n > MaxGeneratorLength) {
+		out["generator.length"] = fmt.Errorf("generator.length must be %d-%d", MinGeneratorLength, MaxGeneratorLength)
+	}
+}
+
 // check returns the errors of the set values, one per value.
 func (o PageOverride) check() map[string]error {
 	out := map[string]error{}
-	if k := o.Generator.Kind; k != nil && *k != GeneratorWords && *k != GeneratorChars {
-		out["generator.kind"] = fmt.Errorf("generator.kind must be %s or %s", GeneratorWords, GeneratorChars)
-	}
-	if n := o.Generator.Words; n != nil && (*n < MinGeneratorWords || *n > MaxGeneratorWords) {
-		out["generator.words"] = fmt.Errorf("generator.words must be %d-%d", MinGeneratorWords, MaxGeneratorWords)
-	}
-	if n := o.Generator.Length; n != nil && (*n < MinGeneratorLength || *n > MaxGeneratorLength) {
-		out["generator.length"] = fmt.Errorf("generator.length must be %d-%d", MinGeneratorLength, MaxGeneratorLength)
+	o.Generator.check(out)
+	if p := o.Password; p != nil && *p != config.PortalPasswordAldap && *p != config.PortalPasswordDirectory {
+		out["password"] = fmt.Errorf("password must be %s or %s", config.PortalPasswordAldap, config.PortalPasswordDirectory)
 	}
 	if t := o.OrgName; t != nil {
 		if err := pageText("org_name", *t, MaxOrgName, false); err != nil {
@@ -137,7 +151,7 @@ func (o PageOverride) check() map[string]error {
 func (o PageOverride) Validate() error {
 	bad := o.check()
 	// A fixed order keeps the message the same from call to call.
-	for _, k := range []string{"generator.kind", "generator.words", "generator.length", "org_name", "support_contacts", "terms_url", "subtitle_uk", "subtitle_en"} {
+	for _, k := range []string{"generator.kind", "generator.words", "generator.length", "org_name", "support_contacts", "terms_url", "subtitle_uk", "subtitle_en", "password"} {
 		if err := bad[k]; err != nil {
 			return err
 		}
@@ -172,10 +186,14 @@ func (o PageOverride) valid() PageOverride {
 	if bad["subtitle_en"] != nil {
 		o.SubtitleEN = nil
 	}
+	if bad["password"] != nil {
+		o.Password = nil
+	}
 	return o
 }
 
-// Apply returns base with the set values of o.
+// Apply returns base with the set values of o. The password of a page
+// without that choice stays "".
 func (o PageOverride) Apply(base Page) Page {
 	if v := o.Generator.Kind; v != nil {
 		base.Generator.Kind = *v
@@ -201,6 +219,9 @@ func (o PageOverride) Apply(base Page) Page {
 	if v := o.SubtitleEN; v != nil {
 		base.SubtitleEN = *v
 	}
+	if v := o.Password; v != nil && base.Password != "" {
+		base.Password = *v
+	}
 	return base
 }
 
@@ -213,6 +234,7 @@ func (o PageOverride) Only(generator, portal bool) PageOverride {
 	}
 	if portal {
 		out.OrgName, out.SupportContacts, out.TermsURL, out.SubtitleUK, out.SubtitleEN = o.OrgName, o.SupportContacts, o.TermsURL, o.SubtitleUK, o.SubtitleEN
+		out.Password = o.Password
 	}
 	return out
 }
@@ -224,7 +246,7 @@ func (o PageOverride) GeneratorSet() bool {
 
 // PortalSet reports set values of the page of the portal.
 func (o PageOverride) PortalSet() bool {
-	return o.OrgName != nil || o.SupportContacts != nil || o.TermsURL != nil || o.SubtitleUK != nil || o.SubtitleEN != nil
+	return o.OrgName != nil || o.SupportContacts != nil || o.TermsURL != nil || o.SubtitleUK != nil || o.SubtitleEN != nil || o.Password != nil
 }
 
 // Empty reports an override that changes nothing.
@@ -261,7 +283,7 @@ func (v *Vault) SetPageOverride(o PageOverride) error {
 	if err := o.Validate(); err != nil {
 		return err
 	}
-	raw, err := json.Marshal(o)
+	raw, err := json.Marshal(o) //nolint:gosec // G117: Password names which password opens the page (aldap, directory), it is no password
 	if err != nil {
 		return err
 	}

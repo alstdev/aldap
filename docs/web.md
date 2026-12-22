@@ -385,6 +385,7 @@ role again with every call.
 | Create a password link | card of a user (`vault`) | `POST /users/link` | operator |
 | Cancel the valid password link | card of a user (`vault`) | `POST /users/link/revoke` | operator |
 | Disconnect the authenticator app of a user | card of a user | `POST /users/app/disconnect` | operator |
+| Remove the own password of a user, while the user page takes the password of the directory (SPEC §35.7); not offered for an account with a role in the console | card of a user | `POST /users/password/remove` | admin |
 | Create a link for connecting the authenticator app | card of a user who signs in with the work password and a 2FA code (SPEC §35.4) | `POST /users/app/link` | operator |
 | Cancel the valid link for connecting the app | card of a user | `POST /users/app/link/revoke` | operator |
 | Require a change of the main password, the console password or the password of an application, with a confirmation (the applications stop accepting the current password at once; on an account with a role in the console, the role `admin` only) | card of a user (`vault`, `standalone`) | `POST /users/require-change` | operator |
@@ -453,6 +454,9 @@ role again with every call.
   `step_up_after` leads to a page that asks for a 2FA code. The form of that page carries the
   values of the action; the code is checked first, then the action runs. A value that is not six
   digits is not sent to the core. A refused code shows the page again with the same values.
+- «Settings» has the choice of the password people sign in to the user page with (`vault` only). The
+  risk of the password of the directory (docs/vault.md) stands under the choice where it can be made
+  and while that password is in force.
 - The block form and the confirmation of disconnecting an authenticator app are opened by a link
   of the card (`open=block`, `open=app`); nothing is changed before the form is sent.
 - The values of a form are checked before the core is asked: a reason of 1–512 characters, a day
@@ -595,6 +599,14 @@ by the form of the panel. The user page shows no version.
   a person has the data requests, the changes of the data and the notice like everybody in `vault`;
   the copy of data is downloaded with the work password and the 2FA code, and when the directory
   does not answer the page says so and the copy waits. In `vault` this session shows no requests.
+- With `[web.portal] password = "directory"` (`vault`, docs/vault.md «The user page with the password
+  of the directory») a person without an own password sees the whole page: passwords of applications,
+  requests, inactivity. The account page says that the person signs in with the work password and
+  offers «Create your own password» (`/password`); nothing waits for it. That page says that an own
+  password replaces the work password here and in the applications that take it, and that only the IT
+  support undoes it. Every change is confirmed with the work password and the 2FA code; the work
+  password itself is refused as a new one. `/app` stays «not found»: the app is connected with a link
+  or in the window.
 - A password is never written back into a page: after a refusal both password fields are empty.
   The user name stays in its field.
 - A password the policy refuses returns the «New password» page with every broken rule marked;

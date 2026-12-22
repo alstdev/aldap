@@ -193,7 +193,11 @@ func (h *Handler) appOwnOf(w http.ResponseWriter, r *http.Request, who core.Call
 	p := h.buildNew(base, pathAppPasswordNew, acc.Account, "")
 	p.setTitle(p.T("portal.apps.own.title", "name", a.Title))
 	p.Back, p.TOTP, p.view = pathAppPasswordNew+"?"+url.Values{"profile": {a.Profile}}.Encode(), acc.TOTP, "app_own"
-	p.Notes = append(p.Notes, p.T("portal.apps.own.differs"))
+	differs := "portal.apps.own.differs"
+	if acc.DirectoryPassword {
+		differs = "portal.new.note.work"
+	}
+	p.Notes = append(p.Notes, p.T(differs))
 	return appOwnPage{newPage: p, App: p.appView(a), Rotate: a.Set != nil}, true
 }
 

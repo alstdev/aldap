@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"aldap/internal/api"
 	"aldap/internal/config"
@@ -198,10 +199,43 @@ func (d *daemon) portalMoving(v *vaultState) bool {
 	return false
 }
 
+// directoryPage reports whether a person without an own password signs in
+// to the user page with the password of the directory and a 2FA code
+// ([web.portal] password = "directory", SPEC §35.7): the value kept in the
+// store, else that of the configuration. While the settings cannot be read
+// the answer is no.
+func (v *vaultState) directoryPage() bool {
+	if v.pw == nil || v.own != nil {
+		return false
+	}
+	p, err := v.pw.Page()
+	return err == nil && p.Password == config.PortalPasswordDirectory
+}
+
+// transitionUntil returns the end of the transition period in which the
+// application of a profile takes the password of the directory (SPEC
+// §18.2); the zero time: none.
+func (v *vaultState) transitionUntil(name string, p *config.Profile) time.Time {
+	if !v.transitionApplies(p) {
+		return time.Time{}
+	}
+	return v.pw.Transition(name, p.Transition())
+}
+
+// transitionApplies reports whether an auth = "local" profile may have a
+// transition period: one with passwords of the application alone has none,
+// except while the page takes the password of the directory too (SPEC
+// §31.2, §35.7).
+func (v *vaultState) transitionApplies(p *config.Profile) bool {
+	return p.Password != config.PasswordPerProfile || v.directoryPage()
+}
+
 // transitionOf returns the first profile of the account whose transition
-// period is running (SPEC §18.2); nil when none is.
+// period opens the page to set the first own password (SPEC §18.2); nil
+// when none does. Where the page takes the password of the directory with
+// a code, no transition period concerns it (SPEC §35.7).
 func (u *portalUser) transitionOf(v *vaultState) *servedProfile {
-	if v.pw == nil {
+	if v.pw == nil || v.directoryPage() {
 		return nil
 	}
 	now := v.now()
@@ -233,7 +267,16 @@ func pageSettings(cfg *config.Config) vault.Page {
 	g := cfg.Vault.Generator
 	return vault.Page{Generator: vault.Generator{Kind: g.Kind, Words: g.Words, Length: g.Length},
 		OrgName: cfg.Web.Portal.OrgName, SupportContacts: cfg.Web.Portal.SupportContacts, TermsURL: cfg.Web.Portal.TermsURL,
-		SubtitleUK: cfg.Web.Portal.Subtitle.UK, SubtitleEN: cfg.Web.Portal.Subtitle.EN}
+		SubtitleUK: cfg.Web.Portal.Subtitle.UK, SubtitleEN: cfg.Web.Portal.Subtitle.EN, Password: pagePassword(cfg)}
+}
+
+// pagePassword is the password the configuration opens the user page with;
+// "" where there is no choice (outside vault mode, SPEC §35.7).
+func pagePassword(cfg *config.Config) string {
+	if cfg.Server.Mode != "vault" {
+		return ""
+	}
+	return cfg.Web.Portal.Password
 }
 
 // PortalInfo implements webapi.Portal.
@@ -249,7 +292,8 @@ func (c *controller) PortalInfo() (webapi.PortalInfo, error) {
 	}
 	texts := webapi.PortalInfo{OrgName: page.OrgName, SupportContacts: page.SupportContacts, TermsURL: page.TermsURL,
 		Subtitle: config.Subtitle{UK: page.SubtitleUK, EN: page.SubtitleEN}.Map()}
-	texts.DirectoryCode = d.cfg.DirectoryCodes()
+	directory := v.directoryPage()
+	texts.DirectoryCode = directory || d.cfg.DirectoryCodes()
 	texts.SelfEnroll = texts.DirectoryCode && d.cfg.Web.Portal.SelfEnrollOpen(v.now())
 	if v.pw == nil {
 		return texts, nil
@@ -267,7 +311,7 @@ func (c *controller) PortalInfo() (webapi.PortalInfo, error) {
 	info.Standalone = d.cfg.Server.Mode == "standalone"
 	now := v.now()
 	for _, sp := range d.profiles {
-		if sp.cfg.Auth != authLocal {
+		if sp.cfg.Auth != authLocal || directory {
 			continue
 		}
 		if t := v.pw.Transition(sp.name, sp.cfg.Transition()); !t.IsZero() && now.Before(t) {
@@ -507,10 +551,10 @@ func (c *controller) PortalAccess(key string, directoryPassword bool) bool {
 }
 
 // directoryPasswordOpens reports whether the password of the directory
-// with a 2FA code still opens the page for an account (SPEC §35.4): one of
-// its profiles checks codes, 2FA is connected and no own password was set.
+// with a 2FA code still opens the page for an account (SPEC §35.4, §35.7):
+// the page takes it, 2FA is connected and no own password was set.
 func (v *vaultState) directoryPasswordOpens(u *portalUser) bool {
-	if u.codeProfile() == nil {
+	if v.pageProfile(u) == nil {
 		return false
 	}
 	if enrolled, err := v.twofa.TOTPEnrolled(u.acct.Key()); err != nil || !enrolled {
@@ -524,7 +568,7 @@ func (v *vaultState) directoryPasswordOpens(u *portalUser) bool {
 	if role, _, err := v.consoleTOTP(u.acct.Key()); err != nil || role {
 		return false
 	}
-	if !u.local() {
+	if !u.local() && !v.directoryPage() {
 		return true
 	}
 	has, err := v.pw.Has(u.acct.Key())
@@ -604,6 +648,8 @@ func (v *vaultState) portalPasswords(u *portalUser, out *webapi.PortalAccount) e
 			return vaultAPIError(err)
 		}
 		out.PasswordBreached = f.Breached
+	} else {
+		out.CreatePassword = v.mayCreatePassword(u)
 	}
 	out.AppPasswords, err = portalApps(v, u)
 	return err
@@ -791,6 +837,12 @@ func (c *controller) PortalChangePassword(ctx context.Context, key, current, cod
 	v, u, err := c.portalSelf(key)
 	if err != nil {
 		return err
+	}
+	switch own, err := v.ownConfirms(key); {
+	case err != nil:
+		return err
+	case !own:
+		return c.createPassword(ctx, v, u, current, code, password)
 	}
 	confirm, err := portalConfirm(ctx, v, key, current, code)
 	if err != nil {

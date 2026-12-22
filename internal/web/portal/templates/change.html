@@ -1,8 +1,10 @@
 {{define "content"}}{{template "top" .}}
 <main class="column column-card">
-<h1>{{.T "portal.change.title"}}</h1>
+<h1>{{if .Create}}{{.T "portal.create.title"}}{{else}}{{.T "portal.change.title"}}{{end}}</h1>
 {{if .Error}}{{template "alert" .Error}}{{end}}
-<form class="single-form" method="post" action="{{.Action}}" data-once>
+{{if .Create}}<span>{{.T "portal.create.text"}}</span>
+<span>{{.T "portal.create.back"}}</span>
+{{end}}<form class="single-form" method="post" action="{{.Action}}" data-once>
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <div class="field">
 <label for="current">{{.T "portal.change.current"}}</label>

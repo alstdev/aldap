@@ -30,6 +30,8 @@ var spec211 = map[string]roleRule{
 	"POST users/{account}/link":    {operator, true},
 	"DELETE users/{account}/link":  {operator, true},
 	"DELETE users/{account}/totp":  {operator, true},
+	// Remove the own password (SPEC §35.7).
+	"DELETE users/{account}/password": {admin, true},
 	// The links for connecting 2FA (SPEC §35.4).
 	"POST users/{account}/totp-link":   {operator, true},
 	"DELETE users/{account}/totp-link": {operator, true},

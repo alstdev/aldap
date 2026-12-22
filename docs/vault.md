@@ -746,7 +746,9 @@ an account without an own password is refused (`no_local_password`).
 A value kept in the store wins over the configuration (`internal/vault`: `SetTransition`,
 `ResetTransition`; the panel sets it). While the settings of the store cannot be read there is no
 transition period. With `second_factor = "totp"` the transition period does not apply: a bind
-without a code is never accepted (`aldap check` warns).
+without a code is never accepted (`aldap check` warns). With `[web.portal] password = "directory"` it
+applies with a code, and to a profile with `password = "per_profile"` too
+([below](#the-user-page-with-the-password-of-the-directory)).
 
 ### Passwords of applications
 
@@ -807,6 +809,11 @@ CLI (`aldapctl user app-passwords`, `aldapctl user app-password-revoke <account>
 administrator revokes every password of applications of the account when the link is used; a
 change of the own password by the person keeps them. A block, a disabled entry and the state of
 access apply to every password of the account.
+
+With `[web.portal] password = "directory"` a person without an own password confirms each change with
+the password of the directory and a code, and the password of the application must differ from it (rule
+`directory_password`); an application of any `password` but `"main"` then works without an own
+password ([below](#the-user-page-with-the-password-of-the-directory)).
 
 Events: `app_password_set` (`kind`: `generated` or `own`) and `app_password_revoked` (`by`), each
 with the profile; neither carries a password or a hash.
@@ -1179,7 +1186,8 @@ these networks connects their own app to it. Keep the window short and the netwo
 `totp_self_enrolled` to a channel of `[notify]`.
 
 - `aldap check` refuses a window without networks, with a network of every address (`0.0.0.0/0`,
-  `::/0`) or without a profile that checks a code before the password of the directory. While the
+  `::/0`) or without a profile that checks a code before the password of the directory, unless
+  `[web.portal] password = "directory"`. While the
   window is open it warns, and so does «Overview» of the console; it warns too when no channel
   delivers `totp_self_enrolled`.
 - The person leaves the field of the code empty, connects the app and signs in again with a code. The
@@ -1200,6 +1208,51 @@ requests and the changes of the data of the person ([privacy.md](privacy.md)). I
 password is still set with a link or in the transition period; from then on the account signs in with
 it only. People with a role in the console sign in to the page this way in `proxy` only, with the app
 of their console link.
+
+#### The user page with the password of the directory
+
+`[web.portal] password` (SPEC §35.7) decides which password opens the user page in `vault`:
+
+| Value | A person without an own password |
+|---|---|
+| `"aldap"` (default) | sets one with a link or in the transition period; the password of the directory opens the page only for the people of a profile that checks a code before it (above) |
+| `"directory"` | signs in with the password of the directory and a code, whatever profile the account is in; the page offers an own password and never asks for one |
+
+The key is a setting of the console (group `portal`) and of `aldapctl settings set --set
+web.portal.password=…`; the value kept there wins over the file. `aldap check` refuses `"directory"`
+outside `vault`.
+
+With `"directory"`:
+
+- a person without 2FA connects it with a link or in the window of `self_enroll_until`. Outside the
+  window the password is not sent to the directory. This 2FA has no switch;
+- the person uses the whole page: passwords of applications, the state of access, the data requests.
+  Changes are confirmed with the password of the directory and a code: the code first, then one bind;
+- an own password, once created, is the only one the page takes, and the only one of the applications
+  with `password = "main"`. It must differ from the password of the directory;
+- people with a role in the console sign in with their own password and a code only
+  (`web_login_fail`, reason `console_role`);
+- the transition periods of the profiles do not concern the page. They concern the applications: until
+  `transition_until` an account without the password an application takes signs in there with the
+  password of the directory. This holds for `password = "per_profile"` too, and for
+  `second_factor = "totp"`, where the code goes with the password, is checked first and is used up;
+  `totp_reuse_window` does not apply to such a sign-in, because it would keep a value derived from
+  the password.
+
+Removing an own password returns the person to the password of the directory:
+`aldapctl user password-remove <account>` or «Remove the password» on the card of the user (role
+`admin`), while `"directory"` is in force. The web sessions of the account end, the passwords of
+applications stay, and the event is `password_removed`. A removed password cannot be restored. The
+person cannot do it, and an account with a role in the console keeps its password (`403`).
+
+Changing the value deletes nothing. Back at `"aldap"` own passwords open the page as before, and people
+without one need a link or a transition period again.
+
+**The risk.** Whoever knows the password of the directory of a person without an own password and has
+the 2FA of that person can create a password for an application in that person's name, and it works
+until it is revoked, also after the password of the directory is changed. `aldap check`, the console
+and `aldapctl` say so when the value is chosen. After a leak revoke the passwords of applications of
+the account as well.
 
 ### NT hash
 

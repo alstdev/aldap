@@ -250,6 +250,7 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
 | `POST users/{account}/block`, `DELETE users/{account}/block` | operator | yes |
 | `POST users/{account}/link`, `DELETE users/{account}/link` | operator | yes |
 | `DELETE users/{account}/totp` | operator | yes |
+| `DELETE users/{account}/password` | admin | yes |
 | `POST users/{account}/totp-link`, `DELETE users/{account}/totp-link` | operator | yes |
 | `DELETE users/{account}/app-passwords`, `DELETE users/{account}/app-passwords/{profile}` | operator | yes |
 | `POST users/{account}/require-change` | operator | yes |
@@ -362,6 +363,11 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
   in the console. The card (`GET users/{account}`) marks each password: `password` and each entry
   of `app_passwords` have `breached` and `required` (`admin`, `breached` or `separator`), and
   `console_password` has the same marks for the console password.
+- `DELETE users/{account}/password` removes the own password, as `DELETE
+  /v1/users/{account}/password` (SPEC §35.7): `204`; `400` unless the user page takes the password of
+  the directory, `403 forbidden` for an account with a role in the console, `404` when the account
+  has no own password. The card has `password_removable` where it is possible. Event
+  `password_removed`; every web session of the account ends.
 - `GET inactivity` (`account`, `kind`, `state`, `profile`, `within`) is the lock for inactivity as
   `GET /v1/inactivity` gives it (SPEC §34.3); `409 not_vault` outside `server.mode = "vault"` or
   `"standalone"`. `GET overview` has `inactivity` with `soon` and `locked` while a rule is in
@@ -420,18 +426,19 @@ back to the configuration. Everything is checked before anything is written.
 | password policy (`min_length`, `max_length`, `require_upper`, `require_lower`, `require_digit`, `require_symbol`, `ascii_only`, `deny_username`, `history`) | `policy` | `vault` |
 | lifetime of new links, seconds (5 minutes to 72 hours) | `link_ttl_s` | both, with `[store]` |
 | end of the transition period of a profile | `PUT`/`DELETE apps/{profile}/transition` | `vault` |
-| user page: password generator (`kind`, `words`, `length`), name of the organization (`org_name`), the line under it by language (`subtitle_uk`, `subtitle_en`), support contacts (`support_contacts`), address of the terms of use (`terms_url`) | `page` | `vault` |
+| user page: password generator (`kind`, `words`, `length`), name of the organization (`org_name`), the line under it by language (`subtitle_uk`, `subtitle_en`), support contacts (`support_contacts`), address of the terms of use (`terms_url`), the password that opens the page (`password`: `aldap` or `directory`, absent outside `vault`; SPEC §35.7) | `page` | `vault` |
 | personal data: name of the data controller (`controller_name`), contact for questions about personal data (`contact`), the terms in days and `mass_guard` (`days`, keyed as in `[privacy]`) | `privacy` | `vault`, `standalone`, `proxy` with the personal data section |
 
 - Stored values are kept in the store and survive a restart. They take precedence over the
   configuration file only while their group is in `[web.admin] console_edit` and
   `console_read_only` is off (SPEC §32.11): `portal` (organization name, subtitle, contacts,
-  terms of use), `policy`, `generator`, `link` and `privacy`. `editable` lists the groups that
+  terms of use, the password of the page), `policy`, `generator`, `link` and `privacy`. `editable` lists the groups that
   apply now. A `PUT settings` that changes a value of another group answers `403 not_allowed`
   and names the setting; the stored values of the other groups are kept as they are.
 - A change emits `settings_changed` with the names of the changed values (`vault.policy.<name>`,
   `vault.link.ttl`, `vault.generator.<name>`, `web.portal.org_name`, `web.portal.subtitle.uk`,
-  `web.portal.subtitle.en`, `web.portal.support_contacts`, `web.portal.terms_url`) and the
+  `web.portal.subtitle.en`, `web.portal.support_contacts`, `web.portal.terms_url`,
+  `web.portal.password`) and the
   administrator; the values themselves are not in the event.
 - The texts of the page are plain text: `org_name`, `subtitle_uk` and `subtitle_en` at most 128
   characters on one line,
@@ -892,6 +899,16 @@ Sign-in:
   is `404 not_found`. It ends when 2FA is reset or an own
   password is set. In `vault` an account with a role in the panel does not sign in this way
   (`web_login_fail` with reason `console_role`).
+- With `[web.portal] password = "directory"` (SPEC §35.7, `vault`) every account without an own
+  password and without a role in the panel signs in this way, whatever its profiles. The session has
+  `whole_page` and `personal_data`: every call exists for it but `totp/start` and `totp/confirm`
+  (`404`). No transition period leads to the step `set_password`: `GET account` has
+  `create_password` when an application of the account takes own passwords, and `password/change`
+  then creates the first one. `password/change`, `app-passwords/*` and `requests/{id}/copy` are
+  confirmed with the password of the directory and a code: the code first, then one bind;
+  `503 directory_unavailable` when the directory does not answer. A new password equal to that
+  password is `400 policy` with the rule `directory_password`. A change of the setting applies to
+  open sessions at the next call.
 - A code typed with an own password is checked in the same call: a wrong one is the same
   `401 invalid_credentials`, a right one needs no `login/code`.
 - `connect_app`: while the window of `[web.portal] self_enroll_until` is open, such an account
@@ -1005,7 +1022,8 @@ Passwords of applications (SPEC §31.4):
 
 - `GET account` has `app_passwords`: the applications of the person whose profile has
   `password` ≠ `"main"` and `auth = "local"`, in the order of the configuration, each with its
-  title, `mode` (`generated` or `own`), `only` (`password = "per_profile"`) and the times the
+  title, `mode` (`generated` or `own`), `only` (`password = "per_profile"`, or the person has no own
+  password) and the times the
   password was set and last used. Never a password or a hash.
 - `GET account` has `locks`: the active locks of the account, each with `scope` (`app` with
   `profile` and `title`, `all` or `directory`) and `until` (SPEC §38.3). Never the addresses, the

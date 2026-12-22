@@ -143,7 +143,9 @@ type UserSignIn struct {
 	// StepSetPassword or StepConnectApp.
 	Step string
 	// DirectoryPassword: the password of the directory and a 2FA code
-	// opened the session; it has no calls of own passwords (SPEC §35.4).
+	// opened the session; it has no calls of own passwords (SPEC §35.4),
+	// except while the page takes that password from everyone
+	// (PortalDirectoryPage).
 	DirectoryPassword bool
 	// Required marks a password that must be changed (SPEC §26.3): the
 	// session sets a new one before anything else, after the code when
@@ -184,8 +186,11 @@ type PortalAccount struct {
 	TOTP       bool   `json:"totp"`
 	TOTPOrigin string `json:"totp_origin,omitempty"`
 	// DirectoryPassword: the person signed in with the password of the
-	// directory; the page has no own passwords for them.
+	// directory; there is no own password to show or change.
 	DirectoryPassword bool `json:"directory_password"`
+	// CreatePassword: the page offers to create an own password; nothing
+	// waits for it (SPEC §35.7).
+	CreatePassword bool `json:"create_password,omitempty"`
 	// Console reports an account with a role in the console: its 2FA is
 	// connected only with a link from an administrator (SPEC §32.1).
 	Console bool `json:"console"`
@@ -249,6 +254,10 @@ type Portal interface {
 	// the directory is checked before the directory is asked; one typed
 	// with an own password is left to PortalCode (Step is StepTOTP).
 	PortalSignIn(ctx context.Context, in UserCredentials) (UserSignIn, error)
+	// PortalDirectoryPage reports whether the page takes the password of
+	// the directory with a 2FA code from every person without an own
+	// password ([web.portal] password = "directory", SPEC §35.7).
+	PortalDirectoryPage() bool
 	// PortalCode checks a 2FA code of the account.
 	PortalCode(key, code string) (bool, error)
 	// PortalAccess reports whether the account may use the page now: it
@@ -351,8 +360,13 @@ type PortalSession struct {
 	// breached passwords); absent for one that breaks the policy.
 	Cause string `json:"cause,omitempty"`
 	// DirectoryPassword marks a session opened with the password of the
-	// directory and a 2FA code: the calls of own passwords answer 404.
+	// directory and a 2FA code: unless WholePage is set the calls of own
+	// passwords answer 404.
 	DirectoryPassword bool `json:"directory_password,omitempty"`
+	// WholePage: the session opens every section of the page; false for
+	// the password of the directory where the page takes it only from the
+	// people of applications that ask for a code before it (SPEC §35.4).
+	WholePage bool `json:"whole_page,omitempty"`
 	// PersonalData: the session makes the calls of the personal data
 	// section (requests and copies of data).
 	PersonalData bool `json:"personal_data,omitempty"`
@@ -456,15 +470,23 @@ func bounded(password string) string {
 
 // personalData reports whether a session of the user page makes the calls
 // of the personal data section: where people have own passwords the
-// password of the directory opens the state of the 2FA alone (SPEC §35.4).
+// password of the directory opens the state of the 2FA alone (SPEC §35.4),
+// unless the page takes it from everyone (SPEC §35.7).
 func (s *Server) personalData(sess *session) bool {
-	return s.section() != nil && (!sess.dirPassword || !s.ownPasswords())
+	return s.section() != nil && (!s.ownPasswords() || s.wholePage(sess))
+}
+
+// wholePage reports whether a session opens every section of the user
+// page: an own password opened it, or the page takes the password of the
+// directory from everyone (SPEC §35.7).
+func (s *Server) wholePage(sess *session) bool {
+	return !sess.dirPassword || s.o.Portal != nil && s.o.Portal.PortalDirectoryPage()
 }
 
 func (s *Server) portalSession(sess *session) PortalSession {
 	required := sess.required && sess.step == StepSetPassword
 	out := PortalSession{Account: sess.account, Step: sess.step, Required: required, DirectoryPassword: sess.dirPassword,
-		PersonalData: s.personalData(sess), Expires: s.sessions.expiry(sess).UTC()}
+		WholePage: s.wholePage(sess), PersonalData: s.personalData(sess), Expires: s.sessions.expiry(sess).UTC()}
 	if required {
 		out.Cause = sess.cause
 		out.Expired = sess.cause == CauseExpired

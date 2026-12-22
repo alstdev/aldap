@@ -103,6 +103,7 @@ func (p *userPage) ownPassword(card *core.UserCard) {
 	if p.mayRequire() && marks.Required == "" {
 		p.RequireMain = requireHref(p.Href, core.AgeKindMain, "")
 	}
+	p.RemovePassword = card.PasswordRemovable && p.Admin()
 }
 
 // requireConfirm fills the confirmation of «Require a change» the

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.68.0]
+- Stage 36f: the user page of `vault` with the password of the directory (SPEC §35.7). `[web.portal] password = "directory"` (default `"aldap"`, nothing changes) lets a person without an own password sign in to the user page with the password of the directory and a 2FA code and use the whole page: passwords of applications, the state of access, the data requests. An own password is offered, never asked for; once created it is the only one the page takes. People with a role in the console sign in with their own password only. The key is also in «Settings» and in `aldapctl settings set`.
+- With `"directory"` changes are confirmed with the password of the directory and a code: the code first, then one bind, and the password is kept nowhere. A new password must differ from it (policy rule `directory_password`).
+- With `"directory"` the transition period of an application also works with `password = "per_profile"` and, together with a code, with `second_factor = "totp"`. The page of an application counts the people without the password it asks for.
+- An administrator removes the own password of a person in the console, with `aldapctl user password-remove` or `DELETE /v1/users/{account}/password`, while `"directory"` is in force; the event is `password_removed`. It cannot be undone and is not possible for an account with a role in the console.
+- `aldap check`, the console and `aldapctl` tell the risk of `"directory"`: whoever has the password of the directory and the 2FA of a person can create a password of an application in that person's name.
+- API of the user page: `whole_page` of the session and of the account, `create_password` of the account.
+
 ## [0.67.0]
 - Stage 36e: the section of personal data in `proxy` (SPEC §27.1, §35.5). It works while a profile checks a 2FA code before the password of the directory: the data processing notice with «I have read it», the requests, the copy of data, the planned deletion, the journal of data breaches, the register of processing and «Compliance», in the console, in `aldapctl privacy` and in `/v1/privacy`. The other deployments of `proxy` do not change; `[privacy]` is accepted in full there only with such a profile.
 - A person signed in with the password of the directory sees the data requests and the changes of the data in `proxy`, and downloads the copy of data with that password and a 2FA code. When the directory does not answer, the copy waits.

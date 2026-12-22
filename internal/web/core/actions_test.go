@@ -47,6 +47,13 @@ func TestClient_ActionCalls(t *testing.T) {
 			func(c *Client) (any, error) { return c.AdminUserTOTPLink(ctx, browser, dn) }, wantLink},
 		{"totp link revoke", http.MethodDelete, "users/" + dnPath + "/totp-link", ``, ``,
 			func(c *Client) (any, error) { return nil, c.AdminUserTOTPLinkRevoke(ctx, browser, dn) }, nil},
+		{"password remove", http.MethodDelete, "users/" + dnPath + "/password", ``, ``,
+			func(c *Client) (any, error) { return nil, c.AdminPasswordRemove(ctx, browser, dn) }, nil},
+		{"settings of the password of the page", http.MethodPut, "settings", `{"page":{"generator":{},"password":"directory"}}`,
+			`{"mode":"vault","link":{"configured_s":1800,"stored_s":null,"effective_s":1800,"min_s":300,"max_s":86400}}`,
+			func(c *Client) (any, error) {
+				return c.AdminSettingsPut(ctx, browser, SettingsUpdate{Page: &UserPageOverride{Password: ptrTo(PagePasswordDirectory)}})
+			}, Settings{Mode: ModeVault, Link: LinkSettings{ConfiguredS: 1800, EffectiveS: 1800, MinS: 300, MaxS: 86400}}},
 		{"totp reset", http.MethodDelete, "users/" + dnPath + "/totp", ``, ``,
 			func(c *Client) (any, error) { return nil, c.AdminTOTPReset(ctx, browser, dn) }, nil},
 		{"app passwords revoke", http.MethodDelete, "users/" + dnPath + "/app-passwords", ``, `{"revoked":2}`,

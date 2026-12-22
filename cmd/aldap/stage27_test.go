@@ -464,6 +464,10 @@ const kovalOwn = "S3CR3T-koval-Own-Passw0rd-27"
 
 var reRemoveKey = regexp.MustCompile(`href="(/keys/remove\?key=[^"]+)"`)
 
+// tBadge is a value the user page must not show. The space keeps it out of
+// the random base64url tokens of the forms.
+const tBadge = "Gate B-7"
+
 // TestStage27_SelfService is TESTING 115 on the user page of a real
 // standalone core (SPEC §25.5, §25.6): a person adds and removes an own
 // SSH key and changes a field marked «the user changes it», each with
@@ -495,7 +499,7 @@ token_file = %q
 		"type": {"string"}}), http.StatusSeeOther)
 	tree := p.must("directory", p.do(http.MethodGet, "/directory", nil), http.StatusOK)
 	p.must("user", p.post("/directory/user/new", url.Values{"unit": {unitOf(t, tree.body, "people")}, "uid": {"o.koval"}, "sn": {"Koval"},
-		"state": {"enabled"}, "f-room": {"12B"}, "f-badge": {"B-7"}}), http.StatusSeeOther)
+		"state": {"enabled"}, "f-room": {"12B"}, "f-badge": {tBadge}}), http.StatusSeeOther)
 	dir := p.r.d.state.vault.dir
 	entry := func() directory.User {
 		t.Helper()
@@ -528,8 +532,8 @@ token_file = %q
 			t.Fatalf("the account page lacks %q:\n%s", want, account.body)
 		}
 	}
-	if strings.Contains(account.body, "B-7") {
-		t.Error("the account page shows a field the person does not change")
+	if i := strings.Index(account.body, tBadge); i >= 0 {
+		t.Errorf("the account page shows a field the person does not change: …%s…", account.body[max(0, i-80):min(len(account.body), i+80)])
 	}
 
 	// The changes ask for the code once the app is connected.
@@ -616,7 +620,7 @@ token_file = %q
 	if saved.status != http.StatusSeeOther || saved.location != "/?notice=details" {
 		t.Fatalf("saving the details: %d %q\n%s", saved.status, saved.location, saved.body)
 	}
-	if e = entry(); !slices.Equal(e.Fields["room"], []string{"14A"}) || !slices.Equal(e.Fields["badge"], []string{"B-7"}) {
+	if e = entry(); !slices.Equal(e.Fields["room"], []string{"14A"}) || !slices.Equal(e.Fields["badge"], []string{tBadge}) {
 		t.Fatalf("the fields of the entry: %v", e.Fields)
 	}
 	lastBy("the details", "room")
@@ -625,7 +629,7 @@ token_file = %q
 	// page sends.
 	key := ownKey(t, p.r, "o.koval")
 	err = p.r.controller().PortalDetails(context.Background(), key, kovalOwn, code(), map[string][]string{"badge": {"B-8"}}, nil)
-	if !errors.Is(err, directory.ErrInvalid) || !slices.Equal(entry().Fields["badge"], []string{"B-7"}) {
+	if !errors.Is(err, directory.ErrInvalid) || !slices.Equal(entry().Fields["badge"], []string{tBadge}) {
 		t.Fatalf("a field of administrators: %v", err)
 	}
 

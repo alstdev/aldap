@@ -37,6 +37,9 @@ const (
 	// RuleMainPassword refuses a password of an application that is the
 	// own password.
 	RuleMainPassword = "main_password"
+	// RuleDirectoryPassword refuses a new password that is the password
+	// of the directory.
+	RuleDirectoryPassword = "directory_password"
 )
 
 // PortalInfo is what the user page shows before a session exists.
@@ -92,8 +95,10 @@ type PortalSession struct {
 	Cause   string    `json:"cause,omitempty"`
 	Expires time.Time `json:"expires"`
 	// DirectoryPassword marks a session the password of the directory
-	// opened: it has no pages of own passwords.
+	// opened: without WholePage it has no pages of own passwords.
 	DirectoryPassword bool `json:"directory_password,omitempty"`
+	// WholePage: the session opens every section of the page.
+	WholePage bool `json:"whole_page,omitempty"`
 	// PersonalData: the session has the pages of the personal data
 	// section.
 	PersonalData bool `json:"personal_data,omitempty"`
@@ -141,6 +146,8 @@ type PortalAccount struct {
 	// DirectoryPassword: the person signed in with the password of the
 	// directory and has no own password here.
 	DirectoryPassword bool `json:"directory_password"`
+	// CreatePassword: the page offers to create an own password.
+	CreatePassword bool `json:"create_password,omitempty"`
 	// Console reports an account with a role in the admin console: its
 	// app is connected only with a link from an administrator.
 	Console bool `json:"console"`

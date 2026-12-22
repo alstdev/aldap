@@ -20,6 +20,8 @@ const (
 	pathUserLink   = "/users/link"
 	pathLinkRevoke = "/users/link/revoke"
 	pathTOTPReset  = "/users/app/disconnect"
+	// pathPasswordRemove removes the own password of an account.
+	pathPasswordRemove = "/users/password/remove"
 	// pathTOTPLink creates a link for connecting 2FA, pathTOTPLinkRevoke
 	// cancels it (SPEC §35.4).
 	pathTOTPLink       = "/users/app/link"
@@ -43,7 +45,7 @@ const (
 // doneKeys are the messages a page shows after an action led to it.
 var doneKeys = map[string]string{
 	"blocked": "done.blocked", "unblocked": "done.unblocked", "unlocked": "done.unlocked",
-	"link-canceled": "done.link_canceled", "app-disconnected": "done.app_disconnected",
+	"link-canceled": "done.link_canceled", "app-disconnected": "done.app_disconnected", "password-removed": "done.password_removed",
 	"app-password-revoked": "done.app_password_revoked", "app-passwords-revoked": "done.app_passwords_revoked",
 	"approved": "done.approved", "rejected": "done.rejected", "transition": "done.transition", "saved": "done.saved",
 	"change-required": "done.change_required", "capture": "done.capture", "access-restored": "done.access_restored",

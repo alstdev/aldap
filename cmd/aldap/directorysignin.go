@@ -33,6 +33,21 @@ func (u *portalUser) codeProfile() *servedProfile {
 	return nil
 }
 
+// pageProfile returns the profile whose directory checks the password an
+// account without an own password signs in to the page with: the first one
+// that checks a 2FA code before that password; where the page takes the
+// password of the directory from everyone (SPEC §35.7), else the first one
+// of the account. nil: the page does not take that password.
+func (v *vaultState) pageProfile(u *portalUser) *servedProfile {
+	if sp := u.codeProfile(); sp != nil {
+		return sp
+	}
+	if v.directoryPage() && len(u.profiles) > 0 {
+		return u.profiles[0]
+	}
+	return nil
+}
+
 // local reports a profile with own passwords among those of the account.
 func (u *portalUser) local() bool {
 	for _, sp := range u.profiles {
@@ -46,12 +61,13 @@ func (u *portalUser) local() bool {
 // takesOwnPassword reports whether the page checks an own password of the
 // account: not in proxy, and not for a person whose every application
 // asks the directory, unless the person has a role in the console (SPEC
-// §32.5).
+// §32.5) or the page is set to the password of the directory: there an
+// own password, once set, is the only one (SPEC §35.7).
 func (v *vaultState) takesOwnPassword(u *portalUser) (bool, error) {
 	if v.pw == nil {
 		return false, nil
 	}
-	if u.codeProfile() == nil || u.local() {
+	if u.codeProfile() == nil || u.local() || v.directoryPage() {
 		return true, nil
 	}
 	role, _, err := v.consoleTOTP(u.acct.Key())
@@ -69,8 +85,9 @@ func (v *vaultState) refuseHashed(ctx context.Context, password, reason string) 
 
 // directorySignIn is the sign-in of an account without an own password.
 // While a transition period runs the session sets the own password (SPEC
-// §18.2); a person of a profile that checks a 2FA code signs in with one,
-// or, in the window of self_enroll_until, connects 2FA. In any other case
+// §18.2); a person whose password of the directory opens the page with a
+// 2FA code (pageProfile) signs in with one, or, in the window of
+// self_enroll_until, connects 2FA. In any other case
 // the password is not sent to the directory. A wrong code and a refused
 // password count towards the locks of the account key (SPEC §38.1).
 func (c *controller) directorySignIn(ctx context.Context, d *daemon, v *vaultState, u *portalUser, in webapi.UserCredentials, page *ratelimit.Policy, key string) (webapi.UserSignIn, error) {
@@ -85,10 +102,10 @@ func (c *controller) directorySignIn(ctx context.Context, d *daemon, v *vaultSta
 	if err != nil {
 		return webapi.UserSignIn{}, err
 	}
-	codes, transition := u.codeProfile(), u.transitionOf(v)
+	codes, transition := v.pageProfile(u), u.transitionOf(v)
 	var res webapi.UserSignIn
 	switch {
-	case role != "" && v.pw != nil && codes != nil && transition == nil:
+	case role != "" && v.pw != nil && transition == nil && (codes != nil || v.directoryPage()):
 		// Where people have own passwords, a person with a role in the
 		// console signs in with theirs only (SPEC §35.7).
 		return v.refuseHashed(ctx, in.Password, webapi.ReasonConsoleRole)
@@ -248,7 +265,7 @@ func (c *controller) selfEnrolAccount(key string, addr netip.Addr) (*vaultState,
 		return nil, nil, err
 	}
 	d := c.daemon()
-	if u.codeProfile() == nil || !d.selfEnrolFrom(v, addr) {
+	if v.pageProfile(u) == nil || !d.selfEnrolFrom(v, addr) {
 		return nil, nil, webapi.ErrRefused
 	}
 	role, err := d.panelRole(&u.acct)
@@ -261,6 +278,12 @@ func (c *controller) selfEnrolAccount(key string, addr netip.Addr) (*vaultState,
 		return nil, nil, vaultAPIError(err)
 	case role != "", enrolled:
 		return nil, nil, webapi.ErrRefused
+	}
+	switch own, err := v.ownConfirms(key); {
+	case err != nil:
+		return nil, nil, err
+	case own && v.directoryPage():
+		return nil, nil, webapi.ErrRefused // an own password was set meanwhile
 	}
 	return v, u, nil
 }
@@ -311,7 +334,7 @@ func (c *controller) PortalEnrolConfirm(key, code string, addr netip.Addr) error
 	}
 	c.selfTOTP.drop(key)
 	c.daemon().state.Emit(events.Event{Event: events.TOTPSelfEnrolled, Level: events.LevelMedium, Account: acct.Name, ClientIP: addr.String(),
-		Data: map[string]any{"profile": u.codeProfile().name}})
+		Data: map[string]any{"profile": v.pageProfile(u).name}})
 	return nil
 }
 

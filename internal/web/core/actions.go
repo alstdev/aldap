@@ -82,6 +82,12 @@ func (c *Client) AdminUserTOTPLinkRevoke(ctx context.Context, who Caller, accoun
 	return c.do(ctx, who, http.MethodDelete, adminPrefix+"users/"+seg(account)+"/totp-link", nil, nil)
 }
 
+// AdminPasswordRemove removes the own password of an account: the person
+// signs in to the user page with the password of the directory again.
+func (c *Client) AdminPasswordRemove(ctx context.Context, who Caller, account string) error {
+	return c.do(ctx, who, http.MethodDelete, adminPrefix+"users/"+seg(account)+"/password", nil, nil)
+}
+
 // AdminTOTPReset disconnects the 2FA an account uses for applications.
 func (c *Client) AdminTOTPReset(ctx context.Context, who Caller, account string) error {
 	return c.do(ctx, who, http.MethodDelete, adminPrefix+"users/"+seg(account)+"/totp", nil, nil)

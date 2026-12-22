@@ -419,11 +419,24 @@ func stepPath(step string) string {
 // directoryPaths are the pages of a session the password of the directory
 // opened, and dataPaths those of the personal data section, which it has
 // where nobody has an own password; every other page belongs to own
-// passwords and does not exist for it (SPEC §35.4, §35.5).
+// passwords and does not exist for it (SPEC §35.4, §35.5). A session with
+// the whole page (SPEC §35.7) lacks only the page that connects 2FA: it is
+// connected, or there would be no session.
 var (
 	directoryPaths = map[string]bool{pathHome: true, pathMerged: true, pathNoticeStep: true}
 	dataPaths      = map[string]bool{pathRequestNew: true, pathRequest: true, pathCopy: true}
 )
+
+// opens reports whether the page at path exists for a session.
+func opens(sess core.PortalSession, path string) bool {
+	switch {
+	case !sess.DirectoryPassword:
+		return true
+	case sess.WholePage:
+		return path != pathApp
+	}
+	return directoryPaths[path] || sess.PersonalData && dataPaths[path]
+}
 
 // session returns the caller of a browser whose session waits for one of
 // steps. Without a session it sends the browser to the sign-in page; with one
@@ -440,8 +453,7 @@ func (h *Handler) session(w http.ResponseWriter, r *http.Request, steps ...strin
 		h.refused(w, r, err)
 		return who, sess, false
 	}
-	path := r.URL.Path
-	if sess.DirectoryPassword && !directoryPaths[path] && (!sess.PersonalData || !dataPaths[path]) {
+	if !opens(sess, r.URL.Path) {
 		h.Fail(w, r, http.StatusNotFound)
 		return who, sess, false
 	}

@@ -66,6 +66,9 @@ type newPage struct {
 	// found in the list of breached passwords or it does not meet the
 	// password rules.
 	Why string
+	// Create marks the page of a change as that of the first own password
+	// of a person who signs in with the password of the directory.
+	Create bool
 	// view is the template of the page: the new password or its change.
 	view string
 }
@@ -279,7 +282,7 @@ func (p *newPage) typed(r *http.Request) (string, bool) {
 var refusalKeys = map[string]string{
 	core.RuleEncoding: "portal.new.error.encoding", core.RuleUsername: "portal.new.error.username", core.RuleSeparator: "portal.new.error.separator",
 	core.RuleBreached: "portal.new.error.breached", core.RuleHistory: "portal.new.error.history",
-	core.RuleMainPassword: "portal.apps.own.error_main",
+	core.RuleMainPassword: "portal.apps.own.error_main", core.RuleDirectoryPassword: "portal.new.error.work",
 }
 
 // policyRefused shows the «New password» page again after the core
@@ -316,7 +319,8 @@ func (p *newPage) refusedBy(err error) {
 		p.Error = p.N("portal.new.error.max_length", p.info.Policy.MaxLength)
 	default:
 		p.Error = p.T("portal.new.error.refused")
-		for _, name := range []string{core.RuleEncoding, core.RuleUsername, core.RuleSeparator, core.RuleBreached, core.RuleHistory, core.RuleMainPassword} {
+		for _, name := range []string{core.RuleEncoding, core.RuleUsername, core.RuleSeparator, core.RuleBreached, core.RuleHistory, core.RuleMainPassword,
+			core.RuleDirectoryPassword} {
 			if broken[name] {
 				p.Error = p.T(refusalKeys[name])
 				break
@@ -405,22 +409,34 @@ func (h *Handler) newPassword(w http.ResponseWriter, r *http.Request) {
 }
 
 // changeOf builds the page of a change of the password for a signed-in
-// account. ok is false when the answer is written.
+// account, or of the first own password where the page offers one. ok is
+// false when the answer is written.
 func (h *Handler) changeOf(w http.ResponseWriter, r *http.Request, who core.Caller) (newPage, bool) {
 	acc, err := h.core.PortalAccount(r.Context(), who)
 	if err != nil {
 		h.refused(w, r, err)
 		return newPage{}, false
 	}
-	base := h.start(w, r, "portal.change.title")
+	if acc.DirectoryPassword && !acc.CreatePassword {
+		h.Fail(w, r, http.StatusNotFound)
+		return newPage{}, false
+	}
+	title := "portal.change.title"
+	if acc.DirectoryPassword {
+		title = "portal.create.title"
+	}
+	base := h.start(w, r, title)
 	if !base.ready {
 		h.Fail(w, r, http.StatusServiceUnavailable)
 		return newPage{}, false
 	}
 	base.CSRF = who.CSRF
 	p := h.buildNew(base, pathChange, acc.Account, "")
-	p.setTitle(p.T("portal.change.title"))
+	p.setTitle(p.T(title))
 	p.Back, p.TOTP, p.view = pathChange, acc.TOTP, "change"
+	if p.Create = acc.DirectoryPassword; p.Create {
+		p.Notes = append(p.Notes, p.T("portal.new.note.work"))
+	}
 	return p, true
 }
 

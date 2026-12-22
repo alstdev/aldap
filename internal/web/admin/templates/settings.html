@@ -16,6 +16,7 @@
 {{range .Options}}<label class="choice"><input type="radio" name="{{$name}}" value="{{.Value}}"{{if .Checked}} checked{{end}}> {{.Label}}</label>
 {{end}}</div>
 {{if .Error}}<span class="field-error">{{.Error}}</span>{{end}}
+{{if .Warning}}<span class="setting-warn">{{template "icon-warning"}}<span>{{.Warning}}</span></span>{{end}}
 </fieldset>
 {{else if eq .Kind "fixed"}}<div class="setting-text"><span class="strong">{{.Label}}</span><span class="small muted">{{.Hint}}</span>{{template "setting-origin" .}}</div>
 <div class="setting-input"><span>{{.Value}}</span></div>

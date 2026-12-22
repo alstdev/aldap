@@ -197,6 +197,22 @@ func (s *Server) handleUserTOTPLinkRevoke(w http.ResponseWriter, r *http.Request
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (s *Server) handleUserPasswordRemove(w http.ResponseWriter, r *http.Request, c *call) {
+	v, ok := s.vault(w)
+	if !ok {
+		return
+	}
+	account, ok := accountParam(w, r)
+	if !ok {
+		return
+	}
+	if err := v.UserPasswordRemove(r.Context(), account, c.token); err != nil {
+		vaultError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) handleUserTOTPReset(w http.ResponseWriter, r *http.Request, c *call) {
 	v, ok := s.vault(w)
 	if !ok {

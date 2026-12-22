@@ -18,7 +18,7 @@ type PortalAppPassword struct {
 	// once) or own (chosen by the person).
 	Mode string `json:"mode"`
 	// Only: the application takes only this password, not the own one
-	// (password = "per_profile").
+	// (password = "per_profile"), or the person has no own password.
 	Only bool `json:"only"`
 	// Set is when the password was set; absent without one.
 	Set *time.Time `json:"set,omitempty"`
@@ -35,8 +35,8 @@ type PortalAppPassword struct {
 }
 
 // PortalAppPasswords is the part of Portal for the passwords of
-// applications. Every call is confirmed with the current own password
-// and, with 2FA, a code: ErrPassword and ErrCode as in
+// applications. Every call is confirmed with the password the person signs
+// in to the page with and, with 2FA, a code: ErrPassword and ErrCode as in
 // PortalChangePassword; api.ErrNotFound for a profile that is not one of
 // the person's applications with a password of its own; the code is used
 // up only for a change that is made.

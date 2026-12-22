@@ -69,6 +69,11 @@ func (c *client) UserTOTPReset(ctx context.Context, account string) error {
 	return c.sendJSON(ctx, http.MethodDelete, "/v1/users/"+url.PathEscape(account)+"/totp", nil, nil)
 }
 
+// UserPasswordRemove removes the own password of an account.
+func (c *client) UserPasswordRemove(ctx context.Context, account string) error {
+	return c.sendJSON(ctx, http.MethodDelete, "/v1/users/"+url.PathEscape(account)+"/password", nil, nil)
+}
+
 func (c *client) UserLinkRevoke(ctx context.Context, account string) error {
 	return c.sendJSON(ctx, http.MethodDelete, "/v1/users/"+url.PathEscape(account)+"/link", nil, nil)
 }
@@ -283,6 +288,24 @@ func cmdUserTOTPReset(s *session, args []string) error {
 		return err
 	}
 	fmt.Fprintf(s.out(), "2FA of %s disconnected\n", args[0])
+	return nil
+}
+
+// cmdUserPasswordRemove removes the own password of an account: the person
+// signs in to the user page with the password of the directory again (SPEC
+// §35.7). The removed password cannot be restored.
+func cmdUserPasswordRemove(s *session, args []string) error {
+	c, err := s.client()
+	if err != nil {
+		return err
+	}
+	if err := s.confirm("remove the own password of " + args[0] + " (it cannot be restored)"); err != nil {
+		return err
+	}
+	if err := c.UserPasswordRemove(s.ctx(), args[0]); err != nil {
+		return err
+	}
+	fmt.Fprintf(s.out(), "own password of %s removed\n", args[0])
 	return nil
 }
 

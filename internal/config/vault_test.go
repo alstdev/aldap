@@ -67,6 +67,7 @@ func TestValidate_VaultRules(t *testing.T) {
 		{"password_without_local", withProfile("password = \"main_or_per_profile\"\n"), "profile.app.password", "needs auth = local"},
 		{"per_profile_with_transition", vaultLocal("password = \"per_profile\"\ntransition_until = \"2027-03-01T00:00:00Z\"\n"),
 			"profile.app.transition_until", "per_profile refuses"},
+		{"page_password_unknown", testVaultMode + "[web.portal]\npassword = \"ldap\"\n", "web.portal.password", "not one of"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -146,7 +147,7 @@ func TestValidate_VaultValid(t *testing.T) {
 	if !reflect.DeepEqual(c.Vault, want) {
 		t.Errorf("defaults = %+v, want %+v (SPEC §18.3-§18.6)", c.Vault, want)
 	}
-	if got, want := c.Web.Portal, (WebPortal{SessionIdle: Duration(10 * time.Minute), SessionMax: Duration(time.Hour)}); !reflect.DeepEqual(got, want) {
+	if got, want := c.Web.Portal, (WebPortal{SessionIdle: Duration(10 * time.Minute), SessionMax: Duration(time.Hour), Password: PortalPasswordAldap}); !reflect.DeepEqual(got, want) {
 		t.Errorf("[web.portal] defaults = %+v, want %+v (SPEC §22)", got, want)
 	}
 	if p := c.Profiles["app"]; p.SecondFactor != "none" || p.TOTPReuseWindow != 0 || p.TransitionUntil != "" || !p.Transition().IsZero() {

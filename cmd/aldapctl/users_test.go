@@ -82,7 +82,7 @@ func newUserAPI(t *testing.T) *userAPI {
 		case "POST /v1/users/alice.adams/totp-link":
 			w.WriteHeader(http.StatusCreated)
 			_, _ = io.WriteString(w, `{"account":"alice.adams","code":"0123-4567-89AB","purpose":"totp","expires":"2026-10-23T12:30:00Z","url":"https://password.example.org/connect-app#0123-4567-89AB"}`)
-		case "DELETE /v1/users/alice.adams/totp", "DELETE /v1/users/alice.adams/link", "DELETE /v1/users/alice.adams/totp-link":
+		case "DELETE /v1/users/alice.adams/totp", "DELETE /v1/users/alice.adams/password", "DELETE /v1/users/alice.adams/link", "DELETE /v1/users/alice.adams/totp-link":
 			w.WriteHeader(http.StatusNoContent)
 		case "GET /v1/users/alice.adams/app-passwords":
 			_, _ = io.WriteString(w, appPasswordsAlice)
@@ -191,6 +191,15 @@ func TestUserCommands_LinkAndReset(t *testing.T) {
 	if r := a.run(t, "user", "totp-reset", "nobody", "--yes"); r.code != 1 {
 		t.Fatalf("reset of an unknown account: %+v", r)
 	}
+	if r := a.run(t, "user", "password-remove", "alice.adams"); r.code != 3 {
+		t.Fatalf("removal without --yes: %+v", r)
+	}
+	if r := a.run(t, "user", "password-remove", "alice.adams", "--yes"); r.code != 0 || r.stdout != "own password of alice.adams removed\n" {
+		t.Fatalf("removal: %+v", r)
+	}
+	if r := a.run(t, "user", "password-remove", "nobody", "--yes"); r.code != 1 {
+		t.Fatalf("removal for an unknown account: %+v", r)
+	}
 	if r := a.run(t, "user", "link-revoke", "alice.adams"); r.code != 3 {
 		t.Fatalf("revoke without --yes: %+v", r)
 	}
@@ -209,6 +218,7 @@ func TestUserCommands_LinkAndReset(t *testing.T) {
 		}
 	}
 	want := []string{`POST /v1/users/TEST%5Calice.adams/link`, "POST /v1/users/carol.clark/link", "POST /v1/users/nobody/link", "DELETE /v1/users/alice.adams/totp", "DELETE /v1/users/nobody/totp",
+		"DELETE /v1/users/alice.adams/password", "DELETE /v1/users/nobody/password",
 		"DELETE /v1/users/alice.adams/link", "DELETE /v1/users/nobody/link"}
 	if strings.Join(changed, "|") != strings.Join(want, "|") {
 		t.Fatalf("requests: %v", changed)

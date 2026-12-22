@@ -109,6 +109,10 @@ func portalApps(v *vaultState, u *portalUser) ([]webapi.PortalAppPassword, error
 	if err != nil {
 		return nil, vaultAPIError(err)
 	}
+	own, err := v.ownConfirms(u.acct.Key())
+	if err != nil {
+		return nil, err
+	}
 	have := make(map[string]vault.AppPassword, len(list))
 	for _, a := range list {
 		have[a.Profile] = a
@@ -119,7 +123,7 @@ func portalApps(v *vaultState, u *portalUser) ([]webapi.PortalAppPassword, error
 			continue
 		}
 		p := webapi.PortalAppPassword{Profile: sp.name, Title: sp.name, Mode: sp.cfg.AppPassword,
-			Only: sp.cfg.Password == config.PasswordPerProfile}
+			Only: sp.cfg.Password == config.PasswordPerProfile || !own}
 		if sp.cfg.Title != "" {
 			p.Title = sp.cfg.Title
 		}
@@ -168,7 +172,7 @@ func (c *controller) portalAppStep(ctx context.Context, key, profile, mode, curr
 	if have := cmp.Or(p.AppPassword, config.AppPasswordGenerated); mode != "" && have != mode {
 		return nil, vault.Account{}, nil, fmt.Errorf("%w: the application %q takes a password made %s", api.ErrBadRequest, profile, have)
 	}
-	confirm, err := portalConfirm(ctx, v, key, current, code)
+	confirm, err := c.confirmSelf(ctx, v, u, current, code)
 	if err != nil {
 		return nil, vault.Account{}, nil, err
 	}
@@ -199,6 +203,9 @@ func (c *controller) PortalAppPasswordGenerate(ctx context.Context, key, profile
 func (c *controller) PortalAppPasswordSet(ctx context.Context, key, profile, current, code, password string) error {
 	v, a, confirm, err := c.portalAppStep(ctx, key, profile, config.AppPasswordOwn, current, code)
 	if err != nil {
+		return err
+	}
+	if err := v.notDirectoryPassword(key, current, password); err != nil {
 		return err
 	}
 	return portalError(v.pw.SetAppPassword(ctx, a, profile, []byte(password), confirm))

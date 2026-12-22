@@ -83,6 +83,7 @@ type Core interface {
 	AdminUserTOTPLink(ctx context.Context, who core.Caller, account string) (core.Link, error)
 	AdminUserTOTPLinkRevoke(ctx context.Context, who core.Caller, account string) error
 	AdminTOTPReset(ctx context.Context, who core.Caller, account string) error
+	AdminPasswordRemove(ctx context.Context, who core.Caller, account string) error
 	AdminAppPasswordRevoke(ctx context.Context, who core.Caller, account, profile string) error
 	// AdminRequireChange asks for a new password of an account before its
 	// next use (SPEC §31.9).
@@ -328,6 +329,9 @@ func New(o Options) (*Handler, error) {
 	}))
 	h.mux.HandleFunc("POST "+pathTOTPReset, h.simple("app-disconnected", false, func(r *http.Request, who core.Caller, account string) error {
 		return h.core.AdminTOTPReset(r.Context(), who, account)
+	}))
+	h.mux.HandleFunc("POST "+pathPasswordRemove, h.simple("password-removed", true, func(r *http.Request, who core.Caller, account string) error {
+		return h.core.AdminPasswordRemove(r.Context(), who, account)
 	}))
 	h.mux.HandleFunc("POST "+pathAppPasswordRevoke, h.appPasswordRevoke)
 	h.mux.HandleFunc("POST "+pathRequireChange, h.requireChange)

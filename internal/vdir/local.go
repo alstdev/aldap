@@ -78,6 +78,12 @@ type LocalOptions struct {
 	// Transition returns the end of the transition period of the profile
 	// (the zero time: none); nil = none.
 	Transition func() time.Time
+	// DirectoryPage reports that the user page takes the password of the
+	// directory with a 2FA code ([web.portal] password = "directory"): the
+	// transition period then concerns a profile with 2FA, which takes both,
+	// and one with passwords of applications alone too (SPEC §35.7); nil =
+	// no.
+	DirectoryPage func() bool
 	// Capture keeps the passwords of accounts moved from another server
 	// at their binds (server.mode = standalone); nil = none.
 	Capture Capturer
@@ -262,10 +268,13 @@ func (d *Directory) localState(b *bindCtx, u *replicaUser, password []byte) (ups
 			return "", err
 		}
 		if d.rules.Password == config.PasswordPerProfile {
-			if !hasApp {
-				return upstream.ReasonNoAppPassword, nil
+			switch {
+			case hasApp:
+				return d.ageState(key, false, true), nil
+			case d.fromDirectory(withTOTP):
+				return "", nil // checked in the directory (SPEC §35.7)
 			}
-			return d.ageState(key, false, true), nil
+			return upstream.ReasonNoAppPassword, nil
 		}
 	}
 	has, err := lp.Has(key)
@@ -275,8 +284,8 @@ func (d *Directory) localState(b *bindCtx, u *replicaUser, password []byte) (ups
 	if has || hasApp {
 		return d.ageState(key, has, hasApp), nil
 	}
-	if !withTOTP && (d.inTransition() || d.capturing(u)) {
-		return "", nil // checked in the directory (SPEC §18.2, §26.3)
+	if d.mainFromDirectory(u, withTOTP) {
+		return "", nil // checked in the directory (SPEC §18.2, §26.3, §35.7)
 	}
 	return upstream.ReasonNoLocalPassword, nil
 }
@@ -442,26 +451,17 @@ func (d *Directory) localPassword(ctx context.Context, b *bindCtx, u *replicaUse
 	code := ""
 	withTOTP := d.rules.SecondFactor == secondFactorTOTP
 	if withTOTP {
-		enrolled, err := lp.TOTPEnrolled(key)
-		if err != nil {
-			return d.localError(b, err)
+		var res listener.Result
+		var done bool
+		if code, res, done = d.typedCode(ctx, b, u, password); done {
+			return res
 		}
-		if !enrolled {
-			// Also in the transition period: a profile with 2FA never
-			// accepts a bind without a code.
-			return d.localRefuse(ctx, b, password, upstream.ReasonTOTPNotEnrolled)
-		}
-		_, c, ok := totp.SplitPassword(password)
-		if !ok {
-			return d.localRefuse(ctx, b, password, upstream.ReasonTOTPInvalid)
-		}
-		code = c
 	}
 	m, res, done := d.checkReadings(ctx, b, u, password)
 	switch {
 	case done:
 		return res
-	case m.out == vault.NoPassword && !withTOTP && (d.inTransition() || d.capturing(u)):
+	case m.out == vault.NoPassword && !withTOTP && d.mainFromDirectory(u, false):
 		return d.directoryFallback(ctx, b, u, password)
 	case m.out == vault.NoPassword:
 		return d.localRefuse(ctx, b, password, upstream.ReasonNoLocalPassword)
@@ -486,6 +486,36 @@ func (d *Directory) localPassword(ctx context.Context, b *bindCtx, u *replicaUse
 		d.o.Local.EndsWithSeparator(key, u.acct.Name(), passwordKind(m.which, d.rules.Name))
 	}
 	return res
+}
+
+// typedCode returns the code at the end of the string of a profile with
+// second_factor = "totp"; done with res is a final answer: no 2FA, no
+// code, or an account that signs in with the password of the directory in
+// the transition period (SPEC §35.7).
+func (d *Directory) typedCode(ctx context.Context, b *bindCtx, u *replicaUser, password []byte) (code string, res listener.Result, done bool) {
+	key := u.acct.Key()
+	enrolled, err := d.o.Local.Passwords.TOTPEnrolled(key)
+	if err != nil {
+		return "", d.localError(b, err), true
+	}
+	if !enrolled {
+		// Also in the transition period: a profile with 2FA never accepts a
+		// bind without a code.
+		return "", d.localRefuse(ctx, b, password, upstream.ReasonTOTPNotEnrolled), true
+	}
+	_, code, ok := totp.SplitPassword(password)
+	if !ok {
+		return "", d.localRefuse(ctx, b, password, upstream.ReasonTOTPInvalid), true
+	}
+	if d.fromDirectory(true) {
+		switch lacks, err := d.lacksPassword(key); {
+		case err != nil:
+			return "", d.localError(b, err), true
+		case lacks:
+			return "", d.codeFallback(ctx, b, u, password), true
+		}
+	}
+	return code, listener.Result{}, false
 }
 
 // match is what the readings of a password came to: the outcome and the
@@ -564,6 +594,9 @@ func (d *Directory) checkPassword(ctx context.Context, b *bindCtx, u *replicaUse
 		switch {
 		case err != nil:
 			return out, "", d.localError(b, err), true
+		case out == vault.NoPassword && d.fromDirectory(withTOTP) && !withTOTP:
+			b.password = ""
+			return out, "", listener.Result{}, false // checked in the directory (SPEC §35.7)
 		case out == vault.NoPassword:
 			// Revoked since the state was read: refused as without one.
 			return out, "", d.localRefuse(ctx, b, password, upstream.ReasonNoAppPassword), true
@@ -615,9 +648,60 @@ func (d *Directory) checkCode(b *bindCtx, key string, password []byte, code stri
 
 // mainFromDirectory reports whether an account without an own password
 // is checked in the directory: the transition period or the capture of
-// a moved account (SPEC §18.2, §26.3); never with a 2FA code.
+// a moved account (SPEC §18.2, §26.3), which takes no 2FA code.
 func (d *Directory) mainFromDirectory(u *replicaUser, withTOTP bool) bool {
-	return !withTOTP && (d.inTransition() || d.capturing(u))
+	return d.fromDirectory(withTOTP) || !withTOTP && d.capturing(u)
+}
+
+// fromDirectory reports whether an account without the password the
+// profile takes signs in with the password of the directory now: in the
+// transition period, in a profile with 2FA or with passwords of
+// applications alone only where the user page takes the password of the
+// directory with a code (SPEC §18.2, §31.2, §35.7).
+func (d *Directory) fromDirectory(withTOTP bool) bool {
+	page := d.o.Local.DirectoryPage
+	return d.inTransition() && (!withTOTP && d.rules.Password != config.PasswordPerProfile || page != nil && page())
+}
+
+// lacksPassword reports whether the account has none of the passwords the
+// profile takes; it computes nothing.
+func (d *Directory) lacksPassword(key string) (bool, error) {
+	lp := d.o.Local.Passwords
+	if d.rules.Password == config.PasswordPerProfile || d.rules.Password == config.PasswordMainOrProfile {
+		if has, err := lp.HasApp(key, d.rules.Name); err != nil || has {
+			return false, err
+		}
+		if d.rules.Password == config.PasswordPerProfile {
+			return true, nil
+		}
+	}
+	has, err := lp.Has(key)
+	return err == nil && !has, err
+}
+
+// codeFallback checks an account without the password a profile with 2FA
+// takes in the transition period (SPEC §35.7): the code first, so a wrong
+// one never reaches the directory, then the password with one bind, then
+// the code is used up. The code opens nothing a second time: the window
+// of totp_reuse_window would keep a value derived from the password.
+func (d *Directory) codeFallback(ctx context.Context, b *bindCtx, u *replicaUser, password []byte) listener.Result {
+	if d.o.Codes == nil {
+		return d.localRefuse(ctx, b, password, upstream.ReasonNoLocalPassword)
+	}
+	pw, code, res := d.checkCodeFirst(b, u.acct.Key(), password)
+	switch {
+	case res != nil && res.Code == ldap.LDAPResultInvalidCredentials:
+		return d.localRefuse(ctx, b, password, b.reason)
+	case res != nil:
+		return *res
+	}
+	if got := d.directoryFallback(ctx, b, u, pw); got.Code != ldap.LDAPResultSuccess {
+		return got
+	}
+	if res := d.useCode(b, code); res != nil {
+		return *res
+	}
+	return listener.Success
 }
 
 // inTransition reports whether the transition period of the profile is

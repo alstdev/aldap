@@ -189,6 +189,8 @@ type UserCard struct {
 	PanelRole string `json:"panel_role,omitempty"`
 	// Password is how the own password was set, if there is one.
 	Password *PasswordInfo `json:"password,omitempty"`
+	// PasswordRemovable: the role admin may remove the own password.
+	PasswordRemovable bool `json:"password_removable,omitempty"`
 	// Moved reports a user moved from another directory.
 	Moved bool `json:"moved,omitempty"`
 	// CaptureUntil is the end of keeping passwords at sign-in, for a moved
@@ -386,7 +388,16 @@ type UserPageSettings struct {
 	// organization; empty: the line of the mode.
 	SubtitleUK string `json:"subtitle_uk"`
 	SubtitleEN string `json:"subtitle_en"`
+	// Password is which password opens the page: PagePasswordAldap or
+	// PagePasswordDirectory; "" where there is no choice.
+	Password string `json:"password,omitempty"`
 }
+
+// The passwords that open the user page (UserPageSettings.Password).
+const (
+	PagePasswordAldap     = "aldap"
+	PagePasswordDirectory = "directory"
+)
 
 // UserPageOverride holds the settings of the user page kept in the
 // storage.
@@ -397,6 +408,7 @@ type UserPageOverride struct {
 	TermsURL        *string           `json:"terms_url,omitempty"`
 	SubtitleUK      *string           `json:"subtitle_uk,omitempty"`
 	SubtitleEN      *string           `json:"subtitle_en,omitempty"`
+	Password        *string           `json:"password,omitempty"`
 }
 
 // PageSettings is the settings of the user page: the configuration, the

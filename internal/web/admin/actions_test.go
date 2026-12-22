@@ -20,7 +20,7 @@ func withCards(e *env) {
 		f.cards[dnBlocked] = core.UserCard{User: blocked, Block: &sampleBlocks()[0]}
 		linked := users[2]
 		linked.OwnPassword = true
-		f.cards[linked.DN] = core.UserCard{User: linked}
+		f.cards[linked.DN] = core.UserCard{User: linked, PasswordRemovable: true}
 		byLink := users[3]
 		byLink.Account, byLink.DN, byLink.TOTP = "k.doe", dnAppLinked, false
 		byLink.TOTPLink = &core.LinkInfo{Purpose: core.LinkTOTP, By: testUser, Created: testNow, Expires: testNow.Add(30 * time.Minute)}
@@ -48,6 +48,7 @@ var actionForms = []struct {
 	{pathUserLink, url.Values{"account": {dnKoval}}, "link ", core.RoleOperator},
 	{pathLinkRevoke, url.Values{"account": {dnLinked}}, "link-revoke ", core.RoleOperator},
 	{pathTOTPReset, url.Values{"account": {dnBlocked}}, "totp-reset ", core.RoleOperator},
+	{pathPasswordRemove, url.Values{"account": {dnLinked}}, "password-remove ", core.RoleAdmin},
 	{pathTOTPLink, url.Values{"account": {dnAppLinked}}, "totp-link ", core.RoleOperator},
 	{pathTOTPLinkRevoke, url.Values{"account": {dnAppLinked}}, "totp-link-revoke ", core.RoleOperator},
 	{pathAppPasswordRevoke, url.Values{"account": {dnKoval}, "profile": {"chat"}}, "app-password-revoke ", core.RoleOperator},
@@ -275,6 +276,7 @@ func TestActions_Done(t *testing.T) {
 		{"unblock", pathUnblock, url.Values{"account": {dnBlocked}}, "unblock " + dnBlocked, cardHref(dnBlocked) + "&notice=unblocked", "done.unblocked"},
 		{"cancel a link", pathLinkRevoke, url.Values{"account": {dnLinked}}, "link-revoke " + dnLinked, cardHref(dnLinked) + "&notice=link-canceled", "done.link_canceled"},
 		{"disconnect the app", pathTOTPReset, url.Values{"account": {dnBlocked}}, "totp-reset " + dnBlocked, cardHref(dnBlocked) + "&notice=app-disconnected", "done.app_disconnected"},
+		{"remove the password", pathPasswordRemove, url.Values{"account": {dnLinked}}, "password-remove " + dnLinked, cardHref(dnLinked) + "&notice=password-removed", "done.password_removed"},
 		{"unlock on the list", pathUnlock, url.Values{"target": {core.TargetIP}, "key": {"203.0.113.24"}}, "unlock ip 203.0.113.24", "/locks?notice=unlocked", "done.unlocked"},
 		{"unlock on a card", pathUnlock, url.Values{"account": {dnKoval}, "target": {core.TargetAccount}, "key": {"o.koval"}},
 			"unlock account o.koval", cardHref(dnKoval) + "&notice=unlocked", "done.unlocked"},

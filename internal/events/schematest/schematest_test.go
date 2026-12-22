@@ -51,6 +51,7 @@ func TestSchema_EveryKindValidates(t *testing.T) {
 		events.TOTPReset:                    {"by": "admin"},
 		events.TOTPMerged:                   {"kept": "link", "both": true},
 		events.ConsolePasswordSet:           {"by": "admin"},
+		events.PasswordRemoved:              {"by": "admin"},
 		events.ConsolePasswordRemoved:       {"reason": "role"},
 		events.SelfEnrolled:                 {"profile": "p"},
 		events.TOTPSelfEnrolled:             {"profile": "p"},

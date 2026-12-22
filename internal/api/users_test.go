@@ -58,6 +58,15 @@ func TestUsers_LinkAndTOTPReset(t *testing.T) {
 	if w := e.do("DELETE", "/v1/users/%20/totp", tokAdmin, ""); w.Code != http.StatusBadRequest {
 		t.Fatalf("reset of a blank account: %d", w.Code)
 	}
+	if w := e.do("DELETE", "/v1/users/alice/password", tokAdmin, ""); w.Code != http.StatusNoContent || len(v.reset) != 2 || v.reset[1] != "password:alice" || v.lastBy != "t-"+ScopeAdmin {
+		t.Fatalf("removal of the own password: %d %v by %q", w.Code, v.reset, v.lastBy)
+	}
+	if w := e.do("DELETE", "/v1/users/nobody/password", tokAdmin, ""); w.Code != http.StatusNotFound {
+		t.Fatalf("removal for an unknown account: %d", w.Code)
+	}
+	if w := e.do("DELETE", "/v1/users/%20/password", tokAdmin, ""); w.Code != http.StatusBadRequest {
+		t.Fatalf("removal for a blank account: %d", w.Code)
+	}
 	if w := e.do("DELETE", "/v1/users/alice/link", tokAdmin, ""); w.Code != http.StatusNoContent || len(v.revoked) != 1 || v.revoked[0] != "alice" {
 		t.Fatalf("revoke: %d %v", w.Code, v.revoked)
 	}

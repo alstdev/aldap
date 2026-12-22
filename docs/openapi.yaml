@@ -779,6 +779,7 @@ components:
             capture_until: { type: string, format: date-time, description: "for a moved user without a password while passwords are kept at sign-in: until then" }
             app_passwords: { type: array, items: { $ref: "#/components/schemas/UserAppPassword" }, description: "passwords of the applications of the account; absent without one (SPEC §31.5)" }
             totp_by_link: { type: boolean, description: "the person connects 2FA with a link for it (POST users/{account}/totp-link), not on the user page after signing in with an own password (SPEC §35.4)" }
+            password_removable: { type: boolean, description: "the own password may be removed: the person then signs in to the user page with the password of the directory again (SPEC §35.7)" }
             console_password: { $ref: "#/components/schemas/PasswordMarks" }
     WebBlockRequest:
       type: object
@@ -1440,6 +1441,7 @@ components:
         terms_url: { type: string, maxLength: 2048, description: "address of the terms of use: https:// only; empty means no link" }
         subtitle_uk: { type: string, maxLength: 128, description: "line under the name of the organization, Ukrainian; empty: the line of the mode" }
         subtitle_en: { type: string, maxLength: 128, description: "line under the name of the organization, English; empty: the line of the mode" }
+        password: { type: string, enum: [aldap, directory], description: "web.portal.password: which password opens the user page (SPEC §35.7); absent outside vault mode" }
     WebPageStored:
       type: object
       description: Settings of the user page kept in the store; an absent value is the one of the configuration.
@@ -1455,6 +1457,7 @@ components:
         terms_url: { type: string, maxLength: 2048, description: "https:// only; an empty text removes the link of the configuration" }
         subtitle_uk: { type: string, maxLength: 128 }
         subtitle_en: { type: string, maxLength: 128 }
+        password: { type: string, enum: [aldap, directory], description: "vault mode only; 400 elsewhere" }
     PortalInfo:
       type: object
       required: [org_name, support_contacts, terms_url, own_passwords, directory_code, self_enroll, policy, symbols, breached_check, generator, transition]
@@ -1490,7 +1493,8 @@ components:
       properties:
         account: { type: string }
         step: { type: string, enum: ["", totp, set_password, connect_app, notice], description: "what the session waits for; empty when it is signed in" }
-        directory_password: { type: boolean, description: "the password of the directory and a 2FA code opened the session: every call about own passwords is 404 not_found, and those of personal data without personal_data" }
+        directory_password: { type: boolean, description: "the password of the directory and a 2FA code opened the session: without whole_page every call about own passwords is 404 not_found, and those of personal data without personal_data; connecting 2FA (totp/start, totp/confirm) is 404 always" }
+        whole_page: { type: boolean, description: "the session opens every section of the page; absent for the password of the directory while web.portal.password is aldap (SPEC §35.7)" }
         personal_data: { type: boolean, description: "the session opens the data requests and the copies of data of the person" }
         required: { type: boolean, description: "a set_password step of a password that must be changed, not of a first own password" }
         expired: { type: boolean, description: "a required password whose age ended (SPEC §31.9): applications no longer accept it" }
@@ -1556,6 +1560,7 @@ components:
         totp: { type: boolean, description: 2FA is connected }
         totp_origin: { type: string, enum: [link, self, user_link, window], description: "how 2FA was connected: with a console link, on this page, with a link for connecting 2FA or in the window of web.portal.self_enroll_until; absent without 2FA" }
         directory_password: { type: boolean, description: "the person signed in with the password of the directory; there is no own password to show or change" }
+        create_password: { type: boolean, description: "the page offers to create an own password with password/change; nothing waits for it (SPEC §35.7)" }
         console: { type: boolean, description: "the account has a role in the admin console: its 2FA is connected with a link only" }
         merged: { type: boolean, description: "show that the 2FA of the admin console and of this page became one; totp/merged closes the notice" }
         directory: { $ref: "#/components/schemas/PortalDirectory" }
@@ -1586,7 +1591,7 @@ components:
         profile: { type: string }
         title: { type: string, description: the name of the application for people }
         mode: { type: string, enum: [generated, own], description: "generated: made by the core and shown once; own: chosen by the person" }
-        only: { type: boolean, description: "the application takes only this password, not the own one" }
+        only: { type: boolean, description: "the application takes only this password, not the own one, or the person has no own password" }
         set: { type: string, format: date-time, description: when the password was set; absent without one }
         last: { type: string, format: date-time, description: the last sign-in with it; absent before the first }
         password_expires: { type: string, format: date-time, description: "when the age of the password ends; absent without a password or a limit (SPEC §31.9)" }
@@ -1990,7 +1995,7 @@ components:
         code: { type: string, enum: [policy] }
         rules:
           type: array
-          items: { type: string, enum: [min_length, max_length, require_upper, require_lower, require_digit, require_symbol, ascii_only, encoding, deny_username, separator, breached, history, main_password] }
+          items: { type: string, enum: [min_length, max_length, require_upper, require_lower, require_digit, require_symbol, ascii_only, encoding, deny_username, separator, breached, history, main_password, directory_password] }
     WebOverview:
       type: object
       required: [mode, version, upstreams, replicas, store, blocks, locks, lock_accounts, lock_addresses, users, guard_percent, apps, events, warnings]
@@ -2905,6 +2910,25 @@ paths:
       responses:
         "204": { description: reset }
         "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/users/{account}/password:
+    delete:
+      x-scope: admin
+      parameters:
+        - { name: account, in: path, required: true, schema: { type: string }, description: "account name, UPN (mail), upstream DN or account key" }
+      description: |
+        Removes the own password of an account (SPEC §35.7): the person signs in to the user page
+        with the password of the directory and a 2FA code again and may create a new one there.
+        Its web sessions end; the passwords of applications stay. Event password_removed. 400
+        unless the user page takes the password of the directory (web.portal.password =
+        directory); 403 for an account with a role in the admin console, which signs in to the
+        user page with its own password only; 404 when the account has no own password.
+      responses:
+        "204": { description: removed }
+        "400": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
@@ -4690,6 +4714,23 @@ paths:
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/users/{account}/password:
+    delete:
+      x-scope: web:admin
+      parameters: [{ name: account, in: path, required: true, schema: { type: string, maxLength: 512 }, description: "sAMAccountName, userPrincipalName, uid, mail or the upstream DN, percent-encoded" }]
+      description: |
+        Removes the own password of the account (SPEC §35.7): the person signs in to the user page
+        with the password of the directory and a 2FA code again. 400 unless web.portal.password
+        is directory; 403 for an account with a role in the console; 404 when the account has no
+        own password. Role admin; sensitive action.
+      responses:
+        "204": { description: removed }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/web/admin/users/{account}/app-passwords:
     delete:
       x-scope: web:admin
@@ -6211,15 +6252,16 @@ paths:
       description: |
         First step of the sign-in: the name and the password, and the 2FA code where the form asks
         for it at once (directory_code of info). An account without an own password whose
-        application checks a code before the password of the directory signs in with that password
-        and the code: a wrong code never reaches the directory, a right one costs one bind there.
+        application checks a code before the password of the directory, or any account without one
+        while web.portal.password is directory (SPEC §35.7), signs in with that password and the
+        code: a wrong code never reaches the directory, a right one costs one bind there.
         In the window of web.portal.self_enroll_until, from its networks, such an account without
         2FA signs in without a code and only connects 2FA (step connect_app). A code typed with an
         own password is checked at once; without one the session waits for it. Every refusal is the same 401
         invalid_credentials and takes as long as a password check. The session of the answer
         is signed in (step empty), waits for the 2FA code (step totp) or, for an account that
-        signed in with the password of the directory in the transition period, only sets the
-        own password (step set_password). An account with a role in the admin console and
+        signed in with the password of the directory in the transition period while
+        web.portal.password is aldap, only sets the own password (step set_password). An account with a role in the admin console and
         no authenticator app connected with a link is 403 totp_required after a right
         password; it is not counted as a failed sign-in.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalLoginRequest" } } } }
@@ -6509,7 +6551,11 @@ paths:
       description: |
         Changes the own password of a signed-in user: the current password and, with 2FA
         connected, a code. A wrong current password or code is 403 invalid_credentials and
-        counts as a failed sign-in. Every web session of the account ends.
+        counts as a failed sign-in. Every web session of the account ends. An account without an
+        own password that create_password of account offers one creates it here: the password of
+        the directory and a 2FA code confirm it, and the new one must differ from the password
+        of the directory (rule directory_password); 503 directory_unavailable when the directory
+        did not answer.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalChangePasswordRequest" } } } }
       responses:
         "204": { description: changed }
@@ -6523,7 +6569,9 @@ paths:
       description: |
         First step of connecting 2FA by a signed-in user: a new secret that is kept until the
         confirmation. 409 exists when 2FA is connected: an administrator resets it. 403 for an
-        account with a role in the admin console: its 2FA is connected with a link only.
+        account with a role in the admin console: its 2FA is connected with a link only. 404 for
+        a session the password of the directory opened: its 2FA is connected with a link or in
+        the window of web.portal.self_enroll_until.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebEnrolment" } } } }
         "401": { $ref: "#/components/responses/Err" }
@@ -6536,9 +6584,11 @@ paths:
       description: |
         Makes a new password of an application with app_password = "generated" and returns it:
         this answer is the only place it is shown (Cache-Control no-store). The current own
-        password and, with 2FA, a code confirm it; a wrong password and a wrong code are one
-        403 invalid_credentials and count as a failed sign-in. 404 for a profile that is not
-        one of the applications of the person, 400 for one that takes an own password.
+        password and, with 2FA, a code confirm it; without an own password the password of the
+        directory and a code do (SPEC §35.7), the code first and one bind after it. A wrong
+        password and a wrong code are one 403 invalid_credentials and count as a failed sign-in;
+        503 directory_unavailable when the directory did not answer. 404 for a profile that is
+        not one of the applications of the person, 400 for one that takes a chosen password.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalAppPasswordRequest" } } } }
       responses:
         "200": { description: the password, content: { application/json: { schema: { type: object, required: [password], properties: { password: { type: string } } } } } }
@@ -6553,7 +6603,8 @@ paths:
       x-scope: web:portal
       description: |
         Keeps the password the person chose for an application with app_password = "own", by
-        the password policy; the own password is refused with the rule main_password. Confirmed
+        the password policy; the own password is refused with the rule main_password and, for a
+        person without one, the password of the directory with directory_password. Confirmed
         as generate; the code is used up only for a password that is kept.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalAppPasswordSetRequest" } } } }
       responses:
@@ -6609,7 +6660,8 @@ paths:
       description: |
         Second step: the current password and a code of the new secret connect 2FA. A wrong
         password is 403 invalid_credentials, a wrong code 403 invalid_code; both count as a
-        failed sign-in. 404 when no secret waits for a confirmation.
+        failed sign-in. 404 when no secret waits for a confirmation and for a session the
+        password of the directory opened.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalTOTPConfirmRequest" } } } }
       responses:
         "204": { description: connected }

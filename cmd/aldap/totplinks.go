@@ -40,8 +40,8 @@ func (c *controller) accountStore() (*vaultState, error) {
 // link for it; nil when it is.
 func (d *daemon) totpLinkApplies(v *vaultState, ca *copyAccount) error {
 	name := ca.acct.Name()
-	if !ca.codes {
-		return fmt.Errorf("%w: account %q is in no profile with auth = \"upstream\" and second_factor = \"totp\"", api.ErrBadRequest, name)
+	if !v.directorySignsIn(ca) {
+		return fmt.Errorf("%w: account %q does not sign in to the user page with the password of the directory: it is in no profile with auth = \"upstream\" and second_factor = \"totp\", and [web.portal] password is not \"directory\"", api.ErrBadRequest, name)
 	}
 	role, err := d.panelRole(&ca.acct)
 	switch {
@@ -65,7 +65,7 @@ func (d *daemon) totpLinkApplies(v *vaultState, ca *copyAccount) error {
 // totpByLink is totpLinkApplies for the card of an account.
 func (d *daemon) totpByLink(ca *copyAccount) (bool, error) {
 	v := d.state.vault
-	if v == nil || v.Locked() || ca.lost != nil || !ca.codes {
+	if v == nil || v.Locked() || ca.lost != nil || !v.directorySignsIn(ca) {
 		return false, nil
 	}
 	switch err := d.totpLinkApplies(v, ca); {
@@ -78,10 +78,17 @@ func (d *daemon) totpByLink(ca *copyAccount) (bool, error) {
 	}
 }
 
+// directorySignsIn reports whether the user page takes the password of the
+// directory with a 2FA code from the account while it has no own password
+// (pageProfile).
+func (v *vaultState) directorySignsIn(ca *copyAccount) bool {
+	return ca.codes || ca.local && v.directoryPage()
+}
+
 // ownSignIn reports whether the account signs in to the user page with an
 // own password: it connects 2FA there itself.
 func (v *vaultState) ownSignIn(ca *copyAccount) (bool, error) {
-	if v.pw == nil || !ca.local && !ca.admin {
+	if v.pw == nil || !ca.local && !ca.admin && !v.directoryPage() {
 		return false, nil
 	}
 	has, err := v.pw.Has(ca.acct.Key())
@@ -213,18 +220,15 @@ func (c *controller) PortalTOTPLinkStart(ctx context.Context, name, link, passwo
 	return newEnrolment(v, &c.linkTOTP, acct.Key, acct.Name)
 }
 
-// directoryPassword checks the password of the directory of an account of
-// a profile that checks a 2FA code before it, with one bind:
+// directoryPassword checks the password of the directory of an account the
+// user page takes it from (pageProfile), with one bind:
 // webapi.ErrPassword for a refused one, webapi.ErrLocked while the
 // account is locked.
 func (c *controller) directoryPassword(ctx context.Context, u *portalUser, password string) error {
 	d := c.daemon()
 	var up *upstream.Upstream
-	for _, sp := range u.profiles {
-		if sp.cfg.DirectoryCode() {
-			up = d.upstreams[sp.cfg.Upstream]
-			break
-		}
+	if sp := d.state.vault.pageProfile(u); sp != nil {
+		up = d.upstreams[sp.cfg.Upstream]
 	}
 	if up == nil {
 		return fmt.Errorf("%w: the directory of the account is not configured", webapi.ErrDirectoryDown)

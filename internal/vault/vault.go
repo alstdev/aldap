@@ -70,8 +70,8 @@ type Config struct {
 // configuration file allows the console to change (SPEC §32.11). A value
 // that does not apply stays in the store.
 type Applies struct {
-	// Portal: the organization name, the subtitle, the IT contacts and
-	// the terms of use of the user page; Policy: the password rules;
+	// Portal: the organization name, the subtitle, the IT contacts, the
+	// terms of use and the password of the user page; Policy: the password rules;
 	// Generator: the password generator; Link: the lifetime of links.
 	Portal, Policy, Generator, Link bool
 	// Transition reports the profiles whose end of the transition period

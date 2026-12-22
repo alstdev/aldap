@@ -123,6 +123,10 @@ const (
 	// ConsolePasswordSet reports a console password set with a link or
 	// changed in the console (SPEC §32.2); never the password.
 	ConsolePasswordSet = "console_password_set"
+	// PasswordRemoved reports an own password an administrator removed:
+	// the person signs in to the user page with the password of the
+	// directory again (SPEC §35.7).
+	PasswordRemoved = "password_removed"
 	// ConsolePasswordRemoved reports a console password removed because
 	// the account lost its role in the console (SPEC §32.2).
 	ConsolePasswordRemoved = "console_password_removed"

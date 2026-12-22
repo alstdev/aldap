@@ -94,6 +94,11 @@ func TestClient_PortalCalls(t *testing.T) {
 			func(c *Client) (any, error) {
 				return nil, c.PortalTOTPConfirm(ctx, browser, "example password 1", "123456")
 			}, nil},
+		{"connecting 2FA at the sign-in, start", http.MethodPost, "/v1/web/portal/login/totp/start", `{}`, `{"account":"j.smith","secret":"KVKFKRCPNZQUYMLX","uri":"otpauth://totp/x"}`,
+			func(c *Client) (any, error) { return c.PortalEnrolStart(ctx, browser) },
+			Enrolment{Account: "j.smith", Secret: "KVKFKRCPNZQUYMLX", URI: "otpauth://totp/x"}},
+		{"connecting 2FA at the sign-in, confirm", http.MethodPost, "/v1/web/portal/login/totp/confirm", `{"code":"123456"}`, "",
+			func(c *Client) (any, error) { return nil, c.PortalEnrolConfirm(ctx, browser, "123456") }, nil},
 		{"account, own entry", http.MethodGet, "/v1/web/portal/account", "",
 			`{"account":"o.koval","access":"active","totp":true,"directory":{"name":"Olena Koval","version":7,"keys":true,` +
 				`"ssh_keys":[{"type":"ssh-ed25519","comment":"olena@laptop","fingerprint":"SHA256:Zk3u","added":"2026-12-10T11:00:00Z"}],` +

@@ -249,6 +249,7 @@ var routeTable = []route{
 	{Route{"POST", "/v1/users/{account}/totp-link", ScopeAdmin}, (*Server).handleUserTOTPLink},
 	{Route{"DELETE", "/v1/users/{account}/totp-link", ScopeAdmin}, (*Server).handleUserTOTPLinkRevoke},
 	{Route{"DELETE", "/v1/users/{account}/totp", ScopeAdmin}, (*Server).handleUserTOTPReset},
+	{Route{"DELETE", "/v1/users/{account}/password", ScopeAdmin}, (*Server).handleUserPasswordRemove},
 	{Route{"GET", "/v1/users/{account}/app-passwords", ScopeAdmin}, (*Server).handleUserAppPasswords},
 	{Route{"DELETE", "/v1/users/{account}/app-passwords", ScopeAdmin}, (*Server).handleUserAppPasswordsRevoke},
 	{Route{"DELETE", "/v1/users/{account}/app-passwords/{profile}", ScopeAdmin}, (*Server).handleUserAppPasswordRevoke},

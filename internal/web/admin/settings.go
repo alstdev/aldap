@@ -147,7 +147,9 @@ type settingsForm struct {
 	generatorKind, generatorWords, genLen string
 	orgName, support, terms               string
 	subtitleUK, subtitleEN                string
-	controller, contact                   string
+	// pagePassword is which password opens the user page.
+	pagePassword        string
+	controller, contact string
 	// days holds the numbers of personal data by their key.
 	days map[string]string
 	// The lists of breached passwords by link: the field of links as it
@@ -189,6 +191,7 @@ func formOf(s core.Settings) settingsForm {
 		f.generatorKind, f.generatorWords, f.genLen = e.Generator.Kind, strconv.Itoa(e.Generator.Words), strconv.Itoa(e.Generator.Length)
 		f.orgName, f.support, f.terms = e.OrgName, e.SupportContacts, e.TermsURL
 		f.subtitleUK, f.subtitleEN = e.SubtitleUK, e.SubtitleEN
+		f.pagePassword = e.Password
 	}
 	if pr := s.Privacy; pr != nil {
 		e := pr.Effective
@@ -216,7 +219,8 @@ func formFrom(r *http.Request) settingsForm {
 		generatorKind: get("generator_kind"), generatorWords: get("generator_words"), genLen: get("generator_length"),
 		orgName: get("org_name"), support: strings.TrimSpace(strings.ReplaceAll(r.PostForm.Get("support_contacts"), "\r\n", "\n")),
 		terms: get("terms_url"), subtitleUK: get("subtitle_uk"), subtitleEN: get("subtitle_en"),
-		controller: get(fieldController), contact: get(fieldContact), days: days,
+		pagePassword: get(fieldPagePassword),
+		controller:   get(fieldController), contact: get(fieldContact), days: days,
 		breachedLinks: strings.ReplaceAll(r.PostForm.Get(fieldBreachedURLs), "\r\n", "\n"),
 		breachedHours: get(fieldBreachedRefresh), breachedMax: get(fieldBreachedMax),
 		maxAge: get(fieldMaxAge), consoleMaxAge: get(fieldConsoleMaxAge), expireWarning: get(fieldExpireWarning),
@@ -273,7 +277,7 @@ var fieldKeys = map[string]string{
 	fieldInactiveWarning: "vault.policy.inactive_warning",
 	"generator_kind":     "vault.generator.kind", "generator_words": "vault.generator.words", "generator_length": "vault.generator.length",
 	"org_name": "web.portal.org_name", "support_contacts": "web.portal.support_contacts", "terms_url": "web.portal.terms_url",
-	"subtitle_uk": "web.portal.subtitle.uk", "subtitle_en": "web.portal.subtitle.en",
+	"subtitle_uk": "web.portal.subtitle.uk", "subtitle_en": "web.portal.subtitle.en", fieldPagePassword: "web.portal.password",
 	fieldController: "privacy.controller_name", fieldContact: "privacy.contact",
 	"grace_days": "privacy.grace_days", "anonymise_after_days": "privacy.anonymise_after_days",
 	"copy_available_days": "privacy.copy_available_days", "postpone_max_days": "privacy.postpone_max_days",
@@ -379,6 +383,9 @@ func (p *settingsPage) fill(s core.Settings, form settingsForm, refused map[stri
 			f.subtitle("settings.subtitle_uk.", "subtitle_uk", e.SubtitleUK, form.subtitleUK),
 			f.subtitle("settings.subtitle_en.", "subtitle_en", e.SubtitleEN, form.subtitleEN),
 		}
+		if e.Password != "" {
+			p.Page = append([]settingView{f.pagePassword(e.Password, form)}, p.Page...)
+		}
 	}
 	if pr := s.Privacy; pr != nil {
 		p.Privacy = f.privacy(pr, form)
@@ -457,6 +464,9 @@ func pageWith(c core.UserPageSettings, o core.UserPageOverride) core.UserPageSet
 	setString(&c.TermsURL, o.TermsURL)
 	setString(&c.SubtitleUK, o.SubtitleUK)
 	setString(&c.SubtitleEN, o.SubtitleEN)
+	if c.Password != "" {
+		setString(&c.Password, o.Password)
+	}
 	return c
 }
 
@@ -504,6 +514,33 @@ type settingFields struct {
 // item takes the prefix of the texts of a value: its label and hint.
 func (f settingFields) item(prefix, name, value string) settingView {
 	return settingView{Label: f.p.T(prefix + "label"), Hint: f.p.T(prefix + "hint"), Value: value, Name: name, Kind: fieldText, Input: value}
+}
+
+// fieldPagePassword is the choice of the password that opens the user
+// page (SPEC §35.7).
+const fieldPagePassword = "page_password"
+
+// pagePassword is that choice. The risk of the password of the directory
+// is shown wherever it can be chosen and while it is in force.
+func (f settingFields) pagePassword(effective string, form settingsForm) settingView {
+	const prefix = "settings.page_password."
+	own, directory := f.p.T(prefix+"aldap"), f.p.T(prefix+"directory")
+	v := f.item(prefix, fieldPagePassword, own)
+	if effective == core.PagePasswordDirectory {
+		v.Value = directory
+	}
+	v.Kind = fieldChoice
+	v.Options = []optionView{
+		{Value: core.PagePasswordAldap, Label: own, Checked: form.pagePassword != core.PagePasswordDirectory},
+		{Value: core.PagePasswordDirectory, Label: directory, Checked: form.pagePassword == core.PagePasswordDirectory},
+	}
+	if effective == core.PagePasswordDirectory || f.p.Editable(core.GroupPortal) {
+		v.Warning = f.p.T(prefix + "warning")
+	}
+	if f.refused[fieldPagePassword] {
+		v.Error = f.p.T(prefix + "error")
+	}
+	return v
 }
 
 func (f settingFields) number(prefix, name, value, input string, minValue, maxValue int, unit string) settingView {
@@ -739,6 +776,12 @@ func (f settingsForm) portal(pg *core.PageSettings, out *core.UserPageOverride, 
 		if !oneLine(v, core.OrgNameMaxLen) {
 			bad[name] = true
 		}
+	}
+	if e.Password != "" {
+		if f.pagePassword != core.PagePasswordAldap && f.pagePassword != core.PagePasswordDirectory {
+			bad[fieldPagePassword] = true
+		}
+		out.Password = pick(f.pagePassword, e.Password, c.Password, st.Password)
 	}
 	out.OrgName = pick(f.orgName, e.OrgName, c.OrgName, st.OrgName)
 	out.SupportContacts = pick(f.support, e.SupportContacts, c.SupportContacts, st.SupportContacts)

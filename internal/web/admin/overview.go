@@ -319,7 +319,7 @@ var eventKeys = map[string]string{ //nolint:gosec // G101: catalog keys of the e
 	"breached_list_updated": "event.breached_list_updated", "breached_list_failed": "event.breached_list_failed",
 	"breached_passwords_found": "event.breached_passwords_found", "password_breached": "event.password_breached",
 	"password_must_change": "event.password_must_change",
-	"password_set":         "event.password_set", "password_changed": "event.password_changed", "password_captured": "event.password_captured",
+	"password_set":         "event.password_set", "password_changed": "event.password_changed", "password_removed": "event.password_removed", "password_captured": "event.password_captured",
 	"password_link_created": "event.password_link_created", "password_link_used": "event.password_link_used",
 	"password_link_revoked": "event.password_link_revoked",
 	"totp_enrolled":         "event.totp_enrolled", "totp_reset": "event.totp_reset", "self_enrolled": "event.self_enrolled",

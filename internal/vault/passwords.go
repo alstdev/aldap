@@ -144,6 +144,21 @@ func (v *Vault) PasswordKeys() (map[string]bool, error) {
 	return v.keySet(store.BucketPasswords)
 }
 
+// RemovePassword deletes the own password of an account with its history
+// and NT hash (SPEC §35.7): the person signs in to the user page with the
+// password of the directory again. by names the administrator. ErrNotFound:
+// there is none.
+func (v *Vault) RemovePassword(a Account, by string) error {
+	v.pwMu.Lock()
+	defer v.pwMu.Unlock()
+	if err := v.st.Delete(store.BucketPasswords, a.Key); err != nil {
+		return storeErr(err)
+	}
+	v.written.Store(true)
+	v.ev.Emit(events.Event{Event: events.PasswordRemoved, Level: events.LevelMedium, Account: a.Name, Data: map[string]any{"by": by}})
+	return nil
+}
+
 func (v *Vault) keySet(bucket string) (map[string]bool, error) {
 	keys, err := v.st.Keys(bucket)
 	if err != nil {

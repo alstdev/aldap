@@ -29,6 +29,7 @@ Commands:
   user totp-link-revoke <account> revoke the valid link code for connecting 2FA of an account *
   user link-revoke <account>     revoke the valid link code of an account *
   user totp-reset <account>      disconnect the 2FA of an account *
+  user password-remove <account> remove the own password of an account, with web.portal.password = "directory": the person signs in to the user page with the password of the directory and a 2FA code again *
   user app-passwords <account>   passwords of applications of an account: application, how set, when set and last used; never a password
   user app-password-revoke <account> [<profile>] revoke the password of one application of an account, or of all with --all; one of the two is required *
   user require-change <account> <main|console|app> [<profile>] require a new password before its next use: the main, the console or an application password (app needs the profile) *

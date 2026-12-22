@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"aldap/internal/config"
 	"aldap/internal/vault"
 )
 
@@ -75,7 +76,13 @@ const (
 	setGen     = "vault.generator."
 	setPortal  = "web.portal."
 	setPrivacy = "privacy."
+
+	setPagePassword = config.KeyPortalPassword
 )
+
+// pagePasswordRisk is shown before the user page is set to the password of
+// the directory (SPEC §35.7).
+const pagePasswordRisk = "warning: with web.portal.password = \"directory\" whoever knows the directory password of a person without an own password and has the person's 2FA can create an application password in that person's name\n"
 
 // policyFields are the keys of the password policy in the order of the
 // console.
@@ -119,6 +126,8 @@ func pageText(o *vault.PageOverride, p *vault.Page, key string) (**string, strin
 	switch key {
 	case setGen + "kind":
 		return &o.Generator.Kind, p.Generator.Kind
+	case setPagePassword:
+		return &o.Password, p.Password
 	case setPortal + "org_name":
 		return &o.OrgName, p.OrgName
 	case setPortal + "support_contacts":
@@ -139,7 +148,7 @@ func pageInt(o *vault.PageOverride, p *vault.Page, key string) (**int, int) {
 	return nil, 0
 }
 
-var pageKeys = []string{setGen + "kind", setGen + "words", setGen + "length", setPortal + "org_name", setPortal + "support_contacts", setPortal + "terms_url"}
+var pageKeys = []string{setGen + "kind", setGen + "words", setGen + "length", setPagePassword, setPortal + "org_name", setPortal + "support_contacts", setPortal + "terms_url"}
 
 // rows lists the keys of the settings in force.
 func (v settingsView) rows() []settingRow {
@@ -167,6 +176,9 @@ func (v settingsView) rows() []settingRow {
 				continue
 			}
 			ptr, eff := pageText(&p.Stored, &p.Effective, k)
+			if k == setPagePassword && eff == "" {
+				continue // no choice in this mode
+			}
 			out = append(out, settingRow{key: k, value: dash(oneLine(eff)), stored: *ptr != nil})
 		}
 	}
@@ -340,6 +352,22 @@ func (v settingsView) applyPrivacy(r *settingsRequest, key, value string) error 
 	return nil
 }
 
+// dropEmpty leaves out the groups without a value.
+func (r *settingsRequest) dropEmpty() {
+	if r.Policy != nil && r.Policy.Empty() {
+		r.Policy = nil
+	}
+	if r.Page != nil && r.Page.Empty() {
+		r.Page = nil
+	}
+}
+
+// asksDirectoryPassword reports whether the request opens the user page
+// with the password of the directory (SPEC §35.7).
+func asksDirectoryPassword(r *settingsRequest) bool {
+	return r.Page != nil && r.Page.Password != nil && *r.Page.Password == config.PortalPasswordDirectory
+}
+
 // cmdSettingsSet changes the values kept in the store: --set KEY=VALUE,
 // an empty value goes back to the configuration. The request is the full
 // stored set, as the console sends it.
@@ -386,11 +414,9 @@ func cmdSettingsSet(s *session, _ []string) error {
 	if err := links.into(&want, cur); err != nil {
 		return err
 	}
-	if want.Policy != nil && want.Policy.Empty() {
-		want.Policy = nil
-	}
-	if want.Page != nil && want.Page.Empty() {
-		want.Page = nil
+	want.dropEmpty()
+	if slices.Contains(keys, setPagePassword) && asksDirectoryPassword(&want) {
+		fmt.Fprint(s.app.stderr, pagePasswordRisk)
 	}
 	if err := s.confirm("change " + strings.Join(keys, ", ") + " in the store"); err != nil {
 		return err

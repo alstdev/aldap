@@ -92,7 +92,19 @@
 </form>{{end}}
 </div>{{end}}{{end}}{{if .RequireMain}}
 {{if and .RequireForm (eq .RequireForm.Kind "main")}}<a class="btn-plain btn-danger" href="{{.Href}}" aria-expanded="true">{{.T "user.require.open"}}</a>
-{{template "require-form" .RequireForm}}{{else}}<a class="btn-plain btn-danger" href="{{.RequireMain}}" aria-expanded="false">{{.T "user.require.open"}}</a>{{end}}{{end}}
+{{template "require-form" .RequireForm}}{{else}}<a class="btn-plain btn-danger" href="{{.RequireMain}}" aria-expanded="false">{{.T "user.require.open"}}</a>{{end}}{{end}}{{if .RemovePassword}}
+{{if eq .Open "password"}}<a class="btn-plain btn-danger" href="{{.Href}}" aria-expanded="true">{{.T "user.password_remove.open"}}</a>
+<form class="card-form" method="post" action="/users/password/remove" aria-labelledby="pr-h">
+<span class="strong" id="pr-h">{{.T "user.password_remove.confirm"}}</span>
+{{template "csrf" .}}
+<input type="hidden" name="account" value="{{.DN}}">
+<span class="small">{{.T "user.password_remove.warning"}}</span>
+{{if not .Connected}}<span class="small">{{.T "user.password_remove.no_app"}}</span>
+{{end}}<div class="actions">
+<button class="btn btn-bad" type="submit">{{.T "user.password_remove.submit"}}</button>
+<a class="btn-plain btn-quiet" href="{{.Href}}">{{.T "action.cancel"}}</a>
+</div>
+</form>{{else}}<a class="btn-plain btn-danger" href="{{.Href}}&amp;open=password" aria-expanded="false">{{.T "user.password_remove.open"}}</a>{{end}}{{end}}
 </section>{{end}}
 
 {{define "card-console"}}<section class="card" aria-labelledby="cs-h">

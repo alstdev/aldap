@@ -43,6 +43,10 @@ const AppGeneratedLen = 24
 // is the own password of the account.
 const RuleMainPassword Rule = "main_password"
 
+// RuleDirectoryPassword is the rule broken when a new password is the
+// password of the directory (SPEC §35.7), which the store never keeps.
+const RuleDirectoryPassword Rule = "directory_password"
+
 // The characters of a generated password: those of the chars generator of
 // the user page, without l, I, O, 0 and 1, which look alike.
 const (
@@ -174,6 +178,32 @@ func (v *Vault) AppPasswords(key string) ([]AppPassword, error) {
 		out = append(out, AppPassword{Profile: name, Set: p.Set, Kind: p.Kind, Last: p.Last, Flags: p.public()})
 	}
 	slices.SortFunc(out, func(a, b AppPassword) int { return strings.Compare(a.Profile, b.Profile) })
+	return out, nil
+}
+
+// AppPasswordKeys returns the keys of the accounts that have a password
+// for an application, by profile.
+func (v *Vault) AppPasswordKeys() (map[string]map[string]bool, error) {
+	keys, err := v.st.Keys(store.BucketAppPasswords)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]map[string]bool{}
+	for _, key := range keys {
+		r, err := v.appRecord(key)
+		if errors.Is(err, ErrNotFound) {
+			continue // revoked meanwhile
+		}
+		if err != nil {
+			return nil, err
+		}
+		for name := range r.Profiles {
+			if out[name] == nil {
+				out[name] = map[string]bool{}
+			}
+			out[name][key] = true
+		}
+	}
 	return out, nil
 }
 

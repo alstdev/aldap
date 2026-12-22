@@ -1,7 +1,8 @@
 package vdir
 
 // This file: the 2FA code of a bind whose password the directory checks
-// (auth = "upstream" with second_factor = "totp", SPEC §35.2, §35.3). The
+// (auth = "upstream" with second_factor = "totp", SPEC §35.2, §35.3; an
+// account without the password of ALDAP in a transition period, §35.7). The
 // code is checked first: without a good code the password does not reach
 // the directory, so its lockout counter does not move and the password
 // cannot be tried through ALDAP.
@@ -45,14 +46,36 @@ func (d *Directory) codeFirst() bool {
 // guardHash is what the guard and the detectors know the password of a
 // bind by. A profile that checks a code first keeps nothing derived from
 // the directory password, not even a salted hash (SPEC §35.1): the hash is
-// of the code alone ("" and all when the string has none). The technical
-// login has no code.
+// of the code alone ("" and all when the string has none); nor does a
+// profile with 2FA in a transition period in which it takes that password
+// (SPEC §35.7), unless the name is of an account with a password of ALDAP.
+// The technical login has no code.
 func (d *Directory) guardHash(name string, password []byte) string {
-	if !d.codeFirst() || d.clientBindName(name) {
+	if d.clientBindName(name) || !d.codeFirst() && !d.codeFallbackName(name) {
 		return d.o.Guard.HashPassword(password)
 	}
 	_, code, _ := totp.SplitPassword(password)
 	return d.o.Guard.HashPassword([]byte("2fa\x00" + code))
+}
+
+// codeFallbackName reports whether the password of a bind may be that of
+// the directory with a 2FA code in an auth = "local" profile: the
+// transition period takes it, and the name is not known to be of an
+// account that has a password the profile takes.
+func (d *Directory) codeFallbackName(name string) bool {
+	if d.rules.Auth != "local" || d.rules.SecondFactor != secondFactorTOTP || d.o.Local == nil || !d.fromDirectory(true) {
+		return false
+	}
+	rd, err := d.replicaData()
+	if err != nil {
+		return true
+	}
+	u := rd.find(strings.TrimSpace(name), d.rules.NormalizeBindName(name), d.rules.Kind == "ad")
+	if u == nil {
+		return true
+	}
+	lacks, err := d.lacksPassword(u.acct.Key())
+	return err != nil || lacks
 }
 
 // clientBindName reports whether a bind name is the technical login of
@@ -71,7 +94,11 @@ func (d *Directory) lookCode(b *bindCtx, password []byte) (rest []byte, code goo
 	if res != nil {
 		return nil, code, res
 	}
-	key := u.acct.Key()
+	return d.checkCodeFirst(b, u.acct.Key(), password)
+}
+
+// checkCodeFirst is lookCode for an account key.
+func (d *Directory) checkCodeFirst(b *bindCtx, key string, password []byte) (rest []byte, code goodCode, res *listener.Result) {
 	enrolled, err := d.o.Codes.TOTPEnrolled(key)
 	if err != nil {
 		return nil, code, d.codeError(b, err)
