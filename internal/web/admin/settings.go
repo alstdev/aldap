@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -56,7 +57,18 @@ type optionView struct {
 	Value   string
 	Label   string
 	Checked bool
+	// Sample shows the choice next to its name: sampleColor or
+	// sampleBackground, drawn with Color and Background; "" = none.
+	Sample     string
+	Color      string
+	Background string
 }
+
+// Kinds of the sample of a choice.
+const (
+	sampleColor      = "color"
+	sampleBackground = "background"
+)
 
 // settingView is one value of the settings page.
 type settingView struct {
@@ -148,8 +160,10 @@ type settingsForm struct {
 	orgName, support, terms               string
 	subtitleUK, subtitleEN                string
 	// pagePassword is which password opens the user page.
-	pagePassword        string
-	controller, contact string
+	pagePassword string
+	// pageColor and pageBackground are the look of the user page.
+	pageColor, pageBackground string
+	controller, contact       string
 	// days holds the numbers of personal data by their key.
 	days map[string]string
 	// The lists of breached passwords by link: the field of links as it
@@ -191,7 +205,7 @@ func formOf(s core.Settings) settingsForm {
 		f.generatorKind, f.generatorWords, f.genLen = e.Generator.Kind, strconv.Itoa(e.Generator.Words), strconv.Itoa(e.Generator.Length)
 		f.orgName, f.support, f.terms = e.OrgName, e.SupportContacts, e.TermsURL
 		f.subtitleUK, f.subtitleEN = e.SubtitleUK, e.SubtitleEN
-		f.pagePassword = e.Password
+		f.pagePassword, f.pageColor, f.pageBackground = e.Password, e.Color, e.Background
 	}
 	if pr := s.Privacy; pr != nil {
 		e := pr.Effective
@@ -219,8 +233,8 @@ func formFrom(r *http.Request) settingsForm {
 		generatorKind: get("generator_kind"), generatorWords: get("generator_words"), genLen: get("generator_length"),
 		orgName: get("org_name"), support: strings.TrimSpace(strings.ReplaceAll(r.PostForm.Get("support_contacts"), "\r\n", "\n")),
 		terms: get("terms_url"), subtitleUK: get("subtitle_uk"), subtitleEN: get("subtitle_en"),
-		pagePassword: get(fieldPagePassword),
-		controller:   get(fieldController), contact: get(fieldContact), days: days,
+		pagePassword: get(fieldPagePassword), pageColor: get(fieldPageColor), pageBackground: get(fieldPageBackground),
+		controller: get(fieldController), contact: get(fieldContact), days: days,
 		breachedLinks: strings.ReplaceAll(r.PostForm.Get(fieldBreachedURLs), "\r\n", "\n"),
 		breachedHours: get(fieldBreachedRefresh), breachedMax: get(fieldBreachedMax),
 		maxAge: get(fieldMaxAge), consoleMaxAge: get(fieldConsoleMaxAge), expireWarning: get(fieldExpireWarning),
@@ -278,6 +292,7 @@ var fieldKeys = map[string]string{
 	"generator_kind":     "vault.generator.kind", "generator_words": "vault.generator.words", "generator_length": "vault.generator.length",
 	"org_name": "web.portal.org_name", "support_contacts": "web.portal.support_contacts", "terms_url": "web.portal.terms_url",
 	"subtitle_uk": "web.portal.subtitle.uk", "subtitle_en": "web.portal.subtitle.en", fieldPagePassword: "web.portal.password",
+	fieldPageColor: "web.portal.color", fieldPageBackground: "web.portal.background",
 	fieldController: "privacy.controller_name", fieldContact: "privacy.contact",
 	"grace_days": "privacy.grace_days", "anonymise_after_days": "privacy.anonymise_after_days",
 	"copy_available_days": "privacy.copy_available_days", "postpone_max_days": "privacy.postpone_max_days",
@@ -376,12 +391,17 @@ func (p *settingsPage) fill(s core.Settings, form settingsForm, refused map[stri
 			f.number("settings.generator.length.", "generator_length", p.N("settings.characters", e.Generator.Length), form.genLen,
 				core.GeneratorMinLength, core.GeneratorMaxLength, p.T("settings.unit.characters")),
 		}
+	}
+	if pg := s.Page; pg != nil {
+		e := pg.Effective
 		p.Page = []settingView{
 			f.text("settings.org_name.", "org_name", e.OrgName, form.orgName, fieldText, core.OrgNameMaxLen),
 			f.text("settings.support.", "support_contacts", e.SupportContacts, form.support, fieldArea, core.SupportMaxLen),
 			f.terms(f.text("settings.terms.", "terms_url", e.TermsURL, form.terms, fieldURL, core.TermsMaxLen)),
 			f.subtitle("settings.subtitle_uk.", "subtitle_uk", e.SubtitleUK, form.subtitleUK),
 			f.subtitle("settings.subtitle_en.", "subtitle_en", e.SubtitleEN, form.subtitleEN),
+			f.look("settings.page_color.", fieldPageColor, sampleColor, core.PageColors, e.Color, form.pageColor, e),
+			f.look("settings.page_background.", fieldPageBackground, sampleBackground, core.PageBackgrounds, e.Background, form.pageBackground, e),
 		}
 		if e.Password != "" {
 			p.Page = append([]settingView{f.pagePassword(e.Password, form)}, p.Page...)
@@ -464,6 +484,8 @@ func pageWith(c core.UserPageSettings, o core.UserPageOverride) core.UserPageSet
 	setString(&c.TermsURL, o.TermsURL)
 	setString(&c.SubtitleUK, o.SubtitleUK)
 	setString(&c.SubtitleEN, o.SubtitleEN)
+	setString(&c.Color, o.Color)
+	setString(&c.Background, o.Background)
 	if c.Password != "" {
 		setString(&c.Password, o.Password)
 	}
@@ -539,6 +561,35 @@ func (f settingFields) pagePassword(effective string, form settingsForm) setting
 	}
 	if f.refused[fieldPagePassword] {
 		v.Error = f.p.T(prefix + "error")
+	}
+	return v
+}
+
+// Fields of the look of the user page (SPEC §40.3).
+const (
+	fieldPageColor      = "page_color"
+	fieldPageBackground = "page_background"
+)
+
+// look is a choice from the ready values of the look of the user page,
+// each with a sample. A background is drawn in the color in force.
+func (f settingFields) look(prefix, name, sample string, values []string, effective, chosen string, page core.UserPageSettings) settingView {
+	v := f.item(prefix, name, "")
+	v.Kind = fieldChoice
+	for _, value := range values {
+		o := optionView{Value: value, Label: f.p.T(prefix + "value." + value), Checked: value == chosen, Sample: sample, Color: page.Color}
+		if sample == sampleColor {
+			o.Color = value
+		} else {
+			o.Background = value
+		}
+		if value == effective {
+			v.Value = o.Label
+		}
+		v.Options = append(v.Options, o)
+	}
+	if f.refused[name] {
+		v.Error = f.p.T("settings.choice_error")
 	}
 	return v
 }
@@ -684,9 +735,9 @@ func (f settingsForm) update(s core.Settings, vault bool, editable map[string]bo
 			up.Policy = f.policy(pol, num, bad)
 		}
 	}
-	if pg := s.Page; pg != nil && vault {
+	if pg := s.Page; pg != nil {
 		out := pg.Stored
-		if editable[core.GroupGenerator] {
+		if editable[core.GroupGenerator] && vault {
 			out.Generator = f.generator(pg, num, bad)
 		}
 		if editable[core.GroupPortal] {
@@ -783,6 +834,14 @@ func (f settingsForm) portal(pg *core.PageSettings, out *core.UserPageOverride, 
 		}
 		out.Password = pick(f.pagePassword, e.Password, c.Password, st.Password)
 	}
+	if !slices.Contains(core.PageColors, f.pageColor) {
+		bad[fieldPageColor] = true
+	}
+	if !slices.Contains(core.PageBackgrounds, f.pageBackground) {
+		bad[fieldPageBackground] = true
+	}
+	out.Color = pick(f.pageColor, e.Color, c.Color, st.Color)
+	out.Background = pick(f.pageBackground, e.Background, c.Background, st.Background)
 	out.OrgName = pick(f.orgName, e.OrgName, c.OrgName, st.OrgName)
 	out.SupportContacts = pick(f.support, e.SupportContacts, c.SupportContacts, st.SupportContacts)
 	out.TermsURL = pick(f.terms, e.TermsURL, c.TermsURL, st.TermsURL)

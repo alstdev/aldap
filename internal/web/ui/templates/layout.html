@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="{{.CSS}}">
 <script src="{{.JS}}" defer></script>
 </head>
-<body class="{{.Body}}">
+<body class="{{.Body}}"{{with .Look}} data-style="{{.Style}}" data-color="{{.Color}}" data-background="{{.Background}}"{{end}}>
 {{template "content" .}}
 </body>
 </html>

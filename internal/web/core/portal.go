@@ -76,6 +76,10 @@ type PortalInfo struct {
 	// one for the language of the page.
 	Standalone bool              `json:"standalone"`
 	Subtitle   map[string]string `json:"subtitle,omitempty"`
+	// Style, Color and Background are the look of the page (SPEC §40.3).
+	Style      string `json:"style"`
+	Color      string `json:"color"`
+	Background string `json:"background"`
 	// BrowserDays is how long a browser without sign-ins is kept as a
 	// trusted one; 0 where no browser is recorded (SPEC §39.2).
 	BrowserDays int `json:"browser_days,omitempty"`

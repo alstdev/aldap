@@ -13,7 +13,7 @@
 <legend class="strong">{{.Label}}</legend>
 <span class="small muted">{{.Hint}}</span>{{template "setting-origin" .}}
 <div class="choices">{{$name := .Name}}
-{{range .Options}}<label class="choice"><input type="radio" name="{{$name}}" value="{{.Value}}"{{if .Checked}} checked{{end}}> {{.Label}}</label>
+{{range .Options}}<label class="choice"><input type="radio" name="{{$name}}" value="{{.Value}}"{{if .Checked}} checked{{end}}> {{template "setting-sample" .}}{{.Label}}</label>
 {{end}}</div>
 {{if .Error}}<span class="field-error">{{.Error}}</span>{{end}}
 {{if .Warning}}<span class="setting-warn">{{template "icon-warning"}}<span>{{.Warning}}</span></span>{{end}}
@@ -32,6 +32,8 @@
 </div>
 {{end}}</div>
 {{end}}</div>{{end}}
+
+{{define "setting-sample"}}{{if eq .Sample "color"}}<span class="look sample" data-color="{{.Color}}" aria-hidden="true"></span>{{else if .Sample}}<span class="sample sample-wide" aria-hidden="true"><span class="look sample-page" data-color="{{.Color}}" data-background="{{.Background}}"></span></span>{{end}}{{end}}
 
 {{define "setting-origin"}}{{if .Origin}}<span class="small muted">{{.Origin}}</span>{{end}}{{end}}
 

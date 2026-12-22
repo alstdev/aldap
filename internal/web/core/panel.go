@@ -394,12 +394,25 @@ type UserPageSettings struct {
 	// Password is which password opens the page: PagePasswordAldap or
 	// PagePasswordDirectory; "" where there is no choice.
 	Password string `json:"password,omitempty"`
+	// Style, Color and Background are the look of the page (SPEC §40.3).
+	Style      string `json:"style"`
+	Color      string `json:"color"`
+	Background string `json:"background"`
 }
 
 // The passwords that open the user page (UserPageSettings.Password).
 const (
 	PagePasswordAldap     = "aldap"
 	PagePasswordDirectory = "directory"
+)
+
+// PageStyles, PageColors and PageBackgrounds are the values of the look of the user
+// page (UserPageSettings.Style, Color, Background) in the order the console
+// offers them; the first is the default.
+var (
+	PageStyles      = []string{"plain"}
+	PageColors      = []string{"blue", "pine", "grass", "graphite", "ocean", "violet", "plum", "copper", "amber", "olive", "night", "azure", "coffee"}
+	PageBackgrounds = []string{"soft", "dawn", "halo", "aurora", "sunset", "diagonal", "pearl", "deep", "flat"}
 )
 
 // UserPageOverride holds the settings of the user page kept in the
@@ -412,6 +425,9 @@ type UserPageOverride struct {
 	SubtitleUK      *string           `json:"subtitle_uk,omitempty"`
 	SubtitleEN      *string           `json:"subtitle_en,omitempty"`
 	Password        *string           `json:"password,omitempty"`
+	Style           *string           `json:"style,omitempty"`
+	Color           *string           `json:"color,omitempty"`
+	Background      *string           `json:"background,omitempty"`
 }
 
 // PageSettings is the settings of the user page: the configuration, the

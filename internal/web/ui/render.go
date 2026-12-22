@@ -45,6 +45,10 @@ type Page struct {
 	Title string
 	// Body is the class of the body element.
 	Body string
+	// Look is the look of the user page (SPEC §40.3), nil on the pages of
+	// the console. The values come from closed lists, never from a
+	// request.
+	Look *Look
 	CSS  string
 	JS   string
 	// FormToken is the hidden field of the forms that need no session.
@@ -57,6 +61,10 @@ type Page struct {
 	// Now is the moment the page is rendered at.
 	Now time.Time
 }
+
+// Look names the style, the color and the background of a page; the style
+// sheet has a rule for each value (docs/portal-look.md).
+type Look struct{ Style, Color, Background string }
 
 // T returns a text of the catalog (Catalog.T).
 func (p *Page) T(key string, args ...any) string { return p.cat.T(key, args...) }

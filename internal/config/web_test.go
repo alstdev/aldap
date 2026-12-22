@@ -81,6 +81,10 @@ func TestValidate_WebRules(t *testing.T) {
 		{"portal_org_newline", "[web.portal]\norg_name = \"Example\\nOrg\"\n", "web.portal.org_name", "control characters"},
 		{"portal_subtitle_long", "[web.portal.subtitle]\nuk = \"" + strings.Repeat("x", 129) + "\"\n", "web.portal.subtitle.uk", "at most 128 characters"},
 		{"portal_subtitle_newline", "[web.portal.subtitle]\nen = \"Help\\ndesk\"\n", "web.portal.subtitle.en", "control characters"},
+		{"portal_style", "[web.portal]\nstyle = \"round\"\n", "web.portal.style", "is not one of plain"},
+		{"portal_color", "[web.portal]\ncolor = \"#2457d6\"\n", "web.portal.color", "is not one of blue, pine, grass, graphite, ocean, violet, plum, copper, amber, olive, night, azure, coffee"},
+		{"portal_color_case", "[web.portal]\ncolor = \"Blue\"\n", "web.portal.color", "is not one of"},
+		{"portal_background", "[web.portal]\nbackground = \"\"\n", "web.portal.background", "is not one of soft, dawn, halo, aurora, sunset, diagonal, pearl, deep, flat"},
 		{"portal_contacts_long", "[web.portal]\nsupport_contacts = \"" + strings.Repeat("x", 513) + "\"\n", "web.portal.support_contacts", "at most 512 characters"},
 		{"portal_contacts_control", "[web.portal]\nsupport_contacts = \"a\\u0007b\"\n", "web.portal.support_contacts", "control characters"},
 	}

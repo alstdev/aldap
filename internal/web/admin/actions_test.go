@@ -79,7 +79,8 @@ var actionForms = []struct {
 func settingsValues() url.Values {
 	return url.Values{"min_length": {"15"}, "max_length": {"128"}, "history": {"5"}, "deny_username": {"1"}, "link_minutes": {"30"},
 		"generator_kind": {"words"}, "generator_words": {"5"}, "generator_length": {"20"}, "org_name": {"Example Org"}, "support_contacts": {"help@example.org"},
-		"breached_urls": {sampleShownLinks[0] + "\r\n" + sampleShownLinks[1]}, "breached_refresh": {"168"}, "breached_max_entries": {"0"}}
+		"breached_urls": {sampleShownLinks[0] + "\r\n" + sampleShownLinks[1]}, "breached_refresh": {"168"}, "breached_max_entries": {"0"},
+		"page_color": {"blue"}, "page_background": {"soft"}}
 }
 
 func clone(form url.Values) url.Values {

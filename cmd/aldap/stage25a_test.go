@@ -204,7 +204,7 @@ func TestStage25a_LinkToAppSignIn(t *testing.T) {
 		t.Fatalf("sign-in: %d %q\n%s", in.status, in.location, in.body)
 	}
 	account := u.get("/")
-	if account.status != http.StatusOK || !strings.Contains(account.body, `<span class="mono">grace.green</span>`) || !strings.Contains(account.body, "Changed just now") {
+	if account.status != http.StatusOK || !strings.Contains(account.body, `<span class="mono muted">grace.green</span>`) || !strings.Contains(account.body, "Changed just now") {
 		t.Fatalf("the account page: %d\n%s", account.status, account.body)
 	}
 	out := u.submit(account, nil)

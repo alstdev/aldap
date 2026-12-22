@@ -20,10 +20,13 @@ and has the rest in «Glass».
 
 ## Principles
 
-- One accent colour. In `plain` it is used for the main button, links and the strap only; in `glass` also for
-  the labels of secondary buttons in the light theme.
+- One accent colour. In `plain` it is used for the main button, links inside a card, the strap and the ring of a
+  focused element inside a card; in `glass` also for the labels of secondary buttons in the light theme.
+- A link outside a card or inside a warning has the colour of the text around it and is underlined, in both
+  styles: the accent on a coloured background can be hard to read.
 - One main action on a page.
-- `plain`: cards without borders and shadows; secondary buttons are grey with the colour of the text.
+- `plain`: cards without borders and shadows; secondary buttons are grey with the colour of the text, and outside
+  a card they have the colour of the card.
 - The style, the colour and the background are attributes the server writes on the page from a closed list of
   values. Nothing of them comes from the browser, and there are no inline styles or scripts (SPEC §20.3).
 - The rules apply under a class of the user page only, because the style sheet is shared with the console.
@@ -41,12 +44,12 @@ and has the rest in «Glass».
 | Font | `system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`, 16px/1.5, letter spacing `-0.011em` |
 | Header | name 17px/600, line under it 13px; padding 14px 20px; the menu button 44 × 44px at the right |
 | Header of the sign-in | name and line in the middle, padding 14px 72px, so a long name wraps and never reaches the menu |
-| Card with a form | width up to 440px, 20px from the edges of a phone, radius 28px, padding 32px 24px 28px, gap 20px |
+| Card with a form | width up to 440px, 20px from the edges of a phone, radius 28px, padding 32px 24px 28px, gap 20px; on the sign-in 50px above, for the slot of the strap |
 | Column of the account | width up to 620px, gap 28px between sections |
 | Group of rows | radius 22px, padding 0 20px; a row has 16px above and below; rows are divided by a 1px line |
 | Title of the sign-in and of the account | 34px/700, letter spacing `-0.028em` |
 | Title of the other pages | 28px/700, letter spacing `-0.025em` |
-| Title of a section | 22px/700; of a row 17px/600 |
+| Title of a section | 22px/700; of a row 17px/600; of a part of the data processing notice 18px/700 |
 | Field | height 52px, radius 14px, border 1px; the hint stands between the label and the field, 14px |
 | Main button | height at least 52px, radius 26px, 17px/600, the accent colour |
 | Secondary button | height at least 44px, radius 22px, the colour of the fill, weight 500 |
@@ -58,6 +61,7 @@ and has the rest in «Glass».
 On the sign-in only, on both of its steps (the password and the 2FA code): the card hangs on a strap, like a badge.
 
 - Strap: 26px wide, 95px long, bottom corners 4px, in the middle; the upper 55% fades out; it goes 25px into the card.
+  The card is 74px below the header.
 - Slot in the card: 64 × 12px, radius 6px, 18px below the edge of the card.
 - Both are decoration: hidden from screen readers, without text, sizes fixed in the style sheet.
 
@@ -321,8 +325,11 @@ A test reads the values from the style sheet. For `plain` it checks every colour
 themes:
 
 - text and links at least 4.5:1, on the card and outside it; outside it, against each colour the background is
-  made of;
-- the border of a field at least 3:1.
+  made of and against their blends, because a gradient shows both;
+- the labels of the buttons and the texts of the warnings at least 4.5:1;
+- the border of a field and the ring of a focused element at least 3:1;
+- the dark theme chosen by the person and the one of the system have the same values;
+- the colours of the style sheet are those of the tables above.
 
 For `glass` it checks every colour in both themes, in the worst place and not in the middle of the card:
 

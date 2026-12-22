@@ -564,6 +564,26 @@ applications» in `vault`, «Work account» in `standalone`, or the text of `[we
 (`uk`, `en`; a language without a text takes the one of the mode). The name leads to the account
 page, and on the steps of the sign-in to the sign-in page.
 
+### Look of the user page
+
+`[web.portal] style`, `color` and `background` choose the look from ready values (SPEC §40,
+`docs/portal-look.md`): 13 colours and 9 backgrounds, each with a light and a dark form. The
+default is `plain`, `blue`, `soft`.
+
+- An administrator changes the colour and the background in the settings of the panel (group
+  `portal` of `[web.admin] console_edit`), where each value has a sample, or with
+  `aldapctl settings set`. The page follows within half a minute, without a restart. In `proxy`
+  the group works when the mode has a user page.
+- The core sends the names of the values, and the page writes them as attributes of `<body>`. A
+  name the page does not know becomes the default one. Nothing the browser sends changes them, and
+  there are no inline styles.
+- Both steps of the sign-in have the name of the organisation in the middle and a card on a strap;
+  the other pages have the name on the left and no strap.
+- Own colours, images, fonts, CSS and HTML are not settings.
+- The rules of the look are in the style sheet of the site under classes the panel does not have.
+
+### Pages of the user page
+
 | Page | Address | Shows |
 |---|---|---|
 | Sign-in | `/sign-in` | name and password; the name a link to «Change password» carries after `#` (docs/vault.md, «The link to «Change password»») is in its field; during a transition period, the hint about the current work password. An account with a role in the panel and no authenticator app connected with a console link gets, after a right password, the page «An authenticator app is needed», which asks to get a link from an administrator; it is not counted as a failed sign-in. Where people sign in with the work password and a 2FA code (SPEC §35.4) the code is on the same screen, with a hint when to leave it empty: in `vault`, when no app is connected; while the window of `self_enroll_until` is open, to connect the app in the next step; otherwise the field is required. Below is the link to «Connecting the authenticator app with a link»; in `proxy` there is no link to setting a password |
@@ -1185,6 +1205,7 @@ State of the checks:
 | current Chromium, own entry (`standalone`) | the account page with the SSH keys and the details, adding a key with a refused code, a key that is not accepted and a key that is already added, the removal of a key, the change of the details, Back after a change, the same without the script; the check «The user changes it» in the forms of a field; both languages, both themes, widths 1280, 360 and 320 | passed |
 | current Chromium, session of the console | `make browser`: steps 10, 14 and 16 by a script, a refused signature, a cookie carried to another profile, a browser without IndexedDB | passed |
 | current Chromium, session of the user page | `make browser`: the cookie of every page, the signed password of an application, a double click, a cookie carried to another profile, no scripts, a browser without IndexedDB, with a faulty and with a silent one | passed |
+| current Chromium, look of the user page | `make browser`: the contrast of every text inside a card and on a button, the size of the buttons and fields and no horizontal scrolling on every page; five looks, both themes, widths 1440 and 390; names of the organisation of 128 characters at 320; the strap on both steps of the sign-in only; the dark theme of the system and of the person are the same; with forced colours the borders stay. The contrast of every colour with every background is counted from the style sheet in every test run | passed |
 | current Chromium, requests to confirm a sign-in | `make browser`: a request that appears on the open page, the three answers, a second tab, a press right after a renewal, an expired request, the link with the identifier, notifications, no scripts | passed |
 | Chrome 109 | by hand | not checked: this version is not available where the project is built |
 | Firefox 115 | by hand | not checked: this version is not available where the project is built |

@@ -20,6 +20,8 @@ type cliSettings struct {
 	last   *api.SettingsRequest
 	// password is [web.portal] password; "" = no choice, as outside vault.
 	password string
+	// noPolicy leaves out the policy, as in proxy with a user page.
+	noPolicy bool
 }
 
 func (f *cliSettings) Settings() (api.Settings, error) {
@@ -30,10 +32,12 @@ func (f *cliSettings) Settings() (api.Settings, error) {
 
 func (f *cliSettings) view() api.Settings {
 	pol := vault.DefaultPolicy()
-	page := vault.Page{Generator: vault.Generator{Kind: "words", Words: 4, Length: 20}, Password: f.password}
+	page := vault.Page{Generator: vault.Generator{Kind: "words", Words: 4, Length: 20}, Password: f.password, Style: "plain", Color: "blue", Background: "soft"}
 	out := api.Settings{Mode: "vault", Link: api.LinkSettings{ConfiguredS: 1800, EffectiveS: 1800, MinS: 300, MaxS: 259200},
 		Policy: &api.PolicySettings{Configured: pol, Effective: pol}, Page: &api.PageSettings{Configured: page, Effective: page}}
-	if o := f.stored.Policy; o != nil {
+	if f.noPolicy {
+		out.Mode, out.Policy = "proxy", nil
+	} else if o := f.stored.Policy; o != nil {
 		out.Policy.Stored, out.Policy.Effective = *o, o.Apply(pol)
 	}
 	if o := f.stored.Page; o != nil {
@@ -57,6 +61,11 @@ func (f *cliSettings) SetSettings(req api.SettingsRequest) (api.Settings, []stri
 	f.last = &req
 	if req.LinkTTLS != nil && (*req.LinkTTLS < 300 || *req.LinkTTLS > 259200) {
 		return api.Settings{}, nil, fmt.Errorf("%w: link_ttl_s must be 300-259200", api.ErrBadRequest)
+	}
+	if req.Page != nil {
+		if err := req.Page.Validate(); err != nil {
+			return api.Settings{}, nil, fmt.Errorf("%w: page: %v", api.ErrBadRequest, err) //nolint:errorlint // as the controller does
+		}
 	}
 	f.stored = req
 	return f.view(), []string{"changed"}, nil
@@ -177,6 +186,45 @@ func TestSettings_PagePassword(t *testing.T) {
 	}
 	if f.last.Page != nil && f.last.Page.Password != nil {
 		t.Errorf("after the way back: %q", *f.last.Page.Password)
+	}
+}
+
+// TestSettings_PageLook: the look of the user page is set by its three
+// keys, a value outside the lists is refused with the values that exist,
+// and in proxy the keys of the page are there without those of the
+// generator (TESTING.md 406, SPEC §40.6).
+func TestSettings_PageLook(t *testing.T) {
+	t.Parallel()
+	f := &cliSettings{noPolicy: true}
+	r := newRealAPIWith(t, func(o *api.Options) { o.Settings = f })
+	conn := r.conns(t)["ipc"]
+	run := func(code int, args ...string) cliResult {
+		t.Helper()
+		out := runApp(t, "", false, append(append([]string{}, conn...), args...)...)
+		if out.code != code {
+			t.Fatalf("%v: exit %d, want %d\n%s%s", args, out.code, code, out.stdout, out.stderr)
+		}
+		return out
+	}
+	out := run(0, "settings").stdout
+	for key, want := range map[string]string{"web.portal.style": "plain", "web.portal.color": "blue", "web.portal.background": "soft"} {
+		if got := settingRowOf(out, key); got != want+" configuration -" {
+			t.Errorf("%s = %q", key, got)
+		}
+	}
+	if strings.Contains(out, "vault.") && settingRowOf(out, "vault.generator.kind") != "" {
+		t.Errorf("proxy shows the generator:\n%s", out)
+	}
+	run(0, "settings", "set", "--set", "web.portal.color=pine", "--set", "web.portal.background=dawn", "--set", "web.portal.subtitle.uk=Вхід", "--yes")
+	if o := f.last.Page; o == nil || o.SubtitleUK == nil || *o.SubtitleUK != "Вхід" || o.Color == nil || *o.Color != "pine" || o.Background == nil || *o.Background != "dawn" || o.Style != nil {
+		t.Fatalf("request: %+v", f.last)
+	}
+	if out := run(exitError, "settings", "set", "--set", "web.portal.color=red", "--yes"); !strings.Contains(out.stderr, "color must be one of blue, pine") {
+		t.Errorf("a refused value: %s", out.stderr)
+	}
+	run(0, "settings", "set", "--set", "web.portal.color=", "--yes")
+	if o := f.last.Page; o == nil || o.Color != nil || o.Background == nil {
+		t.Errorf("back to the configuration: %+v", o)
 	}
 }
 

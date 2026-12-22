@@ -1,8 +1,8 @@
 {{define "content"}}{{template "top" .}}
-<main class="column">
+<main class="column column-wide">
 <div class="head">
 <h1>{{.T "portal.account.title"}}</h1>
-{{if .Name}}<span>{{.Name}} · <span class="mono">{{.Account}}</span></span>{{else}}<span class="mono">{{.Account}}</span>{{end}}
+{{if .Name}}<span class="muted">{{.Name}} · <span class="mono">{{.Account}}</span></span>{{else}}<span class="mono muted">{{.Account}}</span>{{end}}
 </div>
 {{if .Notice}}{{template "notice" .Notice}}{{end}}
 {{if .Breached}}<div class="alert alert-warn" role="status">{{template "icon-warning"}}<span>{{.Breached}} <a class="link" href="/password">{{.T "portal.account.password.change"}}</a></span></div>
@@ -24,87 +24,102 @@
 <a class="link" href="{{.Answer}}">{{$.T "portal.requests.banner_open"}}</a>
 </div>
 </section>
-{{end}}{{end}}{{if or .Approvals .Ahead}}<section class="panel{{if .Waiting}} panel-wait{{end}}" aria-labelledby="ar-h">
+{{end}}{{end}}{{if or .Approvals .Ahead}}<section class="part" aria-labelledby="ar-h">
 <h2 id="ar-h">{{.T "portal.approvals.title"}}</h2>
-{{if .Approvals}}<span class="lead{{if not .Waiting}} muted{{end}}">{{.Approvals}}</span>
-<a class="{{if .Waiting}}btn{{else}}btn-plain{{end}} panel-action" href="/approve">{{.T "portal.approvals.home.open"}}</a>
-{{end}}{{if .Ahead}}<span class="lead">{{.Ahead}}</span>
-<a class="btn-plain panel-action" href="/approve#open">{{.T "portal.approvals.home.ahead_open"}}</a>
-{{end}}</section>
-{{end}}{{if .Systems}}<section class="panel" id="systems" aria-labelledby="sy-h">
+<div class="rows">
+{{if .Approvals}}<div class="row"><span class="row-text{{if not .Waiting}} muted{{end}}">{{.Approvals}}</span><a class="{{if .Waiting}}btn{{else}}btn-plain{{end}}" href="/approve">{{.T "portal.approvals.home.open"}}</a></div>
+{{end}}{{if .Ahead}}<div class="row"><span class="row-text">{{.Ahead}}</span><a class="btn-plain" href="/approve#open">{{.T "portal.approvals.home.ahead_open"}}</a></div>
+{{end}}</div>
+</section>
+{{end}}{{if .Systems}}<section class="part" id="systems" aria-labelledby="sy-h">
 <h2 id="sy-h">{{.T "portal.systems.title"}}</h2>
 <span class="lead muted">{{.T "portal.systems.text"}}</span>
-<ul class="rows rows-end">
+<ul class="rows">
 {{range .Systems}}<li><div class="key"><span class="strong">{{.Name}}</span><span class="small">{{.State}}</span><span class="small muted">{{.Does}}</span>{{if .Gets}}<span class="small muted">{{.Gets}}</span>{{end}}{{if .Hint}}<span class="small">{{.Hint}}</span>{{end}}</div>{{if .Href}}<a class="btn-plain" href="{{.Href}}" aria-label="{{.Label}}">{{.Action}}</a>{{end}}</li>
 {{end}}</ul>
 </section>
-{{end}}<section class="panel" aria-labelledby="acc-h">
+{{end}}<section class="part" aria-labelledby="acc-h">
 <h2 id="acc-h">{{.T "portal.account.access.title"}}</h2>
-{{template "chip" .Access}}
-{{if .Until}}<span class="lead muted">{{.Until}}</span>{{end}}
-{{range .Locks}}<span class="lead">{{.}}</span>
+<div class="rows">
+<div class="row"><div class="key">{{template "chip" .Access}}
+{{if .Until}}<span class="muted">{{.Until}}</span>{{end}}
+{{range .Locks}}<span>{{.}}</span>
 {{end}}{{if .Locks}}<span class="small muted">{{.T "portal.account.lock.hint"}}</span>
-{{end}}{{range .Inactive}}<span class="lead">{{.Text}}</span>
+{{end}}</div></div>
+{{range .Inactive}}<div class="row"><div class="key"><span>{{.Text}}</span>
 {{if .Advice}}<span class="small muted">{{.Advice}}</span>
-{{end}}{{if .Restore}}<a class="btn-plain panel-action" href="{{.Restore}}" aria-label="{{.Label}}">{{$.T "portal.inactive.restore"}}</a>
-{{end}}{{end}}</section>
-{{if not .DirectoryPassword}}<section class="panel" aria-labelledby="pw-h">
-<h2 id="pw-h">{{.T "portal.password.label"}}</h2>
-{{if .Password}}<span class="lead muted">{{.Password}}</span>{{end}}
-{{if .PasswordUntil}}<span class="lead muted">{{.PasswordUntil}}</span>{{end}}
-<a class="btn-plain panel-action" href="/password">{{.T "portal.account.password.change"}}</a>
+{{end}}</div>{{if .Restore}}<a class="btn-plain" href="{{.Restore}}" aria-label="{{.Label}}">{{$.T "portal.inactive.restore"}}</a>{{end}}</div>
+{{end}}</div>
 </section>
-{{else if .CreatePassword}}<section class="panel" aria-labelledby="pw-h">
+{{if not .DirectoryPassword}}<section class="part" aria-labelledby="pw-h">
 <h2 id="pw-h">{{.T "portal.password.label"}}</h2>
-<span class="lead muted">{{.T "portal.account.password.work"}}</span>
-<span class="lead muted">{{.T "portal.account.password.offer"}}</span>
-<a class="btn-plain panel-action" href="/password">{{.T "portal.account.password.create"}}</a>
+<div class="rows">
+<div class="row">{{if or .Password .PasswordUntil}}<div class="key">{{if .Password}}<span class="muted">{{.Password}}</span>{{end}}
+{{if .PasswordUntil}}<span class="muted">{{.PasswordUntil}}</span>{{end}}</div>
+{{end}}<a class="btn-plain" href="/password">{{.T "portal.account.password.change"}}</a></div>
+</div>
 </section>
-{{end}}{{if .Apps}}<section class="panel" aria-labelledby="ap-h">
+{{else if .CreatePassword}}<section class="part" aria-labelledby="pw-h">
+<h2 id="pw-h">{{.T "portal.password.label"}}</h2>
+<div class="rows">
+<div class="row"><div class="key"><span class="muted">{{.T "portal.account.password.work"}}</span>
+<span class="muted">{{.T "portal.account.password.offer"}}</span></div>
+<a class="btn-plain" href="/password">{{.T "portal.account.password.create"}}</a></div>
+</div>
+</section>
+{{end}}{{if .Apps}}<section class="part" aria-labelledby="ap-h">
 <h2 id="ap-h">{{.T "portal.apps.title"}}</h2>
 <span class="lead muted">{{.T "portal.apps.text"}}</span>
-<ul class="rows rows-end">
+<ul class="rows">
 {{range .Apps}}<li><div class="key"><span class="strong">{{.Title}}</span><span class="small muted">{{.State}}</span>{{if .Age.Text}}{{template "chip" .Age}}{{end}}{{if .Mark.Text}}{{template "chip" .Mark}}{{end}}{{if .Until}}<span class="small muted">{{.Until}}</span>{{end}}{{if .Gone}}<span class="small">{{.Gone}}</span>{{end}}{{if .Advice}}<span class="small">{{.Advice}}</span>{{end}}<span class="small muted">{{.Note}}</span></div><div class="actions"><a class="btn-plain" href="{{.Href}}" aria-label="{{.ActionLabel}}">{{.Action}}</a>{{if .RevokeHref}}<a class="btn-plain" href="{{.RevokeHref}}" aria-label="{{.RevokeLabel}}">{{$.T "portal.apps.revoke_action"}}</a>{{end}}</div></li>
 {{end}}</ul>
 </section>
-{{end}}<section class="panel" aria-labelledby="au-h">
+{{end}}<section class="part" aria-labelledby="au-h">
 <h2 id="au-h">{{.T "portal.account.app.title"}}</h2>
-{{if .App.Text}}{{template "chip" .App}}{{if .Console}}<span class="lead">{{.T "portal.account.app.linked"}}</span>{{end}}
-<span class="lead muted">{{.T "portal.app.write"}}</span>{{else if .Console}}<span class="lead muted">{{.T "portal.account.app.none"}}</span>{{else}}<span class="lead muted">{{.T "portal.account.app.none"}}</span>
+<div class="rows">
+<div class="row">{{if .App.Text}}<div class="key">{{template "chip" .App}}{{if .Console}}<span>{{.T "portal.account.app.linked"}}</span>{{end}}
+<span class="muted">{{.T "portal.app.write"}}</span></div>{{else if .Console}}<span class="row-text muted">{{.T "portal.account.app.none"}}</span>{{else}}<span class="row-text muted">{{.T "portal.account.app.none"}}</span>
 <form class="top-form" method="post" action="/app">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
-<button class="btn panel-action" type="submit">{{.T "portal.account.app.connect"}}</button>
-</form>{{end}}
+<button class="btn" type="submit">{{.T "portal.account.app.connect"}}</button>
+</form>{{end}}</div>
+</div>
 </section>
-{{if .ShowKeys}}<section class="panel" aria-labelledby="ks-h">
+{{if .ShowKeys}}<section class="part" aria-labelledby="ks-h">
 <h2 id="ks-h">{{.T "portal.keys.title"}}</h2>
 <span class="lead muted">{{.T "portal.keys.text"}}</span>
-{{if .Keys}}<ul class="rows">
+<div class="rows">
+{{if .Keys}}<ul>
 {{range .Keys}}<li><div class="key"><span><span class="strong">{{.Type}}</span>{{if .Comment}} · <span class="mono">{{.Comment}}</span>{{end}}</span><span class="mono fine muted">{{.Fingerprint}}</span>{{if .Added}}<span class="small muted">{{.Added}}</span>{{end}}</div><a class="btn-plain" href="{{.Href}}" aria-label="{{.RemoveLabel}}">{{$.T "portal.keys.remove_action"}}</a></li>
-{{end}}</ul>{{else}}<span class="lead">{{.T "portal.keys.none"}}</span>
-{{end}}<a class="btn-plain panel-action" href="/keys/new">{{.T "portal.keys.add"}}</a>
+{{end}}</ul>
+{{end}}<div class="row">{{if not .Keys}}<span class="row-text">{{.T "portal.keys.none"}}</span>{{end}}<a class="btn-plain" href="/keys/new">{{.T "portal.keys.add"}}</a></div>
+</div>
 </section>
-{{end}}{{if .Details}}<section class="panel" aria-labelledby="dt-h">
+{{end}}{{if .Details}}<section class="part" aria-labelledby="dt-h">
 <h2 id="dt-h">{{.T "portal.details.section"}}</h2>
-<dl class="values values-one">
+<div class="rows">
+<dl>
 {{range .Details}}<div><dt>{{.Label}}</dt><dd>{{.Value}}</dd></div>
 {{end}}</dl>
-<a class="btn-plain panel-action" href="/details">{{.T "portal.details.change"}}</a>
+<div class="row"><a class="btn-plain" href="/details">{{.T "portal.details.change"}}</a></div>
+</div>
 </section>
-{{end}}{{with .Privacy}}<section class="panel" aria-labelledby="rq-h">
+{{end}}{{with .Privacy}}<section class="part" aria-labelledby="rq-h">
 <h2 id="rq-h">{{$.T "portal.requests.title"}}</h2>
 <span class="lead muted">{{$.T "portal.requests.text"}}</span>
-{{if .Requests}}<ul class="rows rows-end">
+{{if or .Requests .More}}<div class="rows">
+{{if .Requests}}<ul>
 {{range .Requests}}<li><div class="key"><span class="strong">{{.Type}}</span><span class="small muted">{{.Sent}}</span>{{template "chip" .State}}</div><a class="link" href="{{.Href}}" aria-label="{{.Label}}">{{$.T "portal.requests.open"}}</a></li>
 {{end}}</ul>
-{{end}}{{if .More}}<a class="btn-plain panel-action" href="/requests/new">{{$.T "portal.requests.new"}}</a>
+{{end}}{{if .More}}<div class="row"><a class="btn-plain" href="/requests/new">{{$.T "portal.requests.new"}}</a></div>
+{{end}}</div>
 {{end}}</section>
-<section class="panel" aria-labelledby="ch-h">
+<section class="part" aria-labelledby="ch-h">
 <h2 id="ch-h">{{$.T "portal.changes.title"}}</h2>
 {{if .Changes}}<span class="lead muted">{{.Days}}</span>
-<ul class="rows rows-end">
-{{range .Changes}}<li class="row-col"><span class="small muted">{{.Day}}</span><span>{{.Text}}</span></li>
-{{end}}</ul>{{else}}<span class="lead">{{.None}}</span>
+<ul class="rows">
+{{range .Changes}}<li><div class="key"><span class="small muted">{{.Day}}</span><span>{{.Text}}</span></div></li>
+{{end}}</ul>{{else}}<div class="rows"><div class="row"><span>{{.None}}</span></div></div>
 {{end}}</section>
 {{end}}<form class="single-form" method="post" action="/sign-out">
 <input type="hidden" name="csrf" value="{{.CSRF}}">

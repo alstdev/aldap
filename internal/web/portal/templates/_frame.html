@@ -14,9 +14,9 @@
 {{define "eye"}}<button class="eye" type="button" data-eye="{{.Target}}" data-show="{{.Show}}" data-hide="{{.Hide}}" aria-label="{{.Show}}" title="{{.Show}}" aria-pressed="false" hidden>{{template "icon-eye"}}</button>{{end}}
 
 {{define "username"}}<div class="field">
+<input class="input" id="u" name="username" type="text" placeholder=" " autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" aria-describedby="u-hint" maxlength="256" required value="{{.Username}}">
 <label for="u">{{.T "signin.username.label"}}</label>
 <span class="hint" id="u-hint">{{.T "portal.username.hint"}}</span>
-<input class="input" id="u" name="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" aria-describedby="u-hint" maxlength="256" required value="{{.Username}}">
 </div>{{end}}
 
 {{define "foot"}}{{with .Trusted}}
@@ -52,15 +52,13 @@
 </div>{{end}}
 
 {{define "password-fields"}}<div class="field">
-<label for="n">{{.T "portal.new.title"}}</label>
-<div class="pw">
-<input class="input" id="n" name="new-password" type="password" autocomplete="new-password" enterkeyhint="next" aria-describedby="rules-title"{{if .Error}} aria-invalid="true"{{end}} required>
+<input class="input input-eye" id="n" name="new-password" type="password" placeholder=" " autocomplete="new-password" enterkeyhint="next" aria-describedby="rules-title"{{if .Error}} aria-invalid="true"{{end}} required>
 {{template "eye" (.Eye "n")}}
-</div>
+<label for="n">{{.T "portal.new.title"}}</label>
 </div>
 <div class="field">
+<input class="input" id="r" name="repeat-password" type="password" placeholder=" " autocomplete="new-password" enterkeyhint="done" required>
 <label for="r">{{.T "portal.new.repeat"}}</label>
-<input class="input" id="r" name="repeat-password" type="password" autocomplete="new-password" enterkeyhint="done" required>
 </div>
 <span class="hint">{{.T "portal.new.hint"}}</span>{{end}}
 
@@ -76,26 +74,24 @@
 <span class="hint">{{.T "portal.app.once"}}</span>{{end}}
 
 {{define "link-code"}}<div class="field">
+<input class="input input-link" id="c" name="code" type="text" placeholder=" " autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-describedby="c-hint" maxlength="64" required value="{{.Code}}" data-link-code="c-got">
 <label for="c">{{.T "connect.link.label"}}</label>
 <span class="hint" id="c-hint">{{.T "portal.link.code.hint"}}</span>
-<input class="input input-link" id="c" name="code" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-describedby="c-hint" maxlength="64" required value="{{.Code}}" data-link-code="c-got">
 <span class="got" id="c-got" hidden>{{template "icon-check"}}{{.T "portal.link.code.filled"}}</span>
 </div>{{end}}
 
 {{define "otp"}}<div class="field">
+<input class="input input-code" id="c" name="otp" type="text" placeholder=" " inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-describedby="c-hint" required>
 <label for="c">{{.T "signin.otp.label"}}</label>
 <span class="hint" id="c-hint">{{.T "signin.otp.hint"}}</span>
-<input class="input input-code" id="c" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-describedby="c-hint" required>
 </div>{{end}}
 {{define "confirm-self"}}<div class="card-form">
 <span class="strong">{{.T "portal.confirm.title"}}</span>
 <div class="field">
+<input class="input input-eye" id="current" name="current" type="password" placeholder=" " autocomplete="current-password" enterkeyhint="next" aria-describedby="current-hint" required>
+{{template "eye" (.Eye "current")}}
 <label for="current">{{.T "portal.change.current"}}</label>
 <span class="hint" id="current-hint">{{.T "portal.password.yours"}}</span>
-<div class="pw">
-<input class="input" id="current" name="current" type="password" autocomplete="current-password" enterkeyhint="next" aria-describedby="current-hint" required>
-{{template "eye" (.Eye "current")}}
-</div>
 </div>
 {{if .TOTP}}{{template "otp" .}}
 {{end}}</div>{{end}}

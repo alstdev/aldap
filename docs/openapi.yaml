@@ -1572,7 +1572,7 @@ components:
         length: { type: integer, minimum: 8, maximum: 128, description: characters of a chars password }
     WebPage:
       type: object
-      required: [generator, org_name, support_contacts, terms_url]
+      required: [generator, org_name, support_contacts, terms_url, style, color, background]
       description: Settings of the user page.
       properties:
         generator: { $ref: "#/components/schemas/WebGenerator" }
@@ -1582,6 +1582,21 @@ components:
         subtitle_uk: { type: string, maxLength: 128, description: "line under the name of the organization, Ukrainian; empty: the line of the mode" }
         subtitle_en: { type: string, maxLength: 128, description: "line under the name of the organization, English; empty: the line of the mode" }
         password: { type: string, enum: [aldap, directory], description: "web.portal.password: which password opens the user page (SPEC §35.7); absent outside vault mode" }
+        style: { $ref: "#/components/schemas/PageStyle" }
+        color: { $ref: "#/components/schemas/PageColor" }
+        background: { $ref: "#/components/schemas/PageBackground" }
+    PageStyle:
+      type: string
+      enum: [plain]
+      description: "web.portal.style: the look of the user page (SPEC §40.3)"
+    PageColor:
+      type: string
+      enum: [blue, pine, grass, graphite, ocean, violet, plum, copper, amber, olive, night, azure, coffee]
+      description: "web.portal.color: the colour of the user page (SPEC §40.3)"
+    PageBackground:
+      type: string
+      enum: [soft, dawn, halo, aurora, sunset, diagonal, pearl, deep, flat]
+      description: "web.portal.background: the background of the user page in its colour (SPEC §40.3)"
     WebPageStored:
       type: object
       description: Settings of the user page kept in the store; an absent value is the one of the configuration.
@@ -1598,9 +1613,12 @@ components:
         subtitle_uk: { type: string, maxLength: 128 }
         subtitle_en: { type: string, maxLength: 128 }
         password: { type: string, enum: [aldap, directory], description: "vault mode only; 400 elsewhere" }
+        style: { $ref: "#/components/schemas/PageStyle" }
+        color: { $ref: "#/components/schemas/PageColor" }
+        background: { $ref: "#/components/schemas/PageBackground" }
     PortalInfo:
       type: object
-      required: [org_name, support_contacts, terms_url, own_passwords, directory_code, self_enroll, policy, symbols, breached_check, generator, transition]
+      required: [org_name, support_contacts, terms_url, own_passwords, directory_code, self_enroll, policy, symbols, breached_check, generator, transition, style, color, background]
       description: What the user page shows before a session exists.
       properties:
         org_name: { type: string }
@@ -1620,6 +1638,9 @@ components:
           type: object
           additionalProperties: { type: string }
           description: "web.portal.subtitle: the line under the organisation name by language (uk, en); absent keys take the text of the mode"
+        style: { $ref: "#/components/schemas/PageStyle" }
+        color: { $ref: "#/components/schemas/PageColor" }
+        background: { $ref: "#/components/schemas/PageBackground" }
         browser_days: { type: integer, description: "days a trusted browser without sign-ins is kept (SPEC §39.2): the page keeps the key of the browser once a session names it in trusted; absent when no browser is recorded" }
     TrustedBrowser:
       type: object

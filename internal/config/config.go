@@ -398,7 +398,12 @@ type WebPortal struct {
 	// connect 2FA themselves (SPEC §35.4).
 	SelfEnrollUntil string   `toml:"self_enroll_until" doc:"End of the window (RFC 3339, e.g. 2027-03-01T00:00:00Z) in which a person who signs in to the user page with the password of the directory and a 2FA code (a profile that checks a code before that password, or web.portal.password = directory) connects 2FA after signing in to the user page with that password alone. Empty: 2FA is connected with a link only."`
 	SelfEnrollCIDRs []string `toml:"self_enroll_cidrs" doc:"Networks the browsers of these people come from; required with self_enroll_until, never every address."`
-	Subtitle        Subtitle `toml:"subtitle" doc:"Line under the name of the organization in the header of the user page, by language; a language without one gets the line of the mode."`
+	// Style, Color and Background are the look of the page (SPEC §40.3):
+	// one of PortalStyles, PortalColors and PortalBackgrounds.
+	Style      string   `toml:"style" doc:"Look of the user page: plain (flat cards on a soft background)."`
+	Color      string   `toml:"color" doc:"Color of the user page: blue, pine, grass, graphite, ocean, violet, plum, copper, amber, olive, night, azure or coffee."`
+	Background string   `toml:"background" doc:"Background of the user page, drawn in its color: soft, dawn, halo, aurora, sunset, diagonal, pearl, deep or flat."`
+	Subtitle   Subtitle `toml:"subtitle" doc:"Line under the name of the organization in the header of the user page, by language; a language without one gets the line of the mode."`
 }
 
 // Subtitle holds [web.portal] subtitle = { uk = "…", en = "…" }.

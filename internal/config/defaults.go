@@ -183,8 +183,9 @@ func Default() *Config {
 			Syslog:     SyslogSink{Enabled: false, Network: "udp", Facility: "auth"},
 		},
 		Web: Web{
-			Admin:  WebAdmin{SessionIdle: d(15 * time.Minute), SessionMax: d(8 * time.Hour), StepUpAfter: d(10 * time.Minute), SessionProof: d(5 * time.Minute), PermitMax: d(time.Hour), UserFields: []string{"displayName", "mail"}},
-			Portal: WebPortal{SessionIdle: d(10 * time.Minute), SessionMax: d(time.Hour), Password: PortalPasswordAldap},
+			Admin: WebAdmin{SessionIdle: d(15 * time.Minute), SessionMax: d(8 * time.Hour), StepUpAfter: d(10 * time.Minute), SessionProof: d(5 * time.Minute), PermitMax: d(time.Hour), UserFields: []string{"displayName", "mail"}},
+			Portal: WebPortal{SessionIdle: d(10 * time.Minute), SessionMax: d(time.Hour), Password: PortalPasswordAldap,
+				Style: PortalStyleDefault, Color: PortalColorDefault, Background: PortalBackgroundDefault},
 		},
 		Notify: Notify{
 			Cooldown:       d(10 * time.Minute),

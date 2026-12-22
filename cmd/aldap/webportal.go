@@ -267,7 +267,8 @@ func pageSettings(cfg *config.Config) vault.Page {
 	g := cfg.Vault.Generator
 	return vault.Page{Generator: vault.Generator{Kind: g.Kind, Words: g.Words, Length: g.Length},
 		OrgName: cfg.Web.Portal.OrgName, SupportContacts: cfg.Web.Portal.SupportContacts, TermsURL: cfg.Web.Portal.TermsURL,
-		SubtitleUK: cfg.Web.Portal.Subtitle.UK, SubtitleEN: cfg.Web.Portal.Subtitle.EN, Password: pagePassword(cfg)}
+		SubtitleUK: cfg.Web.Portal.Subtitle.UK, SubtitleEN: cfg.Web.Portal.Subtitle.EN, Password: pagePassword(cfg),
+		Style: cfg.Web.Portal.Style, Color: cfg.Web.Portal.Color, Background: cfg.Web.Portal.Background}
 }
 
 // pagePassword is the password the configuration opens the user page with;
@@ -291,7 +292,7 @@ func (c *controller) PortalInfo() (webapi.PortalInfo, error) {
 		return webapi.PortalInfo{}, vaultAPIError(err)
 	}
 	texts := webapi.PortalInfo{OrgName: page.OrgName, SupportContacts: page.SupportContacts, TermsURL: page.TermsURL,
-		Subtitle: config.Subtitle{UK: page.SubtitleUK, EN: page.SubtitleEN}.Map()}
+		Subtitle: config.Subtitle{UK: page.SubtitleUK, EN: page.SubtitleEN}.Map(), Style: page.Style, Color: page.Color, Background: page.Background}
 	directory := v.directoryPage()
 	texts.DirectoryCode = directory || d.cfg.DirectoryCodes()
 	texts.SelfEnroll = texts.DirectoryCode && d.cfg.Web.Portal.SelfEnrollOpen(v.now())

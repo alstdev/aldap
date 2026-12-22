@@ -374,7 +374,7 @@ func (p *page) Eye(target string) eyeView {
 // organization and the support line.
 func (h *Handler) start(w http.ResponseWriter, r *http.Request, titleKey string) *page {
 	p := &page{Page: h.render.NewPage(r, h.cookies.FormToken(w, r))}
-	p.Body = "centered"
+	p.Body, p.Look = bodyClass, lookOf(core.PortalInfo{})
 	p.Support = p.T("portal.support.none")
 	p.Home = pathSignIn
 	if id, _ := h.cookies.Session(r); id != "" && !stepPaths[r.URL.Path] {
@@ -397,9 +397,31 @@ func (h *Handler) start(w http.ResponseWriter, r *http.Request, titleKey string)
 		}
 		p.NoticeLink = info.Notice > 0
 		p.Sub = subtitle(p.Page, info)
+		p.Look = lookOf(info)
 	}
 	p.setTitle(p.T(titleKey))
 	return p
+}
+
+// Classes of the body of a page: look carries the colors, portal the
+// rules of the user page. The two steps of the sign-in have the name of
+// the organization in the middle and the card on a strap (SPEC §40.2).
+const (
+	bodyClass   = "portal look"
+	signInClass = bodyClass + " sign-in"
+)
+
+// lookOf is the look the core sent. A value the page does not know, or
+// none while the core does not answer, becomes the default one.
+func lookOf(info core.PortalInfo) *ui.Look {
+	pick := func(value string, known []string) string {
+		if slices.Contains(known, value) {
+			return value
+		}
+		return known[0]
+	}
+	return &ui.Look{Style: pick(info.Style, core.PageStyles), Color: pick(info.Color, core.PageColors),
+		Background: pick(info.Background, core.PageBackgrounds)}
 }
 
 // stepPaths are the pages of the steps of a sign-in: the header leads

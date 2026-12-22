@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.74.0]
+- Stage 37f, part 1: a new look of the user page (SPEC §40, `docs/portal-look.md`): flat cards on a soft background, one accent colour, large fields and buttons; on both steps of the sign-in the card hangs on a strap, like a badge. The texts, the order of the steps and the work without scripts are the same; the console does not change.
+- `[web.portal] color` (13 values, default `blue`) and `background` (9 values, default `soft`) choose the look from ready values, also in the settings of the console, where each value has a sample, and with `aldapctl settings set`. The change applies without a restart. `style` has one value yet, `plain`.
+- In `proxy` with a user page the console and `aldapctl` change the settings of that page (the group `portal` of `[web.admin] console_edit`): the name of the organization, the line under it, the contacts, the terms of use and the look.
+- `aldapctl settings` shows and sets the line under the name, `web.portal.subtitle.uk` and `web.portal.subtitle.en`.
+- API: `page` of the settings has `style`, `color` and `background` and is there in `proxy` with a user page; `portal/info` has the same three fields. A web container of an older version shows its old look.
+
 ## [0.73.0]
 - Stage 37e: a system of the organization shows people their requests to confirm a sign-in and passes their answers on over the API (SPEC §36.7). `profile.<name>.approve_by` tells where the answer is taken from: `portal`, the user page (the default), or `api:<name>`, the system with the API token of that name. Requirements and an example: `docs/trusted-system.md`. Nothing changes without the new settings.
 - New scopes `approvals:read` (the requests, `GET /v1/approvals` that waits up to 30 seconds) and `approvals:decide` (the answer, and sign-in opened ahead); both need `allow_cidrs`. **The scope `admin` and the IPC socket still confirm nothing**, and `admin` together with `approvals:decide` in one token is an error.

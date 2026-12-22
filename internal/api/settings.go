@@ -36,7 +36,8 @@ type Settings struct {
 	// Policy is the password policy (vault only).
 	Policy *PolicySettings `json:"policy,omitempty"`
 	Link   LinkSettings    `json:"link"`
-	// Page holds the settings of the user page (vault only).
+	// Page holds the settings of the user page; nil without the page. In
+	// proxy mode the password generator in it has no effect.
 	Page *PageSettings `json:"page,omitempty"`
 	// NTHash describes the NT hashes (vault only, SPEC §26.5); they are
 	// set in the configuration file.

@@ -34,7 +34,7 @@ func codeForm(username, password, code string) url.Values {
 // where to connect an app.
 func TestOneScreen_Page(t *testing.T) {
 	t.Parallel()
-	const field = `name="otp" type="text" inputmode="numeric" autocomplete="one-time-code"`
+	const field = `name="otp" type="text" placeholder=" " inputmode="numeric" autocomplete="one-time-code"`
 	for _, tc := range []struct {
 		name           string
 		own, window    bool

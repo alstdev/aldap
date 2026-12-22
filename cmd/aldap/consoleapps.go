@@ -408,10 +408,7 @@ func groupStored(v *vaultState, g string) (bool, error) {
 		o, err := v.pw.PolicyOverride()
 		return !o.Empty(), err
 	case config.GroupPortal, config.GroupGenerator:
-		if v.pw == nil {
-			return false, nil
-		}
-		o, err := v.pw.PageOverride()
+		o, err := v.twofa.PageOverride()
 		if g == config.GroupPortal {
 			return o.PortalSet(), err
 		}

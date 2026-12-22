@@ -130,10 +130,20 @@ func pageText(o *vault.PageOverride, p *vault.Page, key string) (**string, strin
 		return &o.Password, p.Password
 	case setPortal + "org_name":
 		return &o.OrgName, p.OrgName
+	case setPortal + "subtitle.uk":
+		return &o.SubtitleUK, p.SubtitleUK
+	case setPortal + "subtitle.en":
+		return &o.SubtitleEN, p.SubtitleEN
 	case setPortal + "support_contacts":
 		return &o.SupportContacts, p.SupportContacts
 	case setPortal + "terms_url":
 		return &o.TermsURL, p.TermsURL
+	case setPortal + "style":
+		return &o.Style, p.Style
+	case setPortal + "color":
+		return &o.Color, p.Color
+	case setPortal + "background":
+		return &o.Background, p.Background
 	}
 	return nil, ""
 }
@@ -148,7 +158,9 @@ func pageInt(o *vault.PageOverride, p *vault.Page, key string) (**int, int) {
 	return nil, 0
 }
 
-var pageKeys = []string{setGen + "kind", setGen + "words", setGen + "length", setPagePassword, setPortal + "org_name", setPortal + "support_contacts", setPortal + "terms_url"}
+var pageKeys = []string{setGen + "kind", setGen + "words", setGen + "length", setPagePassword,
+	setPortal + "org_name", setPortal + "subtitle.uk", setPortal + "subtitle.en", setPortal + "support_contacts", setPortal + "terms_url",
+	setPortal + "style", setPortal + "color", setPortal + "background"}
 
 // rows lists the keys of the settings in force.
 func (v settingsView) rows() []settingRow {
@@ -171,6 +183,9 @@ func (v settingsView) rows() []settingRow {
 		rng: ttlText(v.Link.MinS) + "-" + ttlText(v.Link.MaxS)})
 	if p := v.Page; p != nil {
 		for _, k := range pageKeys {
+			if v.Policy == nil && strings.HasPrefix(k, setGen) {
+				continue // no own passwords, so nothing to generate
+			}
 			if ptr, eff := pageInt(&p.Stored, &p.Effective, k); ptr != nil {
 				out = append(out, settingRow{key: k, value: strconv.Itoa(eff), stored: *ptr != nil})
 				continue

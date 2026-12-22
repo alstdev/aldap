@@ -96,7 +96,7 @@ func TestWindows_Actions(t *testing.T) {
 			}
 			r = e.get(r.Header().Get("Location"))
 			e.has(r, tc.text)
-			if got := strings.Contains(r.body, `btn panel-action link-start" href="`+pathChange+`"`); got != (tc.notice == noticeAlarm) {
+			if got := strings.Contains(r.body, `btn link-start" href="`+pathChange+`"`); got != (tc.notice == noticeAlarm) {
 				t.Errorf("the way to change the password: %v", got)
 			}
 			if tc.notice == noticeOpened {

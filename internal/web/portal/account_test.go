@@ -21,7 +21,7 @@ func TestAccount_Page(t *testing.T) {
 	e.has(r, "portal.account.title", "portal.account.access.title", "portal.account.access.active", "portal.password.label",
 		"portal.account.app.title", "portal.account.app.none", "top.signout")
 	e.hasNot(r, "portal.account.app.on")
-	for _, want := range []string{`<span class="mono">` + testUser + `</span>`, "Changed 12 days ago", `action="/sign-out"`,
+	for _, want := range []string{`<span class="mono muted">` + testUser + `</span>`, "Changed 12 days ago", `action="/sign-out"`,
 		`name="csrf" value="` + testCSRF + `"`, "<title>Your account · Example Org</title>"} {
 		if !strings.Contains(r.body, want) {
 			t.Errorf("the page lacks %q", want)

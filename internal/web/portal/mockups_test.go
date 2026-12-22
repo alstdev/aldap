@@ -85,9 +85,6 @@ type texts map[string][]string
 
 // Differences between the pages and their mockups.
 var (
-	// The mark «Code received from the link» is in every page, hidden; the
-	// script shows it when it takes the code from the address.
-	linkMark = texts{"en": {"Code received from the link"}, "uk": {"Код отримано з посилання"}}
 	// The block of a generated password is in the page, hidden, until the
 	// script generates one.
 	generated = texts{
@@ -102,13 +99,6 @@ var (
 		"uk": {"Для цієї дії потрібен JavaScript. Увімкніть його в браузері для цієї сторінки й спробуйте ще раз.",
 			"Цей браузер не може підтвердити дію. Увійдіть ще раз; якщо не допоможе, скористайтеся іншим браузером.", "Увійти ще раз"},
 	}
-	// The copy of the directory holds no display names: the page shows
-	// the account name alone.
-	accountMockup = texts{"en": {"Jane Smith · j.smith"}, "uk": {"Jane Smith · j.smith"}}
-	accountOnly   = texts{"en": {"j.smith"}, "uk": {"j.smith"}}
-	// The mockup draws the QR code as a drawing, and drawings are not
-	// read; the page shows an image, whose text is.
-	qrText = texts{"en": {"@QR code for the authenticator app"}, "uk": {"@QR-код для застосунку-автентифікатора"}}
 	// A generated password of an application is new every time: the
 	// mockup shows a sample of 24 characters, the page what the fake core
 	// generates.
@@ -148,7 +138,7 @@ func TestPages_MatchMockups(t *testing.T) {
 			e.core.info.Transition = true
 			return e.get(pathSignIn)
 		}},
-		{mockup: "portal-set-password.html", open: func(e *env) resp { return e.get(pathLink) }, onlyPage: linkMark},
+		{mockup: "portal-set-password.html", open: func(e *env) resp { return e.get(pathLink) }},
 		{mockup: "portal-set-password-from-link.html", open: func(e *env) resp { return e.get(pathLink) }},
 		{mockup: "portal-new-password.html", open: func(e *env) resp {
 			return e.post(pathLink, linkForm(testUser, testLink))
@@ -161,11 +151,11 @@ func TestPages_MatchMockups(t *testing.T) {
 		{mockup: "portal-account.html", open: func(e *env) resp {
 			e.signIn()
 			return e.get(pathHome)
-		}, onlyMockup: accountMockup, onlyPage: accountOnly},
+		}},
 		{mockup: "portal-account-menu.html", open: func(e *env) resp {
 			e.signIn()
 			return e.get(pathHome)
-		}, menuOpen: true, onlyMockup: accountMockup, onlyPage: accountOnly},
+		}, menuOpen: true},
 		{mockup: "portal-sign-in-code.html", open: func(e *env) resp {
 			e.core.account.TOTP = true
 			e.post(pathSignIn, signInForm(testUser, testPassword))
@@ -179,7 +169,7 @@ func TestPages_MatchMockups(t *testing.T) {
 		{mockup: "portal-connect-app.html", open: func(e *env) resp {
 			e.signIn()
 			return e.act(pathApp, nil)
-		}, onlyPage: qrText},
+		}},
 		{mockup: "portal-notice-public.html", open: func(e *env) resp {
 			e.core.notice = loadNotice(e.t, e.noticeLang())
 			return e.get(pathNotice)
@@ -197,7 +187,7 @@ func TestPages_MatchMockups(t *testing.T) {
 			e.signIn()
 			withApps(e)
 			return e.get(pathHome)
-		}, onlyMockup: accountMockup, onlyPage: accountOnly},
+		}},
 		{mockup: "portal-app-password-new.html", open: func(e *env) resp {
 			e.core.account.TOTP = true
 			e.signIn()

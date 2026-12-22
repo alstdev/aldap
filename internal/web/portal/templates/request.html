@@ -13,12 +13,10 @@
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <input type="hidden" name="id" value="{{.ID}}">
 <div class="field">
+<input class="input input-eye" id="current" name="current" type="password" placeholder=" " autocomplete="current-password" enterkeyhint="next" aria-describedby="current-hint" required>
+{{template "eye" (.Eye "current")}}
 <label for="current">{{.T "portal.change.current"}}</label>
 <span class="hint" id="current-hint">{{.T "portal.password.yours"}}</span>
-<div class="pw">
-<input class="input" id="current" name="current" type="password" autocomplete="current-password" enterkeyhint="next" aria-describedby="current-hint" required>
-{{template "eye" (.Eye "current")}}
-</div>
 </div>
 {{if .TOTP}}{{template "otp" .}}
 {{end}}<div class="alert alert-warn" role="note">{{template "icon-warning"}}<span>{{.T "portal.copy.warning"}}</span></div>

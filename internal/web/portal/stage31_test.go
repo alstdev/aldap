@@ -92,6 +92,9 @@ func TestSignIn_NoLinkApp(t *testing.T) {
 		if strings.Contains(r.body, `name="password"`) {
 			t.Errorf("%s: the page asks for a password again", lang)
 		}
+		if tag := reBody.FindString(r.body); tag != bodyTag("portal look", "plain", "blue", "soft") {
+			t.Errorf("%s: the page looks like a step of the sign-in: %s", lang, tag)
+		}
 		name := lang + "/portal-sign-in-no-code.html"
 		webtest.CheckNoInline(t, name, r.body)
 		sameText(t, name, pageText(r.body, false), mockupText(t, lang, "portal-sign-in-no-code.html"), nil, nil)
@@ -128,7 +131,7 @@ func TestAccount_Role(t *testing.T) {
 				t.Errorf("%s: a role account may connect another app", name)
 			}
 			webtest.CheckNoInline(t, name, r.body)
-			sameText(t, name, pageText(r.body, false), mockupText(t, lang, tc.mockup), accountMockup[lang], accountOnly[lang])
+			sameText(t, name, pageText(r.body, false), mockupText(t, lang, tc.mockup), nil, nil)
 		}
 	}
 

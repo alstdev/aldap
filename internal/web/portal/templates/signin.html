@@ -11,17 +11,15 @@
 {{if .Next}}<input type="hidden" name="next" value="{{.Next}}">
 {{end}}{{template "username" .}}
 <div class="field">
+<input class="input input-eye" id="p" name="password" type="password" placeholder=" " autocomplete="current-password" enterkeyhint="{{if .Code}}next{{else}}done{{end}}" aria-describedby="p-hint" required>
+{{template "eye" (.Eye "p")}}
 <label for="p">{{.T "portal.password.label"}}</label>
 <span class="hint" id="p-hint">{{.PasswordHint}}</span>
-<div class="pw">
-<input class="input" id="p" name="password" type="password" autocomplete="current-password" enterkeyhint="{{if .Code}}next{{else}}done{{end}}" aria-describedby="p-hint" required>
-{{template "eye" (.Eye "p")}}
-</div>
 </div>
 {{if .Code}}<div class="field">
+<input class="input input-code" id="c" name="otp" type="text" placeholder=" " inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-describedby="c-hint"{{if .CodeRequired}} required{{end}}>
 <label for="c">{{.T "signin.otp.label"}}</label>
 <span class="hint" id="c-hint">{{.CodeHint}}</span>
-<input class="input input-code" id="c" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-describedby="c-hint"{{if .CodeRequired}} required{{end}}>
 </div>
 {{end}}<button class="btn btn-wide" type="submit">{{.T "signin.submit"}}</button>
 </form>

@@ -338,6 +338,9 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `web.portal.password` | string | `"aldap"` | Password people sign in to the user page with: aldap (their own ALDAP password; the directory password opens the page in a transition period only) or directory (a person without an own ALDAP password signs in with the directory password and a 2FA code, and an own password is optional). directory needs server.mode = vault. |
 | `web.portal.self_enroll_until` | string |  | End of the window (RFC 3339, e.g. 2027-03-01T00:00:00Z) in which a person who signs in to the user page with the password of the directory and a 2FA code (a profile that checks a code before that password, or web.portal.password = directory) connects 2FA after signing in to the user page with that password alone. Empty: 2FA is connected with a link only. |
 | `web.portal.self_enroll_cidrs` | []string | `[]` | Networks the browsers of these people come from; required with self_enroll_until, never every address. |
+| `web.portal.style` | string | `"plain"` | Look of the user page: plain (flat cards on a soft background). |
+| `web.portal.color` | string | `"blue"` | Color of the user page: blue, pine, grass, graphite, ocean, violet, plum, copper, amber, olive, night, azure or coffee. |
+| `web.portal.background` | string | `"soft"` | Background of the user page, drawn in its color: soft, dawn, halo, aurora, sunset, diagonal, pearl, deep or flat. |
 | `web.portal.subtitle` | table |  | Line under the name of the organization in the header of the user page, by language; a language without one gets the line of the mode. |
 | `web.portal.subtitle.uk` | string |  | Ukrainian line (at most 128 characters). |
 | `web.portal.subtitle.en` | string |  | English line (at most 128 characters). |

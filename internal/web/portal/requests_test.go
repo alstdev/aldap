@@ -138,29 +138,20 @@ func (f *fakeCore) PortalCopy(_ context.Context, who core.Caller, id, password, 
 	return []byte(fakeCopy), nil
 }
 
-// Differences between the pages of the requests and their mockups.
-var (
-	// The mockup shows a name from the directory, which the copy of the
-	// directory of the tests does not hold.
-	privacyMockup = texts{"en": {"Olena Koval · o.koval"}, "uk": {"Olena Koval · o.koval"}}
-	privacyPage   = texts{"en": {"j.smith"}, "uk": {"j.smith"}}
-)
-
 // TestRequests_MatchMockups compares the pages of the data requests with
 // their mockups (SPEC §27.4, §27.11).
 func TestRequests_MatchMockups(t *testing.T) {
 	t.Parallel()
 	copyClosed := day(2026, 12, 16)
 	cases := []struct {
-		mockup               string
-		open                 func(e *env, lang string) resp
-		onlyMockup, onlyPage texts
+		mockup string
+		open   func(e *env, lang string) resp
 	}{
 		{mockup: "portal-account-privacy.html", open: func(e *env, lang string) resp {
 			e.core.privacy = samplePrivacy(lang)
 			e.signIn()
 			return e.get(pathHome)
-		}, onlyMockup: privacyMockup, onlyPage: privacyPage},
+		}},
 		{mockup: "portal-request-new.html", open: func(e *env, lang string) resp {
 			e.core.privacy = samplePrivacy(lang)
 			e.signIn()
@@ -210,7 +201,7 @@ func TestRequests_MatchMockups(t *testing.T) {
 				t.Fatalf("%s: status %d", name, r.Code)
 			}
 			webtest.CheckNoInline(t, name, r.body)
-			sameText(t, name, pageText(r.body, false), mockupText(t, lang, tc.mockup), tc.onlyMockup[lang], tc.onlyPage[lang])
+			sameText(t, name, pageText(r.body, false), mockupText(t, lang, tc.mockup), nil, nil)
 		}
 	}
 }

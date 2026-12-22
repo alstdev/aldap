@@ -93,7 +93,7 @@ func TestApprovals_Answer(t *testing.T) {
 		if strings.Contains(r.body, requestOne) || !strings.Contains(r.body, requestTwo) {
 			t.Errorf("%s: the list after the answer\n%s", answer, r.body)
 		}
-		if got := strings.Contains(r.body, `btn panel-action link-start" href="`+pathChange+`"`); got != (answer == core.AnswerNotMe) {
+		if got := strings.Contains(r.body, `btn link-start" href="`+pathChange+`"`); got != (answer == core.AnswerNotMe) {
 			t.Errorf("%s: the way to change the password: %v", answer, got)
 		}
 		r = e.actSigned(pathApprove, answerForm(requestOne, core.AnswerApprove))

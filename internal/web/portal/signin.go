@@ -35,7 +35,7 @@ var noticeKeys = map[string]string{"out": "signin.notice.out", "ended": "signin.
 
 func (h *Handler) newSignIn(w http.ResponseWriter, r *http.Request) signInPage {
 	p := signInPage{page: h.start(w, r, "signin.title")}
-	p.Back = pathSignIn
+	p.Back, p.Body = pathSignIn, signInClass
 	if !p.ready {
 		p.Error = p.T("portal.down")
 		return p
@@ -135,6 +135,7 @@ func (h *Handler) signIn(w http.ResponseWriter, r *http.Request) {
 		// An account with a role in the console signs in only with a code
 		// from an app connected with a link (SPEC §32.1).
 		p.setTitle(p.T("portal.nocode.title"))
+		p.Body = bodyClass // no step of the sign-in: no strap
 		h.render.Render(w, http.StatusForbidden, "nocode", p)
 	case errors.Is(err, core.ErrBusy):
 		p.Error = p.T("signin.busy")
@@ -188,7 +189,7 @@ type codePage struct {
 
 func (h *Handler) newCode(w http.ResponseWriter, r *http.Request, who core.Caller, next string) codePage {
 	p := codePage{page: h.start(w, r, "signin.title"), Next: nextOf(next)}
-	p.Back = pathCode
+	p.Back, p.Body = pathCode, signInClass
 	p.CSRF = who.CSRF
 	return p
 }

@@ -2363,6 +2363,22 @@ const (
 	PortalPasswordDirectory = "directory"
 )
 
+// Defaults of the look of the user page (SPEC §40.3).
+const (
+	PortalStyleDefault      = "plain"
+	PortalColorDefault      = "blue"
+	PortalBackgroundDefault = "soft"
+)
+
+// PortalStyles, PortalColors and PortalBackgrounds are the values of
+// web.portal.style, web.portal.color and web.portal.background (SPEC §40.3) in the order the console offers
+// them; docs/portal-look.md describes each.
+var (
+	PortalStyles      = []string{PortalStyleDefault}
+	PortalColors      = []string{PortalColorDefault, "pine", "grass", "graphite", "ocean", "violet", "plum", "copper", "amber", "olive", "night", "azure", "coffee"}
+	PortalBackgrounds = []string{PortalBackgroundDefault, "dawn", "halo", "aurora", "sunset", "diagonal", "pearl", "deep", "flat"}
+)
+
 // DirectoryPassword reports password = directory in the file; the value
 // kept in the store may differ (vault.Page).
 func (p *WebPortal) DirectoryPassword() bool { return p.Password == PortalPasswordDirectory }
@@ -3379,6 +3395,9 @@ func (p *WebPortal) validate(path string, rep *Report) {
 		rep.errorf(path+".session_max", "must be between session_idle and %s", WebMaxSessionMax)
 	}
 	oneOf(rep, path+".password", p.Password, PortalPasswordAldap, PortalPasswordDirectory)
+	oneOf(rep, path+".style", p.Style, PortalStyles...)
+	oneOf(rep, path+".color", p.Color, PortalColors...)
+	oneOf(rep, path+".background", p.Background, PortalBackgrounds...)
 	if msg := PageText(p.OrgName, WebMaxOrgName, false); msg != "" {
 		rep.errorf(path+".org_name", "%s", msg)
 	}

@@ -2,13 +2,15 @@ package vault
 
 // This file: the settings of the user page an administrator may change
 // in the panel (SPEC §18.6, §21.3, §22.1): the password generator, the
-// name of the organization, the support contacts and the address of the
-// terms of use. Like the policy they start
+// name of the organization, the support contacts, the address of the
+// terms of use and the look. Like the policy they start
 // from the configuration; a value kept in the store takes precedence.
 
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strings"
 	"unicode"
 	"unicode/utf8"
 
@@ -60,6 +62,11 @@ type Page struct {
 	// config.PortalPasswordAldap or config.PortalPasswordDirectory; ""
 	// where there is no choice (outside vault mode).
 	Password string `json:"password,omitempty"`
+	// Style, Color and Background are the look of the page (SPEC §40.3):
+	// config.PortalStyles, PortalColors and PortalBackgrounds.
+	Style      string `json:"style"`
+	Color      string `json:"color"`
+	Background string `json:"background"`
 }
 
 // GeneratorOverride holds the generator values kept in the store.
@@ -83,6 +90,10 @@ type PageOverride struct {
 	SubtitleEN *string `json:"subtitle_en,omitempty"`
 	// Password is which password opens the page.
 	Password *string `json:"password,omitempty"`
+	// Style, Color and Background are the look of the page.
+	Style      *string `json:"style,omitempty"`
+	Color      *string `json:"color,omitempty"`
+	Background *string `json:"background,omitempty"`
 }
 
 // pageText reports why s cannot be shown on the page: too long, not
@@ -122,6 +133,15 @@ func (o PageOverride) check() map[string]error {
 	if p := o.Password; p != nil && *p != config.PortalPasswordAldap && *p != config.PortalPasswordDirectory {
 		out["password"] = fmt.Errorf("password must be %s or %s", config.PortalPasswordAldap, config.PortalPasswordDirectory)
 	}
+	for _, c := range []struct {
+		key    string
+		value  *string
+		values []string
+	}{{"style", o.Style, config.PortalStyles}, {"color", o.Color, config.PortalColors}, {"background", o.Background, config.PortalBackgrounds}} {
+		if c.value != nil && !slices.Contains(c.values, *c.value) {
+			out[c.key] = fmt.Errorf("%s must be one of %s", c.key, strings.Join(c.values, ", "))
+		}
+	}
 	if t := o.OrgName; t != nil {
 		if err := pageText("org_name", *t, MaxOrgName, false); err != nil {
 			out["org_name"] = err
@@ -151,7 +171,7 @@ func (o PageOverride) check() map[string]error {
 func (o PageOverride) Validate() error {
 	bad := o.check()
 	// A fixed order keeps the message the same from call to call.
-	for _, k := range []string{"generator.kind", "generator.words", "generator.length", "org_name", "support_contacts", "terms_url", "subtitle_uk", "subtitle_en", "password"} {
+	for _, k := range []string{"generator.kind", "generator.words", "generator.length", "org_name", "support_contacts", "terms_url", "subtitle_uk", "subtitle_en", "password", "style", "color", "background"} {
 		if err := bad[k]; err != nil {
 			return err
 		}
@@ -189,6 +209,15 @@ func (o PageOverride) valid() PageOverride {
 	if bad["password"] != nil {
 		o.Password = nil
 	}
+	if bad["style"] != nil {
+		o.Style = nil
+	}
+	if bad["color"] != nil {
+		o.Color = nil
+	}
+	if bad["background"] != nil {
+		o.Background = nil
+	}
 	return o
 }
 
@@ -222,6 +251,15 @@ func (o PageOverride) Apply(base Page) Page {
 	if v := o.Password; v != nil && base.Password != "" {
 		base.Password = *v
 	}
+	if v := o.Style; v != nil {
+		base.Style = *v
+	}
+	if v := o.Color; v != nil {
+		base.Color = *v
+	}
+	if v := o.Background; v != nil {
+		base.Background = *v
+	}
 	return base
 }
 
@@ -234,7 +272,7 @@ func (o PageOverride) Only(generator, portal bool) PageOverride {
 	}
 	if portal {
 		out.OrgName, out.SupportContacts, out.TermsURL, out.SubtitleUK, out.SubtitleEN = o.OrgName, o.SupportContacts, o.TermsURL, o.SubtitleUK, o.SubtitleEN
-		out.Password = o.Password
+		out.Password, out.Style, out.Color, out.Background = o.Password, o.Style, o.Color, o.Background
 	}
 	return out
 }
@@ -246,7 +284,8 @@ func (o PageOverride) GeneratorSet() bool {
 
 // PortalSet reports set values of the page of the portal.
 func (o PageOverride) PortalSet() bool {
-	return o.OrgName != nil || o.SupportContacts != nil || o.TermsURL != nil || o.SubtitleUK != nil || o.SubtitleEN != nil || o.Password != nil
+	return o.OrgName != nil || o.SupportContacts != nil || o.TermsURL != nil || o.SubtitleUK != nil || o.SubtitleEN != nil || o.Password != nil ||
+		o.Style != nil || o.Color != nil || o.Background != nil
 }
 
 // Empty reports an override that changes nothing.

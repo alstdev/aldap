@@ -329,9 +329,11 @@ func (f *fakeCore) PortalSession(_ context.Context, who core.Caller) (core.Porta
 	if err := f.held(who); err != nil {
 		return core.PortalSession{}, err
 	}
-	// Every extension replaces the cookie (SPEC §36.6).
+	// Every extension replaces the cookie (SPEC §36.6); its length stays
+	// the same however many pages a test opens.
 	f.given++
-	f.newer = f.session + "-" + strconv.Itoa(f.given)
+	base, _, _ := strings.Cut(f.session, "--")
+	f.newer = base + "--" + strconv.Itoa(f.given)
 	return core.PortalSession{NewSession: f.newer, Account: testUser, Step: f.step, Required: f.required && f.step == core.StepSetPassword, DirectoryPassword: f.directorySession(),
 		WholePage: !f.directorySession() || f.account.CreatePassword, PersonalData: f.privacy != nil,
 		Expired: f.expired && f.required && f.step == core.StepSetPassword, Expires: testNow.Add(15 * time.Minute), Cause: f.causeOf(), Trusted: f.trusted}, nil
@@ -754,6 +756,15 @@ func (e *env) do(method, target string, form url.Values) resp {
 		}
 	}
 	return resp{ResponseRecorder: w, body: w.Body.String()}
+}
+
+// setInfo changes the settings the core sends and lets the page forget
+// the ones it remembers.
+func (e *env) setInfo(change func(info *core.PortalInfo)) {
+	e.set(func() {
+		change(&e.core.info)
+		e.now = e.now.Add(infoTTL)
+	})
 }
 
 // set changes the state of the test browser under the lock of the clock.

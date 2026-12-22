@@ -19,6 +19,7 @@ read_by_code=(
   'docs/config.md'           # TestConfigDocsInSync
   'docs/openapi.yaml'        # TestOpenAPIRoutes
   'docs/parity.md'           # TestParityMatrix (cmd/aldapctl)
+  'docs/portal-look.md'      # TestLook_FollowsDocument (internal/web/ui)
   'docs/podman.md'           # TestSocketDir_Mounts (the --tmpfs line of /run/aldap)
   'docs/standalone.md'       # TestLinuxClient_DocsInSync (deploy/linux-client)
   'docs/events.schema.json'  # event schema tests (internal/events)

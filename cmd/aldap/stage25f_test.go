@@ -234,7 +234,8 @@ func TestStage25f_TermsURLConfig(t *testing.T) {
 		if (err == nil) != tc.ok {
 			t.Errorf("%q: %v, want ok %v", tc.url, err, tc.ok)
 		}
-		p := config.WebPortal{SessionIdle: config.Duration(10 * time.Minute), SessionMax: config.Duration(time.Hour), TermsURL: tc.url, Password: config.PortalPasswordAldap}
+		p := config.WebPortal{SessionIdle: config.Duration(10 * time.Minute), SessionMax: config.Duration(time.Hour), TermsURL: tc.url, Password: config.PortalPasswordAldap,
+			Style: config.PortalStyleDefault, Color: config.PortalColorDefault, Background: config.PortalBackgroundDefault}
 		if err := p.Validate(); (err == nil) != tc.ok || (err != nil && !strings.Contains(err.Error(), "web.portal.terms_url")) {
 			t.Errorf("[web.portal] terms_url = %q: %v, want ok %v", tc.url, err, tc.ok)
 		}

@@ -1,11 +1,11 @@
 {{define "content"}}{{template "top" .}}
-<main class="column">
+<main class="column column-wide">
 <div class="head">
 <h1>{{.T "portal.approvals.title"}}</h1>
 {{if or .Asks (not .Windows)}}<span class="muted">{{.T "portal.approvals.text"}}</span>
 {{end}}</div>
 {{if .Notice}}{{template "notice" .Notice}}
-{{if .ChangePassword}}<a class="btn panel-action link-start" href="/password">{{.T "portal.account.password.change"}}</a>
+{{if .ChangePassword}}<a class="btn link-start" href="/password">{{.T "portal.account.password.change"}}</a>
 {{end}}{{end}}{{if .Error}}{{template "alert" .Error}}
 {{end}}{{if .Paused}}<div class="alert alert-warn" role="status">{{template "icon-warning"}}<span>{{.Paused}}</span></div>
 {{end}}{{if not .Coded}}<section class="panel" aria-labelledby="ac-h">
@@ -36,10 +36,10 @@
 {{end}}</div>
 {{end}}</section>
 {{else}}{{if or .Asks (not .Windows)}}<section class="panel"><span class="lead muted">{{.T "portal.approvals.none"}}</span></section>
-{{end}}{{end}}{{if .Windows}}<section class="panel" id="open" aria-labelledby="wn-h">
+{{end}}{{end}}{{if .Windows}}<section class="part" id="open" aria-labelledby="wn-h">
 <h2 id="wn-h">{{.T "portal.approvals.ahead.title"}}</h2>
 <span class="lead muted">{{.T "portal.approvals.ahead.text"}}</span>
-<ul class="rows rows-end">
+<ul class="rows">
 {{range .Windows}}<li><div class="key"><span class="strong">{{.Title}}</span><span class="small{{if not .Open}} muted{{end}}">{{.State}}</span>{{if .Where}}<span class="small">{{.Where}}</span>{{end}}</div>{{if .Text}}<form class="top-form" method="post" action="/approve/window" data-page-sign="approval-window" data-sign-digest="{{.Digest}}" data-sign-key="{{$.Sign.Key}}">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <input type="hidden" name="app" value="{{.App}}">
@@ -49,10 +49,10 @@
 </form>{{end}}</li>
 {{end}}</ul>
 </section>
-{{end}}{{if .SignIns}}<section class="panel" aria-labelledby="si-h">
+{{end}}{{if .SignIns}}<section class="part" aria-labelledby="si-h">
 <h2 id="si-h">{{.T "portal.approvals.ahead.list"}}</h2>
 <span class="lead muted">{{.T "portal.approvals.ahead.list_text"}}</span>
-<ul class="rows rows-end">
+<ul class="rows">
 {{range .SignIns}}<li><div class="key"><span class="strong">{{.Title}}</span>{{template "chip" .State}}<span class="small muted"><time datetime="{{.ISO}}">{{.When}}</time>, {{$.T "portal.approvals.ahead.where" "address" .Address}}{{if .Count}}, {{.Count}}{{end}}</span></div>{{if .Alarm}}<form class="top-form" method="post" action="/approve/not-me" data-page-sign="approval" data-sign-digest="{{.Digest}}" data-sign-key="{{$.Sign.Key}}">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <input type="hidden" name="id" value="{{.ID}}">

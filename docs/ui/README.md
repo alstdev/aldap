@@ -8,12 +8,17 @@ it follows the system theme. Add `data-theme="light"` or `data-theme="dark"` to 
 
 | Reference | Not a reference |
 |---|---|
-| Colours, sizes, spacing, order of elements, states | The markup structure of the mockup files |
-| Every text, in both languages | Inline `style` attributes: the product uses one stylesheet with classes and no inline styles |
+| Colours, sizes, spacing, order of elements, states | The markup structure of the `admin-*` files |
+| Every text, in both languages | Inline `style` attributes of the `admin-*` files: the product uses one stylesheet with classes and no inline styles |
 | Which hints, warnings and actions a page has | The open state of the menu: in the product it is a `<details>` element |
 | Behaviour at phone width and at desktop width | Sample data: names, addresses, numbers, dates and the link are examples |
 
 The mockups use only features that work in the supported browsers (`SPEC.md` §20.6).
+
+The files `portal-*.html` have the markup of the product and use its style sheet
+(`internal/web/ui/static/aldap.css`), so they always have its look; what a page keeps hidden, its scripts and the
+addresses of its forms are left out. The values of the look are in `docs/portal-look.md`. The attributes
+`data-color` and `data-background` of `<body>` take every value of that document.
 
 ## Pages
 
@@ -178,7 +183,8 @@ In `standalone` the subtitle of the user page is «Робочий обліков
 
 ## Colours
 
-One set of CSS variables; the dark values apply when the system theme is dark or the dark theme is chosen.
+The colours of the admin panel; those of the user page are in `docs/portal-look.md`. One set of CSS variables; the
+dark values apply when the system theme is dark or the dark theme is chosen.
 
 | Variable | Light | Dark | Used for |
 |---|---|---|---|
@@ -201,11 +207,11 @@ One set of CSS variables; the dark values apply when the system theme is dark or
 ## Layout rules
 
 - Top bar on every page: the name on the left (the organisation on the user page, the product and the mode in the admin panel), one menu button with three dots on the right. The menu holds the language and the theme and nothing else.
-- User page: one column, at most 440 px wide; from 640 px of page width the column sits in a card.
+- User page: one column. A form is a card at most 440 px wide; the account is a column of at most 620 px with groups of rows. The sizes are in `docs/portal-look.md`.
 - Admin panel: navigation on the left, content on the right; on a narrow screen the navigation moves above the content; wide tables scroll inside their own block.
 - Bottom line of the admin panel on every page after sign-in: the version of the service and the «Licences» link, across the whole width under the navigation and the content, 14 px, colour `--muted`, a `--line` border on top. When the panel has another version, it is shown too. The sign-in pages have no bottom line.
-- Bottom line of the user page: «Terms of use» when an address is set, and «Licences». No version.
-- A field has a label, an optional hint above the field and a height of 48 px (44 px in the admin panel). Buttons and links are at least 44 px high.
+- Bottom line of the user page: the data processing notice when there is one and «Terms of use» when an address is set. No version and no «Licences».
+- A field has a label, an optional hint between the label and the field and a height of 52 px (44 px in the admin panel). Buttons and links are at least 44 px high.
 - A state is never shown by colour alone: every chip has an icon and a text.
 - The password field has an eye button inside it; the eye is crossed out while the password is visible.
 - Fonts: the system font stack; a monospace stack for user names, addresses, links and generated passwords.

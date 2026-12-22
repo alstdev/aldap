@@ -972,6 +972,9 @@ const (
 	keyTermsURL        = "web.portal.terms_url"
 	keySubtitleUK      = "web.portal.subtitle.uk"
 	keySubtitleEN      = "web.portal.subtitle.en"
+	keyPageStyle       = "web.portal.style"
+	keyPageColor       = "web.portal.color"
+	keyPageBackground  = "web.portal.background"
 	keyPrivacyPrefix   = "privacy."
 )
 
@@ -1093,6 +1096,11 @@ func (c *controller) settings() (webapi.Settings, error) {
 	if out.Privacy, err = v.privacyView(d.cfg); err != nil {
 		return webapi.Settings{}, err
 	}
+	if d.cfg.GroupExists(config.GroupPortal) {
+		if out.Page, err = pageView(d.cfg, v); err != nil {
+			return webapi.Settings{}, err
+		}
+	}
 	if v.pw == nil {
 		return out, nil
 	}
@@ -1120,14 +1128,6 @@ func (c *controller) settings() (webapi.Settings, error) {
 		ps.Warnings = append(ps.Warnings, "console_max_age")
 	}
 	out.Policy = ps
-	page := &webapi.PageSettings{Configured: pageSettings(d.cfg)}
-	if page.Stored, err = v.pw.PageOverride(); err != nil {
-		return webapi.Settings{}, vaultAPIError(err)
-	}
-	if page.Effective, err = v.pw.Page(); err != nil {
-		return webapi.Settings{}, vaultAPIError(err)
-	}
-	out.Page = page
 	nt := &webapi.NTHashSettings{Enabled: d.cfg.Vault.NTHash.Enabled}
 	if nt.Enabled {
 		nt.Group = d.cfg.Vault.NTHash.Group
@@ -1137,6 +1137,19 @@ func (c *controller) settings() (webapi.Settings, error) {
 	}
 	out.NTHash = nt
 	return out, nil
+}
+
+// pageView are the settings of the user page.
+func pageView(cfg *config.Config, v *vaultState) (*webapi.PageSettings, error) {
+	page := &webapi.PageSettings{Configured: pageSettings(cfg)}
+	var err error
+	if page.Stored, err = v.twofa.PageOverride(); err != nil {
+		return nil, vaultAPIError(err)
+	}
+	if page.Effective, err = v.twofa.Page(); err != nil {
+		return nil, vaultAPIError(err)
+	}
+	return page, nil
 }
 
 // privacyView are the settings of the personal data section; nil without
@@ -1290,6 +1303,9 @@ func pageDiff(a, b vault.PageOverride) []string {
 	differ(keyTermsURL, text(a.TermsURL, b.TermsURL))
 	differ(keySubtitleUK, text(a.SubtitleUK, b.SubtitleUK))
 	differ(keySubtitleEN, text(a.SubtitleEN, b.SubtitleEN))
+	differ(keyPageStyle, text(a.Style, b.Style))
+	differ(keyPageColor, text(a.Color, b.Color))
+	differ(keyPageBackground, text(a.Background, b.Background))
 	return out
 }
 
@@ -1333,28 +1349,47 @@ func checkPrivacySettings(v *vaultState, want privacy.TermsOverride) ([]string, 
 	return privacyDiff(cur, want), nil
 }
 
-// checkVaultSettings checks the values only vault mode has and names the
-// ones that differ from the stored ones: of the policy and of the page.
-func (c *controller) checkVaultSettings(v *vaultState, want vault.PolicyOverride, wantPage vault.PageOverride) (keys, pageKeys []string, err error) {
-	if v.pw == nil {
-		if !want.Empty() || !wantPage.Empty() {
-			return nil, nil, api.ErrNotVault
+// checkPageSettings checks the wanted values of the user page and names
+// the ones that differ from the stored ones. Without own passwords the
+// page has neither a generator nor a choice of the password; values of
+// them kept in the store stay as they are.
+func (c *controller) checkPageSettings(v *vaultState, want vault.PageOverride) ([]string, error) {
+	if !c.daemon().cfg.GroupExists(config.GroupPortal) {
+		if !want.Empty() {
+			return nil, api.ErrNotVault
 		}
-		return nil, nil, nil
+		return nil, nil
 	}
-	curPage, err := v.pw.PageOverride()
+	cur, err := v.twofa.PageOverride()
 	if err != nil {
-		return nil, nil, vaultAPIError(err)
+		return nil, vaultAPIError(err)
 	}
-	if wantPage.Password != nil && v.own != nil {
-		return nil, nil, fmt.Errorf("%w: page: password: server.mode = standalone has no passwords of a directory", api.ErrBadRequest)
+	if want.Password != nil && v.own != nil {
+		return nil, fmt.Errorf("%w: page: password: server.mode = standalone has no passwords of a directory", api.ErrBadRequest)
 	}
-	if err := wantPage.Validate(); err != nil {
-		return nil, nil, fmt.Errorf("%w: page: %v", api.ErrBadRequest, err) //nolint:errorlint // one sentinel, the cause as text
+	if err := want.Validate(); err != nil {
+		return nil, fmt.Errorf("%w: page: %v", api.ErrBadRequest, err) //nolint:errorlint // one sentinel, the cause as text
+	}
+	keys := pageDiff(cur, want)
+	if v.pw == nil && slices.ContainsFunc(keys, func(k string) bool { return k == keyPagePassword || strings.HasPrefix(k, keyGeneratorPrefix) }) {
+		return nil, api.ErrNotVault
+	}
+	return keys, nil
+}
+
+// checkVaultSettings checks the password policy, which only the modes
+// with own passwords have, and names the values that differ from the
+// stored ones.
+func (c *controller) checkVaultSettings(v *vaultState, want vault.PolicyOverride) ([]string, error) {
+	if v.pw == nil {
+		if !want.Empty() {
+			return nil, api.ErrNotVault
+		}
+		return nil, nil
 	}
 	cur, err := v.pw.PolicyOverride()
 	if err != nil {
-		return nil, nil, vaultAPIError(err)
+		return nil, vaultAPIError(err)
 	}
 	cfg := c.daemon().cfg
 	if want.BreachedURLs != nil {
@@ -1362,21 +1397,21 @@ func (c *controller) checkVaultSettings(v *vaultState, want vault.PolicyOverride
 		want.BreachedURLs = &links
 	}
 	if err := want.Apply(vaultSettings(cfg.Vault).Policy).Validate(); err != nil {
-		return nil, nil, fmt.Errorf("%w: policy: %v", api.ErrBadRequest, err) //nolint:errorlint // one sentinel, the cause as text
+		return nil, fmt.Errorf("%w: policy: %v", api.ErrBadRequest, err) //nolint:errorlint // one sentinel, the cause as text
 	}
 	if err := checkBreachedSettings(cfg, want, cur); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if err := checkAgeSettings(want); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if err := checkInactivitySettings(cfg, want); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if err := checkOnSignIn(cfg, want, cur); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	return policyDiff(cur, want), pageDiff(curPage, wantPage), nil
+	return policyDiff(cur, want), nil
 }
 
 // linkTTLChange checks the wanted lifetime of links (nil = the value of
@@ -1414,7 +1449,11 @@ func (c *controller) SetSettings(req webapi.SettingsRequest) (webapi.Settings, [
 	if req.Page != nil {
 		wantPage = *req.Page
 	}
-	keys, pageKeys, err := c.checkVaultSettings(v, want, wantPage)
+	keys, err := c.checkVaultSettings(v, want)
+	if err != nil {
+		return webapi.Settings{}, nil, err
+	}
+	pageKeys, err := c.checkPageSettings(v, wantPage)
 	if err != nil {
 		return webapi.Settings{}, nil, err
 	}
@@ -1446,18 +1485,13 @@ func (c *controller) SetSettings(req webapi.SettingsRequest) (webapi.Settings, [
 		v.noteInactive()
 	}
 	if linkChanged {
-		if req.LinkTTLS == nil {
-			err = v.twofa.ResetLinkTTL()
-		} else {
-			err = v.twofa.SetLinkTTL(wantTTL)
-		}
-		if err != nil {
+		if err := v.storeLinkTTL(req.LinkTTLS != nil, wantTTL); err != nil {
 			return webapi.Settings{}, nil, vaultAPIError(err)
 		}
 		keys = append(keys, keyLinkTTL)
 	}
 	if len(pageKeys) > 0 {
-		if err := v.pw.SetPageOverride(wantPage); err != nil {
+		if err := v.twofa.SetPageOverride(wantPage); err != nil {
 			return webapi.Settings{}, nil, vaultAPIError(err)
 		}
 		keys = append(keys, pageKeys...)
@@ -1470,6 +1504,15 @@ func (c *controller) SetSettings(req webapi.SettingsRequest) (webapi.Settings, [
 	}
 	out, err := c.Settings()
 	return out, keys, err
+}
+
+// storeLinkTTL keeps the lifetime of the links, or goes back to the one
+// of the configuration.
+func (v *vaultState) storeLinkTTL(set bool, ttl time.Duration) error {
+	if !set {
+		return v.twofa.ResetLinkTTL()
+	}
+	return v.twofa.SetLinkTTL(ttl)
 }
 
 // storeTerms keeps the settings of the personal data section and applies

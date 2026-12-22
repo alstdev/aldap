@@ -79,9 +79,9 @@ func TestApplies_StoredValues(t *testing.T) {
 	}
 }
 
-// TestPageOverride_Subtitle checks the bounds of the subtitle kept in the
-// store.
-func TestPageOverride_Subtitle(t *testing.T) {
+// TestPageOverride_Texts checks the bounds of the subtitle and of the look
+// kept in the store.
+func TestPageOverride_Texts(t *testing.T) {
 	long := string(make([]rune, MaxOrgName+1))
 	for _, tc := range []struct {
 		name string
@@ -92,6 +92,10 @@ func TestPageOverride_Subtitle(t *testing.T) {
 		{"text", PageOverride{SubtitleUK: new("Вхід")}, true},
 		{"too long", PageOverride{SubtitleEN: &long}, false},
 		{"control", PageOverride{SubtitleUK: new("a\nb")}, false},
+		{"look", PageOverride{Style: new("plain"), Color: new("coffee"), Background: new("flat")}, true},
+		{"style", PageOverride{Style: new("round")}, false},
+		{"color", PageOverride{Color: new("red")}, false},
+		{"background", PageOverride{Background: new("")}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if err := tc.o.Validate(); (err == nil) != tc.ok {

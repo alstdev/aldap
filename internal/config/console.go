@@ -66,7 +66,8 @@ func (c *Config) ConsoleMayEditGroup(g string) bool {
 // consoleGroupModes are the modes in which a group of settings exists:
 // the password page, its rules and the personal data belong to vault and
 // standalone; the links of the console exist with every [store]. In proxy
-// the group of personal data exists with its section (PrivacySection).
+// the group of personal data exists with its section (PrivacySection) and
+// the group of the user page with the page (DirectoryCodes, SPEC §40.6).
 var consoleGroupModes = map[string][]string{
 	GroupPortal: {"vault", "standalone"}, GroupPolicy: {"vault", "standalone"}, GroupGenerator: {"vault", "standalone"},
 	GroupLink: {"proxy", "vault", "standalone"}, GroupPrivacy: {"vault", "standalone"},
@@ -75,7 +76,7 @@ var consoleGroupModes = map[string][]string{
 // GroupExists reports whether the group g of console_edit has settings in
 // this configuration.
 func (c *Config) GroupExists(g string) bool {
-	return slices.Contains(consoleGroupModes[g], c.Server.Mode) || g == GroupPrivacy && c.PrivacySection()
+	return slices.Contains(consoleGroupModes[g], c.Server.Mode) || g == GroupPrivacy && c.PrivacySection() || g == GroupPortal && c.DirectoryCodes()
 }
 
 // PrivacySection reports whether the personal data section (SPEC §27)
