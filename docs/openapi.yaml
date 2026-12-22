@@ -355,6 +355,7 @@ components:
           type: string
           enum: [console, directory]
           description: "what an account of the directory signs in with: the console password (server.mode = vault or standalone) or the password of the directory (proxy)"
+        browser_days: { type: integer, description: "days a trusted browser without sign-ins is kept (SPEC §39.2): the sign-in page tells the person and keeps the key of the browser once a session names it in trusted; absent when no browser is recorded" }
     WebLoginRequest:
       type: object
       required: [kind, username, password, code, key]
@@ -405,6 +406,7 @@ components:
         proof_in: { type: integer, description: "seconds before the session needs a new signature of the key of the browser (SPEC §33.7)" }
         console: { $ref: "#/components/schemas/WebConsoleInfo" }
         permit: { $ref: "#/components/schemas/WebPermit" }
+        trusted: { $ref: "#/components/schemas/TrustedBrowser" }
         step:
           type: string
           enum: [set_password]
@@ -1406,7 +1408,7 @@ components:
         current: { $ref: "#/components/schemas/PrivacyVersion" }
         next: { type: integer, description: the number the next version gets }
         stale: { type: boolean, description: the version in force no longer matches the settings or the draft }
-        reasons: { type: array, items: { type: string, enum: [controller, contact, fields, source, recipients, grace_days, anonymise_after_days, change_notice_days, backup_days, text] } }
+        reasons: { type: array, items: { type: string, enum: [controller, contact, fields, source, recipients, grace_days, anonymise_after_days, change_notice_days, backup_days, browser_days, text] } }
         no_controller: { type: boolean, description: the notice would name no controller and is not published until one is set }
         read: { type: integer, description: people who acknowledged the version in force }
         people: { type: integer, description: "people who can read it; -1: unknown" }
@@ -1480,6 +1482,14 @@ components:
           type: object
           additionalProperties: { type: string }
           description: "web.portal.subtitle: the line under the organisation name by language (uk, en); absent keys take the text of the mode"
+        browser_days: { type: integer, description: "days a trusted browser without sign-ins is kept (SPEC §39.2): the page keeps the key of the browser once a session names it in trusted; absent when no browser is recorded" }
+    TrustedBrowser:
+      type: object
+      description: "The key of the session is the key of a trusted browser: the page keeps it and signs in with it again."
+      required: [key, until]
+      properties:
+        key: { type: string, description: "SHA-256 of the public key of the browser in base64url, by which the page finds the key" }
+        until: { type: string, format: date-time, description: when the browser is forgotten without another sign-in }
     PortalLoginRequest:
       type: object
       required: [username, password]
@@ -1515,6 +1525,7 @@ components:
         expired: { type: boolean, description: "a required password whose age ended (SPEC §31.9): applications no longer accept it" }
         cause: { type: string, enum: [expired, admin, breached, separator], description: "with required: the age ended, an administrator asked for a change, the password was found in the list of breached passwords, or it ends with the separator of the 2FA code; applications no longer accept it in each case; absent for a password that must be changed after it was moved (SPEC §26.3)" }
         expires: { type: string, format: date-time, description: when the session ends if no further call is made }
+        trusted: { $ref: "#/components/schemas/TrustedBrowser" }
     PortalLogin:
       description: The only answers that carry the session identifier and its CSRF token.
       allOf:

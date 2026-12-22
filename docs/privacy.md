@@ -86,6 +86,10 @@ refusal and where a lock applied. Equal records of one day are one line with the
 the section says that the history is not kept. A copy holds at most 5000 lines, the newest ones;
 the others are found with `aldapctl events --account <name>`.
 
+The section «Your browsers» lists the browsers kept for this person: the page (user page or admin
+console), the kind of the browser and of its system, the dates it was added and used last, and the
+days of sign-ins within the last 30 days.
+
 ## Log of actions with personal data
 
 The core records collecting, changes, views of the card of a user, selections of the sign-in
@@ -100,7 +104,7 @@ log is kept until the end of the year after the year of the record.
 
 Nothing is deleted at the moment an account loses access. For `grace_days` everything is kept
 and access can be given back. Then the secrets of the account go: the own password with its
-history, the 2FA secret, the NT hash, the links. After `anonymise_after_days` everything that
+history, the 2FA secret, the NT hash, the links, the trusted browsers. After `anonymise_after_days` everything that
 identifies the person goes; the `entryUUID` and the numbers stay. The tab «Planned deletion»
 shows the next seven days; «Postpone» puts a step off with a reason. A pass that touches more
 than `mass_guard` accounts waits for a confirmation with a 2FA code. Every deletion emits
@@ -109,6 +113,30 @@ than `mass_guard` accounts waits for a confirmation with a 2FA code. Every delet
 The sign-in history is kept for `signin_history_days` (`0`: none); the same pass deletes the
 records past the term, and anonymisation removes the names of the account from it
 ([vault.md](vault.md) «Sign-in history»).
+
+A trusted browser without sign-ins for `[trusted_browsers] idle` is forgotten by the same pass
+(`data_deleted`, kind `browsers`, rule `browser_idle`, and `browser_removed` for each); the others go
+with the secrets of the account after `grace_days` and at the anonymisation.
+
+## Trusted browsers
+
+SPEC §39.2, §39.10. A sign-in with the password and a 2FA code records the browser: its public key,
+the kind of the browser and of its system, when it was added and used last, the days of sign-ins of
+the last 30 days. The purpose is the protection of sign-ins, the ground is the legitimate interest
+([legal.md](legal.md)).
+
+- **The person is told first.** The notice always has the line «To protect sign-ins, ALDAP may keep a
+  key in your browser …» with the term of `idle`, whatever `portal` and `console` say. On the user page
+  a browser is recorded only for a person who has read a version with this line, and with a term not
+  shorter than the one in force. The version read during a sign-in counts from the next sign-in.
+- **After the update to this version** the published notice is out of date for the reason «how long
+  unused browsers are kept»: publish the next one on the page «Personal data». Until then people sign
+  in as before, and no browser of the user page is recorded.
+- Turning the mode on or off does not put the notice out of date; another `idle` does.
+- **The admin console** tells about it in a line under its sign-in form. The emergency administrator is
+  not a person of the directory and is not recorded.
+- Where the section does not work (`proxy` without a profile that checks a 2FA code, no `[store]`) no
+  browser is recorded and the line is not shown.
 
 ## Data breaches
 
@@ -133,7 +161,7 @@ notifying the supervisory authority and the people, and why.
 
 The register of processing activities is a Markdown document built from the settings: the
 controller and the contact, the purposes and the ground, the categories of people and data, the
-recipients, the transfer abroad, the terms (the scheduled copies of the store and the sign-in history while it is kept included), the log of actions with personal data and how it is
+recipients, the transfer abroad, the terms (the scheduled copies of the store, the sign-in history while it is kept and the trusted browsers included), the log of actions with personal data and how it is
 kept, the administrators of the console with their roles (the emergency administrator
 included), the security measures. It is exported in the console (in the language of the page,
 with a 2FA code) or with `aldapctl privacy register --lang en|uk`. Every export is recorded;

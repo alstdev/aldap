@@ -139,6 +139,11 @@ const (
 	// address and a missing signature (console only), a wrong or foreign
 	// signature, a replaced cookie used again.
 	WebSessionEnded = "web_session_ended"
+	// BrowserLearned reports a trusted browser recorded by a sign-in with
+	// the password and the 2FA code, BrowserRemoved one that is no longer
+	// kept (SPEC §39.11); neither names the key.
+	BrowserLearned = "browser_learned"
+	BrowserRemoved = "browser_removed"
 	// ServerRequest reports a request of the admin console for a
 	// permission of the server and its answer (SPEC §33.4, §33.8).
 	ServerRequest = "server_request"

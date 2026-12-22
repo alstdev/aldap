@@ -88,18 +88,19 @@ func TestMigrate_AddsBuckets(t *testing.T) {
 		schema uint32
 		added  []string
 	}{
-		{2, []string{BucketPasswords, BucketLinks, BucketTOTP, BucketSettings, BucketWebCounters, BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks}},
-		{3, []string{BucketWebCounters, BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks}},
-		{4, []string{BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks}},
-		{5, []string{BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks}},
-		{6, []string{BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks}},
-		{7, []string{BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks}},
-		{8, []string{BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks}},
-		{9, []string{BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks}},
-		{11, []string{BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks}},
-		{12, []string{BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks}},
-		{14, []string{BucketSigninHistory, BucketTOTPLinks}},
-		{15, []string{BucketTOTPLinks}},
+		{2, []string{BucketPasswords, BucketLinks, BucketTOTP, BucketSettings, BucketWebCounters, BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers}},
+		{3, []string{BucketWebCounters, BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers}},
+		{4, []string{BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers}},
+		{5, []string{BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers}},
+		{6, []string{BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers}},
+		{7, []string{BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers}},
+		{8, []string{BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers}},
+		{9, []string{BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers}},
+		{11, []string{BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers}},
+		{12, []string{BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers}},
+		{14, []string{BucketSigninHistory, BucketTOTPLinks, BucketBrowsers}},
+		{15, []string{BucketTOTPLinks, BucketBrowsers}},
+		{16, []string{BucketBrowsers}},
 	} {
 		t.Run(fmt.Sprintf("from_%d", tt.schema), func(t *testing.T) {
 			t.Parallel()
@@ -122,7 +123,7 @@ func TestMigrate_AddsBuckets(t *testing.T) {
 				t.Fatal(err)
 			}
 			s2 := mustOpen(t, dir)
-			if s2.Schema() != SchemaVersion || SchemaVersion != 16 {
+			if s2.Schema() != SchemaVersion || SchemaVersion != 17 {
 				t.Fatalf("schema = %d", s2.Schema())
 			}
 			if err := s2.Unlock(h1, h2); err != nil {

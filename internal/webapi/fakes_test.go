@@ -836,7 +836,7 @@ func (p *fakePortal) directorySignIn(u *fakeUser, in UserCredentials) UserSignIn
 	case in.Password != u.dirPassword:
 		return UserSignIn{Reason: ReasonInvalid, Checked: true}
 	case u.enrolled:
-		u.last, res.DirectoryPassword = step, true
+		u.last, res.DirectoryPassword, res.Coded = step, true, true
 	default:
 		res.Step = StepConnectApp
 	}

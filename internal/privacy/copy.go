@@ -80,6 +80,10 @@ type CopyData struct {
 	SigninDays int
 	SignIns    []CopySignin
 	SigninsCut bool
+	// Browsers are the trusted browsers of the person (SPEC §39.10);
+	// BrowserDays is how long one without sign-ins is kept.
+	Browsers    []CopyBrowser
+	BrowserDays int
 	// Entries are the entries of the log of the person, the history of
 	// the own directory included, with the requests they answer.
 	Entries []LogEntry
@@ -117,6 +121,18 @@ type CopyInactive struct {
 	App    string
 	Locked bool
 	Date   time.Time
+}
+
+// CopyBrowser is a trusted browser of the person, without its key.
+type CopyBrowser struct {
+	// Page is SigninPagePortal or SigninPageConsole.
+	Page string
+	// Kind and System are the codes of the browser and of its operating
+	// system (internal/browsers).
+	Kind, System string
+	Added, Used  time.Time
+	// Days are the days of its sign-ins, ascending.
+	Days []time.Time
 }
 
 // CopySignin is an entry of the sign-in history of the person: the

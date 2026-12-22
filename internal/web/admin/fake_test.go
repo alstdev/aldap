@@ -66,6 +66,10 @@ type fakeCore struct {
 	// new 2FA secret.
 	enrollURI    string
 	enrollSecret string
+	// browserDays is how long the core keeps the trusted browsers and
+	// trusted what it says of the key of the session.
+	browserDays int
+	trusted     *core.TrustedBrowser
 	// mode and kinds are the answer of AdminInfo.
 	mode  string
 	kinds []string
@@ -195,7 +199,7 @@ func randomText(n int) string {
 }
 
 func newFakeCore() *fakeCore {
-	return &fakeCore{mode: core.ModeVault, kinds: []string{core.KindEmergency, core.KindDirectory}, role: core.RoleAdmin, version: testVersion,
+	return &fakeCore{mode: core.ModeVault, browserDays: 90, kinds: []string{core.KindEmergency, core.KindDirectory}, role: core.RoleAdmin, version: testVersion,
 		overview: sampleOverview(), held: map[string]core.HeldSnapshot{},
 		users: sampleUsers(), cards: map[string]core.UserCard{dnKoval: sampleCard()}, blocks: sampleBlocks(),
 		locks: []core.Lock{
@@ -306,7 +310,7 @@ func (f *fakeCore) AdminInfo(_ context.Context, who core.Caller) (core.Info, err
 	if f.mode == core.ModeProxy {
 		password = core.PasswordDirectory
 	}
-	return core.Info{Kinds: f.kinds, Password: password}, nil
+	return core.Info{Kinds: f.kinds, Password: password, BrowserDays: f.browserDays}, nil
 }
 
 func (f *fakeCore) AdminLogin(_ context.Context, who core.Caller, kind, username, password, code, key string) (core.Login, error) {
@@ -408,7 +412,7 @@ func (f *fakeCore) sessionInfo(kind string) core.SessionInfo {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	s := core.SessionInfo{Mode: f.mode, Account: testUser, Kind: kind, Role: f.role, Expires: testNow.Add(time.Hour), Version: f.version, Privacy: f.privacy != nil,
-		Step: f.step, Cause: f.cause, ProofIn: testProofIn}
+		Step: f.step, Cause: f.cause, ProofIn: testProofIn, Trusted: f.trusted}
 	if f.keys != nil {
 		s.ProofIn = f.keys.proofIn
 	}

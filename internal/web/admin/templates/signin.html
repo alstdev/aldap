@@ -12,7 +12,7 @@
 {{range .Kinds}}<a class="seg-item" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}}>{{.Label}}</a>
 {{end}}</div>
 </div>{{end}}
-<form class="single-form" method="post" action="/sign-in" data-session-key>
+<form class="single-form" method="post" action="/sign-in" data-session-key{{if .BrowserDays}} data-browser-days="{{.BrowserDays}}"{{end}}>
 <input type="hidden" name="csrf" value="{{.FormToken}}">
 <input type="hidden" name="account" value="{{.Kind}}">
 <input type="hidden" name="key">
@@ -33,7 +33,8 @@
 </div>
 <button class="btn btn-wide" type="submit">{{.T "signin.submit"}}</button>
 </form>
-{{if .Connect}}<div class="note">
+{{if .Browsers}}<span class="hint" data-browsers-note>{{.Browsers}}</span>
+{{end}}{{if .Connect}}<div class="note">
 <span class="hint">{{.FirstQuestion}}</span>
 <a class="link" href="/connect">{{.FirstLink}}</a>
 </div>{{end}}

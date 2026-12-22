@@ -353,7 +353,7 @@ func (h *Handler) firstPassword(w http.ResponseWriter, r *http.Request, who core
 		h.Fail(w, r, http.StatusServiceUnavailable)
 		return newPage{}, false
 	}
-	base.CSRF = who.CSRF
+	base.CSRF, base.Trusted = who.CSRF, sess.Trusted
 	p := h.buildNew(base, pathNew, sess.Account, "")
 	if sess.Required {
 		p.Why = p.T(requiredKey(sess))
@@ -449,11 +449,12 @@ func (h *Handler) changePage(w http.ResponseWriter, r *http.Request) {
 		web.Redirect(w, pathSignIn+"?"+keyNext+"="+nextPassword)
 		return
 	}
-	who, _, ok := h.session(w, r, "")
+	who, sess, ok := h.session(w, r, "")
 	if !ok {
 		return
 	}
 	if p, ok := h.changeOf(w, r, who); ok {
+		p.Trusted = sess.Trusted
 		h.render.Render(w, http.StatusOK, "change", p)
 	}
 }

@@ -95,6 +95,9 @@ type Basis struct {
 	// scheduled copies of the store (keep × every, SPEC §16.1); 0 when
 	// they are off.
 	BackupDays int
+	// BrowserDays is how long a trusted browser without sign-ins is kept
+	// ([trusted_browsers] idle, SPEC §39.10).
+	BrowserDays int
 }
 
 // Options are the dependencies of the service.

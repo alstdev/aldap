@@ -23,6 +23,12 @@ func DefaultPrivacy() Privacy {
 	return Privacy{GraceDays: 30, AnonymiseAfterDays: 1095, CopyAvailableDays: 7, BreachLogDays: 1095, PostponeMaxDays: 30, MassGuard: 20, ChangeNoticeDays: 7, SigninHistoryDays: DefaultSigninHistoryDays}
 }
 
+// DefaultTrustedBrowsers returns the defaults of [trusted_browsers] (SPEC
+// §39.2).
+func DefaultTrustedBrowsers() TrustedBrowsers {
+	return TrustedBrowsers{Portal: TrustedLearn, Console: TrustedLearn, MaxPerAccount: 5, Idle: d(2160 * time.Hour)}
+}
+
 // DefaultMigration returns the defaults of [migration] (SPEC §26.2).
 func DefaultMigration() Migration { return Migration{Kind: "generic", KeepTree: true} }
 
@@ -48,7 +54,7 @@ var EventKinds = []string{
 	"password_set", "password_changed", "password_captured", "password_removed", "password_link_created", "password_link_used", "password_link_revoked",
 	"totp_enrolled", "totp_reset", "totp_merged", "self_enrolled", "totp_self_enrolled", "console_password_set", "console_password_removed",
 	"app_password_set", "app_password_revoked", "password_breached", "password_must_change", "breached_passwords_found",
-	"web_login_ok", "web_login_fail", "web_blocked", "web_session_ended", "server_request", "config_changed", "admin_action", "settings_changed",
+	"web_login_ok", "web_login_fail", "web_blocked", "web_session_ended", "browser_learned", "browser_removed", "server_request", "config_changed", "admin_action", "settings_changed",
 	"dir_changed", "dir_import", "notice_published", "notice_acknowledged",
 	"data_request_created", "data_request_reminder", "data_request_closed", "data_copy_prepared", "data_copy_downloaded", "data_deleted",
 	"data_anonymised", "deletion_postponed", "deletion_held", "deletion_planned",
@@ -124,6 +130,7 @@ func Default() *Config {
 		Directory: Directory{GuardPercent: 20, GuardMinUsers: 20, OnServiceRefusal: OnServiceRefusalStop, Local: DirectoryLocal{UniqueMail: true, MemberOf: "nested"},
 			Posix: DefaultPosix()},
 		Privacy:   DefaultPrivacy(),
+		Trusted:   DefaultTrustedBrowsers(),
 		Migration: DefaultMigration(),
 		Vault: Vault{
 			Hash: VaultHash{Memory: 64 << 20, Time: 3, Threads: 1, MaxParallel: 4},

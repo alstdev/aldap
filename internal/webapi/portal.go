@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"aldap/internal/api"
+	"aldap/internal/browsers"
 	"aldap/internal/directory"
 	"aldap/internal/events"
 	"aldap/internal/privacy"
@@ -111,6 +112,9 @@ type PortalInfo struct {
 	// (SPEC §32.7).
 	Standalone bool              `json:"standalone"`
 	Subtitle   map[string]string `json:"subtitle,omitempty"`
+	// BrowserDays is how long a browser without sign-ins is kept as a
+	// trusted one (SPEC §39.2); 0 where no browser is recorded.
+	BrowserDays int `json:"browser_days,omitempty"`
 }
 
 // PortalUser is a user of the page.
@@ -147,6 +151,8 @@ type UserSignIn struct {
 	// except while the page takes that password from everyone
 	// (PortalDirectoryPage).
 	DirectoryPassword bool
+	// Coded: the 2FA code was checked together with the password.
+	Coded bool
 	// Required marks a password that must be changed (SPEC §26.3): the
 	// session sets a new one before anything else, after the code when
 	// 2FA is connected.
@@ -376,6 +382,9 @@ type PortalSession struct {
 	PersonalData bool `json:"personal_data,omitempty"`
 	// Expires is when the session ends if no further call is made.
 	Expires time.Time `json:"expires"`
+	// Trusted: the key of the session is that of a trusted browser (SPEC
+	// §39.2).
+	Trusted *TrustedBrowser `json:"trusted,omitempty"`
 }
 
 // PortalExtended is the answer to the call that extends a session:
@@ -499,7 +508,7 @@ func (s *Server) wholePage(sess *session) bool {
 func (s *Server) portalSession(sess *session) PortalSession {
 	required := sess.required && sess.step == StepSetPassword
 	out := PortalSession{Account: sess.account, Step: sess.step, Required: required, DirectoryPassword: sess.dirPassword,
-		WholePage: s.wholePage(sess), PersonalData: s.personalData(sess), Expires: s.sessions.expiry(sess).UTC()}
+		WholePage: s.wholePage(sess), PersonalData: s.personalData(sess), Expires: s.sessions.expiry(sess).UTC(), Trusted: trustedBrowser(sess)}
 	if required {
 		out.Cause = sess.cause
 		out.Expired = sess.cause == CauseExpired
@@ -571,6 +580,7 @@ func (s *Server) handlePortalInfo(w http.ResponseWriter, _ *http.Request, _ *cal
 			s.log.Warn("the notice could not be read", "err", err)
 		}
 	}
+	info.BrowserDays = s.learnDays(browsers.PlacePortal)
 	writeJSON(w, info)
 }
 
@@ -655,7 +665,7 @@ func (s *Server) handlePortalLogin(w http.ResponseWriter, r *http.Request, c *ca
 		return
 	}
 	sess := &session{app: c.app, kind: KindUser, account: res.User.Name, key: res.User.Key, ip: c.ip, step: res.Step, dirPassword: res.DirectoryPassword,
-		required: res.Required, cause: causeOf(res.Expired, res.Cause), then: res.Then, pub: pub, keyID: keyID, bound: boundOf(c.addr)}
+		required: res.Required, cause: causeOf(res.Expired, res.Cause), then: res.Then, pub: pub, keyID: keyID, bound: boundOf(c.addr), coded: res.Coded}
 	if sess.step != StepTOTP {
 		// With 2FA the notice comes after the code.
 		if err := s.withNotice(sess); err != nil {
@@ -685,7 +695,7 @@ func (s *Server) handlePortalLogin(w http.ResponseWriter, r *http.Request, c *ca
 
 // codeAtOnce checks a 2FA code typed together with a right own password:
 // the sign-in is refused, with the same answer as for a wrong password,
-// or goes on to the step after the code.
+// or goes on to the step after the code, with Coded set.
 func (s *Server) codeAtOnce(res *UserSignIn, code string) {
 	if res.Reason != "" || res.User.Key == "" || res.Step != StepTOTP || code == "" {
 		return
@@ -697,7 +707,7 @@ func (s *Server) codeAtOnce(res *UserSignIn, code string) {
 	case !ok:
 		res.Reason = ReasonTOTPInvalid
 	default:
-		res.Step = afterCode(res.Required, res.Then)
+		res.Step, res.Coded = afterCode(res.Required, res.Then), true
 	}
 }
 
@@ -718,6 +728,7 @@ func (s *Server) signedIn(c *call, sess *session, name string) {
 	s.o.Events.Emit(events.Event{Event: events.WebLoginOK, Level: events.LevelLow, ClientIP: c.ip, Account: sess.account,
 		Data: map[string]any{"app": c.app, "kind": KindUser}})
 	s.touch(sess, false)
+	s.learnBrowser(c, sess, browsers.PlacePortal)
 }
 
 // handlePortalCode is the second step of the sign-in: the 2FA code. The
@@ -749,7 +760,7 @@ func (s *Server) handlePortalCode(w http.ResponseWriter, r *http.Request, c *cal
 		return
 	}
 	next := &session{app: c.app, kind: KindUser, account: c.sess.account, key: c.sess.key, ip: c.ip, required: c.sess.required, cause: c.sess.cause,
-		step: afterCode(c.sess.required, c.sess.then), pub: c.sess.pub, keyID: c.sess.keyID, bound: c.sess.bound}
+		step: afterCode(c.sess.required, c.sess.then), pub: c.sess.pub, keyID: c.sess.keyID, bound: c.sess.bound, coded: true}
 	if err := s.withNotice(next); err != nil {
 		s.log.Warn("the notice could not be read", "err", err)
 		w.Header().Set("Retry-After", "1")

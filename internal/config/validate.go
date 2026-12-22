@@ -131,6 +131,7 @@ func (v Validator) Validate(c *Config) *Report {
 	validateConsole(c, rep)
 	c.Privacy.validate("privacy", rep)
 	validateProxyPrivacy(c, rep)
+	c.Trusted.validate("trusted_browsers", rep)
 	v.validateMigration("migration", &c.Migration, rep)
 	v.validateVault("vault", c, rep)
 	v.validateWeb("web", c, true, rep)
@@ -2859,6 +2860,35 @@ func (l *DirectoryLocal) validate(path string, rep *Report) {
 	}
 	if err := dnSyntax(l.BaseDN); err != nil {
 		rep.errorf(path+".base_dn", "invalid DN: %v", err)
+	}
+}
+
+// Bounds of [trusted_browsers] (SPEC §39.2).
+const (
+	MaxTrustedPerAccount = 20
+	MinTrustedIdle       = 168 * time.Hour
+	MaxTrustedIdle       = 8760 * time.Hour
+)
+
+// Validate checks the section on its own.
+func (t *TrustedBrowsers) Validate() error { return sectionError(t.validate, "trusted_browsers") }
+
+func (t *TrustedBrowsers) validate(path string, rep *Report) {
+	for _, m := range []struct{ key, val string }{{"portal", t.Portal}, {"console", t.Console}} {
+		if m.val == TrustedOn {
+			rep.errorf(path+"."+m.key, "\"on\" is not supported by this version: use off or learn")
+			continue
+		}
+		oneOf(rep, path+"."+m.key, m.val, TrustedOff, TrustedLearn)
+	}
+	if t.MaxPerAccount < 1 || t.MaxPerAccount > MaxTrustedPerAccount {
+		rep.errorf(path+".max_per_account", "must be between 1 and %d", MaxTrustedPerAccount)
+	}
+	switch idle := time.Duration(t.Idle); {
+	case idle < MinTrustedIdle || idle > MaxTrustedIdle:
+		rep.errorf(path+".idle", "must be between %s and %s", MinTrustedIdle, MaxTrustedIdle)
+	case idle%(24*time.Hour) != 0:
+		rep.errorf(path+".idle", "must be whole days, a multiple of 24h")
 	}
 }
 

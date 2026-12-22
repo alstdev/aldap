@@ -55,7 +55,7 @@ func TestSessionKey_Pages(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	r := e.get(pathSignIn)
-	for _, want := range []string{`<form class="single-form" method="post" action="/sign-in" data-session-key>`, `<input type="hidden" name="key">`,
+	for _, want := range []string{`<form class="single-form" method="post" action="/sign-in" data-session-key data-browser-days="90">`, `<input type="hidden" name="key">`,
 		`<noscript><div class="alert" role="alert">`, `<div class="alert" role="alert" data-key-error hidden>`} {
 		if !strings.Contains(r.body, want) {
 			t.Errorf("sign-in page lacks %s", want)

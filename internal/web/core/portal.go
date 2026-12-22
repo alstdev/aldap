@@ -76,6 +76,9 @@ type PortalInfo struct {
 	// one for the language of the page.
 	Standalone bool              `json:"standalone"`
 	Subtitle   map[string]string `json:"subtitle,omitempty"`
+	// BrowserDays is how long a browser without sign-ins is kept as a
+	// trusted one; 0 where no browser is recorded (SPEC §39.2).
+	BrowserDays int `json:"browser_days,omitempty"`
 }
 
 // PortalSession describes a session of the user page.
@@ -105,6 +108,16 @@ type PortalSession struct {
 	// NewSession is the identifier that replaces the one of the call
 	// (PortalSession of the client only); "" = the browser keeps its own.
 	NewSession string `json:"new_session,omitempty"`
+	// Trusted: the key of the session is that of a trusted browser.
+	Trusted *TrustedBrowser `json:"trusted,omitempty"`
+}
+
+// TrustedBrowser is the key of a trusted browser (SPEC §39.2): the page
+// keeps it until Until and signs in with it again.
+type TrustedBrowser struct {
+	// Key is the thumbprint of the key, by which the page finds it.
+	Key   string    `json:"key"`
+	Until time.Time `json:"until"`
 }
 
 // Why a password must be changed (PortalSession.Cause, Session.Cause).

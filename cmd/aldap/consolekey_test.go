@@ -25,11 +25,16 @@ import (
 type browserKey struct {
 	priv *ecdsa.PrivateKey
 	text string
+	// id is the thumbprint of the public half.
+	id string
 }
 
 // consoleKey is the key of the browser of the tests that sign in to the
 // console; it is created for every run and never written down.
-var consoleKey = func() browserKey {
+var consoleKey = makeBrowserKey()
+
+// makeBrowserKey creates the key of another browser.
+func makeBrowserKey() browserKey {
 	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		panic(err)
@@ -38,8 +43,9 @@ var consoleKey = func() browserKey {
 	if err != nil {
 		panic(err)
 	}
-	return browserKey{priv: k, text: base64.RawURLEncoding.EncodeToString(raw)}
-}()
+	sum := sha256.Sum256(raw)
+	return browserKey{priv: k, text: base64.RawURLEncoding.EncodeToString(raw), id: base64.RawURLEncoding.EncodeToString(sum[:])}
+}
 
 // sign signs msg as Web Crypto ECDSA with SHA-256 does: r and s, 32 bytes
 // each, in base64url.

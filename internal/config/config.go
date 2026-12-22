@@ -29,7 +29,9 @@ type Config struct {
 	Vault     Vault     `toml:"vault" doc:"Own passwords (server.mode = vault): hash costs, password policy, links for setting a password."`
 	Web       Web       `toml:"web" doc:"Administrator panel and user page."`
 	Privacy   Privacy   `toml:"privacy" doc:"Personal data (server.mode = vault or standalone, or proxy with a profile that checks a 2FA code before the password of the directory): the controller and the contact of the data processing notice, the terms of keeping and deleting data and the guard of mass actions. An administrator may change them in the console; a value kept in the store takes precedence."`
-	Migration Migration `toml:"migration" doc:"Directory server the own directory is moved from (server.mode = standalone): it is only read, for the import and for keeping passwords at sign-in."`
+	// Trusted holds [trusted_browsers] (SPEC §39.2).
+	Trusted   TrustedBrowsers `toml:"trusted_browsers" doc:"Trusted browsers (needs [store]): the browsers people sign in from to the user page and the console. In the mode learn a sign-in with the password and a 2FA code records the browser and the day; the sign-in itself does not change."`
+	Migration Migration       `toml:"migration" doc:"Directory server the own directory is moved from (server.mode = standalone): it is only read, for the import and for keeping passwords at sign-in."`
 
 	// Upstreams and Profiles are keyed by name ([upstream.<name>], [profile.<name>]).
 	Upstreams map[string]*Upstream `toml:"-" env:"upstream" doc:"Upstream LDAP directories, one table per name."`
@@ -146,6 +148,25 @@ type Privacy struct {
 	ChangeNoticeDays   int    `toml:"change_notice_days" doc:"Days (1-90) the user page shows a line about a change of the person's data."`
 	SigninHistoryDays  int    `toml:"signin_history_days" doc:"Days (1-365) the store keeps the sign-in history: sign-ins, refusals, locks and their removal. 0: no history is kept and the history kept goes at the next pass of deletion. The only key of [privacy] that proxy takes without such a profile; it needs [store] there, and without [store] only the buffer of events in memory exists."`
 }
+
+// Values of trusted_browsers.portal and console (SPEC §39.2).
+const (
+	TrustedOff   = "off"
+	TrustedLearn = "learn"
+	// TrustedOn is reserved: the validation refuses it.
+	TrustedOn = "on"
+)
+
+// TrustedBrowsers holds [trusted_browsers] (SPEC §39.2).
+type TrustedBrowsers struct {
+	Portal        string   `toml:"portal" doc:"Browsers of the user page: off (none is recorded) or learn (a sign-in with the password and a 2FA code records the browser, once the person has read a data processing notice that names it)."`
+	Console       string   `toml:"console" doc:"Browsers of the admin console: off or learn, as above; the line under the sign-in form tells about it. The emergency administrator is not recorded."`
+	MaxPerAccount int      `toml:"max_per_account" doc:"Most browsers (1-20) recorded for an account on the user page and, apart, in the console; further ones sign in as before and are not recorded."`
+	Idle          Duration `toml:"idle" doc:"A recorded browser without sign-ins for this long is forgotten; whole days, 168h-8760h. The data processing notice names it: people read the notice again after it changes."`
+}
+
+// IdleDays is Idle in days.
+func (t TrustedBrowsers) IdleDays() int { return int(time.Duration(t.Idle) / (24 * time.Hour)) }
 
 // Migration holds [migration] (SPEC §26.2, §26.3): the directory server
 // the own directory is moved from. It is only read.

@@ -27,14 +27,19 @@ were not checked. Draft law No. 8153 on personal data protection was being prepa
 second reading on the date of the check and is not in force; this file is reviewed when a new
 law is adopted.
 
+⁉️ On 2026-12-22 the edition of Law No. 2297-VI was compared again, by a web search only: the
+official site could not be opened from the working environment. The search showed the edition of
+14.06.2025 (basis: Law No. 4240-IX) as the one in force and no later amendment. The rules of the EU
+on what a site keeps in a browser (below) were not read in the official texts either.
+
 ## What counts as personal data here
 
 In the `vault` and `standalone` modes ALDAP holds data about people: names, user names, e-mail
 addresses, phone numbers, positions, units, group membership, custom fields marked «personal
-data», SSH public keys, requests, records of acknowledgement and the log of actions with
-personal data. Password hashes, 2FA secrets and NT hashes are secrets about a person: they
-never leave the core and are deleted first (`SPEC.md` §27.5). ALDAP keeps no history of
-sign-ins for this purpose.
+data», SSH public keys, requests, records of acknowledgement, the sign-in history, the trusted
+browsers with the days of sign-ins, and the log of actions with personal data. In `proxy` with a
+profile that checks a 2FA code it holds the part of this that such a profile needs. Password hashes, 2FA secrets and NT hashes are secrets about a person: they
+never leave the core and are deleted first (`SPEC.md` §27.5).
 
 ## Law of Ukraine «On Personal Data Protection» (No. 2297-VI)
 
@@ -86,6 +91,33 @@ the log and the record of breaches come from the Typical procedure.
 | Art. 30 ⁉️ | The record of processing: the controller, purposes, categories of people and data, recipients, time limits for erasure, security measures | The register (§27.7) |
 | Art. 32 ⁉️ | Security of processing | Store encryption, 2FA of administrators, the log of actions |
 | Art. 33 ⁉️ | A breach is reported to the supervisory authority without undue delay and, where feasible, within 72 hours; every breach is documented | The data breaches journal with a 72-hour countdown for cases under the GDPR (§27.10) |
+
+## What a site keeps in a browser: trusted browsers
+
+The user page and the admin console keep a key in the browser (`SPEC.md` §39). For people in the EU
+this falls under the rules on storing information in a person's device, whatever the kind of storage:
+a key in IndexedDB counts like a cookie.
+
+| Rule | What it asks for | Where in ALDAP |
+|---|---|---|
+| Directive 2002/58/EC, Art. 5(3) ⁉️ | Storing information in the device of a user, or reading it, needs clear information and consent, unless it is strictly necessary for a service the user has asked for | The session cookie and the key of the session: the sign-in the person asked for. The key of a trusted browser: the two rows below |
+| WP29 Opinion 04/2012 (WP 194), security of the user ⁉️ | Storage set to make a requested service more secure, for example to detect abuse of the sign-in, needs no consent within a limited time | The mode `learn`: the record serves only the protection of the sign-in, ends after `idle` without sign-ins and is used for nothing else; the person is told first (§39.10) |
+| WP29 Opinion 04/2012 (WP 194), sign-in that lasts ⁉️ | A token that keeps a person signed in between sessions of the browser is not exempt: the person chooses it, for example with a box in the form | The mode `on` (Stage 39): the person adds the browser or confirms it (§39.4, §39.9). In `learn` the key signs nobody in |
+
+⁉️ The rows give the content as secondary sources describe it. A company with people in the EU reads
+the official texts, or asks a lawyer, before it relies on them.
+
+In Ukraine the ground is the legitimate interest (Art. 11(1)(6) of Law No. 2297-VI), and the person is
+told before anything is recorded (Art. 12(2)).
+
+**A text for the own notice of a company.** Where ALDAP publishes the notice, the line is in it. The
+people who sign in to the admin console see it under the sign-in form. A company that describes its
+systems in a notice of its own can add (with its own term from `[trusted_browsers] idle`):
+
+- «Для захисту входу система доступу може зберігати у вашому браузері ключ і пам'ятати, з яких
+  браузерів і коли ви входите. Невживаний браузер забувається через 90 днів.»
+- "To protect sign-ins, the access system may keep a key in your browser and remember which browsers
+  you sign in from and when. A browser you do not use is forgotten after 90 days."
 
 ## Choices made in ALDAP and their limits
 

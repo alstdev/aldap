@@ -460,6 +460,9 @@ type panelPage struct {
 	// page signs the next challenge of the core with the key of the
 	// browser (SPEC §33.7).
 	ProofIn int
+	// Trusted is the key of the browser the script keeps for the next
+	// sign-ins (SPEC §39.2); nil for one that goes with the session.
+	Trusted *core.TrustedBrowser
 	Nav     []navItem
 	// Error is a message above the content.
 	Error string
@@ -548,7 +551,7 @@ func (h *Handler) panel(w http.ResponseWriter, r *http.Request, titleKey string)
 		return nil, false
 	}
 	p := &panelPage{Page: h.render.NewPage(r, h.cookies.FormToken(w, r)), Mode: sess.Mode, Account: sess.Account, Own: sess.Kind == core.KindDirectory, CSRF: who.CSRF, who: who, sess: sess,
-		ProofIn: sess.ProofIn, Version: shownVersion(sess.Version)}
+		ProofIn: sess.ProofIn, Trusted: sess.Trusted, Version: shownVersion(sess.Version)}
 	if p.Version != h.version {
 		p.WebVersion, p.otherVersion = h.version, true
 	}

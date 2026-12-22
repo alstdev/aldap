@@ -58,6 +58,8 @@ func TestSchema_EveryKindValidates(t *testing.T) {
 		events.WebLoginOK:                   {"app": "admin", "kind": "emergency"},
 		events.WebLoginFail:                 {"app": "portal", "kind": "user"},
 		events.WebSessionEnded:              {"app": "admin", "kind": "directory"},
+		events.BrowserLearned:               {"place": "portal"},
+		events.BrowserRemoved:               {"place": "console"},
 		events.ServerRequest:                {"action": "approved", "kind": "session", "by": "ipc"},
 		events.ConfigChanged:                {"origin": "console", "keys": []string{"ratelimit.ip.window", "upstream.ad.bind_password"}, "by": "a.admin", "changes": []map[string]any{{"key": "ratelimit.ip.window", "from": `"15m0s"`, "to": `"20m0s"`}, {"key": "upstream.ad.bind_password", "secret": true}}},
 		events.WebBlocked:                   {"app": "admin", "target": "account", "key": "alice", "until": "2026-10-19T10:15:00Z"},
@@ -115,6 +117,12 @@ func TestSchema_EveryKindValidates(t *testing.T) {
 		}
 		if kind == events.WebSessionEnded {
 			e.Level, e.Reason = events.LevelHigh, "address_changed"
+		}
+		if kind == events.BrowserLearned || kind == events.BrowserRemoved {
+			e.Level = events.LevelLow
+		}
+		if kind == events.BrowserRemoved {
+			e.Reason = "idle"
 		}
 		if kind == events.BreachedPasswordsFound {
 			e.Account = "" // names nobody

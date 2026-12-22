@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"aldap/internal/api"
+	"aldap/internal/browsers"
 	"aldap/internal/config"
 	"aldap/internal/events"
 	"aldap/internal/profile"
@@ -45,6 +46,10 @@ type AdminInfo struct {
 	// Password is what an account of the directory signs in with:
 	// PasswordConsole or PasswordDirectory.
 	Password string `json:"password"`
+	// BrowserDays is how long a browser without sign-ins is kept as a
+	// trusted one: the page says so under the form (SPEC §39.10); 0
+	// where no browser is recorded.
+	BrowserDays int `json:"browser_days,omitempty"`
 }
 
 // What an account of the directory signs in to the console with.
@@ -105,6 +110,9 @@ type SessionInfo struct {
 	// Permit is the permission of the server of a session of the role
 	// admin (SPEC §33.4); absent for the other roles.
 	Permit *Permit `json:"permit,omitempty"`
+	// Trusted: the key of the session is that of a trusted browser (SPEC
+	// §39.2).
+	Trusted *TrustedBrowser `json:"trusted,omitempty"`
 }
 
 // Login is the answer to a sign-in: the only place the session identifier
@@ -130,6 +138,7 @@ func (s *Server) handleAdminInfo(w http.ResponseWriter, _ *http.Request, c *call
 	}
 	if s.directoryEnabled() {
 		info.Kinds = append(info.Kinds, KindDirectory)
+		info.BrowserDays = s.learnDays(browsers.PlaceConsole)
 	}
 	writeJSON(w, info)
 }
@@ -152,6 +161,7 @@ func (s *Server) info(c *call, sess *session, now time.Time) SessionInfo {
 		out.Console = &ci
 	}
 	out.Permit = s.permitOf(sess, c.sid, now)
+	out.Trusted = trustedBrowser(sess)
 	return out
 }
 
@@ -182,7 +192,7 @@ func (s *Server) directoryLogin(r *http.Request, c *call, req *LoginRequest) (se
 		}
 		return nil, res.Reason, true
 	}
-	sess = &session{app: c.app, kind: KindDirectory, account: res.Admin.Name, key: res.Admin.Key, role: res.Admin.Role, ip: c.ip}
+	sess = &session{app: c.app, kind: KindDirectory, account: res.Admin.Name, key: res.Admin.Key, role: res.Admin.Role, ip: c.ip, coded: true}
 	if sess.cause = causeOf(res.Expired, res.Cause); sess.cause != "" {
 		// The console password is past its age or must be changed (SPEC
 		// §31.9): the session opens the account page and the change of
@@ -280,6 +290,7 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request, c *cal
 	s.o.Events.Emit(events.Event{Event: events.WebLoginOK, Level: events.LevelLow, ClientIP: c.ip, Account: sess.account,
 		Data: map[string]any{"app": c.app, "kind": sess.kind}})
 	s.touch(sess, true)
+	s.learnBrowser(c, sess, browsers.PlaceConsole)
 	writeJSON(w, Login{Session: id, CSRF: csrf, SessionInfo: s.info(c, sess, now)})
 }
 

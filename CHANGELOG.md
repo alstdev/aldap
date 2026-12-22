@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.70.0]
+- Stage 37b: trusted browsers, the learning mode (SPEC §39.2). ALDAP records the browsers people sign in from to the user page and the admin console with the password and a 2FA code, to protect sign-ins later. Nothing changes for people: the password and the code are asked as before, and nothing is refused. New section `[trusted_browsers]` (`portal`, `console`, `max_per_account`, `idle`), on by default as `learn`; `off` turns it off.
+- The data processing notice, the register of processing and the copy of data name the browsers (SPEC §39.10). **After the update the published notice is out of date: publish the next version.** Until a person has read it, no browser of the user page is recorded. The sign-in page of the console tells about it under the form.
+- Events `browser_learned` and `browser_removed`; the pass of planned deletion forgets browsers without sign-ins for `idle`.
+- The store has schema 17 (a migration that only adds); an older version of ALDAP does not open it.
+- `docs/legal.md`: the rules of the EU on what a site keeps in a browser, a text for the own notice of a company, with ⁉️ where the official text could not be read.
+
 ## [0.69.0]
 - Stage 37a: the session of the user page is protected against a stolen cookie (SPEC §36.6). Every page the person opens replaces the session cookie; the previous one works for 30 seconds more and extends nothing. Its use after that ends the session with the event `web_session_ended` of level `high` and a notification. No scripts are needed.
 - A password of an application is created only with a signature of a key the browser made at sign-in and cannot export, and only from the address of the sign-in (IPv6: its `/64` network). Without JavaScript the sign-in and the rest of the page work as before; this one action says what it needs. When the network changed, the person signs in again.

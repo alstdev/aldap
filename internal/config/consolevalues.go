@@ -154,6 +154,8 @@ var criticalKeys = []string{
 	// events, the address in the links it sends to people.
 	"notify.channel[]", "notify.channel[].*", "events.webhook[]", "events.webhook[].*", "events.syslog.*",
 	"events.salt_file", "web.portal.base_url",
+	// The browsers a sign-in may come from.
+	"trusted_browsers.*",
 }
 
 // restartKeys are the keys the core reads at the start of the process

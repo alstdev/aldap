@@ -15,6 +15,7 @@ import (
 
 	"aldap/internal/api"
 	"aldap/internal/appstore"
+	"aldap/internal/browsers"
 	"aldap/internal/cfgstore"
 	"aldap/internal/config"
 	"aldap/internal/directory"
@@ -151,6 +152,9 @@ type vaultState struct {
 	// [store.backup] is off).
 	bk *backupState
 
+	// browsers are the trusted browsers of people (SPEC §39.2).
+	browsers *browsers.Service
+
 	// activity keeps the marks of activity of the accounts (SPEC §32.3).
 	activity *dirstate.Activity
 	// inactive keeps the lock for inactivity (SPEC §34; nil outside vault
@@ -207,6 +211,7 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 	v.blocks = dirstate.New(st, dirstate.Options{Events: ev, Logger: log})
 	v.plog = privacy.NewLog(st, vaultClock)
 	v.activity = dirstate.NewActivity(st, vaultClock)
+	v.browsers = browsers.New(st, ev, vaultClock)
 	v.inactive, v.inactiveKick = newInactive(cfg, st)
 	v.apps = appstore.New(st, appstore.Options{Now: vaultClock})
 	v.cfgs = cfgstore.New(st)
@@ -727,6 +732,7 @@ func (v *vaultState) commit(cfg *config.Config, log *slog.Logger) {
 	v.configureAges(cfg)
 	v.configureInactive(cfg)
 	v.configureSignins(cfg)
+	v.configureBrowsers(cfg)
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if !reflect.DeepEqual(v.cfg.Key, cfg.Store.Key) {

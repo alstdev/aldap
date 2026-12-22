@@ -34,7 +34,7 @@ func mockupNotice(lang string) (Inputs, Texts) {
 			{Name: "VPN", Fields: []Field{{Attr: "uid"}, {Attr: "memberOf"}}},
 			{Name: linux, Fields: []Field{{Attr: "uid"}, {Attr: "memberOf"}, {Attr: "sshPublicKey"}}},
 		},
-		GraceDays: 30, AnonymiseAfterDays: 1095, ChangeNoticeDays: 7}
+		GraceDays: 30, AnonymiseAfterDays: 1095, ChangeNoticeDays: 7, BrowserDays: 90}
 	texts := Texts{
 		Intro: Lang{
 			EN: "Example Org keeps a record of its employees and gives them access to work applications. This notice describes which of your data this needs, where it comes from, who receives it and how long it is kept.",

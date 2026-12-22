@@ -128,6 +128,9 @@ type Options struct {
 	// store; nil returns it to capture_until. migrate.ErrNoSource without
 	// a server in [migration].
 	SetCapture func(until *time.Time) error
+	// Browsers records the trusted browsers (SPEC §39.2); nil without a
+	// store.
+	Browsers Browsers
 	// Activity marks an action of an account of the directory (SPEC
 	// §32.3): a sign-in, with console set for the admin console, and an
 	// action that changes state; nil keeps no marks.

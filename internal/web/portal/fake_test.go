@@ -56,6 +56,8 @@ var testNow = time.Date(2026, 12, 10, 10, 45, 0, 0, time.UTC)
 type fakeCore struct {
 	mu   sync.Mutex
 	info core.PortalInfo
+	// trusted is what the core says of the key of the session.
+	trusted *core.TrustedBrowser
 	// err, when set, is returned by every call (the core is down).
 	err error
 	// fail holds the error of one call by its name ("login", "account").
@@ -326,7 +328,7 @@ func (f *fakeCore) PortalSession(_ context.Context, who core.Caller) (core.Porta
 	f.newer = f.session + "-" + strconv.Itoa(f.given)
 	return core.PortalSession{NewSession: f.newer, Account: testUser, Step: f.step, Required: f.required && f.step == core.StepSetPassword, DirectoryPassword: f.directorySession(),
 		WholePage: !f.directorySession() || f.account.CreatePassword, PersonalData: f.privacy != nil,
-		Expired: f.expired && f.required && f.step == core.StepSetPassword, Expires: testNow.Add(15 * time.Minute), Cause: f.causeOf()}, nil
+		Expired: f.expired && f.required && f.step == core.StepSetPassword, Expires: testNow.Add(15 * time.Minute), Cause: f.causeOf(), Trusted: f.trusted}, nil
 }
 
 // directorySession reports a session the password of the directory opened.
@@ -471,7 +473,7 @@ func (f *fakeCore) PortalNoticeAck(_ context.Context, who core.Caller, version i
 	}
 	f.read, f.step, f.next = version, f.next, ""
 	return core.PortalSession{Account: testUser, Step: f.step, Required: f.required && f.step == core.StepSetPassword,
-		Expired: f.expired && f.required && f.step == core.StepSetPassword, Expires: testNow.Add(15 * time.Minute), Cause: f.causeOf()}, nil
+		Expired: f.expired && f.required && f.step == core.StepSetPassword, Expires: testNow.Add(15 * time.Minute), Cause: f.causeOf(), Trusted: f.trusted}, nil
 }
 
 func (f *fakeCore) PortalLinkPassword(_ context.Context, who core.Caller, username, link, password, code string) error {

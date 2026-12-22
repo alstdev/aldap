@@ -75,17 +75,17 @@ func (h *Handler) noticePublicPage(w http.ResponseWriter, r *http.Request) {
 // noticeStepPage shows the notice a signed-in person reads before the
 // account opens.
 func (h *Handler) noticeStepPage(w http.ResponseWriter, r *http.Request) {
-	who, _, ok := h.session(w, r, core.StepNotice)
+	who, sess, ok := h.session(w, r, core.StepNotice)
 	if !ok {
 		return
 	}
-	h.renderStep(w, r, who)
+	h.renderStep(w, r, who, sess)
 }
 
-func (h *Handler) renderStep(w http.ResponseWriter, r *http.Request, who core.Caller) {
+func (h *Handler) renderStep(w http.ResponseWriter, r *http.Request, who core.Caller, sess core.PortalSession) {
 	p := h.newNotice(w, r, noticeStep)
 	p.Back = pathNoticeStep
-	p.CSRF = who.CSRF
+	p.CSRF, p.Trusted = who.CSRF, sess.Trusted
 	if err := h.loadNotice(r, &p); err != nil {
 		h.refused(w, r, err)
 		return

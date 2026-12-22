@@ -92,6 +92,11 @@ type session struct {
 	// may have none: the page works without scripts.
 	pub   *ecdsa.PublicKey
 	keyID string
+	// coded marks a sign-in whose 2FA code was checked; trusted is until
+	// when the key is kept as that of a trusted browser, zero for a key
+	// that goes with the session (SPEC §39.2).
+	coded   bool
+	trusted time.Time
 	// proved is the sign-in or the last valid signature over a challenge.
 	proved time.Time
 	// challenges are the one-time challenges not used yet.
@@ -647,6 +652,13 @@ func (t *sessions) setStep(k [sha256.Size]byte, step string) {
 	if s, ok := t.m[k]; ok {
 		s.step, s.next = step, ""
 	}
+	t.mu.Unlock()
+}
+
+// trust records that the key of s is that of a trusted browser until then.
+func (t *sessions) trust(s *session, until time.Time) {
+	t.mu.Lock()
+	s.trusted = until
 	t.mu.Unlock()
 }
 

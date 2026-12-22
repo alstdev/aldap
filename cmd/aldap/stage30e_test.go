@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"aldap/internal/api"
+	"aldap/internal/browsers"
 	"aldap/internal/directory"
 	"aldap/internal/dirstate"
 	"aldap/internal/privacy"
@@ -146,6 +147,12 @@ mass_guard = 2
 		t.Fatal(err)
 	}
 	p.r.setOwnPassword(t, "o.koval", kovalOwn)
+	// i.bondar signs in to the user page from one browser and never again:
+	// a pass removes it after its term (SPEC §39.2).
+	if until, err := v.browsers.Learn(browsers.PlacePortal, browsers.Account{Key: dirstate.IDKey(bondar.ID), Name: "i.bondar"},
+		browsers.Seen{ID: "example", Key: []byte("example"), Agent: "Mozilla/5.0"}); err != nil || until.IsZero() {
+		t.Fatalf("the browser was not recorded: %v %v", until, err)
+	}
 	// o.koval is the author of a change of i.bondar.
 	if _, err := d.UpdateUser(bondar.ID, directory.UserInput{Title: str("Engineer")}, "o.koval"); err != nil {
 		t.Fatal(err)

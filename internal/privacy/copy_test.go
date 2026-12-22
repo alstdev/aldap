@@ -60,6 +60,9 @@ func mockupCopy(lang string) (CopyData, *Request, []Request, []Ack) {
 	}
 	at := func(d, h, m int) time.Time { return time.Date(2026, 12, d, h, m, 0, 0, time.Local) }
 	end := at(15, 18, 22)
+	d.BrowserDays = 90
+	d.Browsers = []CopyBrowser{{Page: SigninPagePortal, Kind: "firefox", System: "windows", Added: copyDay(2026, 12, 2), Used: at(14, 9, 2),
+		Days: []time.Time{copyDay(2026, 12, 2), copyDay(2026, 12, 14)}}}
 	d.SigninDays = 90
 	d.SignIns = []CopySignin{ // the newest first, as the history gives them
 		{First: end, Last: end, Count: 1, App: "VPN", Result: "unlock", Scope: SigninScopeApp},

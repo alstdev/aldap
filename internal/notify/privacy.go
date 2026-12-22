@@ -60,6 +60,9 @@ var notifyData = map[string][]string{
 	// as the code at the top level.
 	events.WebSessionEnded: {"app", "kind"},
 	events.ServerRequest:   {"action", "kind"},
+	// The place only; the account stays in the console and the log.
+	events.BrowserLearned: {"place"},
+	events.BrowserRemoved: {"place"},
 	// Where the values now come from and the names of the keys (SPEC
 	// §33.4); never a value or who changed them.
 	events.ConfigChanged:       {"origin"},

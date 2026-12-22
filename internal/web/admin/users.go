@@ -577,7 +577,7 @@ func (p *userPage) directoryData(u *core.User) {
 var userEvents = map[string]bool{
 	"bind_ok": true, "bind_fail": true, "bind_blocked": true, "password_set": true, "password_changed": true,
 	"password_link_used": true, "totp_enrolled": true, "self_enrolled": true, "totp_self_enrolled": true,
-	"web_login_ok": true, "web_login_fail": true, "web_blocked": true, "web_session_ended": true,
+	"web_login_ok": true, "web_login_fail": true, "web_blocked": true, "web_session_ended": true, "browser_learned": true, "browser_removed": true,
 }
 
 func (h *Handler) user(w http.ResponseWriter, r *http.Request) {

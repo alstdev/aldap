@@ -73,7 +73,7 @@ var appNotices = map[string]string{ //nolint:gosec // G101: keys of notices, not
 
 // account is the page after sign-in.
 func (h *Handler) account(w http.ResponseWriter, r *http.Request) {
-	who, _, ok := h.session(w, r, "")
+	who, sess, ok := h.session(w, r, "")
 	if !ok {
 		return
 	}
@@ -84,7 +84,7 @@ func (h *Handler) account(w http.ResponseWriter, r *http.Request) {
 	}
 	p := accountPage{page: h.start(w, r, "portal.account.title"), Account: acc.Account, Console: acc.Console, Merged: acc.Merged,
 		DirectoryPassword: acc.DirectoryPassword, CreatePassword: acc.CreatePassword}
-	p.CSRF = who.CSRF
+	p.CSRF, p.Trusted = who.CSRF, sess.Trusted
 	// The session exists only while the account has access: the core
 	// checks it on every call and ends the session otherwise.
 	p.Access = ui.Chip{Kind: "ok", Text: p.T("portal.account.access.active")}

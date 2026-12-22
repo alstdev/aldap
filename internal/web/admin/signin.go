@@ -31,8 +31,13 @@ type signInPage struct {
 	// FirstLink are its texts.
 	Connect                  bool
 	FirstQuestion, FirstLink string
-	Notice                   string
-	Error                    string
+	// BrowserDays tells the script that the core keeps the browsers of
+	// administrators; Browsers is the line under the form about it (SPEC
+	// §39.10).
+	BrowserDays int
+	Browsers    string
+	Notice      string
+	Error       string
 }
 
 var (
@@ -92,6 +97,10 @@ func (h *Handler) newSignIn(w http.ResponseWriter, r *http.Request, kind string)
 		p.FirstQuestion, p.FirstLink = p.T("signin.first.question"), p.T("signin.first.link")
 	}
 	p.Connect = p.Kind == core.KindDirectory
+	if p.BrowserDays = info.BrowserDays; p.BrowserDays > 0 && p.Connect {
+		// The emergency administrator is not recorded.
+		p.Browsers = p.N("signin.browsers", p.BrowserDays)
+	}
 	return p
 }
 

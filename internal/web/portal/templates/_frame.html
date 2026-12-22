@@ -19,7 +19,8 @@
 <input class="input" id="u" name="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" aria-describedby="u-hint" maxlength="256" required value="{{.Username}}">
 </div>{{end}}
 
-{{define "foot"}}
+{{define "foot"}}{{with .Trusted}}
+<div data-browser-key="{{.Key}}" data-browser-until="{{.Until.UnixMilli}}" data-browser-place="portal" hidden></div>{{end}}
 <footer class="foot">{{if .NoticeLink}}<a href="/notice">{{.T "portal.notice.title"}}</a>{{end}}{{if .Terms}}<a href="{{.Terms}}" rel="noopener noreferrer">{{.T "portal.terms"}}</a>{{end}}</footer>{{end}}
 
 {{define "password-rules"}}<div class="rules-box">

@@ -196,6 +196,22 @@ func registerRecipients(c *catalog, n *Inputs) []string {
 	return out
 }
 
+// registerPurposes are the texts of the purposes only some deployments
+// have.
+func registerPurposes(in *registerInputs) []string {
+	var keys []string
+	if in.Inactivity {
+		keys = append(keys, "register.purpose_inactivity")
+	}
+	if in.SigninDays > 0 {
+		keys = append(keys, "register.purpose_signin_history")
+	}
+	if in.Notice.BrowserDays > 0 {
+		keys = append(keys, "register.purpose_browsers")
+	}
+	return keys
+}
+
 // renderRegister writes the register as Markdown.
 func renderRegister(lang string, in *registerInputs, now time.Time) ([]byte, error) {
 	c, err := textsOf(lang)
@@ -224,11 +240,8 @@ func renderRegister(lang string, in *registerInputs, now time.Time) ([]byte, err
 
 	sec("purpose")
 	b.WriteString(c.t("register.purpose_text", "controller", md(n.Controller)) + "\n")
-	if in.Inactivity {
-		b.WriteString("\n" + c.t("register.purpose_inactivity") + "\n")
-	}
-	if in.SigninDays > 0 {
-		b.WriteString("\n" + c.t("register.purpose_signin_history") + "\n")
+	for _, key := range registerPurposes(in) {
+		b.WriteString("\n" + c.t(key) + "\n")
 	}
 
 	sec("people")
@@ -249,6 +262,9 @@ func renderRegister(lang string, in *registerInputs, now time.Time) ([]byte, err
 		fields[i] = md(fields[i])
 	}
 	b.WriteString(upperFirst(c.t(c.in(n.Mode, "notice.data_text"), "fields", strings.Join(dedupe(fields), ", "), "own", c.t(c.in(n.Mode, "notice.data_own")))) + "\n")
+	if n.BrowserDays > 0 {
+		b.WriteString("\n" + c.t("register.data_browsers") + "\n")
+	}
 	source := "notice.source_vault"
 	if n.Mode == ModeStandalone {
 		source = "notice.source_standalone"
@@ -274,6 +290,9 @@ func renderRegister(lang string, in *registerInputs, now time.Time) ([]byte, err
 	item(c.t("register.terms_breach", "period", c.period(in.Breach)))
 	if in.SigninDays > 0 {
 		item(c.t("register.terms_signin_history", "period", c.period(in.SigninDays)))
+	}
+	if n.BrowserDays > 0 {
+		item(c.t("register.terms_browsers", "period", c.period(n.BrowserDays)))
 	}
 	if n.BackupDays > 0 {
 		item(c.t("register.terms_backup", "period", c.period(n.BackupDays)))

@@ -40,6 +40,13 @@
 								"text": "First name, last name, user name, e-mail address, phones, position, department, employee number, unit, groups, SSH keys; the state of access, blocks with their reason, the date of the password change, whether an authenticator app is connected. The password is stored so that nobody can read it."
 							}
 						]
+					},
+					{
+						"para": [
+							{
+								"text": "To protect sign-ins, ALDAP may keep a key in your browser and remember which browsers you sign in from and when. A browser you do not use is forgotten after 90 days."
+							}
+						]
 					}
 				]
 			},

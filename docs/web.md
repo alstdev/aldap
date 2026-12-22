@@ -693,6 +693,33 @@ that acts as a second factor. The core checks everything; the page only passes i
   offers «Sign in again»; no password is lost and nothing is created. Revoking a password needs no
   signature.
 
+### Trusted browsers
+
+SPEC §39.2, `[trusted_browsers]` in [config.md](config.md); what is kept about a person is in
+[privacy.md](privacy.md) «Trusted browsers». In the mode `learn` (the default) nothing changes for the
+person: the name, the password and the 2FA code are asked as before.
+
+- After a sign-in with the password and the code the core records the browser and tells the page that
+  the key of this session is kept, and until when. The script notes this next to the key in IndexedDB
+  (`aldap-page` for the user page, `aldap-console` for the console), and the next sign-in sends the
+  same key. Every other key belongs to its session and is removed a day after its last use.
+- One browser has one key at each address; it serves all accounts that sign in from it, and each
+  account has its own record.
+- A sign-in without 2FA, without scripts, of the emergency administrator or, on the user page, before
+  the person has read the notice records nothing; so does one over `max_per_account`. The sign-in
+  itself goes on in every case.
+- The sign-in page of the console says under the form that the browser is kept; it does not for the
+  emergency administrator and in the mode `off`.
+- A private window, clearing the data of the site and a browser without IndexedDB lose the key: the
+  next sign-in is a new browser. ⁉️ Safari may remove the data a script stored for a site that the
+  person has not used for seven days; this could not be checked here.
+- In the mode `off` no browser is recorded; a kept key goes a day after its last use, and the core
+  forgets the browsers recorded before after `idle`.
+
+Only Chromium is tested automatically (`make browser`). To check by hand in Firefox and Safari before a
+release: sign in twice with a 2FA code; in the developer tools the store `keys` of the database has one
+record with the same `id` after both sign-ins; the copy of data of the person lists one browser.
+
 ### What the script adds
 
 Each of these is in the page hidden and appears only when the script runs, so a page without the

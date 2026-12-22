@@ -99,8 +99,8 @@ func (v *vaultState) pruneSignins(now time.Time) (int, error) {
 }
 
 // signinPass is the pass of deletion without the section of personal data
-// (proxy with [store]): the history and the log of actions with personal
-// data, once after each 03:00 local time, and once at the start.
+// (proxy with [store]): the history, the trusted browsers and the log of
+// actions with personal data, once after each 03:00 local time, and once at the start.
 func (v *vaultState) signinPass(now time.Time) {
 	s := v.history
 	if s == nil || (!s.passAt.IsZero() && privacy.NextPass(s.passAt.Add(time.Second)).After(now)) {
@@ -112,13 +112,19 @@ func (v *vaultState) signinPass(now time.Time) {
 		return
 	}
 	v.priv.ReportDeleted(privacy.DeletedSigninHistory, n, privacy.RuleSigninHistory)
+	idle, err := v.pruneBrowsers(now)
+	if err != nil {
+		v.logger().Warn("trusted browsers: pass of deletion not run", "err", err)
+		return
+	}
+	v.priv.ReportDeleted(privacy.DeletedBrowsers, idle, privacy.RuleBrowserIdle)
 	logs, err := v.priv.PruneLog(now)
 	if err != nil {
 		v.logger().Warn("log of actions with personal data: pass of deletion not run", "err", err)
 	} else {
 		s.passAt = now
 	}
-	if n+logs > 0 {
+	if n+idle+logs > 0 {
 		v.compact()
 	}
 }

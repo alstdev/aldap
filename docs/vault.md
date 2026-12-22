@@ -41,7 +41,8 @@ checks:
   applications of the console, schema 12 the passwords of applications, schema 13 the drafts and the
   values of the admin console in the bucket `console_config`, schema 14 the lock for inactivity in
   the bucket `inactivity`, schema 15 the sign-in history in the bucket `signin_history`, schema 16 the
-  links for connecting 2FA in the bucket `totp_links`); a migration only adds.
+  links for connecting 2FA in the bucket `totp_links`, schema 17 the trusted browsers in the bucket
+  `browsers`); a migration only adds.
 
 A damaged `replica.db` is never replaced: aldap does not start and names the file. Move it aside;
 the copies are rebuilt from the directory by the next syncs.

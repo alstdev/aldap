@@ -150,6 +150,7 @@ func (d *daemon) codeSignIn(ctx context.Context, v *vaultState, u *portalUser, s
 	case err != nil:
 		return webapi.UserSignIn{}, vaultAPIError(err)
 	}
+	res.Coded = true
 	if u.transitionOf(v) != nil {
 		res.Step = webapi.StepSetPassword
 	} else {

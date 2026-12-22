@@ -912,6 +912,22 @@ SPEC §36.6. The core does all of it; the web container passes the cookie and th
   expired or of another session). A signature the key did not make ends the session: `401
   session_required` and `web_session_ended` with `proof_failed`.
 
+### Trusted browsers
+
+SPEC §39.2, for both apps; only the mode `learn` exists yet.
+
+- `GET info` has `browser_days`, the days a browser without sign-ins is kept, while browsers of this
+  app are recorded: the mode is `learn`, the section of personal data works and, in the panel, accounts
+  of the directory sign in. The sign-in page keeps the key of the browser and, in the panel, tells
+  about it. Absent, it creates a key for each sign-in.
+- `trusted` of a session (`login`, `login/code`, `session`, `notice`) says that its key is the key of a
+  recorded browser: `key`, the thumbprint by which the page finds it, and `until`. The page keeps the
+  key until then and sends its public half at the next `login`.
+- The core records the browser of a session once the password and a 2FA code were checked, when the
+  sign-in had a `key` and, on the user page, the person had read a version of the notice that names the
+  browsers. Everything else — no code, no key, over `max_per_account`, a failure of the store — gives a
+  session without `trusted` and no other difference.
+
 Sign-in:
 
 - `POST login` answers with a session and its `step`: empty (signed in), `totp` (the password was

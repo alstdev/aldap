@@ -58,6 +58,7 @@ var deletionTasks = []deletionTask{
 	{privacy.DeletedHistory, privacy.RuleRetention, (*vaultState).pruneDirHistory},
 	{privacy.DeletedGroup, privacy.RuleGrace, (*vaultState).purgeMarkedGroups},
 	{privacy.DeletedSigninHistory, privacy.RuleSigninHistory, (*vaultState).pruneSignins},
+	{privacy.DeletedBrowsers, privacy.RuleBrowserIdle, (*vaultState).pruneBrowsers},
 }
 
 // plannedLoop reads the accounts without access and runs the pass.
@@ -180,10 +181,13 @@ type eraser struct {
 }
 
 // DeleteSecrets deletes the own password with its history and NT hash,
-// the 2FA secrets of the account and of the panel, the links, the web
-// sessions and the sign-in counters.
+// the 2FA secrets of the account and of the panel, the links, the trusted
+// browsers, the web sessions and the sign-in counters.
 func (e eraser) DeleteSecrets(_ context.Context, p privacy.Planned) error {
 	if _, err := e.v.twofa.DeleteSecrets(p.ID, adminKeyPrefix+p.ID); err != nil {
+		return err
+	}
+	if _, err := e.v.browsers.Forget(p.ID); err != nil {
 		return err
 	}
 	if e.web != nil {

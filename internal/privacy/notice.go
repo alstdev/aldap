@@ -126,6 +126,11 @@ type Inputs struct {
 	AnonymiseAfterDays  int      `json:"anonymise_after_days"`
 	ChangeNoticeDays    int      `json:"change_notice_days"`
 	BackupDays          int      `json:"backup_days,omitempty"`
+	// BrowserDays is how long a browser without sign-ins is kept; 0 in
+	// a version from before the notice named the browsers. The modes of
+	// [trusted_browsers] are not among the inputs: the line about the
+	// browsers is the same in every mode (SPEC §39.10).
+	BrowserDays int `json:"browser_days,omitempty"`
 }
 
 // Reasons a notice is out of date (NoticeState.Reasons), in this order.
@@ -139,6 +144,7 @@ const (
 	ReasonAnonymise  = "anonymise_after_days"
 	ReasonChanges    = "change_notice_days"
 	ReasonBackups    = "backup_days"
+	ReasonBrowsers   = "browser_days"
 	ReasonText       = "text"
 )
 
@@ -161,6 +167,7 @@ func changed(a, b Inputs) []string {
 	add(a.AnonymiseAfterDays != b.AnonymiseAfterDays, ReasonAnonymise)
 	add(a.ChangeNoticeDays != b.ChangeNoticeDays, ReasonChanges)
 	add(a.BackupDays != b.BackupDays, ReasonBackups)
+	add(a.BrowserDays != b.BrowserDays, ReasonBrowsers)
 	return out
 }
 
@@ -386,7 +393,7 @@ func (s *Service) inputs(ctx context.Context) (Inputs, Basis, error) {
 		Fields: b.Fields, Recipients: b.Recipients, Linux: b.Linux, AppPasswords: b.AppPasswords, Notifiers: b.Notifiers,
 		InactivityNotifiers: b.InactivityNotifiers,
 		GraceDays:           t.GraceDays, AnonymiseAfterDays: t.AnonymiseAfterDays, ChangeNoticeDays: t.ChangeNoticeDays,
-		BackupDays: b.BackupDays,
+		BackupDays: b.BackupDays, BrowserDays: b.BrowserDays,
 	}
 	if in.Fields == nil {
 		in.Fields = []Field{}
@@ -547,6 +554,32 @@ func (s *Service) Pending(key string) (int, error) {
 		}
 	}
 	return cur.N, nil
+}
+
+// KnowsBrowsers reports whether the account has read a version of the
+// notice that says its browsers are kept for days, or for longer: only then
+// is a key kept in its browser (SPEC §39.10).
+func (s *Service) KnowsBrowsers(key string, days int) (bool, error) {
+	if key == "" || days <= 0 {
+		return false, nil
+	}
+	r, err := s.ackRecord(key)
+	if err != nil {
+		return false, err
+	}
+	for i := len(r.Acks) - 1; i >= 0; i-- {
+		v, err := s.Version(r.Acks[i].Version)
+		if errors.Is(err, ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		if v.Inputs.BrowserDays >= days {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // Acknowledge records that the account read version n. n must be the

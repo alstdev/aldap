@@ -26,6 +26,8 @@ type fakePrivacy struct {
 	read    map[string][]int
 	draft   privacy.Texts
 	down    bool
+	// named is the term of the trusted browsers in days a version names.
+	named   map[int]int
 	exports []string
 	// requests are kept by privacyreq_test.go.
 	requests map[string]*fakeRequest
@@ -75,6 +77,15 @@ func (f *fakePrivacy) NoticePending(key string) (int, error) {
 		return 0, nil
 	}
 	return f.current, nil
+}
+
+func (f *fakePrivacy) KnowsBrowsers(key string, days int) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.down {
+		return false, errFakeDown
+	}
+	return slices.ContainsFunc(f.read[key], func(n int) bool { return f.named[n] >= days }), nil
 }
 
 func (f *fakePrivacy) Acknowledge(key, _ string, n int) error {

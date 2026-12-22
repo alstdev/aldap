@@ -233,6 +233,14 @@ findings of the audit and their tests are in [`AUDIT.md`](AUDIT.md), «Stage 25e
   and is taken only from the address of the sign-in (IPv6: its `/64`). The page itself is not bound
   to an address. What this does not cover is in [`THREAT_MODEL.md`](THREAT_MODEL.md), «3.15 Викрадено
   сесію сторінки користувача».
+- **Trusted browsers are only counted yet** (SPEC §39.2, Stage 37). In the mode `learn` the core records
+  the browser of a sign-in with the password and a 2FA code, and the browser keeps its key for the next
+  sign-in. This opens nothing and refuses nothing: the password and the code are asked as before, also
+  from a recorded browser, and there is no «remember this browser» without the protection. During the
+  learning mode the sign-in does not prove that the browser holds the private key; a record therefore
+  says only that somebody with the password and the code sent this public key. The value `on` is refused
+  until the protection exists. The key, its thumbprint and the kind of the browser are in no event and
+  no log.
 - **Level 3 of the console opens with the permission of the server only** (SPEC §33.3, §33.4, Stage
   34): the console asks with a request signed by the key of the browser, and the server
   administrator answers it with `aldapctl request approve <code>` on the IPC socket. No token, role

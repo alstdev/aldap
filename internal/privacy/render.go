@@ -135,7 +135,11 @@ func render(lang string, in Inputs, t Texts) (Doc, error) {
 		fields = append(fields, c.t("field.app_passwords"))
 	}
 	fields = dedupe(fields)
-	sec("data", para(plain(upperFirst(c.t(c.in(in.Mode, "notice.data_text"), "fields", strings.Join(fields, ", "), "own", c.t(c.in(in.Mode, "notice.data_own")))))...))
+	data := []Block{para(plain(upperFirst(c.t(c.in(in.Mode, "notice.data_text"), "fields", strings.Join(fields, ", "), "own", c.t(c.in(in.Mode, "notice.data_own")))))...)}
+	if in.BrowserDays > 0 {
+		data = append(data, para(plain(c.t("notice.data_browsers", "period", c.period(in.BrowserDays)))...))
+	}
+	sec("data", data...)
 
 	source := "notice.source_vault"
 	if in.Mode == ModeStandalone {

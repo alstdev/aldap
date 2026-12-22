@@ -183,7 +183,7 @@ func renderCopy(lang string, d *CopyData, r *Request, reqs []Request, acks []Ack
 		}
 		v.Lists = append(v.Lists, t)
 	}
-	v.Lists = append(v.Lists, c.requestsTable(r, reqs), c.acksTable(acks), c.signinsTable(d), c.logTable(d.Entries, labels))
+	v.Lists = append(v.Lists, c.requestsTable(r, reqs), c.acksTable(acks), c.browsersTable(d), c.signinsTable(d), c.logTable(d.Entries, labels))
 	var buf bytes.Buffer
 	if err := copyTemplate.Execute(&buf, &v); err != nil {
 		return nil, err
@@ -273,6 +273,40 @@ func (c *catalog) acksTable(acks []Ack) copyTable {
 		t.Rows = append(t.Rows, copyRow{Cells: []string{strconv.Itoa(a.Version), c.date(a.At)}})
 	}
 	return t
+}
+
+// browsersTable lists the trusted browsers of the person, the oldest
+// first.
+func (c *catalog) browsersTable(d *CopyData) copyTable {
+	t := copyTable{Title: c.t("copy.browsers"), None: c.t("copy.none")}
+	if d.BrowserDays > 0 {
+		t.Note = c.t("copy.browsers_text", "period", c.period(d.BrowserDays))
+	}
+	for _, k := range []string{"page", "browser", "added", "last", "days"} {
+		t.Cols = append(t.Cols, c.t("copy.col."+k))
+	}
+	sorted := slices.Clone(d.Browsers)
+	slices.SortStableFunc(sorted, func(a, b CopyBrowser) int { return a.Added.Compare(b.Added) })
+	for i := range sorted {
+		b := &sorted[i]
+		days := make([]string, 0, len(b.Days))
+		for _, day := range b.Days {
+			days = append(days, c.date(day))
+		}
+		t.Rows = append(t.Rows, copyRow{Cells: []string{c.t("copy.signin_page." + b.Page), c.browser(b), c.date(b.Added), c.date(b.Used), strings.Join(days, ", ")}})
+	}
+	return t
+}
+
+// browser names a browser and its system.
+func (c *catalog) browser(b *CopyBrowser) string {
+	name := func(group, code string) string {
+		if key := group + code; c.has(key) {
+			return c.t(key)
+		}
+		return c.t(group + "another")
+	}
+	return name("copy.browser.", b.Kind) + ", " + name("copy.system.", b.System)
 }
 
 // signinsTable lists the sign-ins of the person within the term of the

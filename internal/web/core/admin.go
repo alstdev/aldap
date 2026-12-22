@@ -40,6 +40,9 @@ type Info struct {
 	// Password is what an account of the directory signs in with:
 	// PasswordConsole or PasswordDirectory.
 	Password string `json:"password"`
+	// BrowserDays is how long a browser without sign-ins is kept as a
+	// trusted one; 0 where no browser is recorded (SPEC §39.2).
+	BrowserDays int `json:"browser_days,omitempty"`
 }
 
 // What an account of the directory signs in to the console with.
@@ -84,6 +87,8 @@ type SessionInfo struct {
 	// Permit is the permission of the server of a session of the role
 	// admin (SPEC §33.4); nil for the other roles.
 	Permit *Permit `json:"permit,omitempty"`
+	// Trusted: the key of the session is that of a trusted browser.
+	Trusted *TrustedBrowser `json:"trusted,omitempty"`
 }
 
 // States of a permission of the server.

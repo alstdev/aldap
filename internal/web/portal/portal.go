@@ -316,6 +316,10 @@ type page struct {
 	NoticeLink bool
 	// CSRF is the hidden field of the forms of a session.
 	CSRF string
+	// Trusted is the key of the browser the script keeps for the next
+	// sign-ins (SPEC §39.2), on the pages a sign-in leads to; nil for one
+	// that goes with the session.
+	Trusted *core.TrustedBrowser
 	// Error is a message above the form; Notice says what the action that
 	// led to the page did.
 	Error  string
@@ -326,6 +330,10 @@ type page struct {
 	info  core.PortalInfo
 	ready bool
 }
+
+// BrowserDays tells the script of the sign-in form that the core keeps the
+// browsers of people (SPEC §39.2).
+func (p *page) BrowserDays() int { return p.info.BrowserDays }
 
 // Ready reports that the core described the user page: without it no
 // form can work.

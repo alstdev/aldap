@@ -47,6 +47,10 @@ type Privacy interface {
 	// Acknowledge records that the account read version n;
 	// privacy.ErrOldVersion when n is no longer the version in force.
 	Acknowledge(key, account string, n int) error
+	// KnowsBrowsers reports whether the account has read a version of the
+	// notice that says its browsers are kept for days or longer (SPEC
+	// §39.10).
+	KnowsBrowsers(key string, days int) (bool, error)
 	// NoticeAdmin returns what the console shows of the notice.
 	NoticeAdmin(ctx context.Context) (NoticeAdmin, error)
 	// SetNoticeDraft keeps the texts of the administrator.

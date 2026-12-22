@@ -69,6 +69,7 @@ Before any template runs, the record passes `scrub` (`internal/notify/privacy.go
 | `breach_created`, `breach_updated`, `breach_closed` | `id` |
 | `breach_reminder` | `id`, `ends` |
 | `web_session_ended` | `app`, `kind`; the reason is the code at the top level |
+| `browser_learned`, `browser_removed` | `place` |
 | `server_request` | `action`, `kind`; never `by` or the code |
 | `config_changed` | `origin`, `keys` (the names, at most 32); never `by`, `changes` or a value |
 

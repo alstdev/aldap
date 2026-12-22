@@ -441,12 +441,18 @@
   // finish. The pages after sign-in sign a one-time challenge of the
   // core with it before the session needs a new signature. The user page
   // creates such a key too, where the browser can: it signs the actions
-  // that act as a second factor (SPEC §36.6).
+  // that act as a second factor (SPEC §36.6). A key goes with its session,
+  // except the key of a browser the core keeps as a trusted one: the
+  // pages after the sign-in name it and until when it is kept, and the
+  // next sign-in sends it again (SPEC §39.2).
   var keyLife = 25 * 60 * 60 * 1000;
   var keyForm = document.querySelector('form[data-session-key]');
   var pageForms = document.querySelectorAll('form[data-page-sign]');
   var keyOptional = keyForm !== null && keyForm.getAttribute('data-session-key') === 'optional';
-  var keyBase = keyOptional || pageForms.length > 0 ? 'aldap-page' : 'aldap-console';
+  var keyDays = keyForm === null ? 0 : Number(keyForm.getAttribute('data-browser-days'));
+  var trusted = document.querySelector('[data-browser-key]');
+  var trustedPage = trusted !== null && trusted.getAttribute('data-browser-place') === 'portal';
+  var keyBase = keyOptional || trustedPage || pageForms.length > 0 ? 'aldap-page' : 'aldap-console';
 
   function base64url(buffer) {
     var bytes = new Uint8Array(buffer);
@@ -488,13 +494,56 @@
     });
   }
 
-  // createKey creates the key of a new session, keeps it, reads it back
-  // and gives the public half; keys older than the longest session go.
-  function createKey() {
-    var subtle = window.crypto && window.crypto.subtle;
-    if (!subtle || !window.indexedDB) {
+  // signInKey gives the public half of the key a sign-in sends: that of a
+  // trusted browser, or of a new key. Keys nothing needs any more go: those
+  // of sessions that are over and, once the browser is forgotten or no
+  // browser is kept, those of a trusted one.
+  function signInKey() {
+    if (!window.crypto || !window.crypto.subtle || !window.indexedDB) {
       return Promise.reject(new Error('no Web Crypto or IndexedDB'));
     }
+    var now = Date.now();
+    var kept = null;
+    return keyStore('readwrite', function (store) {
+      var all = store.openCursor();
+      all.onsuccess = function () {
+        var cursor = all.result;
+        if (!cursor) {
+          return;
+        }
+        var saved = cursor.value;
+        var known = keyDays > 0 && saved.until > now;
+        if (known && saved.pub && usable(saved)) {
+          kept = kept && kept.until >= saved.until ? kept : saved;
+        } else if (!known && !(now - (saved.used || saved.created) < keyLife)) {
+          cursor['delete']();
+        }
+        cursor['continue']();
+      };
+      return null;
+    }).then(function () {
+      if (!kept) {
+        return createKey();
+      }
+      kept.used = now;
+      return keyStore('readwrite', function (store) {
+        store.put(kept);
+        return null;
+      }).then(function () {
+        return kept.pub;
+      });
+    });
+  }
+
+  // usable reports a kept private key that cannot leave the browser.
+  function usable(saved) {
+    return !!saved && !!saved.key && !saved.key.extractable && saved.key.type === 'private';
+  }
+
+  // createKey creates the key of a new session, keeps it, reads it back
+  // and gives the public half.
+  function createKey() {
+    var subtle = window.crypto.subtle;
     var pair, raw, id;
     return subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']).then(function (p) {
       pair = p;
@@ -504,19 +553,8 @@
       return subtle.digest('SHA-256', raw);
     }).then(function (hash) {
       id = base64url(hash);
-      var now = Date.now();
       return keyStore('readwrite', function (store) {
-        var all = store.openCursor();
-        all.onsuccess = function () {
-          var cursor = all.result;
-          if (cursor) {
-            if (!(now - cursor.value.created < keyLife)) {
-              cursor['delete']();
-            }
-            cursor['continue']();
-          }
-        };
-        store.put({ id: id, key: pair.privateKey, created: now });
+        store.put({ id: id, key: pair.privateKey, pub: base64url(raw), created: Date.now() });
         return null;
       });
     }).then(function () {
@@ -524,21 +562,39 @@
         return store.get(id);
       });
     }).then(function (saved) {
-      if (!saved || !saved.key || saved.key.extractable || saved.key.type !== 'private') {
+      if (!usable(saved)) {
         throw new Error('the key was not kept');
       }
       return base64url(raw);
     });
   }
 
-  // keySoon is createKey for a page that goes on without a key: a browser
+  // The key of a trusted browser stays until the browser is forgotten; the
+  // longest of its accounts counts. A browser that cannot note it goes on
+  // with a new key at the next sign-in.
+  if (trusted && window.indexedDB) {
+    var trustedUntil = Number(trusted.getAttribute('data-browser-until'));
+    keyStore('readwrite', function (store) {
+      var read = store.get(trusted.getAttribute('data-browser-key'));
+      read.onsuccess = function () {
+        var saved = read.result;
+        if (saved && saved.pub && !(saved.until >= trustedUntil)) {
+          saved.until = trustedUntil;
+          store.put(saved);
+        }
+      };
+      return null;
+    }).then(null, function () {});
+  }
+
+  // keySoon is signInKey for a page that goes on without a key: a browser
   // that cannot keep one, or does not answer, holds nobody up.
   function keySoon() {
     return new Promise(function (resolve) {
       window.setTimeout(function () {
         resolve('');
       }, 3000);
-      createKey().then(resolve, function () {
+      signInKey().then(resolve, function () {
         resolve('');
       });
     });
@@ -557,7 +613,7 @@
       if (keyError) {
         keyError.hidden = true;
       }
-      (keyOptional ? keySoon() : createKey()).then(function (key) {
+      (keyOptional ? keySoon() : signInKey()).then(function (key) {
         keyField.value = key;
         keyForm.submit();
       }, function () {
@@ -568,7 +624,7 @@
         }
       });
     });
-    // A page taken from the history of the browser creates a new key.
+    // A page taken from the history of the browser asks for the key again.
     window.addEventListener('pageshow', function () {
       keyField.value = '';
       keyForm.removeAttribute('data-sent');
