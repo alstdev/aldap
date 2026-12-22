@@ -194,6 +194,9 @@ type apiError struct {
 	Code    string
 	Message string
 	Count   int
+	// Names are the user names the core found in an own hint under the
+	// user name; Error never repeats them.
+	Names []string
 }
 
 func (e *apiError) Error() string {
@@ -259,11 +262,13 @@ func decodeAPIError(status int, b []byte) error {
 		Error string `json:"error"`
 		Code  string `json:"code"`
 		Count int    `json:"count"`
+		// Names are the user names in an own hint (409 confirm).
+		Names []string `json:"names"`
 	}
 	if json.Unmarshal(b, &e) != nil || e.Error == "" {
 		return &apiError{Status: status, Message: http.StatusText(status)}
 	}
-	return &apiError{Status: status, Code: e.Code, Message: e.Error, Count: e.Count}
+	return &apiError{Status: status, Code: e.Code, Message: e.Error, Count: e.Count, Names: e.Names}
 }
 
 // getJSON decodes a GET answer into out.

@@ -66,8 +66,8 @@ type newPage struct {
 	// found in the list of breached passwords or it does not meet the
 	// password rules.
 	Why string
-	// Create marks the page of a change as that of the first own password
-	// of a person who signs in with the password of the directory.
+	// Create marks the page of the first own password of a person who
+	// signs in with the password of the directory: it says what changes.
 	Create bool
 	// view is the template of the page: the new password or its change.
 	view string
@@ -357,6 +357,8 @@ func (h *Handler) firstPassword(w http.ResponseWriter, r *http.Request, who core
 	p := h.buildNew(base, pathNew, sess.Account, "")
 	if sess.Required {
 		p.Why = p.T(requiredKey(sess))
+	} else {
+		p.Create = true
 	}
 	return p, true
 }

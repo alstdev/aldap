@@ -16,7 +16,7 @@ import (
 func withApps(e *env) {
 	e.core.account.AppPasswords = []core.PortalAppPassword{
 		{Profile: "chat", Title: "Team chat", Mode: core.AppGenerated, Only: true, Set: ptr(testNow.AddDate(0, -1, 0)), Last: ptr(testNow.AddDate(0, 0, -1))},
-		{Profile: "mail", Title: "Mail", Mode: core.AppOwn},
+		{Profile: "mail", Title: "Mail", Mode: core.AppOwn, Main: core.MainOwn},
 	}
 }
 

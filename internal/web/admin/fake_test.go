@@ -73,6 +73,8 @@ type fakeCore struct {
 	// mode and kinds are the answer of AdminInfo.
 	mode  string
 	kinds []string
+	// passwordName is what the core calls the password of the directory.
+	passwordName string
 	// role is the role of the signed-in administrator.
 	role string
 	// version is the version of the core.
@@ -312,7 +314,11 @@ func (f *fakeCore) AdminInfo(_ context.Context, who core.Caller) (core.Info, err
 	if f.mode == core.ModeProxy {
 		password = core.PasswordDirectory
 	}
-	return core.Info{Kinds: f.kinds, Password: password, BrowserDays: f.browserDays}, nil
+	info := core.Info{Kinds: f.kinds, Password: password, BrowserDays: f.browserDays}
+	if password == core.PasswordDirectory {
+		info.DirectoryPassword = f.passwordName
+	}
+	return info, nil
 }
 
 func (f *fakeCore) AdminLogin(_ context.Context, who core.Caller, kind, username, password, code, key string) (core.Login, error) {
@@ -1498,7 +1504,7 @@ func sampleBlocks() []core.Block {
 func sampleSettings() core.Settings {
 	pol := core.Policy{MinLength: 15, MaxLength: 128, DenyUsername: true, History: 5}
 	page := core.UserPageSettings{Generator: core.Generator{Kind: "words", Words: 5, Length: 20}, OrgName: "Example Org", SupportContacts: "help@example.org",
-		Style: "plain", Color: "blue", Background: "soft"}
+		Style: "plain", Color: "blue", Background: "soft", DirectoryPasswordName: "work", UsernameHint: core.HintSupport}
 	return core.Settings{Mode: core.ModeVault, Editable: []string{core.GroupPortal, core.GroupPolicy, core.GroupGenerator, core.GroupLink, core.GroupPrivacy},
 		Policy: &core.PolicySettings{Configured: pol, Effective: pol, Warnings: []string{}},
 		Link:   core.LinkSettings{ConfiguredS: 1800, EffectiveS: 1800, MinS: 300, MaxS: 86400},

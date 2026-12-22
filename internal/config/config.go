@@ -400,10 +400,24 @@ type WebPortal struct {
 	SelfEnrollCIDRs []string `toml:"self_enroll_cidrs" doc:"Networks the browsers of these people come from; required with self_enroll_until, never every address."`
 	// Style, Color and Background are the look of the page (SPEC §40.3):
 	// one of PortalStyles, PortalColors and PortalBackgrounds.
-	Style      string   `toml:"style" doc:"Look of the user page: plain (flat cards on a soft background)."`
-	Color      string   `toml:"color" doc:"Color of the user page: blue, pine, grass, graphite, ocean, violet, plum, copper, amber, olive, night, azure or coffee."`
-	Background string   `toml:"background" doc:"Background of the user page, drawn in its color: soft, dawn, halo, aurora, sunset, diagonal, pearl, deep or flat."`
-	Subtitle   Subtitle `toml:"subtitle" doc:"Line under the name of the organization in the header of the user page, by language; a language without one gets the line of the mode."`
+	Style      string `toml:"style" doc:"Look of the user page: plain (flat cards on a soft background)."`
+	Color      string `toml:"color" doc:"Color of the user page: blue, pine, grass, graphite, ocean, violet, plum, copper, amber, olive, night, azure or coffee."`
+	Background string `toml:"background" doc:"Background of the user page, drawn in its color: soft, dawn, halo, aurora, sunset, diagonal, pearl, deep or flat."`
+	// DirectoryPasswordName is what people call the password of the
+	// directory (SPEC §40.4): one of PortalPasswordNames.
+	DirectoryPasswordName string `toml:"directory_password_name" doc:"What the user page and the console call the password of the directory: work (work password), computer (computer password), mail (work email password), computer_mail (computer or work email password), remote_desktop (remote desktop password), vpn (VPN password) or wifi (work Wi-Fi password). No effect with server.mode = standalone."`
+	// UsernameHint is the hint under the user name (SPEC §40.5): one of
+	// PortalUsernameHints, "" = by the kind of the directory
+	// (Config.PortalUsernameHint).
+	UsernameHint     string   `toml:"username_hint" doc:"Hint under the user name on the user page: computer (the same as for the work computer), support (the name IT support gave), apps (the same as in other work applications), none, or custom (username_hint_text). Empty: computer when every [[upstream]] has kind = ad, otherwise support."`
+	UsernameHintText HintText `toml:"username_hint_text" doc:"Own hint under the user name, by language; both languages, only with username_hint = custom. Everybody sees it before the sign-in, programs that guess names included: better not to show what a user name looks like."`
+	Subtitle         Subtitle `toml:"subtitle" doc:"Line under the name of the organization in the header of the user page, by language; a language without one gets the line of the mode."`
+}
+
+// HintText holds [web.portal] username_hint_text = { uk = "…", en = "…" }.
+type HintText struct {
+	UK string `toml:"uk" doc:"Ukrainian hint (one line, at most 128 characters)."`
+	EN string `toml:"en" doc:"English hint (one line, at most 128 characters)."`
 }
 
 // Subtitle holds [web.portal] subtitle = { uk = "…", en = "…" }.

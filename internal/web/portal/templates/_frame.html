@@ -14,10 +14,10 @@
 {{define "eye"}}<button class="eye" type="button" data-eye="{{.Target}}" data-show="{{.Show}}" data-hide="{{.Hide}}" aria-label="{{.Show}}" title="{{.Show}}" aria-pressed="false" hidden>{{template "icon-eye"}}</button>{{end}}
 
 {{define "username"}}<div class="field">
-<input class="input" id="u" name="username" type="text" placeholder=" " autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" aria-describedby="u-hint" maxlength="256" required value="{{.Username}}">
+<input class="input" id="u" name="username" type="text" placeholder=" " autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next"{{if .UsernameHint}} aria-describedby="u-hint"{{end}} maxlength="256" required value="{{.Username}}">
 <label for="u">{{.T "signin.username.label"}}</label>
-<span class="hint" id="u-hint">{{.T "portal.username.hint"}}</span>
-</div>{{end}}
+{{with .UsernameHint}}<span class="hint" id="u-hint">{{.}}</span>
+{{end}}</div>{{end}}
 
 {{define "foot"}}{{with .Trusted}}
 <div data-browser-key="{{.Key}}" data-browser-until="{{.Until.UnixMilli}}" data-browser-place="portal" hidden></div>{{end}}

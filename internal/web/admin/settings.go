@@ -98,6 +98,10 @@ type settingView struct {
 	Lines bool
 	// Origin says where the value in force comes from (SPEC §33.10).
 	Origin string
+	// Confirm is the label of the confirmation of Names, the user names
+	// found in the text; empty without them.
+	Confirm string
+	Names   []string
 }
 
 // settingsPage is the data of the settings page (SPEC §21.3).
@@ -123,6 +127,9 @@ type settingsPage struct {
 	Lists *breachedView
 	// editable names the groups the console may change.
 	editable map[string]bool
+	// names are the user names found in the own hint under the user name:
+	// saving it needs a confirmation (SPEC §40.5).
+	names []string
 }
 
 // Editable reports a group of values the administrator may change here.
@@ -163,7 +170,11 @@ type settingsForm struct {
 	pagePassword string
 	// pageColor and pageBackground are the look of the user page.
 	pageColor, pageBackground string
-	controller, contact       string
+	// passwordName is what people call the password of the directory and
+	// usernameHint the hint under the user name with its own text.
+	passwordName, usernameHint     string
+	usernameHintUK, usernameHintEN string
+	controller, contact            string
 	// days holds the numbers of personal data by their key.
 	days map[string]string
 	// The lists of breached passwords by link: the field of links as it
@@ -206,6 +217,7 @@ func formOf(s core.Settings) settingsForm {
 		f.orgName, f.support, f.terms = e.OrgName, e.SupportContacts, e.TermsURL
 		f.subtitleUK, f.subtitleEN = e.SubtitleUK, e.SubtitleEN
 		f.pagePassword, f.pageColor, f.pageBackground = e.Password, e.Color, e.Background
+		f.passwordName, f.usernameHint, f.usernameHintUK, f.usernameHintEN = e.DirectoryPasswordName, e.UsernameHint, e.UsernameHintUK, e.UsernameHintEN
 	}
 	if pr := s.Privacy; pr != nil {
 		e := pr.Effective
@@ -234,6 +246,8 @@ func formFrom(r *http.Request) settingsForm {
 		orgName: get("org_name"), support: strings.TrimSpace(strings.ReplaceAll(r.PostForm.Get("support_contacts"), "\r\n", "\n")),
 		terms: get("terms_url"), subtitleUK: get("subtitle_uk"), subtitleEN: get("subtitle_en"),
 		pagePassword: get(fieldPagePassword), pageColor: get(fieldPageColor), pageBackground: get(fieldPageBackground),
+		passwordName: get(fieldPasswordName), usernameHint: get(fieldUsernameHint),
+		usernameHintUK: get(fieldUsernameHintUK), usernameHintEN: get(fieldUsernameHintEN),
 		controller: get(fieldController), contact: get(fieldContact), days: days,
 		breachedLinks: strings.ReplaceAll(r.PostForm.Get(fieldBreachedURLs), "\r\n", "\n"),
 		breachedHours: get(fieldBreachedRefresh), breachedMax: get(fieldBreachedMax),
@@ -253,13 +267,14 @@ func (h *Handler) settings(w http.ResponseWriter, r *http.Request) {
 		h.refused(w, r, err)
 		return
 	}
-	h.settingsPage(w, r, base, s, formOf(s), nil, http.StatusOK)
+	h.settingsPage(w, r, base, s, formOf(s), nil, nil, http.StatusOK)
 }
 
 // settingsPage writes the settings page. form holds the values of the
-// fields; refused names the fields whose values were not accepted.
-func (h *Handler) settingsPage(w http.ResponseWriter, r *http.Request, base *panelPage, s core.Settings, form settingsForm, refused map[string]bool, status int) {
-	p := settingsPage{panelPage: base, editable: map[string]bool{}}
+// fields; refused names the fields whose values were not accepted and
+// names the user names found in the own hint under the user name.
+func (h *Handler) settingsPage(w http.ResponseWriter, r *http.Request, base *panelPage, s core.Settings, form settingsForm, refused map[string]bool, names []string, status int) {
+	p := settingsPage{panelPage: base, editable: map[string]bool{}, names: names}
 	for _, g := range s.Editable {
 		p.editable[g] = true
 	}
@@ -278,7 +293,7 @@ func (h *Handler) settingsPage(w http.ResponseWriter, r *http.Request, base *pan
 }
 
 // fieldKeys are the keys of the configuration of the fields of the page.
-var fieldKeys = map[string]string{
+var fieldKeys = map[string]string{ //nolint:gosec // G101: keys of the configuration, no credentials
 	"link_minutes": "vault.link.ttl",
 	"min_length":   "vault.policy.min_length", "max_length": "vault.policy.max_length",
 	"require_upper": "vault.policy.require_upper", "require_lower": "vault.policy.require_lower",
@@ -293,6 +308,8 @@ var fieldKeys = map[string]string{
 	"org_name": "web.portal.org_name", "support_contacts": "web.portal.support_contacts", "terms_url": "web.portal.terms_url",
 	"subtitle_uk": "web.portal.subtitle.uk", "subtitle_en": "web.portal.subtitle.en", fieldPagePassword: "web.portal.password",
 	fieldPageColor: "web.portal.color", fieldPageBackground: "web.portal.background",
+	fieldPasswordName: "web.portal.directory_password_name", fieldUsernameHint: "web.portal.username_hint",
+	fieldUsernameHintUK: "web.portal.username_hint_text.uk", fieldUsernameHintEN: "web.portal.username_hint_text.en",
 	fieldController: "privacy.controller_name", fieldContact: "privacy.contact",
 	"grace_days": "privacy.grace_days", "anonymise_after_days": "privacy.anonymise_after_days",
 	"copy_available_days": "privacy.copy_available_days", "postpone_max_days": "privacy.postpone_max_days",
@@ -394,7 +411,7 @@ func (p *settingsPage) fill(s core.Settings, form settingsForm, refused map[stri
 	}
 	if pg := s.Page; pg != nil {
 		e := pg.Effective
-		p.Page = []settingView{
+		p.Page = append(f.usernameHint(e, form, p.names),
 			f.text("settings.org_name.", "org_name", e.OrgName, form.orgName, fieldText, core.OrgNameMaxLen),
 			f.text("settings.support.", "support_contacts", e.SupportContacts, form.support, fieldArea, core.SupportMaxLen),
 			f.terms(f.text("settings.terms.", "terms_url", e.TermsURL, form.terms, fieldURL, core.TermsMaxLen)),
@@ -402,6 +419,9 @@ func (p *settingsPage) fill(s core.Settings, form settingsForm, refused map[stri
 			f.subtitle("settings.subtitle_en.", "subtitle_en", e.SubtitleEN, form.subtitleEN),
 			f.look("settings.page_color.", fieldPageColor, sampleColor, core.PageColors, e.Color, form.pageColor, e),
 			f.look("settings.page_background.", fieldPageBackground, sampleBackground, core.PageBackgrounds, e.Background, form.pageBackground, e),
+		)
+		if e.DirectoryPasswordName != "" {
+			p.Page = append([]settingView{f.passwordName(e.DirectoryPasswordName, form.passwordName)}, p.Page...)
 		}
 		if e.Password != "" {
 			p.Page = append([]settingView{f.pagePassword(e.Password, form)}, p.Page...)
@@ -486,6 +506,12 @@ func pageWith(c core.UserPageSettings, o core.UserPageOverride) core.UserPageSet
 	setString(&c.SubtitleEN, o.SubtitleEN)
 	setString(&c.Color, o.Color)
 	setString(&c.Background, o.Background)
+	setString(&c.UsernameHint, o.UsernameHint)
+	setString(&c.UsernameHintUK, o.UsernameHintUK)
+	setString(&c.UsernameHintEN, o.UsernameHintEN)
+	if c.DirectoryPasswordName != "" {
+		setString(&c.DirectoryPasswordName, o.DirectoryPasswordName)
+	}
 	if c.Password != "" {
 		setString(&c.Password, o.Password)
 	}
@@ -834,6 +860,7 @@ func (f settingsForm) portal(pg *core.PageSettings, out *core.UserPageOverride, 
 		}
 		out.Password = pick(f.pagePassword, e.Password, c.Password, st.Password)
 	}
+	f.pageTexts(pg, out, bad)
 	if !slices.Contains(core.PageColors, f.pageColor) {
 		bad[fieldPageColor] = true
 	}
@@ -908,19 +935,24 @@ func (h *Handler) settingsSave(w http.ResponseWriter, r *http.Request) {
 	}
 	up, bad := form.update(s, p.Vault(), editable)
 	if len(bad) > 0 {
-		h.settingsPage(w, r, p, s, form, bad, http.StatusUnprocessableEntity)
+		h.settingsPage(w, r, p, s, form, bad, nil, http.StatusUnprocessableEntity)
 		return
 	}
+	up.ConfirmNames = confirmedNames(r)
 	var putErr error
+	var names []string
 	switch h.run(w, r, p, pathSettings, func() error {
 		_, putErr = h.core.AdminSettingsPut(r.Context(), p.who, up)
+		if names = hintNames(putErr); names != nil {
+			return core.ErrInvalid // nothing was saved: the form asks to confirm
+		}
 		return putErr
 	}) {
 	case done:
 		web.Redirect(w, withNotice(pathSettings, "saved"))
 	case invalid:
 		// The core refused a value the form let through.
-		h.settingsPage(w, r, p, s, form, refusedFields(putErr), http.StatusUnprocessableEntity)
+		h.settingsPage(w, r, p, s, form, refusedFields(putErr), names, http.StatusUnprocessableEntity)
 	case answered:
 	}
 }

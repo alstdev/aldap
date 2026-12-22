@@ -33,6 +33,7 @@ components:
         code: { type: string }
         field: { type: string, description: "the refused field of the own directory (uid, mail, parent, member…), or of an application of the console (name, title, listen, base, group, filter, attrs, bind_dn, second_factor; config: the values fail the checks together with the configuration file)" }
         profiles: { type: array, items: { type: string }, description: "in_use of the panel calls: the profiles that search in the unit" }
+        names: { type: array, items: { type: string }, description: "confirm of PUT settings: the user names found in the own hint under the user name (SPEC §40.5)" }
         count: { type: integer, description: "confirm and conflict of the panel calls of custom fields: the number of entries with a value, or in the way of the change" }
     Approval:
       type: object
@@ -491,6 +492,7 @@ components:
           type: string
           enum: [console, directory]
           description: "what an account of the directory signs in with: the console password (server.mode = vault or standalone) or the password of the directory (proxy)"
+        directory_password: { $ref: "#/components/schemas/PasswordName" }
         browser_days: { type: integer, description: "days a trusted browser without sign-ins is kept (SPEC §39.2): the sign-in page tells the person and keeps the key of the browser once a session names it in trusted; absent when no browser is recorded" }
     WebLoginRequest:
       type: object
@@ -537,6 +539,7 @@ components:
         expires: { type: string, format: date-time, description: when the session ends if no further call is made }
         step_up_required: { type: boolean, description: a sensitive action would ask for a 2FA code now }
         version: { type: string, description: version of the core, shown in the bottom line of the panel }
+        directory_password: { $ref: "#/components/schemas/PasswordName" }
         confirm_until: { type: string, format: date-time, description: "server.mode = standalone: until when a deletion or a mass action of the own directory needs no 2FA code; absent once that time passed" }
         privacy: { type: boolean, description: "the personal data section works (vault, standalone, and proxy with a profile that checks a 2FA code before the password of the directory); its pages are for the role admin" }
         proof_in: { type: integer, description: "seconds before the session needs a new signature of the key of the browser (SPEC §33.7)" }
@@ -1456,6 +1459,7 @@ components:
         link_ttl_s: { type: [integer, "null"] }
         page: { $ref: "#/components/schemas/WebPageStored" }
         privacy: { $ref: "#/components/schemas/PrivacyStored" }
+        confirm_names: { type: array, items: { type: string }, description: "the user names of a 409 confirm that stay in the own hint under the user name" }
     PrivacyTerms:
       type: object
       required: [controller_name, contact, days]
@@ -1572,7 +1576,7 @@ components:
         length: { type: integer, minimum: 8, maximum: 128, description: characters of a chars password }
     WebPage:
       type: object
-      required: [generator, org_name, support_contacts, terms_url, style, color, background]
+      required: [generator, org_name, support_contacts, terms_url, style, color, background, username_hint]
       description: Settings of the user page.
       properties:
         generator: { $ref: "#/components/schemas/WebGenerator" }
@@ -1585,6 +1589,18 @@ components:
         style: { $ref: "#/components/schemas/PageStyle" }
         color: { $ref: "#/components/schemas/PageColor" }
         background: { $ref: "#/components/schemas/PageBackground" }
+        directory_password_name: { $ref: "#/components/schemas/PasswordName" }
+        username_hint: { $ref: "#/components/schemas/UsernameHint" }
+        username_hint_uk: { type: string, maxLength: 128, description: "own hint in Ukrainian; only with username_hint = custom" }
+        username_hint_en: { type: string, maxLength: 128, description: "own hint in English; only with username_hint = custom" }
+    PasswordName:
+      type: string
+      enum: [work, computer, mail, computer_mail, remote_desktop, vpn, wifi]
+      description: "web.portal.directory_password_name: what the texts call the password of the directory (SPEC §40.4); absent in standalone, and before the sign-in to the console where that password does not open it"
+    UsernameHint:
+      type: string
+      enum: [computer, support, apps, none, custom]
+      description: "web.portal.username_hint: the hint under the user name of the user page (SPEC §40.5)"
     PageStyle:
       type: string
       enum: [plain]
@@ -1616,9 +1632,13 @@ components:
         style: { $ref: "#/components/schemas/PageStyle" }
         color: { $ref: "#/components/schemas/PageColor" }
         background: { $ref: "#/components/schemas/PageBackground" }
+        directory_password_name: { $ref: "#/components/schemas/PasswordName" }
+        username_hint: { $ref: "#/components/schemas/UsernameHint" }
+        username_hint_uk: { type: string, maxLength: 128, description: "only with username_hint = custom, then in both languages; 400 otherwise" }
+        username_hint_en: { type: string, maxLength: 128 }
     PortalInfo:
       type: object
-      required: [org_name, support_contacts, terms_url, own_passwords, directory_code, self_enroll, policy, symbols, breached_check, generator, transition, style, color, background]
+      required: [org_name, support_contacts, terms_url, own_passwords, directory_code, self_enroll, policy, symbols, breached_check, generator, transition, style, color, background, username_hint]
       description: What the user page shows before a session exists.
       properties:
         org_name: { type: string }
@@ -1641,6 +1661,12 @@ components:
         style: { $ref: "#/components/schemas/PageStyle" }
         color: { $ref: "#/components/schemas/PageColor" }
         background: { $ref: "#/components/schemas/PageBackground" }
+        directory_password: { $ref: "#/components/schemas/PasswordName" }
+        username_hint: { $ref: "#/components/schemas/UsernameHint" }
+        username_hint_text:
+          type: object
+          additionalProperties: { type: string }
+          description: "with username_hint = custom: the own text by language (uk, en)"
         browser_days: { type: integer, description: "days a trusted browser without sign-ins is kept (SPEC §39.2): the page keeps the key of the browser once a session names it in trusted; absent when no browser is recorded" }
     TrustedBrowser:
       type: object
@@ -1779,7 +1805,16 @@ components:
         profile: { type: string }
         title: { type: string, description: the name of the application for people }
         mode: { type: string, enum: [generated, own], description: "generated: made by the core and shown once; own: chosen by the person" }
-        only: { type: boolean, description: "the application takes only this password, not the own one, or the person has no own password" }
+        only: { type: boolean, description: "the application takes only this password from the person now, neither the own one nor that of the directory" }
+        main:
+          type: string
+          enum: [own, directory, missing]
+          description: >-
+            The other password the application takes: own, the one the person signs in to the page
+            with; directory, that of the directory until main_until; missing, an own one the person
+            does not have yet. Absent when it takes no other.
+        main_until: { type: string, format: date-time, description: "with main = directory: the end of the transition period" }
+        revoked_until: { type: string, format: date-time, description: "until when the application takes the password of the directory once its own password is revoked; absent when it would not" }
         set: { type: string, format: date-time, description: when the password was set; absent without one }
         last: { type: string, format: date-time, description: the last sign-in with it; absent before the first }
         password_expires: { type: string, format: date-time, description: "when the age of the password ends; absent without a password or a limit (SPEC §31.9)" }
@@ -3704,12 +3739,15 @@ paths:
         settings_changed with the names of the changed values, never the values. 404 no_store
         without [store], not_vault for values of vault mode in proxy mode; 403 not_allowed for a
         change in a group outside [web.admin] console_edit (the message names the key).
+        409 confirm with names when the own hint under the user name has the name of an account
+        of the directory copy: the same request with confirm_names keeps it (SPEC §40.5).
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebSettingsRequest" } } } }
       responses:
         "200": { description: stored, content: { application/json: { schema: { $ref: "#/components/schemas/WebSettings" } } } }
         "400": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
   /v1/store:
     get:
@@ -5722,7 +5760,9 @@ paths:
       description: |
         Replaces the stored values. Emits settings_changed with the names of the changed
         values, never the values. 403 not_allowed for a change in a group outside [web.admin]
-        console_edit (SPEC §32.11). Role admin; sensitive action.
+        console_edit (SPEC §32.11). 409 confirm with names when the own hint under the user name
+        has the name of an account of the directory copy: the same request with confirm_names
+        keeps it (SPEC §40.5). Role admin; sensitive action.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebSettingsRequest" } } } }
       responses:
         "200": { description: stored, content: { application/json: { schema: { $ref: "#/components/schemas/WebSettings" } } } }

@@ -4,7 +4,6 @@
 {{if .Notice}}{{template "notice" .Notice}}{{end}}
 {{if .Error}}{{template "alert" .Error}}{{end}}
 {{if .Ready}}
-{{if .Transition}}<div class="tip">{{template "icon-info"}}<span>{{.T "portal.signin.transition"}}</span></div>{{end}}
 <form class="single-form" method="post" action="/sign-in" data-session-key="optional"{{if .BrowserDays}} data-browser-days="{{.BrowserDays}}"{{end}} data-login-hash>
 <input type="hidden" name="csrf" value="{{.FormToken}}">
 <input type="hidden" name="key">

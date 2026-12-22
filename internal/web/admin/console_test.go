@@ -16,13 +16,13 @@ var (
 	// the lead, the hint and the key read as one text; the page shows an
 	// image, whose text is.
 	linkAppMockup = map[string][]string{
-		"en": {"One app gives the 2FA codes for everything: this console, the password page and the applications that ask for a code. Scan the code with the app or enter the key: JBSW Y3DP EHPK 3PXP 4K2M"},
-		"uk": {"Один застосунок дає коди 2FA для всього: цієї консолі, сторінки паролів і застосунків, що просять код. Скануйте код застосунком або введіть ключ: JBSW Y3DP EHPK 3PXP 4K2M"},
+		"en": {"One app gives the 2FA codes for everything: this console, the user page and the applications that ask for a code. Scan the code with the app or enter the key: JBSW Y3DP EHPK 3PXP 4K2M"},
+		"uk": {"Один застосунок дає коди 2FA для всього: цієї консолі, сторінки користувача і застосунків, що просять код. Скануйте код застосунком або введіть ключ: JBSW Y3DP EHPK 3PXP 4K2M"},
 	}
 	linkAppPage = map[string][]string{
-		"en": {"One app gives the 2FA codes for everything: this console, the password page and the applications that ask for a code.",
+		"en": {"One app gives the 2FA codes for everything: this console, the user page and the applications that ask for a code.",
 			"@QR code for the authenticator app", "Scan the code with the app or enter the key: JBSW Y3DP EHPK 3PXP 4K2M"},
-		"uk": {"Один застосунок дає коди 2FA для всього: цієї консолі, сторінки паролів і застосунків, що просять код.",
+		"uk": {"Один застосунок дає коди 2FA для всього: цієї консолі, сторінки користувача і застосунків, що просять код.",
 			"@QR-код для застосунку-автентифікатора", "Скануйте код застосунком або введіть ключ: JBSW Y3DP EHPK 3PXP 4K2M"},
 	}
 )
@@ -211,7 +211,7 @@ func TestCard_ConsoleSignIn(t *testing.T) {
 		t.Errorf("calls: %v", e.core.calls)
 	}
 
-	// An app connected on the password page alone does not open the
+	// An app connected on the user page alone does not open the
 	// console; an operator sees the state and no action.
 	e = newEnv(t)
 	e.core.role = core.RoleOperator

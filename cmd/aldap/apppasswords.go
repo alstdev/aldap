@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"aldap/internal/api"
 	"aldap/internal/config"
@@ -122,8 +123,13 @@ func portalApps(v *vaultState, u *portalUser) ([]webapi.PortalAppPassword, error
 		if !takesAppPasswords(sp.cfg) {
 			continue
 		}
-		p := webapi.PortalAppPassword{Profile: sp.name, Title: sp.name, Mode: sp.cfg.AppPassword,
-			Only: sp.cfg.Password == config.PasswordPerProfile || !own}
+		p := webapi.PortalAppPassword{Profile: sp.name, Title: sp.name, Mode: sp.cfg.AppPassword}
+		_, set := have[sp.name]
+		p.Main, p.MainUntil = v.mainOf(sp, own, set)
+		if set {
+			_, p.RevokedUntil = v.mainOf(sp, own, false)
+		}
+		p.Only = p.Main != webapi.MainOwn && p.Main != webapi.MainDirectory
 		if sp.cfg.Title != "" {
 			p.Title = sp.cfg.Title
 		}
@@ -143,6 +149,30 @@ func portalApps(v *vaultState, u *portalUser) ([]webapi.PortalAppPassword, error
 		out = append(out, p)
 	}
 	return out, nil
+}
+
+// mainOf tells which password besides that of the application the profile
+// takes from the person (PortalAppPassword.Main), as a bind decides it
+// (vdir.Directory.fromDirectory and lacksPassword): the own one; in the
+// transition period the password of the directory while the person has
+// none the application takes. set reports a password of the application:
+// it ends the use of the password of the directory, except where the
+// application takes either password and asks for no second factor.
+func (v *vaultState) mainOf(sp *servedProfile, own, set bool) (string, *time.Time) {
+	either := sp.cfg.Password != config.PasswordPerProfile
+	if own && either {
+		return webapi.MainOwn, nil
+	}
+	plain := either && !config.HasSecondFactor(sp.cfg.SecondFactor)
+	if plain || !set && v.directoryPage() {
+		if until := v.transitionUntil(sp.name, sp.cfg); !until.IsZero() && v.now().Before(until) {
+			return webapi.MainDirectory, &until
+		}
+	}
+	if either {
+		return webapi.MainMissing, nil
+	}
+	return "", nil
 }
 
 // portalApp returns the profile of the person that takes a password of

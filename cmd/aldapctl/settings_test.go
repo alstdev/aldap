@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -22,6 +23,11 @@ type cliSettings struct {
 	password string
 	// noPolicy leaves out the policy, as in proxy with a user page.
 	noPolicy bool
+	// noDirectory leaves out the name of the password of the directory, as
+	// in standalone.
+	noDirectory bool
+	// names are the accounts of the directory copy.
+	names []string
 }
 
 func (f *cliSettings) Settings() (api.Settings, error) {
@@ -32,7 +38,11 @@ func (f *cliSettings) Settings() (api.Settings, error) {
 
 func (f *cliSettings) view() api.Settings {
 	pol := vault.DefaultPolicy()
-	page := vault.Page{Generator: vault.Generator{Kind: "words", Words: 4, Length: 20}, Password: f.password, Style: "plain", Color: "blue", Background: "soft"}
+	page := vault.Page{Generator: vault.Generator{Kind: "words", Words: 4, Length: 20}, Password: f.password, Style: "plain", Color: "blue", Background: "soft",
+		DirectoryPasswordName: "work", UsernameHint: config.UsernameHintComputer}
+	if f.noDirectory {
+		page.DirectoryPasswordName = ""
+	}
 	out := api.Settings{Mode: "vault", Link: api.LinkSettings{ConfiguredS: 1800, EffectiveS: 1800, MinS: 300, MaxS: 259200},
 		Policy: &api.PolicySettings{Configured: pol, Effective: pol}, Page: &api.PageSettings{Configured: page, Effective: page}}
 	if f.noPolicy {
@@ -59,12 +69,22 @@ func (f *cliSettings) SetSettings(req api.SettingsRequest) (api.Settings, []stri
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.last = &req
+	var page vault.Page
 	if req.LinkTTLS != nil && (*req.LinkTTLS < 300 || *req.LinkTTLS > 259200) {
 		return api.Settings{}, nil, fmt.Errorf("%w: link_ttl_s must be 300-259200", api.ErrBadRequest)
 	}
 	if req.Page != nil {
 		if err := req.Page.Validate(); err != nil {
 			return api.Settings{}, nil, fmt.Errorf("%w: page: %v", api.ErrBadRequest, err) //nolint:errorlint // as the controller does
+		}
+		if err := req.Page.CheckHint(vault.Page{}); err != nil {
+			return api.Settings{}, nil, fmt.Errorf("%w: page: %v", api.ErrBadRequest, err) //nolint:errorlint // as the controller does
+		}
+		page = req.Page.Apply(vault.Page{})
+	}
+	if text := page.UsernameHintUK + " " + page.UsernameHintEN; len(f.names) > 0 {
+		if names := slices.DeleteFunc(slices.Clone(f.names), func(n string) bool { return !strings.Contains(text, n) || slices.Contains(req.ConfirmNames, n) }); len(names) > 0 {
+			return api.Settings{}, nil, &api.HintNamesError{Names: names}
 		}
 	}
 	f.stored = req
@@ -225,6 +245,79 @@ func TestSettings_PageLook(t *testing.T) {
 	run(0, "settings", "set", "--set", "web.portal.color=", "--yes")
 	if o := f.last.Page; o == nil || o.Color != nil || o.Background == nil {
 		t.Errorf("back to the configuration: %+v", o)
+	}
+}
+
+// TestSettings_PageTexts: the name of the password of the directory and
+// the hint under the user name are set by their keys; an own hint gets the
+// warning, and a user name in it is confirmed on a terminal only, --yes or
+// not (TESTING.md 413, 415-417).
+func TestSettings_PageTexts(t *testing.T) {
+	t.Parallel()
+	const name, hint, uk, en = "web.portal.directory_password_name", "web.portal.username_hint", "web.portal.username_hint_text.uk", "web.portal.username_hint_text.en"
+	f := &cliSettings{names: []string{"o.koval"}}
+	r := newRealAPIWith(t, func(o *api.Options) { o.Settings = f })
+	conn := r.conns(t)["ipc"]
+	run := func(code int, stdin string, terminal bool, args ...string) cliResult {
+		t.Helper()
+		out := runApp(t, stdin, terminal, append(append([]string{}, conn...), args...)...)
+		if out.code != code {
+			t.Fatalf("%v: exit %d, want %d\n%s%s", args, out.code, code, out.stdout, out.stderr)
+		}
+		return out
+	}
+	set := func(code int, stdin string, terminal bool, values ...string) cliResult {
+		t.Helper()
+		args := append(make([]string, 0, 3+2*len(values)), "settings", "set", "--yes")
+		for _, v := range values {
+			args = append(args, "--set", v)
+		}
+		return run(code, stdin, terminal, args...)
+	}
+	out := run(0, "", false, "settings").stdout
+	for key, want := range map[string]string{name: "work configuration -", hint: "computer configuration -"} {
+		if got := settingRowOf(out, key); got != want {
+			t.Errorf("%s = %q", key, got)
+		}
+	}
+	set(0, "", false, name+"=vpn")
+	if o := f.last.Page; o == nil || o.DirectoryPasswordName == nil || *o.DirectoryPasswordName != "vpn" || o.UsernameHint != nil {
+		t.Fatalf("request: %+v", f.last)
+	}
+	if out := set(exitError, "", false, name+"=Windows"); !strings.Contains(out.stderr, "must be one of work, computer") {
+		t.Errorf("a refused name: %s", out.stderr)
+	}
+	if out := set(exitError, "", false, hint+"=custom", uk+"=Номер"); !strings.Contains(out.stderr, "username_hint_text.en") {
+		t.Errorf("one language: %s", out.stderr)
+	}
+
+	// An own text: the warning, and no question without a name.
+	out2 := set(0, "", false, hint+"=custom", uk+"=Номер", en+"=The number")
+	if !strings.Contains(out2.stderr, "everybody sees the hint") || f.last.ConfirmNames != nil || *f.last.Page.UsernameHintEN != "The number" || *f.last.Page.DirectoryPasswordName != "vpn" {
+		t.Fatalf("own text: %q, %+v", out2.stderr, f.last)
+	}
+	// With a name: never without a terminal, on one after the answer.
+	if out := set(exitAborted, "", false, en+"=Like o.koval"); f.last.ConfirmNames != nil || strings.Contains(out.stdout, "o.koval") {
+		t.Errorf("without a terminal: %+v", f.last)
+	}
+	if out := set(exitAborted, "n\n", true, en+"=Like o.koval"); !strings.Contains(out.stderr, "o.koval") || f.last.ConfirmNames != nil {
+		t.Errorf("refused: %q %+v", out.stderr, f.last)
+	}
+	if got := *f.stored.Page.UsernameHintEN; got != "The number" {
+		t.Errorf("stored without a confirmation: %q", got)
+	}
+	set(0, "y\n", true, en+"=Like o.koval")
+	if !slices.Equal(f.last.ConfirmNames, []string{"o.koval"}) || *f.stored.Page.UsernameHintEN != "Like o.koval" {
+		t.Errorf("confirmed: %+v", f.last)
+	}
+	// Another hint takes the own text away.
+	set(0, "", false, hint+"=none")
+	if o := f.stored.Page; *o.UsernameHint != "none" || o.UsernameHintUK != nil || o.UsernameHintEN != nil {
+		t.Errorf("another hint: %+v", o)
+	}
+	f.noDirectory = true
+	if out := run(0, "", false, "settings").stdout; settingRowOf(out, name) != "" {
+		t.Errorf("a name without a password of the directory:\n%s", out)
 	}
 }
 

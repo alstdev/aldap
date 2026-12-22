@@ -148,6 +148,9 @@ type Error struct {
 	Import *ImportCheck
 	// Line is the line of a file that does not parse (code format).
 	Line int
+	// Names are the names of accounts in an own hint under the user name
+	// (code confirm): for the person who saves it, never for a log.
+	Names []string
 }
 
 func (e *Error) Error() string {
@@ -392,11 +395,12 @@ func (c *Client) open(ctx context.Context, hc *http.Client, who Caller, method, 
 		Count    *int          `json:"count"`
 		Import   *ImportCheck  `json:"import"`
 		Line     int           `json:"line"`
+		Names    []string      `json:"names"`
 	}
 	if json.Unmarshal(data, &e) != nil || e.Code == "" {
 		return nil, fmt.Errorf("%w: %s %s: status %d", ErrUnavailable, method, path, resp.StatusCode)
 	}
-	return nil, &Error{Status: resp.StatusCode, Code: e.Code, Message: e.Error, Rules: e.Rules, Field: e.Field, Profiles: e.Profiles, Check: e.Check, Count: e.Count,
+	return nil, &Error{Status: resp.StatusCode, Code: e.Code, Message: e.Error, Rules: e.Rules, Field: e.Field, Profiles: e.Profiles, Check: e.Check, Count: e.Count, Names: e.Names,
 		Import: e.Import, Line: e.Line}
 }
 

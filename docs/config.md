@@ -341,6 +341,11 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `web.portal.style` | string | `"plain"` | Look of the user page: plain (flat cards on a soft background). |
 | `web.portal.color` | string | `"blue"` | Color of the user page: blue, pine, grass, graphite, ocean, violet, plum, copper, amber, olive, night, azure or coffee. |
 | `web.portal.background` | string | `"soft"` | Background of the user page, drawn in its color: soft, dawn, halo, aurora, sunset, diagonal, pearl, deep or flat. |
+| `web.portal.directory_password_name` | string | `"work"` | What the user page and the console call the password of the directory: work (work password), computer (computer password), mail (work email password), computer_mail (computer or work email password), remote_desktop (remote desktop password), vpn (VPN password) or wifi (work Wi-Fi password). No effect with server.mode = standalone. |
+| `web.portal.username_hint` | string |  | Hint under the user name on the user page: computer (the same as for the work computer), support (the name IT support gave), apps (the same as in other work applications), none, or custom (username_hint_text). Empty: computer when every [[upstream]] has kind = ad, otherwise support. |
+| `web.portal.username_hint_text` | table |  | Own hint under the user name, by language; both languages, only with username_hint = custom. Everybody sees it before the sign-in, programs that guess names included: better not to show what a user name looks like. |
+| `web.portal.username_hint_text.uk` | string |  | Ukrainian hint (one line, at most 128 characters). |
+| `web.portal.username_hint_text.en` | string |  | English hint (one line, at most 128 characters). |
 | `web.portal.subtitle` | table |  | Line under the name of the organization in the header of the user page, by language; a language without one gets the line of the mode. |
 | `web.portal.subtitle.uk` | string |  | Ukrainian line (at most 128 characters). |
 | `web.portal.subtitle.en` | string |  | English line (at most 128 characters). |

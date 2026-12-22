@@ -3,11 +3,13 @@ package vault
 // This file: the settings of the user page an administrator may change
 // in the panel (SPEC §18.6, §21.3, §22.1): the password generator, the
 // name of the organization, the support contacts, the address of the
-// terms of use and the look. Like the policy they start
-// from the configuration; a value kept in the store takes precedence.
+// terms of use, the look, the name of the password of the directory and
+// the hint under the user name. Like the policy they start from the
+// configuration; a value kept in the store takes precedence.
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -67,6 +69,16 @@ type Page struct {
 	Style      string `json:"style"`
 	Color      string `json:"color"`
 	Background string `json:"background"`
+	// DirectoryPasswordName is what people call the password of the
+	// directory (SPEC §40.4): one of config.PortalPasswordNames; "" where
+	// there is no such password (standalone).
+	DirectoryPasswordName string `json:"directory_password_name,omitempty"`
+	// UsernameHint is the hint under the user name (SPEC §40.5): one of
+	// config.PortalUsernameHints; UsernameHintUK and UsernameHintEN are its
+	// own text, set only with config.UsernameHintCustom.
+	UsernameHint   string `json:"username_hint"`
+	UsernameHintUK string `json:"username_hint_uk"`
+	UsernameHintEN string `json:"username_hint_en"`
 }
 
 // GeneratorOverride holds the generator values kept in the store.
@@ -94,6 +106,13 @@ type PageOverride struct {
 	Style      *string `json:"style,omitempty"`
 	Color      *string `json:"color,omitempty"`
 	Background *string `json:"background,omitempty"`
+	// DirectoryPasswordName names the password of the directory.
+	DirectoryPasswordName *string `json:"directory_password_name,omitempty"`
+	// UsernameHint, UsernameHintUK and UsernameHintEN are the hint under
+	// the user name.
+	UsernameHint   *string `json:"username_hint,omitempty"`
+	UsernameHintUK *string `json:"username_hint_uk,omitempty"`
+	UsernameHintEN *string `json:"username_hint_en,omitempty"`
 }
 
 // pageText reports why s cannot be shown on the page: too long, not
@@ -137,7 +156,8 @@ func (o PageOverride) check() map[string]error {
 		key    string
 		value  *string
 		values []string
-	}{{"style", o.Style, config.PortalStyles}, {"color", o.Color, config.PortalColors}, {"background", o.Background, config.PortalBackgrounds}} {
+	}{{"style", o.Style, config.PortalStyles}, {"color", o.Color, config.PortalColors}, {"background", o.Background, config.PortalBackgrounds},
+		{"directory_password_name", o.DirectoryPasswordName, config.PortalPasswordNames}, {"username_hint", o.UsernameHint, config.PortalUsernameHints}} {
 		if c.value != nil && !slices.Contains(c.values, *c.value) {
 			out[c.key] = fmt.Errorf("%s must be one of %s", c.key, strings.Join(c.values, ", "))
 		}
@@ -157,6 +177,13 @@ func (o PageOverride) check() map[string]error {
 			out["terms_url"] = fmt.Errorf("terms_url %w", err)
 		}
 	}
+	for key, t := range map[string]*string{"username_hint_uk": o.UsernameHintUK, "username_hint_en": o.UsernameHintEN} {
+		if t != nil {
+			if err := config.CheckUsernameHintText(*t); err != nil {
+				out[key] = fmt.Errorf("%s %w", key, err)
+			}
+		}
+	}
 	for key, t := range map[string]*string{"subtitle_uk": o.SubtitleUK, "subtitle_en": o.SubtitleEN} {
 		if t != nil {
 			if err := pageText(key, *t, MaxOrgName, false); err != nil {
@@ -171,7 +198,8 @@ func (o PageOverride) check() map[string]error {
 func (o PageOverride) Validate() error {
 	bad := o.check()
 	// A fixed order keeps the message the same from call to call.
-	for _, k := range []string{"generator.kind", "generator.words", "generator.length", "org_name", "support_contacts", "terms_url", "subtitle_uk", "subtitle_en", "password", "style", "color", "background"} {
+	for _, k := range []string{"generator.kind", "generator.words", "generator.length", "org_name", "support_contacts", "terms_url", "subtitle_uk", "subtitle_en", "password", "style", "color", "background",
+		"directory_password_name", "username_hint", "username_hint_uk", "username_hint_en"} {
 		if err := bad[k]; err != nil {
 			return err
 		}
@@ -218,6 +246,18 @@ func (o PageOverride) valid() PageOverride {
 	if bad["background"] != nil {
 		o.Background = nil
 	}
+	if bad["directory_password_name"] != nil {
+		o.DirectoryPasswordName = nil
+	}
+	if bad["username_hint"] != nil {
+		o.UsernameHint = nil
+	}
+	if bad["username_hint_uk"] != nil {
+		o.UsernameHintUK = nil
+	}
+	if bad["username_hint_en"] != nil {
+		o.UsernameHintEN = nil
+	}
 	return o
 }
 
@@ -260,7 +300,56 @@ func (o PageOverride) Apply(base Page) Page {
 	if v := o.Background; v != nil {
 		base.Background = *v
 	}
+	if v := o.DirectoryPasswordName; v != nil && base.DirectoryPasswordName != "" {
+		base.DirectoryPasswordName = *v
+	}
+	return o.applyHint(base)
+}
+
+// applyHint puts the hint under the user name on top of base. A text shows
+// only with config.UsernameHintCustom. An own hint without a text in one of
+// the languages (the file the other part came from has changed) gives way
+// to the hint that names nobody's sign-in.
+func (o PageOverride) applyHint(base Page) Page {
+	if v := o.UsernameHint; v != nil {
+		base.UsernameHint = *v
+	}
+	if v := o.UsernameHintUK; v != nil {
+		base.UsernameHintUK = *v
+	}
+	if v := o.UsernameHintEN; v != nil {
+		base.UsernameHintEN = *v
+	}
+	if base.UsernameHint == config.UsernameHintCustom && (base.UsernameHintUK == "" || base.UsernameHintEN == "") {
+		base.UsernameHint = config.UsernameHintSupport
+	}
+	if base.UsernameHint != config.UsernameHintCustom {
+		base.UsernameHintUK, base.UsernameHintEN = "", ""
+	}
 	return base
+}
+
+// CheckHint checks the hint under the user name o makes of base: an own
+// hint has a text in both languages, and a text kept in the store belongs
+// to an own hint.
+func (o PageOverride) CheckHint(base Page) error {
+	hint, uk, en := base.UsernameHint, base.UsernameHintUK, base.UsernameHintEN
+	if o.UsernameHint != nil {
+		hint = *o.UsernameHint
+	}
+	if o.UsernameHintUK != nil {
+		uk = *o.UsernameHintUK
+	}
+	if o.UsernameHintEN != nil {
+		en = *o.UsernameHintEN
+	}
+	switch {
+	case hint == config.UsernameHintCustom && (uk == "" || en == ""):
+		return errors.New("username_hint = custom needs username_hint_text.uk and username_hint_text.en")
+	case hint != config.UsernameHintCustom && (o.UsernameHintUK != nil || o.UsernameHintEN != nil):
+		return errors.New("username_hint_text needs username_hint = custom")
+	}
+	return nil
 }
 
 // Only returns o with the values of the groups that apply: the generator
@@ -273,6 +362,7 @@ func (o PageOverride) Only(generator, portal bool) PageOverride {
 	if portal {
 		out.OrgName, out.SupportContacts, out.TermsURL, out.SubtitleUK, out.SubtitleEN = o.OrgName, o.SupportContacts, o.TermsURL, o.SubtitleUK, o.SubtitleEN
 		out.Password, out.Style, out.Color, out.Background = o.Password, o.Style, o.Color, o.Background
+		out.DirectoryPasswordName, out.UsernameHint, out.UsernameHintUK, out.UsernameHintEN = o.DirectoryPasswordName, o.UsernameHint, o.UsernameHintUK, o.UsernameHintEN
 	}
 	return out
 }
@@ -285,7 +375,8 @@ func (o PageOverride) GeneratorSet() bool {
 // PortalSet reports set values of the page of the portal.
 func (o PageOverride) PortalSet() bool {
 	return o.OrgName != nil || o.SupportContacts != nil || o.TermsURL != nil || o.SubtitleUK != nil || o.SubtitleEN != nil || o.Password != nil ||
-		o.Style != nil || o.Color != nil || o.Background != nil
+		o.Style != nil || o.Color != nil || o.Background != nil ||
+		o.DirectoryPasswordName != nil || o.UsernameHint != nil || o.UsernameHintUK != nil || o.UsernameHintEN != nil
 }
 
 // Empty reports an override that changes nothing.

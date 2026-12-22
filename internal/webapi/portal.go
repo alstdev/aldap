@@ -116,6 +116,15 @@ type PortalInfo struct {
 	Style      string `json:"style"`
 	Color      string `json:"color"`
 	Background string `json:"background"`
+	// DirectoryPassword is what people call the password of the directory
+	// (config.PortalPasswordNames, SPEC §40.4); absent where there is none
+	// (standalone).
+	DirectoryPassword string `json:"directory_password,omitempty"`
+	// UsernameHint is the hint under the user name
+	// (config.PortalUsernameHints, SPEC §40.5), UsernameHintText its text by
+	// language with config.UsernameHintCustom only.
+	UsernameHint     string            `json:"username_hint"`
+	UsernameHintText map[string]string `json:"username_hint_text,omitempty"`
 	// BrowserDays is how long a browser without sign-ins is kept as a
 	// trusted one (SPEC §39.2); 0 where no browser is recorded.
 	BrowserDays int `json:"browser_days,omitempty"`

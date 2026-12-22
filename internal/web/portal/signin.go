@@ -13,8 +13,6 @@ import (
 type signInPage struct {
 	*page
 	Username string
-	// Transition shows the hint of the transition period.
-	Transition bool
 	// Code puts the field of the 2FA code next to the password (SPEC
 	// §35.4); CodeHint says when to leave it empty, CodeRequired that it
 	// never is.
@@ -40,19 +38,31 @@ func (h *Handler) newSignIn(w http.ResponseWriter, r *http.Request) signInPage {
 		p.Error = p.T("portal.down")
 		return p
 	}
-	p.Transition = p.info.Transition
-	p.Code, p.OwnPasswords = p.info.DirectoryCode, !directoryOnly(p.info)
+	p.Code, p.OwnPasswords, p.PasswordHint = p.info.DirectoryCode, !directoryOnly(p.info), p.T(passwordHint(p.info))
 	switch {
 	case !p.Code:
-		p.PasswordHint = p.T("portal.signin.password.hint")
 	case p.OwnPasswords:
-		p.PasswordHint, p.CodeHint = p.T("portal.signin.password.either"), p.T("portal.signin.code.optional")
+		p.CodeHint = p.T("portal.signin.code.optional")
 	case p.info.SelfEnroll:
-		p.PasswordHint, p.CodeHint = p.T("portal.applink.password.hint"), p.T("portal.signin.code.window")
+		p.CodeHint = p.T("portal.signin.code.window")
 	default:
-		p.PasswordHint, p.CodeHint, p.CodeRequired = p.T("portal.applink.password.hint"), p.T("signin.otp.hint"), true
+		p.CodeHint, p.CodeRequired = p.T("signin.otp.hint"), true
 	}
 	return p
+}
+
+// passwordHint is the key of the hint under the password (SPEC §40.4): it
+// says which passwords the page takes now, the same to everybody.
+func passwordHint(info core.PortalInfo) string {
+	switch {
+	case info.Standalone:
+		return "portal.signin.password.account"
+	case directoryOnly(info):
+		return "portal.applink.password.hint"
+	case info.Transition, info.DirectoryCode:
+		return "portal.signin.password.either"
+	}
+	return "portal.signin.password.hint"
 }
 
 // failed is the one text of every refused sign-in.

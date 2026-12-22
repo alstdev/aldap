@@ -129,6 +129,7 @@ records are keyed by `entryUUID`, so a renamed or moved account keeps its passwo
 The administrator selection is the users with access in the `[web.admin]` role groups, through
 nested groups; it follows every change of the directory. There is no transition period: the own
 directory has no directory passwords, so the panel does not offer one and the API refuses it.
+`[web.portal] directory_password_name` has no effect here for the same reason, and `aldap check` warns.
 
 The lock for inactivity works as in `vault` (docs/vault.md, «Lock for inactivity») on the accounts
 of the profiles: every profile has a copy of the own directory.

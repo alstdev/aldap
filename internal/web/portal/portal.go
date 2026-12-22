@@ -8,6 +8,7 @@
 package portal
 
 import (
+	"cmp"
 	"context"
 	"embed"
 	"errors"
@@ -266,6 +267,22 @@ func (h *Handler) ownPasswords(page http.HandlerFunc) http.HandlerFunc {
 // password of the directory and a 2FA code (SPEC §35.5).
 func directoryOnly(info core.PortalInfo) bool { return info.DirectoryCode && !info.OwnPasswords }
 
+// usernameHints are the ready hints under the user name (SPEC §40.5).
+var usernameHints = map[string]string{core.HintComputer: "portal.username.hint.computer", core.HintSupport: "portal.username.hint.support",
+	core.HintApps: "portal.username.hint.apps"}
+
+// UsernameHint is the hint under the user name on the pages without a
+// session: the same to everybody, whatever is typed; empty without one.
+func (p *page) UsernameHint() string {
+	switch p.info.UsernameHint {
+	case core.HintNone:
+		return ""
+	case core.HintCustom:
+		return p.info.UsernameHintText[p.Lang]
+	}
+	return p.T(cmp.Or(usernameHints[p.info.UsernameHint], usernameHints[core.HintSupport]))
+}
+
 // Renderer returns the renderer of the pages (tests).
 func (h *Handler) Renderer() *ui.Renderer { return h.render }
 
@@ -386,6 +403,7 @@ func (h *Handler) start(w http.ResponseWriter, r *http.Request, titleKey string)
 		h.log.Warn("the core did not describe the user page", "err", err)
 	} else {
 		p.info, p.ready = info, true
+		p.NamePassword(info.DirectoryPassword)
 		p.Org = info.OrgName
 		if info.SupportContacts != "" {
 			p.Support = p.T("portal.support.contacts", "contacts", info.SupportContacts)

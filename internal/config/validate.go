@@ -2379,6 +2379,83 @@ var (
 	PortalBackgrounds = []string{PortalBackgroundDefault, "dawn", "halo", "aurora", "sunset", "diagonal", "pearl", "deep", "flat"}
 )
 
+// PortalPasswordNames are the values of web.portal.directory_password_name
+// (SPEC §40.4) in the order the console offers them; the texts of each are
+// in the translation catalogs. The first is the default for every
+// directory.
+var PortalPasswordNames = []string{PortalPasswordNameDefault, "computer", "mail", "computer_mail", "remote_desktop", "vpn", "wifi"}
+
+// PortalPasswordNameDefault is the default of
+// web.portal.directory_password_name.
+const PortalPasswordNameDefault = "work"
+
+// Values of web.portal.username_hint (SPEC §40.5).
+const (
+	UsernameHintComputer = "computer"
+	UsernameHintSupport  = "support"
+	UsernameHintApps     = "apps"
+	UsernameHintNone     = "none"
+	UsernameHintCustom   = "custom"
+)
+
+// PortalUsernameHints are the values of web.portal.username_hint in the
+// order the console offers them.
+var PortalUsernameHints = []string{UsernameHintComputer, UsernameHintSupport, UsernameHintApps, UsernameHintNone, UsernameHintCustom}
+
+// KeyUsernameHintText is the key of the own hint under the user name.
+const KeyUsernameHintText = "web.portal.username_hint_text"
+
+// PortalUsernameHint is the hint the file sets under the user name of the
+// user page: without the key by the kind of the directory. People of a
+// domain know the name of their computer; of any other directory only IT
+// support can say which name it is.
+func (c *Config) PortalUsernameHint() string {
+	if h := c.Web.Portal.UsernameHint; h != "" {
+		return h
+	}
+	for _, u := range c.Upstreams {
+		if u.Kind != "ad" {
+			return UsernameHintSupport
+		}
+	}
+	if len(c.Upstreams) == 0 {
+		return UsernameHintSupport
+	}
+	return UsernameHintComputer
+}
+
+// CheckUsernameHintText reports why s cannot be the own hint under the user
+// name: empty, longer than a line of the page or with control characters.
+func CheckUsernameHintText(s string) error {
+	if strings.TrimSpace(s) == "" {
+		return errors.New("must not be empty with username_hint = custom")
+	}
+	if msg := PageText(s, WebMaxUsernameHint, false); msg != "" {
+		return errors.New(msg)
+	}
+	return nil
+}
+
+// validateUsernameHint checks the hint under the user name with its text:
+// the text belongs to custom, and custom needs both languages.
+func (p *WebPortal) validateUsernameHint(path string, rep *Report) {
+	if p.UsernameHint != "" {
+		oneOf(rep, path+".username_hint", p.UsernameHint, PortalUsernameHints...)
+	}
+	for _, t := range []struct{ lang, text string }{{"uk", p.UsernameHintText.UK}, {"en", p.UsernameHintText.EN}} {
+		key := path + ".username_hint_text." + t.lang
+		if p.UsernameHint != UsernameHintCustom {
+			if t.text != "" {
+				rep.errorf(key, "needs username_hint = custom")
+			}
+			continue
+		}
+		if err := CheckUsernameHintText(t.text); err != nil {
+			rep.errorf(key, "%s", err)
+		}
+	}
+}
+
 // DirectoryPassword reports password = directory in the file; the value
 // kept in the store may differ (vault.Page).
 func (p *WebPortal) DirectoryPassword() bool { return p.Password == PortalPasswordDirectory }
@@ -3271,6 +3348,9 @@ func validateStandalone(c *Config, rep *Report) {
 	for _, name := range sortedKeys(c.Upstreams) {
 		rep.errorf("upstream."+name, "not allowed with server.mode = standalone: the own directory has no upstream")
 	}
+	if n := c.Web.Portal.DirectoryPasswordName; n != "" && n != PortalPasswordNameDefault {
+		rep.warnf("web.portal.directory_password_name", "has no effect with server.mode = standalone: there is no other directory whose password the texts could name")
+	}
 	base, err := ldapfilter.ParseDN(c.Directory.Local.BaseDN)
 	if err != nil {
 		base = nil // directory.local.base_dn reports it; the subtrees are not checked
@@ -3366,6 +3446,7 @@ func (p *WebPortal) Validate() error { return sectionError(p.validate, "web.port
 const (
 	WebMaxOrgName         = 128
 	WebMaxSupportContacts = 512
+	WebMaxUsernameHint    = 128
 )
 
 // PageText reports why s cannot be shown on the user page ("" = it can):
@@ -3398,6 +3479,8 @@ func (p *WebPortal) validate(path string, rep *Report) {
 	oneOf(rep, path+".style", p.Style, PortalStyles...)
 	oneOf(rep, path+".color", p.Color, PortalColors...)
 	oneOf(rep, path+".background", p.Background, PortalBackgrounds...)
+	oneOf(rep, path+".directory_password_name", p.DirectoryPasswordName, PortalPasswordNames...)
+	p.validateUsernameHint(path, rep)
 	if msg := PageText(p.OrgName, WebMaxOrgName, false); msg != "" {
 		rep.errorf(path+".org_name", "%s", msg)
 	}

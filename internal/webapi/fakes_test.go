@@ -314,9 +314,11 @@ func (d *fakeDir) ConsolePasswordChange(_ context.Context, key, current, code, p
 // fakePanel is a Panel that records the actions and answers with fixed
 // data; err, when set, is returned by every call that can fail.
 type fakePanel struct {
-	mu    sync.Mutex
-	err   error
-	calls []string
+	// password is the name of the password of the directory.
+	password string
+	mu       sync.Mutex
+	err      error
+	calls    []string
 	// approvals are the requests to confirm a sign-in that wait.
 	approvals []api.Approval
 	// keys are the keys SetSettings reports as changed.
@@ -1499,6 +1501,12 @@ func (p *fakePortal) PortalDetails(_ context.Context, key, password, code string
 	maps.Copy(u.fields, fields)
 	u.version++
 	return nil
+}
+
+func (p *fakePanel) DirectoryPassword() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.password
 }
 
 func (p *fakePanel) Console() ConsoleInfo {

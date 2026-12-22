@@ -80,6 +80,13 @@ type PortalInfo struct {
 	Style      string `json:"style"`
 	Color      string `json:"color"`
 	Background string `json:"background"`
+	// DirectoryPassword is what people call the password of the directory
+	// (SPEC §40.4); empty where there is none (standalone).
+	DirectoryPassword string `json:"directory_password,omitempty"`
+	// UsernameHint is the hint under the user name (SPEC §40.5) and
+	// UsernameHintText its text by language with HintCustom.
+	UsernameHint     string            `json:"username_hint"`
+	UsernameHintText map[string]string `json:"username_hint_text,omitempty"`
 	// BrowserDays is how long a browser without sign-ins is kept as a
 	// trusted one; 0 where no browser is recorded (SPEC §39.2).
 	BrowserDays int `json:"browser_days,omitempty"`
@@ -230,6 +237,26 @@ const (
 	AppOwn       = "own"
 )
 
+// Values of PortalAppPassword.Main.
+const (
+	// MainOwn: the password the person created here.
+	MainOwn = "own"
+	// MainDirectory: the password of the directory, for a time.
+	MainDirectory = "directory"
+	// MainMissing: a password created here, which the person lacks.
+	MainMissing = "missing"
+)
+
+// Hints under the user name (SPEC §40.5): the values of PortalInfo and of
+// UserPageSettings.
+const (
+	HintComputer = "computer"
+	HintSupport  = "support"
+	HintApps     = "apps"
+	HintNone     = "none"
+	HintCustom   = "custom"
+)
+
 // PortalAppPassword is an application of the person that takes a
 // password of its own; never the password.
 type PortalAppPassword struct {
@@ -237,8 +264,16 @@ type PortalAppPassword struct {
 	Title   string `json:"title"`
 	// Mode is AppGenerated or AppOwn.
 	Mode string `json:"mode"`
-	// Only: the application does not take the own password.
+	// Only: the application takes no other password from the person now.
 	Only bool `json:"only"`
+	// Main is the other password the application takes: MainOwn,
+	// MainDirectory (until MainUntil) or MainMissing; empty when it takes
+	// no other (SPEC §40.4).
+	Main      string     `json:"main,omitempty"`
+	MainUntil *time.Time `json:"main_until,omitempty"`
+	// RevokedUntil is until when the application takes the password of the
+	// directory once its own is revoked; nil: it does not.
+	RevokedUntil *time.Time `json:"revoked_until,omitempty"`
 	// Set is when the password was set; nil without one.
 	Set *time.Time `json:"set,omitempty"`
 	// Last is the last sign-in with it; nil before the first.

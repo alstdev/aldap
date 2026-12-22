@@ -5,6 +5,7 @@ package api
 // console reads and changes the same set through the web API.
 
 import (
+	"errors"
 	"net/http"
 
 	"aldap/internal/events"
@@ -146,6 +147,32 @@ type SettingsRequest struct {
 	LinkTTLS *int64                 `json:"link_ttl_s"`
 	Page     *vault.PageOverride    `json:"page"`
 	Privacy  *privacy.TermsOverride `json:"privacy"`
+	// ConfirmNames are the names of accounts the caller was shown and
+	// leaves in the own hint under the user name (HintNamesError).
+	ConfirmNames []string `json:"confirm_names,omitempty"`
+}
+
+// HintNamesError refuses an own hint under the user name with a word that
+// is the name of an account of the directory copy, until the caller
+// confirms it (SPEC §40.5). Names go to that caller only: the text of the
+// error, which logs may keep, has none of them.
+type HintNamesError struct{ Names []string }
+
+func (e *HintNamesError) Error() string {
+	return "web.portal.username_hint_text names an account of the directory: everybody sees the text before the sign-in"
+}
+
+// HintNamesRefusal is the answer to a change refused with HintNamesError
+// (409, code confirm).
+type HintNamesRefusal struct {
+	Error string   `json:"error"`
+	Code  string   `json:"code"`
+	Names []string `json:"names"`
+}
+
+// Refusal is the answer to the error.
+func (e *HintNamesError) Refusal() HintNamesRefusal {
+	return HintNamesRefusal{Error: e.Error(), Code: "confirm", Names: e.Names}
 }
 
 func (s *Server) settingsPanel(w http.ResponseWriter) (SettingsPanel, bool) {
@@ -179,6 +206,11 @@ func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request, c *ca
 		return
 	}
 	out, keys, err := p.SetSettings(in)
+	var names *HintNamesError
+	if errors.As(err, &names) {
+		writeJSON(w, http.StatusConflict, names.Refusal())
+		return
+	}
 	if err != nil {
 		vaultError(w, err)
 		return

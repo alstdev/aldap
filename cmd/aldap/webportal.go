@@ -268,7 +268,18 @@ func pageSettings(cfg *config.Config) vault.Page {
 	return vault.Page{Generator: vault.Generator{Kind: g.Kind, Words: g.Words, Length: g.Length},
 		OrgName: cfg.Web.Portal.OrgName, SupportContacts: cfg.Web.Portal.SupportContacts, TermsURL: cfg.Web.Portal.TermsURL,
 		SubtitleUK: cfg.Web.Portal.Subtitle.UK, SubtitleEN: cfg.Web.Portal.Subtitle.EN, Password: pagePassword(cfg),
-		Style: cfg.Web.Portal.Style, Color: cfg.Web.Portal.Color, Background: cfg.Web.Portal.Background}
+		Style: cfg.Web.Portal.Style, Color: cfg.Web.Portal.Color, Background: cfg.Web.Portal.Background,
+		DirectoryPasswordName: directoryPasswordName(cfg), UsernameHint: cfg.PortalUsernameHint(),
+		UsernameHintUK: cfg.Web.Portal.UsernameHintText.UK, UsernameHintEN: cfg.Web.Portal.UsernameHintText.EN}
+}
+
+// directoryPasswordName is what the configuration calls the password of
+// the directory; "" in standalone, which has no such password (SPEC §40.4).
+func directoryPasswordName(cfg *config.Config) string {
+	if cfg.Server.Mode == "standalone" {
+		return ""
+	}
+	return cfg.Web.Portal.DirectoryPasswordName
 }
 
 // pagePassword is the password the configuration opens the user page with;
@@ -292,7 +303,9 @@ func (c *controller) PortalInfo() (webapi.PortalInfo, error) {
 		return webapi.PortalInfo{}, vaultAPIError(err)
 	}
 	texts := webapi.PortalInfo{OrgName: page.OrgName, SupportContacts: page.SupportContacts, TermsURL: page.TermsURL,
-		Subtitle: config.Subtitle{UK: page.SubtitleUK, EN: page.SubtitleEN}.Map(), Style: page.Style, Color: page.Color, Background: page.Background}
+		Subtitle: config.Subtitle{UK: page.SubtitleUK, EN: page.SubtitleEN}.Map(), Style: page.Style, Color: page.Color, Background: page.Background,
+		DirectoryPassword: page.DirectoryPasswordName, UsernameHint: page.UsernameHint,
+		UsernameHintText: config.Subtitle{UK: page.UsernameHintUK, EN: page.UsernameHintEN}.Map()}
 	directory := v.directoryPage()
 	texts.DirectoryCode = directory || d.cfg.DirectoryCodes()
 	texts.SelfEnroll = texts.DirectoryCode && d.cfg.Web.Portal.SelfEnrollOpen(v.now())

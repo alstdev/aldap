@@ -78,8 +78,8 @@ type appShownPage struct {
 type appRevokePage struct {
 	confirmPage
 	App appView
-	// Only reports an application that takes no other password.
-	Only bool
+	// What says what stops working and what the application still takes.
+	What string
 }
 
 // appAction is the text of an action of an application and its label
@@ -98,10 +98,7 @@ func (p *page) appView(a *core.PortalAppPassword) appView {
 	cat := p.Catalog()
 	q := "?" + url.Values{"profile": {a.Profile}}.Encode()
 	v := appView{Profile: a.Profile, Title: a.Title, Href: pathAppPasswordNew + q, State: p.T("portal.apps.none"),
-		Note: p.T("portal.apps.also")}
-	if a.Only {
-		v.Note = p.T("portal.apps.only")
-	}
+		Note: p.appNote(a)}
 	actions := appActions[core.AppGenerated]
 	if a.Mode == core.AppOwn {
 		actions = appActions[core.AppOwn]
@@ -120,6 +117,32 @@ func (p *page) appView(a *core.PortalAppPassword) appView {
 	}
 	v.Action, v.ActionLabel = p.T(action.text), p.T(action.label, "name", a.Title)
 	return v
+}
+
+// appNote says which other password the application takes from this person
+// (SPEC §40.4). A core of an older version says only whether it takes none.
+func (p *page) appNote(a *core.PortalAppPassword) string {
+	switch {
+	case a.Main == core.MainOwn, a.Main == "" && !a.Only:
+		return p.T("portal.apps.also")
+	case a.Main == core.MainDirectory && a.MainUntil != nil:
+		return p.T("portal.apps.directory", "day", p.Catalog().Day(*a.MainUntil, p.Now))
+	case a.Main == core.MainMissing:
+		return p.T("portal.apps.missing")
+	}
+	return p.T("portal.apps.only")
+}
+
+// appRevoked says what the revocation of the password of the application
+// changes for this person.
+func (p *page) appRevoked(a *core.PortalAppPassword) string {
+	switch {
+	case a.Main == core.MainOwn, a.Main == "" && !a.Only:
+		return p.T("portal.apps.revoke.also")
+	case a.RevokedUntil != nil:
+		return p.T("portal.apps.revoke.directory", "day", p.Catalog().Day(*a.RevokedUntil, p.Now))
+	}
+	return p.T("portal.apps.revoke.only")
 }
 
 // appAge describes the age of the password of an application (SPEC
@@ -329,7 +352,7 @@ func (h *Handler) appRevokeOf(w http.ResponseWriter, r *http.Request, who core.C
 		return appRevokePage{}, false
 	}
 	cp.setTitle(cp.T("portal.apps.revoke.title", "name", a.Title))
-	return appRevokePage{confirmPage: cp, App: cp.appView(&a), Only: a.Only}, true
+	return appRevokePage{confirmPage: cp, App: cp.appView(&a), What: cp.appRevoked(&a)}, true
 }
 
 // appRevokePage asks to confirm the revocation of a password.

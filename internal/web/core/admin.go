@@ -40,6 +40,9 @@ type Info struct {
 	// Password is what an account of the directory signs in with:
 	// PasswordConsole or PasswordDirectory.
 	Password string `json:"password"`
+	// DirectoryPassword names that password with PasswordDirectory (SPEC
+	// §40.4).
+	DirectoryPassword string `json:"directory_password,omitempty"`
 	// BrowserDays is how long a browser without sign-ins is kept as a
 	// trusted one; 0 where no browser is recorded (SPEC §39.2).
 	BrowserDays int `json:"browser_days,omitempty"`
@@ -72,6 +75,9 @@ type SessionInfo struct {
 	// Privacy tells that the section of personal data exists (vault and
 	// standalone).
 	Privacy bool `json:"privacy,omitempty"`
+	// DirectoryPassword is what people call the password of the directory
+	// (SPEC §40.4); empty with the own directory.
+	DirectoryPassword string `json:"directory_password,omitempty"`
 	// Step is StepSetPassword when the console password is past its age
 	// or must be changed: the session opens the page of the own console
 	// sign-in, the change of the password and the sign-out only.

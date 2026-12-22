@@ -398,6 +398,16 @@ type UserPageSettings struct {
 	Style      string `json:"style"`
 	Color      string `json:"color"`
 	Background string `json:"background"`
+	// DirectoryPasswordName is what people call the password of the
+	// directory (SPEC §40.4): one of PasswordNames; "" where there is no
+	// such password (standalone).
+	DirectoryPasswordName string `json:"directory_password_name,omitempty"`
+	// UsernameHint is the hint under the user name (SPEC §40.5): one of
+	// UsernameHints; UsernameHintUK and UsernameHintEN are its own text with
+	// HintCustom.
+	UsernameHint   string `json:"username_hint"`
+	UsernameHintUK string `json:"username_hint_uk"`
+	UsernameHintEN string `json:"username_hint_en"`
 }
 
 // The passwords that open the user page (UserPageSettings.Password).
@@ -410,8 +420,13 @@ const (
 // page (UserPageSettings.Style, Color, Background) in the order the console
 // offers them; the first is the default.
 var (
-	PageStyles      = []string{"plain"}
-	PageColors      = []string{"blue", "pine", "grass", "graphite", "ocean", "violet", "plum", "copper", "amber", "olive", "night", "azure", "coffee"}
+	PageStyles = []string{"plain"}
+	PageColors = []string{"blue", "pine", "grass", "graphite", "ocean", "violet", "plum", "copper", "amber", "olive", "night", "azure", "coffee"}
+	// PasswordNames and UsernameHints are the values of
+	// DirectoryPasswordName and UsernameHint in that order; the first name
+	// is the default.
+	PasswordNames   = []string{"work", "computer", "mail", "computer_mail", "remote_desktop", "vpn", "wifi"}
+	UsernameHints   = []string{HintComputer, HintSupport, HintApps, HintNone, HintCustom}
 	PageBackgrounds = []string{"soft", "dawn", "halo", "aurora", "sunset", "diagonal", "pearl", "deep", "flat"}
 )
 
@@ -428,6 +443,11 @@ type UserPageOverride struct {
 	Style           *string           `json:"style,omitempty"`
 	Color           *string           `json:"color,omitempty"`
 	Background      *string           `json:"background,omitempty"`
+
+	DirectoryPasswordName *string `json:"directory_password_name,omitempty"`
+	UsernameHint          *string `json:"username_hint,omitempty"`
+	UsernameHintUK        *string `json:"username_hint_uk,omitempty"`
+	UsernameHintEN        *string `json:"username_hint_en,omitempty"`
 }
 
 // PageSettings is the settings of the user page: the configuration, the

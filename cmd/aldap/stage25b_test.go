@@ -59,7 +59,7 @@ func newPasswordPageOf(t *testing.T, pol vault.Policy, gen vault.Generator, user
 	u := userPageOf(t, &policyCore{info: info}, "https://core.example.org:8444")
 	second := u.submit(u.get("/set-password"), url.Values{"username": {username}, "code": {"7KQ4-M2XD-9TPA"}})
 	if second.status != http.StatusOK || !strings.Contains(second.body, `name="new-password"`) {
-		t.Fatalf("the new password page: %d\n%s", second.status, second.body)
+		t.Fatalf("the new user page: %d\n%s", second.status, second.body)
 	}
 	return second.body, u.script()
 }

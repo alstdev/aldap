@@ -561,6 +561,7 @@ func (h *Handler) panel(w http.ResponseWriter, r *http.Request, titleKey string)
 	if p.Version != h.version {
 		p.WebVersion, p.otherVersion = h.version, true
 	}
+	p.NamePassword(sess.DirectoryPassword)
 	p.Title = p.T(titleKey) + " · " + p.T("brand.name")
 	if key, ok := roleKeys[sess.Role]; ok {
 		p.Role = p.T(key)

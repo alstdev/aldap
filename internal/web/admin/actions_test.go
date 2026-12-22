@@ -80,7 +80,7 @@ func settingsValues() url.Values {
 	return url.Values{"min_length": {"15"}, "max_length": {"128"}, "history": {"5"}, "deny_username": {"1"}, "link_minutes": {"30"},
 		"generator_kind": {"words"}, "generator_words": {"5"}, "generator_length": {"20"}, "org_name": {"Example Org"}, "support_contacts": {"help@example.org"},
 		"breached_urls": {sampleShownLinks[0] + "\r\n" + sampleShownLinks[1]}, "breached_refresh": {"168"}, "breached_max_entries": {"0"},
-		"page_color": {"blue"}, "page_background": {"soft"}}
+		"page_color": {"blue"}, "page_background": {"soft"}, "password_name": {"work"}, "username_hint": {"support"}}
 }
 
 func clone(form url.Values) url.Values {
@@ -1272,8 +1272,8 @@ var actionsDiff = map[string]struct {
 			"Send it to the user, or dictate the part after #. The user enters their user name themselves."},
 		created: []string{"Password link for o.koval https://password.example.org/set-password#7KQ4-M2XD-9TPA Shown only once. Works once, valid for 30 minutes, until 11:15. " +
 			"Send it to the user, or dictate the part after #. The user enters their user name themselves."},
-		set:    "Set 3 months ago With a password link the user sets a new password on the password page. The current password works until then.",
-		linked: "Password link created, valid until 11:15 With a password link the user sets a new password on the password page. The current password works until then.",
+		set:    "Set 3 months ago With a password link the user sets a new password on the user page. The current password works until then.",
+		linked: "Password link created, valid until 11:15 With a password link the user sets a new password on the user page. The current password works until then.",
 	},
 	"uk": {
 		names:  []string{"/ Olena Koval", "Olena Koval", "Olena Koval", "o.koval Тимчасове блокування до 10:46", "До 10:46, після 10 невдалих входів. Остання адреса: 198.51.100.7 У застосунку chat Тимчасове блокування минає саме."},
@@ -1283,8 +1283,8 @@ var actionsDiff = map[string]struct {
 			"Надішліть його користувачеві або продиктуйте частину після #. Імʼя користувача людина вводить сама."},
 		created: []string{"Посилання для встановлення пароля: o.koval https://password.example.org/set-password#7KQ4-M2XD-9TPA Показується лише один раз. Діє один раз, 30 хвилин, до 11:15. " +
 			"Надішліть його користувачеві або продиктуйте частину після #. Імʼя користувача людина вводить сама."},
-		set:    "Встановлено 3 місяці тому За посиланням користувач встановлює новий пароль на сторінці паролів. Чинний пароль діє, доки не встановлено новий.",
-		linked: "Створено посилання для пароля, діє до 11:15 За посиланням користувач встановлює новий пароль на сторінці паролів. Чинний пароль діє, доки не встановлено новий.",
+		set:    "Встановлено 3 місяці тому За посиланням користувач встановлює новий пароль на сторінці користувача. Чинний пароль діє, доки не встановлено новий.",
+		linked: "Створено посилання для пароля, діє до 11:15 За посиланням користувач встановлює новий пароль на сторінці користувача. Чинний пароль діє, доки не встановлено новий.",
 	},
 }
 

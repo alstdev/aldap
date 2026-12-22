@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -50,6 +51,9 @@ type settingsRequest struct {
 	LinkTTLS *int64                `json:"link_ttl_s"`
 	Page     *vault.PageOverride   `json:"page"`
 	Privacy  *privacyStored        `json:"privacy"`
+	// ConfirmNames are the user names the administrator keeps in the own
+	// hint under the user name.
+	ConfirmNames []string `json:"confirm_names,omitempty"`
 }
 
 func (c *client) Settings(ctx context.Context) (settingsView, error) {
@@ -78,7 +82,55 @@ const (
 	setPrivacy = "privacy."
 
 	setPagePassword = config.KeyPortalPassword
+	setPasswordName = "web.portal.directory_password_name" //nolint:gosec // G101: a key of the configuration, no credential
+	setUsernameHint = "web.portal.username_hint"
+	setHintText     = config.KeyUsernameHintText + "."
 )
+
+// hintTextRisk is shown before an own hint under the user name is saved
+// (SPEC §40.5).
+const hintTextRisk = "warning: everybody sees the hint under the user name before the sign-in, programs that guess names included: better not to show what a user name looks like\n"
+
+// setsHintText reports a change of the own hint under the user name.
+func (r *settingsRequest) setsHintText(keys []string) bool {
+	return r.Page != nil && (r.Page.UsernameHintUK != nil || r.Page.UsernameHintEN != nil) &&
+		slices.ContainsFunc(keys, func(k string) bool { return strings.HasPrefix(k, setUsernameHint) })
+}
+
+// dropHintText forgets the stored own hint when the same command chooses
+// another hint: the text belongs to the choice "custom".
+func (r *settingsRequest) dropHintText(keys []string) {
+	if r.Page == nil || !slices.Contains(keys, setUsernameHint) || r.Page.UsernameHint != nil && *r.Page.UsernameHint == config.UsernameHintCustom ||
+		slices.ContainsFunc(keys, func(k string) bool { return strings.HasPrefix(k, setHintText) }) {
+		return
+	}
+	r.Page.UsernameHintUK, r.Page.UsernameHintEN = nil, nil
+}
+
+// hintNames are the user names the core found in the own hint; nil for
+// any other error.
+func hintNames(err error) []string {
+	var ae *apiError
+	if errors.As(err, &ae) && ae.Status == http.StatusConflict && ae.Code == "confirm" {
+		return ae.Names
+	}
+	return nil
+}
+
+// confirmNames asks to confirm an own hint with user names in it; the
+// prompt is always on a terminal: --yes does not answer it.
+func (s *session) confirmNames(names []string) error {
+	const action = "keep the user names in the hint"
+	if !s.app.interactive {
+		return abortedError{action + ": the text has the name of an account; change it, or confirm it on a terminal"}
+	}
+	fmt.Fprintf(s.app.stderr, "The hint has user names, and everybody sees it before the sign-in: %s\n", strings.Join(names, ", "))
+	yes := s.o.yes
+	s.o.yes = false
+	err := s.confirm(action)
+	s.o.yes = yes
+	return err
+}
 
 // pagePasswordRisk is shown before the user page is set to the password of
 // the directory (SPEC §35.7).
@@ -144,6 +196,14 @@ func pageText(o *vault.PageOverride, p *vault.Page, key string) (**string, strin
 		return &o.Color, p.Color
 	case setPortal + "background":
 		return &o.Background, p.Background
+	case setPasswordName:
+		return &o.DirectoryPasswordName, p.DirectoryPasswordName
+	case setUsernameHint:
+		return &o.UsernameHint, p.UsernameHint
+	case setHintText + "uk":
+		return &o.UsernameHintUK, p.UsernameHintUK
+	case setHintText + "en":
+		return &o.UsernameHintEN, p.UsernameHintEN
 	}
 	return nil, ""
 }
@@ -160,7 +220,8 @@ func pageInt(o *vault.PageOverride, p *vault.Page, key string) (**int, int) {
 
 var pageKeys = []string{setGen + "kind", setGen + "words", setGen + "length", setPagePassword,
 	setPortal + "org_name", setPortal + "subtitle.uk", setPortal + "subtitle.en", setPortal + "support_contacts", setPortal + "terms_url",
-	setPortal + "style", setPortal + "color", setPortal + "background"}
+	setPortal + "style", setPortal + "color", setPortal + "background",
+	setPasswordName, setUsernameHint, setHintText + "uk", setHintText + "en"}
 
 // rows lists the keys of the settings in force.
 func (v settingsView) rows() []settingRow {
@@ -191,7 +252,7 @@ func (v settingsView) rows() []settingRow {
 				continue
 			}
 			ptr, eff := pageText(&p.Stored, &p.Effective, k)
-			if k == setPagePassword && eff == "" {
+			if (k == setPagePassword || k == setPasswordName) && eff == "" {
 				continue // no choice in this mode
 			}
 			out = append(out, settingRow{key: k, value: dash(oneLine(eff)), stored: *ptr != nil})
@@ -383,6 +444,16 @@ func asksDirectoryPassword(r *settingsRequest) bool {
 	return r.Page != nil && r.Page.Password != nil && *r.Page.Password == config.PortalPasswordDirectory
 }
 
+// warnPage prints the risks of the values of the user page that are set.
+func (s *session) warnPage(r *settingsRequest, keys []string) {
+	if slices.Contains(keys, setPagePassword) && asksDirectoryPassword(r) {
+		fmt.Fprint(s.app.stderr, pagePasswordRisk)
+	}
+	if r.setsHintText(keys) {
+		fmt.Fprint(s.app.stderr, hintTextRisk)
+	}
+}
+
 // cmdSettingsSet changes the values kept in the store: --set KEY=VALUE,
 // an empty value goes back to the configuration. The request is the full
 // stored set, as the console sends it.
@@ -429,14 +500,20 @@ func cmdSettingsSet(s *session, _ []string) error {
 	if err := links.into(&want, cur); err != nil {
 		return err
 	}
+	want.dropHintText(keys)
 	want.dropEmpty()
-	if slices.Contains(keys, setPagePassword) && asksDirectoryPassword(&want) {
-		fmt.Fprint(s.app.stderr, pagePasswordRisk)
-	}
+	s.warnPage(&want, keys)
 	if err := s.confirm("change " + strings.Join(keys, ", ") + " in the store"); err != nil {
 		return err
 	}
 	v, err := c.SetSettings(s.ctx(), want)
+	if names := hintNames(err); len(names) > 0 {
+		if err := s.confirmNames(names); err != nil {
+			return err
+		}
+		want.ConfirmNames = names
+		v, err = c.SetSettings(s.ctx(), want)
+	}
 	if err != nil {
 		return err
 	}

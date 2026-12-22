@@ -6,6 +6,7 @@
 package ui
 
 import (
+	"cmp"
 	"embed"
 	"errors"
 	"fmt"
@@ -43,6 +44,9 @@ type Catalog struct {
 	texts   map[string]string
 	plurals map[string]map[string]string
 	missing *atomic.Int64
+	// password is what the page calls the password of the directory; ""
+	// stands for passwordDefault.
+	password string
 	// onMissing reports a key that is not in the catalog.
 	onMissing func(lang, key string)
 }
@@ -178,9 +182,59 @@ func (c *Catalog) Has(key string) bool {
 	return ok
 }
 
+// passwordDefault is the name of the password of the directory a page
+// uses until it knows the one of the settings.
+const passwordDefault = "work"
+
+// passwordForms are the forms of the name of the password of the directory
+// (SPEC §40.4), [password_name.<name>] in the catalogs, with the
+// placeholder of each: as it is, at the start of a sentence, "from the
+// password" and "with the password".
+var passwordForms = [][2]string{{"{password}", "name"}, {"{password_start}", "start"}, {"{password_of}", "of"}, {"{password_with}", "with"}}
+
+// PasswordNames lists the names of the password of the directory the
+// catalog has.
+func (c *Catalog) PasswordNames() []string {
+	var out []string
+	for key := range c.texts {
+		if name, ok := strings.CutPrefix(key, "password_name."); ok && strings.HasSuffix(name, ".name") {
+			out = append(out, strings.TrimSuffix(name, ".name"))
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// NamePassword returns the catalog with another name of the password of
+// the directory: every text with one of its placeholders uses it. A name
+// the catalog does not have, or none, is passwordDefault.
+func (c *Catalog) NamePassword(name string) *Catalog {
+	named := *c
+	named.password = passwordDefault
+	if _, ok := c.texts["password_name."+name+".name"]; ok {
+		named.password = name
+	}
+	return &named
+}
+
+// passwordPairs are the placeholders of the name of the password of the
+// directory with their texts, for a text that has one.
+func (c *Catalog) passwordPairs(text string) []string {
+	if !strings.Contains(text, "{password") {
+		return nil
+	}
+	name := cmp.Or(c.password, passwordDefault)
+	var out []string
+	for _, f := range passwordForms {
+		out = append(out, f[0], c.texts["password_name."+name+"."+f[1]])
+	}
+	return out
+}
+
 // T returns the text of a key. args are pairs of a placeholder name and
 // its value: T("x.until", "time", "10:46") fills {time}. An integer value
-// is written with the digit grouping of the language.
+// is written with the digit grouping of the language. The placeholders of
+// passwordForms are filled without an argument.
 func (c *Catalog) T(key string, args ...any) string {
 	text, ok := c.texts[key]
 	if !ok {
@@ -213,10 +267,10 @@ func (c *Catalog) miss(key string) string {
 }
 
 func (c *Catalog) fill(text string, args []any) string {
-	if len(args) == 0 || !strings.Contains(text, "{") {
+	if !strings.Contains(text, "{") {
 		return text
 	}
-	pairs := make([]string, 0, len(args))
+	pairs := c.passwordPairs(text)
 	for i := 0; i+1 < len(args); i += 2 {
 		name, _ := args[i].(string) //nolint:errcheck // a name that is not a string fills nothing
 		var value string

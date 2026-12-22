@@ -196,7 +196,7 @@ admin = "Admin console"
 
 [copy.signin_scope]
 all = "All applications"
-directory = "Applications that check the directory password"
+directory = "Applications that take the password of the work account"
 
 [copy.signins_count]
 one = "{n} time, the last at {time}"
@@ -215,7 +215,7 @@ upstream_error = "The directory did not answer"
 service_refused = "The directory refuses the service account"
 blocked_local = "Your access was blocked"
 store_locked = "The store is locked"
-no_local_password = "No own password"
+no_local_password = "No password created on the user page"
 no_app_password = "No password of the application"
 password_expired = "The password has expired"
 totp_not_enrolled = "2FA is not connected"

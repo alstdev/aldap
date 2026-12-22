@@ -191,6 +191,10 @@ type Panel interface {
 	// StoreUnlock asks for the second key half of the store once more.
 	StoreUnlock(ctx context.Context) (api.StoreStatus, error)
 	Settings() (Settings, error)
+	// DirectoryPassword is what people call the password of the directory
+	// (SPEC §40.4): one of config.PortalPasswordNames; "" without such a
+	// password (standalone).
+	DirectoryPassword() string
 	// SetSettings replaces the values kept in the store and returns the
 	// keys whose stored value changed.
 	SetSettings(req SettingsRequest) (Settings, []string, error)
@@ -1267,6 +1271,11 @@ func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request, c *ca
 		return
 	}
 	out, keys, err := p.SetSettings(req)
+	var names *api.HintNamesError
+	if errors.As(err, &names) {
+		writeJSONStatus(w, http.StatusConflict, names.Refusal())
+		return
+	}
 	if err != nil {
 		s.panelError(w, err)
 		return

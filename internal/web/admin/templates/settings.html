@@ -28,6 +28,7 @@
 {{else if eq .Kind "area"}}<textarea class="input input-area" id="s-{{.Name}}" name="{{.Name}}" rows="4" maxlength="{{.Max}}" aria-describedby="s-{{.Name}}-hint{{if .Error}} s-{{.Name}}-error{{end}}"{{if .Error}} aria-invalid="true"{{end}}>{{.Input}}</textarea>
 {{else}}<input class="input{{if .Mono}} mono{{end}}" id="s-{{.Name}}" name="{{.Name}}" type="text" autocomplete="off"{{if .Mono}} autocapitalize="none" spellcheck="false"{{end}} maxlength="{{.Max}}" value="{{.Input}}" aria-describedby="s-{{.Name}}-hint{{if .Error}} s-{{.Name}}-error{{end}}"{{if .Error}} aria-invalid="true"{{end}}>
 {{end}}{{if .Error}}<span class="field-error" id="s-{{.Name}}-error">{{.Error}}</span>{{end}}
+{{if .Confirm}}{{range .Names}}<input type="hidden" name="hint_name" value="{{.}}">{{end}}<label class="choice"><input class="check" type="checkbox" name="hint_names_ok" value="1"> {{.Confirm}}</label>{{end}}
 {{if .Warning}}<span class="setting-warn">{{template "icon-warning"}}<span>{{.Warning}}</span></span>{{end}}
 </div>
 {{end}}</div>

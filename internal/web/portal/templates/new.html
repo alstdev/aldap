@@ -6,7 +6,8 @@
 </div>
 {{if .Why}}<div class="alert alert-warn" role="status">{{template "icon-warning"}}<span>{{.Why}}</span></div>
 {{end}}{{if .Error}}{{template "alert" .Error}}{{end}}
-{{template "password-rules" .}}
+{{if .Create}}<span>{{.T "portal.create.text"}}</span>
+{{end}}{{template "password-rules" .}}
 <form class="single-form" method="post" action="{{.Action}}" data-once>
 {{if .Link}}<input type="hidden" name="csrf" value="{{.FormToken}}">
 <input type="hidden" name="username" value="{{.Username}}">

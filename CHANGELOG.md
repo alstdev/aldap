@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.75.0]
+- Stage 37f, part 2: the texts about passwords and names on the user page and at the sign-in to the console (SPEC §40.4, §40.5). The password of the directory has one name everywhere, chosen in the settings: `[web.portal] directory_password_name` is `work` («work password», the default), `computer`, `mail`, `computer_mail`, `remote_desktop`, `vpn` or `wifi`. The password a person creates on the page is «the password you created here»; the console calls it the password of the user page.
+- The hint under the password at the sign-in says which password the page takes now. The banner of the transition period above the form is gone.
+- Under each application a person reads which other password it takes from them now, with the date for the transition period; before, a person without an own password could read about one.
+- `[web.portal] username_hint` chooses the hint under the user name: `computer`, `support`, `apps`, `none`, or `custom` with `username_hint_text` in both languages. **The example of a user name is gone from the user page and from the sign-in to the console**: these pages are open to everybody.
+- An own hint with the name of an account of the directory is saved only after a confirmation of that name, in the console and with `aldapctl settings set`; the overview warns about a text of the configuration file. The names are in no log and no event.
+- The console calls the page of the users «user page» everywhere; some texts called it «password page».
+- API: `page` of the settings has `directory_password_name`, `username_hint`, `username_hint_uk` and `username_hint_en`, a change may answer `409 confirm` with `names`, and `confirm_names` keeps them; `portal/info`, `admin/info` and the session of the console name the password of the directory; `app_passwords` has `main`, `main_until` and `revoked_until`.
+- **Update the core and the web containers together:** a web container of an older version shows its old texts, and a newer one with an older core uses the name «work password».
+
 ## [0.74.0]
 - Stage 37f, part 1: a new look of the user page (SPEC §40, `docs/portal-look.md`): flat cards on a soft background, one accent colour, large fields and buttons; on both steps of the sign-in the card hangs on a strap, like a badge. The texts, the order of the steps and the work without scripts are the same; the console does not change.
 - `[web.portal] color` (13 values, default `blue`) and `background` (9 values, default `soft`) choose the look from ready values, also in the settings of the console, where each value has a sample, and with `aldapctl settings set`. The change applies without a restart. `style` has one value yet, `plain`.

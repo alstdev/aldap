@@ -869,7 +869,7 @@ func TestAdmins_States(t *testing.T) {
 	for _, want := range []string{
 		`<th scope="col">Console password</th>`, `<h2 id="vw-h">Viewers · 2</h2>`,
 		`<span class="cell-name mono">j.smith</span></td><td>Set</td><td>Connected</td><td><time datetime="` + today.UTC().Format(time.RFC3339) + `">today, ` + today.Local().Format("15:04") + `</time></td>`,
-		`<span class="cell-name mono">o.koval</span></td><td>Not set</td><td>Connected on the password page only</td><td><time datetime="` + before.UTC().Format(time.RFC3339) + `">20 Nov</time></td>`,
+		`<span class="cell-name mono">o.koval</span></td><td>Not set</td><td>Connected on the user page only</td><td><time datetime="` + before.UTC().Format(time.RFC3339) + `">20 Nov</time></td>`,
 		`<span class="cell-name mono">m.bondar</span></td><td>Link created, valid until 11:00</td><td>Not connected</td><td>Never</td>`,
 	} {
 		if !strings.Contains(r.body, want) {

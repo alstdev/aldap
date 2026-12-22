@@ -46,6 +46,9 @@ type AdminInfo struct {
 	// Password is what an account of the directory signs in with:
 	// PasswordConsole or PasswordDirectory.
 	Password string `json:"password"`
+	// DirectoryPassword names that password where it is the one of the
+	// directory (config.PortalPasswordNames, SPEC §40.4).
+	DirectoryPassword string `json:"directory_password,omitempty"`
 	// BrowserDays is how long a browser without sign-ins is kept as a
 	// trusted one: the page says so under the form (SPEC §39.10); 0
 	// where no browser is recorded.
@@ -94,6 +97,9 @@ type SessionInfo struct {
 	// Privacy tells that the personal data section works (SPEC §27.1);
 	// its pages are for the role admin.
 	Privacy bool `json:"privacy,omitempty"`
+	// DirectoryPassword is what people call the password of the directory
+	// (config.PortalPasswordNames, SPEC §40.4); absent in standalone.
+	DirectoryPassword string `json:"directory_password,omitempty"`
 	// Step is set_password when the console password is past its age
 	// (SPEC §31.9): the session opens the account page, the change of
 	// the password and the sign-out only.
@@ -133,6 +139,9 @@ func (s *Server) handleAdminInfo(w http.ResponseWriter, _ *http.Request, c *call
 	if s.o.Mode == "vault" || s.o.Mode == "standalone" {
 		info.Password = PasswordConsole
 	}
+	if info.Password == PasswordDirectory && s.o.Panel != nil {
+		info.DirectoryPassword = s.o.Panel.DirectoryPassword()
+	}
 	if c.st.emergency != nil {
 		info.Kinds = append(info.Kinds, KindEmergency)
 	}
@@ -158,7 +167,7 @@ func (s *Server) info(c *call, sess *session, now time.Time) SessionInfo {
 	}
 	if s.o.Panel != nil {
 		ci := s.o.Panel.Console()
-		out.Console = &ci
+		out.Console, out.DirectoryPassword = &ci, s.o.Panel.DirectoryPassword()
 	}
 	out.Permit = s.permitOf(sess, c.sid, now)
 	out.Trusted = trustedBrowser(sess)

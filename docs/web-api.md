@@ -427,26 +427,34 @@ back to the configuration. Everything is checked before anything is written.
 | password policy (`min_length`, `max_length`, `require_upper`, `require_lower`, `require_digit`, `require_symbol`, `ascii_only`, `deny_username`, `history`) | `policy` | `vault` |
 | lifetime of new links, seconds (5 minutes to 72 hours) | `link_ttl_s` | both, with `[store]` |
 | end of the transition period of a profile | `PUT`/`DELETE apps/{profile}/transition` | `vault` |
-| user page: password generator (`kind`, `words`, `length`), name of the organization (`org_name`), the line under it by language (`subtitle_uk`, `subtitle_en`), support contacts (`support_contacts`), address of the terms of use (`terms_url`), the password that opens the page (`password`: `aldap` or `directory`, absent outside `vault`; SPEC §35.7), its look (`style`, `color`, `background`; SPEC §40.3) | `page` | `vault`, `standalone`, `proxy` with a user page; in `proxy` without the generator |
+| user page: password generator (`kind`, `words`, `length`), name of the organization (`org_name`), the line under it by language (`subtitle_uk`, `subtitle_en`), support contacts (`support_contacts`), address of the terms of use (`terms_url`), the password that opens the page (`password`: `aldap` or `directory`, absent outside `vault`; SPEC §35.7), its look (`style`, `color`, `background`; SPEC §40.3), what the texts call the password of the directory (`directory_password_name`, absent in `standalone`; SPEC §40.4), the hint under the user name (`username_hint` with the own text `username_hint_uk`, `username_hint_en`; SPEC §40.5) | `page` | `vault`, `standalone`, `proxy` with a user page; in `proxy` without the generator |
 | personal data: name of the data controller (`controller_name`), contact for questions about personal data (`contact`), the terms in days and `mass_guard` (`days`, keyed as in `[privacy]`) | `privacy` | `vault`, `standalone`, `proxy` with the personal data section |
 
 - Stored values are kept in the store and survive a restart. They take precedence over the
   configuration file only while their group is in `[web.admin] console_edit` and
   `console_read_only` is off (SPEC §32.11): `portal` (organization name, subtitle, contacts,
-  terms of use, the password of the page, its look), `policy`, `generator`, `link` and `privacy`. `editable` lists the groups that
+  terms of use, the password of the page, its look, the name of the password of the directory and the
+  hint under the user name), `policy`, `generator`, `link` and `privacy`. `editable` lists the groups that
   apply now. A `PUT settings` that changes a value of another group answers `403 not_allowed`
   and names the setting; the stored values of the other groups are kept as they are.
 - A change emits `settings_changed` with the names of the changed values (`vault.policy.<name>`,
   `vault.link.ttl`, `vault.generator.<name>`, `web.portal.org_name`, `web.portal.subtitle.uk`,
   `web.portal.subtitle.en`, `web.portal.support_contacts`, `web.portal.terms_url`,
-  `web.portal.password`, `web.portal.style`, `web.portal.color`, `web.portal.background`) and the
-  administrator; the values themselves are not in the event.
+  `web.portal.password`, `web.portal.style`, `web.portal.color`, `web.portal.background`,
+  `web.portal.directory_password_name`, `web.portal.username_hint`,
+  `web.portal.username_hint_text.uk`, `web.portal.username_hint_text.en`) and the administrator; the values themselves are not in the event.
 - The texts of the page are plain text: `org_name`, `subtitle_uk` and `subtitle_en` at most 128
   characters on one line,
   `support_contacts` at most 512 characters, line breaks allowed. An empty stored text hides the
   text of the configuration. `terms_url` is an `https://` address with a host and no user name, at
   most 2048 characters, without spaces; anything else answers `400`. An empty stored address removes
   the link of the configuration.
+- `username_hint_uk` and `username_hint_en` go with `username_hint = "custom"` only, and then both are
+  needed: one line, at most 128 characters; anything else answers `400`. Everybody sees the text
+  before the sign-in, so its words are compared with the user names, UPNs and mail addresses of the
+  directory copy. A match answers `409 confirm` with `names`, and nothing is stored; the same request
+  with these names in `confirm_names` stores the text. The names are in no log and no event. Without a
+  copy there is no check.
 - `policy.warnings` names the values in force that are weaker than recommended (`min_length`
   below 15, `breached_check = "off"`, and `max_age` or `console_max_age` while that limit is on:
   NIST SP 800-63B-4 advises against regular changes).

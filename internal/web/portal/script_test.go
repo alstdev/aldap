@@ -33,7 +33,7 @@ func (e *env) newPasswordPage() string {
 	e.t.Helper()
 	r := e.post(pathLink, linkForm(testUser, testLink))
 	if r.Code != http.StatusOK || !strings.Contains(r.body, `name="new-password"`) {
-		e.t.Fatalf("new password page: %d", r.Code)
+		e.t.Fatalf("new user page: %d", r.Code)
 	}
 	return r.body
 }

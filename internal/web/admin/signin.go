@@ -56,6 +56,7 @@ func (h *Handler) newSignIn(w http.ResponseWriter, r *http.Request, kind string)
 		p.Error = p.T("error.unavailable")
 		return p
 	}
+	p.NamePassword(info.DirectoryPassword)
 	// The directory account comes first, as on the mockups.
 	var kinds []string
 	for _, k := range []string{core.KindDirectory, core.KindEmergency} {

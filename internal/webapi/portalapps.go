@@ -17,9 +17,20 @@ type PortalAppPassword struct {
 	// Mode is how the password is set: generated (made by ALDAP, shown
 	// once) or own (chosen by the person).
 	Mode string `json:"mode"`
-	// Only: the application takes only this password, not the own one
-	// (password = "per_profile"), or the person has no own password.
+	// Only: the application takes only this password from this person
+	// now, neither the own one nor that of the directory.
 	Only bool `json:"only"`
+	// Main is the other password the application takes: MainOwn (the own
+	// one), MainDirectory (now the password of the directory, in the
+	// transition period until MainUntil) or MainMissing (an own one, which
+	// the person does not have yet); absent when it takes no other (SPEC
+	// §40.4).
+	Main      string     `json:"main,omitempty"`
+	MainUntil *time.Time `json:"main_until,omitempty"`
+	// RevokedUntil is, with a password of the application set, until when
+	// the application takes the password of the directory once that
+	// password is revoked; absent when it would not.
+	RevokedUntil *time.Time `json:"revoked_until,omitempty"`
 	// Set is when the password was set; absent without one.
 	Set *time.Time `json:"set,omitempty"`
 	// Last is the last sign-in with it; absent before the first.
@@ -33,6 +44,13 @@ type PortalAppPassword struct {
 	// breached passwords, must be changed.
 	api.PasswordMarks
 }
+
+// Values of PortalAppPassword.Main.
+const (
+	MainOwn       = "own"
+	MainDirectory = "directory"
+	MainMissing   = "missing"
+)
 
 // PortalAppPasswords is the part of Portal for the passwords of
 // applications. Every call is confirmed with the password the person signs

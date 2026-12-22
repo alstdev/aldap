@@ -148,11 +148,11 @@ var dirMockups = []dirMockup{
 	}, status: http.StatusOK,
 		onlyMockup: langs([]string{
 			"In the directory: Enabled · valid until 31 Dec 2026 Here: Not blocked Disabled: the user cannot sign in and is hidden from applications. A block here does the same and keeps a reason; it is shown on the Locks page.",
-			"Password", "Set 3 months ago With a password link the user sets a new password on the password page. The current password works until then.",
-			"Authenticator app", "Not connected The user connects the app on the password page after signing in."}, []string{
+			"Password", "Set 3 months ago With a password link the user sets a new password on the user page. The current password works until then.",
+			"Authenticator app", "Not connected The user connects the app on the user page after signing in."}, []string{
 			"У каталозі: Увімкнено · діє до 31 груд. 2026 Тут: Не заблоковано Вимкнено: користувач не може входити й не показується застосункам. Блокування тут робить те саме і зберігає причину; його видно на сторінці «Блокування».",
-			"Пароль", "Встановлено 3 місяці тому За посиланням користувач встановлює новий пароль на сторінці паролів. Чинний пароль діє, доки не встановлено новий.",
-			"Застосунок-автентифікатор", "Не підключено Користувач підключає застосунок на сторінці паролів після входу."}),
+			"Пароль", "Встановлено 3 місяці тому За посиланням користувач встановлює новий пароль на сторінці користувача. Чинний пароль діє, доки не встановлено новий.",
+			"Застосунок-автентифікатор", "Не підключено Користувач підключає застосунок на сторінці користувача після входу."}),
 		onlyPage: langs([]string{
 			"In the directory: Enabled · valid until 31 Dec 2026 Disabled: the user cannot sign in and is hidden from applications. A block here does the same and keeps a reason; it is shown on the Locks page."},
 			[]string{"У каталозі: Увімкнено · діє до 31 груд. 2026 Вимкнено: користувач не може входити й не показується застосункам. Блокування тут робить те саме і зберігає причину; його видно на сторінці «Блокування»."})},

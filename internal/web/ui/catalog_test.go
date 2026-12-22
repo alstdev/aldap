@@ -26,10 +26,18 @@ func bundle(t *testing.T) *Bundle {
 
 var rePlaceholder = regexp.MustCompile(`\{[a-z_]+\}`)
 
+// placeholders lists the placeholders of the texts. The forms of the name
+// of the password of the directory count as one: which form a sentence
+// needs depends on the language.
 func placeholders(texts ...string) []string {
 	set := map[string]bool{}
 	for _, t := range texts {
 		for _, p := range rePlaceholder.FindAllString(t, -1) {
+			for _, f := range passwordForms {
+				if p == f[0] {
+					p = "{password}"
+				}
+			}
 			set[p] = true
 		}
 	}

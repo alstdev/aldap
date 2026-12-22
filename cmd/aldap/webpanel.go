@@ -85,6 +85,10 @@ func (c *controller) Overview(context.Context) (webapi.Overview, error) {
 		}
 		out.Warnings = append(out.Warnings, webapi.Warning{Key: w.Path, Message: w.Msg})
 	}
+	if d.fileHintNamesAccount() {
+		out.Warnings = append(out.Warnings, webapi.Warning{Key: config.KeyUsernameHintText,
+			Message: "a word of the text is the name of an account of the directory: everybody sees the text before the sign-in"})
+	}
 	out.KeyExchange.PostQuantum, out.KeyExchange.Classic = d.state.metrics.KeyExchangeDay()
 	out.CopyOnRefusal = d.copyOnRefusal()
 	return out, nil
@@ -975,6 +979,10 @@ const (
 	keyPageStyle       = "web.portal.style"
 	keyPageColor       = "web.portal.color"
 	keyPageBackground  = "web.portal.background"
+	keyPasswordName    = "web.portal.directory_password_name" //nolint:gosec // G101: a key of the configuration, no credential
+	keyUsernameHint    = "web.portal.username_hint"
+	keyUsernameHintUK  = config.KeyUsernameHintText + ".uk"
+	keyUsernameHintEN  = config.KeyUsernameHintText + ".en"
 	keyPrivacyPrefix   = "privacy."
 )
 
@@ -1306,6 +1314,10 @@ func pageDiff(a, b vault.PageOverride) []string {
 	differ(keyPageStyle, text(a.Style, b.Style))
 	differ(keyPageColor, text(a.Color, b.Color))
 	differ(keyPageBackground, text(a.Background, b.Background))
+	differ(keyPasswordName, text(a.DirectoryPasswordName, b.DirectoryPasswordName))
+	differ(keyUsernameHint, text(a.UsernameHint, b.UsernameHint))
+	differ(keyUsernameHintUK, text(a.UsernameHintUK, b.UsernameHintUK))
+	differ(keyUsernameHintEN, text(a.UsernameHintEN, b.UsernameHintEN))
 	return out
 }
 
@@ -1353,8 +1365,9 @@ func checkPrivacySettings(v *vaultState, want privacy.TermsOverride) ([]string, 
 // the ones that differ from the stored ones. Without own passwords the
 // page has neither a generator nor a choice of the password; values of
 // them kept in the store stay as they are.
-func (c *controller) checkPageSettings(v *vaultState, want vault.PageOverride) ([]string, error) {
-	if !c.daemon().cfg.GroupExists(config.GroupPortal) {
+func (c *controller) checkPageSettings(v *vaultState, want vault.PageOverride, confirmed []string) ([]string, error) {
+	d := c.daemon()
+	if !d.cfg.GroupExists(config.GroupPortal) {
 		if !want.Empty() {
 			return nil, api.ErrNotVault
 		}
@@ -1364,15 +1377,24 @@ func (c *controller) checkPageSettings(v *vaultState, want vault.PageOverride) (
 	if err != nil {
 		return nil, vaultAPIError(err)
 	}
-	if want.Password != nil && v.own != nil {
+	if (want.Password != nil || want.DirectoryPasswordName != nil) && v.own != nil {
 		return nil, fmt.Errorf("%w: page: password: server.mode = standalone has no passwords of a directory", api.ErrBadRequest)
 	}
 	if err := want.Validate(); err != nil {
 		return nil, fmt.Errorf("%w: page: %v", api.ErrBadRequest, err) //nolint:errorlint // one sentinel, the cause as text
 	}
+	base := pageSettings(d.cfg)
+	if err := want.CheckHint(base); err != nil {
+		return nil, fmt.Errorf("%w: page: %v", api.ErrBadRequest, err) //nolint:errorlint // one sentinel, the cause as text
+	}
 	keys := pageDiff(cur, want)
 	if v.pw == nil && slices.ContainsFunc(keys, func(k string) bool { return k == keyPagePassword || strings.HasPrefix(k, keyGeneratorPrefix) }) {
 		return nil, api.ErrNotVault
+	}
+	if slices.ContainsFunc(keys, func(k string) bool { return strings.HasPrefix(k, keyUsernameHint) }) {
+		if err := d.checkHintNames(want.Apply(base), confirmed); err != nil {
+			return nil, err
+		}
 	}
 	return keys, nil
 }
@@ -1453,7 +1475,7 @@ func (c *controller) SetSettings(req webapi.SettingsRequest) (webapi.Settings, [
 	if err != nil {
 		return webapi.Settings{}, nil, err
 	}
-	pageKeys, err := c.checkPageSettings(v, wantPage)
+	pageKeys, err := c.checkPageSettings(v, wantPage, req.ConfirmNames)
 	if err != nil {
 		return webapi.Settings{}, nil, err
 	}

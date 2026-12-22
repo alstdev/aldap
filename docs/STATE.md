@@ -2,6 +2,15 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 37f, частина 2: назви паролів і підказки, версія 0.75.0 (2026-12-22)
+- Ключі `[web.portal] directory_password_name` (сім назв, дефолт `work`), `username_hint`, `username_hint_text`: списки й перевірки в `internal/config/validate.go`, сховище — `internal/vault/page.go`.
+- Назви стоять у `[password_name]` каталогів у чотирьох формах; `ui.Catalog.NamePassword` сам підставляє `{password}`, `{password_start}`, `{password_of}`, `{password_with}`. Новий текст із назвою пароля пише ці заповнювачі, а не слова.
+- Пароль, створений на сторінці, для людини назви не має («тут»); у консолі — «пароль сторінки користувача».
+- `mainOf` у `cmd/aldap/apppasswords.go` каже, який ще пароль приймає застосунок; `TestStage37f_WhichPasswords` звіряє його з bind. Зміна правил входу в `internal/vdir/local.go` має змінити й `mainOf`.
+- `cmd/aldap/pagehint.go` — звірка своєї підказки з іменами копії каталогу: `409 confirm` з `names`, повтор із `confirm_names`; попередження «Огляду» для файлу.
+- Тести: `TestStage37f_*`, `TestSignIn_PasswordHint`, `TestUsernameHint`, `TestApps_WhichPasswords`, `TestCatalogs_Password*`, `TestCatalogs_NoProductName`, `TestSettings_PasswordName|UsernameHint|HintNames|PageTexts`.
+- Далі: 37f-3 — `glass` (0.76.0), завершення етапу.
+
 ## Stage 37f, частина 1: стиль `plain`, кольори й фони, версія 0.74.0 (2026-12-22)
 - Ключі `[web.portal] style` (лише `plain`), `color`, `background`: списки в `internal/config/validate.go`, сховище — `internal/vault/page.go`, сторінка — `lookOf` у `internal/web/portal/portal.go`, атрибути `<body>`.
 - `aldap.css`: розділ «User page» наприкінці; кольори — змінні `--l-*`, `--d-*` за таблицями `docs/portal-look.md`. Поле в розмітці стоїть перед назвою й підказкою, порядок на екрані дає сітка: `glass` розмітки не чіпає.

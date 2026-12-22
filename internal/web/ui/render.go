@@ -75,6 +75,10 @@ func (p *Page) N(key string, n int, args ...any) string { return p.cat.N(key, n,
 // Num writes an integer with the digit grouping of the language.
 func (p *Page) Num(n int) string { return p.cat.Num(n) }
 
+// NamePassword sets what the page calls the password of the directory
+// (Catalog.NamePassword).
+func (p *Page) NamePassword(name string) { p.cat = p.cat.NamePassword(name) }
+
 // Catalog is the catalog of the page.
 func (p *Page) Catalog() *Catalog { return p.cat }
 

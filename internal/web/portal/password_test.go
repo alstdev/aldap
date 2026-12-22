@@ -306,6 +306,15 @@ func TestNewPassword_Transition(t *testing.T) {
 		t.Fatalf("status %d", r.Code)
 	}
 	e.has(r, "portal.new.title", "portal.new.rules", "top.signout")
+	// The person came with the work password: the page says what the new
+	// one is for (SPEC §40.4), also after a refusal.
+	what := "Once you save it, you sign in with the new password to this page and to the applications that take the password created here. Your work password no longer works there."
+	if !strings.Contains(r.body, what) {
+		t.Errorf("the page does not say what the new password is for:\n%s", r.body)
+	}
+	if r := e.act(pathNew, passwordForm(newPassword, "other")); !strings.Contains(r.body, what) {
+		t.Error("the page does not say what the new password is for after a refusal")
+	}
 	if strings.Contains(r.body, "Step 2 of 2") || !strings.Contains(r.body, `action="/new-password"`) || strings.Contains(r.body, `name="code"`) {
 		t.Errorf("the page is the one of a link:\n%s", r.body)
 	}

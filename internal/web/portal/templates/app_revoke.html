@@ -6,7 +6,7 @@
 <span class="strong">{{.App.Title}}</span>
 <span class="small muted">{{.App.State}}</span>
 </div>
-<span>{{if .Only}}{{.T "portal.apps.revoke.only"}}{{else}}{{.T "portal.apps.revoke.also"}}{{end}}</span>
+<span>{{.What}}</span>
 <form class="single-form" method="post" action="/app-passwords/revoke" data-once>
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <input type="hidden" name="profile" value="{{.App.Profile}}">

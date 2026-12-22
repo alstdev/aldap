@@ -85,6 +85,16 @@ func TestValidate_WebRules(t *testing.T) {
 		{"portal_color", "[web.portal]\ncolor = \"#2457d6\"\n", "web.portal.color", "is not one of blue, pine, grass, graphite, ocean, violet, plum, copper, amber, olive, night, azure, coffee"},
 		{"portal_color_case", "[web.portal]\ncolor = \"Blue\"\n", "web.portal.color", "is not one of"},
 		{"portal_background", "[web.portal]\nbackground = \"\"\n", "web.portal.background", "is not one of soft, dawn, halo, aurora, sunset, diagonal, pearl, deep, flat"},
+		{"portal_password_name", "[web.portal]\ndirectory_password_name = \"Active Directory\"\n", "web.portal.directory_password_name", "is not one of work, computer, mail, computer_mail, remote_desktop, vpn, wifi"},
+		{"portal_password_name_empty", "[web.portal]\ndirectory_password_name = \"\"\n", "web.portal.directory_password_name", "is not one of"},
+		{"portal_hint", "[web.portal]\nusername_hint = \"j.smith\"\n", "web.portal.username_hint", "is not one of computer, support, apps, none, custom"},
+		{"portal_hint_no_text", "[web.portal]\nusername_hint = \"custom\"\n", "web.portal.username_hint_text.uk", "must not be empty"},
+		{"portal_hint_one_language", "[web.portal]\nusername_hint = \"custom\"\nusername_hint_text = { uk = \"Номер\" }\n", "web.portal.username_hint_text.en", "must not be empty"},
+		{"portal_hint_blank", "[web.portal]\nusername_hint = \"custom\"\nusername_hint_text = { uk = \"Номер\", en = \"  \" }\n", "web.portal.username_hint_text.en", "must not be empty"},
+		{"portal_hint_unused", "[web.portal]\nusername_hint = \"support\"\nusername_hint_text = { uk = \"Номер\" }\n", "web.portal.username_hint_text.uk", "needs username_hint = custom"},
+		{"portal_hint_unused_default", "[web.portal]\nusername_hint_text = { en = \"The number\" }\n", "web.portal.username_hint_text.en", "needs username_hint = custom"},
+		{"portal_hint_long", "[web.portal]\nusername_hint = \"custom\"\nusername_hint_text = { uk = \"" + strings.Repeat("я", 129) + "\", en = \"x\" }\n", "web.portal.username_hint_text.uk", "at most 128 characters"},
+		{"portal_hint_newline", "[web.portal]\nusername_hint = \"custom\"\nusername_hint_text = { uk = \"a\\nb\", en = \"x\" }\n", "web.portal.username_hint_text.uk", "control characters"},
 		{"portal_contacts_long", "[web.portal]\nsupport_contacts = \"" + strings.Repeat("x", 513) + "\"\n", "web.portal.support_contacts", "at most 512 characters"},
 		{"portal_contacts_control", "[web.portal]\nsupport_contacts = \"a\\u0007b\"\n", "web.portal.support_contacts", "control characters"},
 	}
@@ -170,5 +180,38 @@ func TestWeb_SecretsMasked(t *testing.T) {
 		if strings.Contains(out.String(), s) {
 			t.Errorf("rendered configuration contains a secret (%d bytes)", len(s))
 		}
+	}
+}
+
+// TestPortalUsernameHint: without the key the hint under the user name
+// follows the kinds of the directories, and the name of their password has
+// one default for all of them (SPEC §40.4, §40.5, TESTING.md 413, 415).
+func TestPortalUsernameHint(t *testing.T) {
+	t.Parallel()
+	const own = "[web.portal]\nusername_hint = \"custom\"\nusername_hint_text = { uk = \"Номер перепустки\", en = \"The number on your badge\" }\n"
+	generic := strings.Replace(minimalTOML, "[upstream.ad-main]\n", "[upstream.ad-main]\nkind = \"generic\"\n", 1)
+	second := "[upstream.other]\nkind = \"generic\"\nservers = [\"ldaps://ldap.example.org:636\"]\n"
+	for name, tc := range map[string]struct{ body, want string }{
+		"ad":              {minimalTOML, UsernameHintComputer},
+		"generic":         {generic, UsernameHintSupport},
+		"ad and generic":  {minimalTOML + second, UsernameHintSupport},
+		"own directory":   {standaloneTOML, UsernameHintSupport},
+		"the key is kept": {"[web.portal]\nusername_hint = \"none\"\n" + minimalTOML, UsernameHintNone},
+		"own text":        {own + minimalTOML, UsernameHintCustom},
+	} {
+		c := mustLoad(t, tc.body)
+		if got := c.PortalUsernameHint(); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+		if got := c.Web.Portal.DirectoryPasswordName; got != "work" {
+			t.Errorf("%s: the password of the directory is called %q", name, got)
+		}
+		if rep := validate(c); hasIssuePrefix(rep.Errors, "web.portal") || hasIssuePrefix(rep.Warnings, "web.portal") {
+			t.Errorf("%s: %v %v", name, rep.Errors, rep.Warnings)
+		}
+	}
+	c := mustLoad(t, "[web.portal]\ndirectory_password_name = \"vpn\"\n"+standaloneTOML)
+	if rep := validate(c); !hasIssue(rep.Warnings, "web.portal.directory_password_name", "has no effect") {
+		t.Errorf("a name without another directory: %v", rep.Warnings)
 	}
 }

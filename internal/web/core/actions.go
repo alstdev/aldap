@@ -31,6 +31,9 @@ type SettingsUpdate struct {
 	LinkTTLS *int64            `json:"link_ttl_s,omitempty"`
 	Page     *UserPageOverride `json:"page,omitempty"`
 	Privacy  *PrivacyOverride  `json:"privacy,omitempty"`
+	// ConfirmNames are the user names the administrator keeps in the own
+	// hint under the user name (code confirm, Error.Names).
+	ConfirmNames []string `json:"confirm_names,omitempty"`
 }
 
 // AdminStepUp checks a fresh 2FA code of the signed-in administrator; a
@@ -278,6 +281,7 @@ const (
 	GeneratorMinLength = 8
 	GeneratorMaxLength = 128
 	OrgNameMaxLen      = 128
+	UsernameHintMaxLen = 128
 	SupportMaxLen      = 512
 	// TermsMaxLen bounds the address of the terms of use, in bytes.
 	TermsMaxLen = 2048
