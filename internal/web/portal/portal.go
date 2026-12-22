@@ -444,7 +444,7 @@ func stepPath(step string) string {
 // the whole page (SPEC §35.7) lacks only the page that connects 2FA: it is
 // connected, or there would be no session.
 var (
-	directoryPaths = map[string]bool{pathHome: true, pathMerged: true, pathNoticeStep: true, pathApprove: true}
+	directoryPaths = map[string]bool{pathHome: true, pathMerged: true, pathNoticeStep: true, pathApprove: true, pathWindow: true, pathNotMe: true}
 	dataPaths      = map[string]bool{pathRequestNew: true, pathRequest: true, pathCopy: true}
 )
 

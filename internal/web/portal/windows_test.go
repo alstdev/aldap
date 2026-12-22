@@ -110,6 +110,29 @@ func TestWindows_Actions(t *testing.T) {
 	}
 }
 
+// TestWindows_DirectorySession: a session the password of the directory
+// opened does the same, although the pages of own passwords do not exist
+// for it.
+func TestWindows_DirectorySession(t *testing.T) {
+	t.Parallel()
+	e := directoryEnv(t, false, true)
+	withWindows(e)
+	if r := e.post(pathSignIn, codeForm(testUser, testPassword, testCode)); r.Code != http.StatusSeeOther {
+		t.Fatalf("sign-in: %d\n%s", r.Code, r.body)
+	}
+	if r := e.get(pathChange); r.Code != http.StatusNotFound {
+		t.Fatalf("the page of the own password: %d", r.Code)
+	}
+	for _, tc := range []struct {
+		path string
+		form url.Values
+	}{{pathWindow, windowForm("router", noticeOpened)}, {pathWindow, windowForm("switch", noticeClosed)}, {pathNotMe, url.Values{"id": {requestTwo}}}} {
+		if r := e.actSigned(tc.path, tc.form); r.Code != http.StatusSeeOther {
+			t.Errorf("%s %v: %d\n%s", tc.path, tc.form, r.Code, r.body)
+		}
+	}
+}
+
 // TestWindows_Refused: broken forms, a session without a 2FA code and a
 // pause open nothing.
 func TestWindows_Refused(t *testing.T) {
