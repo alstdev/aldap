@@ -18,19 +18,18 @@ import (
 	"aldap/internal/privacy"
 	"aldap/internal/ratelimit"
 	"aldap/internal/signin"
+	"aldap/internal/vault"
 	"aldap/internal/vdir"
+	"aldap/internal/webapi"
 )
 
 // FormCopy implements api.Privacy and webapi.Privacy.
 func (c *controller) FormCopy(ctx context.Context, id, lang, by string) (api.DataRequest, error) {
-	v, err := c.ownPasswords()
+	v, p, err := c.privacyStore()
 	if err != nil {
 		return api.DataRequest{}, err
 	}
-	if v.priv == nil {
-		return api.DataRequest{}, api.ErrNotVault
-	}
-	r, err := v.priv.Request(id)
+	r, err := p.Request(id)
 	if err != nil {
 		return api.DataRequest{}, privacyAPIError(err)
 	}
@@ -43,7 +42,7 @@ func (c *controller) FormCopy(ctx context.Context, id, lang, by string) (api.Dat
 			return api.DataRequest{}, err
 		}
 	}
-	out, err := v.priv.FormCopy(ctx, id, lang, by, data)
+	out, err := p.FormCopy(ctx, id, lang, by, data)
 	if err != nil {
 		return api.DataRequest{}, privacyAPIError(err)
 	}
@@ -64,31 +63,60 @@ func (c *controller) CopyFile(ctx context.Context, id, by string) ([]byte, error
 // checked only for a copy that waits, so a code is not spent for
 // nothing.
 func (c *controller) PortalCopy(ctx context.Context, key, id, password, code string) ([]byte, error) {
-	v, err := c.ownPasswords()
+	v, p, err := c.privacyStore()
 	if err != nil {
 		return nil, err
 	}
-	if v.priv == nil {
-		return nil, api.ErrNotVault
-	}
-	r, err := v.priv.AccountRequest(key, id)
+	r, err := p.AccountRequest(key, id)
 	if errors.Is(err, privacy.ErrNotFound) || (err == nil && (r.Source != privacy.SourcePage || r.Copy != privacy.CopyReady)) {
 		return nil, privacy.ErrNoCopy
 	}
 	if err != nil {
 		return nil, privacyAPIError(err)
 	}
-	confirm, err := portalConfirm(ctx, v, key, password, code)
-	if err != nil {
+	if err := c.copyConfirm(ctx, v, key, password, code); err != nil {
 		return nil, err
 	}
-	if confirm != nil {
-		if err := confirm(); err != nil {
-			return nil, err
-		}
-	}
-	out, err := v.priv.TakeCopy(key, id)
+	out, err := p.TakeCopy(key, id)
 	return out, privacyAPIError(err)
+}
+
+// copyConfirm checks the password and the 2FA code of the person a copy
+// of data is handed over to and uses the code up. Where nobody has an own
+// password it is the password of the directory: the code is checked
+// first, then the directory with one bind (SPEC §35.5).
+func (c *controller) copyConfirm(ctx context.Context, v *vaultState, key, password, code string) error {
+	if v.pw != nil {
+		confirm, err := portalConfirm(ctx, v, key, password, code)
+		if err != nil || confirm == nil {
+			return err
+		}
+		return confirm()
+	}
+	_, u, err := c.portalPerson(key)
+	if err != nil {
+		return err
+	}
+	step, reason, err := v.goodCode(key, code)
+	switch {
+	case err != nil:
+		return vaultAPIError(err)
+	case reason != "":
+		return webapi.ErrCode
+	case password == "":
+		return webapi.ErrPassword
+	}
+	if err := c.directoryPassword(ctx, u, password); err != nil {
+		return err
+	}
+	ok, err := v.twofa.UseTOTP(key, step)
+	switch {
+	case err != nil && !errors.Is(err, vault.ErrNotFound):
+		return vaultAPIError(err)
+	case !ok:
+		return webapi.ErrCode // used or reset meanwhile
+	}
+	return nil
 }
 
 // copyData reads what the copy of the person of a request holds besides
@@ -99,7 +127,7 @@ func (d *daemon) copyData(_ context.Context, v *vaultState, r *privacy.Request) 
 		p = person{key: r.Key, account: r.Account}
 	}
 	out := privacy.CopyData{Name: p.name, Access: privacy.AccessNone}
-	if page, err := v.pw.Page(); err == nil {
+	if page, err := v.twofa.Page(); err == nil {
 		out.Org = page.OrgName
 	}
 	if out.Org == "" {
@@ -123,17 +151,10 @@ func (d *daemon) copyData(_ context.Context, v *vaultState, r *privacy.Request) 
 		out.Blocks = append(out.Blocks, blk)
 	}
 	out.Inactivity = d.copyInactivity(v, r.Key)
-	t, ok, err := v.pw.PasswordSetAt(r.Key)
-	if err != nil {
+	if out.TOTP, err = v.twofa.TOTPEnrolled(r.Key); err != nil {
 		return privacy.CopyData{}, vaultAPIError(err)
 	}
-	if ok {
-		out.PasswordSet = &t
-	}
-	if out.TOTP, err = v.pw.TOTPEnrolled(r.Key); err != nil {
-		return privacy.CopyData{}, vaultAPIError(err)
-	}
-	if out.AppPasswords, err = d.copyAppPasswords(v, r.Key); err != nil {
+	if err := d.copyPasswords(v, r.Key, &out); err != nil {
 		return privacy.CopyData{}, err
 	}
 	if out.Entries, err = d.dataEntries(v, p); err != nil {
@@ -244,6 +265,23 @@ func (d *daemon) copyAccountOf(key string) *copyAccount {
 		}
 	}
 	return nil
+}
+
+// copyPasswords adds when the own password was set and the passwords of
+// applications; nothing where nobody has an own password.
+func (d *daemon) copyPasswords(v *vaultState, key string, out *privacy.CopyData) error {
+	if v.pw == nil {
+		return nil
+	}
+	t, ok, err := v.pw.PasswordSetAt(key)
+	if err != nil {
+		return vaultAPIError(err)
+	}
+	if ok {
+		out.PasswordSet = &t
+	}
+	out.AppPasswords, err = d.copyAppPasswords(v, key)
+	return err
 }
 
 // copyAppPasswords lists the passwords of applications of the account for

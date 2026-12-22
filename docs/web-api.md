@@ -421,7 +421,7 @@ back to the configuration. Everything is checked before anything is written.
 | lifetime of new links, seconds (5 minutes to 72 hours) | `link_ttl_s` | both, with `[store]` |
 | end of the transition period of a profile | `PUT`/`DELETE apps/{profile}/transition` | `vault` |
 | user page: password generator (`kind`, `words`, `length`), name of the organization (`org_name`), the line under it by language (`subtitle_uk`, `subtitle_en`), support contacts (`support_contacts`), address of the terms of use (`terms_url`) | `page` | `vault` |
-| personal data: name of the data controller (`controller_name`), contact for questions about personal data (`contact`), the terms in days and `mass_guard` (`days`, keyed as in `[privacy]`) | `privacy` | `vault`, `standalone` |
+| personal data: name of the data controller (`controller_name`), contact for questions about personal data (`contact`), the terms in days and `mass_guard` (`days`, keyed as in `[privacy]`) | `privacy` | `vault`, `standalone`, `proxy` with the personal data section |
 
 - Stored values are kept in the store and survive a restart. They take precedence over the
   configuration file only while their group is in `[web.admin] console_edit` and
@@ -661,9 +661,10 @@ restart of the core and a rejected request.
 
 ### Privacy notice
 
-SPEC §27.1, §27.2; docs/api.md «Privacy». The calls exist in `server.mode = "vault"` and
-`"standalone"` only (`404 not_found` otherwise); `GET session` of the panel has `"privacy": true`
-there.
+SPEC §27.1, §27.2; docs/api.md «Privacy». The calls exist in `server.mode = "vault"`,
+`"standalone"`, and `"proxy"` with a profile that checks a 2FA code before the password of the
+directory (SPEC §27.1; `404 not_found` otherwise); `GET session` of the panel has
+`"privacy": true` there.
 
 - `GET privacy/notice` answers the state of the notice as `GET /v1/privacy/notice` of the core.
   `PUT privacy/notice` saves the draft (`intro`, `where`, `abroad`, each with `uk` and `en`); a
@@ -826,8 +827,9 @@ and `vault` these calls do not exist: every one answers `404 not_found`, whateve
 
 ## User page
 
-SPEC §18.2, §18.5, §18.6, §19.4, §22. The page exists in `server.mode = "vault"` only; its calls
-are under `/v1/web/portal/` and need the token of a `[[web.client]]` with `role = "portal"`.
+SPEC §18.2, §18.5, §18.6, §19.4, §22, §35.5. The page exists in `server.mode = "vault"`,
+`"standalone"`, and `"proxy"` with a profile that checks a 2FA code before the password of the
+directory; its calls are under `/v1/web/portal/` and need the token of a `[[web.client]]` with `role = "portal"`.
 
 ```toml
 [web.portal]
@@ -860,7 +862,7 @@ name of the sign-in form is the account name, `DOMAIN\name` or the UPN.
 | `POST totp-link/start` | none | the password of the directory, one bind: answers with the account, the 2FA secret and its `otpauth` URI, once |
 | `POST totp-link/confirm` | none | the first code of that secret connects 2FA and uses the link up: `204` |
 | `POST password/set` | step `set_password` | the first own password in the transition period, or the new password of an account whose password must be changed |
-| `GET account` | signed in | access state, password, 2FA and its origin (`totp_origin`), `console` (a role in the panel), `merged` (show once that the app of the panel became the one app); while a limit of the age is set, `password_expires` and `password_age` (`ok`, `expiring`, `expired`) of the own password and `password_expires` and `age` of each password of an application (SPEC §31.9); with `[store]` in `vault` and `standalone` also `privacy`: the requests of the person, whether an answer waits to be opened, the changes of the data in the last `change_days` days (day and kind) |
+| `GET account` | signed in | access state, password, 2FA and its origin (`totp_origin`), `console` (a role in the panel), `merged` (show once that the app of the panel became the one app); while a limit of the age is set, `password_expires` and `password_age` (`ok`, `expiring`, `expired`) of the own password and `password_expires` and `age` of each password of an application (SPEC §31.9); with `personal_data` of the session also `privacy`: the requests of the person, whether an answer waits to be opened, the changes of the data in the last `change_days` days (day and kind) |
 | `POST password/change` | signed in | current password, 2FA code when connected, new password |
 | `POST totp/start`, `POST totp/confirm` | signed in | connects 2FA; `403` for an account with a role in the panel, whose app is connected with a console link only |
 | `POST totp/merged` | signed in | closes the notice of `merged` |
@@ -873,7 +875,7 @@ name of the sign-in form is the account name, `DOMAIN\name` or the UPN.
 | `POST link/notice` | none | the same with the name and the code of a link; `purpose` `totp` for a link for connecting 2FA, `password` or none for a password link |
 | `POST requests` | signed in | sends a data request (`type`, `comment`, `lang`); `409 request_open` while a request of the type waits for an answer |
 | `GET requests/{id}` | signed in | one request of the person; opening an answer marks it as seen. A request of another person is `404 not_found` |
-| `POST requests/{id}/copy` | signed in | downloads the copy of data of the request once: current `password` and the 2FA `code` when connected; `403 invalid_credentials` for a wrong one (counted as a failed sign-in), `404 no_copy` when there is no copy to download |
+| `POST requests/{id}/copy` | signed in | downloads the copy of data of the request once: current `password` (in `proxy` the password of the directory: one bind after the code, `503 directory_unavailable` when the directory does not answer, and the copy stays) and the 2FA `code` when connected; `403 invalid_credentials` for a wrong one (counted as a failed sign-in), `404 no_copy` when there is no copy to download |
 
 Sign-in:
 
@@ -886,7 +888,8 @@ Sign-in:
   bind, and the code is used up only after the directory accepted the password. Refused passwords
   count with the refused binds for the lock before the directory locks the account. The session is
   signed in, with `directory_password`: only `session`, `logout`, `account`, `notice` and
-  `totp/merged` exist for it, any other call is `404 not_found`. It ends when 2FA is reset or an own
+  `totp/merged` exist for it, and with `personal_data` (in `proxy`) also `requests`; any other call
+  is `404 not_found`. It ends when 2FA is reset or an own
   password is set. In `vault` an account with a role in the panel does not sign in this way
   (`web_login_fail` with reason `console_role`).
 - A code typed with an own password is checked in the same call: a wrong one is the same

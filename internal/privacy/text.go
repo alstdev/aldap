@@ -139,6 +139,15 @@ func (c *catalog) has(key string) bool {
 	return ok
 }
 
+// in returns the variant of a key for a mode, or the key itself when the
+// text is the same in every mode.
+func (c *catalog) in(mode, key string) string {
+	if v := key + "_" + mode; c.has(v) {
+		return v
+	}
+	return key
+}
+
 // n returns the plural form of a key for n; {n} is the number, args fill
 // the other placeholders as in t.
 func (c *catalog) n(key string, n int, args ...string) string {

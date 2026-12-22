@@ -1,8 +1,8 @@
 package main
 
 // This file: the journal of data breaches (SPEC §27.10), the register of
-// processing (SPEC §27.7) and the compliance page (SPEC §27.8) of
-// server.mode = vault or standalone, served to both APIs.
+// processing (SPEC §27.7) and the compliance page (SPEC §27.8),
+// served to both APIs.
 
 import (
 	"context"
@@ -122,8 +122,8 @@ func (c *controller) MarkBackup(_ context.Context, by string) (privacy.Mark, err
 }
 
 // remindBreaches sends the reminders of the open data breaches.
-func (v *vaultState) remindBreaches() {
-	if err := v.priv.RemindBreaches(); err != nil {
+func (v *vaultState) remindBreaches(p *privacy.Service) {
+	if err := p.RemindBreaches(); err != nil {
 		v.logger().Warn("reminders of data breaches not sent", "err", err)
 	}
 }

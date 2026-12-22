@@ -348,7 +348,7 @@ func (c *controller) unapplied(d *daemon) ([]webapi.Unapplied, error) {
 func unappliedGroups(v *vaultState, file *config.Config) ([]webapi.Unapplied, error) {
 	var out []webapi.Unapplied
 	for _, g := range config.ConsoleGroups {
-		if !config.GroupInMode(g, file.Server.Mode) || file.ConsoleMayEditGroup(g) {
+		if !file.GroupExists(g) || file.ConsoleMayEditGroup(g) {
 			continue
 		}
 		stored, err := groupStored(v, g)
@@ -415,14 +415,15 @@ func groupStored(v *vaultState, g string) (bool, error) {
 		}
 		return o.GeneratorSet(), err
 	case config.GroupPrivacy:
-		if v.priv == nil {
+		p := v.section()
+		if p == nil {
 			return false, nil
 		}
-		o, err := v.priv.TermsOverride()
+		o, err := p.TermsOverride()
 		if err != nil || !o.Empty() {
 			return !o.Empty(), err
 		}
-		return v.priv.DraftSaved()
+		return p.DraftSaved()
 	}
 	return false, nil
 }

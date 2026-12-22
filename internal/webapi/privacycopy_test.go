@@ -226,3 +226,37 @@ func TestCopy_Portal(t *testing.T) {
 		t.Errorf("the console downloads a page copy: %d %s", r.status, r.body)
 	}
 }
+
+// TestCopy_NotChecked: a password the directory could not check is no
+// wrong password: the answer is 503, no sign-in failed and the copy
+// stays; a refused account gets the answer of a wrong password.
+func TestCopy_NotChecked(t *testing.T) {
+	p := newFakePrivacy(0)
+	e, _ := codesEnv(t, withPrivacy(p), inProxy)
+	r, l := e.codeLogin("victor", victorPass, e.codeOf(victorSecret))
+	if r.status != http.StatusOK {
+		t.Fatalf("sign-in: %d %s", r.status, r.body)
+	}
+	var mine PortalRequest
+	if r := e.page(l, "POST", "requests", PortalRequestNew{Type: privacy.ReqCopy}); r.status != http.StatusCreated || json.Unmarshal(r.body, &mine) != nil {
+		t.Fatalf("request: %d %s", r.status, r.body)
+	}
+	if _, err := p.FormCopy(context.Background(), mine.ID, privacy.LangEN, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	refusal := ErrDirectoryDown
+	p.confirm = func(string, string, string) (func() error, error) { return func() error { return refusal }, nil }
+	path := "requests/" + mine.ID + "/copy"
+	r = e.page(l, "POST", path, PortalCopyRequest{Password: victorPass, Code: "123456"})
+	if r.status != http.StatusServiceUnavailable || r.code() != "directory_unavailable" || r.header.Get("Retry-After") == "" || e.ev.count(events.WebLoginFail, "") != 0 {
+		t.Errorf("no answer of the directory: %d %s", r.status, r.body)
+	}
+	refusal = ErrLocked
+	if r := e.page(l, "POST", path, PortalCopyRequest{Password: victorPass, Code: "123456"}); r.status != http.StatusForbidden || r.code() != ReasonInvalid {
+		t.Errorf("a blocked account: %d %s", r.status, r.body)
+	}
+	refusal = nil
+	if r := e.page(l, "POST", path, PortalCopyRequest{Password: victorPass, Code: "123456"}); !isCopyFile(r) {
+		t.Errorf("the copy after it: %d %s", r.status, r.body)
+	}
+}

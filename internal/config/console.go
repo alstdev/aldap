@@ -65,15 +65,25 @@ func (c *Config) ConsoleMayEditGroup(g string) bool {
 
 // consoleGroupModes are the modes in which a group of settings exists:
 // the password page, its rules and the personal data belong to vault and
-// standalone; the links of the console exist with every [store].
+// standalone; the links of the console exist with every [store]. In proxy
+// the group of personal data exists with its section (PrivacySection).
 var consoleGroupModes = map[string][]string{
 	GroupPortal: {"vault", "standalone"}, GroupPolicy: {"vault", "standalone"}, GroupGenerator: {"vault", "standalone"},
 	GroupLink: {"proxy", "vault", "standalone"}, GroupPrivacy: {"vault", "standalone"},
 }
 
-// GroupInMode reports whether the group g of console_edit has settings
-// with server.mode = mode.
-func GroupInMode(g, mode string) bool { return slices.Contains(consoleGroupModes[g], mode) }
+// GroupExists reports whether the group g of console_edit has settings in
+// this configuration.
+func (c *Config) GroupExists(g string) bool {
+	return slices.Contains(consoleGroupModes[g], c.Server.Mode) || g == GroupPrivacy && c.PrivacySection()
+}
+
+// PrivacySection reports whether the personal data section (SPEC §27)
+// works: in vault and standalone always, in proxy with the 2FA of people
+// in the store (SPEC §35.5).
+func (c *Config) PrivacySection() bool {
+	return c.Server.Mode == "vault" || c.Server.Mode == "standalone" || c.DirectoryCodes()
+}
 
 // validateConsole checks the permissions of the console (SPEC §32.11).
 func validateConsole(c *Config, rep *Report) {
@@ -86,7 +96,7 @@ func validateConsole(c *Config, rep *Report) {
 			rep.errorf(path, "%q is not a group: portal, policy, generator, link or privacy", g)
 		case seen[g]:
 			rep.errorf(path, "%q is listed twice", g)
-		case !slices.Contains(consoleGroupModes[g], c.Server.Mode):
+		case !c.GroupExists(g):
 			rep.warnf(path, "%q has no settings with server.mode = %s", g, c.Server.Mode)
 		}
 		seen[g] = true

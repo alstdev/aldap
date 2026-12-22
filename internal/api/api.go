@@ -153,9 +153,10 @@ type Options struct {
 	// profile and ErrNotAllowed without the permission of the file
 	// (SPEC §32.11).
 	Transition func(profile string, until *time.Time) error
-	// Privacy serves /v1/privacy (nil = server.mode is neither vault nor
-	// standalone).
-	Privacy Privacy
+	// Privacy serves /v1/privacy (nil = no store); PrivacyOn reports
+	// whether the configuration in force has the section (nil = always).
+	Privacy   Privacy
+	PrivacyOn func() bool
 	// Breached serves /v1/breached (nil = server.mode is neither vault
 	// nor standalone).
 	Breached Breached

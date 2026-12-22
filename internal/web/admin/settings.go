@@ -380,7 +380,7 @@ func (p *settingsPage) fill(s core.Settings, form settingsForm, refused map[stri
 			f.subtitle("settings.subtitle_en.", "subtitle_en", e.SubtitleEN, form.subtitleEN),
 		}
 	}
-	if pr := s.Privacy; pr != nil && p.Vault() {
+	if pr := s.Privacy; pr != nil {
 		p.Privacy = f.privacy(pr, form)
 	}
 }
@@ -657,7 +657,7 @@ func (f settingsForm) update(s core.Settings, vault bool, editable map[string]bo
 		}
 		up.Page = &out
 	}
-	if pr := s.Privacy; pr != nil && vault {
+	if pr := s.Privacy; pr != nil {
 		st := pr.Stored
 		up.Privacy = &st
 		if editable[core.GroupPrivacy] {

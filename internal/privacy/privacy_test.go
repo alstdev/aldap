@@ -106,7 +106,7 @@ func TestNew_Refuses(t *testing.T) {
 	}{
 		{"no_store", Options{Basis: basis}, Config{Mode: ModeVault, Terms: config.DefaultPrivacy()}},
 		{"no_basis", Options{Store: st}, Config{Mode: ModeVault, Terms: config.DefaultPrivacy()}},
-		{"proxy", Options{Store: st, Basis: basis}, Config{Mode: "proxy", Terms: config.DefaultPrivacy()}},
+		{"unknown_mode", Options{Store: st, Basis: basis}, Config{Mode: "mirror", Terms: config.DefaultPrivacy()}},
 		{"bad_terms", Options{Store: st, Basis: basis}, Config{Mode: ModeVault, Terms: config.Privacy{GraceDays: 1}}},
 	} {
 		if _, err := New(tt.o, tt.c); err == nil {
@@ -117,8 +117,8 @@ func TestNew_Refuses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Reload(Config{Mode: "proxy"}); err == nil {
-		t.Error("Reload accepted proxy")
+	if err := s.Reload(Config{Mode: "mirror", Terms: config.DefaultPrivacy()}); err == nil {
+		t.Error("Reload accepted an unknown mode")
 	}
 	if err := s.Reload(Config{Mode: ModeStandalone, Terms: config.DefaultPrivacy()}); err != nil || s.Mode() != ModeStandalone {
 		t.Errorf("Reload: %v, mode %s", err, s.Mode())

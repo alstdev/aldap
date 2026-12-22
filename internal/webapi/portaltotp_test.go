@@ -249,6 +249,34 @@ func TestPortalDirectory_Session(t *testing.T) {
 	}
 }
 
+// TestPortalDirectory_PersonalData: where nobody has an own password the
+// session of the password of the directory makes the calls of the personal
+// data section too, and its account shows the section.
+func TestPortalDirectory_PersonalData(t *testing.T) {
+	t.Parallel()
+	e, _ := codesEnv(t, withPrivacy(newFakePrivacy(0)), inProxy)
+	r, l := e.codeLogin("victor", victorPass, e.codeOf(victorSecret))
+	if r.status != http.StatusOK || !l.DirectoryPassword || !l.PersonalData {
+		t.Fatalf("sign-in: %d %s", r.status, r.body)
+	}
+	var acc PortalAccount
+	if r := e.page(l, "GET", "account", nil); r.status != http.StatusOK || json.Unmarshal(r.body, &acc) != nil || !acc.DirectoryPassword || acc.Privacy == nil {
+		t.Errorf("account: %d %s", r.status, r.body)
+	}
+	for _, rt := range Routes() {
+		if rt.App != AppPortal || !rt.Session || !rt.Privacy {
+			continue
+		}
+		path := strings.TrimPrefix(rt.Path, portalPrefix)
+		if r := e.page(l, rt.Method, path, struct{}{}); r.code() == "not_found" && !strings.Contains(path, "{") {
+			t.Errorf("%s %s: %d %s", rt.Method, path, r.status, r.body)
+		}
+	}
+	if r := e.page(l, "POST", "password/change", struct{}{}); r.status != http.StatusNotFound || r.code() != "not_found" {
+		t.Errorf("a call of own passwords: %d %s", r.status, r.body)
+	}
+}
+
 // TestPortalDirectory_Refusals: every refusal is one and the same answer;
 // a wrong code never reaches the directory; refusals lock the name.
 func TestPortalDirectory_Refusals(t *testing.T) {

@@ -52,7 +52,7 @@ func (d *daemon) recordData(ctx context.Context, key string, e privacy.LogEntry)
 }
 
 // collectCopy records the first appearance of the accounts of a copy of
-// the directory (vault mode).
+// the directory.
 func (v *vaultState) collectCopy(accts []dirstate.Account) {
 	if v.plog == nil {
 		return
@@ -256,7 +256,7 @@ func (d *daemon) dataEntries(v *vaultState, p person) ([]privacy.LogEntry, error
 		entries = append(entries, d.historyEntries(v, hist, p.account)...)
 		sort.SliceStable(entries, func(i, j int) bool { return entries[i].Time.After(entries[j].Time) })
 	}
-	if err := attribute(v.priv, p.key, entries); err != nil {
+	if err := attribute(v.section(), p.key, entries); err != nil {
 		return nil, privacyAPIError(err)
 	}
 	return entries, nil
@@ -401,14 +401,11 @@ func portalRequest(r *privacy.Request) webapi.PortalRequest {
 // whether an answer waits, and the changes of the data in the last
 // change_notice_days days.
 func (c *controller) PortalPrivacy(_ context.Context, key string) (webapi.PortalPrivacy, error) {
-	v, err := c.ownPasswords()
+	v, section, err := c.privacyStore()
 	if err != nil {
 		return webapi.PortalPrivacy{}, err
 	}
-	if v.priv == nil {
-		return webapi.PortalPrivacy{}, api.ErrNotVault
-	}
-	list, err := v.priv.AccountRequests(key)
+	list, err := section.AccountRequests(key)
 	if err != nil {
 		return webapi.PortalPrivacy{}, privacyAPIError(err)
 	}
@@ -508,14 +505,15 @@ func (v *vaultState) remindLoop(ctx context.Context) {
 }
 
 func (v *vaultState) remindRequests() {
-	if v.priv == nil || v.st.Locked() {
+	p := v.section()
+	if p == nil || v.st.Locked() {
 		return
 	}
-	if err := v.priv.RemindRequests(); err != nil {
+	if err := p.RemindRequests(); err != nil {
 		v.logger().Warn("reminders of data requests not sent", "err", err)
 	}
-	v.remindBreaches()
-	n, err := v.priv.PruneCopies()
+	v.remindBreaches(p)
+	n, err := p.PruneCopies()
 	if err != nil {
 		v.logger().Warn("expired copies of data not deleted", "err", err)
 	}

@@ -1884,18 +1884,18 @@ const (
 	OnServiceRefusalUseCopy = "use_copy"
 )
 
-// validateProxyPrivacy: outside vault and standalone [privacy] holds only
-// the term of the sign-in history, and that one only with [store]: the
-// history is kept in the store (SPEC §38.5).
+// validateProxyPrivacy: without the personal data section [privacy] holds
+// only the term of the sign-in history, and that one only with [store]:
+// the history is kept in the store (SPEC §38.5).
 func validateProxyPrivacy(c *Config, rep *Report) {
-	if c.Server.Mode == "vault" || c.Server.Mode == "standalone" {
+	if c.PrivacySection() {
 		return
 	}
 	p := c.Privacy
 	p.SigninHistoryDays = DefaultSigninHistoryDays
 	switch {
 	case p != DefaultPrivacy():
-		rep.errorf("privacy", "needs server.mode = vault or standalone")
+		rep.errorf("privacy", "needs server.mode = vault or standalone, or a profile with auth = upstream and second_factor = totp")
 	case c.Privacy.SigninHistoryDays != DefaultSigninHistoryDays && !c.Store.Enabled():
 		rep.errorf("privacy.signin_history_days", "[store] is required: without it only the buffer of events in memory is kept")
 	}

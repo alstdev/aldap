@@ -28,7 +28,7 @@ type Config struct {
 	Directory Directory `toml:"directory" doc:"Directory copy on disk, access state and the sync guard (server.mode = vault); the own directory (server.mode = standalone)."`
 	Vault     Vault     `toml:"vault" doc:"Own passwords (server.mode = vault): hash costs, password policy, links for setting a password."`
 	Web       Web       `toml:"web" doc:"Administrator panel and user page."`
-	Privacy   Privacy   `toml:"privacy" doc:"Personal data (server.mode = vault or standalone): the controller and the contact of the data processing notice, the terms of keeping and deleting data and the guard of mass actions. An administrator may change them in the console; a value kept in the store takes precedence."`
+	Privacy   Privacy   `toml:"privacy" doc:"Personal data (server.mode = vault or standalone, or proxy with a profile that checks a 2FA code before the password of the directory): the controller and the contact of the data processing notice, the terms of keeping and deleting data and the guard of mass actions. An administrator may change them in the console; a value kept in the store takes precedence."`
 	Migration Migration `toml:"migration" doc:"Directory server the own directory is moved from (server.mode = standalone): it is only read, for the import and for keeping passwords at sign-in."`
 
 	// Upstreams and Profiles are keyed by name ([upstream.<name>], [profile.<name>]).
@@ -144,7 +144,7 @@ type Privacy struct {
 	PostponeMaxDays    int    `toml:"postpone_max_days" doc:"Days (1-90) an administrator may postpone a planned deletion at a time."`
 	MassGuard          int    `toml:"mass_guard" doc:"An action or a pass of deletion that disables, marks for deletion or deletes more accounts than this at once (1-1000) runs only after a separate confirmation of the list."`
 	ChangeNoticeDays   int    `toml:"change_notice_days" doc:"Days (1-90) the user page shows a line about a change of the person's data."`
-	SigninHistoryDays  int    `toml:"signin_history_days" doc:"Days (1-365) the store keeps the sign-in history: sign-ins, refusals, locks and their removal. 0: no history is kept and the history kept goes at the next pass of deletion. The only key of [privacy] in proxy, where it needs [store]; without [store] only the buffer of events in memory exists."`
+	SigninHistoryDays  int    `toml:"signin_history_days" doc:"Days (1-365) the store keeps the sign-in history: sign-ins, refusals, locks and their removal. 0: no history is kept and the history kept goes at the next pass of deletion. The only key of [privacy] that proxy takes without such a profile; it needs [store] there, and without [store] only the buffer of events in memory exists."`
 }
 
 // Migration holds [migration] (SPEC §26.2, §26.3): the directory server

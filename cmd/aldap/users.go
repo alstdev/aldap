@@ -103,11 +103,12 @@ func (d *daemon) copyAccounts() []copyAccount {
 }
 
 // addSelection adds the accounts of the administrator selection to the
-// accounts of the copies in vault mode: an administrator without
-// applications has an own password and 2FA too (SPEC §32.5).
+// accounts of the copies where the personal data section works: the core
+// keeps the 2FA, and in vault mode the own password, of an administrator
+// without applications too (SPEC §32.5).
 func (d *daemon) addSelection(byKey map[string]*copyAccount) {
 	v := d.state.vault
-	if v == nil || v.pw == nil || v.Locked() || len(d.cfg.Web.Admin.Groups()) == 0 {
+	if v == nil || v.section() == nil || v.Locked() || len(d.cfg.Web.Admin.Groups()) == 0 {
 		return
 	}
 	admins, err := v.selection()
@@ -129,10 +130,10 @@ func (d *daemon) addSelection(byKey map[string]*copyAccount) {
 }
 
 // lostCopyAccounts lists the accounts with traces of activity that left
-// every copy (vault mode, SPEC §32.3), sorted by name.
+// every copy (SPEC §32.3), sorted by name.
 func (d *daemon) lostCopyAccounts(inCopies []copyAccount) []copyAccount {
 	v := d.state.vault
-	if v == nil || v.pw == nil || v.own != nil || v.Locked() {
+	if v == nil || !v.followsLoss() || v.Locked() {
 		return nil
 	}
 	list, err := dirstate.ListLost(v.st)

@@ -10,6 +10,7 @@ company are in [legal.md](legal.md). This file describes how the section works.
 |---|---|
 | `proxy` without `[store]` | nothing: no route, page or file |
 | `proxy` with `[store]` | only the log of actions with personal data, which records the views of the card of a user, and the term of the sign-in history (`signin_history_days`, the only key of `[privacy]` there) |
+| `proxy` with `[store]` and a profile that checks a 2FA code before the password of the directory (`auth = "upstream"`, `second_factor = "totp"`) | everything below, with the differences of «In `proxy`» |
 | `vault`, `standalone` | everything below |
 
 Every page and call of the section is for the role `admin` only. In the console it is the menu
@@ -17,6 +18,29 @@ item «Personal data» with five tabs: «Requests», «Planned deletion», «Dat
 and «Compliance». Every action of the console is also a command of `aldapctl privacy`
 ([aldapctl.md](aldapctl.md)) and a call of the API ([api.md](api.md) «Privacy»). Every download
 from the console asks for a 2FA code each time.
+
+### In `proxy`
+
+The store of such a deployment keeps something about people — the 2FA secret, the links for
+connecting 2FA, the sign-in history — and the user page works, so the whole section works too
+(SPEC §27.1, §35.5):
+
+- the people of the section are those of the profiles that check a 2FA code and the
+  administrators of the console; about the others the core keeps only the sign-in history and
+  the blocks;
+- nobody has an own password: the notice, the register and the terms name the authenticator
+  app instead, and «Compliance» has no item about the check of passwords against known leaks;
+- a person signs in to the user page with the password of the directory and a 2FA code, and
+  downloads the copy of data with the same two;
+- an account that left the copies of these profiles, or was disabled in the directory, has lost
+  its access: after `grace_days` its 2FA goes, after `anonymise_after_days` the rest. The
+  deletion waits while one of these copies is older than a day. The copies stay in memory: an
+  account that left the directory while the core was stopped is found by its records and has no
+  name on the list of planned deletion. A block stays while the account exists in the directory,
+  because the person may use a profile without a 2FA code;
+- when no profile checks a 2FA code any more, the section closes with the reload of the
+  configuration and nothing is deleted: the core writes a warning, and the section with its
+  records is back when a profile checks a code again ([limitations.md](limitations.md)).
 
 ## Settings
 
@@ -52,8 +76,9 @@ no letter is sent to the person.
 
 A copy of data is formed only for a request and only by an administrator, with a 2FA code. It
 is one HTML file without scripts, styles or external resources, kept encrypted in the store for
-`copy_available_days`. The person downloads it once with the password and the 2FA code; the copy
-of a written request is downloaded by the administrator.
+`copy_available_days`. The person downloads it once with the password and the 2FA code; when the
+directory that checks the password does not answer, the copy waits. The copy of a written request
+is downloaded by the administrator.
 
 The section «Your sign-ins» of the copy lists the sign-in history of this person within
 `privacy.signin_history_days`: the time, the application, the address, the result, the reason of a
@@ -123,7 +148,7 @@ place of the fix. The page blocks nothing.
 1. The name of the controller and the contact for personal data questions are set.
 2. The notice is published and not out of date.
 3. The terms are set (always: the defaults apply).
-4. The check of passwords against known leaks is on.
+4. The check of passwords against known leaks is on (not in `proxy`).
 5. The register was exported after the last change of the settings.
 6. There are requests whose term is near or has ended.
 7. The store is backed up: with scheduled copies (`[store.backup]`, docs/vault.md «Scheduled

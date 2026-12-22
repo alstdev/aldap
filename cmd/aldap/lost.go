@@ -158,8 +158,8 @@ func (v *vaultState) traceKeys() (traces, logged map[string]bool, err error) {
 	for k := range v.inactive.LockedKeys() {
 		traces[k] = true
 	}
-	if v.priv != nil {
-		reqs, err := v.priv.Requests()
+	if p := v.section(); p != nil {
+		reqs, err := p.Requests()
 		if err != nil {
 			return nil, nil, err
 		}
@@ -194,14 +194,20 @@ func (v *vaultState) lostRecords() (map[string]dirstate.LostAccount, error) {
 	return out, nil
 }
 
-// departures runs after every copy written to the store (server.mode =
-// vault): the accounts that left every copy and the selection of
-// administrators leave the store when they have no traces, and get a
-// record of lost access when they have; an account back in a copy loses
-// its record (SPEC §32.3). It waits while a copy is missing or the keys
-// of an upstream move.
+// followsLoss reports whether the core follows the accounts that lost
+// their access in the copies of the directory: where the personal data
+// section works and people are not in an own directory.
+func (v *vaultState) followsLoss() bool {
+	return v.section() != nil && v.own == nil
+}
+
+// departures runs after every applied copy (followsLoss): the accounts
+// that left every copy and the selection of administrators leave the
+// store when they have no traces, and get a record of lost access when
+// they have; an account back in a copy loses its record (SPEC §32.3). It
+// waits while a copy is missing or the keys of an upstream move.
 func (v *vaultState) departures() {
-	if v == nil || v.pw == nil || !v.vaultMode() || v.st.Locked() {
+	if v == nil || !v.followsLoss() || v.st.Locked() {
 		return
 	}
 	v.lookupNow(v.departed())
@@ -362,8 +368,8 @@ func (v *vaultState) forgetGone(gone []string) {
 		}
 	}
 	// The accounts left the copy with the same sync: no names.
-	if v.priv != nil {
-		v.priv.ReportDeleted(privacy.DeletedAccounts, len(gone), privacy.RuleLeftSelection)
+	if p := v.section(); p != nil {
+		p.ReportDeleted(privacy.DeletedAccounts, len(gone), privacy.RuleLeftSelection)
 	}
 	log.Info("accounts without traces left the copies and the store", "accounts", len(gone))
 }
@@ -599,8 +605,8 @@ func (v *vaultState) lostReason(key, name string) string {
 // graceDays is the term after which a record of a lost role alone
 // leaves: privacy.grace_days, its default without the section.
 func (v *vaultState) graceDays() int {
-	if v.priv != nil {
-		if g, _, err := v.priv.DeletionTerms(); err == nil && g > 0 {
+	if p := v.section(); p != nil {
+		if g, _, err := p.DeletionTerms(); err == nil && g > 0 {
 			return g
 		}
 	}
@@ -801,13 +807,14 @@ func (c *controller) LostAdmins() ([]api.LostAdmin, error) {
 }
 
 // deletionDates returns when the planned deletion runs its next step for
-// each account it plans (vault mode; none elsewhere).
+// each account it plans (none without the personal data section).
 func (v *vaultState) deletionDates() map[string]time.Time {
 	out := map[string]time.Time{}
-	if v.priv == nil {
+	p := v.section()
+	if p == nil {
 		return out
 	}
-	view, err := v.priv.Planned()
+	view, err := p.Planned()
 	if err != nil {
 		return out
 	}

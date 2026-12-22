@@ -206,7 +206,7 @@ func TestStage30b_Proxy(t *testing.T) {
 	if status, raw := p.do(t, http.MethodPost, "privacy/notice/publish", sess, map[string]any{"version": 1, "code": "000000"}, nil); status != http.StatusNotFound {
 		t.Errorf("proxy: POST privacy/notice/publish: %d %s", status, raw)
 	}
-	if p.r.d.state.vault != nil && p.r.d.state.vault.priv != nil {
+	if p.r.d.state.vault.section() != nil {
 		t.Error("proxy: the section is open")
 	}
 }

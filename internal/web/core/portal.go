@@ -94,6 +94,9 @@ type PortalSession struct {
 	// DirectoryPassword marks a session the password of the directory
 	// opened: it has no pages of own passwords.
 	DirectoryPassword bool `json:"directory_password,omitempty"`
+	// PersonalData: the session has the pages of the personal data
+	// section.
+	PersonalData bool `json:"personal_data,omitempty"`
 }
 
 // Why a password must be changed (PortalSession.Cause, Session.Cause).

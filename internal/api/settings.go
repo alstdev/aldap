@@ -41,8 +41,8 @@ type Settings struct {
 	// NTHash describes the NT hashes (vault only, SPEC §26.5); they are
 	// set in the configuration file.
 	NTHash *NTHashSettings `json:"nt_hash,omitempty"`
-	// Privacy holds the settings of personal data (vault and standalone,
-	// SPEC §27).
+	// Privacy holds the settings of personal data (SPEC §27); nil
+	// without the section.
 	Privacy *PrivacySettings `json:"privacy,omitempty"`
 	// Origins says where the value in force of each key of the groups
 	// comes from (SPEC §33.10): console for a value saved in a group the

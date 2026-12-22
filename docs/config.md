@@ -338,7 +338,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `web.portal.subtitle` | table |  | Line under the name of the organization in the header of the user page, by language; a language without one gets the line of the mode. |
 | `web.portal.subtitle.uk` | string |  | Ukrainian line (at most 128 characters). |
 | `web.portal.subtitle.en` | string |  | English line (at most 128 characters). |
-| `privacy` | table |  | Personal data (server.mode = vault or standalone): the controller and the contact of the data processing notice, the terms of keeping and deleting data and the guard of mass actions. An administrator may change them in the console; a value kept in the store takes precedence. |
+| `privacy` | table |  | Personal data (server.mode = vault or standalone, or proxy with a profile that checks a 2FA code before the password of the directory): the controller and the contact of the data processing notice, the terms of keeping and deleting data and the guard of mass actions. An administrator may change them in the console; a value kept in the store takes precedence. |
 | `privacy.controller_name` | string |  | Name of the organization that processes the data of people, shown in the data processing notice (at most 128 characters). Empty: the organization name of the user page. |
 | `privacy.contact` | string |  | E-mail address or phone for the requests and questions of people about their data, shown in the notice (at most 256 characters). |
 | `privacy.grace_days` | int | `30` | Days (7-90) an account that lost access, and a user or group marked for deletion, keep all their data and can be restored whole. |
@@ -348,7 +348,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `privacy.postpone_max_days` | int | `30` | Days (1-90) an administrator may postpone a planned deletion at a time. |
 | `privacy.mass_guard` | int | `20` | An action or a pass of deletion that disables, marks for deletion or deletes more accounts than this at once (1-1000) runs only after a separate confirmation of the list. |
 | `privacy.change_notice_days` | int | `7` | Days (1-90) the user page shows a line about a change of the person's data. |
-| `privacy.signin_history_days` | int | `90` | Days (1-365) the store keeps the sign-in history: sign-ins, refusals, locks and their removal. 0: no history is kept and the history kept goes at the next pass of deletion. The only key of [privacy] in proxy, where it needs [store]; without [store] only the buffer of events in memory exists. |
+| `privacy.signin_history_days` | int | `90` | Days (1-365) the store keeps the sign-in history: sign-ins, refusals, locks and their removal. 0: no history is kept and the history kept goes at the next pass of deletion. The only key of [privacy] that proxy takes without such a profile; it needs [store] there, and without [store] only the buffer of events in memory exists. |
 | `migration` | table |  | Directory server the own directory is moved from (server.mode = standalone): it is only read, for the import and for keeping passwords at sign-in. |
 | `migration.url` | string |  | Server to move from: ldaps://host:636, or ldap://host:389 upgraded with StartTLS (required). Empty: no import from a server and no keeping of passwords. |
 | `migration.kind` | string | `"generic"` | ad (Active Directory) or generic. |

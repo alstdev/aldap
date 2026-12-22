@@ -53,7 +53,7 @@ func (s *Server) handleTOTPLinkStart(w http.ResponseWriter, r *http.Request, c *
 	var out Enrolment
 	_, ok := s.linkStep(w, c, KindUser, s.o.Portal != nil, req.Username, s.userName, func() (err error) {
 		name := strings.TrimSpace(req.Username)
-		if s.o.Privacy != nil {
+		if s.section() != nil {
 			// The notice is read before anything is kept (SPEC §27.2).
 			switch n, err := s.totpLinkNotice(r.Context(), name, req.Link); {
 			case err != nil:

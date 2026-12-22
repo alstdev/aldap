@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -41,6 +42,9 @@ type fakePrivacy struct {
 func newFakePrivacy(current int) *fakePrivacy {
 	return &fakePrivacy{current: current, read: map[string][]int{}}
 }
+
+// inProxy is a core where nobody has an own password.
+func inProxy(_ *config.Web, _ *config.Ratelimit, o *Options) { o.Mode = "proxy" }
 
 func withPrivacy(p Privacy) envOpt {
 	return func(_ *config.Web, _ *config.Ratelimit, o *Options) { o.Privacy = p }
@@ -156,6 +160,39 @@ func TestPrivacy_RoutesOnlyWithTheSection(t *testing.T) {
 	if r := e.as(admin, "GET", "session", nil); json.Unmarshal(r.body, &s) != nil || s.Privacy {
 		t.Errorf("the panel announces the section: %s", r.body)
 	}
+}
+
+// TestPrivacy_FollowsTheConfiguration: a section that the configuration
+// in force switched off answers as one that is not there, and comes back
+// with the next configuration.
+func TestPrivacy_FollowsTheConfiguration(t *testing.T) {
+	var on atomic.Bool
+	p := newFakePrivacy(1)
+	e, _ := pageEnv(t, withPrivacy(p), func(_ *config.Web, _ *config.Ratelimit, o *Options) { o.PrivacyOn = on.Load })
+	admin := e.login()
+	check := func(want bool) {
+		t.Helper()
+		r := e.as(admin, "GET", "privacy/notice", nil)
+		if (r.status == http.StatusOK) != want || (!want && r.code() != "not_found") {
+			t.Errorf("on=%v: GET privacy/notice: %d %s", want, r.status, r.body)
+		}
+		var s SessionInfo
+		if r := e.as(admin, "GET", "session", nil); json.Unmarshal(r.body, &s) != nil || s.Privacy != want {
+			t.Errorf("on=%v: the session: %s", want, r.body)
+		}
+		step := ""
+		if want {
+			step = StepNotice
+		}
+		if l := e.signIn("uma", umaPass); l.Step != step {
+			t.Errorf("on=%v: sign-in with step %q", want, l.Step)
+		}
+	}
+	check(false)
+	on.Store(true)
+	check(true)
+	on.Store(false)
+	check(false)
 }
 
 // TestPrivacy_RouteRules: every call of the console is for the role admin

@@ -48,10 +48,7 @@ func startWeb(ctx context.Context, d *daemon, ctl *controller) (*webRuntime, err
 		o.Store = true
 		o.Counters = st.vault.st
 		o.Activity = st.vault.touch
-		if st.vault.priv != nil {
-			// Only vault and standalone have the personal data section.
-			o.Privacy = ctl
-		}
+		o.Privacy, o.PrivacyOn = ctl, st.vault.sectionOn
 		if st.vault.dir != nil {
 			// Only server.mode = standalone has the own directory: elsewhere
 			// the calls of its pages answer 404.

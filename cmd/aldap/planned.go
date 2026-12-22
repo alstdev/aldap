@@ -1,16 +1,17 @@
 package main
 
-// This file: the planned deletion (SPEC §27.5) of server.mode = vault or
-// standalone. Every hour the core tells the section which accounts have
+// This file: the planned deletion (SPEC §27.5) of the personal data
+// section. Every hour the core tells the section which accounts have
 // no access and since when, and the section sends deletion_planned 24
 // hours before a pass with steps. Once after each 03:00 local time, and
 // once at the start, the pass deletes the secrets after
 // privacy.grace_days and anonymises the accounts after their term; it
 // purges the groups marked for deletion and the history of the own
 // directory past its term, and rewrites the files of the store when
-// anything was deleted. In vault mode the accounts without access are
-// known from the copies of the directory only: the pass waits until every
-// profile keeps a copy synced within copyFresh.
+// anything was deleted. In vault and proxy mode the accounts without
+// access are known from the copies of the directory only: the pass waits
+// until every profile whose copy counts (tracked) keeps one synced within
+// copyFresh.
 
 import (
 	"context"
@@ -29,7 +30,7 @@ import (
 // notice of a pass is checked.
 const plannedTicker = time.Hour
 
-// copyFresh bounds the age of the copies the vault mode decides on.
+// copyFresh bounds the age of the copies the deletion decides on.
 const copyFresh = 24 * time.Hour
 
 // plannedHooks are what the deletion reads of the running generation; the
@@ -78,14 +79,15 @@ func (v *vaultState) plannedTick(ctx context.Context) {
 	if v.st.Locked() {
 		return
 	}
-	if v.priv == nil {
+	h := v.planned.Load()
+	if h == nil {
+		return // the daemon is starting
+	}
+	p := v.section()
+	if p == nil {
 		v.passMu.Lock()
 		v.signinPass(v.now())
 		v.passMu.Unlock()
-		return
-	}
-	h := v.planned.Load()
-	if h == nil {
 		return
 	}
 	v.passMu.Lock()
@@ -94,12 +96,12 @@ func (v *vaultState) plannedTick(ctx context.Context) {
 	now := v.now()
 	lost, ok := h.lost(now)
 	if ok {
-		if _, _, err := v.priv.Track(lost, true); err != nil {
+		if _, _, err := p.Track(lost, true); err != nil {
 			log.Warn("planned deletion: accounts without access not recorded", "err", err)
 			ok = false
 		}
 	}
-	if err := v.priv.NotifyPlanned(); err != nil {
+	if err := p.NotifyPlanned(); err != nil {
 		log.Warn("planned deletion: notice not sent", "err", err)
 	}
 	if !ok {
@@ -109,13 +111,13 @@ func (v *vaultState) plannedTick(ctx context.Context) {
 	if !v.passAt.IsZero() && privacy.NextPass(v.passAt.Add(time.Second)).After(now) {
 		return
 	}
-	v.runPass(ctx, h, now)
+	v.runPass(ctx, p, h, now)
 }
 
 // runPass runs a pass of deletion. The caller holds passMu.
-func (v *vaultState) runPass(ctx context.Context, h *plannedHooks, now time.Time) {
+func (v *vaultState) runPass(ctx context.Context, p *privacy.Service, h *plannedHooks, now time.Time) {
 	log := v.logger()
-	res, err := v.priv.Pass(ctx, eraser{v: v, web: h.web})
+	res, err := p.Pass(ctx, eraser{v: v, web: h.web})
 	if err != nil {
 		log.Warn("planned deletion: pass not run", "err", err)
 		return
@@ -129,7 +131,7 @@ func (v *vaultState) runPass(ctx context.Context, h *plannedHooks, now time.Time
 			continue
 		}
 		if n > 0 {
-			v.priv.ReportDeleted(t.kind, n, t.rule)
+			p.ReportDeleted(t.kind, n, t.rule)
 			deleted = true
 		}
 	}
@@ -160,7 +162,11 @@ func (v *vaultState) purgeMarkedGroups(now time.Time) (int, error) {
 	if v.dir == nil {
 		return 0, nil
 	}
-	grace, _, err := v.priv.DeletionTerms()
+	p := v.section()
+	if p == nil {
+		return 0, nil
+	}
+	grace, _, err := p.DeletionTerms()
 	if err != nil {
 		return 0, err
 	}
@@ -177,7 +183,7 @@ type eraser struct {
 // the 2FA secrets of the account and of the panel, the links, the web
 // sessions and the sign-in counters.
 func (e eraser) DeleteSecrets(_ context.Context, p privacy.Planned) error {
-	if _, err := e.v.pw.DeleteSecrets(p.ID, adminKeyPrefix+p.ID); err != nil {
+	if _, err := e.v.twofa.DeleteSecrets(p.ID, adminKeyPrefix+p.ID); err != nil {
 		return err
 	}
 	if e.web != nil {
@@ -195,7 +201,7 @@ func (e eraser) Anonymise(ctx context.Context, p privacy.Planned) error {
 	if err := e.DeleteSecrets(ctx, p); err != nil {
 		return err
 	}
-	if e.v.blocks != nil {
+	if e.v.blocks != nil && e.v.forgetsBlock(p.ID) {
 		if _, err := e.v.blocks.Forget(p.ID); err != nil {
 			return err
 		}
@@ -216,10 +222,21 @@ func (e eraser) Anonymise(ctx context.Context, p privacy.Planned) error {
 	return nil
 }
 
+// forgetsBlock reports whether the block of an anonymised account goes
+// with its other records. In proxy mode the person may still use a profile
+// without a copy: the block stays until the account left the directory.
+func (v *vaultState) forgetsBlock(key string) bool {
+	if v.pw != nil {
+		return true
+	}
+	rec, ok, err := dirstate.LoadLost(v.st, key)
+	return err == nil && ok && rec.State == dirstate.StateGone
+}
+
 // secretKeys returns the keys with secrets, the panel 2FA under the key of
 // its account.
 func (v *vaultState) secretKeys() (map[string]bool, error) {
-	keys, err := v.pw.SecretKeys()
+	keys, err := v.twofa.SecretKeys()
 	if err != nil {
 		return nil, err
 	}
@@ -234,7 +251,7 @@ func (v *vaultState) secretKeys() (map[string]bool, error) {
 func (c *controller) lostAccounts(now time.Time) ([]privacy.Lost, bool) {
 	d := c.daemon()
 	v := d.state.vault
-	if v == nil || v.pw == nil || v.st.Locked() {
+	if v.section() == nil || v.st.Locked() {
 		return nil, false
 	}
 	secrets, err := v.secretKeys()
@@ -267,14 +284,22 @@ func (v *vaultState) lostOwn(now time.Time, secrets map[string]bool) ([]privacy.
 	return out, true
 }
 
-// copiesFresh reports whether every profile has a copy of the directory
-// read from it within copyFresh: only then can the copies tell an account
-// that lost its access.
+// tracked reports whether the copy of a profile tells who lost access: in
+// vault mode every profile keeps one; in proxy mode those that check a
+// 2FA code do, and the core keeps data of their people only.
+func (d *daemon) tracked(sp *servedProfile) bool {
+	return d.cfg.Server.Mode == "vault" || sp.cfg.DirectoryCode()
+}
+
+// copiesFresh reports whether every tracked profile has a copy of the
+// directory read from it within copyFresh: only then can the copies tell
+// an account that lost its access.
 func (d *daemon) copiesFresh(now time.Time) bool {
-	if len(d.profiles) == 0 {
-		return false
-	}
+	n := 0
 	for _, sp := range d.profiles {
+		if !d.tracked(sp) {
+			continue
+		}
 		if sp.cache == nil || sp.cache.replica == nil {
 			return false
 		}
@@ -282,14 +307,16 @@ func (d *daemon) copiesFresh(now time.Time) bool {
 		if s == nil || s.Source != cache.SourceUpstream || now.Sub(s.At) > copyFresh {
 			return false
 		}
+		n++
 	}
-	return true
+	return n > 0
 }
 
 // lostVault lists the accounts with records in the store that are
 // disabled or past their end in a copy, or in no copy. It answers only
-// when every profile keeps a copy synced with the directory within
-// copyFresh: otherwise nobody's absence is known.
+// when every tracked profile keeps a copy synced with the directory within
+// copyFresh: otherwise nobody's absence is known. In proxy mode a block
+// alone does not count: the person may use a profile without a copy.
 func (d *daemon) lostVault(v *vaultState, now time.Time, secrets map[string]bool) ([]privacy.Lost, bool) {
 	if !d.copiesFresh(now) {
 		return nil, false
@@ -298,7 +325,11 @@ func (d *daemon) lostVault(v *vaultState, now time.Time, secrets map[string]bool
 	for k := range secrets {
 		known[k] = true
 	}
-	for _, b := range []string{store.BucketNoticeAcks, store.BucketBlocks, store.BucketActivity, store.BucketAccessLost} {
+	buckets := []string{store.BucketNoticeAcks, store.BucketActivity, store.BucketAccessLost}
+	if v.pw != nil {
+		buckets = append(buckets, store.BucketBlocks)
+	}
+	for _, b := range buckets {
 		keys, err := v.st.Keys(b)
 		if err != nil {
 			v.logger().Warn("planned deletion: records not read", "err", err)
@@ -394,17 +425,14 @@ func (c *controller) PostponeDeletion(_ context.Context, id string, in api.Plann
 
 // ConfirmHeldDeletion implements api.Privacy and webapi.Privacy.
 func (c *controller) ConfirmHeldDeletion(ctx context.Context, token, by string) (api.HeldResult, error) {
-	v, err := c.ownPasswords()
+	v, p, err := c.privacyStore()
 	if err != nil {
 		return api.HeldResult{}, err
-	}
-	if v.priv == nil {
-		return api.HeldResult{}, api.ErrNotVault
 	}
 	v.passMu.Lock()
 	defer v.passMu.Unlock()
 	d := c.daemon()
-	res, err := v.priv.ConfirmHeld(ctx, token, eraser{v: v, web: d.state.web.Load})
+	res, err := p.ConfirmHeld(ctx, token, eraser{v: v, web: d.state.web.Load})
 	if err != nil {
 		return api.HeldResult{}, privacyAPIError(err)
 	}

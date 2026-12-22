@@ -401,7 +401,7 @@ components:
         step_up_required: { type: boolean, description: a sensitive action would ask for a 2FA code now }
         version: { type: string, description: version of the core, shown in the bottom line of the panel }
         confirm_until: { type: string, format: date-time, description: "server.mode = standalone: until when a deletion or a mass action of the own directory needs no 2FA code; absent once that time passed" }
-        privacy: { type: boolean, description: "the personal data section exists (server.mode = vault or standalone); its pages are for the role admin" }
+        privacy: { type: boolean, description: "the personal data section works (vault, standalone, and proxy with a profile that checks a 2FA code before the password of the directory); its pages are for the role admin" }
         proof_in: { type: integer, description: "seconds before the session needs a new signature of the key of the browser (SPEC §33.7)" }
         console: { $ref: "#/components/schemas/WebConsoleInfo" }
         permit: { $ref: "#/components/schemas/WebPermit" }
@@ -1336,7 +1336,7 @@ components:
     PrivacySettings:
       type: object
       required: [configured, stored, effective, ranges]
-      description: "Settings of personal data; vault and standalone modes only."
+      description: "Settings of personal data; absent where the section does not work (SPEC §27.1)."
       properties:
         configured: { $ref: "#/components/schemas/PrivacyTerms" }
         stored: { $ref: "#/components/schemas/PrivacyStored" }
@@ -1490,7 +1490,8 @@ components:
       properties:
         account: { type: string }
         step: { type: string, enum: ["", totp, set_password, connect_app, notice], description: "what the session waits for; empty when it is signed in" }
-        directory_password: { type: boolean, description: "the password of the directory and a 2FA code opened the session: every call about own passwords and personal data is 404 not_found" }
+        directory_password: { type: boolean, description: "the password of the directory and a 2FA code opened the session: every call about own passwords is 404 not_found, and those of personal data without personal_data" }
+        personal_data: { type: boolean, description: "the session opens the data requests and the copies of data of the person" }
         required: { type: boolean, description: "a set_password step of a password that must be changed, not of a first own password" }
         expired: { type: boolean, description: "a required password whose age ended (SPEC §31.9): applications no longer accept it" }
         cause: { type: string, enum: [expired, admin, breached, separator], description: "with required: the age ended, an administrator asked for a change, the password was found in the list of breached passwords, or it ends with the separator of the 2FA code; applications no longer accept it in each case; absent for a password that must be changed after it was moved (SPEC §26.3)" }
@@ -1610,7 +1611,7 @@ components:
     PortalPrivacy:
       type: object
       required: [requests, answered, changes, change_days]
-      description: The data requests of the person and the changes of its data; only in vault and standalone modes.
+      description: The data requests of the person and the changes of its data; absent where the section does not work and for a session that does not open it.
       properties:
         requests: { type: array, items: { $ref: "#/components/schemas/PortalRequest" } }
         answered: { type: boolean, description: an answer waits to be opened }
@@ -3576,7 +3577,7 @@ paths:
   /v1/privacy/notice:
     get:
       x-scope: admin
-      description: The state of the data processing notice (SPEC §27.2). 404 not_vault outside vault and standalone modes.
+      description: The state of the data processing notice (SPEC §27.2). 404 not_vault where the personal data section does not work: in proxy mode without a profile that checks a 2FA code before the password of the directory (SPEC §27.1); the same for the other calls of /v1/privacy but the log.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PrivacyNotice" } } } }
         "404": { $ref: "#/components/responses/Err" }
@@ -5312,7 +5313,7 @@ paths:
   /v1/web/admin/privacy/notice:
     get:
       x-scope: web:admin
-      description: The state of the data processing notice. Role admin; vault and standalone modes only.
+      description: The state of the data processing notice. Role admin; 404 not_found where the personal data section does not work (SPEC §27.1), as every other call under privacy.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PrivacyNotice" } } } }
         "401": { $ref: "#/components/responses/Err" }
@@ -6445,7 +6446,7 @@ paths:
       description: |
         Sends a data request of the signed-in person. The comment (at most 1000 characters) is
         required for every type except copy. 409 request_open while a request of this type waits
-        for an answer. 404 not_found outside vault and standalone modes.
+        for an answer. 404 not_found without personal_data of the session.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalRequestNew" } } } }
       responses:
         "201": { description: sent, content: { application/json: { schema: { $ref: "#/components/schemas/PortalRequest" } } } }
@@ -6476,8 +6477,10 @@ paths:
         The copy of data of a request of the signed-in person as an HTML file, once: the copy is
         deleted when it is handed over. The current password and, with 2FA, the code are
         checked behind the sign-in limits; a wrong one is 403 invalid, the same for both, and
-        counts like a failed sign-in. 404 no_copy when no copy waits; the password and the code
-        are not checked then.
+        counts like a failed sign-in. In a session of the password of the directory it is that
+        password, checked by the directory after the code with one bind; 503
+        directory_unavailable when the directory does not answer: the copy stays. 404 no_copy
+        when no copy waits; the password and the code are not checked then.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalCopyRequest" } } } }
       responses:
         "200": { description: OK, content: { text/html: { schema: { type: string } } } }

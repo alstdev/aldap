@@ -147,8 +147,8 @@ func (v *vaultState) syncNT(ctx context.Context, group string, read ntReader) (t
 	}
 	if removed > 0 {
 		log.Info("NT hashes removed", "accounts", removed, "off", read == nil)
-		if v.priv != nil {
-			v.priv.ReportDeleted(privacy.DeletedNTHash, removed, privacy.RuleNTHash)
+		if p := v.section(); p != nil {
+			p.ReportDeleted(privacy.DeletedNTHash, removed, privacy.RuleNTHash)
 		}
 		v.compact()
 	}

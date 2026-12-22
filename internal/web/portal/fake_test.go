@@ -305,7 +305,8 @@ func (f *fakeCore) PortalSession(_ context.Context, who core.Caller) (core.Porta
 		return core.PortalSession{}, err
 	}
 	return core.PortalSession{Account: testUser, Step: f.step, Required: f.required && f.step == core.StepSetPassword, DirectoryPassword: f.directorySession(),
-		Expired: f.expired && f.required && f.step == core.StepSetPassword, Expires: testNow.Add(15 * time.Minute), Cause: f.causeOf()}, nil
+		PersonalData: f.privacy != nil,
+		Expired:      f.expired && f.required && f.step == core.StepSetPassword, Expires: testNow.Add(15 * time.Minute), Cause: f.causeOf()}, nil
 }
 
 // directorySession reports a session the password of the directory opened.

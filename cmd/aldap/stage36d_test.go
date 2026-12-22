@@ -51,7 +51,8 @@ func (p *pageRun) codeLogin(t *testing.T, name, password, code string) (status i
 // TestStage36d_SignIn is TESTING.md 307 and 308: the name, the password of
 // the directory and the code open the page of an account with 2FA and
 // without an own password; a wrong code never reaches the directory, and
-// the session has no calls of own passwords.
+// the session has no calls of own passwords and, in vault, none of the
+// personal data section.
 func TestStage36d_SignIn(t *testing.T) {
 	for _, mode := range []string{"proxy", "vault"} {
 		t.Run(mode, func(t *testing.T) {
@@ -114,6 +115,9 @@ func TestStage36d_SignIn(t *testing.T) {
 				switch path {
 				case "session", "logout", "account", "notice", "totp/merged":
 					continue
+				}
+				if rt.Privacy && mode == "proxy" {
+					continue // the personal data section, TestStage36e_Page
 				}
 				status, body := p.page(t, rt.Method, path, l, struct{}{}, nil)
 				want(t, rt.Method+" "+path, status, body, http.StatusNotFound, "not_found")

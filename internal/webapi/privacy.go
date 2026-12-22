@@ -33,9 +33,9 @@ const (
 // read the notice in force.
 var ErrNoticeRequired = errors.New("webapi: the data processing notice must be read first")
 
-// Privacy serves the personal data section (nil outside server.mode =
-// vault or standalone: its calls answer 404 and the user page has no
-// notice). Its errors wrap the sentinels of internal/privacy and
+// Privacy serves the personal data section (nil where it
+// does not work, SPEC §27.1: its calls answer 404 and the user page has
+// no notice). Its errors wrap the sentinels of internal/privacy and
 // internal/api.
 type Privacy interface {
 	// NoticeVersion returns the version in force; privacy.ErrNoNotice
@@ -163,14 +163,23 @@ type AcksRequest struct {
 // comes from.
 type PrivacySettings = api.PrivacySettings
 
-// privacyOn returns the section or writes 404: outside vault and
-// standalone it does not exist.
+// section returns the personal data section; nil while the configuration
+// in force has none (Options.PrivacyOn).
+func (s *Server) section() Privacy {
+	if s.o.Privacy == nil || s.o.PrivacyOn != nil && !s.o.PrivacyOn() {
+		return nil
+	}
+	return s.o.Privacy
+}
+
+// privacyOn returns the section or writes 404 where there is none.
 func (s *Server) privacyOn(w http.ResponseWriter) (Privacy, bool) {
-	if s.o.Privacy == nil {
+	p := s.section()
+	if p == nil {
 		writeError(w, http.StatusNotFound, "not_found", "no such call")
 		return nil, false
 	}
-	return s.o.Privacy, true
+	return p, true
 }
 
 // privacyError maps the errors of the section to answers.
@@ -227,10 +236,11 @@ func (s *Server) handleNotice(w http.ResponseWriter, r *http.Request, _ *call) {
 // noticePending returns the version the account reads first; without the
 // section, none.
 func (s *Server) noticePending(key string) (int, error) {
-	if s.o.Privacy == nil {
+	p := s.section()
+	if p == nil {
 		return 0, nil
 	}
-	return s.o.Privacy.NoticePending(key)
+	return p.NoticePending(key)
 }
 
 // withNotice puts the notice before the step a signed-in session waits
@@ -273,7 +283,8 @@ func (s *Server) handleLinkNotice(w http.ResponseWriter, r *http.Request, c *cal
 	if !decode(w, r, &req) {
 		return
 	}
-	if _, ok := s.privacyOn(w); !ok {
+	p, ok := s.privacyOn(w)
+	if !ok {
 		return
 	}
 	if req.Purpose != "" && req.Purpose != vault.PurposePassword && req.Purpose != vault.PurposeTOTP {
@@ -281,13 +292,13 @@ func (s *Server) handleLinkNotice(w http.ResponseWriter, r *http.Request, c *cal
 		return
 	}
 	var ackErr error
-	_, ok := s.linkStep(w, c, KindUser, s.o.Portal != nil, req.Username, s.userName, func() error {
+	_, ok = s.linkStep(w, c, KindUser, s.o.Portal != nil, req.Username, s.userName, func() error {
 		name := strings.TrimSpace(req.Username)
 		if err := s.checkLinkOf(r.Context(), req.Purpose, name, req.Link); err != nil {
 			return err
 		}
 		account, key := s.o.Portal.PortalName(name)
-		ackErr = s.o.Privacy.Acknowledge(key, account, req.Version)
+		ackErr = p.Acknowledge(key, account, req.Version)
 		return nil
 	})
 	if !ok {

@@ -101,12 +101,14 @@ type Options struct {
 	// Own is the own directory of server.mode = standalone (nil elsewhere:
 	// its calls answer 404).
 	Own api.Directory
-	// Privacy is the personal data section of server.mode = vault or
-	// standalone (nil elsewhere: its calls answer 404).
-	Privacy Privacy
-	Events  events.Sink
-	Logger  *slog.Logger
-	Now     func() time.Time
+	// Privacy is the personal data section (nil without a store).
+	// PrivacyOn reports whether the configuration in force has it (nil =
+	// always); while it has not, its calls answer 404.
+	Privacy   Privacy
+	PrivacyOn func() bool
+	Events    events.Sink
+	Logger    *slog.Logger
+	Now       func() time.Time
 	// Rand is the source of session identifiers and CSRF tokens (default
 	// crypto/rand).
 	Rand io.Reader
@@ -162,9 +164,9 @@ type Route struct {
 	// StepConnectApp or StepNotice for one that waits for that step, "*"
 	// for any session.
 	Step string
-	// Privacy marks a call of the personal data section: it exists only
-	// in server.mode = vault or standalone and answers 404 elsewhere,
-	// whatever the session (SPEC §27.1).
+	// Privacy marks a call of the personal data section: it
+	// answers 404 where the section does not work (SPEC §27.1),
+	// whatever the session.
 	Privacy bool
 	// Quiet marks a call of the script of the console that keeps the key
 	// of the session fresh: it does not count as activity for
@@ -207,7 +209,9 @@ type route struct {
 	h handlerFunc
 	// noPassword marks a call of the user page that has nothing to do
 	// with own passwords: a session opened with the password of the
-	// directory makes only these, the others answer 404 (SPEC §35.4).
+	// directory makes only these and, where nobody has an own password,
+	// those of the personal data section; the others answer 404 (SPEC
+	// §35.4, §35.5).
 	noPassword bool
 	// segs are the segments of Path.
 	segs []string
@@ -765,7 +769,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, c *call, rt *
 		writeError(w, http.StatusForbidden, "csrf_failed", "the request does not carry the token of the session")
 		return false
 	}
-	if !routeAllows(w, c, rt, &sess, now) {
+	if !s.routeAllows(w, c, rt, &sess, now) {
 		return false
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead && sess.step == "" {
@@ -776,9 +780,9 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, c *call, rt *
 
 // routeAllows checks the step, the role, the permission of the server and
 // the fresh 2FA code a route needs; it writes the refusal.
-func routeAllows(w http.ResponseWriter, c *call, rt *route, sess *session, now time.Time) bool {
+func (s *Server) routeAllows(w http.ResponseWriter, c *call, rt *route, sess *session, now time.Time) bool {
 	switch {
-	case sess.dirPassword && !rt.noPassword:
+	case sess.dirPassword && !rt.noPassword && (!rt.Privacy || !s.personalData(sess)):
 		writeError(w, http.StatusNotFound, "not_found", "no such call")
 	case rt.Step != stepAny && rt.Step != sess.step:
 		writeError(w, http.StatusForbidden, "wrong_step", "the session does not open this call")
@@ -836,7 +840,7 @@ func (s *Server) lookup(method, escaped string) (*route, map[string]string, []st
 	for i := range s.routes {
 		rt := &s.routes[i]
 		params, ok := matchSegments(rt.segs, segs)
-		if !ok || (rt.Own && s.o.Own == nil) || (rt.Privacy && s.o.Privacy == nil) {
+		if !ok || (rt.Own && s.o.Own == nil) || (rt.Privacy && s.section() == nil) {
 			continue
 		}
 		if rt.Method == method {

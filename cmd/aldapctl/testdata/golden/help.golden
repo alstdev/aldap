@@ -91,7 +91,7 @@ Commands:
   dir import                     check a file against the own directory; --apply imports it, --update also changes existing entries *
   dir capture <day>|reset        keep passwords at sign-in until the end of a day (YYYY-MM-DD) while users move from the old directory, instead of migration.capture_until; reset returns to it *
   dir apply                      import a file that describes the wanted state: new entries are created, differing ones updated, nothing is deleted *
-  privacy notice                 the data processing notice: version in force, who read it, whether it is out of date (vault and standalone modes)
+  privacy notice                 the data processing notice: version in force, who read it, whether it is out of date
   privacy notice draft           save the texts of the notice from --texts as the draft; people see them once published *
   privacy notice publish         publish the draft as the next version; everyone reads it at the next sign-in *
   privacy acknowledgements       records of acknowledgement of one --version or one --user as CSV

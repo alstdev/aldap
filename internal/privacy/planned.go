@@ -811,18 +811,29 @@ func (s *Service) ReportDeleted(kind string, n int, rule string) {
 	}
 }
 
+// PruneLog deletes the entries of the log of actions with personal data
+// kept past the end of their year plus 12 months: a task of the pass of
+// deletion, and all of it that runs where the section does not work.
+func (s *Service) PruneLog(now time.Time) (int, error) {
+	if s.plog == nil {
+		return 0, nil
+	}
+	n, err := s.plog.Prune(RetentionCut(now))
+	if err != nil {
+		return 0, err
+	}
+	s.ReportDeleted(DeletedLog, n, RuleRetention)
+	return n, nil
+}
+
 // retention deletes the entries of the log and the closed requests kept
 // past the end of their year plus 12 months, and the records of breaches
 // closed longer than privacy.breach_log_days ago.
 func (s *Service) retention(now time.Time, res *PassResult) error {
 	cut := RetentionCut(now)
-	if s.plog != nil {
-		n, err := s.plog.Prune(cut)
-		if err != nil {
-			return err
-		}
-		res.Log = n
-		s.ReportDeleted(DeletedLog, n, RuleRetention)
+	var err error
+	if res.Log, err = s.PruneLog(now); err != nil {
+		return err
 	}
 	reqs, err := s.requests()
 	if err != nil {

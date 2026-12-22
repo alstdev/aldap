@@ -101,10 +101,10 @@ All answers are JSON except `GET /v1/config` (`application/toml`), `/metrics` (P
 | `GET /v1/store/backup` (`admin`) | `application/x-tar` with a copy of `vault.db`, `replica.db` and, in `standalone`, `directory.db`, all taken at one moment (`Cache-Control: no-store`) |
 | `POST /v1/store/backup` (`admin`) | a copy into `[store.backup] dir` at once, as the scheduled copies, with `keep` applied → `file` (the name of the copy, never a path), `taken`, `bytes`; `409 no_backup_dir` without the directory, `409 backup_recent` when the newest copy is younger than a minute, `503 unavailable` when the copy failed; `store_backup_done` or `store_backup_failed` |
 | `GET/POST /v1/dir/ous`, `GET/PATCH/DELETE /v1/dir/ous/{id}`, `GET/POST /v1/dir/users`, `GET/PATCH/DELETE /v1/dir/users/{id}`, `POST /v1/dir/users/{id}/restore`, `POST /v1/dir/users/bulk`, `GET/POST /v1/dir/groups`, `GET/PATCH/DELETE /v1/dir/groups/{id}`, `POST /v1/dir/groups/{id}/restore`, `GET/POST /v1/dir/fields`, `GET/PATCH/DELETE /v1/dir/fields/{name}`, `POST /v1/dir/fields/{name}/restore`, `POST /v1/dir/import` (`dir:read` / `dir:write`), `PUT/DELETE /v1/dir/import/capture` (`admin`) | the own directory of `server.mode = standalone` (`internal/directory`, [below](#own-directory)); `404 not_standalone` in other modes |
-| `GET/PUT /v1/privacy/notice`, `POST /v1/privacy/notice/publish`, `GET /v1/privacy/acknowledgements`, `GET/PUT /v1/privacy/settings` (`admin`) | the privacy notice, its versions and the records of acknowledgement, the stored values of `[privacy]` (`internal/privacy`, [below](#privacy)); `404 not_vault` in `proxy` |
-| `GET/POST /v1/privacy/requests`, `GET/POST /v1/privacy/requests/{id}`, `GET/POST /v1/privacy/requests/{id}/copy` (`admin`) | the data requests of people and the copies of data ([below](#privacy)); `404 not_vault` in `proxy` |
-| `GET /v1/privacy/planned`, `POST /v1/privacy/planned/{id}/postpone`, `POST /v1/privacy/planned/held/confirm` (`admin`) | the planned deletion: the steps of the next seven days, postponements and the held pass ([below](#privacy)); `404 not_vault` in `proxy` |
-| `GET/POST /v1/privacy/breaches`, `GET/PATCH /v1/privacy/breaches/{id}`, `GET /v1/privacy/register?lang=en\|uk`, `GET /v1/privacy/compliance`, `POST /v1/privacy/compliance/backup` (`admin`) | the journal of data breaches, the register of processing and the compliance page ([below](#privacy)); `404 not_vault` in `proxy` |
+| `GET/PUT /v1/privacy/notice`, `POST /v1/privacy/notice/publish`, `GET /v1/privacy/acknowledgements`, `GET/PUT /v1/privacy/settings` (`admin`) | the privacy notice, its versions and the records of acknowledgement, the stored values of `[privacy]` (`internal/privacy`, [below](#privacy)); `404 not_vault` where the section does not work |
+| `GET/POST /v1/privacy/requests`, `GET/POST /v1/privacy/requests/{id}`, `GET/POST /v1/privacy/requests/{id}/copy` (`admin`) | the data requests of people and the copies of data ([below](#privacy)); `404 not_vault` where the section does not work |
+| `GET /v1/privacy/planned`, `POST /v1/privacy/planned/{id}/postpone`, `POST /v1/privacy/planned/held/confirm` (`admin`) | the planned deletion: the steps of the next seven days, postponements and the held pass ([below](#privacy)); `404 not_vault` where the section does not work |
+| `GET/POST /v1/privacy/breaches`, `GET/PATCH /v1/privacy/breaches/{id}`, `GET /v1/privacy/register?lang=en\|uk`, `GET /v1/privacy/compliance`, `POST /v1/privacy/compliance/backup` (`admin`) | the journal of data breaches, the register of processing and the compliance page ([below](#privacy)); `404 not_vault` where the section does not work |
 | `GET /v1/privacy/log?account=NAME` (`admin`) | the log of actions with personal data of one person ([below](#privacy)); with any `[store]`, `proxy` included |
 | `GET /v1/admin/totp` (IPC socket only) | name, 2FA secret and `otpauth` URI of the emergency administrator of the panel for `aldapctl admin totp-show` (`Cache-Control: no-store`); `404` when none is configured (docs/web-api.md) |
 | `GET /v1/requests`, `GET /v1/requests/{code}`, `POST /v1/requests/{code}/approve`, `.../reject`, `.../revoke`, `POST /v1/requests/revoke-all` (IPC socket only) | the requests of the admin console for the permission of the server (SPEC §33.4) for `aldapctl request`: the list gives the first two characters of each code, the other calls take the full code; `approve {"for": "30m"}` up to `[web.admin] permit_max` (`400` beyond it), `409 answered` for a request with an answer; `revoke-all` answers how many ended. `404` without the web API. The events `server_request` name `ipc` (docs/web-api.md «Permission of the server») |
@@ -204,7 +204,8 @@ SPEC §25, §29.2; docs/standalone.md. `{id}` is the `entryUUID` of the entry.
 
 ### Privacy
 
-SPEC §27; `server.mode` = `vault` or `standalone`, except the log, which any `[store]` keeps. The
+SPEC §27; `server.mode` = `vault`, `standalone`, or `proxy` with a profile that checks a 2FA code
+before the password of the directory (SPEC §35.5), except the log, which any `[store]` keeps. The
 data is in `vault.db` (buckets `privacy`, `notice_acks`, `privacy_log`, `data_requests`,
 `data_copies` and `planned_deletion`).
 
@@ -337,7 +338,8 @@ data is in `vault.db` (buckets `privacy`, `notice_acks`, `privacy_log`, `data_re
   each with `id` and `state` (`done`, `action`, or `unmarked` for the backup). `controller` lists
   in `missing` what is not set (`controller_name`, `contact`); `notice` gives `published` and the
   `reasons` why the published notice is out of date; `terms` gives the terms in days;
-  `breached_list` is the check of passwords against known leaks; `register` gives `exported` and
+  `breached_list` is the check of passwords against known leaks (absent in `proxy`, where nobody has
+  an own password); `register` gives `exported` and
   needs an action when the register changed since or was never exported; `requests` counts the
   open requests whose term is near or has ended, by term (`term` `consider`, two working days
   before, or `fulfill`, five days before; `count`, `date`, `late`); `backup` gives

@@ -77,15 +77,38 @@ func TestConfig_DirectoryCodes(t *testing.T) {
 		name string
 		body string
 		want bool
+		// section: the personal data section works (SPEC §27.1).
+		section bool
 	}{
-		{"code before the directory", directoryCode(testStore, ""), true},
-		{"without a store", directoryCode("", ""), false},
-		{"without second_factor", testStore + withProfile(""), false},
-		{"own passwords", vaultLocal("second_factor = \"totp\"\n"), false},
+		{"code before the directory", directoryCode(testStore, ""), true, true},
+		{"without a store", directoryCode("", ""), false, false},
+		{"without second_factor", testStore + withProfile(""), false, false},
+		{"own passwords", vaultLocal("second_factor = \"totp\"\n"), false, true},
+		{"vault without second_factor", vaultLocal(""), false, true},
+		{"standalone", standaloneTOML, false, true},
 	} {
-		if got := mustLoad(t, tt.body).DirectoryCodes(); got != tt.want {
+		c := mustLoad(t, tt.body)
+		if got := c.DirectoryCodes(); got != tt.want {
 			t.Errorf("%s: %v, want %v", tt.name, got, tt.want)
 		}
+		if got := c.PrivacySection(); got != tt.section {
+			t.Errorf("%s: the personal data section %v, want %v", tt.name, got, tt.section)
+		}
+	}
+}
+
+// TestValidate_ProxyPrivacy: in proxy the keys of [privacy] are accepted
+// with a profile that checks a code, and checked as elsewhere.
+func TestValidate_ProxyPrivacy(t *testing.T) {
+	t.Parallel()
+	valid := directoryCode(testStore, "") + "[privacy]\ncontroller_name = \"Example Org\"\ngrace_days = 7\nmass_guard = 5\n"
+	for _, e := range (Validator{}).Validate(mustLoad(t, valid)).Errors {
+		if strings.HasPrefix(e.Path, "privacy") {
+			t.Errorf("unexpected error %s", e)
+		}
+	}
+	if rep := (Validator{}).Validate(mustLoad(t, directoryCode(testStore, "")+"[privacy]\ngrace_days = 6\n")); !hasIssue(rep.Errors, "privacy.grace_days", "must be between 7 and 90") {
+		t.Errorf("a grace period under the least: %v", rep.Errors)
 	}
 }
 

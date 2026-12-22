@@ -196,7 +196,7 @@ type PortalAccount struct {
 	// elsewhere.
 	Directory *PortalDirectory `json:"directory,omitempty"`
 	// Privacy holds the data requests and the changes of the data of the
-	// person (server.mode = vault or standalone).
+	// person, where the session opens the personal data section.
 	Privacy *PortalPrivacy `json:"privacy,omitempty"`
 	// AppPasswords are the applications of the person that take a
 	// password of their own (SPEC §31.4).
@@ -353,6 +353,9 @@ type PortalSession struct {
 	// DirectoryPassword marks a session opened with the password of the
 	// directory and a 2FA code: the calls of own passwords answer 404.
 	DirectoryPassword bool `json:"directory_password,omitempty"`
+	// PersonalData: the session makes the calls of the personal data
+	// section (requests and copies of data).
+	PersonalData bool `json:"personal_data,omitempty"`
 	// Expires is when the session ends if no further call is made.
 	Expires time.Time `json:"expires"`
 }
@@ -451,9 +454,17 @@ func bounded(password string) string {
 	return password
 }
 
+// personalData reports whether a session of the user page makes the calls
+// of the personal data section: where people have own passwords the
+// password of the directory opens the state of the 2FA alone (SPEC §35.4).
+func (s *Server) personalData(sess *session) bool {
+	return s.section() != nil && (!sess.dirPassword || !s.ownPasswords())
+}
+
 func (s *Server) portalSession(sess *session) PortalSession {
 	required := sess.required && sess.step == StepSetPassword
-	out := PortalSession{Account: sess.account, Step: sess.step, Required: required, DirectoryPassword: sess.dirPassword, Expires: s.sessions.expiry(sess).UTC()}
+	out := PortalSession{Account: sess.account, Step: sess.step, Required: required, DirectoryPassword: sess.dirPassword,
+		PersonalData: s.personalData(sess), Expires: s.sessions.expiry(sess).UTC()}
 	if required {
 		out.Cause = sess.cause
 		out.Expired = sess.cause == CauseExpired
@@ -517,8 +528,8 @@ func (s *Server) handlePortalInfo(w http.ResponseWriter, _ *http.Request, _ *cal
 		s.panelError(w, err)
 		return
 	}
-	if s.o.Privacy != nil {
-		switch v, err := s.o.Privacy.NoticeVersion(); {
+	if p := s.section(); p != nil {
+		switch v, err := p.NoticeVersion(); {
 		case err == nil:
 			info.Notice = v.N
 		case !errors.Is(err, privacy.ErrNoNotice):
@@ -750,13 +761,9 @@ func (s *Server) handlePortalAccount(w http.ResponseWriter, r *http.Request, c *
 		s.panelError(w, err)
 		return
 	}
-	if c.sess.dirPassword {
-		out.DirectoryPassword = true
-		writeJSON(w, out)
-		return
-	}
-	if s.o.Privacy != nil {
-		priv, err := s.o.Privacy.PortalPrivacy(r.Context(), c.sess.key)
+	out.DirectoryPassword = c.sess.dirPassword
+	if p := s.section(); p != nil && s.personalData(c.sess) {
+		priv, err := p.PortalPrivacy(r.Context(), c.sess.key)
 		if err != nil {
 			s.privacyError(w, err)
 			return
@@ -798,7 +805,7 @@ func (s *Server) handlePortalLinkPassword(w http.ResponseWriter, r *http.Request
 	key := ""
 	name, ok := s.linkStep(w, c, KindUser, s.o.Portal != nil, req.Username, s.userName, func() (err error) {
 		typed := strings.TrimSpace(req.Username)
-		if s.o.Privacy != nil {
+		if s.section() != nil {
 			// The notice is read before the new password (SPEC §27.2); the
 			// link is checked first, so the answer tells nothing about a
 			// name without the right code.
@@ -899,6 +906,13 @@ func (s *Server) userStep(w http.ResponseWriter, c *call, uniform bool, step fun
 		} else {
 			writeError(w, http.StatusForbidden, "invalid_code", "the code was not accepted")
 		}
+	case errors.Is(err, ErrLocked):
+		s.userEvent(c, c.sess.account, ReasonBlocked)
+		refuse()
+	case errors.Is(err, ErrDirectoryDown):
+		s.log.Warn("password of the directory not checked", "err", err)
+		w.Header().Set("Retry-After", "1")
+		writeError(w, http.StatusServiceUnavailable, "directory_unavailable", "the directory cannot be asked, try again later")
 	case isDirError(err):
 		s.dirError(w, err)
 	default:

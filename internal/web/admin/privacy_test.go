@@ -380,7 +380,18 @@ func TestPrivacyNotice_Preview(t *testing.T) {
 // values of personal data; unchanged values are not stored.
 func TestPrivacySettings_Form(t *testing.T) {
 	t.Parallel()
+	for _, mode := range []string{core.ModeVault, core.ModeProxy} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			privacySettingsForm(t, mode)
+		})
+	}
+}
+
+func privacySettingsForm(t *testing.T, mode string) {
+	t.Helper()
 	e := newEnv(t).withPrivacy()
+	e.core.mode = mode
 	e.signIn()
 	r := e.get(pathSettings)
 	for _, want := range []string{`name="controller_name" type="text" autocomplete="off" maxlength="128" value="Example Org"`,

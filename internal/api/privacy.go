@@ -1,8 +1,8 @@
 package api
 
-// This file: /v1/privacy, the personal data section (SPEC §27) of
-// server.mode = vault or standalone for aldapctl privacy: the notice and
-// the settings of [privacy] kept in the store.
+// This file: /v1/privacy, the personal data section (SPEC §27) for
+// aldapctl privacy: the notice and the settings of [privacy] kept in the
+// store.
 
 import (
 	"context"
@@ -16,9 +16,9 @@ import (
 	"aldap/internal/privacy"
 )
 
-// Privacy serves the personal data section (nil outside server.mode =
-// vault or standalone: /v1/privacy answers 404 not_vault). Its errors
-// wrap the sentinels of internal/privacy and of this package.
+// Privacy serves the personal data section (nil without a store).
+// Without the section /v1/privacy answers 404 not_vault. Its errors wrap
+// the sentinels of internal/privacy and of this package.
 type Privacy interface {
 	// NoticeAdmin returns the state of the notice.
 	NoticeAdmin(ctx context.Context) (PrivacyNotice, error)
@@ -142,7 +142,7 @@ type PublishNoticeRequest struct {
 }
 
 func (s *Server) privacySection(w http.ResponseWriter) (Privacy, bool) {
-	if s.o.Privacy == nil {
+	if s.o.Privacy == nil || s.o.PrivacyOn != nil && !s.o.PrivacyOn() {
 		vaultError(w, ErrNotVault)
 		return nil, false
 	}

@@ -86,8 +86,8 @@ type SessionInfo struct {
 	// ConfirmUntil is, in server.mode = standalone, until when a deletion
 	// or a mass action needs no 2FA code; absent once that time passed.
 	ConfirmUntil *time.Time `json:"confirm_until,omitempty"`
-	// Privacy tells that the personal data section exists (server.mode =
-	// vault or standalone); its pages are for the role admin.
+	// Privacy tells that the personal data section works (SPEC §27.1);
+	// its pages are for the role admin.
 	Privacy bool `json:"privacy,omitempty"`
 	// Step is set_password when the console password is past its age
 	// (SPEC §31.9): the session opens the account page, the change of
@@ -136,7 +136,7 @@ func (s *Server) handleAdminInfo(w http.ResponseWriter, _ *http.Request, c *call
 
 func (s *Server) info(c *call, sess *session, now time.Time) SessionInfo {
 	out := SessionInfo{Mode: s.o.Mode, Account: sess.account, Kind: sess.kind, Role: sess.role,
-		Expires: s.sessions.expiry(sess).UTC(), StepUpRequired: now.Sub(sess.verified) > c.st.stepUp, Version: s.o.Version, Privacy: s.o.Privacy != nil, Step: sess.step}
+		Expires: s.sessions.expiry(sess).UTC(), StepUpRequired: now.Sub(sess.verified) > c.st.stepUp, Version: s.o.Version, Privacy: s.section() != nil, Step: sess.step}
 	if sess.step == StepSetPassword {
 		out.Cause = sess.cause
 	}

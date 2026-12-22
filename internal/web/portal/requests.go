@@ -307,12 +307,13 @@ func (h *Handler) requestView(w http.ResponseWriter, r *http.Request) {
 		h.Fail(w, r, http.StatusNotFound)
 		return
 	}
-	h.requestShow(w, r, who, id, http.StatusOK, false)
+	h.requestShow(w, r, who, id, http.StatusOK)
 }
 
-// requestShow writes the page of a request; refused says that the form
-// of the copy was refused.
-func (h *Handler) requestShow(w http.ResponseWriter, r *http.Request, who core.Caller, id string, status int, refused bool) {
+// requestShow writes the page of a request; a status other than 200 says
+// that the copy was not handed over: the password or the code was refused,
+// or, with 503, could not be checked.
+func (h *Handler) requestShow(w http.ResponseWriter, r *http.Request, who core.Caller, id string, status int) {
 	q, err := h.core.PortalRequest(r.Context(), who, id)
 	if err != nil {
 		h.refused(w, r, err)
@@ -343,11 +344,14 @@ func (h *Handler) requestShow(w http.ResponseWriter, r *http.Request, who core.C
 			return
 		}
 	}
-	if refused {
+	switch {
+	case status == http.StatusOK:
+	case status == http.StatusServiceUnavailable:
+		p.Error = p.T("portal.applink.password.down")
+	case p.TOTP:
+		p.Error = p.T("portal.change.failed.code")
+	default:
 		p.Error = p.T("portal.change.failed.password")
-		if p.TOTP {
-			p.Error = p.T("portal.change.failed.code")
-		}
 	}
 	h.render.Render(w, status, "request", p)
 }
@@ -391,7 +395,7 @@ func (h *Handler) requestCopy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	current, otp := r.PostForm.Get("current"), otpField(r)
-	failed := func() { h.requestShow(w, r, who, id, http.StatusUnauthorized, true) }
+	failed := func() { h.requestShow(w, r, who, id, http.StatusUnauthorized) }
 	if current == "" || len(current) > maxPassword {
 		failed()
 		return
@@ -405,6 +409,11 @@ func (h *Handler) requestCopy(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, core.ErrNoCopy):
 		// Downloaded or past its term meanwhile: the page says which.
 		web.Redirect(w, requestHref(id))
+		return
+	case errors.Is(err, core.ErrUnavailable):
+		// The directory did not answer: the copy stays.
+		h.log.Warn("copy of data not handed over", "err", err)
+		h.requestShow(w, r, who, id, http.StatusServiceUnavailable)
 		return
 	default:
 		h.refused(w, r, err)

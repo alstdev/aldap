@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.67.0]
+- Stage 36e: the section of personal data in `proxy` (SPEC §27.1, §35.5). It works while a profile checks a 2FA code before the password of the directory: the data processing notice with «I have read it», the requests, the copy of data, the planned deletion, the journal of data breaches, the register of processing and «Compliance», in the console, in `aldapctl privacy` and in `/v1/privacy`. The other deployments of `proxy` do not change; `[privacy]` is accepted in full there only with such a profile.
+- A person signed in with the password of the directory sees the data requests and the changes of the data in `proxy`, and downloads the copy of data with that password and a 2FA code. When the directory does not answer, the copy waits.
+- An account that leaves the directory copies of these profiles in `proxy`, or is disabled there, loses its 2FA after `grace_days` and the rest after `anonymise_after_days`; before that everything can come back.
+- The section follows a reload of the configuration. When the last profile with a code goes, it closes, nothing is deleted and the core writes a warning (`docs/limitations.md`).
+- In `proxy` with `[store]` the entries of the log of actions with personal data are deleted at the end of the year after the year of the record, as in the other modes; they were kept without a term.
+- API: `personal_data` of the session of the user page; `/v1/privacy/*` answers `404 not_vault` only where the section does not work.
+
 ## [0.66.0]
 - Stage 36d: a person whose application checks a 2FA code before the password of the directory signs in to the user page with that password and a code (SPEC §35.4, §35.5), in `proxy` and in `vault`. The name, the password and the code are on one screen. The code is checked first: without a good one the directory gets nothing, a good one costs one bind, and the password is kept nowhere. Refused passwords count together with the refused binds.
 - In `proxy` the user page has the sign-in, the connection of the authenticator app and its state. The pages and the calls of own passwords, passwords of applications and password links are «not found». In `vault` an account with an own password signs in with it only, and a person with a role in the console never with the password of the directory (`web_login_fail` with the reason `console_role`).

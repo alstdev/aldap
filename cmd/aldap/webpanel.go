@@ -1048,6 +1048,9 @@ func (c *controller) settings() (webapi.Settings, error) {
 		out.Link.StoredS = &s
 	}
 	out.Link.EffectiveS = seconds(v.twofa.LinkTTL())
+	if out.Privacy, err = v.privacyView(d.cfg); err != nil {
+		return webapi.Settings{}, err
+	}
 	if v.pw == nil {
 		return out, nil
 	}
@@ -1091,15 +1094,22 @@ func (c *controller) settings() (webapi.Settings, error) {
 		return webapi.Settings{}, vaultAPIError(err)
 	}
 	out.NTHash = nt
-	if v.priv != nil {
-		stored, err := v.priv.TermsOverride()
-		if err != nil {
-			return webapi.Settings{}, privacyAPIError(err)
-		}
-		ps := api.NewPrivacySettings(d.cfg.Privacy, stored, d.cfg.ConsoleMayEditGroup(config.GroupPrivacy))
-		out.Privacy = &ps
-	}
 	return out, nil
+}
+
+// privacyView are the settings of the personal data section; nil without
+// it.
+func (v *vaultState) privacyView(cfg *config.Config) (*api.PrivacySettings, error) {
+	p := v.section()
+	if p == nil {
+		return nil, nil
+	}
+	stored, err := p.TermsOverride()
+	if err != nil {
+		return nil, privacyAPIError(err)
+	}
+	out := api.NewPrivacySettings(cfg.Privacy, stored, cfg.ConsoleMayEditGroup(config.GroupPrivacy))
+	return &out, nil
 }
 
 func seconds(d time.Duration) int64 { return int64(d / time.Second) }
@@ -1109,7 +1119,7 @@ func seconds(d time.Duration) int64 { return int64(d / time.Second) }
 func editableGroups(cfg *config.Config) []string {
 	out := []string{}
 	for _, g := range config.ConsoleGroups {
-		if cfg.ConsoleMayEditGroup(g) && config.GroupInMode(g, cfg.Server.Mode) {
+		if cfg.ConsoleMayEditGroup(g) && cfg.GroupExists(g) {
 			out = append(out, g)
 		}
 	}
@@ -1263,7 +1273,8 @@ func privacyDiff(a, b privacy.TermsOverride) []string {
 // checkPrivacySettings checks the stored values of [privacy] and names
 // the ones that change.
 func checkPrivacySettings(v *vaultState, want privacy.TermsOverride) ([]string, error) {
-	if v.priv == nil {
+	p := v.section()
+	if p == nil {
 		if !want.Empty() {
 			return nil, api.ErrNotVault
 		}
@@ -1272,7 +1283,7 @@ func checkPrivacySettings(v *vaultState, want privacy.TermsOverride) ([]string, 
 	if err := want.Validate(); err != nil {
 		return nil, fmt.Errorf("%w: privacy: %v", api.ErrBadRequest, err) //nolint:errorlint // one sentinel, the cause as text
 	}
-	cur, err := v.priv.TermsOverride()
+	cur, err := p.TermsOverride()
 	if err != nil {
 		return nil, privacyAPIError(err)
 	}
@@ -1406,13 +1417,26 @@ func (c *controller) SetSettings(req webapi.SettingsRequest) (webapi.Settings, [
 		keys = append(keys, pageKeys...)
 	}
 	if len(privacyKeys) > 0 {
-		if err := v.priv.SetTermsOverride(wantPrivacy); err != nil {
-			return webapi.Settings{}, nil, privacyAPIError(err)
+		if err := v.storeTerms(wantPrivacy); err != nil {
+			return webapi.Settings{}, nil, err
 		}
 		keys = append(keys, privacyKeys...)
-		v.applyDirTerms()
-		v.noteSigninDays()
 	}
 	out, err := c.Settings()
 	return out, keys, err
+}
+
+// storeTerms keeps the settings of the personal data section and applies
+// them; ErrNotVault when a reload closed the section meanwhile.
+func (v *vaultState) storeTerms(o privacy.TermsOverride) error {
+	p := v.section()
+	if p == nil {
+		return api.ErrNotVault
+	}
+	if err := p.SetTermsOverride(o); err != nil {
+		return privacyAPIError(err)
+	}
+	v.applyDirTerms()
+	v.noteSigninDays()
+	return nil
 }

@@ -378,9 +378,8 @@ func apiListenOf(cfg *config.Config) apiListen {
 func apiOptions(d *daemon, ctl *controller, emergency api.EmergencyAdmin) api.Options {
 	st := d.state
 	o := api.Options{Backend: ctl, Vault: ctl, Settings: ctl, Admins: ctl, AdminLinks: ctl, Requests: ctl, Drafts: ctl, Apps: ctl, Emergency: emergency, Bus: st.bus, Limiter: st.limiter, IDs: st.ids, Metrics: st.metrics, Events: st, Logger: d.log, Version: version}
-	if st.vault != nil && st.vault.priv != nil {
-		// Only vault and standalone have the personal data section.
-		o.Privacy = ctl
+	if st.vault != nil {
+		o.Privacy, o.PrivacyOn = ctl, st.vault.sectionOn
 	}
 	if st.vault != nil && st.vault.inactive != nil {
 		o.Inactivity = ctl

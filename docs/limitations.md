@@ -55,6 +55,18 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
 - **`lockoutTime` stays set in AD after a lockout ends** until the next successful logon or an
   administrator clears it; with `directory.respect_lockout = true` such an account is refused until
   the next sync that sees it cleared.
+- **2FA of people stays in the store after the last code in `proxy`.** When no profile checks a 2FA
+  code any more, the section of personal data closes and its terms stop: the 2FA secrets, the
+  notice and the requests are kept (the log of actions and the sign-in history keep their terms),
+  and the core writes a warning at the reload. Whoever gives
+  the codes up for good resets the 2FA of the accounts first (`aldapctl user totp-reset`), while the
+  profile still checks them.
+- **Losses of access while the core is stopped (`proxy`).** The copies of `proxy` stay in memory. An
+  account that left the directory in that time is found by its records after the start, its terms run
+  from then, and the page of planned deletion shows it without a name.
+- **An ALDAP block outlives the terms in `proxy`:** a block of an account that lost its access is
+  deleted with the rest only once the account is not in the directory: until then the person may use
+  a profile that checks no 2FA code.
 - **A held snapshot is lost on restart:** the next sync is checked again.
 - **A profile named `review`, `approve` or `reject`** cannot use the short form `aldapctl sync
   <profile>`; use the API (`POST /v1/profiles/{name}/sync`) or the console.

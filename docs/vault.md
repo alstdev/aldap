@@ -477,8 +477,9 @@ SPEC §38.5.
 - The pass of deletion (03:00 local time) deletes the records past the term, with
   `data_deleted{kind = signin_history, rule = signin_history_days}` and a rewrite of the files of the
   store. `0` keeps nothing: new records are not written and the next pass deletes the kept ones. In
-  `proxy` with `[store]` `privacy.signin_history_days` is the only key of `[privacy]`, and the pass
-  runs for the history alone.
+  `proxy` with `[store]` and no profile that checks a 2FA code `privacy.signin_history_days` is the
+  only key of `[privacy]`, and the pass runs for the history and the log of actions with personal
+  data alone.
 - While the store is locked the records wait in memory (at most 10 000; the rest are lost) and a
   selection answers from the buffer.
 - **Selection.** `GET /v1/events` with `account`, `address` (an IP address or a network),
@@ -1110,7 +1111,8 @@ of people come from the copy), `totp_reuse_window = "0s"` and a `[[web.client]]`
 `role = "portal"`: people connect 2FA on the user page. It warns that an application that signs in
 again by itself with a saved password, such as a mail client, does not work with a code, and that the
 notice about the processing of data comes before 2FA is turned on for people. In `proxy` such a
-profile reads the state of accounts into its copy, so `[directory] respect_lockout` applies to it.
+profile opens the section of personal data ([privacy.md](privacy.md) «In `proxy`») and reads the
+state of accounts into its copy, so `[directory] respect_lockout` applies to it.
 
 | Step | `bind_fail` reason | Counted by the rate limiter |
 |---|---|---|
@@ -1193,9 +1195,11 @@ these networks connects their own app to it. Keep the window short and the netwo
 An account without an own password that has connected 2FA signs in to the user page with the name, the
 password of the directory and a code, typed on one screen; nothing waits for a second step, so the
 password is kept nowhere. The rules are those of the bind: the code first, one bind, then the code is
-used up, and the same limits. The page then shows the state of 2FA. An own password is still set with
-a link or in the transition period; from then on the account signs in with it only. People with a role
-in the console sign in to the page this way in `proxy` only, with the app of their console link.
+used up, and the same limits. The page then shows the state of 2FA, and in `proxy` also the data
+requests and the changes of the data of the person ([privacy.md](privacy.md)). In `vault` an own
+password is still set with a link or in the transition period; from then on the account signs in with
+it only. People with a role in the console sign in to the page this way in `proxy` only, with the app
+of their console link.
 
 ### NT hash
 

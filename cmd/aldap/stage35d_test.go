@@ -174,6 +174,10 @@ func TestStage35d_WarningAndRestore(t *testing.T) {
 	if err := p.ctl.InactivityRestore(ctx, "alice.adams", "", "aldapctl", api.BlockSourceCLI); err != nil {
 		t.Fatalf("the CLI for alice: %v", err)
 	}
+	// An event reaches the log after the action has answered.
+	eventually(t, "account_inactive_restored of both accounts", func() bool {
+		return len(findEvents(p.r, events.AccountInactiveRestored, nil)) >= 2
+	})
 	got := findEvents(p.r, events.AccountInactiveRestored, nil)
 	who := make([]string, 0, len(got))
 	for _, e := range got {

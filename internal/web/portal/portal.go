@@ -417,9 +417,13 @@ func stepPath(step string) string {
 }
 
 // directoryPaths are the pages of a session the password of the directory
-// opened; every other page belongs to own passwords and does not exist
-// for it (SPEC §35.4, §35.5).
-var directoryPaths = map[string]bool{pathHome: true, pathMerged: true, pathNoticeStep: true}
+// opened, and dataPaths those of the personal data section, which it has
+// where nobody has an own password; every other page belongs to own
+// passwords and does not exist for it (SPEC §35.4, §35.5).
+var (
+	directoryPaths = map[string]bool{pathHome: true, pathMerged: true, pathNoticeStep: true}
+	dataPaths      = map[string]bool{pathRequestNew: true, pathRequest: true, pathCopy: true}
+)
 
 // session returns the caller of a browser whose session waits for one of
 // steps. Without a session it sends the browser to the sign-in page; with one
@@ -436,7 +440,8 @@ func (h *Handler) session(w http.ResponseWriter, r *http.Request, steps ...strin
 		h.refused(w, r, err)
 		return who, sess, false
 	}
-	if sess.DirectoryPassword && !directoryPaths[r.URL.Path] {
+	path := r.URL.Path
+	if sess.DirectoryPassword && !directoryPaths[path] && (!sess.PersonalData || !dataPaths[path]) {
 		h.Fail(w, r, http.StatusNotFound)
 		return who, sess, false
 	}

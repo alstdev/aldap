@@ -1,8 +1,8 @@
-// Package privacy keeps the personal data records of vault and standalone
+// Package privacy keeps the records of the personal data section
 // (SPEC §27): the settings of the section that override [privacy] of the
 // configuration, the data processing notice with its versions and the
-// records of acknowledgement. Every record lives in vault.db; nothing of
-// it exists in proxy.
+// records of acknowledgement. Every record lives in vault.db;
+// the core decides where the section works.
 package privacy
 
 import (
@@ -29,15 +29,17 @@ type Store interface {
 	ForEach(bucket string, fn func(key string, value []byte) error) error
 }
 
-// Modes the section works in.
+// Modes the section works in. In ModeProxy the core keeps the 2FA of
+// people and no password of theirs (SPEC §35.5).
 const (
+	ModeProxy      = "proxy"
 	ModeVault      = "vault"
 	ModeStandalone = "standalone"
 )
 
 // Config holds what the service takes from the configuration.
 type Config struct {
-	// Mode is server.mode: vault or standalone.
+	// Mode is server.mode.
 	Mode string
 	// Terms is [privacy] of the configuration.
 	Terms config.Privacy
@@ -51,8 +53,8 @@ type Config struct {
 
 // Validate checks the configuration of the service.
 func (c Config) Validate() error {
-	if c.Mode != ModeVault && c.Mode != ModeStandalone {
-		return fmt.Errorf("privacy: mode %q: the section works in vault and standalone", c.Mode)
+	if c.Mode != ModeProxy && c.Mode != ModeVault && c.Mode != ModeStandalone {
+		return fmt.Errorf("privacy: unknown mode %q", c.Mode)
 	}
 	return c.Terms.Validate()
 }

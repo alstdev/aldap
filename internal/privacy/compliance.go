@@ -142,7 +142,10 @@ func (s *Service) Compliance(ctx context.Context, cb ComplianceBasis) ([]Complia
 		"copy_available_days": t.CopyAvailableDays, "breach_log_days": t.BreachLogDays, "signin_history_days": t.SigninHistoryDays,
 	}})
 
-	out = append(out, gap(ComplianceItem{ID: CheckBreached}, !cb.BreachedCheck))
+	if s.config().Mode != ModeProxy {
+		// In proxy mode nobody sets a password here.
+		out = append(out, gap(ComplianceItem{ID: CheckBreached}, !cb.BreachedCheck))
+	}
 
 	in, err := s.registerInputsOf(ctx, cb.RegisterBasis)
 	if err != nil {

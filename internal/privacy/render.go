@@ -135,7 +135,7 @@ func render(lang string, in Inputs, t Texts) (Doc, error) {
 		fields = append(fields, c.t("field.app_passwords"))
 	}
 	fields = dedupe(fields)
-	sec("data", para(plain(upperFirst(c.t("notice.data_text", "fields", strings.Join(fields, ", "), "own", c.t("notice.data_own"))))...))
+	sec("data", para(plain(upperFirst(c.t(c.in(in.Mode, "notice.data_text"), "fields", strings.Join(fields, ", "), "own", c.t(c.in(in.Mode, "notice.data_own")))))...))
 
 	source := "notice.source_vault"
 	if in.Mode == ModeStandalone {
@@ -170,7 +170,7 @@ func render(lang string, in Inputs, t Texts) (Doc, error) {
 
 	terms := [][]Run{
 		plain(c.t("notice.terms_access")),
-		plain(c.t("notice.terms_grace", "period", c.period(in.GraceDays))),
+		plain(c.t(c.in(in.Mode, "notice.terms_grace"), "period", c.period(in.GraceDays))),
 		plain(upperFirst(c.t("notice.terms_anonymise", "period", c.period(in.AnonymiseAfterDays)))),
 		plain(c.t("notice.terms_log")),
 	}

@@ -1,13 +1,14 @@
 package main
 
-// This file: the personal data section (SPEC §27) of server.mode = vault
-// or standalone: the service in the store, the basis of the automatic
-// sections of the notice and the calls of the web API and of the API.
+// This file: the personal data section (SPEC §27): the service in the
+// store, where it works, the basis of the automatic sections of the
+// notice and the calls of the web API and of the API.
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"sort"
 	"strings"
@@ -29,18 +30,40 @@ var (
 // basisFunc builds the basis of the automatic sections of the notice.
 type basisFunc func(ctx context.Context) (privacy.Basis, error)
 
-// openPrivacy creates the section of a store with own passwords.
+// openPrivacy creates the section of a store.
 func (v *vaultState) openPrivacy(cfg *config.Config) error {
-	if v.pw == nil {
-		return nil
-	}
 	p, err := privacy.New(privacy.Options{Store: v.st, Events: v.ev, Logger: v.log, Now: vaultClock, Basis: v.privacyBasis, Log: v.plog},
 		privacyConfig(cfg))
 	if err != nil {
 		return fmt.Errorf("privacy: %w", err)
 	}
 	v.priv = p
+	v.privOn.Store(cfg.PrivacySection())
 	return nil
+}
+
+// section returns the personal data section; nil while it is off: in
+// server.mode = proxy it works only while a profile checks a 2FA code
+// before the password of the directory (SPEC §35.5).
+func (v *vaultState) section() *privacy.Service {
+	if v == nil || v.priv == nil || !v.privOn.Load() {
+		return nil
+	}
+	return v.priv
+}
+
+// sectionOn reports whether the personal data section works.
+func (v *vaultState) sectionOn() bool { return v.section() != nil }
+
+// configureSection follows the configuration in force.
+func (v *vaultState) configureSection(cfg *config.Config, log *slog.Logger) {
+	if err := v.priv.Reload(privacyConfig(cfg)); err != nil {
+		log.Error("[privacy] settings not applied", "err", err) // validated with the configuration
+	}
+	on := cfg.PrivacySection()
+	if v.privOn.Swap(on) && !on {
+		log.Warn("the personal data section is off: no profile asks for a 2FA code; the 2FA of people and the records of the section stay in the store")
+	}
 }
 
 // privacyConfig maps the configuration to the section: without the
@@ -62,10 +85,11 @@ func (v *vaultState) privacyBasis(ctx context.Context) (privacy.Basis, error) {
 // privacyTerms returns [privacy] with the values kept in the store; the
 // configuration alone while the store is locked.
 func (v *vaultState) privacyTerms(cfg *config.Config) config.Privacy {
-	if v == nil || v.priv == nil || v.st.Locked() {
+	p := v.section()
+	if p == nil || v.st.Locked() {
 		return cfg.Privacy
 	}
-	t, err := v.priv.Terms()
+	t, err := p.Terms()
 	if err != nil {
 		v.logger().Warn("stored personal data settings unreadable: the configuration applies", "err", err)
 		return cfg.Privacy
@@ -92,8 +116,8 @@ func (v *vaultState) applyDirTerms() {
 		return
 	}
 	s := *base
-	if v.priv != nil && !v.st.Locked() {
-		t, err := v.priv.Terms()
+	if p := v.section(); p != nil && !v.st.Locked() {
+		t, err := p.Terms()
 		if err != nil {
 			v.logger().Warn("stored personal data settings unreadable: the configuration applies", "err", err)
 		} else {
@@ -103,17 +127,28 @@ func (v *vaultState) applyDirTerms() {
 	v.dir.Configure(s)
 }
 
-// privacyService returns the section, or the error a call outside vault
-// and standalone or with a locked store gets.
-func (c *controller) privacyService() (*privacy.Service, error) {
-	v, err := c.ownPasswords()
+// privacyStore returns the store with its section, or the error a call
+// without the section or with a locked store gets.
+func (c *controller) privacyStore() (*vaultState, *privacy.Service, error) {
+	v, err := c.vault()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if v.priv == nil {
-		return nil, api.ErrNotVault
+	p := v.section()
+	if p == nil {
+		return nil, nil, api.ErrNotVault
 	}
-	return v.priv, nil
+	if v.Locked() {
+		return nil, nil, api.ErrStoreLocked
+	}
+	return v, p, nil
+}
+
+// privacyService is privacyStore for the calls that need the section
+// alone.
+func (c *controller) privacyService() (*privacy.Service, error) {
+	_, p, err := c.privacyStore()
+	return p, err
 }
 
 // privacyAPIError maps the store errors of the section; the sentinels of
@@ -231,12 +266,9 @@ func (c *controller) PrivacySettings() (api.PrivacySettings, error) {
 // SetPrivacySettings implements api.Privacy: the request is the full set
 // of stored values of [privacy].
 func (c *controller) SetPrivacySettings(o privacy.TermsOverride) (api.PrivacySettings, []string, error) {
-	v, err := c.ownPasswords()
+	v, p, err := c.privacyStore()
 	if err != nil {
 		return api.PrivacySettings{}, nil, err
-	}
-	if v.priv == nil {
-		return api.PrivacySettings{}, nil, api.ErrNotVault
 	}
 	keys, err := checkPrivacySettings(v, o)
 	if err != nil {
@@ -246,7 +278,7 @@ func (c *controller) SetPrivacySettings(o privacy.TermsOverride) (api.PrivacySet
 		return api.PrivacySettings{}, nil, err
 	}
 	if len(keys) > 0 {
-		if err := v.priv.SetTermsOverride(o); err != nil {
+		if err := p.SetTermsOverride(o); err != nil {
 			return api.PrivacySettings{}, nil, privacyAPIError(err)
 		}
 		v.applyDirTerms()
@@ -264,12 +296,12 @@ var ownUserFields = []string{"givenName", "sn", "cn", "displayName", "uid", "mai
 // privacyBasis builds the basis of the automatic sections (SPEC §27.2)
 // from the running configuration, the own directory and the copies.
 func (c *controller) privacyBasis(_ context.Context) (privacy.Basis, error) {
-	v, err := c.ownPasswords()
+	v, _, err := c.privacyStore()
 	if err != nil {
 		return privacy.Basis{}, err
 	}
 	d := c.daemon()
-	page, err := v.pw.Page()
+	page, err := v.twofa.Page()
 	if err != nil {
 		return privacy.Basis{}, vaultAPIError(err)
 	}
@@ -282,7 +314,7 @@ func (c *controller) privacyBasis(_ context.Context) (privacy.Basis, error) {
 		}
 		b.Linux = d.cfg.Directory.Posix.Enabled
 	} else {
-		// In vault mode the data are those the profiles give out.
+		// The data are those the profiles give out.
 		b.Fields = uniqueFields(given)
 	}
 	labelRecipients(b.Recipients, b.Fields)
@@ -291,7 +323,7 @@ func (c *controller) privacyBasis(_ context.Context) (privacy.Basis, error) {
 	b.InactivityNotifiers = inactivityNotifiersOf(d.cfg)
 	b.InactivityLock = v.inactive.On()
 	for _, ca := range d.copyAccounts() {
-		if ca.local && d.portalAllowed(v, &ca.acct) {
+		if (ca.local || ca.codes) && d.portalAllowed(v, &ca.acct) {
 			b.People++
 		}
 	}

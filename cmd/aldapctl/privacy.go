@@ -1,7 +1,7 @@
 package main
 
-// This file: aldapctl privacy, the personal data section (SPEC §27) of
-// server.mode = vault or standalone: the same actions as the page
+// This file: aldapctl privacy, the personal data section (SPEC §27):
+// the same actions as the page
 // «Personal data» of the administrator console.
 
 import (

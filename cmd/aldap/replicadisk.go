@@ -18,9 +18,14 @@ import (
 // store is unlocked. A copy applied before the one on disk was read is
 // compared with it by the guard before it replaces it. It lives as long
 // as its profileCache.
+//
+// In server.mode = proxy the copy stays in memory: only the accounts that
+// appear in it and leave it are followed (SPEC §35.5).
 type replicaDisk struct {
 	v       *vaultState
 	profile string
+	// memory: nothing is written to replica.db (server.mode = proxy).
+	memory bool
 	// upstream names the directory the copy is read from.
 	upstream string
 	fp       string
@@ -39,6 +44,10 @@ type replicaDisk struct {
 // disk was read waits for load; a copy that load held for review against
 // the copy from disk is not written.
 func (p *replicaDisk) save(s *cache.Snapshot) {
+	if p.memory {
+		p.follow(s.Data)
+		return
+	}
 	defer p.v.keys.kick() // a copy read with the scheme may complete a move
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -69,7 +78,13 @@ func (p *replicaDisk) write(s *cache.Snapshot) {
 		return
 	}
 	log.Debug("directory copy written to the store", "profile", p.profile, "entries", s.Entries)
-	p.v.collectCopy(vdir.ReplicaAccounts(s.Data))
+	p.follow(s.Data)
+}
+
+// follow records the accounts that appear in the copy and those that left
+// every copy (SPEC §27.6, §32.3).
+func (p *replicaDisk) follow(data any) {
+	p.v.collectCopy(vdir.ReplicaAccounts(data))
 	p.v.departures()
 }
 
@@ -79,6 +94,13 @@ func (p *replicaDisk) write(s *cache.Snapshot) {
 // on disk first (cache.Replica.Recheck), and it is written unless held.
 func (p *replicaDisk) load() {
 	if p.v.st.Locked() {
+		return
+	}
+	if p.memory {
+		// A copy synced while the store was locked is followed now.
+		if data, _, ok := p.rep.Current(); ok {
+			p.follow(data)
+		}
 		return
 	}
 	d := p.dir.Load()
@@ -183,18 +205,26 @@ func (v *vaultState) vaultMode() bool {
 	return v.mode == "vault"
 }
 
-// replicaOptions completes the options of a new replica in vault mode:
-// the guard and the copy on disk. It returns the disk keeper (nil in
-// proxy mode or without [store]).
-func (v *vaultState) replicaOptions(name, fp string, o *cache.ReplicaOptions) *replicaDisk {
-	if v == nil || !v.vaultMode() {
+// replicaOptions completes the options of a new replica: in vault mode
+// the guard and the copy on disk, in proxy mode, for a profile that checks
+// a 2FA code, the accounts that leave the copy. It returns the keeper of
+// the copy (nil for the other profiles and without [store]).
+func (v *vaultState) replicaOptions(name, fp string, p *config.Profile, o *cache.ReplicaOptions) *replicaDisk {
+	if v == nil {
 		return nil
 	}
-	p := &replicaDisk{v: v, profile: name, upstream: o.Upstream, fp: fp}
-	o.Guard = v.guard
-	o.Expiry = v.expiry
-	o.OnApply = p.save
-	return p
+	k := &replicaDisk{v: v, profile: name, upstream: o.Upstream, fp: fp}
+	switch {
+	case v.vaultMode():
+		o.Guard = v.guard
+		o.Expiry = v.expiry
+	case v.own == nil && p.DirectoryCode():
+		k.memory = true
+	default:
+		return nil
+	}
+	o.OnApply = k.save
+	return k
 }
 
 var _ dirstate.ReplicaStore = (*store.Store)(nil)

@@ -82,13 +82,14 @@ type vaultState struct {
 	// profiles, the panel and the user page read of it.
 	dir *directory.Directory
 	own *ownState
-	// priv is the personal data section (server.mode = vault or
-	// standalone; nil otherwise); basis builds the automatic sections of
-	// its notice and is set by the controller.
-	priv  *privacy.Service
-	basis atomic.Pointer[basisFunc]
-	// plog is the log of actions with personal data (SPEC §27.6); in
-	// proxy mode it records the views of the user card only.
+	// priv is the personal data section and privOn whether it works with
+	// the configuration in force (section); basis builds the automatic
+	// sections of its notice and is set by the controller.
+	priv   *privacy.Service
+	privOn atomic.Bool
+	basis  atomic.Pointer[basisFunc]
+	// plog is the log of actions with personal data (SPEC §27.6); without
+	// the section it records the views of the user card only.
 	plog *privacy.Log
 	// dirBase are the settings of the own directory from the
 	// configuration in force, before the stored mass_guard.
@@ -274,17 +275,15 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 			v.ownExpiryLoop(v.ctx)
 		}()
 	}
-	if v.priv != nil {
-		v.wg.Add(2)
-		go func() {
-			defer v.wg.Done()
-			v.remindLoop(v.ctx)
-		}()
-		go func() {
-			defer v.wg.Done()
-			v.plannedLoop(v.ctx)
-		}()
-	}
+	v.wg.Add(2)
+	go func() {
+		defer v.wg.Done()
+		v.remindLoop(v.ctx)
+	}()
+	go func() {
+		defer v.wg.Done()
+		v.plannedLoop(v.ctx)
+	}()
 	v.bk = v.startBackups(cfg)
 	if err := v.startBreached(cfg); err != nil {
 		return fail(err)
@@ -722,11 +721,7 @@ func (v *vaultState) commit(cfg *config.Config, log *slog.Logger) {
 			log.Error("[vault] settings not applied", "err", err) // validated by prepare
 		}
 	}
-	if v.priv != nil {
-		if err := v.priv.Reload(privacyConfig(cfg)); err != nil {
-			log.Error("[privacy] settings not applied", "err", err) // validated with the configuration
-		}
-	}
+	v.configureSection(cfg, log)
 	v.configureDir(cfg)
 	v.configureBreached(cfg)
 	v.configureAges(cfg)

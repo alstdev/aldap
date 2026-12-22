@@ -109,7 +109,7 @@ usage error.
 | `dir import --source [--update] [--apply] [--json]` * | the same for the server of `[migration]` |
 | `dir apply --file FILE [--file-format ldif\|csv] [--unit UNIT] [--json]`, `dir apply --source [--json]` * | `dir import --update --apply` |
 | `dir capture <YYYY-MM-DD>\|reset` * | `PUT /v1/dir/import/capture` with the end of that day in local time: passwords are kept at sign-in until then instead of `migration.capture_until`; `reset` (`DELETE`) returns to the configuration |
-| `privacy notice [--json]` | `GET /v1/privacy/notice`: the version in force, how many people read it, whether it is out of date and why, the draft and the versions (`vault` and `standalone`) |
+| `privacy notice [--json]` | `GET /v1/privacy/notice`: the version in force, how many people read it, whether it is out of date and why, the draft and the versions. This and the commands of `privacy` below, but the log, answer `not_vault` where the section does not work (docs/privacy.md «Where it works») |
 | `privacy notice draft --texts FILE` * | `PUT /v1/privacy/notice`; `FILE` is JSON with `intro`, `where`, `abroad`, each with `uk` and `en`; an unknown key is refused |
 | `privacy notice publish` * | `POST /v1/privacy/notice/publish` with the number of the next version that `privacy notice` shows; a notice that names no data controller is refused |
 | `privacy acknowledgements --version N \| --user NAME [--out FILE] [--force]` | `GET /v1/privacy/acknowledgements`: CSV to standard output or `FILE` |
@@ -137,7 +137,7 @@ usage error.
 | `privacy breach set <id> [--what TEXT] [--found "YYYY-MM-DD HH:MM"] [--data TEXT] [--whose TEXT] [--people N] [--effects TEXT] [--measures TEXT] [--authority D] [--subjects D] [--why TEXT] [--json]` * | `PATCH /v1/privacy/breaches/{id}`: changes the facts given, also of a closed breach; at least one is required |
 | `privacy breach close <id> --summary TEXT [--json]` * | `PATCH /v1/privacy/breaches/{id}` with `summary`: closes an open breach; a closed one answers «closed already» |
 | `privacy register --lang en\|uk [--out FILE] [--force]` | `GET /v1/privacy/register`: the register of processing as Markdown, to standard output or `FILE`; the export is recorded for the compliance page |
-| `privacy compliance [--json]` | `GET /v1/privacy/compliance`: the eight items with their state and what is missing or due; nothing is blocked by them |
+| `privacy compliance [--json]` | `GET /v1/privacy/compliance`: the items with their state and what is missing or due; nothing is blocked by them |
 | `privacy compliance mark-backup` * | `POST /v1/privacy/compliance/backup`: records that the store is backed up and encrypted; the application cannot see it |
 | `admin init --dir DIR` | offline: creates the password hash and 2FA secret files of the emergency administrator of the panel |
 | `admin totp-show` | `GET /v1/admin/totp`, IPC socket only; prints the 2FA secret after a warning |

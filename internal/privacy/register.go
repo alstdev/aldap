@@ -232,11 +232,7 @@ func renderRegister(lang string, in *registerInputs, now time.Time) ([]byte, err
 	}
 
 	sec("people")
-	people := "register.people_vault"
-	if n.Mode == ModeStandalone {
-		people = "register.people_standalone"
-	}
-	b.WriteString(c.t(people) + "\n")
+	b.WriteString(c.t("register.people_"+n.Mode) + "\n")
 	if in.People >= 0 {
 		b.WriteString("\n" + c.t("register.people_count", "n", fmt.Sprint(in.People), "date", c.date(now)) + "\n")
 	}
@@ -252,7 +248,7 @@ func renderRegister(lang string, in *registerInputs, now time.Time) ([]byte, err
 	for i := range fields {
 		fields[i] = md(fields[i])
 	}
-	b.WriteString(upperFirst(c.t("notice.data_text", "fields", strings.Join(dedupe(fields), ", "), "own", c.t("notice.data_own"))) + "\n")
+	b.WriteString(upperFirst(c.t(c.in(n.Mode, "notice.data_text"), "fields", strings.Join(dedupe(fields), ", "), "own", c.t(c.in(n.Mode, "notice.data_own")))) + "\n")
 	source := "notice.source_vault"
 	if n.Mode == ModeStandalone {
 		source = "notice.source_standalone"
@@ -271,7 +267,7 @@ func renderRegister(lang string, in *registerInputs, now time.Time) ([]byte, err
 
 	sec("terms")
 	item(c.t("register.terms_access"))
-	item(c.t("register.terms_grace", "period", c.period(n.GraceDays)))
+	item(c.t(c.in(n.Mode, "register.terms_grace"), "period", c.period(n.GraceDays)))
 	item(c.t("register.terms_anonymise", "period", c.period(n.AnonymiseAfterDays)))
 	item(c.t("register.terms_copy", "period", c.period(in.Copy)))
 	item(c.t("register.terms_log"))
@@ -299,7 +295,7 @@ func renderRegister(lang string, in *registerInputs, now time.Time) ([]byte, err
 
 	sec("security")
 	for _, k := range []string{"sec_store", "sec_passwords", "sec_console", "sec_roles", "sec_signin", "sec_exports", "sec_erase"} {
-		item(c.t("register." + k))
+		item(c.t(c.in(n.Mode, "register."+k)))
 	}
 	b.WriteString("\n" + c.t("register.sec_org") + "\n")
 	return []byte(b.String()), nil

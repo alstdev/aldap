@@ -419,7 +419,7 @@ type Settings struct {
 	Link     LinkSettings    `json:"link"`
 	Page     *PageSettings   `json:"page,omitempty"`
 	NTHash   *NTHash         `json:"nt_hash,omitempty"`
-	// Privacy is nil outside vault and standalone.
+	// Privacy is nil without the personal data section.
 	Privacy *PrivacySettings `json:"privacy,omitempty"`
 	// Origins says where the value of each key of the groups comes from:
 	// OriginConsole, OriginFile or OriginEnvironment by the key of the

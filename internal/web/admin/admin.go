@@ -170,7 +170,7 @@ type Core interface {
 	AdminImport(ctx context.Context, who core.Caller, id, confirm, code string) (core.ImportCheck, error)
 	AdminImportCapture(ctx context.Context, who core.Caller, until *time.Time) (core.ImportInfo, error)
 
-	// Personal data (vault and standalone).
+	// Personal data (SPEC §27.1).
 	AdminNotice(ctx context.Context, who core.Caller) (core.NoticeAdmin, error)
 	AdminNoticeDraft(ctx context.Context, who core.Caller, texts core.NoticeTexts) (core.NoticeAdmin, error)
 	AdminNoticePublish(ctx context.Context, who core.Caller, version int, code string) (core.NoticeVersion, error)
@@ -510,7 +510,7 @@ func (p *panelPage) Vault() bool { return core.OwnPasswords(p.Mode) }
 
 // navKeys is the main menu in its order; own marks the pages of the own
 // directory, which exist in standalone only, and privacy the section of
-// personal data, which an administrator of vault or standalone sees.
+// personal data, which an administrator sees where it works.
 var navKeys = []struct {
 	href, key    string
 	own, privacy bool

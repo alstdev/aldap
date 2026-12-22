@@ -487,3 +487,59 @@ func TestRequests_Copy(t *testing.T) {
 	expired.has(page, "portal.copy.expired")
 	expired.hasNot(page, "portal.copy.download")
 }
+
+// TestRequests_DirectoryPassword: a session of the password of the
+// directory has the pages of the requests and of the copy where the core
+// says so, and none of them elsewhere; a directory that does not answer
+// keeps the copy and is not called a wrong password.
+func TestRequests_DirectoryPassword(t *testing.T) {
+	t.Parallel()
+	ready, until := day(2026, 12, 16), day(2026, 12, 23)
+	copyReq := core.PortalRequest{ID: "c1", Type: core.RequestCopy, Source: core.SourcePage, Created: day(2026, 12, 14), Due: "2026-12-29",
+		Closed: &ready, Outcome: core.OutcomeDone, Copy: core.CopyReady, CopyUntil: &until}
+	open := func(privacy bool) *env {
+		e := directoryEnv(t, !privacy, true)
+		if privacy {
+			e.core.set(func(f *fakeCore) { f.privacy = &core.PortalPrivacy{ChangeDays: 7} })
+			e.addRequest(copyReq)
+		}
+		if r := e.post(pathSignIn, codeForm(testUser, testPassword, testCode)); r.Code != http.StatusSeeOther {
+			t.Fatalf("sign-in: %d", r.Code)
+		}
+		return e
+	}
+
+	off := open(false)
+	off.hasNot(off.get(pathHome), "portal.requests.title")
+	for _, path := range []string{pathRequestNew, requestHref("c1")} {
+		if r := off.get(path); r.Code != http.StatusNotFound {
+			t.Errorf("without the section %s: %d", path, r.Code)
+		}
+	}
+
+	e := open(true)
+	e.has(e.get(pathHome), "portal.requests.title", "portal.requests.new")
+	if r := e.get(pathRequestNew); r.Code != http.StatusOK {
+		t.Errorf("the form of a request: %d", r.Code)
+	}
+	if r := e.get(pathChange); r.Code != http.StatusNotFound {
+		t.Errorf("the page of own passwords: %d", r.Code)
+	}
+	if r := e.act(pathRequestNew, url.Values{"type": {core.RequestObject}, "comment": {"-"}}); r.Code != http.StatusSeeOther {
+		t.Errorf("a request: %d", r.Code)
+	}
+	form := url.Values{"id": {"c1"}, "current": {testPassword}, "otp": {testCode}}
+	e.core.set(func(f *fakeCore) {
+		f.fail = map[string]error{"copy": coreError(http.StatusServiceUnavailable, "directory_unavailable")}
+	})
+	r := e.act(pathCopy, form)
+	if r.Code != http.StatusServiceUnavailable || r.Header().Get("Content-Disposition") != "" {
+		t.Fatalf("no answer of the directory: %d", r.Code)
+	}
+	e.has(r, "portal.applink.password.down", "portal.copy.download")
+	e.hasNot(r, "portal.change.failed.code")
+	e.core.set(func(f *fakeCore) { f.fail = nil })
+	if r := e.act(pathCopy, form); r.Code != http.StatusOK || r.body != fakeCopy {
+		t.Errorf("the copy after it: %d", r.Code)
+	}
+}

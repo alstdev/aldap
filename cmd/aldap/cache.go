@@ -68,7 +68,7 @@ func (s *cacheSet) get(name string, p *config.Profile, u *config.Upstream, v *va
 	case "replica":
 		ro := cache.ReplicaOptions{Profile: name, Upstream: p.Upstream, Interval: c.SyncInterval.D(),
 			Jitter: float64(c.SyncJitter), Events: ev, Logger: log}
-		pc.disk = v.replicaOptions(name, fp, &ro)
+		pc.disk = v.replicaOptions(name, fp, p, &ro)
 		pc.replica = cache.NewReplica(ro)
 		if pc.disk != nil {
 			pc.disk.rep = pc.replica

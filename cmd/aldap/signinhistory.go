@@ -55,14 +55,6 @@ func (v *vaultState) openSignins(bus *events.Bus) {
 		defer sub.Close()
 		s.h.Run(v.ctx, sub.C)
 	}()
-	if v.priv == nil {
-		// Without the section the pass of deletion runs for the history.
-		v.wg.Add(1)
-		go func() {
-			defer v.wg.Done()
-			v.plannedLoop(v.ctx)
-		}()
-	}
 }
 
 // configureSignins follows cfg.
@@ -106,9 +98,9 @@ func (v *vaultState) pruneSignins(now time.Time) (int, error) {
 	return v.history.h.Prune(now, days)
 }
 
-// signinPass is the pass of deletion of the history without the section
-// of personal data (proxy with [store]): once after each 03:00 local
-// time, and once at the start.
+// signinPass is the pass of deletion without the section of personal data
+// (proxy with [store]): the history and the log of actions with personal
+// data, once after each 03:00 local time, and once at the start.
 func (v *vaultState) signinPass(now time.Time) {
 	s := v.history
 	if s == nil || (!s.passAt.IsZero() && privacy.NextPass(s.passAt.Add(time.Second)).After(now)) {
@@ -119,10 +111,14 @@ func (v *vaultState) signinPass(now time.Time) {
 		v.logger().Warn("sign-in history: pass of deletion not run", "err", err)
 		return
 	}
-	s.passAt = now
-	if n > 0 {
-		v.ev.Emit(events.Event{Event: events.DataDeleted, Level: events.LevelMedium,
-			Data: map[string]any{"kind": privacy.DeletedSigninHistory, "count": n, "rule": privacy.RuleSigninHistory}})
+	v.priv.ReportDeleted(privacy.DeletedSigninHistory, n, privacy.RuleSigninHistory)
+	logs, err := v.priv.PruneLog(now)
+	if err != nil {
+		v.logger().Warn("log of actions with personal data: pass of deletion not run", "err", err)
+	} else {
+		s.passAt = now
+	}
+	if n+logs > 0 {
 		v.compact()
 	}
 }

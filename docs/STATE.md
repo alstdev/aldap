@@ -2,6 +2,14 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 36e: розділ персональних даних у `proxy`, версія 0.67.0 (2026-12-22)
+- Розділ діє там, де `(*config.Config).PrivacySection()`: `vault`, `standalone` і `proxy`, поки профіль перевіряє код перед паролем каталогу. У ядрі — `v.section()` (nil, поки вимкнено), перемикається разом із перечитуванням конфігурації (`configureSection`); у маршрутах — `PrivacyOn`.
+- Втрата доступу в `proxy`: `followsLoss`, `tracked` (лише профілі з кодом), копія в пам'яті (`replicaDisk.memory`); блокування знеособлення не чіпає, поки акаунт є в каталозі (`forgetsBlock`).
+- Копія даних за паролем каталогу й кодом — `copyConfirm`; сесія паролем каталогу відкриває запити й копію за `personal_data` (лише `proxy`).
+- Тексти повідомлення й реєстру для `proxy` — ключі з суфіксом `_proxy` (`catalog.in`); «Відповідність» без пункту про витоки паролів.
+- Тести: `TestStage36e_*`, `TestProxy_*`, `TestPortalDirectory_PersonalData`, `TestRequests_DirectoryPassword`, `TestValidate_ProxyPrivacy`, `TestPrivacy_FollowsTheConfiguration`. Виправлено хиткий `TestStage35d_WarningAndRestore`.
+- Далі: 36f — `[web.portal] password = "directory"` у `vault`, перехідний період у профілях із кодом, прибирання власного пароля адміністратором, підсумкова документація (§35.7).
+
 ## Stage 36d: сторінка користувача в `proxy`, один екран входу, вікно самопідключення, версія 0.66.0 (2026-12-22)
 - Ядро: `cmd/aldap/directorysignin.go` — вхід паролем каталогу (`directorySignIn`): код до каталогу, один bind, далі крок коду; вікно (`enrolSignIn`, `selfEnrolAccount`) перевіряє строк, мережу, роль і стан 2FA на кожному кроці. `portalPerson` — акаунт сторінки в будь-якому режимі, `portalSelf` — лише де є власні паролі.
 - Сесія паролем каталогу (`session.dirPassword`, `directory_password`): лише маршрути з `noPassword`, решта — `404`; закінчується після скидання 2FA, появи власного пароля чи (у `vault`) ролі в консолі.

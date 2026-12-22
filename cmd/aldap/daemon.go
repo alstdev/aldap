@@ -621,7 +621,7 @@ func (d *daemon) startStoreLoops(ctx context.Context) {
 			d.inactiveLoop(ctx)
 		}()
 	}
-	if v.vaultMode() || len(d.cfg.Web.Admin.Groups()) > 0 {
+	if v.own == nil && d.cfg.PrivacySection() || len(d.cfg.Web.Admin.Groups()) > 0 {
 		fn := lookupFunc(d.lookupState)
 		v.lookup.Store(&fn)
 		d.wg.Add(1)
