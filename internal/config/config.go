@@ -400,9 +400,9 @@ type WebPortal struct {
 	SelfEnrollCIDRs []string `toml:"self_enroll_cidrs" doc:"Networks the browsers of these people come from; required with self_enroll_until, never every address."`
 	// Style, Color and Background are the look of the page (SPEC §40.3):
 	// one of PortalStyles, PortalColors and PortalBackgrounds.
-	Style      string `toml:"style" doc:"Look of the user page: plain (flat cards on a soft background)."`
+	Style      string `toml:"style" doc:"Look of the user page: plain (flat cards on a soft background) or glass (cards of frosted glass on a wall of the chosen color)."`
 	Color      string `toml:"color" doc:"Color of the user page: blue, pine, grass, graphite, ocean, violet, plum, copper, amber, olive, night, azure or coffee."`
-	Background string `toml:"background" doc:"Background of the user page, drawn in its color: soft, dawn, halo, aurora, sunset, diagonal, pearl, deep or flat."`
+	Background string `toml:"background" doc:"Background of the user page, drawn in its color: soft, dawn, halo, aurora, sunset, diagonal, pearl, deep or flat. It has an effect with the style plain only."`
 	// DirectoryPasswordName is what people call the password of the
 	// directory (SPEC §40.4): one of PortalPasswordNames.
 	DirectoryPasswordName string `toml:"directory_password_name" doc:"What the user page and the console call the password of the directory: work (work password), computer (computer password), mail (work email password), computer_mail (computer or work email password), remote_desktop (remote desktop password), vpn (VPN password) or wifi (work Wi-Fi password). No effect with server.mode = standalone."`

@@ -271,7 +271,7 @@ func TestLook_Contrast(t *testing.T) {
 		{"--l-accent:#2457d6", "--l-accent:#7fa0f0"},
 		{"--d-on:#0a1530", "--d-on:#6f8fd0"},
 		{"--quiet:#55555c", "--quiet:#8a8a92"},
-		{"--field:#86868b", "--field:#c9c9ce"},
+		{"--field:#86868b;--ink", "--field:#c9c9ce;--ink"},
 		{"--l-3:#e4d3ff", "--l-3:#7a5aa8"},
 		{"--l-b:#6a35c2", "--l-b:#b79be6"},
 	} {

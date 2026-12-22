@@ -21,7 +21,8 @@ and has the rest in «Glass».
 ## Principles
 
 - One accent colour. In `plain` it is used for the main button, links inside a card, the strap and the ring of a
-  focused element inside a card; in `glass` also for the labels of secondary buttons in the light theme.
+  focused element inside a card; in `glass` also for the labels of secondary buttons in the light theme, and the
+  ring of an element on the wall has the colour of the text.
 - A link outside a card or inside a warning has the colour of the text around it and is underlined, in both
   styles: the accent on a coloured background can be hard to read.
 - One main action on a page.
@@ -181,7 +182,7 @@ The surface is opaque, in its colour from the tables below, in each of these cas
 
 - the browser has no `backdrop-filter`: the glass is written inside `@supports`, the opaque surface outside it;
 - `prefers-reduced-transparency: reduce`;
-- `prefers-contrast: more`; fields, rows and secondary buttons then also get the border of a field of `plain`;
+- `prefers-contrast: more`; fields, rows and secondary buttons then also get a border, the last line of «Fills and lines»;
 - `forced-colors: active`: as in `plain`, no wall and no strap.
 
 ### Sizes
@@ -230,6 +231,8 @@ What is not listed is as in `plain`.
 | Line between rows | `rgba(L, .13)` | `rgba(255, 255, 255, .13)` |
 | Slot of the strap | `rgba(L, .28)` | `rgba(0, 0, 0, .55)` |
 | Success | `#07592f` | `#7fe0ae` |
+| Error | `#a3211a` | `#ffbdb7` |
+| Border with `prefers-contrast: more` | `#86868b` | `#94949b` |
 | Label of a secondary button | the accent | the text |
 
 The accent is never a text right on the surface: only on a fill. A link inside a text on the surface or on the
@@ -335,8 +338,10 @@ For `glass` it checks every colour in both themes, in the worst place and not in
 
 - the colour under a text is counted layer by layer: each colour of the wall, W1 to W4 and the base, with the
   saturation of the filter; over it the surface at its lowest, highest and full opacity; over it each fill;
-- text, muted text, text on the wall, success and labels of buttons on each layer they stand on: at least 4.5:1;
-- the ring of a focused field at least 3:1 to the surface and to the field;
+- text on the wall is counted also over the shadow of a card, at half of its opacity: that is what is left of it 8px
+  below the card, and nothing stands nearer;
+- text, muted text, text on the wall, success, error and labels of buttons on each layer they stand on: at least 4.5:1;
+- the ring of a focused element at least 3:1 to the surface, to the field and to the wall;
 - the line around a field is not checked: it is decoration. A field is found by its label inside it, which has the
   contrast of a text (WCAG 2.2, 1.4.11), and `prefers-contrast: more` gives a border of at least 3:1.
 

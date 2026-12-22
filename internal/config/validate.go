@@ -2372,9 +2372,10 @@ const (
 
 // PortalStyles, PortalColors and PortalBackgrounds are the values of
 // web.portal.style, web.portal.color and web.portal.background (SPEC §40.3) in the order the console offers
-// them; docs/portal-look.md describes each.
+// them; docs/portal-look.md describes each. The background has an effect
+// with the style plain only; with glass it is kept and not reported.
 var (
-	PortalStyles      = []string{PortalStyleDefault}
+	PortalStyles      = []string{PortalStyleDefault, "glass"}
 	PortalColors      = []string{PortalColorDefault, "pine", "grass", "graphite", "ocean", "violet", "plum", "copper", "amber", "olive", "night", "azure", "coffee"}
 	PortalBackgrounds = []string{PortalBackgroundDefault, "dawn", "halo", "aurora", "sunset", "diagonal", "pearl", "deep", "flat"}
 )

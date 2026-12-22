@@ -28,14 +28,16 @@ func TestLook_Attributes(t *testing.T) {
 	if got, want := tag(pathSignIn), bodyTag("portal look sign-in", "plain", "blue", "soft"); got != want {
 		t.Errorf("a core without the keys: %s, want %s", got, want)
 	}
-	for _, color := range core.PageColors {
-		for _, background := range core.PageBackgrounds {
-			if color != "copper" && background != "deep" {
-				continue
-			}
-			e.setInfo(func(i *core.PortalInfo) { i.Style, i.Color, i.Background = "plain", color, background })
-			if got, want := tag(pathSignIn), bodyTag("portal look sign-in", "plain", color, background); got != want {
-				t.Fatalf("%s, want %s", got, want)
+	for _, style := range core.PageStyles {
+		for _, color := range core.PageColors {
+			for _, background := range core.PageBackgrounds {
+				if color != "copper" && background != "deep" {
+					continue
+				}
+				e.setInfo(func(i *core.PortalInfo) { i.Style, i.Color, i.Background = style, color, background })
+				if got, want := tag(pathSignIn), bodyTag("portal look sign-in", style, color, background); got != want {
+					t.Fatalf("%s, want %s", got, want)
+				}
 			}
 		}
 	}
@@ -90,5 +92,53 @@ func TestLook_NotFromBrowser(t *testing.T) {
 	}
 	if strings.Contains(w.Body.String(), "copper") {
 		t.Error("a value of the browser is on the page")
+	}
+}
+
+// reOneTime is what differs between two answers of the same page.
+var reOneTime = regexp.MustCompile(`(name="(?:csrf|challenge)" value=)"[^"]*"`)
+
+// TestLook_OneMarkup is TESTING.md 421: a page is the same in both styles
+// except the attribute of the style, so that a style is rules of the
+// style sheet only and changes with the next answer.
+func TestLook_OneMarkup(t *testing.T) {
+	t.Parallel()
+	for _, lang := range []string{"en", "uk"} {
+		pages := 0
+		same := func(e *env, paths ...string) {
+			t.Helper()
+			for _, path := range paths {
+				var body [2]string
+				for i, style := range core.PageStyles {
+					e.setInfo(func(i *core.PortalInfo) { i.Style, i.Color, i.Background = style, "pine", "deep" })
+					r := e.get(path)
+					tag := reBody.FindString(r.body)
+					if r.Code != http.StatusOK || strings.Count(tag, `data-style="`+style+`" data-color="pine" data-background="deep"`) != 1 {
+						t.Fatalf("%s, %s, %s: %d, %s", lang, path, style, r.Code, tag)
+					}
+					body[i] = reOneTime.ReplaceAllString(strings.Replace(r.body, `data-style="`+style+`"`, "", 1), "$1")
+				}
+				if body[0] != body[1] {
+					t.Errorf("%s: %s differs in the styles:\n%s\n%s", lang, path, body[0], body[1])
+				}
+				pages++
+			}
+		}
+		same(noticeEnv(t, lang), pathSignIn, pathNotice)
+		e := newEnv(t)
+		e.lang = langHeader[lang]
+		same(e, pathSignIn, pathLink, pathAppLink)
+		e.core.account.TOTP = true
+		e.post(pathSignIn, signInForm(testUser, testPassword))
+		same(e, pathCode)
+		e.act(pathCode, otpForm(testCode))
+		withApps(e)
+		ownEntry(e)
+		same(e, pathHome, pathChange, pathDetails, pathKeyNew, pathAppPasswordNew+"?profile=chat", pathAppPasswordNew+"?profile=mail", pathAppPasswordRevoke+"?profile=chat")
+		withRequests(e, requestOne, requestTwo)
+		same(e, pathApprove)
+		if pages != 14 {
+			t.Errorf("%d pages", pages)
+		}
 	}
 }

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.76.0]
+- Stage 37f, part 3: a second style of the user page (SPEC §40.2, §40.3, `docs/portal-look.md`). `[web.portal] style = "glass"` gives cards of frosted glass on a wall of the chosen colour, with the label inside the field; `plain` stays the default. The style is chosen in the settings of the console, where each value has a sample, or with `aldapctl settings set`, and applies without a restart. The pages, the texts, the order of the fields and the work without scripts are the same in both styles.
+- With `glass` every colour has one wall of its own, so `background` has no effect; it is kept and works again after the return to `plain`.
+- A card of glass is opaque in a browser that cannot blur what is behind it, and when the system of the person asks for less transparency or more contrast; with more contrast the fields and the buttons have a visible border.
+- `scripts/check-web-compat.sh` finds a `backdrop-filter` without its `-webkit-` form and one with a CSS variable in the value.
+- API: `style` of the settings and of `portal/info` may be `glass`. A web container of an older version shows `plain` then.
+
 ## [0.75.0]
 - Stage 37f, part 2: the texts about passwords and names on the user page and at the sign-in to the console (SPEC §40.4, §40.5). The password of the directory has one name everywhere, chosen in the settings: `[web.portal] directory_password_name` is `work` («work password», the default), `computer`, `mail`, `computer_mail`, `remote_desktop`, `vpn` or `wifi`. The password a person creates on the page is «the password you created here»; the console calls it the password of the user page.
 - The hint under the password at the sign-in says which password the page takes now. The banner of the transition period above the form is gone.

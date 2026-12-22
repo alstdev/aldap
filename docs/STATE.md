@@ -2,6 +2,15 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 37f, частина 3: стиль `glass`, версія 0.76.0 (2026-12-22); етап 37f завершено
+- `[web.portal] style` приймає `plain` і `glass`; у консолі поле «Стиль» зі зразками. Списки — `internal/config/validate.go` і `internal/web/core/panel.go` (`PageStyles`).
+- `aldap.css`: частина «Glass» у розділі «User page»; кольори — змінні `--gl-*`, `--gd-*` за таблицями `docs/portal-look.md`. Розмітки сторінок стиль не чіпає (`TestLook_OneMarkup`).
+- Розмиття — лише всередині `@supports`, значеннями в самому правилі; суцільна картка — основа. `scripts/check-web-compat.sh` стереже `-webkit-` і змінні CSS.
+- `internal/web/ui/glass_test.go` рахує контраст шар за шаром (тло, тінь, скло, заливка); новий текст на новій заливці додавати й туди.
+- Тести: `TestLook_Glass*`, `TestBrowser_Glass*`, `TestSettings_Look`, `TestStage37f_Look`.
+- Не перевірено: Safari на iPhone і Mac, Firefox, Chrome 109, слабкий комп'ютер — кроки G1–G8 у `docs/web.md`.
+- Далі: Stage 38 — аудит безпеки окремою сесією.
+
 ## Stage 37f, частина 2: назви паролів і підказки, версія 0.75.0 (2026-12-22)
 - Ключі `[web.portal] directory_password_name` (сім назв, дефолт `work`), `username_hint`, `username_hint_text`: списки й перевірки в `internal/config/validate.go`, сховище — `internal/vault/page.go`.
 - Назви стоять у `[password_name]` каталогів у чотирьох формах; `ui.Catalog.NamePassword` сам підставляє `{password}`, `{password_start}`, `{password_of}`, `{password_with}`. Новий текст із назвою пароля пише ці заповнювачі, а не слова.

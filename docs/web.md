@@ -567,10 +567,18 @@ page, and on the steps of the sign-in to the sign-in page.
 ### Look of the user page
 
 `[web.portal] style`, `color` and `background` choose the look from ready values (SPEC §40,
-`docs/portal-look.md`): 13 colours and 9 backgrounds, each with a light and a dark form. The
-default is `plain`, `blue`, `soft`.
+`docs/portal-look.md`): 2 styles, 13 colours and 9 backgrounds, each with a light and a dark form.
+The default is `plain`, `blue`, `soft`.
 
-- An administrator changes the colour and the background in the settings of the panel (group
+- `plain` («Plain») has flat cards on the chosen background. `glass` («Glass») has cards of frosted
+  glass on a wall of the chosen colour, with the label of a field inside it. The pages, the texts and
+  the order of the fields are the same.
+- `background` has an effect with `plain` only. With `glass` it is kept and works again after the
+  return to `plain`; `aldap check` says nothing about it.
+- In `glass` a card is opaque when the browser cannot blur what is behind it, and when the system of
+  the person asks for less transparency or more contrast; with more contrast the fields and the
+  buttons also have a visible border.
+- An administrator changes the style, the colour and the background in the settings of the panel (group
   `portal` of `[web.admin] console_edit`), where each value has a sample, or with
   `aldapctl settings set`. The page follows within half a minute, without a restart. In `proxy`
   the group works when the mode has a user page.
@@ -1179,7 +1187,9 @@ ownership of files: `docs/podman.md`.
 Supported browsers and the features the pages must not use are in SPEC §20.6.
 `scripts/check-web-compat.sh` (`make web-compat`, a step of CI) fails when the stylesheet, the
 script or a template uses a forbidden feature, an inline script or style, a resource of another
-site, or when there is more than one stylesheet or script. `scripts/check-web-compat.sh --self-test`
+site, or when there is more than one stylesheet or script. A `backdrop-filter` needs the same value
+in the `-webkit-` form in its rule, for Safari before 18, and no CSS variable in the value, which
+Safari 18 ignores. `scripts/check-web-compat.sh --self-test`
 checks the script itself against a sample of every forbidden feature.
 
 ### Checklist
@@ -1210,6 +1220,21 @@ administrator. Every step is done in English and in Ukrainian, at a window width
 | 16 | Leave a page of the panel open for longer than `session_proof` (by default 5 minutes), then open another page. | The page opens; the session cookie has changed. |
 | 17 | Put the computer to sleep for longer than `session_proof`, then wake it and open a page. | The sign-in page with «Your session has ended». |
 
+The style `glass` of the user page (`[web.portal] style = "glass"`) is checked by hand in Safari on an
+iPhone and on a Mac, Safari 18 among them, in Firefox, in Chrome 109 and on a slow computer, in both
+themes:
+
+| № | Step | Expected |
+|---|---|---|
+| G1 | Open the sign-in page and the account page. | The wall shows through the cards, blurred. In no browser is a card a clear pane without a blur. |
+| G2 | On a phone scroll the account page to the end and back, with a pull past both ends. | The wall stands still; no white or black stripe shows under the bars of the browser when they fold and unfold. |
+| G3 | Press the user name, type a letter, delete it, leave the field. | The label moves up and becomes small, stays there while there is a text or the focus, and returns to the middle. It never covers the text. |
+| G4 | Let the password manager of the browser fill the name and the password. | Both labels are small and at the top as soon as the fields are filled, before any press. |
+| G5 | On a phone press the lowest field of «Changing the password». | The field and its hint are above the keyboard. |
+| G6 | Turn on «Reduce Transparency», then «Increase Contrast» in the system. | The cards become opaque; with more contrast the fields, the groups of rows and the secondary buttons have a border. |
+| G7 | On a slow computer scroll the account page and open the menu. | No jerks; the open menu is opaque. |
+| G8 | Repeat G1 and G3 with the style `plain`. | Flat cards on the chosen background; the labels stand above the fields. |
+
 State of the checks:
 
 | Browser | How | Result |
@@ -1224,10 +1249,12 @@ State of the checks:
 | current Chromium, session of the console | `make browser`: steps 10, 14 and 16 by a script, a refused signature, a cookie carried to another profile, a browser without IndexedDB | passed |
 | current Chromium, session of the user page | `make browser`: the cookie of every page, the signed password of an application, a double click, a cookie carried to another profile, no scripts, a browser without IndexedDB, with a faulty and with a silent one | passed |
 | current Chromium, look of the user page | `make browser`: the contrast of every text inside a card and on a button, the size of the buttons and fields and no horizontal scrolling on every page; five looks, both themes, widths 1440 and 390; names of the organisation of 128 characters at 320; the strap on both steps of the sign-in only; the dark theme of the system and of the person are the same; with forced colours the borders stay. The contrast of every colour with every background is counted from the style sheet in every test run | passed |
+| current Chromium, style `glass` of the user page | `make browser`: the place of the label in an empty, focused, filled and autofilled field and after a refused sign-in; the opaque card with less transparency, more contrast, forced colours and without `backdrop-filter`; the wall under a scrolled page with ten applications at 390; the open menu; the same order of Tab, names and hints as in `plain`; a focused field in sight with its hint in a low window. The contrast of every colour is counted layer by layer from the style sheet in every test run | passed |
 | current Chromium, requests to confirm a sign-in | `make browser`: a request that appears on the open page, the three answers, a second tab, a press right after a renewal, an expired request, the link with the identifier, notifications, no scripts | passed |
 | Chrome 109 | by hand | not checked: this version is not available where the project is built |
 | Firefox 115 | by hand | not checked: this version is not available where the project is built |
 | Safari 16 | by hand | not checked |
+| style `glass`, steps G1–G8: Safari on an iPhone and on a Mac, Firefox, Chrome 109, a slow computer | by hand | not checked: none of them is available where the project is built |
 
 Chrome 109, Firefox 115 and Safari 16 keep a key that cannot be exported in IndexedDB according
 to the bug trackers of the browsers, without a check by hand (`docs/DECISIONS.md`,

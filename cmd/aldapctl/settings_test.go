@@ -239,6 +239,13 @@ func TestSettings_PageLook(t *testing.T) {
 	if o := f.last.Page; o == nil || o.SubtitleUK == nil || *o.SubtitleUK != "Вхід" || o.Color == nil || *o.Color != "pine" || o.Background == nil || *o.Background != "dawn" || o.Style != nil {
 		t.Fatalf("request: %+v", f.last)
 	}
+	run(0, "settings", "set", "--set", "web.portal.style=glass", "--yes")
+	if o := f.last.Page; o == nil || o.Style == nil || *o.Style != "glass" || o.Background == nil || *o.Background != "dawn" {
+		t.Errorf("the style: %+v", o)
+	}
+	if out := run(exitError, "settings", "set", "--set", "web.portal.style=round", "--yes"); !strings.Contains(out.stderr, "style must be one of plain, glass") {
+		t.Errorf("a refused style: %s", out.stderr)
+	}
 	if out := run(exitError, "settings", "set", "--set", "web.portal.color=red", "--yes"); !strings.Contains(out.stderr, "color must be one of blue, pine") {
 		t.Errorf("a refused value: %s", out.stderr)
 	}

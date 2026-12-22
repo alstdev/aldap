@@ -11,6 +11,9 @@
 #   - forbidden features: light-dark(), :has(), popover, :user-invalid,
 #     CSS nesting, oklch(), color-mix(), @scope, anchor positioning,
 #     View Transitions;
+#   - backdrop-filter without the same -webkit- form in the same rule
+#     (Safari before 18) or with a custom property in the value, which
+#     Safari 18 ignores;
 #   - one stylesheet and one script file;
 #   - no inline script, style or event handler in a template, no resource
 #     of another site, no @import.
@@ -88,6 +91,43 @@ css_nesting() {
     }'
 }
 
+# css_blur FILE reports a backdrop-filter that some of the browsers would
+# not draw: without the same -webkit- form in its rule, or with a custom
+# property in the value.
+css_blur() {
+  strip_comments "$1" css | awk -v file="$1" '
+    function declaration(    name, value, i) {
+      i = index(text, ":")
+      name = tolower(substr(text, 1, i - 1))
+      value = tolower(substr(text, i + 1))
+      gsub(/[[:space:]]/, "", name)
+      gsub(/[[:space:]]+/, " ", value)
+      sub(/^ /, "", value)
+      sub(/ $/, "", value)
+      if (name == "backdrop-filter" || name == "-webkit-backdrop-filter") {
+        if (value ~ /var *\(/) printf "%s:%d: backdrop-filter with a variable: %s\n", file, NR, substr(value, 1, 100)
+        if (name == "backdrop-filter") { plain = value; line = NR } else { webkit = value }
+      }
+      text = ""
+    }
+    {
+      n = length($0)
+      for (i = 1; i <= n; i++) {
+        c = substr($0, i, 1)
+        if (quote != "") { if (c == quote) quote = ""; continue }
+        if (c == "\"" || c == "\047") { quote = c; continue }
+        if (c == "{") { text = plain = webkit = ""; continue }
+        if (c == ";" || c == "}") declaration()
+        else text = text c
+        if (c == "}") {
+          if (plain != "" && plain != webkit) printf "%s:%d: backdrop-filter without -webkit-: %s\n", file, line, substr(plain, 1, 100)
+          plain = webkit = ""
+        }
+      }
+      text = text " "
+    }'
+}
+
 check_dir() {
   local dir="$1" file
   local -a css=() js=() html=()
@@ -123,6 +163,7 @@ check_dir() {
     report "$file" css '@import' '@import'
     report "$file" css 'resource of another site' 'url[[:space:]]*\([[:space:]]*["'\'']?[[:space:]]*(https?:)?//'
     css_nesting "$file"
+    css_blur "$file"
   done
   for file in ${js[@]+"${js[@]}"}; do
     report "$file" js ':has()' ':has[[:space:]]*\('
@@ -183,7 +224,13 @@ self_test() {
 @media (prefers-color-scheme:dark){:root{--bg:#000}}
 @container (min-width:40em){.a{display:grid;gap:8px}}
 @supports (display:grid){@media (min-width:40em){.b>a:not([href]){color:var(--bg)}}}
-.c::after{content:"{ & }"}'
+.c::after{content:"{ & }"}
+@supports ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){
+.d{
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px)
+}
+}'
   local ok_js='// a comment about popover
 document.addEventListener("click", function (e) { var d = e.target.closest("details"); if (d) { d.open = false; } });'
   local ok_html='<!-- style="x" onclick= in a comment -->
@@ -208,6 +255,11 @@ document.addEventListener("click", function (e) { var d = e.target.closest("deta
     'anchor positioning|.a{top:anchor(bottom)}'
     'View Transitions|::view-transition-old(root){animation:none}'
     'View Transitions|@view-transition{navigation:auto}'
+    'backdrop-filter without -webkit-|.a{backdrop-filter:blur(4px)}'
+    'backdrop-filter without -webkit-|.a{backdrop-filter:blur(4px)}.b{-webkit-backdrop-filter:blur(4px)}'
+    'backdrop-filter without -webkit-|.a{-webkit-backdrop-filter:blur(2px);color:red;backdrop-filter:blur(4px)}'
+    'backdrop-filter with a variable|.a{-webkit-backdrop-filter:blur(var(--b));backdrop-filter:blur(var(--b))}'
+    'backdrop-filter with a variable|.a{-webkit-backdrop-filter:var(--b);backdrop-filter:blur(4px)}'
     'CSS nesting|.a{color:red;.b{color:blue}}'
     'CSS nesting|.a{&:hover{color:blue}}'
     'CSS nesting|@media (min-width:1px){.a{b{color:blue}}}'
@@ -270,7 +322,7 @@ case "${1:-}" in
     self_test
     ;;
   -h | --help)
-    sed -n '2,18p' "$0"
+    sed -n '2,21p' "$0"
     ;;
   -*)
     echo "usage: $0 [DIR | --self-test]" >&2

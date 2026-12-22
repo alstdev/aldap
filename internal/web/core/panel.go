@@ -416,11 +416,18 @@ const (
 	PagePasswordDirectory = "directory"
 )
 
+// The styles of the user page (UserPageSettings.Style): PageStylePlain is
+// flat cards, PageStyleGlass cards of frosted glass.
+const (
+	PageStylePlain = "plain"
+	PageStyleGlass = "glass"
+)
+
 // PageStyles, PageColors and PageBackgrounds are the values of the look of the user
 // page (UserPageSettings.Style, Color, Background) in the order the console
 // offers them; the first is the default.
 var (
-	PageStyles = []string{"plain"}
+	PageStyles = []string{PageStylePlain, PageStyleGlass}
 	PageColors = []string{"blue", "pine", "grass", "graphite", "ocean", "violet", "plum", "copper", "amber", "olive", "night", "azure", "coffee"}
 	// PasswordNames and UsernameHints are the values of
 	// DirectoryPasswordName and UsernameHint in that order; the first name

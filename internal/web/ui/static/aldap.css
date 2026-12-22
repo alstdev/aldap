@@ -492,6 +492,102 @@ html[data-theme="dark"] .look{--bg:#000000;--surface:#1c1c1e;--fill:#2c2c2f;--li
 .portal .gen-kind[aria-pressed="true"]{font-weight:600;color:var(--text);background:var(--surface);border-color:var(--field)}
 .portal .qr{border-radius:14px}
 
+/* Glass (docs/portal-look.md, «Glass»): cards that let the wall through.
+   The values of the blur stand in the rule itself: Safari 18 does not
+   blur with a custom property. The opaque card is the base, the glass
+   comes only where the browser can blur. */
+.look[data-style="glass"]{--w1:var(--gl-1);--w2:var(--gl-2);--w3:var(--gl-3);--w4:var(--gl-4);--top:var(--gl-top);--low:var(--gl-low);--ink:var(--gl-ink);--quiet:var(--gl-quiet);--far:var(--gl-far);--s:var(--gl-s);--surface:rgb(var(--gl-s));--near:.80;--thin:.50;--fill:rgba(255,255,255,.78);--fill-on:#ffffff;--fill-low:rgba(255,255,255,.42);--rim:rgba(var(--gl-l),.10);--line:rgba(var(--gl-l),.13);--slot:rgba(var(--gl-l),.28);--edge-top:rgba(255,255,255,.95);--edge:rgba(255,255,255,.55);--shade:rgba(var(--gl-d),.38);--second:var(--accent);--ok:#07592f;--bad:#a3211a;--field:#86868b}
+@media (prefers-color-scheme:dark){
+html:not([data-theme="light"]) .look[data-style="glass"]{--w1:var(--gd-1);--w2:var(--gd-2);--w3:var(--gd-3);--w4:var(--gd-4);--top:var(--gd-base);--low:var(--gd-base);--ink:var(--gd-ink);--quiet:var(--gd-quiet);--far:var(--gd-far);--s:var(--gd-s);--surface:rgb(var(--gd-s));--near:.78;--thin:.48;--fill:rgba(255,255,255,.11);--fill-on:rgba(255,255,255,.18);--fill-low:rgba(255,255,255,.07);--rim:rgba(255,255,255,.10);--line:rgba(255,255,255,.13);--slot:rgba(0,0,0,.55);--edge-top:rgba(255,255,255,.38);--edge:rgba(255,255,255,.14);--shade:rgba(0,0,0,.60);--second:var(--gd-ink);--ok:#7fe0ae;--bad:#ffbdb7;--field:#94949b}
+}
+html[data-theme="dark"] .look[data-style="glass"]{--w1:var(--gd-1);--w2:var(--gd-2);--w3:var(--gd-3);--w4:var(--gd-4);--top:var(--gd-base);--low:var(--gd-base);--ink:var(--gd-ink);--quiet:var(--gd-quiet);--far:var(--gd-far);--s:var(--gd-s);--surface:rgb(var(--gd-s));--near:.78;--thin:.48;--fill:rgba(255,255,255,.11);--fill-on:rgba(255,255,255,.18);--fill-low:rgba(255,255,255,.07);--rim:rgba(255,255,255,.10);--line:rgba(255,255,255,.13);--slot:rgba(0,0,0,.55);--edge-top:rgba(255,255,255,.38);--edge:rgba(255,255,255,.14);--shade:rgba(0,0,0,.60);--second:var(--gd-ink);--ok:#7fe0ae;--bad:#ffbdb7;--field:#94949b}
+.look[data-style="glass"][data-color="blue"]{--gl-1:#c3d1ee;--gl-2:#d7d6ec;--gl-3:#d3e3f0;--gl-4:#d8ddf1;--gl-top:#eff4fd;--gl-low:#e8effc;--gl-ink:#10182e;--gl-quiet:#3a4560;--gl-far:#1e2943;--gl-s:247, 249, 255;--gl-d:37, 62, 126;--gl-l:28, 47, 95;--gd-1:#2e3a53;--gd-2:#2e2c42;--gd-3:#22313c;--gd-4:#262a3b;--gd-base:#090e19;--gd-ink:#f5f7ff;--gd-quiet:#c3cce4;--gd-far:#e1e7f6;--gd-s:17, 23, 46}
+.look[data-style="glass"][data-color="pine"]{--gl-1:#bfd8cc;--gl-2:#c9dddb;--gl-3:#dae4d9;--gl-4:#d1e3dd;--gl-top:#eef6f2;--gl-low:#e6f2ec;--gl-ink:#122b24;--gl-quiet:#39564e;--gl-far:#1e4338;--gl-s:247, 255, 252;--gl-d:37, 126, 101;--gl-l:28, 95, 76;--gd-1:#294036;--gd-2:#1e3432;--gd-3:#293228;--gd-4:#202f2b;--gd-base:#07110c;--gd-ink:#f5fefc;--gd-quiet:#cae2db;--gd-far:#e1f6f0;--gd-s:18, 48, 40}
+.look[data-style="glass"][data-color="grass"]{--gl-1:#c5d7c3;--gl-2:#caded5;--gl-3:#dee3d4;--gl-4:#d4e2d7;--gl-top:#f0f5ef;--gl-low:#e9f1e8;--gl-ink:#142b12;--gl-quiet:#3c5639;--gl-far:#22431e;--gl-s:248, 255, 247;--gl-d:46, 126, 37;--gl-l:35, 95, 28;--gd-1:#303f2e;--gd-2:#20342c;--gd-3:#2d3124;--gd-4:#232f26;--gd-base:#0a1009;--gd-ink:#f6fef5;--gd-quiet:#cde2ca;--gd-far:#e4f6e1;--gd-s:21, 48, 18}
+.look[data-style="glass"][data-color="graphite"]{--gl-1:#cfd1d5;--gl-2:#d8d8db;--gl-3:#dfe1e2;--gl-4:#dddee0;--gl-top:#f3f3f4;--gl-low:#edeef0;--gl-ink:#1b1d22;--gl-quiet:#43464c;--gl-far:#2b2e36;--gl-s:250, 250, 251;--gl-d:74, 79, 89;--gl-l:56, 59, 67;--gd-1:#393a3e;--gd-2:#2f2f31;--gd-3:#2d2f31;--gd-4:#2b2b2d;--gd-base:#0e0e10;--gd-ink:#f9fafb;--gd-quiet:#d4d5d8;--gd-far:#e9ebef;--gd-s:31, 32, 36}
+.look[data-style="glass"][data-color="ocean"]{--gl-1:#b9d7de;--gl-2:#cadbe6;--gl-3:#d3e5e3;--gl-4:#d0e2e8;--gl-top:#ecf5f7;--gl-low:#e4f1f4;--gl-ink:#12272b;--gl-quiet:#395156;--gl-far:#1e3d43;--gl-s:247, 253, 255;--gl-d:37, 112, 126;--gl-l:28, 84, 95;--gd-1:#234045;--gd-2:#20323c;--gd-3:#223331;--gd-4:#1e2e34;--gd-base:#051013;--gd-ink:#f5fdfe;--gd-quiet:#cadee2;--gd-far:#e1f3f6;--gd-s:18, 43, 48}
+.look[data-style="glass"][data-color="violet"]{--gl-1:#d0cdea;--gl-2:#dfd3e6;--gl-3:#dae0f0;--gl-4:#e0dbed;--gl-top:#f3f2fb;--gl-low:#eeedfa;--gl-ink:#18122b;--gl-quiet:#403956;--gl-far:#261e43;--gl-s:249, 247, 255;--gl-d:57, 37, 126;--gl-l:43, 28, 95;--gd-1:#3a374f;--gd-2:#362a3c;--gd-3:#292f3c;--gd-4:#2d2837;--gd-base:#0e0d17;--gd-ink:#f7f5fe;--gd-quiet:#d0cae2;--gd-far:#e6e1f6;--gd-s:25, 18, 48}
+.look[data-style="glass"][data-color="plum"]{--gl-1:#e2c9d6;--gl-2:#e7d2d5;--gl-3:#e7dce8;--gl-4:#ead9df;--gl-top:#f9f1f5;--gl-low:#f7ebf1;--gl-ink:#2b1222;--gl-quiet:#56394b;--gl-far:#431e35;--gl-s:255, 247, 252;--gl-d:126, 37, 94;--gl-l:95, 28, 70;--gd-1:#48333f;--gd-2:#3d292c;--gd-3:#352b36;--gd-4:#35272c;--gd-base:#140b10;--gd-ink:#fef5fb;--gd-quiet:#e2cad9;--gd-far:#f6e1ef;--gd-s:48, 18, 37}
+.look[data-style="glass"][data-color="copper"]{--gl-1:#e5cbbe;--gl-2:#e3d6c7;--gl-3:#eedcd9;--gl-4:#eadbd0;--gl-top:#faf1ed;--gl-low:#f8ece5;--gl-ink:#2b1b12;--gl-quiet:#564439;--gl-far:#432b1e;--gl-s:255, 250, 247;--gl-d:126, 69, 37;--gl-l:95, 52, 28;--gd-1:#4b3529;--gd-2:#392d1d;--gd-3:#3a2b29;--gd-4:#35281f;--gd-base:#150c07;--gd-ink:#fef9f5;--gd-quiet:#e2d3ca;--gd-far:#f6e9e1;--gd-s:48, 29, 18}
+.look[data-style="glass"][data-color="amber"]{--gl-1:#ddcfb8;--gl-2:#dbd9c7;--gl-3:#ecddd3;--gl-4:#e4dece;--gl-top:#f7f3ec;--gl-low:#f4eee3;--gl-ink:#2b2212;--gl-quiet:#564c39;--gl-far:#43361e;--gl-s:255, 252, 247;--gl-d:126, 95, 37;--gl-l:95, 71, 28;--gd-1:#453823;--gd-2:#32301d;--gd-3:#382c23;--gd-4:#302b1d;--gd-base:#130d05;--gd-ink:#fefbf5;--gd-quiet:#e2daca;--gd-far:#f6efe1;--gd-s:48, 38, 18}
+.look[data-style="glass"][data-color="olive"]{--gl-1:#d0d4be;--gl-2:#d1dccf;--gl-3:#e4e0d4;--gl-4:#dbe0d3;--gl-top:#f3f4ee;--gl-low:#eef0e6;--gl-ink:#272b12;--gl-quiet:#505639;--gl-far:#3c431e;--gl-s:253, 255, 247;--gl-d:110, 126, 37;--gl-l:82, 95, 28;--gd-1:#393d2a;--gd-2:#283226;--gd-3:#322f24;--gd-4:#292d22;--gd-base:#0e0f07;--gd-ink:#fdfef5;--gd-quiet:#dee2ca;--gd-far:#f2f6e1;--gd-s:43, 48, 18}
+.look[data-style="glass"][data-color="night"]{--gl-1:#c9d1e4;--gl-2:#d8d6e5;--gl-3:#d8e2eb;--gl-4:#dbddea;--gl-top:#f1f3f9;--gl-low:#ebeef7;--gl-ink:#12192b;--gl-quiet:#394256;--gl-far:#1e2943;--gl-s:247, 249, 255;--gl-d:37, 63, 126;--gl-l:28, 47, 95;--gd-1:#343a4a;--gd-2:#2f2d3b;--gd-3:#283038;--gd-4:#292b35;--gd-base:#0b0e15;--gd-ink:#f5f8fe;--gd-quiet:#cad1e2;--gd-far:#e1e8f6;--gd-s:18, 27, 48}
+.look[data-style="glass"][data-color="azure"]{--gl-1:#bcd5e7;--gl-2:#cfd9eb;--gl-3:#d1e4ea;--gl-4:#d3e0ee;--gl-top:#edf5fb;--gl-low:#e5f0f9;--gl-ink:#12222b;--gl-quiet:#394b56;--gl-far:#1e3543;--gl-s:247, 252, 255;--gl-d:37, 92, 126;--gl-l:28, 69, 95;--gd-1:#263d4e;--gd-2:#262f40;--gd-3:#213237;--gd-4:#212c38;--gd-base:#061016;--gd-ink:#f5fbfe;--gd-quiet:#cad9e2;--gd-far:#e1eef6;--gd-s:18, 37, 48}
+.look[data-style="glass"][data-color="coffee"]{--gl-1:#dccec5;--gl-2:#ddd7ce;--gl-3:#e8dedc;--gl-4:#e4dcd6;--gl-top:#f7f2f0;--gl-low:#f4ede9;--gl-ink:#2b1b12;--gl-quiet:#564339;--gl-far:#432b1e;--gl-s:255, 249, 247;--gl-d:126, 68, 37;--gl-l:95, 51, 28;--gd-1:#443830;--gd-2:#342e25;--gd-3:#352d2b;--gd-4:#302a24;--gd-base:#120d0a;--gd-ink:#fef9f5;--gd-quiet:#e2d3ca;--gd-far:#f6e9e1;--gd-s:48, 29, 18}
+.portal[data-style="glass"]{--text:var(--ink);--muted:var(--far);--link:var(--ink);--ring:var(--ink);--strap:var(--accent);--plain:var(--fill);background:var(--low)}
+.portal[data-style="glass"]::before{content:"";position:fixed;z-index:-1;top:0;right:0;left:0;height:100vh;min-height:100%;background:radial-gradient(75% 33% at 7% 20%, var(--w1), transparent 100%), radial-gradient(75% 35% at 100% 35%, var(--w2), transparent 100%), radial-gradient(80% 35% at 0% 77%, var(--w3), transparent 100%), radial-gradient(80% 33% at 97% 90%, var(--w4), transparent 100%), linear-gradient(180deg, var(--top), var(--low));pointer-events:none}
+.sample-page[data-style="glass"]{background:radial-gradient(75% 33% at 7% 20%, var(--w1), transparent 100%), radial-gradient(75% 35% at 100% 35%, var(--w2), transparent 100%), radial-gradient(80% 35% at 0% 77%, var(--w3), transparent 100%), radial-gradient(80% 33% at 97% 90%, var(--w4), transparent 100%), linear-gradient(180deg, var(--top), var(--low))}
+.sample-page[data-style]::after{content:"";position:absolute;top:60px;left:90px;width:300px;height:200px;background:var(--surface);border-radius:44px}
+.sample-page[data-style="glass"]::after{background:radial-gradient(115% 80% at 50% 52%,rgba(var(--s),var(--near)) 35%,rgba(var(--s),var(--thin)) 100%);box-shadow:inset 0 5px 0 var(--edge-top),inset 0 0 0 5px var(--edge),0 24px 60px -16px var(--shade)}
+@media (min-width:640px){
+.portal[data-style="glass"]::before{background:radial-gradient(44% 62% at 7% 20%, var(--w1), transparent 100%), radial-gradient(40% 64% at 100% 35%, var(--w2), transparent 100%), radial-gradient(42% 60% at 0% 77%, var(--w3), transparent 100%), radial-gradient(44% 58% at 97% 90%, var(--w4), transparent 100%), linear-gradient(180deg, var(--top), var(--low))}
+}
+.portal[data-style="glass"] .column-card,.portal[data-style="glass"] .rows,.portal[data-style="glass"] .panel{--link:var(--ink);--plain:var(--fill);background:var(--surface);box-shadow:inset 0 1px 0 var(--edge-top),inset 0 0 0 1px var(--edge),0 24px 60px -16px var(--shade)}
+@supports ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){
+.portal[data-style="glass"] .column-card,.portal[data-style="glass"] .rows,.portal[data-style="glass"] .panel{background:radial-gradient(115% 80% at 50% 52%,rgba(var(--s),var(--near)) 35%,rgba(var(--s),var(--thin)) 100%);-webkit-backdrop-filter:blur(28px) saturate(115%);backdrop-filter:blur(28px) saturate(115%)}
+}
+@media (prefers-reduced-transparency:reduce){
+.portal[data-style="glass"] .column-card,.portal[data-style="glass"] .rows,.portal[data-style="glass"] .panel{background:var(--surface);-webkit-backdrop-filter:none;backdrop-filter:none}
+}
+@media (prefers-contrast:more){
+.portal[data-style="glass"] .column-card,.portal[data-style="glass"] .rows,.portal[data-style="glass"] .panel{background:var(--surface);-webkit-backdrop-filter:none;backdrop-filter:none}
+}
+
+.portal[data-style="glass"] .column-card{gap:16px;padding:28px 16px 16px;border-radius:34px}
+.portal[data-style="glass"].sign-in .column-card{padding-top:46px}
+.portal[data-style="glass"] .single-form,.portal[data-style="glass"] .card-form{gap:16px}
+.portal[data-style="glass"] .rows{padding:0 16px;border-radius:26px}
+.portal[data-style="glass"] .panel{padding:16px;border-radius:26px}
+.portal[data-style="glass"] .menu>summary{background:var(--fill);border-color:var(--rim)}
+.portal[data-style="glass"] .menu-panel{--link:var(--ink);background:var(--surface);border-color:var(--line)}
+
+/* Plates on a surface: a fill without a blur of its own. */
+.portal[data-style="glass"] .note,.portal[data-style="glass"] .tip,.portal[data-style="glass"] .generated,.portal[data-style="glass"] .rules,.portal[data-style="glass"] .key-box,.portal[data-style="glass"] .column-card .panel{--link:var(--second);--plain:var(--fill-low);padding:16px;background:var(--fill);border:0;border-radius:18px;box-shadow:inset 0 0 0 1px var(--rim);-webkit-backdrop-filter:none;backdrop-filter:none}
+.portal[data-style="glass"].sign-in .note:not(.note-gap){position:relative;justify-content:center;gap:2px;min-height:60px;padding:10px 40px 10px 16px;background:var(--fill-low)}
+.portal[data-style="glass"].sign-in .note:not(.note-gap)>.link{order:-1;min-height:0;font-size:.9375rem;line-height:1.35;text-decoration:none}
+.portal[data-style="glass"].sign-in .note:not(.note-gap)>.link::after{content:"";position:absolute;top:0;right:0;bottom:0;left:0;border-radius:18px}
+.portal[data-style="glass"].sign-in .note:not(.note-gap)>.link:focus-visible{outline:0}
+.portal[data-style="glass"].sign-in .note:not(.note-gap)>.link:focus-visible::after{outline:2px solid var(--ring);outline-offset:2px}
+.portal[data-style="glass"].sign-in .note:not(.note-gap)>.hint{font-size:.8125rem;line-height:1.38}
+.portal[data-style="glass"].sign-in .note:not(.note-gap)::after{content:"";position:absolute;top:50%;right:20px;width:8px;height:8px;margin-top:-5px;border:solid var(--second);border-width:2px 2px 0 0;transform:rotate(45deg);pointer-events:none}
+
+/* Fields: the label lies in the field. It is large while the field is
+   empty and moves up when the field is filled or focused. */
+.portal[data-style="glass"] .input{min-height:60px;padding:20px 16px 0;font-size:1.0625rem;background:var(--fill);border:0;border-radius:18px;box-shadow:inset 0 0 0 1px var(--rim);scroll-margin:24px 0 104px}
+.portal[data-style="glass"] .input-eye{padding-right:56px}
+.portal[data-style="glass"] .input:focus{background:var(--fill-on);outline:2px solid var(--ring);outline-offset:-2px}
+.portal[data-style="glass"] .input[aria-invalid="true"]{box-shadow:inset 0 0 0 2px var(--bad)}
+.portal[data-style="glass"] .input-area{padding:6px 16px 14px;border-top:28px solid transparent;box-shadow:0 0 0 1px var(--rim)}
+.portal[data-style="glass"] .input-area[aria-invalid="true"]{box-shadow:0 0 0 2px var(--bad)}
+.portal[data-style="glass"] .input-code,.portal[data-style="glass"] .input-link{font-size:1.25rem}
+.portal[data-style="glass"] .input-key{font-size:.875rem}
+.portal[data-style="glass"] .field>.input,.portal[data-style="glass"] .field>.eye{grid-row:1}
+.portal[data-style="glass"] .field>.input~label{grid-row:1;grid-column:1;z-index:1;align-self:start;max-width:calc(100% - 32px);margin:0 16px;overflow:hidden;font-size:.8125rem;font-weight:500;line-height:18px;white-space:nowrap;text-overflow:ellipsis;color:var(--muted);transform:translateY(9px);pointer-events:none;transition:transform .15s,font-size .15s}
+.portal[data-style="glass"] .field>input.input:placeholder-shown:not(:focus)~label{font-size:1.0625rem;line-height:24px;transform:translateY(18px)}
+.portal[data-style="glass"] .field>.input-eye~label{max-width:calc(100% - 72px)}
+.portal[data-style="glass"] .field>input.input:autofill:not(:focus)~label{font-size:.8125rem;line-height:18px;transform:translateY(9px)}
+.portal[data-style="glass"] .field>input.input:-webkit-autofill:not(:focus)~label{font-size:.8125rem;line-height:18px;transform:translateY(9px)}
+.portal[data-style="glass"] .field>.input~.hint{grid-row:2;margin:7px 16px 0;font-size:.8125rem;line-height:1.38}
+.portal[data-style="glass"] .field>.input~.hint-after,.portal[data-style="glass"] .field>.input~.field-error,.portal[data-style="glass"] .field>.input~.got{grid-row:3;margin:7px 16px 0}
+.portal[data-style="glass"] .field>.input~.hint-after+.field-error{grid-row:4}
+@media (prefers-reduced-motion:reduce){
+.portal[data-style="glass"] .field>.input~label{transition:none}
+}
+
+.portal[data-style="glass"] .btn{min-height:54px;border-radius:18px}
+.portal[data-style="glass"] .btn-plain,.portal[data-style="glass"] .btn-outline{color:var(--second);background:var(--plain);box-shadow:inset 0 0 0 1px var(--rim)}
+.portal[data-style="glass"] .btn-plain{min-height:44px;font-size:.9375rem;font-weight:600;border-radius:14px}
+.portal[data-style="glass"] .btn-outline,.portal[data-style="glass"] .btn-plain.btn-wide{min-height:54px;font-size:1.0625rem;font-weight:600;border-radius:18px}
+.portal[data-style="glass"] .btn-danger{color:var(--bad)}
+.portal[data-style="glass"] .gen-kinds{gap:3px;padding:3px;border-radius:18px;box-shadow:inset 0 0 0 1px var(--rim)}
+.portal[data-style="glass"] .gen-kind{border-radius:15px}
+.portal[data-style="glass"] .gen-kind[aria-pressed="true"]{background:var(--fill-on)}
+.portal[data-style="glass"] .request:target{box-shadow:0 0 0 2px var(--ring)}
+@media (prefers-contrast:more){
+.portal[data-style="glass"] .input,.portal[data-style="glass"] .btn-plain,.portal[data-style="glass"] .btn-outline,.portal[data-style="glass"] .rows,.portal[data-style="glass"] .note,.portal[data-style="glass"] .gen-kinds{box-shadow:0 0 0 1px var(--field)}
+.portal[data-style="glass"] .input[aria-invalid="true"]{box-shadow:0 0 0 2px var(--bad)}
+}
+
 /* Samples of the look in the console */
 .sample{flex:none;display:inline-block;width:24px;height:24px;background:var(--accent);border-radius:50%;forced-color-adjust:none}
 .sample-wide{width:96px;height:64px;overflow:hidden;background:none;border:1px solid var(--line);border-radius:8px}
@@ -502,4 +598,8 @@ html[data-theme="dark"] .look{--bg:#000000;--surface:#1c1c1e;--fill:#2c2c2f;--li
 .portal.sign-in .column-card::before,.portal.sign-in .column-card::after{display:none}
 .portal .column-card,.portal .rows,.portal .panel{border:1px solid CanvasText}
 .portal .btn,.portal .btn-plain,.portal .btn-outline,.portal .menu>summary{border:1px solid ButtonText}
+.portal[data-style="glass"]::before{display:none}
+.portal[data-style="glass"] .column-card,.portal[data-style="glass"] .rows,.portal[data-style="glass"] .panel{background:Canvas;-webkit-backdrop-filter:none;backdrop-filter:none}
+.portal[data-style="glass"] .input{border:1px solid ButtonText}
+.portal[data-style="glass"] .input-area{border-top-width:28px}
 }

@@ -81,7 +81,7 @@ func TestValidate_WebRules(t *testing.T) {
 		{"portal_org_newline", "[web.portal]\norg_name = \"Example\\nOrg\"\n", "web.portal.org_name", "control characters"},
 		{"portal_subtitle_long", "[web.portal.subtitle]\nuk = \"" + strings.Repeat("x", 129) + "\"\n", "web.portal.subtitle.uk", "at most 128 characters"},
 		{"portal_subtitle_newline", "[web.portal.subtitle]\nen = \"Help\\ndesk\"\n", "web.portal.subtitle.en", "control characters"},
-		{"portal_style", "[web.portal]\nstyle = \"round\"\n", "web.portal.style", "is not one of plain"},
+		{"portal_style", "[web.portal]\nstyle = \"round\"\n", "web.portal.style", "is not one of plain, glass"},
 		{"portal_color", "[web.portal]\ncolor = \"#2457d6\"\n", "web.portal.color", "is not one of blue, pine, grass, graphite, ocean, violet, plum, copper, amber, olive, night, azure, coffee"},
 		{"portal_color_case", "[web.portal]\ncolor = \"Blue\"\n", "web.portal.color", "is not one of"},
 		{"portal_background", "[web.portal]\nbackground = \"\"\n", "web.portal.background", "is not one of soft, dawn, halo, aurora, sunset, diagonal, pearl, deep, flat"},
@@ -129,6 +129,14 @@ func TestValidate_WebAccepted(t *testing.T) {
 		c := mustLoad(t, "[web.portal]\nbase_url = \""+addr+"\"\n")
 		if rep := validate(c); hasIssuePrefix(rep.Errors, "web") || c.Web.Portal.BaseURL != addr {
 			t.Errorf("base_url %s: %v", addr, rep.Errors)
+		}
+	}
+	// The background has no effect with the style glass; it is kept and the
+	// check says nothing about it (SPEC §40.3, TESTING.md 421).
+	for _, background := range PortalBackgrounds {
+		c := mustLoad(t, "[web.portal]\nstyle = \"glass\"\nbackground = \""+background+"\"\n")
+		if rep := validate(c); hasIssuePrefix(rep.Errors, "web") || hasIssuePrefix(rep.Warnings, "web") || c.Web.Portal.Background != background {
+			t.Errorf("glass with the background %s: %v %v", background, rep.Errors, rep.Warnings)
 		}
 	}
 	if p := page.Web.Portal; p.SessionIdle.D() != 5*time.Minute || p.OrgName != "Example Org" || p.SupportContacts != "Help desk\nroom 12" || page.Vault.Generator.Kind != "chars" {

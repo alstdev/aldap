@@ -1603,7 +1603,7 @@ components:
       description: "web.portal.username_hint: the hint under the user name of the user page (SPEC §40.5)"
     PageStyle:
       type: string
-      enum: [plain]
+      enum: [plain, glass]
       description: "web.portal.style: the look of the user page (SPEC §40.3)"
     PageColor:
       type: string

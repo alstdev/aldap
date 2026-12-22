@@ -3314,6 +3314,12 @@ label = "Підзаголовок у шапці, англійською"
 hint = "Рядок під назвою організації на сторінці користувача. Порожньо — стандартний рядок."
 empty = "Стандартний рядок"
 
+[settings.page_style]
+label = "Стиль"
+hint = "Вигляд карток сторінки користувача."
+[settings.page_style.value]
+plain = "Звичайний"
+glass = "Скло"
 [settings.page_color]
 label = "Колір"
 hint = "Колір кнопок, посилань і тла сторінки користувача."
@@ -3333,7 +3339,7 @@ azure = "Лазур"
 coffee = "Кава"
 [settings.page_background]
 label = "Фон"
-hint = "Тло сторінки користувача в обраному кольорі."
+hint = "Тло сторінки користувача в обраному кольорі. Діє лише зі стилем «Звичайний»."
 [settings.page_background.value]
 soft = "Лагідний"
 dawn = "Світанок"
@@ -4042,9 +4048,9 @@ read_only = "Файл конфігурації не дозволяє консо�
 "web.admin.permit_max" = "Найдовший строк дії дозволу сервера, схваленого через aldapctl request approve, для однієї сесії консолі (1m-1h); з кінцем сесії він теж закінчується."
 "web.portal.session_idle" = "Сесія сторінки користувача завершується після такого часу бездіяльності (1m-1h)."
 "web.portal.session_max" = "Сесія сторінки користувача завершується через стільки часу після входу, незалежно від активності (до 24h)."
-"web.portal.style" = "Вигляд сторінки користувача: plain (рівні картки на лагідному тлі)."
+"web.portal.style" = "Вигляд сторінки користувача: plain (рівні картки на лагідному тлі) або glass (картки з матового скла на тлі обраного кольору)."
 "web.portal.color" = "Колір сторінки користувача: blue, pine, grass, graphite, ocean, violet, plum, copper, amber, olive, night, azure або coffee."
-"web.portal.background" = "Фон сторінки користувача в її кольорі: soft, dawn, halo, aurora, sunset, diagonal, pearl, deep або flat."
+"web.portal.background" = "Фон сторінки користувача в її кольорі: soft, dawn, halo, aurora, sunset, diagonal, pearl, deep або flat. Діє лише зі стилем plain."
 "web.portal.directory_password_name" = "Як сторінка користувача і консоль називають пароль каталогу: work (робочий пароль), computer (від компʼютера), mail (від робочої пошти), computer_mail (від компʼютера або робочої пошти), remote_desktop (від віддаленого робочого стола), vpn (від VPN) або wifi (від робочого Wi-Fi). У standalone не діє."
 "web.portal.username_hint" = "Підказка під іменем користувача на сторінці користувача: computer (те саме, що й для робочого компʼютера), support (імʼя, яке дала ІТ-підтримка), apps (те саме, що й в інших робочих застосунках), none (без підказки) або custom (власний текст). Порожнє: computer, якщо всі каталоги мають kind = ad, інакше support."
 "web.portal.username_hint_text.uk" = "Власна підказка під іменем користувача українською (один рядок, до 128 символів); лише з username_hint = custom, потрібні обидві мови. Її бачать усі ще до входу."

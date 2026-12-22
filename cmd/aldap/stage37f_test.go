@@ -34,6 +34,9 @@ func TestStage37f_Look(t *testing.T) {
 	if got := startPage(t, "").look(t); got != [3]string{"plain", "blue", "soft"} {
 		t.Fatalf("without the keys: %q", got)
 	}
+	if got := startPageWith(t, "", "style = \"glass\"\nbackground = \"dawn\"\n").look(t); got != [3]string{"glass", "blue", "dawn"} {
+		t.Fatalf("glass in the file: %q", got)
+	}
 	p := startPageWith(t, "", "color = \"pine\"\nbackground = \"dawn\"\n")
 	if got := p.look(t); got != [3]string{"plain", "pine", "dawn"} {
 		t.Fatalf("the values of the file: %q", got)
@@ -57,6 +60,20 @@ func TestStage37f_Look(t *testing.T) {
 			}
 		}
 	}
+	// The style glass keeps the background: it is there again with plain
+	// (TESTING.md 421).
+	for _, style := range []string{"glass", "plain"} {
+		status, body, s := set(&vault.PageOverride{Style: &style, Color: new("copper"), Background: new("deep")})
+		want(t, style, status, body, http.StatusOK, "")
+		if got := p.look(t); got != [3]string{style, "copper", "deep"} || s.Page.Effective.Style != style {
+			t.Fatalf("%s: the page has %q, settings %+v", style, got, s.Page)
+		}
+	}
+	waitFor(t, func() bool {
+		return len(p.events(events.SettingsChanged, func(e events.Record) bool {
+			return strings.Contains(fmt.Sprint(e.Data["keys"]), keyPageStyle)
+		})) > 0
+	})
 	waitFor(t, func() bool {
 		return len(p.events(events.SettingsChanged, func(e events.Record) bool {
 			keys := fmt.Sprint(e.Data["keys"])

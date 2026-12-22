@@ -888,6 +888,7 @@ RFC 6238: SHA-1, 6 цифр, крок 30 с, приймається поточн
 ### 20.6 Браузери
 - Підтримуються Chrome і Edge 109+, Firefox 115+, Safari 16+.
 - Заборонено в стилях і скриптах: `light-dark()`, `:has()`, атрибут `popover`, `:user-invalid`, вкладеність CSS, `oklch()`, `color-mix()`, `@scope`, anchor positioning, View Transitions. `scripts/check-web-compat.sh` перевіряє це в CI.
+- `backdrop-filter` — лише з такою самою формою `-webkit-` у тому ж правилі та без змінних CSS у значенні (§40.2); це перевіряє той самий скрипт.
 - Дозволено, зокрема: змінні CSS, `prefers-color-scheme`, `color-scheme`, flex і grid з `gap`, контейнерні запити, `<details>`, `<dialog>`.
 - Ручний чекліст для Chrome 109 і Firefox 115 — у `docs/web.md`.
 

@@ -34,7 +34,7 @@
 {{end}}</div>
 {{end}}</div>{{end}}
 
-{{define "setting-sample"}}{{if eq .Sample "color"}}<span class="look sample" data-color="{{.Color}}" aria-hidden="true"></span>{{else if .Sample}}<span class="sample sample-wide" aria-hidden="true"><span class="look sample-page" data-color="{{.Color}}" data-background="{{.Background}}"></span></span>{{end}}{{end}}
+{{define "setting-sample"}}{{if eq .Sample "color"}}<span class="look sample" data-color="{{.Color}}" aria-hidden="true"></span>{{else if .Sample}}<span class="sample sample-wide" aria-hidden="true"><span class="look sample-page"{{with .Style}} data-style="{{.}}"{{end}} data-color="{{.Color}}" data-background="{{.Background}}"></span></span>{{end}}{{end}}
 
 {{define "setting-origin"}}{{if .Origin}}<span class="small muted">{{.Origin}}</span>{{end}}{{end}}
 

@@ -3096,6 +3096,12 @@ label = "Subtitle in the header, English"
 hint = "The line under the name of the organization on the user page. Empty: the standard line."
 empty = "The standard line"
 
+[settings.page_style]
+label = "Style"
+hint = "The look of the cards of the user page."
+[settings.page_style.value]
+plain = "Plain"
+glass = "Glass"
 [settings.page_color]
 label = "Colour"
 hint = "The colour of the buttons, the links and the background of the user page."
@@ -3115,7 +3121,7 @@ azure = "Azure"
 coffee = "Coffee"
 [settings.page_background]
 label = "Background"
-hint = "The background of the user page in the chosen colour."
+hint = "The background of the user page in the chosen colour. It has an effect with the style “Plain” only."
 [settings.page_background.value]
 soft = "Soft"
 dawn = "Dawn"
@@ -3816,9 +3822,9 @@ read_only = "The configuration file does not allow the console to change the con
 "web.admin.permit_max" = "Longest a server permission approved with aldapctl request approve lasts for one console session (1m-1h); it ends earlier with the session."
 "web.portal.session_idle" = "A user page session ends after this long without activity (1m-1h)."
 "web.portal.session_max" = "A user page session ends this long after sign-in, whatever the activity (up to 24h)."
-"web.portal.style" = "Look of the user page: plain (flat cards on a soft background)."
+"web.portal.style" = "Look of the user page: plain (flat cards on a soft background) or glass (cards of frosted glass on a wall of the chosen colour)."
 "web.portal.color" = "Colour of the user page: blue, pine, grass, graphite, ocean, violet, plum, copper, amber, olive, night, azure or coffee."
-"web.portal.background" = "Background of the user page in its colour: soft, dawn, halo, aurora, sunset, diagonal, pearl, deep or flat."
+"web.portal.background" = "Background of the user page in its colour: soft, dawn, halo, aurora, sunset, diagonal, pearl, deep or flat. It has an effect with the style plain only."
 "web.portal.directory_password_name" = "What the user page and the console call the password of the directory: work (work password), computer (computer password), mail (work email password), computer_mail (computer or work email password), remote_desktop (remote desktop password), vpn (VPN password) or wifi (work Wi-Fi password). No effect in standalone."
 "web.portal.username_hint" = "Hint under the user name on the user page: computer (the same one as for the work computer), support (the name IT support gave), apps (the same one as in other work applications), none (no hint) or custom (own text). Empty: computer when every directory has kind = ad, otherwise support."
 "web.portal.username_hint_text.uk" = "Own hint under the user name in Ukrainian (one line, up to 128 characters); only with username_hint = custom, both languages are needed. Everybody sees it before the sign-in."

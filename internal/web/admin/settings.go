@@ -57,15 +57,18 @@ type optionView struct {
 	Value   string
 	Label   string
 	Checked bool
-	// Sample shows the choice next to its name: sampleColor or
-	// sampleBackground, drawn with Color and Background; "" = none.
+	// Sample shows the choice next to its name: sampleStyle, sampleColor
+	// or sampleBackground, drawn with Style, Color and Background; "" =
+	// none.
 	Sample     string
+	Style      string
 	Color      string
 	Background string
 }
 
 // Kinds of the sample of a choice.
 const (
+	sampleStyle      = "style"
 	sampleColor      = "color"
 	sampleBackground = "background"
 )
@@ -168,8 +171,9 @@ type settingsForm struct {
 	subtitleUK, subtitleEN                string
 	// pagePassword is which password opens the user page.
 	pagePassword string
-	// pageColor and pageBackground are the look of the user page.
-	pageColor, pageBackground string
+	// pageStyle, pageColor and pageBackground are the look of the user
+	// page.
+	pageStyle, pageColor, pageBackground string
 	// passwordName is what people call the password of the directory and
 	// usernameHint the hint under the user name with its own text.
 	passwordName, usernameHint     string
@@ -216,7 +220,7 @@ func formOf(s core.Settings) settingsForm {
 		f.generatorKind, f.generatorWords, f.genLen = e.Generator.Kind, strconv.Itoa(e.Generator.Words), strconv.Itoa(e.Generator.Length)
 		f.orgName, f.support, f.terms = e.OrgName, e.SupportContacts, e.TermsURL
 		f.subtitleUK, f.subtitleEN = e.SubtitleUK, e.SubtitleEN
-		f.pagePassword, f.pageColor, f.pageBackground = e.Password, e.Color, e.Background
+		f.pagePassword, f.pageStyle, f.pageColor, f.pageBackground = e.Password, e.Style, e.Color, e.Background
 		f.passwordName, f.usernameHint, f.usernameHintUK, f.usernameHintEN = e.DirectoryPasswordName, e.UsernameHint, e.UsernameHintUK, e.UsernameHintEN
 	}
 	if pr := s.Privacy; pr != nil {
@@ -245,7 +249,7 @@ func formFrom(r *http.Request) settingsForm {
 		generatorKind: get("generator_kind"), generatorWords: get("generator_words"), genLen: get("generator_length"),
 		orgName: get("org_name"), support: strings.TrimSpace(strings.ReplaceAll(r.PostForm.Get("support_contacts"), "\r\n", "\n")),
 		terms: get("terms_url"), subtitleUK: get("subtitle_uk"), subtitleEN: get("subtitle_en"),
-		pagePassword: get(fieldPagePassword), pageColor: get(fieldPageColor), pageBackground: get(fieldPageBackground),
+		pagePassword: get(fieldPagePassword), pageStyle: get(fieldPageStyle), pageColor: get(fieldPageColor), pageBackground: get(fieldPageBackground),
 		passwordName: get(fieldPasswordName), usernameHint: get(fieldUsernameHint),
 		usernameHintUK: get(fieldUsernameHintUK), usernameHintEN: get(fieldUsernameHintEN),
 		controller: get(fieldController), contact: get(fieldContact), days: days,
@@ -307,7 +311,7 @@ var fieldKeys = map[string]string{ //nolint:gosec // G101: keys of the configura
 	"generator_kind":     "vault.generator.kind", "generator_words": "vault.generator.words", "generator_length": "vault.generator.length",
 	"org_name": "web.portal.org_name", "support_contacts": "web.portal.support_contacts", "terms_url": "web.portal.terms_url",
 	"subtitle_uk": "web.portal.subtitle.uk", "subtitle_en": "web.portal.subtitle.en", fieldPagePassword: "web.portal.password",
-	fieldPageColor: "web.portal.color", fieldPageBackground: "web.portal.background",
+	fieldPageStyle: "web.portal.style", fieldPageColor: "web.portal.color", fieldPageBackground: "web.portal.background",
 	fieldPasswordName: "web.portal.directory_password_name", fieldUsernameHint: "web.portal.username_hint",
 	fieldUsernameHintUK: "web.portal.username_hint_text.uk", fieldUsernameHintEN: "web.portal.username_hint_text.en",
 	fieldController: "privacy.controller_name", fieldContact: "privacy.contact",
@@ -417,6 +421,7 @@ func (p *settingsPage) fill(s core.Settings, form settingsForm, refused map[stri
 			f.terms(f.text("settings.terms.", "terms_url", e.TermsURL, form.terms, fieldURL, core.TermsMaxLen)),
 			f.subtitle("settings.subtitle_uk.", "subtitle_uk", e.SubtitleUK, form.subtitleUK),
 			f.subtitle("settings.subtitle_en.", "subtitle_en", e.SubtitleEN, form.subtitleEN),
+			f.look("settings.page_style.", fieldPageStyle, sampleStyle, core.PageStyles, e.Style, form.pageStyle, e),
 			f.look("settings.page_color.", fieldPageColor, sampleColor, core.PageColors, e.Color, form.pageColor, e),
 			f.look("settings.page_background.", fieldPageBackground, sampleBackground, core.PageBackgrounds, e.Background, form.pageBackground, e),
 		)
@@ -504,6 +509,7 @@ func pageWith(c core.UserPageSettings, o core.UserPageOverride) core.UserPageSet
 	setString(&c.TermsURL, o.TermsURL)
 	setString(&c.SubtitleUK, o.SubtitleUK)
 	setString(&c.SubtitleEN, o.SubtitleEN)
+	setString(&c.Style, o.Style)
 	setString(&c.Color, o.Color)
 	setString(&c.Background, o.Background)
 	setString(&c.UsernameHint, o.UsernameHint)
@@ -593,20 +599,26 @@ func (f settingFields) pagePassword(effective string, form settingsForm) setting
 
 // Fields of the look of the user page (SPEC §40.3).
 const (
+	fieldPageStyle      = "page_style"
 	fieldPageColor      = "page_color"
 	fieldPageBackground = "page_background"
 )
 
 // look is a choice from the ready values of the look of the user page,
-// each with a sample. A background is drawn in the color in force.
+// each with a sample. A style and a background are drawn in the color in
+// force; a background is drawn as in the style plain, the only one it has
+// an effect with.
 func (f settingFields) look(prefix, name, sample string, values []string, effective, chosen string, page core.UserPageSettings) settingView {
 	v := f.item(prefix, name, "")
 	v.Kind = fieldChoice
 	for _, value := range values {
 		o := optionView{Value: value, Label: f.p.T(prefix + "value." + value), Checked: value == chosen, Sample: sample, Color: page.Color}
-		if sample == sampleColor {
+		switch sample {
+		case sampleColor:
 			o.Color = value
-		} else {
+		case sampleStyle:
+			o.Style, o.Background = value, page.Background
+		default:
 			o.Background = value
 		}
 		if value == effective {
@@ -861,12 +873,16 @@ func (f settingsForm) portal(pg *core.PageSettings, out *core.UserPageOverride, 
 		out.Password = pick(f.pagePassword, e.Password, c.Password, st.Password)
 	}
 	f.pageTexts(pg, out, bad)
+	if !slices.Contains(core.PageStyles, f.pageStyle) {
+		bad[fieldPageStyle] = true
+	}
 	if !slices.Contains(core.PageColors, f.pageColor) {
 		bad[fieldPageColor] = true
 	}
 	if !slices.Contains(core.PageBackgrounds, f.pageBackground) {
 		bad[fieldPageBackground] = true
 	}
+	out.Style = pick(f.pageStyle, e.Style, c.Style, st.Style)
 	out.Color = pick(f.pageColor, e.Color, c.Color, st.Color)
 	out.Background = pick(f.pageBackground, e.Background, c.Background, st.Background)
 	out.OrgName = pick(f.orgName, e.OrgName, c.OrgName, st.OrgName)
