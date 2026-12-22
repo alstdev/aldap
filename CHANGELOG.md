@@ -6,6 +6,7 @@
 - In `proxy` with a user page the console and `aldapctl` change the settings of that page (the group `portal` of `[web.admin] console_edit`): the name of the organization, the line under it, the contacts, the terms of use and the look.
 - `aldapctl settings` shows and sets the line under the name, `web.portal.subtitle.uk` and `web.portal.subtitle.en`.
 - API: `page` of the settings has `style`, `color` and `background` and is there in `proxy` with a user page; `portal/info` has the same three fields. A web container of an older version shows its old look.
+- `golang.org/x/crypto` 0.62.0.
 
 ## [0.73.0]
 - Stage 37e: a system of the organization shows people their requests to confirm a sign-in and passes their answers on over the API (SPEC §36.7). `profile.<name>.approve_by` tells where the answer is taken from: `portal`, the user page (the default), or `api:<name>`, the system with the API token of that name. Requirements and an example: `docs/trusted-system.md`. Nothing changes without the new settings.
