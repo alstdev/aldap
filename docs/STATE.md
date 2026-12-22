@@ -2,6 +2,13 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Документація після етапу 37 (2026-12-22)
+- `SPEC.md` §40 — вигляд і тексти сторінки користувача; `docs/portal-look.md` — розміри, 13 кольорів, 9 фонів; `TASKS.md` Stage 37f; `TESTING.md` 405–419.
+- `SPEC.md` §24.8 — порядок аудитів: лише в сесії, звіт лише власникові, виправлення окремою сесією; Stage 38, 41, 43, 45 приведено до нього.
+- `.claude/rules/` оновлено, нові `audit.md` і `data.md`; `CLAUDE.md` — розділ «Винятки зі спільних правил».
+- Рішення — `docs/DECISIONS.md`, рядки 2026-12-22 від «Look of the user page» до кінця.
+- Далі: Stage 37f (код, 0.74.0), потім Stage 38 — аудит окремою сесією.
+
 ## Stage 37e: довірена система, версія 0.73.0 (2026-12-22); етап 37 завершено
 - `internal/api/trusted.go` — права `approvals:read`, `approvals:decide`: `GET /v1/approvals?wait=`, `/approve`, `/deny`, `/v1/approval-windows`, `/v1/pairings`; `admin` та IPC рішень не приймають. `cmd/aldap/trusted.go` — впізнання людини, `portalsystems.go` — перелік для сторінки й персональних даних.
 - Конфігурація: `approve_by`, `api.token[].identify_by`, `api.token[].fields` (критичні, рівень 3); попередження `warnTrustedSystems`.

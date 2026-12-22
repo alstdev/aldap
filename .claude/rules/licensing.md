@@ -10,7 +10,6 @@
 ## Design and changes
 
 - The phase 1 plan names every new dependency with its licence, and the choice between libraries takes the licence into account. If a needed function exists only under a copyleft or source-available licence, it is a question in the plan, before approval, with options (another library, own implementation, a separate tool, dropping the function, changing the project licence), the recommended one first.
-- The PR that adds, updates or removes a dependency or vendored code also updates the third-party licence list and the required attributions (licences page or file, Apache `NOTICE` files, CC BY credits). The list is generated from lock files where possible, and CI fails when it does not match the dependencies.
-- Every dependency update, Dependabot's included, is checked for a licence change; a changed licence is treated as a new dependency.
+- The PR that adds, updates or removes a dependency or vendored code also updates the third-party licence list and the required attributions (licences page or file, Apache `NOTICE` files, CC BY credits). The list is generated from lock files where possible, and CI fails when it does not match the dependencies. Every dependency update, Dependabot's included, is checked for a licence change; a changed licence is treated as a new dependency.
 - Code from the web (answers, documentation, other repositories) is used only under a compatible licence, with a comment giving the source and the licence; otherwise it is written anew. Stack Overflow content is CC BY-SA, so it is not copied.
 - `LICENSE` files and package metadata use SPDX identifiers. These rules are not legal advice: when in doubt, ask the owner.

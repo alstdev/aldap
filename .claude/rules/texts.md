@@ -7,8 +7,7 @@
 - Example:
   - wrong: «Формат той самий, що в API X (версія 1), тож той самий віджет поштового клієнта чи табло працює з обома»;
   - right: no text at all; if the user really needs to know: «Працює з віджетом поштового клієнта й табло».
-- No names of internal components or third-party systems in end-user texts, unless the user connects that system personally and must recognise it.
-- Short, calm, concrete. One line under a field; details behind a help link when needed.
+- No names of internal components or third-party systems in end-user texts, unless the user connects that system personally and must recognise it. Short, calm, concrete. One line under a field; details behind a help link when needed.
 - No user-visible string in code: every text goes through the translation catalogue, and all supported languages ship together.
 
 ## Language and documentation

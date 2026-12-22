@@ -23,6 +23,8 @@ paths:
 - Base images are passed as build arguments; release builds pin them by digest.
 - Everything that needs a shell or a package manager happens in the build stage: compiling, installing dependencies with hashes, compiling translations, building CSS and assets, generating licence notices. The runtime stage gets only what runs, plus the shared libraries it needs.
 - DHI needs a registry login, so images are built where the owner has it (for example the deployment server). Do not assume they build in CI or in a cloud agent session.
+- Only the security audit may use ordinary base images (`audit.md`); they never reach a release.
+- The production image is scanned for known vulnerabilities where it is built, before every release, with a scanner pinned by digest (for example Trivy or Grype). The build script runs the scan itself and stops the release on a critical or high finding with an available fix; an exception needs the owner's approval.
 - Debugging: never add a shell to the runtime image. Use the `-dev` build stage or `docker debug`.
 
 ## Hardening and secrets
