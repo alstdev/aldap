@@ -165,6 +165,19 @@
 <span class="small muted">{{.Requests}}</span>
 </section></div>
 {{end}}</section>
+{{end}}{{if .Guide}}<div class="cards"><section class="card card-gap" id="guide" aria-labelledby="gd-h">
+<h2 id="gd-h">{{.T "apps.guide.title"}}</h2>
+<span>{{.T "apps.guide.when"}}</span>
+<dl class="values values-one">
+{{range .Guide}}<div><dt><code>{{.Value}}</code>: {{.Name}}</dt><dd>{{.Text}}</dd></div>
+{{end}}</dl>
+<span>{{.T "apps.guide.choose"}}</span>
+{{if .GuideNew}}<form class="top-form" method="post" action="/apps/guide">
+{{template "csrf" .}}
+<input type="hidden" name="name" value="{{.Name}}">
+<button class="btn-plain" type="submit">{{.T "apps.guide.close"}}</button>
+</form>
+{{end}}</section></div>
 {{end}}<section class="section" aria-labelledby="st-h">
 <div class="section-head"><h2 id="st-h">{{.T "apps.settings.title"}}</h2><span class="small muted">{{.T "apps.settings.lead"}}</span></div>
 <div class="table-box">

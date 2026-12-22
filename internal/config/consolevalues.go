@@ -148,7 +148,7 @@ var criticalKeys = []string{
 	// How a person signs in to an application: the mode, the passwords
 	// it takes, the second factor and who may bind.
 	"profile.<name>.mode", "profile.<name>.auth", "profile.<name>.password", "profile.<name>.app_password",
-	"profile.<name>.second_factor", "profile.<name>.approve_timeout", "profile.<name>.totp_reuse_window", "profile.<name>.transition_until",
+	"profile.<name>.second_factor", "profile.<name>.approve_mode", "profile.<name>.approve_ahead", "profile.<name>.approve_timeout", "profile.<name>.totp_reuse_window", "profile.<name>.transition_until",
 	"profile.<name>.user_bind.*",
 	// Where ALDAP sends data: channels of notifications, receivers of
 	// events, the address in the links it sends to people.

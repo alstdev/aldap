@@ -187,6 +187,33 @@ func (c *controller) Draft(account string) (api.DraftView, error) {
 	return c.draftView(d, v, dr)
 }
 
+// Guides implements webapi.Drafts.
+func (c *controller) Guides(account string) ([]string, error) {
+	v, err := c.draftVault(c.daemon())
+	if err != nil {
+		return nil, err
+	}
+	seen, err := v.cfgs.Seen(account)
+	if err != nil {
+		return nil, vaultAPIError(err)
+	}
+	return seen, nil
+}
+
+// GuideSeen implements webapi.Drafts.
+func (c *controller) GuideSeen(account, name string) error {
+	v, err := c.draftVault(c.daemon())
+	if err != nil {
+		return err
+	}
+	c.draftMu.Lock()
+	defer c.draftMu.Unlock()
+	if err := v.cfgs.MarkSeen(account, name); err != nil {
+		return vaultAPIError(err)
+	}
+	return nil
+}
+
 // saltDraft gives a draft kept without a salt its salt.
 func (c *controller) saltDraft(v *vaultState, account string) (cfgstore.Draft, error) {
 	c.draftMu.Lock()

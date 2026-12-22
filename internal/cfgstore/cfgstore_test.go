@@ -3,6 +3,7 @@ package cfgstore
 import (
 	"errors"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -148,5 +149,38 @@ func TestValues_ApplyAndReset(t *testing.T) {
 	}
 	if keys, err := c.ResetAll(); err != nil || keys != nil {
 		t.Errorf("reset all of nothing = %v, %v", keys, err)
+	}
+}
+
+// TestSeen: the explanations closed are kept by account and forgotten
+// together with its role; the drafts beside them stay.
+func TestSeen(t *testing.T) {
+	t.Parallel()
+	c := New(openStore(t))
+	if err := c.PutDraft(Draft{Account: "key-a", Values: map[string]string{"x": "1"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"one", "two", "one"} {
+		if err := c.MarkSeen("key-a", name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := c.MarkSeen("key-b", "one"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := c.Seen("key-a"); err != nil || !slices.Equal(got, []string{"one", "two"}) {
+		t.Errorf("seen = %v, %v", got, err)
+	}
+	if err := c.DropSeen(func(account string) bool { return account == "key-b" }); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := c.Seen("key-a"); err != nil || len(got) != 0 {
+		t.Errorf("kept without the role: %v, %v", got, err)
+	}
+	if got, err := c.Seen("key-b"); err != nil || len(got) != 1 {
+		t.Errorf("another account: %v, %v", got, err)
+	}
+	if _, ok, err := c.Draft("key-a"); err != nil || !ok {
+		t.Errorf("the draft: %v, %v", ok, err)
 	}
 }

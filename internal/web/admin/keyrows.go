@@ -1,6 +1,11 @@
 package admin
 
-import "aldap/internal/web/core"
+import (
+	"net/url"
+	"strings"
+
+	"aldap/internal/web/core"
+)
 
 // hintPrefix is the prefix of the hints of the keys of the configuration
 // in the catalogs: keyhint.<pattern>, the pattern as the documentation of
@@ -23,6 +28,27 @@ type keyRow struct {
 	// can return to the value of the file.
 	EditHref string
 	Console  bool
+	// Guide leads to the explanation of the key, GuideText names the link
+	// («How it works»); empty without one.
+	Guide, GuideText string
+}
+
+// Names of the key whose ways are explained on the page of its application
+// (SPEC §33.10, §36.5).
+const (
+	approveModePattern = "profile.<name>.approve_mode"
+	keyGuide           = "guide"
+)
+
+// guideHref is the address of the explanation of a key; empty for a key
+// without one.
+func guideHref(key string) string {
+	rest, ok := strings.CutPrefix(key, "profile.")
+	name, mode := strings.CutSuffix(rest, ".approve_mode")
+	if !ok || !mode || !profileOK(name) {
+		return ""
+	}
+	return pathApp + "?" + url.Values{"name": {name}, keyGuide: {core.GuideApproveMode}}.Encode() + "#guide"
 }
 
 // keyHint is the hint of a key by its pattern; empty without one.
@@ -37,7 +63,7 @@ func (p *panelPage) keyHint(pattern string) string {
 // key of level 3 without the permission of the server, shown by its name
 // and hint only.
 func (p *panelPage) keyRowOf(key, pattern, value, origin string, secret, empty, hidden bool) keyRow {
-	r := keyRow{Key: key, Hint: p.keyHint(pattern)}
+	r := keyRow{Key: key, Hint: p.keyHint(pattern), Guide: guideHref(key), GuideText: p.T("apps.guide.link")}
 	switch {
 	case hidden:
 		r.Note = p.T("keys.permit")

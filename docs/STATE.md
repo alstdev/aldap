@@ -2,6 +2,16 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 37d: режим «наперед» і пояснення режимів, версія 0.72.0 (2026-12-22)
+- `internal/approve/windows.go` — вікна й перелік входів у пам'яті; `internal/vdir/approve.go` — вхід лише у відкрите вікно, причина `approve_window_closed`; `bind_ok data.approval = "window"`.
+- Конфігурація: `approve_mode`, `approve_ahead` (критичні, рівень 3); `validateProfileApproval` у `internal/config`.
+- API ядра: `portal/approvals/window`, `portal/approvals/not-me` (підпис ключа, дії `approval-window` і `approval`), `admin/guides`, `admin/guides/{name}/seen`; події `approval_window_opened|used|closed`.
+- Сторінка `/approve`: розділи «Застосунки, вхід у які ви відкриваєте самі» і «Входи в ці застосунки за останню добу»; на головній — посилання «Відкрити вхід».
+- Консоль: пояснення двох режимів на сторінці застосунку, позначка «Зрозуміло» — `cfgstore.Seen`, посилання «Як це працює» біля `approve_mode`.
+- Тести: `TestWindow*`, `TestStage37d_*`, `TestGuide*`, `TestSeen`, `TestBrowser_ApprovalsAhead`, `TestBrowser_ConsoleGuide`.
+- Відкрито: події перших мілісекунд старту (`docs/DECISIONS.md`, OPEN); через це зрідка падає `TestBreached_Daemon`.
+- Далі: 37e — `approve_by`, права `approvals:read` і `approvals:decide`, `identify_by`, `pairing`, `docs/trusted-system.md`, завершення етапу.
+
 ## Stage 37c: підтвердження входу людиною «після», версія 0.71.0 (2026-12-22)
 - `internal/approve` — черга запитів у пам'яті: ліміти, пауза, 30 секунд після підтвердження, події; `internal/vdir/approve.go` — очікування bind (`listener.Conn.Hold`), стан акаунта після відповіді; `ratelimit.Policy.Release` — утриманий вхід не займає місця.
 - Конфігурація: `second_factor = "approve" | "totp_or_approve"`, `approve_timeout`, `[approve]`; ключа `approve_by` ще немає (37e).

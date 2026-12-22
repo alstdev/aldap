@@ -61,6 +61,8 @@ type Core interface {
 	PortalRestoreAccess(ctx context.Context, who core.Caller, profile, code string) error
 	PortalApprovals(ctx context.Context, who core.Caller) (core.PortalApprovals, error)
 	PortalAnswer(ctx context.Context, who core.Caller, id, answer string, sign core.ActionProof) error
+	PortalWindowSet(ctx context.Context, who core.Caller, app string, open bool, sign core.ActionProof) error
+	PortalDisown(ctx context.Context, who core.Caller, id string, sign core.ActionProof) error
 	PortalDetails(ctx context.Context, who core.Caller, fields map[string][]string, version int64, password, code string) error
 	PortalRequest(ctx context.Context, who core.Caller, id string) (core.PortalRequest, error)
 	PortalRequestCreate(ctx context.Context, who core.Caller, typ, comment, lang string) (core.PortalRequest, error)
@@ -232,6 +234,8 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("GET "+pathApprove, h.approvalsPage)
 	h.mux.HandleFunc("GET "+pathApproveChanged, h.approvalsChanged)
 	h.mux.HandleFunc("POST "+pathApprove, h.answer)
+	h.mux.HandleFunc("POST "+pathWindow, h.window)
+	h.mux.HandleFunc("POST "+pathNotMe, h.disown)
 	h.mux.HandleFunc("GET "+pathRequestNew, h.requestNewForm)
 	h.mux.HandleFunc("POST "+pathRequestNew, h.requestCreate)
 	h.mux.HandleFunc("GET "+pathRequest, h.requestView)

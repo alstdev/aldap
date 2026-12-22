@@ -133,10 +133,12 @@ func panelRoutes() []Route {
 		// no action on others (TestRouteTable_ConsoleAccount); an action
 		// of level 3 needs the permission of the server (service_test.go);
 		// the export of sign-ins asks for a code every time
-		// (TestSigninExport_Code).
+		// (TestSigninExport_Code); the explanations of the console closed
+		// by the administrator change nothing but what this administrator
+		// sees (TestRouteTable_Guides).
 		if rt.MinRole != "" && !strings.HasPrefix(rt.Path, adminPrefix+"dir/") && !rt.Privacy && rt.Path != adminPrefix+"users/{account}/log" &&
 			rt.Path != adminPrefix+"sign-ins/export" &&
-			!ownConsoleRoutes[rt.Path] && !permitRoutes[rt.Path] && !isDraftRoute(rt) && !rt.Permit {
+			!ownConsoleRoutes[rt.Path] && !permitRoutes[rt.Path] && !strings.HasPrefix(rt.Path, adminPrefix+"guides") && !isDraftRoute(rt) && !rt.Permit {
 			out = append(out, rt)
 		}
 	}
@@ -192,6 +194,24 @@ func TestRouteTable_ConsoleAccount(t *testing.T) {
 	}
 	if n != 2 {
 		t.Errorf("%d routes of the own console sign-in", n)
+	}
+}
+
+// TestRouteTable_Guides: every role closes explanations of the console for
+// itself; nothing else changes, so neither a fresh code nor the permission
+// of the server is asked (SPEC §33.10).
+func TestRouteTable_Guides(t *testing.T) {
+	var got []string
+	for _, rt := range Routes() {
+		if strings.HasPrefix(rt.Path, adminPrefix+"guides") {
+			got = append(got, rt.Method+" "+strings.TrimPrefix(rt.Path, adminPrefix))
+			if rt.MinRole != viewer || !rt.Session || rt.Sensitive || rt.Permit || rt.App != AppAdmin {
+				t.Errorf("%+v", rt)
+			}
+		}
+	}
+	if !slices.Equal(got, []string{"GET guides", "POST guides/{name}/seen"}) {
+		t.Errorf("routes of the explanations: %v", got)
 	}
 }
 

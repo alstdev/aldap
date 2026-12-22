@@ -45,6 +45,8 @@ type Core interface {
 	// §33.6).
 	AdminConfigKey(ctx context.Context, who core.Caller, key string) (core.KeyInfo, error)
 	AdminDraft(ctx context.Context, who core.Caller) (core.Draft, error)
+	AdminGuides(ctx context.Context, who core.Caller) ([]string, error)
+	AdminGuideSeen(ctx context.Context, who core.Caller, name string) error
 	AdminDraftSave(ctx context.Context, who core.Caller, key, value string, drop bool) (core.Draft, error)
 	AdminDraftDelete(ctx context.Context, who core.Caller) error
 	AdminDraftReview(ctx context.Context, who core.Caller) (core.Draft, error)
@@ -302,6 +304,7 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("GET "+pathApp, h.app)
 	h.mux.HandleFunc("GET "+pathTechLogins, h.techLogins)
 	h.mux.HandleFunc("POST "+pathAppTest, h.appTest)
+	h.mux.HandleFunc("POST "+pathAppGuide, h.guideSeen)
 	h.mux.HandleFunc("GET "+pathAdmins, h.admins)
 	h.mux.HandleFunc("GET "+pathSettings, h.settings)
 	h.mux.HandleFunc("GET "+pathConfig, h.config)

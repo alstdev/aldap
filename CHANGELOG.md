@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.72.0]
+- Stage 37d: sign-in opened ahead (SPEC §36.5), for applications that wait for an answer only a few seconds. `profile.<name>.approve_mode = "ahead"`: the person opens the sign-in to the application on the user page, and until it closes a sign-in with the right password gets in at once; without it the sign-in is refused. The term is `approve_ahead` (default `2m`, from `30s` to `15m`), for one application; the person may close it earlier. The default stays `after`, a request for every sign-in. **While the sign-in is open, the password alone is enough: anyone who knows it gets in.**
+- The page «Sign-in requests» lists the sign-ins of the last day to these applications, also the refused ones («There was an attempt to sign in»). «This was not me» closes the sign-in and is an event of level `high` with a notification. Opening, closing and «This was not me» need a sign-in to the page with a 2FA code, the key of that browser and the address of that sign-in.
+- New events `approval_window_opened`, `approval_window_used` and `approval_window_closed`, the reason `approve_window_closed` of `bind_fail` and the value `window` of `data.approval` in `bind_ok`.
+- The console explains the two ways on the page of an application until the administrator presses «Got it»; the link «How it works» next to `approve_mode` opens the explanation at any time.
+- The data processing notice and the register of processing name the sign-ins that people open themselves. The data are the same as for a request, so the published notice stays valid; the next version has the new text.
+
 ## [0.71.0]
 - Stage 37c: people confirm their own sign-ins to applications (SPEC §36). `second_factor = "approve"`: after the right password ALDAP answers the application only when the person has confirmed the sign-in on the user page; without an answer in time it is refused. `"totp_or_approve"`: a password with a 2FA code gets in at once, one without makes a request. For `auth = "local"` and `"upstream"`, in `vault`, `standalone` and `proxy` with `[store]`. Profiles without the new values do not change.
 - The user page has «Sign-in requests»: the application, the address, the time and «Confirm», «Decline», «This was not me». The list renews itself while the page is open, and the browser may show notifications then. An answer needs a sign-in to the page with a 2FA code, the key of that browser and the address of that sign-in.

@@ -45,6 +45,15 @@ func TestValidate_Approve(t *testing.T) {
 		{"no_channel", approvalProfile("approve", ""), "notify.channel", "no channel delivers approval_decided", true},
 		{"channel_without_pause", approvalProfile("approve", "") + channel("events = [\"approval_decided\"]\n"), "notify.channel", "no channel delivers approval_paused", true},
 		{"saved_password", approvalProfile("approve", ""), "profile.app.second_factor", "within 30 seconds of an approval", true},
+		{"ahead", approvalProfile("approve", "approve_mode = \"ahead\"\napprove_ahead = \"15m\"\n"), "", "", false},
+		{"ahead_either", approvalProfile("totp_or_approve", "approve_mode = \"ahead\"\napprove_ahead = \"30s\"\n"), "", "", false},
+		{"mode_unknown", approvalProfile("approve", "approve_mode = \"never\"\n"), "profile.app.approve_mode", "", false},
+		{"ahead_with_code", approvalProfile("totp", "approve_mode = \"ahead\"\n"), "profile.app.approve_mode", "needs second_factor = approve", false},
+		{"ahead_alone", approvalProfile("none", "approve_mode = \"ahead\"\n"), "profile.app.approve_mode", "needs second_factor = approve", false},
+		{"ahead_short", approvalProfile("approve", "approve_mode = \"ahead\"\napprove_ahead = \"29s\"\n"), "profile.app.approve_ahead", "must be between 30s and 15m0s", false},
+		{"ahead_long", approvalProfile("approve", "approve_mode = \"ahead\"\napprove_ahead = \"15m1s\"\n"), "profile.app.approve_ahead", "must be between 30s and 15m0s", false},
+		{"ahead_timeout", approvalProfile("approve", "approve_mode = \"ahead\"\napprove_timeout = \"45s\"\n"), "profile.app.approve_timeout", "nothing waits", false},
+		{"ahead_saved_password", approvalProfile("approve", "approve_mode = \"ahead\"\n"), "profile.app.second_factor", "has not opened sign-in", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -97,5 +106,25 @@ func TestConfig_ApproveTimeoutOf(t *testing.T) {
 	}
 	if mustLoad(t, directoryCode(testStore, "")).Approvals() {
 		t.Error("a 2FA code is no approval")
+	}
+}
+
+// TestProfile_Ahead: without approve_mode a sign-in asks the person
+// afterwards; the open sign-in lasts two minutes unless set (SPEC §36.5).
+func TestProfile_Ahead(t *testing.T) {
+	t.Parallel()
+	for body, want := range map[string]struct {
+		ahead bool
+		open  time.Duration
+	}{
+		approvalProfile("approve", ""):                                                   {false, 2 * time.Minute},
+		approvalProfile("approve", "approve_mode = \"after\"\n"):                         {false, 2 * time.Minute},
+		approvalProfile("totp_or_approve", "approve_mode = \"ahead\"\n"):                 {true, 2 * time.Minute},
+		approvalProfile("approve", "approve_mode = \"ahead\"\napprove_ahead = \"5m\"\n"): {true, 5 * time.Minute},
+	} {
+		p := mustLoad(t, body).Profiles["app"]
+		if p.Ahead() != want.ahead || p.ApproveAhead.D() != want.open {
+			t.Errorf("ahead %v for %s, want %v for %s", p.Ahead(), p.ApproveAhead.D(), want.ahead, want.open)
+		}
 	}
 }

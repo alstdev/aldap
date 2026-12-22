@@ -1175,18 +1175,19 @@ func (f *fakeCore) PortalApprovals(_ context.Context, who core.Caller) (core.Por
 		return core.PortalApprovals{}, coreError(http.StatusNotFound, "not_found")
 	}
 	out := *f.approvals
-	out.Requests = slices.Clone(out.Requests)
+	out.Requests, out.Windows, out.SignIns = slices.Clone(out.Requests), slices.Clone(out.Windows), slices.Clone(out.SignIns)
 	if !out.Coded {
-		out.Requests = nil
+		out.Requests, out.SignIns = nil, nil
+		for i := range out.Windows {
+			out.Windows[i].OpenUntil = nil
+		}
 	}
 	return out, nil
 }
 
-// PortalAnswer of the fake: the first answer to a request ends it.
-func (f *fakeCore) PortalAnswer(_ context.Context, who core.Caller, id, answer string, sign core.ActionProof) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err := f.note(who, "answer "+answer); err != nil {
+// approvalAct is what every action about the own sign-ins checks first.
+func (f *fakeCore) approvalAct(who core.Caller, call string, sign core.ActionProof) error {
+	if err := f.note(who, call); err != nil {
 		return err
 	}
 	if err := f.signedInStep(who); err != nil {
@@ -1195,7 +1196,57 @@ func (f *fakeCore) PortalAnswer(_ context.Context, who core.Caller, id, answer s
 	if f.approvals == nil || !f.approvals.Coded {
 		return coreError(http.StatusForbidden, "session_without_code")
 	}
-	if err := f.checkSign(sign); err != nil {
+	return f.checkSign(sign)
+}
+
+// PortalWindowSet of the fake: sign-in opens for the time of the
+// application.
+func (f *fakeCore) PortalWindowSet(_ context.Context, who core.Caller, app string, open bool, sign core.ActionProof) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.approvalAct(who, "window "+app+" "+strconv.FormatBool(open), sign); err != nil {
+		return err
+	}
+	i := slices.IndexFunc(f.approvals.Windows, func(w core.PortalWindow) bool { return w.App == app })
+	switch {
+	case i < 0:
+		return coreError(http.StatusNotFound, "not_found")
+	case !open && f.approvals.Windows[i].OpenUntil == nil:
+		return coreError(http.StatusConflict, "approval_gone")
+	case open && f.approvals.PausedUntil != nil:
+		return coreError(http.StatusConflict, "approvals_paused")
+	}
+	f.approvals.Windows = slices.Clone(f.approvals.Windows)
+	w := &f.approvals.Windows[i]
+	w.OpenUntil = nil
+	if open {
+		until := time.Now().Add(time.Duration(w.OpenForS) * time.Second)
+		w.OpenUntil = &until
+	}
+	return nil
+}
+
+// PortalDisown of the fake: the sign-in leaves the list.
+func (f *fakeCore) PortalDisown(_ context.Context, who core.Caller, id string, sign core.ActionProof) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.approvalAct(who, "disown", sign); err != nil {
+		return err
+	}
+	i := slices.IndexFunc(f.approvals.SignIns, func(e core.PortalSignIn) bool { return e.ID == id })
+	if i < 0 {
+		return coreError(http.StatusConflict, "approval_gone")
+	}
+	f.approvals.SignIns = slices.Delete(slices.Clone(f.approvals.SignIns), i, i+1)
+	f.answers = append(f.answers, "disown:"+id)
+	return nil
+}
+
+// PortalAnswer of the fake: the first answer to a request ends it.
+func (f *fakeCore) PortalAnswer(_ context.Context, who core.Caller, id, answer string, sign core.ActionProof) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.approvalAct(who, "answer "+answer, sign); err != nil {
 		return err
 	}
 	i := slices.IndexFunc(f.approvals.Requests, func(a core.PortalApproval) bool { return a.ID == id })

@@ -29,6 +29,7 @@
         "app_password_set", "app_password_revoked", "password_breached", "password_must_change", "breached_passwords_found",
         "web_login_ok", "web_login_fail", "web_blocked", "web_session_ended", "browser_learned", "browser_removed", "server_request", "config_changed",
         "approval_requested", "approval_decided", "approval_paused",
+        "approval_window_opened", "approval_window_used", "approval_window_closed",
         "admin_action", "settings_changed",
         "dir_changed", "dir_import", "notice_published", "notice_acknowledged",
         "data_request_created", "data_request_reminder", "data_request_closed",
@@ -502,7 +503,7 @@
         "properties": {
           "reason": {
             "enum": ["invalid_password", "unknown_account", "disabled", "locked_in_ad", "expired", "must_change", "anonymous", "not_member", "upstream_error", "service_refused", "blocked_local", "store_locked", "no_local_password", "no_app_password", "password_expired", "totp_not_enrolled", "totp_invalid", "totp_replayed", "busy", "store_error", "keys_moving",
-              "approve_timeout", "approve_denied", "approve_busy", "approve_paused", "approve_canceled", "approve_not_enrolled"]
+              "approve_timeout", "approve_denied", "approve_busy", "approve_paused", "approve_canceled", "approve_not_enrolled", "approve_window_closed"]
           }
         },
         "required": ["reason"]
@@ -514,7 +515,7 @@
         "properties": {
           "data": {
             "type": "object",
-            "properties": { "via": { "enum": ["local", "directory"] }, "password": { "enum": ["main", "app"] }, "approval": { "enum": ["given", "repeated"] } }
+            "properties": { "via": { "enum": ["local", "directory"] }, "password": { "enum": ["main", "app"] }, "approval": { "enum": ["given", "repeated", "window"] } }
           }
         }
       }
@@ -868,6 +869,48 @@
             "properties": {
               "until": { "type": "string", "format": "date-time" },
               "cause": { "enum": ["unanswered", "denied"] }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "approval_window_opened" } } },
+      "then": {
+        "required": ["account", "profile", "data"],
+        "properties": {
+          "level": { "const": "low" },
+          "data": {
+            "type": "object",
+            "required": ["until", "by"],
+            "additionalProperties": false,
+            "properties": {
+              "until": { "type": "string", "format": "date-time" },
+              "by": { "enum": ["portal"] }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "approval_window_used" } } },
+      "then": {
+        "required": ["account", "profile", "client_ip"],
+        "properties": { "level": { "const": "low" }, "data": { "type": "object", "additionalProperties": false } }
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "approval_window_closed" } } },
+      "then": {
+        "required": ["account", "profile", "data"],
+        "properties": {
+          "level": { "const": "low" },
+          "data": {
+            "type": "object",
+            "required": ["reason"],
+            "additionalProperties": false,
+            "properties": {
+              "reason": { "enum": ["expired", "person", "not_me"] }
             }
           }
         }

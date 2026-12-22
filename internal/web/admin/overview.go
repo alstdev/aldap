@@ -331,6 +331,7 @@ var eventKeys = map[string]string{ //nolint:gosec // G101: catalog keys of the e
 	"web_login_ok": "event.web_login_ok", "web_login_fail": "event.web_login_fail", "web_blocked": "event.web_blocked",
 	"web_session_ended": "event.web_session_ended", "browser_learned": "event.browser_learned", "browser_removed": "event.browser_removed",
 	"approval_requested": "event.approval_requested", "approval_decided": "event.approval_decided", "approval_paused": "event.approval_paused",
+	"approval_window_opened": "event.approval_window_opened", "approval_window_used": "event.approval_window_used", "approval_window_closed": "event.approval_window_closed",
 	"server_request": "event.server_request", "config_changed": "event.config_changed",
 	"admin_action": "event.admin_action", "settings_changed": "event.settings_changed",
 	"dir_changed": "event.dir_changed", "dir_import": "event.dir_import",

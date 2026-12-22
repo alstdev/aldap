@@ -38,9 +38,26 @@ const ActionApprovalCancel = "approval_cancel"
 // answered, expired, unknown or of another person. All look the same.
 var ErrApprovalGone = errors.New("the request does not wait for an answer")
 
+// ErrApprovalsPaused refuses to open sign-in while the approvals of the
+// account are paused.
+var ErrApprovalsPaused = errors.New("the approvals of the account are paused")
+
+// SignWindow is the action of the user page that opens or closes sign-in
+// ahead; its digest is WindowDigest.
+const SignWindow = "approval-window"
+
 // ApprovalDigest is what the browser signs of an answer: the answer and
-// the request.
+// the request, or the listed sign-in.
 func ApprovalDigest(answer, id string) string { return answer + ":" + id }
+
+// WindowDigest is what the browser signs of opening or closing sign-in to
+// an application.
+func WindowDigest(open bool, app string) string {
+	if open {
+		return "open:" + app
+	}
+	return "close:" + app
+}
 
 // PortalApproval is a request as the person sees it.
 type PortalApproval struct {
@@ -58,11 +75,57 @@ type PortalApproval struct {
 type PortalApprovals struct {
 	// Coded: the session passed the 2FA code in force, so it may answer.
 	// Without it nothing of the requests is told.
-	Coded    bool             `json:"coded"`
+	Coded bool `json:"coded"`
+	// Asks: an application asks the person at every sign-in.
+	Asks     bool             `json:"asks"`
 	Requests []PortalApproval `json:"requests"`
 	// PausedUntil is the end of a pause of the approvals of the account;
 	// absent without one.
 	PausedUntil *time.Time `json:"paused_until,omitempty"`
+	// Windows are the applications the person opens sign-in to ahead
+	// (approve_mode = "ahead", SPEC §36.5), by title; SignIns the sign-ins
+	// to them of the last day, newest first. A session that may not answer
+	// is told only the titles.
+	Windows []PortalWindow `json:"windows,omitempty"`
+	SignIns []PortalSignIn `json:"sign_ins,omitempty"`
+}
+
+// PortalWindow is an application the person opens sign-in to ahead.
+type PortalWindow struct {
+	App   string `json:"app"`
+	Title string `json:"title"`
+	// OpenForS is for how long, in seconds, sign-in opens; OpenUntil its
+	// end while it is open.
+	OpenForS  int64      `json:"open_for_s"`
+	OpenUntil *time.Time `json:"open_until,omitempty"`
+}
+
+// PortalSignIn is a sign-in to such an application; repeats from the same
+// address are one.
+type PortalSignIn struct {
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	ClientIP string `json:"client_ip"`
+	// At is the time of the last of Count sign-ins.
+	At    time.Time `json:"at"`
+	Count int       `json:"count"`
+	// Refused: sign-in was not open, so the application did not let in.
+	Refused bool `json:"refused,omitempty"`
+}
+
+// PortalWindowSet opens or closes sign-in to an application; signed by the
+// browser.
+type PortalWindowSet struct {
+	App  string `json:"app"`
+	Open bool   `json:"open"`
+	ActionProof
+}
+
+// PortalDisown is «This was not me» about a listed sign-in; signed by the
+// browser.
+type PortalDisown struct {
+	ID string `json:"id"`
+	ActionProof
 }
 
 // PortalApprovalAnswer answers a request; signed by the browser.
@@ -85,6 +148,15 @@ type PortalApprover interface {
 	// ErrApprovalGone when it does not wait, ErrCode when the session may
 	// not answer.
 	PortalAnswer(key, id string, d approve.Decision, since time.Time) error
+	// PortalWindow opens or closes sign-in of the account to an
+	// application ahead: api.ErrNotFound when the application does not take
+	// it, ErrApprovalsPaused while the approvals of the account are paused,
+	// ErrApprovalGone when there is nothing to close, ErrCode as above.
+	PortalWindow(key, app string, open bool, since time.Time) error
+	// PortalDisown takes «This was not me» about the listed sign-in id:
+	// sign-in to its application closes. ErrApprovalGone when it is not
+	// listed, ErrCode as above.
+	PortalDisown(key, id string, since time.Time) error
 }
 
 // codedSince is the sign-in of a session with the 2FA code; the zero time
@@ -123,23 +195,62 @@ func (s *Server) handlePortalAnswer(w http.ResponseWriter, r *http.Request, c *c
 		writeError(w, http.StatusBadRequest, "bad_request", "answer must be approve, deny or not_me, with the id of a request")
 		return
 	}
+	s.approvalAction(w, c, SignApproval, ApprovalDigest(req.Answer, req.ID), req.ActionProof, func(p Portal, since time.Time) error {
+		return p.PortalAnswer(c.sess.key, req.ID, d, since)
+	})
+}
+
+func (s *Server) handlePortalWindow(w http.ResponseWriter, r *http.Request, c *call) {
+	var req PortalWindowSet
+	if !decode(w, r, &req) {
+		return
+	}
+	if req.App == "" || len(req.App) > maxNameLen {
+		writeError(w, http.StatusBadRequest, "bad_request", "app must name an application")
+		return
+	}
+	s.approvalAction(w, c, SignWindow, WindowDigest(req.Open, req.App), req.ActionProof, func(p Portal, since time.Time) error {
+		return p.PortalWindow(c.sess.key, req.App, req.Open, since)
+	})
+}
+
+func (s *Server) handlePortalDisown(w http.ResponseWriter, r *http.Request, c *call) {
+	var req PortalDisown
+	if !decode(w, r, &req) {
+		return
+	}
+	if req.ID == "" || len(req.ID) > maxParamLen {
+		writeError(w, http.StatusBadRequest, "bad_request", "id must name a listed sign-in")
+		return
+	}
+	s.approvalAction(w, c, SignApproval, ApprovalDigest(AnswerNotMe, req.ID), req.ActionProof, func(p Portal, since time.Time) error {
+		return p.PortalDisown(c.sess.key, req.ID, since)
+	})
+}
+
+// approvalAction does what the person confirmed about the own sign-ins: a
+// session with the 2FA code, the signature of the browser over the action
+// and its digest, and the address of the sign-in (SPEC §36.6).
+func (s *Server) approvalAction(w http.ResponseWriter, c *call, action, digest string, proof ActionProof, do func(p Portal, since time.Time) error) {
 	since := codedSince(c.sess)
 	if since.IsZero() {
 		s.codeNeeded(w)
 		return
 	}
-	if !s.checkPageAction(w, c, SignApproval, ApprovalDigest(req.Answer, req.ID), req.ActionProof) {
+	if !s.checkPageAction(w, c, action, digest, proof) {
 		return
 	}
 	p, ok := s.portal(w)
 	if !ok {
 		return
 	}
-	switch err := p.PortalAnswer(c.sess.key, req.ID, d, since); {
+	switch err := do(p, since); {
 	case err == nil:
 		w.WriteHeader(http.StatusNoContent)
 	case errors.Is(err, ErrApprovalGone):
 		writeError(w, http.StatusConflict, "approval_gone", ErrApprovalGone.Error())
+	case errors.Is(err, ErrApprovalsPaused):
+		writeError(w, http.StatusConflict, "approvals_paused", ErrApprovalsPaused.Error())
 	case errors.Is(err, ErrCode):
 		s.codeNeeded(w)
 	default:
@@ -152,18 +263,24 @@ func (s *Server) codeNeeded(w http.ResponseWriter) {
 	writeError(w, http.StatusForbidden, "session_without_code", "sign in with a 2FA code to answer requests")
 }
 
-// approvalsWaiting is what the home page tells of the requests: how many
-// wait; nil when no application of the person asks for approval.
-func approvalsWaiting(p Portal, sess *session) (*int, error) {
+// homeApprovals puts on the home page how many requests wait and which
+// applications the person opens sign-in to ahead; nothing when no
+// application of the person asks for approval.
+func homeApprovals(p Portal, sess *session, out *PortalAccount) error {
 	list, err := p.PortalApprovals(sess.key, codedSince(sess))
 	switch {
 	case errors.Is(err, api.ErrNotFound):
-		return nil, nil //nolint:nilnil // nil is an answer: the page has no such section
+		return nil
 	case err != nil:
-		return nil, err
+		return err
 	}
-	n := len(list.Requests)
-	return &n, nil
+	if n := len(list.Requests); list.Asks || n > 0 {
+		out.Approvals = &n
+	}
+	for i := range list.Windows {
+		out.ApprovalsAhead = append(out.ApprovalsAhead, list.Windows[i].Title)
+	}
+	return nil
 }
 
 func (s *Server) handleApprovals(w http.ResponseWriter, _ *http.Request, _ *call) {

@@ -187,6 +187,9 @@ type PortalAccount struct {
 	// Approvals is how many requests to confirm a sign-in wait; nil when
 	// no application of the person asks for approval.
 	Approvals *int `json:"approvals,omitempty"`
+	// ApprovalsAhead are the titles of the applications the person opens
+	// sign-in to ahead.
+	ApprovalsAhead []string `json:"approvals_ahead,omitempty"`
 }
 
 // PortalLock is a lock of the account as the person sees it.

@@ -158,7 +158,7 @@ In the Ukrainian texts the web interface of administrators is «консоль �
 | `admin-user-admin.html` | 31d–31e | Card of an account with a role and no applications: console sign-in, the link, the reset of the app |
 | `admin-admins.html` | 31d–31e | Administrators: a table per role with the console password and the app, «Lost access» |
 | `admin-apps.html` | 31f | Applications: names lead to the page of an application; the tab of technical accounts |
-| `admin-app.html` | 31f | Page of an application: who is included, people, fields, the transition period, the technical login, every key and where it comes from |
+| `admin-app.html` | 31f | Page of an application: who is included, people, fields, the transition period, the technical login, every key and where it comes from. The explanation of `approve_mode` (0.72.0), shown until the administrator closes it, is not drawn |
 | `admin-tech-accounts.html` | 31f | Technical logins of all applications |
 | `admin-user-edit.html` | 31f | `standalone`: the date of birth in the form of a user |
 | `admin-user-standalone.html` | 31f | `standalone`: the date of birth on the card |

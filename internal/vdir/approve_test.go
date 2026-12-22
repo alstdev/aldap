@@ -15,6 +15,7 @@ import (
 	"aldap/internal/events"
 	"aldap/internal/listener"
 	"aldap/internal/ratelimit"
+	"aldap/internal/store"
 	"aldap/internal/upstream"
 )
 
@@ -525,4 +526,70 @@ func TestApprove_Transition(t *testing.T) {
 	if n := a.userBinds() - before; n != 2 {
 		t.Errorf("the directory saw %d binds, want 2", n)
 	}
+}
+
+// TestApprove_Ahead covers TESTING 350: with approve_mode = "ahead" nothing
+// waits. A right password gets in while the person has sign-in open and is
+// refused at once without; a wrong one is no attempt of the person; a code
+// needs no window.
+func TestApprove_Ahead(t *testing.T) {
+	t.Parallel()
+	for _, auth := range bothAuths {
+		for _, second := range []string{config.SecondFactorApprove, config.SecondFactorEither} {
+			t.Run(auth+"/"+second, func(t *testing.T) {
+				t.Parallel()
+				a := approveFixture(t, auth, second)
+				connected := time.Now()
+				a.d.o.Approvals.Ahead = true
+				a.d.o.Approvals.Connected = func(key string) (time.Time, error) {
+					if key != a.alice {
+						t.Errorf("asked about %q", key)
+					}
+					return connected, nil
+				}
+				bind := func(pw, want string) {
+					t.Helper()
+					res, failed, blocked := a.bindFrom(approveIP, "alice.adams", pw)
+					if ok := res.Code == ldap.LDAPResultSuccess; ok != (want == "") || failed != want || blocked != "" {
+						t.Errorf("%d %q %q, want %q", res.Code, failed, blocked, want)
+					}
+					if want != "" && (res.Code != invalidCredentials.Code || res.Diagnostic != invalidCredentials.Diagnostic) {
+						t.Errorf("the client is told %d %q", res.Code, res.Diagnostic)
+					}
+				}
+				bind(a.pw+"x", string(upstream.ReasonInvalidPassword))
+				if l := a.q.Entries(a.alice); len(l) != 0 {
+					t.Errorf("a wrong password is listed: %+v", l)
+				}
+				bind(a.pw, string(upstream.ReasonApproveWindowClosed))
+				if l := a.q.Entries(a.alice); len(l) != 1 || !l[0].Refused || l[0].IP != approveIP || l[0].Account != "alice.adams" {
+					t.Errorf("the attempt: %+v", l)
+				}
+				if _, err := a.q.OpenWindow(a.alice, "alice.adams", "app", approve.ByPortal, time.Minute); err != nil {
+					t.Fatal(err)
+				}
+				bind(a.pw, "")
+				if ev := a.ev.last(events.BindOK); ev == nil || ev.Data["approval"] != "window" {
+					t.Errorf("bind_ok = %+v", ev)
+				}
+				bind(a.pw+"x", string(upstream.ReasonInvalidPassword))
+				// 2FA was connected anew: what the window was opened with
+				// is gone.
+				connected = time.Now().Add(time.Second)
+				bind(a.pw, string(upstream.ReasonApproveWindowClosed))
+				if n := a.countEvents(events.ApprovalRequested, ""); n != 0 {
+					t.Errorf("%d requests", n)
+				}
+			})
+		}
+	}
+	t.Run("store", func(t *testing.T) {
+		t.Parallel()
+		a := approveFixture(t, "local", config.SecondFactorApprove)
+		a.d.o.Approvals.Ahead = true
+		a.d.o.Approvals.Connected = func(string) (time.Time, error) { return time.Time{}, store.ErrLocked }
+		if res, failed, _ := a.bindFrom(approveIP, "alice.adams", a.pw); res.Code != ldap.LDAPResultUnavailable || failed != string(upstream.ReasonStoreLocked) {
+			t.Errorf("a locked store: %d %q", res.Code, failed)
+		}
+	})
 }

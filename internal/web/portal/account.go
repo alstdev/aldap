@@ -2,6 +2,7 @@ package portal
 
 import (
 	"net/http"
+	"strings"
 
 	"aldap/internal/web"
 	"aldap/internal/web/core"
@@ -57,6 +58,8 @@ type accountPage struct {
 	// where no application asks for it. Waiting: at least one does.
 	Approvals string
 	Waiting   bool
+	// Ahead names the applications the person opens sign-in to beforehand.
+	Ahead string
 	// Privacy holds the data requests and the changes of the data; nil
 	// without the personal data section.
 	Privacy *privacyView
@@ -134,13 +137,22 @@ func (h *Handler) account(w http.ResponseWriter, r *http.Request) {
 	if acc.Privacy != nil {
 		p.privacy(acc.Privacy)
 	}
+	p.approvals(&acc)
+	h.render.Render(w, http.StatusOK, "account", p)
+}
+
+// approvals tells how many sign-ins wait for the person and which
+// applications the person opens sign-in to (SPEC §36.3, §36.5).
+func (p *accountPage) approvals(acc *core.PortalAccount) {
+	if len(acc.ApprovalsAhead) > 0 {
+		p.Ahead = p.T("portal.approvals.home.ahead", "apps", strings.Join(acc.ApprovalsAhead, ", "))
+	}
 	if n := acc.Approvals; n != nil {
 		p.Approvals, p.Waiting = p.T("portal.approvals.home.none"), *n > 0
 		if p.Waiting {
 			p.Approvals = p.N("portal.approvals.count", *n)
 		}
 	}
-	h.render.Render(w, http.StatusOK, "account", p)
 }
 
 // own shows the own entry of the own directory: the name, the SSH keys

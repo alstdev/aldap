@@ -2,6 +2,7 @@ package ratelimit
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -50,7 +51,7 @@ func TestPolicy_Approval(t *testing.T) {
 		reason string
 		counts bool
 	}{
-		{"approve_timeout", false}, {"approve_denied", false}, {"approve_busy", false}, {"approve_paused", false}, {"approve_canceled", false},
+		{"approve_timeout", false}, {"approve_denied", false}, {"approve_busy", false}, {"approve_paused", false}, {"approve_canceled", false}, {reasonWindowClosed, false},
 		{ReasonNotMe, true},
 	} {
 		t.Run(tc.reason, func(t *testing.T) {
@@ -77,5 +78,33 @@ func TestPolicy_Approval(t *testing.T) {
 				t.Errorf("the account from another address: %+v", v)
 			}
 		})
+	}
+}
+
+// TestPolicy_WindowClosed covers SPEC §36.5: a right password while the
+// person has not opened sign-in locks nobody, and is answered as late as a
+// wrong one, so the time does not tell that it was right.
+func TestPolicy_WindowClosed(t *testing.T) {
+	t.Parallel()
+	const ip = "198.51.100.7"
+	waits := map[string][]time.Duration{}
+	for _, reason := range []string{"invalid_password", reasonWindowClosed} {
+		l, p, _, _ := newTest(t, func(r *config.Ratelimit) {
+			r.IP.MaxFailures, r.Account.MaxFailures = 100, 100
+			r.Delay.Base, r.Delay.Max = config.Duration(100*time.Millisecond), config.Duration(time.Second)
+		})
+		for i := range 4 {
+			h := l.HashPassword([]byte(fmt.Sprint("password", i)))
+			if v := p.PreBind(ip, "kate", h); !v.Allowed {
+				t.Fatalf("%s: bind %d: %+v", reason, i, v)
+			}
+			waits[reason] = append(waits[reason], p.Record(Outcome{IP: ip, Account: "kate", PwHash: h, Reason: reason, Elapsed: time.Millisecond}))
+		}
+		if ipN, acctN := p.Failures(ip, "kate"); (ipN+acctN != 0) != (reason == "invalid_password") {
+			t.Errorf("%s: failures of the address %d, of the account %d", reason, ipN, acctN)
+		}
+	}
+	if a, b := waits["invalid_password"], waits[reasonWindowClosed]; !slices.Equal(a, b) || a[3] <= a[0] {
+		t.Errorf("a wrong password waits %v, a closed sign-in %v", a, b)
 	}
 }

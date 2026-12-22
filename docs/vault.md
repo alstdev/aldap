@@ -1152,6 +1152,8 @@ and `auth = "upstream"`, in `vault`, `standalone` and `proxy` with `[store]`; wi
 [profile.chat]
 second_factor = "approve"
 approve_timeout = "30s"     # 10s-5m; without it [approve] timeout
+# approve_mode = "ahead"    # instead of approve_timeout: the person opens sign-in first
+# approve_ahead = "2m"      # 30s-15m
 
 [approve]
 timeout = "30s"             # how long a sign-in waits
@@ -1193,6 +1195,32 @@ pause = "15m"
 | the person declined | `approve_denied` | no |
 | the person said «This was not me» | `approve_denied` | address |
 | canceled: by an administrator, by the application or by the stop of the service | `approve_canceled` | no |
+| `approve_mode = "ahead"`: the person has not opened sign-in | `approve_window_closed` | no, but the answer is delayed as after a wrong password |
+
+##### Sign-in opened ahead
+
+SPEC §36.5. `approve_mode = "after"` (the default) is what the section above describes: a request for
+every sign-in. `approve_mode = "ahead"` is for applications that wait for an answer only a few seconds,
+such as the sign-in of administrators to network equipment: the person opens sign-in to this one
+application on the user page and then signs in.
+
+- While sign-in is open (`approve_ahead`), **the password alone lets in, without a question about each
+  sign-in**: anyone who knows the password gets in too, from any address. Choose `after` wherever the
+  application can wait.
+- Without an open sign-in the right password is refused with `approve_window_closed`, after the delay of a wrong one; nothing
+  waits, so `approve_timeout` cannot be set together with `ahead`.
+- Sign-in is opened by the person only, in a session with a 2FA code, with the signature of the browser.
+  It is open for one application, ends after `approve_ahead`, when the person closes it, after «This was
+  not me» and with a restart of the service. A sign-in opened before the 2FA in force was connected lets
+  nobody in.
+- The user page lists the sign-ins of the last 24 hours to such applications, at most ten, both those
+  that got in and those refused because sign-in was not open; repeats from one address are one line. A
+  refused one is listed only after the right password. The list is in memory only.
+- «This was not me» about a listed sign-in closes sign-in to the application, is the event
+  `approval_decided` with `not_me` of level `high` with a notification and counts as a failed sign-in of
+  the address. It counts as a denied request too: `denied_limit` of them in a row pause the confirmations
+  of the account, and sign-in cannot be opened during a pause.
+- With `totp_or_approve` a password with a code is accepted whether sign-in is open or not.
 
 The right password shows in the delay of the answer. This is a property of any confirmation; the request
 the person sees and «This was not me» make up for it. In the console the switch «second factor» of an

@@ -605,6 +605,9 @@ has one draft of at most 256 keys; the emergency administrator has one too. The 
 depend on the permission or the session: it survives the end of the permission, the sign-out, a
 restart of the core and a rejected request.
 
+- `GET guides` names the explanations of the console the administrator closed, `POST
+  guides/{name}/seen` closes one for this administrator only (SPEC §33.10; `approve_mode`). Role
+  `viewer`. The mark is kept beside the drafts and goes with the role in the console.
 - `GET config/key?key=<key>` (level 3) gives one key: `type`, `value` (JSON text; absent for a
   secret), `origin`, `secret`, `critical` and `restart`. A key of the start (`[store]`,
   `server.mode`, the IPC socket, `server.include`, the listener and TLS of the web, the link to
@@ -876,7 +879,7 @@ name of the sign-in form is the account name, `DOMAIN\name` or the UPN.
 | `POST totp/merged` | signed in | closes the notice of `merged` |
 | `POST keys`, `POST keys/remove` | signed in | adds or removes an own SSH key (`standalone`) |
 | `POST session/challenge` | signed in | a one-time `challenge` for the actions the browser signs, the thumbprint `key` of its key and `expires`; `409 no_session_key`, `409 address_changed` («Session of the user page») |
-| `GET approvals`, `POST approvals/answer` | signed in with a 2FA code | the own sign-ins to applications that wait for a confirmation, and the answer to one, signed by the browser («Requests to confirm a sign-in») |
+| `GET approvals`, `POST approvals/answer`, `POST approvals/window`, `POST approvals/not-me` | signed in with a 2FA code | the own sign-ins to applications that wait for a confirmation, and the answer to one, signed by the browser («Requests to confirm a sign-in») |
 | `POST app-passwords/generate`, `POST app-passwords/set`, `POST app-passwords/revoke` | signed in | makes, keeps or revokes the password of an application of the person (`vault`, `standalone`); the first two need the signature of the browser |
 | `POST restore-access` | signed in | gives the access of the person to an application locked for inactivity back with a 2FA code, body `{"profile", "code"}` (SPEC §34.4): `204`; `403 restore_by_admin` (the application is given back by IT), `403 no_totp` (2FA is not connected), `403 invalid_code` (counted like a wrong code), `404` when it is not locked. `GET account` has `inactivity` with each lock and coming lock |
 | `POST details` | signed in | changes the fields the person changes (`standalone`) |
@@ -945,7 +948,18 @@ SPEC §36.1–§36.3, for the applications with `second_factor = "approve"` or `
   one answer to one request. The refusals of a signed action are in «Session of the user page».
   `409 approval_gone` for a request that does not wait: answered in another tab, expired, unknown or of
   another person, all alike.
-- Neither call extends the session, so a page left open and asking for the list does not keep it.
+- With `approve_mode = "ahead"` (SPEC §36.5) `GET approvals` has `windows`: the applications whose sign-in
+  the person opens (`app`, `title`, `open_for_s`, and `open_until` while it is open), and `sign_ins`: the
+  sign-ins to them of the last 24 hours (`id`, `title`, `client_ip`, `at`, `count`, `refused`), newest
+  first. A session without a code in force gets only the titles. `asks` tells whether another application
+  sends requests; `GET account` has the titles as `approvals_ahead`.
+- `POST approvals/window`: `app`, `open` (`true` opens, `false` closes) and a signature of the action
+  `approval-window` over `open:` or `close:` and the application. `404 not_found` for an application that
+  does not take it, `409 approvals_paused` during a pause, `409 approval_gone` when there is nothing to
+  close.
+- `POST approvals/not-me`: the `id` of a listed sign-in and a signature of the action `approval` over
+  `not_me:` and the id, as an answer to a request. `409 approval_gone` for one that is not listed.
+- No call extends the session, so a page left open and asking for the list does not keep it.
 - The panel has `GET approvals` (role `viewer`) and `POST approvals/{id}/cancel` (role `operator`,
   `admin_action` with `approval_cancel`). It has no call that approves.
 

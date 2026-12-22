@@ -3,11 +3,13 @@ package admin
 import (
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"aldap/internal/web"
 	"aldap/internal/web/core"
 	"aldap/internal/web/ui"
 )
@@ -19,6 +21,7 @@ const (
 	pathApp        = "/apps/app"
 	pathTechLogins = "/apps/logins"
 	pathAppTest    = "/apps/test"
+	pathAppGuide   = "/apps/guide"
 	// appPeoplePerPage is the size of a page of the people of an
 	// application.
 	appPeoplePerPage = 25
@@ -337,6 +340,11 @@ type appPage struct {
 	// not apply: the page shows little more than the card.
 	Console    *consoleCard
 	NotApplied bool
+	// Guide explains the ways people confirm sign-ins: until the
+	// administrator closes it, and by the link next to approve_mode.
+	// GuideNew: not closed yet.
+	Guide    []guideWay
+	GuideNew bool
 	// Record is the address of the recording of the requests of the
 	// application: for the role admin.
 	Record string
@@ -417,6 +425,16 @@ func (h *Handler) appPage(w http.ResponseWriter, r *http.Request, base *panelPag
 		p.Tech = &v
 	}
 	p.Settings = p.appKeyRows(a.Settings)
+	// Without the answer of the core (no store, a locked one) the page
+	// offers the explanation by its link only.
+	if seen, err := h.core.AdminGuides(r.Context(), p.who); err == nil {
+		p.GuideNew = !slices.Contains(seen, core.GuideApproveMode)
+	}
+	if p.GuideNew || in.Get(keyGuide) == core.GuideApproveMode {
+		for _, way := range []string{"after", "ahead"} {
+			p.Guide = append(p.Guide, guideWay{Value: way, Name: p.T("apps.guide." + way + ".name"), Text: p.T("apps.guide." + way + ".text")})
+		}
+	}
 	if p.Admin() {
 		p.Record = recordHref(p.Name)
 		p.Test = st.Test
@@ -426,6 +444,28 @@ func (h *Handler) appPage(w http.ResponseWriter, r *http.Request, base *panelPag
 		p.Test.Scopes = scopeOptions(p.panelPage, p.Test.Scope)
 	}
 	h.render.Render(w, status, "app", p)
+}
+
+// guideWay is one value of approve_mode in its explanation.
+type guideWay struct{ Value, Name, Text string }
+
+// guideSeen closes the explanation of the ways people confirm sign-ins for
+// the administrator of the session.
+func (h *Handler) guideSeen(w http.ResponseWriter, r *http.Request) {
+	p, ok := h.action(w, r, "apps.title")
+	if !ok {
+		return
+	}
+	name := field(r, "name")
+	if !profileOK(name) {
+		h.Fail(w, r, http.StatusBadRequest)
+		return
+	}
+	if err := h.core.AdminGuideSeen(r.Context(), p.who, core.GuideApproveMode); err != nil {
+		h.refused(w, r, err)
+		return
+	}
+	web.Redirect(w, appHref(name))
 }
 
 // appPeople fills the people of an application; false when the refusal

@@ -71,6 +71,9 @@ const (
 	ReasonApproveBusy     Reason = "approve_busy"
 	ReasonApprovePaused   Reason = "approve_paused"
 	ReasonApproveCanceled Reason = "approve_canceled"
+	// ReasonApproveWindowClosed: the password was right in a profile whose
+	// sign-in people open beforehand, and it was not open (SPEC §36.5).
+	ReasonApproveWindowClosed Reason = "approve_window_closed"
 	// ReasonApproveNotEnrolled: such a profile and an account without 2FA,
 	// which has no page to confirm on; the password was not checked.
 	ReasonApproveNotEnrolled Reason = "approve_not_enrolled"

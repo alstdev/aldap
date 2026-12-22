@@ -153,6 +153,12 @@ const (
 	// approval are refused for a time: too many requests in a row without
 	// an answer, or denied (SPEC §36.2).
 	ApprovalPaused = "approval_paused"
+	// ApprovalWindowOpened reports that a person opened sign-in to an
+	// application ahead, ApprovalWindowUsed a sign-in the window let in and
+	// ApprovalWindowClosed its end (SPEC §36.5).
+	ApprovalWindowOpened = "approval_window_opened"
+	ApprovalWindowUsed   = "approval_window_used"
+	ApprovalWindowClosed = "approval_window_closed"
 	// ServerRequest reports a request of the admin console for a
 	// permission of the server and its answer (SPEC §33.4, §33.8).
 	ServerRequest = "server_request"

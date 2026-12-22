@@ -22,7 +22,10 @@ import (
 
 // signedAnswer makes the fake core check the signature of an answer with
 // the key of the sign-in; the forms of the page are the only subjects.
-func (e *env) signedAnswer(subject string) {
+func (e *env) signedAnswer(subject string) { e.signedAs("approval", subject) }
+
+// signedAs is signedAnswer for any action of the page.
+func (e *env) signedAs(action, subject string) {
 	e.core.browserSigns = func(p core.ActionProof) error {
 		e.core.signs = append(e.core.signs, p)
 		raw, err := base64.RawURLEncoding.DecodeString(e.core.key)
@@ -31,7 +34,7 @@ func (e *env) signedAnswer(subject string) {
 		}
 		pub, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), raw)
 		sig, sigErr := base64.RawURLEncoding.DecodeString(p.Signature)
-		h := sha256.Sum256([]byte("aldap page action\n" + p.Challenge + "\napproval\n" + subject))
+		h := sha256.Sum256([]byte("aldap page action\n" + p.Challenge + "\n" + action + "\n" + subject))
 		if err != nil || sigErr != nil || len(sig) != 64 || !ecdsa.Verify(pub, h[:], new(big.Int).SetBytes(sig[:32]), new(big.Int).SetBytes(sig[32:])) {
 			return core.ErrSession
 		}
@@ -154,6 +157,51 @@ document.hasFocus = function () { return sessionStorage.getItem('test-focus') !=
 	if got := b.Eval(told); got != want {
 		t.Errorf("told %s, want %s", got, want)
 	}
+}
+
+// TestBrowser_ApprovalsAhead is TESTING 350, 351 and 359 in the browser:
+// opening and closing sign-in and «This was not me» are signed for exactly
+// that application or sign-in, and a sign-in that comes meanwhile appears
+// by itself.
+func TestBrowser_ApprovalsAhead(t *testing.T) {
+	e, base, spki := signedInSite(t)
+	withWindows(e)
+	b := webtest.StartBrowser(t, testHost, spki)
+	signInPageOf(b, base)
+	b.Open(base + pathHome)
+	b.Loaded(func() { b.Eval(`(function(){document.querySelector('a[href="/approve#open"]').click();return ''})()`) })
+	if got := b.Eval(`location.pathname + location.hash`); got != pathApprove+"#open" {
+		t.Fatalf("the home page leads to %s", got)
+	}
+	press := func(action, digest string) {
+		t.Helper()
+		e.signedAs(action, digest)
+		b.Wait("the page to settle", `String(performance.now() > 800)`)
+		b.Loaded(func() {
+			b.Eval(`(function(){document.querySelector('form[data-page-sign="` + action + `"][data-sign-digest="` + digest + `"] button').click();return ''})()`)
+		})
+		if got := b.Eval(`location.pathname`); got != pathApprove {
+			t.Fatalf("after %s: %s", digest, got)
+		}
+	}
+	press("approval-window", "open:router")
+	press("approval-window", "close:switch")
+	e.core.set(func(f *fakeCore) {
+		f.approvals.SignIns = append([]core.PortalSignIn{{ID: strings.Repeat("3", 32), Title: "Router", ClientIP: "198.51.100.9", At: testNow, Count: 1}}, f.approvals.SignIns...)
+	})
+	b.Wait("the new sign-in", `String(document.body.innerText.indexOf('198.51.100.9') !== -1)`)
+	press("approval", "not_me:"+strings.Repeat("3", 32))
+	e.core.set(func(f *fakeCore) {
+		if len(f.signs) < 3 {
+			t.Errorf("%d signed actions", len(f.signs))
+		}
+		if w := f.approvals.Windows; w[0].OpenUntil == nil || w[1].OpenUntil != nil {
+			t.Errorf("open and close: %+v", w)
+		}
+		if len(f.answers) != 1 || f.answers[0] != "disown:"+strings.Repeat("3", 32) {
+			t.Errorf("answers %q", f.answers)
+		}
+	})
 }
 
 // TestBrowser_ApprovalsWithoutScripts: the page works by its button alone,

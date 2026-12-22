@@ -727,8 +727,8 @@ func TestPortal_Routes(t *testing.T) {
 			t.Errorf("%s: a step without a session", name)
 		}
 	}
-	if n != 34 {
-		t.Errorf("%d calls of the page, want 34", n)
+	if n != 36 {
+		t.Errorf("%d calls of the page, want 36", n)
 	}
 }
 
@@ -907,6 +907,9 @@ func TestPortalRoutes_NoDirectoryChanges(t *testing.T) {
 		// The answer to a request to confirm a sign-in lives in the memory
 		// of the core (SPEC §36.3).
 		"POST " + portalPrefix + "approvals/answer",
+		// So does the sign-in opened ahead (SPEC §36.5).
+		"POST " + portalPrefix + "approvals/window",
+		"POST " + portalPrefix + "approvals/not-me",
 		// The passwords of applications are kept by the core, not in the
 		// directory (SPEC §31.6).
 		"POST " + portalPrefix + "app-passwords/generate",

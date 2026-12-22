@@ -189,11 +189,15 @@ func (v *vaultState) dropDrafts(now []dirstate.Admin) {
 	if v.cfgs == nil {
 		return
 	}
-	admins := make(map[string]bool, len(now))
+	admins, all := make(map[string]bool, len(now)), make(map[string]bool, len(now))
 	for i := range now {
+		all[now[i].Account.Key()] = true
 		if now[i].Role == config.RoleAdmin {
 			admins[now[i].Account.Key()] = true
 		}
+	}
+	if err := v.cfgs.DropSeen(func(account string) bool { return account == webapi.KindEmergency || all[account] }); err != nil {
+		v.logger().Warn("closed explanations of the console of accounts without a role not removed", "err", err)
 	}
 	gone, err := v.cfgs.DropDrafts(func(account string) bool { return account == webapi.KindEmergency || admins[account] })
 	if err != nil {

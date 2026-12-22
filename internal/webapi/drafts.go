@@ -59,6 +59,23 @@ type Drafts interface {
 	// ApplyChange applies the draft of account whose difference has the
 	// print diffSum, critical changes included.
 	ApplyChange(ctx context.Context, account, diffSum, by, ip string) (DraftApplied, error)
+	// Guides lists the explanations of the console the account closed,
+	// GuideSeen closes one (SPEC §33.10).
+	Guides(account string) ([]string, error)
+	GuideSeen(account, name string) error
+}
+
+// GuideApproveMode is the explanation of the ways people confirm sign-ins
+// (SPEC §36.5).
+const GuideApproveMode = "approve_mode"
+
+// guides are the explanations of the console.
+var guides = map[string]bool{GuideApproveMode: true}
+
+// Guides is the answer to GET /v1/web/admin/guides: the explanations the
+// account of the session closed.
+type Guides struct {
+	Seen []string `json:"seen"`
 }
 
 // DraftApplied is the answer to applying a draft.
@@ -252,4 +269,34 @@ func (s *Server) draftError(w http.ResponseWriter, err error) {
 		return
 	}
 	s.panelError(w, err)
+}
+
+func (s *Server) handleGuides(w http.ResponseWriter, _ *http.Request, c *call) {
+	dr, ok := s.drafts(w)
+	if !ok {
+		return
+	}
+	seen, err := dr.Guides(c.sess.key)
+	if err != nil {
+		s.draftError(w, err)
+		return
+	}
+	writeJSON(w, Guides{Seen: append([]string{}, seen...)})
+}
+
+func (s *Server) handleGuideSeen(w http.ResponseWriter, _ *http.Request, c *call) {
+	name := c.params["name"]
+	if !guides[name] {
+		writeError(w, http.StatusNotFound, "not_found", "no such explanation")
+		return
+	}
+	dr, ok := s.drafts(w)
+	if !ok {
+		return
+	}
+	if err := dr.GuideSeen(c.sess.key, name); err != nil {
+		s.draftError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

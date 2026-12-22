@@ -123,7 +123,8 @@ func TestStage36d_SignIn(t *testing.T) {
 				// too (SPEC §36.3); nothing is signed without the key of the
 				// browser, which this session has not.
 				if in, ok := map[string]any{"session/challenge": struct{}{},
-					"approvals/answer": webapi.PortalApprovalAnswer{ID: "x", Answer: webapi.AnswerApprove}}[path]; ok {
+					"approvals/answer": webapi.PortalApprovalAnswer{ID: "x", Answer: webapi.AnswerApprove},
+					"approvals/window": webapi.PortalWindowSet{App: "x", Open: true}, "approvals/not-me": webapi.PortalDisown{ID: "x"}}[path]; ok {
 					status, body := p.page(t, rt.Method, path, l, in, nil)
 					want(t, rt.Method+" "+path, status, body, http.StatusConflict, webapi.ReasonNoSessionKey)
 					continue

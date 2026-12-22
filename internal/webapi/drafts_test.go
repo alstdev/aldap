@@ -60,6 +60,27 @@ type fakeDrafts struct {
 	applyErr error
 	// digest is the digest of the draft ("" = "d1").
 	digest string
+	// seen are the explanations closed, by account.
+	seen map[string][]string
+}
+
+func (f *fakeDrafts) Guides(account string) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.seen[account], f.err
+}
+
+func (f *fakeDrafts) GuideSeen(account, name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	if f.seen == nil {
+		f.seen = map[string][]string{}
+	}
+	f.seen[account] = append(f.seen[account], name)
+	return nil
 }
 
 // setDigest changes the digest the draft has from now on.
@@ -314,5 +335,40 @@ func TestDrafts_NoStore(t *testing.T) {
 	e, _, ls := permitEnv(t, 1)
 	if r := e.as(ls[0], http.MethodPut, "draft", api.DraftValue{Key: "ratelimit.ip.window", Value: `"5m"`}); r.status != http.StatusConflict || r.code() != "no_store" {
 		t.Errorf("save without the store: %d %s", r.status, r.body)
+	}
+}
+
+// TestGuides is TESTING 343 for the calls: an explanation one
+// administrator closed stays for another; without a store there is nothing
+// to keep it in.
+func TestGuides(t *testing.T) {
+	e, _, ls := permitEnv(t, 2, withDrafts(&fakeDrafts{}))
+	seen := func(l Login) []string {
+		t.Helper()
+		var g Guides
+		r := e.as(l, http.MethodGet, "guides", nil)
+		if r.status != http.StatusOK || json.Unmarshal(r.body, &g) != nil || g.Seen == nil {
+			t.Fatalf("guides: %d %s", r.status, r.body)
+		}
+		return g.Seen
+	}
+	if got := seen(ls[0]); len(got) != 0 {
+		t.Fatalf("closed before anybody saw it: %v", got)
+	}
+	if r := e.as(ls[0], http.MethodPost, "guides/"+GuideApproveMode+"/seen", struct{}{}); r.status != http.StatusNoContent {
+		t.Fatalf("close: %d %s", r.status, r.body)
+	}
+	if got := seen(ls[0]); len(got) != 1 || got[0] != GuideApproveMode {
+		t.Errorf("after the close: %v", got)
+	}
+	if got := seen(ls[1]); len(got) != 0 {
+		t.Errorf("closed for another administrator: %v", got)
+	}
+	if r := e.as(ls[0], http.MethodPost, "guides/unknown/seen", struct{}{}); r.status != http.StatusNotFound {
+		t.Errorf("an unknown explanation: %d %s", r.status, r.body)
+	}
+	bare, _, bl := permitEnv(t, 1)
+	if r := bare.as(bl[0], http.MethodGet, "guides", nil); r.status != http.StatusConflict || r.code() != "no_store" {
+		t.Errorf("without a store: %d %s", r.status, r.body)
 	}
 }

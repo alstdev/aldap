@@ -24,11 +24,13 @@
 <a class="link" href="{{.Answer}}">{{$.T "portal.requests.banner_open"}}</a>
 </div>
 </section>
-{{end}}{{end}}{{if .Approvals}}<section class="panel{{if .Waiting}} panel-wait{{end}}" aria-labelledby="ar-h">
+{{end}}{{end}}{{if or .Approvals .Ahead}}<section class="panel{{if .Waiting}} panel-wait{{end}}" aria-labelledby="ar-h">
 <h2 id="ar-h">{{.T "portal.approvals.title"}}</h2>
-<span class="lead{{if not .Waiting}} muted{{end}}">{{.Approvals}}</span>
+{{if .Approvals}}<span class="lead{{if not .Waiting}} muted{{end}}">{{.Approvals}}</span>
 <a class="{{if .Waiting}}btn{{else}}btn-plain{{end}} panel-action" href="/approve">{{.T "portal.approvals.home.open"}}</a>
-</section>
+{{end}}{{if .Ahead}}<span class="lead">{{.Ahead}}</span>
+<a class="btn-plain panel-action" href="/approve#open">{{.T "portal.approvals.home.ahead_open"}}</a>
+{{end}}</section>
 {{end}}<section class="panel" aria-labelledby="acc-h">
 <h2 id="acc-h">{{.T "portal.account.access.title"}}</h2>
 {{template "chip" .Access}}

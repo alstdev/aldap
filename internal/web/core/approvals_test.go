@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"testing"
@@ -50,6 +51,15 @@ func TestClient_Approvals(t *testing.T) {
 	}
 	if err := c.CancelApproval(ctx, browser, "a/b"); err != nil || seen != `POST `+adminPrefix+`approvals/a%2Fb/cancel {}` {
 		t.Errorf("cancel: %v, sent %s", err, seen)
+	}
+	for _, open := range []bool{true, false} {
+		want := fmt.Sprintf(`POST %sapprovals/window {"app":"chat","open":%t,"challenge":"ch","signature":"si"}`, portalPrefix, open)
+		if err := c.PortalWindowSet(ctx, browser, "chat", open, ActionProof{Challenge: "ch", Signature: "si"}); err != nil || seen != want {
+			t.Errorf("window: %v, sent %s", err, seen)
+		}
+	}
+	if err := c.PortalDisown(ctx, browser, id, ActionProof{Challenge: "ch", Signature: "si"}); err != nil || seen != `POST `+portalPrefix+`approvals/not-me {"id":"`+id+`","challenge":"ch","signature":"si"}` {
+		t.Errorf("not me: %v, sent %s", err, seen)
 	}
 	for _, tc := range []struct {
 		status int

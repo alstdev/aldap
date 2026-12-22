@@ -144,7 +144,9 @@ SPEC §36.4. While an application has `second_factor = "approve"` or `"totp_or_a
 register of processing and its terms name the confirmation: the account, the application, the address
 and the time of the sign-in, the decision and where it was made. The purpose is the protection of
 sign-ins. A request is kept only in memory until it ends; its result stays in the events and, as the
-reason of a refused sign-in, in the sign-in history, for their terms.
+reason of a refused sign-in, in the sign-in history, for their terms. With `approve_mode = "ahead"` the
+last ten sign-ins of a person to such applications (application, address, time) are kept in memory for
+24 hours, only for the user page of that person.
 
 **Turning it on for the first application, or off for the last one, puts the published notice out of
 date**: publish the next one on the page «Personal data».

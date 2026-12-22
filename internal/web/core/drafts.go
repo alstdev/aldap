@@ -117,6 +117,25 @@ func (c *Client) AdminConfigKey(ctx context.Context, who Caller, key string) (Ke
 	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"config/key?key="+url.QueryEscape(key), nil, &out)
 }
 
+// GuideApproveMode is the explanation of the ways people confirm sign-ins.
+const GuideApproveMode = "approve_mode"
+
+// AdminGuides lists the explanations of the console the account of the
+// session closed.
+func (c *Client) AdminGuides(ctx context.Context, who Caller) ([]string, error) {
+	var out struct {
+		Seen []string `json:"seen"`
+	}
+	err := c.do(ctx, who, http.MethodGet, adminPrefix+"guides", nil, &out)
+	return out.Seen, err
+}
+
+// AdminGuideSeen closes the explanation name for the account of the
+// session.
+func (c *Client) AdminGuideSeen(ctx context.Context, who Caller, name string) error {
+	return c.do(ctx, who, http.MethodPost, adminPrefix+"guides/"+url.PathEscape(name)+"/seen", struct{}{}, nil)
+}
+
 // AdminDraft returns the draft of the session.
 func (c *Client) AdminDraft(ctx context.Context, who Caller) (Draft, error) {
 	var out Draft

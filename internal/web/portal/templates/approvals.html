@@ -2,8 +2,8 @@
 <main class="column">
 <div class="head">
 <h1>{{.T "portal.approvals.title"}}</h1>
-<span class="muted">{{.T "portal.approvals.text"}}</span>
-</div>
+{{if or .Asks (not .Windows)}}<span class="muted">{{.T "portal.approvals.text"}}</span>
+{{end}}</div>
 {{if .Notice}}{{template "notice" .Notice}}
 {{if .ChangePassword}}<a class="btn panel-action link-start" href="/password">{{.T "portal.account.password.change"}}</a>
 {{end}}{{end}}{{if .Error}}{{template "alert" .Error}}
@@ -15,7 +15,7 @@
 </section>
 {{else}}{{if .Sign.Trouble}}{{template "alert" .Sign.Trouble}}
 {{template "sign-again" .}}
-{{else if .Requests}}{{template "sign-help" .}}
+{{else if or .Requests .Windows .SignIns}}{{template "sign-help" .}}
 {{end}}<div class="requests" data-approvals="{{.Seen}}" data-refresh="{{.Refresh}}" data-notice="{{.T "portal.approvals.notify.title"}}">
 {{range .Requests}}<section class="panel request" id="{{.ID}}" data-request="{{.Title}}" aria-labelledby="h-{{.ID}}">
 <h2 id="h-{{.ID}}">{{.Title}}</h2>
@@ -34,7 +34,32 @@
 </form>
 {{end}}</div>
 {{end}}</section>
-{{else}}<section class="panel"><span class="lead muted">{{.T "portal.approvals.none"}}</span></section>
+{{else}}{{if or .Asks (not .Windows)}}<section class="panel"><span class="lead muted">{{.T "portal.approvals.none"}}</span></section>
+{{end}}{{end}}{{if .Windows}}<section class="panel" id="open" aria-labelledby="wn-h">
+<h2 id="wn-h">{{.T "portal.approvals.ahead.title"}}</h2>
+<span class="lead muted">{{.T "portal.approvals.ahead.text"}}</span>
+<ul class="rows rows-end">
+{{range .Windows}}<li><div class="key"><span class="strong">{{.Title}}</span><span class="small{{if not .Open}} muted{{end}}">{{.State}}</span></div>{{if .Text}}<form class="top-form" method="post" action="/approve/window" data-page-sign="approval-window" data-sign-digest="{{.Digest}}" data-sign-key="{{$.Sign.Key}}">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="app" value="{{.App}}">
+<input type="hidden" name="set" value="{{if .Open}}closed{{else}}opened{{end}}">
+{{template "sign-fields" $}}
+<button class="{{if .Open}}btn-plain{{else}}btn{{end}}" type="submit" aria-label="{{.Label}}">{{.Text}}</button>
+</form>{{end}}</li>
+{{end}}</ul>
+</section>
+{{end}}{{if .SignIns}}<section class="panel" aria-labelledby="si-h">
+<h2 id="si-h">{{.T "portal.approvals.ahead.list"}}</h2>
+<span class="lead muted">{{.T "portal.approvals.ahead.list_text"}}</span>
+<ul class="rows rows-end">
+{{range .SignIns}}<li><div class="key"><span class="strong">{{.Title}}</span>{{template "chip" .State}}<span class="small muted"><time datetime="{{.ISO}}">{{.When}}</time>, {{$.T "portal.approvals.ahead.where" "address" .Address}}{{if .Count}}, {{.Count}}{{end}}</span></div>{{if .Alarm}}<form class="top-form" method="post" action="/approve/not-me" data-page-sign="approval" data-sign-digest="{{.Digest}}" data-sign-key="{{$.Sign.Key}}">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="id" value="{{.ID}}">
+{{template "sign-fields" $}}
+<button class="btn-plain btn-danger" type="submit" aria-label="{{.Label}}">{{.Alarm}}</button>
+</form>{{end}}</li>
+{{end}}</ul>
+</section>
 {{end}}</div>
 <div class="actions">
 <a class="btn-plain" href="/approve">{{.T "portal.approvals.refresh"}}</a>

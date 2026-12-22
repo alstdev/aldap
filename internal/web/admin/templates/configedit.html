@@ -7,7 +7,8 @@
 <nav class="crumbs" aria-label="{{.T "user.path"}}">{{template "crumbs" .Crumbs}}</nav>
 <h1>{{.T "draft.edit.title"}}</h1>
 <span class="muted mono break">{{.Key}}</span>
-</div>
+{{if .Guide}}<span>{{.Hint}} <a class="link" href="{{.Guide}}">{{.T "apps.guide.link"}}</a></span>
+{{end}}</div>
 {{if .Saved}}{{if .NeedPermit}}{{template "notice" (.T "draft.edit.saved_permit")}}{{else}}{{template "notice" (.T "draft.edit.saved")}}{{end}}
 {{end}}{{if .Error}}{{template "alert" .Error}}
 {{end}}{{if .Refused}}<div class="cards"><section class="card card-gap" aria-labelledby="rf-h">

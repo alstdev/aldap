@@ -236,6 +236,161 @@ func TestApprovals_Account(t *testing.T) {
 	page.down = true
 }
 
+// windowOf signs the opening (or closing) of sign-in to app with k over a
+// fresh challenge.
+func (e *env) windowOf(l PortalLogin, k browserKey, app string, open bool) PortalWindowSet {
+	e.t.Helper()
+	ch := e.pageChallenge(l, "")
+	return PortalWindowSet{App: app, Open: open, ActionProof: ActionProof{Challenge: ch.Challenge,
+		Signature: k.sign(e.t, PageActionMessage(ch.Challenge, SignWindow, WindowDigest(open, app)))}}
+}
+
+// disownOf signs «This was not me» about the listed sign-in id.
+func (e *env) disownOf(l PortalLogin, k browserKey, id string) PortalDisown {
+	e.t.Helper()
+	a := e.answerOf(l, k, AnswerNotMe, id)
+	return PortalDisown{ID: id, ActionProof: a.ActionProof}
+}
+
+// enters is a bind of the account of key with the right password from an
+// address: the decision of the queue.
+func enters(t *testing.T, q *approve.Queue, key, app string) approve.Decision {
+	t.Helper()
+	d, err := q.Enter(approve.Ask{Key: key, Account: strings.TrimPrefix(key, "k-"), Profile: app, IP: "198.51.100.20"}, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+// TestWindows_OpenAndClose is TESTING 350 for the call: the person opens
+// sign-in to an application, sees it and the sign-ins, and closes it.
+func TestWindows_OpenAndClose(t *testing.T) {
+	e, page, q := approvalEnv(t)
+	page.ahead = "vpn"
+	l := e.codedSignIn(testKey)
+	if d := enters(t, q, "k-victor", "vpn"); d != approve.WindowClosed {
+		t.Fatalf("without a window: %q", d)
+	}
+	list, _ := e.approvals(l)
+	if len(list.Windows) != 1 || list.Windows[0].App != "vpn" || list.Windows[0].OpenForS != 120 || list.Windows[0].OpenUntil != nil {
+		t.Fatalf("the application: %+v", list.Windows)
+	}
+	if len(list.SignIns) != 1 || !list.SignIns[0].Refused || list.SignIns[0].ClientIP != "198.51.100.20" {
+		t.Fatalf("the refused sign-in: %+v", list.SignIns)
+	}
+	if r := e.page(l, "POST", "approvals/window", e.windowOf(l, testKey, "vpn", true)); r.status != http.StatusNoContent {
+		t.Fatalf("open: %d %s", r.status, r.body)
+	}
+	if list, _ = e.approvals(l); list.Windows[0].OpenUntil == nil || enters(t, q, "k-victor", "vpn") == approve.WindowClosed {
+		t.Errorf("open, but %+v", list.Windows)
+	}
+	if d := enters(t, q, "k-uma", "vpn"); d != approve.WindowClosed {
+		t.Errorf("another person got in: %q", d)
+	}
+	if r := e.page(l, "POST", "approvals/window", e.windowOf(l, testKey, "mail", true)); r.status != http.StatusNotFound {
+		t.Errorf("an application that does not take it: %d %s", r.status, r.body)
+	}
+	if r := e.page(l, "POST", "approvals/window", e.windowOf(l, testKey, "vpn", false)); r.status != http.StatusNoContent {
+		t.Fatalf("close: %d %s", r.status, r.body)
+	}
+	if r := e.page(l, "POST", "approvals/window", e.windowOf(l, testKey, "vpn", false)); r.status != http.StatusConflict || r.code() != "approval_gone" {
+		t.Errorf("closed twice: %d %s", r.status, r.body)
+	}
+	if d := enters(t, q, "k-victor", "vpn"); d != approve.WindowClosed {
+		t.Errorf("after the close: %q", d)
+	}
+	var home PortalAccount
+	if r := e.page(l, "GET", "account", nil); json.Unmarshal(r.body, &home) != nil || len(home.ApprovalsAhead) != 1 || home.ApprovalsAhead[0] != "Title of vpn" {
+		t.Errorf("the home page: %+v", home.ApprovalsAhead)
+	}
+}
+
+// TestWindows_Disown: «This was not me» closes the window and is said once,
+// about an own sign-in only; a pause of the approvals keeps it closed.
+func TestWindows_Disown(t *testing.T) {
+	e, page, q := approvalEnv(t)
+	page.ahead = "vpn"
+	l := e.codedSignIn(testKey)
+	open := func() resp { return e.page(l, "POST", "approvals/window", e.windowOf(l, testKey, "vpn", true)) }
+	enters(t, q, "k-uma", "vpn")
+	foreign := q.Entries("k-uma")[0].ID
+	if r := e.page(l, "POST", "approvals/not-me", e.disownOf(l, testKey, foreign)); r.status != http.StatusConflict || r.code() != "approval_gone" {
+		t.Errorf("the sign-in of another person: %d %s", r.status, r.body)
+	}
+	for i := range 3 {
+		if r := open(); r.status != http.StatusNoContent {
+			t.Fatalf("open %d: %d %s", i, r.status, r.body)
+		}
+		enters(t, q, "k-victor", "vpn")
+		list, _ := e.approvals(l)
+		id := list.SignIns[0].ID
+		if r := e.page(l, "POST", "approvals/not-me", e.disownOf(l, testKey, id)); r.status != http.StatusNoContent {
+			t.Fatalf("not me %d: %d %s", i, r.status, r.body)
+		}
+		if d := enters(t, q, "k-victor", "vpn"); d != approve.WindowClosed {
+			t.Fatalf("still open after «This was not me»: %q", d)
+		}
+		if r := e.page(l, "POST", "approvals/not-me", e.disownOf(l, testKey, id)); r.status != http.StatusConflict {
+			t.Errorf("said twice: %d %s", r.status, r.body)
+		}
+	}
+	// Opening starts the count anew; the last «This was not me» and two
+	// denials after it are the three that pause.
+	for range 2 {
+		w := asks(t, q, "k-victor")
+		if _, err := q.Decide(w.ID, "k-victor", approve.Denied, approve.ByPortal); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r := open(); r.status != http.StatusConflict || r.code() != "approvals_paused" {
+		t.Errorf("open during a pause: %d %s", r.status, r.body)
+	}
+}
+
+// TestWindows_Refused is TESTING 311 and 359 for sign-in opened ahead:
+// without the code, the signature of the browser over exactly this action
+// and the address of the sign-in nothing opens.
+func TestWindows_Refused(t *testing.T) {
+	e, page, q := approvalEnv(t)
+	page.ahead = "vpn"
+	refused := func(what string, r resp, status int, code string) {
+		t.Helper()
+		if r.status != status || r.code() != code {
+			t.Errorf("%s: %d %s", what, r.status, r.body)
+		}
+		if len(q.Windows("k-victor")) != 0 || len(q.Windows("k-uma")) != 0 {
+			t.Fatalf("%s: sign-in is open", what)
+		}
+	}
+	uma := e.keySignIn("uma", umaPass, testKey, "")
+	refused("a session without the code", e.page(uma, "POST", "approvals/window", e.windowOf(uma, testKey, "vpn", true)), http.StatusForbidden, "session_without_code")
+	refused("not me without the code", e.page(uma, "POST", "approvals/not-me", e.disownOf(uma, testKey, "x")), http.StatusForbidden, "session_without_code")
+	l := e.codedSignIn(testKey)
+	plain := e.codedSignIn(browserKey{})
+	refused("a browser without a key", e.page(plain, "POST", "approvals/window", PortalWindowSet{App: "vpn", Open: true}), http.StatusConflict, ReasonNoSessionKey)
+	refused("no signature", e.page(l, "POST", "approvals/window", PortalWindowSet{App: "vpn", Open: true}), http.StatusForbidden, "action_unsigned")
+	refused("not me without a signature", e.page(l, "POST", "approvals/not-me", PortalDisown{ID: "x"}), http.StatusForbidden, "action_unsigned")
+	good := e.windowOf(l, testKey, "vpn", true)
+	refused("another address", e.pageFrom(l, "203.0.113.200", "POST", "approvals/window", good), http.StatusConflict, EndAddressChanged)
+	refused("no token of the session", e.page(PortalLogin{Session: l.Session, CSRF: "x"}, "POST", "approvals/window", good), http.StatusForbidden, "csrf_failed")
+	refused("no application", e.page(l, "POST", "approvals/window", PortalWindowSet{Open: true, ActionProof: good.ActionProof}), http.StatusBadRequest, "bad_request")
+	refused("no sign-in", e.page(l, "POST", "approvals/not-me", PortalDisown{ActionProof: good.ActionProof}), http.StatusBadRequest, "bad_request")
+
+	// A signature of another action was not made by a page for this one:
+	// the session ends.
+	for name, signed := range map[string]func(s PortalLogin) ActionProof{
+		"a signed close opens":              func(s PortalLogin) ActionProof { return e.windowOf(s, testKey, "vpn", false).ActionProof },
+		"the window of another application": func(s PortalLogin) ActionProof { return e.windowOf(s, testKey, "mail", true).ActionProof },
+		"an answer to a request":            func(s PortalLogin) ActionProof { return e.answerOf(s, testKey, AnswerApprove, "vpn").ActionProof },
+		"the key of another browser":        func(s PortalLogin) ActionProof { return e.windowOf(s, newBrowserKey(t), "vpn", true).ActionProof },
+	} {
+		e.clk.add(time.Minute)
+		s := e.codedSignIn(testKey)
+		refused(name, e.page(s, "POST", "approvals/window", PortalWindowSet{App: "vpn", Open: true, ActionProof: signed(s)}), http.StatusUnauthorized, "session_required")
+	}
+}
+
 // TestApprovals_Console is TESTING 313 for the console: an administrator
 // sees the requests and cancels them, with an event that names the
 // administrator; no call of the console approves one.

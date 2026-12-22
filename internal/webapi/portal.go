@@ -223,6 +223,9 @@ type PortalAccount struct {
 	// Approvals is how many requests to confirm a sign-in wait; absent
 	// when no application of the person asks for approval (SPEC §36.3).
 	Approvals *int `json:"approvals,omitempty"`
+	// ApprovalsAhead are the titles of the applications the person opens
+	// sign-in to ahead (SPEC §36.5).
+	ApprovalsAhead []string `json:"approvals_ahead,omitempty"`
 }
 
 // PortalInactive is a lock for inactivity as the person sees it: Profile
@@ -826,7 +829,7 @@ func (s *Server) handlePortalAccount(w http.ResponseWriter, r *http.Request, c *
 		return
 	}
 	out.DirectoryPassword = c.sess.dirPassword
-	if out.Approvals, err = approvalsWaiting(p, c.sess); err != nil {
+	if err := homeApprovals(p, c.sess, &out); err != nil {
 		s.panelError(w, err)
 		return
 	}

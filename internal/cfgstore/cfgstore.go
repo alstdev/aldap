@@ -1,6 +1,7 @@
 // Package cfgstore keeps in the store what the admin console changes in
 // the configuration at level 3 (SPEC §33.6): the draft of each account
-// and the values of the console over keys of the configuration file.
+// and the values of the console over keys of the configuration file; and
+// which explanations of the console an account closed (SPEC §33.10).
 //
 // Every record lives in store.BucketConsoleConfig and is sealed by the
 // store. A draft is what an administrator typed: it is kept whatever its
@@ -38,6 +39,7 @@ const MaxDraftKeys = 256
 const (
 	prefixDraft = "draft/"
 	prefixValue = "value/"
+	prefixSeen  = "seen/"
 )
 
 // Store is the part of the store the package uses.
@@ -206,6 +208,50 @@ func (c *Configs) DropDrafts(keep func(account string) bool) ([]Draft, error) {
 		return nil, nil
 	}
 	return gone, c.st.Update(store.BucketConsoleConfig, nil, keys)
+}
+
+// Seen returns the explanations the account closed.
+func (c *Configs) Seen(account string) ([]string, error) {
+	raw, err := c.st.Get(store.BucketConsoleConfig, prefixSeen+account)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("cfgstore: explanations closed by an account: %w", err)
+	}
+	return out, nil
+}
+
+// MarkSeen keeps that the account closed the explanation name.
+func (c *Configs) MarkSeen(account, name string) error {
+	seen, err := c.Seen(account)
+	if err != nil || slices.Contains(seen, name) {
+		return err
+	}
+	raw, err := json.Marshal(append(seen, name))
+	if err != nil {
+		return fmt.Errorf("cfgstore: %w", err)
+	}
+	return c.st.Put(store.BucketConsoleConfig, prefixSeen+account, raw)
+}
+
+// DropSeen forgets the explanations closed by the accounts keep refuses.
+func (c *Configs) DropSeen(keep func(account string) bool) error {
+	var keys []string
+	err := c.st.ForEachPrefix(store.BucketConsoleConfig, prefixSeen, func(key string, _ []byte) error {
+		if !keep(strings.TrimPrefix(key, prefixSeen)) {
+			keys = append(keys, key)
+		}
+		return nil
+	})
+	if err != nil || len(keys) == 0 {
+		return err
+	}
+	return c.st.Update(store.BucketConsoleConfig, nil, keys)
 }
 
 // Values returns the values of the console by key.

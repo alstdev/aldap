@@ -35,6 +35,33 @@ type fakeDrafts struct {
 	reset   []string
 	// change is the request to apply the draft on the server.
 	change *core.ChangeRequest
+	// seen are the explanations the administrator closed.
+	seen []string
+}
+
+func (f *fakeCore) AdminGuides(_ context.Context, who core.Caller) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch {
+	case who.Session == "":
+		return nil, core.ErrSession
+	case f.noStore:
+		return nil, coreError(http.StatusConflict, "no_store")
+	}
+	return slices.Clone(f.drafts.seen), nil
+}
+
+func (f *fakeCore) AdminGuideSeen(_ context.Context, who core.Caller, name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch {
+	case who.Session == "":
+		return core.ErrSession
+	case f.noStore:
+		return coreError(http.StatusConflict, "no_store")
+	}
+	f.drafts.seen = append(f.drafts.seen, name)
+	return nil
 }
 
 // sampleDraftKeys are the keys of the tests of the draft.

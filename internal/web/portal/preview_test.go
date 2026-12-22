@@ -28,7 +28,8 @@ import (
 // ALDAP_WEB_PREVIEW_STATE=directory shows the sign-in with the work
 // password and a code on one screen, and =window, without a code, leads
 // to the connection of the app; =approvals shows two requests to confirm a
-// sign-in, behind the 2FA code.
+// sign-in, behind the 2FA code; =ahead shows two applications whose
+// sign-in the person opens.
 func TestPreview(t *testing.T) {
 	addr := os.Getenv("ALDAP_WEB_PREVIEW")
 	if addr == "" {
@@ -49,6 +50,8 @@ func TestPreview(t *testing.T) {
 		fc.account.DirectoryPassword, fc.account.TOTP = true, true
 	case "approvals":
 		withRequests(&env{core: fc}, requestOne, requestTwo)
+	case "ahead":
+		withWindows(&env{core: fc})
 	case "window":
 		fc.info.DirectoryCode, fc.info.OwnPasswords, fc.info.SelfEnroll = true, false, true
 		fc.account.DirectoryPassword = true

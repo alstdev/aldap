@@ -795,6 +795,9 @@ type fakePortal struct {
 	// connected.
 	queue     *approve.Queue
 	connected time.Time
+	// ahead is the application whose sign-in people open ahead; empty
+	// without one.
+	ahead string
 }
 
 // mayAnswer is the rule of the daemon: the code of the session was that of
@@ -815,11 +818,53 @@ func (p *fakePortal) PortalApprovals(key string, since time.Time) (PortalApprova
 	case !p.mayAnswer(key, since):
 		return PortalApprovals{}, nil
 	}
-	out := PortalApprovals{Coded: true}
+	out := PortalApprovals{Coded: true, Asks: true}
 	for _, r := range p.queue.List(key) {
 		out.Requests = append(out.Requests, PortalApproval{ID: r.ID, Title: r.Profile, ClientIP: r.IP, Requested: r.At, Expires: r.Until})
 	}
+	if p.ahead != "" {
+		w := PortalWindow{App: p.ahead, Title: "Title of " + p.ahead, OpenForS: 120}
+		for _, o := range p.queue.Windows(key) {
+			w.OpenUntil = &o.Until
+		}
+		out.Windows = []PortalWindow{w}
+	}
+	for _, e := range p.queue.Entries(key) {
+		out.SignIns = append(out.SignIns, PortalSignIn{ID: e.ID, Title: e.Profile, ClientIP: e.IP, At: e.At, Count: e.Count, Refused: e.Refused})
+	}
 	return out, nil
+}
+
+func (p *fakePortal) PortalWindow(key, app string, open bool, since time.Time) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	switch {
+	case !p.mayAnswer(key, since):
+		return ErrCode
+	case !open:
+		if p.queue.CloseWindow(key, app) != nil {
+			return ErrApprovalGone
+		}
+		return nil
+	case app != p.ahead:
+		return api.ErrNotFound
+	}
+	if _, err := p.queue.OpenWindow(key, strings.TrimPrefix(key, "k-"), app, approve.ByPortal, 2*time.Minute); err != nil {
+		return ErrApprovalsPaused
+	}
+	return nil
+}
+
+func (p *fakePortal) PortalDisown(key, id string, since time.Time) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.mayAnswer(key, since) {
+		return ErrCode
+	}
+	if _, err := p.queue.Disown(id, key, approve.ByPortal); err != nil {
+		return ErrApprovalGone
+	}
+	return nil
 }
 
 func (p *fakePortal) PortalAnswer(key, id string, d approve.Decision, since time.Time) error {

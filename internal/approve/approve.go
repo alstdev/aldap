@@ -2,16 +2,16 @@
 // sign-ins to applications (SPEC §36). A bind whose password was right
 // opens a request and waits; the person answers it, the term ends, the
 // client leaves or an administrator cancels it, and every request gets
-// exactly one answer. The requests, the 30 seconds of an approval and the
-// runs that pause an account live in memory: a restart refuses the binds
-// that wait.
+// exactly one answer. Where sign-in is opened ahead, nothing waits: the
+// person opens a window and binds get in while it lasts (windows.go). All
+// of it lives in memory: a restart refuses the binds that wait and closes
+// the windows.
 package approve
 
 import (
 	"cmp"
 	"context"
 	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -129,6 +129,10 @@ type Queue struct {
 	people map[string]*person
 	// passes are the ends of the 30 seconds after an approval.
 	passes map[pass]time.Time
+	// windows are the sign-ins people opened ahead, entries what they are
+	// shown of the sign-ins to such applications, oldest first.
+	windows map[spot]*window
+	entries map[string][]Entry
 }
 
 // pass is what an approval covers.
@@ -154,7 +158,8 @@ func New(o Options) *Queue {
 	if o.Rand == nil {
 		o.Rand = rand.Reader
 	}
-	return &Queue{o: o, reqs: map[string]*Waiting{}, people: map[string]*person{}, passes: map[pass]time.Time{}}
+	return &Queue{o: o, reqs: map[string]*Waiting{}, people: map[string]*person{}, passes: map[pass]time.Time{},
+		windows: map[spot]*window{}, entries: map[string][]Entry{}}
 }
 
 // Configure sets the limits; the requests that wait stay.
@@ -179,9 +184,9 @@ type Waiting struct {
 // of the same account, application and address, Paused, Busy, or Canceled
 // while the core stops. Otherwise the caller waits with Wait.
 func (q *Queue) Open(a Ask) (*Waiting, Decision, error) {
-	id := make([]byte, idBytes)
-	if _, err := io.ReadFull(q.o.Rand, id); err != nil {
-		return nil, Canceled, fmt.Errorf("approve: %w", err)
+	id, err := q.newID()
+	if err != nil {
+		return nil, Canceled, err
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -205,7 +210,7 @@ func (q *Queue) Open(a Ask) (*Waiting, Decision, error) {
 	case p.waiting >= MaxPerAccount || len(q.reqs) >= MaxWaiting:
 		return nil, Busy, nil
 	}
-	w := &Waiting{q: q, conn: a.Conn, done: make(chan Decision, 1), Request: Request{ID: hex.EncodeToString(id), Key: a.Key, Account: a.Account,
+	w := &Waiting{q: q, conn: a.Conn, done: make(chan Decision, 1), Request: Request{ID: id, Key: a.Key, Account: a.Account,
 		Profile: a.Profile, IP: a.IP, By: slices.Clone(a.By), At: now, Until: now.Add(a.Timeout)}}
 	q.reqs[w.ID] = w
 	p.waiting++
@@ -262,6 +267,13 @@ func (q *Queue) finishLocked(w *Waiting, d Decision, by string) {
 	}
 	p.waiting--
 	p.last = now
+	q.decidedLocked(w, d, by)
+	q.countLocked(w, p, d, by, now)
+	w.done <- d
+}
+
+// decidedLocked reports the decision about w.
+func (q *Queue) decidedLocked(w *Waiting, d Decision, by string) {
 	data := map[string]any{"decision": string(d)}
 	if by != "" && by != byCore {
 		data["by"] = by
@@ -271,8 +283,6 @@ func (q *Queue) finishLocked(w *Waiting, d Decision, by string) {
 		level = events.LevelLow
 	}
 	q.emitLocked(events.ApprovalDecided, level, w, data)
-	q.countLocked(w, p, d, by, now)
-	w.done <- d
 }
 
 // countLocked follows the runs of the account: an approval ends both, a
@@ -341,6 +351,7 @@ func (q *Queue) sweepLocked(now time.Time) {
 			delete(q.people, k)
 		}
 	}
+	q.sweepWindowsLocked(now)
 }
 
 // List returns the requests of the account key that wait, oldest first.
@@ -417,4 +428,5 @@ func (q *Queue) Close() {
 	for _, w := range q.reqs {
 		q.finishLocked(w, Canceled, byCore)
 	}
+	q.stopWindowsLocked()
 }

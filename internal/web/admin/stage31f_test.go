@@ -15,8 +15,10 @@ import (
 
 // appsMockupState puts the sample applications into the state of the
 // mockups of Stage 31: copies of chat and wiki, and dates of their
-// transition periods.
+// transition periods. The administrator of the mockups closed the
+// explanation of the ways to confirm a sign-in.
 func appsMockupState(f *fakeCore) {
+	f.drafts.seen = []string{core.GuideApproveMode}
 	last := time.Date(2027, 6, 30, 12, 0, 0, 0, time.UTC)
 	f.apps[0].Cache, f.apps[1].Cache, f.apps[2].Cache = "replica", "replica", "none"
 	f.apps[0].Transition = &core.Transition{Until: &last, Active: true}

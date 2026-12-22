@@ -60,6 +60,7 @@ func TestPreview(t *testing.T) {
 		fc.cards[dnBlocked] = b
 	}
 	fc.stale = true
+	fc.realKeys(60)
 	h, err := New(Options{Core: fc, Now: func() time.Time { return now }, Version: testVersion})
 	if err != nil {
 		t.Fatal(err)

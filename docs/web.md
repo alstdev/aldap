@@ -746,7 +746,13 @@ SPEC §36.3. The page «Sign-in requests» (`/approve`) exists for people with a
   worker there), and in a tab that has been in the background for long the timers of the browser are
   slow, so a notification may come late or after the request ended.
 
-`make browser` runs `TestBrowser_Approvals`, `TestBrowser_ApprovalNotifications` and
+- **Sign-in opened ahead** (`approve_mode = "ahead"`, SPEC §36.5). The page has every such application
+  with the button «Open sign-in» and for how long it opens, then until when it is open and the button
+  «Close»; below them the sign-ins of the last 24 hours with «This was not me», also those refused because
+  sign-in was not open («There was an attempt to sign in»). Opening, closing and «This was not me» are
+  signed as an answer is. The home page names the applications and leads here.
+
+`make browser` runs `TestBrowser_Approvals`, `TestBrowser_ApprovalsAhead`, `TestBrowser_ApprovalNotifications` and
 `TestBrowser_ApprovalsWithoutScripts` in Chromium. To check by hand in Firefox and Safari before a
 release: open the page, sign in to the application, see the request appear within a few seconds,
 confirm it; then the same with «This was not me» and with a request that expires on the open page.

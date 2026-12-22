@@ -57,11 +57,49 @@ components:
         expires: { type: string, format: date-time }
     PortalApprovals:
       type: object
-      required: [coded, requests]
+      required: [coded, asks, requests]
       properties:
         coded: { type: boolean, description: "the session passed the 2FA code in force, so it may answer; without it nothing of the requests is told" }
+        asks: { type: boolean, description: "an application of the person sends a request for every sign-in" }
         requests: { type: array, items: { $ref: "#/components/schemas/PortalApproval" } }
         paused_until: { type: string, format: date-time, description: "the sign-ins of the account that need a confirmation are refused until then; absent without a pause" }
+        windows: { type: array, items: { $ref: "#/components/schemas/PortalWindow" }, description: "the applications whose sign-in the person opens ahead (approve_mode = ahead), by title; without a 2FA code in force only app, title and open_for_s" }
+        sign_ins: { type: array, items: { $ref: "#/components/schemas/PortalSignIn" }, description: "the sign-ins to them of the last 24 hours, at most ten, newest first" }
+    PortalWindow:
+      type: object
+      required: [app, title, open_for_s]
+      properties:
+        app: { type: string, description: "the name of the profile" }
+        title: { type: string, description: "the application as the person knows it" }
+        open_for_s: { type: integer, description: "for how many seconds sign-in opens" }
+        open_until: { type: string, format: date-time, description: "absent while sign-in is not open" }
+    PortalSignIn:
+      type: object
+      required: [id, title, client_ip, at, count]
+      properties:
+        id: { type: string }
+        title: { type: string, description: "the application" }
+        client_ip: { type: string }
+        at: { type: string, format: date-time, description: "the last of the sign-ins" }
+        count: { type: integer, minimum: 1, description: "repeats from the same address are one entry" }
+        refused: { type: boolean, description: "sign-in was not open, so the application did not let in" }
+    PortalWindowSet:
+      type: object
+      required: [app, open, challenge, signature]
+      additionalProperties: false
+      properties:
+        app: { type: string }
+        open: { type: boolean, description: "true opens sign-in for approve_ahead, false closes it" }
+        challenge: { type: string, description: "as in PageActionProof" }
+        signature: { type: string, description: "as in PageActionProof: the action approval-window, the object open or close, a colon and app" }
+    PortalDisown:
+      type: object
+      required: [id, challenge, signature]
+      additionalProperties: false
+      properties:
+        id: { type: string }
+        challenge: { type: string, description: "as in PageActionProof" }
+        signature: { type: string, description: "as in PageActionProof: the action approval, the object not_me, a colon and the id" }
     PortalApprovalAnswer:
       type: object
       required: [id, answer, challenge, signature]
@@ -1632,6 +1670,7 @@ components:
         privacy: { $ref: "#/components/schemas/PortalPrivacy" }
         app_passwords: { type: array, items: { $ref: "#/components/schemas/PortalAppPassword" }, description: "the applications of the person that take a password of their own; absent without one (SPEC §31.4)" }
         approvals: { type: integer, minimum: 0, description: "how many requests to confirm a sign-in wait; absent when no application of the person asks for it" }
+        approvals_ahead: { type: array, items: { type: string }, description: "the titles of the applications whose sign-in the person opens ahead (SPEC §36.5); absent without one" }
         inactivity: { type: array, items: { $ref: "#/components/schemas/PortalInactive" }, description: "the locks for inactivity of the account and of its applications and those that come within the warning period (SPEC §34); absent without one" }
     PortalInactive:
       type: object
@@ -4522,6 +4561,32 @@ paths:
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/guides:
+    get:
+      x-scope: web:admin
+      description: |
+        The explanations of the console the administrator of the session closed (SPEC §33.10):
+        approve_mode. Role viewer; 409 no_store without the store, 503 while it is locked.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [seen], properties: { seen: { type: array, items: { type: string, enum: [approve_mode] } } } } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/guides/{name}/seen:
+    post:
+      x-scope: web:admin
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string, enum: [approve_mode] } }
+      description: |
+        Closes an explanation for the administrator of the session only; nothing else changes.
+        Role viewer; 404 for an unknown name, 409 no_store without the store.
+      responses:
+        "204": { description: closed }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/web/admin/draft:
     get:
       x-scope: web:admin
@@ -6485,6 +6550,43 @@ paths:
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalApprovalAnswer" } } } }
       responses:
         "204": { description: answered }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/approvals/window:
+    post:
+      x-scope: web:portal
+      description: |
+        Opens sign-in to an application with approve_mode = ahead for approve_ahead, or closes
+        it (SPEC §36.5); signed by the key of the browser (action approval-window, the object is
+        open or close, a colon and app) and only from the address of the sign-in. Opened again,
+        the time starts anew. 403 session_without_code for a session without a 2FA code in
+        force; 404 not_found for an application that does not take it; 409 approvals_paused
+        during a pause, 409 approval_gone when there is nothing to close. The call does not
+        extend the session.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalWindowSet" } } } }
+      responses:
+        "204": { description: opened or closed }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/approvals/not-me:
+    post:
+      x-scope: web:portal
+      description: |
+        «This was not me» about a listed sign-in (sign_ins): sign-in to its application closes,
+        event approval_decided with not_me, and the address counts a failed sign-in. Signed as
+        an answer to a request with not_me. 409 approval_gone for a sign-in that is not listed.
+        The call does not extend the session.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalDisown" } } } }
+      responses:
+        "204": { description: closed }
         "400": { $ref: "#/components/responses/Err" }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }

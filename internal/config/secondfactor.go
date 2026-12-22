@@ -12,6 +12,14 @@ const (
 	SecondFactorEither = "totp_or_approve"
 )
 
+// Values of profile.<name>.approve_mode (SPEC §36.5).
+const (
+	// ApproveAfter: every sign-in asks the person and waits.
+	ApproveAfter = "after"
+	// ApproveAhead: the person opens sign-in for a short time beforehand.
+	ApproveAhead = "ahead"
+)
+
 // SecondFactors lists the values of profile.<name>.second_factor.
 var SecondFactors = []string{SecondFactorNone, SecondFactorTOTP, SecondFactorApprove, SecondFactorEither}
 
@@ -33,3 +41,6 @@ func (p *Profile) AsksSecondFactor() bool { return HasSecondFactor(p.SecondFacto
 
 // Approval reports whether the profile asks people to confirm sign-ins.
 func (p *Profile) Approval() bool { return TakesApproval(p.SecondFactor) }
+
+// Ahead reports whether people open sign-in to the profile beforehand.
+func (p *Profile) Ahead() bool { return p.Approval() && p.ApproveMode == ApproveAhead }

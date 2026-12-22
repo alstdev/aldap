@@ -5,6 +5,7 @@ package main
 // API. The queue lives in memory (internal/approve).
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"aldap/internal/api"
 	"aldap/internal/approve"
 	"aldap/internal/config"
+	"aldap/internal/ratelimit"
 	"aldap/internal/vdir"
 	"aldap/internal/webapi"
 )
@@ -29,7 +31,12 @@ func (d *daemon) approvalsOf(p *config.Profile) *vdir.ApprovalOptions {
 	if p == nil || !p.Approval() {
 		return nil
 	}
-	return &vdir.ApprovalOptions{Queue: d.state.vault.approvals, By: []string{approve.ByPortal}, Timeout: d.cfg.ApproveTimeoutOf(p)}
+	v := d.state.vault
+	return &vdir.ApprovalOptions{Queue: v.approvals, By: []string{approve.ByPortal}, Timeout: d.cfg.ApproveTimeoutOf(p), Ahead: p.Ahead(),
+		Connected: func(key string) (time.Time, error) {
+			t, _, err := v.twofa.TOTPOf(key)
+			return t.Enrolled, err
+		}}
 }
 
 // asksApproval reports whether an application asks people to confirm their
@@ -67,17 +74,44 @@ func (c *controller) PortalApprovals(key string, since time.Time) (webapi.Portal
 	if !slices.ContainsFunc(u.profiles, func(sp *servedProfile) bool { return sp.cfg.Approval() }) {
 		return webapi.PortalApprovals{}, fmt.Errorf("applications that ask for approval: %w", api.ErrNotFound)
 	}
-	var out webapi.PortalApprovals
-	if out.Coded, err = v.mayAnswer(key, since); err != nil || !out.Coded {
-		return out, err
+	out := webapi.PortalApprovals{Asks: slices.ContainsFunc(u.profiles, func(sp *servedProfile) bool { return sp.cfg.Approval() && !sp.cfg.Ahead() })}
+	if out.Coded, err = v.mayAnswer(key, since); err != nil {
+		return webapi.PortalApprovals{}, err
 	}
 	cfg := c.daemon().cfg
-	for _, r := range v.approvals.List(key) {
-		a := webapi.PortalApproval{ID: r.ID, Title: r.Profile, ClientIP: r.IP, Requested: r.At.UTC(), Expires: r.Until.UTC()}
-		if p := cfg.Profiles[r.Profile]; p != nil && p.Title != "" {
-			a.Title = p.Title
+	title := func(profile string) string {
+		if p := cfg.Profiles[profile]; p != nil && p.Title != "" {
+			return p.Title
 		}
-		out.Requests = append(out.Requests, a)
+		return profile
+	}
+	open := map[string]time.Time{}
+	if out.Coded {
+		for _, w := range v.approvals.Windows(key) {
+			open[w.Profile] = w.Until.UTC()
+		}
+	}
+	for _, sp := range u.profiles {
+		if !sp.cfg.Ahead() {
+			continue
+		}
+		w := webapi.PortalWindow{App: sp.name, Title: title(sp.name), OpenForS: int64(sp.cfg.ApproveAhead.D() / time.Second)}
+		if until, ok := open[sp.name]; ok {
+			w.OpenUntil = &until
+		}
+		out.Windows = append(out.Windows, w)
+	}
+	slices.SortFunc(out.Windows, func(a, b webapi.PortalWindow) int {
+		return cmp.Or(cmp.Compare(a.Title, b.Title), cmp.Compare(a.App, b.App))
+	})
+	if !out.Coded {
+		return out, nil
+	}
+	for _, r := range v.approvals.List(key) {
+		out.Requests = append(out.Requests, webapi.PortalApproval{ID: r.ID, Title: title(r.Profile), ClientIP: r.IP, Requested: r.At.UTC(), Expires: r.Until.UTC()})
+	}
+	for _, e := range v.approvals.Entries(key) {
+		out.SignIns = append(out.SignIns, webapi.PortalSignIn{ID: e.ID, Title: title(e.Profile), ClientIP: e.IP, At: e.At.UTC(), Count: e.Count, Refused: e.Refused})
 	}
 	if until, _ := v.approvals.PausedUntil(key); !until.IsZero() {
 		until = until.UTC()
@@ -86,24 +120,83 @@ func (c *controller) PortalApprovals(key string, since time.Time) (webapi.Portal
 	return out, nil
 }
 
-// PortalAnswer implements webapi.Portal: only a request of the account of
-// the session is answered.
-func (c *controller) PortalAnswer(key, id string, d approve.Decision, since time.Time) error {
-	v, _, err := c.portalPerson(key)
+// mayAct refuses a session of the person that may not answer (mayAnswer).
+func (c *controller) mayAct(key string, since time.Time) (*vaultState, *portalUser, error) {
+	v, u, err := c.portalPerson(key)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	switch ok, err := v.mayAnswer(key, since); {
 	case err != nil:
-		return err
+		return nil, nil, err
 	case !ok:
-		return webapi.ErrCode
+		return nil, nil, webapi.ErrCode
+	}
+	return v, u, nil
+}
+
+// PortalAnswer implements webapi.Portal: only a request of the account of
+// the session is answered.
+func (c *controller) PortalAnswer(key, id string, d approve.Decision, since time.Time) error {
+	v, _, err := c.mayAct(key, since)
+	if err != nil {
+		return err
 	}
 	_, err = v.approvals.Decide(id, key, d, approve.ByPortal)
 	if errors.Is(err, approve.ErrGone) || errors.Is(err, approve.ErrChannel) {
 		return webapi.ErrApprovalGone
 	}
 	return err
+}
+
+// PortalWindow implements webapi.Portal: sign-in is opened to an
+// application of the person that takes it ahead (SPEC §36.5), and closed
+// whatever the application takes now.
+func (c *controller) PortalWindow(key, app string, open bool, since time.Time) error {
+	v, u, err := c.mayAct(key, since)
+	if err != nil {
+		return err
+	}
+	if !open {
+		if err := v.approvals.CloseWindow(key, app); err != nil {
+			return webapi.ErrApprovalGone
+		}
+		return nil
+	}
+	i := slices.IndexFunc(u.profiles, func(sp *servedProfile) bool { return sp.name == app && sp.cfg.Ahead() })
+	if i < 0 {
+		return fmt.Errorf("sign-in opened ahead in application %q: %w", app, api.ErrNotFound)
+	}
+	_, err = v.approvals.OpenWindow(key, u.acct.Name(), app, approve.ByPortal, u.profiles[i].cfg.ApproveAhead.D())
+	if errors.Is(err, approve.ErrPaused) {
+		return webapi.ErrApprovalsPaused
+	}
+	return err
+}
+
+// PortalDisown implements webapi.Portal: «This was not me» about a listed
+// sign-in counts as a failed sign-in of its address, as one about a request
+// (SPEC §36.2, §36.5).
+func (c *controller) PortalDisown(key, id string, since time.Time) error {
+	v, _, err := c.mayAct(key, since)
+	if err != nil {
+		return err
+	}
+	e, err := v.approvals.Disown(id, key, approve.ByPortal)
+	if err != nil {
+		return webapi.ErrApprovalGone
+	}
+	d := c.daemon()
+	p := d.cfg.Profiles[e.Profile]
+	if p == nil {
+		return nil // the application is gone, and its limits with it
+	}
+	guard, err := d.state.limiter.Policy(e.Profile, d.cfg.Ratelimit.With(p.Ratelimit))
+	if err != nil {
+		return fmt.Errorf("profile.%s: %w", e.Profile, err)
+	}
+	guard.Record(ratelimit.Outcome{IP: e.IP, Account: key, Reason: ratelimit.ReasonNotMe, Released: true})
+	return nil
 }
 
 // approvalView is a request as an administrator sees it.

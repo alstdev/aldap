@@ -2141,6 +2141,10 @@ func validateDirectoryCode(path string, p *Profile, c *Config, rep *Report) {
 	if c.Server.Mode == "vault" {
 		hint += " or a password of the application (auth = local with password = per_profile)"
 	}
+	if p.Ahead() {
+		rep.warnf(path+".second_factor", "an application that signs in again with a saved password (a mail client, a synchronization) is refused while the person has not opened sign-in to it: %s", hint)
+		return
+	}
 	if TakesApproval(v) {
 		rep.warnf(path+".second_factor", "an application that signs in again with a saved password (a mail client, a synchronization) asks the person every time, except within 30 seconds of an approval: %s", hint)
 		return
@@ -2233,13 +2237,7 @@ func validateProfileSecondFactor(path string, p *Profile, c *Config, rep *Report
 	if oneOf(rep, path+".second_factor", p.SecondFactor, SecondFactors...) && p.DirectoryCode() {
 		validateDirectoryCode(path, p, c, rep)
 	}
-	switch t := p.ApproveTimeout.D(); {
-	case t == 0:
-	case !p.Approval():
-		rep.errorf(path+".approve_timeout", "needs second_factor = approve or totp_or_approve")
-	case t < MinApproveTimeout || t > MaxApproveTimeout:
-		rep.errorf(path+".approve_timeout", "must be between %s and %s, or 0s for approve.timeout", MinApproveTimeout, MaxApproveTimeout)
-	}
+	validateProfileApproval(path, p, rep)
 	switch w := p.TOTPReuseWindow.D(); {
 	case w < 0 || w > MaxTOTPReuseWindow:
 		rep.errorf(path+".totp_reuse_window", "must be between 0s and %s", MaxTOTPReuseWindow)
@@ -2257,6 +2255,26 @@ func validateProfileSecondFactor(path string, p *Profile, c *Config, rep *Report
 	}
 	if p.AsksSecondFactor() && (c == nil || !c.Web.Portal.DirectoryPassword()) {
 		rep.warnf(path+".transition_until", "with second_factor = %s an account without an own password is refused in the transition period too: a bind without a second factor is never accepted", p.SecondFactor)
+	}
+}
+
+// validateProfileApproval checks how the person confirms the sign-ins of a
+// profile (SPEC §36.1, §36.5).
+func validateProfileApproval(path string, p *Profile, rep *Report) {
+	switch t := p.ApproveTimeout.D(); {
+	case t == 0:
+	case !p.Approval():
+		rep.errorf(path+".approve_timeout", "needs second_factor = approve or totp_or_approve")
+	case p.Ahead():
+		rep.errorf(path+".approve_timeout", "nothing waits with approve_mode = ahead: remove approve_timeout, or set approve_ahead")
+	case t < MinApproveTimeout || t > MaxApproveTimeout:
+		rep.errorf(path+".approve_timeout", "must be between %s and %s, or 0s for approve.timeout", MinApproveTimeout, MaxApproveTimeout)
+	}
+	if oneOf(rep, path+".approve_mode", p.ApproveMode, ApproveAfter, ApproveAhead) && p.ApproveMode == ApproveAhead && !p.Approval() {
+		rep.errorf(path+".approve_mode", "ahead needs second_factor = approve or totp_or_approve")
+	}
+	if t := p.ApproveAhead.D(); t < MinApproveAhead || t > MaxApproveAhead {
+		rep.errorf(path+".approve_ahead", "must be between %s and %s", MinApproveAhead, MaxApproveAhead)
 	}
 }
 
@@ -2908,10 +2926,13 @@ func (t *TrustedBrowsers) validate(path string, rep *Report) {
 	}
 }
 
-// Bounds of [approve] (SPEC §36.1, §36.2).
+// Bounds of [approve] and of the approvals of a profile (SPEC §36.1,
+// §36.2, §36.5).
 const (
 	MinApproveTimeout = 10 * time.Second
 	MaxApproveTimeout = 5 * time.Minute
+	MinApproveAhead   = 30 * time.Second
+	MaxApproveAhead   = 15 * time.Minute
 	MaxApproveLimit   = 100
 	MinApprovePause   = time.Minute
 	MaxApprovePause   = 24 * time.Hour

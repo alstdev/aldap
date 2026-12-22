@@ -25,12 +25,20 @@ type ApprovalOptions struct {
 	By []string
 	// Timeout is how long a request waits.
 	Timeout time.Duration
+	// Ahead: people open sign-in beforehand (approve_mode = "ahead", SPEC
+	// §36.5); nothing waits.
+	Ahead bool
+	// Connected tells when the 2FA of an account was connected: with
+	// Ahead, sign-in opened with an earlier 2FA lets nobody in.
+	Connected func(key string) (time.Time, error)
 }
 
 // What a successful bind says of its approval (bind_ok data.approval).
 const (
 	approvalGiven    = "given"
 	approvalRepeated = "repeated"
+	// approvalWindow: the person had opened sign-in beforehand.
+	approvalWindow = "window"
 )
 
 // approveReasons are the bind_fail reasons of a sign-in that was not
@@ -38,6 +46,7 @@ const (
 var approveReasons = map[approve.Decision]upstream.Reason{
 	approve.Denied: upstream.ReasonApproveDenied, approve.NotMe: upstream.ReasonApproveDenied, approve.Timeout: upstream.ReasonApproveTimeout,
 	approve.Busy: upstream.ReasonApproveBusy, approve.Paused: upstream.ReasonApprovePaused, approve.Canceled: upstream.ReasonApproveCanceled,
+	approve.WindowClosed: upstream.ReasonApproveWindowClosed,
 }
 
 // asksSecond reports whether a password alone does not open the profile;
@@ -66,7 +75,11 @@ func (d *Directory) approval(ctx context.Context, b *bindCtx, password []byte, k
 		res := unavailable()
 		return &res
 	}
-	w, decision, err := a.Queue.Open(approve.Ask{Key: key, Account: account, Profile: d.rules.Name, IP: b.ip, Conn: b.conn.ID(), By: a.By, Timeout: a.Timeout})
+	ask := approve.Ask{Key: key, Account: account, Profile: d.rules.Name, IP: b.ip, Conn: b.conn.ID(), By: a.By, Timeout: a.Timeout}
+	if a.Ahead {
+		return d.enter(b, a, ask)
+	}
+	w, decision, err := a.Queue.Open(ask)
 	if err != nil {
 		b.reason = upstream.ReasonStoreError
 		d.log.Error("approval not asked for", "conn_id", b.conn.ID(), "err", err)
@@ -85,6 +98,30 @@ func (d *Directory) approval(ctx context.Context, b *bindCtx, password []byte, k
 	if decision == approve.NotMe {
 		b.guardReason = ratelimit.ReasonNotMe
 	}
+	return refusal()
+}
+
+// enter lets a bind in while the person has sign-in open, and refuses it at
+// once without. The state of the account was read just before, so it is not
+// read again.
+func (d *Directory) enter(b *bindCtx, a *ApprovalOptions, ask approve.Ask) *listener.Result {
+	since, err := a.Connected(ask.Key)
+	if err != nil {
+		res := d.localError(b, err)
+		return &res
+	}
+	decision, err := a.Queue.Enter(ask, since)
+	if err != nil {
+		b.reason = upstream.ReasonStoreError
+		d.log.Error("approval not looked up", "conn_id", b.conn.ID(), "err", err)
+		res := unavailable()
+		return &res
+	}
+	if decision == approve.Approved {
+		b.approval = approvalWindow
+		return nil
+	}
+	b.reason = approveReasons[decision]
 	return refusal()
 }
 
@@ -108,5 +145,6 @@ func (b *bindCtx) personRefused() bool {
 	if b.reason == upstream.ReasonApproveDenied {
 		return b.guardReason != ratelimit.ReasonNotMe
 	}
-	return slices.Contains([]upstream.Reason{upstream.ReasonApproveTimeout, upstream.ReasonApproveBusy, upstream.ReasonApprovePaused, upstream.ReasonApproveCanceled}, b.reason)
+	return slices.Contains([]upstream.Reason{upstream.ReasonApproveTimeout, upstream.ReasonApproveBusy, upstream.ReasonApprovePaused, upstream.ReasonApproveCanceled,
+		upstream.ReasonApproveWindowClosed}, b.reason)
 }

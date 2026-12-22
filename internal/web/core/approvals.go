@@ -27,10 +27,38 @@ type PortalApproval struct {
 type PortalApprovals struct {
 	// Coded: the session passed the 2FA code, so it may answer; without
 	// it Requests is empty.
-	Coded    bool             `json:"coded"`
+	Coded bool `json:"coded"`
+	// Asks: an application asks the person at every sign-in.
+	Asks     bool             `json:"asks"`
 	Requests []PortalApproval `json:"requests"`
 	// PausedUntil is the end of a pause of the approvals; nil without one.
 	PausedUntil *time.Time `json:"paused_until,omitempty"`
+	// Windows are the applications the person opens sign-in to ahead;
+	// SignIns the sign-ins to them of the last day, newest first.
+	Windows []PortalWindow `json:"windows"`
+	SignIns []PortalSignIn `json:"sign_ins"`
+}
+
+// PortalWindow is an application the person opens sign-in to ahead.
+type PortalWindow struct {
+	App   string `json:"app"`
+	Title string `json:"title"`
+	// OpenForS is for how long, in seconds, sign-in opens; OpenUntil its
+	// end while it is open.
+	OpenForS  int64      `json:"open_for_s"`
+	OpenUntil *time.Time `json:"open_until,omitempty"`
+}
+
+// PortalSignIn is a sign-in to such an application; repeats from the same
+// address are one.
+type PortalSignIn struct {
+	ID       string    `json:"id"`
+	Title    string    `json:"title"`
+	ClientIP string    `json:"client_ip"`
+	At       time.Time `json:"at"`
+	Count    int       `json:"count"`
+	// Refused: sign-in was not open.
+	Refused bool `json:"refused"`
 }
 
 // PortalApprovals lists the requests of the person to confirm a sign-in.
@@ -50,6 +78,28 @@ func (c *Client) PortalAnswer(ctx context.Context, who Caller, id, answer string
 		ActionProof
 	}{id, answer, sign}
 	return c.do(ctx, who, http.MethodPost, portalPrefix+"approvals/answer", in, nil)
+}
+
+// PortalWindowSet opens or closes sign-in to the application app ahead.
+// ErrApprovalsPaused: not while the approvals are paused; ErrApprovalGone:
+// nothing to close; the other refusals as PortalAnswer.
+func (c *Client) PortalWindowSet(ctx context.Context, who Caller, app string, open bool, sign ActionProof) error {
+	in := struct {
+		App  string `json:"app"`
+		Open bool   `json:"open"`
+		ActionProof
+	}{app, open, sign}
+	return c.do(ctx, who, http.MethodPost, portalPrefix+"approvals/window", in, nil)
+}
+
+// PortalDisown tells that the listed sign-in id was not of the person: the
+// sign-in to its application closes. The refusals as PortalAnswer.
+func (c *Client) PortalDisown(ctx context.Context, who Caller, id string, sign ActionProof) error {
+	in := struct {
+		ID string `json:"id"`
+		ActionProof
+	}{id, sign}
+	return c.do(ctx, who, http.MethodPost, portalPrefix+"approvals/not-me", in, nil)
 }
 
 // Approval is a request to confirm a sign-in, as an administrator sees it.

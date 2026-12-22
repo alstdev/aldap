@@ -3,8 +3,8 @@
 package admin
 
 // This file: the key of the console session, the draft and the export
-// of sign-ins in a real browser (SPEC §33.6, §33.7, §38.5; TESTING 271,
-// 280, 283, 357), driven by webtest.Browser against a fake
+// of sign-ins in a real browser (SPEC §33.6, §33.7, §33.10, §38.5; TESTING
+// 271, 280, 283, 343, 357), driven by webtest.Browser against a fake
 // core that checks the key as the core does. Run it with `make browser`.
 
 import (
@@ -418,5 +418,45 @@ func TestBrowser_ConsoleSigninExport(t *testing.T) {
 	}
 	if got := b.Eval(`location.pathname + location.search`); got != page {
 		t.Errorf("the page after the download: %s", got)
+	}
+}
+
+// TestBrowser_ConsoleGuide is TESTING 343: the explanation of the ways to
+// confirm a sign-in stays on the page of an application until the
+// administrator closes it; the link next to approve_mode leads to it again.
+// That the mark belongs to one administrator is up to the core
+// (TestGuides, internal/webapi).
+func TestBrowser_ConsoleGuide(t *testing.T) {
+	e, base, spki := consoleSite(t)
+	e.core.realKeys(60)
+	e.core.set(func(f *fakeCore) { appsMockupState(f); f.drafts.seen = nil })
+	b := webtest.StartBrowser(t, testHost, spki)
+	b.Open(base + pathSignIn)
+	fillSignIn(b)
+	b.Submit("otp")
+	app := base + appHref("wiki")
+	title, closing := e.text("apps.guide.title"), e.text("apps.guide.close")
+	for range 2 {
+		b.Open(app)
+		if !shows(t, b, title) || !shows(t, b, closing) {
+			t.Fatalf("the explanation is not on the page\n%s\n%s", b.Eval(`location.href`), b.Eval(`document.body.innerText`))
+		}
+	}
+	b.Loaded(func() {
+		b.Eval(`(function(){document.querySelector('form[action="` + pathAppGuide + `"] button').click();return ''})()`)
+	})
+	if got := b.Eval(`location.pathname + location.search`); got != appHref("wiki") || shows(t, b, title) {
+		t.Fatalf("after closing: %s, still shown %v", got, shows(t, b, title))
+	}
+	b.Open(app)
+	if shows(t, b, title) {
+		t.Error("the closed explanation is back")
+	}
+	b.Open(base + pathConfigEdit + "?key=profile.wiki.approve_mode")
+	b.Loaded(func() {
+		b.Eval(`(function(){Array.from(document.querySelectorAll('main a')).find(function (a) { return a.textContent === ` + jsString(t, e.text("apps.guide.link")) + `; }).click();return ''})()`)
+	})
+	if !shows(t, b, title) || shows(t, b, closing) || b.Eval(`String(document.querySelector(':target').id)`) != "guide" {
+		t.Errorf("the link: %s", b.Eval(`location.href`))
 	}
 }

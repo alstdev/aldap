@@ -1,7 +1,8 @@
 package portal
 
 // This file: «Sign-in requests», where the person confirms the own sign-ins
-// to applications (SPEC §36.3). The core lists the requests of the account
+// to applications (SPEC §36.3) and opens sign-in ahead to those that wait
+// for nobody (SPEC §36.5, windows.go). The core lists the requests of the account
 // of the session and takes one answer to each, signed by the browser. The
 // list follows what waits while the page is open: the script asks for a
 // small picture that loads only when the list changed, so the pages need no
@@ -15,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -57,10 +59,14 @@ type answerView struct {
 type approvalsPage struct {
 	*page
 	Requests []approvalView
-	// Coded: the session may answer; Paused says until when the approvals
-	// are stopped.
-	Coded  bool
-	Paused string
+	// Coded: the session may answer; Asks: an application asks at every
+	// sign-in; Paused says until when the approvals are stopped.
+	Coded, Asks bool
+	Paused      string
+	// Windows are the applications the person opens sign-in to ahead,
+	// SignIns the last sign-ins to them.
+	Windows []windowView
+	SignIns []signInView
 	// Sign is what the browser signs an answer with.
 	Sign signing
 	// Seen is the state of the list the page shows; Refresh how often, in
@@ -72,9 +78,10 @@ type approvalsPage struct {
 	ChangePassword bool
 }
 
-// answerNotices are the texts after an answer.
+// answerNotices are the texts after what the person did.
 var answerNotices = map[string]string{
 	core.AnswerApprove: "portal.approvals.approved", core.AnswerDeny: "portal.approvals.denied", core.AnswerNotMe: "portal.approvals.not_me",
+	noticeOpened: "portal.approvals.ahead.opened", noticeClosed: "portal.approvals.ahead.closed", noticeAlarm: "portal.approvals.ahead.alarm",
 }
 
 // approvalsState is what the page shows of the list: another value is a
@@ -89,6 +96,14 @@ func approvalsState(a *core.PortalApprovals) string {
 	}
 	if a.PausedUntil != nil {
 		parts = append(parts, a.PausedUntil.UTC().Format(time.RFC3339Nano))
+	}
+	for i := range a.Windows {
+		if w := &a.Windows[i]; w.OpenUntil != nil {
+			parts = append(parts, w.App, w.OpenUntil.UTC().Format(time.RFC3339Nano))
+		}
+	}
+	for i := range a.SignIns {
+		parts = append(parts, a.SignIns[i].ID, strconv.Itoa(a.SignIns[i].Count))
 	}
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\n")))
 	return hex.EncodeToString(sum[:8])
@@ -119,7 +134,7 @@ func (h *Handler) approvalsPage(w http.ResponseWriter, r *http.Request) {
 	notice := q.Get("notice")
 	if key, ok := answerNotices[notice]; ok {
 		p.Notice = p.T(key)
-		p.ChangePassword = notice == core.AnswerNotMe && (!sess.DirectoryPassword || sess.WholePage)
+		p.ChangePassword = (notice == core.AnswerNotMe || notice == noticeAlarm) && (!sess.DirectoryPassword || sess.WholePage)
 	}
 	h.render.Render(w, p.Sign.status(), "approvals", p)
 }
@@ -132,12 +147,12 @@ func (h *Handler) approvalsOf(w http.ResponseWriter, r *http.Request, who core.C
 		h.approvalsRefused(w, r, err)
 		return nil, false
 	}
-	p := &approvalsPage{page: h.start(w, r, "portal.approvals.title"), Coded: list.Coded, Seen: approvalsState(&list), Refresh: approvalsRefresh.Milliseconds()}
+	p := &approvalsPage{page: h.start(w, r, "portal.approvals.title"), Coded: list.Coded, Asks: list.Asks || len(list.Requests) > 0, Seen: approvalsState(&list), Refresh: approvalsRefresh.Milliseconds()}
 	p.CSRF, p.Back = who.CSRF, pathApprove
 	if list.PausedUntil != nil {
 		p.Paused = p.T("portal.approvals.paused", "until", p.Catalog().DayTime(*list.PausedUntil, p.Now))
 	}
-	if len(list.Requests) == 0 {
+	if !list.Coded || len(list.Requests)+len(list.Windows)+len(list.SignIns) == 0 {
 		return p, true
 	}
 	var ok bool
@@ -147,8 +162,11 @@ func (h *Handler) approvalsOf(w http.ResponseWriter, r *http.Request, who core.C
 	for i := range list.Requests {
 		p.Requests = append(p.Requests, p.approvalView(&list.Requests[i], p.Sign.Trouble == ""))
 	}
-	// The tab tells how many wait.
-	p.Title = "(" + p.Catalog().Num(len(p.Requests)) + ") " + p.Title
+	p.windowViews(&list, p.Sign.Trouble == "")
+	if n := len(p.Requests); n > 0 {
+		// The tab tells how many wait.
+		p.Title = "(" + p.Catalog().Num(n) + ") " + p.Title
+	}
 	return p, true
 }
 
@@ -194,12 +212,17 @@ func (h *Handler) answer(w http.ResponseWriter, r *http.Request) {
 		h.Fail(w, r, http.StatusBadRequest)
 		return
 	}
-	err := h.core.PortalAnswer(r.Context(), who, id, answer, signed(r))
+	h.acted(w, r, who, answer, h.core.PortalAnswer(r.Context(), who, id, answer, signed(r)))
+}
+
+// acted answers what the person did on the page: back to the list with
+// what it did, or the list with why the core refused it.
+func (h *Handler) acted(w http.ResponseWriter, r *http.Request, who core.Caller, notice string, err error) {
 	if err == nil {
-		web.Redirect(w, pathApprove+"?"+url.Values{"notice": {answer}}.Encode())
+		web.Redirect(w, pathApprove+"?"+url.Values{"notice": {notice}}.Encode())
 		return
 	}
-	if !slices.ContainsFunc([]error{core.ErrApprovalGone, core.ErrNoCode, core.ErrUnsigned, core.ErrChallenge, core.ErrAddress, core.ErrSessionKey},
+	if !slices.ContainsFunc([]error{core.ErrApprovalGone, core.ErrApprovalsPaused, core.ErrNoCode, core.ErrUnsigned, core.ErrChallenge, core.ErrAddress, core.ErrSessionKey},
 		func(known error) bool { return errors.Is(err, known) }) {
 		h.approvalsRefused(w, r, err)
 		return
@@ -212,6 +235,15 @@ func (h *Handler) answer(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, core.ErrApprovalGone):
 		p.Error, status = p.T("portal.approvals.gone"), http.StatusConflict
+		if notice == noticeClosed || notice == noticeAlarm {
+			p.Error = p.T("portal.approvals.ahead.gone")
+		}
+	case errors.Is(err, core.ErrApprovalsPaused):
+		// The page says itself until when.
+		status = http.StatusConflict
+		if p.Paused == "" {
+			p.Error = p.T("portal.sign.stale")
+		}
 	case errors.Is(err, core.ErrNoCode):
 		p.Coded = false
 	default:

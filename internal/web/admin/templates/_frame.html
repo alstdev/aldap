@@ -75,7 +75,7 @@
 {{if .CodeError}}<span class="field-error" id="code-error">{{.CodeError}}</span>{{end}}
 </div>{{end}}
 
-{{define "key-cells"}}<td><code>{{.Key}}</code>{{if .Hint}}<span class="cell-sub">{{.Hint}}</span>{{end}}</td><td>{{if .Note}}<span class="muted">{{.Note}}</span>{{else}}<code class="code-cell">{{.Value}}</code>{{end}}</td><td>{{.Origin}}</td>{{end}}
+{{define "key-cells"}}<td><code>{{.Key}}</code>{{if .Hint}}<span class="cell-sub">{{.Hint}}{{if .Guide}} <a class="link" href="{{.Guide}}">{{.GuideText}}</a>{{end}}</span>{{end}}</td><td>{{if .Note}}<span class="muted">{{.Note}}</span>{{else}}<code class="code-cell">{{.Value}}</code>{{end}}</td><td>{{.Origin}}</td>{{end}}
 
 {{define "parts"}}{{range .}}{{if .Code}}<code>{{.Text}}</code>{{else}}{{.Text}}{{end}}{{end}}{{end}}
 

@@ -179,6 +179,9 @@ type configEditPage struct {
 	// Text is the text of the field: what was typed, the draft or the
 	// value in force.
 	Text, Current, Origin string
+	// Hint and Guide are the hint of approve_mode and the link to its
+	// explanation (SPEC §33.10); empty for the other keys.
+	Hint, Guide string
 	// InDraft: the draft holds the key.
 	InDraft bool
 	// Saved says that the key went into the draft; NeedPermit that the
@@ -217,8 +220,12 @@ func (h *Handler) configEdit(w http.ResponseWriter, r *http.Request) {
 
 // keyPage starts the page that changes key.
 func (h *Handler) keyPage(base *panelPage, key string) *configEditPage {
-	return &configEditPage{panelPage: base, Key: key, Crumbs: []crumb{{Href: pathSettings, Text: base.T("settings.title")},
+	p := &configEditPage{panelPage: base, Key: key, Crumbs: []crumb{{Href: pathSettings, Text: base.T("settings.title")},
 		{Href: pathConfig, Text: base.T("config.title")}, {Text: key}}}
+	if p.Guide = guideHref(key); p.Guide != "" {
+		p.Hint = base.keyHint(approveModePattern)
+	}
+	return p
 }
 
 // fillEdit reads the key and the draft from the core; typed, when not
