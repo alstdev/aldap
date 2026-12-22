@@ -196,6 +196,7 @@ have no such actions.
 | Action | Level | API | Console | CLI | Exception |
 |---|---|---|---|---|---|
 | Sign-in and session of a person | — | `GET /v1/web/portal/info`, `POST /v1/web/portal/login`, `POST /v1/web/portal/login/code`, `GET /v1/web/portal/session`, `POST /v1/web/portal/logout` | — | — | One's own account: the user page only |
+| Connect 2FA after a sign-in with the password of the directory in the window of `[web.portal] self_enroll_until` | — | `POST /v1/web/portal/login/totp/start`, `POST /v1/web/portal/login/totp/confirm` | — | — | One's own account: the user page only |
 | Connect 2FA by a link with the password of the directory | — | `POST /v1/web/portal/totp-link/check`, `POST /v1/web/portal/totp-link/start`, `POST /v1/web/portal/totp-link/confirm` | — | — | One's own account: the user page only |
 | Set a password by a link | — | `POST /v1/web/portal/link/check`, `POST /v1/web/portal/link/notice`, `POST /v1/web/portal/link/password` | — | — | One's own account: the user page only |
 | The notice: read and acknowledge | — | `GET /v1/web/portal/notice`, `POST /v1/web/portal/notice` | — | — | One's own account: the user page only |

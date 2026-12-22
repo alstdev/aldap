@@ -724,8 +724,8 @@ func TestPortal_Routes(t *testing.T) {
 			t.Errorf("%s: a step without a session", name)
 		}
 	}
-	if n != 29 {
-		t.Errorf("%d calls of the page, want 29", n)
+	if n != 31 {
+		t.Errorf("%d calls of the page, want 31", n)
 	}
 }
 
@@ -892,6 +892,10 @@ func TestPortalRoutes_NoDirectoryChanges(t *testing.T) {
 		"POST " + portalPrefix + "password/change",
 		"POST " + portalPrefix + "totp/start",
 		"POST " + portalPrefix + "totp/confirm",
+		// The 2FA of an account that signed in with the password of the
+		// directory is kept by the core too (SPEC §35.4).
+		"POST " + portalPrefix + "login/totp/start",
+		"POST " + portalPrefix + "login/totp/confirm",
 		// Closing the notice that the 2FA codes became one (SPEC §32.1).
 		"POST " + portalPrefix + "totp/merged",
 		// The passwords of applications are kept by the core, not in the

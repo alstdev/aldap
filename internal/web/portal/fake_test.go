@@ -99,6 +99,8 @@ type fakeCore struct {
 	// privacy is the personal data section of the account page (nil:
 	// the core keeps no personal data log).
 	privacy *core.PortalPrivacy
+	// code is the 2FA code of the last sign-in form.
+	code string
 	// calls lists the calls in order: "name arg"; callers their callers.
 	calls   []string
 	callers []core.Caller
@@ -241,7 +243,7 @@ func (f *fakeCore) PortalInfo(_ context.Context, who core.Caller) (core.PortalIn
 	return info, nil
 }
 
-func (f *fakeCore) PortalLogin(_ context.Context, who core.Caller, username, password string) (core.PortalLogin, error) {
+func (f *fakeCore) PortalLogin(_ context.Context, who core.Caller, username, password, code string) (core.PortalLogin, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.note(who, "login "+username); err != nil {
@@ -250,8 +252,18 @@ func (f *fakeCore) PortalLogin(_ context.Context, who core.Caller, username, pas
 	if username != testUser || password != f.password {
 		return core.PortalLogin{}, coreError(http.StatusUnauthorized, "invalid_credentials")
 	}
+	f.code = code
+	if f.account.DirectoryPassword {
+		if f.account.TOTP && code != testCode {
+			return core.PortalLogin{}, coreError(http.StatusUnauthorized, "invalid_credentials")
+		}
+		f.step = ""
+		if !f.account.TOTP {
+			f.step = core.StepConnectApp
+		}
+	}
 	f.signedIn, f.session = true, testSession
-	if f.account.TOTP && f.step == "" {
+	if f.account.TOTP && f.step == "" && code == "" {
 		f.step = core.StepTOTP
 	}
 	if f.step != core.StepTOTP {
@@ -292,8 +304,45 @@ func (f *fakeCore) PortalSession(_ context.Context, who core.Caller) (core.Porta
 	if err := f.held(who); err != nil {
 		return core.PortalSession{}, err
 	}
-	return core.PortalSession{Account: testUser, Step: f.step, Required: f.required && f.step == core.StepSetPassword,
+	return core.PortalSession{Account: testUser, Step: f.step, Required: f.required && f.step == core.StepSetPassword, DirectoryPassword: f.directorySession(),
 		Expired: f.expired && f.required && f.step == core.StepSetPassword, Expires: testNow.Add(15 * time.Minute), Cause: f.causeOf()}, nil
+}
+
+// directorySession reports a session the password of the directory opened.
+func (f *fakeCore) directorySession() bool {
+	return f.account.DirectoryPassword && f.step != core.StepConnectApp && f.next != core.StepConnectApp
+}
+
+func (f *fakeCore) PortalEnrolStart(_ context.Context, who core.Caller) (core.Enrolment, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.note(who, "first-start"); err != nil {
+		return core.Enrolment{}, err
+	}
+	if err := f.held(who); err != nil {
+		return core.Enrolment{}, err
+	}
+	f.pending = true
+	return core.Enrolment{Account: testUser, Secret: testKey, URI: testKeyURI}, nil
+}
+
+func (f *fakeCore) PortalEnrolConfirm(_ context.Context, who core.Caller, code string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.note(who, "first-confirm"); err != nil {
+		return err
+	}
+	if err := f.held(who); err != nil {
+		return err
+	}
+	switch {
+	case !f.pending:
+		return coreError(http.StatusNotFound, "not_found")
+	case code != testCode:
+		return coreError(http.StatusForbidden, "invalid_code")
+	}
+	f.pending, f.signedIn, f.account.TOTP, f.step = false, false, true, ""
+	return nil
 }
 
 func (f *fakeCore) PortalLogout(_ context.Context, who core.Caller) error {

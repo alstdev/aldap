@@ -56,6 +56,7 @@ Before any template runs, the record passes `scrub` (`internal/notify/privacy.go
 | `breached_list_updated` | `source_host`, `entries` |
 | `breached_list_failed` | `source_host`, `reason` |
 | `breached_passwords_found` | `count` |
+| `totp_self_enrolled` | `profile` (the application); who connected the app is in the event log and the console |
 | `dir_changed` | `kind`, `action` |
 | `dir_import` | `format`, `created`, `updated`, `unchanged`, `skipped`, `passwords` |
 | `notice_published` | `version` |

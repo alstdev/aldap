@@ -15,6 +15,9 @@ const (
 	// StepSetPassword: the account signed in with the password of the
 	// directory and may only set its own password.
 	StepSetPassword = "set_password"
+	// StepConnectApp: the account signed in with its work password while
+	// people connect 2FA themselves; the session only connects it.
+	StepConnectApp = "connect_app"
 )
 
 // Rules of the password policy a refusal names.
@@ -60,6 +63,11 @@ type PortalInfo struct {
 	// OwnPasswords: people have own passwords here. Without them the page
 	// only connects the 2FA of the passwords of the directory.
 	OwnPasswords bool `json:"own_passwords"`
+	// DirectoryCode: people sign in with the password of the directory
+	// and a 2FA code, typed on one screen. SelfEnroll: for a time they
+	// connect 2FA themselves after a sign-in without a code.
+	DirectoryCode bool `json:"directory_code"`
+	SelfEnroll    bool `json:"self_enroll"`
 	// Standalone: the accounts are those of the own directory; the line
 	// under the name of the organization says so unless Subtitle sets
 	// one for the language of the page.
@@ -71,7 +79,7 @@ type PortalInfo struct {
 type PortalSession struct {
 	Account string `json:"account"`
 	// Step is what the session waits for: "" (signed in), StepTOTP,
-	// StepNotice or StepSetPassword.
+	// StepNotice, StepConnectApp or StepSetPassword.
 	Step string `json:"step"`
 	// Required marks a StepSetPassword of a password that must be
 	// changed: the page says why.
@@ -83,6 +91,9 @@ type PortalSession struct {
 	// directory.
 	Cause   string    `json:"cause,omitempty"`
 	Expires time.Time `json:"expires"`
+	// DirectoryPassword marks a session the password of the directory
+	// opened: it has no pages of own passwords.
+	DirectoryPassword bool `json:"directory_password,omitempty"`
 }
 
 // Why a password must be changed (PortalSession.Cause, Session.Cause).
@@ -124,6 +135,9 @@ type PortalAccount struct {
 	// it was connected: link (with a link from an administrator) or self.
 	TOTP       bool   `json:"totp"`
 	TOTPOrigin string `json:"totp_origin,omitempty"`
+	// DirectoryPassword: the person signed in with the password of the
+	// directory and has no own password here.
+	DirectoryPassword bool `json:"directory_password"`
 	// Console reports an account with a role in the admin console: its
 	// app is connected only with a link from an administrator.
 	Console bool `json:"console"`
@@ -215,14 +229,16 @@ func (c *Client) PortalInfo(ctx context.Context, who Caller) (PortalInfo, error)
 	return out, c.do(ctx, who, http.MethodGet, portalPrefix+"info", nil, &out)
 }
 
-// PortalLogin is the first step of a sign-in: the name and the password.
-// Every refusal is ErrCredentials. The session of the answer may wait for
-// a step (PortalSession.Step).
-func (c *Client) PortalLogin(ctx context.Context, who Caller, username, password string) (PortalLogin, error) {
+// PortalLogin is the first step of a sign-in: the name, the password and,
+// on a page that asks for all three at once (PortalInfo.DirectoryCode),
+// the 2FA code; "" = none. Every refusal is ErrCredentials. The session of
+// the answer may wait for a step (PortalSession.Step).
+func (c *Client) PortalLogin(ctx context.Context, who Caller, username, password, code string) (PortalLogin, error) {
 	in := struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
-	}{username, password}
+		Code     string `json:"code,omitempty"`
+	}{username, password, code}
 	var out PortalLogin
 	return out, c.do(ctx, who, http.MethodPost, portalPrefix+"login", in, &out)
 }
@@ -410,6 +426,23 @@ func (c *Client) PortalTOTPConfirm(ctx context.Context, who Caller, password, co
 		Code     string `json:"code"`
 	}{password, code}
 	return c.do(ctx, who, http.MethodPost, portalPrefix+"totp/confirm", in, nil)
+}
+
+// PortalEnrolStart returns a new 2FA secret, once, for a session that
+// waits for StepConnectApp. ErrSession when the step is not open any more.
+func (c *Client) PortalEnrolStart(ctx context.Context, who Caller) (Enrolment, error) {
+	var out Enrolment
+	return out, c.do(ctx, who, http.MethodPost, portalPrefix+"login/totp/start", struct{}{}, &out)
+}
+
+// PortalEnrolConfirm connects the secret of PortalEnrolStart with its
+// first code and ends the session: the person signs in with a code.
+// ErrCode for a wrong code, ErrNotFound when the secret waited too long.
+func (c *Client) PortalEnrolConfirm(ctx context.Context, who Caller, code string) error {
+	in := struct {
+		Code string `json:"code"`
+	}{code}
+	return c.do(ctx, who, http.MethodPost, portalPrefix+"login/totp/confirm", in, nil)
 }
 
 // PortalCloseMerged closes the notice that the 2FA codes became one.

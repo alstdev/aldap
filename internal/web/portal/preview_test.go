@@ -24,7 +24,10 @@ import (
 // is there too. ALDAP_WEB_PREVIEW_STATE=transition shows the transition
 // period: the sign-in leads to the «New password» page;
 // ALDAP_WEB_PREVIEW_STATE=standalone shows the own entry of the mockups
-// (SSH keys and details) behind the 2FA code of fake_test.go.
+// (SSH keys and details) behind the 2FA code of fake_test.go;
+// ALDAP_WEB_PREVIEW_STATE=directory shows the sign-in with the work
+// password and a code on one screen, and =window, without a code, leads
+// to the connection of the app.
 func TestPreview(t *testing.T) {
 	addr := os.Getenv("ALDAP_WEB_PREVIEW")
 	if addr == "" {
@@ -40,6 +43,12 @@ func TestPreview(t *testing.T) {
 		fc.info.Transition, fc.step = true, core.StepSetPassword
 	case "standalone":
 		ownEntryOf(fc)
+	case "directory":
+		fc.info.DirectoryCode, fc.info.OwnPasswords = true, false
+		fc.account.DirectoryPassword, fc.account.TOTP = true, true
+	case "window":
+		fc.info.DirectoryCode, fc.info.OwnPasswords, fc.info.SelfEnroll = true, false, true
+		fc.account.DirectoryPassword = true
 	}
 	h, err := New(Options{Core: fc, Now: func() time.Time { return testNow }})
 	if err != nil {

@@ -31,6 +31,9 @@ type accountPage struct {
 	// Breached warns that the own password was found in the list of
 	// breached passwords; it takes the place of Expiring.
 	Breached string
+	// DirectoryPassword: the person signed in with the password of the
+	// directory; there is no own password to show or change.
+	DirectoryPassword bool
 	// App reports a connected authenticator application. Console marks
 	// an account with a role in the admin console: its app is connected
 	// only with a link (SPEC §32.1). Merged shows the notice that the 2FA
@@ -77,7 +80,8 @@ func (h *Handler) account(w http.ResponseWriter, r *http.Request) {
 		h.refused(w, r, err)
 		return
 	}
-	p := accountPage{page: h.start(w, r, "portal.account.title"), Account: acc.Account, Console: acc.Console, Merged: acc.Merged}
+	p := accountPage{page: h.start(w, r, "portal.account.title"), Account: acc.Account, Console: acc.Console, Merged: acc.Merged,
+		DirectoryPassword: acc.DirectoryPassword}
 	p.CSRF = who.CSRF
 	// The session exists only while the account has access: the core
 	// checks it on every call and ends the session otherwise.

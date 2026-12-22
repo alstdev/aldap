@@ -174,9 +174,9 @@ func (a *gatedPortal) PortalName(name string) (string, string) {
 	return a.fakePortal.PortalName(name)
 }
 
-func (a *gatedPortal) PortalSignIn(ctx context.Context, name, password string) (UserSignIn, error) {
+func (a *gatedPortal) PortalSignIn(ctx context.Context, in UserCredentials) (UserSignIn, error) {
 	a.wait()
-	return a.fakePortal.PortalSignIn(ctx, name, password)
+	return a.fakePortal.PortalSignIn(ctx, in)
 }
 
 func (a *gatedPortal) PortalCode(key, code string) (bool, error) {
@@ -401,7 +401,8 @@ func (p twinPortal) PortalName(name string) (string, string) {
 	return "", ""
 }
 
-func (p twinPortal) PortalSignIn(_ context.Context, name, password string) (UserSignIn, error) {
+func (p twinPortal) PortalSignIn(_ context.Context, in UserCredentials) (UserSignIn, error) {
+	name, password := in.Name, in.Password
 	switch {
 	case name == twinA && password == twinPassA:
 		return UserSignIn{User: PortalUser{Key: "guid-a", Name: "uma"}, Checked: true}, nil
@@ -411,7 +412,7 @@ func (p twinPortal) PortalSignIn(_ context.Context, name, password string) (User
 	return UserSignIn{Reason: ReasonInvalid, Checked: true}, nil
 }
 
-func (p twinPortal) PortalAccess(key string) bool { return key == "guid-a" || key == "guid-b" }
+func (p twinPortal) PortalAccess(key string, _ bool) bool { return key == "guid-a" || key == "guid-b" }
 
 // TestAudit25e_TwinAccounts_CountedApart: failed sign-ins are counted per
 // account, not per account name (finding E-27). Before the fix two

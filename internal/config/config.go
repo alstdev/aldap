@@ -359,6 +359,10 @@ type WebPortal struct {
 	SupportContacts string   `toml:"support_contacts" doc:"Whom a user asks for help, shown on the user page (at most 512 characters; line breaks allowed)."`
 	BaseURL         string   `toml:"base_url" doc:"Address of the user page as people open it: https://host or https://host:port. When set, a created link for setting a password or connecting 2FA is given as a full address; without it, as its code alone."`
 	TermsURL        string   `toml:"terms_url" doc:"Address of the terms of use, linked at the bottom of the user page (https:// only, at most 2048 characters). Without it the page has no such link."`
+	// SelfEnrollUntil and SelfEnrollCIDRs open the window in which people
+	// connect 2FA themselves (SPEC §35.4).
+	SelfEnrollUntil string   `toml:"self_enroll_until" doc:"End of the window (RFC 3339, e.g. 2027-03-01T00:00:00Z) in which a person of a profile that checks a 2FA code before the password of the directory connects 2FA after signing in to the user page with that password alone. Empty: 2FA is connected with a link only."`
+	SelfEnrollCIDRs []string `toml:"self_enroll_cidrs" doc:"Networks the browsers of these people come from; required with self_enroll_until, never every address."`
 	Subtitle        Subtitle `toml:"subtitle" doc:"Line under the name of the organization in the header of the user page, by language; a language without one gets the line of the mode."`
 }
 

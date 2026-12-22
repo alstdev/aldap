@@ -236,6 +236,8 @@ func weakerText(cat *ui.Catalog, w core.SettingWarning, hosts map[string]string)
 	switch {
 	case w.Key == "web.admin.include_disabled":
 		return weakerView{Code: "[web.admin] include_disabled = true", Text: cat.T("overview.weaker.admin_include_disabled")}
+	case w.Key == "web.portal.self_enroll_until":
+		return weakerView{Code: "[web.portal] self_enroll_until", Text: cat.T("overview.weaker.self_enroll")}
 	case w.Key == "directory.on_service_refusal":
 		return weakerView{Code: `[directory] on_service_refusal = "use_copy"`, Text: cat.T("overview.weaker.use_copy")}
 	case len(parts) == 3 && parts[0] == "profile" && parts[2] == "include_disabled":

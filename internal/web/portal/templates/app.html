@@ -2,10 +2,15 @@
 <main class="column column-card">
 <h1>{{.T "portal.app.title"}}</h1>
 {{if .Error}}{{template "alert" .Error}}{{end}}
-{{if .Secret}}<ol class="steps">
+{{if .Begin}}<span class="lead">{{.T "portal.app.first"}}</span>
+<form class="single-form" method="post" action="/app" data-once>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<button class="btn btn-wide" type="submit">{{.T "portal.account.app.connect"}}</button>
+</form>
+{{else}}{{if .Secret}}<ol class="steps">
 <li>{{.T "portal.app.step1"}}</li>
 <li>{{.T "portal.app.step2"}}</li>
-<li>{{.T "portal.app.step3"}}</li>
+<li>{{if .First}}{{.T "portal.applink.step3"}}{{else}}{{.T "portal.app.step3"}}{{end}}</li>
 </ol>
 {{template "app-secret" .}}
 {{else}}<div class="note note-gap">
@@ -17,7 +22,7 @@
 </div>
 {{end}}<form class="single-form" method="post" action="/app/confirm" data-once>
 <input type="hidden" name="csrf" value="{{.CSRF}}">
-<div class="field">
+{{if not .First}}<div class="field">
 <label for="p">{{.T "portal.password.label"}}</label>
 <span class="hint" id="p-hint">{{.T "portal.password.yours"}}</span>
 <div class="pw">
@@ -25,9 +30,14 @@
 {{template "eye" (.Eye "p")}}
 </div>
 </div>
-{{template "otp" .}}
+{{end}}{{template "otp" .}}
 <button class="btn btn-wide" type="submit">{{.T "connect.key.submit"}}</button>
 </form>
 <span class="hint">{{.T "portal.app.write"}}</span>
-<a class="link link-start" href="/">{{.T "portal.back"}}</a>
-</main>{{template "foot" .}}{{end}}
+{{end}}{{if .First}}<form class="top-form" method="post" action="/sign-out">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="then" value="sign-in">
+<button class="link" type="submit">{{.T "portal.code.another"}}</button>
+</form>
+{{else}}<a class="link link-start" href="/">{{.T "portal.back"}}</a>
+{{end}}</main>{{template "foot" .}}{{end}}

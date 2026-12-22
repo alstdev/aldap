@@ -578,10 +578,10 @@ func TestStage23c_Proxy(t *testing.T) {
 	if _, err := p.ctl.PortalInfo(); err == nil {
 		t.Fatal("the user page answers in proxy mode")
 	}
-	if res, err := p.ctl.PortalSignIn(context.Background(), "alice.adams", "alice.adams-pass"); err == nil || res.User.Key != "" {
+	if res, err := p.ctl.PortalSignIn(context.Background(), webapi.UserCredentials{Name: "alice.adams", Password: "alice.adams-pass"}); err == nil || res.User.Key != "" {
 		t.Fatalf("sign-in in proxy mode: %+v %v", res, err)
 	}
-	if p.ctl.PortalAccess("x") {
+	if p.ctl.PortalAccess("x", false) {
 		t.Fatal("an account has access to the page in proxy mode")
 	}
 	em := p.rescue(t)

@@ -38,7 +38,19 @@ const (
 	// originUserLink is a link for connecting 2FA to an account without a
 	// role in the console.
 	originUserLink = "user_link"
+	// originWindow: the person connected it after a sign-in with the work
+	// password alone.
+	originWindow = "window"
 )
+
+// originTexts are the texts about how the authenticator app of an
+// account with a role was connected.
+var originTexts = map[string]string{
+	originLink:     "account.app.linked",
+	originSelf:     "console.app.self",
+	originUserLink: "console.app.user_link",
+	originWindow:   "console.app.window",
+}
 
 // console fills the console sign-in of an account with a role. Without
 // the list of administrators the card is shown without it.
@@ -69,13 +81,8 @@ func (h *Handler) console(r *http.Request, p *userPage, card *core.UserCard) {
 			v.Password = p.T("console.password.set", "ago", cat.Ago(p.Now.Sub(*a.ConsolePassword)))
 		}
 	}
-	switch a.TOTPOrigin {
-	case originLink:
-		v.App = p.T("account.app.linked")
-	case originSelf:
-		v.App = p.T("console.app.self")
-	case originUserLink:
-		v.App = p.T("console.app.user_link")
+	if text := originTexts[a.TOTPOrigin]; text != "" {
+		v.App = p.T(text)
 	}
 	if a.Link != nil {
 		v.Link = p.T("admins.app.link", "time", cat.ClockOrDay(a.Link.Expires, p.Now))

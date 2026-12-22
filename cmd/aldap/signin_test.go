@@ -125,7 +125,7 @@ func TestSignIn_BreachedWarn(t *testing.T) {
 	if l := expiry(t, p.ctl, api.ExpiryQuery{}); l.MustChange != 1 || len(l.Passwords) != 1 || l.Passwords[0].State != api.AgeMustChange {
 		t.Fatalf("the list with a change required: %+v", l)
 	}
-	res, err := p.ctl.PortalSignIn(ctx, "bob.brown", bobOwn)
+	res, err := p.ctl.PortalSignIn(ctx, webapi.UserCredentials{Name: "bob.brown", Password: bobOwn})
 	if err != nil || res.Reason != "" || !res.Required || res.Expired || res.Cause != webapi.CauseAdmin || res.Step != webapi.StepSetPassword {
 		t.Fatalf("sign-in of the user page: %+v %v", res, err)
 	}
@@ -160,7 +160,7 @@ func TestSignIn_BreachedMustChange(t *testing.T) {
 	p.r.setOwnPassword(t, "bob.brown", bobOwn)
 	key := p.r.ownAccount(t, "bob.brown").Key
 	withBreached(t, p, bobOwn)
-	res, err := p.ctl.PortalSignIn(ctx, "bob.brown", bobOwn)
+	res, err := p.ctl.PortalSignIn(ctx, webapi.UserCredentials{Name: "bob.brown", Password: bobOwn})
 	if err != nil || !res.Required || res.Cause != webapi.CauseBreached || res.Step != webapi.StepSetPassword {
 		t.Fatalf("sign-in of the user page: %+v %v", res, err)
 	}
@@ -188,7 +188,7 @@ func TestSignIn_BreachedOff(t *testing.T) {
 	if err := p.r.userBind(t, "bob.brown@test.aldap", bobOwn); err != nil {
 		t.Fatalf("bind: %v", err)
 	}
-	if _, err := p.ctl.PortalSignIn(context.Background(), "bob.brown", bobOwn); err != nil {
+	if _, err := p.ctl.PortalSignIn(context.Background(), webapi.UserCredentials{Name: "bob.brown", Password: bobOwn}); err != nil {
 		t.Fatal(err)
 	}
 	if f, err := p.r.d.state.vault.pw.FlagsOf(key, vault.AgeMain); err != nil || f.Breached {

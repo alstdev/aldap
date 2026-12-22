@@ -377,12 +377,12 @@ func TestStage26b_OwnDirectoryCore(t *testing.T) {
 	// The user page signs in with the own password by uid or mail.
 	r.setOwnPassword(t, "ann", annOwn)
 	for _, name := range []string{"ann", "ann@example.org"} {
-		res, err := ctl.PortalSignIn(ctx, name, annOwn)
+		res, err := ctl.PortalSignIn(ctx, webapi.UserCredentials{Name: name, Password: annOwn})
 		if err != nil || res.Reason != "" || res.User.Key != ownKey(t, r, "ann") {
 			t.Errorf("page sign-in %s: %+v %v", name, res, err)
 		}
 	}
-	if res, err := ctl.PortalSignIn(ctx, "cid", annOwn); err != nil || res.Reason != webapi.ReasonNoAccess {
+	if res, err := ctl.PortalSignIn(ctx, webapi.UserCredentials{Name: "cid", Password: annOwn}); err != nil || res.Reason != webapi.ReasonNoAccess {
 		t.Errorf("page sign-in of a disabled account: %+v %v", res, err)
 	}
 	// A block names an account of the own directory.

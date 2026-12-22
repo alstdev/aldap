@@ -610,7 +610,7 @@ and the console link are described in `docs/web-api.md`.
 SPEC §32.1, §32.2.
 
 - An account has one 2FA record with its origin: `link` (connected with a console link), `self`
-  (connected on the user page) or `user_link` (connected with a link for connecting 2FA). The admin
+  (connected on the user page), `user_link` (connected with a link for connecting 2FA) or `window` (connected by the person while `[web.portal] self_enroll_until` was open). The admin
   console accepts only `link`. The user page, the
   applications with `second_factor = "totp"` and the console take the codes of the same app.
 - An account with a role in the console gets its app with a console link only: the user page
@@ -1160,6 +1160,42 @@ The password is used for that one bind and kept nowhere. An account with a role 
 such link (`403`): its app is connected with a console link. An account with an own password gets none
 either (`400`): it connects 2FA on the user page. While 2FA is connected the link is refused (`409`):
 reset 2FA first. The new secret has the origin `user_link`, which the console does not accept.
+
+#### The window in which people connect 2FA themselves
+
+Links for hundreds of people take time. For a short time people may connect 2FA themselves after a
+sign-in to the user page with the password of the directory alone (SPEC §35.4). It is off by default:
+
+```toml
+[web.portal]
+self_enroll_until = "2027-03-01T00:00:00Z"     # the end, required
+self_enroll_cidrs = ["192.0.2.0/24"]           # the networks of the browsers, required
+```
+
+While the window is open, whoever knows the password of an account without 2FA and is in one of
+these networks connects their own app to it. Keep the window short and the networks narrow, and send
+`totp_self_enrolled` to a channel of `[notify]`.
+
+- `aldap check` refuses a window without networks, with a network of every address (`0.0.0.0/0`,
+  `::/0`) or without a profile that checks a code before the password of the directory. While the
+  window is open it warns, and so does «Overview» of the console; it warns too when no channel
+  delivers `totp_self_enrolled`.
+- The person leaves the field of the code empty, connects the app and signs in again with a code. The
+  session of the first sign-in does nothing else. The window and the address are checked at every step.
+- An account with a role in the console connects its app with a console link only, in the window too.
+- Every app connected this way is the events `totp_enrolled` (`origin` `window`) and
+  `totp_self_enrolled` with the address of the browser. After the window, and after a reset of 2FA,
+  the link is the only way again.
+- Outside the window the password of an account without 2FA is not sent to the directory.
+
+#### Signing in to the user page with the password of the directory
+
+An account without an own password that has connected 2FA signs in to the user page with the name, the
+password of the directory and a code, typed on one screen; nothing waits for a second step, so the
+password is kept nowhere. The rules are those of the bind: the code first, one bind, then the code is
+used up, and the same limits. The page then shows the state of 2FA. An own password is still set with
+a link or in the transition period; from then on the account signs in with it only. People with a role
+in the console sign in to the page this way in `proxy` only, with the app of their console link.
 
 ### NT hash
 

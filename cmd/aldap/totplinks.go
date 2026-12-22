@@ -13,7 +13,6 @@ import (
 
 	"aldap/internal/api"
 	"aldap/internal/ratelimit"
-	"aldap/internal/totp"
 	"aldap/internal/upstream"
 	"aldap/internal/vault"
 	"aldap/internal/webapi"
@@ -211,17 +210,7 @@ func (c *controller) PortalTOTPLinkStart(ctx context.Context, name, link, passwo
 	if err := c.directoryPassword(ctx, u, password); err != nil {
 		return webapi.Enrolment{}, err
 	}
-	secret, err := totp.NewSecret()
-	if err != nil {
-		return webapi.Enrolment{}, err
-	}
-	page, err := v.twofa.Page()
-	if err != nil {
-		return webapi.Enrolment{}, vaultAPIError(err)
-	}
-	text := totp.EncodeSecret(secret)
-	c.linkTOTP.putSecret(acct.Key, secret, v.now())
-	return webapi.Enrolment{Account: acct.Name, Secret: text, URI: totp.KeyURI(userIssuer(page.OrgName), acct.Name, text)}, nil
+	return newEnrolment(v, &c.linkTOTP, acct.Key, acct.Name)
 }
 
 // directoryPassword checks the password of the directory of an account of

@@ -116,6 +116,10 @@ const (
 	// the update to one 2FA per account (SPEC §32.1).
 	TOTPMerged   = "totp_merged"
 	SelfEnrolled = "self_enrolled"
+	// TOTPSelfEnrolled reports that a person connected 2FA in the window
+	// of [web.portal] self_enroll_until, without a link (SPEC §35.4); it
+	// comes with totp_enrolled, for the notifications of administrators.
+	TOTPSelfEnrolled = "totp_self_enrolled"
 	// ConsolePasswordSet reports a console password set with a link or
 	// changed in the console (SPEC §32.2); never the password.
 	ConsolePasswordSet = "console_password_set"

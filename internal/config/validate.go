@@ -119,7 +119,7 @@ func (v Validator) Validate(c *Config) *Report {
 	}
 	v.validateProfilesCross(c, rep)
 	validateStandalone(c, rep)
-	validateDirectoryCodes(c, rep)
+	v.validateDirectoryCodes(c, rep)
 	v.validateEvents("events", &c.Events, rep)
 	v.validateNotify("notify", &c.Notify, rep)
 	v.validateAPI("api", &c.API, rep)
@@ -2141,9 +2141,18 @@ func validateDirectoryCode(path string, p *Profile, c *Config, rep *Report) {
 // validateDirectoryCodes checks what the profiles with DirectoryCode need
 // together: a user page to connect 2FA on (SPEC §35.5), and people told
 // about the data ALDAP keeps before they connect it (SPEC §27.2).
-func validateDirectoryCodes(c *Config, rep *Report) {
+func (v Validator) validateDirectoryCodes(c *Config, rep *Report) {
 	if !c.DirectoryCodes() {
+		if c.Web.Portal.SelfEnrollUntil != "" {
+			rep.errorf(KeySelfEnrollUntil, "needs a profile with auth = upstream and second_factor = totp")
+		}
 		return
+	}
+	if c.Web.Portal.SelfEnrollOpen(v.Now()) {
+		rep.warnf(KeySelfEnrollUntil, "until %s whoever knows a password of the directory connects an app to an account without 2FA from self_enroll_cidrs: keep the window short and the networks narrow", c.Web.Portal.SelfEnrollUntil)
+		if !channelGets(c.Notify.Channels, "totp_self_enrolled", "medium") {
+			rep.warnf("notify.channel", "no channel delivers totp_self_enrolled: administrators learn about the apps people connect themselves only from the event log")
+		}
 	}
 	page := false
 	for i := range c.Web.Clients {
@@ -2153,6 +2162,22 @@ func validateDirectoryCodes(c *Config, rep *Report) {
 		rep.errorf("web.client", "second_factor = totp with auth = upstream needs a [[web.client]] with role = \"portal\": people connect 2FA on the user page")
 	}
 	rep.warnf("privacy", "ALDAP keeps the 2FA of the people who connect it: before you ask them to, tell them how their data are processed and publish the notice in the admin console")
+}
+
+// KeySelfEnrollUntil is the key of the warning about an open window in
+// which people connect 2FA themselves: it holds while the window is open.
+const KeySelfEnrollUntil = "web.portal.self_enroll_until"
+
+// channelGets reports whether a notification channel delivers an event of
+// a level.
+func channelGets(channels []Channel, event, level string) bool {
+	rank := map[string]int{"low": 0, "medium": 1, "high": 2}
+	for i := range channels {
+		if slices.Contains(channels[i].Events, event) && rank[channels[i].MinLevel] <= rank[level] {
+			return true
+		}
+	}
+	return false
 }
 
 // validateProfileSecondFactor checks second_factor, totp_reuse_window and
@@ -3056,6 +3081,54 @@ func (p *WebPortal) validate(path string, rep *Report) {
 			rep.errorf(path+".terms_url", "%v", err)
 		}
 	}
+	p.validateSelfEnroll(path, rep)
+}
+
+// validateSelfEnroll checks the window in which people connect 2FA
+// themselves (SPEC §35.4): its end and the networks it is open to.
+func (p *WebPortal) validateSelfEnroll(path string, rep *Report) {
+	checkCIDRs(rep, path+".self_enroll_cidrs", p.SelfEnrollCIDRs)
+	if p.SelfEnrollUntil == "" {
+		return
+	}
+	if _, err := time.Parse(time.RFC3339, p.SelfEnrollUntil); err != nil {
+		rep.errorf(path+".self_enroll_until", "must be an RFC 3339 time, e.g. 2027-03-01T00:00:00Z")
+	}
+	if len(p.SelfEnrollCIDRs) == 0 {
+		rep.errorf(path+".self_enroll_cidrs", "required with self_enroll_until: the networks the browsers of these people come from")
+	}
+}
+
+// SelfEnrollEnd is the end of the window in which people connect 2FA
+// themselves (the zero time: none). The value was checked by the
+// validator.
+func (p *WebPortal) SelfEnrollEnd() time.Time {
+	t, err := time.Parse(time.RFC3339, p.SelfEnrollUntil)
+	if err != nil {
+		return time.Time{}
+	}
+	return t
+}
+
+// SelfEnrollOpen reports whether that window is open at now.
+func (p *WebPortal) SelfEnrollOpen(now time.Time) bool { return now.Before(p.SelfEnrollEnd()) }
+
+// SelfEnrollFrom reports whether addr is in the networks the window is
+// open to.
+func (p *WebPortal) SelfEnrollFrom(addr netip.Addr) bool {
+	addr = addr.Unmap()
+	for _, c := range p.SelfEnrollCIDRs {
+		if pfx, err := netip.ParsePrefix(c); err == nil {
+			if pfx.Contains(addr) {
+				return true
+			}
+			continue
+		}
+		if one, err := netip.ParseAddr(c); err == nil && one.Unmap() == addr {
+			return true
+		}
+	}
+	return false
 }
 
 // WebMaxTermsURL bounds the address of the terms of use.

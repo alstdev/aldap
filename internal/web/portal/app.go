@@ -18,6 +18,10 @@ import (
 type appPage struct {
 	*page
 	secretView
+	// First marks the step of a sign-in with the work password alone
+	// (SPEC §35.4): the password was checked a moment ago, so the first
+	// code is enough. Begin is the page before the secret.
+	First, Begin bool
 }
 
 // secretView is a new 2FA secret as a page shows it, once.
@@ -35,17 +39,27 @@ type secretView struct {
 	QRSize int
 }
 
-func (h *Handler) newApp(w http.ResponseWriter, r *http.Request, who core.Caller) appPage {
-	p := appPage{page: h.start(w, r, "portal.app.title")}
+func (h *Handler) newApp(w http.ResponseWriter, r *http.Request, who core.Caller, sess core.PortalSession) appPage {
+	p := appPage{page: h.start(w, r, "portal.app.title"), First: sess.Step == core.StepConnectApp}
 	p.Back = pathHome
+	if p.First {
+		p.Back, p.Home = pathApp, pathSignIn
+	}
 	p.CSRF = who.CSRF
 	return p
 }
 
-// appPage has nothing to show: a secret appears only in the answer of
-// the form that created it.
-func (h *Handler) appPage(w http.ResponseWriter, _ *http.Request) {
-	web.Redirect(w, pathHome)
+// appPage begins the step of a sign-in that connects the application. A
+// session that is signed in has nothing to see: a secret appears only in
+// the answer of the form that created it.
+func (h *Handler) appPage(w http.ResponseWriter, r *http.Request) {
+	who, sess, ok := h.session(w, r, core.StepConnectApp)
+	if !ok {
+		return
+	}
+	p := h.newApp(w, r, who, sess)
+	p.Begin = true
+	h.render.Render(w, http.StatusOK, "app", p)
 }
 
 // keyAddress is the scheme of the address of a 2FA secret.
@@ -55,11 +69,15 @@ const keyAddress = "otpauth://"
 // code, as an address for an application on the same device and as a
 // key to type.
 func (h *Handler) appStart(w http.ResponseWriter, r *http.Request) {
-	who, _, ok := h.sessionForm(w, r, "")
+	who, sess, ok := h.sessionForm(w, r, "", core.StepConnectApp)
 	if !ok {
 		return
 	}
-	en, err := h.core.PortalTOTPStart(r.Context(), who)
+	create := h.core.PortalTOTPStart
+	if sess.Step == core.StepConnectApp {
+		create = h.core.PortalEnrolStart
+	}
+	en, err := create(r.Context(), who)
 	switch {
 	case errors.Is(err, core.ErrConflict):
 		// An application is connected already: the account page says so.
@@ -69,7 +87,7 @@ func (h *Handler) appStart(w http.ResponseWriter, r *http.Request) {
 		h.refused(w, r, err)
 		return
 	}
-	p := h.newApp(w, r, who)
+	p := h.newApp(w, r, who, sess)
 	if p.secretView, err = h.secret(en); err != nil {
 		h.log.Error("2FA secret not shown", "err", err)
 		h.Fail(w, r, http.StatusInternalServerError)
@@ -95,17 +113,18 @@ func (h *Handler) secret(en core.Enrolment) (v secretView, err error) {
 }
 
 // appConfirm connects the secret with the password and the first code of
-// the application. After a refusal the secret is not shown again: the
-// person has it in the application already, or starts again.
+// the application; the step of a sign-in needs the code alone. After a
+// refusal the secret is not shown again: the person has it in the
+// application already, or starts again.
 func (h *Handler) appConfirm(w http.ResponseWriter, r *http.Request) {
-	who, _, ok := h.sessionForm(w, r, "")
+	who, sess, ok := h.sessionForm(w, r, "", core.StepConnectApp)
 	if !ok {
 		return
 	}
-	p := h.newApp(w, r, who)
+	p := h.newApp(w, r, who, sess)
 	password, otp := r.PostForm.Get("password"), otpField(r)
 	switch {
-	case password == "" || len(password) > maxPassword:
+	case !p.First && (password == "" || len(password) > maxPassword):
 		p.Error = p.T("portal.app.failed.password")
 		h.render.Render(w, http.StatusUnauthorized, "app", p)
 		return
@@ -114,8 +133,17 @@ func (h *Handler) appConfirm(w http.ResponseWriter, r *http.Request) {
 		h.render.Render(w, http.StatusUnauthorized, "app", p)
 		return
 	}
-	err := h.core.PortalTOTPConfirm(r.Context(), who, password, otp)
+	var err error
+	if p.First {
+		err = h.core.PortalEnrolConfirm(r.Context(), who, otp)
+	} else {
+		err = h.core.PortalTOTPConfirm(r.Context(), who, password, otp)
+	}
 	switch {
+	case err == nil && p.First:
+		// The core ended the session: the next sign-in takes a code.
+		h.cookies.ClearSession(w)
+		web.Redirect(w, pathSignIn+"?notice=app-connected")
 	case err == nil:
 		web.Redirect(w, pathHome+"?notice=connected")
 	case errors.Is(err, core.ErrConflict):

@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -31,7 +32,7 @@ var templates embed.FS
 // it).
 type Core interface {
 	PortalInfo(ctx context.Context, who core.Caller) (core.PortalInfo, error)
-	PortalLogin(ctx context.Context, who core.Caller, username, password string) (core.PortalLogin, error)
+	PortalLogin(ctx context.Context, who core.Caller, username, password, code string) (core.PortalLogin, error)
 	PortalCode(ctx context.Context, who core.Caller, code string) (core.PortalLogin, error)
 	PortalSession(ctx context.Context, who core.Caller) (core.PortalSession, error)
 	PortalLogout(ctx context.Context, who core.Caller) error
@@ -44,6 +45,8 @@ type Core interface {
 	PortalTOTPLinkCheck(ctx context.Context, who core.Caller, username, link string) (core.PortalLink, error)
 	PortalTOTPLinkStart(ctx context.Context, who core.Caller, username, link, password string) (core.Enrolment, error)
 	PortalTOTPLinkConfirm(ctx context.Context, who core.Caller, username, link, code string) error
+	PortalEnrolStart(ctx context.Context, who core.Caller) (core.Enrolment, error)
+	PortalEnrolConfirm(ctx context.Context, who core.Caller, code string) error
 	PortalCloseMerged(ctx context.Context, who core.Caller) error
 	PortalSetPassword(ctx context.Context, who core.Caller, password string) error
 	PortalChangePassword(ctx context.Context, who core.Caller, current, code, password string) error
@@ -75,7 +78,9 @@ const (
 	pathNew     = "/new-password"
 	pathChange  = "/password"
 	// pathApp starts the connection of an authenticator application and
-	// shows its secret once; pathAppConfirm takes the first code.
+	// shows its secret once; pathAppConfirm takes the first code. Both
+	// are also the step of a sign-in without a code while people connect
+	// 2FA themselves (core.StepConnectApp).
 	pathApp        = "/app"
 	pathAppConfirm = "/app/confirm"
 	// pathMerged closes the notice that the 2FA codes became one.
@@ -186,10 +191,10 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("GET "+pathCode, h.codePage)
 	h.mux.HandleFunc("POST "+pathCode, h.code)
 	h.mux.HandleFunc("POST "+pathSignOut, h.signOut)
-	h.mux.HandleFunc("GET "+pathLink, h.linkPage)
-	h.mux.HandleFunc("POST "+pathLink, h.linkCheck)
-	h.mux.HandleFunc("POST "+pathLinkNew, h.linkPassword)
-	h.mux.HandleFunc("POST "+pathLinkNotice, h.linkNoticeAck)
+	h.mux.HandleFunc("GET "+pathLink, h.ownPasswords(h.linkPage))
+	h.mux.HandleFunc("POST "+pathLink, h.ownPasswords(h.linkCheck))
+	h.mux.HandleFunc("POST "+pathLinkNew, h.ownPasswords(h.linkPassword))
+	h.mux.HandleFunc("POST "+pathLinkNotice, h.ownPasswords(h.linkNoticeAck))
 	h.mux.HandleFunc("GET "+pathAppLink, h.appLinkPage)
 	h.mux.HandleFunc("POST "+pathAppLink, h.appLinkCheck)
 	h.mux.HandleFunc("POST "+pathAppLinkNotice, h.appLinkNoticeAck)
@@ -225,6 +230,22 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("GET "+pathHome+"{$}", h.account)
 	return h, nil
 }
+
+// ownPasswords serves a page of own passwords that needs no session: it
+// does not exist where people have only the password of the directory.
+func (h *Handler) ownPasswords(page http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if info, err := h.coreInfo(r); err == nil && directoryOnly(info) {
+			h.Fail(w, r, http.StatusNotFound)
+			return
+		}
+		page(w, r)
+	}
+}
+
+// directoryOnly reports a page whose people sign in only with the
+// password of the directory and a 2FA code (SPEC §35.5).
+func directoryOnly(info core.PortalInfo) bool { return info.DirectoryCode && !info.OwnPasswords }
 
 // Renderer returns the renderer of the pages (tests).
 func (h *Handler) Renderer() *ui.Renderer { return h.render }
@@ -389,15 +410,22 @@ func stepPath(step string) string {
 		return pathCode
 	case core.StepNotice:
 		return pathNoticeStep
+	case core.StepConnectApp:
+		return pathApp
 	}
 	return pathHome
 }
 
-// session returns the caller of a browser whose session waits for step.
-// Without a session it sends the browser to the sign-in page; with one
+// directoryPaths are the pages of a session the password of the directory
+// opened; every other page belongs to own passwords and does not exist
+// for it (SPEC §35.4, §35.5).
+var directoryPaths = map[string]bool{pathHome: true, pathMerged: true, pathNoticeStep: true}
+
+// session returns the caller of a browser whose session waits for one of
+// steps. Without a session it sends the browser to the sign-in page; with one
 // that waits for another step, to the page of that step. ok is false
 // when the answer is written.
-func (h *Handler) session(w http.ResponseWriter, r *http.Request, step string) (who core.Caller, sess core.PortalSession, ok bool) {
+func (h *Handler) session(w http.ResponseWriter, r *http.Request, steps ...string) (who core.Caller, sess core.PortalSession, ok bool) {
 	who = h.caller(r)
 	if who.Session == "" {
 		web.Redirect(w, pathSignIn)
@@ -408,7 +436,11 @@ func (h *Handler) session(w http.ResponseWriter, r *http.Request, step string) (
 		h.refused(w, r, err)
 		return who, sess, false
 	}
-	if sess.Step != step {
+	if sess.DirectoryPassword && !directoryPaths[r.URL.Path] {
+		h.Fail(w, r, http.StatusNotFound)
+		return who, sess, false
+	}
+	if !slices.Contains(steps, sess.Step) {
 		web.Redirect(w, stepPath(sess.Step))
 		return who, sess, false
 	}
@@ -489,9 +521,9 @@ func (h *Handler) form(w http.ResponseWriter, r *http.Request) bool {
 }
 
 // sessionForm parses the form of a page behind a session, checks its
-// token and returns the caller whose session waits for step. ok is
-// false when the answer is written.
-func (h *Handler) sessionForm(w http.ResponseWriter, r *http.Request, step string) (who core.Caller, sess core.PortalSession, ok bool) {
+// token and returns the caller whose session waits for one of steps. ok
+// is false when the answer is written.
+func (h *Handler) sessionForm(w http.ResponseWriter, r *http.Request, steps ...string) (who core.Caller, sess core.PortalSession, ok bool) {
 	if !h.form(w, r) {
 		return who, sess, false
 	}
@@ -499,7 +531,7 @@ func (h *Handler) sessionForm(w http.ResponseWriter, r *http.Request, step strin
 		h.Fail(w, r, http.StatusForbidden)
 		return who, sess, false
 	}
-	return h.session(w, r, step)
+	return h.session(w, r, steps...)
 }
 
 // otpField returns the 2FA code of a form: six digits, or nothing.

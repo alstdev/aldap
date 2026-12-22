@@ -158,8 +158,9 @@ type Route struct {
 	// session (SPEC §25.8).
 	Own bool
 	// Step is the step of a sign-in the call belongs to (SPEC §22.2): ""
-	// for a session that is signed in, StepTOTP, StepSetPassword or
-	// StepNotice for one that waits for that step, "*" for any session.
+	// for a session that is signed in, StepTOTP, StepSetPassword,
+	// StepConnectApp or StepNotice for one that waits for that step, "*"
+	// for any session.
 	Step string
 	// Privacy marks a call of the personal data section: it exists only
 	// in server.mode = vault or standalone and answers 404 elsewhere,
@@ -204,6 +205,10 @@ type handlerFunc func(s *Server, w http.ResponseWriter, r *http.Request, c *call
 type route struct {
 	Route
 	h handlerFunc
+	// noPassword marks a call of the user page that has nothing to do
+	// with own passwords: a session opened with the password of the
+	// directory makes only these, the others answer 404 (SPEC §35.4).
+	noPassword bool
 	// segs are the segments of Path.
 	segs []string
 }
@@ -366,8 +371,10 @@ var routeTable = []route{
 	{Route: Route{Method: "GET", Path: portalPrefix + "info", App: AppPortal}, h: (*Server).handlePortalInfo},
 	{Route: Route{Method: "POST", Path: portalPrefix + "login", App: AppPortal}, h: (*Server).handlePortalLogin},
 	{Route: Route{Method: "POST", Path: portalPrefix + "login/code", App: AppPortal, Session: true, Step: StepTOTP}, h: (*Server).handlePortalCode},
-	{Route: Route{Method: "GET", Path: portalPrefix + "session", App: AppPortal, Session: true, Step: stepAny}, h: (*Server).handlePortalSession},
-	{Route: Route{Method: "POST", Path: portalPrefix + "logout", App: AppPortal, Session: true, Step: stepAny}, h: (*Server).handleLogout},
+	{Route: Route{Method: "POST", Path: portalPrefix + "login/totp/start", App: AppPortal, Session: true, Step: StepConnectApp}, h: (*Server).handleEnrolStart},
+	{Route: Route{Method: "POST", Path: portalPrefix + "login/totp/confirm", App: AppPortal, Session: true, Step: StepConnectApp}, h: (*Server).handleEnrolConfirm},
+	{Route: Route{Method: "GET", Path: portalPrefix + "session", App: AppPortal, Session: true, Step: stepAny}, h: (*Server).handlePortalSession, noPassword: true},
+	{Route: Route{Method: "POST", Path: portalPrefix + "logout", App: AppPortal, Session: true, Step: stepAny}, h: (*Server).handleLogout, noPassword: true},
 	{Route: Route{Method: "POST", Path: portalPrefix + "link/check", App: AppPortal}, h: (*Server).handlePortalLinkCheck},
 	{Route: Route{Method: "POST", Path: portalPrefix + "link/notice", App: AppPortal, Privacy: true}, h: (*Server).handleLinkNotice},
 	{Route: Route{Method: "POST", Path: portalPrefix + "link/password", App: AppPortal}, h: (*Server).handlePortalLinkPassword},
@@ -375,8 +382,8 @@ var routeTable = []route{
 	{Route: Route{Method: "POST", Path: portalPrefix + "totp-link/start", App: AppPortal}, h: (*Server).handleTOTPLinkStart},
 	{Route: Route{Method: "POST", Path: portalPrefix + "totp-link/confirm", App: AppPortal}, h: (*Server).handleTOTPLinkConfirm},
 	{Route: Route{Method: "GET", Path: portalPrefix + "notice", App: AppPortal, Privacy: true}, h: (*Server).handleNotice},
-	{Route: Route{Method: "POST", Path: portalPrefix + "notice", App: AppPortal, Privacy: true, Session: true, Step: StepNotice}, h: (*Server).handleNoticeAck},
-	{Route: Route{Method: "GET", Path: portalPrefix + "account", App: AppPortal, Session: true}, h: (*Server).handlePortalAccount},
+	{Route: Route{Method: "POST", Path: portalPrefix + "notice", App: AppPortal, Privacy: true, Session: true, Step: StepNotice}, h: (*Server).handleNoticeAck, noPassword: true},
+	{Route: Route{Method: "GET", Path: portalPrefix + "account", App: AppPortal, Session: true}, h: (*Server).handlePortalAccount, noPassword: true},
 	{Route: Route{Method: "POST", Path: portalPrefix + "requests", App: AppPortal, Privacy: true, Session: true}, h: (*Server).handlePortalRequestNew},
 	{Route: Route{Method: "GET", Path: portalPrefix + "requests/{id}", App: AppPortal, Privacy: true, Session: true}, h: (*Server).handlePortalRequest},
 	{Route: Route{Method: "POST", Path: portalPrefix + "requests/{id}/copy", App: AppPortal, Privacy: true, Session: true}, h: (*Server).handlePortalCopy},
@@ -384,7 +391,7 @@ var routeTable = []route{
 	{Route: Route{Method: "POST", Path: portalPrefix + "password/change", App: AppPortal, Session: true}, h: (*Server).handlePortalChangePassword},
 	{Route: Route{Method: "POST", Path: portalPrefix + "totp/start", App: AppPortal, Session: true}, h: (*Server).handlePortalTOTPStart},
 	{Route: Route{Method: "POST", Path: portalPrefix + "totp/confirm", App: AppPortal, Session: true}, h: (*Server).handlePortalTOTPConfirm},
-	{Route: Route{Method: "POST", Path: portalPrefix + "totp/merged", App: AppPortal, Session: true}, h: (*Server).handlePortalTOTPMerged},
+	{Route: Route{Method: "POST", Path: portalPrefix + "totp/merged", App: AppPortal, Session: true}, h: (*Server).handlePortalTOTPMerged, noPassword: true},
 	{Route: Route{Method: "POST", Path: portalPrefix + "app-passwords/generate", App: AppPortal, Session: true}, h: (*Server).handlePortalAppGenerate},
 	{Route: Route{Method: "POST", Path: portalPrefix + "app-passwords/set", App: AppPortal, Session: true}, h: (*Server).handlePortalAppSet},
 	{Route: Route{Method: "POST", Path: portalPrefix + "app-passwords/revoke", App: AppPortal, Session: true}, h: (*Server).handlePortalAppRevoke},
@@ -771,6 +778,8 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, c *call, rt *
 // the fresh 2FA code a route needs; it writes the refusal.
 func routeAllows(w http.ResponseWriter, c *call, rt *route, sess *session, now time.Time) bool {
 	switch {
+	case sess.dirPassword && !rt.noPassword:
+		writeError(w, http.StatusNotFound, "not_found", "no such call")
 	case rt.Step != stepAny && rt.Step != sess.step:
 		writeError(w, http.StatusForbidden, "wrong_step", "the session does not open this call")
 	case rt.MinRole != "" && roleRank[sess.role] < roleRank[rt.MinRole]:

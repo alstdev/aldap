@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"aldap/internal/api"
 	"aldap/internal/events"
 	"aldap/internal/vault"
 )
@@ -351,6 +352,10 @@ func (s *Server) linkStep(w http.ResponseWriter, c *call, kind string, enabled b
 	case errors.Is(err, ErrNoticeRequired):
 		// The pair was right: the person reads the notice first.
 		writeError(w, http.StatusConflict, "notice_required", "read the data processing notice first")
+	case errors.Is(err, api.ErrNotVault):
+		// No own passwords here (server.mode = proxy): their links do not
+		// exist, whatever the name.
+		writeError(w, http.StatusNotFound, "not_found", "no such call")
 	case errors.Is(err, ErrStep):
 		// The pair was right: the page takes the link from its first step.
 		writeError(w, http.StatusConflict, "link_step", "start the link again")

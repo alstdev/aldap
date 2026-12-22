@@ -547,8 +547,10 @@ Own directory (`standalone`):
 
 ## User page
 
-SPEC §22. The user page works in `server.mode = "vault"` and `"standalone"`; in `proxy` with a profile
-that checks a 2FA code only the page of a link for connecting the app does. The calls behind it are in
+SPEC §22. The user page works in `server.mode = "vault"` and `"standalone"`, and in `proxy` with a
+profile that checks a 2FA code before the password of the directory (SPEC §35.5): there it has the
+sign-in, the connection of the app and its state, and the pages of own passwords, passwords of
+applications and password links are «not found». The calls behind it are in
 `docs/web-api.md`. The pages show the name of the organisation and the contacts of the IT support
 from the settings of the panel, and never the name of the product.
 
@@ -559,14 +561,14 @@ page, and on the steps of the sign-in to the sign-in page.
 
 | Page | Address | Shows |
 |---|---|---|
-| Sign-in | `/sign-in` | name and password; the name a link to «Change password» carries after `#` (docs/vault.md, «The link to «Change password»») is in its field; during a transition period, the hint about the current work password. An account with a role in the panel and no authenticator app connected with a console link gets, after a right password, the page «An authenticator app is needed», which asks to get a link from an administrator; it is not counted as a failed sign-in |
+| Sign-in | `/sign-in` | name and password; the name a link to «Change password» carries after `#` (docs/vault.md, «The link to «Change password»») is in its field; during a transition period, the hint about the current work password. An account with a role in the panel and no authenticator app connected with a console link gets, after a right password, the page «An authenticator app is needed», which asks to get a link from an administrator; it is not counted as a failed sign-in. Where people sign in with the work password and a 2FA code (SPEC §35.4) the code is on the same screen, with a hint when to leave it empty: in `vault`, when no app is connected; while the window of `self_enroll_until` is open, to connect the app in the next step; otherwise the field is required. Below is the link to «Connecting the authenticator app with a link»; in `proxy` there is no link to setting a password |
 | 2FA code | `/sign-in/code` | the second step of the sign-in of an account with an authenticator app: the code, «Sign in with another account», the contacts of the IT support |
 | Setting a password | `/set-password` | step 1: the name and the code of a password link; a password link leads here with its code after `#` |
 | New password | `/set-password/new`, `/new-password` | the rules of the password policy in force with the full list of symbols, the new password and its repeat. The first address is step 2 of a password link; the second one is for an account that signed in with its current work password during a transition period, or whose password must be changed (with the reason above the form) |
 | Connecting the authenticator app with a link | `/connect-app` | three steps for a person who signs in to applications with the work password: the name and the code of the link (a link leads here with its code after `#`), the work password (`/connect-app/password`), the QR code, the key and the first code (`/connect-app/confirm`). The data processing notice the person has not read comes after the first step (`/connect-app/notice`). A repeated «Connect» says that the link is used up and what to do |
 | Account | `/` | access to the work applications, when the password was changed, whether an authenticator app is connected, the ways to the two pages below, sign-out; while a limit of the age of passwords is set (SPEC §31.9), until when the password is valid, and within `expire_warning` a banner with the date and the way to change it; for each password of an application, until when it is valid, a mark while its age ends soon, and once it ended a mark and the note that the application no longer accepts it; a banner while the own password is in the list of breached passwords, with the way to change it; for a password of an application «In the breached list» with the advice to set or create a new one, and «Must be changed» with the note that the application no longer accepts it; with `[store]` in `vault` and `standalone` also the banner «There is an answer to your request» until the answer is opened, «Data requests» (the requests of the person and «Send a request» while a type is free) and «Changes of your data» (one row per day and kind for the last `privacy.change_notice_days` days: changed, deleted, processing restricted; who made a change is not shown, and the actions of the person are not listed) |
 | Changing the password | `/password` | the current password, the 2FA code of an account with an authenticator app, the rules, the new password and its repeat; without a session the sign-in comes first and leads back here |
-| Connecting an authenticator app | `/app` | the QR code, the address for an application on the same device, the account name and the key to type; then the password and the first code of the application |
+| Connecting an authenticator app | `/app` | the QR code, the address for an application on the same device, the account name and the key to type; then the password and the first code of the application. After a sign-in without a code in the window of `self_enroll_until` the page is the next step of the sign-in: it says why, creates the key with «Connect» and asks for the first code alone; then the person signs in again |
 | New SSH key | `/keys/new` | the public key (one line of a file ending in `.pub`), the accepted kinds, the current password and the 2FA code |
 | Removing an SSH key | `/keys/remove?key=<fingerprint>` | the key, the question, the current password and the 2FA code |
 | Changing the details | `/details` | the fields of the directory the person changes, with their values, the current password and the 2FA code |
@@ -588,6 +590,8 @@ by the form of the panel. The user page shows no version.
 - A refused sign-in reads the same whatever its cause: a wrong name or password, a lock, a block, a
   disabled account. A refused password link reads the same for a wrong code, another account, a
   used or expired link and an account without access. Neither page tells whether an account exists.
+- A person who signed in with the work password sees the state of the authenticator app and no own
+  password; the pages of passwords, passwords of applications and requests are «not found».
 - A password is never written back into a page: after a refusal both password fields are empty.
   The user name stays in its field.
 - A password the policy refuses returns the «New password» page with every broken rule marked;
@@ -605,7 +609,8 @@ by the form of the panel. The user page shows no version.
   accept the password. The same holds for a password an administrator asked to change or that was
   found in the list of breached passwords with `breached_on_sign_in = "must_change"`; the note
   says which.
-- While the core does not answer, or runs in `server.mode = "proxy"`, the pages say that the
+- While the core does not answer, or runs in `server.mode = "proxy"` without a profile that checks a
+  2FA code, the pages say that the
   service is not available and show no form.
 - Every step works without the script: the code of a link can be typed by hand, and the core
   checks every password whatever the page showed.
@@ -618,7 +623,8 @@ by the form of the panel. The user page shows no version.
   of the account has ended, this one included: the person signs in again.
 - The secret of an authenticator app is shown once, in the answer of the form that created it:
   as a QR code (an image inside the page), as an `otpauth://` address and as a key in groups of
-  four characters. The address `/app` itself shows nothing and leads to the account page. After a
+  four characters. The address `/app` itself shows no key and leads to the account page, or, as a step
+  of the sign-in, starts the connection. After a
   refused password or code the secret is not shown again; the person enters the next code of the
   application or starts again, which makes a new secret. The application is connected by the
   password and the first code together. An entry in the application is named by the organisation

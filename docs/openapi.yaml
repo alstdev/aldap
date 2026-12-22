@@ -667,7 +667,7 @@ components:
       properties:
         password_applies: { type: boolean, description: "the console asks for a console password (server.mode = vault or standalone)" }
         password_set: { type: string, format: date-time, description: when the console password was set }
-        totp_origin: { type: string, enum: [link, self, user_link], description: "how the authenticator app was connected; absent without one" }
+        totp_origin: { type: string, enum: [link, self, user_link, window], description: "how the authenticator app was connected; absent without one" }
         min_length: { type: integer, description: the least length of a console password }
     WebConsolePasswordRequest:
       type: object
@@ -1151,7 +1151,7 @@ components:
         access: { type: string, enum: [ok, disabled, expired, locked_in_ad] }
         blocked: { type: boolean }
         totp: { type: boolean, description: an authenticator app is connected }
-        totp_origin: { type: string, enum: [link, self, user_link], description: "link: connected with a console link, the only one the admin console accepts; self: connected on the user page; user_link: connected with a link for connecting 2FA (SPEC §35.4)" }
+        totp_origin: { type: string, enum: [link, self, user_link, window], description: "link: connected with a console link, the only one the admin console accepts; self: connected on the user page; user_link: connected with a link for connecting 2FA (SPEC §35.4)" }
         console_password: { type: string, format: date-time, description: "when the console password was set (server.mode = vault or standalone); absent without one" }
         console_password_applies: { type: boolean, description: "the admin console asks for a console password (server.mode = vault or standalone)" }
         last_console: { type: string, format: date-time, description: "the last sign-in to the admin console; absent without one" }
@@ -1457,13 +1457,15 @@ components:
         subtitle_en: { type: string, maxLength: 128 }
     PortalInfo:
       type: object
-      required: [org_name, support_contacts, terms_url, own_passwords, policy, symbols, breached_check, generator, transition]
+      required: [org_name, support_contacts, terms_url, own_passwords, directory_code, self_enroll, policy, symbols, breached_check, generator, transition]
       description: What the user page shows before a session exists.
       properties:
         org_name: { type: string }
         support_contacts: { type: string }
         terms_url: { type: string, description: address of the terms of use; empty means no link }
-        own_passwords: { type: boolean, description: "people have own passwords here (server.mode = vault or standalone); without them the page only connects 2FA with a link" }
+        own_passwords: { type: boolean, description: "people have own passwords here (server.mode = vault or standalone); without them the page has no password links" }
+        directory_code: { type: boolean, description: "people sign in with the password of the directory and a 2FA code: the form asks for the name, the password and the code at once (SPEC §35.4)" }
+        self_enroll: { type: boolean, description: "the window of web.portal.self_enroll_until is open: a person of its networks without 2FA signs in without a code and connects 2FA" }
         policy: { $ref: "#/components/schemas/WebPolicy" }
         symbols: { type: string, description: the characters require_symbol accepts }
         breached_check: { type: boolean, description: new passwords are compared with a list of breached ones }
@@ -1481,12 +1483,14 @@ components:
       properties:
         username: { type: string, description: "the account name, DOMAIN\\name or the UPN" }
         password: { type: string }
+        code: { type: string, description: "2FA code, six digits, of a form that asks for it with the password (directory_code of info)" }
     PortalSession:
       type: object
       required: [account, step, expires]
       properties:
         account: { type: string }
-        step: { type: string, enum: ["", totp, set_password, notice], description: "what the session waits for; empty when it is signed in" }
+        step: { type: string, enum: ["", totp, set_password, connect_app, notice], description: "what the session waits for; empty when it is signed in" }
+        directory_password: { type: boolean, description: "the password of the directory and a 2FA code opened the session: every call about own passwords and personal data is 404 not_found" }
         required: { type: boolean, description: "a set_password step of a password that must be changed, not of a first own password" }
         expired: { type: boolean, description: "a required password whose age ended (SPEC §31.9): applications no longer accept it" }
         cause: { type: string, enum: [expired, admin, breached, separator], description: "with required: the age ended, an administrator asked for a change, the password was found in the list of breached passwords, or it ends with the separator of the 2FA code; applications no longer accept it in each case; absent for a password that must be changed after it was moved (SPEC §26.3)" }
@@ -1549,7 +1553,8 @@ components:
         password_age: { type: string, enum: [ok, expiring, expired], description: "expiring: within expire_warning, the page shows a banner; absent without a limit" }
         password_breached: { type: boolean, description: "the own password was found in the list of breached passwords at a sign-in; the page shows a banner (SPEC §31.9)" }
         totp: { type: boolean, description: 2FA is connected }
-        totp_origin: { type: string, enum: [link, self, user_link], description: "how 2FA was connected: with a console link, on this page or with a link for connecting 2FA; absent without 2FA" }
+        totp_origin: { type: string, enum: [link, self, user_link, window], description: "how 2FA was connected: with a console link, on this page, with a link for connecting 2FA or in the window of web.portal.self_enroll_until; absent without 2FA" }
+        directory_password: { type: boolean, description: "the person signed in with the password of the directory; there is no own password to show or change" }
         console: { type: boolean, description: "the account has a role in the admin console: its 2FA is connected with a link only" }
         merged: { type: boolean, description: "show that the 2FA of the admin console and of this page became one; totp/merged closes the notice" }
         directory: { $ref: "#/components/schemas/PortalDirectory" }
@@ -6203,7 +6208,13 @@ paths:
     post:
       x-scope: web:portal
       description: |
-        First step of the sign-in: the name and the password. Every refusal is the same 401
+        First step of the sign-in: the name and the password, and the 2FA code where the form asks
+        for it at once (directory_code of info). An account without an own password whose
+        application checks a code before the password of the directory signs in with that password
+        and the code: a wrong code never reaches the directory, a right one costs one bind there.
+        In the window of web.portal.self_enroll_until, from its networks, such an account without
+        2FA signs in without a code and only connects 2FA (step connect_app). A code typed with an
+        own password is checked at once; without one the session waits for it. Every refusal is the same 401
         invalid_credentials and takes as long as a password check. The session of the answer
         is signed in (step empty), waits for the 2FA code (step totp) or, for an account that
         signed in with the password of the directory in the transition period, only sets the
@@ -6230,6 +6241,34 @@ paths:
         "400": { $ref: "#/components/responses/Err" }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/login/totp/start:
+    post:
+      x-scope: web:portal
+      description: |
+        A new 2FA secret, once, for a session that waits for the step connect_app. 401
+        session_required when the window of web.portal.self_enroll_until closed, the address is
+        outside its networks or 2FA was connected meanwhile: the session ends.
+      responses:
+        "200": { description: the secret to confirm, content: { application/json: { schema: { $ref: "#/components/schemas/WebEnrolment" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/login/totp/confirm:
+    post:
+      x-scope: web:portal
+      description: |
+        The first code of that secret connects 2FA and ends every session of the account on the
+        user page: the person signs in again, with a code. 403 invalid_code for a wrong code
+        (counted as a failed sign-in), 404 not_found when no secret waits, 401 session_required as
+        in start.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalCodeRequest" } } } }
+      responses:
+        "204": { description: connected }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
   /v1/web/portal/session:
     get:

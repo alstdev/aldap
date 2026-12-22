@@ -85,7 +85,7 @@ func TestAudit25e_TransitionBind_CountedWhenHashBusy(t *testing.T) {
 	}
 	done := make(chan outcome, 1)
 	go func() {
-		res, err := p.ctl.PortalSignIn(ctx, "bob.brown", "Wrong-Directory-Password-1")
+		res, err := p.ctl.PortalSignIn(ctx, webapi.UserCredentials{Name: "bob.brown", Password: "Wrong-Directory-Password-1"})
 		done <- outcome{res, err}
 	}()
 	// The browser goes away once the bind reached the directory.

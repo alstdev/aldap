@@ -36,7 +36,7 @@ func TestClient_PortalCalls(t *testing.T) {
 				Policy:  Policy{MinLength: 15, MaxLength: 128, RequireUpper: true, RequireLower: true, RequireDigit: true, ASCIIOnly: true, DenyUsername: true, History: 5},
 				Symbols: "!#", BreachedCheck: true, Generator: Generator{Kind: GeneratorWords, Words: 4, Length: 20}, Transition: true}},
 		{"login", http.MethodPost, "/v1/web/portal/login", `{"username":"j.smith","password":"example password 1"}`, session,
-			func(c *Client) (any, error) { return c.PortalLogin(ctx, browser, "j.smith", "example password 1") }, login},
+			func(c *Client) (any, error) { return c.PortalLogin(ctx, browser, "j.smith", "example password 1", "") }, login},
 		{"code", http.MethodPost, "/v1/web/portal/login/code", `{"code":"123456"}`, session,
 			func(c *Client) (any, error) { return c.PortalCode(ctx, browser, "123456") }, login},
 		{"session", http.MethodGet, "/v1/web/portal/session", "", `{"account":"j.smith","step":"set_password","expires":"2026-12-10T11:00:00Z"}`,
@@ -188,7 +188,7 @@ func TestClient_PortalRefusals(t *testing.T) {
 		})
 		calls := map[string]func() error{
 			"info":       func() error { _, err := c.PortalInfo(ctx, browser); return err },
-			"login":      func() error { _, err := c.PortalLogin(ctx, browser, "j.smith", "example password 1"); return err },
+			"login":      func() error { _, err := c.PortalLogin(ctx, browser, "j.smith", "example password 1", ""); return err },
 			"code":       func() error { _, err := c.PortalCode(ctx, browser, "123456"); return err },
 			"session":    func() error { _, err := c.PortalSession(ctx, browser); return err },
 			"logout":     func() error { return c.PortalLogout(ctx, browser) },

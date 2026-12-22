@@ -65,6 +65,9 @@ type session struct {
 	next string
 	// then is the step after StepTOTP besides required (UserSignIn.Then).
 	then string
+	// dirPassword marks a session the password of the directory and a 2FA
+	// code opened (UserSignIn.DirectoryPassword).
+	dirPassword bool
 
 	created  time.Time
 	seen     time.Time

@@ -1,8 +1,10 @@
 package config
 
 import (
+	"net/netip"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -84,5 +86,87 @@ func TestConfig_DirectoryCodes(t *testing.T) {
 		if got := mustLoad(t, tt.body).DirectoryCodes(); got != tt.want {
 			t.Errorf("%s: %v, want %v", tt.name, got, tt.want)
 		}
+	}
+}
+
+// TestValidate_SelfEnroll covers the configuration part of TESTING 305:
+// the window in which people connect 2FA themselves needs its networks,
+// never every address, and a profile that checks a code; while it is open
+// it is a warning, one more without a channel that tells of each app.
+func TestValidate_SelfEnroll(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	window := func(until, cidrs string) string {
+		return directoryCode(testStore, "") + "[web.portal]\nself_enroll_until = \"" + until + "\"\nself_enroll_cidrs = [" + cidrs + "]\n"
+	}
+	const (
+		later   = "2027-01-15T00:00:00Z"
+		network = `"192.0.2.0/24"`
+	)
+	channel := func(keys string) string {
+		return "[[notify.channel]]\nname = \"ops\"\ntype = \"webhook\"\nurl = \"https://hooks.example.org/x\"\n" + keys
+	}
+	for _, tt := range []struct {
+		name string
+		body string
+		path string // of the expected error; "" = none
+		msg  string
+		open bool // the warning about the open window
+		mute bool // the warning about no channel
+	}{
+		{"open", window(later, network), "", "", true, true},
+		{"open_with_channel", window(later, network) + channel(""), "", "", true, false},
+		{"channel_without_event", window(later, network) + channel("events = [\"upstream_down\"]\n"), "", "", true, true},
+		{"channel_above_its_level", window(later, network) + channel("min_level = \"high\"\n"), "", "", true, true},
+		{"over", window("2026-12-01T00:00:00Z", network), "", "", false, false},
+		{"no_networks", window(later, ""), "web.portal.self_enroll_cidrs", "required with self_enroll_until", true, true},
+		{"every_ipv4", window(later, `"0.0.0.0/0"`), "web.portal.self_enroll_cidrs[0]", "matches every address", true, true},
+		{"every_ipv6", window(later, network+`, "::/0"`), "web.portal.self_enroll_cidrs[1]", "matches every address", true, true},
+		{"not_a_network", window(later, `"office"`), "web.portal.self_enroll_cidrs[0]", "is not an IP address or CIDR", true, true},
+		{"not_a_time", window("tomorrow", network), KeySelfEnrollUntil, "RFC 3339", false, false},
+		{"no_code", testStore + withProfile("") + "[web.portal]\nself_enroll_until = \"" + later + "\"\nself_enroll_cidrs = [" + network + "]\n",
+			KeySelfEnrollUntil, "needs a profile with auth = upstream and second_factor = totp", false, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			rep := Validator{Now: func() time.Time { return now }}.Validate(mustLoad(t, tt.body))
+			if tt.path != "" && !hasIssue(rep.Errors, tt.path, tt.msg) {
+				t.Errorf("want error %q at %s; got %v", tt.msg, tt.path, rep.Errors)
+			}
+			for _, e := range rep.Errors {
+				if tt.path == "" && strings.HasPrefix(e.Path, "web.portal") {
+					t.Errorf("unexpected error %s", e)
+				}
+			}
+			if got := hasIssue(rep.Warnings, KeySelfEnrollUntil, "keep the window short"); got != tt.open {
+				t.Errorf("warning about the window: %v, want %v (%v)", got, tt.open, rep.Warnings)
+			}
+			if got := hasIssue(rep.Warnings, "notify.channel", "totp_self_enrolled"); got != tt.mute {
+				t.Errorf("warning about the channels: %v, want %v (%v)", got, tt.mute, rep.Warnings)
+			}
+		})
+	}
+}
+
+// TestWebPortal_SelfEnroll: the window ends at its moment and is open to
+// its networks only; without one it is closed to everybody.
+func TestWebPortal_SelfEnroll(t *testing.T) {
+	t.Parallel()
+	end := time.Date(2027, 1, 15, 0, 0, 0, 0, time.UTC)
+	w := WebPortal{SelfEnrollUntil: "2027-01-15T02:00:00+02:00", SelfEnrollCIDRs: []string{"192.0.2.0/25", "203.0.113.7"}}
+	if !w.SelfEnrollEnd().Equal(end) || !w.SelfEnrollOpen(end.Add(-time.Second)) || w.SelfEnrollOpen(end) {
+		t.Errorf("the end: %s", w.SelfEnrollEnd())
+	}
+	for addr, want := range map[string]bool{"192.0.2.9": true, "::ffff:192.0.2.9": true, "192.0.2.200": false, "203.0.113.7": true, "203.0.113.8": false, "2001:db8::1": false} {
+		if got := w.SelfEnrollFrom(netip.MustParseAddr(addr)); got != want {
+			t.Errorf("%s: %v, want %v", addr, got, want)
+		}
+	}
+	if w.SelfEnrollFrom(netip.Addr{}) {
+		t.Error("the window is open to an unknown address")
+	}
+	var none WebPortal
+	if none.SelfEnrollOpen(end) || none.SelfEnrollOpen(time.Time{}) || none.SelfEnrollFrom(netip.MustParseAddr("192.0.2.9")) {
+		t.Error("a window without its keys is open")
 	}
 }

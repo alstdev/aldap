@@ -57,6 +57,9 @@ type controller struct {
 	// linkTOTP holds the 2FA secrets people confirm with a link for
 	// connecting 2FA.
 	linkTOTP enrolments
+	// selfTOTP holds the 2FA secrets people confirm in the window of
+	// [web.portal] self_enroll_until.
+	selfTOTP enrolments
 	// apiSrv is the API server, which collects the diagnostic bundle of
 	// the console.
 	apiSrv atomic.Pointer[api.Server]

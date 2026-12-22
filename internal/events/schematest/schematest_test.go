@@ -53,6 +53,7 @@ func TestSchema_EveryKindValidates(t *testing.T) {
 		events.ConsolePasswordSet:           {"by": "admin"},
 		events.ConsolePasswordRemoved:       {"reason": "role"},
 		events.SelfEnrolled:                 {"profile": "p"},
+		events.TOTPSelfEnrolled:             {"profile": "p"},
 		events.WebLoginOK:                   {"app": "admin", "kind": "emergency"},
 		events.WebLoginFail:                 {"app": "portal", "kind": "user"},
 		events.WebSessionEnded:              {"app": "admin", "kind": "directory"},

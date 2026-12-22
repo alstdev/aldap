@@ -100,14 +100,14 @@ func TestAge_MainPassword(t *testing.T) {
 	if l := expiry(t, p.ctl, api.ExpiryQuery{}); l.Expired != 1 || len(l.Passwords) != 1 || l.Passwords[0].State != api.AgeExpired {
 		t.Fatalf("the list after the end: %+v", l)
 	}
-	res, err := p.ctl.PortalSignIn(ctx, "bob.brown", bobOwn)
+	res, err := p.ctl.PortalSignIn(ctx, webapi.UserCredentials{Name: "bob.brown", Password: bobOwn})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if res.Reason != "" || !res.Required || !res.Expired || res.Step != webapi.StepSetPassword {
 		t.Fatalf("sign-in of the user page after the end: %+v", res)
 	}
-	if res, err := p.ctl.PortalSignIn(ctx, "bob.brown", "Wrong-Passw0rd-x1"); err != nil || res.Reason != webapi.ReasonInvalid {
+	if res, err := p.ctl.PortalSignIn(ctx, webapi.UserCredentials{Name: "bob.brown", Password: bobOwn + "-wrong"}); err != nil || res.Reason != webapi.ReasonInvalid {
 		t.Fatalf("a wrong password after the end: %+v %v", res, err)
 	}
 	if err := p.ctl.PortalSetPassword(ctx, key, bobNext); err != nil {

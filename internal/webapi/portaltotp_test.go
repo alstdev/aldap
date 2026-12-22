@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/netip"
+	"strings"
 	"testing"
 
 	"aldap/internal/events"
@@ -181,5 +182,195 @@ func TestPortalTOTPLink_Notice(t *testing.T) {
 	}
 	if err := pc.PortalTOTPLinkConfirm(ctx, who, "wendy", linkCode, e.codeOf(secret)); err != nil || !wendy.enrolled {
 		t.Fatalf("confirm: %v", err)
+	}
+}
+
+// codesEnv is a page where wendy and victor have only the password of
+// the directory; victor has connected 2FA.
+func codesEnv(t *testing.T, opts ...envOpt) (*env, *fakePortal) {
+	t.Helper()
+	e, page := pageEnv(t, opts...)
+	wendy, victor := page.users["k-wendy"], page.users["k-victor"]
+	wendy.codes, wendy.transition = true, false
+	victor.codes, victor.password, victor.dirPassword = true, "", victorPass
+	return e, page
+}
+
+func (e *env) codeLogin(name, password, code string) (resp, PortalLogin) {
+	e.t.Helper()
+	r := e.page(PortalLogin{}, "POST", "login", PortalLoginRequest{Username: name, Password: password, Code: code})
+	var l PortalLogin
+	if r.status == http.StatusOK {
+		if err := json.Unmarshal(r.body, &l); err != nil {
+			e.t.Fatal(err)
+		}
+	}
+	return r, l
+}
+
+// TestPortalDirectory_Session: a session the password of the directory
+// opened makes only the calls that have nothing to do with own passwords;
+// every other call of the page answers 404, the same for all, and shows no
+// personal data of the account.
+func TestPortalDirectory_Session(t *testing.T) {
+	t.Parallel()
+	e, page := codesEnv(t, withPrivacy(newFakePrivacy(0)))
+	r, l := e.codeLogin("victor", victorPass, e.codeOf(victorSecret))
+	if r.status != http.StatusOK || l.Step != "" || !l.DirectoryPassword {
+		t.Fatalf("sign-in: %d %s", r.status, r.body)
+	}
+	may := map[string]bool{"GET session": true, "POST logout": true, "POST notice": true, "GET account": true, "POST totp/merged": true}
+	n := 0
+	for _, rt := range Routes() {
+		if rt.App != AppPortal || !rt.Session {
+			continue
+		}
+		path := strings.TrimPrefix(rt.Path, portalPrefix)
+		if may[rt.Method+" "+path] {
+			delete(may, rt.Method+" "+path)
+			continue
+		}
+		n++
+		if r := e.page(l, rt.Method, path, struct{}{}); r.status != http.StatusNotFound || r.code() != "not_found" {
+			t.Errorf("%s %s: %d %s", rt.Method, path, r.status, r.body)
+		}
+	}
+	if n == 0 || len(may) != 0 {
+		t.Fatalf("%d refused calls; not found: %v", n, may)
+	}
+	var acc PortalAccount
+	if r := e.page(l, "GET", "account", nil); r.status != http.StatusOK || json.Unmarshal(r.body, &acc) != nil || !acc.DirectoryPassword || !acc.TOTP || acc.Privacy != nil {
+		t.Errorf("account: %d %s", r.status, r.body)
+	}
+	// 2FA that is gone, or an own password, ends the session.
+	page.users["k-victor"].enrolled = false
+	if e.alive(l) {
+		t.Error("the session outlived its 2FA")
+	}
+}
+
+// TestPortalDirectory_Refusals: every refusal is one and the same answer;
+// a wrong code never reaches the directory; refusals lock the name.
+func TestPortalDirectory_Refusals(t *testing.T) {
+	t.Parallel()
+	e, page := codesEnv(t, withLimits(6, 50))
+	var first []byte
+	for _, tc := range []struct{ what, name, password, code, reason string }{
+		{"wrong code", "victor", victorPass, "000000", ReasonTOTPInvalid},
+		{"no code", "victor", victorPass, "", ReasonTOTPInvalid},
+		{"outside the window", "wendy", wendyDir, "", ReasonNotEnrolled},
+		{"a code without 2FA", "wendy", wendyDir, "123456", ReasonNotEnrolled},
+		{"own password, wrong code", "uma", "Wrong-Password-000", "123456", ReasonInvalid},
+	} {
+		before := e.ev.count(events.WebLoginFail, tc.reason)
+		r, _ := e.codeLogin(tc.name, tc.password, tc.code)
+		if first == nil {
+			first = r.body
+		}
+		if r.status != http.StatusUnauthorized || r.code() != "invalid_credentials" || !bytes.Equal(first, r.body) {
+			t.Errorf("%s: %d %s", tc.what, r.status, r.body)
+		}
+		if got := e.ev.count(events.WebLoginFail, tc.reason); got != before+1 {
+			t.Errorf("%s: %d web_login_fail{%s}, want %d", tc.what, got, tc.reason, before+1)
+		}
+	}
+	if page.binds != 0 {
+		t.Errorf("the directory was asked %d times", page.binds)
+	}
+
+	e, _ = codesEnv(t, withLimits(3, 50))
+	for i := 0; i < 3; i++ {
+		e.codeLogin("victor", victorPass, "000000")
+	}
+	if r, _ := e.codeLogin("victor", victorPass, e.codeOf(victorSecret)); r.status != http.StatusUnauthorized || e.ev.count(events.WebLoginFail, ReasonBlocked) != 1 {
+		t.Errorf("a locked name: %d %s", r.status, r.body)
+	}
+}
+
+// TestPortalLogin_CodeWithOwnPassword: a code typed with an own password
+// is checked at once and opens the session without a second step; a wrong
+// one is refused like a wrong password and opens nothing.
+func TestPortalLogin_CodeWithOwnPassword(t *testing.T) {
+	t.Parallel()
+	e, _ := pageEnv(t)
+	wrong, _ := e.codeLogin("victor", "Wrong-Password-000", "000000")
+	r, l := e.codeLogin("victor", victorPass, "000000")
+	if r.status != wrong.status || !bytes.Equal(r.body, wrong.body) || l.Session != "" || e.ev.count(events.WebLoginFail, ReasonTOTPInvalid) != 1 {
+		t.Fatalf("a wrong code: %d %s, a wrong password: %d %s", r.status, r.body, wrong.status, wrong.body)
+	}
+	r, l = e.codeLogin("victor", victorPass, "")
+	if r.status != http.StatusOK || l.Step != StepTOTP {
+		t.Fatalf("no code: %d %s", r.status, r.body)
+	}
+	r, l = e.codeLogin("victor", victorPass, e.codeOf(victorSecret))
+	if r.status != http.StatusOK || l.Step != "" || l.DirectoryPassword {
+		t.Fatalf("both: %d %s", r.status, r.body)
+	}
+	if r := e.page(l, "GET", "account", nil); r.status != http.StatusOK {
+		t.Errorf("account: %d %s", r.status, r.body)
+	}
+	// An account without 2FA: the code is not asked for and changes nothing.
+	if r, l = e.codeLogin("uma", umaPass, "123456"); r.status != http.StatusOK || l.Step != "" {
+		t.Errorf("without 2FA: %d %s", r.status, r.body)
+	}
+}
+
+// TestPortalEnrol_Window: a sign-in in the window opens a session that
+// only connects 2FA, after the notice; the first code ends every session
+// of the account; a window that closed ends the session.
+func TestPortalEnrol_Window(t *testing.T) {
+	t.Parallel()
+	e, page := codesEnv(t, withPrivacy(newFakePrivacy(1)))
+	page.window = true
+	r, l := e.codeLogin("wendy", wendyDir, "")
+	if r.status != http.StatusOK || l.Step != StepNotice || page.addr.String() != browserIP {
+		t.Fatalf("sign-in: %d %s from %s", r.status, r.body, page.addr)
+	}
+	if r := e.page(l, "POST", "login/totp/start", struct{}{}); r.status != http.StatusForbidden {
+		t.Fatalf("a secret before the notice: %d %s", r.status, r.body)
+	}
+	if r := e.page(l, "POST", "notice", NoticeAckRequest{Version: 1}); r.status != http.StatusOK {
+		t.Fatalf("notice: %d %s", r.status, r.body)
+	}
+	for _, path := range []string{"account", "requests"} {
+		if r := e.page(l, "GET", path, nil); r.status/100 == 2 {
+			t.Errorf("%s before 2FA: %d %s", path, r.status, r.body)
+		}
+	}
+	if r := e.page(l, "POST", "login/totp/confirm", CodeRequest{Code: "123456"}); r.status != http.StatusNotFound {
+		t.Errorf("a code before the secret: %d %s", r.status, r.body)
+	}
+	r = e.page(l, "POST", "login/totp/start", struct{}{})
+	var en Enrolment
+	if err := json.Unmarshal(r.body, &en); err != nil || r.status != http.StatusOK || en.Account != "wendy" {
+		t.Fatalf("start: %d %s", r.status, r.body)
+	}
+	secret, err := totp.DecodeSecret(en.Secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := e.page(l, "POST", "login/totp/confirm", CodeRequest{Code: "000000"}); r.status != http.StatusForbidden || r.code() != "invalid_code" || page.users["k-wendy"].enrolled {
+		t.Fatalf("a wrong code: %d %s", r.status, r.body)
+	}
+	_, other := e.codeLogin("wendy", wendyDir, "")
+	if r := e.page(l, "POST", "login/totp/confirm", CodeRequest{Code: e.codeOf(secret)}); r.status != http.StatusNoContent || !page.users["k-wendy"].enrolled {
+		t.Fatalf("the right code: %d %s", r.status, r.body)
+	}
+	if e.alive(l) || e.alive(other) {
+		t.Error("a session outlived the connection of 2FA")
+	}
+
+	for _, step := range []string{"start", "confirm"} {
+		e, page := codesEnv(t)
+		page.window = true
+		_, l := e.codeLogin("wendy", wendyDir, "")
+		e.page(l, "POST", "login/totp/start", struct{}{})
+		page.window = false
+		if r := e.page(l, "POST", "login/totp/"+step, CodeRequest{Code: "123456"}); r.status != http.StatusUnauthorized || r.code() != "session_required" {
+			t.Errorf("%s after the window: %d %s", step, r.status, r.body)
+		}
+		if e.alive(l) {
+			t.Errorf("%s: the session outlived the window", step)
+		}
 	}
 }

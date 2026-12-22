@@ -11,17 +11,26 @@
 {{end}}{{template "username" .}}
 <div class="field">
 <label for="p">{{.T "portal.password.label"}}</label>
-<span class="hint" id="p-hint">{{.T "portal.signin.password.hint"}}</span>
+<span class="hint" id="p-hint">{{.PasswordHint}}</span>
 <div class="pw">
-<input class="input" id="p" name="password" type="password" autocomplete="current-password" enterkeyhint="done" aria-describedby="p-hint" required>
+<input class="input" id="p" name="password" type="password" autocomplete="current-password" enterkeyhint="{{if .Code}}next{{else}}done{{end}}" aria-describedby="p-hint" required>
 {{template "eye" (.Eye "p")}}
 </div>
 </div>
-<button class="btn btn-wide" type="submit">{{.T "signin.submit"}}</button>
+{{if .Code}}<div class="field">
+<label for="c">{{.T "signin.otp.label"}}</label>
+<span class="hint" id="c-hint">{{.CodeHint}}</span>
+<input class="input input-code" id="c" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-describedby="c-hint"{{if .CodeRequired}} required{{end}}>
+</div>
+{{end}}<button class="btn btn-wide" type="submit">{{.T "signin.submit"}}</button>
 </form>
-<div class="note">
+{{if .OwnPasswords}}<div class="note">
 <span class="hint">{{.T "portal.signin.first.question"}}</span>
 <a class="link" href="/set-password">{{.T "portal.signin.first.link"}}</a>
 </div>
-{{end}}
+{{end}}{{if .Code}}<div class="note">
+<span class="hint">{{.T "portal.signin.app.question"}}</span>
+<a class="link" href="/connect-app">{{.T "portal.signin.app.link"}}</a>
+</div>
+{{end}}{{end}}
 </main>{{template "foot" .}}{{end}}

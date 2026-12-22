@@ -168,7 +168,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `notify.channel[]` | array of tables |  | Channels ([[notify.channel]]). |
 | `notify.channel[].name` | string |  | Unique channel name. |
 | `notify.channel[].type` | string |  | telegram, virola or ntfy (webhook templates), email or webhook. |
-| `notify.channel[].events` | []string | `["attack_start", "attack_summary", "attack_end", "lock_account", "upstream_down", "upstream_up", "upstream_service_bind_suspended", "cert_expiring", "honeytoken", "lockdown", "store_locked", "local_block_set", "sync_held", "sync_expiry_warning", "store_backup_failed", "breached_list_failed", "breached_passwords_found", "data_request_created", "data_request_reminder", "deletion_held", "deletion_planned", "breach_created", "breach_reminder", "web_session_ended", "config_changed"]` | Event types delivered; lock_account and lock_ip select lock events by target. |
+| `notify.channel[].events` | []string | `["attack_start", "attack_summary", "attack_end", "lock_account", "upstream_down", "upstream_up", "upstream_service_bind_suspended", "cert_expiring", "honeytoken", "lockdown", "store_locked", "local_block_set", "sync_held", "sync_expiry_warning", "store_backup_failed", "breached_list_failed", "breached_passwords_found", "data_request_created", "data_request_reminder", "deletion_held", "deletion_planned", "breach_created", "breach_reminder", "web_session_ended", "config_changed", "totp_self_enrolled"]` | Event types delivered; lock_account and lock_ip select lock events by target. |
 | `notify.channel[].min_level` | string | `"low"` | Minimum event level delivered: low, medium or high. |
 | `notify.channel[].template_dir` | string |  | Directory overriding the built-in message templates. |
 | `notify.channel[].bot_token` | secret |  | telegram: bot token, inline (warned). |
@@ -333,6 +333,8 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `web.portal.support_contacts` | string |  | Whom a user asks for help, shown on the user page (at most 512 characters; line breaks allowed). |
 | `web.portal.base_url` | string |  | Address of the user page as people open it: https://host or https://host:port. When set, a created link for setting a password or connecting 2FA is given as a full address; without it, as its code alone. |
 | `web.portal.terms_url` | string |  | Address of the terms of use, linked at the bottom of the user page (https:// only, at most 2048 characters). Without it the page has no such link. |
+| `web.portal.self_enroll_until` | string |  | End of the window (RFC 3339, e.g. 2027-03-01T00:00:00Z) in which a person of a profile that checks a 2FA code before the password of the directory connects 2FA after signing in to the user page with that password alone. Empty: 2FA is connected with a link only. |
+| `web.portal.self_enroll_cidrs` | []string | `[]` | Networks the browsers of these people come from; required with self_enroll_until, never every address. |
 | `web.portal.subtitle` | table |  | Line under the name of the organization in the header of the user page, by language; a language without one gets the line of the mode. |
 | `web.portal.subtitle.uk` | string |  | Ukrainian line (at most 128 characters). |
 | `web.portal.subtitle.en` | string |  | English line (at most 128 characters). |

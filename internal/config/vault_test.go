@@ -146,7 +146,7 @@ func TestValidate_VaultValid(t *testing.T) {
 	if !reflect.DeepEqual(c.Vault, want) {
 		t.Errorf("defaults = %+v, want %+v (SPEC §18.3-§18.6)", c.Vault, want)
 	}
-	if got, want := c.Web.Portal, (WebPortal{SessionIdle: Duration(10 * time.Minute), SessionMax: Duration(time.Hour)}); got != want {
+	if got, want := c.Web.Portal, (WebPortal{SessionIdle: Duration(10 * time.Minute), SessionMax: Duration(time.Hour)}); !reflect.DeepEqual(got, want) {
 		t.Errorf("[web.portal] defaults = %+v, want %+v (SPEC §22)", got, want)
 	}
 	if p := c.Profiles["app"]; p.SecondFactor != "none" || p.TOTPReuseWindow != 0 || p.TransitionUntil != "" || !p.Transition().IsZero() {

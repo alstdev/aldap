@@ -34,13 +34,13 @@
 {{if .Advice}}<span class="small muted">{{.Advice}}</span>
 {{end}}{{if .Restore}}<a class="btn-plain panel-action" href="{{.Restore}}" aria-label="{{.Label}}">{{$.T "portal.inactive.restore"}}</a>
 {{end}}{{end}}</section>
-<section class="panel" aria-labelledby="pw-h">
+{{if not .DirectoryPassword}}<section class="panel" aria-labelledby="pw-h">
 <h2 id="pw-h">{{.T "portal.password.label"}}</h2>
 {{if .Password}}<span class="lead muted">{{.Password}}</span>{{end}}
 {{if .PasswordUntil}}<span class="lead muted">{{.PasswordUntil}}</span>{{end}}
 <a class="btn-plain panel-action" href="/password">{{.T "portal.account.password.change"}}</a>
 </section>
-{{if .Apps}}<section class="panel" aria-labelledby="ap-h">
+{{end}}{{if .Apps}}<section class="panel" aria-labelledby="ap-h">
 <h2 id="ap-h">{{.T "portal.apps.title"}}</h2>
 <span class="lead muted">{{.T "portal.apps.text"}}</span>
 <ul class="rows rows-end">

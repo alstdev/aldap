@@ -322,11 +322,10 @@ func TestStage36c_NoCodes(t *testing.T) {
 	}
 }
 
-// TestStage36c_OwnPassword: in vault an account of the profile that also
-// has an own password for another application connects 2FA on the user
-// page after signing in, so it gets no link and an old one stops.
-func TestStage36c_OwnPassword(t *testing.T) {
-	own := fmt.Sprintf(`[profile.own]
+// ownProfile is a profile with own passwords next to "app".
+func ownProfile(t *testing.T) string {
+	t.Helper()
+	return fmt.Sprintf(`[profile.own]
 listen = ["127.0.0.1:%d"]
 transport = "ldaps"
 upstream = "ad"
@@ -339,7 +338,13 @@ cache.mode = "replica"
 [profile.own.attrs]
 allow = ["sAMAccountName", "mail", "objectClass"]
 `, freePort(t))
-	p := &pageRun{panelRun: startPanelProfile(t, "vault", pageGroups, pageClient(t)+"base_url = \"https://portal.example.org\"\n"+own, codeApp)}
+}
+
+// TestStage36c_OwnPassword: in vault an account of the profile that also
+// has an own password for another application connects 2FA on the user
+// page after signing in, so it gets no link and an old one stops.
+func TestStage36c_OwnPassword(t *testing.T) {
+	p := &pageRun{panelRun: startPanelProfile(t, "vault", pageGroups, pageClient(t)+"base_url = \"https://portal.example.org\"\n"+ownProfile(t), codeApp)}
 	waitFor(t, func() bool { return copySynced(p.ctl, "own") })
 	link := p.appLink(t, "bob.brown")
 	p.r.setOwnPassword(t, "bob.brown", kateOwn)

@@ -7,6 +7,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -721,6 +722,9 @@ type fakeUser struct {
 	pending  []byte
 	// appLink is a link for connecting 2FA; the password is dirPassword.
 	appLink string
+	// codes: the applications of the account check a 2FA code before the
+	// password of the directory.
+	codes bool
 	// sshKeys are the fingerprints of the own SSH keys and fields the
 	// values of the custom fields of the own entry at version.
 	sshKeys []string
@@ -764,6 +768,10 @@ type fakePortal struct {
 	// for connecting 2FA; bindErr answers them.
 	binds   int
 	bindErr error
+	// window: people connect 2FA themselves now; addr is the address of
+	// the browser of the last call that is asked for it.
+	window bool
+	addr   netip.Addr
 }
 
 func newFakePortal(now func() time.Time) *fakePortal {
@@ -805,7 +813,32 @@ func (p *fakePortal) PortalInfo() (PortalInfo, error) {
 		Generator: vault.Generator{Kind: vault.GeneratorWords, Words: 4, Length: 20}, Transition: true}, nil
 }
 
-func (p *fakePortal) PortalSignIn(ctx context.Context, name, password string) (UserSignIn, error) {
+// directorySignIn is the sign-in of an account that only connects 2FA for
+// the password of the directory.
+func (p *fakePortal) directorySignIn(u *fakeUser, in UserCredentials) UserSignIn {
+	p.addr = in.Addr
+	res := UserSignIn{User: PortalUser{Key: u.key, Name: u.name}, Checked: true}
+	step, ok := totp.Verify(u.secret, in.Code, p.now(), u.last)
+	switch {
+	case !u.enrolled && (!p.window || in.Code != ""):
+		return UserSignIn{Reason: ReasonNotEnrolled, Checked: true}
+	case u.enrolled && !ok:
+		return UserSignIn{Reason: ReasonTOTPInvalid, Checked: true}
+	}
+	p.binds++
+	switch {
+	case in.Password != u.dirPassword:
+		return UserSignIn{Reason: ReasonInvalid, Checked: true}
+	case u.enrolled:
+		u.last, res.DirectoryPassword = step, true
+	default:
+		res.Step = StepConnectApp
+	}
+	return res
+}
+
+func (p *fakePortal) PortalSignIn(ctx context.Context, in UserCredentials) (UserSignIn, error) {
+	name, password := in.Name, in.Password
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.down {
@@ -824,6 +857,8 @@ func (p *fakePortal) PortalSignIn(ctx context.Context, name, password string) (U
 	}
 	user := PortalUser{Key: u.key, Name: u.name}
 	switch {
+	case u.password == "" && u.codes:
+		return p.directorySignIn(u, in), nil
 	case u.password == "" && !u.transition:
 		return UserSignIn{Reason: ReasonNoPassword, Checked: true}, nil
 	case u.password == "" && password == u.dirPassword && u.console && !u.enrolled:
@@ -869,11 +904,43 @@ func (p *fakePortal) PortalCode(key, code string) (bool, error) {
 	return ok, nil
 }
 
-func (p *fakePortal) PortalAccess(key string) bool {
+func (p *fakePortal) PortalAccess(key string, directoryPassword bool) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	u := p.users[key]
-	return u != nil && !u.noAccess && !p.down
+	return u != nil && !u.noAccess && !p.down && (!directoryPassword || u.enrolled && u.password == "")
+}
+
+func (p *fakePortal) PortalEnrolStart(key string, addr netip.Addr) (Enrolment, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	u := p.users[key]
+	p.addr = addr
+	if u == nil || !p.window || u.enrolled {
+		return Enrolment{}, ErrRefused
+	}
+	u.pending = []byte("KLMNOPQRST0123456789")
+	text := totp.EncodeSecret(u.pending)
+	return Enrolment{Account: u.name, Secret: text, URI: totp.KeyURI("ALDAP", u.name, text)}, nil
+}
+
+func (p *fakePortal) PortalEnrolConfirm(key, code string, addr netip.Addr) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	u := p.users[key]
+	p.addr = addr
+	switch {
+	case u == nil || !p.window || u.enrolled:
+		return ErrRefused
+	case u.pending == nil:
+		return api.ErrNotFound
+	}
+	step, ok := totp.Verify(u.pending, code, p.now(), 0)
+	if !ok {
+		return ErrCode
+	}
+	u.secret, u.pending, u.enrolled, u.last = u.pending, nil, true, step
+	return nil
 }
 
 func (p *fakePortal) PortalAccount(key string) (PortalAccount, error) {

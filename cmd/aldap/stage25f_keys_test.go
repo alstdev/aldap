@@ -134,7 +134,7 @@ func TestStage25f_IDAttributeMove(t *testing.T) {
 		t.Fatalf("bind while the records wait: %v", err)
 	}
 	r.wantEvent(t, "bind_fail", "keys_moving")
-	if _, err := ctl.PortalSignIn(ctx, "alice.adams", aliceOwn); !errors.Is(err, api.ErrUnavailable) {
+	if _, err := ctl.PortalSignIn(ctx, webapi.UserCredentials{Name: "alice.adams", Password: aliceOwn}); !errors.Is(err, api.ErrUnavailable) {
 		t.Fatalf("user page while the records wait: %v", err)
 	}
 	if _, err := ctl.UserLinkAs(ctx, "alice.adams", "admin", config.RoleAdmin); !errors.Is(err, api.ErrUnavailable) {

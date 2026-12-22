@@ -1,12 +1,14 @@
 package webapi
 
-// This file: the steps of a link for connecting 2FA to an account that
-// signs in with the password of the directory (SPEC §35.4): the name and
-// the code of the link, the notice, the password of the directory, the
-// first code of the authenticator application.
+// This file: the 2FA of an account that signs in with the password of
+// the directory (SPEC §35.4). With a link: the name and the code of the
+// link, the notice, the password of the directory, the first code of the
+// authenticator application. In the window of [web.portal]
+// self_enroll_until: a session that only connects it.
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -92,4 +94,38 @@ func (s *Server) checkLinkOf(ctx context.Context, purpose, name, link string) er
 	}
 	_, err := s.o.Portal.PortalLinkCheck(ctx, name, link)
 	return err
+}
+
+// handleEnrolStart returns a new 2FA secret, once, to a person who signed
+// in with the password of the directory while the window is open.
+func (s *Server) handleEnrolStart(w http.ResponseWriter, _ *http.Request, c *call) {
+	p, ok := s.portal(w)
+	if !ok {
+		return
+	}
+	out, err := p.PortalEnrolStart(c.sess.key, c.addr)
+	switch {
+	case errors.Is(err, ErrRefused):
+		// The window closed, or 2FA was connected meanwhile.
+		s.sessions.end(c.sid)
+		writeError(w, http.StatusUnauthorized, "session_required", "sign in again")
+	case err != nil:
+		s.panelError(w, err)
+	default:
+		writeJSON(w, out)
+	}
+}
+
+// handleEnrolConfirm connects the secret with its first code. Every
+// session of the account ends: the next sign-in takes the password and a
+// code.
+func (s *Server) handleEnrolConfirm(w http.ResponseWriter, r *http.Request, c *call) {
+	var req CodeRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	if s.userStep(w, c, false, func(p Portal) error { return p.PortalEnrolConfirm(c.sess.key, req.Code, c.addr) }) {
+		s.endAccount(c.sess.key)
+		w.WriteHeader(http.StatusNoContent)
+	}
 }

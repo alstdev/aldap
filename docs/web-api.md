@@ -171,7 +171,7 @@ viewer_group = "CN=ALDAP Viewers,OU=Groups,DC=example,DC=org"
   console password is refused like any other refusal (`web_login_fail` with reason
   `no_console_password`), after the same work as a wrong password.
 - An account has one authenticator app: connected with a console link (`origin` `link`), on the
-  user page (`self`) or with a link for connecting 2FA (`user_link`). Only one connected with a
+  user page (`self`), with a link for connecting 2FA (`user_link`) or in the window of `self_enroll_until` (`window`). Only one connected with a
   console link opens the panel. A console link replaces an
   app connected on the user page, and the user page then asks for the code of the new one. The
   store kept two apart before: at the first unlock after the upgrade the app of the panel becomes
@@ -849,9 +849,10 @@ name of the sign-in form is the account name, `DOMAIN\name` or the UPN.
 
 | Call | Session | Purpose |
 |---|---|---|
-| `GET info` | none | texts, password policy in force, generator, whether a transition period runs, `standalone`, `own_passwords` (whether people have own passwords here; in `proxy` `false`, without the policy and the generator) and `subtitle` (`[web.portal] subtitle` by language) |
-| `POST login` | none | first step: name and password |
+| `GET info` | none | texts, password policy in force, generator, whether a transition period runs, `standalone`, `own_passwords` (whether people have own passwords here; in `proxy` `false`, without the policy and the generator), `directory_code` (people sign in with the password of the directory and a code: the form asks for the name, the password and the code at once), `self_enroll` (the window of `self_enroll_until` is open) and `subtitle` (`[web.portal] subtitle` by language) |
+| `POST login` | none | first step: name and password, and `code` where the form asks for it at once (`directory_code`) |
 | `POST login/code` | step `totp` | second step: the 2FA code |
+| `POST login/totp/start`, `POST login/totp/confirm` | step `connect_app` | a new 2FA secret, once, and its first code: `204`, and every session of the account on the page ends (SPEC §35.4) |
 | `GET session`, `POST logout` | any step | the session of the caller |
 | `POST link/check` | none | checks the name and the code of a link, without using it up; `code`: the account has a role in the panel and an app connected with a link, so `link/password` asks for its code |
 | `POST link/password` | none | sets the own password with a link (and a `code` when `link/check` answered `code`; `403 invalid_code` for a wrong one) |
@@ -877,8 +878,25 @@ name of the sign-in form is the account name, `DOMAIN\name` or the UPN.
 Sign-in:
 
 - `POST login` answers with a session and its `step`: empty (signed in), `totp` (the password was
-  right and 2FA is connected: the session opens only `login/code`), `notice` or `set_password`
-  (below).
+  right and 2FA is connected: the session opens only `login/code`), `connect_app`, `notice` or
+  `set_password` (below).
+- The password of the directory and a code (SPEC §35.4, §35.5): an account without an own password
+  in a profile with `auth = "upstream"` and `second_factor = "totp"` signs in with both in one call.
+  The code is checked first: without a good one the directory gets nothing, a good one costs one
+  bind, and the code is used up only after the directory accepted the password. Refused passwords
+  count with the refused binds for the lock before the directory locks the account. The session is
+  signed in, with `directory_password`: only `session`, `logout`, `account`, `notice` and
+  `totp/merged` exist for it, any other call is `404 not_found`. It ends when 2FA is reset or an own
+  password is set. In `vault` an account with a role in the panel does not sign in this way
+  (`web_login_fail` with reason `console_role`).
+- A code typed with an own password is checked in the same call: a wrong one is the same
+  `401 invalid_credentials`, a right one needs no `login/code`.
+- `connect_app`: while the window of `[web.portal] self_enroll_until` is open, such an account
+  without 2FA and without a role in the panel signs in from the networks of `self_enroll_cidrs` with
+  the password of the directory and no code. Its session opens only `login/totp/start` and
+  `login/totp/confirm`. Both check the window, the address and the account again and end the session
+  with `401 session_required` when it is closed. Events `totp_enrolled` (`origin` `window`) and
+  `totp_self_enrolled`. Outside the window the password is not sent to the directory.
 - An account with a role in the panel signs in only with a code of the app connected with a
   console link. Without one, a right password is answered `403 totp_required` with no session
   (`web_login_fail` with reason `totp_required`, not counted as a failure); a wrong password is

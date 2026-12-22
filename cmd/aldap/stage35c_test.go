@@ -189,11 +189,11 @@ func TestStage35c_Locks(t *testing.T) {
 	// refuses it too.
 	s.refusedInactive(t, false, "bob.brown@test.aldap", "bob.brown-pass", "account_inactive")
 	s.refusedInactive(t, true, "bob.brown", "bob.brown-pass", "account_inactive")
-	res, err := s.ctl.PortalSignIn(context.Background(), "bob.brown", "bob.brown-pass")
+	res, err := s.ctl.PortalSignIn(context.Background(), webapi.UserCredentials{Name: "bob.brown", Password: "bob.brown-pass"})
 	if err != nil || res.Reason != webapi.ReasonNoAccess {
 		t.Fatalf("user page of a locked account: %+v %v", res, err)
 	}
-	if res, err := s.ctl.PortalSignIn(context.Background(), "alice.adams", "not-her-password"); err != nil || res.Reason == webapi.ReasonNoAccess {
+	if res, err := s.ctl.PortalSignIn(context.Background(), webapi.UserCredentials{Name: "alice.adams", Password: "not-her-password"}); err != nil || res.Reason == webapi.ReasonNoAccess {
 		t.Fatalf("user page of an active account: %+v %v", res, err)
 	}
 

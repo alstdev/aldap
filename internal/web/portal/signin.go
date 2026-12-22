@@ -3,6 +3,7 @@ package portal
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"aldap/internal/web"
 	"aldap/internal/web/core"
@@ -14,6 +15,16 @@ type signInPage struct {
 	Username string
 	// Transition shows the hint of the transition period.
 	Transition bool
+	// Code puts the field of the 2FA code next to the password (SPEC
+	// §35.4); CodeHint says when to leave it empty, CodeRequired that it
+	// never is.
+	Code         bool
+	CodeHint     string
+	CodeRequired bool
+	// OwnPasswords: some people sign in with a password set here.
+	OwnPasswords bool
+	// PasswordHint says which password the page takes.
+	PasswordHint string
 	// Next is "password" when the sign-in started at «Change password»
 	// (nextOf).
 	Next string
@@ -31,7 +42,26 @@ func (h *Handler) newSignIn(w http.ResponseWriter, r *http.Request) signInPage {
 		return p
 	}
 	p.Transition = p.info.Transition
+	p.Code, p.OwnPasswords = p.info.DirectoryCode, !directoryOnly(p.info)
+	switch {
+	case !p.Code:
+		p.PasswordHint = p.T("portal.signin.password.hint")
+	case p.OwnPasswords:
+		p.PasswordHint, p.CodeHint = p.T("portal.signin.password.either"), p.T("portal.signin.code.optional")
+	case p.info.SelfEnroll:
+		p.PasswordHint, p.CodeHint = p.T("portal.applink.password.hint"), p.T("portal.signin.code.window")
+	default:
+		p.PasswordHint, p.CodeHint, p.CodeRequired = p.T("portal.applink.password.hint"), p.T("signin.otp.hint"), true
+	}
 	return p
+}
+
+// failed is the one text of every refused sign-in.
+func (p *signInPage) failed() string {
+	if p.Code {
+		return p.T("portal.signin.failed_code")
+	}
+	return p.T("portal.signin.failed")
 }
 
 func (h *Handler) signInPage(w http.ResponseWriter, r *http.Request) {
@@ -73,13 +103,22 @@ func (h *Handler) signIn(w http.ResponseWriter, r *http.Request) {
 		h.render.Render(w, http.StatusForbidden, "signin", p)
 		return
 	}
-	password := r.PostForm.Get("password")
+	password, code := r.PostForm.Get("password"), ""
+	if p.Code {
+		// Anything but six digits is no code; an empty field is allowed.
+		code = otpField(r)
+		if code == "" && strings.TrimSpace(r.PostForm.Get("otp")) != "" {
+			p.Error = p.T("portal.signin.code.format")
+			h.render.Render(w, http.StatusBadRequest, "signin", p)
+			return
+		}
+	}
 	if p.Username == "" || password == "" || len(password) > maxPassword {
-		p.Error = p.T("portal.signin.failed")
+		p.Error = p.failed()
 		h.render.Render(w, http.StatusUnauthorized, "signin", p)
 		return
 	}
-	login, err := h.core.PortalLogin(r.Context(), h.anonymous(r), p.Username, password)
+	login, err := h.core.PortalLogin(r.Context(), h.anonymous(r), p.Username, password, code)
 	switch {
 	case err == nil:
 		// A session that waits for the 2FA code or for the first own
@@ -87,7 +126,7 @@ func (h *Handler) signIn(w http.ResponseWriter, r *http.Request) {
 		h.cookies.SetSession(w, login.Session, login.CSRF)
 		web.Redirect(w, afterStep(login.Step, p.Next))
 	case errors.Is(err, core.ErrCredentials), errors.Is(err, core.ErrInvalid):
-		p.Error = p.T("portal.signin.failed")
+		p.Error = p.failed()
 		h.render.Render(w, http.StatusUnauthorized, "signin", p)
 	case errors.Is(err, core.ErrTOTPRequired):
 		// An account with a role in the console signs in only with a code

@@ -416,5 +416,5 @@ func (h *Handler) requestCopy(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(data) //nolint:errcheck,gosec // an attachment under a sandbox policy with nosniff, not a page; the client went away
+	_, _ = w.Write(data) //nolint:errcheck // an attachment under a sandbox policy with nosniff, not a page; the client went away
 }

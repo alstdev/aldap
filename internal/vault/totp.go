@@ -30,6 +30,10 @@ const (
 	// password of the directory (SPEC §35.4). Not only the role admin
 	// makes these links, so the admin console does not accept it.
 	OriginUserLink = "user_link"
+	// OriginWindow: connected by the person after a sign-in with the
+	// password of the directory alone, while the window of [web.portal]
+	// self_enroll_until was open (SPEC §35.4).
+	OriginWindow = "window"
 )
 
 // totpRecord is the value of one account in the totp bucket: one secret
@@ -121,7 +125,7 @@ func (v *Vault) TOTPOrigins() (map[string]string, error) {
 }
 
 func validOrigin(o string) bool {
-	return o == OriginLink || o == OriginSelf || o == OriginUserLink
+	return o == OriginLink || o == OriginSelf || o == OriginUserLink || o == OriginWindow
 }
 
 // EnrollTOTP connects 2FA: the secret is kept once code confirms it

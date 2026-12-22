@@ -4,13 +4,15 @@ package webapi
 // steps, the first own password with a link or with the password of the
 // directory in the transition period, the change of the password and the
 // connection of 2FA. Without own passwords (server.mode = proxy) the page
-// connects the 2FA of the passwords of the directory (portaltotp.go);
+// takes the password of the directory with a 2FA code and connects that
+// 2FA (portaltotp.go);
 // standalone adds the changes of the own entry (portaldir.go).
 
 import (
 	"context"
 	"errors"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -31,6 +33,10 @@ const (
 	// directory in the transition period; the session only sets the own
 	// password.
 	StepSetPassword = "set_password"
+	// StepConnectApp: the account signed in with the password of the
+	// directory while the window of [web.portal] self_enroll_until is
+	// open; the session only connects 2FA (SPEC §35.4).
+	StepConnectApp = "connect_app"
 	// stepAny marks a call that every step may make.
 	stepAny = "*"
 )
@@ -38,6 +44,15 @@ const (
 // ReasonNoPassword is the web_login_fail reason of an account without an
 // own password outside a transition period.
 const ReasonNoPassword = "no_local_password"
+
+// ReasonTOTPReplayed is the web_login_fail reason of a 2FA code that was
+// used already, typed with the password of the directory.
+const ReasonTOTPReplayed = "totp_replayed"
+
+// ReasonConsoleRole is the web_login_fail reason of the password of the
+// directory typed by a person with a role in the console where such
+// people sign in to the page with their own password only (SPEC §35.7).
+const ReasonConsoleRole = "console_role"
 
 // ReasonTOTPRequired is the web_login_fail reason of an account with a
 // role in the console whose password was right but which has no 2FA
@@ -84,6 +99,12 @@ type PortalInfo struct {
 	// Without them the page only connects the 2FA of the passwords of the
 	// directory (SPEC §35.5).
 	OwnPasswords bool `json:"own_passwords"`
+	// DirectoryCode: the page takes the password of the directory with a
+	// 2FA code, so the name, the password and the code are typed on one
+	// screen (SPEC §35.4). SelfEnroll: the window in which people connect
+	// 2FA themselves is open.
+	DirectoryCode bool `json:"directory_code"`
+	SelfEnroll    bool `json:"self_enroll"`
 	// Standalone: the accounts are those of the own directory. Subtitle
 	// is the line under the name of the organization by language
 	// ([web.portal] subtitle); without one the page writes its own
@@ -100,6 +121,16 @@ type PortalUser struct {
 	Name string
 }
 
+// UserCredentials are what a person typed to sign in to the user page.
+type UserCredentials struct {
+	Name     string
+	Password string
+	// Code is the 2FA code typed with the password; "" = none.
+	Code string
+	// Addr is the address of the person's browser.
+	Addr netip.Addr
+}
+
 // UserSignIn is the outcome of the first step of a sign-in.
 type UserSignIn struct {
 	User PortalUser
@@ -108,9 +139,12 @@ type UserSignIn struct {
 	// Checked reports that a password check ran; its duration becomes the
 	// least time a refusal takes.
 	Checked bool
-	// Step is what the session waits for: "" (signed in), StepTOTP or
-	// StepSetPassword.
+	// Step is what the session waits for: "" (signed in), StepTOTP,
+	// StepSetPassword or StepConnectApp.
 	Step string
+	// DirectoryPassword: the password of the directory and a 2FA code
+	// opened the session; it has no calls of own passwords (SPEC §35.4).
+	DirectoryPassword bool
 	// Required marks a password that must be changed (SPEC §26.3): the
 	// session sets a new one before anything else, after the code when
 	// 2FA is connected.
@@ -149,6 +183,9 @@ type PortalAccount struct {
 	// (with a link from an administrator) or self.
 	TOTP       bool   `json:"totp"`
 	TOTPOrigin string `json:"totp_origin,omitempty"`
+	// DirectoryPassword: the person signed in with the password of the
+	// directory; the page has no own passwords for them.
+	DirectoryPassword bool `json:"directory_password"`
 	// Console reports an account with a role in the console: its 2FA is
 	// connected only with a link from an administrator (SPEC §32.1).
 	Console bool `json:"console"`
@@ -208,14 +245,18 @@ type Portal interface {
 	// PortalSignIn checks the name and the password. Every refusal after
 	// the lookup costs one password check, so the time tells neither
 	// whether the account exists nor its state (SPEC §22.2). An error
-	// means the check could not be made.
-	PortalSignIn(ctx context.Context, name, password string) (UserSignIn, error)
+	// means the check could not be made. A code typed with the password of
+	// the directory is checked before the directory is asked; one typed
+	// with an own password is left to PortalCode (Step is StepTOTP).
+	PortalSignIn(ctx context.Context, in UserCredentials) (UserSignIn, error)
 	// PortalCode checks a 2FA code of the account.
 	PortalCode(key, code string) (bool, error)
 	// PortalAccess reports whether the account may use the page now: it
-	// is in a profile with own passwords, has access in the directory and
-	// is not blocked here.
-	PortalAccess(key string) bool
+	// is in a profile whose people use it, has access in the directory and
+	// is not blocked here. A session opened with the password of the
+	// directory also needs that this password still opens the page: 2FA
+	// is connected and no own password was set.
+	PortalAccess(key string, directoryPassword bool) bool
 	PortalAccount(key string) (PortalAccount, error)
 	// PortalLinkCheck checks the name and the code of a password link
 	// without using it up and tells whether the new password needs a 2FA
@@ -241,6 +282,15 @@ type Portal interface {
 	// account; ErrStep without a secret that waits, ErrCode for a wrong
 	// code (the link stays valid).
 	PortalTOTPLinkConfirm(ctx context.Context, name, link, code string) (string, error)
+	// PortalEnrolStart returns a new 2FA secret for an account that
+	// signed in with the password of the directory in the window of
+	// [web.portal] self_enroll_until; ErrRefused once the window closed,
+	// addr is outside its networks or the account connects 2FA another way.
+	PortalEnrolStart(key string, addr netip.Addr) (Enrolment, error)
+	// PortalEnrolConfirm connects the secret of PortalEnrolStart with its
+	// first code: ErrRefused as there, ErrCode for a wrong code,
+	// api.ErrNotFound without a secret that waits.
+	PortalEnrolConfirm(key, code string, addr netip.Addr) error
 	// PortalSetPassword sets the first own password of an account that
 	// signed in with the password of the directory; ErrRefused when the
 	// step is not open any more (a password exists, the period ended).
@@ -280,13 +330,16 @@ type Portal interface {
 type PortalLoginRequest struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
+	// Code is the 2FA code of a form that asks for it with the password
+	// (PortalInfo.DirectoryCode); empty = none.
+	Code string `json:"code,omitempty"`
 }
 
 // PortalSession describes a session of the page without its secrets.
 type PortalSession struct {
 	Account string `json:"account"`
 	// Step is what the session waits for: "" (signed in), totp,
-	// set_password or notice.
+	// set_password, connect_app or notice.
 	Step string `json:"step"`
 	// Required marks a set_password step of a password that must be
 	// changed, not of a first own password.
@@ -297,6 +350,9 @@ type PortalSession struct {
 	// (asked by an administrator) or breached (found in the list of
 	// breached passwords); absent for one that breaks the policy.
 	Cause string `json:"cause,omitempty"`
+	// DirectoryPassword marks a session opened with the password of the
+	// directory and a 2FA code: the calls of own passwords answer 404.
+	DirectoryPassword bool `json:"directory_password,omitempty"`
 	// Expires is when the session ends if no further call is made.
 	Expires time.Time `json:"expires"`
 }
@@ -397,7 +453,7 @@ func bounded(password string) string {
 
 func (s *Server) portalSession(sess *session) PortalSession {
 	required := sess.required && sess.step == StepSetPassword
-	out := PortalSession{Account: sess.account, Step: sess.step, Required: required, Expires: s.sessions.expiry(sess).UTC()}
+	out := PortalSession{Account: sess.account, Step: sess.step, Required: required, DirectoryPassword: sess.dirPassword, Expires: s.sessions.expiry(sess).UTC()}
 	if required {
 		out.Cause = sess.cause
 		out.Expired = sess.cause == CauseExpired
@@ -516,7 +572,7 @@ func (s *Server) handlePortalLogin(w http.ResponseWriter, r *http.Request, c *ca
 	}
 	mark := s.sessions.mark()
 	t0 := time.Now()
-	res, err := s.o.Portal.PortalSignIn(r.Context(), strings.TrimSpace(req.Username), bounded(req.Password))
+	res, err := s.o.Portal.PortalSignIn(r.Context(), UserCredentials{Name: strings.TrimSpace(req.Username), Password: bounded(req.Password), Code: req.Code, Addr: c.addr})
 	if res.Checked {
 		feed(&s.userFloor, time.Since(t0))
 	}
@@ -540,16 +596,19 @@ func (s *Server) handlePortalLogin(w http.ResponseWriter, r *http.Request, c *ca
 		writeError(w, http.StatusForbidden, ReasonTOTPRequired, "an authenticator app connected with a link from an administrator is needed")
 		return
 	}
+	s.codeAtOnce(&res, req.Code)
 	if res.Reason != "" || res.User.Key == "" {
 		if res.Reason == "" {
 			res.Reason = ReasonInvalid
 		}
 		// A lock of the core (all applications or the directory, SPEC
-		// §38.1) is not one more failure of the page.
-		fail(res.Reason, res.Reason != ReasonBlocked)
+		// §38.1) is not one more failure of the page, and a code that could
+		// not be checked is none.
+		fail(res.Reason, res.Reason != ReasonBlocked && res.Reason != ReasonUnavailable)
 		return
 	}
-	sess := &session{app: c.app, kind: KindUser, account: res.User.Name, key: res.User.Key, ip: c.ip, step: res.Step, required: res.Required, cause: causeOf(res.Expired, res.Cause), then: res.Then}
+	sess := &session{app: c.app, kind: KindUser, account: res.User.Name, key: res.User.Key, ip: c.ip, step: res.Step, dirPassword: res.DirectoryPassword,
+		required: res.Required, cause: causeOf(res.Expired, res.Cause), then: res.Then}
 	if sess.step != StepTOTP {
 		// With 2FA the notice comes after the code.
 		if err := s.withNotice(sess); err != nil {
@@ -575,6 +634,35 @@ func (s *Server) handlePortalLogin(w http.ResponseWriter, r *http.Request, c *ca
 		s.signedIn(c, sess, name)
 	}
 	writeJSON(w, PortalLogin{Session: id, CSRF: csrf, PortalSession: s.portalSession(sess)})
+}
+
+// codeAtOnce checks a 2FA code typed together with a right own password:
+// the sign-in is refused, with the same answer as for a wrong password,
+// or goes on to the step after the code.
+func (s *Server) codeAtOnce(res *UserSignIn, code string) {
+	if res.Reason != "" || res.User.Key == "" || res.Step != StepTOTP || code == "" {
+		return
+	}
+	switch ok, err := s.o.Portal.PortalCode(res.User.Key, code); {
+	case err != nil:
+		s.log.Warn("2FA code of a user not checked", "err", err)
+		res.Reason = ReasonUnavailable
+	case !ok:
+		res.Reason = ReasonTOTPInvalid
+	default:
+		res.Step = afterCode(res.Required, res.Then)
+	}
+}
+
+// afterCode is the step a sign-in waits for once its 2FA code was right.
+// A password that must be changed, or the first own password of an
+// account with a role in the console, is set before anything else (SPEC
+// §26.3, §32.1), once the notice is read (SPEC §27.2).
+func afterCode(required bool, then string) string {
+	if required || then == StepSetPassword {
+		return StepSetPassword
+	}
+	return ""
 }
 
 // signedIn records a complete sign-in of a user.
@@ -613,13 +701,8 @@ func (s *Server) handlePortalCode(w http.ResponseWriter, r *http.Request, c *cal
 		writeError(w, http.StatusForbidden, "invalid_code", "the code was not accepted")
 		return
 	}
-	next := &session{app: c.app, kind: KindUser, account: c.sess.account, key: c.sess.key, ip: c.ip, required: c.sess.required, cause: c.sess.cause}
-	if next.required || c.sess.then == StepSetPassword {
-		// A password that must be changed, or the first own password of an
-		// account with a role in the console, is set before anything else
-		// (SPEC §26.3, §32.1), once the notice is read (SPEC §27.2).
-		next.step = StepSetPassword
-	}
+	next := &session{app: c.app, kind: KindUser, account: c.sess.account, key: c.sess.key, ip: c.ip, required: c.sess.required, cause: c.sess.cause,
+		step: afterCode(c.sess.required, c.sess.then)}
 	if err := s.withNotice(next); err != nil {
 		s.log.Warn("the notice could not be read", "err", err)
 		w.Header().Set("Retry-After", "1")
@@ -665,6 +748,11 @@ func (s *Server) handlePortalAccount(w http.ResponseWriter, r *http.Request, c *
 	out, err := p.PortalAccount(c.sess.key)
 	if err != nil {
 		s.panelError(w, err)
+		return
+	}
+	if c.sess.dirPassword {
+		out.DirectoryPassword = true
+		writeJSON(w, out)
 		return
 	}
 	if s.o.Privacy != nil {
@@ -795,6 +883,10 @@ func (s *Server) userStep(w http.ResponseWriter, c *call, uniform bool, step fun
 		s.userEvent(c, c.sess.account, ReasonInvalid)
 		s.countUser(c, name, now)
 		refuse()
+	case errors.Is(err, ErrRefused):
+		// The step of the session is not open any more.
+		s.sessions.end(c.sid)
+		writeError(w, http.StatusUnauthorized, "session_required", "sign in again")
 	case errors.Is(err, ErrRestoreByAdmin):
 		writeError(w, http.StatusForbidden, "restore_by_admin", "access to this application is given back by IT")
 	case errors.Is(err, ErrNoTOTP):
@@ -861,7 +953,7 @@ func (s *Server) handlePortalTOTPConfirm(w http.ResponseWriter, r *http.Request,
 // stillUser checks a user of the page on every call: the session ends
 // once the account loses its access in the directory or is blocked here.
 func (s *Server) stillUser(c *call) bool {
-	if s.o.Portal != nil && s.o.Portal.PortalAccess(c.sess.key) {
+	if s.o.Portal != nil && s.o.Portal.PortalAccess(c.sess.key, c.sess.dirPassword) {
 		return true
 	}
 	if n := s.EndSessions(c.app, c.sess.key); n > 0 {

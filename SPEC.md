@@ -1011,7 +1011,7 @@ RFC 6238: SHA-1, 6 цифр, крок 30 с, приймається поточн
 ### 23.4 Сповіщення
 - Новий `channel.type = "ntfy"`: `server`, `topic`, `token[_file]` (необов'язковий), `priority`. Формат запиту — за офіційною документацією сервісу.
 - `telegram`, `virola`, `ntfy` описуються в документації як шаблони вебхука. Чинні конфігурації працюють без змін.
-- Перелік дефолтних подій каналу доповнюється `store_locked`, `sync_held`, `local_block_set`, `sync_expiry_warning` (§17.3), `store_backup_failed` (§16.1), `breached_list_failed` (§31.8), `breached_passwords_found` (§31.9) і `upstream_service_bind_suspended` (§32.4).
+- Перелік дефолтних подій каналу доповнюється `store_locked`, `sync_held`, `local_block_set`, `sync_expiry_warning` (§17.3), `store_backup_failed` (§16.1), `breached_list_failed` (§31.8), `breached_passwords_found` (§31.9), `upstream_service_bind_suspended` (§32.4) і `totp_self_enrolled` (§35.6).
 
 ---
 
@@ -1830,6 +1830,7 @@ RFC 6238: SHA-1, 6 цифр, крок 30 с, приймається поточн
 
 ### 35.6 Події й узгодженість
 - Причини `bind_fail`: `totp_not_enrolled`, `totp_invalid`, `totp_replayed`. Події `totp_enrolled` і `totp_reset` називають спосіб підключення: посилання, вікно, сторінка.
+- Кожне підключення у вікні самопідключення дає, крім `totp_enrolled`, подію `totp_self_enrolled` (medium, `{account, profile}`); вона серед типових подій каналів сповіщень (§23.4). Відкрите вікно без каналу, що її доставляє, — попередження `aldap check`.
 - Консоль і CLI: посилання «підключити 2FA» для людини, стан 2FA, скидання — ті самі дії (§29.9).
 
 ### 35.7 Сторінка користувача `vault` паролем каталогу (етап 36)

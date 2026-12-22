@@ -101,7 +101,7 @@ func TestStage36a_Separator(t *testing.T) {
 		}
 		return found
 	})
-	res, err := ctl.PortalSignIn(ctx, "bob.brown", bobOld)
+	res, err := ctl.PortalSignIn(ctx, webapi.UserCredentials{Name: "bob.brown", Password: bobOld})
 	if err != nil || !res.Required || res.Cause != webapi.CauseSeparator || res.Expired {
 		t.Fatalf("sign-in to the user page: %+v %v", res, err)
 	}

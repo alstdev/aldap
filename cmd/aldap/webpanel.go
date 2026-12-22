@@ -80,6 +80,9 @@ func (c *controller) Overview(context.Context) (webapi.Overview, error) {
 	}
 	out.Events = d.state.bus.Last(overviewEvents)
 	for _, w := range d.warnings {
+		if !d.warningHolds(w) {
+			continue
+		}
 		out.Warnings = append(out.Warnings, webapi.Warning{Key: w.Path, Message: w.Msg})
 	}
 	out.KeyExchange.PostQuantum, out.KeyExchange.Classic = d.state.metrics.KeyExchangeDay()

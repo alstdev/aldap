@@ -2,6 +2,15 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 36d: сторінка користувача в `proxy`, один екран входу, вікно самопідключення, версія 0.66.0 (2026-12-22)
+- Ядро: `cmd/aldap/directorysignin.go` — вхід паролем каталогу (`directorySignIn`): код до каталогу, один bind, далі крок коду; вікно (`enrolSignIn`, `selfEnrolAccount`) перевіряє строк, мережу, роль і стан 2FA на кожному кроці. `portalPerson` — акаунт сторінки в будь-якому режимі, `portalSelf` — лише де є власні паролі.
+- Сесія паролем каталогу (`session.dirPassword`, `directory_password`): лише маршрути з `noPassword`, решта — `404`; закінчується після скидання 2FA, появи власного пароля чи (у `vault`) ролі в консолі.
+- API: `PortalSignIn(UserCredentials)`, крок `connect_app`, `login/totp/start|confirm`; `PortalInfo.DirectoryCode` і `SelfEnroll`.
+- Вебконтейнер: поле коду на сторінці входу (`directoryOnly`, `directoryPaths` у `internal/web/portal/portal.go`), `/app` як крок входу.
+- Конфіг: `web.portal.self_enroll_until`, `self_enroll_cidrs`; попередження `config.KeySelfEnrollUntil` «Огляд» показує, лише поки вікно відкрите (`warningHolds`). Подія `totp_self_enrolled`, походження 2FA `window`.
+- Тести: `TestStage36d_*`, `TestDirectoryPasswordNeverStored_Page`, `TestPortalDirectory_*`, `TestPortalEnrol_Window`, `TestOneScreen_*`, `TestWindow_*`, `TestValidate_SelfEnroll`.
+- Далі: 36e — розділ персональних даних у `proxy` (рішення власника 3В) і облік втрати доступу (§27.1, §27.5, §32.3).
+
 ## Stage 36c: посилання «підключити 2FA», версія 0.65.0 (2026-12-21)
 - Призначення посилання `totp` (`vault.PurposeTOTP`, схема сховища 16, кошик `totp_links`), походження 2FA `user_link` (`vault.OriginUserLink`); консоль приймає лише `link`.
 - Ядро: `cmd/aldap/totplinks.go` — створення, скасування, три кроки сторінки; пароль каталогу перевіряє один `UserBind` після правильної пари (`directoryPassword`), відмови рахує `limiter.UserPage`. `accountStore` відкриває сховище і в `proxy`, коли профіль перевіряє код (`cfg.DirectoryCodes`).

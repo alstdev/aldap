@@ -225,6 +225,7 @@ breached_note = "The password was found in the list of breached passwords; the c
 [console.app]
 self = "Connected on the password page; the console accepts only an app connected with a link"
 user_link = "Connected with a user link; the console accepts only an app connected with a link to sign in to the console"
+window = "Connected after a sign-in with the work password; the console accepts only an app connected with a link to sign in to the console"
 [console.link]
 create = "Create a link to sign in to the console"
 note = "With the link the person sets a new console password; when the app is connected, the link also asks for a code from it. Only an administrator with the role «Administrator» creates it."
@@ -395,6 +396,7 @@ admin_include_disabled = "the selection of administrators keeps accounts that ar
 use_copy = "if the directory refuses the service account, people keep signing in from the directory copy, including those the directory blocked after the copy was updated."
 use_copy_app = "if the directory refuses the service account, people keep signing in to the application {app} from the directory copy, including those the directory blocked after the copy was updated."
 disabled_filter = "no disabled_filter: accounts disabled on {host} keep signing in."
+self_enroll = "a person without 2FA can connect an authenticator app with the work password alone; keep the time short and the networks narrow."
 [cause]
 timeout = "connection timeout"
 dns = "the server name is not found"
@@ -529,6 +531,7 @@ account_inactive_restored = "Account given back after a lock for inactivity"
 app_access_restored = "Access to an application given back after a lock for inactivity"
 bind_blocked_account_inactive = "Sign-in refused: the account is locked for inactivity"
 bind_blocked_app_inactive = "Sign-in refused: access to the application was taken away for inactivity"
+totp_self_enrolled = "A person connected an authenticator app without a link"
 [event.store_backup_kept]
 one = "Backup made; {n} is kept"
 other = "Backup made; {n} are kept"
@@ -1431,11 +1434,20 @@ failed = "The user name or password is not correct, or access is paused. Check b
 saved = "The password is saved. Sign in with the new password."
 transition = "First time here: sign in with your current work password, then set a new one."
 unavailable = "Sign-in is temporarily unavailable. Try again later. If it lasts long, contact IT support."
+failed_code = "The user name, the password or the 2FA code is not correct, or access is paused. Check them and enter the next code from the app. If that does not help, contact IT support."
 [portal.signin.password]
 hint = "The password you set on this page. It is separate from your computer password."
+either = "The password you set on this page. If you have not set one, enter your work password."
 [portal.signin.first]
 question = "First time here or forgot the password?"
 link = "Set a password with the link from IT support"
+[portal.signin.code]
+optional = "6 digits from the authenticator app. If you have not connected an app yet, leave this field empty."
+window = "6 digits from the authenticator app. If you have not connected an app yet, leave this field empty: from the work network you connect it in the next step."
+format = "A 2FA code is 6 digits. Enter the code the app shows now."
+[portal.signin.app]
+question = "Need to connect an authenticator app?"
+link = "Connect it with the link from IT support"
 [portal.link]
 title = "Set a password"
 lead = "Open the link from IT support. It works once and for a limited time."
@@ -1641,6 +1653,7 @@ manual = "Enter by hand"
 once = "The QR code and the key are shown only once. If you leave this page, start connecting again."
 again = "The QR code and the key are not shown again. If the app has no entry for this account yet, start connecting again."
 write = "In applications that ask for a 2FA code, type the password, the @ sign and the code together in the password field. Example: password@123456"
+first = "From now on you sign in with a 2FA code from an authenticator app on your phone. Connect it now, then sign in with a code."
 [portal.app.failed]
 password = "The password is not correct. Check it and try again."
 code = "The 2FA code is not correct. Enter the next code the app shows."
@@ -3498,6 +3511,8 @@ read_only = "The configuration file does not allow the console to change the con
 "web.admin.permit_max" = "Longest a server permission approved with aldapctl request approve lasts for one console session (1m-1h); it ends earlier with the session."
 "web.portal.session_idle" = "A user page session ends after this long without activity (1m-1h)."
 "web.portal.session_max" = "A user page session ends this long after sign-in, whatever the activity (up to 24h)."
+"web.portal.self_enroll_until" = "Until this moment (e.g. 2027-03-01T00:00:00Z) people without 2FA connect an authenticator app themselves after signing in to the user page with the work password alone. Empty: only with a link from IT support."
+"web.portal.self_enroll_cidrs" = "Networks from which people may connect 2FA themselves, e.g. 192.0.2.0/24. Required while self_enroll_until is set; all addresses are not allowed."
 "web.portal.org_name" = "Organization name shown on the user page (up to 128 characters)."
 "web.portal.support_contacts" = "Whom users ask for help, shown on the user page (up to 512 characters; line breaks allowed)."
 "web.portal.base_url" = "Address of the user page as people open it (https://host or https://host:port). When set, links for setting a password or connecting 2FA are full addresses; otherwise only codes."
