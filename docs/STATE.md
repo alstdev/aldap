@@ -2,6 +2,14 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 37a: захист сесії сторінки користувача, версія 0.69.0 (2026-12-22)
+- Етап 37 поділено на 37a–37e (`TASKS.md`); рішення власника 1А (у `proxy` ключ — лише після «Ознайомлений») і 2А (тимчасовий ключ сесії, коли довіреного браузера немає, лише `off` і `learn`).
+- Ядро: `internal/webapi/session.go` — cookie зі сталою частиною (`refs`), `renew` видає нову, `useIssuedLocked` замінює стару за першого використання нової; продовжує лише `GET portal/session` (`Route.Extends`). `internal/webapi/portalkey.go` — виклик сторінки, підпис `aldap page action`, адреса входу; `checkPageAction` — для кожної нової дії другого фактора (37c, 37d).
+- Вебконтейнер: `extend` ставить нове cookie, `signing.go` і шаблони `sign-*` — форма з підписом; скрипт — `data-page-sign`, база `aldap-page`, без власних запитів (CSP не змінено).
+- Подія `web_session_ended` — і для сторінки користувача (`app = "portal"`, `kind = "user"`).
+- Тести: `TestPortalCookie_*`, `TestPortalKey_*`, `TestPage_ReplacesCookie`, `TestApps_Unsigned`, `TestStage37a_*`, `TestBrowser_Page*`. Виправлено хиткі `TestStage36c_DirectoryDown` і `TestStage36d_DirectoryDown`.
+- Далі: 37b — `[trusted_browsers]`, «Навчання», інформування (§39.2, §39.10).
+
 ## Stage 36f: сторінка користувача `vault` паролем каталогу, версія 0.68.0 (2026-12-22)
 - Ключ `web.portal.password` (`aldap` — дефолт, `directory`) — у файлі, «Налаштуваннях» консолі й CLI; чинне значення в ядрі — `v.directoryPage()`, лише `vault`.
 - Вхід і підтвердження змін паролем каталогу — `cmd/aldap/pagepassword.go` (код, один bind, крок коду); сесія `whole_page` відкриває всю сторінку, крім підключення 2FA; власний пароль лише пропонується (`create_password`).

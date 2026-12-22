@@ -1,6 +1,7 @@
 package webapi
 
-// This file: the protection of a console session (SPEC §33.7). At sign-in
+// This file: the protection of a console session (SPEC §33.7); that of a
+// session of the user page is in portalkey.go. At sign-in
 // the page creates an ECDSA P-256 key that cannot be exported and sends its
 // public half; the session lives only while the browser signs a one-time
 // challenge of the core with it, its cookie is replaced at every signature,
@@ -89,7 +90,7 @@ func verifySignature(pub *ecdsa.PublicKey, msg []byte, sig string) bool {
 	return ecdsa.Verify(pub, h[:], r, s)
 }
 
-// boundOf is the network a console session keeps to: the address itself,
+// boundOf is the network of the address of a sign-in: the address itself,
 // an IPv6 address as its /64.
 func boundOf(a netip.Addr) netip.Prefix {
 	a = a.Unmap()
@@ -104,7 +105,7 @@ func boundOf(a netip.Addr) netip.Prefix {
 	return p
 }
 
-// guarded reports a session the protection of SPEC §33.7 applies to.
+// guarded reports a session with a key of the browser.
 func (s *session) guarded() bool { return s.pub != nil }
 
 // proofDue returns how long the page waits before it signs again: half
@@ -119,13 +120,15 @@ func proofDue(sess *session, window time.Duration, now time.Time) time.Duration 
 // checkGuard applies the protection to a call of a console session: the
 // address and the age of the last signature. A refusal ends the session
 // and is written. A console session without a key never acts: only a
-// sign-in with a key creates one.
+// sign-in with a key creates one. A session of the user page is not held
+// to its address or to signatures: a phone changes its address between
+// networks, and the page works without scripts (SPEC §36.6).
 func (s *Server) checkGuard(w http.ResponseWriter, c *call, now time.Time) bool {
 	sess := c.sess
+	if sess.app != AppAdmin {
+		return true
+	}
 	if !sess.guarded() {
-		if sess.app != AppAdmin {
-			return true
-		}
 		s.sessions.endWhere(func(x *session) bool { return x.cur == sess.cur })
 		writeError(w, http.StatusUnauthorized, "session_required", "sign in again")
 		return false
@@ -153,7 +156,7 @@ func (s *Server) endGuarded(c *call, sess *session, reason string) {
 	s.reportEnded(c, sess, reason)
 }
 
-// reportEnded emits web_session_ended for a console session that ended.
+// reportEnded emits web_session_ended for a session that ended.
 func (s *Server) reportEnded(c *call, sess *session, reason string) {
 	level := events.LevelHigh
 	if reason == EndProofExpired {

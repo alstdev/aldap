@@ -52,6 +52,8 @@ type appView struct {
 type appNewPage struct {
 	confirmPage
 	App appView
+	// Sign is what the browser signs the request with.
+	Sign signing
 	// Rotate reports that the new password replaces the current one.
 	Rotate bool
 }
@@ -61,6 +63,7 @@ type appNewPage struct {
 type appOwnPage struct {
 	newPage
 	App    appView
+	Sign   signing
 	Rotate bool
 }
 
@@ -179,7 +182,8 @@ func (h *Handler) appNewOf(w http.ResponseWriter, r *http.Request, who core.Call
 		return appNewPage{}, false
 	}
 	cp.setTitle(cp.T("portal.apps.new.title", "name", a.Title))
-	return appNewPage{confirmPage: cp, App: cp.appView(a), Rotate: a.Set != nil}, true
+	sign, ok := h.signing(w, r, who, cp.page)
+	return appNewPage{confirmPage: cp, App: cp.appView(a), Rotate: a.Set != nil, Sign: sign}, ok
 }
 
 // appOwnOf builds the form of a password the person chooses.
@@ -198,7 +202,8 @@ func (h *Handler) appOwnOf(w http.ResponseWriter, r *http.Request, who core.Call
 		differs = "portal.new.note.work"
 	}
 	p.Notes = append(p.Notes, p.T(differs))
-	return appOwnPage{newPage: p, App: p.appView(a), Rotate: a.Set != nil}, true
+	sign, ok := h.signing(w, r, who, p.page)
+	return appOwnPage{newPage: p, App: p.appView(a), Rotate: a.Set != nil, Sign: sign}, ok
 }
 
 // appPasswordPage is the page of a new password of an application: the
@@ -214,12 +219,12 @@ func (h *Handler) appPasswordPage(w http.ResponseWriter, r *http.Request) {
 	}
 	if a.Mode == core.AppOwn {
 		if p, ok := h.appOwnOf(w, r, who, &acc, &a); ok {
-			h.render.Render(w, http.StatusOK, "app_own", p)
+			h.render.Render(w, p.Sign.status(), "app_own", p)
 		}
 		return
 	}
 	if p, ok := h.appNewOf(w, r, who, &acc, &a); ok {
-		h.render.Render(w, http.StatusOK, "app_new", p)
+		h.render.Render(w, p.Sign.status(), "app_new", p)
 	}
 }
 
@@ -242,12 +247,16 @@ func (h *Handler) appPassword(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if p.Sign.Trouble != "" {
+		h.render.Render(w, p.Sign.status(), "app_new", p)
+		return
+	}
 	current, otp, ok := p.typedConfirm(r)
 	if !ok {
 		h.render.Render(w, http.StatusUnauthorized, "app_new", p)
 		return
 	}
-	password, err := h.core.PortalAppGenerate(r.Context(), who, a.Profile, current, otp)
+	password, err := h.core.PortalAppGenerate(r.Context(), who, a.Profile, current, otp, signed(r))
 	switch {
 	case err == nil:
 		shown := appShownPage{page: p.page, App: p.App, Password: password}
@@ -256,6 +265,8 @@ func (h *Handler) appPassword(w http.ResponseWriter, r *http.Request) {
 	case credentials(err):
 		p.refuseConfirm()
 		h.render.Render(w, http.StatusUnauthorized, "app_new", p)
+	case p.refusedSign(&p.Sign, err):
+		h.render.Render(w, http.StatusForbidden, "app_new", p)
 	default:
 		h.refused(w, r, err)
 	}
@@ -267,6 +278,10 @@ func (h *Handler) appPassword(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) appOwn(w http.ResponseWriter, r *http.Request, who core.Caller, acc *core.PortalAccount, a *core.PortalAppPassword) {
 	p, ok := h.appOwnOf(w, r, who, acc, a)
 	if !ok {
+		return
+	}
+	if p.Sign.Trouble != "" {
+		h.render.Render(w, p.Sign.status(), "app_own", p)
 		return
 	}
 	password, ok := p.typed(r)
@@ -281,7 +296,7 @@ func (h *Handler) appOwn(w http.ResponseWriter, r *http.Request, who core.Caller
 		h.render.Render(w, http.StatusUnauthorized, "app_own", p)
 		return
 	}
-	err := h.core.PortalAppSet(r.Context(), who, a.Profile, current, otp, password)
+	err := h.core.PortalAppSet(r.Context(), who, a.Profile, current, otp, password, signed(r))
 	switch {
 	case err == nil:
 		web.Redirect(w, pathHome+"?notice=app_password_set")
@@ -291,6 +306,8 @@ func (h *Handler) appOwn(w http.ResponseWriter, r *http.Request, who core.Caller
 	case credentials(err):
 		cp.refuseConfirm()
 		h.render.Render(w, http.StatusUnauthorized, "app_own", p)
+	case p.refusedSign(&p.Sign, err):
+		h.render.Render(w, http.StatusForbidden, "app_own", p)
 	default:
 		h.refused(w, r, err)
 	}

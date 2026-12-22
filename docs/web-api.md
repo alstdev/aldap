@@ -85,7 +85,8 @@ A token of one role opens no call of the other: the role is checked before the c
 
 ### Key of the browser
 
-A session of the panel is bound to the browser (SPEC §33.7); the sessions of the user page are not.
+A session of the panel is bound to the browser (SPEC §33.7). The session of the user page is not:
+see «Session of the user page».
 
 - The sign-in carries `key`: the public half of an ECDSA P-256 key the page created, the
   uncompressed point (65 bytes) in base64url without padding. Without a valid key the answer is
@@ -874,7 +875,8 @@ name of the sign-in form is the account name, `DOMAIN\name` or the UPN.
 | `POST totp/start`, `POST totp/confirm` | signed in | connects 2FA; `403` for an account with a role in the panel, whose app is connected with a console link only |
 | `POST totp/merged` | signed in | closes the notice of `merged` |
 | `POST keys`, `POST keys/remove` | signed in | adds or removes an own SSH key (`standalone`) |
-| `POST app-passwords/generate`, `POST app-passwords/set`, `POST app-passwords/revoke` | signed in | makes, keeps or revokes the password of an application of the person (`vault`, `standalone`) |
+| `POST session/challenge` | signed in | a one-time `challenge` for the actions the browser signs, the thumbprint `key` of its key and `expires`; `409 no_session_key`, `409 address_changed` («Session of the user page») |
+| `POST app-passwords/generate`, `POST app-passwords/set`, `POST app-passwords/revoke` | signed in | makes, keeps or revokes the password of an application of the person (`vault`, `standalone`); the first two need the signature of the browser |
 | `POST restore-access` | signed in | gives the access of the person to an application locked for inactivity back with a 2FA code, body `{"profile", "code"}` (SPEC §34.4): `204`; `403 restore_by_admin` (the application is given back by IT), `403 no_totp` (2FA is not connected), `403 invalid_code` (counted like a wrong code), `404` when it is not locked. `GET account` has `inactivity` with each lock and coming lock |
 | `POST details` | signed in | changes the fields the person changes (`standalone`) |
 | `GET notice` | none | the notice in force (`?lang=uk|en`); `404 no_notice` before the first version |
@@ -883,6 +885,32 @@ name of the sign-in form is the account name, `DOMAIN\name` or the UPN.
 | `POST requests` | signed in | sends a data request (`type`, `comment`, `lang`); `409 request_open` while a request of the type waits for an answer |
 | `GET requests/{id}` | signed in | one request of the person; opening an answer marks it as seen. A request of another person is `404 not_found` |
 | `POST requests/{id}/copy` | signed in | downloads the copy of data of the request once: current `password` (in `proxy` the password of the directory: one bind after the code, `503 directory_unavailable` when the directory does not answer, and the copy stays) and the 2FA `code` when connected; `403 invalid_credentials` for a wrong one (counted as a failed sign-in), `404 no_copy` when there is no copy to download |
+
+### Session of the user page
+
+SPEC §36.6. The core does all of it; the web container passes the cookie and the signature on.
+
+- `GET session` extends the session and answers with `new_session`: the web container gives it to
+  the browser in place of the old cookie, the CSRF token stays. It is the only call that extends a
+  session; the web container makes it once for a page, all other calls of the page use the cookie the
+  browser came with.
+- The old identifier works until the new one is first used, then for 30 seconds more. In that time it
+  extends nothing and gets no `new_session`. Its use after that ends the session: `401
+  session_required` and `web_session_ended` with `old_cookie`. New identifiers that were given out and
+  not used yet are at most four; when a page asked for more of them at once, the answer has no
+  `new_session` and the old identifier stays good.
+- `login` takes `key`, the public half of a key of the browser in the form of the panel («Key of the
+  browser»); it is optional. A malformed one is `400 no_session_key` and is not counted as a failure.
+  The core keeps it with the address of the sign-in (IPv6: its `/64` network); `login/code` keeps both.
+- `POST session/challenge` (body `{}`) gives a one-time challenge for a page with such an action:
+  10 minutes, at most 16 for a session. The browser signs `aldap page action\n`, the challenge, the
+  name of the action and its object, each on its own line; `app-passwords/generate` and
+  `app-passwords/set` are the action `app_password` with the profile as the object.
+- The refusals of a signed action, all before the password and the code are looked at: `409
+  no_session_key` (the session has no key), `409 address_changed` (another address than at the
+  sign-in; the session goes on), `403 action_unsigned` (no signature), `403 challenge_invalid` (used,
+  expired or of another session). A signature the key did not make ends the session: `401
+  session_required` and `web_session_ended` with `proof_failed`.
 
 Sign-in:
 

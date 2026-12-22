@@ -67,7 +67,7 @@ func (p *signInPage) failed() string {
 func (h *Handler) signInPage(w http.ResponseWriter, r *http.Request) {
 	// A browser that is signed in goes on to its page.
 	if who := h.caller(r); who.Session != "" {
-		sess, err := h.core.PortalSession(r.Context(), who)
+		sess, err := h.extend(w, r, who)
 		switch {
 		case err == nil:
 			web.Redirect(w, stepPath(sess.Step))
@@ -118,7 +118,7 @@ func (h *Handler) signIn(w http.ResponseWriter, r *http.Request) {
 		h.render.Render(w, http.StatusUnauthorized, "signin", p)
 		return
 	}
-	login, err := h.core.PortalLogin(r.Context(), h.anonymous(r), p.Username, password, code)
+	login, err := h.core.PortalLogin(r.Context(), h.anonymous(r), p.Username, password, code, field(r, "key", maxKey))
 	switch {
 	case err == nil:
 		// A session that waits for the 2FA code or for the first own
@@ -128,6 +128,10 @@ func (h *Handler) signIn(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, core.ErrCredentials), errors.Is(err, core.ErrInvalid):
 		p.Error = p.failed()
 		h.render.Render(w, http.StatusUnauthorized, "signin", p)
+	case errors.Is(err, core.ErrSessionKey):
+		// The form did not come from the script of the page.
+		p.Error = p.T("error.form")
+		h.render.Render(w, http.StatusBadRequest, "signin", p)
 	case errors.Is(err, core.ErrTOTPRequired):
 		// An account with a role in the console signs in only with a code
 		// from an app connected with a link (SPEC §32.1).

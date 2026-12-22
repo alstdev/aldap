@@ -102,6 +102,9 @@ type PortalSession struct {
 	// PersonalData: the session has the pages of the personal data
 	// section.
 	PersonalData bool `json:"personal_data,omitempty"`
+	// NewSession is the identifier that replaces the one of the call
+	// (PortalSession of the client only); "" = the browser keeps its own.
+	NewSession string `json:"new_session,omitempty"`
 }
 
 // Why a password must be changed (PortalSession.Cause, Session.Cause).
@@ -242,13 +245,15 @@ func (c *Client) PortalInfo(ctx context.Context, who Caller) (PortalInfo, error)
 // PortalLogin is the first step of a sign-in: the name, the password and,
 // on a page that asks for all three at once (PortalInfo.DirectoryCode),
 // the 2FA code; "" = none. Every refusal is ErrCredentials. The session of
-// the answer may wait for a step (PortalSession.Step).
-func (c *Client) PortalLogin(ctx context.Context, who Caller, username, password, code string) (PortalLogin, error) {
+// the answer may wait for a step (PortalSession.Step). key is the public
+// half of the key the page created in the browser; "" = none (SPEC §36.6).
+func (c *Client) PortalLogin(ctx context.Context, who Caller, username, password, code, key string) (PortalLogin, error) {
 	in := struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
 		Code     string `json:"code,omitempty"`
-	}{username, password, code}
+		Key      string `json:"key,omitempty"`
+	}{username, password, code, key}
 	var out PortalLogin
 	return out, c.do(ctx, who, http.MethodPost, portalPrefix+"login", in, &out)
 }
@@ -383,15 +388,46 @@ func (c *Client) PortalChangePassword(ctx context.Context, who Caller, current, 
 	return c.do(ctx, who, http.MethodPost, portalPrefix+"password/change", in, nil)
 }
 
+// SignAppPassword is the action the browser signs to make a password for an
+// application; its digest is the profile (SPEC §36.6).
+const SignAppPassword = "app_password"
+
+// PageChallenge is a one-time challenge of a page whose action the browser
+// signs; Key is the thumbprint of the key of the session.
+type PageChallenge struct {
+	Challenge string    `json:"challenge"`
+	Key       string    `json:"key"`
+	Expires   time.Time `json:"expires"`
+}
+
+// ActionProof is the signature of the browser over a challenge, the name
+// of an action and the digest of its object.
+type ActionProof struct {
+	Challenge string `json:"challenge"`
+	Signature string `json:"signature"`
+}
+
+// PortalChallenge returns a challenge for the actions of a page that act
+// as a second factor. ErrSessionKey: the session has no key of the
+// browser; ErrAddress: the browser has another address than at sign-in.
+// Both need a new sign-in.
+func (c *Client) PortalChallenge(ctx context.Context, who Caller) (PageChallenge, error) {
+	var out PageChallenge
+	return out, c.do(ctx, who, http.MethodPost, portalPrefix+"session/challenge", struct{}{}, &out)
+}
+
 // PortalAppGenerate makes a new password for an application and returns
 // it: it is shown once. ErrCredentials: the current password or the 2FA
-// code was not accepted; ErrNotFound: no such application of the person.
-func (c *Client) PortalAppGenerate(ctx context.Context, who Caller, profile, current, code string) (string, error) {
+// code was not accepted; ErrNotFound: no such application of the person;
+// the refusals of PortalChallenge, ErrUnsigned and ErrChallenge for the
+// signature sign.
+func (c *Client) PortalAppGenerate(ctx context.Context, who Caller, profile, current, code string, sign ActionProof) (string, error) {
 	in := struct {
 		Profile string `json:"profile"`
 		Current string `json:"current"`
 		Code    string `json:"code"`
-	}{profile, current, code}
+		ActionProof
+	}{profile, current, code, sign}
 	var out struct {
 		Password string `json:"password"`
 	}
@@ -400,13 +436,14 @@ func (c *Client) PortalAppGenerate(ctx context.Context, who Caller, profile, cur
 
 // PortalAppSet keeps the password the person chose for an application.
 // ErrCredentials as PortalAppGenerate; ErrPolicy: the policy refuses it.
-func (c *Client) PortalAppSet(ctx context.Context, who Caller, profile, current, code, password string) error {
+func (c *Client) PortalAppSet(ctx context.Context, who Caller, profile, current, code, password string, sign ActionProof) error {
 	in := struct {
 		Profile  string `json:"profile"`
 		Current  string `json:"current"`
 		Code     string `json:"code"`
 		Password string `json:"password"`
-	}{profile, current, code, password}
+		ActionProof
+	}{profile, current, code, password, sign}
 	return c.do(ctx, who, http.MethodPost, portalPrefix+"app-passwords/set", in, nil)
 }
 

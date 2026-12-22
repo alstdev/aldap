@@ -5,6 +5,8 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"net/http"
+	"slices"
+	"strings"
 )
 
 // Names of the cookies that keep the language and the theme.
@@ -52,7 +54,8 @@ func (c Cookies) SetSession(w http.ResponseWriter, id, csrf string) {
 }
 
 // SetSessionID replaces the session cookie after the core extended the
-// session (SPEC §33.7); the CSRF token stays, so open forms keep working.
+// session (SPEC §33.7, §36.6); the CSRF token stays, so open forms keep
+// working.
 func (c Cookies) SetSessionID(w http.ResponseWriter, id string) {
 	setCookie(w, c.session, id, 0, false)
 }
@@ -119,11 +122,15 @@ func token(r *http.Request, name string) string {
 }
 
 // setCookie writes a cookie with SameSite=Strict, or Lax for a
-// preference.
+// preference. It takes the place of a cookie of the same name the answer
+// has already: a page that extends the session may end it later.
 func setCookie(w http.ResponseWriter, name, value string, maxAge int, lax bool) {
 	ck := &http.Cookie{Name: name, Value: value, Path: "/", MaxAge: maxAge, Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode}
 	if lax {
 		ck.SameSite = http.SameSiteLaxMode
+	}
+	if set := w.Header()["Set-Cookie"]; len(set) != 0 {
+		w.Header()["Set-Cookie"] = slices.DeleteFunc(set, func(v string) bool { return strings.HasPrefix(v, name+"=") })
 	}
 	http.SetCookie(w, ck)
 }

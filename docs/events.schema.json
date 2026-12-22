@@ -802,8 +802,8 @@
             "required": ["app", "kind"],
             "additionalProperties": false,
             "properties": {
-              "app": { "const": "admin" },
-              "kind": { "enum": ["directory", "emergency"] }
+              "app": { "enum": ["admin", "portal"] },
+              "kind": { "enum": ["directory", "emergency", "user"] }
             }
           }
         },

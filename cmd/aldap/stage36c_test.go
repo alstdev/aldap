@@ -246,7 +246,7 @@ func TestStage36c_DirectoryDown(t *testing.T) {
 	if err := p.r.dc.Restart(); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, func() bool {
+	waitUpTo(t, directoryBack, func() bool {
 		status, _, secret, _ := p.linkStart(t, "bob.brown", link, bobPass)
 		return status == http.StatusOK && secret != nil
 	})

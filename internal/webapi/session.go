@@ -16,6 +16,14 @@ import (
 // CSRF token and the challenge of the key (SPEC §20.2: 256 random bits).
 const tokenBytes = 32
 
+// refBytes is the size of the part every cookie of one session of the
+// user page starts with: by it a cookie replaced long ago is recognized
+// without a list of all of them. refLen is its length in a cookie.
+const (
+	refBytes = 16
+	refLen   = 22
+)
+
 // Bounds of the session table: the sessions live in memory, so their
 // number is capped for the process and for one account.
 const (
@@ -74,12 +82,14 @@ type session struct {
 	verified time.Time
 	csrf     [sha256.Size]byte
 
-	// The protection of a console session (SPEC §33.7); zero for a
-	// session of the user page. bound is the network of the address at
-	// sign-in: the address itself, an IPv6 address as its /64.
+	// The protection of a session (SPEC §33.7, §36.6). bound is the
+	// network of the address at sign-in: the address itself, an IPv6
+	// address as its /64. A console session keeps to it; on the user page
+	// only the actions that act as a second factor do.
 	bound netip.Prefix
 	// pub is the key the browser created at sign-in; keyID its thumbprint,
-	// by which the page finds the private half.
+	// by which the page finds the private half. A session of the user page
+	// may have none: the page works without scripts.
 	pub   *ecdsa.PublicKey
 	keyID string
 	// proved is the sign-in or the last valid signature over a challenge.
@@ -92,6 +102,16 @@ type session struct {
 	hasNewer   bool
 	// olds counts the replaced cookies kept in sessions.old.
 	olds int
+	// ref is the key in sessions.refs and prefix the start of every cookie
+	// of a session of the user page; issued are its cookies the browser
+	// has not used yet, given out instead of the one in force, and beside
+	// those given out together with it (sessions.renew).
+	ref            [sha256.Size]byte
+	prefix         string
+	issued, beside []issuedCookie
+	// past are its replaced cookies inside their 30 seconds; at is the end
+	// of them.
+	past []issuedCookie
 	// permit is the end of the permission of the server of a console
 	// session and permitCode the code of the request it answers ("" =
 	// none; SPEC §33.4).
@@ -99,8 +119,23 @@ type session struct {
 	permitCode string
 }
 
-// challenge is a one-time challenge of a console session: a signature
-// over it extends the session (action "") or confirms an action.
+// issuedCookie is a cookie of the user page the browser has not used yet.
+type issuedCookie struct {
+	key [sha256.Size]byte
+	at  time.Time
+}
+
+// maxIssued bounds the unused cookies of a session of the user page that
+// wait beside the one in force: pages opened at the same time get one
+// each. maxPast bounds its replaced cookies kept for their 30 seconds; one
+// pushed out counts as replaced for longer.
+const (
+	maxIssued = 4
+	maxPast   = 64
+)
+
+// challenge is a one-time challenge of a session: a signature over it
+// extends a console session (action "") or confirms an action.
 type challenge struct {
 	value   string
 	expires time.Time
@@ -123,7 +158,7 @@ const (
 	maxOldCookies = 16
 )
 
-// oldCookie is a replaced cookie of a console session.
+// oldCookie is a replaced cookie of a session.
 type oldCookie struct {
 	s     *session
 	until time.Time
@@ -149,11 +184,15 @@ type sessions struct {
 	timeouts func(app string) (idle, full time.Duration)
 
 	mu sync.Mutex
-	// m holds every live cookie of a session: the one in force and a newer
-	// one not used yet point to the same session.
+	// m holds every live cookie of a session: the one in force and the
+	// newer ones not used yet point to the same session.
 	m map[[sha256.Size]byte]*session
-	// old holds the replaced cookies of console sessions.
+	// old holds the replaced cookies: those of a console session, and
+	// those of the user page inside their 30 seconds.
 	old map[[sha256.Size]byte]oldCookie
+	// refs finds a session of the user page by the part all its cookies
+	// start with, so a replaced one is known however old it is.
+	refs map[[sha256.Size]byte]*session
 	// seq counts the calls of endAccount; ended holds its value at the
 	// last one of each account, and floor the value below which a mark
 	// is too old to compare.
@@ -165,12 +204,15 @@ type sessions struct {
 }
 
 func newSessions(r io.Reader, timeouts func(app string) (idle, full time.Duration)) *sessions {
-	return &sessions{rand: r, timeouts: timeouts, m: map[[sha256.Size]byte]*session{}, old: map[[sha256.Size]byte]oldCookie{}, ended: map[string]uint64{}, reqs: map[string]*serverRequest{}}
+	return &sessions{rand: r, timeouts: timeouts, m: map[[sha256.Size]byte]*session{}, old: map[[sha256.Size]byte]oldCookie{},
+		refs: map[[sha256.Size]byte]*session{}, ended: map[string]uint64{}, reqs: map[string]*serverRequest{}}
 }
 
 // token returns tokenBytes random bytes in the URL-safe text form.
-func (t *sessions) token() (string, error) {
-	b := make([]byte, tokenBytes)
+func (t *sessions) token() (string, error) { return t.random(tokenBytes) }
+
+func (t *sessions) random(n int) (string, error) {
+	b := make([]byte, n)
 	if _, err := io.ReadFull(t.rand, b); err != nil {
 		return "", err
 	}
@@ -220,8 +262,8 @@ func (t *sessions) endAccount(key string) {
 	defer t.mu.Unlock()
 	t.recordEndLocked(key)
 	for k, s := range t.m {
-		if s.kind != KindEmergency && s.key == key {
-			delete(t.m, k)
+		if k == s.cur && s.kind != KindEmergency && s.key == key {
+			t.endLocked(s)
 		}
 	}
 }
@@ -235,11 +277,9 @@ func (t *sessions) endEmergency() int {
 	t.recordEndLocked(KindEmergency)
 	n := 0
 	for k, s := range t.m {
-		if s.kind == KindEmergency {
-			delete(t.m, k)
-			if k == s.cur {
-				n++
-			}
+		if k == s.cur && s.kind == KindEmergency {
+			t.endLocked(s)
+			n++
 		}
 	}
 	return n
@@ -262,6 +302,13 @@ func (t *sessions) open(s *session, now time.Time, current func() bool) (id, csr
 	if csrf, err = t.token(); err != nil {
 		return "", "", err
 	}
+	if s.app == AppPortal {
+		if s.prefix, err = t.random(refBytes); err != nil {
+			return "", "", err
+		}
+		s.ref = sha256.Sum256([]byte(s.prefix))
+		id = s.prefix + id
+	}
 	s.created, s.seen, s.verified, s.proved = now, now, now, now
 	s.csrf = sha256.Sum256([]byte(csrf))
 	t.mu.Lock()
@@ -271,7 +318,7 @@ func (t *sessions) open(s *session, now time.Time, current func() bool) (id, csr
 	}
 	if len(t.m) >= maxSessions {
 		t.sweepLocked(now)
-		if len(t.m) >= maxSessions {
+		if t.lenLocked() >= maxSessions {
 			return "", "", errSessionsFull
 		}
 	}
@@ -281,6 +328,9 @@ func (t *sessions) open(s *session, now time.Time, current func() bool) (id, csr
 	}
 	s.cur = sha256.Sum256([]byte(id))
 	t.m[s.cur] = s
+	if s.prefix != "" {
+		t.refs[s.ref] = s
+	}
 	return id, csrf, nil
 }
 
@@ -290,6 +340,14 @@ func (t *sessions) endLocked(s *session) {
 	delete(t.m, s.cur)
 	if s.hasNewer {
 		delete(t.m, s.newer)
+	}
+	for _, list := range [][]issuedCookie{s.issued, s.beside} {
+		for _, c := range list {
+			delete(t.m, c.key)
+		}
+	}
+	if s.prefix != "" {
+		delete(t.refs, s.ref)
 	}
 }
 
@@ -337,7 +395,9 @@ func (t *sessions) expiry(s *session) time.Time {
 // seen, unless quiet: the signatures of the page keep the key fresh but
 // are not the activity of a person. The first call with a new cookie
 // retires the previous one, which then has oldCookieGrace; a replaced
-// cookie used after it ends the session (found.ended).
+// cookie used after it ends the session (found.ended). On the user page
+// every cookie of the session but the live ones and those in their 30
+// seconds is a replaced one (sessions.refs).
 func (t *sessions) get(app, id string, now time.Time, quiet bool) found {
 	k := sha256.Sum256([]byte(id))
 	t.mu.Lock()
@@ -353,8 +413,11 @@ func (t *sessions) get(app, id string, now time.Time, quiet bool) found {
 		if s.app != app {
 			return found{}
 		}
-		if s.hasNewer && k == s.newer {
+		switch {
+		case s.hasNewer && k == s.newer:
 			t.retireLocked(s, now)
+		case k != s.cur:
+			t.useIssuedLocked(s, k, now)
 		}
 		if !quiet {
 			s.seen = now
@@ -362,6 +425,12 @@ func (t *sessions) get(app, id string, now time.Time, quiet bool) found {
 		return found{sess: *s, sid: s.cur, ok: true}
 	}
 	o, ok := t.old[k]
+	if !ok && len(id) > refLen {
+		var s *session
+		if s, ok = t.refs[sha256.Sum256([]byte(id[:refLen]))]; ok {
+			o = oldCookie{s: s}
+		}
+	}
 	if !ok {
 		return found{}
 	}
@@ -399,6 +468,83 @@ func (t *sessions) retireLocked(s *session, now time.Time) {
 	s.cur, s.hasNewer = s.newer, false
 }
 
+// useIssuedLocked makes the cookie k of the user page, used for the first
+// time, the one in force. Every other cookie of the session is replaced:
+// it works for oldCookieGrace. Only the cookies given out together with k
+// stay usable while k is in force: pages opened at the same time get one
+// each, and the browser keeps the one whose answer came last. So two
+// browsers with one session never both keep a live cookie: the call of
+// the one that was left behind ends the session.
+func (t *sessions) useIssuedLocked(s *session, k [sha256.Size]byte, now time.Time) {
+	from, gone := &s.issued, s.beside
+	if !hasCookie(s.issued, k) {
+		from, gone = &s.beside, s.issued
+	}
+	together := (*from)[:0:0]
+	for _, c := range *from {
+		if c.key != k {
+			together = append(together, c)
+		}
+	}
+	replaced := make([][sha256.Size]byte, 0, 1+len(gone))
+	replaced = append(replaced, s.cur)
+	for _, c := range gone {
+		replaced = append(replaced, c.key)
+	}
+	for _, old := range replaced {
+		delete(t.m, old)
+		until := now.Add(oldCookieGrace)
+		t.old[old] = oldCookie{s: s, until: until}
+		s.past = append(s.past[:len(s.past):len(s.past)], issuedCookie{key: old, at: until})
+	}
+	for len(s.past) > 0 && (len(s.past) > maxPast || !now.Before(s.past[0].at)) {
+		delete(t.old, s.past[0].key)
+		s.past = s.past[1:]
+	}
+	s.cur, s.issued, s.beside = k, nil, together
+}
+
+func hasCookie(list []issuedCookie, k [sha256.Size]byte) bool {
+	for _, c := range list {
+		if c.key == k {
+			return true
+		}
+	}
+	return false
+}
+
+// renew gives a session of the user page, extended by a call with the
+// cookie k, a new cookie (SPEC §36.6); no signature is needed. The cookie
+// in force stays so until the browser calls with a new one, so an answer
+// lost on the way costs nothing. The answer is "" when the call gives
+// none: k is a replaced cookie, or maxIssued newer ones are on their way.
+// An unused cookie older than oldCookieGrace makes room: its answer was
+// lost, or it lies in another browser and ends the session when it comes.
+func (t *sessions) renew(k [sha256.Size]byte, now time.Time) (string, error) {
+	secret, err := t.token()
+	if err != nil {
+		return "", err
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	s, ok := t.m[k]
+	if !ok || k != s.cur || s.prefix == "" {
+		return "", nil
+	}
+	if len(s.issued) >= maxIssued {
+		if now.Sub(s.issued[0].at) < oldCookieGrace {
+			return "", nil
+		}
+		delete(t.m, s.issued[0].key)
+		s.issued = s.issued[1:]
+	}
+	id := s.prefix + secret
+	c := issuedCookie{key: sha256.Sum256([]byte(id)), at: now}
+	s.issued = append(s.issued[:len(s.issued):len(s.issued)], c)
+	t.m[c.key] = s
+	return id, nil
+}
+
 // rotate gives the session of k a new cookie after a valid signature and
 // records the signature. The cookie in force stays so until the browser
 // calls with the new one; a newer cookie that was never used (its answer
@@ -427,6 +573,12 @@ func (t *sessions) rotate(k [sha256.Size]byte, now time.Time) (string, error) {
 // and digest name what a signature over it confirms ("" extends the
 // session).
 func (t *sessions) newChallenge(k [sha256.Size]byte, action, digest string, now time.Time) (string, error) {
+	return t.addChallenge(k, challenge{action: action, digest: digest, expires: now.Add(challengeTTL)}, maxChallenges, now)
+}
+
+// addChallenge gives c a value and keeps it with the session of k, beside
+// at most limit-1 others that are still valid.
+func (t *sessions) addChallenge(k [sha256.Size]byte, ch challenge, limit int, now time.Time) (string, error) {
 	v, err := t.token()
 	if err != nil {
 		return "", err
@@ -443,10 +595,11 @@ func (t *sessions) newChallenge(k [sha256.Size]byte, action, digest string, now 
 			kept = append(kept, c)
 		}
 	}
-	if len(kept) >= maxChallenges {
+	if len(kept) >= limit {
 		kept = kept[1:]
 	}
-	kept = append(kept, challenge{value: v, expires: now.Add(challengeTTL), action: action, digest: digest})
+	ch.value = v
+	kept = append(kept, ch)
 	s.challenges = kept
 	return v, nil
 }
@@ -520,11 +673,9 @@ func (t *sessions) endWhere(match func(*session) bool) int {
 	defer t.mu.Unlock()
 	n := 0
 	for k, s := range t.m {
-		if match(s) {
-			delete(t.m, k)
-			if k == s.cur {
-				n++
-			}
+		if k == s.cur && match(s) {
+			t.endLocked(s)
+			n++
 		}
 	}
 	return n
@@ -538,8 +689,8 @@ func (t *sessions) sweep(now time.Time) {
 
 func (t *sessions) sweepLocked(now time.Time) {
 	for k, s := range t.m {
-		if t.expired(s, now) {
-			delete(t.m, k)
+		if k == s.cur && t.expired(s, now) {
+			t.endLocked(s)
 		}
 	}
 	for k, o := range t.old {
@@ -552,6 +703,10 @@ func (t *sessions) sweepLocked(now time.Time) {
 func (t *sessions) len() int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	return t.lenLocked()
+}
+
+func (t *sessions) lenLocked() int {
 	n := 0
 	for k, s := range t.m {
 		if k == s.cur {

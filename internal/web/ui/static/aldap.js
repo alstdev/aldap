@@ -1,6 +1,7 @@
-// The one script of the web containers (SPEC §20.3). Every action of the
-// user page works without it. The admin console needs it for the key that
-// keeps its session (SPEC §33.7); everything else only adds comfort.
+// The one script of the web containers (SPEC §20.3). The user page works
+// without it but for the actions that act as a second factor (SPEC §36.6).
+// The admin console needs it for the key that keeps its session (SPEC
+// §33.7); everything else only adds comfort.
 (function () {
   'use strict';
 
@@ -438,8 +439,14 @@
   // private half cannot be exported, keeps it in IndexedDB and sends the
   // public half with the form; without the key the sign-in does not
   // finish. The pages after sign-in sign a one-time challenge of the
-  // core with it before the session needs a new signature.
+  // core with it before the session needs a new signature. The user page
+  // creates such a key too, where the browser can: it signs the actions
+  // that act as a second factor (SPEC §36.6).
   var keyLife = 25 * 60 * 60 * 1000;
+  var keyForm = document.querySelector('form[data-session-key]');
+  var pageForms = document.querySelectorAll('form[data-page-sign]');
+  var keyOptional = keyForm !== null && keyForm.getAttribute('data-session-key') === 'optional';
+  var keyBase = keyOptional || pageForms.length > 0 ? 'aldap-page' : 'aldap-console';
 
   function base64url(buffer) {
     var bytes = new Uint8Array(buffer);
@@ -454,7 +461,7 @@
   // gives the result of the request work returns.
   function keyStore(mode, work) {
     return new Promise(function (resolve, reject) {
-      var open = window.indexedDB.open('aldap-console', 1);
+      var open = window.indexedDB.open(keyBase, 1);
       open.onupgradeneeded = function () {
         open.result.createObjectStore('keys', { keyPath: 'id' });
       };
@@ -524,15 +531,24 @@
     });
   }
 
-  var keyForm = document.querySelector('form[data-session-key]');
+  // keySoon is createKey for a page that goes on without a key: a browser
+  // that cannot keep one, or does not answer, holds nobody up.
+  function keySoon() {
+    return new Promise(function (resolve) {
+      window.setTimeout(function () {
+        resolve('');
+      }, 3000);
+      createKey().then(resolve, function () {
+        resolve('');
+      });
+    });
+  }
+
   var keyField = keyForm && keyForm.querySelector('[name="key"]');
   if (keyField) {
     var keyError = document.querySelector('[data-key-error]');
     keyField.value = '';
     keyForm.addEventListener('submit', function (event) {
-      if (keyField.value !== '') {
-        return;
-      }
       event.preventDefault();
       if (keyForm.hasAttribute('data-sent')) {
         return;
@@ -541,7 +557,7 @@
       if (keyError) {
         keyError.hidden = true;
       }
-      createKey().then(function (key) {
+      (keyOptional ? keySoon() : createKey()).then(function (key) {
         keyField.value = key;
         keyForm.submit();
       }, function () {
@@ -558,6 +574,57 @@
       keyForm.removeAttribute('data-sent');
     });
   }
+
+  // A form of the user page with data-page-sign confirms its action with
+  // the key the browser created at sign-in. The challenge came with the
+  // page, so nothing is asked from the server; a form the browser cannot
+  // sign is not sent, and the page says what to do. A signature is never
+  // sent twice: the form goes once until the page is shown again.
+  function pageSign(event) {
+    var form = event.currentTarget;
+    var challenge = form.querySelector('[name="challenge"]');
+    var signature = form.querySelector('[name="signature"]');
+    if (!challenge || !signature) {
+      return;
+    }
+    event.preventDefault();
+    if (form.hasAttribute('data-sent')) {
+      return;
+    }
+    form.setAttribute('data-sent', '');
+    var help = document.querySelector('[data-sign-error]');
+    if (help) {
+      help.hidden = true;
+    }
+    var message = 'aldap page action\n' + challenge.value + '\n' + form.getAttribute('data-page-sign') + '\n' + form.getAttribute('data-sign-digest');
+    Promise.resolve().then(function () {
+      return keyStore('readonly', function (store) {
+        return store.get(form.getAttribute('data-sign-key'));
+      });
+    }).then(function (saved) {
+      if (!saved || !saved.key) {
+        throw new Error('no key of the session');
+      }
+      return window.crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, saved.key, new TextEncoder().encode(message));
+    }).then(function (signed) {
+      signature.value = base64url(signed);
+      form.submit();
+    }, function () {
+      form.removeAttribute('data-sent');
+      if (help) {
+        help.hidden = false;
+        help.scrollIntoView({ block: 'nearest' });
+      }
+    });
+  }
+  for (var q = 0; q < pageForms.length; q++) {
+    pageForms[q].addEventListener('submit', pageSign);
+  }
+  window.addEventListener('pageshow', function () {
+    for (var i = 0; i < pageForms.length; i++) {
+      pageForms[i].removeAttribute('data-sent');
+    }
+  });
 
   // The proof of the session: the sign-out form of the header carries
   // the seconds until the next one and the token of the session. One tab

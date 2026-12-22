@@ -1,11 +1,15 @@
 {{define "content"}}{{template "top" .}}
 <main class="column column-card">
 <h1>{{.T "portal.apps.own.title" "name" .App.Title}}</h1>
-{{if .Error}}{{template "alert" .Error}}{{end}}
+{{if .Sign.Trouble}}{{template "alert" .Sign.Trouble}}
+{{template "sign-again" .}}
+{{else}}{{if .Error}}{{template "alert" .Error}}{{end}}
+{{template "sign-help" .}}
 {{if .Rotate}}<span>{{.T "portal.apps.own.rotate"}}</span>
-{{end}}<form class="single-form" method="post" action="/app-passwords/new" data-once>
+{{end}}<form class="single-form" method="post" action="/app-passwords/new" data-page-sign="app_password" data-sign-digest="{{.App.Profile}}" data-sign-key="{{.Sign.Key}}">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <input type="hidden" name="profile" value="{{.App.Profile}}">
+{{template "sign-fields" .}}
 <div class="field">
 <label for="current">{{.T "portal.change.current"}}</label>
 <span class="hint" id="current-hint">{{.T "portal.password.yours"}}</span>
@@ -19,5 +23,5 @@
 {{template "password-fields" .}}
 <button class="btn btn-wide" type="submit">{{.T "portal.apps.own.submit"}}</button>
 </form>
-<a class="link link-start" href="/">{{.T "portal.back"}}</a>
+{{end}}<a class="link link-start" href="/">{{.T "portal.back"}}</a>
 </main>{{template "foot" .}}{{end}}

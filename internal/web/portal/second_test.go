@@ -62,7 +62,7 @@ func TestCode_Flow(t *testing.T) {
 	e := codeEnv(t)
 	// A wrong code keeps the session of the first step.
 	r := e.act(pathCode, otpForm("654321"))
-	if r.Code != http.StatusUnauthorized || e.cookies[cookieSession] != testSession {
+	if r.Code != http.StatusUnauthorized || !e.holds(testSession) {
 		t.Fatalf("wrong code: %d, session %q", r.Code, e.cookies[cookieSession])
 	}
 	e.has(r, "portal.code.invalid", "portal.code.info")
@@ -131,7 +131,7 @@ func TestCode_Refusals(t *testing.T) {
 	}
 	e.core.failWith("code", core.ErrBusy)
 	r := e.act(pathCode, otpForm(testCode))
-	if r.Code != http.StatusServiceUnavailable || e.cookies[cookieSession] != testSession {
+	if r.Code != http.StatusServiceUnavailable || !e.holds(testSession) {
 		t.Fatalf("busy core: %d", r.Code)
 	}
 	e.has(r, "signin.busy")
@@ -263,7 +263,7 @@ func TestChange_WithApp(t *testing.T) {
 	if n := e.core.called("change-password"); n != 2 {
 		t.Errorf("%d calls of the core; a form without a code is not sent", n)
 	}
-	if e.core.password != testPassword || e.cookies[cookieSession] != testSession2 {
+	if e.core.password != testPassword || !e.holds(testSession2) {
 		t.Error("a refused change changed the password or ended the session")
 	}
 	r := e.act(pathChange, changeForm(testPassword, testCode, newPassword))
@@ -435,7 +435,7 @@ func TestApp_Confirm(t *testing.T) {
 	if r.Code != http.StatusSeeOther || r.Header().Get("Location") != pathHome+"?notice=connected" {
 		t.Fatalf("%d %q", r.Code, r.Header().Get("Location"))
 	}
-	if e.cookies[cookieSession] != testSession {
+	if !e.holds(testSession) {
 		t.Error("the session ended")
 	}
 	r = e.get(pathHome + "?notice=connected")

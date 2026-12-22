@@ -36,12 +36,24 @@ func TestClient_PortalCalls(t *testing.T) {
 				Policy:  Policy{MinLength: 15, MaxLength: 128, RequireUpper: true, RequireLower: true, RequireDigit: true, ASCIIOnly: true, DenyUsername: true, History: 5},
 				Symbols: "!#", BreachedCheck: true, Generator: Generator{Kind: GeneratorWords, Words: 4, Length: 20}, Transition: true}},
 		{"login", http.MethodPost, "/v1/web/portal/login", `{"username":"j.smith","password":"example password 1"}`, session,
-			func(c *Client) (any, error) { return c.PortalLogin(ctx, browser, "j.smith", "example password 1", "") }, login},
+			func(c *Client) (any, error) {
+				return c.PortalLogin(ctx, browser, "j.smith", "example password 1", "", "")
+			}, login},
+		{"login with a key", http.MethodPost, "/v1/web/portal/login", `{"username":"j.smith","password":"example password 1","code":"123456","key":"example-key"}`, session,
+			func(c *Client) (any, error) {
+				return c.PortalLogin(ctx, browser, "j.smith", "example password 1", "123456", "example-key")
+			}, login},
 		{"code", http.MethodPost, "/v1/web/portal/login/code", `{"code":"123456"}`, session,
 			func(c *Client) (any, error) { return c.PortalCode(ctx, browser, "123456") }, login},
 		{"session", http.MethodGet, "/v1/web/portal/session", "", `{"account":"j.smith","step":"set_password","expires":"2026-12-10T11:00:00Z"}`,
 			func(c *Client) (any, error) { return c.PortalSession(ctx, browser) },
 			PortalSession{Account: "j.smith", Step: StepSetPassword, Expires: at}},
+		{"session, new cookie", http.MethodGet, "/v1/web/portal/session", "", `{"account":"j.smith","step":"","expires":"2026-12-10T11:00:00Z","new_session":"example-id-2"}`,
+			func(c *Client) (any, error) { return c.PortalSession(ctx, browser) },
+			PortalSession{Account: "j.smith", Expires: at, NewSession: "example-id-2"}},
+		{"challenge", http.MethodPost, "/v1/web/portal/session/challenge", `{}`, `{"challenge":"example-challenge","key":"example-key-id","expires":"2026-12-10T11:00:00Z"}`,
+			func(c *Client) (any, error) { return c.PortalChallenge(ctx, browser) },
+			PageChallenge{Challenge: "example-challenge", Key: "example-key-id", Expires: at}},
 		{"logout", http.MethodPost, "/v1/web/portal/logout", `{}`, "",
 			func(c *Client) (any, error) { return nil, c.PortalLogout(ctx, browser) }, nil},
 		{"account", http.MethodGet, "/v1/web/portal/account", "",
@@ -107,15 +119,15 @@ func TestClient_PortalCalls(t *testing.T) {
 			PortalAccount{Account: "o.koval", Access: "active", TOTP: true, Directory: &PortalDirectory{Name: "Olena Koval", Version: 7, Keys: true,
 				SSHKeys: []DirSSHKey{{Type: "ssh-ed25519", Comment: "olena@laptop", Fingerprint: "SHA256:Zk3u", Added: &at}},
 				Fields:  []PortalField{{Name: "room", Labels: DirLabels{EN: "Room", UK: "Кімната"}, Type: "string", MaxLength: 16, Values: []string{"214"}}}}}},
-		{"app generate", http.MethodPost, "/v1/web/portal/app-passwords/generate", `{"profile":"chat","current":"example password 1","code":"123456"}`,
+		{"app generate", http.MethodPost, "/v1/web/portal/app-passwords/generate", `{"profile":"chat","current":"example password 1","code":"123456","challenge":"example-challenge","signature":"example-signature"}`,
 			`{"password":"example generated 1"}`,
 			func(c *Client) (any, error) {
-				return c.PortalAppGenerate(ctx, browser, "chat", "example password 1", "123456")
+				return c.PortalAppGenerate(ctx, browser, "chat", "example password 1", "123456", ActionProof{Challenge: "example-challenge", Signature: "example-signature"})
 			}, "example generated 1"},
 		{"app set", http.MethodPost, "/v1/web/portal/app-passwords/set",
-			`{"profile":"mail","current":"example password 1","code":"","password":"example password 3"}`, "",
+			`{"profile":"mail","current":"example password 1","code":"","password":"example password 3","challenge":"","signature":""}`, "",
 			func(c *Client) (any, error) {
-				return nil, c.PortalAppSet(ctx, browser, "mail", "example password 1", "", "example password 3")
+				return nil, c.PortalAppSet(ctx, browser, "mail", "example password 1", "", "example password 3", ActionProof{})
 			}, nil},
 		{"app revoke", http.MethodPost, "/v1/web/portal/app-passwords/revoke", `{"profile":"chat","current":"example password 1","code":"123456"}`, "",
 			func(c *Client) (any, error) {
@@ -192,8 +204,12 @@ func TestClient_PortalRefusals(t *testing.T) {
 			_, _ = io.WriteString(w, tc.answer)
 		})
 		calls := map[string]func() error{
-			"info":       func() error { _, err := c.PortalInfo(ctx, browser); return err },
-			"login":      func() error { _, err := c.PortalLogin(ctx, browser, "j.smith", "example password 1", ""); return err },
+			"info": func() error { _, err := c.PortalInfo(ctx, browser); return err },
+			"login": func() error {
+				_, err := c.PortalLogin(ctx, browser, "j.smith", "example password 1", "", "")
+				return err
+			},
+			"challenge":  func() error { _, err := c.PortalChallenge(ctx, browser); return err },
 			"code":       func() error { _, err := c.PortalCode(ctx, browser, "123456"); return err },
 			"session":    func() error { _, err := c.PortalSession(ctx, browser); return err },
 			"logout":     func() error { return c.PortalLogout(ctx, browser) },

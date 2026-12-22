@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -92,6 +93,14 @@ var (
 	generated = texts{
 		"en": {"Generated password It is already entered in both fields below. Save it in a password manager or remember it.", "Copy"},
 		"uk": {"Згенерований пароль Його вже введено в обидва поля нижче. Збережіть його в менеджері паролів або запамʼятайте.", "Копіювати"},
+	}
+	// What a form the browser signs says without scripts, and what it says
+	// when the browser cannot sign it: neither is on the screen before.
+	signHelp = texts{
+		"en": {"This action needs JavaScript. Turn it on in the browser for this page and try again.",
+			"This browser cannot confirm the action. Sign in again; if that does not help, use another browser.", "Sign in again"},
+		"uk": {"Для цієї дії потрібен JavaScript. Увімкніть його в браузері для цієї сторінки й спробуйте ще раз.",
+			"Цей браузер не може підтвердити дію. Увійдіть ще раз; якщо не допоможе, скористайтеся іншим браузером.", "Увійти ще раз"},
 	}
 	// The copy of the directory holds no display names: the page shows
 	// the account name alone.
@@ -194,19 +203,19 @@ func TestPages_MatchMockups(t *testing.T) {
 			e.signIn()
 			withApps(e)
 			return e.get(pathAppPasswordNew + "?profile=chat")
-		}},
+		}, onlyPage: signHelp},
 		{mockup: "portal-app-password-shown.html", open: func(e *env) resp {
 			e.core.account.TOTP = true
 			e.signIn()
 			withApps(e)
-			return e.act(pathAppPasswordNew, url.Values{"profile": {"chat"}, "current": {testPassword}, "otp": {testCode}})
+			return e.actSigned(pathAppPasswordNew, url.Values{"profile": {"chat"}, "current": {testPassword}, "otp": {testCode}})
 		}, onlyMockup: appValueMockup, onlyPage: appValuePage},
 		{mockup: "portal-app-password-own.html", open: func(e *env) resp {
 			e.core.account.TOTP = true
 			e.signIn()
 			withApps(e)
 			return e.get(pathAppPasswordNew + "?profile=mail")
-		}, onlyPage: generated},
+		}, onlyPage: texts{"en": slices.Concat(generated["en"], signHelp["en"]), "uk": slices.Concat(generated["uk"], signHelp["uk"])}},
 		{mockup: "portal-app-password-revoke.html", open: func(e *env) resp {
 			e.core.account.TOTP = true
 			e.signIn()

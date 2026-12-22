@@ -32,9 +32,10 @@ var templates embed.FS
 // it).
 type Core interface {
 	PortalInfo(ctx context.Context, who core.Caller) (core.PortalInfo, error)
-	PortalLogin(ctx context.Context, who core.Caller, username, password, code string) (core.PortalLogin, error)
+	PortalLogin(ctx context.Context, who core.Caller, username, password, code, key string) (core.PortalLogin, error)
 	PortalCode(ctx context.Context, who core.Caller, code string) (core.PortalLogin, error)
 	PortalSession(ctx context.Context, who core.Caller) (core.PortalSession, error)
+	PortalChallenge(ctx context.Context, who core.Caller) (core.PageChallenge, error)
 	PortalLogout(ctx context.Context, who core.Caller) error
 	PortalAccount(ctx context.Context, who core.Caller) (core.PortalAccount, error)
 	PortalLinkCheck(ctx context.Context, who core.Caller, username, link string) (core.PortalLink, error)
@@ -54,8 +55,8 @@ type Core interface {
 	PortalTOTPConfirm(ctx context.Context, who core.Caller, password, code string) error
 	PortalKeyAdd(ctx context.Context, who core.Caller, key, password, code string) error
 	PortalKeyRemove(ctx context.Context, who core.Caller, fp, password, code string) error
-	PortalAppGenerate(ctx context.Context, who core.Caller, profile, current, code string) (string, error)
-	PortalAppSet(ctx context.Context, who core.Caller, profile, current, code, password string) error
+	PortalAppGenerate(ctx context.Context, who core.Caller, profile, current, code string, sign core.ActionProof) (string, error)
+	PortalAppSet(ctx context.Context, who core.Caller, profile, current, code, password string, sign core.ActionProof) error
 	PortalAppRevoke(ctx context.Context, who core.Caller, profile, current, code string) error
 	PortalRestoreAccess(ctx context.Context, who core.Caller, profile, code string) error
 	PortalDetails(ctx context.Context, who core.Caller, fields map[string][]string, version int64, password, code string) error
@@ -438,6 +439,18 @@ func opens(sess core.PortalSession, path string) bool {
 	return directoryPaths[path] || sess.PersonalData && dataPaths[path]
 }
 
+// extend asks the core for the session of the browser, which extends it,
+// and gives the browser the cookie that replaces the one it sent (SPEC
+// §36.6). The other calls of the request keep the replaced one: it stays
+// in force until the browser uses the new one.
+func (h *Handler) extend(w http.ResponseWriter, r *http.Request, who core.Caller) (core.PortalSession, error) {
+	sess, err := h.core.PortalSession(r.Context(), who)
+	if err == nil && sess.NewSession != "" {
+		h.cookies.SetSessionID(w, sess.NewSession)
+	}
+	return sess, err
+}
+
 // session returns the caller of a browser whose session waits for one of
 // steps. Without a session it sends the browser to the sign-in page; with one
 // that waits for another step, to the page of that step. ok is false
@@ -448,7 +461,7 @@ func (h *Handler) session(w http.ResponseWriter, r *http.Request, steps ...strin
 		web.Redirect(w, pathSignIn)
 		return who, sess, false
 	}
-	sess, err := h.core.PortalSession(r.Context(), who)
+	sess, err := h.extend(w, r, who)
 	if err != nil {
 		h.refused(w, r, err)
 		return who, sess, false

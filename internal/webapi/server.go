@@ -172,6 +172,10 @@ type Route struct {
 	// of the session fresh: it does not count as activity for
 	// session_idle (SPEC §33.7).
 	Quiet bool
+	// Extends marks the call of the user page that extends its session
+	// and gives it a new cookie; no other call of the page extends it, so
+	// every extension replaces the cookie (SPEC §36.6).
+	Extends bool
 	// Permit marks a call of level 3: it needs the permission of the
 	// server for the session (SPEC §33.3, §33.4) and the role admin.
 	Permit bool
@@ -382,7 +386,8 @@ var routeTable = []route{
 	{Route: Route{Method: "POST", Path: portalPrefix + "login/code", App: AppPortal, Session: true, Step: StepTOTP}, h: (*Server).handlePortalCode},
 	{Route: Route{Method: "POST", Path: portalPrefix + "login/totp/start", App: AppPortal, Session: true, Step: StepConnectApp}, h: (*Server).handleEnrolStart},
 	{Route: Route{Method: "POST", Path: portalPrefix + "login/totp/confirm", App: AppPortal, Session: true, Step: StepConnectApp}, h: (*Server).handleEnrolConfirm},
-	{Route: Route{Method: "GET", Path: portalPrefix + "session", App: AppPortal, Session: true, Step: stepAny}, h: (*Server).handlePortalSession, noPassword: true},
+	{Route: Route{Method: "GET", Path: portalPrefix + "session", App: AppPortal, Session: true, Step: stepAny, Extends: true}, h: (*Server).handlePortalSession, noPassword: true},
+	{Route: Route{Method: "POST", Path: portalPrefix + "session/challenge", App: AppPortal, Session: true}, h: (*Server).handlePortalChallenge},
 	{Route: Route{Method: "POST", Path: portalPrefix + "logout", App: AppPortal, Session: true, Step: stepAny}, h: (*Server).handleLogout, noPassword: true},
 	{Route: Route{Method: "POST", Path: portalPrefix + "link/check", App: AppPortal}, h: (*Server).handlePortalLinkCheck},
 	{Route: Route{Method: "POST", Path: portalPrefix + "link/notice", App: AppPortal, Privacy: true}, h: (*Server).handleLinkNotice},
@@ -752,7 +757,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 // authorize checks the session rules of a route; it writes the refusal.
 func (s *Server) authorize(w http.ResponseWriter, r *http.Request, c *call, rt *route) bool {
 	now := s.o.Now()
-	f := s.sessions.get(c.app, r.Header.Get(HeaderSession), now, rt.Quiet)
+	f := s.sessions.get(c.app, r.Header.Get(HeaderSession), now, rt.Quiet || c.app == AppPortal && !rt.Extends)
 	if f.ended != "" {
 		// A replaced cookie came back after its 30 seconds.
 		s.reportEnded(c, &f.sess, f.ended)

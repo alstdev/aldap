@@ -1487,6 +1487,21 @@ components:
         username: { type: string, description: "the account name, DOMAIN\\name or the UPN" }
         password: { type: string }
         code: { type: string, description: "2FA code, six digits, of a form that asks for it with the password (directory_code of info)" }
+        key: { type: string, description: "public half of the ECDSA P-256 key of the browser, the uncompressed point in base64url without padding (SPEC §36.6); absent for a browser without scripts. 400 no_session_key for a malformed one" }
+    PortalExtended:
+      description: The session, extended, with the identifier that replaces the one of the call.
+      allOf:
+        - { $ref: "#/components/schemas/PortalSession" }
+        - type: object
+          properties:
+            new_session: { type: string, description: "goes to the browser in place of the old cookie; absent for a call with an identifier that was replaced already, and while too many new ones wait for their first use" }
+    PageChallenge:
+      type: object
+      required: [challenge, key, expires]
+      properties:
+        challenge: { type: string, description: "one-time; the browser signs it with the action and its object" }
+        key: { type: string, description: "SHA-256 of the public key of the browser in base64url, by which the page finds the key" }
+        expires: { type: string, format: date-time }
     PortalSession:
       type: object
       required: [account, step, expires]
@@ -1605,14 +1620,26 @@ components:
         profile: { type: string }
         current: { type: string, description: the current own password }
         code: { type: string, description: 2FA code; needed when 2FA is connected }
+    PortalAppPasswordNewRequest:
+      allOf:
+        - { $ref: "#/components/schemas/PortalAppPasswordRequest" }
+        - { $ref: "#/components/schemas/PageActionProof" }
+    PageActionProof:
+      type: object
+      required: [challenge, signature]
+      properties:
+        challenge: { type: string, description: "of session/challenge" }
+        signature: { type: string, description: "ECDSA with SHA-256 over the lines aldap page action, the challenge, app_password and the profile; r and s of 32 bytes each in base64url" }
     PortalAppPasswordSetRequest:
       type: object
-      required: [profile, current, password]
+      required: [profile, current, password, challenge, signature]
       properties:
         profile: { type: string }
         current: { type: string, description: the current own password }
         code: { type: string, description: 2FA code; needed when 2FA is connected }
         password: { type: string, description: the password of the application the person chose }
+        challenge: { type: string, description: "as in PageActionProof" }
+        signature: { type: string, description: "as in PageActionProof" }
     PortalPrivacy:
       type: object
       required: [requests, answered, changes, change_days]
@@ -6316,10 +6343,30 @@ paths:
   /v1/web/portal/session:
     get:
       x-scope: web:portal
-      description: The session of the caller, at any step; the call counts as activity.
+      description: |
+        The session of the caller, at any step. The only call of the user page that extends the
+        session; it replaces its identifier (new_session). The old one works for 30 seconds
+        after the new one was first used; its use after that ends the session (401, event
+        web_session_ended).
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PortalSession" } } } }
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PortalExtended" } } } }
         "401": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/session/challenge:
+    post:
+      x-scope: web:portal
+      description: |
+        A one-time challenge for the actions of a page that the key of the browser signs (SPEC
+        §36.6): 10 minutes, at most 16 for a session. 409 no_session_key for a session whose
+        browser sent no key; 409 address_changed from another address than the one of the
+        sign-in. The call does not extend the session.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PageChallenge" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
   /v1/web/portal/logout:
     post:
       x-scope: web:portal
@@ -6589,7 +6636,11 @@ paths:
         password and a wrong code are one 403 invalid_credentials and count as a failed sign-in;
         503 directory_unavailable when the directory did not answer. 404 for a profile that is
         not one of the applications of the person, 400 for one that takes a chosen password.
-      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalAppPasswordRequest" } } } }
+        The browser signs the action (SPEC §36.6), checked before the password: 403
+        action_unsigned without a signature, 403 challenge_invalid for a used or expired
+        challenge, 409 no_session_key and 409 address_changed as in session/challenge; a
+        signature of another key ends the session (401).
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalAppPasswordNewRequest" } } } }
       responses:
         "200": { description: the password, content: { application/json: { schema: { type: object, required: [password], properties: { password: { type: string } } } } } }
         "400": { $ref: "#/components/responses/Err" }
@@ -6605,7 +6656,7 @@ paths:
         Keeps the password the person chose for an application with app_password = "own", by
         the password policy; the own password is refused with the rule main_password and, for a
         person without one, the password of the directory with directory_password. Confirmed
-        as generate; the code is used up only for a password that is kept.
+        and signed as generate; the code is used up only for a password that is kept.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalAppPasswordSetRequest" } } } }
       responses:
         "204": { description: kept }
@@ -6618,7 +6669,7 @@ paths:
   /v1/web/portal/app-passwords/revoke:
     post:
       x-scope: web:portal
-      description: Revokes the password of an application of the person; confirmed as generate. 404 when it has none.
+      description: Revokes the password of an application of the person; confirmed as generate, without a signature. 404 when it has none.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalAppPasswordRequest" } } } }
       responses:
         "204": { description: revoked }

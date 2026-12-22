@@ -47,7 +47,7 @@ func TestWebClient_PrivacyContract(t *testing.T) {
 	if want := (Notice{Version: 1, Published: v.Published, Doc: v.Doc("uk")}); err != nil || !reflect.DeepEqual(generic(t, notice), generic(t, want)) {
 		t.Fatalf("notice: %+v %v", notice, err)
 	}
-	l, err := pc.PortalLogin(ctx, who, "uma", umaPass, "")
+	l, err := pc.PortalLogin(ctx, who, "uma", umaPass, "", "")
 	if err != nil || l.Step != core.StepNotice {
 		t.Fatalf("login: %+v %v", l, err)
 	}

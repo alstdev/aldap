@@ -72,7 +72,8 @@ Before any template runs, the record passes `scrub` (`internal/notify/privacy.go
 | `server_request` | `action`, `kind`; never `by` or the code |
 | `config_changed` | `origin`, `keys` (the names, at most 32); never `by`, `changes` or a value |
 
-A channel gets `web_session_ended` only at level `high`, whatever its `min_level`: a console session that
+A channel gets `web_session_ended` only at level `high`, whatever its `min_level`, for the console and for
+the user page (`app`): a console session that
 ended for want of a signature (`proof_expired`, level `low`) stays in the event log (SPEC §33.7).
 
 Events that exist only to name a person, `password_breached` and `password_must_change` (SPEC §31.9),

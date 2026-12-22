@@ -225,6 +225,14 @@ findings of the audit and their tests are in [`AUDIT.md`](AUDIT.md), «Stage 25e
   container passes the signature on. A cookie taken out of the browser thus stops working at the
   next signature at the latest. What this does not cover is in [`THREAT_MODEL.md`](THREAT_MODEL.md),
   «3.9 Викрадено сесію консолі».
+- **The user page replaces its session cookie with every page** (SPEC §36.6, Stage 37). The previous
+  cookie works for 30 seconds more and extends nothing; its use after that ends the session with
+  `web_session_ended` of level `high` and a notification, so a copied cookie and the browser of the
+  person cannot both go on. An action that acts as a second factor (a password for an application)
+  is signed by an ECDSA P-256 key the browser cannot export, over a one-time challenge of the core,
+  and is taken only from the address of the sign-in (IPv6: its `/64`). The page itself is not bound
+  to an address. What this does not cover is in [`THREAT_MODEL.md`](THREAT_MODEL.md), «3.15 Викрадено
+  сесію сторінки користувача».
 - **Level 3 of the console opens with the permission of the server only** (SPEC §33.3, §33.4, Stage
   34): the console asks with a request signed by the key of the browser, and the server
   administrator answers it with `aldapctl request approve <code>` on the IPC socket. No token, role

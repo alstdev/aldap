@@ -49,7 +49,9 @@ func transition() string {
 func (p *pageRun) signedIn(t *testing.T, name, password string, secret []byte) webapi.PortalLogin {
 	t.Helper()
 	p.later()
-	status, body, l, binds := p.codeLogin(t, name, password, p.stepCode(secret, 0))
+	before := p.r.dc.Calls().UserBinds()
+	status, body, l := p.keyLogin(t, name, password, p.stepCode(secret, 0), consoleKey.text)
+	binds := p.r.dc.Calls().UserBinds() - before
 	want(t, "sign-in of "+name, status, body, http.StatusOK, "")
 	if binds != 1 || l.Step != "" || !l.DirectoryPassword || !l.WholePage || !l.PersonalData {
 		t.Fatalf("sign-in of %s: %d binds, %+v", name, binds, l.PortalSession)
@@ -121,7 +123,8 @@ func TestStage36f_SignIn(t *testing.T) {
 	// code is right, one bind.
 	generate := func(password, code string, out any) (int, string, int64) {
 		before := p.r.dc.Calls().UserBinds()
-		status, body := p.page(t, http.MethodPost, "app-passwords/generate", l, webapi.PortalAppPasswordRequest{Profile: "app", Current: password, Code: code}, out)
+		status, body := p.page(t, http.MethodPost, "app-passwords/generate", l, webapi.PortalAppPasswordNewRequest{
+			Profile: "app", Current: password, Code: code, ActionProof: p.signPage(t, l, consoleKey, "app")}, out)
 		return status, body, p.r.dc.Calls().UserBinds() - before
 	}
 	status, body, binds := generate(bobPass, p.badCode(secret), nil)

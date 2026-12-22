@@ -237,12 +237,16 @@ of those comes as a `lock` event with `scope = "all"` or `"directory"` and close
 
 | `event` | level | `data` |
 |---|---|---|
-| `web_session_ended` | high; low for `proof_expired` | `app` (`admin`), `kind` (`directory`, `emergency`); envelope `reason`: `address_changed` (a call from another address than at sign-in; IPv6: another `/64` network), `proof_failed` (a wrong signature, or the signature of another key), `old_cookie` (the cookie replaced at the last signature was used after 30 seconds), `proof_expired` (no signature of the key of the browser for `[web.admin] session_proof`: a closed laptop or a page that was not open) |
+| `web_session_ended` | high; low for `proof_expired` | `app` (`admin`, `portal`), `kind` (`directory`, `emergency`; `user` on the user page); envelope `reason`: `address_changed` (console only: a call from another address than at sign-in; IPv6: another `/64` network), `proof_failed` (a wrong signature, or the signature of another key), `old_cookie` (a replaced cookie was used after 30 seconds), `proof_expired` (console only: no signature of the key of the browser for `[web.admin] session_proof`: a closed laptop or a page that was not open) |
 
 A session of the admin console is kept with a key of the browser (SPEC §33.7). The core ends the
 session with `web_session_ended` and the account and address in the envelope; the server
 permission of the session (Stage 34) ends with it. Channels of `[notify]` get the event at level
-`high` only: `proof_expired` stays in the log. The user page never emits it.
+`high` only: `proof_expired` stays in the log.
+
+A session of the user page (SPEC §36.6) ends with `old_cookie` when a cookie that a later page replaced
+is used after 30 seconds, and with `proof_failed` when an action comes with a signature the key of the
+browser did not make. Both mean that somebody else may have had the cookie.
 
 | `event` | level | `data` |
 |---|---|---|

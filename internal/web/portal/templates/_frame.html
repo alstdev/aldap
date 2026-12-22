@@ -98,3 +98,18 @@
 </div>
 {{if .TOTP}}{{template "otp" .}}
 {{end}}</div>{{end}}
+
+{{define "sign-again"}}<form class="top-form" method="post" action="/sign-out">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="then" value="sign-in">
+<button class="link" type="submit">{{.T "portal.sign.again"}}</button>
+</form>{{end}}
+
+{{define "sign-fields"}}<input type="hidden" name="challenge" value="{{.Sign.Challenge}}">
+<input type="hidden" name="signature">{{end}}
+
+{{define "sign-help"}}<noscript><div class="alert" role="alert">{{template "icon-alert"}}<span>{{.T "portal.sign.unsigned"}}</span></div></noscript>
+<div class="group" data-sign-error hidden>
+{{template "alert" (.T "portal.sign.failed")}}
+{{template "sign-again" .}}
+</div>{{end}}

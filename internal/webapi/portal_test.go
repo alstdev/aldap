@@ -717,6 +717,9 @@ func TestPortal_Routes(t *testing.T) {
 		if rt.Session == open[name] {
 			t.Errorf("%s: session = %v", name, rt.Session)
 		}
+		if rt.Extends != (name == "GET session") {
+			t.Errorf("%s: extends = %v; only the call that replaces the cookie extends the session (SPEC §36.6)", name, rt.Extends)
+		}
 		if rt.MinRole != "" || rt.Sensitive {
 			t.Errorf("%s: an administrator rule on a call of the page", name)
 		}
@@ -724,8 +727,8 @@ func TestPortal_Routes(t *testing.T) {
 			t.Errorf("%s: a step without a session", name)
 		}
 	}
-	if n != 31 {
-		t.Errorf("%d calls of the page, want 31", n)
+	if n != 32 {
+		t.Errorf("%d calls of the page, want 32", n)
 	}
 }
 
@@ -898,6 +901,9 @@ func TestPortalRoutes_NoDirectoryChanges(t *testing.T) {
 		"POST " + portalPrefix + "login/totp/confirm",
 		// Closing the notice that the 2FA codes became one (SPEC §32.1).
 		"POST " + portalPrefix + "totp/merged",
+		// A challenge for the key of the browser changes nothing but the
+		// session (SPEC §36.6).
+		"POST " + portalPrefix + "session/challenge",
 		// The passwords of applications are kept by the core, not in the
 		// directory (SPEC §31.6).
 		"POST " + portalPrefix + "app-passwords/generate",

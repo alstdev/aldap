@@ -52,21 +52,32 @@ type PortalAppPasswords interface {
 	PortalAppPasswordRevoke(ctx context.Context, key, profile, current, code string) error
 }
 
-// PortalAppPasswordRequest generates or revokes the password of the
-// application of Profile.
+// PortalAppPasswordRequest revokes the password of the application of
+// Profile.
 type PortalAppPasswordRequest struct {
 	Profile string `json:"profile"`
 	Current string `json:"current"`
 	Code    string `json:"code"`
 }
 
+// PortalAppPasswordNewRequest makes a password for the application of
+// Profile. A new password of an application acts as a second factor, so
+// the browser signs the request (SignAppPassword, SPEC §36.6).
+type PortalAppPasswordNewRequest struct {
+	Profile string `json:"profile"`
+	Current string `json:"current"`
+	Code    string `json:"code"`
+	ActionProof
+}
+
 // PortalAppPasswordSetRequest keeps the password the person chose for the
-// application of Profile.
+// application of Profile; signed like PortalAppPasswordNewRequest.
 type PortalAppPasswordSetRequest struct {
 	Profile  string `json:"profile"`
 	Current  string `json:"current"`
 	Code     string `json:"code"`
 	Password string `json:"password"`
+	ActionProof
 }
 
 // GeneratedPassword is the answer of POST app-passwords/generate: the
@@ -76,8 +87,8 @@ type GeneratedPassword struct {
 }
 
 func (s *Server) handlePortalAppGenerate(w http.ResponseWriter, r *http.Request, c *call) {
-	var req PortalAppPasswordRequest
-	if !decode(w, r, &req) {
+	var req PortalAppPasswordNewRequest
+	if !decode(w, r, &req) || !s.checkPageAction(w, c, SignAppPassword, req.Profile, req.ActionProof) {
 		return
 	}
 	var pw string
@@ -94,7 +105,7 @@ func (s *Server) handlePortalAppGenerate(w http.ResponseWriter, r *http.Request,
 
 func (s *Server) handlePortalAppSet(w http.ResponseWriter, r *http.Request, c *call) {
 	var req PortalAppPasswordSetRequest
-	if !decode(w, r, &req) {
+	if !decode(w, r, &req) || !s.checkPageAction(w, c, SignAppPassword, req.Profile, req.ActionProof) {
 		return
 	}
 	ok := s.userStep(w, c, true, func(p Portal) error {

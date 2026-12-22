@@ -2,6 +2,8 @@ package portal
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"html/template"
 	"io"
@@ -13,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -85,6 +88,17 @@ type fakeCore struct {
 	// session is the identifier of the open session: the one of the
 	// sign-in, or the one a right 2FA code replaced it with.
 	session string
+	// newer is the cookie given out instead of session and not used yet;
+	// given counts them.
+	newer string
+	given int
+	// key is the public key of the last sign-in form, asked the number of
+	// challenges given and signs the signatures of the actions.
+	key   string
+	asked int
+	signs []core.ActionProof
+	// browserSigns, when set, checks a signature in place of the fake.
+	browserSigns func(core.ActionProof) error
 	// pending is true while a new 2FA secret waits for its first code.
 	pending bool
 	// enrolment, when set, is what the core answers instead of the secret
@@ -204,6 +218,9 @@ func coreError(status int, code string) error {
 
 // held checks the session of a call.
 func (f *fakeCore) held(who core.Caller) error {
+	if f.signedIn && f.newer != "" && who.Session == f.newer {
+		f.session, f.newer = f.newer, ""
+	}
 	if !f.signedIn || who.Session != f.session {
 		return core.ErrSession
 	}
@@ -243,7 +260,7 @@ func (f *fakeCore) PortalInfo(_ context.Context, who core.Caller) (core.PortalIn
 	return info, nil
 }
 
-func (f *fakeCore) PortalLogin(_ context.Context, who core.Caller, username, password, code string) (core.PortalLogin, error) {
+func (f *fakeCore) PortalLogin(_ context.Context, who core.Caller, username, password, code, key string) (core.PortalLogin, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.note(who, "login "+username); err != nil {
@@ -262,7 +279,7 @@ func (f *fakeCore) PortalLogin(_ context.Context, who core.Caller, username, pas
 			f.step = core.StepConnectApp
 		}
 	}
-	f.signedIn, f.session = true, testSession
+	f.signedIn, f.session, f.newer, f.key = true, testSession, "", key
 	if f.account.TOTP && f.step == "" && code == "" {
 		f.step = core.StepTOTP
 	}
@@ -289,7 +306,7 @@ func (f *fakeCore) PortalCode(_ context.Context, who core.Caller, code string) (
 		return core.PortalLogin{}, coreError(http.StatusForbidden, "invalid_code")
 	}
 	// The session of the first step ends; a new one opens the account.
-	f.step, f.session = "", testSession2
+	f.step, f.session, f.newer = "", testSession2, ""
 	f.withNotice()
 	return core.PortalLogin{Session: testSession2, CSRF: testCSRF2,
 		PortalSession: core.PortalSession{Account: testUser, Step: f.step, Expires: testNow.Add(15 * time.Minute)}}, nil
@@ -304,7 +321,10 @@ func (f *fakeCore) PortalSession(_ context.Context, who core.Caller) (core.Porta
 	if err := f.held(who); err != nil {
 		return core.PortalSession{}, err
 	}
-	return core.PortalSession{Account: testUser, Step: f.step, Required: f.required && f.step == core.StepSetPassword, DirectoryPassword: f.directorySession(),
+	// Every extension replaces the cookie (SPEC §36.6).
+	f.given++
+	f.newer = f.session + "-" + strconv.Itoa(f.given)
+	return core.PortalSession{NewSession: f.newer, Account: testUser, Step: f.step, Required: f.required && f.step == core.StepSetPassword, DirectoryPassword: f.directorySession(),
 		WholePage: !f.directorySession() || f.account.CreatePassword, PersonalData: f.privacy != nil,
 		Expired: f.expired && f.required && f.step == core.StepSetPassword, Expires: testNow.Add(15 * time.Minute), Cause: f.causeOf()}, nil
 }
@@ -765,6 +785,25 @@ func (e *env) act(target string, form url.Values) resp {
 	return e.do(http.MethodPost, target, form)
 }
 
+// actSigned is act for a form the script of the page signed.
+func (e *env) actSigned(target string, form url.Values) resp {
+	e.t.Helper()
+	e.core.mu.Lock()
+	e.core.asked++
+	n := e.core.asked
+	e.core.mu.Unlock()
+	form.Set("challenge", testChallenge+strconv.Itoa(n))
+	form.Set("signature", testSigned)
+	return e.act(target, form)
+}
+
+// holds reports whether the browser has the session id, under the cookie
+// of the sign-in or one that replaced it since.
+func (e *env) holds(id string) bool {
+	got := e.cookies[cookieSession]
+	return got == id || strings.HasPrefix(got, id+"-")
+}
+
 func signInForm(username, password string) url.Values {
 	return url.Values{"username": {username}, "password": {password}}
 }
@@ -973,9 +1012,63 @@ func (f *fakeCore) appStep(who core.Caller, call, profile, password, code string
 	return nil, coreError(http.StatusNotFound, "not_found")
 }
 
-func (f *fakeCore) PortalAppGenerate(_ context.Context, who core.Caller, profile, current, code string) (string, error) {
+// testChallenge starts the challenges of the fake, testKeyID names the key
+// every session of it has and testSigned is the one signature it takes.
+const (
+	testChallenge = "fake-challenge-"
+	testKeyID     = "fake-key-id"
+	testSigned    = "fake-signature"
+)
+
+// keyID is the thumbprint of the key of the last sign-in, testKeyID
+// without one.
+func (f *fakeCore) keyID() string {
+	raw, err := base64.RawURLEncoding.DecodeString(f.key)
+	if err != nil || len(raw) != 65 {
+		return testKeyID
+	}
+	sum := sha256.Sum256(raw)
+	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+func (f *fakeCore) PortalChallenge(_ context.Context, who core.Caller) (core.PageChallenge, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if err := f.note(who, "challenge"); err != nil {
+		return core.PageChallenge{}, err
+	}
+	if err := f.signedInStep(who); err != nil {
+		return core.PageChallenge{}, err
+	}
+	f.asked++
+	return core.PageChallenge{Challenge: testChallenge + strconv.Itoa(f.asked), Key: f.keyID(), Expires: testNow.Add(10 * time.Minute)}, nil
+}
+
+// checkSign checks the signature of an action as the core does, before the
+// password: any challenge of the fake, signed once.
+func (f *fakeCore) checkSign(sign core.ActionProof) error {
+	if f.browserSigns != nil {
+		return f.browserSigns(sign)
+	}
+	f.signs = append(f.signs, sign)
+	switch {
+	case sign.Signature == "":
+		return coreError(http.StatusForbidden, "action_unsigned")
+	case !strings.HasPrefix(sign.Challenge, testChallenge) || slices.Contains(f.signs[:len(f.signs)-1], sign):
+		return coreError(http.StatusForbidden, "challenge_invalid")
+	case sign.Signature != testSigned:
+		f.signedIn = false
+		return core.ErrSession
+	}
+	return nil
+}
+
+func (f *fakeCore) PortalAppGenerate(_ context.Context, who core.Caller, profile, current, code string, sign core.ActionProof) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.checkSign(sign); err != nil {
+		return "", err
+	}
 	a, err := f.appStep(who, "app-generate", profile, current, code)
 	if err != nil {
 		return "", err
@@ -987,9 +1080,12 @@ func (f *fakeCore) PortalAppGenerate(_ context.Context, who core.Caller, profile
 	return testAppPassword, nil
 }
 
-func (f *fakeCore) PortalAppSet(_ context.Context, who core.Caller, profile, current, code, _ string) error {
+func (f *fakeCore) PortalAppSet(_ context.Context, who core.Caller, profile, current, code, _ string, sign core.ActionProof) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if err := f.checkSign(sign); err != nil {
+		return err
+	}
 	a, err := f.appStep(who, "app-set", profile, current, code)
 	if err != nil {
 		return err

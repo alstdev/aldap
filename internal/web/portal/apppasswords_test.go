@@ -75,12 +75,12 @@ func TestApps_Generate(t *testing.T) {
 	if !strings.Contains(r.body, "New password for Team chat") {
 		t.Error("the title does not name the application")
 	}
-	r = e.act(pathAppPasswordNew, url.Values{"profile": {"chat"}, "current": {"Wrong-Password-000"}, "otp": {testCode}})
+	r = e.actSigned(pathAppPasswordNew, url.Values{"profile": {"chat"}, "current": {"Wrong-Password-000"}, "otp": {testCode}})
 	if r.Code != http.StatusUnauthorized || strings.Contains(r.body, testAppPassword) {
 		t.Fatalf("a wrong password: %d", r.Code)
 	}
 	e.has(r, "portal.change.failed.code")
-	r = e.act(pathAppPasswordNew, url.Values{"profile": {"chat"}, "current": {testPassword}, "otp": {testCode}})
+	r = e.actSigned(pathAppPasswordNew, url.Values{"profile": {"chat"}, "current": {testPassword}, "otp": {testCode}})
 	if r.Code != http.StatusOK || strings.Count(r.body, testAppPassword) != 1 || !strings.Contains(r.body, `data-copy="app-password"`) {
 		t.Fatalf("the password is not shown once: %d", r.Code)
 	}
@@ -97,7 +97,7 @@ func TestApps_Generate(t *testing.T) {
 	}
 	// Without the code the core is not asked.
 	n := appsCalled(e)
-	if r := e.act(pathAppPasswordNew, url.Values{"profile": {"chat"}, "current": {testPassword}}); r.Code != http.StatusUnauthorized || appsCalled(e) != n {
+	if r := e.actSigned(pathAppPasswordNew, url.Values{"profile": {"chat"}, "current": {testPassword}}); r.Code != http.StatusUnauthorized || appsCalled(e) != n {
 		t.Errorf("without the code: %d", r.Code)
 	}
 }
@@ -122,17 +122,17 @@ func TestApps_Own(t *testing.T) {
 		bad[k] = slices.Clone(v)
 	}
 	bad.Set("repeat-password", "Mail-staple-battery-6")
-	if r := e.act(pathAppPasswordNew, bad); r.Code != http.StatusUnprocessableEntity || appsCalled(e) != 0 {
+	if r := e.actSigned(pathAppPasswordNew, bad); r.Code != http.StatusUnprocessableEntity || appsCalled(e) != 0 {
 		t.Fatalf("the repeat differs: %d", r.Code)
 	}
 	e.core.broken = []string{core.RuleMainPassword}
-	r = e.act(pathAppPasswordNew, good)
+	r = e.actSigned(pathAppPasswordNew, good)
 	if r.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("the own password: %d", r.Code)
 	}
 	e.has(r, "portal.apps.own.error_main")
 	e.core.broken = nil
-	r = e.act(pathAppPasswordNew, good)
+	r = e.actSigned(pathAppPasswordNew, good)
 	if r.Code != http.StatusSeeOther || r.Header().Get("Location") != pathHome+"?notice=app_password_set" {
 		t.Fatalf("saving: %d %s", r.Code, r.Header().Get("Location"))
 	}

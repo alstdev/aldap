@@ -345,6 +345,7 @@ func TestMatches_LevelsAndAliases(t *testing.T) {
 		// an old cookie is told; one without a signature for too long (a
 		// closed laptop) stays in the log (SPEC §33.7).
 		{"console session ended", []string{"web_session_ended"}, "low", events.Event{Event: events.WebSessionEnded, Level: events.LevelHigh, Reason: "address_changed"}, true},
+		{"session of the user page ended", []string{"web_session_ended"}, "low", events.Event{Event: events.WebSessionEnded, Level: events.LevelHigh, Reason: "old_cookie", Data: map[string]any{"app": "portal", "kind": "user"}}, true},
 		{"console session expired", []string{"web_session_ended"}, "low", events.Event{Event: events.WebSessionEnded, Level: events.LevelLow, Reason: "proof_expired"}, false},
 		{"console session medium", []string{"web_session_ended"}, "low", events.Event{Event: events.WebSessionEnded, Level: events.LevelMedium, Reason: "proof_expired"}, false},
 	}

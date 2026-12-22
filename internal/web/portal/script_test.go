@@ -122,7 +122,7 @@ func TestScript_Once(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	form := "form[data-once]"
-	for name, page := range map[string]string{"sign-in": e.get(pathSignIn).body, "link": e.get(pathLink).body, "new password": e.newPasswordPage()} {
+	for name, page := range map[string]string{"link": e.get(pathLink).body, "new password": e.newPasswordPage()} {
 		got := e.run(webtest.ScriptCase{HTML: page, Steps: []webtest.Step{{"submit", form}, {"submit", form}, {"submit", form}, {"pageshow"}, {"submit", form}, {"submit", form}}})
 		if !reflect.DeepEqual(got, []any{true, false, false, true, false}) {
 			t.Errorf("%s: %v", name, got)

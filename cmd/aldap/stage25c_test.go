@@ -7,6 +7,7 @@ package main
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -114,7 +115,11 @@ func TestStage25c_AppCodeAndPassword(t *testing.T) {
 	if in := signIn(kateOwn); in.status != http.StatusSeeOther || in.location != "/sign-in/code" {
 		t.Fatalf("sign-in with an app: %d %q\n%s", in.status, in.location, in.body)
 	}
-	first := u.cookies["__Host-aldap-portal-session"]
+	// Every page replaces the cookie; the part it starts with stays the
+	// same while the session does (SPEC §36.6).
+	const cookie = "__Host-aldap-portal-session"
+	session := func() string { return u.cookies[cookie][:min(22, len(u.cookies[cookie]))] }
+	first := session()
 	if closed := u.get("/"); closed.status != http.StatusSeeOther || closed.location != "/sign-in/code" {
 		t.Fatalf("the account before the code: %d %q", closed.status, closed.location)
 	}
@@ -127,16 +132,23 @@ func TestStage25c_AppCodeAndPassword(t *testing.T) {
 		wrong = "000001"
 	}
 	bad := u.submit(codePage, url.Values{"otp": {wrong}})
-	if bad.status != http.StatusUnauthorized || u.cookies["__Host-aldap-portal-session"] != first {
+	if bad.status != http.StatusUnauthorized || first == "" || session() != first {
 		t.Fatalf("a wrong code: %d\n%s", bad.status, bad.body)
 	}
+	before := maps.Clone(u.cookies)
 	in := u.submit(bad, url.Values{"otp": {code()}})
 	if in.status != http.StatusSeeOther || in.location != "/" {
 		t.Fatalf("the code: %d %q\n%s", in.status, in.location, in.body)
 	}
-	if second := u.cookies["__Host-aldap-portal-session"]; second == "" || second == first {
+	if second := session(); second == "" || second == first {
 		t.Fatal("the session of the first step opens the account")
 	}
+	after := u.cookies
+	u.cookies = before
+	if r := u.get("/"); r.status != http.StatusSeeOther || !strings.HasPrefix(r.location, "/sign-in") {
+		t.Fatalf("the last cookie of the first step after the code: %d %q", r.status, r.location)
+	}
+	u.cookies = after
 
 	// A change of the password asks for the current one and a code.
 	change := u.get("/password")

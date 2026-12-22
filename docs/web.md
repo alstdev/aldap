@@ -132,7 +132,8 @@ The user page has the same three cookies under its own names: `__Host-aldap-port
 
 The web container keeps nothing between requests: the session lives in the core and ends there by
 its own clock (`session_idle` and `session_max` of `[web.admin]` or `[web.portal]`), whatever the
-browser holds. The panel replaces `__Host-aldap-admin-session` at every signature of the key of the
+browser holds. The user page replaces `__Host-aldap-portal-session` with every page of a signed-in
+person («Session of the user page»). The panel replaces `__Host-aldap-admin-session` at every signature of the key of the
 browser (see «Session of the console»); the token of the session does not change.
 
 ## Forms
@@ -205,8 +206,8 @@ from the pages, not merely disabled.
 
 ### Session of the console
 
-A session of the panel is kept with a key of the browser (SPEC §33.7); the user page does not
-change.
+A session of the panel is kept with a key of the browser (SPEC §33.7). The user page protects its
+session in another way: «Session of the user page».
 
 - The panel needs JavaScript. Without it the sign-in page says so, and the form does not sign in.
 - When the sign-in form is sent, the script creates an ECDSA P-256 key whose private half cannot be
@@ -627,8 +628,9 @@ by the form of the panel. The user page shows no version.
 - While the core does not answer, or runs in `server.mode = "proxy"` without a profile that checks a
   2FA code, the pages say that the
   service is not available and show no form.
-- Every step works without the script: the code of a link can be typed by hand, and the core
-  checks every password whatever the page showed.
+- Every step but one works without the script: the code of a link can be typed by hand, and the
+  core checks every password whatever the page showed. A password for an application needs the
+  signature of the browser («Session of the user page»).
 
 - An account with an authenticator app signs in in two steps. The session of the first step
   opens nothing but the page of the code; a right code replaces it with a new session. «Sign in
@@ -667,6 +669,29 @@ for the next try. When the entry was changed in the panel while the person was e
 details form says so, keeps the typed values and shows the current version. The history of the
 entry in the panel names the person. In `vault` these addresses answer «not found», and so do
 they for a person whose account is not a user of the own directory.
+
+### Session of the user page
+
+SPEC §36.6: a cookie taken out of the browser stops working soon, and it is not enough for an action
+that acts as a second factor. The core checks everything; the page only passes it on.
+
+- Every page of a signed-in person extends the session and replaces its cookie. The previous cookie
+  works for 30 seconds more and extends nothing; its use after that ends the session for everybody
+  who has it (`web_session_ended`, reason `old_cookie`, level `high`, a notification). Several tabs,
+  the button Back and a page whose answer was lost do not end the session. Nothing of this needs a
+  script.
+- The session is not bound to an address: a telephone changes it between networks.
+- When the sign-in form is sent, the script creates an ECDSA P-256 key whose private half cannot be
+  exported, keeps it in IndexedDB (database `aldap-page`) and sends the public half with the form. A
+  browser without scripts, or one that cannot keep a key within three seconds, signs in without it.
+- «Create the password» and «Save the password» for an application are signed with that key: the
+  page carries a one-time challenge (10 minutes), the script signs it together with the action and
+  the application, and the core takes the signature once and only from the address of the sign-in
+  (IPv6: its `/64` network). A signature the key did not make ends the session (`proof_failed`,
+  level `high`).
+- Without the key, without scripts and after a change of the network the page says what to do and
+  offers «Sign in again»; no password is lost and nothing is created. Revoking a password needs no
+  signature.
 
 ### What the script adds
 
@@ -721,7 +746,10 @@ against a stand-in core that checks the key as the core does: the key in Indexed
 cannot be exported, the pages sign and get a new cookie, a refused signature leads to the sign-in,
 a cookie carried to another profile cannot extend the session, the sign-in without scripts and in a
 browser without IndexedDB, and the request for the server permission signed by the page and, without
-scripts, refused as unsigned.
+scripts, refused as unsigned. `TestBrowser_Page*` run the user page: every page replaces the cookie,
+a password for an application is signed once by a key that cannot be exported, a cookie carried to
+another profile cannot create one, and the sign-in works without scripts and without a store for
+the key.
 `ALDAP_CHROMIUM` names the browser when it is not on `PATH` as `chromium`, `chromium-browser` or
 `google-chrome`. It is not a step of `make ci`; it runs before every change of the script or of the
 sign-in pages.
@@ -1070,6 +1098,7 @@ State of the checks:
 | current Chromium, passwords of moved users (`standalone`) | the section of the Import page, a refused and a saved last day, a double click on «Save the date» (one change), the return to the configuration file, «Show» to the filtered list of users, the card of a moved user without a password and of a password that must be changed, the NT hashes in Settings; both languages, both themes, widths 1280, 360 and 320 | passed |
 | current Chromium, own entry (`standalone`) | the account page with the SSH keys and the details, adding a key with a refused code, a key that is not accepted and a key that is already added, the removal of a key, the change of the details, Back after a change, the same without the script; the check «The user changes it» in the forms of a field; both languages, both themes, widths 1280, 360 and 320 | passed |
 | current Chromium, session of the console | `make browser`: steps 10, 14 and 16 by a script, a refused signature, a cookie carried to another profile, a browser without IndexedDB | passed |
+| current Chromium, session of the user page | `make browser`: the cookie of every page, the signed password of an application, a double click, a cookie carried to another profile, no scripts, a browser without IndexedDB, with a faulty and with a silent one | passed |
 | Chrome 109 | by hand | not checked: this version is not available where the project is built |
 | Firefox 115 | by hand | not checked: this version is not available where the project is built |
 | Safari 16 | by hand | not checked |

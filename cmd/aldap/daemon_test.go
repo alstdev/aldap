@@ -632,7 +632,18 @@ func TestNoSecretsInOutput_Daemon(t *testing.T) {
 
 func waitFor(t *testing.T, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	waitUpTo(t, 10*time.Second, cond)
+}
+
+// directoryBack is how long a directory that answers again may stay
+// unused: two health checks (health_interval, 10 s) in a row, and as much
+// again for a busy machine.
+const directoryBack = 40 * time.Second
+
+// waitUpTo waits for cond at most limit.
+func waitUpTo(t *testing.T, limit time.Duration, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(limit)
 	for time.Now().Before(deadline) {
 		if cond() {
 			return

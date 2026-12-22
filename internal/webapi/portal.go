@@ -342,6 +342,10 @@ type PortalLoginRequest struct {
 	// Code is the 2FA code of a form that asks for it with the password
 	// (PortalInfo.DirectoryCode); empty = none.
 	Code string `json:"code,omitempty"`
+	// Key is the public half of the key the browser created for the
+	// session (SPEC §36.6); empty for a browser without scripts, whose
+	// session makes no action that acts as a second factor.
+	Key string `json:"key,omitempty"`
 }
 
 // PortalSession describes a session of the page without its secrets.
@@ -372,6 +376,15 @@ type PortalSession struct {
 	PersonalData bool `json:"personal_data,omitempty"`
 	// Expires is when the session ends if no further call is made.
 	Expires time.Time `json:"expires"`
+}
+
+// PortalExtended is the answer to the call that extends a session:
+// NewSession is the identifier that replaces the one of the call, absent
+// when the call came with a replaced identifier or several newer ones are
+// on their way. The CSRF token does not change.
+type PortalExtended struct {
+	PortalSession
+	NewSession string `json:"new_session,omitempty"`
 }
 
 // PortalLogin is the answer to a step of the sign-in: the only place the
@@ -566,7 +579,8 @@ func (s *Server) handlePortalInfo(w http.ResponseWriter, _ *http.Request, _ *cal
 // a password check (SPEC §22.2).
 func (s *Server) handlePortalLogin(w http.ResponseWriter, r *http.Request, c *call) {
 	var req PortalLoginRequest
-	if !decode(w, r, &req) {
+	pub, keyID, ok := s.portalKey(w, r, c, &req)
+	if !ok {
 		return
 	}
 	started := time.Now()
@@ -641,7 +655,7 @@ func (s *Server) handlePortalLogin(w http.ResponseWriter, r *http.Request, c *ca
 		return
 	}
 	sess := &session{app: c.app, kind: KindUser, account: res.User.Name, key: res.User.Key, ip: c.ip, step: res.Step, dirPassword: res.DirectoryPassword,
-		required: res.Required, cause: causeOf(res.Expired, res.Cause), then: res.Then}
+		required: res.Required, cause: causeOf(res.Expired, res.Cause), then: res.Then, pub: pub, keyID: keyID, bound: boundOf(c.addr)}
 	if sess.step != StepTOTP {
 		// With 2FA the notice comes after the code.
 		if err := s.withNotice(sess); err != nil {
@@ -735,7 +749,7 @@ func (s *Server) handlePortalCode(w http.ResponseWriter, r *http.Request, c *cal
 		return
 	}
 	next := &session{app: c.app, kind: KindUser, account: c.sess.account, key: c.sess.key, ip: c.ip, required: c.sess.required, cause: c.sess.cause,
-		step: afterCode(c.sess.required, c.sess.then)}
+		step: afterCode(c.sess.required, c.sess.then), pub: c.sess.pub, keyID: c.sess.keyID, bound: c.sess.bound}
 	if err := s.withNotice(next); err != nil {
 		s.log.Warn("the notice could not be read", "err", err)
 		w.Header().Set("Retry-After", "1")
@@ -769,8 +783,21 @@ func (s *Server) countUser(c *call, name string, now time.Time) {
 	}
 }
 
+// handlePortalSession describes the session, extends it and gives it a new
+// identifier (SPEC §36.6). A replaced identifier inside its 30 seconds
+// only describes it.
 func (s *Server) handlePortalSession(w http.ResponseWriter, _ *http.Request, c *call) {
-	writeJSON(w, s.portalSession(c.sess))
+	id := ""
+	if !c.grace {
+		var err error
+		if id, err = s.sessions.renew(c.sid, s.o.Now()); err != nil {
+			s.log.Error("the identifier of a session was not replaced", "err", err)
+			w.Header().Set("Retry-After", "1")
+			writeError(w, http.StatusServiceUnavailable, "unavailable", "try again")
+			return
+		}
+	}
+	writeJSON(w, PortalExtended{PortalSession: s.portalSession(c.sess), NewSession: id})
 }
 
 func (s *Server) handlePortalAccount(w http.ResponseWriter, r *http.Request, c *call) {

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.69.0]
+- Stage 37a: the session of the user page is protected against a stolen cookie (SPEC §36.6). Every page the person opens replaces the session cookie; the previous one works for 30 seconds more and extends nothing. Its use after that ends the session with the event `web_session_ended` of level `high` and a notification. No scripts are needed.
+- A password of an application is created only with a signature of a key the browser made at sign-in and cannot export, and only from the address of the sign-in (IPv6: its `/64` network). Without JavaScript the sign-in and the rest of the page work as before; this one action says what it needs. When the network changed, the person signs in again.
+- The event `web_session_ended` also has `app = "portal"` with `kind = "user"`.
+- API of the user page: `key` of `login`, `new_session` of `session`, the new call `session/challenge`, `challenge` and `signature` of `app-passwords/generate` and `app-passwords/set`. An own web container has to follow: it sends the new cookie and the signature.
+
 ## [0.68.0]
 - Stage 36f: the user page of `vault` with the password of the directory (SPEC §35.7). `[web.portal] password = "directory"` (default `"aldap"`, nothing changes) lets a person without an own password sign in to the user page with the password of the directory and a 2FA code and use the whole page: passwords of applications, the state of access, the data requests. An own password is offered, never asked for; once created it is the only one the page takes. People with a role in the console sign in with their own password only. The key is also in «Settings» and in `aldapctl settings set`.
 - With `"directory"` changes are confirmed with the password of the directory and a code: the code first, then one bind, and the password is kept nowhere. A new password must differ from it (policy rule `directory_password`).
