@@ -92,9 +92,11 @@ type fakeCore struct {
 	cards    map[string]core.UserCard
 	locks    []core.Lock
 	blocks   []core.Block
-	events   []core.Event
-	apps     []core.App
-	admins   []core.Admin
+	// approvals are the requests of people to confirm a sign-in.
+	approvals []core.Approval
+	events    []core.Event
+	apps      []core.App
+	admins    []core.Admin
 	// lostAdmins are the accounts that lost their role.
 	lostAdmins []core.LostAdmin
 	// guard and indicators are the protection of the sign-ins.
@@ -1743,3 +1745,24 @@ const (
 	cookieCSRF    = "__Host-aldap-admin-csrf"
 	cookieForm    = "__Host-aldap-admin-form"
 )
+
+func (f *fakeCore) Approvals(_ context.Context, who core.Caller) ([]core.Approval, error) {
+	f.mu.Lock()
+	out := slices.Clone(f.approvals)
+	f.mu.Unlock()
+	return out, f.read(who, "approvals")
+}
+
+func (f *fakeCore) CancelApproval(_ context.Context, who core.Caller, id string) error {
+	if err := f.act(who, "approval-cancel "+id, core.RoleOperator, false); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	i := slices.IndexFunc(f.approvals, func(a core.Approval) bool { return a.ID == id })
+	if i < 0 {
+		return coreError(http.StatusNotFound, "not_found")
+	}
+	f.approvals = slices.Delete(f.approvals, i, i+1)
+	return nil
+}

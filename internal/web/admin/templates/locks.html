@@ -34,7 +34,19 @@
 </table>{{else}}<div class="empty">{{.T "locks.temp.none"}}</div>{{end}}
 </div>
 </section>
-{{if .Operator}}<section class="section" aria-labelledby="lh-h">
+{{if .ShowApprovals}}<section class="section" aria-labelledby="ap-h">
+<h2 id="ap-h">{{.T "locks.approvals.title"}}</h2>
+<span class="muted">{{.T "locks.approvals.lead"}}</span>
+<div class="table-box">
+{{if .Approvals}}<table class="table-wide">
+<thead><tr><th scope="col">{{.T "users.col.user"}}</th><th scope="col">{{.T "overview.apps.name"}}</th><th scope="col">{{.T "locks.approvals.address"}}</th><th scope="col">{{.T "locks.approvals.until"}}</th>{{if .Operator}}<th scope="col">{{.T "users.col.actions"}}</th>{{end}}</tr></thead>
+<tbody>
+{{range .Approvals}}<tr><td class="strong">{{.Account}}</td><td class="mono">{{.App}}</td><td class="mono">{{.Address}}</td><td><time datetime="{{.ISO}}">{{.Until}}</time></td>{{if $.Operator}}<td><form method="post" action="/locks/requests/cancel">{{template "csrf" $}}<input type="hidden" name="id" value="{{.ID}}"><button class="btn-plain btn-small" type="submit" aria-label="{{.Label}}">{{$.T "locks.approvals.cancel"}}</button></form></td>{{end}}</tr>
+{{end}}</tbody>
+</table>{{else}}<div class="empty">{{.T "locks.approvals.none"}}</div>{{end}}
+</div>
+</section>
+{{end}}{{if .Operator}}<section class="section" aria-labelledby="lh-h">
 <h2 id="lh-h">{{.T "locks.add.title"}}</h2>
 <span class="muted">{{.T "locks.add.lead"}}</span>
 <form class="card-form form-narrow" method="post" action="/locks/add">

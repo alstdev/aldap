@@ -21,6 +21,8 @@ Commands:
   locks                          active IP and account locks
   unlock <ip|account>            remove the locks of an IP address or an account (all, or one with --profile or --scope) *
   lock <ip|account>              lock an IP address or an account *
+  approval list                  requests of people to confirm a sign-in that wait: account, application, address, until when
+  approval cancel <id>           cancel a request to confirm a sign-in, so the sign-in is refused; only the person can approve it *
   blocks                         ALDAP blocks (accounts blocked here in every profile)
   user list                      accounts of the directory copies: access state, own password, 2FA (vault mode)
   user show <account>            one account of the directory copies

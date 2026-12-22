@@ -59,6 +59,7 @@ var actionForms = []struct {
 	{pathAdminLink, url.Values{"account": {"m.bondar"}}, "admin-link ", core.RoleAdmin},
 	{pathCheck, url.Values{}, "check-upstreams", core.RoleAdmin},
 	{pathLock, url.Values{"target": {core.TargetIP}, "key": {"198.51.100.7"}, "for": {"1h0m0s"}, "reason": {"ticket 42"}}, "lock ", core.RoleOperator},
+	{pathApprovalCancel, url.Values{"id": {sampleRequest}}, "approval-cancel ", core.RoleOperator},
 	{pathLockdown, url.Values{"state": {"on"}}, "lockdown ", core.RoleAdmin},
 	{pathLearn, url.Values{"for": {"72h0m0s"}}, "learn ", core.RoleAdmin},
 	{pathSyncNow, url.Values{"app": {"chat"}}, "sync ", core.RoleOperator},
@@ -102,6 +103,7 @@ func actionEnv(t *testing.T, role string) *env {
 	// The scheduled copies are on: the overview offers a copy now.
 	e.core.overview.Store.Backup = &core.StoreBackup{Every: "24h0m0s", Keep: 7, Last: ptr(day(12, 10, 3, 0))}
 	withBreached(e)
+	e.core.approvals = sampleApprovals()
 	e.signIn()
 	return e
 }
@@ -208,9 +210,9 @@ func TestActions_Offered(t *testing.T) {
 		pathLocks, pathApps, appHref("chat"), appHref("wiki"), pathTechLogins, pathAdmins, pathSettings, pathSync + "?app=chat", pathHome}
 	want := map[string][]string{
 		core.RoleViewer:   nil,
-		core.RoleOperator: {pathBlock, pathUnblock, pathUserLink, pathLinkRevoke, pathTOTPReset, pathUnlock, pathLock, pathSyncNow},
+		core.RoleOperator: {pathBlock, pathUnblock, pathUserLink, pathLinkRevoke, pathTOTPReset, pathUnlock, pathLock, pathSyncNow, pathApprovalCancel},
 		core.RoleAdmin: {pathBlock, pathUnblock, pathUserLink, pathLinkRevoke, pathTOTPReset, pathUnlock, pathSync, pathTransition, pathAdminLink, pathSettings, pathCheck,
-			pathLock, pathLockdown, pathLearn, pathSyncNow, pathAppTest, pathBreachedUpdate, pathAdminLinkRevoke, pathReload, pathBackupNow},
+			pathLock, pathLockdown, pathLearn, pathSyncNow, pathAppTest, pathBreachedUpdate, pathAdminLinkRevoke, pathReload, pathBackupNow, pathApprovalCancel},
 	}
 	for role, forms := range want {
 		e := actionEnv(t, role)
@@ -618,12 +620,13 @@ func TestStepUp_EveryAction(t *testing.T) {
 		e.core.set(func(f *fakeCore) { f.stale = true })
 		r := e.act(a.path, clone(a.form))
 		if a.path == pathUnlock || a.path == pathCheck || a.path == pathSyncNow || a.path == pathAppTest || a.path == pathBreachedUpdate ||
-			a.path == pathRecordState || a.path == pathRecordReplay {
+			a.path == pathRecordState || a.path == pathRecordReplay || a.path == pathApprovalCancel {
 			// Removing a temporary lock, checking the directory servers
 			// again, updating a directory copy, checking what an
 			// application sees, downloading the lists of breached
-			// passwords and starting, stopping or replaying the recording
-			// of an application are not sensitive actions; the check
+			// passwords, starting, stopping or replaying the recording
+			// of an application and canceling a request to confirm a
+			// sign-in, which refuses it, are not sensitive actions; the check
 			// answers with its result on the page.
 			if r.Code != http.StatusSeeOther && (a.path != pathAppTest || r.Code != http.StatusOK) {
 				t.Errorf("%s: %d", a.path, r.Code)

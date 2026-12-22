@@ -219,7 +219,10 @@ func TestPortalDirectory_Session(t *testing.T) {
 	if r.status != http.StatusOK || l.Step != "" || !l.DirectoryPassword {
 		t.Fatalf("sign-in: %d %s", r.status, r.body)
 	}
-	may := map[string]bool{"GET session": true, "POST logout": true, "POST notice": true, "GET account": true, "POST totp/merged": true}
+	may := map[string]bool{"GET session": true, "POST logout": true, "POST notice": true, "GET account": true, "POST totp/merged": true,
+		// The person confirms the own sign-ins with this session too: a 2FA
+		// code opened it (SPEC §36.1).
+		"POST session/challenge": true, "GET approvals": true, "POST approvals/answer": true}
 	n := 0
 	for _, rt := range Routes() {
 		if rt.App != AppPortal || !rt.Session {

@@ -75,6 +75,10 @@ var (
 	// ErrAddress: the action is accepted only from the address of the
 	// sign-in (SPEC §36.6).
 	ErrAddress = errors.New("core: the address is not the one of the sign-in")
+	// ErrApprovalGone: the request to confirm a sign-in does not wait any
+	// more; ErrNoCode: the session did not pass the 2FA code.
+	ErrApprovalGone = errors.New("core: the request does not wait for an answer")
+	ErrNoCode       = errors.New("core: the session did not pass a 2FA code")
 	// ErrPermit: the call needs the permission of the server (SPEC
 	// §33.4).
 	ErrPermit = errors.New("core: permission of the server required")
@@ -158,7 +162,7 @@ var codeErrors = map[string]error{
 	"no_copy": ErrNoCopy, "breach_closed": ErrBreachClosed, "link_step": ErrStep, "totp_required": ErrTOTPRequired,
 	"service_refused": ErrStopped, "not_allowed": ErrNotAllowed, "restore_by_admin": ErrRestoreByAdmin, "no_totp": ErrNoTOTP,
 	"no_session_key": ErrSessionKey, "old_cookie": ErrOldCookie, "challenge_invalid": ErrChallenge,
-	"address_changed": ErrAddress, "action_unsigned": ErrUnsigned, "permit_required": ErrPermit, "too_many_requests": ErrTooManyRequests,
+	"approval_gone": ErrApprovalGone, "session_without_code": ErrNoCode, "address_changed": ErrAddress, "action_unsigned": ErrUnsigned, "permit_required": ErrPermit, "too_many_requests": ErrTooManyRequests,
 	// A refused token or source is a fault of the deployment, not of the
 	// person: the page says the service is not available.
 	"unauthorized": ErrUnavailable, "forbidden_source": ErrUnavailable, "wrong_role": ErrUnavailable,

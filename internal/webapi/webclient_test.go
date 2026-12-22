@@ -664,7 +664,7 @@ func TestWebClient_Bounds(t *testing.T) {
 		t.Error("the decisions differ")
 	}
 	reasons := []string{privacy.ReasonController, privacy.ReasonContact, privacy.ReasonFields, privacy.ReasonSource, privacy.ReasonRecipients,
-		privacy.ReasonGrace, privacy.ReasonAnonymise, privacy.ReasonChanges, privacy.ReasonBackups, privacy.ReasonBrowsers, privacy.ReasonText}
+		privacy.ReasonGrace, privacy.ReasonAnonymise, privacy.ReasonChanges, privacy.ReasonBackups, privacy.ReasonBrowsers, privacy.ReasonApprovals, privacy.ReasonText}
 	if !slices.Equal(core.NoticeReasons, reasons) {
 		t.Errorf("the reasons of an out-of-date notice differ: %v, %v", core.NoticeReasons, reasons)
 	}

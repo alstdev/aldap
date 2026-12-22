@@ -128,6 +128,11 @@ type Panel interface {
 	// all, directory).
 	Unlock(target, key, scope, profile string) error
 	Blocks() ([]api.Block, error)
+	// Approvals lists the requests of people to confirm a sign-in that
+	// wait, oldest first; ApprovalCancel ends one, so the sign-in is
+	// refused (SPEC §36.3). Nothing here approves one.
+	Approvals() []api.Approval
+	ApprovalCancel(id string) (api.Approval, error)
 	Events(q EventQuery) []events.Record
 	// SignIns answers a selection of sign-ins (SPEC §38.5): from the
 	// history kept in the store, else from the buffer of events. A

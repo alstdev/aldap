@@ -836,7 +836,7 @@ and `vault` these calls do not exist: every one answers `404 not_found`, whateve
 ## User page
 
 SPEC §18.2, §18.5, §18.6, §19.4, §22, §35.5. The page exists in `server.mode = "vault"`,
-`"standalone"`, and `"proxy"` with a profile that checks a 2FA code before the password of the
+`"standalone"`, and `"proxy"` with a profile that has a `second_factor` besides the password of the
 directory; its calls are under `/v1/web/portal/` and need the token of a `[[web.client]]` with `role = "portal"`.
 
 ```toml
@@ -853,8 +853,8 @@ length = 20               # 8-128
 ```
 
 The users of the page are the accounts of the copies of the profiles with `auth = "local"` and of
-those that check a 2FA code before the password of the directory (`auth = "upstream"` with
-`second_factor = "totp"`, also in `proxy`). A
+those with the password of the directory and a second factor (`auth = "upstream"` with
+`second_factor`, also in `proxy`). A
 name of the sign-in form is the account name, `DOMAIN\name` or the UPN.
 
 | Call | Session | Purpose |
@@ -876,6 +876,7 @@ name of the sign-in form is the account name, `DOMAIN\name` or the UPN.
 | `POST totp/merged` | signed in | closes the notice of `merged` |
 | `POST keys`, `POST keys/remove` | signed in | adds or removes an own SSH key (`standalone`) |
 | `POST session/challenge` | signed in | a one-time `challenge` for the actions the browser signs, the thumbprint `key` of its key and `expires`; `409 no_session_key`, `409 address_changed` («Session of the user page») |
+| `GET approvals`, `POST approvals/answer` | signed in with a 2FA code | the own sign-ins to applications that wait for a confirmation, and the answer to one, signed by the browser («Requests to confirm a sign-in») |
 | `POST app-passwords/generate`, `POST app-passwords/set`, `POST app-passwords/revoke` | signed in | makes, keeps or revokes the password of an application of the person (`vault`, `standalone`); the first two need the signature of the browser |
 | `POST restore-access` | signed in | gives the access of the person to an application locked for inactivity back with a 2FA code, body `{"profile", "code"}` (SPEC §34.4): `204`; `403 restore_by_admin` (the application is given back by IT), `403 no_totp` (2FA is not connected), `403 invalid_code` (counted like a wrong code), `404` when it is not locked. `GET account` has `inactivity` with each lock and coming lock |
 | `POST details` | signed in | changes the fields the person changes (`standalone`) |
@@ -928,13 +929,33 @@ SPEC §39.2, for both apps; only the mode `learn` exists yet.
   browsers. Everything else — no code, no key, over `max_per_account`, a failure of the store — gives a
   session without `trusted` and no other difference.
 
+### Requests to confirm a sign-in
+
+SPEC §36.1–§36.3, for the applications with `second_factor = "approve"` or `"totp_or_approve"`.
+
+- `GET approvals`: `coded`, `requests` (`id`, `title` of the application, `client_ip`, `requested`,
+  `expires`; oldest first) and `paused_until` while the sign-ins of the account are refused without a
+  request. `404 not_found` when no application of the person asks for it. `GET account` has the number
+  of requests as `approvals`.
+- Only a session that passed a code of the 2FA in force sees and answers requests. Every other one,
+  also a session from before a reset of the 2FA, gets `coded: false` and nothing else, and an answer is
+  `403 session_without_code`.
+- `POST approvals/answer`: `id`, `answer` (`approve`, `deny`, `not_me`), `challenge` and `signature`.
+  The action is `approval`, its object is the answer, a colon and the id, so a signature is good for
+  one answer to one request. The refusals of a signed action are in «Session of the user page».
+  `409 approval_gone` for a request that does not wait: answered in another tab, expired, unknown or of
+  another person, all alike.
+- Neither call extends the session, so a page left open and asking for the list does not keep it.
+- The panel has `GET approvals` (role `viewer`) and `POST approvals/{id}/cancel` (role `operator`,
+  `admin_action` with `approval_cancel`). It has no call that approves.
+
 Sign-in:
 
 - `POST login` answers with a session and its `step`: empty (signed in), `totp` (the password was
   right and 2FA is connected: the session opens only `login/code`), `connect_app`, `notice` or
   `set_password` (below).
 - The password of the directory and a code (SPEC §35.4, §35.5): an account without an own password
-  in a profile with `auth = "upstream"` and `second_factor = "totp"` signs in with both in one call.
+  in a profile with `auth = "upstream"` and a `second_factor` signs in with both in one call.
   The code is checked first: without a good one the directory gets nothing, a good one costs one
   bind, and the code is used up only after the directory accepted the password. Refused passwords
   count with the refused binds for the lock before the directory locks the account. The session is

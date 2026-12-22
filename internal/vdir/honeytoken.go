@@ -38,6 +38,9 @@ type Guard interface {
 	RekeyOrStay(ip, from, to, pwHash string) ratelimit.Verdict
 	// Record records the outcome and returns how long to delay the answer.
 	Record(o ratelimit.Outcome) time.Duration
+	// Release gives back the reservation of a bind that waits for a
+	// person; its outcome is recorded with Outcome.Released.
+	Release(ip, account, pwHash string)
 	// DirectoryLocked reports whether the account_directory lock of the
 	// account is in force (SPEC §38.1): a password is then not sent to
 	// the directory.
@@ -73,6 +76,7 @@ func (noGuard) RekeyOrStay(string, string, string, string) ratelimit.Verdict {
 	return ratelimit.Verdict{Allowed: true}
 }
 func (noGuard) Record(ratelimit.Outcome) time.Duration     { return 0 }
+func (noGuard) Release(string, string, string)             {}
 func (noGuard) DirectoryLocked(string) bool                { return false }
 func (noGuard) PreSearch(string, string) ratelimit.Verdict { return ratelimit.Verdict{Allowed: true} }
 func (noGuard) Exempt(string) bool                         { return false }

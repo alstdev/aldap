@@ -63,6 +63,11 @@ var notifyData = map[string][]string{
 	// The place only; the account stays in the console and the log.
 	events.BrowserLearned: {"place"},
 	events.BrowserRemoved: {"place"},
+	// The application stays at the top level; the account, the address and
+	// the identifier of the request, which opens it on the user page, stay
+	// in the console and the log (SPEC §36.3).
+	events.ApprovalDecided: {"decision"},
+	events.ApprovalPaused:  {"cause", "until"},
 	// Where the values now come from and the names of the keys (SPEC
 	// §33.4); never a value or who changed them.
 	events.ConfigChanged:       {"origin"},

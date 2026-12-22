@@ -136,6 +136,13 @@ func TestScrub(t *testing.T) {
 	if _, ok := a.Data["ips"]; ok {
 		t.Errorf("attack keeps ips: %v", a.Data)
 	}
+	// «This was not me» keeps the application and the answer; the
+	// identifier would open the request on the user page (SPEC §36.3).
+	d := scrub(e.record(events.Event{Event: events.ApprovalDecided, Level: events.LevelHigh, Profile: "app", Account: pdAccount, ClientIP: pdIP,
+		Data: map[string]any{"id": "0123456789abcdef0123456789abcdef", "decision": "not_me", "by": "portal"}}))
+	if d.Data["decision"] != "not_me" || len(d.Data) != 1 || d.Profile != "app" || d.Account != "" || d.ClientIP != "" {
+		t.Errorf("approval_decided: %+v", d)
+	}
 	l := scrub(e.record(pdEvent(events.Lock)))
 	if l.Data["target"] != "account" || l.Data["until"] == nil || l.Data["source"] != "ratelimit" || l.Data["key"] != nil {
 		t.Errorf("lock: %v", l.Data)

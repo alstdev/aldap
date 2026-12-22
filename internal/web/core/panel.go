@@ -160,6 +160,9 @@ type Guard struct {
 	// is the end of its learning, nil when it does not learn.
 	Anomaly       bool       `json:"anomaly"`
 	LearningUntil *time.Time `json:"learning_until,omitempty"`
+	// Approvals: an application asks people to confirm their sign-ins
+	// (SPEC §36).
+	Approvals bool `json:"approvals,omitempty"`
 }
 
 // Indicator is one suspicious address or account of the detectors.

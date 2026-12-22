@@ -98,6 +98,9 @@ type Basis struct {
 	// BrowserDays is how long a trusted browser without sign-ins is kept
 	// ([trusted_browsers] idle, SPEC §39.10).
 	BrowserDays int
+	// Approvals: an application asks people to confirm their sign-ins on
+	// the user page (SPEC §36.4).
+	Approvals bool
 }
 
 // Options are the dependencies of the service.

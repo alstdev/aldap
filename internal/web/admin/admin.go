@@ -65,6 +65,8 @@ type Core interface {
 	AdminUser(ctx context.Context, who core.Caller, account string) (core.UserCard, error)
 	AdminLocks(ctx context.Context, who core.Caller) ([]core.Lock, error)
 	AdminBlocks(ctx context.Context, who core.Caller) ([]core.Block, error)
+	Approvals(ctx context.Context, who core.Caller) ([]core.Approval, error)
+	CancelApproval(ctx context.Context, who core.Caller, id string) error
 	AdminEvents(ctx context.Context, who core.Caller, q core.EventQuery) ([]core.Event, error)
 	AdminSignins(ctx context.Context, who core.Caller, q core.SigninQuery) (core.SigninList, error)
 	AdminSigninExport(ctx context.Context, who core.Caller, q core.SigninQuery, code string) (core.SigninList, error)
@@ -337,6 +339,7 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("POST "+pathRequireChange, h.requireChange)
 	h.mux.HandleFunc("POST "+pathRestoreAccess, h.restoreAccess)
 	h.mux.HandleFunc("POST "+pathUnlock, h.unlock)
+	h.mux.HandleFunc("POST "+pathApprovalCancel, h.cancelApproval)
 	h.mux.HandleFunc("POST "+pathLock, h.lock)
 	h.mux.HandleFunc("POST "+pathLockdown, h.lockdown)
 	h.mux.HandleFunc("POST "+pathLearn, h.learn)

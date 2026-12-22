@@ -56,6 +56,7 @@ All answers are JSON except `GET /v1/config` (`application/toml`), `/metrics` (P
 |---|---|
 | `GET /v1/status`, `/v1/upstreams`, `/v1/profiles` | current daemon (profiles without secrets), `Limiter`, `ids.Engine`, `Bus.Seq` |
 | `POST /v1/upstreams/{name}/check` (`admin`) | checks every server of the upstream at once with the service account (SPEC §32.4, «Check now»): `202`; `404` unknown upstream; a second check within 10 seconds does nothing |
+| `GET /v1/approvals`, `POST /v1/approvals/{id}/cancel` (`admin`) | the requests of people to confirm their own sign-ins that wait (`approve.Queue`), and the end of one: `204`, the sign-in is refused; `404 not_found` when it does not wait, `404 no_store` without a store. No call approves a request with the scope `admin` or over the IPC socket (SPEC §36.3) |
 | `GET/POST /v1/locks`, `DELETE /v1/locks/{target}/{key}` | `ratelimit.Limiter` (`source = api`, optional `reason`) |
 | `POST /v1/lockdown` | `Limiter.SetLockdown(…, "api")` |
 | `GET /v1/indicators` | `ids.Engine.Indicators` + active locks |

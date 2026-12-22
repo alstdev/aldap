@@ -28,6 +28,7 @@
         "totp_enrolled", "totp_reset", "totp_merged", "self_enrolled", "totp_self_enrolled", "console_password_set", "console_password_removed",
         "app_password_set", "app_password_revoked", "password_breached", "password_must_change", "breached_passwords_found",
         "web_login_ok", "web_login_fail", "web_blocked", "web_session_ended", "browser_learned", "browser_removed", "server_request", "config_changed",
+        "approval_requested", "approval_decided", "approval_paused",
         "admin_action", "settings_changed",
         "dir_changed", "dir_import", "notice_published", "notice_acknowledged",
         "data_request_created", "data_request_reminder", "data_request_closed",
@@ -500,7 +501,8 @@
       "then": {
         "properties": {
           "reason": {
-            "enum": ["invalid_password", "unknown_account", "disabled", "locked_in_ad", "expired", "must_change", "anonymous", "not_member", "upstream_error", "service_refused", "blocked_local", "store_locked", "no_local_password", "no_app_password", "password_expired", "totp_not_enrolled", "totp_invalid", "totp_replayed", "busy", "store_error", "keys_moving"]
+            "enum": ["invalid_password", "unknown_account", "disabled", "locked_in_ad", "expired", "must_change", "anonymous", "not_member", "upstream_error", "service_refused", "blocked_local", "store_locked", "no_local_password", "no_app_password", "password_expired", "totp_not_enrolled", "totp_invalid", "totp_replayed", "busy", "store_error", "keys_moving",
+              "approve_timeout", "approve_denied", "approve_busy", "approve_paused", "approve_canceled", "approve_not_enrolled"]
           }
         },
         "required": ["reason"]
@@ -512,7 +514,7 @@
         "properties": {
           "data": {
             "type": "object",
-            "properties": { "via": { "enum": ["local", "directory"] }, "password": { "enum": ["main", "app"] } }
+            "properties": { "via": { "enum": ["local", "directory"] }, "password": { "enum": ["main", "app"] }, "approval": { "enum": ["given", "repeated"] } }
           }
         }
       }
@@ -819,6 +821,59 @@
       }
     },
     {
+      "if": { "properties": { "event": { "const": "approval_requested" } } },
+      "then": {
+        "required": ["account", "profile", "client_ip", "data"],
+        "properties": {
+          "level": { "const": "low" },
+          "data": {
+            "type": "object",
+            "required": ["id"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "pattern": "^[0-9a-f]{32}$" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "approval_decided" } } },
+      "then": {
+        "required": ["account", "profile", "client_ip", "data"],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["id", "decision"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+              "decision": { "enum": ["approved", "denied", "not_me", "timeout", "canceled"] },
+              "by": { "enum": ["portal", "admin"] }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "approval_paused" } } },
+      "then": {
+        "required": ["account", "data"],
+        "properties": {
+          "level": { "const": "high" },
+          "data": {
+            "type": "object",
+            "required": ["until", "cause"],
+            "additionalProperties": false,
+            "properties": {
+              "until": { "type": "string", "format": "date-time" },
+              "cause": { "enum": ["unanswered", "denied"] }
+            }
+          }
+        }
+      }
+    },
+    {
       "if": { "properties": { "event": { "const": "web_session_ended" } } },
       "then": {
         "properties": {
@@ -916,7 +971,7 @@
             "required": ["action", "target", "by", "role"],
             "additionalProperties": false,
             "properties": {
-              "action": { "enum": ["block", "unblock", "link_create", "link_revoke", "totp_reset", "password_remove", "totp_link_create", "totp_link_revoke", "unlock", "transition_set", "transition_reset", "admin_link_create", "settings_change", "sync_approve", "sync_reject", "dir_create", "dir_update", "dir_delete", "dir_restore", "dir_bulk", "dir_import", "dir_capture_set", "dir_capture_reset", "notice_draft", "acks_export", "request_register", "request_close", "copy_form", "copy_download", "deletion_postpone", "deletion_confirm", "breach_create", "breach_update", "breach_close", "register_export", "signin_export", "backup_mark", "upstream_check", "lock", "lockdown_on", "lockdown_off", "sync_start", "baseline_learn", "app_test", "app_create", "app_update", "app_edit", "app_delete", "app_password", "app_password_revoke", "notice_close", "breached_update", "require_change", "config_view", "draft_delete", "draft_review", "admin_link_revoke", "config_reload", "store_backup", "store_unlock", "record_start", "record_stop", "record_download", "record_replay", "diagnostics_download", "restore_access"] },
+              "action": { "enum": ["block", "unblock", "link_create", "link_revoke", "totp_reset", "password_remove", "totp_link_create", "totp_link_revoke", "unlock", "approval_cancel", "transition_set", "transition_reset", "admin_link_create", "settings_change", "sync_approve", "sync_reject", "dir_create", "dir_update", "dir_delete", "dir_restore", "dir_bulk", "dir_import", "dir_capture_set", "dir_capture_reset", "notice_draft", "acks_export", "request_register", "request_close", "copy_form", "copy_download", "deletion_postpone", "deletion_confirm", "breach_create", "breach_update", "breach_close", "register_export", "signin_export", "backup_mark", "upstream_check", "lock", "lockdown_on", "lockdown_off", "sync_start", "baseline_learn", "app_test", "app_create", "app_update", "app_edit", "app_delete", "app_password", "app_password_revoke", "notice_close", "breached_update", "require_change", "config_view", "draft_delete", "draft_review", "admin_link_revoke", "config_reload", "store_backup", "store_unlock", "record_start", "record_stop", "record_download", "record_replay", "diagnostics_download", "restore_access"] },
               "target": { "type": "string" },
               "by": { "type": "string" },
               "role": { "enum": ["viewer", "operator", "admin"] }

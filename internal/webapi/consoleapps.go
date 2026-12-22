@@ -159,6 +159,9 @@ type AppConsole struct {
 	// passwords, or the file has what a code before a password of the
 	// directory needs (SPEC §35.1).
 	TOTP bool `json:"totp"`
+	// SecondFactor is second_factor of the file (origin file): what the
+	// application asks for while the console leaves it on.
+	SecondFactor string `json:"second_factor,omitempty"`
 	// Passwords: the application checks the passwords itself (auth =
 	// "local"); the console may set which passwords it takes.
 	Passwords bool `json:"passwords,omitempty"`

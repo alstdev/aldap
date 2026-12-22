@@ -24,7 +24,9 @@ type roleRule struct {
 // spec211 is the table of SPEC §21.1 written out for every call that
 // changes state. Viewing is open to every role.
 var spec211 = map[string]roleRule{
-	"DELETE locks/{target}/{key}":  {operator, false},
+	"DELETE locks/{target}/{key}": {operator, false},
+	// Cancel a request to confirm a sign-in (SPEC §36.3).
+	"POST approvals/{id}/cancel":   {operator, false},
 	"POST users/{account}/block":   {operator, true},
 	"DELETE users/{account}/block": {operator, true},
 	"POST users/{account}/link":    {operator, true},
@@ -520,7 +522,7 @@ func TestPanel_Errors(t *testing.T) {
 		p.err = fmt.Errorf("wrapped: %w", tc.err)
 		for _, rt := range panelRoutes() {
 			if rt.Method == http.MethodGet && (rt.Path == adminPrefix+"locks" || rt.Path == adminPrefix+"events" || rt.Path == adminPrefix+"apps" ||
-				rt.Path == adminPrefix+"guard" || rt.Path == adminPrefix+"indicators" || rt.Path == adminPrefix+"logins" || rt.Path == adminPrefix+"breached") {
+				rt.Path == adminPrefix+"guard" || rt.Path == adminPrefix+"indicators" || rt.Path == adminPrefix+"logins" || rt.Path == adminPrefix+"breached" || rt.Path == adminPrefix+"approvals") {
 				continue // lists and states that cannot fail
 			}
 			r := e.as(l, rt.Method, concrete(rt.Path), bodyOf(e, rt))

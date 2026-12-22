@@ -258,6 +258,10 @@ th.right,td.right{text-align:right}
 .panel .chip{font-size:.875rem}
 .panel-stretch{align-items:stretch}
 .panel-action{margin-top:8px}
+.panel-wait{border-color:var(--accent)}
+.requests{align-self:stretch;display:flex;flex-direction:column;gap:16px}
+.request:target{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.request .actions{margin-top:8px}
 .panel-note{flex-direction:row;gap:12px;padding:14px 16px;border-color:var(--accent)}
 .panel-note>svg{flex:none;margin-top:2px;color:var(--accent)}
 .qr{align-self:center;max-width:100%;height:auto;background:#fff;border-radius:8px}

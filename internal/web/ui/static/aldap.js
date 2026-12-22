@@ -682,6 +682,110 @@
     }
   });
 
+  // «Sign-in requests» of the user page follows what waits while it is
+  // open (SPEC §36.3). It asks for a picture that loads only when the list
+  // is another one than the page shows, and then opens the page again: the
+  // page needs no other request of a script. A press right after such a
+  // change answers nothing, so a list that moved under the pointer is not
+  // answered by mistake.
+  var asked = /^#[0-9a-f]{32}$/;
+  var requests = document.querySelector('[data-approvals]');
+  if (keyForm && asked.test(window.location.hash) && keyForm.querySelector('[name="next"][value="approvals"]')) {
+    // A link to a request led to the sign-in: the page shows it after.
+    window.sessionStorage.setItem('aldap-request', window.location.hash);
+  }
+  function setUpRequests() {
+    var path = window.location.pathname;
+    var fresh = window.location.search === '?refresh';
+    var shown = window.performance.now();
+    var busy = 0;
+    if (window.location.search) {
+      // The page opened again tells no old answer.
+      window.history.replaceState(null, '', path + window.location.hash);
+    }
+    var linked = window.sessionStorage.getItem('aldap-request');
+    window.sessionStorage.removeItem('aldap-request');
+    if (linked && asked.test(linked) && !window.location.hash) {
+      window.location.replace(linked);
+    }
+    if (fresh) {
+      requests.addEventListener('submit', function (event) {
+        if (window.performance.now() - shown < 700) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }, true);
+    }
+    // A page that is on its way elsewhere is not opened again.
+    function leave() {
+      busy = window.performance.now() + 10000;
+    }
+    document.addEventListener('submit', leave);
+    document.addEventListener('click', function (event) {
+      if (event.target instanceof Element && event.target.closest('a[href]')) {
+        leave();
+      }
+    });
+    window.setInterval(function () {
+      if (window.performance.now() < busy) {
+        return;
+      }
+      var look = new Image();
+      look.onload = function () {
+        if (window.performance.now() >= busy) {
+          window.location.replace(path + '?refresh' + window.location.hash);
+        }
+      };
+      look.src = path + '/changed?seen=' + requests.getAttribute('data-approvals') + '&at=' + Date.now();
+    }, Number(requests.getAttribute('data-refresh')));
+
+    // The browser tells about a request it did not tell about yet, while
+    // the person looks at another page.
+    var turnOn = document.querySelector('[data-notify]');
+    var on = document.querySelector('[data-notify-on]');
+    var off = document.querySelector('[data-notify-off]');
+    if (!window.Notification || !turnOn || !on || !off) {
+      return;
+    }
+    function state() {
+      turnOn.hidden = window.Notification.permission !== 'default';
+      on.hidden = window.Notification.permission !== 'granted';
+      off.hidden = window.Notification.permission !== 'denied';
+    }
+    state();
+    turnOn.addEventListener('click', function () {
+      var answer = window.Notification.requestPermission(state);
+      if (answer && answer.then) {
+        answer.then(state);
+      }
+    });
+    var told = (window.sessionStorage.getItem('aldap-told') || '').split(' ');
+    var now = [];
+    var waiting = requests.querySelectorAll('[data-request]');
+    for (var i = 0; i < waiting.length; i++) {
+      now.push(waiting[i].id);
+      if (told.indexOf(waiting[i].id) < 0 && window.Notification.permission === 'granted' && !document.hasFocus()) {
+        tell(waiting[i]);
+      }
+    }
+    window.sessionStorage.setItem('aldap-told', now.join(' '));
+    function tell(request) {
+      try {
+        var note = new window.Notification(requests.getAttribute('data-notice'), { body: request.getAttribute('data-request'), tag: request.id });
+        note.onclick = function () {
+          window.focus();
+          note.close();
+        };
+      } catch (refused) {
+        // A phone tells only through a service, which the page has not.
+        turnOn.hidden = on.hidden = true;
+      }
+    }
+  }
+  if (requests) {
+    setUpRequests();
+  }
+
   // The proof of the session: the sign-out form of the header carries
   // the seconds until the next one and the token of the session. One tab
   // proves at a time; the others learn from the core that the session is

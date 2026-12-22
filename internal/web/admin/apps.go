@@ -315,7 +315,8 @@ type appPage struct {
 	// NoTOTP leads to the people without 2FA the application refuses;
 	// empty when there are none.
 	NoTOTP, NoTOTPHref string
-	// Code: the application asks for a 2FA code.
+	// Code: the application asks for more than the password, which needs
+	// 2FA connected.
 	Code bool
 	// Repeats tells of an application that repeats a sign-in with a used
 	// 2FA code; empty when none was seen.
@@ -398,7 +399,7 @@ func (h *Handler) appPage(w http.ResponseWriter, r *http.Request, base *panelPag
 		return
 	}
 	p.Who = whoText(p.panelPage, &a.Selection)
-	p.Code = a.SecondFactor == codeTOTP
+	p.Code = secondFactors[a.SecondFactor] != ""
 	if x := a.RepeatedCodes; x != nil {
 		p.Repeats = p.T("apps.repeats.seen", "refusals", p.Num(x.Refusals), "people", p.Num(x.People), "time", p.Catalog().DayTime(x.Last, p.Now))
 	}

@@ -139,6 +139,9 @@ func render(lang string, in Inputs, t Texts) (Doc, error) {
 	if in.BrowserDays > 0 {
 		data = append(data, para(plain(c.t("notice.data_browsers", "period", c.period(in.BrowserDays)))...))
 	}
+	if in.Approvals {
+		data = append(data, para(plain(c.t("notice.data_approvals"))...))
+	}
 	sec("data", data...)
 
 	source := "notice.source_vault"

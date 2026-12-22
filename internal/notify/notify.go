@@ -498,6 +498,11 @@ func (ch *channel) matches(r events.Record) bool {
 		// closed laptop) is in the log only (SPEC §33.7).
 		return false
 	}
+	if r.Event == events.ApprovalDecided && r.Level != events.LevelHigh {
+		// Only «This is not me» is for the administrators; the other
+		// answers are everyday sign-ins (SPEC §36.2).
+		return false
+	}
 	if ch.kinds[r.Event] {
 		return true
 	}

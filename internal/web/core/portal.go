@@ -184,6 +184,9 @@ type PortalAccount struct {
 	// Inactivity is the lock for inactivity of the account and of its
 	// access to applications: set or coming, with the date.
 	Inactivity []PortalInactive `json:"inactivity,omitempty"`
+	// Approvals is how many requests to confirm a sign-in wait; nil when
+	// no application of the person asks for approval.
+	Approvals *int `json:"approvals,omitempty"`
 }
 
 // PortalLock is a lock of the account as the person sees it.

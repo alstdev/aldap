@@ -182,6 +182,8 @@ type Options struct {
 	// Drafts answers the drafts and the values of the console on the IPC
 	// socket (nil = 404 no_store).
 	Drafts Drafts
+	// Approvals serves /v1/approvals (nil = 404 no_store).
+	Approvals Approvals
 	// Apps serves the applications of the console (nil = 404 no_store).
 	Apps ConsoleApps
 	// Emergency gives the 2FA secret of the emergency administrator for
@@ -285,6 +287,8 @@ var routeTable = []route{
 	{Route{"GET", "/v1/store/backup", ScopeAdmin}, (*Server).handleStoreBackup},
 	{Route{"POST", "/v1/store/backup", ScopeAdmin}, (*Server).handleStoreBackupNow},
 	{Route{"GET", "/v1/admin/totp", ScopeIPC}, (*Server).handleAdminTOTP},
+	{Route{"GET", "/v1/approvals", ScopeAdmin}, (*Server).handleApprovals},
+	{Route{"POST", "/v1/approvals/{id}/cancel", ScopeAdmin}, (*Server).handleApprovalCancel},
 	{Route{"GET", "/v1/requests", ScopeIPC}, (*Server).handleRequests},
 	{Route{"POST", "/v1/requests/revoke-all", ScopeIPC}, (*Server).handleRequestRevokeAll},
 	{Route{"GET", "/v1/requests/{code}", ScopeIPC}, (*Server).handleRequest},

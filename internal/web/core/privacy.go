@@ -95,12 +95,13 @@ const (
 	ReasonChanges    = "change_notice_days"
 	ReasonBackups    = "backup_days"
 	ReasonBrowsers   = "browser_days"
+	ReasonApprovals  = "approvals"
 	ReasonText       = "text"
 )
 
 // NoticeReasons lists every reason, in the order the page shows them.
 var NoticeReasons = []string{ReasonController, ReasonContact, ReasonFields, ReasonSource, ReasonRecipients,
-	ReasonGrace, ReasonAnonymise, ReasonChanges, ReasonBackups, ReasonBrowsers, ReasonText}
+	ReasonGrace, ReasonAnonymise, ReasonChanges, ReasonBackups, ReasonBrowsers, ReasonApprovals, ReasonText}
 
 // NoticeAdmin is what the console shows of the notice.
 type NoticeAdmin struct {

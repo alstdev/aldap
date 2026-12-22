@@ -79,8 +79,8 @@ func (f *fakeCore) consoleOf(a core.App) core.AppConsole {
 		}
 		return c
 	}
-	title, group, on := a.Title, "CN="+a.Name+"-users,OU=Groups,DC=example,DC=org", a.SecondFactor == "totp"
-	c := core.AppConsole{Origin: core.AppFromFile, Editable: a.Editable, TOTP: totp, SecretInFile: true,
+	title, group, on := a.Title, "CN="+a.Name+"-users,OU=Groups,DC=example,DC=org", a.SecondFactor != "none"
+	c := core.AppConsole{Origin: core.AppFromFile, SecondFactor: a.SecondFactor, Editable: a.Editable, TOTP: totp, SecretInFile: true,
 		File: &core.AppValues{Title: &title, Group: &group, SecondFactor: &on}}
 	if !c.Editable {
 		c.Key = "profile." + a.Name + `.console = "edit"`

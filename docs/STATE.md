@@ -2,6 +2,15 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 37c: підтвердження входу людиною «після», версія 0.71.0 (2026-12-22)
+- `internal/approve` — черга запитів у пам'яті: ліміти, пауза, 30 секунд після підтвердження, події; `internal/vdir/approve.go` — очікування bind (`listener.Conn.Hold`), стан акаунта після відповіді; `ratelimit.Policy.Release` — утриманий вхід не займає місця.
+- Конфігурація: `second_factor = "approve" | "totp_or_approve"`, `approve_timeout`, `[approve]`; ключа `approve_by` ще немає (37e).
+- API ядра: `portal/approvals`, `portal/approvals/answer` (підпис ключа, дія `approval`), `admin/approvals`, `/v1/approvals` — перегляд і скасування; `aldapctl approval list|cancel`. Виклику, що підтверджує, для `admin` та IPC немає.
+- Сторінка `/approve` («Запити на вхід»): список оновлюється картинкою `/approve/changed` без `connect-src`; сповіщення браузера з відкритої сторінки. Консоль: розділ на «Блокуваннях», «Вимагати зміну» з події «Це не я».
+- Повідомлення про обробку й реєстр називають підтвердження, лише коли застосунок його просить (причина `approvals`).
+- Тести: `internal/approve`, `TestApprove_*`, `TestHold_*`, `TestPolicy_Approval`, `TestValidate_Approve`, `TestApprovals*`, `TestApproval_Commands`, `TestBrowser_Approval*`, `TestStage37c_*`.
+- Далі: 37d — режим «наперед» (§36.5) і пояснення режимів у консолі (§33.10).
+
 ## Stage 37b: довірені браузери, режим «Навчання», версія 0.70.0 (2026-12-22)
 - `internal/browsers` — записи браузерів (кошик `browsers`, схема сховища 17), ліміт, строк `idle`, події `browser_learned` і `browser_removed`; `[trusted_browsers]` — `internal/config` (`Config.Trusted`), `on` і ключі етапу 39 — помилка.
 - `internal/webapi/browsers.go` — коли записувати: пароль і перевірений код (`session.coded`), ключ форми, працює розділ персональних даних, на сторінці користувача — людина прочитала версію повідомлення з рядком про браузери (`privacy.KnowsBrowsers`). Відповідь — `trusted` у сесії й `browser_days` в `info`.

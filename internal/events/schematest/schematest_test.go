@@ -60,6 +60,9 @@ func TestSchema_EveryKindValidates(t *testing.T) {
 		events.WebSessionEnded:              {"app": "admin", "kind": "directory"},
 		events.BrowserLearned:               {"place": "portal"},
 		events.BrowserRemoved:               {"place": "console"},
+		events.ApprovalRequested:            {"id": "0123456789abcdef0123456789abcdef"},
+		events.ApprovalDecided:              {"id": "0123456789abcdef0123456789abcdef", "decision": "not_me", "by": "portal"},
+		events.ApprovalPaused:               {"until": "2026-10-19T10:15:00Z", "cause": "unanswered"},
 		events.ServerRequest:                {"action": "approved", "kind": "session", "by": "ipc"},
 		events.ConfigChanged:                {"origin": "console", "keys": []string{"ratelimit.ip.window", "upstream.ad.bind_password"}, "by": "a.admin", "changes": []map[string]any{{"key": "ratelimit.ip.window", "from": `"15m0s"`, "to": `"20m0s"`}, {"key": "upstream.ad.bind_password", "secret": true}}},
 		events.WebBlocked:                   {"app": "admin", "target": "account", "key": "alice", "until": "2026-10-19T10:15:00Z"},
@@ -123,6 +126,12 @@ func TestSchema_EveryKindValidates(t *testing.T) {
 		}
 		if kind == events.BrowserRemoved {
 			e.Reason = "idle"
+		}
+		if kind == events.ApprovalRequested {
+			e.Level = events.LevelLow
+		}
+		if kind == events.ApprovalPaused {
+			e.Level = events.LevelHigh
 		}
 		if kind == events.BreachedPasswordsFound {
 			e.Account = "" // names nobody

@@ -475,8 +475,10 @@ type appEditView struct {
 	AppTitle valueView
 	Group    *valueView
 	// Second is nil where no 2FA code is asked for: proxy.
+	// SecondLabel says what the application asks for while Second is on.
 	Second       *valueView
 	SecondFactor bool
+	SecondLabel  string
 	SecretInFile bool
 	// Passwords are the passwords an application that checks them itself
 	// takes; nil for any other application.
@@ -532,6 +534,10 @@ func (h *Handler) appEdit(w http.ResponseWriter, r *http.Request) {
 	h.editPage(w, p, &a, nil, nil, http.StatusOK)
 }
 
+// secondLabels are the texts of the second factor the file sets and the
+// console switches on and off, where it is not a 2FA code alone.
+var secondLabels = map[string]string{"approve": "capp.field.second_approve", "totp_or_approve": "capp.field.second_either"}
+
 // consoleValues are the values of an application of the console in the
 // form.
 func consoleValues(a *core.ConsoleApp) map[string]string {
@@ -574,6 +580,11 @@ func (h *Handler) editPageTyped(w http.ResponseWriter, base *panelPage, a *core.
 		if sent.SecondFactor != nil {
 			on = *sent.SecondFactor
 		}
+		label, ok := secondLabels[c.SecondFactor]
+		if !ok {
+			label = "capp.field.second"
+		}
+		p.SecondLabel = p.T(label)
 		v := valueView{Set: stored.SecondFactor != nil, Hint: p.T("capp.from_file")}
 		if v.Set {
 			v.Hint = p.T("capp.set_here", "value", p.yesNo(fileOn))

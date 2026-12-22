@@ -700,7 +700,12 @@ func (p *userPage) history(events []core.Event) {
 	for i := len(events) - 1; i >= 0; i-- {
 		e := events[i]
 		v := historyView{Text: historyText(cat, e), Who: p.T("user.history.system")}
-		if by, ok := e.Data["by"].(string); ok && by != "" {
+		if by, ok := e.Data["by"].(string); e.Event == "approval_decided" {
+			// The channel of the answer, not a person.
+			if by == "portal" && e.Account != "" {
+				v.Who, v.Account = e.Account, true
+			}
+		} else if ok && by != "" {
 			v.Who, v.Account = by, true
 		} else if userEvents[e.Event] && e.Account != "" {
 			v.Who, v.Account = e.Account, true

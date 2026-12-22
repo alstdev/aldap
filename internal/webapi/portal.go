@@ -220,6 +220,9 @@ type PortalAccount struct {
 	// access to applications (SPEC §34.3): set or coming, with the date
 	// and who gives access back.
 	Inactivity []PortalInactive `json:"inactivity,omitempty"`
+	// Approvals is how many requests to confirm a sign-in wait; absent
+	// when no application of the person asks for approval (SPEC §36.3).
+	Approvals *int `json:"approvals,omitempty"`
 }
 
 // PortalInactive is a lock for inactivity as the person sees it: Profile
@@ -334,6 +337,7 @@ type Portal interface {
 	// invalid.
 	PortalDetails(ctx context.Context, key, password, code string, fields map[string][]string, version *int64) error
 	PortalAppPasswords
+	PortalApprover
 	// PortalRestoreAccess gives the access of the signed-in person to the
 	// application profile back after a lock for inactivity, with a code
 	// of 2FA (SPEC §34.4): ErrRestoreByAdmin, ErrNoTOTP, ErrCode, or
@@ -822,6 +826,10 @@ func (s *Server) handlePortalAccount(w http.ResponseWriter, r *http.Request, c *
 		return
 	}
 	out.DirectoryPassword = c.sess.dirPassword
+	if out.Approvals, err = approvalsWaiting(p, c.sess); err != nil {
+		s.panelError(w, err)
+		return
+	}
 	if p := s.section(); p != nil && s.personalData(c.sess) {
 		priv, err := p.PortalPrivacy(r.Context(), c.sess.key)
 		if err != nil {

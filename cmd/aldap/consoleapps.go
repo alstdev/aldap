@@ -198,10 +198,12 @@ func profileEdit(p *config.Profile, e appstore.Edit) (config.ProfileEdit, error)
 		}
 		pe.Filter = &f
 	}
-	if e.SecondFactor != nil {
-		sf := "none"
+	// The console switches the second factor on and off; what an
+	// application asks for is set in the file and stays.
+	if e.SecondFactor != nil && *e.SecondFactor != p.AsksSecondFactor() {
+		sf := config.SecondFactorNone
 		if *e.SecondFactor {
-			sf = "totp"
+			sf = config.SecondFactorTOTP
 		}
 		pe.SecondFactor = &sf
 	}
@@ -509,7 +511,7 @@ func checkApp(file *config.Config, set consoleSet, a appstore.App, secrets secre
 		return badValue(err)
 	}
 	if a.SecondFactor && !mayAskCode(file, nil) {
-		return codeRefused("a 2FA code in server.mode = proxy needs a profile with second_factor = \"totp\" and a [[web.client]] with role = \"portal\" in the configuration file: people connect 2FA on the user page")
+		return codeRefused("a second factor in server.mode = proxy needs a profile with a second_factor and a [[web.client]] with role = \"portal\" in the configuration file: people connect 2FA on the user page")
 	}
 	if !slices.Contains(freeListen(file, set.apps, a.Name), a.Listen) {
 		return &webapi.FieldError{Field: "listen", Err: fmt.Errorf("%w: listen: %q is not a free address of [web.admin] console_listen", api.ErrBadRequest, a.Listen)}
@@ -887,7 +889,7 @@ func editOf(p *config.Profile, req webapi.EditRequest) (appstore.Edit, error) {
 			e.Group = &g
 		}
 	}
-	if req.SecondFactor != nil && *req.SecondFactor != (p.SecondFactor == "totp") {
+	if req.SecondFactor != nil && *req.SecondFactor != p.AsksSecondFactor() {
 		sf := *req.SecondFactor
 		e.SecondFactor = &sf
 	}
@@ -1080,8 +1082,9 @@ func (d *daemon) appConsole(name string) webapi.AppConsole {
 			out.Key, out.ReadOnly = permKey(file, editKey(name, p))
 		}
 		group, ok := appstore.GroupOf(p.Filter)
-		totp := p.SecondFactor == "totp"
-		out.File = &webapi.AppValues{Title: &p.Title, Group: &group, SecondFactor: &totp}
+		second := p.AsksSecondFactor()
+		out.File = &webapi.AppValues{Title: &p.Title, Group: &group, SecondFactor: &second}
+		out.SecondFactor = p.SecondFactor
 		if p.Auth == "local" {
 			// The passwords the application takes (SPEC §31.2, §31.9).
 			pw, app, age := passwordOf(p), appPasswordOf(p), seconds(p.AppPasswordMaxAge.D())

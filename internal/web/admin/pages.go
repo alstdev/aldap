@@ -33,6 +33,15 @@ type locksPage struct {
 	Guard      guardView
 	Form       lockForm
 	Suspects   []suspectView
+	// Approvals are the requests of people to confirm a sign-in; shown
+	// where an application asks for it or a request waits.
+	ShowApprovals bool
+	Approvals     []approvalView
+}
+
+// approvalView is a request of a person to confirm a sign-in.
+type approvalView struct {
+	ID, Account, App, Address, Until, ISO, Label string
 }
 
 // handSources set the locks made by hand: their reason was written by an
@@ -65,8 +74,18 @@ func (h *Handler) locksPage(w http.ResponseWriter, r *http.Request, base *panelP
 		h.refused(w, r, err)
 		return
 	}
-	p := locksPage{panelPage: base, ShowBlocks: true}
+	approvals, err := h.core.Approvals(r.Context(), base.who)
+	if err != nil {
+		h.refused(w, r, err)
+		return
+	}
+	p := locksPage{panelPage: base, ShowBlocks: true, ShowApprovals: guard.Approvals || len(approvals) != 0}
 	cat := p.Catalog()
+	for i := range approvals {
+		a := &approvals[i]
+		p.Approvals = append(p.Approvals, approvalView{ID: a.ID, Account: a.Account, App: a.Profile, Address: a.ClientIP,
+			Until: a.Expires.Local().Format("15:04:05"), ISO: ui.ISO(a.Expires), Label: p.T("locks.approvals.cancel_label", "name", a.Account, "app", a.Profile)})
+	}
 	p.Guard = guardOf(cat, guard, p.Now)
 	if form != nil {
 		p.Form = *form
@@ -121,7 +140,7 @@ var eventGroups = []struct {
 }{
 	{"", "events.show.all", nil},
 	{showSignins, "events.show.signins", nil}, // a selection of the sign-in history (signins.go)
-	{"blocks", "events.show.blocks", []string{"lock", "unlock", "local_block_set", "local_block_removed", "lockdown", "rate_limited", "tarpit"}},
+	{"blocks", "events.show.blocks", []string{"lock", "unlock", "local_block_set", "local_block_removed", "lockdown", "rate_limited", "tarpit", "approval_paused"}},
 	{"attacks", "events.show.attacks", []string{"attack_start", "attack_summary", "attack_end", "recon", "anomaly", "honeytoken"}},
 	{"passwords", "events.show.passwords", []string{"password_set", "password_changed", "password_removed", "password_captured", "password_link_created", "password_link_used",
 		"password_link_revoked", "totp_enrolled", "totp_reset", "totp_merged", "self_enrolled", "totp_self_enrolled", "console_password_set", "console_password_removed",
@@ -142,6 +161,9 @@ type eventRow struct {
 	// the address of the row; the labels name them for a screen reader.
 	PersonHref, PersonLabel   string
 	AddressHref, AddressLabel string
+	// RequireHref opens the card with «Require a change» after «This was
+	// not me»: the password is probably known to somebody else.
+	RequireHref, RequireLabel string
 }
 
 // eventsPage is the data of the page of events (SPEC §21.3, §38.5).

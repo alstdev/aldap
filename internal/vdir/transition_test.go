@@ -72,7 +72,7 @@ func TestTransition_Code(t *testing.T) {
 	for _, mode := range []string{config.PasswordMain, config.PasswordPerProfile, config.PasswordMainOrProfile} {
 		t.Run(mode, func(t *testing.T) {
 			f, fl, _ := pageFixture(t, func(p *config.Profile) {
-				p.Password, p.SecondFactor, p.TOTPReuseWindow = mode, secondFactorTOTP, config.Duration(10*time.Minute)
+				p.Password, p.SecondFactor, p.TOTPReuseWindow = mode, config.SecondFactorTOTP, config.Duration(10*time.Minute)
 			})
 			alice := f.key(t, "alice.adams")
 			for _, s := range []struct {
@@ -118,7 +118,7 @@ func TestTransition_Code(t *testing.T) {
 // directory, in its transition period either (SPEC §35.2).
 func TestTransition_OwnPage(t *testing.T) {
 	for _, mode := range []string{config.PasswordMain, config.PasswordMainOrProfile, config.PasswordPerProfile} {
-		f, _, fc := pageFixture(t, func(p *config.Profile) { p.Password, p.SecondFactor = mode, secondFactorTOTP })
+		f, _, fc := pageFixture(t, func(p *config.Profile) { p.Password, p.SecondFactor = mode, config.SecondFactorTOTP })
 		f.d.o.Local.DirectoryPage = func() bool { return false }
 		before := f.userBinds()
 		for _, pw := range []string{alicePW + "111111", alicePW + "@111111", alicePW} {

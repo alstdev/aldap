@@ -53,6 +53,10 @@ type accountPage struct {
 	Apps []appView
 	// Details are the values of the fields the person changes.
 	Details []detailView
+	// Approvals tells how many requests to confirm a sign-in wait; empty
+	// where no application asks for it. Waiting: at least one does.
+	Approvals string
+	Waiting   bool
 	// Privacy holds the data requests and the changes of the data; nil
 	// without the personal data section.
 	Privacy *privacyView
@@ -129,6 +133,12 @@ func (h *Handler) account(w http.ResponseWriter, r *http.Request) {
 	}
 	if acc.Privacy != nil {
 		p.privacy(acc.Privacy)
+	}
+	if n := acc.Approvals; n != nil {
+		p.Approvals, p.Waiting = p.T("portal.approvals.home.none"), *n > 0
+		if p.Waiting {
+			p.Approvals = p.N("portal.approvals.count", *n)
+		}
 	}
 	h.render.Render(w, http.StatusOK, "account", p)
 }

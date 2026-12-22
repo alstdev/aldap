@@ -720,6 +720,37 @@ Only Chromium is tested automatically (`make browser`). To check by hand in Fire
 release: sign in twice with a 2FA code; in the developer tools the store `keys` of the database has one
 record with the same `id` after both sign-ins; the copy of data of the person lists one browser.
 
+### Requests to confirm a sign-in
+
+SPEC §36.3. The page «Sign-in requests» (`/approve`) exists for people with an application whose
+`second_factor` is `approve` or `totp_or_approve`; the home page shows how many requests wait.
+
+- Every request has the application, the address the sign-in came from, the time and the buttons
+  «Confirm», «Decline» and «This was not me». Where people sign in on the server of the application, the
+  address is that of the server, and the page says so.
+- An answer is signed by the key of the browser and accepted only from the address of the sign-in to
+  the page. A session without a 2FA code sees no requests; the page offers to sign in again.
+- `<base_url>/approve#<id>` opens one request after the sign-in. The link confirms nothing by itself:
+  a mailbox often opens with the very password the attacker has.
+- **The list renews itself** while the page is open. The script loads the picture
+  `/approve/changed?seen=…` every 3 seconds: `204` when nothing changed, a picture of one pixel when the
+  list changed or the session ended, and then the page is opened again. The page has no `connect-src`,
+  and the script makes no requests of its own. None of these requests extends the session, so a page
+  left open is signed out after `session_idle`.
+- For 700 ms after such a renewal a press on a button does nothing: it was meant for the request that
+  stood there before.
+- Without scripts the page shows the requests and the button «Refresh»; an answer needs the script.
+- **Notifications of the browser** are shown only while the page is open and only after the person has
+  allowed them with the button of the page. They name the application, not the address. No push service
+  of a browser vendor is used. Browsers of phones do not show them (`new Notification()` needs a service
+  worker there), and in a tab that has been in the background for long the timers of the browser are
+  slow, so a notification may come late or after the request ended.
+
+`make browser` runs `TestBrowser_Approvals`, `TestBrowser_ApprovalNotifications` and
+`TestBrowser_ApprovalsWithoutScripts` in Chromium. To check by hand in Firefox and Safari before a
+release: open the page, sign in to the application, see the request appear within a few seconds,
+confirm it; then the same with «This was not me» and with a request that expires on the open page.
+
 ### What the script adds
 
 Each of these is in the page hidden and appears only when the script runs, so a page without the
@@ -1126,6 +1157,7 @@ State of the checks:
 | current Chromium, own entry (`standalone`) | the account page with the SSH keys and the details, adding a key with a refused code, a key that is not accepted and a key that is already added, the removal of a key, the change of the details, Back after a change, the same without the script; the check «The user changes it» in the forms of a field; both languages, both themes, widths 1280, 360 and 320 | passed |
 | current Chromium, session of the console | `make browser`: steps 10, 14 and 16 by a script, a refused signature, a cookie carried to another profile, a browser without IndexedDB | passed |
 | current Chromium, session of the user page | `make browser`: the cookie of every page, the signed password of an application, a double click, a cookie carried to another profile, no scripts, a browser without IndexedDB, with a faulty and with a silent one | passed |
+| current Chromium, requests to confirm a sign-in | `make browser`: a request that appears on the open page, the three answers, a second tab, a press right after a renewal, an expired request, the link with the identifier, notifications, no scripts | passed |
 | Chrome 109 | by hand | not checked: this version is not available where the project is built |
 | Firefox 115 | by hand | not checked: this version is not available where the project is built |
 | Safari 16 | by hand | not checked |

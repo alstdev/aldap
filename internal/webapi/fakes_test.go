@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"aldap/internal/api"
+	"aldap/internal/approve"
 	"aldap/internal/config"
 	"aldap/internal/diag"
 	"aldap/internal/directory"
@@ -316,6 +317,8 @@ type fakePanel struct {
 	mu    sync.Mutex
 	err   error
 	calls []string
+	// approvals are the requests to confirm a sign-in that wait.
+	approvals []api.Approval
 	// keys are the keys SetSettings reports as changed.
 	keys []string
 	// lastQuery and lastEvents keep the parsed queries.
@@ -449,6 +452,15 @@ func (p *fakePanel) Locks() []Lock {
 
 func (p *fakePanel) Unlock(target, key, scope, profile string) error {
 	return p.note("%s", strings.Join(slices.DeleteFunc([]string{"unlock", target, key, scope, profile}, func(s string) bool { return s == "" }), " "))
+}
+
+func (p *fakePanel) Approvals() []api.Approval {
+	_ = p.note("approvals")
+	return p.approvals
+}
+
+func (p *fakePanel) ApprovalCancel(id string) (api.Approval, error) {
+	return api.Approval{ID: id, Account: "alice.adams"}, p.note("approval-cancel %s", id)
 }
 
 func (p *fakePanel) Blocks() ([]api.Block, error) { return nil, p.note("blocks") }
@@ -778,6 +790,48 @@ type fakePortal struct {
 	addr   netip.Addr
 	// directoryPage is [web.portal] password = "directory".
 	directoryPage bool
+	// queue holds the requests to confirm a sign-in (nil: no application
+	// asks for approval); connected is when the 2FA of every account was
+	// connected.
+	queue     *approve.Queue
+	connected time.Time
+}
+
+// mayAnswer is the rule of the daemon: the code of the session was that of
+// the 2FA in force.
+func (p *fakePortal) mayAnswer(key string, since time.Time) bool {
+	u := p.users[key]
+	return u != nil && u.enrolled && !since.IsZero() && !since.Before(p.connected)
+}
+
+func (p *fakePortal) PortalApprovals(key string, since time.Time) (PortalApprovals, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	switch {
+	case p.down:
+		return PortalApprovals{}, api.ErrStoreLocked
+	case p.queue == nil:
+		return PortalApprovals{}, api.ErrNotFound
+	case !p.mayAnswer(key, since):
+		return PortalApprovals{}, nil
+	}
+	out := PortalApprovals{Coded: true}
+	for _, r := range p.queue.List(key) {
+		out.Requests = append(out.Requests, PortalApproval{ID: r.ID, Title: r.Profile, ClientIP: r.IP, Requested: r.At, Expires: r.Until})
+	}
+	return out, nil
+}
+
+func (p *fakePortal) PortalAnswer(key, id string, d approve.Decision, since time.Time) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.mayAnswer(key, since) {
+		return ErrCode
+	}
+	if _, err := p.queue.Decide(id, key, d, approve.ByPortal); err != nil {
+		return ErrApprovalGone
+	}
+	return nil
 }
 
 func newFakePortal(now func() time.Time) *fakePortal {

@@ -319,6 +319,8 @@ var commands = []command{
 	{name: "locks", summary: "active IP and account locks", flags: []string{"json"}, run: cmdLocks},
 	{name: "unlock", args: "<ip|account>", summary: "remove the locks of an IP address or an account (all, or one with --profile or --scope)", mutating: true, flags: []string{"account", "profile", "scope"}, min: 1, max: 1, run: cmdUnlock},
 	{name: "lock", args: "<ip|account>", summary: "lock an IP address or an account", mutating: true, flags: []string{"for", "reason", "account"}, min: 1, max: 1, run: cmdLock},
+	{name: "approval list", summary: "requests of people to confirm a sign-in that wait: account, application, address, until when", flags: []string{"json"}, run: cmdApprovalList},
+	{name: "approval cancel", args: "<id>", summary: "cancel a request to confirm a sign-in, so the sign-in is refused; only the person can approve it", mutating: true, min: 1, max: 1, run: cmdApprovalCancel},
 	{name: "blocks", summary: "ALDAP blocks (accounts blocked here in every profile)", flags: []string{"json"}, run: cmdBlocks},
 	{name: "user list", summary: "accounts of the directory copies: access state, own password, 2FA (vault mode)", flags: []string{"json"}, run: cmdUserList},
 	{name: "user show", args: "<account>", summary: "one account of the directory copies", flags: []string{"json"}, min: 1, max: 1, run: cmdUserShow},

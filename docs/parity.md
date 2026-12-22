@@ -48,6 +48,8 @@ or adds a row with the reason.
 | Remove a lock (all of a key, or one by scope and application) | 1 | `DELETE /v1/locks/{target}/{key}`, `DELETE /v1/web/admin/locks/{target}/{key}` | `POST /locks/remove` | `unlock` | — |
 | Lock an address or an account by hand | 2 | `POST /v1/locks`, `POST /v1/web/admin/locks` | `POST /locks/add` | `lock` | — |
 | Lockdown on and off | 2 | `POST /v1/lockdown`, `GET /v1/web/admin/guard`, `POST /v1/web/admin/lockdown` | `GET /locks`, `POST /locks/mode` | `lockdown`, `status` | — |
+| List the requests of people to confirm their own sign-ins that wait (SPEC §36.3) | 1 | `GET /v1/approvals`, `GET /v1/web/admin/approvals` | `GET /locks` | `approval list` | — |
+| Cancel such a request, so the sign-in is refused; no client approves one, only the person does (SPEC §36.3) | 1 | `POST /v1/approvals/{id}/cancel`, `POST /v1/web/admin/approvals/{id}/cancel` | `POST /locks/requests/cancel` | `approval cancel` | — |
 | Suspicious addresses and accounts (indicators) | 1 | `GET /v1/indicators`, `GET /v1/web/admin/indicators` | `GET /locks` | `indicators` | — |
 | List the ALDAP blocks | 1 | `GET /v1/blocks`, `GET /v1/web/admin/blocks` | `GET /users` | `blocks` | — |
 | Block an account here | 2 | `POST /v1/blocks`, `POST /v1/web/admin/users/{account}/block` | `POST /users/block` | `user block` | — |
@@ -203,5 +205,6 @@ have no such actions.
 | The notice: read and acknowledge | — | `GET /v1/web/portal/notice`, `POST /v1/web/portal/notice` | — | — | One's own account: the user page only |
 | One's own account, password, 2FA, keys and details | — | `GET /v1/web/portal/account`, `POST /v1/web/portal/password/set`, `POST /v1/web/portal/password/change`, `POST /v1/web/portal/totp/start`, `POST /v1/web/portal/totp/confirm`, `POST /v1/web/portal/totp/merged`, `POST /v1/web/portal/keys`, `POST /v1/web/portal/keys/remove`, `POST /v1/web/portal/details` | — | — | One's own account: the user page only |
 | One's own passwords of applications: create, set, revoke (SPEC §31.4) | — | `POST /v1/web/portal/app-passwords/generate`, `POST /v1/web/portal/app-passwords/set`, `POST /v1/web/portal/app-passwords/revoke` | — | — | One's own account: the user page only |
+| One's own sign-ins to applications that wait for a confirmation: confirm, decline, «This was not me» (SPEC §36.3) | — | `GET /v1/web/portal/approvals`, `POST /v1/web/portal/approvals/answer` | — | — | One's own account: the user page only |
 | One's own access to an application locked for inactivity: give it back with a 2FA code (SPEC §34.4) | — | `POST /v1/web/portal/restore-access` | — | — | One's own account: the user page only |
 | One's own data requests and the copy of data | — | `POST /v1/web/portal/requests`, `GET /v1/web/portal/requests/{id}`, `POST /v1/web/portal/requests/{id}/copy` | — | — | One's own account: the user page only |

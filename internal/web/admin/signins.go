@@ -154,6 +154,9 @@ func rowLinks(p *panelPage, v *eventRow, e core.Event) {
 	if e.Account != "" {
 		v.PersonHref, v.PersonLabel = signinsHref(hiddenField{Name: "account", Value: e.Account}), p.T("events.row.person_label", "name", e.Account)
 	}
+	if decisionOf(e) == decisionNotMe && e.Account != "" && p.Vault() && p.Operator() {
+		v.RequireHref, v.RequireLabel = requireHref(cardHref(e.Account), core.AgeKindMain, ""), p.T("events.row.require_label", "name", e.Account)
+	}
 	if v.Address != "" && addressLooksValid(v.Address) {
 		v.AddressHref, v.AddressLabel = signinsHref(hiddenField{Name: "address", Value: v.Address}), p.T("events.row.address_label", "address", v.Address)
 	}

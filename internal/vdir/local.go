@@ -133,9 +133,6 @@ const (
 	viaDirectory = "directory"
 )
 
-// Values of profile.<name>.second_factor.
-const secondFactorTOTP = "totp"
-
 // unavailable is the answer while the own passwords cannot be checked.
 func unavailable() listener.Result {
 	return listener.Result{Code: ldap.LDAPResultUnavailable, Diagnostic: "temporarily unavailable"}
@@ -248,16 +245,16 @@ func (d *Directory) localState(b *bindCtx, u *replicaUser, password []byte) (ups
 	}
 	lp := d.o.Local.Passwords
 	key := u.acct.Key()
-	withTOTP := d.rules.SecondFactor == secondFactorTOTP
-	if withTOTP {
+	second := d.asksSecond()
+	if second {
 		enrolled, err := lp.TOTPEnrolled(key)
 		if err != nil {
 			return "", err
 		}
 		if !enrolled {
-			return upstream.ReasonTOTPNotEnrolled, nil
+			return d.notEnrolled(), nil
 		}
-		if _, _, ok := totp.SplitPassword(password); !ok {
+		if _, _, ok := totp.SplitPassword(password); !ok && !d.asksPerson() {
 			return "", nil // a wrong code: refused under the account
 		}
 	}
@@ -271,7 +268,7 @@ func (d *Directory) localState(b *bindCtx, u *replicaUser, password []byte) (ups
 			switch {
 			case hasApp:
 				return d.ageState(key, false, true), nil
-			case d.fromDirectory(withTOTP):
+			case d.fromDirectory(second):
 				return "", nil // checked in the directory (SPEC §35.7)
 			}
 			return upstream.ReasonNoAppPassword, nil
@@ -284,7 +281,7 @@ func (d *Directory) localState(b *bindCtx, u *replicaUser, password []byte) (ups
 	if has || hasApp {
 		return d.ageState(key, has, hasApp), nil
 	}
-	if d.mainFromDirectory(u, withTOTP) {
+	if d.mainFromDirectory(u, second) {
 		return "", nil // checked in the directory (SPEC §18.2, §26.3, §35.7)
 	}
 	return upstream.ReasonNoLocalPassword, nil
@@ -412,16 +409,32 @@ func (d *Directory) readingHashes() int {
 	return 1
 }
 
+// reading is one own password the string of a bind may stand for: with
+// the code after it ("" for none), and whether the password itself ends
+// with the separator of the code.
+type reading struct {
+	pw        []byte
+	code      string
+	separator bool
+}
+
 // readings are the own passwords the string of a bind may stand for
-// (SPEC §35.3): in a profile with 2FA, without the code, both without and
-// with a separator at the end; else the string itself.
-func (d *Directory) readings(password []byte) [][]byte {
-	if d.rules.SecondFactor == secondFactorTOTP {
-		if p, _, ok := totp.SplitPassword(password); ok {
-			return totp.Readings(p)
+// (SPEC §35.3, §36.1): in a profile that takes a code, without the code,
+// both without and with a separator at the end; the string itself where a
+// code is not required.
+func (d *Directory) readings(password []byte) []reading {
+	var out []reading
+	if config.TakesCode(d.rules.SecondFactor) {
+		if p, code, ok := totp.SplitPassword(password); ok {
+			for i, pw := range totp.Readings(p) {
+				out = append(out, reading{pw: pw, code: code, separator: i > 0})
+			}
+			if !d.asksPerson() {
+				return out
+			}
 		}
 	}
-	return [][]byte{password}
+	return append(out, reading{pw: password})
 }
 
 // directoryFallback checks the password of an account without an own
@@ -439,21 +452,15 @@ func (d *Directory) directoryFallback(ctx context.Context, b *bindCtx, u *replic
 	return d.captureBind(ctx, b, u, password)
 }
 
-// localPassword checks the own password of a resolved account and, with
-// second_factor = "totp", the code after it (SPEC §19.3). The password is
-// checked before the code: a wrong password does not spend a code. A
-// password that ends with the separator of the code is read without it,
-// then with it (SPEC §35.3), as one attempt; every refusal costs the
-// hashes of both readings.
+// localPassword checks the own password of a resolved account and then its
+// second factor: the code after the password (SPEC §19.3), or the answer of
+// the person (SPEC §36.1). The password is checked first: a wrong one
+// spends no code and asks nobody. A string may be read several ways
+// (readings), as one attempt; every refusal costs the hashes of all.
 func (d *Directory) localPassword(ctx context.Context, b *bindCtx, u *replicaUser, password []byte) listener.Result {
-	lp := d.o.Local.Passwords
-	key := u.acct.Key()
-	code := ""
-	withTOTP := d.rules.SecondFactor == secondFactorTOTP
-	if withTOTP {
-		var res listener.Result
-		var done bool
-		if code, res, done = d.typedCode(ctx, b, u, password); done {
+	second := d.asksSecond()
+	if second {
+		if res, done := d.typedSecond(ctx, b, u, password); done {
 			return res
 		}
 	}
@@ -461,7 +468,7 @@ func (d *Directory) localPassword(ctx context.Context, b *bindCtx, u *replicaUse
 	switch {
 	case done:
 		return res
-	case m.out == vault.NoPassword && !withTOTP && d.mainFromDirectory(u, false):
+	case m.out == vault.NoPassword && !second && d.mainFromDirectory(u, false):
 		return d.directoryFallback(ctx, b, u, password)
 	case m.out == vault.NoPassword:
 		return d.localRefuse(ctx, b, password, upstream.ReasonNoLocalPassword)
@@ -469,73 +476,95 @@ func (d *Directory) localPassword(ctx context.Context, b *bindCtx, u *replicaUse
 		b.reason = upstream.ReasonInvalidPassword
 		return invalidCredentials
 	}
-	if withTOTP {
-		if res, done := d.checkCode(b, key, password, code); done {
-			// A wrong code after the first reading must not answer sooner
-			// than a wrong password after both.
-			for range m.unread * d.readingHashes() {
-				if err := lp.Dummy(ctx, password); err != nil {
-					return d.localError(b, err)
-				}
-			}
-			return res
+	if second {
+		if res := d.localSecond(ctx, b, u, password, m); res != nil {
+			return *res
 		}
 	}
-	res = d.localAccepted(b, u, m.which, m.pw)
+	res = d.localAccepted(b, u, m.which)
+	if res.Code == ldap.LDAPResultSuccess && b.approval == "" {
+		d.passwordSeen(u, m.which, m.pw)
+	}
 	if res.Code == ldap.LDAPResultSuccess && m.separator && d.o.Local.EndsWithSeparator != nil {
-		d.o.Local.EndsWithSeparator(key, u.acct.Name(), passwordKind(m.which, d.rules.Name))
+		d.o.Local.EndsWithSeparator(u.acct.Key(), u.acct.Name(), passwordKind(m.which, d.rules.Name))
 	}
 	return res
 }
 
-// typedCode returns the code at the end of the string of a profile with
-// second_factor = "totp"; done with res is a final answer: no 2FA, no
-// code, or an account that signs in with the password of the directory in
-// the transition period (SPEC §35.7).
-func (d *Directory) typedCode(ctx context.Context, b *bindCtx, u *replicaUser, password []byte) (code string, res listener.Result, done bool) {
+// localSecond checks the second factor of a bind whose own password
+// matched: its code, or the answer of the person where the string had
+// none; nil when the sign-in may go on.
+func (d *Directory) localSecond(ctx context.Context, b *bindCtx, u *replicaUser, password []byte, m match) *listener.Result {
+	key := u.acct.Key()
+	if m.code == "" {
+		if res := d.refuseStale(b, key, m.which); res != nil {
+			return res // nobody is asked about a sign-in that is refused anyway
+		}
+		// What is checked about the password is checked while it is here.
+		d.passwordSeen(u, m.which, m.pw)
+		return d.approval(ctx, b, password, key, u.acct.Name())
+	}
+	res, done := d.checkCode(b, key, password, m.code)
+	if !done {
+		return nil
+	}
+	// A wrong code after the first reading must not answer sooner than a
+	// wrong password after all of them.
+	for range m.unread * d.readingHashes() {
+		if err := d.o.Local.Passwords.Dummy(ctx, password); err != nil {
+			res = d.localError(b, err)
+			break
+		}
+	}
+	return &res
+}
+
+// typedSecond looks at the string of a profile with a second factor before
+// any hash; done with res is a final answer: no 2FA, no code where one is
+// required, or an account that signs in with the password of the directory
+// in the transition period (SPEC §35.7).
+func (d *Directory) typedSecond(ctx context.Context, b *bindCtx, u *replicaUser, password []byte) (res listener.Result, done bool) {
 	key := u.acct.Key()
 	enrolled, err := d.o.Local.Passwords.TOTPEnrolled(key)
 	if err != nil {
-		return "", d.localError(b, err), true
+		return d.localError(b, err), true
 	}
 	if !enrolled {
 		// Also in the transition period: a profile with 2FA never accepts a
-		// bind without a code.
-		return "", d.localRefuse(ctx, b, password, upstream.ReasonTOTPNotEnrolled), true
+		// bind without it.
+		return d.localRefuse(ctx, b, password, d.notEnrolled()), true
 	}
-	_, code, ok := totp.SplitPassword(password)
-	if !ok {
-		return "", d.localRefuse(ctx, b, password, upstream.ReasonTOTPInvalid), true
+	if _, _, ok := totp.SplitPassword(password); !ok && !d.asksPerson() {
+		return d.localRefuse(ctx, b, password, upstream.ReasonTOTPInvalid), true
 	}
 	if d.fromDirectory(true) {
 		switch lacks, err := d.lacksPassword(key); {
 		case err != nil:
-			return "", d.localError(b, err), true
+			return d.localError(b, err), true
 		case lacks:
-			return "", d.codeFallback(ctx, b, u, password), true
+			return d.secondFallback(ctx, b, u, password), true
 		}
 	}
-	return code, listener.Result{}, false
+	return listener.Result{}, false
 }
 
-// match is what the readings of a password came to: the outcome and the
-// password that gave it, which password of the account it was, whether it
-// ends with the separator of the code, and how many readings were left.
+// match is what the readings of a password came to: the reading that gave
+// the outcome, which password of the account it was, and how many readings
+// were left.
 type match struct {
-	pw        []byte
-	out       vault.Outcome
-	which     string
-	separator bool
-	unread    int
+	reading
+	out    vault.Outcome
+	which  string
+	unread int
 }
 
 // checkReadings checks the readings of password in turn, up to the first
 // that is not refused as wrong; done with res is a final answer.
 func (d *Directory) checkReadings(ctx context.Context, b *bindCtx, u *replicaUser, password []byte) (m match, res listener.Result, done bool) {
 	readings := d.readings(password)
-	for i, pw := range readings {
-		m = match{pw: pw, separator: i > 0, unread: len(readings) - i - 1}
-		if m.out, m.which, res, done = d.checkPassword(ctx, b, u, pw, password); done || m.out != vault.Wrong {
+	for i, r := range readings {
+		m = match{reading: r, unread: len(readings) - i - 1}
+		if m.out, m.which, res, done = d.checkPassword(ctx, b, u, r.pw, password); done || m.out != vault.Wrong {
 			break
 		}
 	}
@@ -555,16 +584,10 @@ func passwordKind(which, profile string) string {
 // state read before the hash is looked at again, then the activity is
 // recorded and the password is handed to SignedIn, which compares it with
 // the list of breached passwords (SPEC §31.9).
-func (d *Directory) localAccepted(b *bindCtx, u *replicaUser, which string, pw []byte) listener.Result {
+func (d *Directory) localAccepted(b *bindCtx, u *replicaUser, which string) listener.Result {
 	key := u.acct.Key()
-	kind := passwordKind(which, d.rules.Name)
-	if r := d.stale(key, kind); r != "" {
-		// The state was read before the hash: the age ended or a change
-		// was asked for since, or the profile takes either password and
-		// this one is refused. The guard counts it as an expired one:
-		// the account is not locked.
-		b.password, b.reason, b.guardReason = which, r, upstream.ReasonPasswordExpired
-		return invalidCredentials
+	if res := d.refuseStale(b, key, which); res != nil {
+		return *res
 	}
 	b.upstreamDN, b.via = u.up, viaLocal
 	if d.o.Local.Activity != nil {
@@ -573,10 +596,28 @@ func (d *Directory) localAccepted(b *bindCtx, u *replicaUser, which string, pw [
 	if which == vault.PasswordApp {
 		d.o.Local.Passwords.TouchApp(key, d.rules.Name)
 	}
-	if d.o.Local.SignedIn != nil {
-		d.o.Local.SignedIn(key, u.acct.Name(), kind, pw)
-	}
 	return listener.Success
+}
+
+// passwordSeen hands over an own password that was right.
+func (d *Directory) passwordSeen(u *replicaUser, which string, pw []byte) {
+	if d.o.Local.SignedIn != nil {
+		d.o.Local.SignedIn(u.acct.Key(), u.acct.Name(), passwordKind(which, d.rules.Name), pw)
+	}
+}
+
+// refuseStale refuses a password that matched but is past its age or must
+// be changed. The state was read before the hash: the age ended or a
+// change was asked for since, or the profile takes either password and
+// this one is refused. The guard counts it as an expired one: the account
+// is not locked.
+func (d *Directory) refuseStale(b *bindCtx, key, which string) *listener.Result {
+	r := d.stale(key, passwordKind(which, d.rules.Name))
+	if r == "" {
+		return nil
+	}
+	b.password, b.reason, b.guardReason = which, r, upstream.ReasonPasswordExpired
+	return refusal()
 }
 
 // checkPassword checks pw against the passwords the profile takes (SPEC
@@ -586,7 +627,7 @@ func (d *Directory) localAccepted(b *bindCtx, u *replicaUser, which string, pw [
 func (d *Directory) checkPassword(ctx context.Context, b *bindCtx, u *replicaUser, pw, password []byte) (out vault.Outcome, which string, res listener.Result, done bool) {
 	lp := d.o.Local.Passwords
 	key := u.acct.Key()
-	withTOTP := d.rules.SecondFactor == secondFactorTOTP
+	second := d.asksSecond()
 	switch d.rules.Password {
 	case config.PasswordPerProfile:
 		b.password = vault.PasswordApp
@@ -594,7 +635,7 @@ func (d *Directory) checkPassword(ctx context.Context, b *bindCtx, u *replicaUse
 		switch {
 		case err != nil:
 			return out, "", d.localError(b, err), true
-		case out == vault.NoPassword && d.fromDirectory(withTOTP) && !withTOTP:
+		case out == vault.NoPassword && d.fromDirectory(second) && !second:
 			b.password = ""
 			return out, "", listener.Result{}, false // checked in the directory (SPEC §35.7)
 		case out == vault.NoPassword:
@@ -610,9 +651,9 @@ func (d *Directory) checkPassword(ctx context.Context, b *bindCtx, u *replicaUse
 		case app == vault.OK && main != vault.OK:
 			b.password = vault.PasswordApp
 			return vault.OK, vault.PasswordApp, listener.Result{}, false
-		case main == vault.NoPassword && app == vault.Wrong && !d.mainFromDirectory(u, withTOTP):
+		case main == vault.NoPassword && app == vault.Wrong && !d.mainFromDirectory(u, second):
 			return vault.Wrong, "", listener.Result{}, false // the password of the application was wrong
-		case main == vault.NoPassword && app == vault.NoPassword && !d.mainFromDirectory(u, withTOTP):
+		case main == vault.NoPassword && app == vault.NoPassword && !d.mainFromDirectory(u, second):
 			// Both hashes were spent: nothing more is computed.
 			b.reason = upstream.ReasonNoLocalPassword
 			return main, "", invalidCredentials, true
@@ -635,7 +676,7 @@ func (d *Directory) checkCode(b *bindCtx, key string, password []byte, code stri
 	ok, err := d.o.Local.Passwords.CheckTOTPReuse(key, d.rules.Name+"\x00"+b.ip, password, code, d.rules.TOTPReuseWindow)
 	switch {
 	case errors.Is(err, vault.ErrNotFound):
-		b.reason = upstream.ReasonTOTPNotEnrolled // reset meanwhile
+		b.reason = d.notEnrolled() // reset meanwhile
 		return invalidCredentials, true
 	case err != nil:
 		return d.localError(b, err), true
@@ -648,9 +689,9 @@ func (d *Directory) checkCode(b *bindCtx, key string, password []byte, code stri
 
 // mainFromDirectory reports whether an account without an own password
 // is checked in the directory: the transition period or the capture of
-// a moved account (SPEC §18.2, §26.3), which takes no 2FA code.
-func (d *Directory) mainFromDirectory(u *replicaUser, withTOTP bool) bool {
-	return d.fromDirectory(withTOTP) || !withTOTP && d.capturing(u)
+// a moved account (SPEC §18.2, §26.3), which takes no second factor.
+func (d *Directory) mainFromDirectory(u *replicaUser, second bool) bool {
+	return d.fromDirectory(second) || !second && d.capturing(u)
 }
 
 // fromDirectory reports whether an account without the password the
@@ -658,9 +699,9 @@ func (d *Directory) mainFromDirectory(u *replicaUser, withTOTP bool) bool {
 // transition period, in a profile with 2FA or with passwords of
 // applications alone only where the user page takes the password of the
 // directory with a code (SPEC §18.2, §31.2, §35.7).
-func (d *Directory) fromDirectory(withTOTP bool) bool {
+func (d *Directory) fromDirectory(second bool) bool {
 	page := d.o.Local.DirectoryPage
-	return d.inTransition() && (!withTOTP && d.rules.Password != config.PasswordPerProfile || page != nil && page())
+	return d.inTransition() && (!second && d.rules.Password != config.PasswordPerProfile || page != nil && page())
 }
 
 // lacksPassword reports whether the account has none of the passwords the
@@ -679,16 +720,17 @@ func (d *Directory) lacksPassword(key string) (bool, error) {
 	return err == nil && !has, err
 }
 
-// codeFallback checks an account without the password a profile with 2FA
+// secondFallback checks an account without the password a profile with 2FA
 // takes in the transition period (SPEC §35.7): the code first, so a wrong
 // one never reaches the directory, then the password with one bind, then
-// the code is used up. The code opens nothing a second time: the window
-// of totp_reuse_window would keep a value derived from the password.
-func (d *Directory) codeFallback(ctx context.Context, b *bindCtx, u *replicaUser, password []byte) listener.Result {
+// the code is used up or, without one, the person is asked (SPEC §36.1).
+// The code opens nothing a second time: the window of totp_reuse_window
+// would keep a value derived from the password.
+func (d *Directory) secondFallback(ctx context.Context, b *bindCtx, u *replicaUser, password []byte) listener.Result {
 	if d.o.Codes == nil {
 		return d.localRefuse(ctx, b, password, upstream.ReasonNoLocalPassword)
 	}
-	pw, code, res := d.checkCodeFirst(b, u.acct.Key(), password)
+	pw, next, res := d.checkSecondFirst(b, u, password)
 	switch {
 	case res != nil && res.Code == ldap.LDAPResultInvalidCredentials:
 		return d.localRefuse(ctx, b, password, b.reason)
@@ -698,7 +740,12 @@ func (d *Directory) codeFallback(ctx context.Context, b *bindCtx, u *replicaUser
 	if got := d.directoryFallback(ctx, b, u, pw); got.Code != ldap.LDAPResultSuccess {
 		return got
 	}
-	if res := d.useCode(b, code); res != nil {
+	if next.ask {
+		res = d.approval(ctx, b, password, next.key, next.account)
+	} else {
+		res = d.useCode(b, *next.code)
+	}
+	if res != nil {
 		return *res
 	}
 	return listener.Success

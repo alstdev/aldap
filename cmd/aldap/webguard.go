@@ -65,6 +65,7 @@ func (c *controller) Guard() webapi.Guard {
 			g.LearningUntil = &until
 		}
 	}
+	g.Approvals = d.asksApproval()
 	return g
 }
 

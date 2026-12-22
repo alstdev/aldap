@@ -138,6 +138,17 @@ the last 30 days. The purpose is the protection of sign-ins, the ground is the l
 - Where the section does not work (`proxy` without a profile that checks a 2FA code, no `[store]`) no
   browser is recorded and the line is not shown.
 
+## Confirmation of sign-ins
+
+SPEC §36.4. While an application has `second_factor = "approve"` or `"totp_or_approve"`, the notice, the
+register of processing and its terms name the confirmation: the account, the application, the address
+and the time of the sign-in, the decision and where it was made. The purpose is the protection of
+sign-ins. A request is kept only in memory until it ends; its result stays in the events and, as the
+reason of a refused sign-in, in the sign-in history, for their terms.
+
+**Turning it on for the first application, or off for the last one, puts the published notice out of
+date**: publish the next one on the page «Personal data».
+
 ## Data breaches
 
 Every breach of the security of personal data is recorded in the journal, also one that needs

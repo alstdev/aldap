@@ -117,6 +117,10 @@ type fakeCore struct {
 	privacy *core.PortalPrivacy
 	// code is the 2FA code of the last sign-in form.
 	code string
+	// approvals are the requests to confirm a sign-in (nil: no application
+	// of the account asks for it); answers what the person answered.
+	approvals *core.PortalApprovals
+	answers   []string
 	// calls lists the calls in order: "name arg"; callers their callers.
 	calls   []string
 	callers []core.Caller
@@ -1155,4 +1159,50 @@ func (f *fakeCore) causeOf() string {
 		return ""
 	}
 	return f.cause
+}
+
+// PortalApprovals of the fake: the requests of the test.
+func (f *fakeCore) PortalApprovals(_ context.Context, who core.Caller) (core.PortalApprovals, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.note(who, "approvals"); err != nil {
+		return core.PortalApprovals{}, err
+	}
+	if err := f.signedInStep(who); err != nil {
+		return core.PortalApprovals{}, err
+	}
+	if f.approvals == nil {
+		return core.PortalApprovals{}, coreError(http.StatusNotFound, "not_found")
+	}
+	out := *f.approvals
+	out.Requests = slices.Clone(out.Requests)
+	if !out.Coded {
+		out.Requests = nil
+	}
+	return out, nil
+}
+
+// PortalAnswer of the fake: the first answer to a request ends it.
+func (f *fakeCore) PortalAnswer(_ context.Context, who core.Caller, id, answer string, sign core.ActionProof) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.note(who, "answer "+answer); err != nil {
+		return err
+	}
+	if err := f.signedInStep(who); err != nil {
+		return err
+	}
+	if f.approvals == nil || !f.approvals.Coded {
+		return coreError(http.StatusForbidden, "session_without_code")
+	}
+	if err := f.checkSign(sign); err != nil {
+		return err
+	}
+	i := slices.IndexFunc(f.approvals.Requests, func(a core.PortalApproval) bool { return a.ID == id })
+	if i < 0 {
+		return coreError(http.StatusConflict, "approval_gone")
+	}
+	f.approvals.Requests = slices.Delete(slices.Clone(f.approvals.Requests), i, i+1)
+	f.answers = append(f.answers, answer+":"+id)
+	return nil
 }

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"aldap/internal/api"
+	"aldap/internal/approve"
 	"aldap/internal/appstore"
 	"aldap/internal/browsers"
 	"aldap/internal/cfgstore"
@@ -155,6 +156,9 @@ type vaultState struct {
 	// browsers are the trusted browsers of people (SPEC §39.2).
 	browsers *browsers.Service
 
+	// approvals are the sign-ins that wait for the person (SPEC §36).
+	approvals *approve.Queue
+
 	// activity keeps the marks of activity of the accounts (SPEC §32.3).
 	activity *dirstate.Activity
 	// inactive keeps the lock for inactivity (SPEC §34; nil outside vault
@@ -212,6 +216,7 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 	v.plog = privacy.NewLog(st, vaultClock)
 	v.activity = dirstate.NewActivity(st, vaultClock)
 	v.browsers = browsers.New(st, ev, vaultClock)
+	v.approvals = approve.New(approve.Options{Events: ev, Now: vaultClock})
 	v.inactive, v.inactiveKick = newInactive(cfg, st)
 	v.apps = appstore.New(st, appstore.Options{Now: vaultClock})
 	v.cfgs = cfgstore.New(st)
@@ -733,6 +738,7 @@ func (v *vaultState) commit(cfg *config.Config, log *slog.Logger) {
 	v.configureInactive(cfg)
 	v.configureSignins(cfg)
 	v.configureBrowsers(cfg)
+	v.configureApprovals(cfg)
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if !reflect.DeepEqual(v.cfg.Key, cfg.Store.Key) {
@@ -786,6 +792,7 @@ func (v *vaultState) backup(ctx context.Context, w io.Writer) error {
 
 // close stops the Keyholder loop and closes the store.
 func (v *vaultState) close() {
+	v.approvals.Close()
 	v.cancel()
 	v.wg.Wait()
 	if err := v.st.Close(); err != nil {
@@ -818,6 +825,7 @@ func (d *daemon) withStore(name string, p *config.Profile, o vdir.Options) vdir.
 			// A user moved from the server of [migration] is checked there
 			// until migration.capture_until (SPEC §26.3).
 			o.Access = &vdir.AccessOptions{Own: true, Keys: ownKeys}
+			o.Approvals = d.approvalsOf(p)
 			o.Local = &vdir.LocalOptions{Passwords: v.pw, Transition: func() time.Time { return time.Time{} }, Capture: d.capturer(), Change: d.passwordChanger(),
 				Activity: func(key string) { v.touch(key, false) }, Expired: v.passwordExpired, MustChange: v.passwordRequired,
 				SignedIn: v.signedIn, EndsWithSeparator: v.endsWithSeparator, Shadow: v.shadowAge(name, p.Password)}
@@ -833,9 +841,10 @@ func (d *daemon) withStore(name string, p *config.Profile, o vdir.Options) vdir.
 			// disabled accounts stay in the copy.
 			o.Access = &vdir.AccessOptions{RespectLockout: d.cfg.Directory.RespectLockout, IncludeDisabled: true, Lost: v.lostReason}
 		}
-		if p.SecondFactor == "totp" {
+		if p.AsksSecondFactor() {
 			o.Codes = v.twofa
 		}
+		o.Approvals = d.approvalsOf(p)
 		if v.pw != nil && p.Auth == "local" {
 			o.Local = &vdir.LocalOptions{Passwords: v.pw, Transition: func() time.Time { return v.transitionUntil(name, p) }, DirectoryPage: v.directoryPage,
 				Activity: func(key string) { v.touch(key, false) }, Expired: v.passwordExpired, MustChange: v.passwordRequired,

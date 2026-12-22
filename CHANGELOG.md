@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.71.0]
+- Stage 37c: people confirm their own sign-ins to applications (SPEC §36). `second_factor = "approve"`: after the right password ALDAP answers the application only when the person has confirmed the sign-in on the user page; without an answer in time it is refused. `"totp_or_approve"`: a password with a 2FA code gets in at once, one without makes a request. For `auth = "local"` and `"upstream"`, in `vault`, `standalone` and `proxy` with `[store]`. Profiles without the new values do not change.
+- The user page has «Sign-in requests»: the application, the address, the time and «Confirm», «Decline», «This was not me». The list renews itself while the page is open, and the browser may show notifications then. An answer needs a sign-in to the page with a 2FA code, the key of that browser and the address of that sign-in.
+- New section `[approve]` (`timeout`, `unanswered_limit`, `denied_limit`, `pause`) and `profile.<name>.approve_timeout`. **The term must be shorter than the application waits for an answer.** At most three requests of a person wait; five without an answer or three declined in a row stop the requests for 15 minutes.
+- Administrators see the requests that wait and cancel them: on the page «Locks» of the console, with `aldapctl approval list` and `approval cancel`, and with `GET /v1/approvals`. Nobody but the person confirms a sign-in.
+- «This was not me» is an event of level `high` with a notification; from the event an administrator requires a new password. New events `approval_requested`, `approval_decided` and `approval_paused`; the last two are default events of notification channels, without the account and the address.
+- The data processing notice and the register of processing name the confirmation. **Turning it on for the first application puts the published notice out of date: publish the next version.**
+
 ## [0.70.0]
 - Stage 37b: trusted browsers, the learning mode (SPEC §39.2). ALDAP records the browsers people sign in from to the user page and the admin console with the password and a 2FA code, to protect sign-ins later. Nothing changes for people: the password and the code are asked as before, and nothing is refused. New section `[trusted_browsers]` (`portal`, `console`, `max_per_account`, `idle`), on by default as `learn`; `off` turns it off.
 - The data processing notice, the register of processing and the copy of data name the browsers (SPEC §39.10). **After the update the published notice is out of date: publish the next version.** Until a person has read it, no browser of the user page is recorded. The sign-in page of the console tells about it under the form.

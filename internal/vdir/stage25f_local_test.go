@@ -84,7 +84,7 @@ func (f *fixture) bindFrom(ip, name, pw string) (res listener.Result, failed, bl
 // accepted at once.
 func TestStage25f_LocalStateRepeat(t *testing.T) {
 	const code = "123456"
-	totpProfile := func(p *config.Profile) { p.SecondFactor = secondFactorTOTP }
+	totpProfile := func(p *config.Profile) { p.SecondFactor = config.SecondFactorTOTP }
 	tests := []struct {
 		name    string
 		profile func(p *config.Profile)

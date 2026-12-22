@@ -348,6 +348,13 @@ func TestMatches_LevelsAndAliases(t *testing.T) {
 		{"session of the user page ended", []string{"web_session_ended"}, "low", events.Event{Event: events.WebSessionEnded, Level: events.LevelHigh, Reason: "old_cookie", Data: map[string]any{"app": "portal", "kind": "user"}}, true},
 		{"console session expired", []string{"web_session_ended"}, "low", events.Event{Event: events.WebSessionEnded, Level: events.LevelLow, Reason: "proof_expired"}, false},
 		{"console session medium", []string{"web_session_ended"}, "low", events.Event{Event: events.WebSessionEnded, Level: events.LevelMedium, Reason: "proof_expired"}, false},
+		// A sign-in the person confirms, declines or leaves without an
+		// answer is an everyday event; «This was not me» is told, and so
+		// is a pause (SPEC §36.2).
+		{"sign-in confirmed", []string{"approval_decided"}, "low", events.Event{Event: events.ApprovalDecided, Level: events.LevelLow, Data: map[string]any{"decision": "approved"}}, false},
+		{"sign-in declined", []string{"approval_decided"}, "low", events.Event{Event: events.ApprovalDecided, Level: events.LevelMedium, Data: map[string]any{"decision": "denied"}}, false},
+		{"not me", []string{"approval_decided"}, "low", events.Event{Event: events.ApprovalDecided, Level: events.LevelHigh, Data: map[string]any{"decision": "not_me"}}, true},
+		{"requests paused", []string{"approval_paused"}, "low", events.Event{Event: events.ApprovalPaused, Level: events.LevelHigh, Data: map[string]any{"cause": "denied"}}, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

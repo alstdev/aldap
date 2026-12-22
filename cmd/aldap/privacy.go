@@ -322,6 +322,7 @@ func (c *controller) privacyBasis(_ context.Context) (privacy.Basis, error) {
 	b.Notifiers = notifiersOf(d.cfg)
 	b.InactivityNotifiers = inactivityNotifiersOf(d.cfg)
 	b.InactivityLock = v.inactive.On()
+	b.Approvals = d.asksApproval()
 	for _, ca := range d.copyAccounts() {
 		if (ca.local || ca.codes) && d.portalAllowed(v, &ca.acct) {
 			b.People++

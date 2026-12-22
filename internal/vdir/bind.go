@@ -40,9 +40,8 @@ func (d *Directory) Bind(ctx context.Context, c *listener.Conn, name string, pas
 	pwHash := d.guardHash(name, password)
 	b := &bindCtx{conn: c, name: name, start: start, ip: ip, key: acct, pwHash: pwHash}
 	v := d.o.Guard.PreBind(ip, acct, pwHash)
-	if v.Done != nil {
-		defer v.Done()
-	}
+	b.slot = v.Done
+	defer b.freeSlot()
 	if v.Wait > 0 {
 		d.o.Sleep(ctx, v.Wait)
 	}
@@ -75,19 +74,20 @@ func (d *Directory) Bind(ctx context.Context, c *listener.Conn, name string, pas
 	if b.kind == listener.BindClient && d.o.ClientBinds != nil {
 		d.o.ClientBinds.ClientBind(d.rules.Name, ok, d.now())
 	}
-	elapsed := d.now().Sub(start)
+	// The time a person took to answer says nothing about the core.
+	elapsed := d.now().Sub(start) - b.held
 	guardReason := b.reason
 	if b.guardReason != "" {
 		guardReason = b.guardReason
 	}
 	wait := d.failWait(ratelimit.Outcome{IP: ip, Account: b.key, PwHash: pwHash, OK: ok, Reason: string(guardReason), Directory: b.directory,
-		Forget: b.directory && d.rules.SecondFactor == secondFactorTOTP, Elapsed: elapsed})
+		Forget: b.directory && d.asksSecond(), Elapsed: elapsed, Released: b.released})
 	if ok {
 		d.o.Metrics.Bind(d.rules.Name, "ok", elapsed)
 	} else {
 		d.o.Metrics.Bind(d.rules.Name, "fail", elapsed)
 	}
-	if d.o.Observer != nil && b.kind != listener.BindAnonymous {
+	if d.o.Observer != nil && b.kind != listener.BindAnonymous && !b.personRefused() {
 		d.o.Observer.Bind(ids.BindObs{Profile: d.rules.Name, IP: ip, KnownSource: d.knownSource(c), ConnID: c.ID(), Account: b.key, PwHash: pwHash, OK: ok, Reason: string(b.reason)})
 	}
 	if wait > 0 {
@@ -148,6 +148,9 @@ func (d *Directory) bindOK(b *bindCtx, start time.Time) {
 	}
 	if b.upstreamDN != "" {
 		ev.Data["upstream_dn"] = b.upstreamDN
+	}
+	if b.approval != "" {
+		ev.Data["approval"] = b.approval
 	}
 	d.ev.Emit(ev)
 	d.log.Info("bind ok", "conn_id", c.ID(), "client_ip", c.ClientIP(), "account", b.account, "bind_kind", string(b.kind))
@@ -399,6 +402,22 @@ type bindCtx struct {
 	// inactiveKey is the account key the lock for inactivity knows the
 	// resolved account by (SPEC §34); "" when it is not known.
 	inactiveKey string
+	// approval is how the person confirmed the sign-in (bind_ok
+	// data.approval), "" without; held is how long the bind waited for the
+	// answer and released that the guard has its reservation back.
+	approval string
+	held     time.Duration
+	released bool
+	// slot frees the slot of the delay the guard asked for; nil: none.
+	slot func()
+}
+
+// freeSlot frees the slot of the delay, once.
+func (b *bindCtx) freeSlot() {
+	if b.slot != nil {
+		b.slot()
+		b.slot = nil
+	}
 }
 
 // anonymousBind handles empty names or passwords: an anonymous bind is
@@ -463,7 +482,8 @@ func (d *Directory) bind(ctx context.Context, b *bindCtx, password []byte) liste
 }
 
 // directoryBind checks a user bind in the upstream (auth = "upstream");
-// in a profile with a second factor the 2FA code comes first (SPEC §35.2).
+// in a profile with a second factor the 2FA code comes first (SPEC §35.2),
+// an approval of the person last (SPEC §36.1).
 func (d *Directory) directoryBind(ctx context.Context, b *bindCtx, bn profile.BindName, password []byte) listener.Result {
 	if d.up == nil {
 		b.reason = upstream.ReasonUnknownAccount
@@ -479,9 +499,9 @@ func (d *Directory) directoryBind(ctx context.Context, b *bindCtx, bn profile.Bi
 	if res := d.disabledCheck(ctx, b); res != nil {
 		return *res
 	}
-	var code goodCode
-	if d.codeFirst() {
-		if password, code, res = d.lookCode(b, password); res != nil {
+	var second secondStep
+	if d.secondFirst() {
+		if password, second, res = d.lookSecond(b, password); res != nil {
 			return *res
 		}
 	}
@@ -490,14 +510,19 @@ func (d *Directory) directoryBind(ctx context.Context, b *bindCtx, bn profile.Bi
 	if err != nil {
 		return d.bindError(b, err)
 	}
-	if d.codeFirst() {
-		if res := d.useCode(b, code); res != nil {
+	if second.code != nil {
+		if res := d.useCode(b, *second.code); res != nil {
 			return *res
 		}
 	}
 	b.upstreamDN = realDN
 	if d.rules.UserBind.RequireMembership {
 		if res := d.requireMembership(ctx, b, bn, realDN); res != nil {
+			return *res
+		}
+	}
+	if second.ask {
+		if res := d.approval(ctx, b, password, second.key, second.account); res != nil {
 			return *res
 		}
 	}
@@ -545,11 +570,11 @@ func (d *Directory) bindTarget(ctx context.Context, b *bindCtx, bn *profile.Bind
 		if !d.rekey(b, e) {
 			return "", refusal()
 		}
-		if !d.blocksActive() && !d.accessActive() && d.rules.Disabled == nil && !d.codeFirst() {
+		if !d.blocksActive() && !d.accessActive() && d.rules.Disabled == nil && !d.secondFirst() {
 			return "", nil
 		}
-		// With ALDAP blocks, the access state, disabled_filter or a 2FA
-		// code in force the bind goes to the one account they were checked on, like
+		// With ALDAP blocks, the access state, disabled_filter or a second
+		// factor in force the bind goes to the one account they were checked on, like
 		// DOMAIN\user and bare names: a UPN that resolves to none or
 		// several is refused.
 		if e == nil {

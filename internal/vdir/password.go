@@ -97,7 +97,7 @@ func (d *Directory) ChangePassword(ctx context.Context, c *listener.Conn, req *l
 func (d *Directory) refuseEarly(c *listener.Conn, req *listener.PasswordChange) (listener.Result, bool) {
 	bound := c.Bound()
 	switch {
-	case d.rules.SecondFactor == secondFactorTOTP:
+	case d.asksSecond():
 		return d.refuseChange(c, req, ldap.LDAPResultUnwillingToPerform, "change the password on the user page", changeTOTP), true
 	case d.rules.Password == config.PasswordPerProfile:
 		return d.refuseChange(c, req, ldap.LDAPResultUnwillingToPerform, "change the password of the application on the user page", changeAppPassword), true

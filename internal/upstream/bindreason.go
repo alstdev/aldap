@@ -61,6 +61,19 @@ const (
 	// ReasonAccountInactive: the account is locked in ALDAP for
 	// inactivity (SPEC §34); the password was not checked.
 	ReasonAccountInactive Reason = "account_inactive"
+	// The password was right in a profile that asks the person to confirm
+	// the sign-in (SPEC §36): the term ended, the person denied it, too
+	// many requests wait, the approvals of the account are paused, or the
+	// request was canceled (the client left, an administrator, the stop
+	// of the core).
+	ReasonApproveTimeout  Reason = "approve_timeout"
+	ReasonApproveDenied   Reason = "approve_denied"
+	ReasonApproveBusy     Reason = "approve_busy"
+	ReasonApprovePaused   Reason = "approve_paused"
+	ReasonApproveCanceled Reason = "approve_canceled"
+	// ReasonApproveNotEnrolled: such a profile and an account without 2FA,
+	// which has no page to confirm on; the password was not checked.
+	ReasonApproveNotEnrolled Reason = "approve_not_enrolled"
 	// ReasonAppInactive: access of the account to the application was
 	// taken away for inactivity (SPEC §34); the password was not checked.
 	ReasonAppInactive Reason = "app_inactive"

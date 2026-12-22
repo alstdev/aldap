@@ -144,6 +144,15 @@ const (
 	// kept (SPEC §39.11); neither names the key.
 	BrowserLearned = "browser_learned"
 	BrowserRemoved = "browser_removed"
+	// ApprovalRequested reports a sign-in that waits for the person to
+	// confirm it, ApprovalDecided its end: the decision and who made it
+	// (SPEC §36.4).
+	ApprovalRequested = "approval_requested"
+	ApprovalDecided   = "approval_decided"
+	// ApprovalPaused reports that the sign-ins of an account that need an
+	// approval are refused for a time: too many requests in a row without
+	// an answer, or denied (SPEC §36.2).
+	ApprovalPaused = "approval_paused"
 	// ServerRequest reports a request of the admin console for a
 	// permission of the server and its answer (SPEC §33.4, §33.8).
 	ServerRequest = "server_request"

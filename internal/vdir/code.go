@@ -1,18 +1,21 @@
 package vdir
 
-// This file: the 2FA code of a bind whose password the directory checks
-// (auth = "upstream" with second_factor = "totp", SPEC §35.2, §35.3; an
-// account without the password of ALDAP in a transition period, §35.7). The
-// code is checked first: without a good code the password does not reach
-// the directory, so its lockout counter does not move and the password
-// cannot be tried through ALDAP.
+// This file: the second factor of a bind whose password the directory
+// checks (auth = "upstream" with a second_factor, SPEC §35.2, §35.3,
+// §36.1; an account without the password of ALDAP in a transition period,
+// §35.7). A code is checked first: without a good one the password does
+// not reach the directory, so its lockout counter does not move and the
+// password cannot be tried through ALDAP. A password without a code goes
+// to the directory only where the person confirms the sign-in after.
 
 import (
+	"bytes"
 	"errors"
 	"strings"
 
 	"github.com/go-ldap/ldap/v3"
 
+	"aldap/internal/config"
 	"aldap/internal/ldapfilter"
 	"aldap/internal/listener"
 	"aldap/internal/store"
@@ -37,25 +40,53 @@ type goodCode struct {
 	step uint64
 }
 
-// codeFirst reports whether the profile checks a 2FA code before the
-// directory sees the password.
-func (d *Directory) codeFirst() bool {
-	return d.rules.SecondFactor == secondFactorTOTP && d.rules.Auth != "local"
+// secondStep is what a bind with a password of the directory needs besides
+// that password: the code to use up, or an answer of the person of the
+// account key.
+type secondStep struct {
+	code         *goodCode
+	ask          bool
+	key, account string
+}
+
+// secondFirst reports whether the profile looks at its second factor
+// before the directory sees the password.
+func (d *Directory) secondFirst() bool {
+	return d.asksSecond() && d.rules.Auth != "local"
 }
 
 // guardHash is what the guard and the detectors know the password of a
-// bind by. A profile that checks a code first keeps nothing derived from
-// the directory password, not even a salted hash (SPEC §35.1): the hash is
-// of the code alone ("" and all when the string has none); nor does a
-// profile with 2FA in a transition period in which it takes that password
-// (SPEC §35.7), unless the name is of an account with a password of ALDAP.
-// The technical login has no code.
+// bind by. A profile with a second factor keeps nothing derived from the
+// directory password, not even a salted hash (SPEC §35.1): the hash is of
+// the code alone ("" and all when the string has none), and a password the
+// person confirms after has none, so nothing holds back or remembers the
+// same one; nor does a profile with 2FA in a transition period in which it
+// takes that password (SPEC §35.7), unless the name is of an account with a
+// password of ALDAP. The technical login has no code.
 func (d *Directory) guardHash(name string, password []byte) string {
-	if d.clientBindName(name) || !d.codeFirst() && !d.codeFallbackName(name) {
+	if d.clientBindName(name) || !d.secondFirst() && !d.codeFallbackName(name) {
 		return d.o.Guard.HashPassword(password)
 	}
-	_, code, _ := totp.SplitPassword(password)
+	_, code, ok := d.splitDirectory(password)
+	if !ok && d.asksPerson() {
+		return ""
+	}
 	return d.o.Guard.HashPassword([]byte("2fa\x00" + code))
+}
+
+// splitDirectory splits a string typed for a password of the directory. It
+// is read one way only, for at most one bind in the directory: where a
+// password without a code is accepted too, a code is told only by the
+// separator before it (SPEC §36.1).
+func (d *Directory) splitDirectory(password []byte) (pw []byte, code string, ok bool) {
+	if !config.TakesCode(d.rules.SecondFactor) {
+		return nil, "", false
+	}
+	pw, code, ok = totp.SplitPassword(password)
+	if !ok || d.asksPerson() && !bytes.HasSuffix(pw, []byte{totp.Separator}) {
+		return nil, "", false
+	}
+	return totp.WithoutSeparator(pw), code, true
 }
 
 // codeFallbackName reports whether the password of a bind may be that of
@@ -63,7 +94,7 @@ func (d *Directory) guardHash(name string, password []byte) string {
 // transition period takes it, and the name is not known to be of an
 // account that has a password the profile takes.
 func (d *Directory) codeFallbackName(name string) bool {
-	if d.rules.Auth != "local" || d.rules.SecondFactor != secondFactorTOTP || d.o.Local == nil || !d.fromDirectory(true) {
+	if d.rules.Auth != "local" || !d.asksSecond() || d.o.Local == nil || !d.fromDirectory(true) {
 		return false
 	}
 	rd, err := d.replicaData()
@@ -85,48 +116,51 @@ func (d *Directory) clientBindName(name string) bool {
 	return err == nil && d.rules.IsClientBindDN(dn)
 }
 
-// lookCode checks the code at the end of password for the account the bind
-// resolved to. It returns the directory password without the code and the
-// separator, and the code to mark after the bind; res is a refusal, with
-// nothing sent to the directory.
-func (d *Directory) lookCode(b *bindCtx, password []byte) (rest []byte, code goodCode, res *listener.Result) {
+// lookSecond checks the code at the end of password for the account the
+// bind resolved to. It returns the directory password without the code and
+// the separator, and what is left to do after the bind: mark the code or
+// ask the person. res is a refusal, with nothing sent to the directory.
+func (d *Directory) lookSecond(b *bindCtx, password []byte) (rest []byte, next secondStep, res *listener.Result) {
 	u, res := d.codeAccount(b)
 	if res != nil {
-		return nil, code, res
+		return nil, next, res
 	}
-	return d.checkCodeFirst(b, u.acct.Key(), password)
+	return d.checkSecondFirst(b, u, password)
 }
 
-// checkCodeFirst is lookCode for an account key.
-func (d *Directory) checkCodeFirst(b *bindCtx, key string, password []byte) (rest []byte, code goodCode, res *listener.Result) {
+// checkSecondFirst is lookSecond for an account of the copy.
+func (d *Directory) checkSecondFirst(b *bindCtx, u *replicaUser, password []byte) (rest []byte, next secondStep, res *listener.Result) {
+	key := u.acct.Key()
 	enrolled, err := d.o.Codes.TOTPEnrolled(key)
 	if err != nil {
-		return nil, code, d.codeError(b, err)
+		return nil, next, d.codeError(b, err)
 	}
 	if !enrolled {
 		// Counted for the address only: applications with a saved
 		// password must not lock a person who has not connected 2FA yet.
-		b.reason = upstream.ReasonTOTPNotEnrolled
-		return nil, code, refusal()
+		b.reason = d.notEnrolled()
+		return nil, next, refusal()
 	}
-	pw, digits, ok := totp.SplitPassword(password)
-	pw = totp.WithoutSeparator(pw)
+	pw, digits, ok := d.splitDirectory(password)
+	if !ok && d.asksPerson() {
+		return password, secondStep{ask: true, key: key, account: u.acct.Name()}, nil
+	}
 	if !ok || len(pw) == 0 {
 		b.reason = upstream.ReasonTOTPInvalid
-		return nil, code, refusal()
+		return nil, next, refusal()
 	}
 	state, step, err := d.o.Codes.LookTOTP(key, digits)
 	switch {
 	case err != nil:
-		return nil, code, d.codeError(b, err)
+		return nil, next, d.codeError(b, err)
 	case state == vault.CodeUsed:
 		b.reason = upstream.ReasonTOTPReplayed
-		return nil, code, refusal()
+		return nil, next, refusal()
 	case state != vault.CodeGood:
 		b.reason = upstream.ReasonTOTPInvalid
-		return nil, code, refusal()
+		return nil, next, refusal()
 	}
-	return pw, goodCode{key: key, step: step}, nil
+	return pw, secondStep{code: &goodCode{key: key, step: step}}, nil
 }
 
 // codeAccount is the account of the directory copy the bind resolved to:
@@ -180,7 +214,7 @@ func (d *Directory) codeError(b *bindCtx, err error) *listener.Result {
 	res := listener.Result{Code: ldap.LDAPResultInvalidCredentials}
 	switch {
 	case errors.Is(err, vault.ErrNotFound):
-		b.reason = upstream.ReasonTOTPNotEnrolled
+		b.reason = d.notEnrolled()
 		return &res
 	case errors.Is(err, store.ErrLocked):
 		b.reason = upstream.ReasonStoreLocked

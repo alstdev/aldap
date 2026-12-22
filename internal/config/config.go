@@ -30,8 +30,10 @@ type Config struct {
 	Web       Web       `toml:"web" doc:"Administrator panel and user page."`
 	Privacy   Privacy   `toml:"privacy" doc:"Personal data (server.mode = vault or standalone, or proxy with a profile that checks a 2FA code before the password of the directory): the controller and the contact of the data processing notice, the terms of keeping and deleting data and the guard of mass actions. An administrator may change them in the console; a value kept in the store takes precedence."`
 	// Trusted holds [trusted_browsers] (SPEC §39.2).
-	Trusted   TrustedBrowsers `toml:"trusted_browsers" doc:"Trusted browsers (needs [store]): the browsers people sign in from to the user page and the console. In the mode learn a sign-in with the password and a 2FA code records the browser and the day; the sign-in itself does not change."`
-	Migration Migration       `toml:"migration" doc:"Directory server the own directory is moved from (server.mode = standalone): it is only read, for the import and for keeping passwords at sign-in."`
+	Trusted TrustedBrowsers `toml:"trusted_browsers" doc:"Trusted browsers (needs [store]): the browsers people sign in from to the user page and the console. In the mode learn a sign-in with the password and a 2FA code records the browser and the day; the sign-in itself does not change."`
+	// Approve holds [approve] (SPEC §36.1, §36.2).
+	Approve   Approve   `toml:"approve" doc:"Confirmation of sign-ins by the person (profiles with second_factor = approve or totp_or_approve; needs [store] and the user page): how long a request waits and when requests of an account stop."`
+	Migration Migration `toml:"migration" doc:"Directory server the own directory is moved from (server.mode = standalone): it is only read, for the import and for keeping passwords at sign-in."`
 
 	// Upstreams and Profiles are keyed by name ([upstream.<name>], [profile.<name>]).
 	Upstreams map[string]*Upstream `toml:"-" env:"upstream" doc:"Upstream LDAP directories, one table per name."`
@@ -167,6 +169,14 @@ type TrustedBrowsers struct {
 
 // IdleDays is Idle in days.
 func (t TrustedBrowsers) IdleDays() int { return int(time.Duration(t.Idle) / (24 * time.Hour)) }
+
+// Approve holds [approve] (SPEC §36.1, §36.2).
+type Approve struct {
+	Timeout         Duration `toml:"timeout" doc:"How long a sign-in waits for the person to confirm it (10s-5m); it must be shorter than the application waits for an answer. profile.<name>.approve_timeout sets it for one application."`
+	UnansweredLimit int      `toml:"unanswered_limit" doc:"Requests of an account in a row without an answer (1-100) after which its sign-ins that need a confirmation are refused for pause."`
+	DeniedLimit     int      `toml:"denied_limit" doc:"Denied requests of an account in a row (1-100) with the same effect."`
+	Pause           Duration `toml:"pause" doc:"How long the requests of an account stop (1m-24h); the administrators get a notification."`
+}
 
 // Migration holds [migration] (SPEC §26.2, §26.3): the directory server
 // the own directory is moved from. It is only read.
@@ -805,8 +815,9 @@ type Profile struct {
 	InactiveAfter      string            `toml:"inactive_after" json:"-" doc:"Take away access to this application after this long without a sign-in to it (24h-87600h) or off (no rule for this application; server.mode = vault or standalone, mode = proxy). Empty: [vault.policy] app_inactive_after. A limit in force needs cache.mode = replica: the copy lists who has access. The lock of the whole account still applies. A value set in the console takes precedence while console = \"edit\"."`
 	InactiveWarning    string            `toml:"inactive_warning" json:"-" doc:"How long before access to this application is taken away for inactivity the person and the console are warned (24h-2160h) or off. Empty: [vault.policy] inactive_warning. A value set in the console takes precedence while console = \"edit\"."`
 	InactiveRestore    string            `toml:"inactive_restore" json:"-" doc:"Who gives access to this application back after it was taken away for inactivity: self (the person on the user page with a 2FA code; without 2FA, an operator or administrator) or admin (an operator or administrator only). Empty: self. A value set in the console takes precedence while console = \"edit\"."`
-	SecondFactor       string            `toml:"second_factor" doc:"none or totp: with totp the bind password is the password followed by the six digits of the 2FA code, with or without the sign @ between them, and an account without 2FA is refused. With auth = upstream the code is checked before the directory sees the password; this needs [store], cache.mode = replica and a [[web.client]] with role = portal, where people connect 2FA."`
-	TOTPReuseWindow    Duration          `toml:"totp_reuse_window" doc:"With second_factor = totp: how long the same password and code is accepted again from the same client address, for applications that repeat the bind with stored credentials (0s-24h; auth = local only). 0s: every bind needs a fresh code."`
+	SecondFactor       string            `toml:"second_factor" doc:"none, totp, approve or totp_or_approve. totp: the bind password is the password followed by the six digits of the 2FA code, with or without the sign @ between them; with auth = upstream the code is checked before the directory sees the password. approve: after the right password the sign-in waits until the person confirms it on the user page. totp_or_approve: a password with a code is taken at once, one without waits for the person; with auth = upstream the code is told only by the sign @ before it. An account without 2FA is refused. With auth = upstream this needs [store], cache.mode = replica and a [[web.client]] with role = portal, where people connect 2FA."`
+	ApproveTimeout     Duration          `toml:"approve_timeout" doc:"With second_factor = approve or totp_or_approve: how long a sign-in to this application waits for the person (10s-5m). 0s: [approve] timeout."`
+	TOTPReuseWindow    Duration          `toml:"totp_reuse_window" doc:"With second_factor = totp or totp_or_approve: how long the same password and code is accepted again from the same client address, for applications that repeat the bind with stored credentials (0s-24h; auth = local only). 0s: every bind needs a fresh code."`
 	TransitionUntil    string            `toml:"transition_until" doc:"End of the transition period (RFC 3339, e.g. 2027-03-01T00:00:00Z; needs auth = local): until then an account without an own password is checked by the directory. Empty: no transition period. A date set in the console takes precedence while console = \"edit\"."`
 	Mock               Mock              `toml:"mock" doc:"Mock mode source."`
 	VirtualBase        string            `toml:"virtual_base" doc:"DN the client sees; all DNs are rewritten under it and bases outside it get noSuchObject."`

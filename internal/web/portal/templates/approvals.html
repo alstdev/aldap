@@ -1,0 +1,46 @@
+{{define "content"}}{{template "top" .}}
+<main class="column">
+<div class="head">
+<h1>{{.T "portal.approvals.title"}}</h1>
+<span class="muted">{{.T "portal.approvals.text"}}</span>
+</div>
+{{if .Notice}}{{template "notice" .Notice}}
+{{if .ChangePassword}}<a class="btn panel-action link-start" href="/password">{{.T "portal.account.password.change"}}</a>
+{{end}}{{end}}{{if .Error}}{{template "alert" .Error}}
+{{end}}{{if .Paused}}<div class="alert alert-warn" role="status">{{template "icon-warning"}}<span>{{.Paused}}</span></div>
+{{end}}{{if not .Coded}}<section class="panel" aria-labelledby="ac-h">
+<h2 id="ac-h">{{.T "portal.approvals.code.title"}}</h2>
+<span class="lead">{{.T "portal.approvals.code.text"}}</span>
+{{template "sign-again" .}}
+</section>
+{{else}}{{if .Sign.Trouble}}{{template "alert" .Sign.Trouble}}
+{{template "sign-again" .}}
+{{else if .Requests}}{{template "sign-help" .}}
+{{end}}<div class="requests" data-approvals="{{.Seen}}" data-refresh="{{.Refresh}}" data-notice="{{.T "portal.approvals.notify.title"}}">
+{{range .Requests}}<section class="panel request" id="{{.ID}}" data-request="{{.Title}}" aria-labelledby="h-{{.ID}}">
+<h2 id="h-{{.ID}}">{{.Title}}</h2>
+<dl class="values values-one">
+<div><dt>{{$.T "portal.approvals.address"}}</dt><dd class="mono">{{.Address}}</dd></div>
+<div><dt>{{$.T "portal.approvals.asked"}}</dt><dd><time datetime="{{.AskedISO}}">{{.Asked}}</time></dd></div>
+<div><dt>{{$.T "portal.approvals.until"}}</dt><dd><time datetime="{{.UntilISO}}">{{.Until}}</time></dd></div>
+</dl>
+{{if .Answers}}<div class="actions">
+{{$id := .ID}}{{range .Answers}}<form class="top-form" method="post" action="/approve" data-page-sign="approval" data-sign-digest="{{.Digest}}" data-sign-key="{{$.Sign.Key}}">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="id" value="{{$id}}">
+<input type="hidden" name="answer" value="{{.Answer}}">
+{{template "sign-fields" $}}
+<button class="{{.Class}}" type="submit" aria-label="{{.Label}}">{{.Text}}</button>
+</form>
+{{end}}</div>
+{{end}}</section>
+{{else}}<section class="panel"><span class="lead muted">{{.T "portal.approvals.none"}}</span></section>
+{{end}}</div>
+<div class="actions">
+<a class="btn-plain" href="/approve">{{.T "portal.approvals.refresh"}}</a>
+<button class="btn-plain" type="button" data-notify hidden>{{.T "portal.approvals.notify.on"}}</button>
+</div>
+<span class="small muted" data-notify-on hidden>{{.T "portal.approvals.notify.works"}}</span>
+<span class="small muted" data-notify-off hidden>{{.T "portal.approvals.notify.refused"}}</span>
+{{end}}<a class="link link-start" href="/">{{.T "portal.back"}}</a>
+</main>{{template "foot" .}}{{end}}

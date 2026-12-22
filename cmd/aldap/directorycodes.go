@@ -17,9 +17,11 @@ import (
 // from the same address is one of an application that kept the password.
 const repeatWindow = 10 * time.Minute
 
-// asksCode reports whether a profile asks people for a 2FA code.
+// asksCode reports whether a profile asks people for a second factor,
+// which needs 2FA connected: a code, or the confirmation of a sign-in on
+// the user page.
 func asksCode(p *config.Profile) bool {
-	return p != nil && p.Mode == "proxy" && p.SecondFactor == "totp"
+	return p != nil && p.Mode == "proxy" && p.AsksSecondFactor()
 }
 
 // asksCode reports whether a profile of the configuration does.
@@ -46,7 +48,7 @@ func (d *daemon) needsCode(profiles []string) bool {
 // used code, as far back as the event buffer reaches; nil: none, or a
 // profile that does not check codes before a password of the directory.
 func (d *daemon) repeatedCodes(name string) *api.RepeatedCodes {
-	if p := d.cfg.Profiles[name]; p == nil || !p.DirectoryCode() {
+	if p := d.cfg.Profiles[name]; p == nil || !p.DirectoryCode() || !config.TakesCode(p.SecondFactor) {
 		return nil
 	}
 	return repeatedCodes(name, func(fn func(events.Record) bool) { d.state.bus.Each(0, fn) })

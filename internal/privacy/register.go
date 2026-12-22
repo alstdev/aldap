@@ -209,7 +209,36 @@ func registerPurposes(in *registerInputs) []string {
 	if in.Notice.BrowserDays > 0 {
 		keys = append(keys, "register.purpose_browsers")
 	}
+	if in.Notice.Approvals {
+		keys = append(keys, "register.purpose_approvals")
+	}
 	return keys
+}
+
+// registerTerms lists how long what is kept.
+func registerTerms(c *catalog, in *registerInputs) []string {
+	n := &in.Notice
+	var out []string
+	item := func(s string) { out = append(out, s) }
+	item(c.t("register.terms_access"))
+	item(c.t(c.in(n.Mode, "register.terms_grace"), "period", c.period(n.GraceDays)))
+	item(c.t("register.terms_anonymise", "period", c.period(n.AnonymiseAfterDays)))
+	item(c.t("register.terms_copy", "period", c.period(in.Copy)))
+	item(c.t("register.terms_log"))
+	item(c.t("register.terms_breach", "period", c.period(in.Breach)))
+	if in.SigninDays > 0 {
+		item(c.t("register.terms_signin_history", "period", c.period(in.SigninDays)))
+	}
+	if n.BrowserDays > 0 {
+		item(c.t("register.terms_browsers", "period", c.period(n.BrowserDays)))
+	}
+	if n.Approvals {
+		item(c.t("register.terms_approvals"))
+	}
+	if n.BackupDays > 0 {
+		item(c.t("register.terms_backup", "period", c.period(n.BackupDays)))
+	}
+	return out
 }
 
 // renderRegister writes the register as Markdown.
@@ -265,6 +294,9 @@ func renderRegister(lang string, in *registerInputs, now time.Time) ([]byte, err
 	if n.BrowserDays > 0 {
 		b.WriteString("\n" + c.t("register.data_browsers") + "\n")
 	}
+	if n.Approvals {
+		b.WriteString("\n" + c.t("register.data_approvals") + "\n")
+	}
 	source := "notice.source_vault"
 	if n.Mode == ModeStandalone {
 		source = "notice.source_standalone"
@@ -282,20 +314,8 @@ func renderRegister(lang string, in *registerInputs, now time.Time) ([]byte, err
 	}
 
 	sec("terms")
-	item(c.t("register.terms_access"))
-	item(c.t(c.in(n.Mode, "register.terms_grace"), "period", c.period(n.GraceDays)))
-	item(c.t("register.terms_anonymise", "period", c.period(n.AnonymiseAfterDays)))
-	item(c.t("register.terms_copy", "period", c.period(in.Copy)))
-	item(c.t("register.terms_log"))
-	item(c.t("register.terms_breach", "period", c.period(in.Breach)))
-	if in.SigninDays > 0 {
-		item(c.t("register.terms_signin_history", "period", c.period(in.SigninDays)))
-	}
-	if n.BrowserDays > 0 {
-		item(c.t("register.terms_browsers", "period", c.period(n.BrowserDays)))
-	}
-	if n.BackupDays > 0 {
-		item(c.t("register.terms_backup", "period", c.period(n.BackupDays)))
+	for _, s := range registerTerms(c, in) {
+		item(s)
 	}
 
 	sec("log")

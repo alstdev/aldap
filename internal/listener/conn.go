@@ -67,6 +67,9 @@ type Conn struct {
 	kex   string
 
 	cancel context.CancelFunc
+	// forget zeroes the request being served, which may hold a password;
+	// only the goroutine of the connection uses it (Hold).
+	forget func()
 	// kicked holds the Notice of Disconnection text once the connection
 	// must end after its current request (shutdown, reconfigured listener).
 	kicked atomic.Pointer[string]
@@ -330,6 +333,64 @@ func (c *Conn) kick(reason string) {
 	}()
 }
 
+// ErrClientGone is the cause (context.Cause) of the end of a wait the
+// client did not stay for (Hold).
+var ErrClientGone = errors.New("listener: the client closed the connection")
+
+// Hold is called by a handler that keeps a bind waiting for a person
+// (SPEC §36.1). It zeroes the request as it came, watches the connection
+// and ends the returned context when the client leaves (ErrClientGone) or
+// the connection must end (shutdown, reconfigured listener). The handler
+// calls the returned function before it answers.
+func (c *Conn) Hold(ctx context.Context) (context.Context, func()) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	if c.forget != nil {
+		c.forget()
+	}
+	if c.nc == nil || c.rd == nil { // no socket (NewConn)
+		return ctx, func() { cancel(nil) }
+	}
+	// The idle timeout does not end the wait. As in serve, the deadline is
+	// set before the mark of a kick is looked at.
+	if err := c.readDeadline(time.Time{}); err != nil || c.kickReason() != "" {
+		cancel(nil)
+		return ctx, func() {}
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		// What the client sends meanwhile stays in the buffer for the
+		// loop; the end of the connection, a kick and more than the buffer
+		// holds end the wait. A client waits for the answer of a bind
+		// before it sends anything else (RFC 4511 §4.2.1).
+		for {
+			if _, err := c.rd.Peek(c.rd.Buffered() + 1); err != nil {
+				if c.kickReason() != "" {
+					cancel(nil)
+					return
+				}
+				cancel(ErrClientGone)
+				return
+			}
+		}
+	}()
+	return ctx, func() {
+		// An expired deadline wakes the read; the loop sets its own before
+		// the next request.
+		if err := c.readDeadline(time.Now()); err != nil {
+			c.close()
+		}
+		<-done
+		cancel(nil)
+	}
+}
+
+func (c *Conn) readDeadline(t time.Time) error {
+	c.wmu.Lock()
+	defer c.wmu.Unlock()
+	return c.nc.SetReadDeadline(t)
+}
+
 // kickReason returns the notice text of a kicked connection ("" = not kicked).
 func (c *Conn) kickReason() string {
 	if r := c.kicked.Load(); r != nil {
@@ -447,7 +508,11 @@ func (s *Server) handle(ctx context.Context, c *Conn, raw []byte, first bool) bo
 	// The raw message and the decoded BER tree may hold a password; both
 	// are zeroed once handled (SPEC §9), together with the copy the bind
 	// handler wipes.
-	defer wipeMessage(raw, msg)
+	c.forget = func() { wipeMessage(raw, msg) }
+	defer func() {
+		c.forget()
+		c.forget = nil
+	}()
 	return g.dispatch(ctx, c, msg)
 }
 

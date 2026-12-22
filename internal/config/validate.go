@@ -132,6 +132,8 @@ func (v Validator) Validate(c *Config) *Report {
 	c.Privacy.validate("privacy", rep)
 	validateProxyPrivacy(c, rep)
 	c.Trusted.validate("trusted_browsers", rep)
+	c.Approve.validate("approve", rep)
+	validateApprovals(c, rep)
 	v.validateMigration("migration", &c.Migration, rep)
 	v.validateVault("vault", c, rep)
 	v.validateWeb("web", c, true, rep)
@@ -1896,7 +1898,7 @@ func validateProxyPrivacy(c *Config, rep *Report) {
 	p.SigninHistoryDays = DefaultSigninHistoryDays
 	switch {
 	case p != DefaultPrivacy():
-		rep.errorf("privacy", "needs server.mode = vault or standalone, or a profile with auth = upstream and second_factor = totp")
+		rep.errorf("privacy", "needs server.mode = vault or standalone, or a profile with auth = upstream and a second_factor")
 	case c.Privacy.SigninHistoryDays != DefaultSigninHistoryDays && !c.Store.Enabled():
 		rep.errorf("privacy.signin_history_days", "[store] is required: without it only the buffer of events in memory is kept")
 	}
@@ -2092,10 +2094,12 @@ func validateProfilePassword(path string, p *Profile, c *Config, rep *Report) {
 // MaxTOTPReuseWindow bounds profile.<name>.totp_reuse_window.
 const MaxTOTPReuseWindow = 24 * time.Hour
 
-// DirectoryCode reports whether the profile checks a 2FA code before the
-// password of the directory (SPEC §35.1).
+// DirectoryCode reports whether the profile asks for a second factor
+// besides the password of the directory: a 2FA code before it (SPEC
+// §35.1), or an approval of the person after it (SPEC §36.1), who confirms
+// on the user page with 2FA connected.
 func (p *Profile) DirectoryCode() bool {
-	return p.SecondFactor == "totp" && p.Auth != "local"
+	return p.AsksSecondFactor() && p.Auth != "local"
 }
 
 // DirectoryCodes reports whether people connect 2FA for the passwords of
@@ -2113,15 +2117,16 @@ func (c *Config) DirectoryCodes() bool {
 	return false
 }
 
-// validateDirectoryCode checks second_factor = totp of a profile whose
-// passwords the directory checks (SPEC §35.1).
+// validateDirectoryCode checks the second_factor of a profile whose
+// passwords the directory checks (SPEC §35.1, §36.1).
 func validateDirectoryCode(path string, p *Profile, c *Config, rep *Report) {
+	v := p.SecondFactor
 	if p.Mode != "" && p.Mode != "proxy" {
-		rep.errorf(path+".second_factor", "totp needs mode = proxy")
+		rep.errorf(path+".second_factor", "%s needs mode = proxy", v)
 		return
 	}
 	if p.Cache.Mode != "replica" {
-		rep.errorf(path+".second_factor", "totp with auth = upstream needs a copy of the directory: add cache.mode = \"replica\" to this profile")
+		rep.errorf(path+".second_factor", "%s with auth = upstream needs a copy of the directory: add cache.mode = \"replica\" to this profile", v)
 	}
 	if p.TOTPReuseWindow.D() != 0 {
 		rep.errorf(path+".totp_reuse_window", "must be 0s with auth = upstream: nothing derived from a password of the directory is kept, so a repeated sign-in needs a fresh code")
@@ -2130,11 +2135,15 @@ func validateDirectoryCode(path string, p *Profile, c *Config, rep *Report) {
 		return
 	}
 	if !c.Store.Enabled() {
-		rep.errorf(path+".second_factor", "totp needs [store]: the 2FA of people is kept there")
+		rep.errorf(path+".second_factor", "%s needs [store]: the 2FA of people is kept there", v)
 	}
 	hint := "give such an application a profile without second_factor"
 	if c.Server.Mode == "vault" {
 		hint += " or a password of the application (auth = local with password = per_profile)"
+	}
+	if TakesApproval(v) {
+		rep.warnf(path+".second_factor", "an application that signs in again with a saved password (a mail client, a synchronization) asks the person every time, except within 30 seconds of an approval: %s", hint)
+		return
 	}
 	rep.warnf(path+".second_factor", "an application that signs in again with a saved password (a mail client, a synchronization) does not work with a 2FA code, which is good for one sign-in: %s", hint)
 }
@@ -2149,7 +2158,7 @@ func (v Validator) validateDirectoryCodes(c *Config, rep *Report) {
 	}
 	if !page && !c.DirectoryCodes() {
 		if c.Web.Portal.SelfEnrollUntil != "" {
-			rep.errorf(KeySelfEnrollUntil, "needs a profile with auth = upstream and second_factor = totp, or web.portal.password = directory")
+			rep.errorf(KeySelfEnrollUntil, "needs a profile with auth = upstream and second_factor = totp, approve or totp_or_approve, or web.portal.password = directory")
 		}
 		return
 	}
@@ -2163,7 +2172,7 @@ func (v Validator) validateDirectoryCodes(c *Config, rep *Report) {
 		return // people of vault mode connected 2FA before as well
 	}
 	if !c.portalServed() {
-		rep.errorf("web.client", "second_factor = totp with auth = upstream needs a [[web.client]] with role = \"portal\": people connect 2FA on the user page")
+		rep.errorf("web.client", "a second_factor with auth = upstream needs a [[web.client]] with role = \"portal\": people connect 2FA on the user page")
 	}
 	rep.warnf("privacy", "ALDAP keeps the 2FA of the people who connect it: before you ask them to, tell them how their data are processed and publish the notice in the admin console")
 }
@@ -2221,14 +2230,21 @@ func channelGets(channels []Channel, event, level string) bool {
 // validateProfileSecondFactor checks second_factor, totp_reuse_window and
 // transition_until (SPEC §18.2, §19.3, §35.1).
 func validateProfileSecondFactor(path string, p *Profile, c *Config, rep *Report) {
-	if oneOf(rep, path+".second_factor", p.SecondFactor, "none", "totp") && p.DirectoryCode() {
+	if oneOf(rep, path+".second_factor", p.SecondFactor, SecondFactors...) && p.DirectoryCode() {
 		validateDirectoryCode(path, p, c, rep)
+	}
+	switch t := p.ApproveTimeout.D(); {
+	case t == 0:
+	case !p.Approval():
+		rep.errorf(path+".approve_timeout", "needs second_factor = approve or totp_or_approve")
+	case t < MinApproveTimeout || t > MaxApproveTimeout:
+		rep.errorf(path+".approve_timeout", "must be between %s and %s, or 0s for approve.timeout", MinApproveTimeout, MaxApproveTimeout)
 	}
 	switch w := p.TOTPReuseWindow.D(); {
 	case w < 0 || w > MaxTOTPReuseWindow:
 		rep.errorf(path+".totp_reuse_window", "must be between 0s and %s", MaxTOTPReuseWindow)
-	case w > 0 && p.SecondFactor != "totp":
-		rep.errorf(path+".totp_reuse_window", "needs second_factor = totp")
+	case w > 0 && !TakesCode(p.SecondFactor):
+		rep.errorf(path+".totp_reuse_window", "needs second_factor = totp or totp_or_approve")
 	}
 	if p.TransitionUntil == "" {
 		return
@@ -2239,8 +2255,8 @@ func validateProfileSecondFactor(path string, p *Profile, c *Config, rep *Report
 	if p.Auth != "local" {
 		rep.errorf(path+".transition_until", "needs auth = local")
 	}
-	if p.SecondFactor == "totp" && (c == nil || !c.Web.Portal.DirectoryPassword()) {
-		rep.warnf(path+".transition_until", "with second_factor = totp an account without an own password is refused in the transition period too: a bind without a 2FA code is never accepted")
+	if p.AsksSecondFactor() && (c == nil || !c.Web.Portal.DirectoryPassword()) {
+		rep.warnf(path+".transition_until", "with second_factor = %s an account without an own password is refused in the transition period too: a bind without a second factor is never accepted", p.SecondFactor)
 	}
 }
 
@@ -2892,6 +2908,68 @@ func (t *TrustedBrowsers) validate(path string, rep *Report) {
 	}
 }
 
+// Bounds of [approve] (SPEC §36.1, §36.2).
+const (
+	MinApproveTimeout = 10 * time.Second
+	MaxApproveTimeout = 5 * time.Minute
+	MaxApproveLimit   = 100
+	MinApprovePause   = time.Minute
+	MaxApprovePause   = 24 * time.Hour
+)
+
+// Validate checks the section on its own.
+func (a *Approve) Validate() error { return sectionError(a.validate, "approve") }
+
+func (a *Approve) validate(path string, rep *Report) {
+	if t := a.Timeout.D(); t < MinApproveTimeout || t > MaxApproveTimeout {
+		rep.errorf(path+".timeout", "must be between %s and %s", MinApproveTimeout, MaxApproveTimeout)
+	}
+	if a.UnansweredLimit < 1 || a.UnansweredLimit > MaxApproveLimit {
+		rep.errorf(path+".unanswered_limit", "must be between 1 and %d", MaxApproveLimit)
+	}
+	if a.DeniedLimit < 1 || a.DeniedLimit > MaxApproveLimit {
+		rep.errorf(path+".denied_limit", "must be between 1 and %d", MaxApproveLimit)
+	}
+	if p := a.Pause.D(); p < MinApprovePause || p > MaxApprovePause {
+		rep.errorf(path+".pause", "must be between %s and %s", MinApprovePause, MaxApprovePause)
+	}
+}
+
+// ApproveTimeoutOf is how long a request of the profile waits.
+func (c *Config) ApproveTimeoutOf(p *Profile) time.Duration {
+	if p.ApproveTimeout > 0 {
+		return p.ApproveTimeout.D()
+	}
+	return c.Approve.Timeout.D()
+}
+
+// Approvals reports whether a profile asks people to confirm sign-ins.
+func (c *Config) Approvals() bool {
+	for _, p := range c.Profiles {
+		if p != nil && p.Approval() {
+			return true
+		}
+	}
+	return false
+}
+
+// validateApprovals checks what the profiles that ask people to confirm
+// sign-ins need together (SPEC §36.1): a user page to confirm on, and a
+// notification of a person who did not sign in.
+func validateApprovals(c *Config, rep *Report) {
+	if !c.Approvals() {
+		return
+	}
+	if !c.portalServed() && !c.DirectoryCodes() { // else validateDirectoryCodes says it
+		rep.errorf("web.client", "second_factor = approve or totp_or_approve needs a [[web.client]] with role = \"portal\": people confirm their sign-ins on the user page")
+	}
+	for _, ev := range []string{"approval_decided", "approval_paused"} {
+		if !channelGets(c.Notify.Channels, ev, "high") {
+			rep.warnf("notify.channel", "no channel delivers %s: administrators learn that a person did not sign in, or that requests stopped, only from the event log", ev)
+		}
+	}
+}
+
 // Validate checks the section on its own (the mode is checked with the
 // whole configuration).
 func (m *Migration) Validate() error {
@@ -3318,7 +3396,7 @@ func (v Validator) validateWeb(path string, c *Config, whole bool, rep *Report) 
 		case cl.Role == WebRoleAdmin:
 			admins++
 		case cl.Role == WebRolePortal && whole && c.Server.Mode != "vault" && c.Server.Mode != "standalone" && !c.DirectoryCodes():
-			rep.errorf(p+".role", "the user page works in server.mode = \"vault\" or \"standalone\"; in proxy it needs [store] and a profile with second_factor = \"totp\"")
+			rep.errorf(p+".role", "the user page works in server.mode = \"vault\" or \"standalone\"; in proxy it needs [store] and a profile with second_factor = \"totp\", \"approve\" or \"totp_or_approve\"")
 		}
 	}
 	v.validateWebAdmin(path+".admin", c, whole, rep)

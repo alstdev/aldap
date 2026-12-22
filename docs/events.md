@@ -202,7 +202,7 @@ application); a `bind_fail` of `main_or_per_profile` where neither matched has n
 free hash slot in time; the client sees LDAP `busy`) and `store_error` (a record cannot be read;
 `unavailable`). `busy` and `store_error` are service failures and count against nobody;
 `totp_invalid` counts like a wrong password; `totp_not_enrolled` and `no_local_password` follow
-docs/vault.md. In a profile with `auth = "upstream"` and `second_factor = "totp"` (SPEC §35.2) the
+docs/vault.md. In a profile with `auth = "upstream"` and `second_factor` `totp` or `totp_or_approve` (SPEC §35.2) the
 reasons of the code are `totp_not_enrolled`, `totp_invalid` and `totp_replayed` (the code was used
 already): the directory got nothing; `totp_not_enrolled` and `totp_replayed` count for the address
 only. `no_app_password`: a profile with `password = "per_profile"`, the account has no
@@ -212,6 +212,23 @@ password of the application yet; it counts like `no_local_password`.
 not lock the account, so an application that keeps sending the old password does not keep the
 person from changing it on the user page. `must_change`, also with `data.password`: the password must
 be changed before its next use (`password_must_change`); it does not lock the account either.
+
+## Confirmation events
+
+SPEC §36.4 (docs/vault.md, «Confirmation of sign-ins by the person»). The account, the application and
+the address of the sign-in are the envelope fields `account`, `profile` and `client_ip`.
+
+| `event` | level | `data` |
+|---|---|---|
+| `approval_requested` | low | `id`: a sign-in with the right password waits for the person |
+| `approval_decided` | low; medium for `denied`, high for `not_me` | `id`; `decision`: `approved`, `denied`, `not_me` («This was not me»), `timeout` or `canceled`; `by`: `portal` (the user page) or `admin` (a request canceled in the console, with `aldapctl` or over the API); absent when nobody decided: the term ended, the application closed the connection or the service stopped |
+| `approval_paused` | high | `until` (RFC 3339), `cause`: `unanswered` or `denied`. The requests of the account stopped: its sign-ins that need a confirmation are refused until then |
+
+A confirmed sign-in is a `bind_ok` with `data.approval`: `given`, or `repeated` when an approval of the
+last 30 seconds covers it. A refused one is a `bind_fail` with one of the reasons
+`approve_not_enrolled` (counts for the address), `approve_busy`, `approve_paused`, `approve_timeout`,
+`approve_denied` and `approve_canceled` (count for nobody; after «This was not me» the failure counts
+for the address).
 
 ## Web sign-in events
 

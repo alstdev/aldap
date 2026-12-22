@@ -34,6 +34,43 @@ components:
         field: { type: string, description: "the refused field of the own directory (uid, mail, parent, member…), or of an application of the console (name, title, listen, base, group, filter, attrs, bind_dn, second_factor; config: the values fail the checks together with the configuration file)" }
         profiles: { type: array, items: { type: string }, description: "in_use of the panel calls: the profiles that search in the unit" }
         count: { type: integer, description: "confirm and conflict of the panel calls of custom fields: the number of entries with a value, or in the way of the change" }
+    Approval:
+      type: object
+      required: [id, account, profile, client_ip, requested, expires]
+      description: A request of a person to confirm the own sign-in to an application that waits.
+      properties:
+        id: { type: string, pattern: "^[0-9a-f]{32}$" }
+        account: { type: string }
+        profile: { type: string, description: the application }
+        client_ip: { type: string, description: "the address the sign-in came from: that of the server of the application where people sign in on it" }
+        requested: { type: string, format: date-time }
+        expires: { type: string, format: date-time, description: when the sign-in is refused without an answer }
+    PortalApproval:
+      type: object
+      required: [id, title, client_ip, requested, expires]
+      description: The same request as the person sees it.
+      properties:
+        id: { type: string }
+        title: { type: string, description: the name of the application for people }
+        client_ip: { type: string }
+        requested: { type: string, format: date-time }
+        expires: { type: string, format: date-time }
+    PortalApprovals:
+      type: object
+      required: [coded, requests]
+      properties:
+        coded: { type: boolean, description: "the session passed the 2FA code in force, so it may answer; without it nothing of the requests is told" }
+        requests: { type: array, items: { $ref: "#/components/schemas/PortalApproval" } }
+        paused_until: { type: string, format: date-time, description: "the sign-ins of the account that need a confirmation are refused until then; absent without a pause" }
+    PortalApprovalAnswer:
+      type: object
+      required: [id, answer, challenge, signature]
+      additionalProperties: false
+      properties:
+        id: { type: string }
+        answer: { type: string, enum: [approve, deny, not_me], description: "not_me: a denial that tells the administrators" }
+        challenge: { type: string, description: "as in PageActionProof" }
+        signature: { type: string, description: "ECDSA with SHA-256 over the lines aldap page action, the challenge, approval and the object (the answer, a colon, the id); r and s of 32 bytes each in base64url" }
     Lock:
       type: object
       required: [target, key, scope, until, source]
@@ -713,6 +750,7 @@ components:
         lockdown: { type: boolean }
         source: { type: string, description: "who switched the lockdown last: api, panel, or ids when an attack switched it on" }
         anomaly: { type: boolean, description: the detector of unusual activity is on (ids.anomaly.enabled) }
+        approvals: { type: boolean, description: "an application asks people to confirm their sign-ins, so the console shows the requests that wait" }
         learning_until: { type: string, format: date-time, description: the end of the learning of the baseline; absent when it does not learn }
     WebIndicator:
       type: object
@@ -1027,6 +1065,7 @@ components:
         secret_in_file: { type: boolean, description: the technical password is set in the configuration file; the console never reissues it }
         listen: { type: array, items: { type: string }, description: "the addresses an application of the console may take: its own and the free ones of [web.admin] console_listen" }
         totp: { type: boolean, description: "the application may ask for a 2FA code: it checks own passwords, or the configuration file has what a code before a password of the directory needs (SPEC §35.1)" }
+        second_factor: { type: string, enum: [none, totp, approve, totp_or_approve], description: "second_factor of the configuration file; the console switches the second factor on and off, the kind is that of the file" }
         passwords: { type: boolean, description: "the application checks the passwords itself (auth = \"local\"): the console sets password, app_password and app_password_max_age_s" }
         inactivity: { type: boolean, description: "an application of the file with mode = \"proxy\" in server.mode vault or standalone: the console sets inactive_after, inactive_warning and inactive_restore (SPEC §34)" }
     WebConsoleApp:
@@ -1408,7 +1447,7 @@ components:
         current: { $ref: "#/components/schemas/PrivacyVersion" }
         next: { type: integer, description: the number the next version gets }
         stale: { type: boolean, description: the version in force no longer matches the settings or the draft }
-        reasons: { type: array, items: { type: string, enum: [controller, contact, fields, source, recipients, grace_days, anonymise_after_days, change_notice_days, backup_days, browser_days, text] } }
+        reasons: { type: array, items: { type: string, enum: [controller, contact, fields, source, recipients, grace_days, anonymise_after_days, change_notice_days, backup_days, browser_days, approvals, text] } }
         no_controller: { type: boolean, description: the notice would name no controller and is not published until one is set }
         read: { type: integer, description: people who acknowledged the version in force }
         people: { type: integer, description: "people who can read it; -1: unknown" }
@@ -1592,6 +1631,7 @@ components:
         directory: { $ref: "#/components/schemas/PortalDirectory" }
         privacy: { $ref: "#/components/schemas/PortalPrivacy" }
         app_passwords: { type: array, items: { $ref: "#/components/schemas/PortalAppPassword" }, description: "the applications of the person that take a password of their own; absent without one (SPEC §31.4)" }
+        approvals: { type: integer, minimum: 0, description: "how many requests to confirm a sign-in wait; absent when no application of the person asks for it" }
         inactivity: { type: array, items: { $ref: "#/components/schemas/PortalInactive" }, description: "the locks for inactivity of the account and of its applications and those that come within the warning period (SPEC §34); absent without one" }
     PortalInactive:
       type: object
@@ -2782,6 +2822,28 @@ paths:
         "404": { $ref: "#/components/responses/Err" }
         "409": { description: "exists: the name is taken by the file or by the console", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "503": { $ref: "#/components/responses/Err" }
+  /v1/approvals:
+    get:
+      x-scope: admin
+      description: |
+        The requests of people to confirm their own sign-ins that wait, oldest first (SPEC
+        §36.3). 404 no_store without a store. There is no call that approves a request with
+        the scope admin or on the IPC socket: only the person confirms the sign-in.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Approval" } } } } }
+        "404": { $ref: "#/components/responses/Err" }
+  /v1/approvals/{id}/cancel:
+    post:
+      x-scope: admin
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      description: |
+        Ends a request that waits; the sign-in is refused (bind_fail with approve_canceled).
+        It counts for neither the address nor the account. 404 not_found when no such request
+        waits, 404 no_store without a store.
+      responses:
+        "204": { description: canceled }
+        "404": { $ref: "#/components/responses/Err" }
   /v1/locks:
     get:
       x-scope: locks:read
@@ -4894,6 +4956,25 @@ paths:
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/approvals:
+    get:
+      x-scope: web:admin
+      description: The requests of people to confirm their own sign-ins that wait, as GET /v1/approvals. Role viewer.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Approval" } } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/approvals/{id}/cancel:
+    post:
+      x-scope: web:admin
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      description: Ends a request that waits, as POST /v1/approvals/{id}/cancel; the sign-in is refused. Role operator. The console has no call that approves.
+      responses:
+        "204": { description: canceled }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
   /v1/web/admin/guard:
     get:
       x-scope: web:admin
@@ -6378,6 +6459,38 @@ paths:
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/approvals:
+    get:
+      x-scope: web:portal
+      description: |
+        The requests of the person to confirm the own sign-ins that wait, oldest first, and the
+        end of a pause (SPEC §36.2, §36.3). A session whose sign-in had no 2FA code in force
+        gets coded = false and nothing else. 404 not_found when no application of the person
+        asks for it. The call does not extend the session.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PortalApprovals" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/approvals/answer:
+    post:
+      x-scope: web:portal
+      description: |
+        Answers one request; signed by the key of the browser (action approval, the object is
+        the answer, a colon and the id) and only from the address of the sign-in (SPEC §36.6).
+        403 session_without_code for a session without a 2FA code in force. 409 approval_gone
+        for a request that does not wait: answered, expired, unknown or of another person, all
+        alike. The other refusals are those of a signed action of a page. The call does not
+        extend the session.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalApprovalAnswer" } } } }
+      responses:
+        "204": { description: answered }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/web/portal/logout:
     post:
       x-scope: web:portal

@@ -131,6 +131,9 @@ type Inputs struct {
 	// [trusted_browsers] are not among the inputs: the line about the
 	// browsers is the same in every mode (SPEC §39.10).
 	BrowserDays int `json:"browser_days,omitempty"`
+	// Approvals: an application asks people to confirm their sign-ins
+	// (SPEC §36.4).
+	Approvals bool `json:"approvals,omitempty"`
 }
 
 // Reasons a notice is out of date (NoticeState.Reasons), in this order.
@@ -145,6 +148,7 @@ const (
 	ReasonChanges    = "change_notice_days"
 	ReasonBackups    = "backup_days"
 	ReasonBrowsers   = "browser_days"
+	ReasonApprovals  = "approvals"
 	ReasonText       = "text"
 )
 
@@ -168,6 +172,7 @@ func changed(a, b Inputs) []string {
 	add(a.ChangeNoticeDays != b.ChangeNoticeDays, ReasonChanges)
 	add(a.BackupDays != b.BackupDays, ReasonBackups)
 	add(a.BrowserDays != b.BrowserDays, ReasonBrowsers)
+	add(a.Approvals != b.Approvals, ReasonApprovals)
 	return out
 }
 
@@ -393,7 +398,7 @@ func (s *Service) inputs(ctx context.Context) (Inputs, Basis, error) {
 		Fields: b.Fields, Recipients: b.Recipients, Linux: b.Linux, AppPasswords: b.AppPasswords, Notifiers: b.Notifiers,
 		InactivityNotifiers: b.InactivityNotifiers,
 		GraceDays:           t.GraceDays, AnonymiseAfterDays: t.AnonymiseAfterDays, ChangeNoticeDays: t.ChangeNoticeDays,
-		BackupDays: b.BackupDays, BrowserDays: b.BrowserDays,
+		BackupDays: b.BackupDays, BrowserDays: b.BrowserDays, Approvals: b.Approvals,
 	}
 	if in.Fields == nil {
 		in.Fields = []Field{}

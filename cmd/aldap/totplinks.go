@@ -41,7 +41,7 @@ func (c *controller) accountStore() (*vaultState, error) {
 func (d *daemon) totpLinkApplies(v *vaultState, ca *copyAccount) error {
 	name := ca.acct.Name()
 	if !v.directorySignsIn(ca) {
-		return fmt.Errorf("%w: account %q does not sign in to the user page with the password of the directory: it is in no profile with auth = \"upstream\" and second_factor = \"totp\", and [web.portal] password is not \"directory\"", api.ErrBadRequest, name)
+		return fmt.Errorf("%w: account %q does not sign in to the user page with the password of the directory: it is in no profile with auth = \"upstream\" and a second_factor, and [web.portal] password is not \"directory\"", api.ErrBadRequest, name)
 	}
 	role, err := d.panelRole(&ca.acct)
 	switch {

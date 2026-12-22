@@ -27,6 +27,7 @@ const (
 	pathTOTPLink       = "/users/app/link"
 	pathTOTPLinkRevoke = "/users/app/link/revoke"
 	pathUnlock         = "/locks/remove"
+	pathApprovalCancel = "/locks/requests/cancel"
 	pathSync           = "/sync"
 	pathTransition     = "/apps/transition"
 	pathAdminLink      = "/admins/link"
@@ -45,6 +46,7 @@ const (
 // doneKeys are the messages a page shows after an action led to it.
 var doneKeys = map[string]string{
 	"blocked": "done.blocked", "unblocked": "done.unblocked", "unlocked": "done.unlocked",
+	"request-canceled": "done.request_canceled", "request-gone": "done.request_gone",
 	"link-canceled": "done.link_canceled", "app-disconnected": "done.app_disconnected", "password-removed": "done.password_removed",
 	"app-password-revoked": "done.app_password_revoked", "app-passwords-revoked": "done.app_passwords_revoked",
 	"approved": "done.approved", "rejected": "done.rejected", "transition": "done.transition", "saved": "done.saved",
@@ -388,6 +390,35 @@ func (h *Handler) unlock(w http.ResponseWriter, r *http.Request) {
 	switch h.run(w, r, p, back, func() error { return h.core.AdminUnlock(r.Context(), p.who, target, key, scope, profile) }) {
 	case done:
 		web.Redirect(w, withNotice(back, "unlocked"))
+	case invalid:
+		h.Fail(w, r, http.StatusBadRequest)
+	case answered:
+	}
+}
+
+// cancelApproval cancels the request of a person to confirm a sign-in: the
+// sign-in is refused. An administrator cannot confirm it (SPEC §36.3).
+func (h *Handler) cancelApproval(w http.ResponseWriter, r *http.Request) {
+	p, ok := h.action(w, r, "locks.title")
+	if !ok {
+		return
+	}
+	id := r.PostForm.Get("id")
+	if id == "" || len(id) > maxAccountLen {
+		h.Fail(w, r, http.StatusBadRequest)
+		return
+	}
+	notice := "request-canceled"
+	switch h.run(w, r, p, pathLocks, func() error {
+		err := h.core.CancelApproval(r.Context(), p.who, id)
+		if errors.Is(err, core.ErrNotFound) {
+			// The person answered or the time ran out.
+			notice, err = "request-gone", nil
+		}
+		return err
+	}) {
+	case done:
+		web.Redirect(w, withNotice(pathLocks, notice))
 	case invalid:
 		h.Fail(w, r, http.StatusBadRequest)
 	case answered:

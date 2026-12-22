@@ -94,6 +94,9 @@ type Options struct {
 	// directory with a code in its transition period (SPEC §35.7); nil
 	// otherwise.
 	Codes AccountCodes
+	// Approvals asks people to confirm sign-ins (SPEC §36); nil in a
+	// profile that asks nobody.
+	Approvals *ApprovalOptions
 	// Service reports whether the directory refuses the service account
 	// of the upstream of the profile (SPEC §32.4); nil without an upstream.
 	Service ServiceState

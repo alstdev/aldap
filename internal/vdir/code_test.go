@@ -78,7 +78,7 @@ const (
 // 333333 of the steps 1 to 3.
 func codeFixture(t *testing.T, muts ...func(p *config.Profile)) (*fixture, *fakeCodes) {
 	t.Helper()
-	f := accessFixture(t, false, append([]func(p *config.Profile){func(p *config.Profile) { p.SecondFactor = secondFactorTOTP }}, muts...)...)
+	f := accessFixture(t, false, append([]func(p *config.Profile){func(p *config.Profile) { p.SecondFactor = config.SecondFactorTOTP }}, muts...)...)
 	fc := &fakeCodes{steps: map[string]map[string]uint64{}, last: map[string]uint64{}}
 	f.d.o.Store, f.d.o.Codes = storeState(false), fc
 	fc.steps[f.key(t, "alice.adams")] = map[string]uint64{"111111": 1, "222222": 2, "333333": 3}

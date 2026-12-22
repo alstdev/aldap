@@ -1138,6 +1138,66 @@ within 10 minutes after a successful one of the same person from the same addres
 application and `aldapctl profile show` say so: give it a profile without `second_factor` or, in
 `vault`, separate passwords of the application. The count reaches as far back as the event buffer.
 
+#### Confirmation of sign-ins by the person
+
+SPEC §36. `second_factor = "approve"`: after the right password ALDAP does not answer the application
+until the person confirms the sign-in on the user page, declines it or the term ends.
+`"totp_or_approve"`: a password with a code is accepted at once, a password without one makes a request.
+It is for applications where a code cannot be typed after the password. It works with `auth = "local"`
+and `auth = "upstream"`, in `vault`, `standalone` and `proxy` with `[store]`; with
+`auth = "upstream"` the profile needs `cache.mode = "replica"`, and always a `[[web.client]]` with
+`role = "portal"`.
+
+```toml
+[profile.chat]
+second_factor = "approve"
+approve_timeout = "30s"     # 10s-5m; without it [approve] timeout
+
+[approve]
+timeout = "30s"             # how long a sign-in waits
+unanswered_limit = 5        # requests in a row without an answer ...
+denied_limit = 3            # ... or denied, after which requests stop
+pause = "15m"
+```
+
+- **The term must be shorter than the application waits for an answer.** An application that gives up
+  after 10 seconds needs a shorter term or a code; a closed connection ends its request.
+- **Who confirms**: only the person, on the user page, in a session with a 2FA code. Nobody else can:
+  the console, `aldapctl` and the scope `admin` see the requests and cancel them, which refuses the
+  sign-in.
+- **One sign-in, one request.** For 30 seconds after an approval the same password from the same address
+  to the same application is accepted without a request: applications often check a sign-in twice.
+  Behind an application whose server is the client address this holds for everyone who knows the
+  password. An application that signs in again with a saved password, such as a mail client, asks the
+  person every time after that.
+- **Against tiring the person out**: at most three requests of an account wait at a time; five without
+  an answer or three denied in a row stop the requests of the account for `pause`, and its sign-ins are
+  refused at once. A request whose connection the application closed is one without an answer; one ended by an
+  administrator or by the stop of the service counts for neither.
+- **«This was not me»** refuses the sign-in, is an event of level `high` with a notification and counts as
+  a failed sign-in of the address. The event in the console leads to the card of the person, where a new
+  password can be required: the password is known to somebody else.
+- **`totp_or_approve` with the password of the directory** takes a code only after the sign `@`:
+  `password@123456`. Six digits without the sign are part of the password. A wrong code after the sign is
+  a refusal and never a request, so the directory gets at most one bind for a sign-in.
+- After the answer the state of the account is checked again: an account blocked, disabled or left
+  without the password meanwhile is refused.
+- The requests are kept in memory only. A restart refuses the sign-ins that wait.
+
+| Step | `bind_fail` reason | Counted by the rate limiter |
+|---|---|---|
+| no 2FA connected | `approve_not_enrolled` | address |
+| three requests of the account, or 128 in all, wait | `approve_busy` | no |
+| the requests of the account are stopped | `approve_paused` | no |
+| nobody answered in time | `approve_timeout` | no |
+| the person declined | `approve_denied` | no |
+| the person said «This was not me» | `approve_denied` | address |
+| canceled: by an administrator, by the application or by the stop of the service | `approve_canceled` | no |
+
+The right password shows in the delay of the answer. This is a property of any confirmation; the request
+the person sees and «This was not me» make up for it. In the console the switch «second factor» of an
+application turns on what the file names; the kind is set in the file only.
+
 #### The secret
 
 A 2FA secret is 20 random bytes, sealed in the store like every record. It is connected once a code

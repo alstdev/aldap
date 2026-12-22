@@ -106,8 +106,11 @@ type Outcome struct {
 	// for what was refused (a profile that checks a 2FA code before the
 	// directory password hashes the code alone, SPEC §35.2).
 	Forget bool
-	// Elapsed is how long the bind already took.
+	// Elapsed is how long the bind already took, without the time it
+	// waited for a person (Policy.Release).
 	Elapsed time.Duration
+	// Released marks a bind whose reservation Release gave back already.
+	Released bool
 }
 
 // LockInfo describes one active lock. Profile is the application of a
@@ -1396,7 +1399,17 @@ var cacheableReasons = map[string]bool{"invalid_password": true, "unknown_accoun
 // while the store is locked, its record unreadable or the records of its
 // upstream moving to new keys, and a bind that found no free hash slot in
 // time. They count against neither the address nor the account.
-var serviceReasons = map[string]bool{"upstream_error": true, "service_refused": true, "store_locked": true, "store_error": true, "busy": true, "keys_moving": true}
+var serviceReasons = map[string]bool{"upstream_error": true, "service_refused": true, "store_locked": true, "store_error": true, "busy": true, "keys_moving": true,
+	// The password was right and nobody guessed anything: behind the
+	// address of an application, people who do not answer their requests
+	// must not lock out the others. «This is not me» has a reason of its
+	// own, which counts (SPEC §36.2).
+	"approve_timeout": true, "approve_denied": true, "approve_busy": true, "approve_paused": true, "approve_canceled": true}
+
+// ReasonNotMe is the reason a sign-in is recorded with when its person
+// said «This is not me»: a failure of the address (SPEC §36.2). The
+// password was right, so the account is not counted.
+const ReasonNotMe = "approve_not_me"
 
 // directoryReasons are the bind failures the directory counts towards its
 // own lockout: a wrong password, and an account the directory already
@@ -1418,7 +1431,9 @@ func (p *Policy) Record(o Outcome) time.Duration {
 		return 0
 	}
 	acct := normAccount(o.Account)
-	p.release(o.IP, acct, o.PwHash, p.Exempt(o.IP))
+	if !o.Released {
+		p.release(o.IP, acct, o.PwHash, p.Exempt(o.IP))
+	}
 	if o.OK {
 		p.recordSuccess(o.IP, acct, o.Elapsed)
 		return 0
@@ -1440,6 +1455,17 @@ func (p *Policy) Record(o Outcome) time.Duration {
 		p.l.lock(lockReq{target: TargetAccount, scope: sc, profile: prof, key: acct, until: now.Add(p.accountLockDuration(sc, acct, now)), source: SourceRatelimit, failures: n})
 	}
 	return p.failureDelay(f.delayN, f.p95, o.Elapsed)
+}
+
+// Release gives back the reservation of an admitted bind before its
+// outcome is known: its password was checked and it waits for a person
+// (SPEC §36.1), which must not hold back other sign-ins. Its outcome is
+// recorded with Outcome.Released.
+func (p *Policy) Release(ip, account, pwHash string) {
+	if !p.cfg.Enabled {
+		return
+	}
+	p.release(ip, normAccount(account), pwHash, p.Exempt(ip))
 }
 
 // accountLockDuration doubles the configured lock of a scope for every

@@ -147,6 +147,8 @@ type AppConsole struct {
 	SecretInFile bool        `json:"secret_in_file,omitempty"`
 	Listen       []string    `json:"listen,omitempty"`
 	TOTP         bool        `json:"totp"`
+	// SecondFactor is second_factor of the configuration file.
+	SecondFactor string `json:"second_factor,omitempty"`
 	// Passwords: the application checks the passwords itself; the console
 	// may set which passwords it takes.
 	Passwords bool `json:"passwords,omitempty"`

@@ -59,6 +59,8 @@ type Core interface {
 	PortalAppSet(ctx context.Context, who core.Caller, profile, current, code, password string, sign core.ActionProof) error
 	PortalAppRevoke(ctx context.Context, who core.Caller, profile, current, code string) error
 	PortalRestoreAccess(ctx context.Context, who core.Caller, profile, code string) error
+	PortalApprovals(ctx context.Context, who core.Caller) (core.PortalApprovals, error)
+	PortalAnswer(ctx context.Context, who core.Caller, id, answer string, sign core.ActionProof) error
 	PortalDetails(ctx context.Context, who core.Caller, fields map[string][]string, version int64, password, code string) error
 	PortalRequest(ctx context.Context, who core.Caller, id string) (core.PortalRequest, error)
 	PortalRequestCreate(ctx context.Context, who core.Caller, typ, comment, lang string) (core.PortalRequest, error)
@@ -88,38 +90,41 @@ const (
 	pathMerged = "/totp/merged"
 )
 
-// nextPassword is the one page a sign-in leads to instead of the home
-// page: «Change password», for the link to it (SPEC §31.10). The sign-in
-// and the 2FA code carry it as the value "password" of the field or
-// query key next; any other value is ignored, so the key names no
-// address.
+// nextPassword and nextApprovals are the pages a sign-in leads to instead
+// of the home page: «Change password» (SPEC §31.10) and the requests to
+// confirm a sign-in (SPEC §36.3), for the links to them. The sign-in and
+// the 2FA code carry them as the value of the field or query key next; any
+// other value is ignored, so the key names no address.
 const (
-	keyNext      = "next"
-	nextPassword = "password"
+	keyNext       = "next"
+	nextPassword  = "password"
+	nextApprovals = "approvals"
 )
 
-// nextOf keeps the only value of next the pages know.
+// nextPaths are the addresses of the values of next.
+var nextPaths = map[string]string{nextPassword: pathChange, nextApprovals: pathApprove}
+
+// nextOf keeps only a value of next the pages know.
 func nextOf(v string) string {
-	if v == nextPassword {
-		return v
+	if nextPaths[v] == "" {
+		return ""
 	}
-	return ""
+	return v
 }
 
 // afterStep is where a session that waits for step goes after the
-// sign-in or the 2FA code: a session that opened the account goes to
-// «Change password» when the sign-in started there, and the 2FA code
-// carries that on.
+// sign-in or the 2FA code: a session that opened the account goes to the
+// page the sign-in started at, and the 2FA code carries that on.
 func afterStep(step, next string) string {
 	path := stepPath(step)
-	if next != nextPassword {
+	if next = nextOf(next); next == "" {
 		return path
 	}
 	switch path {
 	case pathHome:
-		return pathChange
+		return nextPaths[next]
 	case pathCode:
-		return pathCode + "?" + keyNext + "=" + nextPassword
+		return pathCode + "?" + keyNext + "=" + next
 	}
 	return path
 }
@@ -224,6 +229,9 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("POST "+pathAppPasswordRevoke, h.appRevoke)
 	h.mux.HandleFunc("GET "+pathRestore, h.restoreForm)
 	h.mux.HandleFunc("POST "+pathRestore, h.restore)
+	h.mux.HandleFunc("GET "+pathApprove, h.approvalsPage)
+	h.mux.HandleFunc("GET "+pathApproveChanged, h.approvalsChanged)
+	h.mux.HandleFunc("POST "+pathApprove, h.answer)
 	h.mux.HandleFunc("GET "+pathRequestNew, h.requestNewForm)
 	h.mux.HandleFunc("POST "+pathRequestNew, h.requestCreate)
 	h.mux.HandleFunc("GET "+pathRequest, h.requestView)
@@ -432,7 +440,7 @@ func stepPath(step string) string {
 // the whole page (SPEC §35.7) lacks only the page that connects 2FA: it is
 // connected, or there would be no session.
 var (
-	directoryPaths = map[string]bool{pathHome: true, pathMerged: true, pathNoticeStep: true}
+	directoryPaths = map[string]bool{pathHome: true, pathMerged: true, pathNoticeStep: true, pathApprove: true}
 	dataPaths      = map[string]bool{pathRequestNew: true, pathRequest: true, pathCopy: true}
 )
 

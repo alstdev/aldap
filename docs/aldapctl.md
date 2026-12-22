@@ -34,6 +34,8 @@ usage error.
 |---|---|
 | `status`, `upstreams`, `profiles`, `locks` (`--json`) | `GET /v1/status`, `/v1/upstreams`, `/v1/profiles`, `/v1/locks` |
 | `upstreams check [upstream]` * | `POST /v1/upstreams/{name}/check` for the upstream or for every upstream: the servers are checked at once with the service account, also after the directory refused it (SPEC §32.4) |
+| `approval list [--json]` | `GET /v1/approvals`: the requests of people to confirm their own sign-ins that wait |
+| `approval cancel <id>` * | `POST /v1/approvals/{id}/cancel`: refuses the sign-in. There is no command that approves one: only the person does (SPEC §36.3) |
 | `unlock <ip\|account> [--account] [--profile NAME \| --scope all\|directory]` * | `DELETE /v1/locks/{target}/{key}` (`?scope=app&profile=NAME`, `?scope=all`, `?scope=directory`) |
 | `lock <ip\|account> --for 1h [--reason TEXT] [--account]` * | `POST /v1/locks` |
 | `lockdown on\|off` * | `POST /v1/lockdown` |

@@ -254,8 +254,9 @@ func storeOf(cat *ui.Catalog, ov core.Overview) storeView {
 	return storeView{State: ui.Chip{Text: cat.T("overview.store.none")}}
 }
 
-// codeTOTP is second_factor of an application that asks for a 2FA code.
-const codeTOTP = "totp"
+// secondFactors are the texts of second_factor of an application that asks
+// for more than the password.
+var secondFactors = map[string]string{"totp": "overview.apps.on", "approve": "overview.apps.approve", "totp_or_approve": "overview.apps.either"}
 
 func appOf(cat *ui.Catalog, a core.App, now time.Time) appView {
 	v := appView{Name: a.Name, Port: ports(a.Listen), Passwords: cat.T("overview.apps.directory"), Second: cat.T("overview.apps.off"),
@@ -263,8 +264,8 @@ func appOf(cat *ui.Catalog, a core.App, now time.Time) appView {
 	if a.Auth == "local" {
 		v.Passwords = cat.T("overview.apps.stored")
 	}
-	if a.SecondFactor == codeTOTP {
-		v.Second, v.SecondOn = cat.T("overview.apps.on"), true
+	if key := secondFactors[a.SecondFactor]; key != "" {
+		v.Second, v.SecondOn = cat.T(key), true
 	}
 	if t := a.Transition; t != nil && t.Until != nil {
 		v.Transition = cat.T("overview.apps.ended")
@@ -328,7 +329,9 @@ var eventKeys = map[string]string{ //nolint:gosec // G101: catalog keys of the e
 	"console_password_removed": "event.console_password_removed",
 	"app_password_set":         "event.app_password_set", "app_password_revoked": "event.app_password_revoked",
 	"web_login_ok": "event.web_login_ok", "web_login_fail": "event.web_login_fail", "web_blocked": "event.web_blocked",
-	"web_session_ended": "event.web_session_ended", "browser_learned": "event.browser_learned", "browser_removed": "event.browser_removed", "server_request": "event.server_request", "config_changed": "event.config_changed",
+	"web_session_ended": "event.web_session_ended", "browser_learned": "event.browser_learned", "browser_removed": "event.browser_removed",
+	"approval_requested": "event.approval_requested", "approval_decided": "event.approval_decided", "approval_paused": "event.approval_paused",
+	"server_request": "event.server_request", "config_changed": "event.config_changed",
 	"admin_action": "event.admin_action", "settings_changed": "event.settings_changed",
 	"dir_changed": "event.dir_changed", "dir_import": "event.dir_import",
 	"notice_published": "event.notice_published", "notice_acknowledged": "event.notice_acknowledged",
@@ -446,6 +449,12 @@ var eventTexts = map[string]func(*ui.Catalog, core.Event) string{
 		}
 		return ""
 	},
+	"approval_decided": func(cat *ui.Catalog, e core.Event) string {
+		if key, ok := decisionKeys[decisionOf(e)]; ok {
+			return cat.T(key)
+		}
+		return ""
+	},
 	"attack_start":         sprayText,
 	"password_breached":    markText,
 	"password_must_change": markText,
@@ -455,6 +464,24 @@ var eventTexts = map[string]func(*ui.Catalog, core.Event) string{
 		}
 		return ""
 	},
+}
+
+// decisionKeys are the texts of the end of a request to confirm a sign-in.
+var decisionKeys = map[string]string{"approved": "event.approval.approved", "denied": "event.approval.denied", decisionNotMe: "event.approval.not_me",
+	"timeout": "event.approval.timeout", "canceled": "event.approval.canceled"}
+
+// decisionNotMe is the answer «This was not me»: somebody else probably
+// knows the password.
+const decisionNotMe = "not_me"
+
+// decisionOf is the end of a request an event tells of; "" for any other
+// event.
+func decisionOf(e core.Event) string {
+	d, ok := e.Data["decision"].(string)
+	if !ok || e.Event != "approval_decided" {
+		return ""
+	}
+	return d
 }
 
 // markKeys are the texts of a password of the console or of an

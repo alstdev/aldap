@@ -25,8 +25,7 @@ type signInPage struct {
 	OwnPasswords bool
 	// PasswordHint says which password the page takes.
 	PasswordHint string
-	// Next is "password" when the sign-in started at «Change password»
-	// (nextOf).
+	// Next names the page the sign-in started at (nextOf).
 	Next string
 }
 
