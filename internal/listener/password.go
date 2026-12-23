@@ -167,7 +167,7 @@ func (g *generation) handlePasswordModify(ctx context.Context, c *Conn, m *messa
 // handler; every other Modify is refused as a write.
 func (g *generation) handleModify(ctx context.Context, c *Conn, m *message) bool {
 	pc, ok := g.cfg.Handler.(PasswordChanger)
-	if !ok {
+	if !ok || m.unsupportedCritical() != "" {
 		return g.deny(c, m, "")
 	}
 	req, ok := parsePasswordReplace(m.Body)

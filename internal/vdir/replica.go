@@ -71,12 +71,14 @@ type replicaUser struct {
 	acct dirstate.Account
 }
 
-// index builds the indexes.
+// index builds the indexes and freezes the entries: from here on the copy
+// is shared by every search and bind of the profile and only read.
 func (rd *replicaData) index() {
 	rd.byKey, rd.byUp = make(map[string]int, len(rd.users)), make(map[string]int, len(rd.users))
 	rd.byName, rd.byAlias, rd.byDN = map[string][]int{}, map[string][]int{}, map[string][]int{}
 	for i := range rd.users {
 		u := &rd.users[i]
+		u.full.freeze()
 		if dn, err := ldapfilter.ParseDN(u.up); err == nil {
 			rd.byUp[dn.Canonical()] = i
 		}

@@ -123,6 +123,17 @@ the allowed attributes, object classes of the virtual tree) and the three
 containers. Virtual groups, computed/masked attributes, honeytokens and
 the honeypot/mock modes are described in `docs/vdir.md` (Stage 5).
 
+## Request controls (RFC 4511 §4.1.11)
+
+The server supports one control, paged results, on a search. A request of any
+operation except unbind and abandon with another control marked critical (or
+with critical paged results on another operation) is answered with
+`unavailableCriticalExtension` and not performed; a refused write, compare or
+extended operation is an `op_denied` event as well, a refused bind or search is
+a line of the log with the type of the control. A bind refused this way leaves
+the connection anonymous. A control without the criticality is ignored: SSSD
+and OpenLDAP send the password policy request control with their binds.
+
 ## Bind (SPEC §4.3)
 
 | Name | Handling |

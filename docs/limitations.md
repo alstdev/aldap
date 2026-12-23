@@ -27,6 +27,9 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
 - **Container HEALTHCHECK is `aldap check --quick`**: it validates the configuration offline and
   needs no shell; it does not probe the running process. Liveness comes from the restart policy;
   readiness from `/readyz` when the API is enabled, or `aldapctl status` over the IPC socket.
+- **Paged results is the only supported LDAP control**, and only on a search. A request with
+  another control marked critical is refused with `unavailableCriticalExtension` (12) and not
+  performed (RFC 4511 §4.1.11); a control without the criticality is ignored (`docs/listener.md`).
 - **Samba bench DCs are independent**, not replicas (`docs/samba.md`).
 - **Lists from `ALDAP_*` variables are comma separated**, so DNs (which contain commas) cannot be
   given there, e.g. `profile.*.bases`; use the configuration file (`docs/config.md`).

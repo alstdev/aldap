@@ -600,14 +600,18 @@ func (g *generation) dispatch(ctx context.Context, c *Conn, m *message) bool {
 }
 
 // deny refuses a write, compare or extended operation (SPEC §4.2 and
-// docs/DECISIONS.md): compare → compareFalse, the rest → unwillingToPerform;
-// every refusal is an op_denied event.
+// docs/DECISIONS.md): compare → compareFalse, the rest → unwillingToPerform,
+// an unsupported critical control → unavailableCriticalExtension; every
+// refusal is an op_denied event.
 func (g *generation) deny(c *Conn, m *message, oid string) bool {
 	app, _ := responseTag(m.Op)
 	op := deniedOp(m.Op)
 	code := ldap.LDAPResultUnwillingToPerform
 	if m.Op == ldap.ApplicationCompareRequest {
 		code = ldap.LDAPResultCompareFalse
+	}
+	if m.unsupportedCritical() != "" {
+		code = ldap.LDAPResultUnavailableCriticalExtension
 	}
 	c.denied.Add(1)
 	ev := c.Event(events.OpDenied, events.LevelMedium)
@@ -637,6 +641,9 @@ func (g *generation) handleBind(ctx context.Context, c *Conn, m *message) bool {
 	switch {
 	case req.Version != ldapVersion3:
 		res = Result{Code: ldap.LDAPResultProtocolError, Diagnostic: "only LDAPv3 is supported"}
+	case m.unsupportedCritical() != "":
+		c.SetBound(Bound{Kind: BindAnonymous}) // as after every bind that fails
+		res = g.refuseControl(c, m)
 	case req.SASL:
 		res = Result{Code: ldap.LDAPResultAuthMethodNotSupported, Diagnostic: "only simple bind is supported"}
 	case g.requireTLS && !c.TLS():
@@ -652,6 +659,14 @@ func (g *generation) handleBind(ctx context.Context, c *Conn, m *message) bool {
 		c.bindsFail.Add(1)
 	}
 	return c.write(encodeResult(m.ID, ldap.ApplicationBindResponse, res), g.cfg.WriteTimeout) == nil
+}
+
+// refuseControl is the answer to a bind or a search with a critical control
+// the server does not support (RFC 4511 §4.1.11): the operation is not
+// performed, so no event of it is written.
+func (g *generation) refuseControl(c *Conn, m *message) Result {
+	g.log.Info("unsupported critical control", "conn_id", c.id, "client_ip", c.ClientIP(), "control", m.unsupportedCritical())
+	return Result{Code: ldap.LDAPResultUnavailableCriticalExtension, Diagnostic: "unsupported critical control"}
 }
 
 // wipe zeroes a password buffer (SPEC §9).
@@ -670,10 +685,13 @@ func (g *generation) handleSearch(ctx context.Context, c *Conn, m *message) bool
 	req.Controls = m.Controls
 	var res Result
 	rootDSE := req.Base == "" && req.Scope == ScopeBase
-	if g.requireTLS && !c.TLS() && !rootDSE {
+	switch {
+	case m.unsupportedCritical() != "":
+		res = g.refuseControl(c, m)
+	case g.requireTLS && !c.TLS() && !rootDSE:
 		// The root DSE stays readable so clients can discover StartTLS.
 		res = Result{Code: ldap.LDAPResultConfidentialityRequired, Diagnostic: "StartTLS required"}
-	} else {
+	default:
 		w := &entryWriter{c: c, id: m.ID, typesOnly: req.TypesOnly, timeout: g.cfg.WriteTimeout}
 		res = g.cfg.Handler.Search(ctx, c, req, w)
 		c.results.Add(int64(w.n))
@@ -688,10 +706,12 @@ func (g *generation) handleExtended(ctx context.Context, c *Conn, m *message) bo
 		c.writeQuietly(g.log, encodeNotice(ldap.LDAPResultProtocolError, "malformed extended request"), g.cfg.WriteTimeout)
 		return false
 	}
-	switch name {
-	case oidStartTLS:
+	switch {
+	case m.unsupportedCritical() != "":
+		return g.deny(c, m, name)
+	case name == oidStartTLS:
 		return g.startTLS(ctx, c, m)
-	case oidPasswordModify:
+	case name == oidPasswordModify:
 		return g.handlePasswordModify(ctx, c, m)
 	}
 	return g.deny(c, m, name)

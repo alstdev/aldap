@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.80.0]
+- **LDAP answers change for requests with a critical control.** A request with a control that is marked critical and that the server does not support for the operation is answered with `unavailableCriticalExtension` (12) and not performed, as RFC 4511 §4.1.11 asks; before, the control was ignored and the request was performed. The rule covers every operation except unbind and abandon, in every mode, `proxy` included. The only supported control is paged results on a search (`supportedControl` of the root DSE). Controls that are not marked critical are ignored as before: SSSD, `ldapsearch`, `ldap3` and other clients that do not ask for more need no change. An application that starts to get the code 12 has to send its control without the criticality or not at all.
+- A copy of the directory and a mock directory are ready for parallel searches from the moment they are built: a filter on `memberOf`, `member`, `manager` or `distinguishedName` only reads them.
+
 ## [0.79.1]
 - User page: on both steps of the sign-in the lettering «Insigno» and the line under it stand in the middle of the card, in both styles (SPEC §40.2, §41.2). The fields and the hints have not moved.
 - A sentence that ends with a short Ukrainian month has one full stop, not two («до 7 груд.»).

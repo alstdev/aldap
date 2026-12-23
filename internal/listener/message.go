@@ -120,6 +120,23 @@ type message struct {
 	Op       ber.Tag
 	Body     *ber.Packet
 	Controls []ldap.Control
+	// critical holds the types of the controls marked critical: the decoded
+	// paged results control does not keep its criticality.
+	critical []string
+}
+
+// unsupportedCritical returns the type of the first critical control that
+// the server does not support for the operation, or "". The only supported
+// control is paged results, on a search (supportedControl of the root DSE).
+// Such a request is answered with unavailableCriticalExtension and not
+// performed (RFC 4511 §4.1.11).
+func (m *message) unsupportedCritical() string {
+	for _, oid := range m.critical {
+		if oid != ldap.ControlTypePaging || m.Op != ldap.ApplicationSearchRequest {
+			return oid
+		}
+	}
+	return ""
 }
 
 // maxBERElements bounds the TLV elements of one message. The decoder
@@ -218,11 +235,14 @@ func parseMessage(raw []byte) (*message, error) {
 			return nil, fmt.Errorf("%w: controls", ErrMalformed)
 		}
 		for _, c := range ctl.Children {
-			dc, err := decodeControl(c)
+			dc, critical, err := decodeControl(c)
 			if err != nil {
 				return nil, fmt.Errorf("%w: control: %w", ErrMalformed, err)
 			}
 			m.Controls = append(m.Controls, dc)
+			if critical {
+				m.critical = append(m.critical, dc.GetControlType())
+			}
 		}
 	}
 	return m, nil
@@ -234,22 +254,22 @@ func parseMessage(raw []byte) (*message, error) {
 // value decoded; any other control is kept as it came, so a request control
 // that the client decoders of go-ldap read as a response is not refused:
 // the password policy request control has no value, and SSSD sends it with
-// its binds.
-func decodeControl(p *ber.Packet) (ldap.Control, error) {
+// its binds. The second result is the criticality.
+func decodeControl(p *ber.Packet) (ldap.Control, bool, error) {
 	if p.ClassType != ber.ClassUniversal || p.Tag != ber.TagSequence || len(p.Children) < 1 || len(p.Children) > 3 {
-		return nil, errors.New("not a control")
+		return nil, false, errors.New("not a control")
 	}
 	typ := p.Children[0]
 	oid, ok := typ.Value.(string)
 	if !ok || typ.ClassType != ber.ClassUniversal || typ.Tag != ber.TagOctetString || oid == "" {
-		return nil, errors.New("controlType")
+		return nil, false, errors.New("controlType")
 	}
 	c := &ldap.ControlString{ControlType: oid}
 	rest := p.Children[1:]
 	if len(rest) > 0 && rest[0].ClassType == ber.ClassUniversal && rest[0].Tag == ber.TagBoolean {
 		crit, ok := rest[0].Value.(bool)
 		if !ok {
-			return nil, errors.New("criticality")
+			return nil, false, errors.New("criticality")
 		}
 		c.Criticality = crit
 		rest = rest[1:]
@@ -257,14 +277,15 @@ func decodeControl(p *ber.Packet) (ldap.Control, error) {
 	if len(rest) > 0 {
 		v := rest[0]
 		if v.ClassType != ber.ClassUniversal || v.Tag != ber.TagOctetString || len(rest) > 1 {
-			return nil, errors.New("controlValue")
+			return nil, false, errors.New("controlValue")
 		}
 		c.ControlValue = v.Data.String()
 	}
 	if oid == ldap.ControlTypePaging {
-		return ldap.DecodeControl(p)
+		pc, err := ldap.DecodeControl(p)
+		return pc, c.Criticality, err
 	}
-	return c, nil
+	return c, c.Criticality, nil
 }
 
 // bindRequest is a decoded simple BindRequest.

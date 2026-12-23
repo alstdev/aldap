@@ -128,6 +128,7 @@ func (m *Mock) add(row map[string]any) error {
 	if len(e.get("objectClass")) == 0 {
 		e.add("objectClass", "top", "person", "organizationalPerson", "user")
 	}
+	e.freeze()
 	m.entries = append(m.entries, mockEntry{e: e, dn: p})
 	return nil
 }

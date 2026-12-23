@@ -369,6 +369,7 @@ ALDAP_API_ENABLED=true
     └── cn=<gname>,ou=groups,...    member: DN користувачів у віртуальній базі
 ```
 RootDSE віддає Insigno: `namingContexts` = усі `virtual_base` активних профілів на цьому listener'і (зазвичай один), `supportedLDAPVersion=3`, `supportedControl` = paged results (1.2.840.113556.1.4.319) + те, що Insigno реально підтримує, `supportedSASLMechanisms` порожньо, `vendorName=ALDAP`.
+Службове поле запиту (control), позначене критичним, якого Insigno не підтримує для цієї операції, — відмова `unavailableCriticalExtension` без виконання операції, крім unbind і abandon (RFC 4511 §4.1.11); підтримується лише paged results у пошуку. Некритичне поле ігнорується.
 Subschema не емулюється повністю: `cn=Subschema` повертає мінімальний набір (objectClasses/attributeTypes, що використовуються у профілі), оскільки деякі клієнти його читають.
 
 ### 4.2 Обробка Search

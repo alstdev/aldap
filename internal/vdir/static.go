@@ -28,11 +28,23 @@ type entry struct {
 	// dnCanon memoizes the canonical form of DN-syntax attribute values
 	// (lower-case attribute name → canonical values), so a filter with many
 	// member/memberOf terms parses every value once per entry, not per term.
+	// An entry that several connections search at once is frozen first.
 	dnCanon map[string][]string
 }
 
+// freeze computes the canonical forms of all DN-syntax attributes, so a
+// later filter only reads the entry: searches of several connections share
+// the entries of a directory copy and of a mock directory without a lock.
+// The entry must not be changed after it.
+func (e *entry) freeze() {
+	for name := range dnAttrs {
+		e.canonValues(name)
+	}
+}
+
 // canonValues returns the canonical DN forms of the values of a DN-syntax
-// attribute, computed once per entry (match.go equal).
+// attribute, computed once per entry (match.go equal). It writes the entry
+// unless the entry is frozen.
 func (e *entry) canonValues(attr string) []string {
 	key := strings.ToLower(attr)
 	if v, ok := e.dnCanon[key]; ok {
