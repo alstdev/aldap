@@ -153,6 +153,65 @@ func TestReconfigure_Errors(t *testing.T) {
 	}
 }
 
+// TestStop_ServesNothingLater: once Stop has returned a new connection is
+// refused, a request in flight is still answered, and a bind on an open
+// connection never reaches the handler, also in the moment between the
+// mark of the end and the read deadline.
+func TestStop_ServesNothingLater(t *testing.T) {
+	h := &fakeHandler{block: make(chan struct{})}
+	ts := start(t, Config{Profile: "p", Handler: h})
+	busy, busyRd := rawConn(t, ts.addr)
+	if _, err := busy.Write(searchPacket(5)); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return searchCount(h) == 1 })
+	ts.Stop()
+	if c, err := (&net.Dialer{Timeout: time.Second}).DialContext(context.Background(), "tcp", ts.addr); err == nil {
+		_ = c.Close()
+		t.Error("a stopped listener accepts")
+	}
+	close(h.block)
+	if m := readRaw(t, busyRd); m.Op != ldap.ApplicationSearchResultDone || m.ID != 5 || resultCode(t, m) != ldap.LDAPResultSuccess {
+		t.Errorf("the request in flight = %+v", m)
+	}
+	if err := ts.Shutdown(context.Background()); err != nil {
+		t.Errorf("Shutdown after Stop = %v", err)
+	}
+
+	// Several connections: the loop of one may look at the mark before it
+	// waits for a request.
+	const conns = 8
+	h = &fakeHandler{}
+	ts = start(t, Config{Profile: "p", Handler: h})
+	socks, rds := make([]net.Conn, conns), make([]*bufio.Reader, conns)
+	for i := range conns {
+		socks[i], rds[i] = rawConn(t, ts.addr)
+		if _, err := socks[i].Write(bindPacket(1, 3, "ok", "pw")); err != nil {
+			t.Fatal(err)
+		}
+		readRaw(t, rds[i])
+	}
+	reason := reasonShutdown
+	ts.mu.Lock()
+	for c := range ts.conns {
+		c.kicked.Store(&reason) // kick without its deadline
+	}
+	ts.mu.Unlock()
+	for i := range conns {
+		if _, err := socks[i].Write(bindPacket(2, 3, "late", "pw")); err != nil {
+			continue // already ended
+		}
+		if m := readRaw(t, rds[i]); m.ID != 0 || resultCode(t, m) != ldap.LDAPResultUnavailable || diagnostic(t, m) != reasonShutdown {
+			t.Errorf("a bind after the end = %+v", m)
+		}
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.binds) != conns {
+		t.Errorf("the handler got %d binds, want the first %d", len(h.binds), conns)
+	}
+}
+
 // TestShutdown_DrainsActiveRequest: the request in flight is answered,
 // then the connection gets the notice and is closed; an idle connection
 // is ended at once; Shutdown returns before its deadline.

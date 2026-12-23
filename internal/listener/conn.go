@@ -487,6 +487,13 @@ func (s *Server) serve(ctx context.Context, c *Conn) {
 func (s *Server) handle(ctx context.Context, c *Conn, raw []byte, first bool) bool {
 	g := s.acquire()
 	defer g.done()
+	if reason := c.kickReason(); reason != "" {
+		// Read after the connection was told to end and before its read
+		// deadline came: a removed listener serves nothing more.
+		wipe(raw)
+		g.disconnect(c, reason)
+		return false
+	}
 	msg, err := parseMessage(raw)
 	if err != nil {
 		g.log.Debug("malformed request", "conn_id", c.id, "err", err)

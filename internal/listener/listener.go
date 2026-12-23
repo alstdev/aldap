@@ -95,6 +95,7 @@ type Server struct {
 	// pending holds connections still sending their PROXY header.
 	pending   map[net.Conn]struct{}
 	closed    bool
+	draining  bool
 	wg        sync.WaitGroup
 	proxyWarn proxyWarnings
 }
@@ -473,16 +474,16 @@ func closeQuietly(c io.Closer, log *slog.Logger) {
 	}
 }
 
-// Shutdown drains the server (SPEC §5.3): it stops accepting, lets every
-// connection finish the request it is serving, then ends it with a Notice
-// of Disconnection (unavailable) — idle connections at once. Connections
-// still busy when ctx ends get the notice, are closed and their requests
-// canceled; Shutdown then returns ctx's error.
-func (s *Server) Shutdown(ctx context.Context) error {
+// Stop ends the service without waiting: when it returns the listeners
+// are closed and no request that comes later is served, on the open
+// connections included. A connection finishes the request it is serving
+// and gets a Notice of Disconnection (unavailable), an idle one at once.
+// Shutdown waits for them.
+func (s *Server) Stop() {
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
-		return nil
+		return
 	}
 	s.closed = true
 	g := s.current()
@@ -501,6 +502,22 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	for _, c := range conns {
 		c.kick(reasonShutdown)
 	}
+}
+
+// Shutdown drains the server (SPEC §5.3): it stops it (Stop) and waits for
+// the requests in flight. Connections still busy when ctx ends get the
+// notice, are closed and their requests canceled; Shutdown then returns
+// ctx's error.
+func (s *Server) Shutdown(ctx context.Context) error {
+	s.Stop()
+	s.mu.Lock()
+	if s.draining {
+		s.mu.Unlock()
+		return nil
+	}
+	s.draining = true
+	g := s.current()
+	s.mu.Unlock()
 	done := make(chan struct{})
 	go func() {
 		s.wg.Wait()
@@ -512,7 +529,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	case <-ctx.Done():
 		err = ctx.Err()
 		s.mu.Lock()
-		conns = conns[:0]
+		conns := make([]*Conn, 0, len(s.conns))
 		for c := range s.conns {
 			conns = append(conns, c)
 		}

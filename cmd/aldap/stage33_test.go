@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-ldap/ldap/v3"
 
@@ -202,10 +203,23 @@ func TestStage33_ConsoleAppsCore(t *testing.T) {
 		t.Errorf("the refusal does not name console_read_only: %s", body)
 	}
 	p.reloadFile(t, func(s string) string { return strings.Replace(s, "console_read_only = true\n", "", 1) })
+	// A connection opened before the deletion serves nothing after it.
+	open, err := ldap.DialURL("ldaps://"+addr, ldap.DialWithTLSConfig(p.r.tlsConfig(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = open.Close() }()
+	open.SetTimeout(5 * time.Second)
+	if err := open.Bind(req.BindDN, again.Password); err != nil {
+		t.Fatalf("bind before the deletion: %v", err)
+	}
 	status, body = ipcCall(t, core, http.MethodDelete, "/v1/profiles/helpdesk", nil, nil)
 	want(t, "delete", status, body, http.StatusNoContent, "")
 	if err := p.consoleBind(t, addr, req.BindDN, again.Password); err == nil {
 		t.Fatal("a deleted application serves")
+	}
+	if err := open.Bind(req.BindDN, again.Password); err == nil {
+		t.Fatal("a deleted application serves on a connection opened before")
 	}
 	status, body = ipcCall(t, core, http.MethodGet, "/v1/profiles/helpdesk/toml", nil, nil)
 	want(t, "export of a deleted application", status, body, http.StatusNotFound, "not_found")

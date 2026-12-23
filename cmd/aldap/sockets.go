@@ -90,10 +90,11 @@ func (e *socketEntry) bound() []string {
 	return out
 }
 
-// closeAll closes the sockets of an entry that has no server.
+// closeAll closes the sockets of an entry that is not served, or no
+// longer.
 func (e *socketEntry) closeAll() {
 	for _, ln := range e.lns {
-		_ = ln.Close() //nolint:errcheck // never served; a lease keeps the inherited socket
+		_ = ln.Close() //nolint:errcheck // closed before by its server or never served; a lease keeps the inherited socket
 	}
 }
 
@@ -142,9 +143,9 @@ func (p *socketPool) open(ctx context.Context, specs []socketSpec) error {
 // apply makes the generation d serve every socket of specs: a running
 // server is reconfigured (requests in flight finish under the previous
 // configuration), a new socket gets a server, and sockets not in specs are
-// drained and closed in the background within the shutdown timeout. It
-// returns the waits for the requests still running under the previous
-// configurations.
+// closed before apply returns; their requests in flight finish in the
+// background within the shutdown timeout. It returns the waits for the
+// requests still running under the previous configurations.
 func (p *socketPool) apply(d *daemon, specs []socketSpec) []func(context.Context) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -225,15 +226,20 @@ func (p *socketPool) serve(log *slog.Logger, e *socketEntry) {
 	}
 }
 
-// drain shuts the server of a removed socket down in the background.
+// drain closes a removed socket at once, so whoever removed it learns of
+// it only when nothing is served there any more, and waits for the
+// requests in flight in the background.
 func (p *socketPool) drain(e *socketEntry, timeout time.Duration) {
+	if e.srv != nil {
+		e.srv.Stop()
+	}
+	e.closeAll() // also a socket whose Serve has not begun yet
+	if e.srv == nil {
+		return
+	}
 	p.bg.Add(1)
 	go func() {
 		defer p.bg.Done()
-		if e.srv == nil {
-			e.closeAll()
-			return
-		}
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 		_ = e.srv.Shutdown(ctx) //nolint:errcheck // a cut drain is logged by the caller of shutdown, not here

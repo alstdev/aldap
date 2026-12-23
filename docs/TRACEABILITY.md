@@ -228,7 +228,7 @@
 |---|---|---|---|---|---|---|
 | H-01 | `SIGHUP`, `POST /v1/reload`, `aldapctl reload` | 3.6 | `cmd/aldap/run.go:39,107`; `internal/api/handlers.go:358`; `cmd/aldapctl/main.go:166` | `TestServe_Signals`, `TestAdmin_ConfigReloadSyncTestLearn`, `TestCLI_Mutating` | виконано | |
 | H-02 | Нова конфігурація валідується; при помилці стара лишається, `config_reload{ok=false}` | 3.6 | `run.go:126-147` `reload` | `TestServe_Signals`, `TestController_ApplyConfig` | виконано | |
-| H-03 | Зміна `listen` відкриває/закриває listener'и без розриву решти | 3.6 | `cmd/aldap/sockets.go` (пул сокетів), `listener.go:233` `Reconfigure` | `TestStage12_ListenAddRemove`, `TestReconfigure_TransportChangeEndsOldConnections` | виконано | DECISIONS 2026-10-25 «Hot reload without dropping connections» |
+| H-03 | Зміна `listen` відкриває/закриває listener'и без розриву решти; вилучену адресу закрито до відповіді | 3.6 | `cmd/aldap/sockets.go` (пул сокетів), `listener.go:233` `Reconfigure` | `TestStage12_ListenAddRemove`, `TestStage12_RemovedClosesFirst`, `TestStop_ServesNothingLater`, `TestStage33_ConsoleAppsCore`, `TestReconfigure_TransportChangeEndsOldConnections` | виконано | DECISIONS 2026-10-25 «Hot reload without dropping connections» |
 | H-04 | Зміна правил атомарна: нові запити — нові правила, поточні завершуються за старими | 3.6 | `listener.go:106` `generation`, `:210` `acquire` | `TestReconfigure_InFlightKeepsOldHandler`, `TestStage12_ReloadDuringPagedSearch` | виконано | |
 | H-05 | Стан rate limit не скидається | 3.6 | `cmd/aldap/daemon.go` `runtimeState` (процесний стан); `ids.go:175` `Reconfigure` | `TestStage12_ReloadKeepsRateLimitState` | виконано | |
 

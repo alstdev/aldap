@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -139,6 +140,55 @@ func TestStage12_ListenAddRemove(t *testing.T) {
 	if _, err := added.Search(ldap.NewSearchRequest("", ldap.ScopeBaseObject, ldap.NeverDerefAliases, 0, 0, false, "(objectClass=*)", nil, nil)); err != nil {
 		t.Errorf("added listener after the second reload: %v", err)
 	}
+}
+
+// closeMark is a socket that remembers its Close.
+type closeMark struct {
+	net.Listener
+	closed atomic.Bool
+}
+
+func (l *closeMark) Close() error {
+	l.closed.Store(true)
+	return l.Listener.Close()
+}
+
+// TestStage12_RemovedClosesFirst: a removed address is closed when apply
+// returns, not some time later: whoever removes an application is told so
+// only when it no longer serves. Many sockets, so that a close left to the
+// background is seen.
+func TestStage12_RemovedClosesFirst(t *testing.T) {
+	r := startDaemon(t, "")
+	plain := r.d.served("plain")
+	if plain == nil {
+		t.Fatal("no profile plain")
+	}
+	p := newSocketPool(nil)
+	specs := make([]socketSpec, 32)
+	for i := range specs {
+		specs[i] = socketSpec{key: fmt.Sprintf("s%d", i), addr: "127.0.0.1:0", profile: plain}
+	}
+	if err := p.open(t.Context(), specs); err != nil {
+		t.Fatal(err)
+	}
+	marks := make([]*closeMark, 0, len(specs))
+	for _, e := range p.entries {
+		m := &closeMark{Listener: e.lns[0]}
+		e.lns[0] = m
+		marks = append(marks, m)
+	}
+	p.apply(r.d, specs)
+	p.apply(r.d, nil)
+	open := 0
+	for _, m := range marks {
+		if !m.closed.Load() {
+			open++
+		}
+	}
+	if open > 0 {
+		t.Errorf("%d of %d removed sockets are open after apply", open, len(marks))
+	}
+	p.shutdown(t.Context(), r.d.log)
 }
 
 // TestStage12_ReloadKeepsRateLimitState: an account lock outlives a reload

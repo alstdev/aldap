@@ -6,6 +6,7 @@
 - A card of glass is opaque in a browser that cannot blur what is behind it, and when the system of the person asks for less transparency or more contrast; with more contrast the fields and the buttons have a visible border.
 - `scripts/check-web-compat.sh` finds a `backdrop-filter` without its `-webkit-` form and one with a CSS variable in the value.
 - API: `style` of the settings and of `portal/info` may be `glass`. A web container of an older version shows `plain` then.
+- Fixed: a deleted application could still accept a sign-in for a moment after the console or `aldapctl app delete` had said that it was deleted. Its address is now closed, and its open connections take no more requests, before the answer. The same holds for an address removed from the configuration file with a reload.
 
 ## [0.75.0]
 - Stage 37f, part 2: the texts about passwords and names on the user page and at the sign-in to the console (SPEC §40.4, §40.5). The password of the directory has one name everywhere, chosen in the settings: `[web.portal] directory_password_name` is `work` («work password», the default), `computer`, `mail`, `computer_mail`, `remote_desktop`, `vpn` or `wifi`. The password a person creates on the page is «the password you created here»; the console calls it the password of the user page.
