@@ -6,7 +6,7 @@ Priority when rules conflict: security, then correctness, then speed and CI minu
 
 - OWASP ASVS 5.0.0 level 2 is the minimum for every project; level 3 where the owner decides, for example for payments or health data. The phase 1 plan names the requirements the change touches by number (`v5.0.0-8.2.2`), and only those; each is proven by a test or by a place in the code, one line each in the PR.
 - A chapter that does not apply to the project (for example WebRTC) is recorded once in the project instructions with the reason. An exception from a requirement that applies needs the owner's approval and is listed in the PR. An existing project is not rewritten at once: first a report of the gaps, then separate agreed stages.
-- A security audit is a separate stage. Whoever writes the task of a stage that changes sign-in, permissions, payments or the processing of personal data or opens something to the outside adds an audit stage to the roadmap right after it; the same before the first launch and before a major release. Before planning or running an audit, read `audit.md`: it loads only with audit files.
+- A security audit is a separate stage. Whoever writes the task of a stage that changes sign-in, permissions, payments or the processing of personal data or opens something to the outside adds an audit stage to the roadmap right after it; the same before the first launch and a major release, after a major framework upgrade, a change of deployment or a security incident, and at least once in 12 months while the product is in use. Before planning or running an audit, read `audit.md`: it loads only with audit files.
 
 ## Tests and checks are never weakened
 
