@@ -3,7 +3,7 @@
 package portal
 
 // This file: the mark and the lettering of the user page in a real browser
-// (SPEC §41.2, §41.3, TESTING.md 435). Run it with `make browser`.
+// (SPEC §41.2, §41.3, TESTING.md 435, 441). Run it with `make browser`.
 
 import (
 	"strconv"
@@ -18,6 +18,17 @@ const (
 	// markColors compares the mark with the main button of the same page.
 	markColors = `(function(){var s=function(q){return getComputedStyle(document.querySelector(q))},b=s('main .btn'),t=s('.mark rect').fill,f=s('.mark path').fill;
 return t===b.backgroundColor&&f===b.color&&s('.mark circle').fill===t&&t!==f?'':'tile '+t+', figure '+f+', button '+b.backgroundColor+' '+b.color})()`
+	// cardMiddle lists what of the first lines of the card is not in its
+	// middle: the drawing of the lettering and every line of the text under
+	// it have the same distance to both edges of the card. The names of the
+	// fields and the hints under them begin at the left.
+	cardMiddle = `(function(){var out=[],c=document.querySelector('.column-card').getBoundingClientRect(),
+gaps=function(n,r){var l=r.left-c.left,e=c.right-r.right;if(!r.width||l<0||e<0||Math.abs(l-e)>0.5)out.push(n+' '+l.toFixed(1)+' and '+e.toFixed(1)+' px from the edges')};
+gaps('the lettering',document.querySelector('.card-name .logo path').getBoundingClientRect());
+var t=document.createRange();t.selectNodeContents(document.querySelector('.card-sub'));
+[].forEach.call(t.getClientRects(),function(r,i){gaps('line '+(i+1)+' under it',r)});
+[].forEach.call(document.querySelectorAll('.column-card label,.column-card .hint'),function(e){if(getComputedStyle(e).textAlign!=='start')out.push('"'+e.textContent.trim()+'" is '+getComputedStyle(e).textAlign)});
+return out.join('; ')})()`
 	// headerBoxes lists what overlaps or leaves the window in the header.
 	headerBoxes = `(function(){var out=[],box=function(q){var e=document.querySelector(q);return e&&e.getBoundingClientRect()},
 all={mark:box('.top .mark'),lettering:box('.top .logo'),organization:box('.top .org'),menu:box('.top .menu>summary')},names=Object.keys(all).filter(function(n){return all[n]});
@@ -89,4 +100,39 @@ return [m.width,m.height,l.width.toFixed(1),l.height.toFixed(1)].join(' ')})()`)
 		}
 	}
 	b.Other()
+}
+
+// TestBrowser_SignInMiddle is TESTING.md 441: on both steps of the sign-in
+// the lettering and the text under it stand in the middle of the card, in
+// both styles, on a phone and on a wide screen, also when the text takes
+// several lines.
+func TestBrowser_SignInMiddle(t *testing.T) {
+	e, base, spki := signedInSite(t)
+	b := webtest.StartBrowser(t, testHost, spki)
+	b.Open(base + pathSignIn)
+	b.Fill("username", testUser)
+	b.Fill("password", testPassword)
+	b.Submit("password")
+	for _, path := range []string{pathCode, pathSignIn} {
+		if path == pathSignIn {
+			b = b.Other() // a browser that waits for no code
+		}
+		for _, style := range core.PageStyles {
+			for _, text := range []string{"", strings.Repeat("Вхід до робочих застосунків ", 4), strings.Repeat("w", 100)} {
+				e.setInfo(func(i *core.PortalInfo) {
+					i.Style, i.Subtitle = style, map[string]string{"en": text, "uk": text}
+				})
+				for _, width := range []int{320, 390, 1440} {
+					screen(b, width, "light", "none")
+					b.Open(base + path)
+					if got, want := b.Eval(`location.pathname+' '+document.body.dataset.style`), path+" "+style; got != want {
+						t.Fatalf("the page is %q, want %q", got, want)
+					}
+					if got := b.Eval(cardMiddle); got != "" {
+						t.Errorf("%s, %s, %d px, a text of %d: %s", path, style, width, len([]rune(text)), got)
+					}
+				}
+			}
+		}
+	}
 }

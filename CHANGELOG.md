@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.79.1]
+- User page: on both steps of the sign-in the lettering «Insigno» and the line under it stand in the middle of the card, in both styles (SPEC §40.2, §41.2). The fields, the hints and the other pages have not changed.
+
 ## [0.79.0]
 - Stage 37g, part 3: the user page can be installed as an application of a phone or a computer (SPEC §41.5, `docs/web.md`, «Installing the user page»). `[web.portal] install = true` turns it on; the default is `false`, and without it the pages, their headers and their addresses are the same as before.
 - After the sign-in the account page has the row «Install Insigno on this device», shown only when the browser is ready to install the page; its button opens the question of the browser itself. On an iPhone or an iPad the row says what to tap. There is no row without scripts, in a browser that cannot install a page and in the window of the application.

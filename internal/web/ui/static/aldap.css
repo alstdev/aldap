@@ -452,7 +452,7 @@ html[data-theme="dark"] .look{--bg:#000000;--surface:#1c1c1e;--fill:#2c2c2f;--li
 .portal.sign-in .column-card{position:relative;margin-top:74px;padding-top:50px}
 .portal.sign-in .column-card::before{content:"";position:absolute;top:18px;left:50%;width:64px;height:12px;margin-left:-32px;background:var(--slot);border-radius:6px}
 .portal.sign-in .column-card::after{content:"";position:absolute;top:-70px;left:50%;width:26px;height:95px;margin-left:-13px;background:var(--strap);border-radius:0 0 4px 4px;-webkit-mask-image:linear-gradient(180deg,transparent,#000 55%);mask-image:linear-gradient(180deg,transparent,#000 55%);pointer-events:none}
-.portal .card-name{display:flex;flex-direction:column;gap:10px}
+.portal .card-name{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center}
 .portal .card-name .logo{width:157.2px;height:36.8px}
 .portal .card-sub{font-size:1rem;color:var(--muted);overflow-wrap:anywhere}
 .portal .foot{margin:0 20px 32px}

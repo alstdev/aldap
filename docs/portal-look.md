@@ -45,7 +45,7 @@ and has the rest in «Glass».
 | Font | `system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`, 16px/1.5, letter spacing `-0.011em` |
 | Header | the lettering and, 4px under it, the name of the organization, 13px; after the sign-in the mark 12px to the left of both; padding 14px 20px; the menu button 44 × 44px at the right |
 | Header of the sign-in | name of the organization in the middle, 17px/600; at least 72px high, padding 14px 72px, so a long name wraps and never reaches the menu |
-| First lines of the card of the sign-in | the lettering and, 10px under it, the line `subtitle`, 16px, muted |
+| First lines of the card of the sign-in | in the middle of the card, in both styles: the lettering and, 10px under it, the line `subtitle`, 16px, muted; every line of a long text is in the middle too |
 | Card with a form | width up to 440px, 20px from the edges of a phone, radius 28px, padding 32px 24px 28px, gap 20px; on the sign-in 50px above, for the slot of the strap |
 | Column of the account | width up to 620px, gap 28px between sections |
 | Group of rows | radius 22px, padding 0 20px; a row has 16px above and below; rows are divided by a 1px line |
