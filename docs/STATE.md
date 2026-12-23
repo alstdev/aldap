@@ -10,7 +10,7 @@
 - Тести: `TestLook_Glass*`, `TestBrowser_Glass*`, `TestSettings_Look`, `TestStage37f_Look`.
 - Не перевірено: Safari на iPhone і Mac, Firefox, Chrome 109, слабкий комп'ютер — кроки G1–G8 у `docs/web.md`.
 - Окремим комітом виправлено стару помилку: видалений застосунок мить після відповіді ще приймав вхід (`listener.Server.Stop`, `socketPool.drain`). У `main` порт після перечитування закривається так само у фоні; видалення застосунків там немає.
-- Далі: Stage 38 — аудит безпеки окремою сесією.
+- Далі: Stage 37g — назва Insigno, знак, іконки вкладки, встановлення сторінки користувача (`SPEC.md` §41, `docs/brand.md`); потім Stage 38 — аудит безпеки окремою сесією.
 
 ## Stage 37f, частина 2: назви паролів і підказки, версія 0.75.0 (2026-12-22)
 - Ключі `[web.portal] directory_password_name` (сім назв, дефолт `work`), `username_hint`, `username_hint_text`: списки й перевірки в `internal/config/validate.go`, сховище — `internal/vault/page.go`.
