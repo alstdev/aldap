@@ -263,10 +263,12 @@ func TestStage31e_FirstPassAfterUpdate(t *testing.T) {
 	p := startPanel(t, "vault", "")
 	v := p.r.d.state.vault
 	const quiet, active = "k:left-quiet", "k:left-active"
-	if _, err := v.plog.Collect([]string{quiet, active}, privacy.CollectCopy); err != nil {
+	// The mark comes first: the service runs the same pass on its own, and
+	// between the two records it would see an account without ALDAP data.
+	if err := v.activity.Touch(active, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := v.activity.Touch(active, false); err != nil {
+	if _, err := v.plog.Collect([]string{quiet, active}, privacy.CollectCopy); err != nil {
 		t.Fatal(err)
 	}
 	v.departures()
