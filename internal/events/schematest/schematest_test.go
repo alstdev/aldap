@@ -73,6 +73,7 @@ func TestSchema_EveryKindValidates(t *testing.T) {
 		events.ConfigChanged:                {"origin": "console", "keys": []string{"ratelimit.ip.window", "upstream.ad.bind_password"}, "by": "a.admin", "changes": []map[string]any{{"key": "ratelimit.ip.window", "from": `"15m0s"`, "to": `"20m0s"`}, {"key": "upstream.ad.bind_password", "secret": true}}},
 		events.WebBlocked:                   {"app": "admin", "target": "account", "key": "alice", "until": "2026-10-19T10:15:00Z"},
 		events.AdminAction:                  {"action": "block", "target": "dan", "by": "alice", "role": "operator"},
+		events.AdminDenied:                  {"action": "console_role", "target": "cn=ops,ou=groups,dc=example,dc=org", "by": "alice", "role": "operator"},
 		events.SettingsChanged:              {"keys": []string{"vault.link.ttl"}, "by": "alice"},
 		events.DirChanged:                   {"kind": "user", "action": "update", "target": "uid=dan,ou=people,dc=example,dc=org", "fields": []string{"mail"}, "by": "alice"},
 		events.PasswordCaptured:             {"via": "ldap"},

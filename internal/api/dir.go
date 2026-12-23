@@ -49,6 +49,9 @@ type Directory interface {
 	DeleteGroup(id string, version *int64, by string) (directory.Group, error)
 	RestoreGroup(id, by string) (directory.Group, error)
 	Bulk(in directory.BulkInput, by string) (directory.BulkResult, error)
+	// Guarded is the directory for a caller below the role admin: it
+	// refuses a change of who has a role of the console.
+	Guarded() *directory.Guarded
 }
 
 // DirList is one page of a list of the own directory.
@@ -91,6 +94,8 @@ func dirError(w http.ResponseWriter, err error) {
 		code = "not_deleted"
 	case errors.Is(err, directory.ErrInUse):
 		code = "in_use"
+	case errors.Is(err, directory.ErrRole):
+		code, status = "role_protected", http.StatusForbidden
 	case errors.Is(err, directory.ErrUnavailable):
 		writeError(w, http.StatusServiceUnavailable, "unavailable", err.Error())
 		return
@@ -106,10 +111,15 @@ func dirError(w http.ResponseWriter, err error) {
 	writeError(w, status, code, err.Error())
 }
 
-func (s *Server) dir(w http.ResponseWriter) (Directory, bool) {
+// dir returns the own directory or answers 404. A token without the scope
+// admin does not change who has a role of the console (SPEC §21.1).
+func (s *Server) dir(w http.ResponseWriter, c *call) (Directory, bool) {
 	if s.o.Directory == nil {
 		writeError(w, http.StatusNotFound, "not_standalone", ErrNotStandalone.Error())
 		return nil, false
+	}
+	if !c.admin {
+		return s.o.Directory.Guarded(), true
 	}
 	return s.o.Directory, true
 }
@@ -187,8 +197,8 @@ func versionParam(w http.ResponseWriter, r *http.Request) (*int64, bool) {
 	return &n, true
 }
 
-func (s *Server) handleDirOUs(w http.ResponseWriter, _ *http.Request, _ *call) {
-	d, ok := s.dir(w)
+func (s *Server) handleDirOUs(w http.ResponseWriter, _ *http.Request, c *call) {
+	d, ok := s.dir(w, c)
 	if !ok {
 		return
 	}
@@ -200,8 +210,8 @@ func (s *Server) handleDirOUs(w http.ResponseWriter, _ *http.Request, _ *call) {
 	writeJSON(w, http.StatusOK, DirList[directory.OU]{Items: nonNil(out), Total: len(out)})
 }
 
-func (s *Server) handleDirOU(w http.ResponseWriter, r *http.Request, _ *call) {
-	d, ok := s.dir(w)
+func (s *Server) handleDirOU(w http.ResponseWriter, r *http.Request, c *call) {
+	d, ok := s.dir(w, c)
 	if !ok {
 		return
 	}
@@ -218,7 +228,7 @@ func (s *Server) handleDirOU(w http.ResponseWriter, r *http.Request, _ *call) {
 }
 
 func (s *Server) handleDirOUCreate(w http.ResponseWriter, r *http.Request, c *call) {
-	d, ok := s.dir(w)
+	d, ok := s.dir(w, c)
 	if !ok {
 		return
 	}
@@ -235,7 +245,7 @@ func (s *Server) handleDirOUCreate(w http.ResponseWriter, r *http.Request, c *ca
 }
 
 func (s *Server) handleDirOUUpdate(w http.ResponseWriter, r *http.Request, c *call) {
-	d, ok := s.dir(w)
+	d, ok := s.dir(w, c)
 	if !ok {
 		return
 	}
@@ -256,7 +266,7 @@ func (s *Server) handleDirOUUpdate(w http.ResponseWriter, r *http.Request, c *ca
 }
 
 func (s *Server) handleDirOUDelete(w http.ResponseWriter, r *http.Request, c *call) {
-	d, ok := s.dir(w)
+	d, ok := s.dir(w, c)
 	if !ok {
 		return
 	}
@@ -275,8 +285,8 @@ func (s *Server) handleDirOUDelete(w http.ResponseWriter, r *http.Request, c *ca
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) handleDirUsers(w http.ResponseWriter, r *http.Request, _ *call) {
-	d, ok := s.dir(w)
+func (s *Server) handleDirUsers(w http.ResponseWriter, r *http.Request, c *call) {
+	d, ok := s.dir(w, c)
 	if !ok {
 		return
 	}
@@ -292,8 +302,8 @@ func (s *Server) handleDirUsers(w http.ResponseWriter, r *http.Request, _ *call)
 	writeJSON(w, http.StatusOK, DirList[directory.User]{Items: nonNil(out), Total: total})
 }
 
-func (s *Server) handleDirUser(w http.ResponseWriter, r *http.Request, _ *call) {
-	d, ok := s.dir(w)
+func (s *Server) handleDirUser(w http.ResponseWriter, r *http.Request, c *call) {
+	d, ok := s.dir(w, c)
 	if !ok {
 		return
 	}
@@ -313,7 +323,7 @@ func (s *Server) handleDirUser(w http.ResponseWriter, r *http.Request, _ *call) 
 }
 
 func (s *Server) handleDirUserCreate(w http.ResponseWriter, r *http.Request, c *call) {
-	d, ok := s.dir(w)
+	d, ok := s.dir(w, c)
 	if !ok {
 		return
 	}
@@ -330,7 +340,7 @@ func (s *Server) handleDirUserCreate(w http.ResponseWriter, r *http.Request, c *
 }
 
 func (s *Server) handleDirUserUpdate(w http.ResponseWriter, r *http.Request, c *call) {
-	d, ok := s.dir(w)
+	d, ok := s.dir(w, c)
 	if !ok {
 		return
 	}
@@ -350,8 +360,8 @@ func (s *Server) handleDirUserUpdate(w http.ResponseWriter, r *http.Request, c *
 	writeJSON(w, http.StatusOK, u)
 }
 
-func (s *Server) handleDirGroups(w http.ResponseWriter, r *http.Request, _ *call) {
-	d, ok := s.dir(w)
+func (s *Server) handleDirGroups(w http.ResponseWriter, r *http.Request, c *call) {
+	d, ok := s.dir(w, c)
 	if !ok {
 		return
 	}
@@ -367,8 +377,8 @@ func (s *Server) handleDirGroups(w http.ResponseWriter, r *http.Request, _ *call
 	writeJSON(w, http.StatusOK, DirList[directory.Group]{Items: nonNil(out), Total: total})
 }
 
-func (s *Server) handleDirGroup(w http.ResponseWriter, r *http.Request, _ *call) {
-	d, ok := s.dir(w)
+func (s *Server) handleDirGroup(w http.ResponseWriter, r *http.Request, c *call) {
+	d, ok := s.dir(w, c)
 	if !ok {
 		return
 	}
@@ -385,7 +395,7 @@ func (s *Server) handleDirGroup(w http.ResponseWriter, r *http.Request, _ *call)
 }
 
 func (s *Server) handleDirGroupCreate(w http.ResponseWriter, r *http.Request, c *call) {
-	d, ok := s.dir(w)
+	d, ok := s.dir(w, c)
 	if !ok {
 		return
 	}
@@ -402,7 +412,7 @@ func (s *Server) handleDirGroupCreate(w http.ResponseWriter, r *http.Request, c 
 }
 
 func (s *Server) handleDirGroupUpdate(w http.ResponseWriter, r *http.Request, c *call) {
-	d, ok := s.dir(w)
+	d, ok := s.dir(w, c)
 	if !ok {
 		return
 	}

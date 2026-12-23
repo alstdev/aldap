@@ -111,7 +111,7 @@ usage error.
 | `dir import --file FILE [--file-format ldif\|csv] [--unit UNIT] [--update] [--apply] [--json]` * | `POST /v1/dir/import`: prints the check; with `--apply` asks to confirm what it does and sends the confirmation of the check |
 | `dir import --source [--update] [--apply] [--json]` * | the same for the server of `[migration]` |
 | `dir apply --file FILE [--file-format ldif\|csv] [--unit UNIT] [--json]`, `dir apply --source [--json]` * | `dir import --update --apply` |
-| `dir capture <YYYY-MM-DD>\|reset` * | `PUT /v1/dir/import/capture` with the end of that day in local time: passwords are kept at sign-in until then instead of `migration.capture_until`; `reset` (`DELETE`) returns to the configuration |
+| `dir capture <YYYY-MM-DD>\|reset` * | `PUT /v1/dir/import/capture` with the end of that day in local time: passwords are kept at sign-in until then instead of `migration.capture_until`; `reset` (`DELETE`) returns to the configuration. A day later than the one in force is refused with `409 change_required`: it is a critical change of `migration.capture_until` (SPEC §42.8) |
 | `privacy notice [--json]` | `GET /v1/privacy/notice`: the version in force, how many people read it, whether it is out of date and why, the draft and the versions. This and the commands of `privacy` below, but the log, answer `not_vault` where the section does not work (docs/privacy.md «Where it works») |
 | `privacy notice draft --texts FILE` * | `PUT /v1/privacy/notice`; `FILE` is JSON with `intro`, `where`, `abroad`, each with `uk` and `en`; an unknown key is refused |
 | `privacy notice publish` * | `POST /v1/privacy/notice/publish` with the number of the next version that `privacy notice` shows; a notice that names no data controller is refused |
@@ -237,20 +237,30 @@ and is refused with `--url`; the core answers a token with `403 ipc_only`. `show
 hyphens do not matter); there is no «approve all». An unknown code means the request was answered,
 expired, its session ended or the code is mistyped. The events name the caller `ipc`.
 
+A request of the kind `session` opens level 3 for the session; `request show` and `request approve`
+list what that lets it see and do.
+
 A request of the kind `change` asks to apply the draft of the account of the session (SPEC §33.5).
-`request show` prints each key as `key: value in force (origin) -> value after`, with the marks
-`critical` and `applies after a restart`; a secret is printed as `secret, set` or `secret,
-replaced`, never its value, and a secret inside a value as `***`. `request approve` applies exactly
+`request show` starts with how many of the changes are critical and prints each key as `[marks]
+key: value in force (origin) -> value after`, with the marks `critical` and `applies after a
+restart`; a secret is printed as `secret, set` or `secret, replaced`, never its value. A list is
+compared item by item: under the key stand the items added, removed and changed, with the keys that
+differ, and every secret set, replaced or removed is named. `request approve` applies exactly
 the difference shown, once; the core refuses it when the draft changed since (the request becomes
-`invalid`), when its keys diverged or the checks find errors with the draft, and with
-`console_read_only = true`. `request show` names such a reason, and `approve` then asks nothing.
+`invalid`), when its keys diverged or the checks find errors with the draft, when the session that
+asked ended, its browser no longer proves the key of the session or the account lost the role
+`admin` (`409 session_ended`), and with `console_read_only = true`. `request show` names such a reason, and `approve` then asks nothing.
 
 `draft` and `console` show and remove what the admin console keeps for the configuration (SPEC
 §33.6, §33.9) and are refused with `--url`; the core answers a token with `403 ipc_only`. `draft
 show` and `draft delete` take the account as the list shows it, its key or its name; a name that
 several drafts share asks for the key. The value of a secret is never printed, `--json` included.
 `console reset` works also with `console_read_only = true`: it is the way back when a value of the
-console broke the service. `draft delete` is `admin_action` `draft_delete` and `console reset` is
+console broke the service. A value of the console does not keep the core from starting: values that
+fail the checks together with the file are left out, and so are the values of `[api]` whose address
+cannot be opened; the event `config_reload` with `ok = false` and a notice in the console say so.
+When the core does not run for another reason, set `[web.admin] console_read_only = true` in the
+file, start it and run `console reset`. `draft delete` is `admin_action` `draft_delete` and `console reset` is
 `config_changed` with the caller `ipc`.
 
 ### Confirmation

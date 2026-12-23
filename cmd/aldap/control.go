@@ -63,6 +63,8 @@ type controller struct {
 	// apiSrv is the API server, which collects the diagnostic bundle of
 	// the console.
 	apiSrv atomic.Pointer[api.Server]
+	// apiOpen is what the API of this process listens with.
+	apiOpen atomic.Pointer[config.Config]
 }
 
 func newController(path string, required bool, o daemonOptions, d *daemon) *controller {
@@ -413,6 +415,7 @@ func startAPI(ctx context.Context, d *daemon, ctl *controller, web *webRuntime) 
 		return nil, err
 	}
 	ctl.apiSrv.Store(rt.srv)
+	ctl.apiOpen.Store(d.cfg)
 	ctx, rt.cancel = context.WithCancel(ctx)
 	if err := rt.open(ctx, d); err != nil {
 		rt.stop()

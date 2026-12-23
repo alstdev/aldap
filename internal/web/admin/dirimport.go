@@ -257,6 +257,9 @@ func (p *importPage) moved(info core.ImportInfo, st importState) *movedView {
 	return v
 }
 
+// keyCapture is the key of the last day passwords are kept at sign-in.
+const keyCapture = "migration.capture_until"
+
 // importCapture sets the last day passwords of moved users are kept at
 // sign-in, or returns it to the configuration file.
 func (h *Handler) importCapture(w http.ResponseWriter, r *http.Request) {
@@ -278,12 +281,22 @@ func (h *Handler) importCapture(w http.ResponseWriter, r *http.Request) {
 		}
 		until = &t
 	}
+	to := withNotice(pathImport, "capture")
 	switch h.run(w, r, p, pathImport, func() error {
 		_, err := h.core.AdminImportCapture(r.Context(), p.who, until)
+		if refusalCode(err) != core.CodeChangeRequired {
+			return err
+		}
+		// A later day is confirmed on the server: the draft carries it.
+		to = withNotice(pathDraft, "capture")
+		if until == nil {
+			return h.core.AdminDraftReturn(r.Context(), p.who, keyCapture)
+		}
+		_, err = h.core.AdminDraftSave(r.Context(), p.who, keyCapture, strconv.Quote(until.UTC().Format(time.RFC3339)), false)
 		return err
 	}) {
 	case done:
-		web.Redirect(w, withNotice(pathImport, "capture"))
+		web.Redirect(w, to)
 	case invalid:
 		refuse()
 	case answered:

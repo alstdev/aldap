@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -79,8 +80,13 @@ func consoleValues(v *vaultState) (set consoleSet, ok bool, err error) {
 // or file alone and the reason when the merged configuration fails the
 // checks. The values of level 3 go on the file first (SPEC §33.6), the
 // applications and the values of §32.11 on top.
-func applyConsole(file *config.Config, v *vaultState, secrets secret.Resolver, log *slog.Logger) (*config.Config, string) {
+//
+// Values of keys that skip names, when it is given, are left out.
+func applyConsole(file *config.Config, v *vaultState, secrets secret.Resolver, log *slog.Logger, skip func(key string) bool) (*config.Config, string) {
 	values, err := levelValues(file, v, log)
+	if skip != nil {
+		maps.DeleteFunc(values, func(key, _ string) bool { return skip(key) })
+	}
 	if err != nil {
 		log.Error("the values of the console cannot be read: the configuration file applies alone", "err", err)
 		return file, "the values of the console cannot be read from the store"

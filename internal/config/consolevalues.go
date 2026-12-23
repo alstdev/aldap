@@ -4,8 +4,8 @@ package config
 // level 3 (SPEC §33.3, §33.5, §33.6, §33.9). Every key has a class: a key
 // of the start only the file sets, a key of a group of §32.11 the console
 // changes at level 2, every other key at level 3 with the permission of
-// the server. A key is critical or not; the critical keys are listed once,
-// here. A value of the console is the text of the key in JSON; it is read
+// the server. A key of level 3 is critical unless it is on the short list
+// of harmless keys, here. A value of the console is the text of the key in JSON; it is read
 // as the file reads the key, and the configuration with the values of the
 // console on top is a copy that shares with the file only what it does not
 // change.
@@ -32,7 +32,7 @@ import (
 const (
 	// KeyStart is a key of the start (SPEC §33.9): the core reads it
 	// before the store opens, or it is a permission of the console
-	// itself. Only the file sets it.
+	// itself, or one of fileKeys. Only the file sets it.
 	KeyStart = "start"
 	// KeyGroup is a key of a group of settings of console_edit (SPEC
 	// §32.11): the console changes it at level 2, not in a draft.
@@ -96,6 +96,11 @@ var startKeys = []string{
 	"web.admin.console_read_only", "web.admin.permit_max", "web.admin.session_proof",
 }
 
+// fileKeys are the other keys only the file sets: whom the lists of
+// breached passwords trust and whether they reach the internal network
+// (SPEC §31.8, §31.9).
+var fileKeys = []string{"vault.policy.breached_ca_file", "vault.policy.breached_allow_private"}
+
 // groupKeys are the keys of the groups of console_edit (SPEC §32.11).
 var groupKeys = []string{
 	"vault.policy.min_length", "vault.policy.max_length", "vault.policy.require_upper", "vault.policy.require_lower",
@@ -110,54 +115,21 @@ var groupKeys = []string{
 	"privacy.breach_log_days", "privacy.postpone_max_days", "privacy.mass_guard", "privacy.change_notice_days", "privacy.signin_history_days",
 }
 
-// criticalKeys are the critical keys (SPEC §33.5), besides every secret
-// and the files and variables a secret is read from: a change after which
-// an attacker stays in the system or gets data after the session ends.
-var criticalKeys = []string{
-	// The connection to the directory and to the source of a migration.
-	"upstream.<name>.*", "migration.*",
-	// The certificates and keys of TLS, TLS of the listeners and of the
-	// outgoing connections.
-	"tls.*", "profile.<name>.tls.*", "profile.<name>.transport", "profile.<name>.starttls_required",
-	"vault.policy.breached_ca_file", "vault.policy.breached_allow_private",
-	// The roles and permissions of the console, its sessions and the
-	// addresses of its applications.
-	"web.admin.upstream", "web.admin.admin_group", "web.admin.operator_group", "web.admin.viewer_group",
-	"web.admin.console_apps", "web.admin.console_edit", "web.admin.console_listen",
-	"web.admin.session_idle", "web.admin.session_max", "web.admin.step_up_after", "profile.<name>.console",
-	// The API: its tokens, their rights and networks, its listeners.
-	"api.*",
-	// The trusted proxies and networks the address of a client depends
-	// on, the listeners of the applications and what they give without a
-	// password.
-	"profile.<name>.proxy_protocol.*", "profile.<name>.listen", "profile.<name>.anonymous_bind",
-	"profile.<name>.client_bind.*",
-	// The addresses and accounts taken out of the limits, the lockdown
-	// and the reports of the detector: each lets an attacker work on
-	// after the session.
-	"ratelimit.allow_cidrs", "ratelimit.allow_accounts", "ratelimit.lockdown.allow_cidrs", "ratelimit.lockdown.allow_accounts",
-	"profile.<name>.ratelimit.allow_cidrs", "profile.<name>.ratelimit.allow_accounts",
-	"profile.<name>.ratelimit.lockdown.allow_cidrs", "profile.<name>.ratelimit.lockdown.allow_accounts",
-	"ids.client_ip_masked.ignore_cidrs",
-	// What an application gives: the directory and the entries it reads,
-	// the attributes and how they are named, masked and made, and the
-	// members of its groups, by which applications grant access.
-	"profile.<name>.upstream", "profile.<name>.mock.file", "profile.<name>.bases", "profile.<name>.sources[]",
-	"profile.<name>.sources[].*", "profile.<name>.filter", "profile.<name>.exclude_filter", "profile.<name>.attrs.*",
-	"profile.<name>.groups.<name>.members.*",
-	// How a person signs in to an application: the mode, the passwords
-	// it takes, the second factor and who may bind.
-	"profile.<name>.mode", "profile.<name>.auth", "profile.<name>.password", "profile.<name>.app_password",
-	"profile.<name>.second_factor", "profile.<name>.approve_mode", "profile.<name>.approve_by", "profile.<name>.approve_ahead", "profile.<name>.approve_timeout", "profile.<name>.totp_reuse_window", "profile.<name>.transition_until",
-	"profile.<name>.user_bind.*",
-	// Where ALDAP sends data: channels of notifications, receivers of
-	// events, the address in the links it sends to people.
-	"notify.channel[]", "notify.channel[].*", "events.webhook[]", "events.webhook[].*", "events.syslog.*",
-	"events.salt_file", "web.portal.base_url",
-	// The browsers a sign-in may come from.
-	"trusted_browsers.*",
-	// The sign-ins people confirm.
-	"approve.*",
+// harmlessKeys are the keys of level 3 whose change is not critical (SPEC
+// §33.5): it neither opens an access, nor weakens a protection, nor
+// changes what leaves ALDAP, nor names a file. Every other key of level 3
+// is critical, a new one too until it is added here.
+var harmlessKeys = []string{
+	// Names and texts.
+	"profile.<name>.title", "profile.<name>.groups.<name>.description",
+	// The form of the log and of the events, not what they hold.
+	"server.log_format", "events.stdout.format", "events.file.compress",
+	// How much work goes on at once and how long the core waits for it.
+	"server.max_connections", "server.shutdown_timeout",
+	"profile.<name>.cache.max_entries", "profile.<name>.cache.sync_jitter",
+	"profile.<name>.limits.upstream_parallel",
+	"profile.<name>.shadow.max_parallel", "profile.<name>.shadow.timeout",
+	"vault.hash.max_parallel",
 }
 
 // restartKeys are the keys the core reads at the start of the process
@@ -185,15 +157,15 @@ func matchKey(pattern string, rules []string) bool {
 func classify(k *ConsoleKey, secrets map[string]bool) {
 	k.Secret = k.Type == "secret" || k.Type == "table of secret"
 	switch {
-	case matchKey(k.Pattern, startKeys):
+	case matchKey(k.Pattern, startKeys), matchKey(k.Pattern, fileKeys):
 		k.Class = KeyStart
 	case matchKey(k.Pattern, groupKeys):
 		k.Class = KeyGroup
 	default:
 		k.Class = KeyLevel3
 	}
-	k.Restart = k.Class == KeyStart || matchKey(k.Pattern, restartKeys)
-	k.Critical = k.Secret || matchKey(k.Pattern, criticalKeys)
+	k.Restart = matchKey(k.Pattern, startKeys) || matchKey(k.Pattern, restartKeys)
+	k.Critical = k.Secret || k.Class == KeyLevel3 && !matchKey(k.Pattern, harmlessKeys)
 	for _, suffix := range []string{"_file", "_env"} {
 		if base, ok := strings.CutSuffix(k.Pattern, suffix); ok && secrets[base] {
 			k.Critical = true

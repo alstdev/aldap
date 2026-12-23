@@ -178,7 +178,11 @@ func TestRecorder_StartStopAndMode(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "rec.jsonl")
 	// An existing, too permissive file is narrowed to 0600.
-	if err := os.WriteFile(p, []byte("# old\n"), 0o644); err != nil {
+	old, err := json.Marshal(Search{TS: "2026-07-01T10:00:00Z", Scope: "sub", Filter: "(uid=earlier)"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, append(old, '\n'), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	r := newRecorder(t, RecorderOptions{Profile: "app", Path: p})
@@ -198,7 +202,7 @@ func TestRecorder_StartStopAndMode(t *testing.T) {
 	r.Stop()
 	r.Search(tap(t, "(uid=after-stop)"))
 	got := readFile(t, p)
-	if strings.Contains(got, "before-start") || strings.Contains(got, "after-stop") || strings.Contains(got, "S3cret") || !strings.Contains(got, `"filter":"(uid=jdoe)"`) {
+	if !strings.HasPrefix(got, string(old)+"\n") || strings.Contains(got, "before-start") || strings.Contains(got, "after-stop") || strings.Contains(got, "S3cret") || !strings.Contains(got, `"filter":"(uid=jdoe)"`) {
 		t.Errorf("recording:\n%s", got)
 	}
 	if runtime.GOOS != "windows" {

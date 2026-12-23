@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"time"
 
+	"aldap/internal/api"
+	"aldap/internal/config"
 	"aldap/internal/directory"
 	"aldap/internal/dirstate"
 	"aldap/internal/ldapfilter"
@@ -131,15 +133,40 @@ func (c *controller) movedPasswords() (webapi.MovedPasswords, error) {
 	return out, nil
 }
 
+// keyCapture is the key of the end of keeping passwords at sign-in.
+const keyCapture = "migration.capture_until"
+
+// captureEnd is the end of keeping passwords at sign-in in force: the one
+// kept in the store, else of cfg. A zero time means none are kept.
+func captureEnd(cfg *config.Config, v *vaultState) time.Time {
+	end, _ := cfg.Migration.CaptureEnd()
+	if v == nil || v.pw == nil {
+		return end
+	}
+	return v.pw.CaptureUntil(end)
+}
+
 // setCapture keeps the end of keeping passwords at sign-in in the store;
-// nil returns it to capture_until. It needs a server in [migration].
+// nil returns it to capture_until. It needs a server in [migration]. An
+// end later than the one in force is a critical change: it applies only
+// with a request confirmed on the server (SPEC §42.8).
 func (c *controller) setCapture(until *time.Time) error {
+	c.cfgMu.Lock()
+	defer c.cfgMu.Unlock()
 	v, err := c.ownPasswords()
 	if err != nil {
 		return err
 	}
 	if c.daemon().migrationSource() == nil {
 		return migrate.ErrNoSource
+	}
+	cfg := c.daemon().cfg
+	next, _ := cfg.Migration.CaptureEnd()
+	if until != nil {
+		next = *until
+	}
+	if next.After(captureEnd(cfg, v)) && next.After(vaultClock()) {
+		return fmt.Errorf("%w: a later end of keeping passwords at sign-in: put %s into a draft of the admin console and confirm the change on the server", api.ErrChangeRequired, keyCapture)
 	}
 	if until == nil {
 		err = v.pw.ResetCaptureUntil()

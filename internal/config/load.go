@@ -119,6 +119,7 @@ func (l Loader) loadFile(doc *document, path string, followIncludes bool) error 
 	if err := l.decode(doc, path, string(data)); err != nil {
 		return err
 	}
+	doc.files = append(doc.files, path)
 	if !followIncludes {
 		return nil
 	}

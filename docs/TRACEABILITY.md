@@ -1320,3 +1320,19 @@ Kinds, що **ніколи не емітуються/не спостерігаю
 | 41.5-3 | Рядок — лише на сторінці облікового запису, коли браузер готовий; один запит на одну готовність; iPhone й iPad — текст; у вікні застосунку й без скриптів рядка немає | `internal/web/portal/templates/account.html`; `internal/web/ui/static/aldap.js` | `TestScript_Install`, `TestBrowser_Install`, `TestPages_MatchMockups` | виконано (37g-3); iPhone, iPad, Android — кроки I1–I10 `docs/web.md`, не перевірено |
 | 41.5-4 | `install` у консолі й CLI, група `portal`, рівень 2, без перезапуску, подія з назвою ключа | `internal/vault/page.go`; `internal/web/admin/settings.go`; `cmd/aldapctl/settings.go` | `TestStage37g_Install`, `TestSettings_Install`, `TestSettings_PageInstall`, `TestLoad_PortalInstall`, `TestParityMatrix` | виконано (37g-3) |
 | 41.6-1 | Старої назви немає поза дозволеним; макети оновлено разом зі сторінками | `scripts/check-docs.sh`; `docs/ui/mockups` | `TestCheckDocs_ProductName`, `TestPages_MatchMockups` | виконано (37g) |
+
+## Stage 38b — SPEC §21, §25, §33, §42 (виправлення після аудиту)
+
+| ID | Вимога | Код | Тест | Статус |
+|---|---|---|---|---|
+| 21.1-7 | У `standalone` групи ролей, вкладені групи й записи людей із роллю змінює лише `admin` (в API — право `admin`): `403 role_protected` | `internal/directory/roles.go`; `internal/webapi/dir.go`; `internal/api/dir.go` | `TestAudit38_RolesByAdminOnly`, `TestAudit38_RolesByToken`, `TestAudit38_CardWithRole` | виконано (38b-1a) |
+| 21.1-8 | Відмова за роллю — подія `admin_denied` і рядок журналу | `internal/webapi/server.go`; `docs/events.schema.json` | `TestAudit38_RoleRefusalRecorded` | виконано (38b-1a) |
+| 25.3-9 | Дату народження змінює лише `admin`; у формі оператора поля немає | `internal/webapi/dir.go`; `internal/web/admin/dir_form.go` | `TestAudit38_BirthDateByAdminOnly`, `TestAudit38_OperatorForm` | виконано (38b-1a) |
+| 33.4-10 | `request show` і `approve`: що відкриває дозвіл сесії; кількість критичних змін, поелементна різниця списків, кожен секрет названо; без керівних символів | `internal/config/itemdiff.go`; `cmd/aldapctl/requests.go` | `TestAudit38_SecretInsideList`, `TestAudit38_ShownDifference`, `TestAudit38_ShownPermission`, `TestAudit38_ControlCharacters` | виконано (38b-1a) |
+| 33.4-11 | `approve` перевіряє сесію, ключ браузера й роль: `409 session_ended` | `internal/webapi/requests.go` | `TestAudit38_ChangeAfterTheEnd` | виконано (38b-1a) |
+| 33.5-10 | Критичний кожен ключ поза переліком нешкідливих; повернення критичного ключа до значення файлу — через чернетку; ключі лише з файлу | `internal/config/consolevalues.go`; `cmd/aldap/drafts.go` | `TestConsoleKeys_Classes`, `TestAudit38_ResetOfCriticalKey` | виконано (38b-1a) |
+| 33.5-11 | Вихідний файл — лише власний, не файл конфігурації, сховища, копій, ключів; із запису — лише рядки запису; перевірка читає лише звичайні файли | `internal/config/validate.go`; `internal/record/lines.go`; `cmd/aldap/drafts.go` | `TestAudit38_ConsoleFiles`, `TestAudit38_StoreFileNames`, `TestAudit38_Lines`, `TestAudit38_CheckFile`, `TestAudit38_DraftReadsFilesOnly` | виконано (38b-1a) |
+| 33.5-12 | `config_changed` і `server_request` фільтри подій не прибирають | `internal/events/bus.go` | `TestAudit38_EventSettings` | виконано (38b-1a) |
+| 33.6-10 | Адреса `[api]` перевіряється до застосування; невдала під час запуску — пропускаються лише значення `[api]`, подія `config_reload{ok=false}`, повідомлення | `cmd/aldap/listenprobe.go` | `TestAudit38_ListenAddress` | виконано (38b-1a) |
+| 31.8-9 | Посилання показуються без користувача, запиту й фрагмента | `internal/config/links.go`; `internal/diag/diag.go` | `TestAudit38_LinksWithoutTokens` | виконано (38b-1a) |
+| 42.8-1 | Пізніша `capture_until` — лише підтвердженим запитом `change`; раніша й завершення — рівень 2 (сценарій 457) | `cmd/aldap/migration.go`; `internal/web/admin/dirimport.go` | `TestAudit38_CaptureUntil`, `TestStage28e_MovedPasswords` | виконано (38b-1a) |

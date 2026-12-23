@@ -78,7 +78,7 @@ func TestStage34c_Draft(t *testing.T) {
 
 	// Without the permission: saved, the summary only.
 	var d api.DraftView
-	status, raw := p.do(t, http.MethodPut, "draft", em, api.DraftValue{Key: "ratelimit.ip.window", Value: `"20m"`}, &d)
+	status, raw := p.do(t, http.MethodPut, "draft", em, api.DraftValue{Key: "server.shutdown_timeout", Value: `"20m"`}, &d)
 	want(t, "save without the permission", status, raw, http.StatusOK, "")
 	if !d.Exists || d.Changes != 1 || d.Digest == "" || d.Entries != nil || strings.Contains(raw, "20m") {
 		t.Fatalf("saved draft without the permission: %s", raw)
@@ -86,17 +86,17 @@ func TestStage34c_Draft(t *testing.T) {
 	// A key of the start, a group of console_edit and a value that is no
 	// JSON are refused; a value of the wrong type is kept (277, 272).
 	for _, k := range []api.DraftValue{{Key: "server.mode", Value: `"vault"`}, {Key: "web.admin.permit_max", Value: `"2h"`},
-		{Key: "store", Value: `{}`}, {Key: "ratelimit.ip.window", Value: `20m`}, {Key: "no.such.key", Value: `1`}} {
+		{Key: "store", Value: `{}`}, {Key: "server.shutdown_timeout", Value: `20m`}, {Key: "no.such.key", Value: `1`}} {
 		status, raw = p.do(t, http.MethodPut, "draft", em, k, nil)
 		want(t, "save "+k.Key+" "+k.Value, status, raw, http.StatusBadRequest, "")
 	}
 	d = api.DraftView{}
-	status, raw = p.do(t, http.MethodPut, "draft", em, api.DraftValue{Key: "ratelimit.ip.max_failures", Value: `"many"`}, &d)
+	status, raw = p.do(t, http.MethodPut, "draft", em, api.DraftValue{Key: "server.max_connections", Value: `"many"`}, &d)
 	want(t, "save of the wrong type", status, raw, http.StatusOK, "")
 	if d.Changes != 2 {
 		t.Fatalf("draft: %s", raw)
 	}
-	status, raw = p.do(t, http.MethodGet, "config/key?key=ratelimit.ip.window", em, nil, nil)
+	status, raw = p.do(t, http.MethodGet, "config/key?key=server.shutdown_timeout", em, nil, nil)
 	want(t, "key without the permission", status, raw, http.StatusForbidden, "permit_required")
 
 	// With the permission: the values, the errors of the check.
@@ -104,19 +104,19 @@ func TestStage34c_Draft(t *testing.T) {
 	d = api.DraftView{}
 	status, raw = p.do(t, http.MethodGet, "draft", em, nil, &d)
 	want(t, "draft with the permission", status, raw, http.StatusOK, "")
-	if len(d.Entries) != 2 || d.Digest == "" || len(d.Errors) == 0 || d.Errors[0].Path != "ratelimit.ip.max_failures" {
+	if len(d.Entries) != 2 || d.Digest == "" || len(d.Errors) == 0 || d.Errors[0].Path != "server.max_connections" {
 		t.Fatalf("draft with the permission: %s", raw)
 	}
 	status, raw = p.applySigned(t, em, d.Digest)
 	want(t, "apply an invalid draft", status, raw, http.StatusConflict, "draft_invalid")
 	d = api.DraftView{}
-	status, raw = p.do(t, http.MethodPut, "draft", em, api.DraftValue{Key: "ratelimit.ip.max_failures", Value: `-5`}, &d)
+	status, raw = p.do(t, http.MethodPut, "draft", em, api.DraftValue{Key: "server.max_connections", Value: `-5`}, &d)
 	want(t, "save a value the checks refuse", status, raw, http.StatusOK, "")
-	if len(d.Errors) == 0 || !strings.Contains(d.Errors[0].Path, "ratelimit.ip.max_failures") {
+	if len(d.Errors) == 0 || !strings.Contains(d.Errors[0].Path, "server.max_connections") {
 		t.Fatalf("errors of the check: %s", raw)
 	}
 	d = api.DraftView{}
-	status, raw = p.do(t, http.MethodPut, "draft", em, api.DraftValue{Key: "ratelimit.ip.max_failures", Drop: true}, &d)
+	status, raw = p.do(t, http.MethodPut, "draft", em, api.DraftValue{Key: "server.max_connections", Drop: true}, &d)
 	want(t, "drop", status, raw, http.StatusOK, "")
 	if d.Changes != 1 || len(d.Errors) != 0 || d.Critical || d.Stale {
 		t.Fatalf("draft after the drop: %s", raw)
@@ -134,10 +134,10 @@ func TestStage34c_Draft(t *testing.T) {
 	var applied webapi.DraftApplied
 	status, raw = p.applySigned(t, em, d.Digest)
 	want(t, "apply", status, raw, http.StatusOK, "")
-	if err := json.Unmarshal([]byte(raw), &applied); err != nil || strings.Join(applied.Keys, ",") != "ratelimit.ip.window" || len(applied.Restart) != 0 {
+	if err := json.Unmarshal([]byte(raw), &applied); err != nil || strings.Join(applied.Keys, ",") != "server.shutdown_timeout" || len(applied.Restart) != 0 {
 		t.Fatalf("applied: %s %v", raw, err)
 	}
-	if k := p.configKey(t, em, "ratelimit.ip.window"); k.Origin != config.OriginConsole || k.Value != `"20m0s"` {
+	if k := p.configKey(t, em, "server.shutdown_timeout"); k.Origin != config.OriginConsole || k.Value != `"20m0s"` {
 		t.Fatalf("value in force: %+v", k)
 	}
 	d = api.DraftView{}
@@ -152,7 +152,7 @@ func TestStage34c_Draft(t *testing.T) {
 		return len(changed) == 1
 	})
 	if e := changed[0]; e.Data["origin"] != "console" || e.Data["by"] != tRescueUser || e.Level != events.LevelMedium ||
-		!strings.Contains(diffOf(t, e), `{"from":"\"5m0s\"","key":"ratelimit.ip.window","to":"\"20m0s\""}`) {
+		!strings.Contains(diffOf(t, e), `{"from":"\"2s\"","key":"server.shutdown_timeout","to":"\"20m0s\""}`) {
 		t.Fatalf("config_changed: %+v", e)
 	}
 	schematest.Check(t, changed[0])
@@ -161,25 +161,25 @@ func TestStage34c_Draft(t *testing.T) {
 	var values []api.ConsoleValue
 	status, raw = ipcCall(t, sock, http.MethodGet, "/v1/console/values", nil, &values)
 	want(t, "values of the console", status, raw, http.StatusOK, "")
-	if len(values) != 1 || values[0].Key != "ratelimit.ip.window" || values[0].By != tRescueUser || !values[0].Applies {
+	if len(values) != 1 || values[0].Key != "server.shutdown_timeout" || values[0].By != tRescueUser || !values[0].Applies {
 		t.Fatalf("values: %s", raw)
 	}
 
 	// A key that changed since it entered the draft is refused until
 	// reviewed (272).
 	d = api.DraftView{}
-	status, raw = p.do(t, http.MethodPut, "draft", em, api.DraftValue{Key: "ratelimit.ip.window", Value: `"30m"`}, &d)
+	status, raw = p.do(t, http.MethodPut, "draft", em, api.DraftValue{Key: "server.shutdown_timeout", Value: `"30m"`}, &d)
 	want(t, "second draft", status, raw, http.StatusOK, "")
-	status, raw = ipcCall(t, sock, http.MethodPost, "/v1/console/values/reset", api.ResetRequest{Keys: []string{"ratelimit.ip.window"}}, nil)
+	status, raw = ipcCall(t, sock, http.MethodPost, "/v1/console/values/reset", api.ResetRequest{Keys: []string{"server.shutdown_timeout"}}, nil)
 	want(t, "reset on the server", status, raw, http.StatusOK, "")
-	if k := p.configKey(t, em, "ratelimit.ip.window"); k.Origin == config.OriginConsole {
+	if k := p.configKey(t, em, "server.shutdown_timeout"); k.Origin == config.OriginConsole {
 		t.Fatalf("value after the reset: %+v", k)
 	}
 	waitFor(t, func() bool {
 		changed = p.events(events.ConfigChanged, func(e events.Record) bool { return e.Data["origin"] == "file" })
 		return len(changed) == 1
 	})
-	if e := changed[0]; e.Data["by"] != "ipc" || !strings.Contains(diffOf(t, e), `{"from":"\"20m0s\"","key":"ratelimit.ip.window","to":"\"5m0s\""}`) {
+	if e := changed[0]; e.Data["by"] != "ipc" || !strings.Contains(diffOf(t, e), `{"from":"\"20m0s\"","key":"server.shutdown_timeout","to":"\"2s\""}`) {
 		t.Fatalf("config_changed of the reset: %+v", e)
 	}
 	d = api.DraftView{}
@@ -275,7 +275,7 @@ func TestStage34c_DraftSurvives(t *testing.T) {
 		want(t, "draft", status, raw, http.StatusOK, "")
 		return d.Changes
 	}
-	status, raw := p.do(t, http.MethodPut, "draft", em, api.DraftValue{Key: "ratelimit.ip.window", Value: `"20m"`}, nil)
+	status, raw := p.do(t, http.MethodPut, "draft", em, api.DraftValue{Key: "server.shutdown_timeout", Value: `"20m"`}, nil)
 	want(t, "save", status, raw, http.StatusOK, "")
 
 	// A rejected request.
@@ -296,16 +296,16 @@ func TestStage34c_DraftSurvives(t *testing.T) {
 	// ends.
 	p.permitFor(t, sock, em)
 	var d api.DraftView
-	status, raw = p.do(t, http.MethodPut, "draft", em, api.DraftValue{Key: "ratelimit.ip.max_failures", Value: `30`}, &d)
+	status, raw = p.do(t, http.MethodPut, "draft", em, api.DraftValue{Key: "server.max_connections", Value: `30`}, &d)
 	want(t, "save", status, raw, http.StatusOK, "")
-	status, raw = p.do(t, http.MethodPut, "draft", em, api.DraftValue{Key: "ratelimit.ip.window", Drop: true}, nil)
+	status, raw = p.do(t, http.MethodPut, "draft", em, api.DraftValue{Key: "server.shutdown_timeout", Drop: true}, nil)
 	want(t, "drop", status, raw, http.StatusOK, "")
 	d = api.DraftView{}
 	status, raw = p.do(t, http.MethodGet, "draft", em, nil, &d)
 	want(t, "draft", status, raw, http.StatusOK, "")
 	status, raw = p.applySigned(t, em, d.Digest)
 	want(t, "apply", status, raw, http.StatusOK, "")
-	status, raw = p.do(t, http.MethodPut, "draft", em, api.DraftValue{Key: "ratelimit.ip.window", Value: `"25m"`}, nil)
+	status, raw = p.do(t, http.MethodPut, "draft", em, api.DraftValue{Key: "server.shutdown_timeout", Value: `"25m"`}, nil)
 	want(t, "save after the apply", status, raw, http.StatusOK, "")
 	status, raw = ipcCall(t, sock, http.MethodPost, "/v1/requests/revoke-all", nil, nil)
 	want(t, "revoke", status, raw, http.StatusOK, "")
@@ -334,17 +334,17 @@ func TestStage34c_DraftSurvives(t *testing.T) {
 	var shown api.DraftView
 	status, raw = ipcCall(t, sock2, http.MethodGet, "/v1/drafts/"+tRescueUser, nil, &shown)
 	want(t, "draft after the restart", status, raw, http.StatusOK, "")
-	if len(shown.Entries) != 1 || shown.Entries[0].Key != "ratelimit.ip.window" || shown.Entries[0].Value != `"25m"` {
+	if len(shown.Entries) != 1 || shown.Entries[0].Key != "server.shutdown_timeout" || shown.Entries[0].Value != `"25m"` {
 		t.Fatalf("draft after the restart: %s", raw)
 	}
 	var values []api.ConsoleValue
 	status, raw = ipcCall(t, sock2, http.MethodGet, "/v1/console/values", nil, &values)
 	want(t, "values after the restart", status, raw, http.StatusOK, "")
-	if len(values) != 1 || values[0].Key != "ratelimit.ip.max_failures" || !values[0].Applies {
+	if len(values) != 1 || values[0].Key != "server.max_connections" || !values[0].Applies {
 		t.Fatalf("values after the restart: %s", raw)
 	}
-	if got := r2.d.cfg.Ratelimit.IP.MaxFailures; got != 30 || r2.d.cfg.KeyOrigin("ratelimit.ip.max_failures") != config.OriginConsole {
-		t.Fatalf("max_failures after the restart: %d %s", got, r2.d.cfg.KeyOrigin("ratelimit.ip.max_failures"))
+	if got := r2.d.cfg.Server.MaxConnections; got != 30 || r2.d.cfg.KeyOrigin("server.max_connections") != config.OriginConsole {
+		t.Fatalf("max_connections after the restart: %d %s", got, r2.d.cfg.KeyOrigin("server.max_connections"))
 	}
 }
 
@@ -359,7 +359,7 @@ func TestStage34c_ReadOnly(t *testing.T) {
 	em := p.rescue(t)
 	p.permitFor(t, sock, em)
 	var d api.DraftView
-	status, raw := p.do(t, http.MethodPut, "draft", em, api.DraftValue{Key: "ratelimit.ip.window", Value: `"20m"`}, &d)
+	status, raw := p.do(t, http.MethodPut, "draft", em, api.DraftValue{Key: "server.shutdown_timeout", Value: `"20m"`}, &d)
 	want(t, "save", status, raw, http.StatusOK, "")
 	status, raw = p.applySigned(t, em, d.Digest)
 	want(t, "apply", status, raw, http.StatusOK, "")
@@ -367,7 +367,7 @@ func TestStage34c_ReadOnly(t *testing.T) {
 	p.reloadFile(t, func(s string) string {
 		return strings.Replace(s, "[web.admin]\n", "[web.admin]\nconsole_read_only = true\n", 1)
 	})
-	if k := p.configKey(t, em, "ratelimit.ip.window"); k.Origin == config.OriginConsole {
+	if k := p.configKey(t, em, "server.shutdown_timeout"); k.Origin == config.OriginConsole {
 		t.Fatalf("a value of the console applies with console_read_only: %+v", k)
 	}
 	var values []api.ConsoleValue
@@ -377,14 +377,14 @@ func TestStage34c_ReadOnly(t *testing.T) {
 		t.Fatalf("values with console_read_only: %s", raw)
 	}
 	d = api.DraftView{}
-	status, raw = p.do(t, http.MethodPut, "draft", em, api.DraftValue{Key: "ratelimit.ip.window", Value: `"30m"`}, &d)
+	status, raw = p.do(t, http.MethodPut, "draft", em, api.DraftValue{Key: "server.shutdown_timeout", Value: `"30m"`}, &d)
 	want(t, "save with console_read_only", status, raw, http.StatusOK, "")
 	status, raw = p.applySigned(t, em, d.Digest)
 	want(t, "apply with console_read_only", status, raw, http.StatusForbidden, "not_allowed")
 	if !strings.Contains(raw, "console_read_only") {
 		t.Errorf("the refusal does not name console_read_only: %s", raw)
 	}
-	status, raw = p.do(t, http.MethodPost, "config/reset", em, webapi.ValueReset{Key: "ratelimit.ip.window"}, nil)
+	status, raw = p.do(t, http.MethodPost, "config/reset", em, webapi.ValueReset{Key: "server.shutdown_timeout"}, nil)
 	want(t, "reset with console_read_only", status, raw, http.StatusForbidden, "not_allowed")
 	status, raw = ipcCall(t, sock, http.MethodGet, "/v1/console/values", nil, &values)
 	want(t, "values", status, raw, http.StatusOK, "")

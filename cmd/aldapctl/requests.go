@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -36,9 +37,10 @@ type serverRequestView struct {
 
 // changeDiff mirrors api.ChangeDiff.
 type changeDiff struct {
-	Changes []changeEntry `json:"changes"`
-	Problem string        `json:"problem,omitempty"`
-	Errors  []string      `json:"errors,omitempty"`
+	Changes  []changeEntry `json:"changes"`
+	Critical int           `json:"critical"`
+	Problem  string        `json:"problem,omitempty"`
+	Errors   []string      `json:"errors,omitempty"`
 }
 
 // changeEntry mirrors api.ChangeEntry.
@@ -52,6 +54,21 @@ type changeEntry struct {
 	Secrets  bool   `json:"secrets,omitempty"`
 	Critical bool   `json:"critical,omitempty"`
 	Restart  bool   `json:"restart,omitempty"`
+	Items    []item `json:"items,omitempty"`
+}
+
+// item mirrors config.ItemDiff and itemKey config.ItemKeyDiff.
+type item struct {
+	Item  string    `json:"item"`
+	State string    `json:"state"`
+	Keys  []itemKey `json:"keys,omitempty"`
+}
+
+type itemKey struct {
+	Key    string `json:"key"`
+	From   string `json:"from,omitempty"`
+	To     string `json:"to,omitempty"`
+	Secret string `json:"secret,omitempty"`
 }
 
 // Kinds of a request.
@@ -194,7 +211,9 @@ func writeServerRequest(s *session, r serverRequestView) {
 	}
 	switch r.Kind {
 	case kindSession:
-		fmt.Fprintln(out, "what:       level 3 of the admin console for this session: the configuration with the origin of every key, the API tokens, the trap accounts")
+		fmt.Fprintln(out, "what:       level 3 of the admin console for this session until the permission ends")
+		fmt.Fprintln(out, "it can see: the configuration with the origin of every key, the API tokens without their values, the trap accounts")
+		fmt.Fprintln(out, "it can do:  change the keys of the configuration that are not critical, start, stop, download and replay recordings, download the diagnostics, unlock the store")
 	case kindChange:
 		fmt.Fprintln(out, "what:       apply the draft of the account to the configuration")
 		writeChangeDiff(s, r.Diff)
@@ -210,35 +229,44 @@ func writeChangeDiff(s *session, d *changeDiff) {
 	}
 	out := s.out()
 	if len(d.Changes) > 0 {
+		fmt.Fprintf(out, "critical:   %d of %d changes\n", d.Critical, len(d.Changes))
 		fmt.Fprintln(out, "difference:")
 	}
 	for _, c := range d.Changes {
 		var line string
+		items := len(c.Items) > 0
 		switch {
 		case c.Secret == "set":
 			line = "secret, set"
 		case c.Secret != "":
 			line = "secret, replaced"
+		case items:
+			line = fmt.Sprintf("a list%s, items that differ: %d", originNote(c.Origin), len(c.Items))
 		default:
 			line = diffValue(c.From) + originNote(c.Origin) + " -> " + diffValue(c.To)
 		}
 		if c.Remove {
 			line += " (the value of the file)"
 		}
+		// The marks come first: a value may be long.
 		var marks []string
-		if c.Secrets {
-			marks = append(marks, "secrets inside show as ***")
-		}
 		if c.Critical {
 			marks = append(marks, "critical")
 		}
 		if c.Restart {
 			marks = append(marks, "applies after a restart")
 		}
-		if len(marks) > 0 {
-			line += " [" + strings.Join(marks, ", ") + "]"
+		if c.Secrets && !items {
+			marks = append(marks, "secrets inside show as ***")
 		}
-		fmt.Fprintf(out, "  %s: %s\n", safeField(c.Key), line)
+		mark := ""
+		if len(marks) > 0 {
+			mark = "[" + strings.Join(marks, ", ") + "] "
+		}
+		fmt.Fprintf(out, "  %s%s: %s\n", mark, safeField(c.Key), line)
+		if items {
+			writeItems(out, c.Items)
+		}
 	}
 	if d.Problem != "" {
 		text, ok := problemText[d.Problem]
@@ -248,6 +276,26 @@ func writeChangeDiff(s *session, d *changeDiff) {
 		fmt.Fprintf(out, "cannot be approved: %s\n", text)
 		for _, e := range d.Errors {
 			fmt.Fprintf(out, "  %s\n", safeField(e))
+		}
+	}
+}
+
+// writeItems prints the items of a list that differ, each on its own line
+// and each key of a table under it.
+func writeItems(out io.Writer, items []item) {
+	for _, it := range items {
+		fmt.Fprintf(out, "    %s: %s\n", safeField(it.State), safeField(it.Item))
+		for _, k := range it.Keys {
+			line := diffValue(k.From) + " -> " + diffValue(k.To)
+			switch {
+			case k.Secret != "":
+				line = "secret, " + safeField(k.Secret)
+			case it.State == "added":
+				line = diffValue(k.To)
+			case it.State == "removed":
+				line = diffValue(k.From)
+			}
+			fmt.Fprintf(out, "      %s: %s\n", safeField(k.Key), line)
 		}
 	}
 }
@@ -301,7 +349,7 @@ func cmdRequestApprove(s *session, args []string) error {
 		}
 		what = "apply the difference above: request "
 	}
-	if err := s.confirm(what + code + " of " + r.Account + " from " + r.ClientIP); err != nil {
+	if err := s.confirm(what + code + " of " + safeField(r.Account) + " from " + safeField(r.ClientIP)); err != nil {
 		return err
 	}
 	r, err = c.ApproveRequest(s.ctx(), code, s.o.forDur)

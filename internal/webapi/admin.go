@@ -233,7 +233,12 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request, c *cal
 	now := s.o.Now()
 	name, floor := normalizeName(req.Username), &s.floor
 	if req.Kind == KindDirectory {
-		name, floor = s.adminName(req.Username), &s.dirFloor
+		// A blocked address does not reach the directory, not even to
+		// look the name up.
+		floor = &s.dirFloor
+		if !s.counters.blocked(c.app, c.ip, "", c.st.lim, now) {
+			name = s.adminName(req.Username)
+		}
 	}
 	mark := s.sessions.mark()
 	end, allowed := s.counters.begin(c.app, c.ip, name, c.st.lim, now)
@@ -400,7 +405,7 @@ func (s *Server) handleSession(w http.ResponseWriter, _ *http.Request, c *call) 
 
 func (s *Server) handleLogout(w http.ResponseWriter, _ *http.Request, c *call) {
 	s.sessions.end(c.sid)
-	s.imports.drop(c.sid)
+	s.imports.drop(c.sess.csrf)
 	w.WriteHeader(http.StatusNoContent)
 }
 

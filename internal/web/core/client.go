@@ -49,6 +49,9 @@ var (
 	ErrBusy = errors.New("core: busy")
 	// ErrForbidden: the role does not allow the action.
 	ErrForbidden = errors.New("core: forbidden")
+	// ErrRole: only an administrator changes this entry of the own
+	// directory: it gives or has a role of the console.
+	ErrRole = errors.New("core: only an administrator changes the entry")
 	// ErrStepUp: the action needs a fresh 2FA code.
 	ErrStepUp = errors.New("core: fresh 2FA code required")
 	// ErrCode: the 2FA code was not accepted.
@@ -180,6 +183,8 @@ func (e *Error) Is(target error) bool {
 		return target == byCode
 	}
 	switch target {
+	case ErrRole:
+		return e.Status == http.StatusForbidden && e.Code == "role_protected"
 	case ErrForbidden:
 		return e.Status == http.StatusForbidden && (e.Code == "forbidden" || e.Code == "wrong_step")
 	case ErrNotFound:

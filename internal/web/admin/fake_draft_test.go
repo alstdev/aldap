@@ -31,8 +31,9 @@ type fakeDrafts struct {
 	invalid            []core.ConfigIssue
 	// applied are the values the last apply set; reset the keys returned
 	// to the file.
-	applied map[string]string
-	reset   []string
+	applied  map[string]string
+	reset    []string
+	returned []string
 	// change is the request to apply the draft on the server.
 	change *core.ChangeRequest
 	// seen are the explanations the administrator closed.
@@ -306,7 +307,19 @@ func (f *fakeCore) AdminConfigReset(_ context.Context, who core.Caller, key stri
 		return coreError(http.StatusForbidden, "not_allowed")
 	case !ok || info.Origin != core.OriginConsole:
 		return coreError(http.StatusNotFound, "not_found")
+	case info.Critical:
+		return coreError(http.StatusConflict, core.CodeChangeRequired)
 	}
 	f.drafts.reset = append(f.drafts.reset, key)
+	return nil
+}
+
+func (f *fakeCore) AdminDraftReturn(_ context.Context, who core.Caller, key string) error {
+	if err := f.act(who, "draft-return "+key, core.RoleAdmin, false); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.drafts.returned = append(f.drafts.returned, key)
 	return nil
 }

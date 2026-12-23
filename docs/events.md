@@ -302,6 +302,7 @@ SPEC §21.1, §21.7 (docs/web-api.md). The address is the one of the administrat
 | `event` | level | `data` |
 |---|---|---|
 | `admin_action` | medium | `action`, `target`, `by` (the administrator), `role` (`viewer`, `operator`, `admin`) |
+| `admin_denied` | medium; high for `console_role` | `action`, `target`, `by` (the administrator, or the name of the API token), `role`. A refusal by the role (SPEC §21.1): `action` is the method and the path of the call, `dir_bulk` with the action of a mass action, `birth_date` for the date of birth, or `console_role` for a change of who has a role in the console |
 | `settings_changed` | medium | `keys` (names of the changed values), `by` |
 
 `action` is one of `block`, `unblock`, `link_create`, `link_revoke`, `totp_reset`,

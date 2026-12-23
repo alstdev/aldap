@@ -38,6 +38,8 @@ type fakeImport struct {
 	// configured is the last day of keeping passwords of the
 	// configuration file.
 	configured *time.Time
+	// confirm refuses a day as a later one is refused.
+	confirm bool
 }
 
 // sampleImport is the Import page of the mockups.
@@ -113,6 +115,9 @@ func (f *fakeCore) AdminImportCapture(_ context.Context, who core.Caller, until 
 	defer f.mu.Unlock()
 	if f.imp.info.Source == nil {
 		return core.ImportInfo{}, &core.Error{Status: http.StatusConflict, Code: "no_source", Message: "no directory server is set in [migration]"}
+	}
+	if f.imp.confirm {
+		return core.ImportInfo{}, coreError(http.StatusConflict, core.CodeChangeRequired)
 	}
 	s := *f.imp.info.Source
 	s.CaptureUntil, s.CaptureStored = until, until != nil

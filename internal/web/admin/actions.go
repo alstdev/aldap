@@ -182,6 +182,8 @@ func (h *Handler) run(w http.ResponseWriter, r *http.Request, p *panelPage, back
 	case errors.Is(err, core.ErrForbidden):
 		// The role does not allow the action; the page did not offer it.
 		h.Fail(w, r, http.StatusForbidden)
+	case errors.Is(err, core.ErrRole):
+		h.failRole(w, r)
 	case errors.As(err, &refusal) && (refusal.Code == "no_store" || refusal.Code == "not_vault"):
 		web.Redirect(w, withNotice(back, "no-storage"))
 	case errors.Is(err, core.ErrNotAllowed):

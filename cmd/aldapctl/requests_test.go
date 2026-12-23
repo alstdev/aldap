@@ -221,9 +221,9 @@ func TestRequestCommands_Change(t *testing.T) {
 	for _, want := range []string{
 		"what:       apply the draft of the account to the configuration",
 		`  ratelimit.ip.window: "10m0s" (file) -> "20m"`,
-		"  upstream.corp.bind_password: secret, replaced [critical]",
-		`  notify.channel[]: [{"type":"email"}] (console) -> [] (the value of the file) [critical, applies after a restart]`,
-		`  events.webhook[]: [] (default) -> [{"secret":"***"}] [secrets inside show as ***, critical]`,
+		"  [critical] upstream.corp.bind_password: secret, replaced",
+		`  [critical, applies after a restart] notify.channel[]: [{"type":"email"}] (console) -> [] (the value of the file)`,
+		`  [critical, secrets inside show as ***] events.webhook[]: [] (default) -> [{"secret":"***"}]`,
 	} {
 		if !strings.Contains(res.stdout, want) {
 			t.Errorf("show lacks %q:\n%s", want, res.stdout)

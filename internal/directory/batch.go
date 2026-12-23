@@ -19,6 +19,8 @@ type batch struct {
 	undo    []undoRec
 	// last are the actions and fields of the last change, for Tx.
 	last Applied
+	// refused is the first change refused with ErrRole.
+	refused error
 }
 
 // undoRec is the state before one change: the entries it put or deleted
@@ -72,6 +74,11 @@ func (d *Directory) Batch(by string, fn func(tx *Tx) error) error {
 func (d *Directory) runBatch(by string, fn func(tx *Tx) error) ([]events.Event, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	return d.batchLocked(by, fn)
+}
+
+// batchLocked is runBatch for a caller that holds mu.
+func (d *Directory) batchLocked(by string, fn func(tx *Tx) error) ([]events.Event, error) {
 	if !d.loaded {
 		return nil, ErrUnavailable
 	}
@@ -87,7 +94,13 @@ func (d *Directory) runBatch(by string, fn func(tx *Tx) error) ([]events.Event, 
 			d.reindex()
 		}
 	}()
-	if err := fn(tx); err != nil {
+	err := fn(tx)
+	if b.refused != nil {
+		// The caller may not make one of the changes: fn may have gone on
+		// without it, the batch does not.
+		err = b.refused
+	}
+	if err != nil {
 		return nil, err
 	}
 	if err := d.flush(b); err != nil {
@@ -487,6 +500,20 @@ func bindOnly[V any](d *Directory, n *entry, view func(*entry) V) (V, []events.E
 		return zero, nil, err
 	}
 	return view(d.entries[n.ID]), evs, nil
+}
+
+// CheckRole refuses a change of what belongs to the entry id outside the
+// directory, a password for example, when the caller may not change an
+// entry with a role of the console (Guarded).
+func (tx *Tx) CheckRole(id string) error {
+	if tx.done || !tx.d.guarded {
+		return nil
+	}
+	err := tx.d.checkHolders(tx.d.roleHolders(), []string{id})
+	if err != nil && tx.d.batch.refused == nil {
+		tx.d.batch.refused = err
+	}
+	return err
 }
 
 // SourceOf returns the source identifier the entry id was imported from,

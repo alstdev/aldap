@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.81.0]
+- **`standalone`: only an administrator changes who has a role in the console.** The groups of `[web.admin]`, the groups nested in them and the cards of people with a role are changed by the role `admin`; an operator gets `403 role_protected` and an explanation on the page. The same holds for the API: a token with `dir:write` needs the scope `admin` as well. The date of birth is in the form of an administrator only.
+- New event `admin_denied`: an action the role does not allow, with the account, the role and the action; the log has a line too. Webhooks and channels that name their events have to add it.
+- **Most keys of the configuration are now critical**: the console applies a change of them only with a request confirmed on the server. The exceptions are a short list: titles, the form of the log and of the events, limits of connections and queues, the time of a stop. The return of a critical key to the value of the file goes the same way; `aldapctl console reset` works as before.
+- `aldapctl request show` and `approve` say first how many changes are critical, put the marks before the key, compare lists item by item with every secret set, replaced or removed, and tell what a permission for a session opens. The answer of the API has `critical` and `items`. The confirmation checks the session, the key of its browser and the role once more: `409 session_ended`.
+- `aldapctl` replaces control characters in names and texts it shows and asks about.
+- The files of recordings and events that the console names have to be the service's own; `aldap check` refuses an output file that is also a file of the configuration, of the store, of its copies, or a key or a certificate. A recording gives only its own records.
+- A check of a draft reads only ordinary files of a limited size and does not hold up the other calls of the console.
+- **Values of the console do not keep the core from starting.** An address of `[api]` is tried before it is applied; when it cannot be opened at a start, the values of `[api]` of the console are left out and the file applies. The event `config_reload` with `ok = false` says so, and the console shows a notice.
+- The event `config_changed` and the requests for level 3 cannot be switched off by the settings of the events.
+- Links in the console, in the support bundle and in events are shown without the parts that can hold a key: the user, the query and the fragment.
+- **A later last day of keeping passwords at sign-in is confirmed on the server** (SPEC §42.8). The Import page puts it in the draft; `PUT` and `DELETE` of the last day answer `409 change_required`. An earlier day and the end at once work as before.
+- `breached_ca_file` and `breached_allow_private` are set only in the configuration file. A value the console gave them earlier no longer applies: the log names it, and `aldapctl console reset` removes it.
+- The lockout of an address at the sign-in to the console is checked before the name is looked up.
+
 ## [0.80.0]
 - **LDAP answers change for requests with a critical control.** A request with a control that is marked critical and that the server does not support for the operation is answered with `unavailableCriticalExtension` (12) and not performed, as RFC 4511 §4.1.11 asks; before, the control was ignored and the request was performed. The rule covers every operation except unbind and abandon, in every mode, `proxy` included. The only supported control is paged results on a search (`supportedControl` of the root DSE). Controls that are not marked critical are ignored as before: SSSD, `ldapsearch`, `ldap3` and other clients that do not ask for more need no change. An application that starts to get the code 12 has to send its control without the criticality or not at all.
 - A copy of the directory and a mock directory are ready for parallel searches from the moment they are built: a filter on `memberOf`, `member`, `manager` or `distinguishedName` only reads them.

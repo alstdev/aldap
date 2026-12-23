@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"aldap/internal/config"
 )
 
 // Kinds of a request of the admin console for a permission of the server
@@ -72,11 +74,16 @@ type ChangeEntry struct {
 	Secrets  bool `json:"secrets,omitempty"`
 	Critical bool `json:"critical,omitempty"`
 	Restart  bool `json:"restart,omitempty"`
+	// Items are the items of a list that differ, a replaced secret named;
+	// a list without them changes only its order.
+	Items []config.ItemDiff `json:"items,omitempty"`
 }
 
 // ChangeDiff is the difference a request of the kind change applies.
 type ChangeDiff struct {
 	Changes []ChangeEntry `json:"changes"`
+	// Critical counts the critical changes.
+	Critical int `json:"critical"`
 	// Problem is why the request cannot be approved: one of Problem*;
 	// empty when it can.
 	Problem string `json:"problem,omitempty"`
@@ -153,10 +160,18 @@ type ServerRequests interface {
 // ErrAnswered refuses an answer to a request that has one already.
 var ErrAnswered = errors.New("the request has an answer already")
 
+// ErrSessionEnded refuses to apply the change of a session that no longer
+// proves the key of its browser or whose account lost the role admin.
+var ErrSessionEnded = errors.New("the session that asked is no longer confirmed: its browser stopped answering or its account lost the role admin; ask again in the admin console")
+
 // requestError maps the errors of ServerRequests to HTTP answers.
 func requestError(w http.ResponseWriter, err error) {
 	if errors.Is(err, ErrAnswered) {
 		writeError(w, http.StatusConflict, "answered", err.Error())
+		return
+	}
+	if errors.Is(err, ErrSessionEnded) {
+		writeError(w, http.StatusConflict, "session_ended", err.Error())
 		return
 	}
 	draftError(w, err)

@@ -8,6 +8,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -496,7 +497,7 @@ func TestImport_Capture(t *testing.T) {
 	t.Parallel()
 	e := importEnv(t, "en")
 	r := e.get(pathImport)
-	e.has(r, "import.moved.title", "import.moved.lead", "import.moved.stored", "import.moved.save", "import.moved.reset", "import.moved.note")
+	e.has(r, "import.moved.title", "import.moved.lead", "import.moved.stored", "import.moved.later", "import.moved.save", "import.moved.reset", "import.moved.note")
 	if !strings.Contains(r.body, `href="/users?filter=moved_no_password"`) || !strings.Contains(r.body, `value="2027-01-31"`) {
 		t.Error("the page lacks the list of users without a password or the day")
 	}
@@ -534,6 +535,22 @@ func TestImport_Capture(t *testing.T) {
 		t.Errorf("stale: %d", r.Code)
 	}
 	e.core.set(func(f *fakeCore) { f.stale = false })
+	// A later day is confirmed on the server: the draft carries it, and
+	// the return to a later day of the configuration file as well.
+	e.core.set(func(f *fakeCore) {
+		f.imp.confirm = true
+		f.drafts.keys = map[string]core.KeyInfo{keyCapture: {Key: keyCapture, Type: "string", Critical: true}}
+	})
+	for i, form := range []url.Values{{"until": {"2027-02-15"}}, {"until": {"2027-02-15"}, "reset": {"1"}}} {
+		if r := e.act(pathImportCapture, form); r.Code != http.StatusSeeOther || r.Header().Get("Location") != pathDraft+"?notice=capture" {
+			t.Fatalf("%d: %d %q", i, r.Code, r.Header().Get("Location"))
+		}
+	}
+	if got := e.core.drafts.values[keyCapture]; got != strconv.Quote(untilText(&day)) || len(e.core.drafts.returned) != 1 {
+		t.Errorf("the draft: %v, returned %v", got, e.core.drafts.returned)
+	}
+	e.has(e.get(pathDraft+"?notice=capture"), "draft.done.capture")
+	e.core.set(func(f *fakeCore) { f.imp.confirm = false })
 	// The server left the configuration meanwhile.
 	e.core.set(func(f *fakeCore) { f.imp.info.Source = nil })
 	if r := e.act(pathImportCapture, url.Values{"until": {"2027-02-15"}}); r.Code != http.StatusSeeOther || r.Header().Get("Location") != "/import?notice=changed" {

@@ -6,6 +6,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"net/url"
@@ -68,11 +69,14 @@ func (r *Report) warnf(path, format string, args ...any) {
 type Validator struct {
 	// Secrets probes secret files; defaults to secret.Default.
 	Secrets secret.Resolver
-	// ReadFile reads certificate files; defaults to os.ReadFile.
+	// ReadFile reads certificate files; defaults to reading a regular file
+	// of at most maxCertFile bytes.
 	ReadFile func(string) ([]byte, error)
 	// Stat describes a file that is checked without being read (the list
 	// of breached passwords); defaults to os.Stat.
 	Stat func(string) (os.FileInfo, error)
+	// RealPath follows the links of a path; defaults to the file system.
+	RealPath func(string) string
 	// Now defaults to time.Now.
 	Now func() time.Time
 	// globalClientCA is [tls].client_ca while profiles are validated.
@@ -139,13 +143,16 @@ func (v Validator) Validate(c *Config) *Report {
 	v.validateMigration("migration", &c.Migration, rep)
 	v.validateVault("vault", c, rep)
 	v.validateWeb("web", c, true, rep)
-	validatePathCollisions(c, rep)
+	v.validatePathCollisions(c, rep)
 	return rep
 }
 
 func (v Validator) withDefaults() Validator {
 	if v.ReadFile == nil {
-		v.ReadFile = os.ReadFile
+		v.ReadFile = readCertFile
+	}
+	if v.RealPath == nil {
+		v.RealPath = realPath
 	}
 	if v.Stat == nil {
 		v.Stat = os.Stat
@@ -357,6 +364,33 @@ func (v Validator) validateTLS(path string, t *TLS, listenHosts []string, rep *R
 	}
 	positive(rep, path+".auto_renew_before", t.AutoRenewBefore)
 	positive(rep, path+".expiry_alert_before", t.ExpiryAlertBefore)
+}
+
+// maxCertFile bounds a certificate file.
+const maxCertFile = 1 << 20
+
+// readCertFile reads a certificate file: a path that names a device, a
+// pipe or a huge file must not hang the core or exhaust its memory.
+func readCertFile(file string) ([]byte, error) {
+	fi, err := os.Stat(file) //nolint:gosec // G703: a path of the configuration, read by the administrator's choice
+	switch {
+	case err != nil:
+		return nil, err
+	case !fi.Mode().IsRegular():
+		return nil, fmt.Errorf("%s: not a regular file", file)
+	case fi.Size() > maxCertFile:
+		return nil, fmt.Errorf("%s: larger than %d bytes", file, maxCertFile)
+	}
+	f, err := os.Open(file) //nolint:gosec // G703: as above; an ordinary file
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close() //nolint:errcheck // read only
+	data, err := io.ReadAll(io.LimitReader(f, maxCertFile+1))
+	if err == nil && len(data) > maxCertFile {
+		err = fmt.Errorf("%s: larger than %d bytes", file, maxCertFile)
+	}
+	return data, err
 }
 
 func (v Validator) checkCertFile(rep *Report, path, file string, alertBefore Duration, listenHosts []string) {
@@ -1932,19 +1966,67 @@ func checkForeignChannelKeys(rep *Report, p string, c *Channel) {
 	set("hmac_secret", c.HMACSecret.IsSet() || c.HMACSecretFile != "" || c.HMACSecretEnv != "", "webhook")
 }
 
-// validatePathCollisions refuses configurations where one file plays two
-// roles: a secret *_file that is a private key, salt or token file (its
-// content would be sent to the upstream as a password), or an output file
-// (events.file.path, record.file) that is any input (the daemon would
-// append events to the CA key or the configuration).
-func validatePathCollisions(c *Config, rep *Report) {
-	type named struct{ path, key string }
-	var keys, inputs, secrets, outputs []named
-	add := func(list *[]named, file, key string) {
-		if file != "" {
-			*list = append(*list, named{filepath.Clean(file), key})
+// secretCollisions refuses a file of a secret that is one of keys.
+func (v Validator) secretCollisions(secrets, keys []namedFile, rep *Report) {
+	for _, s := range secrets {
+		for _, k := range keys {
+			if v.sameFile(s, k) {
+				rep.errorf(s.key, "%q is %s: a private key, salt or token must not be read as this secret", s.path, k.key)
+			}
 		}
 	}
+}
+
+// optional is the value of an optional key, "" when it is not set.
+func optional(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+// sinkFiles names the files of the webhooks and of the channels of the
+// notifications: those with a secret and the certificate authorities.
+func sinkFiles(c *Config, secret, input func(file, key string)) {
+	for i := range c.Events.Webhooks {
+		w := &c.Events.Webhooks[i]
+		secret(w.HMACSecretFile, fmt.Sprintf("events.webhook[%d].hmac_secret_file", i))
+		secret(w.HeadersFile, fmt.Sprintf("events.webhook[%d].headers_file", i))
+		input(w.TLSCAFile, fmt.Sprintf("events.webhook[%d].tls_ca_file", i))
+	}
+	for i := range c.Notify.Channels {
+		ch := &c.Notify.Channels[i]
+		cp := fmt.Sprintf("notify.channel[%d]", i)
+		secret(ch.BotTokenFile, cp+".bot_token_file")
+		secret(ch.TokenFile, cp+".token_file")
+		secret(ch.PasswordFile, cp+".password_file")
+		secret(ch.HMACSecretFile, cp+".hmac_secret_file")
+		secret(ch.HeadersFile, cp+".headers_file")
+		input(ch.TLSCAFile, cp+".tls_ca_file")
+	}
+}
+
+// validatePathCollisions refuses configurations where one file plays two
+// roles: a secret *_file that is a private key, salt, token or
+// configuration file (its content would be sent to the upstream as a
+// password), or an output file (events.file.path, record.file) that is any
+// input, a file of the store, a copy of it or a file of the configuration
+// (the daemon would append events to them, rename and delete them). Links
+// are followed, and the names an output file is rotated to count too.
+func (v Validator) validatePathCollisions(c *Config, rep *Report) {
+	var keys, inputs, secrets, outputs []namedFile
+	add := func(list *[]namedFile, file, key string) {
+		if file != "" {
+			*list = append(*list, v.namedFile(file, key))
+		}
+	}
+	for _, f := range c.files {
+		add(&keys, f, "a file of the configuration")
+	}
+	add(&keys, c.Store.Key.Half1File, "store.key.half1_file")
+	add(&keys, c.Store.Key.Half2File, "store.key.half2_file")
+	add(&keys, c.Store.Key.Keyholder.KeyFile, "store.key.keyholder.key_file")
+	add(&inputs, c.Vault.Policy.BreachedFile, "vault.policy.breached_file")
 	if c.TLS.CADir != "" {
 		add(&keys, filepath.Join(c.TLS.CADir, "ca.key"), "tls.ca_dir/ca.key")
 		add(&keys, filepath.Join(c.TLS.CADir, "server.key"), "tls.ca_dir/server.key")
@@ -1977,54 +2059,124 @@ func validatePathCollisions(c *Config, rep *Report) {
 	add(&inputs, c.Migration.TLSCAFile, "migration.tls_ca_file")
 	add(&inputs, c.Vault.Policy.BreachedCAFile, "vault.policy.breached_ca_file")
 	for _, name := range sortedKeys(c.Profiles) {
-		p := c.Profiles[name]
-		pp := "profile." + name
+		p, pp := c.Profiles[name], "profile."+name
 		add(&secrets, p.ClientBind.PasswordFile, pp+".client_bind.password_file")
 		add(&inputs, p.Mock.File, pp+".mock.file")
-		if p.TLS.Key != nil {
-			add(&keys, *p.TLS.Key, pp+".tls.key")
-		}
-		if p.TLS.Cert != nil {
-			add(&inputs, *p.TLS.Cert, pp+".tls.cert")
-		}
-		if p.TLS.ClientCA != nil {
-			add(&inputs, *p.TLS.ClientCA, pp+".tls.client_ca")
-		}
+		add(&keys, optional(p.TLS.Key), pp+".tls.key")
+		add(&inputs, optional(p.TLS.Cert), pp+".tls.cert")
+		add(&inputs, optional(p.TLS.ClientCA), pp+".tls.client_ca")
 		add(&outputs, p.Record.File, pp+".record.file")
 	}
-	for i := range c.Events.Webhooks {
-		w := &c.Events.Webhooks[i]
-		add(&secrets, w.HMACSecretFile, fmt.Sprintf("events.webhook[%d].hmac_secret_file", i))
-		add(&secrets, w.HeadersFile, fmt.Sprintf("events.webhook[%d].headers_file", i))
-		add(&inputs, w.TLSCAFile, fmt.Sprintf("events.webhook[%d].tls_ca_file", i))
-	}
-	for i := range c.Notify.Channels {
-		ch := &c.Notify.Channels[i]
-		cp := fmt.Sprintf("notify.channel[%d]", i)
-		add(&secrets, ch.BotTokenFile, cp+".bot_token_file")
-		add(&secrets, ch.TokenFile, cp+".token_file")
-		add(&secrets, ch.PasswordFile, cp+".password_file")
-		add(&secrets, ch.HMACSecretFile, cp+".hmac_secret_file")
-		add(&secrets, ch.HeadersFile, cp+".headers_file")
-		add(&inputs, ch.TLSCAFile, cp+".tls_ca_file")
-	}
+	sinkFiles(c, func(file, key string) { add(&secrets, file, key) }, func(file, key string) { add(&inputs, file, key) })
 	if c.Events.File.Enabled {
 		add(&outputs, c.Events.File.Path, "events.file.path")
 	}
-	for _, s := range secrets {
-		for _, k := range keys {
-			if s.path == k.path {
-				rep.errorf(s.key, "%q is %s: a private key, salt or token must not be read as this secret", s.path, k.key)
-			}
-		}
-	}
-	all := append(append(append([]named(nil), keys...), inputs...), secrets...)
-	for _, o := range outputs {
+	v.secretCollisions(secrets, keys, rep)
+	all := append(append(append([]namedFile(nil), keys...), inputs...), secrets...)
+	for i, o := range outputs {
 		for _, in := range all {
-			if o.path == in.path {
+			if v.sameFile(o, in) || o.rotatesTo(in) {
 				rep.errorf(o.key, "%q is also %s: an output file must not be an input", o.path, in.key)
 			}
 		}
+		if what := v.ownFile(c, o); what != "" {
+			rep.errorf(o.key, "%q is %s: an output file must be a file of its own", o.path, what)
+		}
+		for _, other := range outputs[:i] {
+			// Two equal paths are reported with the profiles.
+			if o.path != other.path && v.sameFile(o, other) || o.rotatesTo(other) || other.rotatesTo(o) {
+				rep.errorf(o.key, "%q is also written by %s", o.path, other.key)
+			}
+		}
+	}
+}
+
+// namedFile is a file a key names.
+type namedFile struct {
+	// path is the path as the key gives it, real the path with every link
+	// on it followed.
+	path, real string
+	key        string
+}
+
+func (v Validator) namedFile(file, key string) namedFile {
+	return namedFile{path: filepath.Clean(file), real: v.RealPath(file), key: key}
+}
+
+// sameFile reports two paths of one file: the same path once the links
+// are followed, or two names of a file that exists.
+func (v Validator) sameFile(a, b namedFile) bool {
+	if a.path == b.path || a.real == b.real {
+		return true
+	}
+	fa, err := v.Stat(a.real)
+	if err != nil {
+		return false
+	}
+	fb, err := v.Stat(b.real)
+	return err == nil && os.SameFile(fa, fb)
+}
+
+// rotatedName matches what the name of an output file gets when it is
+// rotated: file.1, file.1.gz and the file being compressed.
+var rotatedName = regexp.MustCompile(`^\.[0-9]+(\.gz)?(\.tmp)?$`)
+
+// rotatesTo reports whether f is a name the output file o is rotated to.
+func (o namedFile) rotatesTo(f namedFile) bool {
+	for _, p := range [][2]string{{o.path, f.path}, {o.real, f.real}} {
+		if rest, ok := strings.CutPrefix(p[1], p[0]); ok && rotatedName.MatchString(rest) {
+			return true
+		}
+	}
+	return false
+}
+
+// StoreFiles are the names of the files of the store in store.dir.
+var StoreFiles = []string{"vault.db", "replica.db", "directory.db"}
+
+// StoreCopyPrefix starts the names of the copies of the store.
+const StoreCopyPrefix = "aldap-store-"
+
+// ownFile names what the output file o would overwrite of the files
+// ALDAP makes itself: the store, its copies or the templates of the
+// notifications; "" when nothing.
+func (v Validator) ownFile(c *Config, o namedFile) string {
+	in := func(dir string) bool {
+		return dir != "" && (filepath.Dir(o.path) == filepath.Clean(dir) || filepath.Dir(o.real) == v.RealPath(dir))
+	}
+	for _, name := range []string{filepath.Base(o.path), filepath.Base(o.real)} {
+		if in(c.Store.Dir) && slices.ContainsFunc(StoreFiles, func(f string) bool { return strings.HasPrefix(name, f) }) {
+			return "a file of the store"
+		}
+		if in(c.Store.Backup.Dir) && strings.HasPrefix(name, StoreCopyPrefix) {
+			return "a copy of the store"
+		}
+		for i := range c.Notify.Channels {
+			if in(c.Notify.Channels[i].TemplateDir) && strings.HasSuffix(name, ".tmpl") {
+				return "a template of notifications"
+			}
+		}
+	}
+	return ""
+}
+
+// realPath follows the links on the way to file; the part that does not
+// exist yet stays as it is.
+func realPath(file string) string {
+	abs, err := filepath.Abs(file)
+	if err != nil {
+		return filepath.Clean(file)
+	}
+	rest := ""
+	for p := abs; ; {
+		if got, err := filepath.EvalSymlinks(p); err == nil {
+			return filepath.Join(got, rest)
+		}
+		dir := filepath.Dir(p)
+		if dir == p {
+			return abs
+		}
+		rest, p = filepath.Join(filepath.Base(p), rest), dir
 	}
 }
 

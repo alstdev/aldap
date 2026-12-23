@@ -167,6 +167,9 @@ func userInput(p *panelPage, v map[string]string, fields []core.DirField, posix,
 		DepartmentNumber: str("dept"), O: str("org"), EmployeeNumber: str("emp"), PreferredLanguage: str("lang"),
 		Description: str("descr"),
 	}
+	if !p.Admin() {
+		in.DateOfBirth = nil
+	}
 	disabled := v["state"] == stateDisabled
 	in.Disabled = &disabled
 	problems := map[string]string{}
@@ -365,7 +368,6 @@ func (h *Handler) userForm(w http.ResponseWriter, r *http.Request, base *panelPa
 			f("mail", label("dir.form.mail"), p.T("dir.form.mail_hint"), "email"),
 			f("given", label("dir.form.given"), "", "text"), f("sn", required("dir.form.sn"), "", "text"),
 			f("cn", label("dir.form.cn"), p.T("dir.form.cn_hint"), "text"), f("display", label("dir.form.display"), "", "text"),
-			f("dob", label("dir.form.dob"), p.T("dir.form.dob_hint"), "date"),
 		}},
 		{ID: "ct", Title: label("dir.form.contacts"), Fields: []formFieldView{
 			area(f("phones", label("dir.form.phones"), p.T("dir.form.lines_hint"), "area")),
@@ -379,6 +381,10 @@ func (h *Handler) userForm(w http.ResponseWriter, r *http.Request, base *panelPa
 		{ID: "ax", Title: label("dir.form.access"), Access: true, Fields: []formFieldView{
 			f("until", p.T("dir.form.optional", "label", p.T("dir.form.until")), p.T("dir.form.until_hint"), "date"),
 		}},
+	}
+	if p.Admin() {
+		// Only an administrator sets the date of birth (SPEC §25.3).
+		p.Sections[0].Fields = append(p.Sections[0].Fields, f("dob", label("dir.form.dob"), p.T("dir.form.dob_hint"), "date"))
 	}
 	if posix := t.info.Posix; posix.Enabled {
 		home := strings.ReplaceAll(posix.Home, "{uid}", "<"+p.T("dir.form.uid_placeholder")+">")
@@ -604,6 +610,9 @@ type dnPage struct {
 func changedLabels(p *panelPage, cur, v map[string]string, fields []core.DirField) []string {
 	var attrs []string
 	for _, f := range formAttrs {
+		if f.name == "dob" && !p.Admin() {
+			continue
+		}
 		if f.name != "unit" && f.name != "uid" && strings.TrimSpace(cur[f.name]) != v[f.name] {
 			attrs = append(attrs, f.attr)
 		}

@@ -154,6 +154,16 @@ func (c *Client) AdminDraftSave(ctx context.Context, who Caller, key, value stri
 	return out, c.do(ctx, who, http.MethodPut, adminPrefix+"draft", in, &out)
 }
 
+// AdminDraftReturn puts the return of a key to the value of the
+// configuration file into the draft of the session.
+func (c *Client) AdminDraftReturn(ctx context.Context, who Caller, key string) error {
+	in := struct {
+		Key    string `json:"key"`
+		Remove bool   `json:"remove"`
+	}{key, true}
+	return c.do(ctx, who, http.MethodPut, adminPrefix+"draft", in, nil)
+}
+
 // AdminDraftDelete removes the draft of the session.
 func (c *Client) AdminDraftDelete(ctx context.Context, who Caller) error {
 	return c.do(ctx, who, http.MethodDelete, adminPrefix+"draft", nil, nil)

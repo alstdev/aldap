@@ -305,7 +305,7 @@ var eventKeys = map[string]string{ //nolint:gosec // G101: catalog keys of the e
 	"lock": "event.lock", "unlock": "event.unlock",
 	"attack_start": "event.attack_start", "attack_summary": "event.attack_summary", "attack_end": "event.attack_end",
 	"recon": "event.recon", "anomaly": "event.anomaly", "honeytoken": "event.honeytoken", "search": "event.search",
-	"op_denied": "event.op_denied", "session_summary": "event.session_summary", "rate_limited": "event.rate_limited",
+	"op_denied": "event.op_denied", "admin_denied": "event.admin_denied", "session_summary": "event.session_summary", "rate_limited": "event.rate_limited",
 	"tarpit": "event.tarpit", "lockdown": "event.lockdown",
 	"upstream_down": "event.upstream_down", "upstream_up": "event.upstream_up", "upstream_service_bind_suspended": "event.upstream_service_bind_suspended", "stale_served": "event.stale_served",
 	"replica_sync_failed": "event.replica_sync_failed", "replica_synced": "event.replica_synced",

@@ -59,7 +59,10 @@ func (s *session) client() (*client, error) {
 func (s *session) ctx() context.Context { return s.base }
 
 // confirm asks y/n on a terminal; without one the command needs --yes.
+// What it asks holds names from the core and the directory: characters
+// that are not printed never reach the terminal.
 func (s *session) confirm(action string) error {
+	action = printable(action)
 	if s.o.yes {
 		return nil
 	}
@@ -455,6 +458,17 @@ func safeField(s string) string {
 		}
 	}
 	return s
+}
+
+// printable replaces every character that is not printed, a line break
+// included, so that a text cannot move the cursor or rewrite a line.
+func printable(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsPrint(r) {
+			return r
+		}
+		return '\uFFFD'
+	}, s)
 }
 
 // signinFlags are the flags of a selection of sign-ins (SPEC §38.5).

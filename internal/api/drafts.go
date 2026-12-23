@@ -22,7 +22,7 @@ var (
 	ErrDraftInvalid = errors.New("the draft fails the checks of the configuration")
 	// ErrChangeRequired refuses to apply a draft with a critical change
 	// without a confirmed request of the kind change (SPEC §33.5).
-	ErrChangeRequired = errors.New("the draft has critical changes: they apply only with a confirmed request of the kind change")
+	ErrChangeRequired = errors.New("a critical change applies only with a confirmed request of the kind change")
 )
 
 // DraftEntry is one key of a draft.

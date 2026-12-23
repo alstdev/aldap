@@ -339,10 +339,15 @@ func (v *vaultState) openDirectory(cfg *config.Config) error {
 // dirSettings are the values of cfg the own directory follows.
 func dirSettings(cfg *config.Config) directory.Settings {
 	l, p := cfg.Directory.Local, cfg.Directory.Posix
+	groups := cfg.Web.Admin.Groups()
+	roles := make([]string, len(groups))
+	for i, g := range groups {
+		roles[i] = g.DN
+	}
 	return directory.Settings{BaseDN: l.BaseDN, UniqueMail: l.UniqueMail, NestedMemberOf: l.MemberOf == "nested",
 		Posix: directory.Posix{Enabled: p.Enabled, UIDMin: int64(p.UIDMin), GIDMin: int64(p.GIDMin),
 			PrimaryGroup: p.PrimaryGroup, Home: p.Home, Shell: p.Shell},
-		MassGuard: cfg.Privacy.MassGuard, Bases: searchBases(cfg)}
+		MassGuard: cfg.Privacy.MassGuard, Bases: searchBases(cfg), RoleGroups: roles}
 }
 
 // searchBases lists the search bases of the profiles, sorted, for the

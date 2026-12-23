@@ -8,7 +8,6 @@ package main
 import (
 	"fmt"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -379,8 +378,8 @@ func checkBreachedSettings(cfg *config.Config, o, cur vault.PolicyOverride) erro
 // shownLink is a link as the settings show it: the scheme and the host;
 // the rest may carry a token.
 func shownLink(link string) string {
-	if u, err := url.Parse(link); err == nil && u.Host != "" {
-		return "https://" + u.Host + "/…"
+	if s, ok := config.ShownLink(link); ok {
+		return s
 	}
 	return "https://…"
 }

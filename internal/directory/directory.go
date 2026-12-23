@@ -43,6 +43,9 @@ type Settings struct {
 	// Bases are the search bases of the profiles: an organizational unit
 	// that is one of them or holds one is not renamed, moved or deleted.
 	Bases []ProfileBase
+	// RoleGroups are the DNs of the role groups of [web.admin]: a caller
+	// below the role admin changes nothing about them (Guarded).
+	RoleGroups []string
 }
 
 // ProfileBase is one search base of a profile.
@@ -150,6 +153,8 @@ type Directory struct {
 	bulkKey []byte
 	// batch collects the changes while Batch runs.
 	batch *batch
+	// guarded refuses the changes of ErrRole while a call of Guarded runs.
+	guarded bool
 }
 
 // New returns a directory over st; Load reads it once the store is
@@ -573,6 +578,14 @@ func (c *change) fieldEvent(f *Field, action string, props []string, by string) 
 // the events to emit once mu is released. Inside Batch it only applies c
 // in memory and keeps it for the end. The caller holds mu.
 func (d *Directory) commit(c change) ([]events.Event, error) {
+	if d.guarded {
+		if err := d.checkRoles(c); err != nil {
+			if d.batch != nil && d.batch.refused == nil {
+				d.batch.refused = err
+			}
+			return nil, err
+		}
+	}
 	if d.batch != nil {
 		d.stage(c)
 		return nil, nil

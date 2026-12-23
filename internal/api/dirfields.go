@@ -57,8 +57,8 @@ func fieldErr(w http.ResponseWriter, err error) {
 	dirError(w, err)
 }
 
-func (s *Server) handleDirFields(w http.ResponseWriter, r *http.Request, _ *call) {
-	d, ok := s.dir(w)
+func (s *Server) handleDirFields(w http.ResponseWriter, r *http.Request, c *call) {
+	d, ok := s.dir(w, c)
 	if !ok {
 		return
 	}
@@ -75,8 +75,8 @@ func (s *Server) handleDirFields(w http.ResponseWriter, r *http.Request, _ *call
 	writeJSON(w, http.StatusOK, DirList[directory.Field]{Items: nonNil(out), Total: len(out)})
 }
 
-func (s *Server) handleDirField(w http.ResponseWriter, r *http.Request, _ *call) {
-	d, ok := s.dir(w)
+func (s *Server) handleDirField(w http.ResponseWriter, r *http.Request, c *call) {
+	d, ok := s.dir(w, c)
 	if !ok {
 		return
 	}
@@ -93,7 +93,7 @@ func (s *Server) handleDirField(w http.ResponseWriter, r *http.Request, _ *call)
 }
 
 func (s *Server) handleDirFieldCreate(w http.ResponseWriter, r *http.Request, c *call) {
-	d, ok := s.dir(w)
+	d, ok := s.dir(w, c)
 	if !ok {
 		return
 	}
@@ -110,7 +110,7 @@ func (s *Server) handleDirFieldCreate(w http.ResponseWriter, r *http.Request, c 
 }
 
 func (s *Server) handleDirFieldUpdate(w http.ResponseWriter, r *http.Request, c *call) {
-	d, ok := s.dir(w)
+	d, ok := s.dir(w, c)
 	if !ok {
 		return
 	}
@@ -131,7 +131,7 @@ func (s *Server) handleDirFieldUpdate(w http.ResponseWriter, r *http.Request, c 
 }
 
 func (s *Server) handleDirFieldDelete(w http.ResponseWriter, r *http.Request, c *call) {
-	d, ok := s.dir(w)
+	d, ok := s.dir(w, c)
 	if !ok {
 		return
 	}
@@ -156,7 +156,7 @@ func (s *Server) handleDirFieldDelete(w http.ResponseWriter, r *http.Request, c 
 }
 
 func (s *Server) handleDirFieldRestore(w http.ResponseWriter, r *http.Request, c *call) {
-	d, ok := s.dir(w)
+	d, ok := s.dir(w, c)
 	if !ok {
 		return
 	}

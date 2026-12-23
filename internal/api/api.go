@@ -494,6 +494,9 @@ type call struct {
 	kind  kind
 	ip    string
 	token string
+	// admin marks a call on the IPC socket or with a token of the scope
+	// admin.
+	admin bool
 	// system names the token of a trusted system in the calls of
 	// approvals:read and approvals:decide; empty for a token with admin
 	// and on the IPC socket.
@@ -541,7 +544,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, c *call, scop
 			writeError(w, http.StatusNotFound, "not_found", "metrics are disabled")
 			return false
 		}
-		c.token = "ipc"
+		c.token, c.admin = "ipc", true
 		if scope == ScopeApprovalsDecide {
 			writeError(w, http.StatusForbidden, "system_only", "only a trusted system passes answers of people on")
 			return false
@@ -572,7 +575,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, c *call, scop
 		writeError(w, http.StatusUnauthorized, "unauthorized", "a valid bearer token is required")
 		return false
 	}
-	c.token = t.name
+	c.token, c.admin = t.name, t.scopes[ScopeAdmin]
 	if !t.allowedFrom(c.ip) {
 		writeError(w, http.StatusForbidden, "forbidden_source", "the token is not allowed from this address")
 		return false
@@ -604,12 +607,26 @@ func (s *Server) audit(r *http.Request, c *call, status int) {
 		lvl = events.LevelMedium
 	}
 	ev := events.Event{Event: events.APICall, Level: lvl,
-		Data: map[string]any{"method": r.Method, "path": r.URL.Path, "token_name": c.token, "client_ip": ip, "status": status}}
+		Data: map[string]any{"method": r.Method, "path": shownPath(r), "token_name": c.token, "client_ip": ip, "status": status}}
 	if c.kind != kindIPC {
 		ev.ClientIP = c.ip
 	}
 	s.o.Events.Emit(ev)
 }
+
+// shownPath is the path of a call as its event keeps it: the code of a
+// request of the console is cut to its first characters, as the event
+// server_request shows it.
+func shownPath(r *http.Request) string {
+	code := r.PathValue("code")
+	if len(code) <= shownCode || !strings.HasPrefix(r.URL.Path, "/v1/requests/") {
+		return r.URL.Path
+	}
+	return strings.Replace(r.URL.Path, "/"+code, "/"+code[:shownCode]+"…", 1)
+}
+
+// shownCode is how many characters of the code of a request events show.
+const shownCode = 2
 
 func remoteIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)

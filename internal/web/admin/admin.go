@@ -53,6 +53,9 @@ type Core interface {
 	AdminDraftApply(ctx context.Context, who core.Caller, digest, challenge, signature string) (core.DraftApplied, error)
 	AdminChangeRequest(ctx context.Context, who core.Caller, digest, challenge, signature string) (core.ChangeRequest, error)
 	AdminConfigReset(ctx context.Context, who core.Caller, key string) error
+	// AdminDraftReturn puts that return into the draft: the return of a
+	// critical key is confirmed on the server.
+	AdminDraftReturn(ctx context.Context, who core.Caller, key string) error
 	AdminSession(ctx context.Context, who core.Caller) (core.SessionInfo, error)
 	AdminLogout(ctx context.Context, who core.Caller) error
 	AdminLinkCheck(ctx context.Context, who core.Caller, username, link string) (core.LinkSteps, error)
@@ -604,6 +607,8 @@ func (h *Handler) refused(w http.ResponseWriter, r *http.Request, err error) {
 		web.Redirect(w, pathSignIn+"?notice=ended")
 	case errors.Is(err, core.ErrCSRF):
 		h.Fail(w, r, http.StatusForbidden)
+	case errors.Is(err, core.ErrRole):
+		h.failRole(w, r)
 	case errors.Is(err, core.ErrNotFound):
 		h.Fail(w, r, http.StatusNotFound)
 	case errors.Is(err, core.ErrUnavailable), errors.Is(err, core.ErrBusy):
@@ -627,8 +632,6 @@ type errorPage struct {
 // Fail writes the page of a refusal or a failure; web.Server calls it
 // for the refusals of its own checks.
 func (h *Handler) Fail(w http.ResponseWriter, r *http.Request, status int) {
-	p := errorPage{plainPage: plainPage{Page: h.render.NewPage(r, h.cookies.FormToken(w, r))}}
-	p.Body, p.Back = "centered", pathHome
 	title, text := "error.failed.title", "error.failed.text"
 	switch status {
 	case http.StatusNotFound:
@@ -640,6 +643,19 @@ func (h *Handler) Fail(w http.ResponseWriter, r *http.Request, status int) {
 	case http.StatusServiceUnavailable, http.StatusBadGateway, http.StatusGatewayTimeout:
 		title, text = "error.down.title", "error.down.text"
 	}
+	h.fail(w, r, status, title, text)
+}
+
+// failRole writes the page of a change only an administrator makes: the
+// entry gives or has a role of the console.
+func (h *Handler) failRole(w http.ResponseWriter, r *http.Request) {
+	h.fail(w, r, http.StatusForbidden, "error.role.title", "error.role.text")
+}
+
+// fail writes the page of a refusal or a failure with these texts.
+func (h *Handler) fail(w http.ResponseWriter, r *http.Request, status int, title, text string) {
+	p := errorPage{plainPage: plainPage{Page: h.render.NewPage(r, h.cookies.FormToken(w, r))}}
+	p.Body, p.Back = "centered", pathHome
 	p.Heading, p.Text = p.T(title), p.T(text)
 	p.Title = p.Heading + " · " + p.T("brand.name")
 	p.Href, p.LinkText = pathHome, p.T("error.home")

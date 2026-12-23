@@ -145,7 +145,8 @@ func redactIn(v any, table string) any {
 	return v
 }
 
-// RedactTOML re-encodes a configuration with every secret key masked. A
+// RedactTOML re-encodes a configuration with every secret key masked and
+// the links that may carry a token cut to their scheme and host. A
 // configuration that does not parse is not included at all.
 func RedactTOML(text string) ([]byte, error) {
 	var tree map[string]any
@@ -153,6 +154,7 @@ func RedactTOML(text string) ([]byte, error) {
 		return nil, fmt.Errorf("configuration left out: it does not parse: %w", err)
 	}
 	redactValue(tree)
+	config.HideLinks("", tree)
 	var b bytes.Buffer
 	if err := toml.NewEncoder(&b).Encode(tree); err != nil {
 		return nil, fmt.Errorf("configuration left out: %w", err)

@@ -665,7 +665,8 @@ restart of the core and a rejected request.
   `invalid`), `code` and `expires`; an answer stays visible for 10 minutes.
 - `DELETE draft` removes the own draft (level 2: a fresh 2FA code). `POST config/reset {"key"}`
   (level 3, fresh 2FA code) is «Return to the value of the file»: it removes the value of the console
-  and applies the configuration again.
+  and applies the configuration again. For a critical key it is `409 change_required`: a draft with
+  `remove` carries the return, and the server confirms it.
 - Values of the console apply over the file in the order: the file, the values of the console,
   the values of «Settings» and of the applications. With `console_read_only = true` none of them
   applies and none is removed. A value of the console over a named table that the file no longer
@@ -819,12 +820,17 @@ and `vault` these calls do not exist: every one answers `404 not_found`, whateve
   `capture_until`, the end of keeping passwords at sign-in in force, and `capture_stored` when it
   was set in the panel. `PUT dir/import/capture` keeps `until` in the store, in place of
   `capture_until` of `[migration]`; a past one ends the keeping at once. `DELETE dir/import/capture`
-  returns to `capture_until`. Without a server in `[migration]` both answer `409 no_source`. Both
+  returns to `capture_until`. An end later than the one in force is `409 change_required` (SPEC
+  §42.8): the draft carries it as `migration.capture_until`, and once confirmed it replaces the end
+  kept in the store. Without a server in `[migration]` both answer `409 no_source`. Both
   answer what `GET dir/import` does. `GET users` with `filter=moved_no_password` lists the moved
   users without a password; `counts` has that filter in `standalone` only. `GET users/{account}`
   adds `password` (`via`, `imported`, `must_change`) for an Insigno password, `moved`, and for a moved
   user without a password while the keeping runs, `capture_until`. `GET settings` adds `nt_hash`:
   whether `[vault.nt_hash]` is on, its group and the number of accounts with an NT hash.
+- Below the role `admin`, a change of the groups of `[web.admin]`, of the groups nested in them or of
+  an entry with a role in the console, and a change of the date of birth, is `403 role_protected`
+  with the event `admin_denied` (SPEC §21.1, §25.3).
 - A refused value is named in `field` (`uid`, `mail`, `ou`, `parent`, `member` and others).
   `409 in_use` refuses to rename, move or delete a unit that is, or holds, the search base of a
   profile; `profiles` lists the names of these profiles.

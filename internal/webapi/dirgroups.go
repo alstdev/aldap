@@ -131,8 +131,8 @@ const (
 // maxMemberLen bounds a name or a DN of a member.
 const maxMemberLen = 1024
 
-func (s *Server) handleDirGroups(w http.ResponseWriter, r *http.Request, _ *call) {
-	d, ok := s.own(w)
+func (s *Server) handleDirGroups(w http.ResponseWriter, r *http.Request, c *call) {
+	d, ok := s.own(w, c)
 	if !ok {
 		return
 	}
@@ -210,7 +210,7 @@ func countMembers(refs []directory.Ref) (users, groups int) {
 }
 
 func (s *Server) handleDirGroup(w http.ResponseWriter, r *http.Request, c *call) {
-	d, ok := s.own(w)
+	d, ok := s.own(w, c)
 	if !ok {
 		return
 	}
@@ -327,7 +327,7 @@ func rdnValue(dn string) string {
 }
 
 func (s *Server) handleDirGroupCreate(w http.ResponseWriter, r *http.Request, c *call) {
-	d, ok := s.own(w)
+	d, ok := s.own(w, c)
 	if !ok {
 		return
 	}
@@ -345,7 +345,7 @@ func (s *Server) handleDirGroupCreate(w http.ResponseWriter, r *http.Request, c 
 }
 
 func (s *Server) handleDirGroupUpdate(w http.ResponseWriter, r *http.Request, c *call) {
-	d, ok := s.own(w)
+	d, ok := s.own(w, c)
 	if !ok {
 		return
 	}
@@ -363,7 +363,7 @@ func (s *Server) handleDirGroupUpdate(w http.ResponseWriter, r *http.Request, c 
 }
 
 func (s *Server) handleDirGroupMembers(w http.ResponseWriter, r *http.Request, c *call) {
-	d, ok := s.own(w)
+	d, ok := s.own(w, c)
 	if !ok {
 		return
 	}
@@ -441,7 +441,7 @@ func memberByName(d api.Directory, name string) (string, error) {
 }
 
 func (s *Server) handleDirGroupDelete(w http.ResponseWriter, r *http.Request, c *call) {
-	d, ok := s.own(w)
+	d, ok := s.own(w, c)
 	if !ok {
 		return
 	}
@@ -459,7 +459,7 @@ func (s *Server) handleDirGroupDelete(w http.ResponseWriter, r *http.Request, c 
 }
 
 func (s *Server) handleDirGroupRestore(w http.ResponseWriter, _ *http.Request, c *call) {
-	d, ok := s.own(w)
+	d, ok := s.own(w, c)
 	if !ok {
 		return
 	}
@@ -473,7 +473,7 @@ func (s *Server) handleDirGroupRestore(w http.ResponseWriter, _ *http.Request, c
 }
 
 func (s *Server) handleDirField(w http.ResponseWriter, _ *http.Request, c *call) {
-	d, ok := s.own(w)
+	d, ok := s.own(w, c)
 	if !ok {
 		return
 	}
@@ -486,7 +486,7 @@ func (s *Server) handleDirField(w http.ResponseWriter, _ *http.Request, c *call)
 }
 
 func (s *Server) handleDirFieldCreate(w http.ResponseWriter, r *http.Request, c *call) {
-	d, ok := s.own(w)
+	d, ok := s.own(w, c)
 	if !ok {
 		return
 	}
@@ -505,7 +505,7 @@ func (s *Server) handleDirFieldCreate(w http.ResponseWriter, r *http.Request, c 
 }
 
 func (s *Server) handleDirFieldUpdate(w http.ResponseWriter, r *http.Request, c *call) {
-	d, ok := s.own(w)
+	d, ok := s.own(w, c)
 	if !ok {
 		return
 	}
@@ -523,7 +523,7 @@ func (s *Server) handleDirFieldUpdate(w http.ResponseWriter, r *http.Request, c 
 }
 
 func (s *Server) handleDirFieldDelete(w http.ResponseWriter, r *http.Request, c *call) {
-	d, ok := s.own(w)
+	d, ok := s.own(w, c)
 	if !ok {
 		return
 	}
@@ -541,7 +541,7 @@ func (s *Server) handleDirFieldDelete(w http.ResponseWriter, r *http.Request, c 
 }
 
 func (s *Server) handleDirFieldRestore(w http.ResponseWriter, _ *http.Request, c *call) {
-	d, ok := s.own(w)
+	d, ok := s.own(w, c)
 	if !ok {
 		return
 	}

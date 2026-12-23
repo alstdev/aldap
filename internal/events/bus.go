@@ -59,13 +59,16 @@ type SinkOptions struct {
 // the last BufferSize records for the API and fans them out to sinks and
 // subscribers without blocking producers.
 type Bus struct {
-	o       Options
-	include map[string]bool
-	exclude map[string]bool
-	seq     atomic.Uint64
-	log     *slog.Logger
+	o   Options
+	seq atomic.Uint64
+	log *slog.Logger
+	// rules are the filters and the hashing in force; Configure replaces
+	// them.
+	rules atomic.Pointer[rules]
 
-	mu    sync.Mutex
+	mu sync.Mutex
+	// limit is the capacity of the ring.
+	limit int
 	ring  []Record
 	head  int // index of the oldest record
 	n     int
@@ -74,6 +77,19 @@ type Bus struct {
 	// dropped accumulates the counters of sinks that were replaced.
 	dropped map[string]uint64
 }
+
+// rules are what of [events] applies to every event.
+type rules struct {
+	include, exclude map[string]bool
+	hash             bool
+	salt             []byte
+	// random marks a salt drawn for the process.
+	random bool
+}
+
+// trail are the events of the changes of the configuration in the console:
+// no filter leaves them out, so a change of the filters is seen too.
+var trail = map[string]bool{ConfigChanged: true, ServerRequest: true}
 
 // NewBus creates a bus without sinks; records are kept in the ring buffer.
 func NewBus(o Options) *Bus {
@@ -93,10 +109,24 @@ func NewBus(o Options) *Bus {
 	if o.Logger == nil {
 		o.Logger = slog.Default()
 	}
-	b := &Bus{o: o, log: o.Logger, ring: make([]Record, 0, min(o.BufferSize, 1024)), subs: map[*Subscription]struct{}{}, dropped: map[string]uint64{}}
-	b.include = set(o.Include)
-	b.exclude = set(o.Exclude)
+	b := &Bus{o: o, log: o.Logger, limit: o.BufferSize, ring: make([]Record, 0, min(o.BufferSize, 1024)), subs: map[*Subscription]struct{}{}, dropped: map[string]uint64{}}
+	b.rules.Store(&rules{include: set(o.Include), exclude: set(o.Exclude), hash: o.HashAccounts, salt: o.Salt})
 	return b
+}
+
+// resize changes the capacity of the ring and keeps the newest records.
+func (b *Bus) resize(n int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if n <= 0 || n == b.limit {
+		return
+	}
+	keep := min(b.n, n)
+	ring := make([]Record, 0, max(keep, min(n, 1024)))
+	for i := b.n - keep; i < b.n; i++ {
+		ring = append(ring, b.ring[(b.head+i)%b.n])
+	}
+	b.ring, b.head, b.n, b.limit = ring, 0, keep, n
 }
 
 func set(ks []string) map[string]bool {
@@ -129,8 +159,8 @@ func (b *Bus) Wrap(e Event) Record {
 	r := newRecord(e, ts, id, b.seq.Add(1), b.o.Host)
 	redactData(r.Data)
 	clipRecord(&r)
-	if b.o.HashAccounts && r.Account != "" {
-		r.AccountHash = HashAccount(b.o.Salt, r.Account)
+	if ru := b.rules.Load(); ru.hash && r.Account != "" {
+		r.AccountHash = HashAccount(ru.salt, r.Account)
 		r.Account = ""
 	}
 	return r
@@ -139,10 +169,14 @@ func (b *Bus) Wrap(e Event) Record {
 // AccountHash is the account as the records of the bus name it with
 // events.hash_accounts; ok is false when the bus keeps the names.
 func (b *Bus) AccountHash(account string) (hash string, ok bool) {
-	if b == nil || !b.o.HashAccounts {
+	if b == nil {
 		return "", false
 	}
-	return HashAccount(b.o.Salt, account), true
+	ru := b.rules.Load()
+	if !ru.hash {
+		return "", false
+	}
+	return HashAccount(ru.salt, account), true
 }
 
 // HashAccount returns hex(sha256(salt || account)) (events.hash_accounts).
@@ -153,12 +187,17 @@ func HashAccount(salt []byte, account string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// Accepts reports whether the include/exclude filter keeps the kind.
+// Accepts reports whether the include/exclude filter keeps the kind; the
+// events of the changes made in the console always pass.
 func (b *Bus) Accepts(kind string) bool {
-	if b.include != nil && !b.include[kind] {
+	if trail[kind] {
+		return true
+	}
+	ru := b.rules.Load()
+	if ru.include != nil && !ru.include[kind] {
 		return false
 	}
-	return !b.exclude[kind]
+	return !ru.exclude[kind]
 }
 
 // Emit implements Sink: the event is wrapped, stored and delivered.
@@ -182,7 +221,7 @@ func (b *Bus) Emit(e Event) {
 
 // store appends r to the ring buffer; the caller holds mu.
 func (b *Bus) store(r Record) {
-	if len(b.ring) < b.o.BufferSize {
+	if len(b.ring) < b.limit {
 		b.ring = append(b.ring, r)
 		b.n = len(b.ring)
 		return

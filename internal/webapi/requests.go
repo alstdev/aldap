@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"aldap/internal/api"
+	"aldap/internal/config"
 	"aldap/internal/events"
 )
 
@@ -393,7 +394,11 @@ func (t *sessions) request(code string, now time.Time) (serverRequest, []request
 // claimChange marks the request of the kind change of code as being
 // applied and returns a copy of it: a second approve or a reject waits
 // for nothing and is refused.
-func (t *sessions) claimChange(code string, now time.Time) (serverRequest, []requestNote, error) {
+//
+// The session must still be the one that asked: its browser proved its key
+// within proof, and allowed tells that its account still has the role
+// admin. Otherwise the request becomes invalid.
+func (t *sessions) claimChange(code string, proof time.Duration, allowed bool, now time.Time) (serverRequest, []requestNote, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	notes := t.expireLocked(now)
@@ -405,6 +410,10 @@ func (t *sessions) claimChange(code string, now time.Time) (serverRequest, []req
 		return serverRequest{}, notes, fmt.Errorf("request %s…: %w", r.code[:requestCodeShown], api.ErrAnswered)
 	case r.kind != api.RequestChange:
 		return serverRequest{}, notes, fmt.Errorf("%w: request %s… is not of the kind change", api.ErrBadRequest, r.code[:requestCodeShown])
+	case !allowed || now.Sub(r.s.proved) > proof:
+		r.state, r.expires = api.RequestInvalid, now.Add(requestTTL)
+		return serverRequest{}, append(notes, requestNote{action: RequestInvalidated, kind: r.kind, account: r.account, ip: r.ip}),
+			fmt.Errorf("request %s…: %w", r.code[:requestCodeShown], api.ErrSessionEnded)
 	}
 	r.busy = true
 	return *r, notes, nil
@@ -694,7 +703,7 @@ func (s *Server) ApproveRequest(ctx context.Context, code string, d time.Duratio
 		return api.ServerRequest{}, err
 	}
 	if r.kind == api.RequestChange {
-		return s.approveChange(ctx, code, d, by)
+		return s.approveChange(ctx, &r, d, by)
 	}
 	st := s.state.Load()
 	got, notes, err := s.sessions.approve(code, d, st.permitMax, now)
@@ -708,14 +717,18 @@ func (s *Server) ApproveRequest(ctx context.Context, code string, d time.Duratio
 // approveChange applies the draft of a request of the kind change, once:
 // the draft and the values in force of its keys must be the ones its
 // difference was made of; a refusal makes the request invalid.
-func (s *Server) approveChange(ctx context.Context, code string, d time.Duration, by string) (api.ServerRequest, error) {
+func (s *Server) approveChange(ctx context.Context, asked *serverRequest, d time.Duration, by string) (api.ServerRequest, error) {
 	if d != 0 {
 		return api.ServerRequest{}, fmt.Errorf("%w: for applies to a request of the kind session", api.ErrBadRequest)
 	}
 	if s.o.Drafts == nil {
 		return api.ServerRequest{}, api.ErrNoStore
 	}
-	r, notes, err := s.sessions.claimChange(code, s.o.Now())
+	allowed := asked.s.kind != KindDirectory
+	if !allowed && s.o.Directory != nil {
+		allowed = s.o.Directory.AdminRole(asked.key) == config.RoleAdmin
+	}
+	r, notes, err := s.sessions.claimChange(asked.code, s.state.Load().proof, allowed, s.o.Now())
 	s.emitBy(notes, by)
 	if err != nil {
 		return api.ServerRequest{}, err

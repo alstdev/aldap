@@ -602,7 +602,9 @@ from the upstream (`web.admin.upstream`, required with more than one upstream) a
 member search the directory cut at its size limit) keeps the stored selection and is retried after
 30 seconds. Nested groups count (AD: the in-chain matching
 rule; other directories: `member`/`uniqueMember` up to 10 levels). An account in several groups has
-the highest role. Each account is stored with its service fields (the access state above). Without
+the highest role. In `standalone` the groups are groups of the own directory, and only the role
+`admin` changes them, the groups nested in them and the entries of their members (SPEC §21.1).
+Each account is stored with its service fields (the access state above). Without
 role groups the stored selection is emptied. `aldapctl store status` shows the number of selected accounts.
 
 The selection decides who signs in to the administrator panel and with which role; the sign-in
@@ -893,8 +895,8 @@ breached_max_entries = 0       # 0: every entry; N: the first N entries of each 
   `192.0.0.192`) and the IPv6 forms that carry such an IPv4 address (mapped, NAT64, 6to4). The
   check applies to an address in the link, to every redirect and to every address the name
   resolves to; the connection goes to the address checked, the name is not resolved again.
-  `breached_allow_private = true` allows the internal network; only the file sets it, never the
-  console, and `aldap check` warns.
+  `breached_allow_private = true` allows the internal network, and `aldap check` warns; only the
+  file sets it and `breached_ca_file`, never the console.
 - `HTTPS_PROXY` (the standard variable) sends the downloads through a proxy. The core then cannot
   see the address the proxy connects to: it resolves the name of the link and of each redirect
   itself and refuses the download when any address is internal. A proxy that resolves the name to

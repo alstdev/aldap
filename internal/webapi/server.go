@@ -810,6 +810,7 @@ func (s *Server) routeAllows(w http.ResponseWriter, c *call, rt *route, sess *se
 	case rt.Step != stepAny && rt.Step != sess.step:
 		writeError(w, http.StatusForbidden, "wrong_step", "the session does not open this call")
 	case rt.MinRole != "" && roleRank[sess.role] < roleRank[rt.MinRole]:
+		s.denied(c, rt.Method+" "+strings.TrimPrefix(rt.Path, adminPrefix), "")
 		writeError(w, http.StatusForbidden, "forbidden", "the role does not allow this action")
 	case rt.Permit && !sess.permitted(now):
 		// Nothing of what the call would show or change leaves the core.

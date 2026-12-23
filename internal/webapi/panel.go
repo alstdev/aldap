@@ -690,6 +690,18 @@ func (s *Server) panelError(w http.ResponseWriter, err error) {
 	}
 }
 
+// denied reports a call or a change refused because of the role of the
+// session (SPEC §21.1): action names it, target what it was about, when
+// that adds anything.
+func (s *Server) denied(c *call, action, target string) {
+	data := map[string]any{"action": action, "by": c.sess.account, "role": c.sess.role}
+	if target != "" {
+		data["target"] = cleanName(target)
+	}
+	s.log.Warn("action refused by the role of the console", "action", action, "account", c.sess.account, "role", c.sess.role, "client_ip", c.ip)
+	s.o.Events.Emit(events.Event{Event: events.AdminDenied, Level: events.LevelMedium, ClientIP: c.ip, Data: data})
+}
+
 // action reports a change of state made in the panel (SPEC §21.1).
 func (s *Server) action(c *call, action, target string) {
 	s.o.Events.Emit(events.Event{Event: events.AdminAction, Level: events.LevelMedium, ClientIP: c.ip,

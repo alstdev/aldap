@@ -2,6 +2,7 @@ package events
 
 import (
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -24,41 +25,105 @@ type ConfigureOptions struct {
 	Logger *slog.Logger
 }
 
+// maxSaltFile bounds the file of the salt.
+const maxSaltFile = 64 << 10
+
 // BusFromConfig builds a bus with the filters and hashing of cfg; the
 // sinks are attached by Configure. The salt comes from salt_file or, when
 // unset, is random for the process (hashes then differ between restarts).
 func BusFromConfig(cfg config.Events, o Options) (*Bus, error) {
-	o.BufferSize = cfg.BufferSize
-	o.Include, o.Exclude = cfg.Include, cfg.Exclude
-	o.HashAccounts = cfg.HashAccounts
-	if cfg.HashAccounts {
-		if cfg.SaltFile != "" {
-			salt, err := os.ReadFile(cfg.SaltFile)
-			if err != nil {
-				return nil, fmt.Errorf("events.salt_file: %w", err)
-			}
-			o.Salt = salt
-		} else {
-			o.Salt = make([]byte, 32)
-			if _, err := rand.Read(o.Salt); err != nil {
-				return nil, fmt.Errorf("events: salt: %w", err)
-			}
-			if o.Logger != nil {
-				o.Logger.Warn("events.hash_accounts without salt_file: account hashes change at every restart")
-			}
-		}
+	b := NewBus(o)
+	ru, err := b.rulesOf(cfg)
+	if err != nil {
+		return nil, err
 	}
-	return NewBus(o), nil
+	b.rules.Store(ru)
+	b.resize(cfg.BufferSize)
+	return b, nil
 }
 
-// Configure builds the sinks of cfg and installs them on the bus,
-// replacing the previous ones (reload).
+// rulesOf makes the filters and the hashing of cfg. A random salt stays
+// the same while the process runs.
+func (b *Bus) rulesOf(cfg config.Events) (*rules, error) {
+	ru := &rules{include: set(cfg.Include), exclude: set(cfg.Exclude), hash: cfg.HashAccounts}
+	switch cur := b.rules.Load(); {
+	case !cfg.HashAccounts:
+	case cfg.SaltFile != "":
+		salt, err := readSalt(cfg.SaltFile)
+		if err != nil {
+			return nil, fmt.Errorf("events.salt_file: %w", err)
+		}
+		ru.salt = salt
+	case cur.hash && cur.random:
+		ru.salt, ru.random = cur.salt, true
+	default:
+		ru.salt, ru.random = make([]byte, 32), true
+		if _, err := rand.Read(ru.salt); err != nil {
+			return nil, fmt.Errorf("events: salt: %w", err)
+		}
+		b.log.Warn("events.hash_accounts without salt_file: account hashes change at every restart")
+	}
+	return ru, nil
+}
+
+// readSalt reads the file of the salt: a regular file of at most
+// maxSaltFile bytes.
+func readSalt(file string) ([]byte, error) {
+	fi, err := os.Stat(file)
+	switch {
+	case err != nil:
+		return nil, err
+	case !fi.Mode().IsRegular():
+		return nil, fmt.Errorf("%s: not a regular file", file)
+	case fi.Size() > maxSaltFile:
+		return nil, fmt.Errorf("%s: larger than %d bytes", file, maxSaltFile)
+	}
+	return os.ReadFile(file)
+}
+
+// Configure applies cfg to the bus: the filters, the hashing of accounts,
+// the size of the buffer and the sinks, which replace the previous ones.
+// Nothing changes on an error.
 func (b *Bus) Configure(cfg config.Events, o ConfigureOptions) error {
+	ru, err := b.rulesOf(cfg)
+	if err != nil {
+		return err
+	}
 	specs, err := buildSinks(cfg, o)
 	if err != nil {
 		return err
 	}
+	b.rules.Store(ru)
+	b.resize(cfg.BufferSize)
 	b.SetSinks(specs)
+	return nil
+}
+
+// CheckFile refuses a file that exists, is not empty and does not start
+// with an event of ALDAP: the console names only a file of events or a
+// new one. A file that does not exist is fine.
+func CheckFile(path string) error {
+	fi, err := os.Lstat(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return nil
+	case err != nil:
+		return fmt.Errorf("events: %w", err)
+	case !fi.Mode().IsRegular():
+		return fmt.Errorf("events: %s: not a regular file", path)
+	case fi.Size() == 0:
+		return nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("events: open %s: %w", path, err)
+	}
+	defer closeQuietly(f)
+	want := `{"schema":"` + SchemaID + `"`
+	head := make([]byte, len(want))
+	if _, err := io.ReadFull(f, head); err != nil || string(head) != want {
+		return fmt.Errorf("events: %s: the file exists and is not a file of events", path)
+	}
 	return nil
 }
 

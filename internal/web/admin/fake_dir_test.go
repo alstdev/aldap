@@ -483,8 +483,8 @@ func (f *fakeCore) AdminDirUserCreate(_ context.Context, who core.Caller, in cor
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.dir.userIn = in
-	if dob := deref(in.DateOfBirth); dob != "" {
-		if d, err := time.Parse(time.DateOnly, dob); err != nil || d.After(dirNow) {
+	if in.DateOfBirth != nil && *in.DateOfBirth != "" {
+		if d, err := time.Parse(time.DateOnly, *in.DateOfBirth); err != nil || d.After(dirNow) {
 			return core.DirUser{}, &core.Error{Status: http.StatusBadRequest, Code: "invalid", Field: "dateOfBirth", Message: "invalid"}
 		}
 	}

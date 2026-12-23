@@ -2,6 +2,16 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 38b, частина 1a: права й рівні консолі, версія 0.81.0 (2026-12-24)
+- Хто має роль у консолі, змінює лише `admin`: `directory.Guarded` (`internal/directory/roles.go`) — каталог для нижчих ролей і токенів без права `admin`. Нову зміну каталогу додавати й туди.
+- Відмова за роллю — подія `admin_denied` (`s.denied`, `internal/webapi`).
+- Критичний кожен ключ поза `harmlessKeys` (`internal/config/consolevalues.go`); `fileKeys` — ключі лише з файлу.
+- Різниця запиту `change` поелементна: `internal/config/itemdiff.go`; посилання без ключів — `internal/config/links.go`.
+- Адресу `[api]` перевіряє й відкочує `cmd/aldap/listenprobe.go`; пізніший `capture_until` — `cmd/aldap/migration.go`.
+- Файли, які задає консоль, перевіряють `checkWithValues` і `validatePathCollisions`; запис віддається рядками (`internal/record/lines.go`).
+- Тести: `TestAudit38_*` у `cmd/aldap`, `cmd/aldapctl`, `internal/webapi`, `internal/web/admin`.
+- Далі: 38b-1b — що бачать ролі, тривоги, журнал значень.
+
 ## Stage 38b, частина 0: відповіді LDAP, версія 0.80.0 (2026-12-24)
 - Копія каталогу й тестовий каталог незмінні після побудови: `entry.freeze` (`internal/vdir/static.go`) рахує канонічні DN наперед. Новий атрибут із DN-синтаксисом додавати до `dnAttrs` — більше нічого не треба.
 - Критичне поле запиту, якого сервер не підтримує, — код 12: `message.unsupportedCritical` (`internal/listener/message.go`). Нове підтримуване поле додавати туди й у `supportedControl`.

@@ -24,6 +24,10 @@ type Options struct {
 	// BaseDN, when set, is the part of the DNs of the file that is not
 	// repeated as units; else the trailing dc, o, c, l and st components.
 	BaseDN string `json:"base_dn,omitempty"`
+	// Guarded refuses an import that changes who has a role of the
+	// console, or an entry that has one: the caller is below the role
+	// admin.
+	Guarded bool `json:"-"`
 }
 
 // Default units of a table: users without «unit» and new groups go into
@@ -647,6 +651,10 @@ func (p *planner) password(u userInput, user directory.User) {
 			reason = ReasonCost
 		}
 		p.rep.unsafe(scheme, reason, u.uid)
+		return
+	}
+	if p.tx.CheckRole(user.ID) != nil {
+		// The whole import is refused at its end.
 		return
 	}
 	p.rep.Passwords.Moved++

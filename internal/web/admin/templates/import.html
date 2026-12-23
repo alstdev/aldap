@@ -80,7 +80,7 @@
 {{template "csrf" $}}
 <div class="field field-start">
 <label for="cu">{{$.T "import.moved.label"}}</label>
-<span class="hint" id="cu-hint">{{.Hint}}</span>
+<span class="hint" id="cu-hint">{{.Hint}} {{$.T "import.moved.later"}}</span>
 <input class="input input-date" id="cu" name="until" type="date" value="{{.Date}}" aria-describedby="cu-hint{{if .DateError}} cu-error{{end}}"{{if .DateError}} aria-invalid="true" autofocus{{end}}>
 {{if .DateError}}<span class="field-error" id="cu-error">{{.DateError}}</span>
 {{end}}</div>

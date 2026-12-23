@@ -43,6 +43,8 @@ type Config struct {
 	// tables, where every key the file or the environment gave comes
 	// from: OriginFile or OriginEnvironment (SPEC §33.3).
 	origins map[string]string
+	// files are the files the configuration was read from.
+	files []string
 }
 
 // Origin returns where the dotted key comes from: OriginFile,

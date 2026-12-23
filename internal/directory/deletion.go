@@ -221,6 +221,9 @@ func (d *Directory) bulk(in BulkInput, by string) (BulkResult, []events.Event, e
 		todo = append(todo, e)
 		res.Changed = append(res.Changed, ref)
 	}
+	if err := d.checkBulk(todo); err != nil {
+		return BulkResult{}, nil, err
+	}
 	if d.unconfirmed(in, todo) {
 		token, err := d.bulkToken(in.Action, todo, d.o.Now())
 		if err != nil {
@@ -248,6 +251,19 @@ func (d *Directory) bulk(in BulkInput, by string) (BulkResult, []events.Event, e
 		return BulkResult{}, nil, err
 	}
 	return res, evs, nil
+}
+
+// checkBulk refuses a mass action over an entry with a role to a caller
+// below the role admin.
+func (d *Directory) checkBulk(todo []*entry) error {
+	if !d.guarded {
+		return nil
+	}
+	ids := make([]string, 0, len(todo))
+	for _, e := range todo {
+		ids = append(ids, e.ID)
+	}
+	return d.checkHolders(d.roleHolders(), ids)
 }
 
 // unconfirmed reports a mass action that needs the confirmation of its

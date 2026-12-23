@@ -206,7 +206,12 @@ SPEC §25, §29.2; docs/standalone.md. `{id}` is the `entryUUID` of the entry.
   `updated` (with the fields), `created` and `notes`. Password hashes are never in an answer.
 - End of keeping passwords at sign-in (SPEC §26.3): `PUT /v1/dir/import/capture {"until": "2026-12-31T23:59:59Z"}`
   sets it in place of `migration.capture_until`, `DELETE` returns to the configuration: `204`;
-  `400 bad_request` without `until`, `409 no_source` without `migration.url`.
+  `400 bad_request` without `until`, `409 no_source` without `migration.url`. An end later than the
+  one in force is `409 change_required` (SPEC §42.8): set `migration.capture_until` in the file or in
+  a draft of the console, confirmed on the server.
+- Who has a role in the console (SPEC §21.1): a token without the scope `admin` gets `403
+  role_protected` for a change of the groups of `[web.admin]`, of the groups nested in them or of an
+  entry with a role; event `admin_denied`.
 
 ### Privacy
 

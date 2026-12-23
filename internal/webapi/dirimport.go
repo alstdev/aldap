@@ -160,6 +160,10 @@ type pendingImport struct {
 }
 
 // imports keeps one check per session.
+//
+// A session is named by the digest of its CSRF token: it stays the same
+// for the whole session, while the cookie, and c.sid with it, is replaced
+// every few minutes.
 type imports struct {
 	mu sync.Mutex
 	m  map[[sha256.Size]byte]*pendingImport
@@ -177,25 +181,25 @@ func (im *imports) sweepLocked(now time.Time) {
 }
 
 // put keeps p as the check of the session, in place of an earlier one.
-func (im *imports) put(sid [sha256.Size]byte, p *pendingImport, now time.Time) error {
+func (im *imports) put(session [sha256.Size]byte, p *pendingImport, now time.Time) error {
 	im.mu.Lock()
 	defer im.mu.Unlock()
 	if im.m == nil {
 		im.m = map[[sha256.Size]byte]*pendingImport{}
 	}
 	im.sweepLocked(now)
-	if _, ok := im.m[sid]; !ok && len(im.m) >= maxPendingImports {
+	if _, ok := im.m[session]; !ok && len(im.m) >= maxPendingImports {
 		return errImportBusy
 	}
-	im.m[sid] = p
+	im.m[session] = p
 	return nil
 }
 
 // get returns the check id of the session while it holds.
-func (im *imports) get(sid [sha256.Size]byte, id string, now time.Time) (*pendingImport, bool) {
+func (im *imports) get(session [sha256.Size]byte, id string, now time.Time) (*pendingImport, bool) {
 	im.mu.Lock()
 	defer im.mu.Unlock()
-	p, ok := im.m[sid]
+	p, ok := im.m[session]
 	if !ok || p.id != id || !now.Before(p.expires) {
 		return nil, false
 	}
@@ -203,10 +207,10 @@ func (im *imports) get(sid [sha256.Size]byte, id string, now time.Time) (*pendin
 }
 
 // drop forgets the check of the session.
-func (im *imports) drop(sid [sha256.Size]byte) {
+func (im *imports) drop(session [sha256.Size]byte) {
 	im.mu.Lock()
 	defer im.mu.Unlock()
-	delete(im.m, sid)
+	delete(im.m, session)
 }
 
 func (im *imports) sweep(now time.Time) {
@@ -299,11 +303,14 @@ func (s *Server) setCapture(w http.ResponseWriter, c *call, until *time.Time, ac
 
 // captureError writes the refusal of the passwords of moved users.
 func (s *Server) captureError(w http.ResponseWriter, err error) {
-	if errors.Is(err, migrate.ErrNoSource) {
+	switch {
+	case errors.Is(err, migrate.ErrNoSource):
 		writeError(w, http.StatusConflict, "no_source", err.Error())
-		return
+	case errors.Is(err, api.ErrChangeRequired):
+		writeError(w, http.StatusConflict, "change_required", err.Error())
+	default:
+		s.panelError(w, err)
 	}
-	s.panelError(w, err)
 }
 
 // longCall gives a check or an import the time a large directory needs:
@@ -415,7 +422,7 @@ func (s *Server) keepCheck(c *call, p *pendingImport, res migrate.Result, now ti
 	}
 	p.view = importView(p, res)
 	p.view.ID = p.id
-	if err := s.imports.put(c.sid, p, now); err != nil {
+	if err := s.imports.put(c.sess.csrf, p, now); err != nil {
 		return ImportCheck{}, err
 	}
 	return p.view, nil
@@ -470,7 +477,7 @@ func (s *Server) handleDirImportKept(w http.ResponseWriter, _ *http.Request, c *
 	if _, ok := s.importer(w); !ok {
 		return
 	}
-	p, found := s.imports.get(c.sid, c.params["id"], s.o.Now())
+	p, found := s.imports.get(c.sess.csrf, c.params["id"], s.o.Now())
 	if !found {
 		writeError(w, http.StatusConflict, "expired", "the check is no longer kept: check again")
 		return
@@ -495,7 +502,7 @@ func (s *Server) handleDirImport(w http.ResponseWriter, r *http.Request, c *call
 		return
 	}
 	now := s.o.Now()
-	p, found := s.imports.get(c.sid, in.ID, now)
+	p, found := s.imports.get(c.sess.csrf, in.ID, now)
 	if !found || p.view.Confirm == "" {
 		writeError(w, http.StatusConflict, "expired", "the check is no longer kept: check again")
 		return
@@ -519,7 +526,7 @@ func (s *Server) handleDirImport(w http.ResponseWriter, r *http.Request, c *call
 		s.importError(w, err, nil)
 		return
 	}
-	s.imports.drop(c.sid)
+	s.imports.drop(c.sess.csrf)
 	rep := res.Report
 	created := rep.Units.Create + rep.Users.Create + rep.Groups.Create
 	updated := rep.Units.Update + rep.Users.Update + rep.Groups.Update

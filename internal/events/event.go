@@ -174,7 +174,11 @@ const (
 	// at level 3 or returned to the file (SPEC §33.6, §33.8).
 	ConfigChanged = "config_changed"
 
-	AdminAction     = "admin_action"
+	AdminAction = "admin_action"
+	// AdminDenied reports an action refused because of the role of who
+	// asked: a call of the console above the role, or a change of who has
+	// a role of the console (SPEC §21.1).
+	AdminDenied     = "admin_denied"
 	SettingsChanged = "settings_changed"
 
 	// DirChanged reports a change of the own directory (SPEC §25.8,

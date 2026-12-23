@@ -49,6 +49,9 @@ type runtimeState struct {
 	caches       cacheSet
 	recorders    recorderSet
 	lockdownAuto atomic.Bool
+	// consoleInvalid is why values of the console do not apply, as last
+	// reported.
+	consoleInvalid atomic.Pointer[string]
 	// vault is the store of a configuration with [store] (nil without).
 	vault *vaultState
 	// web is the web API once it started (after the first generation):
@@ -276,7 +279,11 @@ func buildDaemon(cfg *config.Config, o daemonOptions) (d *daemon, err error) {
 		}
 	}
 	console := consoleState{file: cfg}
-	cfg, console.invalid = applyConsole(cfg, state.vault, o.Secrets, log)
+	if o.State == nil {
+		cfg, console.invalid = startConsole(cfg, state, o, log)
+	} else {
+		cfg, console.invalid = applyConsole(cfg, state.vault, o.Secrets, log, nil)
+	}
 	state.ids.Reconfigure(cfg.Intrusion)
 	state.lockdownAuto.Store(cfg.Ratelimit.Lockdown.Auto)
 	if err := state.bus.Configure(cfg.Events, events.ConfigureOptions{Stdout: o.EventsOut, Secrets: o.Secrets, UserAgent: "aldap/" + version, Logger: log}); err != nil {
@@ -285,6 +292,7 @@ func buildDaemon(cfg *config.Config, o daemonOptions) (d *daemon, err error) {
 	if err := state.notify.Configure(cfg.Notify); err != nil {
 		return nil, err
 	}
+	consoleFailed(state, console.invalid)
 	d = &daemon{cfg: cfg, log: log, events: state, opts: o, upstreams: map[string]*upstream.Upstream{}, state: state, warnings: rep.Warnings, console: console}
 	if err := d.buildUpstreams(); err != nil {
 		return nil, err

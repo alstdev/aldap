@@ -203,8 +203,8 @@ func Line(profile string, ts time.Time, t vdir.TapSearch) []byte {
 }
 
 func (r *Recorder) open() error {
-	if fi, err := os.Lstat(r.o.Path); err == nil && !fi.Mode().IsRegular() {
-		return fmt.Errorf("record: %s: %w", r.o.Path, ErrNotRegular)
+	if err := CheckFile(r.o.Path); err != nil {
+		return err
 	}
 	f, err := os.OpenFile(r.o.Path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, FileMode)
 	if err != nil {

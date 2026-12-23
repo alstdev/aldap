@@ -54,7 +54,7 @@ var draftNotices = map[string]string{
 	"applied": "draft.done.applied", "applied-restart": "draft.done.applied_restart", "deleted": "draft.done.deleted",
 	"reviewed": "draft.done.reviewed", "draft-changed": "draft.refused.changed", "diverged": "draft.refused.diverged",
 	"invalid": "draft.refused.invalid", "critical": "draft.refused.critical", "unsigned": "permit.error.unsigned",
-	"permit": "draft.refused.permit", "reset": "draft.done.reset", "read-only": "draft.refused.read_only",
+	"permit": "draft.refused.permit", "reset": "draft.done.reset", "return": "draft.done.return", "capture": "draft.done.capture", "read-only": "draft.refused.read_only",
 	"many": "permit.error.too_many", "no-storage": "draft.edit.no_store",
 }
 
@@ -577,7 +577,9 @@ func (h *Handler) draftDelete(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// configReset returns a key to the value of the configuration file.
+// configReset returns a key to the value of the configuration file. The
+// return of a critical key goes into the draft: it is confirmed on the
+// server, as any other change of the key.
 func (h *Handler) configReset(w http.ResponseWriter, r *http.Request) {
 	p, ok := h.action(w, r, "config.title")
 	if !ok {
@@ -597,6 +599,9 @@ func (h *Handler) configReset(w http.ResponseWriter, r *http.Request) {
 			notice = "permit"
 		case errors.Is(err, core.ErrNotAllowed):
 			notice = "read-only"
+		case refusalCode(err) == core.CodeChangeRequired:
+			back, notice = pathDraft, "return"
+			return h.core.AdminDraftReturn(r.Context(), p.who, key)
 		default:
 			return err
 		}

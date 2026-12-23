@@ -375,6 +375,17 @@ func TestDraft_ConfigPage(t *testing.T) {
 		t.Errorf("reset: %v", e.core.drafts.reset)
 	}
 	e.has(e.get(pathConfig+"?notice=reset"), "draft.done.reset")
+	// The return of a critical key goes into the draft.
+	e.core.set(func(f *fakeCore) {
+		k := f.drafts.keys["server.trusted_proxies"]
+		k.Critical = true
+		f.drafts.keys["server.trusted_proxies"] = k
+	})
+	r = e.act(pathConfigReset, url.Values{"key": {"server.trusted_proxies"}})
+	if r.Code != http.StatusSeeOther || r.Header().Get("Location") != pathDraft+"?notice=return" || len(e.core.drafts.returned) != 1 || len(e.core.drafts.reset) != 1 {
+		t.Fatalf("reset of a critical key: %d %q %v", r.Code, r.Header().Get("Location"), e.core.drafts.returned)
+	}
+	e.has(e.get(pathDraft+"?notice=return"), "draft.done.return")
 }
 
 // TestDraft_Roles: the pages of the draft belong to the role admin; a

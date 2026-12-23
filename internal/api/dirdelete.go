@@ -22,25 +22,25 @@ type bulkConfirm struct {
 }
 
 func (s *Server) handleDirUserDelete(w http.ResponseWriter, r *http.Request, c *call) {
-	s.dirDelete(w, r, true, func(d Directory, id string, v *int64) (any, error) { return d.DeleteUser(id, v, c.token) })
+	s.dirDelete(w, r, c, true, func(d Directory, id string, v *int64) (any, error) { return d.DeleteUser(id, v, c.token) })
 }
 
 func (s *Server) handleDirGroupDelete(w http.ResponseWriter, r *http.Request, c *call) {
-	s.dirDelete(w, r, true, func(d Directory, id string, v *int64) (any, error) { return d.DeleteGroup(id, v, c.token) })
+	s.dirDelete(w, r, c, true, func(d Directory, id string, v *int64) (any, error) { return d.DeleteGroup(id, v, c.token) })
 }
 
 func (s *Server) handleDirUserRestore(w http.ResponseWriter, r *http.Request, c *call) {
-	s.dirDelete(w, r, false, func(d Directory, id string, _ *int64) (any, error) { return d.RestoreUser(id, c.token) })
+	s.dirDelete(w, r, c, false, func(d Directory, id string, _ *int64) (any, error) { return d.RestoreUser(id, c.token) })
 }
 
 func (s *Server) handleDirGroupRestore(w http.ResponseWriter, r *http.Request, c *call) {
-	s.dirDelete(w, r, false, func(d Directory, id string, _ *int64) (any, error) { return d.RestoreGroup(id, c.token) })
+	s.dirDelete(w, r, c, false, func(d Directory, id string, _ *int64) (any, error) { return d.RestoreGroup(id, c.token) })
 }
 
 // dirDelete runs a mark (with ?version=) or a restore of the entry {id}
 // and answers the entry.
-func (s *Server) dirDelete(w http.ResponseWriter, r *http.Request, withVersion bool, run func(Directory, string, *int64) (any, error)) {
-	d, ok := s.dir(w)
+func (s *Server) dirDelete(w http.ResponseWriter, r *http.Request, c *call, withVersion bool, run func(Directory, string, *int64) (any, error)) {
+	d, ok := s.dir(w, c)
 	if !ok {
 		return
 	}
@@ -63,7 +63,7 @@ func (s *Server) dirDelete(w http.ResponseWriter, r *http.Request, withVersion b
 }
 
 func (s *Server) handleDirBulk(w http.ResponseWriter, r *http.Request, c *call) {
-	d, ok := s.dir(w)
+	d, ok := s.dir(w, c)
 	if !ok {
 		return
 	}

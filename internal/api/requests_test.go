@@ -118,6 +118,20 @@ func TestRequests_IPCOnly(t *testing.T) {
 	if strings.Join(f.calls, "|") != strings.Join(want, "|") {
 		t.Fatalf("calls: %v", f.calls)
 	}
+	// The event of a call keeps the first characters of the code only.
+	seen := 0
+	for _, ev := range e.records("api_call") {
+		path, _ := ev.Data["path"].(string)
+		if strings.Contains(path, fakeRequestCode) {
+			t.Errorf("api_call names the code of the request: %s", path)
+		}
+		if strings.HasPrefix(path, "/v1/requests/"+fakeRequestCode[:2]+"…") {
+			seen++
+		}
+	}
+	if seen == 0 {
+		t.Error("no api_call of a request")
+	}
 }
 
 // TestRequests_Answers: the errors of the requests select the answer; a

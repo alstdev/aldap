@@ -41,7 +41,7 @@ type formatError struct {
 const maxConfirm = 256
 
 func (s *Server) handleDirImport(w http.ResponseWriter, r *http.Request, c *call) {
-	if _, ok := s.dir(w); !ok {
+	if _, ok := s.dir(w, c); !ok {
 		return
 	}
 	im := s.o.Importer
@@ -50,7 +50,7 @@ func (s *Server) handleDirImport(w http.ResponseWriter, r *http.Request, c *call
 		return
 	}
 	q := r.URL.Query()
-	o := migrate.Options{Format: q.Get("format"), Unit: q.Get("unit")}
+	o := migrate.Options{Format: q.Get("format"), Unit: q.Get("unit"), Guarded: !c.admin}
 	switch o.Format {
 	case migrate.FormatLDIF, migrate.FormatCSV, migrate.FormatLDAP:
 	default:
@@ -146,8 +146,12 @@ func (s *Server) handleCaptureReset(w http.ResponseWriter, _ *http.Request, _ *c
 
 func (s *Server) setCapture(w http.ResponseWriter, until *time.Time) {
 	if err := s.o.Capture(until); err != nil {
-		if errors.Is(err, migrate.ErrNoSource) {
+		switch {
+		case errors.Is(err, migrate.ErrNoSource):
 			writeError(w, http.StatusConflict, "no_source", err.Error())
+			return
+		case errors.Is(err, ErrChangeRequired):
+			writeError(w, http.StatusConflict, "change_required", err.Error())
 			return
 		}
 		vaultError(w, err)

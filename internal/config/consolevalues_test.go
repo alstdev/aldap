@@ -45,7 +45,7 @@ func TestConsoleKeys_Classes(t *testing.T) {
 		}
 		byPattern[k.Pattern] = k
 	}
-	for _, rule := range [][]string{startKeys, groupKeys, criticalKeys, restartKeys} {
+	for _, rule := range [][]string{startKeys, fileKeys, groupKeys, harmlessKeys, restartKeys} {
 		for _, r := range rule {
 			if _, ok := byPattern[r]; ok || strings.HasSuffix(r, "*") || r == "store" || r == "web.tls" {
 				continue
@@ -62,10 +62,12 @@ func TestConsoleKeys_Classes(t *testing.T) {
 		{"web.client[]", KeyStart, false, false},
 		{"web.admin.permit_max", KeyStart, false, false},
 		{"web.admin.console_read_only", KeyStart, false, false},
+		{"vault.policy.breached_ca_file", KeyStart, false, false},
+		{"vault.policy.breached_allow_private", KeyStart, false, false},
 		{"vault.policy.min_length", KeyGroup, false, false},
 		{"privacy.grace_days", KeyGroup, false, false},
-		{"ratelimit.ip.window", KeyLevel3, false, false},
-		{"profile.<name>.honeytokens", KeyLevel3, false, false},
+		{"ratelimit.ip.window", KeyLevel3, true, false},
+		{"profile.<name>.honeytokens", KeyLevel3, true, false},
 		{"upstream.<name>.bind_password", KeyLevel3, true, true},
 		{"upstream.<name>.servers", KeyLevel3, true, false},
 		{"profile.<name>.client_bind.password_file", KeyLevel3, true, false},
@@ -88,10 +90,10 @@ func TestConsoleKeys_Classes(t *testing.T) {
 		{"profile.<name>.second_factor", KeyLevel3, true, false},
 		{"profile.<name>.user_bind.allow", KeyLevel3, true, false},
 		{"profile.<name>.upstream", KeyLevel3, true, false},
-		{"ratelimit.ip.max_failures", KeyLevel3, false, false},
-		{"profile.<name>.cache.ttl", KeyLevel3, false, false},
+		{"ratelimit.ip.max_failures", KeyLevel3, true, false},
+		{"profile.<name>.cache.ttl", KeyLevel3, true, false},
 		{"profile.<name>.groups.<name>.description", KeyLevel3, false, false},
-		{"ids.spray.enabled", KeyLevel3, false, false},
+		{"ids.spray.enabled", KeyLevel3, true, false},
 	} {
 		k, ok := byPattern[tc.pattern]
 		if !ok {

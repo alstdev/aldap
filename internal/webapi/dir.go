@@ -31,6 +31,9 @@ const (
 	ActionDirDelete  = "dir_delete"
 	ActionDirRestore = "dir_restore"
 	ActionDirBulk    = "dir_bulk"
+	// ActionBirthDate is the action of admin_denied of a refused change
+	// of the date of birth.
+	ActionBirthDate = "birth_date"
 )
 
 // Filters of the entries of a unit.
@@ -170,11 +173,15 @@ type dirFieldError struct {
 }
 
 // own returns the own directory or answers 404: outside standalone the
-// calls do not exist.
-func (s *Server) own(w http.ResponseWriter) (api.Directory, bool) {
+// calls do not exist. Below the role admin it refuses a change of who has
+// a role of the console and of the entries that have one (SPEC §21.1).
+func (s *Server) own(w http.ResponseWriter, c *call) (api.Directory, bool) {
 	if s.o.Own == nil {
 		writeError(w, http.StatusNotFound, "not_found", "no such call")
 		return nil, false
+	}
+	if roleRank[c.sess.role] < roleRank[admin] {
+		return s.o.Own.Guarded(), true
 	}
 	return s.o.Own, true
 }
@@ -182,7 +189,7 @@ func (s *Server) own(w http.ResponseWriter) (api.Directory, bool) {
 // dirErrors are the errors dirError names.
 var dirErrors = []error{errUnknownMember, errAmbiguous, directory.ErrConfirm, directory.ErrNotFound, directory.ErrInvalid,
 	directory.ErrExists, directory.ErrNotEmpty, directory.ErrCycle, directory.ErrChanged, directory.ErrConflict,
-	directory.ErrDeleted, directory.ErrNotDeleted, directory.ErrInUse, directory.ErrUnavailable}
+	directory.ErrDeleted, directory.ErrNotDeleted, directory.ErrInUse, directory.ErrRole, directory.ErrUnavailable}
 
 // isDirError reports an error of the own directory.
 func isDirError(err error) bool {
@@ -225,6 +232,8 @@ func (s *Server) dirError(w http.ResponseWriter, err error) {
 		code = "not_deleted"
 	case errors.Is(err, directory.ErrInUse):
 		code = "in_use"
+	case errors.Is(err, directory.ErrRole):
+		code, status = "role_protected", http.StatusForbidden
 	case errors.Is(err, directory.ErrUnavailable):
 		writeError(w, http.StatusServiceUnavailable, "unavailable", err.Error())
 		return
@@ -278,8 +287,8 @@ func (s *Server) confirmed(w http.ResponseWriter, c *call, code string) bool {
 	return true
 }
 
-func (s *Server) handleDirInfo(w http.ResponseWriter, _ *http.Request, _ *call) {
-	if _, ok := s.own(w); !ok {
+func (s *Server) handleDirInfo(w http.ResponseWriter, _ *http.Request, c *call) {
+	if _, ok := s.own(w, c); !ok {
 		return
 	}
 	p, ok := s.panel(w)
@@ -289,8 +298,8 @@ func (s *Server) handleDirInfo(w http.ResponseWriter, _ *http.Request, _ *call) 
 	writeJSON(w, p.DirInfo())
 }
 
-func (s *Server) handleDirOUs(w http.ResponseWriter, _ *http.Request, _ *call) {
-	d, ok := s.own(w)
+func (s *Server) handleDirOUs(w http.ResponseWriter, _ *http.Request, c *call) {
+	d, ok := s.own(w, c)
 	if !ok {
 		return
 	}
@@ -303,7 +312,7 @@ func (s *Server) handleDirOUs(w http.ResponseWriter, _ *http.Request, _ *call) {
 }
 
 func (s *Server) handleDirOUCreate(w http.ResponseWriter, r *http.Request, c *call) {
-	d, ok := s.own(w)
+	d, ok := s.own(w, c)
 	if !ok {
 		return
 	}
@@ -321,7 +330,7 @@ func (s *Server) handleDirOUCreate(w http.ResponseWriter, r *http.Request, c *ca
 }
 
 func (s *Server) handleDirOUUpdate(w http.ResponseWriter, r *http.Request, c *call) {
-	d, ok := s.own(w)
+	d, ok := s.own(w, c)
 	if !ok {
 		return
 	}
@@ -339,7 +348,7 @@ func (s *Server) handleDirOUUpdate(w http.ResponseWriter, r *http.Request, c *ca
 }
 
 func (s *Server) handleDirOUDelete(w http.ResponseWriter, r *http.Request, c *call) {
-	d, ok := s.own(w)
+	d, ok := s.own(w, c)
 	if !ok {
 		return
 	}
@@ -380,8 +389,8 @@ func showParam(w http.ResponseWriter, r *http.Request) (string, bool) {
 	return "", false
 }
 
-func (s *Server) handleDirEntries(w http.ResponseWriter, r *http.Request, _ *call) {
-	d, ok := s.own(w)
+func (s *Server) handleDirEntries(w http.ResponseWriter, r *http.Request, c *call) {
+	d, ok := s.own(w, c)
 	if !ok {
 		return
 	}
@@ -497,7 +506,7 @@ func userEntry(u *directory.User) DirEntry {
 }
 
 func (s *Server) handleDirUser(w http.ResponseWriter, r *http.Request, c *call) {
-	d, ok := s.own(w)
+	d, ok := s.own(w, c)
 	if !ok {
 		return
 	}
@@ -578,13 +587,33 @@ func nestedGroups(d api.Directory, direct []directory.Ref) ([]directory.Ref, err
 	return out, nil
 }
 
+// birthAllowed refuses another date of birth than cur below the role
+// admin (SPEC §25.3); it writes the refusal. A date sent back as it is
+// changes nothing and is left out of in.
+func (s *Server) birthAllowed(w http.ResponseWriter, c *call, in *directory.UserInput, cur string) bool {
+	if in.DateOfBirth == nil || roleRank[c.sess.role] >= roleRank[admin] {
+		return true
+	}
+	digits := func(v string) string { return strings.ReplaceAll(strings.TrimSpace(v), "-", "") }
+	if digits(*in.DateOfBirth) != digits(cur) {
+		s.denied(c, ActionBirthDate, "")
+		writeJSONStatus(w, http.StatusForbidden, dirFieldError{Error: "only an administrator changes the date of birth", Code: "role_protected", Field: "dateOfBirth"})
+		return false
+	}
+	in.DateOfBirth = nil
+	return true
+}
+
 func (s *Server) handleDirUserCreate(w http.ResponseWriter, r *http.Request, c *call) {
-	d, ok := s.own(w)
+	d, ok := s.own(w, c)
 	if !ok {
 		return
 	}
 	var in directory.UserInput
 	if !decode(w, r, &in) {
+		return
+	}
+	if !s.birthAllowed(w, c, &in, "") {
 		return
 	}
 	u, err := d.CreateUser(in, c.sess.account)
@@ -597,13 +626,23 @@ func (s *Server) handleDirUserCreate(w http.ResponseWriter, r *http.Request, c *
 }
 
 func (s *Server) handleDirUserUpdate(w http.ResponseWriter, r *http.Request, c *call) {
-	d, ok := s.own(w)
+	d, ok := s.own(w, c)
 	if !ok {
 		return
 	}
 	var in directory.UserInput
 	if !decode(w, r, &in) {
 		return
+	}
+	if in.DateOfBirth != nil && roleRank[c.sess.role] < roleRank[admin] {
+		cur, err := d.User(c.params["id"])
+		if err != nil {
+			s.dirError(w, err)
+			return
+		}
+		if !s.birthAllowed(w, c, &in, cur.DateOfBirth) {
+			return
+		}
 	}
 	u, err := d.UpdateUser(c.params["id"], in, c.sess.account)
 	if err != nil {
@@ -615,7 +654,7 @@ func (s *Server) handleDirUserUpdate(w http.ResponseWriter, r *http.Request, c *
 }
 
 func (s *Server) handleDirUserDelete(w http.ResponseWriter, r *http.Request, c *call) {
-	d, ok := s.own(w)
+	d, ok := s.own(w, c)
 	if !ok {
 		return
 	}
@@ -633,7 +672,7 @@ func (s *Server) handleDirUserDelete(w http.ResponseWriter, r *http.Request, c *
 }
 
 func (s *Server) handleDirUserRestore(w http.ResponseWriter, _ *http.Request, c *call) {
-	d, ok := s.own(w)
+	d, ok := s.own(w, c)
 	if !ok {
 		return
 	}
@@ -647,7 +686,7 @@ func (s *Server) handleDirUserRestore(w http.ResponseWriter, _ *http.Request, c 
 }
 
 func (s *Server) handleDirUserGroups(w http.ResponseWriter, r *http.Request, c *call) {
-	d, ok := s.own(w)
+	d, ok := s.own(w, c)
 	if !ok {
 		return
 	}
@@ -687,8 +726,8 @@ func (s *Server) handleDirUserGroups(w http.ResponseWriter, r *http.Request, c *
 	writeJSON(w, u)
 }
 
-func (s *Server) handleDirFields(w http.ResponseWriter, r *http.Request, _ *call) {
-	d, ok := s.own(w)
+func (s *Server) handleDirFields(w http.ResponseWriter, r *http.Request, c *call) {
+	d, ok := s.own(w, c)
 	if !ok {
 		return
 	}
@@ -707,11 +746,12 @@ func (s *Server) handleDirFields(w http.ResponseWriter, r *http.Request, _ *call
 
 // bulkInput checks a mass action of the panel and its role: disabling is
 // for an operator, deleting for an admin.
-func bulkInput(w http.ResponseWriter, c *call, action string, ids []string) bool {
+func (s *Server) bulkInput(w http.ResponseWriter, c *call, action string, ids []string) bool {
 	switch action {
 	case directory.BulkDisable:
 	case directory.BulkDelete:
 		if roleRank[c.sess.role] < roleRank[admin] {
+			s.denied(c, ActionDirBulk+" "+action, "")
 			writeError(w, http.StatusForbidden, "forbidden", "the role does not allow this action")
 			return false
 		}
@@ -755,12 +795,12 @@ func bulkCheck(d api.Directory, action string, changed, unchanged []directory.Re
 // handleDirBulkCheck answers the list a mass action would change and the
 // confirmation of exactly that list; nothing changes.
 func (s *Server) handleDirBulkCheck(w http.ResponseWriter, r *http.Request, c *call) {
-	d, ok := s.own(w)
+	d, ok := s.own(w, c)
 	if !ok {
 		return
 	}
 	var in DirBulkRequest
-	if !decode(w, r, &in) || !bulkInput(w, c, in.Action, in.IDs) {
+	if !decode(w, r, &in) || !s.bulkInput(w, c, in.Action, in.IDs) {
 		return
 	}
 	res, err := d.Bulk(directory.BulkInput{Action: in.Action, IDs: in.IDs, Always: true}, c.sess.account)
@@ -784,12 +824,12 @@ func (s *Server) handleDirBulkCheck(w http.ResponseWriter, r *http.Request, c *c
 // its check confirmed; when it changed in between, the answer is 409
 // confirm with the list again.
 func (s *Server) handleDirBulk(w http.ResponseWriter, r *http.Request, c *call) {
-	d, ok := s.own(w)
+	d, ok := s.own(w, c)
 	if !ok {
 		return
 	}
 	var in DirBulkRequest
-	if !decode(w, r, &in) || !bulkInput(w, c, in.Action, in.IDs) {
+	if !decode(w, r, &in) || !s.bulkInput(w, c, in.Action, in.IDs) {
 		return
 	}
 	if in.Confirm == "" {

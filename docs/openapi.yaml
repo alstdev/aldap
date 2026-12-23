@@ -730,12 +730,13 @@ components:
         restart: { type: array, items: { type: string }, description: the keys of applied that take effect after a restart }
     ChangeDiff:
       type: object
-      required: [changes]
+      required: [changes, critical]
       description: |
         The difference a pending request of the kind change applies, as the core made it when the
         request was created; request show only. Approving applies exactly it, once.
       properties:
         changes: { type: array, items: { $ref: "#/components/schemas/ChangeEntry" } }
+        critical: { type: integer, minimum: 0, description: how many of the changes are critical }
         problem: { type: string, enum: [draft_changed, draft_invalid, read_only, no_store], description: why the request cannot be approved; absent when it can }
         errors: { type: array, items: { type: string }, description: the findings of the checks for draft_invalid }
     ChangeEntry:
@@ -751,6 +752,23 @@ components:
         secrets: { type: boolean, description: "the value holds secrets, shown as ***" }
         critical: { type: boolean }
         restart: { type: boolean }
+        items: { type: array, items: { $ref: "#/components/schemas/ChangeItem" }, description: "a list: the items that differ; absent when only the order does" }
+    ChangeItem:
+      type: object
+      required: [item, state]
+      properties:
+        item: { type: string, description: "the JSON text of the value in a list of values, the name of a table, or its number as #1" }
+        state: { type: string, enum: [added, removed, changed] }
+        keys:
+          type: array
+          items:
+            type: object
+            required: [key]
+            properties:
+              key: { type: string }
+              from: { type: string, description: the JSON text of the value in force; absent for a secret }
+              to: { type: string, description: the JSON text of the value after; absent for a secret }
+              secret: { type: string, enum: [set, replaced, removed], description: a secret; never the value }
     ApproveRequest:
       type: object
       properties:
@@ -3937,8 +3955,9 @@ paths:
         for "for", up to [web.admin] permit_max (400 beyond it); a permission the session had
         ends. Of the kind change: the core applies exactly the difference request show gave, once
         ("for" gives 400); 409 draft_changed when the draft changed since, draft_diverged,
-        draft_invalid, 403 not_allowed with console_read_only; any refusal makes the request
-        invalid. For aldapctl request approve. IPC socket only; event server_request approved by
+        draft_invalid, session_ended when the session that asked ended, its browser no longer
+        proves the key of the session or the account lost the role admin, 403 not_allowed with
+        console_read_only; any refusal makes the request invalid. For aldapctl request approve. IPC socket only; event server_request approved by
         ipc, config_changed for an applied draft; 409 answered for a request with an answer.
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/ApproveRequest" } } } }
       responses:
@@ -4368,10 +4387,14 @@ paths:
       description: |
         Changes, renames (uid), moves (parent), enables or disables a user; entryUUID stays.
         A change that sets every field to its value writes nothing. 409 exists, 409 changed.
+        403 role_protected: without the scope admin a token does not change an entry with a role in
+        the console, a group of [web.admin] or a group nested in one (SPEC §21.1); the same holds
+        for every call of dir:write.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DirUserInput" } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DirUser" } } } }
         "400": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
@@ -4460,7 +4483,8 @@ paths:
       x-scope: admin
       description: >-
         Keeps the end of keeping passwords at sign-in in the store; it takes precedence over
-        migration.capture_until (server.mode = standalone, a server in [migration]).
+        migration.capture_until (server.mode = standalone, a server in [migration]). 409
+        change_required for an end later than the one in force (SPEC §42.8).
       requestBody:
         required: true
         content:
@@ -4476,7 +4500,7 @@ paths:
         "503": { $ref: "#/components/responses/Err" }
     delete:
       x-scope: admin
-      description: Returns the end of keeping passwords at sign-in to migration.capture_until.
+      description: Returns the end of keeping passwords at sign-in to migration.capture_until; 409 change_required when that is later than the end in force.
       responses:
         "204": { description: returned to the configuration }
         "401": { $ref: "#/components/responses/Err" }
@@ -4791,7 +4815,8 @@ paths:
       description: |
         Returns a key to the value of the configuration file and reloads. Role admin, the
         permission of the server and a fresh 2FA code; 403 not_allowed with console_read_only;
-        404 when the key has no value of the console; event config_changed with origin file.
+        404 when the key has no value of the console; 409 change_required for a critical key, whose
+        return a draft with remove carries; event config_changed with origin file.
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [key], properties: { key: { type: string } } } } } }
       responses:
         "204": { description: reset }
@@ -6412,7 +6437,7 @@ paths:
         Sets the last moment passwords of moved users are kept at sign-in (SPEC §26.3); the value
         is kept in the store and takes precedence over capture_until of [migration].
         server.mode = standalone only. Role admin; sensitive action. 409 no_source: [migration]
-        names no server.
+        names no server; 409 change_required: the end is later than the one in force (SPEC §42.8).
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebDirCaptureRequest" } } } }
       responses:
         "200": { description: set, content: { application/json: { schema: { $ref: "#/components/schemas/WebDirImportInfo" } } } }
@@ -6424,7 +6449,7 @@ paths:
         "503": { $ref: "#/components/responses/Err" }
     delete:
       x-scope: web:admin
-      description: Goes back to capture_until of [migration]. Role admin; sensitive action. 409 no_source as above.
+      description: Goes back to capture_until of [migration]. Role admin; sensitive action. 409 no_source and change_required as above.
       responses:
         "200": { description: reset, content: { application/json: { schema: { $ref: "#/components/schemas/WebDirImportInfo" } } } }
         "401": { $ref: "#/components/responses/Err" }

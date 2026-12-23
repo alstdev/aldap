@@ -623,6 +623,8 @@ password signs in with the password of the server, which then becomes the Insign
   `migration.capture_until`. «Return to the configuration file» removes it. A past day ends the
   keeping at once. Both are sensitive actions and emit `admin_action` (`dir_capture_set`,
   `dir_capture_reset`).
+- A day later than the one in force is a critical change (SPEC §42.8): the page puts
+  `migration.capture_until` in the draft, and `aldapctl request approve` on the server applies it.
 - The other roles see the day without the form. Without a server the page shows only the numbers.
 - The card of a moved user says where its password came from (kept at sign-in or moved with the
   import), marks one that breaks the rules «Must be changed», and for a user without one, until

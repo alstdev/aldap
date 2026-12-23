@@ -31,7 +31,7 @@
         "approval_requested", "approval_decided", "approval_paused",
         "approval_window_opened", "approval_window_used", "approval_window_closed",
         "approval_refused", "system_connected", "system_disconnected",
-        "admin_action", "settings_changed",
+        "admin_action", "admin_denied", "settings_changed",
         "dir_changed", "dir_import", "notice_published", "notice_acknowledged",
         "data_request_created", "data_request_reminder", "data_request_closed",
         "data_copy_prepared", "data_copy_downloaded", "data_deleted",
@@ -1061,6 +1061,24 @@
           }
         },
         "required": ["client_ip"]
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "admin_denied" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["action", "by"],
+            "additionalProperties": false,
+            "properties": {
+              "action": { "type": "string", "minLength": 1 },
+              "target": { "type": "string" },
+              "by": { "type": "string" },
+              "role": { "enum": ["viewer", "operator", "admin"] }
+            }
+          }
+        }
       }
     },
     {

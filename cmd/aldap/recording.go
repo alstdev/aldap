@@ -47,11 +47,12 @@ func recordingFile(path string, i int) string {
 	return record.Rotated(path, i)
 }
 
-// recordingReader is an open file of a recording cut at the end of its
+// recordingReader is an open file of a recording, cut at the end of its
 // last whole line when it was opened: what the recorder writes later is
-// neither read for the people it names nor sent.
+// neither read for the people it names nor sent. Only the lines of a
+// recording are read, whatever else the file holds.
 type recordingReader struct {
-	*io.SectionReader
+	*record.Lines
 	f *os.File
 }
 
@@ -90,32 +91,17 @@ func (c *controller) RecordingOpen(_ context.Context, name string, index int) (i
 		_ = f.Close() //nolint:errcheck // read only
 		return nil, missing
 	}
-	end, err := wholeLines(f, got.Size())
+	lines, err := record.NewLines(f, got.Size())
 	if err != nil {
 		_ = f.Close() //nolint:errcheck // read only
 		return nil, fmt.Errorf("file %d of the recording of %q: %w", index, name, err)
 	}
-	return recordingReader{SectionReader: io.NewSectionReader(f, 0, end), f: f}, nil
-}
-
-// wholeLines returns the length of the part of the first size bytes of f
-// that ends with a line break: a line still being written is cut off.
-func wholeLines(f io.ReaderAt, size int64) (int64, error) {
-	buf := make([]byte, 4096)
-	for end := size; end > 0; {
-		start := max(end-int64(len(buf)), 0)
-		chunk := buf[:end-start]
-		if _, err := f.ReadAt(chunk, start); err != nil && !errors.Is(err, io.EOF) {
-			return 0, err
-		}
-		for i := len(chunk) - 1; i >= 0; i-- {
-			if chunk[i] == '\n' {
-				return start + int64(i) + 1, nil
-			}
-		}
-		end = start
+	if lines.Size() == 0 && got.Size() > 0 {
+		// Not a recording, or one whose first line is still being written.
+		_ = f.Close() //nolint:errcheck // read only
+		return nil, missing
 	}
-	return 0, nil
+	return recordingReader{Lines: lines, f: f}, nil
 }
 
 // RecordingPeople implements webapi.Panel: the people of the DNs get the

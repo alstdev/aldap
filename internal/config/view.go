@@ -69,6 +69,7 @@ type viewWalk struct {
 }
 
 func (w *viewWalk) add(k KeyView) {
+	k.Value = ShownLinks(k.Key, k.Value)
 	if !w.all {
 		k.Pattern = ""
 	}

@@ -65,9 +65,20 @@ func TestStage28e_MovedPasswords(t *testing.T) {
 		t.Error("the day of the configuration file offers to return to it")
 	}
 
-	// A day set in the panel runs the capture again.
-	day := time.Now().AddDate(0, 0, 10).Format("2006-01-02")
-	a := p.must("set", p.post("/import/capture", url.Values{"until": {day}}), http.StatusSeeOther)
+	// A later day goes into the draft and is confirmed on the server
+	// (SPEC §42.8); an earlier one applies at once.
+	set := func(days int) (string, answer) {
+		t.Helper()
+		day := time.Now().AddDate(0, 0, days).Format("2006-01-02")
+		return day, p.must("set", p.post("/import/capture", url.Values{"until": {day}}), http.StatusSeeOther)
+	}
+	if _, a := set(20); a.location != "/settings/draft?notice=capture" || capture.Running() {
+		t.Fatalf("a later day: %s, running %v", a.location, capture.Running())
+	}
+	if err := p.r.d.state.vault.pw.SetCaptureUntil(time.Now().AddDate(0, 0, 20)); err != nil {
+		t.Fatal(err)
+	}
+	day, a := set(10)
 	if a.location != "/import?notice=capture" || !capture.Running() {
 		t.Fatalf("set: %s, running %v", a.location, capture.Running())
 	}
@@ -114,6 +125,12 @@ func TestStage28e_MovedPasswords(t *testing.T) {
 		w := httptest.NewRecorder()
 		ipc.ServeHTTP(w, httptest.NewRequestWithContext(context.Background(), method, "/v1/dir/import/capture", strings.NewReader(body)))
 		return w.Code
+	}
+	if code := apiCapture(http.MethodPut, `{"until":"`+time.Now().AddDate(0, 0, 3).UTC().Format(time.RFC3339)+`"}`); code != http.StatusConflict || capture.Running() {
+		t.Fatalf("PUT of a later day: %d", code)
+	}
+	if err := p.r.d.state.vault.pw.SetCaptureUntil(time.Now().AddDate(0, 0, 20)); err != nil {
+		t.Fatal(err)
 	}
 	until := time.Now().AddDate(0, 0, 3).UTC().Truncate(time.Second)
 	if code := apiCapture(http.MethodPut, `{"until":"`+until.Format(time.RFC3339)+`"}`); code != http.StatusNoContent {

@@ -792,6 +792,8 @@ func (h *Handler) dirRefused(w http.ResponseWriter, r *http.Request, back string
 	switch {
 	case errors.Is(err, core.ErrForbidden):
 		h.Fail(w, r, http.StatusForbidden)
+	case errors.Is(err, core.ErrRole):
+		h.failRole(w, r)
 	case errors.Is(err, core.ErrInvalid):
 		h.Fail(w, r, http.StatusBadRequest)
 	case errors.Is(err, core.ErrConflict), errors.Is(err, core.ErrNotFound):
