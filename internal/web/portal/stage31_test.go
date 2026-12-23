@@ -10,7 +10,7 @@ import (
 	"aldap/internal/web/webtest"
 )
 
-// TestHeader_Subtitle: the line under the name of the organization is
+// TestHeader_Subtitle: the line under the lettering of the sign-in is
 // the one of the mode, or the one set for the language of the page
 // (SPEC §32.7).
 func TestHeader_Subtitle(t *testing.T) {
@@ -32,8 +32,8 @@ func TestHeader_Subtitle(t *testing.T) {
 		e.lang = langHeader[tc.lang]
 		e.core.info.Standalone, e.core.info.Subtitle = tc.standalone, tc.set
 		r := e.get(pathSignIn)
-		if !strings.Contains(r.body, `<span class="top-sub">`+tc.want+`</span>`) {
-			t.Errorf("%s: the header lacks %q", tc.name, tc.want)
+		if !strings.Contains(r.body, `<p class="card-sub">`+tc.want+`</p>`) {
+			t.Errorf("%s: the card lacks %q", tc.name, tc.want)
 		}
 	}
 }

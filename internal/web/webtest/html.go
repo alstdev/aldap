@@ -9,6 +9,7 @@ import (
 var (
 	reComment = regexp.MustCompile(`(?s)<!--.*?-->`)
 	reHidden  = regexp.MustCompile(`(?is)<(script|style|svg)\b[^>]*>.*?</(script|style|svg)>`)
+	reNamed   = regexp.MustCompile(`(?is)<svg\b[^>]*\saria-label="([^"]*)"[^>]*>.*?</svg>`)
 	reTag     = regexp.MustCompile(`(?s)<(/?)([a-zA-Z][a-zA-Z0-9]*)\b((?:"[^"]*"|'[^']*'|[^>"'])*)>`)
 	reAttr    = regexp.MustCompile(`(?s)\b(aria-label|title|placeholder|alt)="([^"]*)"`)
 	reSpace   = regexp.MustCompile(`[\s\x{00a0}\x{202f}]+`)
@@ -39,9 +40,11 @@ func Normalize(s string) string {
 // of every block (inline elements are joined with their neighbors; a
 // link is a block, like a button) and,
 // marked with "@", the texts of aria-label, title, placeholder and alt.
-// Scripts, styles and drawings are skipped.
+// Scripts, styles and drawings are skipped; a drawing with a name of its
+// own, as the lettering has, is read by that name.
 func VisibleText(page string) []string {
 	page = reComment.ReplaceAllString(page, "")
+	page = reNamed.ReplaceAllString(page, blockBreaker+"@$1"+blockBreaker)
 	page = reHidden.ReplaceAllString(page, "")
 	page = reTag.ReplaceAllStringFunc(page, func(tag string) string {
 		m := reTag.FindStringSubmatch(tag)

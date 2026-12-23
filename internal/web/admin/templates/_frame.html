@@ -1,6 +1,6 @@
 {{define "top-plain"}}<header class="top">
 <div class="top-id">
-<span class="brand">{{.T "brand.name"}}</span>
+{{template "logo-console" .}}
 <span class="top-sub">{{.T "brand.admin"}}</span>
 </div>
 <div class="top-tools">
@@ -11,7 +11,8 @@
 {{define "top-panel"}}<a class="skip" href="#main">{{.T "top.skip"}}</a>
 <header class="top">
 <div class="top-id">
-<span class="brand">{{.T "brand.name"}}</span>
+{{template "mark"}}
+{{template "logo-console" .}}
 {{if .Mode}}<span class="pill">{{.T "top.mode"}} <code>{{.Mode}}</code></span>{{end}}
 </div>
 <div class="top-tools">

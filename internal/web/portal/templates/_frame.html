@@ -1,9 +1,13 @@
 {{define "top"}}<header class="top top-portal">
-<a class="top-org" href="{{.Home}}">
-{{if .Org}}<span class="org">{{.Org}}</span>{{end}}
-<span class="top-sub">{{.Sub}}</span>
+{{if .SignInStep}}{{if .Org}}<a class="top-org" href="{{.Home}}"><span class="org">{{.Org}}</span></a>
+{{end}}{{else}}<a class="top-org" href="{{.Home}}">
+{{if .SignedIn}}{{template "mark"}}
+{{end}}<span class="top-names">
+{{template "logo" .}}
+{{if .Org}}<span class="org">{{.Org}}</span>
+{{end}}</span>
 </a>
-<div class="top-tools">
+{{end}}<div class="top-tools">
 {{template "menu" .}}
 </div>
 </header>{{end}}

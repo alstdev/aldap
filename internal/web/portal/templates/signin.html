@@ -1,6 +1,9 @@
 {{define "content"}}{{template "top" .}}
 <main class="column column-card">
-<h1>{{.T "signin.title"}}</h1>
+<div class="card-name">
+<h1>{{template "logo" .}}</h1>
+<p class="card-sub">{{.Sub}}</p>
+</div>
 {{if .Notice}}{{template "notice" .Notice}}{{end}}
 {{if .Error}}{{template "alert" .Error}}{{end}}
 {{if .Ready}}

@@ -10,31 +10,14 @@ import (
 	"aldap/internal/web/webtest"
 )
 
-// Differences between the pages of a console link and their mockups.
-var (
-	// The mockup draws the QR code as a drawing, which is not read, so
-	// the lead, the hint and the key read as one text; the page shows an
-	// image, whose text is.
-	linkAppMockup = map[string][]string{
-		"en": {"One app gives the 2FA codes for everything: this console, the user page and the applications that ask for a code. Scan the code with the app or enter the key: JBSW Y3DP EHPK 3PXP 4K2M"},
-		"uk": {"Один застосунок дає коди 2FA для всього: цієї консолі, сторінки користувача і застосунків, що просять код. Скануйте код застосунком або введіть ключ: JBSW Y3DP EHPK 3PXP 4K2M"},
-	}
-	linkAppPage = map[string][]string{
-		"en": {"One app gives the 2FA codes for everything: this console, the user page and the applications that ask for a code.",
-			"@QR code for the authenticator app", "Scan the code with the app or enter the key: JBSW Y3DP EHPK 3PXP 4K2M"},
-		"uk": {"Один застосунок дає коди 2FA для всього: цієї консолі, сторінки користувача і застосунків, що просять код.",
-			"@QR-код для застосунку-автентифікатора", "Скануйте код застосунком або введіть ключ: JBSW Y3DP EHPK 3PXP 4K2M"},
-	}
-)
-
 // TestConnect_MatchesMockups compares the pages of a console link and of
 // the own console sign-in with their mockups (SPEC §32.2).
 func TestConnect_MatchesMockups(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
-		mockup               string
-		open                 func(e *env) resp
-		onlyMockup, onlyPage map[string][]string
+		mockup   string
+		open     func(e *env) resp
+		onlyPage map[string][]string
 	}{
 		{mockup: "admin-link.html", open: func(e *env) resp { return e.get(pathConnect) }},
 		{mockup: "admin-link-password.html", open: func(e *env) resp {
@@ -45,7 +28,7 @@ func TestConnect_MatchesMockups(t *testing.T) {
 			e.get(pathConnect)
 			e.core.enrollSecret = "JBSWY3DPEHPK3PXP4K2M"
 			return e.post(pathLinkPass, linkPasswordForm(consoleNew, consoleNew))
-		}, onlyMockup: linkAppMockup, onlyPage: linkAppPage},
+		}},
 		{mockup: "admin-account.html", open: func(e *env) resp {
 			e.withPrivacy().signIn()
 			return e.get(pathAccount)
@@ -61,7 +44,7 @@ func TestConnect_MatchesMockups(t *testing.T) {
 				t.Fatalf("%s: status %d", name, r.Code)
 			}
 			webtest.CheckNoInline(t, name, r.body)
-			sameText(t, name, pageText(r.body, false), mockupText(t, lang, tc.mockup), tc.onlyMockup[lang], tc.onlyPage[lang])
+			sameText(t, name, pageText(r.body, false), mockupText(t, lang, tc.mockup), nil, tc.onlyPage[lang])
 		}
 	}
 }

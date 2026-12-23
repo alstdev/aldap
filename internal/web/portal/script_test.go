@@ -131,7 +131,7 @@ func TestScript_Once(t *testing.T) {
 }
 
 // ruleStates reads the state of every rule of the «New password» page.
-var ruleStates = []webtest.Step{{"all", "[data-rule]", "@data-rule"}, {"all", "[data-rule]", "@data-state"}, {"all", "svg[role]", "@aria-label"}}
+var ruleStates = []webtest.Step{{"all", "[data-rule]", "@data-rule"}, {"all", "[data-rule]", "@data-state"}, {"all", "svg.icon[role]", "@aria-label"}}
 
 // TestScript_LiveRules: the rules are marked while the password is
 // typed, with the number of characters typed so far.

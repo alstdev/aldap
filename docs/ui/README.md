@@ -136,9 +136,10 @@ these pages show the menu with the item; the other mockups show it without. Form
 processing and exporting acknowledgements ask for a 2FA code every time. «Settings» and «Notice» show the editable
 fields of the permission group `privacy` (SPEC §32.11); without it the same pages show the values only. On the user page the link «Data processing
 notice» is the first link of the bottom line of every page; the other mockups of the user page show the bottom line
-without it. The personal data mockups of the user page follow SPEC §32.7: the organisation name and the subtitle in the
-header are one link, the subtitle is «Work account», and the bottom line has no «Licences»; the other mockups of the
-user page follow it from Stage 31.
+without it. The bottom line of the user page has no «Licences» (SPEC §32.7).
+
+The lettering, the mark and their places follow SPEC §41.2 and `docs/brand.md`; the mockups in `stage-31/` keep the
+header they were drawn with.
 
 ## Stage 31: pages not built yet
 

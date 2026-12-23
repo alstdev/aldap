@@ -18,10 +18,19 @@ import (
 	"aldap/internal/web"
 )
 
-// AssetsPrefix is the path of the stylesheet and the script. The next
+// AssetsPrefix is the path of the stylesheet, the script and the icons. The next
 // path segment is a hash of their content, so a browser may keep them
 // for good and still gets a new version at once.
 const AssetsPrefix = "/assets/"
+
+// The sets of icons of the tab (SPEC §41.4), one for each web container.
+const (
+	IconsPortal  = "portal"
+	IconsConsole = "console"
+)
+
+// iconFiles are the files of a set (docs/brand.md).
+var iconFiles = []string{"icon.svg", "icon-32.png", "icon-180.png"}
 
 // PrefsPath receives the form of the language and theme menu.
 const PrefsPath = "/preferences"
@@ -51,6 +60,8 @@ type Page struct {
 	Look *Look
 	CSS  string
 	JS   string
+	// Icons is the path the icons of the tab are under.
+	Icons string
 	// FormToken is the hidden field of the forms that need no session.
 	FormToken string
 	// Back is where the menu form returns to.
@@ -95,19 +106,23 @@ type Renderer struct {
 // NewRenderer parses the pages of a container. pages holds one file per
 // page (name.html defines "content"); a file whose name starts with "_"
 // is shared by all of them. The frame and the icons come from this
-// package.
-func NewRenderer(bundle *Bundle, pages fs.FS, log *slog.Logger) (*Renderer, error) {
+// package; icons is the set of the icons of the tab.
+func NewRenderer(bundle *Bundle, pages fs.FS, icons string, log *slog.Logger) (*Renderer, error) {
 	if log == nil {
 		log = slog.Default()
 	}
 	r := &Renderer{bundle: bundle, pages: map[string]*template.Template{}, static: map[string][]byte{}, log: log, now: time.Now}
 	sum := sha256.New()
-	for _, name := range []string{"aldap.css", "aldap.js"} {
+	names := append(make([]string, 0, 2+len(iconFiles)), "aldap.css", "aldap.js")
+	for _, name := range iconFiles {
+		names = append(names, path.Join(icons, name))
+	}
+	for _, name := range names {
 		data, err := fs.ReadFile(files, "static/"+name)
 		if err != nil {
 			return nil, fmt.Errorf("ui: %s: %w", name, err)
 		}
-		r.static[name] = data
+		r.static[path.Base(name)] = data
 		sum.Write(data)
 	}
 	r.hash = hex.EncodeToString(sum.Sum(nil))[:16]
@@ -163,7 +178,7 @@ func (r *Renderer) NewPage(req *http.Request, token string) *Page {
 	cat := r.bundle.Catalog(lang)
 	p := &Page{
 		cat: cat, Lang: lang, FormToken: token, Back: SafeBack(req.URL.RequestURI()), PrefsPath: PrefsPath, Now: r.now(),
-		CSS: AssetsPrefix + r.hash + "/aldap.css", JS: AssetsPrefix + r.hash + "/aldap.js",
+		CSS: AssetsPrefix + r.hash + "/aldap.css", JS: AssetsPrefix + r.hash + "/aldap.js", Icons: AssetsPrefix + r.hash,
 	}
 	if theme != ThemeSystem {
 		p.Theme = theme
@@ -203,9 +218,10 @@ func (r *Renderer) Render(w http.ResponseWriter, status int, name string, data a
 	_, _ = w.Write(buf.Bytes()) //nolint:errcheck // the browser may be gone
 }
 
-// Assets serves the stylesheet and the script under AssetsPrefix.
+// Assets serves the stylesheet, the script and the icons under
+// AssetsPrefix.
 func (r *Renderer) Assets() http.Handler {
-	types := map[string]string{"aldap.css": "text/css; charset=utf-8", "aldap.js": "text/javascript; charset=utf-8"}
+	types := map[string]string{".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png"}
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		hash, name, ok := strings.Cut(strings.TrimPrefix(req.URL.Path, AssetsPrefix), "/")
 		data, known := r.static[name]
@@ -213,7 +229,7 @@ func (r *Renderer) Assets() http.Handler {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
-		w.Header().Set("Content-Type", types[name])
+		w.Header().Set("Content-Type", types[path.Ext(name)])
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		_, _ = w.Write(data) //nolint:errcheck // the browser may be gone
 	})

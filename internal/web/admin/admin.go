@@ -274,7 +274,7 @@ func New(o Options) (*Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	if h.render, err = ui.NewRenderer(bundle, pages, o.Logger); err != nil {
+	if h.render, err = ui.NewRenderer(bundle, pages, ui.IconsConsole, o.Logger); err != nil {
 		return nil, err
 	}
 	h.render.SetClock(o.Now)

@@ -2,13 +2,20 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 37g, частина 2: напис, знак, іконки вкладки, версія 0.78.0 (2026-12-23)
+- Малюнки — частини `logo`, `logo-console`, `mark` у `internal/web/ui/templates/brand.html`; розміри й кольори — у таблиці стилів. З `docs/brand.md` їх звіряє `TestBrand_FollowsDocument`.
+- Де що стоїть, вирішують `page.SignInStep` (клас сторінки входу) і `page.SignedIn` (є токен форми сеансу, і шапка веде на обліковий запис) у `internal/web/portal/portal.go`. Нова сторінка після входу має задати `CSRF`, інакше знака в шапці не буде.
+- Іконки — `internal/web/ui/static/{portal,console}`; набір обирає аргумент `ui.NewRenderer`. PNG намальовано з SVG у Chromium; розміри й кольори перевіряє `TestIcons_FollowDocument`.
+- `webtest.VisibleText` читає доступну назву рисунка, тож макети звіряються й за написом.
+- Тести: `TestBrand_*`, `TestIcons_*`, `TestBrowser_Brand`.
+- Далі: 37g-3 — встановлення сторінки користувача (0.79.0), завершення етапу.
+
 ## Stage 37g, частина 1: назва Insigno, версія 0.77.0 (2026-12-23)
 - Назва стоїть у каталогах (`brand.name` — «Insigno ALDAP», лише консоль; у реченнях — Insigno), у `internal/privacy/text`, у шаблонах `internal/notify`, у повідомленнях `cmd/` і журналів, у чинних документах і макетах.
 - «Пароль Insigno» замінив «пароль сторінки користувача» й описи «створений тут»; у документах — «власний пароль». Поля API (`own_passwords`, `main`) ті самі.
 - Запис застосунку-автентифікатора — `totp.Issuer`, один для всіх нових секретів; назва організації там більше не вживається.
 - Стару назву шукають `TestCatalogs_ProductName`, `TestText_ProductName`, `TestTemplates_ProductName` і `scripts/check-docs.sh` (документи; `TestCheckDocs_ProductName`).
 - Опубліковані повідомлення про обробку даних мають стару назву до публікації наступної версії.
-- Далі: 37g-2 — напис, знак, іконки вкладки (0.78.0); 37g-3 — встановлення сторінки користувача (0.79.0).
 
 ## Stage 37f, частина 3: стиль `glass`, версія 0.76.0 (2026-12-22); етап 37f завершено
 - `[web.portal] style` приймає `plain` і `glass`; у консолі поле «Стиль» зі зразками. Списки — `internal/config/validate.go` і `internal/web/core/panel.go` (`PageStyles`).

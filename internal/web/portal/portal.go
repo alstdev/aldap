@@ -190,7 +190,7 @@ func New(o Options) (*Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	if h.render, err = ui.NewRenderer(bundle, pages, o.Logger); err != nil {
+	if h.render, err = ui.NewRenderer(bundle, pages, ui.IconsPortal, o.Logger); err != nil {
 		return nil, err
 	}
 	h.render.SetClock(o.Now)
@@ -338,11 +338,11 @@ type page struct {
 	Org string
 	// Support is the line about the IT support.
 	Support string
-	// Home is where the name of the organization in the header leads:
-	// the account with a session, the sign-in without one or from a step
-	// of the sign-in (SPEC §32.7).
+	// Home is where the names in the header lead: the account with a
+	// session, the sign-in without one or from a step of the sign-in
+	// (SPEC §32.7).
 	Home string
-	// Sub is the line under the name of the organization.
+	// Sub is the line under the lettering on the steps of the sign-in.
 	Sub string
 	// Terms is the address of the terms of use; empty = no link.
 	Terms string
@@ -369,6 +369,15 @@ type page struct {
 // BrowserDays tells the script of the sign-in form that the core keeps the
 // browsers of people (SPEC §39.2).
 func (p *page) BrowserDays() int { return p.info.BrowserDays }
+
+// SignInStep reports a step of the sign-in: the card begins with the
+// lettering, and the header has only the name of the organization (SPEC
+// §41.2).
+func (p *page) SignInStep() bool { return p.Body == signInClass }
+
+// SignedIn reports a page of a session the core confirmed that waits for no
+// step: only these have the mark in the header (SPEC §41.2).
+func (p *page) SignedIn() bool { return p.CSRF != "" && p.Home == pathHome }
 
 // Ready reports that the core described the user page: without it no
 // form can work.
@@ -446,7 +455,7 @@ func lookOf(info core.PortalInfo) *ui.Look {
 // from them to the sign-in, never past a step.
 var stepPaths = map[string]bool{pathCode: true, pathNew: true, pathNoticeStep: true}
 
-// subtitle is the line under the name of the organization: the one set
+// subtitle is the line under the lettering of the sign-in: the one set
 // in [web.portal] subtitle for the language of the page, else the one of
 // the mode (SPEC §32.7).
 func subtitle(p *ui.Page, info core.PortalInfo) string {
@@ -459,8 +468,8 @@ func subtitle(p *ui.Page, info core.PortalInfo) string {
 	return p.T("portal.sub.vault")
 }
 
-// setTitle names the document: the page and the organization. The user
-// page names no product (SPEC §20.4).
+// setTitle names the document: the page and the organization (SPEC
+// §41.2).
 func (p *page) setTitle(title string) {
 	p.Title = title
 	if p.Org != "" {

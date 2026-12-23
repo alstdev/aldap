@@ -16,11 +16,16 @@ import (
 // mockupText returns the visible text of a mockup of docs/ui/mockups.
 func mockupText(t *testing.T, lang, name string) []string {
 	t.Helper()
+	return webtest.VisibleText(reTitle.ReplaceAllString(mockupFile(t, lang, name), ""))
+}
+
+func mockupFile(t *testing.T, lang, name string) string {
+	t.Helper()
 	data, err := os.ReadFile("../../../docs/ui/mockups/" + lang + "/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return webtest.VisibleText(reTitle.ReplaceAllString(string(data), ""))
+	return string(data)
 }
 
 var (
@@ -227,6 +232,9 @@ func TestPages_MatchMockups(t *testing.T) {
 			}
 			webtest.CheckNoInline(t, name, r.body)
 			sameText(t, name, pageText(r.body, tc.menuOpen), mockupText(t, lang, tc.mockup), tc.onlyMockup[lang], tc.onlyPage[lang])
+			if mock := mockupFile(t, lang, tc.mockup); strings.Count(r.body, `<svg class="mark"`) != strings.Count(mock, `<svg class="mark"`) {
+				t.Errorf("%s: the page and the mockup differ in the mark of the header", name)
+			}
 		}
 	}
 }

@@ -112,10 +112,12 @@ The core limits sign-ins per address of the browser, so the web container must k
 | `Referrer-Policy` | `same-origin` |
 | `X-Content-Type-Options` | `nosniff` |
 | `Cross-Origin-Opener-Policy` | `same-origin` |
-| `Cache-Control` | `no-store`; the stylesheet and the script: `public, max-age=31536000, immutable` |
+| `Cache-Control` | `no-store`; the stylesheet, the script and the icons of the tab: `public, max-age=31536000, immutable` |
 
-The pages have one stylesheet and one script, both served by the container itself under
-`/assets/<hash>/`; there is no inline script or style and no resource of another site.
+The pages have one stylesheet, one script and the icons of the tab, all served by the container
+itself under `/assets/<hash>/` without a sign-in; there is no inline script or style and no resource
+of another site. The icon of the user page is always blue and the one of the panel always black: the
+settings of the look and the theme do not change them (`docs/brand.md`).
 
 ## Cookies
 
@@ -585,8 +587,10 @@ The default is `plain`, `blue`, `soft`.
 - The core sends the names of the values, and the page writes them as attributes of `<body>`. A
   name the page does not know becomes the default one. Nothing the browser sends changes them, and
   there are no inline styles.
-- Both steps of the sign-in have the name of the organisation in the middle and a card on a strap;
-  the other pages have the name on the left and no strap.
+- Both steps of the sign-in have the name of the organisation in the middle and a card on a strap,
+  which begins with the lettering «Insigno» and the line `subtitle`. The other pages have the
+  lettering on the left, the name of the organisation under it and no strap; after the sign-in the
+  mark stands beside them, in the colours of the main button.
 - Own colours, images, fonts, CSS and HTML are not settings.
 - The rules of the look are in the style sheet of the site under classes the panel does not have.
 
@@ -1251,6 +1255,7 @@ State of the checks:
 | current Chromium, session of the user page | `make browser`: the cookie of every page, the signed password of an application, a double click, a cookie carried to another profile, no scripts, a browser without IndexedDB, with a faulty and with a silent one | passed |
 | current Chromium, look of the user page | `make browser`: the contrast of every text inside a card and on a button, the size of the buttons and fields and no horizontal scrolling on every page; five looks, both themes, widths 1440 and 390; names of the organisation of 128 characters at 320; the strap on both steps of the sign-in only; the dark theme of the system and of the person are the same; with forced colours the borders stay. The contrast of every colour with every background is counted from the style sheet in every test run | passed |
 | current Chromium, style `glass` of the user page | `make browser`: the place of the label in an empty, focused, filled and autofilled field and after a refused sign-in; the opaque card with less transparency, more contrast, forced colours and without `backdrop-filter`; the wall under a scrolled page with ten applications at 390; the open menu; the same order of Tab, names and hints as in `plain`; a focused field in sight with its hint in a low window. The contrast of every colour is counted layer by layer from the style sheet in every test run | passed |
+| current Chromium, mark and lettering of the user page | `make browser`: the mark has the colours of the main button in every colour, both styles and both themes; with forced colours the mark and the lettering are visible; the lettering, the name of the organisation of up to 128 characters and the menu do not overlap at 320, 390 and 1440 | passed |
 | current Chromium, requests to confirm a sign-in | `make browser`: a request that appears on the open page, the three answers, a second tab, a press right after a renewal, an expired request, the link with the identifier, notifications, no scripts | passed |
 | Chrome 109 | by hand | not checked: this version is not available where the project is built |
 | Firefox 115 | by hand | not checked: this version is not available where the project is built |

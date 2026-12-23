@@ -14,7 +14,9 @@
 #   - backdrop-filter without the same -webkit- form in the same rule
 #     (Safari before 18) or with a custom property in the value, which
 #     Safari 18 ignores;
-#   - one stylesheet and one script file;
+#   - one stylesheet and one script file, and beside them only the icons of
+#     the tab: static/{portal,console}/icon*, the SVG with plain shapes only
+#     (SPEC.md §41.4);
 #   - no inline script, style or event handler in a template, no resource
 #     of another site, no @import.
 #
@@ -136,7 +138,13 @@ check_dir() {
       */static/*.css) css+=("$file") ;;
       */static/*.js) js+=("$file") ;;
       */templates/*.html) html+=("$file") ;;
-      */static/*) printf '%s:1: static file: only one stylesheet and one script are served\n' "$file" ;;
+      */static/portal/icon.svg | */static/console/icon.svg)
+        if grep -oE '</?[a-zA-Z][a-zA-Z0-9:-]*' "$file" | grep -qvE '^</?(svg|g|rect|path|circle)$' ||
+          grep -qiE '[[:space:]](on[a-z]+|style|href|xlink:href)[[:space:]]*=|url\(|<[!?]' "$file"; then
+          printf '%s:1: icon: only plain shapes are allowed in the SVG\n' "$file"
+        fi ;;
+      */static/portal/icon-*.png | */static/console/icon-*.png) ;;
+      */static/*) printf '%s:1: static file: only one stylesheet, one script and the icons are served\n' "$file" ;;
     esac
   done < <(find "$dir" -type f \( -path '*/static/*' -o -path '*/templates/*.html' \) -print0 | sort -z)
 
@@ -313,6 +321,39 @@ document.addEventListener("click", function (e) { var d = e.target.closest("deta
   : > "$tmp/font/ui/static/font.woff2"
   expect_rule "$tmp/font" 'static file' 'a third static file' || rc=1
 
+  local ok_svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><g><rect width="64" height="64" fill="#2457d6"/></g></svg>'
+  plant icons "$ok_css" "$ok_js" "$ok_html"
+  mkdir -p "$tmp/icons/ui/static/portal" "$tmp/icons/ui/static/console"
+  printf '%s\n' "$ok_svg" > "$tmp/icons/ui/static/portal/icon.svg"
+  : > "$tmp/icons/ui/static/console/icon-32.png"
+  if ! run_check "$tmp/icons" >&2; then
+    echo 'self-test: the icons of the tab were reported' >&2
+    rc=1
+  fi
+  local name
+  for name in portal/photo.png portal/icon.gif other/icon.svg icon-32.png; do
+    i=$((i + 1))
+    plant "image$i" "$ok_css" "$ok_js" "$ok_html"
+    mkdir -p "$(dirname "$tmp/image$i/ui/static/$name")"
+    printf '%s\n' "$ok_svg" > "$tmp/image$i/ui/static/$name"
+    expect_rule "$tmp/image$i" 'static file' "$name" || rc=1
+  done
+  local -a svg_cases=(
+    '<script>go()</script>'
+    '<rect onload="go()"/>'
+    '<image href="/a.png"/>'
+    '<rect style="fill:red"/>'
+    '<rect fill="url(#a)"/>'
+    '<foreignObject></foreignObject>'
+  )
+  for c in "${svg_cases[@]}"; do
+    i=$((i + 1))
+    plant "svg$i" "$ok_css" "$ok_js" "$ok_html"
+    mkdir -p "$tmp/svg$i/ui/static/portal"
+    printf '<svg xmlns="http://www.w3.org/2000/svg">%s</svg>\n' "$c" > "$tmp/svg$i/ui/static/portal/icon.svg"
+    expect_rule "$tmp/svg$i" 'icon' "$c" || rc=1
+  done
+
   [ "$rc" -eq 0 ] && echo "web-compat self-test: $i planted samples reported, the clean sample passed"
   return "$rc"
 }
@@ -322,7 +363,7 @@ case "${1:-}" in
     self_test
     ;;
   -h | --help)
-    sed -n '2,21p' "$0"
+    sed -n '2,23p' "$0"
     ;;
   -*)
     echo "usage: $0 [DIR | --self-test]" >&2

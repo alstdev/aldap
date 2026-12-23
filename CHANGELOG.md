@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.78.0]
+- Stage 37g, part 2: the lettering, the mark and the icons of the tab (SPEC §41.2–§41.4, `docs/brand.md`). On both steps of the sign-in to the user page the card begins with the lettering «Insigno» and the line under it (`[web.portal] subtitle`), and the header has the name of the organization; on the other pages the header has the lettering and the organization under it.
+- After the sign-in the header also has the mark: a person in a doorway. On the user page it has the colours of the main button, so it follows the style, the colour and the theme; in the console it has the colours of the text and the surface. Before the sign-in no page shows it.
+- The console has the lettering «Insigno ALDAP» in two lines, on the sign-in page and in the header.
+- The tab of the browser has an icon: always blue for the user page, always black for the console. It does not follow the settings of the look or the theme. The files come from the web container itself, without a sign-in; the policy of the pages is the same.
+- The line under the name of the organization is no longer in the header of the pages after the sign-in; the titles of the tabs, the links and the menu have not changed.
+
 ## [0.77.0]
 - Stage 37g, part 1: the product is called **Insigno** (SPEC §41.1). The name stands on the user page and in the console, in the data processing notice and the register of processing, in notifications, in the messages of `aldap`, `aldapctl` and the logs, and in the documents. The administrator console is called **Insigno ALDAP** on its sign-in page, in its header and in its bottom line.
 - Nothing that programs read or an administrator types has changed: commands, containers and images, settings keys and `ALDAP_*` variables, the headers `X-ALDAP-Signature` and `ALDAP-Events-Source`, events, metrics, LDAP answers and the name of the service. Only the display name of the service is Insigno.

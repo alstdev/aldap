@@ -100,7 +100,7 @@ func TestApplyPrefs_KnownValuesOnly(t *testing.T) {
 func renderer(t *testing.T, pages fstest.MapFS) (*Renderer, *strings.Builder) {
 	t.Helper()
 	logs := &strings.Builder{}
-	r, err := NewRenderer(bundle(t), pages, slog.New(slog.NewTextHandler(logs, nil)))
+	r, err := NewRenderer(bundle(t), pages, IconsPortal, slog.New(slog.NewTextHandler(logs, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestRenderer_Failures(t *testing.T) {
 	if !strings.Contains(logs.String(), "page not rendered") || !strings.Contains(logs.String(), "page not found") {
 		t.Errorf("failures are not logged:\n%s", logs)
 	}
-	if _, err := NewRenderer(bundle(t), fstest.MapFS{"bad.html": {Data: []byte(`{{define "content"}}{{end`)}}, nil); err == nil {
+	if _, err := NewRenderer(bundle(t), fstest.MapFS{"bad.html": {Data: []byte(`{{define "content"}}{{end`)}}, IconsPortal, nil); err == nil {
 		t.Error("a broken template was accepted")
 	}
 }
@@ -192,7 +192,8 @@ func TestRenderer_Assets(t *testing.T) {
 		h.ServeHTTP(w, httptest.NewRequestWithContext(context.Background(), method, target, nil))
 		return w
 	}
-	for target, ctype := range map[string]string{p.CSS: "text/css; charset=utf-8", p.JS: "text/javascript; charset=utf-8"} {
+	for target, ctype := range map[string]string{p.CSS: "text/css; charset=utf-8", p.JS: "text/javascript; charset=utf-8",
+		p.Icons + "/icon.svg": "image/svg+xml", p.Icons + "/icon-32.png": "image/png", p.Icons + "/icon-180.png": "image/png"} {
 		w := get(http.MethodGet, target)
 		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != ctype || w.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" || w.Body.Len() == 0 {
 			t.Errorf("%s: %d %q %q", target, w.Code, w.Header().Get("Content-Type"), w.Header().Get("Cache-Control"))
@@ -204,6 +205,7 @@ func TestRenderer_Assets(t *testing.T) {
 	for _, target := range []string{
 		AssetsPrefix + "aldap.css", AssetsPrefix + "0000000000000000/aldap.css", strings.Replace(p.CSS, "aldap.css", "other.css", 1),
 		strings.Replace(p.CSS, "aldap.css", "../locales/en.toml", 1), p.CSS + "/", AssetsPrefix,
+		p.Icons + "/portal/icon.svg", p.Icons + "/console/icon.svg",
 	} {
 		if w := get(http.MethodGet, target); w.Code != http.StatusNotFound || w.Body.Len() != 0 {
 			t.Errorf("%s: %d", target, w.Code)
@@ -212,8 +214,9 @@ func TestRenderer_Assets(t *testing.T) {
 	if w := get(http.MethodPost, p.CSS); w.Code != http.StatusNotFound {
 		t.Errorf("POST: %d", w.Code)
 	}
-	// One stylesheet and one script, nothing else is served (SPEC §20.6).
-	if len(r.static) != 2 {
+	// One stylesheet, one script and the icons of the tab, nothing else is
+	// served (SPEC §20.6, §41.4).
+	if len(r.static) != 2+len(iconFiles) {
 		t.Fatalf("%d static files", len(r.static))
 	}
 }

@@ -19,7 +19,7 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-//go:embed locales/*.toml templates/*.html static/aldap.css static/aldap.js
+//go:embed locales/*.toml templates/*.html static/aldap.css static/aldap.js static/portal static/console
 var files embed.FS
 
 // Languages of the interface; the first is the default (SPEC §20.4). A

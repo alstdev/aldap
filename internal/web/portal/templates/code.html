@@ -1,6 +1,9 @@
 {{define "content"}}{{template "top" .}}
 <main class="column column-card">
-<h1>{{.T "signin.title"}}</h1>
+<div class="card-name">
+<h1>{{template "logo" .}}</h1>
+<p class="card-sub">{{.Sub}}</p>
+</div>
 {{if .Error}}{{template "alert" .Error}}{{end}}
 <div class="tip">{{template "icon-info"}}<span>{{.T "portal.code.info"}}</span></div>
 <form class="single-form" method="post" action="/sign-in/code" data-once>
