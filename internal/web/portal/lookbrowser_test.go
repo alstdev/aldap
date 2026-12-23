@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"aldap/internal/web/core"
+	"aldap/internal/web/ui"
 	"aldap/internal/web/webtest"
 )
 
@@ -160,4 +161,43 @@ return s+' '+(parseFloat(f.borderTopWidth)>0)+' '+(parseFloat(n.borderTopWidth)>
 		t.Errorf("forced colors: %s", got)
 	}
 	b.Other()
+}
+
+// evenForm lists what of a form is uneven: a mark of a choice that is not
+// as high as wide, choices at different distances from the hint above them,
+// fields of different width with their frames.
+const evenForm = `(function(){var out=[],R=function(e){return e.getBoundingClientRect()},gaps=[],wide=[];
+var lines=function(e){var r=document.createRange();r.selectNodeContents(e);return R(r)};
+document.querySelectorAll('input[type=radio],input[type=checkbox]').forEach(function(e){var r=R(e);if(Math.abs(r.width-r.height)>0.5)out.push('the mark '+e.value+' '+r.width.toFixed(1)+' x '+r.height.toFixed(1))});
+document.querySelectorAll('.choice-item').forEach(function(e){var p=e.previousElementSibling;if(p&&p.matches('.choice-item'))gaps.push(Math.round(lines(e.querySelector('.choice')).top-R(p).bottom))});
+if(gaps.some(function(g){return Math.abs(g-gaps[0])>1}))out.push('the distances above the choices: '+gaps.join(', '));
+document.querySelectorAll('.field>.input').forEach(function(e){var s=getComputedStyle(e).boxShadow,n=s.replace(/rgba?\([^)]*\)/g,'').match(/-?[\d.]+px/g);wide.push(R(e).width+(n&&s.indexOf('inset')<0?2*parseFloat(n[3]):0))});
+if(wide.some(function(w){return Math.abs(w-wide[0])>0.5}))out.push('the widths of the fields: '+wide.join(', '));
+return out.join('; ')})()`
+
+// TestBrowser_FormsEven is TESTING.md 442 for the user page.
+func TestBrowser_FormsEven(t *testing.T) {
+	e, base, b := glassSite(t)
+	signInPageOf(b, base)
+	ownEntry(e)
+	e.core.set(func(f *fakeCore) { f.privacy = samplePrivacy("uk") })
+	b.Call(b.Session(), "Network.enable", map[string]any{}, nil)
+	for _, lang := range ui.Langs {
+		b.Call(b.Session(), "Network.setExtraHTTPHeaders", map[string]any{"headers": map[string]string{"Accept-Language": lang}}, nil)
+		for _, style := range core.PageStyles {
+			styled(e, style)
+			for _, width := range []int{320, 390, 1440} {
+				screen(b, width, "light", "none")
+				for path, fields := range map[string]int{pathRequestNew: 1, pathDetails: 4, pathKeyNew: 3} {
+					b.Open(base + path)
+					if got, want := b.Eval(`location.pathname+' '+document.body.dataset.style+' '+document.documentElement.lang+' '+document.querySelectorAll('.field>.input').length`), path+" "+style+" "+lang+" "+strconv.Itoa(fields); got != want {
+						t.Fatalf("the page is %q, want %q", got, want)
+					}
+					if got := b.Eval(evenForm); got != "" {
+						t.Errorf("%s, %s, %s, %d px: %s", path, style, lang, width, got)
+					}
+				}
+			}
+		}
+	}
 }

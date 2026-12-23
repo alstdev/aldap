@@ -216,8 +216,9 @@ th.right,td.right{text-align:right}
 .check{width:24px;height:24px;margin:10px 0;accent-color:var(--accent)}
 .choices{display:flex;flex-wrap:wrap;gap:8px 24px}
 .choice{display:inline-flex;align-items:center;gap:8px;min-height:44px}
-.choice input{width:20px;height:20px;margin:0;accent-color:var(--accent)}
+.choice input{flex:none;width:20px;height:20px;margin:0;accent-color:var(--accent)}
 .choice-item{display:flex;flex-direction:column}
+.choice-item .choice{padding:10px 0}
 .choice-item .hint{padding-left:28px}
 @media (forced-colors:active){
 .btn-danger,.btn-bad{border:1px solid ButtonText}
@@ -275,7 +276,7 @@ th.right,td.right{text-align:right}
 .panel-note{flex-direction:row;gap:12px;padding:14px 16px;border-color:var(--accent)}
 .panel-note>svg{flex:none;margin-top:2px;color:var(--accent)}
 .qr{align-self:center;max-width:100%;height:auto;background:#fff;border-radius:8px}
-.link-center{align-self:center}
+.link-center{align-self:center;text-align:center}
 .note-key{gap:8px}
 .key-account{font-size:.9375rem;overflow-wrap:anywhere}
 .key-secret{font-size:1.0625rem;letter-spacing:.08em;overflow-wrap:anywhere}
@@ -459,6 +460,7 @@ html[data-theme="dark"] .look{--bg:#000000;--surface:#1c1c1e;--fill:#2c2c2f;--li
 
 /* Groups of rows and plates */
 .portal .part{display:flex;flex-direction:column;gap:12px}
+.portal .requests>.part{margin-top:12px}
 .portal .part>h2+.lead{margin-top:-6px}
 .portal .rows{padding:0 20px;background:var(--surface);border-radius:22px}
 .portal .rows ul{list-style:none;margin:0;padding:0}
@@ -572,7 +574,7 @@ html[data-theme="dark"] .look[data-style="glass"]{--w1:var(--gd-1);--w2:var(--gd
 .portal[data-style="glass"] .input-eye{padding-right:56px}
 .portal[data-style="glass"] .input:focus{background:var(--fill-on);outline:2px solid var(--ring);outline-offset:-2px}
 .portal[data-style="glass"] .input[aria-invalid="true"]{box-shadow:inset 0 0 0 2px var(--bad)}
-.portal[data-style="glass"] .input-area{padding:6px 16px 14px;border-top:28px solid transparent;box-shadow:0 0 0 1px var(--rim)}
+.portal[data-style="glass"] .input-area{width:calc(100% - 2px);margin:1px;padding:6px 16px 14px;border-top:28px solid transparent;box-shadow:0 0 0 1px var(--rim)}
 .portal[data-style="glass"] .input-area[aria-invalid="true"]{box-shadow:0 0 0 2px var(--bad)}
 .portal[data-style="glass"] .input-code,.portal[data-style="glass"] .input-link{font-size:1.25rem}
 .portal[data-style="glass"] .input-key{font-size:.875rem}
