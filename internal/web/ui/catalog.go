@@ -282,6 +282,11 @@ func (c *Catalog) fill(text string, args []any) string {
 		default:
 			value = fmt.Sprint(v)
 		}
+		if strings.HasSuffix(value, ".") {
+			// An abbreviation such as "10 груд." at the end of a sentence
+			// takes no second full stop.
+			pairs = append(pairs, "{"+name+"}.", value)
+		}
 		pairs = append(pairs, "{"+name+"}", value)
 	}
 	return strings.NewReplacer(pairs...).Replace(text)

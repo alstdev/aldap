@@ -404,3 +404,32 @@ func TestCatalog_Times(t *testing.T) {
 		}
 	}
 }
+
+// TestCatalog_OneFullStop: a short month at the end of a sentence takes no
+// second full stop, in every text of both languages.
+func TestCatalog_OneFullStop(t *testing.T) {
+	t.Parallel()
+	b := bundle(t)
+	uk := b.Catalog(LangUK)
+	for _, tc := range []struct{ text, want string }{
+		{"до {date}.", "до 7 груд."},
+		{"до {date}. Потім {date}, {time}.", "до 7 груд. Потім 7 груд., 10:46."},
+	} {
+		if got := uk.fill(tc.text, []any{"date", "7 груд.", "time", "10:46"}); got != tc.want {
+			t.Errorf("%q: %q, want %q", tc.text, got, tc.want)
+		}
+	}
+	name := regexp.MustCompile(`\{(\w+)\}`)
+	for _, lang := range []string{LangEN, LangUK} {
+		c := b.Catalog(lang)
+		for _, text := range c.Texts() {
+			var args []any
+			for _, m := range name.FindAllStringSubmatch(text, -1) {
+				args = append(args, m[1], "7 груд.")
+			}
+			if got := c.fill(text, args); strings.Contains(got, "..") {
+				t.Errorf("%s: %q", lang, got)
+			}
+		}
+	}
+}
